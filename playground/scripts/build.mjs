@@ -25,7 +25,7 @@ const objectHostMarker = 'TOWER_OBJECT_HOST_SHA256'.padEnd(64, '_');
 await build({ define: {TOWER_OBJECT_HOST:JSON.stringify(objectHostMarker)}, absWorkingDir: root,
   entryPoints: ['src/app.mjs', 'src/worker.mjs', 'src/execution-worker.mjs', 'src/target-worker.mjs',
     'src/language-worker.mjs', 'src/compiler-build-worker.mjs', 'src/compiler-thread-worker.mjs',
-    'src/compiler-isolation-worker.mjs', 'src/temporal-project-worker.mjs', 'src/graphics-worker.mjs'],
+    'src/compiler-isolation-worker.mjs', 'src/temporal-project-worker.mjs', 'src/graphics-worker.mjs', 'src/frame-worker.mjs'],
   outdir: dist, bundle: true, format: 'esm', target: 'es2022', minify: true,
   sourcemap: true, outExtension: { '.js': '.js' }, legalComments: 'linked' });
 const workerPath = path.join(dist, 'compiler-build-worker.js');
@@ -34,7 +34,7 @@ if (!workerText.includes(objectHostMarker)) throw new Error('Missing compiler ob
 const objectHost = createHash('sha256').update(workerText).digest('hex');
 await writeFile(workerPath, workerText.replaceAll(objectHostMarker, objectHost));
 for (const file of ['index.html', 'style.css', 'CNAME']) await copyFile(path.join(root, file), path.join(dist, file));
-for (const file of ['script_watch.wasm','script_runtime.wasm','stream_history.wasm','script_program.json'])
+for (const file of ['frame-math.o','script_watch.wasm','script_runtime.wasm','stream_history.wasm','script_program.json'])
   await copyFile(path.join(root, '../build/browser-wasi', file), path.join(dist, file));
 await copyFile(path.join(root, '../build/browser-wasi/tower.wasm'), path.join(dist, 'tower.wasm'));
 let threads = false;

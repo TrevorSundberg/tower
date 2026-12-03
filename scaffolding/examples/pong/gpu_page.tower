@@ -6,7 +6,7 @@ emit("import {openBorrowedGraphics} from './graphics-imports.mjs';\n");
 emit_canvas_input();
 // One borrowed provider per submitted frame, on the same device. Keep the
 // Wasm instance alive until the provider returns its completed bitmap.
-emit("export async function openCourt(canvas, module, signal, report) {\n");
+emit("export async function openCourt(canvas, module, signal, report, autoplay = true) {\n");
 method_line("", "signal", "throwIfAborted", "");
 method_line("const adapter = await ", "navigator.gpu", "requestAdapter", "");
 emit("if (!adapter) throw Error('WebGPU adapter unavailable');\n");
@@ -77,5 +77,5 @@ method_line("const pointer = ", "guest", "pong_install_compute", "bytes.length")
 emit("if (!pointer) throw Error('Cannot retain compute module');\n");
 method_line("", "context.memory()", "set", "bytes,pointer");
 emit("return true;};\n");
-emit("resize(); play(); return {play,stop,close,replaceCompute};\n");
+emit("resize(); if (autoplay) play(); return {play,stop,close,replaceCompute};\n");
 emit("} catch (error) {await close(); throw error;}\n}\n");

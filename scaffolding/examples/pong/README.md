@@ -70,3 +70,66 @@ same service accepts revisions 1, 2 and 3. The fixture checks all 44 returned
 bytes on each submission. The ordinary rebuild uses the game roots for
 vertex, fragment and command edits. Each edit has a corresponding full-image
 comparison and a byte-identical restore in the assignment evidence.
+
+## Playing and editing Pong
+
+Select **Pong** in the Playground project picker. Click the court or Tab into it
+to focus the game. W/S and the up/down arrows move the left paddle. Pointer
+motion places the paddle at the pointer's backing-pixel position. Tab leaves
+the court and releases held keys. Stop freezes the last completed image.
+Play resumes the session. The frame player runs WebAssembly and WebGPU.
+
+The **Build** selector exercises two paths through the editor.
+
+- **Script import** checks the selector in `play_script.tower`. In
+  `live_commands.tower`, change `output[base + 1] = 1` to zero. Each draw
+  then has zero instances and the court clears. The compiler checks the
+  selected producer, and the device validates the replacement pipeline.
+  The running game can accept that edit when its checked application does
+  not import the edited module and the other inputs still match.
+- **Ordinary project** recompiles `play.tower` with its imports. Change
+  `color.g` to `0.0` in `shading.tower` to remove green from the court
+  geometry, or halve the multiplier on `clip.y` to compress it vertically.
+  Rejected source leaves the last completed frame visible.
+
+The catalog seeds the ordinary and script command modules from the same
+source bytes. They are separate editable files in a project ZIP or browser
+save. Their initial relationship in Git is the relative symlink
+`live_commands.tower`. Three former examples live in
+`archived-examples.json` for saved projects and regression runs.
+`examples.json` contains the current picker seeds.
+
+For the focused native tests, generated binding comparisons and standalone
+browser fixtures, use the same LLVM 19 tools as above and the registered
+LLVM submodule. The build directory must be outside the source directory.
+
+```sh
+root=$PWD
+out=$root/build/pong-input
+mkdir -p "$out"
+make -C "$out" -f "$root/scaffolding/examples/pong/input.mk" \
+  TOWERC="$root/build/pong-compiler/towerc" check gpu
+cp "$root/playground/dist/tower-llvm.wasm.gz" "$out/"
+python3 -m http.server 8080 --bind 127.0.0.1 --directory "$out"
+```
+
+Open `/play.html` for the standalone script editor, `/play.html?profile=ordinary`
+for the ordinary compiled game, or `/input.html` for two independent Canvas2D
+input owners. Use the LLVM reactor from the verified release or the same
+source build. Production packaging builds `frame-math.o` from LLVM compiler-rt
+for optimized wasm32 checked clock products. With the full Playground served,
+the normal Chromium regression is:
+
+```sh
+cd playground
+TOWER_TEST_URL=http://127.0.0.1:4173 npx playwright test \
+  --project=desktop --grep 'Pong retains its checked script'
+```
+
+The DOM provider currently feeds physical keyboard keys and the primary
+pointer into each focused owner. The Tower snapshot API also accepts a
+controller ID, connection/loss, timestamped stick axes, a dead zone and
+D-pad edges. Controller events are exercised by Tower fixtures. Browser
+Gamepad polling, multiple simultaneous touch contacts and trackpad gestures
+remain extension points. The optional pointer-lock path uses the focused
+canvas and releases it on cancellation or blur.

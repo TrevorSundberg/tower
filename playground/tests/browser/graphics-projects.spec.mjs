@@ -1,3 +1,4 @@
+import './archived-graphics.mjs';
 import {test, expect} from '@playwright/test';
 import png from 'pngjs';
 import {createHash} from 'node:crypto';

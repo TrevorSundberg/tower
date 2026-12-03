@@ -10,7 +10,7 @@ emit("const lifetime = new AbortController();\n");
 method_line("", "window", "addEventListener", "'pagehide',() => lifetime.abort(),{once:true}");
 emit("const profile = new URLSearchParams(location.search).get('profile') ?? 'script';\n");
 emit("if (profile !== 'script' && profile !== 'ordinary') throw Error('Unsupported Pong profile: '+profile);\n");
-method_line("const module = await ", "WebAssembly", "compileStreaming", "fetch(profile === 'script' ? 'play_script.wasm' : 'play.wasm',{signal:lifetime.signal})");
+method_line("const module = await ", "WebAssembly", "compileStreaming", "fetch('play.wasm',{signal:lifetime.signal})");
 emit("const report = error => {document.querySelector('output').value = error.message; console.error(error);};\n");
 emit("try { const court = await openCourt(canvas,module,lifetime.signal,report);\n");
 method_line("", "document.querySelector('[name=play]')", "addEventListener", "'click',court.play,{signal:lifetime.signal}");

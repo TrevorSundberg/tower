@@ -13,6 +13,6 @@ export fn browser_emit_graphics_stage(program: SemanticProgram*, selected: Found
     var compute = stage == WordShaderStage.Compute;
     var error = emit_parameter_shader(program, selected, result, stage, ShaderProfile.WebGPU, offset, options,
         {ScalarWordEdge, ScalarWordEdge, 1}, null, graphics, &parameters, null, compute, true);
-    if compute && error == null && parameters.push_bytes == 0 { return "Parameter shader import requires a checked parameter block"; }
+    if compute && error == null && parameters.push_bytes == 0 { return "Parameter shader import requires a checked ComputeParameters declaration"; }
     return error;
 }

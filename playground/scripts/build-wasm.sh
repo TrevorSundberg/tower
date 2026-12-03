@@ -22,6 +22,9 @@ if [[ $mode == ide ]]; then
   exit 0
 fi
 cmake --build "$repo/build/browser-wasi" --parallel "${TOWER_BUILD_JOBS:-4}"
+# LLVM may lower checked 64-bit products in a wasm32 game to compiler-rt.
+"$sdk/bin/clang" --target=wasm32-unknown-unknown -O2 -ffreestanding -c \
+  "$repo/third_party/llvm-project/compiler-rt/lib/builtins/multi3.c" -o "$repo/build/browser-wasi/frame-math.o"
 mkdir -p "$repo/build/linking"
 # This small post-build fixture is serial; it does not inherit CMake cache options.
 "$bootstrap" "$repo/scaffolding/tests/foreign_fixture.tower" --jobs 1 --library --target wasm32-unknown-unknown -o "$repo/build/linking/wasm-fixture.o"

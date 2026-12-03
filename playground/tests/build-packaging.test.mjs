@@ -36,6 +36,7 @@ test('deployment bundles remove stale backends, require complete packs and check
     for (const name of ['llvm', 'libcxx'])
       await put(`third_party/llvm-project/${name}/LICENSE.TXT`, `synthetic ${name} notice\n`);
     await put('build/browser-wasi/tower.wasm');
+    await put('build/browser-wasi/frame-math.o');
     await put('build/browser-wasi/script_watch.wasm');
     await put('build/browser-wasi/stream_history.wasm');
     await put('build/browser-wasi/script_runtime.wasm');
@@ -101,9 +102,13 @@ test('deployment bundles remove stale backends, require complete packs and check
       await assert.rejects(readFile(path.join(dist,name)), {code:'ENOENT'});
     await checkManifest();
     const catalog = JSON.parse(await readFile(path.join(dist, 'examples.json')));
+    const archived = JSON.parse(await readFile(path.join(dist, 'archived-examples.json')));
     const ids = catalog.map(project => project.id);
     assert.equal(new Set(ids).size, ids.length, 'every project has a unique dropdown value');
     assert.ok(!ids.includes('example:tests'));
+    assert.equal(catalog.find(p => p.id === 'example:pong')?.name, 'Pong');
+    assert.deepEqual(archived.map(p => p.id), ['example:gpu_indirect','example:gpu_vertex_color','example:gpu_perspective']);
+    assert.ok(archived.every(p => p.archived && !ids.includes(p.id)));
     const stdin = catalog.find(project => project.id === 'example:stdin');
     assert.equal(stdin?.name, 'Standard input');
     assert.equal(stdin?.runtime, 'program');
@@ -145,7 +150,7 @@ test('deployment bundles remove stale backends, require complete packs and check
     for (const file of compute.files)
       assert.equal(file.text, await readFile(path.join(fixture, 'scaffolding/examples/shader_compute', file.path), 'utf8'));
     for (const [name, sources] of Object.entries(projectSources)) {
-      const project = catalog.find(entry => entry.id === 'example:' + name);
+      const project = catalog.concat(archived).find(entry => entry.id === 'example:' + name);
       assert.ok(project, name + ' missing from catalog');
       if (project.runtime === 'graphics') {
         assert.match(project.files[0].text, /import library\.graphics\.gpu;/);
@@ -160,7 +165,7 @@ test('deployment bundles remove stale backends, require complete packs and check
         assert.equal(file?.text, expected, name + ' source ' + source);
       }
     }
-    const bound = catalog.find(p => p.id === 'example:gpu_vertex_color');
+    const bound = archived.find(p => p.id === 'example:gpu_vertex_color');
     assert.equal(bound.shaderPackage.profile, 'webidl-stage-artifacts-v1');
     const legacyFiles = [{path:'main.tower', text:await readFile(path.join(fixture,
       'scaffolding/examples/playground_vertex_color/main.tower'), 'utf8')},

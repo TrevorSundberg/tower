@@ -17,6 +17,8 @@ export async function packageShaders(dist, names) {
     [name, await readFile(join(dist, name + '.tower'), 'utf8')])));
   const catalogPath = join(dist, 'examples.json');
   const catalog = JSON.parse(await readFile(catalogPath));
+  const archivePath = join(dist, 'archived-examples.json');
+  const archived = JSON.parse(await readFile(archivePath));
   const compressed = await readFile(join(dist, 'tower-llvm.wasm.gz'));
   const llvm = gunzipSync(compressed);
   const compilerSha256 = await sha256(llvm);
@@ -27,7 +29,7 @@ export async function packageShaders(dist, names) {
     ({path, text:await readFile(new URL(path, indexedRoot), 'utf8')})));
   const indexed = {version:1, name:'Indexed word storage', runtime:'graphics', active:'main.tower',
     files:indexedFiles, builtins, links:{}};
-  for (const example of [...catalog.filter(example => example.runtime === 'graphics'), indexed]) {
+  for (const example of [...catalog.filter(example => example.runtime === 'graphics'), ...archived, indexed]) {
     requireTowerShaderSources(example.files);
     if (example.shaderPackage?.profile === stageArtifactProfile) {
       const tower = await loadTower(await readFile(join(dist,'tower.wasm')), undefined, builtins.foundation,
@@ -61,6 +63,7 @@ export async function packageShaders(dist, names) {
   const archive = await exportProject(indexed).arrayBuffer();
   await writeFile(join(dist, 'indexed-words.zip'), new Uint8Array(archive));
   await writeFile(catalogPath, JSON.stringify(catalog) + '\n');
+  await writeFile(archivePath, JSON.stringify(archived) + '\n');
   // Issue the saved fixture's receipt with this distribution's compiler and library.
   const fixture = new URL('../tests/fixtures/checked_compute.zip', import.meta.url);
   const saved = await importProject(new Blob([await readFile(fixture)]));

@@ -25,7 +25,7 @@ import { createCompilerWorker } from './compiler-worker-group.mjs';
 
 import {paintTrace, executionMarks, traceMarks} from './source-trace.mjs';
 import {createTemporalProjectHost} from './temporal-project.mjs';
-import {startGraphicsProject, disposeGraphicsCanvas, presentGraphicsFrame, retireGraphicsWorker, upgradeBrowserProvider} from './graphics-project.mjs';
+import {startGraphicsProject, disposeGraphicsCanvas, presentGraphicsFrame, retireGraphicsWorker, upgradeBrowserProvider, frameTargets, installedExamples} from './frame-project.mjs';
 
 await prepareCompilerIsolation();
 
@@ -161,7 +161,7 @@ function showCode(id, text) { outputPanes.get(id).code.setText(text); }
 function setPhase(backend, text = '') { runnerPanes.get(backend).setPhase(text); }
 function downloadName(key, extension) { return $('filename').textContent.replace(/\.tower$/, '')+'-'+key+'.'+extension; }
 const selectedNativeKeys = () => nativeTargetKeys.filter(key => selectedTargets[key]);
-const buildKeys = () => [...selectedNativeKeys(), ...Object.keys(sourceTargets).filter(key=>selectedTargets[key])];
+const buildKeys = () => frameTargets(project, [...selectedNativeKeys(), ...Object.keys(sourceTargets).filter(key=>selectedTargets[key])]);
 let autoTimer = 0, documentRevision = 0, executedRevision = -1;
 let temporalSessionRevision = 0;
 const compositionRetryMs = 200;
@@ -181,7 +181,7 @@ const fileStates = new Map(), bundledExamples = new Map(), compilerSources = new
 let retainedCompilerObjects;
 let compilerBuildWorker, compilerBuildTimer, compilerBuildId = 0, compilerBuildSnapshot = '', compilerGeneration = 0;
 const backendIds = ['interpreter', 'fast', 'llvm'];
-const selectedBackends = () => backendIds.filter(key => selectedTargets[key === 'llvm' ? 'wasm' : key]);
+const selectedBackends = () => frameTargets(project, backendIds).filter(key => selectedTargets[key === 'llvm' ? 'wasm' : key]);
 const outputId = backend => backend === 'interpreter' ? 'execution-output' : backend === 'fast' ? 'fast-output' : 'llvm-output';
 const errorId = backend => backend === 'interpreter' ? 'execution-error' : backend === 'fast' ? 'fast-error' : 'llvm-error';
 function isExecuting() { return projectRunPending || Object.values(runners).some(runner => runner.worker); }
@@ -430,7 +430,7 @@ function stopExecution(message, preserveCompilation = false) {
     }
   }
   if (projectRunPending) temporalHost?.cancel();
-  graphicsRun?.dispose(); graphicsRun = undefined;
+  graphicsRun?.dispose(preserveCompilation); graphicsRun = undefined;
   projectRunPending = false; projectRunError = undefined;
   if (!preserveCompilation) for (const [worker,timer] of settlingExecutionWorkers) {
     clearTimeout(timer); worker.terminate(); settlingExecutionWorkers.delete(worker);
@@ -1168,7 +1168,7 @@ function selectFile(path, fresh = false) {
   $('filename').textContent = editingModule ? editingModule + '.tower' : path;
   editor.setState(fileStates.get(path) ?? EditorState.create({doc:text, extensions:editorExtensions}));
   showPosition(editor.state);
-  if (fresh || (!recordingOrdinaryScript() && !standaloneScript(path))) { stopExecution(undefined,!!computeWorker); clearCompiled(); }
+  if (fresh || (!recordingOrdinaryScript() && !standaloneScript(path))) { stopExecution(undefined,!!computeWorker || !!project.shaderPackage?.requestedFrames); clearCompiled(); }
   clearInspection(); renderFiles(); changed(false); schedule();
 }
 function showPosition(state) {
@@ -1412,11 +1412,12 @@ $('editor-error').onclick = () => goToDiagnostic(editor);
 
 
 async function loadExampleProjects() {
-  const [builtinNames, exampleProjects] = await Promise.all(['builtins.json', 'examples.json'].map(async path => {
+  const [builtinNames, activeExamples, archivedExamples] = await Promise.all(['builtins.json', 'examples.json', 'archived-examples.json'].map(async path => {
     const response = await fetch('./' + path);
     if (!response.ok) throw new Error('Unable to load ' + path);
     return response.json();
   }));
+  const exampleProjects = activeExamples.concat(archivedExamples);
   const builtins = Object.fromEntries(await Promise.all(builtinNames.map(async name => {
     const response = await fetch('./' + name + '.tower');
     if (!response.ok) throw new Error('Unable to load ' + name);
@@ -1442,7 +1443,7 @@ async function loadExampleProjects() {
     }
   }
   catch (error) { $('project-storage').textContent = 'Browser storage unavailable: ' + error.message; }
-  for (const example of exampleProjects) {
+  for (const example of installedExamples(projects, exampleProjects)) {
     const {id, name, files, stdin = '', runtime, temporalInput} = example;
     const saved = projects.find(p => p.id === id);
     if (id === 'example:script_import' && saved && projectSources(saved)[0]?.path === 'browser_host.tower') {

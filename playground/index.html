@@ -62,7 +62,9 @@
         <textarea id="program-input" spellcheck="false" autocapitalize="off" autocomplete="off" disabled></textarea>
       </section>
       <section class="graphics-panel panel" aria-label="Graphics">
-        <div class="panel-heading"><strong>Graphics</strong></div>
+        <div class="panel-heading"><strong>Graphics</strong>
+          <div id="frame-controls" hidden><label>Build <select aria-label="Game build"><option value="script">Script import</option><option value="ordinary">Ordinary project</option></select></label>
+            <button type="button" name="play">Play</button> <button type="button" name="stop">Stop</button> <output aria-live="polite"></output></div></div>
         <div class="canvas-surface"><canvas id="graphics-canvas" width="320" height="240" aria-label="Program graphics output"></canvas></div>
       </section>
     </div>

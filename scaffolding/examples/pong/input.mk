@@ -17,6 +17,25 @@ check: web
 	$(TOWERC) --test $(example)platform_session_test.tower --jobs 1 --test-details
 	$(TOWERC) --test $(example)game_test.tower --jobs 1 --test-details
 
+# Regenerate the browser transport in the build directory and verify the
+# sources consumed by esbuild and the browser regression suite.
+editor_bindings := frame-project.mjs frame-worker.mjs archived-graphics.mjs
+check: check-bindings
+.PHONY: check-bindings
+check-bindings: $(editor_bindings)
+	cmp frame-project.mjs $(repo)/playground/src/frame-project.mjs
+	cmp frame-worker.mjs $(repo)/playground/src/frame-worker.mjs
+	cmp archived-graphics.mjs $(repo)/playground/tests/browser/archived-graphics.mjs
+frame-project.mjs: input_module = editor_frames
+frame-worker.mjs: input_module = frame_worker
+archived-graphics.mjs: input_module = regression_catalog
+frame-project.mjs: $(example)editor_frames.tower
+frame-worker.mjs: $(example)frame_worker.tower
+archived-graphics.mjs: $(example)regression_catalog.tower
+$(editor_bindings): $(TOWERC) $(rules)
+	$(TOWERC) $(example)$(input_module).tower --jobs 1 --interpret --depfile $@.d -o $@ > $@
+-include $(addsuffix .d,$(editor_bindings))
+
 input.html: $(example)input.html
 	cp $< $@
 input_page.mjs: $(example)input_page.tower $(TOWERC) $(rules)
@@ -35,20 +54,15 @@ pong.wasm: pong.o runtime.o multi3.o $(rules)
 
 # Use a compiler built from the smooth-stage renderer revision or later.
 PONG_SOURCE ?= $(example)
-project_sources := play_script.tower play.tower browser_session.tower platform_session.tower game.tower scene.tower frame.tower webgpu.tower webgpu_commands.tower stages.tower shading.tower commands.tower
+project_sources := play.tower play_script.tower live_commands.tower browser_session.tower platform_session.tower game.tower scene.tower frame.tower webgpu.tower webgpu_commands.tower stages.tower shading.tower commands.tower
 providers := $(repo)/scaffolding/library/graphics/providers/catalog.tower
 project_options := --jobs 1 --target wasm32-unknown-unknown --foundation $(repo)/scaffolding/foundation.tower --providers $(providers) --webidl
 resource_files := $(shell cat $(repo)/scaffolding/builtin_modules.txt)
 
 .PHONY: gpu
-gpu: play.wasm play_script.wasm play.html play_page.mjs graphics-imports.mjs host-bytes.mjs shader-assets.mjs project_files.txt resources/builtin_modules.txt $(addprefix source/,$(project_sources)) $(addprefix resources/,$(resource_files))
+gpu: play.wasm play.html play_page.mjs graphics-imports.mjs host-bytes.mjs shader-assets.mjs project_files.txt resources/builtin_modules.txt $(addprefix source/,$(project_sources)) $(addprefix resources/,$(resource_files))
 play.wasm: $(PONG_SOURCE)/play.tower multi3.o $(TOWERC) $(rules)
 	$(TOWERC) $< $(project_options) --link $(abspath multi3.o) --depfile $@.d -o $@
-play_script.o: $(PONG_SOURCE)/play_script.tower $(TOWERC) $(rules)
-	$(TOWERC) $< $(project_options) --emit object --depfile $@.d -o $@
-play_script.wasm: play_script.o runtime.o multi3.o $(rules)
-	$(WASM_LD) --no-entry --export=tower_main $(addprefix --export=,$(exports) pong_completed pong_visible pong_install_compute pong_release_compute) $(filter %.o,$^) -o $@
-	@printf '%s: %s\n' '$@' '$(filter %.o,$^)' > $@.d
 play_page.mjs: $(example)play_page.tower $(TOWERC) $(rules)
 	$(TOWERC) $< --jobs 1 --interpret --depfile $@.d -o $@ > $@
 play.html: $(example)play.html
@@ -70,4 +84,4 @@ source/%: $(PONG_SOURCE)/%
 	@mkdir -p $(@D)
 	@cp $< $@
 
--include play.wasm.d play_script.o.d play_script.wasm.d play_page.mjs.d shader-assets.mjs.d
+-include play.wasm.d play_page.mjs.d shader-assets.mjs.d

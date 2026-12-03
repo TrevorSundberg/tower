@@ -7,7 +7,7 @@ fn emit_compute_editor(): void {
     emit("import {projectShaderCompiler} from './shader-assets.mjs';\n");
     emit("async function textFile(path, signal) {const response = await fetch(path,{signal}); if (!response.ok) throw Error(path+' '+response.status); return response.text();}\n");
     emit("async function openComputeEditor(court, editor, apply, output, signal) {\n");
-    emit("const entry = 'play_script.tower', path = 'commands.tower';\n");
+    emit("const entry = 'play_script.tower', path = 'live_commands.tower';\n");
     emit("editor.value = await textFile('source/'+path,signal);\n");
     emit("let service, revision=0;\n");
     emit("async function load() { const names = (await textFile('resources/builtin_modules.txt',signal)).trim().split(/\\s+/);\n");

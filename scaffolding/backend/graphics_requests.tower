@@ -64,6 +64,7 @@ fn parameter_shader_requests(program: SemanticProgram*, witness: FoundationNode*
     if marker.scalar != SStruct || marker.record == null || marker.pointers != 1 { return invalid; }
     foreach (var entity in &sem_get(program.root).items) {
         var declaration = sem_get(entity);
+        var found = false;
         foreach (var metadata in &declaration.attributes) {
             var value = sem_get(metadata);
             if value.items.length == 0 || value.type.record == null { continue; }
@@ -71,6 +72,8 @@ fn parameter_shader_requests(program: SemanticProgram*, witness: FoundationNode*
             if fields.length == 0 { continue; }
             var first = sem_get(fields.data[0]);
             if first.type.record != marker.record || first.type.pointers != 0 { continue; }
+            if found { return "Duplicate parameter shader import on the same declaration"; }
+            found = true;
             if fields.length != 2 || value.items.length != 2 || !sem_equal(sem_name(first), "protocol")
                 || !sem_equal(sem_name(sem_get(fields.data[1])), "entry") { return invalid; }
             var entry = sem_get(sem_get(value.items.data[1]).value);

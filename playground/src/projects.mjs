@@ -38,6 +38,9 @@ export function validateProject(project) {
 // Only omit exact stock snapshots. The database retains edited sources,
 // grammar, links and inputs under their original IDs.
 const retiredExamples = new Map([
+  ['example:gpu_indirect',['Compute and indirect draw','7db9db12d2a939fc3d0811c5c8041a22dd235aad64e59d9d00c0f4651171fa78']],
+  ['example:gpu_vertex_color',['Bound vertex colors','ee676bbc04944845733f8173a2a05234216e732bc00ec6622e0997f0d0bd6e7b']],
+  ['example:gpu_perspective',['Perspective triangle','072c66fc6b04ba75df11364974df6ad8d117842bf9eecd1b3a83595c3da3ccbe']],
   ['example:script_import', ['Editable script','ab513b11a339f560f052ecc74ec975e66b3f7d892cdc8642cbb325fef8591dd8','P0']],
   ['example:fare',['Temporal fare meter','c52a8d04ea7e1a6a29db4a856cd7c7e7693dc153ac755766666f0c7937eea724','63']],
   ['example:byte_inspector',['Temporal byte inspector','41a65df98060a6cf7da68a5db43e69f77ba190e63065f60360af300cd6eacbff','A']],

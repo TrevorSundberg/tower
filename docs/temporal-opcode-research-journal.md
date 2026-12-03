@@ -210354,3 +210354,79 @@ Retained both listings and raw/optimized IR. A separate LLVM default O2
 diagnostic pass reported SLP stores and refused loops. QEMU results establish
 emulated correctness only. Performance and hardware overlap come from the
 isolated worker assignments.
+#### Pong catalog, editor and input verification on host 12
+
+The assigned publisher accepted `d94cb12bd02819062cd9f5e63b1e9261b3689eec`
+on main. Its first check caught a missing indexed-indirect module in the
+installed resource set. Adding the existing module to the pin and editor
+manifest fixed it. The checked successor passed four input/session tests,
+six game tests and three renderer tests. Jenkins #351 selected that exact
+revision and failed in the pre-existing interpreter Wasm bootstrap comparison
+with `Unexpected runtime dependency: __table_base`. No site archive was
+available for this revision. The live receipt still identified Jenkins #327,
+revision `83438234bb7a3776a1fc6d4345eea2ab684fda67` and SHA-256
+`f3e1bf703608990e0a285f4b047b2a52ff8e7510482fa2ee69b8161e7ee2d075`.
+
+The picker installs Pong from the public seeds. A separate archive supplies
+the original three graphics projects and their stage receipts to the ZIP and
+saved-project migration. The existing source and library digest checks retire
+exact stock. A fresh Chromium context showed Pong and omitted all three
+retired seeds. A later context reopened an edited bound-color project by its
+original ID, kept its source suffix and a renamed perspective project, and
+omitted the exact indirect stock snapshot. The existing graphics suite still
+opens the archived fixtures.
+
+The page now owns the game canvas, compiler worker and its worker group. A
+late compiler result has to match the pending request. A submitted frame has
+to match the playing guest, submit ticket and backing dimensions. The
+provider waits for queue completion and validation before transferring the
+bitmap. Pausing an edit releases the input listeners. Replacing the game
+closes the old frame owner. The standalone input test keeps two WebAssembly
+instances and canvases live. Actual keyboard Tab navigation, W, held arrow
+release across blur, pointer placement, Stop/Play, 480×240 to 744×372 at
+DPR 2 and reversal passed. The controller connection, loss and dead-zone
+tests used injected Tower samples. Hardware touch, controller, pointer lock
+and trackpad gesture delivery were not measured.
+
+The first editor test exposed two ownership errors. A bare Worker lacked
+the page's compiler-pool port, and switching source tabs disposed a retained
+game. The editor now uses its existing compiler worker group, and retains the
+canvas owner across a source-tab edit. In script mode the compiler checks
+`play_script.tower` and its separate editable producer `live_commands.tower`.
+The ordinary application is compiled from `play.tower`. The app frontend's
+dependency readback must exclude the script producer before a subsequent
+edit may replace only that shader. Both project paths initially contain the
+same command producer, and edits to input used by the app go through a whole
+application recompile.
+
+The served full editor used the current-source single-worker Graph reactor,
+#327 LLVM reactor, ordinary esbuild bundle and RTX 4070 Ti. After a script
+edit, all 40716 pixels of the 261×156 backing canvas were clear. Invalid
+syntax retained that output. Restore drew the geometry again. Changing
+ordinary fragment green to zero affected every covered pixel. Halving vertex
+clip Y moved the vertical extrema from 16..87 to 47..82. The rejected
+ordinary edit kept the prior fragment. Stopping held the frame counter;
+restarting advanced it and switching projects disposed the controls. Both
+the ordinary and retained builds ran through the editor's graphics panel.
+The full threaded release reactor on Jenkins remains a separate qualification.
+
+Native replay used an idle Ryzen 5 5600X, Linux x64, one optimized process
+on CPU 2, both host timing locks, alternating warm runs. Direct and input
+owner paths produced 3209974034 at 240 ticks and 2948208464 at 2 million
+ticks. Median large wall times were 0.258 and 0.307 s respectively. CPU
+tracked wall time. Both short runs were under 1 ms including launch. The
+snapshot owner was 152 bytes and used fixed storage; wait4 peak RSS included
+the Python launcher's roughly 11 MiB pre-exec watermark. This event owner
+runs on one thread. Address/leak and thread instrumentation completed on
+the sample-to-simulation path; eleven TSan address-mapping startup failures
+preceded the completed run. LLVM bounds-pass replay matched the checksum.
+The emitted raw-pointer IR did not show dynamic bounds-trap sites. These
+checks do not instrument the Chromium WebGPU implementation.
+
+Independent touches of the copied selected Wasm runtime and explicit multi3
+object each rebuilt the ordinary executable exactly once. For the manually
+linked reference, touching the guest object, runtime object or multi3 object
+alone also rebuilt it once. Object output remained clean for link-only
+changes. Code, fixtures, raw passes and failures, device reports, images,
+command lines, timing samples and receipts are indexed in assignment
+`c31a689d-c1d6-4b3d-b536-21ec5c99aad8.tar.gz`.

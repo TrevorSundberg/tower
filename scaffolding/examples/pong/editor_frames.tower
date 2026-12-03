@@ -1,0 +1,40 @@
+import tower;
+import gpu_page;
+import library.graphics.browser.frame_bindings;
+
+// The editor keeps its project, sources and compiler selection. The canvas
+// owns the Play controls, submitted frames and one compiler worker.
+emit("import {startGraphicsProject as oneShot,disposeGraphicsCanvas as clearCanvas} from './graphics-project.mjs';\n");
+emit("export {presentGraphicsFrame,retireGraphicsWorker,upgradeBrowserProvider} from './graphics-project.mjs';\n");
+emit("import {compilerSelection} from './compiler-selection.mjs';\n");
+emit("import {createCompilerWorker} from './compiler-worker-group.mjs';\n");
+emit("const owners=new WeakMap();\n");
+emit("export const frameTargets=(project,targets)=>project?.shaderPackage?.requestedFrames?[]:targets;\n");
+emit("export const installedExamples=(projects,seeds)=>seeds.filter(s=>!s.archived||projects.some(p=>p.id===s.id));\n");
+emit("export function disposeGraphicsCanvas(canvas){owners.get(canvas)?.destroy();clearCanvas(canvas);}\n");
+emit("export function startGraphicsProject(request){const {canvas,project}=request; if (!project.shaderPackage?.requestedFrames) return oneShot(request);\n");
+emit("let owner=owners.get(canvas); if (!owner || owner.project!==project) {owner?.destroy(); owner=frameOwner(canvas,project); owners.set(canvas,owner);}\n");
+emit("const done=owner.update(); return {done,dispose:preserve=>preserve?owner.pause():owner.destroy()};}\n");
+emit("function frameOwner(canvas,project){const controls=document.getElementById('frame-controls'),profile=controls.querySelector('select'),status=controls.querySelector('output');\n");
+emit("const life=new AbortController(), options={signal:life.signal}; let court, candidate, accepted, worker, pending, revision=0, stopRequested=false, closed=false;\n");
+emit("controls.hidden=false; status.value=''; profile.value='script';canvas.width=640;canvas.height=384; const report=e=>{status.value=e.message; console.error(e);};\n");
+emit("function drop(){candidate?.abort();candidate=undefined;if(pending){pending.reject(Error('Superseded frame compilation'));pending=undefined;worker?.terminate();worker=undefined;}}\n");
+emit("function pause(){++revision;drop();court?.stop();}\n");
+emit("function destroy(){if(closed)return;closed=true;pause();life.abort();worker?.terminate();worker=undefined;court?.close().catch(report);court=undefined;owners.delete(canvas);controls.hidden=true;status.value='';}\n");
+emit("function compile(input){if(!worker){worker=createCompilerWorker(new URL('./frame-worker.js',import.meta.url),{type:'module'});worker.onmessage=({data})=>{if(pending?.id!==data.id)return;const reply=pending;pending=undefined;data.error?reply.reject(Error(data.error)):reply.resolve(data);};worker.onerror=e=>{const wait=pending;pending=undefined;worker.terminate();worker=undefined;wait?.reject(Error(e.message));};}\n");
+emit("return new Promise((resolve,reject)=>{pending={id:input.id,resolve,reject};worker.postMessage(input);});}\n");
+emit("async function update(){pause();const id=revision, mode=profile.value,optimize=document.getElementById('optimize').checked,compiler=compilerSelection();\n");
+emit("const snapshot=structuredClone({files:project.files,builtins:project.builtins,links:project.links,library:project.library,shaderPackage:project.shaderPackage}); const sources=key=>JSON.stringify([snapshot.files.map(f=>[f.path,f.path===key?null:f.text]),snapshot.builtins,snapshot.library,snapshot.shaderPackage,mode,optimize,compiler.revision]);\n");
+emit("const stageOnly=mode==='script'&&accepted?.root && !Object.keys(snapshot.links??{}).length && sources(accepted.root)===accepted.key ? accepted.root:undefined;\n");
+emit("status.value='Compiling '+mode+' project';try {const result=await compile({id,project:snapshot,compiler,profile:mode,optimize,stageOnly});if(id!==revision||closed)throw Error('Superseded frame compilation');\n");
+emit("if(result.module){const controller=new AbortController();candidate=controller;const next=await openCourt(canvas,result.module,controller.signal,report,false);if(id!==revision||closed){await next.close();throw Error('Superseded frame owner');}\n");
+emit("try {if(result.compute && !await next.replaceCompute(()=>result.compute))throw Error('Compute edit superseded');}catch(e){await next.close();throw e;}\n");
+emit("if(id!==revision||closed){await next.close();throw Error('Superseded frame owner');} const old=court;court=next;candidate=undefined;old?.close().catch(report);}\n");
+emit("else if(!court || !await court.replaceCompute(()=>result.compute))throw Error('Compute edit superseded');\n");
+emit("if(id!==revision||closed)throw Error('Superseded frame owner');const root=(result.standalone || stageOnly) ? result.compute?.declarationFile : undefined;accepted={root,key:sources(root)};if(!stopRequested)court.play();\n");
+emit("status.value=(result.module?'Recompiled '+mode+' project':'Applied script import')+' · revision '+id;return {summary:status.value};\n");
+emit("}catch(error){if(id!==revision||closed)return {summary:'Stopped'};status.value=error.message;throw error;}}\n");
+method_line("", "controls.querySelector('[name=play]')", "addEventListener", "'click',()=>{stopRequested=false;court?.play();},options");
+method_line("", "controls.querySelector('[name=stop]')", "addEventListener", "'click',()=>{stopRequested=true;pause();status.value='Stopped';},options");
+method_line("", "profile", "addEventListener", "'change',()=>document.getElementById('execute').click(),options");
+emit("return {project,update,pause,destroy};}\n");
