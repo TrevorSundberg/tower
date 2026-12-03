@@ -28,6 +28,34 @@ The kit emits both direct WGSL and Vulkan SPIR-V for this case. The following ed
 
 These checks compare compiler acceptance. The stock fixture supplies the recorded device results below. The working-color transform also needs to carry effective depth in alpha when it writes the tile.
 
+### Reproduce the imported halo address call
+
+[halo_address.tower](halo_address.tower) takes a workgroup origin in pixels, a tile slot and the two nonzero image extents. Its five-argument `source_pixel` calls the same private axis helper twice. To exercise the call in the first load, run the following from this directory with `TOWERC`, `TOWER_SHADER_RESOURCES` and `SDK` set as in the compiler instructions below. The copy retains the second load and both negative-red branches.
+
+```bash
+case_dir=$(mktemp -d)
+cp select.tower halo_address.tower "$case_dir/"
+awk '/^import tower;$/ { print; print "import halo_address as address;"; next }
+     /    var sx = gx / {
+         print "    var pixel = address.source_pixel(gx * GroupEdge, gy * GroupEdge, lane, width, height);"
+         print "    var sx = pixel % width;"
+         print "    var sy = pixel / width;"
+         replacing = 1
+     }
+     /    plane_load_zero[(]source, sx, sy,/ { replacing = 0 }
+     !replacing { print }' neighborhood.tower > "$case_dir/neighborhood.tower"
+src=$TOWER_SHADER_RESOURCES
+args=(--foundation "$src/foundation.tower" --providers "$src/library/graphics/providers/catalog.tower"
+      --jobs 1 --emit shader --shader-stage compute --symbol selected --shader-asset neighborhood --workgroup-size 8x8x1)
+"$TOWERC" "$case_dir/neighborhood.tower" --foundation "$src/foundation.tower" --jobs 1 \
+    --target wasm32-unknown-unknown --library --emit llvm-optimized -o "$case_dir/stage.ll"
+# Run each target independently to see its exit status.
+"$TOWERC" "$case_dir/select.tower" "${args[@]}" --target wasm32-unknown-unknown --webidl -o "$case_dir/neighborhood.wgsl"
+"$TOWERC" "$case_dir/select.tower" "${args[@]}" --target x86_64-pc-linux-gnu --api vulkan --shader-tools "$SDK" -o "$case_dir/neighborhood.spv"
+```
+
+At compiler `0fc04d68` the stage produces Wasm-targeted LLVM IR. Both GPU requests exit 1 with `unsupported Foundation expression`. To check host values, enumerate extents 1x1, 8x8, 9x1, 1x9 and 19x13 in that order. Walk workgroups with X advancing fastest, then slots 0 through 99. Each returned index must select the clamped image pixel at the workgroup origin plus the tile offset minus one texel on both axes. SHA-256 of the resulting 1,200 little-endian u32 indices is `17e738165378fecc515da1138684b7753faf0ef8543ac269413bda09dbec117f`.
+
 ### Four captured working-color texels
 
 [draw_working_color.bin](draw_working_color.bin) contains four 36-byte records from Draw's ordinary WebGPU temporal pass on an RTX 4060 Ti. They correspond, in order, to shared tile slots 0, 63, 64 and 99. Each record contains nine little-endian binary32 words in this order.

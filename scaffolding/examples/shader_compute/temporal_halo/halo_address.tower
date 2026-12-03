@@ -1,0 +1,18 @@
+import tower;
+
+// The 8x8 group loads a one-texel border on each side.
+var HaloWidth: u32 = 8 + 2;
+
+fn clamp_axis(padded: u32, extent: u32): u32 {
+    if padded == 0 { return 0; }
+    var coordinate = padded - 1;
+    if coordinate >= extent { return extent - 1; }
+    return coordinate;
+}
+
+// The origin is in pixels. Both image extents must be nonzero.
+export fn source_pixel(origin_x: u32, origin_y: u32, slot: u32, width: u32, height: u32): u32 {
+    var x = clamp_axis(origin_x + slot % HaloWidth, width);
+    var y = clamp_axis(origin_y + slot / HaloWidth, height);
+    return y * width + x;
+}
