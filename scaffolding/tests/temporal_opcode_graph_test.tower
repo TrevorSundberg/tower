@@ -568,6 +568,27 @@ fn opcode_test_store_aliases(req: DriverRequest*, width: u32): void {
     }
 }
 
+fn opcode_test_vacated_reader(req: DriverRequest*, width: u32): void {
+    var source = "import tower; import library.platform; var input:u8[2]; platform_read(0,&input[0],2); var pair:u8[2]; fill(&pair[0],97,2); pair[convert(usize,input[0]&1)]=input[1]; platform_write(1,&pair[0],1); platform_write(2,&pair[1],1);";
+    execution_fixture_input(req, "vacated_reader.tower");
+    var session: ExecutionSession = default; defer execution_session_close(&session);
+    execution_compile(&session, source, width, req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
+        && execution_session_opcode_enable(&session, request) && graph_test_begin(&session, 1, 1, "0a"), "record two independent writes");
+    graph_test_finish(&session);
+    execution_check(graph_test_begin(&session, 1, 2, "1b"), "change the store value and destination together");
+    graph_test_finish(&session);
+    var run = session.graph_temporal.accepted;
+    opcode_store_oracle(req, &session, source, width, "1b");
+    var arrived = false;
+    foreach (var id in &run.repair.dispatched) {
+        execution_check(id != run.writes.data[0].occurrence, "the vacated address still supplies the same byte");
+        if id == run.writes.data[1].occurrence { arrived = true; }
+    }
+    execution_check(arrived && run.changes.length == 1 && run.changes.data[0].ordinal == 1, "new destination changes only stderr");
+}
+
 fn opcode_test_store_lifetime(req: DriverRequest*, width: u32, initialized: bool): void {
     var source = initialized
         ? "import tower; import library.platform; var k:u8; platform_read(0,&k,1); var b=alloc(u8,16); fill(b,46,16); b[convert(usize,k&1)]=88; free(b); var again=alloc(u8,16); platform_write(1,again,2); free(again);"
@@ -708,6 +729,7 @@ fn temporal_opcode_graph_tests(request: DriverRequest*): void {
     for (var width: u32 = 4; width <= 8; width += 4) {
         opcode_test_store_address(request, width);
         opcode_test_store_aliases(request, width);
+        opcode_test_vacated_reader(request, width);
         opcode_test_store_lifetime(request, width, true);
         opcode_test_store_lifetime(request, width, false);
         for (var engine: usize = 0; engine < 2; engine++) {

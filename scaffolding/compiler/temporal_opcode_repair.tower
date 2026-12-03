@@ -152,10 +152,24 @@ fn opcode_changed_binding(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, e
 
 // This recorder query compares the consumed byte versions before any guest
 // dispatch. If their projections match, only the subscription can need repair.
-fn opcode_reuse_memory_inputs(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, problem: u8**): bool {
+fn opcode_reuse_memory_inputs(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, input: TemporalStdin*, problem: u8**): bool {
     var row = &h.rows.data[id-1];
     var range = opcode_recorded_range(row, id);
     var first = row.first+opcode_selection_prefix(row);
+    // An edge on the old memory producer can also queue an ordinary value
+    // notification. Validate the other inputs before following the new bytes.
+    if (r.dirty.data[id-1] & OpcodeValueDirty) != 0 {
+        for (var at = row.first; at < first; at++) {
+            var old = h.edges.data[at].operand;
+            if opcode_projection(h.rows.data[old.producer-1].value, old.lane) != opcode_read_operand(h, r, at) { return false; }
+        }
+        if row.kind == TemporalOpcode.RetainedByte && row.extent < input.reads.data[h.rows.data[row.operation-1].detail].count { return false; }
+        if row.kind == TemporalOpcode.TransferByte && row.operation != 0 {
+            var operation = &h.rows.data[row.operation-1];
+            var source = convert(usize, opcode_read_operand(h, r, operation.first+2))+(id-row.operation-1);
+            if source != range.address { return false; }
+        }
+    }
     var rebound = false;
     for (var i: usize = 0; i < range.length; i++) {
         var old = h.edges.data[first+i].operand;

@@ -206636,6 +206636,24 @@ Tower UBSan result is available. General changed control paths, new
 lifetime import occurrences, and changed copy destinations or lengths
 remain open.
 
+#### A store can move and change value in the same edit
+
+After integrating the packed Fast regressions at `0b9ef4fee`, both
+backends passed their existing temporal-opcode suites. The new Graph
+case exposed an extra guest dispatch: a store moved from pair[0] to
+pair[1] and changed its value from a to b. The old subscriber still got
+a notification for the value change. Its displayed byte at pair[0]
+now came from the earlier fill, which also supplied a. The recorder now
+checks any other consumed address, length, stream, read delivery or
+copy-source input before proving that a changed memory binding supplies
+the same projected bytes. On both Graph guest widths stdout occurrence
+83 stayed reusable, stderr occurrence 97 dispatched, output was ab and
+the total fell from 20 to 19. The direct ABI also checked a retained short
+read before an actual realloc transfer, with cancellation and undo.
+Fast independently refused the moving-store edit because its packed
+store recorder did not supply the original memory bound. Its displayed
+output and next identical-input receipt remained usable.
+
 ### Inspecting a Graph candidate before display acknowledgment
 
 Host 4, assignment `b9380abd-1ea7-4daa-b721-963c8d1852ef`. The checkbox

@@ -550,7 +550,7 @@ fn graph_opcode_step(graph: ExecutionGraphTemporal*, budget: usize): void {
         if r.dirty.data[i] != 0 {
             r.pending--;
             var error: u8* = null;
-            if r.dirty.data[i] != OpcodeMemoryDirty || !opcode_reuse_memory_inputs(h, r, i+1, &error) {
+            if (r.dirty.data[i] & OpcodeMemoryDirty) == 0 || !opcode_reuse_memory_inputs(h, r, i+1, &run.input, &error) {
                 error = opcode_dispatch(graph.machine, h, r, i+1, &run.input);
             }
             if error != null { graph_stop(graph, error, h.rows.data[i].node == null ? 0 : sem_get(h.rows.data[i].node).start); }
