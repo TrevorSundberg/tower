@@ -204163,6 +204163,56 @@ tree-state layout and per-plane reference words were requested from Draw.
 Draw assignment `b1de697e` retains the production scene and its existing
 Intel captures. The compiler pin and receiver commands are pending.
 
+**Draw fixture and Rendering replay, December 3.** Draw receipt
+`de549f3b-b25a-490c-ba9c-c95dd9dd5b6e` identifies Draw revision
+`dadbdcda`. Rendering fetched both served WGSL files with `curl -fsSL` and
+checked them with `sha256sum`. The ordinary file hashes to
+`253ba137ed5d0f9bd4800b9ea19b20957a44a71586bad02a881df2b2f346666d`;
+the compact file hashes to
+`761254b967bd76c014d81bd2f202b445a9e9a7baa6eebdeb98f5f7d7a5885307`.
+[Ordinary WGSL](https://kinmenkill.com/game/shaders/tree-MIP.comp.wgsl)
+and [compact WGSL](https://kinmenkill.com/game/compact/shaders/tree-MIP.comp.wgsl).
+
+The ordinary tree-state buffer is read-only at group 0 binding 24.
+All offsets below are bytes from the start of its bound range.
+`treeControl` starts at 8448. Read the enable word at 8460 and the entry
+index `e` at 8456. A zero enable leaves both outputs untouched. The 128
+entries start at 8640 and have a 256-byte stride. Read the layer as an
+`f32` at `8832 + 256*e` and convert its numeric value to `i32`. Both
+inputs and both outputs use that layer. Compact binding 953 adds a
+101584432-byte prefix, giving absolute offsets 101592892, 101592888 and
+`101593264 + 256*e`, respectively. Rendering derived these offsets from
+the two WGSL struct layouts.
+
+Draw verified the Vulkan layout by disassembly. Its sampled arrays are
+at set 0 bindings 25 and 26. The input level is the u32 at byte 120 of
+the 128-byte frame push block. The browser shader reads integer LOD zero
+from single-level views at mip `m-1` without a frame binding. Its
+ordinary sampled bindings are 900 and 932 in group 0. Both backends
+write RGBA16F array views of mip `m` at group 1 bindings 4 and 6.
+The 8×8×1 stage checks XY against the direct destination dimensions.
+
+Read taps in top-left, top-right, bottom-left, bottom-right order. The
+direct red values are `[0, 2, 8, 16]` and their alphas are
+`[0, 0.5, 1, 0]`. Ambient red is `[2, 6, 0, 8]` and ambient alpha is
+`[1, 0, 0.75, 0.75]`. Green and blue are zero throughout. Direct alpha
+weights the RGB of both planes and the ambient alpha. Divide by the
+sum of weights when it is positive, otherwise take the plain mean.
+Write the sum of weights divided by four into direct alpha.
+
+| Case | Direct RGBA16F words | Ambient RGBA16F words |
+| --- | --- | --- |
+| Weighted, sum 1.5 | `4600 0000 0000 3600` | `4000 0000 0000 3800` |
+| Clear only the four direct alphas | `4680 0000 0000 0000` | `4400 0000 0000 3900` |
+| Disable with both outputs prefilled | `3c00 4000 4200 4400` | `3c00 4000 4200 4400` |
+
+Rendering independently evaluated the four taps with exact fractions
+and checked the little-endian binary16 encodings. Draw observed these
+words on Intel 8086:7d67, D3D12 driver 32.0.101.9175, over six stock
+dispatches with neighboring layers and padding preserved. Qualification
+of Tower-emitted Vulkan and WebGPU modules remains with `92937f00`.
+This entry records the stock inputs and results for the worker.
+
 ### Repeated binding of the two scene planes on host 12
 
 Rendering assignment `eac39c53-a9e9-47d7-be63-c46d16d99aef` started on
