@@ -196428,6 +196428,15 @@ with its matching `branch-B-zZ.bin` before hashing the ordered stream.
 The prior physical readbacks cover the independent resource fixture.
 This documentation handoff reuses the original compiler and device evidence.
 
+At the `9c285b63` pin, the native app already reads the selected SPIR-V
+from executable memory. On WebGPU, `selected.tower` embeds WGSL and
+`webgpu.mjs` creates the module, binds both groups and records the dispatch.
+Rendering assignment `c7a72496-f1c6-423c-9e33-3af75f8b67ec` takes over
+these steps in the Tower application on a caller-owned compute pass. The caller
+ends and submits the pass. Its acceptance fixture is the existing 3,884-byte
+original, component edit and restore packet described in
+[the indexed-frame contract](../scaffolding/examples/shader_compute/indexed_frame/README.md).
+
 Draw subsequently compiled the complete two-lane PARTICLE_SETUP from one
 annotated source (`bd90475c`) with the SDK at Tower `9c285b63`. In Draw receipt
 `74022c41-2a44-4378-ad2f-13b2853d2717`, the ordinary SPIR-V (`65f8c7cf`)
@@ -199648,6 +199657,14 @@ listed `24a3dd979b82331b3aeaf78072abc56fb02a0c9b`, archive SHA-256
 `8c40f1a8e8ede02d068b4b7498e198a8bb3f62049476674325346c60289cae05`.
 A matching Jenkins and hosted receipt remains open. [Live build receipt](https://tower-lang.org/kinmen-build.json)
 
+Rendering retrieved the coordinator archive for `8fb87b0b` and verified its
+754 manifest entries, including 13 hard-linked files. Recomputing medians
+from `raw/frozen/{baseline,final}/[0-7].time` reproduced 1.515 and 1.295 s
+and 1,724 and 1,688 KiB. Each of the eight paired runs was faster. The
+stock, XOR 1 and restored packets in all four archived CPU tile check
+directories matched the hashes above. The measured unit includes group row
+copies, initialization and comparison of every output byte.
+
 ### Four release browser workers during compiler edits and convergence on host 11
 
 The Tower distributed compiler manager assigned host 11
@@ -199875,6 +199892,13 @@ directly with extracted relative paths, then normalized those prefixes.
 It also initially expected exit 1 from the forced validator failure and was
 corrected to require a nonzero exit and validator diagnostic. The kit bytes
 were identical throughout.
+
+Rendering checked all 154 entries in the coordinator archive for producer
+`0ba8819c` (SHA-256 `436b60d2d789a69636bf662e4cc2a00216f69bc022089488f46ee73b80430be0`)
+and all 26 hashes in its installed ZIP. The six stock, edited and restored
+SPIR-V hashes match the [native receiver transcript](evidence/native_compute_receiver/native-compute-windows.txt)
+at `6bde99779`. Draw received the pinned package and invocation in
+handoff `e949b8c2-616b-450c-80e8-211f33c49bba`.
 
 The existing Debian 12 x64 producer qualification under Wine 8.0 also
 passed at this package pin. This entry adds native authoring evidence.
