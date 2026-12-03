@@ -194543,6 +194543,14 @@ by two, and global array initialization as typed pointer copies and stores.
 The retained compact WGSL at `5945314b` returns the graded color when bit 16
 is set. When clear, the HUD uses the low 16 bits as FPS.
 
+#### Glyph-bit shift in Draw's complete fragment
+
+Draw compared the glyph lookup in its [complete four-binding fragment](https://github.com/TrevorSundberg/draw/commit/72ca914d61e9a6eda969545173592d621136115c) with the shipping shader. The 3×5 glyph uses bit positions 0 through 14. Rendering rehashed the retained ordinary WGSL (`fd8f8c67`) and confirmed it uses unsigned `>>` followed by `& 1u`. Draw identified `OpShiftRightLogical` at the same lookup in its retained stock native module `0f3a73e9`.
+
+Draw receipt `9310bdd6-a6d8-4c1f-bab7-2997cec3bc76` reports that the complete WGSL `936fb173` and device-tested SPIR-V `bf4ed6a1` from Tower `d2741e03` preserve Foundation's masked shift loop. For a bit position of N, the emitted loop divides the unsigned glyph word by two N times before testing bit zero. Rendering independently disassembled the public three-pixel SDK fixture with `spirv-dis reference/hud.spv` and checked `reference/hud.wgsl`. Its SPIR-V `c302136a` masks the count with 31 and contains `OpLoopMerge` and `OpUDiv` by two. WGSL `3618d671` has the corresponding mask, loop and division. The separate decimal-place division precedes this lookup.
+
+This comparison identifies a code-generation opportunity in the HUD. The device checks establish pixel behavior. GPU machine code and HUD pass timing remain unmeasured. Draw owns the queued whole-scene comparison.
+
 #### Host 4 SDK and pixel replay
 
 The source publisher verified Tower main `d2741e036e739b39b6ddfa65431106bd097fcae8`
