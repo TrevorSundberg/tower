@@ -314,7 +314,7 @@ symbol variants for `opendir` and `readdir`.
    offline OS image with only the declared system baseline. Record the actual
    resolved executable, tools and loaded libraries. Run help/version, the
    interpreter and native `42` checks above, repeated object emission and the
-   [verifier's separate-library and diagnostic cases](../scaffolding/tools/verify_compiler.tower).
+   [verifier's separate-library and diagnostic cases](../scaffolding/tools/compiler_verification.tower).
    Require the same object bytes and exact output/status. Repeat with a damaged
    resource and a required tool removed from a disposable copy or image. Keep
    stderr, exit status and output inventory. A promised standalone package
@@ -417,6 +417,10 @@ Each invocation creates a fresh retained child directory, checks explicit/missin
 grammar inputs, and avoids the old script's duplicate build and expected files.
 The tables live in `scaffolding/tools/bootstrap_symbols.tower`; review new imports
 against their declarations/implementations rather than allowing name prefixes.
+The full Linux release builds `verify_release` during native package verification.
+It keeps a private copy for that invocation and checks its checksum before using
+the same executable for the bootstrap matrix. Both compiler producers run for
+every row. The standalone commands above and core-only checks use their usual tools.
 `test-compiler-project.mjs` builds two successive edited browser compilers and
 compares their bytes and behavior. These are real checks with narrower scope
 than a complete standalone native release. Relocation verification above remains

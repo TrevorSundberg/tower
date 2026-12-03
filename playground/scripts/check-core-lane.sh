@@ -38,8 +38,17 @@ if [[ $mode == native ]]; then
   bash playground/scripts/build-native.sh -DTOWER_DRIVER_TESTS=ON -DTOWER_FORMAT_TESTS=ON
   cmake --build "$native" --target tower-driver-tests tower-format-tests --parallel "${TOWER_BUILD_JOBS:-2}"
   ctest --test-dir "$native" -R '^(tower-format|tower-driver-formatting)$' --no-tests=error --output-on-failure
-  tools="$(bash playground/scripts/build-bootstrap.sh --tools verify_compiler)"
-  "$tools/verify_compiler" --development-package "$repo/build/native/towerc" "$repo/scaffolding/tests" "$repo/build/distribution"
+  verifier=verify_compiler
+  if [[ -n ${TOWER_RELEASE_CHECK_DIR:-} ]]; then verifier=verify_release; fi
+  tools="$(bash playground/scripts/build-bootstrap.sh --tools "$verifier")"
+  executable="$tools/$verifier"
+  if [[ $verifier == verify_release ]]; then
+    # Both checks in this release use the same freshly built executable.
+    install -m 700 -- "$executable" "$TOWER_RELEASE_CHECK_DIR/$verifier"
+    executable="$TOWER_RELEASE_CHECK_DIR/$verifier"
+    (cd "$TOWER_RELEASE_CHECK_DIR" && sha256sum "$verifier" > verify_release.sha256)
+  fi
+  "$executable" --development-package "$repo/build/native/towerc" "$repo/scaffolding/tests" "$repo/build/distribution"
   core_tools="$(bash playground/scripts/build-bootstrap.sh --tools check_core)"
   "$core_tools/check_core" native "$repo" "${TOWER_CORE_TEST_BUILD:-$HOME/.cache/tower/core}" "$TOWER_BOOTSTRAP_COMPILER"
   finish_lane 0

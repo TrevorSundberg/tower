@@ -184213,6 +184213,95 @@ The submitted width-four binary repeated the full 118-file oracle in 63.45 s
 wall, 229.14 s user and 13.47 s system with 3,449,064 KiB sampled peak
 family RSS. The assignment packet contains the full commands, inputs, logs,
 per-sample RSS and failure artifacts for independent review.
+
+### Repeated bootstrap comparison inputs on host 10
+
+The distributed compiler manager assigned `68d1ac1f-0ec7-42cf-b303-c78a6e0cf3d1`
+at `f794632e877e9ac82df5da7dddbc7aa91ddef0d9`. The manager's #250 record
+reported 29 rows in 108 seconds at `adea104252d666f253992a5e66adf1414f6a32b0`.
+The comparison source and invocation match this checkout. The Jenkins console's
+HTTPS endpoint failed TLS on host 10, so the historical time is manager evidence.
+
+Two serial invocations on the frozen checkout, each with four concurrent rows
+and one worker per compiler, independently recreated all 116 IR/object files
+and both grammar fixtures. The production native CMake successor and the
+clean Linux distribution build produced identical executable SHA-256
+`39509b9872622aa2c9845c2a8557680d329350d99ec2950cd1b946115cda8a4f`.
+All seven Linux predecessor objects matched retained native objects. The native
+tree lacks the corresponding optimized IR. A new sibling compiler/units/parser.tower
+under the generated entry's directory changed the parser IR and object while
+all 126 paths from the old predecessor depfile still matched their SHA-256.
+A content check over a previously successful depfile alone would admit stale bytes.
+
+The release implementation combines the release package and comparison entry
+points in one tool built by the native lane. The standalone selectors keep their
+existing contracts. A per-invocation directory holds the freshly built executable
+and its checksum. The comparison still invokes both compilers and llvm-nm for
+every row, compares nonempty IR and objects and runs both grammar probes.
+
+**Measured implementation.** The traced matrix made 58 object compilations,
+58 independent symbol scans and two grammar invocations. A separate run added
+`--depfile` to both producers, captured 58 depfiles with 272 distinct named
+inputs and reproduced all 118 files. The sorted SHA-256 manifest itself hashes
+to `dec3f98499f8cdc1d405b0d2fdef19d8c817aadb22e449522c25dbd29851bc4c`.
+The release now removes one verifier compile, one link and one CMake/Ninja
+invocation. Core-only runs still select the package verifier. The full release
+selects the combined tool explicitly. No compiler output or pass decision is
+reused between comparisons.
+
+On Debian 12, Ryzen 5 9600X (6 cores, 12 threads), CPUs 0–11, quota 11.52 CPUs,
+31,950,110,720-byte memory limit, LLVM 19.1.7, Ninja 1.11.1 and CMake 3.25.1,
+each process-family timing held both host timing locks and used the same
+native tree, compiler paths, cached filesystem pages and four-row limit.
+The three seconds before each run used less than 0.15 CPU-seconds. Each run
+had an empty comparison output location. GNU time measured the full stage.
+
+| Comparison | Wall s | User s | System s | Maximum process RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Original, first | 48.76 | 181.41 | 5.48 | 929844 |
+| Original, second | 48.89 | 181.67 | 5.63 | 929368 |
+| Same-build verifier, first | 48.42 | 182.20 | 5.37 | 929920 |
+| Same-build verifier, second | 48.32 | 181.49 | 5.37 | 929740 |
+
+A reversed pair with a 0.1-second process-session RSS sampler took 48.48 s
+for the combined verifier and 48.86 s for the original. Their sampled summed
+peaks were 3444916 and 3444448 KiB respectively, with four simultaneous
+compiler children in each. Shared pages contribute to each process's RSS.
+
+Three isolated builds of the two original tools took 0.99, 1.00 and 0.99 s
+combined. The equivalent single build took 0.67, 0.65 and 0.65 s. Peak
+tool-build RSS rose from at most 125836 KiB to 138548 KiB. Times include
+host 10's process-local SDK startup-file bindings for the tool link. These
+measurements cover tool preparation and the comparison stage only. Object allocations inside the compiler were uninstrumented.
+
+**Validation.** The package entry passed 21 development commands and 14
+restricted-profile commands, including the expected missing-Clang diagnostic.
+A clean source extraction built the verifier directly from the published pin.
+Editing UTF-8 changed all 16 products for its four rows. Restoration reproduced
+the originals after a damaged old output. A changed successor command selected
+the edited module only on Wasm. The verifier reported both pairs of digests,
+IR excerpts, the failing row and exit 1. A failed compiler returned 71 through
+the verifier. A damaged cached runtime failed the link. Restoring it rebuilt a
+damaged verifier and passed four rows. Independently damaging the private
+executable or its receipt stopped the stage before compilation.
+
+LLVM address/leak, thread and bounds-instrumented verifier/guest runtime
+builds each passed the four UTF-8 rows plus both grammar probes. The packet
+records the entry IR and link maps. LLVM bounds instrumentation covers
+part of undefined behavior. The compiler subprocesses used the ordinary
+executables. Setup first failed on the foreign sysroot's libc linker script,
+then on a missing host Scrt1.o. The native parallel build under PRoot had
+a signal 11. Giving just the host links the extracted SDK via `--sysroot`
+completed the ordinary native Ninja build. Its compiler matched the clean
+`bash playground/scripts/build_linux_x64.sh OUTPUT` package byte for byte.
+A prototype release entry initially lacked the direct import declaring strcmp.
+
+The assignment packet contains command wrappers, timing logs, source and
+library digests, all depfiles, one full artifact set and the failure cases.
+Larger warm savings require a verified record of failed lookups as well as
+successful inputs for each independent producer, or an equally complete
+input namespace. Comparison output directories stay fresh in this change.
+
 ### Linux decimal, TextMate and hosted ELF checks on Jenkins
 
 Assignment `9722fe88` applies the five release files from `24cd9c7a` to

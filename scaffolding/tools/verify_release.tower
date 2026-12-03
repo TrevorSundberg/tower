@@ -1,0 +1,9 @@
+import tower;
+import compiler_verification;
+import bootstrap_comparison;
+import tool_files_posix;
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 1 && strcmp(argv[1], "--compare") == 0 { return bootstrap_comparison_main(argc, argv); }
+    return verification_main(argc, argv);
+}

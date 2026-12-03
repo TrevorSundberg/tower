@@ -37,10 +37,13 @@ done
 printf 'Core build jobs: %s=%s %s=%s %s=%s\n' "${lane_args[@]}"
 # With two lanes the first returned slot starts native. With three, native
 # has its own reservation from launch. Each sanitizer returns its grant once.
-unset TOWER_CORE_CTEST_JOBS_FILE
-if (( lanes > 1 )); then
+unset TOWER_CORE_CTEST_JOBS_FILE TOWER_RELEASE_CHECK_DIR
+if (( lanes > 1 )) || [[ ${1:-} != --core ]]; then
   core_state=$(mktemp -d)
   trap 'rm -rf -- "$core_state"' EXIT
+fi
+if [[ ${1:-} != --core ]]; then export TOWER_RELEASE_CHECK_DIR="$core_state"; fi
+if (( lanes > 1 )); then
   export TOWER_CORE_CTEST_JOBS_FILE="$core_state/jobs"
   available=0
   if (( lanes == 3 )); then available=${lane_args[1]}; fi
@@ -58,11 +61,7 @@ else
   exit "$result"
 fi
 if [[ ${1:-} == --core ]]; then exit 0; fi
-if (( lanes > 1 )); then
-  rm -r -- "$core_state"
-  trap - EXIT
-  unset TOWER_CORE_CTEST_JOBS_FILE
-fi
+unset TOWER_CORE_CTEST_JOBS_FILE
 
 # The native lanes report their joined time above. Keep the rest of the release
 # visible in the Jenkins console even when it runs in a single Pipeline sh step.
@@ -105,8 +104,14 @@ llvm_lib="$("${LLVM_CONFIG:-llvm-config-19}" --libdir)"
 bash playground/scripts/setup-wasi.sh
 "${TOWER_TOOLS_BUILD:-$HOME/.cache/tower/tools}/bin/check_core" wasi "$repo" "${TOWER_HOST_WASI_TEST_BUILD:-$HOME/.cache/tower/host-wasi-tests}" "$bootstrap" "$sdk"
 release_phase_boundary 'bootstrap comparison'
-tools="$(bash playground/scripts/build-bootstrap.sh --tools verify_bootstrap_symbols)"
-"$tools/verify_bootstrap_symbols" --compare "$bootstrap" "$native/towerc" "$repo/scaffolding" "$native" "$llvm_bin/llvm-nm" "$repo/build/bootstrap-check" --jobs "$budget"
+(cd "$core_state" && sha256sum verify_release | cmp - verify_release.sha256) || {
+  echo 'Release verifier failed its same-build checksum before bootstrap comparison' >&2
+  exit 1
+}
+"$core_state/verify_release" --compare "$bootstrap" "$native/towerc" "$repo/scaffolding" "$native" "$llvm_bin/llvm-nm" "$repo/build/bootstrap-check" --jobs "$budget"
+rm -r -- "$core_state"
+trap - EXIT
+unset TOWER_RELEASE_CHECK_DIR
 release_phase_boundary 'IDE reactor and tests'
 bash playground/scripts/build-wasm.sh --ide-test-only
 native_sha=$(sha256sum "$native/towerc")
