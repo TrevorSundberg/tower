@@ -209690,6 +209690,40 @@ failed checks belong to evidence packet
 `42ce7e2a-a840-4c63-a221-0a9d02fb67b5.tar.gz`. Application build and
 replay entry points are in `scaffolding/examples/pong/README.md`.
 
+#### Receiver comparison of the Pong draw paths
+
+Rendering accepted the 647,909-byte packet from assignment
+`42ce7e2a-a840-4c63-a221-0a9d02fb67b5`, SHA-256
+`e6abffd44e9d2db97f17d9f98768a6ac211b38c4aaa655555eb531eabcec2609`.
+After extraction, `sha256sum --quiet --strict -c SHA256SUMS` in `evidence/`
+verified all 646 entries. The 25 files in `qualified-inputs/pong-sources.tar.gz`
+matched their Git blobs at `0c19fc1ec20ac0f83e76dbbcbbdfb5c575505bcc`.
+
+For each of `start`, `replay`, `limited` and `empty`, the receiver compared
+the 245,760 bytes of `browser-matrix/<sample>.rgba` with all four Vulkan
+captures in the publication directory for that revision. All 16 comparisons
+passed. Each separate vertex, fragment and compute edit changed the image.
+Each edited browser image matched the three forced native paths. Restoring
+the imports reproduced the stock frame. The retained compute service
+accepted revisions 1, 2 and 3 and checked 44 mapped bytes each time.
+
+On the 11-quad replay, the submitted WebGPU call counters show one compute
+dispatch, eleven indexed indirect draws and one queue submission. The Vulkan
+logs show one counted draw, eleven individual indirect draws, or eleven CPU
+direct draws. Each path submitted once and its fence signaled. The seven GPU timings per
+path on the RTX 4060 Ti (620.73.04) give medians of 49.504, 49.440 and
+45.600 microseconds respectively, including upload. This replay alone cannot
+determine which path is fastest for larger command lists.
+
+WebGPU's counted operation currently belongs to the borrowed-pass provider.
+The frame provider in the accepted game only exposes individual indexed
+indirect draws. Rendering queued `8e6fc4eb-c62b-4dda-b2a5-5e1aa7302226`
+to qualify capabilities and direct fallback on that frame. Reuse a longer
+list followed by a short or empty list to catch stale draws. Slot 11 has
+started the shared Mandelbrot kernel assignment and slot 12 is integrating
+focused input with the moving Pong canvas. Jenkins #343 stopped in the same
+Fast Wasm `__table_base` bootstrap comparison before release.
+
 **Publication and recheck.** The registered publisher checked
 `60a5c83b1d67276a56900de08ab6b86b94b512bf`. A competing push advanced main
 to `2274a7b8f3c7be8ead76391ace285ae6651d2241`. The publisher rebased,
