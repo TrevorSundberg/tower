@@ -195949,6 +195949,19 @@ The control produced Vulkan 1.1 SPIR-V `99510b291994601b75ff1c16ae8141cc23ed8037
 
 Rendering assignment `d2f979cf-b801-58a3-9533-9d8a6697bc36` tracks the complete ordinary resource combination, both target writers and a guarded per-effect readback. Draw retains its application source, compact binding projection and scene integration. Draw supplied stock WGSL digests `3a739538cdec15087ae476305f814b756dc52c7ba6c0c18b94ed9569a752c17f` and `e12d2792c2d5a55e32215d4570cfb87bfaeb8ea8304c4e60d26d49417cd30c12` and reported 24 successful stock Intel D3D12 dispatches across the layouts. A Tower-produced full-stage device result is pending.
 
+Draw supplied a stock PARTICLE_SETUP reference for this assignment in report
+`80241ff7-fd5e-4a04-b582-ed7b50485f67`. On Intel `0x7d67`, driver
+`32.0.101.9175`, with Dawn over D3D12, Draw used a distinct value at slot 15
+and independent asset words for the two emitter lanes. The ordinary and
+compact layouts each matched six command-buffer payloads. To compare the
+reported digest, concatenate the payloads for branch 2 at group Z values
+1, 15 and 16, then branch 3 at the same three values. Each payload is 906
+little-endian u32 words. The resulting 21,744 bytes have reported SHA-256
+`db886f7256f317407ef78a62fbe291fa4aaaaf788044d40ef780c6aa4545713f`.
+Draw holds the input fixture and individual payload digests. Rendering checked
+the stream length from the layout. The compiler-produced PARTICLE_SETUP result
+for these inputs remains open.
+
 ### Draw's native Windows Vulkan comparison for PARTICLE_FINAL
 
 Draw report `82f9b43c-d9d1-4d5b-a212-cd5f87600dcb` tested the packaged Tower SPIR-V `17660dec` on Intel `8086:7d67`, Windows Vulkan driver `32.0.101.9175`. The compiler was `fed9d073` from Tower `793acf28`. Rendering rehashed the [portable shader package](../distributions/tower-particle-final-fed9d073-shaders.zip) from Tower `c6711ad1` and verified SHA-256 `adc6c1e78ab3acb932ac908fc294c213fa720af754cf2e10c73e8d7cdb2f1904`.
