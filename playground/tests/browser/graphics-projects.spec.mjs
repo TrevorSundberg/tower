@@ -941,6 +941,7 @@ async function openFrameFixture(page, dedicated = false) {
 const boundDocuments = ['core-instructions','fast-disassembly','llvm-before','llvm-after','wasm-disassembly'];
 
 async function boundResults(page, info, label, output, colors) {
+  const frame = await checkPixels(page.locator('#graphics-canvas'), [[.2,.25],[.8,.75],[.5,.5]], colors, info.outputPath(label + '.png'));
   await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
   const receipt = '6 vertices · 64 × 32';
   await expect(page.locator('#project-output')).toHaveText(receipt);
@@ -956,7 +957,6 @@ async function boundResults(page, info, label, output, colors) {
   await expect(page.locator('#diagnostic')).toBeHidden();
   await expect(page.locator('#editor-error')).toBeHidden();
   await expect(page.locator('#project-kind')).toHaveValue('example:gpu_vertex_color');
-  const frame = await checkPixels(page.locator('#graphics-canvas'), [[.2,.25],[.8,.75],[.5,.5]], colors, info.outputPath(label + '.png'));
   const hashes = {};
   for (const id of boundDocuments) {
     await expect(page.locator('#' + id)).toBeVisible();
