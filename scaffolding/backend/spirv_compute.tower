@@ -2993,6 +2993,7 @@ fn emit_parameter_shader(program: SemanticProgram*, selected: FoundationNode*, r
             storage: out.storage_parameter != null, storage_group: out.storage_group, storage_binding: out.storage_binding,
             volume_count: out.volume_count, volume_group: out.volume_group, volume_binding: out.volume_binding,
             sampled: out.sampler_parameter != null, sampler_group: out.sampler_group, sampler_binding: out.sampler_binding, ..default};
+        if wgsl != null { wgsl.name = package_device_entry(stage, true, *package); }
     }
     if package != null && out.block_count != 0 {
         package.block_count = out.block_count;
@@ -3000,7 +3001,6 @@ fn emit_parameter_shader(program: SemanticProgram*, selected: FoundationNode*, r
             var b = &out.blocks[i];
             package.blocks[i] = {push: b.push, group: b.group, binding: b.binding, bytes: convert(u32,b.record.size)};
         }
-        if wgsl != null { wgsl.name = package_device_entry(stage, true, *package); }
     }
     defer bytes_dispose(&out.array.locals);
     defer bytes_dispose(&out.array.decorations);

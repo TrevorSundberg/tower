@@ -205402,6 +205402,43 @@ above remains the qualification record. The earlier integrated #313 run for
 the provider-audit repair passed 532 Node and 255 Playwright cases, with two
 skips in each suite, and its hosted archive was independently verified.
 
+**Bound WGSL entry regression (#314 and #315).** The atlas change
+`8f16abe5` moved the call to `package_device_entry` under
+`out.block_count != 0` in `emit_parameter_shader`. Bound has zero parameter
+blocks. The producer therefore kept the initial WGSL entry name `main`,
+while the consumer decoded the flat interface and requested `vs` and `fs`.
+This accounts for the missing vertex entry at pipeline creation. The
+repair selects the entry immediately after computing the graphics interface.
+The block-copy loop still handles parameter blocks for both compute and
+graphics.
+
+Manager reproduction used the ordinary imported application at `31bf97cf`,
+the same source tree and LLVM 19 on Linux for both compilers. With `s`
+set to the extracted `scaffolding` directory and `tc` to each SDK's
+compiler, run:
+
+```sh
+"$tc" "$s/examples/playground_vertex_color/linked.tower" \
+  --foundation "$s/foundation.tower" --providers "$s/library/graphics/providers/catalog.tower" \
+  --jobs 1 --target wasm32-unknown-unknown --webidl -o bound.wasm
+LC_ALL=C rg -ao '@(vertex|fragment) fn [[:alnum:]_]+' bound.wasm
+```
+
+| Checked SDK | Entries embedded in the Wasm | Whole Wasm SHA-256 |
+| --- | --- | --- |
+| `3e04157b` (source `8cf6fd82`) | `@vertex fn vs`, `@fragment fn fs` | `d9c498dba9e9dfce09e5b60bfb65057757fe45643d2393020ed87869e04b231f` |
+| `dea74c68` (source `8f16abe5`) | `@vertex fn main`, `@fragment fn main` | `945e26fff1986015fa000b68a9565f248aac27e7b045b9cef420c1763d19655c` |
+
+Rendering assignment `1e4dd0b2-dcb7-4d6a-8eec-8e040ad2415e` tracks
+the submitted modules, pixels and the four existing desktop/mobile
+Bound project cases on the corrected compiler. The two builds above are
+artifact comparisons. The corresponding eight browser cases failed on
+both #314 and #315. Subsequent builds stopped earlier. The missing
+`temporal_stdin.tower` inventory entry in #316 was repaired in `7bec3a71`.
+The 25 first-edit objects exceeded 4 MiB by 53,317 bytes in #317 and
+54,150 bytes in #318–322. Compiler change `6e2afe98` reduced the total to
+4,009,276 bytes; #323 reached the browser suite.
+
 ### Whole-program temporal execution for ordinary stdin programs
 
 The owner replaced the Temporal Base64 entry with a top-level ROT13 loop that
