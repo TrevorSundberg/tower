@@ -202755,3 +202755,97 @@ resolved the application reference. The installed root uses that form.
 The editable fixture's former worker cache had retired its eighth files.
 The verified canonical packet and regenerated quarter oracle supplied all
 six matching editable outputs for the device replay.
+
+**Implementation and reproduction.** WebGPU commit
+`7656e599734df2a51a79849134e640d94527e7ef` includes the concurrent
+compiler coordinator journal entry from `5f22a3b9`. GNU Make creates a
+build-local query that calls the application's private `selected_reduce`.
+The regular shader compiler emits its checked sampled and storage records.
+The native Tower installer verifies the digest, role counts, coordinates
+and common group, and emits a Tower module containing the two slots, group
+and shader pin. The installed root binds those values to
+`record_selected_level`. The original shader accessor, explicit-slot
+`record_level` ABI and host pass, submission and mapping lifetimes remain
+available. Standalone emission provides the test-side comparison.
+
+On host 12, run the following from the checkout with the documented LLVM
+and physical browser environment. Use a fresh absolute `run` directory.
+
+```bash
+m=$PWD/scaffolding/examples/shader_compute/array_mip
+bash playground/scripts/build_linux_x64.sh "$run/kit"
+export TOWERC="$run/kit/towerc" TOWER_SHADER_RESOURCES="$run/kit/share/tower"
+bash "$m/check_canonical_browser.sh" "$run/canonical"
+mkdir -p "$run/fixture/resident"
+ln -s "$run/canonical/quarter_cases" "$run/fixture/resident/stock"
+ln -s "$run/canonical/proof/gpu/eighth" "$run/fixture/resident/eighth"
+bash "$m/check_browser.sh" "$run/fixture" "$run/editable"
+```
+
+All 150 members of the `0da8724e` recorder packet passed checksum
+verification. The three uploads and six CPU expectations matched the
+pinned digests in `inputs/fixtures.sha256` and `inputs/quarter.sha256`
+in the new packet. Quarter, remapped quarter, eighth, restored quarter
+and discarded quarter each matched all three prior readbacks and the
+shader received by the physical device. Chromium 159.0.8154.6 selected
+NVIDIA GeForce RTX 4070 Ti, Lovelace 0x2782, Vulkan, NVIDIA 595.99.02,
+fallback false. Each full capture made 14 requests, including the fixture
+reads and three readback uploads. The four installed files were `mip.wasm`,
+`webgpu.mjs`, `graphics-imports.mjs` and `host-bytes.mjs`. There were
+zero requests for the shader or manifest. Validation reported zero errors.
+
+The observer matched each actual createBindGroup entry to a borrowed
+GPUTextureView by object identity, across 18 views and 15 dispatches per
+phase. In the 19×15 case, handles 63 and 64 selected mips 0 and 1 of
+texture 2. Group zero used slots 740/21, then 13/9 on the relocated
+attributes, and 740/21 on restoration. The dispatch was 2×1×5 throughout.
+The same application source (SHA-256
+`e74db636c36e794c123cc5720ed820cc31164bf998cd5ea07474b6f9c320bdcd`)
+produced each layout. The discard submitted a fresh copy-only encoder and
+returned the initial chains, guards and row padding intact.
+
+| Canonical input | Wasm SHA-256 | Submitted WGSL SHA-256 |
+| --- | --- | --- |
+| Quarter and restoration | `01196cde5a0abfc3b2a6aa9603e13d10d366128c1577bbaf4915226bb54c7d20` | `3e99b525d5193fff6a2483e9e85b72b6b86ba37947432e9aa6dd3a1e174b991d` |
+| 13/9 quarter | `4c63b04bff225d77cd46e57687ca2ee21d70cdf3b61795578c79e31360307f6c` | `7d31077dd0e53b62259319a2485684be6be31410cb70ac77f8db097fdf1034cf` |
+| Eighth | `a855e05c231d9a817c4edfe77763ba11fd1b58d54ca6372443e76774f0e1ed31` | `ede921518e82e25fa0c7c4633ef18f501d18d7c8b33bad4bd3da341c3f5d7e87` |
+
+A binding collision and a split-group layout each failed the ordinary
+Make build and preserved the last good Wasm and depfile. Restoring the
+supplier reproduced both files. Changing the source directory in the same
+build tree selected the new layout and switching it back restored the old
+bytes. The shared Make rule's allocation, storage pair and indexed frame
+Wasm targets built and subsequently passed `make -q`. In a private sysroot,
+touching only Scrt1.o, libc.so.6, the host Tower runtime or the guest
+runtime rebuilt the associated executable once and the next Make was clean.
+The standalone shader target stayed clean through those link-only edits.
+
+**Build cost.** Linux x64 Ryzen 5 5600X, LLVM 19.1.7, fresh build
+directories, warm files, one locked executor and one Make recipe at a time.
+Each arm warmed once, then alternated three measured builds of the same
+canonical quarter. All measured binaries matched their pinned arm.
+Wall and CPU are medians, RSS is the maximum child peak in KiB.
+
+| CPU affinity / compiler jobs | Before wall / CPU seconds | Installed wall / CPU seconds | Before / installed RSS |
+| --- | ---: | ---: | ---: |
+| 0 / 1 | 0.739 / 0.738 | 1.875 / 1.875 | 111068 / 124112 |
+| 0–5 / 4 | 0.762 / 0.795 | 1.905 / 1.974 | 119596 / 124356 |
+
+A separate serial sample spent 0.667 s compiling the cached native
+installer, 0.442 s on the checked resource query and 0.757 s completing
+the guest. A clean Make query took 0.003 s. The canonical quarter Wasm
+grew from 7,545 to 7,940 bytes. The browser avoids a request at startup.
+GPU execution was outside the build measurements. Fine-grained allocator
+and driver allocation counts were unavailable.
+
+**Instrumentation.** The final native ASan installer with leak detection
+accepted the remap and rejected duplicate, absent and overflowing slots
+and a mismatched digest. An earlier PIE sanitizer launch hit DEADLYSIGNAL.
+Its retry and the final non-PIE run completed. The installed Wasm passed
+the ordinary physical receiver through LLVM's local-bounds pipeline.
+Clang refused Wasm ASan and TSan. Linux TSan lacked the bulk-memory hooks
+required by the LLVM 19 pass. A scalar-instrumented retry using libc bulk
+interceptors linked and stopped at TSan startup with an unexpected memory
+mapping. Tower source-level UBSan and instrumented browser/driver coverage
+remain open. The [checksummed device, build and instrumentation evidence](evidence/array_mip_installed_bindings_9146c85d.tar.gz)
+has SHA-256 `4006d11001fc0e03681900c21cb51dae1740fd51f29d19adec5b504d745e0b4b`.
