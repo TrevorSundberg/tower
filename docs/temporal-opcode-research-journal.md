@@ -196631,6 +196631,65 @@ Rendering follow-up `93703454-dd04-52df-9f22-846c7ba0ac28` owns the shared lower
 
 Draw confirmed the original entry result in receipt `65e06303-6aa9-4a25-8bb7-8b80c60b1e75`. At Draw `86e74259` (entry SHA-256 `af4ea5985a493c80f621e7f1d17c7f94c361b103f623137e812558f60b829f3f`), the WGSL and Vulkan commands each exited 1 with a single diagnostic, `tower/web_present_fragment.tower:16:1: unsupported Foundation statement`. That position names the entry declaration. The two public reductions above isolate the calls through the output pointer. Draw recorded the Intel comparisons for the subsequent explicit-write version at `72ca914d` in [the device results at Draw `d3551cdc`](https://github.com/TrevorSundberg/draw/blob/d3551cdc/journals/2026-12-03-17-results.json). Draw assignment `f5c7fde3` owns full-island qualification.
 
+### FragmentColor output helper calls in the HDR fragment
+
+Rendering assignment 93703454-dd04-52df-9f22-846c7ba0ac28 follows Draw receipt
+f68b616b-ad93-480b-8920-ec9c3cb0bd4f. The previous Linux SDK at Tower
+e2624f63 (archive 53304c583403177a15ac88aa4a16f9ae909716ce5733857a0f5b6bf8972a50bb)
+rejected a final alpha-store helper and the four raw-arm clamp/alpha stores in
+a helper. Both targets returned 1 with `unsupported Foundation statement` and
+preserved the active modules and manifests. The control used entry `present`,
+asset `camera` and the kit's unchanged `example/hud_present.tower`.
+
+The fragment emitter now reads a direct void call's checked declaration and
+evaluates arguments in caller order. Its scoped bindings carry the caller's
+nominal output and scalar values through the callee body. Straight-line stores
+update the caller's current channel IDs. Conditional returns exit a structured
+single-case switch with per-lane merges. A lane survives only when defined on
+every returning edge. Foreign calls, recursion and unrelated pointers remain
+diagnostic. Draw owns its private application and scene checks.
+
+The original fixture SHA-256 is
+`5b75c200ac0b98bcc721608ae08ad9243b1123137bae20a9ad665bd6ca4352f2`.
+Both reductions produced the original WGSL `3618d671` and SPIR-V `c302136a`
+with byte-identical manifests. The imported helper (`output_channels.tower`,
+`dec91927757847ed09ad4cfdd1977e14957582e1702e1bf6724c633acc647f7b`)
+produced WGSL `66512ef9` and SPIR-V `d6b454ba`. Changing 0.25 to 0.75
+produced `1250530c` and `b00b1934`. The independent inline versions emitted
+different instructions and produced byte-identical float and sRGB attachments.
+The original and edited helpers matched the independent Tower/Wasm oracle.
+Each API completed 440 attachments (1,320 RGBA pixels) across five programs,
+11 updates, two samplers, both history parities and two formats. Only columns
+0 and 2 changed on the eight graded updates. Native Vulkan selected physical
+device 0, discrete RTX 3070 (10de:2484), NVIDIA 615.71.09, queue family/index
+0/0, signaled fences and host-coherent readback. Headless Chromium selected
+the same Ampere Vulkan hardware and driver. Each WebGPU copy completed and
+mapped. No Vulkan validation error was observed. No GPU timings were taken.
+
+Run `output_helper_products.sh NEW_DIR` as documented in the history_lut
+README. `spirv-val --target-env vulkan1.1` accepted the modules. The camera
+probes, previous HUD edits, 10 shader-package tests, SPIR-V disassembly,
+four-worker checked Foundation replay, vertex and indexed ALLOCATE controls
+also passed. The checked-in Linux bootstrap built the compiler with Debian
+LLVM 19.1.7 and five build jobs. The Linux driver, native worker transport
+and host unit compiled with LLVM address, thread and bounds instrumentation;
+serial and four-worker compiles of the imported fixture reproduced products
+and manifests on both targets. TSan initially failed to start under the host
+personality restriction; successful process starts completed all four cases.
+Bounds coverage is LLVM's statically sized object coverage.
+
+Host 4's i7-11700KF had 100% sampled idle before the isolated compiler runs.
+One unmeasured warmup preceded three recorded invocations per fixture,
+target and worker count on compiler base `971c23c2` with the driver as
+the only changed unit. Median wall seconds for WGSL / Vulkan were
+0.33 / 0.34 (one job) and 0.36 / 0.37 (four), for the original compiler
+and the successor on the unchanged HUD, and for the successor on the
+alpha helper. On the unchanged fixture serial median user CPU was 0.31 s
+for both targets, system 0.01-0.02 s; maximum serial RSS was 78,828 KiB
+before and 78,900 KiB after. Four-job maximum RSS was 84,388 / 84,908 KiB.
+Timing files retain each sample, including warmup. This comparison measures
+compiler process time. Allocation counters were not instrumented.
+
 ### Full Draw HUD candidate and the short-circuit condition
 
 Draw report `d66b56b1-759e-446c-9221-1342477045ef` compiled its complete four-binding fragment with the SDK at `e2624f63`. The candidate writes output in the entry, calls scalar helpers, and checks `glyph < 13` before the lookup. Draw reports WGSL `936fb173` and SPIR-V `bf4ed6a1`, successful SPIR-V validation, 54 guarded host cases, 89,544 overlay pixel checks and a 17-case host replay for the original and edited sources. Draw owns the device comparison under `f5c7fde3` and Windows assignment `ac1ca143`. The previously qualified three-pixel device fixture uses different shader bytes.

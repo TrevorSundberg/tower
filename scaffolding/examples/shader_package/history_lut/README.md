@@ -283,3 +283,26 @@ pixels, the CPU raw/grade functions and the captured histories and LUT.
 For digit 9 the edit from 31695 to 31694 removes only the rightmost
 cell. Steps 1, 6, 8, 9 and 10 must change at x=2. Restoration and adding
 32 to every shift count must reproduce the original pixels.
+
+### Calls that write the fragment output
+
+With a Linux SDK extracted and `TOWERC` set to its absolute compiler path,
+run the editable output-helper comparisons in a fresh directory. Set `SDK` to
+the prefix containing `bin/spirv-as`, `spirv-val`, `spirv-dis` and `spirv-cross`.
+
+```bash
+bash scaffolding/examples/shader_package/history_lut/output_helper_products.sh "$PWD/output-helper-results"
+```
+
+The alpha-store and raw-clamp helpers reproduce the original HUD shader bytes.
+The imported `route_channels` helper writes through an alias, takes the
+previous red value as a scalar argument, and returns early for two columns.
+Its caller finishes alpha. The inline control, edit, restoration, nested
+call and four refusals are in the same script. To replay the hardware
+attachments from the published evidence archive, run from its root
+
+```bash
+set -o pipefail
+sha256sum -c --quiet SHA256SUMS
+(cd site && node compare_hud.mjs ../proof/webgpu.json output-helpers) | cmp - proof/pixels.json
+```

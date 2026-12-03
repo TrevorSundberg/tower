@@ -38,7 +38,13 @@ struct WordInterval { id: usize; low: u64; high: u64; }
 struct WordTest { test: usize; value: usize; op: u32; literal: u64; }
 var WordMax: u64 = 4294967295;
 
+// A color helper borrows the caller's output. Its returns join here, distinct
+// from both the entry return and the merge of any enclosing selection.
+struct ColorExit { lanes: usize[ClipComponents]; label: usize; }
+struct ColorCallFrame { merge: usize; exits: vector(ColorExit); slots: usize[ClipComponents]; }
+
 struct ComputeEmission {
+    color_call: ColorCallFrame*;
     root: void*;
     ranges: vector(WordInterval);
     guards: vector(WordInterval);
@@ -397,6 +403,137 @@ fn color_call(out: ComputeEmission*, call: FoundationNode*): usize {
         if id == 0 || !vector_push(&out.bindings, entry) { return 0; }
     }
     out.error = "missing fragment helper return"; return 0;
+}
+
+fn nested_color_return(entity: void*, nested: bool): bool {
+    var n = sem_get(entity);
+    if n.kind == KReturn { return nested; }
+    if n.kind == KIf {
+        return nested_color_return(n.body, true) || (n.otherwise != null && nested_color_return(n.otherwise, true));
+    }
+    if n.kind == KBlock {
+        foreach (var child in &n.items) { if nested_color_return(child, nested) { return true; } }
+    }
+    return false;
+}
+
+fn color_slot(out: ComputeEmission*): usize {
+    var id = out.next++;
+    return shader_text(&out.constants, "var ") && wgsl_value(&out.constants, id)
+        && shader_text(&out.constants, ": f32;\n") ? id : 0;
+}
+
+// A single-case switch supplies a structured exit target on both backends.
+// Straight-line helpers need no emitted call, aggregate, or return instruction.
+fn begin_color_exits(out: ComputeEmission*, frame: ColorCallFrame*): bool {
+    frame.merge = out.next++;
+    if out.wgsl != null { return shader_text(&out.body, "switch 0u { default: {\n"); }
+    var selector = shader_integer_literal(out, 0);
+    var first = out.next++;
+    return selector != 0 && shader_text(&out.body, "OpSelectionMerge ") && compute_id(&out.body, frame.merge)
+        && shader_text(&out.body, " None\nOpSwitch ") && compute_id(&out.body, selector)
+        && bytes_push(&out.body, 32) && compute_id(&out.body, first) && bytes_push(&out.body, 10) && word_label(out, first);
+}
+
+fn color_helper_return(out: ComputeEmission*): bool {
+    var frame = out.color_call;
+    out.returned = 1;
+    if frame.merge == 0 { return true; }
+    var edge: ColorExit = {label: out.label, ..default};
+    copy(&edge.lanes[0], &out.clip[0], sizeof(decltype(edge.lanes)));
+    if !vector_push(&frame.exits, edge) { return false; }
+    if out.wgsl == null { return word_jump(out, frame.merge); }
+    for (var i: usize = 0; i < ClipComponents; i++) {
+        if out.clip[i] == 0 { continue; }
+        if frame.slots[i] == 0 { frame.slots[i] = color_slot(out); }
+        if frame.slots[i] == 0 || !write_word_local(out, frame.slots[i], out.clip[i], false) { return false; }
+    }
+    return shader_text(&out.body, "break;\n");
+}
+
+fn finish_color_exits(out: ComputeEmission*, frame: ColorCallFrame*): bool {
+    if out.returned == 0 && !color_helper_return(out) { return false; }
+    if out.wgsl != null {
+        if !shader_text(&out.body, "} }\n") { return false; }
+    } else { if !word_label(out, frame.merge) { return false; } }
+    for (var i: usize = 0; i < ClipComponents; i++) {
+        var first = frame.exits.data[0].lanes[i];
+        var same = true;
+        foreach (var &edge in &frame.exits) {
+            if edge.lanes[i] == 0 { first = 0; break; }
+            if edge.lanes[i] != first { same = false; }
+        }
+        out.clip[i] = first;
+        if first == 0 { continue; }
+        if out.wgsl != null { out.clip[i] = frame.slots[i]; continue; }
+        if same { continue; }
+        var id = out.next++;
+        if !compute_id(&out.body, id) || !shader_text(&out.body, " = OpPhi %f32 ") { return false; }
+        foreach (var &edge in &frame.exits) {
+            if !compute_id(&out.body, edge.lanes[i]) || !bytes_push(&out.body, 32)
+                || !compute_id(&out.body, edge.label) || !bytes_push(&out.body, 32) { return false; }
+        }
+        if !bytes_push(&out.body, 10) { return false; }
+        out.clip[i] = id;
+    }
+    return true;
+}
+
+fn fragment_output_call(out: ComputeEmission*, call: FoundationNode*): bool {
+    var callee = call.binding == null ? null : sem_get(call.binding);
+    if call.value != null || callee == null || callee.kind != KFunction || callee.external || callee.body == null
+        || !shader_scalar(callee, SVoid) || callee.parameters.length != call.items.length {
+        out.error = "fragment output call requires a direct defined void helper"; return false;
+    }
+    foreach (var active in &out.helpers) {
+        if active == call.binding { out.error = "recursive fragment helper"; return false; }
+    }
+    var places = out.places.length;
+    var bindings = out.bindings.length;
+    defer { out.places.length = places; out.bindings.length = bindings; }
+    var arguments: vector(ComputeBinding) = default;
+    defer vector_dispose(&arguments);
+    var has_output = false;
+    for (var i: usize = 0; i < callee.parameters.length; i++) {
+        var parameter = callee.parameters.data[i];
+        var formal = sem_get(parameter);
+        var argument = call.items.data[i];
+        var value: usize = 0;
+        if formal.type.pointers == 1 && formal.type.scalar == SStruct && formal.type.record != null
+            && sem_get(formal.type.record) == out.output_record {
+            if output_place(out, argument) != ClipComponents { out.error = "expected caller's fragment output"; return false; }
+            value = ClipComponents;
+            has_output = true;
+        } else {
+            if !shader_scalar(formal, SU32) && !shader_scalar(formal, SF32) && !shader_scalar(formal, SBool) {
+                out.error = "fragment helper requires FragmentColor output and scalar parameters"; return false;
+            }
+            value = shader_scalar(formal, SBool) ? word_predicate(out, argument) : compute_expression(out, argument);
+            if value == 0 { return false; }
+        }
+        if !vector_push(&arguments, init(ComputeBinding){declaration: parameter, id: value}) { return false; }
+    }
+    if !has_output { out.error = "fragment helper requires the nominal color output"; return false; }
+    foreach (var &argument in &arguments) {
+        var target = sem_get(argument.declaration).type.pointers == 1 ? &out.places : &out.bindings;
+        if !vector_push(target, *argument) { return false; }
+    }
+    var frame: ColorCallFrame = default;
+    var outer = out.color_call;
+    var result = out.helper_result;
+    var returned = out.returned;
+    var locals = out.mutable_words.length;
+    if !vector_push(&out.helpers, call.binding) { return false; }
+    defer {
+        out.helpers.length--; out.mutable_words.length = locals; out.color_call = outer;
+        out.returned = returned; out.helper_result = result; vector_dispose(&frame.exits);
+    }
+    out.color_call = &frame;
+    out.helper_result = SVoid;
+    out.returned = 0;
+    if nested_color_return(callee.body, false) && !begin_color_exits(out, &frame) { return false; }
+    return fragment_word_locals(out, callee.body) && fragment_body(out, callee.body)
+        && (frame.merge == 0 || finish_color_exits(out, &frame));
 }
 
 // Inline a defined function from the checked call binding. Evaluate the arguments
@@ -1304,6 +1441,7 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
         }
         if n.kind == KDeclare && n.type.pointers == 1 && (resource_parameter_copy(out.uniform_parameter, n.value) || resource_parameter_copy(out.storage_parameter, n.value) || resource_parameter_copy(out.image_parameter, n.value) || resource_parameter_copy(out.sampler_parameter, n.value)) { return true; }
     }
+    if out.rgba_output && n.kind == KCall { return fragment_output_call(out, n); }
     if out.stage == WordShaderStage.Vertex || out.rgba_output {
         if n.kind == KDeclare && n.type.pointers != 0 {
             if out.rgb_parameter != null && resource_parameter_copy(out.rgb_parameter, n.value) { return true; }
@@ -1325,6 +1463,7 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
             return value != 0;
         }
         if out.rgba_output && n.kind == KReturn && n.value == null {
+            if out.color_call != null { return color_helper_return(out); }
             var id = out.next++;
             var body = &out.body;
             var ok = out.wgsl != null ? wgsl_let(body, id) && shader_text(body, "vec4<f32>(")
@@ -1491,7 +1630,8 @@ fn fragment_selection(out: ComputeEmission*, block: FoundationNode*, index: usiz
     var no_label = out.next++;
     var merge = out.next++;
     var color = out.rgba_output && out.helper_result == SVoid;
-    if out.wgsl != null {
+    var helper = color && out.color_call != null;
+    if out.wgsl != null && !helper {
         var type_text = color ? ": vec4<f32>;\n" : out.helper_result == SBool ? ": bool;\n" : out.helper_result == SF32 ? ": f32;\n" : ": u32;\n";
         if !shader_text(body, "var ") || !wgsl_value(body, merge) || !shader_text(body, type_text) { return false; }
     }
@@ -1507,10 +1647,10 @@ fn fragment_selection(out: ComputeEmission*, block: FoundationNode*, index: usiz
     var yes_exit = out.label;
     out.guards.length = guards;
     if !fragment_guard(out, test, false) { return false; }
-    if yes == 0 && out.rgba_output {
+    if (yes == 0 && out.rgba_output) || helper {
         var joined = fragment_join_channels(out, branch, &channels[0], no_label, merge, yes_exit);
         out.guards.length = guards;
-        return joined && fragment_sequence(out, block, index + 1);
+        return joined && (out.returned != 0 || fragment_sequence(out, block, index + 1));
     }
     if out.rgba_output { copy(&out.clip[0], &channels[0], sizeof(decltype(channels))); }
     if yes == 0 { out.error = out.array.plane ? "compute helper if arm must return a scalar" : "fragment if arm must return a color"; return false; }
@@ -1560,6 +1700,7 @@ fn word_label(out: ComputeEmission*, label: usize): bool {
 
 fn fragment_sequence(out: ComputeEmission*, block: FoundationNode*, start: usize): bool {
     for (var i = start; i < block.items.length; i++) {
+        if out.color_call != null && out.helper_result == SVoid && out.returned != 0 { return true; }
         var child = block.items.data[i];
         if out.returned == 0 && sem_get(child).kind == KIf { return fragment_selection(out, block, i); }
         if !fragment_body(out, child) { return false; }
@@ -1616,23 +1757,39 @@ fn fragment_word_locals(out: ComputeEmission*, body: void*): bool {
 fn fragment_join_channels(out: ComputeEmission*, branch: FoundationNode*, before: usize*, no_label: usize, merge: usize, yes_exit: usize): bool {
     var yes: usize[ClipComponents];
     var slots: usize[ClipComponents] = default;
+    var yes_done = out.returned != 0;
+    out.returned = 0;
     copy(&yes[0], &out.clip[0], sizeof(decltype(yes)));
     copy(&out.clip[0], before, sizeof(decltype(yes)));
     if out.wgsl != null {
-        for (var i: usize = 0; i < ClipComponents; i++) {
+        for (var i: usize = 0; !yes_done && i < ClipComponents; i++) {
             if yes[i] == 0 || (branch.otherwise == null && yes[i] == before[i]) { continue; }
-            slots[i] = out.next++;
-            if !shader_text(&out.constants, "var ") || !wgsl_value(&out.constants, slots[i])
-                || !shader_text(&out.constants, ": f32;\n") || !write_word_local(out, slots[i], yes[i], false) { return false; }
+            slots[i] = color_slot(out);
+            if slots[i] == 0 || !write_word_local(out, slots[i], yes[i], false) { return false; }
         }
         if !shader_text(&out.body, "} else {\n") { return false; }
-    } else { if !word_jump(out, merge) || !word_label(out, no_label) { return false; } }
+    } else { if (!yes_done && !word_jump(out, merge)) || !word_label(out, no_label) { return false; } }
     if branch.otherwise != null && !fragment_body(out, branch.otherwise) { return false; }
-    if out.returned != 0 { out.error = "returning else after an open fragment arm"; return false; }
+    var no_done = out.returned != 0;
+    if no_done && (out.color_call == null || out.helper_result != SVoid) { out.error = "returning else after an open fragment arm"; return false; }
+    out.returned = yes_done && no_done ? 1 : 0;
     var no_exit = out.label;
-    if out.wgsl == null && (!word_jump(out, merge) || !word_label(out, merge)) { return false; }
+    if out.wgsl == null && ((!no_done && !word_jump(out, merge)) || !word_label(out, merge)) { return false; }
+    if yes_done && no_done { return shader_text(&out.body, out.wgsl != null ? "}\n" : "OpUnreachable\n"); }
     for (var i: usize = 0; i < ClipComponents; i++) {
         var no = out.clip[i];
+        if yes_done || no_done {
+            var live = yes_done ? no : yes[i];
+            if out.wgsl != null && live != 0 && live != before[i] {
+                if yes_done {
+                    slots[i] = color_slot(out);
+                    if slots[i] == 0 || !write_word_local(out, slots[i], live, false) { return false; }
+                }
+                live = slots[i];
+            }
+            out.clip[i] = live;
+            continue;
+        }
         if yes[i] == no { continue; }
         if yes[i] == 0 || no == 0 { out.clip[i] = 0; continue; }
         if out.wgsl != null {

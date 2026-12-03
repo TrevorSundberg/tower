@@ -1,0 +1,20 @@
+import tower;
+import library.graphics.fragment_color;
+
+// old_red is evaluated by the caller before the first output store.
+fn route_channels(color: FragmentColor*, column: u32, old_red: f32): void {
+    var dest = color;
+    dest.a = 0.0;
+    dest.r = 0.25;
+    if column == 0 {
+        dest.g = color.r;
+        return;
+    }
+    if column == 1 {
+        dest.g = old_red;
+    } else {
+        dest.g = 1.0;
+        return;
+    }
+    color.r = dest.g;
+}

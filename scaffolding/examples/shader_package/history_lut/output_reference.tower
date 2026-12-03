@@ -1,0 +1,11 @@
+import tower;
+import hud_reference;
+
+// Three columns independently select the observable final channels after the
+// call and the caller's final alpha store. Raw history bypasses the helper.
+export fn output_channel(lut: u16*, texel: u16*, flags: u32, linear: bool, x: u32, c: i32, edited: bool): f64 {
+    if (flags & 268697600) != 0 || c >= 2 { return hud_channel(lut, texel, flags, linear, x, c, true, false); }
+    if x == 1 { return hud_channel(lut, texel, flags, linear, x, 0, true, false); }
+    if x == 2 && c == 1 { return 1.0; }
+    return edited ? 0.75 : 0.25;
+}

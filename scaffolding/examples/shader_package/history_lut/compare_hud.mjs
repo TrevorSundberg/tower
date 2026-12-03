@@ -11,7 +11,8 @@ async function wasm(name) {
   return instance.exports;
 }
 
-const cpu = await wasm('hud_reference'), cases = await wasm('hud_cases');
+const helpers = process.argv[3] === 'output-helpers';
+const cpu = await wasm(helpers ? 'output_reference' : 'hud_reference'), cases = await wasm('hud_cases');
 const report = JSON.parse(await readFile(process.argv[2]));
 assert.equal(report.adapter.isFallbackAdapter,false);
 const histories = await Promise.all(['even.bin','odd.bin'].map(p=>readFile(p)));
@@ -31,7 +32,10 @@ for (const name of names) {
     const stock = await readFile('hud.'+suffix);
     const stride = 12*(suffix==='float'?4:1);
     assert.equal(native.length,steps*4*stride);
-    if (name==='restored' || name==='wrapped') assert.deepEqual(native,stock);
+    if (name==='restored' || name==='wrapped') {
+      const equivalent = helpers && name==='wrapped' ? await readFile('edited.'+suffix) : stock;
+      assert.deepEqual(native,equivalent);
+    }
     for (const row of report.rows.filter(r=>r.name===name && r.format===format)) {
       const {filter,parity,update}=row;
       assert.ok(row.completed && ['nearest','linear'].includes(filter) && [0,1].includes(parity) && update>=0 && update<steps);
@@ -42,7 +46,10 @@ for (const name of names) {
       const frame=native.subarray(at,at+stride);
       assert.deepEqual(Buffer.from(row.bytes),frame,key);
       for (let x=0;x<3;x++) for (let c=0;c<4;c++) {
-        const ideal=cpu.hud_channel(base,base+lut.length+(parity*3+x)*8,flags,linear,x,c,name!=='camera',name==='edited');
+        const inputs=[base,base+lut.length+(parity*3+x)*8,flags,linear,x,c];
+        const ideal=helpers && name!=='camera'
+          ? cpu.output_channel(...inputs,name==='edited' || name==='wrapped')
+          : cpu.hud_channel(...inputs,helpers || name!=='camera',name==='edited');
         const index=x*4+c;
         const wanted=suffix==='float'?ideal:cpu.attachment_code(ideal,c);
         const actual=suffix==='float'?frame.readFloatLE(index*4):frame[index];
@@ -58,7 +65,9 @@ assert.equal(keys.size,names.length*8*steps);
 const expectedEdits=new Set();
 for (let step=0;step<steps;step++) {
   const flags=cases.hud_flags(step)>>>0;
-  if ((flags&0x10050000)===0 && (flags&65535)%10===9) expectedEdits.add(step+',2');
+  if (helpers) {
+    if ((flags&0x10040000)===0) for (const x of [0,2]) expectedEdits.add(step+','+x);
+  } else if ((flags&0x10050000)===0 && (flags&65535)%10===9) expectedEdits.add(step+',2');
 }
 assert.ok(expectedEdits.size); assert.deepEqual(edits,expectedEdits);
 console.log(JSON.stringify({readbacksPerApi:keys.size,rgbaPixelsPerApi:keys.size*3,editedStepAndPixel:[...edits],adapter:report.adapter}));
