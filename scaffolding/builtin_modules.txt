@@ -59,6 +59,7 @@ library/graphics/providers/metal.tower
 library/graphics/providers/vulkan.tower
 library/graphics/providers/webgpu_browser.tower
 library/graphics/providers/webgpu_native.tower
+library/graphics/indexed_indirect.tower
 library/graphics/stage_artifact.tower
 library/graphics/direct_shader.tower
 library/graphics/shader_code.tower

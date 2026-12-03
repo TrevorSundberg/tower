@@ -38,7 +38,7 @@ PONG_SOURCE ?= $(example)
 project_sources := play_script.tower play.tower browser_session.tower platform_session.tower game.tower scene.tower frame.tower webgpu.tower webgpu_commands.tower stages.tower shading.tower commands.tower
 providers := $(repo)/scaffolding/library/graphics/providers/catalog.tower
 project_options := --jobs 1 --target wasm32-unknown-unknown --foundation $(repo)/scaffolding/foundation.tower --providers $(providers) --webidl
-resource_files := $(shell cat $(repo)/scaffolding/builtin_modules.txt) library/graphics/indexed_indirect.tower
+resource_files := $(shell cat $(repo)/scaffolding/builtin_modules.txt)
 
 .PHONY: gpu
 gpu: play.wasm play_script.wasm play.html play_page.mjs graphics-imports.mjs host-bytes.mjs shader-assets.mjs project_files.txt resources/builtin_modules.txt $(addprefix source/,$(project_sources)) $(addprefix resources/,$(resource_files))
