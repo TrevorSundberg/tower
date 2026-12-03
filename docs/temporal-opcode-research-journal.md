@@ -210660,6 +210660,22 @@ changes. Code, fixtures, raw passes and failures, device reports, images,
 command lines, timing samples and receipts are indexed in assignment
 `c31a689d-c1d6-4b3d-b536-21ec5c99aad8.tar.gz`.
 
+Rendering sent Draw the focused input API at `c24ca4be` in receipt
+`1bd13cc2-accd-4837-a7c3-26cf40bccc37`. At that revision the shared
+button enum covers W, S and the four arrows. Each canvas owns its focus,
+pointer motion and key edges. Draw can use the [Pong input consumer](../scaffolding/examples/pong/platform_session.tower)
+and its tests to check adoption. The relative-pointer fixture accumulates
+(−9, +14) and consumes it once. Physical pointer lock, controller and
+multitouch delivery remain unqualified.
+
+The manager repeated the three Pong test companions with the published
+Linux bootstrap, `--foundation scaffolding/foundation.tower --jobs 1 --test-details`.
+`platform_session_test.tower` passed four tests, `game_test.tower` six and
+`scene_test.tower` three. The live `examples.json` still contained the three
+earlier demos at review time. Its SHA-256,
+`85894a9192d7678060c7ba5e1aed89eb749c615e0ab993d197e95c65ebb970a3`,
+matched the served deployment manifest for #327.
+
 ### Standalone fixed-point Jenkins check and native execution profiles
 
 Jenkins' Linux language check now runs the native part of the standalone
