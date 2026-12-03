@@ -196750,6 +196750,24 @@ the same 0.161-second interval. All 448 host executables also matched
 byte for byte across the four scored arms. Graphics failure on its own
 returned 42 after the real filtered C driver completed successfully.
 
+### Reproducible COFF timestamps in the Windows tooling handoff
+
+Assignment `a603864e-13be-4ad9-ad2d-09d21bee9164`, Linux host 11.
+The two retained packages from `d6a47e0ddfe2c19e7efb3651b78e24d1b22193cd`
+verified all 202 manifest entries. Two clean runs of the ordinary producer at
+`948ecf03abfdc3b4b87f6eea4c1f166d9f9bf1e3` reproduced the same variation.
+The driver runtime timestamps were 1796280497 and 1796280680. The D3D12
+runtime timestamps were 1796280499 and 1796280682. The other bytes in each
+object matched, as did every other payload and the source receipt.
+
+Both timestamps originate in Clang's incremental-link-compatible COFF
+emission. The two shared runtime compile commands now select
+`-mno-incremental-linker-compatible`, as the Windows path in
+`scaffolding/tools/target_pack.tower` already does. Clang 19.1.7 lists the
+option in `clang --help`. Compiling each original IR with that single flag
+emitted a zero TimeDateStamp and preserved bytes 0–3 and 8–EOF against both
+retained objects. Clang's existing target-version warning remained visible.
+
 ### Platform handoff reuse after Jenkins clears the build directory
 
 Assignment `db923950-8c2c-49bf-89a7-313705569508` began at

@@ -32,7 +32,9 @@ prepare_graphics() (
         guest_runtime_float_from_integer tower_strict_float_from_integer guest_runtime_float_to_integer tower_strict_float_to_integer \
         guest_runtime_float_print tower_strict_float_print --declare guest_runtime_output tower_print guest_runtime_print tower_print \
         guest_runtime_trap tower_trap guest_runtime_copy memcpy guest_runtime_move memmove guest_runtime_fill memset --exports private
-    clang_flags=(--target=x86_64-pc-windows-msvc -O2 -ffreestanding -fno-builtin -mllvm -disable-loop-idiom-all)
+    # Match target_pack.tower for the two distributed runtime objects' COFF timestamps.
+    clang_flags=(--target=x86_64-pc-windows-msvc -O2 -ffreestanding -fno-builtin -mllvm -disable-loop-idiom-all
+                 -mno-incremental-linker-compatible)
     "$bin/clang" "${clang_flags[@]}" -fno-stack-protector -c "$out/runtime.ll" -o "$out/runtime.obj"
     "$tc" scaffolding/tests/d3d12/clear.tower "${flags[@]}" --emit object -o "$out/d3d12_clear.obj"
     "$bin/clang" "${clang_flags[@]}" -c bootstrap/linux-x64/share/tower/runtime-windows-x64.ll -o "$out/d3d12_runtime.obj"
