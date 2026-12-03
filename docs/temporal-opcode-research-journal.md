@@ -205473,3 +205473,14 @@ selected tests, including the full execution suite. LLVM's symbol reader
 verified all nine ABI definitions in the compiled wasm32 object. The normal
 Jenkins native lane now enables and runs `tower-graph-temporal` alongside its
 existing formatting checks.
+### Graph worker acknowledgment and temporal stdin
+
+Linux assignment 7068e139 started from ad7b8bc4. An independent native and
+portable Graph implementation on this worker matched the Windows ROT13 slice
+(215 fresh steps, 141 retained and 74 dispatched after editing the last byte).
+Nine native tests passed. Local evidence commit 3e1913be preserves that trial.
+The integration uses the concurrent main runtime at 2f44fdb7. Its candidate
+must remain cancellable until the worker learns which result the pane displayed.
+The worker previews the candidate output and write changes before committing
+that acknowledgment. The source collector attaches to the restored call stack
+and records only the instructions that the interpreter actually dispatches.

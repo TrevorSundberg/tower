@@ -1,3 +1,4 @@
+import {graphInputDisplay} from './graph-input.mjs';
 import { decodeBytes } from './host-bytes.mjs';
 import { compilerThreads } from './compiler-threads.mjs';
 import { TowerWASI } from './wasi-host.mjs';
@@ -10,17 +11,19 @@ import { moduleInputs, moduleDiagnostic } from './module-inputs.mjs';
 // against the immutable module receipt from the corresponding compilation.
 export function locateSourceTrace(trace, map) {
   const files = map?.files ?? [];
-  const locate = span => {
-    if (!span) return null;
-    const file = files.find(f => f.base <= span.start && span.end <= f.base + f.length);
-    return file ? {...span, file:file.path, start:span.start-file.base, end:span.end-file.base} : null;
-  };
+  const locate = span => locateSpan(span, files);
   for (const row of trace.rows) {
     row.span = locate(row.span);
     if ('body' in row) row.body = locate(row.body);
   }
   for (const call of trace.calls) call.site = locate(call.site);
   return trace;
+}
+
+function locateSpan(span, files) {
+  if (!span) return null;
+  const file = files.find(f => f.base <= span.start && span.end <= f.base + f.length);
+  return file ? {...span,file:file.path,start:span.start-file.base,end:span.end-file.base} : null;
 }
 
 /** The only module which knows about Wasm pointers and the C ABI. */
@@ -121,6 +124,58 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
     close,
     configureModules: modules.configure,
     inputReceipt: modules.inputReceipt,
+    openGraphInput(handle, sourceRevision) {
+      if (!exports.tw_exec_graph_temporal_preview || !exports.tw_exec_graph_temporal_trace)
+        throw new Error('Selected Graph compiler lacks whole-program temporal stdin');
+      if (!exports.tw_exec_graph_temporal_enable(handle, sourceRevision))
+        throw new Error('Cannot enable temporal stdin on this Graph execution');
+      let accepted, pending, running = false;
+      function cancel() {
+        if ((running || pending) && !exports.tw_exec_graph_temporal_cancel(handle))
+          throw new Error('Cannot cancel temporal Graph candidate');
+        running = false; pending = undefined;
+      }
+      return {
+        matches(displayed) {
+          if (displayed == null) return !accepted;
+          return displayed === accepted?.id || displayed === pending?.id;
+        },
+        begin(stdin, id, displayed) {
+          if (pending && pending.id === displayed) {
+            if (!exports.tw_exec_graph_temporal_accept(handle)) throw new Error('Cannot acknowledge displayed temporal result');
+            accepted = pending; pending = undefined;
+          } else cancel();
+          withSource(stdin ?? '', (data,size) => {
+            if (!exports.tw_exec_graph_temporal_begin(handle,sourceRevision,id,data,size))
+              throw new Error('Cannot begin temporal Graph input (stale identity, input limit or allocation failure)');
+            return 1;
+          });
+          running = true;
+          if (!exports.tw_exec_graph_temporal_trace(handle,4096)) throw new Error('Cannot start temporal Graph source trace');
+        },
+        step(id, budget) {
+          const status = exports.tw_exec_graph_temporal_step(handle,budget);
+          if (status === 1) return;
+          if (status === 3) throw new Error(string(exports.tw_exec_graph_temporal_error(handle)));
+          if (status !== 2) throw new Error('Missing temporal Graph candidate');
+          const ptr = exports.tw_exec_graph_temporal_preview(handle);
+          if (!ptr) throw new Error('Cannot prepare completed temporal Graph receipt');
+          const receipt = JSON.parse(string(ptr));
+          const data = exports.tw_exec_graph_temporal_preview_output(handle);
+          if (!data && receipt.outputBytes) throw new Error('Missing temporal Graph output');
+          const output = new Uint8Array(exports.memory.buffer,data,receipt.outputBytes).slice();
+          const trace = host.sourceTrace(handle);
+          const files = sourceMaps.get(handle).files;
+          for (const write of receipt.writes) write.span = locateSpan(write.span,files);
+          receipt.rewindSource = locateSpan(receipt.rewindSource,files);
+          const {display,stream} = graphInputDisplay(receipt,trace,output,accepted,accepted?.id);
+          pending = {...display,id}; running = false;
+          return {stream,trace,result:{status:'done',error:'',output:new TextDecoder().decode(output),
+            steps:receipt.reexecuted,outputTruncated:receipt.truncated}};
+        },
+        discardRunning() { if (running) cancel(); }
+      };
+    },
     openScript(namespace) {
       const owner = exports.ide_script_open(namespace);
       if (!owner) throw new Error('Cannot allocate script controller');

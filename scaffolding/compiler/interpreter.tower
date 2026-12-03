@@ -1214,20 +1214,14 @@ fn ix_call(m: IMExecution*, node: void*, offset: usize, task: IMTask*): void {
                 return;
             }
             if m.state.selective != null { ix_fail(m, "Unsupported historical external call", offset); return; }
-            if m.state.graph != null {
-                var result = m.state.graph.foreign(m.state, binding, task, args, n.items.length);
-                if ix_ok(m) && !im_values_set(m.state, im_key(node), result) {
-                    ix_fail(m, "Cannot allocate interpreter value storage", offset);
-                }
-                return;
-            }
-            if ix_has_foreign(m) == false {
+            if m.state.graph == null && !ix_has_foreign(m) {
                 ix_missing_foreign(m, binding, offset);
                 return;
             }
             var invocation: usize = 0;
             if m.state.trace != null { invocation = im_trace_enter_call(m.state, binding, node); }
-            var result = ix_foreign(m, binding, args, n.items.length);
+            var result = m.state.graph == null ? ix_foreign(m, binding, args, n.items.length)
+                : m.state.graph.foreign(m.state, binding, task, args, n.items.length);
             if m.state.trace != null && ix_ok(m) { im_trace_return(m.state, invocation); }
             if ix_ok(m) && !im_values_set(m.state, im_key(node), result) {
                 ix_fail(m, "Cannot allocate interpreter value storage", offset);

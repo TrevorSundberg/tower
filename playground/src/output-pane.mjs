@@ -69,7 +69,9 @@ export class OutputPane {
   }
   showStream(text, receipt) {
     const {entered, reused, reads, writes, replayedStores, bytes, previousBytes} = receipt;
-    const summary = `Driver from entry · ${entered} group entries · ${reused} reused · ${reads} loads · ${writes} body stores · ${replayedStores} replayed stores`
+    const summary = receipt.mode === 'wholeProgramTemporal'
+      ? `Graph · ${receipt.newSteps} new steps · ${receipt.reusedSteps} reused · ${reads} stdin reads · ${writes} stdout writes`
+      : `Driver from entry · ${entered} group entries · ${reused} reused · ${reads} loads · ${writes} body stores · ${replayedStores} replayed stores`
       + (previousBytes > bytes ? ' · '+(previousBytes-bytes)+' bytes removed' : '');
     this.streamStatus(summary);
     this.output.dataset.stream = JSON.stringify(receipt);

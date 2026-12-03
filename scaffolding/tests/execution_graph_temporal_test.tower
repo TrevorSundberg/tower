@@ -112,6 +112,11 @@ fn graph_test_rot13(request: DriverRequest*, source: u8*, width: u32): void {
     execution_check(graph_test_begin(&session, 19, 3, "dog") && !graph_accept(session.graph_temporal),
         "cannot accept unfinished candidate");
     execution_session_graph_step(&session, 74);
+    execution_check(!graph_prepare_result(session.graph_temporal), "cannot preview unfinished candidate");
+    execution_session_graph_step(&session, 2000);
+    execution_check(graph_prepare_result(session.graph_temporal) && graph_prepare_result(session.graph_temporal)
+        && session.graph_temporal.candidate.changes.length == 3 && execution_text(&run.output, "pne"),
+        "preview is repeatable and retains displayed effects");
     execution_check(!graph_test_begin(&session, 19, 4, "dog") && execution_session_graph_cancel(&session)
         && !execution_session_graph_cancel(&session) && session.graph_temporal.accepted == run
         && execution_text(&run.output, "pne"), "cancel preserves the accepted input and effects");

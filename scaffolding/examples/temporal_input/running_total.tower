@@ -1,0 +1,20 @@
+import tower;
+import library.platform;
+
+// Read pairs, accumulate their values, and emit the running total modulo 26.
+// A zero resets the total and omits the output for that byte.
+var pair: u8[2] = default;
+var total: u32 = 0;
+loop {
+    var count = platform_read(0, &pair[0], sizeof(decltype(pair)));
+    if count < 0 { trap("Could not read stdin", 0); }
+    if count == 0 { break; }
+    for (var i: usize = 0; i < convert(usize, count); i++) {
+        if pair[i] == 48 { total = 0; }
+        else {
+            total = (total + convert(u32, pair[i])) % 26;
+            var letter = convert(u8, 65 + total);
+            if platform_write(1, &letter, 1) != 1 { trap("Could not write stdout", 0); }
+        }
+    }
+}

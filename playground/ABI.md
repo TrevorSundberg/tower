@@ -402,3 +402,33 @@ The file tree marks the intersection with the project's files. Only roots
 appear in the launch selector. For saved nominal descriptors the worker reads
 each named module's imports with the project's grammar in its own source
 directory. The retained guest session can then open any selected root.
+
+### Whole-program temporal stdin
+
+A worker request with `wholeProgramTemporal: true` uses the ordinary checked
+Graph program and a temporal file for stream 0. Send a stable `streamKey` for
+the project, source revision and target, a monotonically increasing request
+`id`, and the `displayedStreamId` of the last completed receipt shown by this
+worker. The persisted project setting is `temporalInput`. Fast and Wasm execute
+the ordinary program and report their status separately.
+
+The host enables the Graph temporal service on a fresh execution handle,
+begins each input image, and attaches the source collector through
+`tw_exec_graph_temporal_trace`. Sliced steps dispatch the suffix starting at
+the first changed stdin observation. The collector records source rows and
+write call sites from those steps. Equal observations produce an empty trace.
+`tw_exec_graph_temporal_preview` prepares the write changes and returns the
+candidate receipt. `tw_exec_graph_temporal_preview_output` borrows the
+candidate's combined output bytes. Copy both before acknowledging the next
+displayed result. Accept the displayed candidate, or cancel it to keep the
+previously acknowledged history. Source changes require a fresh handle.
+
+The worker sends `stream.mode = "wholeProgramTemporal"`, `newSteps`,
+`reusedSteps`, `reusedReads`, the final stdin cursor, and the input offset
+and source span where execution resumed. `effects` preserves write order,
+stream, display byte offset, length and source span. `effectChanges`
+compares writes by ordinal. `outputChanges` reports half-open ranges of
+changed stdout bytes in the current display. `stdoutRemovals` refers to
+byte ranges in the previous display. Reexecuting a suffix can include
+instructions independent of the edit. The runtime bounds one image at
+65,536 bytes, 4,096 recorded reads and one million Graph dispatches.

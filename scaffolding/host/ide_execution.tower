@@ -464,6 +464,32 @@ export fn tw_exec_graph_temporal_step(handle: u32, budget: u32): u32 {
     return session.machine.done ? 2 : 1;
 }
 
+// Attach to the restored stack only after beginning this candidate. Seed its
+// live invocation chain so suffix rows never refer to a previous trace's IDs.
+export fn tw_exec_graph_temporal_trace(handle: u32, limit: u32): bool {
+    var session = ide_execution(handle);
+    if session == null || session.graph_temporal == null { return false; }
+    var run = session.graph_temporal.candidate;
+    if run == null || session.machine.steps != convert(u64, run.reused) { return false; }
+    var t = &bits(IdeExecution*, session).trace;
+    var revision = convert(u32, run.input.file.identity);
+    if t.limit == 0 {
+        if !im_trace_open(t, session.machine.budget, revision, convert(usize, limit)) { return false; }
+    } else {
+        if t.limit != convert(usize, limit) { return false; }
+        im_trace_reset(t, revision);
+    }
+    session.machine.trace = t;
+    t.pending_root = false;
+    var parent: usize = 0;
+    foreach (var &frame in &session.machine.frames) {
+        frame.invocation = im_trace_call(&session.machine, frame.function, frame.call, parent, 1,
+            convert(u32, run.reused_reads), run.had_prior);
+        parent = frame.invocation;
+    }
+    return true;
+}
+
 export fn tw_exec_graph_temporal_error(handle: u32): u8* {
     var session = ide_execution(handle);
     if session == null || session.graph_temporal == null || session.graph_temporal.candidate == null
@@ -494,8 +520,22 @@ export fn tw_exec_graph_temporal_output(handle: u32): u8* {
     return run == null ? null : run.output.data;
 }
 
+export fn tw_exec_graph_temporal_preview_output(handle: u32): u8* {
+    var session = ide_execution(handle);
+    if session == null || session.graph_temporal == null { return null; }
+    var run = session.graph_temporal.candidate;
+    return run == null || !run.prepared ? null : run.output.data;
+}
+export fn tw_exec_graph_temporal_preview(handle: u32): u8* {
+    var session = ide_execution(handle);
+    if session == null || session.graph_temporal == null || !graph_prepare_result(session.graph_temporal) { return null; }
+    return ide_graph_receipt(handle, session.graph_temporal.candidate, session.graph_temporal.accepted, true);
+}
 export fn tw_exec_graph_temporal_receipt(handle: u32): u8* {
-    var run = ide_graph_accepted(handle);
+    return ide_graph_receipt(handle, ide_graph_accepted(handle), null, false);
+}
+
+fn ide_graph_receipt(handle: u32, run: GraphTemporalRun*, prior: GraphTemporalRun*, preview: bool): u8* {
     if run == null { return "null"; }
     var out = &ide_state().execution;
     ide_assign(out, "{\"version\":1");
@@ -543,6 +583,25 @@ export fn tw_exec_graph_temporal_receipt(handle: u32): u8* {
             ide_field(out, "previousLength", change.previous.length);
         }
         ide_text(out, "}");
+    }
+    if !preview { ide_text(out, "]}"); return ide_result(out); }
+    ide_text(out, "],\"stdoutEdges\":[");
+    var ranges: usize = 0;
+    foreach (var &change in &run.changes) {
+        if !change.after { continue; }
+        var write = &run.writes.data[change.ordinal];
+        if write.stream != 1 { continue; }
+        var previous = change.previous;
+        var common = prior != null && change.before && previous.stream == 1 ? previous.length : 0;
+        var i: usize = 0;
+        while i < write.length {
+            if i < common && run.output.data[write.offset+i] == prior.output.data[previous.offset+i] { i++; continue; }
+            ide_comma(out, ranges); ide_number(out, write.offset + i);
+            i++;
+            while i < write.length && (i >= common || run.output.data[write.offset+i] != prior.output.data[previous.offset+i]) { i++; }
+            ide_text(out, ","); ide_number(out, write.offset + i);
+            ranges++;
+        }
     }
     ide_text(out, "]}");
     return ide_result(out);

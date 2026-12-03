@@ -12,7 +12,7 @@ import {liveComputeProject, projectDiagnostic} from './projects.mjs';
 // Compilation is coalesced across edits. The UI grants execution explicitly,
 // after which edits/cancellation can terminate the worker and an infinite loop.
 let desired, executionPermit, wasmProduct, download, streamHistory, retiring = false, programRecording, recordingKey, checkedScript;
-let computeSession, fastLowering;
+let computeSession, fastLowering, graphInput;
 async function closeCompute() {
   const owner = computeSession; computeSession = undefined;
   await owner?.close();
@@ -34,7 +34,15 @@ async function receive(event) {
   }
   const changedCompiler = useCompiler(compiler);
   const temporal = event.data.scriptProgram;
-  const streamKey = event.data.streamKey;
+  const whole = event.data.wholeProgramTemporal === true;
+  const streamKey = event.data.wholeProgramTemporal === false ? undefined : event.data.streamKey;
+  const graphKey = whole && backend === 'interpreter' && streamKey !== undefined
+    ? JSON.stringify([streamKey, entry, library, pointerBytes, files?.[0]?.text ?? source, drive, builtins, foundation, bedrock]) : null;
+  const keepGraphInput = graphInput?.key === graphKey && graphInput.session.matches(event.data.displayedStreamId);
+  if (graphInput && (changedCompiler || (command !== 'warm' && !keepGraphInput))) {
+    graphInput.tower.destroyExecution(graphInput.handle);
+    graphInput = undefined;
+  }
   if (changedCompiler) { download = undefined; wasmProduct = undefined; fastLowering = undefined; }
   if (changedCompiler || (command !== 'warm' && streamHistory && streamHistory.key !== streamKey)) {
     streamHistory?.close(); streamHistory = undefined;
@@ -53,6 +61,7 @@ async function receive(event) {
   let admitted = false, recording = false;
   let fullRunReason = 'no eligible byte-group instrumentation';
   function finishStream(result) {
+    if (whole && result.status === 'done') return {streamStatus:'Full run · temporal receipts are supplied by Graph'};
     if (result.status === 'done' && streamKey !== undefined && !admitted)
       return {streamStatus:'Full run · ' + (fullRunReason)};
     if (!recording || result.status !== 'done' || result.outputTruncated) return {};
@@ -85,6 +94,9 @@ async function receive(event) {
     return frame;
   }
   try {
+    if (whole && (temporal || testMode || Object.keys(inputs).length || liveComputeProject(event.data.shaderPackage)))
+      throw Error('Whole-program temporal stdin requires an ordinary source program without external devices or objects');
+    if (whole && backend === 'interpreter' && graphKey === null) throw Error('Missing temporal program identity');
     requireTowerShaderSources(drive);
     if (liveComputeProject(event.data.shaderPackage)) {
       if (backend !== 'llvm' || temporal) throw Error('Editable compute imports require WebAssembly with script recording off');
@@ -110,6 +122,10 @@ async function receive(event) {
     if (temporal && !compiler?.tower && !compiler?.llvm && Object.keys(inputs).length === 0) {
       bundle = await initialScriptImage(projectInputs);
       if (bundle) { formatted ??= bundle.formatted; timings.packagedProgram = true; }
+    }
+    if (graphKey !== null && graphInput?.key === graphKey) {
+      ({tower,handle,formatted} = graphInput);
+      timings.reusedGraphFrontend = true;
     }
     if (!formatted) {
       if (command === 'disassemble') {
@@ -148,7 +164,8 @@ async function receive(event) {
           traceStages = [formatted];
         }
         formatted.graphics = graphics;
-        if (streamKey !== undefined && !graphics) {
+        if (whole && graphics) throw Error('Graphics effects are unsupported in whole-program temporal stdin');
+        if (!whole && streamKey !== undefined && !graphics) {
           formatted.stream = tower.exports.tw_exec_stream_foundation
             ? tower.streamFoundation(handle)
             : {admitted:false, reason:'selected compiler has no stream instrumentation'};
@@ -163,7 +180,7 @@ async function receive(event) {
     }
     const ordinary = formatted;
     if (formatted?.stream?.reason) fullRunReason = formatted.stream.reason;
-    admitted = !temporal && streamKey !== undefined && formatted?.stream?.admitted === true;
+    admitted = !whole && !temporal && streamKey !== undefined && formatted?.stream?.admitted === true;
     if (formatted && !temporal) send({ foundation: formatted.source, formatted, timings });
     if (!admitted && streamHistory) { streamHistory.close(); streamHistory = undefined; }
     if (admitted) {
@@ -255,6 +272,25 @@ async function receive(event) {
         send({bytecode:artifact.bytecode,disassembly:artifact.disassembly,cache:artifact.cache,timings});
       }
       if (!await permitExecution(event, formatted?.graphics)) return;
+      if (whole && backend === 'interpreter') {
+        graphInput ??= {tower,handle,key:graphKey,formatted,session:tower.openGraphInput(handle,id)};
+        const session = graphInput.session;
+        try {
+          const start = performance.now();
+          session.begin(stdin,id,event.data.displayedStreamId);
+          send({phase:'Executing…',guestStarted:true});
+          while (desired === event) {
+            const reply = session.step(id,10000);
+            if (reply) {
+              timings.execute = performance.now() - start;
+              send({...reply,timings});
+              break;
+            }
+            await new Promise(resolve => setTimeout(resolve,0));
+          }
+        } finally { session.discardRunning(); }
+        return;
+      }
       const tracing = backend === 'interpreter' && (traceStages ? !!tower.exports.tw_exec_trace_enable :
         event.data.trace && !admitted && !temporal);
       if (tracing) tower.enableSourceTrace(handle, id);
@@ -376,7 +412,7 @@ async function receive(event) {
   } finally {
     if (temporal) programRecording?.discard();
     if (recording) { streamHistory.close(); streamHistory = undefined; }
-    if (handle) tower.destroyExecution(handle);
+    if (handle && handle !== graphInput?.handle) tower.destroyExecution(handle);
   }
 }
 // Source capability updates and reactor calls remain serialized. Yield once at

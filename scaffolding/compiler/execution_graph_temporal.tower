@@ -44,6 +44,7 @@ struct GraphTemporalRun {
     reused_reads: usize;
     rewind_cursor: usize;
     had_prior: bool;
+    prepared: bool;
     result: u64;
     result_changed: bool;
     truncated: bool;
@@ -272,11 +273,14 @@ fn graph_prepare(graph: ExecutionGraphTemporal*, identity: u64, image: SourceSna
     return true;
 }
 
-fn graph_accept(graph: ExecutionGraphTemporal*): bool {
+// A completed candidate can be inspected before the display acknowledges it.
+// Preparing the receipt leaves all accepted checkpoints and output live.
+fn graph_prepare_result(graph: ExecutionGraphTemporal*): bool {
     var run = graph.candidate;
     var prior = graph.accepted;
     var machine = graph.machine;
     if run == null || !machine.done || machine.failed { return false; }
+    if run.prepared { return true; }
     run.result = machine.entry_result;
     run.truncated = machine.output_truncated;
     run.result_changed = prior == null || prior.result != run.result;
@@ -299,6 +303,14 @@ fn graph_accept(graph: ExecutionGraphTemporal*): bool {
             return false;
         }
     }
+    run.prepared = true;
+    return true;
+}
+
+fn graph_accept(graph: ExecutionGraphTemporal*): bool {
+    if !graph_prepare_result(graph) { return false; }
+    var run = graph.candidate;
+    var prior = graph.accepted;
     for (var i: usize = 0; i < run.reused_reads; i++) {
         run.checkpoints.data[i] = prior.checkpoints.data[i];
         prior.checkpoints.data[i] = default;

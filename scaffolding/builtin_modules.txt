@@ -93,6 +93,7 @@ library/temporal_history.tower
 library/temporal_ranges.tower
 library/temporal_region.tower
 library/temporal_source_diff.tower
+library/temporal_stdin.tower
 library/test_fixtures.tower
 library/test_rejections.tower
 library/testing.tower
