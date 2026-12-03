@@ -127,12 +127,16 @@ fn deflate_find(data: u8*, length: usize, position: usize, heads: usize*, bucket
     var absent = ~convert(usize, 0);
     while candidate != absent && candidate < position && position - candidate <= window
         && attempts < DeflateSearchLimit {
-        var count: usize = 0;
-        while count < maximum && data[candidate + count] == data[position + count] { count++; }
-        if count > best.length && count >= DeflateMinimumMatch {
-            best.length = count;
-            best.distance = position - candidate;
-            if count == maximum { break; }
+        // A longer match must agree at the first byte beyond the incumbent.
+        // Reaching maximum ends the search below, so this offset is in bounds.
+        if data[candidate + best.length] == data[position + best.length] {
+            var count: usize = 0;
+            while count < maximum && data[candidate + count] == data[position + count] { count++; }
+            if count > best.length && count >= DeflateMinimumMatch {
+                best.length = count;
+                best.distance = position - candidate;
+                if count == maximum { break; }
+            }
         }
         var next = previous[candidate & (window - 1)];
         if next >= candidate { break; }
