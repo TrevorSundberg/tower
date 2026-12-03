@@ -267,3 +267,37 @@ test('caller recordings expire independently of external buffers and drain the r
   await Promise.all([submitted,finish]);
   assert.equal(destroyed,2);
 });
+
+test('prepared view registrations retire independently and tolerate release after finish', async t => {
+  class GPUDevice { lost = new Promise(() => {}); }
+  class GPUTextureView {}
+  class GPUTexture { createView() { return new GPUTextureView(); } }
+  class GPUBuffer {}
+  class GPUCommandEncoder { beginRenderPass() { return {end() {}}; } }
+  for (const type of [GPUDevice,GPUTextureView,GPUTexture,GPUBuffer,GPUCommandEncoder]) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis,type.name);
+    Object.defineProperty(globalThis,type.name,{value:type,configurable:true});
+    t.after(() => previous ? Object.defineProperty(globalThis,type.name,previous) : delete globalThis[type.name]);
+  }
+  const session = await openBorrowedGraphics(new GPUDevice());
+  const texture = new GPUTexture();
+  const select = id => session.imports.webgpu_borrow_layer_view.wasm(id,0,0,1,false);
+  const a = session.prepareTextureViews(texture,select);
+  const b = session.prepareTextureViews(texture,select);
+  const legacy = session.borrowTextureViews(texture,select);
+  // A registered view reaches the buffer type check. A revoked ID fails lookup.
+  const recording = session.openRecording(new GPUCommandEncoder(),texture.createView());
+  const passId = session.imports.webgpu_recording_render.wasm(recording.handle,1,0,0);
+  const probe = (id, expected) => assert.throws(() =>
+    session.imports.webgpu_render_index_buffer.wasm(passId,id,0,0,4),expected);
+  a.release();
+  a.release();
+  probe(a.views[0],/expired WebGPU handle/);
+  probe(b.views[0],/Expected a GPUBuffer/);
+  probe(legacy[0],/Expected a GPUBuffer/);
+  await recording.abandon();
+  await session.finish(false);
+  b.release();
+  b.release();
+  await assert.rejects(session.finish(false),/session is closed/);
+});

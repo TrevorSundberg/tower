@@ -69,6 +69,31 @@ async function check(variant, compare = false) {
     return openMs;
   }
 
+  async function checkBuffers(bytes,expected,control,legacy,save) {
+    const {name,discard} = expected, omitted = control === 'omitted', swapped = control === 'swapped';
+    const buffers = [];
+    for (const [i,ref] of expected.buffers.entries()) {
+      const data = Buffer.from(bytes[i]);
+      const priorPhysical = await readFile(join(reference,ref.file));
+      const size = i ? [6,5] : [13,11];
+      const cpuFile = swapped ? join(out,i ? 'swap-quarter.bin' : 'swap.bin') :
+        join(pin,i ? (discard ? 'upload' : name)+'.bin' : (discard || omitted ? 'initial.bin' : 'expected.bin'));
+      const cpu = await readFile(cpuFile);
+      const wanted = Buffer.alloc(priorPhysical.length,0xa5);
+      const stride = size[0]*16;
+      for (let row=0; row<size[1]*5; row++)
+        cpu.copy(wanted,256+row*256,row*stride,(row+1)*stride);
+      assert.deepEqual(data,wanted,variant+' '+control+' CPU level '+i);
+      if (!swapped) assert.deepEqual(data,priorPhysical,variant+' '+control+' prior device level '+i);
+      if (save) {
+        const file = [label,legacy?'js':'tower',control,i].join('-')+'.mapped';
+        await writeFile(join(evidence,file),data);
+        buffers.push({file,bytes:data.length,sha256:digest(data),texelSha256:digest(cpu)});
+      }
+    }
+    return buffers;
+  }
+
   async function replay(control, legacy, traced) {
     const omitted = control === 'omitted', discard = control === 'discard';
     const name = omitted ? 'omitted' : variant === 'eighth' ? 'eighth' : 'quarter';
@@ -97,26 +122,7 @@ async function check(variant, compare = false) {
       }
       assert.deepEqual(events,trace);
     }
-    const buffers = [];
-    for (const [i,ref] of expected.buffers.entries()) {
-      const data = Buffer.from(bytes[i]);
-      const priorPhysical = await readFile(join(reference,ref.file));
-      const size = i ? [6,5] : [13,11];
-      const cpuFile = swapped ? join(out,i ? 'swap-quarter.bin' : 'swap.bin') :
-        join(pin,i ? (discard ? 'upload' : name)+'.bin' : (discard || omitted ? 'initial.bin' : 'expected.bin'));
-      const cpu = await readFile(cpuFile);
-      const wanted = Buffer.alloc(priorPhysical.length,0xa5);
-      const stride = size[0]*16;
-      for (let row=0; row<size[1]*5; row++)
-        cpu.copy(wanted,256+row*256,row*stride,(row+1)*stride);
-      assert.deepEqual(data,wanted,variant+' '+control+' CPU level '+i);
-      if (!swapped) assert.deepEqual(data,priorPhysical,variant+' '+control+' prior device level '+i);
-      if (traced) {
-        const file = [label,legacy?'js':'tower',control,i].join('-')+'.mapped';
-        await writeFile(join(evidence,file),data);
-        buffers.push({file,bytes:data.length,sha256:digest(data),texelSha256:digest(cpu)});
-      }
-    }
+    const buffers = await checkBuffers(bytes,expected,control,legacy,traced);
     if (traced) receipts.push({legacy,control,calls,events,construction,buffers});
     return times;
   }
@@ -130,10 +136,61 @@ async function check(variant, compare = false) {
     assert.equal(new Set(recovery.events.map(e => e.encoder)).size,1);
     await replay('recovered',false,true);
   }
-  if (!compare && ['stock','depth'].includes(variant)) await replay('swapped',false,true);
+  if (!mode && !compare && ['stock','depth'].includes(variant)) await replay('swapped',false,true);
   if (!compare && variant==='stock') {
     await replay('omitted',false,true);
     await replay('discard',false,true);
+  }
+  const cycles = [];
+  let finalCounts;
+  if (!compare && variant==='stock') {
+    const release = mode !== '--recorder-baseline';
+    const expected = frozen.receipts.find(r => r.name==='quarter' && !r.discard);
+    for (let i=0; i<4; i++) {
+      const row = await page.evaluate(args => window.replaceTarget(...args),[release,true,!!(i%2)]);
+      assert.equal(new Set([...row.survivorIds,...cycles.flatMap(c => c.ids),...row.ids]).size,5*(i+2));
+      assert.deepEqual(row.before,[5,...Array(i).fill(release?0:5),5]);
+      assert.deepEqual(row.after,[5,...Array(i+1).fill(release?0:5)]);
+      // Every mip dispatch constructs a layout and group. The first scene
+      // dispatch also needs a layout after eviction, or a group on a key miss.
+      assert.deepEqual(row.survivor.construction,{views:0,layouts:release && !(i%2)?2:1,groups:i%2?1:2});
+      assert.deepEqual(row.repeat.construction,{views:0,layouts:1,groups:1});
+      for (const key of ['replaced','survivor','repeat']) {
+        const {bytes,construction,recordMs,events} = row[key];
+        const target = key === 'replaced' ? i+1 : 0;
+        const submits = events.filter(e => e.op==='submit');
+        assert.equal(submits.length,1);
+        const [encoder] = submits[0].encoders;
+        const work = events.filter(e => e.encoder===encoder);
+        assert.deepEqual(work.filter(e => e.op==='dispatch').map(e => e.bindings.map(b => b.view.texture)),
+          [[target,target,target],[target,target]]);
+        assert.deepEqual(work.filter(e => e.op==='copy').map(e => e.texture),[target,target]);
+        if (release && key==='replaced') {
+          const index = events.findIndex(e => e.op==='release');
+          assert.ok(index > events.findLastIndex(e => e.op==='dispatch') && index < events.findIndex(e => e.op==='copy'));
+        }
+        row[key] = {construction,recordMs,events,buffers:await checkBuffers(bytes,expected,'cycle'+i+'-'+key,false,true)};
+      }
+      cycles.push(row);
+    }
+    if (release) {
+      finalCounts = await page.evaluate(() => window.releaseSurvivor());
+      assert.deepEqual(finalCounts,[0,0,0,0,0,5]);
+    }
+    if (mode) {
+      await page.evaluate(() => window.stopTrace());
+      await open(false,false);
+      for (let i=0; i<=12; i++) {
+        const row = await page.evaluate(release => window.replaceTarget(release,false,false),release);
+        const sample = {i,setupMs:row.setupMs,releaseMs:row.releaseMs};
+        for (const key of ['replaced','survivor','repeat']) {
+          const {bytes,recordMs} = row[key];
+          await checkBuffers(bytes,expected,'timed',false,false);
+          sample[key] = recordMs;
+        }
+        samples.push(sample);
+      }
+    }
   }
   if (compare) {
     moduleIndex += 2;
@@ -154,12 +211,13 @@ async function check(variant, compare = false) {
   const wasmBytes = {};
   for (const [url,path] of Object.entries(files)) if (url.endsWith('.wasm')) wasmBytes[url] = (await stat(path)).size;
   await page.close();
-  return {variant,compare,adapter,wasmBytes,opens,receipts,recovery,requests,samples,completed:true,validationErrors:0};
+  return {variant,compare,adapter,wasmBytes,opens,receipts,recovery,cycles,finalCounts,requests,samples,completed:true,validationErrors:0};
 }
 
+const mode = ['--recorder-baseline','--recorder-release'].includes(process.argv[3]) && process.argv[3];
 try {
   const runs = [];
-  const stockOnly = process.argv[3] === '--stock-only';
+  const stockOnly = mode || process.argv[3] === '--stock-only';
   for (const variant of stockOnly ? ['stock'] : ['stock','eighth','depth','restored'])
     runs.push(await check(variant));
   if (!stockOnly) runs.push(await check('stock',true));

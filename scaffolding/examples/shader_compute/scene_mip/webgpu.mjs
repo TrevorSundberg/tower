@@ -24,8 +24,16 @@ export async function openInstalledSceneMip(session, url = 'scene_mip.wasm') {
     record, planes:sceneRecorder(session, scene), mip:mipRecorder(session, level),
     recorder(texture) {
       const {width,height,depthOrArrayLayers} = texture;
-      const views = session.borrowTextureViews(texture, id => scene.app.select_scene_mip_views(id, depthOrArrayLayers));
-      return encoder => record(encoder, views, width, height, depthOrArrayLayers);
+      let selection = session.prepareTextureViews(texture, id => scene.app.select_scene_mip_views(id, depthOrArrayLayers));
+      function draw(encoder) {
+        if (!selection) throw Error('Scene/mip recorder is released');
+        return record(encoder, selection.views, width, height, depthOrArrayLayers);
+      }
+      draw.release = () => {
+        selection?.release();
+        selection = undefined;
+      };
+      return draw;
     },
   };
 }

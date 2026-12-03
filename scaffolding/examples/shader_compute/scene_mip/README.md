@@ -41,6 +41,7 @@ try {
   const record = pair.recorder(texture);
   const encoder = device.createCommandEncoder();
   record(encoder);
+  record.release(); // The caller can still finish and submit this encoder.
   for (const [level, size] of [[13,11,5], [6,5,5]].entries()) {
     encoder.copyTextureToBuffer({texture, mipLevel:level},
       {buffer:buffers[level], bytesPerRow:256, rowsPerImage:size[1]}, size);
@@ -54,7 +55,12 @@ try {
 ```
 
 At setup, Tower selects the three plane views and two whole-level views.
-The session retains their handles until close. Each synchronous `record(encoder)`
+The returned recorder stays callable until its synchronous `release()` or
+session finish. Release expires its five handles and evicts a scene bind
+group that references any of those views. Repeated release is harmless,
+including after session finish. Other prepared recorders and the installed
+pipelines remain usable in the live session. Omit release to retain the
+views through session finish. Each synchronous `record(encoder)`
 enters `record_scene_mip` once. Tower opens the scene pass, records and
 ends it, then opens, records and ends the mip pass on the same encoder.
 A caller with registered views can use
@@ -69,7 +75,9 @@ The caller can also open its own passes and call
 session-borrowed view handles. The two-guest `openSceneMip(session, texture)`
 and the individual `openScenePlanes` and `openMip` entry points remain available.
 
-Open once and reuse the recorder while the session and texture are live.
+Open the pipelines once and call `pair.recorder(newTexture)` for each target.
+A recorded encoder retains the commands and bindings it needs after release.
+Keep each application-owned texture valid for work that still needs it.
 The scene and mip run in separate compute passes so the storage write to
 layer 2 ends before the overlapping sampled read begins. The caller owns
 submission, completion, readback and resource disposal. Ending the passes
@@ -121,6 +129,28 @@ counts, digests and raw clock samples. The `*.mapped` files contain the
 original mapped bytes. The two retained standalone checks are documented in
 the [scene example](../temporal_halo/scene_planes/README.md#installed-webgpu-application)
 and the [mip example](../array_mip/README.md#resident-webgpu-application).
+
+### Reproduce recorder replacement
+
+With the compiler and physical browser environment above, run the focused
+comparison from the checkout root. It opens the checksummed stock install
+from `2a116bd0` and verifies the rebuilt guest against that same Wasm.
+
+```bash
+bash scaffolding/examples/shader_compute/scene_mip/check_recorder.sh "$out/recorders"
+```
+
+Each arm keeps one recorder live and prepares four successive targets.
+The receiver probes every selected handle separately in its own argument
+slot. The baseline reaches 25 live selected handles. Explicit release
+returns the count to five after each replacement. The receiver releases
+before finishing the encoder, submits once, waits, then compares both full
+mappings with the stock physical and CPU references. It alternates which
+recorder owns the last cached scene group at release. The survivor's
+layout and group construction counts distinguish eviction from reuse.
+Each arm's `physical/device.json` includes the adapter, handle counts and
+samples. Timed setup covers view preparation on resident pipelines, and
+record times cover the synchronous encoder call. Sample zero warms each arm.
 
 ## Install and replay the native Vulkan application
 

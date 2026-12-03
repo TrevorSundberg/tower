@@ -682,7 +682,15 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
       }
       return {handle:scope.id, submitted:() => release(true), abandon:() => release(false)};
     };
-    session.borrowTextureViews = (texture, select) => {
+    function releaseTextureViews(handles) {
+      for (const id of handles) {
+        const view = borrowed.get(id);
+        if (planePair && (planePair.color === view || planePair.depth === view || planePair.target === view))
+          planePair = undefined;
+        borrowed.delete(id);
+      }
+    }
+    function borrowTextureViews(texture, select) {
       requireOpen();
       if (viewSelection) throw Error('WebGPU view selection is already in use');
       if (!(texture instanceof GPUTexture)) throw TypeError('Expected a caller GPUTexture');
@@ -692,9 +700,14 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
         select(id);
         return handles;
       } catch (error) {
-        for (const handle of handles) borrowed.delete(handle);
+        releaseTextureViews(handles);
         throw error;
       } finally { viewSelection = undefined; }
+    }
+    session.borrowTextureViews = borrowTextureViews;
+    session.prepareTextureViews = (texture, select) => {
+      const views = Object.freeze(borrowTextureViews(texture,select));
+      return {views, release:() => releaseTextureViews(views)};
     };
     session.borrow = resource => {
       requireOpen();

@@ -13,7 +13,8 @@ function observe(device, texture) {
   const construction = {views:0, layouts:0, groups:0};
   const modules = new WeakMap(), pipelines = new WeakMap(), groups = new WeakMap(), views = new WeakMap();
   const ids = new WeakMap(), passes = new WeakMap();
-  let next = 0;
+  const textures = new WeakMap([[texture,0]]);
+  let next = 0, nextTexture = 1;
   function hook(owner, key, inspect) {
     const original = owner[key], descriptor = Object.getOwnPropertyDescriptor(owner,key);
     owner[key] = function(...args) {
@@ -23,9 +24,10 @@ function observe(device, texture) {
     };
     undo.push(() => descriptor ? Object.defineProperty(owner,key,descriptor) : delete owner[key]);
   }
-  hook(texture,'createView', (_,view,desc) => {
+  hook(device,'createTexture',(_,target) => textures.set(target,nextTexture++));
+  hook(GPUTexture.prototype,'createView', (target,view,desc) => {
     construction.views++;
-    views.set(view,{texture:0,...desc});
+    views.set(view,{texture:textures.get(target),...desc});
   });
   hook(device,'createShaderModule', (_,module,desc) => modules.set(module,shaders.push(desc.code)-1));
   hook(device,'createComputePipelineAsync', (_,request,desc) =>
@@ -47,11 +49,11 @@ function observe(device, texture) {
   hook(pass,'dispatchWorkgroups',(p,_,...grid) => events.push({op:'dispatch',...passes.get(p),grid}));
   hook(pass,'end',p => events.push({op:'end',encoder:passes.get(p).encoder}));
   hook(GPUCommandEncoder.prototype,'copyTextureToBuffer',(enc,_,src) =>
-    events.push({op:'copy',encoder:ids.get(enc),level:src.mipLevel,texture:src.texture === texture ? 0 : -1}));
+    events.push({op:'copy',encoder:ids.get(enc),level:src.mipLevel,texture:textures.get(src.texture)}));
   hook(GPUCommandEncoder.prototype,'finish',(enc,cmd) => ids.set(cmd,ids.get(enc)));
   hook(device.queue,'submit',(_,result,commands) => events.push({op:'submit',encoders:commands.map(cmd => ids.get(cmd))}));
   hook(device.queue,'writeTexture',(_,result,dst) =>
-    events.push({op:'upload',level:dst.mipLevel,texture:dst.texture === texture ? 0 : -1}));
+    events.push({op:'upload',level:dst.mipLevel,texture:textures.get(dst.texture)}));
   return {shaders, events, construction, stop() { for (const restore of undo.reverse()) restore(); }};
 }
 
@@ -63,8 +65,9 @@ export async function setup(compare) {
   device.addEventListener('uncapturederror', e => errors.push(e.error.message));
   const scopes = ['out-of-memory','internal','validation'];
   scopes.forEach(s => device.pushErrorScope(s));
-  const texture = device.createTexture({size:levels[0],format:'rgba32float',mipLevelCount:levels.length,
+  const createTarget = () => device.createTexture({size:levels[0],format:'rgba32float',mipLevelCount:levels.length,
     usage:GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING});
+  const texture = createTarget();
   const probe = observe(device,texture);
   const uploads = await Promise.all(['initial.bin','upload.bin'].map(async name => {
     const r = await fetch(name);
@@ -90,10 +93,15 @@ export async function setup(compare) {
   };
   let session, record, mip, pair, views, handles;
   let tracing = true;
+  const selectedViews = [];
   function observeHandles() {
     handles = {encoders:[],passes:[],objects:[]};
-    const select = session.borrowTextureViews;
-    session.borrowTextureViews = (...args) => (views = select(...args));
+    const select = session.imports.webgpu_borrow_layer_view.wasm;
+    session.imports.webgpu_borrow_layer_view.wasm = (...args) => {
+      const id = select(...args);
+      selectedViews.push(id);
+      return id;
+    };
     for (const [name,kind] of [
       ['webgpu_encoder_compute','passes'], ['webgpu_compute_layout','objects'],
       ['webgpu_plane_pair_group','objects'], ['webgpu_device_group_entries','objects'],
@@ -112,7 +120,7 @@ export async function setup(compare) {
   }
   window.openFixture = async legacy => {
     await session?.finish(false);
-    const initialViews = probe.construction.views;
+    const initialViews = probe.construction.views, initialEvents = probe.events.length;
     const start = performance.now();
     session = await (legacy ? oldProvider.openBorrowedGraphics : openBorrowedGraphics)(device);
     if (legacy) {
@@ -122,17 +130,19 @@ export async function setup(compare) {
     } else {
       if (tracing) observeHandles();
       pair = await openInstalledSceneMip(session);
+      selectedViews.length = 0;
       record = pair.recorder(texture);
+      views = selectedViews.splice(0);
       mip = pair.mip;
     }
     const openMs = performance.now() - start;
-    if (probe.events.length) throw Error('Opening a guest issued GPU work');
+    if (probe.events.length !== initialEvents) throw Error('Opening a guest issued GPU work');
     return {openMs, shaders:probe.shaders, viewCount:probe.construction.views-initialViews};
   };
-  window.replay = async (omitted, discard, swapped) => {
-    const before = {...probe.construction};
+  window.replay = async (omitted, discard, swapped, target = texture, draw = record, afterRecord) => {
+    const before = {...probe.construction}, eventStart = probe.events.length;
     const outputs = levels.map(([w,h,z],level) => {
-      device.queue.writeTexture({texture,mipLevel:level},uploads[level],{bytesPerRow:w*16,rowsPerImage:h},levels[level]);
+      device.queue.writeTexture({texture:target,mipLevel:level},uploads[level],{bytesPerRow:w*16,rowsPerImage:h},levels[level]);
       const buffer = device.createBuffer({size:prefix+pitch*h*z+suffix, mappedAtCreation:true,
         usage:GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST});
       new Uint8Array(buffer.getMappedRange()).fill(0xa5);
@@ -151,10 +161,11 @@ export async function setup(compare) {
       } else if (swapped) {
         const [color,depth,...rest] = views;
         pair.record(encoder,[depth,color,...rest],...levels[0]);
-      } else record(encoder);
+      } else draw(encoder);
       const recordMs = performance.now()-start;
+      afterRecord?.();
       if (discard) encoder = device.createCommandEncoder();
-      levels.forEach((size,level) => encoder.copyTextureToBuffer({texture,mipLevel:level},
+      levels.forEach((size,level) => encoder.copyTextureToBuffer({texture:target,mipLevel:level},
         {buffer:outputs[level],offset:prefix,bytesPerRow:pitch,rowsPerImage:size[1]},size));
       const cmd = encoder.finish();
       const submitted = performance.now();
@@ -165,8 +176,75 @@ export async function setup(compare) {
       const mapped = performance.now();
       const bytes = outputs.map(b => Array.from(new Uint8Array(b.getMappedRange())));
       const construction = Object.fromEntries(Object.keys(before).map(k => [k,probe.construction[k]-before[k]]));
-      return {bytes, calls:calls.splice(0), events:probe.events.splice(0), construction, recordMs, queueMs:completed-submitted, mapMs:mapped-completed};
+      return {bytes, calls:calls.splice(0), events:probe.events.splice(0).slice(eventStart), construction, recordMs, queueMs:completed-submitted, mapMs:mapped-completed};
     } finally { outputs.forEach(b => b.destroy()); }
+  };
+  // Probe each actual selected ID in its original slot using the other live
+  // recorder's four inputs. Discard these encoders without submitting them.
+  const retired = [], targets = [];
+  function liveCounts(batches) {
+    return batches.map(batch => batch.reduce((count, id, index) => {
+      const inputs = views.slice();
+      inputs[index] = id;
+      const encoder = device.createCommandEncoder();
+      try { pair.record(encoder,inputs,...levels[0]); }
+      catch (error) {
+        if (error.message !== 'Invalid or expired WebGPU handle') throw error;
+        return count;
+      } finally { encoder.finish(); }
+      return count+1;
+    },0));
+  }
+  window.replaceTarget = async (release, inspect, cacheSurvivor) => {
+    const target = createTarget();
+    targets.push(target);
+    selectedViews.length = 0;
+    const start = performance.now();
+    const draw = pair.recorder(target);
+    const setupMs = performance.now()-start;
+    const ids = selectedViews.splice(0);
+    const batches = [views,...retired,ids];
+    const before = inspect && liveCounts(batches);
+    let releaseMs;
+    const replaced = await window.replay(false,false,false,target,draw,() => {
+      if (inspect && cacheSurvivor) {
+        const encoder = device.createCommandEncoder();
+        record(encoder);
+        encoder.finish();
+      }
+      if (release) {
+        const start = performance.now();
+        draw.release();
+        releaseMs = performance.now()-start;
+        if (inspect) probe.events.push({op:'release'});
+      }
+    });
+    const survivor = await window.replay(false,false,false);
+    if (release) {
+      draw.release();
+      if (inspect) {
+        const encoder = device.createCommandEncoder();
+        try { draw(encoder); throw Error('Released recorder accepted work'); }
+        catch (error) { if (error.message !== 'Scene/mip recorder is released') throw error; }
+        encoder.finish();
+      }
+    }
+    const repeat = await window.replay(false,false,false);
+    const after = inspect && liveCounts(batches);
+    if (inspect) retired.push(ids);
+    else targets.pop().destroy();
+    return {setupMs,releaseMs,ids,survivorIds:views,before,after,replaced,survivor,repeat};
+  };
+  window.releaseSurvivor = () => {
+    const previous = record, ids = views;
+    selectedViews.length = 0;
+    const control = pair.recorder(texture);
+    views = selectedViews.splice(0);
+    previous.release();
+    previous.release();
+    const counts = liveCounts([ids,...retired,views]);
+    control.release();
+    return counts;
   };
   // Check real callback-local IDs after both a completed guest and a failure
   // inside the second pass. Keep the foreign view live for the entire check.
@@ -243,7 +321,7 @@ export async function setup(compare) {
     try {
       await session?.finish(false);
       await checkDevice();
-    } finally { texture.destroy(); device.destroy(); }
+    } finally { for (const t of targets) t.destroy(); texture.destroy(); device.destroy(); }
   };
   const {vendor,device:id,description,architecture,driver,backend,isFallbackAdapter} = adapter.info;
   return {vendor,id,description,architecture,driver,backend,isFallbackAdapter};

@@ -204813,6 +204813,96 @@ Both served CNAME and app.js matched their manifest entries. The Jenkins
 job API still required authentication. Host 12 could verify neither a
 matching successful build nor a site archive for the WebGPU encoder source.
 
+### Retiring an installed WebGPU scene/mip recorder
+
+Rendering assigned host 12 task `2678108b-c4d0-456b-8b39-b1ebd2bc011b`.
+Baseline main was `49e0ac13dbeca158a63c36ddfe7ce4d03b6b4394`.
+Its installed scene adapter and provider match the stock installation in
+`2a116bd0ad4622032878e18363cce4e910993bcc` byte for byte. The encoder
+packet SHA-256 is `b82da4c20c53933916a8f565058d01a67daf5158f5215434cd4bb0797428a617`.
+The physical reference packet is `6053146a4bcbd4312cf28d381101457068a49e2fb040ab36a23ad345f0d20f5f`.
+Both internal manifests passed. The selection callback already tracks its
+registrations for rollback. On success the session keeps those entries,
+and its last scene bind group can also hold the selected native views.
+
+**Baseline observation.** The installed application ran the frozen 13×11×5
+scene on the physical RTX 4070 Ti. The receiver captured IDs returned by the
+guest's five calls to the browser selection import. It substituted each ID
+individually into its original argument of `pair.record`, alongside four
+known-live inputs. The receiver kept the caller textures valid and discarded
+probe encoders without submitting. With a
+surviving target and four replacements, 10, 15, 20 and 25 selected IDs
+still recorded. Both complete mappings passed on the replacement and on
+two invocations of the survivor each cycle. An initial run reached the
+second session but included earlier discarded probe events in the opening
+check. Measuring events added during open fixed the test attribution.
+
+**Lifetime decision.** Add a synchronous, idempotent `release()` on the
+existing callable. Reuse the provider's selection list, its rollback and
+its one-entry native scene group cache. Evict that entry when a retired
+view is among its three resources. The application keeps textures valid
+for any future submission and owns the encoders, completion and destruction.
+The native WebGPU recording holds its bound resources after the JavaScript
+lookup handles expire. The shader declarations, selection policy, pass
+order and dispatch remain in the previously qualified Tower guest.
+
+**Physical qualification.** After release, four cycles each went from ten
+live recorder view IDs to five. Every earlier ID produced
+`Invalid or expired WebGPU handle` when tried independently. The retired callable
+raised `Scene/mip recorder is released` on its
+first use after release. Closing the survivor expired its five IDs too,
+while all five control IDs still worked. When the replaced target owned
+the cache, the survivor created two layouts and two groups (scene and mip).
+When the survivor owned the cache it created one of each (mip only), as
+it did on repeat after a second release. These observations concern
+provider registrations and native object construction. GPU allocation
+sizes and garbage collection were unmeasured.
+
+Replacement, survivor and repeat submitted once each. The actual views
+bound at both dispatches and both copies named the intended texture.
+Release on the replacement preceded the caller's copies, encoder finish
+and submit. All 14,368 and 6,688 mapped bytes, including guards and row
+padding, matched on every submission. The level digests were
+`61889304baa043c3141df778724bc52f5fd555e60f9015c2d45054733f1fd2a8`
+and `858b26183a1b91f464074088e931122f12db441258c1d4e76ce06fa86c4f4573`.
+Both arms used the identical Wasm and actual WGSL from the sealed encoder
+replay. Existing supplier and native Vulkan evidence applies to those
+unchanged inputs. Stock post-error recovery, omitted producer and discarded
+encoder controls passed. Standalone scene, edited depth slot, rejection,
+restoration and the three standalone mip cases passed on the same adapter.
+
+**Setup and record costs.** Chromium 159.0.8154.6 chose Vulkan, NVIDIA
+GeForce RTX 4070 Ti (0x2782), driver 595.99.02. On host 12, Ryzen 5 5600X,
+Linux 6.8.0-151, both timing locks held, affinity 0–5, one browser at a
+time, the GPU reported 0% utilization and the second vmstat interval
+reported 99% CPU idle at entry. Twelve samples per arm followed pixel
+qualification and one warmup, running the sealed arm first. Medians in
+microseconds on the live pipeline pair follow. Record intervals end before
+copies or submission. Every timed call was submitted and pixel checked.
+
+| Arm | Prepare five views | Record replacement | Release | Record survivor | Repeat survivor |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Sealed | 35 | 50 | — | 25 | 20 |
+| Explicit release | 32.5 | 50 | 5 | 27.5 | 20 |
+
+The paired qualification took 9.246 s wall, 8.071 s user and 0.828 s
+system, with 481,312 KiB peak child RSS. Differences of a few microseconds
+are near this clock's resolution. Device error scopes were clean. The
+changed logic executes in the browser's managed JS runtime. The installed
+Chromium has no ASan/TSan build here. The previous instrumented Wasm replay
+and unsupported wasm32 ASan/TSan diagnostics in the encoder packet cover
+the unchanged guest. All ten provider cases also passed with V8 heap
+verification and scavenger stress (seed 2678). The ordinary scene/mip
+check passed the stock, eighth-scale, depth-slot and restored variants,
+including the swapped scene and the sealed caller comparison.
+
+Build the clean kit with `bash playground/scripts/build_linux_x64.sh "$out/kit"`
+and run `TOWERC="$out/kit/towerc" bash scaffolding/examples/shader_compute/scene_mip/check_recorder.sh "$out/check"`.
+The two manifests are verified before either installed app runs. Ten
+focused provider checks passed under Node 24.22.3 with
+`node --test playground/tests/{script-compute,webgpu-active-pass,webgpu-resident-handles}.test.mjs`.
+[Recorder contract and physical reproduction](../scaffolding/examples/shader_compute/scene_mip/README.md#reproduce-recorder-replacement)
+
 ### Jenkins 311 and the scene-plane WebGPU import audit
 
 Assignment `710aaf76-6663-4e02-827e-1616ef90884f`, host 11, December 3.
