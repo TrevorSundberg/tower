@@ -1,0 +1,12 @@
+import tower;
+import shading;
+import commands;
+import library.graphics.stage_artifact;
+import library.graphics.compute_parameters;
+
+[gpu_vertex(court_vertex)]
+var vertex_stage: GpuStageArtifact;
+[gpu_fragment(court_fragment)]
+var fragment_stage: GpuStageArtifact;
+[parameter_shader(build_commands)]
+extern fn command_code(size: usize*): u8*;

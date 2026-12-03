@@ -161,8 +161,8 @@ fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, se
     if image_package && !browser { return "WebGPU compute package requires the wasm32 WebIDL WebGPU provider"; }
     if native_image && browser { return "Vulkan image compute package requires the Linux x64 Vulkan provider"; }
     if packaged && !image_package && !native_image && !native_combined && (graphics.uniform || graphics.image || graphics.storage || graphics.sampled
-        || !(graphics.position_only || graphics.flat_rgb || span && graphics.flat_indices)) {
-        return "Linked graphics package requires a resource-free position or flat RGB stage";
+        || !(graphics.position_only || graphics.flat_rgb || span && (graphics.flat_indices || graphics.smooth_float))) {
+        return "Linked graphics package requires a supported resource-free graphics stage";
     }
     if !packaged && stage != WordShaderStage.Compute && (!graphics.position_only || graphics.image || graphics.storage || graphics.sampled) {
         return "Color target artifact requires a position-only vertex or RGBA fragment without varyings";

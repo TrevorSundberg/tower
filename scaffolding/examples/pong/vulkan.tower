@@ -1,0 +1,306 @@
+import tower;
+import game;
+import gpu_timing;
+import scene;
+import frame;
+import commands;
+import stages;
+import oracle;
+import library.graphics.indexed_indirect;
+import library.graphics.vulkan.indexed_draw;
+import library.graphics.vulkan.shader_module;
+import library.graphics.vulkan.validation_instance;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_oracle;
+import library.graphics.vulkan.readback_image;
+import library.graphics.vulkan.readback_clear;
+import library.graphics.vulkan.readback_mapping;
+import library.graphics.vulkan.readback_completion;
+import library.graphics.vulkan.bound_buffer;
+import library.graphics.vulkan.primary_command;
+import library.graphics.vulkan.counted_device;
+import library.graphics.vulkan.counted_capture;
+import library.graphics.vulkan.counted_pipeline;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.counted_record;
+import examples.shader_vertex_color.vertex_input;
+
+extern fn vkCmdDrawIndexed(cmd: VkCommandBufferHandle*, count: u32, instances: u32, first: u32, base: i32, instance: u32): void;
+extern fn vkCmdDrawIndexedIndirect(cmd: VkCommandBufferHandle*, stream: VkBufferHandle*, offset: u64, draws: u32, stride: u32): void;
+
+struct Capture { path: u8*; pixels: u32*; requested: DrawPath; capacity: u32; ticks: bool; timestamp_bits: u32; period: f32; command_bytes: usize; commands: DrawStream*; }
+
+extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
+
+fn compare(c: Capture*, bytes: u8*): bool {
+    var n = convert(usize, ReplayWidth * ReplayHeight);
+    var file = fopen(c.path, "wb");
+    if file == null { return vk_failure("open capture file"); }
+    var wrote = fwrite(bytes, sizeof(u32), n, file);
+    if fclose(file) != 0 || wrote != n { return vk_failure("write capture file"); }
+    for (var i: usize = 0; i < n; i++) {
+        var observed = bits(u32*, bytes)[i];
+        var wanted = c.pixels[i];
+        var valid = observed == wanted;
+        if !valid && wanted != ClearPixel && observed != ClearPixel && (observed >> 24) == 255 {
+            valid = true;
+            for (var shift: u32 = 0; shift < 24; shift += 8) {
+                var delta = convert(i32, (observed >> shift) & 255) - convert(i32, (wanted >> shift) & 255);
+                valid = valid && delta >= -1 && delta <= 1;
+            }
+        }
+        if !valid {
+            readback_number("pixel", convert(u32, i));
+            readback_number("expected", c.pixels[i]);
+            readback_number("observed", observed);
+            return false;
+        }
+    }
+    var actual = bytes + n * sizeof(u32);
+    var wanted_bytes = bits(u8*, c.commands);
+    for (var i: usize = 0; i < c.command_bytes; i++) {
+        if actual[i] != wanted_bytes[i] {
+            readback_number("command_byte", convert(u32, i));
+            readback_number("expected", convert(u32, wanted_bytes[i]));
+            readback_number("observed", convert(u32, actual[i]));
+            return false;
+        }
+    }
+    readback_number("verified_command_bytes", convert(u32, c.command_bytes));
+    readback_number("verified_pixels", convert(u32, n));
+    return true;
+}
+
+fn create_module(device: VkDeviceHandle*, code: u8*, size: usize, module: VkShaderModuleHandle**): bool {
+    if size % sizeof(u32) != 0 { return vk_failure("unaligned module length"); }
+    var result = vk_create_shader_module(device, bits(u32*, code), size / sizeof(u32), module);
+    return result.called && vk_ok("create shader module", result.result);
+}
+
+fn pipelines(device: VkDeviceHandle*, p: CountedPipelines*, extent: VkExtent2D, gpu: bool): bool {
+    var layout = draw_layout();
+    var resource: VkDescriptorSetLayoutBinding = {binding: layout.storage_binding,
+        descriptorType: VkDescriptorStorageBuffer, descriptorCount: 1, stageFlags: VkComputeShader, ..default};
+    var set: VkDescriptorSetLayoutCreateInfo = {sType: VkSetLayoutTag, bindingCount: 1, pBindings: &resource, ..default};
+    var push: VkPushConstantRange = {stageFlags: VkComputeShader, size: layout.push_bytes, ..default};
+    var info: VkPipelineLayoutCreateInfo = {sType: VkPipelineLayoutTag, ..default};
+    if gpu {
+        if !vk_ok("storage layout", vkCreateDescriptorSetLayout(device, &set, null, &p.bindings)) { return false; }
+        info.setLayoutCount = 1; info.pSetLayouts = &p.bindings;
+        info.pushConstantRangeCount = 1; info.pPushConstantRanges = &push;
+    }
+    if !vk_ok("pipeline layout", vkCreatePipelineLayout(device, &info, null, &p.layout)) { return false; }
+    if gpu {
+        var size: usize;
+        var data = command_code(&size);
+        var module: VkShaderModuleHandle* = null;
+        if !create_module(device, data, size, &module) { return false; }
+        defer vkDestroyShaderModule(device, module, null);
+        var compute: VkComputePipelineCreateInfo = {sType: VkComputePipelineTag, layout: p.layout,
+            stage: {sType: VkShaderStageTag, stage: VkComputeShader, module: module, pName: "main", ..default}, ..default};
+        if !vk_ok("compute pipeline", vkCreateComputePipelines(device, null, 1, &compute, null, &p.compute)) { return false; }
+    }
+    var vs: VkShaderModuleHandle* = null;
+    var fs: VkShaderModuleHandle* = null;
+    if !create_module(device, vertex_stage.data, vertex_stage.size, &vs) { return false; }
+    defer vkDestroyShaderModule(device, vs, null);
+    if !create_module(device, fragment_stage.data, fragment_stage.size, &fs) { return false; }
+    defer vkDestroyShaderModule(device, fs, null);
+    return bound_vertex_pipeline(device, p.layout, extent, VkRgba8Unorm, false, true, vs, fs, &p.raster);
+}
+
+fn frame_buffer(ctx: ReadbackDevice*, result: BoundBuffer*, size: usize, usage: u32): bool {
+    return vk_create_bound_buffer(ctx, result, convert(u64, size), usage | VkTransferDstUsage, 0,
+        {create: "frame buffer", bind: "bind frame memory"});
+}
+
+fn upload(cmd: VkCommandBufferHandle*, buffer: BoundBuffer*, data: void*, size: usize, access: u32): void {
+    vkCmdUpdateBuffer(cmd, buffer.handle, 0, convert(u64, size), data);
+    counted_buffer_barrier(cmd, buffer.handle, VkStageTransfer, VkStageVertexInput, VkTransferWrite, access);
+}
+
+fn render(ctx: ReadbackDevice*, path: DrawPath, c: Capture*): bool {
+    var g = c.ticks ? replay_game() : new_game();
+    var scene: Scene;
+    game_scene(&g, &scene);
+    var range = scene_range(&scene, c.capacity);
+    var issued = range.requested < range.capacity ? range.requested : range.capacity;
+    var mesh: Mesh;
+    mesh_for(&scene, &mesh);
+    reference_pixels(&mesh, issued, ReplayWidth, ReplayHeight, c.pixels);
+    var extent: VkExtent2D = {width: ReplayWidth, height: ReplayHeight};
+    var device = ctx.device;
+    var target: ReadbackImage = default;
+    if !vk_acquire_color_image(ctx, extent, &target) { return false; }
+    defer vk_release_readback_image(&target);
+    var p: CountedPipelines = default;
+    defer counted_destroy_pipelines(device, &p);
+    var gpu = path != DrawPath.CpuDirect;
+    if !pipelines(device, &p, extent, gpu) { return false; }
+    var xy: BoundBuffer = default;
+    var light: BoundBuffer = default;
+    var index: BoundBuffer = default;
+    var stream: BoundBuffer = default;
+    var staging: BoundBuffer = default;
+    defer {
+        vk_release_bound_buffer(device, &staging); vk_release_bound_buffer(device, &stream);
+        vk_release_bound_buffer(device, &index); vk_release_bound_buffer(device, &light); vk_release_bound_buffer(device, &xy);
+    }
+    var vertices = convert(usize, scene.count * VerticesPerQuad);
+    var index_bytes = convert(usize, scene.count * IndicesPerQuad) * sizeof(u16);
+    var stream_bytes = sizeof(u32) + convert(usize, range.capacity) * sizeof(IndexedIndirectArguments);
+    if !frame_buffer(ctx, &xy, vertices * sizeof(CourtPoint), VkVertexUsage)
+        || !frame_buffer(ctx, &light, vertices * sizeof(f32), VkVertexUsage)
+        || !frame_buffer(ctx, &index, index_bytes, VkIndexUsage) { return false; }
+    if gpu && (!frame_buffer(ctx, &stream, stream_bytes, VkStorageBufferUsage | VkIndirectUsage | VkTransferSrcUsage)
+        || !counted_buffer_set(device, p.bindings, VkDescriptorStorageBuffer, draw_layout().storage_binding,
+            stream.handle, 0, convert(u64, stream_bytes), &p.pool, &p.set)) { return false; }
+    var direct: DrawStream = default;
+    build_commands(&range, bits(u32*, &direct));
+    c.commands = &direct;
+    c.command_bytes = gpu ? sizeof(u32) + convert(usize, issued) * sizeof(IndexedIndirectArguments) : 0;
+    var bytes = convert(u64, ReplayWidth * ReplayHeight) * convert(u64, sizeof(u32));
+    if !vk_create_bound_buffer(ctx, &staging, bytes + convert(u64, c.command_bytes), VkTransferDstUsage, VkHostVisible,
+        {create: "readback", bind: "readback memory"}) { return false; }
+    var owner: PrimaryCommand = default;
+    if !vk_acquire_primary(device, ctx.family, 0, {create: "pool", allocate: "command"}, &owner) { return false; }
+    defer vk_release_primary(&owner);
+    var cmd = owner.command;
+    var begin: VkCommandBufferBeginInfo = {sType: VkCommandBeginTag, ..default};
+    if !vk_ok("begin frame", vkBeginCommandBuffer(cmd, &begin)) { return false; }
+    var timer: QueryPool* = null;
+    if c.timestamp_bits != 0 && !timer_open(device, &timer) { return false; }
+    defer { if timer != null { vkDestroyQueryPool(device, timer, null); } }
+    if timer != null { vkCmdResetQueryPool(cmd, timer, 0, QueryCount); vkCmdWriteTimestamp(cmd, VkStageTop, timer, 0); }
+    upload(cmd, &xy, bits(void*, &mesh.points[0]), vertices * sizeof(CourtPoint), VkAttributeRead);
+    upload(cmd, &light, bits(void*, &mesh.light[0]), vertices * sizeof(f32), VkAttributeRead);
+    upload(cmd, &index, bits(void*, &mesh.indices[0]), index_bytes, VkIndexRead);
+    var dispatches: u32 = 0;
+    var draws: u32 = 0;
+    if gpu {
+        vkCmdBindPipeline(cmd, VkComputeBindPoint, p.compute);
+        vkCmdBindDescriptorSets(cmd, VkComputeBindPoint, p.layout, 0, 1, &p.set, 0, null);
+        vkCmdPushConstants(cmd, p.layout, VkComputeShader, 0, draw_layout().push_bytes, bits(void*, &range));
+        vkCmdDispatch(cmd, 1, 1, 1);
+        dispatches++;
+        counted_buffer_barrier(cmd, stream.handle, VkStageCompute, VkStageDrawIndirect, VkShaderWrite, VkIndirectRead);
+    }
+    vk_begin_readback_extent(cmd, target.image, target.view, target.range, ReadbackColorUse.FirstUse, extent);
+    bind_vertex_colors(cmd, p.raster, xy.handle, light.handle);
+    vkCmdBindIndexBuffer(cmd, index.handle, 0, VkUint16Index);
+    if path == DrawPath.MultiIndirect && issued != 0 {
+        var buffer: VulkanIndirectBuffer = {handle: stream.handle, byte_size: convert(u64, stream_bytes)};
+        var draw = vk_load_indexed_indirect_count(device);
+        if !vk_record_indexed_indirect_count(draw, cmd, buffer, {command_offset: convert(u64, sizeof(u32)),
+            max_draws: range.capacity, stride: convert(u32, sizeof(IndexedIndirectArguments))}, buffer, 0) { return false; }
+        draws++;
+    }
+    if path == DrawPath.IndividualIndirect {
+        for (var i: u32 = 0; i < issued; i++) {
+            var offset = sizeof(u32) + convert(usize, i) * sizeof(IndexedIndirectArguments);
+            vkCmdDrawIndexedIndirect(cmd, stream.handle, convert(u64, offset), 1, convert(u32, sizeof(IndexedIndirectArguments)));
+            draws++;
+        }
+    }
+    if path == DrawPath.CpuDirect {
+        for (var i: u32 = 0; i < direct.count; i++) {
+            var rec = &direct.records[i];
+            vkCmdDrawIndexed(cmd, rec.index_count, rec.instance_count, rec.first_index, rec.base_vertex, rec.first_instance);
+            draws++;
+        }
+    }
+    vkCmdEndRendering(cmd);
+    if timer != null { vkCmdWriteTimestamp(cmd, BottomOfPipe, timer, 1); }
+    if gpu {
+        counted_buffer_barrier(cmd, stream.handle, VkStageCompute, VkStageTransfer, VkShaderWrite, VkTransferRead);
+        var region: VkBufferCopy = {dstOffset: bytes, size: convert(u64, c.command_bytes), ..default};
+        vkCmdCopyBuffer(cmd, stream.handle, staging.handle, 1, &region);
+    }
+    vk_copy_color_extent(cmd, target.image, target.range, staging.handle, 0, extent);
+    counted_buffer_barrier(cmd, staging.handle, VkStageTransfer, VkStageHost, VkTransferWrite, VkHostRead);
+    if !vk_ok("end frame", vkEndCommandBuffer(cmd)) { return false; }
+    var fence: VkFenceHandle*;
+    if !vk_create_unsignaled_fence(device, "fence", &fence) { return false; }
+    defer vkDestroyFence(device, fence, null);
+    var submit: VkSubmitInfo = {sType: VkSubmitTag, commandBufferCount: 1, pCommandBuffers: &cmd, ..default};
+    if !vk_complete_submission(device, ctx.queue, fence, vkQueueSubmit(ctx.queue, 1, &submit, fence),
+        {submit:"frame submit", submitted:"submitted=1", wait:"wait", signaled:"fence=signaled"}) { return false; }
+    readback_number("draw_path", convert(u32, path)); readback_number("quad_count", issued);
+    readback_number("draw_calls", draws); readback_number("compute_dispatches", dispatches);
+    if !vk_read_mapped(device, staging.memory, staging.flags, {map:"map pixels", invalidate:"make pixels visible",
+        report_visibility:true}, c, compare) { return false; }
+    return timer == null || timer_report(device, timer, c.timestamp_bits, c.period);
+}
+
+fn run(instance: VkInstanceHandle*, c: Capture*): bool {
+    var physical: VkPhysicalDeviceHandle*;
+    var props: VkPhysicalDeviceProperties;
+    if !readback_select_physical(instance, 0, &props, &physical) || !readback_require_format(physical) { return false; }
+    var dynamic: VkPhysicalDeviceDynamicRenderingFeatures = {sType: VkDynamicRenderingTag, ..default};
+    var count: VkPhysicalDeviceVulkan12Features = {sType: VkCore12FeaturesTag, ..default};
+    var core: VkPhysicalDeviceFeatures2 = {sType: VkFeatures2Tag, pNext: bits(void*, &count), ..default};
+    count.pNext = bits(void*, &dynamic);
+    vkGetPhysicalDeviceFeatures2(physical, &core);
+    if dynamic.dynamicRendering == 0 { return vk_failure("dynamic rendering unavailable"); }
+    var families: u32 = 0;
+    vkGetPhysicalDeviceQueueFamilyProperties(physical, &families, null);
+    if families == 0 { return vk_failure("no queue families"); }
+    var queues = alloc(VkQueueFamilyProperties, convert(usize, families));
+    if queues == null { return vk_failure("queue list allocation"); }
+    defer free(queues);
+    vkGetPhysicalDeviceQueueFamilyProperties(physical, &families, queues);
+    var caps: DrawCapabilities = default;
+    for (var i: u32 = 0; i < families; i++) {
+        var both = VkGraphicsQueue | VkComputeQueue;
+        if queues[i].queueCount != 0 && (queues[i].queueFlags & both) == both { caps.compute_indirect = true; }
+    }
+    caps.counted_multi = count.drawIndirectCount != 0 && core.features.multiDrawIndirect != 0 && props.limits.maxDrawIndirectCount >= MaxQuads;
+    var path = c.requested == DrawPath.Automatic ? select_path(caps) : c.requested;
+    if path != DrawPath.CpuDirect && !caps.compute_indirect || path == DrawPath.MultiIndirect && !caps.counted_multi {
+        return vk_failure("requested draw path unavailable");
+    }
+    var enable: VkPhysicalDeviceFeatures2 = {sType: VkFeatures2Tag, ..default};
+    var indirect: VkPhysicalDeviceVulkan12Features = {sType: VkCore12FeaturesTag, ..default};
+    if path == DrawPath.MultiIndirect {
+        enable.features.multiDrawIndirect = 1;
+        indirect.drawIndirectCount = 1;
+        enable.pNext = bits(void*, &indirect);
+    }
+    dynamic.pNext = bits(void*, &enable);
+    var ctx: ReadbackDevice = default;
+    var required = path == DrawPath.CpuDirect ? VkGraphicsQueue : VkGraphicsQueue | VkComputeQueue;
+    if !readback_create_device(physical, required, "queue unavailable", &dynamic, &ctx) { return false; }
+    defer vkDestroyDevice(ctx.device, null);
+    c.timestamp_bits = queues[ctx.family].timestampValidBits; c.period = props.limits.timestampPeriod;
+    return render(&ctx, path, c);
+}
+
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn getenv(name: u8*): u8*;
+extern fn exit(status: i32): void;
+fn capture(): i32 {
+    var mode = getenv("PONG_PATH"); var sample = getenv("PONG_SAMPLE"); var output = getenv("PONG_OUTPUT");
+    if mode == null || sample == null || output == null { puts("set PONG_PATH, PONG_SAMPLE and PONG_OUTPUT"); return 2; }
+    var path = DrawPath.Automatic;
+    if strcmp(mode, "multi") == 0 { path = DrawPath.MultiIndirect; }
+    if strcmp(mode, "individual") == 0 { path = DrawPath.IndividualIndirect; }
+    if strcmp(mode, "direct") == 0 { path = DrawPath.CpuDirect; }
+    if path == DrawPath.Automatic && strcmp(mode, "auto") != 0 { return 2; }
+    var pixels = alloc(u32, convert(usize, ReplayWidth * ReplayHeight));
+    if pixels == null { return 1; }
+    defer free(pixels);
+    var c: Capture = {requested: path, pixels: pixels, path: output, ticks: true, capacity: MaxQuads, ..default};
+    c.ticks = strcmp(sample, "start") != 0;
+    if strcmp(sample, "empty") == 0 { c.capacity = 0; }
+    if strcmp(sample, "limited") == 0 { c.capacity = 2; }
+    if c.ticks && c.capacity == MaxQuads && strcmp(sample, "replay") != 0 { return 2; }
+    var messages: u32 = 0;
+    var policy = getenv("PONG_VALIDATION");
+    if policy != null && strcmp(policy, "external") != 0 { return 2; }
+    readback_number("validation_layer_requested", policy == null ? 1 : 0);
+    var ok = with_validation_instance("Tower Pong", policy != null, &messages, readback_validation_labels(), &c, run);
+    readback_number("validation_warnings_errors", messages);
+    return ok && messages == 0 ? 0 : 1;
+}
+exit(capture());

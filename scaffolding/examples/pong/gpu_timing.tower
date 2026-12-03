@@ -1,0 +1,37 @@
+import tower;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_device;
+
+struct QueryPool {}
+struct QueryPoolInfo {
+    tag: u32; next: void*; flags: u32; query_type: u32; count: u32; statistics: u32;
+}
+extern fn vkCreateQueryPool(device: VkDeviceHandle*, info: QueryPoolInfo*, allocator: VkAllocationCallbacks*, pool: QueryPool**): i32;
+extern fn vkDestroyQueryPool(device: VkDeviceHandle*, pool: QueryPool*, allocator: VkAllocationCallbacks*): void;
+extern fn vkCmdResetQueryPool(cmd: VkCommandBufferHandle*, pool: QueryPool*, start: u32, count: u32): void;
+extern fn vkCmdWriteTimestamp(cmd: VkCommandBufferHandle*, stage: u32, pool: QueryPool*, index: u32): void;
+extern fn vkGetQueryPoolResults(device: VkDeviceHandle*, pool: QueryPool*, first: u32, count: u32,
+    bytes: usize, data: u64*, stride: u64, flags: u32): i32;
+
+var QueryPoolTag: u32 = 11;
+var Timestamp: u32 = 2;
+var Result64: u32 = 1;
+var BottomOfPipe: u32 = 8192;
+var QueryCount: u32 = 2;
+
+fn timer_open(device: VkDeviceHandle*, pool: QueryPool**): bool {
+    var info: QueryPoolInfo = {tag: QueryPoolTag, query_type: Timestamp, count: QueryCount, ..default};
+    return vk_ok("timestamp query pool", vkCreateQueryPool(device, &info, null, pool));
+}
+
+// The fence has signalled. Unsigned subtraction and masking preserve wrap at
+// the selected queue family's timestamp width, including all 64 valid bits.
+fn timer_report(device: VkDeviceHandle*, pool: QueryPool*, bits_used: u32, period: f32): bool {
+    var values: u64[QueryCount];
+    if !vk_ok("frame timestamps", vkGetQueryPoolResults(device, pool, 0, QueryCount, sizeof(decltype(values)),
+        &values[0], convert(u64, sizeof(u64)), Result64)) { return false; }
+    var mask = ~convert(u64, 0) >> (64 - bits_used);
+    var elapsed = convert(f64, (values[1] - values[0]) & mask) * convert(f64, period);
+    if elapsed >= 4294967296.0 { return vk_failure("frame timestamp exceeds report range"); }
+    readback_number("gpu_frame_ns", convert(u32, elapsed)); return true;
+}

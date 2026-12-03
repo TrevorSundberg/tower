@@ -1,0 +1,12 @@
+import tower;
+import frame;
+import game;
+import webgpu;
+import scene;
+import library.graphics.gpu;
+import selected_provider as browser;
+
+var game = replay_game();
+var frame = browser.gpu_begin_frame(ReplayWidth, ReplayHeight, GpuRgba8Unorm);
+record_pong(frame, &game, MaxQuads);
+browser.gpu_present(frame);

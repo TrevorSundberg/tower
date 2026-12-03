@@ -1,0 +1,30 @@
+import tower;
+import game;
+import scene;
+import commands;
+import library.graphics.indexed_indirect;
+
+enum DrawPath: u32 { Automatic, MultiIndirect, IndividualIndirect, CpuDirect }
+struct DrawCapabilities { compute_indirect: bool; counted_multi: bool; }
+fn select_path(caps: DrawCapabilities): DrawPath {
+    if !caps.compute_indirect { return DrawPath.CpuDirect; }
+    return caps.counted_multi ? DrawPath.MultiIndirect : DrawPath.IndividualIndirect;
+}
+
+struct DrawStream { count: u32; records: IndexedIndirectArguments[MaxQuads]; }
+fn scene_range(scene: Scene*, capacity: u32): DrawRange {
+    return {requested: scene.count, capacity: capacity < MaxQuads ? capacity : MaxQuads, ..default};
+}
+
+var ReplayWidth: u32 = 320;
+var ReplayHeight: u32 = 192;
+fn replay_game(): Game {
+    var g = new_game();
+    for (var i: u32 = 0; i < 4 * TickRate; i++) {
+        var input: Controls = default;
+        if i == 12 { input.pointer_moved = true; input.pointer_y = -0.6; }
+        if i > 12 && i < 42 { input.axis = 1.0; }
+        tick(&g, input);
+    }
+    return g;
+}

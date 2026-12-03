@@ -1,0 +1,63 @@
+import tower;
+import library.testing;
+import library.graphics.graphics_shader_input;
+import library.graphics.word_grid;
+import library.graphics.indexed_indirect;
+import frame;
+import commands;
+import game;
+import scene;
+
+test() {
+    var g = new_game();
+    var scene: Scene;
+    game_scene(&g, &scene);
+    assert(scene.count == 15);
+    var repeated = replay_game();
+    var again = replay_game();
+    assert(repeated.ball.x == again.ball.x && repeated.ball.y == again.ball.y);
+    assert(repeated.player_score == again.player_score && repeated.computer_score == again.computer_score);
+    g.player_score = 4294967295;
+    g.computer_score = 888888888;
+    game_scene(&g, &scene);
+    assert(scene.count <= MaxQuads && scene.count > 100);
+    var mesh: Mesh;
+    mesh_for(&scene, &mesh);
+    for (var i: u32 = 0; i < scene.count * IndicesPerQuad; i++) {
+        assert(convert(u32, mesh.indices[i]) / VerticesPerQuad == i / IndicesPerQuad);
+    }
+}
+
+test() {
+    var stream: DrawStream = default;
+    var frame: DrawRange = {requested: 10, capacity: 4, ..default};
+    build_commands(&frame, bits(u32*, &stream));
+    assert(sizeof(DrawStream) == sizeof(u32) + convert(usize, MaxQuads) * sizeof(IndexedIndirectArguments));
+    assert(stream.count == 4);
+    for (var i: u32 = 0; i < stream.count; i++) {
+        var cmd = &stream.records[i];
+        assert(cmd.index_count == 6 && cmd.instance_count == 1 && cmd.first_index == i * 6);
+        assert(cmd.base_vertex == 0 && cmd.first_instance == 0);
+    }
+    assert(stream.records[4].index_count == 0);
+    frame.capacity = 0;
+    build_commands(&frame, bits(u32*, &stream));
+    assert(stream.count == 0 && stream.records[0].index_count == 6);
+    assert(select_path(default) == DrawPath.CpuDirect);
+    assert(select_path({compute_indirect: true, ..default}) == DrawPath.IndividualIndirect);
+    assert(select_path({compute_indirect: true, counted_multi: true}) == DrawPath.MultiIndirect);
+}
+
+test() {
+    var header: u8[GraphicsHeaderBytes];
+    var code: u8 = 1;
+    graphics_package_header(&header[0], WordShaderStage.Fragment, {smooth_float: true, ..default}, true);
+    var input = graphics_code_input(&header[0], &code, 1, 0, WordShaderStage.Fragment);
+    assert(input.graphics.smooth_float && !input.graphics.position_only && input.data == &code);
+    assert(graphics_code_input(&header[0], &code, 1, 0, WordShaderStage.Vertex).data == null);
+    graphics_package_header(&header[0], WordShaderStage.Fragment, {position_only: true, ..default}, false);
+    input = graphics_code_input(&header[0], &code, 1, 0, WordShaderStage.Fragment);
+    assert(input.graphics.position_only && !input.graphics.smooth_float);
+    header[3] = convert(u8, GraphicsPackageLayout.NativeCombined);
+    assert(graphics_code_input(&header[0], &code, 1, 0, WordShaderStage.Fragment).data == null);
+}

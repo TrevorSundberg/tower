@@ -1,0 +1,82 @@
+import tower;
+import game;
+import commands;
+import shading;
+import library.float_vectors;
+import library.graphics.color;
+
+var DigitSegments: u32 = 7;
+var ScoreDigits: u32 = 10; // A full unsigned 32-bit score.
+var MaxQuads: u32 = 3 + 2 * ScoreDigits * DigitSegments;
+var VerticesPerQuad: u32 = 4;
+struct Quad { center: f32_2; half_size: f32_2; color: f32_4; }
+struct Scene { quads: Quad[MaxQuads]; count: u32; }
+
+fn add_quad(scene: Scene*, x: f32, y: f32, w: f32, h: f32, color: f32_4): void {
+    scene.quads[scene.count] = {center: {x: x, y: y}, half_size: {x: w, y: h}, color: color};
+    scene.count++;
+}
+
+// Bits run clockwise from the top edge, then through the middle.
+fn add_score(scene: Scene*, score: u32, right: f32, color: f32_4): void {
+    var segments: u8[10] = {63, 6, 91, 79, 102, 109, 125, 7, 127, 111};
+    while true {
+        var mask = convert(u32, segments[score % 10]);
+        var y: f32 = 0.83;
+        var dx: f32 = 0.027;
+        var dy: f32 = 0.045;
+        var stroke: f32 = 0.009;
+        if (mask & 1) != 0 { add_quad(scene, right, y + dy, dx, stroke, color); }
+        if (mask & 2) != 0 { add_quad(scene, right + dx, y + dy * 0.5, stroke, dy * 0.5, color); }
+        if (mask & 4) != 0 { add_quad(scene, right + dx, y - dy * 0.5, stroke, dy * 0.5, color); }
+        if (mask & 8) != 0 { add_quad(scene, right, y - dy, dx, stroke, color); }
+        if (mask & 16) != 0 { add_quad(scene, right - dx, y - dy * 0.5, stroke, dy * 0.5, color); }
+        if (mask & 32) != 0 { add_quad(scene, right - dx, y + dy * 0.5, stroke, dy * 0.5, color); }
+        if (mask & 64) != 0 { add_quad(scene, right, y, dx, stroke, color); }
+        score /= 10;
+        if score == 0 { return; }
+        right -= 0.085;
+    }
+}
+
+fn game_scene(g: Game*, scene: Scene*): void {
+    scene.count = 0;
+    var player = rgb(1.0, 0.95, 0.65);
+    var opponent = rgb(0.13, 0.58, 0.82);
+    add_quad(scene, -PaddleX, g.player, PaddleHalfWidth, PaddleHalfHeight, player);
+    add_quad(scene, PaddleX, g.computer, PaddleHalfWidth, PaddleHalfHeight, opponent);
+    add_quad(scene, g.ball.x, g.ball.y, BallRadius, BallRadius, rgb(1.0, 1.0, 1.0));
+    add_score(scene, g.player_score, -0.09, player);
+    add_score(scene, g.computer_score, 0.88, opponent);
+}
+
+struct CourtPoint { x: i16; y: i16; }
+struct Mesh {
+    points: CourtPoint[VerticesPerQuad * MaxQuads];
+    light: f32[VerticesPerQuad * MaxQuads];
+    indices: u16[IndicesPerQuad * MaxQuads];
+}
+
+// Transform from the rigid game plane into signed clip inputs. Scaling keeps
+// the far edge in view and every legal ball/paddle point representable in i16.
+fn mesh_for(scene: Scene*, mesh: Mesh*): void {
+    var corners: f32_2[VerticesPerQuad] = {{x: -1.0, y: -1.0}, {x: 1.0, y: -1.0},
+        {x: 1.0, y: 1.0}, {x: -1.0, y: 1.0}};
+    var triangles: u16[IndicesPerQuad] = {0, 1, 2, 0, 2, 3};
+    for (var i: u32 = 0; i < scene.count; i++) {
+        var quad = &scene.quads[i];
+        for (var j: u32 = 0; j < VerticesPerQuad; j++) {
+            var world = quad.center;
+            world.x += corners[j].x * quad.half_size.x;
+            world.y += corners[j].y * quad.half_size.y;
+            var camera: f32_3 = {x: world.x, y: world.y, z: convert(f32, CourtDepth)};
+            var at = i * VerticesPerQuad + j;
+            mesh.points[at] = {x: convert(i16, camera.x * camera.z * 0.80), y: convert(i16, camera.y * camera.z * -0.1875)};
+            var light = quad.color.r * 0.25 + quad.color.g * 0.5 + quad.color.b * 0.25;
+            mesh.light[at] = light * (j < 2 ? 0.58 : 1.0);
+        }
+        for (var j: u32 = 0; j < IndicesPerQuad; j++) {
+            mesh.indices[i * IndicesPerQuad + j] = convert(u16, i * VerticesPerQuad) + triangles[j];
+        }
+    }
+}

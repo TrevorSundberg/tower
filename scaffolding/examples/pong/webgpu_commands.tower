@@ -1,0 +1,19 @@
+import tower;
+import library.graphics.gpu as api;
+import library.graphics.compute_parameters;
+import library.graphics.providers.webgpu_browser as browser;
+
+fn record_commands(frame: api.GpuFrame*, pipeline: api.GpuComputePipeline*, descriptor: ComputeParameters,
+    output: api.GpuBuffer*, command_bytes: usize, params: api.GpuBuffer*): void {
+    var device = browser.browser_device();
+    var group = browser.webgpu_compute_layout(pipeline, descriptor.storage_group);
+    var entries: browser.BrowserGroupEntry[2] = {
+        {binding: descriptor.storage_binding, buffer: output, size: convert(u64, command_bytes), ..default},
+        {binding: descriptor.uniform_binding, buffer: params, size: convert(u64, descriptor.push_bytes), ..default}};
+    var bindings = browser.webgpu_device_group_entries(device, group, &entries[0], sizeof(decltype(entries)) / sizeof(browser.BrowserGroupEntry));
+    var compute = browser.gpu_begin_compute(frame);
+    browser.gpu_set_compute_pipeline(compute, pipeline);
+    browser.webgpu_compute_group(compute, descriptor.storage_group, bindings);
+    browser.gpu_dispatch(compute, 1, 1, 1);
+    browser.gpu_end_compute(compute);
+}

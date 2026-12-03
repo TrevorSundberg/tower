@@ -1,0 +1,46 @@
+import tower;
+import frame;
+import scene;
+import shading;
+import library.float_vectors;
+
+var ClearPixel: u32 = 4281541137; // 11 22 33 ff
+struct ScreenVertex { x: f32; y: f32; inv_w: f32; light: f32; }
+
+fn screen_vertex(mesh: Mesh*, i: u32, width: u32, height: u32): ScreenVertex {
+    var p = mesh.points[i];
+    // Independent projection for the positive-height Vulkan viewport. WebGPU
+    // lowering reverses clip Y at the shader interface.
+    var w = convert(f32, CourtDepth) + convert(f32, p.y);
+    return {x: (1.0 + convert(f32, p.x) / w) * 0.5 * convert(f32, width),
+        y: (1.0 + 4.0 * convert(f32, p.y) / w) * 0.5 * convert(f32, height),
+        inv_w: 1.0 / w, light: mesh.light[i]};
+}
+
+// Screen rows cut both side edges at the same fraction. The scalar light is
+// constant across a row before projection. Interpolate light/w and 1/w.
+fn reference_pixels(mesh: Mesh*, count: u32, width: u32, height: u32, pixels: u32*): void {
+    for (var i: usize = 0; i < convert(usize, width) * convert(usize, height); i++) { pixels[i] = ClearPixel; }
+    for (var i: u32 = 0; i < count; i++) {
+        var a = screen_vertex(mesh, i * VerticesPerQuad, width, height);
+        var b = screen_vertex(mesh, i * VerticesPerQuad + 1, width, height);
+        var c = screen_vertex(mesh, i * VerticesPerQuad + 2, width, height);
+        var d = screen_vertex(mesh, i * VerticesPerQuad + 3, width, height);
+        for (var y: u32 = 0; y < height; y++) {
+            var cy = convert(f32, y) + 0.5;
+            if cy < d.y || cy >= a.y { continue; }
+            var t = (cy - a.y) / (d.y - a.y);
+            var left = a.x + t * (d.x - a.x);
+            var right = b.x + t * (c.x - b.x);
+            var inv = (1.0 - t) * a.inv_w + t * d.inv_w;
+            var light = ((1.0 - t) * a.light * a.inv_w + t * d.light * d.inv_w) / inv;
+            var red = convert(u32, light * light * 255.0 + 0.5);
+            var green = convert(u32, (0.34 + 0.63 * light) * 255.0 + 0.5);
+            var blue = convert(u32, (0.96 - 0.57 * light) * 255.0 + 0.5);
+            for (var x: u32 = 0; x < width; x++) {
+                var cx = convert(f32, x) + 0.5;
+                if cx >= left && cx < right { pixels[y * width + x] = 4278190080 | (blue << 16) | (green << 8) | red; }
+            }
+        }
+    }
+}

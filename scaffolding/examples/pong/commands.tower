@@ -1,0 +1,32 @@
+import tower;
+import library.graphics.indexed_indirect;
+import library.graphics.compute_parameters;
+
+// Count followed immediately by tightly packed indexed indirect arguments.
+// The caller supplies one slot per visible quad and the capacity of the binding.
+var IndicesPerQuad: u32 = 6;
+var RecordWords: u32 = convert(u32, sizeof(IndexedIndirectArguments) / sizeof(u32));
+var CountWords: u32 = 1;
+
+struct DrawRange { requested: u32; capacity: u32; reserved: u32[30]; }
+
+fn draw_layout(): ComputeParameters {
+    return {push_bytes: convert(u32, sizeof(DrawRange)), uniform_group: 0, uniform_binding: 30,
+        storage_group: 0, storage_binding: 1, storage_offset: 0};
+}
+
+[draw_layout()]
+export fn build_commands(frame: DrawRange*, output: u32*): void {
+    var count = frame.requested < frame.capacity ? frame.requested : frame.capacity;
+    output[0] = count;
+    var slot: u32 = 0;
+    while slot < count {
+        var base = CountWords + slot * RecordWords;
+        output[base] = IndicesPerQuad;
+        output[base + 1] = 1;
+        output[base + 2] = slot * IndicesPerQuad;
+        output[base + 3] = 0;
+        output[base + 4] = 0;
+        slot += 1;
+    }
+}

@@ -1,0 +1,61 @@
+import tower;
+import game;
+import scene;
+import frame;
+import commands;
+import webgpu_commands;
+import stages;
+import library.graphics.gpu as api;
+import library.graphics.stage_artifact;
+import library.graphics.graphics_shader_input;
+import library.graphics.webgpu.memory_shader;
+import library.graphics.word_grid;
+import library.graphics.providers.webgpu_browser as browser;
+import library.graphics.indexed_indirect;
+
+var BrowserIndexUsage: u32 = 16;
+
+// Appends both passes to the current encoder. The frame owner decides when
+// to present and retains the attachment and bound resources until completion.
+fn record_pong(frame: api.GpuFrame*, g: Game*, capacity: u32): void {
+    var scene: Scene;
+    game_scene(g, &scene);
+    var range = scene_range(&scene, capacity);
+    var count = range.requested < range.capacity ? range.requested : range.capacity;
+    var mesh: Mesh;
+    mesh_for(&scene, &mesh);
+    var n = convert(usize, scene.count * VerticesPerQuad);
+    var xy = browser.gpu_buffer(frame, api.GpuVertex, n * sizeof(CourtPoint), bits(void*, &mesh.points[0]));
+    var light = browser.gpu_buffer(frame, api.GpuVertex, n * sizeof(f32), bits(void*, &mesh.light[0]));
+    var index_bytes = convert(usize, scene.count * IndicesPerQuad) * sizeof(u16);
+    var index = browser.gpu_buffer(frame, BrowserIndexUsage, index_bytes, bits(void*, &mesh.indices[0]));
+    var command_bytes = sizeof(u32) + convert(usize, range.capacity) * sizeof(IndexedIndirectArguments);
+    var output = browser.gpu_buffer(frame, api.GpuStorage | api.GpuIndirect, command_bytes, null);
+    var params = browser.gpu_buffer(frame, api.GpuUniform, sizeof(DrawRange), bits(void*, &range));
+    var device = browser.browser_device();
+    var size: usize;
+    var data = command_code(&size);
+    var module = browser.browser_compute_module(frame, {data: data, size: size});
+    var pipeline = browser.gpu_compute_pipeline(frame, module, "main");
+    record_commands(frame, pipeline, draw_layout(), output, command_bytes, params);
+
+    var vs = graphics_code_input(&vertex_stage.header[0], vertex_stage.data, vertex_stage.size, 0, WordShaderStage.Vertex);
+    var fs = graphics_code_input(&fragment_stage.header[0], fragment_stage.data, fragment_stage.size, 0, WordShaderStage.Fragment);
+    var streams: api.GpuVertexStream[2] = {
+        {location: 0, format: api.GpuSint16x2, stride: convert(u32, sizeof(CourtPoint)), ..default},
+        {location: 1, format: api.GpuFloat32, stride: convert(u32, sizeof(f32)), ..default}};
+    var raster = browser.gpu_render_pipeline(frame, browser_create_checked_module(device, &vs), vs.device_entry,
+        browser_create_checked_module(device, &fs), fs.device_entry,
+        api.GpuTriangleList, &streams[0], sizeof(decltype(streams)) / sizeof(api.GpuVertexStream));
+    var clear_rgb: u32 = 3351057;
+    var pass = browser.gpu_begin_render(frame, clear_rgb);
+    browser.gpu_set_render_pipeline(pass, raster);
+    browser.gpu_set_vertex_buffer(pass, 0, xy);
+    browser.gpu_set_vertex_buffer(pass, 1, light);
+    browser.webgpu_render_index_buffer(pass, index, browser.BrowserIndexFormat.Uint16, 0, convert(u64, index_bytes));
+    for (var i: u32 = 0; i < count; i++) {
+        var offset = sizeof(u32) + convert(usize, i) * sizeof(IndexedIndirectArguments);
+        browser.webgpu_render_draw_indexed_indirect(pass, output, convert(u64, offset));
+    }
+    browser.gpu_end_render(pass);
+}

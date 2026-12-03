@@ -209310,3 +209310,108 @@ inside `fast_interpreter_create_recording`. A `global.get` uses
 store materialize the callback assigned by `m.graph.scalar = fm_repair_scalar`
 in `scaffolding/compiler/fast_interpreter.tower`, introduced at
 `bf2e0c61d3`. The live receipt still served build 327 after this retry.
+### Host 11 Pong command generation and indexed rendering
+
+Rendering assignment `42ce7e2a-a840-4c63-a221-0a9d02fb67b5` began from
+`bca4b72bb3b94ce172bab77826f5802dabe6cd54`. The six portable game tests
+passed with the published bootstrap. The two application inputs are the
+120 Hz game at serve and a 480-tick replay with a mouse edge followed by
+keyboard movement. The existing simulation and Win32 session supply both.
+The renderer builds the two decimal scores from seven-segment quads.
+
+The checked-in compiler emitted all six standalone stage modules. It refused
+the ordinary root requesting the same smooth vertex and fragment stages with
+`Linked graphics package requires a resource-free position or flat RGB stage`.
+The linked stage header lacked a tag for the checked smooth scalar interface.
+The successor preserves existing tag numbers and adds one for this interface.
+The native build used the documented Linux build script without a private
+bootstrap override.
+
+The editable producer writes a count then five words per indexed quad.
+Vulkan queried the physical device and selected a combined graphics/compute
+queue and counted multi-indirect. Host 11 used the NVIDIA GeForce RTX 4060 Ti,
+vendor 4318, device 10245, UUID b19c442c295158d9dda54afd59491e5c, driver
+620.73.04. Vulkan synchronization validation reported zero warnings or errors.
+The four choices (automatic, forced counted, separate indirect and CPU direct)
+produced identical full attachments on serve, replay, zero capacity and
+capacity two. The replay had 11 quads. Each case recorded one submission and
+waited for its fence. The independent CPU projection checks coverage, RGBA and
+perspective light at all 61,440 pixel centers. Its initial exact numerical
+check found a one-code red rounding difference at pixel 9101. The oracle
+allows one UNORM step in interpolated red on covered pixels. The clear and
+other channels are exact. The device comparisons use exact bytes throughout.
+
+Chromium selected NVIDIA 0x2805, Vulkan backend, driver 620.73.04, fallback
+false. Its presented replay RGBA bytes matched all four Vulkan captures at
+SHA-256 `836c4085417ba27ecc7780289f20b63a6ae1419f1aa9bac47bc2bf49e3d4fa72`.
+The existing browser summary counts non-indexed direct vertices only and
+shows zero for this indexed draw stream.
+
+The final fragment uses a smooth float at location zero and writes all four
+fields of the nominal fragment output. Resource-free spans carry a distinct
+smooth-float bit and header tag. Existing position, flat and native-combined
+tag numbers are preserved. The red-only image above is the first experiment.
+The final oracle allows one UNORM step in each interpolated RGB channel and
+checks exact clear, coverage and alpha. Native captures additionally compare
+the count and every active five-word command with the CPU producer after the
+single fence. An early diagnostic incorrectly passed binary words to a
+hex-string comparison helper limited to 32 bytes. The replacement reports
+the first differing byte and checks the full prefix, including a zero count.
+
+The portable game (six tests) and scene/ABI (three tests) passed. Independent
+stage requests emitted three WGSL and three SPIR-V modules. All three SPIR-V
+modules passed Vulkan 1.1 validation. Sixteen final Vulkan renders passed,
+with zero synchronization warnings or errors. Serve, replay, capacity two
+and capacity zero also matched browser WebGPU byte for byte. Replay digest
+is `5e9e6ed5b99663bc75561638484941ce269da9e593416bd0a342221e2bb83c88`.
+For 11 quads, Vulkan recorded 1/11/11 draw calls in multi/individual/direct
+order and 1/1/0 compute dispatches. Its two GPU paths returned 224 checked
+command bytes. Chromium DevTools coverage counted one queue submit, one
+compute dispatch and eleven indexed indirect draws in the ordinary replay.
+The browser used the same physical GPU. The common browser frame provider
+has individual indexed indirect. Counted multi currently requires a
+caller-borrowed pass and the frame provider has no indexed direct method.
+Quad instance data currently expands to vertex-rate XY/light streams during
+upload. The browser stream descriptor has no per-instance step mode.
+
+Ordinary Make root builds resolved editable imports for both application
+targets. Changing the vertex Y multiplier, green component intercept, and
+compute instance count in turn produced three distinct, device-matched
+images. Each changed oracle used the independently adjusted projection or
+palette, or an empty reference for zero instances. Restore reproduced both
+complete executables and the baseline replay. Each explicit link library and
+the selected native runtime independently triggered one rebuild and the
+following Make invocation was clean. The retained project uses the existing
+ordinary `selected_compute` selector with `import script commands`. One
+Playground service, Wasm application and GPU device accepted stock, zero
+instance count, and restore at revisions 1–3. It verified all 44 mapped bytes
+each time. No browser worker, catalog or input implementation changed.
+
+Host 11 was idle before timing (100% CPU idle in both vmstat intervals,
+GPU 0%, 2 MiB resident). Intel Xeon E5-2676 v3, Linux x64, LLVM 19,
+CPU affinity 2–5. Three warmed-file builds at each width used separate
+processes. The pinned and changed compilers emitted identical WGSL for
+the previous smooth scalar fragment. One-worker median wall times were
+0.75/0.74 s, CPU 0.74/0.73 s, peak RSS 80440/80476 KiB. Four-worker
+medians were 0.84/0.81 s, CPU 0.88/0.83 s, RSS 88976/89260 KiB.
+Building both ordinary Pong roots took 4.62 s wall, 4.60 s CPU, 214684 KiB
+peak at one worker, and 4.75 s wall, 5.39 s CPU, 224892 KiB at four.
+Seven validated replay captures per draw path measured GPU time from before
+upload to render completion. Multi/individual/direct medians were
+49.312/49.504/45.664 microseconds. Process wall medians including device
+creation, validation, fence, oracle and teardown were 0.20 s each. Peak RSS
+was 128228/128788/123404 KiB. Browser replay from the call into the Wasm
+guest to the completed bitmap took 26.2, 26.4 and 26.5 ms on fresh pages.
+These browser intervals include resource and pipeline construction and the
+completion wait. They measure a different interval from the GPU timestamps.
+
+The normal capture and runtime IR were instrumented with LLVM 19. Bounds
+checking passed. ASan with leak detection passed the loader-selected run
+without the Khronos layer and reproduced the replay image. The explicit
+synchronization-layer run checked the same image then LeakSanitizer reported
+4891 bytes in 23 allocations. TSan faulted inside its runtime on the device
+run with and without the layer. Neither run supplies completed race coverage.
+Raw link maps, receipts, complete images, timings, stage bytes, commands and
+failed checks belong to evidence packet
+`42ce7e2a-a840-4c63-a221-0a9d02fb67b5.tar.gz`. Application build and
+replay entry points are in `scaffolding/examples/pong/README.md`.

@@ -1,0 +1,48 @@
+import tower;
+import script commands as kernel;
+import webgpu_commands;
+import library.graphics.webgpu.script_compute as live;
+import library.graphics.providers.webgpu_browser as browser;
+import library.graphics.gpu as api;
+import library.graphics.indexed_indirect;
+
+// The Playground resolves this ordinary selector against the editable import.
+export fn selected_compute(): function(void, kernel.DrawRange*, u32*) { return kernel.build_commands; }
+var slot: live.ScriptComputeSlot = default;
+var message: u8[1024];
+
+export fn replace_compute(revision: u32): bool {
+    message[0] = 0;
+    var layout = kernel.draw_layout();
+    return live.request_compute(&slot, revision, null, layout.storage_group, layout.storage_binding);
+}
+export fn poll_compute(): u32 { return convert(u32, live.poll_compute(&slot, &message[0], sizeof(decltype(message)))); }
+export fn pipeline_message(): u8* { return &message[0]; }
+export fn accepted_revision(): u32 { return slot.accepted; }
+export fn active_pipeline(): api.GpuComputePipeline* { return slot.active; }
+export fn discard_compute(): void { live.discard_compute(&slot); }
+export fn close_compute(): void { live.close_compute(&slot); }
+
+struct Pair { count: u32; records: IndexedIndirectArguments[2]; }
+extern fn browser_readback(buffer: api.GpuBuffer*): void;
+
+// Stock, instance-count edit, restore. Validate every word after submission.
+export fn dispatch_compute(): bool {
+    if slot.active == null { return false; }
+    var range: kernel.DrawRange = {requested: 3, capacity: 2, ..default};
+    var frame = browser.gpu_begin_commands();
+    var bytes = sizeof(Pair);
+    var output = browser.gpu_buffer(frame, api.GpuStorage | api.GpuCopySource, bytes, null);
+    var input = browser.gpu_buffer(frame, api.GpuUniform, sizeof(kernel.DrawRange), bits(void*, &range));
+    record_commands(frame, slot.active, kernel.draw_layout(), output, bytes, input);
+    var read = browser.gpu_buffer(frame, api.GpuMapRead | api.GpuCopyDestination, bytes, null);
+    browser.gpu_copy_buffer(frame, output, 0, read, 0, convert(u64, bytes));
+    var instances: u32 = slot.accepted == 2 ? 0 : 1;
+    var wanted: Pair = {count: 2, records: {
+        {index_count: 6, instance_count: instances, ..default},
+        {index_count: 6, instance_count: instances, first_index: 6, ..default}}};
+    browser.gpu_expect_bytes(frame, read, 0, bits(void*, &wanted), bytes);
+    browser_readback(read);
+    browser.gpu_submit(frame);
+    return true;
+}
