@@ -208559,3 +208559,17 @@ both candidate and accepted pages. The Tower IDE regression requests single
 rows at every offset and compares each PC, including its absence on recorder
 rows, with the packed instruction table. It checks cancellation, resized
 writes and the read/acknowledgment boundary at both guest pointer widths.
+
+### Windows Chromium Fast optimized-package ABI verification
+
+Assignment `ff6842e6-c0ef-4e67-91f5-5f57b23168c9` from the Tower distributed
+compiler manager ran the portable reactor from main `0b9ef4fe`, which contains
+the absolute Fast PC paging fix `8d97bd93`. The [run report and transport](../playground/tests/manual_fast_windows/README.md)
+record the source pins, hashes, local package regeneration, build retry,
+Windows Chromium procedure, reconstructed Foundation PC and operand checks,
+and backend limits. Each accepted revision agreed with fresh LLVM guest Wasm.
+Left and right edits dispatched 27 and 24 Fast instructions and retained the
+opposite evaluation, and parity converged after six dispatches without the
+output store or write. The identical edits dispatched zero guest instructions.
+Acknowledgment preserved the paged indices and cancellation preserved the
+displayed revision. Registered Linux packet replay is still pending.
