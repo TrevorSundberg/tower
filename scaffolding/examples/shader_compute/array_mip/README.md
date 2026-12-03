@@ -22,6 +22,12 @@ tl = lanes.vec_add(tl, br);
 tl = lanes.vec_scale(tl, 0.25);
 ```
 
+The [Linux x64 vector shader kit](../../../../distributions/tower-float-vectors-8e5ef5d4-linux-x64.tar.gz)
+contains the compiler and resources used for this example. Its SHA-256 is
+`c5cb35a8076a12140c6ec47461ac4eda7b2b43ca195d000369538667f814d5c7`.
+After extraction, run `(cd tower-linux-x64 && sha256sum -c SHA256SUMS)`
+and set `TOWERC` to the absolute path of `tower-linux-x64/towerc`.
+
 The same `reduce.tower` compiles to an x86-64 object. The CPU fixture provides
 the three image operations and calls that entry for every output texel and
 the guard layer. `check_resident.sh` compares the complete CPU chain with the

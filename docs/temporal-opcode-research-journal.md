@@ -197986,6 +197986,17 @@ Manager progress receipt `30857069-3e99-4296-b503-84de863a9cf3`
 requests matching Jenkins verification. This follow-up records source and
 artifact identity. The runtime measurements above apply to the code change.
 
+Rendering downloaded the sealed assignment return at SHA-256
+`01b7fd6e4a54ee1e13342edf12dd1cd70bb5c0c6e34d571c45caa6e9a3349241`
+and verified all 1,369 manifest entries. The [relocated Linux x64 kit](../distributions/tower-float-vectors-8e5ef5d4-linux-x64.tar.gz)
+is the original archive from that return. Its 125 member hashes pass. For all
+seven inputs, the returned SPIR-V and WGSL match the corresponding device-tested
+files in the 169-entry Git packet at `da5414fb`. This archive publication
+reuses those compiler builds and device measurements. Jenkins #293 started
+on descendant `3578f533`. Rendering assignment `d570a57e` tracks the excess
+copies in the raw mip shader while preserving the observed argument and
+floating-point behavior.
+
 #### GPU controls for the compiler team's frozen CPU vector oracle
 
 The rendering manager identified the CPU oracle at
