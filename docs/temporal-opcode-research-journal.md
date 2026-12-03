@@ -195588,3 +195588,25 @@ registered headers after functions, types and globals are declared. An older
 browser recipe demanded the retired `backend_frame_script_binding` export.
 The worker retained that failure and fetched the live compiler recipe, generator
 and support archives by deployment-manifest digest.
+
+The reconciled worker build passed all 22 module-scope cases on the real
+Playground Tower and LLVM reactors. The edit case retained the configured
+reactors, changed the supplying function's helper from 31 to 51, and restored
+31. Graph, fast and emitted Wasm execution gave the direct and indirect calls
+42, 62 and 42. A fresh Tower host checked each edit. Hover on both expressions
+identified `my_vertex_shader.tower`, signature `fn vs(data: i32*): i32`;
+completion included `vs` and excluded `hidden`. An initial test registered two
+tests in a fixture selected by a one-test harness. Moving it to its own Tower
+entry fixed selection. The formatter also uses canonical single quotes for
+exact paths. The assertion now checks its canonical result.
+
+The Linux CLI produced `42\n42\n7\n5\n` for the non-GPU consumer. Its emitted
+Foundation contained one definition of `vs`, the expression `&vs`, the direct
+call `vs(...)`, and a call inside `vs` to the producer-qualified `hidden`.
+Missing, hidden-function, hidden-global and ambiguous cases failed at
+`missing.tower:2:9`, `invisible.tower:3:7`, `unselected_value.tower:3:7` and
+`ambiguous.tower:4:7`. Four-job Linux runs reached the normal CLI through
+the instrumented parser and semantics units (916 and 640 function definitions).
+ASan with leak detection, LLVM bounds checking and TSan each returned the exact
+consumer output. The remaining linked units and system LLVM were outside
+that instrumentation. Source-level UBSan was unavailable.
