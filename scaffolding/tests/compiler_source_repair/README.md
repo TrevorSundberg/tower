@@ -54,11 +54,12 @@ The runner sets `SOURCE_SCAN`, `IMPORT_SCAN` and `SOURCE_RESOURCES` for the
 session. With `TRACE_READS=1`, each changed occurrence reports its ID, kind,
 invocation, old/new result and consumed producer/lane pairs. Read
 `first_user_edge` as an index into the consumer list. `graph_index_bytes`
-counts allocated capacity for occurrence, edge, byte-version, live allocation, input and call
-vectors. Recorder validation and scans are additional work. `direct` uses the
-native validators. The separately selected `checkpoint` argument runs the
-former Graph baseline for comparisons. The accepted `frame` path requires
-each Graph history to have zero checkpoints.
+reports retained vector capacity in bytes. The count includes spare slots in
+the occurrence, dependency, memory-version, allocation, input, call and
+execution-order indexes. Recorder validation and scans are additional work.
+`direct` uses the native validators. The separately selected `checkpoint`
+argument runs the former Graph baseline for comparisons. The accepted
+`frame` path requires each Graph history to have zero checkpoints.
 
 The Linux Jenkins native lane also runs a focused test on the shared opcode
 interface. Use an existing native execution-test build to reproduce it.

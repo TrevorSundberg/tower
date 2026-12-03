@@ -209885,3 +209885,71 @@ rejected the support archive's `__wasm_first_page_end`. The browser
 in 1731350 bytes of Foundation. Compiling it with the #327 browser LLVM
 reactor exported the requested callbacks. Optimized linking requires the
 existing compiler-rt multi3 object; unoptimized linking also passed without it.
+### Short-read destination producers and downstream dispatch
+
+Host 4, assignment b9380abd-1ea7-4daa-b721-963c8d1852ef. The read-extent
+fixture from 4b16b1e6 fills a three-byte buffer with 42 (`*`), reads three
+bytes at offset zero, then reads two at offset one. It writes the buffer and
+prints the two counts. The strengthened native test observes both calls in
+the ordinary interpreter. It captures the full requested range after each
+call, before any subsequent overwrite. At each input it checks the temporal
+read counts, cursors, EOF flags, destination lanes, their producer edges,
+each output consumer's actual dispatch, final output and all guest memory.
+It runs with both 32- and 64-bit guest pointers on Graph and separately on
+Fast. Reproduce with `tower-execution-tests "$PWD/scaffolding" temporal-opcodes`.
+
+The following are Graph version-2 candidate pages read before display
+acknowledgment with the production reactor from 330f8037, SHA-256
+`5f7ffd49cfd22e60396b09c9aa913291921416815118b32213e65d213eeecb25`.
+Both guest widths yielded the same IDs. Occurrences 38 and 73 return the
+two read counts. Write 99 consumes the three buffer bytes. Prints 107 and
+114 consume the first and second read results respectively. The dispatch
+totals include every guest occurrence, with recorder work counted separately.
+
+| Input in order | Read counts | Final cursor | Buffer | Guest dispatched / reused | Output consumers dispatched |
+| --- | --- | ---: | --- | ---: | --- |
+| `abcbc` | 3, 2 | 5 | `abc` | 98 / 0 | Initial recording of 99, 107, 114 |
+| `abc` | 3, 0 | 3 | `abc` | 8 / 90 | 114 |
+| `axc` | 3, 0 | 3 | `axc` | 1 / 97 | 99 |
+| `axcy` | 3, 1 | 4 | `ayc` | 9 / 89 | 99, 114 |
+| `ab` | 2, 0 | 2 | `ab*` | 17 / 81 | 99, 107, 114 |
+| Empty | 0, 0 | 0 | `***` | 9 / 89 | 99, 107 |
+| Empty again | 0, 0 | 0 | `***` | 0 / 98 | None |
+| `p` | 1, 0 | 1 | `p**` | 9 / 89 | 99, 107 |
+| `abcbc` | 3, 2 | 5 | `abc` | 17 / 81 | 99, 107, 114 |
+| `abcbc` again | 3, 2 | 5 | `abc` | 0 / 98 | None |
+
+When the second read shrank to zero on `abc`, its destination lanes 75 and
+77 switched from stdin observations 74 and 76 to first-read lanes 42 and
+44. All three bytes still matched. On `axc`, the newly exposed producer
+then woke write 99. On `ab`, byte 2 followed fill lane 20 through 44 and
+77. At double EOF all three bytes came from fill lanes 18–20 and the second
+read preserved both overlapping lanes. On the identical empty retry the
+recorder inspected zero entries. On the identical five-byte retry it
+inspected five. Both had zero guest dispatches or new marks.
+`graph_index_bytes` is the retained vector capacity in bytes. The Graph host
+receipt reported the corresponding `indexBytes` value of 17,600 throughout.
+
+In a separate control-changing EOF case, ordinary ROT13 emitted `n` for
+`a` and zero bytes for empty input. At both guest widths, the attempted edit
+to empty input raised `Temporal repair requires a new control path`. The
+host retained ticket 1, its output `n` and its inspection history. Repeating
+`a` dispatched zero guest opcodes. This loop-exit edit remains unsupported.
+EOF on the two retained reads above succeeded. The portable IDs here come
+from Graph execution. This check supplies no LLVM execution evidence.
+
+The change is in test instrumentation and the metric documentation. On the
+i7-11700KF, one serial process pinned to CPU 8, the complete focused native
+suite took 1.78 and 1.72 s wall before, 1.75 and 1.71 s after, with interleaved
+order. Process CPU was 1.77/1.71 s before and 1.74/1.71 s after. Peak RSS
+was 85,332–85,868 KiB before and 85,436–85,528 KiB after. These measure the
+test runner including its fresh oracles. The ordinary execution suite,
+checkpoint baseline, temporal opcode suite and compiler-source consumer
+all passed. The initial unbound native link lacked SDK startup objects.
+The registered SDK bindings supplied them. The first compile of the test
+also required an explicit conversion between the read count and opcode word.
+The focused native ASan and TSan suites passed. The fresh read callback,
+lane comparison and fixture driver all contained instrumented memory
+accesses. TSan's first three launches stopped before guest execution at
+`ADDR_NO_RANDOMIZE`; launch four completed. This fixture exercises serial
+guest repair. Generated-code UBSan was outside the available coverage.

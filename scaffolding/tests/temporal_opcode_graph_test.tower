@@ -325,6 +325,67 @@ fn opcode_test_selection(req: DriverRequest*, width: u32, fast: bool): void {
     }
 }
 
+// The ordinary interpreter supplies the bytes and return count immediately
+// after each foreign call, before the second read can overwrite the first.
+struct ReadExtentOracle {
+    input: GraphCleanInput;
+    calls: usize;
+    counts: usize[2];
+    lanes: u8[5];
+    length: usize;
+}
+
+fn read_extent_platform(session: ExecutionSession*, node: void*, args: u64*, count: usize, result: u64*): bool {
+    if !graph_clean_platform(session, node, args, count, result) { return false; }
+    if args[0] == 0 {
+        var fresh = bits(ReadExtentOracle*, session.output_context);
+        var requested = convert(usize, args[2]);
+        execution_check(fresh.calls < sizeof(decltype(fresh.counts))/sizeof(usize)
+            && requested <= sizeof(decltype(fresh.lanes))-fresh.length, "unexpected fresh read extent");
+        var bytes = interpreter_bytes(&session.machine, args[1], requested, sem_get(node).start);
+        copy(&fresh.lanes[fresh.length], bytes, requested);
+        fresh.length += requested;
+        fresh.counts[fresh.calls++] = convert(usize, *result);
+    }
+    return true;
+}
+
+fn opcode_check_read_lanes(run: GraphTemporalRun*, fresh: ReadExtentOracle*): void {
+    var h = &run.history;
+    execution_check(run.input.cursor == fresh.input.cursor && fresh.calls == 2
+        && h.reads.length == fresh.calls && run.input.reads.length == fresh.calls
+        && h.input.length == fresh.length, "fresh read transcript and final cursor");
+    for (var i: usize = 0; i < fresh.calls; i++) {
+        var read = &run.input.reads.data[i];
+        execution_check(read.count == fresh.counts[i] && h.rows.data[h.reads.data[i]-1].value == convert(u64, read.count)
+            && read.cursor == (i == 0 ? 0 : fresh.counts[0]) && read.eof == (read.count == 0),
+            "fresh read count, cursor and EOF at each call");
+    }
+    for (var i: usize = 0; i < fresh.length; i++) {
+        var lane = &h.rows.data[h.input.data[i]-1];
+        var first_size = run.input.reads.data[0].requested;
+        var read: usize = i < first_size ? 0 : 1;
+        execution_check(lane.operation == h.reads.data[read] && lane.extent == (read == 0 ? i : i-first_size)
+            && lane.count == 1 && lane.value == convert(u64, fresh.lanes[i]), "fresh destination at each read");
+        var producer = h.edges.data[lane.first].operand.producer;
+        var source = &h.rows.data[producer-1];
+        if lane.extent < fresh.counts[read] {
+            execution_check(lane.kind == TemporalOpcode.InputByte && source.kind == TemporalOpcode.StdinObservation
+                && source.operation == lane.operation && source.detail == run.input.reads.data[read].cursor+lane.extent,
+                "delivered lane consumes its own stdin observation");
+        } else {
+            execution_check(lane.kind == TemporalOpcode.RetainedByte && source.allocation == lane.allocation,
+                "short read preserves its preceding allocation");
+            if read == 0 {
+                execution_check(source.kind == TemporalOpcode.TransferByte && source.detail == lane.address
+                    && source.value == 42, "undelivered first read lane consumes the original sentinel fill");
+            } else {
+                execution_check(producer == h.input.data[1+lane.extent], "undelivered overlapping lane consumes the first read");
+            }
+        }
+    }
+}
+
 fn opcode_test_read_extent(req: DriverRequest*, width: u32, fast: bool): void {
     var path: ByteBuffer = default;
     var source: ByteBuffer = default;
@@ -338,9 +399,10 @@ fn opcode_test_read_extent(req: DriverRequest*, width: u32, fast: bool): void {
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 11, &request)
         && opcode_test_enable(&session, request, fast), "enable overlapping reads");
-    var images: u8*[9] = {"abcbc", "abc", "axc", "axcy", "ab", "", "p", "abcbc", "abcbc"};
-    var output: u8*[9] = {"abc3\n2\n", "abc3\n0\n", "axc3\n0\n", "ayc3\n1\n", "ab*2\n0\n",
-        "***0\n0\n", "p**1\n0\n", "abc3\n2\n", "abc3\n2\n"};
+    var images: u8*[10] = {"abcbc", "abc", "axc", "axcy", "ab", "", "", "p", "abcbc", "abcbc"};
+    var output: u8*[10] = {"abc3\n2\n", "abc3\n0\n", "axc3\n0\n", "ayc3\n1\n", "ab*2\n0\n",
+        "***0\n0\n", "***0\n0\n", "p**1\n0\n", "abc3\n2\n", "abc3\n2\n"};
+    var prior: ReadExtentOracle = default;
     for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
         var text = images[i];
         execution_check(graph_test_begin(&session, 11, convert(u32, i+1), text), "begin overlapping read edit");
@@ -349,17 +411,34 @@ fn opcode_test_read_extent(req: DriverRequest*, width: u32, fast: bool): void {
         var clean: ExecutionSession = default;
         defer execution_session_close(&clean);
         execution_compile(&clean, source.data, width, req.modules);
-        var input = init(GraphCleanInput){image: init(SourceSnapshot){data: text, size: strlen(text)}, cursor: 0};
-        clean.foreign_call = graph_clean_platform; clean.output_context = bits(void*, &input);
+        var fresh: ReadExtentOracle = default;
+        fresh.input.image = {data: text, size: strlen(text)};
+        clean.foreign_call = read_extent_platform; clean.output_context = bits(void*, &fresh);
         if fast { execution_check(execution_session_fast(&clean), "ordinary Fast oracle"); }
         execution_run(&clean, 19, 70000);
         execution_check(clean.machine.done && !clean.machine.failed && execution_text(&run.output, output[i])
             && execution_equal(&run.output, &clean.output) && clean.machine.entry_result == run.result
             && execution_bytes_equal(clean.machine.memory.data, clean.machine.memory.length, session.machine.memory.data, session.machine.memory.length),
             "changing read extents preserve overlapping predecessors, counts, final bytes and effects");
+        opcode_check_read_lanes(run, &fresh);
+        execution_check(run.writes.length == 3, "one buffer write and two return-count prints");
+        if i != 0 {
+            for (var w: usize = 0; w < run.writes.length; w++) {
+                var changed = w == 0 ? memcmp(output[i-1], output[i], run.writes.data[0].length) != 0
+                    : fresh.counts[w-1] != prior.counts[w-1];
+                var dispatched: usize = 0;
+                foreach (var id in &run.repair.dispatched) {
+                    if id == run.writes.data[w].occurrence { dispatched++; }
+                }
+                execution_check(dispatched == (changed ? 1 : 0), "only consumers of changed bytes or read counts dispatch");
+            }
+        }
+        prior = fresh;
         if i == 1 { execution_check(run.changes.length == 1 && run.changes.data[0].ordinal == 2,
             "equal-value withdrawal changes only the second count print"); }
-        if i == 8 { execution_check(run.repair.dispatched.length == 0 && run.changes.length == 0, "identical restored input"); }
+        if i != 0 && strcmp(images[i-1], text) == 0 {
+            execution_check(run.repair.dispatched.length == 0 && run.changes.length == 0, "identical input at EOF or after undo");
+        }
     }
 }
 
