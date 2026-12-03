@@ -1653,6 +1653,10 @@ only the objects it can spare and compiles the remaining units. Missing or
 incompatible optional objects take the full-build path. Raw IR stays out of
 the download. Candidate checks and reactor linking run through the ordinary
 compiler build. Self-built generations retain their own session receipts.
+Editing an existing file under `host/` in the packaged project compiles
+every unit. A Build worker request with `wholeProgramTemporal: true` returns
+an unsupported-dependency error. The compiler would need to identify the
+accepted source-read occurrences that justify each emitted object.
 
 From `playground/`, run `TOWER_REQUIRE_BACKENDS=1 npx playwright test compiler-first-edit.spec.mjs --workers=1`
 against the full dist to verify the first Rebuild on desktop and mobile.

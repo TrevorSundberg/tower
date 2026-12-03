@@ -1,7 +1,10 @@
 import {test, expect} from '@playwright/test';
 import {createHash} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import {build} from 'esbuild';
 
-const interpreter = 'compiler/interpreter.tower';
+const sourcePath = 'compiler/interpreter.tower';
 const optional = '/compiler/first-edit/';
 const indexPath = 'compiler/first-edit/index.json';
 
@@ -16,12 +19,9 @@ async function replaceSource(page, original, replacement) {
   }, [original, replacement]);
 }
 
-for (const [name, sourcePath, original, replacement, fault, output, tag, workers] of [
-  ['comment',interpreter,'Shared scalar semantics','Shared scalar behavior!', '503', '4\n', '@desktop-only', '4'],
-  ['operation',interpreter,'return x ^ y;', 'return x | y;', 'missing-index', '7\n', '@mobile-only', '2'],
-  ['shader emitter','host/llvm_worker_shader.tower',
-    'return emit_bound_word_shader(program, selected, result, stage, ShaderProfile.WebGPU, offset, options, *local, indexed, null);',
-    'return "first-edit checked emitter probe";', 'missing-index', '4\n', '@desktop-only', '4'],
+for (const [name, original, replacement, fault, output, tag, workers] of [
+  ['comment','Shared scalar semantics','Shared scalar behavior!', '503', '4\n', '@desktop-only', '4'],
+  ['operation','return x ^ y;', 'return x | y;', 'missing-index', '7\n', '@mobile-only', '2'],
 ]) {
   test('first compiler ' + name + ' edit matches a full build without shipped objects', {tag}, async ({browser, request}, info) => {
     test.setTimeout(600000);
@@ -65,7 +65,7 @@ for (const [name, sourcePath, original, replacement, fault, output, tag, workers
         await page.locator('#project-kind').selectOption('tower:compiler');
         await page.locator('#auto-rebuild-compiler').uncheck();
         await page.getByLabel('Build workers',{exact:true}).selectOption(workers);
-        await page.locator('details[data-path="'+sourcePath.split('/')[0]+'"] > summary').click();
+        await page.locator('details[data-path="compiler"] > summary').click();
         await page.locator('button[data-path="'+sourcePath+'"]').click();
         await replaceSource(page,original,replacement);
         expect(requests).toEqual([]);
@@ -94,8 +94,7 @@ for (const [name, sourcePath, original, replacement, fault, output, tag, workers
         const hits = transport === 'healthy' && indexed;
         expect(result.stats.timings.map(t => t.entry)).toEqual(hits ? compiled : fullUnits);
         expect(result.stats.objectHits).toBe(hits ? recipe.units.length - compiled.length : 0);
-        if (hits && name === 'shader emitter') expect(readers.map(row => row.name)).toEqual(['backend-linker.o']);
-        else if (hits) expect(compiled).toHaveLength(2);
+        if (hits) expect(compiled).toHaveLength(2);
         expect(result.links).toEqual(Object.keys(recipe.reactors));
         const missingIndex = transport === 'missing-index' && indexed;
         expect(failures).toBe(transport === '503' || missingIndex ? 1 : 0);
@@ -201,7 +200,7 @@ test('shipped producer requires its manifest and consumers verify the advertised
           worker.postMessage({id:1, files, buildWorkers:'1', collectShipped:producing});
         });
       } finally { worker.terminate(); }
-    },{mode,producing,sourcePath:interpreter});
+    },{mode,producing,sourcePath});
     expect(result.error).toMatch(expected);
     expect(optionalRequests).toEqual([]);
     if (mode === 'reject') expect(failedManifest).toHaveLength(1);
@@ -216,4 +215,129 @@ test('shipped producer requires its manifest and consumers verify the advertised
     page.context().off('requestfailed',observeFailure);
     await page.context().unroute('**/deployment-manifest.json',routeManifest);
   }
+});
+
+test('shader emitter edit requires fresh objects with both shipped and retained reads', {tag:'@desktop-only'}, async ({page, request}, info) => {
+  test.setTimeout(600000);
+  const {units} = await (await request.get('/compiler/project.json')).json();
+  const entries = units.map(unit => unit.entry);
+  const manifest = await (await request.get('/deployment-manifest.json')).json();
+  if (process.env.TOWER_REQUIRE_BACKENDS === '1') expect(manifest.assets[indexPath]).toBeTruthy();
+
+  // The same four source files go to every candidate, independently of its compiler project.
+  const shaderFiles = await Promise.all(['branch','logc','camera_frame','output_channels'].map(async name => {
+    const dir = name === 'branch' ? '../fixtures/shader_emitter/' : '../../../scaffolding/examples/shader_package/history_lut/';
+    return {path:name+'.tower',text:await readFile(new URL(dir+name+'.tower',import.meta.url),'utf8')};
+  }));
+  const host = await build({stdin:{contents:"import * as host from './compiler-runtime.mjs'; window.shaderHost = host;",
+    resolveDir:fileURLToPath(new URL('../../src/',import.meta.url))},bundle:true,format:'esm',write:false});
+  const downloads = [];
+  page.context().on('request', req => { if (req.url().includes(optional)) downloads.push(req.url()); });
+  await page.goto('/');
+  await expect(page.locator('#status')).toContainText('Complete');
+  await page.locator('#project-kind').selectOption('tower:compiler');
+  await page.locator('#auto-rebuild-compiler').uncheck();
+  await page.getByLabel('Build workers',{exact:true}).selectOption('4');
+  await page.locator('details[data-path="host"] > summary').click();
+  await page.locator('button[data-path="host/llvm_worker_shader.tower"]').click();
+  await page.addScriptTag({type:'module',content:host.outputFiles[0].text});
+  await page.evaluate(() => {
+    const Original = window.Worker;
+    window.Worker = class extends Original {
+      constructor(url, options) {
+        super(url, options);
+        this.isBuild = new URL(url,document.baseURI).pathname.endsWith('/compiler-build-worker.js');
+        if (this.isBuild) this.addEventListener('message', ({data}) => {
+          if (data.modules) window.candidate = {modules:data.modules, hashes:data.hashes, stats:data.stats,
+            retainedCount:data.retained?.objects.length, calls:data.linkStats.calls};
+          if (data.phase) window.buildPhases.push(data.phase);
+        });
+      }
+      postMessage(data, transfer) {
+        if (this.isBuild && data.files) {
+          window.buildPhases = [];
+          window.offeredReads = data.retained?.receipts.filter(row => row?.lookupVersion === 1).length ?? 0;
+          if (window.temporalBuild) data = {...data,wholeProgramTemporal:true};
+        }
+        super.postMessage(data, transfer);
+      }
+    };
+  });
+  const original = 'return emit_bound_word_shader(program, selected, result, stage, ShaderProfile.WebGPU, offset, options, *local, indexed, null);';
+  const edit = 'return "first-edit checked emitter probe";';
+  const button = page.locator('#rebuild-compiler');
+  const active = page.locator('#active-compiler');
+  let generation = 0;
+  async function refuseTemporal(expectedReads) {
+    const previous = await active.textContent();
+    await page.evaluate(() => { window.temporalBuild = true; });
+    await button.click();
+    await expect(page.locator('#compiler-build-status')).toContainText('Temporal compiler Build unsupported: missing checked opcode dependencies');
+    await expect(active).toHaveText(previous);
+    expect(await page.evaluate(() => window.buildPhases)).toEqual([]);
+    expect(await page.evaluate(() => window.offeredReads)).toBe(expectedReads);
+    await page.evaluate(() => { window.temporalBuild = false; });
+  }
+  function observeCandidate() {
+    return page.evaluate(async ({files,generation}) => {
+      const {useCompiler,getCompiler,getTower,getCanonicalSources} = window.shaderHost;
+      const {modules,hashes,stats,retainedCount,calls} = window.candidate ?? {};
+      useCompiler({...modules,revision:generation});
+      const builtins = await getCanonicalSources();
+      const shaders = {};
+      for (const name of ['llvm','cross']) {
+        const {compiler} = await getCompiler('./tower-'+name+'.wasm.gz');
+        compiler.configureModules({entry:files[0].path,files,builtins,library:'.tower'});
+        shaders[name] = compiler.compileShader(files[0].text,{entry:'present',stage:'fragment',flipY:false});
+      }
+      let graph;
+      if (modules) {
+        const source = 'import tower; print(comptime(7 ^ 3));';
+        const {tower} = await getTower(undefined,undefined,{entry:'probe.tower',files:[{path:'probe.tower',text:source}],builtins});
+        const handle = tower.compile(source);
+        try { graph = tower.execute(handle).output; } finally { tower.destroyExecution(handle); }
+      }
+      return {hashes,stats,retainedCount,calls,shaders,graph,offeredReads:window.offeredReads};
+    }, {files:shaderFiles,generation});
+  }
+  async function ordinaryBuild() {
+    await button.click();
+    await expect(active).toHaveText('Compiler generation '+(++generation),{timeout:240000});
+    const result = await observeCandidate();
+    expect(result.graph).toBe('4\n');
+    await info.attach('generation-'+generation,{body:JSON.stringify(result),contentType:'application/json'});
+    expect(result.stats.objectHits).toBe(0);
+    expect(result.stats.timings.map(row => row.entry)).toEqual(entries);
+    expect(result.stats.timings.some(row => row.irHit)).toBe(false);
+    expect(downloads).toEqual([]);
+    return result;
+  }
+
+  const clean = await observeCandidate();
+  expect(clean.shaders.llvm.status).toBe('ready');
+  expect(clean.shaders.cross).toEqual(clean.shaders.llvm);
+  await replaceSource(page,original,edit);
+  await refuseTemporal(0);
+  const edited = await ordinaryBuild();
+  expect(edited.calls.sort()).toEqual(['cross','llvm','tower']);
+  for (const shader of Object.values(edited.shaders))
+    expect(shader).toEqual({status:'error',error:'first-edit checked emitter probe',errorOffset:0,errorFile:'branch.tower'});
+
+  await replaceSource(page,edit,original);
+  const restored = await ordinaryBuild();
+  expect(restored.shaders).toEqual(clean.shaders);
+  expect(restored.hashes.tower).toBe(edited.hashes.tower);
+  for (const reactor of ['llvm','cross']) expect(restored.hashes[reactor]).not.toBe(edited.hashes[reactor]);
+
+  // The restored generator must reproduce itself to offer an actual retained set.
+  const repeated = await ordinaryBuild();
+  expect(repeated.hashes).toEqual(restored.hashes);
+  expect(repeated.shaders).toEqual(restored.shaders);
+  expect(repeated.retainedCount).toBe(entries.length);
+  await replaceSource(page,original,edit);
+  await refuseTemporal(entries.length);
+  const fromRetained = await ordinaryBuild();
+  expect(fromRetained.offeredReads).toBe(entries.length);
+  expect(fromRetained.hashes).toEqual(edited.hashes);
+  expect(fromRetained.shaders).toEqual(edited.shaders);
 });

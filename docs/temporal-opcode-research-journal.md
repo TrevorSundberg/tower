@@ -209193,6 +209193,91 @@ evidence. The integration check rebuilt the branch's browser worker and
 regenerated its index with the frozen compiler project. The targeted desktop
 regression and transfer-budget unit test passed. Native sanitizers do not
 instrument this JavaScript worker change.
+
+#### Compiler object eligibility after the emitter review
+
+Assignment `27da7fb3-3b1d-4f98-853e-e36c5a228e5a` followed the
+distributed compiler manager's review of `47479604`. The source base was
+`40fb139c9c8c965fded412df010e71ba01c74a20`. The compiler-internals
+owner dc153592 traced the emitter at `a43e103c`. The native service
+still runs semantic resolution, lowering, optimization and object emission.
+It exposes no accepted revision and dynamic source-read producers that
+certify an emitted object. For example, the imported enum lookup in
+`sem_enum_operand` can change the LLVM argument while leaving every
+unit lookup list identical. The shorter diagnostic edit used here removes
+the LLVM call entirely.
+
+The browser worker restores the ordinary object eligibility predicate from
+the parent of `47479604`. Both an indexed download and a transferred
+object set pass through that predicate. An ordinary Build after editing
+the existing nested host emitter compiles every recipe unit. An explicit
+`wholeProgramTemporal` request to the Build worker returns an error before
+loading the recipe or starting unit work. The editor's compiler selector
+and the compiler-internals implementation remain with their respective
+owners.
+
+The input evidence archive SHA-256 was
+`c97c8c9155bd3e074aea4e2e8628c10065509a995c48d82bcefb7e3f78c531b5`.
+The browser used its four unmodified HDR fragment source files and the
+`93fc665e` compiler project. The test fixture copies the generated
+`branch.tower` from the history_lut output-helper control. Its three
+imports come directly from that example. For the isolated comparison we
+verified the 212 deployed assets, bundled each build worker against the
+same release and regenerated each worker's index through
+`package-first-edit.mjs`. One fresh Chromium project per sample ran
+`browser.mjs LABEL URL WIDTH first` with warm filesystem pages. Both host
+timing locks covered each run on host 10, Ryzen 5 9600X, 6 cores and
+12 threads, Linux 6.8.0-151, Node 24.22.3, Playwright 1.65.1 and
+Chromium 159.0.8154.6.
+
+| Worker | Limit | Units compiled / reused | Build wall s | Chromium CPU s | Sampled peak PSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before | 1 | 1 / 24 | 6.35 | 13.66 | 2,329,711 |
+| Corrected | 1 | 25 / 0 | 42.51 | 51.74 | 2,006,908 |
+| Before | 4 | 1 / 24 | 6.37 | 13.60 | 2,346,474 |
+| Corrected | 4 | 25 / 0 | 15.43 | 57.92 | 3,130,452 |
+
+Wall time covers Build click through activation. CDP process CPU and
+summed PSS samples can miss short-lived children. The packet includes
+the unit intervals. Neither worker records compiler opcode counts or
+retained opcode history. The before measurements exercised the withdrawn
+ordinary object shortcut. Native ASan and TSan do not instrument the
+changed JavaScript worker or its browser test.
+
+In the corrected four-worker run, four unit intervals overlapped for
+9.098 s. There were zero index or object downloads. Each of the four
+ordinary Builds in the desktop regression dispatched all 25 unit entries
+and reported zero unit or IR hits. The last Build received all 25 ordinary
+lookup receipts from the self-reproduced clean compiler. Submitting the
+explicit temporal request before the shipped edit and before the retained
+edit returned the missing-dependency error with zero build phases. Both
+ordinary retries succeeded and the retained retry received the offered
+buffers back.
+
+The independent `oracle.mjs PRODUCER edited 4` and `restored 4` runs
+each compiled all objects, linked all three reactors and matched the previous
+packet down to object hashes and read lists. The unchanged Graph probe
+printed `4\n` on each Build. Edited LLVM and cross both diagnosed
+`first-edit checked emitter probe` in branch.tower at offset zero. Restore
+and repeat produced the complete 5,955-byte original shader, SHA-256
+`66512ef97091aee9fe3bfe96885a1301bc9aa152e6725c270dfd4cb1e98e51de`.
+All four sets of reactor hashes and shader responses matched their respective
+independent oracle. The existing desktop and mobile first-edit selections
+passed (two each), as did the transfer-budget test.
+Re-enabling the withdrawn eligibility rule in the shipped path alone
+made the test fail on its first Build, with 24 object hits. Re-enabling
+it in the retained path alone failed on the fourth Build with 24 hits.
+Both mutations kept the temporal refusal, and both produced the expected
+shader diagnostic.
+
+The first test observer's routed module was unavailable behind the
+isolation service worker. An observer loaded through a blob URL verified
+shader responses but could not resolve the Graph worker's relative URL.
+The passing regression loads the public host as an inline ES module and
+exercises the actual generation. The initial independent oracle launch
+stopped before compilation because this container lacks /usr/bin/time.
+The producer's existing GNU time executable measured the successful retries.
+
 ### Fast and LLVM checked opcode handoff on host 11
 
 Assignment `1f84c1c1-9628-41f1-b539-e869185fa215` from the Tower distributed

@@ -1,0 +1,54 @@
+import tower;
+import library.graphics.storage_image;
+import library.graphics.sampled_image;
+import library.graphics.fragment_color;
+import logc;
+import camera_frame;
+import output_channels;
+import library.graphics.uniform_block;
+
+var glyph_words: u32[13] = {31599,11415,29671,29647,23497,31183,31215,29257,31727,31695,31140,31716,31183};
+
+fn raw_requested(flags: u32): bool { return (flags & 268697600) != 0; }
+
+fn decimal_place(cell: u32): u32 {
+    if cell < 1 { return 10; }
+    return 1;
+}
+
+[uniform_binding(0, 30)]
+[storage_image_binding(1, 4)]
+[image_binding(0, 298)]
+[sampler_binding(0, 806)]
+export fn present(x: u32, y: u32, history: ReadOnlyRgba16Float2D*, volume: FilterableFloat3D*, state: FilteringSampler*, frame: CameraFrame*, color: FragmentColor*): void {
+    load_rgba16float_texel(history, x, y, color);
+    // Either raw-history flag (0x10040000) bypasses grading.
+    var flags = frame.info[3];
+    if raw_requested(flags) {
+        color.r = fminf(fmaxf(color.r, 0.0), 1.0);
+        color.g = fminf(fmaxf(color.g, 0.0), 1.0);
+        color.b = fminf(fmaxf(color.b, 0.0), 1.0);
+        color.a = 1.0;
+        return;
+    }
+    var u = coordinate(color.r, volume_extent(volume, 0));
+    var v = coordinate(color.g, volume_extent(volume, 1));
+    var w = coordinate(color.b, volume_extent(volume, 2));
+    sample_level_zero(volume, state, u, v, w, color);
+    // Small offscreen consumer. Three neighboring pixels select the bottom
+    // glyph row. The first uses the tens digit, the others the units digit.
+    if (flags & 65536) == 0 {
+        var fps = flags & 65535;
+        var place = decimal_place(x);
+        var digit = (fps / place) % 10;
+        var shift = (2 - (x % 3)) + y * 3;
+        if ((glyph_words[digit] >> shift) & 1) != 0 {
+            color.r = 0.85;
+            color.g = 1.0;
+            color.b = 0.65;
+        }
+    }
+    route_channels(color, x % 3, color.r);
+    color.a = 1.0;
+    return;
+}
