@@ -1,0 +1,18 @@
+import tower;
+import reduce as kernel;
+import library.target_artifact;
+import library.graphics.word_grid;
+import library.graphics.gpu;
+import selected_provider as provider;
+
+extern fn reduce_bytes(size: usize*): u8*;
+
+[compute_workgroup(TiledWordEdge, TiledWordEdge, 1)]
+[target_artifact(TargetArtifactKind.WordComputeShader, reduce_bytes)]
+fn selected_reduce(): decltype(kernel.reduce) { return kernel.reduce; }
+
+export fn create_module(device: provider.BrowserDevice*): GpuShader* {
+    var size: usize = 0;
+    var data = reduce_bytes(&size);
+    return provider.browser_device_module(device, {data: data, size: size});
+}

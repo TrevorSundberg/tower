@@ -117,3 +117,48 @@ The original v1 seed yields
 `84d908ea60d2baf07e14481e2a7470ac9d07fc2ea41b66d32d7ea1db86c1c9b8`.
 Full Draw fixture equivalence remains open. Prior Intel D3D12 and NVIDIA
 driver-module receipts belong to Draw. [Pinned water-mip journal](https://github.com/TrevorSundberg/tower/blob/1b6c4f4d77/docs/temporal-opcode-research-journal.md#water-mip-reduction-order)
+
+## Resident WebGPU application
+
+`browser.tower` selects `kernel.reduce` with the same two attributes as the
+Vulkan application. The provider catalog selects WebGPU for wasm32 WebIDL.
+The compiler reads the workgroup from the checked selector and embeds the
+WGSL in the Wasm data. At execution, `create_module(device)` borrows the
+accessor's byte range and calls the selected provider on the caller's device.
+The browser checks the range against guest memory before decoding it.
+
+Use a compiler built at or after the WebGPU selector change, or extract the
+[qualified Linux x64 development kit](../../../../distributions/tower-array-mip-webgpu-5c166149-linux-x64.tar.gz)
+(SHA-256 `3e052d052ad7939990500dd2fd3d1ff8ce5451c089afc304fa1b167700029ca7`).
+Set `TOWERC` to the absolute path of its `linux-x64/towerc`. From the checkout
+root, use GNU Make and the resources in this source tree.
+
+```bash
+f="$PWD/scaffolding/examples/shader_compute/array_mip"
+mkdir -p build/mip_webgpu
+make -C build/mip_webgpu -f "$f/Makefile" TARGET=wasm32-unknown-unknown
+```
+
+To repeat the device qualification, extract the sealed a7c95aa1 archive
+(`2ecbafa53e9dbc5ab4c9453ad9c4902ecb130408fe5d4151aff56466fd2572fe`)
+and verify its `SHA256SUMS`. Set `ref` to the extracted root. The
+assignment's verified member directory also supplies the required files.
+Install the locked Playground Playwright dependencies and use a Chromium
+build with physical WebGPU support. Host 9 used Playwright's Chromium
+headless shell with the system NVIDIA ICD.
+
+```bash
+bash "$f/check_browser.sh" "$ref" "$PWD/build/mip_webgpu/qualification"
+```
+
+The script builds stock, changes the quarter in the imported function to an
+eighth, rejects colliding bindings, then restores stock. A rejected build
+must preserve the previous Wasm and depfile. Each successful run uses the
+ordinary browser GPU import on a borrowed device. The observer compares the
+descriptor text at `GPUDevice.createShaderModule` with the guest span, the
+Wasm file and the sealed shader. The fixture maps every level after queue
+completion, writes a tightly packed chain per input, and compares it with
+the corresponding CPU file. Each `device.json` records the adapter, driver,
+source range, level and fifth-layer hashes, and count of checked copy-padding
+bytes. Padding starts at 0xa5. Texture stores address only layers 0–3 of
+destination mips. Mip zero is uploaded and the fifth layer remains guarded.
