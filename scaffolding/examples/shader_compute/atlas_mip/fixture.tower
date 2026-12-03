@@ -1,4 +1,5 @@
 import tower;
+import library.float_bits as ieee;
 
 var Layers: u32 = 3;
 var Channels: u32 = 4;
@@ -14,6 +15,19 @@ fn height(image: u32, mip: u32): u32 { return image < Planes ? SourceHeight >> m
 fn words(image: u32, mip: u32): usize { return convert(usize, width(image, mip) * height(image, mip) * Layers * Channels); }
 fn output_words(): usize { return words(Planes, 0) + words(Planes + 1, 0); }
 fn input_words(): usize { return convert(usize, Planes) * (words(0, 0) + words(0, 1)) + output_words(); }
+
+// Pack an RGBA16F fixture component with the shared round-to-nearest-even rules.
+fn half(value: f32): u16 {
+    var layout: ieee.FloatLayout = {fraction: 10, bias: 15, sign: 32768, infinity: 31744};
+    var parts = ieee.float_unpack(convert(u64, bits(u32, value)), ieee.float_layout(ieee.Float32Width));
+    if parts.category == ieee.FloatClass.NaN { return convert(u16, ieee.float_nan(layout)); }
+    if parts.category == ieee.FloatClass.Infinity {
+        return convert(u16, ieee.float_signed(layout.infinity, parts.negative, layout));
+    }
+    var shift = ieee.Float32Fraction - layout.fraction - ieee.FloatGuardBits;
+    var fraction = ieee.float_shift_jam(parts.significand, shift);
+    return convert(u16, ieee.float_pack(parts.negative, parts.exponent, fraction, layout));
+}
 
 struct Case { layer: u32; enabled: u32; mip: u32; }
 fn variant(i: i32): Case {

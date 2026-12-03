@@ -41,6 +41,12 @@ On physical RTX 4060 Ti, driver 620.73.04, native Vulkan and Chromium 159.0.8154
 
 The first two footprints in each selected layer reproduce Draw's weighted and zero-weight controls. Vulkan writes `4600 0000 0000 3600` then `4680 0000 0000 0000` on direct, and `4000 0000 0000 3800` then `4400 0000 0000 3900` on ambient. Disabled and guard texels retain `3c00 4000 4200 4400`. The browser matched the same complete bytes.
 
+## Signed ambient alpha
+
+Draw's first enabled WebGPU prewarm at `7793c395` supplied a signed sample at mip 3, pixel (11, 18). Its four ambient alpha values in TL, TR, BL, BR order are −1.099609375, −1.0751953125, −2.57421875 and −2.0859375. The matching direct weights are 0.0625, 0.5, 0.625 and 0.875. The weighted sum is −4.0404052734375 and the weights sum to 2.0625. The shared Tower reduction gives ambient alpha −1.958984375, binary32 `bffac000` and binary16 `bfd6`. Direct output alpha is 0.515625.
+
+Draw reported stored binary16 `bfd5` (−1.9580078125) on all four stock RTX 5070 Ti routes with driver 595.91.07. The difference at this pixel is exactly 1/1024. Draw retains the full chains for application scoring. The [CPU regression](reduction_test.tower) calls the same `reduce_taps` that both shader entries import. Run it with `bootstrap/linux-x64/towerc --test scaffolding/examples/shader_compute/atlas_mip/reduction_test.tower --foundation scaffolding/foundation.tower --test-details`.
+
 The [Linux x64 SDK](../../../../distributions/tower-atlas-mip-8f16abe5-linux-x64.tar.gz)
 pins compiler source `8f16abe557c8da3f16dd14fac8ba249ccf21d192`. The archive
 SHA-256 is `2bafc70bcbcd12c4038d047d4dfc4740197d464f07ee0447b0b989ab2165dc38`.

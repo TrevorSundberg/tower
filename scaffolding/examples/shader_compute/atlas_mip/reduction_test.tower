@@ -1,0 +1,32 @@
+import tower;
+import library.float_vectors;
+import library.testing;
+import fixture;
+import reduction;
+
+// Draw 7793c395, first enabled prewarm, mip 3, pixel (11, 18).
+test() {
+    var coverage: f32[4] = {0.0625, 0.5, 0.625, 0.875};
+    var alpha: f32[4] = {-1.099609375, -1.0751953125, -2.57421875, -2.0859375};
+    var direct: f32_4[4] = default;
+    var ambient: f32_4[4] = default;
+    for (var i: usize = 0; i < sizeof(decltype(alpha)) / sizeof(f32); i++) {
+        direct[i].a = coverage[i];
+        ambient[i].a = alpha[i];
+    }
+    var direct_out: f32_4;
+    var ambient_out: f32_4;
+    reduce_taps(&direct[0], &direct[1], &direct[2], &direct[3],
+        &ambient[0], &ambient[1], &ambient[2], &ambient[3], &direct_out, &ambient_out);
+    assert(direct_out.a == 0.515625);
+    assert(ambient_out.a == -1.958984375);
+    var cpu_half: u16 = 49110; // bfd6
+    assert(half(ambient_out.a) == cpu_half);
+}
+
+test() {
+    assert(half(-0.0) == 32768);
+    assert(half(-1.00048828125) == 48128); // Tie rounds to -1 (bc00).
+    assert(half(-1.00146484375) == 48130); // Tie rounds to bc02.
+    assert(half(-0.000000059604644775390625) == 32769); // Smallest negative subnormal.
+}

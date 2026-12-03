@@ -15,14 +15,6 @@ fn write_file(path: u8*, data: void*, size: usize): bool {
     return fclose(file) == 0 && count == size;
 }
 
-// The bounded samples and expected results are nonnegative normal binary16
-// values or zero. Round ties to even when dropping the low 13 significand bits.
-fn half(value: f32): u16 {
-    if value == 0.0 { return 0; }
-    var word = bits(u32, value);
-    return convert(u16, ((word - 939524096 + 4095 + ((word >> 13) & 1)) >> 13));
-}
-
 fn sample(plane: u32, x: u32, y: u32, z: u32, mip: u32, channel: u32): f32 {
     // Two adjacent footprints reproduce Draw's weighted and zero-weight probes.
     if x < 4 && y < 2 {

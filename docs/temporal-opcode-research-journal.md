@@ -205503,6 +205503,11 @@ Node 24.22.3 were:
 This experiment checks the test transport. It makes no rendering timing
 claim. A successful first request served the exact script in one GET.
 
+**Signed ambient alpha follow-up.** Draw receipt `e033c872-469a-4a48-9fc8-ae2a0617f308` supplies the four signed alpha taps and direct weights for mip 3 at (11, 18) in prewarm `7793c395`. Draw reports `bfd5` across its four stock RTX 5070 Ti / 595.91.07 routes. Rendering independently replayed the [shared reduction](../scaffolding/examples/shader_compute/atlas_mip/reduction.tower) on CPU. The ordered binary32 value −1.958984375 is exactly representable as binary16 `bfd6`; the observed stock word is one binary16 step closer to zero. The reason for the difference remains open.
+
+The old fixture encoder was scoped to nonnegative normal values and zero. Running the old encoder on the signed CPU result in Graph stopped at the checked conversion to u16. The fixture now uses Tower's shared floating-point unpack, round and pack operations. Both Graph and Fast returned binary32 bits 3220881408 and half word 49110. The [two Tower tests and replay command](../scaffolding/examples/shader_compute/atlas_mip/README.md#signed-ambient-alpha) cover the actual signed reduction, negative zero, negative ties and a subnormal. On Linux x86-64, before and after native builds of `oracle.tower` with the checked-in bootstrap and Clang 19 produced byte-identical `upload.bin`, `state.bin` and `expected.bin` for every `ATLAS_CASE=0..3` with `ATLAS_EDIT` unset and set. The shader sources, original module hashes and sealed device evidence retain their earlier qualification. Device and performance measurements for the new pixel remain with Draw.
+
+
 ### Whole-program temporal execution for ordinary stdin programs
 
 The owner replaced the Temporal Base64 entry with a top-level ROT13 loop that
