@@ -1,0 +1,19 @@
+import tower;
+import library.graphics.gpu;
+import library.graphics.word_grid;
+import library.graphics.vulkan.gpu_commands as vulkan;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.counted_record;
+
+fn tile_count(extent: u32): u32 {
+    return extent / TiledWordEdge + (extent % TiledWordEdge == 0 ? 0 : 1);
+}
+
+// Record outside a render pass. Set zero holds the previous and next mip views.
+fn record_level(pass: GpuComputePass*, pipeline: VkPipelineHandle*, layout: VkPipelineLayoutHandle*,
+    set: VkDescriptorSetHandle*, width: u32, height: u32, layers: u32): void {
+    var cmd = vulkan.vk_compute_command_buffer(pass);
+    vkCmdBindPipeline(cmd, VkComputeBindPoint, pipeline);
+    vkCmdBindDescriptorSets(cmd, VkComputeBindPoint, layout, 0, 1, &set, 0, null);
+    vulkan.gpu_dispatch(pass, tile_count(width), tile_count(height), layers);
+}

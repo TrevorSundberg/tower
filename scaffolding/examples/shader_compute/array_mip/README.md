@@ -59,6 +59,25 @@ and installs the bytes in the ELF's aligned, read-only `.tower.spirv` section.
 The application passes that span to Vulkan on its live device. It destroys
 the module after fence completion and before device teardown.
 
+To record a single reduction, import `vulkan_level` and
+`library.graphics.vulkan.gpu_commands as vulkan`. Call this outside a render
+pass on an already recording, compute-capable command buffer.
+
+```tower
+record_level(vulkan.vk_gpu_compute_pass(cmd), pipeline, layout, set,
+    destination_width, destination_height, layer_count);
+```
+
+Supply the pipeline built from the selected 8×8×1 module and its compatible
+layout. Set zero binds the sampled source and storage destination views
+described above, both in GENERAL. The call binds the pipeline and set,
+then dispatches the destination extent rounded up to tiles, with one Z
+group per layer. These bindings become current on the borrowed command
+buffer. The caller orders upload, transitions and writes between levels,
+records any subsequent copies, ends and submits the buffer, waits for
+completion and retires the resources. The ordinary application records
+its entire chain and readback in one primary and submits it once.
+
 With the compiler and SDK environment below, build the Vulkan application with GNU Make.
 
 ```bash

@@ -3,6 +3,7 @@
 set -euo pipefail
 export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
 export VK_LAYER_VALIDATE_SYNC=1
+export VK_LAYER_ENABLES=${VK_LAYER_ENABLES:+$VK_LAYER_ENABLES,}VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
 for variant in 0 1 2; do
     mkdir -p "$variant"
     (

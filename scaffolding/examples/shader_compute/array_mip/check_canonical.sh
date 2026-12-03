@@ -7,7 +7,7 @@ sources=$(realpath "$here/../../..")
 packet=$sources/../docs/evidence/packed_vector_copies_d570a57e.tar.gz
 mkdir "$out"
 mkdir "$out/src" "$out/build"
-cp "$here"/{fixture,vulkan}.tower "$out/src/"
+cp "$here"/{fixture,vulkan,vulkan_level}.tower "$out/src/"
 tar -xOf "$packet" ./retained/reduce.tower > "$out/original.tower"
 tar -xOf "$packet" ./retained/after.spv > "$out/reference.spv"
 tar -xOf "$packet" ./mip/stock/reduce.spv.manifest | sed '/^sha256=/d' > "$out/reference.layout"

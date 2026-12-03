@@ -202549,6 +202549,34 @@ and retained-session entry before pushing. The prepublication Jenkins API
 read returned HTTP 401. The source push, Jenkins status and live receipt
 are recorded separately in the assignment packet.
 
+### Caller-owned Vulkan array mip reduction on host 11
+
+Tower rendering assignment `23dd79fc-d49e-4bf3-a599-e8308a780b83`
+started from `89a46d34` and fast-forwarded to `d673de77`. The native
+application and its checked shader were unchanged across that interval.
+The public bootstrap built the development compiler with Debian LLVM 19.
+Before editing, the ordinary application selected physical device 0,
+RTX 4060 Ti, NVIDIA 620.73.04. Its single fence signaled and the entire
+128×128 stock chain matched the published SHA-256 `9fd33fff…c29e64`.
+The manifests in the 9168bfd6 Vulkan and fd1e3a70 WebIDL fixture packets
+verified 170 and 79 files respectively. The indexed-frame recorder already
+borrows a recording primary through the native compute pass adapter.
+The proposed mip entry takes the destination dimensions and layer count,
+binds the caller's pipeline and group zero, and records one tiled dispatch.
+
+The implemented Tower entry and the ordinary application use
+`vk_gpu_compute_pass` and the native `gpu_dispatch`. The caller retains
+its original barriers and owners. In a control, a second recording primary
+took all reduction commands while only the upload and copy primary reached
+the queue. On the RTX 4060 Ti every byte matched the upload in that control.
+On the ordinary path all six canonical quarter/eighth chains matched the
+pinned CPU and fenced device results, including mip zero and the fifth layer.
+Breaking the caller's between-level barrier in a private copy exposed that
+the Debian validation layer needs the explicit synchronization feature in
+`VK_LAYER_ENABLES`. With that feature it reported read-after-write on the
+next dispatch. Both native check scripts now enable it. The packet entry
+below records instrumentation, costs and exact inputs.
+
 ### Source-imported history LUT vertex on host 11
 
 Rendering assignment `8bf6f6b8-a26e-41e8-9935-d00f756018bd` starts
