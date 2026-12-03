@@ -210717,6 +210717,23 @@ earlier demos at review time. Its SHA-256,
 `85894a9192d7678060c7ba5e1aed89eb749c615e0ab993d197e95c65ebb970a3`,
 matched the served deployment manifest for #327.
 
+The manager verified all 23 files in the [focused canvas capture](evidence/c31a689d-c1d6-4b3d-b536-21ec5c99aad8-focused-pong.tar.gz)
+at `9c2412c35` (archive SHA-256 `940304c4783d337d9a15f46a1484ced78d7dcf7ce9008b57c9e8013def39ba66`).
+On the RTX 4070 Ti the focused window received W, ArrowDown and pointer
+movement. Blur released the held key. The two PNGs taken before and after
+delivery of a late GPU completion matched byte for byte after Stop. The
+same comparison passed when a replacement game owned the canvas.
+
+Jenkins #367 tested `2095ed183b0200cf79f06317d281b8d0c73f0313`, which
+contains both Pong and split Mandelbrot. The Wasm bootstrap comparison
+passed in 52 seconds. Site packaging then failed with 25 first-edit
+compiler objects totaling 4,218,175 bytes, 23,871 above the 4,194,304-byte
+limit. Jenkins archived zero artifacts. Rendering sent the console result
+to the compiler manager in receipt `aabddcdc-d9be-4bfe-a8f9-2f8f135a2d0c`.
+The manager also replayed the Mandelbrot CPU kernel and pane layout tests
+with the same serial bootstrap invocation as the Pong tests. One kernel
+and two layout tests passed.
+
 ### Standalone fixed-point Jenkins check and native execution profiles
 
 Jenkins' Linux language check now runs the native part of the standalone
