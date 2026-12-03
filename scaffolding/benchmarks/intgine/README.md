@@ -1,9 +1,13 @@
 # Intgine comparison fixtures
 
-The first acceptance gate is matching outputs from real Burst and optimized
-Tower on the same frozen inputs. Record the editor, resolved package lock,
-Tower executable hash and host at each run. Keep correctness and timing
-receipts separate. [Packet codec](packet_codec/README.md)
+The [standalone .NET and pure Tower comparison](standalone/README.md) runs
+fixed-point spring simulation, raw-state checks and native library interop.
+It has no Unity package dependencies.
+
+The [first live Unity/Tower ECS pair](entity_iteration/README.md) records
+the pinned Editor, package lock, Windows checksums and native samples.
+Other reference fixtures cover the [packet codec](packet_codec/README.md)
+and [prefab hierarchy](prefab/README.md).
 
 ## Public workload sources
 

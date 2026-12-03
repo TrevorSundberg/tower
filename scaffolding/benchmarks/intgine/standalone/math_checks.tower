@@ -1,0 +1,29 @@
+import tower;
+import fixed_math;
+
+fn pair(left: i64, right: i64): void {
+    var a: fixed64 = {raw: left};
+    var b: fixed64 = {raw: right};
+    var c = wrap32(left);
+    var d = wrap32(right);
+    print(mul64(a, b).raw);
+    if b.raw != 0 { print(div64(a, b).raw); }
+    print(mul32(c, d).raw);
+    if d.raw != 0 { print(div32(c, d).raw); }
+}
+fn next_word(seed: u64*): i64 {
+    *seed = *seed * 6364136223846793005 + 1442695040888963407;
+    return bits(i64, *seed);
+}
+var edges: i64[15] = {-9223372036854775808, -9223372036854775807, -8589934593,
+    -4294967296, -65537, -1, 0, 1, 65535, 65536, 4294967295, 4294967296, 4294967297,
+    9223372036854775806, 9223372036854775807};
+var count = sizeof(decltype(edges)) / sizeof(i64);
+for (var i: usize = 0; i < count; i++) {
+    for (var j: usize = 0; j < count; j++) { pair(edges[i], edges[j]); }
+}
+var seed: u64 = 42;
+for (var i: usize = 0; i < 1024; i++) {
+    var left = next_word(&seed);
+    pair(left, next_word(&seed));
+}

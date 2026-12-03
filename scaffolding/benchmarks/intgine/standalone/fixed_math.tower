@@ -1,0 +1,72 @@
+import tower;
+
+// Comparison profile: two's complement Q16.16 and Q32.32. Round toward zero
+// after the full-precision operation, then retain the low storage-width bits.
+struct fixed32 { raw: i32; }
+struct fixed64 { raw: i64; }
+struct fixed64_3 { x: fixed64; y: fixed64; z: fixed64; }
+
+var Fixed32Unit: i64 = 65536;
+var Fixed64Unit: i64 = 4294967296;
+var WordMask: u64 = 4294967295;
+
+fn wrap32(raw: i64): fixed32 {
+    return {raw: bits(i32, convert(u32, bits(u64, raw) & WordMask))};
+}
+fn mul32(a: fixed32, b: fixed32): fixed32 {
+    return wrap32(convert(i64, a.raw) * convert(i64, b.raw) / Fixed32Unit);
+}
+fn div32(a: fixed32, b: fixed32): fixed32 {
+    if b.raw == 0 { trap("Fixed-point division by zero", 0); }
+    return wrap32(convert(i64, a.raw) * Fixed32Unit / convert(i64, b.raw));
+}
+fn widen32(a: fixed32): fixed64 { return {raw: convert(i64, a.raw) * Fixed32Unit}; }
+
+fn magnitude(raw: i64): u64 {
+    var word = bits(u64, raw);
+    return raw < 0 ? -word : word;
+}
+fn signed64(raw: u64, negative: bool): fixed64 {
+    return {raw: bits(i64, negative ? -raw : raw)};
+}
+fn mul64(a: fixed64, b: fixed64): fixed64 {
+    var left = magnitude(a.raw);
+    var right = magnitude(b.raw);
+    var lo = left & WordMask;
+    var hi = left >> 32;
+    var other_lo = right & WordMask;
+    var other_hi = right >> 32;
+    // Bits 32..95 of the unsigned 128-bit product.
+    var raw = (lo * other_lo >> 32) + hi * other_lo + lo * other_hi + ((hi * other_hi) << 32);
+    return signed64(raw, (a.raw < 0) != (b.raw < 0));
+}
+fn div64(a: fixed64, b: fixed64): fixed64 {
+    if b.raw == 0 { trap("Fixed-point division by zero", 0); }
+    var numerator = magnitude(a.raw);
+    var divisor = magnitude(b.raw);
+    var negative = (a.raw < 0) != (b.raw < 0);
+    if numerator <= WordMask { return signed64((numerator << 32) / divisor, negative); }
+    var quotient = numerator / divisor;
+    var remainder = numerator % divisor;
+    for (var bit: u32 = 0; bit < 32; bit++) {
+        remainder <<= 1; // Before doubling, remainder < divisor <= 2^63.
+        quotient <<= 1;
+        if remainder >= divisor { remainder -= divisor; quotient += 1; }
+    }
+    return signed64(quotient, negative);
+}
+fn add3(a: fixed64_3, b: fixed64_3): fixed64_3 {
+    var x: fixed64 = {raw: a.x.raw + b.x.raw};
+    var y: fixed64 = {raw: a.y.raw + b.y.raw};
+    var z: fixed64 = {raw: a.z.raw + b.z.raw};
+    return {x: x, y: y, z: z};
+}
+fn sub3(a: fixed64_3, b: fixed64_3): fixed64_3 {
+    var x: fixed64 = {raw: a.x.raw - b.x.raw};
+    var y: fixed64 = {raw: a.y.raw - b.y.raw};
+    var z: fixed64 = {raw: a.z.raw - b.z.raw};
+    return {x: x, y: y, z: z};
+}
+fn scale3(a: fixed64_3, factor: fixed64): fixed64_3 {
+    return {x: mul64(a.x, factor), y: mul64(a.y, factor), z: mul64(a.z, factor)};
+}

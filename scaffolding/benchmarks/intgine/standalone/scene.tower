@@ -1,0 +1,52 @@
+import tower;
+import fixed_math;
+
+struct Body { position: fixed64_3; velocity: fixed64_3; }
+var IslandSize: usize = 16;
+var SpringRaw: i64 = 536870912; // 1/8
+var DragRaw: i64 = 268435456; // 1/16
+
+fn seeded_axis(seed: u32*): fixed64 {
+    *seed = *seed * 1664525 + 1013904223;
+    var sample = convert(i32, *seed >> 16) - 32768;
+    var value: fixed32 = {raw: sample * 16};
+    return widen32(value);
+}
+fn initialize(bodies: Body*, count: usize): void {
+    var seed: u32 = 42;
+    for (var i: usize = 0; i < count; i++) {
+        var pos: fixed64_3 = {x: seeded_axis(&seed), y: seeded_axis(&seed), z: seeded_axis(&seed)};
+        bodies[i] = {position: pos, ..default};
+    }
+}
+fn impulse_axis(value: i32): fixed64 {
+    var impulse: fixed32 = {raw: value * 1024};
+    return widen32(impulse);
+}
+fn clamp_speed(v: fixed64): fixed64 {
+    if v.raw > Fixed64Unit { return {raw: Fixed64Unit}; }
+    if v.raw < -Fixed64Unit { return {raw: -Fixed64Unit}; }
+    return v;
+}
+fn advance(bodies: Body*, count: usize, target: usize, dx: i32, dy: i32): void {
+    var spring: fixed64 = {raw: SpringRaw};
+    var drag: fixed64 = {raw: DragRaw};
+    var force: fixed64_3 = {x: impulse_axis(dx), y: impulse_axis(dy), z: impulse_axis(-dx - dy)};
+    bodies[target].velocity = add3(bodies[target].velocity, force);
+    for (var first: usize = 0; first < count; first += IslandSize) {
+        var end = first + IslandSize;
+        if end > count { end = count; }
+        for (var i = first; i < end; i++) {
+            var prev = i == first ? end - 1 : i - 1;
+            var next = i + 1 == end ? first : i + 1;
+            var pos = bodies[i].position;
+            var stretch = add3(sub3(bodies[prev].position, pos), sub3(bodies[next].position, pos));
+            var velocity = bodies[i].velocity;
+            var v = add3(velocity, sub3(scale3(stretch, spring), scale3(velocity, drag)));
+            bodies[i].velocity = {x: clamp_speed(v.x), y: clamp_speed(v.y), z: clamp_speed(v.z)};
+        }
+    }
+    for (var i: usize = 0; i < count; i++) {
+        bodies[i].position = add3(bodies[i].position, bodies[i].velocity);
+    }
+}

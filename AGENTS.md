@@ -414,3 +414,9 @@ compiler dependencies with that manager through the President.
   Report dispatched and reused occurrences, changed bytes, latency, optimized
   LLVM recording overhead, retained history and peak memory. Qualify only the
   behavior and entry points the evidence exercises.
+- The standalone C# host and pure Tower simulation are the current focus.
+  Keep fixed math, stress fixtures, prediction inputs, temporal corrections
+  and native library tests runnable without Unity packages or an Editor.
+  Preserve Unity measurements as reference evidence. Use a pinned Intgine
+  stress or rewind test for performance parity claims when read access is
+  available. Identify any independently authored workload and numeric profile.

@@ -1,0 +1,82 @@
+# Standalone fixed-point spring comparison
+
+The .NET 8 console project and the pure Tower executable consume the same
+stdin tick commands. The C# host can also load the Tower simulation as a
+native library and check its state against managed C# after every tick.
+Building and running the project requires no Unity installation, packages,
+assets or running services.
+
+This original workload exercises two-way nearest-neighbor spring forces,
+damping, per-axis speed limits and externally predicted impulses. Rings contain
+up to 16 bodies. Every tick reads the previous positions, updates velocities,
+then integrates positions. A command to one ring can leave later rings
+independent. Initialization and commands use distinct fixed integer seeds.
+The pinned private Intgine implementation and its original stress inputs are
+unavailable to this checkout. These fixtures characterize the arithmetic
+and workload defined here.
+
+## Numeric profile and ABI
+
+Signed `fixed32` uses Q16.16 and `fixed64` uses Q32.32. Multiply and divide
+round the full-precision result toward zero, then wrap at the destination
+width. Division by zero fails. Tower computes the middle 64 bits of a wide
+product using 32-bit limbs and divides by emitting the fractional quotient
+bits. The independent .NET implementation uses Int128. The scene uses three
+Q32.32 lanes for each position and velocity. Narrow impulses widen exactly.
+These names and formats are local to the comparison.
+
+The fixture ABI exports `intgine_fixture_v1_words`, `intgine_fixture_v1_init`
+and `intgine_fixture_v1_tick`. A caller supplies an aligned six-word span
+per body and owns it through the call. The managed host pins its buffer
+at each native call and checks a guard word at each end. A rejected size,
+target or impulse returns zero before writing the state.
+
+## Reproduction
+
+From the Tower root on Linux x64 with a .NET 8 SDK, LLVM/Clang 19, LLD 19
+and the documented native SDK, use a new directory for the outputs.
+
+```sh
+out="$PWD/build/standalone_fixed_checks"
+mkdir -p "$PWD/build"
+scaffolding/benchmarks/intgine/standalone/check.sh "$out"
+```
+
+The check builds Release C#, optimized Tower executables and a shared
+library. It compares 4,921 individual arithmetic results (225 edge pairs
+and 1,024 seeded pairs), including signed minima, overflowing quotients,
+mixed signs and sub-unit fractions. It compares the complete binary state
+with managed C# for 1 body over 7 ticks and 17 over 33. At 1,025 bodies and
+40 ticks the CLI emits one hash per tick and the managed/native interop check
+still compares all six lanes for every body at every tick.
+
+The three-byte header contains the body count (little-endian unsigned 16)
+and a mode byte (0 for a per-tick hash or 1 for all words plus the hash).
+Each tick is a four-byte record with a little-endian unsigned 16-bit target
+and two signed 8-bit impulse values. Z takes the negative sum. The output
+visits bodies in creation order and writes position XYZ then velocity XYZ as
+little-endian signed 64-bit raw values. The per-tick hash folds these words
+using xor and multiplication modulo 2^64. Truncated records and unknown
+targets fail.
+
+The check saves a prediction, a correction to tick 17, a deletion and an
+insertion, plus two first-tick impulses that converge at the speed limit.
+These are clean-state oracles for a retained temporal run. A repair result
+requires the actual backend dispatch and reuse records on the edited program.
+The `native-check` entry always runs forward.
+
+On one isolated worker, use the same tested native library and .NET assembly:
+
+```sh
+export LD_LIBRARY_PATH="$out${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+dotnet "$out/build/bin/Standalone/release/Standalone.dll" measure 4097 128 9 > "$out/samples.csv"
+```
+
+This measures 128 sequential tick calls per sample, alternates the two
+implementations, runs two warmups, then checks all final lanes after each
+pair. Input generation, initial state, output and comparison are outside
+the timer. Tower's interval includes one P/Invoke and pin per tick. CPU and
+working set are process measures, and peak working set is cumulative within
+the shared process. Allocations count the managed calling thread. Record
+SDK/runtime versions, tiering settings, host load and affinity with the raw
+samples. The checksum runs alone establish no performance ranking.

@@ -1,0 +1,24 @@
+import tower;
+import scene;
+
+// Fixture ABI v1. The caller owns six contiguous signed 64-bit words per
+// body: position XYZ followed by velocity XYZ. Storage is borrowed for a call.
+export fn intgine_fixture_v1_words(count: u32): usize {
+    if count == 0 || count > 65535 || sizeof(Body) != 6 * sizeof(i64) { return 0; }
+    return convert(usize, count) * (sizeof(Body) / sizeof(i64));
+}
+fn valid_storage(storage: i64*, words: usize, count: u32): bool {
+    var needed = intgine_fixture_v1_words(count);
+    return needed != 0 && storage != null && bits(usize, storage) % alignof(Body) == 0 && words >= needed;
+}
+export fn intgine_fixture_v1_init(storage: i64*, words: usize, count: u32): i32 {
+    if !valid_storage(storage, words, count) { return 0; }
+    initialize(bits(Body*, storage), convert(usize, count));
+    return 1;
+}
+export fn intgine_fixture_v1_tick(storage: i64*, words: usize, count: u32, target: u32, dx: i32, dy: i32): i32 {
+    if !valid_storage(storage, words, count) || target >= count || dx < -128 || dx > 127
+        || dy < -128 || dy > 127 { return 0; }
+    advance(bits(Body*, storage), convert(usize, count), convert(usize, target), dx, dy);
+    return 1;
+}

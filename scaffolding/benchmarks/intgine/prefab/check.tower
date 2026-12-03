@@ -1,0 +1,145 @@
+import tower;
+import ...library.entities;
+import ...library.entity_types;
+import ...host.memory;
+import ...host.work_portable;
+
+// Peers are borrowed. The caller owns every member and the external target
+// until validation and all component reads have finished.
+struct Part { x: i32; peer: Entity*; enabled: bool; }
+struct Group { members: Entity*[4]; }
+
+fn require(ok: bool): void {
+    if !ok { trap("Prefab membership, payload or ownership mismatch", 1); }
+}
+
+export fn tower_entity_finalize(kind: usize, component: EntityComponent*, bytes: u8*): void {
+    trap("Unexpected lifecycle on plain prefab data", convert(u32, kind));
+}
+
+fn payload(node: Entity*, kind: Entity*): Part* {
+    var component = entity_component_get(node, kind);
+    require(component != null);
+    return bits(Part*, entity_component_data(component));
+}
+
+var MemberCount: usize = sizeof(Group) / sizeof(Entity*);
+
+fn new_group(store: EntityStore*, kind: Entity*): Group {
+    var group: Group = default;
+    for (var i: usize = 0; i < MemberCount; i++) {
+        var node = entity_create(store);
+        require(node != null && entity_component_add(node, kind) != null);
+        group.members[i] = node;
+    }
+    return group;
+}
+
+fn map_member(source: Group*, clone: Group*, original: Entity*): Entity* {
+    for (var i: usize = 0; i < MemberCount; i++) {
+        if source.members[i] == original { return clone.members[i]; }
+    }
+    return original;
+}
+
+fn clone_group(store: EntityStore*, kind: Entity*, source: Group*): Group {
+    var clone = new_group(store, kind);
+    for (var i: usize = 0; i < MemberCount; i++) {
+        var node = source.members[i];
+        var copy = clone.members[i];
+        var parent = entity_parent(node);
+        if parent != null {
+            require(entity_attach(copy, map_member(source, &clone, parent), null));
+        }
+        var data = *payload(node, kind);
+        data.peer = map_member(source, &clone, data.peer);
+        *payload(copy, kind) = data;
+    }
+    return clone;
+}
+
+fn dispose_group(group: Group*): void {
+    for (var i: usize = 0; i < MemberCount; i++) { entity_release(group.members[i]); }
+}
+
+fn check_batch(count: usize): void {
+    var store = entity_store_create();
+    require(store != null);
+    var kind = entity_create(store);
+    var marker = entity_create(store);
+    var outside = entity_create(store);
+    require(kind != null && marker != null && outside != null);
+    require(entity_register(kind, sizeof(Part), alignof(Part), 0)
+        && entity_register(marker, sizeof(u8), alignof(u8), 0));
+    var source = new_group(store, kind);
+    var root = source.members[0];
+    var left = source.members[1];
+    var right = source.members[2];
+    var leaf = source.members[3];
+    require(entity_attach(left, root, null) && entity_attach(right, root, null)
+        && entity_attach(leaf, left, null));
+    *payload(root, kind) = {x: 10, peer: leaf, enabled: true};
+    *payload(left, kind) = {x: 2, peer: outside, enabled: true};
+    *payload(right, kind) = {x: -3, peer: leaf, enabled: false};
+    *payload(leaf, kind) = {x: -5, peer: root, enabled: true};
+
+    var groups = alloc(Group, count);
+    require(count == 0 || groups != null);
+    for (var i: usize = 0; i < count; i++) {
+        groups[i] = clone_group(store, kind, &source);
+        var members = &groups[i].members[0];
+        require(entity_parent(members[1]) == members[0] && entity_parent(members[2]) == members[0]
+            && entity_parent(members[3]) == members[1] && entity_child_count(members[0]) == 2);
+        require(payload(members[0], kind).peer == members[3] && payload(members[1], kind).peer == outside
+            && payload(members[2], kind).peer == members[3] && payload(members[3], kind).peer == members[0]);
+        var left_data = payload(members[1], kind);
+        require(entity_component_add(members[1], marker) != null);
+        require(left_data == payload(members[1], kind) && left_data.enabled);
+        left_data.enabled = false;
+        require(!payload(members[2], kind).enabled);
+        payload(members[2], kind).enabled = true;
+        payload(members[0], kind).x += convert(i32, i);
+    }
+    require(entity_query_count(marker) == count);
+    require(payload(root, kind).x == 10 && payload(left, kind).enabled && !payload(right, kind).enabled);
+    dispose_group(&source);
+    require(entity_query_count(kind) == count * MemberCount);
+
+    var checksum: i64 = 0;
+    var active: usize = 0;
+    for (var i: usize = 0; i < entity_query_count(kind); i++) {
+        var part = entity_query_at(kind, i);
+        var data = bits(Part*, entity_component_data(part));
+        if data.enabled {
+            var world_x = data.x;
+            var parent = entity_parent(entity_component_owner(part));
+            while parent != null {
+                world_x += payload(parent, kind).x;
+                parent = entity_parent(parent);
+            }
+            checksum += convert(i64, world_x);
+            active++;
+        }
+    }
+    var n = convert(i64, count);
+    require(active == count * 3 && checksum == 24 * n + 3 * (n * (n - 1) / 2));
+    for (var i: usize = 0; i < count; i++) {
+        var child = groups[i].members[1];
+        require(entity_component_remove(child, marker) && entity_component_get(child, marker) == null
+            && payload(child, kind).peer == outside);
+        dispose_group(&groups[i]);
+    }
+    free(groups);
+    require(entity_query_count(kind) == 0 && entity_query_count(marker) == 0);
+    entity_release(outside);
+    entity_release(marker);
+    entity_release(kind);
+    require(entity_store_count(store) == 0 && entity_store_component_count(store) == 0
+        && entity_store_dispose(store));
+    print(checksum);
+}
+
+check_batch(0);
+check_batch(1);
+check_batch(17);
+check_batch(1025);

@@ -210110,3 +210110,46 @@ with launch and worker bundling. Wall time was 3.82/3.53 s before and
 after. GNU time reported peak RSS of 373,064/373,316 KiB before and
 351,056/353,248 KiB after. The change extends browser checks and ABI
 documentation. Production code and native instrumentation have no delta.
+### Intgine standalone fixed-point comparison and first live ECS pair
+
+The owner prioritized a standalone C# host and pure Tower simulation.
+Unity remains an external comparison. The President confirmed licensed Editor
+6000.6.8f1 (237b6593792b) with receipt
+`6d33e48a-1090-52fa-aa57-84ca0bda114e`, no Tachyon Tactics read grant,
+and an upcoming dedicated-manager handover. The scoped policy was published
+first at `504029c3a9f00c7b362a9fe0d1b2a89985dfa54e`.
+
+Windows assignment `15482786-64c3-414c-88d4-01bab8431f13` published the
+[first live ECS pair](../scaffolding/benchmarks/intgine/entity_iteration/README.md)
+at `82084d9f334c4d635c9642883ffb4bf35fcd4e5d`. Its publication check
+matched 135 samples over 0, 1, 17, 1025 and 65537 entities. The checksums were
+0, -193, 21790, 9167285 and 34423429379. At the largest size, on an Intel
+Core Ultra 9 285K, the 32-tick medians were 8.594 ms for serial Tower, 6.527
+ms for the Unity single job and 1.647 ms with four Unity workers configured.
+The timed boundaries include different dispatch costs. Actual parallel overlap
+was unmeasured. Jenkins #354 checked that revision and failed on the Wasm
+interpreter bootstrap symbol `__table_base`, as did #349–#352. The compiler
+manager owns that dependency. Direct peer reporting to the President from
+this registration returned HTTP 403 (managers are not linked).
+
+The standalone public fixture uses Q16.16 and Q32.32 as explicit test profiles.
+It imports no Unity code. On Debian 13 x86-64, the checked-in Linux x64 Tower
+compiler, LLVM/Clang/LLD 19.1.7 and .NET SDK 8.0.408 / runtime 8.0.15 produced
+identical results for 4,921 multiply/divide values and for per-tick state.
+SDK setup verified Microsoft's Linux archive SHA-512. The SDK initially failed
+at ICU startup on the control host. Setting DOTNET_SYSTEM_GLOBALIZATION_INVARIANT
+to 1 allowed this invariant-format fixture to build. The Tower library initially
+rejected aggregate global initializers. Scalar constants with local typed
+values work through both the executable and the library entry.
+
+The C# native-check entry validated each raw state against its managed oracle
+at initialization and after every tick. Checked seeded counts were 1, 17 and
+1025. The 17-body, 33-tick complete trace contained 27,192 bytes, SHA-256
+`2bab9f887859262a6cb7e8d5a49c6ecd44100a19515ddd890c52796c1b8f4c0c`.
+Fresh corrected, inserted, deleted and clamp-convergent runs also matched.
+[Reproduction and input contract](../scaffolding/benchmarks/intgine/standalone/README.md).
+These runs include no retained temporal dispatch or performance samples. The
+original private stress/rewind tests and their arithmetic contract remain
+unavailable. The previously prepared prefab reference is preserved separately.
+Its ordinary Tower check passed at both optimization settings and failed with
+the intended identity diagnostic when clone peer remapping was removed.
