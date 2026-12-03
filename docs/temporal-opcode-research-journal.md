@@ -210644,3 +210644,15 @@ conditional stdout effect and retained stderr attribution in the one-byte
 effect case. Fast rejected its control change. The retained scene history
 exercised the 64-byte input capacity. Occurrence-limit saturation, LLVM
 temporal execution and parallel overlap were outside the measured cases.
+
+
+## Standalone Intgine forward ticks on Windows WSL2
+
+Assignment abdf7d74-5c58-40ea-847e-557a4eea118f built the frozen public
+abdf7d745c58f0ea847e557a4eea118fb6cbb500 fixture with Linux .NET 8.0.408
+and LLVM 19. All frozen arithmetic and state checks passed. Both arms
+agreed on every final state at 1, 17, 4,097 and 16,385 bodies with 128
+ticks and two longer small-body batches. Tower had the lower median in
+each serial configuration, so no Tower optimization trial was needed.
+The focused evidence addition changes no compiler or guest source.
+See the [WSL run with raw CSV and artifact hashes](../scaffolding/benchmarks/intgine/standalone/evidence/abdf7d74_wsl/README.md).
