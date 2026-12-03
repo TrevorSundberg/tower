@@ -194743,6 +194743,53 @@ The focused smoke covered tool discovery, translation and reflection. The
 complete Linux producer and native Windows and Apple device checks retain
 their existing assignments. This repair does not change compiler code.
 
+### Windows tooling archive from the SPIRV-Cross repair at 22e9d6a4
+
+Assignment `4a579076-3e24-56c2-bf50-ceb08f0cef4a` tested
+`22e9d6a4b148d31f95d8d3633dcd7ceacff4e6d9` on Linux worker 4.
+Jenkins #255 stopped in the owned-path audit at byte 1552 of
+`examples/shader_compute/allocation/browser.tower`, before this producer.
+The later audit repair is recorded in the [Jenkins 255 entry](#jenkins-255-import-verdict-and-native-package-retention).
+
+The ordinary build used the checked-in bootstrap, Clang/LLVM 19.1.7 and
+one build lane on a Debian 12 Intel Core i7-11700KF. The compiler target took
+66.86 s and the driver-test target took 7.37 s. Both used CPUs 2 and 3
+under the host timing locks. The private Debian toolchain used PRoot 5.5
+to expose development headers and libraries at their system paths.
+The first producer attempt stopped at the C/C++ matrix. Clang++ could
+not find `linux/limits.h` while compiling `language_enums_raw.c` as C++98.
+With the Linux headers installed, all 448 comparisons passed. The second
+attempt stopped at the D3D12 indirect reference link prerequisite,
+`/usr/lib/x86_64-linux-gnu/libatomic.so.1`. The worker added Debian's
+`libatomic1` to the private toolchain.
+
+A third attempt resolved the library and stopped at Make's `cc` command.
+Restoring the usual Debian `cc` symlink to GCC 12 in the private toolchain
+passed the isolated reference link. All three setup failures and their
+timings are in the worker packet.
+
+The unmodified `bash playground/scripts/check-platform-handoffs.sh windows-tooling`
+then completed with an empty handoff directory and warm compiler tools in
+129.58 s wall, 81.44 s user, 15.89 s system, and 247,872 KiB peak process
+RSS. GNU time ran inside PRoot. Both SPIR-V fallback packages and the
+DXC archive passed their recipe checksums. Warm reentry completed in
+0.03 s with the same archive, sidecar and revision-marker inodes, sizes
+and modification times.
+
+The [Windows input archive](evidence/windows-tooling-inputs-22e9d6a4b148d31f95d8d3633dcd7ceacff4e6d9.tar.gz)
+is 626,092 bytes, SHA-256
+`f0f3ee2d5706125bc2aa297f5207369f2aaea639fa4c77f468f77791f17302e3`.
+An independent inventory captured 791 files at manifest close. Applying
+the 24 upload paths from `48c5ed7604a4e6212693cd710431cbe222a7f785`
+selected exactly the archive's 201 payloads. The two additional members
+were `source-revision` and `SHA256SUMS`. The outer checksum, embedded
+revision and all 202 inner digests verified after extraction. All 56 MSVC
+expectations had their named C source. All 16 indirect cases had their
+guest, object, packet and image. All 54 objects had the AMD64 COFF machine
+field. The Windows execution and report steps matched their pre-cutover
+text. This is a Linux producer receipt. MSVC execution and D3D12 WARP
+readback need a native Windows receipt.
+
 ### Platform producer preflight and the allocation provider in the import audit
 
 The President ran the unchanged `prepare_indirect.sh` from Tower `120a20e1` on the Jenkins executor after exposing the pinned SDK's SPIRV-Cross command. All 16 cases and their shader reflection passed in that replay. The President reported that `kinmen-cloud` commit `21487d7` provisions the CLI and jq for future executors. The recorded outcome of [Tower #253](https://kinmenkill.com/agents/jenkins/job/tower/253/console) remains exit 127.
