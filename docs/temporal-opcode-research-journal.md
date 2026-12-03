@@ -207108,3 +207108,52 @@ eight resizing-display receipts. The Jenkins Linux native lane now selects
 the Graph opcode CTest explicitly alongside its compiler-source consumer.
 The source receipt, Jenkins status observation, command logs, frozen fixtures,
 binaries, timing samples and sanitizer IR are kept in the assignment archive.
+
+### Win64 exact rational deadline qualification
+
+Rendering manager `2eb15084-1c7a-4d8e-ac8c-3b9653b274e8`, assignment
+`f53b4c10-b533-4adf-a0b7-83cdd88db639`. Built the exact source
+`7f6668b913dd09b27cd942624e8b1697050453e4` on the same interactive Windows
+station (session 1, Intel Core Ultra 9 285K) using the
+[Win32 README PowerShell block](../scaffolding/library/graphics/win32/README.md#build-and-run).
+The pinned bootstrap passed SHA256SUMS. The Vulkan fixture tree was unchanged
+from `c6f1a626776320fc5c7a16f42878676352586da2`. The CPU row fixture SHA-256
+was `18284e64a400afa23f2c8427d3cbdb5223a2a2d073e96960e6ee9d85d2ba763b`
+and the native executable SHA-256 was
+`8d85f313d5e2593d096cfe7b41967138e5e388df2116ded637e75a0b2195e484`.
+
+Three serial runs of `build/win32_frame/check.exe` exited 0 with empty stderr
+and 80 callbacks per mode. Host CPU load samples before repeats were 0% and 2%.
+The CPU oracle passed all three no-write controls. Each run completed an
+initial Vulkan readback and a separate readback during each timing mode.
+All reported a signaled fence, host-coherent mapping, four `11 22 33 ff`
+pixels, pitch 12, and intact `a5` padding and guards. The selected device was
+Intel(R) Graphics integrated hardware, `8086:7d67`, UUID
+`8680677d060000000002000000000000`, driver Intel 101.9175 (raw 1663959,
+ID 5), Vulkan API 4211047, queue family 0. The fixture passed its one-shot,
+duplicate suppression, cancellation, resume, input, 70 ms stall, and
+pending-request shutdown checks.
+
+| Mode | Mean callback lateness | Worst callback lateness | Active periods missed | Idle wall | Idle owner CPU |
+| --- | --- | --- | --- | --- | --- |
+| Corrected 60 Hz | 0.58–0.69 ms | 14.22 ms | 3–4 | 239–250 ms | 0 reported |
+| Earlier 60 Hz | 0.59–0.82 ms | 16.00 ms | 3 | 248–250 ms | 0 reported |
+| Corrected 30 Hz display fallback | 0.74–0.97 ms | 26.11 ms | 1 | 245–258 ms | 0 reported |
+| Earlier 30 Hz display fallback | 0.73–0.89 ms | 26.96 ms | 1 | 256–272 ms | 0 reported |
+
+Each run used 10 MHz QPC and a high-resolution waitable timer. The fixture
+independently checked every requested callback deadline and zero phase error
+over 60 intervals, compared with 20 excess ticks per second on the earlier
+source. The display mode used the 30 Hz display DC fallback after DWM returned
+`0x88980090`. Its compositor phase was unavailable. Wake lateness is measured
+at callback dispatch relative to the selected deadline and includes pump
+scheduling. The ranges overlap the earlier runs. GetThreadTimes resolved no
+idle owner CPU in either revision. No power draw or presentation, compositor
+phase, or scanout timing was measured. Synthetic input to verified offscreen
+completion took 17.19–17.91 ms at 60 Hz and 30.50–33.65 ms at fallback.
+
+`wsl -- bootstrap/linux-x64/towerc --test scaffolding/tests/frame_clock.tower --test-details`
+passed all three tests with expanded coverage. The 24-hour synthetic skip
+checks the tick immediately before and at frame 5,184,000. The 60000/1001
+test independently checks the ceiling deadline and inverse on both sides
+of all 60,000 frame boundaries (1,001 seconds at 1 GHz).

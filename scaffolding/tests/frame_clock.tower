@@ -13,6 +13,8 @@ test() {
     assert(frame_due(rate, tick - 1, &index) && index == 2);
     assert(frame_due(rate, tick, &index) && index == 3);
     assert(frame_deadline(rate, 5184000, &tick) && tick == 864000000000);
+    assert(frame_due(rate, tick - 1, &index) && index == 5183999);
+    assert(frame_due(rate, tick, &index) && index == 5184000);
     assert(frame_due(rate, tick + 1, &index) && index == 5184000);
 }
 
@@ -21,8 +23,8 @@ test() {
     assert(frame_cadence(1000000000, 60000, 1001, &rate));
     var tick: u64;
     var before: u64; var at: u64;
-    for (var i: u64 = 1; i <= 300; i++) {
-        assert(frame_deadline(rate, i, &tick));
+    for (var i: u64 = 1; i <= 60000; i++) {
+        assert(frame_deadline(rate, i, &tick) && tick == (i * 1001000000000 + 59999) / 60000);
         assert(frame_due(rate, tick - 1, &before) && before + 1 == i);
         assert(frame_due(rate, tick, &at) && at == i);
     }
