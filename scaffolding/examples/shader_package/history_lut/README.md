@@ -380,19 +380,38 @@ var blue = grade_channel(b, color.b, commands.tint[2], gain, strength, combined_
 sample_combined_volume_zero(volume, 6, red, green, blue, color);
 ```
 
-The standalone shader command above also accepts a project's attributed
-GPU export by passing its name to `--entry`. In an application use the
-static `[gpu_fragment(native_present.present)]` entry shown below.
-With the current Linux compiler, Vulkan tools, SPIRV-Cross, LLVM FileCheck
-and the native device environment below, run these from the checkout.
+The [Linux x86-64 development kit](../../../../distributions/tower-native-extent-8cf6fd82-linux-x64.tar.gz)
+contains the compiler, its resources, example sources, and five reference
+modules and manifests. Its source pin is
+`8cf6fd82aee3b3bb00004075465eaa406e61cd1d`. Install libLLVM.so.19.1,
+Bash, jq, SPIRV-Tools, SPIRV-Cross and LLVM FileCheck. Set `SDK` to the
+Vulkan tools prefix and `SPIRV_CROSS` or `FILECHECK` if required.
+From the checkout, run
+
+```bash
+archive=distributions/tower-native-extent-8cf6fd82-linux-x64.tar.gz
+echo "c154fd0eee021ec0d1a81e61168f11c27252ef35231504cb8f07e2060c0e803e  $archive" | sha256sum -c -
+kit=$(mktemp -d)
+tar xzf "$archive" -C "$kit"
+bash "$kit/check.sh" "$kit/products"
+export TOWERC="$kit/compiler/towerc"
+res="$kit/compiler/share/tower"
+"$TOWERC" "$kit/example/native_present.tower" --foundation "$res/foundation.tower" \
+  --providers "$res/library/graphics/providers/catalog.tower" --jobs 1 \
+  --emit shader --shader-stage fragment --entry present --shader-asset camera \
+  --target x86_64-pc-linux-gnu --api vulkan --shader-tools "$SDK" -o "$kit/native.spv"
+cmp "$kit/native.spv" "$kit/reference/present.spv"
+```
+
+For a custom shader pass the project's attributed GPU export name to
+`--entry`. In an application use the static
+`[gpu_fragment(native_present.present)]` entry shown below. With the
+native device environment below, replay the on-device controls from
+the checkout with
 
 ```bash
 f=$PWD/scaffolding/examples/shader_package/history_lut
-work=$(mktemp -d)
-bash "$f/native_products.sh" "$work/products"
-bash "$f/native_extent_device.sh" "$work/device"
-"$TOWERC" --test "$f/native_present_weight_witness.tower" --jobs 1
-"$TOWERC" --test "$f/native_present_weight_witness.tower" --jobs 4
+bash "$f/native_extent_device.sh" "$kit/device"
 ```
 
 The product check emits native objects, validates Vulkan SPIR-V and follows

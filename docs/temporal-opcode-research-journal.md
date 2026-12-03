@@ -200803,6 +200803,32 @@ The null probe exercises bound-parameter identity directly. Draw owns
 whole-island pixels. The [public commands and source](../scaffolding/examples/shader_package/history_lut/README.md#query-the-dimensions-of-a-native-lut)
 use the ordinary shader and static artifact entries.
 
+Source pin `8cf6fd82aee3b3bb00004075465eaa406e61cd1d` includes the
+integrated fixture. A second clean `bash playground/scripts/build_linux_x64.sh OUT`
+reproduced the compiler and all resources byte for byte. Packaging removed
+the builder's absolute ELF RUNPATH with `patchelf --remove-rpath`; the kit
+uses the host's LLVM 19.1 shared library. Its compiler SHA-256 is
+`db5e5367a49e2e2a96a68bfe8b6640c4a136fc2b6b1b21b378cf70a573cce2bc`.
+The [148-member checked Linux kit](../distributions/tower-native-extent-8cf6fd82-linux-x64.tar.gz)
+has archive SHA-256 `c154fd0eee021ec0d1a81e61168f11c27252ef35231504cb8f07e2060c0e803e`.
+The authored source SHA-256 is `b2f2ee90b99808564343d0fc3d1bb9ca41b8cf5aca22c51d0c6d220cd8605933`.
+The integrated pre-HUD SPIR-V is `fb4cbc7211f21e21482da46dfc8f7b49644325f0fdb85958644cca5ef5014d17`
+and the alternate is `fd4ba9e1cf7521c507376933ceb8fd04def9752244c2d7ad019c9019ae48bd05`.
+The final rebase included the independent WebGPU plane-pair change
+`b534613dc3cd0588b3ed8db44f0b398df6fdab3f`. A clean bootstrap rebuild
+reproduced the compiler binary. The repackaged SDK was extracted under a
+path containing spaces and replayed its member checks, objects, positives,
+refusals, reference bytes and weight witnesses.
+
+The first SDK publication check stopped when the publisher rebased over
+`203f7676` and the old source pin became unreachable from the proposed tip.
+Rendering published source first. The assigned publisher verified main
+`8cf6fd82aee3b3bb00004075465eaa406e61cd1d` after a clean bootstrap, product and hardware replay on that revision.
+The delivered kit uses that published source and its compiler resources.
+Before delivery, Jenkins' Tower API returned HTTP 401 on host 11 and the
+live site receipt identified `0da8724e5898bb22c0b407f56399fdec108b581d`
+and archive `9fd9aa3b51b260b16d6bbc695a65954955665308329c41a71ee40703330b34fb`.
+
 ### Draw application replay with fragment output helpers and separate scene depth
 
 Draw report `84d34d1f-5aa0-491b-b3d5-caf4c51b16a0` used [Draw
