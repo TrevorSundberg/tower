@@ -1,0 +1,200 @@
+import tower;
+import packet;
+import allocate;
+import host.driver_files;
+import library.bytes;
+// Use the Linux SDK ABI declarations. All queue and resource operations below call libvulkan directly.
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.shader_module;
+
+extern fn sdk_check(call: u8*, result: i32): void;
+extern fn sdk_with_device(fixture: Fixture*): i32;
+extern fn puts(text: u8*): i32;
+
+struct Fixture { module: ByteBuffer; input: ByteBuffer; output: ByteBuffer; }
+struct Buffer { handle: VkBufferHandle*; memory: VkDeviceMemoryHandle*; flags: u32; }
+var StorageBinding: u32 = 1;
+var ComputeStage: u32 = 32;
+var ComputePoint: u32 = 1;
+var StorageDescriptor: u32 = 7;
+var TransferSrc: u32 = 1;
+var TransferDst: u32 = 2;
+var StorageUsage: u32 = 32;
+var HostVisible: u32 = 2;
+var Transfer: u32 = 4096;
+var Compute: u32 = 2048;
+var Host: u32 = 16384;
+var TransferRead: u32 = 2048;
+var TransferWrite: u32 = 4096;
+var ShaderRead: u32 = 32;
+var ShaderWrite: u32 = 64;
+var HostRead: u32 = 8192;
+var GuardBytes: usize = GuardWords * sizeof(u32);
+var ControlBytes: usize = ControlWords * sizeof(u32);
+var SnapshotBytes: usize = GuardBytes * 2 + ControlBytes;
+var BufferTag: u32 = 12;
+var SetLayoutTag: u32 = 32;
+var LayoutTag: u32 = 30;
+var StageTag: u32 = 18;
+var PipelineTag: u32 = 29;
+var PoolTag: u32 = 33;
+var SetTag: u32 = 34;
+var WriteTag: u32 = 35;
+var BarrierTag: u32 = 44;
+var FenceTag: u32 = 8;
+var Resettable: u32 = 2;
+var OneTime: u32 = 1;
+
+fn make_buffer(device: VkDeviceHandle*, types: VkPhysicalDeviceMemoryProperties*, size: u64,
+        usage: u32, required: u32, buffer: Buffer*): bool {
+    var info: VkBufferCreateInfo = {sType: BufferTag, size: size, usage: usage, ..default};
+    sdk_check("vkCreateBuffer", vkCreateBuffer(device, &info, null, &buffer.handle));
+    var req: VkMemoryRequirements;
+    vkGetBufferMemoryRequirements(device, buffer.handle, &req);
+    for (var i: u32 = 0; i < types.memoryTypeCount; i++) {
+        var flags = types.memoryTypes[i].propertyFlags;
+        if (req.memoryTypeBits & (convert(u32, 1) << i)) == 0 || (flags & required) != required { continue; }
+        var allocation: VkMemoryAllocateInfo = {sType: VkAllocateTag, allocationSize: req.size, memoryTypeIndex: i, ..default};
+        sdk_check("vkAllocateMemory", vkAllocateMemory(device, &allocation, null, &buffer.memory));
+        sdk_check("vkBindBufferMemory", vkBindBufferMemory(device, buffer.handle, buffer.memory, 0));
+        buffer.flags = flags;
+        return true;
+    }
+    puts("no compatible memory type");
+    return false;
+}
+
+fn release(device: VkDeviceHandle*, buffer: Buffer*): void {
+    vkDestroyBuffer(device, buffer.handle, null);
+    vkFreeMemory(device, buffer.memory, null);
+}
+
+fn make_pipeline(device: VkDeviceHandle*, layout: VkPipelineLayoutHandle*, code: ByteBuffer*): VkPipelineHandle* {
+    var info: VkShaderModuleCreateInfo = {sType: VkShaderModuleTag, codeSize: code.length, pCode: bits(u32*, code.data), ..default};
+    var module: VkShaderModuleHandle*;
+    sdk_check("vkCreateShaderModule", vkCreateShaderModule(device, &info, null, &module));
+    defer vkDestroyShaderModule(device, module, null);
+    var build: VkComputePipelineCreateInfo = {sType: PipelineTag, layout: layout,
+        stage: {sType: StageTag, stage: ComputeStage, module: module, pName: "main", ..default}, ..default};
+    var pipeline: VkPipelineHandle*;
+    sdk_check("vkCreateComputePipelines", vkCreateComputePipelines(device, null, 1, &build, null, &pipeline));
+    return pipeline;
+}
+
+fn barrier(cmd: VkCommandBufferHandle*, buffer: VkBufferHandle*, before: u32, after: u32, writes: u32, reads: u32): void {
+    var info: VkBufferMemoryBarrier = {sType: BarrierTag, srcAccessMask: writes, dstAccessMask: reads,
+        srcQueueFamilyIndex: VkNoFamily, dstQueueFamilyIndex: VkNoFamily, buffer: buffer, size: VkWholeSize, ..default};
+    vkCmdPipelineBarrier(cmd, before, after, 0, 0, null, 1, &info, 0, null);
+}
+
+export fn sdk_replay(fixture: Fixture*, device: VkDeviceHandle*, queue: VkQueueHandle*,
+        types: VkPhysicalDeviceMemoryProperties*, alignment: u64, max_range: u32): i32 {
+    var arena = alignment;
+    if arena < convert(u64, GuardBytes) { arena = convert(u64, GuardBytes); }
+    if convert(u64, max_range) < convert(u64, ControlBytes) { puts("insufficient descriptor range"); return 2; }
+    var binding: VkDescriptorSetLayoutBinding = {binding: StorageBinding, descriptorType: StorageDescriptor,
+        descriptorCount: 1, stageFlags: ComputeStage, ..default};
+    var set_info: VkDescriptorSetLayoutCreateInfo = {sType: SetLayoutTag, bindingCount: 1, pBindings: &binding, ..default};
+    var bindings: VkDescriptorSetLayoutHandle*;
+    sdk_check("vkCreateDescriptorSetLayout", vkCreateDescriptorSetLayout(device, &set_info, null, &bindings));
+    defer vkDestroyDescriptorSetLayout(device, bindings, null);
+    var push: VkPushConstantRange = {stageFlags: ComputeStage, size: convert(u32, sizeof(Frame)), ..default};
+    var layout_info: VkPipelineLayoutCreateInfo = {sType: LayoutTag, setLayoutCount: 1, pSetLayouts: &bindings,
+        pushConstantRangeCount: 1, pPushConstantRanges: &push, ..default};
+    var layout: VkPipelineLayoutHandle*;
+    sdk_check("vkCreatePipelineLayout", vkCreatePipelineLayout(device, &layout_info, null, &layout));
+    defer vkDestroyPipelineLayout(device, layout, null);
+    var descriptors: VkDescriptorPoolHandle* = null;
+    defer vkDestroyDescriptorPool(device, descriptors, null);
+    var pipeline = make_pipeline(device, layout, &fixture.module);
+    defer {
+        vkDestroyPipeline(device, null, null); // The ordinary application's empty raster pipeline slot.
+        vkDestroyPipeline(device, pipeline, null);
+    }
+    var count = fixture.input.length / sizeof(Case);
+    var storage: Buffer = default;
+    defer release(device, &storage);
+    if !make_buffer(device, types, arena + convert(u64, ControlBytes + GuardBytes),
+        TransferSrc | TransferDst | StorageUsage, 0, &storage) { return 2; }
+    var staging: Buffer = default;
+    defer release(device, &staging);
+    if !make_buffer(device, types, convert(u64, count * SnapshotBytes), TransferDst, HostVisible, &staging) { return 2; }
+
+    var pool_size: VkDescriptorPoolSize = {descriptorType: StorageDescriptor, descriptorCount: 1};
+    var pool_info: VkDescriptorPoolCreateInfo = {sType: PoolTag, maxSets: 1, poolSizeCount: 1, pPoolSizes: &pool_size, ..default};
+    sdk_check("vkCreateDescriptorPool", vkCreateDescriptorPool(device, &pool_info, null, &descriptors));
+    var alloc_set: VkDescriptorSetAllocateInfo = {sType: SetTag, descriptorPool: descriptors,
+        descriptorSetCount: 1, pSetLayouts: &bindings, ..default};
+    var set: VkDescriptorSetHandle*;
+    sdk_check("vkAllocateDescriptorSets", vkAllocateDescriptorSets(device, &alloc_set, &set));
+    var span: VkDescriptorBufferInfo = {buffer: storage.handle, offset: arena, range: convert(u64, ControlBytes)};
+    var write: VkWriteDescriptorSet = {sType: WriteTag, dstSet: set, dstBinding: StorageBinding,
+        descriptorCount: 1, descriptorType: StorageDescriptor, pBufferInfo: &span, ..default};
+    vkUpdateDescriptorSets(device, 1, &write, 0, null);
+
+    var commands: VkCommandPoolHandle*;
+    var create: VkCommandPoolCreateInfo = {sType: VkCommandPoolTag, flags: Resettable, ..default};
+    sdk_check("vkCreateCommandPool", vkCreateCommandPool(device, &create, null, &commands));
+    defer vkDestroyCommandPool(device, commands, null);
+    var alloc_cmd: VkCommandBufferAllocateInfo = {sType: VkCommandAllocateTag, commandPool: commands,
+        level: VkPrimaryCommandLevel, commandBufferCount: 1, ..default};
+    var cmd: VkCommandBufferHandle*;
+    sdk_check("vkAllocateCommandBuffers", vkAllocateCommandBuffers(device, &alloc_cmd, &cmd));
+    sdk_check("vkResetCommandBuffer", vkResetCommandBuffer(cmd, 0));
+    var begin: VkCommandBufferBeginInfo = {sType: VkCommandBeginTag, flags: OneTime, ..default};
+    sdk_check("vkBeginCommandBuffer", vkBeginCommandBuffer(cmd, &begin));
+    vkCmdBindPipeline(cmd, ComputePoint, pipeline);
+    vkCmdBindDescriptorSets(cmd, ComputePoint, layout, 0, 1, &set, 0, null);
+    var cases = bits(Case*, fixture.input.data);
+    var start = arena - convert(u64, GuardBytes);
+    for (var i: usize = 0; i < count; i++) {
+        var window = &cases[i].window;
+        vkCmdUpdateBuffer(cmd, storage.handle, start, convert(u64, SnapshotBytes), bits(void*, &window.middle[0]));
+        barrier(cmd, storage.handle, Transfer, Compute, TransferWrite, ShaderRead | ShaderWrite);
+        vkCmdPushConstants(cmd, layout, ComputeStage, 0, push.size, bits(void*, &window.frame));
+        vkCmdDispatch(cmd, 1, 1, 1);
+        barrier(cmd, storage.handle, Compute | Transfer, Transfer, ShaderWrite | TransferWrite, TransferRead);
+        var region: VkBufferCopy = {srcOffset: start, dstOffset: convert(u64, i * SnapshotBytes), size: convert(u64, SnapshotBytes)};
+        vkCmdCopyBuffer(cmd, storage.handle, staging.handle, 1, &region);
+        barrier(cmd, storage.handle, Transfer | Compute, Transfer, TransferRead | ShaderRead | ShaderWrite, TransferWrite);
+    }
+    barrier(cmd, staging.handle, Transfer, Host, TransferWrite, HostRead);
+    sdk_check("vkEndCommandBuffer", vkEndCommandBuffer(cmd));
+    var new_fence: VkFenceCreateInfo = {sType: FenceTag, ..default};
+    var fence: VkFenceHandle*;
+    sdk_check("vkCreateFence", vkCreateFence(device, &new_fence, null, &fence));
+    defer vkDestroyFence(device, fence, null);
+    var submit: VkSubmitInfo = {sType: VkSubmitTag, commandBufferCount: 1, pCommandBuffers: &cmd, ..default};
+    sdk_check("vkQueueSubmit", vkQueueSubmit(queue, 1, &submit, fence));
+    sdk_check("vkWaitForFences", vkWaitForFences(device, 1, &fence, 1, VkWholeSize));
+    puts("fence signaled");
+    var mapped: void*;
+    sdk_check("vkMapMemory", vkMapMemory(device, staging.memory, 0, VkWholeSize, 0, &mapped));
+    defer vkUnmapMemory(device, staging.memory);
+    if (staging.flags & VkHostCoherent) == 0 {
+        var range: VkMappedMemoryRange = {sType: VkMappedRangeTag, memory: staging.memory, size: VkWholeSize, ..default};
+        sdk_check("vkInvalidateMappedMemoryRanges", vkInvalidateMappedMemoryRanges(device, 1, &range));
+    }
+    for (var i: usize = 0; i < count; i++) {
+        copy(&cases[i].window.middle[0], bits(u32*, bits(u8*, mapped) + i * SnapshotBytes), SnapshotBytes);
+    }
+    return 0;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 4 { puts("usage: sdk_control image.spv input.bin output.bin"); return 2; }
+    var fixture: Fixture = default;
+    defer { bytes_dispose(&fixture.module); bytes_dispose(&fixture.input); bytes_dispose(&fixture.output); }
+    if !driver_read_file(argv[1], &fixture.module) || fixture.module.length < SpirvHeaderWords * sizeof(u32)
+        || fixture.module.length % sizeof(u32) != 0 { puts("invalid shader input"); return 2; }
+    if !driver_read_file(argv[2], &fixture.input) || fixture.input.length == 0
+        || fixture.input.length % sizeof(Case) != 0 { puts("invalid case file"); return 2; }
+    var result = sdk_with_device(&fixture);
+    if result != 0 { return result; }
+    for (var i: usize = 0; i < fixture.input.length; i += sizeof(Case)) {
+        if !bytes_append(&fixture.output, fixture.input.data + i, sizeof(Window)) { puts("output allocation failed"); return 2; }
+    }
+    if !driver_write_file(argv[3], fixture.output.data, fixture.output.length) { puts("output write failed"); return 2; }
+    return 0;
+}

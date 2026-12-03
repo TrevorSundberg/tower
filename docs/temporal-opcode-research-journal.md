@@ -207317,3 +207317,19 @@ passed all three tests with expanded coverage. The 24-hour synthetic skip
 checks the tick immediately before and at frame 5,184,000. The 60000/1001
 test independently checks the ceiling deadline and inverse on both sides
 of all 60,000 frame boundaries (1,001 seconds at 1 GHz).
+
+#### Independent SDK compute caller for the ordinary ALLOCATE packet
+
+Rendering assignment `9ba04e28-8d09-5b38-a51a-6aa07021b551` retrieved
+the 198-entry packet from Tower `48ea0991cea697dcf509c3b984407f2c90b706e2`.
+The outer SHA-256 was `24697f051c4342b570335f06e4680b750a91cbe23fdb3ccc9d4443dfd1a880f0`.
+All entries and the 121-entry bf381984 compiler kit verified. Slot 10 again
+reported RTX 4060 Ti, driver 595.91.07. The five Debian SDK package hashes
+matched the packet. The new [headless caller](../scaffolding/examples/shader_compute/allocation/sdk_control/control.tower)
+uses the historical packet layout and calls the Vulkan loader directly. Its
+SDK-header boundary adapts the event control's device setup for synchronization
+validation, the debug messenger and a compute queue. The shader module,
+descriptors, guarded buffers, push values, dispatches, barriers, fence, mapping
+and release sequence are independently recorded in Tower. The caller and the
+ordinary app both built using the archived ASan recipe. Device results follow
+separately. This diagnostic adds no production rendering path.
