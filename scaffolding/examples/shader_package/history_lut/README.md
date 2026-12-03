@@ -334,6 +334,15 @@ clamp-to-edge on U/V/W, bias 0, LOD [0,1000], anisotropy and comparison
 disabled. The [checked layouts](native_blocks.tower) and [entry](native_present.tower)
 show each field and call.
 
+Pass the exported Tower function name to `--entry`. The example selects
+`present` and its manifest records the Vulkan entry as `deviceEntry=main`.
+When adapting a CPU reference, keep its host image views in the CPU entry.
+Give the GPU entry the three image-binding attributes from
+[`native_present.tower`](native_present.tower) and use the attributed storage
+and push-block types from [`native_blocks.tower`](native_blocks.tower).
+The GPU entry samples bloom with `sample_plane_zero` and the LUT with
+`sample_combined_volume_zero(volume, 6, ...)`.
+
 On Linux x86-64 with libLLVM.so.19.1, Bash, jq, spirv-as, spirv-val,
 spirv-dis and SPIRV-Cross, run from the Tower repository root. Set `SDK`
 to the absolute Vulkan tools prefix and optionally `SPIRV_CROSS` to the

@@ -200501,6 +200501,25 @@ record and wrong plane type each failed and preserved both active files.
 Sixteen separate-sampler HUD modules and manifests (four variants on each
 API) reproduced the `e2624f63` SDK references byte for byte.
 
+Draw host 9 replayed the pre-HUD control from Tower `3f787714` in assignment
+`eb46da3b`. Its report `161d2c77` records the same SPIR-V digest above,
+a passing SDK check and validation for Vulkan 1.1 and 1.4. On Draw's host
+source, `--entry present` failed export lookup. Selecting
+`native_present_fragment`, or renaming the export to `present`, reached
+`native_present_fragment.tower:16:1`. The report omits the diagnostic text
+after that location. Draw reported a host `BloomView`, separate LUT and
+sampler, and missing native binding attributes. That attempt produced no
+Draw shader module or pixel comparison. Draw still selects `feaeb75c`.
+
+The rendering manager checked `reference/present.spv` and its manifest in
+`distributions/tower-native-combined-739a4b93-linux-x64.tar.gz` at
+`3f787714`. The manifest maps `entry=present` to `deviceEntry=main`.
+The SDK's `native_products.sh` also checks a renamed export with
+`--entry shade`. The next Draw check is its own exported GPU entry with
+the kit's image and block declarations. The linked recipe gives their
+types, coordinates and field offsets. This handoff changes documentation
+only and reuses the existing device and timing evidence.
+
 On physical NVIDIA GeForce RTX 4060 Ti, driver 620.73.04, device UUID
 `b19c442c295158d9dda54afd59491e5c`, the graphics queue at family 0 index 0
 completed one submission. The fence signaled before mapping coherent memory.
