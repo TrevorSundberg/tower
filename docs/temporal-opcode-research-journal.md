@@ -204412,6 +204412,21 @@ jq -r '.[][]' docs/evidence/tree_finish/trig-words.json | xargs printf '%08X\n' 
   sed -E 's/^(..)(..)(..)(..)$/\4\3\2\1/' | basenc --base16 -d | sha256sum
 ```
 
+#### FINISH prewarm capture 31
+
+Draw supplied the [capture fields and expected write](evidence/tree_finish/capture-31.json) in receipt `4b4e8ae1-0746-4944-a649-b0e296ea799b`. Rendering verified all 2,581 bytes including the final LF, SHA-256 `fbdaa13517aa72fac8a1d3e829b128a86cdb5564c1d1c5d843791fed9ad89260`. The [receiver archive](evidence/tree_finish/capture-31.tar.gz) for assignment `ed4453b1` contains the frame, both guarded caches, the packed trigonometric table and a checksum manifest. It is 21,341 bytes, SHA-256 `0260db7e96f03e28e4ffb8f8ada806035a9b5970afecee1a423150845e052fef`.
+
+Rendering reconstructed the packet on Linux x64 with a host Tower program. Store the 32 frame words little-endian. Fill the cache with byte `0xa5`, put the cooldown word at byte 24 and the four control words at 8448. For each of the 32 entries, write four direction words at `8640 + 256*i` and three words for variant, kind and layer at `8824 + 256*i`. Starting at 57792, write each run’s four-word value as many times as its count specifies. The eight runs produce 1,156 rows. Copy the cache and apply the listed write to form the expected output.
+
+| Receiver file | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `frame.bin` | 128 | `135921afc6facee8d40b78a4721d4bba6a53f432f376c51de76f5e21453f122f` |
+| `before.bin` | 10,025,040 | `b552aac42f7a10d77cf9750409f8c9a7a36aa7b044abb8848018e6fc96307842` |
+| `after.bin` | 10,025,040 | `489d088660044788feb9882ecb80e6fefec2e52356f224bf63327fdc139d69a0` |
+| `trig.bin` | 512 | `66addd9fc4d88f97de64257380e424f2399895d3e50740839c96884382429d70` |
+
+After extracting the archive, `sha256sum --strict -c SHA256SUMS` passed. Exactly ten bytes changed, all within row 1155 at offsets 76272 through 76287. Its four zero words became `41f80000 42780000 4094cccd 3f800000`, or `[31, 62, 4.650000095367432, 1]` as f32. Running `cmp -n 76272 before.bin after.bin` and `cmp -i 76288:76288 before.bin after.bin` checked every byte outside that row. Draw's replay covers 1,216 invocations. This receiver check reconstructs the expected write; physical execution of a new Tower FINISH entry remains with the queued assignment.
+
 ### Tree-card atlas mip interface requested by Draw
 
 Draw reported that the public array-mip control in SDK `3e04157b`
