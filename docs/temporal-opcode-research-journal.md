@@ -196188,6 +196188,14 @@ Host 2 fetched the Tower packet from `47b2e34aea489475137bf7f503b5014ac10ffe05`
 and checked its 13 members. Concatenating branch 2 at Z counts 1, 15, 16,
 followed by branch 3 at those counts, reproduced all 21,744 expected bytes
 and `db886f7256f317407ef78a62fbe291fa4aaaaf788044d40ef780c6aa4545713f`.
+
+Draw independently regenerated this packet with `tests/shaders/particle-setup-fixture.py`
+at `fcc03f3df98603da800f5fb28e52ee4db9821d8b`. Its receipt
+`93f92708-f2d4-418b-8f32-1732ff2af083` confirms byte equality with all
+12 binaries at Tower `47b2e34a`, including the five inputs, six 906-word command outputs
+and their ordered concatenation. Use the sealed Tower packet directly as
+the input and oracle for the candidate dispatches.
+
 Receipt `ac9d25c9-008a-4498-96e8-5555e4cf1678` returned the immutable SDK
 and typed ABI fixture to Rendering. The packaged `words.tower` and
 `selected.tower` match compiler source `1dfde64d`, SHA-256
