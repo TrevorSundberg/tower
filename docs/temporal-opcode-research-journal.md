@@ -185731,6 +185731,35 @@ Draw peer receipt `ff844f0c-d0f3-4e88-80dc-28da7a558531` qualifies the 711-byte 
 
 Draw measured an additional 5-10 microseconds in median presentation command recording with the guest. This measures CPU recording time. Current-main application integration remains with Draw. Rendering verified that Tower main at `3bc879e4` contains the original provider commit and that the public active-pass declarations are byte-identical. The pixel and timing measurements above come from Draw's replay.
 
+#### Draw caller-owned pass in the public game
+
+Draw reports that Jenkins #62 accepted the caller-owned pass and #64 serves it at
+`bc62565b525d85922f35777e0a5b295b0ddfb374`. Rendering read the same revision
+before and after downloading the guest. The released archive SHA-256 is
+`bde63c6fbfefe3e037f8211373ec246aa00f4a81f7f0aee72bd9e57f66c7f69c`.
+[Draw release receipt](https://kinmenkill.com/game/kinmen-build.json)
+
+Rendering fetched the deployed `tower-active-pass/present.wasm` with `curl -fsSL`.
+The guest is 711 bytes, SHA-256
+`ff4851aed604e208e8a356df66d4065e7cd490a5b9269581a5889a4565ffc8b3`.
+`WebAssembly.Module.imports` identified the five `env.webgpu_active_` functions
+for pipeline, group, index buffer, counted indexed draw and bundle execution.
+The entry export is `draw_present_active`. The served renderer passes its
+existing pass to `presentRecorder.record` and borrows the bundle or the draw
+resources for that invocation. The served provider SHA-256
+`eefd4af4f09d86d46d20de1f31d1f74a6fe74aa7938d47a6d356f813b00ba5e3`
+matches `git show 5468b0cc:playground/src/graphics-imports.mjs | sha256sum`.
+[Deployed renderer](https://kinmenkill.com/game/renderer.mjs) · [Tower provider](https://github.com/TrevorSundberg/tower/blob/5468b0cc8c00fdda7cc26e037d26f7e476018686/playground/src/graphics-imports.mjs)
+
+In receipt `becd7abe-3822-4455-b479-86664a237771`, Draw replayed the deployed
+guest against its call fixture in both layouts, including history parity and
+resize. With the GPU count set to zero and the indexed command intact, counted
+multi-draw left the attachment clear, while the cached single-indirect bundle
+still drew. Draw reports the physical comparison on an RTX 4060 Ti with driver
+595.91.07 in Chromium Vulkan. The record above retains the measured frames
+and recording time on their tested application revision. This release check
+covers command recording. Draw tracks the presentation fragment and HUD separately.
+
 ### Shader imports and in-memory creation on December 2
 
 At `d50355bed7ea0686f446a2bcf8e2e59f40221860` the stock perspective example
