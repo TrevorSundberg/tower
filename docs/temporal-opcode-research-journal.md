@@ -199247,6 +199247,110 @@ archive SHA-256 `8c40f1a8e8ede02d068b4b7498e198a8bb3f62049476674325346c60289cae0
 Matching Jenkins and hosted verification remain open on the normal release
 schedule. [Hosted receipt](https://tower-lang.org/kinmen-build.json)
 
+### Linux CPU tile arrival and recursive dispatch cost
+
+Assignment `8fb87b0b-c639-5377-b112-ab9152e79ff0` started on host 11 from
+`1dfde64d2ecdcfd2ef50270f9dc1335e1954083d`. The retained b09c2c18 archive
+verified at SHA-256 `2aa11aa870c861f47c099b8b9c2043b042a03c46638dc6f7b35d0adc175db2a4`,
+including the manifest's four required members. Its stock and independent oracle
+matched across 1,804 bytes. At `f5a64e3e` the native call stack saves live lane
+state at the checked barrier. The stock disassembly at `ec4e08e8` also reloads
+the next lane and a shader pointer from the group before its recursive call.
+The experiment passes the checked shader identity and current lane to arrival
+and measures the changes against a fresh build with the retained packet harness.
+
+**Implementation and controls.** The submitted function and lane parameter come
+from the validated LLVM function containing the authored barrier. The linker
+replaces that call in place after checking all submissions. At runtime each
+group copies eight strided rows into 64 contiguous lane words. The shared
+shader tile has separate storage. The 64 native calls run each prefix on descent
+and each suffix on return. The caller copies the rows back once the group
+finishes. The shader's constants and operations stay in the imported body.
+
+In the original stock disassembly the recursive call loads and increments a
+group counter, loads the shader pointer, multiplies the row by the pitch and
+preserves the destination across an indirect call. Passing just the lane
+improved the first eight-sample median from 1.505 to 1.365 s. Passing both
+the lane and the shader made the recursive call direct, but took 1.540 s
+while that per-lane address calculation remained. Staging the rows with the
+original counter and indirect call took 1.630 s against a 1.500 s baseline
+in a separate eight-block comparison. In the selected combination the stock
+recursive call uses the lane to address both arrays. Its frame pushes three
+registers, compared with five pushes in the old code including stack alignment.
+These controls include any changes LLVM made to inlining and outer group setup.
+The improvement belongs to the measured combination.
+
+**Frozen comparison.** Host 11, Xeon E5-2676 v3, 12 cores / 24 threads, Linux
+5.15.0-204-generic, Debian Clang/LLD 19.1.7, GNU sysroot, one host thread
+pinned to CPU 2. The cgroup quota was 11.52 CPUs. Both host timing locks were
+held. Three preflight intervals each measured 96% host idle. Each arm warmed
+up on 20,000 packets. Each measured sample ran one million six-group dispatches
+using the separate b09c2c18 harness and kernel objects with `-O2`. Each
+iteration initialized the packet and compared all 1,804 bytes. All warm-up
+and timed processes exited zero and their output files matched the retained
+oracle. Eight rotating blocks included forward and reverse order.
+
+| Arm | Wall seconds in block order | Median wall / user / system s | Median peak RSS, KiB |
+| --- | --- | --- | ---: |
+| Original checked dispatch | 1.50, 1.65, 1.53, 1.53, 1.49, 1.51, 1.52, 1.50 | 1.515 / 1.510 / 0 | 1724 |
+| Direct arrival with original strided addressing | 1.54, 1.55, 1.55, 1.64, 1.53, 1.55, 1.54, 1.53 | 1.545 / 1.540 / 0 | 1706 |
+| Published dispatch including both row copies | 1.28, 1.29, 1.31, 1.33, 1.30, 1.28, 1.36, 1.28 | 1.295 / 1.290 / 0 | 1688 |
+| Independent row permutation | 0.13, 0.13, 0.13, 0.13, 0.13, 0.13, 0.12, 0.13 | 0.130 / 0.130 / 0 | 1742 |
+
+Median packet time fell 14.5% against this host's original dispatch.
+The implementation adds 256 stack bytes of lane data per active group and
+removes the group metadata used to find the next lane, function and output
+address. No heap allocation is needed. The earlier 1.91 / 0.06 s figures
+belong to the i7-11700KF on host 4. Neither series measures GPU execution
+or parallel CPU scaling.
+
+**Reproduction and acceptance.** From either revision run
+`bash scaffolding/examples/shader_compute/tile/check_cpu.sh`. With
+`S=$PWD/scaffolding`, `TC=$PWD/bootstrap/linux-x64/towerc` and the Linux
+toolchain from the tile README, build each application into a fresh directory
+using `make -C "$out" -f "$S/examples/shader_compute/tile/cpu.mk"`.
+In separate copies of the verified b09c2c18 `bench` directory run
+`bash build.sh "$out"` with exported `S`, `TC` and `TOWER_SYSROOT`.
+The checked harness invocation is `taskset -c 2 ./native 1000000 < expected.bin > result.bin`
+followed by `cmp expected.bin result.bin`. Use `./direct` for the independent
+oracle. The assignment's evidence includes the control patches, binary
+disassembly, timing order, raw GNU time results, packet files and commands.
+
+Stock, XOR 1, restored and recovered packets compared byte-for-byte with
+the prior files. SHA-256 was
+`e071a58043997d6d6eb295cd11e0fe243f7b0bfdea50245d07a6841f274f1b17`
+for stock and restore, and
+`f201f07d900ba7f1edbe77987e323befa8c846df1289139723b9888ccf39f3d3`
+for XOR 1. The early-barrier packet reproduced the prior wrong payload
+and intact guards (`3a5f6a236479a91304426e1fe90a29b1e77fd199e6cb759fef472a9baa8219ed`).
+The checks passed for a second dispatch on changed input, a saved value
+and pointer, scalar-shape and short-span refusal, and a single group within
+an offset 64-word binding. Divergent, missing and extra barriers each
+failed admission and preserved the executable. The barrier-free scalar
+and grid checks also passed. Device comparisons use the preceding RTX 4060 Ti
+receipts for the unchanged shader.
+
+The original instrumentation and stress recipes ran on the frozen sources.
+ASan with leak detection, LLVM bounds checking and TSan passed for the
+stock, edited, saved-state checks and link tool (12 first-attempt exits 0).
+The copied rows contain instrumented four-byte reads and writes. The
+bounds pass inserted 33 trap calls in the checks and four in the linker,
+none in the stock raw-pointer program. Source-level UBSan coverage remains
+unavailable. The link maps identify compiler-rt's x86-64 Linux sanitizer
+runtime and the pthread stress executable uses two glibc callers with
+distinct stack-owned packets. Each ran 20,000 verified dispatches. Ordinary
+and TSan stress both passed on their first invocation.
+
+The checked publisher read back implementation
+`e0c66d0c82d7f35bff139b64e8048f16b3d11a48` on main after integrating
+`c2e13f55`. The rebuilt stock object matched the timed object at SHA-256
+`0f02d5993d278856a1c3893a0e97540936f52646e93ff7ca505094f9aab5d987`.
+At 06:22 UTC on December 3 the Jenkins API returned HTTP 401 and GitHub
+listed zero statuses and check runs for that commit. The live receipt still
+listed `24a3dd979b82331b3aeaf78072abc56fb02a0c9b`, archive SHA-256
+`8c40f1a8e8ede02d068b4b7498e198a8bb3f62049476674325346c60289cae05`.
+A matching Jenkins and hosted receipt remains open. [Live build receipt](https://tower-lang.org/kinmen-build.json)
+
 ### Four release browser workers during compiler edits and convergence on host 11
 
 The Tower distributed compiler manager assigned host 11
