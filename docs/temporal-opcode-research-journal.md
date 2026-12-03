@@ -203426,6 +203426,24 @@ Matching Jenkins success and hosted archive verification remain open with
 the rendering manager. This receipt adds documentation to the measured and
 device-tested revision. [Hosted build receipt](https://tower-lang.org/kinmen-build.json)
 
+**Hosted verification on December 3.** Jenkins #308 (queue item 1331)
+passed in 40m56s at `65a27171935945f6a239b60386c6c8dfcbf70efa`.
+Git ancestry includes the single-pass mip implementation `427fddc2` and
+the retired-readback test repair `7ab74415`. The Jenkins console records
+532 passing Node cases and 255 passing browser cases, with two skips in
+each suite. The retired-readback case passed on desktop and mobile in
+23.6 and 22.9 s. The retired-frame case passed in 38.3 and 37.3 s.
+Windows and Apple package handoffs completed.
+
+Rendering retrieved `site.tar.gz` with
+`kinmen-jobs --manager 2eb15084-1c7a-4d8e-ac8c-3b9653b274e8 builds artifact 308 site.tar.gz`.
+The live receipt named the tested revision and the same archive
+SHA-256, `58aab20f27818b161a8562ec0a283f9a36af4761a289cfb4e032a65da338f36e`.
+The served manifest matched the archived manifest byte for byte (SHA-256
+`3c8679165da31c9363ef2203c7a979e8d1130d764f45bf9ae25b1622cadb67e6`).
+All 213 listed files in the archive matched their manifest digests.
+[Hosted build receipt](https://tower-lang.org/kinmen-build.json)
+
 ## Portable compilation of reconstructed Foundation on host 4
 
 Assignment `845312a5-d41a-49a0-b9ce-dea1c14bd687`, from the Tower distributed compiler manager, 2026-12-03. The acceptance check was to reproduce the #303 matrix products, attribute the independent portable compiles of those bytes, and test any proposed improvement against the ordinary combined Node gate. The producer was `5b41b6c7-e605-4864-90c3-eed82036d47b`. Its 44,095,568-byte archive and all twelve required members passed size and SHA-256 verification. The four retained entity_pages calls took 6.847, 1.103, 4.803 and 1.096 seconds in matrix order.
