@@ -640,13 +640,12 @@ fn opcode_test_copy_limits(req: DriverRequest*, width: u32, fast: bool): void {
     for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
         execution_check(graph_test_begin(&session, 1, convert(u32, i+2), images[i]), "begin changed copy bounds");
         while !session.machine.done && !session.machine.failed { execution_session_graph_step(&session, 13); }
-        if !fast && i == 0 {
-            execution_check(graph_prepare_result(session.graph_temporal) && execution_text(&session.graph_temporal.candidate.output, "b")
-                && execution_session_graph_cancel(&session) && session.graph_temporal.accepted == displayed, "cancel relocated copy destination");
+        if !fast && i < 2 {
+            execution_check(graph_prepare_result(session.graph_temporal) && execution_text(&session.graph_temporal.candidate.output, i == 0 ? "b" : "a")
+                && execution_session_graph_cancel(&session) && session.graph_temporal.accepted == displayed, "cancel relocated or expanded copy destination");
             continue;
         }
         var message = i == 2 ? "Address outside interpreter memory" : "Temporal repair requires a changed copy destination or length";
-        if !fast && i == 1 { message = "Temporal repair requires a new copy byte occurrence"; }
         execution_check(session.machine.failed && execution_text(&session.error, message)
             && !graph_accept(session.graph_temporal) && execution_session_graph_cancel(&session)
             && session.graph_temporal.accepted == displayed && execution_text(&displayed.output, "a"),
@@ -707,6 +706,68 @@ fn opcode_test_copy_extent(req: DriverRequest*, width: u32): void {
         if i == 8 || i == 9 || i == 10 { execution_check(run.changes.length == 0, "equal payload leaves output reusable"); }
         if i == 10 { execution_check(run.repair.dispatched.length == 0, "identical extent edit"); }
         before = length;
+    }
+}
+
+fn opcode_test_new_copy_lanes(req: DriverRequest*, width: u32): void {
+    var path: ByteBuffer = default; var source: ByteBuffer = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&source);
+    execution_check(driver_request_path(&path, "", req.root, "tests/whole_program_copy_extent_fixture.tower")
+        && driver_read_file(path.data, &source), "open initially empty copy");
+    execution_fixture_input(req, "new_lanes.tower");
+    var session: ExecutionSession = default; defer execution_session_close(&session);
+    execution_compile(&session, source.data, width, req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
+        && execution_session_opcode_enable(&session, request) && graph_test_begin(&session, 1, 1, "00abcdef"), "record zero-byte copy");
+    graph_test_finish(&session);
+    var prior = session.graph_temporal.accepted;
+    var original = prior.history.rows.length;
+    var effect = prior.writes.data[0].occurrence;
+    var limit = prior.history.limit;
+    prior.history.limit = original+1;
+    execution_check(graph_test_begin(&session, 1, 2, "02abcdef"), "begin denied structural growth");
+    while !session.machine.done && !session.machine.failed { execution_session_graph_step(&session, 1); }
+    execution_check(session.machine.failed && execution_text(&session.error, "Temporal copy exceeds occurrence history limit")
+        && !graph_accept(session.graph_temporal) && execution_session_graph_cancel(&session), "history limit refuses insertion atomically");
+    prior.history.limit = limit;
+    execution_check(graph_test_begin(&session, 1, 3, "02abcdef"), "preview first two lanes");
+    while !session.machine.done && !session.machine.failed { execution_session_graph_step(&session, 1); }
+    execution_check(graph_prepare_result(session.graph_temporal) && session.graph_temporal.candidate.history.rows.length == original+2
+        && execution_session_graph_cancel(&session) && prior.history.order.length == 0 && prior.history.rows.length == original
+        && execution_text(&prior.output, "abcdeff"), "cancel first insertion before publication");
+    var images: u8*[10] = {"02abcdef","05abcdef","11abcdef","14abcdef","30abdcyz",
+        "26abdcyz","06abcdef","05abcdef","05abcdef","00abcdef"};
+    // With source offset one, length six reads the next raw guest byte.
+    var high: usize = 0;
+    var operation: usize = 0;
+    for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
+        var text = images[i];
+        execution_check(graph_test_begin(&session, 1, convert(u32, i+4), text), "begin growing copy");
+        graph_test_finish(&session);
+        opcode_store_oracle(req, &session, source.data, width, text);
+        var run = session.graph_temporal.accepted; var h = &run.history;
+        if i == 0 { operation = h.rows.data[original].operation; }
+        var length = convert(usize, text[1]-48);
+        if length > high { high = length; }
+        execution_check(h.rows.length == original+high && h.order.length == h.rows.length
+            && run.writes.data[0].occurrence == effect && operation != 0, "stable IDs survive insertions before a live write");
+        var write = &h.rows.data[effect-1];
+        var destination = convert(usize, text[0] & 1)*2;
+        for (var j: usize = 0; j < high; j++) {
+            var id = original+1+j;
+            var lane = &h.rows.data[id-1];
+            execution_check(opcode_at(h, opcode_position(h, id)) == id && opcode_position(h, id) == opcode_position(h, operation)+1+j
+                && opcode_position(h, id) < opcode_position(h, effect) && id > effect && lane.dormant == (j >= length),
+                "new producer precedes the old consumer in execution order");
+            if j < length && destination+j < 6 {
+                execution_check(lane.allocation == write.allocation && lane.allocation != 0
+                    && h.edges.data[write.first+3+destination+j].operand.producer == id
+                    && opcode_position(h, h.edges.data[lane.first].operand.producer) < opcode_position(h, operation),
+                    "old consumer subscribes to newly created lane derived before the copy");
+            }
+        }
+        if i == 8 { execution_check(run.repair.dispatched.length == 0 && run.changes.length == 0, "post-growth identical input"); }
     }
 }
 
@@ -846,6 +907,7 @@ fn opcode_test_branch_retirement(req: DriverRequest*, width: u32, fast: bool): v
 
 fn temporal_opcode_graph_tests(request: DriverRequest*): void {
     for (var width: u32 = 4; width <= 8; width += 4) {
+        opcode_test_new_copy_lanes(request, width);
         opcode_test_copy_extent(request, width);
         opcode_test_branch_store(request, width);
         opcode_test_store_address(request, width);

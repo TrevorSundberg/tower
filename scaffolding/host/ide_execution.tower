@@ -564,7 +564,7 @@ fn ide_graph_receipt(handle: u32, run: GraphTemporalRun*, prior: GraphTemporalRu
     var out = &ide_state().execution;
     var graph = ide_execution(handle).graph_temporal;
     var opcodes = graph.request.entry != null;
-    var h = preview && run.had_prior ? &prior.history : &run.history;
+    var h = graph_opcode_history(graph, run);
     var executed = run.repair.dispatched.length;
     if opcodes && !run.had_prior { executed = h.guest_rows; }
     if !opcodes { executed = run.locations.length - run.reused; }
@@ -572,6 +572,7 @@ fn ide_graph_receipt(handle: u32, run: GraphTemporalRun*, prior: GraphTemporalRu
     if opcodes {
         ide_string(out, "backend", ide_execution(handle).fast_opcodes ? "fast" : "graph");
         ide_field(out, "occurrences", h.rows.length);
+        if preview && run.had_prior && run.history.rows.length != 0 { ide_field(out, "stagedIndexBytes", opcode_index_bytes(h)); }
         ide_field(out, "created", run.repair.created);
         ide_field(out, "retired", run.repair.retired);
         ide_field(out, "createdMemoryLanes", run.repair.created_lanes);
@@ -755,6 +756,7 @@ fn ide_opcode_rows(h: TemporalOpcodeHistory*, candidate: GraphTemporalRun*, firs
             ide_field(out, "pc", h.instructions.data[id-1]-1);
         }
         ide_field(out, "kind", convert(usize, row.kind));
+        ide_field(out, "order", opcode_position(h, id));
         ide_text(out, row.dormant ? ",\"active\":false" : ",\"active\":true");
         ide_text(out, opcode_is_recorder(&row) ? ",\"recorder\":true" : ",\"recorder\":false");
         ide_field(out, "invocation", row.invocation); ide_field(out, "allocation", row.allocation);
@@ -829,14 +831,14 @@ export fn tw_exec_graph_opcode_preview_rows(handle: u32, revision: u32, input: u
     var graph = ide_opcode_candidate(handle, revision, input, count, IdeOpcodeRowPage);
     if graph == null { return null; }
     if graph.accepted == null { return ide_opcode_rows(&graph.candidate.history, null, first, count); }
-    return ide_opcode_rows(&graph.accepted.history, graph.candidate, first, count);
+    return ide_opcode_rows(graph_opcode_history(graph, graph.candidate), graph.candidate, first, count);
 }
 
 export fn tw_exec_graph_opcode_preview_edges(handle: u32, revision: u32, input: u32, first: u32, count: u32): u8* {
     var graph = ide_opcode_candidate(handle, revision, input, count, IdeOpcodeEdgePage);
     if graph == null { return null; }
     if graph.accepted == null { return ide_opcode_edges(&graph.candidate.history, null, first, count); }
-    return ide_opcode_edges(&graph.accepted.history, &graph.candidate.repair, first, count);
+    return ide_opcode_edges(graph_opcode_history(graph, graph.candidate), &graph.candidate.repair, first, count);
 }
 
 export fn tw_exec_graph_opcode_preview_dispatches(handle: u32, revision: u32, input: u32, first: u32, count: u32): u8* {

@@ -21,10 +21,8 @@ fn ide_opcode_event(kind: TemporalOpcode, value: u64, called: bool): IMTraceEven
 // Include an enclosing call as provenance without synthesizing a call event.
 fn ide_opcode_trace(session: ExecutionSession*, t: IMTrace*, run: GraphTemporalRun*): bool {
     var graph = session.graph_temporal;
-    var prior = graph.accepted;
     var preview = run == graph.candidate && run.had_prior;
-    var owner = preview ? prior : run;
-    var h = &owner.history;
+    var h = graph_opcode_history(graph, run);
     if t.limit == 0 { return false; }
     im_trace_reset(t, convert(u32, run.input.file.identity));
     if run.had_prior && run.repair.dispatched.length == 0 { return true; }

@@ -36,6 +36,9 @@ struct TemporalVersionLink { source: TemporalOperand; previous: usize; }
 struct TemporalAllocation { start: usize; size: usize; birth: usize; }
 struct TemporalOpcodeHistory {
     rows: work_vector(TemporalOccurrence);
+    order: work_vector(usize);
+    positions: work_vector(usize);
+    appended_versions: work_vector(usize);
     edges: work_vector(TemporalUse);
     instructions: work_vector(usize); // optional one-based backend PCs keyed by occurrence
     memory: work_vector(TemporalByteVersion);

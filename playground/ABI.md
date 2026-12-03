@@ -546,9 +546,13 @@ For a Graph `copy`, `createdMemoryLanes` and `retiredMemoryLanes` count
 byte-version transitions separately from guest dispatches. Each active
 `TransferByte` names its copy in `operation`, its source in `address`
 and its destination in `detail`. All source versions precede that copy,
-including for overlapping buffers. The destination and length may change
-within the recorded lane capacity. Growth beyond that capacity returns
-an explicit repair error.
+including for overlapping buffers. Growth beyond the original range
+allocates new stable IDs and inserts their versions into execution order.
+Use each row's one-based `order` to compare a producer with its consumer.
+The row's ID and page offset survive insertion. An expanded candidate
+reports `stagedIndexBytes` for its private dependency index. Cancellation,
+an invalid range or an exhausted history budget preserves the displayed
+index. New slots remain available for later shrink and regrowth.
 
 Before acknowledging a version-2 candidate, call
 `tw_exec_graph_temporal_preview(handle)` after step returns 2. Copy its

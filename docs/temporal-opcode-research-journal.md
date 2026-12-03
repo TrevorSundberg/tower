@@ -206924,6 +206924,55 @@ was serial. Initial production reactor SHA-256 was
 `015a1a829e8de9098a2600d8688531ebaafa0101f48528fd1364b0bae4667b75`
 under the same serial WASI SDK 34 Preview 1 release build.
 
+### Inserting newly observed Graph byte producers before existing consumers
+
+Host 4, assignment `b9380abd-1ea7-4daa-b721-963c8d1852ef`. Main
+`22826e16f92bf4939d5f636bc8dab3313bd42c4b` could reactivate recorded
+copy lanes. Numeric ID order prevented a previously unseen producer from
+feeding an earlier-numbered consumer. Graph now appends stable occurrence
+IDs and inserts them into a separate execution order when a copy grows.
+Cold and fixed-shape histories use implicit identity order. Memory lookup,
+version insertion, allocation lookup, wakeups and dispatch compare execution
+positions. Row and operand pages remain indexed by stable IDs. Inspection
+uses the candidate's private index before acknowledgment. The accepted owner
+retains the previous index until publication or cancellation.
+
+A zero-byte copy grew to two, five and six lanes at both guest widths.
+The native test compares every guest byte, output and result with ordinary
+fresh execution. Its forced history limit denies the first insertion, then
+it cancels a complete expansion and queries the prior zero-lane history.
+The two-copy WASI transport starts with 157 rows. On its first growth the
+copy at 95 acquired slots 158–159 in positions 96–97 and the copy at 120
+acquired slots 160–161 in positions 123–124. Further growth adds separate
+producers to both copies in the same revision, resizes the output write and
+preserves its identity. The transport checks the order of every active
+edge and compares candidate row pages with the acknowledged pages. The
+first expansion staged a 41252-byte index at eight guest pointer bytes.
+Slots and version links are reused through shrink and undo. An actual
+new occurrence consumes the same history limit as cold recording. A
+request beyond that limit fails before publishing. Private staging costs
+are transient. The last accepted high-water row count survives edits.
+
+On host 4, i7-11700KF CPU 8, two serial runs per arm used 111 inputs
+each. After 11 warm-ups per process, fixed-range sparse median wall/CPU
+changed from 0.041/0.042 to 0.043/0.044 ms across 132 samples. Its 68
+identical samples changed from 0.029/0.029 to 0.030/0.030 ms. For the
+two moving copies and resized output, 182 edits measured 0.083/0.084
+ms on Graph opcodes and 0.081/0.082 ms on the checkpoint baseline. The
+18 identical samples measured 0.034/0.034 and 0.034/0.035 ms. The
+opcode Node process peaked at 150760–156968 KiB. Worker overlap was zero.
+These small-program measurements include host transport and trace generation.
+
+Initial production WASI reactor
+`672012b91378c59d7712a33a88e14b42b9db126854dda13240a74d2c1e9df79d`
+used the checked bootstrap and serial release configuration. The smallest
+build caught a missing explicit import of the version-link helper. A first
+portable probe read the previous reactor before linking completed. The
+completed build supplied the order and edge assertions above. Fast retains
+its independent range boundary. This supplies insertion for new copy byte
+producers. Dispatching a previously unseen nonempty checked branch still
+requires a way to materialize its instructions.
+
 ### Inspecting a Graph candidate before display acknowledgment
 
 Host 4, assignment `b9380abd-1ea7-4daa-b721-963c8d1852ef`. The checkbox

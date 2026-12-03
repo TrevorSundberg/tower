@@ -24,12 +24,12 @@ fn opcode_moved_open(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*): b
 
 fn opcode_selected_byte(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, address: usize, id: usize): TemporalOperand {
     return memory.versions.length == 0 ? opcode_memory_before(h, address, id)
-        : opcode_version_before(&memory.bytes, &memory.versions, address, id);
+        : opcode_version_before(h, &memory.bytes, &memory.versions, address, id);
 }
 
 fn opcode_byte_head(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, cell: TemporalByteVersion*): void {
     cell.source = cell.version == 0 ? opcode_word(1) : memory.versions.data[cell.version-1].source;
-    cell.allocation = cell.version == 0 ? 0 : opcode_allocation_before(h, cell.address, cell.source.producer+1);
+    cell.allocation = cell.version == 0 ? 0 : opcode_allocation_before(h, cell.address, opcode_after(h, cell.source.producer));
 }
 
 // Relink the same lane at its new address, between writes before and after
@@ -68,7 +68,7 @@ fn opcode_insert_binding(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*
     }
     var cell = &memory.bytes.data[at];
     var slot = &cell.version;
-    while *slot != 0 && memory.versions.data[*slot-1].source.producer > id {
+    while *slot != 0 && opcode_position(h, memory.versions.data[*slot-1].source.producer) > opcode_position(h, id) {
         slot = &memory.versions.data[*slot-1].previous;
     }
     moved.previous = *slot;
