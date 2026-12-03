@@ -195607,6 +195607,27 @@ Draw supplied four raw scene texels and the corresponding post-conversion tile w
 
 Draw reports that its host Wasm reproduces 11 of the 12 color words and all four depths. Slot 99 Cg differs by one ULP between the reported host and the captured GPU. The fixture preserves the original GPU bits. Rendering assignment `f39039e8-18ae-5b08-9a5d-86ab1eea25d5` can now check the working-color lowering against these captured inputs. Execution of a newly emitted Tower shader on them remains unverified. Draw retains full-scene integration under `7434179a`.
 
+## Default compute compiler and desktop bound-color receipt review
+
+Rendering accepted assignment `7d8f6f13-c484-5e1c-8cc6-46ca2d3b0f62` at worker publication `555be551540441d23322efabf9ee225effd1f54f`. Its collection checkout was `666bbf95`. The 1,432-member manifest verified in the sealed archive (`65d29888647a425225e4710a6dabaf22fb355a81f65fae4206fa5dec43e032ad`). From its extracted root, the following checks cover the complete compiler installation, both targets' paired-storage modules and manifests, the halo pins and the retained browser readback comparisons.
+
+```sh
+(cd compiler && sha256sum --quiet --strict -c ../driver.sha256)
+(cd pair-record && sha256sum --quiet --strict -c ../paired-packages.sha256)
+(cd halo && sha256sum --quiet --strict -c ../halo-reference.sha256)
+sha256sum --quiet --strict -c prior-browser-comparisons.sha256
+```
+
+All 120 installation hashes, 24 paired-storage hashes and nine halo hashes matched. The manager compared all 17 archived Vulkan halo readbacks to the worker's CPU packets and checked all 18 completed WebGPU receipt hashes. These device results came from the previously qualified RTX 4070 Ti. In the original RTX 5070 Ti paired-storage archive (`043391ae4b0310bad6cb4dc9829763096942d9ba596def9c2dd0d3f564ed9b3e`), the eight stock-equivalent streams matched `original/expected.bin` and both edited streams matched `edit/expected.bin`, each 2,930,592 bytes over 196 guarded cases. The integrated compiler replicated the modules used by those device tests.
+
+Rendering also ran the [public nested-helper reduction](../scaffolding/examples/shader_compute/temporal_halo/README.md#reproduce-the-imported-halo-address-call) from Tower `2714d9ee` with the worker's Linux x64 compiler (`774dec3f`). Place the executable next to its `share/tower` resources; the first attempt with a detached copy could not locate Bedrock. The complete kit reproduced the stock halo modules. The nested call exited 1 for both targets with `unsupported Foundation expression`. The two stock modules and both manifests remained byte-identical. Existing assignment `f39039e8` owns the lowering change.
+
+Rendering accepted recovered desktop assignment `6f73e91d-4f92-52e4-be03-847c218e1790`. Both checksum manifests verified in packet `33c78cac94fac16a6c65abc1e10cb85051e84605b6e84bad4abbb39582cc6a6f`. The executed spec matched blob `613449f05b6c443aaf523a63aa2e05b4f0565333` at `120a20e1`. Its single desktop case passed in 22.757 s (24.0 s for the suite), with zero retries or skips, on an RTX 4060 Ti, NVIDIA 620.73.04. The local site's 205 assets were checked against its manifest; its build source was `444d8f42`. On the exact spec revision, Jenkins #253 separately passed the desktop and mobile cases in 19.3 s and 20.2 s. The return checkout `d4e6d69e` identifies where this packet was collected.
+
+Jenkins item 1059 covers integrated main `666bbf95`. Item 1053 retains the earlier `d4e6d69e` request. At review, #259 was running another revision and the hosted receipt remained #258 at `4cd25e6f`. Assignment `b598281a-f1cb-4e4b-b009-abf4c12b03ab` now owns using the same imported two-buffer function on CPU and requesting it as an embedded Linux/Vulkan or Wasm/WebGPU shader. The existing storage-pair transports receive module files. The assignment has seven verified members from the original paired-storage packet for checking the new resident application path.
+
+In parallel, the compiler team landed single-name import resolution in `96704768a` and the editor integration in `44e14b86a`. Its journal at `17c36042d` records native and Playground direct and indirect CPU calls to the same declaration. The rendering call `gpu_shader(frame, vs)` remains assigned to `d30df451`.
+
 ## Imported halo address helper on the public temporal stage
 
 Draw receipt `29088a3a-9427-4f94-9798-1fdade78cdf8` identifies the private probe at Draw `e9fa73fbe7e1432b85b1141add24b40249b06883` (4,307 bytes, SHA-256 `24fb76bde4b860f2f085a3c44bae8a0abb8fd624d229433e8a6dcb3be69374c9`) and its imported module (`65e6a6be8a43565ecd10df45f101486cef3e202301ef66f6398f630a63a5b224`). Draw confirmed both blobs also at `86e74259`. Rendering used the [public Tower stage and helper recipe](../scaffolding/examples/shader_compute/temporal_halo/README.md#reproduce-the-imported-halo-address-call). The starting shader at Tower `702e4dd9` hashes to `66c82c21f8c6d7936d4d686161e53dc866cc0363cd428c76926acc29a9e0c412`. The reduction expresses the address calculation in Tower; only the first load's coordinates change.
