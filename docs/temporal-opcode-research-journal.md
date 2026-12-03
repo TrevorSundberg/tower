@@ -202260,3 +202260,19 @@ places the faulting PC inside libclang_rt.tsan. The link maps and disassembly
 retain the runtime objects and the instrumented load_stage accesses.
 Device TSan, full source-language UBSan and proprietary driver instrumentation
 remain unverified.
+
+**Publication.** The assignment publisher and an independent remote ref
+read verified `fd1e3a70fbbcfc72404d3ab5d8c7580c2634e088` on Tower main.
+The publication check verified the 79 packet entries, the 126 compiler
+kit files and both input archives, then repeated the live import, binding
+collision and restoration checks from a new output directory. All three
+Wasm images and submitted modules matched the qualification run.
+
+At the source receipt check on December 3, 2026, the worker's Jenkins API
+read returned HTTP 401. GitHub reported zero status contexts and zero
+check runs for this revision. The live site reported Jenkins #302's
+`597c02995ca23d6d5d36a150bec5be0b5a684137`, archive SHA-256
+`c7e45ee6624b658fad4748e9f7af782cce63e93b721434e853df9b5a89c49755`.
+Manager progress receipt `13babcf0-5206-41ff-92b1-e1a7978a9c6f` requests
+the scheduled build result. A matching build and hosted archive for this
+regression remain unverified. This receipt adds no executable changes.
