@@ -203946,6 +203946,33 @@ same stack as the prior scene and mip driver-startup controls. Full
 source-level UBSan and a completed TSan device run remain unavailable.
 The evidence includes the actual failures, link maps and command traces.
 
+**Checked publication.** The assigned publisher pushed and read back
+`bfac9d460607815c4f202935af186850d508a6d7` on main after
+`python3 "$(git rev-parse --absolute-git-dir)/kinmen-publication/publish.py" publish --check bash /tmp/scene-mip-5bf4/evidence/commands/publish-check`.
+The check bootstrapped from the public pin, rebuilt both edited suppliers
+across six installed replays, verified every native module and mapping,
+and reproduced the six installed WebGPU files from `7d1da59d`. The
+stock/restored ELF hashes to `7a3cb9065c3634c9f7356feaf6e5a65f5c8e9dd72932dfc663da535efe498b29`,
+the eighth ELF to `001ed2e14331aadacf82986816b744048dd669e922791da97b003f657d02797d`.
+The rendering manager received the source report under
+`7734ee1f-de74-438f-9239-060d06ba48b5`.
+
+The [raw device and build evidence](evidence/scene_mip_vulkan_bfac9d46.tar.gz)
+contains 340 checksummed files in 2,136,008 archive bytes, SHA-256
+`d172dff64dc2fb8fcf302258dcb6bb16ffce6434b5055390bd4752815447014a`.
+A fresh extraction passed every member check. The assignment handoff
+copy matched the Git copy byte for byte. This follow-up records the
+source run and adds its measurements and receipts.
+
+At 14:14 UTC on December 3 the Jenkins job API returned HTTP 401 to
+slot 11. GitHub reported zero status contexts and zero check runs on
+the pushed source. The served receipt still identified the verified Jenkins
+#309 archive at `203f767665ab7112e535abe10699b1ad41ed720e`, SHA-256
+`400612cb25779bf077b6106b818758349f52e33c5ab056a82abc249b04bdb88a`.
+The served manifest matched `512ce09edd99fa75c3a067563a52fecd3de23fb1d08bef428d932284f037a8bc`.
+A successful matching Jenkins build and hosted deployment of the native
+composition remain unverified. [Live receipt](https://tower-lang.org/kinmen-build.json)
+
 ### Repeated binding of the two scene planes on host 12
 
 Rendering assignment `eac39c53-a9e9-47d7-be63-c46d16d99aef` started on
