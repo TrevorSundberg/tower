@@ -205473,6 +205473,10 @@ graphics assertions were the same as in #314. The spec also checks Base64
 marks after the stock Bound case and that expectation changed independently.
 [Build #325 console](https://kinmenkill.com/agents/jenkins/job/tower/325/console)
 
+In [#323](https://kinmenkill.com/agents/jenkins/job/tower/323/console), six of the eight Bound cases reported the missing `vs` entry. The retired-frame case on desktop and mobile held an old draw, then waited ten seconds for `6432` in `#fast-output`. The pane stayed empty on both profiles. That assertion ran before the source edit and before the test released the old frame. The cause of the empty pane was not isolated by that run.
+
+The entire retired-frame test body was byte-identical at #323, #325 and [#326](https://kinmenkill.com/agents/jenkins/job/tower/326/console) (SHA-256 `c8e52125fd8860e081347cfe5179b357192dddbeb80b3234e19c198c02f51ab3`, from its `test('a retired Bound frame` line through its closing `});` line, inclusive). On both profiles in #325 and #326 it observed `6432` in Fast and LLVM, edited the source, released the held frame and verified that the edited result survived. All eight Bound cases passed in both runs. These are existing Jenkins results. This journal entry records their comparison.
+
 Overall #325 passed 534 main Node and 255 browser cases, with two skips in
 each suite. One mobile frozen-shader ZIP case failed. At line 30 the
 Playwright instrumentation's HTTP GET of `/graphics-worker.js` from the
