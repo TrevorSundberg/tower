@@ -8,15 +8,19 @@ testdir=scaffolding/tests/metal_frame
 guest=scaffolding/examples/playground_indirect/main.tower
 (cd "$kit" && sha256sum -c --quiet SHA256SUMS)
 mkdir -p "$out.shaders"
-make -C "$out.shaders" -f "$PWD/scaffolding/examples/native_metal/shaders.mk" -j2 shaders
+make -C "$out.shaders" -f "$PWD/scaffolding/examples/native_metal/shaders.mk" -f "$PWD/$testdir/depfile.mk" -j2 shaders package_depfile
+depfile="$out.shaders/package_depfile"
 cp "$out.shaders/draw.metal" "$out/draw.metal"
 git rev-parse HEAD > "$out/revision"
 sha256sum "$kit/towerc" "$kit/share/tower/runtime-macos-arm64.ll" "$testdir/draw.metal" \
     "$guest" scaffolding/examples/shader_indirect/shaders/*.tower scaffolding/examples/shader_vertex_color/{vertex,smooth_vertex,smooth_fragment,literal_factors}.tower \
     scaffolding/examples/native_metal/{shaders.mk,translate.mk,translate.tower} > "$out/inputs.sha256"
 triple=arm64-apple-macos11
-flags=(--bedrock scaffolding/bedrock.tower --foundation scaffolding/foundation.tower --target "$triple" --jobs 1)
-"$kit/towerc" "$testdir/native.tower" "${flags[@]}" --library --emit object --optimized-ir "$out/fixture.ll" \
+# Tower qualifies colliding private symbols with their lexical source path.
+# All compiler processes here start in the application checkout.
+root=/proc/self/cwd
+flags=(--bedrock "$root/scaffolding/bedrock.tower" --foundation "$root/scaffolding/foundation.tower" --target "$triple" --jobs 1)
+"$kit/towerc" "$root/$testdir/native.tower" "${flags[@]}" --library --emit object --optimized-ir "$out/fixture.ll" \
     --depfile "$out/fixture.d" -o "$out/fixture.o"
 llvm-objdump --macho --disassemble --no-show-raw-insn "$out/fixture.o" > "$out/fixture.dis"
 for call in gpu_draw gpu_draw_indirect gpu_dispatch; do
@@ -43,7 +47,17 @@ for scene in flat uniform; do
 done
 mkdir -p "$out/words"
 "$testdir/prepare_words.sh" "$out/words" "$out.shaders/translate"
-"$testdir/prepare_indexed.sh" "$out/indexed" "$out.shaders/translate"
+"$testdir/prepare_indexed.sh" "$out/indexed" "$out.shaders/translate" "$depfile"
+# Distributed Make rules are read from the matching checkout root.
+# Indexed shader rules also map tool dependencies while their owners are live.
+path_maps=()
+for tool in spirv-as spirv-val; do
+    executable=$(type -P "$tool")
+    path_maps+=("$executable" "\$(or \$(shell command -v $tool),/usr/bin/$tool)")
+done
+for rule in "$out"/{fixture.d,words/provider.d,words/*/{guest,shader}.d,indexed/*/{provider,a/words,b/words}.d}; do
+    "$depfile" "$rule" "${path_maps[@]}" "$PWD/" '' "$root/" ''
+done
 for module in indexed/{3_23,1_7}/{provider,a/words,b/words}; do
     opt -S -verify-each -passes=forceattrs -force-attribute=sanitize_address "$out/$module.ll" -o "$out/$module.asan.ll"
 done

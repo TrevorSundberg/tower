@@ -1,0 +1,67 @@
+import tower;
+import ..tools.tool_words;
+import ..library.bytes;
+import ..library.bytes_types;
+import ..library.vector;
+import ..host.driver_files;
+
+extern fn strlen(text: u8*): usize;
+extern fn strncmp(left: u8*, right: u8*, count: usize): i32;
+extern fn memchr(data: u8*, byte: i32, length: usize): u8*;
+extern fn dprintf(fd: i32, format: u8*, text: u8*): i32;
+
+// Copy a Tower Make path, replacing only a complete input or a directory
+// prefix. Replacements are Make expressions supplied by the package recipe.
+fn package_path(out: ByteBuffer*, path: u8*, mappings: u8**, count: i32): bool {
+    for (var i = 0; i < count; i += 2) {
+        var prefix = mappings[i];
+        var length = strlen(prefix);
+        if length == 0 || strncmp(path, prefix, length) != 0 { continue; }
+        if prefix[length - 1] != *"/" && path[length] != 0 { continue; }
+        if !bytes_append(out, mappings[i + 1], strlen(mappings[i + 1])) { return false; }
+        path += length;
+        break;
+    }
+    for (var i: usize = 0; path[i] != 0; i++) {
+        var byte = path[i];
+        if byte == *" " || byte == *"#" || byte == *":" || byte == *"\\" {
+            if !bytes_push(out, *"\\") { return false; }
+        }
+        if byte == *"$" && !bytes_push(out, byte) { return false; }
+        if !bytes_push(out, byte) { return false; }
+    }
+    return true;
+}
+
+fn relocate(file: u8*, mappings: u8**, count: i32): bool {
+    var input: ByteBuffer = default; defer bytes_dispose(&input);
+    var rule: ByteBuffer = default; defer bytes_dispose(&rule);
+    var words: vector(ByteBuffer) = default; defer tool_words_close(&words);
+    // The driver emits one rule. Decode its target with the same quoting
+    // as its prerequisites by putting both on the right of a synthetic rule.
+    if !driver_read_file(file, &input) || input.length == 0 || input.data[input.length - 1] != *"\n"
+        || memchr(input.data, convert(i32, *"\n"), input.length - 1) != null || !bytes_push(&rule, *":")
+        || !bytes_append(&rule, input.data, input.length)
+        || !tool_depfile_words(rule.data, rule.length, &words) || words.length < 2 { return false; }
+    var target = &words.data[0];
+    if target.length < 2 || target.data[target.length - 1] != *":" { return false; }
+    target.data[target.length - 1] = 0;
+    var out: ByteBuffer = default; defer bytes_dispose(&out);
+    if !package_path(&out, target.data, mappings, count) || !bytes_push(&out, *":") { return false; }
+    for (var i: usize = 1; i < words.length; i++) {
+        if !bytes_push(&out, *" ") || !package_path(&out, words.data[i].data, mappings, count) { return false; }
+    }
+    return bytes_push(&out, *"\n") && driver_write_file(file, out.data, out.length);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc < 4 || argc % 2 != 0 {
+        dprintf(2, "usage: %s file old make-replacement [old make-replacement ...]\n", argv[0]);
+        return 2;
+    }
+    if !relocate(argv[1], argv + 2, argc - 2) {
+        dprintf(2, "Cannot relocate the single generated Make rule in %s\n", argv[1]);
+        return 1;
+    }
+    return 0;
+}

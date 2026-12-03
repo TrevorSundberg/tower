@@ -197276,6 +197276,92 @@ last valid producer for each. The raw assignment archive contains the
 fixture commits, original and candidate logs, pin and member hashes,
 transport bytes, command traces and the publication recheck.
 
+### Linux Metal handoff at two checkout paths
+
+Distributed compiler assignment `768de9ce-ac21-417c-a969-6aa75f7b1d09`,
+host 4. The bf93703a comparison crossed revisions. On two fresh checkouts
+of `14f51bf3768ffe9339a15a0cad64d67412b8d7a6`, the ordinary Metal
+dispatcher built all 148 payload members with the same filenames. The two
+16-depfile sets contained private application roots. Indexed shader rules
+also named the temporary compiler extraction and staged SPIR-V SDK.
+Fixture LLVM, ASan LLVM, disassembly, section/relocation listings and
+sorted symbol tables matched after removing the checkout prefix. Qualified
+private functions kept the directory of their declaring Tower module.
+Three word ASan ModuleID comments contained the opt input path. The other
+changes were the words and top-level manifests, their enclosing digests,
+and cache tar creation times. Both processes reported one passing encoding
+test. The first PRoot environment failed at shader compilation. The matched
+runs instead used the explicit SYSROOT accepted by the native link recipe.
+
+With the frozen compiler, two builds at fixture child `93e2453b`
+produced identical inner and outer bytes. Main meanwhile adopted a new
+bootstrap that adds the assembler and validator selected on PATH to
+the three scalar word shader rules. A first integration build at
+`c00ed42c` retained both physical tool paths. Preserve the PATH-selected
+tools for those rules separately from the indexed compiler's explicit SDK.
+
+The final producer on frozen fixture child
+`900de94e7a450c4bf583b69ac0c1256fd14ecc0e` ran twice. Each run used
+`bash playground/scripts/check-platform-handoffs.sh metal` with a fresh
+cache and the default private application checkout and build/metal-package
+directory. Make used two jobs, Tower one. On the same i7-11700KF, CPUs
+4,5, under both host 4 timing locks, GNU time measured the following
+seconds and peak process RSS in KiB. These end-to-end samples include
+pin verification, downloads, extraction and archive verification. OS
+pages were warm. Network latency varied. Helper allocation counts and
+aggregate process-tree memory were not measured.
+
+| Frozen application and producer | Wall | User | System | RSS |
+| --- | ---: | ---: | ---: | ---: |
+| Original A | 17.58 | 17.60 | 2.56 | 506112 |
+| Original B | 17.15 | 17.55 | 2.58 | 495088 |
+| Corrected A | 17.38 | 17.98 | 2.55 | 495876 |
+| Corrected B | 17.42 | 17.83 | 2.63 | 495768 |
+
+Both corrected archives verified all 148 members, including the nested
+indexed, word and window receipts. The inner SHA-256 was
+`54b1ab4570b40f9bb382baa0250674db36f738ddc6bfdaa2ba12fc6d64390648`.
+The complete cache tar was
+`02cb8d5909b64c7362dd3e8cdec66f630687f578346d92c75f805a93bd356400`.
+The compiler remained `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`,
+Debian LLVM 19.1.7, SPIRV-Tools 2023.1 and the indexed compiler archive
+`adbcc68cc67e7994a4b2088005bc707691192b4efbc489cae4b3e24211b64269`.
+The original inner archives hashed to
+`29d867cc5f796fa126a01be4733fc5ebb83f0f507bca626edb00f392801281ac` and
+`e7c73f930abf0222b28fa41fafc0bfa0bd986e42beae4c06a3d9e4793514ad4c`.
+
+Linux supplies the same lexical checkout anchor through /proc/self/cwd
+for fixture symbols. Its source suffix identifies each declaring module.
+The serialized Make rules resolve repository files from the checkout
+root and retain the compiler pin, selected archive and SPIR-V tools.
+The word ASan listings name their package-relative bitcode inputs.
+Sorted tar members carry fixed ownership, modes and timestamps on the
+Metal transport. Verification compared the fixture's section contents,
+relocations, annotated disassembly and LLVM with the original.
+GNU Make resolved all 16 distributed rules. Touching each explicit
+helper object, selected host runtime IR, three startup objects, libc,
+compiler and Make recipe individually rebuilt the executable once with
+the same bytes. A second invocation was clean. The helper's source object
+stayed clean on the runtime change.
+
+In child `d24af320` a device-label string edit reached fixture.o and both
+LLVM texts. Its instruction disassembly and separate window object stayed
+identical. Malformed child `22793547` exited 1 with the Tower filename,
+line 177 and grammar location. The good cached tar, marker, and already
+installed handoff directory retained their bytes. The direct package script
+writes an intermediate directory. The dispatcher publishes the verified
+handoff after success.
+
+Clang 19 cross-compiled the 15 prepared ASan modules and all referenced
+ASan symbols. Linux ASan and LLVM bounds checking ran the ordinary
+depfile utility on the real rule, escaped Make names and a rejected second
+rule. TSan completed those serial cases on attempts 8, 2 and 26,
+respectively. Earlier attempts failed during TSan address-space setup on
+the host's personality restriction. Link maps and instrumentation evidence
+identify the helper and its runtime. These tests cover Linux packaging.
+Full source-level UBSan and Apple runtime/device execution are outside
+the recorded coverage.
+
 ### Editor CI launcher and the five Linux-produced handoffs
 
 Distributed compiler assignment `bf93703a-3007-4535-9a25-31257bee4d84`

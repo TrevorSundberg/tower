@@ -38,7 +38,7 @@ for variant in stock edited restored; do
     opt -verify-each -passes='internalize,globaldce,default<O2>' -internalize-public-api-list=tower_main,tower_metal_fixture \
         "$dir/linked.bc" -o "$dir/words.bc"
     llc -mtriple="$triple" -relocation-model=pic -filetype=obj "$dir/words.bc" -o "$dir/words.o"
-    opt -S -verify-each -passes=forceattrs -force-attribute=sanitize_address "$dir/words.bc" -o "$dir/words.asan.ll"
+    (cd "$out" && opt -S -verify-each -passes=forceattrs -force-attribute=sanitize_address "$variant/words.bc" -o "$variant/words.asan.ll")
 
     "$tc" "$source" --jobs 1 --target vulkan1.1 --shader-stage compute --entry "$entry" --depfile "$dir/shader.d" -o "$dir/mix_word.spv"
     spirv-val --target-env vulkan1.1 "$dir/mix_word.spv"

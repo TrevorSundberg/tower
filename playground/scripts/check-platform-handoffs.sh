@@ -137,7 +137,11 @@ for variant in "${variants[@]}"; do
     if [[ $producer != "$previous" ]]; then
         # A killed writer leaves at most one partial file. The last successful
         # package stays readable until rename commits its replacement.
-        tar -cf "$cache/incoming.tar" -C "$scratch" "$variant.last" -C "$root" "$producer/$variant"
+        tar_flags=()
+        if [[ $variant == metal ]]; then
+            tar_flags=(--sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX)
+        fi
+        tar "${tar_flags[@]}" -cf "$cache/incoming.tar" -C "$scratch" "$variant.last" -C "$root" "$producer/$variant"
         mv -T "$cache/incoming.tar" "$saved"
     fi
     if [[ ! -f $root/$variant.last ]] || ! cmp -s "$scratch/$variant.last" "$root/$variant.last"; then
