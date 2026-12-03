@@ -39,9 +39,14 @@ check_input() {
     "$out/scene" < "$out/$name.in" > "$out/$name.out"
     cmp "$out/$name.ref" "$out/$name.out"
 }
-for spec in '1 7 1' '17 33 1' '1025 40 0'; do
+# At 48 bytes per body, 21,845 and 21,846 straddle 1 MiB.
+for spec in '1 7 1' '17 33 1' '1025 40 0' '21845 2 0' '21846 2 0' '65535 2 0'; do
     read -r count ticks mode <<< "$spec"
     "${ref[@]}" generate "$count" "$ticks" "$mode" > "$out/$count.in"
+    if [[ $count == 65535 ]]; then
+        # Address the last valid body with both impulse extremes.
+        printf '\376\377\200\177' >> "$out/$count.in"
+    fi
     check_input "$count"
 done
 # Revise the middle command in the 17-body history after 16 predicted ticks.

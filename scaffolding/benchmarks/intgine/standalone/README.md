@@ -50,6 +50,14 @@ with managed C# for 1 body over 7 ticks and 17 over 33. At 1,025 bodies and
 40 ticks the CLI emits one hash per tick and the managed/native interop check
 still compares all six lanes for every body at every tick.
 
+The same check runs two ticks on either side of a 1 MiB caller-owned state
+buffer. At 21,845 bodies the state uses 1,048,560 bytes. At 21,846 it uses
+1,048,608. The largest count representable in the input header, 65,535,
+uses 3,145,680 bytes. Its third tick targets the last body with impulses
+of −128 and +127. C# checks all state words and both guard words. These
+sizes describe this ABI's state payload. The private Intgine world's allocator
+and its growth policy still require a read grant to measure.
+
 The three-byte header contains the body count (little-endian unsigned 16)
 and a mode byte (0 for a per-tick hash or 1 for all words plus the hash).
 Each tick is a four-byte record with a little-endian unsigned 16-bit target

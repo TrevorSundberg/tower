@@ -210610,6 +210610,17 @@ fixture exports and no imports. Windows loader execution is checked on the
 external worker separately. The packaging step does not change the simulation
 or its measured interval. Reproduce from the repository root with
 `bash scaffolding/benchmarks/intgine/standalone/package.sh NEW_DIRECTORY`.
+
+The Linux ABI handled 21,845 and 21,846 bodies for two ticks on either
+side of 1 MiB of live state. At 65,535 bodies the state used 3,145,680
+bytes, plus two eight-byte guards in the managed harness. A third command
+hit the last valid index with the extreme impulse values. The native
+shared library and C# matched on all 393,210 words at each tick and both
+guards survived. The command-line outputs also matched each reference.
+These are payload and bounds measurements on the public standalone fixture.
+Original Intgine world residency and the relative stress timings still
+depend on access to its pinned sources and inputs. The simulation is
+unchanged by the additional checks.
 ## Standalone Intgine prediction corrections
 
 Assignment 87b3108c-033a-4f02-8a9c-8741e22a36c8 started from

@@ -4,6 +4,10 @@ The [standalone .NET and pure Tower comparison](standalone/README.md) runs
 fixed-point spring simulation, raw-state checks and native library interop.
 It has no Unity package dependencies.
 
+The [standalone prediction comparison](prediction/README.md) measures
+Graph and Fast repair against fresh .NET state. It includes guest dispatches,
+retained history, and the diagnostics from rejected input-length changes.
+
 The [first live Unity/Tower ECS pair](entity_iteration/README.md) records
 the pinned Editor, package lock, Windows checksums and native samples.
 Other reference fixtures cover the [packet codec](packet_codec/README.md)
