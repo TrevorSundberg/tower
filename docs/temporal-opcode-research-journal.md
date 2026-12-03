@@ -200829,6 +200829,60 @@ Before delivery, Jenkins' Tower API returned HTTP 401 on host 11 and the
 live site receipt identified `0da8724e5898bb22c0b407f56399fdec108b581d`
 and archive `9fd9aa3b51b260b16d6bbc695a65954955665308329c41a71ee40703330b34fb`.
 
+#### Physical replay of the corrected fixed-32 baseline
+
+For assignment `a4b3db87-44d5-4560-a626-4789dd0529ec`, host 11 ran the
+unmodified `native_import_check/check.sh` from
+`8d6b05355b9f3302e8096d0e4bdfae343b0e7a4e` with its clean bootstrap-built
+Linux x86-64 compiler (SHA-256 `6f4e9c4597aa5d7c484770a9e06c5c14a2b2281056447a184c53c3450421e933`).
+The third argument was the saved alternate from the checksummed `5a2f0874`
+packet. All 257 inventory entries verified. The script matched that saved
+shader to the historical SDK and its pixels to the seal, then submitted
+the corrected alternate to the GPU. The same CPU witness file, Git blob
+`c47168d25ac1420bb60dbe9cca6e863c7f34ca84`, passed at one and four jobs
+at both source revisions. The query change preserved the w2 evaluation order.
+
+| Source used for the fragment | Submitted or sealed element 6 / element 2 SPIR-V SHA-256 prefixes | Bytes per fragment |
+| --- | --- | ---: |
+| Historical `3f787714` SDK reference | `a2d67962` / `886d6b32` | 12,960 |
+| Corrected fixed 32, `8d6b0535` import replay | `689a8791` / `776507b6` | 12,896 |
+| Queried extents, `8cf6fd82` import replay in the `3e04157b` handoff | `fb4cbc72` / `fd4ba9e1` | 13,220 |
+
+The observer captured the actual `vkCreateShaderModule` spans on physical
+RTX 4060 Ti, NVIDIA 620.73.04, UUID `b19c442c295158d9dda54afd59491e5c`.
+Stock, shifted vertex and corrected alternate each submitted on family 0,
+queue 0, signaled their fence and read coherent memory with the Khronos
+layer active. All submitted modules matched their validated direct
+emissions. All 816,080 stock bytes and 163,216 alternate bytes matched both
+the saved expectations and the corresponding query captures. Their combined
+SHA-256 was `4a9f8c6a755588707b6340d15a83da09e0a8e0240db40f07e0d178b0b021fe1a`.
+The 816,080 shifted-vertex bytes matched the independent expected image
+and the shifted query capture, SHA-256 `ac4fad7d67cc6a689071fa0be0a7cc213aa9d0664c8e4ceb150370850fde7ff0`.
+The private linker-input rebuilds, clean second invocations, failed binding
+and wrong-stage last-good checks completed at the fixed revision.
+
+A paired run froze the `8d6b0535` host, triangle, blocks, history, bloom
+and stock 32³ LUT and built both executables with the `3e04157b` SDK and
+identical flags. The query adds 324 bytes of SPIR-V (2.51%). Both linked
+files were 70,448 bytes. The observer verified the two stock modules and
+all five frames first. Six alternating fresh-process pairs after one warm-up
+pair used CPUs 2–5 on the idle Xeon E5-2676 v3, the host 11 timing lock,
+warm files and the validation layer disabled. Every timed run checked its
+fence and all stock bytes. Fixed/queried median wall was 0.18/0.18 s,
+median user+system CPU 0.18/0.17 s and maximum RSS 105,960/106,104 KiB.
+Elapsed time includes startup, pipeline creation, submission, readback and
+file output. This experiment collected no shader-only GPU timestamps.
+
+The [replay packet](evidence/native_lut_w2_8d6b0535.tar.gz)
+contains exact commands, submitted modules, readbacks, timings and build
+logs. Its SHA-256 is `99ca97bd17be9a2bf7115c10b3f2c87e90f7ec9ae4452e6faf3dbb3db0aeeaab`.
+This receipt adds evidence for the existing extent SDK, delivered at
+`3e04157b93cfbf36c8730f7d1447e144e3abc9fb`. At this check host 11
+received HTTP 401 from the Jenkins job API and GitHub listed zero commit
+statuses on that handoff. The live site identified
+`65a27171935945f6a239b60386c6c8dfcbf70efa` with archive SHA-256
+`58aab20f27818b161a8562ec0a283f9a36af4761a289cfb4e032a65da338f36e`.
+
 ### Draw application replay with fragment output helpers and separate scene depth
 
 Draw report `84d34d1f-5aa0-491b-b3d5-caf4c51b16a0` used [Draw
