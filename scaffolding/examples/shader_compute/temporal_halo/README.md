@@ -157,3 +157,5 @@ export TOWERC="$out/compiler/towerc" SDK=${VULKAN_SDK:-/usr}
 export TOWER_SHADER_RESOURCES="$out/compiler/share/tower"
 bash scaffolding/examples/shader_compute/temporal_halo/check.sh "$out/halo"
 ```
+
+The [working-color development pin and four-texel replay](working/README.md) extend the checked profile with source-ordered scalar math, component stores and statically bound helpers, including the imported border-address calculation.

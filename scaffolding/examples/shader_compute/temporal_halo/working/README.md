@@ -44,3 +44,23 @@ To run just the three captured-input variations, install the repository's Playwr
 | Edit the imported row helper | Row two repeats row one, including its depth | `02ea6f47eb74c92b98a8d600b6ca4af767f1dfad542481f985101b2f64af40da` |
 
 Vulkan selected SwiftShader Device (Subzero), CPU, vendor 6880, device 49374, driver ID 10, version 20971520. All three submissions signaled their fence. Chromium 159.0.8154.6 selected the Google SwiftShader fallback adapter, device 0xc0de. Each queue completed and mapped its readback. Physical-device execution of these new modules and integration of Draw's private temporal entry remain open.
+
+## Use the published development pin
+
+The [Linux x86-64 development kit](../../../../../distributions/tower-halo-working-c3327e2c-linux-x64.tar.gz) contains the compiler built from Tower main `c3327e2c947ad52ad0aec8014fe188e7ce4ef36a`, its installed resources, both target modules and manifests for all three variants, disassemblies, input and expected packets, source checksums and the software execution receipts. Its SHA-256 is `e895cfaeb58ed31bb1e0bf07dda315d9bf89a05eb99bc8dcb9a206a1f2548bf0`. From the repository root in the LLVM environment described above:
+
+```bash
+set -euo pipefail
+pin=distributions/tower-halo-working-c3327e2c-linux-x64.tar.gz
+echo "e895cfaeb58ed31bb1e0bf07dda315d9bf89a05eb99bc8dcb9a206a1f2548bf0  $pin" | sha256sum -c
+kit=$(mktemp -d)
+tar -xzf "$pin" -C "$kit"
+(cd "$kit" && sha256sum --strict --quiet -c SHA256SUMS)
+export TOWERC="$kit/towerc" TOWER_SHADER_RESOURCES="$kit/share/tower"
+out=$(mktemp -d)
+bash "$kit/example/build.sh" "$out" "$kit/example/working/select.tower"
+(cd "$out" && naga neighborhood.wgsl)
+for ext in wgsl spv wgsl.manifest spv.manifest spvasm; do
+    cmp "$out/neighborhood.$ext" "$kit/products/working/neighborhood.$ext"
+done
+```
