@@ -196005,3 +196005,11 @@ checks passed, with zero failures, skips or cancellations. The edit test took
 the selected producer through 31, 51 and 31 on retained and cold inputs. The
 cross checks exercised all six target profiles with the packaged link inputs.
 Rendering owns GPU acceptance and the manager is tracking Jenkins.
+
+### Replacing a selected stdin character with itself in Temporal Base64
+
+The owner reported that selecting the fourth character of `catdoge` and typing `d` highlighted the driver. On main at `32412cb0a` the textarea assigned its value to the project, invalidated the execution revision and scheduled all selected backends on every input event. Reuse within `encode_group` occurs after driver entry. An unchanged group can therefore coexist with a fresh trace of the driver, reads and writes.
+
+The editor now checks the retained stdin value before invalidating a stream project. On a settled identical replacement it clears the last source decorations and stdout activity and keeps the displayed bytes and the acknowledged worker history. A scheduled or running real edit keeps its work. Descriptor input commands and deliberate Execute retain their existing entry points. For real edits the stream runtime still records accepted writes with `temporal_record(TemporalAccess.Copy)`. Its changed byte lanes are intersected with actual Graph `platform_write` spans. Clearing old marks after a no-op creates no write event.
+
+The existing two-profile source-trace scenario now types the real replacements `o → w → o`, expects one entered group, two reused groups and stdout bytes [5,7) each way, then types the selected `d` again. It checks the three worker dispatch counts, source decorations, output marks and unchanged text before the subsequent deletion. Syntax checks and six isolated calls through the input handler passed on Node 24.22.3, covering idle, running, scheduled, changed, descriptor and ordinary inputs. The actual keyboard and worker checks are assigned to Windows job `91f631e3-c242-4767-b401-750b4a2439af`. Production verification requires the matching Jenkins site delivery.

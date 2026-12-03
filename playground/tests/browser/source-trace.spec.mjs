@@ -126,18 +126,46 @@ for (const profile of ['bundled', 'standard']) {
       ['catdogxyz',[2]], ['catdogxyz',[]], ['catXdogxyz',[1,2,3]],
     ]) await run(text,changed);
     await run('catdoge',[1,2]);
-    await run('catdwge',[1]);
-    await expect(writtenOutput).toHaveText(['Hd']);
-    await run('catdoge',[1]);
-    await expect(writtenOutput).toHaveText(['G9']);
-    // Reproduce a single stdin edit with the stock auto-run and trace controls.
+    // Exercise the actual keyboard and the stock auto-run and trace controls.
     const targets = page.locator('#build-targets summary');
     await targets.click();
     await page.locator('#trace-source').uncheck();
     await targets.click();
     await page.locator('#auto-execute').check();
     await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
+    await page.evaluate(() => {
+      const requests = window.base64StdinRequests = [];
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function(message, ...rest) {
+        if (message.streamKey) requests.push({backend:message.backend, stdin:message.stdin});
+        return post.call(this,message,...rest);
+      };
+    });
     await input.focus();
+    for (const [key,stdin,mark] of [['w','catdwge','Hd'],['o','catdoge','G9']]) {
+      await input.evaluate(el => el.setSelectionRange(4,5));
+      await input.press(key);
+      await expect(input).toHaveValue(stdin);
+      await expect(writtenOutput).toHaveText([mark]);
+      await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
+      const receipt = JSON.parse(await page.locator('#execution-output').getAttribute('data-stream'));
+      expect(receipt).toMatchObject({entered:1,reused:2,stdoutEdges:[5,7]});
+      expect(await page.evaluate(text => window.base64StdinRequests.filter(r => r.stdin === text)
+        .map(r => r.backend).sort(),stdin)).toEqual(['fast','interpreter','llvm']);
+    }
+    expect((await editor.evaluate(traceDecorations)).length).toBeGreaterThan(0);
+    await input.evaluate(el => el.setSelectionRange(3,4));
+    await input.press('d');
+    await expect(input).toHaveValue('catdoge');
+    await expect(page.locator('#guest-run')).toHaveText('Stdin unchanged · no guest execution');
+    expect(await editor.evaluate(traceDecorations)).toEqual([]);
+    for (const id of ['execution-output','fast-output','llvm-output']) {
+      await expect(page.locator('#'+id)).toHaveText('Y2F0ZG9nZQ==');
+      await expect(page.locator('#'+id+' mark')).toHaveCount(0);
+    }
+    // Let the normal zero-delay auto-run dispatch reach the worker boundary.
+    expect(await page.evaluate(() => new Promise(resolve => setTimeout(() =>
+      resolve(window.base64StdinRequests.length),0)))).toBe(6);
     await input.evaluate(el => el.setSelectionRange(3,7));
     await input.press('Backspace');
     await expect(input).toHaveValue('cat');

@@ -1239,7 +1239,17 @@ onCompilerSelection(selection => {
   ++generation; dirty = true; executedRevision = -1; clearCompiled(); clearInspection(); controls(); schedule();
 });
 $('program-input').oninput = () => {
-  project.stdin = $('program-input').value;
+  const stdin = $('program-input').value;
+  if (project.temporalInput && !descriptorRoots.size && stdin === project.stdin) {
+    // A real edit already in flight still owns its results and trace.
+    if (!autoTimer && !isExecuting()) {
+      clearSourceTrace();
+      for (const backend of backendIds) runnerPanes.get(backend).clearStreamActivity();
+      $('guest-run').textContent = 'Stdin unchanged · no guest execution';
+    }
+    return;
+  }
+  project.stdin = stdin;
   ++saveSequence;
   persist();
   if (descriptorRoots.size) {

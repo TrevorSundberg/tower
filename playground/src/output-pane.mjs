@@ -49,6 +49,11 @@ export class OutputPane {
     delete this.output.dataset.stream;
     this.output.removeAttribute('title');
   }
+  clearStreamActivity() {
+    if (!this.output.hasAttribute('data-stream')) return;
+    for (const mark of this.output.querySelectorAll('mark.stdout-change')) mark.replaceWith(...mark.childNodes);
+    this.clearOutputReceipt();
+  }
   setGraphicsStatus(text) {
     if (!text) {
       this.graphicsStatus?.remove();
