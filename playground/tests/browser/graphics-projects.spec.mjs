@@ -540,11 +540,16 @@ test('switching directly between fare and perspective drains the previous projec
     worker.on('close', () => { workers[id].closed = performance.now(); });
   });
   async function observe(step) {
-    observations.push({step, ms:performance.now(), project:await picker.inputValue(),
-      stdin:await input.inputValue(), output:await output.innerText(),
-      status:await page.locator('#execution-status').innerText()});
+    const ms = performance.now();
+    const state = await page.evaluate(() => ({
+      project:document.querySelector('#project-kind').value, stdin:document.querySelector('#program-input').value,
+      output:document.querySelector('#project-output').innerText, status:document.querySelector('#execution-status').innerText,
+    }));
+    observations.push({step, ms, ...state});
   }
   async function fare(step, mode, values, entries) {
+    await page.waitForFunction(mode => document.querySelector('#project-output strong')?.textContent.startsWith(mode), mode,
+      {timeout:60000});
     await expectRows(page, mode, ['Cars needed','Price per car','Total fare'].map((label,i) =>
       [label, values[i], entries[i]]));
     await observe(step);
@@ -552,7 +557,8 @@ test('switching directly between fare and perspective drains the previous projec
   async function frame(name, edited) {
     // Selection clears this panel before auto-execution starts. An idle
     // execution panel in that interval does not establish presentation.
-    await expect(output).toHaveText(/\S/, {timeout:45000});
+    await page.waitForFunction(() => document.querySelector('#project-output').textContent.trim() &&
+      document.querySelector('#execution-panel').getAttribute('aria-busy') === 'false', undefined, {timeout:45000});
     await checkPresentedDevice(canvas);
     await expect(output).toHaveText('3 vertices · 64 × 32');
     await expect(page.locator('#execution-status')).toContainText('Finished · backends match');
@@ -560,9 +566,8 @@ test('switching directly between fare and perspective drains the previous projec
     await observe(name);
   }
 
+  await page.addInitScript(() => localStorage.setItem('tower-auto-execute-v1', 'false'));
   await page.goto('/');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#auto-execute').uncheck();
   const fareId = await openTemporalFixture(page, 'temporal_receipt', ['fare_project.tower','meter.tower'], '63');
   await page.evaluate(observeFareReplies);
   const readTrace = () => page.evaluate(() => ({fare:window.fareReplies.events, gpu:window.pendingDraw?.events}));
@@ -607,8 +612,12 @@ test('switching directly between fare and perspective drains the previous projec
     for (const edited of [false, true]) {
       const trip = edited ? '74' : '48';
       const values = edited ? [2,4,8] : [1,8,8];
+      // Keep the completed fare owner while changing to manual execution.
+      // The picker must retire its next held apply, before any edited draw.
+      if (edited) await page.locator('#auto-execute').uncheck();
       await page.evaluate(() => { window.fareReplies.armed = true; });
       await input.fill(trip);
+      if (edited) await execute.click();
       await page.waitForFunction(() => window.fareReplies.held);
       const held = await page.evaluate(() => window.fareReplies.held);
       expect(held.result.retained).toBe(true);
@@ -619,7 +628,6 @@ test('switching directly between fare and perspective drains the previous projec
       await select(page, 'gpu_perspective');
       const name = edited ? 'edited' : 'original';
       if (edited) {
-        await page.locator('#auto-execute').uncheck();
         await changeSource(page, 'vertex_one_red: f32 = 0.5', 'vertex_one_red: f32 = 0.75');
         await execute.click();
       }
@@ -639,6 +647,7 @@ test('switching directly between fare and perspective drains the previous projec
       await expect(input).toHaveValue(trip);
       if (edited) await page.locator('#auto-execute').check();
       await fare('reopened ' + trip, 'Initial', values, [1,1,1]);
+      await page.waitForFunction(() => !document.querySelector('#execute').disabled);
       await execute.click();
       await fare('repeated ' + trip, 'Retained', values, [0,0,0]);
     }
