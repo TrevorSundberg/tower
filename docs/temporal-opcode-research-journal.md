@@ -196355,6 +196355,20 @@ with its matching `branch-B-zZ.bin` before hashing the ordered stream.
 The prior physical readbacks cover the independent resource fixture.
 This documentation handoff reuses the original compiler and device evidence.
 
+Draw subsequently compiled the complete two-lane PARTICLE_SETUP from one
+annotated source (`bd90475c`) with the SDK at Tower `9c285b63`. In Draw receipt
+`74022c41-2a44-4378-ad2f-13b2853d2717`, the ordinary SPIR-V (`65f8c7cf`)
+passed Vulkan 1.4 validation. Naga validated both direct WGSL (`f436a434`)
+and Draw’s compact projection (`d5363d70`).
+
+Draw’s native CPU replay matched every one of the 906 command words for all
+72 archived Vulkan calls and 48 archived WebGPU calls. It also matched the
+12 sequential Intel cases (`60864853`) and six slot-boundary cases (`db886f72`).
+Rendering rechecked the Tower SDK archive and all 13 checksums in the public
+fixture, including the ordered 21,744-byte boundary stream. Draw’s existing
+application assignment owns device readback of the compiled modules and
+the full-island comparison.
+
 ### Draw's native Windows Vulkan comparison for PARTICLE_FINAL
 
 Draw report `82f9b43c-d9d1-4d5b-a212-cd5f87600dcb` tested the packaged Tower SPIR-V `17660dec` on Intel `8086:7d67`, Windows Vulkan driver `32.0.101.9175`. The compiler was `fed9d073` from Tower `793acf28`. Rendering rehashed the [portable shader package](../distributions/tower-particle-final-fed9d073-shaders.zip) from Tower `c6711ad1` and verified SHA-256 `adc6c1e78ab3acb932ac908fc294c213fa720af754cf2e10c73e8d7cdb2f1904`.
