@@ -200109,6 +200109,91 @@ linear-filter values arithmetically. They are analytical controls. Draw
 retains its Intel stock frames and 14 NVIDIA captures for the device
 comparison at `d19afe96`.
 
+#### Native combined fragment qualification on host 11
+
+Rendering assignment `6334bc7e-2d7f-46da-b44b-fe315d62ddc0` rebuilt the
+`e2624f63` example from its checksummed SDK. The reduced source SHA-256
+was `b74dcc539eeb63e90ed56d0d863a436538d1a9b6b1237a9fd42f1a4233bad6d3`.
+The original compiler accepted `reduced.tower --emit llvm-optimized --target
+x86_64-pc-linux-gnu --jobs 1` (IR `c250ecfe`). Adding `--library` rejected the
+HUD's top-level initializer at 10:1. The original Vulkan command rejected
+the added plane at 23:1. Its four-resource signature required a separate
+sampler and had no operation for normalized, filtered bloom.
+
+The [native Tower fragment](../scaffolding/examples/shader_package/history_lut/native_present.tower)
+uses nominal resource operands, a counted combined-volume binding, two
+read-only std430 records, and a push record. Entry name, descriptor
+coordinates, resource parameter order and static LUT index come from the
+checked program. The sampled pair also works without blocks. The normal
+SPIR-V writer decorates native floating arithmetic with `NoContraction`.
+Fragment blocks accept scalar words, four-word vectors, f32[16] column-major
+matrices and nested scalar records. Explicit byte arrays reserve padding.
+The implementation reads f32/u32 scalar members and constant vector lanes,
+with up to three block parameters including at most one push block.
+
+The final clean Linux build used the repository bootstrap, LLVM 19 and
+parent `01b23c53ce9d6e8baa42ebbd37b5f85c4cb8b125`. Native objects,
+SPIR-V validation, disassembly and SPIRV-Cross reflection passed. Draw's
+`feaeb75c` stock types, offsets and sampler settings above are attributed to
+Draw's disassembly at `fa5de465`. Host 11's assigned GitHub reader returned
+404 for that private commit. Independent local reflection covers the emitted
+Tower product. Its SHA-256 is
+`a2d67962863d43bc3d55ddcaed5e8fd3e292239ea25bc48c5a0c37a99e66e034`.
+The module contains two base-level size queries, five 2D samples and one 3D
+sample, all at explicit LOD zero. Its array access uses constant 6 from ten
+combined descriptors. The two sets legally reuse binding 6. A same-set
+collision, runtime index, short array, invalid axis, write to the commands
+record and wrong plane type each failed and preserved both active files.
+Sixteen separate-sampler HUD modules and manifests (four variants on each
+API) reproduced the `e2624f63` SDK references byte for byte.
+
+On physical NVIDIA GeForce RTX 4060 Ti, driver 620.73.04, device UUID
+`b19c442c295158d9dda54afd59491e5c`, the graphics queue at family 0 index 0
+completed one submission. The fence signaled before mapping coherent memory.
+Validation reported no VUID. The fixture uploads 400×225 RGBA16F bloom
+with red in column 51, green in column 50 and blue in row 51. It supplies
+history (0, 0.125, 2), controls (10, 1), tint (1, 0.5, 1), the stock
+atmosphere sampler described above and a synthetic 32³ LUT ramp at element 6.
+Other elements hold a distinct constant 3D view. Each 101×101 RGBA32F target
+contains pixel (100,100). The width and height below are temporal inputs.
+
+| Screen | Path | Observed RGB at (100,100), alpha 1 |
+| --- | --- | --- |
+| 799×449 | One tap | 0.06201172, 0.48681641, 0.62207031 |
+| 799×450 | One tap | 0.06201172, 0.48681641, 0.62207031 |
+| 800×449 | One tap | 0.06201172, 0.48095703, 0.62207031 |
+| 800×450 | Four taps | 0.28808594, 0.46582031, 0.62548828 |
+| 800×450 | Raw push flag | 0, 0.125, 1 |
+| 800×450 | Graded with index edited to 2 | 0.5, 0, 1 |
+
+The original fixture left the module output slot uninitialized and the
+checked creator refused it. Initializing the slot allowed the submission.
+The first ideal-filter comparison failed at four-tap red, where the
+analytical graded value is 0.28931546. The fixture now uses an absolute
+tolerance of 0.002 for that component and 0.0007 for other graded RGB.
+Raw, alternate LUT and alpha require equality. These thresholds qualify
+this fixture on this adapter. The [readback](../scaffolding/examples/shader_package/history_lut/native_readback.tower)
+computes its ideal stripe coefficients independently of the four-tap shader.
+The saved six frames total 979,296 bytes, SHA-256
+`4a9f8c6a755588707b6340d15a83da09e0a8e0240db40f07e0d178b0b021fe1a`.
+Draw owns the private entry, HUD integration, stock LUT and full-scene comparison.
+
+Compiler cost used one idle host 11, Xeon E5-2676 v3, Linux x86-64,
+the unchanged public HUD and four alternating fresh-process pairs with
+warm filesystem state. After the first pair, median wall at one job on
+CPU 2 was 0.74 s before and 0.75 s after. At four jobs on CPUs 2–5 it
+was 0.89 s before and after. Observed peak RSS across those three pairs
+was 80,792 / 81,028 KiB and 90,072 / 89,716 KiB. This measures shader
+compilation. The readback supplies correctness evidence only. No allocator
+retention counter was available for this invocation.
+
+The normal native entry at four jobs produced identical SPIR-V through
+address, LLVM bounds and thread instrumented driver builds. The link maps
+identify `host.a(runtime-allocate.o)` and `host.a(tower_work_host.o)`.
+Disassembly of `sample_combined` shows the ASan and TSan access checks.
+Instrumentation covers the driver, host and pthread work translation units.
+The device driver and the other compiler objects ran without instrumentation.
+
 ### Draw application replay with fragment output helpers and separate scene depth
 
 Draw report `84d34d1f-5aa0-491b-b3d5-caf4c51b16a0` used [Draw
