@@ -22,7 +22,9 @@ struct TemporalOpcodeRepair {
     tasks: usize;
     inspected: usize;
     edges_checked: usize;
+    recorder_dispatches: usize;
     changed_bytes: usize;
+    memory_bytes_changed: usize;
     pending: usize;
 }
 
@@ -72,7 +74,8 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
     var a = opcode_read_operand(h, r, first);
     var value = a;
     var n = row.node == null ? null : sem_get(row.node);
-    if row.kind == TemporalOpcode.Fixed { return "Temporal repair requires a changed call or range"; }
+    if row.kind == TemporalOpcode.Write { value = row.value; }
+    if row.kind == TemporalOpcode.Fixed || row.kind == TemporalOpcode.AccessShape { return "Temporal repair requires a changed call or range"; }
     if row.kind == TemporalOpcode.Load {
         if a != convert(u64, row.detail) { return "Temporal repair requires a new load address"; }
         value = 0;
@@ -101,7 +104,17 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
     }
     if row.kind == TemporalOpcode.Convert { value = im_convert_value(m, a, &sem_get(n.value).type, &n.type, n.start) & semantic_mask(&n.type); }
     if row.kind == TemporalOpcode.Forward && n != null && n.kind == KBits { value &= semantic_mask(&n.type); }
-    if !work_vector_push(&r.dispatched, h.budget, id) { return "Temporal dispatch receipt allocation failed"; }
+    var dispatched = id;
+    if opcode_is_recorder(row) {
+        r.recorder_dispatches++;
+        dispatched = row.operation;
+        if dispatched != 0 && r.dispatched.length != 0 && r.dispatched.data[r.dispatched.length-1] == dispatched {
+            dispatched = 0;
+        }
+    }
+    if dispatched != 0 && !work_vector_push(&r.dispatched, h.budget, dispatched) {
+        return "Temporal dispatch receipt allocation failed";
+    }
     opcode_change(h, r, id, value);
     return null;
 }

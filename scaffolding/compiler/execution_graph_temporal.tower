@@ -216,7 +216,17 @@ fn graph_foreign(machine: IMState*, binding: void*, task: IMTask*, args: u64*, c
         return 0;
     }
     var stream = convert(u32, args[0]);
-    if (read && stream != 0) || (write && stream != 1 && stream != 2) { return ~convert(u64, 0); }
+    var h = machine.opcodes;
+    if h != null {
+        var call = sem_get(task.node);
+        var fixed = opcode_row(h, TemporalOpcode.AccessShape, task.node, 0, 0);
+        foreach (var arg in &call.items) { opcode_arg(h, fixed, interpreter_value_producer(machine, arg)); }
+    }
+    if (read && stream != 0) || (write && stream != 1 && stream != 2) {
+        var failure = ~convert(u64, 0);
+        if h != null { h.last_result = opcode_row(h, TemporalOpcode.Constant, task.node, failure, 0); }
+        return failure;
+    }
     var size = convert(u64, machine.memory.length);
     if args[1] > size || args[2] > size - args[1] {
         graph_stop(graph, "Temporal Graph platform buffer is outside execution memory", task.offset);
@@ -224,31 +234,30 @@ fn graph_foreign(machine: IMState*, binding: void*, task: IMTask*, args: u64*, c
     }
     var address = machine.memory.data + convert(usize, args[1]);
     var length = convert(usize, args[2]);
-    var h = machine.opcodes;
     if h != null {
-        // The actual call arguments have finished in this frame. The checked
-        // signature and stream choose the host effect, independent of source names.
-        var call = sem_get(task.node);
-        var fixed = opcode_row(h, TemporalOpcode.Fixed, task.node, 0, 0);
-        foreach (var arg in &call.items) { opcode_arg(h, fixed, interpreter_value_producer(machine, arg)); }
         if write {
-            var first = opcode_row(h, TemporalOpcode.Fixed, task.node, args[2], 0);
-            for (var i: usize = 0; i < length; i++) {
-                var id = opcode_row(h, TemporalOpcode.WriteByte, task.node, convert(u64, address[i]), i);
-                opcode_edge(h, id, opcode_memory_operand(h, convert(usize, args[1])+i));
+            var effect = opcode_row(h, TemporalOpcode.Write, task.node, args[2], graph.candidate.writes.length);
+            for (var i: usize = 0; !h.failed && i < length; i++) {
+                opcode_edge(h, effect, opcode_memory_operand(h, convert(usize, args[1])+i));
             }
-            if !work_vector_push(&graph.candidate.effect_rows, machine.budget, first) { h.failed = true; }
-            h.last_result = first;
+            if !work_vector_push(&graph.candidate.effect_rows, machine.budget, effect) { h.failed = true; }
+            h.last_result = effect;
         } else {
             var run = graph.candidate;
             var start = run.input.cursor;
             var n = temporal_stdin_read(&run.input, stream, address, length);
             if n < 0 { graph_stop(graph, "Cannot record temporal stdin observation", task.offset); return 0; }
             h.last_result = opcode_row(h, TemporalOpcode.ReadCount, task.node, bits(u64, n), run.input.reads.length-1);
-            for (var i: usize = 0; i < convert(usize, n); i++) {
+            for (var i: usize = 0; !h.failed && i < convert(usize, n); i++) {
                 var id = opcode_row(h, TemporalOpcode.InputByte, task.node, convert(u64, address[i]), start+i);
+                if h.failed { break; }
+                var destination = convert(usize, args[1])+i;
+                var lane = &h.rows.data[id-1];
+                lane.address = destination;
+                lane.allocation = opcode_allocation(h, destination);
+                lane.operation = h.last_result;
                 if !work_vector_push(&h.input, h.budget, id) { h.failed = true; break; }
-                opcode_binding(h, convert(usize, args[1])+i, opcode_word(id));
+                opcode_binding(h, destination, opcode_word(id));
             }
             return bits(u64, n);
         }
@@ -391,12 +400,13 @@ fn graph_opcode_prepare(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*):
         run.history.limit = GraphStepLimit;
         m.opcodes = &run.history;
         m.graph = &graph.observer;
-        return opcode_row(&run.history, TemporalOpcode.Constant, null, 0, 0) == 1;
+        if opcode_row(&run.history, TemporalOpcode.Constant, null, 0, 0) != 1 { return false; }
+        opcode_birth(&run.history, graph.request.entry, InterpreterRootBase, m.stack-InterpreterRootBase);
+        return !run.history.failed;
     }
     run.had_prior = true;
     var h = &prior.history;
     var r = &run.repair;
-    if !opcode_repair_open(h, r) { return false; }
     m.done = false;
     m.failed = false;
     graph.error.length = 0;
@@ -411,6 +421,7 @@ fn graph_opcode_prepare(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*):
         var byte = convert(u64, run.input.file.history.bytes[row.detail]);
         r.inspected++;
         if byte != row.value {
+            if r.changed_bytes == 0 && !opcode_repair_open(h, r) { return false; }
             r.changed_bytes++;
             opcode_change(h, r, id, byte);
         }
@@ -424,6 +435,19 @@ fn graph_opcode_finish(graph: ExecutionGraphTemporal*): void {
     var h = &prior.history;
     var r = &run.repair;
     var machine = graph.machine;
+    if r.changed_bytes == 0 {
+        if !im_copy_vector(&run.writes, &prior.writes, prior.writes.length, machine.budget)
+            || !work_vector_reserve(&run.output, machine.budget, prior.output.length+1) {
+            graph_stop(graph, "Cannot retain reusable temporal output", 0); return;
+        }
+        if prior.output.length != 0 { copy(run.output.data, prior.output.data, prior.output.length); }
+        run.output.length = prior.output.length;
+        run.output.data[run.output.length] = 0;
+        run.result = prior.result;
+        run.reused = h.guest_rows;
+        machine.done = true;
+        return;
+    }
     var at: usize = 0;
     foreach (var &write in &prior.writes) {
         var id = prior.effect_rows.data[at];
@@ -444,14 +468,14 @@ fn graph_opcode_finish(graph: ExecutionGraphTemporal*): void {
         if row.kind == TemporalOpcode.Print {
             copy(run.output.data + run.output.length, old, size);
         } else {
-            for (var i: usize = 0; i < size; i++) { run.output.data[run.output.length+i] = convert(u8, r.values.data[id+i]); }
+            for (var i: usize = 0; i < size; i++) { run.output.data[run.output.length+i] = convert(u8, opcode_read_operand(h, r, row.first+i)); }
         }
         run.output.length += size;
         run.output.data[run.output.length] = 0;
         at++;
     }
     run.result = r.values.data[h.rows.length-1];
-    run.reused = h.rows.length-r.dispatched.length;
+    run.reused = h.guest_rows-r.dispatched.length;
     machine.done = true;
 }
 
@@ -484,8 +508,14 @@ fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*, 
         prior.effect_rows = default;
         var values = &run.repair.values;
         for (var i: usize = 0; i < values.length; i++) { run.history.rows.data[i].value = values.data[i]; }
-        foreach (var &byte in &run.history.memory) {
-            graph.machine.memory.data[byte.address] = convert(u8, opcode_projection(values.data[byte.source.producer-1], byte.source.lane));
+        if values.length != 0 {
+            foreach (var &byte in &run.history.memory) {
+                var next = convert(u8, opcode_projection(values.data[byte.source.producer-1], byte.source.lane));
+                if graph.machine.memory.data[byte.address] != next {
+                    graph.machine.memory.data[byte.address] = next;
+                    run.repair.memory_bytes_changed++;
+                }
+            }
         }
         work_vector_dispose(values);
         work_vector_dispose(&run.repair.dirty);

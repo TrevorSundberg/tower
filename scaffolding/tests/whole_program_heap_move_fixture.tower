@@ -1,0 +1,18 @@
+import tower;
+import library.platform;
+
+var block = alloc(u8, 16);
+var n = platform_read(0, block, 8);
+if n != 8 { trap("Expected eight bytes", 0); }
+copy(block + 2, block, 6);
+copy(block, block + 1, 6);
+var grown = realloc(u8, block, 64);
+var alias = bits(u16*, grown + 1);
+*alias = *alias;
+platform_write(1, grown, 8);
+free(grown);
+var again = alloc(u8, 8);
+var marker: u8 = 33;
+again[0] = marker;
+platform_write(2, again, 1);
+free(again);

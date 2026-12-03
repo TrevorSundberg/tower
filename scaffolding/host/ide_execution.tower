@@ -3,6 +3,8 @@ import ide_types;
 import ide_format_cases;
 import .compiler.execution_session;
 import .compiler.execution_graph_temporal;
+import .compiler.temporal_opcode_types;
+import .compiler.temporal_opcodes;
 import .library.temporal_source_diff;
 import .compiler.execution_fixtures;
 import ide_api;
@@ -449,6 +451,16 @@ export fn tw_exec_graph_temporal_enable(handle: u32, revision: u32): bool {
     return session != null && execution_session_graph_enable(session, revision);
 }
 
+// The checked root includes module statements. The fixed-path worker ABI can
+// be selected explicitly while the display still uses the older receipt.
+export fn tw_exec_graph_opcode_enable(handle: u32, revision: u32): bool {
+    var session = ide_execution(handle);
+    if session == null { return false; }
+    var request: TemporalOpcodeRequest = default;
+    return temporal_opcode_request(&session.program, session.program.root, revision, &request)
+        && execution_session_opcode_enable(session, request);
+}
+
 export fn tw_exec_graph_temporal_begin(handle: u32, revision: u32, input: u32, bytes: u8*, length: usize): bool {
     var session = ide_execution(handle);
     return session != null && execution_session_graph_begin(session, revision, convert(u64, input),
@@ -538,21 +550,36 @@ export fn tw_exec_graph_temporal_receipt(handle: u32): u8* {
 fn ide_graph_receipt(handle: u32, run: GraphTemporalRun*, prior: GraphTemporalRun*, preview: bool): u8* {
     if run == null { return "null"; }
     var out = &ide_state().execution;
-    ide_assign(out, "{\"version\":1");
-    ide_field(out, "revision", convert(usize, ide_execution(handle).graph_temporal.revision));
+    var graph = ide_execution(handle).graph_temporal;
+    var opcodes = graph.request.entry != null;
+    var h = preview && run.had_prior ? &prior.history : &run.history;
+    var executed = run.repair.dispatched.length;
+    if opcodes && !run.had_prior { executed = h.guest_rows; }
+    if !opcodes { executed = run.locations.length - run.reused; }
+    ide_assign(out, opcodes ? "{\"version\":2" : "{\"version\":1");
+    if opcodes {
+        ide_field(out, "occurrences", h.rows.length);
+        ide_field(out, "operandEdges", h.edges.length);
+        ide_field(out, "recorderRowsChecked", run.repair.inspected);
+        ide_field(out, "consumerEdgesChecked", run.repair.edges_checked);
+        ide_field(out, "changedInputBytes", run.repair.changed_bytes);
+        ide_field(out, "recorderDispatches", run.repair.recorder_dispatches);
+        ide_field(out, "recordingTasks", run.repair.tasks);
+    }
+    ide_field(out, "revision", convert(usize, graph.revision));
     ide_field(out, "input", convert(usize, run.input.file.identity));
     ide_field(out, "reused", run.reused);
-    ide_field(out, "reexecuted", run.locations.length - run.reused);
+    ide_field(out, "reexecuted", executed);
     ide_field(out, "reusedReads", run.reused_reads);
     ide_field(out, "reads", run.input.reads.length);
     ide_field(out, "cursor", run.input.cursor);
     ide_field(out, "outputBytes", run.output.length);
-    var repaired = run.had_prior && run.reused < run.locations.length;
+    var repaired = run.had_prior && executed != 0;
     ide_string(out, "mode", !run.had_prior ? "fresh" : repaired ? "repair" : "noop");
     ide_key(out, "rewindInputOffset");
-    if repaired { ide_number(out, run.rewind_cursor); } else { ide_text(out, "null"); }
+    if repaired && !opcodes { ide_number(out, run.rewind_cursor); } else { ide_text(out, "null"); }
     ide_key(out, "rewindSource");
-    ide_trace_span(out, repaired ? run.locations.data[run.reused] : null);
+    ide_trace_span(out, repaired && !opcodes ? run.locations.data[run.reused] : null);
     ide_text(out, ",\"result\":\"");
     ide_require(host_json_unsigned(out, run.result));
     ide_text(out, run.result_changed ? "\",\"resultChanged\":true" : "\",\"resultChanged\":false");
@@ -624,6 +651,67 @@ export fn tw_exec_graph_temporal_locations(handle: u32, first: u32, count: u32):
     }
     ide_text(out, "]");
     return ide_result(out);
+}
+
+// Page the accepted record by zero-based row index. Producer, allocation and
+// invocation identities are one-based within this checked history.
+export fn tw_exec_graph_opcode_rows(handle: u32, first: u32, count: u32): u8* {
+    var run = ide_graph_accepted(handle);
+    var start = convert(usize, first);
+    if run == null || start >= run.history.rows.length { return "[]"; }
+    var size = run.history.rows.length-start;
+    if size > convert(usize, count) { size = convert(usize, count); }
+    if size > 128 { size = 128; }
+    var out = &ide_state().execution;
+    ide_assign(out, "[");
+    for (var i: usize = 0; i < size; i++) {
+        var id = start+i+1;
+        var row = &run.history.rows.data[id-1];
+        ide_comma(out, i); ide_text(out, "{\"id\":"); ide_number(out, id);
+        ide_field(out, "kind", convert(usize, row.kind));
+        ide_text(out, opcode_is_recorder(row) ? ",\"recorder\":true" : ",\"recorder\":false");
+        ide_field(out, "invocation", row.invocation); ide_field(out, "allocation", row.allocation);
+        ide_field(out, "control", row.control); ide_field(out, "previousEffect", row.previous_effect);
+        ide_field(out, "detail", row.detail); ide_field(out, "address", row.address); ide_field(out, "operation", row.operation);
+        ide_field(out, "firstEdge", row.first); ide_field(out, "edgeCount", row.count);
+        ide_text(out, ",\"value\":\""); ide_require(host_json_unsigned(out, row.value)); ide_text(out, "\"");
+        ide_key(out, "source"); ide_trace_span(out, row.node);
+        ide_text(out, "}");
+    }
+    ide_text(out, "]"); return ide_result(out);
+}
+
+export fn tw_exec_graph_opcode_edges(handle: u32, first: u32, count: u32): u8* {
+    var run = ide_graph_accepted(handle);
+    var start = convert(usize, first);
+    if run == null || start >= run.history.edges.length { return "[]"; }
+    var size = run.history.edges.length-start;
+    if size > convert(usize, count) { size = convert(usize, count); }
+    if size > 512 { size = 512; }
+    var out = &ide_state().execution;
+    ide_assign(out, "[");
+    for (var i: usize = 0; i < size; i++) {
+        var edge = &run.history.edges.data[start+i];
+        ide_comma(out, i); ide_text(out, "{\"producer\":"); ide_number(out, edge.operand.producer);
+        ide_field(out, "consumer", edge.consumer);
+        ide_field(out, "lane", convert(usize, edge.operand.lane)); ide_text(out, "}");
+    }
+    ide_text(out, "]"); return ide_result(out);
+}
+
+// Dynamic IDs dispatched during a repaired input. Recorder validations and
+// byte projections are excluded. Fresh guest occurrences are in the row table.
+export fn tw_exec_graph_opcode_dispatches(handle: u32, first: u32, count: u32): u8* {
+    var run = ide_graph_accepted(handle);
+    var start = convert(usize, first);
+    if run == null || start >= run.repair.dispatched.length { return "[]"; }
+    var size = run.repair.dispatched.length-start;
+    if size > convert(usize, count) { size = convert(usize, count); }
+    if size > 512 { size = 512; }
+    var out = &ide_state().execution;
+    ide_assign(out, "[");
+    for (var i: usize = 0; i < size; i++) { ide_comma(out, i); ide_number(out, run.repair.dispatched.data[start+i]); }
+    ide_text(out, "]"); return ide_result(out);
 }
 
 export fn tw_exec_trace(handle: u32): u8* {

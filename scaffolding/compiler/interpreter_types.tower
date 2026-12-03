@@ -23,6 +23,7 @@ struct IMEntry {
 struct IMTask {
     node: void*;
     loop_resume: u64;
+    control: usize;
     phase: usize;
     offset: usize;
 }

@@ -434,3 +434,34 @@ effects also include stderr. `stdoutRemovals` refers to
 byte ranges in the previous display. Reexecuting a suffix can include
 instructions independent of the edit. The runtime bounds one image at
 65,536 bytes, 4,096 recorded reads and one million Graph dispatches.
+
+### Graph opcode inspection
+
+A portable reactor exporting `tw_exec_graph_opcode_enable(handle, revision)`
+can bind the checked top-level entry before its first step. The native
+equivalent is `temporal_opcode_request` followed by
+`execution_session_opcode_enable`. Use the existing Graph input begin, step,
+preview, accept and cancel operations. The opcode request emits version 2.
+It supports ordinary stdin on the recorded control and memory-access path.
+A shape change fails the candidate and leaves the last accepted history
+available. The Playground display's existing version-1 path has a different
+counter and source-trace contract.
+
+Version 2 exposes accepted `occurrences` and `operandEdges`. Page
+`tw_exec_graph_opcode_rows(handle, first, count)` (up to 128) and
+`tw_exec_graph_opcode_edges(handle, first, count)` (up to 512).
+Page offsets start at zero. Occurrence IDs start at one. Each row includes
+its checked span, kind, invocation, control producer, allocation birth,
+previous ordered effect, value bits as decimal text and its operand slice.
+Kinds follow `TemporalOpcode` in the matching compiler source.
+An input lane's `detail` is its stdin offset, `address` the numeric guest
+destination, and `operation` the read that supplied it. An edge's lane
+selects a little-endian byte or the whole word (`TemporalWholeWord`).
+A row marked `recorder` accounts for validation or internal byte movement.
+
+On an edit, `tw_exec_graph_opcode_dispatches(handle, first, count)` returns
+up to 512 actual guest occurrence IDs per page. On initial recording, the
+guest occurrences are the non-recorder rows. On an identical edit the
+dispatch list is empty. Each returned JSON string borrows the IDE text
+buffer until the next serialization. Copy the receipt and output bytes
+before accepting another display revision or destroying its handle.

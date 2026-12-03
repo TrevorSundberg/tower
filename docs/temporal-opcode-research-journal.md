@@ -206535,3 +206535,87 @@ jobs 1 and 4 stopped before test registration because the standalone compiler
 has no native interpreter binding for `driver_read_file`. This is an owner
 entry-point limitation, not a policy result. The focused CLI, Foundation
 reparse and wasm32 object checks above use ordinary compiler entry points.
+
+#### Heap lifetimes, portable inspection and fixed-path measurements
+
+The first checked publisher receipt named
+`91f0fe1ced036e0277a2fae89d44fe3e925d9027` as both commit and remote main.
+Three CTests passed including the complete execution suite. The assigning
+lead received the interface and first revision (receipts `3ac2353d` and
+`81fc67de`). The next slice records control IDs on scheduled interpreter
+tasks, ordered effect predecessors and the destination of each stdin lane.
+It gives each frame and heap allocation a distinct birth. Reused physical
+storage imports surviving raw bytes into the new lifetime. A move binds all
+source lanes before any destination publication. Transfer and lifetime
+bookkeeping contribute separate recorder counts.
+
+The heap fixture reads eight bytes into a real allocation, moves overlapping
+ranges both directions, grows the block, reads and writes an unaligned
+16-bit alias, frees both allocations and writes to a reused address. Guest
+pointer widths 4 and 8 matched clean execution including terminal memory.
+The stdout change retained the independent stderr write. A failed recording
+with room for three more rows, a cancelled sliced repair and a refused short
+read preserved acceptance and allowed retry. The initial test compared the
+address of the borrowed iteration variable. Comparing the row ID instead
+identified two distinct births at the first allocation's numeric address.
+
+The native checks at this freeze give 65 guest dispatches for the one-byte
+parser edit. Seven are in parse_digit, four in parse_group, four in the
+changed evaluation body and three in evaluate_product. The other evaluation
+body dispatches zero on both sides and both undo cases. The parity edit
+dispatches 19 guest occurrences including three in parity and zero in its
+formatter. An identical edit now validates the observations, reuses the
+effects and avoids allocating candidate word and dirty arrays. The portable
+reactor exposes version-2 receipts, occurrence and operand pages, and the
+actual edit dispatch IDs. The Node/WASI transport paged every row and edge
+and checked the effect bytes on nine expression, parity and heap revisions.
+
+An x86-64 i7-11700KF ran one Linux process at a time on CPU 8 with both host
+timing locks. The process list showed no competing build. The same LLVM 19
+build, 8-byte guest and expression fixture ran in ordinary, checkpoint and
+opcode modes, then in reverse order. Each process started with one fresh
+execution, followed by 64 edits. Inputs alternate an identical image, a
+one-byte left edit, a two-byte edit reaching both operands, and a three-byte
+undo. The timer covers execution-session enable (fresh), input admission,
+execution, receipt preparation and acceptance. Source checking precedes
+the timer. Each revision checks its output. The profile has one execution
+lane and no worker overlap. The first trial omitted the retained enable
+cost from its fresh samples. The table uses the corrected paired trial.
+
+| Input | Ordinary wall / CPU µs | Checkpoint wall / CPU µs | Opcode wall / CPU µs | Opcode dispatched / reused | Changed final guest bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fresh, 2 samples | 1147 / 1153 | 1704 / 1710 | 1295 / 1301 | 1241 / 0 | initial allocation |
+| Identical, 32 samples | 196.7 / 197.5 | 1.90 / 2.11 | 1.21 / 1.42 | 0 / 1241 | 0 |
+| Left edit, 32 samples | 199.0 / 200.1 | 212.5 / 212.9 | 9.42 / 9.66 | 65 / 1176 | 9 |
+| Both sides, 32 samples | 196.5 / 197.6 | 212.1 / 212.4 | 10.35 / 10.59 | 123 / 1118 | 22 |
+| Undo, 32 samples | 196.4 / 197.4 | 210.8 / 211.1 | 11.46 / 11.70 | 167 / 1074 | 24 |
+
+Values are independent column medians. Ordinary execution took 451 tasks
+on every revision. The checkpoint path executed 434 on each changed image
+and zero on the identical one. The opcode history's row, edge, latest-byte,
+input, call and live allocation vector capacities used 573,824 bytes across
+all 65 revisions (462 bytes per recorded guest occurrence). This excludes the
+stdin file history, output, guest machine, work-budget metadata and candidate
+scratch. The checkpoint's 4,096-byte page payload also excludes continuation
+storage and other vectors. Process peaks were 75,948–76,312 KiB ordinary,
+76,416–76,988 KiB checkpoint and 76,016–76,080 KiB opcode. Fixed topology is
+reclaimed when the execution session closes. Candidate words and dirty storage
+are reclaimed at acceptance or cancellation. Candidate output and dispatch
+receipts replace the previous accepted revision.
+
+A Linux SDK root overlay supplied the three missing C startup objects for
+canonical executable links using the unmodified, checksum-verified bootstrap.
+A first parallel build inside the filesystem overlay failed at intermediate
+object recipes. Running the object builds directly and the SDK-dependent
+links with the overlay produced the native compiler and tests. The portable
+reactor SHA-256 was
+`be2ed9c27e139bdf47e402645abe2d7dec1895890ee67577f0fe2ae3cb43dbcf`.
+The address-instrumented and thread-instrumented native executables each
+completed the focused suite. The earlier thread build exited during runtime
+startup when personality(ADDR_NO_RANDOMIZE) was denied. These are separate
+observations. The repository instruments generated LLVM with ASan and TSan.
+A source-language UBSan pass and threaded opcode repair are unqualified.
+Branch replacement, changed read extents and changed load/store destinations
+remain explicit failures on this slice. The version-2 endpoint is available
+to service and Playground consumers; the UI still selects its existing
+checkpoint endpoint.

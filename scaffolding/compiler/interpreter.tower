@@ -406,6 +406,7 @@ export fn ix_allocate(m: IMExecution*, count: usize): u64 {
                     return 0;
                 }
             }
+            if m.state.opcodes != null { opcode_birth(m.state.opcodes, null, convert(usize, at), count); }
             return at;
         }
         var next = at + 1;
@@ -426,6 +427,7 @@ export fn ix_allocate(m: IMExecution*, count: usize): u64 {
     at = convert(u64, heap);
     if !im_allocations_set(m.state, at, convert(u64, count)) { return 0; }
     m.state.heap = end;
+    if m.state.opcodes != null { opcode_birth(m.state.opcodes, null, convert(usize, at), count); }
     return at;
 }
 
@@ -444,6 +446,7 @@ fn ix_deallocate_at(m: IMExecution*, at: u64, offset: usize): void {
         ix_fail(m, "Invalid allocation passed to free", offset);
         return;
     }
+    if m.state.opcodes != null { opcode_death(m.state.opcodes, null, convert(usize, at), convert(usize, count)); }
     var neighbors: IMNeighbors;
     im_free_neighbors(m.state, at, &neighbors);
     var available = neighbors.next_count;
@@ -499,6 +502,7 @@ fn ix_reallocate_at(m: IMExecution*, at: u64, count: usize, offset: usize): u64 
     var memory = im_memory(m.state);
     var to = convert(usize, result);
     var from = convert(usize, at);
+    if m.state.opcodes != null { opcode_move(m.state.opcodes, null, to, from, convert(usize, previous), 0, 0); }
     copy(&memory[to], &memory[from], convert(usize, previous));
     ix_deallocate_at(m, at, offset);
     return result;
@@ -1145,6 +1149,10 @@ fn ix_returned(m: IMExecution*, value: u64): void {
         im_trace_return(m.state, im_frame(m.state).invocation);
     }
     var history = m.state.opcodes;
+    if history != null {
+        var frame = im_frame(m.state);
+        opcode_death(history, call, frame.base, im_align(im_cached_node(m.state, frame.function).frame_size));
+    }
     if history != null && history.calls.length != 0 { history.calls.length--; }
     im_frame_pop(m.state);
     if history != null {
@@ -1266,6 +1274,7 @@ fn ix_call(m: IMExecution*, node: void*, offset: usize, task: IMTask*): void {
             return;
         }
         if !ix_initialize_frame(m, base, size) { return; }
+        if history != null { opcode_birth(history, node, base, size); }
         i = 0;
         loop {
             if i == n.items.length {
@@ -1490,6 +1499,7 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
         }
         var task: IMTask;
         im_task_pop(m.state, &task);
+        if m.state.opcodes != null { m.state.opcodes.control = task.control; }
         if m.state.graph != null { m.state.graph.step(m.state, task.node); }
         if !ix_ok(m) { break; }
         // Ordinary statements clear both caches before evaluation. Only suspended
@@ -1755,6 +1765,7 @@ fn ix_statement(m: IMExecution*, task: IMTask*, n: FoundationNode*): void {
         if m.state.trace != null {
             im_trace_event(m.state, task.node, condition != 0 ? IMTraceEvent.TraceTaken : IMTraceEvent.TraceOtherwise);
         }
+        if m.state.opcodes != null { m.state.opcodes.control = m.state.opcodes.last_control; }
         if condition != 0 {
             ix_enter(m, n.body);
         } else {
@@ -1765,6 +1776,7 @@ fn ix_statement(m: IMExecution*, task: IMTask*, n: FoundationNode*): void {
         return;
     }
     if n.kind == KLoop {
+        if m.state.opcodes != null { m.state.opcodes.control = m.state.opcodes.last_control; }
         if !ix_schedule(m, task.node, true, 0, n.start) { return; }
         ix_enter(m, n.body);
         return;

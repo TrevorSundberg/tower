@@ -50,6 +50,11 @@ fn im_record_value(m: IMState*, node: void*, n: FoundationNode*, value: u64): vo
         kind = TemporalOpcode.Load;
         a = n.kind == KLoad ? im_producer(m, n.value, false) : im_producer(m, node, true);
     }
+    if n.kind == KAllocate || n.kind == KReallocate {
+        kind = TemporalOpcode.Fixed;
+        a = im_producer(m, n.right, false);
+        if n.left != null { b = im_producer(m, n.left, false); }
+    }
     if kind == TemporalOpcode.Constant && n.kind != KSizeOf && n.kind != KAlignOf && n.kind != KOperand && n.kind != KFunctionReference
         && n.kind != KTypeReference {
         im_fail(m, "Unsupported temporal value operation", n.start); return;
@@ -59,7 +64,12 @@ fn im_record_value(m: IMState*, node: void*, n: FoundationNode*, value: u64): vo
     var id = opcode_row(h, kind, node, value, kind == TemporalOpcode.Load ? address : 0);
     if a != 0 { opcode_arg(h, id, a); }
     if b != 0 { opcode_arg(h, id, b); }
-    if kind == TemporalOpcode.Load {
+    if kind == TemporalOpcode.Load && !h.failed {
+        var size = im_type_size(&n.type);
+        if size != 1 && size != 2 && size != 4 && size != 8 {
+            im_fail(m, "Unsupported temporal scalar load width", n.start); return;
+        }
+        h.rows.data[id-1].allocation = opcode_allocation(h, address);
         for (var i: usize = 0; i < im_type_size(&n.type); i++) { opcode_edge(h, id, opcode_memory_operand(h, address+i)); }
     }
     im_publish_producer(m, node, false, id);
@@ -95,16 +105,16 @@ fn im_record_statement(m: IMState*, node: void*, n: FoundationNode*): void {
         if n.kind == KCopy { opcode_arg(h, guard, src); }
         if size > m.memory.length || to > m.memory.length-size || (n.kind == KCopy && from > m.memory.length-size) { return; }
         // Bind all source lanes before publishing the first destination version.
-        var first = h.rows.length + 1;
-        for (var i: usize = 0; i < size; i++) {
-            var operand = n.kind == KCopy ? opcode_memory_operand(h, from+i) : init(TemporalOperand){ producer: src, lane: 0 };
-            var id = opcode_row(h, TemporalOpcode.Forward, node,
-                opcode_projection(h.rows.data[operand.producer-1].value, operand.lane), 0);
-            opcode_edge(h, id, operand);
-        }
-        for (var i: usize = 0; i < size; i++) { opcode_binding(h, to+i, opcode_word(first+i)); }
+        opcode_move(h, node, to, from, size, n.kind == KFill ? src : 0, guard);
     }
-    if n.kind == KFree || n.kind == KJump {
+    if n.kind == KLoop || n.kind == KBreak || n.kind == KContinue {
+        opcode_row(h, TemporalOpcode.Control, node, 0, 0);
+    }
+    if n.kind == KFree {
+        var id = opcode_row(h, TemporalOpcode.Fixed, node, 0, 0);
+        opcode_arg(h, id, im_producer(m, n.left, false));
+    }
+    if n.kind == KJump {
         im_fail(m, "Unsupported temporal statement operation", n.start);
     }
 }

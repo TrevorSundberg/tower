@@ -267,6 +267,7 @@ export fn im_task_push(m: IMState*, node: void*, loop_resume: bool, phase: usize
     var task = &frame.tasks.data[frame.tasks.length];
     task.node = node;
     task.loop_resume = convert(u64, loop_resume);
+    task.control = m.opcodes == null ? 0 : m.opcodes.control;
     task.phase = phase;
     task.offset = offset;
     frame.tasks.length = needed;

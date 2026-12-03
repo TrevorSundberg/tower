@@ -4,6 +4,7 @@ import execution_semantics;
 import execution_fixture_input;
 import execution_graph_temporal_test;
 import .compiler.execution_session;
+import .compiler.interpreter_types;
 import .compiler.execution_graph_temporal;
 import .compiler.temporal_opcodes;
 import .compiler.temporal_opcode_types;
@@ -30,7 +31,7 @@ fn opcode_test_body(node: void*, base: usize, source: u8*, declaration: u8*): bo
 fn opcode_test_count(run: GraphTemporalRun*, source: u8*, base: usize, label: u8*, fresh: bool): usize {
     var count: usize = 0;
     if fresh {
-        foreach (var &row in &run.history.rows) { if opcode_test_body(row.node, base, source, label) { count++; } }
+        foreach (var &row in &run.history.rows) { if !opcode_is_recorder(row) && opcode_test_body(row.node, base, source, label) { count++; } }
     } else {
         foreach (var id in &run.repair.dispatched) {
             if opcode_test_body(run.history.rows.data[id-1].node, base, source, label) { count++; }
@@ -79,6 +80,17 @@ fn opcode_test_fixture(req: DriverRequest*, width: u32, path: u8*, parity: bool,
         var fresh = rev == 1;
         var left_name = parity ? "fn parity(" : "fn evaluate_left(";
         var right_name = parity ? "fn format_parity(" : "fn evaluate_right(";
+        if !baseline && fresh {
+            var lanes = &run.history.input;
+            execution_check(lanes.length == strlen(text), "one destination version for each delivered byte");
+            var first = &run.history.rows.data[lanes.data[0]-1];
+            for (var i: usize = 0; i < lanes.length; i++) {
+                var lane = &run.history.rows.data[lanes.data[i]-1];
+                execution_check(lane.kind == TemporalOpcode.InputByte && lane.detail == i && lane.address == first.address+i
+                    && lane.allocation == first.allocation && lane.allocation != 0 && lane.operation == first.operation
+                    && run.history.rows.data[lane.operation-1].kind == TemporalOpcode.ReadCount, "bulk read-to-guest lane provenance");
+            }
+        }
         var left: usize = 0;
         var right: usize = 0;
         if baseline {
@@ -96,7 +108,16 @@ fn opcode_test_fixture(req: DriverRequest*, width: u32, path: u8*, parity: bool,
         opcode_test_number(&line, " revision ", convert(usize, rev));
         opcode_test_number(&line, " left/parity ", left); opcode_test_number(&line, " right/format ", right);
         opcode_test_number(&line, " dispatch ", baseline ? run.locations.length-run.reused :
-            (fresh ? run.history.rows.length : run.repair.dispatched.length));
+            (fresh ? run.history.guest_rows : run.repair.dispatched.length));
+        if !baseline {
+            opcode_test_number(&line, " history rows ", run.history.rows.length);
+            opcode_test_number(&line, " recorder dispatch ", run.repair.recorder_dispatches);
+            if !parity {
+                opcode_test_number(&line, " parse_digit ", opcode_test_count(run, src.data, base, "fn parse_digit(", fresh));
+                opcode_test_number(&line, " parse_group ", opcode_test_count(run, src.data, base, "fn parse_group(", fresh));
+                opcode_test_number(&line, " product ", opcode_test_count(run, src.data, base, "fn evaluate_product(", fresh));
+            }
+        }
         opcode_test_number(&line, " changed input bytes ", run.repair.changed_bytes);
         opcode_test_number(&line, " consumer edges checked ", run.repair.edges_checked);
         execution_check(host_text_terminate(&line), "finish count evidence"); puts(line.data);
@@ -117,8 +138,74 @@ fn opcode_test_fixture(req: DriverRequest*, width: u32, path: u8*, parity: bool,
     }
 }
 
+fn opcode_test_heap(req: DriverRequest*, width: u32): void {
+    var path: ByteBuffer = default;
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&source);
+    execution_check(driver_request_path(&path, "", req.root, "tests/whole_program_heap_move_fixture.tower")
+        && driver_read_file(path.data, &source), "read heap fixture");
+    execution_fixture_input(req, "heap_move_input.tower");
+    var session: ExecutionSession = default;
+    defer execution_session_close(&session);
+    execution_compile(&session, source.data, width, req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program, session.program.root, 7, &request)
+        && execution_session_opcode_enable(&session, request), "enable heap entry");
+    execution_check(graph_test_begin(&session, 7, 1, "abcdefgh"), "start history capacity control");
+    session.graph_temporal.candidate.history.limit = session.graph_temporal.candidate.history.rows.length + 3;
+    execution_session_graph_step(&session, 5000);
+    execution_check(session.machine.failed && !graph_accept(session.graph_temporal)
+        && execution_session_graph_cancel(&session) && session.graph_temporal.accepted == null,
+        "partial recording refuses exhaustion and cancels");
+    for (var rev: u32 = 1; rev <= 5; rev++) {
+        var text = rev == 2 || rev == 3 ? "axcdefgh" : "abcdefgh";
+        execution_check(graph_test_begin(&session, 7, rev+1, text), "begin heap edit");
+        graph_test_finish(&session);
+        var run = session.graph_temporal.accepted;
+        var clean: ExecutionSession = default;
+        defer execution_session_close(&clean);
+        execution_compile(&clean, source.data, width, req.modules);
+        var input = init(GraphCleanInput){image: init(SourceSnapshot){data: text, size: strlen(text)}, cursor: 0};
+        clean.foreign_call = graph_clean_platform; clean.output_context = bits(void*, &input);
+        execution_run(&clean, 7, 70000);
+        execution_check(clean.machine.done && !clean.machine.failed && execution_equal(&clean.output, &run.output)
+            && execution_bytes_equal(clean.machine.memory.data, clean.machine.memory.length, session.machine.memory.data, session.machine.memory.length),
+            "overlap both ways, realloc, unaligned alias and free/reuse match fresh memory");
+        execution_check(run.writes.length == 2 && run.writes.data[0].stream == 1 && run.writes.data[1].stream == 2
+            && run.history.live.length == 0, "ordered streams and retired allocations");
+        var births: usize = 0;
+        var heap_start: usize = 0;
+        var prior_birth: usize = 0;
+        for (var ordinal: usize = 0; ordinal < run.history.rows.length; ordinal++) {
+            var row = &run.history.rows.data[ordinal];
+            if row.kind == TemporalOpcode.Lifetime && row.detail >= InterpreterStackBytes && row.value != 0 {
+                births++;
+                if births == 1 { heap_start = row.detail; prior_birth = ordinal+1; }
+                if births == 3 { execution_check(row.detail == heap_start && ordinal+1 != prior_birth,
+                    "numeric address reused with distinct recorded birth"); }
+            }
+        }
+        execution_check(births == 3, "guest heap allocation, realloc growth and reuse observed");
+        if rev == 2 || rev == 4 {
+            execution_check(run.changes.length == 1 && run.changes.data[0].ordinal == 0, "only stdout write changes");
+        }
+    }
+    var accepted = session.graph_temporal.accepted;
+    var written = accepted.output.data[0];
+    execution_check(graph_test_begin(&session, 7, 7, "12345678"), "candidate for cancellation");
+    execution_session_graph_step(&session, 1);
+    execution_check(execution_session_graph_cancel(&session) && session.graph_temporal.accepted == accepted
+        && accepted.output.data[0] == written, "cancel retains accepted effects");
+    execution_check(graph_test_begin(&session, 7, 8, "end") && session.machine.failed && !graph_accept(session.graph_temporal)
+        && execution_session_graph_cancel(&session), "short read shape rejects atomically");
+    execution_check(graph_test_begin(&session, 7, 9, "abcdefgh"), "retry after rejected extent");
+    graph_test_finish(&session);
+    execution_check(session.graph_temporal.accepted.repair.dispatched.length == 0, "retry uses last displayed input");
+}
+
 fn temporal_opcode_graph_tests(request: DriverRequest*): void {
     for (var width: u32 = 4; width <= 8; width += 4) {
+        opcode_test_heap(request, width);
         for (var i: usize = 0; i < 2; i++) {
             opcode_test_fixture(request, width, "tests/whole_program_bulk_expression_fixture.tower", false, i == 0);
             opcode_test_fixture(request, width, "tests/whole_program_parity_fixture.tower", true, i == 0);
