@@ -196768,6 +196768,59 @@ option in `clang --help`. Compiling each original IR with that single flag
 emitted a zero TimeDateStamp and preserved bytes 0–3 and 8–EOF against both
 retained objects. Clang's existing target-version warning remained visible.
 
+At `40926fb7d6ed80718076b080b2e3f24a13098630`, two fresh invocations
+of `bash playground/scripts/package-windows-tooling.sh NEW_STAGE` began
+at 06:55:26 and 06:58:29 UTC on December 3. Both 626,668-byte archives
+had SHA-256 `fd89475987e0c76c29cf284382c75ba600a186f34e57c7cce405f6071e680ba3`.
+Both outer sidecars, all 202 inner hashes, the complete member list and
+the source revision verified. The two runtime SHA-256 values were
+`18c74d0da3205a7097ecaa4f18178fa427462a5feae9b036de141f49d50742ac`
+(driver) and `f4b6d59cb0144728c7ce6c097bb003e450c235f031e7f6a83ea5745ab276a43e`
+(D3D12). Both have machine 0x8664 and nine sections. The LLVM section,
+symbol and relocation records matched the historical objects. The 199
+other payloads matched the baseline. Changing byte 8 of the extracted
+driver runtime made strict manifest verification exit 1 on that file.
+
+Host 11 ran Debian 12 on a Xeon E5-2676 v3 at 2.40 GHz. Both executor
+timing locks were held. PRoot 5.5 supplied the private Debian SDK at its
+standard paths. The native tools came from the checked-in Linux x64
+bootstrap, `build-native.sh -DTOWER_COMPILER_JOBS=1 -DTOWER_DRIVER_TESTS=ON`
+and the `tower-driver-tests` CMake target. All four samples used those
+same executables, GCC/G++ 12.2, two package jobs on physical cores 4 and
+5, warm tool and OS caches, umask 0077 and a new stage per invocation.
+GNU time measured the producer and its children inside PRoot.
+
+| Full package | Wall s | User s | System s | Peak process KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline 1 | 180.48 | 190.80 | 41.02 | 239580 |
+| Baseline 2 | 180.48 | 188.78 | 39.40 | 239464 |
+| Repaired 1 | 180.46 | 189.73 | 40.74 | 239400 |
+| Repaired 2 | 180.01 | 189.90 | 41.33 | 239272 |
+
+Each run passed 448 compiler/guest comparisons and graphics preparation.
+Two isolated one-core compiles per arm on frozen IR took 0.54 s (driver)
+and 0.55 s (D3D12) each. Peak RSS across the eight compiles ranged from
+95,808 to 96,916 KiB. Allocation counts were unavailable. An earlier setup
+run exited 1 because the private GCC lacked cc1. Installing the matching
+cpp-12 package and checking a C and a C++ executable preceded the samples.
+
+On Wine 8, MSVC 19.44.35230 and SDK 10.0.26100.0 linked the shipped
+objects using the Windows workflow commands. The standalone driver passed
+its missing-tool test and all 224 MSVC C/C++ cases. Linking gate.exe and
+pool.exe against the shipped D3D12 runtime also passed the one- and
+four-worker gate checks and the pool ordering check. Three workers gave
+the expected diagnostic and exit 1. The ordinary d3d12_clear.exe passed
+SDK layout and CPU readback controls, then exited 1 at CreateDXGIFactory2
+with HRESULT 0x887a0004. Native Windows and WARP readback remain open.
+
+As an independent link comparison, MSVC LINK with `/Brepro` produced
+byte-identical tower-driver-tests.exe and d3d12_clear.exe from the stock
+and repaired objects. An earlier `/timestamp:0` probe emitted LNK4044
+and failed the PE comparison. The raw packet retains both link attempts,
+archives, headers, commands, timings and diagnostics. The change selects
+a COFF emission flag. The compiled instruction bytes, memory accesses and
+threading code are identical, so sanitizer instrumentation was inapplicable.
+
 ### Platform handoff reuse after Jenkins clears the build directory
 
 Assignment `db923950-8c2c-49bf-89a7-313705569508` began at
