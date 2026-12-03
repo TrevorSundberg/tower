@@ -208027,3 +208027,113 @@ accepted-history coordinator's byte versions, candidate input and ordered
 writes. The cold path and any repaired Fast scalar operation must use the same
 packed operation semantics. The Graph checkpoint route has no role in this
 request. Host LLVM and optimized Wasm qualification are separate.
+
+#### Backend results and ABI handoff for b9380abd
+
+The checked whole-program Fast request accepts the same checked root and entry
+as Graph. Use `execution_session_fast_opcode_enable` in Tower or
+`tw_exec_fast_opcode_enable` in the reactor, before the first guest dispatch.
+This also works on a prepared, verified package. The session owns the packed
+instructions, checked source sites and register producer slots alongside
+the shared history. The cold path dispatches each real Fast instruction.
+Scalar repair decodes its original packed PC. The coordinator checks changed
+operands, byte versions and accepted output. Receipts identify backend and PC.
+The shared core can consume these rows and operand edges at the existing
+candidate-publication boundary. A changed control decision that needs a new
+path currently rejects the candidate and preserves the prior accepted revision.
+
+Two host pointer widths (4 and 8 guest bytes) passed the one-read parser and
+parity controls, including undo, identical edits and a fresh Fast oracle at
+each revision. The parser dispatched 997 guest instructions when recorded.
+Either operand edit dispatched 65. Seven digit parser instructions, five
+group parser instructions and three product instructions ran on each edit.
+Four instructions ran in the edited evaluation subtree and zero in the other.
+The left edit produced 30, the right edit 25, and undo restored 15. For
+parity, 19 of 127 dispatched, including three in the parity computation and
+zero in the formatter. An identical edit dispatched zero guest instructions.
+Each result has separate recorder and guest counters. The per-PC trace includes
+the owner invocation, operand occurrences, checked offsets and source ranges.
+
+The fixed-path Fast checks include a 1,024-byte read, unaligned aliasing,
+realloc, free and numeric address reuse, moves in both directions, selection
+of an overlapping move's pre-write source via the core change at
+`c550d1b0e5370a73c9a690306beddee328abf5c6`, EOF and short-read results,
+stdout/stderr order, and old coordinates for shortened writes. Base64 with a
+renamed helper and ROT13 run through the Fast session in these fixtures.
+Branch flips, arbitrary temporal regions, moving store destinations and
+indirect calls still need support. The Playground switch and stale UI
+publication belong to their integration owner.
+
+The real optimized package and the Wasm guest have different representations.
+The local portable reactor accepted the verified Fast package emitted by the
+published LLVM reactor. Six parser revisions produced 15, 30, 30, 15, 25, 15.
+The initial dispatch count was 725, the left and right edits dispatched 27
+and 24, and an identical edit dispatched zero. The four parity revisions all
+produced 1. Initial recording dispatched 150, the changed digit six and its
+identical replacement zero. These PCs map to the package's checked recovered
+Foundation. An original Tower source map through LLVM optimization remains open.
+
+For native LLVM the existing frame profile checks registered memory within a
+synchronous guest callback. The source-range change copies checked byte ranges
+to each replacement hook when present. The two loads and store in the scalar
+frame guest resolve to checked intervals [21352,21359), [21372,21384) and
+[21459,21468) in program order, through LLVM inlining. The ordinary and
+overlapping-range frame fixtures print 42. Pre/post native guest objects
+are byte-identical. The bounded profile rejects the ordinary top-level parser
+and parity requests. Actual optimized LLVM Wasm runs produced the oracle
+outputs on all ten revisions. Their compiled modules support ordinary entry
+and imports only. A checked LLVM whole-program request needs execution-level
+value/control/byte/effect hooks, repair entry points and a retained host session.
+The native callback count and static source sites cannot provide that evidence.
+
+#### Measured costs and validation on host 11
+
+Frozen Fast revision `836b9a004ff8b33050913f4ad23abb6ea8aa54cb` on
+`c550d1b0`, baseline `d38b8497`, pinned repository compiler, LLVM 19,
+native x86-64 GNU/Linux, release, 8-byte guest. One isolated logical CPU
+(8, Xeon E5-2676 v3), host timing locks, serial execution, three samples of
+each 32-revision cycle with ordering alternated. Each timing begins with a
+checked program or retained revision. Fresh preparation is included on cold
+runs. Source checking and process startup are outside the per-revision timers.
+Median wall / process CPU times in microseconds follow.
+
+| Expression path | Cold | Left edit | Identical | Broad operand edit |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline ordinary Fast | 1894.5 / 1890.4 | 311.0 / 307.9 | 289.3 / 286.2 | 296.6 / 293.6 |
+| Current ordinary Fast | 1915.7 / 1912.0 | 291.5 / 288.6 | 291.2 / 288.3 | 291.4 / 288.6 |
+| Graph checkpoint baseline | 2709.1 / 2705.7 | 473.7 / 472.3 | 5.7 / 5.0 | 475.3 / 473.9 |
+| Instrumented Fast | 2225.4 / 2222.3 | 28.0 / 27.2 | 5.0 / 4.1 | 37.9 / 37.0 |
+
+The expression index retained 725,440 bytes for 2,121 rows (342 bytes per
+row, 728 per guest operation including recorder storage) plus 22,840 bytes
+of Fast state and a 4 MiB guest memory capacity. The 8-byte guest left edit
+changed nine final memory bytes and checked 123 consumer edges. The parity
+index retained 49,536 bytes for 174 rows (285 bytes per row) plus 8,160
+bytes of Fast state. A converging digit edit took 4.7 / 4.0 microseconds and
+changed four memory bytes. Neither index grew across these fixed-path edit/undo
+cycles. Accepted history lives until session teardown; rejected candidate scratch
+can be discarded without affecting the displayed revision. Native process peak
+RSS across Fast expression runs was 75,368–75,628 KiB, including the frontend.
+There was one execution lane and zero worker overlap.
+
+LLVM native guest compile wall medians, before and after source metadata, were
+0.40 and 0.38 s for the scalar frame and 0.38 s in both builds for the range
+frame. Median peak RSS was 91,912 to 91,836 KiB and 92,256 to 91,908 KiB,
+respectively. Optimized Wasm compilation using the frozen published reactors
+took 553 ms for the expression and 84 ms for parity. Clean Wasm execution
+per revision took medians of 518 / 507 and 336 / 331 microseconds wall / CPU,
+with 8 MiB of guest linear memory each. No LLVM whole-program edit latency or
+retained occurrence memory can be measured through the current entry points.
+
+Reproduction uses the CMake release `tower-execution-tests`, `towerc`,
+`tower-temporal-source-sites` and `tower-browser` targets. The full native
+execution suite, focused temporal/Graph suites and all 16 native scalar/frame
+tests passed. The raw bundle contains command adapters, bootstrap and module
+hashes, per-revision outputs, PC/edge counters, native link maps, emitted IR
+and all timed samples. ASan, LLVM bounds checking and TSan exercised the
+instrumented Fast suite and native LLVM guest/range lowering through the
+driver. These fixtures use serial repair. Foreign LLVM and browser Wasm
+internals were outside native sanitizer coverage. The isolated SDK needed its
+target CRT files for native links; the regression also needed the normal guest
+runtime for trap symbols. The reserved identifier in the initial test and the
+first link failure are retained in the evidence.

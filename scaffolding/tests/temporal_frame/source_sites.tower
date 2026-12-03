@@ -1,0 +1,82 @@
+import tower;
+import ..backend.bindings;
+import ..backend.import_bindings;
+
+extern fn LLVMCreateMemoryBufferWithContentsOfFile(path: u8*, buffer: void**, error: u8**): i32;
+extern fn LLVMParseIRInContext(context: void*, buffer: void*, module: void**, error: u8**): i32;
+extern fn LLVMGetMDKindIDInContext(context: void*, name: u8*, length: u32): u32;
+extern fn LLVMGetMetadata(instruction: void*, key: u32): void*;
+extern fn LLVMGetMDNodeNumOperands(node: void*): u32;
+extern fn LLVMGetMDNodeOperands(node: void*, operands: void**): void;
+extern fn LLVMIsAConstantInt(value: void*): void*;
+extern fn LLVMIsACallInst(value: void*): void*;
+extern fn strlen(text: u8*): usize;
+extern fn strstr(text: u8*, needle: u8*): u8*;
+extern fn puts(text: u8*): i32;
+
+fn source_sites(context: void*, path: u8*, text: u8*, base: u64*): bool {
+    var error: u8* = null;
+    var buffer: void* = null;
+    var module: void* = null;
+    if LLVMCreateMemoryBufferWithContentsOfFile(path, &buffer, &error) != 0
+        || LLVMParseIRInContext(context, buffer, &module, &error) != 0 {
+        if error != null { puts(error); LLVMDisposeMessage(error); }
+        return false;
+    }
+    defer LLVMDisposeModule(module);
+    var load = LLVMGetNamedFunction(module, "temporal_record_load");
+    var store = LLVMGetNamedFunction(module, "temporal_record_store");
+    if load == null || store == null { return false; }
+    var source_key = "tower.temporal.source";
+    var key = LLVMGetMDKindIDInContext(context, source_key, convert(u32, strlen(source_key)));
+    var locations: u8*[3] = {"*source", "*destination", "*selected"};
+    var callees: void*[3] = {load, store, load};
+    var count = sizeof(decltype(locations))/sizeof(u8*);
+    var at: usize = 0;
+    for (var f = LLVMGetFirstFunction(module); f != null; f = LLVMGetNextFunction(f)) {
+        for (var block = LLVMGetFirstBasicBlock(f); block != null; block = LLVMGetNextBasicBlock(block)) {
+            for (var i = LLVMGetFirstInstruction(block); i != null; i = LLVMGetNextInstruction(i)) {
+                if LLVMIsACallInst(i) == null { continue; }
+                var callee = LLVMGetCalledValue(i);
+                if callee != load && callee != store { continue; }
+                var md = LLVMGetMetadata(i, key);
+                if at >= count || callee != callees[at] || md == null || LLVMGetMDNodeNumOperands(md) != 2 { return false; }
+                var range: void*[2];
+                LLVMGetMDNodeOperands(md, &range[0]);
+                if LLVMIsAConstantInt(range[0]) == null || LLVMIsAConstantInt(range[1]) == null { return false; }
+                var needle = locations[at];
+                var match_at = strstr(text, needle);
+                if match_at == null || strstr(match_at+1, needle) != null { return false; }
+                var offset = convert(u64, bits(usize, match_at)-bits(usize, text));
+                var start = LLVMConstIntGetZExtValue(range[0]);
+                if start < offset { return false; }
+                // One module base accounts for the imported grammar. The same
+                // base and exact byte ranges must survive callee inlining.
+                if *base == ~convert(u64, 0) { *base = start-offset; }
+                if start-offset != *base || LLVMConstIntGetZExtValue(range[1]) != start+convert(u64, strlen(needle)) { return false; }
+                at++;
+            }
+        }
+    }
+    return at == count;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 4 { puts("Expected checked guest.tower, raw IR and optimized IR"); return 2; }
+    var buffer: void* = null;
+    var error: u8* = null;
+    if LLVMCreateMemoryBufferWithContentsOfFile(argv[1], &buffer, &error) != 0 {
+        if error != null { puts(error); LLVMDisposeMessage(error); }
+        return 1;
+    }
+    defer LLVMDisposeMemoryBuffer(buffer);
+    var context = LLVMContextCreate();
+    defer LLVMContextDispose(context);
+    var base = ~convert(u64, 0);
+    if !source_sites(context, argv[2], LLVMGetBufferStart(buffer), &base)
+        || !source_sites(context, argv[3], LLVMGetBufferStart(buffer), &base) {
+        puts("Expected each recorded load and store to retain its checked byte range before and after optimization");
+        return 1;
+    }
+    return 0;
+}

@@ -1450,7 +1450,7 @@ fn fm_record_steps(m: IMState*, f: FMState*, budget: usize): void {
             if op == FMReallocate { right = ids[i.a]; }
         }
         if kind == TemporalOpcode.Constant && row == 0 && function == null && op != FMReturn
-            && op != FMConstant && op != FMLocalAddress && op != FMGlobalAddress && op != FMString && op != 22 {
+            && op != FMConstant && op != FMLocalAddress && op != FMGlobalAddress && op != FMString && op != FMTrap {
             im_fail(m, "Unsupported temporal Fast instruction", fm_offset(f, pc)); return;
         }
         if h.failed { im_fail(m, "Cannot retain Fast instruction inputs", fm_offset(f, pc)); return; }

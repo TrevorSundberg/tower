@@ -441,6 +441,25 @@ Reexecuting a suffix can include
 instructions independent of the edit. The runtime bounds one image at
 65,536 bytes, 4,096 recorded reads and one million Graph dispatches.
 
+### Fast opcode inspection
+
+`tw_exec_fast_opcode_enable(handle, revision)` requests packed Fast
+instructions for the checked top-level entry. Call it before the first guest
+step. It accepts a source handle or an unstarted, verified Foundation package.
+The native session entry is `execution_session_fast_opcode_enable`.
+Use the same begin, step, preview, accept, cancel and inspection exports as the
+Graph opcode request below. The version-2 receipt identifies its `backend`.
+A Fast guest row also has a zero-based `pc` in its retained packed-word stream.
+Its occurrence ID identifies a particular execution of that PC. Operand and
+call IDs belong to that retained history.
+
+Fast validates guards during repair. A different successor currently rejects
+the candidate and leaves the last accepted result available for another edit.
+Indirect calls also require more instrumentation. A package's checked source
+spans refer to the reconstructed Foundation. Mapping an optimized, inlined
+instruction back to the original Tower expression requires provenance from the
+optimizer. The Playground switch still selects its existing backend policies.
+
 ### Graph opcode inspection
 
 A portable reactor exporting `tw_exec_graph_opcode_enable(handle, revision)`

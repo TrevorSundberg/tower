@@ -88,3 +88,15 @@ must respect the same ranges. The checker rejects private address escapes,
 partial field reads, a live link across a branch and a further private
 borrow by the helper. The body snapshot fixture overwrites the pointer before
 branching and checks both the subsequent registered read and replay rollback.
+
+## Source correspondence in LLVM IR
+
+A checked access with a source range carries `!tower.temporal.source` on the
+replacement hook. Its two i64 operands give the inclusive start and exclusive
+end in the checked program's source coordinate space. For stores the range
+identifies the checked destination. Private or synthesized accesses can lack
+source coordinates. The frame's existing `!tower.temporal.site` identifies
+the hook within the module. The `tower-temporal-frame-source-sites` check
+reads raw and optimized IR with LLVM and resolves all three hook ranges in
+`guest.tower`, including the load moved by inlining. These static ranges
+describe the hook. The frame runtime still schedules whole callbacks.

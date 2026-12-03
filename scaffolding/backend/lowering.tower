@@ -346,6 +346,7 @@ fn backend_read(b: Backend*, entity: void*): void* {
         }
         var value = LLVMBuildLoad2(b.builder, backend_type(b, &n.type), backend_address(b, entity), "");
         LLVMSetAlignment(value, 1);
+        temporal_mark_source(b, value, n);
         return value;
     }
     return backend_expression(b, entity);
@@ -557,6 +558,7 @@ fn backend_expression(b: Backend*, entity: void*): void* {
     if `match` {
         var value = LLVMBuildLoad2(b.builder, backend_type(b, &n.type), a, "");
         LLVMSetAlignment(value, 1);
+        temporal_mark_source(b, value, n);
         return value;
     }
     var source = sem_get(left);
@@ -720,16 +722,18 @@ fn backend_expression(b: Backend*, entity: void*): void* {
     return LLVMBuildZExt(b.builder, compare, b.i8, "");
 }
 
-fn backend_store(b: Backend*, destination: void*, value: void*): void {
+fn backend_store(b: Backend*, destination: void*, value: void*): void* {
     var store = LLVMBuildStore(b.builder, value, destination);
     LLVMSetAlignment(store, 1);
+    return store;
 }
 
 fn backend_assign(b: Backend*, target: void*, value: void*): void {
     // Capture the destination before any RHS side effects.
     var destination = backend_address(b, target);
     var result = backend_expression(b, value);
-    backend_store(b, destination, result);
+    var store = backend_store(b, destination, result);
+    if b.execution_profile != BackendExecutionProfile.Ordinary { temporal_mark_source(b, store, sem_get(target)); }
 }
 
 fn backend_terminated(b: Backend*): bool {
@@ -837,7 +841,7 @@ fn backend_statement(b: Backend*, entity: void*): void {
         var source = backend_read(b, n.right);
         var count = backend_read(b, n.value);
         if move {
-            LLVMBuildMemMove(b.builder, destination, 1, source, 1, count);
+            temporal_mark_source(b, LLVMBuildMemMove(b.builder, destination, 1, source, 1, count), n);
         }
         else {
             LLVMBuildMemSet(b.builder, destination, source, count, 1);
@@ -884,7 +888,7 @@ fn backend_statement(b: Backend*, entity: void*): void {
         args[0] = LLVMConstInt(b.i32, convert(u64, tag), 0);
         args[1] = value;
         args[2] = LLVMConstInt(b.i32, convert(u64, b.pointer_bytes), 0);
-        backend_call_values(b, b.print_fn, &args[0], 3);
+        temporal_mark_source(b, backend_call_values(b, b.print_fn, &args[0], 3), n);
         return;
     }
     `match` = n.kind == KIf;
