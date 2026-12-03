@@ -2,6 +2,26 @@ import {expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {exportProject, importProject} from '../../src/project-archive.mjs';
 import {newProject} from '../../src/projects.mjs';
+// Whole-program history belongs to Graph. The other two backends execute the
+// same input independently and expose their ordinary output and artifacts.
+export function expectGraphWork(receipt, mode) {
+  expect(receipt).toMatchObject({mode:'wholeProgramTemporal',executionMode:mode,retained:mode !== 'fresh'});
+  if (mode === 'noop') {
+    expect(receipt).toMatchObject({newSteps:0,outputCalls:[],outputChanges:[],stdoutEdges:[]});
+  } else expect(receipt.newSteps).toBeGreaterThan(0);
+  if (mode === 'fresh') expect(receipt.reusedSteps).toBe(0);
+  else expect(receipt.reusedSteps).toBeGreaterThan(0);
+}
+
+export async function expectPlainBackends(page) {
+  for (const id of ['fast-output','llvm-output']) {
+    const pane = page.locator('#'+id);
+    await expect(pane).toHaveAttribute('title','Full run · temporal receipts are supplied by Graph');
+    expect(await pane.getAttribute('data-stream')).toBeNull();
+    await expect(pane.locator('mark')).toHaveCount(0);
+  }
+}
+
 // The narrow layout stacks panes vertically. A user must be able to scroll
 // the bottom of the workspace into view without scrolling sideways.
 export async function expectWorkspaceViewport(page) {

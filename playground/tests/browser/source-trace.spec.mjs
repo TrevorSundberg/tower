@@ -1,4 +1,5 @@
 import {test, expect} from './worker-lifecycle.mjs';
+import {expectGraphWork, expectPlainBackends} from './project-helpers.mjs';
 import {outputText} from './output-text.mjs';
 
 async function openBase64Trace(page, profile) {
@@ -62,7 +63,7 @@ for (const profile of ['bundled', 'standard']) {
         {message:needle}).toBe(reached);
     }
     const currentRevision = async () => Number((await status.textContent()).match(/^Revision (\d+)/)?.[1] ?? 0);
-    async function run(text, changedGroups, multibyte = false) {
+    async function run(text, executedGroups, mode = 'repair', multibyte = false) {
       const previousRevision = await currentRevision();
       if (await input.inputValue() !== text) await input.fill(text);
       await executeAfter(page,previousRevision);
@@ -71,60 +72,49 @@ for (const profile of ['bundled', 'standard']) {
       await expect(status).toContainText('recorded calls');
       await expect(select).toHaveValue('0');
       const receipt = JSON.parse(await page.locator('#execution-output').getAttribute('data-stream'));
-      expect(receipt.entered).toBe(changedGroups.length);
+      expectGraphWork(receipt,mode);
       const calls = await select.locator('option').allTextContents();
-      const groups = Math.ceil(Buffer.byteLength(text)/3);
-      expect(receipt.reused).toBe(groups - changedGroups.length);
-      expect(calls.filter(label => label.includes(' encode_group '))).toHaveLength(groups);
-      expect(calls.filter(label => label.includes(' write_group '))).toEqual(Array.from({length:groups},(_,i) =>
-        expect.stringContaining('output [' + i*4 + ', ' + (i+1)*4 + ')')));
+      if (mode === 'noop') expect(calls).toEqual(['All invocations']);
       const invocations = calls.filter(label => label.includes(' encode_group '));
-      const bits = source.indexOf('var bits =');
-      expect(bits).toBeGreaterThanOrEqual(0);
-      const bitsByte = Buffer.byteLength(source.slice(0,bits));
-      for (let i = 0; i < groups; ++i) {
-        if (changedGroups.includes(i)) continue;
-        await select.selectOption({label:invocations[i]});
-        const marks = await editor.evaluate(traceDecorations);
-        expect(marks.some(({attributes}) => attributes &&
-          Number(attributes['data-trace-start']) <= bitsByte && bitsByte < Number(attributes['data-trace-end'])),
-          invocations[i]).toBe(false);
-      }
-      if (!changedGroups.length) return;
-      const index = changedGroups.at(-1);
-      await select.selectOption({label:invocations[index]});
+      expect(invocations).toHaveLength(executedGroups.length);
+      expect(calls.filter(label => label.includes(' write_group '))).toEqual(executedGroups.map(i =>
+        expect.stringContaining('output [' + i*4 + ', ' + (i+1)*4 + ')')));
+      if (!executedGroups.length) return;
+      const index = executedGroups.at(-1);
+      await select.selectOption({label:invocations.at(-1)});
       const count = Math.min(3,Buffer.byteLength(text) - 3*index);
       const guards = [...source.matchAll(/count > ([12])/g)];
       expect(guards).toHaveLength(4); // Two if conditions and two padding choices.
       const marks = await editor.evaluate(traceDecorations);
+      const counts = mode === 'fresh' ? 'full 1 · replay 0' : 'full 0 · replay 1';
       for (const match of guards) {
         const guard = match[0], taken = count > Number(match[1]), position = match.index;
         const byte = Buffer.byteLength(source.slice(0,position));
         const end = byte + Buffer.byteLength(guard);
         const attrs = {'data-trace-start':String(byte), 'data-trace-end':String(end),
-          title:expect.stringContaining(taken+' · executed 1')};
-        expect(marks,invocations[index]).toContainEqual({text:guard,attributes:expect.objectContaining(attrs)});
+          title:expect.stringContaining(taken+' · '+counts)};
+        expect(marks,invocations.at(-1)).toContainEqual({text:guard,attributes:expect.objectContaining(attrs)});
         if (!multibyte) continue;
         // Verify the UTF-8 byte range on the rendered, scrolled source too.
         await editor.evaluate((element,pos)=>{
           const view=element.cmView.rootView.view;
           view.dispatch({effects:view.constructor.scrollIntoView(pos,{y:'center'})});
         },position);
-        const mark = editor.locator('[data-trace-start="'+byte+'"][data-trace-end="'+end+'"][title*="'+taken+' · executed 1"]');
+        const mark = editor.locator('[data-trace-start="'+byte+'"][data-trace-end="'+end+'"][title*="'+taken+' · '+counts+'"]');
         await expect(mark.first()).toHaveText(guard);
       }
       if (multibyte) await page.screenshot({path:info.outputPath('source-trace.png')});
     }
-    await run('catdogx',[0,1,2]);
+    await run('catdogx',[0,1,2],'fresh');
     await run('catdogxy',[2]);
     const writtenOutput = page.locator('#execution-output .stdout-change');
     await expect(writtenOutput).toHaveText(['Hk']);
-    await run('catdogxy',[]);
+    await run('catdogxy',[],'noop');
     await expect(writtenOutput).toHaveCount(0);
     for (const [text,changed] of [
-      ['catdogowl',[2]], ['catdigowl',[1]], ['catdogx',[1,2]], ['catdogxy',[2]],
+      ['catdogowl',[2]], ['catdigowl',[1,2]], ['catdogx',[1,2]], ['catdogxy',[2]],
       ['catdogxyz',[2]], ['catdogxyz',[]], ['catXdogxyz',[1,2,3]],
-    ]) await run(text,changed);
+    ]) await run(text,changed,changed.length ? 'repair' : 'noop');
     await run('catdoge',[1,2]);
     // Exercise the actual keyboard and the stock auto-run and trace controls.
     const targets = page.locator('#build-targets summary');
@@ -149,7 +139,8 @@ for (const profile of ['bundled', 'standard']) {
       await expect(writtenOutput).toHaveText([mark]);
       await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
       const receipt = JSON.parse(await page.locator('#execution-output').getAttribute('data-stream'));
-      expect(receipt).toMatchObject({entered:1,reused:2,stdoutEdges:[5,7]});
+      expectGraphWork(receipt,'repair');
+      expect(receipt).toMatchObject({rewindInputOffset:3,stdoutEdges:[5,7]});
       expect(await page.evaluate(text => window.base64StdinRequests.filter(r => r.stdin === text)
         .map(r => r.backend).sort(),stdin)).toEqual(['fast','interpreter','llvm']);
     }
@@ -176,24 +167,27 @@ for (const profile of ['bundled', 'standard']) {
     }
     await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
     const stream = JSON.parse(await page.locator('#execution-output').getAttribute('data-stream'));
-    expect(stream).toMatchObject({retained:true,entered:0,reused:1,stdoutEdges:[],outputChanges:[],outputCalls:[
-      {name:'platform_write',outputStart:0,outputEnd:4},
-    ]});
-    for (const needle of ['read_group(&input','write_group(&output','platform_read(0','platform_write(1'])
-      await expectMarkAt(needle,true);
-    await expectMarkAt('var bits =',false);
+    expectGraphWork(stream,'repair');
+    expect(stream).toMatchObject({rewindInputOffset:3,stdoutEdges:[],outputChanges:[],outputCalls:[],
+      stdoutRemoval:{start:4,end:12,preview:'ZG9nZQ=='}});
+    await expectMarkAt('platform_read(0',true);
+    for (const needle of ['read_group(&input','write_group(&output','platform_write(1','convert(u32, input[0])'])
+      await expectMarkAt(needle,false);
     await page.locator('#auto-execute').uncheck();
     await targets.click();
     await page.locator('#trace-source').check();
     await targets.click();
-    await run('cat',[]);
+    await run('cat',[],'noop');
     await expect(writtenOutput).toHaveCount(0);
+    expect(await editor.evaluate(traceDecorations)).toEqual([]);
+
+    source = '// é 🌍\n' + source;
+    await editor.click(); await editor.press('ControlOrMeta+a'); await page.keyboard.insertText(source);
+    await expect(page.locator('#source-trace')).toBeHidden();
+    await run('cat',[0],'fresh',true);
     await select.selectOption('0');
-    await expectMarkAt('read_group(&input',true);
-    await expectMarkAt('write_group(&output',true);
-    await expectMarkAt('platform_read(0',true);
-    await expectMarkAt('platform_write(1',true);
-    await expectMarkAt('var bits =',false);
+    for (const needle of ['read_group(&input','write_group(&output','platform_read(0','platform_write(1','convert(u32, input[0])'])
+      await expectMarkAt(needle,true);
     const calls = await select.locator('option').allTextContents();
     const reads = calls.filter(label => label.includes(' read_group '));
     expect(reads).toHaveLength(2);
@@ -205,30 +199,24 @@ for (const profile of ['bundled', 'standard']) {
       await select.selectOption({label});
       await expectMarkAt('platform_read(0',true);
       await expectMarkAt('convert(usize, n)',i === 0);
-      const guard = editor.locator(`[data-trace-start="${eofByte}"][title*="${i === 1} · executed 1"]`);
+      const guard = editor.locator(`[data-trace-start="${eofByte}"][title*="${i === 1} · full 1 · replay 0"]`);
       await expect(guard.first()).toHaveText('n == 0');
     }
     const leaves = calls.filter(label => / platform_(read|write) /.test(label));
     expect(leaves).toHaveLength(3);
     for (const label of leaves) {
       await select.selectOption({label});
-      await expectMarkAt('platform_read(0',label.includes(' platform_read '));
-      await expectMarkAt('platform_write(1',label.includes(' platform_write '));
+      // A host call has a recorded site in its caller and no guest body.
+      expect(await editor.evaluate(traceDecorations)).toEqual([]);
     }
-    source = '// é 🌍\n' + source;
-    await editor.click(); await editor.press('ControlOrMeta+a'); await page.keyboard.insertText(source);
-    await expect(page.locator('#source-trace')).toBeHidden();
-    await run('catdogx',[0,1,2],true);
     await expect(page.locator('#file-tree [data-path="stdin_groups.tower"]')).toHaveCount(0);
-    await page.locator('#execute').click();
-    await expect(page.locator('#execution-status')).toContainText('Finished');
     await select.selectOption({label:(await select.locator('option').allTextContents()).find(call=>call.includes(' write_group '))});
     await expectMarkAt('platform_write(1',true);
     await expectMarkAt('platform_read(0',false);
     expect(errors).toEqual([]);
   });
 
-  test(profile + ' Base64 reuses each group between two stdin edits in one event', {tag:profile === 'standard' ? '@mobile-only' : '@desktop-only'}, async ({page}, info) => {
+  test(profile + ' Base64 executes the affected suffix and preserves unchanged middle stdout bytes', {tag:profile === 'standard' ? '@mobile-only' : '@desktop-only'}, async ({page}, info) => {
     test.setTimeout(90000);
     const errors = await openBase64Trace(page,profile);
     const input = page.locator('#program-input'), select = page.locator('#trace-call');
@@ -238,47 +226,37 @@ for (const profile of ['bundled', 'standard']) {
     const [initial,edited] = profile === 'bundled' ? pair : pair.reverse();
     const observations = [];
     let previous, revision = 0;
-    for (const [text,entered] of [[initial,5],[edited,2],[edited,0],[initial,2]]) {
+    for (const [text,mode] of [[initial,'fresh'],[edited,'repair'],[edited,'noop'],[initial,'repair']]) {
       if (text !== previous) await input.fill(text);
       revision = await executeAfter(page,revision);
       await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
       const encoded = Buffer.from(text).toString('base64');
       const groups = encoded.match(/.{4}/g);
       const calls = select.locator('option').filter({hasText:' encode_group '});
-      await expect(calls).toHaveCount(groups.length);
+      const executed = mode === 'noop' ? 0 : groups.length;
+      await expect(calls).toHaveCount(executed);
       const markCounts = [];
       const values = await calls.evaluateAll(options => options.map(option => option.value));
       for (const value of values) {
         await select.selectOption(value);
         const marks = (await editor.evaluate(traceDecorations)).map(mark => mark.text);
-        // The literal table is bound before the reuse decision. Every
-        // other encoder operation belongs to a group that was entered.
-        const alphabet = '"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"';
-        const index = markCounts.length;
-        if (previous !== undefined) {
-          if (entered && (index === 0 || index === groups.length - 1))
-            expect(marks.some(text => text.startsWith('var bits ='))).toBe(true);
-          else {
-            const binding = 'var alphabet: u8* = ' + alphabet + ';';
-            expect(marks).toContain(binding);
-            expect(marks.filter(text => text !== binding && text !== alphabet)).toEqual([]);
-          }
-        }
+        expect(marks).toContain('convert(u32, input[0])');
         markCounts.push(marks.length);
       }
       const panes = {};
       const writeIds = await select.locator('option').filter({hasText:' platform_write '})
         .evaluateAll(options => options.map(option => option.value));
-      if (previous !== undefined) expect(new Set(writeIds).size).toBe(groups.length);
+      expect(new Set(writeIds).size).toBe(executed);
+      await expectPlainBackends(page);
       for (const id of ['execution-output','fast-output','llvm-output']) {
         const pane = page.locator('#'+id);
         await expect(pane).toHaveText(encoded);
         const stream = JSON.parse(await pane.getAttribute('data-stream'));
-        expect(stream).toMatchObject({entered,reused:groups.length-entered,retained:previous !== undefined,
-          writes:4*entered,replayedStores:4*(groups.length-entered)});
+        if (id === 'execution-output') expectGraphWork(stream,mode);
+        else expect(stream).toBeNull();
         const marks = await pane.locator('mark').evaluateAll(elements => elements.map(mark =>
           ({text:mark.textContent,invocation:mark.dataset.invocation})));
-        if (previous !== undefined) expect(marks).toEqual(id === 'execution-output' && entered
+        if (previous !== undefined) expect(marks).toEqual(id === 'execution-output' && executed
           ? [{text:encoded[3],invocation:writeIds[0]}, {text:encoded[19],invocation:writeIds[4]}] : []);
         panes[id] = {encoded,stream,marks};
       }

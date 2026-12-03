@@ -205922,3 +205922,70 @@ order. Stock took 1.51 seconds twice and repaired took 1.54 and 1.51
 seconds. All four transcripts matched. These samples describe these
 fixtures on this host. Allocation counters were unavailable on the
 release generator. The packet retains user/system time and every peak.
+
+#### Graph stdout call attribution and browser contract migration
+
+Assignment `7068e139-65d3-426f-8778-f3a2e810f08c`, Linux host 11.
+Source before this change was `e846565835afc8397394ffe7978e882494356742`.
+The browser suites for projects, source traces, stdout edits, late worker
+replies and script recording still expected byte-group counters on Graph,
+Fast and Wasm. The worker now supplies a whole-program history on Graph.
+The browser tests qualify the counts and operations from that history.
+They compare independent full outputs and downloadable artifacts on the
+other backends. The rendering transition test checks the fresh Base64
+effects after retiring a graphics project.
+
+A probe of the bundled worker's standard frontend ran the unmodified Base64
+source. The first `catdogx` run dispatched 1,987 instructions and accepted
+three four-byte writes. Changing it to `catdogxy` restored the read at byte
+6, dispatched 713 instructions and reused 1,396. Changing the middle group
+to `catdigxy` restored byte 3, dispatched 1,388 and reused 721. Only stdout
+byte 6 changed. Shortening that value to `cat` dispatched 19 instructions,
+including the EOF read. It kept the first write and executed zero writes.
+Repeating `cat` dispatched zero, reused 740 and returned empty call and row
+lists. Tests inspect selected invocations and UTF-8 source ranges for both
+conditional and padding arms. They also deliver a held terminal after
+settlement or worker retirement and compare the accepted editor state
+before and after delivery.
+
+The first 12-case run exposed stderr in the Graph receipt's `outputCalls`.
+The trace contained all three host writes of `aa!aa`. The accepted effects
+identified stdout at display intervals [0,2) and [3,5), with stderr at
+[2,3). The display adapter now joins executed writes to accepted stdout
+ranges. The full trace and ordered effects retain stderr. Another old
+expectation assumed disabling script-call recording forced a full run on
+every backend. The archived project has its own stdin opt-in. The test now
+verifies the fresh Graph receipt when recording is disabled, then verifies
+script-call rows after re-enabling recording.
+
+Qualification uses the pinned 7bec3a71 reactors and the normal site builder.
+The packaging attempt with the 822adaaf standalone recipe failed because
+that distribution lists its link support separately. The integrated test
+site uses the matched cross compiler, target resources and full compiler
+recipe from the local 9ec3977c SDK. The evidence records their digests.
+
+The five named specs passed all 39 configured desktop/mobile cases with one
+Playwright worker on Linux (7.1 minutes). The mixed-stream case additionally
+compares the trace picker with all three write calls in order. The checked publisher repeats those suites with the
+unchanged independent ROT13 test.
+
+A separate one-process Node 24.22.3 microbenchmark ran between browser suites.
+It called the old and revised display adapter with identical real Graph
+receipts from the three-byte and 256-byte ROT13 fixtures. It checked all
+output bytes, write calls and change ranges before and after timing. On
+logical CPU 6 of an Intel Xeon E5-2676 v3, five warm samples per version
+gave median wall/CPU times per call of 0.622/0.629 → 0.521/0.529 µs (three
+bytes) and 38.207/38.508 → 35.076/35.373 µs (256 bytes). Maximum process
+peak RSS was 59,676 → 58,720 KiB and 65,696 → 62,432 KiB respectively.
+These measurements cover receipt assembly in the host. The Graph runtime,
+compiler and their previously qualified native sanitizer paths are unchanged.
+
+The extra graphics-to-Base64 transition failed before reaching the input
+project on both profiles. An unmodified e8465658 checkout with the same
+assets reproduced the desktop failure. The first WebGPU pipeline requests
+vertex entry `vs` but the generated WGSL declares `@vertex fn main`.
+The IDE stage emitter in `scaffolding/host/ide_graphics.tower` sets
+`WgslEntry.name` to `main`. This is a separate open rendering check for
+integrated Jenkins. The five stdin suites exercise fresh Graph highlighting
+directly. Assignment receipt `af06da4c-447c-440f-8d51-ea8a4051aeeb`
+reports the rendering prerequisite to the assigning lead.

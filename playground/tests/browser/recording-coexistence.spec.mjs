@@ -1,7 +1,7 @@
 import {readFile} from 'node:fs/promises';
 import {test, expect} from './worker-lifecycle.mjs';
 import {outputText} from './output-text.mjs';
-import {savedProject, revealDiagnostics} from './project-helpers.mjs';
+import {savedProject, revealDiagnostics, expectGraphWork, expectPlainBackends} from './project-helpers.mjs';
 import {exportProject} from '../../src/project-archive.mjs';
 import {newProject} from '../../src/projects.mjs';
 
@@ -21,20 +21,24 @@ test('picker and reopened ZIP replace script and stream receipts in each pane', 
       observations.push({id,entries});
     }
   }
-  async function checkStream(text, entered, reused) {
+  async function checkStream(text, mode) {
     for (const id of panes) {
       const pane = page.locator('#'+id);
       await expect(pane).toHaveJSProperty('textContent',Buffer.from(text).toString('base64'));
-      const receipt = async () => JSON.parse(await pane.getAttribute('data-stream'));
-      await expect.poll(receipt).toMatchObject({entered,reused,writes:entered*4,replayedStores:reused*4});
       expect(await pane.getAttribute('data-generation')).toBeNull();
-      observations.push({id,text,receipt:await receipt()});
+      if (id === 'execution-output') {
+        const receipt = async () => JSON.parse(await pane.getAttribute('data-stream'));
+        await expect.poll(receipt).toMatchObject({executionMode:mode});
+        expectGraphWork(await receipt(),mode);
+        observations.push({id,text,receipt:await receipt()});
+      }
     }
+    await expectPlainBackends(page);
   }
   await picker.selectOption('example:base64');
-  await checkStream('catdogx',3,0);
+  await checkStream('catdogx','fresh');
   await page.locator('#program-input').fill('catdogxy');
-  await checkStream('catdogxy',1,2);
+  await checkStream('catdogxy','repair');
   const download = page.waitForEvent('download');
   await page.locator('#save').click();
   const archive = await download;
@@ -42,9 +46,9 @@ test('picker and reopened ZIP replace script and stream receipts in each pane', 
   await checkScript();
   await page.locator('#file').setInputFiles({name:archive.suggestedFilename(),mimeType:'application/zip',
     buffer:await readFile(await archive.path())});
-  await checkStream('catdogxy',3,0);
+  await checkStream('catdogxy','fresh');
   await page.locator('#execute').click();
-  await checkStream('catdogxy',0,3);
+  await checkStream('catdogxy','noop');
   await picker.selectOption('example:script_import');
   await checkScript();
   await info.attach('protocols.json',{body:JSON.stringify(observations),contentType:'application/json'});
@@ -96,10 +100,14 @@ test('editing an imported helper replays only rows that called it', {tag:'@mobil
   await targets.click();
   for (const id of panes) {
     const pane = page.locator('#'+id);
-    await expect(pane).toHaveAttribute('title',/^Full run/);
+    if (id === 'execution-output') {
+      await expect(pane).toHaveAttribute('title',/^Whole-program temporal/);
+      expectGraphWork(JSON.parse(await pane.getAttribute('data-stream')),'fresh');
+    }
     await expect(pane).toHaveJSProperty('textContent','10\n21\n9\n9\n');
     expect(await pane.getAttribute('data-generation')).toBeNull();
   }
+  await expectPlainBackends(page);
   await targets.click();
   await page.locator('#record-script').check();
   await targets.click();

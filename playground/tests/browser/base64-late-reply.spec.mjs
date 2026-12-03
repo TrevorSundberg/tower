@@ -1,4 +1,5 @@
 import {test, expect} from './worker-lifecycle.mjs';
+import {expectGraphWork} from './project-helpers.mjs';
 
 // Capture the request's real handler. A delayed terminal must still reach it
 // even if a subsequent edit has reassigned the worker or retired it entirely.
@@ -68,7 +69,7 @@ function editorState() {
   const panels = {};
   for (const id of ['execution-output','fast-output','llvm-output']) {
     const pane = el(id);
-    panels[id] = {text:pane.textContent,stream:JSON.parse(pane.dataset.stream),
+    panels[id] = {text:pane.textContent,stream:JSON.parse(pane.getAttribute('data-stream')),
       marks:[...pane.querySelectorAll('mark')].map(mark => ({text:mark.textContent,...mark.dataset}))};
   }
   return {source,marks,panels,input:el('program-input').value,auto:el('auto-execute').checked,
@@ -114,13 +115,13 @@ for (const profile of ['bundled','standard']) test(profile+' late Graph reply af
       const old = log.terminals.find(t => t.stdin === 'catdoge' && t.backend === 'interpreter');
       expect(old.trace.revision).toBe(old.id);
       expect(old.result.output).toBe('Y2F0ZG9nZQ==');
-      expect(old.stream.outputCalls.map(c => [c.outputStart,c.outputEnd])).toEqual([[0,4],[4,8],[8,12]]);
-      // The held result carries marks that would be visible if it won publication.
       const warm = hold === 'settle';
-      expect(old.stream.stdoutEdges).toEqual(warm ? [8,10] : [4,12]);
-      const changed = old.stream.outputChanges.map(c => [c.id,c.outputStart,c.outputEnd]);
-      const [,middle,last] = old.stream.outputCalls;
-      expect(changed).toEqual(warm ? [[last.id,8,10]] : [[middle.id,4,8],[last.id,8,12]]);
+      expectGraphWork(old.stream,'repair');
+      const oldWrites = old.stream.outputCalls;
+      expect(oldWrites.map(c => [c.outputStart,c.outputEnd])).toEqual(warm ? [[8,12]] : [[4,8],[8,12]]);
+      expect(old.stream.stdoutEdges).toEqual(warm ? [8,10] : [4,8,8,12]);
+      expect(old.stream.outputChanges.map(c => [c.id,c.outputStart,c.outputEnd])).toEqual(
+        warm ? [[oldWrites[0].id,8,10]] : [[oldWrites[0].id,4,8],[oldWrites[1].id,8,12]]);
       const current = log.terminals.filter(t => t.stdin === text);
       const graph = current.find(t => t.backend === 'interpreter');
       expect(graph.id).toBeGreaterThan(old.id);
@@ -148,36 +149,32 @@ for (const profile of ['bundled','standard']) test(profile+' late Graph reply af
       const reads = calls.filter(c => c.name === 'platform_read');
       const eof = rows.filter(r => ['true','false'].includes(r.event) && r.span && spanText(r.span) === 'n == 0');
       expect(eof.map(r => [r.invocation,r.event,r.count])).toEqual(reads.map((c,i) =>
-        [c.parent,text && i === 0 ? 'false' : 'true',1]));
-      expect(reads).toHaveLength(text ? 2 : 1);
+        [c.parent,text && !warm && i === 0 ? 'false' : 'true',1]));
+      expect(reads).toHaveLength(text && !warm ? 2 : 1);
       const writes = calls.filter(c => c.name === 'platform_write');
-      expect(writes.map(c => [c.outputStart,c.outputEnd])).toEqual(text ? [[0,4]] : []);
+      expect(writes.map(c => [c.outputStart,c.outputEnd])).toEqual(text && !warm ? [[0,4]] : []);
       expect(graph.stream.outputCalls).toEqual(writes);
-      expect(graph.stream.outputChanges).toEqual([]);
-      expect(graph.stream.retained).toBe(warm);
-      expect(graph.stream.stdoutEdges).toEqual(warm ? [] : undefined);
+      expectGraphWork(graph.stream,warm ? 'repair' : 'fresh');
+      expect(graph.stream.stdoutEdges).toEqual(text && !warm ? [0,4] : []);
+      if (warm) expect(graph.stream.stdoutRemoval).toMatchObject({start:4,end:12,preview:'ZG9neA=='});
       for (const call of [...reads,...writes]) {
         expect(call.site).toMatchObject({file:'main.tower',origin:'source'});
         expect(spanText(call.site)).toContain(call.name + '(');
       }
-      const entered = !!text && !warm;
-      expect(graph.stream).toMatchObject({entered:Number(entered),reused:Number(warm),replayedStores:warm ? 4 : 0});
-      const encoders = calls.filter(c => c.name === 'encode_group');
-      expect(encoders).toHaveLength(text ? 1 : 0);
-      if (warm) {
-        const encoderRows = rows.filter(row => row.invocation === encoders[0].id);
-        const alphabet = '"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"';
-        expect(encoderRows.map(row => spanText(row.span))).toEqual(['var alphabet: u8* = ' + alphabet + ';',alphabet]);
-      }
-      for (const [site,reached] of [['read_group(&input',true],['platform_read(0',true],
-        ['write_group(&output',!!text],['platform_write(1',!!text],['var bits =',entered]]) {
+      const encoded = !!text && !warm;
+      expect(calls.filter(c => c.name === 'encode_group')).toHaveLength(Number(encoded));
+      for (const [site,reached] of [['read_group(&input',!warm],['platform_read(0',true],
+        ['write_group(&output',encoded],['platform_write(1',encoded],['convert(u32, input[0])',encoded]]) {
         expect(before.marks.some(m => m.source.startsWith(site)),site).toBe(reached);
       }
       const stdout = text ? 'Y2F0' : '';
       for (const [backend,id] of [['interpreter','execution-output'],['fast','fast-output'],['llvm','llvm-output']]) {
         const reply = current.find(t => t.backend === backend);
         expect(reply.result.output).toBe(stdout);
-        expect(before.panels[id]).toEqual({text:stdout,stream:reply.stream,marks:[]});
+        const pane = before.panels[id];
+        expect(pane.text).toBe(stdout);
+        expect(pane.stream).toEqual(reply.stream ?? null);
+        expect(pane.marks.map(m => m.text)).toEqual(backend === 'interpreter' && encoded ? [stdout] : []);
       }
       expect(after,'Releasing the old Graph terminal changed the published editor state').toEqual(before);
     }

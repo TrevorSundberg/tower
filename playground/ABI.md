@@ -428,7 +428,9 @@ The worker sends `stream.mode = "wholeProgramTemporal"`, `newSteps`,
 and source span where execution resumed. `effects` preserves write order,
 stream, display byte offset, length and source span. `effectChanges`
 compares writes by ordinal. `outputChanges` reports half-open ranges of
-changed stdout bytes in the current display. `stdoutRemovals` refers to
+changed stdout bytes in the current display. `outputCalls` lists the
+`platform_write` calls to stdout captured by this revision's trace. The trace and ordered
+effects also include stderr. `stdoutRemovals` refers to
 byte ranges in the previous display. Reexecuting a suffix can include
 instructions independent of the edit. The runtime bounds one image at
 65,536 bytes, 4,096 recorded reads and one million Graph dispatches.

@@ -154,7 +154,7 @@ test('the stock bound-color draw keeps its selected result panes through refusal
   await expect(page.locator('#execution-status')).toContainText('Finished · backends match');
   for (const id of ['execution-output','fast-output','llvm-output']) {
     await expect(page.locator('#'+id)).toHaveText('Y2F0ZG9neA==');
-    await expect(page.locator('#'+id+' mark')).toHaveCount(0);
+    await expect(page.locator('#'+id+' mark')).toHaveText(id === 'execution-output' ? ['Y2F0','ZG9n','eA=='] : []);
   }
 });
 

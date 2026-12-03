@@ -33,7 +33,7 @@ function paneSnapshot() {
         invocation:Number(node.dataset.invocation),title:node.title});
       cursor = end;
     }
-    return {id, text:pane.textContent, html:pane.innerHTML, marks, stream:JSON.parse(pane.dataset.stream)};
+    return {id, text:pane.textContent, html:pane.innerHTML, marks, stream:JSON.parse(pane.getAttribute('data-stream'))};
   });
 }
 
@@ -94,18 +94,17 @@ for (const profile of ['bundled','standard']) {
 
     // Independent byte offsets for these Base64 inputs, including a same-value
     // replay and a truncation whose entire surviving prefix is unchanged.
-    const expectedChanges = [[],[[8,10]],[[5,7]],[],[[5,7]],[]];
+    const expectedChanges = [[[0,4],[4,8],[8,12]],[[8,10]],[[5,7]],[],[[5,7]],[]];
     for (const [index, changes] of expectedChanges.entries()) {
       const {panes,reply} = runs[index];
       const [graph,...others] = panes;
       for (const pane of others) {
         expect(pane.marks).toEqual([]);
-        expect(pane.stream.outputCalls).toBeUndefined();
-        expect(pane.stream.outputChanges).toBeUndefined();
+        expect(pane.stream).toBeNull();
       }
       expect(graph.marks.map(({start,end}) => [start,end])).toEqual(changes);
       expect(graph.stream.outputChanges.map(({outputStart,outputEnd}) => [outputStart,outputEnd])).toEqual(changes);
-      if (index) expect(graph.stream.stdoutEdges).toEqual(changes.flat());
+      expect(graph.stream.stdoutEdges).toEqual(changes.flat());
       for (const [i,mark] of graph.marks.entries()) {
         const change = graph.stream.outputChanges[i];
         const call = reply.trace.calls.find(call => call.id === mark.invocation);
@@ -120,19 +119,23 @@ for (const profile of ['bundled','standard']) {
       expect(accepted[0].marks.map(mark => mark.text)).toEqual(['ZG9n']);
     } else {
       expect(accepted[0].stream.retained).toBe(false);
-      expect(accepted[0].marks).toEqual([]);
+      expect(accepted[0].marks.map(mark => mark.text)).toEqual(['Y2F0','ZG9n']);
     }
     expect(runs[2].panes[0].marks[0].text).toBe('Hd');
-    expect(runs[5].reply.trace.calls.filter(call => call.name === 'platform_read')).toHaveLength(2);
-    expect(runs[5].panes[0].stream.outputCalls).toHaveLength(1);
+    expect(runs[5].reply.trace.calls.filter(call => call.name === 'platform_read')).toHaveLength(1);
+    expect(runs[5].panes[0].stream.outputCalls).toHaveLength(0);
     expect(held.stream.outputChanges.length).toBeGreaterThan(0);
     if (profile === 'bundled') {
       // Cross the source-trace budget and change a write beyond its last call.
       const base = 'catdoge'.repeat(30);
-      await edit(base);
-      const appended = await edit(base+'f');
+      const extended = await edit(base);
       const length = Buffer.byteLength(base) / 3 * 4;
       expect(runs.at(-1).reply.trace.omitted).toBeGreaterThan(0);
+      const lastChange = extended[0].stream.outputChanges.at(-1);
+      expect(lastChange).toMatchObject({outputEnd:length,site:{file:'main.tower',origin:'source'}});
+      expect(lastChange.id).toBeUndefined();
+      const appended = await edit(base+'f');
+      expect(appended[0].stream).toMatchObject({executionMode:'repair',rewindInputOffset:Buffer.byteLength(base)});
       expect(appended[0].marks).toMatchObject([{start:length,end:length+4,text:'Zg=='}]);
       const shortened = await edit(base);
       expect(shortened[0].marks).toEqual([]);

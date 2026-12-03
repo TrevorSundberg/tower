@@ -6,7 +6,7 @@ import {outputText} from './output-text.mjs';
 import {newProject} from '../../src/projects.mjs';
 import {exportProject} from '../../src/project-archive.mjs';
 import {legacyTestFiles} from '../fixtures/legacy-test-project.mjs';
-import {savedProject, downloadedProject, revealDiagnostics} from './project-helpers.mjs';
+import {savedProject, downloadedProject, revealDiagnostics, expectGraphWork, expectPlainBackends} from './project-helpers.mjs';
 async function edit(page,text) {
   const editor = page.getByRole('textbox',{name:'Tower source'});
   await editor.click(); await editor.press('ControlOrMeta+a'); await page.keyboard.insertText(text);
@@ -48,50 +48,42 @@ for (const optimize of [true,false]) test('Base64 repairs group calls and publis
   await page.locator('#build-targets summary').click();
   await page.locator('#optimize').setChecked(optimize);
   await page.locator('#build-targets summary').click();
-  const outputs = ['execution-output','fast-output','llvm-output'];
+  const graph = page.locator('#execution-output');
   const trace = [];
   let previous = '';
-  async function check(text, encoded, entered, reused, retained, expectedChanges = []) {
+  async function check(text, encoded, mode, rewind, expectedChanges) {
     await input.fill(text);
-    await executeAndWait(page);
-    const panes = await page.evaluate(ids => ids.map(id => {
-      const pane = document.getElementById(id);
-      return {id, stdout:pane.textContent, stream:pane.dataset.stream,
-        marks:Array.from(pane.querySelectorAll('mark'), mark => ({
-          text:mark.textContent, invocation:Number(mark.dataset.invocation)
-        }))};
-    }), outputs);
-    for (const {id, stdout, stream, marks} of panes) {
-      const context = id + ' for stdin ' + JSON.stringify(text);
-      expect(stdout, context).toBe(encoded);
-      expect(stream, context).toBeTruthy();
-      const receipt = JSON.parse(stream);
-      trace.push({id,text,encoded,...receipt});
-      expect(receipt, context).toMatchObject({entered,reused,retained,bytes:encoded.length,previousBytes:previous.length});
-      const writes = id === 'execution-output' ? Array.from({length:encoded.length / 4},(_,group) =>
-        [4 * group,4 * (group + 1)]) : [];
-      const calls = receipt.outputCalls ?? [];
-      expect(calls.map(call => [call.outputStart,call.outputEnd]), context).toEqual(writes);
-      const changes = id === 'execution-output' ? expectedChanges : [];
-      expect((receipt.outputChanges ?? []).map(call => [call.outputStart,call.outputEnd]), context).toEqual(changes);
-      expect(marks.map(mark => mark.text), context).toEqual(changes.map(([a,b]) => encoded.slice(a,b)));
-      expect(marks.map(mark => mark.invocation), context)
-        .toEqual(changes.map(([start]) => calls[Math.floor(start / 4)].id));
-      expect(receipt.writes, context).toBe(entered*4);
-      expect(receipt.replayedStores, context).toBe(reused*4);
-      if (!entered) expect(receipt.reads, context).toBe(0);
-    }
+    await executeProject(page,encoded);
+    await expectPlainBackends(page);
+    const receipt = JSON.parse(await graph.getAttribute('data-stream'));
+    expectGraphWork(receipt,mode);
+    expect(receipt).toMatchObject({rewindInputOffset:rewind,bytes:encoded.length,previousBytes:previous.length});
+    const ranges = calls => calls.map(call => [call.outputStart,call.outputEnd]);
+    const effects = Array.from({length:encoded.length/4},(_,i) => [4*i,4*i+4]);
+    expect(receipt.effects.map(w => [w.offset,w.offset+w.length])).toEqual(effects);
+    const writes = mode === 'noop' ? [] : effects.slice(Math.floor((rewind ?? 0)/3));
+    expect(ranges(receipt.outputCalls)).toEqual(writes);
+    expect(ranges(receipt.outputChanges)).toEqual(expectedChanges);
+    const marks = await graph.locator('mark').evaluateAll(elements => elements.map(mark => ({
+      text:mark.textContent, invocation:Number(mark.dataset.invocation)
+    })));
+    expect(marks).toEqual(expectedChanges.map(([a,b]) => ({
+      text:encoded.slice(a,b),invocation:receipt.outputCalls.find(w => w.outputStart<=a && w.outputEnd>=b).id,
+    })));
+    trace.push({text,encoded,receipt});
     previous=encoded;
     await expect(page.locator('#project-output')).toBeHidden();
   }
   await expect(page.locator('#project-kind option:checked')).toHaveText('Temporal Base64');
   await expect(input).toHaveValue('catdogx');
-  for (const [text,entered,reused,changes] of [
-    ['catdogx',3,0], ['catdogxy',1,2,[[9,11]]], ['catdogxyz',1,2,[[10,12]]], ['catdogxyz',0,3],
-    ['catXdogxyz',3,1,[[4,5],[6,8],[8,12],[12,16]]], ['catdogxyz',2,1,[[4,5],[6,8],[8,12]]],
-    ['catdigxyz',1,2,[[6,7]]], ['日é',2,0,[[0,4],[4,8]]], ['',0,0], ['',0,0],
-    ['x',1,0,[[0,4]]], ['xy',1,0,[[1,3]]], ['xyz',1,0,[[2,4]]],
-  ]) await check(text,Buffer.from(text).toString('base64'),entered,reused,trace.length>0,changes);
+  for (const [text,mode,rewind,changes] of [
+    ['catdogx','fresh',null,[[0,4],[4,8],[8,12]]], ['catdogxy','repair',6,[[9,11]]],
+    ['catdogxyz','repair',6,[[10,12]]], ['catdogxyz','noop',null,[]],
+    ['catXdogxyz','repair',3,[[4,5],[6,8],[8,12],[12,16]]], ['catdogxyz','repair',3,[[4,5],[6,8],[8,12]]],
+    ['catdigxyz','repair',3,[[6,7]]], ['日é','repair',0,[[0,4],[4,8]]],
+    ['','repair',0,[]], ['','noop',null,[]], ['x','repair',0,[[0,4]]],
+    ['xy','repair',0,[[1,3]]], ['xyz','repair',0,[[2,4]]],
+  ]) await check(text,Buffer.from(text).toString('base64'),mode,rewind,changes);
   for (const id of ['core-instructions','fast-disassembly','wasm-disassembly']) {
     await expect(page.locator('#'+id)).not.toBeEmpty();
   }
@@ -102,9 +94,9 @@ for (const optimize of [true,false]) test('Base64 repairs group calls and publis
   expect(revised).not.toBe(original);
   await edit(page,revised);
   previous='';
-  await check('abc','YWJj',1,0,false);
-  await check('a','YQ==',1,0,true,[[1,4]]);
-  await check('\u0000','ZZ==',1,0,true,[[0,2]]);
+  await check('abc','YWJj','fresh',null,[[0,4]]);
+  await check('a','YQ==','repair',0,[[1,4]]);
+  await check('\u0000','ZZ==','repair',0,[[0,2]]);
   await info.attach('stream-calls.json', {body:JSON.stringify(trace),contentType:'application/json'});
 });
 
@@ -151,16 +143,30 @@ test('sparse writes retain their order and skip the untaken arm', {tag:'@mobile-
   await page.locator('#file').setInputFiles({name:'sparse.zip',mimeType:'application/zip',buffer:Buffer.from(await exportProject(project).arrayBuffer())});
   await expect(page.locator('#project-kind option:checked')).toHaveText('Sparse writes');
   const records=[];
-  for(const [input,output,entered,reused,reads,writes,replayedStores] of [
-    ['A123A.','.B....',1,0,1,2,0],['A123D!','!B!!!!',0,1,0,0,2],
-    ['B123D!','!C!!!X',1,0,3,3,0],['BxxxD?','?C???X',0,1,0,0,3],['BxxxA?','?C???A',1,0,3,3,0],
+  for(const [input,output,taken] of [
+    ['A123A.','.B....',false],['A123D!','!B!!!!',false],
+    ['B123D!','!C!!!X',true],['BxxxD?','?C???X',true],['BxxxA?','?C???A',true],
   ]){
     await page.locator('#program-input').fill(input); await executeProject(page,output);
-    for(const id of ['execution-output','fast-output','llvm-output']){
-      const receipt=JSON.parse(await page.locator('#'+id).getAttribute('data-stream'));
-      expect(receipt).toMatchObject({entered,reused,reads,writes,replayedStores});
-      records.push({id,input,output,...receipt});
-    }
+    await expectPlainBackends(page);
+    const receipt=JSON.parse(await page.locator('#execution-output').getAttribute('data-stream'));
+    expectGraphWork(receipt,records.length ? 'repair' : 'fresh');
+    expect(receipt.effects).toMatchObject([{stream:1,offset:0,length:6}]);
+    expect(receipt.outputCalls).toMatchObject([{name:'platform_write',outputStart:0,outputEnd:6}]);
+    const byte=Buffer.byteLength(source.slice(0,source.indexOf('table[256')));
+    const reached=await page.locator('#editor .cm-content').evaluate((element,at)=>{
+      const view=element.cmView.rootView.view;
+      for(const field of view.state.facet(view.constructor.decorations)){
+        if(typeof field==='function') continue;
+        for(const mark=field.iter();mark.value;mark.next()){
+          const attrs=mark.value.spec.attributes;
+          if(Number(attrs?.['data-trace-start'])===at && attrs.title.includes('value')) return true;
+        }
+      }
+      return false;
+    },byte);
+    expect(reached).toBe(taken);
+    records.push({input,output,receipt});
   }
   await info.attach('sparse.json',{body:JSON.stringify(records),contentType:'application/json'});
 });
@@ -188,12 +194,13 @@ test('reopen migrates only the original Base64 source pair', {tag:'@mobile-only'
     expect(actual.files).toEqual(edited?old:[{path:'main.tower',text:one}]);
     await executeProject(page,'bGFtcA==');
     await executeProject(page,'bGFtcA==');
-    for(const id of ['execution-output','fast-output','llvm-output'])
-      expect(JSON.parse(await page.locator('#'+id).getAttribute('data-stream'))).toMatchObject({entered:0,reused:2});
+    expect(actual.temporalInput).toBe(true);
+    expectGraphWork(JSON.parse(await page.locator('#execution-output').getAttribute('data-stream')),'noop');
+    await expectPlainBackends(page);
   }
 });
 
-test('byte group repair observes reached loads and keeps stderr outside the stdout snapshot', {tag:'@desktop-only'}, async ({page}) => {
+test('temporal input observes ordinary reads and keeps stderr outside the stdout snapshot', {tag:'@desktop-only'}, async ({page},info) => {
   test.setTimeout(90000);
   const builtins = (await savedProject(page)).builtins;
   const project = newProject('Group effects',builtins,[{path:'main.tower',text:
@@ -205,32 +212,37 @@ test('byte group repair observes reached loads and keeps stderr outside the stdo
   Object.assign(project,{temporalInput:true,stdin:'abc'});
   await page.locator('#file').setInputFiles({name:'effects.zip',mimeType:'application/zip',buffer:Buffer.from(await exportProject(project).arrayBuffer())});
   await expect(page.locator('#project-kind option:checked')).toHaveText('Group effects');
-  for (const [input,expected,entered,reused] of [
-    ['abc','aa!aa',1,0], ['axy','aa!aa',0,1], ['bxy','bb!bb',1,0],
+  await page.locator('#build-targets summary').click();
+  await page.locator('#trace-source').check();
+  await page.locator('#build-targets summary').click();
+  const records = [];
+  for (const [input,expected,mode] of [
+    ['abc','aa!aa','fresh'], ['axy','aa!aa','repair'], ['bxy','bb!bb','repair'],
   ]) {
     await page.locator('#program-input').fill(input);
     await executeProject(page,expected);
-    for (const id of ['execution-output','fast-output','llvm-output']) {
-      const receipt = JSON.parse(await page.locator('#'+id).getAttribute('data-stream'));
-      expect(receipt).toMatchObject({bytes:4,entered,reused,reads:entered,writes:entered*4});
-      const writes = id === 'execution-output' ? [[0,2],[3,5]] : [];
-      expect((receipt.outputCalls ?? []).map(call => [call.outputStart,call.outputEnd])).toEqual(writes);
-      await expect(page.locator('#'+id+' mark')).toHaveText(input === 'bxy' ? writes.map(([a,b]) => expected.slice(a,b)) : []);
-    }
+    await expectPlainBackends(page);
+    const pane=page.locator('#execution-output');
+    const receipt=JSON.parse(await pane.getAttribute('data-stream'));
+    expectGraphWork(receipt,mode);
+    expect(receipt).toMatchObject({bytes:4,displayBytes:5});
+    expect(receipt.effects.map(w=>[w.stream,w.offset,w.length])).toEqual([[1,0,2],[2,2,1],[1,3,2]]);
+    expect(receipt.outputCalls.map(w=>[w.outputStart,w.outputEnd])).toEqual([[0,2],[3,5]]);
+    const calls = await page.locator('#trace-call option').filter({hasText:' platform_write '}).allTextContents();
+    expect(calls).toEqual(['[0, 2)','[2, 3)','[3, 5)'].map(span => expect.stringContaining('output '+span)));
+    await expect(pane.locator('mark')).toHaveText(input === 'axy' ? [] : [expected.slice(0,2),expected.slice(3,5)]);
+    records.push({input,expected,calls,receipt});
   }
   await page.locator('#file-tree button[data-path="transform.tower"]').click();
   const edited = (await outputText(page,'editor')).replaceAll('first','tower_stream_saved');
   await edit(page,edited);
   await executeProject(page,'bb!bb');
-  for (const id of ['execution-output','fast-output','llvm-output']) {
-    const pane = page.locator('#'+id);
-    await expect(pane).toHaveAttribute('title','Full run · no eligible byte-group instrumentation');
-    expect(await pane.getAttribute('data-stream')).toBeNull();
-    await expect(pane.locator('mark')).toHaveCount(0);
-  }
+  expectGraphWork(JSON.parse(await page.locator('#execution-output').getAttribute('data-stream')),'fresh');
+  await expectPlainBackends(page);
+  await info.attach('stdout-stderr.json',{body:JSON.stringify(records),contentType:'application/json'});
 });
 
-test('a read through a relocated output pointer executes in full', {tag:'@mobile-only'}, async ({page}) => {
+test('temporal repair follows a relocated output pointer', {tag:'@mobile-only'}, async ({page}) => {
   const project = newProject('Relocated output',(await savedProject(page)).builtins,[{path:'main.tower',text:
     'import tower; import library.platform; import transform; var choice:u8; var m:u8[10]; '+
     'platform_read(0,&choice,1); m[4]=97; m[9]=98; var dest=&m[0]; if choice==98 { dest=&m[5]; } '+
@@ -243,8 +255,8 @@ test('a read through a relocated output pointer executes in full', {tag:'@mobile
   for (const [input,expected] of [['a','aaaa'],['b','bbbb']]) {
     await page.locator('#program-input').fill(input);
     await executeProject(page,expected);
-    for (const id of ['execution-output','fast-output','llvm-output'])
-      await expect(page.locator('#'+id)).toHaveAttribute('title','Full run · no eligible byte-group instrumentation');
+    expectGraphWork(JSON.parse(await page.locator('#execution-output').getAttribute('data-stream')),input === 'a' ? 'fresh' : 'repair');
+    await expectPlainBackends(page);
   }
 });
 

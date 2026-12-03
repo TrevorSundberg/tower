@@ -2,8 +2,15 @@
 // stdin observations and instruction counts come from the checked Graph run.
 export function graphInputDisplay(receipt, trace, output, previous, previousRevision) {
   const stdout = receipt.writes.filter(write => write.stream === 1);
-  const outputCalls = trace.calls.filter(call => call.name === 'platform_write' && call.outputEnd > call.outputStart);
-  const calls = new Map(outputCalls.map(call => [call.outputStart,call]));
+  const calls = new Map();
+  for (const call of trace.calls) {
+    if (call.name === 'platform_write' && call.outputEnd > call.outputStart) calls.set(call.outputStart,call);
+  }
+  const outputCalls = [];
+  for (const effect of stdout) {
+    const call = calls.get(effect.offset);
+    if (call && call.outputEnd === effect.offset + effect.length) outputCalls.push(call);
+  }
   const outputChanges = [];
   let write = 0;
   for (let i = 0; i < receipt.stdoutEdges.length; i += 2) {
