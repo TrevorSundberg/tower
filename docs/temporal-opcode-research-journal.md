@@ -143087,6 +143087,36 @@ to two independently owned consumers, with an unaffected fourth region and
 failure/retry. A whole-compiler incremental rename and a shared-write replay
 scheduler remain unverified.
 
+### Linux bulk-input storage baseline on the bounded callback runtime
+
+Assignment `6a559303-d7f0-4f56-a4fc-6bc33d489578`, host 10. Starting revision
+`0dd5ddb362af6f6e87aec2fd03a24a3041b102b1` contains `675ee4ee`. The earlier
+compact initial-version, scalar-ID and independent history-pool measurements
+above cover different inputs. The missing control is one full-width input
+replacement with a single changed lane and many live readers. Source inspection
+shows that temporal_replace stages every lane of that input. The planned
+comparison holds callback computation fixed and varies the replacement extent,
+input width, load density and store density. A historical equal-byte insertion
+under an already recorded scalar load checks producer reassignment.
+
+The Linux fixture now verifies every read producer, result, published byte and
+changed output position on each of 320 revisions per process. At 4,096 dense
+readers/stores the bulk edit and identical replacement each took 18.15 us.
+The one-byte handle took 56 ns. Allocated history stayed at 1,614,393 bytes.
+A separate three-run current-head index used 96 bytes of row capacity plus a
+40-byte header. Alternating one-byte writers raised capacity to 49,152 bytes,
+still held after undo. Production history ownership and layout were untouched.
+
+[Measurements, per-array costs, split representation and exact reproduction](temporal_bulk_storage_0dd5ddb3.md).
+The raw packet includes 168 native processes and two 25-case sanitizer matrices.
+The first build exposed a missing enum base and conditional syntax, then a
+narrow-ID comparison. The first link selected the packaged runtime's second
+main and a relocated sysroot's libc script. The working link isolates the
+library entry with section GC and uses the host toolchain paths recorded in
+the packet. TSan had 35 startup refusals before all 25 configurations completed.
+Whole-program opcode qualification and production range-index integration
+remain with their respective owners.
+
 ## File-backed property guest on the borrowed frame
 
 Assignment 79d0d893, host 2. Starting from 56aef337, the three old history

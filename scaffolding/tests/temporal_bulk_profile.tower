@@ -1,0 +1,216 @@
+import tower;
+import .library.temporal_history;
+import .library.vector;
+
+// Linux x64 fixed-shape callbacks on one live history. Times exclude verification.
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn clock_gettime(clock: i32, time: usize*): i32;
+extern fn getrusage(who: i32, usage: i64*): i32;
+extern fn printf(fmt: u8*, a: usize, b: usize, c: usize, d: usize): i32;
+
+fn require(ok: bool, why: u8*): void { if !ok { trap(why, 0); } }
+fn ns(clock: i32): usize {
+    var t: usize[2];
+    require(clock_gettime(clock, &t[0]) == 0, "clock_gettime");
+    return t[0] * 1000000000 + t[1];
+}
+struct Shape { n: usize; stride: usize; period: usize; readers: usize; hot: usize; }
+struct Load { offset: usize; destination: usize; width: usize; }
+fn observe(frame: TemporalFrame*, args: u8*): usize {
+    var op = bits(Load*, args);
+    var value = temporal_record_load(frame, frame.history.bytes + op.offset, op.width);
+    if op.destination != 0 { temporal_record_store(frame, frame.history.bytes + op.destination, value ^ 127, 1); }
+    return convert(usize, value);
+}
+fn initial(i: usize): u8 { return convert(u8, (17 * i + 53) % 256); }
+fn invoke(h: TemporalHistory*, op: Load): void {
+    temporal_run(h, observe, bits(u8*, &op), sizeof(Load));
+    require(h.status == TemporalStatus.Ok, "record callback");
+}
+struct Run { h: TemporalHistory*; base: TemporalWrite; overlay: TemporalWrite; }
+fn insert(h: TemporalHistory*, point: TemporalPoint, at: usize, source: u8*, count: usize): TemporalWrite {
+    var edit = temporal_edit(h);
+    var write = temporal_store_at(edit, point, h.bytes + at, source, count);
+    require(write.owner == h && temporal_repair(edit) == TemporalStatus.Ok, "insert");
+    return write;
+}
+fn record(s: Shape, input: u8*, overlay: u8, historical: bool): Run {
+    var h = temporal_create();
+    require(h != null && temporal_record_region(h, s.n + s.readers) != null, "region");
+    var base = insert(h, temporal_point(h), 0, input, s.n);
+    for(var i: usize = 0; i < s.readers; i++) {
+        invoke(h, {offset: i * s.stride, destination: i % s.period == 0 ? s.n + i : 0, width: 1});
+    }
+    var boundary = temporal_point(h);
+    var cross: Load = {offset: s.hot - 1, width: 4, ..default};
+    if historical {
+        invoke(h, cross);
+        require(convert(usize, h.reads.data[s.readers + 1].producer) == h.size + s.hot, "old producer before split");
+    }
+    var write = insert(h, boundary, s.hot, &overlay, 1);
+    require(h.reruns == 0, "equal historical insertion dispatched callback");
+    if !historical { invoke(h, cross); }
+    return {h: h, base: base, overlay: write};
+}
+
+// Independent ordinary forward execution with a separate result and byte buffer.
+fn ordinary(s: Shape, input: u8*, overlay: u8, bytes: u8*, results: usize*): void {
+    copy(bytes, input, s.n);
+    for(var i: usize = 0; i < s.readers; i++) {
+        var b = bytes[i * s.stride];
+        results[i] = convert(usize, b);
+        bytes[s.n + i] = i % s.period == 0 ? b ^ 127 : 0;
+    }
+    bytes[s.hot] = overlay;
+    var word: usize = 0;
+    for(var j: usize = 0; j < 4; j++) { word += convert(usize, bytes[s.hot - 1 + j]) << (8 * j); }
+    results[s.readers] = word;
+}
+
+// Reconstruct write IDs in allocation order. Only the middle lane of the
+// unaligned scalar gets a new producer. Earlier reads keep their bulk IDs.
+fn verify(s: Shape, h: TemporalHistory*, bytes: u8*, results: usize*): void {
+    require(h.calls.length == s.readers + 1 && h.reads.length == s.readers + 4, "call or read count");
+    var next = h.size + s.n;
+    for(var i: usize = 0; i < s.readers; i++) {
+        var offset = i * s.stride;
+        var read = &h.reads.data[i];
+        require(convert(usize, read.region) == i && convert(usize, read.producer) == h.size + offset && h.calls.data[i].result == results[i], "early reader");
+        var producer = s.n + i;
+        if i % s.period == 0 { producer = next; next++; }
+        require(convert(usize, h.latest[s.n + i]) == producer, "output producer");
+    }
+    for(var i: usize = 0; i < s.n; i++) {
+        require(convert(usize, h.latest[i]) == (i == s.hot ? next : h.size + i), "input producer");
+    }
+    for(var j: usize = 0; j < 4; j++) {
+        var read = &h.reads.data[s.readers + j];
+        require(convert(usize, read.region) == s.readers && convert(usize, read.producer) == (j == 1 ? next : h.size + s.hot - 1 + j), "crossing producer");
+    }
+    require(h.calls.data[s.readers].result == results[s.readers], "crossing scalar");
+    for(var i: usize = 0; i < h.size; i++) { require(h.bytes[i] == bytes[i], "published byte"); }
+}
+
+struct Size { used: usize; reserved: usize; }
+fn array(t: Size*, label: u8*, length: usize, capacity: usize, width: usize, report: bool): void {
+    t.used += length * width;
+    t.reserved += capacity * width;
+    if report { printf("array=%s row=%zu used=%zu allocated=%zu\n", bits(usize, label), width, length * width, capacity * width); }
+}
+fn rows(T: type, t: Size*, label: u8*, v: vector(T)*, report: bool): void {
+    array(t, label, v.length, v.capacity, sizeof(T), report);
+}
+fn size_of_history(h: TemporalHistory*, report: bool): Size {
+    var t: Size = default;
+    array(&t, "owner", 1, 1, sizeof(TemporalHistory), report);
+    array(&t, "bytes", h.size, h.size + temporal_end_bytes, 1, report);
+    array(&t, "latest", h.size, h.size, sizeof(u32), report);
+    array(&t, "initial", h.size, h.size, sizeof(TemporalLinks), report);
+    rows(TemporalVersion, &t, "versions", &h.versions, report);
+    rows(TemporalRead, &t, "reads", &h.reads, report);
+    rows(TemporalAccessRow, &t, "accesses", &h.accesses, report);
+    rows(TemporalInput, &t, "inputs", &h.inputs, report);
+    rows(TemporalCall, &t, "calls", &h.calls, report);
+    rows(u8, &t, "captures", &h.captures, report);
+    rows(u32, &t, "queue", &h.heap, report);
+    rows(TemporalSelection, &t, "selections", &h.selections, report);
+    rows(TemporalByteTrace, &t, "traces", &h.byte_traces, report);
+    require(h.byte_traces.length == 0, "unexpected variable-read storage");
+    return t;
+}
+
+enum Mode: u32 { Ordinary, Fresh, Warm }
+enum Revision: u32 { BulkChange, BulkUndo, ByteChange, ByteUndo, Identical }
+struct Sample { wall: usize; cpu: usize; calls: usize; output_changes: usize; result_changes: usize; }
+var cycles: usize = 64;
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 5 { return 2; }
+    var mode = Mode.Warm;
+    if strcmp(argv[1], "ordinary") == 0 { mode = Mode.Ordinary; }
+    if strcmp(argv[1], "fresh") == 0 { mode = Mode.Fresh; }
+    if mode == Mode.Warm && strcmp(argv[1], "warm") != 0 { return 2; }
+    var s: Shape = default;
+    s.n = strcmp(argv[2], "1000") == 0 ? 1000 : 4096;
+    s.stride = strcmp(argv[3], "dense") == 0 ? 1 : 16;
+    s.period = strcmp(argv[4], "dense") == 0 ? 1 : 16;
+    if (s.n == 4096 && strcmp(argv[2], "4096") != 0)
+        || (s.stride == 16 && strcmp(argv[3], "sparse") != 0)
+        || (s.period == 16 && strcmp(argv[4], "sparse") != 0) { return 2; }
+    s.readers = (s.n + s.stride - 1) / s.stride;
+    s.hot = s.n / 2 / 16 * 16;
+    var extent = s.n + s.readers;
+    var input = alloc(u8, s.n);
+    var bytes = alloc(u8, extent); var results = alloc(usize, s.readers + 1);
+    require(input != null && bytes != null && results != null, "fixture buffers");
+    defer free(input); defer free(bytes); defer free(results);
+    for(var i: usize = 0; i < s.n; i++) { input[i] = initial(i); }
+    var original = input[s.hot]; var overlay = original;
+    var run: Run = default;
+    var initial_charge: Size = default;
+    ordinary(s, input, overlay, bytes, results);
+    var prior_outputs = alloc(u8, s.readers); var prior_results = alloc(usize, s.readers + 1);
+    require(prior_outputs != null && prior_results != null, "output comparison buffers");
+    defer free(prior_outputs); defer free(prior_results);
+    copy(prior_outputs, bytes + s.n, s.readers);
+    copy(bits(u8*, prior_results), bits(u8*, results), (s.readers + 1) * sizeof(usize));
+    if mode == Mode.Warm {
+        var cpu = ns(2); var wall = ns(1);
+        run = record(s, input, overlay, true);
+        var elapsed = ns(1) - wall; var consumed = ns(2) - cpu;
+        printf("setup_wall_ns=%zu setup_cpu_ns=%zu callbacks=%zu equal_reruns=%zu\n", elapsed, consumed, run.h.calls.length, run.h.reruns);
+        verify(s, run.h, bytes, results);
+        initial_charge = size_of_history(run.h, true);
+    }
+    defer { if run.h != null { require(temporal_destroy(run.h), "destroy"); } }
+    var samples: Sample[5] = default;
+    var checksum: usize = 0;
+    for(var cycle: usize = 0; cycle < cycles; cycle++) {
+        for(var k: usize = 0; k < sizeof(decltype(samples)) / sizeof(Sample); k++) {
+            var bulk = k == convert(usize, Revision.BulkChange) || k == convert(usize, Revision.BulkUndo) || k == convert(usize, Revision.Identical);
+            input[s.hot] = original + convert(u8, k == convert(usize, Revision.BulkChange));
+            overlay = original + convert(u8, k == convert(usize, Revision.ByteChange));
+            var start_cpu = ns(2); var start = ns(1);
+            if mode == Mode.Ordinary { ordinary(s, input, overlay, bytes, results); }
+            if mode == Mode.Fresh { run = record(s, input, overlay, false); }
+            if mode == Mode.Warm {
+                var edit = temporal_edit(run.h);
+                require(temporal_replace(edit, bulk ? run.base : run.overlay, bulk ? input : &overlay)
+                    && temporal_repair(edit) == TemporalStatus.Ok, "replace/repair");
+            }
+            samples[k].wall += ns(1) - start; samples[k].cpu += ns(2) - start_cpu;
+            if mode != Mode.Ordinary {
+                ordinary(s, input, overlay, bytes, results); verify(s, run.h, bytes, results);
+                if mode == Mode.Fresh { require(temporal_destroy(run.h), "destroy fresh"); run.h = null; }
+                else {
+                    var size = size_of_history(run.h, false);
+                    require(size.used == initial_charge.used && size.reserved == initial_charge.reserved, "retained growth");
+                    require(run.h.reruns == (k == convert(usize, Revision.Identical) ? 0 : 1), "rerun count");
+                }
+            }
+            // Compare every output position and result with the preceding revision.
+            for(var i: usize = 0; i < s.readers; i++) {
+                var changed = bytes[s.n + i] != prior_outputs[i];
+                require(changed == (bulk && k != convert(usize, Revision.Identical) && i * s.stride == s.hot && i % s.period == 0), "changed output position");
+                samples[k].output_changes += convert(usize, changed);
+                prior_outputs[i] = bytes[s.n + i];
+            }
+            for(var i: usize = 0; i <= s.readers; i++) {
+                var changed = results[i] != prior_results[i];
+                require(changed == (k != convert(usize, Revision.Identical) && i == (bulk ? s.hot / s.stride : s.readers)), "changed result position");
+                samples[k].result_changes += convert(usize, changed);
+                prior_results[i] = results[i];
+            }
+            if mode == Mode.Warm { samples[k].calls += run.h.reruns; }
+            if mode == Mode.Fresh { samples[k].calls += s.readers + 1; }
+            checksum += results[s.readers] + results[s.hot / s.stride] + convert(usize, bytes[s.n + s.hot / s.stride]);
+        }
+    }
+    for(var k: usize = 0; k < sizeof(decltype(samples)) / sizeof(Sample); k++) {
+        printf("revision=%zu wall_ns=%zu cpu_ns=%zu calls=%zu\n", k, samples[k].wall, samples[k].cpu, samples[k].calls);
+        printf("revision=%zu changed_output_bytes=%zu changed_results=%zu revisions=%zu\n", k, samples[k].output_changes, samples[k].result_changes, cycles);
+    }
+    var usage: i64[18];
+    require(getrusage(0, &usage[0]) == 0, "getrusage");
+    printf("cycles=%zu peak_kib=%zu checksum=%zu retained=%zu\n", cycles, convert(usize, usage[4]), checksum, initial_charge.reserved);
+    return 0;
+}

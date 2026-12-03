@@ -1,0 +1,78 @@
+import tower;
+import .library.vector;
+
+// Isolated index for current producers in one allocation. Payloads and undo
+// history are external. A run ends at the next start or the allocation extent.
+struct Run { start: u32; writer: u32; lane: u32; }
+struct Map { rows: vector(Run); size: u32; moved: usize; }
+extern fn printf(fmt: u8*, a: usize, b: usize, c: usize, d: usize): i32;
+fn check(ok: bool): void { if !ok { trap("range producer index mismatch", 0); } }
+fn locate(m: Map*, at: u32): usize {
+    check(at < m.size && m.rows.length != 0);
+    var low: usize = 0; var high = m.rows.length;
+    while low + 1 < high {
+        var mid = low + (high - low) / 2;
+        if m.rows.data[mid].start <= at { low = mid; } else { high = mid; }
+    }
+    return low;
+}
+fn split(m: Map*, at: u32): usize {
+    if at == m.size { return m.rows.length; }
+    var pos = locate(m, at);
+    var prior = m.rows.data[pos];
+    if prior.start == at { return pos; }
+    var count = m.rows.length;
+    check(vector_reserve(&m.rows, count + 1));
+    pos++;
+    for(var j = count; j > pos; j--) { m.rows.data[j] = m.rows.data[j - 1]; }
+    m.moved += count - pos;
+    m.rows.length++;
+    m.rows.data[pos] = {start: at, writer: prior.writer, lane: prior.lane + (at - prior.start)};
+    return pos;
+}
+fn join(m: Map*, right: usize): void {
+    if right == 0 || right == m.rows.length { return; }
+    var a = m.rows.data[right - 1]; var b = m.rows.data[right];
+    if a.writer != b.writer || a.lane + (b.start - a.start) != b.lane { return; }
+    m.rows.length--;
+    for(var i = right; i < m.rows.length; i++) { m.rows.data[i] = m.rows.data[i + 1]; }
+    m.moved += m.rows.length - right;
+}
+fn set_lane(m: Map*, at: u32, writer: u32, lane: u32): void {
+    var pos = split(m, at);
+    split(m, at + 1);
+    m.rows.data[pos] = {start: at, writer: writer, lane: lane};
+    join(m, pos + 1);
+    join(m, pos);
+}
+fn verify(m: Map*, hot: u32, fragmented: bool): void {
+    for(var i: u32 = 0; i < m.size; i++) {
+        var row = m.rows.data[locate(m, i)];
+        var patched = fragmented ? i % 2 == 0 : i == hot;
+        check(row.writer == (patched ? i + 1 : 0) && row.lane + (i - row.start) == (patched ? 0 : i));
+    }
+}
+fn report(m: Map*): void {
+    printf("extent=%zu runs=%zu live_row_bytes=%zu allocated_row_bytes=%zu\n",
+        convert(usize, m.size), m.rows.length, m.rows.length * sizeof(Run), m.rows.capacity * sizeof(Run));
+}
+fn trial(size: u32): void {
+    var m: Map = {size: size, ..default};
+    defer vector_dispose(&m.rows);
+    check(vector_reserve(&m.rows, 1));
+    m.rows.length = 1; m.rows.data[0] = default;
+    verify(&m, size, false); report(&m);
+    var hot = size / 2 / 16 * 16;
+    set_lane(&m, hot, hot + 1, 0);
+    verify(&m, hot, false); check(m.rows.length == 3); report(&m);
+    set_lane(&m, hot, 0, hot);
+    verify(&m, size, false); check(m.rows.length == 1); report(&m);
+    // Descending insertion also exercises the cost of moving untouched rows.
+    for(var i: u32 = size; i != 0; i -= 2) { set_lane(&m, i - 2, i - 1, 0); }
+    verify(&m, size, true); check(m.rows.length == convert(usize, size)); report(&m);
+    for(var i: u32 = 0; i < size; i += 2) { set_lane(&m, i, 0, i); }
+    verify(&m, size, false); check(m.rows.length == 1); report(&m);
+    printf("extent=%zu relocated_rows=%zu header_bytes=%zu row_bytes=%zu\n",
+        convert(usize, size), m.moved, sizeof(Map), sizeof(Run));
+}
+export fn main(): i32 { trial(1000); trial(4096); return 0; }
