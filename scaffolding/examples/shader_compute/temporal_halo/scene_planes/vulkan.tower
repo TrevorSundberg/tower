@@ -1,0 +1,110 @@
+import tower;
+import .fixture;
+import vulkan_scene;
+import library.graphics.vulkan.gpu_commands as vulkan;
+import library.graphics.vulkan.readback_clear;
+import library.graphics.vulkan.synchronization2_abi;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.counted_pipeline;
+import library.graphics.vulkan.counted_record;
+import library.graphics.vulkan.counted_device;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_image;
+import library.graphics.vulkan.readback_mapping;
+import library.graphics.vulkan.readback_oracle;
+import library.graphics.vulkan.bound_buffer;
+import library.graphics.vulkan.primary_command;
+import examples.shader_package.grading.sample_device;
+
+var General: u32 = 1;
+var ArrayView: u32 = 5;
+var StorageUsage: u32 = 8;
+var PlaneView: u32 = 1;
+
+fn image_barrier(cmd: VkCommandBufferHandle*, image: ReadbackImage*, old_layout: u32, new_layout: u32,
+    from_stage: u32, from_access: u32, to_stage: u32, to_access: u32): void {
+    var barrier: VkImageMemoryBarrier = {sType: VkImageBarrierTag, image: image.image, subresourceRange: image.range,
+        srcQueueFamilyIndex: VkNoFamily, dstQueueFamilyIndex: VkNoFamily, oldLayout: old_layout, newLayout: new_layout,
+        srcAccessMask: from_access, dstAccessMask: to_access, ..default};
+    vkCmdPipelineBarrier(cmd, from_stage, to_stage, 0, 0, null, 0, null, 1, &barrier);
+}
+
+fn execute(ctx: ReadbackDevice*, width: u32, height: u32, max_sets: u32): bool {
+    var device = ctx.device;
+    var layer_count = Layers + 1;
+    var byte_count = convert(usize, width * height * Channels * layer_count) * sizeof(f32);
+    var stage: BoundBuffer = default;
+    if !vk_create_bound_buffer(ctx, &stage, convert(u64, byte_count), VkTransferSrcUsage, VkHostVisible | VkHostCoherent,
+        {create: "create upload", bind: "bind upload"}) { return false; }
+    defer vk_release_bound_buffer(device, &stage);
+    if !upload_buffer(device, &stage, "initial.bin", byte_count) { return false; }
+    var result: BoundBuffer = default;
+    if !vk_create_bound_buffer(ctx, &result, convert(u64, byte_count), VkTransferDstUsage, VkHostVisible,
+        {create: "create readback", bind: "bind readback"}) { return false; }
+    defer vk_release_bound_buffer(device, &result);
+    var image: ReadbackImage = default;
+    if !vk_acquire_image_levels(ctx, {width: width, height: height, depth: 1}, VkImage2D, ArrayView, Rgba32F,
+        SampledUsage | StorageUsage | VkTransferSrcUsage | VkTransferDstUsage, DeviceLocal, 1, layer_count, &image) { return false; }
+    defer vk_release_readback_image(&image);
+    var views: VkImageViewHandle*[3] = default;
+    var pool: VkDescriptorPoolHandle* = null;
+    defer {
+        vkDestroyDescriptorPool(device, pool, null);
+        foreach (var view in &views) { vkDestroyImageView(device, view, null); }
+    }
+    var p: ScenePipeline = default;
+    defer counted_destroy_pipelines(device, &p.handles);
+    if !prepare_scene(device, max_sets, &p) { return false; }
+    var primary: PrimaryCommand = default;
+    if !vk_acquire_primary(device, ctx.family, 0, {create: "pool", allocate: "command"}, &primary) { return false; }
+    defer vk_release_primary(&primary);
+    var cmd = primary.command; var begin: VkCommandBufferBeginInfo = {sType: VkCommandBeginTag, ..default};
+    if !vk_ok("begin", vkBeginCommandBuffer(cmd, &begin)) { return false; }
+    var region: VkBufferImageCopy = {imageExtent: {width: width, height: height, depth: 1},
+        imageSubresource: {aspectMask: VkColorAspect, layerCount: layer_count, ..default}, ..default};
+    var layers: u32[3] = {SourceLayer, DepthLayer, ResultLayer};
+    for (var i: usize = 0; i < sizeof(decltype(layers)) / sizeof(u32); i++) {
+        var vi: VkImageViewCreateInfo = {sType: VkImageViewCreateTag, image: image.image, viewType: PlaneView, format: Rgba32F,
+            subresourceRange: {aspectMask: VkColorAspect, baseArrayLayer: layers[i], levelCount: 1, layerCount: 1, ..default}, ..default};
+        if !vk_ok("plane view", vkCreateImageView(device, &vi, null, &views[i])) { return false; }
+    }
+    image_barrier(cmd, &image, 0, VkTransferDstOptimal, VkStageTop, 0, VkStageTransfer, VkTransferWrite);
+    vkCmdCopyBufferToImage(cmd, stage.handle, image.image, VkTransferDstOptimal, 1, &region);
+    image_barrier(cmd, &image, VkTransferDstOptimal, General, VkStageTransfer, VkTransferWrite, VkStageCompute, ShaderRead | VkShaderWrite);
+    var swap = getenv("SCENE_SWAP") != null;
+    var inputs: SceneViews = {color: swap ? views[1] : views[0], depth: swap ? views[0] : views[1], output: views[2]};
+    var set: VkDescriptorSetHandle*;
+    if !bind_scene_views(device, &p, inputs, &pool, &set) { return false; }
+    if getenv("SCENE_DISCARD") != null {
+        var unused: PrimaryCommand = default;
+        if !vk_acquire_primary(device, ctx.family, 0, {create: "discard pool", allocate: "discard primary"}, &unused) { return false; }
+        defer vk_release_primary(&unused);
+        if !vk_ok("begin discarded primary", vkBeginCommandBuffer(unused.command, &begin)) { return false; }
+        record_scene(vulkan.vk_gpu_compute_pass(unused.command), &p, set, width, height);
+        if !vk_ok("end discarded primary", vkEndCommandBuffer(unused.command)) { return false; }
+    } else {
+        record_scene(vulkan.vk_gpu_compute_pass(cmd), &p, set, width, height);
+    }
+    image_barrier(cmd, &image, General, VkCopyLayout, VkStageTransfer | VkStageCompute, VkTransferWrite | VkShaderWrite, VkStageTransfer, VkTransferRead);
+    vkCmdCopyImageToBuffer(cmd, image.image, VkCopyLayout, result.handle, 1, &region);
+    counted_buffer_barrier(cmd, result.handle, VkStageTransfer, VkStageHost, VkTransferWrite, VkHostRead);
+    var capture: Capture = {path: "vulkan.bin", size: byte_count};
+    return finish(ctx, cmd) && vk_read_mapped(device, result.memory, result.flags,
+        {map: "map captures", invalidate: "invalidate captures", report_visibility: true}, capture, save);
+}
+
+fn check(): bool {
+    var app: VkApplicationInfo = {pApplicationName: "workgroup image readback", apiVersion: VkApi13, ..default};
+    var info: VkInstanceCreateInfo = {sType: 1, pApplicationInfo: &app, ..default};
+    var instance: VkInstanceHandle*; if !vk_ok("instance", vkCreateInstance(&info, null, &instance)) { return false; }
+    defer vkDestroyInstance(instance, null);
+    var physical: VkPhysicalDeviceHandle*; var props: VkPhysicalDeviceProperties;
+    if !readback_select_physical(instance, 0, &props, &physical) { return false; }
+    var ctx: ReadbackDevice = default;
+    if !readback_create_device(physical, VkComputeQueue, "compute queue required", null, &ctx) { return false; }
+    defer vkDestroyDevice(ctx.device, null);
+    return execute(&ctx, Width, Height, props.limits.maxBoundDescriptorSets);
+}
+
+exit(check() ? 0 : 1);

@@ -30,9 +30,7 @@ extern fn backend_static_bytes(backend: void*, accessor: void*, data: u8*, size:
 extern fn backend_graphics_artifact_entry(backend: void*, entry: void*): bool;
 extern fn driver_output_name(emit: u8*, wasm: bool, windows: bool): u8*;
 
-fn driver_install_compute(backend: void*, accessor: void*, code: ByteBuffer*, words: u32*, count: usize): bool {
-    var digest: ShaderHex;
-    if !shader_digest(code.data, code.length, &digest) { return false; }
+fn driver_install_compute(backend: void*, accessor: void*, code: ByteBuffer*, words: u32*, count: usize, browser: bool): bool {
     var package: ByteBuffer = default;
     defer bytes_dispose(&package);
     for (var i: usize = 0; i < count; i++) {
@@ -40,13 +38,18 @@ fn driver_install_compute(backend: void*, accessor: void*, code: ByteBuffer*, wo
             if !bytes_push(&package, convert(u8, (words[i] >> (j * 8)) & 255)) { return false; }
         }
     }
-    return bytes_append(&package, &digest[0], sizeof(ShaderHex)) && bytes_append(&package, code.data, code.length)
-        && backend_static_bytes(backend, accessor, package.data, package.length, ".rodata.tower.wgsl", convert(u32, sizeof(u32)));
+    if browser {
+        var digest: ShaderHex;
+        if !shader_digest(code.data, code.length, &digest) || !bytes_append(&package, &digest[0], sizeof(ShaderHex)) { return false; }
+    }
+    return bytes_append(&package, code.data, code.length)
+        && backend_static_bytes(backend, accessor, package.data, package.length, browser ? ".rodata.tower.wgsl" : ".tower.spirv", convert(u32, sizeof(u32)));
 }
 
 fn driver_install_image_compute(backend: void*, accessor: void*, code: ByteBuffer*, graphics: PackageGraphicsInterface,
     kind: TargetArtifactKind): u8* {
-    var pair = kind == TargetArtifactKind.WebGpuPlanePairComputePackage;
+    var native = kind == TargetArtifactKind.VulkanPlanePairComputePackage;
+    var pair = native || kind == TargetArtifactKind.WebGpuPlanePairComputePackage;
     var common = graphics.array_compute && graphics.image && graphics.storage && graphics.image_group == graphics.storage_group
         && graphics.image_binding != graphics.storage_binding;
     if pair {
@@ -54,16 +57,22 @@ fn driver_install_image_compute(backend: void*, accessor: void*, code: ByteBuffe
             || graphics.second_image_binding == graphics.image_binding || graphics.second_image_binding == graphics.storage_binding {
             return "Plane pair recorder requires two sampled and one storage 2D binding in the same group";
         }
+        if native {
+            var layout: VulkanPlanePairComputeHeader = {graphics.image_group, graphics.image_binding,
+                graphics.second_image_binding, graphics.storage_binding};
+            if driver_install_compute(backend, accessor, code, bits(u32*, &layout), sizeof(decltype(layout)) / sizeof(u32), false) { return null; }
+            return "Cannot install Vulkan plane pair compute package";
+        }
         var header: WebGpuPlanePairComputeHeader = {graphics.image_group, graphics.image_binding, graphics.second_image_binding,
             graphics.storage_binding, convert(u32, sizeof(WebGpuPlanePairComputeHeader) + sizeof(ShaderHex))};
-        if driver_install_compute(backend, accessor, code, bits(u32*, &header), sizeof(decltype(header)) / sizeof(u32)) { return null; }
+        if driver_install_compute(backend, accessor, code, bits(u32*, &header), sizeof(decltype(header)) / sizeof(u32), true) { return null; }
     } else {
         if !common || graphics.plane_compute || graphics.second_image {
             return "Mip recorder requires one sampled and one storage array binding in the same group";
         }
         var header: WebGpuArrayComputeHeader = {graphics.image_group, graphics.image_binding, graphics.storage_binding,
             convert(u32, sizeof(WebGpuArrayComputeHeader) + sizeof(ShaderHex))};
-        if driver_install_compute(backend, accessor, code, bits(u32*, &header), sizeof(decltype(header)) / sizeof(u32)) { return null; }
+        if driver_install_compute(backend, accessor, code, bits(u32*, &header), sizeof(decltype(header)) / sizeof(u32), true) { return null; }
     }
     return "Cannot install WebGPU image compute package";
 }
@@ -85,7 +94,8 @@ fn driver_install_shader(backend: void*, accessor: void*, code: ByteBuffer*, sta
 fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, selector: void*, entry: void*, accessor_binding: void*,
     stage: WordShaderStage, indexed: IndexedWordStorage*, kind: TargetArtifactKind, tools: ShaderTools*, backend: void*): u8* {
     var image_package = kind == TargetArtifactKind.WebGpuArrayComputePackage || kind == TargetArtifactKind.WebGpuPlanePairComputePackage;
-    var packaged = image_package || kind == TargetArtifactKind.VertexStagePackage || kind == TargetArtifactKind.FragmentStagePackage;
+    var native_pair = kind == TargetArtifactKind.VulkanPlanePairComputePackage;
+    var packaged = image_package || native_pair || kind == TargetArtifactKind.VertexStagePackage || kind == TargetArtifactKind.FragmentStagePackage;
     if request.options.numeric_semantics == NumericSemantics.Deterministic {
         return "Deterministic numeric semantics are unsupported for shader emission";
     }
@@ -144,7 +154,8 @@ fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, se
     if selector == null && !span && parameters.push_bytes == 0 { return "Parameter shader import requires a checked ComputeParameters declaration"; }
     var native_combined = span && !browser && stage == WordShaderStage.Fragment && graphics.volume_count != 0;
     if image_package && !browser { return "WebGPU compute package requires the wasm32 WebIDL WebGPU provider"; }
-    if packaged && !image_package && !native_combined && (graphics.uniform || graphics.image || graphics.storage || graphics.sampled
+    if native_pair && browser { return "Vulkan plane pair package requires the Linux x64 Vulkan provider"; }
+    if packaged && !image_package && !native_pair && !native_combined && (graphics.uniform || graphics.image || graphics.storage || graphics.sampled
         || !(graphics.position_only || graphics.flat_rgb || span && graphics.flat_indices)) {
         return "Linked graphics package requires a resource-free position or flat RGB stage";
     }
@@ -172,8 +183,13 @@ fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, se
         defer bytes_dispose(&data);
         if driver_shader_binary(request, ShaderArtifact.VulkanSpirv, stage, graphics, tools, &assembly, path.data) != 0
             || !driver_read_file(path.data, &data) { return "Cannot finalize Vulkan target artifact"; }
-        if !driver_install_shader(backend, accessor_binding, &data, stage, graphics, false, packaged) {
-            return "Cannot install target artifact bytes (duplicate accessor, size or allocation failure)";
+        if native_pair {
+            error = driver_install_image_compute(backend, accessor_binding, &data, graphics, kind);
+            if error != null { return error; }
+        } else {
+            if !driver_install_shader(backend, accessor_binding, &data, stage, graphics, false, packaged) {
+                return "Cannot install target artifact bytes (duplicate accessor, size or allocation failure)";
+            }
         }
     }
     if (selector == null || !options.library && (stage != WordShaderStage.Compute || graphics.array_compute)) && !backend_graphics_artifact_entry(backend, entry) {
@@ -257,6 +273,7 @@ fn driver_artifact_request(request: DriverRequest*, program: SemanticProgram*, e
             TargetArtifactKind.WordComputeShader => {}
             TargetArtifactKind.WebGpuArrayComputePackage => {}
             TargetArtifactKind.WebGpuPlanePairComputePackage => {}
+            TargetArtifactKind.VulkanPlanePairComputePackage => {}
             TargetArtifactKind.VertexStagePackage => { stage = WordShaderStage.Vertex; }
             TargetArtifactKind.FragmentStagePackage => { stage = WordShaderStage.Fragment; }
             TargetArtifactKind.PositionVertexShader => { stage = WordShaderStage.Vertex; }

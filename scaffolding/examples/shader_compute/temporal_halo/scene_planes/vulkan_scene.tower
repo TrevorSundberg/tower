@@ -1,0 +1,81 @@
+import tower;
+import neighborhood as scene;
+import library.target_artifact;
+import library.graphics.word_grid;
+import library.graphics.shader_code;
+import library.graphics.gpu;
+import library.graphics.vulkan.gpu_commands as vulkan;
+import library.graphics.vulkan.counted_pipeline;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.counted_record;
+import library.graphics.vulkan.shader_module;
+
+extern fn scene_bytes(size: usize*): u8*;
+[compute_workgroup(TiledWordEdge, TiledWordEdge, 1)]
+[target_artifact(TargetArtifactKind.VulkanPlanePairComputePackage, scene_bytes)]
+fn resident_scene(): decltype(scene.neighborhood) { return scene.neighborhood; }
+
+var SceneSampledImage: u32 = 2;
+var SceneStorageImage: u32 = 3;
+var SceneGeneralLayout: u32 = 1;
+
+struct ScenePipeline { handles: CountedPipelines; coordinates: VulkanPlanePairComputeHeader; }
+struct SceneViews { color: VkImageViewHandle*; depth: VkImageViewHandle*; output: VkImageViewHandle*; }
+
+// Release the handles with counted_destroy_pipelines after all recorded uses retire,
+// including partial creation on failure. The caller supplies an empty owner.
+fn prepare_scene(device: VkDeviceHandle*, max_sets: u32, scene_pipe: ScenePipeline*): bool {
+    var size: usize;
+    var bytes = scene_bytes(&size);
+    var offset = sizeof(VulkanPlanePairComputeHeader);
+    if size < offset || (size - offset) % sizeof(u32) != 0 { return vk_failure("invalid scene package size"); }
+    var slots = *bits(VulkanPlanePairComputeHeader*, bytes);
+    if slots.group >= max_sets { return vk_failure("scene descriptor group exceeds the device limit"); }
+    scene_pipe.coordinates = slots;
+    var p = &scene_pipe.handles;
+    var bindings: VkDescriptorSetLayoutBinding[3] = {
+        {binding: slots.first_binding, descriptorType: SceneSampledImage, descriptorCount: 1, stageFlags: VkComputeShader, ..default},
+        {binding: slots.second_binding, descriptorType: SceneSampledImage, descriptorCount: 1, stageFlags: VkComputeShader, ..default},
+        {binding: slots.storage_binding, descriptorType: SceneStorageImage, descriptorCount: 1, stageFlags: VkComputeShader, ..default}};
+    if !counted_set_layout(device, p, slots.group, &bindings[0], convert(u32, sizeof(decltype(bindings)) / sizeof(VkDescriptorSetLayoutBinding)), false) { return false; }
+    var module: VkShaderModuleHandle* = null;
+    var made = vk_create_shader_module(device, bits(u32*, bytes + offset), (size - offset) / sizeof(u32), &module);
+    if !made.called { return vk_failure("invalid resident scene SPIR-V"); }
+    if !vk_ok("create scene module", made.result) { return false; }
+    defer vkDestroyShaderModule(device, module, null);
+    var info: VkComputePipelineCreateInfo = {sType: VkComputePipelineTag, layout: p.layout,
+        stage: {sType: VkShaderStageTag, stage: VkComputeShader, module: module, pName: "main", ..default}, ..default};
+    return vk_ok("create scene pipeline", vkCreateComputePipelines(device, null, 1, &info, null, &p.compute));
+}
+
+// The caller owns the returned descriptor pool and keeps the set and its views
+// alive until recorded work retires. A different view triple needs its own set.
+fn bind_scene_views(device: VkDeviceHandle*, p: ScenePipeline*, views: SceneViews,
+    pool: VkDescriptorPoolHandle**, set: VkDescriptorSetHandle**): bool {
+    var counts: VkDescriptorPoolSize[2] = {{descriptorType: SceneSampledImage, descriptorCount: 2},
+        {descriptorType: SceneStorageImage, descriptorCount: 1}};
+    if !counted_allocate_typed_set(device, p.handles.bindings, &counts[0], 2, pool, set) { return false; }
+    var slots: u32[3] = {p.coordinates.first_binding, p.coordinates.second_binding, p.coordinates.storage_binding};
+    var infos: VkDescriptorImageInfo[3] = {{imageView: views.color, imageLayout: SceneGeneralLayout, ..default},
+        {imageView: views.depth, imageLayout: SceneGeneralLayout, ..default},
+        {imageView: views.output, imageLayout: SceneGeneralLayout, ..default}};
+    var writes: VkWriteDescriptorSet[3];
+    var count = convert(u32, sizeof(decltype(writes)) / sizeof(VkWriteDescriptorSet));
+    for (var i: u32 = 0; i < count; i++) {
+        writes[i] = {sType: VkWriteDescriptorTag, dstSet: *set, dstBinding: slots[i], descriptorCount: 1,
+            descriptorType: i == 2 ? SceneStorageImage : SceneSampledImage, pImageInfo: &infos[i], ..default};
+    }
+    vkUpdateDescriptorSets(device, count, &writes[0], 0, null);
+    return true;
+}
+
+fn scene_tiles(extent: u32): u32 { return extent / TiledWordEdge + (extent % TiledWordEdge == 0 ? 0 : 1); }
+
+fn record_scene(pass: GpuComputePass*, p: ScenePipeline*, set: VkDescriptorSetHandle*, width: u32, height: u32): void {
+    var cmd = vulkan.vk_compute_command_buffer(pass);
+    vkCmdBindPipeline(cmd, VkComputeBindPoint, p.handles.compute);
+    vkCmdBindDescriptorSets(cmd, VkComputeBindPoint, p.handles.layout, p.coordinates.group, 1, &set, 0, null);
+    vulkan.gpu_dispatch(pass, scene_tiles(width), scene_tiles(height), 1);
+}

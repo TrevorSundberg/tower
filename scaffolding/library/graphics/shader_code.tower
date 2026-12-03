@@ -30,3 +30,12 @@ struct WebGpuPlanePairComputeHeader {
     storage_binding: u32;
     code_offset: u32;
 }
+
+// The native plane-pair package starts with four little-endian words.
+// The remaining, word-aligned bytes are the finalized SPIR-V module.
+struct VulkanPlanePairComputeHeader {
+    group: u32;
+    first_binding: u32;
+    second_binding: u32;
+    storage_binding: u32;
+}

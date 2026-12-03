@@ -218,3 +218,50 @@ Each `device.json` contains creation counts, observed group retirement,
 packet digests, CPU recording samples and, on adapters with timestamp
 queries, elapsed GPU pass times for separately submitted 512-dispatch
 batches. The single-record samples are subject to browser clock resolution.
+
+## Recording the native Vulkan scene pass
+
+From a Linux x86-64 checkout, build the development compiler and set the
+physical Vulkan ICD, Vulkan SDK and LLVM 19 environment described above.
+The ordinary native target compiles the imported neighborhood stage and its
+host in the same invocation. The target remains explicit so the default
+Make recipe still builds the WebGPU guest.
+
+```bash
+set -euo pipefail
+out=$(mktemp -d)
+bash playground/scripts/build_linux_x64.sh "$out/compiler"
+export TOWERC="$out/compiler/towerc" SDK="${VULKAN_SDK:-/usr}"
+# Set VULKAN_LOADER to the absolute libvulkan.so.1 if outside $SDK/lib.
+p=$PWD/scaffolding/examples/shader_compute/temporal_halo/scene_planes
+mkdir "$out/app"
+make -C "$out/app" -f "$p/Makefile" vulkan
+bash "$p/check_vulkan.sh" "$out/replay"
+(cd "$out/replay/stock/ordinary" && "$out/app/vulkan" && cmp vulkan.bin ../../ordinary.bin)
+```
+
+The package starts with four little-endian u32 coordinates for the group,
+color, depth and output. Word-aligned SPIR-V occupies the remaining bytes.
+The compiler takes all four coordinates from the selected stage. The
+application supplies its device and its physical limit on bound sets to
+`prepare_scene`. It passes actual disjoint, single-layer RGBA32F views
+to `bind_scene_views` by name. Keep each pool, set, pipeline and referenced
+view live through the last recorded use. A changed view triple needs a
+fresh set. Destroy partial pipeline handles on preparation failure.
+
+Call `record_scene(vk_gpu_compute_pass(primary), &pipeline, set, width, height)`
+outside a render pass with the primary already recording. The call binds the
+compute pipeline and descriptor set and records ceil(width/8) × ceil(height/8)
+× 1 groups. The caller uploads all five layers, transitions the views to
+GENERAL, records the dispatch, makes shader writes visible before copying,
+ends its primary, submits once and waits for its fence before mapped readback.
+The discard control sends the dispatch to a separate primary, ends it and
+releases its pool. Only the upload and copy reach the queue in that control.
+[Native recorder](vulkan_scene.tower) · [Application](vulkan.tower)
+
+The check rebuilds after editing only the second binding from 164 to 173,
+rejects a collision at 100 and compares the retained executable and depfile.
+It replays stock, edited, retained and restored applications, comparing all
+11,440 bytes for ordinary, swapped and discarded recordings. The first two
+digests appear above. Discard returns the complete initial packet with digest
+`1a5d3135b5bb2a8321601875979c6b0a421aca604c96bde2404e6fcf0b6d3512`.

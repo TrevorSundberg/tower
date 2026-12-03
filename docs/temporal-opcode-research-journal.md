@@ -203681,6 +203681,95 @@ Matching Jenkins success and hosted publication remain unverified. Rendering
 manager report `e1252e35-0488-4037-8b07-44265d387f3f` carries the access
 blocker and physical results. [Hosted receipt](https://tower-lang.org/kinmen-build.json)
 
+### Recording the two scene planes in a caller-owned Vulkan primary
+
+Rendering assignment `fb78c450-c178-4eca-9760-884a8dc25033` on host 11
+starts at `3926147abe8b197b1cd19a2c4a89cf1e3e294365`, including both
+requested prerequisites. The file-backed halo runner passed the 13×11
+ordinary and exchanged full-packet comparisons on the physical RTX 4060 Ti
+before the change. The scene SDK manifest, existing WebGPU evidence and
+combined-extent compiler SDK verified. The native compute artifact supplies
+raw SPIR-V, while the WebGPU plane-pair package carries checked binding
+coordinates. The proposed native package carries the four checked coordinates
+followed by aligned SPIR-V. The recording call takes the caller's active
+primary through the existing Vulkan compute-pass borrow.
+
+**Implementation and physical results.** The ordinary native artifact selector
+imports the same exported `neighborhood` declaration as the standalone
+`select.tower`. Importing the public standalone selector itself also retained
+its host function-value export and produced an unresolved `plane_extent`.
+Selecting the kernel directly follows the installed browser and mip conventions.
+The kernel, selector, WebGPU guest and file-backed halo runner are unchanged.
+The native artifact uses the shared package coordinate check and Vulkan
+assembler. Its four u32 header words precede aligned SPIR-V. The native
+consumer checks the physical descriptor-set limit before creating layouts.
+
+The independent [oracle](../scaffolding/examples/shader_compute/temporal_halo/scene_planes/packet.tower)
+at the base revision hashes to
+`ceabdf30f62889e2f9d4b085e9f51177475c0679c83627d23a42ff70e6319bbe`.
+The 13×11×5 RGBA32F upload, both guard layers and all returned bytes matched
+the accepted CPU packets. On NVIDIA RTX 4060 Ti 10de:2805, UUID
+`b19c442c295158d9dda54afd59491e5c`, driver 620.73.04, family/index 0/0,
+stock, edit, collision-preserved and restore each passed ordinary
+`6a0c980430db983cad769ec2f3688acc530cd15237df6337c6ff99de7e18abaa`,
+swap `90147a575f8347ef50beb205a1ff0aeaf4c4caccca13db6d67992302bca5736e`
+and discard `1a5d3135b5bb2a8321601875979c6b0a421aca604c96bde2404e6fcf0b6d3512`.
+Each submitted once, waited and mapped coherent memory. The source edit changed
+only `second_image_binding(1, 164)` to 173. Binding 100 was refused and the
+edited ELF and depfile survived byte-for-byte. Restoration reproduced the ELF.
+
+Nine GDB traces compared the 4,292 bytes at `vkCreateShaderModule` to
+standalone SPIR-V, followed that handle into pipeline creation and checked
+each descriptor against its created layer view. Stock module SHA-256
+`631c91a0feefb156feb6736f07a43d7959baf18285759550339641a4607dafcb`,
+edit `16974f4b54ed0f99e65db95f0af9a2125be644f56faa0120b96762f96a0ab2e5`.
+For one stock run, group 1 set `0x120000000012` bound slots 100,164,1 to
+`0xe000000000e`, `0xf000000000f`, `0x100000000010` (layers 1,3,2).
+The caller's primary `0x5623ff7a0fa0` recorded the upload, 2×2×1 dispatch
+and five-layer copy. One queue submission of that primary signaled the waited
+fence `0x130000000013`. Swap exchanged only the sampled handles. Discard
+ended a separate primary containing the dispatch and released its pool.
+The sole submitted primary copied the initial image.
+
+The clean compiler rebuilt the stock, edit and restored WebGPU guests and
+standalone WGSL byte-for-byte against the eac39c53 packet published in Tower
+`203f767665ab7112e535abe10699b1ad41ed720e`. Their native packet bytes also
+matched that packet's completed RTX 4070 Ti / NVIDIA 595.99.02 / Chromium
+159.0.8154.6 runs. The d9ac76da SDK supplied the checksummed CPU packets.
+Its older native module differed from current emission. The timing control
+used the current standalone module. Device commands and lifetime obligations
+are in the [native example](../scaffolding/examples/shader_compute/temporal_halo/scene_planes/README.md#recording-the-native-vulkan-scene-pass).
+
+**Cost and instrumentation.** On idle host 11, Intel Xeon E5-2676 v3,
+12 cores / 24 threads, the two native processes alternated on CPU 2 with
+warm files and driver caches. One warmup and eight measured samples per
+arm and order each completed a fresh device, upload, dispatch, fence and
+byte-checked readback. Ordinary median wall/CPU was 0.19/0.18 s for both
+paths, peak RSS 128,048 KiB standalone and 127,436 KiB resident. For
+swapped views these were 0.185/0.18 and 0.19/0.18 s, peak 127,288 and
+128,064 KiB. The timing resolution was 0.01 s. These whole-process
+measurements include driver and layer setup. Driver heap allocations
+and GPU-only timing were unmeasured. The recording function binds and
+dispatches with prepared descriptors and allocates no Tower memory.
+
+The LLVM 19 address/leak build passed core validation and the local bounds
+build passed with synchronization validation. They matched the full fenced
+packet. Under explicit synchronization validation LSan exited 1 after
+readback for 3,784 bytes in eight allocations. The known array mip control
+returned its expected bytes and leaked 3,920 bytes in eight allocations.
+All eight allocation callers matched at the same relative offsets in the
+Khronos validation layer. Core-only runs exited zero in both. Native TSan
+exited 66 before readback. Both applications stopped in intercepted calloc
+from NVIDIA eglcore, with and without the validation layer. This leaves the
+threaded driver path and full source-level UBSan uncovered. Separately,
+address, local bounds and thread-instrumented compiler driver, host and
+worker units built the ordinary application with four jobs and reproduced
+the release ELF. The packet includes link maps, disassembly and diagnostics.
+The initial clean-build attempt rejected an unsupported bare else-if.
+Direct provider alias lookup also failed for the non-exported pass helper.
+The corrected source uses nested Tower control flow and the public module
+import used by the mip recorder.
+
 ### Repeated binding of the two scene planes on host 12
 
 Rendering assignment `eac39c53-a9e9-47d7-be63-c46d16d99aef` started on
