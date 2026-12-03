@@ -203942,3 +203942,30 @@ requesting a device or loading Tower. The layer then attached to the
 physical device in the composition run. Both dispatched products and
 all readbacks passed, with no further VUID. A clean enumeration under
 this browser/driver/validation-layer combination remains open.
+
+**Integration and hosted status, December 3.** The assignment publisher
+rebased the source onto `9a05764e3df117cb0db8e3c0ca27821e4a0aaaca`,
+ran the eight provider tests, rebuilt the guests and scalar oracle, and
+repeated all five controls on the physical adapter. The ten raw mappings
+matched the frozen run byte for byte. It pushed and read back Tower main
+`1e8a26d49944cfa522fcc609c1a0ebafb12ba9ed`. The rendering manager
+received source report `3297bce4-6e7c-4bdd-8ff5-2d5208dad182`.
+
+The [raw readbacks, traces and reproduction inputs](evidence/scene_mip_5667ed65.tar.gz)
+occupy 99,236 bytes. The Git archive and assigned evidence copy both
+hashed to `6053146a4bcbd4312cf28d381101457068a49e2fb040ab36a23ad345f0d20f5f`.
+The packet includes the supplier edits, standalone product references,
+native instrumentation, complete Vulkan validation diagnostics, both
+performance runs and the source publication receipt.
+
+At 13:41 UTC the Jenkins job API returned HTTP 401 to host 12. GitHub's
+combined status had zero contexts and the checks endpoint had zero runs
+for the pushed source revision. The live receipt still identified Jenkins
+#308 at `65a27171935945f6a239b60386c6c8dfcbf70efa`, archive
+`58aab20f27818b161a8562ec0a283f9a36af4761a289cfb4e032a65da338f36e`.
+The served manifest reproduced the previously verified SHA-256
+`3c8679165da31c9363ef2203c7a979e8d1130d764f45bf9ae25b1622cadb67e6`.
+Matching Jenkins success and deployment of the composed example remain
+unverified. This evidence-only follow-up changes documentation and adds
+the raw packet. The source revision owns the runtime measurements.
+[Live receipt](https://tower-lang.org/kinmen-build.json)
