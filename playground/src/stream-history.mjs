@@ -25,8 +25,8 @@ export async function createStreamHistory(key, source) {
     key, source, close(){ api.stream_close(owner); },
     begin(traceWrites, displayedId){
       if (pendingId !== null && pendingId === displayedId) {
+        previousBytes = traced ? api.stream_previous_size(owner) : bytes;
         api.stream_accept_stdout?.(owner);
-        previousBytes = bytes;
         previousTraced = traced;
         accepted = true;
       }
@@ -68,6 +68,16 @@ export async function createStreamHistory(key, source) {
         bytes, retainedBytes:api.stream_retained_bytes(owner)};
       if (traced && previousTraced) {
         receipt.stdoutEdges = Array.from({length:api.stream_edge_count(owner)}, (_,i) => api.stream_edge(owner,i));
+        const start = api.stream_previous_size(owner);
+        if (start < previousBytes) {
+          const removal = receipt.stdoutRemoval = {start,end:previousBytes};
+          const ptr = api.stream_removed_stdout?.(owner);
+          if (ptr) {
+            const size = Math.min(32,previousBytes-start);
+            removal.preview = new TextDecoder().decode(new Uint8Array(api.memory.buffer,ptr,size));
+            removal.clipped = size < previousBytes-start;
+          }
+        }
       }
       pendingId = id;
       return receipt;

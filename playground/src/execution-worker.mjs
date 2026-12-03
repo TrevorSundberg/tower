@@ -273,23 +273,25 @@ async function receive(event) {
           const trace = tracing && result.status === 'done' ? tower.sourceTrace(handle) : undefined;
           if (trace && traceStages) projectExecutionTrace(trace,traceStages);
           const streamResult = finishStream(result);
-          if (streamResult.stream && trace && trace.omitted === 0 && writes && tower.exports.tw_exec_output_count) {
+          if (streamResult.stream && trace && writes && tower.exports.tw_exec_output_count) {
             const parents = new Set(trace.calls.map(call => call.parent));
             streamResult.stream.displayBytes = tower.exports.tw_exec_output_count(handle);
             const calls = trace.calls.filter(call => call.name === 'platform_write'
               && !parents.has(call.id) && call.outputEnd > call.outputStart
               && writes.get(call.outputStart)?.length === call.outputEnd - call.outputStart);
             streamResult.stream.outputCalls = calls;
+            for (const call of calls) writes.get(call.outputStart).call = call;
             const edges = streamResult.stream.stdoutEdges ?? [];
             const changes = [];
             let edge = 0;
-            for (const call of calls) {
-              const {start,length} = writes.get(call.outputStart);
+            // Accepted platform writes outlive the source trace's row budget.
+            // Use the actual write offset even when its invocation was omitted.
+            for (const [displayStart,{start,length,call}] of writes) {
               while (edge < edges.length && edges[edge+1] <= start) edge += 2;
               for (let i=edge; i < edges.length && edges[i] < start+length; i+=2) {
-                changes.push({id:call.id,site:call.site,
-                  outputStart:call.outputStart + Math.max(0, edges[i]-start),
-                  outputEnd:call.outputStart + Math.min(length, edges[i+1]-start)});
+                changes.push({id:call?.id,site:call?.site,
+                  outputStart:displayStart + Math.max(0, edges[i]-start),
+                  outputEnd:displayStart + Math.min(length, edges[i+1]-start)});
               }
             }
             streamResult.stream.outputChanges = changes;

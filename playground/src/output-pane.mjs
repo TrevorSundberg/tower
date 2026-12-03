@@ -45,6 +45,7 @@ export class OutputPane {
     parent.append(this.root);
   }
   clearOutputReceipt() {
+    this.removal?.remove();
     delete this.output.dataset.generation;
     delete this.output.dataset.stream;
     this.output.removeAttribute('title');
@@ -72,6 +73,16 @@ export class OutputPane {
       + (previousBytes > bytes ? ' · '+(previousBytes-bytes)+' bytes removed' : '');
     this.streamStatus(summary);
     this.output.dataset.stream = JSON.stringify(receipt);
+    this.removal?.remove();
+    if (receipt.stdoutRemoval) {
+      const {start,end,preview,clipped} = receipt.stdoutRemoval;
+      const count = end - start;
+      this.removal ??= element('span','stdout-removal');
+      this.removal.textContent = count + (count === 1 ? ' byte removed' : ' bytes removed')
+        + (preview === undefined ? '' : ' · ' + JSON.stringify(preview) + (clipped ? '…' : ''));
+      this.removal.title = 'Previous stdout bytes [' + start + ', ' + end + ')';
+      this.output.after(this.removal);
+    }
     const changes = receipt.outputChanges;
     const offsets = changes?.length && byteOffsets(text);
     if (!offsets || offsets.length !== receipt.displayBytes + 1) {
@@ -88,8 +99,9 @@ export class OutputPane {
       if (start > cursor) parts.push(text.slice(cursor,start));
       if (offsets[end] > start) {
         const mark = element('mark','stdout-change','',text.slice(start,offsets[end]));
-        mark.dataset.invocation = String(id);
-        mark.title = 'Changed temporal stdout bytes · Graph write #' + id
+        if (id !== undefined) mark.dataset.invocation = String(id);
+        mark.title = 'Changed temporal stdout bytes · Graph platform_write'
+          + (id === undefined ? '' : ' #' + id)
           + (site ? ' · ' + site.file + ' bytes [' + site.start + ', ' + site.end + ')' : '');
         parts.push(mark);
       }

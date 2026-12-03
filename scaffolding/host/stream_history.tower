@@ -178,6 +178,11 @@ export fn stream_reused(h: StreamHistory*): usize { return h.reused; }
 export fn stream_reads(h: StreamHistory*): usize { return h.reads; }
 export fn stream_writes(h: StreamHistory*): usize { return h.writes; }
 export fn stream_previous_size(h: StreamHistory*): usize { return h.pending_stdout.length; }
+// Borrow after prepare and before accept, while snapshot is the displayed revision.
+export fn stream_removed_stdout(h: StreamHistory*): u8* {
+    if h.pending_stdout.length >= h.snapshot.length { return null; }
+    return h.snapshot.data + h.pending_stdout.length;
+}
 export fn stream_edge_count(h: StreamHistory*): usize { return h.changes.length; }
 export fn stream_edge(h: StreamHistory*, i: usize): usize { return h.changes.data[i]; }
 export fn stream_retained_bytes(h: StreamHistory*): usize {

@@ -126,5 +126,23 @@ for (const profile of ['bundled','standard']) {
     expect(runs[5].reply.trace.calls.filter(call => call.name === 'platform_read')).toHaveLength(2);
     expect(runs[5].panes[0].stream.outputCalls).toHaveLength(1);
     expect(held.stream.outputChanges.length).toBeGreaterThan(0);
+    if (profile === 'bundled') {
+      // Cross the source-trace budget and change a write beyond its last call.
+      const base = 'catdoge'.repeat(30);
+      await edit(base);
+      const appended = await edit(base+'f');
+      const length = Buffer.byteLength(base) / 3 * 4;
+      expect(runs.at(-1).reply.trace.omitted).toBeGreaterThan(0);
+      expect(appended[0].marks).toMatchObject([{start:length,end:length+4,text:'Zg=='}]);
+      const shortened = await edit(base);
+      expect(shortened[0].marks).toEqual([]);
+      expect(shortened[0].stream.stdoutRemoval).toMatchObject({start:length,end:length+4,preview:'Zg=='});
+      const removed = page.locator('#interpreter-column .stdout-removal');
+      await expect(removed).toHaveText('4 bytes removed · "Zg=="');
+      await input.focus();
+      await input.evaluate(el => el.setSelectionRange(3,4));
+      await input.press('d');
+      await expect(removed).toHaveCount(0);
+    }
   });
 }
