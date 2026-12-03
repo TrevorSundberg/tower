@@ -337,6 +337,20 @@ test('bound vertex colors executes imported stages through edits, repair and ZIP
   await page.locator('#file').setInputFiles(zip);
   await expect(page.locator('#project-kind')).not.toHaveValue('example:gpu_vertex_color');
   await draw('reopened', [magenta,magenta,clear], frames.magenta, 'fragment');
+  // A saved application can select stages without catalog metadata. With
+  // every output pane disabled it uses the dedicated graphics worker.
+  delete packed.shaderPackage;
+  packed.name = 'Imported stages without a catalog';
+  await page.locator('#build-targets summary').click();
+  for (const id of ['interpreter','fast','wasm']) await page.locator('#target-' + id).uncheck();
+  await page.locator('#build-targets summary').click();
+  await page.locator('#file').setInputFiles({name:'stages.zip', mimeType:'application/zip',
+    buffer:Buffer.from(await exportProject(packed).arrayBuffer())});
+  await expect(page.locator('#project-kind option:checked')).toHaveText(packed.name);
+  await execute.click();
+  await checkPresentedDevice(canvas);
+  await expect.poll(async () => createHash('sha256').update((await captureFrame(canvas)).data).digest('hex'),
+    {timeout:45000}).toBe(frames.magenta);
 });
 
 // Playwright encloses fractional CSS bounds. Chromium snaps the presented
