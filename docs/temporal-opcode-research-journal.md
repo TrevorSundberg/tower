@@ -199391,3 +199391,48 @@ and a vertex-stage request with indexed storage also failed. The packaged
 raster batch passed including edited fire, zero divisor, source alias and
 validator controls. This receipt covers producer execution under Wine.
 Native Windows execution of these exact bytes belongs to the receiver.
+
+**Published kit and host evidence (0ba8819c).** The publisher read back
+`4770b4feae13b0b09ca43ef337aea82cb79685fa` on main. A fresh download of the
+[commit-pinned Win64 ZIP](https://raw.githubusercontent.com/TrevorSundberg/tower/4770b4feae13b0b09ca43ef337aea82cb79685fa/distributions/tower-vulkan-compute-7b384742-win64.zip)
+compared byte for byte with the tested package. The PE SHA-256 was
+`c4e1355255675aace2a78f91eab28746c316349413489746583fdffb3822114f`.
+The two fixture SHA-256 values were
+`0bcbe5bb7395a6e8fea2ca05b382e4ddc67d829eadbf943fb8353c73ed3e52a9`
+(allocation) and `22875006fed221ef5bb16f35a7e3768a0b4103c87e4d029c87ccb76fd1797d04`
+(particle commands). All four concurrent Wine compiles, one and four jobs
+for each entry with independent output paths, reproduced the stock modules.
+Linux GNU Make 4.3 read the installed PE's depfile from the two-buffer build.
+Touching the adjacent assembler and validator in separate trials caused one
+rebuild each, followed by a clean invocation. Touching a shadowed assembler
+caused zero rebuilds. Editing the imported compute parameter file caused one.
+
+For the existing raster path, the same LLVM/MinGW recipe built the before
+PE at `1dfde64d`. Both PEs used identical inputs, installed tools and resources,
+a warm Wine server, fresh processes, CPUs 0–3 and a depfile. The host timing
+locks covered one warm-up pair and four alternating measured pairs per row
+(99.7% host idle beforehand). The larger input repeats 256 stores. Every output
+matched its reference. Medians give wall seconds / user + system seconds /
+peak KiB for the Wine process. The Wine server is outside that measurement.
+
+| Vertex fixture | Jobs | Before | Published PE |
+| --- | ---: | --- | --- |
+| Small | 1 | 0.285 / 0.225 / 31,924 | 0.280 / 0.220 / 31,934 |
+| Small | 4 | 0.340 / 0.330 / 43,034 | 0.345 / 0.335 / 42,550 |
+| Larger | 1 | 0.300 / 0.235 / 32,484 | 0.300 / 0.240 / 32,582 |
+| Larger | 4 | 0.370 / 0.350 / 42,884 | 0.370 / 0.350 / 42,786 |
+
+The shared raw driver was instrumented in a native Linux x64 build. LLVM 19
+ASan and TSan each completed both entries at one and four jobs, with outputs
+equal to the Wine modules. The instrumented IR contained sanitizer hooks in
+`driver_spirv_output`. Both link maps selected the production runtime allocator
+and worker transport from host.a. TSan also returned 139 on 46 starts at the
+ASLR personality check before running the fixtures. The initial sanitizer
+link needed libm and libmvec in the private Debian sysroot. PE instrumentation
+returned the explicit Linux x64 target restriction. Windows sanitizer and
+source-level UBSan coverage remain open.
+
+At handoff the exact kit commit had zero GitHub statuses and check runs.
+The Jenkins job API returned HTTP 401. The live site still reported
+`24a3dd979b82331b3aeaf78072abc56fb02a0c9b` with archive SHA-256
+`8c40f1a8e8ede02d068b4b7498e198a8bb3f62049476674325346c60289cae05`.
