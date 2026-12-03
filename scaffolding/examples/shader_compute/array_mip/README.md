@@ -190,3 +190,10 @@ the corresponding CPU file. Each `device.json` records the adapter, driver,
 source range, level and fifth-layer hashes, and count of checked copy-padding
 bytes. Padding starts at 0xa5. Texture stores address only layers 0–3 of
 destination mips. Mip zero is uploaded and the fifth layer remains guarded.
+
+Use the same native toolchain settings with
+`bash "$f/check_canonical.sh" "$PWD/build/mip_canonical"` to check the
+canonical Foundation kernel from the packed-copy evidence archive. Use a new
+output directory. The check compares the executable's SPIR-V section with
+standalone emission, changes the imported scale, checks failure preservation
+on a binding collision, then restores the original executable.

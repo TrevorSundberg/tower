@@ -198425,6 +198425,110 @@ Manager progress receipt `9939a397-5ced-41d5-a322-928670cd4b7f` requested
 the matching Jenkins result. This verification entry records source and
 artifact identity. The runtime measurements belong to the implementation.
 
+#### Canonical mip copies in a resident Vulkan application
+
+Rendering assigned host 12 `c02a39b1-f3cc-4169-98ab-b63953af0de9` after
+the borrowed recording check at `5ab54fab401ace10beccb169f23c86736a224a88`.
+In empty directories the `77ce17476` compiler and sources reproduced the
+3,776-byte direct module and the 15,680-byte resident module. The compiler
+SHA-256 was `44d39622c3095e6ee011417e1c68ea07fd415b49f815d9daaec61914cb6a135d`.
+The original public archive and full worker packet verified against their
+respective published hashes. The native Makefile trace invoked that compiler,
+the assembler, validator and host compiler. Its depfile named the private
+canonical supplier. The original Tower selector imports the nominal graphics
+types again, so using it with this flattened Foundation supplier diagnoses
+incompatible declarations of `tower_shader_fragment_color_v1`. Returning
+`kernel.reduce` with `decltype(kernel.reduce)` reproduces the direct entry.
+
+Formatting the resolved `reduce` body gave 380 lines under the standalone
+selector and 958 under the application. Surface expressions in the surrounding
+application activate expression lifting across the program. Lifting a
+canonical lane copy introduces single-use pointer and scalar snapshots.
+The existing six-statement matcher missed each expanded lane. Both
+compilations retained the edited red addresses and original loaded value.
+
+The archived executable, resource tree and both depfiles were checked
+independently. The private supplier SHA-256 was
+`454dc5906022e67e28ceb482ce1e6bcd7e990233d3c2c4dde46561bede0f48b0`.
+The original checkout's scaffolding Git tree was
+`ca138ed191a4daf18cd1b0c1ed13d2eb67064f9e`. Its file-hash inventory
+hashed to `5799480d4b566c7334f1830c68bbafa927a9dc20bd49da28c0fc6ac561397218`.
+Both the old section and the pre-change direct shader hashed to
+`66fa21e35fa4a79187881886c1a447bb85ed1dd00e4231f27d13d2b846f87892`.
+The regression also failed at byte 13 with a clean compiler built from
+`5ab54fab`. The Make trace, direct arguments, resolved selector bodies,
+old depfiles and hashed inputs are in the packet below.
+
+The image writer now follows consecutive single-use operand snapshots at
+the original transfer. It checks each bound base, nominal field, scalar
+load and store before advancing the cursor. A second use of an address or
+scalar rejects that match. Each base must recur across lanes, so a failed
+candidate can skip interior single-use bases without rescanning their
+suffix. The writer uses the existing block-local use counts and allocates
+no new table. The first unit compilations rejected an unbraced nested
+`else if` and the reserved local name `init`. The ordinary bootstrap then
+built the release without an override.
+
+With the native settings in the array mip README, the regression command
+is `JOBS=4 bash scaffolding/examples/shader_compute/array_mip/check_canonical.sh NEW_DIRECTORY`.
+Both one and four jobs passed. The resident and direct modules matched
+at the original quarter, the edited eighth and the restored quarter.
+The two distinct modules measured 3,776 bytes each, with eight component
+access chains in each. The quarter SHA-256 was
+`e90ec6b9f6eedec82ba361621df868c431629f165ecdca3b29897430455f00dd`.
+the eighth was
+`68bd3d640a67e7d4e4cfec5afbe070ab369246201f91e0b109bb70825294ea46`.
+The native executable carries raw SPIR-V in its ELF section. For the
+quarter, the standalone and bound selector manifests both reproduced
+`a19b9aedb20d1652e8110f9c3c8a3ce645522846cbb1b96ec898e4b171836997`,
+including both resource bindings, workgroup and module digest.
+Changing only the supplier triggered one Make build per valid edit. The
+next invocation was clean. Both drivers refused colliding bindings and
+preserved the accepted executable, shader, manifest and depfiles. Restoring
+the source reproduced the original executable bytes.
+
+On the GeForce RTX 4070 Ti (0x2782, NVIDIA 595.99.02), the new resident
+executables signaled six fences. The complete stock, layer-edited and
+odd-extent readbacks matched both the independently compiled oracle and
+native execution of the canonical supplier for each scale. File traces
+showed no runtime shader reads. The ordinary Tower resident executables
+still produced the four device-qualified module bytes. The two-plane,
+short-width and array package controls passed. Standalone canonical WGSL
+reproduced its existing physical WebGPU module and manifest. These runs
+did not measure device performance.
+
+Linux x86-64 on the Ryzen 5 5600X, Clang/LLVM 19.1.7, CPUs 0–5 under both
+host timing locks. Pre-run CPU idle samples were 99%, 100%, 99%. Each
+cell gives median wall/user/system seconds and peak RSS in KiB over four
+fresh compiler processes per arm after warmup, alternating order. Every
+sample checked its shader bytes.
+
+| Compilation | Jobs | Before | After |
+| --- | ---: | --- | --- |
+| Direct canonical shader | 1 | .285/.241/.045/80508 | .285/.244/.042/80232 |
+| Direct canonical shader | 4 | .290/.247/.048/82520 | .294/.260/.040/83274 |
+| Native canonical application | 1 | 1.096/.980/.118/160492 | 1.091/.965/.126/160748 |
+| Native canonical application | 4 | 1.083/1.021/.162/169172 | 1.082/1.024/.155/169162 |
+
+Separate WGSL compiler samples reported 644,536 malloc calls at one job
+and 645,178 at four on each arm. The compiler-owned cursor lives on the
+stack. Worker idle intervals and contention were not instrumented.
+The hosted `7b373bf5` generator with the prior wrapper recipe rebuilt
+25 Wasm objects on each arm. The checked transfer rose from 4,154,826 to
+4,155,410 bytes under the 4,194,304-byte ceiling. Both compiler-ide.o and
+backend-linker.o grew by 292 bytes. Jenkins owns current-generator release
+qualification.
+
+ASan, LLVM static bounds and TSan compilers each emitted the two expected
+modules through the real four-job native Make build. The maps identify
+the host allocator and pthread transport, and the changed field matcher
+contains ASan and TSan accesses. TSan also had 25 startup mapping failures
+and two process starts ending with a segmentation fault without a sanitizer
+report. The packet preserves those failures separately from the completed
+runs. Full source UBSan and GPU driver instrumentation were unavailable.
+
+[Commands, original and repaired products, GPU receipts, Wasm inventories and measurement samples](evidence/canonical_mip_c02a39b1.tar.gz)
+
 #### GPU controls for the compiler team's frozen CPU vector oracle
 
 The rendering manager identified the CPU oracle at

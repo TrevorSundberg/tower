@@ -1472,7 +1472,7 @@ fn image_copy_block(out: ComputeEmission*, entity: void*): bool {
             if source == 0 || dest == 0 { return false; }
             var value = array_read_local(out, source, move.width);
             if value == 0 || !array_write_local(out, dest, value) { return false; }
-            i += move.width * ImageCopyLaneStatements;
+            i = move.end;
         } else {
             if !compute_statement(out, block.items.data[i]) { return false; }
             i++;

@@ -314,42 +314,89 @@ fn image_count_uses(entity: void*, uses: ByteBuffer*): bool {
     return true;
 }
 
-struct ImageCopy { source: void*; destination: void*; width: usize; }
+struct ImageCopy { source: void*; destination: void*; width: usize; end: usize; }
 var ImageCopyLaneStatements: usize = 6;
 
-fn image_copy_address(address: FoundationNode*, base: void*, field: void*): bool {
-    if address.kind != KAddress { return false; }
-    var place = sem_get(address.value);
-    return place.kind == KField && place.indirect && place.binding == field && image_parameter(sem_get(place.left), base);
+struct ImageCopyCursor { items: vector(void*)*; uses: ByteBuffer*; index: usize; }
+
+// Every declaration consumed by the matcher must be private to this transfer.
+fn image_copy_declaration(cursor: ImageCopyCursor*): void* {
+    if cursor.index >= cursor.items.length { return null; }
+    var item = cursor.items.data[cursor.index];
+    var decl = sem_get(item);
+    return decl.kind == KDeclare && decl.value != null && decl.index < cursor.uses.length
+        && cursor.uses.data[decl.index] == 1 ? item : null;
 }
 
-// Match the bound bases, nominal fields in order, and the exact load feeding
-// each store. Every eliminated temporary has its sole use inside this lane.
+// Lifting canonical Foundation in a surface-language application can copy
+// an address or loaded value into another temporary before its only use.
+fn image_copy_snapshots(cursor: ImageCopyCursor*, binding: void*): void* {
+    while true {
+        var next = image_copy_declaration(cursor);
+        if next == null || !image_parameter(sem_get(sem_get(next).value), binding) { return binding; }
+        binding = next;
+        cursor.index++;
+    }
+    return binding;
+}
+
+fn image_copy_field(cursor: ImageCopyCursor*, record: void*, field: void*, base: void**): void* {
+    var local = image_copy_declaration(cursor);
+    if local == null { return null; }
+    var value = sem_get(local).value;
+    var pointer = sem_get(value);
+    if !array_pointer(pointer, record) || pointer.kind != KOperand || pointer.constant { return null; }
+    if *base == null {
+        // Every lane reads this base. Reject interior, single-use snapshots
+        // before walking their suffix again on a failed transfer.
+        var owner = sem_get(pointer.binding);
+        if owner.kind == KDeclare && owner.index < cursor.uses.length && cursor.uses.data[owner.index] < 2 { return null; }
+        *base = value;
+    } else {
+        if !image_parameter(pointer, sem_get(*base).binding) { return null; }
+    }
+    cursor.index++;
+    local = image_copy_snapshots(cursor, local);
+    var address = image_copy_declaration(cursor);
+    if address == null { return null; }
+    var expression = sem_get(sem_get(address).value);
+    if expression.kind != KAddress { return null; }
+    var place = sem_get(expression.value);
+    if place.kind != KField || !place.indirect || place.binding != field || !image_parameter(sem_get(place.left), local) { return null; }
+    cursor.index++;
+    return image_copy_snapshots(cursor, address);
+}
+
+// Keep the original load/store order, including for equal vector bases.
+// A retained address or scalar prevents the corresponding copy from packing.
 fn image_copy_run(protocol: ArrayTexelProtocol*, items: vector(void*)*, start: usize, uses: ByteBuffer*, move: ImageCopy*): bool {
     var first = sem_get(items.data[start]);
     var width = image_local_width(protocol, &first.type);
     if width == 0 || first.type.pointers != 1 || items.length - start < width * ImageCopyLaneStatements { return false; }
+    var cursor: ImageCopyCursor = {items: items, uses: uses, index: start};
+    *move = {width: width, ..default};
     var fields = &sem_get(first.type.record).items;
     for (var lane: usize = 0; lane < width; lane++) {
-        var row = &items.data[start + lane * ImageCopyLaneStatements];
-        for (var j: usize = 0; j + 1 < ImageCopyLaneStatements; j++) {
-            var decl = sem_get(row[j]);
-            if decl.kind != KDeclare || decl.value == null || decl.index >= uses.length || uses.data[decl.index] != 1 { return false; }
-        }
-        var dest = sem_get(sem_get(row[0]).value);
-        var src = sem_get(sem_get(row[2]).value);
-        if !array_pointer(dest, first.type.record) || !array_pointer(src, first.type.record)
-            || dest.kind != KOperand || src.kind != KOperand || dest.constant || src.constant { return false; }
-        if lane == 0 { *move = {source: sem_get(row[2]).value, destination: first.value, width: width}; }
-        if !image_parameter(dest, sem_get(move.destination).binding) || !image_parameter(src, sem_get(move.source).binding)
-            || !image_copy_address(sem_get(sem_get(row[1]).value), row[0], fields.data[lane])
-            || !image_copy_address(sem_get(sem_get(row[3]).value), row[2], fields.data[lane]) { return false; }
-        var load = sem_get(sem_get(row[4]).value);
-        var store = sem_get(row[5]);
-        if load.kind != KLoad || !image_parameter(sem_get(load.value), row[3])
-            || store.kind != KAssign || !image_parameter(sem_get(store.value), row[4]) { return false; }
+        var dest = image_copy_field(&cursor, first.type.record, fields.data[lane], &move.destination);
+        if dest == null { return false; }
+        var src = image_copy_field(&cursor, first.type.record, fields.data[lane], &move.source);
+        if src == null { return false; }
+        var loaded = image_copy_declaration(&cursor);
+        if loaded == null { return false; }
+        var load = sem_get(sem_get(loaded).value);
+        if load.kind != KLoad || !image_parameter(sem_get(load.value), src) { return false; }
+        cursor.index++;
+        // The load result may be named before the store snapshots its two operands.
+        loaded = image_copy_snapshots(&cursor, loaded);
+        dest = image_copy_snapshots(&cursor, dest);
+        loaded = image_copy_snapshots(&cursor, loaded);
+        if cursor.index >= items.length { return false; }
+        var store = sem_get(items.data[cursor.index]);
+        if store.kind != KAssign || !image_parameter(sem_get(store.value), loaded) { return false; }
         var target = sem_get(store.target);
-        if target.kind != KLoad || !image_parameter(sem_get(target.value), row[1]) { return false; }
+        if target.kind != KLoad || !image_parameter(sem_get(target.value), dest) { return false; }
+        cursor.index++;
     }
+    move.end = cursor.index;
     return true;
 }
