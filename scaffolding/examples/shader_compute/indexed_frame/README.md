@@ -1,0 +1,87 @@
+# Indexed frame and packed asset storage
+
+Use this contract to compile an editable ordinary-layout compute function for
+Linux Vulkan or Wasm WebGPU. Its Tower CPU call uses the same signature.
+`words.tower` owns the body. `selected.tower` imports that declaration and
+attaches the local size to its artifact selector. The emitter uses the checked
+parameter types and nominal resource attributes. Names of modules, functions
+and parameters are free to change.
+
+| Tower parameter, in order | Vulkan 1.1 | WebGPU |
+| --- | --- | --- |
+| `Frame*` | Push range at byte 0, 128 bytes | Uniform at group 0 binding 30, 128 bytes |
+| First pointer of `WordStoragePair` | Storage buffer, set 0 binding 1, stride 4 | Read/write storage, group 0 binding 1 |
+| Second pointer of `WordStoragePair` | Storage buffer, set 1 binding 2, stride 4 | Read/write storage, group 1 binding 2 |
+| `float_vectors.f32_4*` with `ReadOnlyFloat4Storage` | NonWritable runtime array of four f32 components, set 1 binding 3, stride 16 | Read-only storage array of vec4<f32>, group 1 binding 3 |
+| `IndexedInvocation*` | LocalInvocationIndex and component 2 of WorkgroupId | local_invocation_index and workgroup_id.z |
+
+The two ordinary word buffers use the existing read/write pair declaration
+even when a particular body only reads control. Each buffer starts at its
+own descriptor base. The frame and invocation fields are read-only in shader
+code. Bind the frame and storage for the duration of the submission. Dispatch
+(1, 1, 3) groups of (2, 1, 1), wait for the Vulkan fence or WebGPU queue,
+and establish host visibility before comparing mapped bytes.
+
+The two lanes at each effect write words 3 and 4 of its 40-word command
+record. The test binds exactly 906 words, adds two leading guard words,
+eight bytes of padding and two trailing guards, and compares the complete
+packet. Each output depends on the lane, effect Z, frame word, control
+word and selected component. Changing the shader's `.b` to `.a` selects
+a different bit pattern for every lane. The Tower reference reads the
+component words from host memory and computes both expected writes per
+effect independently. The shader performs an explicit `bits(u32, ...)` load.
+
+## Build and replay
+
+On Linux x86-64 use LLVM 19, the repository bootstrap, SPIRV-Tools,
+SPIRV-Cross, jq, clang/LLD, a Vulkan physical device and validation layer,
+Node and Dawn's `webgpu@0.6.2`. From the repository root in Bash:
+
+```bash
+set -euo pipefail
+out=$(mktemp -d)
+d=$PWD/scaffolding/examples/shader_compute/indexed_frame
+bash playground/scripts/build_linux_x64.sh "$out/compiler"
+export TC="$out/compiler/towerc" SDK=${VULKAN_SDK:-/usr}
+npm install --prefix "$out/dawn" webgpu@0.6.2
+export DAWN_MODULE="$out/dawn/node_modules/webgpu/index.js"
+bash "$d/check.sh" "$out/replay"
+```
+
+Set `VK_DRIVER_FILES` to the intended ICD. For private SDKs, set
+`TOWER_SYSROOT`, `TOWER_LLVM_ROOT`, `CC`, `OBJCOPY`, `VULKAN_LOADER`,
+`ATOMIC_LIBRARY`, `VK_LAYER_PATH` and the loader search path as needed.
+To emit and inspect just the two modules with the installed compiler:
+
+```bash
+args=("$d/words.tower" --jobs 1 --emit shader --shader-stage compute
+      --entry write_component --shader-asset component --indexed-storage 0:1
+      --providers "$(dirname "$TC")/share/tower/library/graphics/providers/catalog.tower"
+      --workgroup-size 2x1x1)
+"$TC" "${args[@]}" --target x86_64-pc-linux-gnu --api vulkan --shader-tools "$SDK" -o "$out/module.spv"
+"$SDK/bin/spirv-val" --target-env vulkan1.1 "$out/module.spv"
+"$SDK/bin/spirv-cross" "$out/module.spv" --reflect
+"$TC" "${args[@]}" --target wasm32-unknown-unknown --webidl -o "$out/module.wgsl"
+cat "$out/module.wgsl.manifest"
+```
+
+The replay verifies reflection, both manifests, and equality of the selected
+Wasm and ELF shader spans with the directly emitted modules. It runs the
+original, edited and restored source on the CPU and both device backends.
+An asset store through a pointer alias and a duplicate storage coordinate
+must each exit nonzero on each target and preserve the last good module
+and manifest. The 3,884-byte packet contains a 128-byte frame, 12 bytes of
+control, the command window and 96 bytes of asset data. Vulkan returns
+3,756 bytes of storage and carries the host push input into the output
+packet. WebGPU returns all 3,884 bytes including the bound uniform.
+
+| Variant | SPIR-V SHA-256 | WGSL SHA-256 | Expected packet SHA-256 |
+| --- | --- | --- | --- |
+| Original and restored | `2c15e1c12e7b9069f8b0159d83232586afd9dbda508ee6db2d8b2fb73474a9ce` | `222787c45a2d8d140b024ddd3f0c61ecaf18f281a7c7f6c3cdc656c98b4f60ab` | `f9318930e2c67cfbe56a181f338e3d2a2d94c43beb065cf15632ae3905f4e84c` |
+| Edited | `9fbd8234134a4ae0296a10dedd8291482535cd10409a989858a068d7ba33a9ff` | `c446183e4dd00f124864d44c2b8532f8e2bac32cc6ad2fda3e0add4ae821d283` | `90c59aea277ee8ba4f00a83f80a661d1bc038bb3d352c5e84dd1ce14a17f2331` |
+
+Draw job `e958badb` owns the production function, compact projection,
+stock comparison and island execution. The [stock fixture packet](../../../../docs/evidence/particle_setup_d219f3b7.tar.gz)
+pins independent Draw inputs and expectations. This fixture qualifies the
+Tower ordinary resource combination and selected compiler output on the
+RTX 5060 Ti. It uses a small control window and dedicated ordinary buffers.

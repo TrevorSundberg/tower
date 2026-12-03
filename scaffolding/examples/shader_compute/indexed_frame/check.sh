@@ -92,3 +92,4 @@ reject store 'cannot store to read-only float4 storage'
 sed 's/Storage){group: 1, binding: 3/Storage){group: 1, binding: 2/' "$example/words.tower" >"$out/words.tower"
 reject binding 'overlapping compute resource bindings'
 cp "$example/words.tower" "$out/words.tower"
+(cd "$out" && sha256sum -c "$example/receipt.sha256")

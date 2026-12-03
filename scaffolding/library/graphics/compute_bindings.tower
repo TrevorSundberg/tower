@@ -1,0 +1,21 @@
+import tower;
+import word_grid;
+import compute_parameters;
+
+// Vulkan's frame occupies the push range. Only WebGPU binds it as a descriptor.
+fn compute_storage_overlap(a: IndexedWordStorage, b: IndexedWordStorage): bool {
+    return a.group == b.group && a.binding == b.binding;
+}
+
+fn paired_frame_error(frame: ComputeParameters*, second: IndexedWordStorage, extra: IndexedWordStorage*, uniform_bound: bool): u8* {
+    if frame.storage_offset != 0 { return "paired parameter storage requires zero member offset"; }
+    var uniform = init(IndexedWordStorage){group: frame.uniform_group, binding: frame.uniform_binding};
+    var first = init(IndexedWordStorage){group: frame.storage_group, binding: frame.storage_binding};
+    if compute_storage_overlap(first, second)
+        || (uniform_bound && (compute_storage_overlap(first, uniform) || compute_storage_overlap(second, uniform)))
+        || (extra != null && (compute_storage_overlap(*extra, first) || compute_storage_overlap(*extra, second)
+            || (uniform_bound && compute_storage_overlap(*extra, uniform)))) {
+        return "overlapping compute resource bindings";
+    }
+    return null;
+}

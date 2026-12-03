@@ -1,4 +1,5 @@
 import tower;
+import compute_bindings;
 import word_grid;
 import shader_code;
 import compute_parameters;

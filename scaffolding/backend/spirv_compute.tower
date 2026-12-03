@@ -1,4 +1,5 @@
 import tower;
+import .library.graphics.compute_bindings;
 import .library.graphics.word_grid;
 import .library.graphics.flat_location;
 import .library.graphics.compute_parameters;
