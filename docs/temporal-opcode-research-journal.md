@@ -197851,3 +197851,117 @@ successful module with `spirv-val --target-env vulkan1.1`, require hash prefixes
 `1b6ead2d` / `9e8e7fd1` and `17660dec` / `edcdceda`, and require the restored
 hashes to equal stock. A rejected invocation must preserve the last valid
 output. This run ends at the baseline with no qualified compute pin.
+
+The assignment publisher pushed implementation
+`f5a64e3e633ff24370dd5b2e3702a4bbbcac703d` onto
+`b1519308114b401818e4f530f95ec96231a02298` and read back the same main
+revision after rechecking both CPU entry points. The
+[ordinary Tower caller](../scaffolding/examples/shader_compute/tile/cpu_dispatch.tower)
+passes the imported function to a closed native module. Before binding either
+host operation, the linker checks each submission and the shader's sole
+straight-line path. Each invocation's native frame holds its locals across
+the barrier while the next lane runs. The group owns the 256-byte tile until
+all 64 calls have returned. There are zero dispatch heap allocations, worker
+threads or pending jobs. The original CPU word-grid module and the device
+shader are byte-identical to the starting revision.
+
+**Reproduction.** On Debian 12 Linux x86-64 with LLVM, LLD and Clang 19.1.7
+and the GNU sysroot, run both commands from the repository root.
+
+```bash
+bash scaffolding/examples/shader_compute/tile/check_cpu.sh
+bash scaffolding/examples/shader_compute/grid/check_cpu.sh
+```
+
+The [caller build](../scaffolding/examples/shader_compute/tile/README.md#run-the-imported-exchange-on-a-linux-x86-64-cpu)
+uses `towerc --jobs 1 --target x86_64-pc-linux-gnu --library --emit llvm`,
+`opt -S -passes=mem2reg`, `link_cpu_tile promoted.ll linked.ll` and Clang
+`-O2`. Host 4 verified the bootstrap manifest and driver
+`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`.
+The checksummed GNU hosted runtime IR is
+`cd37b628b99f99cefadf9407669144c60898eed20b1e417eeef8e2692c7c7a50`.
+The first standalone link lacked `tower_trap`; linking the hosted runtime
+with its entry localized uses the existing native application convention.
+The extracted Debian SDK needed the host dynamic loader in its sysroot.
+The executable depends on glibc. The LLVM dependency belongs to the build tool.
+
+| Git input at `9c574691` | Verified SHA-256 |
+| --- | --- |
+| tile/exchange.tower, originally `5c5d74c9` | `c309a7a03bbde5dd2da812c1c7cc54458f7ed54917adb6e944ecbcabb75ff2a8` |
+| tile/reference.tower | `b548d24ff12d1da6c0a686369eee697ab15772bce272b477e8fd12baa0f542d4` |
+| grid/packet.tower | `6e4f4c6c1c90b5f6e3fdb3f8966a60fdb11c34c4dd4dd10dc748a1f059f8b395` |
+
+The 3×2 dispatch covered six consecutive groups, 24 columns and 16 rows.
+`cmp` compared every byte with the independent oracle. Both accepted
+permutations had 384 distinct words and intact 256-byte and 12-byte guards.
+The checks preserved one lane's own value and a pointer to its neighbor
+across the barrier, exercised a second dispatch on complemented data, and
+verified the entire buffer following scalar-shape and short-span refusals.
+
+| CPU execution | Independent packet / observed full-packet SHA-256 |
+| --- | --- |
+| Stock XOR 32, restored, and recovered after rejection | `e071a58043997d6d6eb295cd11e0fe243f7b0bfdea50245d07a6841f274f1b17` |
+| Only the imported neighbor changed to XOR 1 | `f201f07d900ba7f1edbe77987e323befa8c846df1289139723b9888ccf39f3d3` |
+| Barrier-free scalar and tiled, stock | `9a044b55e8aa19e2d2f3eabc1100dcbff61734f00f12696b9636084bc9e9d9d5` |
+| Barrier-free scalar and tiled, edited multiplier | `4b38cfca3c7dd2f4950547e1fe296fbdabe84853b155a55fb8f91b92849b1649` |
+
+Stock matches the previously fenced Vulkan and queue-completed, mapped WebGPU
+receipts from the physical RTX 4060 Ti, NVIDIA 620.73.04. The adjacent edit
+matches the published Dawn Vulkan readback. This run compared against the
+published device digests and used the CPU oracle for the local byte comparisons.
+[Device capture review](#rendering-review-of-the-checked-88-workgroup-exchange)
+· [Editable release receipts](../distributions/workgroup_tile/README.md#replay-the-checks)
+
+Moving the barrier before the authored store kept both guards intact and
+changed 191 words, first mismatch at one-based byte 389. The compiled
+divergent shader was refused for control flow. The missing and three-barrier
+bodies were refused for barrier count. All three attempts returned nonzero
+and preserved the prior executable. Restoring the source reproduced the
+stock bytes. Touching either explicit object or the isolated hosted runtime
+IR independently caused one relink. The next Make invocation was clean in
+each case. The application object stayed clean on the runtime-only touch.
+Its SHA-256 at measurement and publication was
+`6181856f97910c70e1fdcc5c22234cf60d8fd21953a314608f3a71bb894a9850`.
+
+**Measurements.** Host 4, Intel Core i7-11700KF (8 cores, 16 threads),
+Linux 7.0.0-42-generic, 7.68-CPU quota. Both host timing locks were held,
+the three one-second preflight samples were 99%, 100%, 100% idle, and each
+process used CPU 2. Each arm ran 20,000 warm-up packets, then five
+alternating samples of one million 3×2 dispatches with one host thread.
+Every iteration reset its input and compared its full output with the same
+frozen oracle. The harness and kernel were separate objects. Reproduction
+scripts in the evidence archive use `taskset -c 2 ./ARM 1000000` and GNU
+time with `%e %U %S %M %x`.
+
+| Arm | Median wall / user / system seconds | Median peak process RSS, KiB |
+| --- | ---: | ---: |
+| Independent row permutation | 0.06 / 0.06 / 0.00 | 1,536 |
+| Imported shader with one barrier | 1.91 / 1.91 / 0.00 | 1,628 |
+
+The CPU disassembly retains the per-lane call through the shader pointer,
+saves the lane and destination across it, and loads the neighbor on return.
+The reference exchanges contiguous halves directly. These are host packet
+costs including initialization and checking. SIMD workgroup scheduling,
+multi-barrier suspension and intra-dispatch parallelism remain open.
+
+**Instrumentation.** The repository's Tower instrumenter applied ASan with
+leak detection and TSan to the submitted application, checks, link tool and
+hosted runtime IR. The exchange contained instrumented four-byte tile stores
+and loads on opposite sides of the native barrier. All four ASan invocations
+(stock, edited, checks, linker) exited 0. All four LLVM bounds-pass runs
+exited 0. That pass inserted 19 trap calls in the checks and four in the
+link tool, with none in the raw-pointer stock application. Tower source-level
+UBSan was unavailable. TSan completed all four runs with exit 0 after 15
+separate startup exits 139 at the container's denied
+`personality(ADDR_NO_RANDOMIZE)` call. A second executable used glibc
+pthreads and separate stack-owned packets with different input salts. Its
+two callers each ran 20,000 checked submissions. Both native and TSan
+stress exited 0, with 20 additional TSan startup exits 139. The raw archive
+retains the individual exits, instrumented IR, link maps and packet checks.
+
+At 04:31 UTC on December 3, Jenkins' Tower job API returned HTTP 401 and
+GitHub listed zero statuses and zero check runs for `f5a64e3e`. The live
+receipt identified `24a3dd979b82331b3aeaf78072abc56fb02a0c9b` with
+archive SHA-256 `8c40f1a8e8ede02d068b4b7498e198a8bb3f62049476674325346c60289cae05`.
+Matching Jenkins and hosted verification remain open on the normal release
+schedule. [Hosted receipt](https://tower-lang.org/kinmen-build.json)
