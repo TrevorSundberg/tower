@@ -266,6 +266,18 @@ fn opcode_test_filter(req: DriverRequest*, width: u32, path: u8*, renamed: bool,
         if at == 4 { execution_check(run.changes.length == 0 && run.repair.dispatched.length == 0, "identical filter input"); }
         if at > 0 && at < 4 { execution_check(run.changes.length == 1, "beginning, middle and end change one write"); }
     }
+    if !fast && !renamed {
+        var edits: u8*[6] = {"aZ!defghi", "AZ!defghi", "Aq!defghi", "!q?defghi", "aZ!defghi", "aZ!defghi"};
+        var rotated: u8*[6] = {"nM!qrstuv", "NM!qrstuv", "Nd!qrstuv", "!d?qrstuv", "nM!qrstuv", "nM!qrstuv"};
+        for (var at: usize = 0; at < sizeof(decltype(edits))/sizeof(u8*); at++) {
+            execution_check(graph_test_begin(&session, 9, convert(u32, at+7), edits[at]), "begin ROT13 character class edit");
+            graph_test_finish(&session);
+            var run = session.graph_temporal.accepted;
+            opcode_store_oracle(req, &session, source.data, width, edits[at]);
+            execution_check(execution_text(&run.output, rotated[at]), "character class selection and unchanged tail");
+            if at == 5 { execution_check(run.changes.length == 0 && run.repair.dispatched.length == 0, "identical mixed ROT13 input"); }
+        }
+    }
 }
 
 fn opcode_test_selection(req: DriverRequest*, width: u32, fast: bool): void {
@@ -905,8 +917,132 @@ fn opcode_test_branch_retirement(req: DriverRequest*, width: u32, fast: bool): v
     execution_check(clean.machine.done && !clean.machine.failed && execution_text(&clean.output, "B"), "ordinary oracle executes only the surviving write");
 }
 
+fn opcode_test_unseen_arm(req: DriverRequest*, width: u32): void {
+    var path: ByteBuffer = default; var source: ByteBuffer = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&source);
+    execution_check(driver_request_path(&path, "", req.root, "tests/whole_program_branch_arms_fixture.tower")
+        && driver_read_file(path.data, &source), "open checked conditional arms");
+    execution_fixture_input(req, "unseen_arms.tower");
+    var session: ExecutionSession = default; defer execution_session_close(&session);
+    execution_compile(&session, source.data, width, req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
+        && execution_session_opcode_enable(&session, request) && graph_test_begin(&session, 1, 1, "Bxy"), "record alternate arm");
+    graph_test_finish(&session);
+    var first = session.graph_temporal.accepted;
+    var count = first.history.rows.length;
+    var alternate = first.writes.data[0].occurrence;
+    var survivor = first.writes.data[1].occurrence;
+    var marker = first.writes.data[2].occurrence;
+    var guard = first.history.rows.data[alternate-1].control;
+    var limit = first.history.limit;
+    first.history.limit = count+2;
+    execution_check(graph_test_begin(&session, 1, 2, "Ayz"), "begin insufficient new arm capacity");
+    while !session.machine.done && !session.machine.failed { execution_session_graph_step(&session, 1); }
+    execution_check(session.machine.failed && execution_text(&session.error, "Temporal branch exceeds occurrence history limit")
+        && session.graph_temporal.candidate.history.rows.length == count+2 && !graph_accept(session.graph_temporal)
+        && execution_session_graph_cancel(&session) && first.history.rows.length == count, "reject a partially materialized new arm");
+    first.history.limit = limit;
+    execution_check(graph_test_begin(&session, 1, 3, "Ayz"), "prepare unseen checked arm");
+    while !session.machine.done && !session.machine.failed { execution_session_graph_step(&session, 1); }
+    if session.machine.failed { puts(session.error.data); }
+    execution_check(graph_prepare_result(session.graph_temporal) && session.graph_temporal.candidate.history.rows.length > count
+        && execution_session_graph_cancel(&session) && session.graph_temporal.accepted == first && first.history.rows.length == count
+        && execution_text(&first.output, "yy#"), "cancel unpublished arm and all its stores");
+    var inputs: u8*[8] = {"Ayz","Axy","Bxy","Axy","Bzz","Byz","Ayz","Ayz"};
+    var primary: usize = 0; var high: usize = 0;
+    for (var i: usize = 0; i < sizeof(decltype(inputs))/sizeof(u8*); i++) {
+        var input = inputs[i];
+        execution_check(graph_test_begin(&session, 1, convert(u32, i+4), input), "begin checked arm input");
+        graph_test_finish(&session);
+        var run = session.graph_temporal.accepted;
+        opcode_store_oracle(req, &session, source.data, width, input);
+        var cold: ExecutionSession = default; defer execution_session_close(&cold);
+        execution_compile(&cold, source.data, width, req.modules);
+        var oracle: TemporalOpcodeRequest = default;
+        execution_check(temporal_opcode_request(&cold.program, cold.program.root, 1, &oracle)
+            && execution_session_opcode_enable(&cold, oracle) && graph_test_begin(&cold, 1, 1, input), "cold opcode oracle");
+        graph_test_finish(&cold);
+        var recorded = cold.graph_temporal.accepted;
+        var cold_guard = recorded.history.rows.data[recorded.writes.data[0].occurrence-1].control;
+        var active = input[0] == 65;
+        var flipped = i == 0 || i == 2 || i == 3 || i == 4 || i == 6;
+        if i == 0 { primary = run.writes.data[0].occurrence; high = run.history.rows.length; }
+        execution_check(primary > count && high == run.history.rows.length && run.writes.length == 3
+            && run.writes.data[0].occurrence == (active ? primary : alternate) && run.writes.data[0].stream == (active ? 1 : 2)
+            && run.writes.data[1].occurrence == survivor && run.writes.data[2].occurrence == marker
+            && run.history.rows.data[survivor-1].previous_effect == run.writes.data[0].occurrence, "live write order and stable IDs");
+        var checked: usize = 0; var at: usize = 0; var dispatched: usize = 0;
+        for (var j: usize = 1; j <= run.history.rows.length; j++) {
+            var id = opcode_at(&run.history, j); var row = &run.history.rows.data[id-1];
+            if row.control != guard || row.dormant { continue; }
+            while at < recorded.history.rows.length && recorded.history.rows.data[at].control != cold_guard { at++; }
+            execution_check(at < recorded.history.rows.length, "selected arm has a fresh counterpart");
+            var same = &recorded.history.rows.data[at]; at++;
+            execution_check(row.kind == same.kind && row.value == same.value && sem_get(row.node).start == sem_get(same.node).start,
+                "selected opcode kind, source, order and value agree with cold instrumented execution");
+            checked++;
+        }
+        while at < recorded.history.rows.length { execution_check(recorded.history.rows.data[at].control != cold_guard, "complete checked arm"); at++; }
+        foreach (var id in &run.repair.dispatched) {
+            var row = &run.history.rows.data[id-1];
+            execution_check(!row.dormant && id != marker, "only executed path and zero independent marker dispatch");
+            if row.control == guard { dispatched++; }
+        }
+        if flipped { execution_check(checked != 0 && dispatched == checked && run.repair.created == checked && run.repair.retired != 0,
+            "every newly active guest actually dispatched once"); }
+        execution_check(run.repair.new_guest_slots == (i == 0 ? checked : 0) && (run.repair.arm_tasks != 0) == (i == 0),
+            "new checked work is counted separately from activation");
+        if i == 2 || i == 3 {
+            var removed = false; var added = false;
+            foreach (var &change in &run.changes) {
+                if change.before && !change.after { removed = change.previous.occurrence == (active ? alternate : primary)
+                    && change.previous.offset == 0 && change.previous.length == 1; }
+                if !change.before && change.after { added = run.writes.data[change.ordinal].occurrence == (active ? primary : alternate); }
+            }
+            execution_check(run.changes.length == 2 && removed && added, "identical final bytes retain both distinct effect changes");
+        }
+        if i == 7 { execution_check(run.repair.dispatched.length == 0 && run.changes.length == 0, "identical active arm"); }
+    }
+}
+
+fn opcode_test_nested_arm(req: DriverRequest*, width: u32): void {
+    var source = "import tower; import library.platform; var buf: u8[2]; platform_read(0, &buf[0], 2); if buf[0] == 65 { if buf[1] == 120 { platform_write(1, &buf[0], 1); } else { platform_write(2, &buf[1], 1); } } else { platform_write(1, &buf[1], 1); } var tail: u8 = 35; platform_write(2, &tail, 1);";
+    execution_fixture_input(req, "nested_arms.tower");
+    var session: ExecutionSession = default; defer execution_session_close(&session);
+    execution_compile(&session, source, width, req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
+        && execution_session_opcode_enable(&session, request), "request nested conditionals");
+    var inputs: u8*[8] = {"Bx","Ax","Ay","By","Bx","Ax","Ay","Ay"};
+    var outputs: u8*[8] = {"x#","A#","y#","y#","x#","A#","y#","y#"};
+    var marker: usize = 0;
+    for (var i: usize = 0; i < sizeof(decltype(inputs))/sizeof(u8*); i++) {
+        execution_check(graph_test_begin(&session, 1, convert(u32, i+1), inputs[i]), "begin nested conditional");
+        graph_test_finish(&session);
+        var run = session.graph_temporal.accepted;
+        opcode_store_oracle(req, &session, source, width, inputs[i]);
+        if i == 0 { marker = run.writes.data[1].occurrence; }
+        execution_check(run.writes.length == 2 && run.writes.data[1].occurrence == marker && execution_text(&run.output, outputs[i])
+            && run.writes.data[0].stream == (i == 2 || i == 6 || i == 7 ? 2 : 1), "selected nested write, stream and survivor");
+        foreach (var &row in &run.history.rows) {
+            if row.control != 0 && !row.dormant {
+                var guard = &run.history.rows.data[row.control-1];
+                execution_check(!guard.dormant && row.taken_arm == (guard.value != 0), "active child belongs to selected live guard");
+            }
+        }
+        if i != 0 {
+            execution_check((run.repair.new_guest_slots != 0) == (i == 1 || i == 2), "lower nested arms only on first visit");
+            foreach (var id in &run.repair.dispatched) { execution_check(!run.history.rows.data[id-1].dormant && id != marker, "no retired child or marker dispatch"); }
+        }
+        if i == 7 { execution_check(run.repair.dispatched.length == 0 && run.changes.length == 0, "identical nested input"); }
+    }
+}
+
 fn temporal_opcode_graph_tests(request: DriverRequest*): void {
     for (var width: u32 = 4; width <= 8; width += 4) {
+        opcode_test_nested_arm(request, width);
+        opcode_test_unseen_arm(request, width);
         opcode_test_new_copy_lanes(request, width);
         opcode_test_copy_extent(request, width);
         opcode_test_branch_store(request, width);

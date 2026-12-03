@@ -6,6 +6,7 @@ import ..host.driver_support;
 import ..compiler.execution_session;
 import ..compiler.execution_graph_temporal;
 import ..compiler.temporal_opcode_repair;
+import ..compiler.temporal_opcodes;
 import ..library.bytes_interface;
 import ..library.temporal_source_diff;
 import ..library.testing;
@@ -84,17 +85,26 @@ fn check_scan(root: u8*, program: u8*, fixture: u8*, original: u8*, change: u8,
         assert(execution_text(&session.error, "Temporal repair requires a new control path"),
             "Unexpected reason for refusing the NUL edit");
         var repair = &session.graph_temporal.candidate.repair;
-        var history = &accepted.history;
+        var history = graph_opcode_history(session.graph_temporal, session.graph_temporal.candidate);
         var id = repair.cursor;
         assert(id > 0 && id <= history.rows.length);
         var guard = &history.rows.data[id - 1];
         assert(guard.kind == TemporalOpcode.Guard && guard.count == 1);
         var producer = history.edges.data[guard.first].operand.producer;
         var proposed = opcode_read_operand(history, repair, guard.first);
-        assert(producer > 0 && producer < id && (guard.value != 0) != (proposed != 0));
-        printf("refused_guard=%zu producer=%zu before=%zu proposed=%zu file_byte=%zu entry=%zu\n",
-            id, producer, convert(usize, guard.value), convert(usize, proposed),
-            bits(usize, match_at) - bits(usize, file.data) + operand_offset, convert(usize, entry));
+        assert(producer > 0 && opcode_position(history, producer) < opcode_position(history, id));
+        if id > accepted.history.rows.length {
+            assert(guard.dormant && guard.control > 0 && guard.control <= accepted.history.rows.length
+                && !opcode_dormant(guard, repair, id), "Refused first visit belongs to the selected parent");
+            printf("refused_new_guard=%zu producer=%zu active_parent=%zu proposed=%zu file_byte=%zu entry=%zu\n",
+                id, producer, guard.control, convert(usize, proposed),
+                bits(usize, match_at) - bits(usize, file.data) + operand_offset, convert(usize, entry));
+        } else {
+            assert((guard.value != 0) != (proposed != 0));
+            printf("refused_guard=%zu producer=%zu before=%zu proposed=%zu file_byte=%zu entry=%zu\n",
+                id, producer, convert(usize, guard.value), convert(usize, proposed),
+                bits(usize, match_at) - bits(usize, file.data) + operand_offset, convert(usize, entry));
+        }
         assert(execution_session_graph_cancel(session) && session.graph_temporal.accepted == accepted);
     } else {
         var changed = session.graph_temporal.candidate;

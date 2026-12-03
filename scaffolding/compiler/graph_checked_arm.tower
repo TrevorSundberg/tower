@@ -1,0 +1,207 @@
+import tower;
+import foundation_types;
+import foundation_tags;
+import interpreter_types;
+import temporal_opcode_types;
+import temporal_opcodes;
+import temporal_opcode_repair;
+import temporal_opcode_memory;
+import .library.work_vector;
+import .library.work_vector_types;
+import .library.vector;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn semantic_size(type: FoundationType*): usize;
+extern fn semantic_alignment(type: FoundationType*): usize;
+extern fn memcmp(a: u8*, b: u8*, length: usize): i32;
+
+fn graph_platform_type(type: FoundationType*, scalar: u32, pointers: u32): bool {
+    return type.scalar == scalar && type.pointers == pointers && type.denied_arithmetic == 0;
+}
+
+fn graph_platform_signature(function: FoundationNode*, count: usize): bool {
+    return count == 3 && function.parameters.length == 3
+        && graph_platform_type(&function.type, SI64, 0)
+        && graph_platform_type(&sem_get(function.parameters.data[0]).type, SU32, 0)
+        && graph_platform_type(&sem_get(function.parameters.data[1]).type, SU8, 1)
+        && graph_platform_type(&sem_get(function.parameters.data[2]).type, SUSize, 0);
+}
+
+fn graph_arm_writable(function: FoundationNode*): bool {
+    return function.external && function.name.length == 14 && memcmp(function.name.data, "platform_write", 14) == 0
+        && graph_platform_signature(function, 3);
+}
+
+enum GraphArmPhase: u32 { ArmVisitStatement, ArmVisitValue, ArmVisitAddress, ArmFinishValue, ArmFinishAddress, ArmFinishStatement }
+struct GraphArmTask { node: void*; phase: GraphArmPhase; }
+struct GraphArmValue { node: void*; address: bool; id: usize; }
+struct GraphArmBuilder {
+    h: TemporalOpcodeHistory*; r: TemporalOpcodeRepair*; guard: usize; taken: bool;
+    base: usize; bound: usize; parent: usize; original: usize;
+    tasks: work_vector(GraphArmTask); values: work_vector(GraphArmValue); error: u8*;
+}
+
+fn graph_arm_task(b: GraphArmBuilder*, node: void*, phase: GraphArmPhase): void {
+    if node != null && !work_vector_push(&b.tasks, b.h.budget, init(GraphArmTask){node: node, phase: phase}) {
+        b.error = "Cannot allocate checked branch work";
+    }
+}
+fn graph_arm_lookup(b: GraphArmBuilder*, node: void*, address: bool): usize {
+    foreach (var &value in &b.values) { if value.node == node && value.address == address { return value.id; } }
+    return 0;
+}
+
+// These are checked instruction recipes. Values and memory dependencies are
+// resolved by the normal opcode dispatcher after the new schedule is staged.
+fn graph_arm_row(b: GraphArmBuilder*, node: void*, kind: TemporalOpcode, value: u64, a: usize, c: usize): usize {
+    var h = b.h;
+    if h.rows.length >= h.limit { b.error = "Temporal branch exceeds occurrence history limit"; return 0; }
+    if !work_vector_push(&h.rows, h.budget, init(TemporalOccurrence){node: node, kind: kind, value: value,
+        control: b.guard, taken_arm: b.taken, dormant: true, extent: b.bound, invocation: b.parent, first: h.edges.length, ..default})
+        || !work_vector_push(&h.appended_versions, h.budget, convert(usize, 0))
+        || !work_vector_push(&b.r.values, h.budget, value) || !work_vector_push(&b.r.dirty, h.budget, convert(u8, 0)) {
+        b.error = "Cannot allocate checked branch occurrence"; return 0;
+    }
+    var id = h.rows.length;
+    if a != 0 { opcode_arg(h, id, a); }
+    if c != 0 { opcode_arg(h, id, c); }
+    if h.failed { b.error = "Cannot record checked branch operands"; return 0; }
+    return id;
+}
+
+fn graph_arm_operands(b: GraphArmBuilder*, node: void*, n: FoundationNode*, address: bool): void {
+    if address {
+        if n.kind == KLoad { graph_arm_task(b, n.value, GraphArmPhase.ArmVisitValue); }
+        if n.kind == KField || n.kind == KIndex {
+            if n.kind == KIndex { graph_arm_task(b, n.right, GraphArmPhase.ArmVisitValue); }
+            graph_arm_task(b, n.left, n.indirect ? GraphArmPhase.ArmVisitValue : GraphArmPhase.ArmVisitAddress);
+        }
+        return;
+    }
+    if n.kind == KCall {
+        if n.value != null || n.binding == null || !graph_arm_writable(sem_get(n.binding)) || n.items.length != 3 {
+            b.error = "Temporal repair requires a new control path"; return;
+        }
+        var i = n.items.length;
+        while i != 0 { i--; graph_arm_task(b, n.items.data[i], GraphArmPhase.ArmVisitValue); }
+        return;
+    }
+    if n.kind == KBinary { graph_arm_task(b, n.right, GraphArmPhase.ArmVisitValue); graph_arm_task(b, n.left, GraphArmPhase.ArmVisitValue); }
+    if n.kind == KAddress || n.kind == KBits || n.kind == KConvert || n.kind == KLoad {
+        graph_arm_task(b, n.value, n.kind == KAddress ? GraphArmPhase.ArmVisitAddress : GraphArmPhase.ArmVisitValue);
+    }
+    if n.kind == KField || n.kind == KIndex || (n.kind == KOperand && !n.constant) { graph_arm_task(b, node, GraphArmPhase.ArmVisitAddress); }
+}
+
+fn graph_arm_value(b: GraphArmBuilder*, node: void*, n: FoundationNode*, address: bool): usize {
+    if address {
+        var a: usize = 0; var index: usize = 0; var base: u64 = 0;
+        if n.kind == KField || n.kind == KIndex {
+            a = graph_arm_lookup(b, n.left, !n.indirect);
+            if n.kind == KIndex { index = graph_arm_lookup(b, n.right, false); }
+        } else {
+            if n.kind == KLoad { a = graph_arm_lookup(b, n.value, false); }
+            else {
+                if n.kind != KOperand && n.kind != KDeclare { b.error = "Temporal repair requires a new control path"; return 0; }
+                var binding = n.binding == null ? n : sem_get(n.binding);
+                base = convert(u64, (binding.global ? InterpreterRootBase : b.base)+binding.byte_offset);
+            }
+        }
+        return graph_arm_row(b, node, TemporalOpcode.Address, base, a, index);
+    }
+    if n.kind == KCall {
+        var call = graph_arm_row(b, node, TemporalOpcode.Fixed, 0, 0, 0);
+        if call == 0 { return 0; }
+        var ordinal: usize = 1;
+        for (var i: usize = 0; i < call-1; i++) {
+            var earlier = &b.h.rows.data[i];
+            if earlier.called != null && earlier.node == node && earlier.invocation == b.parent
+                && (i >= b.original || (!opcode_dormant(earlier, b.r, i+1) && opcode_position(b.h, i+1) < opcode_position(b.h, b.guard))) { ordinal++; }
+        }
+        b.h.rows.data[call-1].called = n.binding; b.h.rows.data[call-1].detail = ordinal;
+        var id = graph_arm_row(b, node, TemporalOpcode.Write, 0, 0, 0);
+        if id != 0 {
+            b.h.rows.data[id-1].invocation = call;
+            foreach (var arg in &n.items) { opcode_arg(b.h, id, graph_arm_lookup(b, arg, false)); }
+        }
+        return id;
+    }
+    var kind = opcode_value_kind(n);
+    var a: usize = 0; var right: usize = 0; var value: u64 = 0;
+    if kind == TemporalOpcode.Load { a = n.kind == KLoad ? graph_arm_lookup(b, n.value, false) : graph_arm_lookup(b, node, true); }
+    if kind == TemporalOpcode.Binary { a = graph_arm_lookup(b, n.left, false); right = graph_arm_lookup(b, n.right, false); }
+    if kind == TemporalOpcode.Convert || kind == TemporalOpcode.Forward { a = graph_arm_lookup(b, n.value, n.kind == KAddress); }
+    if kind == TemporalOpcode.Constant {
+        if n.kind != KSizeOf && n.kind != KAlignOf && (n.kind != KOperand || !n.constant) {
+            b.error = "Temporal repair requires a new control path"; return 0;
+        }
+        value = n.bits;
+        if n.kind == KSizeOf { value = convert(u64, semantic_size(&n.element)); }
+        if n.kind == KAlignOf { value = convert(u64, semantic_alignment(&n.element)); }
+    }
+    if kind == TemporalOpcode.Fixed { b.error = "Temporal repair requires a new control path"; return 0; }
+    var id = graph_arm_row(b, node, kind, value, a, right);
+    if kind == TemporalOpcode.Load && id != 0 {
+        var width = semantic_size(&n.type);
+        if width != 1 && width != 2 && width != 4 && width != 8 { b.error = "Unsupported temporal scalar load width"; return 0; }
+        for (var i: usize = 0; i < width; i++) { opcode_arg(b.h, id, 1); }
+    }
+    return id;
+}
+
+fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
+    defer work_vector_dispose(&b.tasks); defer work_vector_dispose(&b.values);
+    graph_arm_task(b, block, GraphArmPhase.ArmVisitStatement);
+    while b.error == null && !b.h.failed && b.tasks.length != 0 {
+        b.r.arm_tasks++;
+        var task = b.tasks.data[b.tasks.length-1]; b.tasks.length--;
+        var n = sem_get(task.node);
+        var target = n.kind == KDeclare ? task.node : n.target;
+        if task.phase == GraphArmPhase.ArmVisitStatement {
+            b.values.length = 0;
+            if n.kind == KBlock {
+                var i = n.items.length;
+                while i != 0 { i--; graph_arm_task(b, n.items.data[i], GraphArmPhase.ArmVisitStatement); }
+                continue;
+            }
+            if n.kind == KCall { graph_arm_task(b, task.node, GraphArmPhase.ArmVisitValue); continue; }
+            if n.kind == KDeclare && n.value == null { continue; }
+            if n.kind != KDeclare && n.kind != KAssign && n.kind != KPrint && n.kind != KIf { return "Temporal repair requires a new control path"; }
+            graph_arm_task(b, task.node, GraphArmPhase.ArmFinishStatement);
+            graph_arm_task(b, n.value, GraphArmPhase.ArmVisitValue);
+            if n.kind == KDeclare || n.kind == KAssign { graph_arm_task(b, target, GraphArmPhase.ArmVisitAddress); }
+            continue;
+        }
+        if task.phase == GraphArmPhase.ArmFinishStatement {
+            var value = graph_arm_lookup(b, n.value, false);
+            if n.kind == KPrint { graph_arm_row(b, task.node, TemporalOpcode.Print, 0, value, 0); continue; }
+            if n.kind == KIf {
+                var guard = graph_arm_row(b, task.node, TemporalOpcode.Guard, 0, value, 0);
+                if guard != 0 { b.h.rows.data[guard-1].address = b.base; }
+                continue;
+            }
+            var id = graph_arm_row(b, task.node, TemporalOpcode.Store, 0, graph_arm_lookup(b, target, true), value);
+            if id == 0 { continue; }
+            var width = semantic_size(&sem_get(target).type);
+            if width != 1 && width != 2 && width != 4 && width != 8 { return "Unsupported temporal scalar store width"; }
+            if !opcode_moved_open(b.h, &b.r.moved) { return "Cannot stage conditional store versions"; }
+            b.h.appended_versions.data[b.h.appended_versions.length-1] = b.r.moved.versions.length+1;
+            for (var i: usize = 0; i < width; i++) {
+                if !work_vector_push(&b.r.moved.versions, b.h.budget, init(TemporalVersionLink){
+                    source: init(TemporalOperand){producer: id, lane: convert(u32, i)}, previous: 0}) { return "Cannot stage conditional store versions"; }
+            }
+            continue;
+        }
+        var address = task.phase == GraphArmPhase.ArmVisitAddress || task.phase == GraphArmPhase.ArmFinishAddress;
+        if task.phase == GraphArmPhase.ArmVisitAddress || task.phase == GraphArmPhase.ArmVisitValue {
+            if graph_arm_lookup(b, task.node, address) != 0 { continue; }
+            graph_arm_task(b, task.node, address ? GraphArmPhase.ArmFinishAddress : GraphArmPhase.ArmFinishValue);
+            graph_arm_operands(b, task.node, n, address); continue;
+        }
+        var id = graph_arm_value(b, task.node, n, address);
+        if id != 0 && !work_vector_push(&b.values, b.h.budget, init(GraphArmValue){node: task.node, address: address, id: id}) {
+            return "Cannot retain checked branch operand";
+        }
+    }
+    return b.h.failed ? "Cannot record checked branch operands" : b.error;
+}

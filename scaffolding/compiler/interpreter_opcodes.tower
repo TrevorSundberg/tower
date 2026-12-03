@@ -35,23 +35,19 @@ fn im_record_address(m: IMState*, node: void*, n: FoundationNode*, value: u64): 
 
 fn im_record_value(m: IMState*, node: void*, n: FoundationNode*, value: u64): void {
     var h = m.opcodes;
-    var kind = TemporalOpcode.Constant;
+    var kind = opcode_value_kind(n);
     var a: usize = 0;
     var b: usize = 0;
     if n.kind == KBinary {
-        kind = TemporalOpcode.Binary;
         a = im_producer(m, n.left, false); b = im_producer(m, n.right, false);
     }
     if n.kind == KConvert || n.kind == KBits || n.kind == KAddress {
-        kind = n.kind == KConvert ? TemporalOpcode.Convert : TemporalOpcode.Forward;
         a = im_producer(m, n.value, n.kind == KAddress);
     }
     if n.kind == KLoad || n.kind == KField || n.kind == KIndex || (n.kind == KOperand && !n.constant) {
-        kind = TemporalOpcode.Load;
         a = n.kind == KLoad ? im_producer(m, n.value, false) : im_producer(m, node, true);
     }
     if n.kind == KAllocate || n.kind == KReallocate {
-        kind = TemporalOpcode.Fixed;
         a = im_producer(m, n.right, false);
         if n.left != null { b = im_producer(m, n.left, false); }
     }
@@ -94,7 +90,13 @@ fn im_record_statement(m: IMState*, node: void*, n: FoundationNode*): void {
         var bits_value = h.rows.data[value-1].value;
         var kind = n.kind == KIf ? TemporalOpcode.Guard : (n.kind == KPrint ? TemporalOpcode.Print : TemporalOpcode.Forward);
         h.last_result = opcode_row(h, kind, node, bits_value, 0);
-        if kind == TemporalOpcode.Guard && !h.failed { h.rows.data[h.last_result-1].detail = bits_value == 0 ? 0 : 1; }
+        if kind == TemporalOpcode.Guard && !h.failed {
+            var guard = &h.rows.data[h.last_result-1];
+            guard.detail = bits_value == 0 ? 0 : 1;
+            guard.known_arms = bits_value == 0 ? 1 : 2;
+            guard.address = im_base(m);
+            guard.extent = m.memory.length;
+        }
         opcode_arg(h, h.last_result, value);
     }
     if n.kind == KCopy || n.kind == KFill {

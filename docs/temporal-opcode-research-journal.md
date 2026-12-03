@@ -207102,6 +207102,104 @@ its independent range boundary. This supplies insertion for new copy byte
 producers. Dispatching a previously unseen nonempty checked branch still
 requires a way to materialize its instructions.
 
+### First visits to checked Graph conditional arms
+
+Host 4, assignment `b9380abd-1ea7-4daa-b721-963c8d1852ef`, starting from
+`87824731c5e9a70b19a33cb571ad4bf71d2748b4`. Graph now lowers an unseen
+selected arm from the guard's checked Foundation entity. The guard retains
+its guest frame base, memory bound and observed alternatives. A private
+task stack emits ordinary opcode recipes with inputs in evaluation order.
+The normal dispatcher reads their current operands and establishes memory
+versions as each guest occurrence runs. The candidate owns its expanded
+index and staged stores. On cancellation it releases both. Repeated
+visits reuse the slots. An inner guard first requests its selected arm
+when it enters the live path. Retirement of the enclosing guard removes
+the active descendants and their effects without dispatching them.
+
+`tower-execution-tests RESOURCE_ROOT temporal-opcodes` checks both guest
+widths against ordinary fresh output, result and every guest byte.
+`whole_program_branch_arms_fixture.tower` also compares the selected arm's
+sequence of opcode kinds, source positions and values to an independently
+recorded cold Graph execution. The separate nested test retires an outer
+arm, edits the dormant inner condition and returns to each alternative.
+The ordinary ROT13 fixture changes case and punctuation at fixed length.
+Changes that need a new loop iteration, frame, early return, read operation
+or allocation lifetime can still be refused. The compiler UTF-8 scanner's
+NUL edit reached a new nested guard 6522 with producer 6521 under guard
+6076. Its early return was refused. The initial integration check assumed
+the rejecting guard belonged to the accepted 6509-row history. The scanner
+now queries the candidate index and retains its prior accepted output.
+A separate native test denies history growth after two new slots, then
+cancels, retries and checks the original rows and output.
+
+The public host runs `openGraphInput(handle,17,{opcodes:true})`. Its
+production default also requests opcodes after the checkbox migration.
+`inspectCandidate` reads the prepared rows, edges and dispatched IDs.
+Reading through `inspect` with a displayed ticket can also read a pending
+result. The following `begin` acknowledges the displayed ticket. The host
+test verifies the earlier accepted rows and edges after that transition.
+At both guest widths, cold input `Bxy` writes `yy#`. On `Ayz`, guard 45
+selects new slots 103–136. Graph dispatches 42 guest occurrences, reuses
+56, retires 28 and visits 67 checked lowering tasks. It inspects 2773
+rows and 742 consumer edges. At eight guest pointer bytes the candidate
+stages a 23116-byte dependency index and publication changes 15 guest
+memory bytes. Canceling that candidate and repeating the displayed
+`Bxy` dispatches zero. On a later `Axy` to `Bxy` transition, both outputs
+are `yy#`. The old stdout write 135 at [0,1) disappears and stderr write
+72 appears. The next write 84 and marker 99 survive. The following undo
+reactivates 34 slots with zero checked lowering tasks. The repeated
+`Ayz` input executes zero guest opcodes and produces zero marks.
+
+The initial portable build used the checked-in Linux x64 bootstrap
+`fd5d62e608a20b2ac3dc9980312bbe87d21e8c597eabba2ab96b943b2fae298c`,
+WASI SDK 34 Preview 1, CMake Release with `TOWER_BROWSER=ON`, serial
+execution and LLVM disabled. Production reactor SHA-256 was
+`4090ac6834c419f813b0ca19f48042d3ced1d895f0122cc025bc51d25b01f28c`.
+The IDE-test build was
+`0a4333d92745626ac2dfb23a40aed903f7da497651b08e69462ad397bf5501de`.
+The portable IDE suite, Node host transport and Chromium worker checks
+passed. Serial native exercises passed with ASan and TSan. The first
+TSan launch failed in its runtime's personality setup before the tests
+started. A second launch completed. The project has no source-level
+Tower UBSan pass here. Guest worker overlap was zero. The earliest
+bootstrap compile diagnosed a capture in an unrelated imported file.
+Isolating the new phase enum identified colliding unqualified member
+names. Distinct phase names resolved it.
+
+**Correction to the two preceding copy timing comparisons.** Their
+checkpoint-labeled host invocations after `73a9f8c3b` actually returned
+opcode receipts. The earlier checkpoint latency and memory conclusions
+for the single and double copy fixtures are withdrawn. Fixed-range
+before/after samples used opcodes intentionally. The parser fail-control
+called the version-1 export directly. The replacement measurements use
+`tw_exec_graph_temporal_enable` for version 1 and
+`tw_exec_graph_opcode_enable` for version 2, assert the version for
+every edit and compare its output to a fresh ordinary execution.
+Both timed paths include input transfer, sliced stepping, preview,
+source trace retrieval and acknowledgment. The pinned reactors for
+heap, extent and double copy are the published builds recorded above.
+
+On the i7-11700KF, logical CPU 8, two serial processes per backend/fixture
+ran 111 revisions each. After 11 warm-ups per process, the median edit
+wall/CPU milliseconds were:
+
+| Fixture | Changed-input samples per mode | Version 1 | Version 2 |
+| --- | ---: | ---: | ---: |
+| Heap and retiring write | 132 | 1.722/1.723 | 0.066/0.066 |
+| Single overlapping copy | 182 | 1.582/1.582 | 0.061/0.062 |
+| Two expanding copies | 182 | 1.539/1.540 | 0.063/0.064 |
+| Alternative checked arms | 182 | 1.529/1.529 | 0.082/0.082 |
+
+For the checked-arm fixture, 18 identical edits per mode took median
+0.021/0.022 ms on both versions (rounded). The two initial recordings
+per mode took 3.643/3.643 and 2.855/2.855 ms respectively. Peak Node
+process RSS was 156476–156696 KiB for version 1 and 155524–162828 KiB
+for version 2. The common fixed-copy host test changed from 0.041/0.041
+to 0.043/0.043 ms across 132 edits. Native and WASI Graph results at
+two guest widths do not qualify the Fast or LLVM implementations of
+first-visit control. Raw time, CPU, per-edit counts, history and
+ordinary-execution samples are in the assignment archive under `unseen/`.
+
 ### Inspecting a Graph candidate before display acknowledgment
 
 Host 4, assignment `b9380abd-1ea7-4daa-b721-963c8d1852ef`. The checkbox

@@ -4,6 +4,7 @@ import foundation_tags;
 import interpreter_types;
 import temporal_opcode_types;
 import temporal_opcode_memory;
+import graph_checked_arm;
 import temporal_opcodes;
 import temporal_opcode_repair;
 import interpreter_text;
@@ -195,18 +196,6 @@ fn graph_print(machine: IMState*, data: u8*, length: usize): void {
     graph_write(graph, 1, data, length, locations.data[locations.length - 1]);
 }
 
-fn graph_platform_type(type: FoundationType*, scalar: u32, pointers: u32): bool {
-    return type.scalar == scalar && type.pointers == pointers && type.denied_arithmetic == 0;
-}
-
-fn graph_platform_signature(function: FoundationNode*, count: usize): bool {
-    return count == 3 && function.parameters.length == 3
-        && graph_platform_type(&function.type, SI64, 0)
-        && graph_platform_type(&sem_get(function.parameters.data[0]).type, SU32, 0)
-        && graph_platform_type(&sem_get(function.parameters.data[1]).type, SU8, 1)
-        && graph_platform_type(&sem_get(function.parameters.data[2]).type, SUSize, 0);
-}
-
 fn graph_call_edges(machine: IMState*, id: usize, site: void*, count: usize): void {
     var arguments = machine.graph.arguments;
     for (var i: usize = 0; i < count; i++) {
@@ -389,8 +378,9 @@ fn graph_prepare_result(graph: ExecutionGraphTemporal*): bool {
         if before && after && graph.request.entry != null {
             var old = prior.writes.data[earlier].occurrence;
             var current = run.writes.data[later].occurrence;
-            before = old <= current;
-            after = current <= old;
+            var h = graph_opcode_history(graph, run);
+            before = opcode_position(h, old) <= opcode_position(h, current);
+            after = opcode_position(h, current) <= opcode_position(h, old);
         }
         var change = init(GraphWriteChange) { ordinal: after ? later : earlier, before: before, after: after, ..default };
         if before { change.previous = prior.writes.data[earlier]; earlier++; }
@@ -500,6 +490,53 @@ fn graph_copy_index(from: TemporalOpcodeHistory*, to: TemporalOpcodeHistory*): b
         && im_copy_vector(&to.appended_versions, &from.appended_versions, from.appended_versions.length, b);
 }
 
+fn graph_place_rows(h: TemporalOpcodeHistory*, old: usize, at: usize, add: usize): bool {
+    if add == 0 { return true; }
+    if !work_vector_reserve(&h.order, h.budget, old+add) || !work_vector_reserve(&h.positions, h.budget, old+add) { return false; }
+    if h.order.length == 0 {
+        for (var i: usize = 0; i < old; i++) { h.order.data[i] = i+1; h.positions.data[i] = i+1; }
+    }
+    if at < old { copy(h.order.data+at+add, h.order.data+at, (old-at)*sizeof(usize)); }
+    for (var i: usize = 0; i < add; i++) { h.order.data[at+i] = old+i+1; }
+    h.order.length = old+add; h.positions.length = old+add;
+    for (var i = at; i < h.order.length; i++) { h.positions.data[h.order.data[i]-1] = i+1; }
+    return true;
+}
+
+fn graph_extend_arm(graph: ExecutionGraphTemporal*, id: usize): u8* {
+    var run = graph.candidate;
+    var h = graph_opcode_history(graph, run);
+    var guard = h.rows.data[id-1];
+    if h.instructions.length != 0 || guard.node == null || sem_get(guard.node).kind != KIf { return null; }
+    var taken = opcode_read_operand(h, &run.repair, guard.first) != 0;
+    var bit: u8 = taken ? 2 : 1;
+    if (guard.known_arms & bit) != 0 { return null; }
+    var checked = sem_get(guard.node);
+    var block = taken ? checked.body : checked.otherwise;
+    if block == null || (sem_get(block).kind == KBlock && sem_get(block).items.length == 0) { return null; }
+    if h != &run.history {
+        if !graph_copy_index(h, &run.history) { return "Cannot stage expanded temporal index"; }
+        h = &run.history;
+    }
+    var builder = init(GraphArmBuilder){h: h, r: &run.repair, guard: id, taken: taken, base: guard.address,
+        bound: guard.extent, parent: guard.invocation, original: h.rows.length, ..default};
+    var problem = graph_arm_compile(&builder, block);
+    if problem != null { return problem; }
+    if !graph_place_rows(h, builder.original, opcode_position(h, id), h.rows.length-builder.original) {
+        return "Cannot stage expanded branch schedule";
+    }
+    run.repair.new_guest_slots += h.rows.length-builder.original;
+    h.rows.data[id-1].known_arms |= bit;
+    run.effect_rows.length = 0;
+    for (var i: usize = 1; i <= h.rows.length; i++) {
+        var row = opcode_at(h, i);
+        var kind = h.rows.data[row-1].kind;
+        if (kind == TemporalOpcode.Write || kind == TemporalOpcode.Print)
+            && !work_vector_push(&run.effect_rows, h.budget, row) { return "Cannot stage conditional effect order"; }
+    }
+    return null;
+}
+
 // Place new stable IDs between the last recorded copy lane and its successor.
 // The candidate owns the expanded dependency index. No guest memory is copied.
 fn graph_extend_copy(graph: ExecutionGraphTemporal*, id: usize): u8* {
@@ -526,17 +563,8 @@ fn graph_extend_copy(graph: ExecutionGraphTemporal*, id: usize): u8* {
         if !graph_copy_index(h, &run.history) { return "Cannot stage expanded temporal index"; }
         h = &run.history;
     }
-    if !opcode_moved_open(h, &r.moved) || !work_vector_reserve(&h.order, h.budget, end+add)
-        || !work_vector_reserve(&h.positions, h.budget, end+add) || !work_vector_reserve(&r.dirty, h.budget, end+add)
+    if !opcode_moved_open(h, &r.moved) || !graph_place_rows(h, end, pos+existing, add) || !work_vector_reserve(&r.dirty, h.budget, end+add)
         || !work_vector_reserve(&r.values, h.budget, end+add) { return "Cannot stage expanded copy schedule"; }
-    if h.order.length == 0 {
-        for (var i: usize = 0; i < end; i++) { h.order.data[i] = i+1; h.positions.data[i] = i+1; }
-    }
-    var at = pos+existing;
-    if at < end { copy(h.order.data+at+add, h.order.data+at, (end-at)*sizeof(usize)); }
-    for (var i: usize = 0; i < add; i++) { h.order.data[at+i] = end+i+1; }
-    h.order.length = end+add; h.positions.length = end+add;
-    for (var i = at; i < h.order.length; i++) { h.positions.data[h.order.data[i]-1] = i+1; }
     r.dirty.length = end+add; r.values.length = end+add;
     for (var i: usize = 0; i < add; i++) {
         var lane = end+i+1;
@@ -549,6 +577,7 @@ fn graph_extend_copy(graph: ExecutionGraphTemporal*, id: usize): u8* {
         if h.failed { return "Cannot allocate temporal copy operand"; }
         r.dirty.data[lane-1] = 0; r.values.data[lane-1] = 0;
     }
+    r.new_byte_slots += add;
     return null;
 }
 
@@ -574,7 +603,8 @@ fn graph_opcode_finish(graph: ExecutionGraphTemporal*): void {
     if !opcode_sort_selections(h, r) { graph_stop(graph, "Cannot order staged operand selections", 0); return; }
     var at: usize = 0;
     var selected: usize = 0;
-    foreach (var id in &prior.effect_rows) {
+    var effects = run.effect_rows.length != 0 ? &run.effect_rows : &prior.effect_rows;
+    foreach (var id in effects) {
         var row = &h.rows.data[id-1];
         var previous: GraphWrite* = null;
         if at < prior.writes.length && prior.writes.data[at].occurrence == id { previous = &prior.writes.data[at]; at++; }
@@ -582,6 +612,14 @@ fn graph_opcode_finish(graph: ExecutionGraphTemporal*): void {
         var old: u8* = null;
         var size: usize = 0;
         var stream: u32 = 1;
+        if selected != 0 && r.selections.data[selected-1].row >= id {
+            var lo: usize = 0; var hi = selected;
+            while lo < hi {
+                var middle = lo+(hi-lo)/2;
+                if r.selections.data[middle].row < id { lo = middle+1; } else { hi = middle; }
+            }
+            selected = lo;
+        }
         while selected < r.selections.length && r.selections.data[selected].row < id { selected++; }
         var chosen = selected < r.selections.length && r.selections.data[selected].row == id;
         if row.kind == TemporalOpcode.Write {
@@ -621,12 +659,13 @@ fn graph_opcode_finish(graph: ExecutionGraphTemporal*): void {
         r.previous_effects.length = h.rows.length;
         var effect: usize = 0;
         for (var i: usize = 0; i < h.rows.length; i++) {
-            var row = &h.rows.data[i];
+            var id = opcode_at(h, i+1);
+            var row = &h.rows.data[id-1];
             r.inspected++;
-            var ordered = !opcode_dormant(row, r, i+1)
+            var ordered = !opcode_dormant(row, r, id)
                 && (row.kind == TemporalOpcode.Write || row.kind == TemporalOpcode.Print || row.kind == TemporalOpcode.ReadCount);
-            r.previous_effects.data[i] = ordered ? effect : 0;
-            if ordered { effect = i+1; }
+            r.previous_effects.data[id-1] = ordered ? effect : 0;
+            if ordered { effect = id; }
         }
     }
     run.result = r.values.data[opcode_at(h, h.rows.length)-1];
@@ -655,10 +694,16 @@ fn graph_opcode_step(graph: ExecutionGraphTemporal*, budget: usize): void {
                 if error != null { graph_stop(graph, error, sem_get(graph_opcode_history(graph, run).rows.data[i].node).start); return; }
                 h = graph_opcode_history(graph, run); row = &h.rows.data[i];
             }
+            if row.kind == TemporalOpcode.Guard && !opcode_dormant(row, r, i+1) {
+                error = graph_extend_arm(graph, i+1);
+                if error != null { graph_stop(graph, error, sem_get(graph_opcode_history(graph, run).rows.data[i].node).start); return; }
+                h = graph_opcode_history(graph, run); row = &h.rows.data[i];
+            }
             var toggle = (r.dirty.data[i] & OpcodeControlToggle) != 0;
             if opcode_dormant(row, r, i+1) {
                 if toggle && row.kind == TemporalOpcode.Store { error = opcode_toggle_store(h, r, i+1, false); }
                 if toggle && row.kind == TemporalOpcode.TransferByte { error = opcode_retire_copy_lane(h, r, i+1); }
+                if toggle && row.kind == TemporalOpcode.Guard { error = opcode_change_arm(h, r, i+1, false, false); }
             } else {
                 if toggle || (r.dirty.data[i] & OpcodeMemoryDirty) == 0 || !opcode_reuse_memory_inputs(h, r, i+1, &run.input, &error) {
                     error = opcode_dispatch(graph.machine, h, r, i+1, &run.input);
@@ -680,8 +725,7 @@ fn graph_opcode_input_lane(run: GraphTemporalRun*, h: TemporalOpcodeHistory*, la
 fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*, prior: GraphTemporalRun*): void {
     if prior != null {
         if run.history.rows.length == 0 { run.history = prior.history; prior.history = default; }
-        run.effect_rows = prior.effect_rows;
-        prior.effect_rows = default;
+        if run.effect_rows.length == 0 { run.effect_rows = prior.effect_rows; prior.effect_rows = default; }
         opcode_publish_selections(&run.history, &run.repair);
         var moved = &run.repair.moved;
         var relocated = moved.versions.length != 0;
@@ -701,7 +745,7 @@ fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*, 
             if run.repair.previous_effects.length != 0 {
                 row.previous_effect = run.repair.previous_effects.data[i];
                 if !row.dormant && (row.kind == TemporalOpcode.Write || row.kind == TemporalOpcode.ReadCount || row.kind == TemporalOpcode.Print) {
-                    run.history.last_effect = i+1;
+                    if opcode_position(&run.history, i+1) > opcode_position(&run.history, run.history.last_effect) { run.history.last_effect = i+1; }
                 }
             }
         }

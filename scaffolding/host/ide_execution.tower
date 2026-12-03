@@ -577,6 +577,9 @@ fn ide_graph_receipt(handle: u32, run: GraphTemporalRun*, prior: GraphTemporalRu
         ide_field(out, "retired", run.repair.retired);
         ide_field(out, "createdMemoryLanes", run.repair.created_lanes);
         ide_field(out, "retiredMemoryLanes", run.repair.retired_lanes);
+        ide_field(out, "newGuestSlots", run.repair.new_guest_slots);
+        ide_field(out, "newMemorySlots", run.repair.new_byte_slots);
+        ide_field(out, "checkedArmTasks", run.repair.arm_tasks);
         ide_field(out, "operandEdges", preview && run.repair.resized ? run.repair.edges.length : h.edges.length);
         ide_field(out, "indexBytes", opcode_index_bytes(h));
         if preview && run.repair.moved.versions.length != 0 {

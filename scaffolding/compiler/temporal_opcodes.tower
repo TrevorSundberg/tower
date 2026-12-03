@@ -60,6 +60,15 @@ fn opcode_projection(word: u64, lane: u32): u64 {
     return (word >> (lane * 8)) & 255;
 }
 
+fn opcode_value_kind(n: FoundationNode*): TemporalOpcode {
+    if n.kind == KBinary { return TemporalOpcode.Binary; }
+    if n.kind == KConvert { return TemporalOpcode.Convert; }
+    if n.kind == KBits || n.kind == KAddress { return TemporalOpcode.Forward; }
+    if n.kind == KLoad || n.kind == KField || n.kind == KIndex || (n.kind == KOperand && !n.constant) { return TemporalOpcode.Load; }
+    if n.kind == KAllocate || n.kind == KReallocate { return TemporalOpcode.Fixed; }
+    return TemporalOpcode.Constant;
+}
+
 // Cold recording assigns one-based IDs in execution order. Each use also
 // belongs to a reverse chain on the producer.
 fn opcode_row(h: TemporalOpcodeHistory*, kind: TemporalOpcode, node: void*, value: u64, detail: usize): usize {
@@ -72,6 +81,7 @@ fn opcode_row(h: TemporalOpcodeHistory*, kind: TemporalOpcode, node: void*, valu
         return 0;
     }
     if kind == TemporalOpcode.Guard || kind == TemporalOpcode.Control { h.last_control = h.rows.length; }
+    if h.control != 0 { h.rows.data[h.rows.length-1].taken_arm = h.rows.data[h.control-1].value != 0; }
     if kind == TemporalOpcode.ReadCount || kind == TemporalOpcode.Print || kind == TemporalOpcode.Write {
         h.rows.data[h.rows.length-1].previous_effect = h.last_effect;
         h.last_effect = h.rows.length;

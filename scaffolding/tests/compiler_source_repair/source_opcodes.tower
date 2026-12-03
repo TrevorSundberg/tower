@@ -102,15 +102,18 @@ fn source_opcode_execute(opaque: void*, data: u8*, length: usize, words: usize*,
     if s.machine.failed {
         var graph = s.graph_temporal;
         var repair = &graph.candidate.repair;
+        var history = graph_opcode_history(graph, graph.candidate);
         if s.error.data != null && driver_same(s.error.data, "Temporal repair requires a new control path")
-            && graph.accepted != null && repair.values.length == graph.accepted.history.rows.length
+            && graph.accepted != null && repair.values.length == history.rows.length
             && repair.cursor > 0 && repair.cursor <= repair.values.length {
-            var history = &graph.accepted.history;
             var row = &history.rows.data[repair.cursor-1];
             if row.kind == TemporalOpcode.Guard && row.count == 1 {
-                printf("source_refusal request=%s guard=%zu producer=%zu before=%zu proposed=%zu input_bytes=%zu\n",
-                    bits(usize, owner.options.source), repair.cursor, history.edges.data[row.first].operand.producer,
-                    convert(usize, row.value), convert(usize, opcode_read_operand(history, repair, row.first)), length);
+                var message = repair.cursor > graph.accepted.history.rows.length
+                    ? "source_refusal request=%s new_guard=%zu producer=%zu parent=%zu proposed=%zu input_bytes=%zu\n"
+                    : "source_refusal request=%s guard=%zu producer=%zu before=%zu proposed=%zu input_bytes=%zu\n";
+                printf(message, bits(usize, owner.options.source), repair.cursor, history.edges.data[row.first].operand.producer,
+                    repair.cursor > graph.accepted.history.rows.length ? row.control : convert(usize, row.value),
+                    convert(usize, opcode_read_operand(history, repair, row.first)), length);
                 fflush(null);
             }
         }
@@ -122,7 +125,16 @@ fn source_opcode_execute(opaque: void*, data: u8*, length: usize, words: usize*,
     var converged: usize = 0;
     var equal_scalars: usize = 0;
     if prior != null && !owner.baseline {
+        var index = graph_opcode_history(s.graph_temporal, candidate);
         foreach (var id in &candidate.repair.dispatched) {
+            if id > prior.history.rows.length || prior.history.rows.data[id-1].dormant {
+                if owner.detail {
+                    var added = &index.rows.data[id-1];
+                    printf("activated id=%zu kind=%zu control=%zu after=%zu\n", id, convert(usize, added.kind),
+                        added.control, convert(usize, candidate.repair.values.data[id-1]), 0, 0);
+                }
+                continue;
+            }
             var row = &prior.history.rows.data[id - 1];
             if row.value == candidate.repair.values.data[id - 1] {
                 equal_scalars++;

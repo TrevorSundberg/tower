@@ -35,6 +35,9 @@ struct TemporalOpcodeRepair {
     retired: usize;
     created_lanes: usize;
     retired_lanes: usize;
+    new_guest_slots: usize;
+    new_byte_slots: usize;
+    arm_tasks: usize;
     cursor: usize;
     position: usize;
     tasks: usize;
@@ -207,27 +210,25 @@ fn opcode_reuse_memory_inputs(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair
     return true;
 }
 
-// A recorded straight-line arm can be removed when the other checked block
-// is empty. Keep its slots as recipes for a later activation. A consumer
-// outside the arm must have selected a memory version that we can rebind.
-fn opcode_change_arm(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, guard: usize, taken: bool): u8* {
+// A consumer outside either straight-line arm must have selected a memory
+// version that can be rebound when its producer disappears.
+fn opcode_change_arm(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, guard: usize, enabled: bool, taken: bool): u8* {
     var decision = &h.rows.data[guard-1];
     var n = decision.node == null ? null : sem_get(decision.node);
     if h.instructions.length != 0 || n == null || n.kind != KIf { return "Temporal repair requires a new control path"; }
-    var alternate = decision.detail == 0 ? n.body : n.otherwise;
-    if alternate != null && sem_get(alternate).items.length != 0 { return "Temporal repair requires a new control path"; }
-    var creating = taken == (decision.detail != 0);
     for (var i = guard; i < h.rows.length; i++) {
         var row = &h.rows.data[i];
         r.inspected++;
         if row.control != guard { continue; }
+        var creating = enabled && row.taken_arm == taken;
+        if row.dormant != creating { continue; }
         var kind = row.kind;
         var supported = kind == TemporalOpcode.Address || kind == TemporalOpcode.Load || kind == TemporalOpcode.Store
-            || kind == TemporalOpcode.Convert || kind == TemporalOpcode.Binary || kind == TemporalOpcode.Print || kind == TemporalOpcode.Write
+            || kind == TemporalOpcode.Convert || kind == TemporalOpcode.Binary || kind == TemporalOpcode.Print || kind == TemporalOpcode.Write || kind == TemporalOpcode.Guard
             || (kind == TemporalOpcode.Constant && row.node != null && sem_get(row.node).kind != KString)
             || (kind == TemporalOpcode.Forward && row.node != null && sem_get(row.node).kind != KReturn)
             || (kind == TemporalOpcode.Fixed && row.called != null && sem_get(row.called).external && row.count == 0);
-        if !supported || row.dormant != creating { return "Temporal repair requires a new control path for this arm"; }
+        if !supported { return "Temporal repair requires a new control path"; }
         var next = row.users;
         while next != 0 {
             var use = &h.edges.data[next-1];
@@ -470,8 +471,8 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
         }
         value = opcode_read_operand(h, r, first+1);
     }
-    if row.kind == TemporalOpcode.Guard && (row.value != 0) != (value != 0) {
-        var error = opcode_change_arm(h, r, id, value != 0);
+    if row.kind == TemporalOpcode.Guard && (creating || (row.value != 0) != (value != 0)) {
+        var error = opcode_change_arm(h, r, id, true, value != 0);
         if error != null { return error; }
     }
     if row.kind == TemporalOpcode.Address {

@@ -21,6 +21,8 @@ struct TemporalOccurrence {
     previous_effect: usize;
     kind: TemporalOpcode;
     dormant: bool;
+    taken_arm: bool;
+    known_arms: u8;
     value: u64;
     detail: usize;
     address: usize;

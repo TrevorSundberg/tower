@@ -537,10 +537,22 @@ receipt's `created` and `retired` count guest occurrences that entered or
 left the path on this edit. Reactivation dispatches the affected arm using
 current inputs. The removal includes its old write identity, stream, span,
 offset and length. A surviving write can change ordinal while keeping its
-identity. Graph can retire a recorded straight-line arm into an empty
-opposite arm and activate it again. An unseen nonempty arm, nested control
-or unsupported effect reports a repair error and preserves the displayed
-revision. Fast retains its independent changed-control boundary.
+identity. Graph can enter a previously unvisited checked conditional arm,
+including nested conditionals, scalar addressing, loads, stores, arithmetic,
+prints and ordinary direct `platform_write` calls. The guard selects the
+arm at dispatch. A nested arm is first lowered when its own guard selects
+it. On undo the same slots can become active again. A switch between two
+writes of identical bytes reports both the removed and the added effect.
+
+On repair, `newGuestSlots` counts newly allocated guest instruction slots,
+`newMemorySlots` counts newly allocated copy byte slots, and
+`checkedArmTasks` counts visits to the selected checked code during
+lowering. Activation of a previously visited arm adds to `created` while
+all three allocation and lowering counters can stay zero. A changed loop
+exit, early return, first-time read, unsupported foreign effect or memory
+lifetime change in a new arm can reject the candidate. Inspection and
+cancellation preserve the displayed revision. Fast retains its independent
+changed-control boundary.
 
 For a Graph `copy`, `createdMemoryLanes` and `retiredMemoryLanes` count
 byte-version transitions separately from guest dispatches. Each active
