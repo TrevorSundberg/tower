@@ -195885,6 +195885,26 @@ Draw report `4d08b1cb-a7c6-47e7-a0ca-7d0f4341adc8` confirms the ordinary SPIR-V 
 
 Rendering re-extracted the ZIP at Tower `c6711ad1dcd21cde124a58be83fe354691008379`, checked its full SHA-256 and verified `SHA256SUMS`. With SPIRV-Tools v2023.1, `spirv-opt -O structured.spv -o diagnostic.spv` produced SHA-256 `ac5a8d81f0866222f9d759a09bc7869a251f7d871bf3a2b032b96cc204f49327`. Both Tower variants passed `spirv-val --target-env vulkan1.1`. In `spirv-dis --raw-id` output, count from `OpFunction` through `OpFunctionEnd` inclusive for the GLCompute entry named `main`. Loads and stores in the last two columns address pointers in the Function storage class. Both Tower variants have one unsigned divide and zero floating-point arithmetic instructions, atomics or barriers. Draw reports the same operation counts for its C reference. These are static SPIR-V counts. Draw measured its earlier island comparison through WebGPU on D3D12. The offline optimization has no Vulkan frame-time measurement.
 
+### The two-lane PARTICLE_SETUP compute contract
+
+Draw job `e958badb` needs one checked compute entry with a `2x1x1` workgroup. The two invocations use local indices 0 and 1. Workgroup Z selects the effect. The entry reads the first u32 of a 128-byte frame, passed as Vulkan push constants or a WebGPU uniform at group 0 binding 30. The ordinary layout binds control at group 0 binding 1, commands at group 1 binding 2 and a read-only storage array of four-component asset values at group 1 binding 3. Indexing and bit reinterpretation must preserve the 16-byte asset stride and component bits. Each effect occupies 40 command words. Draw's compact layout adds eight padding bytes after 906 logical command words.
+
+On Tower `9c574691c`, the driver accepts only `1x1x1` and `8x8x1`. The existing pair requires two storage pointer parameters and the package writer rejects a pair combined with a parameter record. Rendering repeated Draw's two independent probes using the [published Linux SDK](../distributions/tower-fragment-output-2f8b8450-linux-x64.tar.gz), source `2f8b8450`, archive SHA-256 `6d18a28d10cc763f80914fa02767c66f77ad4ad71666aa04f2f85167337c336c`. The SDK member manifest passed. Use the target commands from the [storage pair build recipe](../scaffolding/examples/shader_compute/storage_pair/README.md#build-and-inspect) with this source, `--entry copy_word --shader-asset setup --indexed-storage 0:1 --workgroup-size 1x1x1`:
+
+```tower
+import tower;
+import library.graphics.compute_parameters;
+
+[init(WordStoragePair){first_group: 0, first_binding: 1, second_group: 1, second_binding: 2}]
+export fn copy_word(control: u32*, commands: u32*): void {
+    commands[0] = control[0];
+}
+```
+
+The control produced Vulkan 1.1 SPIR-V `99510b291994601b75ff1c16ae8141cc23ed8037f668eafadaa6e244554c199b` (spirv-val passed) and direct WGSL `007f461719d806dc90180a231d0115155e9d45389613c5e6bca7329b45efca8d`. On both targets, changing only the workgroup size to `2x1x1` exited 1 at option validation. At the accepted size, adding only a third `assets: u32*` parameter exited 1 at the entry with `storage pair requires two word-addressable storage pointers and a void result`. Both refusals preserved the preceding module and manifest. The third u32 pointer isolates arity; the production asset buffer additionally requires its four-component element layout and read-only access.
+
+Rendering assignment `d2f979cf-b801-58a3-9533-9d8a6697bc36` tracks the complete ordinary resource combination, both target writers and a guarded per-effect readback. Draw retains its application source, compact binding projection and scene integration. Draw supplied stock WGSL digests `3a739538cdec15087ae476305f814b756dc52c7ba6c0c18b94ed9569a752c17f` and `e12d2792c2d5a55e32215d4570cfb87bfaeb8ea8304c4e60d26d49417cd30c12` and reported 24 successful stock Intel D3D12 dispatches across the layouts. A Tower-produced full-stage device result is pending.
+
 ### Draw's native Windows Vulkan comparison for PARTICLE_FINAL
 
 Draw report `82f9b43c-d9d1-4d5b-a212-cd5f87600dcb` tested the packaged Tower SPIR-V `17660dec` on Intel `8086:7d67`, Windows Vulkan driver `32.0.101.9175`. The compiler was `fed9d073` from Tower `793acf28`. Rendering rehashed the [portable shader package](../distributions/tower-particle-final-fed9d073-shaders.zip) from Tower `c6711ad1` and verified SHA-256 `adc6c1e78ab3acb932ac908fc294c213fa720af754cf2e10c73e8d7cdb2f1904`.
