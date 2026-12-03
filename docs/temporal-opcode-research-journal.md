@@ -200362,3 +200362,9 @@ through the restricted alias and printed the binary32 word 2147483648,
 false for equality to raw binary32, and true for equality to the producer.
 Reparsed Foundation reproduced the three lines. These inputs are in the
 assignment evidence packet.
+
+The formatter suite caught three explanatory comments from the new grammar
+clause in every legacy canonical program. Removing those comments from the
+prelude restored the existing scalar goldens. The bit assignments live in
+the type-values contract. The editor's earlier floating-constructor
+description prefix remains available with the optional argument documented.

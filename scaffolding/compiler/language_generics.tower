@@ -137,7 +137,7 @@ fn language_type_construction_description(kind: u32): u8* {
         return "Constructs an integer type. Width is 8, 16, 32 or 64 bits; signedness is 0 for unsigned or 1 for signed.";
     }
     if kind == convert(u32, TypeConstructionKind.Floating) {
-        return "Constructs a 32- or 64-bit floating-point type. An optional integer selects the allowed binary arithmetic operations.";
+        return "Constructs a floating-point type with a width of 32 or 64 bits. An optional integer selects the allowed binary arithmetic operations.";
     }
     if kind == convert(u32, TypeConstructionKind.Pointer) {
         return "Constructs a raw pointer type for the supplied element type.";
