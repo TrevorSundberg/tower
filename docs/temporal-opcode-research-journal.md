@@ -204840,6 +204840,8 @@ Win32 source `c6f1a626` measured its 10 MHz, 60 Hz phase accumulating 20 excess 
 
 The Linux bootstrap passed all three `scaffolding/tests/frame_clock.tower` tests. At 10 MHz the first three 60 Hz deadlines are 166667, 333334, 500000 ticks. After 5,184,000 frames the deadline was exactly 864,000,000,000 ticks. A separate 180-deadline replay passed Graph and Fast. The documented Windows object command compiled the integrated pump and fixture as AMD64 COFF. Its hash in this workspace was `5d840a729b4e752f9a5b8208029f89a98d8659a36e54109de32d7ab886a86c2e`. Physical wake lateness, actual idle CPU and completed device output on the revised pump belong to Windows follow-up `f53b4c10-b533-4adf-a0b7-83cdd88db639`; the preceding measurements remain attributed to the earlier implementation.
 
+The common clock now exposes exact single stepping and bounded elapsed-time catch-up. Short deltas can coalesce. A batch reports the number of updates, fractional interpolation, skipped whole updates and discarded wall ticks separately. Pong uses that batch at 120 Hz, with an eight-tick budget and a quarter-second elapsed cap. A pointer movement is retained across a zero-tick presentation and consumed once. Four clock tests and five Pong tests passed using the public bootstrap. At 12,000 ticks/second a one-second stall produced eight updates, skipped 22 and discarded 9,000 clock ticks. No browser or display timing is inferred from this simulation replay.
+
 
 ## Recording the dependent scene and mip passes from Tower
 

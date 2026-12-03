@@ -1,5 +1,6 @@
 import tower;
 import library.testing;
+import library.frame_clock;
 import game;
 
 test() {
@@ -46,4 +47,17 @@ test() {
     var g = new_game();
     for (var i: u32 = 0; i < 4 * TickRate; i++) { tick(&g, default); }
     assert(g.player_score == 0 && g.computer_score == 1);
+}
+
+test() {
+    var session: Session;
+    var batch: FixedBatch;
+    assert(start_session(12000, &session));
+    assert(advance_frame(&session, 10, {pointer_moved: true, pointer_y: -0.5, ..default}, &batch));
+    assert(batch.steps == 0 && session.game.player == 0.0 && session.pointer_pending);
+    assert(advance_frame(&session, 90, default, &batch));
+    assert(batch.steps == 1 && session.game.player == -0.5 && !session.pointer_pending);
+    assert(advance_frame(&session, 100, {axis: 1.0, ..default}, &batch) && session.game.player > -0.5);
+    assert(advance_frame(&session, 12000, default, &batch));
+    assert(batch.steps == 8 && batch.discarded_ticks == 9000 && batch.skipped_steps == 22);
 }

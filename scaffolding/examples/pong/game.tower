@@ -1,5 +1,6 @@
 import tower;
 import library.float_vectors;
+import library.frame_clock;
 
 // The court runs from -1 to 1 on each axis, with positive Y pointing up.
 var TickRate: u32 = 120;
@@ -78,4 +79,29 @@ fn tick(game: Game*, input: Controls): void {
     var reflected = wall_y(y);
     if reflected != y { game.velocity.y = -game.velocity.y; }
     game.ball = {x: x, y: reflected};
+}
+
+struct Session { game: Game; clock: FixedUpdate; pointer_pending: bool; pointer_y: f32; }
+
+fn start_session(clock_frequency: u64, session: Session*): bool {
+    var rate: FrameCadence;
+    if !frame_cadence(clock_frequency, TickRate, 1, &rate) { return false; }
+    var clock: FixedUpdate;
+    // Accept at most a quarter second and run at most eight ticks per frame.
+    if !fixed_begin(rate, 0, clock_frequency / 4, 8, &clock) { return false; }
+    session[0] = {game: new_game(), clock: clock, ..default};
+    return true;
+}
+
+fn advance_frame(session: Session*, elapsed_ticks: u64, input: Controls, batch: FixedBatch*): bool {
+    if !fixed_catch_up(&session.clock, elapsed_ticks, batch) { return false; }
+    if input.pointer_moved { session.pointer_y = input.pointer_y; session.pointer_pending = true; }
+    input.pointer_y = session.pointer_y;
+    input.pointer_moved = session.pointer_pending;
+    for (var i: u32 = 0; i < batch.steps; i++) {
+        tick(&session.game, input);
+        input.pointer_moved = false;
+        session.pointer_pending = false;
+    }
+    return true;
 }

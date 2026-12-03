@@ -46,3 +46,20 @@ test() {
     assert(frame_due(rate, LastClockTick - 1, &i) && i == 1);
     assert(frame_due(rate, LastClockTick, &i) && i == 2);
 }
+
+test() {
+    var timer: FixedUpdate; var batch: FixedBatch;
+    var cadence: FrameCadence = {ticks: 10, frames: 1};
+    assert(fixed_begin(cadence, 4, 50, 3, &timer));
+    assert(fixed_catch_up(&timer, 2, &batch) && batch.steps == 0 && timer.pending == 2);
+    assert(fixed_catch_up(&timer, 3, &batch) && batch.steps == 0 && batch.interpolation == 0.5);
+    assert(fixed_catch_up(&timer, 15, &batch) && batch.steps == 2 && batch.last_step == 2);
+    assert(fixed_catch_up(&timer, 100, &batch) && batch.steps == 3);
+    assert(batch.last_step == 7 && batch.skipped_steps == 2 && batch.discarded_ticks == 50);
+    assert(fixed_catch_up(&timer, 0, &batch) && batch.steps == 0 && batch.skipped_steps == 0);
+    assert(fixed_catch_up(&timer, 3, &batch) && timer.pending == 3);
+    assert(fixed_once(&timer, &batch) && batch.steps == 1 && batch.last_step == 8);
+    assert(batch.discarded_ticks == 3 && batch.interpolation == 0.0 && timer.elapsed == 80);
+    assert(!fixed_begin(cadence, 6, 5, 1, &timer) && timer.index == 8);
+    assert(!fixed_begin(cadence, 0, 100, 0, &timer) && timer.index == 8);
+}

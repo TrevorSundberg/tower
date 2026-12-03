@@ -63,3 +63,63 @@ fn frame_due(c: FrameCadence, elapsed: u64, index: u64*): bool {
     index[0] = whole + low;
     return true;
 }
+
+// A simulation owns its clock. Pass the returned batch by value to its jobs.
+struct FixedUpdate {
+    cadence: FrameCadence;
+    minimum_elapsed: u64; maximum_elapsed: u64; maximum_steps: u32;
+    elapsed: u64; pending: u64; index: u64; interpolation: f64;
+}
+struct FixedBatch {
+    steps: u32; last_step: u64; interpolation: f64;
+    skipped_steps: u64; discarded_ticks: u64;
+}
+
+fn fixed_begin(cadence: FrameCadence, minimum_elapsed: u64, maximum_elapsed: u64,
+    maximum_steps: u32, timer: FixedUpdate*): bool {
+    if cadence.frames == 0 || cadence.ticks < convert(u64, cadence.frames) { return false; }
+    if minimum_elapsed > maximum_elapsed || maximum_elapsed == 0 || maximum_steps == 0 { return false; }
+    timer[0] = {cadence: cadence, minimum_elapsed: minimum_elapsed, maximum_elapsed: maximum_elapsed,
+        maximum_steps: maximum_steps, ..default};
+    return true;
+}
+
+// Advance exactly one simulation tick, even while presentation is paused.
+fn fixed_once(timer: FixedUpdate*, batch: FixedBatch*): bool {
+    var end: u64;
+    if timer.maximum_steps == 0 || timer.index == LastClockTick
+        || !frame_deadline(timer.cadence, timer.index + 1, &end) { return false; }
+    batch[0] = {steps: 1, last_step: timer.index + 1, discarded_ticks: timer.pending, ..default};
+    timer.index++;
+    timer.elapsed = end; timer.pending = 0; timer.interpolation = 0.0;
+    return true;
+}
+
+// Accept the measured delta once per presentation. Short intervals combine
+// without inventing time. Excess whole steps expire so a stall cannot build debt.
+fn fixed_catch_up(timer: FixedUpdate*, delta: u64, batch: FixedBatch*): bool {
+    if timer.maximum_steps == 0 || timer.pending > timer.maximum_elapsed { return false; }
+    var room = timer.maximum_elapsed - timer.pending;
+    var discarded: u64 = 0;
+    if delta > room { discarded = delta - room; delta = room; }
+    var used = timer.pending + delta;
+    if used < timer.minimum_elapsed {
+        timer.pending = used;
+        batch[0] = {last_step: timer.index, interpolation: timer.interpolation, ..default};
+        return true;
+    }
+    if used > LastClockTick - timer.elapsed { return false; }
+    var end = timer.elapsed + used;
+    var index: u64; var previous: u64; var next: u64;
+    if !frame_due(timer.cadence, end, &index) || index == LastClockTick
+        || !frame_deadline(timer.cadence, index, &previous)
+        || !frame_deadline(timer.cadence, index + 1, &next) { return false; }
+    var available = index - timer.index;
+    var count = available;
+    if count > convert(u64, timer.maximum_steps) { count = convert(u64, timer.maximum_steps); }
+    var blend = convert(f64, end - previous) / convert(f64, next - previous);
+    batch[0] = {steps: convert(u32, count), last_step: index, interpolation: blend,
+        skipped_steps: available - count, discarded_ticks: discarded};
+    timer.elapsed = end; timer.pending = 0; timer.index = index; timer.interpolation = blend;
+    return true;
+}
