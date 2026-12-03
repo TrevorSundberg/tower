@@ -200524,6 +200524,24 @@ the kit's image and block declarations. The linked recipe gives their
 types, coordinates and field offsets. This handoff changes documentation
 only and reuses the existing device and timing evidence.
 
+In receipt `12a74dc2`, Draw reported that the typed native entry, its
+shared `present_hud(x,y,frame.info[3],color)` and its LogC source emitted
+SPIR-V `da1ad2a3984fac291799695efb61ba68fc96517120770b2838383dd899cd7923`.
+Draw validated that module for Vulkan 1.1 and 1.4. Draw assignment
+`be75bccd` owns the island pixel comparison with the shipped 32³ LUT.
+
+Draw also reported that stock `feaeb75c` queries the level-zero extent of
+LUT element 6 at set 0, binding 6 for its texel-center remap. The Tower
+native example at `3f787714` passes `32.0` for all three coordinates.
+At `65a27171`, `volume_extent` accepts a `FilterableFloat3D*`, and
+`sampled_plane_extent` accepts a `SampledFloat2D*`. The combined-volume
+array exposes sampling only. Rendering assignment
+`a4b3db87-44d5-4560-a626-4789dd0529ec` tracks a checked query taking the
+bound array, a literal descriptor index and a literal axis. Qualification
+will inspect the three-component `OpImageQuerySizeLod` at LOD 0 and compare
+on-device results for unequal width, height and depth, with another
+descriptor of a different size to distinguish element selection.
+
 On physical NVIDIA GeForce RTX 4060 Ti, driver 620.73.04, device UUID
 `b19c442c295158d9dda54afd59491e5c`, the graphics queue at family 0 index 0
 completed one submission. The fence signaled before mapping coherent memory.
