@@ -209497,3 +209497,37 @@ Raw link maps, receipts, complete images, timings, stage bytes, commands and
 failed checks belong to evidence packet
 `42ce7e2a-a840-4c63-a221-0a9d02fb67b5.tar.gz`. Application build and
 replay entry points are in `scaffolding/examples/pong/README.md`.
+
+**Publication and recheck.** The registered publisher checked
+`60a5c83b1d67276a56900de08ab6b86b94b512bf`. A competing push advanced main
+to `2274a7b8f3c7be8ead76391ace285ae6651d2241`. The publisher rebased,
+built a fresh documented Linux kit, repeated the nine Tower tests, checked
+each stage, all 16 Vulkan runs, the WebGPU image and the three retained
+command revisions, then confirmed remote main at
+`0c19fc1ec20ac0f83e76dbbcbbdfb5c575505bcc`.
+The final replay image stayed byte-identical. A new sample on the same idle
+host, with the same affinity and seven frames per native path, measured GPU
+medians of 49.504, 49.440 and 45.600 microseconds for counted, individual and
+direct draws. One/four-worker ordinary two-root compile medians were 4.68
+and 4.78 seconds, with peak RSS 216852 and 225996 KiB.
+
+At four workers the ASan/LSan, LLVM bounds and TSan compiler builds each
+produced the same browser executable as the clean published-source kit,
+SHA-256 `644a98394547309089b585ac3944e08ec2341cc7bafd7b9bc3800b58dd3d66c5`.
+The driver, production host and worker transport were instrumented. A
+smooth-input pointer copy reproduced both unaliased stage modules exactly.
+Both targets rejected pointer reassignment, an incomplete color and the
+wrong input type. In the instrumented Vulkan executable the core-layer
+control reproduced the pixels but counted two loader warnings about
+`VK_INSTANCE_LAYERS`. Full unwind in the sync-layer arm located the first
+allocation frame for the 3040-byte block inside the loaded Khronos layer.
+The retaining owner remains unverified.
+
+Jenkins #340 checked the exact pushed implementation and failed after 184 s.
+The bootstrap comparison for `interpreter-wasm32-unknown-unknown` reported
+`Unexpected runtime dependency: __table_base`. Parent build #339 reported
+the same diagnostic before the rendering changes. Neither build produced a
+site archive. The live receipt still reports
+`83438234bb7a3776a1fc6d4345eea2ab684fda67` and archive SHA-256
+`f3e1bf703608990e0a285f4b047b2a52ff8e7510482fa2ee69b8161e7ee2d075`,
+matching successful Jenkins #327. Hosted Pong remains unverified.
