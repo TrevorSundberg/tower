@@ -1,11 +1,52 @@
 import { defineConfig, devices } from '@playwright/test';
+import { existsSync, readFileSync } from 'node:fs';
+import { availableParallelism, totalmem } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 const baseURL = process.env.TOWER_TEST_URL ?? 'http://127.0.0.1:4173';
+
+function releaseWorkers() {
+  const memoryFloor = 16 * 1024 ** 3;
+  if (process.platform !== 'linux' || process.env.TOWER_REQUIRE_BACKENDS !== '1' ||
+      Number(process.env.TOWER_BUILD_JOBS ?? 4) < 4 || availableParallelism() < 12 ||
+      Math.min(totalmem(), process.constrainedMemory() || Infinity) < memoryFloor) return 2;
+
+  // Account for quotas shared by the runner and its Chromium children. In a
+  // container the cgroup mount can start at the process's group itself.
+  const read = file => readFileSync(file, 'utf8').trim();
+  const groups = read('/proc/self/cgroup').split('\n').map(line => line.match(/^\d+:([^:]*):(.*)$/));
+  const unified = existsSync('/sys/fs/cgroup/cgroup.controllers');
+  for (const controller of ['cpu', 'memory']) {
+    const mount = unified ? '/sys/fs/cgroup' : '/sys/fs/cgroup/' + controller;
+    const entry = groups.find(row => row && row[1].split(',').includes(unified ? '' : controller));
+    if (!entry || !existsSync(join(mount, 'cgroup.procs'))) return 2;
+    let group = resolve(mount, '.' + entry[2]);
+    if (!group.startsWith(mount + '/') || !existsSync(join(group, 'cgroup.procs'))) group = mount;
+    if (!read(join(group, 'cgroup.procs')).split('\n').includes(String(process.pid))) return 2;
+    for (;;) {
+      if (controller === 'cpu') {
+        const limit = join(group, unified ? 'cpu.max' : 'cpu.cfs_quota_us');
+        if (existsSync(limit)) {
+          const [quota, period] = unified ? read(limit).split(/\s+/) :
+            [read(limit), read(join(group, 'cpu.cfs_period_us'))];
+          if (quota !== 'max' && quota !== '-1' && Number(quota) / Number(period) < 11.5) return 2;
+        }
+      } else {
+        const limit = join(group, unified ? 'memory.max' : 'memory.limit_in_bytes');
+        if (existsSync(limit) && Number(read(limit)) < memoryFloor) return 2;
+      }
+      if (group === mount) break;
+      group = dirname(group);
+    }
+  }
+  return 4;
+}
+
 export default defineConfig({
   testDir: './tests/browser',
   outputDir: '../build/playground-browser-tests',
   timeout: 30000,
   expect: { timeout: 10000 },
-  workers: 2,
+  workers: releaseWorkers(),
   use: { baseURL, trace: 'retain-on-failure', screenshot: 'only-on-failure',
     // Language tests retain their original Wasm-only selection. Detection tests
     // explicitly start with empty storage instead of depending on the test host.
