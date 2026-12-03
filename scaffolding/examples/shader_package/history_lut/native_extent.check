@@ -1,0 +1,30 @@
+; Inspect a copy with duplicate constants unified. Bind names from the module.
+CHECK-DAG: [[U32:%[0-9]+]] = OpTypeInt 32 0
+CHECK-DAG: [[F32:%[0-9]+]] = OpTypeFloat 32
+CHECK-DAG: [[DIMS:%[0-9]+]] = OpTypeVector [[U32]] 3
+CHECK-DAG: [[IMAGE:%[0-9]+]] = OpTypeImage [[F32]] 3D
+CHECK-DAG: [[COMBINED:%[0-9]+]] = OpTypeSampledImage [[IMAGE]]
+CHECK-DAG: [[PTR:%[0-9]+]] = OpTypePointer UniformConstant [[COMBINED]]
+CHECK-DAG: [[ARRAY:%[0-9]+]] = OpTypeArray [[COMBINED]]
+CHECK-DAG: [[ARRAYPTR:%[0-9]+]] = OpTypePointer UniformConstant [[ARRAY]]
+CHECK-DAG: [[VOLUMES:%[0-9]+]] = OpVariable [[ARRAYPTR]] UniformConstant
+CHECK-DAG: [[ZERO:%[0-9]+]] = OpConstant [[U32]] 0{{$}}
+CHECK-DAG: [[INDEX:%[0-9]+]] = OpConstant [[U32]] [[ELEMENT]]{{$}}
+CHECK: [[ADDRESS:%[0-9]+]] = OpAccessChain [[PTR]] [[VOLUMES]] [[INDEX]]{{$}}
+CHECK: [[VALUE:%[0-9]+]] = OpLoad [[COMBINED]] [[ADDRESS]]{{$}}
+CHECK: [[VIEW:%[0-9]+]] = OpImage [[IMAGE]] [[VALUE]]{{$}}
+CHECK: [[SIZE:%[0-9]+]] = OpImageQuerySizeLod [[DIMS]] [[VIEW]] [[ZERO]]{{$}}
+CHECK: [[LANE:%[0-9]+]] = OpCompositeExtract [[U32]] [[SIZE]] 0{{$}}
+CHECK: OpConvertUToF [[F32]] [[LANE]]{{$}}
+CHECK: [[ADDRESS:%[0-9]+]] = OpAccessChain [[PTR]] [[VOLUMES]] [[INDEX]]{{$}}
+CHECK: [[VALUE:%[0-9]+]] = OpLoad [[COMBINED]] [[ADDRESS]]{{$}}
+CHECK: [[VIEW:%[0-9]+]] = OpImage [[IMAGE]] [[VALUE]]{{$}}
+CHECK: [[SIZE:%[0-9]+]] = OpImageQuerySizeLod [[DIMS]] [[VIEW]] [[ZERO]]{{$}}
+CHECK: [[LANE:%[0-9]+]] = OpCompositeExtract [[U32]] [[SIZE]] 1{{$}}
+CHECK: OpConvertUToF [[F32]] [[LANE]]{{$}}
+CHECK: [[ADDRESS:%[0-9]+]] = OpAccessChain [[PTR]] [[VOLUMES]] [[INDEX]]{{$}}
+CHECK: [[VALUE:%[0-9]+]] = OpLoad [[COMBINED]] [[ADDRESS]]{{$}}
+CHECK: [[VIEW:%[0-9]+]] = OpImage [[IMAGE]] [[VALUE]]{{$}}
+CHECK: [[SIZE:%[0-9]+]] = OpImageQuerySizeLod [[DIMS]] [[VIEW]] [[ZERO]]{{$}}
+CHECK: [[LANE:%[0-9]+]] = OpCompositeExtract [[U32]] [[SIZE]] 2{{$}}
+CHECK: OpConvertUToF [[F32]] [[LANE]]{{$}}

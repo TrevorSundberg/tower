@@ -25,8 +25,8 @@ fn highlighted(m: f32, threshold: f32): f32 {
     return fmaxf(soft, m - threshold) / fmaxf(m, 1e-4);
 }
 
-fn grade_channel(history: f32, bloom: f32, tint: f32, highlight: f32, strength: f32): f32 {
-    return coordinate(fmaxf(history + (bloom*tint - history*highlight) * strength, 0.0), 32.0);
+fn grade_channel(history: f32, bloom: f32, tint: f32, highlight: f32, strength: f32, extent: f32): f32 {
+    return coordinate(fmaxf(history + (bloom*tint - history*highlight) * strength, 0.0), extent);
 }
 
 // Small offscreen native consumer. Its graded output precedes HUD composition.
@@ -70,9 +70,9 @@ export fn present(x: u32, y: u32, bloom: SampledFloat2D*, commands: Commands*, v
     }
     var gain = highlighted(fmaxf(r, fmaxf(g,b)), commands.controls[0]);
     var strength = commands.controls[1];
-    var red = grade_channel(r, color.r, commands.tint[0], gain, strength);
-    var green = grade_channel(g, color.g, commands.tint[1], gain, strength);
-    var blue = grade_channel(b, color.b, commands.tint[2], gain, strength);
+    var red = grade_channel(r, color.r, commands.tint[0], gain, strength, combined_volume_extent(volume, 6, 0));
+    var green = grade_channel(g, color.g, commands.tint[1], gain, strength, combined_volume_extent(volume, 6, 1));
+    var blue = grade_channel(b, color.b, commands.tint[2], gain, strength, combined_volume_extent(volume, 6, 2));
     sample_combined_volume_zero(volume, 6, red, green, blue, color);
     color.a = 1.0;
     return;

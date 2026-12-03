@@ -200701,6 +200701,108 @@ and archive `5818920fc9a0e0274c16932fee1b899e595c5d14ff6f01b6f7fd86ecce78f538`.
 The [device replay and invocation](../scaffolding/examples/shader_package/history_lut/README.md#native-combined-presentation)
 pin the pre-HUD entry for downstream qualification.
 
+### Bound volume base-level dimensions on host 11
+
+Rendering assignment `a4b3db87-44d5-4560-a626-4789dd0529ec` began on
+`2c5eeb3377ffd29c7a6452e6fdd05bcaf046595d`, after the Vulkan mip work.
+The unchanged `3f787714` SDK passed its member checks and product replay.
+The new `combined_volume_extent(images, index, axis)` operation uses the
+checked combined sampler declaration and the same descriptor load as sampling.
+The native entry requests extent 0, 1 and 2 for the red, green and blue
+coordinates. The qualification uses two-level 3D views with different
+dimensions and a linear coordinate ramp at LOD zero. It also replays the
+stock 32-cube, the retained six frames and the published CPU weight witnesses.
+
+Integration with main `cade12feaf076fc8cf5738a2308990d16a9ccbfb` retained
+the `8d6b0535` correction to w2. The source import check now pins the
+corrected stock and alternate modules with all three queries and the
+corresponding sample selecting the same literal. The weight test at jobs
+1 and 4 retained the w1/w3 witnesses and all 1,024 w2 phases.
+
+The checked-in Linux x64 bootstrap built the focused backend object and
+the compiler with Debian LLVM 19, six build lanes and no private compiler
+override. The emitter checks the query's result and argument signature,
+its resource's nominal type, and the identity of the bound parameter.
+Constant indices must be below the attribute count. The product replay
+checked Vulkan 1.1, reflection, native objects, and the def-use chain
+from each literal descriptor access through load, `OpImage`, unsigned
+three-component `OpImageQuerySizeLod` at zero, lane extract and f32
+conversion. Both grading modules also passed Vulkan 1.3 validation.
+Runtime index, index 10 of 10, a bloom resource, a null array, runtime
+axis and axis 3 each failed with the active module and manifest intact.
+The prior SDK and the successor independently emitted all four prior
+modules and manifests byte for byte from the prior source. The successor
+also reproduced the separate-sampler HUD SPIR-V and manifest.
+
+The physical NVIDIA GeForce RTX 4060 Ti, driver 620.73.04, UUID
+`b19c442c295158d9dda54afd59491e5c`, submitted on family 0 queue 0.
+Each case signaled its fence before mapping coherent memory. Khronos
+validation was active and emitted zero warnings, errors or VUIDs. Both
+asymmetric 3D views expose two mip levels with base level 0. The fixture
+uploads coordinate/32 ramps to level 0. Sampling explicitly uses LOD 0.
+The direct shader returned exactly (9,47,18,1) at x=0 and (64,12,5,1)
+elsewhere on all 10,201 pixels. The authored shader on the stock 32-cube
+and its constant alternate reproduced the sealed six-frame SHA-256
+`4a9f8c6a755588707b6340d15a83da09e0a8e0240db40f07e0d178b0b021fe1a`.
+The static import replay also passed its vertex edit, module observation,
+failed rebuilds and independent linker-input invalidation checks.
+
+| LUT | Expected linear ramp RGB at (100,100) | Fenced RGBA32F readback RGB |
+| --- | --- | --- |
+| 6, 64×12×5 | 0.12607424, 0.17275062, 0.08022828 | 0.12609863, 0.17272949, 0.08020020 |
+| 2, 9×47×18 | 0.01600943, 0.72241169, 0.34097022 | 0.01599121, 0.72216797, 0.34106445 |
+
+Both returned alpha 1. With the same LUT sampled at index 6, substituting
+32, querying index 2, or swapping axes 0 and 2 gave red 0.13977051,
+0.20935059 and 0.28686523 respectively. The pixel check rejected each.
+The original fixture tolerance of 0.0007 covers these one-tap graded cases.
+The asymmetric frame hashes are `5b76235365dbe3fab8f9c0a123d9292f37d1dccca8085b878af5ff4a4d000e80`
+and `430985d5b8c7660d8828c26cb91a42c406712e52e2cfb278f4510c004b12de74`.
+The direct dimension frame is `d0be4fab3ced0bd204c0acf125195062a68e203219327294649ed9268c561d94`.
+
+Measurements used the host 11 timing lock on one idle Xeon E5-2676 v3,
+Linux x86-64, warm filesystem, one fresh process per sample, CPU 2 at
+one job or CPUs 2–5 at four jobs. Each emission was compared with its
+expected module and manifest. The table gives median wall seconds,
+median user+system seconds and maximum RSS KiB across three measured
+pairs following a warm-up with alternating compiler order. The baseline
+compiler inputs at `2c5eeb33` are unchanged through `cade12fe`.
+The fixed-size grading input includes the corrected w2 in both columns.
+
+| Input | Jobs | Baseline wall / CPU / RSS | Successor wall / CPU / RSS |
+| --- | ---: | --- | --- |
+| Small combined sample | 1 | 0.78 / 0.77 / 80392 | 0.78 / 0.77 / 80388 |
+| Small combined sample | 4 | 0.88 / 0.92 / 89920 | 0.93 / 0.96 / 90128 |
+| Fixed-size pre-HUD | 1 | 0.81 / 0.80 / 80640 | 0.79 / 0.79 / 80464 |
+| Fixed-size pre-HUD | 4 | 0.92 / 0.96 / 89956 | 0.88 / 0.93 / 89056 |
+| Three queries, pre-HUD | 1 | — | 0.79 / 0.78 / 80556 |
+| Three queries, pre-HUD | 4 | — | 0.88 / 0.92 / 91472 |
+
+Eight additional four-job pairs on the small shader gave median wall
+0.890/0.890 s (baseline/successor). Individual timings and CPU/RSS are in
+the assignment evidence.
+
+After separately validating both applications’ five stock frames, five
+fresh-process pairs after warm-up on CPUs 2–5 with layers off gave median
+wall 0.18/0.17 s for fixed/queried extents and max RSS 106216/105520 KiB.
+The measurement includes device startup, submission, fence, mapping and
+file output. GPU timestamp and allocator-retention measurements were
+unavailable. Four-job address-, LLVM bounds- and thread-instrumented
+compiler runs all emitted the expected integrated module. The maps
+identify `host.a(runtime-allocate.o)` and `host.a(tower_work_host.o)`.
+The address and thread probes cover `combined_extent`, driver, host and
+pthread units. Other compiler units and the Vulkan driver were uninstrumented.
+
+During setup the historical replay lacked SPIRV-Cross. Extracting the
+Debian package restored reflection. Other failed trials caught a Tower
+branch/enum syntax error, a misplaced relative triangle import, a missing
+image-binding import, and a disassembly check that selected an unrelated
+set-0 buffer. The final check follows the combined array's declared type.
+The first same-type cast refusal came from the stage pointer checker.
+The null probe exercises bound-parameter identity directly. Draw owns
+whole-island pixels. The [public commands and source](../scaffolding/examples/shader_package/history_lut/README.md#query-the-dimensions-of-a-native-lut)
+use the ordinary shader and static artifact entries.
+
 ### Draw application replay with fragment output helpers and separate scene depth
 
 Draw report `84d34d1f-5aa0-491b-b3d5-caf4c51b16a0` used [Draw

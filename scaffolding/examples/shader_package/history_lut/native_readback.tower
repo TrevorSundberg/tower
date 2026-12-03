@@ -44,21 +44,27 @@ var StockCount: usize = 5;
 var first_case: usize = 0;
 var frame_count = StockCount;
 
+enum LutCase: u32 { Stock, Asymmetric, Second, Dimensions }
+var lut_case = LutCase.Stock;
+var grade_shape: VkExtent3D = {width: Side, height: Side, depth: Side};
+var other_shape = grade_shape;
+
 enum Input: u32 { History, Bloom, Grade, Other }
 fn ramp16(channel: u32): u16 {
     if channel == 0 { return 0; }
-    // channel/32 is exactly representable at both precisions for 1..31.
+    // The fixture stores integral coordinates divided by 32 as exact binary16 values.
     return convert(u16,(bits(u32,convert(f32,channel) / 32.0) >> 13) - ((127-15) << 10));
 }
 
 fn stage_image(ctx: ReadbackDevice*, cmd: VkCommandBufferHandle*, kind: Input, image: ReadbackImage*, stage: BoundBuffer*): bool {
     var volume = kind == Input.Grade || kind == Input.Other;
     var shape: VkExtent3D = {width: Target.width, height: Target.height, depth: 1};
-    if volume { shape = {width: Side, height: Side, depth: Side}; }
+    if volume { shape = kind == Input.Grade ? grade_shape : other_shape; }
     if kind == Input.Bloom { shape = {width: 400, height: 225, depth: 1}; }
     var usage = kind == Input.History ? StorageImageUsage : SampledUsage;
-    if !vk_acquire_shaped_image(ctx, shape, volume ? Image3D : VkImage2D, volume ? View3D : VkView2D, Rgba16F,
-        usage | VkTransferDstUsage, DeviceLocal, image) { return false; }
+    var levels: u32 = volume && lut_case != LutCase.Stock ? 2 : 1;
+    if !vk_acquire_image_levels(ctx, shape, volume ? Image3D : VkImage2D, volume ? View3D : VkView2D, Rgba16F,
+        usage | VkTransferDstUsage, DeviceLocal, levels, 1, image) { return false; }
     var count = convert(usize,shape.width * shape.height * shape.depth);
     if !vk_create_bound_buffer(ctx, stage, convert(u64,count*sizeof(u16[4])), VkTransferSrcUsage, VkHostVisible | VkHostCoherent,
         {create: "create upload", bind: "bind upload"}) { return false; }
@@ -74,10 +80,14 @@ fn stage_image(ctx: ReadbackDevice*, cmd: VkCommandBufferHandle*, kind: Input, i
                 words[4*i+1] = x == 50 ? 15360 : 0;
                 words[4*i+2] = y == 51 ? 15360 : 0;
             }
-            Input.Grade => {
-                words[4*i] = ramp16(x); words[4*i+1] = ramp16(y); words[4*i+2] = ramp16(convert(u32,i)/(Side*Side));
+            _ => {
+                if kind == Input.Other && lut_case == LutCase.Stock {
+                    words[4*i] = 14336; words[4*i+1] = 0; words[4*i+2] = 15360;
+                } else {
+                    words[4*i] = ramp16(x); words[4*i+1] = ramp16(y);
+                    words[4*i+2] = ramp16(convert(u32,i)/(shape.width*shape.height));
+                }
             }
-            _ => { words[4*i] = 14336; words[4*i+1] = 0; words[4*i+2] = 15360; }
         }
         words[4*i+3] = 15360;
     }
@@ -111,18 +121,33 @@ fn size_y(step: usize): f32 { return step == 0 || step == 2 ? 449.0 : 450.0; }
 // At output (100,100) the low branch sees no column 51. Column 50's
 // bilinear coefficient is frac(100.5*400/width - 0.5). The high branch
 // has f=3/4 and weights 9/128 on column 51 and 235/384 on column 50.
-fn graded(value: f32): f32 { return coordinate(value,32.0) - 0.5/32.0; }
+// Ideal interpolation of a ramp containing index / 32.0 at each texel center.
+fn graded(value: f32, extent: u32): f32 {
+    var logc = log2f(value * 5.555556 + 0.047996) * 0.244161 * 0.30103 + 0.386036;
+    return fminf(fmaxf(logc, 0.0), 1.0) * convert(f32, extent-1) / 32.0;
+}
 extern fn fabsf(x: f32): f32;
 fn pixels(capture: Capture, data: u8*): bool {
     if !save(capture,data) { return false; }
     var rgba = bits(f32*, data);
+    if lut_case == LutCase.Dimensions {
+        for (var i: usize = 0; i < Pixels; i++) {
+            var shape = i % convert(usize, Target.width) == 0 ? other_shape : grade_shape;
+            if rgba[4*i] != convert(f32,shape.width) || rgba[4*i+1] != convert(f32,shape.height)
+                || rgba[4*i+2] != convert(f32,shape.depth) || rgba[4*i+3] != 1.0 {
+                readback_number("pixel",convert(u32,i)); return vk_failure("queried dimensions mismatch");
+            }
+        }
+        readback_number("exact_dimension_pixels",convert(u32,Pixels)); return true;
+    }
+    var shape = lut_case == LutCase.Second ? other_shape : grade_shape;
     for (var i: usize = 0; i < frame_count; i++) {
         var step = first_case + i;
         var p = (i*Pixels + Pixels-1)*4;
         var red: f32 = 0.0; var green: f32 = 100.5*400.0/size_x(step) - 49.5;
         var blue: f32 = 0.0;
         if step == 3 { red = 9.0/128.0; green = 235.0/384.0; blue = red; }
-        var wanted: f32[4] = {graded(red), graded(0.125 + green*0.5), graded(2.0 + blue), 1.0};
+        var wanted: f32[4] = {graded(red,shape.width), graded(0.125 + green*0.5,shape.height), graded(2.0 + blue,shape.depth), 1.0};
         if step == 4 { wanted = {0.0,0.125,1.0,1.0}; }
         if step == StockCount { wanted = {0.5,0.0,1.0,1.0}; }
         for (var c: usize = 0; c < 4; c++) {
@@ -228,12 +253,20 @@ fn exercise(ctx: ReadbackDevice*): bool {
     return finish(ctx,cmd) && vk_read_mapped(device,result.memory,result.flags,{map: "map pixels", invalidate: "invalidate", report_visibility: true},
         init(Capture){path: "native.rgba32f", size: bytes}, pixels);
 }
+fn configure_lut(control: u8*): bool {
+    if control == null { return true; }
+    frame_count = 1;
+    if strcmp(control, "alternate") == 0 { first_case = StockCount; return true; }
+    grade_shape = {width: 64, height: 12, depth: 5};
+    other_shape = {width: 9, height: 47, depth: 18};
+    if strcmp(control, "asymmetric") == 0 { lut_case = LutCase.Asymmetric; return true; }
+    if strcmp(control, "second") == 0 { lut_case = LutCase.Second; return true; }
+    if strcmp(control, "dimensions") == 0 { lut_case = LutCase.Dimensions; return true; }
+    return vk_failure("unknown LUT control");
+}
+
 fn check(): bool {
-    var control = getenv("NATIVE_LUT_CONTROL");
-    if control != null {
-        if strcmp(control, "alternate") != 0 { return vk_failure("expected alternate LUT control"); }
-        first_case = StockCount; frame_count = 1;
-    }
+    if !configure_lut(getenv("NATIVE_LUT_CONTROL")) { return false; }
     var app: VkApplicationInfo = {pApplicationName: "Tower history LUT", apiVersion: VkApi13, ..default};
     var info: VkInstanceCreateInfo = {sType: 1, pApplicationInfo: &app, ..default};
     var instance: VkInstanceHandle*;

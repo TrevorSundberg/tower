@@ -65,8 +65,8 @@ make_app -q
 emit "$triangle" vertex vertex vertex.spv
 cmp vertex.spv "$ref/vertex.spv"
 emit "$app/native_present.tower" fragment present stock.spv
-# The published SDK predates the stock-order w2 correction.
-echo '689a8791bf63167e770d1c0b88e35753feab976f669b2946726271221a37d9fc  stock.spv' | sha256sum -c -
+# Pin the combined extent and stock-order w2 shader independently of the historical SDK.
+echo 'fb4cbc7211f21e21482da46dfc8f7b49644325f0fdb85958644cca5ef5014d17  stock.spv' | sha256sum -c -
 run stock vertex.spv stock.spv
 tr ' ' '\n' < build/native_readback.d | grep -Fx "$triangle"
 sed -i 's/position.x = (index \& 1) \* 4 - 1;/position.x = (index \& 1) * 4;/' "$triangle"
@@ -92,11 +92,11 @@ for input in "$app/native_blocks.tower" "$app/logc.tower" "$out/link/libvulkan.s
     make_app -q
     cmp stock/native_readback build/native_readback
 done
-sed -i 's/sample_combined_volume_zero(volume, 6/sample_combined_volume_zero(volume, 2/' "$app/native_present.tower"
+sed -i 's/(volume, 6,/(volume, 2,/g' "$app/native_present.tower"
 make_app
 make_app -q
 emit "$app/native_present.tower" fragment present alternate.spv
-echo '776507b66b68039fe48a391a612c7c1a9d51563d58686c4c68d24cbea674a82a  alternate.spv' | sha256sum -c -
+echo 'fd4ba9e1cf7521c507376933ceb8fd04def9752244c2d7ad019c9019ae48bd05  alternate.spv' | sha256sum -c -
 if [[ -n $prior ]]; then
     cmp vertex.spv "$prior/vertex.submitted"
     if ! cmp -s alternate.spv "$prior/fragment.submitted"; then

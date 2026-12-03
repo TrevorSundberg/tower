@@ -4,22 +4,23 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=$(realpath -m "${1:?new output directory}")
 mkdir "$out"
 cd "$out"
-cp "$here"/{native_present,native_blocks,native_sampled,logc}.tower .
+cp "$here"/{native_present,native_blocks,native_sampled,native_extent_rgb,logc}.tower .
 resources=${TOWERC%/*}/share/tower
 common=(--foundation "$resources/foundation.tower" --bedrock "$resources/bedrock.tower" --jobs "${JOBS:-1}")
 emit() {
     "$TOWERC" "$1" "${common[@]}" --providers "$resources/library/graphics/providers/catalog.tower" --emit shader \
         --shader-stage "${3:-fragment}" --entry "${4:-present}" --shader-asset camera --target x86_64-pc-linux-gnu --api vulkan --shader-tools "$SDK" -o "$2"
 }
-for file in native_present native_sampled; do
+for file in native_present native_sampled native_extent_rgb; do
     "$TOWERC" "$file.tower" "${common[@]}" --library --emit object --target x86_64-pc-linux-gnu -o "$file.o"
 done
 emit native_sampled.tower sample.spv
+emit native_extent_rgb.tower dimensions.spv
 emit native_present.tower present.spv
-sed 's/sample_combined_volume_zero(volume, 6/sample_combined_volume_zero(volume, 2/' native_present.tower > other.tower
+sed 's/(volume, 6,/(volume, 2,/g' native_present.tower > other.tower
 emit other.tower other.spv
 emit "${VERTEX_SOURCE:-$here/../../shader_fragment/triangle.tower}" vertex.spv vertex vertex
-for file in sample present other vertex; do
+for file in sample present other vertex dimensions; do
     "$SDK/bin/spirv-val" --target-env vulkan1.1 "$file.spv"
     sha=$(sed -n 's/^sha256=//p' "$file.spv.manifest")
     printf '%s  %s.spv\n' "$sha" "$file" | sha256sum -c -
@@ -39,10 +40,13 @@ jq -e '
     ($temporal|map(.offset))==[0,64,80,96,112,128,144,160] and $temporal[0].type=="mat4" and
     ($temporal[1:]|all(.type=="vec4")) and $push[0].matrix_stride==16 and $temporal[0].matrix_stride==16
 ' present.reflection.json
-[[ $(grep -c 'OpImageSampleExplicitLod .* Lod %float_0$' present.spvasm) == 6 ]]
-[[ $(grep -c 'OpImageQuerySizeLod .* %uint_0' present.spvasm) == 2 ]]
-grep -Eq 'OpAccessChain %_ptr_UniformConstant_[^ ]+ %[^ ]+ %uint_6(_[0-9]+)?$' present.spvasm
-[[ $(grep -c ' ColMajor$' present.spvasm) == 2 ]]
+for variant in present other; do
+    element=6
+    [[ $variant == present ]] || element=2
+    "$SDK/bin/spirv-opt" --unify-const "$variant.spv" -o "$variant.inspect.spv"
+    "$SDK/bin/spirv-dis" --raw-id "$variant.inspect.spv" -o "$variant.inspect.spvasm"
+    "${FILECHECK:-FileCheck}" "$here/native_extent.check" -DELEMENT="$element" < "$variant.inspect.spvasm"
+done
 cp present.spv active.spv
 cp present.spv.manifest active.spv.manifest
 refuse() {
@@ -56,6 +60,12 @@ refuse() {
 refuse collision 's/combined_volume_binding(0, 6/combined_volume_binding(1, 6/' 'bindings collide'
 refuse runtime_index 's/sample_combined_volume_zero(volume, 6/sample_combined_volume_zero(volume, x/' 'in-range literal index'
 refuse short_array 's/combined_volume_binding(0, 6, 10)/combined_volume_binding(0, 6, 6)/' 'in-range literal index'
+refuse query_runtime_index 's/combined_volume_extent(volume, 6, 0)/combined_volume_extent(volume, x, 0)/' 'in-range literal index'
+refuse query_outside 's/combined_volume_extent(volume, 6, 0)/combined_volume_extent(volume, 10, 0)/' 'in-range literal index'
+refuse query_wrong_resource 's/combined_volume_extent(volume, 6, 0)/combined_volume_extent(bloom, 6, 0)/' 'Expected CombinedVolumeArray*'
+refuse query_unbound 's/combined_volume_extent(volume, 6, 0)/combined_volume_extent(null, 6, 0)/' 'requires the bound array'
+refuse query_runtime_axis 's/combined_volume_extent(volume, 6, 0)/combined_volume_extent(volume, 6, y)/' 'literal axis 0, 1 or 2'
+refuse query_axis 's/combined_volume_extent(volume, 6, 2)/combined_volume_extent(volume, 6, 3)/' 'literal axis 0, 1 or 2'
 refuse extent_axis 's/sampled_plane_extent(bloom, 1)/sampled_plane_extent(bloom, 2)/' 'literal axis 0 or 1'
 refuse readonly '/var strength =/a\    commands.controls[1] = 0.0;' 'stage output'
 refuse wrong_type 's/bloom: SampledFloat2D\*/bloom: ReadOnlyRgba16Float2D*/' 'Expected SampledFloat2D*'

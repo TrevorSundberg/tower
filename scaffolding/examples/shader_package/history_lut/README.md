@@ -364,6 +364,45 @@ res="$kit/compiler/share/tower"
 cmp "$kit/native.spv" "$kit/reference/present.spv"
 ```
 
+### Query the dimensions of a native LUT
+
+Import `library.graphics.combined_image` and use the same
+`CombinedVolumeArray*` parameter and literal descriptor index for the
+query and the sample. The axes 0, 1 and 2 select width, height and depth
+of the bound 3D view at LOD zero. Each call returns an `f32`.
+The native Vulkan target checks both literals against the counted binding
+and axis range. For example, the grading entry uses these coordinates.
+
+```tower
+var red = grade_channel(r, color.r, commands.tint[0], gain, strength, combined_volume_extent(volume, 6, 0));
+var green = grade_channel(g, color.g, commands.tint[1], gain, strength, combined_volume_extent(volume, 6, 1));
+var blue = grade_channel(b, color.b, commands.tint[2], gain, strength, combined_volume_extent(volume, 6, 2));
+sample_combined_volume_zero(volume, 6, red, green, blue, color);
+```
+
+The standalone shader command above also accepts a project's attributed
+GPU export by passing its name to `--entry`. In an application use the
+static `[gpu_fragment(native_present.present)]` entry shown below.
+With the current Linux compiler, Vulkan tools, SPIRV-Cross, LLVM FileCheck
+and the native device environment below, run these from the checkout.
+
+```bash
+f=$PWD/scaffolding/examples/shader_package/history_lut
+work=$(mktemp -d)
+bash "$f/native_products.sh" "$work/products"
+bash "$f/native_extent_device.sh" "$work/device"
+"$TOWERC" --test "$f/native_present_weight_witness.tower" --jobs 1
+"$TOWERC" --test "$f/native_present_weight_witness.tower" --jobs 4
+```
+
+The product check emits native objects, validates Vulkan SPIR-V and follows
+the descriptor access through the size query and extraction for each axis.
+The device check embeds each shader in the readback executable, compares
+the stock six frames with their saved bytes, and uses two-level views
+with extents 64×12×5 at index 6 and 9×47×18 at index 2. It checks the
+graded ramps, exact dimension RGB across the frame, and three intentional
+pixel mismatches. [Device results](../../../../docs/temporal-opcode-research-journal.md#bound-volume-base-level-dimensions-on-host-11)
+
 <a id="import-the-fragment-in-a-linux-application"></a>
 
 ### Import the vertex and fragment in a Linux application
@@ -427,7 +466,7 @@ Each install starts with only the executable. The Tower observer captures
 both spans passed to Vulkan and forwards the original arguments. The replay
 compares both spans with direct emissions. The vertex matches the SDK
 reference. The stock and alternate fragment hashes include the corrected
-operation order for the third cubic bloom weight (`w2`). The five stock
+operation order for the third cubic bloom weight (`w2`) and the bound volume extent queries. The five stock
 frames and the alternate frame must reproduce
 the sealed six-frame payload. The vertex edit moves the left clip edge to
 zero. On all five frames the first 50 columns must contain the attachment

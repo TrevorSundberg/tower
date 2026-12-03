@@ -116,6 +116,7 @@ struct ComputeEmission {
     plane_sample: void*;
     plane_extent: void*;
     volume_sample: void*;
+    volume_extent: void*;
     sample: void*;
     extent: void*;
     queries_extent: bool;
@@ -399,7 +400,8 @@ fn color_call(out: ComputeEmission*, call: FoundationNode*): usize {
     if (!integer && !shader_scalar(callee, SF32)) || call.items.length != callee.parameters.length {
         out.error = "fragment helper requires a scalar f32 result and matching arguments"; return 0;
     }
-    if out.volume_array != null && call.binding == out.plane_extent { return combined_plane_extent(out, call); }
+    if out.volume_array != null && call.binding == out.volume_extent { return combined_extent(out, call, false); }
+    if out.volume_array != null && call.binding == out.plane_extent { return combined_extent(out, call, true); }
     if call.binding == out.extent { return sample_extent(out, call, callee); }
     foreach (var parameter in &callee.parameters) {
         if !shader_scalar(sem_get(parameter), integer ? SU32 : SF32) {
@@ -1089,17 +1091,39 @@ fn read_image_texel(out: ComputeEmission*, call: FoundationNode*): bool {
     return ok && write_sample_channels(out, rgba);
 }
 
-fn combined_plane_extent(out: ComputeEmission*, call: FoundationNode*): usize {
-    var axis = sem_get(call.items.data[1]);
-    if !resource_parameter_copy(out.image_parameter, call.items.data[0]) || axis.kind != KOperand || !axis.constant || axis.bits >= 2 {
-        out.error = "sampled_plane_extent requires the bound image and literal axis 0 or 1"; return 0;
+fn load_combined_volume(out: ComputeEmission*, call: FoundationNode*, combined: usize): bool {
+    var body = &out.body;
+    var index = sem_get(call.items.data[1]);
+    if index.kind != KOperand || !index.constant || index.bits >= convert(u64, out.volume_count) {
+        out.error = "combined volume descriptor requires an in-range literal index"; return false;
+    }
+    var element = shader_integer_literal(out, index.bits);
+    var address = out.next++;
+    if !(element != 0 && compute_id(body, address) && shader_text(body, " = OpAccessChain %volume_ptr %volumes ") && compute_id(body, element)
+        && bytes_push(body, 10) && compute_id(body, combined) && shader_text(body, " = OpLoad %combined_volume ") && compute_id(body, address)
+        && bytes_push(body, 10)) { return false; }
+    out.volume_read = true;
+    return true;
+}
+
+fn combined_extent(out: ComputeEmission*, call: FoundationNode*, plane: bool): usize {
+    var axis = sem_get(call.items.data[plane ? 1 : 2]);
+    if !resource_parameter_copy(plane ? out.image_parameter : out.volume_array, call.items.data[0])
+        || axis.kind != KOperand || !axis.constant || axis.bits >= (plane ? 2 : 3) {
+        out.error = plane ? "sampled_plane_extent requires the bound image and literal axis 0 or 1"
+            : "combined_volume_extent requires the bound array and literal axis 0, 1 or 2";
+        return 0;
     }
     out.queries_extent = true;
     var body = &out.body;
     var combined = out.next++; var image = out.next++; var dims = out.next++; var component = out.next++; var id = out.next++;
-    return compute_id(body, combined) && shader_text(body, " = OpLoad %combined_plane %image\n")
-        && compute_id(body, image) && shader_text(body, " = OpImage %plane ") && compute_id(body, combined) && bytes_push(body, 10)
-        && compute_id(body, dims) && shader_text(body, " = OpImageQuerySizeLod %texel_coord ") && compute_id(body, image) && shader_text(body, " %base_level\n")
+    if plane {
+        if !(compute_id(body, combined) && shader_text(body, " = OpLoad %combined_plane %image\n")) { return 0; }
+    } else {
+        if !load_combined_volume(out, call, combined) { return 0; }
+    }
+    return compute_id(body, image) && shader_text(body, plane ? " = OpImage %plane " : " = OpImage %volume ") && compute_id(body, combined) && bytes_push(body, 10)
+        && compute_id(body, dims) && shader_text(body, plane ? " = OpImageQuerySizeLod %texel_coord " : " = OpImageQuerySizeLod %extent3 ") && compute_id(body, image) && shader_text(body, " %base_level\n")
         && compute_id(body, component) && shader_text(body, " = OpCompositeExtract %u32 ") && compute_id(body, dims)
         && bytes_push(body, 32) && host_json_unsigned(body, axis.bits) && bytes_push(body, 10)
         && compute_id(body, id) && shader_text(body, " = OpConvertUToF %f32 ") && compute_id(body, component) && bytes_push(body, 10) ? id : 0;
@@ -1118,16 +1142,7 @@ fn sample_combined(out: ComputeEmission*, call: FoundationNode*, plane: bool): b
         if !(compute_id(body, combined) && shader_text(body, " = OpLoad %combined_plane %image\n")) { return false; }
         out.image_read = true;
     } else {
-        var index = sem_get(call.items.data[1]);
-        if index.kind != KOperand || !index.constant || index.bits >= convert(u64, out.volume_count) {
-            out.error = "combined volume descriptor requires an in-range literal index"; return false;
-        }
-        var element = shader_integer_literal(out, index.bits);
-        var address = out.next++;
-        if !(element != 0 && compute_id(body, address) && shader_text(body, " = OpAccessChain %volume_ptr %volumes ") && compute_id(body, element)
-            && bytes_push(body, 10) && compute_id(body, combined) && shader_text(body, " = OpLoad %combined_volume ") && compute_id(body, address)
-            && bytes_push(body, 10)) { return false; }
-        out.volume_read = true;
+        if !load_combined_volume(out, call, combined) { return false; }
     }
     var coords: usize[3];
     for (var i: usize = 0; i < dimensions; i++) {
@@ -2402,6 +2417,7 @@ fn fragment_image_interface(program: SemanticProgram*, selected: FoundationNode*
         if sem_equal(sem_name(fn_node), "tower_shader_combined_volume_binding_v1") { volume_attribute = fn_node; }
         if sem_equal(sem_name(fn_node), "sample_plane_zero") { out.plane_sample = entity; }
         if sem_equal(sem_name(fn_node), "sampled_plane_extent") { out.plane_extent = entity; }
+        if sem_equal(sem_name(fn_node), "combined_volume_extent") { out.volume_extent = entity; }
         if sem_equal(sem_name(fn_node), "sample_combined_volume_zero") { out.volume_sample = entity; }
         if sem_equal(sem_name(fn_node), "volume_extent") { out.extent = entity; }
         if sem_equal(sem_name(fn_node), "sample_level_zero") { sample = entity; }
@@ -2550,6 +2566,11 @@ fn combined_fragment_parameters(selected: FoundationNode*, out: ComputeEmission*
         || !shader_scalar(volume, SVoid) || volume.parameters.length != 6 || !resource_matches(volume, 5, selected, last)
         || !shader_scalar(sem_get(volume.parameters.data[1]), SU32) || !shader_scalar(extent, SF32) || extent.parameters.length != 2
         || !shader_scalar(sem_get(extent.parameters.data[1]), SU32) { return error; }
+    if out.volume_extent != null {
+        var query = sem_get(out.volume_extent);
+        if !shader_scalar(query, SF32) || query.parameters.length != 3 || !resource_matches(query, 0, volume, 0)
+            || !shader_scalar(sem_get(query.parameters.data[1]), SU32) || !shader_scalar(sem_get(query.parameters.data[2]), SU32) { return error; }
+    }
     if sem_get(plane.parameters.data[0]).type.record == sem_get(volume.parameters.data[0]).type.record
         || sem_get(plane.parameters.data[0]).type.record == sem_get(selected.parameters.data[last]).type.record
         || sem_get(volume.parameters.data[0]).type.record == sem_get(selected.parameters.data[last]).type.record { return error; }
@@ -2866,7 +2887,7 @@ fn emit_parameter_shader(program: SemanticProgram*, selected: FoundationNode*, r
     if stage == WordShaderStage.Fragment {
         if out.rgba_output && !fragment_word_locals(&out, selected.body) { return out.error; }
         if !fragment_body(&out, selected.body) { return out.error; }
-        if out.volume_array != null && !out.volume_read { return "bound volume array requires a sample"; }
+        if out.volume_array != null && !out.volume_read { return "bound volume array requires a sample or extent query"; }
         if out.uniform_parameter != null && !out.uniform_read { return "bound uniform requires a scalar field read"; }
         if out.storage_parameter != null && !out.storage_read { return "bound storage image requires a texel read"; }
         if out.image_parameter != null && !out.image_read { return out.sampler_parameter == null && out.volume_array == null ? "bound storage image requires a texel read" : "bound sampled image requires a sample"; }

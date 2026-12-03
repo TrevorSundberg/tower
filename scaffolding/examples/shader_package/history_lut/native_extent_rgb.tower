@@ -1,0 +1,22 @@
+import tower;
+import library.graphics.combined_image;
+import library.graphics.plane_image;
+import library.graphics.storage_image;
+import library.graphics.fragment_color;
+
+[image_binding(1, 6)]
+[combined_volume_binding(0, 6, 10)]
+export fn present(x: u32, y: u32, bloom: SampledFloat2D*, volumes: CombinedVolumeArray*, color: FragmentColor*): void {
+    // Keep the alpha channel of the bound bloom image.
+    sample_plane_zero(bloom, 0.5, 0.5, color);
+    if x == 0 {
+        color.r = combined_volume_extent(volumes, 2, 0);
+        color.g = combined_volume_extent(volumes, 2, 1);
+        color.b = combined_volume_extent(volumes, 2, 2);
+    } else {
+        color.r = combined_volume_extent(volumes, 6, 0);
+        color.g = combined_volume_extent(volumes, 6, 1);
+        color.b = combined_volume_extent(volumes, 6, 2);
+    }
+    return;
+}
