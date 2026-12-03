@@ -1,24 +1,22 @@
 import tower;
-import library.fixed_vectors as fv;
 import library.float_vectors;
 import library.graphics.storage_image;
 
 struct SampledFloat2DArray {}
 struct WriteRgba32Float2DArray {}
-var Texel4: type = fv.f32_4;
 
 // Supplies the checked record identities to both image backends. No runtime call.
-extern fn tower_shader_float_vectors_v1(pair: f32_2*, triple: f32_3*, texel: Texel4*): void;
-extern fn array_load_zero(image: SampledFloat2DArray*, x: u32, y: u32, layer: u32, result: fv.f32_4*): void;
+extern fn tower_shader_float_vectors_v1(pair: f32_2*, triple: f32_3*, texel: f32_4*): void;
+extern fn array_load_zero(image: SampledFloat2DArray*, x: u32, y: u32, layer: u32, result: f32_4*): void;
 extern fn array_extent(image: WriteRgba32Float2DArray*, axis: u32): u32;
-extern fn array_store(image: WriteRgba32Float2DArray*, x: u32, y: u32, layer: u32, value: fv.f32_4*): void;
-extern fn texel_add(left: fv.f32_4*, right: fv.f32_4*, result: fv.f32_4*): void;
-extern fn texel_scale(value: fv.f32_4*, scale: f32, result: fv.f32_4*): void;
+extern fn array_store(image: WriteRgba32Float2DArray*, x: u32, y: u32, layer: u32, value: f32_4*): void;
+extern fn texel_add(left: f32_4*, right: f32_4*, result: f32_4*): void;
+extern fn texel_scale(value: f32_4*, scale: f32, result: f32_4*): void;
 
 struct WriteRgba16Float2DArray {}
-extern fn array_load_lod(image: SampledFloat2DArray*, x: u32, y: u32, layer: u32, lod: u32, result: fv.f32_4*): void;
+extern fn array_load_lod(image: SampledFloat2DArray*, x: u32, y: u32, layer: u32, lod: u32, result: f32_4*): void;
 extern fn array_half_extent(image: WriteRgba16Float2DArray*, axis: u32): u32;
-extern fn array_half_store(image: WriteRgba16Float2DArray*, x: u32, y: u32, layer: u32, value: fv.f32_4*): void;
+extern fn array_half_store(image: WriteRgba16Float2DArray*, x: u32, y: u32, layer: u32, value: f32_4*): void;
 
 struct SecondStorageImageBinding { group: u32; binding: u32; }
 fn second_storage_image_binding(group: u32, binding: u32): SecondStorageImageBinding { return {group: group, binding: binding}; }
