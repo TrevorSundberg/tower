@@ -1,0 +1,4 @@
+import tower;
+import browser as kernel;
+
+export fn selected(): decltype(kernel.reduce) { return kernel.reduce; }

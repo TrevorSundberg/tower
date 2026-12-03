@@ -1,0 +1,34 @@
+import tower;
+import library.graphics.array_image;
+import library.graphics.combined_image;
+
+struct TreeEntry { prefix: u8[192]; layer: f32; tail: u8[60]; }
+var EntryCount: u32 = 128;
+[fragment_storage(0, 24)]
+struct TreeState {
+    prefix: u8[8456]; entry_index: u32; enabled: u32;
+    reserved: u8[176]; entries: TreeEntry[EntryCount];
+}
+
+[fragment_push()]
+struct Frame { prefix: u8[112]; info: u32[4]; }
+
+// Alpha is the direct plane's coverage. Empty footprints use an ordinary mean.
+fn channel(a: f32, b: f32, c: f32, d: f32, wa: f32, wb: f32, wc: f32, wd: f32, total: f32): f32 {
+    if total > 0.0 { return (a * wa + b * wb + c * wc + d * wd) / total; }
+    return (a + b + c + d) * 0.25;
+}
+
+fn filter(a: Texel4*, b: Texel4*, c: Texel4*, d: Texel4*, wa: f32, wb: f32, wc: f32, wd: f32, total: f32, result: Texel4*): void {
+    result.r = channel(a.r, b.r, c.r, d.r, wa, wb, wc, wd, total);
+    result.g = channel(a.g, b.g, c.g, d.g, wa, wb, wc, wd, total);
+    result.b = channel(a.b, b.b, c.b, d.b, wa, wb, wc, wd, total);
+    result.a = channel(a.a, b.a, c.a, d.a, wa, wb, wc, wd, total);
+}
+
+fn reduce_taps(d0: Texel4*, d1: Texel4*, d2: Texel4*, d3: Texel4*, i0: Texel4*, i1: Texel4*, i2: Texel4*, i3: Texel4*, direct: Texel4*, ambient: Texel4*): void {
+    var weight = d0.a + d1.a + d2.a + d3.a;
+    filter(d0, d1, d2, d3, d0.a, d1.a, d2.a, d3.a, weight, direct);
+    direct.a = weight * 0.25;
+    filter(i0, i1, i2, i3, d0.a, d1.a, d2.a, d3.a, weight, ambient);
+}

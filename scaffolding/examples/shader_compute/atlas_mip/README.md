@@ -1,0 +1,42 @@
+# Dual-plane array mip
+
+The editable Tower kernel samples four row-major texels from each of two array textures. Direct alpha weights both RGB results and ambient alpha. A positive sum selects the weighted mean. Zero selects the plain mean. Direct alpha is the sum divided by four. Both target entries call the same `reduce_taps` in `reduction.tower`.
+
+| Resource | Vulkan | WebGPU |
+| --- | --- | --- |
+| Direct and ambient sampled 2D arrays | Set 0 bindings 25, 26. Bind both mips and read the u32 at push byte 120. | Group 0 bindings 900, 932. Bind a single previous-mip view and load LOD zero. |
+| Direct and ambient writable RGBA16F arrays | Set 1 bindings 4, 6 | Group 1 bindings 4, 6 |
+| Read-only tree state | Set 0 binding 24 | Group 0 binding 24 |
+
+Declare the sampled pair as `SampledFloat2DArray*` and the writable pair as `WriteRgba16Float2DArray*`. In order, the entry takes three global coordinates, the two inputs, the two outputs and its annotated block pointers. Use `image_binding`, `second_image_binding`, `storage_image_binding` and `second_storage_image_binding` on the kernel. In the selected function the declared image parameter determines which resource each operation uses. `array_load_lod` takes an explicit integer level. `array_half_extent` accepts literal X, Y and layer-count axes 0, 1 and 2. The Vulkan example uses a 128-byte push range. Each workgroup is 8×8×1.
+
+The bounded state covers the ordinary Draw fields through the end of its 128-entry table. Draw revision `dadbdcda` supplies enable at byte 8460, entry index at 8456 and a numeric f32 layer at `8832 + 256 * entry`. The receiver binds 41,408 bytes. Entries 13 and 127 contain fractional layers to distinguish conversion to i32 from loading raw f32 bits. Each array component in `tree.entries[entry].layer` uses its Foundation offset and element stride. Dispatch Z=0 writes the selected layer. Other Z invocations, disabled state, an invalid entry or layer, and XY outside either destination return before either store. Draw owns the production renderer and its compact binding projection. [Scoring words and provenance](../../../../docs/temporal-opcode-research-journal.md#tree-card-atlas-mip-interface-requested-by-draw)
+
+## Receiver
+
+Use the pinned Linux x64 development SDK and the LLVM 19.1.7 and Vulkan SDK environment described for the array mip example. `TOWERC` names the installed executable. `SDK/bin` supplies spirv-as, spirv-val and spirv-dis. With the extracted SDK, set `f="$kit/share/tower/examples/shader_compute/atlas_mip"`. Set `ATLAS_BROWSER_CHECK` to Tower's `scaffolding/examples/shader_package/grading/browser_check.mjs` in a checkout with the locked Playground Playwright dependencies. Supply a physical Vulkan ICD, the corresponding loader and a Chromium with hardware WebGPU support. The optional `CHROMIUM` variable selects its executable. [Linux build environment](../../../../docs/bootstrap-distribution.md)
+
+```bash
+set -euo pipefail
+export TOWERC="$kit/towerc" VULKAN_LOADER="$loader"
+unset TOWER_SHADER_RESOURCES
+(cd "$kit" && sha256sum --strict -c SHA256SUMS)
+bash "$f/build.sh" "$out/modules" vulkan
+bash "$f/build.sh" "$out/modules" webgpu
+bash "$f/check.sh" "$out/controls"
+bash "$f/device.sh" "$out/controls/stock" "$out/stock-device"
+ATLAS_EDIT=1 bash "$f/device.sh" "$out/controls/edit" "$out/edited-device"
+bash "$f/device.sh" "$out/controls/restored" "$out/restored-device"
+```
+
+Each native receiver verifies the selected module's manifest hash, retains the buffers, images, descriptors and pipeline until the submitted fence signals, and maps both complete destinations. WebGPU awaits queue completion and maps each readback. The comparison removes row padding. The 9×7 and 10×8 outputs have three layers and 3,432 total bytes. The larger output's last column and row expose an out-of-bounds write for the smaller destination. The four cases select mip 1/layer 1, mip 0/layer 2, disabled, and a layer beyond the bound views.
+
+On physical RTX 4060 Ti, driver 620.73.04, native Vulkan and Chromium 159.0.8154.6 WebGPU/Vulkan both produced the following SHA-256 over the two complete packed outputs in direct, ambient order.
+
+| Case | Stock and restored | Direct alpha scale edited to one half |
+| --- | --- | --- |
+| 0 | `8371207960b69bbee20bd792d4c7c300f947a88488f5917934a45a9276d2e055` | `8e7dde3f4553bcce60aac7358e74f126611563d23fb0ec116f285b0b9e96dd67` |
+| 1 | `48db5e8d3c1b1a5a3f67073ee57b8a7c9a1ff6eece6dcca3919cbae7c5b95c63` | `44941ae05905f87e144e8e7400a7952c5059fc3c3b31966d419fcd48f85003ee` |
+| 2 and 3 | `9752ff8e4cb61412ff036d3bb25bf466cd354ec55680db1c88239775f8acc7c1` | `9752ff8e4cb61412ff036d3bb25bf466cd354ec55680db1c88239775f8acc7c1` |
+
+The first two footprints in each selected layer reproduce Draw's weighted and zero-weight controls. Vulkan writes `4600 0000 0000 3600` then `4680 0000 0000 0000` on direct, and `4000 0000 0000 3800` then `4400 0000 0000 3900` on ambient. Disabled and guard texels retain `3c00 4000 4200 4400`. The browser matched the same complete bytes.

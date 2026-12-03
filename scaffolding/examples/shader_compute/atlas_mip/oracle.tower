@@ -1,0 +1,93 @@
+import tower;
+import fixture;
+
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fwrite(data: void*, size: usize, count: usize, file: void*): usize;
+extern fn fclose(file: void*): i32;
+extern fn getenv(name: u8*): u8*;
+extern fn atoi(text: u8*): i32;
+extern fn exit(code: i32): void;
+
+fn write_file(path: u8*, data: void*, size: usize): bool {
+    var file = fopen(path, "wb");
+    if file == null { return false; }
+    var count = fwrite(data, 1, size, file);
+    return fclose(file) == 0 && count == size;
+}
+
+// The bounded samples and expected results are nonnegative normal binary16
+// values or zero. Round ties to even when dropping the low 13 significand bits.
+fn half(value: f32): u16 {
+    if value == 0.0 { return 0; }
+    var word = bits(u32, value);
+    return convert(u16, ((word - 939524096 + 4095 + ((word >> 13) & 1)) >> 13));
+}
+
+fn sample(plane: u32, x: u32, y: u32, z: u32, mip: u32, channel: u32): f32 {
+    // Two adjacent footprints reproduce Draw's weighted and zero-weight probes.
+    if x < 4 && y < 2 {
+        var tap = x % 2 + 2 * y;
+        var dr: f32[4] = {0.0, 2.0, 8.0, 16.0};
+        var da: f32[4] = {0.0, 0.5, 1.0, 0.0};
+        var ar: f32[4] = {2.0, 6.0, 0.0, 8.0};
+        var aa: f32[4] = {1.0, 0.0, 0.75, 0.75};
+        if channel == 0 { return plane == 0 ? dr[tap] : ar[tap]; }
+        if channel == 3 { return plane == 0 ? (x < 2 ? da[tap] : 0.0) : aa[tap]; }
+        return 0.0;
+    }
+    if plane == 0 && channel == 3 {
+        if ((x / 2 + y / 2) & 1) == 0 { return 0.0; }
+        var weights: f32[4] = {0.25, 0.5, 0.25, 0.0};
+        return weights[(x & 1) + 2 * (y & 1)];
+    }
+    return convert(f32, (x * 3 + y * 7 + x * y + z * 17 + mip * 43 + channel * 23) % 97 + plane * 100);
+}
+
+fn reference_word(c: Case, image: u32, x: u32, y: u32, z: u32, k: u32, edited: bool): u16 {
+    var guard = half(convert(f32, k + 1));
+    if c.enabled == 0 || c.layer != z || x >= OutputWidth || y >= OutputHeight { return guard; }
+    var total: f32 = 0.0; var plain: f32 = 0.0; var weighted: f32 = 0.0;
+    for (var tap: u32 = 0; tap < 4; tap++) {
+        var sx = 2 * x + tap % 2; var sy = 2 * y + tap / 2;
+        var w = sample(0, sx, sy, z, c.mip, 3);
+        var v = sample(image - Planes, sx, sy, z, c.mip, k);
+        total += w; plain += v; weighted += w * v;
+    }
+    if image == Planes && k == 3 { return half(total * (edited ? 0.5 : 0.25)); }
+    return half(total > 0.0 ? weighted / total : plain * 0.25);
+}
+
+fn run(): bool {
+    if getenv("ATLAS_CASE") == null { return false; }
+    var c = variant(atoi(getenv("ATLAS_CASE")));
+    var input = alloc(u16, input_words()); if input == null { return false; } defer free(input);
+    var output = alloc(u16, output_words()); if output == null { return false; } defer free(output);
+    var n: usize = 0; var dst: usize = 0;
+    for (var image: u32 = 0; image < Planes * 2; image++) {
+        for (var mip: u32 = 0; mip < (image < Planes ? MipLevels : 1); mip++) {
+            for (var z: u32 = 0; z < Layers; z++) {
+                for (var y: u32 = 0; y < height(image, mip); y++) {
+                    for (var x: u32 = 0; x < width(image, mip); x++) {
+                        for (var k: u32 = 0; k < Channels; k++) {
+                            if image < Planes { input[n] = half(sample(image, x, y, z, mip, k)); }
+                            else {
+                                input[n] = half(convert(f32, k + 1));
+                                output[dst] = reference_word(c, image, x, y, z, k, getenv("ATLAS_EDIT") != null);
+                                dst++;
+                            }
+                            n++;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    var state: u32[StateBytes / sizeof(u32)] = default;
+    var entry: u32 = c.mip == 1 ? 127 : 13;
+    state[EntryIndexByte / sizeof(u32)] = entry;
+    state[EnabledByte / sizeof(u32)] = c.enabled;
+    state[(EntriesByte + convert(usize, entry) * EntryStride + LayerByte) / sizeof(u32)] = bits(u32, convert(f32, c.layer) + 0.5);
+    return n == input_words() && dst == output_words() && write_file("state.bin", bits(void*, &state), sizeof(decltype(state)))
+        && write_file("upload.bin", bits(void*, input), n * sizeof(u16)) && write_file("expected.bin", bits(void*, output), dst * sizeof(u16));
+}
+exit(run() ? 0 : 1);

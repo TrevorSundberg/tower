@@ -1,0 +1,156 @@
+import tower;
+import fixture;
+import .array_mip.vulkan_level;
+import library.graphics.vulkan.readback_clear;
+import library.graphics.vulkan.synchronization2_abi;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.counted_pipeline;
+import library.graphics.vulkan.counted_record;
+import library.graphics.vulkan.counted_device;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_image;
+import library.graphics.vulkan.readback_mapping;
+import library.graphics.vulkan.readback_oracle;
+import library.graphics.vulkan.bound_buffer;
+import library.graphics.vulkan.primary_command;
+import examples.shader_package.grading.sample_device;
+import library.graphics.vulkan.shader_module;
+import library.graphics.vulkan.counted_capture;
+
+var ArrayView: u32 = 5;
+var General: u32 = 1;
+var StorageImageDescriptor: u32 = 3;
+var StorageImageUsage: u32 = 8;
+var FrameWords: usize = 32;
+var InfoZ: usize = 30;
+
+struct AtlasBindings {
+    layout: VkDescriptorSetLayoutHandle*[2]; pool: VkDescriptorPoolHandle*[2]; set: VkDescriptorSetHandle*[2];
+    pipeline_layout: VkPipelineLayoutHandle*; pipeline: VkPipelineHandle*;
+}
+fn close_bindings(device: VkDeviceHandle*, owner: AtlasBindings*): void {
+    vkDestroyPipeline(device, owner.pipeline, null);
+    vkDestroyPipelineLayout(device, owner.pipeline_layout, null);
+    for (var i: usize = 0; i < 2; i++) {
+        vkDestroyDescriptorPool(device, owner.pool[i], null);
+        vkDestroyDescriptorSetLayout(device, owner.layout[i], null);
+    }
+}
+
+fn bind_group(device: VkDeviceHandle*, owner: AtlasBindings*, group: u32, images: ReadbackImage*, state: BoundBuffer*): bool {
+    var storage = group == 1;
+    var image_type = storage ? StorageImageDescriptor : SampledImage;
+    var count: u32 = storage ? 2 : 3;
+    var slots: u32[3] = {storage ? 4 : 25, storage ? 6 : 26, 24};
+    var bindings: VkDescriptorSetLayoutBinding[3];
+    for (var i: u32 = 0; i < count; i++) {
+        bindings[i] = {binding: slots[i], descriptorType: i < 2 ? image_type : VkDescriptorStorageBuffer,
+            descriptorCount: 1, stageFlags: VkComputeShader, ..default};
+    }
+    var info: VkDescriptorSetLayoutCreateInfo = {sType: VkSetLayoutTag, bindingCount: count, pBindings: &bindings[0], ..default};
+    if !vk_ok("descriptor layout", vkCreateDescriptorSetLayout(device, &info, null, &owner.layout[group])) { return false; }
+    var counts: VkDescriptorPoolSize[2] = {{descriptorType: image_type, descriptorCount: 2}, {descriptorType: VkDescriptorStorageBuffer, descriptorCount: 1}};
+    if !counted_allocate_typed_set(device, owner.layout[group], &counts[0], storage ? 1 : 2, &owner.pool[group], &owner.set[group]) { return false; }
+    var views: VkDescriptorImageInfo[2];
+    var buffer: VkDescriptorBufferInfo = {buffer: state.handle, range: convert(u64, StateBytes), ..default};
+    var writes: VkWriteDescriptorSet[3];
+    for (var i: u32 = 0; i < count; i++) {
+        writes[i] = {sType: VkWriteDescriptorTag, dstSet: owner.set[group], dstBinding: slots[i],
+            descriptorCount: 1, descriptorType: bindings[i].descriptorType, ..default};
+        if i < 2 {
+            views[i] = {imageView: images[group * Planes + i].view, imageLayout: General, ..default};
+            writes[i].pImageInfo = &views[i];
+        } else { writes[i].pBufferInfo = &buffer; }
+    }
+    vkUpdateDescriptorSets(device, count, &writes[0], 0, null);
+    return true;
+}
+
+fn prepare(device: VkDeviceHandle*, owner: AtlasBindings*, images: ReadbackImage*, state: BoundBuffer*): bool {
+    if !bind_group(device, owner, 0, images, state) || !bind_group(device, owner, 1, images, state) { return false; }
+    var range: VkPushConstantRange = {stageFlags: VkComputeShader, size: convert(u32, FrameWords * sizeof(u32)), ..default};
+    var layout: VkPipelineLayoutCreateInfo = {sType: VkPipelineLayoutTag, setLayoutCount: 2, pSetLayouts: &owner.layout[0],
+        pushConstantRangeCount: 1, pPushConstantRanges: &range, ..default};
+    if !vk_ok("pipeline layout", vkCreatePipelineLayout(device, &layout, null, &owner.pipeline_layout)) { return false; }
+    var module: VkShaderModuleHandle* = null;
+    if !checked_shader_file(vk_create_shader_module, device, getenv("ATLAS_SPV"), convert(usize, atoi(getenv("ATLAS_BYTES"))),
+        getenv("ATLAS_SHA256"), &module) { return false; }
+    defer vkDestroyShaderModule(device, module, null);
+    var info: VkComputePipelineCreateInfo = {sType: VkComputePipelineTag, layout: owner.pipeline_layout,
+        stage: {sType: VkShaderStageTag, stage: VkComputeShader, module: module, pName: "main", ..default}, ..default};
+    return vk_ok("compute pipeline", vkCreateComputePipelines(device, null, 1, &info, null, &owner.pipeline));
+}
+
+fn image_barrier(cmd: VkCommandBufferHandle*, image: ReadbackImage*, old_layout: u32, new_layout: u32,
+    from_stage: u32, from_access: u32, to_stage: u32, to_access: u32): void {
+    var barrier: VkImageMemoryBarrier = {sType: VkImageBarrierTag, image: image.image, subresourceRange: image.range,
+        srcQueueFamilyIndex: VkNoFamily, dstQueueFamilyIndex: VkNoFamily, oldLayout: old_layout, newLayout: new_layout,
+        srcAccessMask: from_access, dstAccessMask: to_access, ..default};
+    vkCmdPipelineBarrier(cmd, from_stage, to_stage, 0, 0, null, 0, null, 1, &barrier);
+}
+
+fn execute(ctx: ReadbackDevice*, c: Case): bool {
+    var device = ctx.device;
+    var upload: BoundBuffer = default; var state: BoundBuffer = default; var result: BoundBuffer = default;
+    defer { vk_release_bound_buffer(device, &result); vk_release_bound_buffer(device, &state); vk_release_bound_buffer(device, &upload); }
+    var host = VkHostVisible | VkHostCoherent;
+    if !vk_create_bound_buffer(ctx, &upload, convert(u64, input_words() * sizeof(u16)), VkTransferSrcUsage, host, {"create upload","bind upload"})
+        || !vk_create_bound_buffer(ctx, &state, convert(u64, StateBytes), VkStorageBufferUsage, host, {"create state","bind state"})
+        || !vk_create_bound_buffer(ctx, &result, convert(u64, output_words() * sizeof(u16)), VkTransferDstUsage, VkHostVisible, {"create readback","bind readback"})
+        || !upload_buffer(device, &upload, "upload.bin", input_words() * sizeof(u16))
+        || !upload_buffer(device, &state, "state.bin", StateBytes) { return false; }
+    var images: ReadbackImage[Planes * 2] = default;
+    defer { for (var i: u32 = 0; i < 2 * Planes; i++) { vk_release_readback_image(&images[i]); } }
+    var primary: PrimaryCommand = default;
+    if !vk_acquire_primary(device, ctx.family, 0, {"pool", "command"}, &primary) { return false; }
+    defer vk_release_primary(&primary);
+    var cmd = primary.command; var begin: VkCommandBufferBeginInfo = {sType: VkCommandBeginTag, ..default};
+    if !vk_ok("begin", vkBeginCommandBuffer(cmd, &begin)) { return false; }
+    var offset: usize = 0;
+    for (var i: u32 = 0; i < Planes * 2; i++) {
+        var levels: u32 = i < Planes ? MipLevels : 1;
+        var usage = VkTransferDstUsage | (i < Planes ? SampledUsage : StorageImageUsage | VkTransferSrcUsage);
+        if !vk_acquire_image_levels(ctx, {width(i, 0), height(i, 0), 1}, VkImage2D, ArrayView, Rgba16F, usage, DeviceLocal, levels, Layers, &images[i]) { return false; }
+        image_barrier(cmd, &images[i], 0, VkTransferDstOptimal, VkStageTop, 0, VkStageTransfer, VkTransferWrite);
+        for (var m: u32 = 0; m < levels; m++) {
+            var region: VkBufferImageCopy = {bufferOffset: convert(u64, offset), imageExtent: {width(i, m), height(i, m), 1},
+                imageSubresource: {aspectMask: VkColorAspect, mipLevel: m, layerCount: Layers, ..default}, ..default};
+            vkCmdCopyBufferToImage(cmd, upload.handle, images[i].image, VkTransferDstOptimal, 1, &region);
+            offset += words(i, m) * sizeof(u16);
+        }
+        image_barrier(cmd, &images[i], VkTransferDstOptimal, General, VkStageTransfer, VkTransferWrite, VkStageCompute, ShaderRead | VkShaderWrite);
+    }
+    var bindings: AtlasBindings = default; defer close_bindings(device, &bindings);
+    if !prepare(device, &bindings, &images[0], &state) { return false; }
+    vkCmdBindPipeline(cmd, VkComputeBindPoint, bindings.pipeline);
+    vkCmdBindDescriptorSets(cmd, VkComputeBindPoint, bindings.pipeline_layout, 0, 2, &bindings.set[0], 0, null);
+    var frame: u32[FrameWords] = default; frame[InfoZ] = c.mip;
+    vkCmdPushConstants(cmd, bindings.pipeline_layout, VkComputeShader, 0, convert(u32, sizeof(decltype(frame))), bits(void*, &frame));
+    vkCmdDispatch(cmd, tile_count(OutputWidth + 1), tile_count(OutputHeight + 1), Layers);
+    offset = 0;
+    for (var i = Planes; i < 2 * Planes; i++) {
+        image_barrier(cmd, &images[i], General, VkCopyLayout, VkStageCompute | VkStageTransfer, VkShaderWrite | VkTransferWrite, VkStageTransfer, VkTransferRead);
+        var region: VkBufferImageCopy = {bufferOffset: convert(u64, offset), imageExtent: {width(i, 0), height(i, 0), 1},
+            imageSubresource: {aspectMask: VkColorAspect, layerCount: Layers, ..default}, ..default};
+        vkCmdCopyImageToBuffer(cmd, images[i].image, VkCopyLayout, result.handle, 1, &region);
+        offset += words(i, 0) * sizeof(u16);
+    }
+    counted_buffer_barrier(cmd, result.handle, VkStageTransfer, VkStageHost, VkTransferWrite, VkHostRead);
+    return finish(ctx, cmd) && vk_read_mapped(device, result.memory, result.flags, {"map", "invalidate", true}, {"vulkan.bin", offset}, save);
+}
+fn check(): bool {
+    if getenv("ATLAS_CASE") == null || getenv("ATLAS_SPV") == null || getenv("ATLAS_SHA256") == null || getenv("ATLAS_BYTES") == null { return vk_failure("set ATLAS_CASE, ATLAS_SPV, ATLAS_SHA256 and ATLAS_BYTES"); }
+    var app: VkApplicationInfo = {pApplicationName: "dual-plane array readback", apiVersion: VkApi13, ..default};
+    var info: VkInstanceCreateInfo = {sType: 1, pApplicationInfo: &app, ..default};
+    var instance: VkInstanceHandle*; if !vk_ok("instance", vkCreateInstance(&info, null, &instance)) { return false; }
+    defer vkDestroyInstance(instance, null);
+    var physical: VkPhysicalDeviceHandle*; var props: VkPhysicalDeviceProperties;
+    if !readback_select_physical(instance, 0, &props, &physical) { return false; }
+    var ctx: ReadbackDevice = default;
+    if !readback_create_device(physical, VkComputeQueue, "compute queue required", null, &ctx) { return false; }
+    defer vkDestroyDevice(ctx.device, null);
+    return execute(&ctx, variant(atoi(getenv("ATLAS_CASE"))));
+}
+
+exit(check() ? 0 : 1);

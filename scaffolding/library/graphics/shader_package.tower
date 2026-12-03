@@ -15,6 +15,21 @@ struct ShaderAsset {
     entry: u8*;
 }
 
+fn shader_blocks_text(out: ByteBuffer*, graphics: PackageGraphicsInterface): bool {
+    var ok = true;
+    if graphics.block_count > FragmentBlockLimit { return false; }
+    for (var i: usize = 0; i < graphics.block_count; i++) {
+        var block = &graphics.blocks[i];
+        if block.push { ok &&= shader_field(out, "resource=push-constant,offset0"); }
+        else {
+            ok &&= shader_field(out, "resource=storage-read,group") && shader_coordinate_text(out, block.group)
+                && shader_field(out, ",binding") && shader_coordinate_text(out, block.binding);
+        }
+        ok &&= shader_field(out, ",bytes") && shader_coordinate_text(out, block.bytes) && bytes_push(out, 10);
+    }
+    return ok;
+}
+
 fn shader_field(out: ByteBuffer*, text: u8*): bool {
     var size: usize = 0;
     while text[size] != 0 { size++; }
@@ -300,11 +315,13 @@ fn shader_resource_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, si
             if graphics.array_compute {
                 ok &&= shader_field(out, graphics.plane_compute ? "compute\nlayout=global-local-workgroup-xyz-local-index\nresource=sampled-2d-float,group" : "compute\nlayout=global-invocation-xyz\nresource=sampled-2d-array-float,group")
                     && shader_coordinate_text(out, graphics.image_group) && shader_field(out, ",binding") && shader_coordinate_text(out, graphics.image_binding)
-                    && (!graphics.second_image || shader_field(out, "\nresource=sampled-2d-float,group")
+                    && (!graphics.second_image || shader_field(out, graphics.plane_compute ? "\nresource=sampled-2d-float,group" : "\nresource=sampled-2d-array-float,group")
                         && shader_coordinate_text(out, graphics.second_image_group) && shader_field(out, ",binding") && shader_coordinate_text(out, graphics.second_image_binding))
-                    && shader_field(out, graphics.plane_compute ? "\nresource=storage-write-2d-rgba32float,group" : "\nresource=storage-write-2d-array-rgba32float,group")
+                    && shader_field(out, graphics.plane_compute ? "\nresource=storage-write-2d-rgba32float,group" : graphics.second_storage ? "\nresource=storage-write-2d-array-rgba16float,group" : "\nresource=storage-write-2d-array-rgba32float,group")
                     && shader_coordinate_text(out, graphics.storage_group) && shader_field(out, ",binding") && shader_coordinate_text(out, graphics.storage_binding)
-                    && bytes_push(out, 10);
+                    && (!graphics.second_storage || shader_field(out, "\nresource=storage-write-2d-array-rgba16float,group")
+                        && shader_coordinate_text(out, graphics.second_storage_group) && shader_field(out, ",binding") && shader_coordinate_text(out, graphics.second_storage_binding))
+                    && bytes_push(out, 10) && shader_blocks_text(out, graphics);
             } else {
                 ok &&= shader_field(out, "compute\nlayout=storage-rw-u32,group")
                 && shader_coordinate_text(out, indexed == null ? 0 : indexed.group) && shader_field(out, ",binding")
@@ -361,16 +378,7 @@ fn shader_resource_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, si
                 } else { ok &&= shader_field(out, "0:f32:perspective-center"); }
             }
             ok &&= shader_field(out, ",out:location0:vec4f\nworkgroup=none\n");
-            if graphics.block_count > FragmentBlockLimit { return false; }
-            for (var i: usize = 0; i < graphics.block_count; i++) {
-                var block = &graphics.blocks[i];
-                if block.push { ok &&= shader_field(out, "resource=push-constant,offset0"); }
-                else {
-                    ok &&= shader_field(out, "resource=storage-read,group") && shader_coordinate_text(out, block.group)
-                        && shader_field(out, ",binding") && shader_coordinate_text(out, block.binding);
-                }
-                ok &&= shader_field(out, ",bytes") && shader_coordinate_text(out, block.bytes) && bytes_push(out, 10);
-            }
+            ok &&= shader_blocks_text(out, graphics);
             if graphics.uniform {
                 ok &&= shader_field(out, "resource=uniform,group") && shader_coordinate_text(out, graphics.uniform_group)
                     && shader_field(out, ",binding") && shader_coordinate_text(out, graphics.uniform_binding)

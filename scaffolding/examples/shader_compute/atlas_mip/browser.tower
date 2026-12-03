@@ -1,0 +1,46 @@
+import tower;
+import library.graphics.array_image;
+import library.graphics.storage_image;
+import library.graphics.plane_image;
+import reduction;
+
+[image_binding(0, 900)]
+[second_image_binding(0, 932)]
+[storage_image_binding(1, 4)]
+[second_storage_image_binding(1, 6)]
+export fn reduce(x: u32, y: u32, z: u32, direct: SampledFloat2DArray*, indirect: SampledFloat2DArray*, dst_direct: WriteRgba16Float2DArray*, dst_indirect: WriteRgba16Float2DArray*, tree: TreeState*): void {
+    if tree.enabled == 0 { return; }
+    if z != 0 { return; }
+    var entry = tree.entry_index;
+    if entry >= EntryCount { return; }
+    var layer = bits(u32, convert(i32, tree.entries[entry].layer));
+    if layer >= array_half_extent(dst_direct, 2) { return; }
+    if layer >= array_half_extent(dst_indirect, 2) { return; }
+    if x >= array_half_extent(dst_direct, 0) { return; }
+    if y >= array_half_extent(dst_direct, 1) { return; }
+    if x >= array_half_extent(dst_indirect, 0) { return; }
+    if y >= array_half_extent(dst_indirect, 1) { return; }
+    var sx = x * 2;
+    var sy = y * 2;
+    var lod: u32 = 0;
+    var d0: Texel4;
+    array_load_lod(direct, sx, sy, layer, lod, &d0);
+    var d1: Texel4;
+    array_load_lod(direct, sx + 1, sy, layer, lod, &d1);
+    var d2: Texel4;
+    array_load_lod(direct, sx, sy + 1, layer, lod, &d2);
+    var d3: Texel4;
+    array_load_lod(direct, sx + 1, sy + 1, layer, lod, &d3);
+    var i0: Texel4;
+    array_load_lod(indirect, sx, sy, layer, lod, &i0);
+    var i1: Texel4;
+    array_load_lod(indirect, sx + 1, sy, layer, lod, &i1);
+    var i2: Texel4;
+    array_load_lod(indirect, sx, sy + 1, layer, lod, &i2);
+    var i3: Texel4;
+    array_load_lod(indirect, sx + 1, sy + 1, layer, lod, &i3);
+    var color: Texel4; var ambient: Texel4;
+    reduce_taps(&d0, &d1, &d2, &d3, &i0, &i1, &i2, &i3, &color, &ambient);
+    array_half_store(dst_direct, x, y, layer, &color);
+    array_half_store(dst_indirect, x, y, layer, &ambient);
+}

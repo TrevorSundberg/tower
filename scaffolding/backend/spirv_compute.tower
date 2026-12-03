@@ -95,6 +95,7 @@ struct ComputeEmission {
     in_selection: bool;
     rgba_output: bool;
     image_parameter: void*;
+    second_storage_parameter: void*; second_storage_group: u32; second_storage_binding: u32;
     second_image_parameter: void*;
     second_image_group: u32;
     second_image_binding: u32;
@@ -813,8 +814,94 @@ fn image_index_owner(out: ComputeEmission*, index: FoundationNode*, member: void
     return owner;
 }
 
+// Resolve a scalar field through its real entry parameter and Foundation
+// members. A descriptor borrows a fixed word span. Array subscripts use
+// the actual element stride; pointer arithmetic and arbitrary locals fail.
+struct ArrayBlockAddress { block: usize; bytes: usize; dynamic_word: usize; }
+
+fn array_block_address(out: ComputeEmission*, entity: void*, address: ArrayBlockAddress*): bool {
+    var node = sem_get(entity);
+    if node.kind == KField {
+        if node.indirect {
+            var index = fragment_block_index(out, node.left);
+            if index >= out.block_count || out.blocks[index].push { return false; }
+            address.block = index;
+        } else { if !array_block_address(out, node.left, address) { return false; } }
+        address.bytes += sem_get(node.binding).byte_offset;
+        return true;
+    }
+    if node.kind != KIndex || !array_block_address(out, node.left, address) { return false; }
+    var owner = &sem_get(node.left).type;
+    if owner.scalar != SArray || owner.pointers != 0 || owner.record == null { return false; }
+    var stride = semantic_size(&sem_get(owner.record).element);
+    if stride == 0 || stride % sizeof(u32) != 0 { return false; }
+    var index = sem_get(node.right);
+    if index.kind == KOperand && index.constant {
+        if index.bits >= convert(u64, sem_get(owner.record).length) { return false; }
+        address.bytes += stride * convert(usize, index.bits);
+        return true;
+    }
+    if !shader_scalar(index, SU32) { return false; }
+    var subscript = compute_expression(out, node.right);
+    var scale = shader_integer_literal(out, convert(u64, stride / sizeof(u32)));
+    if subscript == 0 || scale == 0 { return false; }
+    var scaled = storage_address_op(out, subscript, scale, true);
+    if scaled == 0 { return false; }
+    address.dynamic_word = address.dynamic_word == 0 ? scaled : storage_address_op(out, address.dynamic_word, scaled, false);
+    return address.dynamic_word != 0;
+}
+
+fn array_block_value(out: ComputeEmission*, place: ArrayBlockAddress*, floating: bool): usize {
+    if place.bytes % sizeof(u32) != 0 || place.bytes >= out.blocks[place.block].record.size {
+        out.error = "unaligned or out-of-range read-only compute block field"; return 0;
+    }
+    var offset = shader_integer_literal(out, convert(u64, place.bytes / sizeof(u32)));
+    if offset != 0 && place.dynamic_word != 0 {
+        offset = storage_address_op(out, place.dynamic_word, offset, false);
+    }
+    if offset == 0 { return 0; }
+    var body = &out.body;
+    var value = out.next++;
+    if out.wgsl != null {
+        return wgsl_let(body, value) && (!floating || shader_text(body, "bitcast<f32>("))
+            && shader_text(body, "block") && host_json_unsigned(body, convert(u64, place.block))
+            && bytes_push(body, *"[") && wgsl_value(body, offset) && shader_text(body, floating ? "]);\n" : "];\n") ? value : 0;
+    }
+    var ptr = out.next++;
+    if !compute_id(body, ptr) || !shader_text(body, " = OpAccessChain %block_storage_uint ") || !block_name(body, place.block)
+        || !shader_text(body, " %zero ") || !compute_id(body, offset) || !bytes_push(body, 10)
+        || !compute_id(body, value) || !shader_text(body, " = OpLoad %u32 ") || !compute_id(body, ptr) || !bytes_push(body, 10) { return 0; }
+    if !floating { return value; }
+    var result = out.next++;
+    return compute_id(body, result) && shader_text(body, " = OpBitcast %f32 ") && compute_id(body, value) && bytes_push(body, 10) ? result : 0;
+}
+
 fn compute_expression(out: ComputeEmission*, entity: void*): usize {
     var n = sem_get(entity);
+    if out.array.half_pair {
+        if (n.kind == KField || n.kind == KIndex) && (shader_scalar(n, SF32) || shader_scalar(n, SU32)) {
+            var place: ArrayBlockAddress = {block: out.block_count, ..default};
+            if array_block_address(out, entity, &place) { return array_block_value(out, &place, shader_scalar(n, SF32)); }
+            if place.block < out.block_count { out.error = "read-only array block requires word-aligned fields and a u32 array index"; return 0; }
+        }
+        var signed = shader_scalar(n, SI32);
+        var from_float = signed && n.kind == KConvert && shader_scalar(sem_get(n.value), SF32);
+        if from_float || (n.kind == KBits && shader_scalar(n, SU32) && shader_scalar(sem_get(n.value), SI32)) {
+            var operand = compute_expression(out, n.value);
+            if operand == 0 { return 0; }
+            var id = out.next++;
+            if out.wgsl != null {
+                return wgsl_let(&out.body, id) && shader_text(&out.body, from_float ? "i32(" : "bitcast<u32>(")
+                    && wgsl_value(&out.body, operand) && shader_text(&out.body, ");\n") ? id : 0;
+            }
+            return compute_id(&out.body, id) && shader_text(&out.body, from_float ? " = OpConvertFToS %block_i32 " : " = OpBitcast %u32 ")
+                && compute_id(&out.body, operand) && bytes_push(&out.body, 10) ? id : 0;
+        }
+        if signed {
+            if n.kind == KOperand && !n.constant { return compute_binding(out, n.binding); }
+            out.error = "signed array layer requires a checked f32 conversion"; return 0;
+        }
+    }
     if out.array.record != null {
         if n.kind == KCall && n.binding == out.array.extent { return array_dimension(out, n); }
         if n.kind == KOperand && n.constant && shader_scalar(n, SF32) {
@@ -1049,6 +1136,7 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
 // Follow immutable Foundation parameter copies. Assignments to pointer
 // bindings are rejected by the stage store checker.
 fn resource_parameter_copy(parameter: void*, value: void*): bool {
+    if parameter == null { return false; }
     while value != null {
         var operand = sem_get(value);
         if operand.kind != KOperand || operand.constant || operand.binding == null { return false; }
@@ -1305,17 +1393,19 @@ fn wgsl_component(out: ComputeEmission*, field: TexelComponent*): bool {
 
 fn array_dimension(out: ComputeEmission*, call: FoundationNode*): usize {
     var axis = sem_get(call.items.data[1]);
-    if !resource_parameter_copy(out.storage_parameter, call.items.data[0]) || axis.kind != KOperand || !axis.constant || axis.bits > 1 {
-        out.error = "array_extent requires the destination and a literal X or Y axis"; return 0;
+    var second = resource_parameter_copy(out.second_storage_parameter, call.items.data[0]);
+    if (!second && !resource_parameter_copy(out.storage_parameter, call.items.data[0])) || axis.kind != KOperand || !axis.constant || axis.bits > (out.array.half_pair ? 2 : 1) {
+        out.error = out.array.half_pair ? "array_half_extent requires a bound destination and literal axis 0, 1 or 2" : "array_extent requires the destination and a literal X or Y axis"; return 0;
     }
     var id = out.next++;
     var body = &out.body;
     if out.wgsl != null {
-        return wgsl_let(body, id) && shader_text(body, "textureDimensions(array_dst)[")
+        if axis.bits == 2 { return wgsl_let(body, id) && shader_text(body, second ? "textureNumLayers(array_dst2);\n" : "textureNumLayers(array_dst);\n") ? id : 0; }
+        return wgsl_let(body, id) && shader_text(body, second ? "textureDimensions(array_dst2)[" : "textureDimensions(array_dst)[")
             && host_json_unsigned(body, axis.bits) && shader_text(body, "];\n") ? id : 0;
     }
     var dims = out.next++;
-    return compute_id(body, dims) && shader_text(body, out.array.plane ? " = OpImageQuerySize %xy %dst\n" : " = OpImageQuerySize %xyz %dst\n")
+    return compute_id(body, dims) && shader_text(body, out.array.plane ? " = OpImageQuerySize %xy %dst\n" : second ? " = OpImageQuerySize %xyz %dst2\n" : " = OpImageQuerySize %xyz %dst\n")
         && compute_id(body, id) && shader_text(body, " = OpCompositeExtract %u32 ") && compute_id(body, dims)
         && bytes_push(body, 32) && host_json_unsigned(body, axis.bits) && bytes_push(body, 10) ? id : 0;
 }
@@ -1342,7 +1432,7 @@ fn array_write_local(out: ComputeEmission*, slot: usize, value: usize): bool {
 
 fn array_transfer(out: ComputeEmission*, call: FoundationNode*, load: bool): bool {
     var resource = call.items.data[0];
-    var second = load && out.second_image_parameter != null && resource_parameter_copy(out.second_image_parameter, resource);
+    var second = resource_parameter_copy(load ? out.second_image_parameter : out.second_storage_parameter, resource);
     if !second && !resource_parameter_copy(load ? out.image_parameter : out.storage_parameter, resource) {
         out.error = "array access requires its bound resource"; return false;
     }
@@ -1352,26 +1442,29 @@ fn array_transfer(out: ComputeEmission*, call: FoundationNode*, load: bool): boo
         coord[i] = compute_expression(out, call.items.data[i + 1]);
         if coord[i] == 0 { return false; }
     }
-    var slot = array_texel_local(out, call.items.data[coords + 1]);
+    var explicit_lod = load && call.binding == out.array.load_lod;
+    var lod = explicit_lod ? compute_expression(out, call.items.data[coords + 1]) : 0;
+    if explicit_lod && lod == 0 { return false; }
+    var slot = array_texel_local(out, call.items.data[coords + (explicit_lod ? 2 : 1)]);
     if slot == 0 { return false; }
     var value = load ? out.next++ : array_read_local(out, slot, ClipComponents);
     if value == 0 { return false; }
     var b = &out.body;
     var ok = true;
     if out.wgsl != null {
-        ok = (load ? wgsl_let(b, value) && shader_text(b, second ? "textureLoad(array_src2, " : "textureLoad(array_src, ") : shader_text(b, "textureStore(array_dst, "))
+        ok = (load ? wgsl_let(b, value) && shader_text(b, second ? "textureLoad(array_src2, " : "textureLoad(array_src, ") : shader_text(b, second ? "textureStore(array_dst2, " : "textureStore(array_dst, "))
             && shader_text(b, "vec2<u32>(") && wgsl_value(b, coord[0]) && shader_text(b, ", ") && wgsl_value(b, coord[1])
             && shader_text(b, "), ") && (out.array.plane || wgsl_value(b, coord[2]) && shader_text(b, ", "))
-            && (load ? shader_text(b, "0") : wgsl_value(b, value)) && shader_text(b, ");\n");
+            && (load ? (explicit_lod ? wgsl_value(b, lod) : shader_text(b, "0")) : wgsl_value(b, value)) && shader_text(b, ");\n");
     } else {
         var address = out.next++;
         ok = compute_id(b, address) && shader_text(b, out.array.plane ? " = OpCompositeConstruct %xy " : " = OpCompositeConstruct %xyz ");
         for (var i: usize = 0; i < coords; i++) { ok &&= compute_id(b, coord[i]) && bytes_push(b, 32); }
         ok &&= bytes_push(b, 10);
         if load {
-            ok &&= compute_id(b, value) && shader_text(b, second ? " = OpImageFetch %rgba %src2 " : " = OpImageFetch %rgba %src ") && compute_id(b, address) && shader_text(b, " Lod %zero\n");
+            ok &&= compute_id(b, value) && shader_text(b, second ? " = OpImageFetch %rgba %src2 " : " = OpImageFetch %rgba %src ") && compute_id(b, address) && shader_text(b, " Lod ") && (explicit_lod ? compute_id(b, lod) : shader_text(b, "%zero")) && bytes_push(b, 10);
         } else {
-            ok &&= shader_text(b, "OpImageWrite %dst ") && compute_id(b, address) && bytes_push(b, 32) && compute_id(b, value) && bytes_push(b, 10);
+            ok &&= shader_text(b, second ? "OpImageWrite %dst2 " : "OpImageWrite %dst ") && compute_id(b, address) && bytes_push(b, 32) && compute_id(b, value) && bytes_push(b, 10);
         }
     }
     return ok && (!load || array_write_local(out, slot, value));
@@ -1409,12 +1502,21 @@ fn image_vector_math(out: ComputeEmission*, lhs: void*, rhs: void*, destination:
 fn array_compute_module(out: ComputeEmission*, text: ByteBuffer*): u8* {
     var wgsl = out.wgsl != null;
     var plane = out.array.plane;
+    var half_pair = out.array.half_pair;
+    var block_types: ByteBuffer = default;
+    defer bytes_dispose(&block_types);
     var ok = wgsl || shader_text(text, "OpCapability Shader\nOpCapability ImageQuery\nOpMemoryModel Logical GLSL450\nOpEntryPoint GLCompute %main \"main\" %gid")
         && (!plane || shader_text(text, " %lid %wid %lane")) && shader_text(text, "\nOpExecutionMode %main LocalSize ")
         && shader_dimensions(text, out.local, " ") && shader_text(text, "\nOpDecorate %gid BuiltIn GlobalInvocationId\nOpDecorate %array_dst NonReadable\n");
     ok &&= array_slot(text, wgsl, "array_src", out.image_group, out.image_binding, plane ? ": texture_2d<f32>;\n" : ": texture_2d_array<f32>;\n")
-        && (out.second_image_parameter == null || array_slot(text, wgsl, "array_src2", out.second_image_group, out.second_image_binding, ": texture_2d<f32>;\n"))
-        && array_slot(text, wgsl, "array_dst", out.storage_group, out.storage_binding, plane ? ": texture_storage_2d<rgba32float, write>;\n" : ": texture_storage_2d_array<rgba32float, write>;\n");
+        && (out.second_image_parameter == null || array_slot(text, wgsl, "array_src2", out.second_image_group, out.second_image_binding, plane ? ": texture_2d<f32>;\n" : ": texture_2d_array<f32>;\n"))
+        && array_slot(text, wgsl, "array_dst", out.storage_group, out.storage_binding, plane ? ": texture_storage_2d<rgba32float, write>;\n" : half_pair ? ": texture_storage_2d_array<rgba16float, write>;\n" : ": texture_storage_2d_array<rgba32float, write>;\n");
+    if half_pair {
+        ok &&= array_slot(text, wgsl, "array_dst2", out.second_storage_group, out.second_storage_binding, ": texture_storage_2d_array<rgba16float, write>;\n")
+            && (wgsl || shader_text(text, "OpDecorate %array_dst2 NonReadable\n"));
+        if wgsl { ok &&= array_wgsl_blocks(out, text); }
+        else { ok &&= fragment_blocks(out, text, &block_types); }
+    }
     if plane {
         if wgsl {
             ok &&= shader_text(text, "var<workgroup> tile_") && shader_text(text, out.wgsl.name)
@@ -1432,9 +1534,10 @@ fn array_compute_module(out: ComputeEmission*, text: ByteBuffer*): u8* {
     } else {
         ok &&= bytes_append(text, out.array.decorations.data, out.array.decorations.length)
             && shader_text(text, "%void = OpTypeVoid\n%fn = OpTypeFunction %void\n%u32 = OpTypeInt 32 0\n%f32 = OpTypeFloat 32\n%bool = OpTypeBool\n%xyz = OpTypeVector %u32 3\n%rgba = OpTypeVector %f32 4\n%local = OpTypePointer Function %rgba\n%in = OpTypePointer Input %xyz\n%gid = OpVariable %in Input\n")
-            && shader_text(text, plane ? "%sampled = OpTypeImage %f32 2D 0 0 0 1 Unknown\n%storage = OpTypeImage %f32 2D 0 0 0 2 Rgba32f\n" : "%sampled = OpTypeImage %f32 2D 0 1 0 1 Unknown\n%storage = OpTypeImage %f32 2D 0 1 0 2 Rgba32f\n")
+            && shader_text(text, plane ? "%sampled = OpTypeImage %f32 2D 0 0 0 1 Unknown\n%storage = OpTypeImage %f32 2D 0 0 0 2 Rgba32f\n" : half_pair ? "%sampled = OpTypeImage %f32 2D 0 1 0 1 Unknown\n%storage = OpTypeImage %f32 2D 0 1 0 2 Rgba16f\n" : "%sampled = OpTypeImage %f32 2D 0 1 0 1 Unknown\n%storage = OpTypeImage %f32 2D 0 1 0 2 Rgba32f\n")
             && shader_text(text, "%p_src = OpTypePointer UniformConstant %sampled\n%p_dst = OpTypePointer UniformConstant %storage\n%array_src = OpVariable %p_src UniformConstant\n%array_dst = OpVariable %p_dst UniformConstant\n%zero = OpConstant %u32 0\n");
         if out.second_image_parameter != null { ok &&= shader_text(text, "%array_src2 = OpVariable %p_src UniformConstant\n"); }
+        if half_pair { ok &&= shader_text(text, "%array_dst2 = OpVariable %p_dst UniformConstant\n") && bytes_append(text, block_types.data, block_types.length); }
         if out.array.uses_pair { ok &&= shader_text(text, "%pair = OpTypeVector %f32 2\n%local_pair = OpTypePointer Function %pair\n"); }
         if out.array.uses_triple { ok &&= shader_text(text, "%triple = OpTypeVector %f32 3\n%local_triple = OpTypePointer Function %triple\n"); }
         if out.uses_component_address {
@@ -1456,6 +1559,7 @@ fn array_compute_module(out: ComputeEmission*, text: ByteBuffer*): u8* {
             ok &&= compute_id(text, entry.id) && shader_text(text, " = OpVariable %local_word Function\n");
         }
         if out.second_image_parameter != null { ok &&= shader_text(text, "%src2 = OpLoad %sampled %array_src2\n"); }
+        if half_pair { ok &&= shader_text(text, "%dst2 = OpLoad %storage %array_dst2\n"); }
         ok &&= shader_text(text, "%src = OpLoad %sampled %array_src\n%dst = OpLoad %storage %array_dst\n%inv = OpLoad %xyz %gid\n%v1 = OpCompositeExtract %u32 %inv 0\n%v2 = OpCompositeExtract %u32 %inv 1\n%v3 = OpCompositeExtract %u32 %inv 2\n");
         if plane {
             ok &&= shader_text(text, "%li = OpLoad %xyz %lid\n%wi = OpLoad %xyz %wid\n%v10 = OpLoad %u32 %lane\n%v4 = OpCompositeExtract %u32 %li 0\n%v5 = OpCompositeExtract %u32 %li 1\n%v6 = OpCompositeExtract %u32 %li 2\n%v7 = OpCompositeExtract %u32 %wi 0\n%v8 = OpCompositeExtract %u32 %wi 1\n%v9 = OpCompositeExtract %u32 %wi 2\n");
@@ -1600,7 +1704,7 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
     if out.array.record != null {
         if n.kind == KCall {
             if n.value != null || n.binding == null { out.error = "image operations require a directly bound function"; return false; }
-            if n.binding == out.array.load || n.binding == out.array.store { return array_transfer(out, n, n.binding == out.array.load); }
+            if n.binding == out.array.load || n.binding == out.array.load_lod || n.binding == out.array.store { return array_transfer(out, n, n.binding != out.array.store); }
             if n.binding == out.array.add || n.binding == out.array.scale { return array_math(out, n, n.binding == out.array.add); }
             if n.binding != null && !sem_get(n.binding).external { return image_helper_call(out, n, true) != 0; }
         }
@@ -1646,12 +1750,13 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
                 return vector_push(&out.components, alias);
             }
         }
-        if out.array.plane {
+        if out.array.plane || out.array.half_pair {
             if n.kind == KLoop || n.kind == KBreak || n.kind == KContinue {
                 out.error = "workgroup image control flow supports structured if and return"; return false;
             }
             if n.kind == KDeclare && n.type.pointers == 1 && n.value != null &&
                 (resource_parameter_copy(out.storage_parameter, n.value) || resource_parameter_copy(out.image_parameter, n.value)
+                || resource_parameter_copy(out.second_storage_parameter, n.value) || fragment_block_index(out, n.value) < out.block_count
                 || resource_parameter_copy(out.second_image_parameter, n.value) || (n.type.scalar == SU32 && plane_local_owner(n.value) != null)) { return true; }
             if n.kind == KReturn && n.value == null && out.in_selection {
                 out.conditional_exit = true;
@@ -1780,7 +1885,7 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
         var binding: ComputeBinding = {declaration: entity, id: test};
         return vector_push(&out.bindings, binding);
     }
-    if n.kind == KDeclare && shader_word(out, n) && n.value != null {
+    if n.kind == KDeclare && (shader_word(out, n) || out.array.half_pair && shader_scalar(n, SI32)) && n.value != null {
         var id = compute_expression(out, n.value);
         if id == 0 { return false; }
         var slot = mutable_word(out, entity);
@@ -1837,7 +1942,7 @@ fn word_predicate(out: ComputeEmission*, entity: void*): usize {
     }
     var opcode: u8* = null;
     if condition.kind == KBinary && shader_scalar(condition, SBool) {
-        var word_equality = out.array.plane || out.stage == WordShaderStage.Fragment || out.parameter_record != null || out.paired;
+        var word_equality = out.array.record != null || out.stage == WordShaderStage.Fragment || out.parameter_record != null || out.paired;
         if condition.op == OEq && (out.stage == WordShaderStage.Vertex || word_equality) { opcode = out.wgsl != null ? " == " : " = OpIEqual %bool "; }
         if condition.op == ONe && word_equality { opcode = out.wgsl != null ? " != " : " = OpINotEqual %bool "; }
         if condition.op == OLt { opcode = out.wgsl != null ? " < " : " = OpULessThan %bool "; }
@@ -1846,11 +1951,11 @@ fn word_predicate(out: ComputeEmission*, entity: void*): usize {
         if condition.op == OGt { opcode = out.wgsl != null ? " > " : " = OpUGreaterThan %bool "; }
     }
     var operand_scalar = SU32;
-    if (out.parameter_record != null || out.array.plane || out.volume_array != null) && condition.kind == KBinary && shader_scalar(condition, SBool) && shader_scalar(sem_get(condition.left), SF32) {
+    if (out.parameter_record != null || out.array.record != null || out.volume_array != null) && condition.kind == KBinary && shader_scalar(condition, SBool) && shader_scalar(sem_get(condition.left), SF32) {
         operand_scalar = SF32;
         opcode = null;
-        if out.array.plane && condition.op == OGt { opcode = out.wgsl != null ? " > " : " = OpFOrdGreaterThan %bool "; }
-        if out.array.plane && condition.op == OLe { opcode = out.wgsl != null ? " <= " : " = OpFOrdLessThanEqual %bool "; }
+        if out.array.record != null && condition.op == OGt { opcode = out.wgsl != null ? " > " : " = OpFOrdGreaterThan %bool "; }
+        if out.array.record != null && condition.op == OLe { opcode = out.wgsl != null ? " <= " : " = OpFOrdLessThanEqual %bool "; }
         if condition.op == OLt { opcode = out.wgsl != null ? " < " : " = OpFOrdLessThan %bool "; }
         if condition.op == OGe { opcode = out.wgsl != null ? " >= " : " = OpFOrdGreaterThanEqual %bool "; }
     }
@@ -1892,14 +1997,14 @@ fn local_selection(out: ComputeEmission*, branch: FoundationNode*): bool {
     var no = out.next++;
     var merge = out.next++;
     if test == 0 || !word_selection_begin(out, test, yes, no, merge) || !compute_statement(out, branch.body) { return false; }
-    if out.returned != 0 && !out.array.plane { out.error = out.indexed != null ? "return inside indexed selection" : "return inside vertex selection"; return false; }
+    if out.returned != 0 && !(out.array.plane || out.array.half_pair) { out.error = out.indexed != null ? "return inside indexed selection" : "return inside vertex selection"; return false; }
     if out.wgsl != null {
         if !shader_text(&out.body, "} else {\n") { return false; }
     } else { if (!out.terminated && out.returned == 0 && !word_jump(out, merge)) || !word_label(out, no) { return false; } }
     out.returned = 0;
     out.terminated = false;
     if branch.otherwise != null && !compute_statement(out, branch.otherwise) { return false; }
-    if out.returned != 0 && !out.array.plane { out.error = out.indexed != null ? "return inside indexed selection" : "return inside vertex selection"; return false; }
+    if out.returned != 0 && !(out.array.plane || out.array.half_pair) { out.error = out.indexed != null ? "return inside indexed selection" : "return inside vertex selection"; return false; }
     var ended = out.terminated || out.returned != 0;
     out.returned = 0;
     out.terminated = false;
@@ -2403,6 +2508,7 @@ fn fragment_image_interface(program: SemanticProgram*, selected: FoundationNode*
     var storage_attribute: FoundationNode* = null;
     var sampler_attribute: FoundationNode* = null;
     var volume_attribute: FoundationNode* = null;
+    var second_storage_attribute: FoundationNode* = null;
     var second_image_attribute: FoundationNode* = null;
     var load: FoundationNode* = null;
     var attribute: FoundationNode* = null;
@@ -2410,6 +2516,10 @@ fn fragment_image_interface(program: SemanticProgram*, selected: FoundationNode*
         var fn_node = sem_get(entity);
         if !fn_node.external { continue; }
         if sem_equal(sem_name(fn_node), "tower_shader_uniform_binding_v1") { uniform_attribute = fn_node; }
+        if sem_equal(sem_name(fn_node), "tower_shader_second_storage_image_binding_v1") {
+            if second_storage_attribute != null { return "ambiguous second storage image binding protocol"; }
+            second_storage_attribute = fn_node;
+        }
         if sem_equal(sem_name(fn_node), "tower_shader_second_image_binding_v1") { second_image_attribute = fn_node; }
         if sem_equal(sem_name(fn_node), "tower_shader_storage_image_binding_v1") { storage_attribute = fn_node; }
         if sem_equal(sem_name(fn_node), "tower_fragment_storage_v1") { out.block_attribute = fn_node; }
@@ -2439,11 +2549,17 @@ fn fragment_image_interface(program: SemanticProgram*, selected: FoundationNode*
     var has_second_image = false;
     error = resource_slot(selected, second_image_attribute, &has_second_image, &out.second_image_group, &out.second_image_binding);
     if error != null { return error; }
+    error = resource_slot(selected, second_storage_attribute, &out.array.half_pair, &out.second_storage_group, &out.second_storage_binding);
+    if error != null { return error; }
+    if out.array.half_pair && (out.stage != WordShaderStage.Compute || !has_second_image || !has_storage || !has_image
+        || selected.parameters.length < 7 || selected.parameters.length > 7 + FragmentBlockLimit) {
+        return "paired array compute requires two sampled and two writable image parameters and bindings";
+    }
     var two_planes = out.stage == WordShaderStage.Compute && selected.parameters.length == 14;
     if two_planes && !(has_image && has_second_image && has_storage) {
         return "two sampled planes require image_binding, second_image_binding and storage_image_binding";
     }
-    if has_second_image && !two_planes { return "second_image_binding requires two sampled workgroup image parameters"; }
+    if has_second_image && !two_planes && !out.array.half_pair { return "second_image_binding requires two sampled workgroup image parameters"; }
     var has_uniform = false;
     error = resource_slot(selected, uniform_attribute, &has_uniform, &out.uniform_group, &out.uniform_binding);
     if error != null { return error; }
@@ -2477,23 +2593,29 @@ fn fragment_image_interface(program: SemanticProgram*, selected: FoundationNode*
         if !has_image || !has_storage || has_sampler || out.indexed != null { return "array compute requires one sampled and one storage image"; }
         if out.image_group == out.storage_group && out.image_binding == out.storage_binding { return "sampled and storage array bindings collide"; }
         var shape = "expected compute (x, y, layer: u32, sampled array, writable array): void";
+        if out.array.half_pair { shape = "expected global XYZ, two nominal sampled arrays, two writable RGBA16F arrays and optional annotated records"; }
         var coords: usize = 3;
         out.array.plane = selected.parameters.length == 13 || two_planes;
-        if two_planes && ((out.second_image_group == out.image_group && out.second_image_binding == out.image_binding)
+        if (two_planes || out.array.half_pair) && ((out.second_image_group == out.image_group && out.second_image_binding == out.image_binding)
             || (out.second_image_group == out.storage_group && out.second_image_binding == out.storage_binding)) {
             return "second sampled plane binding collides with another image";
         }
         if out.array.plane { coords = 10; shape = "expected global XYZ, local XYZ, group XYZ, lane, sampled 2D image, writable 2D image and workgroup texel array"; }
-        if (!out.array.plane && selected.parameters.length != 5) || !shader_scalar(selected, SVoid) || selected.body == null { return shape; }
+        if out.array.half_pair && ((out.second_storage_group == out.image_group && out.second_storage_binding == out.image_binding)
+            || (out.second_storage_group == out.second_image_group && out.second_storage_binding == out.second_image_binding)
+            || (out.second_storage_group == out.storage_group && out.second_storage_binding == out.storage_binding)) {
+            return "second writable array binding collides with another image";
+        }
+        if (!out.array.plane && !out.array.half_pair && selected.parameters.length != 5) || !shader_scalar(selected, SVoid) || selected.body == null { return shape; }
         for (var i: usize = 0; i < coords; i++) { if !shader_scalar(sem_get(selected.parameters.data[i]), SU32) { return shape; } }
         foreach (var entity in &program.functions) {
             var operation = sem_get(entity);
             if operation.external { array_protocol_function(&out.array, entity, sem_name(operation)); }
         }
         var source = sem_get(selected.parameters.data[coords]);
-        var destination_index = coords + (two_planes ? 2 : 1);
+        var destination_index = coords + (has_second_image ? 2 : 1);
         var destination = sem_get(selected.parameters.data[destination_index]);
-        if two_planes {
+        if has_second_image {
             out.second_image_parameter = selected.parameters.data[coords + 1];
             if !array_pointer(sem_get(out.second_image_parameter), source.type.record) { return "expected two sampled planes of the same checked type"; }
         }
@@ -2502,6 +2624,19 @@ fn fragment_image_interface(program: SemanticProgram*, selected: FoundationNode*
         if !array_vector_identities(&out.array) { return "invalid fixed f32 vector types in the image protocol"; }
         out.image_parameter = selected.parameters.data[coords];
         out.storage_parameter = selected.parameters.data[destination_index];
+        if out.array.half_pair {
+            out.second_storage_parameter = selected.parameters.data[destination_index + 1];
+            if !array_pointer(sem_get(out.second_storage_parameter), destination.type.record) { return "expected two nominal writable RGBA16F arrays"; }
+            for (var i = destination_index + 2; i < selected.parameters.length; i++) {
+                error = admit_fragment_block(out, selected.parameters.data[i], true);
+                if error != null { return error; }
+                var block = &out.blocks[out.block_count - 1];
+                if block.record.size % sizeof(u32) != 0 { return "read-only compute blocks require whole words"; }
+                if block.push && out.wgsl != null { return "WebGPU compute requires a descriptor for read-only state"; }
+                if !block.push && ((block.group == out.second_storage_group && block.binding == out.second_storage_binding)
+                    || (block.group == out.second_image_group && block.binding == out.second_image_binding)) { return "read-only block collides with paired images"; }
+            }
+        }
         if out.array.plane && !bind_workgroup_tile(program, selected, out) { return shape; }
         return null;
     }
@@ -2607,7 +2742,7 @@ fn admit_fragment_block(out: ComputeEmission*, parameter: void*, history: bool):
     if slot_error != null { return slot_error; }
     if storage == block.push || block.record.size == 0 || block.record.size > 4294967295 { return error; }
     if storage && ((block.group == out.image_group && block.binding == out.image_binding)
-        || (block.group == out.volume_group && block.binding == out.volume_binding)
+        || (!out.array.half_pair && block.group == out.volume_group && block.binding == out.volume_binding)
         || (history && block.group == out.storage_group && block.binding == out.storage_binding)) { return "native block descriptor bindings collide"; }
     for (var i: usize = 0; i < out.block_count; i++) {
         var prior = &out.blocks[i];
@@ -2840,6 +2975,7 @@ fn emit_parameter_shader(program: SemanticProgram*, selected: FoundationNode*, r
     }
     if out.array.record != null && package != null {
         *package = {array_compute: true, plane_compute: out.array.plane, image: true, storage: true, image_group: out.image_group, image_binding: out.image_binding,
+            second_storage: out.array.half_pair, second_storage_group: out.second_storage_group, second_storage_binding: out.second_storage_binding,
             second_image: out.second_image_parameter != null, second_image_group: out.second_image_group, second_image_binding: out.second_image_binding,
             storage_group: out.storage_group, storage_binding: out.storage_binding, ..default};
     }
@@ -2857,6 +2993,8 @@ fn emit_parameter_shader(program: SemanticProgram*, selected: FoundationNode*, r
             storage: out.storage_parameter != null, storage_group: out.storage_group, storage_binding: out.storage_binding,
             volume_count: out.volume_count, volume_group: out.volume_group, volume_binding: out.volume_binding,
             sampled: out.sampler_parameter != null, sampler_group: out.sampler_group, sampler_binding: out.sampler_binding, ..default};
+    }
+    if package != null && out.block_count != 0 {
         package.block_count = out.block_count;
         for (var i: usize = 0; i < out.block_count; i++) {
             var b = &out.blocks[i];
@@ -2876,6 +3014,7 @@ fn emit_parameter_shader(program: SemanticProgram*, selected: FoundationNode*, r
     if out.storage_parameter != null { inputs--; }
     if out.image_parameter != null { inputs--; }
     if out.second_image_parameter != null { inputs--; }
+    if out.second_storage_parameter != null { inputs--; }
     if out.sampler_parameter != null || out.volume_array != null { inputs--; }
     if stage == WordShaderStage.Vertex || out.rgba_output || out.tile_field != null { inputs--; }
     if indexed != null { inputs = 0; }
@@ -3115,13 +3254,21 @@ fn fragment_record(out: ComputeEmission*, decl: FoundationNode*, record: usize, 
 }
 
 fn fragment_blocks(out: ComputeEmission*, decorations: ByteBuffer*, types: ByteBuffer*): bool {
-    if out.block_count == 0 { return true; }
+    if out.block_count == 0 && !out.array.half_pair { return true; }
     var ok = shader_text(types, "%block_i32 = OpTypeInt 32 1\n%block_uint4 = OpTypeVector %u32 4\n%block_mat4 = OpTypeMatrix %rgba 4\n");
     for (var i: usize = 0; i < out.block_count; i++) {
         var block = &out.blocks[i];
         var storage = block.push ? " PushConstant" : " StorageBuffer";
         var record = out.next++; var pointer = out.next++;
-        if !fragment_record(out, block.record, record, decorations, types, false) { return false; }
+        if out.array.half_pair && !block.push {
+            var count = out.next++; var array = out.next++;
+            ok &&= compute_id(types, count) && shader_text(types, " = OpConstant %u32 ")
+                && host_json_unsigned(types, convert(u64, block.record.size / sizeof(u32))) && bytes_push(types, 10)
+                && compute_id(types, array) && shader_text(types, " = OpTypeArray %u32 ") && compute_id(types, count) && bytes_push(types, 10)
+                && compute_id(types, record) && shader_text(types, " = OpTypeStruct ") && compute_id(types, array) && bytes_push(types, 10)
+                && shader_text(decorations, "OpDecorate ") && compute_id(decorations, array) && shader_text(decorations, " ArrayStride 4\nOpMemberDecorate ")
+                && compute_id(decorations, record) && shader_text(decorations, " 0 Offset 0\n");
+        } else { if !fragment_record(out, block.record, record, decorations, types, false) { return false; } }
         ok &&= shader_text(decorations, "OpDecorate ") && compute_id(decorations, record) && shader_text(decorations, " Block\n");
         if !block.push {
             ok &&= shader_text(decorations, "OpDecorate ") && block_name(decorations, i) && shader_text(decorations, " NonWritable\nOpDecorate ")
@@ -3134,6 +3281,19 @@ fn fragment_blocks(out: ComputeEmission*, decorations: ByteBuffer*, types: ByteB
             && compute_id(types, pointer) && shader_text(types, storage) && bytes_push(types, 10);
     }
     return ok && shader_text(types, "%block_storage_float = OpTypePointer StorageBuffer %f32\n%block_storage_uint = OpTypePointer StorageBuffer %u32\n%block_push_float = OpTypePointer PushConstant %f32\n%block_push_uint = OpTypePointer PushConstant %u32\n");
+}
+
+// A read uses the checked Foundation byte offset into this immutable word span.
+fn array_wgsl_blocks(out: ComputeEmission*, text: ByteBuffer*): bool {
+    for (var i: usize = 0; i < out.block_count; i++) {
+        var block = &out.blocks[i];
+        if !shader_text(text, "@group(") || !host_json_unsigned(text, convert(u64, block.group))
+            || !shader_text(text, ") @binding(") || !host_json_unsigned(text, convert(u64, block.binding))
+            || !shader_text(text, ") var<storage, read> block") || !host_json_unsigned(text, convert(u64, i))
+            || !shader_text(text, ": array<u32, ") || !host_json_unsigned(text, convert(u64, block.record.size / sizeof(u32)))
+            || !shader_text(text, ">;\n") { return false; }
+    }
+    return true;
 }
 
 fn fragment_block_index(out: ComputeEmission*, value: void*): usize {

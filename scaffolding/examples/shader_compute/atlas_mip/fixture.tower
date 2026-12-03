@@ -1,0 +1,32 @@
+import tower;
+
+var Layers: u32 = 3;
+var Channels: u32 = 4;
+var Planes: u32 = 2;
+var MipLevels: u32 = 2;
+var SourceWidth: u32 = 38;
+var SourceHeight: u32 = 30;
+var OutputWidth: u32 = 9;
+var OutputHeight: u32 = 7;
+
+fn width(image: u32, mip: u32): u32 { return image < Planes ? SourceWidth >> mip : OutputWidth + image - Planes; }
+fn height(image: u32, mip: u32): u32 { return image < Planes ? SourceHeight >> mip : OutputHeight + image - Planes; }
+fn words(image: u32, mip: u32): usize { return convert(usize, width(image, mip) * height(image, mip) * Layers * Channels); }
+fn output_words(): usize { return words(Planes, 0) + words(Planes + 1, 0); }
+fn input_words(): usize { return convert(usize, Planes) * (words(0, 0) + words(0, 1)) + output_words(); }
+
+struct Case { layer: u32; enabled: u32; mip: u32; }
+fn variant(i: i32): Case {
+    if i == 0 { return {1, 1, 1}; }
+    if i == 1 { return {2, 1, 0}; }
+    if i == 2 { return {1, 0, 1}; }
+    return {Layers, 1, 0};
+}
+
+// Draw dadbdcda, ordinary tree buffer. Keep raw host offsets independent of the shader's checked records.
+var EntryIndexByte: usize = 8456;
+var EnabledByte: usize = 8460;
+var EntriesByte: usize = 8640;
+var EntryStride: usize = 256;
+var LayerByte: usize = 192;
+var StateBytes = EntriesByte + 128 * EntryStride;

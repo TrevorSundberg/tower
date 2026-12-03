@@ -204993,3 +204993,79 @@ Only the Node audit's provider data changed. The repair adds no native memory
 access, threading or rendering code. These measurements cover the local test
 harness. Full integration and site archival require a matching Jenkins run.
 The live receipt at diagnosis still matched the verified #310 archive above.
+
+### Checked dual-plane array mip on host 11
+
+Rendering assignment `92937f00-9a16-4d03-a0f2-a2ccfbc13dc4` qualified the
+ordinary Draw interface at `dadbdcda` from the controls at `be73a7b2`.
+The Tower checkout started at `204e37b8`, pulled `90777f4c`, incorporated
+Draw's confirmed byte offsets and reference words from `49e0ac13`, and
+fast-forwarded through `9509db00`. The initial clean one-pair build emitted
+SPIR-V `e639f0e8` and WGSL `0cbe56f6`; both complete modules and manifests
+remained byte-identical. The [receiver](../scaffolding/examples/shader_compute/atlas_mip/README.md)
+contains the mapping, selected views, host lifetime, commands and expected pixels.
+
+The original checker required five parameters for the array profile.
+Repeated attributes of the same nominal type fail semantic checking.
+The new entry reuses the existing second sampled binding, adds a distinct
+second storage binding and checks the two destination parameters against
+the nominal RGBA16F operations. Calls follow copies back to the selected
+parameter. An annotated record pointer gives a read-only block its identity.
+Both writers follow the checked field offset and array stride to the requested
+word. The synchronous emitter borrows nodes from the live checked program.
+Its coordinator owns the generated text until validation and package output.
+
+The first device experiment used a provisional two-word state. The final
+bounded fixture covers bytes 0 through 41407 of the ordinary tree buffer.
+Its CPU upload writes raw offsets independently of the shader record. At
+a nonzero entry the shader reads the layer as f32, converts it to i32 and
+uses it for both input and output arrays. The test uses entries 13 and 127,
+mips 0 and 1, neighboring layers, odd extents, a larger prefilled ambient
+output and partial workgroups. Native reflection shows sampled set 0 slots
+25 and 26, readonly slot 24, write-only set 1 slots 4 and 6, arrayed
+Rgba16f, and eight fetches using the value loaded from push member offset
+112 lane 2. Direct WGSL declares slots 900 and 932, uses LOD zero from
+the bound views and writes both `rgba16float` arrays.
+
+Linux x64, LLVM 19.1.7, physical RTX 4060 Ti, NVIDIA 620.73.04,
+Chromium 159.0.8154.6 with NVIDIA Vulkan. Stock, direct-alpha scale edit
+and restore passed all four cases on both backends. Each completion
+checked all 3,432 packed output bytes. Native fences signaled, the
+validation and synchronization checks were clean, and WebGPU completed
+queue submission, mapping and validation. Both backends reproduced Draw's
+weighted, zero-weight and disabled pixels. Eight invalid edits per target
+left the prior module and manifest intact, including unannotated replacement
+image types, collisions, duplicate attributes and a tree-state store.
+Flattened Foundation reparsed to the same modules. Draw owns production
+scene replay, compact projection and independent Intel timings.
+
+The clean build used `bash playground/scripts/build_linux_x64.sh OUT`
+with the checked-in Linux pin and no private bootstrap. The development
+compiler hashes to `236507149b61927473c9e33364a960cbd1d1599f603352def524ae904b4aef22`.
+The initial receiver failed to create the shader because it passed an
+uninitialized output handle. Initializing the slot to null satisfied the
+Vulkan helper's contract. The first CLI probe passed the kernel to
+`--symbol`; typed parameterless selectors now return the kernel.
+
+On one isolated Xeon E5-2676 v3 executor, the final vmstat interval was
+100% idle before measurement. Fresh compiler processes, warm filesystem,
+one warm-up and four alternating samples per arm. The old/new one-pair
+median wall times at one job were 0.790/0.805 s for Vulkan and
+0.750/0.760 s for WGSL. At four jobs they were 0.885/0.895 and
+0.865/0.900 s. Dual-plane emission took 0.795 s Vulkan and 0.785 s WGSL
+at one job, with median user/system times 0.750/0.040 and 0.750/0.035 s,
+and peak RSS medians 80,384 and 80,430 KiB. At four jobs it took 0.920
+and 0.900 s with 89,236 and 87,600 KiB. Every sample matched its pinned
+module and manifest. CPU affinity was core 2 or cores 2–5. These short
+compiles showed no parallel speedup. Heap allocation counts and GPU
+execution times were unmeasured.
+
+ASan with leak detection, LLVM local bounds and TSan compiler driver,
+host and pthread worker builds emitted both modules through the CLI.
+The four-job TSan replay reproduced both hashes. Link maps, the changed
+function's disassembly, raw timings and failure logs accompany the
+evidence. The Vulkan receiver also passed ASan and local bounds with
+full pixel checks. Its TSan executable exited 66 with a nested sanitizer
+SEGV before fence or pixel evidence. That device path has no completed
+TSan result. Full source-level UBSan and proprietary GPU driver
+instrumentation were unavailable.
