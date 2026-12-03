@@ -209217,3 +209217,14 @@ The live receipt after #333 still identified successful build 327 at
 The frame providers are published in Git. Site qualification needs a
 successful matching main build and its hosted archive receipt. This
 follow-up records verification against the implementation commit.
+
+Build 334 retried the same source revision, failed on the same
+`__table_base` symbol and archived zero artifacts. In the reproduced
+object above, `llvm-objdump -dr /tmp/interpreter.o` places both relocations
+inside `fast_interpreter_create_recording`. A `global.get` uses
+`R_WASM_GLOBAL_INDEX_LEB __table_base` at 0x1b9ff. The following
+`i32.const` at relocation 0x1ba11 uses
+`R_WASM_TABLE_INDEX_REL_SLEB tower.fn.fm_repair_scalar`. The add and
+store materialize the callback assigned by `m.graph.scalar = fm_repair_scalar`
+in `scaffolding/compiler/fast_interpreter.tower`, introduced at
+`bf2e0c61d3`. The live receipt still served build 327 after this retry.
