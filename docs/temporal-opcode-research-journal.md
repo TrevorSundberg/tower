@@ -202577,6 +202577,85 @@ the Debian validation layer needs the explicit synchronization feature in
 next dispatch. Both native check scripts now enable it. The packet entry
 below records instrumentation, costs and exact inputs.
 
+**Published source and device checks.** The assigned publisher reconciled
+the implementation with `5d4de77e95a25db5568768cea97816fdc5798d7a`
+and read back `c29b775ba7c739ecaf66715a7390f63f8a727dbc` on main.
+Its check ran the clean Linux x64 bootstrap, native Make and standalone
+recipes, negative/restore tests, caller control and debugger comparisons
+on that source. The rebuilt compiler SHA-256 was
+`f68d54817a68bf3dd7f01ab4ec1414e217bcdf9417f8c2e7f507eaa2d122e150`.
+Quarter/eighth canonical ordinary and control ELFs and the high-level
+restored application matched the pre-rebase executables byte for byte.
+The [198-file qualification packet](evidence/array_mip_vulkan_recorder_c29b775b.tar.gz)
+has SHA-256 `23a7e255870f0bdca4ba67d3a7d4401d28344e97da312c54b46c227c6c435b17`.
+Its README gives the compiler/SDK environment and reproduction commands
+for the two reference packets, on-device ownership test and loader trace.
+
+Vulkan selected NVIDIA 10de:2805, UUID b19c442c295158d9dda54afd59491e5c,
+driver 620.73.04, queue family/index 0/0. In the published quarter trace
+the caller uploaded all eight mips on primary `0x5559eef11160`. GDB
+captured 3,776 bytes at vkCreateShaderModule and matched the resulting
+module handle to compute pipeline creation. It checked the RGBA32F
+one-level five-layer views against each sampled/storage descriptor write
+at 740/21, and the bound pipeline, layout and set at each dispatch.
+The same primary took the subsequent eight-region copy and single submit.
+The caller waited on fence `0x230000000023`, observed its signal and
+mapped coherent memory. The canonical modules matched 9168bfd6, quarter
+`e90ec6b9…f00dd` and eighth `68bd3d64…ea46`. For both scales the
+128×128 seed, layer-2 edit and 19×15 input matched the CPU predictions
+and the frozen fenced readback digests across 1,747,600, 1,747,600
+and 27,840 bytes respectively. All six unsubmitted controls instead
+returned the complete initial upload. With explicit sync validation the
+ordinary and control recordings produced no diagnostics. Omitting the
+between-level barrier gave six read-after-write hazards on the full chain.
+The compiled high-level and canonical collision refusals retained their
+accepted products. Standalone checks exercised type errors, relocated
+slots and restoration on both targets.
+
+**Recording and application cost.** The isolated host had an Intel Xeon
+E5-2676 v3 (12 cores, 24 threads) and an idle physical RTX 4060 Ti.
+With fresh native processes, warm files and driver caches, the fenced
+full-chain median was 0.17 s wall and 0.16 s CPU for both paths over
+eight samples on CPU 2. Peak RSS was 106,556 KiB inline and 107,032 KiB
+borrowed. Odd-size medians were 0.16 s wall for both, 0.155/0.150 s CPU
+and 103,592/103,432 KiB peak RSS respectively. Files matched after each
+run. A recording-only comparison alternated on the same live pool with
+the same prepared sets, dispatches and barriers. Each arm warmed once,
+then recorded ten batches of 128 chains. Seven reductions took median
+16.77/17.29 µs per chain (inline/borrowed). The second invocation took
+17.28/17.23 µs. One odd-size reduction took median 2.58/2.46 µs and
+the second invocation took 2.44/2.72 µs. The standalone level call
+rebinds the pipeline for each level. It allocates no Tower objects.
+Driver-private allocation counts and GPU timestamps are unavailable.
+
+On the original d673de77 development compiler, four alternating warm-file
+build samples per arm produced the accepted ELF each time. With one
+compiler job, median wall/CPU seconds and peak KiB were 1.970/1.960/148296
+inline and 2.025/2.020/151860 borrowed. With four jobs on CPUs 2–5 these
+were 2.160/2.365/157492 and 2.200/2.420/160492. Four jobs increased elapsed
+time on this example. The new path imports the native borrowed-pass library.
+
+**Instrumentation.** LLVM 19 address/leak and local-bounds builds drove
+the ordinary application through its fence and matched the full readback.
+Core validation with leak detection exited zero. With explicit sync
+validation, both the original and changed executables still matched, then
+LSan exited 1 for 3,920 bytes in eight allocations. The loader map placed
+all eight allocation callers at identical offsets in the Khronos validation
+layer, including +0xb4a289 and +0xb7cff8. On TSan both executables stopped
+before readback. The debugger caught SIGSEGV in libclang_rt.tsan during
+intercepted calloc from NVIDIA eglcore, including with the layer disabled.
+The recorder was inlined into tower_main. The packet includes instrumented
+IR call-site inventories, disassembly, link maps and debugger frames. The
+local-bounds pass does not provide full source-level UBSan coverage. These
+native tests use a caller thread and the proprietary driver's transport.
+
+At 12:44 UTC on December 3 the source SHA had zero GitHub statuses and
+check runs. The Jenkins build API returned HTTP 401 to host 11. The hosted
+receipt still identified `0da8724e5898bb22c0b407f56399fdec108b581d`,
+archive `9fd9aa3b51b260b16d6bbc695a65954955665308329c41a71ee40703330b34fb`.
+A matching successful build and site archive for the recorder remain
+outstanding. [Live build receipt](https://tower-lang.org/kinmen-build.json)
+
 ### Source-imported history LUT vertex on host 11
 
 Rendering assignment `8bf6f6b8-a26e-41e8-9935-d00f756018bd` starts
