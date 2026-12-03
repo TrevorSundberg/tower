@@ -13,3 +13,9 @@ endif
 $(webidl_guest): $(example)$(webidl_entry) $(TOWERC) $(rules) $(webidl_binding) $(webidl_rule)
 	$(TOWERC) $< --jobs $(JOBS) --foundation $(sources)/foundation.tower --target wasm32-unknown-unknown \
 	    --webidl --providers $(sources)/library/graphics/providers/catalog.tower --depfile $@.d -o $@
+
+# A retained depfile can still name the previous entry. Give recorded local
+# sources empty Make rules so a removed one triggers a fresh dependency scan.
+# The configured entry itself remains a required input.
+webidl_local_sources := $(filter $(abspath $(example))/%.tower,$(file <$(webidl_guest).d))
+$(filter-out $(abspath $(example)$(webidl_entry)),$(webidl_local_sources)):

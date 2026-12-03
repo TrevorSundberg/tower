@@ -195361,6 +195361,74 @@ the `5c166149` compiler failed on the current mip shader. The packet retains
 both errors, exact input hashes, commands, depfiles and matched samples.
 The requested host-2 packet is `127dbde2-f3ad-4a3d-ab97-d78b186dec5e.tar.gz`.
 
+### Retained direct WebIDL guest build after an entry rename
+
+Assignment `8447f7a0-e3c3-40b6-b0ea-92bf43944276` on Linux host 11.
+The archive from `127dbde2-f3ad-4a3d-ab97-d78b186dec5e` and all six
+required members matched the input manifest. Its rename control built
+into an empty directory. Its incremental control touched the declaration
+and rule with the original source still present.
+
+With the published `1dfde64d` compiler and sources archived from
+`948ecf03`, the ordinary allocation, array mip and storage pair Make
+targets each reproduced the corresponding retained Wasm and passed
+`make -q`. Moving each entry to `renamed_guest.tower` and updating
+`webgpu_browser.entry` left its absolute former path in the installed
+depfile. Each normal Make invocation exited 2 on that prerequisite
+before running the compiler. The three good outputs survived.
+
+The shared Make rule now reads the local Tower prerequisites recorded by
+the previous guest build and gives them empty rules, excluding the
+currently declared entry. This is GNU Make's dummy-prerequisite idiom:
+a disappeared input can trigger the normal compile, which resolves
+imports afresh and writes the new depfile. Existing older depfiles work
+on the first retry. The current source still has to exist.
+
+On the three failing build directories, each renamed source compiled once
+with the original flags (`--jobs 1 --foundation …/foundation.tower --target
+wasm32-unknown-unknown --webidl --providers …/providers/catalog.tower`).
+Each subsequent `make -q` exited 0. The old paths disappeared, and the
+new entry, catalog, WebGPU provider and target runtime appeared in each
+depfile. The original depfiles matched the retained ones after substituting
+the two checkout and kit roots. The Wasm SHA-256 values before and after
+were `9e6e5761…992549` (allocation), `e361ece6…3f0caa` (mip) and
+`13d09e53…65c57e5a253d` (particle, full digest in the evidence).
+
+Touching only the active entry, an import, the selected provider, the
+catalog or the runtime triggered one mip rebuild apiece. A missing active
+entry failed in Make. Removing the imported `reduce.tower` failed in the
+compiler and named the import. Both preserved the previous Wasm and
+depfile, and repairs passed. With a relative relocated allocation source
+and installed resources, a failed rename also preserved both files. An
+initial misplaced import exercised the import-order error. Moving the
+missing import into the import block exercised lookup failure, and
+repairing it recovered the original bytes with the installed provider.
+
+The current-main check uses the published float-vector kit (archive
+`c5cb35a8…14d5c7`), since mip now uses by-value vector operations. The
+three targets and the newer fourth caller, `indexed_frame/app.wasm`, each
+matched their own pre-rename product. The original eight explicit audit
+contexts retain the earlier coverage above. The change is confined to
+Make; the generic depfile emitter, linked programs and runtime have no new
+sanitizer or concurrency path.
+
+Host 11, Xeon E5-2676 v3, GNU Make 4.3, Debian LLVM/LLD 19.1.7, one
+worker on CPU 0 under both host timing locks. The two one-second idle
+intervals showed 100% idle. Timings use the same `948ecf03` sources, kit,
+flags and output path for both rules, one warm-up, then three interleaved
+samples per arm with checked output. Medians are wall seconds, user plus
+system seconds and peak RSS in KiB.
+
+| Work | Previous rule | Repaired rule |
+| --- | --- | --- |
+| Allocation rebuild | 1.33 / 1.32 / 96340 | 1.33 / 1.32 / 96920 |
+| Mip rebuild | 1.36 / 1.35 / 96284 | 1.35 / 1.35 / 96300 |
+| 100 clean allocation queries | 0.22 / 0.21 / 3172 | 0.22 / 0.21 / 3116 |
+| 100 clean mip queries | 0.22 / 0.21 / 3224 | 0.22 / 0.22 / 3136 |
+
+Clean queries include process startup. Make exposes no allocation counter
+here. The raw packet is `8447f7a0-e3c3-40b6-b0ea-92bf43944276.tar.gz`.
+
 ### Provider selection for the allocation browser import audit
 
 Jenkins #254 at `51ea965adf965cd5b0ec0b62a4f387ebc4878b0f` recorded
