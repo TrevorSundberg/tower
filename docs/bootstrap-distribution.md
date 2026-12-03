@@ -552,3 +552,11 @@ records the installed assembler and validator in raw shader depfiles. Its
 is `49e21f3fca9136ee9d82cadf9e7cf95cc20c13ba82d1e7bdf970a4ce18ccf34d`.
 The [installed-kit check](temporal-opcode-research-journal.md#windows-fractional-vulkan-kit-with-raw-shader-tool-prerequisites)
 includes the Make replay and the results under Wine.
+
+The [Windows x64 compute authoring ZIP](../distributions/tower-vulkan-compute-7b384742-win64.zip)
+builds edited allocation and particle-command sources using Vulkan 1.1.
+It also includes the raster authoring fixtures. Its build source is
+`7b384742078cbfb047dde9858ddbae0a21b94a9b` and its ZIP SHA-256 is
+`013656956d5b67cb6df1db6cdaa8d358513334728bad993a10ff2741ae228a31`.
+The [PowerShell replay](../scaffolding/examples/shader_compiler_windows/README.md#vulkan-compute-authoring-on-windows)
+gives the two commands, source edits, expected module hashes and restoration steps.

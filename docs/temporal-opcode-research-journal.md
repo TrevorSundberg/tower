@@ -199275,3 +199275,29 @@ resource declarations and both public Tower fixtures. The existing Win64
 file checks, adjacent tool invocation and staged writes serve both compute
 and raster stages. A bootstrap build of the changed PE unit and a full PE
 link passed. Both stock sources compiled under Wine to the Linux hashes.
+
+**Installed producer check.** The assignment publisher rebased onto
+`cfcab9ae`, rebuilt with the checked-in Linux bootstrap and
+`bash scaffolding/examples/shader_compiler_windows/package.sh tools.zip NEW.zip`,
+and reran the extracted PE before publishing `7b384742078cbfb047dde9858ddbae0a21b94a9b`.
+The Windows tools input was the original checksum-pinned SPIRV-Tools installation.
+The resulting [ZIP](../distributions/tower-vulkan-compute-7b384742-win64.zip)
+has SHA-256 `013656956d5b67cb6df1db6cdaa8d358513334728bad993a10ff2741ae228a31`.
+All 26 installed manifest entries verified.
+
+On Debian 12 x64, Ryzen 5 5600X, Clang/LLVM 19.1.7, Wine 8.0, the
+PE and adjacent executable tools ran in a new install with spaces in
+the path. Both project files were outside the kit. Stock, edited and
+restored output at the same path validated under Vulkan 1.1 and matched
+all four [Linux hash references](#windows-host-vulkan-compilation-of-edited-compute-sources).
+Disassembly showed GLCompute main, local size 1×1×1, and four-byte storage
+stride in both modules. Allocation had one storage descriptor at 0:1 and a
+32-member push block with offsets 0 through 124. Particle commands had two
+storage descriptors at 0:1 and 1:2. The depfiles named the project source,
+installed resource module and both executed tools. An undefined variable,
+each missing tool, and a real assembler substituted for the validator all
+failed and preserved the preceding module and depfile. Malformed coordinates
+and a vertex-stage request with indexed storage also failed. The packaged
+raster batch passed including edited fire, zero divisor, source alias and
+validator controls. This receipt covers producer execution under Wine.
+Native Windows execution of these exact bytes belongs to the receiver.
