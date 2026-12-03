@@ -361,6 +361,16 @@ fn shader_resource_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, si
                 } else { ok &&= shader_field(out, "0:f32:perspective-center"); }
             }
             ok &&= shader_field(out, ",out:location0:vec4f\nworkgroup=none\n");
+            if graphics.block_count > FragmentBlockLimit { return false; }
+            for (var i: usize = 0; i < graphics.block_count; i++) {
+                var block = &graphics.blocks[i];
+                if block.push { ok &&= shader_field(out, "resource=push-constant,offset0"); }
+                else {
+                    ok &&= shader_field(out, "resource=storage-read,group") && shader_coordinate_text(out, block.group)
+                        && shader_field(out, ",binding") && shader_coordinate_text(out, block.binding);
+                }
+                ok &&= shader_field(out, ",bytes") && shader_coordinate_text(out, block.bytes) && bytes_push(out, 10);
+            }
             if graphics.uniform {
                 ok &&= shader_field(out, "resource=uniform,group") && shader_coordinate_text(out, graphics.uniform_group)
                     && shader_field(out, ",binding") && shader_coordinate_text(out, graphics.uniform_binding)
@@ -372,9 +382,14 @@ fn shader_resource_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, si
                     && shader_coordinate_text(out, graphics.storage_binding) && bytes_push(out, 10);
             }
             if graphics.image {
-                ok &&= shader_field(out, graphics.sampled ? "resource=sampled-3d-filterable-float,group" : "resource=storage-read-2d-rgba16float,group")
+                ok &&= shader_field(out, graphics.volume_count != 0 ? "resource=combined-2d-filterable-float,group" : graphics.sampled ? "resource=sampled-3d-filterable-float,group" : "resource=storage-read-2d-rgba16float,group")
                     && shader_coordinate_text(out, graphics.image_group) && shader_field(out, ",binding")
                     && shader_coordinate_text(out, graphics.image_binding) && bytes_push(out, 10);
+                if graphics.volume_count != 0 {
+                    ok &&= shader_field(out, "resource=combined-3d-filterable-float-array,group") && shader_coordinate_text(out, graphics.volume_group)
+                        && shader_field(out, ",binding") && shader_coordinate_text(out, graphics.volume_binding)
+                        && shader_field(out, ",count") && shader_coordinate_text(out, graphics.volume_count) && bytes_push(out, 10);
+                }
                 if graphics.sampled {
                     ok &&= shader_field(out, "resource=filtering-sampler,group") && shader_coordinate_text(out, graphics.sampler_group)
                         && shader_field(out, ",binding") && shader_coordinate_text(out, graphics.sampler_binding) && bytes_push(out, 10);

@@ -1,0 +1,221 @@
+import tower;
+import library.graphics.vulkan.counted_record;
+import library.graphics.vulkan.counted_pipeline;
+import library.graphics.vulkan.readback_clear;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_oracle;
+import library.graphics.vulkan.readback_image;
+import library.graphics.vulkan.readback_completion;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_mapping;
+import library.graphics.vulkan.bound_buffer;
+import library.graphics.vulkan.primary_command;
+import library.graphics.vulkan.shader_module;
+import library.graphics.vulkan.synchronization2_abi;
+import examples.shader_package.grading.sample_device;
+import native_blocks;
+import logc;
+
+var CombinedDescriptor: u32 = 1;
+var HistoryDescriptor: u32 = 3;
+var BufferDescriptor: u32 = 7;
+var StorageBufferUsage: u32 = 32;
+var StorageImageUsage: u32 = 8;
+var GeneralLayout: u32 = 1;
+var LutCount: usize = 10;
+var Target: VkExtent2D = {width: 101, height: 101};
+var Pixels = convert(usize,Target.width * Target.height);
+var FrameBytes = Pixels * sizeof(f32[4]);
+var StepCount: usize = 6;
+
+enum Input: u32 { History, Bloom, Grade, Other }
+fn ramp16(channel: u32): u16 {
+    if channel == 0 { return 0; }
+    // channel/32 is exactly representable at both precisions for 1..31.
+    return convert(u16,(bits(u32,convert(f32,channel) / 32.0) >> 13) - ((127-15) << 10));
+}
+
+fn stage_image(ctx: ReadbackDevice*, cmd: VkCommandBufferHandle*, kind: Input, image: ReadbackImage*, stage: BoundBuffer*): bool {
+    var volume = kind == Input.Grade || kind == Input.Other;
+    var shape: VkExtent3D = {width: Target.width, height: Target.height, depth: 1};
+    if volume { shape = {width: Side, height: Side, depth: Side}; }
+    if kind == Input.Bloom { shape = {width: 400, height: 225, depth: 1}; }
+    var usage = kind == Input.History ? StorageImageUsage : SampledUsage;
+    if !vk_acquire_shaped_image(ctx, shape, volume ? Image3D : VkImage2D, volume ? View3D : VkView2D, Rgba16F,
+        usage | VkTransferDstUsage, DeviceLocal, image) { return false; }
+    var count = convert(usize,shape.width * shape.height * shape.depth);
+    if !vk_create_bound_buffer(ctx, stage, convert(u64,count*sizeof(u16[4])), VkTransferSrcUsage, VkHostVisible | VkHostCoherent,
+        {create: "create upload", bind: "bind upload"}) { return false; }
+    var data: void*;
+    if !vk_ok("map upload",vkMapMemory(ctx.device, stage.memory, 0, VkWholeSize, 0, &data)) { return false; }
+    var words = bits(u16*,data);
+    for (var i: usize = 0; i < count; i++) {
+        var x = convert(u32,i) % shape.width; var y = (convert(u32,i) / shape.width) % shape.height;
+        match kind {
+            Input.History => { words[4*i] = 0; words[4*i+1] = 12288; words[4*i+2] = 16384; }
+            Input.Bloom => {
+                words[4*i] = x == 51 ? 15360 : 0;
+                words[4*i+1] = x == 50 ? 15360 : 0;
+                words[4*i+2] = y == 51 ? 15360 : 0;
+            }
+            Input.Grade => {
+                words[4*i] = ramp16(x); words[4*i+1] = ramp16(y); words[4*i+2] = ramp16(convert(u32,i)/(Side*Side));
+            }
+            _ => { words[4*i] = 14336; words[4*i+1] = 0; words[4*i+2] = 15360; }
+        }
+        words[4*i+3] = 15360;
+    }
+    vkUnmapMemory(ctx.device,stage.memory);
+    upload_volume(cmd, stage.handle, image, shape, volume ? ReadOnlyLayout : GeneralLayout);
+    return true;
+}
+
+fn binding(slot: u32, kind: u32, count: u32): VkDescriptorSetLayoutBinding {
+    return {binding: slot, descriptorType: kind, descriptorCount: count, stageFlags: VkFragmentShader, ..default};
+}
+
+fn create_set(device: VkDeviceHandle*, slots: VkDescriptorSetLayoutBinding*, count: u32, layout: VkDescriptorSetLayoutHandle**,
+        pool: VkDescriptorPoolHandle**, set: VkDescriptorSetHandle**): bool {
+    var info: VkDescriptorSetLayoutCreateInfo = {sType: VkSetLayoutTag, bindingCount: count, pBindings: slots, ..default};
+    if !vk_ok("create set layout",vkCreateDescriptorSetLayout(device, &info, null, layout)) { return false; }
+    var sizes: VkDescriptorPoolSize[3];
+    if count > 3 { return vk_failure("too many descriptor kinds"); }
+    for (var i: u32 = 0; i < count; i++) { sizes[i] = {descriptorType: slots[i].descriptorType, descriptorCount: slots[i].descriptorCount}; }
+    return counted_allocate_typed_set(device, *layout, &sizes[0], count, pool, set);
+}
+
+fn write(set: VkDescriptorSetHandle*, slot: VkDescriptorSetLayoutBinding, image: VkDescriptorImageInfo*, buffer: VkDescriptorBufferInfo*): VkWriteDescriptorSet {
+    return {sType: VkWriteDescriptorTag, dstSet: set, dstBinding: slot.binding, descriptorCount: slot.descriptorCount,
+        descriptorType: slot.descriptorType, pImageInfo: image, pBufferInfo: buffer, ..default};
+}
+
+fn size_x(step: usize): f32 { return step == 0 || step == 1 ? 799.0 : 800.0; }
+fn size_y(step: usize): f32 { return step == 0 || step == 2 ? 449.0 : 450.0; }
+
+// At output (100,100) the low branch sees no column 51. Column 50's
+// bilinear coefficient is frac(100.5*400/width - 0.5). The high branch
+// has f=3/4 and weights 9/128 on column 51 and 235/384 on column 50.
+fn graded(value: f32): f32 { return coordinate(value,32.0) - 0.5/32.0; }
+extern fn fabsf(x: f32): f32;
+fn pixels(capture: Capture, data: u8*): bool {
+    if !save(capture,data) { return false; }
+    var rgba = bits(f32*, data);
+    for (var step: usize = 0; step < StepCount; step++) {
+        var p = (step*Pixels + Pixels-1)*4;
+        var red: f32 = 0.0; var green: f32 = 100.5*400.0/size_x(step) - 49.5;
+        var blue: f32 = 0.0;
+        if step == 3 { red = 9.0/128.0; green = 235.0/384.0; blue = red; }
+        var wanted: f32[4] = {graded(red), graded(0.125 + green*0.5), graded(2.0 + blue), 1.0};
+        if step == 4 { wanted = {0.0,0.125,1.0,1.0}; }
+        if step == 5 { wanted = {0.5,0.0,1.0,1.0}; }
+        for (var c: usize = 0; c < 4; c++) {
+            var actual = rgba[p+c];
+            readback_number("observed_f32_bits",bits(u32,actual)); readback_number("expected_f32_bits",bits(u32,wanted[c]));
+            var tolerance: f32 = step == 3 && c == 0 ? 0.002 : step < 4 && c < 3 ? 0.0007 : 0.0;
+            if !(fabsf(actual-wanted[c]) <= tolerance) { readback_number("step",convert(u32,step)); return vk_failure("pixel mismatch"); }
+        }
+    }
+    return true;
+}
+
+fn load_stage(device: VkDeviceHandle*, path: u8*, size_key: u8*, sha_key: u8*, module: VkShaderModuleHandle**): bool {
+    var size = getenv(size_key); var sha = getenv(sha_key);
+    if size == null || sha == null { return vk_failure("stage size and digest required"); }
+    return checked_shader_file(vk_create_shader_module, device, path, convert(usize,atoi(size)), sha, module);
+}
+
+fn exercise(ctx: ReadbackDevice*): bool {
+    var device = ctx.device;
+    var primary: PrimaryCommand = default;
+    if !vk_acquire_primary(device, ctx.family, 0, {create: "create pool", allocate: "allocate command"}, &primary) { return false; }
+    defer vk_release_primary(&primary);
+    var cmd = primary.command; var begin: VkCommandBufferBeginInfo = {sType: VkCommandBeginTag, ..default};
+    if !vk_ok("begin",vkBeginCommandBuffer(cmd,&begin)) { return false; }
+    var images: ReadbackImage[4] = default; var stages: BoundBuffer[4] = default;
+    defer {
+        for (var i: usize = 0; i < 4; i++) { vk_release_readback_image(&images[i]); vk_release_bound_buffer(device,&stages[i]); }
+    }
+    if !stage_image(ctx,cmd,Input.History,&images[0],&stages[0]) || !stage_image(ctx,cmd,Input.Bloom,&images[1],&stages[1])
+        || !stage_image(ctx,cmd,Input.Grade,&images[2],&stages[2]) || !stage_image(ctx,cmd,Input.Other,&images[3],&stages[3]) { return false; }
+    var sampler: VkSamplerHandle*;
+    var si: VkSamplerCreateInfo = {sType: SamplerTag, minFilter: 1, magFilter: 1, mipmapMode: 1, maxLod: 1000.0, maxAnisotropy: 1.0,
+        addressModeU: ClampEdge, addressModeV: ClampEdge, addressModeW: ClampEdge, ..default};
+    if !vk_ok("create linear sampler",vkCreateSampler(device,&si,null,&sampler)) { return false; }
+    defer vkDestroySampler(device,sampler,null);
+    var buffers: BoundBuffer[2] = default;
+    defer { for (var i: usize = 0; i < 2; i++) { vk_release_bound_buffer(device,&buffers[i]); } }
+    var spans: VkDescriptorBufferInfo[2] = default;
+    for (var i: usize = 0; i < 2; i++) {
+        var size = convert(u64,i == 0 ? sizeof(Temporal) : sizeof(Commands));
+        if !vk_create_bound_buffer(ctx,&buffers[i],size,StorageBufferUsage | VkTransferDstUsage,0,{create: "create input", bind: "bind input"}) { return false; }
+        spans[i] = {buffer: buffers[i].handle, range: size, ..default};
+    }
+    var sets: VkDescriptorSetHandle*[2]; var layouts: VkDescriptorSetLayoutHandle*[2] = default; var pools: VkDescriptorPoolHandle*[2] = default;
+    defer { for (var i: usize = 0; i < 2; i++) { vkDestroyDescriptorPool(device,pools[i],null); vkDestroyDescriptorSetLayout(device,layouts[i],null); } }
+    var a: VkDescriptorSetLayoutBinding[2] = {binding(6,CombinedDescriptor,convert(u32,LutCount)),binding(14,BufferDescriptor,1)};
+    var b: VkDescriptorSetLayoutBinding[3] = {binding(6,CombinedDescriptor,1),binding(4,HistoryDescriptor,1),binding(5,BufferDescriptor,1)};
+    if !create_set(device,&a[0],2,&layouts[0],&pools[0],&sets[0]) || !create_set(device,&b[0],3,&layouts[1],&pools[1],&sets[1]) { return false; }
+    var volumes: VkDescriptorImageInfo[LutCount];
+    for (var i: usize = 0; i < LutCount; i++) { volumes[i] = {sampler: sampler, imageView: images[i == 6 ? 2 : 3].view, imageLayout: ReadOnlyLayout}; }
+    var history: VkDescriptorImageInfo = {imageView: images[0].view, imageLayout: GeneralLayout, ..default};
+    var bloom: VkDescriptorImageInfo = {sampler: sampler, imageView: images[1].view, imageLayout: GeneralLayout};
+    var writes: VkWriteDescriptorSet[5] = {write(sets[0],a[0],&volumes[0],null),write(sets[0],a[1],null,&spans[0]),
+        write(sets[1],b[0],&bloom,null),write(sets[1],b[1],&history,null),write(sets[1],b[2],null,&spans[1])};
+    vkUpdateDescriptorSets(device,5,&writes[0],0,null);
+    var push: VkPushConstantRange = {stageFlags: VkFragmentShader, size: convert(u32,sizeof(NativeFrame)), ..default};
+    var pi: VkPipelineLayoutCreateInfo = {sType: VkPipelineLayoutTag, setLayoutCount: 2, pSetLayouts: &layouts[0],
+        pushConstantRangeCount: 1, pPushConstantRanges: &push, ..default};
+    var layout: VkPipelineLayoutHandle*;
+    if !vk_ok("create pipeline layout",vkCreatePipelineLayout(device,&pi,null,&layout)) { return false; }
+    defer vkDestroyPipelineLayout(device,layout,null);
+    var vs: VkShaderModuleHandle* = null;
+    if !load_stage(device,"vertex.spv","VERTEX_SIZE","VERTEX_SHA",&vs) { return false; }
+    defer vkDestroyShaderModule(device,vs,null);
+    var pipes: VkPipelineHandle*[2] = default;
+    defer { for (var i: usize = 0; i < 2; i++) { vkDestroyPipeline(device,pipes[i],null); } }
+    for (var i: usize = 0; i < 2; i++) {
+        var fs: VkShaderModuleHandle* = null;
+        if !load_stage(device,i == 0 ? "present.spv" : "other.spv",i == 0 ? "PRESENT_SIZE" : "OTHER_SIZE",i == 0 ? "PRESENT_SHA" : "OTHER_SHA",&fs) { return false; }
+        defer vkDestroyShaderModule(device,fs,null);
+        if !fullscreen_pipeline(device,layout,vs,fs,Target,Rgba32F,&pipes[i]) { return false; }
+    }
+    var target: ReadbackImage = default;
+    if !vk_acquire_view_image(ctx,Target,Rgba32F,VkColorAttachmentUsage | VkTransferSrcUsage,&target) { return false; }
+    defer vk_release_readback_image(&target);
+    var result: BoundBuffer = default;
+    var bytes = StepCount * FrameBytes;
+    if !vk_create_bound_buffer(ctx,&result,convert(u64,bytes),VkTransferDstUsage,VkHostVisible,{create: "create results", bind: "bind results"}) { return false; }
+    defer vk_release_bound_buffer(device,&result);
+    var commands: Commands = {controls: {10.0,1.0,0.0,0.0}, tint: {1.0,0.5,1.0,0.0}, ..default};
+    vkCmdUpdateBuffer(cmd,buffers[1].handle,0,spans[1].range,bits(void*,&commands));
+    counted_buffer_barrier(cmd,buffers[1].handle,VkStageTransfer,FragmentStage,VkTransferWrite,ShaderRead);
+    for (var step: usize = 0; step < StepCount; step++) {
+        var temporal: Temporal = default; temporal.screen[0] = size_x(step); temporal.screen[1] = size_y(step);
+        if step != 0 { counted_buffer_barrier(cmd,buffers[0].handle,FragmentStage | VkStageTransfer,VkStageTransfer,ShaderRead | VkTransferWrite,VkTransferWrite); }
+        vkCmdUpdateBuffer(cmd,buffers[0].handle,0,spans[0].range,bits(void*,&temporal));
+        counted_buffer_barrier(cmd,buffers[0].handle,VkStageTransfer,FragmentStage,VkTransferWrite,ShaderRead);
+        var frame: NativeFrame = default; frame.info[3] = step == 4 ? 268435456 : 65536;
+        vk_begin_readback_extent(cmd,target.image,target.view,target.range,step == 0 ? ReadbackColorUse.FirstUse : ReadbackColorUse.TransferRead,Target);
+        vkCmdBindPipeline(cmd,VkGraphicsBindPoint,pipes[step == 5 ? 1 : 0]);
+        vkCmdPushConstants(cmd,layout,VkFragmentShader,0,push.size,bits(void*,&frame));
+        vkCmdBindDescriptorSets(cmd,VkGraphicsBindPoint,layout,0,2,&sets[0],0,null);
+        vkCmdDraw(cmd,3,1,0,0); vkCmdEndRendering(cmd);
+        vk_copy_color_extent(cmd,target.image,target.range,result.handle,convert(u64,step*FrameBytes),Target);
+    }
+    counted_buffer_barrier(cmd,result.handle,VkStageTransfer,VkStageHost,VkTransferWrite,VkHostRead);
+    return finish(ctx,cmd) && vk_read_mapped(device,result.memory,result.flags,{map: "map pixels", invalidate: "invalidate", report_visibility: true},
+        init(Capture){path: "native.rgba32f", size: bytes}, pixels);
+}
+fn check(): bool {
+    var app: VkApplicationInfo = {pApplicationName: "Tower history LUT", apiVersion: VkApi13, ..default};
+    var info: VkInstanceCreateInfo = {sType: 1, pApplicationInfo: &app, ..default};
+    var instance: VkInstanceHandle*;
+    if !vk_ok("vkCreateInstance", vkCreateInstance(&info, null, &instance)) { return false; }
+    defer vkDestroyInstance(instance, null);
+    var ctx: ReadbackDevice = default;
+    if !readback_open_device(instance, 0, &ctx) { return false; }
+    defer vkDestroyDevice(ctx.device, null);
+    return exercise(&ctx);
+}
+exit(check() ? 0 : 1);

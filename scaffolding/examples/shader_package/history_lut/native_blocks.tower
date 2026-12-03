@@ -1,0 +1,22 @@
+import tower;
+import library.graphics.combined_image;
+
+struct IndexedCommand {
+    index_count: u32; instance_count: u32; first_index: u32; vertex_offset: i32; first_instance: u32;
+}
+
+[fragment_storage(1, 5)]
+struct Commands {
+    command: IndexedCommand; count: u32; padding: u8[8]; controls: f32[4]; tint: f32[4];
+}
+
+[fragment_storage(0, 14)]
+struct Temporal {
+    previous_vp: f32[16]; previous_eye_time: f32[4]; jitter: f32[4]; screen: f32[4];
+    taa: f32[4]; taa_extra: f32[4]; previous_right_aspect: f32[4]; previous_up_fov: f32[4];
+}
+
+[fragment_push()]
+struct NativeFrame {
+    vp: f32[16]; eye_time: f32[4]; right_aspect: f32[4]; up_fov: f32[4]; info: u32[4];
+}

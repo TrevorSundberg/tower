@@ -1,0 +1,74 @@
+import tower;
+import library.graphics.combined_image;
+import library.graphics.storage_image;
+import library.graphics.plane_image;
+import library.graphics.fragment_color;
+import native_blocks;
+import logc;
+
+extern fn floorf(value: f32): f32;
+
+fn w0(f: f32): f32 { var a = 1.0 - f; return ((a*a)*a) * (1.0/6.0); }
+fn w1(f: f32): f32 { return (f * (((3.0*f)*f) - (6.0*f)) + 4.0) * (1.0/6.0); }
+fn w2(f: f32): f32 { return (f * (f * (3.0 - 3.0*f) + 3.0) + 1.0) * (1.0/6.0); }
+fn w3(f: f32): f32 { return ((f*f)*f) * (1.0/6.0); }
+
+fn highlighted(m: f32, threshold: f32): f32 {
+    var k = threshold*0.5 + 1e-5;
+    var q = fminf(fmaxf(m - (threshold - k), 0.0), 2.0*k);
+    var soft = (q*q) * (0.25/k);
+    return fmaxf(soft, m - threshold) / fmaxf(m, 1e-4);
+}
+
+fn grade_channel(history: f32, bloom: f32, tint: f32, highlight: f32, strength: f32): f32 {
+    return coordinate(fmaxf(history + (bloom*tint - history*highlight) * strength, 0.0), 32.0);
+}
+
+// Small offscreen native consumer. Its graded output precedes HUD composition.
+[image_binding(1, 6)]
+[combined_volume_binding(0, 6, 10)]
+[storage_image_binding(1, 4)]
+export fn present(x: u32, y: u32, bloom: SampledFloat2D*, commands: Commands*, volume: CombinedVolumeArray*,
+        frame: NativeFrame*, history: ReadOnlyRgba16Float2D*, temporal: Temporal*, color: FragmentColor*): void {
+    load_rgba16float_texel(history, x, y, color);
+    var r = color.r; var g = color.g; var b = color.b;
+    if (frame.info[3] & 268697600) != 0 {
+        color.r = fminf(fmaxf(r, 0.0), 1.0);
+        color.g = fminf(fmaxf(g, 0.0), 1.0);
+        color.b = fminf(fmaxf(b, 0.0), 1.0);
+        color.a = 1.0;
+        return;
+    }
+    var width = temporal.screen[0]; var height = temporal.screen[1];
+    var u = (convert(f32, x) + 0.5) / width; var v = (convert(f32, y) + 0.5) / height;
+    if fminf(width - 800.0, height - 450.0) < 0.0 {
+        sample_plane_zero(bloom, u, v, color);
+    } else {
+        var sx = sampled_plane_extent(bloom, 0); var sy = sampled_plane_extent(bloom, 1);
+        var px = u*sx - 0.5; var py = v*sy - 0.5;
+        var ix = floorf(px); var iy = floorf(py);
+        var fx = px - ix; var fy = py - iy;
+        var x0 = w0(fx) + w1(fx); var x1 = w2(fx) + w3(fx);
+        var y0 = w0(fy) + w1(fy); var y1 = w2(fy) + w3(fy);
+        var ax = (ix - 1.0 + w1(fx)/x0 + 0.5)/sx; var bx = (ix + 1.0 + w3(fx)/x1 + 0.5)/sx;
+        var ay = (iy - 1.0 + w1(fy)/y0 + 0.5)/sy; var by = (iy + 1.0 + w3(fy)/y1 + 0.5)/sy;
+        sample_plane_zero(bloom, ax, ay, color);
+        var r00 = (color.r*x0)*y0; var g00 = (color.g*x0)*y0; var b00 = (color.b*x0)*y0;
+        sample_plane_zero(bloom, bx, ay, color);
+        var r10 = (color.r*x1)*y0; var g10 = (color.g*x1)*y0; var b10 = (color.b*x1)*y0;
+        sample_plane_zero(bloom, ax, by, color);
+        var r01 = (color.r*x0)*y1; var g01 = (color.g*x0)*y1; var b01 = (color.b*x0)*y1;
+        sample_plane_zero(bloom, bx, by, color);
+        color.r = ((r00+r10)+r01) + (color.r*x1)*y1;
+        color.g = ((g00+g10)+g01) + (color.g*x1)*y1;
+        color.b = ((b00+b10)+b01) + (color.b*x1)*y1;
+    }
+    var gain = highlighted(fmaxf(r, fmaxf(g,b)), commands.controls[0]);
+    var strength = commands.controls[1];
+    var red = grade_channel(r, color.r, commands.tint[0], gain, strength);
+    var green = grade_channel(g, color.g, commands.tint[1], gain, strength);
+    var blue = grade_channel(b, color.b, commands.tint[2], gain, strength);
+    sample_combined_volume_zero(volume, 6, red, green, blue, color);
+    color.a = 1.0;
+    return;
+}

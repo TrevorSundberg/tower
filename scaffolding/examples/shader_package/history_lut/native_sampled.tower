@@ -1,0 +1,20 @@
+import tower;
+import library.graphics.combined_image;
+import library.graphics.plane_image;
+import library.graphics.fragment_color;
+import library.graphics.storage_image;
+
+[image_binding(1, 6)]
+[combined_volume_binding(0, 6, 10)]
+[storage_image_binding(1, 4)]
+export fn present(x: u32, y: u32, bloom: SampledFloat2D*, history: ReadOnlyRgba16Float2D*, volumes: CombinedVolumeArray*, color: FragmentColor*): void {
+    load_rgba16float_texel(history, x, y, color);
+    var h = color.r;
+    var u = (convert(f32, x) + 0.5) / sampled_plane_extent(bloom, 0);
+    var v = (convert(f32, y) + 0.5) / sampled_plane_extent(bloom, 1);
+    sample_plane_zero(bloom, u, v, color);
+    var b = color.r;
+    sample_combined_volume_zero(volumes, 6, h, b, 0.5, color);
+    color.g = b;
+    return;
+}

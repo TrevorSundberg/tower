@@ -38,6 +38,7 @@ library/graphics/fragment_color.tower
 library/graphics/uniform_block.tower
 library/graphics/storage_image.tower
 library/graphics/sampled_image.tower
+library/graphics/combined_image.tower
 library/graphics/gpu.tower
 library/graphics/gpu_readback.tower
 library/graphics/graphics_shader_input.tower
