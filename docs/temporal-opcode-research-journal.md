@@ -200072,6 +200072,15 @@ Expanding the numerator or using division by six independently gives
 This scalar test supplies a rounding reference for the queued Vulkan
 qualification.
 
+Draw independently confirmed the two `w1` words at `f = 423/1024` in receipt
+`5c2027af-eeb1-40ee-991e-ae8478c649a1`. Its explicitly rounded f32 host
+model at Draw `4b6d367c` used the expanded numerator and division by six,
+giving `0x3f080163`. Its compiled `cubic_axis` probe used the stock
+`feaeb75c` instruction order and reciprocal, giving `0x3f080164`.
+These words serve as a scalar weight control. The cause of the captured
+color error remains open. Draw owns the host-model correction and the
+comparison with the existing captures at `d19afe96`.
+
 Sample at explicit LOD zero in the order below.
 For each term, multiply sampled RGB by its X weight and then its Y weight.
 Add the four resulting RGB values in row order.
