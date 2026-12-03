@@ -204137,6 +204137,35 @@ unverified. This evidence follow-up changes documentation and archives.
 The source revision above owns the runtime measurements.
 [Hosted receipt](https://tower-lang.org/kinmen-build.json)
 
+**Manager verification, December 3.** Rendering downloaded the coordinator
+handoff for `c978af6c` and matched its SHA-256 to the Git archive at
+`204e37b8`. All 536 files matched the archive manifest. From the extracted
+archive root, the following checks reproduce the eight whole-buffer
+comparisons against the saved expectations.
+
+```sh
+set -eu
+sha256sum -c --quiet SHA256SUMS
+for variant in quarter remap group restored eighth omitted discard preserved; do
+    cmp "main/scene/$variant/vulkan.bin" "main/scene/$variant/expected.mapped"
+done
+```
+
+Each comparison covered 21,056 bytes. The quarter, remap, set-2 and
+restored runs all produced `95188664…`. The preserved installation
+matched the eighth edit. In `main/device/group/trace.log`, the physical
+RTX 4060 Ti bound set 2 with sampled slot 13 and storage slot 9. One
+primary recorded both dispatches and the intervening dependency on layer 2.
+The submit and the successful wait named the same fence. The earlier
+WebGPU receipt `581119b4` at `b0d3a6d4` already covered the caller-owned
+encoder, two ordered passes and 22 guarded mappings.
+
+Both receipts are ancestors of Jenkins #313 at `4270a9a0`. It was running
+at review time, and the served receipt still identified #310. Assignment
+`f653dbb1-6e80-473d-b26c-3be234528549` will move the shared recording
+sequence into one ordinary Tower function. The current Vulkan and WebGPU
+applications each implement the sequence separately.
+
 ### Tree-card atlas mip interface requested by Draw
 
 Draw reported that the public array-mip control in SDK `3e04157b`
