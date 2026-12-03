@@ -31,6 +31,8 @@ struct TemporalOpcodeRepair {
     dirty: work_vector(u8);
     dispatched: work_vector(usize);
     previous_effects: work_vector(usize);
+    changed_calls: work_vector(usize);
+    call_ordinals: work_vector(usize);
     created: usize;
     retired: usize;
     created_lanes: usize;
@@ -58,6 +60,8 @@ fn opcode_repair_close(r: TemporalOpcodeRepair*): void {
     work_vector_dispose(&r.dirty);
     work_vector_dispose(&r.dispatched);
     work_vector_dispose(&r.previous_effects);
+    work_vector_dispose(&r.changed_calls);
+    work_vector_dispose(&r.call_ordinals);
 }
 
 fn opcode_repair_open(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): bool {
@@ -210,6 +214,44 @@ fn opcode_reuse_memory_inputs(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair
     return true;
 }
 
+// The ordinal belongs to a call site in one invocation. Changing that site's
+// membership can move the ordinal of a later call whose guest work is reused.
+fn opcode_changed_call(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize): bool {
+    var row = &h.rows.data[id-1];
+    foreach (var seen in &r.changed_calls) {
+        var other = &h.rows.data[seen-1];
+        if other.node == row.node && other.invocation == row.invocation { return true; }
+    }
+    return work_vector_push(&r.changed_calls, h.budget, id);
+}
+
+fn opcode_order_calls(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): bool {
+    defer work_vector_dispose(&r.changed_calls);
+    foreach (var seen in &r.changed_calls) {
+        var site = &h.rows.data[seen-1];
+        var ordinal: usize = 0;
+        for (var pos: usize = 1; pos <= h.rows.length; pos++) {
+            var id = opcode_at(h, pos); var row = &h.rows.data[id-1];
+            r.inspected++;
+            if row.called == null || row.node != site.node || row.invocation != site.invocation || opcode_dormant(row, r, id) { continue; }
+            ordinal++;
+            if row.detail == ordinal { continue; }
+            if r.call_ordinals.length == 0 {
+                if !work_vector_reserve(&r.call_ordinals, h.budget, h.rows.length) { return false; }
+                r.call_ordinals.length = h.rows.length;
+                fill(r.call_ordinals.data, 0, r.call_ordinals.length*sizeof(usize));
+            }
+            r.call_ordinals.data[id-1] = ordinal;
+        }
+    }
+    return true;
+}
+
+fn opcode_call_detail(r: TemporalOpcodeRepair*, id: usize, previous: usize): usize {
+    if r == null || id > r.call_ordinals.length || r.call_ordinals.data[id-1] == 0 { return previous; }
+    return r.call_ordinals.data[id-1];
+}
+
 // A consumer outside either straight-line arm must have selected a memory
 // version that can be rebound when its producer disappears.
 fn opcode_change_arm(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, guard: usize, enabled: bool, taken: bool): u8* {
@@ -229,6 +271,7 @@ fn opcode_change_arm(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, guard:
             || (kind == TemporalOpcode.Forward && row.node != null && sem_get(row.node).kind != KReturn)
             || (kind == TemporalOpcode.Fixed && row.called != null && sem_get(row.called).external && row.count == 0);
         if !supported { return "Temporal repair requires a new control path"; }
+        if row.called != null && !opcode_changed_call(h, r, i+1) { return "Cannot retain changed temporal call site"; }
         var next = row.users;
         while next != 0 {
             var use = &h.edges.data[next-1];

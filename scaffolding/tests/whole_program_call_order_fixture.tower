@@ -1,0 +1,8 @@
+import tower;
+import library.platform;
+
+var bytes: u8[3];
+platform_read(0, &bytes[0], sizeof(decltype(bytes)));
+for (var i: usize = 0; i < sizeof(decltype(bytes)); i++) {
+    if bytes[i] != 66 { platform_write(1, &bytes[i], 1); }
+}

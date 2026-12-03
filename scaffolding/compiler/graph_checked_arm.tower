@@ -112,13 +112,7 @@ fn graph_arm_value(b: GraphArmBuilder*, node: void*, n: FoundationNode*, address
     if n.kind == KCall {
         var call = graph_arm_row(b, node, TemporalOpcode.Fixed, 0, 0, 0);
         if call == 0 { return 0; }
-        var ordinal: usize = 1;
-        for (var i: usize = 0; i < call-1; i++) {
-            var earlier = &b.h.rows.data[i];
-            if earlier.called != null && earlier.node == node && earlier.invocation == b.parent
-                && (i >= b.original || (!opcode_dormant(earlier, b.r, i+1) && opcode_position(b.h, i+1) < opcode_position(b.h, b.guard))) { ordinal++; }
-        }
-        b.h.rows.data[call-1].called = n.binding; b.h.rows.data[call-1].detail = ordinal;
+        b.h.rows.data[call-1].called = n.binding;
         var id = graph_arm_row(b, node, TemporalOpcode.Write, 0, 0, 0);
         if id != 0 {
             b.h.rows.data[id-1].invocation = call;

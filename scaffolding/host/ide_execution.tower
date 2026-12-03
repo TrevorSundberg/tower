@@ -734,6 +734,7 @@ fn ide_opcode_rows(h: TemporalOpcodeHistory*, candidate: GraphTemporalRun*, firs
         var row = h.rows.data[id-1];
         if r != null && r.values.length != 0 {
             row.value = r.values.data[id-1];
+            if row.called != null { row.detail = opcode_call_detail(r, id, row.detail); }
             row.dormant = opcode_dormant(&row, r, id);
             if r.previous_effects.length != 0 { row.previous_effect = r.previous_effects.data[id-1]; }
             if which < r.selections.length && r.selections.data[which].row == id {

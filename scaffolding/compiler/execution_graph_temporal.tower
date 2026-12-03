@@ -600,6 +600,7 @@ fn graph_opcode_finish(graph: ExecutionGraphTemporal*): void {
         machine.done = true;
         return;
     }
+    if !opcode_order_calls(h, r) { graph_stop(graph, "Cannot stage temporal call ordinals", 0); return; }
     if !opcode_sort_selections(h, r) { graph_stop(graph, "Cannot order staged operand selections", 0); return; }
     var at: usize = 0;
     var selected: usize = 0;
@@ -741,6 +742,7 @@ fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*, 
         for (var i: usize = 0; i < values.length; i++) {
             var row = &run.history.rows.data[i];
             row.value = values.data[i];
+            if row.called != null { row.detail = opcode_call_detail(&run.repair, i+1, row.detail); }
             row.dormant = opcode_dormant(row, &run.repair, i+1);
             if run.repair.previous_effects.length != 0 {
                 row.previous_effect = run.repair.previous_effects.data[i];
@@ -750,6 +752,7 @@ fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*, 
             }
         }
         work_vector_dispose(&run.repair.previous_effects);
+        work_vector_dispose(&run.repair.call_ordinals);
         if values.length != 0 {
             foreach (var id in &run.history.input) {
                 var lane = &run.history.rows.data[id-1];

@@ -2,6 +2,7 @@ import tower;
 import .compiler.execution_session;
 import .compiler.execution_graph_temporal;
 import .compiler.temporal_opcode_types;
+import .compiler.temporal_opcode_repair;
 import .compiler.temporal_opcodes;
 import .compiler.interpreter_types;
 import .compiler.interpreter_trace;
@@ -46,11 +47,13 @@ fn ide_opcode_trace(session: ExecutionSession*, t: IMTrace*, run: GraphTemporalR
     var root = im_trace_call(m, graph.request.entry, null, 0, 1, 0, run.had_prior);
     ids.data[0] = root;
     for (var i: usize = 0; i < h.rows.length; i++) {
-        var row = &h.rows.data[i];
-        if row.called != null && (!run.had_prior || ids.data[i+1] == needed) {
+        var id = opcode_at(h, i+1);
+        var row = &h.rows.data[id-1];
+        if row.called != null && (!run.had_prior || ids.data[id] == needed) {
             var parent = ids.data[row.invocation];
-            ids.data[i+1] = parent == 0 ? 0 : im_trace_call(m, row.called, row.node, parent,
-                convert(u64, row.detail), 0, run.had_prior);
+            var ordinal = opcode_call_detail(preview ? &run.repair : null, id, row.detail);
+            ids.data[id] = parent == 0 ? 0 : im_trace_call(m, row.called, row.node, parent,
+                convert(u64, ordinal), 0, run.had_prior);
         }
     }
     foreach (var &call in &t.calls) { call.output_start = 0; call.output_end = 0; call.returned = true; }

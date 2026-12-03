@@ -543,6 +543,11 @@ prints and ordinary direct `platform_write` calls. The guard selects the
 arm at dispatch. A nested arm is first lowered when its own guard selects
 it. On undo the same slots can become active again. A switch between two
 writes of identical bytes reports both the removed and the added effect.
+For a call anchor, `detail` is its one-based ordinal at the checked call
+site within its parent invocation. Adding an earlier call can change a
+later call's ordinal while preserving its stable occurrence ID and reusing
+all its guest work. Candidate row pages and the source trace report the
+ordinal in the candidate's execution order.
 
 On repair, `newGuestSlots` counts newly allocated guest instruction slots,
 `newMemorySlots` counts newly allocated copy byte slots, and

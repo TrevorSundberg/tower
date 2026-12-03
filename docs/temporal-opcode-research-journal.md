@@ -207208,6 +207208,54 @@ two guest widths do not qualify the Fast or LLVM implementations of
 first-visit control. Raw time, CPU, per-edit counts, history and
 ordinary-execution samples are in the assignment archive under `unseen/`.
 
+### Call occurrence numbers when an earlier conditional write appears
+
+On the first-visit main revision
+`5079b94ba30ff86f29055d4d06724a1655a8453b`, a three-iteration program
+conditionally wrote each input byte from one checked call site. Changing
+`Bxy` to `axz` added the first write. The three writes had the right
+bytes and identities, yet the source call numbers in execution order
+were 1, 1, 2. A newly inserted call and the previously first call both
+claimed the first occurrence. The fail control is `call-order/before.log`
+in the assignment archive. That main tree produced the serial WASI
+reactor `df38a06b086f9013c55f1f4eb86717b7695866098cc4b8c9e5eb68625350c110`.
+
+A control change now records which checked call site and parent invocation
+changed. After repair, the recorder walks the live calls at each affected
+site in execution order. It stages ordinal overrides only if a value
+differs and publishes them with the candidate. Numbering a reused call
+executes zero guest instructions. The trace visits call descriptors in
+execution order and uses the same candidate ordinal as the row page.
+An ordinal staging buffer belongs to the candidate until acceptance or
+cancellation. In a no-op repair it is never allocated.
+
+Both native guest widths and both portable guest widths check the same
+ordinary program in `tests/whole_program_call_order_fixture.tower`. The
+native test compares memory, output and result with ordinary execution.
+At both widths, call IDs 160 and 246 initially have ordinals 1 and 2.
+The new earlier call 315 changes the sequence to 315, 160, 246 and the
+ordinals to 1, 2, 3. The edited last byte dispatches under ordinal 3.
+Call 160 and its write have zero guest dispatches. Canceling the complete
+candidate preserves the prior two ordinals and repeating the displayed
+input dispatches zero. Retiring the first two leaves call 246 at ordinal 1.
+Restoring the three calls preserves their stable IDs. The public host
+checks the trace, candidate page and previously acknowledged rows.
+
+The serial i7-11700KF CPU 8 comparison verified receipt versions and
+fresh outputs on every input. Two processes per mode supplied 132 changed
+and 68 identical steady-state inputs. Median changed wall/CPU rose from
+0.082/0.082 to 0.086/0.087 ms after correcting the labels. Checkpoint
+wall/CPU was 1.549/1.550 ms. Identical inputs measured 0.020/0.020,
+0.020/0.020 and 0.019/0.019 ms respectively. Corrected opcode processes
+peaked at 158156–163524 KiB and checkpoint processes at 160628–161208
+KiB. On the first eight-byte-guest insertion, 31 guests dispatched and
+the recorder inspected 7538 entries, including an execution-order scan
+for the affected site. The independent ordinal-only change is visible in
+the pages without adding a source mark. Initial production WASI SHA-256
+was `5f7ffd49cfd22e60396b09c9aa913291921416815118b32213e65d213eeecb25`
+and the IDE-test build was
+`4f68f59bd83bd40e33f57fe6542b44be02ede4e9cc5d4efea0e6acbabf8a7f89`.
+
 ### Inspecting a Graph candidate before display acknowledgment
 
 Host 4, assignment `b9380abd-1ea7-4daa-b721-963c8d1852ef`. The checkbox

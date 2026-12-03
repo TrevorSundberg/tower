@@ -1039,8 +1039,45 @@ fn opcode_test_nested_arm(req: DriverRequest*, width: u32): void {
     }
 }
 
+fn opcode_test_call_order(req: DriverRequest*, width: u32): void {
+    var path: ByteBuffer = default; var source: ByteBuffer = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&source);
+    execution_check(driver_request_path(&path, "", req.root, "tests/whole_program_call_order_fixture.tower")
+        && driver_read_file(path.data, &source), "read repeated conditional call site");
+    execution_fixture_input(req, "call_ordinals.tower");
+    var session: ExecutionSession = default; defer execution_session_close(&session);
+    execution_compile(&session, source.data, width, req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
+        && execution_session_opcode_enable(&session, request), "request conditional calls");
+    var images: u8*[6] = {"Bxy", "axz", "BBz", "axy", "Bxy", "Bxy"};
+    var tail: usize = 0; var head: usize = 0;
+    for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
+        execution_check(graph_test_begin(&session, 1, convert(u32, i+1), images[i]), "begin conditional call repair");
+        graph_test_finish(&session);
+        var run = session.graph_temporal.accepted;
+        opcode_store_oracle(req, &session, source.data, width, images[i]);
+        var n = run.writes.length;
+        if i == 0 { tail = run.writes.data[n-1].occurrence; }
+        if i == 1 { head = run.writes.data[0].occurrence; }
+        execution_check(n != 0 && run.writes.data[n-1].occurrence == tail && (i != 3 || run.writes.data[0].occurrence == head),
+            "unaffected write identity survives earlier calls");
+        for (var j: usize = 0; j < n; j++) {
+            var call = run.history.rows.data[run.writes.data[j].occurrence-1].invocation;
+            execution_check(run.history.rows.data[call-1].detail == j+1, "call-site ordinal follows selected execution order");
+            if i == 1 && j == 1 {
+                foreach (var id in &run.repair.dispatched) {
+                    execution_check(id != call && id != run.writes.data[j].occurrence, "ordinal-only change reuses the guest call and write");
+                }
+            }
+        }
+        if i == 5 { execution_check(run.repair.dispatched.length == 0 && run.changes.length == 0, "identical conditional calls"); }
+    }
+}
+
 fn temporal_opcode_graph_tests(request: DriverRequest*): void {
     for (var width: u32 = 4; width <= 8; width += 4) {
+        opcode_test_call_order(request, width);
         opcode_test_nested_arm(request, width);
         opcode_test_unseen_arm(request, width);
         opcode_test_new_copy_lanes(request, width);
