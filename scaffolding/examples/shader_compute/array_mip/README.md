@@ -197,3 +197,21 @@ canonical Foundation kernel from the packed-copy evidence archive. Use a new
 output directory. The check compares the executable's SPIR-V section with
 standalone emission, changes the imported scale, checks failure preservation
 on a binding collision, then restores the original executable.
+
+For the WebIDL application with the same canonical supplier, use the Linux
+development kit and physical Chromium configuration above. Put LLVM 19
+`clang` and `wasm-ld` on PATH. From the checkout root run
+
+```bash
+m=$PWD/scaffolding/examples/shader_compute/array_mip
+bash "$m/check_canonical_browser.sh" "$PWD/build/mip_canonical_webidl"
+```
+
+The check compares the actual guest import and `createShaderModule` text
+with independent emission for the quarter, eighth and restored imports.
+It also checks the binding manifest, supplier depfile, clean Make result
+and last accepted files after a binding collision. To replay the three
+eighth pixel checks, extract the evidence archive and pass its root as a
+second argument with a fresh results directory. The archive includes the
+guarded CPU fixtures, mapped bytes, device receipts and trace.
+[Canonical WebIDL evidence](../../../../docs/evidence/canonical_mip_webidl_6e15b176.tar.gz)

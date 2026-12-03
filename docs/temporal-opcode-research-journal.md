@@ -202094,3 +202094,83 @@ for the pushed revision. The live receipt had advanced to
 A matching successful Jenkins build and hosted archive for the rendering
 revision remain unverified. This receipt-only journal update reuses the
 device evidence above and has no runtime performance or memory effect.
+
+### Canonical mip supplier in the WebIDL application on host 12
+
+Rendering manager assignment `6e15b176-9947-47b9-a217-fd7af11ca5d3`
+started at `e4cb1fb17d881095fd2aef1d994f32a661206789` after the active
+effect count job published `339ac3ad`. The two Git evidence inventories
+(d570a57e and c02a39b1) verified. A clean Linux x64 build from the checked-in
+bootstrap produced compiler SHA-256
+`712635273704aded6574f8a524d2ad73f7327af246664603d5cd50c3b8e1fe3c`.
+Direct and WebIDL Make requests used its installed Foundation and provider
+catalog. A first Make invocation lacked clang on PATH. With the documented
+LLVM 19 tools on PATH it succeeded. The direct quarter WGSL and the 2,543
+bytes at file offset 4,368 in mip.wasm both matched retained/after.wgsl.
+The live import and edited supplier are checked below.
+
+**Application result.** The ordinary Make recipe compiled the unchanged
+`browser.tower` (`c9764ffbeaacd9d51dedc13a300a3212b55b3d2c76335618e4863a832c70a133`).
+It imports `kernel.reduce` from the saved-red Foundation supplier
+(`454dc5906022e67e28ceb482ce1e6bcd7e990233d3c2c4dde46561bede0f48b0`).
+Each call to `webgpu_device_shader_module` supplied guest address
+4,194,304 and length 2,543. The observer copied that range on import,
+forwarded the call to the production receiver and compared it with the
+UTF-8 descriptor passed to the actual GPUDevice. The bytes matched direct
+`--entry reduce` emission and the Wasm image at offset 4,368 in all three
+phases. Each Wasm was 7,259 bytes. This result required a regression check
+only. The implementation at `9168bfd6` already handles this route.
+
+| Imported scale | Submitted WGSL SHA-256 | Application Wasm SHA-256 |
+| --- | --- | --- |
+| Quarter and restored | `3e99b525d5193fff6a2483e9e85b72b6b86ba37947432e9aa6dd3a1e174b991d` | `0828479314d8864cef89e30586dbf32041882cf5e64a7231fe2b4192ca3e56d2` |
+| Eighth | `ede921518e82e25fa0c7c4633ef18f501d18d7c8b33bad4bd3da341c3f5d7e87` | `a2932419e9e57a7eda4f6262c9febb17c824caf5213566f5d29cb9c799f6ed70` |
+
+The edited Foundation matched c02a39b1's eighth supplier. Only the
+bitcast operand changed in WGSL, from 1048576000 to 1040187392.
+The complete manifests matched the reference layout, including device entry
+`main`, workgroup 8×8×1, sampled group 0 binding 740 and write-only RGBA32F
+array group 0 binding 21. Standalone and Make depfiles named the supplier.
+Editing it rebuilt the Wasm. Each following `make -q mip.wasm` returned
+zero and the ordinary Make invocation reported the target up to date. Moving
+the storage binding to 740 produced `sampled and storage array bindings collide`
+and preserved the eighth Wasm and depfile. Restoring the original source
+reproduced both quarter files.
+
+**Device evidence.** Chromium headless shell 159.0.8154.6 used the physical
+RTX 4070 Ti, Lovelace PCI 10de:2782, Vulkan backend, NVIDIA 595.99.02.
+All three module creations passed compilation and validation. Quarter and
+restored reused the d570a57e queue-completion and readback receipt after
+comparison of the exact shader, all three raw uploads and the archived
+mapped bytes against the c02a39b1 CPU chains. The new eighth dispatched all
+three cases, waited for queue completion, then checked every mapped level
+and the fifth layer. All three first reduced red words were 0x3e000000.
+The row-padding checks covered 12,400, 12,400 and 19,520 bytes respectively.
+
+| Input | Packed bytes | Eighth WebGPU, CPU and independent oracle SHA-256 |
+| --- | ---: | --- |
+| 128×128 seed | 1,747,600 | `cb145883eb534c35fa15ce39a8827eba2ecd05b52407fb94fb8fe3e9ced5740e` |
+| Layer 2 edited | 1,747,600 | `c5b2def56f1176eb88812b938e8e4b23d7e11f1b159e0df56342011b0bc8c157` |
+| 19×15 odd size | 27,840 | `4c41c945dab72fec130561819312761a1a7728047c0cbc56bfccd7b0316c6098` |
+
+**Compile cost.** On isolated host 12, Ryzen 5 5600X, 6 cores / 12 threads,
+CPU affinity 0–5, LLVM 19.1.7, fresh compiler processes and warm files,
+Make forced only the supplier stale. Each arm warmed once, then alternated
+over three measured samples per worker count. Median wall and user + system
+CPU seconds and highest per-process RSS follow. Every sample reproduced its
+accepted Wasm and passed the clean Make query. The check compares a source
+edit on one compiler. It measures neither GPU execution nor compiler changes.
+
+| Compiler jobs | Quarter wall / CPU / KiB | Eighth wall / CPU / KiB |
+| ---: | --- | --- |
+| 1 | 0.734 / 0.734 / 110,464 | 0.735 / 0.735 / 110,552 |
+| 4 | 0.760 / 0.793 / 119,248 | 0.760 / 0.793 / 118,344 |
+
+The byte observer holds one 2,543-byte guest snapshot during the import.
+Allocation counters and instrumented Chromium/driver builds were unavailable.
+The compiler, runtime and shader writer came from main at e4cb1fb1.
+For reproduction, follow the WebIDL section of the [array mip README](../scaffolding/examples/shader_compute/array_mip/README.md#resident-webgpu-application).
+The [79-member packet](evidence/canonical_mip_webidl_6e15b176.tar.gz)
+has SHA-256 `e08dab3eb997e418dedf8b5c15c7536b48521c45db71b38af1a081a82460ca60`.
+It includes the pinned CPU inputs and expected files for the eighth, every
+submitted module, Wasm, depfile, device receipt and the traced commands.

@@ -5,7 +5,7 @@ import {join, resolve} from 'node:path';
 import {chromium} from '../../../../playground/node_modules/playwright/index.mjs';
 
 const [wasm, cases, sealedShader, out] = process.argv.slice(2);
-if (!out) throw Error('usage: check_browser.mjs APP.wasm CASES_DIR REFERENCE.wgsl NEW_OUTPUT_DIR');
+if (!out) throw Error('usage: check_browser.mjs APP.wasm CASES_DIR|- REFERENCE.wgsl NEW_OUTPUT_DIR');
 await mkdir(out);
 const origin = 'http://localhost';
 const files = new Map([['/app.wasm', [resolve(wasm), 'application/wasm']]]);
@@ -13,7 +13,8 @@ for (const name of ['webgpu.mjs', 'graphics-imports.mjs', 'host-bytes.mjs']) {
   const path = name === 'webgpu.mjs' ? name : '../../../../playground/src/' + name;
   files.set('/' + name, [new URL(path, import.meta.url).pathname, 'text/javascript']);
 }
-for (const id of [0,1,2]) for (const file of ['initial.bin', 'expected.bin']) {
+const ids = cases === '-' ? [] : [0,1,2];
+for (const id of ids) for (const file of ['initial.bin', 'expected.bin']) {
   files.set('/' + id + '/' + file, [resolve(cases, String(id), file), 'application/octet-stream']);
 }
 const browser = await chromium.launch({executablePath: process.env.CHROMIUM, args:[
@@ -35,7 +36,7 @@ try {
     return route.fulfill({path:source[0], contentType:source[1]});
   });
   await page.goto(origin);
-  const report = await page.evaluate(async () => {
+  const report = await page.evaluate(async moduleOnly => {
     const {openBorrowedGraphics} = await import('./graphics-imports.mjs');
     const {capture} = await import('./webgpu.mjs');
     const binary = await WebAssembly.compileStreaming(fetch('app.wasm'));
@@ -62,8 +63,8 @@ try {
         }
         const consume = env.webgpu_device_shader_module;
         env.webgpu_device_shader_module = (deviceId, offset, size) => {
+          const bytes = new Uint8Array(app.memory.buffer, offset, size).slice();
           const handle = consume(deviceId, offset, size);
-          const bytes = new Uint8Array(app.memory.buffer, offset, size);
           const text = new TextEncoder().encode(submitted);
           if (text.length !== size || bytes.some((v,i) => v !== text[i])) throw Error('Module text differs from guest span');
           span = {offset, size};
@@ -79,18 +80,18 @@ try {
         await session.finish(false);
       }
     }
-    const result = await capture({createModule, async saveReadback(id, bytes) {
+    const result = await capture({createModule, moduleOnly, async saveReadback(id, bytes) {
       const response = await fetch(id + '/mapped.bin', {method:'POST', body:bytes});
       if (!response.ok) throw Error('Failed saving mapped bytes');
     }});
     return {...result, span, submitted};
-  });
+  }, cases === '-');
   const text = Buffer.from(report.submitted);
   delete report.submitted;
   assert.deepEqual(text, await readFile(sealedShader));
   report.fileOffset = (await readFile(wasm)).indexOf(text);
   assert.ok(report.fileOffset >= 0, 'submitted bytes absent from Wasm image');
-  for (const id of [0,1,2]) assert.deepEqual(await readFile(join(out,id+'.bin')), await readFile(join(cases,String(id),'expected.bin')));
+  for (const id of ids) assert.deepEqual(await readFile(join(out,id+'.bin')), await readFile(join(cases,String(id),'expected.bin')));
   await writeFile(join(out, 'submitted.wgsl'), text);
   await writeFile(join(out, 'device.json'), JSON.stringify({...report, chromium:browser.version()},null,2)+'\n');
 } finally { await browser.close(); }

@@ -75,7 +75,18 @@ async function replay(device, pipeline, variant, width, height, levels, saveRead
   } finally { for (const {buffer} of outputs) buffer.destroy(); texture.destroy(); }
 }
 
-export async function capture({createModule, saveReadback} = {}) {
+async function replayCases(device, module, saveReadback) {
+  const group = device.createBindGroupLayout({entries: [
+    {binding:740, visibility:GPUShaderStage.COMPUTE, texture:{sampleType:'unfilterable-float', viewDimension:'2d-array'}},
+    {binding:21, visibility:GPUShaderStage.COMPUTE, storageTexture:{access:'write-only',format:'rgba32float',viewDimension:'2d-array'}}]});
+  const pipeline = await device.createComputePipelineAsync({layout:device.createPipelineLayout({bindGroupLayouts:[group]}),
+    compute:{module,entryPoint:'main'}});
+  const cases = [];
+  for (const [i,w,h,n] of [[0,128,128,8],[1,128,128,8],[2,19,15,2]]) cases.push(await replay(device,pipeline,i,w,h,n,saveReadback));
+  return cases;
+}
+
+export async function capture({createModule, saveReadback, moduleOnly = false} = {}) {
   const adapter = await navigator.gpu.requestAdapter();
   if (!adapter) throw Error('WebGPU adapter unavailable');
   if (createModule && adapter.info.isFallbackAdapter !== false) throw Error('Physical WebGPU adapter required');
@@ -87,18 +98,12 @@ export async function capture({createModule, saveReadback} = {}) {
     const {module, code} = createModule ? await createModule(device) : await standaloneModule(device);
     const info = await module.getCompilationInfo();
     for (const m of info.messages) if (m.type === 'error') throw Error(m.message);
-    const group = device.createBindGroupLayout({entries: [
-      {binding:740, visibility:GPUShaderStage.COMPUTE, texture:{sampleType:'unfilterable-float', viewDimension:'2d-array'}},
-      {binding:21, visibility:GPUShaderStage.COMPUTE, storageTexture:{access:'write-only',format:'rgba32float',viewDimension:'2d-array'}}]});
-    const pipeline = await device.createComputePipelineAsync({layout:device.createPipelineLayout({bindGroupLayouts:[group]}),
-      compute:{module,entryPoint:'main'}});
-    const cases = [];
-    for (const [i,w,h,n] of [[0,128,128,8],[1,128,128,8],[2,19,15,2]]) cases.push(await replay(device,pipeline,i,w,h,n,saveReadback));
+    const cases = moduleOnly ? [] : await replayCases(device, module, saveReadback);
     const validation = await device.popErrorScope();
     if (validation || errors.length) throw Error(validation?.message ?? errors.join('\n'));
     const {vendor, architecture, description, device: id, driver, backend, isFallbackAdapter} = adapter.info;
     return {vendor, architecture, description, id, driver, backend, isFallbackAdapter, shader:await digest(code),
-      completed:true, validationErrors:errors.length, cases};
+      completed:!moduleOnly, validationErrors:errors.length, cases};
   } finally { device.destroy(); }
 }
 
