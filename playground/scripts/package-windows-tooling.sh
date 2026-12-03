@@ -56,37 +56,95 @@ prepare_graphics() (
         --depfile "$out/dxil/count_sample.obj.d" -o "$out/dxil/count_sample.obj"
 )
 
-join_graphics() {
-    local previous=$1 status=0
-    trap - EXIT
-    wait "$graphics_pid" || status=$?
-    cat "$stage/graphics.log"
-    if (( status )); then echo "Windows graphics checks exited $status" >&2; fi
-    if (( previous )); then return "$previous"; fi
-    return "$status"
-}
-
-if (( jobs > 1 )); then
-    # Keep the C diagnostics first and drain graphics before the handoff stage is released.
-    prepare_graphics >"$stage/graphics.log" 2>&1 &
-    graphics_pid=$!
-    trap 'join_graphics "$?"' EXIT
-fi
-(
-    mkdir "$stage/c-backend"
-    cd "$stage/c-backend"
+run_c_driver() {
+    local status log
     "$native/tower-driver-tests" --c-backend "$repo/playground/scripts/c-backend-compiler.sh" "$repo/scaffolding" \
-        "$bin/clang" "$(command -v gcc)" "$bin/clang++" "$(command -v g++)" || {
+        "$bin/clang" "$gcc" "$bin/clang++" "$gxx" "$@" || {
         status=$?
         for log in 'driver stdout.txt' 'driver stderr.txt'; do
             if [[ -s $log ]]; then cat "$log" >&2; fi
         done
-        exit "$status"
+        return "$status"
     }
-)
-if (( jobs > 1 )); then join_graphics 0; else prepare_graphics; fi
-mv -- "$stage/c-backend/"*.c "$stage/c-backend/expected.json" "$out"
+}
 
+gcc=$(command -v gcc)
+gxx=$(command -v g++)
+work=$stage/c-backend
+mkdir "$work"
+if (( jobs == 1 )); then
+    (cd "$work" && run_c_driver)
+    prepare_graphics
+    mv -- "$work/"*.c "$work/expected.json" "$out"
+else
+    # Make owns one slot per complete case or graphics preparation. On a recipe
+    # failure it stops admission and waits for every outstanding recipe.
+    "$native/tower-driver-tests" --list-c-cases >"$work/cases.list"
+    mapfile -t cases <"$work/cases.list"
+    declare -A seen=()
+    (( ${#cases[@]} )) || { echo 'Empty C case selection' >&2; exit 1; }
+    for name in "${cases[@]}"; do
+        [[ $name =~ ^[a-z][a-z0-9_]*$ && ! -v 'seen[$name]' ]] || {
+            echo "Invalid or duplicate C case '$name'" >&2; exit 1;
+        }
+        seen[$name]=1
+        mkdir "$work/$name"
+    done
+    export stage repo native bin out work gcc gxx
+    export -f prepare_graphics run_c_driver
+    status=0
+    graphics_flags=${MAKEFLAGS:-} graphics_level=${MAKELEVEL:-0} MAKEFLAGS= MFLAGS= MAKELEVEL=0 make -rR -j"$jobs" -f - graphics "${cases[@]/#/case-}" <<'MAKE' || status=$?
+SHELL := /bin/bash
+.SHELLFLAGS := -eu -o pipefail -c
+.PHONY: graphics FORCE
+FORCE:
+graphics:
+	@trap 'echo $$? > "$$stage/graphics.status"' EXIT; export MAKEFLAGS="$$graphics_flags" MAKELEVEL="$$graphics_level"; unset MFLAGS; prepare_graphics > "$$stage/graphics.log" 2>&1
+case-%: FORCE
+	@cd "$$work/$*"; trap 'echo $$? > status' EXIT; run_c_driver '$*' > result.log 2>&1
+MAKE
+    if (( status )); then
+        c_status=0
+        for name in "${cases[@]}"; do
+            if [[ -f $work/$name/status ]] && read -r rc <"$work/$name/status" && (( rc )); then
+                echo "C backend case $name exited $rc" >&2
+                cat "$work/$name/result.log" >&2
+                if (( c_status == 0 )); then c_status=$rc; fi
+            fi
+        done
+        if [[ -f $stage/graphics.log ]]; then cat "$stage/graphics.log" >&2; fi
+        if [[ -f $stage/graphics.status ]] && read -r rc <"$stage/graphics.status" && (( rc )); then
+            echo "Windows graphics checks exited $rc" >&2
+            status=$rc
+        fi
+        if (( c_status )); then status=$c_status; fi
+        exit "$status"
+    fi
+
+    # Keep the driver's JSON escaping and visit rows in registration order.
+    echo '[' >"$out/expected.json"
+    separator=
+    checks=0
+    for name in "${cases[@]}"; do
+        dir=$work/$name
+        count=$(tail -n 1 "$dir/result.log")
+        [[ $count =~ ^[1-9][0-9]*$ ]] || { echo "Missing C comparison count for $name" >&2; exit 1; }
+        checks=$(( checks + count ))
+        sed '$d' "$dir/result.log"
+        mapfile -t rows <"$dir/expected.json"
+        [[ ${#rows[@]} == 4 && ${rows[0]} == '[' && ${rows[3]} == ']' &&
+           ${rows[1]} == "{\"name\":\"${name}_raw\",\"file\":\"${name}_raw.c\","*'},' &&
+           ${rows[2]} == "{\"name\":\"${name}_optimized\",\"file\":\"${name}_optimized.c\","*'}' ]] || {
+            echo "Incomplete or misordered C expectations for $name" >&2; exit 1;
+        }
+        printf '%s%s\n%s' "$separator" "${rows[1]}" "${rows[2]}" >>"$out/expected.json"
+        separator=$',\n'
+        mv -- "$dir/${name}_raw.c" "$dir/${name}_optimized.c" "$out"
+    done
+    printf '\n]\n' >>"$out/expected.json"
+    echo "$checks"
+    cat "$stage/graphics.log"
+fi
 perspective=(make -C "$out/perspective" -f "$repo/scaffolding/tests/d3d12/perspective.mk")
 "${perspective[@]}" -j"$(( jobs > 1 ? 2 : 1 ))" stock
 "${perspective[@]}" -q -W "$repo/bootstrap/linux-x64/share/tower/runtime-windows-x64.ll" \

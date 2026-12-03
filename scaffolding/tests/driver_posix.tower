@@ -6,6 +6,9 @@ import .host.driver_posix;
 import driver_platform_api;
 import driver_posix_capture;
 import driver;
+import driver_c_cases_test;
+import driver_c_tools;
+import driver_differentials;
 import .library.bytes_types;
 import .library.bytes_interface;
 
@@ -86,4 +89,16 @@ export fn driver_test_platform_cases(): void {
     driver_test_read("driver stderr.txt", "Cannot execute tool: ", false);
     driver_arguments_dispose(&args);
     driver_platform_remove(path);
+}
+
+fn driver_c_list_file(context: DriverCValidation*, directory: u8*, name: u8*): void {
+    driver_message(DriverDifferentialStdout, "", name, true);
+}
+
+fn driver_c_list_source(context: DriverCValidation*, name: u8*, source: u8*, profile: bool, fails: bool): void {
+    driver_message(DriverDifferentialStdout, "", name, true);
+}
+
+export fn driver_c_list_cases(): void {
+    driver_c_cases(null, driver_c_list_file, driver_c_list_source);
 }

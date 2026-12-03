@@ -196548,6 +196548,103 @@ change is confined to the Linux Windows package command and its exec
 wrapper. The representative inputs range from a 7,962-byte raw C source
 to a 270,001-byte optimized source.
 
+### Whole C cases in the cold Windows handoff
+
+The distributed compiler manager assigned host 4 the Linux package experiment
+`7b29411c-6723-4ef6-be2f-526cdd32078b`. Main began at
+`383d98194647ea20d0793f5851a3078f6f1aac65`, including the graphics overlap
+from `7f8ef4ea`. The previous packet and its three required members matched
+their SHA-256 receipts. Its unfiltered C checks took 210.95 and 210.09 s on
+host 11. Its inner-tool prototype changed the shipped Windows test object.
+
+On host 4 the cold stock producer took 94.86 s. The C driver occupied
+91.78 s. The last graphics object appeared about 27 s after admission on
+the two-core affinity, leaving about 65 s with a single C case active.
+The trial uses the existing one-case driver in a private directory for each
+case. Typed visitors enumerate the same registration function in MSVC row
+order. GNU Make admits graphics and whole cases within the one shared
+budget. Perspective starts after that Make invocation joins.
+
+The first visitor prototype moved a trap source offset in the COFF driver
+by 46 bytes. Disassembly localized the difference to the immediate passed
+to `tower_trap` and the resulting section checksum. Keeping the fixture
+module's byte length with its registration-order comment preserved the
+offset. Both final Windows test objects reproduced the stock bytes in
+direct compiles. An early stage filename collided with the real case
+`order`. An early Make invocation propagated its disabled built-in
+variables to graphics and lost the submake's default C compiler. These
+failed packages and diagnostics are retained separately from scored runs.
+
+The scored order was stock, candidate, candidate, stock. All four ran
+`bash playground/scripts/package-windows-tooling.sh /tmp/7b29411c/stage`
+from the same checkout with the same source stamp, native compiler, test
+driver and runtime resources. Each started with an absent stage. The native
+tools and OS caches were warm. The order-only option and the existing
+unfiltered option ran in the same host driver binary for both arms. A
+separate stock-driver control gave the same outputs. Host 4 was an Intel
+Core i7-11700KF running Debian 12 with PRoot 5.5, LLVM/Clang 19.1.7 and
+GCC/G++ 12.2. Both host timing locks were held. CPUs 4 and 5 are distinct
+physical cores. The job budget was two.
+
+| Cold package | Full wall s | User s | System s | Peak KiB | C wall s | C user s | C system s | C peak KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stock | 94.64 | 80.49 | 15.64 | 240376 | 91.49 | 57.30 | 13.30 | 150648 |
+| Whole cases | 80.92 | 82.09 | 16.49 | 240304 | 77.65 | 58.96 | 13.86 | 150556 |
+| Whole cases | 80.54 | 81.83 | 16.41 | 240792 | 77.36 | 58.64 | 13.77 | 150284 |
+| Stock | 94.97 | 80.44 | 15.58 | 240164 | 91.97 | 57.50 | 13.21 | 151316 |
+
+GNU time ran inside PRoot. Peak RSS is for the largest individual
+process. C wall spans first driver start through last driver exit. C CPU
+sums the driver families. In stock the last graphics object closed after
+27.58 and 27.32 s. In the candidate the graphics shell returned at 27.033
+and 26.752 s. Two distinct filtered drivers were then active at 27.037
+and 26.756 s and overlapped for 49.13 and 48.36 s. The full package saved
+13.72 and 14.43 s in opposite timing orders, 14.8% across the pair means.
+This measures the Linux producer before handoff-cache verification.
+
+All four packages verified the outer archive and all 202 inner hash rows.
+They retained 448 host compiler/guest comparisons, 56 ordered MSVC rows
+and 16 indirect cases. All 200 deterministic archive members matched,
+including every generated C file and both Windows test objects. Each
+runtime COFF comparison checked the prefix before byte 4 and the suffix
+from byte 8 through EOF. Only the timestamp fields and the two resulting
+manifest rows varied. The expectation SHA-256 was
+`d5b211d27975df3f86f12817f10ddeef641a1d6a1d198b11b9857b81448afe4a`,
+also identical to the supplied 7f8ef4ea archive. Sixteen member hashes
+differed between that older revision and stock before the trial. The
+case logs matched in order. Some perspective Make commands exchanged
+log positions even between stock runs.
+
+At three lanes, a compiler exit 31 and an incorrect guest with exit 37,
+stdout and stderr each produced a case-attributed driver failure and
+package exit 1. The second case completed its delayed compile and all
+remaining comparisons before return. Graphics independently exited 42
+after its delayed child completed. At one lane both C failures returned
+before graphics started. A duplicated registration, a missing expectation
+file and a repeated raw row each failed without a handoff.
+
+The instrumented Linux driver passed address/leak checking on discovery
+and all 16 comparisons of the comments case. PRoot startup failed for
+the instrumented executable, so it ran directly with the same real
+toolchain in child processes. The packet records IR instrumentation and
+the linker maps. Several thread-instrumented launches failed before entry because the
+container denied `personality(ADDR_NO_RANDOMIZE)`. The non-PIE link
+subsequently completed discovery and all 16 comments comparisons with
+thread instrumentation. Tower source-level undefined-behavior
+instrumentation is unavailable here. Native Windows execution remains
+with its existing owner.
+
+Publication checks rebuilt the combined main tools, verified the cold
+dispatcher and repeated the producer at one lane on three integrations
+through `24d2b30a7e1b2f989ce5e609b9d831c163e64e7a`. The one- and
+two-lane handoffs matched on every deterministic member. Both shipped
+Windows test objects matched direct rebuilds from their respective
+source parents. In a separate scheduler sample the structs and functions
+compilers accrued 0.130 and 0.123 CPU seconds on cores 4 and 5 during
+the same 0.161-second interval. All 448 host executables also matched
+byte for byte across the four scored arms. Graphics failure on its own
+returned 42 after the real filtered C driver completed successfully.
+
 ### Platform handoff reuse after Jenkins clears the build directory
 
 Assignment `db923950-8c2c-49bf-89a7-313705569508` began at

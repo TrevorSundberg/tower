@@ -128,7 +128,7 @@ fn driver_test_c_validation(mode: DriverCMode, compiler: u8*, grammar: u8*, tool
     if mode == DriverCMode.Downloads {
         driver_c_download(&context, "desktop-c-raw"); driver_c_download(&context, "desktop-c-optimized");
         driver_c_download(&context, "mobile-c-raw"); driver_c_download(&context, "mobile-c-optimized");
-    } else { driver_c_cases(&context); }
+    } else { driver_c_cases(&context, driver_c_file, driver_c_case); }
     driver_check(context.checks != 0, "C-output filter selects a case");
     if mode != DriverCMode.Profiles {
         driver_check(driver_text(&context.results, "\n]\n")

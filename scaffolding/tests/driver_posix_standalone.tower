@@ -1,0 +1,20 @@
+import tower;
+import driver_standalone_services;
+import .library.bytes_interface;
+import .compiler.host_text;
+import .host.driver_options;
+import .host.driver_services;
+import .host.driver_files;
+
+extern fn strcmp(left: u8*, right: u8*): i32;
+
+extern fn driver_c_list_cases(): void;
+extern fn driver_tests(argc: i32, argv: u8**): i32;
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc == 2 && strcmp(argv[1], "--list-c-cases") == 0 {
+        driver_c_list_cases();
+        return 0;
+    }
+    return driver_tests(argc, argv);
+}
