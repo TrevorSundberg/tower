@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { targets, targetInputs } from '../src/targets.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const dist = path.join(root, 'dist');
+const fullDeployment = process.env.TOWER_REQUIRE_BACKENDS === '1';
 // The published tool bootstrap runs on Linux. Windows Node keeps its native
 // esbuild binding and transports tool invocations through the existing WSL host.
 const windows = process.platform === 'win32';
@@ -83,7 +84,7 @@ if (crossBytes) {
   cross = true;
 }
 await writeFile(path.join(dist, 'capabilities.json'), JSON.stringify({ llvm, cross, threads }));
-if (process.env.TOWER_REQUIRE_BACKENDS === '1' && (!llvm || !cross))
+if (fullDeployment && (!llvm || !cross))
   throw new Error('Full deployment requires both LLVM reactors and target support packs.');
 // Produced from the actual native build manifests, including each new Tower port.
 // Keep parser-only development builds usable; a publication requires the recipe.
@@ -93,7 +94,7 @@ if (llvm && cross) {
   try { compilerRecipe = JSON.parse(await readFile(path.join(compilerProject,'project.json'),'utf8')); }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
 }
-if (process.env.TOWER_REQUIRE_BACKENDS === '1' && !compilerRecipe)
+if (fullDeployment && !compilerRecipe)
   throw new Error('Full deployment requires the compiler project. Run build-wasm.sh and build-llvm.sh with TOWER_BROWSER_CROSS=ON.');
 if (compilerRecipe) {
   await mkdir(path.join(dist,'compiler'),{recursive:true});
@@ -126,8 +127,10 @@ const legacyBound = await Promise.all(['playground_vertex_color/draw.shader.json
   'shader_indirect/shaders/flat_fragment.tower'].map(async file =>
     [path.basename(file), await readFile(path.join(root, '../scaffolding/examples', file), 'utf8')]));
 await writeFile(path.join(dist, 'legacy-bound-stages.json'), JSON.stringify(legacyBound));
-tool(packager, [toolPath(dist), toolPath(path.join(root, '../scaffolding/examples'))], {stdio:'inherit'});
-if (process.env.TOWER_REQUIRE_BACKENDS === '1') {
+const prepareArgs = [toolPath(dist), toolPath(path.join(root, '../scaffolding/examples'))];
+if (fullDeployment) prepareArgs.push('--first-edit');
+tool(packager, prepareArgs, {stdio:'inherit'});
+if (fullDeployment) {
   const {collectFirstEdit} = await import('./package-first-edit.mjs');
   await collectFirstEdit();
   const {packageShaders} = await import('./package-shaders.mjs');

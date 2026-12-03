@@ -65,9 +65,14 @@ test('deployment bundles remove stale backends, require complete packs and check
     let result = build(true, true);
     assert.notEqual(result.status, 0, 'release must propagate a producer error');
     assert.match(result.stderr, /missing-fixture-chromium/);
+    const dist = path.join(fixture, 'playground/dist');
+    const staging = JSON.parse(await readFile(path.join(dist, 'deployment-manifest.json')));
+    assert.deepEqual(staging.assets, {
+      'compiler/support-tower-0.a.gz':fixtureHash,
+      'tower-llvm.wasm.gz':createHash('sha256').update(await readFile(path.join(dist, 'tower-llvm.wasm.gz'))).digest('hex'),
+    });
     result = build(false, true);
     assert.equal(result.status, 0, result.stderr);
-    const dist = path.join(fixture, 'playground/dist');
     const cname = await readFile(path.join(repository, 'playground/CNAME'), 'utf8');
     const checkManifest = async () => {
       assert.equal(await readFile(path.join(dist, 'CNAME'), 'utf8'), cname);

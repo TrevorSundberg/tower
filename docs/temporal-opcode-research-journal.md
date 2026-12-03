@@ -195158,6 +195158,32 @@ byte oracle from the frozen qualification transport. The three paired
 comparisons each used their own producer bytes.
 
 
+### First-edit digest inputs during site packaging on host 9
+
+Compiler management assignment `cb3229d2-77b7-44f9-882f-5e819d2f6351` followed the 52 s and 54 s packaging stages reported for Jenkins #250 and #251. The comparison used source `2714a5618cb67ba1eb061ceb853c533c56483d74`, the checked-in Linux bootstrap, WASI SDK 34, Node 24.22.3 and Chromium 159.0.8154.6. Host 9 had an i7-12700KF, affinity 0–19 and a 9.6-CPU quota. One command at a time held the host timing lock. Each started a fresh process and browser against a warm filesystem cache. The [release driver](../playground/scripts/build.mjs) ran with both backend and thread requirements enabled. The fixture used the ordinary built reactors, compiler recipe, support packs and asset packager. It held the script image fixed, including its recorded timing fields. The first local recipe preparation rejected depfiles naming the previous build directory. Relocating their paths in the private copy and rerunning the stock recipe writer completed the fixture.
+
+| Phase on the original checkout | Wall seconds | CPU seconds | Max RSS, KiB |
+| --- | ---: | ---: | ---: |
+| Bundle and worker stamp | 0.11 | 0.64 | 61,808 |
+| Copy and verify inputs | 0.18 | 0.19 | 143,516 |
+| First packager, including examples, compression and manifest | 5.28 | 5.25 | 108,428 |
+| Initial full manifest alone | 0.36 | 0.35 | 45,092 |
+| Shipped object collection, 4 requested workers | 18.29 | 62.43 | 2,071,192 |
+| Shader generation | 1.59 | 1.93 | 259,080 |
+| Final manifest | 0.37 | 0.36 | 44,888 |
+
+The repeated phases used the release calls with process startup included. A Linux child subreaper counted Chromium and esbuild descendants. RSS measures the largest individual process. The initial packager took 0.35 s when rerun with the examples argument after it had removed the two raw reactors. That isolates about 4.93 s wall and 4.90 s CPU for reading the raw reactors, compression, writing their replacements and unlinking the originals. The second packager already skips both raw inputs.
+
+The [collector](../playground/scripts/package-first-edit.mjs) fetched capabilities, its stamped worker, the recipe, builtins.json and 106 builtin sources. The worker compiled 25 units, linked the graph, LLVM and cross reactors and verified the candidate. A request trace and a successful build with just 12 digest entries established what it consumes from the intermediate manifest: the compressed LLVM generator and all 11 compressed link inputs listed by the three recipes. These include the imports text as well as the support archives. The collector reads the recipe and builtin sources directly. The shader step reads the catalog, builtin sources and compressed LLVM independently. A missing manifest or support digest stopped production. Appending a byte to either the compressed generator or the first graph support archive caused the expected SHA-256 mismatch. Each failed attempt left the object set unpublished. Restoring the inputs reproduced all objects and their read receipts.
+
+The release driver requests `--first-edit` on its first invocation. The Tower packager includes the generator and staged compiler support in this manifest. The final invocation still traverses, reads and hashes every asset. The small fixture checks the exact intermediate digest map at the producer failure boundary, and the ordinary development build still emits a complete manifest. The initial pass on the frozen release reads 76,121,343 bytes across 12 entries instead of 110,732,765 across 175. In four warm samples per arm with catalog generation, its median wall fell from 0.36 to 0.24 s. Maximum individual RSS fell from about 45,100 to 24,100 KiB.
+
+Eight whole builds in ABBA/BAAB order each reproduced the same 206 files (116,390,370 bytes), including the manifest SHA-256 `130120d7b455f18d14048a1d85f6ba48b458ed1202f9a5987ec8fcc41ebfc949`. Median wall was 25.775 s with the full intermediate manifest and 25.700 s with the reduced one. The ranges overlapped at 25.64–25.89 s and 25.63–25.79 s. The stage saving was reproducible across the four samples on this host. The ordinary packaging test and first-edit corruption regression passed. The stock loopback deployment verifier checked all 205 manifest entries, desktop, emulated mobile and the real Linux target defaults. The packet records exact commands, input and output digests, per-trial CPU/RSS, browser requests and the script image.
+
+On reconciled main `b0be77983aab8329eb68ee6215e4c3d7776b2c79`, host 9 repeated the ordinary package before and after the change with a second frozen reactor set. Both builds produced identical bytes for all 208 files, including manifest `3d7df2d104939ee85b1f7862ed19cd387d5028e72ad9af3caea5c63d04605985`. The one integration pair took 26.73 and 26.32 s. The updated packaging test checked the intermediate support and generator digests, the first-edit corruption test passed, and the loopback verifier checked all 207 entries and both browser profiles.
+
+LLVM 19 AddressSanitizer and ThreadSanitizer instrumented the changed manifest function. The real staging and complete-manifest commands matched the ordinary digest maps. AddressSanitizer ran with leak detection. ThreadSanitizer passed the staging case on the first launch. Twelve complete-manifest launches failed during sanitizer address-space initialization in the container before the thirteenth passed. The packager scans serially. Tower emits LLVM IR directly, so C/C++ frontend UBSan checks do not cover its source operations.
+
 ### Native Windows perspective link-input replay
 
 Assignment `087c4603-083f-5674-b0e9-144102456130` follows receipt

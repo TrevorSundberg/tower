@@ -176,7 +176,7 @@ fn playground_asset_compress(root: u8*, name: u8*, remove_source: bool): bool {
     return !remove_source || remove(path.data) == 0;
 }
 
-fn playground_asset_manifest(root: u8*): bool {
+fn playground_asset_manifest(root: u8*, first_edit: bool): bool {
     var names: vector(u8*) = default; defer tool_paths_dispose(&names);
     var path: ByteBuffer = default; var bytes: ByteBuffer = default; var json: ByteBuffer = default; var hex: ByteBuffer = default;
     defer bytes_dispose(&path); defer bytes_dispose(&bytes); defer bytes_dispose(&json);
@@ -189,6 +189,9 @@ fn playground_asset_manifest(root: u8*): bool {
         // tool_tree_files joins the empty relative root with one leading slash.
         var name = relative + 1;
         if strcmp(name, "deployment-manifest.json") == 0 || strcmp(name, ".deployment_manifest.tmp") == 0 { continue; }
+        // The collector verifies the shipped generator and the recipe's link inputs.
+        if first_edit && strcmp(name, "tower-llvm.wasm.gz") != 0
+            && (strncmp(name, "compiler/", strlen("compiler/")) != 0 || strcmp(name, "compiler/project.json") == 0) { continue; }
         if !tool_join(&path, root, name) || !tool_read_file(path.data, PlaygroundAssetLimit, &bytes) { return false; }
         var state: Sha256 = default; sha256_init(&state);
         if !sha256_update(&state, bytes.data, bytes.length) { return false; }
@@ -206,17 +209,18 @@ fn playground_asset_manifest(root: u8*): bool {
 
 export fn main(argc: i32, argv: u8**): i32 {
     var dist_only: i32 = 2; var with_examples: i32 = 3;
-    if argc != dist_only && argc != with_examples { puts("Usage: package_playground_assets DIST_DIRECTORY [EXAMPLE_SOURCE_DIRECTORY]"); return convert(i32, PlaygroundAssetExit.Usage); }
+    var first_edit = argc == with_examples + 1 && strcmp(argv[with_examples], "--first-edit") == 0;
+    if argc != dist_only && argc != with_examples && !first_edit { puts("Usage: package_playground_assets DIST_DIRECTORY [EXAMPLE_SOURCE_DIRECTORY [--first-edit]]"); return convert(i32, PlaygroundAssetExit.Usage); }
     var root = realpath(argv[1], null); defer free(root);
     if root == null || !tool_directory(root)
-        || (argc == with_examples && !playground_examples(root, argv[2]))
+        || (argc >= with_examples && !playground_examples(root, argv[2]))
         // Browser consumers load gzip; discard the redundant raw staging copy
         // only after its complete compressed replacement has been written.
         || !playground_asset_compress(root, "tower-llvm.wasm", true)
         || !playground_asset_compress(root, "tower-cross.wasm", true)
-        || !playground_asset_manifest(root) {
+        || !playground_asset_manifest(root, first_edit) {
         puts("Playground asset compression/checksums failed"); return convert(i32, PlaygroundAssetExit.Failure);
     }
-    puts("Tower packaged deterministic gzip assets and SHA-256 manifest");
+    puts(first_edit ? "Tower prepared the first-edit compiler digests" : "Tower packaged deterministic gzip assets and SHA-256 manifest");
     return convert(i32, PlaygroundAssetExit.Success);
 }
