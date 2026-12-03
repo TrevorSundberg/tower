@@ -21,6 +21,28 @@ src.a = sample_depth.r;
 
 These two bindings correspond to the effects-disabled scene reads in Draw's ordinary stage `212082d6` at Draw `06ea8951`. Draw's effects path can modify depth before the tile write. This fixture uses three disjoint 2D views with equal, nonzero extent. Keep them live through completion. Dispatch ceil(width/8) × ceil(height/8) workgroups. All lanes populate their tile slot and pass the barrier before out-of-bounds lanes return.
 
+## Active-effect surface depth
+
+The two-plane entry is a control for raw scene depth. Tower `3d06e93f890d6407aaafdfa952f64b669a8667fa` and its checked-in Linux bootstrap emit SPIR-V `631c91a0` and WGSL `4718fab1` for this public selector. To reproduce the first missing resource, keep all three binding attributes, add `optics: SampledFloat2D*` immediately after the `depth` parameter in `neighborhood.tower`, and insert these lines after `src.a = sample_depth.r;`:
+
+```tower
+var sample_optics: f32_4;
+plane_load_zero(optics, pixel % width, pixel / width, &sample_optics);
+src.a += sample_optics.r;
+```
+
+Run the two compiler commands in [build.sh](../build.sh) independently with the edited `scene_planes/select.tower`. Each exits 1 with `second_image_binding requires two sampled workgroup image parameters`. The previously emitted module and manifest survive each refusal. Compiling `neighborhood.tower` with `--library --target x86_64-pc-linux-gnu --emit llvm-optimized` produces three distinct image loads.
+
+Rendering task `8fd6198f-860a-43c3-b3c6-77cead603c07` tracks the full compute entry for Draw. Both the 10×10 tile fill and the center pixel need the following reads:
+
+| Input | Browser group/binding | Operation |
+| --- | --- | --- |
+| Scene color and raw depth | 1/100 and 1/164 | Integer full-resolution loads at LOD 0 |
+| Optics | 3/612 | Integer full-resolution RGBA32Float load at LOD 0 |
+| Front alpha | 3/644, sampler 3/817 | Normalized pixel-center coordinates, quarter-size RGBA32Float view, linear clamp-to-edge at LOD 0 |
+
+Draw reports native depth at 1/2, optics at 3/16 and the combined front sampler at 3/17. The activity flag gates the optics and front reads. Replacement requires both `(1 - optics.r) * front.a > 0.25` and positive `optics.g`. At equality the raw depth survives. Verification must exercise filtered samples on the actual view, including at its edges. For WebGPU, filtering `rgba32float` requires enabling `float32-filterable`. [WebGPU texture format capabilities](https://www.w3.org/TR/webgpu/#texture-format-caps)
+
 ## Reproduce from Tower main
 
 Use the Linux x86-64 bootstrap build, LLVM 19, SPIRV-Tools and the Vulkan SDK. For device checks, set `CHROMIUM` to a WebGPU-capable Chromium executable, install the repository's Playwright dependency, and select the intended Vulkan ICD using `VK_DRIVER_FILES`. Set `TOWER_SYSROOT` and `TOWER_LLVM_ROOT` when using a non-system SDK.

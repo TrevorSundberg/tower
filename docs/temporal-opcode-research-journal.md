@@ -201071,6 +201071,14 @@ The public game still serves the stock TAA shaders. Rendering downloaded
 checked their SHA-256 digests, `212082d6ea050c40970c0b118962a0b8d823d1614e97b9f5841e5302b68125a8`
 and `9b82406fd80dd11e9d81b9b47a99444973dfb0b0f85ee4a26df5a0cb5014df7f`.
 
+### Active-effect temporal surface depth
+
+Draw receipt `010c2aff-dc23-45c3-8ae4-59ee26b1ed99`, revision `45c2e0f1cbedd3ce3d8d933781cc2850f6927341`, identifies a four-image workgroup compute requirement. Rendering rehashed the ordinary TAA WGSL (`212082d6ea050c40970c0b118962a0b8d823d1614e97b9f5841e5302b68125a8`). Both halo and center use an integer optics load and a normalized filtered front-alpha sample. Each preserves raw depth at the strict quarter threshold. The [resource table and minimal edit](../scaffolding/examples/shader_compute/temporal_halo/scene_planes/README.md#active-effect-surface-depth) give the coordinates and bindings.
+
+On Tower `3d06e93f`, the Linux bootstrap `fd5d62e6` emitted public two-plane SPIR-V `631c91a0feefb156feb6736f07a43d7959baf18285759550339641a4607dafcb` (validated for Vulkan 1.1) and WGSL `4718fab1c4c2661366de1a4690fef23fc7fd1b57c4fbb1bfd7ebb4c8432751be`. Adding a consumed third optics load passed Linux host LLVM lowering. Both shader writers refused the new signature at 18:1 and preserved the previous shader and manifest byte for byte. The shared emitter at this revision admits the two-plane compute signature at exactly fourteen parameters. The published atlas and fragment kits cover other entry signatures.
+
+Rendering queued `8fd6198f-860a-43c3-b3c6-77cead603c07` for both target layouts, a pinned compiler and resource tree, and a physical sampling comparison. There is no measured four-plane Tower GPU result yet. Draw's three-group fixture SHA-256 is `1fbb14b02b7cb10a6890a4cf2d937f60a0473a1b57ef3bc90762eeeb796dd8cc`. Draw reports 18,900 stock taps on RTX 4060 Ti / 595.91.07. Its CPU replay with recorded filtered alpha reproduced all 7,484 motion selections and velocities, with a maximum depth difference of seven f32 ULP. Draw retains the island comparison under `c7ae1c50`. The post-barrier filter below is independently tracked.
+
 ### Post-barrier exponential and jittered reconstruction
 
 Draw receipt `04ac3e36-bed4-4ea9-a2ae-0d68919719ad` asks for a checked shader for the filter in Draw `24ba8753d15748d114652cf7c7197bff26e49944`. Rendering verified that the served ordinary TAA WGSL at that revision hashes to `212082d6ea050c40970c0b118962a0b8d823d1614e97b9f5841e5302b68125a8`. Its nine taps subtract half the jitter times the screen extent from each offset before applying the natural exponential. The weighted RGB and total weight feed normalization. Separate unweighted sums, squares and extrema feed the subsequent operations.
