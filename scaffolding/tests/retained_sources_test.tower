@@ -147,6 +147,40 @@ fn retained_world_escaped_type(session: ExecutionSession*, world: void*, modules
     retained_world_check_envelope(session, "Word@left.tower");
 }
 
+fn retained_world_float_policy(session: ExecutionSession*, world: void*, modules: void*, budget: WorkBudget*, root: u8*): void {
+    var path: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    var types: ByteBuffer = default;
+    defer bytes_dispose(&types);
+    execution_check(driver_request_path(&path, "", root, "types.tower")
+        && driver_read_file(path.data, &types), "Read the standard type producer");
+    var prefix = "float_type(32) : ";
+    var declaration = strstr(types.data, prefix);
+    execution_check(declaration != null, "Find the f32 policy in the installed source");
+    var mask = declaration + strlen(prefix);
+    execution_check(strstr(mask, "15;") == mask, "Start with all four f32 arithmetic operations");
+    var consumer = "import tower;var Lane:type=f32;fn add(x:Lane,y:Lane):Lane{return x+y;}print(bits(u32,add(1.5,2.5)));";
+    retained_world_expect(session, world, modules, budget, consumer, "1082130432\n", false);
+    mask[1] = *"4";
+    retained_world_source(modules, path.data, types.data);
+    execution_check(!execution_session_compile(session, consumer, strlen(consumer), 8, modules)
+        && execution_text(&session.error, "The floating type policy disallows this arithmetic operation")
+        && session.machine.steps == 0 && session.output.length == 0,
+        "An edit to only the f32 policy invalidates arithmetic through an alias");
+    retained_world_drained(world, budget);
+    retained_world_expect(session, world, modules, budget,
+        "import tower;var Lane:type=f32;fn product(x:Lane,y:Lane):Lane{return x*y;}print(bits(u32,product(-0.0,2.0)));",
+        "2147483648\n", true);
+    var specialized = "import tower;var Raw:type=float_type(32);fn plus(T:type,x:T,y:T):T{return x+y;}var r:Raw=1.0;var f:f32=1.0;print(bits(u32,plus(Raw,r,r)));print(bits(u32,plus(f32,f,f)));";
+    execution_check(!execution_session_compile(session, specialized, strlen(specialized), 8, modules)
+        && session.error.data != null && strstr(session.error.data, "The floating type policy disallows this arithmetic operation") == session.error.data
+        && session.machine.steps == 0 && session.output.length == 0,
+        "The unrestricted specialization cannot supply the body of the restricted specialization");
+    mask[1] = *"5";
+    retained_world_source(modules, path.data, types.data);
+    retained_world_expect(session, world, modules, budget, consumer, "1082130432\n", true);
+}
+
 fn retained_world_diamond(session: ExecutionSession*, world: void*, modules: void*, budget: WorkBudget*): void {
     // Ordinary code alone does not store an import snapshot. Give each unchanged
     // arm its own grammar rule so both cached clones depend on the same leaf.
@@ -283,6 +317,7 @@ fn execution_retained_sources(request: DriverRequest*, workers: usize): void {
     execution_check(frontend_modules_source(modules, name, changed, strlen(changed)), "Edit after compiler workers joined");
     retained_world_expect(&session, world, modules, &budget, source, expected_changed, true);
     retained_world_escaped_type(&session, world, modules, &budget);
+    retained_world_float_policy(&session, world, modules, &budget, request.root);
     retained_world_diamond(&session, world, modules, &budget);
     retained_world_scalar_type(&session, world, modules, &budget);
     retained_world_capture_escape(&session, world, modules, &budget);

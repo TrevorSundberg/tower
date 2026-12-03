@@ -68,7 +68,7 @@ fn sem_type_construct_value(c: SemanticContext*, node: void*, name: u8*,
         }
         return true;
     }
-    var arity: usize = integer || array ? 2 : 1;
+    var arity: usize = integer || array || floating && arguments.length == FloatPolicyConstructorArity ? 2 : 1;
     if arguments.length != arity {
         sem_fail(c, node, "Wrong argument count for representation type constructor");
         return true;

@@ -134,7 +134,7 @@ fn sem_scratch_prepare(c: SemanticContext*): bool {
 // Temporary indexes and scratch allocations are scoped to one compilation.
 
 export fn semantic_type_equal(a: FoundationType*, b: FoundationType*): bool {
-    if a.scalar != b.scalar || a.pointers != b.pointers {
+    if a.scalar != b.scalar || a.pointers != b.pointers || a.denied_arithmetic != b.denied_arithmetic {
         return false;
     }
     if a.record != b.record {
@@ -175,12 +175,9 @@ export fn semantic_float(t: FoundationType*): bool {
     return t.pointers == 0 && (t.scalar == SF32 || t.scalar == SF64);
 }
 
-// The policy bits select existing arithmetic operations in Foundation order.
-var FloatingArithmeticMask: u32 = (1 << (ODiv + 1)) - 1;
-
-fn sem_binary_policy(c: SemanticContext*, node: void*, operation: u32, left: FoundationType*, right: FoundationType*): void {
-    if operation > ODiv || !semantic_float(left) { return; }
-    if ((left.denied_arithmetic | right.denied_arithmetic) & (1 << operation)) != 0 {
+fn sem_binary_policy(c: SemanticContext*, node: void*, operation: u32, type: FoundationType*): void {
+    if type.denied_arithmetic != 0 && type.pointers == 0 && operation <= ODiv
+        && (type.denied_arithmetic & (1 << operation)) != 0 {
         sem_fail(c, node, "The floating type policy disallows this arithmetic operation");
     }
 }
@@ -403,6 +400,10 @@ fn sem_type_name(c: SemanticContext*, t: FoundationType*): u8* {
             name = sem_name(sem_get(t.record));
         } else {
             name = semantic_scalar_name(t.scalar);
+            if t.denied_arithmetic != 0 {
+                name = sem_cat(c, t.scalar == SF32 ? "float_type(32, " : "float_type(64, ",
+                    sem_cat(c, sem_decimal(c, convert(u64, FloatingArithmeticMask ^ t.denied_arithmetic)), ")"));
+            }
         }
     }
     }

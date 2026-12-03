@@ -67,7 +67,7 @@ fn staging_node(owner: void*, kind: u32, offset: usize): void* {
     var node = sem_create(owner);
     var value = sem_attach(node, kind);
     value.start = offset;
-    value.type = { scalar: SI32, pointers: 0, record: null, pointer_bytes: convert(u32, sizeof(void*)) };
+    value.type = { scalar: SI32, pointers: 0, record: null, pointer_bytes: convert(u32, sizeof(void*)), ..default };
     var syntax = bits(ParserMatchData*, compiler_world_component(compiler_node_world(node), node, CompilerParserMatch));
     sem_require(syntax != null);
     syntax.start = offset;

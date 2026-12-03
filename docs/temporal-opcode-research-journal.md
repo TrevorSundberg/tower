@@ -200344,3 +200344,21 @@ The final integrated local manifest is `87228194d7612dc8a0f70fe11ceaaad5418e0d97
 The coordinator's Linux producer receipt `a603864e-13be-4ad9-ad2d-09d21bee9164` retains two independent packages for Tower `139a547b0366a7d041dfda70006f546e90b9a0cb`. I verified the evidence archive (SHA-256 `b7bf1432ab67c32502e9a071288261df66c8454eaeabb9ce1a2d77f3ddadf189`) and all 206 entries in its manifest, compared the two compressed packages byte for byte, and recomputed all 202 inner checksums in each. Both archives are 626,740 bytes, SHA-256 `c56b9d2ade013f2399fb1398f5071c17568a8fcfa271775d2c12b8f62e7187f5`. For both runtime objects, bytes outside the four-byte COFF timestamp agree with both stock builds. The repaired timestamp is zero.
 
 The Wine run recorded the expected CPU buffers and then stopped at `CreateDXGIFactory2` with HRESULT `0x887a0004`. Native Windows assignment `39b5a2c1-485d-4cc8-9a8d-969822783f84` owns the WARP readback on this package. The coordinator's upload endpoint returned `Unknown assignment` for the external worker, so the [original Linux producer archive](evidence/windows-tooling-inputs-139a547b.tar.gz) is available through Git. Its internal `source-revision` remains the tested producer commit. This handoff copies verified bytes and changes no executable or build rule.
+The registered publisher rebased the first source commit `a86f2b17` onto
+`139a547b` and verified main `b06881e6d0aea3eb493dfe54bee99e7e46dbdc40`.
+The recheck used a fresh default Linux build, both vms, Foundation reparse
+and one/four-job edit and restore. Foundation SHA-256 was
+`ec3c5d5bdb9d0b2049725ade98c7f1db36dd97e99895d506f95bdaf4e78bcb2a`.
+
+One further control applied the same generic addition to raw binary32 and a
+restricted binary32 declaration. The first increment reused the unrestricted
+specialization and printed both sums. The follow-up includes restrictions in
+descriptor equality and in canonical type lookup. A restricted descriptor
+has the explicit Foundation spelling `float_type(width, allowed)`; the
+one-argument constructor keeps the original raw representation. Both
+static and executed constructor paths check the mask. The corrected control
+rejects the second instantiation. A positive input multiplied negative zero
+through the restricted alias and printed the binary32 word 2147483648,
+false for equality to raw binary32, and true for equality to the producer.
+Reparsed Foundation reproduced the three lines. These inputs are in the
+assignment evidence packet.

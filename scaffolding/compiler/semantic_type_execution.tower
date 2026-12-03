@@ -155,7 +155,8 @@ fn sem_type_execution_current(c: SemanticContext*, state: SemanticTypeExecution*
     if !valid { return false; }
     if request.kind != state.kind || request.first != state.first || request.second != state.second
         || request.input.scalar != state.input.scalar || request.input.pointers != state.input.pointers
-        || request.input.record != state.input.record || request.input.pointer_bytes != state.input.pointer_bytes { return false; }
+        || request.input.record != state.input.record || request.input.pointer_bytes != state.input.pointer_bytes
+        || request.input.denied_arithmetic != state.input.denied_arithmetic { return false; }
     var evaluation = sem_evaluation_get(c, state.owner);
     if evaluation == null || request != &evaluation.invocation.context.type_construction
         || !evaluation.invocation.context.waiting_type || !evaluation.invocation.context.construct_types
@@ -228,7 +229,14 @@ export fn sem_type_execution_pump(c: SemanticContext*): SemanticPumpResult {
                 sem_type_execution_error(c, request, "Integer signedness must be 0 (unsigned) or 1 (signed)");
             } else {
                 if scalar == InvalidTypeScalar { sem_type_execution_error(c, request, "Unsupported primitive numeric width"); }
-                else { state.type = { scalar: scalar, pointer_bytes: c.program.pointer_bytes, ..default }; }
+                else {
+                    state.type = { scalar: scalar, pointer_bytes: c.program.pointer_bytes, ..default };
+                    if floating && sem_get(state.subject).right != null {
+                        if request.second > convert(u64, FloatingArithmeticMask) {
+                            sem_type_execution_error(c, request, "Unsupported floating arithmetic policy bits");
+                        } else { state.type.denied_arithmetic = FloatingArithmeticMask ^ convert(u32, request.second); }
+                    }
+                }
             }
         } else {
             if (!pointer && !array) || !sem_type_execution_input(c, &request.input) {

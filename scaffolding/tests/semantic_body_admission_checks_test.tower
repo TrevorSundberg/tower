@@ -129,7 +129,7 @@ fn body_admission_trial(workers: usize, body: bool, mode: BodyAdmissionCase): u3
             if mode != BodyAdmissionCase.KindPin && mode != BodyAdmissionCase.ComponentPin {
                 var record = sem_attach(subject, KType);
                 record.start = offset;
-                record.type = {scalar: SStruct, pointers: 0, record: subject, pointer_bytes: program.pointer_bytes};
+                record.type = {scalar: SStruct, pointers: 0, record: subject, pointer_bytes: program.pointer_bytes, ..default };
             }
         }
     }

@@ -312,7 +312,7 @@ fn executable_signature_trial(width: u32, workers: usize, denied: bool, outcome:
     var subject = executable_admission_function(&context, world);
     var record = sem_create(root);
     var layout = sem_attach(record, KType);
-    layout.type = { scalar: SStruct, pointers: 0, record: record, pointer_bytes: width };
+    layout.type = { scalar: SStruct, pointers: 0, record: record, pointer_bytes: width, ..default };
     layout.size = convert(usize, width);
     layout.alignment = convert(usize, width);
     var parameter = sem_create(subject);

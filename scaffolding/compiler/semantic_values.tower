@@ -1189,7 +1189,7 @@ fn sem_expression_impl(c: SemanticContext*, n: void*, expected_type: FoundationT
                     sem_fail(c, n, "Cannot offset a void pointer");
                 }
             } else {
-                sem_binary_policy(c, n, value.op, &sem_get(value.left).type, &sem_get(value.right).type);
+                sem_binary_policy(c, n, value.op, input);
                 if !semantic_numeric_binary(input, value.op) && value.op != OEq && value.op != ONe {
                     sem_fail(c, n, "This operation requires integer operands");
                 }

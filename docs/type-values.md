@@ -149,3 +149,35 @@ canonical Foundation reconstruction, worker counts 1/2/4/8, captures, shadowing,
 and rejected mutable/representation uses. The browser LLVM fixture uses the same
 Tower source. Publication and exact bootstrap validation receipts are recorded
 in the implementation journal; source adoption must wait for the complete pin.
+
+### Floating binary arithmetic policy
+
+A module type declaration can restrict the four binary arithmetic operations
+on a floating scalar. The final operand is a staged integer. Its low bits
+admit addition (1), subtraction (2), multiplication (4) and division (8).
+Both standard floating declarations select 15 in `types.tower`. For example,
+this declaration leaves subtraction, multiplication and division available.
+
+```tower
+import tower;
+var Product: type = float_type(32) : 14;
+var Sample: type = Product;
+fn scale(x: Sample, y: Sample): Sample { return x * y; }
+```
+
+A transparent alias inherits the resolved policy. Applying another policy
+can narrow it further. Different policies select distinct checked types and
+generic specializations with the same scalar representation and calling
+convention. The default policy and the explicit raw one-argument floating
+representation compare equal. Unoptimized Foundation can reconstruct a
+restricted descriptor as `float_type(32, 14)`. The second argument uses the
+existing numeric argument or staged representation-construction query.
+Checking a supported operation emits the existing Foundation operation.
+The selected target floating-point profile controls its execution.
+
+This increment covers binary and compound addition, subtraction,
+multiplication and division. Comparison, unary and increment operations,
+conversions and literal contextualization still use compiler rules.
+Unconstrained decimal literals still select the raw f64 representation.
+Integer, boolean, enum, pointer, array, record, function and metatype policies
+remain to be migrated. Integer binary operations are the next scalar case.

@@ -97,7 +97,8 @@ fn format_test_type_constructors(): void {
         op: convert(u32, TypeConstructionKind.Integer), left: left, right: null, second_bits: 0, wanted: null
     };
     cases[7] = {
-        op: convert(u32, TypeConstructionKind.Floating), left: left, right: right, second_bits: 0, wanted: null
+        op: convert(u32, TypeConstructionKind.Floating), left: left, right: right, second_bits: 0,
+        wanted: "float_type(convert(integer_type(64, 0), 32), convert(integer_type(64, 0), 0));\n"
     };
     for(var index: usize = 0; index < sizeof(decltype(cases)) / sizeof(FormatConstructorCase); index++) {
         var test = &cases[index];

@@ -53,14 +53,14 @@ fn layout_profile_number(value: u64): void {
 fn layout_profile_record(owner: void*): void* {
     var node = sem_create(owner);
     var value = sem_attach(node, KType);
-    value.type = { scalar: SStruct, pointers: 0, record: node, pointer_bytes: LayoutProfilePointerBytes };
+    value.type = { scalar: SStruct, pointers: 0, record: node, pointer_bytes: LayoutProfilePointerBytes, ..default };
     return node;
 }
 
 fn layout_profile_field(owner: void*, record: void*): void {
     var node = sem_create(owner);
     var value = sem_attach(node, KOperand);
-    value.type = { scalar: record == null ? SI32 : SStruct, pointers: 0, record: record, pointer_bytes: LayoutProfilePointerBytes };
+    value.type = { scalar: record == null ? SI32 : SStruct, pointers: 0, record: record, pointer_bytes: LayoutProfilePointerBytes, ..default };
     sem_push(&sem_get(owner).items, node);
 }
 

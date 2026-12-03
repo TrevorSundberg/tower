@@ -26,6 +26,7 @@ import .library.work_budget_types;
 var ArrayTypeConstructorArity: usize = 2;
 var IntegerTypeConstructorArity: usize = 2;
 var FloatTypeConstructorArity: usize = 1;
+var FloatPolicyConstructorArity: usize = 2;
 
 // Type bindings have no runtime storage. They reuse declaration dependencies,
 // nominal identities and the existing type-constructor application mechanism.
@@ -59,6 +60,16 @@ fn sem_type_representation_name(name: u8*): bool {
         || sem_equal(name, "pointer_type") || sem_equal(name, "array_type") || sem_equal(name, "type_type");
 }
 
+fn sem_apply_float_policy(c: SemanticContext*, type: FoundationType*, policy: void*): void {
+    var mask = sem_constant_value(c, policy, null);
+    if !sem_ok(c) { return; }
+    if sem_get(mask).bits > convert(u64, FloatingArithmeticMask) {
+        sem_fail(c, policy, "Unsupported floating arithmetic policy bits");
+        return;
+    }
+    type.denied_arithmetic |= FloatingArithmeticMask ^ convert(u32, sem_get(mask).bits);
+}
+
 fn sem_type_primitive(c: SemanticContext*, n: void*, name: u8*): FoundationType* {
     var integer = sem_equal(name, "integer_type");
     var floating = sem_equal(name, "float_type");
@@ -70,7 +81,8 @@ fn sem_type_primitive(c: SemanticContext*, n: void*, name: u8*): FoundationType*
     var arguments = sem_collect(c, sem_member(n, "args"), sem_is(n, "CoreCall") ? "CoreCallArgument" : "CoreTypeArgument");
     if !sem_ok(c) { return default; }
     var arity: usize = integer ? IntegerTypeConstructorArity : floating ? FloatTypeConstructorArity : 0;
-    if arguments.length != arity {
+    var qualified = floating && arguments.length == FloatPolicyConstructorArity;
+    if arguments.length != arity && !qualified {
         sem_fail(c, n, "Wrong argument count for primitive type constructor");
         return sem_type_new(c, SI32, 0, null);
     }
@@ -86,7 +98,9 @@ fn sem_type_primitive(c: SemanticContext*, n: void*, name: u8*): FoundationType*
         } else { scalar = type_float_scalar(sem_get(width).bits); }
         if scalar == InvalidTypeScalar { sem_fail(c, n, "Unsupported primitive numeric width"); }
     }
-    return sem_type_new(c, scalar, 0, null);
+    var result = sem_type_new(c, scalar, 0, null);
+    if qualified && sem_ok(c) { sem_apply_float_policy(c, result, arguments.data[1]); }
+    return result;
 }
 
 // Publish an index entry only after its entity and Foundation payload exist.
@@ -1143,6 +1157,10 @@ fn sem_declaration_type(c: SemanticContext*, n: void*): bool {
         return false;
     }
     var annotation: void* = sem_member(n, alias ? "value" : "type");
+    if !alias && sem_member(n, "binary_arithmetic") != null {
+        sem_fail(c, n, "An arithmetic policy requires a module type declaration");
+        return false;
+    }
     if alias && annotation == null {
         sem_fail(c, n, "A type binding requires an initializer");
         return false;
@@ -1160,13 +1178,7 @@ fn sem_declaration_type(c: SemanticContext*, n: void*): bool {
                     sem_fail(c, policy, "A floating arithmetic policy requires a floating scalar type");
                     return false;
                 }
-                var mask = sem_constant_value(c, policy, null);
-                if !sem_ok(c) { return false; }
-                if sem_get(mask).bits > convert(u64, FloatingArithmeticMask) {
-                    sem_fail(c, policy, "Unsupported floating arithmetic policy bits");
-                    return false;
-                }
-                value.type.denied_arithmetic |= FloatingArithmeticMask ^ convert(u32, sem_get(mask).bits);
+                sem_apply_float_policy(c, &value.type, policy);
             }
         }
     } else {

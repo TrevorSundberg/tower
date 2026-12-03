@@ -274,7 +274,8 @@ fn format_type_binding(f: FormatEngine*, t: FoundationType*): FoundationNode* {
     for(var i: usize = 0; i < f.type_prefix; i++) {
         var declaration = format_foundation(f, program.items.data[i]);
         if declaration.kind == KType && declaration.global && declaration.type.record == null
-            && declaration.type.pointers == 0 && declaration.type.scalar == t.scalar {
+            && declaration.type.pointers == 0 && declaration.type.scalar == t.scalar
+            && declaration.type.denied_arithmetic == t.denied_arithmetic {
             return declaration;
         }
     }
@@ -315,7 +316,11 @@ fn format_type(f: FormatEngine*, t: FoundationType*): void {
             var record = format_foundation(f, t.record);
             format_semantic_name(f, t.record, &record.name);
         } else {
-            format_text(f, f.source_names ? semantic_scalar_name(t.scalar) : type_primitive_spelling(t.scalar));
+            if t.denied_arithmetic != 0 && (t.scalar == SF32 || t.scalar == SF64) {
+                format_text(f, t.scalar == SF32 ? "float_type(32, " : "float_type(64, ");
+                format_unsigned(f, convert(u64, FloatingArithmeticMask ^ t.denied_arithmetic));
+                format_text(f, ")");
+            } else { format_text(f, f.source_names ? semantic_scalar_name(t.scalar) : type_primitive_spelling(t.scalar)); }
         }
     }
     format_repeat(f, 42, convert(usize, t.pointers));
@@ -406,7 +411,7 @@ fn format_expression_body(f: FormatEngine*, entity: void*): void {
         var binary = false;
         match convert(TypeConstructionKind, n.op) {
             TypeConstructionKind.Integer => { name = "integer_type"; binary = true; }
-            TypeConstructionKind.Floating => { name = "float_type"; }
+            TypeConstructionKind.Floating => { name = "float_type"; binary = n.right != null; }
             TypeConstructionKind.Pointer => { name = "pointer_type"; }
             TypeConstructionKind.Array => { name = "array_type"; binary = true; }
             _ => { f.result.failed = true; return; }
