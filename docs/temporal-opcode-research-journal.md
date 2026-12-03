@@ -208620,12 +208620,37 @@ were rejected with `Unsupported integer arithmetic policy bits`. Interpreted
 wasm32 Graph and Fast both reproduced the two output words, and a wasm32 object
 library compile succeeded for the exported restricted alias module.
 
-The implementation is currently source-compatible with the pinned bootstrap,
-but the standard integer declarations have not yet adopted the new suffix or
-constructor syntax. A complete successor package and public bootstrap pin must
-precede that source adoption. The remaining policy families are remainder,
-bitwise, shifts, comparisons, unary and conversion operations. Performance
-comparison and package publication remain open.
+The implementation first produced a complete successor package in
+`build/bootstrap_int_candidate_20261203_d`. Its Linux x64 executable was
+`fd5d62e608a20b2ac3dc9980312bbe87d21e8c597eabba2ab96b943b2fae298c`, and the
+package checksum file passed `sha256sum --check --quiet`. The package pin was
+published in commit `b67e5461a341119480ef76e8b117e0d72960e5b1` after a checked
+rebase. Only after that receipt did `scaffolding/types.tower` move the shared
+declaration parser before the integer prelude and bind `: 15` to each standard
+integer declaration.
+
+The adopted source rebuilt successfully in
+`build/int_policy_final_20261203_1`. The final package in
+`build/bootstrap_int_final_20261203_1` has executable SHA-256
+`6cd573bb53e1befeddd473b94d1376a38512d93cbc1be1db8a527a2c59f7aa79`,
+`SHA256SUMS` SHA-256
+`e1850e4e0f2c996b471e6ced2b323988cba3db201e1ecbdfe4019e24f65fc251`, and
+`development.json` SHA-256
+`e89062c9ad3b2c7ff926a9ad812d5351929a93c0dfa8b18fb7635b55a1b81585`.
+The candidate checksum file passed, and its normal entry point reproduced the
+restricted arithmetic and standard `i32` subtraction on native Fast and
+interpreted wasm32. The final bootstrap pin is in the subsequent publication
+commit. A producer edit from subtraction to restricted addition failed with
+the policy diagnostic, and restoring the original source hash reproduced the
+original output.
+
+The remaining policy families are remainder, bitwise, shifts, comparisons,
+unary and conversion operations. On an idle Intel Core Ultra 9 285K host,
+CPU 0 pinned and one compiler process at a time, five warm Fast jobs-1 runs of
+the frozen restricted fixture averaged 166.436 ms before standard integer source
+adoption and 165.573 ms after it. Both produced the same two words and reached
+the same 88876 KiB child peak RSS. These are startup-inclusive CLI timings, not
+a claim about whole-compiler scaling.
 
 The direct `towerc --test scaffolding/tests/format_suite_test.tower` attempts at
 jobs 1 and 4 stopped before test registration because the standalone compiler
