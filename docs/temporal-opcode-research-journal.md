@@ -196163,6 +196163,17 @@ executor. Its original ordinary and compact shader SHA-256 values are
 and `e12d2792c2d5a55e32215d4570cfb87bfaeb8ea8304c4e60d26d49417cd30c12`
 as reported by Draw. Draw retains the producer, compact and island comparisons.
 
+**SDK delivery.** After a checked rebase onto `89c4e520`, the publisher
+read back main `9c285b639c975200a461ae201d9b0d3ed8d6b5e1`. Downloading
+the SDK and qualification packet from that exact hosted Git revision
+reproduced both SHA-256 values above. The compiler source remains
+`1dfde64d`. The Rendering lead received the pin in assignment receipt
+`220b396e-f775-46ac-b0f6-25a7103c9d0d`. At SDK verification the
+Tower Jenkins job API still returned 401, GitHub listed zero statuses
+and zero check runs for `9c285b63`, and the live revision and archive
+digest still matched the preceding observation. This delivery record
+changes documentation only.
+
 ### Draw's native Windows Vulkan comparison for PARTICLE_FINAL
 
 Draw report `82f9b43c-d9d1-4d5b-a212-cd5f87600dcb` tested the packaged Tower SPIR-V `17660dec` on Intel `8086:7d67`, Windows Vulkan driver `32.0.101.9175`. The compiler was `fed9d073` from Tower `793acf28`. Rendering rehashed the [portable shader package](../distributions/tower-particle-final-fed9d073-shaders.zip) from Tower `c6711ad1` and verified SHA-256 `adc6c1e78ab3acb932ac908fc294c213fa720af754cf2e10c73e8d7cdb2f1904`.

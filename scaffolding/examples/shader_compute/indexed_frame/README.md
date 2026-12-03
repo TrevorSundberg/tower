@@ -31,6 +31,12 @@ a different bit pattern for every lane. The Tower reference reads the
 component words from host memory and computes both expected writes per
 effect independently. The shader performs an explicit `bits(u32, ...)` load.
 
+The [Linux x86-64 compiler and fixture](../../../../distributions/tower-indexed-frame-1dfde64d-linux-x64.tar.gz)
+were built from Tower main `1dfde64d2ecdcfd2ef50270f9dc1335e1954083d`.
+Archive SHA-256 is `9459772a914ca0e4a9a2f36d9da251b67521116dd1e2047300517de20f7a37ba`.
+The [device evidence packet](../../../../docs/evidence/indexed_frame_1dfde64d.tar.gz)
+includes the complete shader reflection, command packets and mapped bytes.
+
 ## Build and replay
 
 On Linux x86-64 use LLVM 19, the repository bootstrap, SPIRV-Tools,
