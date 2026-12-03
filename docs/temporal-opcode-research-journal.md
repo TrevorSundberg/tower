@@ -185363,6 +185363,97 @@ between floating widths (including same-width NaN canonicalization), other
 integer-to-float inputs, and checked float-to-integer results. Decimal output
 still uses the Tower formatter. Fixed vectors and additional native targets
 need their own qualification. [Numeric contract](floating-point.md#native-scalar-lowering)
+
+### Numeric semantics on the scalar target request
+
+The distributed compiler manager assigned host 4 `9774a745-504b-4977-b051-cee29ee68768`.
+The baseline was `3158ad3e99645d042929eb12bc17a01f19d296ca`, including two
+local Graph journal commits on public `37bcfc79fb320b9d39b28dbc2367b3706c833994`.
+The numeric change was replayed separately onto `d6a47e0d`. Both Linux x64
+drivers were built in fresh directories with
+`bash playground/scripts/build_linux_x64.sh OUTPUT`, the checked-in
+`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`
+bootstrap, Debian LLVM 19.1.7, four build lanes and one compiler worker per unit.
+Baseline driver SHA-256 was `1d5e74e31dc406c1841e6f859b00c4df4feed325153f3f07efbcf41aa92fa197`.
+The corresponding candidate was `97f5993093193d4bb65568ec6d0ae97e9d3ef0de5cf9790aa9d5e1129626b27e`.
+
+**Implementation.** Parse `--numeric-semantics native|deterministic` into
+`DriverOptions.numeric_semantics`. The ordinary object path and the unit
+coordinator pass the enum to the backend before lowering. Each unit receives
+the frozen batch policy. Native selects the existing qualified scalar
+instructions and deterministic selects the integer implementation. The
+affected-test receipt hashes the enum. Omission and explicit native use the
+same value. A packaged Playground rebuild recipe lists
+`backend_enable_hardware_float` for both LLVM reactors. The final driver
+retains the original lower-level ABI. The public selector is retired in the
+source-built CLI. The first compatibility rebuild caught a missing direct
+import of `codegen_types` in the unit coordinator.
+
+**Evidence.** With `--library --jobs 1`, the frozen scalar product on GNU x64
+emitted `mulss` and Wasm32 emitted `f32.mul`. Both deterministic objects
+referenced `tower_strict_float_binary`. Default and explicit native objects
+matched byte for byte on each target. The existing x64 application selector
+also accepts a GNU x64 object target. With
+`selected_scalar_product.tower --emit object --symbol selected_product --object-target x86_64-pc-linux-gnu`
+only `product_sum32` was exported. Switching semantics changed the selected
+function from native multiplication to reference calls. Selector interpretation
+uses the ordinary checked interpreter. Each selected-object request compiles
+a fresh object.
+
+Both semantics on each target produced the same staged binary32 words,
+`1593835521` for the u64 single-rounding fixture and `2143289344` for the
+signaling-NaN width conversion. Node executed both Wasm modules, returning
+those words, the separately rounded product sum zero and truncation of -3.75
+to -3. NaN, either infinity and 2147483648 each reached the conversion
+trap. Both GNU x64 executables trapped on the frozen NaN-to-i32 case. Initial
+Wasm receiver trials exposed the existing `tower.trap` import spelling and the
+additional runtime imports of the whole library containing the staged exports.
+The final link used all four scalar helpers. The GNU linked f32, product,
+width and hostile-MXCSR fixtures passed 3, 2, 3 and 1 tests respectively
+under each request. A three-unit GNU executable printed 0 and 1593835521 at
+one and four workers. Three four-worker builds per request reproduced the
+serial executable.
+
+The affected-test sequence default, native, deterministic, deterministic,
+native produced pass, skip, pass, skip, pass. The independent transcript
+checks also passed. A selected WebGPU vertex reproduced WGSL SHA-256
+`0968966c7162b19240c54529e3cc6763d7bdfae8ca89836ec0de8919b7969b92`
+and manifest `c2d0be547460becf79c545eb5a79c69da1a4dd1426831406302e6c2fbc91e8ea`.
+A deterministic retry preserved both files. Direct Vulkan SPIR-V and an
+application embedding a shader also rejected deterministic shader emission.
+These checks cover routing and output bytes. Existing device and capability
+receipts retain their original source, driver and hardware identities.
+
+**Measurements.** Host 4 was an i7-11700KF, 8 cores/16 threads, with a 7.68
+CPU quota. Each sample used CPUs 0–7 on the same idle allocation under its
+timing locks, fresh processes and warm files, with three interleaved samples
+per arm. GNU time medians are baseline → candidate. Every ordinary object
+matched its baseline at the same worker count.
+
+| Input and requested jobs | Wall seconds | User + system seconds | Peak RSS KiB |
+| --- | --- | --- | --- |
+| scalar_products, 1 | 0.17 → 0.17 | 0.16 → 0.16 | 89532 → 89820 |
+| scalar_products, 4 | 0.20 → 0.19 | 0.20 → 0.20 | 96324 → 95928 |
+| f32_lowering_test, 1 | 0.23 → 0.23 | 0.23 → 0.23 | 98312 → 98420 |
+| f32_lowering_test, 4 | 0.30 → 0.30 | 0.32 → 0.32 | 108624 → 105276 |
+
+The request replaces one byte-sized option in existing storage and adds no
+allocation or lease. These timings cover compilation of two float fixtures.
+The packet includes raw wall/CPU/RSS, flags, hashes, compiler/linker diagnostics,
+disassemblies and both SDK paths. LLVM ASan/LSan, bounds instrumentation and
+TSan exercised both semantics through the four-worker three-unit driver,
+twice per request. Link maps identify the production `runtime-allocate.o` and
+`tower_work_host.o`. The unit setter disassembly contains ASan load/store
+checks and TSan read/write hooks. Instrumentation covered the driver
+and backend units. The initial tool link pulled in a duplicate host support
+symbol, and the TSan compiler link required libgcc unwinding. TSan also hit
+the container's denied ASLR personality call during startup. The packet keeps
+those failures separately from completed runs. The fixed-address TSan driver
+completed both requests. LLVM bounds checks cover instrumentable IR accesses.
+Source-level Tower UBSan, other native architectures, vector and memory
+semantics, deterministic shader execution and compiler self-targeting remain
+open. Caller packet verification belongs to assignment `5811548b`.
+
 ### Saved compute declaration through the Playground release build on host 11
 
 Rendering assignment `9ec3977c-c306-436c-8b05-3bd5b077df57` freezes

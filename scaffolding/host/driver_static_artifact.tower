@@ -45,6 +45,9 @@ fn driver_install_shader(backend: void*, accessor: void*, code: ByteBuffer*, sta
 
 fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, selector: void*, entry: void*, accessor_binding: void*,
     stage: WordShaderStage, indexed: IndexedWordStorage*, packaged: bool, tools: ShaderTools*, backend: void*): u8* {
+    if request.options.numeric_semantics == NumericSemantics.Deterministic {
+        return "Deterministic numeric semantics are unsupported for shader emission";
+    }
     var accessor = sem_get(accessor_binding);
     var span = accessor.kind == KDeclare;
     if !span && (!accessor.external || accessor.type.scalar != SU8 || accessor.type.pointers != 1 || accessor.parameters.length != 1) {

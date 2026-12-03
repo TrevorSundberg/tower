@@ -36,8 +36,8 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
             DriverOptionError.UnitRetainedBytes => {
                 driver_error("Invalid finite --unit-retained-bytes value: ", options.argument);
             }
-            DriverOptionError.FloatLowering => {
-                driver_error("Expected --float-lowering auto, strict or hardware, got: ", options.argument);
+            DriverOptionError.NumericSemantics => {
+                driver_error("Expected --numeric-semantics native or deterministic, got: ", options.argument);
             }
             _ => {
                 driver_error("Unable to allocate command-line inputs", "");
@@ -66,9 +66,10 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
     }
     if selected_object {
         if options.object_target == null || options.object_target[0] == 0 {
-            driver_error("Missing --object-target (expected a complete Linux AArch64 GNU triple)", ""); return 1;
+            driver_error("Missing --object-target (expected a Linux x86-64 or AArch64 GNU triple)", ""); return 1;
         }
-        if !driver_same(options.object_target, "aarch64-unknown-linux-gnu") && !driver_same(options.object_target, "aarch64-linux-gnu") {
+        if !backend_x64_gnu_target(options.object_target)
+            && !driver_same(options.object_target, "aarch64-unknown-linux-gnu") && !driver_same(options.object_target, "aarch64-linux-gnu") {
             driver_error("Unsupported compiled-symbol object target: ", options.object_target); return 1;
         }
         if !backend_x64_gnu_target(options.target) {
@@ -107,19 +108,6 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
             driver_error("--webidl requires --target wasm32-unknown-unknown", ""); return 1;
         }
     }
-    if options.float_lowering == FloatLowering.Hardware {
-        if !backend_x64_gnu_target(options.object_target ?? options.target) {
-            driver_error("Hardware float lowering requires an x86-64 Linux GNU target: ", options.object_target ?? options.target);
-            return 1;
-        }
-        var native_output = driver_same(options.emit, "object") || driver_same(options.emit, "exe")
-            || driver_same(options.emit, "llvm") || driver_same(options.emit, "llvm-optimized");
-        if !native_output || options.interpret || options.link_executable
-            || (options.test_mode != DriverTestMode.None && options.test_runtime == null) {
-            driver_error("Hardware float lowering requires native code generation or --test-native-runtime", "");
-            return 1;
-        }
-    }
     var webgpu = driver_same(options.target, "webgpu-spirv");
     if options.workgroup_size != null {
         if (!package && !webgpu && !driver_same(options.target, "vulkan1.1"))
@@ -134,6 +122,9 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
         driver_error("--emit shader requires an application triple", ""); return 1;
     }
     if package || webgpu || driver_same(options.target, "vulkan1.1") {
+        if options.numeric_semantics == NumericSemantics.Deterministic {
+            driver_error("Deterministic numeric semantics are unsupported for shader emission", ""); return 1;
+        }
         if webgpu && options.shader_stage == null {
             driver_error("webgpu-spirv requires --shader-stage compute, vertex or fragment", ""); return 1;
         }

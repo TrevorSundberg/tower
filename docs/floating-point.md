@@ -50,8 +50,8 @@ that position takes the destination storage width and accepts its full bit range
 The reference implementation is ordinary Tower integer code in `library/float_bits.tower`,
 shared by staged evaluation, both interpreters, and linked native/Wasm runtime
 helpers. Native and Wasm values use LLVM float/double types and their scalar
-calling conventions. The default lowering computes the same bits
-regardless of the native rounding mode or flush-to-zero settings.
+calling conventions. Staging always uses this integer implementation, including when the compiled
+function uses native arithmetic.
 
 Canonical Foundation spells floating constants with `bits(f32, ...)` or
 `bits(f64, ...)`, using signed integer spellings when the sign bit is set.
@@ -78,7 +78,33 @@ journal for the vector direction and validation/publication receipts.
 
 ## Native scalar lowering
 
-The development driver built from this source defaults to `--float-lowering auto`.
+The source-built driver accepts `--numeric-semantics native|deterministic`.
+The default is `native`. The target triple, provider, execution profile and
+output format remain separate request fields. Use `deterministic` for the
+integer reference implementation of scalar floating-point arithmetic and
+numeric conversions in emitted ordinary code. Both choices retain checked
+float-to-integer conversion. Staging, selector evaluation, interpretation
+and bytecode execution use the deterministic evaluator for both requests.
+Foundation normalization also uses the reference path.
+
+The native request uses the qualified instructions below for ordinary GNU x64
+and Wasm32 and the existing reference implementation for other CPU targets and
+Temporal profiles. The affected-test receipt includes the requested semantics.
+Omission and explicit `native` share the same receipt. An external object cache
+must include both the effective object target and the requested semantics in
+its key, including for `--symbol` selection. The driver emits a fresh selected
+object for each invocation.
+
+Shader packages, direct SPIR-V and shader artifacts embedded by the source-built
+driver currently accept only native semantics. A deterministic request fails
+before the shader is written. The provider identifies the shader interface
+and format. Its ABI supplies no bitwise arithmetic guarantee. This scalar
+contract does not qualify vector arithmetic, foreign calls, shared memory,
+compiler self-targeting or a deterministic GPU profile.
+
+### Archived development SDK
+
+The archived compilers retain the command-line interface of their own revision.
 The Linux x64 SDK at `87ea23e1` includes probes for ordinary scalar add,
 subtract, multiply, divide and unsigned conversion. Its archive SHA-256 is
 `3a811474ec5ef2374c75f9a00c05ddac24fc1a9a599c431e046c17db7c7decc1`.
@@ -95,6 +121,8 @@ Use `--target x86_64-unknown-linux-gnu` for native output. The driver requires
 LLVM 19.1 on the Linux host. The earlier add/divide compiler remains available
 for reproducing the baseline. [Baseline SDK at 08668176](../distributions/tower-linux-x64-08668176.tar.gz).
 
+### Qualified scalar instructions
+
 For native objects, executables, LLVM output and native test executables,
 the current source selects these operations independently of the compiler host.
 
@@ -110,8 +138,7 @@ the current source selects these operations independently of the compiler host.
 
 The exact conversions added since the archived compiler include all 8- and 16-bit integers to either float
 width, `i32` to `f64`, and 32-bit `usize` to `f64`. They produce the same
-bits under every rounding mode. Signed `i32` to `f32` and 64-bit integers
-to either float width use the integer reference.
+bits under every rounding mode.
 
 The accepted native triples are `x86_64-linux-gnu`, `x86_64-pc-linux-gnu`
 and `x86_64-unknown-linux-gnu`. For constrained operations, generated code saves the calling thread's
@@ -124,15 +151,16 @@ instructions supply the rounding and underflow behavior directly. In
 `a * b + c` the product rounds to the operand width before the addition.
 [LLVM constrained floating-point intrinsics](https://releases.llvm.org/19.1.0/docs/LangRef.html#constrained-floating-point-intrinsics) · [WebAssembly floating-point operations](https://webassembly.github.io/spec/core/exec/numerics.html#floating-point-operations)
 
-`--float-lowering strict` selects the integer reference throughout.
-Auto uses the existing reference path for other targets, temporal execution
-profiles, Foundation normalization, bytecode and interpretation. Both auto
-and strict retain checked float-to-integer conversion. The checked-in bootstrap
-has its own earlier compiler behavior. [Draw fixture qualification](temporal-opcode-research-journal.md#draw-scalar-default-lowering-on-the-linux-x64-gnu-and-wasm32-targets)
+[Draw fixture qualification](temporal-opcode-research-journal.md#draw-scalar-default-lowering-on-the-linux-x64-gnu-and-wasm32-targets)
 
-### Explicit hardware option
+### Historical lowering options
 
-In a development driver built from this source, use `--float-lowering hardware`
+For a compiler from the three-mode driver generation, `--float-lowering auto`
+selects the target-specific qualified operations, and `--float-lowering strict`
+selects the integer reference. The historical command below applies to
+executables that list `--float-lowering hardware` in their help.
+
+Use `--float-lowering hardware`
 on x86-64 Linux GNU for six `f32` comparisons (`==`, `!=`, `<`, `<=`, `>`,
 `>=`), unsigned `u32` to `f32` conversion, and numeric conversions between
 `f32` and `f64`.

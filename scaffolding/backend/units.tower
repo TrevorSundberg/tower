@@ -1,4 +1,5 @@
 import tower;
+import codegen_types;
 import context;
 import target;
 import lowering;
@@ -359,6 +360,11 @@ export fn backend_units_retain_ir(batch: BackendUnits*, retain: bool): bool {
 
 export fn backend_units_enable_hardware_float(batch: BackendUnits*): bool {
     return backend_units_set_float_lowering(batch, FloatLowering.Hardware);
+}
+
+export fn backend_units_set_numeric_semantics(batch: BackendUnits*, semantics: NumericSemantics): bool {
+    var mode = backend_numeric_lowering(semantics);
+    return mode != FloatLowering.Invalid && backend_units_set_float_lowering(batch, mode);
 }
 
 export fn backend_units_set_float_lowering(batch: BackendUnits*, mode: FloatLowering): bool {

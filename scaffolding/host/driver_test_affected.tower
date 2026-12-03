@@ -62,7 +62,7 @@ fn driver_affected_open(test: DriverAffectedTest*, request: DriverRequest*): boo
     driver_affected_field(test, request.text[DriverSourceText].data, request.text[DriverSourceText].length);
     driver_affected_text(test, request.root);
     driver_affected_text(test, options.target);
-    driver_affected_field(test, bits(u8*, &options.float_lowering), sizeof(FloatLowering));
+    driver_affected_field(test, bits(u8*, &options.numeric_semantics), sizeof(NumericSemantics));
     driver_affected_text(test, request.bedrock_path.data);
     driver_affected_text(test, request.foundation_path.data);
     driver_affected_field(test, request.text[DriverBedrockText].data, request.text[DriverBedrockText].length);

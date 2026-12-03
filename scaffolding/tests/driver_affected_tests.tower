@@ -12,6 +12,7 @@ struct AffectedSuite {
     oracle: u8*;
     suffix: u8*;
     jobs: u8*;
+    numeric_semantics: u8*;
 }
 
 fn affected_fixture(path: u8*, contents: u8*): void {
@@ -54,6 +55,9 @@ fn affected_compare(suite: AffectedSuite*, label: u8*, reuse: bool, status: i32,
         driver_argument(&args, "", "--test-details");
         driver_argument(&args, "", "--test-suffix"); driver_argument(&args, "", suite.suffix);
         driver_argument(&args, "", "--jobs"); driver_argument(&args, "", suite.jobs);
+        if suite.numeric_semantics != null {
+            driver_argument(&args, "", "--numeric-semantics"); driver_argument(&args, "", suite.numeric_semantics);
+        }
         if suite.oracle != null {
             driver_argument(&args, "", "--test-oracle"); driver_argument(&args, "", suite.oracle);
         }
@@ -78,7 +82,7 @@ fn affected_compare(suite: AffectedSuite*, label: u8*, reuse: bool, status: i32,
 }
 
 fn driver_test_affected_suites(compiler: u8*): void {
-    var a: AffectedSuite = {compiler: compiler, owner: "a.tower", oracle: "a.out", suffix: "_test.tower", jobs: "1"};
+    var a: AffectedSuite = {compiler: compiler, owner: "a.tower", oracle: "a.out", suffix: "_test.tower", jobs: "1", ..default};
     var b = a;
     b.owner = "b.tower"; b.oracle = "b.out";
     var success = "2 tests passed for ";
@@ -151,13 +155,19 @@ fn driver_test_affected_suites(compiler: u8*): void {
 }
 
 fn affected_silent_suite(compiler: u8*): void {
-    var suite: AffectedSuite = {compiler: compiler, owner: "silent.tower", oracle: null, suffix: "_test.tower", jobs: "1"};
+    var suite: AffectedSuite = {compiler: compiler, owner: "silent.tower", oracle: null, suffix: "_test.tower", jobs: "1", ..default};
     var success = "1 test passed for ";
     var good = "import library.testing;\ntest() { assert(true); }";
     var wrong = "import library.testing;\ntest() { assert(false, \"silent assertion\"); }";
     affected_fixture(suite.owner, good);
     affected_compare(&suite, "silent cold ", false, 0, "", success);
     affected_compare(&suite, "silent warm ", true, 0, "", success);
+    suite.numeric_semantics = "native";
+    affected_compare(&suite, "explicit native after default ", true, 0, "", success);
+    suite.numeric_semantics = "deterministic";
+    affected_compare(&suite, "changed semantics ", false, 0, "", success);
+    affected_compare(&suite, "same deterministic request ", true, 0, "", success);
+    suite.numeric_semantics = null;
     affected_fixture(suite.owner, wrong);
     affected_compare(&suite, "silent failure ", false, 1, "", "silent.tower:2:10: silent assertion");
     affected_fixture(suite.owner, good);

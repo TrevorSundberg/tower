@@ -65,7 +65,11 @@ direct call to it. The packager sees only object bytes. Passing this object
 to an x86-64 ELF link fails.
 
 The current static driver accepts an x86-64 Linux GNU application triple and
-an explicit AArch64 Linux GNU object triple. Use a single Tower library source
+an explicit AArch64 or x86-64 Linux GNU object triple. The archive example
+above packages AArch64. On x86-64, selecting a scalar product with
+`--numeric-semantics native` uses the ordinary target instructions.
+With `--numeric-semantics deterministic` it calls the integer reference
+runtime. The selector itself is evaluated deterministically in both cases. Use a single Tower library source
 with a parameterless exported selector returning a defined exported function.
 The module depfile covers imports. Each request checks a fresh program and
 lowers the selected function and its reachable bindings using ordinary LLVM

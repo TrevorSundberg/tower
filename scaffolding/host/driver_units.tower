@@ -29,7 +29,7 @@ extern fn backend_units_create(frontend: void*, count: usize, budget: usize, tar
 extern fn backend_units_library(batch: void*, ordinal: usize, library: bool): bool;
 extern fn backend_link_symbol(backend: void*, index: usize, external: bool*, exported: bool*): u8*;
 extern fn backend_units_link_only(batch: void*): bool;
-extern fn backend_units_set_float_lowering(batch: void*, mode: FloatLowering): bool;
+extern fn backend_units_set_numeric_semantics(batch: void*, mode: NumericSemantics): bool;
 extern fn backend_units_step(batch: void*, wait: bool): bool;
 extern fn backend_units_failed(batch: void*): usize;
 extern fn backend_units_cancelled(batch: void*): bool;
@@ -141,8 +141,8 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
         || !backend_units_link_only(batch.backend) {
         driver_error("Unable to create backend units: check --unit-retained-bytes and allocation capacity", ""); return 1;
     }
-    if !backend_units_set_float_lowering(batch.backend, options.float_lowering) {
-        driver_error("Cannot configure float lowering for compilation units", ""); return 1;
+    if !backend_units_set_numeric_semantics(batch.backend, options.numeric_semantics) {
+        driver_error("Cannot configure numeric semantics for compilation units", ""); return 1;
     }
     while !backend_units_step(batch.backend, true) { }
     if frontend_units_cancelled(batch.frontend) { driver_error("Compilation unit dispatch failed", ""); return 1; }

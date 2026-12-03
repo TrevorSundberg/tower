@@ -4,7 +4,19 @@ import text;
 // LLVM19 C ABI values. Independent of the IR pass pipeline; fixed at creation.
 enum BackendCodegen: u32 { None = 0, Default = 2 }
 
-enum FloatLowering: u8 { Strict, Hardware, Automatic }
+// Final scalar code generation is independent of the deterministic staging interpreter.
+enum NumericSemantics: u8 { Deterministic, Native }
+
+// Retain the lowering ABI used by versioned Playground reactor recipes.
+enum FloatLowering: u8 { Strict, Hardware, Automatic, Invalid }
+
+fn backend_numeric_lowering(semantics: NumericSemantics): FloatLowering {
+    match semantics {
+        NumericSemantics.Native => { return FloatLowering.Automatic; }
+        NumericSemantics.Deterministic => { return FloatLowering.Strict; }
+        _ => { return FloatLowering.Invalid; }
+    }
+}
 
 enum BackendExecutionProfile: u8 { Ordinary, TemporalScalarV1, TemporalFrameV1 }
 

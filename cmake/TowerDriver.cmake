@@ -392,10 +392,10 @@ function(tower_driver_integrate)
         set_tests_properties(tower-driver-float-options PROPERTIES LABELS "native;focused")
         function(tower_driver_float_tests name suite count)
           set(entry "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/${suite}_test.tower")
-          foreach(mode IN ITEMS auto strict hardware)
+          foreach(mode IN ITEMS native deterministic)
             add_test(NAME tower-driver-${name}-${mode} COMMAND tower-selected-test-count "${count} tests passed for ${entry}"
               "$<TARGET_FILE:towerc>" --test "${entry}" --jobs 1 --test-details
-              --float-lowering "${mode}" --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower"
+              --numeric-semantics "${mode}" --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower"
               --test-native-runtime "${test_runtime}")
             set_tests_properties(tower-driver-${name}-${mode} PROPERTIES TIMEOUT 60 LABELS "native;focused")
           endforeach()
@@ -419,6 +419,23 @@ function(tower_driver_integrate)
           add_test(NAME "${check}-symbols" COMMAND "${LLVM_TOOLS_BINARY_DIR}/llvm-nm" "${comparison_object}")
           set_tests_properties("${check}-symbols" PROPERTIES FIXTURES_REQUIRED "${check}" LABELS "native;focused"
             FAIL_REGULAR_EXPRESSION "tower_strict_float_binary")
+        endforeach()
+        foreach(semantics IN ITEMS native deterministic)
+          set(check "tower-driver-selected-product-${semantics}")
+          set(selected_object "${CMAKE_CURRENT_BINARY_DIR}/${check}.o")
+          add_test(NAME "${check}-object" COMMAND towerc
+            "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/selected_scalar_product.tower"
+            --target "${triple}" --emit object --symbol selected_product --object-target "${triple}"
+            --numeric-semantics "${semantics}" --jobs 1 -o "${selected_object}")
+          set_tests_properties("${check}-object" PROPERTIES FIXTURES_SETUP "${check}" LABELS "native;focused")
+          add_test(NAME "${check}-instructions" COMMAND "${LLVM_TOOLS_BINARY_DIR}/llvm-objdump" -dr "${selected_object}")
+          if(semantics STREQUAL "native")
+            set(instruction "mulss")
+          else()
+            set(instruction "tower_strict_float_binary")
+          endif()
+          set_tests_properties("${check}-instructions" PROPERTIES FIXTURES_REQUIRED "${check}" LABELS "native;focused"
+            PASS_REGULAR_EXPRESSION "${instruction}" FAIL_REGULAR_EXPRESSION "product_sum64")
         endforeach()
         # External C callers can link the four hardware conversions without a Tower runtime.
         set(width_object "${CMAKE_CURRENT_BINARY_DIR}/tower-float-width.o")

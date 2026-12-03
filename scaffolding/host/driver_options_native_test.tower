@@ -7,20 +7,20 @@ test() {
     var arguments: u8*[4];
     arguments[0] = "towerc";
     arguments[1] = "main.tower";
-    arguments[2] = "--float-lowering";
-    arguments[3] = "hardware";
-    assert(driver_parse(&options, 2, &arguments[0], "target") && options.float_lowering == FloatLowering.Automatic, "Default automatic lowering");
+    arguments[2] = "--numeric-semantics";
+    arguments[3] = "native";
+    assert(driver_parse(&options, 2, &arguments[0], "target") && options.numeric_semantics == NumericSemantics.Native, "Default native semantics");
     driver_dispose(&options);
-    assert(driver_parse(&options, 4, &arguments[0], "target") && options.float_lowering == FloatLowering.Hardware, "Hardware lowering");
+    assert(driver_parse(&options, 4, &arguments[0], "target") && options.numeric_semantics == NumericSemantics.Native, "Explicit native semantics");
     driver_dispose(&options);
-    arguments[3] = "strict";
-    assert(driver_parse(&options, 4, &arguments[0], "target") && options.float_lowering == FloatLowering.Strict, "Explicit strict lowering");
+    arguments[3] = "deterministic";
+    assert(driver_parse(&options, 4, &arguments[0], "target") && options.numeric_semantics == NumericSemantics.Deterministic, "Deterministic semantics");
     driver_dispose(&options);
     arguments[3] = "fast";
     assert(!driver_parse(&options, 4, &arguments[0], "target")
-        && options.error == convert(u32, DriverOptionError.FloatLowering), "Reject unknown lowering");
+        && options.error == convert(u32, DriverOptionError.NumericSemantics), "Reject unknown semantics");
     driver_dispose(&options);
     assert(!driver_parse(&options, 3, &arguments[0], "target")
-        && options.error == convert(u32, DriverOptionError.MissingValue), "Require a lowering value");
+        && options.error == convert(u32, DriverOptionError.MissingValue), "Require a numeric semantics value");
     driver_dispose(&options);
 }

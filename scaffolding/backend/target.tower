@@ -83,6 +83,10 @@ export fn backend_enable_hardware_float(backend: Backend*): bool {
     return backend_set_float_lowering(backend, FloatLowering.Hardware);
 }
 
+export fn backend_set_numeric_semantics(backend: Backend*, semantics: NumericSemantics): bool {
+    return backend_set_float_lowering(backend, backend_numeric_lowering(semantics));
+}
+
 export fn backend_set_float_lowering(backend: Backend*, mode: FloatLowering): bool {
     if backend == null || backend_failed(backend)
         || backend.source_root != null || backend.raw != null || backend.optimized != null || backend.object != null { return false; }

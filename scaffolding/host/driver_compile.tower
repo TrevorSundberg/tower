@@ -411,7 +411,7 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
         driver_backend_failed(state);
         return 1;
     }
-    if !backend_set_float_lowering(state.backend, options.float_lowering) {
+    if !backend_set_numeric_semantics(state.backend, options.numeric_semantics) {
         driver_backend_failed(state);
         return 1;
     }
@@ -578,10 +578,6 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
     if state.packaged {
         if options.execution_profile != null {
             driver_error("Temporal scalar lowering requires Tower source input", "");
-            return 1;
-        }
-        if options.float_lowering == FloatLowering.Hardware {
-            driver_error("Hardware float lowering requires Tower source input", "");
             return 1;
         }
         if !driver_compile_package(state) {
