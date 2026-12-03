@@ -184531,6 +184531,111 @@ Larger warm savings require a verified record of failed lookups as well as
 successful inputs for each independent producer, or an equally complete
 input namespace. Comparison output directories stay fresh in this change.
 
+### Cross-unit bootstrap row scheduling on host 10
+
+Assignment `0a20e223-12ab-5096-942b-7e84f433a13f` from the distributed
+compiler manager started at `18f9ba1a` and pulled the journal-only `3ddde954`.
+The two required 68d1ac1f manifests and the archive matched their receipts.
+All 118 archived files passed in each source freeze. Between qualification
+and integration, 86 files matched and the 16 ParserNodes and 16 Semantics
+products changed. The b4073ce0 host 9 measurements above used a different
+CPU and successor. The assignment manifest supplied only the host 10 packet.
+
+The stock four-way release verifier rebuilt all rows with the current public
+pin and production native successor, including the two final grammar calls.
+A process trace measured 193.89 row-seconds in 49.95 seconds between first
+launch and last exit. The fifth Host target ran alone for 0.76 seconds.
+ParserNodes took 18.64 seconds and Semantics 22.66, each starting only after
+the preceding unit had drained. The proposal is to start independent rows
+from the next unit as slots return. Acceptance requires repeatable stage wall
+savings with unchanged bytes, failure selection and bounded family memory.
+
+The host 9 scheduler blob `0d0fa684` matches the stock comparison at
+`3ddde954`. Against the 68d1ac1f integration packet, the current control
+matched all 32 UTF-8 and Bytes artifacts and both grammar files. The other
+84 products have a new same-source oracle. The documented Linux build without
+an override and the native CMake driver/format configuration produced the same
+successor, SHA-256 `f70a1e38b702c73a16f87a440f31157e7b5978c8655afb9884e6edc3882445aa`.
+CMake used the public pin `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`
+with the extracted SDK sysroot on host links.
+
+Both entry points now wait for any row child and report complete logs in
+selection order. The first repeated unit closes the current group, bounding
+the number of log files and preventing overlapping writes to the same paths.
+Width one and omitted budgets still call rows directly. Both process traces
+contain 58 library compiles, 58 symbol scans and the two grammar calls.
+The sorted 118-file manifest hashes to
+`994da50b2b0c090ef99c2b67b06830176b9f729fd942ff420b6247a40cdf0eae`.
+
+The Debian 12 host used a Ryzen 5 9600X with six cores and SMT, CPUs 0–11,
+an 11.52-CPU quota and a 31,950,110,720-byte cgroup limit. Each invocation
+used LLVM 19.1.7, prebuilt warm tools and a fresh output directory. Each held
+both host timing locks and checked cgroup CPU use over three seconds before
+starting. GNU time covered the command and children. Process-family peaks
+sum RSS over the session every 0.1 seconds, counting shared pages in each
+process. Compiler heap grants were uninstrumented.
+
+| Preliminary policy and slot budget | Wall s | User + system s | Sampled family peak KiB |
+| --- | ---: | ---: | ---: |
+| Stock, one | 169.21 | 164.38 + 4.82 | 945,496 |
+| Stock, four | 48.70 | 183.14 + 5.40 | 3,450,624 |
+| Stock, eleven | 47.68 | 182.44 + 5.20 | observer off |
+| Refill, four | 47.32 | 181.72 + 5.28 | observer off |
+| Refill, six | 41.98 | 191.09 + 5.59 | 4,587,188 |
+| Refill, eight | 35.31 | 224.12 + 6.39 | 6,340,172 |
+| Refill, eleven | 32.62 | 245.01 + 7.38 | 6,143,676 |
+
+The memory-bounded coordinator's trace at eleven slots averaged 7.74 live
+rows across 35.29 seconds. The first Semantics row started before the last
+Interpreter row finished. The largest single process used under 934 MiB. The
+policy estimates 1.25 GiB per slot and reserves another 1 GiB. An intermediate
+policy stopped inspecting ancestors when a leaf limit was missing. The final
+budget fixture checks an unrestricted root, a limited parent, a tighter
+grandparent, an over-limit group, a missing leaf and the boundary between two
+and three slots. The first fixture build rejected a reserved identifier. A
+follow-up edit also exposed unsupported `else if` syntax in a focused build.
+
+A valid alternate Wasm UTF-8 source produced both IR and object differences,
+both digest pairs and exit 1. A later-selected child returned 72 before the
+first row returned 71. The verifier selected 71 and drained a delayed macOS
+sibling. Injecting EAGAIN at the third coordinator fork returned 1, reaped the
+first two rows and preserved their eight exact products. The process sessions
+were empty at return. No grammar file was created after these failures. Invalid
+width and unit selectors returned 2. The positional `graph-components utf8 utf8`
+and omitted-width Bytes selections matched the stock logs and products. The
+trace checked repeated writers for overlap.
+
+Adding the parser sibling left all 126 current depfile hashes intact and
+changed all 16 parser products. Every byte matched the same-revision shadow
+control. The native shadow IR and object also matched 68d1ac1f. The packet
+contains the per-row timestamps, manifests, commands and RSS series. The first
+RSS sampler exited when session creation raced its initial query. The traced
+control completed under GNU time and its incomplete RSS sample is excluded.
+
+**Acceptance.** The submitted verifier repeated the gain with the observer off
+and an eleven-slot request on each arm. Stock followed by refill took 47.80
+and 33.76 seconds. Refill followed by stock took 33.55 and 47.79 seconds.
+Savings were 14.04 and 14.24 seconds (29.4% and 29.8%). Family CPU rose from
+187.89 to 253.38 seconds and from 187.94 to 254.46 seconds. Two separate
+submitted-binary RSS samples peaked at 6,352,076 and 6,135,844 KiB, each
+reaching eleven compiler processes. The earlier one-slot refill control took
+169.26 seconds and 169.24 CPU-seconds with 945,304 KiB sampled family RSS.
+Both serial runs and both reversed pairs matched all 118 current products.
+These times establish the stage gain on host 10. Jenkins #258's 126 seconds
+on the earlier main and different executor remain a separate observation.
+
+On the submitted source, address/leak and LLVM bounds checks passed twelve
+real rows with a repeated unit and both grammar probes. TSan's first launch
+exited 139 before main when the container denied its ASLR personality request.
+The same executable passed on its first repeat, including exact output checks.
+The comparison group and memory hierarchy IR together contain 203 address
+report calls, 28 thread read/write calls and two bounds traps. Link maps include
+the instrumented guest host allocation object and libc fork/wait transport.
+The child compilers used their ordinary binaries. Bounds instrumentation covers
+only part of undefined behavior. Six extra delayed two-failure trials returned
+71 and retained the delayed sibling log. No additional Jenkins or browser
+matrix was requested.
+
 ### Linux decimal, TextMate and hosted ELF checks on Jenkins
 
 Assignment `9722fe88` applies the five release files from `24cd9c7a` to

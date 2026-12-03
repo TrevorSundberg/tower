@@ -119,6 +119,10 @@ fn tool_process_wait(pid: i32): ToolProcessResult {
         if waited < 0 && *__errno_location() == interrupted { continue; }
         return init(ToolProcessResult) { kind: ToolProcessKind.WaitFailed, error: *__errno_location(), ..default };
     }
+    return tool_process_wait_status(status);
+}
+
+fn tool_process_wait_status(status: i32): ToolProcessResult {
     var signal_mask: i32 = 127;
     var exit_shift: i32 = 8;
     var exit_mask: i32 = 255;

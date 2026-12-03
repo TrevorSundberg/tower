@@ -1,5 +1,6 @@
 import tower;
 import bootstrap_symbols;
+import bootstrap_row_budget_linux;
 import tool_capture_linux;
 import tool_process_linux;
 import tool_files_posix;
@@ -186,7 +187,7 @@ fn bootstrap_comparison_target(context: BootstrapComparison*, name: u8*, target:
 
 struct BootstrapTarget {
     triple: u8*; host: u8*;
-    pid: i32; log: void*;
+    name: u8*; pid: i32; log: void*; status: i32;
 }
 
 fn bootstrap_row_error(message: u8*, name: u8*, target: u8*): void {
@@ -232,12 +233,9 @@ fn bootstrap_relay_log(file: void*): bool {
     }
 }
 
-fn bootstrap_comparison_unit(context: BootstrapComparison*, name: u8*): bool {
-    var suffix: u8* = null;
-    if bootstrap_unit(name) == BootstrapUnit.Host {
-        suffix = bootstrap_comparison_host_suffix(context.native);
-        if suffix == null { puts("Cannot read a supported Host profile from tower_compiler_host.tower"); return false; }
-    }
+// Each group contains distinct units, so every launched row owns its output paths.
+// A repeated selection starts a new group after all previous writers drain.
+fn bootstrap_comparison_group(context: BootstrapComparison*, names: u8**, count: usize): bool {
     var targets: BootstrapTarget[5] = {
         { triple: "x86_64-pc-linux-gnu", host: "compiler/units/host_linux", ..default },
         { triple: "wasm32-unknown-unknown", host: "compiler/units/host_wasi", ..default },
@@ -245,37 +243,93 @@ fn bootstrap_comparison_unit(context: BootstrapComparison*, name: u8*): bool {
         { triple: "aarch64-apple-darwin", host: "compiler/units/host_macos", ..default },
         { triple: "x86_64-apple-macos11", host: "compiler/units/host_macos_x64", ..default }
     };
-    var count = sizeof(decltype(targets)) / sizeof(BootstrapTarget);
-    if suffix == null { count--; } // The Intel macOS row checks only Host.
-    if context.jobs <= 1 {
-        for (var i: usize = 0; i < count; i++) {
-            if !bootstrap_comparison_target(context, name, targets[i].triple, targets[i].host, suffix) { return false; }
+    var target_count = sizeof(decltype(targets)) / sizeof(BootstrapTarget);
+    var rows: vector(BootstrapTarget) = default;
+    defer vector_dispose(&rows);
+    if context.jobs > 1 && !vector_reserve(&rows, count * target_count) { puts("Cannot allocate bootstrap comparison rows"); return false; }
+    for (var unit: usize = 0; unit < count; unit++) {
+        var n = bootstrap_unit(names[unit]) == BootstrapUnit.Host ? target_count : target_count - 1;
+        var suffix: u8* = null;
+        if context.jobs <= 1 && bootstrap_unit(names[unit]) == BootstrapUnit.Host {
+            suffix = bootstrap_comparison_host_suffix(context.native);
+            if suffix == null { puts("Cannot read a supported Host profile from tower_compiler_host.tower"); return false; }
         }
-        return true;
-    }
-    if fflush(null) != 0 { return false; } // Do not duplicate buffered console text at fork.
-    var started: usize = 0;
-    var ok = true;
-    for (var joined: usize = 0; joined < count; joined++) {
-        while ok && started < count && started - joined < context.jobs {
-            if !bootstrap_start_target(context, name, &targets[started], suffix) {
-                bootstrap_row_error("Cannot start comparison for ", name, targets[started].triple);
-                ok = false; break;
+        for (var i: usize = 0; i < n; i++) {
+            if context.jobs <= 1 {
+                if !bootstrap_comparison_target(context, names[unit], targets[i].triple, targets[i].host, suffix) { return false; }
+                continue;
             }
-            started++;
-        }
-        if joined == started { break; }
-        var row = &targets[joined];
-        var status = tool_process_status(tool_process_wait(row.pid));
-        var relayed = bootstrap_relay_log(row.log);
-        if fclose(row.log) != 0 || !relayed { perror("comparison log"); ok = false; }
-        if status != 0 {
-            bootstrap_row_error("Comparison child failed for ", name, row.triple);
-            if ok { context.failure_status = status; }
-            ok = false;
+            rows.data[rows.length] = targets[i];
+            rows.data[rows.length].name = names[unit];
+            rows.length++;
         }
     }
-    return ok;
+
+    var start_failed = false;
+    var started: usize = 0; var reported: usize = 0; var live: usize = 0;
+    var suffix: u8* = null; var admitting = true; var ok = true;
+    if rows.length == 0 { return true; }
+    if fflush(null) != 0 { return false; }
+    while (admitting && started < rows.length) || reported < started {
+        while admitting && started < rows.length && live < context.jobs {
+            var row = &rows.data[started];
+            if suffix == null && bootstrap_unit(row.name) == BootstrapUnit.Host {
+                suffix = bootstrap_comparison_host_suffix(context.native);
+                if suffix == null { admitting = false; start_failed = true; break; }
+            }
+            if !bootstrap_start_target(context, row.name, row, suffix) { admitting = false; start_failed = true; break; }
+            started++; live++;
+        }
+        if live == 0 { break; }
+        var raw: i32 = 0;
+        var any_child: i32 = -1;
+        var pid = waitpid(any_child, &raw, 0);
+        if pid < 0 {
+            var interrupted: i32 = 4;
+            if *__errno_location() == interrupted { continue; }
+            perror("comparison waitpid"); admitting = false; ok = false;
+        }
+        for (var i = reported; i < started; i++) {
+            var row = &rows.data[i];
+            if row.pid > 0 && (pid < 0 || row.pid == pid) {
+                row.status = pid < 0 ? tool_process_status(tool_process_wait(row.pid))
+                    : tool_process_status(tool_process_wait_status(raw));
+                row.pid = 0; live--;
+                if row.status != 0 { admitting = false; }
+            }
+        }
+        while reported < started && rows.data[reported].pid == 0 {
+            var row = &rows.data[reported];
+            var relayed = bootstrap_relay_log(row.log);
+            if fclose(row.log) != 0 || !relayed { perror("comparison log"); ok = false; admitting = false; }
+            if row.status != 0 {
+                bootstrap_row_error("Comparison child failed for ", row.name, row.triple);
+                if ok { context.failure_status = row.status; }
+                ok = false;
+            }
+            reported++;
+        }
+    }
+    if start_failed {
+        var row = &rows.data[started];
+        if suffix == null && bootstrap_unit(row.name) == BootstrapUnit.Host {
+            puts("Cannot read a supported Host profile from tower_compiler_host.tower");
+        } else { bootstrap_row_error("Cannot start comparison for ", row.name, row.triple); }
+    }
+    return admitting && ok;
+}
+
+fn bootstrap_comparison_units(context: BootstrapComparison*, names: u8**, count: usize): bool {
+    var begin: usize = 0;
+    for (var i: usize = 0; i < count; i++) {
+        for (var j = begin; j < i; j++) {
+            if strcmp(names[i], names[j]) == 0 {
+                if !bootstrap_comparison_group(context, names + begin, i - begin) { return false; }
+                begin = i; break;
+            }
+        }
+    }
+    return bootstrap_comparison_group(context, names + begin, count - begin);
 }
 
 fn bootstrap_comparison_grammar(context: BootstrapComparison*): bool {
@@ -357,16 +411,11 @@ fn bootstrap_comparison_main(argc: i32, argv: u8**): i32 {
     puts(directory);
     var context: BootstrapComparison = { predecessor: predecessor, successor: successor,
         scaffolding: scaffolding, native: native, nm: nm, directory: directory,
-        bedrock: bedrock.data, foundation: foundation.data, jobs: jobs, failure_status: failure };
-    var agreed = true;
-    if argc == first_unit {
-        agreed = bootstrap_comparison_unit(&context, "utf8") && bootstrap_comparison_unit(&context, "bytes")
-            && bootstrap_comparison_unit(&context, "entities") && bootstrap_comparison_unit(&context, "parser-nodes")
-            && bootstrap_comparison_unit(&context, "host") && bootstrap_comparison_unit(&context, "interpreter")
-            && bootstrap_comparison_unit(&context, "semantics");
-    } else {
-        for (var i = first_unit; agreed && i < argc; i++) { agreed = bootstrap_comparison_unit(&context, argv[i]); }
-    }
+        bedrock: bedrock.data, foundation: foundation.data, jobs: bootstrap_row_budget(jobs), failure_status: failure };
+    var defaults: u8*[7] = { "utf8", "bytes", "entities", "parser-nodes", "host", "interpreter", "semantics" };
+    var names = &defaults[0]; var count = sizeof(decltype(defaults)) / sizeof(u8*);
+    if argc > first_unit { names = argv + first_unit; count = convert(usize, argc - first_unit); }
+    var agreed = bootstrap_comparison_units(&context, names, count);
     if !agreed || !bootstrap_comparison_grammar(&context) {
         puts("Bootstrap object/IR, symbol or explicit grammar comparison failed; inspect the retained output directory");
         return context.failure_status;
