@@ -1,0 +1,6 @@
+import tower;
+import play;
+import script commands as kernel;
+
+// The application selects the editable command producer by its checked binding.
+export fn selected_compute(): function(void, kernel.DrawRange*, u32*) { return kernel.build_commands; }

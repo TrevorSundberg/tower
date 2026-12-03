@@ -5,6 +5,7 @@ import frame;
 import commands;
 import webgpu_commands;
 import stages;
+import library.graphics.shader_code;
 import library.graphics.gpu as api;
 import library.graphics.stage_artifact;
 import library.graphics.graphics_shader_input;
@@ -18,6 +19,12 @@ var BrowserIndexUsage: u32 = 16;
 // Appends both passes to the current encoder. The frame owner decides when
 // to present and retains the attachment and bound resources until completion.
 fn record_pong(frame: api.GpuFrame*, g: Game*, capacity: u32): void {
+    var size: usize;
+    var data = command_code(&size);
+    record_pong_code(frame, g, capacity, {data: data, size: size});
+}
+
+fn record_pong_code(frame: api.GpuFrame*, g: Game*, capacity: u32, code: BrowserWgslCode): void {
     var scene: Scene;
     game_scene(g, &scene);
     var range = scene_range(&scene, capacity);
@@ -33,9 +40,7 @@ fn record_pong(frame: api.GpuFrame*, g: Game*, capacity: u32): void {
     var output = browser.gpu_buffer(frame, api.GpuStorage | api.GpuIndirect, command_bytes, null);
     var params = browser.gpu_buffer(frame, api.GpuUniform, sizeof(DrawRange), bits(void*, &range));
     var device = browser.browser_device();
-    var size: usize;
-    var data = command_code(&size);
-    var module = browser.browser_compute_module(frame, {data: data, size: size});
+    var module = browser.browser_compute_module(frame, code);
     var pipeline = browser.gpu_compute_pipeline(frame, module, "main");
     record_commands(frame, pipeline, draw_layout(), output, command_bytes, params);
 

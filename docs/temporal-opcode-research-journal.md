@@ -209851,3 +209851,37 @@ session on two independent Canvas2D courts to exercise this delivery.
 The initial optimized Wasm link reported undefined `__multi3` in the clock
 arithmetic. Linking `multi3.c` from the existing LLVM compiler-rt submodule
 at `1e57ee22ca274b663eeb279fd86e7010a8441c99` resolved it.
+
+The renderer then landed at `0c19fc1ec20ac0f83e76dbbcbbdfb5c575505bcc`.
+The frame callback now advances the shared game, calls `record_pong` and
+presents a completed WebGPU bitmap. Chromium on host 12 selected the
+NVIDIA Lovelace non-fallback adapter. SystemInfo identified the RTX 4070 Ti,
+ANGLE Vulkan 1.4.329 and driver 595.99.2.0. Two moving images differed.
+After Stop, both the completed-frame counter and all 640×384 pixels stayed
+fixed. Play restarted presentation. The held-key, Tab, pointer, cancelled
+motion, independent owner and DPR transitions were checked on the two-court
+Canvas2D reference.
+
+With the verified Jenkins #327 LLVM reactor, the same running script game
+accepted an edit to the indexed command producer: changing instance count to
+zero left all 245760 pixels at RGB (17,34,51). Invalid syntax preserved
+that frame; restoring one drew the court again. In the ordinary CLI profile
+the full game recompiled from `play.tower`. A fragment edit set green to
+zero on every covered pixel. Halving vertex clip Y reduced the vertical
+bounds from 177 to 89 pixels. Invalid syntax left the accepted executable in
+service; restoring the source reproduced its SHA-256
+`1c69a93c21b0c376303a05a0a936533b5e6735a46818ca7e4e8eaa9d9b1973da`.
+
+The #327 IDE frontend rejected the same smooth stage at offset 221 with
+`Expected a resource-free linked graphics stage`. Its target formatter also
+omitted the parameter compute accessor. The changed IDE and CLI now use the
+same semantic request collector for parameter shaders. The IDE emits the
+checked accessor's definition along with the smooth stage headers. Using the
+#327 project recipe, 20 current-source Tower units and verified support
+archive `9071b38a822a8e6c7077f7c295ec115a1f5c808540609c6dad908e50922eb355`,
+the browser LLVM link API produced an IDE reactor. LLVM 19 wasm-ld had first
+rejected the support archive's `__wasm_first_page_end`. The browser
+`stageFoundation` entry with the new reactor produced all three stage bodies
+in 1731350 bytes of Foundation. Compiling it with the #327 browser LLVM
+reactor exported the requested callbacks. Optimized linking requires the
+existing compiler-rt multi3 object; unoptimized linking also passed without it.

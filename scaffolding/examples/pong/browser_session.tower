@@ -9,7 +9,7 @@ import game;
 // consumes the simulation state synchronously inside the requested callback.
 struct BrowserPong {
     state: PlatformPong; frames: FrameRequests; pump: BrowserFramePump;
-    playing: bool; canvas: CanvasInput; paint: function(void, RequestedFrame*, Game*);
+    playing: bool; stopped_through: u64; canvas: CanvasInput; paint: function(void, RequestedFrame*, Game*);
 }
 var world: BrowserPong = default;
 
@@ -32,7 +32,7 @@ export fn pong_stop(): void {
     if !world.playing { return; }
     canvas_input_focus(&world.canvas, false, browser_now_ms());
     world.canvas.input = null;
-    world.playing = false;
+    world.playing = false; world.stopped_through = world.frames.serial;
     stop_frames(&world.frames); browser_sync_request(&world.pump);
 }
 

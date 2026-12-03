@@ -24,8 +24,10 @@ fn ide_graphics_literals(program: SemanticProgram*, owned: vector(WebGpuStageLit
     defer vector_dispose(&requests);
     foreach (var entity in &program.functions) {
         var f = sem_get(entity);
-        if !f.external || !sem_equal(sem_name(f), "tower_graphics_artifact_v1") { continue; }
-        var error = graphics_requests(program, f, &requests);
+        if !f.external { continue; }
+        var graphics = sem_equal(sem_name(f), "tower_graphics_artifact_v1");
+        if !graphics && !sem_equal(sem_name(f), "tower_parameter_shader_import_v1") { continue; }
+        var error = graphics ? graphics_requests(program, f, &requests) : parameter_shader_requests(program, f, &requests);
         if error != null { return error; }
     }
     if !vector_reserve(owned, requests.length) { return "Cannot allocate WebGPU artifacts"; }
@@ -39,11 +41,16 @@ fn ide_graphics_literals(program: SemanticProgram*, owned: vector(WebGpuStageLit
         var graphics: PackageGraphicsInterface = default;
         var error = browser_emit_graphics_stage(program, selected, &artifact.code, request.stage, offset, &wgsl, &graphics);
         if error != null { return error; }
-        if graphics.uniform || graphics.image || graphics.storage || graphics.sampled || !(graphics.flat_indices || graphics.flat_rgb || graphics.position_only) {
-            return "Expected a resource-free linked graphics stage";
+        var literal: FormatStageLiteral = {declaration: request.destination, text: artifact.code.data, length: artifact.code.length, ..default};
+        if request.stage != WordShaderStage.Compute {
+            if graphics.uniform || graphics.image || graphics.storage || graphics.sampled || graphics.volume_count != 0
+                || !(graphics.flat_indices || graphics.flat_rgb || graphics.position_only || graphics.smooth_float) {
+                return "Expected a resource-free linked graphics stage";
+            }
+            graphics_package_header(&artifact.header[0], request.stage, graphics, true);
+            literal.header = &artifact.header[0];
+            literal.header_size = sizeof(decltype(artifact.header));
         }
-        graphics_package_header(&artifact.header[0], request.stage, graphics, true);
-        var literal: FormatStageLiteral = {request.destination, artifact.code.data, artifact.code.length, &artifact.header[0], sizeof(decltype(artifact.header))};
         if !vector_push(literals, literal) { return "Cannot allocate WebGPU stage literals"; }
     }
     return null;

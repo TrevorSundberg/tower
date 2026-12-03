@@ -298,60 +298,26 @@ fn driver_artifact_request(request: DriverRequest*, program: SemanticProgram*, e
     return driver_shader_artifact(request, program, entity, entry, reference.binding, stage, storage, artifact, tools, backend);
 }
 
-// The generic attribute's entry retains its exact function type. Its first
-// field binds the nominal protocol across source and Foundation imports.
-fn driver_parameter_imports(request: DriverRequest*, program: SemanticProgram*, witness: FoundationNode*,
-    tools: ShaderTools*, backend: void*, requested: bool*): u8* {
-    var invalid = "Invalid parameter shader import protocol";
-    if !shader_scalar(witness, SVoid) || witness.parameters.length != 1 { return invalid; }
-    var marker = &sem_get(witness.parameters.data[0]).type;
-    if marker.scalar != SStruct || marker.record == null || marker.pointers != 1 { return invalid; }
-    foreach (var entity in &sem_get(program.root).items) {
-        var declaration = sem_get(entity);
-        foreach (var metadata in &declaration.attributes) {
-            var value = sem_get(metadata);
-            if value.items.length == 0 || value.type.record == null { continue; }
-            var fields = &sem_get(value.type.record).items;
-            if fields.length == 0 { continue; }
-            var first = sem_get(fields.data[0]);
-            if first.type.record != marker.record || first.type.pointers != 0 { continue; }
-            if fields.length != 2 || value.items.length != 2 || !driver_same(sem_name(first), "protocol")
-                || !driver_same(sem_name(sem_get(fields.data[1])), "entry") { return invalid; }
-            var entry = sem_get(sem_get(value.items.data[1]).value);
-            if entry.kind != KFunctionReference || entry.binding == null { return "Parameter shader import requires a bound function"; }
-            if declaration.kind != KFunction { return "Parameter shader import requires an extern byte accessor"; }
-            *requested = true;
-            var error = driver_shader_artifact(request, program, null, entry.binding, entity, WordShaderStage.Compute,
-                null, TargetArtifactKind.WordComputeShader, tools, backend);
-            if error != null { return error; }
-        }
-    }
-    return null;
-}
-
 fn driver_static_artifacts(request: DriverRequest*, program: SemanticProgram*, backend: void*, requested: bool*): bool {
     var tools: ShaderTools = default;
     defer bytes_dispose(&tools.library_env);
     foreach (var binding in &program.functions) {
         var f = sem_get(binding);
         if !f.external { continue; }
-        if driver_same(sem_name(f), "tower_graphics_artifact_v1") {
+        var graphics = driver_same(sem_name(f), "tower_graphics_artifact_v1");
+        if graphics || driver_same(sem_name(f), "tower_parameter_shader_import_v1") {
             var stages: vector(GraphicsRequest) = default;
             defer vector_dispose(&stages);
-            var error = graphics_requests(program, f, &stages);
+            var error = graphics ? graphics_requests(program, f, &stages) : parameter_shader_requests(program, f, &stages);
             if error == null {
                 foreach (var &stage in &stages) {
                     *requested = true;
-                    error = driver_shader_artifact(request, program, null, stage.entry, stage.destination, stage.stage, null,
-                        stage.stage == WordShaderStage.Vertex ? TargetArtifactKind.VertexStagePackage : TargetArtifactKind.FragmentStagePackage, &tools, backend);
+                    var kind = stage.stage == WordShaderStage.Compute ? TargetArtifactKind.WordComputeShader
+                        : stage.stage == WordShaderStage.Vertex ? TargetArtifactKind.VertexStagePackage : TargetArtifactKind.FragmentStagePackage;
+                    error = driver_shader_artifact(request, program, null, stage.entry, stage.destination, stage.stage, null, kind, &tools, backend);
                     if error != null { break; }
                 }
             }
-            if error != null { driver_error(error, ""); return false; }
-            continue;
-        }
-        if driver_same(sem_name(f), "tower_parameter_shader_import_v1") {
-            var error = driver_parameter_imports(request, program, f, &tools, backend, requested);
             if error != null { driver_error(error, ""); return false; }
             continue;
         }

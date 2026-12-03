@@ -9,6 +9,10 @@ export fn llvm_worker_emit_shader(program: SemanticProgram*, selected: Foundatio
 
 export fn browser_emit_graphics_stage(program: SemanticProgram*, selected: FoundationNode*, result: ByteBuffer*,
     stage: WordShaderStage, offset: usize*, options: WgslEntry*, graphics: PackageGraphicsInterface*): u8* {
-    return emit_parameter_shader(program, selected, result, stage, ShaderProfile.WebGPU, offset, options,
-        {ScalarWordEdge, ScalarWordEdge, 1}, null, graphics, null, null, false, true);
+    var parameters: ComputeParameters = default;
+    var compute = stage == WordShaderStage.Compute;
+    var error = emit_parameter_shader(program, selected, result, stage, ShaderProfile.WebGPU, offset, options,
+        {ScalarWordEdge, ScalarWordEdge, 1}, null, graphics, &parameters, null, compute, true);
+    if compute && error == null && parameters.push_bytes == 0 { return "Parameter shader import requires a checked parameter block"; }
+    return error;
 }

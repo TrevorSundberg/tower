@@ -843,6 +843,20 @@ fn format_statement_body(f: FormatEngine*, entity: void*): void {
         return;
     }
     if format_is_Function(n) {
+        if n.external && n.attributes.length != 0 {
+            for (var i: usize = 0; i < f.stage_count; i++) {
+                var stage = &f.stage_literals[i];
+                if stage.declaration != entity { continue; }
+                // The target supplied the implementation of this checked byte
+                // accessor. Keep the semantic name and its original signature.
+                var defined = *n; defined.external = false;
+                format_function_header(f, entity, &defined);
+                format_text(f, " { *"); format_identifier(f, &format_foundation(f, n.parameters.data[0]).name);
+                format_text(f, " = "); format_unsigned(f, convert(u64, stage.length));
+                format_text(f, "; return "); format_escape(f, stage.text, stage.length, 39);
+                format_text(f, "; }"); return;
+            }
+        }
         var prefix = f.type_prefix;
         defer { f.type_prefix = prefix; }
         foreach(var parameter in &n.parameters) {

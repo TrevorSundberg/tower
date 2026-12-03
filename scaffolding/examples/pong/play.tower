@@ -1,0 +1,43 @@
+import tower;
+import game;
+import scene;
+import webgpu;
+import library.bytes;
+import library.bytes_types;
+import browser_session;
+import library.frame_clock;
+import library.graphics.browser.frame_pump;
+import library.graphics.gpu as gfx;
+import library.graphics.providers.webgpu_browser as browser;
+
+// The binding publishes the bitmap only after the queue completes. The
+// original ticket remains live across Stop until that completion drains.
+var accepted_code: ByteBuffer = default;
+
+// Called only with device-validated UTF-8 bytes. The browser copies into the
+// returned span before yielding the event thread to another frame callback.
+export fn pong_install_compute(size: usize): u8* {
+    if world.frames.closed || size == 0 || !bytes_reserve(&accepted_code, size) { return null; }
+    if world.frames.submitted > world.stopped_through { world.stopped_through = world.frames.submitted; }
+    accepted_code.length = size;
+    return accepted_code.data;
+}
+
+export fn pong_release_compute(): void { bytes_dispose(&accepted_code); }
+
+extern fn court_begin_submission(): void;
+extern fn court_submitted(serial: u64): void;
+fn paint_pong_frame(frame: RequestedFrame*, game: Game*): void {
+    if !frame_submit(&world.frames, frame.ticket) { trap("stale Pong submission", 0); }
+    court_begin_submission();
+    var target = browser.gpu_begin_frame(canvas_backing_width(), canvas_backing_height(), gfx.GpuRgba8Unorm);
+    if accepted_code.length == 0 { record_pong(target, game, MaxQuads); }
+    else { record_pong_code(target, game, MaxQuads, {data: accepted_code.data, size: accepted_code.length}); }
+    browser.gpu_present(target);
+    court_submitted(frame.ticket.serial);
+}
+export fn pong_open(): void { open_browser_pong(paint_pong_frame); }
+export fn pong_completed(serial: u64): void { browser_finish_frame(&world.pump, serial); }
+export fn pong_visible(serial: u64): bool {
+    return world.playing && !world.frames.closed && world.frames.submitted == serial && serial > world.stopped_through;
+}
