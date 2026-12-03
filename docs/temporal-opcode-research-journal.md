@@ -209149,6 +209149,30 @@ can reserve one submission with `frame_submit`. Its completion uses
 `frame_completed`. Five bootstrap tests passed, including both event orders,
 cross-owner delivery, zero time and extent, stop/edit, close and explicit
 re-request. All owner mutations take place on the event thread.
+
+#### Receiver check of the one-shot frame providers
+
+Rendering accepted assignment `bfefb909-f66e-4107-8504-9cc165df0ecb` at
+`c27703eda038015a48a8593a7acf755cd5c12900`. The 499,806-byte archive
+had SHA-256 `fc6b5ec4934e04c35a52af6f94a1221e70b581563a7748dc3045a5bf1377967d`.
+After extraction, `sha256sum --quiet --strict -c SHA256SUMS` in `evidence/`
+verified 160 entries. Hashing the Git blobs listed in `project-inputs.sha256`
+reproduced all 17 source digests at `a25904661d715bf1b694fcd103eed3113c5a63a3`.
+
+The saved RTX 4070 Ti browser run stopped at frame 4 and restarted to 12.
+Editing the red increment changed the final RGB from (204, 34, 51) to
+(180, 34, 51). Restoring the source restored the original pixel.
+The Linux readback checked twelve paints in each mode, X Present and a
+60000/1001 Hz timer. In the induced stall the timer woke 43.825 ms late,
+skipped two deadlines and kept the subsequent deadlines on their original
+phase. Physical monitor scanout remains unmeasured.
+
+The authenticated consoles for Jenkins #340 and #341 stop at the Fast Wasm
+bootstrap comparison on `__table_base`. The last verified hosted release
+was #327. Slot 12 continued with the existing focused-input and live Pong
+assignment `c31a689d-c1d6-4b3d-b536-21ec5c99aad8` using this frame provider
+and the published renderer at `0c19fc1e`.
+
 ### Whole-program checkbox requests the checked Graph entry
 
 Assignment `c082b85d-5183-4ee1-92ae-cb416a564230`, host 10. Inspected the
