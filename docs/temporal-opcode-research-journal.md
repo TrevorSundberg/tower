@@ -197954,6 +197954,38 @@ statically sized accesses. Full source UBSan and GPU driver instrumentation
 remain outside this qualification.
 [Reproduction commands, modules, timings and device receipts](evidence/public_float_vectors_81e346e6.tar.gz)
 
+#### Published source and development kit
+
+The assignment publisher rebased onto `236d0917dc574e861ae657d18f483d9662b8a92d`
+and repeated the clean build and focused checks. The integrated implementation
+is `8e5ef5d4e19095b648d5c9b4c7645b96e0800e0a`. The publication receipt
+read back `da5414fba6781b6d9fe8602a606d7f19eb966009` from Tower main.
+The development kit for this published tree is `published-linux-x64-kit.tar.gz`
+in the assignment evidence. Its SHA-256 is
+`c5cb35a8076a12140c6ec47461ac4eda7b2b43ca195d000369538667f814d5c7`.
+The compiler hashes to `410c99734f02161acd6b8e0fc671afaa12c017440b28f2191e03ab038e45b984`.
+After extraction, all 125 kit members verified. Using only its installed
+resources, the relocated compiler reproduced all fourteen qualified modules
+for ordered, balanced, eighth, short widths, signed add, signed scale and
+edited public scale. For the last case the replay applies the recorded
+one-index edit to a copy of the installed library.
+
+After the rebase, the four-job ASan, static-bounds and TSan compiler builds
+reproduced both the packed mip and the scalar cross-lane edit on each target.
+TSan completed stock WGSL/SPIR-V on attempts 9/13 and edited WGSL/SPIR-V
+on attempts 1/6. Earlier starts reported 24 address-map conflicts and one
+exit 139 without a diagnostic. Both fixture classes reached ordinary shader
+packaging. The raw evidence retains the link maps, instrumentation and every
+startup result.
+
+At source verification, the Jenkins job endpoint returned HTTP 401 on host
+12. GitHub returned zero statuses and zero check runs for `da5414fb`.
+The hosted receipt identified `859fcf9f84d46c584b234667e7803e80f294b02e`
+and archive `c333d262056f9975cf34c94d33c69ba9e1156ad034275b496d8761c34150c707`.
+Manager progress receipt `30857069-3e99-4296-b503-84de863a9cf3`
+requests matching Jenkins verification. This follow-up records source and
+artifact identity. The runtime measurements above apply to the code change.
+
 #### GPU controls for the compiler team's frozen CPU vector oracle
 
 The rendering manager identified the CPU oracle at
