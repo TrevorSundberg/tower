@@ -207010,6 +207010,102 @@ marker at the first allocation's address. The reference byte lineage after
 the two moves is [1,0,1,2,3,4,4,5]. The alias store and realloc must preserve
 those values while establishing their own recorded producers.
 
+The ordinary guest is `scaffolding/tests/whole_program_heap_move_fixture.tower`
+(SHA-256 `1148e6ed3d600236c4fbd9d9aa7e594a95624ebd0fac413548eb91cdb6a3456d`).
+`tower-execution-tests scaffolding heap-opcodes` checks production Graph at
+four and eight guest pointer bytes. Each revision opens a fresh ordinary
+interpreter, checks one eight-byte read, the ordered foreign calls against
+the literal oracle, and compares the result and every terminal guest byte
+with the accepted revision. The corresponding checkpoint control is
+`heap-checkpoint`. Both run 17 revisions per width.
+
+| Input | stdout | stderr writes in order |
+| --- | --- | --- |
+| `abcdefg!` | `babcdeef` | `ab`, `!` |
+| `axcdefg!` (sparse and identical) | `xaxcdeef` | `ax`, `!` |
+| `1234567!` | `21234556` | `12`, `!` |
+| `abcdefgh` (retire), then undo | `babcdeef` on both | `!`, then back to `ab`, `!` |
+
+On the sparse edit, the recorded copy operations 92 and 118, loads/stores
+187, 188, 193, 194 and writes 205 and 236 dispatched. Eight recorder rows
+also ran. All guest operations after 236 stayed reusable, including the
+source-less marker store 282 and its write 293. The inspector reports 21
+source-attributed guest rows in the independent tail on initial recording.
+The exact IDs and source offsets are in the raw output. The first heap birth
+is 5, the grown block's birth is 133 and the new allocation's birth at the
+first offset is 248. Both aliased output lanes consume store 194 at offsets
+0 and 1 within that store. Marker write 293 consumes store 282 in birth 248.
+The oracle checks the pre-move producers in both directions and the initialized
+realloc source lanes individually. It places no requirements on native malloc
+address selection or uninitialized bytes outside the interpreter comparison.
+
+`heap-checkpoint-retirement` verified all three ordinary images and combined
+memory. The flip reran 90 checkpoint steps including 13 in the independent
+tail. The strict opcode command `heap-retirement` exited 1 at both widths
+with `Temporal repair requires a new control path`. Both candidates cancelled,
+preserved the previous writes, and retried the displayed input with zero guest
+dispatch. Successful repair must retire write 236, report its former combined
+output range [8,10) (stderr [0,2)), and preserve 293 with predecessor 205.
+The strict command is available for the Graph owner to rerun. Jenkins' native
+core lane runs the fixed-path and checkpoint controls. Fast and LLVM
+whole-program occurrence qualification remains with their owners.
+
+Linux measurements used code revision `1c7eec2e378cff1f17d2cf6e6b2c0cfe76fcd13c`
+on host 10, AMD Ryzen 5 9600X, six cores/twelve hardware threads, LLVM 19.1.7
+and the checked-in Linux x64 bootstrap. A wrapper supplied the installed
+relocated SDK to its link command. One process at a time held both host
+timing locks, pinned to CPU 4. There was one guest execution lane and zero
+guest worker overlap. The wall runs and separate Linux process-CPU-clock
+runs used the same guest, checks, compiler objects and edit sequence. Each
+pair ran again in reverse mode order. Times include fresh execution or
+retained enable/admission, stepping and acceptance. Source compilation and
+the post-run byte comparisons are outside these intervals. The first 4-byte
+fresh ordinary execution took 1.33–1.51 ms wall. The 8-byte guest ran second
+in each process. Its independent wall/CPU medians below are microseconds
+(two initial samples and eight per edit class per clock). The ordinary
+column uses the fresh comparisons paired with the opcode run.
+
+| 8-byte guest | Ordinary | Checkpoint | Opcodes |
+| --- | ---: | ---: | ---: |
+| Initial | 184.94 / 187.59 | 765.79 / 786.06 | 665.01 / 624.66 |
+| Sparse | 183.34 / 185.20 | 488.27 / 474.45 | 6.22 / 6.26 |
+| Identical | 184.73 / 185.76 | 3.76 / 4.02 | 2.99 / 3.11 |
+| Broad | 184.31 / 187.09 | 264.23 / 247.04 | 6.82 / 6.75 |
+| Undo | 183.37 / 185.34 | 252.40 / 241.84 | 6.58 / 6.71 |
+
+Ordinary execution took 128 interpreter steps. Fresh opcode recording retained
+242 guest occurrences. Sparse, broad and undo each dispatched eight and reused
+234, with respectively 8, 35 and 35 recorder dispatches and 4, 17 and 17 final
+guest bytes changed. Identical input reused 242 with zero changes and zero
+dispatches. Checkpoint executed 106 steps for every changed fixed-path image,
+including 13 independent tail steps, and zero for identical input. The opcode
+index capacity stayed at 94,592 or 127,360 bytes (391 or 526 bytes per guest
+occurrence) through four edit/undo cycles. Checkpoint page payload was 4,096
+bytes. These are component capacities. They exclude stdin history, retained
+effects, allocator overhead and transient scratch. On acceptance the prior
+run closes, the fixed-topology index moves to the accepted revision and repair
+values/dirty flags are freed. Cancelling closes the candidate. Closing the
+session frees the accepted index. Whole-process peak RSS, including clean
+oracles, was 81,660–81,680 KiB for opcodes and 98,020–98,036 KiB for
+checkpoint in the matched wall runs.
+
+Seven native CTests passed, including the original temporal history and its
+capped allocation case. Five production Graph CTests passed with ASan and
+leak detection. The standalone address-instrumented explicit history test
+returned 42 with leak detection. The Linux link maps select the Tower
+allocator and work-pool transport from the compiler memory archive. The
+IR receipts contain ASan/TSan memory hooks inside the move, birth, death and
+oracle functions. The three heap controls passed with TSan after respectively
+13, 1 and 1 launches failed in sanitizer initialization on the kernel
+address-personality operation. Separate retained-source concurrency stress
+at revision `ea75662579b58fad68f6b69c7daaee0d821e3cfc` observed two
+overlapping LR workers with TSan and zero remaining owners. This exercises
+compiler-worker concurrency. The heap repair itself runs serially.
+Source-level Tower UBSan is unavailable. A first checkpoint diagnostic walk
+dereferenced a missing source location. Guarding that lookup fixed the oracle.
+The first timing pilot included an extra retirement sequence in the checkpoint
+process. The table uses only the matched replacement runs.
+
 #### Heap lifetimes, portable inspection and fixed-path measurements
 
 The first checked publisher receipt named
