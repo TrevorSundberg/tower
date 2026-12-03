@@ -24,11 +24,11 @@ run() {
     node "$here/check_browser.mjs" "$out/build/mip.wasm" "$ref/resident/$cases" "$wgsl" "$out/$phase"
     cp "$out/build/"mip.wasm{,.d} "$out/$phase/"
 }
-stock=fbacd4ad3891aef38f4804f4f41fa124dfb6f5deff815ad398443ba96aba7aad
+stock=0cbe56f6ba8b5e7848fc1d033ef83faa450191c522201e2774b0af03c3b2e785
 run stock stock "$stock"
 grep -Fq "$out/src/reduce.tower" "$out/build/mip.wasm.d"
 sed -i 's/0\.25/0.125/' "$out/src/reduce.tower"
-run eighth eighth b7652f5377dfd748a163bb39ec95bb6d802a6f6e4cf72ca3eee424fdaee8b3d0
+run eighth eighth 4cc5ec69324b1ed11d6025fd860e17928ef440a977073c5a0ad76a204254b8d0
 sed -i 's/storage_image_binding(0, 21)/storage_image_binding(0, 740)/' "$out/src/reduce.tower"
 if "${app[@]}" >"$out/rejection.log" 2>&1; then echo 'Accepted colliding array bindings' >&2; exit 1; fi
 grep -F 'sampled and storage array bindings collide' "$out/rejection.log"

@@ -285,3 +285,71 @@ fn image_loop_math(protocol: ArrayTexelProtocol*, block: FoundationNode*, counte
     }
     return true;
 }
+
+// A scalarized aggregate transfer has five private declarations and a store
+// per lane. Count operand uses in their lexical block, including nested arms.
+// Follow executable edges only. An unfamiliar node leaves the block scalar.
+fn image_count_uses(entity: void*, uses: ByteBuffer*): bool {
+    if entity == null { return true; }
+    var n = sem_get(entity);
+    if n.kind == KOperand {
+        if !n.constant && n.binding != null {
+            var decl = sem_get(n.binding);
+            if decl.kind == KDeclare && decl.index < uses.length && uses.data[decl.index] < 2 { uses.data[decl.index]++; }
+        }
+        return true;
+    }
+    if n.kind == KBreak || n.kind == KContinue { return true; }
+    if n.kind == KDeclare || n.kind == KAddress || n.kind == KLoad || n.kind == KBits || n.kind == KConvert || n.kind == KReturn {
+        return image_count_uses(n.value, uses);
+    }
+    if n.kind == KAssign { return image_count_uses(n.target, uses) && image_count_uses(n.value, uses); }
+    if n.kind == KBinary || n.kind == KIndex || n.kind == KField { return image_count_uses(n.left, uses) && image_count_uses(n.right, uses); }
+    if n.kind == KLoop || n.kind == KIf {
+        return image_count_uses(n.value, uses) && image_count_uses(n.body, uses) && image_count_uses(n.otherwise, uses);
+    }
+    if n.kind != KCall && n.kind != KBlock { return false; }
+    if !image_count_uses(n.value, uses) { return false; }
+    foreach (var item in &n.items) { if !image_count_uses(item, uses) { return false; } }
+    return true;
+}
+
+struct ImageCopy { source: void*; destination: void*; width: usize; }
+var ImageCopyLaneStatements: usize = 6;
+
+fn image_copy_address(address: FoundationNode*, base: void*, field: void*): bool {
+    if address.kind != KAddress { return false; }
+    var place = sem_get(address.value);
+    return place.kind == KField && place.indirect && place.binding == field && image_parameter(sem_get(place.left), base);
+}
+
+// Match the bound bases, nominal fields in order, and the exact load feeding
+// each store. Every eliminated temporary has its sole use inside this lane.
+fn image_copy_run(protocol: ArrayTexelProtocol*, items: vector(void*)*, start: usize, uses: ByteBuffer*, move: ImageCopy*): bool {
+    var first = sem_get(items.data[start]);
+    var width = image_local_width(protocol, &first.type);
+    if width == 0 || first.type.pointers != 1 || items.length - start < width * ImageCopyLaneStatements { return false; }
+    var fields = &sem_get(first.type.record).items;
+    for (var lane: usize = 0; lane < width; lane++) {
+        var row = &items.data[start + lane * ImageCopyLaneStatements];
+        for (var j: usize = 0; j + 1 < ImageCopyLaneStatements; j++) {
+            var decl = sem_get(row[j]);
+            if decl.kind != KDeclare || decl.value == null || decl.index >= uses.length || uses.data[decl.index] != 1 { return false; }
+        }
+        var dest = sem_get(sem_get(row[0]).value);
+        var src = sem_get(sem_get(row[2]).value);
+        if !array_pointer(dest, first.type.record) || !array_pointer(src, first.type.record)
+            || dest.kind != KOperand || src.kind != KOperand || dest.constant || src.constant { return false; }
+        if lane == 0 { *move = {source: sem_get(row[2]).value, destination: first.value, width: width}; }
+        if !image_parameter(dest, sem_get(move.destination).binding) || !image_parameter(src, sem_get(move.source).binding)
+            || !image_copy_address(sem_get(sem_get(row[1]).value), row[0], fields.data[lane])
+            || !image_copy_address(sem_get(sem_get(row[3]).value), row[2], fields.data[lane]) { return false; }
+        var load = sem_get(sem_get(row[4]).value);
+        var store = sem_get(row[5]);
+        if load.kind != KLoad || !image_parameter(sem_get(load.value), row[3])
+            || store.kind != KAssign || !image_parameter(sem_get(store.value), row[4]) { return false; }
+        var target = sem_get(store.target);
+        if target.kind != KLoad || !image_parameter(sem_get(target.value), row[1]) { return false; }
+    }
+    return true;
+}

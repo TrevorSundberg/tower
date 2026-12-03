@@ -1373,6 +1373,38 @@ fn array_compute_module(out: ComputeEmission*, text: ByteBuffer*): u8* {
     return ok && bytes_append(text, out.body.data, out.body.length) && shader_text(text, wgsl ? "}\n" : "OpReturn\nOpFunctionEnd\n") ? null : out.error;
 }
 
+// The address proof confines the transfer to whole function-local vectors.
+// Distinct slots cannot partially overlap. Equal slots copy the same lanes.
+fn image_copy_block(out: ComputeEmission*, entity: void*): bool {
+    var block = sem_get(entity);
+    var uses: ByteBuffer = default;
+    defer bytes_dispose(&uses);
+    foreach (var local in &block.locals) {
+        var size = sem_get(local).index + 1;
+        if size > uses.length { uses.length = size; }
+    }
+    if !bytes_reserve(&uses, uses.length) { return false; }
+    fill(uses.data, 0, uses.length);
+    var counted = image_count_uses(entity, &uses);
+    for (var i: usize = 0; i < block.items.length;) {
+        var move: ImageCopy;
+        if counted && out.returned == 0 && !out.terminated
+            && image_copy_run(&out.array, &block.items, i, &uses, &move)
+            && image_helper_local(out, move.source) && image_helper_local(out, move.destination) {
+            var source = array_texel_local(out, move.source);
+            var dest = array_texel_local(out, move.destination);
+            if source == 0 || dest == 0 { return false; }
+            var value = array_read_local(out, source, move.width);
+            if value == 0 || !array_write_local(out, dest, value) { return false; }
+            i += move.width * ImageCopyLaneStatements;
+        } else {
+            if !compute_statement(out, block.items.data[i]) { return false; }
+            i++;
+        }
+    }
+    return true;
+}
+
 fn compute_statement(out: ComputeEmission*, entity: void*): bool {
     var n = sem_get(entity);
     if n.kind == KBlock {
@@ -1406,6 +1438,8 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
                 out.error = "image lane loop requires a zero-based unit step and a fixed bound of two to four"; return false;
             }
         }
+        if out.array.record != null && out.lane_counter == null && (out.helpers.length == 0 || out.helper_result == SVoid)
+            && n.locals.length != 0 && n.items.length >= 2 * ImageCopyLaneStatements { return image_copy_block(out, entity); }
         foreach (var child in &n.items) { if !compute_statement(out, child) { return false; } }
         return true;
     }

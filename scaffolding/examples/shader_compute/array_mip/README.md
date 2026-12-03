@@ -28,6 +28,11 @@ contains the compiler and resources used for this example. Its SHA-256 is
 After extraction, run `(cd tower-linux-x64 && sha256sum -c SHA256SUMS)`
 and set `TOWERC` to the absolute path of `tower-linux-x64/towerc`.
 
+The current writer packs complete by-value lane copies. Build the compiler
+from this checkout for the current checks. The ordered mip emits 3,320 bytes
+of SPIR-V and 2,328 bytes of WGSL. The linked kit above reproduces the
+earlier 15,612-byte and 6,519-byte modules. [Modules and device checks](../../../../docs/evidence/packed_vector_copies_d570a57e.tar.gz)
+
 The same `reduce.tower` compiles to an x86-64 object. The CPU fixture provides
 the three image operations and calls that entry for every output texel and
 the guard layer. `check_resident.sh` compares the complete CPU chain with the

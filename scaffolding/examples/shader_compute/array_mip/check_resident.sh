@@ -58,7 +58,7 @@ bbbe4be047161f71e5b4d311e77acf4b404f28862e6ad1ef32f2ab6e2cff1826  1/vulkan.bin
 33f49ad8f4c36a6b66f5a8eba1def01b351099e4ecd3b448cef60103f2b787e1  2/vulkan.bin
 PINS
 )
-printf '%s  %s\n' f16055ea452fb85baa94bc7f9ee1d0e89f765ab6c6734692066bfdce6899a004 "$out/stock/resident.spv" | sha256sum -c -
+printf '%s  %s\n' e639f0e8813da87ee61d3e210eca8c25329dedac80c4ddcfbd20f59bc827968c "$out/stock/resident.spv" | sha256sum -c -
 sha256sum "$out/build/vulkan" > "$out/stock.sha256"
 grep -F "$src/reduce.tower" "$out/build/vulkan.d" > /dev/null
 

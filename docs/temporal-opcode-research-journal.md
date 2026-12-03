@@ -198287,6 +198287,126 @@ on descendant `3578f533`. Rendering assignment `d570a57e` tracks the excess
 copies in the raw mip shader while preserving the observed argument and
 floating-point behavior.
 
+#### Packed copies in the public array mip
+
+The Tower rendering manager assigned host 12 `d570a57e-8a05-49f5-ad99-d0ba73378ef7`.
+The checkout started at `bb03b11d4be545da7faafa464bfa828b3b2a0f26`, with
+implementation `8e5ef5d4` and evidence `49bdcd14`. All 169 checksums in
+the previous public vector packet verified. The clean Linux x64 build
+reproduced its ordered, balanced, eighth, short-width, signed add, signed
+scale and edited-scale artifacts. Invoking the bootstrap executable itself
+on the mip instead returned “unsupported Foundation statement”.
+
+**Cause and change.** The checked graph contains 33 whole-record transfers
+in the ordered mip. Each expands to four source component addresses, four
+destination addresses, four scalar loads and four stores. The WGSL writer
+materialized the scalar snapshots. The SPIR-V writer also emitted an index
+constant for each component address. Both visit the same Foundation block.
+The image backend now recognizes a complete transfer from its executable
+nodes. It checks every source and destination field in nominal lane order,
+the exact scalar loaded and stored, and the sole operand use of each
+temporary being removed. A block-local byte table counts up to two uses
+per declaration index, including uses in nested statements. Unrecognized
+nodes leave that block on ordinary emission. The synchronous writer owns
+the table until it exits the block.
+
+The vector read and write occur at the original transfer. Both addresses
+must name complete function-local vectors. Equal addresses copy the same
+lanes. A workgroup subscript keeps its existing access path. The pass does
+not cross a call, move a snapshot into a later argument, or depend on the
+arithmetic helper's name. Native aggregate lowering and the public image and
+vector library sources are unchanged.
+
+| Raw ordered mip | Earlier pointer API | Public by-value before | Public by-value after |
+| --- | ---: | ---: | ---: |
+| SPIR-V bytes | 1,868 | 15,612 | 3,320 |
+| WGSL bytes | 1,305 | 6,519 | 2,328 |
+| SPIR-V instructions | 118 | 944 | 217 |
+| Access chains / constants | 0 / 9 | 264 / 273 | 0 / 9 |
+| Loads / stores | 11 / 8 | 143 / 140 | 44 / 41 |
+| Variables | 7 | 40 | 40 |
+
+The four image fetches, two extent queries, three ordered vector additions,
+one vector scale, four NoContraction decorations, dimensions, bindings and
+one image write survived. The separate offline `spirv-opt --target-env=vulkan1.1 -O`
+and `--compact-ids` passes produced the same 1,452 bytes in all three columns,
+SHA-256 `4f0e50848f0372ee61acc735f9d405c0c3be2b5c857b1bf97c0f0e320872f770`.
+The submitted modules used the raw writer outputs.
+
+**Device and edit evidence.** Vulkan fences and WebGPU queue completion and
+mapping on the NVIDIA GeForce RTX 4070 Ti, NVIDIA 595.99.02, matched the full
+CPU chains for stock, layer edit and 19×15 odd extents in ordered, balanced,
+eighth and restore. Chromium 159.0.8154.6 selected hardware 0x2782 through
+Vulkan. The first stored red words were 0x3e800000, 0, 0x3e000000 and
+0x3e800000 respectively. Every level included the guard layer. The browser
+also checked the 0xa5 row padding. The stock raw SPIR-V SHA-256 is
+`e639f0e8813da87ee61d3e210eca8c25329dedac80c4ddcfbd20f59bc827968c`
+and WGSL is `0cbe56f6ba8b5e7848fc1d033ef83faa450191c522201e2774b0af03c3b2e785`.
+
+The short-width shader went from 14,564 to 7,360 SPIR-V bytes and 9,316
+to 6,941 WGSL bytes. Its later argument increments the first pair and the
+scale observes the increment. Native and both devices reproduced the
+11,440-byte packet `e3ed1445`. Signed add/scale reproduced `5686d4d5`
+and `90859892` including both signs of zero. The edited public scale with
+an independent destination and a red-only read reproduced `f492d5b4`.
+Changing its output pointer to alias its by-value input and returning that
+input gave (-6,12,12,12), packet `83027155`. The two edited scales each
+emitted four scalar multiplies. The nine two-plane device controls passed.
+
+A canonical Foundation edit reuses three temporaries after the candidate
+copy, zeros source and destination red and restores the saved red scalar.
+The standalone and bound selector retained eight component access chains,
+packing the other 32 copies. The native CPU run and direct raw Vulkan and
+WebGPU submissions matched the three ordered references. The extra probe's
+resident native build emitted the previous scalar product. Its comparison
+stopped before device dispatch. The separate raw-file Vulkan consumer at
+`3b961481` checked the intended 3,776-byte module. The ordinary Tower mip
+resident applications matched the raw products for all four phases.
+
+The structural, nominal alias, cross-lane, bad induction, binding collision,
+wrong type, lookalike and restore checks passed. Both compiler versions
+returned the same diagnostics for vertex, fragment and zero workgroup X
+and preserved both last-good files. All accepted SPIR-V passed Vulkan 1.1
+validation. Naga 0.1.0 and Chromium validated the edited WGSL. The first
+Naga run used a path outside its WASI preopen. Running it from the artifact
+directory succeeded. No device performance comparison was made.
+
+**Compiler cost.** Linux x86-64, Ryzen 5 5600X, LLVM 19.1.7. Both arms held the
+host timing locks and used CPUs 0–5, fresh processes, one warmup, four checked
+samples with alternating order per arm. Each cell gives median wall/user/system
+seconds and peak RSS in KiB. These are end-to-end shader packaging measurements.
+
+| Input | Jobs | WGSL before | WGSL after | SPIR-V before | SPIR-V after |
+| --- | ---: | --- | --- | --- | --- |
+| Mip | 1 | .367/.325/.042/80298 | .369/.330/.039/80104 | .378/.330/.049/80466 | .375/.333/.040/80370 |
+| Mip | 4 | .396/.362/.049/89784 | .398/.366/.050/88794 | .409/.374/.050/88956 | .406/.366/.057/90706 |
+| Short widths | 1 | .377/.340/.038/80370 | .376/.341/.038/80248 | .388/.344/.044/80398 | .386/.340/.047/80286 |
+| Short widths | 4 | .411/.376/.053/90970 | .411/.371/.058/91516 | .421/.381/.064/91486 | .419/.377/.064/91576 |
+
+Separate allocator-interception samples reported 860,128 malloc calls on both
+serial mip runs and eight fewer realloc calls. The serial short case added
+eight mallocs and frees. Worker idle intervals and kernel-only GPU times were
+not measured. With the verified hosted `7b373bf5` Wasm generator, all 25
+objects rebuilt through compileUnits with the same generated entries and
+current source files on both arms. The transfer grew 4,111,522 to 4,117,349
+bytes against the 4,194,304-byte ceiling. Only compiler-ide.o (+2,933) and
+backend-linker.o (+2,894) changed. Full current-generator packaging belongs
+to Jenkins.
+
+The checked-in bootstrap built both Linux compilers without an override.
+The first unit compile rejected named integer constants as match patterns.
+The final implementation uses ordinary tag comparisons. ASan, LLVM static
+bounds and TSan compiler builds at four jobs each reproduced the ordered,
+short, alias edit and retained probe on both targets. Link maps identify the
+host allocator and pthread work transport. The audit moved from the inlined
+copy matcher to the instrumented image_count_uses function. TSan also had
+125 startup mapping conflicts and eight starts that exited 139 with no
+diagnostic. These precede the 8 completed TSan comparisons. The separate
+allocator-preload probe also needed retries at startup. Full source UBSan
+and driver instrumentation were unavailable.
+
+[Raw modules, edited sources, device receipts, timings, first-edit object inventory and reproduction commands](evidence/packed_vector_copies_d570a57e.tar.gz)
+
 #### GPU controls for the compiler team's frozen CPU vector oracle
 
 The rendering manager identified the CPU oracle at
