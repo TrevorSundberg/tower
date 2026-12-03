@@ -40,3 +40,10 @@ On physical RTX 4060 Ti, driver 620.73.04, native Vulkan and Chromium 159.0.8154
 | 2 and 3 | `9752ff8e4cb61412ff036d3bb25bf466cd354ec55680db1c88239775f8acc7c1` | `9752ff8e4cb61412ff036d3bb25bf466cd354ec55680db1c88239775f8acc7c1` |
 
 The first two footprints in each selected layer reproduce Draw's weighted and zero-weight controls. Vulkan writes `4600 0000 0000 3600` then `4680 0000 0000 0000` on direct, and `4000 0000 0000 3800` then `4400 0000 0000 3900` on ambient. Disabled and guard texels retain `3c00 4000 4200 4400`. The browser matched the same complete bytes.
+
+The [Linux x64 SDK](../../../../distributions/tower-atlas-mip-8f16abe5-linux-x64.tar.gz)
+pins compiler source `8f16abe557c8da3f16dd14fac8ba249ccf21d192`. The archive
+SHA-256 is `2bafc70bcbcd12c4038d047d4dfc4740197d464f07ee0447b0b989ab2165dc38`.
+The installed SDK includes the compiler, runtime and grammar resources, editable shader,
+scalar oracle and native receiver import dependencies. The [device evidence](../../../../docs/evidence/atlas_mip_92937f00.tar.gz)
+contains the modules, manifests, device checks, controls and measurements.

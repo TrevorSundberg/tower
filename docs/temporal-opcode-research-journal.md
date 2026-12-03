@@ -205069,3 +205069,32 @@ full pixel checks. Its TSan executable exited 66 with a nested sanitizer
 SEGV before fence or pixel evidence. That device path has no completed
 TSan result. Full source-level UBSan and proprietary GPU driver
 instrumentation were unavailable.
+
+**SDK publication and independent receiver.** The assigned publisher pushed and
+read back source . Its first
+check passed standalone emission but the native receiver tried to import
+ from the standard compiler-only resources. The publisher
+used the checkout's libraries for the source receiver. The consumable
+[SDK](../distributions/tower-atlas-mip-8f16abe5-linux-x64.tar.gz) adds the
+receiver's actual Tower depfile inputs to the entire clean installation.
+A fresh extraction verified all 160 members, reproduced the two modules
+and passed all four cases on both physical backends using its own installed
+resources and the documented external LLVM, Vulkan and browser tools.
+
+Archive SHA-256 .
+SPIR-V .
+WGSL .
+The [evidence archive](evidence/atlas_mip_92937f00.tar.gz) verified all 185
+member hashes and matched the assigned return file at SHA-256
+. A second TSan receiver run mapped the failing PC into
+. The local symbolizer supplied no
+function name. The source-level reason for the runtime fault remains open.
+
+The source revision had zero GitHub check runs and status contexts. The
+Jenkins job API returned HTTP 401 on host 11. The live site still served
+revision  and archive SHA-256
+.
+The served manifest SHA-256 was .
+Both served CNAME and app.js matched the manifest between equal live
+receipts. A matching Jenkins success and site archive for the atlas
+source remain unverified. [Live receipt](https://tower-lang.org/kinmen-build.json)
