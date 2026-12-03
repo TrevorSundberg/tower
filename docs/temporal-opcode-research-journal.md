@@ -199655,6 +199655,39 @@ a 3D texture and sampler at group 0 bindings 298 and 806, and the frame uniform
 at group 0 binding 30. The recorder and provider have the same digests as the
 preceding Draw #64 integration. [Ordinary fragment](https://kinmenkill.com/game/shaders/present.frag.wgsl) · [Compact fragment](https://kinmenkill.com/game/compact/shaders/present.frag.wgsl)
 
+### Native Vulkan bloom in the Draw presentation fragment
+
+Draw report `3277338c-f759-4c6c-9618-ca2b575e5468` describes its native
+presentation at `d19afe96` (stock SPIR-V `feaeb75c`). To reproduce the
+first entry-signature failure, extract the [HUD SDK](../distributions/tower-presentation-hud-d2741e03-linux-x64.tar.gz)
+and prepend `import library.graphics.plane_image;` to
+`example/hud_present.tower`. Add `bloom: SampledFloat2D*, ` immediately
+before `history:` in the entry. Rendering independently reconstructed the
+edited source at SHA-256
+`b74dcc539eeb63e90ed56d0d863a436538d1a9b6b1237a9fd42f1a4233bad6d3`.
+Draw observed that host LLVM accepted it and the Vulkan fragment command in
+`example/hud_products.sh` exited 1 at 23:1 with
+`expected filterable 3D image, separate sampler and fragment color`.
+At Tower `75d0a76a` the checked fragment still requires that pair.
+`plane_load_zero` uses integer texel coordinates and the available
+`plane_extent` takes a writable image.
+
+| Reported native resource | Set | Binding | Required behavior |
+| --- | --- | --- | --- |
+| Bloom | 1 | 6 | Combined sampler2D, base-level extent and filtered samples at explicit LOD zero |
+| Grading LUT | 0 | 6 | Combined sampler3D descriptor array, element 6 |
+| History | 1 | 4 | Read-only RGBA16F storage image |
+| Controls and tint | 1 | 5 | Read-only storage buffer, fields at byte offsets 32 and 48 |
+| Temporal storage | 0 | 14 | Preserve the stock element layout and access |
+| Frame | — | — | Native push constants |
+
+Rendering assignment `6334bc7e-2d7f-46da-b44b-fe315d62ddc0` owns the
+checked Vulkan mapping and compiler pin. Draw reports one linear bloom tap
+when either dimension is below its threshold, four when both dimensions
+reach 800×450, and a raw path that bypasses bloom. The stock reflection,
+push layout, sampler state and exact tap pattern were requested for ABI and
+pixel verification. Draw owns the full scene and its existing captures.
+
 ### Draw application replay with fragment output helpers and separate scene depth
 
 Draw report `84d34d1f-5aa0-491b-b3d5-caf4c51b16a0` used [Draw
