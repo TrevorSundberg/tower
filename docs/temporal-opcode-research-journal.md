@@ -185452,6 +185452,12 @@ At main `a1bec32ccf7dfc719b727cdc9732bf7f4a19d77d`, 36 of the 69 rendering PR he
 
 The shared compiler integrator received the order and per-PR refs under receipts `8f71b171-276f-4161-abd3-bee8d74ac948` and `d73d373e-ccd4-4099-8383-79117b9f0269`. For PRs 110/111/112, use the reviewed combined source at `5e27895358ebe48c2da9f8595c56a7b0930540de` to preserve the guest byte-copy bounds and revoke imports when a caller session ends. For 111/116, the reviewed composition at `5c65cef9d9c53de98a79ce70dba56b84f176744e` retains one LLVM byte accessor and the Wasm extern attributes. For 108/113, `d35ca2af50bc68485ffaab74f77dc3fe27539f0d` retains the array texture profile alongside the flat RGB vertex. PR 119 additionally provides the bounded fragment frame uniform. The water-mip and allocation compute profiles in PRs 125 and 122 still require the shared emitter and manifest resolution tracked by `a7c95aa1-aeea-4cf3-aaea-d5543b0bc586`. The hardware checks keep their original source revisions.
 
+#### Draw island hardware comparison at 48ebdee2
+
+Draw peer receipt `ff844f0c-d0f3-4e88-80dc-28da7a558531` qualifies the 711-byte guest on Draw application base `48ebdee2`, using the [Tower active-pass provider](../scaffolding/library/graphics/providers/webgpu_active_pass.tower) at `5468b0cc8c00fdda7cc26e037d26f7e476018686`. Draw replayed 40 control and candidate frame records from an RTX 4060 Ti, NVIDIA 595.91.07. Stored alpha, RGB and HUD matched across 12,907,464 pixels. The history and indexed command words matched too. Each frame retained one encoder finish and one queue submission. Clearing only the draw count suppressed the counted multi-draw and left the cached bundle drawing. The compact buffer's indexed command began at byte 126641344 and its count at byte 126641364.
+
+Draw measured an additional 5-10 microseconds in median presentation command recording with the guest. This measures CPU recording time. Current-main application integration remains with Draw. Rendering verified that Tower main at `3bc879e4` contains the original provider commit and that the public active-pass declarations are byte-identical. The pixel and timing measurements above come from Draw's replay.
+
 ### Shader imports and in-memory creation on December 2
 
 At `d50355bed7ea0686f446a2bcf8e2e59f40221860` the stock perspective example
