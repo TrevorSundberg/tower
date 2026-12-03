@@ -207114,6 +207114,51 @@ dereferenced a missing source location. Guarding that lookup fixed the oracle.
 The first timing pilot included an extra retirement sequence in the checkpoint
 process. The table uses only the matched replacement runs.
 
+The Graph oracle's first checked main receipt was
+`7f0ac74c1ff0c0a643294f9ede8871c3e3801852`. Its rebase picked up the
+Fast owner's packed recorder. Code revision
+`0d1016dd6cbbd699bd2950e5827a637bcc629a44` runs the same byte, lifetime,
+write and cancellation assertions against an independent ordinary Fast
+interpreter. Run `tower-execution-tests scaffolding heap-fast` for fixed
+topology and `heap-fast-retirement` for strict withdrawal.
+
+Fast recorded 218 packed steps and a PC for every guest occurrence. At both
+widths the sparse edit dispatched occurrences 101, 130, 202, 203, 207,
+208, 221 and 257, reusing 210. At eight-byte pointers their zero-based PCs
+were 71, 89, 127, 128, 130, 131, 142 and 185. Births 7, 146 and 272
+identify the original, grown and reused blocks. The two observed alias
+lanes come from store 208. The marker consumes store 306 and write 319
+remains reusable. The index retained 98,624 and 131,392 bytes respectively
+(452 and 603 bytes per guest occurrence), with zero growth over the same
+17 revisions. Fast also refused the branch flip at both widths, preserved
+its displayed history and retried with zero dispatch. The checked native LLVM
+source-span hooks at `c14da999` cover explicit temporal lowering. The ordinary
+heap guest still lacks a whole-program LLVM repair request.
+
+The same locked CPU 4 protocol, with fixed-path Fast, Graph and checkpoint
+in alternating forward/reverse order, produced the following eight-byte
+guest wall/CPU medians in microseconds. The ordinary Fast measurement
+begins after packed code preparation. Initial instrumented time includes
+enabling and recording. The two wall-profile Fast processes peaked at
+81,596 and 81,820 KiB including their clean counterparts.
+
+| Input | Ordinary Fast | Instrumented Fast | Instrumented Graph | Checkpoint |
+| --- | ---: | ---: | ---: | ---: |
+| Initial | 92.0 / 94.2 | 630.1 / 628.0 | 608.1 / 624.0 | 752.3 / 730.5 |
+| Sparse | 89.2 / 90.5 | 6.2 / 6.5 | 6.2 / 6.3 | 475.7 / 479.9 |
+| Identical | 91.1 / 90.9 | 2.9 / 3.3 | 2.9 / 3.1 | 3.5 / 3.4 |
+| Broad | 89.5 / 90.1 | 6.6 / 7.1 | 6.6 / 6.8 | 246.8 / 250.1 |
+| Undo | 89.5 / 90.6 | 6.6 / 7.0 | 6.5 / 6.7 | 241.6 / 244.7 |
+
+Eight native CTests passed, including the newly registered fixed-path Fast
+test. Six Graph/Fast CTests passed with ASan and leak detection. Both strict
+commands remain outside the passing registrations. ASan and TSan IR receipts
+locate accesses inside `fm_record_steps`. TSan completed the Graph, Fast,
+checkpoint and checkpoint-retirement controls after respectively 4, 3, 8
+and 8 startup refusals. The native Fast retirement command and its ASan run
+both returned 1 on the guard diagnostic. The backend-specific IDs, timings
+and test exit statuses are in the assignment archive.
+
 #### Heap lifetimes, portable inspection and fixed-path measurements
 
 The first checked publisher receipt named
