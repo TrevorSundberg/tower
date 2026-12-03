@@ -202896,3 +202896,9 @@ five canonical captures, three editable captures and instrumented capture
 all reported completion and zero validation errors. This receipt adds
 documentation and reuses the recorded device and performance measurements.
 [Original device captures](evidence/array_mip_installed_bindings_9146c85d.tar.gz)
+
+### Jenkins 306 mobile replacement draw while a compute readback is held
+
+Tower #306 at `6065743a95b55ad0090796d48883ccde6c5d8906` passed 532 Node cases. The desktop retired-compute case passed. On mobile, `results('before')` reached the ten-second status assertion at lines 1099 and 944 of `graphics-projects.spec.mjs`. All 22 observations showed `Updating…`. The failure attachment then recorded `Finished · backends match` and `6 vertices · 64 × 32` on the non-fallback Quadro RTX 8000 Vulkan adapter, NVIDIA 580.95.05. The test had yet to release the old readback or verify the current pixels. Playwright finished with 254 passes, one failure and two skips. The console is available with `kinmen-jobs --manager 2eb15084-1c7a-4d8e-ac8c-3b9653b274e8 builds log 306`. The diff from successful #305 at `0da8724e` contains only journal text.
+
+After the replacement Execute click, this case now waits up to 45 seconds for the execution panel to clear its busy state, the same budget used by the shared-canvas draw. The click handler sets that state synchronously from the active runners. The test then checks the three distinct backend replies for one fresh request, captures the panes and pixels, releases the old readback and compares the captured state again. This changes the browser test only. Manager check: `node --check playground/tests/browser/graphics-projects.spec.mjs`. Focused physical replay from `playground`: `npx playwright test graphics-projects.spec.mjs --grep 'a retired compute readback error' --workers 1` on the frozen #305 site. #307 started on the earlier revision `ca54f857`.

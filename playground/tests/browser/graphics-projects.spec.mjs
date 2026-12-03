@@ -1095,6 +1095,8 @@ test('a retired compute readback error leaves the current Bound results intact',
   for (const id of boundDocuments) expect(await outputText(page, id), id).toBe('');
   await changeSource(page, 'gpu_present(frame);', 'gpu_present(frame);\nprint(6432);');
   await execute.click();
+  // Let the new draw finish on all three backends while the old readback is held.
+  await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy', 'false', {timeout:45000});
   const results = label => boundResults(page, info, label, '6432\n', ['c50b39ff','119bf5ff','112233ff']);
   const before = await results('before');
   const draws = await page.evaluate(() => window.frameReplies.filter(r => r.image !== undefined));
