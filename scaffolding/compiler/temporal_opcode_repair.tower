@@ -121,7 +121,32 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
         }
         value = length;
     }
-    if row.kind == TemporalOpcode.Fixed || row.kind == TemporalOpcode.AccessShape { return "Temporal repair requires a changed call or range"; }
+    if row.kind == TemporalOpcode.Fixed || row.kind == TemporalOpcode.AccessShape {
+        if row.kind != TemporalOpcode.Fixed || n == null || n.kind != KCopy { return "Temporal repair requires a changed call or range"; }
+        var size = opcode_read_operand(h, r, first+1);
+        if a != h.rows.data[h.edges.data[first].operand.producer-1].value
+            || size != h.rows.data[h.edges.data[first+1].operand.producer-1].value {
+            return "Temporal repair requires a changed copy destination or length";
+        }
+        var source = opcode_read_operand(h, r, first+2);
+        if source > convert(u64, row.extent) || size > convert(u64, row.extent)-source { return "Address outside interpreter memory"; }
+        for (var i: usize = 0; i < convert(usize, size); i++) { opcode_queue(r, id+1+i); }
+        value = row.value;
+    }
+    if row.kind == TemporalOpcode.TransferByte && row.operation != 0 {
+        var operation = &h.rows.data[row.operation-1];
+        if sem_get(operation.node).kind == KCopy {
+            var source = convert(usize, opcode_read_operand(h, r, operation.first+2)) + (id-row.operation-1);
+            if source != row.address {
+                // All lanes read the version that preceded the entire move.
+                var operand = opcode_memory_before(h, source, row.operation);
+                if !work_vector_push(&r.selections, h.budget, init(TemporalOperandSelection){
+                    row: id, address: source, first: r.sources.length, ..default })
+                    || !work_vector_push(&r.sources, h.budget, operand) { return "Cannot retain selected copy source"; }
+                value = opcode_projection(r.values.data[operand.producer-1], operand.lane);
+            }
+        }
+    }
     if row.kind == TemporalOpcode.Load {
         var width = row.count-1;
         if a > convert(u64, row.extent) || convert(u64, width) > convert(u64, row.extent)-a { return "Address outside interpreter memory"; }
@@ -221,6 +246,7 @@ fn opcode_publish_selections(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*
     foreach (var &selection in &r.selections) {
         var row = &h.rows.data[selection.row-1];
         var begin = opcode_selection_prefix(row);
+        if row.kind == TemporalOpcode.TransferByte { row.address = selection.address; }
         if begin != 0 {
             if row.kind == TemporalOpcode.Load { row.detail = selection.address; }
             else { row.address = selection.address; }

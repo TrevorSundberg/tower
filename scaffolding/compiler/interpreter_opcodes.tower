@@ -102,6 +102,8 @@ fn im_record_statement(m: IMState*, node: void*, n: FoundationNode*): void {
         var from = convert(usize, h.rows.data[src-1].value);
         var to = convert(usize, h.rows.data[dest-1].value);
         var guard = opcode_row(h, TemporalOpcode.Fixed, node, 0, 0);
+        if h.failed { return; }
+        h.rows.data[guard-1].extent = m.memory.length;
         opcode_arg(h, guard, dest); opcode_arg(h, guard, count);
         if n.kind == KCopy { opcode_arg(h, guard, src); }
         if size > m.memory.length || to > m.memory.length-size || (n.kind == KCopy && from > m.memory.length-size) { return; }

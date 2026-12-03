@@ -206421,6 +206421,54 @@ of 209.0/225.0 µs at `ed157968` and 213.8/200.0 µs with the length label.
 The maximum sampled renderer peak RSS was 160,320 and 162,652 KiB in a
 shared process. These measurements cover the tooltip and DOM update.
 The compiler, guest runtime and opcode selector have their own checks.
+### Dynamic source addresses for overlapping Graph copies
+
+Host 4, assignment `b9380abd-1ea7-4daa-b721-963c8d1852ef`, started at
+`47479604f`. Previously, changing the source of an ordinary Foundation
+copy dirtied its shape guard and returned "Temporal repair requires a
+changed call or range". The checked Graph request now records the memory
+bound on the operation and the source address on each transfer lane.
+During repair the copy checks its destination and length, validates the
+new source extent and schedules its existing lanes. Each selected operand
+is the version at that address before the entire operation. The candidate
+owns the address and edge changes until acceptance. Its new subscriptions
+also persist when every selected byte has the same value.
+
+The native service and the real Chromium worker ran the ordinary nine-byte
+fixture `scaffolding/tests/whole_program_copy_source_fixture.tower` at
+4- and 8-byte guest pointer widths. Selecting the opposite overlap changed
+stdout from `ababcdgh` to `abdefggh`. Stderr stayed `h`. Worker occurrence
+98 dispatched once, with four transfer rows 99–102. Their original
+producers were 24, 26, 28, 30. Their new producers were 30, 32, 34, 36.
+Both sets preceded 98. The complete repair dispatched 22 guest occurrences,
+reused 84 and dispatched five recorder rows. Changing the selection across
+equal bytes dispatched 21 guest operations and reused both writes. A later
+edit confined to the overwritten, deselected byte dispatched zero guest
+operations. An edit to the newly selected byte dispatched only copy 98 and
+stdout 115. Repeating the image dispatched zero. One finished selection
+was cancelled. Changes to the destination or length and a source outside
+interpreter memory were each rejected while preserving the prior output
+and history. Both native widths compared every accepted revision's result,
+ordered output and final guest bytes with independent fresh execution.
+
+Host 4 ran six serial Chromium harness processes in forward then reverse
+mode order on CPU 8 of the i7-11700KF. Each launched two workers and tested
+nine inputs per worker. Ordinary wall time was 1.58–1.59 s, user/system
+CPU 0.40–0.43/0.16–0.18 s and peak RSS 158,468–158,604 KiB. Checkpoint
+measured 1.53 s, 0.49–0.51/0.15–0.16 s and 194,072–196,712 KiB.
+Opcode measured 1.44–1.45 s, 0.45–0.47/0.15–0.17 s and
+191,664–192,136 KiB. Each guest had one execution lane. The 4-byte worker
+retained 24,800 bytes of opcode index capacity for 132 history rows.
+The separate paged inspection run is excluded from the timings.
+The focused native suite passed separately in the address- and
+thread-instrumented builds. No UBSan lowering is available in this
+Tower toolchain. The initial native link lacked the host SDK startup
+objects. The canonical bootstrap linked the host prerequisites serially
+with the extracted SDK files visible, then compiled and ran the tests.
+Changing a scalar store destination, a copy destination or a copy length
+still needs memory version insertion and retirement across the affected
+address ranges. General changed control paths and editor cutover remain open.
+
 ### Browser execution worker requests and inspects checked Graph opcodes
 
 Assignment `b9380abd-1ea7-4daa-b721-963c8d1852ef` from the Tower distributed
@@ -206940,8 +206988,30 @@ canonical executable links using the unmodified, checksum-verified bootstrap.
 A first parallel build inside the filesystem overlay failed at intermediate
 object recipes. Running the object builds directly and the SDK-dependent
 links with the overlay produced the native compiler and tests. The portable
-reactor SHA-256 was
+reactor SHA-256 before the final publisher rebase was
 `be2ed9c27e139bdf47e402645abe2d7dec1895890ee67577f0fe2ae3cb43dbcf`.
+The public `bd65c3f3ea4f6284f48ab0cf1ddefea347ea6fad` direct-export
+reactor is `ecd8f44261787ffa0e2598bf0f7fa15d46e0fd0a14ec0da222a8db9ce06189ba`.
+The publisher first rebased onto `7c14b0e9` and checked
+`bd2d69b5b267f38aa7583c537afd19372a642b9c`, tree
+`54e08c57f22e262439fd32c29d7e716b85873101`. Its bootstrap executable was
+`1dd3f099ba90fa6347e688d2da9b3eef8f983af27befd62001a458ed0c12072f`
+and it produced the earlier digest. Its push lost a fast-forward race.
+The original local commit `f8a494cac328be4b5f5d338e47e5b1fea3f72e96`
+(tree `5b5dccce59eef39eb158b990fd6e53a52afa5203`, parent `91f0fe1c`)
+also reproduced that same digest with the same older bootstrap.
+The successful rebase onto `b67e5461` produced tree
+`d2a992277bca92911ca6e74fb6c266a53e4f2cfd` with bootstrap executable
+`fd5d62e608a20b2ac3dc9980312bbe87d21e8c597eabba2ab96b943b2fae298c`.
+The host 4 archive stores the first checked artifact as
+`raw/recorded-graph.wasm` and the public binary as
+`raw/second-combined-graph.wasm`. Both passed the three native CTests
+in publisher log SHA-256
+`9d6ae62f315a149b26234ea7eef10a713e1fbdd7fd9318dfaf092bd32122e624`.
+Clean detached builds reproduced both artifacts byte for byte. Each
+verified the full bootstrap manifest and ran the nine portable fixture
+revisions. Both JSONL logs of outputs, rows, edges and dispatches have
+SHA-256 `2efaabe9d7c70390b800897223720ff43d49b3a642d33c478d4e4f28a8821a44`.
 The address-instrumented and thread-instrumented native executables each
 completed the focused suite. The earlier thread build exited during runtime
 startup when personality(ADDR_NO_RANDOMIZE) was denied. These are separate

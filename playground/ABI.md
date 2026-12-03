@@ -453,6 +453,12 @@ request and supplies the corresponding trace through the usual host API.
 Loads can select a different address. Each selected byte reads the last
 version written before that load, including bytes from interned string
 literals. Acceptance updates the producer even when the new byte is equal.
+A `copy` with a fixed destination and byte count can select a different
+source. Every transfer lane reads the byte version preceding the entire
+move, including when the ranges overlap. For memory copies, `address` on
+a transfer row is the source byte address and `detail` is the destination.
+The explicit copy's `operation` is its guest occurrence ID. An internal
+reallocation transfer has no guest operation ID in this field.
 Short reads and EOF can change the count and the destination byte versions.
 A write can change its buffer address, byte count, and stream between stdout
 and stderr. Changes to control topology, guest store addresses or the buffer

@@ -180,7 +180,10 @@ fn opcode_move(h: TemporalOpcodeHistory*, node: void*, to: usize, from: usize, s
     for (var i: usize = 0; !h.failed && i < size; i++) {
         var op = fill_source == 0 ? opcode_memory_operand(h, from+i) : init(TemporalOperand){producer: fill_source, lane: 0};
         var id = opcode_row(h, TemporalOpcode.TransferByte, node, opcode_projection(h.rows.data[op.producer-1].value, op.lane), to+i);
-        if !h.failed { h.rows.data[id-1].operation = operation; }
+        if !h.failed {
+            h.rows.data[id-1].operation = operation;
+            if fill_source == 0 { h.rows.data[id-1].address = from+i; }
+        }
         opcode_edge(h, id, op);
     }
     for (var i: usize = 0; !h.failed && i < size; i++) { opcode_binding(h, to+i, opcode_word(first+i)); }

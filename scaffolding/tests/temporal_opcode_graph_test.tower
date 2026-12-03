@@ -379,6 +379,98 @@ fn opcode_test_write_extent(req: DriverRequest*, width: u32): void {
     }
 }
 
+fn opcode_test_copy_source(req: DriverRequest*, width: u32): void {
+    var path: ByteBuffer = default;
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&source);
+    execution_check(driver_request_path(&path, "", req.root, "tests/whole_program_copy_source_fixture.tower")
+        && driver_read_file(path.data, &source), "read selected copy fixture");
+    execution_fixture_input(req, "copy_input.tower");
+    var session: ExecutionSession = default;
+    defer execution_session_close(&session);
+    execution_compile(&session, source.data, width, req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program, session.program.root, 9, &request)
+        && execution_session_opcode_enable(&session, request), "enable selected copy");
+    var images: u8*[9] = {"0abcdefgh","3abcdefgh","0abcdefgh","0aaaaaaaa","3aaaaaaaa",
+        "3aacaaaaa","3aaaxaaaa","3aaaxaaaa","0abcdefgh"};
+    for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
+        if i == 1 {
+            execution_check(graph_test_begin(&session, 9, 2, images[i]), "begin changed overlap");
+            while !session.machine.done && !session.machine.failed { execution_session_graph_step(&session, 3); }
+            execution_check(graph_prepare_result(session.graph_temporal) && session.graph_temporal.candidate.repair.selections.length == 4
+                && execution_session_graph_cancel(&session), "cancel four unpublished source selections");
+            execution_check(graph_test_begin(&session, 9, 3, images[0]), "repeat displayed overlap after cancellation");
+            graph_test_finish(&session);
+            execution_check(session.graph_temporal.accepted.repair.dispatched.length == 0, "cancel preserved displayed copy");
+        }
+        var text = images[i];
+        execution_check(graph_test_begin(&session, 9, convert(u32, i == 0 ? 1 : i+3), text), "begin selected copy");
+        graph_test_finish(&session);
+        var run = session.graph_temporal.accepted;
+        var clean: ExecutionSession = default;
+        defer execution_session_close(&clean);
+        execution_compile(&clean, source.data, width, req.modules);
+        var input = init(GraphCleanInput){image: init(SourceSnapshot){data: text, size: strlen(text)}, cursor: 0};
+        clean.foreign_call = graph_clean_platform; clean.output_context = bits(void*, &input);
+        execution_run(&clean, 17, 70000);
+        execution_check(clean.machine.done && !clean.machine.failed && execution_equal(&run.output, &clean.output)
+            && clean.machine.entry_result == run.result
+            && execution_bytes_equal(clean.machine.memory.data, clean.machine.memory.length, session.machine.memory.data, session.machine.memory.length),
+            "selected copy matches fresh guest memory and effects");
+        var start = 1 + convert(usize, text[0] & 3);
+        var lanes: usize = 0;
+        var copies: usize = 0;
+        foreach (var &lane in &run.history.rows) {
+            if lane.kind == TemporalOpcode.TransferByte && lane.operation != 0 {
+                var producer = run.history.input.data[start+lanes];
+                execution_check(lane.count == 1 && run.history.edges.data[lane.first].operand.producer == producer
+                    && producer < lane.operation && lane.address == run.history.rows.data[producer-1].address,
+                    "each overlapping lane consumes its pre-move input producer");
+                if lanes == 0 {
+                    foreach (var id in &run.repair.dispatched) { if id == lane.operation { copies++; } }
+                }
+                lanes++;
+            }
+        }
+        execution_check(lanes == 4 && run.writes.length == 2 && run.writes.data[1].stream == 2, "copy extent and stable stderr");
+        if i == 1 || i == 2 || i == 4 || i == 6 { execution_check(copies == 1, "one copy operation dispatched"); }
+        if i == 4 || i == 5 || i == 7 {
+            execution_check(run.changes.length == 0, "copy convergence retains output");
+            foreach (var id in &run.repair.dispatched) {
+                execution_check(id != run.writes.data[0].occurrence && id != run.writes.data[1].occurrence, "reused converged writes");
+            }
+        }
+        if i == 5 || i == 7 { execution_check(run.repair.dispatched.length == 0, "obsolete source and identical edit reuse every guest operation"); }
+    }
+}
+
+fn opcode_test_copy_limits(req: DriverRequest*, width: u32): void {
+    var source = "import tower; import library.platform; var b:u8[4]; platform_read(0,&b[0],4); var flags=b[0]; var from=&b[1]+convert(usize,flags & 4)*33554432; copy(&b[2+(flags & 1)],from,1+convert(usize,(flags >> 1) & 1)); platform_write(1,&b[2],1);";
+    execution_fixture_input(req, "copy_bounds.tower");
+    var session: ExecutionSession = default;
+    defer execution_session_close(&session);
+    execution_compile(&session, source, width, req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
+        && execution_session_opcode_enable(&session, request) && graph_test_begin(&session, 1, 1, "0abc"), "record bounded copy");
+    graph_test_finish(&session);
+    var displayed = session.graph_temporal.accepted;
+    var images: u8*[3] = {"1abc","2abc","4abc"};
+    for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
+        execution_check(graph_test_begin(&session, 1, convert(u32, i+2), images[i]), "begin changed copy bounds");
+        while !session.machine.done && !session.machine.failed { execution_session_graph_step(&session, 13); }
+        var message = i == 2 ? "Address outside interpreter memory" : "Temporal repair requires a changed copy destination or length";
+        execution_check(session.machine.failed && execution_text(&session.error, message)
+            && !graph_accept(session.graph_temporal) && execution_session_graph_cancel(&session)
+            && session.graph_temporal.accepted == displayed && execution_text(&displayed.output, "a"),
+            "rejected copy shape preserves the displayed history");
+    }
+    execution_check(graph_test_begin(&session, 1, 5, "0abc"), "retry displayed copy");
+    graph_test_finish(&session);
+    execution_check(session.graph_temporal.accepted.repair.dispatched.length == 0, "failed copy did not replace its history");
+}
+
 fn opcode_test_bulk_lane(req: DriverRequest*, width: u32): void {
     var source = "import tower; import library.platform; var data: u8[1000]; platform_read(0, &data[0], sizeof(decltype(data))); print(data[0]); print(data[sizeof(decltype(data))-1]);";
     execution_fixture_input(req, "large_read.tower");
@@ -448,6 +540,8 @@ fn opcode_test_pending_retirement(req: DriverRequest*, width: u32): void {
 
 fn temporal_opcode_graph_tests(request: DriverRequest*): void {
     for (var width: u32 = 4; width <= 8; width += 4) {
+        opcode_test_copy_source(request, width);
+        opcode_test_copy_limits(request, width);
         opcode_test_pending_retirement(request, width);
         opcode_test_bulk_lane(request, width);
         opcode_test_write_extent(request, width);
