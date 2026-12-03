@@ -197321,3 +197321,113 @@ GitHub commit statuses and zero check runs). The live receipt still served
 `24a3dd979b82331b3aeaf78072abc56fb02a0c9b`, archive SHA-256
 `8c40f1a8e8ede02d068b4b7498e198a8bb3f62049476674325346c60289cae05`.
 [Published source](https://github.com/TrevorSundberg/tower/commit/187a89ca5e9c101935f907ff33bacc60345bb166) · [Live receipt](https://tower-lang.org/kinmen-build.json)
+
+### Imported paired-storage application on host 12
+
+Rendering assignment `b598281a-f1cb-4e4b-b009-abf4c12b03ab` started from
+`1f07caa3`. The b176663d archive (SHA-256
+`043391ae4b0310bad6cb4dc9829763096942d9ba596def9c2dd0d3f564ed9b3e`)
+and all seven required members passed size and checksum checks. Extracting the
+archived device outputs also requires their hard-link targets in original/ and
+edit/. With those targets present, both previous RTX 5070 Ti readbacks matched
+each expected stream. The acceptance check here runs the linked applications
+from an empty directory, captures the actual provider spans, compares every
+byte on CPU and both devices, rebuilds a source edit and verifies rejection
+and restoration. The proposed selector uses the checked producer's first
+coordinate and the existing indexed artifact protocol.
+
+**Implementation and reproducible inputs.** The function body from
+`cd85f762e47c2aace6daa4c63b6500d66f865d06e159edc95e5068a634167164`
+is unchanged. The attribute now calls the same ordinary layout function as
+the selector and consumers. The resulting source is `22875006fed221ef5bb16f35a7e3768a0b4103c87e4d029c87ccb76fd1797d04`.
+The existing indexed selector and checked pair lowering handle the application
+with no compiler edits. The Vulkan file entry and resident ELF share the same
+fence and readback implementation. Both WebGPU entries use the same guarded
+upload, dispatch, completion and mapping loop. The guest calls the existing
+borrowed-device module provider. The host observes its span and module
+descriptor before using that module for the compute pipeline. The first
+split of the Vulkan entry lost its explicit import for `puts`. Compiling the
+entry diagnosed it and adding the declaring module fixed it.
+
+The [application check and public reproduction recipe](../scaffolding/examples/shader_compute/storage_pair/README.md#run-the-linked-particle-application)
+use the checked-in 5c166149 development kit with executable `8b51fcc1`.
+The [replay archive](../distributions/tower-storage-pair-b176663d-replay.tar.xz)
+contains just the seven verified members from b176663d. Its SHA-256 is
+`c7c19b0ce029cecf666e0cb2b043e4cc052bcc0aa4c745b89fbc9d14b64b9f79`.
+The [receipt](../scaffolding/examples/shader_compute/storage_pair/receipt.sha256)
+pins the input, both expected streams, and each structured module and manifest.
+The original file-driven device receipt is `85936fbcb1f6000e937eaa07bf1a7ae21e8a571a`,
+using the Draw shader at `1af01d1635a23edc1ee268f2c86a701e63ff51d9`.
+The linked replay uses only Tower repository sources, public toolchain
+resources, and the sealed streams. The two independent logical storage
+bindings retain the ordinary layout.
+
+**Device evidence.** The application ran in an empty directory on physical
+GeForce RTX 4070 Ti, NVIDIA 595.99.02, PCI 10de:2782. Vulkan submitted and
+signaled its fence with host-coherent staging and zero validation warnings
+or errors. Chromium 159.0.8154.6 selected the same hardware via its Vulkan
+backend, reported `isFallbackAdapter=false`, compiled without messages and
+completed queue, map and full readback. For each of stock, edited and restored
+all 196 native CPU, fenced GPU and mapped WebGPU cases matched every byte
+(2,930,592 per stream). This includes both guarded storage ranges and the
+untouched words of the destination record. The retained RTX 5070 Ti
+file-driven streams independently matched these same expected outputs.
+
+| Observed span or output | Stock and restored SHA-256 | Dispatch X = 1025 SHA-256 |
+| --- | --- | --- |
+| 3,864 bytes at vkCreateShaderModule | `17660dec5a802bd9790c9dd4696383a5fa5659a35cda099a2be1d343c109e6bd` | `edcdceda0f3a78105a3897c36c1dc69c2b8f24d6d2d2fe16399f759f90fe957a` |
+| 3,031 bytes at webgpu_device_shader_module | `a37abdc9ffbb2788f0e51708d6f9219f0b319b979083b3fcc1f298fbb34cdc38` | `9716254fa82d194c1d5cbb63bf65295f34f15b9468b4856ff894fd31b32e00f9` |
+| Complete CPU, Vulkan and WebGPU streams | `06cc9acd13b991318d525d66e34d96497f4c6ed72c2f4a58d1c23b5c2ed6777f` | `b9e86f8c663c4c7d00e604988b4e3079fa833ae131d3a5084b3a623acf04767b` |
+
+GDB captured the native Vulkan ABI pointer and codeSize at the ELF's PLT
+entry. Each capture equaled its executable's .tower.spirv section and passed
+spirv-val for Vulkan 1.1. Guest offset 4194304 matched the shader descriptor
+text and Wasm file offset 4895. The stock modules equaled the corresponding
+sealed input. A duplicate coordinate failed during GPU selection on both
+targets and preserved the last-good ELF, object, Wasm and three depfiles.
+Restoring the producer reproduced both initial executables byte for byte.
+Touching each of the app object, runtime object, selected runtime IR, loader,
+and atomic library independently caused one relink and then a clean make.
+The application object and Wasm stayed clean for those link-input checks.
+The original single-record file CLI smoke passed on both APIs for second
+binding 1 and 2. The package check reproduced the 24 module/manifest pins and
+all of its negative diagnostics. A clean public-bootstrap build from
+`1f07caa3` (`bash playground/scripts/build_linux_x64.sh NEW_DIR`, LLVM
+19.1.7, four outer lanes) produced compiler `0d8c3914` and reproduced both
+linked images and all six device checks.
+
+**Costs on host 12.** Idle Ryzen 5 5600X, 6 cores / 12 threads, 99–100%
+idle and 0% GPU before sampling. The shared timing locks covered the whole
+series, affinity CPUs 0–5, one process at a time, warm inputs, one warm-up
+and three measured fresh processes per arm with alternating order. Each
+native and browser run checked the full output against the same oracle.
+Numbers below are median wall seconds / user + system CPU seconds / peak
+child RSS KiB. They include process startup, validation and output I/O.
+The linked native verification also writes the direct CPU result. The
+linked browser verification also instantiates Wasm and records its WGSL span.
+
+| Application invocation | File-driven | Linked |
+| --- | --- | --- |
+| Native, 1 case | 0.180 / 0.179 / 120292 | 0.179 / 0.177 / 120760 |
+| Native, 196 | 0.212 / 0.207 / 136812 | 0.211 / 0.208 / 136952 |
+| Browser, 1 | 0.724 / 0.414 / 121500 | 0.720 / 0.425 / 122380 |
+| Browser, 196 | 1.112 / 0.790 / 203016 | 1.102 / 0.796 / 203228 |
+
+Compiling each linked entry from warm source with the same development pin
+produced identical bytes at jobs 1 and 4. Native object medians were
+0.828 / 0.827 / 152100 and 0.809 / 0.898 / 157636. Linked Wasm medians
+were 0.679 / 0.679 / 97156 and 0.705 / 0.728 / 103300. These are small
+application and browser-process measurements. GPU-only execution time,
+allocator totals and scheduling contention were unmeasured.
+
+**Instrumentation.** LLVM 19 bounds-checking and Tower's address sanitizer
+pass on the Linux application and hosted runtime each completed stock
+readback, CPU comparison and device validation. The ASan run enabled leak
+detection. The thread-instrumented executable links the native Vulkan
+loader, Linux runtime allocator and libtsan. Five launches failed in TSan
+startup with unexpected mappings, one exited 139 without a diagnostic,
+and a further launch stopped in TSan's allocator interceptor on an NVIDIA
+driver thread. GDB located the calloc caller in libnvidia-eglcore.so.595.99.02.
+Physical-device TSan coverage remains open. The browser check covers the
+ordinary production provider and device validation. It has no sanitizer
+instrumentation of Chromium or the proprietary driver.

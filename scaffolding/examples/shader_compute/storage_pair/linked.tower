@@ -1,0 +1,14 @@
+import tower;
+import record as kernel;
+import library.graphics.indexed_word_artifact;
+import library.graphics.word_grid;
+
+extern fn particle_bytes(size: usize*): u8*;
+
+fn control_storage(): IndexedWordStorage {
+    var layout = kernel.particle_layout();
+    return {group: layout.first_group, binding: layout.first_binding};
+}
+
+[indexed_word_artifact(control_storage(), particle_bytes)]
+fn selected_particle(): decltype(kernel.finalize_particle_commands) { return kernel.finalize_particle_commands; }

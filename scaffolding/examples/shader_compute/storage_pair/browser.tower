@@ -1,0 +1,16 @@
+import tower;
+import linked;
+import record;
+import library.graphics.gpu;
+import selected_provider as provider;
+
+export fn create_module(device: provider.BrowserDevice*): GpuShader* {
+    var size: usize = 0;
+    var data = particle_bytes(&size);
+    return provider.browser_device_module(device, {data: data, size: size});
+}
+
+export fn control_group(): u32 { return particle_layout().first_group; }
+export fn control_binding(): u32 { return particle_layout().first_binding; }
+export fn command_group(): u32 { return particle_layout().second_group; }
+export fn command_binding(): u32 { return particle_layout().second_binding; }

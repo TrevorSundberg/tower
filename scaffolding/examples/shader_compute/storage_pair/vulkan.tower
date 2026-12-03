@@ -1,133 +1,19 @@
 import tower;
-import library.graphics.vulkan.counted_abi;
-import library.graphics.vulkan.readback_abi;
-import library.graphics.vulkan.readback_clear;
+import vulkan_replay;
 import library.graphics.vulkan.readback_device;
-import library.graphics.vulkan.readback_mapping;
-import library.graphics.vulkan.readback_completion;
-import library.graphics.vulkan.counted_capture;
-import library.graphics.vulkan.counted_pipeline;
-import library.graphics.vulkan.counted_record;
-import library.graphics.vulkan.counted_device;
-import library.graphics.vulkan.validation_instance;
-import library.graphics.vulkan.primary_command;
-import library.graphics.vulkan.command_begin;
-import library.graphics.vulkan.command_end;
-import library.graphics.vulkan.bound_buffer;
-import library.graphics.vulkan.shader_module;
+import library.graphics.compute_parameters;
 import library.bytes;
 import host.driver_files;
-
-var Guard: usize = 32;
-var Control: usize = 2800 * sizeof(u32);
-var Commands: usize = 906 * sizeof(u32);
-var Row: usize = Control + Commands + 4 * Guard;
-var ShaderRead: u32 = 32;
-struct Replay { code: ByteBuffer; input: ByteBuffer; output: u8*; binding: u32; }
-
-fn pipeline(device: VkDeviceHandle*, code: ByteBuffer*, sets: VkDescriptorSetLayoutHandle**, p: CountedPipelines*): bool {
-    var layout: VkPipelineLayoutCreateInfo = {sType: VkPipelineLayoutTag, setLayoutCount: 2, pSetLayouts: sets, ..default};
-    if !vk_ok("pipeline layout", vkCreatePipelineLayout(device, &layout, null, &p.layout)) { return false; }
-    var module: VkShaderModuleHandle* = null;
-    var made = vk_create_shader_module(device, bits(u32*, code.data), code.length / sizeof(u32), &module);
-    if !made.called { return vk_failure("invalid shader module creation arguments"); }
-    if !vk_ok("shader module", made.result) { return false; }
-    defer vkDestroyShaderModule(device, module, null);
-    var info: VkComputePipelineCreateInfo = {sType: VkComputePipelineTag, layout: p.layout,
-        stage: {sType: VkShaderStageTag, stage: VkComputeShader, module: module, pName: "main", ..default}, ..default};
-    return vk_ok("pipeline", vkCreateComputePipelines(device, null, 1, &info, null, &p.compute));
-}
-
-fn collect(r: Replay*, mapped: u8*): bool {
-    return driver_write_file(r.output, mapped, r.input.length);
-}
-
-fn replay(instance: VkInstanceHandle*, r: Replay*): bool {
-    var physical: VkPhysicalDeviceHandle*;
-    var props: VkPhysicalDeviceProperties;
-    if !readback_select_physical(instance, 0, &props, &physical) { return false; }
-    var base = props.limits.minStorageBufferOffsetAlignment;
-    if base < convert(u64, Guard) { base = convert(u64, Guard); }
-    var ctx: ReadbackDevice = default;
-    if !readback_create_device(physical, VkComputeQueue, "no compute queue", null, &ctx) { return false; }
-    var device = ctx.device;
-    defer vkDestroyDevice(device, null);
-    var layouts: VkDescriptorSetLayoutHandle*[2] = default;
-    var pools: VkDescriptorPoolHandle*[2] = default;
-    var sets: VkDescriptorSetHandle*[2];
-    var buffers: BoundBuffer[2] = default;
-    var sizes: usize[2] = {Control, Commands};
-    var offsets: usize[2] = {0, Control + 2 * Guard};
-    var bindings: u32[2] = {1, r.binding};
-    defer {
-        for (var j: usize = 0; j < sizeof(decltype(sizes)) / sizeof(usize); j++) {
-            vkDestroyDescriptorPool(device, pools[j], null);
-            vk_release_bound_buffer(device, &buffers[j]);
-            vkDestroyDescriptorSetLayout(device, layouts[j], null);
-        }
-    }
-    for (var j: usize = 0; j < sizeof(decltype(sizes)) / sizeof(usize); j++) {
-        var desc: VkDescriptorSetLayoutBinding = {binding: bindings[j], descriptorType: VkDescriptorStorageBuffer,
-            descriptorCount: 1, stageFlags: VkComputeShader, ..default};
-        var info: VkDescriptorSetLayoutCreateInfo = {sType: VkSetLayoutTag, bindingCount: 1, pBindings: &desc, ..default};
-        if !vk_ok("descriptor layout", vkCreateDescriptorSetLayout(device, &info, null, &layouts[j])) { return false; }
-        if !vk_create_bound_buffer(&ctx, &buffers[j], base + convert(u64, sizes[j] + Guard),
-            VkStorageBufferUsage | VkTransferDstUsage | VkTransferSrcUsage, 0, {create: "buffer", bind: "bind"}) { return false; }
-        if !counted_buffer_set(device, layouts[j], VkDescriptorStorageBuffer, bindings[j], buffers[j].handle,
-            base, convert(u64, sizes[j]), &pools[j], &sets[j]) { return false; }
-    }
-    var p: CountedPipelines = default;
-    defer counted_destroy_pipelines(device, &p);
-    if !pipeline(device, &r.code, &layouts[0], &p) { return false; }
-    var snapshots: BoundBuffer = default;
-    if !vk_create_bound_buffer(&ctx, &snapshots, convert(u64, r.input.length), VkTransferDstUsage, VkHostVisible,
-        {create: "readback", bind: "bind readback"}) { return false; }
-    defer vk_release_bound_buffer(device, &snapshots);
-    var owner: PrimaryCommand = default;
-    if !vk_acquire_primary(device, ctx.family, VkCountedResetCommandBuffer, {create: "pool", allocate: "command"}, &owner) { return false; }
-    defer vk_release_primary(&owner);
-    var cmd = owner.command;
-    if !vk_ok("begin", tower_vk_command_begin_v1(cmd)) { return false; }
-    vkCmdBindPipeline(cmd, VkComputeBindPoint, p.compute);
-    vkCmdBindDescriptorSets(cmd, VkComputeBindPoint, p.layout, 0, 2, &sets[0], 0, null);
-    for (var start: usize = 0; start < r.input.length; start += Row) {
-        for (var j: usize = 0; j < sizeof(decltype(sizes)) / sizeof(usize); j++) {
-            var buffer = buffers[j].handle;
-            vkCmdUpdateBuffer(cmd, buffer, base - convert(u64, Guard), convert(u64, sizes[j] + 2 * Guard),
-                bits(void*, r.input.data + start + offsets[j]));
-            counted_buffer_barrier(cmd, buffer, VkStageTransfer, VkStageCompute, VkTransferWrite, ShaderRead | VkShaderWrite);
-        }
-        vkCmdDispatch(cmd, 1, 1, 1);
-        for (var j: usize = 0; j < sizeof(decltype(sizes)) / sizeof(usize); j++) {
-            var buffer = buffers[j].handle;
-            counted_buffer_barrier(cmd, buffer, VkStageCompute | VkStageTransfer, VkStageTransfer, VkShaderWrite | VkTransferWrite, VkTransferRead);
-            var region: VkBufferCopy = {srcOffset: base - convert(u64, Guard), dstOffset: convert(u64, start + offsets[j]),
-                size: convert(u64, sizes[j] + 2 * Guard)};
-            vkCmdCopyBuffer(cmd, buffer, snapshots.handle, 1, &region);
-            counted_buffer_barrier(cmd, buffer, VkStageTransfer | VkStageCompute, VkStageTransfer, VkTransferRead | ShaderRead | VkShaderWrite, VkTransferWrite);
-        }
-    }
-    counted_buffer_barrier(cmd, snapshots.handle, VkStageTransfer, VkStageHost, VkTransferWrite, VkHostRead);
-    var submit: VkSubmitInfo;
-    if !vk_ok("end", tower_vk_command_end_for_submit_v1(&submit, &cmd, null, null, null)) { return false; }
-    var fence: VkFenceHandle*;
-    if !vk_create_unsignaled_fence(device, "fence", &fence) { return false; }
-    defer vkDestroyFence(device, fence, null);
-    if !vk_complete_submission(device, ctx.queue, fence, vkQueueSubmit(ctx.queue, 1, &submit, fence),
-        {submit: "submit", submitted: "submitted", wait: "wait", signaled: "fence signaled"}) { return false; }
-    return vk_read_mapped(device, snapshots.memory, snapshots.flags, {map: "map", invalidate: "invalidate", report_visibility: true}, r, collect);
-}
 
 export fn main(argc: i32, argv: u8**): i32 {
     if argc != 5 { puts("usage: vulkan module.spv inputs.bin output.bin second-binding(1|2)"); return 2; }
     if (argv[4][0] != *"1" && argv[4][0] != *"2") || argv[4][1] != 0 { return 2; }
-    var r: Replay = {output: argv[3], binding: convert(u32, argv[4][0] - *"0"), ..default};
-    defer bytes_dispose(&r.code);
-    defer bytes_dispose(&r.input);
-    if !driver_read_file(argv[1], &r.code) || r.code.length == 0 || r.code.length % sizeof(u32) != 0
-        || !driver_read_file(argv[2], &r.input) || r.input.length == 0 || r.input.length % Row != 0 { return 1; }
-    var messages: u32 = 0;
-    var ok = with_validation_instance("Storage pair", false, &messages, readback_validation_labels(), &r, replay);
-    readback_number("validation_warnings_errors", messages);
-    return ok && messages == 0 ? 0 : 1;
+    var code: ByteBuffer = default;
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&code);
+    defer bytes_dispose(&input);
+    if !driver_read_file(argv[1], &code) || !driver_read_file(argv[2], &input) { return 1; }
+    var layout: WordStoragePair = {first_group: 0, first_binding: 1, second_group: 1,
+        second_binding: convert(u32, argv[4][0] - *"0")};
+    return run_pair({data: code.data, size: code.length}, layout, input, argv[3]) ? 0 : 1;
 }

@@ -17,7 +17,11 @@ struct CommandBuffer {
     dispatch: Dispatch[3];
 }
 
-[init(WordStoragePair){first_group: 0, first_binding: 1, second_group: 1, second_binding: 2}]
+fn particle_layout(): WordStoragePair {
+    return {first_group: 0, first_binding: 1, second_group: 1, second_binding: 2};
+}
+
+[particle_layout()]
 export fn finalize_particle_commands(control: u32*, commands: CommandBuffer*): void {
     var pass: u32 = 0;
     while pass < 3 {

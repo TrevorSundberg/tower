@@ -1,0 +1,24 @@
+import tower;
+import record;
+import linked;
+import vulkan_replay;
+import library.graphics.vulkan.readback_device;
+import library.graphics.shader_code;
+import library.bytes;
+import host.driver_files;
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 4 { puts("usage: particle input.bin vulkan-output cpu-output"); return 2; }
+    if sizeof(CommandBuffer) != Commands { puts("command record size mismatch"); return 1; }
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    if !driver_read_file(argv[1], &input) { return 1; }
+    var code: VulkanSpirvCode = default;
+    code.data = particle_bytes(&code.size);
+    if !run_pair(code, particle_layout(), input, argv[2]) { return 1; }
+    for (var start: usize = 0; start < input.length; start += Row) {
+        var control = input.data + start + Guard;
+        finalize_particle_commands(bits(u32*, control), bits(CommandBuffer*, control + Control + 2 * Guard));
+    }
+    return driver_write_file(argv[3], input.data, input.length) ? 0 : 1;
+}

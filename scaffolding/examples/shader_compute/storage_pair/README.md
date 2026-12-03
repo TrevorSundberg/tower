@@ -114,3 +114,65 @@ bash playground/scripts/build_linux_x64.sh "$out/compiler"
 export TC="$out/compiler/towerc" SDK=${VULKAN_SDK:-/usr}
 bash scaffolding/examples/shader_compute/storage_pair/check.sh --packages "$out/packages"
 ```
+
+## Run the linked particle application
+
+Both builds select the imported `finalize_particle_commands` at compile time. The
+indexed selector takes the control coordinate from `particle_layout()`, the
+same value used by the producer's `WordStoragePair` attribute and the host
+bindings. Parameter order is control at g0/b1 and commands at g1/b2. Vulkan
+takes the immutable SPIR-V span from the ELF. WebGPU creates a shader module
+on the caller's device from the linked Wasm span. The native application also
+calls the imported function directly on the original input after GPU readback.
+[Producer](record.tower) · [Selector](linked.tower) · [Linux](native.tower) · [WebGPU](browser.tower)
+
+The two storage ranges have 11,200 and 3,624 logical bytes. Each has a 32-byte
+prefix and suffix. One dispatch per case uses one invocation. Both resources
+and their pipeline live through submission. Vulkan waits for its fence and
+maps the snapshot with the selected memory visibility policy. WebGPU awaits
+queue completion and maps the readback buffer. Each comparison covers all
+14,952 bytes per case, including inactive records and padding.
+
+From the repository root on Linux x64, use Clang/LLVM 19, GNU Make and ld,
+binutils, GDB, SPIRV-Tools, the Vulkan loader and validation layer, and the
+Playground's installed Playwright and WebGPU-capable Chromium. Set `SDK` to
+the SPIRV-Tools prefix and `CHROMIUM` to the browser executable if needed.
+The replay archive contains the seven checksummed b176663d inputs. The
+development compiler and the streams are available from this Tower checkout.
+
+```bash
+set -euo pipefail
+out=$(mktemp -d)
+d=$PWD/scaffolding/examples/shader_compute/storage_pair
+kit=distributions/tower-array-mip-webgpu-5c166149-linux-x64.tar.gz
+cases=distributions/tower-storage-pair-b176663d-replay.tar.xz
+echo "3e052d052ad7939990500dd2fd3d1ff8ce5451c089afc304fa1b167700029ca7  $kit" | sha256sum -c
+echo "c7c19b0ce029cecf666e0cb2b043e4cc052bcc0aa4c745b89fbc9d14b64b9f79  $cases" | sha256sum -c
+tar xzf "$kit" -C "$out"
+(cd "$out/linux-x64" && sha256sum --quiet -c SHA256SUMS)
+mkdir "$out/replay"
+tar xJf "$cases" -C "$out/replay"
+export TOWERC="$out/linux-x64/towerc" SDK=${SDK:-/usr}
+bash "$d/check_linked.sh" "$out/replay" "$out/results"
+```
+
+For a single application build and run with those inputs, use the same shell.
+
+```bash
+mkdir "$out/build" "$out/work"
+make -C "$out/build" -f "$d/Makefile"
+(cd "$out/work" && "$out/build/particle" "$out/replay/original/input.bin" "$out/vulkan.bin" "$out/cpu.bin")
+cmp "$out/vulkan.bin" "$out/replay/original/expected.bin"
+cmp "$out/cpu.bin" "$out/vulkan.bin"
+(cd "$out/work" && node "$d/webgpu.mjs" "$out/build/particle.wasm" "$out/replay/original/input.bin" \
+    "$out/replay/original/expected.bin" "$out/webgpu.bin")
+```
+
+On host 12, the stock and restored CPU, Vulkan and WebGPU results all matched
+`06cc9acd13b991318d525d66e34d96497f4c6ed72c2f4a58d1c23b5c2ed6777f`.
+Editing dispatch X to 1025 produced
+`b9e86f8c663c4c7d00e604988b4e3079fa833ae131d3a5084b3a623acf04767b` on all
+three paths. A descriptor collision failed both builds and preserved the
+accepted artifacts. The check saves the provider bytes, target images,
+depfiles, device logs and mapped streams outside the empty working directory.
+The earlier file-driven Vulkan and WGSL command lines are documented above.
