@@ -1,0 +1,13 @@
+  Determining projects to restore...
+  Restored /home/trevor/tower-intgine-e01f1ef7.peZgv1sS/old-src/scaffolding/benchmarks/intgine/standalone/Standalone.csproj (in 63 ms).
+  Standalone -> /home/trevor/tower-intgine-e01f1ef7.peZgv1sS/old/build/bin/Standalone/release/Standalone.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:01.86
+ref.math: OK
+1.out: OK
+17.out: OK
+1025.out: OK

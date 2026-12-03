@@ -1,0 +1,3 @@
+372549674be637874fc5d2163d267fab09e414caa2f309ca1d43518f37f8a4de  dotnet
+6f84e92ccf95a913241d85f0a870b7afc0e26eaa57f42a028e48905e96c29084  shared/Microsoft.NETCore.App/8.0.15/libcoreclr.so
+ce730fcb29e3a2e38eff5d077d33e0b76de3a4266b88f0f035c6c7d5e347adde  shared/Microsoft.NETCore.App/8.0.15/libclrjit.so

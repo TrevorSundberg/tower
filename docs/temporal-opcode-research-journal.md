@@ -210818,3 +210818,17 @@ insertion and deletion at the EOF branch. The reported history bound was
 approached by eight bodies for one tick and neither backend could record
 a 17-body tick. The independent ring remains unqualified. See the
 [reproduction and captured evidence](../scaffolding/benchmarks/intgine/standalone/evidence/48cd94a1_windows_temporal/README.md).
+
+## Standalone exact spring factors on Windows WSL2
+
+Assignment e01f1ef7-2c90-4f6a-85db-799f919a6ca3 rebuilt the pinned
+abdf7d74 and e01f1ef7 standalone fixtures with .NET 8.0.408 and LLVM 19.
+Both full suites passed. Each timed workload also matched input and
+per-tick raw state streams across both managed builds and Tower. At
+16,385 bodies by 128 ticks with tiering disabled, the managed median
+fell from 95.075 to 29.027 ms and reproduced at 95.959 to 29.497 ms.
+The native artifacts matched byte for byte. Native timing shifted between
+batches, which limits small performance comparisons. Separate default-tier
+probes showed dynamic PGO Tier1-OSR in both managed loops. The change
+adds evidence only and leaves compiler and fixture behavior unchanged.
+See the [commands, CSVs and hashes](../scaffolding/benchmarks/intgine/standalone/evidence/e01f1ef7_wsl/README.md).

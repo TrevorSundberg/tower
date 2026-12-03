@@ -1,0 +1,84 @@
+Old FullOpts multiply calls:
+       call     [IntgineComparison.Standalone.Fixed64:op_Multiply(IntgineComparison.Standalone.Fixed64,IntgineComparison.Standalone.Fixed64):IntgineComparison.Standalone.Fixed64]
+       call     [IntgineComparison.Standalone.Fixed64:op_Multiply(IntgineComparison.Standalone.Fixed64,IntgineComparison.Standalone.Fixed64):IntgineComparison.Standalone.Fixed64]
+       call     [IntgineComparison.Standalone.Fixed64:op_Multiply(IntgineComparison.Standalone.Fixed64,IntgineComparison.Standalone.Fixed64):IntgineComparison.Standalone.Fixed64]
+       call     [IntgineComparison.Standalone.Fixed64:op_Multiply(IntgineComparison.Standalone.Fixed64,IntgineComparison.Standalone.Fixed64):IntgineComparison.Standalone.Fixed64]
+       call     [IntgineComparison.Standalone.Fixed64:op_Multiply(IntgineComparison.Standalone.Fixed64,IntgineComparison.Standalone.Fixed64):IntgineComparison.Standalone.Fixed64]
+       call     [IntgineComparison.Standalone.Fixed64:op_Multiply(IntgineComparison.Standalone.Fixed64,IntgineComparison.Standalone.Fixed64):IntgineComparison.Standalone.Fixed64]
+
+Revised FullOpts sign correction and shift excerpt:
+       sar      rax, 63
+       and      rax, 7
+       add      rax, rdi
+       sar      rax, 3
+       mov      rdi, qword ptr [rbp-0x38]
+       mov      rcx, rdi
+       sar      rcx, 63
+       and      rcx, 7
+       add      rcx, rdi
+       sar      rcx, 3
+       mov      rdi, qword ptr [rbp-0x30]
+       mov      rdx, rdi
+
+G_M000_IG14:                ;; offset=0x0235
+       sar      rdx, 63
+       and      rdx, 7
+       add      rdx, rdi
+       sar      rdx, 3
+       lea      rdi, bword ptr [r12+0x18]
+       mov      rsi, qword ptr [rdi]
+       mov      r8, rsi
+       sar      r8, 63
+       and      r8, 15
+       add      r8, rsi
+       sar      r8, 4
+       mov      r9, qword ptr [rdi+0x08]
+       mov      rsi, r9
+       mov      r10, rsi
+       sar      r10, 63
+       and      r10, 15
+       add      r10, rsi
+       sar      r10, 4
+       mov      r11, qword ptr [rdi+0x10]
+       mov      rsi, r11
+       mov      rdi, rsi
+       sar      rdi, 63
+       and      rdi, 15
+       add      rdi, rsi
+       sar      rdi, 4
+       mov      rsi, qword ptr [r12+0x18]
+       mov      qword ptr [rbp-0x98], rsi
+       mov      qword ptr [rbp-0xA0], r9
+       mov      qword ptr [rbp-0xA8], r11
+       mov      qword ptr [rsp], rax
+       mov      qword ptr [rsp+0x08], rcx
+       mov      qword ptr [rsp+0x10], rdx
+       mov      qword ptr [rsp+0x18], r8
+       mov      qword ptr [rsp+0x20], r10
+       mov      qword ptr [rsp+0x28], rdi
+
+Default tier probes:
+old
+; Assembly listing for method IntgineComparison.Standalone.Scene:Advance(int,byte,byte):this (Instrumented Tier0)
+; Assembly listing for method IntgineComparison.Standalone.Scene:Advance(int,byte,byte):this (Tier1-OSR)
+; optimized using Dynamic PGO
+; with Dynamic PGO: edge weights are invalid, and fgCalledCount is 94.02
+; Assembly listing for method IntgineComparison.Standalone.NativeScene:Advance(int,byte,byte):this (Tier0)
+; Assembly listing for method IntgineComparison.Standalone.Scene:Advance(int,byte,byte):this (Instrumented Tier0)
+; Assembly listing for method IntgineComparison.Standalone.Scene:Advance(int,byte,byte):this (Tier1-OSR)
+; optimized using Dynamic PGO
+; with Dynamic PGO: edge weights are valid, and fgCalledCount is 10566.81
+; Assembly listing for method IntgineComparison.Standalone.Scene:Advance(int,byte,byte):this (Tier1)
+; Assembly listing for method IntgineComparison.Standalone.NativeScene:Advance(int,byte,byte):this (Instrumented Tier0)
+; Assembly listing for method IntgineComparison.Standalone.NativeScene:Advance(int,byte,byte):this (Tier1)
+new
+; Assembly listing for method IntgineComparison.Standalone.Scene:Advance(int,byte,byte):this (Instrumented Tier0)
+; Assembly listing for method IntgineComparison.Standalone.Scene:Advance(int,byte,byte):this (Tier1-OSR)
+; optimized using Dynamic PGO
+; with Dynamic PGO: edge weights are invalid, and fgCalledCount is 94.02
+; Assembly listing for method IntgineComparison.Standalone.NativeScene:Advance(int,byte,byte):this (Tier0)
+; Assembly listing for method IntgineComparison.Standalone.Scene:Advance(int,byte,byte):this (Instrumented Tier0)
+; Assembly listing for method IntgineComparison.Standalone.Scene:Advance(int,byte,byte):this (Tier1-OSR)
+; optimized using Dynamic PGO
+; with Dynamic PGO: edge weights are valid, and fgCalledCount is 34725.77
+; Assembly listing for method IntgineComparison.Standalone.NativeScene:Advance(int,byte,byte):this (Instrumented Tier0)
