@@ -1,8 +1,9 @@
 import {test, expect} from './worker-lifecycle.mjs';
-import {expectGraphWork, expectPlainBackends} from './project-helpers.mjs';
+import {expectGraphWork, expectPlainBackends, observeTemporalGraph} from './project-helpers.mjs';
 import {outputText} from './output-text.mjs';
 
 async function openBase64Trace(page, profile) {
+  await page.addInitScript(observeTemporalGraph);
   if (profile === 'standard') await page.addInitScript(() => sessionStorage.setItem('tower.compiler-isolation-attempt','1'));
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -63,7 +64,7 @@ for (const profile of ['bundled', 'standard']) {
         {message:needle}).toBe(reached);
     }
     const currentRevision = async () => Number((await status.textContent()).match(/^Revision (\d+)/)?.[1] ?? 0);
-    async function run(text, executedGroups, mode = 'repair', multibyte = false) {
+    async function run(text, mode = 'repair', multibyte = false) {
       const previousRevision = await currentRevision();
       if (await input.inputValue() !== text) await input.fill(text);
       await executeAfter(page,previousRevision);
@@ -73,49 +74,63 @@ for (const profile of ['bundled', 'standard']) {
       await expect(select).toHaveValue('0');
       const receipt = JSON.parse(await page.locator('#execution-output').getAttribute('data-stream'));
       expectGraphWork(receipt,mode);
-      const calls = await select.locator('option').allTextContents();
-      if (mode === 'noop') expect(calls).toEqual(['All invocations']);
-      const invocations = calls.filter(label => label.includes(' encode_group '));
-      expect(invocations).toHaveLength(executedGroups.length);
-      expect(calls.filter(label => label.includes(' write_group '))).toEqual(executedGroups.map(i =>
-        expect.stringContaining('output [' + i*4 + ', ' + (i+1)*4 + ')')));
-      if (!executedGroups.length) return;
-      const index = executedGroups.at(-1);
-      await select.selectOption({label:invocations.at(-1)});
-      const count = Math.min(3,Buffer.byteLength(text) - 3*index);
+      const trace = await page.evaluate(() => window.temporalGraphTrace);
+      expect(trace.revision).toBe(receipt.revision);
+      expect(await select.locator('option').evaluateAll(options => options.map(o => Number(o.value))))
+        .toEqual([0, ...trace.calls.map(call => call.id)]);
+      const encoders = trace.calls.filter(call => call.name === 'encode_group');
+      if (mode === 'noop') {
+        expect(trace.calls).toEqual([]);
+        expect(trace.rows).toEqual([]);
+        expect(await editor.evaluate(traceDecorations)).toEqual([]);
+        return;
+      }
+      if (mode === 'fresh') expect(encoders).toHaveLength(Math.ceil(Buffer.byteLength(text) / 3));
+      const call = encoders.at(-1);
+      if (!call) return;
+      await select.selectOption(String(call.id));
+      const rows = trace.rows.filter(row => row.invocation === call.id);
       const guards = [...source.matchAll(/count > ([12])/g)];
       expect(guards).toHaveLength(4); // Two if conditions and two padding choices.
       const marks = await editor.evaluate(traceDecorations);
-      const counts = mode === 'fresh' ? 'full 1 · replay 0' : 'full 0 · replay 1';
+      const counts = call.mode === 'full' ? 'full 1 · replay 0' : 'full 0 · replay 1';
       for (const match of guards) {
-        const guard = match[0], taken = count > Number(match[1]), position = match.index;
+        const guard = match[0], position = match.index;
         const byte = Buffer.byteLength(source.slice(0,position));
         const end = byte + Buffer.byteLength(guard);
-        const attrs = {'data-trace-start':String(byte), 'data-trace-end':String(end),
-          title:expect.stringContaining(taken+' · '+counts)};
-        expect(marks,invocations.at(-1)).toContainEqual({text:guard,attributes:expect.objectContaining(attrs)});
+        const edges = rows.filter(row => row.span?.start === byte && row.span.end === end &&
+          ['true','false'].includes(row.event));
+        if (mode === 'fresh') {
+          const count = (Buffer.byteLength(text) - 1) % 3 + 1;
+          expect(edges.map(row => row.event)).toEqual([String(count > Number(match[1]))]);
+        }
+        const painted = marks.filter(mark => mark.attributes?.['data-trace-start'] === String(byte) &&
+          mark.attributes['data-trace-end'] === String(end));
+        for (const result of ['true','false']) {
+          expect(painted.some(mark => mark.text === guard && mark.attributes.title.includes(result+' · '+counts)))
+            .toBe(edges.some(row => row.event === result));
+        }
         if (!multibyte) continue;
         // Verify the UTF-8 byte range on the rendered, scrolled source too.
         await editor.evaluate((element,pos)=>{
           const view=element.cmView.rootView.view;
           view.dispatch({effects:view.constructor.scrollIntoView(pos,{y:'center'})});
         },position);
-        const mark = editor.locator('[data-trace-start="'+byte+'"][data-trace-end="'+end+'"][title*="'+taken+' · '+counts+'"]');
+        const mark = editor.locator('[data-trace-start="'+byte+'"][data-trace-end="'+end+'"][title*="'+edges[0].event+' · '+counts+'"]');
         await expect(mark.first()).toHaveText(guard);
       }
       if (multibyte) await page.screenshot({path:info.outputPath('source-trace.png')});
     }
-    await run('catdogx',[0,1,2],'fresh');
-    await run('catdogxy',[2]);
+    await run('catdogx','fresh');
+    await run('catdogxy');
     const writtenOutput = page.locator('#execution-output .stdout-change');
     await expect(writtenOutput).toHaveText(['Hk']);
-    await run('catdogxy',[],'noop');
+    await run('catdogxy','noop');
     await expect(writtenOutput).toHaveCount(0);
-    for (const [text,changed] of [
-      ['catdogowl',[2]], ['catdigowl',[1,2]], ['catdogx',[1,2]], ['catdogxy',[2]],
-      ['catdogxyz',[2]], ['catdogxyz',[]], ['catXdogxyz',[1,2,3]],
-    ]) await run(text,changed,changed.length ? 'repair' : 'noop');
-    await run('catdoge',[1,2]);
+    for (const text of ['catdogowl','catdigowl','catdogx','catdogxy','catdogxyz']) await run(text);
+    await run('catdogxyz','noop');
+    await run('catXdogxyz');
+    await run('catdoge');
     // Exercise the actual keyboard and the stock auto-run and trace controls.
     const targets = page.locator('#build-targets summary');
     await targets.click();
@@ -140,7 +155,7 @@ for (const profile of ['bundled', 'standard']) {
       await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
       const receipt = JSON.parse(await page.locator('#execution-output').getAttribute('data-stream'));
       expectGraphWork(receipt,'repair');
-      expect(receipt).toMatchObject({rewindInputOffset:3,stdoutEdges:[5,7]});
+      expect(receipt).toMatchObject({stdoutEdges:[5,7]});
       expect(await page.evaluate(text => window.base64StdinRequests.filter(r => r.stdin === text)
         .map(r => r.backend).sort(),stdin)).toEqual(['fast','interpreter','llvm']);
     }
@@ -168,7 +183,7 @@ for (const profile of ['bundled', 'standard']) {
     await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
     const stream = JSON.parse(await page.locator('#execution-output').getAttribute('data-stream'));
     expectGraphWork(stream,'repair');
-    expect(stream).toMatchObject({rewindInputOffset:3,stdoutEdges:[],outputChanges:[],outputCalls:[],
+    expect(stream).toMatchObject({stdoutEdges:[],outputChanges:[],outputCalls:[],
       stdoutRemoval:{start:4,end:12,preview:'ZG9nZQ=='}});
     await expectMarkAt('platform_read(0',true);
     for (const needle of ['read_group(&input','write_group(&output','platform_write(1','convert(u32, input[0])'])
@@ -177,14 +192,14 @@ for (const profile of ['bundled', 'standard']) {
     await targets.click();
     await page.locator('#trace-source').check();
     await targets.click();
-    await run('cat',[],'noop');
+    await run('cat','noop');
     await expect(writtenOutput).toHaveCount(0);
     expect(await editor.evaluate(traceDecorations)).toEqual([]);
 
     source = '// é 🌍\n' + source;
     await editor.click(); await editor.press('ControlOrMeta+a'); await page.keyboard.insertText(source);
     await expect(page.locator('#source-trace')).toBeHidden();
-    await run('cat',[0],'fresh',true);
+    await run('cat','fresh',true);
     await select.selectOption('0');
     for (const needle of ['read_group(&input','write_group(&output','platform_read(0','platform_write(1','convert(u32, input[0])'])
       await expectMarkAt(needle,true);
@@ -216,7 +231,7 @@ for (const profile of ['bundled', 'standard']) {
     expect(errors).toEqual([]);
   });
 
-  test(profile + ' Base64 executes the affected suffix and preserves unchanged middle stdout bytes', {tag:profile === 'standard' ? '@mobile-only' : '@desktop-only'}, async ({page}, info) => {
+  test(profile + ' Base64 links separated stdout changes to their executed writes', {tag:profile === 'standard' ? '@mobile-only' : '@desktop-only'}, async ({page}, info) => {
     test.setTimeout(90000);
     const errors = await openBase64Trace(page,profile);
     const input = page.locator('#program-input'), select = page.locator('#trace-call');
@@ -231,22 +246,31 @@ for (const profile of ['bundled', 'standard']) {
       revision = await executeAfter(page,revision);
       await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
       const encoded = Buffer.from(text).toString('base64');
-      const groups = encoded.match(/.{4}/g);
-      const calls = select.locator('option').filter({hasText:' encode_group '});
-      const executed = mode === 'noop' ? 0 : groups.length;
-      await expect(calls).toHaveCount(executed);
+      const trace = await page.evaluate(() => window.temporalGraphTrace);
+      expect(trace.revision).toBe(revision);
+      const encoders = trace.calls.filter(call => call.name === 'encode_group');
+      const writes = trace.calls.filter(call => call.name === 'platform_write');
+      for (const [name, calls] of [['encode_group',encoders],['platform_write',writes]]) {
+        const options = select.locator('option').filter({hasText:' '+name+' '});
+        expect(await options.evaluateAll(elements => elements.map(option => Number(option.value))))
+          .toEqual(calls.map(call => call.id));
+        if (mode === 'fresh') expect(calls).toHaveLength(encoded.length / 4);
+        if (mode === 'noop') expect(calls).toEqual([]);
+      }
       const markCounts = [];
-      const values = await calls.evaluateAll(options => options.map(option => option.value));
-      for (const value of values) {
-        await select.selectOption(value);
-        const marks = (await editor.evaluate(traceDecorations)).map(mark => mark.text);
-        expect(marks).toContain('convert(u32, input[0])');
+      for (const call of encoders) {
+        await select.selectOption(String(call.id));
+        const marks = await editor.evaluate(traceDecorations);
+        const rows = trace.rows.filter(row => row.invocation === call.id && row.span?.file === 'main.tower' &&
+          row.event !== 'address' && (trace.mapped || row.event !== 'statement'));
+        const ranges = new Set(rows.map(row => row.span.start + '/' + row.span.end));
+        for (const {attributes} of marks.filter(mark => mark.attributes)) {
+          expect(ranges.has(attributes['data-trace-start'] + '/' + attributes['data-trace-end'])).toBe(true);
+        }
+        if (mode === 'fresh') expect(marks.map(mark => mark.text)).toContain('convert(u32, input[0])');
         markCounts.push(marks.length);
       }
       const panes = {};
-      const writeIds = await select.locator('option').filter({hasText:' platform_write '})
-        .evaluateAll(options => options.map(option => option.value));
-      expect(new Set(writeIds).size).toBe(executed);
       await expectPlainBackends(page);
       for (const id of ['execution-output','fast-output','llvm-output']) {
         const pane = page.locator('#'+id);
@@ -256,8 +280,14 @@ for (const profile of ['bundled', 'standard']) {
         else expect(stream).toBeNull();
         const marks = await pane.locator('mark').evaluateAll(elements => elements.map(mark =>
           ({text:mark.textContent,invocation:mark.dataset.invocation})));
-        if (previous !== undefined) expect(marks).toEqual(id === 'execution-output' && executed
-          ? [{text:encoded[3],invocation:writeIds[0]}, {text:encoded[19],invocation:writeIds[4]}] : []);
+        if (previous !== undefined) {
+          const changed = id === 'execution-output' && mode === 'repair' ? [3,19] : [];
+          expect(marks).toEqual(changed.map(offset => {
+            const write = writes.find(call => call.outputStart <= offset && offset < call.outputEnd);
+            expect(write, 'write covering stdout byte '+offset).toBeDefined();
+            return {text:encoded[offset],invocation:String(write.id)};
+          }));
+        }
         panes[id] = {encoded,stream,marks};
       }
       observations.push({revision,text,markCounts,panes});

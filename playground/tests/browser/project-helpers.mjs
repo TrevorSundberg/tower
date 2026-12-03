@@ -2,6 +2,19 @@ import {expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {exportProject, importProject} from '../../src/project-archive.mjs';
 import {newProject} from '../../src/projects.mjs';
+
+export function observeTemporalGraph() {
+  window.Worker = class extends Worker {
+    constructor(...args) {
+      super(...args);
+      this.addEventListener('message', ({data}) => {
+        if (data.backend === 'interpreter' && data.stream?.mode === 'wholeProgramTemporal' &&
+            data.result?.status === 'done') window.temporalGraphTrace = data.trace;
+      });
+    }
+  };
+}
+
 // Whole-program history belongs to Graph. The other two backends execute the
 // same input independently and expose their ordinary output and artifacts.
 export function expectGraphWork(receipt, mode) {

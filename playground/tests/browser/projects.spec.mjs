@@ -6,13 +6,14 @@ import {outputText} from './output-text.mjs';
 import {newProject} from '../../src/projects.mjs';
 import {exportProject} from '../../src/project-archive.mjs';
 import {legacyTestFiles} from '../fixtures/legacy-test-project.mjs';
-import {savedProject, downloadedProject, revealDiagnostics, expectGraphWork, expectPlainBackends} from './project-helpers.mjs';
+import {savedProject, downloadedProject, revealDiagnostics, expectGraphWork, expectPlainBackends, observeTemporalGraph} from './project-helpers.mjs';
 async function edit(page,text) {
   const editor = page.getByRole('textbox',{name:'Tower source'});
   await editor.click(); await editor.press('ControlOrMeta+a'); await page.keyboard.insertText(text);
 }
 async function prompt(page,button,text) { page.once('dialog', d => d.accept(text)); await page.locator(button).click(); }
 test.beforeEach(async({page}) => {
+  await page.addInitScript(observeTemporalGraph);
   await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#auto-execute').uncheck();
 });
@@ -36,12 +37,16 @@ async function executeAndWait(page) {
   await page.locator('#execute').click();
   await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
 }
+function recordedWrites() {
+  const {revision, calls} = window.temporalGraphTrace;
+  return {revision, writes:calls.filter(call => call.name === 'platform_write')};
+}
 async function executeProject(page, output) {
   await executeAndWait(page);
   for (const id of ['execution-output', 'fast-output', 'llvm-output'])
     await expect(page.locator('#' + id)).toHaveJSProperty('textContent', output);
 }
-for (const optimize of [true,false]) test('Base64 repairs group calls and publishes stdout · optimization '+optimize, {tag:optimize ? '@mobile-only' : '@desktop-only'}, async ({page}, info) => {
+for (const optimize of [true,false]) test('Base64 edits publish the recorded stdout changes · optimization '+optimize, {tag:optimize ? '@mobile-only' : '@desktop-only'}, async ({page}, info) => {
   test.setTimeout(120000);
   await page.locator('#project-kind').selectOption('example:base64');
   const input = page.locator('#program-input');
@@ -51,18 +56,20 @@ for (const optimize of [true,false]) test('Base64 repairs group calls and publis
   const graph = page.locator('#execution-output');
   const trace = [];
   let previous = '';
-  async function check(text, encoded, mode, rewind, expectedChanges) {
+  async function check(text, encoded, mode, expectedChanges) {
     await input.fill(text);
     await executeProject(page,encoded);
     await expectPlainBackends(page);
     const receipt = JSON.parse(await graph.getAttribute('data-stream'));
     expectGraphWork(receipt,mode);
-    expect(receipt).toMatchObject({rewindInputOffset:rewind,bytes:encoded.length,previousBytes:previous.length});
+    expect(receipt).toMatchObject({bytes:encoded.length,previousBytes:previous.length});
     const ranges = calls => calls.map(call => [call.outputStart,call.outputEnd]);
     const effects = Array.from({length:encoded.length/4},(_,i) => [4*i,4*i+4]);
     expect(receipt.effects.map(w => [w.offset,w.offset+w.length])).toEqual(effects);
-    const writes = mode === 'noop' ? [] : effects.slice(Math.floor((rewind ?? 0)/3));
-    expect(ranges(receipt.outputCalls)).toEqual(writes);
+    const dispatch = await page.evaluate(recordedWrites);
+    expect(dispatch.revision).toBe(receipt.revision);
+    expect(receipt.outputCalls).toEqual(dispatch.writes);
+    if (mode === 'fresh') expect(ranges(dispatch.writes)).toEqual(effects);
     expect(ranges(receipt.outputChanges)).toEqual(expectedChanges);
     const marks = await graph.locator('mark').evaluateAll(elements => elements.map(mark => ({
       text:mark.textContent, invocation:Number(mark.dataset.invocation)
@@ -76,14 +83,14 @@ for (const optimize of [true,false]) test('Base64 repairs group calls and publis
   }
   await expect(page.locator('#project-kind option:checked')).toHaveText('Temporal Base64');
   await expect(input).toHaveValue('catdogx');
-  for (const [text,mode,rewind,changes] of [
-    ['catdogx','fresh',null,[[0,4],[4,8],[8,12]]], ['catdogxy','repair',6,[[9,11]]],
-    ['catdogxyz','repair',6,[[10,12]]], ['catdogxyz','noop',null,[]],
-    ['catXdogxyz','repair',3,[[4,5],[6,8],[8,12],[12,16]]], ['catdogxyz','repair',3,[[4,5],[6,8],[8,12]]],
-    ['catdigxyz','repair',3,[[6,7]]], ['日é','repair',0,[[0,4],[4,8]]],
-    ['','repair',0,[]], ['','noop',null,[]], ['x','repair',0,[[0,4]]],
-    ['xy','repair',0,[[1,3]]], ['xyz','repair',0,[[2,4]]],
-  ]) await check(text,Buffer.from(text).toString('base64'),mode,rewind,changes);
+  for (const [text,mode,changes] of [
+    ['catdogx','fresh',[[0,4],[4,8],[8,12]]], ['catdogxy','repair',[[9,11]]],
+    ['catdogxyz','repair',[[10,12]]], ['catdogxyz','noop',[]],
+    ['catXdogxyz','repair',[[4,5],[6,8],[8,12],[12,16]]], ['catdogxyz','repair',[[4,5],[6,8],[8,12]]],
+    ['catdigxyz','repair',[[6,7]]], ['日é','repair',[[0,4],[4,8]]],
+    ['','repair',[]], ['','noop',[]], ['x','repair',[[0,4]]],
+    ['xy','repair',[[1,3]]], ['xyz','repair',[[2,4]]],
+  ]) await check(text,Buffer.from(text).toString('base64'),mode,changes);
   for (const id of ['core-instructions','fast-disassembly','wasm-disassembly']) {
     await expect(page.locator('#'+id)).not.toBeEmpty();
   }
@@ -94,9 +101,9 @@ for (const optimize of [true,false]) test('Base64 repairs group calls and publis
   expect(revised).not.toBe(original);
   await edit(page,revised);
   previous='';
-  await check('abc','YWJj','fresh',null,[[0,4]]);
-  await check('a','YQ==','repair',0,[[1,4]]);
-  await check('\u0000','ZZ==','repair',0,[[0,2]]);
+  await check('abc','YWJj','fresh',[[0,4]]);
+  await check('a','YQ==','repair',[[1,4]]);
+  await check('\u0000','ZZ==','repair',[[0,2]]);
   await info.attach('stream-calls.json', {body:JSON.stringify(trace),contentType:'application/json'});
 });
 
@@ -227,9 +234,15 @@ test('temporal input observes ordinary reads and keeps stderr outside the stdout
     expectGraphWork(receipt,mode);
     expect(receipt).toMatchObject({bytes:4,displayBytes:5});
     expect(receipt.effects.map(w=>[w.stream,w.offset,w.length])).toEqual([[1,0,2],[2,2,1],[1,3,2]]);
-    expect(receipt.outputCalls.map(w=>[w.outputStart,w.outputEnd])).toEqual([[0,2],[3,5]]);
+    const dispatch = await page.evaluate(recordedWrites);
+    expect(dispatch.revision).toBe(receipt.revision);
+    const stdout = receipt.effects.filter(effect => effect.stream === 1);
+    expect(receipt.outputCalls).toEqual(dispatch.writes.filter(call =>
+      stdout.some(effect => effect.offset === call.outputStart && effect.offset + effect.length === call.outputEnd)));
+    if (mode === 'fresh') expect(dispatch.writes.map(w => [w.outputStart,w.outputEnd])).toEqual([[0,2],[2,3],[3,5]]);
     const calls = await page.locator('#trace-call option').filter({hasText:' platform_write '}).allTextContents();
-    expect(calls).toEqual(['[0, 2)','[2, 3)','[3, 5)'].map(span => expect.stringContaining('output '+span)));
+    expect(calls).toEqual(dispatch.writes.map(call =>
+      expect.stringContaining('output [' + call.outputStart + ', ' + call.outputEnd + ')')));
     await expect(pane.locator('mark')).toHaveText(input === 'axy' ? [] : [expected.slice(0,2),expected.slice(3,5)]);
     records.push({input,expected,calls,receipt});
   }

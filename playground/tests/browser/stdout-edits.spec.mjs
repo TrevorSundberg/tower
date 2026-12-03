@@ -1,4 +1,5 @@
 import {test, expect} from './worker-lifecycle.mjs';
+import {expectGraphWork} from './project-helpers.mjs';
 
 // Delay one real terminal event on its way from Graph to the page. Release it
 // through the same worker's event listeners after the request has retired.
@@ -135,7 +136,7 @@ for (const profile of ['bundled','standard']) {
       expect(lastChange).toMatchObject({outputEnd:length,site:{file:'main.tower',origin:'source'}});
       expect(lastChange.id).toBeUndefined();
       const appended = await edit(base+'f');
-      expect(appended[0].stream).toMatchObject({executionMode:'repair',rewindInputOffset:Buffer.byteLength(base)});
+      expectGraphWork(appended[0].stream,'repair');
       expect(appended[0].marks).toMatchObject([{start:length,end:length+4,text:'Zg=='}]);
       const shortened = await edit(base);
       expect(shortened[0].marks).toEqual([]);

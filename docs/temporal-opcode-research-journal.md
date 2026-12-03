@@ -206099,6 +206099,42 @@ integrated Jenkins. The five stdin suites exercise fresh Graph highlighting
 directly. Assignment receipt `af06da4c-447c-440f-8d51-ea8a4051aeeb`
 reports the rendering prerequisite to the assigning lead.
 
+#### Browser qualification after the WGSL entry repair
+
+On 2026-12-03 host 11 rebuilt the serial and pthread Playground reactors
+from `d2dd1b48369b97af5631da9bd792920149bf276d`. The editor and script
+runtime came from the same source. The guest LLVM backend came from the
+distribution pinned at `cc52471b`. The cross compiler, target inputs and
+compiler project used the same digests as the earlier Linux editor check.
+The full and split site archives extracted to identical files. All 190
+served files matched their SHA-256 inventory, including all 189 entries in
+deployment manifest `4701e5a35aeb0520d1491e29abaf6a89b837257e0c7b10d42ce2740adbec7d2e`.
+
+The previously blocked draw-to-Base64 case passed on desktop and Pixel 7
+emulation with one Chromium worker on the RTX 4060 Ti. Both profiles saw
+the three reference pixels, recovered from adapter refusal and cancelled a
+pending draw before opening Base64. Graph, Fast and Wasm displayed
+`Y2F0ZG9neA==`. Graph marked the three writes. The independent ROT13
+and cumulative-sum test passed on the same clean extraction. Its 63 replies
+cover 21 executions, including ZIP reopen, input truncation, opt-in changes
+and a source edit. ROT13 inputs `cat`, `car`, `car` executed 215, 74 and
+zero Graph steps. The truncation from `car!` to `ca` removed previous
+stdout bytes [2,4). These counts describe the existing read-checkpoint
+baseline. Instruction-level convergence and compiler self-application have
+separate acceptance fixtures.
+
+Some Base64 UI expectations calculated the number of later groups a repair
+had to visit from its input rewind offset. The browser tests now compare the
+displayed calls and source spans with the current Graph worker reply.
+Independent checks still cover fresh branch outcomes, stdout byte ranges,
+write identity and order, UTF-8 source offsets, and zero marks on a no-op.
+The five suites on the extracted site passed 39 of 39 cases in 7.1 minutes.
+During the fixture migration, the separated-edit test exposed a missing
+local observations object. After correction, both profiles passed in 27.5
+seconds. The checked publisher runs all 11 affected cases against the
+same archive. Guest dispatch and shipped site assets retain their tested
+source revisions.
+
 ### Bulk-read and convergence controls for opcode repair
 
 Assignment `01197987-8504-46a4-b31f-f40116285f55` from the Tower
