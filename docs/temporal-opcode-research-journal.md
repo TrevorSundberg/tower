@@ -205528,6 +205528,52 @@ selected tests, including the full execution suite. LLVM's symbol reader
 verified all nine ABI definitions in the compiled wasm32 object. The normal
 Jenkins native lane now enables and runs `tower-graph-temporal` alongside its
 existing formatting checks.
+### Headed ROT13 browser qualification
+
+Windows assignment `239bee76-ef57-4681-90d0-8061ea12fca6` recovered
+the sealed Playwright draft `4abf550160d1312d7752f45f5852ebc748da57c7`.
+The ROT13 fixture matches the native oracle's Git blob
+`cfae2ec6a4ec3a1884bcdd90d31b72ae01f8532a`. The spec replaces the Base64
+example's source through CodeMirror, verifies the source sent to each
+execution worker, and compares the saved and reopened project to that
+same fixture. It checks Graph receipt and decoration agreement while Fast
+and Wasm report full execution. The legacy spec migration is tracked in
+Linux assignment `7068e139`.
+
+The hosted receipt still named `4270a9a0434a0a7cb181992010bba53703bb822b`.
+Its archived desktop trace failed at the default Base64 option. Both
+Jenkins job and artifact endpoints returned HTTP 401 on this executor.
+The ordinary local build used `c664786b5864bb66941071ca3a046f20411ec32c`,
+the pinned WASI SDK 34.0 under WSL, Node 24.23.0 on Windows, and Playwright
+1.65.1 with headed Chromium 159.0.8154.6. The partial Graph-only site
+matched all 163 indexed asset hashes. On the Core Ultra 9 285K host, the
+desktop probe passed with Fast and Wasm disabled. `cat → car` retained 141
+steps and ran 74, marking stdout [2, 3). The traced read spanned source
+bytes [186, 212) and the changed write [484, 511). Repeating `car`
+retained 215 steps with zero dispatches or marks. Appending `!` marked
+[3, 4). Shortening to `ca` removed [2, 4), with preview `e!`. The probe
+also passed fresh execution after toggling, ZIP reopen, and a source edit
+to the stateful cumulative counter. Evidence is under
+`build/rot13-qualification`, including the worker replies and Playwright
+trace. All 11 project Node tests passed. The SDK extraction race,
+versioned Clang path, WSL Node Web Crypto setup and LLVM checkout path
+length failures are recorded in the build logs.
+
+The full desktop run used the published Linux worker archive at `cc52471b`,
+SHA-256 `256ca09dd6bbede31db870539c619f6e9c70295eb239a1bab468bed25db9e0a1`.
+All 132 archive member digests passed. The Graph reactor was byte-identical
+to the local Graph build. The local ordinary site build bundled the exact
+`c664786b` editor and index with those published resources and matched all
+165 asset digests. The manifest SHA-256 was
+`db36c2d6007baa452ccd31785c72af9bfcad6793b6da596f74787c437457a9db`.
+The first full run preserved a trace when reopen left the Base64 project
+selected after the deeply nested Windows download path was handed to
+Chromium. Passing the downloaded bytes with the original ZIP filename and
+waiting for the imported project selection completed the same browser flow.
+The final headed test passed with 63 terminal worker replies across 21
+executions. Source marks and stdout receipts came from Graph, and Fast
+and Wasm produced the expected output on each run. The test is desktop-only.
+
 ### Graph worker acknowledgment and temporal stdin
 
 Linux assignment 7068e139 started from ad7b8bc4. An independent native and

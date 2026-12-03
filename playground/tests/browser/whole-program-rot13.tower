@@ -1,0 +1,23 @@
+import tower;
+import library.platform;
+
+// Rotate each letter by 13 positions, preserving case.
+// Applying ROT13 twice restores the original input.
+var byte: u8 = 0;
+loop {
+    var n = platform_read(0, &byte, 1);
+    if n < 0 { trap("Could not read stdin", 0); }
+    if n == 0 { break; }
+
+    if byte >= 65 && byte <= 90 {
+        byte = 65 + (byte - 65 + 13) % 26;
+    } else {
+      if byte >= 97 && byte <= 122 {
+          byte = 97 + (byte - 97 + 13) % 26;
+      }
+    }
+
+    if platform_write(1, &byte, 1) != 1 {
+        trap("Could not write stdout", 0);
+    }
+}
