@@ -196324,6 +196324,8 @@ Rendering exercised frame flags `0x10000000`, `0x40000`, `0x10000`, and FPS 9 at
 
 Rendering follow-up `93703454-dd04-52df-9f22-846c7ba0ac28` owns the shared lowering, regression and verified successor package for both graphics targets. Draw owns the complete authored entry and island comparison. The previous GPU readbacks cover the published inline fragment.
 
+Draw confirmed the original entry result in receipt `65e06303-6aa9-4a25-8bb7-8b80c60b1e75`. At Draw `86e74259` (entry SHA-256 `af4ea5985a493c80f621e7f1d17c7f94c361b103f623137e812558f60b829f3f`), the WGSL and Vulkan commands each exited 1 with a single diagnostic, `tower/web_present_fragment.tower:16:1: unsupported Foundation statement`. That position names the entry declaration. The two public reductions above isolate the calls through the output pointer. Draw recorded the Intel comparisons for the subsequent explicit-write version at `72ca914d` in [the device results at Draw `d3551cdc`](https://github.com/TrevorSundberg/draw/blob/d3551cdc/journals/2026-12-03-17-results.json). Draw assignment `f5c7fde3` owns full-island qualification.
+
 ### Full Draw HUD candidate and the short-circuit condition
 
 Draw report `d66b56b1-759e-446c-9221-1342477045ef` compiled its complete four-binding fragment with the SDK at `e2624f63`. The candidate writes output in the entry, calls scalar helpers, and checks `glyph < 13` before the lookup. Draw reports WGSL `936fb173` and SPIR-V `bf4ed6a1`, successful SPIR-V validation, 54 guarded host cases, 89,544 overlay pixel checks and a 17-case host replay for the original and edited sources. Draw owns the device comparison under `f5c7fde3` and Windows assignment `ac1ca143`. The previously qualified three-pixel device fixture uses different shader bytes.
