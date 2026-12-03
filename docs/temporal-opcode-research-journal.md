@@ -210637,6 +210637,54 @@ The release site still served #327. This replay used the single-worker
 editor and measured event ordering. It changed no runtime code and did
 not measure frame latency.
 
+**Submitted WGSL and pipeline ABI against the original 320×192 replay.**
+At `4fa8df8b7` the editor collector omitted the parameter-shader accessor
+and rejected the smooth float varying. Change `846ec015f` collected both
+checked requests, admitted the resource-free smooth interface and formatted
+the compute byte accessor into Foundation. The `c24ca4be1` integration
+preserved the compiler worker interface and the separate Mandelbrot row.
+A fresh stored-project replay again retired the exact indirect stock and
+reopened both an edited bound-color project and a renamed perspective project.
+
+Host 12 built the Linux CLI using the checked-in bootstrap at `03a60755e`
+and compiled the original `0c19fc1ec` renderer sources. The editor used the
+checked single-worker reactors recorded above. The probe captured WGSL from
+modules bound on actual submitted passes. The stock moving game submitted
+15 draws in the sampled frame. A project edit replaced its wall-clock game
+argument with the existing 480-tick `replay_game()` and exposed each stage
+header through a read-only fixture accessor. CLI, retained editor and
+ordinary editor produced the same 245,760 RGBA bytes at SHA-256
+`5e9e6ed5b99663bc75561638484941ce269da9e593416bd0a342221e2bb83c88`.
+The original CLI root without the header accessor produced the same result
+on the RTX 4070 Ti, NVIDIA 595.99.2.0. This repeated the RTX 4060 Ti oracle
+on a second adapter.
+
+Submitted vertex, fragment and compute WGSL were byte-identical across the
+CLI and editor. Their lengths were 537, 393 and 1,477 bytes. Vertex and
+fragment headers were `01 02 01 05 00 00 00 00` and
+`01 01 01 05 00 00 00 00`. The two four-byte-stride vertex streams were
+`sint16x2` at location 0 and `float32` at location 1. Location 0 carried
+the smooth float into the fragment stage. The render target was RGBA8 UNORM,
+the index buffer was 132 bytes of uint16 and all entries were `main`.
+Group 0 bound the 2,864-byte storage range at 1 and the 128-byte uniform
+at 30. The uniform contained requested count 11, capacity 143 and zero
+padding. Each accepted replay frame used one 1×1×1 compute dispatch,
+eleven indexed indirect draws at offsets 4 through 204 in steps of 20,
+and one queue submission.
+
+An ordinary vertex edit halved clip Y and a fragment edit zeroed green.
+A compute edit set the indirect instance count to zero in each editor
+profile. In each case only the intended WGSL changed and all pixels matched
+the separately compiled CLI variant. Rejected edits in `live_commands.tower`
+and `shading.tower` reported the missing language import and retained the
+previously accepted modules, bindings and image. Restoring each producer
+returned the stock digest. Exact captures, diagnostics, decoded RGBA,
+source fixtures, adapter and replay commands are in the
+[submitted-payload evidence](evidence/c31a689d-c1d6-4b3d-b536-21ec5c99aad8-pong-shader-payloads.tar.gz),
+SHA-256 `b5aad5579274d297615567b8b66bba9dd4e17d7f1118f1f4a0df23b59e9cb15e`.
+This verification changed no runtime sources. Correctness captures include
+browser observation overhead and provide no performance measurement.
+
 The picker installs Pong from the public seeds. A separate archive supplies
 the original three graphics projects and their stage receipts to the ZIP and
 saved-project migration. The existing source and library digest checks retire
