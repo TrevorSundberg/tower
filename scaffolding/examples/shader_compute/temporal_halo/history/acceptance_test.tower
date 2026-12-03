@@ -29,3 +29,62 @@ test() {
     assert(accepts_history(corner, 0.5, 1.0, 40.5, 40.0), "relative tolerance above the minimum");
     assert(!accepts_history(corner, 0.5, 1.0, 41.0, 40.0), "exact relative tolerance rejects");
 }
+
+// Raw f32 words from filtered_alpha_footprints.json. The last stock word is the decision.
+struct Footprint {
+    stock: u32[7];
+    alpha: u32[4];
+    base_x: u32;
+    base_y: u32;
+    nearest_index: u32;
+}
+
+fn check_filter_choice(row: Footprint*, filtered: f32, nearest: f32): void {
+    var uv: f32_2 = {x: bits(f32, row.stock[0]), y: bits(f32, row.stock[1])};
+    var x = uv.x * 320.0 - 0.5;
+    var y = uv.y * 180.0 - 0.5;
+    assert(convert(u32, x) == row.base_x && convert(u32, y) == row.base_y, "interior footprint base");
+    var fx = x - convert(f32, row.base_x);
+    var fy = y - convert(f32, row.base_y);
+    assert(fx != 0.5 && fy != 0.5, "nearest choice is unambiguous");
+    var column: u32 = fx > 0.5 ? 1 : 0;
+    var line: u32 = fy > 0.5 ? 1 : 0;
+    var index = 2 * line + column;
+    assert(index == row.nearest_index, "row-major nearest texel");
+    var old_alpha = bits(f32, row.stock[4]);
+    var point_alpha = bits(f32, row.alpha[index]);
+    assert(old_alpha == filtered && point_alpha == nearest, "captured and calculated alpha");
+
+    var motion = bits(f32, row.stock[2]);
+    var depth = bits(f32, row.stock[3]);
+    var clip_w = bits(f32, row.stock[5]);
+    var accepted = row.stock[6] != 0;
+    assert(accepts_history(uv, motion, depth, old_alpha, clip_w) == accepted, "captured decision");
+    assert(accepts_history(uv, motion, depth, point_alpha, clip_w) != accepted, "nearest reverses the decision");
+
+    // Sampler precision varies. Compare the decision from all four taps.
+    var top_left = bits(f32, row.alpha[0]);
+    var bottom_left = bits(f32, row.alpha[2]);
+    var top = top_left + fx * (bits(f32, row.alpha[1]) - top_left);
+    var bottom = bottom_left + fx * (bits(f32, row.alpha[3]) - bottom_left);
+    var linear_alpha = top + fy * (bottom - top);
+    assert(accepts_history(uv, motion, depth, linear_alpha, clip_w) == accepted, "bilinear decision");
+}
+
+test() {
+    // Pixel (73, 93), left footprint in frame 2.
+    var left: Footprint = {
+        stock: {1048674202, 1057247440, 1089367874, 1120454530, 1119371264, 1120668506, 0},
+        alpha: {1117847552, 1117921280, 1120673792, 1120657408},
+        base_x: 80, base_y: 92, nearest_index: 2
+    };
+    check_filter_choice(&left, 92.125, 102.0625);
+
+    // Pixel (229, 93), right footprint in frame 2.
+    var right: Footprint = {
+        stock: {1061095834, 1057236848, 1091897811, 1113493107, 1113735168, 1113713472, 1},
+        alpha: {1117208576, 1113047040, 1109229568, 1109155840},
+        base_x: 238, base_y: 92, nearest_index: 0
+    };
+    check_filter_choice(&right, 56.5625, 75.625);
+}

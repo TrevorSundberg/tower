@@ -201142,7 +201142,7 @@ Both edited sources passed host lowering on the same bootstrap with
 
 The [host predicate and tests](../scaffolding/examples/shader_compute/temporal_halo/history/acceptance_test.tower)
 take the already sampled alpha, previous UV, motion in pixels, current
-linear depth and expected clip W. The test file's SHA-256 is
+linear depth and expected clip W. At `d832d53a` the test file's SHA-256 was
 `455901b49ca0031b3021bc804328a27787fbeb3a0b129593c2f9454225977367`.
 Run the host checks from the repository root.
 
@@ -201159,6 +201159,33 @@ accepted and 2,271 bypassed lanes using device-sampled alpha. Physical
 execution of the full Tower candidate, including filtered alpha from a
 nonconstant image and a matrix that distinguishes clip W from Z, remains
 open on both backends.
+
+#### History alpha under linear and nearest sampling
+
+Draw receipt `58a0bf91-bf6d-4382-ae39-13efc2179548` supplies two interior
+2×2 footprints from ordinary WebGPU, frame 2 at 320×180, on an RTX 4060 Ti
+with driver 595.91.07. Rendering verified the [exact 488-byte capture](../scaffolding/examples/shader_compute/temporal_halo/history/filtered_alpha_footprints.json)
+including the final LF, SHA-256 `e0416be1fdd7ff717093b3c980d51117b21f2806b6527a3e2661b598a5ded0d6`.
+
+| Output pixel | Previous clip W | Draw's sampled alpha and decision | Nearest texel index | Calculated nearest alpha and decision |
+| --- | ---: | --- | ---: | --- |
+| (73, 93) | 102.022171 | 92.125, reject | 2 | 102.0625, accept |
+| (229, 93) | 56.479736 | 56.5625, accept | 0 | 75.625, reject |
+
+The Tower test derives each footprint base from the captured previous UV
+and selects the nearest row-major texel from its fractional position. Both
+phases avoid ties. Host bilinear interpolation of all four original texels
+produced the device's decision for each case. The host test compares decisions
+across sampler precisions. The command above now passes three tests. Substituting
+the nearest alpha for the host bilinear result fails the `bilinear decision`
+assertion. These are fixture-only changes.
+
+Rendering assignment `d7442bb8-d0c6-40a6-8040-2de6ca859bfe` owns the
+physical comparison. Populate level zero of a 320×180 RGBA16F image at the
+recorded bases with the four capture alphas in row-major order. Use the original
+previous UVs and compare filtered alpha and the stored decision under linear and
+nearest sampling. Record actual sampler settings, completion and readbacks for
+Vulkan and WebGPU. The two nearest results above are host predictions.
 
 ### Active-effect temporal surface depth
 
