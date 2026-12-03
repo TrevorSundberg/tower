@@ -12,8 +12,10 @@ base level. The storage view supplies the destination width and height.
 Only in-bounds XY and layers 0 through 3 reach the store. At (x,y,z) the
 source reads start at (2x,2y,z) and visit top left, top right, bottom left,
 bottom right. Each addition and the final multiplication act on four f32
-channels. The library uses explicit local pointers for the foreign texel
-operations. Addition and scaling permit their output to alias an input.
+channels. The kernel calls ordinary Tower functions on pointers to complete
+local `f32_4` values. Their scalar field assignments specify both the native
+CPU behavior and the operands for packed shader arithmetic. The output may
+alias either input. [Lane arithmetic](lane_math.tower)
 
 `build.sh` selects Vulkan SPIR-V or browser WGSL with the normal package
 driver. Both packages retain the checked entry name, device entry `main`,
@@ -27,8 +29,7 @@ browser and driver. [WGSL floating-point evaluation](https://www.w3.org/TR/WGSL/
 
 ## Resident Vulkan application
 
-Build the development compiler from this checkout. The SDK at `710e88d9`
-also reproduces the standalone shader packages. For the native application,
+Build the development compiler from this checkout. For the native application,
 the private selector in `vulkan.tower` imports `reduce as kernel` and returns
 `kernel.reduce`. Its target-artifact attribute binds an extern byte accessor.
 The selector declares the same local size used for dispatch. The driver
@@ -127,11 +128,17 @@ WGSL in the Wasm data. At execution, `create_module(device)` borrows the
 accessor's byte range and calls the selected provider on the caller's device.
 The browser checks the range against guest memory before decoding it.
 
-Use a compiler built at or after the WebGPU selector change, or extract the
-[qualified Linux x64 development kit](../../../../distributions/tower-array-mip-webgpu-5c166149-linux-x64.tar.gz)
-(SHA-256 `3e052d052ad7939990500dd2fd3d1ff8ce5451c089afc304fa1b167700029ca7`).
-Set `TOWERC` to the absolute path of its `linux-x64/towerc`. From the checkout
-root, use GNU Make and the resources in this source tree.
+Use the development compiler built above and its installed resources. To
+replay an older installed SDK, pair its executable and resources with the
+selector and kernel at its source revision. The Linux WebGPU SDK at
+`5c16614936eb2f0841c9061409005128377597f0` and the two-plane SDK at
+`d9ac76da9f6b4edae38d47bc425ac7731a4a7f62` both reproduced the same
+two modules and manifests with their original calls. Extract the matching
+source with `git archive REV scaffolding/examples/shader_compute/array_mip`.
+Set `--foundation` and `--providers` to the files beneath the installed
+`share/tower` directory. The previous array SDK archive SHA-256 is
+`3e052d052ad7939990500dd2fd3d1ff8ce5451c089afc304fa1b167700029ca7`.
+[Linux WebGPU development kit](../../../../distributions/tower-array-mip-webgpu-5c166149-linux-x64.tar.gz)
 
 ```bash
 f="$PWD/scaffolding/examples/shader_compute/array_mip"

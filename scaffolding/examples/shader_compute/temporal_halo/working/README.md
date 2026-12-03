@@ -5,18 +5,11 @@ The [stage](neighborhood.tower) takes raw scene RGB and effective depth in the a
 ```tower
 var src: Texel4;
 plane_load_zero(source, pixel % width, pixel / width, &src);
-var r = src.r;
-var g = src.g;
-var b = src.b;
-var y_value = color.luminance(r, g, b);
-var denominator = 1.0 + y_value;
-src.r = y_value / denominator;
-src.g = (r * 0.5 - b * 0.5) / denominator;
-src.b = ((r * -0.25 + g * 0.5) - b * 0.25) / denominator;
+working.encode(&src);
 tile.texels[lane] = src;
 ```
 
-The [imported helper](math.tower) evaluates `(r * 0.25 + g * 0.5) + b * 0.25`. Both targets lower each checked binary operation in source order. The Vulkan arithmetic has `NoContraction`. WGSL retains individual f32 operations. Floating-point results on other devices require their own comparison. The reduction also calls the [published nested address helper](../halo_address.tower) by module alias. Defined, directly bound scalar functions may take f32 or u32 arguments, declare initialized scalar locals, call another supported helper and end each branch in a scalar return. Pointer parameters, effects, recursion, loops and arbitrary variable integer divisors are outside this helper profile. The full island needs additional resources and graph stages.
+The shared [working-color function](working_color.tower) snapshots all three inputs, updates the RGB fields in order and preserves depth. Its luminance helper evaluates `(r * 0.25 + g * 0.5) + b * 0.25`. Both targets lower each checked binary operation in source order. The Vulkan arithmetic has `NoContraction`. WGSL retains individual f32 operations. Floating-point results on other devices require their own comparison. The reduction also calls the [published nested address helper](../halo_address.tower) by module alias. Defined, directly bound scalar functions may take f32 or u32 arguments, declare initialized scalar locals, call another supported helper and end each branch in a scalar return. A directly bound void helper can borrow complete function-local float vectors, read and write their fields and call scalar helpers. Resource operations, recursion and loops in these helpers receive diagnostics. The full island needs additional resources and graph stages.
 
 ## Reproduce the checks
 

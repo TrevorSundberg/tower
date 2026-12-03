@@ -8,9 +8,9 @@ mkdir -p "$src"
 cp "$halo/halo_address.tower" "$out/source/"
 cp "$halo/select.tower" "$src/"
 for variant in working color_edit helper_edit; do
-    cp "$here"/{neighborhood,math}.tower "$src/"
+    cp "$here"/{neighborhood,math,working_color}.tower "$src/"
     case $variant in
-        color_edit) sed -i 's/r \* 0.5 - b \* 0.5/b * 0.5 - r * 0.5/' "$src/neighborhood.tower" ;;
+        color_edit) sed -i 's/r \* 0.5 - b \* 0.5/b * 0.5 - r * 0.5/' "$src/working_color.tower" ;;
         helper_edit) sed -i 's/return y \* 10;/return y * 0;/' "$src/math.tower" ;;
     esac
     dir=$out/$variant
@@ -20,7 +20,7 @@ for variant in working color_edit helper_edit; do
     grep -q OpPhi "$dir/neighborhood.spvasm"
     test "$(grep -c OpControlBarrier "$dir/neighborhood.spvasm")" = 1
     test "$(grep -c NoContraction "$dir/neighborhood.spvasm")" = "$(grep -Ec ' = OpF(Add|Sub|Mul|Div) ' "$dir/neighborhood.spvasm")"
-    cp "$src"/{neighborhood,math}.tower "$dir"
+    cp "$src"/{neighborhood,math,working_color}.tower "$dir"
     if [[ $variant != working ]]; then
         for ext in wgsl spv; do
             if cmp -s "$dir/neighborhood.$ext" "$out/working/neighborhood.$ext"; then echo "unchanged $variant $ext" >&2; exit 1; fi
@@ -44,7 +44,7 @@ for ext in wgsl spv; do
     cp "$module" "$module.good"
     cp "$module.manifest" "$module.manifest.good"
     for refusal in recursion divisor; do
-        cp "$here"/{neighborhood,math}.tower "$src/"
+        cp "$here"/{neighborhood,math,working_color}.tower "$src/"
         if [[ $refusal == recursion ]]; then
             sed -i 's/return y \* 10;/return row(y);/' "$src/math.tower"
             diagnostic='recursive workgroup image helper'

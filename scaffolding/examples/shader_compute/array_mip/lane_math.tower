@@ -1,0 +1,16 @@
+import tower;
+import library.float_vectors;
+
+fn add(left: f32_4*, right: f32_4*, output: f32_4*): void {
+    output.r = left.r + right.r;
+    output.g = left.g + right.g;
+    output.b = left.b + right.b;
+    output.a = left.a + right.a;
+}
+
+fn scale(value: f32_4*, factor: f32, output: f32_4*): void {
+    output.r = value.r * factor;
+    output.g = value.g * factor;
+    output.b = value.b * factor;
+    output.a = value.a * factor;
+}

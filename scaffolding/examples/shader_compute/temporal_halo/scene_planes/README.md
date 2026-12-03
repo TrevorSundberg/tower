@@ -51,6 +51,45 @@ The 13×11 fixture covers four workgroups, including partial right and bottom ed
 
 Both targets reproduced these hashes on an RTX 4070 Ti and on SwiftShader. Vulkan reported NVIDIA driver 595.99.02 and SwiftShader driver ID 10, version 20971520. Chromium 159.0.8154.6 reported NVIDIA 0x2782 (Lovelace) and the Google fallback adapter 0xc0de (SwiftShader). Removing the second annotation, repeating its type, or reusing the first or output coordinate exits 1 on each target and preserves its last module and manifest.
 
+## Private float vectors and the host comparison
+
+Both image stages and the native packet runner import the same working-color
+function. The packet runner compares its result with the independently derived
+dyadic Y/Co/Cg and depth values at every pixel. The width control then reads the
+color into two- and three-lane locals and applies whole-vector addition and
+scalar multiplication. Its two 11,440-byte packet results are shown below.
+[Shared transform](../working/working_color.tower) · [Width control](widths.tower)
+
+| Variant | Operation checked | CPU, Vulkan and WebGPU packet SHA-256 |
+| --- | --- | --- |
+| `widths` | `OpFAdd` and `OpVectorTimesScalar` at both widths, including aliased outputs | `e3ed144527f7867366ee0dcd297e5a0858eb23231d7db1e1a25bf49da09eedef` |
+| `lane_edit` | The second triple store reads the just-written first lane through its aliased input | `622a07a7b9272f5d317b66e738598ca1306770222e0c264e7948fd201d2053f3` |
+
+The compute emitter uses the checked parameter, field and local declaration
+identities of a direct Tower call. It can pack a straight-line function that
+writes every lane in order as `out[i] = left[i] + right[i]` or
+`out[i] = input[i] * scalar`. Vector arguments must address complete locals
+of the same nominal record type. The scalar in the
+scale signature is an f32 value. A cross-lane assignment keeps its individual
+loads and stores. An extra unsupported effect, a mixed-width pointer call
+or a workgroup tile address passed to a local helper fails compilation.
+The original foreign texel operations remain available to older source.
+
+On native x86-64 the two-, three- and four-lane Tower records have alignment
+4 and array strides 8, 12 and 16 bytes. SPIR-V uses function-local vectors
+in this control. WGSL uses private-to-the-invocation `vec2<f32>`,
+`vec3<f32>` and `vec4<f32>` locals. A host-shareable WGSL array of vec3
+requires a 16-byte stride. Vulkan std430 also gives vec3 base alignment 16.
+The texture and tile interface here exchanges four f32 lanes per texel.
+A three-lane buffer interface would require its own explicit stride contract.
+[WGSL layout](https://www.w3.org/TR/WGSL/#alignment-and-size) · [Vulkan layout](https://docs.vulkan.org/guide/latest/shader_memory_layout.html)
+
+The source syntax in these fixtures uses individual declared fields and
+ordinary functions. Direct infix arithmetic on an entire Tower record and
+multi-component swizzle syntax await the shared frontend. The four-lane
+image alias accepts `r/g/b/a`. The two shorter generic vectors use
+`x/y[/z]`. The older shorter color records have separate nominal identities.
+
 ## Linux compiler pin
 
 The [Linux x86-64 development kit](../../../../../distributions/tower-scene-planes-d9ac76da-linux-x64.tar.gz) carries the compiler built from `d9ac76da9f6b4edae38d47bc425ac7731a4a7f62`, its installed resources, the compilable selector, modules and both adapters' receipts. From the repository root in the LLVM 19 and Vulkan SDK environment above, run

@@ -4,6 +4,7 @@ import library.graphics.plane_image;
 import library.graphics.storage_image;
 import .halo_address as address;
 import math as color;
+import working_color as working;
 
 var GroupEdge: u32 = 8;
 var HaloEdge = GroupEdge + 2;
@@ -20,14 +21,7 @@ export fn neighborhood(x: u32, y: u32, z: u32, lx: u32, ly: u32, lz: u32,
     var pixel = address.source_pixel(gx * GroupEdge + 1, gy * GroupEdge + 1, slot, width, height);
     var src: Texel4;
     plane_load_zero(source, pixel % width, pixel / width, &src);
-    var r = src.r;
-    var g = src.g;
-    var b = src.b;
-    var luminance = color.luminance(r, g, b);
-    var denominator = 1.0 + luminance;
-    src.r = luminance / denominator;
-    src.g = (r * 0.5 - b * 0.5) / denominator;
-    src.b = ((r * -0.25 + g * 0.5) - b * 0.25) / denominator;
+    working.encode(&src);
     tile.texels[lane] = src;
     tower_workgroup_barrier_v1(tile);
     if x >= width { return; }

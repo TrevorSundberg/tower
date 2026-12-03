@@ -6,7 +6,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 src=$(realpath "$here/../../..")
 copy=$(mktemp -d)
 trap 'rm -rf -- "$copy"' EXIT
-cp "$here"/{reduce,select}.tower "$copy/"
+cp "$here"/{reduce,lane_math,select}.tower "$copy/"
 emit() {
     local ext=$1
     local target=(--target wasm32-unknown-unknown --webidl)
@@ -38,10 +38,18 @@ expect_count 1 'textureStore\(' "$wgsl"
 expect_count 2 'textureDimensions\(' "$wgsl"
 expect_count 0 'sampler' "$wgsl"
 for ext in spv wgsl; do
-    cp "$here"/{reduce,select}.tower "$copy/"
+    cp "$here"/{reduce,lane_math,select}.tower "$copy/"
     emit "$ext"
     cmp "$out/check.$ext" "$out/reduce.$ext"
     cmp "$out/check.$ext.manifest" "$out/reduce.$ext.manifest"
+    # Resolve all four spellings before comparing the actual module and ABI.
+    sed -i -e '/^import tower;/a import library.float_vectors as floats;' \
+        -e 's/var tr: fv.f32_4;/var tr: floats.f32_4;/' -e 's/var bl: fv.f32_4;/var bl: Texel4;/' \
+        -e 's/var br: fv.f32_4;/var br: floats.vec(f32, 4);/' "$copy/reduce.tower"
+    emit "$ext"
+    cmp "$out/check.$ext" "$out/reduce.$ext"
+    cmp "$out/check.$ext.manifest" "$out/reduce.$ext.manifest"
+    cp "$here/reduce.tower" "$copy/"
     for negative in collision wrong_type; do
         if [[ $negative == collision ]]; then
             sed -i 's/(0, 21)/(0, 740)/' "$copy/reduce.tower"
@@ -72,7 +80,7 @@ for ext in spv wgsl; do
         grep -F '@group(1) @binding(13)' "$out/check.wgsl"
         grep -F '@group(2) @binding(9)' "$out/check.wgsl"
     fi
-    cp "$here"/{reduce,select}.tower "$copy/"
+    cp "$here"/{reduce,lane_math,select}.tower "$copy/"
     emit "$ext"
     cmp "$out/check.$ext" "$out/reduce.$ext"
     cmp "$out/check.$ext.manifest" "$out/reduce.$ext.manifest"

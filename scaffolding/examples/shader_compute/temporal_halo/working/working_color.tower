@@ -1,0 +1,15 @@
+import tower;
+import library.float_vectors;
+import math as color;
+
+// RGB becomes Y, signed Co and signed Cg. The fourth lane carries depth.
+export fn encode(src: f32_4*): void {
+    var r = src.r;
+    var g = src.g;
+    var b = src.b;
+    var luminance = color.luminance(r, g, b);
+    var denominator = 1.0 + luminance;
+    src.r = luminance / denominator;
+    src.g = (r * 0.5 - b * 0.5) / denominator;
+    src.b = ((r * -0.25 + g * 0.5) - b * 0.25) / denominator;
+}

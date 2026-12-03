@@ -196673,6 +196673,108 @@ Rendering adopted the alias direction published in `be304521d`. `array_image.Tex
 
 Use the fixed-vector test and the two shader build commands above. The test checks typed pointer interchange, checks that a separately declared RGBA record has a different type, and exercises all three widths through CPU math. For the shader refusal, copy the ordinary array mip selector and kernel, declare `struct Lookalike { r: f32; g: f32; b: f32; a: f32; }` and change only the local `tl` to that type. With the halo kit at `4a8d1be8`, the Vulkan and WebGPU commands both exited 1 on the first load with `Expected lanes4(f32)*, got Lookalike*`. Both retained the last accepted module and manifest. The unmodified mip reproduced SPIR-V `f5bc5ff9` and WGSL `7649ae2c`. The older working halo using `Texel4` reproduced SPIR-V `f70dc7d1` and WGSL `7ad27498`. Both Vulkan modules passed spirv-val. These are compiler and artifact comparisons against the existing device-qualified modules.
 
+### Checked image vector calls on host 12
+
+Rendering assignment `c7608c97-0d82-4016-b73c-cd58aede4f72` started at
+`b927af52d214b2c40db36bb0221b20dd8fdda1b6`. The two-plane work from
+`d9ac76da` is in this checkout. Its Linux kit verified against SHA-256
+`af927c8eb70c9232e2b54ff68254a127e96497d89e1bb0cf56f2cffeb31f7d7a`,
+including its member manifest. Running array_mip/build.sh and temporal_halo/build.sh
+with the scene_planes selector reproduced the stock mip SPIR-V/WGSL
+(`f5bc5ff9`, `7649ae2c`) and halo (`ba7acac0`, `78975db3`).
+The imported four-lane type is the `lanes4(f32)` declaration. Current
+Foundation materializes by-value helper calls into pointer arguments, field
+copies and an output argument. Its `vec_add` and `vec_scale` specializations
+contain scalar pointer casts and counted loops. Shared infix and swizzle
+lowering belongs to compiler assignment `c58ce148`. The independent shader
+work starts with ordinary directly bound helpers on the existing image value.
+
+The implemented emitter traverses the bound Foundation body of a direct helper.
+A whole-vector instruction requires every store, RHS and field identity to
+agree across all lanes. The arguments are complete function-local records,
+which can coincide. A changed store that reads another lane goes through the
+ordinary scalar path and sees earlier stores through an aliased argument.
+Additional executable statements are checked before selecting the packed
+operation. The original foreign add/scale ABI remains accepted. Both image
+stages and the CPU caller now invoke one working-color transform.
+
+Using the checked-in Linux bootstrap, LLVM 19.1.7 and the NVIDIA 595.99.02
+driver on host 12, the new mip source reproduced all four stock module and
+manifest hashes. The linked Vulkan stock, eighth and restored executables
+passed all nine fenced readbacks. The linked Wasm application's submitted
+WGSL matched the stock bytes and its three mapped mip chains matched the CPU
+files. The old installed 5c166149 SDK (compiler SHA-256
+`8b51fcc1e998b7bc19704a56b7bb259657cbfd338f3571aef292bee3068a8ea6`)
+reproduced both stock modules and manifests with its own sources and resources.
+The new compiler also reproduced them from that original input. The original
+d9ac76da source and installed kit passed independently.
+
+The two-plane check ran the real checked function in a native CPU packet
+writer, compared it to the independent algebraic oracle, then compared the
+full 11,440-byte GPU packet on Vulkan and WebGPU. The two shorter widths
+produced SPIR-V `95ed29e0`, WGSL `574e27b6` and packet `e3ed1445`.
+Editing only the triple helper's second store to read the just-written
+first component through an alias gave `7319e974`, `fc52d04a` and
+`622a07a7`. All eight variants passed on NVIDIA RTX 4070 Ti and
+SwiftShader, including the color-only and depth-only edits. Chromium
+159.0.8154.6 reported NVIDIA 0x2782, driver 595.99.02, and Google 0xc0de,
+SwiftShader 5.0.0, respectively. The Vulkan runs recorded the selected
+physical device and fence. Both browser runs awaited the queue and mapping.
+The mixed width, tile-address, hidden-effect and four resource-annotation
+refusals all exited 1 on each target, preserving both artifacts. The initial
+extra-effect probe failed earlier because its foreign declaration preceded
+an import. Moving it below the imports reached the intended effect check.
+[Reproduction commands and layout](../scaffolding/examples/shader_compute/temporal_halo/scene_planes/README.md)
+
+A clean `playground/scripts/build_linux_x64.sh` produced compiler SHA-256
+`4a1571e2547458e261179756bc220624d1cdd2594df6924c80b25851d7bfb560`.
+The raw evidence includes three warm-filesystem fresh-process samples per
+case after a warmup, running one process under both host timing locks on
+CPUs 0–5 of the Ryzen 5 5600X. The before source and compiler came from
+d9ac76da. Each after compile used the migrated source and the same resource
+root. Every timed result matched its frozen module. Medians below give
+wall/user/system seconds and peak RSS in KiB.
+
+| Workload, jobs | Before WGSL | After WGSL | Before SPIR-V | After SPIR-V |
+| --- | --- | --- | --- | --- |
+| Mip, 1 | .359/.324/.037/78108 | .361/.323/.039/78040 | .368/.323/.045/78940 | .370/.323/.046/78196 |
+| Mip, 4 | .384/.351/.046/84452 | .388/.362/.044/84516 | .390/.350/.053/83908 | .399/.366/.043/82744 |
+| Halo, 1 | .369/.322/.047/78924 | .366/.326/.039/78004 | .378/.333/.042/78708 | .378/.331/.043/78068 |
+| Halo, 4 | .391/.359/.044/83088 | .389/.356/.047/84496 | .401/.364/.049/84636 | .399/.357/.055/84776 |
+
+The profiles cover compiler process cost for the two kernels. Short helper
+packing traverses borrowed nodes and adds no allocations of its own. Inlined
+calls reuse the existing argument/binding vectors and function-scoped output
+buffers. No allocator-event count or device throughput measurement was taken.
+At four compiler jobs, ASan and LLVM static bounds instrumentation emitted
+both width-control modules byte-for-byte. TSan also completed on both targets
+after ten failed WGSL startups and two failed SPIR-V startups. Two of these
+starts exited 139 with no diagnostic, the others reported unexpected memory
+mappings. The link maps select the production compiler buffer allocator,
+host.a(runtime-allocate.o) and pthread transport in tower_work_host.o.
+The changed emitter, host services and worker unit were instrumented. The
+bounds pass covers statically understood accesses. Source-level UBSan and
+GPU-driver instrumentation remain outside this check.
+
+At compiler layout receipt `7c45277d60a87c65556d17ec8607fe4524fa02d1`,
+shared vector infix and swizzle support is still pending. On host 12,
+`a + b` and `a * 0.5` failed at scalar-or-pointer checking and
+`a.rg` failed lookup on lanes4(f32). The implemented shader path consumes
+the existing scalar field nodes. Direct use of future shared operator and
+swizzle nodes requires the compiler team's published representation and
+matching resources. Progress receipt `2407f164-2638-44e3-bee7-61935c93a799`
+requested that handoff.
+
+The migrated mip also compiled with both legacy math extern declarations
+removed from a private resource copy. Naga 0.1.0 independently read the
+direct WGSL and lowered its additions and scales to two- and three-lane
+instructions. After the cross-lane edit its triple addition became scalar.
+Naga's secondary SPIR-V passed universal validation. Vulkan 1.1 validation
+of that secondary translation rejected an explicit stride on its workgroup
+array (VUID 10684). The Tower-emitted SPIR-V passed Vulkan 1.1 validation
+and ran on device. The [compact evidence](evidence/checked_image_vectors_c7608c97.tar.gz)
+contains both shader outputs, source hashes and the host and adapter receipts.
+
 ### Retaining the indexed graphics selectors on Linux
 
 Rendering assignment `b933598c-5b80-4780-996e-26d0ebc9b747` on host 4 started at `b53ffca7563cae15d7c08c102f048e4b2fafac39` and fetched main `4b5aa51dea680a91fafd5c1c5ae711af84446ff9`. The `1708c42b` packet at `c7d4052b` verified as SHA-256 `13f5557db9028f45f571cb39a0fe55acf33bbe396adfd447fb6117aef8521321`. Its stock and location-3 sources, standalone modules, manifests, device pixels and indirect records supply the references here. `a38a69df` separately observed both stage visits during an application edit.

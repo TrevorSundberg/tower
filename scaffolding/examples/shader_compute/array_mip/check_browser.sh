@@ -13,7 +13,7 @@ pins=$sources/../docs/evidence/rendering_compute_120a20e1.sha256
 } | sha256sum --strict -c -)
 mkdir "$out"
 mkdir "$out/src" "$out/build"
-cp "$here"/{browser,reduce}.tower "$out/src/"
+cp "$here"/{browser,reduce,lane_math}.tower "$out/src/"
 app=(make -C "$out/build" -f "$here/Makefile" "example=$out/src/" "sources=$sources" TARGET=wasm32-unknown-unknown)
 run() {
     local phase=$1 cases=$2 wgsl=$3

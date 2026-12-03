@@ -16,6 +16,7 @@ struct ArrayTexelProtocol {
     load: void*; store: void*; extent: void*; add: void*; scale: void*;
     record: void*;
     plane: bool;
+    uses_pair: bool; uses_triple: bool;
     locals: ByteBuffer;
     decorations: ByteBuffer;
 }
@@ -45,17 +46,17 @@ fn array_param(entity: void*, index: usize): FoundationNode* { return sem_get(se
 fn array_protocol_valid(p: ArrayTexelProtocol*, source: void*, destination: void*): bool {
     var coords: usize = p.plane ? 2 : ArrayCoordinateCount;
     if !array_operation(p.load, coords + 2, SVoid) || !array_operation(p.store, coords + 2, SVoid) || !array_operation(p.extent, 2, SU32)
-        || !array_operation(p.add, 3, SVoid) || !array_operation(p.scale, 3, SVoid) { return false; }
+        || (p.add != null && !array_operation(p.add, 3, SVoid)) || (p.scale != null && !array_operation(p.scale, 3, SVoid)) { return false; }
     p.record = array_param(p.load, coords + 1).type.record;
     if p.record == null || source == destination || p.record == source || p.record == destination
         || !array_pointer(array_param(p.load, 0), source) || !array_pointer(array_param(p.store, 0), destination)
         || !array_pointer(array_param(p.extent, 0), destination) || !array_scalar(array_param(p.extent, 1), SU32)
         || !array_pointer(array_param(p.load, coords + 1), p.record) || !array_pointer(array_param(p.store, coords + 1), p.record)
-        || !array_pointer(array_param(p.scale, 0), p.record) || !array_scalar(array_param(p.scale, 1), SF32)
-        || !array_pointer(array_param(p.scale, 2), p.record) { return false; }
+        || (p.scale != null && (!array_pointer(array_param(p.scale, 0), p.record) || !array_scalar(array_param(p.scale, 1), SF32)
+            || !array_pointer(array_param(p.scale, 2), p.record))) { return false; }
     for (var i: usize = 0; i < 3; i++) {
         if (i < coords && (!array_scalar(array_param(p.load, i + 1), SU32) || !array_scalar(array_param(p.store, i + 1), SU32)))
-            || !array_pointer(array_param(p.add, i), p.record) { return false; }
+            || (p.add != null && !array_pointer(array_param(p.add, i), p.record)) { return false; }
     }
     var fields = &sem_get(p.record).items;
     if fields.length != 4 { return false; }
@@ -75,4 +76,83 @@ fn array_slot(text: ByteBuffer*, browser: bool, name: u8*, group: u32, slot: u32
     return shader_text(text, "OpDecorate %") && shader_text(text, name) && shader_text(text, " DescriptorSet ")
         && host_json_unsigned(text, convert(u64, group)) && shader_text(text, "\nOpDecorate %") && shader_text(text, name)
         && shader_text(text, " Binding ") && host_json_unsigned(text, convert(u64, slot)) && bytes_push(text, 10);
+}
+
+// A short homogeneous record can live in a private shader vector. Its Tower
+// identity is still checked at every call and at the image boundary.
+fn image_local_width(protocol: ArrayTexelProtocol*, t: FoundationType*): usize {
+    if t.scalar != SStruct || t.record == null || t.pointers > 1 { return 0; }
+    var fields = &sem_get(t.record).items;
+    if t.record == protocol.record { return fields.length; }
+    if fields.length != 2 && fields.length != 3 { return 0; }
+    foreach (var member in fields) {
+        if !array_scalar(sem_get(member), SF32) { return 0; }
+    }
+    return fields.length;
+}
+
+// Resolve the def-use chain of an immutable Foundation operand. The caller
+// checks every statement of the helper, including unused declarations.
+fn image_initializer(entity: void*): FoundationNode* {
+    var node = sem_get(entity);
+    while node.kind == KOperand && !node.constant && node.binding != null {
+        var local = sem_get(node.binding);
+        if local.kind != KDeclare || local.value == null { break; }
+        node = sem_get(local.value);
+    }
+    return node;
+}
+
+fn image_parameter(node: FoundationNode*, parameter: void*): bool {
+    return node.kind == KOperand && !node.constant && node.binding == parameter;
+}
+
+fn image_lane(node: FoundationNode*, parameter: void*, field: void*): bool {
+    return node.kind == KField && node.indirect && node.binding == field && image_parameter(image_initializer(node.left), parameter);
+}
+
+// Pack independent scalar lane updates in an ordinary Tower helper. Complete
+// local records can coincide at the call site. A lane reads its own inputs
+// before its store, so packing is valid even for an in-place operation.
+fn image_lane_binary(node: FoundationNode*, field: void*, left: void*, right: void*, scale: bool): bool {
+    return node.kind == KBinary && node.op == (scale ? OMul : OAdd)
+        && image_lane(image_initializer(node.left), left, field)
+        && (scale ? image_parameter(image_initializer(node.right), right) : image_lane(image_initializer(node.right), right, field));
+}
+
+fn image_lane_math(callee: FoundationNode*, record: void*, scale: bool): bool {
+    if callee.external || callee.body == null || callee.parameters.length != 3 || !array_scalar(callee, SVoid) || !array_pointer(sem_get(callee.parameters.data[0]), record)
+        || !array_pointer(sem_get(callee.parameters.data[2]), record)
+        || !(scale ? array_scalar(sem_get(callee.parameters.data[1]), SF32) : array_pointer(sem_get(callee.parameters.data[1]), record)) { return false; }
+    var block = sem_get(callee.body);
+    if block.kind != KBlock { return false; }
+    var fields = &sem_get(record).items;
+    var left = callee.parameters.data[0];
+    var right = callee.parameters.data[1];
+    var dest = callee.parameters.data[2];
+    var lane: usize = 0;
+    foreach (var statement in &block.items) {
+        var n = sem_get(statement);
+        if lane == fields.length { return false; }
+        var field = fields.data[lane];
+        if n.kind == KDeclare && n.value != null {
+            var v = sem_get(n.value);
+            // These are the only potentially evaluated nodes in admitted
+            // declarations. Calls, casts, hidden stores and other loads fail.
+            if v.kind == KOperand && !v.constant && v.binding != null && !sem_get(v.binding).global { continue; }
+            if image_lane(v, left, field) || (!scale && image_lane(v, right, field)) { continue; }
+            if v.kind == KAddress && image_lane(sem_get(v.value), dest, field) { continue; }
+            if image_lane_binary(v, field, left, right, scale) { continue; }
+            return false;
+        }
+        if n.kind != KAssign { return false; }
+        var target = sem_get(n.target);
+        if target.kind != KLoad { return false; }
+        var address = image_initializer(target.value);
+        if address.kind != KAddress || !image_lane(sem_get(address.value), dest, field) { return false; }
+        var op = image_initializer(n.value);
+        if !image_lane_binary(op, field, left, right, scale) { return false; }
+        lane++;
+    }
+    return lane == fields.length;
 }

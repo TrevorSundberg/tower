@@ -1,0 +1,42 @@
+import tower;
+import library.float_vectors;
+
+fn add_pair(l: f32_2*, r: f32_2*, o: f32_2*): void {
+    o.x = l.x + r.x;
+    o.y = l.y + r.y;
+}
+
+fn scale_pair(v: f32_2*, k: f32, o: f32_2*): void {
+    o.x = v.x * k;
+    o.y = v.y * k;
+}
+
+fn add_triple(l: f32_3*, r: f32_3*, o: f32_3*): void {
+    o.x = l.x + r.x;
+    o.y = l.y + r.y;
+    o.z = l.z + r.z;
+}
+
+fn scale_triple(v: f32_3*, k: f32, o: f32_3*): void {
+    o.x = v.x * k;
+    o.y = v.y * k;
+    o.z = v.z * k;
+}
+
+// Map the checked color to pair and triple locals. Preserve depth and
+// make both widths observable in the readback. All input lanes are dyadic.
+export fn remap(pixel: f32_4*): void {
+    var xy: f32_2;
+    xy.x = pixel.r; xy.y = pixel.g;
+    var yx: f32_2;
+    yx.x = pixel.b; yx.y = pixel.a;
+    add_pair(&xy, &yx, &yx);
+    scale_pair(&yx, 0.5, &xy);
+    var rgb: f32_3;
+    rgb.x = xy.x; rgb.y = xy.y; rgb.z = pixel.b;
+    var offset: f32_3;
+    offset.x = pixel.a; offset.y = pixel.r; offset.z = pixel.g;
+    scale_triple(&rgb, 2.0, &rgb);
+    add_triple(&offset, &rgb, &offset);
+    pixel.r = offset.x; pixel.g = offset.y; pixel.b = offset.z;
+}

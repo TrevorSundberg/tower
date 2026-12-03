@@ -131,7 +131,7 @@ fn compute_id(text: ByteBuffer*, id: usize): bool {
 }
 
 fn shader_word(out: ComputeEmission*, n: FoundationNode*): bool {
-    if (out.parameter_record != null || out.array.plane || out.rgba_output || out.varying == ShaderVarying.SmoothF32 || out.clip_scalar == SF32) && shader_scalar(n, SF32) { return true; }
+    if (out.parameter_record != null || out.array.record != null || out.rgba_output || out.varying == ShaderVarying.SmoothF32 || out.clip_scalar == SF32) && shader_scalar(n, SF32) { return true; }
     if out.stage == WordShaderStage.Vertex {
         return shader_scalar(n, SI16) || ((out.clip_scalar == SF32 || out.varying == ShaderVarying.FlatU32) && shader_scalar(n, SU32));
     }
@@ -541,14 +541,35 @@ fn fragment_output_call(out: ComputeEmission*, call: FoundationNode*): bool {
 
 // Inline a defined function from the checked call binding. Evaluate the arguments
 // in the caller before entering the callee, including nested calls to the same helper.
-fn plane_call(out: ComputeEmission*, call: FoundationNode*): usize {
+// A void image helper receives only complete function-local texels. This
+// makes its component pointers Function pointers on Vulkan. Workgroup tile
+// addresses remain in the entry where their storage class is known.
+fn image_helper_local(out: ComputeEmission*, value: void*): bool {
+    var local = plane_local_owner(value);
+    if local != null { return sem_get(local).type.pointers == 0; }
+    if out.helpers.length == 0 { return false; }
+    var caller = sem_get(out.helpers.data[out.helpers.length - 1]);
+    foreach (var parameter in &caller.parameters) {
+        if sem_get(parameter).type.pointers == 1 && resource_parameter_copy(parameter, value) { return true; }
+    }
+    return false;
+}
+
+fn image_helper_call(out: ComputeEmission*, call: FoundationNode*, writes_texel: bool): usize {
     var callee = call.binding == null ? null : sem_get(call.binding);
     if call.value != null || callee == null || callee.kind != KFunction || callee.external || callee.body == null
-        || !shader_word(out, callee) || callee.parameters.length != call.items.length {
-        out.error = "workgroup image requires a direct defined f32 or u32 scalar helper"; return 0;
+        || !(writes_texel ? shader_scalar(callee, SVoid) : shader_word(out, callee)) || callee.parameters.length != call.items.length {
+        out.error = "expected a direct defined image helper with a supported result"; return 0;
     }
     foreach (var active in &out.helpers) {
         if active == call.binding { out.error = "recursive workgroup image helper"; return 0; }
+    }
+    if writes_texel && call.items.length == 3 && image_helper_local(out, call.items.data[0]) && image_helper_local(out, call.items.data[2]) {
+        var scale = shader_scalar(sem_get(call.items.data[1]), SF32);
+        var first = &sem_get(call.items.data[0]).type;
+        if image_local_width(&out.array, first) != 0 && (scale || image_helper_local(out, call.items.data[1])) && image_lane_math(callee, first.record, scale) {
+            return array_math(out, call, !scale) ? 1 : 0;
+        }
     }
     var arguments: vector(ComputeBinding) = default;
     defer vector_dispose(&arguments);
@@ -556,9 +577,16 @@ fn plane_call(out: ComputeEmission*, call: FoundationNode*): usize {
     defer { out.bindings.length = saved; }
     for (var i: usize = 0; i < call.items.length; i++) {
         var parameter = callee.parameters.data[i];
-        if !shader_word(out, sem_get(parameter)) { out.error = "compute helper requires scalar parameters"; return 0; }
-        var value = compute_expression(out, call.items.data[i]);
-        if value == 0 || !vector_push(&arguments, init(ComputeBinding){declaration: parameter, id: value}) { return 0; }
+        var argument = call.items.data[i];
+        var id: usize;
+        if writes_texel && sem_get(parameter).type.pointers == 1 && image_local_width(&out.array, &sem_get(parameter).type) != 0 {
+            if !image_helper_local(out, argument) { out.error = "image helper requires a complete function-local f32 vector"; return 0; }
+            id = array_texel_local(out, argument);
+        } else {
+            if !shader_word(out, sem_get(parameter)) { out.error = "unsupported image helper parameter"; return 0; }
+            id = compute_expression(out, argument);
+        }
+        if id == 0 || !vector_push(&arguments, init(ComputeBinding){declaration: parameter, id: id}) { return 0; }
     }
     foreach (var &argument in &arguments) { if !vector_push(&out.bindings, *argument) { return 0; } }
     if !vector_push(&out.helpers, call.binding) { return 0; }
@@ -567,6 +595,10 @@ fn plane_call(out: ComputeEmission*, call: FoundationNode*): usize {
     defer { out.helpers.length--; out.helper_result = result; out.returned = returned; }
     out.helper_result = callee.type.scalar;
     out.returned = 0;
+    if writes_texel {
+        if !compute_statement(out, callee.body) { return 0; }
+        return 1;
+    }
     if !fragment_body(out, callee.body) { return 0; }
     if out.returned == 0 { out.error = "missing compute helper return"; }
     return out.returned;
@@ -710,7 +742,7 @@ fn scalar_arithmetic(out: ComputeEmission*, n: FoundationNode*): usize {
             var right = compute_expression(out, n.right);
             if right == 0 { return 0; }
             var id = out.next++;
-            if out.array.plane && !wgsl && !(shader_text(&out.array.decorations, "OpDecorate ")
+            if out.array.record != null && !wgsl && !(shader_text(&out.array.decorations, "OpDecorate ")
                 && compute_id(&out.array.decorations, id) && shader_text(&out.array.decorations, " NoContraction\n")) { return 0; }
             return shader_binary(out, id, left, op, right);
         }
@@ -726,18 +758,18 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
             return shader_float_literal(out, convert(u32, n.bits), "expected a finite normal scale or positive zero");
         }
     }
-    if out.array.plane && n.kind == KCall { return plane_call(out, n); }
-    if out.array.plane && n.kind == KLoad && shader_scalar(n, SF32) {
+    if out.array.record != null && n.kind == KCall { return image_helper_call(out, n, false); }
+    if out.array.record != null && n.kind == KLoad && shader_scalar(n, SF32) {
         var field = saved_component(out, n.value);
         if field == null { out.error = "expected a saved compute texel component"; return 0; }
         var id = out.next++;
         if out.wgsl != null {
-            return wgsl_let(&out.body, id) && wgsl_component(&out.body, field) && shader_text(&out.body, ";\n") ? id : 0;
+            return wgsl_let(&out.body, id) && wgsl_component(out, field) && shader_text(&out.body, ";\n") ? id : 0;
         }
         return compute_id(&out.body, id) && shader_text(&out.body, " = OpLoad %f32 ") && compute_id(&out.body, field.slot)
             && bytes_push(&out.body, 10) ? id : 0;
     }
-    if out.array.plane && n.kind == KField && shader_scalar(n, SF32) {
+    if out.array.record != null && n.kind == KField && shader_scalar(n, SF32) {
         return plane_component(out, n);
     }
     if !shader_word(out, n) {
@@ -816,7 +848,7 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
             out.error = "unsupported f32 clip expression"; return 0;
         }
     }
-    if out.array.plane && shader_scalar(n, SF32) { return scalar_arithmetic(out, n); }
+    if out.array.record != null && shader_scalar(n, SF32) { return scalar_arithmetic(out, n); }
     if out.parameter_record == null && shader_scalar(n, SF32) && out.clip_scalar != SF32 {
         if out.rgba_output {
             if n.kind != KOperand || !n.constant { return color_expression(out, n); }
@@ -1065,10 +1097,10 @@ fn plane_component(out: ComputeEmission*, field: FoundationNode*): usize {
     if owner.kind == KIndex { slot = plane_texel_address(out, owner); }
     else { slot = array_texel_local(out, field.left); }
     if slot == 0 { return 0; }
-    var fields = &sem_get(out.array.record).items;
+    var fields = &sem_get(owner.type.record).items;
     for (var i: usize = 0; i < fields.length; i++) {
         if fields.data[i] == field.binding {
-            var value = array_read_local(out, slot);
+            var value = array_read_local(out, slot, fields.length);
             var id = out.next++;
             if value == 0 { return 0; }
             if out.wgsl != null {
@@ -1088,12 +1120,13 @@ fn bind_component(out: ComputeEmission*, declaration: void*, field: FoundationNo
     var owner = sem_get(field.left);
     var slot = owner.kind == KIndex ? plane_texel_address(out, owner) : array_texel_local(out, field.left);
     if slot == 0 { return false; }
-    var fields = &sem_get(out.array.record).items;
+    var fields = &sem_get(owner.type.record).items;
     for (var lane: usize = 0; lane < fields.length; lane++) {
         if fields.data[lane] != field.binding { continue; }
         if out.wgsl == null {
             while owner.kind == KOperand && owner.type.pointers == 1 && !owner.constant {
                 var decl = sem_get(owner.binding);
+                if decl.kind == KParameter && out.helpers.length != 0 && image_local_width(&out.array, &decl.type) != 0 { break; }
                 if decl.kind != KDeclare || decl.value == null { out.error = "unknown compute texel address"; return false; }
                 owner = sem_get(decl.value);
             }
@@ -1120,8 +1153,9 @@ fn saved_component(out: ComputeEmission*, pointer: void*): TexelComponent* {
     return null;
 }
 
-fn wgsl_component(body: ByteBuffer*, field: TexelComponent*): bool {
-    return shader_text(body, "(*") && wgsl_value(body, field.slot) && shader_text(body, ")[")
+fn wgsl_component(out: ComputeEmission*, field: TexelComponent*): bool {
+    var body = &out.body;
+    return (!out.array.plane || shader_text(body, "(*")) && wgsl_value(body, field.slot) && shader_text(body, out.array.plane ? ")[" : "[")
         && host_json_unsigned(body, convert(u64, field.lane)) && bytes_push(body, *"]");
 }
 
@@ -1142,7 +1176,7 @@ fn array_dimension(out: ComputeEmission*, call: FoundationNode*): usize {
         && bytes_push(body, 32) && host_json_unsigned(body, axis.bits) && bytes_push(body, 10) ? id : 0;
 }
 
-fn array_read_local(out: ComputeEmission*, slot: usize): usize {
+fn array_read_local(out: ComputeEmission*, slot: usize, width: usize): usize {
     if out.wgsl != null {
         if !out.array.plane { return slot; }
         var snapshot = out.next++;
@@ -1150,7 +1184,7 @@ fn array_read_local(out: ComputeEmission*, slot: usize): usize {
             && shader_text(&out.body, ";\n") ? snapshot : 0;
     }
     var value = out.next++;
-    return compute_id(&out.body, value) && shader_text(&out.body, " = OpLoad %rgba ") && compute_id(&out.body, slot)
+    return compute_id(&out.body, value) && shader_text(&out.body, width == 2 ? " = OpLoad %pair " : width == 3 ? " = OpLoad %triple " : " = OpLoad %rgba ") && compute_id(&out.body, slot)
         && bytes_push(&out.body, 10) ? value : 0;
 }
 
@@ -1176,7 +1210,7 @@ fn array_transfer(out: ComputeEmission*, call: FoundationNode*, load: bool): boo
     }
     var slot = array_texel_local(out, call.items.data[coords + 1]);
     if slot == 0 { return false; }
-    var value = load ? out.next++ : array_read_local(out, slot);
+    var value = load ? out.next++ : array_read_local(out, slot, ClipComponents);
     if value == 0 { return false; }
     var b = &out.body;
     var ok = true;
@@ -1202,13 +1236,14 @@ fn array_transfer(out: ComputeEmission*, call: FoundationNode*, load: bool): boo
 fn array_math(out: ComputeEmission*, call: FoundationNode*, add: bool): bool {
     var first = array_texel_local(out, call.items.data[0]);
     if first == 0 { return false; }
-    var left = array_read_local(out, first);
+    var width = image_local_width(&out.array, &sem_get(call.items.data[0]).type);
+    var left = array_read_local(out, first, width);
     if left == 0 { return false; }
     var right: usize;
     if add {
         var second = array_texel_local(out, call.items.data[1]);
         if second == 0 { return false; }
-        right = array_read_local(out, second);
+        right = array_read_local(out, second, width);
     } else { right = compute_expression(out, call.items.data[1]); }
     var slot = array_texel_local(out, call.items.data[2]);
     if right == 0 || slot == 0 { return false; }
@@ -1218,6 +1253,8 @@ fn array_math(out: ComputeEmission*, call: FoundationNode*, add: bool): bool {
         if !shader_text(d, "OpDecorate ") || !compute_id(d, id) || !shader_text(d, " NoContraction\n") { return false; }
     }
     var op = out.wgsl != null ? (add ? " + " : " * ") : (add ? " = OpFAdd %rgba " : " = OpVectorTimesScalar %rgba ");
+    if out.wgsl == null && width == 2 { op = add ? " = OpFAdd %pair " : " = OpVectorTimesScalar %pair "; }
+    if out.wgsl == null && width == 3 { op = add ? " = OpFAdd %triple " : " = OpVectorTimesScalar %triple "; }
     return shader_binary(out, id, left, op, right) != 0 && array_write_local(out, slot, id);
 }
 
@@ -1250,10 +1287,13 @@ fn array_compute_module(out: ComputeEmission*, text: ByteBuffer*): u8* {
             && shader_text(text, plane ? "%sampled = OpTypeImage %f32 2D 0 0 0 1 Unknown\n%storage = OpTypeImage %f32 2D 0 0 0 2 Rgba32f\n" : "%sampled = OpTypeImage %f32 2D 0 1 0 1 Unknown\n%storage = OpTypeImage %f32 2D 0 1 0 2 Rgba32f\n")
             && shader_text(text, "%p_src = OpTypePointer UniformConstant %sampled\n%p_dst = OpTypePointer UniformConstant %storage\n%array_src = OpVariable %p_src UniformConstant\n%array_dst = OpVariable %p_dst UniformConstant\n%zero = OpConstant %u32 0\n");
         if out.second_image_parameter != null { ok &&= shader_text(text, "%array_src2 = OpVariable %p_src UniformConstant\n"); }
+        if out.array.uses_pair { ok &&= shader_text(text, "%pair = OpTypeVector %f32 2\n%local_pair = OpTypePointer Function %pair\n"); }
+        if out.array.uses_triple { ok &&= shader_text(text, "%triple = OpTypeVector %f32 3\n%local_triple = OpTypePointer Function %triple\n"); }
+        if out.uses_component_address {
+            ok &&= shader_text(text, "%local_channel = OpTypePointer Function %f32\n")
+                && (!plane || shader_text(text, "%tile_channel = OpTypePointer Workgroup %f32\n"));
+        }
         if plane {
-            if out.uses_component_address {
-                ok &&= shader_text(text, "%local_channel = OpTypePointer Function %f32\n%tile_channel = OpTypePointer Workgroup %f32\n");
-            }
             ok &&= shader_text(text, "%xy = OpTypeVector %u32 2\n%count = OpConstant %u32 ")
                 && host_json_unsigned(text, convert(u64, out.tile_count))
                 && shader_text(text, "\n%tile_array = OpTypeArray %rgba %count\n%tile_ptr = OpTypePointer Workgroup %tile_array\n%tile = OpVariable %tile_ptr Workgroup\n%tile_word = OpTypePointer Workgroup %rgba\n%workgroup = OpConstant %u32 2\n%acq_rel_shared = OpConstant %u32 264\n")
@@ -1294,11 +1334,25 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
     }
     if out.returned != 0 { out.error = "statements after entry return"; return false; }
     if out.terminated { out.error = "statements after unconditional branch"; return false; }
-    if out.array.plane && out.helpers.length != 0 {
-        if !(n.kind == KReturn && n.value != null || n.kind == KDeclare && n.value != null
-            && (shader_word(out, n) || shader_scalar(n, SBool))) {
-            out.error = "compute helper requires initialized scalar locals and returning branches"; return false;
+    if out.array.record != null && out.helpers.length != 0 && out.helper_result == SVoid {
+        // Only scalar computations, pointer copies, component stores and the
+        // existing whole-texel operations are admitted inside this call.
+        var component_store = n.kind == KAssign && sem_get(n.target).kind == KLoad
+            && saved_component(out, sem_get(n.target).value) != null;
+        var operation = n.kind == KCall && n.value == null && n.binding != null
+            && (!sem_get(n.binding).external || n.binding == out.array.add || n.binding == out.array.scale);
+        var local = n.kind == KDeclare && (image_local_width(&out.array, &n.type) != 0
+            || n.value != null && (shader_word(out, n) || n.type.scalar == SF32 && n.type.pointers == 1));
+        if !(component_store || operation || local
+            || (n.kind == KReturn && n.value == null)) {
+            out.error = "unsupported statement in a straight-line f32_4 image helper"; return false;
         }
+        if n.kind == KReturn { out.returned = 1; return true; }
+    }
+    if out.array.record != null && out.helpers.length != 0 && out.helper_result != SVoid
+        && !(n.kind == KReturn && n.value != null || n.kind == KDeclare && n.value != null
+            && (shader_word(out, n) || shader_scalar(n, SBool))) {
+        out.error = "compute helper requires initialized scalar locals and returning branches"; return false;
     }
     if out.rgba_output && out.loop_merge != 0 {
         if n.kind == KReturn || n.kind == KCall || (n.kind == KAssign && sem_get(n.target).kind != KOperand) {
@@ -1335,19 +1389,24 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
     }
     if out.array.record != null {
         if n.kind == KCall {
+            if n.value != null || n.binding == null { out.error = "image operations require a directly bound function"; return false; }
             if n.binding == out.array.load || n.binding == out.array.store { return array_transfer(out, n, n.binding == out.array.load); }
             if n.binding == out.array.add || n.binding == out.array.scale { return array_math(out, n, n.binding == out.array.add); }
+            if n.binding != null && !sem_get(n.binding).external { return image_helper_call(out, n, true) != 0; }
         }
-        if n.kind == KDeclare && n.type.record == out.array.record {
+        var width = n.kind == KDeclare ? image_local_width(&out.array, &n.type) : 0;
+        if width != 0 {
             var slot: usize;
             if n.type.pointers == 0 && n.value == null {
                 slot = out.next++;
+                if width == 2 { out.array.uses_pair = true; }
+                if width == 3 { out.array.uses_triple = true; }
                 if out.wgsl != null {
                     var local = out.array.plane ? out.next++ : slot;
-                    if !shader_text(&out.body, "var ") || !wgsl_value(&out.body, local) || !shader_text(&out.body, ": vec4<f32>;\n") { return false; }
+                    if !shader_text(&out.body, "var ") || !wgsl_value(&out.body, local) || !shader_text(&out.body, width == 2 ? ": vec2<f32>;\n" : width == 3 ? ": vec3<f32>;\n" : ": vec4<f32>;\n") { return false; }
                     if out.array.plane && !(wgsl_let(&out.body, slot) && bytes_push(&out.body, *"&") && wgsl_value(&out.body, local) && shader_text(&out.body, ";\n")) { return false; }
                 } else {
-                    if !compute_id(&out.array.locals, slot) || !shader_text(&out.array.locals, " = OpVariable %local Function\n") { return false; }
+                    if !compute_id(&out.array.locals, slot) || !shader_text(&out.array.locals, width == 2 ? " = OpVariable %local_pair Function\n" : width == 3 ? " = OpVariable %local_triple Function\n" : " = OpVariable %local Function\n") { return false; }
                 }
             } else {
                 if n.type.pointers != 1 || n.value == null { out.error = "expected a local texel or its address"; return false; }
@@ -1356,18 +1415,18 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
             var binding: ComputeBinding = {declaration: entity, id: slot};
             return slot != 0 && vector_push(&out.bindings, binding);
         }
-        if out.array.plane {
-            if n.kind == KDeclare && n.type.pointers == 1 && n.type.scalar == SF32 && n.value != null {
-                var address = sem_get(n.value);
-                if address.kind == KAddress && sem_get(address.value).kind == KField {
-                    return bind_component(out, entity, sem_get(address.value));
-                }
-                var field = saved_component(out, n.value);
-                if field != null {
-                    var alias = *field; alias.declaration = entity;
-                    return vector_push(&out.components, alias);
-                }
+        if n.kind == KDeclare && n.type.pointers == 1 && n.type.scalar == SF32 && n.value != null {
+            var address = sem_get(n.value);
+            if address.kind == KAddress && sem_get(address.value).kind == KField {
+                return bind_component(out, entity, sem_get(address.value));
             }
+            var field = saved_component(out, n.value);
+            if field != null {
+                var alias = *field; alias.declaration = entity;
+                return vector_push(&out.components, alias);
+            }
+        }
+        if out.array.plane {
             if n.kind == KLoop || n.kind == KBreak || n.kind == KContinue {
                 out.error = "workgroup image control flow supports structured if and return"; return false;
             }
@@ -1383,16 +1442,16 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
         if n.kind == KReturn && n.value == null { out.returned = 1; return true; }
     }
     if (out.array.record != null || out.indexed != null || out.clip_scalar == SF32) && n.kind == KIf { return local_selection(out, n); }
-    if (out.indexed != null || out.array.plane || out.clip_scalar == SF32 || out.rgba_output) && n.kind == KAssign {
+    if (out.indexed != null || out.array.record != null || out.clip_scalar == SF32 || out.rgba_output) && n.kind == KAssign {
         var target = sem_get(n.target);
-        if out.array.plane && target.kind == KLoad {
+        if out.array.record != null && target.kind == KLoad {
             var field = saved_component(out, target.value);
             if field != null {
                 var dest = *field;
                 var rhs = compute_expression(out, n.value);
                 if rhs == 0 { return false; }
                 if out.wgsl == null { return write_word_local(out, dest.slot, rhs, false); }
-                return wgsl_component(&out.body, &dest) && shader_text(&out.body, " = ") && wgsl_value(&out.body, rhs) && shader_text(&out.body, ";\n");
+                return wgsl_component(out, &dest) && shader_text(&out.body, " = ") && wgsl_value(&out.body, rhs) && shader_text(&out.body, ";\n");
             }
             var owner = plane_local_owner(target.value);
             if owner != null { target = sem_get(owner); }

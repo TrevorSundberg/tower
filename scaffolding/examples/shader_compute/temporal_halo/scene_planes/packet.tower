@@ -1,5 +1,8 @@
 import tower;
 import .fixture as layout;
+import .working.working_color as working;
+import widths as shorter;
+import library.float_vectors;
 
 extern fn write(fd: i32, data: u8*, count: usize): i64;
 extern fn strcmp(left: u8*, right: u8*): i32;
@@ -16,12 +19,15 @@ fn plane(packet: f32*, offset: u32, t: f32, u: f32, alpha: f32): void {
 export fn main(argc: i32, argv: u8**): i32 {
     if argc != 3 { return 2; }
     var resolved = strcmp(argv[1], "expected") == 0;
-    if !resolved && strcmp(argv[1], "initial") != 0 { return 2; }
+    var host = strcmp(argv[1], "host") == 0;
+    if !resolved && !host && strcmp(argv[1], "initial") != 0 { return 2; }
     var color_edit = strcmp(argv[2], "color_edit") == 0;
     var depth_edit = strcmp(argv[2], "depth_edit") == 0;
     var swap = strcmp(argv[2], "swap") == 0;
     var border = strcmp(argv[2], "border") == 0;
-    if !(color_edit || depth_edit || swap || border || strcmp(argv[2], "ordinary") == 0) { return 2; }
+    var lane_edit = strcmp(argv[2], "lane_edit") == 0;
+    var widths = lane_edit || strcmp(argv[2], "widths") == 0;
+    if !(widths || color_edit || depth_edit || swap || border || strcmp(argv[2], "ordinary") == 0) { return 2; }
     var packet: f32[(layout.Layers + 1) * layout.Width * layout.Height * layout.Channels];
     foreach (var &v in &packet) { *v = -12345.0; }
     for (var y: u32 = 0; y < layout.Height; y++) {
@@ -34,7 +40,7 @@ export fn main(argc: i32, argv: u8**): i32 {
             if depth_edit { dt -= 0.25; }
             plane(&packet[0], layout.pixel(layout.SourceLayer, x, y), t, u, -8.0);
             plane(&packet[0], layout.pixel(layout.DepthLayer, x, y), dt, du, -16.0);
-            if resolved {
+            if resolved || host {
                 // In the border variant the group origin moves left/up one.
                 var sx = border && x > 0 ? x - 1 : x;
                 var sy = border && y > 0 ? y - 1 : y;
@@ -43,10 +49,26 @@ export fn main(argc: i32, argv: u8**): i32 {
                 var c = -convert(f32, sy + 1) / 32.0 - (depth_edit ? 0.25 : 0.0);
                 var d = -convert(f32, sx + 1) / 64.0;
                 var dst = layout.pixel(layout.ResultLayer, x, y);
+                if host {
+                    var color = layout.pixel(swap ? layout.DepthLayer : layout.SourceLayer, sx, sy);
+                    var depth = layout.pixel(swap ? layout.SourceLayer : layout.DepthLayer, sx, sy);
+                    var value: f32_4 = {packet[color], packet[color + 1], packet[color + 2], packet[depth]};
+                    working.encode(&value);
+                    if widths { shorter.remap(&value); }
+                    packet[dst] = value.r; packet[dst + 1] = value.g;
+                    packet[dst + 2] = value.b; packet[dst + 3] = value.a;
+                    continue;
+                }
                 packet[dst] = 0.5;
                 packet[dst + 1] = (swap ? c : a) * 0.5;
                 packet[dst + 2] = -(swap ? d : b) * 0.5;
                 packet[dst + 3] = swap ? 1.0 + a + b : 1.0 + c + d;
+                if widths {
+                    var depth = packet[dst + 3];
+                    packet[dst] = 0.5 - b * 0.5 + depth;
+                    packet[dst + 1] = a * 0.5 + depth + (lane_edit ? packet[dst] : 0.5);
+                    packet[dst + 2] = -b + a * 0.5;
+                }
             }
         }
     }

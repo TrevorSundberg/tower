@@ -11,7 +11,16 @@ target=(--jobs 1 --target x86_64-pc-linux-gnu)
 "$TOWERC" "$halo/vulkan.tower" --foundation "$src/foundation.tower" "${target[@]}" \
     --sysroot "${TOWER_SYSROOT:-/}" --cc "${TOWER_LLVM_ROOT:-/usr/lib/llvm-19}/bin/clang" \
     --link "$SDK/lib/libvulkan.so.1" -o "$out/vulkan"
-for variant in ordinary color_edit depth_edit swap alternate border; do
+# Compile the same edited helper on the CPU. The oracle in packet.tower
+# independently computes the cross-lane result.
+mkdir -p "$out/cpu/source"
+mkdir -p "$out/cpu/working"
+cp "$halo/working/"{math,working_color}.tower "$out/cpu/working/"
+cp "$halo/fixture.tower" "$out/cpu/"
+cp "$here/packet.tower" "$out/lane_edit/widths.tower" "$out/cpu/source/"
+"$TOWERC" "$out/cpu/source/packet.tower" --library "${target[@]}" -o "$out/edited_packet.o"
+"$TOWERC" --link-executable "$out/edited_packet.o" "${target[@]}" --sysroot "${TOWER_SYSROOT:-/}" -o "$out/edited_packet"
+for variant in ordinary color_edit depth_edit swap alternate border widths lane_edit; do
     dir=$out/$variant
     mkdir -p "$dir"
     case $variant in
@@ -23,6 +32,12 @@ for variant in ordinary color_edit depth_edit swap alternate border; do
         if [[ $variant == alternate ]]; then mode=ordinary; fi
         "$out/packet" initial "$mode" > initial.bin
         "$out/packet" expected "$mode" > expected.bin
+        if [[ $variant == lane_edit ]]; then
+            "$out/edited_packet" host "$mode" > host.bin
+        else
+            "$out/packet" host "$mode" > host.bin
+        fi
+        cmp expected.bin host.bin
         unset HALO_SWAP
         if [[ $variant == swap ]]; then export HALO_SWAP=1; fi
         HALO_SECOND_SLOT=$(sed -n 's/^resource=sampled-2d-float,group1,binding//p' neighborhood.spv.manifest | tail -1)
