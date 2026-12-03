@@ -204137,6 +204137,32 @@ unverified. This evidence follow-up changes documentation and archives.
 The source revision above owns the runtime measurements.
 [Hosted receipt](https://tower-lang.org/kinmen-build.json)
 
+### Tree-card atlas mip interface requested by Draw
+
+Draw reported that the public array-mip control in SDK `3e04157b`
+(compiler `8cf6fd82`) emitted SPIR-V `f5bc5ff9` and WGSL `7649ae2c`.
+Adding a second array input or output failed the entry signature check
+on both targets. A second used binding attribute of the same type failed
+as a duplicate. The compiler also rejected `WriteRgba16Float2DArray` as
+an unknown type. These are Draw's compile results from receipt
+`be73a7b2-859c-4896-8b37-41efb7cc5794`.
+
+Rendering compared `scaffolding/library/graphics/array_image.tower` at
+`3e04157b` and `4270a9a0`. The declarations are identical. The array
+compute checker still requires three coordinates, one sampled array and
+one writable array. The installed Vulkan binding work at `db2cb83a`
+carries the checked coordinates for that pair. [Array-image declarations](../scaffolding/library/graphics/array_image.tower)
+
+Rendering assignment `92937f00-9a16-4d03-a0f2-a2ccfbc13dc4` tracks
+the 8×8×1 shader with two sampled arrays, two RGBA16F array outputs and
+read-only tree state. Vulkan reads the input mip from `frame.info.z`.
+WebGPU reads LOD zero of a view selecting the previous mip. The bounded
+fixture will check both output planes for weighted taps, zero total
+weight, and untouched disabled and out-of-bounds destinations. The exact
+tree-state layout and per-plane reference words were requested from Draw.
+Draw assignment `b1de697e` retains the production scene and its existing
+Intel captures. The compiler pin and receiver commands are pending.
+
 ### Repeated binding of the two scene planes on host 12
 
 Rendering assignment `eac39c53-a9e9-47d7-be63-c46d16d99aef` started on
