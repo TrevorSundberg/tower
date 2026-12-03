@@ -210069,3 +210069,44 @@ Unity execution, matched safety settings and isolated performance measurements
 remain open. Jenkins #350 on the scoped policy commit
 `504029c3a9f00c7b362a9fe0d1b2a89985dfa54e` reproduced #349's Wasm
 bootstrap failure and supplied no site archive.
+
+### Unversioned and explicit v2 requests on one Graph worker
+
+Host 4, assignment b9380abd-1ea7-4daa-b721-963c8d1852ef. Published
+`33a3298ab` put the effective temporal version in the execution worker's
+session key. The editor owner subsequently made v2 the default in
+`73a9f8c3b`. On base `fdd3e2729`, the existing browser transport test
+sent explicit v2 on every valid request. It could pass if the worker
+mistakenly used the raw, optional field when matching retained sessions.
+
+The regression now omits the field on ticket 1 and sends v2 on ticket 2
+with the same key, worker and program. The real Graph receipt kept source
+revision 1, repaired the left expression from 15 to 30, dispatched 65 guest
+occurrences and reused 1,176. Both guest pointer widths passed. In a
+disposable worker bundle, substituting the raw request field in the key
+made ticket 2 return the correct text from a fresh recording at source
+revision 2. The test failed at both widths on that control.
+
+Ticket 2's print occurrence 1775 held 30. Ticket 3 prepared 50 at the same
+occurrence. Both write rows could be read before the next input. Ticket 4
+named ticket 2 as displayed and tried an unsupported operator. The
+refusal identified source revision 1 and accepted input 2. Ticket 3 became
+unavailable. The entire dispatch page for ticket 2 and its print row,
+including the value, producer-edge range and source span, still matched.
+Retrying ticket 2's input produced the three bytes `30\n`, all the original
+write descriptors, and a Graph v2 noop receipt with zero guest dispatches.
+The worker-message capture also repeated the earlier explicit cancellation
+at the ready prompt on the mixed-version history. The checkbox and its
+editor test belong to c082b85d.
+
+Reproduce with the desktop Playwright project, one worker, selecting
+`graph_opcode_worker.spec.mjs` against the corresponding worker and reactor.
+The canonical bootstrapped serial WASI reactor on the base measured SHA-256
+`89a1a90a66ba44bd4bdf8cf05d96218018a58877fcf1ef1cfb40a9601ab5b698`.
+The test used Chromium 159.0.8154.6. Two interleaved samples on the
+i7-11700KF, pinned to logical CPU 8, ran the full two-width browser test
+with launch and worker bundling. Wall time was 3.82/3.53 s before and
+3.62/3.60 s after. Process CPU was 2.39/2.10 s before and 2.18/2.14 s
+after. GNU time reported peak RSS of 373,064/373,316 KiB before and
+351,056/353,248 KiB after. The change extends browser checks and ABI
+documentation. Production code and native instrumentation have no delta.

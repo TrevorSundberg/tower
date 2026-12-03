@@ -21,17 +21,17 @@ for (const pointerBytes of [4,8]) {
       worker.postMessage(message);
     }), message);
     const files = [{path:'main.tower',text:source}];
-    const input = (id, stdin, displayedStreamId) => send({id,backend:'interpreter',wholeProgramTemporal:true,
-      graphTemporalVersion:2,streamKey:'worker ABI',entry:'main.tower',files,drive:[...files,platform],
-      builtins,stdin,displayedStreamId,pointerBytes});
+    const request = {backend:'interpreter',wholeProgramTemporal:true,streamKey:'worker ABI',
+      entry:'main.tower',files,drive:[...files,platform],builtins,pointerBytes};
+    const input = (id, stdin, displayedStreamId) => send({...request,id,stdin,displayedStreamId,graphTemporalVersion:2});
     const inspect = (revision,table,first,count) => send({id:revision,command:'inspectGraphOpcodes',
       sourceRevision:1,displayedStreamId:revision,table,first,count});
     const base = '(2+3)*(7-4)';
     const evidence = [];
     try {
-      const fresh = await input(1,base);
+      const fresh = await send({...request,id:1,stdin:base});
       expect(fresh.result?.output, fresh.error).toBe('15\n');
-      expect(fresh.opcodeReceipt).toMatchObject({version:2,input:1,mode:'fresh'});
+      expect(fresh.opcodeReceipt).toMatchObject({backend:'graph',version:2,revision:1,input:1,mode:'fresh'});
       expect((await inspect(1,'rows',0,129)).error).toBe('Invalid opcode page');
       const first = (await inspect(1,'rows',0,128)).opcodePage;
       expect(first).toMatchObject({version:2,sourceRevision:1,displayedStreamId:1,table:'rows',first:0});
@@ -44,26 +44,37 @@ for (const pointerBytes of [4,8]) {
 
       const left = await input(2,'(2+8)*(7-4)',1);
       expect(left.result?.output, left.error).toBe('30\n');
-      expect(left.opcodeReceipt).toMatchObject({version:2,changedInputBytes:1});
-      const dispatch = (await inspect(2,'dispatches',0,512)).opcodePage.items;
+      expect(left.opcodeReceipt).toMatchObject({backend:'graph',version:2,revision:1,input:2,mode:'repair',changedInputBytes:1});
+      expect(left.stream.previousRevision).toBe(1);
+      const dispatchPage = (await inspect(2,'dispatches',0,512)).opcodePage;
+      const dispatch = dispatchPage.items;
       expect(dispatch.length).toBeGreaterThan(0);
       expect(dispatch.length).toBe(left.opcodeReceipt.reexecuted);
       expect(left.trace.calls.map(call=>call.name)).toContain('evaluate_left');
       expect(left.trace.calls.map(call=>call.name)).not.toContain('evaluate_right');
       expect((await inspect(1,'rows',0,128)).opcodePage).toEqual(first);
-      evidence.push({left:left.opcodeReceipt,dispatch});
+      expect(left.opcodeReceipt.writes).toHaveLength(1);
+      const [write] = left.opcodeReceipt.writes;
+      const writePage = async revision => (await inspect(revision,'rows',write.occurrence-1,1)).opcodePage;
+      const acknowledgedWrite = await writePage(2);
+      expect(acknowledgedWrite.items).toMatchObject([{id:write.occurrence,source:write.span,value:'30'}]);
+      evidence.push({left:left.opcodeReceipt,dispatch,acknowledgedWrite});
 
       // A completed preview can arrive after the display has moved on.
       const unseen = await input(3,'(2+8)*(7-2)',2);
       expect(unseen.result?.output, unseen.error).toBe('50\n');
       expect((await inspect(3,'dispatches',0,512)).opcodePage.items).toHaveLength(unseen.opcodeReceipt.reexecuted);
+      expect((await writePage(3)).items).toMatchObject([{id:write.occurrence,value:'50'}]);
+      expect(await writePage(2)).toEqual(acknowledgedWrite);
       const rejected = await input(4,'(2+8)/(7-4)',2);
       expect(rejected.error).toContain('Temporal repair requires a new control path');
       expect(rejected.graphInputRejected).toEqual({version:2,sourceRevision:1,acceptedRevision:2});
       expect(rejected.result).toBeUndefined();
       expect((await inspect(3,'rows',0,1)).error).toContain('No matching displayed');
-      expect((await inspect(2,'dispatches',0,512)).opcodePage.items).toEqual(dispatch);
-      const unsupported = await send({id:5,backend:'interpreter',wholeProgramTemporal:true,graphTemporalVersion:3});
+      expect((await inspect(2,'dispatches',0,512)).opcodePage).toEqual(dispatchPage);
+      const retainedWrite = await writePage(2);
+      expect(retainedWrite).toEqual(acknowledgedWrite);
+      const unsupported = await send({...request,id:5,stdin:base,displayedStreamId:2,graphTemporalVersion:1});
       expect(unsupported.error).toBe('Unsupported Graph temporal version');
       const oversized = await input(6,'x'.repeat(65537),2);
       expect(oversized.error).toContain('input limit');
@@ -75,11 +86,13 @@ for (const pointerBytes of [4,8]) {
       expect(stale.error).toBe('No matching displayed Graph input revision');
       const same = await input(9,'(2+8)*(7-4)',2);
       expect(same.result?.output, same.error).toBe('30\n');
-      expect(same.opcodeReceipt.reexecuted).toBe(0);
+      expect(same.opcodeReceipt).toMatchObject({backend:'graph',version:2,revision:1,input:9,mode:'noop',reexecuted:0});
+      expect(same.opcodeReceipt.writes).toEqual(left.opcodeReceipt.writes);
+      expect(same.stream.previousRevision).toBe(2);
       expect(same.trace.rows).toEqual([]);
       expect(same.stream.stdoutEdges).toEqual([]);
       expect((await inspect(9,'dispatches',0,1)).opcodePage.items).toEqual([]);
-      evidence.push({unseen:unseen.opcodeReceipt,rejected,oversized,same:same.opcodeReceipt});
+      evidence.push({unseen:unseen.opcodeReceipt,rejected,retainedWrite,unsupported,oversized,same:same.opcodeReceipt});
     } finally {
       await page.evaluate(() => window.graphWorker.terminate());
       await info.attach('worker-receipts', {body:JSON.stringify(evidence),contentType:'application/json'});

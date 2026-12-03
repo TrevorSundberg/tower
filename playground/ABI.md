@@ -490,12 +490,15 @@ The production execution worker selects this request when an ordinary
 `graphTemporalVersion: 2`. Use the same `streamKey`, increasing `id` and
 `displayedStreamId` protocol described above. Answer `ready` with
 `{command:"execute",id}`. The completed reply includes `opcodeReceipt`,
-`result`, `trace` and `stream`. The receipt carries `version: 2`, the
+`result`, `trace` and `stream`. The worker reply identifies its backend as
+`"interpreter"`. Its `opcodeReceipt` carries `backend: "graph"`, `version: 2`, the
 initial request ID in `revision`, the candidate ID in `input`, guest
-dispatch and reuse counts, and separate recorder counters. The version
-is part of the retained session identity. A missing opcode export or an
-unsupported request fails explicitly. The editor requests version 2 and a worker request without a version defaults
-to 2. A version-1 worker request returns an unsupported-version diagnostic.
+dispatch and reuse counts, and separate recorder counters. The worker uses
+the effective version in its retained session key. Omitting `graphTemporalVersion`
+selects version 2. On the same worker, a subsequent explicit v2 request with
+the same program, target and stream key reuses that history when its
+`displayedStreamId` matches. A missing opcode export or an unsupported version
+returns an error. The editor sends version 2 explicitly.
 
 A worker client can inspect a prepared or acknowledged result without changing
 its acknowledgment state. Request one page with `{command:"inspectGraphOpcodes",id,sourceRevision,displayedStreamId,
@@ -511,8 +514,12 @@ range returns an error. Inspecting history is optional.
 When the opcode service rejects a candidate after an earlier revision was
 acknowledged, the worker sends `error` and
 `graphInputRejected:{version:2,sourceRevision,acceptedRevision}`. Keep
-that displayed result and its worker. Use the same `displayedStreamId`
-and a new request ID for the next edit. A rejected candidate has no output
+that displayed result and its worker. Its dispatch page and the occurrence
+rows identified by its receipt's `writes` remain available. A completed
+reply for a different input can be inspected without acknowledging it.
+Retry the displayed input with its `displayedStreamId` and a new request ID
+to receive the same output and writes in a v2 `noop` receipt with zero guest
+dispatches. A rejected candidate has no output
 or source marks. A first-run failure has no accepted-revision receipt.
 
 Version 2 exposes accepted `occurrences` and `operandEdges`. Page
