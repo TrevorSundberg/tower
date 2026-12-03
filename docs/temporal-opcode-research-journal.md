@@ -197615,6 +197615,60 @@ It qualifies the frozen Linux-hosted compiler on the two named execution
 targets. The journal is the only project change, so timing, allocation
 and sanitizer measurements do not apply to this commit.
 
+### External floating-point callers with the numeric-semantics driver at 128b232d
+
+The distributed compiler manager assigned host 2
+`b81c559a-f3f8-4c94-8636-e0adade9ea2d` to run the frozen external callers
+with the source-built driver published at `128b232dd311b54017e433f00cf40f4f314a1cbc`,
+SHA-256 `97f5993093193d4bb65568ec6d0ae97e9d3ef0de5cf9790aa9d5e1129626b27e`.
+Both input archive digests and all 13 required members verified. Packet
+`9774a745` supplied the executable and its complete `share/tower` directory.
+Packet `5811548b` supplied the precompiled callers, callee sources, independent
+oracles and link runtime. Its earlier compiler verdict applies to `d5621095`.
+
+Each row passed on `x86_64-unknown-linux-gnu` and `wasm32-unknown-unknown`
+with both `--numeric-semantics native` and `--numeric-semantics deterministic`.
+All twelve processes exited 0. Each depfile identified the packaged grammar.
+
+| PR (reviewed head → main integration) | Result per target and mode |
+| --- | --- |
+| 32 (`e76a08d3` → `8884c7e7`) | All 256 ordered pairs matched the integer rank oracle for six predicates at both widths, including signed zero and NaNs. |
+| 58 (`5128d88e` → `f1b00819`) | All 524,528 width checks passed. The caller stdout matched the retained reference. The GNU libc provider independently reproduced it. The known-bad provider exited 1 on each target with the original diagnostic words and 633 mismatches. |
+| 87 (`1026b03a` → `d5621095`) | All 77 output words matched the retained table derived from glibc strtof/strtod. The separate control on both targets printed 1593835521 for direct conversion of 9223372586610589697 to binary32 and 1593835520 through binary64. |
+
+On GNU, each mode passed the original 16-state MXCSR comparison caller,
+which reads the complete register before and after the corpus. The second
+original caller checked a return word and the register after each of 13
+operations in eight environments. All 208 checks passed across the two modes.
+
+The native callee objects had empty undefined-symbol lists. GNU disassembly
+showed `ucomiss/ucomisd`, `cvtsd2ss/cvtss2sd` and `cvtsi2ss/cvtsi2sd`,
+with MXCSR save and restore. Wasm used floating comparisons, demote/promote
+and signed/unsigned integer conversions. Each deterministic callee referenced
+exactly its operation's helper (`tower_strict_float_binary`,
+`tower_strict_float_convert` or `tower_strict_float_from_integer`), with a
+matching relocation. All six omitted-mode objects equaled explicit native.
+All twelve explicit objects equaled the corresponding default/strict callee
+objects in `5811548b`. The six linked Wasm modules differed in the custom
+`name` section. Removing it made every pair identical, and relinking with
+the original output filenames reproduced all six complete files.
+
+Host 2 used an Intel Core Ultra 9 285K, Linux x64, CPUs 0–23, a quota of
+11.52 CPUs, Debian LLVM/Clang/LLD 19.1.7, glibc 2.36 and Node 24.22.3.
+`replay.sh` in the evidence packet ran one request at a time with
+`towerc SOURCE --jobs 1 --library --target TRIPLE --bedrock BEDROCK --foundation FOUNDATION --depfile DEPS --optimized-ir IR -o OBJECT`
+and the selected mode. GNU used Clang/LLD, the retained x64 runtime
+`0c141f1cdbfbeb705dca0c276dda1522ebcdca3bffb3866dbbcfa7825683f8a2`
+and, for top-level callers, the packaged `guest_runtime_main` extracted and
+renamed to `main`. Wasm used `wasm-ld --no-entry --allow-undefined` with
+the original export and runtime `ec7cd865edd574eb8440d6c84ac739caa0ea8de42152c1b059dbb6b02ff6e10f`.
+The packet preserves the commands, caller hashes, IR, disassembly, linked
+artifacts, stdout and exits. An initial shell quoting error stopped the
+wrapper before the matrix. The corrected wrapper passed syntax and execution
+checks. No compiler or ABI repair was needed. This journal-only change has
+no runtime performance measurement. Staging, sanitizers, other target filters
+and bootstrap retain their earlier qualification scopes.
+
 ### Imported WebGPU array-mip application on host 9
 
 Rendering assignment `03a2b194-b6b7-4a5e-b68b-2d7f43f60aa1` starts at
