@@ -209151,3 +209151,63 @@ Source-level UBSan and sanitizer instrumentation inside X11, the browser
 and the GPU driver remain unavailable. Assignment evidence includes the
 failed logs. The corresponding source checks and hardware observations
 are independent of the pending Jenkins site revision.
+
+#### Requested-frame publication and replacement checks
+
+The assigned publisher rebased onto `22826e16f92bf4939d5f636bc8dab3313bd42c4b`,
+reran the clock, Pong, Win32 object, X11 and WebGPU checks, and read back
+`a25904661d715bf1b694fcd103eed3113c5a63a3` from Tower main. The public
+bootstrap resource checksum check passed. The Linux input owner can use
+`library.graphics.linux.frame_window.run_x_frames` and borrow each XCB
+input event on the window thread. The shutdown callback runs while the
+display is live.
+
+On that source the browser stopped at four completed frames when the canvas
+width became zero. The count held for 300 ms. Restoring width and explicitly
+requesting frames reached twelve. The next check restarted the sequence and
+reloaded the page with just the shared red increment edited from 17 to 15.
+The edited Wasm SHA-256 was
+`15b758175ae66d97649b6f4516e5f5ce654a38fdd57df16bda0a6fa1277317a7`.
+The completed browser pixel changed to (180, 34, 51). Reloading the original
+program during another run restored (204, 34, 51). The native X11 window
+read back 0xcc2233 at rest, 0x112233 after a targeted restart click, and
+0xcc2233 after the new sequence. Unmapping and mapping also completed a
+fresh sequence. Closing the window terminated the pump.
+
+Two 2-second Chromium timeline samples compared settled canvases with the
+same verified RGB (204, 34, 51). The legacy `presentCanvas` from
+`bca4b72bb`, paused through its ordinary control, fired 120 animation
+callbacks in each sample. Their summed elapsed event durations were 12.097
+and 12.298 ms. The completed requested-frame program fired zero in both
+samples. Both timing locks were held on host 12. These traces measure idle
+callback traffic. The samples exclude initial GPU work and carry no estimate
+of whole-browser CPU or energy savings.
+
+Jenkins build 333 selected the exact implementation revision and finished
+with FAILURE. Its artifact list was empty. The bootstrap comparison reported
+`Unexpected runtime dependency: __table_base` for
+`interpreter-wasm32-unknown-unknown`. Build 332 had already failed on the
+same unit and symbol at `0b9ef4feeefcaa6992b2ba1d2b62fa576e621453`,
+before the first frame-request commit. The following focused reproduction
+on the implementation revision emitted an object with SHA-256
+`fbbd3751baae44604bd807150c2440a91e75724949d2808222ce40d2b5896a58`.
+Its undefined symbols included both `__indirect_function_table` and
+`__table_base`. The interpreter's current bootstrap symbol policy admits
+the former. The compiler manager owns that comparison.
+
+```sh
+bootstrap/linux-x64/towerc scaffolding/compiler/units/interpreter.tower \
+  --jobs 1 --library --target wasm32-unknown-unknown \
+  --bedrock scaffolding/bedrock.tower --foundation scaffolding/foundation.tower \
+  --optimized-ir /tmp/interpreter.ll -o /tmp/interpreter.o
+llvm-nm --undefined-only /tmp/interpreter.o
+git kinmen-builds show 333
+git kinmen-builds log 333
+```
+
+The live receipt after #333 still identified successful build 327 at
+`83438234bb7a3776a1fc6d4345eea2ab684fda67` and archive SHA-256
+`f3e1bf703608990e0a285f4b047b2a52ff8e7510482fa2ee69b8161e7ee2d075`.
+The frame providers are published in Git. Site qualification needs a
+successful matching main build and its hosted archive receipt. This
+follow-up records verification against the implementation commit.
