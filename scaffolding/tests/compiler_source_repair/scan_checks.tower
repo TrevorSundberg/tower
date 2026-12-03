@@ -4,6 +4,7 @@ import .execution_support;
 import ..host.driver_request;
 import ..host.driver_support;
 import ..compiler.execution_session;
+import ..compiler.temporal_opcode_repair;
 import ..library.bytes_interface;
 import ..library.temporal_source_diff;
 import ..library.testing;
@@ -48,6 +49,22 @@ fn check_scan(root: u8*, program: u8*, fixture: u8*, original: u8*, change: u8,
     assert(session.machine.failed
         && execution_text(&session.error, "Temporal repair requires a new control path"),
         "Changed validation path must report its actual repair limit");
+    // The failed step advanced its cursor past the attempted occurrence.
+    // Read the old guard from accepted history and its new input from the
+    // candidate before cancellation releases that candidate's value vector.
+    var repair = &session.graph_temporal.candidate.repair;
+    var history = &accepted.history;
+    var id = repair.cursor;
+    assert(id > 0 && id <= history.rows.length);
+    var guard = &history.rows.data[id - 1];
+    assert(guard.kind == TemporalOpcode.Guard && guard.count == 1);
+    var producer = history.edges.data[guard.first].operand.producer;
+    var proposed = opcode_read_operand(history, repair, guard.first);
+    assert(producer > 0 && producer < id && (guard.value != 0) != (proposed != 0),
+        "Refused guard must consume a changed control decision");
+    printf("refused_guard=%zu producer=%zu before=%zu proposed=%zu file_byte=%zu entry=%zu\n",
+        id, producer, convert(usize, guard.value), convert(usize, proposed),
+        bits(usize, match_at) - bits(usize, file.data) + operand_offset, convert(usize, entry));
     assert(execution_session_graph_cancel(session) && session.graph_temporal.accepted == accepted);
     match_at[operand_offset] = old;
     assert(source_opcode_run(handle, file.data, file.length) == result

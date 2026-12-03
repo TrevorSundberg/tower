@@ -206945,3 +206945,59 @@ adapter timing, sanitization or before/after production performance is claimed.
 
 The native fixture executable SHA-256 was
 e4f9c26483ace8700eb84076f4972a0740dde4fe6f3dbc79e76ca51e7077faae.
+
+### First refused compiler source guard on the published Graph interface
+
+Host 12 rechecked the compiler caller for dc153592 on 45b8145d. The shared
+request first landed at 91f0fe1c and the caller at c5cf645c. An indexed
+load can now select different byte producers. Both compiler preflight
+controls still reach a changed guard before they can accept a NUL edit
+of the same length. The focused CTest reads the last attempted occurrence
+from the failed step's cursor and checks its kind, single input edge and
+the accepted and proposed boolean values. It reads the candidate before
+cancellation. The IDs below come from execution and are not test inputs.
+
+| Checked function | File byte | Input producer | Refused guard | Accepted → proposed |
+| --- | ---: | ---: | ---: | --- |
+| source_first_nul on the CLI entry | 108 | 8251 | 8252 | false → true |
+| tower_utf8_validate on the imported module | 45 | 4075 | 4076 | false → true |
+
+The ordinary clean CLI reported “Source contains NUL bytes” for the entry
+and identified producer as an imported source containing invalid bytes at
+the entry's import span. Both diagnostics agreed at one and four workers.
+All four invocations exited 1 without emitting an object. Each Graph
+candidate reported “Temporal repair requires a new control path”. Cancelling
+preserved the accepted run, and restoring the original byte dispatched
+zero. These guards would exit the scan early. Repair needs to create
+the return path and retire the now-unreachable iterations and their effects.
+The next compiler boundary is the parser recognizer step that produces a
+syntax entity and its span. That entity and its source owner must survive
+long enough for semantic and lowering workers to consume producer versions.
+
+The clean native build and eight-save matrix still agreed on all 32 CLI
+comparisons and fourteen guest runs. The later independent body and its
+lowering both executed after the operand edit. The minimal control exited
+1. The Linux native CTest passed and prints both refusal receipts with -V.
+A matched run of the focused test before and after the added observations
+used LLVM 19.1.7, host 12's Ryzen 5 5600X, CPU 2 and both timing locks.
+Four alternating samples per arm had median wall/CPU times of 0.35/0.34 s
+and median peak RSS of 78572/78580 KiB before/after. All earlier receipts
+matched after removing the two new lines. This test observer reads existing
+rows and retains no additional history. The ASan and LLVM bounds builds of
+the test entry passed. TSan exited 139 during startup on the host's denied
+personality(ADDR_NO_RANDOMIZE) call.
+
+A second control uses a valid edit. Append the six bytes for a line comment
+`// ab` and a newline to producer.tower. Replace bytes 53 and 54 with C3 A9
+to spell “é” inside the comment. The ordinary compiler emitted identical
+objects and printed 13 and 8 before and after the edit at both widths.
+The combined experimental client accepted the first save. On the second
+save its explicit decoder history returned width 2 and scalar 233 for the
+window at 53, then dispatched the old window at 54, now a continuation
+byte, returning width 0. temporal_file_update rejected the correction
+before the Graph import validator ran. Only revision 1 has Graph receipts.
+The old ASCII window wrote zero and then its scalar. The continuation
+path only writes zero, while temporal_repair requires the previous fixed
+access sequence to end. This is a separate, earlier limit for this valid
+save. A parser-owned repair must retire the decoder occurrence at 54 when
+the new cursor advances from 53 to 55.

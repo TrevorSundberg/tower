@@ -68,6 +68,9 @@ ctest --test-dir "$native" -R '^tower-compiler-source-opcodes$' --no-tests=error
 
 It asserts convergence on each file, then inserts a NUL in place of the edited
 byte. The resulting branch flip currently fails with a control-path diagnostic.
+With CTest's `-V` option, `refused_guard` identifies the attempted one-based
+occurrence. Its receipt gives the consumed producer, both guard values and
+the edited file offset. The probe reads the candidate before cancellation.
 Cancelling must preserve the prior accepted history and permit a zero-dispatch
 retry. This test and the native client qualify a compiler experiment on Graph.
 The ordinary released editor, retained semantic and lowering workers, and
