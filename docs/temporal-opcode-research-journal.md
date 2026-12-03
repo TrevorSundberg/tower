@@ -206744,3 +206744,54 @@ effect, allocation and address, and reports the shared engine's guest reuse,
 interpreter tasks, recorder dispatches, changed memory and live allocation
 index capacity. The shared engine tracks sparse lifetime edits on a fixed
 path. The NUL rejection directly exercises the remaining structural limit.
+
+### Rechecked compiler source scans at c5cf645c
+
+The publisher read back c5cf645ce3d634c2ff11293cccc38b16b2b9e29b on main.
+The eight-save matrix compared 32 fresh CLI requests, including all four
+syntax-error comparisons. The native object arm linked and ran fourteen
+guests. The changed Foundation statement in adjusted adds 8 in place of
+3. The next edit changes only factor's return from 2 to 4. The adjusted
+call through the import then produces 28. Undo recovers the first artifact
+byte for byte. The syntax_next boundary returned six declarations on valid
+saves and two before the error. In syntax_session_next the recognizer
+steps a parser stream, returns a root, reads its match span and selects
+the construct from its first child. A future observation there can tie
+individual syntax entities and later semantic body jobs to their consumed
+producer versions. The current declaration counter alone cannot do that.
+
+On identical input the root/import scans reused all 15997/4452 guest rows.
+The operand edit reused 15993 root rows and changed one memory byte.
+The alias edit reused 4440 import rows and changed one memory byte.
+The two histories occupied 3819776 and 1393408 bytes in the measured
+indexes with live allocation slots included. Broad edits and repeated
+undo kept those capacities. On the four-worker operand edit, the adjusted
+and independent body callbacks overlapped for 13.98 microseconds on
+distinct threads. The later body executed again.
+
+| Workers | Cold | Direct | Opcode | Checkpoint |
+| --- | --- | --- | --- | --- |
+| 1 | 0.19 / 0.18 / 90056 | 2.67 / 2.66 / 92092 | 3.04 / 3.03 / 127464 | 3.00 / 2.99 / 128712 |
+| 4 | 0.21 / 0.22 / 98212 | 2.99 / 3.19 / 103460 | 3.35 / 3.55 / 141680 | 3.32 / 3.51 / 136440 |
+
+These are medians of three interleaved samples under the same isolated
+CPU settings and sixteen-save workload as the previous table. Units are
+wall seconds, summed user/system seconds and peak RSS in KiB. The
+one-worker opcode driver's first/no-op/body/alias/broad medians were
+175.4/166.8/167.5/166.0/165.6 ms. The focused Linux CTest passed after
+both validator histories rejected and cancelled their changed paths.
+The full one/four-worker matrix passed the ASan and bounds builds again.
+The final ASan IR contained 148 runtime calls within source_opcode_run,
+13 within parser_validate, 9 within session_source_nul and 21 within
+the body/lowering dispatch observer. TSan again exited 139 before main.
+Its runtime reported a denied personality(ADDR_NO_RANDOMIZE) call.
+The ordinary parser and worker
+transport remain outside those coverage figures.
+
+The clean build and native matrix are reproducible with build.sh --clean
+and run.sh under scaffolding/tests/compiler_source_repair. Host 12 lacked
+system development objects. Its local CMake check supplied the extracted
+Debian sysroot to the generated hosted link commands. Both native builds
+used the repository's published bootstrap. At source publication
+the public commit status had no Jenkins result, the Jenkins endpoint
+required authentication and the site still served revision 4270a9a0.
