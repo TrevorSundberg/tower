@@ -1,7 +1,14 @@
 import tower;
 import .backend.spirv_compute;
+import .library.graphics.word_grid;
 
 export fn llvm_worker_emit_shader(program: SemanticProgram*, selected: FoundationNode*, result: ByteBuffer*,
     stage: WordShaderStage, offset: usize*, options: WgslEntry*, local: WordWorkgroup*, indexed: IndexedWordStorage*): u8* {
     return emit_bound_word_shader(program, selected, result, stage, ShaderProfile.WebGPU, offset, options, *local, indexed, null);
+}
+
+export fn browser_emit_graphics_stage(program: SemanticProgram*, selected: FoundationNode*, result: ByteBuffer*,
+    stage: WordShaderStage, offset: usize*, options: WgslEntry*, graphics: PackageGraphicsInterface*): u8* {
+    return emit_parameter_shader(program, selected, result, stage, ShaderProfile.WebGPU, offset, options,
+        {ScalarWordEdge, ScalarWordEdge, 1}, null, graphics, null, null, false, true);
 }

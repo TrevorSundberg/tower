@@ -205794,3 +205794,131 @@ per batch. Renderer process peak RSS sampled across the large batches was
 process and include its DOM and JavaScript allocations. They measure UI
 rendering. The feature's guest dispatch and native sanitizer evidence
 continues to belong to the pinned runtime source.
+#### Jenkins 317 first-edit object budget
+
+The distributed compiler manager reported that the next integrated build,
+Jenkins 317, finished compiler packaging in 17 seconds and linked all five
+targets. Site packaging then refused 25 first-edit objects at 4,247,621
+bytes, 53,317 above the 4,194,304-byte limit. These are backing-buffer
+sizes before transport compression. The public receipt for the passing
+comparison identified `4270a9a0434a0a7cb181992010bba53703bb822b`.
+
+Host 4 verified the passing recipe, object index and LLVM generator against
+the deployed manifest. Using that generator and its normal four compile
+workers, `compileUnits` rebuilt the recipe with the affected sources from
+`7bec3a71ca896c0785605cc4ff2a5b7ff1d76e5d`. The generated entries and
+link inputs came from the passing release. This replay reproduced the
+reported aggregate. Jenkins did not supply individual object hashes.
+
+| Object | Passing bytes | Replayed bytes | Growth |
+| --- | ---: | ---: | ---: |
+| compiler-ide.o | 321,855 | 387,908 | 66,053 |
+| backend-linker.o | 430,200 | 443,414 | 13,214 |
+| compiler-evaluation.o | 84,273 | 89,308 | 5,035 |
+| compiler-interpreter.o | 133,445 | 137,762 | 4,317 |
+| All 25 objects | 4,159,002 | 4,247,621 | 88,619 |
+
+The remaining 21 objects matched in size and 19 matched in SHA-256. The
+assignment archive contains every row. The Graph IDE and the backend linker
+each included the WGSL emitter. The previous repair at `e32fc963` had
+already given both LLVM reactors one backend copy. A first trial moving the
+foreign name mangler to that object exceeded the 65,536-node generic
+expansion budget and was discarded.
+
+The candidate places WGSL emission alongside parser presentation in the
+existing browser format object, which all three reactors already link.
+The Graph IDE supplies program, entry, workgroup policy and graphics
+interface through a synchronous typed call. Its caller owns the output
+buffer and graphics interface, reads them on return and disposes the
+buffers after formatting. The LLVM worker keeps its existing shader entry.
+The native parser presentation unit retains its original source. The first
+trial lacked a direct word-grid import for the scalar workgroup constant.
+
+The ordinary browser collector reproduced the exact 25-object refusal using
+the retained generator, its checked support archives and the reconstructed
+recipe. On a matched `666ce6ad` source pair the stock and shared-emitter
+recipes totalled 4,248,454 and 4,009,276 bytes. Exactly three objects changed.
+The IDE went from 387,908 to 145,855 bytes, the linker from 443,414 to
+166,730 and parser format from 38,329 to 317,888. The other 22 objects were
+byte-identical. This leaves 185,028 bytes inside the existing limit.
+
+The normal project linker accepted all three successor reactors in both
+arms. The Graph reactor grew from 2,011,347 to 2,033,969 bytes. The LLVM
+and cross reactors each grew by 1,538 bytes. The linked size and the sum of
+editable objects measure different artifacts. Graph produced identical
+Foundation for Bound vertex colors, a fragment edit and the repaired
+source. Both LLVM reactors produced the same vertex WGSL and the same
+missing-export diagnostic before and after the change.
+
+With the locally linked LLVM successors, fresh portable and threaded
+reactors and verified support from the passing release, the required
+site build ran `collectFirstEdit` and packaged all 25 objects. The
+desktop comment edit and Pixel 7 operation edit each matched the forced
+full build. Both manifest checks passed (four cases, one Playwright
+worker). This first integration run used the retained support and recipe
+layout. The separate clean vendor build checks the release producer.
+
+In a source substitution control, reverting the two shader backend modules
+and packaged graphics library sources to their passing versions reduced
+the replayed IDE object by 18,924 bytes and the linker by 13,214 bytes.
+The restored linker size matched the passing row, though its hash differed.
+With those older shader sources the IDE still exceeded its passing size by
+47,129 bytes. This control held the temporal execution changes in place.
+
+The paired successor export lists retained every previous name. Graph gained
+`llvm_worker_emit_shader` and `browser_emit_graphics_stage`. LLVM and cross
+gained the latter wrapper. Release Wasm uses dynamic exports for these Tower
+unit entry points. The focused rendering check compared Bound Foundation
+and vertex WGSL bytes and exercised a missing shader export. It makes no
+adapter or frame-readback claim. The CMake Wasm profiles refused both
+`TOWER_SANITIZER=address` and `thread` at configuration because those modes
+require native Linux x64. There is no Wasm UBSan mode.
+
+For the clean release on host 4, the checked-in bootstrap, native LLVM
+19.1.7 tools and WASI SDK 34 built portable and threaded browser targets.
+The native launcher supplied the host sysroot for link commands. Native
+tablegen and the LLVM and cross targets used pinned vendor source
+`1e57ee22ca274b663eeb279fd86e7010a8441c99`. An initial native tool
+configuration lacked a system linker and the first tablegen build lacked
+Linux headers. The local toolchain configuration and Debian headers
+resolved those prerequisites. All seven regenerated target-pack inputs
+matched the passing hosted assets. The first compiler-project run could
+not start its configured `/usr/bin/ninja` on this host. The same packager
+read the final build depfiles and link commands with the installed Ninja
+1.11.1 mapped at that path for its process.
+
+Main advanced with an output-pane change, a browser regression and journal
+updates. The rebased compiler and CMake inputs matched the frozen build.
+The required-threads, required-backends site on the integrated tree produced
+the same 25 object SHA-256 values as the trial. All 215 assets verified
+against local manifest `07eda4ef16433611b23318409a522431b8ddea3cc5a0ad6abd58429686c77c4f`.
+Recipe SHA-256 was `05e5e1734ea500c89c199b0b1fdf6da278a2fa61af3177486187b96f78bea7c6`
+and first-edit index SHA-256 was
+`231bb249b79baedca47fcd29817ae4c21eae33b11802174b16f61583bf5310b6`.
+On this build `compiler-first-edit.spec.mjs --project desktop --project
+mobile --workers=1` passed all four cases in 2.2 minutes with zero skips,
+retries or failures. The normal Graph, LLVM and cross assets also reproduced
+the paired rendering results.
+
+A host timing lock serialized all measurements on host 4 (Intel Core
+i7-11700KF, 8 cores, 16 logical CPUs, affinity 0–6, cgroup quota 7.68
+CPUs). The two-second preflight was 99.4% idle. Each compile used the
+same Node v24.22.3 generator host, a warm filesystem and a fresh process.
+The small fixture compiled the three affected units. Every produced object
+matched its arm's saved bytes. CPU is user plus system time and RSS is the
+process peak in KiB. Each cell contains one stock run and one repaired run.
+
+| Units | Workers | Wall seconds, stock / repaired | CPU seconds, stock / repaired | Peak KiB, stock / repaired |
+| ---: | ---: | ---: | ---: | ---: |
+| 3 | 1 | 12.99 / 11.26 | 19.12 / 17.05 | 625,412 / 554,732 |
+| 3 | 4 | 8.07 / 5.62 | 23.33 / 22.08 | 1,050,420 / 1,020,804 |
+| 25 | 1 | 57.96 / 56.46 | 68.44 / 67.07 | 839,256 / 841,008 |
+| 25 | 4 | 21.84 / 20.99 | 94.01 / 86.79 | 2,149,916 / 2,015,796 |
+
+The serial full compile used 1,752 KiB more peak memory in the repaired
+sample. The four-worker full compile used 134,120 KiB less. The timed
+Graph/LLVM/cross rendering probe ran in stock, repaired, repaired, stock
+order. Stock took 1.51 seconds twice and repaired took 1.54 and 1.51
+seconds. All four transcripts matched. These samples describe these
+fixtures on this host. Allocation counters were unavailable on the
+release generator. The packet retains user/system time and every peak.

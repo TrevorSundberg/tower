@@ -129,7 +129,7 @@ fn compiler_project_unit_source(name: u8*): u8* {
     if strcmp(name, "tower-compiler-query-checks.o") == 0 { return "tests/evaluation_query_checks.tower"; }
     if strcmp(name, "tower-compiler-interpreter.o") == 0 { return "compiler/units/interpreter_browser.tower"; }
     if strcmp(name, "tower-compiler-evaluation.o") == 0 { return "compiler/units/evaluation.tower"; }
-    if strcmp(name, "tower-compiler-parser-format.o") == 0 { return "compiler/parser_presentation.tower"; }
+    if strcmp(name, "tower-compiler-parser-format.o") == 0 { return "compiler/units/browser_presentation.tower"; }
     if strcmp(name, "tower-compiler-parser-integration.o") == 0 { return "compiler/parser_integration.tower"; }
     if strcmp(name, "tower-compiler-parser-fixtures.o") == 0 { return "tests/parser_integration.tower"; }
     if strcmp(name, "tower-compiler-template-build.o") == 0 { return "compiler/units/template_build.tower"; }

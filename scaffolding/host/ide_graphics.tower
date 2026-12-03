@@ -1,6 +1,5 @@
 import tower;
 import .backend.graphics_requests;
-import .backend.spirv_compute;
 import .backend.wgsl;
 import .compiler.foundation_types;
 import .compiler.format_types;
@@ -10,6 +9,13 @@ import .library.graphics.graphics_shader_input;
 import .library.bytes_types;
 import .library.bytes_interface;
 import .library.vector;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn sem_name(node: FoundationNode*): u8*;
+extern fn sem_equal(left: u8*, right: u8*): bool;
+
+extern fn browser_emit_graphics_stage(program: SemanticProgram*, selected: FoundationNode*, result: ByteBuffer*,
+    stage: WordShaderStage, offset: usize*, options: WgslEntry*, graphics: PackageGraphicsInterface*): u8*;
 
 struct WebGpuStageLiteral { code: ByteBuffer; header: u8[GraphicsHeaderBytes]; }
 
@@ -31,8 +37,7 @@ fn ide_graphics_literals(program: SemanticProgram*, owned: vector(WebGpuStageLit
         *artifact = default;
         var wgsl: WgslEntry = {name: "main", flip_y: request.stage == WordShaderStage.Vertex, ..default};
         var graphics: PackageGraphicsInterface = default;
-        var error = emit_parameter_shader(program, selected, &artifact.code, request.stage, ShaderProfile.WebGPU, offset, &wgsl,
-            {ScalarWordEdge, ScalarWordEdge, 1}, null, &graphics, null, null, false, true);
+        var error = browser_emit_graphics_stage(program, selected, &artifact.code, request.stage, offset, &wgsl, &graphics);
         if error != null { return error; }
         if graphics.uniform || graphics.image || graphics.storage || graphics.sampled || !(graphics.flat_indices || graphics.flat_rgb || graphics.position_only) {
             return "Expected a resource-free linked graphics stage";
