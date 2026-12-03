@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "com.unity.burst": "2.0.0",
+    "com.unity.entities": "6.6.0"
+  }
+}

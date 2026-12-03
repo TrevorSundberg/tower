@@ -1,0 +1,140 @@
+import tower;
+import ...library.entities;
+import ...host.memory;
+import ...library.entity_types;
+
+extern fn QueryPerformanceCounter(value: i64*): i32;
+extern fn QueryPerformanceFrequency(value: i64*): i32;
+extern fn GetCurrentProcess(): void*;
+extern fn GetProcessTimes(process: void*, created: i64*, exited: i64*, kernel: i64*, user: i64*): i32;
+
+
+extern fn K32GetProcessMemoryInfo(process: void*, counters: MemoryCounters*, size: u32): i32;
+
+struct MemoryCounters {
+    size: u32; faults: u32;
+    peak_working_set: usize; working_set: usize;
+    peak_paged: usize; paged: usize; peak_nonpaged: usize; nonpaged: usize;
+    pagefile_usage: usize; peak_pagefile_usage: usize;
+}
+
+struct Pair { x: i32; y: i32; }
+var Steps: i32 = 32;
+
+fn check(ok: bool): void {
+    if !ok { trap("Entity iteration fixture failed", 0); }
+}
+
+export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {
+    trap("Unreference component finalizer", 0);
+}
+
+fn position(id: i32): Pair {
+    return init(Pair) { x: (id * 19 + 42) % 257 - 128, y: (id * 31 + 42) % 263 - 131 };
+}
+
+fn velocity(id: i32): Pair {
+    return init(Pair) { x: (id * 13 + 42) % 23 - 11, y: (id * 17 + 42) % 29 - 14 };
+}
+
+fn cpu_ticks(): i64 {
+    var created: i64; var exited: i64; var kernel: i64; var user: i64;
+    check(GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user) != 0);
+    return kernel + user;
+}
+
+fn memory(): void {
+    var counters: MemoryCounters = default;
+    counters.size = convert(u32, sizeof(MemoryCounters));
+    check(K32GetProcessMemoryInfo(GetCurrentProcess(), &counters, counters.size) != 0);
+    print(counters.working_set); print(counters.peak_working_set);
+}
+
+fn advance(query: EntityTableQuery*): void {
+    for (var range: usize = 0; range < entity_table_query_ranges(query); range++) {
+        var ids = entity_table_query_column(query, range, 0);
+        var positions = entity_table_query_column(query, range, 1);
+        var velocities = entity_table_query_column(query, range, 2);
+        var count = entity_table_query_range_count(query, range);
+        for (var row: usize = 0; row < count; row++) {
+            var id = *bits(i32*, ids[row].data);
+            var pos = bits(Pair*, positions[row].data);
+            var vel = bits(Pair*, velocities[row].data);
+            pos.x += vel.x + (id & 1);
+            pos.y += vel.y;
+        }
+    }
+}
+
+fn measure(count: usize, reference: i64): void {
+    var store = entity_store_create();
+    check(store != null);
+    var kinds: Entity*[3];
+    for (var term: usize = 0; term < 3; term++) {
+        kinds[term] = entity_create(store);
+        check(kinds[term] != null);
+    }
+    check(entity_register(kinds[0], sizeof(i32), alignof(i32), 0));
+    check(entity_register(kinds[1], sizeof(Pair), alignof(Pair), 0));
+    check(entity_register(kinds[2], sizeof(Pair), alignof(Pair), 0));
+    var owners = alloc(Entity*, count + 1);
+    check(owners != null);
+    defer free(owners);
+    for (var index: usize = 0; index < count; index++) {
+        var owner = entity_create(store);
+        check(owner != null);
+        owners[index] = owner;
+        var id = entity_component_add(owner, kinds[0]);
+        var pos = entity_component_add(owner, kinds[1]);
+        var vel = entity_component_add(owner, kinds[2]);
+        check(id != null && pos != null && vel != null);
+        *bits(i32*, id.data) = convert(i32, index);
+        *bits(Pair*, pos.data) = position(convert(i32, index));
+        *bits(Pair*, vel.data) = velocity(convert(i32, index));
+    }
+    var view = entity_view_open(kinds[0]);
+    check(view != null);
+    var query = entity_view_tables(view, &kinds[0], 3);
+    check(query != null && entity_table_query_count(query) == count);
+    for (var sample: i32 = -1; sample < 9; sample++) {
+        for (var index: usize = 0; index < count; index++) {
+            *bits(Pair*, entity_component_get(owners[index], kinds[1]).data) = position(convert(i32, index));
+        }
+        var steps = Steps;
+        if sample < 0 { steps = 4; }
+        var cpu = cpu_ticks();
+        var start: i64; var end: i64;
+        check(QueryPerformanceCounter(&start) != 0);
+        for (var step: i32 = 0; step < steps; step++) { advance(query); }
+        check(QueryPerformanceCounter(&end) != 0);
+        cpu = cpu_ticks() - cpu;
+        if sample < 0 { continue; }
+        var checksum: i64 = 0;
+        for (var index: usize = 0; index < count; index++) {
+            var id = *bits(i32*, entity_component_get(owners[index], kinds[0]).data);
+            var pos = *bits(Pair*, entity_component_get(owners[index], kinds[1]).data);
+            var initial = position(id);
+            var vel = velocity(id);
+            check(id == convert(i32, index) && pos.x == initial.x + Steps * (vel.x + (id & 1))
+                && pos.y == initial.y + Steps * vel.y);
+            checksum += (convert(i64, id) + 1) * (convert(i64, pos.x) + 3 * convert(i64, pos.y));
+        }
+        check(checksum == reference);
+        print(count); print(sample); print(checksum); print(end - start); print(cpu); memory();
+    }
+    entity_view_close(view);
+    for (var index: usize = 0; index < count; index++) { entity_release(owners[index]); }
+    for (var term: usize = 0; term < 3; term++) { entity_release(kinds[term]); }
+    check(entity_store_dispose(store));
+    memory();
+}
+
+var frequency: i64;
+check(QueryPerformanceFrequency(&frequency) != 0);
+print(frequency);
+measure(0, 0);
+measure(1, -193);
+measure(17, 21790);
+measure(1025, 9167285);
+measure(65537, 34423429379);
+print(0);
