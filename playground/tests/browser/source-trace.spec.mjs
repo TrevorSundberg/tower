@@ -28,6 +28,7 @@ function traceDecorations(element) {
       const {class:cls, attributes, widget} = mark.value.spec;
       if (cls === 'tw-executed' || widget?.span) marks.push({
         text:view.state.doc.sliceString(mark.from,mark.to), attributes,
+        from:mark.from, to:mark.to, branch:widget?.span,
       });
     }
   }
@@ -236,8 +237,14 @@ for (const profile of ['bundled', 'standard']) {
     const errors = await openBase64Trace(page,profile);
     const input = page.locator('#program-input'), select = page.locator('#trace-call');
     const editor = page.locator('#editor .cm-content');
+    const source = Buffer.from(await outputText(page,'editor'));
     // Start each profile with the other's edited value for a cold stdout control.
     const pair = ['ABCcatcatdogXYZ','ABDcatcatdogXYW'];
+    const stdoutRanges = {
+      fresh:[[0,4],[4,8],[8,12],[12,16],[16,20]],
+      repair:[[3,4],[19,20]],
+      noop:[],
+    };
     const [initial,edited] = profile === 'bundled' ? pair : pair.reverse();
     const observations = [];
     let previous, revision = 0;
@@ -250,25 +257,43 @@ for (const profile of ['bundled', 'standard']) {
       expect(trace.revision).toBe(revision);
       const encoders = trace.calls.filter(call => call.name === 'encode_group');
       const writes = trace.calls.filter(call => call.name === 'platform_write');
-      for (const [name, calls] of [['encode_group',encoders],['platform_write',writes]]) {
-        const options = select.locator('option').filter({hasText:' '+name+' '});
-        expect(await options.evaluateAll(elements => elements.map(option => Number(option.value))))
-          .toEqual(calls.map(call => call.id));
-        if (mode === 'fresh') expect(calls).toHaveLength(encoded.length / 4);
-        if (mode === 'noop') expect(calls).toEqual([]);
+      const options = await select.locator('option').evaluateAll(elements => elements.map(option =>
+        ({id:Number(option.value), label:option.textContent})));
+      expect(options).toEqual([{id:0,label:'All invocations'}, ...trace.calls.map(call => ({
+        id:call.id, label:expect.stringContaining('#'+call.id+' '+(call.name || 'entry')+' ·'),
+      }))]);
+      if (mode === 'noop') {
+        expect(trace.calls).toEqual([]);
+        expect(trace.rows).toEqual([]);
+      } else {
+        expect(trace.rows.length, 'changed input must trace source operations').toBeGreaterThan(0);
       }
-      const markCounts = [];
-      for (const call of encoders) {
-        await select.selectOption(String(call.id));
+
+      const sourceSelections = [];
+      for (const id of [0, ...encoders.map(call => call.id)]) {
+        await select.selectOption(String(id));
         const marks = await editor.evaluate(traceDecorations);
-        const rows = trace.rows.filter(row => row.invocation === call.id && row.span?.file === 'main.tower' &&
-          row.event !== 'address' && (trace.mapped || row.event !== 'statement'));
-        const ranges = new Set(rows.map(row => row.span.start + '/' + row.span.end));
-        for (const {attributes} of marks.filter(mark => mark.attributes)) {
-          expect(ranges.has(attributes['data-trace-start'] + '/' + attributes['data-trace-end'])).toBe(true);
+        const ranges = new Set();
+        for (const row of trace.rows) {
+          if ((id && row.invocation !== id) || row.event === 'address' || (!trace.mapped && row.event === 'statement')) continue;
+          for (const [kind,span] of [['source',row.span],['branch',row.body]]) {
+            if (span?.file === 'main.tower' && span.start < span.end) ranges.add([kind,span.start,span.end].join('/'));
+          }
         }
-        if (mode === 'fresh') expect(marks.map(mark => mark.text)).toContain('convert(u32, input[0])');
-        markCounts.push(marks.length);
+        if (id === 0 && mode !== 'noop') {
+          expect(ranges.size, 'changed input must have a displayable source span').toBeGreaterThan(0);
+        }
+        const painted = new Set();
+        for (const {from,to,attributes,branch} of marks) {
+          const start = branch?.start ?? Number(attributes['data-trace-start']);
+          const end = branch?.end ?? Number(attributes['data-trace-end']);
+          expect(from).toBe(source.subarray(0,start).toString().length);
+          expect(to).toBe(branch ? from : source.subarray(0,end).toString().length);
+          painted.add([branch ? 'branch' : 'source',start,end].join('/'));
+        }
+        expect(painted, 'source decorations for invocation '+id).toEqual(ranges);
+        if (id && mode === 'fresh') expect(marks.map(mark => mark.text)).toContain('convert(u32, input[0])');
+        sourceSelections.push({id,ranges:[...painted]});
       }
       const panes = {};
       await expectPlainBackends(page);
@@ -276,21 +301,36 @@ for (const profile of ['bundled', 'standard']) {
         const pane = page.locator('#'+id);
         await expect(pane).toHaveText(encoded);
         const stream = JSON.parse(await pane.getAttribute('data-stream'));
-        if (id === 'execution-output') expectGraphWork(stream,mode);
-        else expect(stream).toBeNull();
-        const marks = await pane.locator('mark').evaluateAll(elements => elements.map(mark =>
-          ({text:mark.textContent,invocation:mark.dataset.invocation})));
-        if (previous !== undefined) {
-          const changed = id === 'execution-output' && mode === 'repair' ? [3,19] : [];
-          expect(marks).toEqual(changed.map(offset => {
-            const write = writes.find(call => call.outputStart <= offset && offset < call.outputEnd);
-            expect(write, 'write covering stdout byte '+offset).toBeDefined();
-            return {text:encoded[offset],invocation:String(write.id)};
-          }));
+        const marks = await pane.evaluate(element => {
+          let start = 0;
+          const result = [];
+          for (const node of element.childNodes) {
+            // The fixture's stdout is Base64, so each displayed character is one byte.
+            const end = start + node.textContent.length;
+            if (node.nodeName === 'MARK') result.push({start,end,text:node.textContent,id:Number(node.dataset.invocation)});
+            start = end;
+          }
+          return result;
+        });
+        if (id === 'execution-output') {
+          expect(stream.revision).toBe(revision);
+          expectGraphWork(stream,mode);
+          const expectedRanges = stdoutRanges[mode];
+          const attributed = expectedRanges.map(([start,end]) => {
+            const call = writes.find(write => write.outputStart <= start && end <= write.outputEnd);
+            expect(call, 'executed write covering stdout ['+start+','+end+')').toBeDefined();
+            return {start,end,id:call.id};
+          });
+          expect(stream.stdoutEdges).toEqual(expectedRanges.flat());
+          expect(stream.outputChanges.map(c => ({start:c.outputStart,end:c.outputEnd,id:c.id}))).toEqual(attributed);
+          expect(marks).toEqual(attributed.map(mark => ({...mark,text:encoded.slice(mark.start,mark.end)})));
+        } else {
+          expect(stream).toBeNull();
+          expect(marks).toEqual([]);
         }
         panes[id] = {encoded,stream,marks};
       }
-      observations.push({revision,text,markCounts,panes});
+      observations.push({revision,text,trace,options,sourceSelections,panes});
       previous = text;
     }
     await info.attach('bracketed-stdin.json',{body:JSON.stringify(observations),contentType:'application/json'});

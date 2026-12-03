@@ -206160,6 +206160,37 @@ seconds. The checked publisher runs all 11 affected cases against the
 same archive. Guest dispatch and shipped site assets retain their tested
 source revisions.
 
+#### Source and stdout marks for separated Base64 edits
+
+Host 11 rebuilt the Playground serial and pthread Graph reactors from
+`91f0fe1ced036e0277a2fae89d44fe3e925d9027` using the checked Linux
+bootstrap. It used the pinned guest LLVM backend and the existing cross
+resources. The resulting site manifest had SHA-256
+`fd7721ed1929cbc4da04d1fa9ee93e5cb078f0b76b2958149e1ffc615d317245`.
+
+The two input strings were `ABCcatcatdogXYZ` and `ABDcatcatdogXYW`.
+The bundled desktop and standard mobile cases start in opposite directions.
+The fixture checks the full stdout against an independent Base64 encoder.
+For each edit and undo it requires two marked byte intervals, [3,4) and
+[19,20), in both the receipt and the DOM. Each interval must belong to an
+executed write with the same invocation ID. The repeated input must have
+zero new steps, source rows, invocations and marks. For real edits the
+worker trace must contain a displayable source span. The picker is checked
+against all dispatched calls for that revision. The editor's aggregate
+and selected encoder decorations must cover exactly the recorded source
+and branch-entry spans, with the corresponding document positions.
+
+Three local fault controls exercised the assertions on a real edit.
+Clearing the worker's source rows failed the positive dispatch check.
+Delivering an empty source view only to the editor failed the decoration
+comparison against the retained worker reply. Removing the rendered stdout
+marks while preserving output text failed the byte-range check. An initial
+network-route attempt to clear the worker rows let the fixture pass; the
+verified control clears them on the incoming worker message.
+These checks exercise presentation. The bulk-read parser fixture owns
+the independent-subtree execution criterion. The production renderer and
+guest code were unchanged by the test edit.
+
 ### Bulk-read and convergence controls for opcode repair
 
 Assignment `01197987-8504-46a4-b31f-f40116285f55` from the Tower
