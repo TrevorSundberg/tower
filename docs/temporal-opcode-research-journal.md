@@ -107754,6 +107754,58 @@ Each request executed 3,302 kernel callbacks. The 790 batches contained 3,277 jo
 
 **Private trial and decision.** A WASI-only experiment attempted `sem_trywait` after the usual failure/refresh check. Success skipped deadline construction and retained the post-acquisition check. Otherwise the original timed wait ran. On the original four-capacity command, the target's four capacity-eight calls changed by −13.8, −2.3, +1.4 and +12.1 ms over four matched pairs. On the isolated body-only command with all timers removed, wall changed from 3.339 to 3.318 s forward and 3.357 to 3.379 s reverse. On the full command the two probe-free pairs improved from 12.268 to 12.113 s and 12.338 to 12.227 s. On the larger control they improved from 2.367 to 2.350 s and 2.450 to 2.412 s. The target fixture's result changed sign with order, so the trial stays in the evidence archive. The repository change records attribution only. Sanitizers, compiler generations and a site asset rebuild are inapplicable to that journal edit.
 
+### Host 4 completion waits after the last body-continuation batch callback
+
+The Tower distributed compiler manager assigned `ffeb7763-1b40-4662-8bb6-7af0937cb3dc` to distinguish dispatch latency from retirement of finished work. The largest single interval class in both retained orders was the coordinator waiting for completion **after every kernel in its batch had returned**, 34.895 ms forward and 32.843 ms reverse. Another 8.200/7.868 ms went to final claim waits in already exhausted batches. Together these accounted for 65.4%/66.3% of the elapsed waits with zero callback coverage.
+
+**Original clock.** A Tower sweep merged the predecessor's lane-local `performance.now()` records on their request-relative nanosecond timeline. It intersected caller claim/completion waits with the complement of the union of all kernel spans, then joined each interval to its enclosing wave. All 980 parallel waves across four capacity-eight requests contributed. There were 6,319/6,151 contiguous gaps. The 25 direct layout callbacks per request contributed zero gap time outside a batch. Each duration below belongs to exactly one cell in its order.
+
+| Batch kind | Before first callback, ms F/R | Between callbacks, ms F/R | Final claim after all callbacks, ms F/R | Completion after all callbacks, ms F/R | Total, ms F/R |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Declaration and DeclarationType | 1.972 / 1.803 | 4.579 / 4.132 | 4.651 / 4.148 | 17.296 / 16.625 | 28.499 / 26.708 |
+| Declaration alone | 2.102 / 1.890 | 2.755 / 2.395 | 2.106 / 1.663 | 8.089 / 7.784 | 15.052 / 13.732 |
+| KnownBinding | 0.105 / 0.099 | 7.015 / 6.101 | 0.365 / 0.327 | 1.316 / 1.199 | 8.801 / 7.727 |
+| Body | 0.669 / 0.576 | 0.091 / 0.052 | 0.165 / 0.253 | 2.045 / 2.034 | 2.970 / 2.914 |
+| Remaining kinds | 1.150 / 1.036 | 2.410 / 2.572 | 0.913 / 1.476 | 6.148 / 5.202 | 10.621 / 10.286 |
+| All | 5.999 / 5.404 | 16.849 / 15.252 | 8.200 / 7.868 | 34.895 / 32.843 | 65.943 / 61.366 |
+
+The two largest batch classes contributed 43.551/40.440 ms overall and 32.143/30.219 ms after their last callback. The unrounded totals, 65,943,323/61,366,423 ns, reproduce the predecessor's integer partitions exactly. Summing the individually rounded request columns gives 65.9434/61.3665 ms, accounting for the previously reported 61.367. For example, in retained forward request 13, wave 777, caller lane 0 returned from its last Evaluate callback at 84.204688 ms (payload 44071272). Its completion wait from 84.301460 to 85.028808 ms contained zero callbacks. The retained trace has neither the individual reservation times nor a way to assign that wake to a unique child.
+
+**Ready work and ownership.** The coordinator reserves tickets and leases and freezes the job pointer array before dispatch. Each admitted child receives the same batch descriptor through its slot's start semaphore. Once posted, a lane that obtains the claim semaphore can reserve `batch.next` if it is below the frozen count. The caller joins the claim loop after posting the admitted peers. The job ordinal identifies the reserved kernel within that wave. A peer may claim several ordinals, or retire without claiming one. After its batch wrapper returns, the peer posts slot-specific `finished` and then the shared `completion`. The caller consumes a completion and scans for a finished slot. Only after the join may the semantic coordinator hold references, close the input view and publish stages. The waits measured here all occurred before that structural publication.
+
+**New clocked runs.** Private marks bracketed start publication, recorded slot acquisition and the successful ordinal under the claim semaphore, and recorded wrapper return, shared completion post entry/return and slot receipt. The same clock covered kernel entry/exit. In every four-call capacity-eight group, 10,928 successful reservations matched the parallel kernels and 3,192 start posts matched acquisitions, peer returns, completion posts, blocking receipts and observed slots. The counters balance at pool close. Shared tokens carry no job or worker identity. Comparing the numbers of returned posts and returned waits establishes whether a token had been posted for the current or a later receipt.
+
+| Exclusive state during a caller wait with no callback | Owner marks, ms F/R (first pair) | With host-check marks, ms F/R |
+| --- | ---: | ---: |
+| Posted, unreserved jobs available, no reserved job awaiting entry | 20.136 / 22.341 | 23.119 / 22.072 |
+| All remaining jobs reserved, waiting for callback entry | 0.080 / 0.103 | 0.232 / 0.107 |
+| Both reserved and unreserved jobs outstanding | 1.265 / 1.215 | 1.375 / 1.308 |
+| Final claim wait after every callback returned | 8.808 / 9.576 | 9.001 / 9.823 |
+| Completion wait with a shared post already returned | 31.307 / 29.700 | 31.921 / 28.528 |
+| Completion wait with the covering post in progress | 0.321 / 0.471 | 0.332 / 0.442 |
+| Completion wait before the covering post began | 3.412 / 4.086 | 2.834 / 4.115 |
+| Total | 65.329 / 67.491 | 68.814 / 66.395 |
+
+The second owner-marked pair totaled 68.802/63.975 ms, including 30.208/27.082 ms with a completion already posted. These are independent executions. The original pre-entry gaps allow 22.848/20.656 ms of ambiguity between unclaimed and reserved work. In the host-marked forward run, request 15, wave 498 (42 jobs), worker lane 5 reserved ordinal 26 at 44.071781 ms and entered its Declaration callback at 44.073231 ms. For the preceding 144,865 ns, more work was available and all prior reservations had entered. A different gap in request 16, wave 624, had only reserved work outstanding. Lane 6 reserved ordinal 9 at 62.128028 ms and entered at 62.336116 ms, with 73,878 ns of that span inside one uncovered caller completion wait.
+
+**Host boundary.** The coordinator checks the shared failure record and calls `memory.grow(0)` before preparing its absolute deadline and again after successful semaphore acquisition. The host-marked waits had one deadline and two checks each. Within the already-posted completion row, 28.722/24.740 ms fell inside those checks, including 15.221/13.663 ms in the post-acquisition check. Across *all* rows, checks covered 43.708/40.160 ms, deadline entry through return to the second check covered 23.262/24.310 ms, and the short boundaries around those calls covered 1.844/1.926 ms. These are elapsed subdivisions of the same gaps. Check duration includes preemption. The middle interval includes clock construction, Wasm semaphore work, any sleep, wake delivery and descheduling. The traces do not apportion on-CPU time to those mechanisms. Kernel inactivity is directly observed. Machine-wide idleness during each gap is unknown.
+
+**Reproduction and perturbation.** All 19 required members and their enclosing packet verified. The clean c2e13f55dc579e2f03d8f7cca376f9888865ddff build with the final-claim patch, checked bootstrap and WASI SDK 34 reproduced comparison reactor SHA-256s `866fd1cc9bf9b3a6ade7aa353fca2c78a79485436faa2d082a628161c9c22b9a` and `bdc7840f92048c608b45a9bf390a191b3192983bd25f06e1d922235298c96256`. Host 4 ran one Node 24.22.3 process at a time with both timing locks on an i7-11700KF, 8 cores/16 threads, CPUs 0–15, quota 7.68 CPUs. Each process opened fresh compiler instances against warm files. The four target calls used already active compilers in the frozen 408-compile matrix.
+
+| Four target calls at eight, ms | Forward, ordinary / measured | Reverse, ordinary / measured |
+| --- | ---: | ---: |
+| Owner probes, opposite process order within pair | 356.1 / 365.2 | 358.7 / 368.2 |
+| Owner probes, process order exchanged | 353.0 / 361.0 | 352.9 / 360.7 |
+| Additional host checks timed | 349.3 / 364.0 | 357.1 / 367.7 |
+
+Owner marks increased target wall time by 2.2–2.7%, rising to 3.0–4.2% with the host marks. The one-to-eight excess and the largest gap class persisted in both orders. Finer differences have this perturbation limit. At intermediate capacities the largest paired difference was 8.8%. The first forward ordinary/owner full processes used 12.36/12.38 s wall, 22.41/22.65 s CPU and 474412/503692 KiB peak RSS. Reverse gave 12.36/12.72 s, 22.91/23.52 s and 515408/449724 KiB. Process memory includes diagnostic buffers. The archive records each sample and pre-run host counters.
+
+The larger 300-independent-function control gave 658.1/665.2 ms forward and 671.3/676.9 ms reverse for 24 ordinary/owner-marked calls at eight. Its retained gaps totaled 91.176/94.528 ms, with 45.503/47.379 ms after the final callback. The new owner marks placed 43.014/40.272 ms with unclaimed work only and 31.701/31.692 ms with completion already posted. This workload spends a larger share waiting for a job reservation than the body-continuation fixture.
+
+**Behavior and decision.** All 96 newly traced body requests reproduced the original normalized per-body history (84 starts, 127 suspensions and resumes, 84 completions, 971 visits). The independent-function control had 302 starts and completions with zero resumes. Both widths and both execution modes reproduced complete Foundation and guest output. The four-capacity driver checked diagnostics, LR lifetime/budget and semantic world cleanup. Baseline, owner and host-check variants also passed the separate pool overlap/reuse, delayed joined-slot and injected worker-trap selections (3/3 each). The evidence includes the complete fixture sources, emitted text, output, integer partitions, per-wave kind mask and request-level counts. Its reproduction procedure runs `bash reduce`, `bash report-tables` and `bash validate` against the frozen packets.
+
+The largest measured boundary performs required failure detection and shared-memory refresh while retiring finite peers. No safe specific saving was demonstrated. The production change records attribution in this journal. Performance and sanitizer results for a new production executable are inapplicable.
+
 ### 2026-11-26 — Gzip publication and the independent decoder
 
 Host 8 started at `fbfdabf8`. The native inventory identifies the standalone
