@@ -205493,4 +205493,12 @@ or link-file count. The retained-history key changes when a link input or the
 mode changes. A toggle cancels pending work and clears the last execution
 marks. Script-call recording still has its own execution path. Project ZIP
 round trips with the option on, off and absent passed on Node 24.22.3.
-Publication of the checkbox awaits the integrated worker and browser replay.
+
+The editor now sends this selection to the worker from `7bec3a71`.
+On Linux Chromium, the worker ran the pasted top-level ROT13 program with
+six inputs on Graph, Fast and Wasm. Graph executed 215 steps for `cat`.
+Changing it to `car` reused 141 steps and executed 74. The stdout write
+changed byte range [2, 3) from `g` to `e`. A second `car` request executed
+zero steps and produced no source or output marks. This replay exercised
+the worker protocol. The headed editor and hosted release are tracked
+separately.
