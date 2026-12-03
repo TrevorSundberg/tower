@@ -204401,6 +204401,17 @@ Changing only the size to `64x1x1` exited 1 on both commands. Keeping `1x1x1` an
 
 Rendering queued `ed4453b1-1486-48f3-8b09-f622c17ded21` on slot 11. The first deliverable is a checked global-X entry, both target commands and a pinned compiler with matching resources. Full-body qualification also needs the entry loop, unsigned quotient and remainder, float sine/cosine/dot, first-winner ties, special bin 288 and conditional four-word stores. Draw reports 32 synthetic near-axis winner differences with host math on its RTX 4060 Ti. Score those sensitive rows against recorded device results and check unchanged rows, excess lanes, cooldown and guard words. Draw owns compact projection and the island comparison. This handoff verifies compilation and refusals; device qualification of the new interface is pending.
 
+#### FINISH trigonometric reference
+
+Draw supplied the [32-row FINISH table](evidence/tree_finish/trig-words.json) for Rendering assignment `ed4453b1-1486-48f3-8b09-f622c17ded21` in receipt `007c53e9-26fa-413e-9c92-fabfc82091a7` at Draw `25866c371a64c6b3e0cdf2c05fb0f613ca84f607`. Each row holds the raw f32 words for `sin(a), cos(a), sin(e), cos(e)`. For row `i`, Draw used `a = f32(i * f32(0.19634955))` and `e = f32((i - 2) * f32(0.2617994))`. Row 8 stores positive zero for both cosines. This matters when two near-axis directions compete under the shader's strict greater-than comparison.
+
+Rendering verified the 1,420-byte JSON including its final LF (SHA-256 `f4f106ce06ba34343083486579007e4d281dcf104cb81ab8ce222bf3af3d78d4`). Packing all 128 unsigned words in row order, little-endian, reproduced 512 bytes (SHA-256 `66addd9fc4d88f97de64257380e424f2399895d3e50740839c96884382429d70`). Draw matched those bytes to its retained Vulkan and WebGPU mappings on the RTX 4060 Ti, NVIDIA 595.91.07. Use that result as a reference for this adapter and driver. The FINISH compiler and its device execution remain pending.
+
+```sh
+jq -r '.[][]' docs/evidence/tree_finish/trig-words.json | xargs printf '%08X\n' |
+  sed -E 's/^(..)(..)(..)(..)$/\4\3\2\1/' | basenc --base16 -d | sha256sum
+```
+
 ### Tree-card atlas mip interface requested by Draw
 
 Draw reported that the public array-mip control in SDK `3e04157b`
