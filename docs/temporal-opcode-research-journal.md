@@ -196840,3 +196840,17 @@ and staging and bootstrap comparisons. This replay found no compiler failure.
 It qualifies the frozen Linux-hosted compiler on the two named execution
 targets. The journal is the only project change, so timing, allocation
 and sanitizer measurements do not apply to this commit.
+
+### Imported WebGPU array-mip application on host 9
+
+Rendering assignment `03a2b194-b6b7-4a5e-b68b-2d7f43f60aa1` starts at
+`15a8c33396439844311594df0d57418da434e623`. The a7c95aa1 archive SHA-256
+`2ecbafa53e9dbc5ab4c9453ad9c4902ecb130408fe5d4151aff56466fd2572fe`
+and all 17 required member hashes passed. Each of its nine retained Vulkan
+chains matched the corresponding CPU file (stock, one-eighth and restored,
+three inputs each). The modified WebGPU chain is the outstanding device check.
+The Linux development kit from 822adaaf passed its outer member checks. Its
+ordinary WebIDL build of the browser consumer embeds a 1×1×1 shader despite
+the 8×8×1 selector attribute, and retains the array intrinsics as guest imports.
+The driver reads the selector's workgroup and excludes the selected array
+entry from implicit CPU roots only in the Vulkan path.

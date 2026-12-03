@@ -78,7 +78,7 @@ fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, se
     var assembly: ByteBuffer = default;
     defer bytes_dispose(&assembly);
     var local = driver_word_workgroup(options);
-    if selector != null && !browser && stage == WordShaderStage.Compute {
+    if selector != null && stage == WordShaderStage.Compute {
         var error = driver_artifact_workgroup(program, sem_get(selector), &local);
         if error != null { return error; }
     }
@@ -127,11 +127,8 @@ fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, se
         if !driver_install_shader(backend, accessor_binding, &data, stage, graphics, false, packaged) {
             return "Cannot install target artifact bytes (duplicate accessor, size or allocation failure)";
         }
-        if graphics.array_compute && !options.library && !backend_graphics_artifact_entry(backend, entry) {
-            return "Cannot retain array compute artifact declaration";
-        }
     }
-    if (selector == null || !options.library && stage != WordShaderStage.Compute) && !backend_graphics_artifact_entry(backend, entry) {
+    if (selector == null || !options.library && (stage != WordShaderStage.Compute || graphics.array_compute)) && !backend_graphics_artifact_entry(backend, entry) {
         return "Cannot retain graphics artifact declaration";
     }
     return null;
