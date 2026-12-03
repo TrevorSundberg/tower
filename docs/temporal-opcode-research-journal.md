@@ -204477,3 +204477,42 @@ layer check failed on `VUID-VkPhysicalDeviceProperties2-pNext-pNext`
 during adapter enumeration, also reproduced by the adapter-only control
 before device creation. The composed check produced identical mappings
 with that layer attached and logged no further VUID.
+
+**Integration and hosted status, December 3.** The assignment publisher
+rebased the WebGPU change onto the native Vulkan evidence at
+`212c2c550c77ab64c343c2db6aa4f386733bfeb9`. Its check rebuilt the clean
+Linux kit, passed all nine provider tests, reproduced the four installed
+guests and every physical mapping, and repeated the stock LLVM local-bounds
+link and device replay. It pushed and read back Tower main
+`3dcc3205e3b7177223d4196e4181acefe276abc4`. Rendering received the
+source report under `3dd8f2af-e1db-4d1d-a0df-a037a0b35292`.
+
+Before the combined-revision replay the GPU reported 0% utilization and the
+second vmstat interval was 100% CPU idle. On the same Ryzen 5 5600X and
+RTX 4070 Ti the publisher recorded these medians over 12 alternating samples
+per arm, after pixel qualification and one warmup. Each sample completed
+and checked both submissions. The full check took 11.030 s wall, 8.932 s
+user, 1.053 s system and 344,528 KiB peak child RSS.
+
+| Caller | Open ms | First record ms | Queue ms | Map ms | Second record ms | Queue ms | Map ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Sealed JS sequence | 10.2875 | 0.0625 | 3.2325 | 0.1025 | 0.0500 | 1.0800 | 0.0875 |
+| Tower sequence | 10.2225 | 0.0575 | 3.1925 | 0.1000 | 0.0500 | 1.2675 | 0.0925 |
+
+The [raw evidence](evidence/scene_mip_encoder_581119b4.tar.gz) includes
+the rendered bytes, actual WGSL, both performance runs, lifetime probes,
+compiler and driver diagnostics, hashes and source publication receipt.
+All 224 member checks passed. The assigned return copy and Git copy each
+contain 253,197 bytes and have SHA-256
+`b82da4c20c53933916a8f565058d01a67daf5158f5215434cd4bb0797428a617`.
+
+At 14:28 UTC the Jenkins API returned HTTP 401 to host 12 and GitHub
+reported zero status contexts and check runs for the pushed source.
+The live receipt still named Jenkins #309's revision
+`203f767665ab7112e535abe10699b1ad41ed720e` and archive
+`400612cb25779bf077b6106b818758349f52e33c5ab056a82abc249b04bdb88a`.
+The served manifest matched #309's verified SHA-256
+`512ce09edd99fa75c3a067563a52fecd3de23fb1d08bef428d932284f037a8bc`.
+Matching Jenkins success and hosted publication of the encoder change
+remain unverified. The evidence follow-up adds the recorded source run and
+documentation only. [Live receipt](https://tower-lang.org/kinmen-build.json)
