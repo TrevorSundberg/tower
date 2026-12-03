@@ -207386,6 +207386,17 @@ These whole-process samples include sanitizer exit reporting. Both matched
 the guarded stream and reproduced the 11 allocations. The experiment did
 not measure GPU timestamps or establish a speed difference.
 
+The checked publisher rebuilt both arms and reproduced all eleven layer
+frames, both fences, both full readbacks and both LSan exits. It confirmed
+Tower main at `128ddd2a385c95225a7f2e44be056825f69eed95`, including the
+caller at `fa4f386d507fb726f253bed5a17a35683fa015cd`. The fetched
+commit's packet matched the local SHA-256. At 19:36 UTC on December 3
+GitHub showed zero statuses and zero check runs for the comparison commit.
+The Jenkins job API failed TLS negotiation from slot 10. The live receipt
+still named build 326's revision `7c14b0e9c93cfb1f48d97b9537195731ee93a70b`
+and archive SHA-256 `01da3a16a387cc81c78eca9b2d7f29abd1d8aff64f716ef011e53e0a1d5eeba8`.
+A matching successful Jenkins build and hosted archive remain unverified.
+
 The first comparison transfer hashed to
 `f373825a45445a2cc5a44d59c5435dea7fdffe3101df7b140aa8e4df2b9aefad`.
 The expanded Git packet includes the separate trace and cost runs. Its 44
