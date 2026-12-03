@@ -459,6 +459,10 @@ export fn sem_push_checked(c: SemanticContext*, v: vector(void*)*, n: void*): bo
         sem_scratch_error(c, c.current, WorkBudgetError.Invalid);
         return false;
     }
+    if v.length < v.capacity {
+        v.data[v.length++] = n;
+        return true;
+    }
     var storage: WorkBuffer* = null;
     var budget: WorkBudget* = null;
     if v == &c.scan {
