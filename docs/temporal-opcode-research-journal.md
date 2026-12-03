@@ -194333,6 +194333,12 @@ Both successful SPIR-V modules passed `spirv-val --target-env vulkan1.1`. Each r
 
 For the next SDK, Rendering assignment `3f131cca-f060-5a72-8269-57f4fe2efe95` requires the helper as written, the branch that rejoins with one changed color channel, and all four glyph operations to compile and compose on both targets. Check the taken and untaken color paths after the common return. Check that the two raw flags still bypass both grading and HUD, and that a digit or table edit changes the overlay. Draw owns the comparison of the full shader against its captured pixels. This check produced compiler diagnostics and modules only.
 
+#### Raw and graded presentation in the Draw island
+
+Draw peer receipt `26c9e3f1-2e1b-4f00-ad36-bd194066931a` reports 130 frame records on an RTX 4060 Ti, NVIDIA 595.91.07, for the raw-mask compiler described above (`f41032e8`, distributed at Tower `035bf2e5`). Draw compared both shader layouts and both indexed modes, checked the u32 at byte 124 and covered both history parities, first effect, odd resize and stored alpha. All 60 raw pairs and all 63 graded pairs with the HUD disabled matched stock byte for byte, covering 52,129,900 pixels. The remaining seven controls had a visible HUD; their differences were confined to the FPS overlay.
+
+Draw's full HUD source still failed both emitters at that raw-mask pin. Tower published the [successor development SDK](../distributions/tower-presentation-hud-d2741e03-linux-x64.tar.gz) at `e2624f63` and qualified its three-pixel fixture under `3f131cca`. Rendering accepted the SDK and relayed its pin for Draw's existing full-scene test. This receipt adds the earlier raw-mask island results. The complete Draw HUD on the successor still awaits a downstream result.
+
 ### Full Draw HUD fragment input for the two-target compiler check
 
 Draw's reader verified its [source and build recipe](https://github.com/TrevorSundberg/draw/blob/86e742597375dd2c565ac852190743f48cdff71a/tests/shaders/presentation-fragment.md) at `86e742597375dd2c565ac852190743f48cdff71a`. Rendering assignment `3f131cca-f060-5a72-8269-57f4fe2efe95` should use entry `web_present_fragment(x, y, history, lut, sampler, frame, color)`. The frame pointer is the sixth argument at this revision and was the third at `5d34ec04`.
