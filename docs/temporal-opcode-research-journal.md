@@ -209929,6 +209929,25 @@ store materialize the callback assigned by `m.graph.scalar = fm_repair_scalar`
 in `scaffolding/compiler/fast_interpreter.tower`, introduced at
 `bf2e0c61d3`. The live receipt still served build 327 after this retry.
 
+### Bootstrap verification of the Fast Wasm callback
+
+Jenkins [361](https://kinmenkill.com/agents/jenkins/job/tower/361/console) and
+[362](https://kinmenkill.com/agents/jenkins/job/tower/362/console) passed the native
+temporal and compiler-source opcode tests, then rejected `__table_base` in
+`interpreter-wasm32-unknown-unknown`. Both archived zero files. Their Fast
+interpreter and symbol verifier had identical Git blobs. The two relocations
+above account for the linker global on the interpreter row.
+
+The verifier recognizes the exact Wasm interpreter spelling before it strips
+leading underscores. The native bootstrap-symbol fixture exercises wasm32,
+WASI and wasm64, a suffixed spelling after a valid symbol, the unprefixed
+spelling, native targets and other units. On Linux x86-64 the checked-in
+bootstrap compiled the fixture with `--emit object --jobs 1`. LLD 19 linked
+it against glibc. The original tests passed, the added positive case failed
+against the old verifier, and the same fixture passed with the change. The
+wasm64 and WASI cases exercise target policy. Full release qualification uses
+the containing Jenkins run.
+
 ### Host 11 split Mandelbrot on Vulkan and WebGPU
 
 Tower rendering manager assignment `8d2d4792-bf4d-49df-aecb-61e036f6b8f6`. The supplied kernel from `2a958837d9339481349c3b2c4692e0c622d5d1ec` has SHA-256 `14cd8203d8506a9954319aa055054ffeca1b6473827d2ba0f0ba4630b311e8a5`. At `a9897e4edeb4f9ab6e21d29562064f97cfaeb2ac` both native and web shader requests refused its ordinary helper call with “unsupported Foundation expression”. The implementation follows the checked declaration and lowers its scalar operations, function-local float vector storage and structured control flow into both shader formats. Both paths call the supplied coordinate, escape and color helpers. The CPU fills its own pitched rows. The GPU writes the left storage buffer. Two copies to disjoint regions of a single target share one submission.

@@ -46,6 +46,8 @@ fn bootstrap_symbol_allowed(unit: BootstrapUnit, windows: bool, wasm: bool, maco
     // The leading underscore is part of each Windows CRT function name.
     if windows && unit == BootstrapUnit.Host && bootstrap_symbol_in("_findfirst64 _findclose", symbol, length) { return true; }
     if macos_x64 && unit == BootstrapUnit.Host && bootstrap_symbol_in("_opendir$INODE64 _readdir$INODE64", symbol, length) { return true; }
+    // Taking the address of the Fast replay callback emits this Wasm linker global.
+    if wasm && unit == BootstrapUnit.Interpreter && bootstrap_symbol_in("__table_base", symbol, length) { return true; }
     // Mach-O/COFF/Wasm spellings may prefix underscores. Preserve the previous
     // check's normalization, including __stack_pointer and __memory_base.
     while length != 0 && *symbol == convert(u8, SymbolByte.Underscore) { symbol++; length--; }

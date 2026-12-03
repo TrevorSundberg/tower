@@ -335,7 +335,13 @@ export fn main(): i32 {
     symbol_target_case(BootstrapUnit.Host, "wasm32-unknown-wasi", " U __indirect_function_table\n", "__indirect_function_table");
     symbol_target_case(BootstrapUnit.Interpreter, "wasm32-unknown-wasi", " U __indirect_function_table\n", null);
     symbol_case(BootstrapUnit.Interpreter, false, " U __indirect_function_table\n", "__indirect_function_table");
-    symbol_target_case(BootstrapUnit.Interpreter, "wasm32-unknown-wasi", " U __table_base\n", "__table_base");
+    symbol_target_case(BootstrapUnit.Interpreter, "wasm32-unknown-unknown", " U __table_base\n", null);
+    symbol_target_case(BootstrapUnit.Interpreter, "wasm32-unknown-wasi", " U __table_base\n", null);
+    symbol_target_case(BootstrapUnit.Interpreter, "wasm64-unknown-unknown", " U __table_base\n", null);
+    symbol_target_case(BootstrapUnit.Interpreter, "wasm32-unknown-unknown", " U __table_base\n U __table_base_extra\n", "__table_base_extra");
+    symbol_target_case(BootstrapUnit.Interpreter, "wasm32-unknown-unknown", " U table_base\n", "table_base");
+    symbol_case(BootstrapUnit.Interpreter, false, " U __table_base\n", "__table_base");
+    symbol_case(BootstrapUnit.Interpreter, true, " U __table_base\n", "__table_base");
     symbol_case(BootstrapUnit.Semantics, false, " U __table_base\n", "__table_base");
     symbol_target_case(BootstrapUnit.Bytes, "wasm32-unknown-unknown", " U __table_base\n", "__table_base");
     symbol_case(BootstrapUnit.Semantics, false, " U __indirect_function_table\n", "__indirect_function_table");
