@@ -202661,3 +202661,13 @@ open. During receiver development a stale block produced a JavaScript
 syntax error before device execution. The corrected receiver passed syntax,
 trace and device checks. Host timing used the packet's measurement command
 after the absolute GNU time path proved absent.
+
+**Integration evidence.** Main advanced to `16ea7f6b` with a work-pool
+change. The rendering commit rebased to `722720f71866f5be62d666747559721a3fee5722`.
+A fresh documented Linux x64 build produced compiler SHA-256
+`da5446816f6aac3a4dbbd2bde6471f86eed5171a8aa10af786197663eb998d3b`.
+On that combined source both the canonical and editable shader checks
+passed again. The twelve canonical and discard chains, submitted shaders
+and Wasm images reproduced the qualification run. The [device captures and
+measurement packet](evidence/array_mip_webgpu_recorder_7d150b94.tar.gz)
+has SHA-256 `74e7224c4f5639e1b6aa033aac544953b89845d89c39a22e302398feb85b4b19`.

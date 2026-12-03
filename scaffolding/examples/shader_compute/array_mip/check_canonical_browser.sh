@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Compare the live WebIDL import with standalone emission from the same supplier.
 set -euo pipefail
-out=$(realpath -m "${1:?usage: check_canonical_browser.sh NEW_RESULTS [C02A39B1_RAW_ROOT]}")
+out=$(realpath -m "${1:?usage: check_canonical_browser.sh NEW_RESULTS [EIGHTH_FIXTURE_ROOT]}")
 here=$(cd "$(dirname "$0")" && pwd)
 evidence=$here/../../../../docs/evidence
 packed=$evidence/packed_vector_copies_d570a57e.tar.gz
@@ -11,6 +11,12 @@ export TOWER_SHADER_RESOURCES=$(dirname "$compiler")/share/tower
 resources=$TOWER_SHADER_RESOURCES
 mkdir "$out"
 mkdir "$out/src" "$out/build"
+packet=$evidence/canonical_mip_webidl_6e15b176.tar.gz
+printf '%s  %s\n' e08dab3eb997e418dedf8b5c15c7536b48521c45db71b38af1a081a82460ca60 "$packet" | sha256sum --strict -c -
+mkdir "$out/proof"
+tar -xzf "$packet" -C "$out/proof"
+(cd "$out/proof" && sha256sum --strict --quiet -c SHA256SUMS)
+(cd "$here/../../../.." && sha256sum --strict -c "$out/proof/inputs/git.sha256")
 supplier=$out/src/reduce.tower
 cp "$here/browser.tower" "$out/src/"
 tar -xOf "$packed" ./retained/reduce.tower > "$out/original.tower"
@@ -23,11 +29,6 @@ PINS
 )
 sed 's/bitcast<f32>(1048576000u)/bitcast<f32>(1040187392u)/' "$out/quarter.reference.wgsl" > "$out/eighth.reference.wgsl"
 if cmp -s "$out/"{quarter,eighth}.reference.wgsl; then echo 'Missing quarter literal in reference' >&2; exit 1; fi
-packet=$evidence/canonical_mip_webidl_6e15b176.tar.gz
-printf '%s  %s\n' e08dab3eb997e418dedf8b5c15c7536b48521c45db71b38af1a081a82460ca60 "$packet" | sha256sum --strict -c -
-mkdir "$out/proof"
-tar -xzf "$packet" -C "$out/proof"
-(cd "$out/proof" && sha256sum --strict --quiet -c SHA256SUMS)
 raw=$(realpath -e "${2:-$out/proof}")
 eighth_cases=$raw/gpu/eighth
 sed -nE '/  \.\/gpu\/eighth\/[012]\/(expected|initial)\.bin$/p' "$out/proof/SHA256SUMS" > "$out/fixtures.sha256"
