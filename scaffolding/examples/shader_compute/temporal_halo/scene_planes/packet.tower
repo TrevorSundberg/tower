@@ -1,0 +1,54 @@
+import tower;
+import .fixture as layout;
+
+extern fn write(fd: i32, data: u8*, count: usize): i64;
+extern fn strcmp(left: u8*, right: u8*): i32;
+
+// RGB = (1+t+u, 1-u, 1-t+u). The exact Y, Co and Cg after division
+// by 1+Y are (1/2, t/2, -u/2). Dyadic inputs make every step exact.
+fn plane(packet: f32*, offset: u32, t: f32, u: f32, alpha: f32): void {
+    packet[offset] = 1.0 + t + u;
+    packet[offset + 1] = 1.0 - u;
+    packet[offset + 2] = 1.0 - t + u;
+    packet[offset + 3] = alpha;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 { return 2; }
+    var resolved = strcmp(argv[1], "expected") == 0;
+    if !resolved && strcmp(argv[1], "initial") != 0 { return 2; }
+    var color_edit = strcmp(argv[2], "color_edit") == 0;
+    var depth_edit = strcmp(argv[2], "depth_edit") == 0;
+    var swap = strcmp(argv[2], "swap") == 0;
+    var border = strcmp(argv[2], "border") == 0;
+    if !(color_edit || depth_edit || swap || border || strcmp(argv[2], "ordinary") == 0) { return 2; }
+    var packet: f32[(layout.Layers + 1) * layout.Width * layout.Height * layout.Channels];
+    foreach (var &v in &packet) { *v = -12345.0; }
+    for (var y: u32 = 0; y < layout.Height; y++) {
+        for (var x: u32 = 0; x < layout.Width; x++) {
+            var t = convert(f32, x + 1) / 32.0;
+            var u = convert(f32, y + 1) / 64.0;
+            var dt = -convert(f32, y + 1) / 32.0;
+            var du = -convert(f32, x + 1) / 64.0;
+            if color_edit { t += 0.125; }
+            if depth_edit { dt -= 0.25; }
+            plane(&packet[0], layout.pixel(layout.SourceLayer, x, y), t, u, -8.0);
+            plane(&packet[0], layout.pixel(layout.DepthLayer, x, y), dt, du, -16.0);
+            if resolved {
+                // In the border variant the group origin moves left/up one.
+                var sx = border && x > 0 ? x - 1 : x;
+                var sy = border && y > 0 ? y - 1 : y;
+                var a = convert(f32, sx + 1) / 32.0 + (color_edit ? 0.125 : 0.0);
+                var b = convert(f32, sy + 1) / 64.0;
+                var c = -convert(f32, sy + 1) / 32.0 - (depth_edit ? 0.25 : 0.0);
+                var d = -convert(f32, sx + 1) / 64.0;
+                var dst = layout.pixel(layout.ResultLayer, x, y);
+                packet[dst] = 0.5;
+                packet[dst + 1] = (swap ? c : a) * 0.5;
+                packet[dst + 2] = -(swap ? d : b) * 0.5;
+                packet[dst + 3] = swap ? 1.0 + a + b : 1.0 + c + d;
+            }
+        }
+    }
+    return write(1, bits(u8*, &packet), sizeof(decltype(packet))) == convert(i64, sizeof(decltype(packet))) ? 0 : 3;
+}

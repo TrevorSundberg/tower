@@ -1,0 +1,40 @@
+import tower;
+import library.graphics.array_image;
+import library.graphics.plane_image;
+import library.graphics.storage_image;
+import .halo_address as address;
+import .working.math as color;
+
+var GroupEdge: u32 = 8;
+var HaloEdge = GroupEdge + 2;
+struct Halo { texels: Texel4[HaloEdge * HaloEdge]; }
+extern fn tower_workgroup_barrier_v1(tile: Halo*): void;
+
+[image_binding(1, 100)]
+[second_image_binding(1, 164)]
+[storage_image_binding(1, 1)]
+export fn neighborhood(x: u32, y: u32, z: u32, lx: u32, ly: u32, lz: u32,
+    gx: u32, gy: u32, gz: u32, lane: u32, source: SampledFloat2D*, depth: SampledFloat2D*, destination: WriteRgba32Float2D*, tile: Halo*): void {
+    var width = plane_extent(destination, 0);
+    var height = plane_extent(destination, 1);
+    var slot = color.row(ly) + lx;
+    var pixel = address.source_pixel(gx * GroupEdge + 1, gy * GroupEdge + 1, slot, width, height);
+    var src: Texel4;
+    plane_load_zero(source, pixel % width, pixel / width, &src);
+    var sample_depth: Texel4;
+    plane_load_zero(depth, pixel % width, pixel / width, &sample_depth);
+    src.a = sample_depth.r;
+    var r = src.r;
+    var g = src.g;
+    var b = src.b;
+    var luminance = color.luminance(r, g, b);
+    var denominator = 1.0 + luminance;
+    src.r = luminance / denominator;
+    src.g = (r * 0.5 - b * 0.5) / denominator;
+    src.b = ((r * -0.25 + g * 0.5) - b * 0.25) / denominator;
+    tile.texels[lane] = src;
+    tower_workgroup_barrier_v1(tile);
+    if x >= width { return; }
+    if y >= height { return; }
+    plane_store(destination, x, y, &tile.texels[lane]);
+}

@@ -5,6 +5,7 @@ var Channels: u32 = 4;
 var Layers: u32 = 4; // Leading guard, source, destination, trailing guard.
 var PacketWords: u32 = Width * Height * Channels * Layers;
 var SourceLayer: u32 = 1;
+var DepthLayer: u32 = 3; // Paired fixture inserts depth before the trailing guard.
 var ResultLayer: u32 = 2;
 var GroupSize: u32 = 8;
 fn pixel(layer: u32, x: u32, y: u32): u32 { return ((layer * Height + y) * Width + x) * Channels; }

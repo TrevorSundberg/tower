@@ -291,6 +291,8 @@ fn shader_resource_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, si
             if graphics.array_compute {
                 ok &&= shader_field(out, graphics.plane_compute ? "compute\nlayout=global-local-workgroup-xyz-local-index\nresource=sampled-2d-float,group" : "compute\nlayout=global-invocation-xyz\nresource=sampled-2d-array-float,group")
                     && shader_coordinate_text(out, graphics.image_group) && shader_field(out, ",binding") && shader_coordinate_text(out, graphics.image_binding)
+                    && (!graphics.second_image || shader_field(out, "\nresource=sampled-2d-float,group")
+                        && shader_coordinate_text(out, graphics.second_image_group) && shader_field(out, ",binding") && shader_coordinate_text(out, graphics.second_image_binding))
                     && shader_field(out, graphics.plane_compute ? "\nresource=storage-write-2d-rgba32float,group" : "\nresource=storage-write-2d-array-rgba32float,group")
                     && shader_coordinate_text(out, graphics.storage_group) && shader_field(out, ",binding") && shader_coordinate_text(out, graphics.storage_binding)
                     && bytes_push(out, 10);

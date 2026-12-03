@@ -34,7 +34,11 @@ fn image_barrier(cmd: VkCommandBufferHandle*, image: ReadbackImage*, old_layout:
 
 fn execute(ctx: ReadbackDevice*, width: u32, height: u32): bool {
     var device = ctx.device;
-    var byte_count = convert(usize, width * height * Channels * Layers) * sizeof(f32);
+    var second_slot = getenv("HALO_SECOND_SLOT");
+    var paired = second_slot != null;
+    var group: u32 = paired ? 1 : 0;
+    var layer_count = Layers + (paired ? 1 : 0);
+    var byte_count = convert(usize, width * height * Channels * layer_count) * sizeof(f32);
     var stage: BoundBuffer = default;
     if !vk_create_bound_buffer(ctx, &stage, convert(u64, byte_count), VkTransferSrcUsage, VkHostVisible | VkHostCoherent,
         {create: "create upload", bind: "bind upload"}) { return false; }
@@ -46,19 +50,21 @@ fn execute(ctx: ReadbackDevice*, width: u32, height: u32): bool {
     defer vk_release_bound_buffer(device, &result);
     var image: ReadbackImage = default;
     if !vk_acquire_image_levels(ctx, {width: width, height: height, depth: 1}, VkImage2D, ArrayView, Rgba32F,
-        SampledUsage | StorageUsage | VkTransferSrcUsage | VkTransferDstUsage, DeviceLocal, 1, Layers, &image) { return false; }
+        SampledUsage | StorageUsage | VkTransferSrcUsage | VkTransferDstUsage, DeviceLocal, 1, layer_count, &image) { return false; }
     defer vk_release_readback_image(&image);
-    var views: VkImageViewHandle*[2] = default;
+    var views: VkImageViewHandle*[3] = default;
     var pool: VkDescriptorPoolHandle* = null;
     defer {
         vkDestroyDescriptorPool(device, pool, null);
         foreach (var view in &views) { vkDestroyImageView(device, view, null); }
     }
     var p: CountedPipelines = default; defer counted_destroy_pipelines(device, &p);
-    var bindings: VkDescriptorSetLayoutBinding[2] = {
-        {binding: SrcSlot, descriptorType: SampledImage, descriptorCount: 1, stageFlags: VkComputeShader, ..default},
-        {binding: DstSlot, descriptorType: StorageDescriptor, descriptorCount: 1, stageFlags: VkComputeShader, ..default}};
-    if !counted_set_layout(device, &p, 0, &bindings[0], 2, false) { return false; }
+    var count: u32 = paired ? 3 : 2;
+    var bindings: VkDescriptorSetLayoutBinding[3] = {
+        {binding: paired ? 100 : SrcSlot, descriptorType: SampledImage, descriptorCount: 1, stageFlags: VkComputeShader, ..default},
+        {binding: DstSlot, descriptorType: StorageDescriptor, descriptorCount: 1, stageFlags: VkComputeShader, ..default},
+        {binding: paired ? convert(u32, atoi(second_slot)) : 0, descriptorType: SampledImage, descriptorCount: 1, stageFlags: VkComputeShader, ..default}};
+    if !counted_set_layout(device, &p, group, &bindings[0], count, false) { return false; }
     var module: VkShaderModuleHandle* = null;
     if !checked_shader_file(vk_create_shader_module, device, "neighborhood.spv", convert(usize, atoi(getenv("HALO_SIZE"))), getenv("HALO_SHA"), &module) { return false; }
     defer vkDestroyShaderModule(device, module, null);
@@ -71,9 +77,10 @@ fn execute(ctx: ReadbackDevice*, width: u32, height: u32): bool {
     var cmd = primary.command; var begin: VkCommandBufferBeginInfo = {sType: VkCommandBeginTag, ..default};
     if !vk_ok("begin", vkBeginCommandBuffer(cmd, &begin)) { return false; }
     var region: VkBufferImageCopy = {imageExtent: {width: width, height: height, depth: 1},
-        imageSubresource: {aspectMask: VkColorAspect, layerCount: Layers, ..default}, ..default};
-    var layers: u32[2] = {SourceLayer, ResultLayer};
-    for (var i: usize = 0; i < sizeof(decltype(layers)) / sizeof(u32); i++) {
+        imageSubresource: {aspectMask: VkColorAspect, layerCount: layer_count, ..default}, ..default};
+    var swap = paired && getenv("HALO_SWAP") != null;
+    var layers: u32[3] = {swap ? DepthLayer : SourceLayer, ResultLayer, swap ? SourceLayer : DepthLayer};
+    for (var i: u32 = 0; i < count; i++) {
         var vi: VkImageViewCreateInfo = {sType: VkImageViewCreateTag, image: image.image, viewType: PlaneView, format: Rgba32F,
             subresourceRange: {aspectMask: VkColorAspect, baseArrayLayer: layers[i], levelCount: 1, layerCount: 1, ..default}, ..default};
         if !vk_ok("plane view", vkCreateImageView(device, &vi, null, &views[i])) { return false; }
@@ -82,18 +89,18 @@ fn execute(ctx: ReadbackDevice*, width: u32, height: u32): bool {
     vkCmdCopyBufferToImage(cmd, stage.handle, image.image, VkTransferDstOptimal, 1, &region);
     image_barrier(cmd, &image, VkTransferDstOptimal, General, VkStageTransfer, VkTransferWrite, VkStageCompute, ShaderRead | VkShaderWrite);
     vkCmdBindPipeline(cmd, VkComputeBindPoint, p.compute);
-    var counts: VkDescriptorPoolSize[2] = {{descriptorType: SampledImage, descriptorCount: 1}, {descriptorType: StorageDescriptor, descriptorCount: 1}};
+    var counts: VkDescriptorPoolSize[2] = {{descriptorType: SampledImage, descriptorCount: paired ? 2 : 1}, {descriptorType: StorageDescriptor, descriptorCount: 1}};
     var set: VkDescriptorSetHandle*;
     if !counted_allocate_typed_set(device, p.bindings, &counts[0], 2, &pool, &set) { return false; }
-    var infos: VkDescriptorImageInfo[2] = {{imageView: views[0], imageLayout: General, ..default},
-        {imageView: views[1], imageLayout: General, ..default}};
-    var writes: VkWriteDescriptorSet[2];
-    for (var k: usize = 0; k < 2; k++) {
+    var infos: VkDescriptorImageInfo[3];
+    var writes: VkWriteDescriptorSet[3];
+    for (var k: u32 = 0; k < count; k++) {
+        infos[k] = {imageView: views[k], imageLayout: General, ..default};
         writes[k] = {sType: VkWriteDescriptorTag, dstSet: set, dstBinding: bindings[k].binding, descriptorCount: 1,
             descriptorType: bindings[k].descriptorType, pImageInfo: &infos[k], ..default};
     }
-    vkUpdateDescriptorSets(device, 2, &writes[0], 0, null);
-    vkCmdBindDescriptorSets(cmd, VkComputeBindPoint, p.layout, 0, 1, &set, 0, null);
+    vkUpdateDescriptorSets(device, count, &writes[0], 0, null);
+    vkCmdBindDescriptorSets(cmd, VkComputeBindPoint, p.layout, group, 1, &set, 0, null);
     vkCmdDispatch(cmd, (width + GroupSize - 1) / GroupSize, (height + GroupSize - 1) / GroupSize, 1);
     image_barrier(cmd, &image, General, VkCopyLayout, VkStageTransfer | VkStageCompute, VkTransferWrite | VkShaderWrite, VkStageTransfer, VkTransferRead);
     vkCmdCopyImageToBuffer(cmd, image.image, VkCopyLayout, result.handle, 1, &region);

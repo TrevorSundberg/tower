@@ -1,0 +1,52 @@
+# Two sampled planes in the workgroup image entry
+
+Import the exported stage and return its function value from the [selector](select.tower). The stage returns void. Its first ten u32 arguments are global XYZ, local XYZ, workgroup XYZ and local invocation index. The four pointers that follow are positional. The binding attributes apply to the exported function.
+
+| Parameter in order | Checked type | Declaration attribute | Manifest resource |
+| --- | --- | --- | --- |
+| First sampled view | `SampledFloat2D*` | `[image_binding(1, 100)]` | `sampled-2d-float,group1,binding100` |
+| Second sampled view | `SampledFloat2D*` | `[second_image_binding(1, 164)]` | `sampled-2d-float,group1,binding164` |
+| Diagnostic output | `WriteRgba32Float2D*` | `[storage_image_binding(1, 1)]` | `storage-write-2d-rgba32float,group1,binding1` |
+| Workgroup storage | `Halo*` | Defined by the tile and barrier declarations | 100 four-channel texels per group |
+
+Each call to `plane_load_zero` resolves the checked parameter used as its first argument. The stage fetches color and raw depth at the same integer coordinates and mip level zero. Its color calculation retains the [single-input stage's](../working/neighborhood.tower) operation order.
+
+```tower
+var src: Texel4;
+plane_load_zero(source, pixel % width, pixel / width, &src);
+var sample_depth: Texel4;
+plane_load_zero(depth, pixel % width, pixel / width, &sample_depth);
+src.a = sample_depth.r;
+```
+
+These two bindings correspond to the effects-disabled scene reads in Draw's ordinary stage `212082d6` at Draw `06ea8951`. Draw's effects path can modify depth before the tile write. This fixture uses three disjoint 2D views with equal, nonzero extent. Keep them live through completion. Dispatch ceil(width/8) × ceil(height/8) workgroups. All lanes populate their tile slot and pass the barrier before out-of-bounds lanes return.
+
+## Reproduce from Tower main
+
+Use the Linux x86-64 bootstrap build, LLVM 19, SPIRV-Tools and the Vulkan SDK. For device checks, set `CHROMIUM` to a WebGPU-capable Chromium executable, install the repository's Playwright dependency, and select the intended Vulkan ICD using `VK_DRIVER_FILES`. Set `TOWER_SYSROOT` and `TOWER_LLVM_ROOT` when using a non-system SDK.
+
+```bash
+set -euo pipefail
+out=$(mktemp -d)
+bash playground/scripts/build_linux_x64.sh "$out/compiler"
+export TOWERC="$out/compiler/towerc" TOWER_SHADER_RESOURCES="$out/compiler/share/tower"
+export SDK="${VULKAN_SDK:-/usr}"
+halo=scaffolding/examples/shader_compute/temporal_halo
+bash "$halo/scene_planes/check.sh" "$out/check"
+bash "$halo/scene_planes/device.sh" "$out/check"
+```
+
+For just the two target modules, run `bash "$halo/build.sh" "$out/modules" "$halo/scene_planes/select.tower"`. The [driver arguments](../build.sh) select `--symbol selected --shader-stage compute --shader-asset neighborhood --workgroup-size 8x8x1`. The two targets are `--target wasm32-unknown-unknown --webidl` and `--target x86_64-pc-linux-gnu --api vulkan --shader-tools "$SDK"`.
+
+The 13×11 fixture covers four workgroups, including partial right and bottom edges. Its independent [packet oracle](packet.tower) chooses dyadic RGB inputs whose three transformed channels have known exact values. Source and depth have different values in each channel. Two guard layers surround the three views. The border case shifts the imported helper's origin by one pixel and checks the clamped row and column. The Vulkan runner waits for a fence before making the mapped bytes visible. The WebGPU runner waits for queue completion and mapping, then compares every unpadded row. Each receipt covers all five layers (11,440 bytes).
+
+| Input or binding change | Expected change | Completed packet SHA-256 |
+| --- | --- | --- |
+| Ordinary | Source Y/Co/Cg and depth-view red | `6a0c980430db983cad769ec2f3688acc530cd15237df6337c6ff99de7e18abaa` |
+| Color texture only | Output Co | `d180409c1c270ad10c6f7dfcf9e63b62b5df661d709a0a5d7d2646af05919229` |
+| Depth texture only | Output alpha | `fc2647cd48d6b7429bf4f0e484cf95ea62a2fb38d9538b72508023f4b88e735b` |
+| Exchange sampled views | Transform depth RGB and take alpha from color red | `90147a575f8347ef50beb205a1ff0aeaf4c4caccca13db6d67992302bca5736e` |
+| Second binding 173, both inputs renamed | Same pixels as ordinary | `6a0c980430db983cad769ec2f3688acc530cd15237df6337c6ff99de7e18abaa` |
+| Border origin | Neighboring and clamped reads from both views | `7bf67f5eadd241c0200da512f01a561b1b8cbbbb0810624139828b9ce04f710f` |
+
+Both targets reproduced these hashes on an RTX 4070 Ti and on SwiftShader. Vulkan reported NVIDIA driver 595.99.02 and SwiftShader driver ID 10, version 20971520. Chromium 159.0.8154.6 reported NVIDIA 0x2782 (Lovelace) and the Google fallback adapter 0xc0de (SwiftShader). Removing the second annotation, repeating its type, or reusing the first or output coordinate exits 1 on each target and preserves its last module and manifest.
