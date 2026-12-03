@@ -208942,6 +208942,12 @@ output store or write. The identical edits dispatched zero guest instructions.
 Acknowledgment preserved the paged indices and cancellation preserved the
 displayed revision. Registered Linux packet replay is still pending.
 
+### Jenkins release checks for the requested-frame provider
+
+Rendering read the terminal consoles with `kinmen-jobs builds log` and checked the artifact lists. On `dc3fcdc3`, 534 Node tests passed with two skips. Playwright recorded a failure in the desktop shader-emitter first-edit case. The Jenkins agent then disconnected, its five-minute reconnect window expired, and the run ended as aborted before Playwright printed the assertion details or suite totals. The compiler manager received the case for its existing first-edit investigation. [Build 331 console](https://kinmenkill.com/agents/jenkins/job/tower/331/console)
+
+The next build on `0b9ef4fe` reached the bootstrap comparison. Its undefined-symbol check reported `Unexpected runtime dependency: __table_base` for `interpreter-wasm32-unknown-unknown` and exited 1. The same diagnostic stopped the build on the requested-frame provider revision `a2590466` before Node or browser tests. Both consoles identify the rejected symbol. They leave its generating instruction unresolved. None of these three builds archived a site. [Build 332 console](https://kinmenkill.com/agents/jenkins/job/tower/332/console) · [Build 333 console](https://kinmenkill.com/agents/jenkins/job/tower/333/console)
+
 ### One-shot frame requests on rendering host 12
 
 Rendering assigned `bfefb909-f66e-4107-8504-9cc165df0ecb` on main
