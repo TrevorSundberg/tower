@@ -205127,6 +205127,35 @@ generated Linux registry after a first invocation lacked the default
 reactor. Source, installation and qualification commands are in the
 [application instructions](../scaffolding/examples/shader_compute/scene_mip/README.md#qualify-the-shared-recording-sequence).
 
+**Integrated source and publication.** The atlas compiler and revised
+provider audit landed at `6b5a5302c1f241f71dea560ddbfb18b5aa4a6f28`.
+After rebasing, the clean bootstrap produced compiler SHA-256
+`8a0585223f77bdf6e84e4dfd14d69744bf09312d906e51d4d362794a711d6329`.
+All three import registrations, both ordinary builds, supplier and shared
+edits, default and alternate full readbacks, nine Vulkan ABI traces and
+the two recorder-lifetime arms passed. Stock, group-2, omitted-producer
+edit and restored binaries, and the 8×19 native install, reproduced their
+pre-rebase bytes. The publisher checked and read back main
+`822e96cf2e8d080c7676baec8323a7221788f1c1`. The rendering lead received
+the source report.
+
+The [evidence packet](evidence/scene_mip_sequence_f653dbb1.tar.gz) and
+the assigned return copy have 710 verified member digests, 1,997,567
+archive bytes and SHA-256
+`a7f6e9e9e2ff9b7fcec4f48b9496f20160ebf1c8520d8727152eb84311a09ca2`.
+They include the source receipt, commands, module bytes, descriptors,
+device traces, complete mappings, raw samples and instrumentation logs.
+This follow-up contains evidence and journal text only.
+
+At 15:29 UTC the Jenkins API returned HTTP 401 to host 12. GitHub returned
+zero status contexts and check runs for the pushed source. The live
+receipt served `4270a9a0434a0a7cb181992010bba53703bb822b` and archive
+`d4a0c38abb37ce2a6e8a18cdd55c7bc85bc2cda78125d9394c81e9cdc4581233`.
+Both served CNAME and app.js matched the served manifest (SHA-256
+`6c9ccfe1b18884805ba4fe0a4d44f89217b83184c97b78307e4574a8fcb2440d`).
+A successful Jenkins build and hosted archive for this source remain open.
+[Live receipt](https://tower-lang.org/kinmen-build.json)
+
 ### Jenkins 311 and the scene-plane WebGPU import audit
 
 Assignment `710aaf76-6663-4e02-827e-1616ef90884f`, host 11, December 3.
