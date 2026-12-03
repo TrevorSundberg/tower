@@ -15,6 +15,7 @@ var ArrayCoordinateCount: usize = 3;
 struct ArrayTexelProtocol {
     load: void*; store: void*; extent: void*; add: void*; scale: void*;
     record: void*;
+    vectors: void*; pair_record: void*; triple_record: void*;
     plane: bool;
     uses_pair: bool; uses_triple: bool;
     locals: ByteBuffer;
@@ -27,6 +28,7 @@ fn array_protocol_function(protocol: ArrayTexelProtocol*, entity: void*, name: u
     if sem_equal(name, protocol.plane ? "plane_extent" : "array_extent") { protocol.extent = entity; }
     if sem_equal(name, "texel_add") { protocol.add = entity; }
     if sem_equal(name, "texel_scale") { protocol.scale = entity; }
+    if sem_equal(name, "tower_shader_float_vectors_v1") { protocol.vectors = entity; }
 }
 
 fn array_scalar(node: FoundationNode*, scalar: u32): bool {
@@ -42,6 +44,27 @@ fn array_operation(entity: void*, count: usize, scalar: u32): bool {
 }
 
 fn array_param(entity: void*, index: usize): FoundationNode* { return sem_get(sem_get(entity).parameters.data[index]); }
+
+fn array_vector_parameter(node: FoundationNode*, width: usize): bool {
+    if !array_pointer(node, node.type.record) { return false; }
+    var fields = &sem_get(node.type.record).items;
+    if fields.length != width { return false; }
+    foreach (var member in fields) {
+        if !array_scalar(sem_get(member), SF32) { return false; }
+    }
+    return true;
+}
+
+fn array_vector_identities(p: ArrayTexelProtocol*): bool {
+    if p.vectors == null { return true; } // Earlier SDKs bind the texel via load/store.
+    if !array_operation(p.vectors, 3, SVoid) || !array_pointer(array_param(p.vectors, 2), p.record) { return false; }
+    var pair = array_param(p.vectors, 0);
+    var triple = array_param(p.vectors, 1);
+    if !array_vector_parameter(pair, 2) || !array_vector_parameter(triple, 3) { return false; }
+    p.pair_record = pair.type.record;
+    p.triple_record = triple.type.record;
+    return true;
+}
 
 fn array_protocol_valid(p: ArrayTexelProtocol*, source: void*, destination: void*): bool {
     var coords: usize = p.plane ? 2 : ArrayCoordinateCount;
@@ -78,17 +101,12 @@ fn array_slot(text: ByteBuffer*, browser: bool, name: u8*, group: u32, slot: u32
         && shader_text(text, " Binding ") && host_json_unsigned(text, convert(u64, slot)) && bytes_push(text, 10);
 }
 
-// A short homogeneous record can live in a private shader vector. Its Tower
-// identity is still checked at every call and at the image boundary.
 fn image_local_width(protocol: ArrayTexelProtocol*, t: FoundationType*): usize {
     if t.scalar != SStruct || t.record == null || t.pointers > 1 { return 0; }
-    var fields = &sem_get(t.record).items;
-    if t.record == protocol.record { return fields.length; }
-    if fields.length != 2 && fields.length != 3 { return 0; }
-    foreach (var member in fields) {
-        if !array_scalar(sem_get(member), SF32) { return 0; }
-    }
-    return fields.length;
+    if t.record == protocol.record { return 4; }
+    if t.record == protocol.pair_record { return 2; }
+    if t.record == protocol.triple_record { return 3; }
+    return 0;
 }
 
 // Resolve the def-use chain of an immutable Foundation operand. The caller

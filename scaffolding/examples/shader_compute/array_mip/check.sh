@@ -50,13 +50,17 @@ for ext in spv wgsl; do
     cmp "$out/check.$ext" "$out/reduce.$ext"
     cmp "$out/check.$ext.manifest" "$out/reduce.$ext.manifest"
     cp "$here/reduce.tower" "$copy/"
-    for negative in collision wrong_type; do
+    for negative in collision wrong_type lookalike; do
         if [[ $negative == collision ]]; then
             sed -i 's/(0, 21)/(0, 740)/' "$copy/reduce.tower"
             pattern='sampled and storage array bindings collide'
-        else
+        elif [[ $negative == wrong_type ]]; then
             sed -i 's/array_load_zero(source/array_load_zero(destination/' "$copy/reduce.tower"
             pattern='SampledFloat2DArray'
+        else
+            sed -i -e '/^import library.graphics.storage_image;/a struct Lookalike { r: f32; g: f32; b: f32; a: f32; }' \
+                -e 's/var tl: fv.f32_4;/var tl: Lookalike;/' "$copy/reduce.tower"
+            pattern='got Lookalike*'
         fi
         if emit "$ext" > "$out/$negative-$ext.log" 2>&1; then echo "accepted $negative" >&2; exit 1; fi
         grep -F "$pattern" "$out/$negative-$ext.log"

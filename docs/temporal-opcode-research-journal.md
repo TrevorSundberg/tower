@@ -196918,6 +196918,97 @@ Manager progress receipt `e79434bc-4cd8-4bac-bd7c-0c7d14621916` requests
 matching Jenkins verification. This follow-up records source publication.
 [Source and device evidence](https://github.com/TrevorSundberg/tower/commit/af1f1e3ed47cdd9e325a65085c91d70c9ef42d03)
 
+#### Nominal identity of image helper locals
+
+Rendering manager's follow-up to `c7608c97` started at
+`8507e2dfaf48bc8f77101f21c11fd66528ad395a`. In the two-plane width
+fixture, replacing *every* use of the pair or triple with a separately
+declared record of the same fields produced SPIR-V `95ed29e0` and WGSL
+`574e27b6` on both substitutions. The Tower call types agreed, but the
+shader emitter classified their local records by field count and type.
+
+The image library now exposes the checked parameter records of
+`tower_shader_float_vectors_v1`. The image emitter validates the first two
+widths and f32 lanes once, verifies the third against the image load/store
+binding and compares local record entities. The declaration requires no
+runtime call. The pair and triple can be spelled with the library aliases,
+directly through `vec(f32, N)`, or through a caller alias. The array mip
+continues to accept the four supported spellings of the image texel. Both
+targets reject a same-layout RGBA argument at the image load, unrelated
+private pair/triple records, and a triple call with a pair result.
+The tests compare each retained asset and manifest after the refusal.
+Separately, swapping the protocol widths, declaring an integer pair, or
+declaring an unrelated RGBA record as the protocol's texel failed on both
+targets. With earlier resources the load/store signature still binds the
+texel. Short-vector emission with the new compiler requires the matching
+image library. Original `5c166149` and `d9ac76da` SDK/source pairs and the
+new compiler using those same old inputs reproduced their original modules
+and manifests.
+
+Host 12 built the Linux x86-64 compiler with the checked-in bootstrap.
+Compiler SHA-256 was
+`774f7bf779145d8d1fb82cd0d8983581f5688a0867948038b237aa90a53e8193`.
+`array_mip/build.sh`, `array_mip/check.sh` and `scene_planes/check.sh`
+reproduced the previously qualified ordered mip, two-plane halo, short
+widths and cross-lane edit. `scene_planes/device.sh` compared eight full
+native packets with the algebraic oracle, fenced Vulkan and mapped WebGPU.
+The hardware runs used RTX 4070 Ti, NVIDIA 595.99.02 on both APIs, with
+Chromium 159.0.8154.6. The width packet was `e3ed1445`; the aliased
+cross-lane edit was `622a07a7`. CPU strides remain 8/12/16 bytes.
+The separate software run passed the same eight packets on SwiftShader.
+Vulkan selected driver ID 10, version 20971520. Chromium reported the
+SwiftShader 5.0.0 fallback adapter, device 0xc0de.
+The shader pair and triple are function locals. This check exchanges
+RGBA32F pixels and never places a packed CPU triple in a GPU buffer.
+
+For the v2 mip, `array_mip/check_resident.sh` matched all nine fenced
+chains, including the scale edit and restoration. The Wasm guest's WGSL and
+three mapped chains matched the ordered reference. The first level-one red
+was `0x3e800000` (0.25). A private copy added the two tap pairs separately
+before adding their sums and scaling. Its independent native oracle and
+both devices returned `0x00000000` for all three cases. Its SPIR-V was
+`df2634d0` and WGSL `b37efba1`. The production ordered modules still
+hash to `f5bc5ff9` and `7649ae2c`. Both versions passed Vulkan 1.1
+validation. This qualifies the selected browser and device for this input.
+
+The timing run used both host timing locks on an idle Ryzen 5 5600X,
+CPUs 0–5, LLVM 19.1.7, no concurrent compiles. The two compiler/resource
+pairs used identical staged sources. Each sample used a fresh process with
+a warm filesystem and compared the module bytes with the frozen reference.
+Medians of three samples after one warmup are wall/user/system seconds
+and maximum resident KiB.
+
+| Input, jobs | Before WGSL | After WGSL | Before SPIR-V | After SPIR-V |
+| --- | --- | --- | --- | --- |
+| Mip, 1 | .361/.330/.033/78604 | .364/.322/.043/78548 | .368/.326/.041/78084 | .374/.325/.047/78968 |
+| Mip, 4 | .387/.363/.039/84040 | .392/.358/.047/82156 | .397/.355/.058/84088 | .398/.360/.052/82236 |
+| Widths, 1 | .368/.328/.041/78100 | .365/.329/.036/78584 | .376/.334/.044/78272 | .372/.330/.042/78700 |
+| Widths, 4 | .394/.367/.043/84880 | .396/.365/.046/83140 | .403/.366/.053/84812 | .405/.373/.049/85404 |
+
+The emitter holds three additional borrowed entity pointers for the
+emission and makes no allocation for those bindings. The timings cover
+compiler processes. Allocation-event counts and device timings were not
+collected. Four-job ASan, TSan and LLVM static bounds builds emitted both
+width modules byte-for-byte. The changed lookup and production allocator
+and pthread transport are in the recorded IR and link maps. TSan completed
+after 19 failed WGSL startups and four failed SPIR-V startups. Three exited
+139 without a diagnostic and the others reported address-space conflicts.
+The first development compiler applied the nominal refusal with the earlier
+generic diagnostic. The final clean build passed the specific diagnostic
+checks. Static bounds instrumentation covers the accesses LLVM can size.
+Source-level UBSan and GPU driver instrumentation remain unverified.
+
+On the checked compiler, ordinary whole-record `a+b` and `a*0.5` still
+failed scalar-or-pointer checking. The field lookup for `a.rg` also failed. Only the
+checked lane-store helpers and the legacy texel calls have whole-vector
+shader lowering here. Compiler handoff `71be7f6b` requests a Foundation
+example and a matching compiler/resource pin from `c58ce148`. Neither was
+in fetched `b7fda12f`. The evidence archive SHA-256 is
+`0b3d9c2efb439847d71338627095095a2875d4ccdb169f646998ef90d9c98f54`.
+It includes the intentional regrouping source and replay, shader modules,
+checksums and device receipts.
+[Identity and numerical controls](evidence/image_vector_identity_c7608c97.tar.gz)
+
 ### Retaining the indexed graphics selectors on Linux
 
 Rendering assignment `b933598c-5b80-4780-996e-26d0ebc9b747` on host 4 started at `b53ffca7563cae15d7c08c102f048e4b2fafac39` and fetched main `4b5aa51dea680a91fafd5c1c5ae711af84446ff9`. The `1708c42b` packet at `c7d4052b` verified as SHA-256 `13f5557db9028f45f571cb39a0fe55acf33bbe396adfd447fb6117aef8521321`. Its stock and location-3 sources, standalone modules, manifests, device pixels and indirect records supply the references here. `a38a69df` separately observed both stage visits during an application edit.

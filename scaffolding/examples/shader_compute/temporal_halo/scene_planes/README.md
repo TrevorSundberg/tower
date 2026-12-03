@@ -75,6 +75,17 @@ loads and stores. An extra unsupported effect, a mixed-width pointer call
 or a workgroup tile address passed to a local helper fails compilation.
 The original foreign texel operations remain available to older source.
 
+The image library binds the three records through the checked signature of
+`tower_shader_float_vectors_v1`. Its third parameter must agree with the
+load/store texel. The first two parameters bind `float_vectors.vec(f32, 2)`
+and `float_vectors.vec(f32, 3)` for function-local arithmetic. Aliases
+of these records produce identical modules and manifests. The `check.sh`
+controls substitute separate same-layout records throughout the pair and
+triple helpers. Both targets reject them even though their Tower calls
+type-check. Older SDK resources supply the four-lane binding through
+load/store alone. Short-vector emission with this compiler needs the new
+image library signature.
+
 On native x86-64 the two-, three- and four-lane Tower records have alignment
 4 and array strides 8, 12 and 16 bytes. SPIR-V uses function-local vectors
 in this control. WGSL uses private-to-the-invocation `vec2<f32>`,

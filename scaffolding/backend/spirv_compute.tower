@@ -1345,7 +1345,10 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
             || n.value != null && (shader_word(out, n) || n.type.scalar == SF32 && n.type.pointers == 1));
         if !(component_store || operation || local
             || (n.kind == KReturn && n.value == null)) {
-            out.error = "unsupported statement in a straight-line f32_4 image helper"; return false;
+            out.error = n.kind == KDeclare && n.type.scalar == SStruct && n.type.pointers == 0 && n.value == null
+                ? "image helper local requires a fixed f32 vector bound by the image protocol"
+                : "unsupported statement in a straight-line f32_4 image helper";
+            return false;
         }
         if n.kind == KReturn { out.returned = 1; return true; }
     }
@@ -2245,6 +2248,7 @@ fn fragment_image_interface(program: SemanticProgram*, selected: FoundationNode*
         }
         if !array_pointer(source, source.type.record) || !array_pointer(destination, destination.type.record)
             || !array_protocol_valid(&out.array, source.type.record, destination.type.record) { return shape; }
+        if !array_vector_identities(&out.array) { return "invalid fixed f32 vector types in the image protocol"; }
         out.image_parameter = selected.parameters.data[coords];
         out.storage_parameter = selected.parameters.data[destination_index];
         if out.array.plane && !bind_workgroup_tile(program, selected, out) { return shape; }

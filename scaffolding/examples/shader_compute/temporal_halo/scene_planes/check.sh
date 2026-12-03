@@ -8,13 +8,16 @@ mkdir -p "$src" "$out/source/working"
 cp "$halo/halo_address.tower" "$out/source/"
 cp "$halo/working/"{math,working_color}.tower "$out/source/working/"
 cp "$here/"{select,widths}.tower "$src/"
-for variant in ordinary alternate border widths lane_edit; do
+for variant in ordinary alternate border widths width_aliases lane_edit; do
     cp "$here/"{neighborhood,widths}.tower "$src/"
     slot=164
     case $variant in
-        widths|lane_edit)
+        widths|width_aliases|lane_edit)
             if [[ $variant == lane_edit ]]; then
                 sed -i '/^fn add_triple/,/^}/s/o.y = l.y + r.y;/o.y = l.x + r.y;/' "$src/widths.tower"
+            elif [[ $variant == width_aliases ]]; then
+                sed -i -e '/^import library.float_vectors;/a var Triple: type = vec(f32, 3);' \
+                    -e 's/var xy: f32_2;/var xy: vec(f32, 2);/' -e 's/var rgb: f32_3;/var rgb: Triple;/' "$src/widths.tower"
             fi
             sed -i -e '/^import tower;/a import widths as shorter;' -e '/working.encode(&src);/a\    shorter.remap(\&src);' "$src/neighborhood.tower";;
         alternate)
@@ -42,6 +45,9 @@ for variant in ordinary alternate border widths lane_edit; do
             echo "cross-lane addition was packed as a same-lane operation" >&2; exit 1
         fi
     fi
+    if [[ $variant == width_aliases ]]; then
+        for ext in wgsl spv wgsl.manifest spv.manifest; do cmp "$dir/neighborhood.$ext" "$out/widths/neighborhood.$ext"; done
+    fi
     test "$(grep -c OpImageFetch "$dir/neighborhood.spvasm")" = 2
     test "$(grep -c OpControlBarrier "$dir/neighborhood.spvasm")" = 1
 done
@@ -50,10 +56,18 @@ for ext in wgsl spv; do
     if [[ $ext == spv ]]; then opts=(--target x86_64-pc-linux-gnu --api vulkan --shader-tools "$SDK"); fi
     module=$out/ordinary/neighborhood.$ext
     sha256sum "$module" "$module.manifest" > "$out/$ext.accepted"
-    for refusal in missing duplicate same_input same_output mixed_width tile_pointer side_effect; do
+    for refusal in missing duplicate same_input same_output mixed_width lookalike_2 lookalike_3 tile_pointer side_effect; do
         cp "$here/neighborhood.tower" "$src/"
         cp "$here/widths.tower" "$src/"
         case $refusal in
+            lookalike_2|lookalike_3)
+                cp "$out/widths/neighborhood.tower" "$src/"
+                width=${refusal##*_}
+                fields='x: f32; y: f32;'
+                if [[ $width == 3 ]]; then fields+=' z: f32;'; fi
+                # Replace every use, so ordinary Tower calls are well typed.
+                sed -i -e "s/f32_$width/Lookalike/g" -e "/^import library.float_vectors;/a struct Lookalike { $fields }" "$src/widths.tower"
+                diagnostic='requires a fixed f32 vector bound by the image protocol';;
             mixed_width)
                 cp "$out/widths/neighborhood.tower" "$src/"
                 sed -i 's/scale_triple(\&rgb, 2.0, \&rgb)/scale_triple(\&rgb, 2.0, \&xy)/' "$src/widths.tower"
