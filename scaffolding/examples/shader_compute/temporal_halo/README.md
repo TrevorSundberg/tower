@@ -28,6 +28,19 @@ The kit emits both direct WGSL and Vulkan SPIR-V for this case. The following ed
 
 These checks compare compiler acceptance. The stock fixture supplies the recorded device results below. The working-color transform also needs to carry effective depth in alpha when it writes the tile.
 
+### Four captured working-color texels
+
+[draw_working_color.bin](draw_working_color.bin) contains four 36-byte records from Draw's ordinary WebGPU temporal pass on an RTX 4060 Ti. They correspond, in order, to shared tile slots 0, 63, 64 and 99. Each record contains nine little-endian binary32 words in this order.
+
+| Words (zero-based) | Meaning |
+| --- | --- |
+| 0-2 | Raw linear scene R, G, B |
+| 3, 4 | Effective depth and raw scene depth, respectively |
+| 5-7 | Captured working color Y, Co, Cg |
+| 8 | Captured depth stored in the tile |
+
+Compare word 8 to word 3 bit for bit. Word 4 is zero in the last three records, where word 3 is nonzero. Draw's host Wasm reproduced 11 of the 12 color words exactly. For slot 99, the captured Cg is `0xbf00de89` and the reported host Cg is `0xbf00de88`. Keep the captured word when checking this fixture and record that specific one-ULP difference when comparing the host. From this directory, `sha256sum draw_working_color.bin` gives `5adfc53ba88c3cca243146aa0e0c84eaf22d3278825055108611f82fcb4c2c38`.
+
 ## Compile the checked example from this checkout
 
 The [Linux x86-64 compiler kit](../../../../distributions/tower-halo-0fc04d68-linux-x64.tar.gz) contains the compiler and resource tree built from `0fc04d686e68c67f10a2ffbcefd1b059f754808b`. From the repository root, set `SDK` to a Vulkan SDK containing SPIRV-Tools. These commands check the stock shader, comparison edit, resized workgroup storage, barrier diagnostics and preservation of the last successful output.
