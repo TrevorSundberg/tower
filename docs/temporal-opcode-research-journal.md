@@ -207393,3 +207393,48 @@ manifest entries verified and its SHA-256 is
 `0e071605ec97e2c0bc53a4ee139a79feceaa812bcc9df0ca2c2194d700738c84`.
 [Build and run commands](../scaffolding/examples/shader_compute/allocation/sdk_control/README.md)
 · [Raw comparison](evidence/allocate_sdk_pair_9ba04e28.tar.gz)
+## Win32 Pong input-to-simulation acceptance
+
+Assignment e978ba9b-fe2c-4869-bd95-5b60c5629f0d, from rendering manager
+2eb15084-1c7a-4d8e-ac8c-3b9653b274e8. Integration base
+`24b5c1ae7a55e7d0df8289725b339b6b1505b78d`, Win32 rational-phase source
+`d4dfc6ecac57954034f32d32233ae18a4a29875a`, shared session source
+`bc52c2c70b1b558b6a2eabb0b6196f5ee0183771`. The frame pump and rational
+clock carry forward from those pins. The build uses the checked-in Linux x64
+bootstrap with verified SHA256SUMS. The compiler SHA-256 was
+`fd5d62e608a20b2ac3dc9980312bbe87d21e8c597eabba2ab96b943b2fae298c`.
+
+The [native commands and fixture](../scaffolding/examples/pong/WIN32.md) build
+the console entry and the bounded differential executable. Six portable tests
+passed. The interactive Windows 11 build 26200 x64 station (Core Ultra 9 285K,
+24 logical processors, Windows session 1, LLVM 22.1.5) passed the USER32 check.
+The oracle advances a separate ordinary Pong session using independently
+scripted controls and the same captured presentation deltas. Held direction,
+pointer edge, game fields and fixed-step accounting were compared before
+sending the next message group. A scripted zero-delta presentation retained
+the pointer, then actual USER32 focus loss cleared it before the next paced
+callback. Input messages were synthetic. The interactive console smoke run
+observed a visible window, advancing game state, and a successful window
+close using the Windows close path. Physical operator input and rendering
+remain unverified.
+
+At a 10 MHz QPC frequency the paced deltas were 0, 169567, 163559, 171373,
+163640, 166743, 168510, 168911, 165035 and 3253249 ticks. The control axes
+were 0, 1, 1, 0, -1, 0, 1, 1, 0, 0. The resized pointer at frame 7 mapped to
+0.501385 and the duplicate coordinates at frame 8 produced no edge. The
+320 ms timer resumed the idle pump and the game advanced eight steps, skipped
+22 and discarded 753249 ticks. The fixture printed
+`PASS 12 snapshots, resize, focus release, one-shot resume, catch-up, close and reopen`.
+The linked console imports KERNEL32.dll and USER32.dll. The executable
+SHA-256 values were `47a47dd419199d7a3329394b5792344dea72a8430e62a2233a627d873b398383`
+for the console and `01fe3c49bfb1d5dd5d6cda04e80cd7821dfb59a5d8138af1adbdf89a65b21a2e`
+for the check. Local logs and executables are in `build/win32_pong/`.
+
+Three serial runs of the same scripted check on the assigned station took
+519.0, 517.3 and 509.2 ms wall time, with process CPU times of 31.25, 15.625
+and 15.625 ms and live-sampled peak working sets of 12,328,960, 13,561,856 and
+12,337,152 bytes. This includes window creation and the deliberate idle wait.
+The existing same-device frame-pump measurements at d4dfc6ec are the timing
+reference. The prior fixture includes offscreen rendering and supplies no
+equivalent Pong timing baseline. No GPU gates ran for this slice. No native
+sanitizer or physical-input latency qualification was performed.

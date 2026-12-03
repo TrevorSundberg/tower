@@ -1,0 +1,28 @@
+import tower;
+import library.frame_clock;
+import ..library.graphics.win32.frame_loop;
+import game;
+import win32_session;
+
+extern fn printf(format: u8*, tick: u64, paddle: f64, x: f64, y: f64, player: u32, computer: u32): i32;
+extern fn puts(text: u8*): i32;
+
+fn show_pong_state(state: NativePong*, owner: FrameLoop*, delta: u64, input: Controls, batch: FixedBatch): void {
+    if batch.steps == 0 { return; }
+    var game = state.session.game;
+    printf("tick %llu  paddle %+.3f  ball (%+.3f, %+.3f)  score %u:%u        \r",
+        batch.last_step, convert(f64, game.player), convert(f64, game.ball.x),
+        convert(f64, game.ball.y), game.player_score, game.computer_score);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    puts("Tower Pong simulation console. Focus the window for W/S, arrows or mouse. Space pauses/resumes. Close the window to exit.\n");
+    var name: u16[22] = {84,111,119,101,114,32,80,111,110,103,32,105,110,112,117,116,32,111,110,108,121,0};
+    var state: NativePong = {observe: show_pong_state, ..default};
+    if !run_native_pong(&state, &name[0], 640, 480, 60) {
+        puts("\nWin32 Pong session failed.\n");
+        return 1;
+    }
+    puts("");
+    return 0;
+}

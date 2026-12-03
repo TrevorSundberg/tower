@@ -1,0 +1,91 @@
+import tower;
+import library.frame_clock;
+import ..library.graphics.win32.frame_loop;
+import game;
+
+struct PongClientRect { left: i32; top: i32; right: i32; bottom: i32; }
+extern fn GetClientRect(window: FrameWindow*, rect: PongClientRect*): i32;
+extern fn GetFocus(): FrameWindow*;
+
+var PongScanW: u32 = 17;
+var PongScanS: u32 = 31;
+var PongScanUp: u32 = 328;
+var PongScanDown: u32 = 336;
+var PongScanSpace: u32 = 57;
+
+struct NativePong {
+    session: Session;
+    started: bool;
+    failed: bool;
+    paused: bool;
+    last_elapsed: i64;
+    w: bool; s: bool; up: bool; down: bool;
+    pointer_seen: bool;
+    pointer_x: i32; pointer_y: i32;
+    input: Controls;
+    observe: function(void, NativePong*, FrameLoop*, u64, Controls, FixedBatch);
+}
+
+fn pong_native_input(owner: FrameLoop*, event: FrameInput*): void {
+    var state = bits(NativePong*, owner.context);
+    if event.kind == FrameInputKind.ReleaseAll {
+        state.w = false; state.s = false; state.up = false; state.down = false;
+        state.input = default;
+        release_pending_input(&state.session);
+    }
+    if event.kind == FrameInputKind.Key && !event.repeat {
+        if event.code == PongScanW { state.w = event.down; }
+        if event.code == PongScanS { state.s = event.down; }
+        if event.code == PongScanUp { state.up = event.down; }
+        if event.code == PongScanDown { state.down = event.down; }
+        if event.code == PongScanSpace && event.down {
+            state.paused = !state.paused;
+            if state.paused { frame_cancel(owner); }
+            else { frame_request(owner); }
+        }
+        state.input.axis = convert(f32, convert(i32, state.w || state.up) - convert(i32, state.s || state.down));
+    }
+    if event.kind == FrameInputKind.PointerAbsolute && GetFocus() == owner.window
+        && (!state.pointer_seen || event.x != state.pointer_x || event.y != state.pointer_y) {
+        var rect: PongClientRect;
+        if GetClientRect(owner.window, &rect) == 0 || rect.bottom <= rect.top { return; }
+        state.pointer_seen = true;
+        state.pointer_x = event.x;
+        state.pointer_y = event.y;
+        state.input.pointer_y = 1.0 - 2.0 * convert(f32, event.y) / convert(f32, rect.bottom - rect.top);
+        state.input.pointer_moved = true;
+    }
+}
+
+fn pong_native_frame(owner: FrameLoop*, frame: FrameTick*): void {
+    var state = bits(NativePong*, owner.context);
+    if !state.started {
+        state.started = start_session(convert(u64, frame.frequency), &state.session);
+        state.last_elapsed = frame.elapsed;
+    }
+    var delta = convert(u64, frame.elapsed - state.last_elapsed);
+    state.last_elapsed = frame.elapsed;
+    var input = state.input;
+    var batch: FixedBatch;
+    if !state.started || !advance_frame(&state.session, delta, input, &batch) {
+        state.failed = true;
+        frame_close(owner);
+        return;
+    }
+    state.input.pointer_moved = false;
+    if state.observe != null { state.observe(state, owner, delta, input, batch); }
+    if !state.paused { frame_request(owner); }
+}
+
+fn pong_native_shutdown(owner: FrameLoop*): void {
+    var event: FrameInput = {kind: FrameInputKind.ReleaseAll, ..default};
+    pong_native_input(owner, &event);
+}
+
+fn run_native_pong(state: NativePong*, name: u16*, width: i32, height: i32, rate: i32): bool {
+    var observe = state.observe;
+    state[0] = {observe: observe, ..default};
+    var owner: FrameLoop = {frame: pong_native_frame, input: pong_native_input,
+        shutdown: pong_native_shutdown, context: bits(void*, state), ..default};
+    return frame_request(&owner) && frame_run(&owner, name, width, height, rate) && !state.failed;
+}

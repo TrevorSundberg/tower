@@ -105,3 +105,9 @@ fn advance_frame(session: Session*, elapsed_ticks: u64, input: Controls, batch: 
     }
     return true;
 }
+
+// Release a pointer edge retained by a presentation with zero simulation steps.
+fn release_pending_input(session: Session*): void {
+    session.pointer_pending = false;
+    session.pointer_y = 0.0;
+}

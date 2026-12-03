@@ -1,0 +1,186 @@
+import tower;
+import library.frame_clock;
+import ..library.graphics.win32.frame_loop;
+import game;
+import win32_session;
+
+extern fn SetFocus(window: FrameWindow*): FrameWindow*;
+extern fn SendMessageW(window: FrameWindow*, kind: u32, w: usize, l: i64): i64;
+extern fn SetWindowPos(window: FrameWindow*, after: FrameWindow*, x: i32, y: i32, width: i32, height: i32, flags: u32): i32;
+extern fn SetTimer(window: FrameWindow*, id: usize, ms: u32, callback: function(void, FrameWindow*, u32, usize, u32)): usize;
+extern fn KillTimer(window: FrameWindow*, id: usize): i32;
+extern fn puts(text: u8*): i32;
+extern fn exit(status: i32): void;
+extern fn printf(format: u8*, frame: i32, delta: u64, axis: i32, edge: i32, y: f64, steps: u32, skipped: u64, discarded: u64): i32;
+
+var VkW: usize = 87;
+var VkS: usize = 83;
+var VkUp: usize = 38;
+var VkDown: usize = 40;
+var VkSpace: usize = 32;
+var NoMoveNoActivateNoZOrder: u32 = 22;
+var ResumeDelayMs: u32 = 320;
+var ResumeTimer: usize = 1;
+
+var observed: i32 = 0;
+var replay: Session;
+var expected_pointer: f32;
+var resized_pointer_y: i32;
+var resumed: bool = false;
+
+fn require(ok: bool, reason: u8*): void {
+    if !ok { puts(reason); exit(1); }
+}
+
+fn key(window: FrameWindow*, vk: usize, scan: u32, down: bool, repeat: bool): void {
+    var message = FrameKeyUp;
+    if down { message = FrameKeyDown; }
+    var l = (convert(i64, scan) << 16) | 1;
+    if repeat || !down { l |= 1 << 30; }
+    if !down { l |= 1 << 31; }
+    SendMessageW(window, message, vk, l);
+}
+
+fn move_pointer(window: FrameWindow*, x: i32, y: i32): void {
+    SendMessageW(window, FrameMouseMove, 0, (convert(i64, y) << 16) | convert(i64, x));
+}
+
+fn same_game(a: Game, b: Game): bool {
+    return a.player == b.player && a.computer == b.computer
+        && a.ball.x == b.ball.x && a.ball.y == b.ball.y
+        && a.velocity.x == b.velocity.x && a.velocity.y == b.velocity.y
+        && a.player_score == b.player_score && a.computer_score == b.computer_score;
+}
+
+fn resume_pong(window: FrameWindow*, message: u32, id: usize, time: u32): void {
+    require(KillTimer(window, id) != 0 && observed == 9 && !resumed, "one-shot loop stayed idle");
+    resumed = true;
+    key(window, VkSpace, PongScanSpace, true, false);
+    key(window, VkSpace, PongScanSpace, true, true);
+    key(window, VkSpace, PongScanSpace, false, false);
+}
+
+fn check_snapshot(state: NativePong*, owner: FrameLoop*, delta: u64, actual: Controls, batch: FixedBatch): void {
+    observed++;
+    var controls: Controls = default;
+    if observed == 2 || observed == 3 || observed == 7 || observed == 8 { controls.axis = 1.0; }
+    if observed == 5 { controls.axis = -1.0; }
+    if observed == 7 { controls.pointer_moved = true; controls.pointer_y = expected_pointer; }
+    require(actual.axis == controls.axis && actual.pointer_moved == controls.pointer_moved, "translated input differs");
+    if controls.pointer_moved { require(actual.pointer_y == controls.pointer_y, "pointer used stale client height"); }
+
+    if observed == 1 {
+        require(delta == 0 && start_session(convert(u64, owner.frequency), &replay), "fresh session at zero delta");
+    }
+    var oracle: FixedBatch;
+    require(advance_frame(&replay, delta, controls, &oracle), "ordinary game replay");
+    require(batch.steps == oracle.steps && batch.last_step == oracle.last_step
+        && batch.discarded_ticks == oracle.discarded_ticks && batch.skipped_steps == oracle.skipped_steps
+        && batch.interpolation == oracle.interpolation, "fixed batch differs");
+    require(same_game(state.session.game, replay.game)
+        && state.session.pointer_pending == replay.pointer_pending, "game snapshot differs");
+    printf("frame=%d delta=%llu axis=%d pointer=%d y=%.6f steps=%u skipped=%llu discarded=%llu\n",
+        observed, delta, convert(i32, actual.axis), convert(i32, actual.pointer_moved),
+        convert(f64, actual.pointer_y), batch.steps, batch.skipped_steps, batch.discarded_ticks);
+    require(!owner.pending, "request consumed before observer");
+
+    if observed == 1 {
+        SetFocus(owner.window);
+        require(GetFocus() == owner.window, "initial focus");
+        key(owner.window, VkW, PongScanW, true, false);
+        key(owner.window, VkUp, PongScanUp, true, false);
+    }
+    if observed == 2 {
+        key(owner.window, VkW, PongScanW, false, false);
+        key(owner.window, VkS, PongScanS, true, true);
+    }
+    if observed == 3 {
+        key(owner.window, VkS, PongScanS, true, false);
+        key(owner.window, VkDown, PongScanDown, true, false);
+    }
+    if observed == 4 {
+        key(owner.window, VkUp, PongScanUp, false, false);
+        key(owner.window, VkS, PongScanS, false, false);
+    }
+    if observed == 5 {
+        move_pointer(owner.window, 10, 10);
+        // Insert a deterministic zero-delta presentation between two native
+        // messages. The next paced callback still measures the real QPC delta.
+        var at_same_time: FrameTick = {elapsed: state.last_elapsed, ..default};
+        state.observe = null;
+        state.paused = true;
+        pong_native_frame(owner, &at_same_time);
+        state.paused = false;
+        state.observe = check_snapshot;
+        var retained: FixedBatch;
+        var rect: PongClientRect;
+        require(GetClientRect(owner.window, &rect) != 0, "client rect before focus loss");
+        var pending_y: f32 = 1.0 - 20.0 / convert(f32, rect.bottom);
+        require(advance_frame(&replay, 0, {axis: -1.0, pointer_moved: true, pointer_y: pending_y}, &retained)
+            && retained.steps == 0 && state.session.pointer_pending
+            && state.session.pointer_y == replay.pointer_y
+            && same_game(state.session.game, replay.game), "zero-delta pointer retained");
+        puts("scripted zero delta retained pointer");
+        SetFocus(null);
+        require(!state.session.pointer_pending && !state.input.pointer_moved && state.input.axis == 0.0,
+            "focus cleared held and retained input");
+        release_pending_input(&replay);
+    }
+    if observed == 6 {
+        require(GetFocus() == null, "focus actually left the test window");
+        move_pointer(owner.window, 11, 11);
+        require(!state.input.pointer_moved, "unfocused pointer was ignored");
+        SetFocus(owner.window);
+        require(GetFocus() == owner.window, "focus restored");
+        var old: PongClientRect;
+        var current: PongClientRect;
+        require(GetClientRect(owner.window, &old) != 0, "original client rect");
+        require(SetWindowPos(owner.window, null, 0, 0, 400, 400, NoMoveNoActivateNoZOrder) != 0, "resize");
+        require(GetClientRect(owner.window, &current) != 0 && current.bottom != old.bottom, "resized client rect");
+        resized_pointer_y = current.bottom / 4;
+        expected_pointer = 1.0 - 2.0 * convert(f32, resized_pointer_y) / convert(f32, current.bottom);
+        move_pointer(owner.window, 12, resized_pointer_y);
+        key(owner.window, VkW, PongScanW, true, false);
+    }
+    if observed == 7 {
+        move_pointer(owner.window, 12, resized_pointer_y);
+    }
+    if observed == 8 {
+        key(owner.window, VkW, PongScanW, false, false);
+    }
+    if observed == 9 {
+        key(owner.window, VkSpace, PongScanSpace, true, false);
+        require(state.paused && !owner.pending, "pause with no pending request");
+        require(SetTimer(owner.window, ResumeTimer, ResumeDelayMs, resume_pong) != 0, "resume timer");
+    }
+    if observed == 10 {
+        require(resumed && batch.steps == 8 && batch.skipped_steps > 0 && batch.discarded_ticks > 0, "bounded catch-up after idle");
+        key(owner.window, VkW, PongScanW, true, false);
+        move_pointer(owner.window, 13, 20);
+        require(frame_request(owner), "queue request before close");
+        SendMessageW(owner.window, FrameClose, 0, 0);
+        require(owner.closed && !owner.pending, "close cancelled request");
+    }
+}
+
+fn check_reopen(state: NativePong*, owner: FrameLoop*, delta: u64, actual: Controls, batch: FixedBatch): void {
+    observed++;
+    require(delta == 0 && batch.steps == 0 && actual.axis == 0.0 && !actual.pointer_moved
+        && same_game(state.session.game, new_game()), "reopened session had stale state");
+    key(owner.window, VkW, PongScanW, true, false);
+    move_pointer(owner.window, 13, 20);
+    frame_close(owner);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    puts("Win32 USER32 synthetic message replay");
+    var name: u16[9] = {80,111,110,103,84,101,115,116,0};
+    var state: NativePong = {observe: check_snapshot, ..default};
+    require(run_native_pong(&state, &name[0], 320, 240, 60) && observed == 10, "first window run");
+    require(!state.w && !state.input.pointer_moved && !state.session.pointer_pending, "WM_CLOSE released input");
+    state.observe = check_reopen;
+    require(run_native_pong(&state, &name[0], 320, 240, 60) && observed == 11, "reopened window run");
+    require(!state.w && !state.input.pointer_moved && !state.session.pointer_pending, "callback close released input");
+    puts("PASS 12 snapshots, resize, focus release, one-shot resume, catch-up, close and reopen");
+    return 0;
+}
