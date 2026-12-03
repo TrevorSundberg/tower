@@ -86,8 +86,9 @@ packet. WebGPU returns all 3,884 bytes including the bound uniform.
 | Original and restored | `2c15e1c12e7b9069f8b0159d83232586afd9dbda508ee6db2d8b2fb73474a9ce` | `222787c45a2d8d140b024ddd3f0c61ecaf18f281a7c7f6c3cdc656c98b4f60ab` | `f9318930e2c67cfbe56a181f338e3d2a2d94c43beb065cf15632ae3905f4e84c` |
 | Edited | `9fbd8234134a4ae0296a10dedd8291482535cd10409a989858a068d7ba33a9ff` | `c446183e4dd00f124864d44c2b8532f8e2bac32cc6ad2fda3e0add4ae821d283` | `90c59aea277ee8ba4f00a83f80a661d1bc038bb3d352c5e84dd1ce14a17f2331` |
 
-Draw job `e958badb` owns the production function, compact projection,
-stock comparison and island execution. The [stock fixture packet](../../../../docs/evidence/particle_setup_d219f3b7.tar.gz)
+Draw completed stock capture in `e958badb`. Application integration, NVIDIA
+full-island qualification and publication belong to Draw job
+`4e3d21a9-2c4d-58a3-89d7-eb54c3d060b6` on reserved slot 9. The [stock fixture packet](../../../../docs/evidence/particle_setup_d219f3b7.tar.gz)
 pins independent Draw inputs and expectations. This fixture qualifies the
 Tower ordinary resource combination and selected compiler output on the
 RTX 5060 Ti. It uses a small control window and dedicated ordinary buffers.

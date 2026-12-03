@@ -196463,6 +196463,17 @@ controls. For each captured dispatch, Draw restored its recorded before-state
 independently and filled the uncaptured asset bytes with zero. Draw retains
 the full-island NVIDIA run and publication.
 
+Draw handoff `8609bb91-9913-440e-a4d4-4f932289333e` closes stock capture
+`e958badb`. Draw's follow-on `4e3d21a9-2c4d-58a3-89d7-eb54c3d060b6`
+was queued on reserved slot 9 for application integration, the full-island
+NVIDIA comparison and publication. Draw reported that build 68 served the
+stock setup shader. Rendering checked the public game receipt at
+`fce1183e32ed4cd44e8cef228f9e6b66e2b04377`. Downloading
+`/game/nuclear/PARTICLE_SETUP.wgsl` and `/game/compact/nuclear/PARTICLE_SETUP.wgsl`
+from `https://kinmenkill.com` and running `sha256sum` reproduced the stock
+hashes `3a739538cdec15087ae476305f814b756dc52c7ba6c0c18b94ed9569a752c17f` and
+`e12d2792c2d5a55e32215d4570cfb87bfaeb8ea8304c4e60d26d49417cd30c12`.
+
 ### Draw's native Windows Vulkan comparison for PARTICLE_FINAL
 
 Draw report `82f9b43c-d9d1-4d5b-a212-cd5f87600dcb` tested the packaged Tower SPIR-V `17660dec` on Intel `8086:7d67`, Windows Vulkan driver `32.0.101.9175`. The compiler was `fed9d073` from Tower `793acf28`. Rendering rehashed the [portable shader package](../distributions/tower-particle-final-fed9d073-shaders.zip) from Tower `c6711ad1` and verified SHA-256 `adc6c1e78ab3acb932ac908fc294c213fa720af754cf2e10c73e8d7cdb2f1904`.
