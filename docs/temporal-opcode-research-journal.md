@@ -194884,3 +194884,5 @@ reference data, and LLVM identified all 54 objects as x64 COFF. The native
 Windows commands and report steps matched their pre-cutover text byte for
 byte. This journal entry records the Linux producer result. Native MSVC
 and WARP execution and the Jenkins site receipt require their own runs.
+
+The external Windows worker can retrieve the [exact producer archive](evidence/windows_tooling_ed94b020.tar.gz) from Git. Its previous assignment `a7c445b2` could not receive files through the managed Linux worker transfer. The manager independently matched the 201 payload names against the old workflow selection, verified the 202 checksums and embedded source revision, and read the AMD64 machine field in all 54 COFF objects. Use the archived inputs with the native checks from `ed94b020`. For comparison, Jenkins #257 completed Windows package production on the later revision `0aa889b5`.
