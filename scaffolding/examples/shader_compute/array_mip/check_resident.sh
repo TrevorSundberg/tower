@@ -28,7 +28,11 @@ predict() {
 capture() {
     local phase=$1
     local image=$out/build/vulkan
-    objcopy --dump-section ".tower.spirv=$out/$phase/resident.spv" "$image" /dev/null
+    objcopy --dump-section ".tower.spirv=$out/$phase/package.bin" "$image" /dev/null
+    local slots
+    read -ra slots < <(od -An -N12 -tu4 "$out/$phase/package.bin")
+    [[ ${slots[*]} == "${2:-0 740 21}" ]] || { echo "Unexpected array header: ${slots[*]}" >&2; exit 1; }
+    tail -c +13 "$out/$phase/package.bin" > "$out/$phase/resident.spv"
     "$SDK/bin/spirv-val" --target-env vulkan1.1 "$out/$phase/resident.spv"
     local args=(--foundation "$sources/foundation.tower" --target x86_64-pc-linux-gnu --jobs 1)
     "$TOWERC" "$src/reduce.tower" --library "${args[@]}" -o "$out/reduce.o"
@@ -62,6 +66,14 @@ PINS
 printf '%s  %s\n' e639f0e8813da87ee61d3e210eca8c25329dedac80c4ddcfbd20f59bc827968c "$out/stock/resident.spv" | sha256sum -c -
 sha256sum "$out/build/vulkan" > "$out/stock.sha256"
 grep -F "$src/reduce.tower" "$out/build/vulkan.d" > /dev/null
+
+# Remap both descriptors to set 2 without changing any texels.
+sed -i 's/image_binding(0, 740)/image_binding(2, 13)/;s/storage_image_binding(0, 21)/storage_image_binding(2, 9)/' "$src/reduce.tower"
+predict remap
+"${make_app[@]}" vulkan
+capture remap '2 13 9'
+for variant in 0 1 2; do cmp "$out/stock/$variant/vulkan.bin" "$out/remap/$variant/vulkan.bin"; done
+cp "$here/reduce.tower" "$src/"
 
 # Change the independent reference before building the edited producer.
 sed -i -e 's/\* 0\.25;/* 0.125;/' -e 's/1048576000/1040187392/' "$src/oracle.tower"

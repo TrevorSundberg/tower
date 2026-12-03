@@ -30,7 +30,7 @@ fn image_barrier(cmd: VkCommandBufferHandle*, image: ReadbackImage*, old_layout:
     vkCmdPipelineBarrier(cmd, from_stage, to_stage, 0, 0, null, 0, null, 1, &barrier);
 }
 
-fn execute(ctx: ReadbackDevice*, c: MipCase): bool {
+fn execute(ctx: ReadbackDevice*, max_sets: u32, c: MipCase): bool {
     var device = ctx.device;
     var byte_count = chain_words(c) * sizeof(f32);
     var stage: BoundBuffer = default;
@@ -54,7 +54,8 @@ fn execute(ctx: ReadbackDevice*, c: MipCase): bool {
         }
     }
     var p: CountedPipelines = default; defer counted_destroy_pipelines(device, &p);
-    if !prepare_reduction(device, &p) { return false; }
+    var group: u32;
+    if !prepare_reduction_in_group(device, &p, max_sets, &group) { return false; }
     var primary: PrimaryCommand = default;
     if !vk_acquire_primary(device, ctx.family, 0, {create: "pool", allocate: "command"}, &primary) { return false; }
     defer vk_release_primary(&primary);
@@ -76,7 +77,7 @@ fn execute(ctx: ReadbackDevice*, c: MipCase): bool {
     for (var i: u32 = 1; i < c.levels; i++) {
         var set: VkDescriptorSetHandle*;
         if !bind_reduction(device, &p, views[i-1], views[i], &pools[i], &set) { return false; }
-        record_level(vulkan.vk_gpu_compute_pass(cmd), p.compute, p.layout, set, c.width >> i, c.height >> i, Layers);
+        record_level_in_group(vulkan.vk_gpu_compute_pass(cmd), p.compute, p.layout, group, set, c.width >> i, c.height >> i, Layers);
         image_barrier(cmd, &image, General, General, VkStageCompute, VkShaderWrite, VkStageCompute, ShaderRead | VkShaderWrite);
     }
     image_barrier(cmd, &image, General, VkCopyLayout, VkStageTransfer | VkStageCompute, VkTransferWrite | VkShaderWrite, VkStageTransfer, VkTransferRead);
@@ -98,7 +99,7 @@ fn check(): bool {
     var ctx: ReadbackDevice = default;
     if !readback_create_device(physical, VkComputeQueue, "compute queue required", null, &ctx) { return false; }
     defer vkDestroyDevice(ctx.device, null);
-    return execute(&ctx, mip_case(atoi(getenv("MIP_CASE"))));
+    return execute(&ctx, props.limits.maxBoundDescriptorSets, mip_case(atoi(getenv("MIP_CASE"))));
 }
 
 exit(check() ? 0 : 1);

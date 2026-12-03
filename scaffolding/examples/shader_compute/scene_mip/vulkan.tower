@@ -48,14 +48,14 @@ fn create_view(device: VkDeviceHandle*, image: VkImageHandle*, kind: u32, level:
 }
 
 fn record_chain(cmd: VkCommandBufferHandle*, image: VkImageHandle*, producer: ScenePipeline*, planes: VkDescriptorSetHandle*,
-    reduction: CountedPipelines*, levels: VkDescriptorSetHandle*, omit: bool): void {
+    reduction: CountedPipelines*, group: u32, levels: VkDescriptorSetHandle*, omit: bool): void {
     var pass = vulkan.vk_gpu_compute_pass(cmd);
     if !omit {
         record_scene(pass, producer, planes, scene.Width, scene.Height);
         barrier(cmd, image, {aspectMask: VkColorAspect, baseArrayLayer: scene.ResultLayer, layerCount: 1, levelCount: 1, ..default},
             General, General, VkStageCompute, VkShaderWrite, VkStageCompute, ShaderRead);
     }
-    record_level(pass, reduction.compute, reduction.layout, levels, scene.Width / 2, scene.Height / 2, mip.Layers);
+    record_level_in_group(pass, reduction.compute, reduction.layout, group, levels, scene.Width / 2, scene.Height / 2, mip.Layers);
 }
 
 fn execute(ctx: ReadbackDevice*, max_sets: u32): bool {
@@ -107,7 +107,8 @@ fn execute(ctx: ReadbackDevice*, max_sets: u32): bool {
     defer counted_destroy_pipelines(device, &producer.handles);
     var reduction: CountedPipelines = default;
     defer counted_destroy_pipelines(device, &reduction);
-    if !prepare_scene(device, max_sets, &producer) || !prepare_reduction(device, &reduction) { return false; }
+    var group: u32;
+    if !prepare_scene(device, max_sets, &producer) || !prepare_reduction_in_group(device, &reduction, max_sets, &group) { return false; }
     var plane_pool: VkDescriptorPoolHandle* = null;
     var level_pool: VkDescriptorPoolHandle* = null;
     defer { vkDestroyDescriptorPool(device, level_pool, null); vkDestroyDescriptorPool(device, plane_pool, null); }
@@ -131,10 +132,10 @@ fn execute(ctx: ReadbackDevice*, max_sets: u32): bool {
         if !vk_acquire_primary(device, ctx.family, 0, {create: "discard pool", allocate: "discard primary"}, &unused) { return false; }
         defer vk_release_primary(&unused);
         if !vk_ok("begin discarded primary", vkBeginCommandBuffer(unused.command, &begin)) { return false; }
-        record_chain(unused.command, image.image, &producer, plane_set, &reduction, level_set, false);
+        record_chain(unused.command, image.image, &producer, plane_set, &reduction, group, level_set, false);
         if !vk_ok("end discarded primary", vkEndCommandBuffer(unused.command)) { return false; }
     } else {
-        record_chain(cmd, image.image, &producer, plane_set, &reduction, level_set, getenv("SCENE_MIP_OMIT") != null);
+        record_chain(cmd, image.image, &producer, plane_set, &reduction, group, level_set, getenv("SCENE_MIP_OMIT") != null);
     }
     barrier(cmd, image.image, image.range, General, VkCopyLayout, VkStageTransfer | VkStageCompute,
         VkTransferWrite | VkShaderWrite, VkStageTransfer, VkTransferRead);

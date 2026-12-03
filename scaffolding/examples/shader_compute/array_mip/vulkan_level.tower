@@ -9,11 +9,16 @@ fn tile_count(extent: u32): u32 {
     return extent / TiledWordEdge + (extent % TiledWordEdge == 0 ? 0 : 1);
 }
 
-// Record outside a render pass. Set zero holds the previous and next mip views.
-fn record_level(pass: GpuComputePass*, pipeline: VkPipelineHandle*, layout: VkPipelineLayoutHandle*,
-    set: VkDescriptorSetHandle*, width: u32, height: u32, layers: u32): void {
+// Record outside a render pass. The selected group holds the previous and next mip views.
+fn record_level_in_group(pass: GpuComputePass*, pipeline: VkPipelineHandle*, layout: VkPipelineLayoutHandle*,
+    group: u32, set: VkDescriptorSetHandle*, width: u32, height: u32, layers: u32): void {
     var cmd = vulkan.vk_compute_command_buffer(pass);
     vkCmdBindPipeline(cmd, VkComputeBindPoint, pipeline);
-    vkCmdBindDescriptorSets(cmd, VkComputeBindPoint, layout, 0, 1, &set, 0, null);
+    vkCmdBindDescriptorSets(cmd, VkComputeBindPoint, layout, group, 1, &set, 0, null);
     vulkan.gpu_dispatch(pass, tile_count(width), tile_count(height), layers);
+}
+
+fn record_level(pass: GpuComputePass*, pipeline: VkPipelineHandle*, layout: VkPipelineLayoutHandle*,
+    set: VkDescriptorSetHandle*, width: u32, height: u32, layers: u32): void {
+    record_level_in_group(pass, pipeline, layout, 0, set, width, height, layers);
 }

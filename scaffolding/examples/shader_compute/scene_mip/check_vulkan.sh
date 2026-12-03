@@ -67,14 +67,28 @@ run quarter discard discard
 cp "$input/eighth.tower" "$supplier"
 build eighth
 run eighth eighth eighth
+refuse() {
+    local phase=$1 error=$2 good=$3
+    if "${app[@]}" install-vulkan "DESTDIR=$out/$good-install" > "$out/$phase.log" 2>&1; then
+        echo "Accepted invalid mip $phase" >&2; exit 1
+    fi
+    grep -F "$error" "$out/$phase.log"
+    cmp "$out/bin/$good.d" "$out/build/vulkan.d"
+    cmp "$out/bin/$good" "$out/build/vulkan"
+    cmp "$out/bin/$good" "$out/$good-install/bin/scene_mip"
+}
 sed -i 's/storage_image_binding(0, 21)/storage_image_binding(0, 740)/' "$supplier"
-if "${app[@]}" install-vulkan "DESTDIR=$out/eighth-install" > "$out/rejected.log" 2>&1; then echo 'accepted colliding mip bindings' >&2; exit 1; fi
-grep -F 'sampled and storage array bindings collide' "$out/rejected.log"
-cmp "$out/bin/eighth.d" "$out/build/vulkan.d"
-cmp "$out/bin/eighth" "$out/build/vulkan"
-cmp "$out/bin/eighth" "$out/eighth-install/bin/scene_mip"
+refuse rejected 'sampled and storage array bindings collide' eighth
 install -m755 "$out/build/vulkan" "$out/bin/preserved"
 run preserved preserved eighth
+sed 's/image_binding(0, 740)/image_binding(0, 13)/;s/storage_image_binding(0, 21)/storage_image_binding(0, 9)/' "$input/quarter.tower" > "$supplier"
+build remap
+run remap remap quarter
+sed -i 's/image_binding(0,/image_binding(2,/g' "$supplier"
+build group
+run group group quarter
+sed -i 's/storage_image_binding(2,/storage_image_binding(1,/' "$supplier"
+refuse split 'one sampled and one storage array binding in the same group' group
 cp "$input/quarter.tower" "$supplier"
 build restored
 cmp "$out/bin/quarter" "$out/bin/restored"

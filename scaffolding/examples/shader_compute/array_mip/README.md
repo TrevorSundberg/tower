@@ -51,26 +51,34 @@ browser and driver. [WGSL floating-point evaluation](https://www.w3.org/TR/WGSL/
 ## Resident Vulkan application
 
 Build the development compiler from this checkout. For the native application,
-the private selector in `vulkan.tower` imports `reduce as kernel` and returns
-`kernel.reduce`. Its target-artifact attribute binds an extern byte accessor.
-The selector declares the same local size used for dispatch. The driver
-resolves the function in the checked program, assembles and validates it,
-and installs the bytes in the ELF's aligned, read-only `.tower.spirv` section.
-The application passes that span to Vulkan on its live device. It destroys
-the module after fence completion and before device teardown.
+the selector in `vulkan_reduction.tower` imports `reduce as kernel` and
+returns `kernel.reduce`. Its `VulkanArrayComputePackage` accessor borrows
+the ELF's aligned, read-only bytes. The first three little-endian u32s are
+the common descriptor group, sampled binding and storage binding. The
+remaining bytes are the complete validated SPIR-V module. The selector
+declares the same local size used for dispatch. Standalone `--emit shader`
+and `WordComputeShader` requests still return bare shader code.
 
-To record a single reduction, import `vulkan_level` and
-`library.graphics.vulkan.gpu_commands as vulkan`. Call this outside a render
-pass on an already recording, compute-capable command buffer.
+Call `prepare_reduction_in_group(device, &pipeline, max_sets, &group)` with
+the physical device's `maxBoundDescriptorSets` and an empty
+`CountedPipelines`. The function creates the populated descriptor layout at
+the checked group, fills lower indices with an empty layout, and destroys
+the shader module after pipeline creation. The caller releases the pipeline
+handles with `counted_destroy_pipelines`, including after partial setup.
+`bind_reduction` writes the two GENERAL views at the sampled and storage
+bindings from the same immutable package.
+
+To record outside a render pass, import `vulkan_level` and
+`library.graphics.vulkan.gpu_commands as vulkan`. Pass the group returned
+by setup with its pipeline, layout and descriptor set.
 
 ```tower
-record_level(vulkan.vk_gpu_compute_pass(cmd), pipeline, layout, set,
-    destination_width, destination_height, layer_count);
+record_level_in_group(vulkan.vk_gpu_compute_pass(cmd), pipeline.compute,
+    pipeline.layout, group, set, destination_width, destination_height, layer_count);
 ```
 
-Supply the pipeline built from the selected 8×8×1 module and its compatible
-layout. Set zero binds the sampled source and storage destination views
-described above, both in GENERAL. The call binds the pipeline and set,
+The existing `prepare_reduction` and `record_level` entry points support
+callers that use set zero. The recorder binds the pipeline and set,
 then dispatches the destination extent rounded up to tiles, with one Z
 group per layer. These bindings become current on the borrowed command
 buffer. The caller orders upload, transitions and writes between levels,

@@ -163,3 +163,9 @@ both levels for transfer, copies them out, submits once and waits before
 mapping or releasing resources. Set `SCENE_MIP_OMIT=1` to reduce the
 original upload, or `SCENE_MIP_DISCARD=1` to record both shaders on a
 separate primary that the caller discards before submitting the copies.
+
+The native check rebuilds the same quarter-scale supplier with slots 13/9
+at set 0 and then at set 2. Both installations must reproduce all 21,056
+stock bytes. The split-group and colliding-binding edits must fail and
+preserve the preceding ELF, installed executable and depfile. Restoring the
+supplier must reproduce the original ELF.

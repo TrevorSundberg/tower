@@ -23,7 +23,10 @@ compare() {
     local phase=$1
     "${make_app[@]}" --trace vulkan
     "${direct[@]}"
-    objcopy --dump-section ".tower.spirv=$out/$phase.spv" "$out/build/vulkan" /dev/null
+    objcopy --dump-section ".tower.spirv=$out/$phase.package" "$out/build/vulkan" /dev/null
+    read -ra slots < <(od -An -N12 -tu4 "$out/$phase.package")
+    [[ ${slots[*]} == "0 740 21" ]] || { echo "Unexpected canonical array header: ${slots[*]}" >&2; exit 1; }
+    tail -c +13 "$out/$phase.package" > "$out/$phase.spv"
     cmp "$out/direct.spv" "$out/$phase.spv"
     grep -Fx "sha256=$(sha256sum "$out/$phase.spv" | cut -d' ' -f1)" "$out/direct.spv.manifest"
     sed '/^sha256=/d' "$out/direct.spv.manifest" | cmp "$out/reference.layout" -

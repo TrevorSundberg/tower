@@ -203973,6 +203973,111 @@ The served manifest matched `512ce09edd99fa75c3a067563a52fecd3de23fb1d08bef428d9
 A successful matching Jenkins build and hosted deployment of the native
 composition remain unverified. [Live receipt](https://tower-lang.org/kinmen-build.json)
 
+### Native array-mip descriptor coordinates from the selected supplier
+
+Rendering host 11, c978af6c-ca08-4659-806f-1bed51967594. The baseline
+was main 212c2c550c77ab64c343c2db6aa4f386733bfeb9, including the
+bfac9d46 application. The archived device receipt d172dff6… passed all
+340 member checks. Editing only the two attributes to set 2, sampled
+13 and storage 9, rebuilt the installed ELF with the accepted compiler
+69f76261…. Its 3,320-byte mip module passed spirv-val for Vulkan 1.1.
+spirv-dis showed (2,13) and (2,9), while prepare_reduction and the writes
+still used 740/21 and the recorder bound set zero. Khronos validation on
+the RTX reported layout-00703 for both slots at pipeline creation. The
+debugger stopped the run before descriptor allocation. The proposed fix
+uses the interface already produced by emit_parameter_shader for the exact
+selected entry and preserves the bare shader and group-zero recording APIs.
+
+The Linux request now installs a VulkanArrayComputeHeader of three aligned
+little-endian u32s (group, sampled, storage), followed by the assembled
+SPIR-V from the same selected entry. Its accessor lends immutable ELF data.
+Both applications pass maxBoundDescriptorSets into setup and pass the
+returned group to the recorder. The descriptor writer reads the same
+header. The old group-zero setup and record calls still built and rendered
+the accepted composition. No text parsing, sidecar or new allocation is
+needed to read the header. The existing counted layout helper owns the
+empty layout used at lower set indices.
+
+**Device and controls.** The public bootstrap produced compiler
+f0391ab4697db51ce8d61ae5072fe0f79e2ebb995eb0e6e6c55a8f61a0f61f0b.
+The native scene check installed stock (0,740,21), remap (0,13,9),
+group (2,13,9), and restored stock. Each complete 21,056-byte mapping
+had SHA-256 95188664a4d6c256d0711dc8e900b9621943b73f3ab7245faad3cdfcd18ce062.
+Independent packing matched 13,840 bytes from the scene packet and scalar
+mip oracle. The 3,320-byte modules passed spirv-val; their SHA-256 prefixes
+were e639f0e8, f6157261, 013309a9 and e639f0e8. The third reproduced the
+exact module that had failed pipeline validation before the fix. The scene
+module stayed 4,292 bytes, SHA-256 631c91a0feefb156feb6736f07a43d7959baf18285759550339641a4607dafcb.
+
+On adapter 0 (physical RTX 4060 Ti, driver 620.73.04, UUID
+b19c442c295158d9dda54afd59491e5c, queue 0/0), the debugger matched the
+populated descriptor layout to pipeline-layout index 2 and the empty
+layout to indices 0 and 1. It followed both actual array views of the same
+image through ordered writes of sampled mip 0 at 13 and storage mip 1 at
+9, covering five layers each. The primary bound the matching pipeline,
+layout and descriptor set at firstSet 2, dispatched 1×1×5, copied both
+levels, submitted once and waited on that submit's fence. Ordinary runs
+loaded the Khronos synchronization validator. The eighth, omitted and
+discard controls matched their accepted full readbacks. Restoring the
+supplier reproduced the complete stock executable.
+
+The split groups and colliding slots failed at build time and preserved
+each preceding ELF, installed copy and depfile. Set 32 reached the runtime
+device-limit refusal on this device (maxBoundDescriptorSets=32). Private
+Tower fixtures returned null, short header, empty module, short module,
+partial word, misaligned start and wrapping span. All seven failed before
+submission and produced no readback. Selecting a two-plane export or a
+WebGPU provider for the native array package also failed. Standalone
+array_mip compared all three full CPU and device chains through the set-2
+edit, eighth and restoration. Flattened Foundation and direct bare shader
+emission matched the pinned canonical module. The native word selector
+and two-accessor Foundation check passed. Its first invocation duplicated
+the layer already enabled by the executable via VK_INSTANCE_LAYERS and
+counted two loader warnings. Running with that redundant variable unset
+produced zero warnings and the expected short-span refusal. The combined
+WebGPU installation reproduced all six files from the baseline packet.
+
+**Measurements.** Linux x86-64, Xeon E5-2676 v3, 24 logical CPUs, LLVM
+19, both host timing locks, no competing application, GPU 0% active and
+95–96% system CPU idle before sampling. One untimed warmup per arm and six
+alternating fresh processes per arm used warm files. Each forced Make build
+reproduced its previously pixel-qualified ELF. Compiler jobs 1 and 4 used
+CPU 2 and CPUs 2–5 respectively. Medians below give wall seconds, total
+CPU seconds and peak child RSS in KiB, before and after.
+
+| Application | Jobs | Before wall / CPU / RSS | After wall / CPU / RSS |
+| --- | ---: | --- | --- |
+| scene_mip | 1 | 2.150 / 2.145 / 160578 | 2.180 / 2.175 / 161560 |
+| scene_mip | 4 | 2.345 / 2.570 / 168326 | 2.340 / 2.580 / 169716 |
+| array_mip | 1 | 2.075 / 2.070 / 150952 | 2.080 / 2.075 / 152928 |
+| array_mip | 4 | 2.220 / 2.440 / 159080 | 2.225 / 2.455 / 160932 |
+
+In the accepted composition on CPU 2, median host time inside mip layout,
+module and pipeline construction was 719.0 µs before and 678.7 µs after.
+Descriptor set allocation and both writes took 25.10 µs before and 25.10 µs
+after. All timed runs matched the complete stock mapping. Median whole
+process wall/CPU/RSS was 0.230 s / 0.225 s / 127296 KiB before and
+0.215 s / 0.205 s / 126906 KiB after. These host intervals include loader
+and validation overhead. GPU timestamps, allocator counts and contention
+inside the driver were unmeasured.
+
+**Instrumentation.** The Linux compiler with LLVM 19 ASan, local-bounds
+or TSan on the driver and host transport built the byte-identical set-2
+application at four jobs. The application and host runtime with core
+ASan/LSan or local-bounds returned the complete set-2 mapping. Under
+synchronization validation, LSan exited 1 after the pixel check with
+4,184 bytes in eight allocations. All eight layer-relative allocation
+sites matched the accepted scene and mip controls. Application TSan
+exited 66 during driver startup; the debugger again found intercepted
+calloc in NVIDIA eglcore. A completed TSan device check and full
+source-level UBSan remain open. The raw reports and link maps are retained.
+
+The reproduction commands are in the
+[native composition](../scaffolding/examples/shader_compute/scene_mip/README.md#install-and-replay-the-native-vulkan-application)
+and [standalone mip](../scaffolding/examples/shader_compute/array_mip/README.md#resident-vulkan-application)
+instructions. Run array_mip/check_canonical.sh with a fresh output
+directory in the same environment for the bare shader checks.
+
 ### Repeated binding of the two scene planes on host 12
 
 Rendering assignment `eac39c53-a9e9-47d7-be63-c46d16d99aef` started on
