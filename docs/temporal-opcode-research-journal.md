@@ -205668,6 +205668,130 @@ claim. A successful first request served the exact script in one GET.
 
 [Jenkins #327](https://kinmenkill.com/agents/jenkins/job/tower/327/console) (item 1435) passed on the worker-script fetch fix `83438234bb7a3776a1fc6d4345eea2ab684fda67`. The frozen WebGPU ZIP test passed in 25.5 s on desktop and 20.7 s on mobile. Playwright reported 256 passed and two skipped. The main Node suite reported 534 passed and two skipped. Rendering matched the [hosted release receipt](https://tower-lang.org/kinmen-build.json) to the previously downloaded Jenkins archive, SHA-256 `f3e1bf703608990e0a285f4b047b2a52ff8e7510482fa2ee69b8161e7ee2d075`. The hosted 215-entry manifest matched the archived manifest byte for byte (`af9f70cd503e8140d1da7e29afec3fee4fa2f5d27e63f876e631fae0c6adfaf1`). Both `graphics-worker.js` and `worker.js` matched their listed digests on direct download. The compiler manager reported closing the duplicate #325 assignment `c85c61e8` in receipt `7f1bd89c-6b41-4599-90bc-a01a0c63a665`.
 
+### Bound WebGPU pipeline qualification on rendering host 12
+
+Rendering manager assignment `1e4dd0b2-dcb7-4d6a-8eec-8e040ad2415e` started
+from main `bdd4a1712`. Compiler source `d2dd1b48369b97af5631da9bd792920149bf276d`
+already contained the graphics entry repair. The earlier linked CLI comparison
+in this journal identifies the producer at `8f16abe5` and covers the dual-plane
+atlas. This run exercises the stock Playground Execute button and the device
+boundary independently.
+
+The host downloaded all 215 assets in the #327 deployment manifest, verified
+each SHA-256, and served those files on loopback with `playground/scripts/serve.mjs`.
+The manifest SHA-256 was
+`af9f70cd503e8140d1da7e29afec3fee4fa2f5d27e63f876e631fae0c6adfaf1`.
+The live receipt identified `83438234bb7a3776a1fc6d4345eea2ab684fda67`,
+archive `f3e1bf703608990e0a285f4b047b2a52ff8e7510482fa2ee69b8161e7ee2d075`.
+The graphics spec was byte-identical between that revision and the tested main.
+Chromium 159.0.8154.6 used the NVIDIA RTX 4070 Ti (PCI 2b:00.0), driver
+595.99.02. One Playwright worker ran the following selection on desktop and
+Pixel 7 emulation with the original assertions and timeouts.
+
+```sh
+cd playground
+TOWER_TEST_URL=http://127.0.0.1:4238 TOWER_REQUIRE_BACKENDS=1 \
+  node_modules/.bin/playwright test graphics-projects.spec.mjs --workers=1 \
+  -g 'stock bound-color draw keeps|bound vertex colors executes|a retired compute readback error|a retired Bound frame'
+```
+
+All eight cases passed in 2.4 minutes. The test compared each of the three
+backends' frames to all 8,192 reference bytes for stock, swap, fragment edit,
+repair, vertex collapse, restore and ZIP reopen. The refusal, cancellation,
+invalid edit and later-frame publication assertions also passed.
+
+**Which build input changed the draw.** The slot rebuilt the serial and
+pthread frontends from #313 (`4270a9a0`), #314 (`31bf97cf`), and #314
+with only the two-line diff from `d2dd1b48`. Each arm used its checked-in
+bootstrap. The first host-helper link diagnosed missing `Scrt1.o`; supplying
+the installed GNU sysroot to that link completed the builds. The controlled
+site used the #314 production JS bundles, editor and builtin namespace with
+frozen #327 LLVM, target packs and catalog. All four editable Bound files
+matched both historical Git trees byte for byte. The Bound catalog record
+contained the stage-artifact profile and a Foundation digest. It supplied
+zero WGSL modules.
+
+Replacing only the serial frontend produced correct pixels with the broken
+source. The request log showed why: on this host the worker actually fetched
+`tower-threads.wasm`. Installing each arm's freshly built pair then reproduced
+the following results. In all three arms Graph compiled the editable
+project, selected `ide_graphics_literals` and sent its checked Foundation
+to Fast and LLVM. Every backend independently created its two modules and
+pipeline. Both cold and repeated executions gave the same shader digests.
+The failed repeat invoked LLVM again; the successful repeat reused the
+executable and retained the Graph module environment.
+
+| Frontend | SHA-256 of checked Foundation consumed by all three | Actual WebGPU entries | Presented 64×32 RGBA |
+| --- | --- | --- | --- |
+| #313 | `baabbc5b015c1c5b03275c1f695a0e8a5f527376a32f362b18e3583abcfaf7b2` | `@vertex fn vs`, `@fragment fn fs` | `dbd33a51a2f6a24bea0dbbf5c6c1192dd4cb03f94a1a751d38bb8b8aa359272c` |
+| #314 | `00251303d9709ea33b5fbd5590118107eda9fe091d998b989dff648207f8de89` | `@vertex fn main`, `@fragment fn main` | Missing vertex entry on Graph, Fast and LLVM |
+| #314 plus the entry repair | Same as #313 | `@vertex fn vs`, `@fragment fn fs` | Same as #313 on each backend |
+
+The descriptor consistently requested vertex `vs` and fragment `fs`, automatic
+layout, triangle-list topology and one rgba8unorm target. Vertex buffers
+used stride 4, offset 0 at each attribute, sint16x2 at location 0 and
+uint32 at location 1. The observed guest pointer/length pairs below are
+decimal addresses within each runner's own guest. Every created module
+matched the corresponding complete WGSL digest in the Linux CLI comparison
+above. The successful submits completed and delivered matching bitmaps.
+
+| Guest | #314 vertex, fragment | Corrected vertex, fragment |
+| --- | --- | --- |
+| Graph | 4194304/504, 4194816/204 | 4194304/496, 4194816/202 |
+| Fast | 32/504, 553/204 | 32/496, 545/202 |
+| LLVM Wasm | 4194320/504, 4194844/204 | 4194320/496, 4194836/202 |
+
+**Retired stdout.** With the Graph queue held, all three #314 guests
+reached `finishGraphics` with status `done` and output `6432\n`. Fast and
+LLVM received the missing-entry validation error while finishing the frame.
+Their workers sent that error before posting a successful terminal reply.
+Both stdout panes stayed empty through the original 10-second assertion.
+With the isolated entry fix, Fast and LLVM posted `6432\n` before Graph's
+release. In the full release tests on both profiles, request 10 was held,
+request 12 presented the edited frame and the only event added after release
+was destruction of the held device. The compute-to-Bound transition recorded
+request 16 waiting for a map, request 22 presenting, then destruction of
+the held device. Its late readback diagnostic left the newer results intact.
+
+**Isolated cost.** Linux Ryzen 5 5600X, one browser at a time under both
+slot timing locks, GPU 0% utilization and final vmstat interval 100% CPU
+idle before the run. Each fresh Chromium process ran all three backends,
+then executed the identical program once more. One warm-up per arm preceded
+three measured rounds with rotated order. Values are medians. Wall and
+process CPU include startup, observations, both Executes and teardown.
+Peak RSS is the largest child process, in KiB.
+
+| Rebuilt frontend | Cold Execute ms | Repeat Execute ms | Process wall s | User + system s | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| #313 | 3,729 | 1,161 | 6.07 | 3.13 | 318,556 |
+| #314, to validation failure | 3,731 | 3,529 | 8.23 | 3.83 | 243,824 |
+| #314 plus entry repair | 3,671 | 1,185 | 6.04 | 3.14 | 315,024 |
+
+The working arms produced the stock oracle pixels. The failing arm measures
+time to rejection. The browser observations do not measure GPU-kernel time,
+allocator retention or per-worker overlap. This qualification changes
+documentation and evidence only.
+
+**Atlas and release coverage.** Slot 12 ran the pinned receiver's
+`atlas_mip/device.sh` on the corrected stock SPIR-V and WGSL from the
+host 11 qualification packet. Vulkan selected physical device 0, queue 0,
+on the RTX 4070 Ti and signaled the fence in all four cases. Chromium
+selected nonfallback NVIDIA device 0x2782 through Vulkan. WebGPU completion
+and all 3,432 guarded bytes matched the oracle in each case on each API.
+The shader and manifest digests, device logs and readbacks are in the packet.
+
+The first Jenkins main with all eight repaired graphics cases passing was
+#325 at `dbb91dd9ef1f3f8d7974cda877290d7996d2ee08`. Its unrelated mobile
+ZIP transport failure withheld the site. #326 at
+`7c14b0e9c93cfb1f48d97b9537195731ee93a70b` was the first successful
+integrated build after the fix. #327 supplied the verified release used
+here. The historical failing builds supplied console evidence. The controlled
+comparison rebuilt their frontend sources and held the other inputs fixed.
+[Host 12 commands, browser reports, complete submitted shaders, descriptors,
+timing samples and atlas readbacks](evidence/bound_webgpu_1e4dd0b2.tar.gz)
+(SHA-256 `efba865aabaeb9565fda2c58be11526d7b3e457f3686aee138b3365715a7122b`).
+
+
 **Signed ambient alpha follow-up.** Draw receipt `e033c872-469a-4a48-9fc8-ae2a0617f308` supplies the four signed alpha taps and direct weights for mip 3 at (11, 18) in prewarm `7793c395`. Draw reports `bfd5` across its four stock RTX 5070 Ti / 595.91.07 routes. Rendering independently replayed the [shared reduction](../scaffolding/examples/shader_compute/atlas_mip/reduction.tower) on CPU. The ordered binary32 value −1.958984375 is exactly representable as binary16 `bfd6`; the observed stock word is one binary16 step closer to zero. The reason for the difference remains open.
 
 The old fixture encoder was scoped to nonnegative normal values and zero. Running the old encoder on the signed CPU result in Graph stopped at the checked conversion to u16. The fixture now uses Tower's shared floating-point unpack, round and pack operations. Both Graph and Fast returned binary32 bits 3220881408 and half word 49110. The [two Tower tests and replay command](../scaffolding/examples/shader_compute/atlas_mip/README.md#signed-ambient-alpha) cover the actual signed reduction, negative zero, negative ties and a subnormal. On Linux x86-64, before and after native builds of `oracle.tower` with the checked-in bootstrap and Clang 19 produced byte-identical `upload.bin`, `state.bin` and `expected.bin` for every `ATLAS_CASE=0..3` with `ATLAS_EDIT` unset and set. The shader sources, original module hashes and sealed device evidence retain their earlier qualification. Device and performance measurements for the new pixel remain with Draw.
