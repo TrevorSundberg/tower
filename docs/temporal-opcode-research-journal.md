@@ -206332,6 +206332,39 @@ instrumentation and compiler self-application have separate qualifications.
 This change touches the browser host and its regression fixture. Native
 allocator and thread sanitizers do not instrument this rendering path.
 
+#### Output pane with acknowledged version-2 receipts
+
+Host 11 checked the presentation boundary independently at
+`24b5c1ae7a55e7d0df8289725b339b6b1505b78d`. The checked Linux
+bootstrap built the serial `tower-browser` target with one compiler worker
+and the WASI SDK. Reactor SHA-256 was
+`a8368cd17eed5ce82a6bd6433f9cde1224af92f590287908436a045d13bdb644`.
+Node 24 called `host.openGraphInput(handle, revision, {opcodes:true})`
+on two ordinary checked fixtures. Each successive begin acknowledged the
+displayed revision. The probe compared the preview's write list with the
+accepted C ABI receipt and supplied the matching host reply to the
+production `OutputPane.showStream` in Chromium 159. It checked the selectable
+text, each marked byte interval and the old ranges against previous accepted
+writes. An initial assertion looked for `stdoutEdges` on the accepted
+serialization. Edges belong to the preview. Acceptance supplies the
+revision, ordered writes and output bytes for the independent readback.
+
+All twelve revisions passed. In the disjoint fixture, shortening to `a`
+left `a|!A` with zero current marks. The two badges showed `é😀` at [1,7)
+and `BCDEFG` at [10,16), from occurrences 141 and 211 in that session.
+The repeated input cleared both badges. In the variable-write fixture the
+first write changed from stdout to stderr. Its two former stdout bytes
+appeared as a removal at [0,2). Withdrawing `xzx` later produced one badge
+for [0,3) and retained the two constituent intervals [0,1) and [1,3)
+with previous occurrences 193 and 216. These IDs are observations from
+the frozen run. They have meaning within their own session.
+
+The assignment supplement `6097f87e-e2bf-4921-98ef-e6adccf2181c-v2-pane.tar.gz`
+contains the reactor, probes, raw receipts, frame observations and screenshots.
+This checks the version-2 host-to-pane boundary. The normal checkbox on
+this revision still opens the default Graph session. Its end-to-end
+version-2 qualification belongs to the selector integration.
+
 ### Bulk-read and convergence controls for opcode repair
 
 Assignment `01197987-8504-46a4-b31f-f40116285f55` from the Tower
