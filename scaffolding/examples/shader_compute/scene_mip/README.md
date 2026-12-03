@@ -1,4 +1,4 @@
-# Reduce the two-plane scene on the same WebGPU encoder
+# Reduce the two-plane scene on Vulkan and WebGPU
 
 The caller supplies a device and a 13×11×5 `rgba32float` texture with two
 mip levels and sampled, storage, copy-source and copy-destination usage.
@@ -105,3 +105,45 @@ counts, digests and raw clock samples. The `*.mapped` files contain the
 original mapped bytes. The two retained standalone checks are documented in
 the [scene example](../temporal_halo/scene_planes/README.md#installed-webgpu-application)
 and the [mip example](../array_mip/README.md#resident-webgpu-application).
+
+## Install and replay the native Vulkan application
+
+From the checkout root, use a Linux x86-64 Tower development compiler,
+SPIRV-Tools under `SDK/bin`, and the host Vulkan loader. The build selects
+the imported scene and reduction declarations and links both modules into
+one executable. The two recorders also remain independently callable.
+
+```bash
+set -euo pipefail
+app=$PWD/scaffolding/examples/shader_compute/scene_mip
+out=$(mktemp -d)
+bash playground/scripts/build_linux_x64.sh "$out/kit"
+export TOWERC="$out/kit/towerc"
+export SDK=${SDK:-/usr}
+export VULKAN_LOADER=${VULKAN_LOADER:-/usr/lib/x86_64-linux-gnu/libvulkan.so.1}
+make -C "$out" -f "$app/Makefile" install-vulkan DESTDIR="$out/install"
+bash "$app/check_vulkan.sh" "$out/replay"
+mkdir "$out/run"
+cp "$out/replay/initial.bin" "$out/run/"
+(cd "$out/run" && "$out/install/bin/scene_mip")
+cmp "$out/run/vulkan.bin" "$out/replay/quarter/expected.mapped"
+```
+
+The device check uses a physical Vulkan adapter, the Khronos validation
+layer with synchronization validation, and `strace`. The installed example
+takes `initial.bin` from the working directory. Its two tightly packed
+RGBA32F levels begin at byte offsets 0 and 11,440. It writes `vulkan.bin`
+after the fence signals and host-visible memory is ready. Both levels use
+a 256-byte output row pitch. Each has its own 256-byte prefix and 32-byte
+suffix. Texels begin at offsets 256 and 14,624 in the 21,056-byte file.
+Every unused byte retains 0xa5.
+
+The caller owns the image, its five descriptor views, descriptor pools,
+pipelines, command pool and buffers. It records scene groups 2×2×1 on
+level 0, then a GENERAL-to-GENERAL compute shader write-to-read barrier on
+level 0 layer 2. On the same primary the mip recorder dispatches 1×1×5,
+sampling all five layers of level 0 and writing level 1. The caller orders
+both levels for transfer, copies them out, submits once and waits before
+mapping or releasing resources. Set `SCENE_MIP_OMIT=1` to reduce the
+original upload, or `SCENE_MIP_DISCARD=1` to record both shaders on a
+separate primary that the caller discards before submitting the copies.

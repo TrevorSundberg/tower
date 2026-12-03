@@ -203853,6 +203853,99 @@ overlapping views, one upload, both dispatches, their memory dependency
 and one fenced readback. Compare both guarded mappings to the retained
 physical WebGPU bytes and independently computed Tower oracle.
 
+The Linux executable imports the existing scene selector and a shared mip
+pipeline setup module. Both the standalone mip and the composition call
+that module. The independent recorders retain their original signatures.
+The caller owns all resources and records the write-to-read dependency
+over precisely mip 0, layer 2. Its upload and both readbacks use the same
+physical submit. In the discard control the caller ends and releases the
+unsubmitted primary before submitting the upload and copies.
+
+The native install rule shares the existing Linux recipe with the mip
+example. Main acquired slot 12's single-Wasm source `999ffa99` and
+evidence `7d1da59d` during this work. The native target is explicit and
+the original browser install remains the default. The combined Wasm and
+all installed host modules reproduced slot 12's stock installation.
+The clean Linux bootstrap from the checked-in pin reproduced compiler
+`69f7626163a593a07aca5c575f055edfe57dc9349ccff28f6a05aef5d8c78d87`.
+[Build, installation and exact device check commands](../scaffolding/examples/shader_compute/scene_mip/README.md#install-and-replay-the-native-vulkan-application)
+
+The scene and mip physical receipts hash to
+`7be2b06a468db5ae61dfbc69e63f5baf78fdb85998f779ec3a3509946d89c4bb`
+and `23a7e255870f0bdca4ba67d3a7d4401d28344e97da312c54b46c227c6c435b17`.
+GDB observed a 4,292-byte scene module `631c91a0…` and 3,320-byte mip
+modules `e639f0e8…` (quarter) or `c0e198b8…` (eighth) at
+`vkCreateShaderModule`. Each handle fed the bound compute pipeline. The
+first comparison mistakenly selected the flattened Foundation mip from
+the recorder packet. It failed at SPIR-V byte 13. The editable Tower
+supplier reproduced the stock and eighth binaries from
+`packed_vector_copies_d570a57e.tar.gz` (SHA-256 `00e472f45d04ee1ed2a64281604b28b636fb755d3a8d653465886bfa75b82560`).
+Initial frontend errors rejected a hexadecimal literal and mixed usize/u32
+byte counts. Decimal guard data and explicit size conversions fixed both.
+
+Vulkan selected NVIDIA GeForce RTX 4060 Ti, 10de:2805, driver 620.73.04,
+UUID `b19c442c295158d9dda54afd59491e5c`, queue 0/0. The trace followed
+group 1 bindings 100/164/1 to individual 2D views on layers 1/3/2 of
+mip 0. It observed dispatch 2×2×1, a GENERAL-to-GENERAL compute write
+(0x40) to compute read (0x20) image barrier, group 0 bindings 740/21
+to five-layer array views on mips 0/1, and dispatch 1×1×5. The primary
+then ordered transfer access, copied both levels, and ordered host access.
+One queue submit used one primary and its fence signaled before mapping.
+The observer checked the command, image, set, pipeline and fence identities
+in every variant. Ordinary processes loaded the Khronos synchronization
+validator, opened no shader files and passed without a validation diagnostic.
+
+Each mapping matched all 21,056 frozen bytes. Independent extraction
+also matched all 13,840 packed texel bytes against the frozen scene
+packet and the freshly compiled scalar Tower mip oracle. The packed uploads
+begin at 0/11,440, the pitched readbacks at 256/14,624. Each readback
+has 256 prefix bytes, 256 bytes per row and 32 suffix bytes. All 5 layers,
+6,640 padding bytes and 576 prefix/suffix bytes matched. Complete level
+SHA-256 prefixes follow. The raw packet contains the full digests.
+
+| Native replay | Level 0 | Level 1 |
+| --- | --- | --- |
+| Quarter and restored | `6a0c9804` | `a8859f82` |
+| Eighth and collision-preserved | `6a0c9804` | `a90671b8` |
+| Omitted producer | `1a5d3135` | `8c73d984` |
+| Discarded pair | `1a5d3135` | `327ef3df` |
+
+The eighth edit changes only the mip scale. The binding collision at slot
+740 failed before replacing the last-good ELF or depfile. The preserved
+binary reran the eighth result. Restoration reproduced the quarter ELF.
+The standalone native `array_mip/check_resident.sh` and
+`array_mip/check_canonical.sh` passed for the extracted setup. Independently
+touching the private Vulkan loader and the selected link runtime caused
+one rebuild each, followed by a clean Make query and an identical ELF.
+
+Host 11 has a Xeon E5-2676 v3 and 24 logical CPUs. The timing run held
+both host locks, observed an idle GPU and 100% idle CPU in two one-second
+samples, and pinned one caller to CPU 2. One warmup per arm preceded ten
+alternating warm-file, fresh-process measurements with synchronization
+validation, one primary and one queue. Every trial completed and matched
+the full reference mapping. The direct Tower control inlines the two
+original bind-and-dispatch bodies with the same barrier and copies.
+Median host recording time was 121.6 µs direct and 125.6 µs through
+the recorders. Median time from ending recording through fence completion,
+including creation and submit, was 810.4 and 816.5 µs. Both processes
+took median 0.19 s wall and 0.18 s CPU, with peak RSS 127,716 and
+127,596 KiB. The standalone 128×128 chain before and after sharing setup
+took 0.20 s wall and 0.19 s CPU, peaking at 131,396 and 131,252 KiB.
+The operating-system timer resolves 0.01 s. There are no GPU timestamps,
+driver allocation counters or application worker scaling measurements.
+The recording path allocates no Tower memory.
+
+LLVM 19 instrumented the native application and host runtime. Core
+ASan/LSan and the LLVM local-bounds check returned the complete quarter
+mapping. Under synchronization validation, LSan exited 1 after the fence
+and pixel match for 3,880 bytes in eight allocations. The loader map
+placed all eight callers at the same relative offsets in the Khronos
+layer as both accepted single-stage controls. TSan exited 66 before
+readback. GDB found the intercepted calloc from NVIDIA eglcore at the
+same stack as the prior scene and mip driver-startup controls. Full
+source-level UBSan and a completed TSan device run remain unavailable.
+The evidence includes the actual failures, link maps and command traces.
+
 ### Repeated binding of the two scene planes on host 12
 
 Rendering assignment `eac39c53-a9e9-47d7-be63-c46d16d99aef` started on

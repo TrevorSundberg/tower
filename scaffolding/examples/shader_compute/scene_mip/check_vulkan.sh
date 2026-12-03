@@ -29,16 +29,16 @@ for phase in quarter eighth omitted upload; do
     cmp "$out/$phase.bin" "$input/$phase.bin"
 done
 cat "$input/initial.bin" "$out/upload.bin" > "$out/initial.bin"
-app=(make -C "$out/build" -f "$examples/array_mip/Makefile" "example=$src/scene_mip/" "sources=$sources" TARGET=x86_64-pc-linux-gnu)
+app=(make -C "$out/build" -f "$here/Makefile" "example=$src/scene_mip/" "sources=$sources" TARGET=x86_64-pc-linux-gnu)
 export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_VALIDATE_SYNC=1
 export VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
 build() {
-    "${app[@]}" --trace vulkan
+    "${app[@]}" --trace install-vulkan "DESTDIR=$out/$1-install"
     "${app[@]}" -q vulkan
     for dep in "$src/temporal_halo/scene_planes/neighborhood.tower" "$src/array_mip/reduce.tower"; do
         grep -Fq "$dep" "$out/build/vulkan.d"
     done
-    install -m755 "$out/build/vulkan" "$out/bin/$1"
+    cp "$out/$1-install/bin/scene_mip" "$out/bin/$1"
     cp "$out/build/vulkan.d" "$out/bin/$1.d"
 }
 run() (
@@ -51,6 +51,7 @@ run() (
     grep -F '(hardware)' device.log
     grep -Fx 'submitted=1' device.log
     grep -Fx 'fence=signaled' device.log
+    grep -Eq 'openat\(.*libVkLayer_khronos_validation\.so".* = [0-9]+' files.trace
     if grep -Ei 'VUID-|SYNC-HAZARD|validation (warning|error)|failed to find layer' device.log ||
         grep -Ei '\.(tower|spv|wgsl|manifest)"' files.trace; then exit 1; fi
     cat "$out/reference/physical/$reference-"{0,1}.mapped > expected.mapped
@@ -67,10 +68,11 @@ cp "$input/eighth.tower" "$supplier"
 build eighth
 run eighth eighth eighth
 sed -i 's/storage_image_binding(0, 21)/storage_image_binding(0, 740)/' "$supplier"
-if "${app[@]}" vulkan > "$out/rejected.log" 2>&1; then echo 'accepted colliding mip bindings' >&2; exit 1; fi
+if "${app[@]}" install-vulkan "DESTDIR=$out/eighth-install" > "$out/rejected.log" 2>&1; then echo 'accepted colliding mip bindings' >&2; exit 1; fi
 grep -F 'sampled and storage array bindings collide' "$out/rejected.log"
 cmp "$out/bin/eighth.d" "$out/build/vulkan.d"
 cmp "$out/bin/eighth" "$out/build/vulkan"
+cmp "$out/bin/eighth" "$out/eighth-install/bin/scene_mip"
 install -m755 "$out/build/vulkan" "$out/bin/preserved"
 run preserved preserved eighth
 cp "$input/quarter.tower" "$supplier"

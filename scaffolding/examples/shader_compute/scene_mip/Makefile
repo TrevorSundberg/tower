@@ -26,3 +26,10 @@ install: $(webidl_guest)
 	install -m 644 $(host)../temporal_halo/scene_planes/webgpu.mjs "$(DESTDIR)/scene_planes.mjs"
 	install -m 644 $(host)../array_mip/webgpu.mjs "$(DESTDIR)/array_mip.mjs"
 	install -m 644 $(provider_host)/graphics-imports.mjs $(provider_host)/host-bytes.mjs "$(DESTDIR)"
+
+ifneq ($(filter vulkan install-vulkan,$(MAKECMDGOALS)),)
+include $(dir $(rules))../vulkan_guest.mk
+.PHONY: install-vulkan
+install-vulkan: vulkan
+	install -D -m 755 $< "$(DESTDIR)/bin/scene_mip"
+endif
