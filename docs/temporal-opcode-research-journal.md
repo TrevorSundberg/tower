@@ -201111,6 +201111,16 @@ Rendering queued `8fd6198f-860a-43c3-b3c6-77cead603c07` for both target layouts,
 
 Draw receipt `a23a43c8-4c6b-4fd9-bb79-6c0cfcf01e33` supplies the previously missing native scene-color descriptor and frame/storage offsets for `8fd6198f`. Draw traced two 41×23×1 dispatches and reflected stock SPIR-V SHA-256 `f3f926bfc1648c692498caa99946ab28a974cf69b0777cf84c4dd2698d35643f` at the same Draw revision. The [native input table](../scaffolding/examples/shader_compute/temporal_halo/scene_planes/README.md#native-vulkan-inputs) records the packed RGB scene at 1/0, the two different image extents, the four block layouts and the fourteen-word fixture order. The two reads at byte 496 use independently bound buffers. The three-group fixture bytes are pending. The coordinator only delivers live worker messages to active assignments, so the handoff for the queued slot 11 is recorded with its existing source reproducer. This documentation change uses Draw's stock-device observations. Tower verification of the four-image shader remains with the assigned worker.
 
+Rendering has now reconstructed Draw's `tests/shaders/fixtures/temporal-surface-depth.json` at `45c2e0f1`. Each transfer file passed `sha256sum -c` before decoding. Running Draw's Python 3 reader from receipt `646f96f6-6517-4268-96af-e8a9501058a8` and then reading the output with `wc -c` and `sha256sum` gave 32,320 bytes and `1fbb14b02b7cb10a6890a4cf2d937f60a0473a1b57ef3bc90762eeeb796dd8cc`, matching the stock fixture digest. The assignment artifact directory for `8fd6198f-860a-43c3-b3c6-77cead603c07` holds the three inputs and the verified output. Worker upload returned `Assignment unavailable` while slot 11 was queued.
+
+| Draw capture | Group | Tile taps | Distinct pixels | Recorded motion lanes |
+| --- | --- | ---: | ---: | ---: |
+| Web ordinary, single indirect, frame 6 | (0, 22) | 100 | 54 | 0 |
+| Web compact, multi-draw indirect, frame 2, effects disabled | (19, 11) | 100 | 100 | 64 |
+| Native with effects, frame 1084262537 | (20, 11) | 100 | 100 | 64 |
+
+Both active groups record filtered front alpha `0x3f800000` at every tap. The disabled group records raw depth unchanged and omits optics and front operands. The fixture supplies post-sampling operands for depth and motion replay. The four-image worker still needs a nonconstant front texture to distinguish linear sampling from point sampling, and separate source texels for scene RGB. This transfer involved data verification only.
+
 ### Post-barrier exponential and jittered reconstruction
 
 Draw receipt `04ac3e36-bed4-4ea9-a2ae-0d68919719ad` asks for a checked shader for the filter in Draw `24ba8753d15748d114652cf7c7197bff26e49944`. Rendering verified that the served ordinary TAA WGSL at that revision hashes to `212082d6ea050c40970c0b118962a0b8d823d1614e97b9f5841e5302b68125a8`. Its nine taps subtract half the jitter times the screen extent from each offset before applying the natural exponential. The weighted RGB and total weight feed normalization. Separate unweighted sums, squares and extrema feed the subsequent operations.
