@@ -8,15 +8,17 @@ mkdir -p "$src" "$out/source/working"
 cp "$halo/halo_address.tower" "$out/source/"
 cp "$halo/working/"{math,working_color}.tower "$out/source/working/"
 cp "$here/"{select,widths}.tower "$src/"
-for variant in ordinary alternate border widths width_aliases lane_edit; do
+for variant in ordinary alternate border widths width_aliases lane_edit lane_edit_aliases; do
     cp "$here/"{neighborhood,widths}.tower "$src/"
     slot=164
     case $variant in
-        widths|width_aliases|lane_edit)
-            if [[ $variant == lane_edit ]]; then
+        widths|width_aliases|lane_edit|lane_edit_aliases)
+            if [[ $variant == lane_edit* ]]; then
                 sed -i '/^fn add_triple/,/^}/s/o.y = l.y + r.y;/o.y = l.x + r.y;/' "$src/widths.tower"
-            elif [[ $variant == width_aliases ]]; then
-                sed -i -e '/^import library.float_vectors;/a var Triple: type = vec(f32, 3);' \
+            fi
+            if [[ $variant == *_aliases ]]; then
+                sed -i -e '/^import library.float_vectors;/a var Pair: type = f32_2;\nvar Triple: type = vec(f32, 3);' \
+                    -e 's/o: f32_2\*/o: Pair*/g' \
                     -e 's/var xy: f32_2;/var xy: vec(f32, 2);/' -e 's/var rgb: f32_3;/var rgb: Triple;/' "$src/widths.tower"
             fi
             sed -i -e '/^import tower;/a import widths as shorter;' -e '/working.encode(&src);/a\    shorter.remap(\&src);' "$src/neighborhood.tower";;
@@ -45,8 +47,10 @@ for variant in ordinary alternate border widths width_aliases lane_edit; do
             echo "cross-lane addition was packed as a same-lane operation" >&2; exit 1
         fi
     fi
-    if [[ $variant == width_aliases ]]; then
-        for ext in wgsl spv wgsl.manifest spv.manifest; do cmp "$dir/neighborhood.$ext" "$out/widths/neighborhood.$ext"; done
+    if [[ $variant == *_aliases ]]; then
+        reference=widths
+        if [[ $variant == lane_edit_aliases ]]; then reference=lane_edit; fi
+        for ext in wgsl spv wgsl.manifest spv.manifest; do cmp "$dir/neighborhood.$ext" "$out/$reference/neighborhood.$ext"; done
     fi
     test "$(grep -c OpImageFetch "$dir/neighborhood.spvasm")" = 2
     test "$(grep -c OpControlBarrier "$dir/neighborhood.spvasm")" = 1
@@ -54,19 +58,30 @@ done
 for ext in wgsl spv; do
     opts=(--target wasm32-unknown-unknown --webidl)
     if [[ $ext == spv ]]; then opts=(--target x86_64-pc-linux-gnu --api vulkan --shader-tools "$SDK"); fi
-    module=$out/ordinary/neighborhood.$ext
-    sha256sum "$module" "$module.manifest" > "$out/$ext.accepted"
-    for refusal in missing duplicate same_input same_output mixed_width lookalike_2 lookalike_3 tile_pointer side_effect; do
+    for refusal in missing duplicate same_input same_output mixed_width lookalike_2 lookalike_3 cross_lane_2 cross_lane_3 tile_pointer side_effect; do
+        prior=ordinary
         cp "$here/neighborhood.tower" "$src/"
         cp "$here/widths.tower" "$src/"
         case $refusal in
-            lookalike_2|lookalike_3)
+            lookalike_2|lookalike_3|cross_lane_2|cross_lane_3)
+                prior=widths
                 cp "$out/widths/neighborhood.tower" "$src/"
                 width=${refusal##*_}
                 fields='x: f32; y: f32;'
-                if [[ $width == 3 ]]; then fields+=' z: f32;'; fi
+                helper=add_pair
+                if [[ $width == 3 ]]; then fields+=' z: f32;'; helper=add_triple; fi
+                if [[ $refusal == cross_lane_* ]]; then
+                    sed -i "/^fn $helper(/,/^}/s/o.y = l.y + r.y;/o.y = l.x + r.y;/" "$src/widths.tower"
+                    grep -Fq 'o.y = l.x + r.y;' "$src/widths.tower"
+                    if [[ $width == 3 ]]; then prior=lane_edit; fi
+                fi
                 # Replace every use, so ordinary Tower calls are well typed.
                 sed -i -e "s/f32_$width/Lookalike/g" -e "/^import library.float_vectors;/a struct Lookalike { $fields }" "$src/widths.tower"
+                if [[ $ext == wgsl ]]; then
+                    cp "$src/widths.tower" "$out/$refusal.tower"
+                    "$TOWERC" "$src/widths.tower" --library --foundation "$TOWER_SHADER_RESOURCES/foundation.tower" --jobs 1 \
+                        --emit foundation -o "$out/$refusal.foundation"
+                fi
                 diagnostic='requires a fixed f32 vector bound by the image protocol';;
             mixed_width)
                 cp "$out/widths/neighborhood.tower" "$src/"
@@ -84,6 +99,8 @@ for ext in wgsl spv; do
             same_input) sed -i 's/1, 164/1, 100/' "$src/neighborhood.tower"; diagnostic='binding collides';;
             same_output) sed -i 's/1, 164/1, 1/' "$src/neighborhood.tower"; diagnostic='binding collides';;
         esac
+        module=$out/$prior/neighborhood.$ext
+        sha256sum "$module" "$module.manifest" > "$out/$refusal-$ext.accepted"
         status=0
         "$TOWERC" "$src/select.tower" --foundation "$TOWER_SHADER_RESOURCES/foundation.tower" \
             --providers "$TOWER_SHADER_RESOURCES/library/graphics/providers/catalog.tower" --jobs 1 \
@@ -91,6 +108,6 @@ for ext in wgsl spv; do
             "${opts[@]}" -o "$module" > "$out/$refusal-$ext.log" 2>&1 || status=$?
         test "$status" = 1
         grep -F "$diagnostic" "$out/$refusal-$ext.log"
-        sha256sum --quiet -c "$out/$ext.accepted"
+        sha256sum --quiet -c "$out/$refusal-$ext.accepted"
     done
 done

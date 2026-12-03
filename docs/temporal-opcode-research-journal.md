@@ -197021,6 +197021,33 @@ statuses and zero check runs for the pushed revision. Rendering manager
 receipt `e79a96c2-ad07-40f5-98e2-cd08162794fb` requests matching build
 verification. This journal update records the source publication.
 
+The rendering manager confirmed that Jenkins #282 (item 1195) later ran
+at `8507e2df`. All five target packs linked. The existing 4 MiB site
+package limit rejected the shipped objects at `collectFirstEdit`. Jenkins
+produced no site archive and the hosted receipt stayed at `24a3dd97`.
+
+**Cross-lane fallback at both short widths.** Follow-up `71be7f6b` checked
+the published nominal fix `3d15929e` on top of `91be992b`. Run
+`bash scaffolding/examples/shader_compute/temporal_halo/scene_planes/check.sh OUT`
+with that compiler and its installed resources. For each of the pair and
+triple records, the test substitutes the unrelated type in every helper
+parameter and local. The four variants (same-lane or cross-lane, pair or
+triple) all emitted checked Foundation through the ordinary library entry.
+The `8507e2df` compiler accepted all four on both shader targets. For
+each cross-lane edit its disassembled module had no vector add at the
+edited width. With the nominal fix, all eight shader requests exited 1
+at image-local admission and preserved the preceding module and manifest.
+
+Caller-defined pair and triple aliases reproduced the device-qualified
+SPIR-V/WGSL hashes `95ed29e0/574e27b6` for packed arithmetic and
+`7319e974/fc52d04a` for the cross-lane triple. The manifests matched too.
+Host 12 reused the corresponding 11,440-byte Vulkan and WebGPU receipts
+(`e3ed1445` and `622a07a7`). The original `5c166149` stage, checked
+against its installed image-only SDK, reproduced both mip modules and
+manifests with the original compiler and the fixed compiler. This change
+adds regression coverage to the existing check. It changes no timed runtime
+or compiler path.
+
 #### GPU controls for the compiler team's frozen CPU vector oracle
 
 The rendering manager identified the CPU oracle at
