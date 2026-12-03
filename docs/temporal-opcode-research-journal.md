@@ -203211,3 +203211,33 @@ build of the oracle encountered duplicate main, so the replay uses the
 fixture's documented object-then-link route. The checked-in bootstrap and
 installed resource manifest supply the packaged library. Full-island and
 Draw capture remain with their owners.
+
+**Integration and publication.** The publisher fast-forwarded Tower main to
+`d97aac54917164e60a1f49f1a84605336d9b1920`. Remote-head readback matched.
+The combined tree includes the concurrent compiler change at `65a27171`.
+A fresh documented bootstrap build produced compiler SHA-256
+`b4c5ef0f8aef16c270003de519fd9a287f7b9d86cea24f3dd1839573aac9e052`.
+It reproduced both Wasm images, all four physical traces, all twelve scene
+packets and the previous editable mip. The original measurements and
+instrumentation refer to the implementation on the starting pin, retained
+at `06648027d88fc7dd952870319c3509880b63f4f0` on host 12. The rebased
+source has the same rendering implementation. Touching the runtime, compiler,
+provider, recorder, guest, imported stage or address helper individually
+rebuilt the guest once and left the next query clean. Selecting an older
+relocated source tree rebuilt to the edited guest, and switching back
+restored stock. Both owned module-path checks passed.
+
+The [compact replay evidence](evidence/scene_planes_webgpu_95012e88.tar.gz)
+is 141,752 bytes, SHA-256 `65f2ceab7b345652b7733dce80443489e33feb0f8547692e6f495410a968d841`.
+The assigned handoff copy matched. It includes the source receipt, commands,
+checked inputs, submitted modules, caller view traces, guarded mapped
+packets, build/record samples and instrumentation logs.
+
+At 12:37 UTC on December 3, 2026 the Jenkins job API returned HTTP 401 to
+host 12. GitHub returned zero status contexts and zero check runs for the
+source revision. The hosted receipt reported `0da8724e5898bb22c0b407f56399fdec108b581d`,
+archive SHA-256 `9fd9aa3b51b260b16d6bbc695a65954955665308329c41a71ee40703330b34fb`,
+and the live manifest hashed to `56998a253cb852fd7417ede107f664055ab845673706679a1f868f3b8aed5fb9`.
+Matching Jenkins success and hosted publication remain unverified. Rendering
+manager report `e1252e35-0488-4037-8b07-44265d387f3f` carries the access
+blocker and physical results. [Hosted receipt](https://tower-lang.org/kinmen-build.json)
