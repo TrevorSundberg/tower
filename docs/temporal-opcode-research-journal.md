@@ -206032,6 +206032,31 @@ retained first-edit comparisons close the packaging qualification for
 assignment `21dcf01d-289b-4ea3-b8a0-4041ae97e55c`.
 [Jenkins #323](https://kinmenkill.com/agents/jenkins/job/tower/323/)
 
+The manager's authenticated terminal console also confirms that #323
+prepared the first-edit compiler digests. Cases 106, 127, 160 and 186
+passed, covering the desktop and mobile first-edit comparisons and both
+manifest checks. Playwright finished with 227 passed, 29 failed and
+2 skipped. Jenkins recorded the overall result as `FAILURE`.
+[Terminal console](https://kinmenkill.com/agents/jenkins/job/tower/323/console)
+
+Host 4 separately ran the registered Pixel 7 tests on
+`675ee4eed6a8c353a1b08e3d384ce0fe1c21f0f5`. The local site used a
+fresh portable and threaded build from that revision and its self-built
+LLVM and cross reactors. Relinking the retained objects reproduced all
+three previously recorded successor hashes. Site packaging with the
+self-built generator reproduced each of the 25 retained objects,
+totalling 4,009,260 bytes. All 215 manifest assets verified.
+
+`compiler-first-edit.spec.mjs --project mobile --workers=1` passed both
+cases with zero skips or retries. Changing the interpreter operation from
+XOR to OR recompiled the interpreter and evaluation units and reused the
+other 23 objects. Forcing an HTTP 404 on the index compiled all 25. Both
+paths produced identical hashes and sizes for Graph (2,033,944 bytes),
+LLVM (35,786,978) and cross (56,938,640), and the guest printed `7` on
+Graph and LLVM. The second case verified the manifest and generator
+checks. The mobile supplement to the assignment archive contains the two
+Playwright attachments, index, manifest and compiler input hashes.
+
 #### Graph stdout call attribution and browser contract migration
 
 Assignment `7068e139-65d3-426f-8778-f3a2e810f08c`, Linux host 11.
