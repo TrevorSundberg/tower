@@ -183222,6 +183222,112 @@ Each integrated run recorded all ten direct-worker probes. Per device these cove
 Every run passed all selected cases with zero skips or retries. The first pair differed by 0.019 s, prompting the reverse pair. Mean suite wall increased from 105.848 to 106.615 s (+0.768 s, +0.73%). This difference is within the observed integrated run-to-run spread. Both arms allowed two Playwright workers. The single desktop file group in the control actually used one, while the split used two concurrently. Mean user + system CPU rose from 372.735 to 627.500 s (+68.4%) and mean sampled family peak RSS from 4,079,882 to 6,541,878 KiB (+60.3%). Summing RSS across the process tree every half second can count shared pages twice. The integration qualifies the missing mobile coverage at a measured resource cost. This experiment provides no end-to-end build speedup measurement. It changed test selection only, so compiler sanitizers and binary allocation measurements do not exercise the change.
 
 The manager's assigned publisher can request an exact-head Jenkins gate for the resolved config. The two original PR heads had pending Jenkins statuses at the time of this comparison. Neither contained the combined filters and Git reported a content conflict when merging them. The local acceptance evidence and raw registrations accompany this assignment's packet.
+### Host 4 CPU contention during the four first-edit browser cases
+
+The Tower distributed compiler manager assigned
+`946bd976-bdd4-4fe6-967a-7d0dfc7d2a62` to measure the complete PR 121
+selection at one and two Playwright workers. Both real compiler edits,
+their cold references and the ten producer/consumer probes ran in every
+arm. The earlier host 4 control had three cases. Its timings cannot measure
+the cost of changing the schedule of these four. The independent suite
+selection in `426e21ad` is already integrated. Full Linux release timing
+belongs to `acc015ea`.
+
+The public test source was `fae2c8291244537c75387fab656db5d60b15af71`.
+Receipt `82f3360c`, its eleven required members and all 186 site payload
+hashes verified. The Pages tree at `9cdf1b716b9e6d0ca683aea7b6ee2140a9428d84`,
+the retained generator and index reproduced deployment manifest
+`147bad7da1ed0a9cbc4fbb818844606f9ee634f1cf6162f1c36a18ba773645ae`.
+The two receipt files sit alongside the 186 payloads. No compiler build was
+needed to restore the site.
+
+One Intel i7-11700KF (8 cores, SMT, affinity 0–15, quota 7.68 CPUs)
+ran the trials successively under both host timing locks. Node 24.22.3,
+Playwright 1.65.1 and Chromium 159.0.8154.6 matched the prior receipt.
+Each run rehashed the site and used a fresh server and fresh browser
+contexts. The command was `TOWER_REQUIRE_BACKENDS=1 playwright test
+--shuffle=26 --workers=N --reporter=json compiler-first-edit.spec.mjs`.
+Only the Build workers selector varied between the two-process arms.
+A passive page observer recorded coordinator creation, phase messages,
+the worker's own prepare/link and verification measurements, and the
+generation shown in the DOM. Unit intervals came from the production
+workers. GNU time surrounded the entire command and a child subreaper.
+Peak family RSS sums process RSS at 0.5-second intervals and can count
+shared pages more than once.
+
+| Playwright workers | Build workers, desktop/mobile | Suite wall s | Process-tree CPU s | Sampled peak family KiB |
+| ---: | --- | ---: | ---: | ---: |
+| 1 | 4/4 | 110.814 | 383.09 | 4,060,568 |
+| 2 | 4/4 | 106.967, 110.185 | 624.53, 645.81 | 6,744,356, 6,611,744 |
+| 2 | 4/2 | 97.440, 96.390 | 569.44, 552.89 | 6,791,460, 6,912,536 |
+
+The paired four-case trials ran in 4/4, 4/2, 4/2, 4/4 order. Against the
+fresh 4/4 mean, 4/2 saved 11.662 s (10.74%) and 74.005 CPU s (11.65%).
+It used 173,948 KiB more peak family RSS on average. Preparing the
+publication checkout occupied 2.5 s of host wall time during the first
+4/4 sample. The second 4/4 sample was slower. The earlier two public 4/4
+samples averaged 106.615 s, 627.50 CPU s and 6,541,878 KiB. The single
+Playwright process was cheaper in CPU and RSS but took longer to finish
+the same work.
+
+The two cold references reached eight simultaneous compiling units at
+4/4 and six at 4/2. The time during which both edits had at least one
+unit running fell from 40.540 s to 32.130 s on average. The sum of the
+50 unit intervals fell from 309.361 s to 221.503 s. That sum includes
+time a lane was off CPU. Cgroup throttling occurred in 55.5% and 39.4%
+of accounting periods respectively, compared with 4.6% in the one-process
+control. These observations locate contention during the coincident unit
+work. The counters do not distinguish CPU quota effects from other costs
+of running multiple Chromium processes on this machine.
+
+Mean seconds from coordinator creation to the active generation in the
+DOM, with the worker's prepare/link and verification spans in parentheses:
+
+| Build | 4/4 active (link, verify) | 4/2 active (link, verify) |
+| --- | ---: | ---: |
+| Desktop 503 | 47.223 (2.827, 0.794) | 39.794 (2.708, 0.828) |
+| Pixel 7 missing index | 47.276 (2.823, 0.795) | 57.600 (3.792, 1.651) |
+| Desktop healthy | 12.925 (2.612, 0.797) | 7.300 (2.393, 0.802) |
+| Pixel 7 healthy | 12.776 (2.559, 0.793) | 9.588 (2.748, 0.870) |
+| Desktop generation 2 | 23.301 (2.452, 0.429) | 31.052 (2.671, 0.464) |
+| Desktop generation 3 | 0.376 (0.004, <0.001) | 0.377 (0.004, <0.001) |
+
+At 4/2 the mobile cold reference took 10.324 s longer and the desktop
+successor took 7.751 s longer. Both costs are inside every four-case
+process-tree measurement. The desktop 503 reference and generation 2
+each ran 25 units on four lanes. The mobile missing-index reference ran
+all 25 on two. Each healthy edit compiled two units and reused 23
+objects. Each edit's three reactor hashes and sizes matched its own
+fresh full build. Graph and LLVM displayed 4 for the comment and 7 for
+the operation. All fault counts, messages, delivered paths, bytes and
+hashes, active generations and probe observations matched the retained
+references. Generation 3 reused all 25 objects, ran zero units on zero
+workers, linked zero reactors and reused its verification. The archive
+contains every lane's timed entries and the observed phase messages.
+
+The second comparison removed the extra observer. It scheduled the four
+cases alongside the existing desktop test that activates a diagnostic edit,
+executes with the new compiler, rejects a broken rebuild and resets to
+the original. Playwright started the two desktop cases together and
+reused capacity for the mobile edit when the adjacent rebuild finished.
+The mixed 4/4, 4/2, 4/2, 4/4 suite times were 130.875, 128.107,
+126.569 and 129.925 s. Mean wall time went from 130.400 to 127.338 s,
+CPU from 802.280 to 692.945 s and sampled peak family RSS from
+6,961,854 to 6,812,174 KiB. The adjacent case itself averaged 56.136 s
+and 54.675 s respectively. All five cases passed in every run. All four
+adjacent submissions matched the expected digest across 934 paths.
+
+The implemented change gives the desktop fixture four build workers and
+the Pixel 7 fixture two. The production compiler and the suite-wide
+Playwright configuration have identical source bytes across arms. On
+qualification main `5863d8f7972aa67c9fde73e797df3f6f57a3d278`, all
+265 test registrations (project, file, title and multiplicity) matched
+before and after. Qualification used the existing compiler binary, so
+native compiler sanitizers do not exercise the changed UI selection.
+Measurements apply to these two orders of browser work on host 4. Raw
+reports, exact per-unit starts and finishes, comparison commands and
+receipts accompany the assignment evidence archive.
+
 ### Imported array bounds and the source binding scan
 
 On Linux host 2, the ordinary compiler built from `d50355bed7ea0686f446a2bcf8e2e59f40221860`

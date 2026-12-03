@@ -16,9 +16,9 @@ async function replaceSource(page, original, replacement) {
   }, [original, replacement]);
 }
 
-for (const [name, original, replacement, fault, output, tag] of [
-  ['comment','Shared scalar semantics','Shared scalar behavior!', '503', '4\n', '@desktop-only'],
-  ['operation','return x ^ y;', 'return x | y;', 'missing-index', '7\n', '@mobile-only'],
+for (const [name, original, replacement, fault, output, tag, workers] of [
+  ['comment','Shared scalar semantics','Shared scalar behavior!', '503', '4\n', '@desktop-only', '4'],
+  ['operation','return x ^ y;', 'return x | y;', 'missing-index', '7\n', '@mobile-only', '2'],
 ]) {
   test('first compiler ' + name + ' edit matches a full build without shipped objects', {tag}, async ({browser, request}, info) => {
     test.setTimeout(600000);
@@ -61,7 +61,7 @@ for (const [name, original, replacement, fault, output, tag] of [
         await expect(page.locator('#status')).toContainText('Complete');
         await page.locator('#project-kind').selectOption('tower:compiler');
         await page.locator('#auto-rebuild-compiler').uncheck();
-        await page.getByLabel('Build workers',{exact:true}).selectOption('4');
+        await page.getByLabel('Build workers',{exact:true}).selectOption(workers);
         await page.locator('details[data-path="compiler"] > summary').click();
         await page.locator('button[data-path="'+sourcePath+'"]').click();
         await replaceSource(page,original,replacement);
