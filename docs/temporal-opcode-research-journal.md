@@ -197207,6 +197207,18 @@ and the 64 by 32 magenta frame with SHA-256
 Linux GPU qualification is tracked under `4a2db809`; the active graphics
 timing worker `988e5e8d` also received the repair for its next focused run.
 
+The President replayed the original desktop and mobile ZIP tests on an RTX
+5080 using the Jenkins #272 site. Both profiles reached the 45-second busy
+timeout at line 351. The #271 and #272 source revisions differ only in this
+journal. On the same site, replacing only `playground/src/graphics.mjs` with
+the version from `971c23c24380d13442b4c73b37d87b5b7c9ec723` made both
+profiles pass with the expected 64 × 32 frame and the SHA-256 above.
+
+This paired replay supplies the GPU result for graphics investigation
+`4a2db809-b011-4af9-baa5-36ea0beb7fe1` and Jenkins repair
+`31ab2a5e-c981-481f-8ffa-68bcec44012b`. Reuse it for both assignments.
+Jenkins item 1146 tracks the complete build of the fix.
+
 ### Fixed f32 vector declarations and the Texel4 caller
 
 `library.fixed_vectors` owns `f32_2`, `f32_3` and `f32_4`. Each is an
