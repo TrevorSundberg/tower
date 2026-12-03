@@ -200544,8 +200544,21 @@ The native import replay checks the updated module hashes and only reuses
 a saved alternate frame when its submitted modules match. Physical results
 for the corrected Tower fixture are pending. Draw independently validated
 its full candidate `d6d6a4e3` for Vulkan 1.1 and 1.4 and reproduced 14
-historical frame digests with its host model. Its existing island job owns
-the physical comparison.
+historical frame digests with its host model. In receipt `f7ce5383`, Draw
+confirmed that selecting the attributed export with
+`--entry native_present_fragment` produced the same 17,560 bytes as
+selecting its `present` export (SHA-256
+`d6d6a4e3fa4b78dc210fb4ccaaab23a3283a157f128480c97adfd0be3247b146`).
+The manifest names the selected Tower export and the Vulkan entry is
+`main`. This resolves the earlier signature refusal for Draw's GPU entry.
+Draw assignment `be75bccd` owns the physical comparison.
+
+The rendering manager independently changed only the exported name in
+the SDK's pre-HUD `example/native_present.tower` and ran the SDK command
+with `--entry native_present_fragment`. Its 12,960-byte output matched
+`reference/present.spv` (`a2d67962`) byte for byte and passed Vulkan 1.1
+validation. The manifest changed only its `entry` field. Disassembly
+confirmed a Fragment entry named `main`.
 
 #### Native combined fragment qualification on host 11
 
