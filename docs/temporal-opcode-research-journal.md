@@ -196912,6 +196912,41 @@ Chromium 159 selected NVIDIA 595.99.02 on the same RTX 4070 Ti and
 submitted six vertices once. Both 8,192-byte captures matched the stock
 digest. An immutable alias of the imported function also reproduced it.
 
+### Fixed f32 vector declarations and the Texel4 caller
+
+`library.fixed_vectors` owns `f32_2`, `f32_3` and `f32_4`. Each is an
+ordinary Tower struct with the first two, three or four fields of
+`r, g, b, a`, each of type `f32`. The module is listed in
+`scaffolding/builtin_modules.txt` for packaging. This preserves the existing
+named-field construction and lane order in `library.graphics.array_image`.
+The shader backend can keep testing the identity of the bound parameter type.
+The renderer can migrate the old name using these declarations:
+
+```tower
+import tower;
+import library.fixed_vectors as fv;
+var Texel4: type = fv.f32_4;
+fn set_alpha(value: Texel4*, alpha: f32): void { value.a = alpha; }
+```
+
+On Linux x64, checked the module from base `b95c6910226` plus the new file
+(SHA-256 `9968e462dab14052b72cfecd2490e39a03c91b51cc5d4252214038b378c1b9da`).
+Added the file to a private copy of the verified bootstrap resources.
+The stock compiler SHA-256 was
+`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`.
+A second module imported the alias owner and the shared module separately,
+constructed `var pixel: fv.f32_4 = { r: 1.0, g: 2.0, b: 3.0, a: 4.0 };`
+and called `set_alpha(&pixel, 7.0);`. Both `--interpret --jobs 1` and
+`--interpret-fast --jobs 4` reported sizes 8, 12 and 16, then lane values
+1, 2, 3 and 7. Emitting Foundation and interpreting the resulting file
+reproduced all seven lines. Substituting a pointer to a separately declared
+four-field struct failed at the call with `Expected f32_4*, got Lookalike*`.
+
+These are declaration and CPU layout checks. Operator and swizzle semantics,
+their cross-target tests and the complete successor toolchain belong to
+compiler assignment `c58ce148-e682-4f5a-9f62-ff5013f5709d`. Rendering owns
+the consumer migration and shader interfaces, including their layout rules.
+
 ### Frozen external floating-point callers on the integrated d5621095 compiler
 
 Host 9 closed the three external-caller checks left open by receipt
