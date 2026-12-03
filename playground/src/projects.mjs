@@ -105,7 +105,8 @@ export async function migrateStockGpuShaders(project, exampleSources) {
 // with their own entry, stage bindings and library namespace.
 const priorGraphicsSources = new Map([
   ['example:gpu_vertex_color', ['0b02d4fec6020ef1dfe717e1da7e0150588a1a7de27274bb73b44c7b1f86a4ed',
-    'fff7bde9cd304531fedb64f6eb3ee617be9f93372c8b686983b4685862c709b1']],
+    'fff7bde9cd304531fedb64f6eb3ee617be9f93372c8b686983b4685862c709b1',
+    'ea94503e785346b14537c99d885a87cf410c29175b3314c9abb724b937b82cf0']],
 ]);
 export async function refreshStockSources(project, files, shaderPackage, builtins) {
   if (project.id === 'example:gpu_compute' && shaderPackage?.imports && !project.shaderPackage?.request &&
@@ -126,8 +127,11 @@ export async function refreshStockSources(project, files, shaderPackage, builtin
   if (prior && shaderPackage?.profile === 'webidl-stage-artifacts-v1' && globalThis.crypto?.subtle &&
       prior.includes(await sourceDigest(project.files)) && (!builtins || Object.entries(project.builtins).every(([name,text]) =>
         Object.hasOwn(builtins,name) && project.baseline?.[name] === text))) {
-    if (project.files.some(f => f.path === project.active))
-      project.active = files.find(f => f.path === project.active || f.path.endsWith('/' + project.active))?.path ?? files[0].path;
+    if (project.files.some(f => f.path === project.active)) {
+      const previous = project.active.split('/').pop();
+      const renamed = { 'flat_fragment.tower':'my_fragment_shader.tower', 'vertex.tower':'my_vertex_shader.tower' };
+      project.active = files.find(f => f.path === project.active || f.path.endsWith('/' + (renamed[previous] ?? previous)))?.path ?? files[0].path;
+    }
     if (builtins) { project.builtins = {...builtins}; project.baseline = {...builtins}; }
     project.files = files;
     project.shaderPackage = structuredClone(shaderPackage);

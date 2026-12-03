@@ -1,4 +1,5 @@
 import tower;
+import selected_provider as selected;
 import linked_stages;
 import examples.shader_package.color.offscreen_device;
 import library.graphics.vulkan.gpu_frame as vk;

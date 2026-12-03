@@ -125,7 +125,7 @@ test('deployment bundles remove stale backends, require complete packs and check
       gpu_indirect:['playground_indirect/main.tower','playground_indirect/draw.shader.json',
         ...['count','flat_vertex','flat_fragment','triangle','draw_color'].map(name => 'shader_indirect/shaders/' + name + '.tower')],
       gpu_vertex_color:['playground_vertex_color/webgpu.tower','playground_vertex_color/linked_stages.tower',
-        'shader_vertex_color/vertex.tower','shader_indirect/shaders/flat_fragment.tower'],
+        'playground_vertex_color/my_vertex_shader.tower','playground_vertex_color/my_fragment_shader.tower'],
     };
     const editable = catalog.find(project => project.id === 'example:editable_compute');
     assert.deepEqual(editable.shaderPackage,{profile:'webidl-live-indexed-compute-v1'});
@@ -172,7 +172,7 @@ test('deployment bundles remove stale backends, require complete packs and check
     assert.equal(await refreshStockSources(prior, bound.files, bound.shaderPackage), true);
     assert.deepEqual(prior.files, bound.files);
     assert.deepEqual(prior.shaderPackage, bound.shaderPackage);
-    assert.equal(prior.active, 'shader_indirect/shaders/flat_fragment.tower');
+    assert.equal(prior.active, 'playground_vertex_color/my_fragment_shader.tower');
     assert.ok(!ids.includes('tower:compiler'), 'the compiler project comes from its own recipe');
     t.diagnostic(`Verified ${ids.length} catalog examples`);
     const retired = ['temporal_receipt/index.html', 'byte_inspector/index.html',

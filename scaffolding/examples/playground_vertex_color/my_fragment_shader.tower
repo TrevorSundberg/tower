@@ -1,0 +1,7 @@
+import tower;
+import library.graphics.stage_artifact;
+
+[gpu_fragment(pixel)]
+export fn pixel(flat: u32*): u32 {
+    return *flat * 2365747 + 5942056;
+}
