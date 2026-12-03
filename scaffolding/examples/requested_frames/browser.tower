@@ -1,0 +1,62 @@
+import tower;
+import colors;
+import library.frame_clock;
+import library.graphics.browser.frame_pump;
+
+extern fn canvas_begin_commands(): bool;
+extern fn canvas_clear(r: f64, g: f64, b: f64): bool;
+extern fn canvas_submit(serial: u64): bool;
+extern fn canvas_count(count: u32): void;
+extern fn canvas_failed(): void;
+extern fn canvas_destroy(): void;
+
+var scene: ColorLoop = default;
+var pump: BrowserFramePump = default;
+var visible_submission: u64 = 0;
+var retired: bool = false;
+
+fn browser_paint(context: void*, frame: RequestedFrame*, color: u32): bool {
+    if !frame_submit(&scene.frames, frame.ticket) { return false; }
+    visible_submission = frame.ticket.serial;
+    if !canvas_begin_commands() || !canvas_clear(convert(f64, color >> 16) / 255.0, convert(f64, (color >> 8) & 255) / 255.0, convert(f64, color & 255) / 255.0)
+        || !canvas_submit(frame.ticket.serial) {
+        colors_rejected(frame.ticket.serial); return false;
+    }
+    return true;
+}
+export fn colors_stop(): void {
+    visible_submission = 0;
+    stop_frames(&scene.frames);
+    browser_sync_request(&pump);
+}
+export fn colors_start(): void {
+    if scene.frames.closed { return; }
+    colors_stop();
+    if !start_colors(&scene) { trap("frame request refused", 0); }
+    browser_sync_request(&pump);
+}
+fn retire_canvas(): void {
+    if scene.frames.closed && scene.frames.submitted == 0 && !retired {
+        retired = true; canvas_destroy();
+    }
+}
+export fn colors_close(): void {
+    close_frames(&scene.frames); browser_sync_request(&pump); retire_canvas();
+}
+export fn colors_error(): void {
+    if !scene.frames.closed { canvas_failed(); }
+    colors_close();
+}
+export fn colors_done(serial: u64): void {
+    if visible_submission == serial && scene.frames.submitted == serial && !scene.frames.closed { canvas_count(scene.count); }
+    browser_finish_frame(&pump, serial);
+    retire_canvas();
+}
+export fn colors_rejected(serial: u64): void {
+    colors_error(); colors_done(serial);
+}
+export fn colors_open(): void {
+    scene.paint = browser_paint;
+    pump = {owner: &scene.frames, context: bits(void*, &scene), callback: draw_color, ..default};
+    colors_start();
+}

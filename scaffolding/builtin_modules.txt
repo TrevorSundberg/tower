@@ -26,6 +26,8 @@ library/graph_components.tower
 library/graph_components_interface.tower
 library/graph_components_types.tower
 library/graphics/array_image.tower
+library/graphics/browser/frame_bindings.tower
+library/graphics/browser/frame_pump.tower
 library/graphics/color.tower
 library/graphics/plane_image.tower
 library/graphics/d3d12/descriptors.tower
@@ -44,6 +46,9 @@ library/graphics/combined_image.tower
 library/graphics/gpu.tower
 library/graphics/gpu_readback.tower
 library/graphics/graphics_shader_input.tower
+library/graphics/linux/frame_pump.tower
+library/graphics/linux/frame_window.tower
+library/graphics/linux/present_clock.tower
 library/graphics/metal/gpu_commands_arm64.tower
 library/graphics/metal/raw_commands.tower
 library/graphics/providers/catalog.tower

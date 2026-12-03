@@ -209077,3 +209077,77 @@ were 11.72/3.08/0.61/319868 and 11.58/3.12/0.66/321172 for the baseline,
 These single-CPU observations include browser launch and the ordinary
 backend oracles. They do not measure parallel scaling. Separate compiler,
 native hardware and Windows backend qualifications remain with their owners.
+
+#### Linux and browser provider verification
+
+The first checked API reached main at `10e74a39d148e932b24a33e43600a95334da487c`.
+The [shared color sequence](../scaffolding/examples/requested_frames/colors.tower)
+has SHA-256 `85f6f6ad12edcf1a19036391d6ee142f268aa1670ee799b184525aea041e81a0`.
+The same callback schedules twelve colors on X11 and WebGPU. The two
+providers pass nanoseconds to the common owner. A timer event carries an
+absolute deadline. An X Present or rAF event carries a display timestamp.
+Elapsed intervals use the monotonic samples taken at actual dispatch.
+`fixed_once` now counts the fractional remainder and any pending short
+delta it drops. The deterministic checks exercise both arrival orders,
+recursive dispatch with a ready ticket, zero timestamps, zero extent,
+world identity, retirement during edit, coalescing and ticket exhaustion.
+
+The Linux window accepts an application input mask and a thread-local
+input callback that borrows each XCB event until return. Explicit pacing
+uses a bounded amount of event processing before rechecking the deadline.
+The default uses X Present NotifyMSC. On the host's 1440×900 X.Org VNC-0
+display both modes passed 12 XGetImage pixel checks. The browser armed one
+real rAF per scheduled ticket, yielded after each callback and reserved the
+queue until onSubmittedWorkDone. Chromium 159.0.8154.6 selected the NVIDIA
+RTX 4070 Ti, Lovelace, device 0x2782, fallback false. ANGLE reported Vulkan
+1.4.329 and driver 595.99.2.0. Headless Chromium with hardware WebGPU
+completed frame 12 and produced RGB (204, 34, 51) in the composited PNG.
+Button events injected through DevTools stopped the counter at 3.
+It remained 3 after 300 ms, then reached 12 after Restart. This measures a
+browser-composited canvas on the GPU worker. Physical monitor scanout,
+battery energy and physical variable-refresh transitions were unmeasured.
+
+Host 12 used a Ryzen 5 5600X, Linux x86-64, LLVM 19 and bootstrap
+`fd5d62e608a20b2ac3dc9980312bbe87d21e8c597eabba2ab96b943b2fae298c`.
+With both timing locks held, CPU 2 and one compiler job, three interleaved
+runs of the frozen original four clock tests took 2.94/2.78/2.70 s wall
+before and 2.76/2.78/2.86 s after. User/system seconds were
+2.90/0.04, 2.73/0.04, 2.66/0.04 before and 2.71/0.05, 2.73/0.04,
+2.81/0.05 after. Peak RSS ranges were 81528–82064 and 82372–82644 KiB.
+These times include compilation. The request owner uses caller-provided
+fixed storage and allocates no per-request records in Tower.
+
+Three runs of the native wait fixture used a single joining worker as the
+eventfd producer. An indefinite paused wait consumed 45–50 μs of owner
+thread CPU across 100.13–100.15 ms wall. The active 60000/1001 Hz
+sequence used 0.92–1.29 ms of owner CPU across 634.02–634.09 ms wall.
+It had zero deadline phase error at every checked index. On-time-path
+wake errors ranged from 0.054 to 0.481 ms. An injected 60 ms stall missed
+two frames and woke 43.45–43.70 ms after the originally requested
+deadline. Resetting the origin at 120 Hz produced a first deadline of
+8,333,334 ns in all three runs. Process peak RSS was 1428–1436 KiB.
+The worker's foreign-thread pump call was refused before waiting and the
+owner joined it before reading its acknowledgement. No spin phase is used.
+
+The [build and checks](../scaffolding/examples/requested_frames/README.md)
+use the checked-in bootstrap and system X libraries. Eight clock tests,
+six Pong tests, the Windows x64 COFF build, both native modes, the joined
+wait and the browser completion and pixel checks passed. The linked example
+Wasm SHA-256 was `c559a6ffe9f3be3d9a3e2282be8822cc99fd92b6f3a8423c37132ee2b0abddc0`.
+On isolated copies, each of the four X libraries, Scrt1.o, libc and the
+selected native runtime independently rebuilt the executable once. Both
+Wasm object touches relinked once, and touching its selected runtime
+rebuilt only that object and the module. Each next make was clean.
+
+An initial native link exported a second main. Using the ordinary Tower
+entry resolved it. AddressSanitizer exposed a direct glibc free that
+bypassed allocation interposition on XCB events. The hosted Tower runtime
+uses the interposable free symbol. Both native entries passed with the
+corrected path under ASan/LSan, LLVM bounds-checking and TSan. The
+instrumented wait and linked pthread create/join calls are recorded in the
+maps and disassembly. TSan also had address-layout startup failures before
+successful runs. Bounds instrumentation covers LLVM-visible bounds.
+Source-level UBSan and sanitizer instrumentation inside X11, the browser
+and the GPU driver remain unavailable. Assignment evidence includes the
+failed logs. The corresponding source checks and hardware observations
+are independent of the pending Jenkins site revision.

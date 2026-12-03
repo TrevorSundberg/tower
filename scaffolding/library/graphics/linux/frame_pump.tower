@@ -1,0 +1,81 @@
+// Linux x86_64. All fields are owned by the event thread.
+import tower;
+import library.frame_clock;
+
+struct FrameTimespec { seconds: i64; nanoseconds: i64; }
+struct FramePollFd { fd: i32; events: i16; returned: i16; }
+extern fn clock_gettime(clock: i32, stamp: FrameTimespec*): i32;
+extern fn ppoll(descriptors: FramePollFd*, count: usize, timeout: FrameTimespec*, mask: void*): i32;
+extern fn __errno_location(): i32*;
+extern fn gettid(): i32;
+var FrameNanoseconds: u64 = 1000000000;
+var FrameMonotonic: i32 = 1;
+var FrameThreadCpu: i32 = 3;
+var FrameInterrupted: i32 = 4;
+var FrameReadable: i16 = 1;
+enum FrameWake: u32 { Failed, Input, Deadline, Interrupted }
+
+fn linux_frame_time(clock: i32, result: u64*): bool {
+    var stamp: FrameTimespec;
+    if clock_gettime(clock, &stamp) != 0 || stamp.seconds < 0 || stamp.nanoseconds < 0
+        || convert(u64, stamp.nanoseconds) >= FrameNanoseconds { return false; }
+    var seconds = convert(u64, stamp.seconds); var ns = convert(u64, stamp.nanoseconds);
+    if seconds > (LastClockTick - ns) / FrameNanoseconds { return false; }
+    result[0] = seconds * FrameNanoseconds + ns;
+    return true;
+}
+
+struct LinuxFramePump { thread: i32; origin: u64; cadence: FrameCadence; index: u64; }
+fn linux_frame_open(pump: LinuxFramePump*, numerator: u32, denominator: u32): bool {
+    var cadence: FrameCadence; var origin: u64;
+    if !frame_cadence(FrameNanoseconds, numerator, denominator, &cadence)
+        || !linux_frame_time(FrameMonotonic, &origin) { return false; }
+    pump[0] = {thread: gettid(), origin: origin, cadence: cadence, index: 1};
+    return true;
+}
+
+// Change rate or resume at a new phase origin on the owning thread.
+fn linux_frame_rate(pump: LinuxFramePump*, numerator: u32, denominator: u32): bool {
+    return pump.thread == gettid() && linux_frame_open(pump, numerator, denominator);
+}
+
+struct FrameWakeTime { now: u64; deadline: u64; late: u64; missed: u64; }
+
+// A display provider passes timed=false and supplies its timestamp with its
+// input event. An idle owner uses the same indefinite fd wait. On EINTR the
+// caller can service a signal and recompute from the original absolute phase.
+fn linux_frame_wait(pump: LinuxFramePump*, fd: i32, timed: bool, buffered_input: bool, wake: FrameWakeTime*): FrameWake {
+    if pump.thread != gettid() || fd < 0 { return FrameWake.Failed; }
+    var descriptor: FramePollFd = {fd: fd, events: FrameReadable, ..default};
+    var span: FrameTimespec; var timeout: FrameTimespec* = null;
+    var target: u64 = 0; var now: u64 = 0;
+    if timed {
+        if !frame_deadline(pump.cadence, pump.index, &target) || target > LastClockTick - pump.origin
+            || !linux_frame_time(FrameMonotonic, &now) { return FrameWake.Failed; }
+        target += pump.origin;
+        var left: u64 = 0;
+        if now < target { left = target - now; }
+        span = {seconds: convert(i64, left / FrameNanoseconds), nanoseconds: convert(i64, left % FrameNanoseconds)};
+        timeout = &span;
+    }
+    var status = 0;
+    if !timed || now < target {
+        if buffered_input { return FrameWake.Input; }
+        status = ppoll(&descriptor, 1, timeout, null);
+    }
+    if status < 0 {
+        if __errno_location()[0] == FrameInterrupted { return FrameWake.Interrupted; }
+        return FrameWake.Failed;
+    }
+    if status > 0 {
+        if (descriptor.returned & FrameReadable) != 0 { return FrameWake.Input; }
+        return FrameWake.Failed;
+    }
+    if !timed || !linux_frame_time(FrameMonotonic, &now) || now < target { return FrameWake.Failed; }
+    var due: u64; var offset: u64;
+    if !frame_due(pump.cadence, now - pump.origin, &due) || due == LastClockTick
+        || !frame_deadline(pump.cadence, due, &offset) { return FrameWake.Failed; }
+    wake[0] = {now: now, deadline: pump.origin + offset, late: now - target, missed: due - pump.index};
+    pump.index = due + 1;
+    return FrameWake.Deadline;
+}

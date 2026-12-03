@@ -1,0 +1,130 @@
+import tower;
+import library.frame_clock;
+import library.graphics.linux.frame_pump;
+import library.graphics.linux.present_clock;
+
+struct FrameXDisplay {}
+extern fn XOpenDisplay(name: u8*): FrameXDisplay*;
+extern fn XCloseDisplay(display: FrameXDisplay*): i32;
+extern fn XDefaultRootWindow(display: FrameXDisplay*): usize;
+extern fn XCreateSimpleWindow(display: FrameXDisplay*, parent: usize, x: i32, y: i32, width: u32, height: u32,
+    border: u32, border_color: usize, background: usize): usize;
+extern fn XStoreName(display: FrameXDisplay*, window: usize, name: u8*): i32;
+extern fn XSelectInput(display: FrameXDisplay*, window: usize, mask: i64): i32;
+extern fn XInternAtom(display: FrameXDisplay*, name: u8*, existing: i32): usize;
+extern fn XSetWMProtocols(display: FrameXDisplay*, window: usize, atoms: usize*, count: i32): i32;
+extern fn XMapWindow(display: FrameXDisplay*, window: usize): i32;
+extern fn XGetXCBConnection(display: FrameXDisplay*): FrameConnection*;
+extern fn XSetEventQueueOwner(display: FrameXDisplay*, owner: i32): void;
+extern fn XQueryExtension(display: FrameXDisplay*, name: u8*, opcode: i32*, ev: i32*, error: i32*): i32;
+extern fn XFlush(display: FrameXDisplay*): i32;
+extern fn xcb_get_file_descriptor(conn: FrameConnection*): i32;
+extern fn xcb_connection_has_error(conn: FrameConnection*): i32;
+extern fn xcb_poll_for_event(conn: FrameConnection*): u8*;
+extern fn puts(message: u8*): i32;
+
+var FrameMapNotify: u8 = 19; var FrameUnmapNotify: u8 = 18;
+var FrameKeyPress: u8 = 2; var FrameButtonPress: u8 = 4;
+var FrameDestroyNotify: u8 = 17;
+var FrameConfigureNotify: u8 = 22;
+var FrameClientMessage: u8 = 33;
+var FrameAtomFormat: u8 = 32;
+struct ResizeEvent {
+    kind: u8; pad: u8; sequence: u16; event: u32; window: u32; above: u32;
+    x: i16; y: i16; width: u16; height: u16;
+}
+struct ClientEvent { kind: u8; format: u8; sequence: u16; window: u32; atom: u32; data: u32[5]; }
+var FrameStructureNotifyMask: i64 = 131072;
+var FrameXcbQueue: i32 = 1;
+struct XFrameWindow {
+    frames: FrameRequests*; context: void*; frame: function(void, void*, RequestedFrame*);
+    input: function(void, XFrameWindow*, u8, u8*); input_mask: i64;
+    wake: function(void, FrameWakeTime*); shutdown: function(void, XFrameWindow*);
+    display: FrameXDisplay*; window: usize; width: u32; height: u32; thread: i32;
+}
+
+// input borrows an XCB event until return. Service worker and device
+// completions on this thread. The window owns its X connection for this run.
+fn run_x_frames(x: XFrameWindow*, name: u8*, display_paced: bool, numerator: u32, denominator: u32): bool {
+    if x.display != null || x.frames == null || x.frame == null || x.frames.closed || x.width == 0 || x.height == 0 { return false; }
+    x.thread = gettid(); x.display = XOpenDisplay(null);
+    if x.display == null { puts("XOpenDisplay failed"); return false; }
+    defer { XCloseDisplay(x.display); x.display = null; x.window = 0; }
+    var conn = XGetXCBConnection(x.display);
+    if conn == null { return false; }
+    XSetEventQueueOwner(x.display, FrameXcbQueue);
+    x.window = XCreateSimpleWindow(x.display, XDefaultRootWindow(x.display), 0, 0, x.width, x.height, 0, 0, 0);
+    if x.window == 0 { return false; }
+    defer { close_frames(x.frames); if x.shutdown != null { x.shutdown(x); } }
+    XStoreName(x.display, x.window, name);
+    XSelectInput(x.display, x.window, FrameStructureNotifyMask | x.input_mask);
+    var clock: PresentClock = default;
+    if display_paced {
+        var opcode: i32; var ev: i32; var error: i32;
+        if XQueryExtension(x.display, "Present", &opcode, &ev, &error) == 0
+            || !present_clock_open(conn, convert(u32, x.window), convert(u8, opcode), &clock) {
+            puts("X Present CompleteNotify unavailable"); return false;
+        }
+    }
+    var protocols = XInternAtom(x.display, "WM_PROTOCOLS", 0);
+    var delete_window = XInternAtom(x.display, "WM_DELETE_WINDOW", 0);
+    if protocols == 0 || delete_window == 0 || XSetWMProtocols(x.display, x.window, &delete_window, 1) == 0 { return false; }
+    XMapWindow(x.display, x.window); XFlush(x.display);
+
+    var pump: LinuxFramePump;
+    if !linux_frame_open(&pump, numerator, denominator) { return false; }
+    var armed: u64 = 0; var mapped = false;
+    while !x.frames.closed {
+        // Drain queued XCB events before sleeping on the connection fd.
+        var raw = xcb_poll_for_event(conn);
+        if raw != null {
+            defer free(bits(void*, raw));
+            var kind = raw[0] & 127;
+            if kind == 0 { puts("X protocol error"); return false; }
+            if kind == FrameDestroyNotify { close_frames(x.frames); continue; }
+            if kind == FrameClientMessage {
+                var message = bits(ClientEvent*, raw);
+                if message.format == FrameAtomFormat && message.window == convert(u32, x.window)
+                    && message.atom == convert(u32, protocols) && message.data[0] == convert(u32, delete_window) {
+                    close_frames(x.frames); continue;
+                }
+            }
+            if kind == FrameConfigureNotify {
+                var extent = bits(ResizeEvent*, raw);
+                x.width = convert(u32, extent.width); x.height = convert(u32, extent.height);
+            }
+            if kind == FrameUnmapNotify { mapped = false; stop_frames(x.frames); }
+            if kind == FrameMapNotify {
+                mapped = true;
+                if !linux_frame_rate(&pump, numerator, denominator) { return false; }
+            }
+            if x.input != null { x.input(x, kind, raw); }
+            if x.frames.closed { continue; }
+            if display_paced && mapped { present_clock_display(&clock, raw, x.frames, x.width, x.height); }
+        }
+        if xcb_connection_has_error(conn) != 0 { return false; }
+        var painted = mapped && x.frames.ready && x.frames.submitted == 0;
+        if painted {
+            var now: u64;
+            if !linux_frame_time(FrameMonotonic, &now)
+                || !dispatch_frame(x.frames, now, x.context, x.frame) { return false; }
+            if x.frames.closed { continue; }
+        }
+        var pending: u64 = 0;
+        if mapped && !x.frames.ready { pending = x.frames.pending; }
+        if display_paced && pending != 0 && pending != armed {
+            var ticket: FrameTicket = {owner: x.frames, serial: pending};
+            if !present_clock_arm(&clock, ticket) { return false; }
+            armed = pending;
+        }
+        var wake: FrameWakeTime;
+        var result = linux_frame_wait(&pump, xcb_get_file_descriptor(conn), !display_paced && pending != 0, raw != null || painted, &wake);
+        if result == FrameWake.Failed { return false; }
+        if result == FrameWake.Deadline {
+            var ticket: FrameTicket = {owner: x.frames, serial: pending};
+            if !frame_timer_event(x.frames, ticket, wake.deadline, x.width, x.height) { return false; }
+            if x.wake != null { x.wake(&wake); }
+        }
+    }
+    return true;
+}

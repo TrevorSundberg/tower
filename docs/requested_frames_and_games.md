@@ -6,7 +6,7 @@ Tower baseline `83438234` has a WebGPU presenter that requests recurring callbac
 
 | Work | Owner or dependency | Observable result |
 | --- | --- | --- |
-| Frame requests, clock, fixed updates, browser and Linux providers | Rendering `bfefb909-f66e-4107-8504-9cc165df0ecb` | The same Tower looping example runs with an explicit request each frame, stops, and restarts cleanly. |
+| Frame requests, clock, fixed updates, browser and Linux providers | Rendering `bfefb909-f66e-4107-8504-9cc165df0ecb` | The [twelve-frame color loop](../scaffolding/examples/requested_frames/README.md) runs on X11 Present, a fractional Linux timer and browser rAF with one WebGPU submission in flight. Its fake clock checks both orders of display and completion. |
 | Native Win32 timing, window and input | Windows `7e756b7c` and `f53b4c10` | Direct Win32 callbacks and the rational QPC schedule passed on the Intel station. The monitor-rate run used the 30 Hz fallback. [Measurements and replay](temporal-opcode-research-journal.md#win64-exact-rational-deadline-qualification). |
 | Win32 Pong input | Windows `e978ba9b-fe2c-4869-bd95-5b60c5629f0d` | The Win32 pump delivered synthetic window messages to the shared Pong session. All 12 snapshots matched the independent simulation, including resize, focus release and reopen. [Commands and results](../scaffolding/examples/pong/WIN32.md) |
 | Linux Pong input | Rendering `77112fc6-f86b-45a8-a68d-d3b9f33e2ada` | Feed focused keyboard and pointer events from the native Tower frame pump into the same Pong session. Compare each fixed tick with a recorded input replay, including pointer movement across a zero-step frame and focus loss before the next tick. |

@@ -1,0 +1,73 @@
+import tower;
+import library.frame_clock;
+import library.graphics.linux.frame_pump;
+
+extern fn eventfd(initial: u32, flags: i32): i32;
+extern fn write(fd: i32, buf: u64*, length: usize): i64;
+extern fn read(fd: i32, buf: u64*, length: usize): i64;
+extern fn close(fd: i32): i32;
+extern fn nanosleep(delay: FrameTimespec*, rest: FrameTimespec*): i32;
+extern fn pthread_create(thread: usize*, attr: void*, callback: function(void*, void*), context: void*): i32;
+extern fn pthread_join(thread: usize, result: void**): i32;
+extern fn printf(fmt: u8*, a: u64, b: u64, c: u64, d: u64): i32;
+extern fn exit(code: i32): void;
+
+struct ResumeSignal { pump: LinuxFramePump*; fd: i32; refused: bool; ok: bool; }
+// The owner freezes the pump settings until join. Only the worker writes
+// refused and ok. The eventfd is a wakeup, pthread_join publishes the fields.
+fn resume_worker(context: void*): void* {
+    var signal = bits(ResumeSignal*, context);
+    var wake: FrameWakeTime;
+    signal.refused = linux_frame_wait(signal.pump, signal.fd, false, false, &wake) == FrameWake.Failed;
+    var delay: FrameTimespec = {seconds: 0, nanoseconds: 100000000};
+    var slept = nanosleep(&delay, null) == 0;
+    var one: u64 = 1;
+    signal.ok = write(signal.fd, &one, sizeof(u64)) == convert(i64, sizeof(u64)) && slept;
+    return null;
+}
+
+fn check_wait(): bool {
+    var fd = eventfd(0, 0);
+    if fd < 0 { return false; }
+    defer close(fd);
+    var pump: LinuxFramePump;
+    if !linux_frame_open(&pump, 60, 1) { return false; }
+    var signal: ResumeSignal = {pump: &pump, fd: fd, ..default};
+    var thread: usize; var wall: u64; var cpu: u64; var end: u64; var consumed: u64;
+    if !linux_frame_time(FrameMonotonic, &wall) || !linux_frame_time(FrameThreadCpu, &cpu)
+        || pthread_create(&thread, null, resume_worker, bits(void*, &signal)) != 0 { return false; }
+    var wake: FrameWakeTime;
+    var kind = linux_frame_wait(&pump, fd, false, false, &wake);
+    while kind == FrameWake.Interrupted { kind = linux_frame_wait(&pump, fd, false, false, &wake); }
+    if pthread_join(thread, null) != 0 { trap("joining frame wake worker", 0); }
+    if !linux_frame_time(FrameMonotonic, &end) || !linux_frame_time(FrameThreadCpu, &consumed)
+        || kind != FrameWake.Input || !signal.ok || !signal.refused || pump.index != 1 { return false; }
+    printf("paused_wall_ns=%lu owner_cpu_ns=%lu next_index=%lu joined=%lu\n", end - wall, consumed - cpu, pump.index, 1);
+    var one: u64;
+    if read(fd, &one, sizeof(u64)) != convert(i64, sizeof(u64)) || one != 1 { return false; }
+    if !linux_frame_rate(&pump, 60000, 1001) { return false; }
+    var maximum: u64 = 0; var total_missed: u64 = 0;
+    wall = pump.origin;
+    if !linux_frame_time(FrameThreadCpu, &cpu) { return false; }
+    for (var i: u32 = 0; i < 36; i++) {
+        if i == 6 {
+            var work: FrameTimespec = {seconds: 0, nanoseconds: 60000000};
+            if nanosleep(&work, null) != 0 { return false; }
+        }
+        kind = linux_frame_wait(&pump, fd, true, false, &wake);
+        while kind == FrameWake.Interrupted { kind = linux_frame_wait(&pump, fd, true, false, &wake); }
+        if kind != FrameWake.Deadline { return false; }
+        var reference = ((pump.index - 1) * 1001000000000 + 59999) / 60000;
+        if wake.deadline - wall != reference || wake.now < wake.deadline || (i == 6 && wake.missed < 2) { return false; }
+        total_missed += wake.missed;
+        if wake.late > maximum { maximum = wake.late; }
+        printf("index=%lu wake_error_ns=%lu drift_ns=%lu missed=%lu\n", pump.index - 1, wake.late, wake.deadline - wall - reference, wake.missed);
+    }
+    if !linux_frame_time(FrameThreadCpu, &consumed) { return false; }
+    printf("active_wall_ns=%lu owner_cpu_ns=%lu max_wake_error_ns=%lu total_missed=%lu\n", wake.now - wall, consumed - cpu, maximum, total_missed);
+    if !linux_frame_rate(&pump, 120, 1) || linux_frame_wait(&pump, fd, true, false, &wake) != FrameWake.Deadline { return false; }
+    var expected_offset = ((pump.index - 1) * FrameNanoseconds + 119) / 120;
+    printf("new_rate_hz=%lu index=%lu scheduled_offset_ns=%lu actual_offset_ns=%lu\n", 120, pump.index - 1, wake.deadline - pump.origin, wake.now - pump.origin);
+    return wake.deadline - pump.origin == expected_offset;
+}
+if !check_wait() { print("Linux frame pump check failed"); exit(1); }

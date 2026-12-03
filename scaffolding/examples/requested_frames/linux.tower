@@ -1,0 +1,62 @@
+import tower;
+import colors;
+import library.frame_clock;
+import library.graphics.linux.frame_pump;
+import library.graphics.linux.frame_window;
+
+struct FrameImage {}
+extern fn XSetWindowBackground(display: FrameXDisplay*, window: usize, color: usize): i32;
+extern fn XClearWindow(display: FrameXDisplay*, window: usize): i32;
+extern fn XGetImage(display: FrameXDisplay*, window: usize, x: i32, y: i32, w: u32, h: u32, planes: usize, fmt: i32): FrameImage*;
+extern fn XGetPixel(image: FrameImage*, x: i32, y: i32): usize;
+extern fn XDestroyImage(image: FrameImage*): i32;
+extern fn printf(fmt: u8*, a: u64, b: u64, c: u64, d: u64): i32;
+var FrameZPixmap: i32 = 2;
+var FrameExampleInputMask: i64 = 5; // ButtonPress | KeyPress
+struct WindowPaint { host: XFrameWindow; colors: ColorLoop; verify: bool; }
+
+fn paint_window(context: void*, frame: RequestedFrame*, color: u32): bool {
+    var state = bits(WindowPaint*, context); var x = &state.host;
+    if gettid() != x.thread { return false; }
+    XSetWindowBackground(x.display, x.window, convert(usize, color));
+    XClearWindow(x.display, x.window);
+    XFlush(x.display);
+    if state.verify {
+        var image = XGetImage(x.display, x.window, 0, 0, 1, 1, bits(usize, LastClockTick), FrameZPixmap);
+        if image == null { return false; }
+        defer XDestroyImage(image);
+        if XGetPixel(image, 0, 0) != convert(usize, color) { return false; }
+        if state.colors.count == ColorFrameCount { close_frames(x.frames); }
+        printf("frame=%lu now_ns=%lu elapsed_ns=%lu display_ns=%lu\n", frame.ticket.serial, frame.now, frame.elapsed, frame.display);
+    }
+    return true;
+}
+
+fn window_event(x: XFrameWindow*, kind: u8, raw: u8*): void {
+    var colors = bits(ColorLoop*, x.context);
+    if kind == FrameKeyPress { close_frames(x.frames); }
+    if kind == FrameMapNotify || kind == FrameButtonPress {
+        stop_frames(x.frames);
+        if !start_colors(colors) { colors.failed = true; close_frames(x.frames); }
+    }
+}
+
+fn report_wake(wake: FrameWakeTime*): void {
+    printf("deadline_ns=%lu wake_ns=%lu wake_error_ns=%lu missed=%lu\n", wake.deadline, wake.now, wake.late, wake.missed);
+}
+
+fn window_run(display_paced: bool, verify: bool): bool {
+    var state: WindowPaint = {verify: verify, ..default};
+    state.colors = {host: bits(void*, &state), paint: paint_window, ..default};
+    state.host = {frames: &state.colors.frames, context: bits(void*, &state.colors), frame: draw_color,
+        width: 320, height: 160, input: window_event, input_mask: FrameExampleInputMask, ..default};
+    if verify { state.host.wake = report_wake; }
+    return run_x_frames(&state.host, "Tower requested frames - click to restart, key to close", display_paced, 60000, 1001)
+        && !state.colors.failed;
+}
+
+extern fn getenv(name: u8*): u8*;
+extern fn exit(code: i32): void;
+if !window_run(getenv("FRAME_EXPLICIT_RATE") == null, getenv("FRAME_CHECK") != null) {
+    puts("requested-frame X11 run failed"); exit(1);
+}

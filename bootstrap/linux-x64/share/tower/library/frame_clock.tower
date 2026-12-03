@@ -89,7 +89,11 @@ fn fixed_once(timer: FixedUpdate*, batch: FixedBatch*): bool {
     var end: u64;
     if timer.maximum_steps == 0 || timer.index == LastClockTick
         || !frame_deadline(timer.cadence, timer.index + 1, &end) { return false; }
-    batch[0] = {steps: 1, last_step: timer.index + 1, discarded_ticks: timer.pending, ..default};
+    var previous: u64;
+    if !frame_deadline(timer.cadence, timer.index, &previous) || timer.elapsed < previous { return false; }
+    var remainder = timer.elapsed - previous;
+    if timer.pending > LastClockTick - remainder { return false; }
+    batch[0] = {steps: 1, last_step: timer.index + 1, discarded_ticks: timer.pending + remainder, ..default};
     timer.index++;
     timer.elapsed = end; timer.pending = 0; timer.interpolation = 0.0;
     return true;
@@ -128,12 +132,12 @@ fn fixed_catch_up(timer: FixedUpdate*, delta: u64, batch: FixedBatch*): bool {
 // displays and completions. Drain external callbacks before releasing storage.
 struct FrameRequests {
     serial: u64; pending: u64; ready: bool; may_submit: bool; active: u64; submitted: u64;
-    closed: bool; sampled: bool; previous: u64; display: u64;
+    closed: bool; sampled: bool; previous: u64; has_display: bool; timestamp: u64;
 }
 struct FrameTicket { owner: FrameRequests*; serial: u64; }
 struct RequestedFrame {
     ticket: FrameTicket;
-    now: u64; elapsed: u64; display: u64;
+    now: u64; elapsed: u64; has_display: bool; display: u64; deadline: u64;
 }
 enum FrameRequestResult: u32 { Refused, Coalesced, Scheduled }
 
@@ -166,21 +170,35 @@ fn close_frames(owner: FrameRequests*): void {
     owner.closed = true;
 }
 
-fn frame_display(owner: FrameRequests*, ticket: FrameTicket, timestamp: u64,
-    width: u32, height: u32): bool {
+fn qualify_frame(owner: FrameRequests*, ticket: FrameTicket, timestamp: u64,
+    width: u32, height: u32, has_display: bool): bool {
     if owner != ticket.owner || ticket.serial == 0 || ticket.serial != owner.pending || owner.ready { return false; }
     if width == 0 || height == 0 { stop_frames(owner); return false; }
-    owner.display = timestamp; owner.ready = true;
+    owner.has_display = has_display; owner.timestamp = timestamp; owner.ready = true;
+    return true;
+}
+
+fn frame_display(owner: FrameRequests*, ticket: FrameTicket, timestamp: u64, width: u32, height: u32): bool {
+    return qualify_frame(owner, ticket, timestamp, width, height, true);
+}
+
+fn frame_timer_event(owner: FrameRequests*, ticket: FrameTicket, deadline: u64, width: u32, height: u32): bool {
+    return qualify_frame(owner, ticket, deadline, width, height, false);
+}
+
+fn frame_duration(begin: u64, end: u64, result: u64*): bool {
+    if end < begin { return false; }
+    result[0] = end - begin;
     return true;
 }
 
 fn dispatch_frame(owner: FrameRequests*, now: u64, context: void*,
     callback: function(void, void*, RequestedFrame*)): bool {
     if !owner.ready || owner.active != 0 || owner.submitted != 0 || callback == null { return false; }
-    if owner.sampled && now < owner.previous { return false; }
     var frame: RequestedFrame = {ticket: {owner: owner, serial: owner.pending},
-        now: now, display: owner.display, ..default};
-    if owner.sampled { frame.elapsed = now - owner.previous; }
+        now: now, has_display: owner.has_display, ..default};
+    if owner.has_display { frame.display = owner.timestamp; } else { frame.deadline = owner.timestamp; }
+    if owner.sampled && !frame_duration(owner.previous, now, &frame.elapsed) { return false; }
     owner.previous = now; owner.sampled = true; owner.active = owner.pending;
     cancel_frame(owner);
     owner.may_submit = true;

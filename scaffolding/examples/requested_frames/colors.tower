@@ -1,0 +1,27 @@
+import tower;
+import library.frame_clock;
+
+// One instance belongs to each window or Wasm instance. Both adapters run
+// this callback. The sequence stops by omitting the next request.
+struct ColorLoop {
+    frames: FrameRequests; count: u32; failed: bool;
+    host: void*; paint: function(bool, void*, RequestedFrame*, u32);
+}
+var ColorFrameCount: u32 = 12;
+fn start_colors(colors: ColorLoop*): bool {
+    var ticket: FrameTicket;
+    colors.count = 0;
+    return request_frame(&colors.frames, &ticket) != FrameRequestResult.Refused;
+}
+fn draw_color(context: void*, frame: RequestedFrame*): void {
+    var colors = bits(ColorLoop*, context);
+    colors.count++;
+    var color = (colors.count * 17 << 16) | (34 << 8) | 51;
+    if !colors.paint(colors.host, frame, color) {
+        colors.failed = true; close_frames(&colors.frames); return;
+    }
+    if colors.count < ColorFrameCount {
+        var next: FrameTicket;
+        if request_frame(&colors.frames, &next) != FrameRequestResult.Scheduled { colors.failed = true; }
+    }
+}

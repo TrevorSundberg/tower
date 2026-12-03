@@ -1,0 +1,11 @@
+import tower;
+import bindings;
+import library.graphics.browser.frame_bindings;
+
+fn element(variable: u8*, id: u8*): void {
+    emit("const "); emit(variable); emit(" = document.getElementById('"); emit(id); emit("');\n");
+}
+element("canvas", "canvas"); element("startButton", "start"); element("stopButton", "stop"); element("count", "count");
+emit("const lifetime = new AbortController();\n");
+method_line("", "window", "addEventListener", "'pagehide', lifetime.abort.bind(lifetime), {once:true}");
+emit("await openFrames(canvas, startButton, stopButton, count, './requested.wasm', lifetime.signal);\n");

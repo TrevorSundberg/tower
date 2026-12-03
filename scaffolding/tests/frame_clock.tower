@@ -115,3 +115,47 @@ test() {
     other.serial = LastClockTick;
     assert(request_frame(&other, &second) == FrameRequestResult.Refused);
 }
+
+test() {
+    var timer: FixedUpdate; var batch: FixedBatch;
+    assert(fixed_begin({ticks: 10, frames: 1}, 4, 50, 3, &timer));
+    assert(fixed_catch_up(&timer, 15, &batch) && batch.interpolation == 0.5);
+    assert(fixed_catch_up(&timer, 2, &batch) && timer.pending == 2);
+    assert(fixed_once(&timer, &batch) && batch.steps == 1 && batch.discarded_ticks == 7);
+    var delta: u64 = 123;
+    assert(!frame_duration(4, 3, &delta) && delta == 123);
+}
+
+fn nested_frame(context: void*, frame: RequestedFrame*): void {
+    var owner = frame.ticket.owner; var next: FrameTicket;
+    assert(!frame.has_display && frame.deadline == 4 && frame.display == 0);
+    assert(request_frame(owner, &next) == FrameRequestResult.Scheduled);
+    assert(frame_display(owner, next, 0, 1, 1));
+    assert(!dispatch_frame(owner, frame.now, context, nested_frame));
+    assert(frame_submit(owner, frame.ticket) && frame_completed(owner, frame.ticket));
+    assert(!frame_submit(owner, frame.ticket));
+    stop_frames(owner);
+}
+test() {
+    var owner: FrameRequests = default; var ticket: FrameTicket;
+    assert(request_frame(&owner, &ticket) == FrameRequestResult.Scheduled);
+    assert(frame_timer_event(&owner, ticket, 4, 1, 1));
+    assert(dispatch_frame(&owner, 5, null, nested_frame));
+    assert(owner.pending == 0 && !owner.ready && !owner.sampled);
+}
+
+test() {
+    var owner: FrameRequests = default; var t: FrameTicket; var trial: ClockTrial = default;
+    var context = bits(void*, &trial);
+    assert(request_frame(&owner, &t) == FrameRequestResult.Scheduled);
+    assert(frame_display(&owner, t, 0, 10, 10) && dispatch_frame(&owner, 0, context, fake_render));
+    assert(frame_completed(&owner, t) && !dispatch_frame(&owner, 1, context, fake_render));
+    assert(frame_display(&owner, trial.next, 8, 10, 10) && dispatch_frame(&owner, 9, context, fake_render));
+    assert(trial.calls == 2 && trial.last.elapsed == 9);
+    assert(frame_display(&owner, trial.next, 10, 10, 10));
+    stop_frames(&owner);
+    assert(request_frame(&owner, &t) == FrameRequestResult.Scheduled);
+    assert(frame_completed(&owner, trial.last.ticket) && !dispatch_frame(&owner, 12, context, fake_render));
+    assert(frame_display(&owner, t, 13, 10, 10) && dispatch_frame(&owner, 14, context, fake_render));
+    assert(trial.calls == 3 && trial.last.elapsed == 0);
+}
