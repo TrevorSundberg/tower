@@ -200935,6 +200935,93 @@ assigns each descriptor number from its array index plus one. Both give binding
 Rendering assignment `9906022f-b92d-4fee-968a-d6b373163945` will edit only
 the asset binding from 3 to 6, compare the emitted and bound descriptor numbers,
 and check the original 3,884-byte CPU result on both targets.
+
+#### Indexed-frame binding 6 on the RTX 4060 Ti
+
+Rendering assignment `9906022f-b92d-4fee-968a-d6b373163945` started at
+`75d0a76a0a1967cfd7872aa0d03daf1cf718f49e` in a linked worktree because
+the assigned main checkout held unpublished work. Stock application source
+`14f51bf3768ffe9339a15a0cad64d67412b8d7a6` and its archived qualification
+at `c5ce7c2db143a5f88abd98a42dcd1c51ba1fbb63` supplied the reference.
+All 91 archive entries verified. The input SHA-256 is
+`9359c3cc31b625f97a181395a51e978895e7a52b9dd99cf2d21b9314c320b9be`.
+
+Changing only the asset binding in `words.tower` from 3 to 6 produced the
+expected read-only vec4 resource at group 1 binding 6 in WGSL, SPIR-V
+reflection and both manifests. The imported module in each application
+matched the emitted shader. At the Vulkan loader boundary GDB observed the
+old application's second layout at bindings 2 and 3 and its 96-byte write
+at 3. The debugger terminated the process on entry to pipeline creation.
+The browser receiver observed 6 and rejected it against its expectation of 3
+before queue submit. The emitter and the browser application carried the edit.
+
+In `fcd1af01` the Vulkan application uses the same word and asset layout
+values as the shader and WebGPU application. The regression independently
+expects 3 for stock and 6 for the edited asset. It checks the full group
+entries and compares with the CPU oracle. Instrumentation also exposed an
+uninitialized local module handle. The helper reads that slot before creating
+a shader. The bounds build returned 1 after updating descriptors. At
+`4a97241e7e6f9da90965cbebd58ef6cfe422a5d5` the caller initializes the slot
+and diagnoses local rejection. The bounds build then completed the dispatch.
+
+Reproduce with `bash playground/scripts/build_linux_x64.sh NEW_COMPILER`
+and `TC=NEW_COMPILER/towerc bash scaffolding/examples/shader_compute/indexed_frame/check.sh NEW_OUTPUT`
+using absolute paths and the SDK environment from the example README.
+Host 11 used Linux x86-64, LLVM 19.1.7, the repository bootstrap and
+development compiler SHA-256 `fd60eca2378486c4a291bce0146ccd0adb8fcd091d9ccdc54f799e18a048008d`.
+Vulkan selected physical device 0, NVIDIA GeForce RTX 4060 Ti
+(`10de:2805`), driver 620.73.04, queue family/index 0/0. Dawn 0.6.2
+selected the same nonfallback Lovelace device on its Vulkan backend.
+
+| Actual binding | Native buffer offset + size | WebGPU buffer offset + size |
+| --- | --- | --- |
+| Frame | Push bytes 0 + 128 | Group 0 binding 30, 0 + 128 |
+| Control 0:1 | 0 + 12 | 0 + 12 |
+| Commands 1:2 | 32 + 3624 | 256 + 3624 |
+| Read-only assets 1:6 | 3680 + 96 | 0 + 96 |
+
+The native fence signaled with coherent host visibility and zero validation
+warnings/errors. The caller ended the WebGPU pass, submitted and waited for
+the queue before mapping. Both results matched the archived stock hardware
+bytes and the CPU SHA-256 `f9318930e2c67cfbe56a181f338e3d2a2d94c43beb065cf15632ae3905f4e84c`
+across all 3,884 bytes, including frame input, guards, padding and assets.
+The rebound SPIR-V and WGSL hashes are `cfa3578a90117199ca2705e1f79d577c15f23a9d0367f8691cb52f2339d6f354`
+and `35d21389a99d102d8c2d7abe82ab10fbfb7196255cd1e1447f8411fe19ae247d`.
+At binding 2 both application compiles rejected overlapping compute resource
+bindings. The saved Wasm and its depfile and the native object, ELF and
+object depfile matched their working hashes. Both installed paths replayed
+the binding-6 result. Restoring 3 reproduced the stock modules, manifests
+and Wasm. The existing component edit, read-only-store refusal, pass
+cancellation, six receiver tests and the scoped owned-path audit passed.
+
+On the Xeon E5-2676 v3, one executor held both host timing locks, used CPUs
+4–7 and observed 0% GPU utilization before the series. Three fresh-process
+samples followed one warm-up per cell. Medians give wall seconds, user plus
+system seconds and peak process RSS KiB. Make rebuilt the imported application
+on source edits and its immediate unchanged check took 0.00–0.01 seconds.
+The source change adds three binding numbers for the duration of replay.
+Per-allocation counts and kernel-only time were not measured.
+
+| Operation | Old stock | Fixed stock | Binding 6 |
+| --- | --- | --- | --- |
+| Native object, one job | 1.50 / 1.50 / 153744 | 1.51 / 1.51 / 153680 | 1.56 / 1.55 / 153604 |
+| Native object, four jobs | 1.58 / 1.80 / 161792 | 1.58 / 1.82 / 161336 | 1.58 / 1.81 / 162168 |
+| Wasm Make, one job | 1.45 / 1.44 / 98496 | 1.45 / 1.44 / 98796 | 1.41 / 1.41 / 98468 |
+| Wasm Make, four jobs | 1.59 / 1.65 / 107776 | 1.59 / 1.65 / 107588 | 1.56 / 1.63 / 107640 |
+| Vulkan process through readback | 0.23 / 0.22 / 126452 | 0.23 / 0.23 / 127068 | 0.23 / 0.22 / 126428 |
+| WebGPU process through readback | 0.25 / 0.25 / 190868 | 0.25 / 0.24 / 189072 | 0.25 / 0.25 / 188836 |
+
+The V8 bounds/heap replay, LLVM bounds pass and address-only ASan run
+returned the complete packet. Leak-enabled ASan returned the packet and
+then failed on both the old stock control and the fixed edit with identical
+4,056-byte, 11-allocation validation-layer reports. Both TSan runs failed
+inside the runtime on a driver thread. GDB traced the fault to the calloc
+interceptor called from NVIDIA EGLCore. Thread sanitization on this device
+remains unverified. The [qualification packet](evidence/indexed_frame_binding_4a97241e.tar.gz)
+contains the commands, old failure, corrected descriptor records, modules,
+packets, timings and sanitizer reports. Its SHA-256 is
+`a4643fc65380abc87f10d5dc581009b003feb4b7ab13aeb64ed1415f0b14f3b0`.
+
 ### DXC archive acquisition in a fresh two-job Windows tooling package
 
 The distributed compiler manager assigned host 2 experiment
