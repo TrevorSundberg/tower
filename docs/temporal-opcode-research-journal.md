@@ -198537,6 +198537,27 @@ Continuation `e5a8fe6b-b466-5864-92d5-40a14b1774d4` stays on the original
 checkout to preserve the raw files and compare the application and SDK with
 leak detection enabled. Attribution of the 12,288 bytes remains open.
 
+#### ALLOCATE leak comparison after the slot 11 interruption
+
+Assignment `e5a8fe6b-b466-5864-92d5-40a14b1774d4` returned a Git checkpoint
+without a leak-enabled SDK compute run. Rendering verified the bundle
+(SHA-256 `1475b66e08b9ddf06cce3d561bbc99e1c6fa8f7b1d15bcbeb73deead33d94dab`)
+with `git bundle verify`. Its named ref points to
+`12d02368218cbd64b4f32557ad1133f9a20ae454`. The first-parent diff adds
+nine journal lines. The tree `d512067fda15fdfc580279d3d8c87176efd3d7f1`
+matches the preceding checkpoint `db701da5` exactly. The worker reported
+untracked probes in its checkout. Neither checkpoint contains them.
+
+Rendering checked all 198 entries in the [original application packet](evidence/parameter_compute_bf381984.tar.gz)
+and reread the application and SDK event logs. The smaller event control
+reproduced the 3,040-byte allocation at layer offset `+0xb4a289`.
+Attribution of the application's 12,288-byte allocation at `+0xb7cff8`
+still requires the SDK compute comparison. Fresh assignment
+`9ba04e28-8d09-5b38-a51a-6aa07021b551` uses the original application's
+device slot (10) and the sealed ordinary shader and guarded inputs. It
+compares both callers with leak detection enabled, verifies the fenced
+readback, and records their teardown, layer build IDs, stacks and exits.
+
 ### Draw #65 ships the WebGPU presentation fragment
 
 Draw reports that its full-scene comparison passed for the presentation fragment
