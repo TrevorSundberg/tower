@@ -195963,6 +195963,107 @@ Rendering rehashed the [archived inputs](evidence/windows_tooling_ed94b020.tar.g
 
 The five-package cache landed at `f794632e` with same-host restores of the Windows and Metal packages. Native Apple execution remains open.
 
+### Windows package C validation and graphics preparation on host 11
+
+Assignment `103f84e8-af25-5d18-9a16-ad8dccd4cf0b` began at
+`1240c2dafa761ecdca82452e90fdbe60f2802984`. The package recipe and
+C differential cases match `ed94b020`. Both the supplied archive and
+the later `22e9d6a4` archive passed all 202 inner digest checks.
+Host 10's 76.94 s measures its complete cold-output Windows handoff.
+Jenkins #257's 505 s includes all five handoffs.
+
+On host 11 (Debian 12, Xeon E5-2676 v3, CPUs 4 and 5), the unmodified
+package recipe at 1240c2da took 269.28 s wall, 207.34 s user, 29.49 s
+system and 243,764 KiB maximum process RSS. Its ordinary C backend
+took 210.04/152.25/25.13 s and 152,984 KiB. The driver generated two
+variants for each of 28 cases. Each case requests one graph run, two
+fast interpreter runs, two C emissions, two native reference builds and
+two native reference executions. Each variant starts eight separate
+C/C++ compilations and runs all eight executables. The captures reuse
+the same two filenames and file descriptors. The proposed change gives
+independent tool checks private process state and captures, bounded by
+the producer's build budget. The coordinator retains the reference,
+ordered pass messages and MSVC rows until the workers finish.
+
+The first test-driver prototype gave each host compiler private captures
+and joined the workers before recording the reference. Its full package
+took 236.07 s and its C check took 177.10 s. Both injected failures
+(compiler exit 31 and incorrect guest exit 37) made the driver exit 1,
+with no expectation file. The delayed sibling finished before return.
+The Windows `driver.obj` imports the test entry. It grew from 261,921
+to 265,704 bytes with the prototype, although its inputs and C oracle
+rows matched. The prototype and its build/link failures are in the raw
+evidence. The Windows object comparison ruled it out for this handoff.
+
+The second trial kept the driver binary and limited Tower to one worker
+for the C fixtures. The original driver still launched the same seven
+Tower commands per case. An independent argv trace of the comments case
+identified all four host compiler paths, both language modes and both
+optimization levels for each emitted source. The first two complete
+single-worker packages took 266.71 and 266.50 s. Each retained every
+payload byte except the time fields in the two Clang-built COFF objects.
+The next trial uses the available second lane for the independent Windows
+graphics cases, each with its own outputs, while that C check runs.
+
+The package now runs the ordinary C driver in its own directory. A small
+exec wrapper passes `--jobs 1` to the native Tower compiler for each
+single-source fixture. The graphics commands have one lane while C runs.
+The coordinator prints the graphics log after C, joins the producer on
+failure too, and admits at most two perspective Make jobs after the join.
+A budget of one runs both selections sequentially. Each measurement used
+a fresh stage at the same path, warm tools, the checked-in bootstrap,
+PRoot 5.5, Debian Clang/LLVM 19.1.7 and GCC/G++ 12.2.0. GNU time ran
+inside PRoot. Both host timing locks were held, with affinity 4,5 on
+distinct physical cores. Toolchain preparation is outside these times.
+
+| Cold Windows package, in execution order | Full wall s | User s | System s | Max RSS KiB | C driver wall s | C user s | C system s | C max RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original | 270.33 | 207.88 | 29.81 | 243340 | 211.40 | 153.07 | 25.36 | 153796 |
+| Overlap | 216.70 | 197.02 | 31.18 | 239280 | 210.95 | 143.91 | 25.51 | 151076 |
+| Overlap, repeat | 215.78 | 196.55 | 30.93 | 239512 | 210.09 | 143.76 | 25.48 | 150280 |
+| Original, repeat | 270.68 | 207.69 | 29.72 | 243688 | 211.94 | 152.86 | 25.48 | 152112 |
+
+The complete producer saved 53.63 and 54.90 seconds in the two orders,
+20.1% across the pair means. The C driver remained the longest part.
+RSS is the largest individual process. Each run executed 448 host compiler
+and guest comparisons, left 56 MSVC rows and 16 indirect cases, and
+passed all 202 inner hashes. Both overlap logs matched the first original
+log byte for byte. The workers ran the recipes at the same source stamp
+`1240c2da`, with the candidate applied in the working tree. Of 203 archive
+members, 200 matched byte for byte, including the Windows test driver.
+Only the four-byte COFF time fields at offsets 4–7 in `runtime.obj` and
+`d3d12_runtime.obj` and the resulting two hash rows in `SHA256SUMS`
+changed. Both directions of the original alone showed the same variation.
+
+The supplied ed94b020 and later 22e9d6a4 archives each had the same 203
+names and exact MSVC expectations as the new baseline. Relative to each
+old archive, 17 object files, five optimized trap sources, the source
+stamp and the checksum list differed in that baseline before changing
+scheduling. The worker packet gives every member's SHA-256 at each
+revision, both recipe snapshots, tool digests and the complete logs.
+The shell scheduling and exec changes have no Tower memory accesses to
+instrument. They leave native Windows execution and the full Jenkins
+build to their existing checks.
+
+Timing the original graphics and COFF commands separately, including the
+SDK download and perspective Make checks, gave 58.27 s wall, 54.37 s
+user, 4.31 s system and 243,552 KiB peak RSS. Thread traces on both
+`language_enums` and `comments` counted four successful thread creations
+per graph run and six per C emission on the two-core affinity. With
+`--jobs 1` those counts fell to zero. Both stdout and emitted C matched.
+
+At the ordinary package entry, an injected compiler exit 31 and a guest
+exit 37 with incorrect stdout/stderr each preserved the driver's failure
+status 1 and captured diagnostic. Graphics failed with 42 in both tests,
+and its delayed grandchild left a completion marker before return. With a
+successful filtered C run, graphics failure returned 42. At one lane a
+C failure exited before graphics started. None produced a handoff. The
+GNU Make budget check also retained an inherited variable override after
+the Make option delimiter while reducing `-j8` to `-j1`. The committed
+change is confined to the Linux Windows package command and its exec
+wrapper. The representative inputs range from a 7,962-byte raw C source
+to a 270,001-byte optimized source.
+
 ### Platform handoff reuse after Jenkins clears the build directory
 
 Assignment `db923950-8c2c-49bf-89a7-313705569508` began at
