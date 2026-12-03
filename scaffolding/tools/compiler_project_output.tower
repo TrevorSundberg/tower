@@ -1,5 +1,7 @@
 import tower;
 import compiler_project_package;
+import compiler_project_cache;
+import tool_streams_posix;
 import compiler_project_files;
 import compiler_support;
 import tool_files_posix;
@@ -71,9 +73,17 @@ fn compiler_project_publish(package: CompilerProjectPackage*): bool {
     return rmdir(package.stage.data) == 0;
 }
 
-fn compiler_project_package(repository: u8*, parser_build: u8*, llvm_build: u8*, output: u8*): bool {
+fn compiler_project_package(repository: u8*, parser_build: u8*, llvm_build: u8*, output: u8*, cache_directory: u8*): bool {
     var package: CompilerProjectPackage = { entry: "units/compiler_parser_nodes.tower", ..default };
     defer compiler_project_package_close(&package);
+    if cache_directory != null {
+        var executable: ByteBuffer = default; defer bytes_dispose(&executable);
+        if !tool_read_file("/proc/self/exe", CompilerProjectBuildInputBytes, &executable)
+            || !compiler_cache_digest(null, &executable, &package.cache.producer) {
+            puts("Cannot identify running compiler project packager"); return false;
+        }
+        package.cache.directory = cache_directory;
+    }
     if compiler_project_stage(&package, output) && compiler_project_sources(&package.project, repository)
         && compiler_project_reactor(&package, "tower", parser_build, "tower.wasm")
         && compiler_project_reactor(&package, "llvm", llvm_build, "tower-llvm.wasm")

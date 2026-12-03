@@ -1,0 +1,76 @@
+import tower;
+import tool_files_posix;
+import tool_files_linux;
+import tool_process_linux;
+import .compiler.host_text;
+import .host.counted_stream;
+import .host.driver_files;
+import .library.bytes;
+import .library.bytes_types;
+import .library.deflate;
+import .library.gzip;
+import .library.sha256;
+
+extern fn puts(text: u8*): i32;
+extern fn mkstemp(path: u8*): i32;
+extern fn fdopen(fd: i32, mode: u8*): void*;
+extern fn memcmp(left: u8*, right: u8*, count: usize): i32;
+
+// The cache lives with the trusted cross-build inputs. Each slot holds the
+// digest of (input key, compressed bytes) followed by those compressed bytes.
+// The input key binds the running producer and the complete uncompressed file.
+struct CompilerProjectCache { directory: u8*; producer: Sha256Digest; }
+
+fn compiler_cache_digest(prefix: Sha256Digest*, data: ByteBuffer*, out: Sha256Digest*): bool {
+    var hash: Sha256; sha256_init(&hash);
+    if (prefix != null && !sha256_update(&hash, &prefix.bytes[0], Sha256DigestBytes))
+        || !sha256_update(&hash, data.data, data.length) { return false; }
+    *out = sha256_finish(&hash); return true;
+}
+
+fn compiler_cache_read(path: u8*, key: Sha256Digest*, limit: usize, out: ByteBuffer*, hit: bool*): bool {
+    var kind = tool_file_kind(path, false);
+    if kind == ToolFileKind.Missing { return true; }
+    if kind != ToolFileKind.Regular { return false; }
+    var file = fopen(path, "rb"); if file == null { return false; }
+    var stored: Sha256Digest;
+    var length = fread(&stored.bytes[0], 1, Sha256DigestBytes, file);
+    var status = read_counted_stream(file, limit, out);
+    if fclose(file) != 0 || (status != StreamReadStatus.Ok && status != StreamReadStatus.Limit) { return false; }
+    if length != Sha256DigestBytes || status == StreamReadStatus.Limit { return true; }
+    var actual: Sha256Digest;
+    if !compiler_cache_digest(key, out, &actual) { return false; }
+    *hit = memcmp(&stored.bytes[0], &actual.bytes[0], Sha256DigestBytes) == 0;
+    return true;
+}
+
+fn compiler_cache_store(directory: u8*, path: u8*, key: Sha256Digest*, compressed: ByteBuffer*): bool {
+    var digest: Sha256Digest; var temporary: ByteBuffer = default; defer bytes_dispose(&temporary);
+    if !compiler_cache_digest(key, compressed, &digest) || !tool_join(&temporary, directory, ".gzip_XXXXXX") { return false; }
+    var fd = mkstemp(temporary.data); if fd < 0 { return false; }
+    var file = fdopen(fd, "wb");
+    if file == null { close(fd); remove(temporary.data); return false; }
+    var ok = fwrite(&digest.bytes[0], 1, Sha256DigestBytes, file) == Sha256DigestBytes
+        && fwrite(compressed.data, 1, compressed.length, file) == compressed.length;
+    if fclose(file) == 0 && ok && rename(temporary.data, path) == 0 { return true; }
+    remove(temporary.data); return false;
+}
+extern fn rename(source: u8*, destination: u8*): i32;
+
+fn compiler_cache_gzip(cache: CompilerProjectCache*, name: u8*, data: ByteBuffer*, compressed: ByteBuffer*): bool {
+    if cache.directory == null { return gzip_compress(data.data, data.length, compressed); }
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    var key: Sha256Digest;
+    if !tool_join(&path, cache.directory, name) || !bytes_append(&path, ".record", strlen(".record"))
+        || !host_text_terminate(&path) || !compiler_cache_digest(&cache.producer, data, &key) { return false; }
+    // Both input readers already bound their raw files. The encoder falls back
+    // to stored blocks, including one block for empty input.
+    var blocks = data.length == 0 ? 1 : (data.length - 1) / DeflateStoredLimit + 1;
+    var limit = GzipHeaderBytes + data.length + blocks * DeflateStoredOverhead + 2 * GzipWordBytes;
+    var hit = false;
+    if !compiler_cache_read(path.data, &key, limit, compressed, &hit) { puts("Cannot read compiler gzip cache:"); puts(path.data); return false; }
+    if hit { return true; }
+    if !gzip_compress(data.data, data.length, compressed) { return false; }
+    if !compiler_cache_store(cache.directory, path.data, &key, compressed) { puts("Cannot replace compiler gzip cache entry:"); puts(path.data); return false; }
+    return true;
+}

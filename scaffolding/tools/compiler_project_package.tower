@@ -15,7 +15,7 @@ import .library.bytes;
 import .library.bytes_types;
 import .library.vector;
 import .library.ar_archive;
-import .library.gzip;
+import compiler_project_cache;
 import .compiler.host_text;
 import .compiler.utf8;
 import .host.driver_files;
@@ -33,6 +33,7 @@ var CompilerProjectLinkThreads: u64 = 1;
 struct CompilerProjectInput { path: ByteBuffer; bytes: ByteBuffer; }
 struct CompilerProjectInputs { files: vector(CompilerProjectInput*); names: WasmNameMap; }
 struct CompilerProjectPackage {
+    cache: CompilerProjectCache;
     project: CompilerProjectFiles;
     stage: ByteBuffer; output: u8*; entry: u8*;
     products: vector(ByteBuffer); reactors: ByteBuffer;
@@ -74,7 +75,7 @@ fn compiler_project_product(package: CompilerProjectPackage*, name: u8*, data: B
 }
 fn compiler_project_gzip(package: CompilerProjectPackage*, name: u8*, data: ByteBuffer*): bool {
     var compressed: ByteBuffer = default; defer bytes_dispose(&compressed);
-    return gzip_compress(data.data, data.length, &compressed) && compiler_project_product(package, name, &compressed);
+    return compiler_cache_gzip(&package.cache, name, data, &compressed) && compiler_project_product(package, name, &compressed);
 }
 
 fn compiler_project_tower(project: CompilerProjectFiles*, inputs: CompilerProjectInputs*, support: CompilerSupport*,
