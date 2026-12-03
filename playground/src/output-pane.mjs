@@ -94,8 +94,14 @@ export class OutputPane {
       ? `Whole-program temporal · ${receipt.newSteps} steps executed · ${receipt.reusedSteps} steps reused`
       : `Driver from entry · ${entered} group entries · ${reused} reused · ${reads} loads · ${writes} body stores · ${replayedStores} replayed stores`;
     const ranges = receipt.stdoutRemovals ?? (receipt.stdoutRemoval ? [receipt.stdoutRemoval] : []);
-    const removed = ranges.length ? ranges.reduce((total, r) => total + r.end - r.start, 0) : previousBytes - bytes;
-    this.streamStatus(summary + (removed > 0 ? ' · '+removed+' bytes removed' : ''));
+    let sizeChange = '';
+    if (ranges.length) {
+      const removed = ranges.reduce((total, {start,end}) => total + (end - start), 0);
+      sizeChange = ' · ' + removed + (removed === 1 ? ' byte removed' : ' bytes removed');
+    } else if (previousBytes > bytes) {
+      sizeChange = ' · Stdout length ' + previousBytes + ' → ' + bytes + ' bytes';
+    }
+    this.streamStatus(summary + sizeChange);
     this.output.dataset.stream = JSON.stringify(receipt);
     this.showRemovals(ranges);
     const changes = receipt.outputChanges;

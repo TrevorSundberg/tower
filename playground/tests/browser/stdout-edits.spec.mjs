@@ -269,6 +269,9 @@ test('legacy stream-key requests render their single acknowledged removal', {tag
   expect(receipt).toMatchObject({retained:true,entered:0,reused:1,replayedStores:4,
     stdoutRemoval:{start:4,end:12,preview:'ZG9neA=='}});
   expect(receipt.stdoutRemovals).toBeUndefined();
+  await expect(pane).toHaveAttribute('title', / · 8 bytes removed$/);
+  for (const id of ['fast-output','llvm-output'])
+    await expect(page.locator('#'+id)).toHaveAttribute('title', / · Stdout length 12 → 4 bytes$/);
   const badge = page.locator('#execution-output + .stdout-removal');
   await expect(badge).toHaveText('8 bytes removed · "ZG9neA=="');
   await expect(badge).toHaveAttribute('title','Previous stdout bytes [4, 12)');

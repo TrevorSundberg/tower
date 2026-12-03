@@ -206370,6 +206370,36 @@ This checks the version-2 host-to-pane boundary. The normal checkbox on
 this revision still opens the default Graph session. Its end-to-end
 version-2 qualification belongs to the selector integration.
 
+#### Tooltip when one stdout write grows and another shrinks
+
+Host 11 reused the accepted version-2 receipts from the preceding check.
+In the variable-write edit from `acde` to `zx`, write 216 lost `de` at
+previous display bytes [4,6). Write 193 switched from stderr to stdout,
+adding one stdout byte. Total stdout went from six bytes to five. Rendering
+the same receipt with the pane from `83438234` produced “1 bytes removed”.
+The pane published at `ed157968` counted the recorded range and displayed
+“2 bytes removed”. On the disjoint edit it displayed both [1,7) and
+[10,16). Selecting the current output returned `a|!A`; the identical
+input cleared both removal badges and all current marks.
+
+One fallback still used the difference in total lengths for a removal
+count when the legacy recorder supplied no ranges. Feeding the saved
+stdout writes to the shipped `stream_history.wasm` with tracing disabled
+reproduced the six- and five-byte receipts. The tooltip now shows
+“Stdout length 6 → 5 bytes” in that case. The desktop legacy stream-key
+test passed in 8.8 s with the installed workers. For its Base64 deletion
+Graph displayed the verified eight-byte removal, and Fast and Wasm each
+displayed the change in total length from 12 to 4.
+
+Node 24.22.3 and Chromium 159 ran on logical CPU 6 of the Xeon E5-2676
+v3 under both host timing locks. Each 200-call batch alternated the
+recorded-range and totals-only inputs and read the pane height. Six warm
+paired samples after warm-up gave median wall/renderer CPU times per call
+of 209.0/225.0 µs at `ed157968` and 213.8/200.0 µs with the length label.
+The maximum sampled renderer peak RSS was 160,320 and 162,652 KiB in a
+shared process. These measurements cover the tooltip and DOM update.
+The compiler, guest runtime and opcode selector have their own checks.
+
 ### Bulk-read and convergence controls for opcode repair
 
 Assignment `01197987-8504-46a4-b31f-f40116285f55` from the Tower
