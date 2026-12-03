@@ -15,10 +15,25 @@ workflow continues to consume the successful Jenkins site archive.
 
 The platform packaging stage runs through `internal.sh` after the local site
 checks. It uses the Linux compiler from the native lane, Clang/LLVM 19, GCC and
-G++, Make, SPIRV-Tools, spirv-cross and the pinned SDK inputs. The first run in
-a new workspace produces all five packages. A preserved workspace verifies a
-completed package's checksums before reusing it. The console identifies the
-actual producer revision. To produce a handoff for the current commit even
+G++, Make, SPIRV-Tools, spirv-cross and the pinned SDK inputs. The first run with an empty cache produces all five packages.
+Jenkins can clear `build/` before each release. On the same executor the
+script restores ordinary files under `build/platform-handoffs/<producer-revision>/`
+and writes the producer revision to `build/platform-handoffs/<variant>.last`.
+It verifies the outer checksums, source revision and unpacked member checksums
+before publishing a restored directory.
+
+The cache lives under `${XDG_CACHE_HOME:-$HOME/.cache}/tower/platform-handoffs/`.
+A directory lock serializes invocations sharing that cache. Each variant owns
+one uncompressed tar containing the original handoff and revision marker.
+An atomic rename replaces it after verification. An interrupted write can
+leave one shared `incoming.tar`, which the next writer overwrites. A checksum
+failure stops the release. To recover, preserve the failing evidence, then
+evict the affected variant's tar and any damaged workspace copy before retry.
+
+Automatic reuse requires a verified ancestor with unchanged producer inputs.
+A shallow checkout can fetch up to 64 additional generations once per call
+to establish ancestry. When ancestry is still unknown the script packages
+the current revision. To produce a handoff for the current commit even
 after an unrelated edit, run the corresponding variant explicitly in the
 prepared release checkout, for example
 `bash playground/scripts/check-platform-handoffs.sh windows-tooling`.

@@ -194899,3 +194899,80 @@ byte. This journal entry records the Linux producer result. Native MSVC
 and WARP execution and the Jenkins site receipt require their own runs.
 
 The external Windows worker can retrieve the [exact producer archive](evidence/windows_tooling_ed94b020.tar.gz) from Git. Its previous assignment `a7c445b2` could not receive files through the managed Linux worker transfer. The manager independently matched the 201 payload names against the old workflow selection, verified the 202 checksums and embedded source revision, and read the AMD64 machine field in all 54 COFF objects. Use the archived inputs with the native checks from `ed94b020`. For comparison, Jenkins #257 completed Windows package production on the later revision `0aa889b5`.
+
+### Platform handoff reuse after Jenkins clears the build directory
+
+Assignment `db923950-8c2c-49bf-89a7-313705569508` began at
+`4fc0e50b0711ecbe87e7082fdd34aeba10596d9e` on worker 10. The distributed
+compiler manager reported the Tower #246 launcher's cleanup of `source/build`.
+Both the old revision markers and the packages themselves lived below that
+directory. The old Windows verifier checked only the outer digest. The old
+Apple verifier checked the receipt and outer manifest. The intended repair
+keeps a verified producer copy outside the cleanup boundary and restores
+ordinary files at the producer's revision in the build tree.
+
+The implementation stores one uncompressed transport per variant under the
+Tower user cache. One directory lock covers selection, preparation, verification
+and atomic replacement. Each transport carries the original revision marker,
+checksums and archive. A restore extracts into private scratch, checks receipts
+and every listed member, and renames the directory into the existing build
+layout. Selection retains the ancestor and path-diff checks. A depth-one clone
+can deepen once by 64 generations. An unproven ancestor or changed input runs
+the producer. An explicit variant requires the exact HEAD revision.
+
+The isolated Git/transport fixture exercised all five real dispatcher paths
+with small stand-in producers. A fresh depth-one checkout of a documentation
+edit restored all five directories byte for byte with zero producer calls.
+An explicit Metal request built the edited revision. Changing a scaffolding
+input missed all five. Two concurrent checkouts sharing the cache produced
+each replacement once. Producer exit 73 retained all five prior transports.
+An injected cache-write exit 74 preserved the previous transport and a retry
+admitted the completed workspace package without rerunning its producer.
+A sibling commit with the same tree failed the ancestry test.
+
+For the real Windows archive, worker 10 verified the original assignment
+`48a162b0` evidence packet against its recorded SHA-256, then seeded only
+the archive and sidecar under `ed94b020` in a disposable checkout. The
+default dispatcher at an unrelated child restored the original bytes
+before a deliberately invalid receipt stopped the next variant. In separate
+restores, changing the real Windows `driver.obj` and Metal `fixture.o` and
+regenerating the outer checksums produced the corresponding member checksum
+failures. Neither restore exposed a directory or wrote its marker. Restoring
+the original transport passed in each case.
+
+Debian 12, Ryzen 5 9600X, Linux 6.8.0-151, LLVM 19.1.7, warm tools and
+filesystem, affinity 4,5. Each timing ran alone, using the recipe's own Make
+parallelism. The initial Metal setup lacked the libc.so.6 link in the private
+Debian sysroot. The corrected sysroot used the verified Debian package.
+A separate fixture commit initially failed for lack of a Git author. After
+setting the fixture identity, the final explicit production Metal package at
+`cfa5a47832511889bd0381473d812fa72574510a` took 9.20 s
+(9.31 s user, 1.26 s system, 382,080 KiB peak RSS). Its archive SHA-256 was
+`d9050de5c48c6f0c0f7dacf3910982e0c4ee4c2ffd5fa2bdb7bc8929b4bc83f1`.
+
+In three matched pairs at that commit, the `4fc0e50b` wrapper rebuilt Metal
+after deleting only the disposable checkout's build directory. The candidate
+then admitted each baseline handoff, restored it after identical cleanup and
+reproduced every archive and receipt byte. Rebuild wall time was 9.013–9.016 s
+(9.19–9.23 s user, 1.13–1.19 s system, 382,468–382,684 KiB peak RSS).
+Restore took 44.5–45.6 ms (0.03 s user, 0.01 s system, 3,892–4,020 KiB).
+Five clean restores of the previously qualified Windows archive took 58.5–59.2 ms
+(0.04–0.05 s user, 0.01 s system, 3,908–3,944 KiB). The old wrapper's five
+in-place outer-checksum checks took 4.8–5.4 ms. Its original cold Windows
+production on this host took 76.94 s in the independent qualification.
+Cache footprint was 634,880 bytes for Windows and 1,443,840 for Metal.
+
+The evidence packet carries the fixture bundle, commands, production and
+negative logs, timing samples, and Metal artifact. These measurements cover
+Linux transport and Metal preparation. Apple device, Cocoa presentation,
+and Windows MSVC/WARP execution retain their existing native requirements.
+This shell and filesystem change adds no compiler or native sanitizer path.
+The full browser suite and the qualified Windows compilation were outside
+this replay. The production Jenkins verdict and deployment receipt belong
+to their selected main revision.
+
+The first combined recheck after paired timing expected the last pair's
+archive, whose depfiles named a different scratch directory. Its checksum
+assertion failed on the original cached bytes. The recheck now derives its
+byte oracle from the frozen qualification transport. The three paired
+comparisons each used their own producer bytes.
