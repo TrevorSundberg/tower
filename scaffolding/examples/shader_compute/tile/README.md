@@ -155,11 +155,14 @@ The same author obligations for in-range indices, initialized reads and
 ordered accesses apply as on the device. Keep the descriptors stable and
 the aligned binding exclusively available until dispatch returns.
 
-**Execution.** Each group owns one 64-word tile. A lane reaching the barrier
-starts the next lane on the same thread, preserving its own locals on the
-native call stack. The last arrival releases the group. Each lane then
-executes its authored suffix and returns its word to its own row-major
-destination. All 64 calls finish before the next group's tile is opened.
+**Execution.** Each group owns one 64-word shared tile and a separate
+contiguous copy of its eight input rows. At the barrier the native linker
+passes the calling shader's lane and checked function identity to the
+arrival routine. It starts the next lane on the same thread, preserving
+live values and pointers on the native call stack. The last arrival releases
+the group. Each lane executes its authored suffix and replaces its own word
+in the contiguous copy. After all 64 calls return, the dispatcher copies
+the eight result rows back at the binding's row pitch.
 The caller receives null on completion or a diagnostic before the first
 invocation for invalid dimensions, address or span. The scalar and
 barrier-free tiled APIs retain their original calling convention.

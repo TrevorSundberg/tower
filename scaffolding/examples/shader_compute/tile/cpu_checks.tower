@@ -47,5 +47,16 @@ export fn main(): i32 {
     grid_packet(&packet, false);
     for (var i: usize = 0; i < sizeof(decltype(packet.words)) / sizeof(u32); i++) { oracle.words[i] ^= packet.words[i]; }
     if cpu_dispatch_tile_words(&local, &groups, &storage, saved_word) != null || !compare(&packet, &oracle) { return 5; }
+    // A single group in the middle of the packet has an eight-word pitch.
+    // Compare the rest of the allocation as well as the exact bound span.
+    grid_packet(&packet, false);
+    oracle = packet;
+    var start: usize = 3;
+    var lanes = convert(usize, local.x * local.y);
+    for (var i: usize = 0; i < lanes; i++) {
+        oracle.words[start + i] = packet.words[start + (i ^ (lanes / 2))];
+    }
+    storage = {&packet.words[start], lanes * sizeof(u32)};
+    if cpu_dispatch_tile_words(&local, &row, &storage, shader.exchange) != null || !compare(&packet, &oracle) { return 6; }
     return 0;
 }

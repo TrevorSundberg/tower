@@ -12,6 +12,7 @@ extern fn LLVMGetBasicBlockParent(block: void*): void*;
 extern fn LLVMIsAGetElementPtrInst(value: void*): void*;
 extern fn LLVMIsABinaryOperator(value: void*): void*;
 extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
+extern fn LLVMInstructionEraseFromParent(instruction: void*): void;
 extern fn puts(message: u8*): i32;
 extern fn strcmp(a: u8*, b: u8*): i32;
 
@@ -79,12 +80,17 @@ fn link_cpu_tile(context: void*, module: void*): u8* {
     var submit = LLVMGetNamedFunction(module, "cpu_dispatch_tile_words");
     var run = LLVMGetNamedFunction(module, "tower_cpu_dispatch_tile_words_v1");
     var barrier = LLVMGetNamedFunction(module, "tower_workgroup_barrier_v1");
-    var arrive = LLVMGetNamedFunction(module, "tower_cpu_tile_arrive_v1");
+    var arrive = LLVMGetNamedFunction(module, "tower_cpu_tile_arrive_v2");
+    var address = LLVMPointerTypeInContext(context, 0);
+    var lane = LLVMIntTypeInContext(context, 32);
+    var arrival_params: void*[3] = {address, lane, address};
+    var unit = LLVMVoidTypeInContext(context);
     if submit == null || run == null || barrier == null || arrive == null || LLVMGetFirstUse(submit) == null
         || LLVMIsDeclaration(submit) == 0 || LLVMIsDeclaration(barrier) == 0 || LLVMIsDeclaration(run) != 0 || LLVMIsDeclaration(arrive) != 0
         || LLVMGetFirstUse(run) != null || LLVMGetFirstUse(arrive) != null
         || LLVMGlobalGetValueType(submit) != LLVMGlobalGetValueType(run)
-        || LLVMGlobalGetValueType(barrier) != LLVMGlobalGetValueType(arrive) { return "missing or incompatible CPU tile operations"; }
+        || LLVMGlobalGetValueType(barrier) != LLVMFunctionType(unit, &address, 1, 0)
+        || LLVMGlobalGetValueType(arrive) != LLVMFunctionType(unit, &arrival_params[0], 3, 0) { return "missing or incompatible CPU tile operations"; }
     for (var use = LLVMGetFirstUse(submit); use != null; use = LLVMGetNextUse(use)) {
         var call = LLVMGetUser(use);
         if LLVMIsACallInst(call) == null || LLVMGetCalledValue(call) != submit || LLVMGetNumArgOperands(call) != 4 {
@@ -102,7 +108,18 @@ fn link_cpu_tile(context: void*, module: void*): u8* {
         var reference = LLVMGetFirstUse(shader);
         if reference == null || !tile_submission(LLVMGetUser(reference), submit, shader) { return "barrier outside a submitted CPU tile shader"; }
     }
-    LLVMReplaceAllUsesWith(barrier, arrive);
+    // Each barrier belongs to one admitted shader. Pass its original lane
+    // and function identity directly, even when the module submits several.
+    var builder = LLVMCreateBuilderInContext(context);
+    defer LLVMDisposeBuilder(builder);
+    while LLVMGetFirstUse(barrier) != null {
+        var call = LLVMGetUser(LLVMGetFirstUse(barrier));
+        var shader = LLVMGetBasicBlockParent(LLVMGetInstructionParent(call));
+        var args: void*[3] = {LLVMGetOperand(call, 0), LLVMGetParam(shader, 1), shader};
+        LLVMPositionBuilderBefore(builder, call);
+        LLVMBuildCall2(builder, LLVMGlobalGetValueType(arrive), arrive, &args[0], 3, "");
+        LLVMInstructionEraseFromParent(call);
+    }
     LLVMReplaceAllUsesWith(submit, run);
     LLVMSetLinkage(run, TileInternalLinkage);
     LLVMSetLinkage(arrive, TileInternalLinkage);

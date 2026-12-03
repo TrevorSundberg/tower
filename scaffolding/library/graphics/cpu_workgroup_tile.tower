@@ -12,24 +12,29 @@ extern fn cpu_dispatch_tile_words(local: WordWorkgroup*, groups: WordWorkgroup*,
 
 struct CpuTileGroup {
     tile: WorkgroupTile;
-    shader: CpuTileShader;
-    first: u32*;
-    pitch: usize;
-    next_lane: u32;
+    lane_words: u32[TiledWordEdge * TiledWordEdge];
 }
 
-fn cpu_tile_lane(group: CpuTileGroup*): void {
-    var lane = group.next_lane++;
-    var index = convert(usize, lane / TiledWordEdge) * group.pitch + convert(usize, lane % TiledWordEdge);
-    group.first[index] = group.shader(group.first[index], lane, &group.tile);
+fn cpu_tile_lane(group: CpuTileGroup*, lane: u32, shader: CpuTileShader): void {
+    group.lane_words[lane] = shader(group.lane_words[lane], lane, &group.tile);
+}
+
+fn cpu_tile_copy_rows(dest: u32*, dest_pitch: usize, source: u32*, source_pitch: usize): void {
+    var edge = convert(usize, TiledWordEdge);
+    for (var row: usize = 0; row < edge; row++) {
+        for (var col: usize = 0; col < edge; col++) {
+            dest[row * dest_pitch + col] = source[row * source_pitch + col];
+        }
+    }
 }
 
 // tile is the first field of the group. Admission checks that the barrier
 // borrows this precise shader argument. The suspended native calls own their
 // lane locals until the last lane arrives and the stack unwinds.
-export fn tower_cpu_tile_arrive_v1(tile: WorkgroupTile*): void {
+export fn tower_cpu_tile_arrive_v2(tile: WorkgroupTile*, lane: u32, shader: CpuTileShader): void {
     var group = bits(CpuTileGroup*, tile);
-    if convert(usize, group.next_lane) < sizeof(decltype(tile.words)) / sizeof(u32) { cpu_tile_lane(group); }
+    var next = lane + 1;
+    if convert(usize, next) < sizeof(decltype(tile.words)) / sizeof(u32) { cpu_tile_lane(group, next, shader); }
 }
 
 export fn tower_cpu_dispatch_tile_words_v1(local: WordWorkgroup*, groups: WordWorkgroup*,
@@ -40,11 +45,16 @@ export fn tower_cpu_dispatch_tile_words_v1(local: WordWorkgroup*, groups: WordWo
     if local.x != TiledWordEdge { return "CPU tile requires an 8x8x1 workgroup"; }
     if storage.words == null || bits(usize, storage.words) % sizeof(u32) != 0 { return "invalid CPU word storage address"; }
     var pitch = convert(usize, groups.x * local.x);
+    var edge = convert(usize, TiledWordEdge);
     for (var y: usize = 0; y < convert(usize, groups.y); y++) {
         for (var x: usize = 0; x < convert(usize, groups.x); x++) {
             var first = y * convert(usize, local.y) * pitch + x * convert(usize, local.x);
-            var group: CpuTileGroup = {shader: shader, first: &storage.words[first], pitch: pitch, ..default};
-            cpu_tile_lane(&group);
+            var group: CpuTileGroup = default;
+            // The admitted shader can access only the tile and its own input word.
+            // Keep the destinations contiguous across the recursive arrivals.
+            cpu_tile_copy_rows(&group.lane_words[0], edge, &storage.words[first], pitch);
+            cpu_tile_lane(&group, 0, shader);
+            cpu_tile_copy_rows(&storage.words[first], pitch, &group.lane_words[0], edge);
         }
     }
     return null;
