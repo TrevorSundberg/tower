@@ -12,9 +12,13 @@ flock -x 9
 scratch=$(mktemp -d "$root/.package.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 source playground/scripts/stage-spirv-tools.sh
-source playground/scripts/package-macos.sh
 prepared=$scratch/window-inputs
 mkdir -p "$prepared/build"
+
+prepare_macos() (
+    source playground/scripts/package-macos.sh
+    package_macos "$prepared" "$@"
+)
 
 verify() (
     cd "$1"
@@ -43,8 +47,8 @@ verify() (
     rm -r members
 )
 
-inputs=(scaffolding bootstrap cmake CMakeLists.txt distributions third_party .gitmodules
-        playground/scripts .github/workflows/windows_tooling.yml internal.sh)
+shared_inputs=(scaffolding bootstrap cmake CMakeLists.txt distributions third_party .gitmodules
+               playground/scripts internal.sh)
 may_deepen=$(git rev-parse --is-shallow-repository)
 has_ancestor() {
     git cat-file -e "$1^{commit}" 2>/dev/null && git merge-base --is-ancestor "$1" "$revision"
@@ -53,7 +57,16 @@ has_ancestor() {
 variants=(windows-tooling metal window bound-vertex display)
 if (( $# )); then variants=("$@"); fi
 for variant in "${variants[@]}"; do
-    case $variant in windows-tooling|metal|window|bound-vertex|display) ;; *) echo "Unknown handoff: $variant" >&2; exit 2 ;; esac
+    inputs=("${shared_inputs[@]}")
+    case $variant in
+        windows-tooling)
+            inputs+=(.github/workflows/windows_tooling.yml ':(exclude)playground/scripts/package-macos.sh') ;;
+        metal|window|bound-vertex|display)
+            # Exclude only the Windows producer and its standalone D3D12 clear test.
+            inputs+=(':(exclude)playground/scripts/package-windows-tooling.sh'
+                     ':(exclude)scaffolding/tests/d3d12/clear.tower') ;;
+        *) echo "Unknown handoff: $variant" >&2; exit 2 ;;
+    esac
     saved=$cache/$variant.tar
     previous=
     producer=$revision
@@ -92,8 +105,8 @@ for variant in "${variants[@]}"; do
             stage_spirv_tools "$scratch/shader-tools" "$variant"
             case $variant in
                 windows-tooling) bash playground/scripts/package-windows-tooling.sh "$stage" ;;
-                display) package_macos "$prepared" window "$revision" "$stage" b63a32f896a3dd8b9c00e6bf05b3751554fb891a --monitor-selection ;;
-                *) package_macos "$prepared" "$variant" "$revision" "$stage" ;;
+                display) prepare_macos window "$revision" "$stage" b63a32f896a3dd8b9c00e6bf05b3751554fb891a --monitor-selection ;;
+                *) prepare_macos "$variant" "$revision" "$stage" ;;
             esac
             package=$stage/handoff
         fi

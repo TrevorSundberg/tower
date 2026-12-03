@@ -196041,6 +196041,105 @@ byte oracle from the frozen qualification transport. The three paired
 comparisons each used their own producer bytes.
 
 
+### Variant-specific Linux handoff reuse
+
+The distributed compiler manager assigned host 2
+`98f93953-e7fb-50fb-b73d-1c19c9ed79e7`. On main
+`b53ffca7563cae15d7c08c102f048e4b2fafac39`, changing only a comment
+in the Windows packaging command made the default dispatcher rebuild the
+real Metal handoff. The first clean-checkout comparison at fixture child
+`7ec1a39d992862aaec9e81d09acda786c69646db` took 10.43 s. The other
+four slots held exact-revision control transports from the supplied fixture.
+The earlier host 10 packet measured loss of the workspace after cleanup
+and supplied the five-variant transport controls.
+
+The dispatcher previously sourced the Apple recipe even for Windows. Load
+it only inside Apple production and keep its shell state local. Retain
+the shared producer trees, including the bootstrap, tool staging, build
+scripts, target distributions, native compiler and library sources.
+The Windows workflow, Windows packaging command and standalone D3D12
+clear test are specific to Windows. Keep the rest of the D3D12 tree
+conservative. The shader package example imports its perspective fixture.
+
+
+The read audit covered all five successful producers on Debian 12. Windows
+opened the native driver and compiler, the bootstrap, the clear test and
+its own recipe. Metal verified the bootstrap resource tree (including
+Windows resources) and used the indexed shader compiler distribution
+`0323b8ae`. Ordinary window used the `dcd640ac` SDK scripts, bootstrap
+and native build. Bound vertex opened the `bb8ff1d4` compiler archive.
+Display opened the pinned `b63a32f8` app and the triggering checkout's
+display inventory. The evidence separates triggering and pinned checkouts
+and includes successful file opens. No Apple producer read the excluded
+Windows paths. The candidate Windows producer did not open the Apple recipe.
+
+Three old/candidate pairs on a Core Ultra 9 285K, affinity 4,5 under both
+host timing locks, used the identical Metal seed and four exact-child
+control transports. The no-argument dispatcher started with an empty build
+tree each time. Old wall/user/system seconds were 10.43/10.08/1.78,
+10.78/9.93/1.75 and 10.19/9.95/1.68. Candidate values were 0.18/0.14/0.04,
+0.18/0.13/0.05 and 0.13/0.10/0.02. Peak process RSS ranged from
+440,880 to 441,084 KiB on rebuild and 5,280 to 5,400 KiB on reuse.
+The host had 24 logical CPUs and 11.52 CPUs of quota. Pre-run samples
+reported 96% idle. Tools and filesystem were warm. Each hit verified
+all 148 members and retained the original 1,418,890-byte Metal archive,
+SHA-256 `16a85edd7c6ddf759c9d6a27bfbe6c0160285a9cb0adb7f6147e9e2a91b74c03`.
+
+The attached five-variant fixture (SHA-256
+`091f1b3b40dbee71daea9d3bb25827c084b10c65696b14a5775b2576d8d5908b`)
+needed the current sourced Apple function signature. It passed depth-one
+reuse, exact selection, sibling ancestry rejection, producer failure,
+concurrent writers and interrupted cache replacement followed by retry.
+Changing the workflow, Windows producer or clear test rebuilt only Windows.
+Changing the Apple recipe rebuilt four. Editing the bootstrap, shared
+tool staging, Foundation or a different D3D12 path rebuilt five. An
+unrelated edit restored five. After corrupting the real Metal fixture.o
+and regenerating its outer checksums, reuse failed at the member digest
+before installing the directory or marker. A real shader edit from 0.75
+to 0.5 rebuilt Metal and changed the archived MSL multiplier as expected.
+
+
+The full comparison used the no-argument dispatcher on four independent
+children of `b53ffca7`. Every arm started in the same checkout with an empty
+build tree, the same prebuilt native tools and identical copies of all five
+real transports (21,340,160 bytes, 384 total member-manifest entries).
+Debian LLVM 19.1.7 ran under the same PRoot tool-path bindings. Both arms
+could read the cached, digest-pinned vendor SDK zip. Cold window variants
+still had to extract and prepare it. Other vendor fetch times varied.
+The following are seconds for one serial invocation per arm on CPUs 4,5.
+The last column counts new producers. All other slots restored and passed
+an independent member check and whole-transport byte comparison.
+
+| Fixture edit | Original wall | Candidate wall | Original / candidate producers |
+| --- | ---: | ---: | ---: |
+| D3D12 clear diagnostic `fe277d06` | 213.85 | 114.89 | 5 / 1 |
+| Apple package recipe `dd494478` | 225.69 | 100.24 | 5 / 4 |
+| Shared Foundation `7bb5e901` | 233.81 | 230.14 | 5 / 5 |
+| CI documentation `d08312cf` | 0.55 | 0.55 | 0 / 0 |
+
+The initial D3D12 baseline took 222.67 s with an 85% host-idle preflight.
+The table uses a repeat from the same frozen cache with 95% idle. Other
+table preflights recorded 95–96% idle. For D3D12 the repeat used
+145.86/52.29 s user/system and 789,884 KiB peak RSS. The candidate used
+69.26/35.09 s and 243,464 KiB. For the Apple edit, user/system fell
+from 146.88/54.91 s to 77.21/19.57 s with 790,264/789,992 KiB peak RSS.
+The shared run used 148.68/54.53 and 148.08/57.74 s, 788,332/790,260 KiB.
+The unrelated run used 0.30/0.27 and 0.31/0.26 s, 5,248/5,288 KiB.
+These Linux package measurements exclude downstream device execution and
+Jenkins scheduling. The changed path is Bash dispatch. Its concurrency checks exercise the
+filesystem lock, cache replacement and retry.
+
+The two D3D12 producers emitted the same edited object (SHA-256
+`1382e52707bd6732ae8095a50e3975642e8b1ece83647de4b770734d15661c65`).
+The original object was `481b5a8533652a8b0668135121e96047516cdcfa47b928e20e235ebd533353d6`.
+The Apple recipe edit added an independently checked copy of the bootstrap
+provenance to the Metal archive. The raw evidence records tool versions,
+open paths, fixture commits, cache bytes, timings, manifests and setup
+failures. The native test build initially lacked the driver-test option.
+Private host tool setup needed cc1, an assembler, cc and libatomic.
+The completed timings use the corrected environment.
+
+
 ### Cold Linux window, bound-vertex and display handoffs in one invocation
 
 Distributed compiler assignment `9a682101-e037-4c22-8de3-bbfcee12f2e7`
