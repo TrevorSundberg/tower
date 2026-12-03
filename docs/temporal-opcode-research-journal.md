@@ -204262,6 +204262,22 @@ unverified. This evidence-only follow-up changes documentation and adds
 the raw packet. The source revision owns the runtime measurements.
 [Live receipt](https://tower-lang.org/kinmen-build.json)
 
+**Hosted verification, December 3.** Jenkins #310 (item 1350) passed at
+`3c9226666580437846654fae2aa8e7d043a686ed` in 35m27s. The Node suite
+passed 532 cases and Playwright passed 255, with two skips in each suite.
+Rendering downloaded the release with
+`kinmen-jobs --manager 2eb15084-1c7a-4d8e-ac8c-3b9653b274e8 builds artifact 310 site.tar.gz`.
+The hosted receipt named that revision and the downloaded archive's SHA-256,
+`be6301caafe1dbc71997ab02c37dd4cdd7a2cd4f14d21b72e7d56348637c2592`.
+The served manifest matched the archived manifest byte for byte (SHA-256
+`a560fa9b0caaf4bf77c4f938894e93303e3115e88b550dc1df4c42aea5c230a3`).
+All 214 archived assets matched their listed digests. This release covers
+the original two-guest scene-to-mip composition. Jenkins #311 began on
+`212c2c550c77ab64c343c2db6aa4f386733bfeb9`, which includes the
+single-guest WebGPU application and the native Vulkan composition. The
+single-call WebGPU recorder at `3dcc3205` follows that revision.
+[Hosted manifest](https://tower-lang.org/deployment-manifest.json)
+
 ## Installing the scene and mip compute packages in one application
 
 Host 12, assignment `6ce46cc7-3325-45d1-9494-4668a4373458`, began at
