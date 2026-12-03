@@ -355,25 +355,30 @@ res="$kit/compiler/share/tower"
 cmp "$kit/native.spv" "$kit/reference/present.spv"
 ```
 
-### Import the fragment in a Linux application
+<a id="import-the-fragment-in-a-linux-application"></a>
 
-The readback imports the supplier and declares the stage in the application.
+### Import the vertex and fragment in a Linux application
+
+The readback imports the fullscreen triangle from the same module used by
+`native_products.sh`. Both stage declarations belong to the executable.
 
 ```tower
+import {vertex} from ..shader_fragment.triangle;
 import native_present as native_present;
 import library.graphics.stage_artifact;
 
+[gpu_vertex(vertex)]
+var triangle_stage: GpuStageArtifact;
 [gpu_fragment(native_present.present)]
 var fragment: GpuStageArtifact;
 ```
 
-One application compiler invocation resolves the declaration, lowers it with
-the Vulkan emitter and embeds the word-aligned SPIR-V. The executable owns
-`fragment.data` and `fragment.size` for its lifetime. Its separate header
-identifies the caller-owned native combined layout. The readback supplies
-those words to `vk_create_shader_module` on the device that creates its
-descriptor sets and push range. The image uploads, bindings and pipeline
-stay live through the submission fence.
+One application compiler invocation resolves both declarations and embeds
+their SPIR-V. The device owner checks the header version, stage, Vulkan
+format, layout, location and word size before creating each module.
+The vertex has position-only output. The fragment uses the caller-owned
+native combined layout. The image uploads, bindings and pipeline stay
+live through the submission fence.
 
 Build a compiler from the current checkout with the documented Linux
 bootstrap and LLVM 19. Set `CC` to Clang 19, `VULKAN_LOADER` and
@@ -385,30 +390,36 @@ separate sysroot and LLVM installation. From the shell above run
 f="$PWD/scaffolding/examples/shader_package/history_lut"
 bash playground/scripts/build_linux_x64.sh "$kit/application-compiler"
 export TOWERC="$kit/application-compiler/towerc"
-mkdir "$kit/installed"
-cp "$kit/reference"/vertex.spv{,.manifest} "$kit/installed/"
+mkdir "$kit/build" "$kit/installed"
 VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation \
-  bash "$f/native_device.sh" "$kit/installed"
+  bash "$f/native_device.sh" "$kit/build"
+install "$kit/build/native_readback" "$kit/installed/"
+(cd "$kit/installed" && ./native_readback)
 ```
 
 The default run saves five 101×101 RGBA32F frames to `native.rgba32f`.
 `NATIVE_LUT_CONTROL=alternate` selects the sixth case's inputs and pixel
-expectation for an application rebuilt with LUT element 2. The embedded
-module is fixed at build time in both cases.
+expectation for an application rebuilt with LUT element 2. Both modules
+are fixed at build time.
 
-Replay the accepted host 11 packet on RTX 4060 Ti, NVIDIA 620.73.04, with
+On RTX 4060 Ti with NVIDIA 620.73.04, replay the stock and edited vertex
+against the SDK products and the saved alternate-LUT result from the
+accepted `5a2f0874` packet. Omitting the third argument runs the alternate
+application on the adapter too.
 
 ```bash
-bash "$f/native_import_check/check.sh" "$kit/import-check" "$kit/reference"
+bash "$f/native_import_check/check.sh" "$kit/import-check" "$kit/reference" \
+  "$prior/qualification/alternate"
 ```
 
-The replay builds and installs the stock and edited applications in separate
-directories. A Tower test observer saves both module-create calls and forwards
-the same Vulkan arguments. It compares the fragment bytes with direct emission
-and the SDK references. The readback uses absolute graded RGB tolerances of
-0.002 for four-tap red and 0.0007 for the remaining graded channels at
-(100,100). Raw, alternate and alpha require equality. The saved frames on
-the qualified adapter also reproduce the entire six-frame packet byte for
-byte. The check restores the supplier, rejects a descriptor collision and
-verifies the executable and Make dependencies. Exact hashes, pixels and
-instrumentation coverage are in the [project journal](../../../../docs/temporal-opcode-research-journal.md#source-imported-native-combined-fragment-on-host-11).
+Each install starts with only the executable. The Tower observer captures
+both spans passed to Vulkan and forwards the original arguments. The replay
+compares both spans with direct emissions and the stock shaders with the SDK
+references. The five stock frames and the alternate frame must reproduce
+the sealed six-frame payload. The vertex edit moves the left clip edge to
+zero. On all five frames the first 50 columns must contain the attachment
+clear color, and the remaining 51 columns must match the stock bytes.
+Restoring the vertex must reproduce the executable and leave Make clean.
+The replay also checks invalidation through linker inputs and rejection
+of a colliding binding and an incompatible stage declaration. Device
+identity, hashes and measurements are in the [project journal](../../../../docs/temporal-opcode-research-journal.md#source-imported-history-lut-vertex-on-host-11).

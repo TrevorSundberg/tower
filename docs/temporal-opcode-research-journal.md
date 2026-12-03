@@ -202174,3 +202174,89 @@ The [79-member packet](evidence/canonical_mip_webidl_6e15b176.tar.gz)
 has SHA-256 `e08dab3eb997e418dedf8b5c15c7536b48521c45db71b38af1a081a82460ca60`.
 It includes the pinned CPU inputs and expected files for the eighth, every
 submitted module, Wasm, depfile, device receipt and the traced commands.
+### Source-imported history LUT vertex on host 11
+
+Rendering assignment `8bf6f6b8-a26e-41e8-9935-d00f756018bd` starts
+from the accepted fragment receipt `88ad8755` on main `e4cb1fb1`.
+The color package already selects the authored fullscreen triangle, and
+the linked vertex-color example uses a selected function import. The
+readback can use the same triangle with a vertex artifact declaration.
+The proposed test shifts its left clip edge from −1 to 0. Pixel centers
+left of the viewport midpoint should retain the attachment clear value.
+The others should retain the stock fragment result in every channel.
+
+The ordinary application now selects `vertex` from
+`..shader_fragment.triangle` and declares `[gpu_vertex(vertex)]`.
+One compiler invocation packages both stage spans. The same device owner
+checks each eight-byte header and passes the payload to the existing module
+creator. The vertex requires the position layout and the fragment requires
+the native combined layout. Both use SPIR-V and location zero. The existing
+standalone entry remains available through `native_products.sh`.
+
+The clean Linux build used the public pin, Debian LLVM 19.1.7 and six lanes.
+`bash playground/scripts/build_linux_x64.sh NEW_DIR` reproduced compiler
+`c8405f32a0014f81b7dd4927005f5c921c45054424f12ca0b1dc5429908a862e`.
+The triangle source SHA-256 was
+`c4e715d758fcff0542714191adba9d03c74f742553f02f2b99dd3f251ef0ae0f`.
+The fragment source was `1ec96c51069db1b193b278c6cc4090683fe2581519013a967bd8b0f6b0ebc2a0`.
+The accepted 5a2f0874 archive matched
+`4eac22927a25d15c6367f705542a7a4f3b76a9a1a833adad1150a2877adb16a4`.
+All 28 qualification entries in its inventory verified. The reproduction
+commands and required host libraries are in the [history LUT example](../scaffolding/examples/shader_package/history_lut/README.md#import-the-vertex-and-fragment-in-a-linux-application).
+
+The stock and shifted installations each contained only the executable before
+launch. The Tower observer saved both actual module spans. Each matched its
+validated direct emission byte for byte. An additional fresh install ran
+without the observer or any shader length or digest environment settings.
+
+| Vertex | Submitted vertex SHA-256 | Five-frame RGBA32F SHA-256 |
+| --- | --- | --- |
+| Stock, 856 bytes | `3fd5358ae13c61e808ed6364680f541c9bd772683e9a4f004ffd0c481509cec7` | `32e5b4ad678411d3846ba4edce6c32b6d8776c0f65a9bc49f2e05f90539a5cbe` |
+| Shifted, 820 bytes | `f6cce600d3787a35dfa93646b68e5380dfe0f0972f4cc78ae4462de24e2ad3c1` | `ac4fad7d67cc6a689071fa0be0a7cc213aa9d0664c8e4ceb150370850fde7ff0` |
+
+The 12,960 submitted fragment bytes in both runs had SHA-256
+`a2d67962863d43bc3d55ddcaed5e8fd3e292239ea25bc48c5a0c37a99e66e034`.
+Host 11 selected the discrete RTX 4060 Ti, PCI 10de:2805, UUID
+`b19c442c295158d9dda54afd59491e5c`, NVIDIA 620.73.04, family 0 queue 0.
+Both fences signaled and coherent readback completed. The Khronos layer
+loaded on the instance and device. The two loader notices about the
+environment-requested layer appeared without a validation warning or VUID.
+
+For the edit `position.x = (index & 1) * 4;`, the independent Tower control
+replaced columns 0–49 of each stock row with (17/255, 34/255, 51/255, 1).
+Columns 50–100 retained their stock values. All 816,080 bytes matched.
+The current five stock frames plus the prior alternate-LUT frame reproduced
+`4a9f8c6a755588707b6340d15a83da09e0a8e0240db40f07e0d178b0b021fe1a`.
+The alternate direct emission matched the previously observed `886d6b32`
+fragment. Its GPU result here comes from the verified prior packet.
+
+The executable depfile included the selected vertex. Its edit rebuilt once.
+Restoring it reproduced the 70,448-byte executable
+`c88af8160f72b762673acd55ae525b5c5ade589520ae66632a76220ba676e2a9`.
+The next Make query was clean. Touching each block, LogC, loader, libm and
+selected host runtime independently also rebuilt once. A binding collision
+and selecting the combined fragment as a vertex both failed with the
+specific lowering diagnostic and preserved the prior executable and depfile.
+
+An idle Xeon E5-2676 v3 on host 11 held both host timing locks. CPU idle
+was 99–100% and GPU utilization was 0% on entry. Both applications used the
+same compiler, target, sysroot and catalog. Four alternating fresh-process
+pairs per job count used a warm filesystem. Each executable matched its own
+qualified stock control. The first pair warmed each arm. Values below are
+the medians of the other three pairs, with maximum RSS in KiB.
+
+| Jobs and CPU affinity | Prior / embedded wall s | Prior / embedded CPU s | Prior / embedded peak RSS KiB |
+| --- | --- | --- | --- |
+| 1, CPU 2 | 2.41 / 2.34 | 2.40 / 2.34 | 193936 / 195004 |
+| 4, CPUs 2–5 | 2.52 / 2.50 | 2.87 / 2.86 | 203772 / 204652 |
+
+The prior loader allocated and freed an 856-byte vertex buffer. The new
+loader borrows the executable's words through module creation. Driver
+allocations and GPU timings were unmeasured. The Tower application and
+host runtime passed LLVM bounds and address/leak instrumentation, including
+the stock pixel check. On two driver-linked attempts TSan exited 66 with
+a nested SEGV on another thread before fence evidence. The loader trace
+places the faulting PC inside libclang_rt.tsan. The link maps and disassembly
+retain the runtime objects and the instrumented load_stage accesses.
+Device TSan, full source-language UBSan and proprietary driver instrumentation
+remain unverified.

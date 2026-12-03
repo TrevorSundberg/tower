@@ -16,10 +16,15 @@ import library.graphics.vulkan.synchronization2_abi;
 import examples.shader_package.grading.sample_device;
 import library.graphics.stage_artifact;
 import library.graphics.graphics_shader_input;
+import library.graphics.shader_package;
+import library.graphics.word_grid;
+import {vertex} from ..shader_fragment.triangle;
 import native_present as native_present;
 import native_blocks;
 import logc;
 
+[gpu_vertex(vertex)]
+var triangle_stage: GpuStageArtifact;
 [gpu_fragment(native_present.present)]
 var fragment: GpuStageArtifact;
 
@@ -130,10 +135,16 @@ fn pixels(capture: Capture, data: u8*): bool {
     return true;
 }
 
-fn load_vertex(device: VkDeviceHandle*, module: VkShaderModuleHandle**): bool {
-    var size = getenv("VERTEX_SIZE"); var sha = getenv("VERTEX_SHA");
-    if size == null || sha == null { return vk_failure("stage size and digest required"); }
-    return checked_shader_file(vk_create_shader_module, device, "vertex.spv", convert(usize,atoi(size)), sha, module);
+fn load_stage(device: VkDeviceHandle*, product: GpuStageArtifact*, stage: WordShaderStage, layout: GraphicsPackageLayout,
+        label: u8*, module: VkShaderModuleHandle**): bool {
+    if product.header[0] != GraphicsHeaderVersion || product.header[1] != convert(u8, stage)
+        || product.header[2] != convert(u8, ShaderArtifact.VulkanSpirv) || product.header[3] != convert(u8, layout)
+        || shader_little_word(&product.header[4]) != 0 || product.size % sizeof(u32) != 0 {
+        return vk_failure(label);
+    }
+    var created = vk_create_shader_module(device, bits(u32*, product.data), product.size / sizeof(u32), module);
+    if !created.called { return vk_failure(label); }
+    return vk_ok(label, created.result);
 }
 
 fn exercise(ctx: ReadbackDevice*): bool {
@@ -181,15 +192,10 @@ fn exercise(ctx: ReadbackDevice*): bool {
     if !vk_ok("create pipeline layout",vkCreatePipelineLayout(device,&pi,null,&layout)) { return false; }
     defer vkDestroyPipelineLayout(device,layout,null);
     var vs: VkShaderModuleHandle* = null;
-    if !load_vertex(device, &vs) { return false; }
+    if !load_stage(device, &triangle_stage, WordShaderStage.Vertex, GraphicsPackageLayout.Position, "vkCreateShaderModule(vertex)", &vs) { return false; }
     defer vkDestroyShaderModule(device,vs,null);
     var fs: VkShaderModuleHandle* = null;
-    if fragment.header[3] != convert(u8, GraphicsPackageLayout.NativeCombined) || fragment.size % sizeof(u32) != 0 {
-        return vk_failure("expected native combined fragment words");
-    }
-    var created = vk_create_shader_module(device, bits(u32*, fragment.data), fragment.size / sizeof(u32), &fs);
-    if !created.called { return vk_failure("invalid embedded fragment span"); }
-    if !vk_ok("vkCreateShaderModule(fragment)", created.result) { return false; }
+    if !load_stage(device, &fragment, WordShaderStage.Fragment, GraphicsPackageLayout.NativeCombined, "vkCreateShaderModule(fragment)", &fs) { return false; }
     defer vkDestroyShaderModule(device,fs,null);
     var pipeline: VkPipelineHandle* = null;
     if !fullscreen_pipeline(device,layout,vs,fs,Target,Rgba32F,&pipeline) { return false; }

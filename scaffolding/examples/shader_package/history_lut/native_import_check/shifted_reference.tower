@@ -1,0 +1,37 @@
+import tower;
+
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fread(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn fclose(file: void*): i32;
+extern fn ferror(file: void*): i32;
+extern fn puts(text: u8*): i32;
+extern fn exit(code: i32): void;
+
+// Adding one clip-space unit to x moves the inclusive left edge to
+// window x=50.5. Pixel 50's center is exactly on the edge.
+var Width: usize = 101;
+var Height: usize = 101;
+fn reference(): bool {
+    var source = fopen("stock/native.rgba32f", "rb");
+    if source == null { return false; }
+    defer fclose(source);
+    var output = fopen("shifted.expected", "wb");
+    if output == null { return false; }
+
+    var clear: f32[4] = {17.0 / 255.0, 34.0 / 255.0, 51.0 / 255.0, 1.0};
+    var row: f32[Width * 4];
+    var row_bytes = sizeof(decltype(row));
+    var rows: usize = 0;
+    var got = fread(bits(u8*, &row), 1, row_bytes, source);
+    while got == row_bytes {
+        for (var x: usize = 0; x < Width / 2; x++) {
+            for (var c: usize = 0; c < 4; c++) { row[4*x+c] = clear[c]; }
+        }
+        if fwrite(bits(u8*, &row), 1, row_bytes, output) != row_bytes { fclose(output); return false; }
+        rows++;
+        got = fread(bits(u8*, &row), 1, row_bytes, source);
+    }
+    return fclose(output) == 0 && got == 0 && ferror(source) == 0 && rows == 5 * Height;
+}
+if !reference() { puts("Cannot generate the five shifted coverage frames"); exit(1); }
