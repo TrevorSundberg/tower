@@ -1,7 +1,7 @@
 import {test, expect} from '@playwright/test';
 import {createHash} from 'node:crypto';
 
-const sourcePath = 'compiler/interpreter.tower';
+const interpreter = 'compiler/interpreter.tower';
 const optional = '/compiler/first-edit/';
 const indexPath = 'compiler/first-edit/index.json';
 
@@ -16,9 +16,12 @@ async function replaceSource(page, original, replacement) {
   }, [original, replacement]);
 }
 
-for (const [name, original, replacement, fault, output, tag, workers] of [
-  ['comment','Shared scalar semantics','Shared scalar behavior!', '503', '4\n', '@desktop-only', '4'],
-  ['operation','return x ^ y;', 'return x | y;', 'missing-index', '7\n', '@mobile-only', '2'],
+for (const [name, sourcePath, original, replacement, fault, output, tag, workers] of [
+  ['comment',interpreter,'Shared scalar semantics','Shared scalar behavior!', '503', '4\n', '@desktop-only', '4'],
+  ['operation',interpreter,'return x ^ y;', 'return x | y;', 'missing-index', '7\n', '@mobile-only', '2'],
+  ['shader emitter','host/llvm_worker_shader.tower',
+    'return emit_bound_word_shader(program, selected, result, stage, ShaderProfile.WebGPU, offset, options, *local, indexed, null);',
+    'return "first-edit checked emitter probe";', 'missing-index', '4\n', '@desktop-only', '4'],
 ]) {
   test('first compiler ' + name + ' edit matches a full build without shipped objects', {tag}, async ({browser, request}, info) => {
     test.setTimeout(600000);
@@ -62,7 +65,7 @@ for (const [name, original, replacement, fault, output, tag, workers] of [
         await page.locator('#project-kind').selectOption('tower:compiler');
         await page.locator('#auto-rebuild-compiler').uncheck();
         await page.getByLabel('Build workers',{exact:true}).selectOption(workers);
-        await page.locator('details[data-path="compiler"] > summary').click();
+        await page.locator('details[data-path="'+sourcePath.split('/')[0]+'"] > summary').click();
         await page.locator('button[data-path="'+sourcePath+'"]').click();
         await replaceSource(page,original,replacement);
         expect(requests).toEqual([]);
@@ -91,7 +94,8 @@ for (const [name, original, replacement, fault, output, tag, workers] of [
         const hits = transport === 'healthy' && indexed;
         expect(result.stats.timings.map(t => t.entry)).toEqual(hits ? compiled : fullUnits);
         expect(result.stats.objectHits).toBe(hits ? recipe.units.length - compiled.length : 0);
-        if (hits) expect(compiled).toHaveLength(2);
+        if (hits && name === 'shader emitter') expect(readers.map(row => row.name)).toEqual(['backend-linker.o']);
+        else if (hits) expect(compiled).toHaveLength(2);
         expect(result.links).toEqual(Object.keys(recipe.reactors));
         const missingIndex = transport === 'missing-index' && indexed;
         expect(failures).toBe(transport === '503' || missingIndex ? 1 : 0);
@@ -197,7 +201,7 @@ test('shipped producer requires its manifest and consumers verify the advertised
           worker.postMessage({id:1, files, buildWorkers:'1', collectShipped:producing});
         });
       } finally { worker.terminate(); }
-    },{mode,producing,sourcePath});
+    },{mode,producing,sourcePath:interpreter});
     expect(result.error).toMatch(expected);
     expect(optionalRequests).toEqual([]);
     if (mode === 'reject') expect(failedManifest).toHaveLength(1);

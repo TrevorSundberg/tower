@@ -207636,3 +207636,70 @@ The existing same-device frame-pump measurements at d4dfc6ec are the timing
 reference. The prior fixture includes offscreen rendering and supplies no
 equivalent Pong timing baseline. No GPU gates ran for this slice. No native
 sanitizer or physical-input latency qualification was performed.
+
+#### First Build after editing the checked browser shader emitter
+
+Distributed compiler manager assignment `8cf0e57b-20ac-40e3-89be-4bb603f79b63`
+used the host 10 Playground release fixture from `93fc665e05e267edc634b3c665a102f4d8ca0afc`.
+The input archive SHA-256 was `14ad4b91f4f8a095b7af9e4f3e1d77c91477c256a6d82938a87a81b79a1cfe54`.
+All six required members and all 212 served assets matched their digests.
+The seven browser controls and shadowing control in that archive cover other edits.
+
+In a fresh Chromium project we replaced the return expression in the packaged
+`host/llvm_worker_shader.tower` with the literal diagnostic
+`"first-edit checked emitter probe"`. The four files of the retained HDR
+fragment sample stayed byte-identical. The page's Build button installed the
+candidate reactors. We passed those actual modules to the public compiler
+hosts. LLVM and cross both returned the probe diagnostic and Graph executed
+`print(7 ^ 3)` with output `4\n`. Restoring the source restored the exact
+5,955-byte WGSL on both backends (SHA-256
+`66512ef97091aee9fe3bfe96885a1301bc9aa152e6725c270dfd4cb1e98e51de`).
+
+The original first Build never requested the index and compiled all 25 units.
+Its ordered-project check admitted existing-file edits only under `compiler/`.
+The browser transport now admits canonical nested Tower sources in the frozen
+unit namespace while keeping root and `types/` setup resources behind the
+existing guards. Tower still checks the compiler's per-unit read receipts.
+The first-edit browser regression compares a healthy download with an
+independent missing-index Build for the emitter edit.
+
+A fresh four-worker `compileUnits` run collected all 25 lookup lists and
+objects from each snapshot, linked every recipe reactor, and ran the same
+checked shader request. All 25 lists matched the original index, including
+lookup order and missing candidates. Only `backend-linker.o` changed, from
+396,964 to 166,915 bytes. With the repair the first Build fetched the index
+and 3,692,815 bytes in 24 verified objects, compiled `units/backend_linker.tower`,
+and linked all three initial candidates. Every hash and public response
+matched the corresponding all-object reference.
+
+After the edited LLVM generator reproduced itself, the ordinary repeated
+Build had 25 hits, zero workers, zero links and reused its candidate checks.
+Restoration from that generation compiled one unit, relinked LLVM and cross
+and reused Graph. An immediate restoration before generator convergence had
+zero object hits as expected. The restored generator also converged and
+reused all checks on the next repeat. These are object and link receipts for
+the editable compiler Build. The experiment measured no temporal opcodes.
+
+Host 10 used a Ryzen 5 9600X (6 cores, 12 threads), Linux 6.8.0-151,
+Chromium 159.0.8154.6 and Playwright 1.65.1. Each row is a fresh desktop
+project with warm filesystem pages. Runs held the host timing lock and ran
+one at a time. Times span the Build click through generation activation.
+CPU is sampled Chromium process time. Peak PSS sums the Chromium processes
+visible to CDP, sampled about every 160 ms.
+
+| Build | Worker limit | Units compiled | Wall s | CPU s | Sampled peak PSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original | 1 | 25 | 42.51 | 51.75 | 2,023,497 |
+| Repaired | 1 | 1 | 6.37 | 13.47 | 2,353,264 |
+| Original | 4 | 25 | 15.91 | 58.81 | 3,138,525 |
+| Repaired | 4 | 1 | 6.87 | 14.45 | 2,345,118 |
+
+The four-worker original had overlapping unit execution on all four lanes.
+The repaired build needed one lane at either limit. The serial repair
+increased sampled peak PSS by 329,767 KiB. Uninstrumented first-edit
+samples, all unit intervals, download digests, actual outputs, the full
+reactor hashes and generator-transition observations accompany the assignment
+evidence. The integration check rebuilt the branch's browser worker and
+regenerated its index with the frozen compiler project. The targeted desktop
+regression and transfer-budget unit test passed. Native sanitizers do not
+instrument this JavaScript worker change.

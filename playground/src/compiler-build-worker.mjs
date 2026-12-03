@@ -46,13 +46,13 @@ self.onmessage = async ({data}) => {
       common?.length === originals.size &&
       ['bedrock.tower','foundation.tower','tower.tower'].every(path => originals.has(path)) &&
       changedPaths.find(path => !path.includes('/') && !originals.has(path));
-    const eligible = samePaths
-      ? changedPaths.every(path => /^compiler\/(?:[a-zA-Z0-9_]+\/)*[a-zA-Z0-9_]+\.tower$/.test(path))
-      : ordered && originals.size === recipe.files.length && current.size === files.length &&
-        recipe.files.every(f => canonical(f.path)) && files.every(f => canonical(f.path)) &&
-        recipe.units.every(u => current.has(u.entry)) &&
-        changedPaths.every(path => path.endsWith('.tower') && !path.startsWith('types/') &&
-          (path.includes('/') || path === addedRoot));
+    const validNamespace = samePaths || (ordered && originals.size === recipe.files.length && current.size === files.length &&
+      recipe.files.every(f => canonical(f.path)) && files.every(f => canonical(f.path)) &&
+      recipe.units.every(u => current.has(u.entry)));
+    // Nested project sources are installed in the unit VFS. Root and types/
+    // resources can also be consumed during setup before the object trace.
+    const eligible = validNamespace && changedPaths.every(path => canonical(path) && path.endsWith('.tower') &&
+      !path.startsWith('types/') && (path.includes('/') || path === addedRoot));
     const generator = compiler?.llvm && compiler.revision === data.previousLinks?.revision
       ? data.previousLinks?.generator : undefined;
     const key = generator && objectHost && eligible && recipe.units.length <= maxObjectCount
