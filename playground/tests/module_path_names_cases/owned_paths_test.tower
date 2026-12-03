@@ -44,8 +44,12 @@ test() {
         }
 
         var imports = path_read_imports(file);
-        for (var j: usize = 0; j < imports; j++) {
-            assert(path_import_resolves(file, j), file);
+        var contexts = path_context_count();
+        for (var context: usize = 0; context < contexts; context++) {
+            path_select_context(context);
+            for (var j: usize = 0; j < imports; j++) {
+                assert(path_import_resolves(file, j), file);
+            }
         }
     }
 }

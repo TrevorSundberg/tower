@@ -1,0 +1,40 @@
+import library.testing;
+
+extern fn context_source(file: u8*, source: u8*): void;
+extern fn context_entry(file: u8*, provider: u8*): void;
+extern fn context_scan(): void;
+extern fn context_has(file: u8*, provider: u8*): bool;
+
+test() {
+    var web = "webgpu_browser";
+    var vk = "vulkan";
+    var helper = "scene/fresh.tower";
+    var use_provider = "import selected_provider as device;";
+    context_source("library/graphics/providers/webgpu_browser.tower", "");
+    context_source("library/graphics/providers/vulkan.tower", "");
+    context_source(helper, use_provider);
+    context_source("scene/sibling.tower", use_provider);
+    context_source("scene/pass.tower", "import fresh as package;");
+    context_source("scene/browser.tower", "import pass;");
+    context_source("mip/browser.tower", "import .scene.pass as planes;");
+    context_source("native.tower", "import scene.fresh;");
+    context_entry("scene/browser.tower", web);
+    context_entry("mip/browser.tower", web);
+    context_entry("native.tower", vk);
+    context_scan();
+    assert(context_has(helper, web) && context_has(helper, vk), "both provider contexts reach the shared helper");
+    assert(!context_has("scene/sibling.tower", web), "unimported sibling stays standalone");
+    assert(context_has("library/graphics/providers/webgpu_browser.tower", web)
+        && !context_has("library/graphics/providers/webgpu_browser.tower", vk), "WebGPU selection");
+    assert(context_has("library/graphics/providers/vulkan.tower", vk)
+        && !context_has("library/graphics/providers/vulkan.tower", web), "Vulkan selection");
+
+    context_source("scene/browser.tower", "");
+    context_scan();
+    assert(context_has(helper, web), "mip entry still imports the helper");
+    context_source("scene/moved.tower", use_provider);
+    context_source("scene/pass.tower", "import moved;");
+    context_scan();
+    assert(!context_has(helper, web) && context_has(helper, vk), "last WebGPU import moved");
+    assert(context_has("scene/moved.tower", web) && !context_has("scene/moved.tower", vk), "renamed helper");
+}

@@ -8,6 +8,9 @@ extern fn path_name(index: usize): u8*;
 
 extern fn path_read_imports(file: u8*): usize;
 
+extern fn path_context_count(): usize;
+extern fn path_select_context(index: usize): void;
+
 extern fn path_import_resolves(file: u8*, index: usize): bool;
 
 extern fn upgrade_open(project: u8*, recipe: u8*): void;

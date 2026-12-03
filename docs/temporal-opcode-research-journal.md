@@ -195601,6 +195601,104 @@ and a retained generated Linux registry via `TOWER_NATIVE_BUILD`
 The change affects test configuration only. The existing application and
 device receipts retain their original revisions.
 
+### Indirect provider imports in the owned-path audit
+
+Host 4, assignment `fab1620f-a50a-493d-8bd9-a51d0c1a54c4`. Frozen main
+`49e0ac13dbeca158a63c36ddfe7ce4d03b6b4394` includes the shared Make
+entries (`948ecf03`), Rendering's explicit scene mappings (`4270a9a0`),
+and host 11's independent audit (`90777f4c`). The supplied archive and its
+nine required members matched the manifest. The only audit change since
+the shared entries was the three file bindings. Rendering's intervening
+work supplied the comparison guests. This experiment changes the focused
+source audit and its test inputs.
+
+**Native comparison.** A clean Linux development kit from that freeze
+(`bash playground/scripts/build_linux_x64.sh OUT`, checked-in Linux x64
+bootstrap, Debian LLVM 19.1.7, six build lanes) produced compiler SHA-256
+`5e3d98bf6cd3ba2ec9a2ca3b490771b8f5f26dd22275a17a9db87870a3b6aedc`.
+Each scene Makefile read its own `webgpu_browser.entry`. With
+`TOWERC=OUT/towerc sources=OUT/share/tower JOBS=1`, both WebIDL products
+built and the next `make -q` returned zero. Direct replay used the same
+entry, Foundation, wasm32 target, `--webidl`, provider catalog and depfile
+arguments. For each edit below we compared the product bytes and complete
+ordered depfile with this replay, normalizing only the test-tree prefix.
+
+| Guest | Unique program modules | Product SHA-256 |
+| --- | ---: | --- |
+| scene.wasm | 27 | `94ba953270513376eb61079f309fbf1a7912f9699426b9bb2420b158bbae1b13` |
+| scene_mip.wasm | 30 | `0ca90d50aa3ae348eb23198971805fb86c5ccdcbced7ef8d1ef7a2b249d2c68a` |
+
+These match Rendering's `scene_mip_5667ed65` input scene and
+`scene_mip_encoder_581119b4` stock installation. The older
+`scene_planes_webgpu_95012e88` scene has digest `7d11d10b…` and predates
+the split. The current combined guest also matches the program and catalog
+source set in Rendering's retained depth-edit depfile after relocation.
+The build additionally reads the catalog, its constraint declaration, the
+compiler and the Wasm runtime. The portable loader's program sets matched
+the remaining native sources exactly for each root, including the provider.
+
+**Edits and controls.** Moving the contents of `scene_package.tower` to
+`fresh_package.tower`, leaving an import-only original and updating all
+three importers preserved both frozen Wasm products. The original audit
+exited 1 at the fresh helper's `selected_provider` import. After another
+rename, adding only the new explicit binding to the original audit made
+both original registrations pass. In the candidate, both moves passed
+without adding a binding. Leaving the old helper on disk after removing
+its last import failed on its own filename. A separate unreferenced sibling
+in the same directory also failed. A sibling of the generated Vulkan
+fixture could not import its neighbor's `products.tower`.
+
+A second fixture imported `provider_link.tower` from the scene package
+and a temporary independently configured Vulkan entry. The shared file
+imported `selected_provider`. Both WebIDL depfiles gained exactly this
+module. The Vulkan library build and portable Vulkan session agreed on
+the complete program source set and selected `vulkan.tower`. With that
+provider removed, the diagnostic named the Vulkan entry and
+`provider_link.tower` despite both WebGPU entries having a valid binding.
+Placing the extra import first changed the guest bytes. Placing it after
+function declarations failed Tower's import-order check. Placing it
+immediately after the original provider import preserved both frozen
+products. The first two results are retained in the raw packet.
+
+**Implementation.** The audit mounts actual source text and asks Bedrock
+to import each configured entry in a fresh session. Each provider has its
+own host. The standalone spelling audit then mounts empty source bodies
+and checks every binding under which a file was reached, or the unbound
+host for an unreferenced file. Generated module names are supplied only
+when checking their declaring entry. A single-line success cache includes
+the provider. The ordinary suite requires the portable reactor and Linux
+registry. Native builds and depfiles serve as independent acceptance
+evidence. The Tower regression also drops the first of two WebGPU roots,
+checks the survivor, then renames the dependency while a Vulkan root
+retains the old name.
+
+**Focused measurements.** Host 4, i7-11700KF (8 cores, 16 logical CPUs),
+Debian 12, Node 24.22.3, CPU 8, one Node test at a time. Both host timing
+locks were held. Six fresh processes ran A/B/B/A/A/B with warm filesystem
+caches, identical scaffolding and no diagnostic probes. The selected
+822adaaf portable reactor SHA-256 was `b1c5d555a8bdecf92d915da34f07260764bd42a7636fd92a0d9f190b8bea9d88`.
+The supplied LLVM 19.1.7 Linux registry was `7a4f72757b6eb043389dc5841e1a465e593aa24a7ab5769f7e3eeab39dab01fe`.
+GNU time measured the same two original Node registrations in every pair.
+
+| Audit | Wall s | User s | System s | Max RSS KiB |
+| --- | --- | --- | --- | --- |
+| Previous | 3.08 / 3.07 / 3.06 | 2.99 / 2.99 / 2.98 | .09 / .08 / .08 | 210272 / 211448 / 210768 |
+| Entry contexts | 4.05 / 3.98 / 4.11 | 3.93 / 3.88 / 4.01 | .11 / .10 / .09 | 287532 / 288724 / 281036 |
+
+A prototype registering full source bodies in each Wasm module environment
+peaked at 438636 KiB on the moved input. The virtual filesystem streams
+requested module bytes into the guest. The final implementation costs
+0.98 s median on the matched pair and removes the manually synchronized
+indirect bindings. Including the additional regression, all three tests
+passed in 4.46 s, 295644 KiB peak. All three also passed on V8 Liftoff with
+explicit Wasm bounds and stack checks and forced memory movement on growth.
+The edits are to the Node test transport and interpreted Tower tests.
+Native ASan, UBSan and TSan provide no instrumentation of those paths.
+The native guest checks compare artifacts. Device evidence belongs to
+Rendering's retained products. The raw packet includes the compiler and
+reactor identities, commands, individual timings, per-root reads, complete
+depfiles, Wasm products and failed controls.
+
 ### Retained direct WebIDL guest build after an entry rename
 
 Assignment `8447f7a0-e3c3-40b6-b0ea-92bf43944276` on Linux host 11.
