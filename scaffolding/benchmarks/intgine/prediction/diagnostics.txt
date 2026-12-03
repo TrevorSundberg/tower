@@ -1,0 +1,73 @@
+Measured checkout cd55f9dadb3d845592f66235cc584ba58d52e634
+WSL host Intel(R) Core(TM) Ultra 9 285K
+Load before run 0.30 0.15 0.05 1/418 1076
+
+effects-retire-fast-1
+failure revision 1, global span start 21644, entry base 21552
+Temporal repair requires a new control path
+
+scene-delete-graph-1
+failure revision 1, global span start 22516, entry base 21552
+Temporal repair requires a new control path
+
+scene-delete-fast-1
+failure revision 1, global span start 22516, entry base 21552
+Temporal repair requires a new control path
+
+scene-insert-graph-1
+failure revision 1, global span start 22516, entry base 21552
+Temporal repair requires a new control path
+
+scene-insert-fast-1
+failure revision 1, global span start 22516, entry base 21552
+Temporal repair requires a new control path
+
+boundary-delete-graph-1
+failure revision 1, global span start 21789, entry base 21552
+Temporal repair requires a new control path
+
+boundary-delete-fast-1
+failure revision 1, global span start 21789, entry base 21552
+Temporal repair requires a new control path
+
+boundary-flip-fast-1
+failure revision 1, global span start 21723, entry base 21552
+Temporal repair requires a new control path
+
+SHA-256 manifest (inputs, executable and oracle outputs)
+559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd  active.in
+b2b04a03d3a79833f62baa4a31fd42094324e745529687360cadbc6bac07276e  capped.in
+2ed9501947094c9d2a680b28c39b612fa7fa1b19509667f1d24756c5b81fd513  changed.in
+bf057417d45860bd3fc34f8587ea2c9347a5e41859cdde6f93248012ebea43b1  clamped.in
+eedcf229a24d175c1499705b3689c7a8a45d2957229e160c0ae3897b63b002e5  corrected.in
+beead77994cf573341ec17b58bbf7eb34d2711c993c1d976b128b3188dc1829a  one.in
+752e9dbc181c37f8bc22cebf4038ea8fabfd0e939c9ad6acbe6349bc51d48ec5  predicted.in
+df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c  retired.in
+eedcf229a24d175c1499705b3689c7a8a45d2957229e160c0ae3897b63b002e5  same.in
+768a5cb9920464068051037c11cfcd02aa1b1b88eaf05f8dfedc68e648bb2ca5  short.in
+6f004bb96978ba38d9e00badb33f71ac7b6f43863d7014f8ceb3469b5b62fab7  stress.in
+431f576f0b83e175b09ff43a505071b517544479f36ad22c833813b9450c0045  two.in
+752e9dbc181c37f8bc22cebf4038ea8fabfd0e939c9ad6acbe6349bc51d48ec5  undo.in
+58bb119c35513a451d24dc20ef0e9031ec85b35bfc919d263e7e5d9868909cb5  active.ref
+6591786051d3780dbd2ae62da67b19fa169eb0dbfae9bb1845b4a0164d0d9d01  capped.ref
+2ed9501947094c9d2a680b28c39b612fa7fa1b19509667f1d24756c5b81fd513  changed.ref
+82f1c2625fe8ad6de6aaaaaf57c39a4ae5dafc8bd2d6aa6066dc9d2c15af6560  clamped.ref
+82f1c2625fe8ad6de6aaaaaf57c39a4ae5dafc8bd2d6aa6066dc9d2c15af6560  corrected.ref
+beead77994cf573341ec17b58bbf7eb34d2711c993c1d976b128b3188dc1829a  one.ref
+c021c1b9188c7c27c6e37c86d32633f3bc4ac4ac220024d814c79c0e3c321220  predicted.ref
+df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c  retired.ref
+82f1c2625fe8ad6de6aaaaaf57c39a4ae5dafc8bd2d6aa6066dc9d2c15af6560  same.ref
+30e741f1ff9014bfaacf5b9fef2a4af55d72a2163be4e406a468fb4d830a43fd  short.ref
+5472043a69f89bcf27cf058a46b6c52616559854e711979074e68d0002b55488  stress.ref
+6591786051d3780dbd2ae62da67b19fa169eb0dbfae9bb1845b4a0164d0d9d01  two.ref
+c021c1b9188c7c27c6e37c86d32633f3bc4ac4ac220024d814c79c0e3c321220  undo.ref
+42c935159187a3b63ba9a8940a50efffb2cfcd28cb3ea9868903a31b387e0b5d  scene
+0ae5e59ca1ae0baf71df2ba55531aad7e342a4b4a0d01de53739b86cd17d4c23  boundary
+e8e9655cda547d7644fa215bd76b893a6486336190c3d1773db624f705e5422d  effects
+f4515d0c9b3ce1186f4b4cdf6263b9fc4c1c1470718589009779061c74a18f87  boundary.tower
+00e089708d43d5e6f98fff20cdfa8d9f7332cd88c504c9cd6f607d11cdc0a5f7  effects.tower
+eae3e7163a7952de5a34eab7a844257ae5e2f881598752568fa2aa3e637c3879  measure.tower
+7392197d5af4bfc869be01e76a925aaad11408f6d84642dc05bb9faa8ddf6746  scene.tower
+5c4ffc48562b797b23eb40d90e4b1cdf9bc9f7a540f1ba6636bebd7f39becdc4  Program.cs
+7aa0cf4121e3ca93e0b5c1401695d723142780f7ec63c3351b45d6b8dcd269c3  towerc
+57f10dc33cd942ead1845d7c81fc10d869798bcb85bf10c42151c6581f1fb0f7  tower-execution-tests

@@ -42,3 +42,38 @@ current occurrence ID, stream, byte offset and length followed by the number
 of differing lanes in that write. An absent write has occurrence ID zero.
 The raw results preserve the diagnostic and its source offset for rejected
 candidates.
+
+## Measured results
+
+Five serial samples on a Core Ultra 9 285K under WSL. The [revision CSV](revisions.csv),
+[process CSV](process.csv), [repair trace](repair_trace.txt), and
+[diagnostics and hashes](diagnostics.txt) identify the measured checkout.
+
+| Eight-tick scene | Graph | Fast |
+| --- | ---: | ---: |
+| Initial recording, median | 8.53 ms | 7.38 ms |
+| Mid-history correction, median | 375 µs | 362 µs |
+| Identical input, median | 4.5 µs | 4.1 µs |
+| Clamp-equivalent edit, median | 302 µs | 304 µs |
+| Correction guest dispatches / reused | 130 / 31,096 | 129 / 24,657 |
+| Correction recorder dispatches | 41 | 49 |
+| Later independent body dispatches, initial / correction | 1,408 / 0 | 1,024 / 0 |
+| Retained index bytes | 13,673,280 | 14,295,872 |
+
+The clamp-equivalent edit changed one input byte and dispatched 20 Graph
+or 19 Fast guest opcodes, with zero changed writes. A correction changed
+five effect writes. Clean Tower and C# matched on every scene input,
+including the shortened input. The clean executable finished below GNU
+time's 10 ms resolution and peaked at 1,152 KiB RSS in these samples.
+At 64 ticks the retained index reached 109,093,696 bytes on Graph and
+114,074,432 bytes on Fast, with approximately 180 MiB process peak RSS
+in the first sample. This exercised input capacity, with occurrence
+history still below its limit.
+
+Both opcode backends rejected insertion and deletion at the tick loop
+with `Temporal repair requires a new control path`. The two-byte fixture
+reproduces the read-count control change without the scene. In the
+one-byte effect fixture, Graph retired the stdout write at previous
+range [0, 1) and retained the stderr occurrence as it shifted to the
+same range. Fast rejected the control change. The test does not measure
+LLVM temporal recording, history-limit saturation, or worker overlap.
