@@ -206560,6 +206560,82 @@ of 209.0/225.0 µs at `ed157968` and 213.8/200.0 µs with the length label.
 The maximum sampled renderer peak RSS was 160,320 and 162,652 KiB in a
 shared process. These measurements cover the tooltip and DOM update.
 The compiler, guest runtime and opcode selector have their own checks.
+### Relocating a scalar store in retained Graph execution
+
+Host 4, assignment `b9380abd-1ea7-4daa-b721-963c8d1852ef`, based on the
+published candidate-page ABI at `dc3fcdc349`. A two-byte unaligned store
+that moved one byte to the right changed fresh output from .ab.. to ..ab.
+The baseline refused with "Temporal repair requires a new store address."
+Moving the two byte subscriptions requires uncovering their predecessors
+at the old address and shadowing versions at the new address.
+
+The Graph recorder retains the memory bound at dispatch. Repair moves
+each lane's existing version link to its position among writes at the new
+address. On the first relocation the candidate copies only the address
+index and version links. No guest memory or instruction continuation is
+copied. Each affected reader subscribed either to the moved store or to
+the producer it displaces. Reverse-use traversal checks the exact address
+and operand slot. A recorder check compares the selected byte projections
+before dispatch. Equivalent projections publish any new subscriptions
+and leave the guest consumer reusable. Overlapping copies and realloc
+transfers resolve all their sources before their first transfer lane.
+Acknowledgment transfers the private index, publishes changed guest
+bytes and drops vacated index entries. Cancellation and allocation refusal
+discard the candidate's private state. An unbounded backend store still
+requires its recorder to supply the original access bound.
+
+The Tower tests at both guest widths compare every byte of final guest
+memory, the return value and ordered output with fresh execution. Cases
+include overlapping unaligned destinations, two stores exchanging or
+sharing addresses with an intervening read, an overlapping copy, and an
+allocation freed and reused at the same address. A recorded lifetime
+import continues to own the new allocation's bytes. Moving a write into
+a formerly untouched byte before a later allocation birth can require
+creating a new import occurrence. That candidate is refused explicitly.
+The tests also deny the version-index allocation immediately before the
+store, cancel a completed move, reject an out-of-bounds address and
+repeat the displayed input. No-op dispatches zero. The direct Wasm ABI
+checks every row, edge, dispatch ID and source trace across acknowledgment.
+
+In the ordinary seven-byte buffer fixture the first stdout write's
+operand links for the 32-bit guest moved from store 421 lanes 0 and 1 at
+indices 1 and 2 to the same lanes at indices 2 and 3. Fill producer 44
+regained index 1. Input 0ab → 1ab dispatched 40 of 504 guest occurrences
+and reused 464. The recorder inspected 513 entries and checked 81 edges.
+The equal-value move 0.. → 1.. dispatched 32 guest occurrences with
+zero output writes and zero changed effects. The following data edit
+reached the new location. Four edit/undo cycles retained 88,704 index
+bytes after the first move, compared with 93,376 at initial recording.
+The private byte/version index used 6,592 bytes while staged. The first
+move published 17 changed guest bytes, including the selector and
+intermediates. A repeated input published zero.
+
+Host 4 reserved CPU 8 on the i7-11700KF for two serial processes per arm
+in forward and reverse order, with one WebAssembly lane per execution.
+The median of the six warm 32-bit 0ab → 1ab samples was 0.059 ms wall,
+0.060 ms CPU. The checkpoint baseline took 1.522/1.523 ms, dispatching
+162 interpreter tasks. Ordinary fresh compilation plus execution took
+7.333/7.337 ms, dispatching 179 interpreter tasks. Initial instrumented
+recording after compilation took 6.714 ms; identical input took
+0.027 ms. With fixed addresses, changing one value cost 0.047 ms on the
+old opcode reactor and 0.048 ms on the new one. Whole-process peak RSS
+across arms was 151,548–161,972 KiB. These measurements use the same
+checked source and bytes and include ABI receipt and output handling.
+Only the ordinary arm includes a fresh compile on each input. The first
+prototype scanned every subsequent row's range on relocation. The
+reverse-use version reduced the recorder count on the first move from
+617 to 513, with identical guest dispatches and output.
+
+The native Graph suites, portable direct ABI matrix, and native ASan
+and TSan execution suites passed. TSan needed seven launches during
+initial validation because the host refused the first six address-layout
+requests at runtime startup. The native instrumented helpers and logs
+are in the assignment archive. The first development build exposed a
+missing import for the vector type. No Wasm sanitizer or source-level
+Tower UBSan result is available. General changed control paths, new
+lifetime import occurrences, and changed copy destinations or lengths
+remain open.
+
 ### Inspecting a Graph candidate before display acknowledgment
 
 Host 4, assignment `b9380abd-1ea7-4daa-b721-963c8d1852ef`. The checkbox

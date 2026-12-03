@@ -9,6 +9,8 @@ import .compiler.execution_graph_temporal;
 import .compiler.temporal_opcodes;
 import .compiler.temporal_opcode_types;
 import .library.temporal_source_diff;
+import .library.work_budget;
+import .library.work_budget_types;
 import .library.bytes_types;
 import .library.bytes_interface;
 import .host.driver_support;
@@ -467,6 +469,141 @@ fn opcode_test_copy_source(req: DriverRequest*, width: u32, fast: bool): void {
     }
 }
 
+fn opcode_store_oracle(req: DriverRequest*, session: ExecutionSession*, source: u8*, width: u32, image: u8*): void {
+    var clean: ExecutionSession = default; defer execution_session_close(&clean);
+    execution_compile(&clean, source, width, req.modules);
+    var input = init(GraphCleanInput){image: init(SourceSnapshot){data: image, size: strlen(image)}, cursor: 0};
+    clean.foreign_call = graph_clean_platform; clean.output_context = bits(void*, &input);
+    execution_run(&clean, 13, 70000);
+    var run = session.graph_temporal.accepted;
+    execution_check(clean.machine.done && !clean.machine.failed && clean.machine.entry_result == run.result
+        && execution_equal(&clean.output, &run.output) && execution_bytes_equal(clean.machine.memory.data, clean.machine.memory.length,
+            session.machine.memory.data, session.machine.memory.length), "relocated store matches fresh result, output and every guest byte");
+}
+
+fn opcode_test_store_address(req: DriverRequest*, width: u32): void {
+    var path: ByteBuffer = default; var source: ByteBuffer = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&source);
+    execution_check(driver_request_path(&path, "", req.root, "tests/whole_program_store_address_fixture.tower")
+        && driver_read_file(path.data, &source), "open unaligned store fixture");
+    execution_fixture_input(req, "store_address.tower");
+    var session: ExecutionSession = default; defer execution_session_close(&session);
+    execution_compile(&session, source.data, width, req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
+        && execution_session_opcode_enable(&session, request), "enable checked store entry");
+    var images: u8*[10] = {"0ab","1ab","2ab","0..","1..","1x.","3XY","0ab","1ab","1ab"};
+    var store: usize = 0; var versions: usize = 0; var ticket: u32 = 0;
+    for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
+        var image = images[i];
+        ticket++;
+        execution_check(graph_test_begin(&session, 1, ticket, image), "begin store input");
+        graph_test_finish(&session);
+        var run = session.graph_temporal.accepted;
+        opcode_store_oracle(req, &session, source.data, width, image);
+        var h = &run.history;
+        var write = &h.rows.data[run.writes.data[0].occurrence-1];
+        var offset = 1+convert(usize, image[0] & 3);
+        var operand = h.edges.data[write.first+3+offset].operand;
+        if ticket == 1 { store = operand.producer; versions = h.versions.length; }
+        execution_check(operand.producer == store && operand.lane == 0 && h.rows.data[store-1].kind == TemporalOpcode.Store
+            && h.rows.data[store-1].detail == write.address+offset && h.versions.length == versions,
+            "stable store identity, byte address and bounded version links");
+        for (var i: usize = 0; i < convert(usize, write.value); i++) {
+            var byte = h.edges.data[write.first+3+i].operand;
+            execution_check(i >= offset && i-offset < 2 ? byte.producer == store && byte.lane == convert(u32, i-offset)
+                : byte.producer != store, "only selected destination lanes subscribe to this store");
+        }
+        execution_check(run.writes.length == 4 && run.writes.data[1].stream == 2, "ordered effects survive relocation");
+        if ticket == 5 {
+            execution_check(run.changes.length == 0, "equal-valued relocation changes no effect bytes");
+            foreach (var dispatched in &run.repair.dispatched) {
+                foreach (var &effect in &run.writes) { execution_check(dispatched != effect.occurrence, "equal projected inputs reuse write"); }
+            }
+        }
+    }
+    var prior = session.graph_temporal.accepted;
+    ticket++;
+    execution_check(graph_test_begin(&session, 1, ticket, "0ab"), "begin allocation limit trial");
+    var candidate = session.graph_temporal.candidate;
+    while !session.machine.done && !session.machine.failed && candidate.repair.cursor < store-1 { execution_session_graph_step(&session, 1); }
+    var limit: WorkBudget = default;
+    execution_check(work_budget_init(&limit, 1, 1, 1), "open private index byte limit");
+    var budget = prior.history.budget;
+    prior.history.budget = &limit;
+    execution_session_graph_step(&session, 1);
+    prior.history.budget = budget;
+    execution_check(session.machine.failed && session.error.data != null && strstr(session.error.data, "relocated store versions") != null
+        && execution_session_graph_cancel(&session) && work_budget_dispose(&limit)
+        && session.graph_temporal.accepted == prior, "index allocation refusal leaves displayed state live");
+    execution_check(graph_test_begin(&session, 1, ticket+1, "0ab"), "begin speculative relocation");
+    while !session.machine.done && !session.machine.failed { execution_session_graph_step(&session, 3); }
+    execution_check(graph_prepare_result(session.graph_temporal) && session.graph_temporal.candidate.repair.moved.versions.length == versions
+        && execution_session_graph_cancel(&session) && session.graph_temporal.accepted == prior, "cancel private version chains");
+    execution_check(graph_test_begin(&session, 1, ticket+2, "8ab"), "begin out-of-bounds relocation");
+    while !session.machine.done && !session.machine.failed { execution_session_graph_step(&session, 5); }
+    execution_check(session.machine.failed && !graph_accept(session.graph_temporal) && execution_session_graph_cancel(&session)
+        && session.graph_temporal.accepted == prior, "refused relocation preserves accepted versions");
+    execution_check(graph_test_begin(&session, 1, ticket+3, "1ab"), "repeat displayed store");
+    graph_test_finish(&session);
+    execution_check(session.graph_temporal.accepted.repair.dispatched.length == 0, "no guest work after abandoned moves");
+}
+
+fn opcode_test_store_aliases(req: DriverRequest*, width: u32): void {
+    var source = "import tower; import library.platform; var input:u8[3]; platform_read(0,&input[0],3); var b:u8[6]; var a=convert(usize,input[0]&3); var c=convert(usize,input[1]&3); b[a]=input[2]; var between=b[c]; b[c]=input[1]; platform_write(1,&between,1); platform_write(2,&b[0],6);";
+    execution_fixture_input(req, "store_aliases.tower");
+    var session: ExecutionSession = default; defer execution_session_close(&session);
+    execution_compile(&session, source, width, req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program, session.program.root, 3, &request)
+        && execution_session_opcode_enable(&session, request), "enable two ordered stores");
+    var images: u8*[9] = {"00x","12y","21z","11a","22b","30c","03d","00x","00x"};
+    var id: u32 = 0;
+    for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
+        var image = images[i];
+        id++;
+        execution_check(graph_test_begin(&session, 3, id, image), "move both stores and intervening reader");
+        graph_test_finish(&session);
+        opcode_store_oracle(req, &session, source, width, image);
+    }
+}
+
+fn opcode_test_store_lifetime(req: DriverRequest*, width: u32, initialized: bool): void {
+    var source = initialized
+        ? "import tower; import library.platform; var k:u8; platform_read(0,&k,1); var b=alloc(u8,16); fill(b,46,16); b[convert(usize,k&1)]=88; free(b); var again=alloc(u8,16); platform_write(1,again,2); free(again);"
+        : "import tower; import library.platform; var k:u8; platform_read(0,&k,1); var b=alloc(u8,16); b[convert(usize,k&1)]=88; free(b); var again=alloc(u8,16); platform_write(1,again,2); free(again);";
+    execution_fixture_input(req, "store_lifetime.tower");
+    var session: ExecutionSession = default; defer execution_session_close(&session);
+    execution_compile(&session, source, width, req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program, session.program.root, 5, &request)
+        && execution_session_opcode_enable(&session, request) && graph_test_begin(&session, 5, 1, "0"), "record two allocation lifetimes");
+    graph_test_finish(&session);
+    var prior = session.graph_temporal.accepted;
+    var effect = prior.writes.data[0].occurrence;
+    var write = &prior.history.rows.data[effect-1];
+    var imported = prior.history.edges.data[write.first+3].operand.producer;
+    execution_check(prior.history.rows.data[imported-1].kind == TemporalOpcode.LifetimeByte
+        && prior.history.rows.data[imported-1].allocation == write.allocation, "reused address reads through its new birth");
+    execution_check(graph_test_begin(&session, 5, 2, "1"), "move store across allocation birth");
+    if initialized {
+        graph_test_finish(&session);
+        opcode_store_oracle(req, &session, source, width, "1");
+        var h = &session.graph_temporal.accepted.history;
+        var edge = h.edges.data[h.rows.data[effect-1].first+4].operand;
+        var birth = &h.rows.data[edge.producer-1];
+        var stored = h.edges.data[birth.first].operand.producer;
+        execution_check(birth.kind == TemporalOpcode.LifetimeByte && birth.allocation == h.rows.data[effect-1].allocation
+            && h.rows.data[stored-1].kind == TemporalOpcode.Store && h.rows.data[stored-1].allocation != birth.allocation,
+            "relocated value crosses the recorded lifetime import");
+    } else {
+        while !session.machine.done && !session.machine.failed { execution_session_graph_step(&session, 7); }
+        execution_check(session.machine.failed && session.error.data != null && strstr(session.error.data, "new allocation lifetime byte") != null
+            && !graph_accept(session.graph_temporal) && execution_session_graph_cancel(&session)
+            && session.graph_temporal.accepted == prior, "new birth import required; retain displayed provenance");
+    }
+}
+
 fn opcode_test_copy_limits(req: DriverRequest*, width: u32, fast: bool): void {
     var source = "import tower; import library.platform; var b:u8[4]; platform_read(0,&b[0],4); var flags=b[0]; var from=&b[1]+convert(usize,flags & 4)*33554432; copy(&b[2+(flags & 1)],from,1+convert(usize,(flags >> 1) & 1)); platform_write(1,&b[2],1);";
     execution_fixture_input(req, "copy_bounds.tower");
@@ -569,6 +706,10 @@ fn opcode_test_pending_retirement(req: DriverRequest*, width: u32, fast: bool): 
 
 fn temporal_opcode_graph_tests(request: DriverRequest*): void {
     for (var width: u32 = 4; width <= 8; width += 4) {
+        opcode_test_store_address(request, width);
+        opcode_test_store_aliases(request, width);
+        opcode_test_store_lifetime(request, width, true);
+        opcode_test_store_lifetime(request, width, false);
         for (var engine: usize = 0; engine < 2; engine++) {
             var fast = engine != 0;
             opcode_test_pending_retirement(request, width, fast);

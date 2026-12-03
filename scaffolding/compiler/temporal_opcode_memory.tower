@@ -1,0 +1,73 @@
+import tower;
+import temporal_opcode_types;
+import temporal_opcodes;
+import interpreter_types;
+import .library.work_vector;
+import .library.work_vector_types;
+
+// An edit that relocates writes owns a private copy of the version links
+// and their byte-address index. The guest bytes stay with the displayed run.
+struct TemporalMovedMemory {
+    bytes: work_vector(TemporalByteVersion);
+    versions: work_vector(TemporalVersionLink);
+}
+
+fn opcode_moved_close(memory: TemporalMovedMemory*): void {
+    work_vector_dispose(&memory.bytes);
+    work_vector_dispose(&memory.versions);
+}
+
+fn opcode_moved_open(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*): bool {
+    return memory.versions.length != 0 || (im_copy_vector(&memory.bytes, &h.memory, h.memory.length, h.budget)
+        && im_copy_vector(&memory.versions, &h.versions, h.versions.length, h.budget));
+}
+
+fn opcode_selected_byte(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, address: usize, id: usize): TemporalOperand {
+    return memory.versions.length == 0 ? opcode_memory_before(h, address, id)
+        : opcode_version_before(&memory.bytes, &memory.versions, address, id);
+}
+
+fn opcode_byte_head(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, cell: TemporalByteVersion*): void {
+    cell.source = cell.version == 0 ? opcode_word(1) : memory.versions.data[cell.version-1].source;
+    cell.allocation = cell.version == 0 ? 0 : opcode_allocation_before(h, cell.address, cell.source.producer+1);
+}
+
+// Relink the same lane at its new address, between writes before and after
+// this occurrence. Overlapping destinations can temporarily contain two
+// different lanes of the same store while the remaining links are moved.
+fn opcode_move_binding(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, old: usize, address: usize,
+    id: usize, lane: usize): bool {
+    var at = opcode_byte_index(&memory.bytes, old);
+    if at == memory.bytes.length || memory.bytes.data[at].address != old { return false; }
+    var cell = &memory.bytes.data[at];
+    var slot = &cell.version;
+    while *slot != 0 {
+        var link = &memory.versions.data[*slot-1];
+        if link.source.producer == id && link.source.lane == convert(u32, lane) { break; }
+        slot = &link.previous;
+    }
+    var version = *slot;
+    if version == 0 { return false; }
+    var moved = &memory.versions.data[version-1];
+    *slot = moved.previous;
+    opcode_byte_head(h, memory, cell);
+
+    at = opcode_byte_index(&memory.bytes, address);
+    if at == memory.bytes.length || memory.bytes.data[at].address != address {
+        if !work_vector_reserve(&memory.bytes, h.budget, memory.bytes.length+1) { return false; }
+        if at < memory.bytes.length {
+            copy(memory.bytes.data+at+1, memory.bytes.data+at, (memory.bytes.length-at)*sizeof(TemporalByteVersion));
+        }
+        memory.bytes.length++;
+        memory.bytes.data[at] = init(TemporalByteVersion){ address: address, ..default };
+    }
+    cell = &memory.bytes.data[at];
+    slot = &cell.version;
+    while *slot != 0 && memory.versions.data[*slot-1].source.producer > id {
+        slot = &memory.versions.data[*slot-1].previous;
+    }
+    moved.previous = *slot;
+    *slot = version;
+    opcode_byte_head(h, memory, cell);
+    return true;
+}

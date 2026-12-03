@@ -1,0 +1,16 @@
+import tower;
+import library.platform;
+
+var input: u8[3];
+platform_read(0, &input[0], sizeof(decltype(input)));
+var bytes: u8[7];
+fill(&bytes[0], 46, sizeof(decltype(bytes)));
+var offset = 1 + convert(usize, input[0] & 3) + convert(usize, input[0] & 8) * 33554432;
+*bits(u16*, &bytes[offset]) = convert(u16, input[1]) | (convert(u16, input[2]) << 8);
+var first = bytes[1];
+var last = bytes[6];
+platform_write(1, &bytes[0], sizeof(decltype(bytes)));
+copy(&bytes[2], &bytes[1], 4);
+platform_write(2, &bytes[0], sizeof(decltype(bytes)));
+platform_write(1, &first, 1);
+platform_write(1, &last, 1);

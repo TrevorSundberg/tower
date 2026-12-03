@@ -82,8 +82,11 @@ fn im_record_statement(m: IMState*, node: void*, n: FoundationNode*): void {
         var target = n.kind == KAssign ? n.target : node;
         var place = im_producer(m, target, true);
         var value = im_producer(m, n.value, false);
-        if !h.failed { opcode_store(h, node, convert(usize, h.rows.data[place-1].value),
-            im_type_size(&im_cached_node(m, target).type), place, value); }
+        if !h.failed {
+            var id = opcode_store(h, node, convert(usize, h.rows.data[place-1].value),
+                im_type_size(&im_cached_node(m, target).type), place, value);
+            if !h.failed { h.rows.data[id-1].extent = m.memory.length; }
+        }
     }
     if n.kind == KIf || n.kind == KPrint || n.kind == KReturn {
         var value = n.value == null ? 1 : im_producer(m, n.value, false);

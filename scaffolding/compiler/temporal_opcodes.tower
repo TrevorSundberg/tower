@@ -4,6 +4,7 @@ import semantic_program_types;
 import foundation_types;
 import foundation_tags;
 import .library.work_vector;
+import .library.work_vector_types;
 
 extern fn sem_get(node: void*): FoundationNode*;
 
@@ -80,14 +81,18 @@ fn opcode_arg(h: TemporalOpcodeHistory*, id: usize, producer: usize): void {
     opcode_edge(h, id, opcode_word(producer));
 }
 
-fn opcode_byte_slot(h: TemporalOpcodeHistory*, address: usize): usize {
+fn opcode_byte_index(memory: work_vector(TemporalByteVersion)*, address: usize): usize {
     var lo: usize = 0;
-    var hi = h.memory.length;
+    var hi = memory.length;
     while lo < hi {
         var mid = lo + (hi - lo) / 2;
-        if h.memory.data[mid].address < address { lo = mid + 1; } else { hi = mid; }
+        if memory.data[mid].address < address { lo = mid + 1; } else { hi = mid; }
     }
     return lo;
+}
+
+fn opcode_byte_slot(h: TemporalOpcodeHistory*, address: usize): usize {
+    return opcode_byte_index(&h.memory, address);
 }
 
 fn opcode_binding(h: TemporalOpcodeHistory*, address: usize, value: TemporalOperand): void {
@@ -183,6 +188,7 @@ fn opcode_move(h: TemporalOpcodeHistory*, node: void*, to: usize, from: usize, s
         var id = opcode_row(h, TemporalOpcode.TransferByte, node, opcode_projection(h.rows.data[op.producer-1].value, op.lane), to+i);
         if !h.failed {
             h.rows.data[id-1].operation = operation;
+            h.rows.data[id-1].extent = first;
             if fill_source == 0 { h.rows.data[id-1].address = from+i; }
         }
         opcode_edge(h, id, op);
@@ -196,17 +202,22 @@ fn opcode_is_recorder(row: TemporalOccurrence*): bool {
         || (row.kind == TemporalOpcode.Constant && row.node == null);
 }
 
-fn opcode_memory_before(h: TemporalOpcodeHistory*, address: usize, occurrence: usize): TemporalOperand {
-    var at = opcode_byte_slot(h, address);
-    if at < h.memory.length && h.memory.data[at].address == address {
-        var version = h.memory.data[at].version;
+fn opcode_version_before(memory: work_vector(TemporalByteVersion)*, versions: work_vector(TemporalVersionLink)*,
+    address: usize, occurrence: usize): TemporalOperand {
+    var at = opcode_byte_index(memory, address);
+    if at < memory.length && memory.data[at].address == address {
+        var version = memory.data[at].version;
         while version != 0 {
-            var link = &h.versions.data[version-1];
+            var link = &versions.data[version-1];
             if link.source.producer < occurrence { return link.source; }
             version = link.previous;
         }
     }
     return opcode_word(1);
+}
+
+fn opcode_memory_before(h: TemporalOpcodeHistory*, address: usize, occurrence: usize): TemporalOperand {
+    return opcode_version_before(&h.memory, &h.versions, address, occurrence);
 }
 
 fn opcode_allocation_before(h: TemporalOpcodeHistory*, address: usize, occurrence: usize): usize {

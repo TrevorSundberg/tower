@@ -549,7 +549,10 @@ fn graph_opcode_step(graph: ExecutionGraphTemporal*, budget: usize): void {
         r.inspected++;
         if r.dirty.data[i] != 0 {
             r.pending--;
-            var error = opcode_dispatch(graph.machine, h, r, i+1, &run.input);
+            var error: u8* = null;
+            if r.dirty.data[i] != OpcodeMemoryDirty || !opcode_reuse_memory_inputs(h, r, i+1, &error) {
+                error = opcode_dispatch(graph.machine, h, r, i+1, &run.input);
+            }
             if error != null { graph_stop(graph, error, h.rows.data[i].node == null ? 0 : sem_get(h.rows.data[i].node).start); }
             if graph.machine.failed { return; }
         }
@@ -570,6 +573,13 @@ fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*, 
         run.effect_rows = prior.effect_rows;
         prior.effect_rows = default;
         opcode_publish_selections(&run.history, &run.repair);
+        var moved = &run.repair.moved;
+        var relocated = moved.versions.length != 0;
+        if relocated {
+            work_vector_dispose(&run.history.memory); work_vector_dispose(&run.history.versions);
+            run.history.memory = moved.bytes; run.history.versions = moved.versions;
+            *moved = default;
+        }
         var values = &run.repair.values;
         for (var i: usize = 0; i < values.length; i++) { run.history.rows.data[i].value = values.data[i]; }
         if values.length != 0 {
@@ -578,13 +588,19 @@ fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*, 
                 graph_opcode_input_lane(run, &run.history, lane);
                 run.history.rows.data[id-2].detail = lane.detail;
             }
+            var retained: usize = 0;
             foreach (var &byte in &run.history.memory) {
                 var next = convert(u8, opcode_projection(values.data[byte.source.producer-1], byte.source.lane));
                 if graph.machine.memory.data[byte.address] != next {
                     graph.machine.memory.data[byte.address] = next;
                     run.repair.memory_bytes_changed++;
                 }
+                if relocated && byte.version != 0 {
+                    run.history.memory.data[retained] = *byte;
+                    retained++;
+                }
             }
+            if relocated { run.history.memory.length = retained; }
         }
         work_vector_dispose(values);
         work_vector_dispose(&run.repair.dirty);

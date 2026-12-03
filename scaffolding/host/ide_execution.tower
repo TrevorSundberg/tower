@@ -574,6 +574,11 @@ fn ide_graph_receipt(handle: u32, run: GraphTemporalRun*, prior: GraphTemporalRu
         ide_field(out, "occurrences", h.rows.length);
         ide_field(out, "operandEdges", preview && run.repair.resized ? run.repair.edges.length : h.edges.length);
         ide_field(out, "indexBytes", opcode_index_bytes(h));
+        if preview && run.repair.moved.versions.length != 0 {
+            ide_field(out, "stagedVersionBytes", run.repair.moved.bytes.capacity*sizeof(TemporalByteVersion)
+                + run.repair.moved.versions.capacity*sizeof(TemporalVersionLink));
+        }
+        if !preview && run.had_prior { ide_field(out, "memoryBytesChanged", run.repair.memory_bytes_changed); }
         ide_field(out, "recorderRowsChecked", run.repair.inspected);
         ide_field(out, "consumerEdgesChecked", run.repair.edges_checked);
         ide_field(out, "changedInputBytes", run.repair.changed_bytes);

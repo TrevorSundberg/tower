@@ -480,9 +480,14 @@ The explicit copy's `operation` is its guest occurrence ID. An internal
 reallocation transfer has no guest operation ID in this field.
 Short reads and EOF can change the count and the destination byte versions.
 A write can change its buffer address, byte count, and stream between stdout
-and stderr. Changes to control topology, guest store addresses or the buffer
-arguments supplied to a read currently fail the candidate and preserve the
-last accepted history.
+and stderr. A scalar store can move its byte lanes to another guest address.
+Its occurrence ID stays stable and its `detail` gives the selected address.
+Later reads can subscribe to different producers even when the byte value is
+equal. The candidate owns the changed version links until acknowledgment.
+Moving a store across an allocation birth that needs an additional byte
+import currently fails the candidate. Changed control paths, copy destinations
+or lengths, and changed buffer arguments to a read also retain the last
+accepted history and return a diagnostic.
 The production execution worker selects this request when an ordinary
 `backend: "interpreter"` message supplies `wholeProgramTemporal: true` and
 `graphTemporalVersion: 2`. Use the same `streamKey`, increasing `id` and
@@ -566,3 +571,6 @@ exists. The host groups adjacent stdout removals for display and retains
 the constituent effects and their original byte coordinates. `indexBytes`
 in an accepted receipt measures the allocated capacity of the opcode index
 vectors. A preview reports the currently retained history capacity.
+A preview that stages a relocated store also reports `stagedVersionBytes`
+for the candidate's byte index and version links. The accepted edit reports
+`memoryBytesChanged` for guest bytes actually changed during publication.
