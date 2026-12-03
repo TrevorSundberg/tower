@@ -200883,6 +200883,23 @@ statuses on that handoff. The live site identified
 `65a27171935945f6a239b60386c6c8dfcbf70efa` with archive SHA-256
 `58aab20f27818b161a8562ec0a283f9a36af4761a289cfb4e032a65da338f36e`.
 
+#### Draw’s full native presentation fragment
+
+Draw receipt `f3ea5b3b-797b-49e6-b9c4-eb833ce08e31` confirms downstream
+adoption of the LUT extent API from Tower SDK `3e04157b`. After verifying
+all 148 SDK entries, Draw compiled its attributed `native_present_fragment`
+with its raw and graded paths, LogC and HUD helpers. Draw reports a
+17,884-byte SPIR-V module, SHA-256
+`4c5715183182c919b24873b2ba3922cbee0edbebf9bd7d32dc90e05d78f391d4`,
+that passed validation for Vulkan 1.1 and 1.4. In Draw’s disassembly,
+all three `OpImageQuerySizeLod` results use mip zero of set 0, binding 6,
+element 6. Components 0, 1 and 2 supply width, height and depth. The
+grading sample reads the same descriptor at mip zero.
+
+Draw delivered the source and matching module to its existing island
+assignment `be75bccd` for hardware pixel comparison before rollout.
+The asymmetric-LUT device results above cover Tower’s own fixture.
+
 ### Draw application replay with fragment output helpers and separate scene depth
 
 Draw report `84d34d1f-5aa0-491b-b3d5-caf4c51b16a0` used [Draw
