@@ -90,6 +90,12 @@ cmp "$out/ordinary/input.bin" "$out/ordinary/cancelled.bin"
 sed 's/group: 1, binding: 3/group: 1, binding: 6/' "$example/words.tower" >"$out/words.tower"
 run rebound expected 6
 cmp "$out/ordinary/expected.bin" "$out/rebound/expected.bin"
+for variant in ordinary rebound; do
+    dest="$out/$variant"
+    "$dest/vulkan" "$dest/input.bin" "$dest/recovered.bin" "$dest/discarded.bin" | tee "$dest/discard.log"
+    cmp "$dest/input.bin" "$dest/discarded.bin"
+    cmp "$dest/expected.bin" "$dest/recovered.bin"
+done
 sed -i 's/group: 1, binding: 6/group: 1, binding: 2/' "$out/words.tower"
 if "${build[@]}" >"$out/rejected-app.log" 2>&1; then echo 'accepted overlapping application bindings' >&2; exit 1; fi
 grep -F 'overlapping compute resource bindings' "$out/rejected-app.log"

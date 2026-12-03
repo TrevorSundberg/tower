@@ -1,0 +1,19 @@
+import tower;
+import library.graphics.gpu;
+import library.graphics.vulkan.gpu_commands as vulkan;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.counted_pipeline;
+import library.graphics.vulkan.counted_record;
+import packet;
+import words;
+
+// Record outside a render pass. The caller owns synchronization and retirement.
+fn record_component(pass: GpuComputePass*, pipeline: VkPipelineHandle*, layout: VkPipelineLayoutHandle*,
+        sets: VkDescriptorSetHandle*[2]*, frame: Frame*): void {
+    var cmd = vulkan.vk_compute_command_buffer(pass);
+    vkCmdBindPipeline(cmd, VkComputeBindPoint, pipeline);
+    vkCmdBindDescriptorSets(cmd, VkComputeBindPoint, layout, 0,
+        convert(u32, sizeof(decltype(*sets)) / sizeof(VkDescriptorSetHandle*)), &(*sets)[0], 0, null);
+    vkCmdPushConstants(cmd, layout, VkComputeShader, 0, convert(u32, sizeof(Frame)), bits(void*, frame));
+    vulkan.gpu_dispatch(pass, 1, 1, Effects);
+}

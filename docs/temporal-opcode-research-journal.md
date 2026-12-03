@@ -201378,6 +201378,20 @@ runs both stopped in the driver thread. Jenkins #300 started on descendant
 will exercise this native dispatch on a caller-owned command buffer, with a
 discarded recording and a subsequent fenced submission.
 
+#### Borrowing the indexed-frame Vulkan command buffer
+
+Tower rendering manager assignment `edf96dfd-411b-4b5c-b2d9-e82dfc95ef19`
+started on host 12 at `a555294ed7b7f9bc392f52f382a2186953d9fbdf`,
+which contains `2fd06e98cd532907246951cf342b0f59eb7918f8`.
+The original executable on the physical RTX 4070 Ti reproduced the archived
+stock packet before edits. All 97 files in the binding qualification manifest
+verified. The proposed recorder borrows the caller's recording pass, prepared
+pipeline, layout, two sets and frame. The Vulkan frame API's pipeline setter
+requires a registered current frame. The borrowed adapters used by
+`vulkan_generated_draw` accept this application's independently owned primary.
+The discard control will complete an independent upload before recording and
+resetting the dispatch, then reuse the resources for a checked submission.
+
 ### DXC archive acquisition in a fresh two-job Windows tooling package
 
 The distributed compiler manager assigned host 2 experiment

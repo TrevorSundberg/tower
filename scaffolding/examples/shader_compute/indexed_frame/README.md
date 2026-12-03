@@ -105,6 +105,31 @@ device backends. In the rebound case, change only the binding in
 `asset_layout()` from 3 to 6. For a standalone receiver run set
 `INDEXED_FRAME_EXPECT_ASSET_BINDING=6` to check the actual bind group.
 The stock receiver expects binding 3.
+
+On Vulkan, import `vulkan_component` and call
+`record_component(vk_gpu_compute_pass(cmd), pipeline, layout, &sets, &frame)`
+on an already recording primary outside a render pass. Prepare the pipeline
+from the selected SPIR-V, and populate the two sets in group order using
+`word_layout()` and `asset_layout()`. Include the command window's byte offset
+in its storage descriptor. The call binds the pipeline and sets, pushes the
+128-byte frame, and records the dispatch. The caller can record commands on
+either side, owns the barriers and fence, and keeps the bound resources live
+until the submission retires or the unsubmitted buffer is reset.
+
+The optional final argument to the native replay captures the device storage
+after a discarded dispatch. It fences the input upload independently, records
+and resets the dispatch, maps the storage, then records and submits again with
+the same resources. From a replay directory produced by `check.sh`:
+
+```bash
+set -eu
+for v in ordinary rebound; do
+    "$v/vulkan" "$v/input.bin" "$v/recovered.bin" "$v/discarded.bin"
+    cmp "$v/input.bin" "$v/discarded.bin"
+    cmp "$v/expected.bin" "$v/recovered.bin"
+done
+```
+
 An asset store through a pointer alias and a duplicate storage coordinate
 must each exit nonzero on each target and preserve the last good module
 and manifest. The 3,884-byte packet contains a 128-byte frame, 12 bytes of
