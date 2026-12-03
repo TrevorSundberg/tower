@@ -196286,6 +196286,38 @@ at `fcc03f3df98603da800f5fb28e52ee4db9821d8b`. Its receipt
 and their ordered concatenation. Use the sealed Tower packet directly as
 the input and oracle for the candidate dispatches.
 
+On 2026-12-03 Rendering compared the released ordinary WGSL declarations with
+`scaffolding/examples/shader_compute/indexed_frame/words.tower` at Tower
+`1dfde64d2ecdcfd2ef50270f9dc1335e1954083d`. Draw's served game receipt
+identified `d6ef6dbca5106da8949574c2b905f9550546e02d`.
+Download [the ordinary shader](https://kinmenkill.com/game/nuclear/PARTICLE_SETUP.wgsl)
+and run `sha256sum PARTICLE_SETUP.wgsl`. Its SHA-256 was
+`3a739538cdec15087ae476305f814b756dc52c7ba6c0c18b94ed9569a752c17f`.
+Lines 49–56 declare the following resources in file order.
+
+| Group | Binding | Stock declaration | Tower fixture parameter |
+| --- | --- | --- | --- |
+| 0 | 30 | `var<uniform> global_1: type_6;` | frame |
+| 1 | 2 | `var<storage, read_write> global_2: type_13;` | commands |
+| 0 | 1 | `var<storage, read_write> global_3: type_23;` | control |
+| 1 | 3 | `var<storage> global_4: type_27;` | assets (read-only array of four-lane floats) |
+
+The stock entry uses `@workgroup_size(2, 1, 1)`, the local invocation index and
+workgroup Z. These agree with the Tower fixture. Draw owns the six dispatches
+of its compiled application entry against the sealed payloads above.
+
+Rendering downloaded assignment `d2f979cf-b801-58a3-9533-9d8a6697bc36`'s
+3,813,513-byte handoff, SHA-256
+`0aecb791ebc6abd4aaf97e6013ef4ca78cec51bf88bb41a8d9a38f95f2a20bf0`.
+All 22 outer, 129 evidence and 149 SDK checksum entries passed. Both nested
+archives matched the copies in Git. On the exact SDK commit
+`9c285b639c975200a461ae201d9b0d3ed8d6b5e1`, Jenkins **#288** (item 1215)
+linked five target packs, then stopped at `package-first-edit.mjs:28` with
+`Shipped object size exceeds package contract`. Jenkins archived zero artifacts.
+Compiler assignment `0b761baf` owns the 4 MiB first-edit limit. At review,
+the [Tower site receipt](https://tower-lang.org/kinmen-build.json) still identified
+`24a3dd979b82331b3aeaf78072abc56fb02a0c9b`.
+
 Receipt `ac9d25c9-008a-4498-96e8-5555e4cf1678` returned the immutable SDK
 and typed ABI fixture to Rendering. The packaged `words.tower` and
 `selected.tower` match compiler source `1dfde64d`, SHA-256
