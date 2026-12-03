@@ -1,0 +1,19 @@
+import tower;
+import library.graphics.compute_parameters;
+
+struct Frame { prefix: u32[19]; clock: u32; tail: u32[12]; }
+
+fn cache_layout(): ComputeParameters {
+    return {push_bytes: 128, uniform_group: 0, uniform_binding: 30,
+        storage_group: 0, storage_binding: 24, storage_offset: 0};
+}
+
+[cache_layout()]
+export fn clock_store(frame: Frame*, cache: u32*): void {
+    cache[0] = frame.clock;
+}
+
+[cache_layout()]
+export fn clock_store_x(frame: Frame*, cache: u32*, x: u32): void {
+    cache[x] = frame.clock;
+}

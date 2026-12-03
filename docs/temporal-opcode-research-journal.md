@@ -204379,6 +204379,28 @@ at review time, and the served receipt still identified #310. Assignment
 sequence into one ordinary Tower function. The current Vulkan and WebGPU
 applications each implement the sequence separately.
 
+### Tree-card FINISH needs a global X coordinate and 64 lanes
+
+Draw requested FINISH at `25866c371a64c6b3e0cdf2c05fb0f613ca84f607` (Draw job `40497ba1`). Rendering verified the served ordinary and compact shaders at SHA-256 `fbae6cefabf8a18434b73921bf15646d3cdb98d62d6958a6172c00769fe5c683` and `b601cdd68044bf1a93801e6dcb30c9203c7bd61440b6096d1ca89e3307a489a8`. The ordinary shader derives its row from unsigned global X. Nineteen groups of 64 cover 1,156 active rows and 60 excess invocations. The frame clock is at byte 76 of the 128-byte native push block or browser uniform at group 0 binding 30. The ordinary writable cache is at group 0 binding 24. [Ordinary shader](https://kinmenkill.com/game/shaders/tree-FINISH.comp.wgsl) · [Compact shader](https://kinmenkill.com/game/compact/shaders/tree-FINISH.comp.wgsl)
+
+Rendering independently compiled the [clock-word control](evidence/tree_finish_clock.tower) with the published `8f16abe5` Atlas kit at `dea74c68`. The kit SHA-256 was `2bafc70bcbcd12c4038d047d4dfc4740197d464f07ee0447b0b989ab2165dc38` and its member checks passed. From the repository root with `kit` set to the extracted `tower-linux-x64` directory and `sdk` to SPIRV-Tools, run the following in Bash.
+
+```bash
+src=docs/evidence/tree_finish_clock.tower
+lib="$kit/share/tower"
+common=("$src" --foundation "$lib/foundation.tower" --providers "$lib/library/graphics/providers/catalog.tower"
+        --emit shader --shader-asset finish_probe --shader-stage compute --indexed-storage 0:24 --jobs 1)
+entry=(--entry clock_store --workgroup-size 1x1x1)
+"$kit/towerc" "${common[@]}" "${entry[@]}" --target x86_64-pc-linux-gnu --api vulkan --shader-tools "$sdk" -o clock.spv
+"$kit/towerc" "${common[@]}" "${entry[@]}" --target wasm32-unknown-unknown --webidl -o clock.wgsl
+```
+
+Both control products matched Draw's bytes. SPIR-V SHA-256 was `19068cb4decfafa37321a38c5b835ba9c48a461f93c211eaea4e9d2ecede8d78` and WGSL was `d63177ce467033116f71055adfa6e7ea6125de7d241f9fb53a160a1c2edfc4c3`. The control copies the raw clock word. A separate exploratory conversion of a float clock to a word returned “unsupported Foundation expression” on both targets. Local SPIRV-Tools v2023.1 validated the control for Vulkan 1.1 and 1.3. That tool lacks the Vulkan 1.4 target environment; Draw reports Vulkan 1.4 validation of the same bytes.
+
+Changing only the size to `64x1x1` exited 1 on both commands. Keeping `1x1x1` and selecting `clock_store_x`, whose third argument is `x: u32`, exited 1 on each with “compute parameters require a frame pointer and word storage”. All four refusals preserved the control module and manifest. At Tower `c27703ed`, both the CLI and word-shader emitter still reject the size. The existing indexed invocation record provides local index and workgroup Z. It cannot identify rows in successive X groups.
+
+Rendering queued `ed4453b1-1486-48f3-8b09-f622c17ded21` on slot 11. The first deliverable is a checked global-X entry, both target commands and a pinned compiler with matching resources. Full-body qualification also needs the entry loop, unsigned quotient and remainder, float sine/cosine/dot, first-winner ties, special bin 288 and conditional four-word stores. Draw reports 32 synthetic near-axis winner differences with host math on its RTX 4060 Ti. Score those sensitive rows against recorded device results and check unchanged rows, excess lanes, cooldown and guard words. Draw owns compact projection and the island comparison. This handoff verifies compilation and refusals; device qualification of the new interface is pending.
+
 ### Tree-card atlas mip interface requested by Draw
 
 Draw reported that the public array-mip control in SDK `3e04157b`
