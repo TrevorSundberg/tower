@@ -200506,10 +200506,14 @@ Draw host 9 replayed the pre-HUD control from Tower `3f787714` in assignment
 a passing SDK check and validation for Vulkan 1.1 and 1.4. On Draw's host
 source, `--entry present` failed export lookup. Selecting
 `native_present_fragment`, or renaming the export to `present`, reached
-`native_present_fragment.tower:16:1`. The report omits the diagnostic text
-after that location. Draw reported a host `BloomView`, separate LUT and
-sampler, and missing native binding attributes. That attempt produced no
-Draw shader module or pixel comparison. Draw still selects `feaeb75c`.
+`native_present_fragment.tower:16:1`. Receipt `931dc8cb` gives the diagnostic
+as `expected fragment (x: u32, y: u32, color: FragmentColor*): void`.
+In the pinned compiler, `fragment_color_interface` checks the parameter
+count against the recognized resources, the coordinate types and the output
+pointer before lowering the body. Several failures share this diagnostic.
+Draw reported a host `BloomView`, separate LUT and sampler, and missing
+native binding attributes. That attempt produced no Draw shader module or
+pixel comparison. Draw still selects `feaeb75c`.
 
 The rendering manager checked `reference/present.spv` and its manifest in
 `distributions/tower-native-combined-739a4b93-linux-x64.tar.gz` at
