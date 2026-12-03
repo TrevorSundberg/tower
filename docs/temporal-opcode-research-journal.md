@@ -184531,6 +184531,111 @@ Larger warm savings require a verified record of failed lookups as well as
 successful inputs for each independent producer, or an equally complete
 input namespace. Comparison output directories stay fresh in this change.
 
+### Cross-unit bootstrap row scheduling on host 10
+
+Assignment `0a20e223-12ab-5096-942b-7e84f433a13f` from the distributed
+compiler manager started at `18f9ba1a` and pulled the journal-only `3ddde954`.
+The two required 68d1ac1f manifests and the archive matched their receipts.
+All 118 archived files passed in each source freeze. Between qualification
+and integration, 86 files matched and the 16 ParserNodes and 16 Semantics
+products changed. The b4073ce0 host 9 measurements above used a different
+CPU and successor. The assignment manifest supplied only the host 10 packet.
+
+The stock four-way release verifier rebuilt all rows with the current public
+pin and production native successor, including the two final grammar calls.
+A process trace measured 193.89 row-seconds in 49.95 seconds between first
+launch and last exit. The fifth Host target ran alone for 0.76 seconds.
+ParserNodes took 18.64 seconds and Semantics 22.66, each starting only after
+the preceding unit had drained. The proposal is to start independent rows
+from the next unit as slots return. Acceptance requires repeatable stage wall
+savings with unchanged bytes, failure selection and bounded family memory.
+
+The host 9 scheduler blob `0d0fa684` matches the stock comparison at
+`3ddde954`. Against the 68d1ac1f integration packet, the current control
+matched all 32 UTF-8 and Bytes artifacts and both grammar files. The other
+84 products have a new same-source oracle. The documented Linux build without
+an override and the native CMake driver/format configuration produced the same
+successor, SHA-256 `f70a1e38b702c73a16f87a440f31157e7b5978c8655afb9884e6edc3882445aa`.
+CMake used the public pin `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`
+with the extracted SDK sysroot on host links.
+
+Both entry points now wait for any row child and report complete logs in
+selection order. The first repeated unit closes the current group, bounding
+the number of log files and preventing overlapping writes to the same paths.
+Width one and omitted budgets still call rows directly. Both process traces
+contain 58 library compiles, 58 symbol scans and the two grammar calls.
+The sorted 118-file manifest hashes to
+`994da50b2b0c090ef99c2b67b06830176b9f729fd942ff420b6247a40cdf0eae`.
+
+The Debian 12 host used a Ryzen 5 9600X with six cores and SMT, CPUs 0–11,
+an 11.52-CPU quota and a 31,950,110,720-byte cgroup limit. Each invocation
+used LLVM 19.1.7, prebuilt warm tools and a fresh output directory. Each held
+both host timing locks and checked cgroup CPU use over three seconds before
+starting. GNU time covered the command and children. Process-family peaks
+sum RSS over the session every 0.1 seconds, counting shared pages in each
+process. Compiler heap grants were uninstrumented.
+
+| Preliminary policy and slot budget | Wall s | User + system s | Sampled family peak KiB |
+| --- | ---: | ---: | ---: |
+| Stock, one | 169.21 | 164.38 + 4.82 | 945,496 |
+| Stock, four | 48.70 | 183.14 + 5.40 | 3,450,624 |
+| Stock, eleven | 47.68 | 182.44 + 5.20 | observer off |
+| Refill, four | 47.32 | 181.72 + 5.28 | observer off |
+| Refill, six | 41.98 | 191.09 + 5.59 | 4,587,188 |
+| Refill, eight | 35.31 | 224.12 + 6.39 | 6,340,172 |
+| Refill, eleven | 32.62 | 245.01 + 7.38 | 6,143,676 |
+
+The memory-bounded coordinator's trace at eleven slots averaged 7.74 live
+rows across 35.29 seconds. The first Semantics row started before the last
+Interpreter row finished. The largest single process used under 934 MiB. The
+policy estimates 1.25 GiB per slot and reserves another 1 GiB. An intermediate
+policy stopped inspecting ancestors when a leaf limit was missing. The final
+budget fixture checks an unrestricted root, a limited parent, a tighter
+grandparent, an over-limit group, a missing leaf and the boundary between two
+and three slots. The first fixture build rejected a reserved identifier. A
+follow-up edit also exposed unsupported `else if` syntax in a focused build.
+
+A valid alternate Wasm UTF-8 source produced both IR and object differences,
+both digest pairs and exit 1. A later-selected child returned 72 before the
+first row returned 71. The verifier selected 71 and drained a delayed macOS
+sibling. Injecting EAGAIN at the third coordinator fork returned 1, reaped the
+first two rows and preserved their eight exact products. The process sessions
+were empty at return. No grammar file was created after these failures. Invalid
+width and unit selectors returned 2. The positional `graph-components utf8 utf8`
+and omitted-width Bytes selections matched the stock logs and products. The
+trace checked repeated writers for overlap.
+
+Adding the parser sibling left all 126 current depfile hashes intact and
+changed all 16 parser products. Every byte matched the same-revision shadow
+control. The native shadow IR and object also matched 68d1ac1f. The packet
+contains the per-row timestamps, manifests, commands and RSS series. The first
+RSS sampler exited when session creation raced its initial query. The traced
+control completed under GNU time and its incomplete RSS sample is excluded.
+
+**Acceptance.** The submitted verifier repeated the gain with the observer off
+and an eleven-slot request on each arm. Stock followed by refill took 47.80
+and 33.76 seconds. Refill followed by stock took 33.55 and 47.79 seconds.
+Savings were 14.04 and 14.24 seconds (29.4% and 29.8%). Family CPU rose from
+187.89 to 253.38 seconds and from 187.94 to 254.46 seconds. Two separate
+submitted-binary RSS samples peaked at 6,352,076 and 6,135,844 KiB, each
+reaching eleven compiler processes. The earlier one-slot refill control took
+169.26 seconds and 169.24 CPU-seconds with 945,304 KiB sampled family RSS.
+Both serial runs and both reversed pairs matched all 118 current products.
+These times establish the stage gain on host 10. Jenkins #258's 126 seconds
+on the earlier main and different executor remain a separate observation.
+
+On the submitted source, address/leak and LLVM bounds checks passed twelve
+real rows with a repeated unit and both grammar probes. TSan's first launch
+exited 139 before main when the container denied its ASLR personality request.
+The same executable passed on its first repeat, including exact output checks.
+The comparison group and memory hierarchy IR together contain 203 address
+report calls, 28 thread read/write calls and two bounds traps. Link maps include
+the instrumented guest host allocation object and libc fork/wait transport.
+The child compilers used their ordinary binaries. Bounds instrumentation covers
+only part of undefined behavior. Six extra delayed two-failure trials returned
+71 and retained the delayed sibling log. No additional Jenkins or browser
+matrix was requested.
+
 ### Linux decimal, TextMate and hosted ELF checks on Jenkins
 
 Assignment `9722fe88` applies the five release files from `24cd9c7a` to
@@ -196268,6 +196373,19 @@ Both targets accepted a helper called through a module alias. Editing only the h
 An ordinary CPU import called `indexed_vertex` at 0 and 65536 in native and Wasm executables linked with the stage objects. Both calls returned their expected red/green values, and both memory accessors decoded nonempty flat-RGB packages. The Wasm had no unresolved shader-accessor import. The existing bound-color `GpuStageArtifact` example also compiled through its normal entry. Dedicated address- and thread-instrumented driver builds ran the vertex selector at four workers for each ABI and reproduced the normal objects. The link maps identify the production allocator and work transport. ASan completed both on the first run. TSan completed WebGPU on the first run and Vulkan on the ninth after startup address-layout failures, including one exit 139 before output. Tower source-level undefined-behavior instrumentation remains unavailable.
 
 Reproduce the positive checks with the [private-source Make instructions](../scaffolding/tests/webgpu/README.md#indexed-tower-vertex-and-flat-rgb-fragment). The assignment packet contains `qualified-bench.sh`, `repeat.sh`, `last-controls.sh`, `dependencies.sh`, `cpu.sh`, the per-invocation time and stage logs, depfiles and source/tool hashes. To run the timing harness, extract the prior packet's `stock`, `relocated` and `edit` directories into `.work/reference`, extract `scaffolding/tests/webgpu` at `4b5aa51d` into `.work/oldsrc`, build the candidate into `.work/final-kit` and supply the LLVM/sysroot paths in `.work/env`. The complete source tree supports imported helpers in place. The old four-file shader override remains usable for its flat fixtures. Make owns results per output directory and per target ABI. Concurrent writers require separate directories. Compiler resources and imported sources follow normal file dependencies; intentionally restored source mtimes and changes to untracked system shared libraries require a fresh directory.
+
+**Published source and reconciled compiler.** Main advanced to the independent direct-call change `65a173e21e7d28a8bb30e142db1193f3a84c015c`. The rebased implementation is `e4b9a6042d4dfbd140bf9d4818c3ff6714ea08ad`. The assigned publisher checked and read back `refs/heads/main` at `195aaee4a17504ce2ff461962120a9e0c93bb263`. A clean kit built there has SHA-256 `f7d5013d691f2147ef9ef19e30eee197b111c49e54d7694d35c56d3c314fa6a3`. Four emissions and eight object/image checks passed. The following invocation ran neither compiler nor linker. A separate application used the integrated direct-call API on an annotated imported vertex and called the same declaration on the CPU. Both target objects contained the corresponding stock vertex package. The first version of this probe returned an aggregate from an exported function and correctly failed the existing foreign ABI check. An explicit output pointer passed.
+
+The same three-sample Make comparison on this published compiler yielded the following wall seconds and peak KiB per command, one-shot → retained. The raw `main-bench/data` records CPU times and counts for all 96 runs. On both ABIs the separate build requested and emitted two stages cold, zero unchanged, zero for the application edit and one for the fragment edit. The one-shot build requested and emitted both on every compile. The final edited images matched the location-3 reference. The earlier sanitizer results apply to the pre-reconciliation instrumented compiler.
+
+| Workers | Target | Cold | Unchanged | Application edit | Fragment edit |
+| --- | --- | --- | --- | --- | --- |
+| 1 | pair.wasm | 0.74 s (125,748) → 1.27 s (124,596) | 0.00 s (2,948) → 0.01 s (3,060) | 0.74 s (125,516) → 0.57 s (124,364) | 0.73 s (125,424) → 0.91 s (124,440) |
+| 1 | native_pair | 1.45 s (216,712) → 1.98 s (215,860) | 0.01 s (4,052) → 0.02 s (4,000) | 1.48 s (216,676) → 1.28 s (215,772) | 1.46 s (216,528) → 1.62 s (215,708) |
+| 4 | pair.wasm | 0.75 s (129,536) → 1.35 s (129,684) | 0.00 s (3,000) → 0.01 s (3,112) | 0.76 s (130,292) → 0.60 s (128,688) | 0.75 s (130,436) → 0.95 s (130,656) |
+| 4 | native_pair | 1.41 s (223,160) → 1.99 s (220,808) | 0.01 s (4,032) → 0.02 s (4,008) | 1.41 s (222,396) → 1.22 s (221,600) | 1.42 s (222,420) → 1.62 s (220,820) |
+
+Jenkins returned HTTP 401 for the Tower build API from this executor. GitHub reported zero public statuses and zero check runs on `195aaee4`. The live receipt served revision `24a3dd979b82331b3aeaf78072abc56fb02a0c9b` and archive SHA-256 `8c40f1a8e8ede02d068b4b7498e198a8bb3f62049476674325346c60289cae05`. Matching Jenkins completion and site publication remain unverified.
 
 ### Clean compiler and device replay for the combined ALLOCATE and array-mip emitter
 

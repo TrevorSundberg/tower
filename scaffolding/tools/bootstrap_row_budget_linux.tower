@@ -1,0 +1,85 @@
+import tower;
+import tool_files_posix;
+import tool_streams_posix;
+import .compiler.host_text;
+import .library.bytes;
+import .library.bytes_types;
+
+extern fn __errno_location(): i32*;
+extern fn strtol(text: u8*, end: u8**, base: i32): i64;
+extern fn strstr(text: u8*, needle: u8*): u8*;
+
+// Each explicit slot runs one compiler. The largest process in the full
+// matrix used under 934 MiB. Allow 1.25 GiB per slot and leave 1 GiB unassigned.
+var BootstrapRowBytes: i64 = 1342177280;
+var BootstrapReserveBytes: i64 = 1073741824;
+var BootstrapUnmeasuredWidth: usize = 4;
+var BootstrapKernelTextLimit: usize = 65536;
+
+fn bootstrap_kernel_text(path: u8*, out: ByteBuffer*): bool {
+    return tool_read_file(path, BootstrapKernelTextLimit, out) && host_text_terminate(out);
+}
+
+fn bootstrap_memory_slots(jobs: usize, available: i64): usize {
+    if available <= BootstrapReserveBytes { return 1; }
+    var slots = convert(usize, (available - BootstrapReserveBytes) / BootstrapRowBytes);
+    if slots == 0 { return 1; }
+    return slots < jobs ? slots : jobs;
+}
+
+// An unlimited leaf can share a finite parent. If a limit is unavailable,
+// increase concurrency only up to the original four-target control width.
+fn bootstrap_cgroup_slots(jobs: usize, root: u8*, relative: u8*): usize {
+    var text: ByteBuffer = default; var path: ByteBuffer = default; var group: ByteBuffer = default;
+    defer bytes_dispose(&text); defer bytes_dispose(&path); defer bytes_dispose(&group);
+    if !tool_join(&group, root, relative) { return 1; }
+    var root_length = strlen(root);
+    while group.length > root_length && group.data[group.length - 1] == *"/" { group.length--; }
+    group.data[group.length] = 0;
+    loop {
+        if !tool_join(&path, group.data, "memory.max") { return 1; }
+        var measured = bootstrap_kernel_text(path.data, &text);
+        if !measured {
+            // An unrestricted system root has controllers but no memory.max.
+            var no_entry: i32 = 2;
+            if *__errno_location() == no_entry && group.length == root_length
+                && tool_join(&path, root, "cgroup.controllers") && bootstrap_kernel_text(path.data, &text)
+                && strstr(text.data, "memory") != null { return jobs; }
+            if jobs > BootstrapUnmeasuredWidth { jobs = BootstrapUnmeasuredWidth; }
+        }
+        if measured && strcmp(text.data, "max\n") != 0 {
+            var limit = strtol(text.data, null, 10);
+            if !tool_join(&path, group.data, "memory.current") { return 1; }
+            // A finite limit without usage cannot establish spare capacity.
+            if !bootstrap_kernel_text(path.data, &text) { return 1; }
+            jobs = bootstrap_memory_slots(jobs, limit - strtol(text.data, null, 10));
+        }
+        if group.length == root_length { return jobs; }
+        while group.length > root_length && group.data[group.length - 1] != *"/" { group.length--; }
+        group.length--; group.data[group.length] = 0;
+    }
+}
+
+fn bootstrap_row_budget(jobs: usize): usize {
+    if jobs <= 1 { return jobs; }
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    var key = "MemAvailable:";
+    if bootstrap_kernel_text("/proc/meminfo", &text) {
+        var field = strstr(text.data, key);
+        if field != null {
+            var bytes_per_kib: i64 = 1024;
+            jobs = bootstrap_memory_slots(jobs, strtol(field + strlen(key), null, 10) * bytes_per_kib);
+            if bootstrap_kernel_text("/proc/self/cgroup", &text) {
+                var entry = strstr(text.data, "0::/");
+                if entry != null && strstr(entry, "/..") == null {
+                    var relative = entry + strlen("0::/");
+                    var n: usize = 0;
+                    while relative[n] != 0 && relative[n] != 10 { n++; }
+                    relative[n] = 0;
+                    return bootstrap_cgroup_slots(jobs, "/sys/fs/cgroup", relative);
+                }
+            }
+        }
+    }
+    return jobs < BootstrapUnmeasuredWidth ? jobs : BootstrapUnmeasuredWidth;
+}

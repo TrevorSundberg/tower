@@ -409,10 +409,16 @@ public predecessor and its native successor. It enforces exact reviewed cross-un
 and platform dependencies from captured `llvm-nm` output before comparing nonempty
 objects and LLVM IR. Omitted unit names select all seven units across four targets,
 with a fifth Intel macOS row for Host. `internal.sh` passes its build budget as
-`--jobs N`. Each selected unit runs up to N target rows at a time, with one
-worker per compiler. Width one runs rows directly. Omitting the option preserves
-serial row order and the compilers' default worker setting. Parallel rows report
-in target order and finish before the verifier returns a failure.
+`--jobs N`. The verifier starts up to N rows across distinct selected units and gives
+each compiler one worker. It reserves 1 GiB of available memory and estimates
+1.25 GiB per slot, with a minimum of one slot. It checks Linux `MemAvailable`
+and the remaining bytes in visible cgroup v2 limits, including parent groups.
+Unknown layouts cap the estimate at four slots. A repeated unit starts a new
+group after the previous writers drain. Width one runs rows directly. Omitting
+the option preserves serial row order and the compilers' default worker setting.
+The coordinator reports logs in selection order. Once it observes a failure it
+stops launching rows, drains those already started and returns the earliest
+failed row's status. Both grammar probes follow a successful matrix.
 Each invocation creates a fresh retained child directory, checks explicit/missing
 grammar inputs, and avoids the old script's duplicate build and expected files.
 The tables live in `scaffolding/tools/bootstrap_symbols.tower`; review new imports
