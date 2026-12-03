@@ -197231,6 +197231,34 @@ manifests with the original compiler and the fixed compiler. This change
 adds regression coverage to the existing check. It changes no timed runtime
 or compiler path.
 
+#### Rendering review of the fixed vector assignment
+
+Rendering accepted the shader helper work through `77f557bf9db5197ca269045b00cd6998a1f58e88`.
+For each of the two short widths, unrelated same-layout records failed on
+both the packed and cross-lane paths in both writers (eight diagnostics).
+The packed and cross-lane alias positives each reproduced both modules and
+manifests byte for byte. The hardware Vulkan and WebGPU packets independently
+matched the CPU hashes `e3ed1445` and `622a07a7` for those arithmetic cases.
+The original helper packet retained SHA-256
+`46ffc44ff97be9c4d39feb4f549ad359e3c6ec08b653573e390abe24a0f4c883`.
+
+The coordinator returned a 12,213,463-byte archive from
+`kinmen-jobs evidence c7608c97-0d82-4016-b73c-cd58aede4f72`, SHA-256
+`358c08abdfb327a3d41f74fd3251a59c3557cb871a55ab4089502eb514551b91`.
+Both nested archives passed their top-level checks. Extracting them and running
+`sha256sum --check SHA256SUMS` verified the helper (914 entries), identity
+repair (497), cross-lane fallback (156), and frozen CPU oracle (380).
+The two nested compact manifests (102 and 120 entries) matched their committed
+copies. The worker separately reported a 12,845,071-byte staging copy with
+SHA-256 `3181d3bd68823a5f30a91dc888b66fbdfdd80b4164b86ad245271f0cc0604c30`.
+That named file returned HTTP 404 to the manager. The review used the
+coordinator bytes and the checksummed Git evidence.
+
+Rendering job `81e346e6-3ce0-58d4-838d-43946642e9af` takes the next consumer
+step by using the public by-value `vec_add` and `vec_scale` in the editable array
+mip and comparing the ordered reduction. Ordinary infix operators and swizzles
+retain their separate compiler dependency.
+
 #### GPU controls for the compiler team's frozen CPU vector oracle
 
 The rendering manager identified the CPU oracle at
