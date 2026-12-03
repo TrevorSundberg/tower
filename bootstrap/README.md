@@ -113,6 +113,31 @@ preceding pin, publish a compatible successor with complete resources, and only
 then adopt the syntax in compiler/build-tool sources. Validate the final rebased
 source through the default clean build before publishing.
 
+## Development pin for single-name imports
+
+Rendering and other consumers using `import {vs} from my_vertex_shader;`
+can use the [Linux x64 package](../distributions/tower-selected-import-822adaaf-linux-x64.tar.gz)
+built from published source `822adaaf25ab5a1510e52c8a108ed9854cf27c53`.
+The package uses Debian LLVM 19.1.7 and includes the executable, its adjacent
+resources and the source and member hashes in `development.json`. From the
+repository root on Linux x64 with that runtime available:
+
+```sh
+archive=distributions/tower-selected-import-822adaaf-linux-x64.tar.gz
+printf '%s  %s\n' b7a186bc4bd583ff46495a2ae522fb103fd297a9e3a866b9938901350fa27e57 "$archive" | sha256sum -c -
+mkdir -p build/selected_import_pin
+tar -xzf "$archive" -C build/selected_import_pin
+(cd build/selected_import_pin/linux-x64 && sha256sum -c SHA256SUMS)
+build/selected_import_pin/linux-x64/towerc \
+  scaffolding/compiler/semantic_module_cases/selected/consumer.tower --interpret
+```
+
+The two calls print 42 each, followed by 7 from the selected variable and 5
+from the shadowing parameter. The executable SHA-256 is
+`3350b5b42caf4762c10c1a38ad6956da0748ff2412fef21d6804ea65a451d589`.
+The repository's default seed can build the same feature from the named source
+revision with the ordinary Linux x64 self-build below.
+
 ## Linux x64 self-build
 
 From the repository root, build a fresh distribution with the checked-in seed.

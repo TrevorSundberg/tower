@@ -5,6 +5,7 @@ import {readFileSync} from 'node:fs';
 import {fixtureSource, guestString, openTower, runSelectedTest} from './compiler_test_host.mjs';
 import {loadTower, runToEnd} from '../src/tower-host.mjs';
 import {loadLLVM, executeWasm} from '../src/llvm-host.mjs';
+import {selectedTestSteps} from './selected_test.mjs';
 import {hoverAt, hoverIndex} from '../src/language-queries.mjs';
 import {builtins as grammar, files as sources} from './compiler-fixtures.mjs';
 
@@ -54,7 +55,7 @@ function copyText(context, text, size) {
 
 // This interpreter runs the assertions. The compiler above receives only the
 // selected project's lexical files and its normal grammar libraries.
-let inputs, entrySource, result;
+let inputs, entrySource, result, inspected, pending, selectedLLVM;
 const checks = await openTower({imports:{
   scope_reset() { inputs = []; },
   scope_file(context, path, backing) {
@@ -74,6 +75,52 @@ const checks = await openTower({imports:{
       finally { compiler.destroyExecution(round); }
     } finally { compiler.destroyExecution(handle); }
   },
+  scope_edit(context, path, previous, next) {
+    const input = inputs.find(file => file.path === guestString(context, path));
+    input.text = input.text.replace(guestString(context, previous), guestString(context, next));
+  },
+  scope_parse(context, text, format) {
+    configure(inputs);
+    const handle = compiler.create(guestString(context, text));
+    try {
+      result = runToEnd(compiler, handle).end;
+      if (format && result.status === 'done') result = {...result, ...compiler.format(handle)};
+    } finally { compiler.destroy(handle); }
+  },
+  scope_inspect(context, program) {
+    entrySource = fixture(guestString(context, program));
+    configure(inputs);
+    const document = compiler.inspectDocument(entrySource);
+    if (document.error) throw new Error(document.error);
+    inspected = hoverIndex(entrySource, document);
+  },
+  scope_hover(context, spelling, offset) {
+    result = hoverAt(inspected, entrySource.indexOf(guestString(context, spelling)) + offset);
+    return result?.binding ?? 0;
+  },
+  scope_offers: (context, query, name) => complete(guestString(context, query), inputs).includes(guestString(context, name)),
+  scope_receivers(context, program) {
+    const source = fixture(guestString(context, program));
+    const project = {entry: 'main.tower', library: '.', files: [...libraries, ...inputs]};
+    pending = (async () => {
+      selectedLLVM ??= await loadLLVM(await read(process.env.TOWER_TEST_LLVM_WASM || 'build/browser-wasi-llvm/tower-llvm.wasm'),
+        undefined, grammar.foundation, undefined, grammar.bedrock, {tower: grammar.tower, builtins: grammar});
+      selectedLLVM.configureModules(project);
+      const compiled = selectedLLVM.compile(source, {optimize: true});
+      if (compiled.status === 'error') throw new Error(compiled.error);
+      const wasm = await executeWasm(compiled);
+      if (wasm.status !== 'done') throw new Error(wasm.error);
+      const cold = await openTower();
+      cold.configureModules(project);
+      const handle = cold.compile(source);
+      try {
+        const run = cold.execute(handle, 100000);
+        if (run.status !== 'done') throw new Error(run.error);
+        result = {wasm: wasm.output, cold: run.output};
+      } finally { cold.destroyExecution(handle); }
+    })();
+  },
+  scope_ready: () => !pending,
   scope_field: (context, name, size) => copyText(context, result[guestString(context, name)], size),
   scope_expected: (context, name, size) => copyText(context, readFileSync(new URL(guestString(context, name), fixtureRoot)), size),
   scope_error_offset: () => result.errorOffset,
@@ -203,19 +250,6 @@ test('formatting preserves aliases, comments and escaped identifiers', () => {
   succeeds(source, twins, '1\n');
 });
 
-test('formatting a selection preserves its decoded identifier and exact path', () => {
-  configure(twins);
-  const source = 'import tower; import { `helper` } from "left/tools.tower"; print(helper());';
-  const handle = compiler.create(source);
-  try {
-    const {end} = runToEnd(compiler, handle);
-    assert.equal(end.status, 'done', end.error);
-    const formatted = compiler.format(handle).source;
-    assert.match(formatted, /import \{helper\} from 'left\/tools\.tower';/);
-    succeeds(formatted, twins, '1\n');
-  } finally { compiler.destroy(handle); }
-});
-
 test('editing import grammar cannot silently discard the alias capture', () => {
   configure([]);
   const handle = compiler.create("import tower; parse ImportDeclaration = 'import' $name:ImportPath 'as' Identifier ';';");
@@ -226,18 +260,8 @@ test('editing import grammar cannot silently discard the alias capture', () => {
   } finally { compiler.destroy(handle); }
 });
 
-test('editable braced paths remain valid and the selection grammar retains its identifier', () => {
-  configure([]);
-  const parse = rule => {
-    const handle = compiler.create('import tower; parse ImportDeclaration = ' + rule + ';');
-    try { return runToEnd(compiler, handle).end; }
-    finally { compiler.destroy(handle); }
-  };
-  const braced = parse("'import' '{' $name:ImportPath '}' ';'");
-  assert.equal(braced.status, 'done', braced.error);
-  const missing = parse("'import' '{' Identifier '}' ImportFrom $name:ImportPath ';'");
-  assert.equal(missing.status, 'error');
-  assert.match(missing.error, /ImportDeclaration.*selected/);
+test('editable braced paths and formatted selections preserve their captures', () => {
+  runSelectedTest(checks, scopes + 'browser/selected_grammar.tower');
 });
 
 function complete(source, files) {
@@ -262,36 +286,11 @@ test('completion offers only visible declarations and qualified members', () => 
 });
 
 test('selected function values and calls track producer edits in the editor and both execution hosts', async () => {
-  const path = 'my_vertex_shader.tower';
-  const producer = fixture('selected/' + path);
-  const source = fixture('selected/consumer.tower');
-  const llvm = await loadLLVM(await read(process.env.TOWER_TEST_LLVM_WASM || 'build/browser-wasi-llvm/tower-llvm.wasm'),
-    undefined, grammar.foundation, undefined, grammar.bedrock, {tower: grammar.tower, builtins: grammar});
-  const query = 'import tower; import {vs} from my_vertex_shader; ';
-  for (const value of [31, 51, 31]) {
-    const files = [file(path, producer.replace('return 31;', 'return ' + value + ';'))];
-    const output = [11 + value, 11 + value, 7, 5, ''].join('\n');
-    succeeds(source, files, output);
-    const inspected = compiler.inspectDocument(source);
-    assert.equal(inspected.error, undefined);
-    const index = hoverIndex(source, inspected);
-    for (const offset of [source.indexOf('apply(vs,') + 'apply('.length, source.indexOf('= vs(&') + 2]) {
-      const entry = hoverAt(index, offset);
-      assert.equal(entry.declarationFile, path);
-      assert.equal(entry.signature, 'fn vs(data: i32*): i32');
+  try {
+    for (const _ of selectedTestSteps(checks, scopes + 'browser/selected_editor.tower', 1024, {}, 8192)) {
+      if (pending) { await pending; pending = undefined; }
     }
-    assert.ok(complete(query + 'v|', files).includes('vs'));
-    assert.ok(!complete(query + 'hid|', files).includes('hidden'));
-    llvm.configureModules({entry: 'main.tower', library: '.', files: [...libraries, ...files]});
-    const compiled = llvm.compile(source, {optimize: true});
-    assert.notEqual(compiled.status, 'error', compiled.error);
-    assert.equal((await executeWasm(compiled)).output, output);
-    const cold = await openTower();
-    cold.configureModules({entry: 'main.tower', library: '.', files: [...libraries, ...files]});
-    const handle = cold.compile(source);
-    try { assert.equal(cold.execute(handle, 100000).output, output); }
-    finally { cold.destroyExecution(handle); }
-  }
+  } finally { try { await pending; } finally { pending = undefined; } }
 });
 
 test('colliding names round trip through compilable Foundation and raw/optimized LLVM', async () => {

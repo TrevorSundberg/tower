@@ -1,0 +1,36 @@
+import scopes;
+
+extern fn scope_edit(path: u8*, previous: u8*, next: u8*): void;
+extern fn scope_receivers(program: u8*): void;
+extern fn scope_ready(): bool;
+extern fn scope_inspect(program: u8*): void;
+extern fn scope_hover(spelling: u8*, offset: usize): usize;
+extern fn scope_offers(query: u8*, name: u8*): bool;
+
+fn check_edition(output: u8*): void {
+    var program = "selected/consumer.tower";
+    scope_execute(program, false);
+    assert(field_is("status", "done") && field_is("output", output), "Graph execution after producer edit");
+    scope_execute(program, true);
+    assert(field_is("status", "done") && field_is("output", output), "Fast execution after producer edit");
+    scope_receivers(program);
+    while !scope_ready() {}
+    assert(field_is("wasm", output) && field_is("cold", output), "Emitted Wasm and cold control agree");
+    scope_inspect(program);
+    var binding = scope_hover("apply(vs,", 6);
+    assert(binding != 0 && field_is("declarationFile", "my_vertex_shader.tower"), "Producer owns the function value");
+    assert(binding == scope_hover("= vs(&", 2) && field_is("signature", "fn vs(data: i32*): i32"), "Both uses bind the same checked entity");
+    assert(scope_offers("import tower; import {vs} from my_vertex_shader; v|", "vs"), "Selected completion");
+    assert(!scope_offers("import tower; import {vs} from my_vertex_shader; hid|", "hidden"), "Hidden completion");
+}
+
+test() {
+    scope_reset();
+    var path = "my_vertex_shader.tower";
+    scope_file(path, "selected/my_vertex_shader.tower");
+    check_edition("42\n42\n7\n5\n");
+    scope_edit(path, "return 31;", "return 51;");
+    check_edition("62\n62\n7\n5\n");
+    scope_edit(path, "return 51;", "return 31;");
+    check_edition("42\n42\n7\n5\n");
+}

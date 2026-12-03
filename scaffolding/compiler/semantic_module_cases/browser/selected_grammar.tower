@@ -1,0 +1,14 @@
+import scopes;
+
+extern fn scope_parse(text: u8*, format: bool): void;
+
+test() {
+    use_twins();
+    scope_parse("import tower; import { `helper` } from \"left/tools.tower\"; print(helper());", true);
+    assert(field_is("status", "done")
+        && field_is("source", "import tower;\nimport {helper} from 'left/tools.tower';\nprint(helper());\n"), "Canonical selected name and exact path");
+    scope_parse("import tower; parse ImportDeclaration = 'import' '{' $name:ImportPath '}' ';';", false);
+    assert(field_is("status", "done"), "Editable ordinary braced paths");
+    scope_parse("import tower; parse ImportDeclaration = 'import' '{' Identifier '}' ImportFrom $name:ImportPath ';';", false);
+    assert(field_is("status", "error") && field_is("error", "Declaration rule ImportDeclaration must preserve capture 'selected'"), "Missing selection capture");
+}

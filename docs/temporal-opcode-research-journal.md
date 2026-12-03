@@ -195821,3 +195821,78 @@ opening brace alone. An ordinary grammar can use braces around its path.
 The compatibility correction recognizes the contextual `ImportFrom` term.
 Its regression accepts the braced path override and rejects a selection
 production that silently drops its identifier capture.
+
+**Rendering handoff.** The assigned publisher read back the source on main at
+`822adaaf25ab5a1510e52c8a108ed9854cf27c53` after fetching the concurrent
+fragment backend changes at `d2741e03`, building a clean default compiler and
+rebuilding the Playground reactors against the published recipe and support
+archives. The previous source receipt was `17c36042da11910902daaaf0a3c9d9fc159c3253`.
+Its reactor failed the new editable braced-path control with
+`Declaration rule ImportDeclaration must preserve capture 'selected'`. The
+corrected reactor accepts that grammar and still rejects a dropped selector.
+The final Tower test entries also check that both editor uses return the same
+nonzero binding within a single inspection.
+
+* In the retained document, byte 339 (function value) produced CoreLocation
+  entity 201725 and byte 376 (direct call) produced CoreCall entity 201767.
+  Both referenced binding **196254**, `my_vertex_shader.tower:4:1`,
+  `fn vs(data: i32*): i32`. Entity IDs apply to that inspection. Across 20
+  edit/restore cycles (60 compilations), the host returned to 20,390 live
+  nodes and its reported allocation count of zero after each cycle.
+* The one- and four-worker ELF, graph interpreter and fast interpreter returned
+  the two expected byte streams for the consumer and staged alias case.
+  Foundation matched byte-for-byte across widths for each input. In missing,
+  invisible, unselected-value and ambiguous inputs the diagnostic bytes were
+  22, 55, 55 and 101. Both widths returned exit 1. The packet includes exact
+  input bytes, hashes and diagnostics.
+* The 22 final module-scope registrations and 28 Bedrock and module-resolution
+  registrations passed. The worker rebuilt Tower, LLVM and cross reactors with
+  SHA-256 `b1c5d555a8bdecf92d915da34f07260764bd42a7636fd92a0d9f190b8bea9d88`,
+  `1be6ef74d34a578cf94955ce6b7824539edff61d8e6c6c3ac3d672af146372f6` and
+  `0c58a9087989a56faf6147b4a1653a28d205e6204097a00af224094324cf901b`.
+  The generator and support members were checked against the manifest of the
+  live `4cd25e6f` distribution; its recipe SHA-256 was
+  `7f12c7e256c654c05a508d1ddd8b63fafd3568b80471a777e4d93105c9cbf3b2`.
+  These new reactor digests describe worker artifacts.
+* The [versioned Linux development pin](../distributions/tower-selected-import-822adaaf-linux-x64.tar.gz)
+  has archive SHA-256 `b7a186bc4bd583ff46495a2ae522fb103fd297a9e3a866b9938901350fa27e57`.
+  Extracting it verified 121 members, including executable
+  `3350b5b42caf4762c10c1a38ad6956da0748ff2412fef21d6804ea65a451d589`.
+  The member-list digest is `e7ba8b97207670f292e158dd5c463ce639c4ff903a3b1b45b43df93b9c1cec3d`.
+  A fresh snapshot accepted the package as its default seed with no private
+  override. Its successor passed the native checks. Rebuilding the next
+  generation at the same lexical source path reproduced the entire successor
+  package, including executable `b72335e23f0818b4b9e51dd23eaa39add912cf64dbf53076e3680665401b33fb`.
+  The versioned package lets Rendering consume the feature independently of
+  the repository-wide seed and target SDK rollout.
+* The worker repeated parser and semantics instrumentation on the final inputs.
+  ASan with leak detection, LLVM bounds and TSan each passed the ordinary
+  four-worker consumer on their first launch. The link maps identify the Tower
+  allocator and native worker transport in `host.a`. The scope of this check
+  is the instrumented units on the exercised paths.
+
+**Measurement.** Host 11 used a Xeon E5-2676 v3, 12 physical cores, 24 logical
+CPUs and an 11.52-CPU quota. On CPUs 2–5, both host timing locks covered one
+compiler process at a time. The checkout's seed built the reference and
+candidate on Debian 12 with LLVM 19.1.7. The first large run omitted the
+Foundation library root and failed to find `compiler/units/parser_core`. The
+paired runs supplied the same frozen Bedrock, Foundation and parser unit
+inputs. One warm-up preceded three samples per width on warm files. For
+reference `2714d9ee` and the first published implementation `17c36042`,
+median parser-object wall/CPU seconds were 20.40/20.39 and 20.44/20.42 at
+one worker, 17.89/23.45 and 18.10/23.66 at four. Peak RSS was 728536/728448
+KiB and 749172/750248 KiB respectively. Each object matched its reference.
+The ordinary small program's median wall seconds were 0.46/0.43 at one and
+0.51/0.54 at four. The candidate's selective spelling gave 0.47 and 0.58.
+
+Repeating the small workload with the final `822adaaf` executable gave
+median wall/CPU 0.46/0.45 s open and 0.47/0.46 s selected at one worker,
+0.53/0.58 s and 0.57/0.62 s at four. The selected program's maximum RSS
+was 86,928 and 97,124 KiB. One final parser-object pair per width gave
+reference/candidate wall 20.26/20.66 and 17.96/17.69 s, CPU 20.25/20.64
+and 23.53/23.23 s, peak 728180/728240 and 748348/748964 KiB. Output bytes
+matched in both pairs. These samples track worker costs on this host. They
+do not establish a general speedup. Worker packet
+`71470b6f-d072-4c45-880d-98ebf7c7716a.tar.gz` holds the raw commands, rows,
+diagnostics, declaration observations, worker-module bytes, build and test
+logs, instrumentation maps and source publication receipts.
