@@ -209327,6 +209327,16 @@ was #327. Slot 12 continued with the existing focused-input and live Pong
 assignment `c31a689d-c1d6-4b3d-b536-21ec5c99aad8` using this frame provider
 and the published renderer at `0c19fc1e`.
 
+Draw reports that all eight CPU frame-clock tests passed with the
+checksum-verified `a2590466` bootstrap (peer receipt `5dd9c060-c3f4-4ae8-b1fe-1b5182c88db8`).
+Rendering counted eight tests in the pinned `scaffolding/tests/frame_clock.tower`
+and verified its SHA-256, `1e3e7090554d28239bc98f8d98dbbe906ec18142551468f276eccfb384e2302a`.
+At handoff, the public Draw receipt identified `f2c0f5b0f2e58008b9f11fd6942937faaca50e20`.
+A GET of `/game/renderer.mjs` with HTTPS redirects enabled returned 65,105 bytes,
+SHA-256 `e6656907242a701ad352ccd62234fc12c316b76203289bf51544191062fe489b`.
+Draw assignment `1a6d8834-9d38-5bdb-8c43-c1cb95ba7554` owns browser Play
+integration. Its application-level frame ordering and publication are pending.
+
 ### Whole-program checkbox requests the checked Graph entry
 
 Assignment `c082b85d-5183-4ee1-92ae-cb416a564230`, host 10. Inspected the
