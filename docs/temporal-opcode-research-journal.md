@@ -207396,6 +207396,38 @@ field names; the recorded passing run uses firstEdge and edgeCount.
 General changed control paths, scalar store destinations, and copy
 destination or length changes still require structural repair.
 
+#### Verified Graph paging pin for the editor host
+
+On 2026-12-03 host 4 repeated the pre-accept checks for assignment
+`b9380abd-1ea7-4daa-b721-963c8d1852ef`. The registered publisher receipt
+records main `dc3fcdc349c4b514bc3a15633a12c9900c9cfc86`, tree
+`dfadd297adc5d1ef6c05fd1e1333d95788537999`. The ABI guide now records
+the production reactor digest and the signatures of its three page readers.
+The host and fixtures came from a fresh Git archive of that revision.
+The `test-ide.mjs` runner passed with the sealed test-enabled reactor
+(`2ccbbd0b3b3d5dfac28a7555545755e5229d150881ecc5197c1cee9780db85c9`).
+The original `pre-ack/transport.mjs` ran six fixtures on the production
+reactor at 4- and 8-byte guest widths. Its 72 tickets reproduced the
+publisher's JSON byte for byte, SHA-256
+`20d2c02b8e80fc5ce279c16197c14a982adc21203d6314388d575e588d1c29fc`.
+
+Each reader returned a null pointer for a wrong source or input ticket,
+and JSON `[]` for a valid offset past the table. Across both widths, 68
+candidates were accepted, two were cancelled after inspection and two were
+refused. In each parser run, candidate 6 computed 50 while displayed
+ticket 5 kept 25 and every accepted row, edge, dispatch ID and write.
+The cancelled and refused tickets had no readable preview pages. Retrying
+the displayed input dispatched zero guest instructions.
+
+The earlier heap worker evidence supplied two separate negative controls.
+The frozen Tower checker accepted the original four-byte-width worker page
+and rejected each preserved one-edge mutation at its exact consumer.
+Consumer 106 selected a producer from inside its own overlapping move.
+Consumer 121 selected producer 104 in place of 106 during relocation.
+The recorded guest values and output were the same in all three inputs.
+This documentation update changes no executable inputs. The serial timings
+and memory measurements above apply to the original paging implementation.
+
 ### Dynamic source addresses for overlapping Graph copies
 
 Host 4, assignment `b9380abd-1ea7-4daa-b721-963c8d1852ef`, started at

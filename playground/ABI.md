@@ -578,14 +578,24 @@ reports `stagedIndexBytes` for its private dependency index. Cancellation,
 an invalid range or an exhausted history budget preserves the displayed
 index. New slots remain available for later shrink and regrowth.
 
-Before acknowledging a version-2 candidate, call
-`tw_exec_graph_temporal_preview(handle)` after step returns 2. Copy its
-receipt and output. Three read-only exports then page that candidate:
+#### Reading a prepared Graph candidate
+
+The verified Graph paging producer is main revision
+`dc3fcdc349c4b514bc3a15633a12c9900c9cfc86`. Its production
+`tower.wasm` has SHA-256
+`b7f1babc6faaf4d39cfdc1b426655d877d14accc74cb8e5ecad337c94d370010`.
+This wasm32 reactor supports both 32- and 64-bit guest pointers.
+
+After step returns 2, call `tw_exec_graph_temporal_preview(handle)`. Copy
+the version-2 receipt and output. These three read-only exports take the
+receipt's `revision` and `input` and a zero-based page offset. All five
+arguments are `u32`. The result is a borrowed pointer to NUL-terminated
+UTF-8 JSON.
 
 ```
-tw_exec_graph_opcode_preview_rows(handle, sourceRevision, inputId, first, count)
-tw_exec_graph_opcode_preview_edges(handle, sourceRevision, inputId, first, count)
-tw_exec_graph_opcode_preview_dispatches(handle, sourceRevision, inputId, first, count)
+tw_exec_graph_opcode_preview_rows(handle, sourceRevision, inputId, first, count) -> u8*
+tw_exec_graph_opcode_preview_edges(handle, sourceRevision, inputId, first, count) -> u8*
+tw_exec_graph_opcode_preview_dispatches(handle, sourceRevision, inputId, first, count) -> u8*
 ```
 
 In the optional host transport, after `session.step(inputId,budget)` returns a
@@ -607,6 +617,14 @@ With tracing enabled, `tw_exec_trace(handle)` reads the prepared
 candidate's actual source dispatches before acknowledgment. Copy each
 JSON string before requesting another. Cancel discards the ticket.
 Only the display acknowledgment should trigger acceptance.
+
+In the pinned parser fixture, displayed ticket 5 produced `25\n`. While
+ticket 6 was held for display, its preview returned `50\n` and its own
+dispatch IDs. The accepted readers still returned ticket 5's receipt,
+output and tables. Cancelling ticket 6 made all three preview readers
+return null for that ticket. After a refused edit, retrying the displayed
+input under ticket 8 returned an empty dispatch page and executed zero
+guest opcodes.
 
 On an edit, `tw_exec_graph_opcode_dispatches(handle, first, count)` returns
 up to 512 actual guest occurrence IDs per page. On initial recording, the
