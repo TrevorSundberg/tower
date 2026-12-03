@@ -207746,6 +207746,12 @@ and release sequence are independently recorded in Tower. The caller and the
 ordinary app both built using the archived ASan recipe. Device results follow
 separately. This diagnostic adds no production rendering path.
 
+**SDK control imports in Jenkins #328.** At Tower `33a3298ab10acf2141565388018f721073c4b4cf`, the owned-source audit stopped on `import packet;` in `allocation/sdk_control/control.tower` at assertion byte 1717. Both `packet.tower` and `allocate.tower` live in the parent directory. The SDK recipe had copied the two producers and the control to one flat directory before compiling. The repair imports both producers by their dotted paths from the scaffolding root and compiles the checked-in control directly against the caller's selected source tree. This removes three staged source copies. [Original console](https://kinmenkill.com/agents/jenkins/job/tower/328/console)
+
+Rendering reproduced the failure on the #328 tree using Node 24.22.3, the #327 serial reactor (SHA-256 `ecd8f44261787ffa0e2598bf0f7fa15d46e0fd0a14ec0da222a8db9ce06189ba`) and a generated native target registry. After changing only the two imports, `node --test --test-concurrency=1 playground/tests/module-path-names.test.mjs` passed all three registrations. The audit and its configuration are unchanged.
+
+The documented bf381984 SDK and source tree produced identical 85,830-byte optimized Linux LLVM IR for the old flat build and the repaired entry at one and four jobs (SHA-256 `5d0f58fe7953db2d6be62ad940ac7e7e32c79ca37257b6ec88b8b1dca0e9d97b`). The four-job compile ran in an empty directory. Its `--depfile sdk.d` lists the checked-in control and both suppliers under the selected historical source root. Misspelling either supplier independently stopped compilation at its import without producing IR. This check covers source resolution. Device and sanitizer observations below come from the original execution of the control.
+
 **Binding 1 on slot 10.** The independent caller reproduced the ordinary
 application's 12,288-byte indirect allocation at
 `libVkLayer_khronos_validation.so+0xb7cff8`. The SDK and application each

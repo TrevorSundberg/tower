@@ -9,7 +9,6 @@ debs=$(realpath "$3")
 mkdir "$4"
 out=$(realpath "$4")
 app=$sources/examples/shader_compute/allocation
-cp "$app"/{packet,allocate}.tower "$here/control.tower" "$out/"
 cd "$out"
 : "${TOWER_SYSROOT:?Debian development sysroot}" "${TOWER_LLVM_ROOT:?LLVM 19}" "${SDK:?SPIR-V tools SDK}"
 api=$debs/usr/lib/x86_64-linux-gnu
@@ -24,7 +23,7 @@ system_libs=(/lib/x86_64-linux-gnu/{libc.so.6,libm.so.6,libgcc_s.so.1})
 objcopy --localize-symbol main runtime.o
 "$kit/towerc" "$sources/tools/instrument_llvm.tower" "${native[@]}" -o instrument.o
 "${link[@]}" instrument.o runtime.o "$TOWER_LLVM_ROOT/lib/libLLVM.so.19.1" "${system_libs[@]}" -o instrument
-"$kit/towerc" control.tower "${native[@]}" --emit llvm-optimized -o sdk.ll
+"$kit/towerc" "$here/control.tower" "${native[@]}" --emit llvm-optimized -o sdk.ll
 "${cc[@]}" -I"$debs/usr/include" -Wall -Wextra -Werror -fsanitize=address -fno-omit-frame-pointer -g -c "$here/device.c" -o device.o
 "$kit/towerc" "$app/native.tower" "${native[@]}" --emit llvm-optimized --providers "$sources/library/graphics/providers/catalog.tower" --shader-tools "$SDK" --api vulkan -o app.ll
 for arm in sdk app; do

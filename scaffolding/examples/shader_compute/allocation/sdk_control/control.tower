@@ -1,6 +1,6 @@
 import tower;
-import packet;
-import allocate;
+import examples.shader_compute.allocation.packet;
+import examples.shader_compute.allocation.allocate;
 import host.driver_files;
 import library.bytes;
 // Use the Linux SDK ABI declarations. All queue and resource operations below call libvulkan directly.
