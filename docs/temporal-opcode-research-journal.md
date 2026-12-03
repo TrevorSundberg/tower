@@ -195210,3 +195210,38 @@ Rendering accepted the three archived worker results below. Jenkins #258 succeed
 The closing note for `680f169d` describes the separate bound-color result-pane test requested under `6f73e91d`. The checked compute evidence is in the packet's `rebased/browser/` and `oracles/` directories. Jenkins #258 ran the live compute editor case on desktop (27.5 s) and mobile (26.3 s), and the bound-color refusal/cancel case on desktop (21.4 s) and mobile (21.1 s). The [served editable compute ZIP](https://tower-lang.org/editable-compute.zip) matched its deployment-manifest hash `6c76daee0159d34c4f05d878507939faa12dd7353553499438c33bbfb7018041`. Its five application source files matched the worker's archive. The later ZIP has two changed library sources and one additional library source. Its application passes `palette.packet_kernel` to `request_imported_compute`.
 
 The flat RGB worker measured a one-worker application-only Wasm rebuild rising from 0.52 s with prebuilt inputs to 0.67 s when requesting both imported stages. Rendering assignment `b933598c-5b80-4780-996e-26d0ebc9b747` owns checking whether an incremental application build can reuse an unchanged stage and still invalidate the correct outputs on source, target or tool changes. The direct graphics call `gpu_shader(frame, vs)` remains with `d30df451`. The full-host Foundation replay issue already has a separate compiler reproducer under peer receipt `a9dda3a8`.
+
+### Clean compiler and device replay for the combined ALLOCATE and array-mip emitter
+
+Rendering assignment `a7c95aa1-aeea-4cf3-aaea-d5543b0bc586` validated the previously frozen `120a20e1d9a462e14cec5b6764ad059757fe00a2`, tree `d8e2a41c1dfead5713dc0677806c0717a0abb294`. The common implementation already landed in `08f67daa6d7dab2eb2d6978d14f4f694a3772e77`. Its ancestry includes PR 108 at `78ea6f59`, PR 125 at `c5f53414` and the original PR 122 head. The remote PR heads still matched the ledger. The emitter on main at review (`b0be77983aab8329eb68ee6215e4c3d7776b2c79`) has since gained fragment and static-import support. The compiler, diagnostic and device receipts below belong to the frozen tree. [Original heads and integration commits](evidence/direct_main_20261202.tsv)
+
+On Linux worker 11 (Xeon E5-2676 v3), the checked-in bootstrap `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688` compiled the shader package, compute emitter and host shader-package units in library mode. A clean four-lane build with Debian Clang/LLVM 19.1.7 produced development compiler `b40ff04224da87efc450ec5ae44ab788ebfd01a35b6063f5f252ae4f74b7f75f`. With the relocated LLVM/sysroot, Vulkan loader, Khronos layer, SPIRV-Tools 2023.1, SPIRV-Cross 1.3.239.0, LLVM FileCheck and Chromium available, run from the frozen checkout with a fresh output root:
+
+```bash
+set -euo pipefail
+unset TOWER_BOOTSTRAP_COMPILER
+export TOWER_BUILD_JOBS=4
+bash playground/scripts/build_linux_x64.sh "$out/compiler"
+export TOWERC="$out/compiler/towerc" TC="$out/compiler/towerc"
+f=$PWD/scaffolding/examples/shader_compute
+bash "$f/allocation/check.sh" "$out/allocation"
+bash "$f/allocation/diagnostics.sh" "$out/negative"
+bash "$f/array_mip/build.sh" "$out/array"
+bash "$f/array_mip/check.sh" "$out/array"
+bash "$f/array_mip/check_resident.sh" "$out/resident"
+```
+
+The original PR 122 kit from `17c3ed55` passed all 108 checksums (archive SHA-256 `243ca999fec98c61492daae0fa2463df38ad211cde728a43ed7b0a830a2da9b8`). Its 346-entry worker packet also verified. The PR 108 kit from `710e88d9` passed all 118 checksums (archive SHA-256 `829654781aef094b705dbc738f4d519763004dd658c9f9f2f7ce642a0b0b0d4d`). Its compiler reproduced the PR 125 stock modules and manifests. Absolute checkout and temporary directory names were removed when comparing diagnostics. File names, source positions and reasons matched.
+
+| Checked input | Result on Vulkan and direct WebGPU |
+| --- | --- |
+| ALLOCATE, ordinary and compact | Both modules and manifests matched the original kit's qualification at one and four jobs for the ordinary layout and at one job for compact. The frame occupies 128 bytes of Vulkan push constants or a bounded WebGPU uniform at 0:30. Indexed read/write storage uses binding 1 or 951. The latter retains offset 126626256. FileCheck observed the generation store at word 124 before the slot store at word 123, both inside the changed branch. |
+| ALLOCATE, multiplier 30 to 29 and negative controls | Both edited modules and manifests matched the packet. Range, alignment, parameter type/write, pointer signature, coordinates, workgroup and WebGPU overlap refusals preserved the last successful module and manifest. Inverted and extra stores failed the instruction checks. |
+| Array mip, stock, arithmetic and descriptor edits | The stock module, quarter-to-eighth edit and renamed entry with relocated bindings reproduced the original compiler bytes, including all six manifests. The stock 8×8×1 entry retains global XYZ, two destination size queries, four sampler-free level-zero reads, three ordered vector additions, scaling and a single RGBA32F write. Collision and wrong-resource-type errors on both targets preserved the last successful bytes. |
+| Workgroup and graphics controls | Both emitters accepted the tile exchange barrier and the selected color and vertex stages. Both rejected the divergent barrier, mixed clip-field types and lookalike fragment output. Each rejection preserved the previous package. |
+
+All six allocation hardware readbacks matched the CPU over 96 guarded records (1,096,704 bytes per capture). Ordinary and compact yielded `555892fc97457b6bededa2e616460ae6b0c951a6ae6ddede86992b11d9c24b7a`. Both edited captures yielded `232235775a39a5c0641d07704f7f4e385b46c05762130b17d437b8223d1366aa`. Native Vulkan selected the physical RTX 4060 Ti with NVIDIA 620.73.04, queue family and index zero. Each fence signaled with zero reported validation warnings or errors. Chromium 159.0.8154.6 selected the same non-fallback NVIDIA adapter via Vulkan. Each queue and map completed before comparison.
+
+The resident Vulkan executable passed all nine full-chain pixel comparisons on that GPU across stock, arithmetic edit and restoration, each with the bounded seed, layer edit and odd-size input. Every fence signaled. A binding collision preserved the last good ELF and restoration reproduced the stock ELF. The byte-identical stock WGSL and binding interface retain the earlier physical RTX 4070 Ti / NVIDIA 595.99.02 Chromium queue-and-map receipt at `7f50e863`. The direct WGSL eighth edit received compiler-byte comparison on this run. [Product and readback SHA-256 list, relative to the worker archive](evidence/rendering_compute_120a20e1.sha256)
+
+This publication adds verification records. Runtime and allocation performance comparisons are inapplicable to the documentation change. Sanitizer evidence remains scoped to the original compiler and application revisions. PR 125's physical-device TSan run ended before readback and LLVM bounds checking provided partial undefined-behavior coverage. The new ordinary-device results add no sanitizer coverage. Jenkins #253 tested the frozen revision and stopped before site archival at the missing SPIRV-Cross executable in the Windows package producer. [Array mip instrumentation](#building-the-array-mip-vulkan-application-from-its-imported-declaration) · [Jenkins #253](https://kinmenkill.com/agents/jenkins/job/tower/253/)
