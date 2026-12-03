@@ -205989,3 +205989,75 @@ The IDE stage emitter in `scaffolding/host/ide_graphics.tower` sets
 integrated Jenkins. The five stdin suites exercise fresh Graph highlighting
 directly. Assignment receipt `af06da4c-447c-440f-8d51-ea8a4051aeeb`
 reports the rendering prerequisite to the assigning lead.
+
+### Bulk-read and convergence controls for opcode repair
+
+Assignment `01197987-8504-46a4-b31f-f40116285f55` from the Tower
+distributed compiler manager started at `e74bbc3186ccb8352e10203ddd4361a7f21f2a2f`.
+The ordinary [expression](../scaffolding/tests/whole_program_bulk_expression_fixture.tower)
+and [parity](../scaffolding/tests/whole_program_parity_fixture.tower)
+programs have top-level entries and no instrumentation or guest counters.
+The expression grammar accepts two parenthesized one-digit binary groups
+and a product. Its one read requests eleven bytes. It checks the tokens
+and converts digits before evaluating each group. The parity read requests
+one byte, then the program computes parity before calling the formatter.
+
+The checked-in bootstrap passed 30 byte-exact fresh executions on Windows
+x64 under WSL2 Ubuntu, on an Intel Core Ultra 9 285K. The Graph
+`--interpret`, Fast `--interpret-fast`, and LLVM-produced native executable
+each saw the same expression sequence with stdout `15\n`, `30\n`, `30\n`,
+`15\n`, `25\n`, `15\n`. The right edit changes `7` to `9`. Each backend
+also saw parity inputs `3, 5, 5, 3` with stdout `1` at every revision.
+The executable was emitted using Clang 19.1.1 as the link driver with
+one compiler worker. These results qualify the fresh output oracle.
+
+The focused stock Graph control used production compiler and interpreter
+objects built from the starting revision. It accepted each repair and
+compared output, result and guest memory with a fresh interpretation at
+both four- and eight-byte guest pointer widths. The recorder provided
+checked Foundation source spans for dynamic dispatches. The control
+counted the stock recorder's executed suffix of `locations` after
+`reused`, using source spans from the checked nodes. It exited 1 because
+these reuse assertions failed at both widths.
+
+| Revision | Guest dispatches | Parser body dispatches | Left / right / product body dispatches | Parity / format body dispatches |
+| --- | ---: | ---: | --- | --- |
+| Expression fresh | 451 | 65 | 1 / 1 / 1 | |
+| Edit either side or undo | 434 | 65 | 1 / 1 / 1 | |
+| Expression identical | 0 | 0 | 0 / 0 / 0 | |
+| Parity fresh | 83 | | | 1 / 1 |
+| Parity edit or undo | 66 | | | 1 / 1 |
+| Parity identical | 0 | | | 0 / 0 |
+
+Expression changes reported one changed write. Parity edit and undo
+reported zero changed writes despite dispatching the formatter. Both
+identical edits reported zero changed writes. The full control sampled
+1.43 s wall time, 0.43 s CPU time, and 84,576 KiB peak RSS across setup,
+both widths and all fresh comparisons. This was a probe run without an
+idle-host preflight. It supplies no per-edit operating cost or paired
+performance comparison. Fixture-only publication changes no executable
+runtime path.
+
+For the shared recorder handoff, resolve the checked source bodies at
+each fixture path and join accepted dispatches and reused occurrences
+through the actual call instance. Distinguish the two invocations of
+`parse_group` and their shared helpers by their checked callsites and
+ancestry. Require a nonempty fresh occurrence set for each evaluated body.
+On either edit and undo, require dispatch at the changed digit conversion,
+its dependent arithmetic and the product. Check zero dispatch and explicit
+reuse for the opposite evaluation body. On the parity edit and undo,
+require the parity result to be checked unchanged and the formatter
+occurrence to be reused. On identical input require zero total guest
+dispatches and zero marked bytes. Report parser dispatch and reuse by
+call instance, including token checks and the unchanged digit. An empty
+receipt or an absent occurrence set cannot qualify a skip. The stock
+suffix boundary is specific to the failing control.
+
+The standard CMake execution bundle failed to link
+`backend_import_fixture_pointer_order` and the CLI target failed to link
+`backend_static_bytes`. A focused test entry linked from the same stock
+execution objects and avoided the unrelated suites. Its source, generated
+entry, executable, logs and fresh matrix are in the assignment's
+`build/opcode-fixtures` directory. The failing control is outside the
+registered test suite. Instrumented Graph, Fast and LLVM results await
+the shared request and receipt from Graph core assignment `b9380abd`.

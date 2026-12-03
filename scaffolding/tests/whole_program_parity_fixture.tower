@@ -1,0 +1,20 @@
+import tower;
+import library.platform;
+
+fn parity(digit: u8): u8 {
+    return (digit - 48) % 2;
+}
+
+fn format_parity(value: u8): u8 {
+    return 48 + value;
+}
+
+var digit: u8;
+if platform_read(0, &digit, sizeof(u8)) != convert(i64, sizeof(u8)) {
+    trap("Expected one input byte", 0);
+}
+if digit < 48 || digit > 57 { trap("Expected a decimal digit", 0); }
+var output = format_parity(parity(digit));
+if platform_write(1, &output, sizeof(u8)) != convert(i64, sizeof(u8)) {
+    trap("Could not write stdout", 0);
+}

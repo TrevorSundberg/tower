@@ -1,0 +1,47 @@
+import tower;
+import library.platform;
+
+// Parse (digit+digit)*(digit-digit) from one ordinary stdin read.
+struct Operands {
+    first: u8;
+    second: u8;
+}
+
+fn expect_token(actual: u8, wanted: u8): void {
+    if actual != wanted { trap("Unexpected expression token", 0); }
+}
+
+fn parse_digit(byte: u8): u8 {
+    if byte < 48 || byte > 57 { trap("Expected a decimal digit", 0); }
+    return byte - 48;
+}
+
+fn parse_group(text: u8*, operator: u8): Operands {
+    expect_token(text[0], 40);
+    var first = parse_digit(text[1]);
+    expect_token(text[2], operator);
+    var second = parse_digit(text[3]);
+    expect_token(text[4], 41);
+    return init(Operands) { first: first, second: second };
+}
+
+fn evaluate_left(operands: Operands): i32 {
+    return convert(i32, operands.first) + convert(i32, operands.second);
+}
+
+fn evaluate_right(operands: Operands): i32 {
+    return convert(i32, operands.first) - convert(i32, operands.second);
+}
+
+fn evaluate_product(left: i32, right: i32): i32 {
+    return left * right;
+}
+
+var input: u8[11];
+if platform_read(0, &input[0], sizeof(decltype(input))) != convert(i64, sizeof(decltype(input))) {
+    trap("Expected eleven input bytes", 0);
+}
+var left = evaluate_left(parse_group(&input[0], 43));
+expect_token(input[5], 42);
+var right = evaluate_right(parse_group(&input[6], 45));
+print(evaluate_product(left, right));
