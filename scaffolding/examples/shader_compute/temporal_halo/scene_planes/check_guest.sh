@@ -12,7 +12,7 @@ src=$out/source/scene_planes
 mkdir -p "$src" "$out/source/working" "$out/build" "$out/pin"
 cp "$halo/halo_address.tower" "$out/source/"
 cp "$halo/working/"{math,working_color}.tower "$out/source/working/"
-cp "$here/"{browser,neighborhood,select}.tower "$src/"
+cp "$here/"{browser,standalone_module,scene_package,scene_record,neighborhood,select}.tower "$src/"
 pin=$root/distributions/tower-scene-planes-d9ac76da-linux-x64.tar.gz
 printf '%s  %s\n' af927c8eb70c9232e2b54ff68254a127e96497d89e1bb0cf56f2cffeb31f7d7a "$pin" | sha256sum --strict -c -
 tar -xzf "$pin" -C "$out/pin" ./SHA256SUMS ./products/{ordinary,swap}/{initial,expected}.bin

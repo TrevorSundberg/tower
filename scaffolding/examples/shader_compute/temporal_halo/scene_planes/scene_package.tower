@@ -1,0 +1,25 @@
+import tower;
+import neighborhood as scene;
+import library.target_artifact;
+import library.graphics.word_grid;
+import library.graphics.shader_code;
+import library.graphics.gpu;
+import selected_provider as browser;
+
+extern fn scene_package(size: usize*): u8*;
+
+[compute_workgroup(TiledWordEdge, TiledWordEdge, 1)]
+[target_artifact(TargetArtifactKind.WebGpuPlanePairComputePackage, scene_package)]
+fn selected_scene(): decltype(scene.neighborhood) { return scene.neighborhood; }
+
+export fn scene_digest(): u8* {
+    var size: usize;
+    return scene_package(&size) + sizeof(WebGpuPlanePairComputeHeader);
+}
+
+fn create_scene_module(device: browser.BrowserDevice*): GpuShader* {
+    var size: usize;
+    var data = scene_package(&size);
+    var offset = convert(usize, bits(WebGpuPlanePairComputeHeader*, data).code_offset);
+    return browser.browser_device_module(device, {data: data + offset, size: size - offset});
+}

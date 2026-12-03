@@ -83,7 +83,10 @@ async function replay(device, app, variant, width, height, levels, saveReadback,
 }
 
 export async function openMip(session, url = 'mip.wasm') {
-  const {app, device, pipeline, sha256, span} = await openComputeGuest(session, url, 'mip_digest');
+  return mipRecorder(session, await openComputeGuest(session, url, 'mip_digest'));
+}
+
+export function mipRecorder(session, {app, device, pipeline, sha256, span}) {
   return {borrow:session.borrow, sha256, span,
     record(pass, previous, next, width, height, layers) {
       session.recordComputePass(pass, id =>

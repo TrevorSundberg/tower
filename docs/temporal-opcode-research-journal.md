@@ -204129,3 +204129,94 @@ Matching Jenkins success and deployment of the composed example remain
 unverified. This evidence-only follow-up changes documentation and adds
 the raw packet. The source revision owns the runtime measurements.
 [Live receipt](https://tower-lang.org/kinmen-build.json)
+
+## Installing the scene and mip compute packages in one application
+
+Host 12, assignment `6ce46cc7-3325-45d1-9494-4668a4373458`, began at
+`3c9226666580437846654fae2aa8e7d043a686ed` with the two-guest caller
+from `1e8a26d49944cfa522fcc609c1a0ebafb12ba9ed`. Both standalone guests
+export `create_module`. The proposed combined entry shares their checked
+selectors and record functions and exposes distinct module constructors.
+Compare each constructor's actual WebGPU input and the complete readbacks
+with the preceding packet, including separate supplier edits and rejection.
+
+**Implementation and build.** The combined application imports the scene
+package and recorder, the existing mip selector and the installed mip-level
+recorder. Each constructor passes its selected span to the same provider.
+The browser instantiates once, checks the digest of each actual module
+span, and prepares two resident pipelines. A caller can record into its own
+passes or use the existing two-pass encoder helper. The standalone scene
+entry imports the module constructor before the recorder to preserve export
+order. An early split reversed those two exports. Placing an import after a
+function was rejected by the module grammar. Separate ordinary imports
+restored the exact standalone Wasm. The static builder accepted both
+artifact declarations. The production install contains one Wasm and five
+host modules. [Build, installation and physical replay](../scaffolding/examples/shader_compute/scene_mip/README.md)
+
+**Frozen inputs and physical results.** The preceding composition packet
+has SHA-256 `6053146a4bcbd4312cf28d381101457068a49e2fb040ab36a23ad345f0d20f5f`.
+The two 13×11×5 packets are `1a5d3135b5bb2a8321601875979c6b0a421aca604c96bde2404e6fcf0b6d3512`
+(upload) and `6a0c980430db983cad769ec2f3688acc530cd15237df6337c6ff99de7e18abaa`
+(after scene). The rebuilt Tower oracle reproduced all four level-one
+references. Chromium 159.0.8154.6 selected Vulkan on NVIDIA GeForce RTX
+4070 Ti, Lovelace 0x2782, NVIDIA 595.99.02. On separate passes of the
+same encoder, group 1 slots 100/164/1 referenced mip-zero layers 1/3/2.
+Group 0 slots 740/21 referenced 2D-array mips zero/one, layers zero
+through four. Dispatches were 2×2×1 and 1×1×5. Each replay observed
+one submission and waited through completion before mapping.
+
+| Supplier change | Actual scene WGSL SHA-256 | Actual mip WGSL SHA-256 |
+| --- | --- | --- |
+| Stock and restored | `4718fab1c4c2661366de1a4690fef23fc7fd1b57c4fbb1bfd7ebb4c8432751be` | `0cbe56f6ba8b5e7848fc1d033ef83faa450191c522201e2774b0af03c3b2e785` |
+| Scale 0.25 to 0.125 | same | `4cc5ec69324b1ed11d6025fd860e17928ef440a977073c5a0ad76a204254b8d0` |
+| Depth slot 164 to 173 | `6caac1e0d4ab541351e15630e484abbdab13d61e41a795fe7ee0b75ef28e160c` | same as stock |
+
+The receiver compared all 3,352 and 2,328 module bytes with retained
+standalone submissions. Only the depth edit changed a dispatched binding.
+Restoration reproduced guest SHA-256 `63c14a9e55f486c4c65ffa4e8f7b7b6346a7fd8d0cb918165f6c858886a2dda2`.
+A depth slot of 100 collided with the color input and the build failed
+at the checked shader. The last good guest, depfile and installation survived.
+
+| Returned raw mapping, including every texel, padding byte and guard | Level zero SHA-256 (14,368 bytes) | Level one SHA-256 (6,688 bytes) |
+| --- | --- | --- |
+| Stock, depth edit, restored | `61889304baa043c3141df778724bc52f5fd555e60f9015c2d45054733f1fd2a8` | `858b26183a1b91f464074088e931122f12db441258c1d4e76ce06fa86c4f4573` |
+| Eighth | same | `36f63c960efb18619f235d9fd812eab4b67d5d028757cd108e30178f8b451661` |
+| Omitted scene | `a36c037fa5496259c771e6152f311dccc6dca8bfe8c4c69f1aa9e5d8f9901ad6` | `56bba3f427c5dd1c2a105c90922a10383761ba06630232b5421c084e3b5c2d05` |
+| Discard, fresh copy-only encoder | same as omitted | `fe7fef2e06f781db0637a562bc5412bc9f0ab72c64086393fb449b6e4a5f0355` |
+
+**Costs before integration of the concurrent native work.** One clean
+Linux x64 development build from the checked-in bootstrap produced
+`f9e2408193b108ef4c8840591a4dc3fe04ede54ab5a3e8853a2f0c142081e27c`.
+LLVM 19.1.7, Node 24.22.3, Ryzen 5 5600X, CPUs 0–5, one compiler job,
+one renderer caller and one GPU queue. Both station timing locks were held.
+The GPU reported 0% utilization and the second vmstat interval 99% idle
+before the run. The old arm used the exact five host files from
+`1e8a26d49944cfa522fcc609c1a0ebafb12ba9ed` and the two reproduced guests.
+Each arm passed its pixel check on the comparison device before sampling.
+After a warmup the receiver alternated order across twelve measured opens
+per arm on fresh sessions. Each open fetched the guest(s) over Playwright's
+local route, instantiated, prepared pipelines and registered five views.
+The observer hooks were removed before sampling.
+
+| Arm | Wasm bytes | Wasm GETs/open | Open median ms | Record median ms | Submit to completion ms | Map median ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Two guests | 8,913 + 7,744 | 2 | 11.7725 | 0.0650 | 3.2550 | 0.1000 |
+| Combined | 12,020 | 1 | 10.4125 | 0.0700 | 3.2500 | 0.1050 |
+
+The installation saved 4,637 Wasm bytes. Local request transport and browser
+polling contribute to the open interval. Execution differences were within
+sample variation. The full build, oracle, edits and browser receiver took
+10.800 s wall, 8.756 s user, 1.177 s system and 317,836 KiB peak child RSS.
+GPU timestamps, browser heap attribution and network deployment latency
+were outside this measurement.
+
+**Validation limits.** Nine focused provider tests passed. Both current
+standalone hosts also passed their independent physical replays. The
+combined stock guest linked and ran after the LLVM local-bounds pass.
+Inspection found no emitted trap in the optimized guest, limiting bounds
+coverage. Clang rejected Wasm address and thread sanitizer flags for
+`wasm32-unknown-unknown`. The receiver uses a single caller thread.
+WebGPU validation, allocation and internal scopes drained with zero errors.
+The preceding adapter-only Khronos enumeration diagnostic
+`VUID-VkPhysicalDeviceProperties2-pNext-pNext` remains recorded in
+`3c922666`; this run used ordinary browser validation.

@@ -1,0 +1,18 @@
+import tower;
+import scene_package;
+import library.graphics.word_grid;
+import library.graphics.gpu;
+import library.graphics.shader_code;
+import library.graphics.webgpu.plane_pair;
+import selected_provider as browser;
+
+fn tile_count(extent: u32): u32 {
+    return extent / TiledWordEdge + (extent % TiledWordEdge != 0 ? 1 : 0);
+}
+
+export fn record_scene(device: browser.BrowserDevice*, pass: GpuComputePass*, pipeline: GpuComputePipeline*,
+    color: browser.BrowserView*, depth: browser.BrowserView*, output: browser.BrowserView*, width: u32, height: u32): void {
+    var size: usize;
+    record_plane_pair(device, pass, pipeline, bits(WebGpuPlanePairComputeHeader*, scene_package(&size)),
+        color, depth, output, tile_count(width), tile_count(height));
+}

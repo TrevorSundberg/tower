@@ -1,30 +1,10 @@
 // Browser-side check transport. Only the two uploads and installed guests
 // cross into the page. Node holds the independent references.
 import {openBorrowedGraphics} from './graphics-imports.mjs';
-import {openScenePlanes} from './scene_planes.mjs';
-import {openMip} from './array_mip.mjs';
+import {openInstalledSceneMip, sceneMipRecorder} from './scene_mip.mjs';
 
 const levels = [[13,11,5], [6,5,5]];
 const prefix = 256, suffix = 32, pitch = 256;
-
-async function direct(session, texture) {
-  const planes = await openScenePlanes(session);
-  const mip = await openMip(session);
-  const view = (dimension, baseMipLevel, baseArrayLayer, arrayLayerCount) =>
-    session.borrow(texture.createView({dimension, baseMipLevel, mipLevelCount:1, baseArrayLayer, arrayLayerCount}));
-  const [color,depth,target] = [1,3,2].map(z => view('2d',0,z,1));
-  const previous = view('2d-array',0,0,5), next = view('2d-array',1,0,5);
-  return (encoder, omit) => {
-    if (!omit) {
-      const scenePass = encoder.beginComputePass();
-      planes(scenePass,color,depth,target,13,11);
-      scenePass.end();
-    }
-    const mipPass = encoder.beginComputePass();
-    mip.record(mipPass,previous,next,6,5,5);
-    mipPass.end();
-  };
-}
 
 // Correlate native pipeline, bind group and view identities at dispatch.
 // Encoders and command buffers share an ID across finish and submit.
@@ -72,7 +52,7 @@ function observe(device, texture) {
   return {shaders, events, construction, stop() { for (const restore of undo.reverse()) restore(); }};
 }
 
-export async function setup() {
+export async function setup(compare) {
   const adapter = await navigator.gpu.requestAdapter();
   if (!adapter || adapter.info.isFallbackAdapter !== false) throw Error('Physical WebGPU adapter required');
   const device = await adapter.requestDevice();
@@ -88,18 +68,26 @@ export async function setup() {
     if (!r.ok) throw Error(name+' '+r.status);
     return r.arrayBuffer();
   }));
-  const sessions = [];
-  async function session() {
-    const value = await openBorrowedGraphics(device);
-    sessions.push(value);
-    return value;
-  }
-  const arms = {direct:await direct(await session(),texture)};
-  const {openSceneMip} = await import('./scene_mip.mjs');
-  arms.quarter = await openSceneMip(await session(),texture);
-  arms.eighth = await openSceneMip(await session(),texture,'eighth.wasm');
-  if (probe.events.length) throw Error('Opening a guest issued GPU work');
-  window.replay = async (name, discard) => {
+  const baseline = compare && await import('./baseline/scene_mip.mjs');
+  const oldProvider = compare && await import('./baseline/graphics-imports.mjs');
+  let session, record, mip;
+  window.openFixture = async legacy => {
+    await session?.finish(false);
+    const start = performance.now();
+    session = await (legacy ? oldProvider.openBorrowedGraphics : openBorrowedGraphics)(device);
+    if (legacy) {
+      record = await baseline.openSceneMip(session, texture);
+      mip = undefined;
+    } else {
+      const pair = await openInstalledSceneMip(session);
+      record = sceneMipRecorder(session, texture, pair.planes, pair.mip);
+      mip = pair.mip;
+    }
+    const openMs = performance.now() - start;
+    if (probe.events.length) throw Error('Opening a guest issued GPU work');
+    return {openMs, shaders:probe.shaders};
+  };
+  window.replay = async (omitted, discard) => {
     const before = {...probe.construction};
     const outputs = levels.map(([w,h,z],level) => {
       device.queue.writeTexture({texture,mipLevel:level},uploads[level],{bytesPerRow:w*16,rowsPerImage:h},levels[level]);
@@ -112,8 +100,13 @@ export async function setup() {
     try {
       let encoder = device.createCommandEncoder();
       const start = performance.now();
-      if (name === 'omitted') arms.direct(encoder,true);
-      else arms[name](encoder);
+      if (omitted) {
+        const [src,dst] = levels.map((_,baseMipLevel) => session.borrow(texture.createView({
+          dimension:'2d-array',baseMipLevel,mipLevelCount:1,baseArrayLayer:0,arrayLayerCount:5})));
+        const pass = encoder.beginComputePass();
+        try { mip.record(pass,src,dst,...levels[1]); }
+        finally { pass.end(); }
+      } else record(encoder);
       const recordMs = performance.now()-start;
       if (discard) encoder = device.createCommandEncoder();
       levels.forEach((size,level) => encoder.copyTextureToBuffer({texture,mipLevel:level},
@@ -144,10 +137,10 @@ export async function setup() {
   };
   window.closeFixture = async () => {
     try {
-      for (const s of sessions) await s.finish(false);
+      await session?.finish(false);
       await checkDevice();
     } finally { texture.destroy(); device.destroy(); }
   };
   const {vendor,device:id,description,architecture,driver,backend,isFallbackAdapter} = adapter.info;
-  return {adapter:{vendor,id,description,architecture,driver,backend,isFallbackAdapter},shaders:probe.shaders};
+  return {vendor,id,description,architecture,driver,backend,isFallbackAdapter};
 }

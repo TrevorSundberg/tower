@@ -1,0 +1,8 @@
+import tower;
+import scene_package;
+import library.graphics.gpu;
+import selected_provider as browser;
+
+export fn create_module(device: browser.BrowserDevice*): GpuShader* {
+    return create_scene_module(device);
+}

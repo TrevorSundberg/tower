@@ -1,0 +1,11 @@
+import tower;
+import .temporal_halo.scene_planes.scene_package as scene;
+import .temporal_halo.scene_planes.scene_record;
+import .array_mip.browser as mip;
+import .array_mip.installed_level;
+import library.graphics.gpu;
+import selected_provider as browser;
+
+export fn create_scene_module(device: browser.BrowserDevice*): GpuShader* {
+    return scene.create_scene_module(device);
+}
