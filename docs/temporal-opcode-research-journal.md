@@ -202362,6 +202362,98 @@ The [79-member packet](evidence/canonical_mip_webidl_6e15b176.tar.gz)
 has SHA-256 `e08dab3eb997e418dedf8b5c15c7536b48521c45db71b38af1a081a82460ca60`.
 It includes the pinned CPU inputs and expected files for the eighth, every
 submitted module, Wasm, depfile, device receipt and the traced commands.
+### Qualified type diagnostics across an import repair
+
+The distributed compiler manager assigned host 11 `9db7a27f-91f1-4617-a643-7e10aa849b96`
+against `89a46d34bfe19c267e54761179b31b372ca45c39`. Rendering report
+`bd6adab1` recorded two exits with status 139 for observer SHA-256
+`981c3a6d86e8408be44b05ca6901afbb8a7ef4063d787b9de05d1469078a5112`
+in worker packet `5a2f0874`, archive
+`4eac22927a25d15c6367f705542a7a4f3b76a9a1a833adad1150a2877adb16a4`.
+Several source edits preceded the working observer at
+`88ad8755dc8d48b709d1d36ddaa547d1f0f6379e`. The worker reports establish
+neither the failing compiler revisions nor the cause of those exits.
+
+At the assigned revision, `sem_resolve_binding` selected a member from the
+module on the import edge. A missing member yielded null. Both branches in
+`sem_type_impl` diagnosed a missing type, but after a successful name
+lookup they ignored the boolean result of `sem_declaration_type`. They
+could return a failed declaration's type field. Pointer construction also
+called `sem_type_copy` before checking the nested lookup. Its scratch
+allocator could still grant storage with a semantic error pending.
+
+In source commit `f1104256984be9f14ffd0efeb17884195cdd446f`, both
+lookups use `sem_resolved_type`. A missing name records the ordinary
+diagnostic on the original syntax node. A failed declaration propagates
+the first error. A successful read returns the type on the original
+declaration. Pointer copying, field and declaration annotation checking,
+function-type construction and allocation/cast builtins now stop consuming
+failed types. The declaration checker pops the inference stack before
+returning. Diagnostic text, source mapping and teardown retain their
+existing owners.
+
+The native CLI checked the bare name at `bare.tower:2:12` and the
+qualified name at `missing.tower:3:17`, each with status 1 and no object,
+at one and four jobs. The valid ABI-qualified program printed `true`.
+The retained-source test changes the failed import to
+`abi.VkShaderModuleHandle*` in the same session. It checks the original
+file, line, column, empty output and zero executed steps before repair.
+Both worker widths passed, including the existing same-layout nominal
+identity checks and zero final owners. Only the working rendering observer
+was compiled. The historical observer and hardware rendering were outside
+this review.
+
+`bash playground/scripts/build_linux_x64.sh NEW_DIR` used the checked-in Linux
+x64 bootstrap and Debian LLVM 19.1.7 with four build lanes. The numeric
+and alias cases in `tower-lr-work-tests scaffolding type-smoke` passed.
+The normal `tower-execution-tests scaffolding retained-sources` passed
+four times. Separate address/leak and thread sanitizer builds of that same
+native entry each completed the one- and two-worker cases. The link maps
+identify the production allocator and Linux worker transport. The instrumented
+IR covers the declaration checker and the type copy. The repository provides
+no source-level UBSan mode for Tower. The first CMake link omitted the
+relocated sysroot and the first sanitizer link omitted its library search
+paths. Passing builds used the pin with an explicit sysroot and the SDK
+and system shared-library directories for link-time dependency discovery.
+
+On the host 11 Xeon E5-2676 v3, both host timing locks were held and CPU
+idle measured 99.7% before the matched series. With the same build source
+path, pin, SDK and fresh output directories, the baseline compiler was
+`e4968a892731021255ff51f7ea704d0e0e34c1110c33c4e4046357d9ca9ca9c9`
+and the candidate was
+`1eae7fb49894d0c8ec9fe5e8f1f7e0e9624f8f64e7e320fbcd6f7cde4abb13a7`.
+Each measurement compiled a frozen input to an x64 object in a fresh
+process on a warm filesystem. One job used CPU 2 and four jobs used CPUs
+2–5. Each pair alternated order. The table gives medians for the four
+pairs after one warm-up pair, with CPU seconds including user and system.
+
+| Input | Jobs | Wall s, before / after | CPU s, before / after | Peak RSS KiB, before / after |
+| --- | ---: | ---: | ---: | ---: |
+| Qualified ABI program | 1 | 0.380 / 0.380 | 0.370 / 0.375 | 89,934 / 89,986 |
+| Qualified ABI program | 4 | 0.475 / 0.455 | 0.515 / 0.490 | 95,464 / 96,918 |
+| Published observer | 1 | 0.450 / 0.460 | 0.440 / 0.460 | 94,434 / 94,270 |
+| Published observer | 4 | 0.525 / 0.530 | 0.575 / 0.575 | 101,782 / 99,750 |
+
+All valid output objects matched their respective reference bytes. The observer
+object SHA-256 was `1460479ace65ebd75498b730be962c777e5a9e6b13ac6068e8bf99fe32a37f47`.
+An initial timing command selected library mode for the executable control
+and exited 1 before a sample completed. The packet preserves that error.
+Two initial series built the compilers in different source directories
+and measured longer four-job times for the small candidate. Eight further
+timed pairs built from the same path measured 0.480 / 0.455 s on this case.
+Compiler phase records put the median time between the parse and compile
+marks at 4.79 / 4.64 ms. These short runs vary with the compiler build
+and give no general throughput conclusion. Ownership measurements came
+from the retained-session checks. The timing runs used production allocation.
+
+The source commit was replayed onto the unrelated Windows tooling changes
+at `820b6384`, then onto the worker-pool change at `16ea7f6b` as
+`25eaf4babd987af64c19d2c1e6afc2939c727560`. The timings above precede
+the pool change. The assignment publisher rechecks the combined compiler
+and retained-session entry before pushing. The prepublication Jenkins API
+read returned HTTP 401. The source push, Jenkins status and live receipt
+are recorded separately in the assignment packet.
+
 ### Source-imported history LUT vertex on host 11
 
 Rendering assignment `8bf6f6b8-a26e-41e8-9935-d00f756018bd` starts
