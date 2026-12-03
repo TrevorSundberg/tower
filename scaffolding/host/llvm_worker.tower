@@ -203,8 +203,8 @@ fn llvm_worker_wgsl(text: u8*, length: usize, environment: void*, entry: u8*, st
     }
     var size: WordWorkgroup = {ScalarWordEdge, ScalarWordEdge, 1};
     if local != null {
-        if stage != convert(u32, WordShaderStage.Compute) || !word_workgroup_supported(*local) {
-            return backend_session_failure(backend, "expected compute workgroup size 1x1x1 or 8x8x1", 0);
+        if stage != convert(u32, WordShaderStage.Compute) || (!word_workgroup_supported(*local) && !two_lane_workgroup(*local)) {
+            return backend_session_failure(backend, "expected compute workgroup size 1x1x1, 2x1x1 or 8x8x1", 0);
         }
         size = *local;
     }

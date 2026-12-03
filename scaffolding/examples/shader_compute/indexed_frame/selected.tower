@@ -1,0 +1,12 @@
+import tower;
+import words as kernel;
+import library.graphics.indexed_word_artifact;
+import library.graphics.word_grid;
+
+extern fn component_bytes(size: usize*): u8*;
+
+[compute_workgroup(2, 1, 1)]
+[indexed_word_artifact(init(IndexedWordStorage){group: 0, binding: 1}, component_bytes)]
+fn selected_component(): decltype(kernel.write_component) { return kernel.write_component; }
+
+export fn module_address(size: usize*): u8* { return component_bytes(size); }

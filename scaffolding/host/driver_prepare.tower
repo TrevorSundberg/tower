@@ -125,8 +125,8 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
             || (options.shader_stage != null && !driver_same(options.shader_stage, "compute")) {
             driver_error("--workgroup-size requires a compute shader package or compute SPIR-V target", ""); return 1;
         }
-        if !driver_same(options.workgroup_size, "1x1x1") && !driver_same(options.workgroup_size, "8x8x1") {
-            driver_error("Expected --workgroup-size 1x1x1 or 8x8x1, got: ", options.workgroup_size); return 1;
+        if !driver_same(options.workgroup_size, "1x1x1") && !driver_same(options.workgroup_size, "2x1x1") && !driver_same(options.workgroup_size, "8x8x1") {
+            driver_error("Expected --workgroup-size 1x1x1, 2x1x1 or 8x8x1, got: ", options.workgroup_size); return 1;
         }
     }
     if package && (webgpu || driver_same(options.target, "vulkan1.1")) {

@@ -1,0 +1,16 @@
+import tower;
+import words;
+import library.float_vectors as lanes;
+
+var Effects: u32 = 3;
+var Lanes: u32 = 2;
+var CommandWords: usize = 906;
+struct Packet {
+    frame: Frame;
+    control: u32[Effects];
+    before: u32[2];
+    commands: u32[CommandWords];
+    padding: u32[2];
+    after: u32[2];
+    assets: lanes.f32_4[Effects * Lanes];
+}

@@ -1,0 +1,10 @@
+import tower;
+import library.float_vectors as lanes;
+
+// Appends a read-only array of packed four-f32 elements after the two word bindings.
+struct ReadOnlyFloat4Storage { group: u32; binding: u32; }
+extern fn tower_shader_read_only_float4_v1(layout: ReadOnlyFloat4Storage*, element: lanes.f32_4*): void;
+
+// Optional final entry parameter. Both fields come from compute builtins.
+struct IndexedInvocation { local_index: u32; workgroup_z: u32; }
+extern fn tower_shader_indexed_invocation_v1(value: IndexedInvocation*): void;

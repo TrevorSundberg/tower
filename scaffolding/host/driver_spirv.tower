@@ -59,6 +59,7 @@ fn driver_assemble_spirv(inputs: DriverArguments*, assembly: ByteBuffer*, source
 
 // driver_prepare validates the spelling before either emitter selects its profile.
 fn driver_word_workgroup(options: DriverOptions*): WordWorkgroup {
+    if options.workgroup_size != null && driver_same(options.workgroup_size, "2x1x1") { return {2, 1, 1}; }
     if options.workgroup_size != null && driver_same(options.workgroup_size, "8x8x1") {
         return {TiledWordEdge, TiledWordEdge, 1};
     }

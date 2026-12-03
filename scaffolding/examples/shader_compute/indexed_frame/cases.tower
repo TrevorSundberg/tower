@@ -1,0 +1,50 @@
+import tower;
+import packet;
+import words;
+import library.graphics.indexed_compute;
+
+fn initialize(p: Packet*): void {
+    var data = bits(u32*, p);
+    for (var i: usize = 0; i < sizeof(Packet) / sizeof(u32); i++) { data[i] = 3735928559 - convert(u32, i); }
+    p.frame.number = 31;
+    for (var z: u32 = 0; z < Effects; z++) { p.control[z] = 256 + z * 17; }
+    for (var i: u32 = 0; i < Effects * Lanes; i++) {
+        p.assets[i] = {r: bits(f32, 1065353217 + i), g: bits(f32, 3212836873 + i),
+            b: bits(f32, 2147483648 + i * 8388608), a: bits(f32, 1065353219 + i * 8192)};
+    }
+    p.padding[0] = 0;
+    p.padding[1] = 0;
+}
+
+fn reference(p: Packet*, edited: bool): void {
+    for (var effect: u32 = 0; effect < Effects; effect++) {
+        var first = effect * 40 + 3;
+        var components = bits(u32*, &p.assets[effect * Lanes]);
+        var offset: usize = edited ? 3 : 2;
+        var bias = p.frame.number + p.control[effect] + effect * 7;
+        p.commands[first] = components[offset] + bias;
+        p.commands[first + 1] = components[offset + 4] + bias + 13;
+    }
+}
+
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn write(fd: i32, data: u8*, size: usize): i64;
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 2 { return 2; }
+    var packet: Packet;
+    initialize(&packet);
+    if strcmp(argv[1], "expected") == 0 || strcmp(argv[1], "edited") == 0 {
+        reference(&packet, strcmp(argv[1], "edited") == 0);
+    } else {
+        if strcmp(argv[1], "guest") == 0 {
+            for (var effect: u32 = 0; effect < Effects; effect++) {
+                for (var lane: u32 = 0; lane < Lanes; lane++) {
+                    var invocation: IndexedInvocation = {local_index: lane, workgroup_z: effect};
+                    write_component(&packet.frame, &packet.control[0], &packet.commands[0], &packet.assets[0], &invocation);
+                }
+            }
+        } else { if strcmp(argv[1], "input") != 0 { return 2; } }
+    }
+    return write(1, bits(u8*, &packet), sizeof(Packet)) == convert(i64, sizeof(Packet)) ? 0 : 1;
+}

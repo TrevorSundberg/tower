@@ -1,0 +1,140 @@
+import tower;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_clear;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_mapping;
+import library.graphics.vulkan.readback_completion;
+import library.graphics.vulkan.counted_capture;
+import library.graphics.vulkan.counted_pipeline;
+import library.graphics.vulkan.counted_record;
+import library.graphics.vulkan.counted_device;
+import library.graphics.vulkan.validation_instance;
+import library.graphics.vulkan.primary_command;
+import library.graphics.vulkan.command_begin;
+import library.graphics.vulkan.command_end;
+import library.graphics.vulkan.bound_buffer;
+import library.graphics.vulkan.shader_module;
+import library.graphics.shader_code;
+import selected;
+import words;
+import packet;
+import library.bytes;
+import host.driver_files;
+
+
+struct Replay {
+    input: Packet*;
+    // Descriptor offsets within the device allocation.
+    starts: u64[3];
+}
+
+fn collect(r: Replay*, mapped: u8*): bool {
+    var p = r.input;
+    copy(&p.control[0], mapped + r.starts[0], sizeof(decltype(p.control)));
+    var prefix = sizeof(decltype(p.before));
+    var span = prefix + sizeof(decltype(p.commands)) + sizeof(decltype(p.padding)) + sizeof(decltype(p.after));
+    copy(&p.before[0], mapped + r.starts[1] - prefix, span);
+    copy(&p.assets[0], mapped + r.starts[2], sizeof(decltype(p.assets)));
+    return true;
+}
+
+fn replay(instance: VkInstanceHandle*, r: Replay*): bool {
+    var physical: VkPhysicalDeviceHandle*;
+    var props: VkPhysicalDeviceProperties;
+    if !readback_select_physical(instance, 0, &props, &physical) { return false; }
+    var ctx: ReadbackDevice = default;
+    if !readback_create_device(physical, VkComputeQueue, "no compute queue", null, &ctx) { return false; }
+    var device = ctx.device;
+    defer vkDestroyDevice(device, null);
+    var packet = r.input;
+    var prefix = convert(u64, sizeof(decltype(packet.before)));
+    var guard_end = convert(u64, sizeof(decltype(packet.padding)) + sizeof(decltype(packet.after)));
+    var sizes: u64[3] = {convert(u64, sizeof(decltype(packet.control))), convert(u64, sizeof(decltype(packet.commands))),
+        convert(u64, sizeof(decltype(packet.assets)))};
+    var align = props.limits.minStorageBufferOffsetAlignment;
+    r.starts[0] = 0;
+    r.starts[1] = ((sizes[0] + prefix + align - 1) / align) * align;
+    r.starts[2] = ((r.starts[1] + sizes[1] + guard_end + align - 1) / align) * align;
+    var buffer: BoundBuffer = default;
+    if !vk_create_bound_buffer(&ctx, &buffer, r.starts[2] + sizes[2], VkStorageBufferUsage | VkTransferDstUsage,
+        VkHostVisible, {create: "storage", bind: "bind storage"}) { return false; }
+    defer vk_release_bound_buffer(device, &buffer);
+    var layouts: VkDescriptorSetLayoutHandle*[2] = default;
+    var pools: VkDescriptorPoolHandle*[2] = default;
+    var sets: VkDescriptorSetHandle*[2];
+    defer {
+        for (var group: usize = 0; group < sizeof(decltype(sets)) / sizeof(VkDescriptorSetHandle*); group++) {
+            vkDestroyDescriptorPool(device, pools[group], null);
+            vkDestroyDescriptorSetLayout(device, layouts[group], null);
+        }
+    }
+    var resources: VkDescriptorSetLayoutBinding[3];
+    var spans: VkDescriptorBufferInfo[3];
+    for (var i: u32 = 0; i < convert(u32, sizeof(decltype(sizes)) / sizeof(u64)); i++) {
+        resources[i] = {binding: i + 1, descriptorType: VkDescriptorStorageBuffer, descriptorCount: 1, stageFlags: VkComputeShader, ..default};
+        spans[i] = {buffer: buffer.handle, offset: r.starts[i], range: sizes[i]};
+    }
+    for (var group: u32 = 0; group < convert(u32, sizeof(decltype(sets)) / sizeof(VkDescriptorSetHandle*)); group++) {
+        var count: u32 = group == 0 ? 1 : 2;
+        var info: VkDescriptorSetLayoutCreateInfo = {sType: VkSetLayoutTag, bindingCount: count, pBindings: &resources[group], ..default};
+        if !vk_ok("set layout", vkCreateDescriptorSetLayout(device, &info, null, &layouts[group])) { return false; }
+        var pool: VkDescriptorPoolSize = {descriptorType: VkDescriptorStorageBuffer, descriptorCount: count};
+        if !counted_allocate_typed_set(device, layouts[group], &pool, 1, &pools[group], &sets[group]) { return false; }
+        for (var j: u32 = group; j < group + count; j++) {
+            var write: VkWriteDescriptorSet = {sType: VkWriteDescriptorTag, dstSet: sets[group], descriptorCount: 1,
+                dstBinding: resources[j].binding, descriptorType: VkDescriptorStorageBuffer, pBufferInfo: &spans[j], ..default};
+            vkUpdateDescriptorSets(device, 1, &write, 0, null);
+        }
+    }
+    var push: VkPushConstantRange = {stageFlags: VkComputeShader, size: convert(u32, sizeof(Frame)), ..default};
+    var layout: VkPipelineLayoutCreateInfo = {sType: VkPipelineLayoutTag, setLayoutCount: 2, pSetLayouts: &layouts[0],
+        pushConstantRangeCount: 1, pPushConstantRanges: &push, ..default};
+    var p: CountedPipelines = default;
+    defer counted_destroy_pipelines(device, &p);
+    if !vk_ok("pipeline layout", vkCreatePipelineLayout(device, &layout, null, &p.layout)) { return false; }
+    var size: usize = 0;
+    var code = module_address(&size);
+    var module: VkShaderModuleHandle*;
+    var made = vk_create_shader_module(device, bits(u32*, code), size / sizeof(u32), &module);
+    if !made.called || !vk_ok("module", made.result) { return false; }
+    defer vkDestroyShaderModule(device, module, null);
+    var pipe: VkComputePipelineCreateInfo = {sType: VkComputePipelineTag, layout: p.layout,
+        stage: {sType: VkShaderStageTag, stage: VkComputeShader, module: module, pName: "main", ..default}, ..default};
+    if !vk_ok("pipeline", vkCreateComputePipelines(device, null, 1, &pipe, null, &p.compute)) { return false; }
+    var owner: PrimaryCommand = default;
+    if !vk_acquire_primary(device, ctx.family, VkCountedResetCommandBuffer, {create: "pool", allocate: "command"}, &owner) { return false; }
+    defer vk_release_primary(&owner);
+    var cmd = owner.command;
+    if !vk_ok("begin", tower_vk_command_begin_v1(cmd)) { return false; }
+    vkCmdUpdateBuffer(cmd, buffer.handle, r.starts[0], sizes[0], bits(void*, &packet.control[0]));
+    vkCmdUpdateBuffer(cmd, buffer.handle, r.starts[1] - prefix, prefix + sizes[1] + guard_end, bits(void*, &packet.before[0]));
+    vkCmdUpdateBuffer(cmd, buffer.handle, r.starts[2], sizes[2], bits(void*, &packet.assets[0]));
+    var shader_read: u32 = 32;
+    counted_buffer_barrier(cmd, buffer.handle, VkStageTransfer, VkStageCompute, VkTransferWrite, shader_read | VkShaderWrite);
+    vkCmdBindPipeline(cmd, VkComputeBindPoint, p.compute);
+    vkCmdBindDescriptorSets(cmd, VkComputeBindPoint, p.layout, 0, 2, &sets[0], 0, null);
+    vkCmdPushConstants(cmd, p.layout, VkComputeShader, 0, push.size, bits(void*, &packet.frame));
+    vkCmdDispatch(cmd, 1, 1, Effects);
+    counted_buffer_barrier(cmd, buffer.handle, VkStageTransfer | VkStageCompute, VkStageHost, VkTransferWrite | VkShaderWrite, VkHostRead);
+    var submit: VkSubmitInfo;
+    if !vk_ok("end", tower_vk_command_end_for_submit_v1(&submit, &cmd, null, null, null)) { return false; }
+    var fence: VkFenceHandle*;
+    if !vk_create_unsignaled_fence(device, "fence", &fence) { return false; }
+    defer vkDestroyFence(device, fence, null);
+    if !vk_complete_submission(device, ctx.queue, fence, vkQueueSubmit(ctx.queue, 1, &submit, fence),
+        {submit: "submit", submitted: "submitted", wait: "wait", signaled: "fence signaled"}) { return false; }
+    return vk_read_mapped(device, buffer.memory, buffer.flags, {map: "map", invalidate: "invalidate", report_visibility: true}, r, collect);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 { puts("usage: vulkan input.bin result.bin"); return 2; }
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    if !driver_read_file(argv[1], &input) || input.length != sizeof(Packet) { puts("invalid input packet"); return 1; }
+    var r: Replay = {input: bits(Packet*, input.data), ..default};
+    var messages: u32 = 0;
+    var ok = with_validation_instance("Indexed frame", false, &messages, readback_validation_labels(), &r, replay);
+    readback_number("validation_warnings_errors", messages);
+    return ok && messages == 0 && driver_write_file(argv[2], input.data, input.length) ? 0 : 1;
+}

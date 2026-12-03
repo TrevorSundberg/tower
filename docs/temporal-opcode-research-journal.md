@@ -196042,6 +196042,30 @@ padding words and both trailing guards. Assets were in separate storage.
 Draw owns the physical Intel D3D12 results. This handoff supplies a CPU
 reference for the pending Tower-compiled GPU entry.
 
+### Checked indexed frame, paired words and packed asset storage
+
+Rendering assignment `d2f979cf-b801-58a3-9533-9d8a6697bc36` started on host 2 at
+`a8508324f1307b045af6bfda27d100d4d31083aa`. The Tower copy of the Draw
+`d219f3b7` packet matched SHA-256 `9a8c67cf01245543fb042b1b03efb6d9424ff7b32e29f2281d3584dd29cbb077`;
+all 13 member checks passed. The published predecessor SDK matched
+`6d18a28d10cc763f80914fa02767c66f77ad4ad71666aa04f2f85167337c336c`.
+Reading the Draw generator at the pinned GitHub ref returned HTTP 404.
+The [earlier stock evidence](#the-two-lane-particle_setup-compute-contract)
+records Draw's hashes and dispatches.
+
+The [editable ordinary fixture](../scaffolding/examples/shader_compute/indexed_frame/README.md)
+selects its imported function for both targets. The checker follows asset
+pointer copies and component addresses back to the declared read-only
+resource. A 16-byte asset index remains distinct from the component and
+the authored 40-word command stride. The shader reads frame word zero,
+local invocation index and workgroup Z. On the first run the generated
+WGSL and SPIR-V matched the independent CPU packet on host 2. The initial
+native loader probe could not create an NVIDIA instance until the private
+library path included Debian's EGL loader. The first compiler build
+diagnosed an unsupported else-if spelling, and the first CPU link detected
+a duplicate main. The checked recipe uses block syntax and links the host
+runtime with its main symbol localized.
+
 ### Draw's native Windows Vulkan comparison for PARTICLE_FINAL
 
 Draw report `82f9b43c-d9d1-4d5b-a212-cd5f87600dcb` tested the packaged Tower SPIR-V `17660dec` on Intel `8086:7d67`, Windows Vulkan driver `32.0.101.9175`. The compiler was `fed9d073` from Tower `793acf28`. Rendering rehashed the [portable shader package](../distributions/tower-particle-final-fed9d073-shaders.zip) from Tower `c6711ad1` and verified SHA-256 `adc6c1e78ab3acb932ac908fc294c213fa720af754cf2e10c73e8d7cdb2f1904`.

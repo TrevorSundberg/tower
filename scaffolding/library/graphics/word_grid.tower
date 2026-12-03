@@ -13,6 +13,8 @@ struct PackageGraphicsInterface {
     second_image: bool; second_image_group: u32; second_image_binding: u32;
     image: bool; image_group: u32; image_binding: u32;
     uniform: bool; uniform_group: u32; uniform_binding: u32; uniform_bytes: usize;
+    indexed_invocation: bool;
+    read_only_float4: bool; float4_group: u32; float4_binding: u32;
 }
 
 fn package_device_entry(stage: WordShaderStage, browser: bool, graphics: PackageGraphicsInterface): u8* {
@@ -28,6 +30,8 @@ extern fn tower_compute_workgroup_v1(value: WordWorkgroup*): void;
 
 var ScalarWordEdge: u32 = 1;
 var TiledWordEdge: u32 = 8;
+
+fn two_lane_workgroup(group: WordWorkgroup): bool { return group.x == 2 && group.y == 1 && group.z == 1; }
 
 fn word_workgroup_supported(group: WordWorkgroup): bool {
     return group.z == 1 && ((group.x == ScalarWordEdge && group.y == ScalarWordEdge)

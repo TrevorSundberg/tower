@@ -228,7 +228,7 @@ fn shader_parameter_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, s
 
 fn shader_resource_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, size: usize, stage: WordShaderStage,
     local: WordWorkgroup, indexed: IndexedWordStorage*, graphics: PackageGraphicsInterface, parameters: ComputeParameters*, pair: WordStoragePair*): bool {
-    if pair != null && (stage != WordShaderStage.Compute || parameters != null || indexed == null
+    if pair != null && (stage != WordShaderStage.Compute || indexed == null
         || (asset.format != ShaderArtifact.VulkanSpirv && asset.format != ShaderArtifact.BrowserWgsl)
         || pair.first_group != indexed.group || pair.first_binding != indexed.binding
         || pair.first_group == pair.second_group && pair.first_binding == pair.second_binding) { return false; }
@@ -243,7 +243,8 @@ fn shader_resource_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, si
     if graphics.position_only && (graphics.flat_indices || graphics.location != 0 || stage == WordShaderStage.Compute) { return false; }
     if graphics.flat_rgb && (graphics.position_only || graphics.flat_indices || stage == WordShaderStage.Compute) { return false; }
     if graphics.flat_indices && stage == WordShaderStage.Compute { return false; }
-    if !word_workgroup_supported(local) { return false; }
+    if !word_workgroup_supported(local) && !(two_lane_workgroup(local) && graphics.indexed_invocation && indexed != null) { return false; }
+    if graphics.read_only_float4 && (pair == null || parameters == null) { return false; }
     if local.y != ScalarWordEdge && (indexed != null || asset.format == ShaderArtifact.D3D12Dxil || stage != WordShaderStage.Compute) { return false; }
     if stage != WordShaderStage.Compute && indexed != null { return false; }
     if data == null || size == 0 || !shader_token(asset.target) || !shader_token(asset.module)
@@ -305,6 +306,11 @@ fn shader_resource_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, si
                     ok &&= shader_field(out, "parameter1=storage-rw-u32,group") && shader_coordinate_text(out, pair.second_group)
                         && shader_field(out, ",binding") && shader_coordinate_text(out, pair.second_binding) && shader_field(out, ",stride4\n");
                 }
+                if graphics.read_only_float4 {
+                    ok &&= shader_field(out, "resource=storage-read-f32x4,group") && shader_coordinate_text(out, graphics.float4_group)
+                        && shader_field(out, ",binding") && shader_coordinate_text(out, graphics.float4_binding) && shader_field(out, ",stride16\n");
+                }
+                if graphics.indexed_invocation { ok &&= shader_field(out, "builtins=local-invocation-index,workgroup-id-z\n"); }
                 if parameters != null {
                     ok &&= shader_field(out, "storageMemberOffset=") && shader_coordinate_text(out, parameters.storage_offset)
                         && shader_field(out, "\nparameters=");
