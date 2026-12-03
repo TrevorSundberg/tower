@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # Linux producers for the existing macos_metal and macos_window native jobs.
+package_macos() (
 set -euo pipefail
 export LC_ALL=C
 umask 022
+# The handoff coordinator supplies its private directory of completed inputs.
+prepared=$1
+shift
 
 die() { echo "$*" >&2; exit 2; }
 usage='Usage: package-macos.sh {metal|window|bound-vertex} SOURCE_COMMIT NEW_STAGE [DISPLAY_COMMIT [--monitor-selection]]'
@@ -93,16 +97,20 @@ if [[ $mode == metal ]]; then
         (cd "$payload/indexed" && sha256sum -c SHA256SUMS)
     fi
 else
-    checkout "$tool_revision" tools
     if [[ $display ]]; then
         checkout "$display" display-release
         source=$stage/display-release
     fi
-    pkg=7zip_22.01+really26.02+dfsg-0+deb12u1_amd64.deb
-    pinned_deb "https://deb.debian.org/debian-security/pool/updates/main/7/7zip/$pkg" \
-        5b72d419dc0fdaaf3765268e9b5edba6f545cd63f926d3c4d807fc3e33b86cdd extractor
-    sdk=$stage/sdk
-    PATH="$stage/extractor/usr/bin:$PATH" tools/scaffolding/examples/macos_window/fetch_inputs.sh "$sdk"
+    if [[ $prepared && -d $prepared/sdk ]]; then
+        sdk=$prepared/sdk
+    else
+        checkout "$tool_revision" tools
+        pkg=7zip_22.01+really26.02+dfsg-0+deb12u1_amd64.deb
+        pinned_deb "https://deb.debian.org/debian-security/pool/updates/main/7/7zip/$pkg" \
+            5b72d419dc0fdaaf3765268e9b5edba6f545cd63f926d3c4d807fc3e33b86cdd extractor
+        sdk=$stage/sdk
+        PATH="$stage/extractor/usr/bin:$PATH" tools/scaffolding/examples/macos_window/fetch_inputs.sh "$sdk"
+    fi
     export PATH="$sdk/bin:$PATH"
     payload=$stage/transport
     mkdir "$payload"
@@ -131,14 +139,21 @@ else
     else
         artifact=universal-macos-window
         compiler_revision=$tool_revision
-        unset TOWER_BOOTSTRAP_COMPILER
-        export LLVM_CONFIG=llvm-config-19 TOWER_NATIVE_BUILD=$stage/native
-        (cd tools && bash playground/scripts/build-native.sh)
-        export TOWERC=$stage/tools/build/native/towerc
+        if [[ $prepared && -d $prepared/build/native ]]; then
+            compiler_root=$prepared
+        else
+            # Bound vertex may have supplied only the SDK.
+            [[ -d tools ]] || checkout "$tool_revision" tools
+            unset TOWER_BOOTSTRAP_COMPILER
+            export LLVM_CONFIG=llvm-config-19 TOWER_NATIVE_BUILD=$stage/native
+            (cd tools && bash playground/scripts/build-native.sh)
+            compiler_root=$stage/tools
+        fi
+        export TOWERC=$compiler_root/build/native/towerc
         "$example/package.sh" "${args[@]}"
         archive=Tower-Shader-Window-macOS-universal.tar.gz
         mv "$package/$archive" "$payload/"
-        (cd tools && sha256sum build/native/towerc) > "$payload/compiler.sha256"
+        (cd "$compiler_root" && sha256sum build/native/towerc) > "$payload/compiler.sha256"
         echo "$compiler_revision" > "$payload/compiler-source.txt"
         slice=$package/slices/arm64
         grep -F "$source/scaffolding/examples/tower_vulkan_window.tower" "$slice/sample.o.d"
@@ -181,3 +196,8 @@ tar --sort=name --mtime=@0 --numeric-owner --owner=0 --group=0 -C "$payload" -cf
 (cd handoff.tmp && sha256sum "$artifact.tar.gz" revisions.txt files.sha256 > SHA256SUMS)
 mv handoff.tmp handoff
 cat handoff/revisions.txt handoff/SHA256SUMS
+)
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+    package_macos '' "$@"
+fi

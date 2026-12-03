@@ -12,6 +12,9 @@ flock -x 9
 scratch=$(mktemp -d "$root/.package.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 source playground/scripts/stage-spirv-tools.sh
+source playground/scripts/package-macos.sh
+prepared=$scratch/window-inputs
+mkdir -p "$prepared/build"
 
 verify() (
     cd "$1"
@@ -89,12 +92,22 @@ for variant in "${variants[@]}"; do
             stage_spirv_tools "$scratch/shader-tools" "$variant"
             case $variant in
                 windows-tooling) bash playground/scripts/package-windows-tooling.sh "$stage" ;;
-                display) bash playground/scripts/package-macos.sh window "$revision" "$stage" b63a32f896a3dd8b9c00e6bf05b3751554fb891a --monitor-selection ;;
-                *) bash playground/scripts/package-macos.sh "$variant" "$revision" "$stage" ;;
+                display) package_macos "$prepared" window "$revision" "$stage" b63a32f896a3dd8b9c00e6bf05b3751554fb891a --monitor-selection ;;
+                *) package_macos "$prepared" "$variant" "$revision" "$stage" ;;
             esac
             package=$stage/handoff
         fi
         verify "$package" "$variant" "$producer"
+        # Only a successful producer can contribute inputs to later variants.
+        # Keep the compiler with its installed resources. Discard the build
+        # tree and application checkout with the rest of the private stage.
+        case $variant in
+            window|display|bound-vertex)
+                if [[ -d $stage/sdk ]]; then mv -T "$stage/sdk" "$prepared/sdk"; fi
+                if [[ -d $stage/tools/build/native ]]; then
+                    mv -T "$stage/tools/build/native" "$prepared/build/native"
+                fi ;;
+        esac
         mkdir -p "$root/$producer"
         mv -T "$package" "$dest"
         rm -rf -- "$stage"

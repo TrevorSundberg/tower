@@ -195661,6 +195661,103 @@ byte oracle from the frozen qualification transport. The three paired
 comparisons each used their own producer bytes.
 
 
+### Cold Linux window, bound-vertex and display handoffs in one invocation
+
+Distributed compiler assignment `9a682101-e037-4c22-8de3-bbfcee12f2e7`
+froze application main at `957ba5e17d986395377f5c18d89377ff6b95cbc6`,
+which contains `0aa889b5` and `4cd25e6f`. Host 10 verified the assigned
+host 4 packet and its required member (SHA-256
+`d85d16341508b0b18bd9055c54c9a99914a86a5fe5a61a137afc1877c2bf08af`).
+The three original transports at `d50355bed`, their manifests, inner app
+inventories and resource digests passed. Those timings and paths belong to
+host 4. The matched comparison below uses the newer source on host 10.
+
+The pinned `dcd640ac` SDK scripts write the extractor, SDK, downloaded
+notices and a temporary download tree during preparation. The package scripts
+at the freeze and display release `b63a32f8` copy the framework, loader,
+MoltenVK, ICD and notices into the private app. Signing, chmod, fixture
+generation, Ninja state, depfiles, slice links and observers write under
+the variant's package or transport directory. The native build writes to
+the private CMake tree and installs the compiler **and share/** into
+`tools/build/native`. The executable's digest can depend on the build
+path. The bound-vertex compiler remains the verified `bb8ff1d4` kit in
+the triggering application checkout.
+
+The coordinator moves only the SDK and installed compiler tree from a
+finished stage into its invocation's private scratch after verifying the
+handoff. The next producer borrows those inputs and runs its own package,
+observer and inventory commands. A run beginning with bound vertex supplies
+only the SDK. Standalone packaging starts with no borrowed inputs.
+The existing independent per-variant publication and restoration rules still
+apply. Git fetch and detached checkout use the existing exact-SHA helper.
+
+Both arms ran `bash playground/scripts/check-platform-handoffs.sh window
+bound-vertex display`, serially under the host 10 and common timing locks.
+Each started at the same absolute checkout path in a fresh depth-one clone,
+with neither pin present, empty build and package caches, and fresh network
+downloads. A test-only `mktemp` wrapper used the same private outer scratch
+name in both arms so the compiler paths and transmitted depfiles could be
+compared. The application and pinned tools were unmodified in both arms.
+The candidate overlaid just the two orchestration scripts in the parent.
+System tool files were warm. Network latency and OS page cache were
+uncontrolled. GNU time measured the entire invocation including Git, SDK,
+build, archive verification and writing the persistent package receipts.
+
+| Host 10, one successful cold sample per arm | Baseline | Shared inputs |
+| --- | ---: | ---: |
+| Wall seconds | 181.24 | 96.90 |
+| User / system CPU seconds | 137.87 / 29.72 | 75.13 / 19.24 |
+| Maximum individual process RSS, KiB | 793096 | 792408 |
+| Complete SDK download/extraction passes | 3 | 1 |
+| curl commands including extractor and notices | 78 | 26 |
+| Complete ordinary native compiler builds | 2 | 1 |
+| Bootstrap compiler commands in those builds | 80 | 40 |
+
+Debian 12 x86-64 on a Ryzen 5 9600X, 6 cores / 12 hardware threads, CPU
+quota 11.52, memory limit 31,950,110,720 bytes. Both arms used the same
+locally extracted LLVM/Clang/LLD 19.1.7, Ninja 1.11.1, CMake 3.25.1,
+SPIRV-Tools 2023.1 and PRoot system-path bindings. Both set
+`TOWER_BUILD_JOBS=1` and a 64 MiB stack. An earlier three-job baseline
+stopped on the display runtime-trap command under PRoot without a child
+diagnostic. Its partial results and failing log are separate from the pair.
+Each successful SDK pass checked the extractor and four pinned primary
+downloads, unpacked the deb, rcodesign tar, SDL DMG, Vulkan installer and
+embedded SDK, and fetched 21 notice files. The 51-step Ninja build graph
+contains 40 direct bootstrap driver commands. Package recipes still call
+the Tower driver 11, 16 and 12 times for window, bound vertex and display,
+respectively, including both slice compilations, observers and inventory.
+
+Window and bound vertex reproduced their complete baseline transports and
+three sidecars. All three nested app archives matched byte for byte,
+including notices, shaders, binary references, modes and framework links.
+The member inventory, all per-file and inner manifests, geometry and bound
+observer objects, display inventory object and monitor-selection revision
+were checked. Display's only changed transport member was `compiler.sha256`.
+It records the compiler actually built at the window path (`c5b1065f…`).
+Running bound vertex, then display, then window built the compiler at the
+display path (`81c93e96…`) and reproduced the entire original host 10
+display transport and receipts. Window then recorded that same digest.
+From promotion through the last consumer, the names, types, modes, link
+targets and 111 SDK / 66 compiler file hashes matched in the reversed run.
+
+The retained host 4 display app also matched byte for byte. For ordinary
+and bound vertex the nested apps differed from host 4 only in the Mach-O
+executable contents. These two applications came from the newer main,
+which includes changes to imported graphics modules. All original resource
+digests passed. The worker packet includes the cross-revision member
+comparison alongside the same-source comparison.
+
+Refusing the bound-vertex outer checksum comparison returned failure after
+SDK and archive generation. The cold workspace and package cache contained
+no scratch, handoff, last marker or cache entry afterwards. A single display
+restore used its verified cache with zero downloads. The standalone bound-vertex
+entry reproduced the full baseline handoff at its original path. These shell transport
+changes introduce no new native allocation or worker code to instrument.
+The measured saving was 84.34 seconds (46.5%) on the three affected Linux
+handoffs. Windows tooling, Metal, the rest of Jenkins, site publication and
+native Apple execution are outside this comparison. The five-minute
+end-to-end release target still needs a matching Jenkins measurement.
+
 ### First-edit digest inputs during site packaging on host 9
 
 Compiler management assignment `cb3229d2-77b7-44f9-882f-5e819d2f6351` followed the 52 s and 54 s packaging stages reported for Jenkins #250 and #251. The comparison used source `2714a5618cb67ba1eb061ceb853c533c56483d74`, the checked-in Linux bootstrap, WASI SDK 34, Node 24.22.3 and Chromium 159.0.8154.6. Host 9 had an i7-12700KF, affinity 0–19 and a 9.6-CPU quota. One command at a time held the host timing lock. Each started a fresh process and browser against a warm filesystem cache. The [release driver](../playground/scripts/build.mjs) ran with both backend and thread requirements enabled. The fixture used the ordinary built reactors, compiler recipe, support packs and asset packager. It held the script image fixed, including its recorded timing fields. The first local recipe preparation rejected depfiles naming the previous build directory. Relocating their paths in the private copy and rerunning the stock recipe writer completed the fixture.
