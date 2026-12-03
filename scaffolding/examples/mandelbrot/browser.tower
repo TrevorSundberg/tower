@@ -1,0 +1,49 @@
+import tower;
+import kernel;
+import dispatch;
+import view;
+import layout;
+import library.graphics.gpu as api;
+import library.graphics.providers.webgpu_browser as browser;
+import library.graphics.webgpu.browser_texture as copy_texture;
+
+fn copy_pane(frame: api.GpuFrame*, buffer: api.GpuBuffer*, surface: browser.BrowserTexture*, x: u32, pane: Pane): void {
+    copy_texture.webgpu_copy_buffer_to_texture(browser.browser_native_encoder(frame), buffer,
+        pane.row_words * convert(u32, sizeof(u32)), surface, x, 0, pane.width, pane.height);
+}
+
+fn render_split(width: u32, height: u32, module: function(api.GpuShader*, api.GpuFrame*)): void {
+    if width == 0 || height == 0 { return; }
+    var left = pane_layout_for(width / 2, height);
+    var right = pane_layout_for(width - left.width, height);
+    var frame = browser.gpu_begin_commands();
+    var device = browser.browser_device();
+    var surface = browser.browser_surface(device, width, height, api.GpuRgba8Unorm, browser.BrowserCopyDestination | browser.BrowserRenderAttachment);
+    if left.width != 0 {
+        var shader = module(frame);
+        var pipeline = browser.gpu_compute_pipeline(frame, shader, "main");
+        var output = dispatch_rows(frame, pipeline, left);
+        copy_pane(frame, output, surface, 0, left);
+    }
+    var size = pane_bytes(right);
+    var pixels = alloc(u32, size / sizeof(u32));
+    if pixels == null { trap("CPU pane allocation failed", 0); }
+    defer free(pixels);
+    fill(pixels, 0, size);
+    if !fill_pane(right, pixels, size) { trap("CPU pane extent exceeds upload", 0); }
+    var upload = browser.gpu_buffer(frame, api.GpuCopySource, size, bits(void*, pixels));
+    copy_pane(frame, upload, surface, left.width, right);
+    browser.gpu_submit(frame);
+}
+
+fn paint_split(context: void*, input: ViewInput): void {
+    var module = bits(function(api.GpuShader*, api.GpuFrame*)*, context);
+    render_split(input.width, input.height, *module);
+}
+
+fn show_split(width: u32, height: u32, module: function(api.GpuShader*, api.GpuFrame*)): void {
+    var view: SplitView = {context: bits(void*, &module), paint: paint_split, ..default};
+    if width != 0 && height != 0 && !step_view(&view, {width: width, height: height, revision: 1}, 0) {
+        trap("split frame request refused", 0);
+    }
+}

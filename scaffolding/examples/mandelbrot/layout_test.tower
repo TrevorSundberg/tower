@@ -1,0 +1,58 @@
+import tower;
+import library.testing;
+import layout;
+import kernel;
+import pixels;
+import view;
+import library.frame_clock;
+
+test() {
+    var pane = pane_layout_for(7, 5);
+    assert(pane.row_words == 64 && pane_bytes(pane) == 1280);
+    var rows: u32[321];
+    foreach (var &v in &rows) { *v = 3735928559; }
+    var short_pitch = pane;
+    short_pitch.row_words = pane.width - 1;
+    assert(!fill_pane(short_pitch, &rows[0], sizeof(decltype(rows))));
+    assert(!fill_pane(pane, &rows[0], pane_bytes(pane) - 1));
+    foreach (var v in &rows) { assert(v == 3735928559); }
+    assert(fill_pane(pane, &rows[0], sizeof(decltype(rows))));
+    for (var y: u32 = 0; y < pane.height; y++) {
+        for (var x: u32 = 0; x < pane.row_words; x++) {
+            var word = rows[y * pane.row_words + x];
+            assert(word == (x < pane.width ? pixel_word(x,y,pane.width,pane.height) : 3735928559));
+        }
+    }
+    assert(rows[2 * pane.row_words + 3] == 4279502853);
+    assert(rows[320] == 3735928559);
+    assert(pane_bytes(pane_layout_for(0, 5)) == 0 && pane_bytes(pane_layout_for(17, 0)) == 0);
+}
+
+fn count_paints(context: void*, input: ViewInput): void {
+    var seen = bits(u32*, context);
+    *seen += input.width;
+}
+
+test() {
+    var count: u32 = 0;
+    var v: SplitView = {context: bits(void*, &count), paint: count_paints, ..default};
+    var a: ViewInput = {width: 15, height: 5, revision: 1};
+    assert(step_view(&v, a, 0) && count == 15);
+    var first: FrameTicket = {owner: &v.frames, serial: v.frames.submitted};
+    assert(!step_view(&v, a, 1) && frame_completed(&v.frames, first));
+    assert(!step_view(&v, a, 2) && count == 15);
+    a.width = 0;
+    assert(!step_view(&v, a, 3));
+    a.width = 1;
+    assert(step_view(&v, a, 4) && count == 16);
+    assert(frame_completed(&v.frames, {owner: &v.frames, serial: v.frames.submitted}));
+    a.revision++;
+    assert(step_view(&v, a, 5) && count == 17);
+    var inflight: FrameTicket = {owner: &v.frames, serial: v.frames.submitted};
+    a.width = 2;
+    assert(!step_view(&v, a, 6));
+    a.width = 3;
+    assert(!step_view(&v, a, 7));
+    assert(!frame_completed(&v.frames, first) && frame_completed(&v.frames, inflight));
+    assert(step_view(&v, a, 8) && count == 20);
+}

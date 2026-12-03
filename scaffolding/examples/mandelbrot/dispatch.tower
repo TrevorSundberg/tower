@@ -1,0 +1,25 @@
+import tower;
+import layout;
+import kernel;
+import library.graphics.gpu as api;
+import library.graphics.providers.webgpu_browser as browser;
+
+// The pipeline is either compiled with the application or retained by
+// the live shader service. Its rows go directly into the texture copy.
+fn dispatch_rows(frame: api.GpuFrame*, pipeline: api.GpuComputePipeline*, pane: Pane): api.GpuBuffer* {
+    var device = browser.browser_device();
+    var output = browser.gpu_buffer(frame, api.GpuStorage | api.GpuCopySource, pane_bytes(pane), null);
+    var params = browser.gpu_buffer(frame, api.GpuUniform, sizeof(Pane), bits(void*, &pane));
+    var bindings = pane_layout();
+    var entries: browser.BrowserGroupEntry[2] = {
+        {binding: bindings.storage_binding, buffer: output, size: convert(u64, pane_bytes(pane)), ..default},
+        {binding: bindings.uniform_binding, buffer: params, size: convert(u64, sizeof(Pane)), ..default}};
+    var group = browser.webgpu_device_group_entries(device, browser.webgpu_compute_layout(pipeline, bindings.storage_group),
+        &entries[0], sizeof(decltype(entries)) / sizeof(browser.BrowserGroupEntry));
+    var pass = browser.gpu_begin_compute(frame);
+    browser.gpu_set_compute_pipeline(pass, pipeline);
+    browser.webgpu_compute_group(pass, bindings.storage_group, group);
+    browser.gpu_dispatch(pass, 1, 1, pane.height);
+    browser.gpu_end_compute(pass);
+    return output;
+}

@@ -77,6 +77,7 @@ library/graphics/vulkan/word_shader.tower
 library/graphics/webgpu/gpu_commands.tower
 library/graphics/webgpu/memory_shader.tower
 library/graphics/webgpu/compiled_compute.tower
+library/graphics/webgpu/browser_texture.tower
 library/graphics/webgpu/plane_pair.tower
 library/graphics/webgpu/script_compute.tower
 library/graphics/webgpu/raw_commands.tower

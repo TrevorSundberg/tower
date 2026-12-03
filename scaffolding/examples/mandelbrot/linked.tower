@@ -1,0 +1,12 @@
+import tower;
+import browser;
+import stage;
+import library.graphics.gpu as api;
+import library.graphics.providers.webgpu_browser as provider;
+
+fn linked_pane(frame: api.GpuFrame*): api.GpuShader* {
+    var size: usize;
+    var data = pane_module(&size);
+    return provider.browser_compute_module(frame, {data: data, size: size});
+}
+show_split(321, 128, linked_pane);

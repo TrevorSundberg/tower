@@ -1,0 +1,23 @@
+import tower;
+import pixels;
+
+extern fn write(fd: i32, data: u8*, size: usize): i64;
+
+fn oracle(): i32 {
+    var width: u32 = 321;
+    var height: u32 = 128;
+    var left = width / 2;
+    var row = alloc(u32, convert(usize, width));
+    if row == null { return 1; }
+    defer free(row);
+    for (var y: u32 = 0; y < height; y++) {
+        for (var x: u32 = 0; x < width; x++) {
+            row[x] = x < left ? pixel_word(x, y, left, height) : pixel_word(x - left, y, width - left, height);
+        }
+        var bytes = convert(usize, width) * sizeof(u32);
+        if write(1, bits(u8*, row), bytes) != convert(i64, bytes) { return 1; }
+    }
+    return 0;
+}
+extern fn exit(status: i32): void;
+exit(oracle());

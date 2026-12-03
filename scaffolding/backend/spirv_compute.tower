@@ -12,6 +12,7 @@ import library.bytes_types;
 import library.vector;
 import library.float_bits;
 import wgsl;
+import shader_functions;
 import array_compute;
 
 extern fn host_json_unsigned(out: ByteBuffer*, value: u64): bool;
@@ -50,6 +51,7 @@ struct FragmentBlock {
 }
 
 struct ComputeEmission {
+    functions: ShaderFunctions;
     blocks: FragmentBlock[FragmentBlockLimit]; block_count: usize;
     block_attribute: FoundationNode*; push_attribute: FoundationNode*;
     color_call: ColorCallFrame*;
@@ -148,10 +150,6 @@ struct ComputeEmission {
 
 fn shader_scalar(n: FoundationNode*, scalar: u32): bool {
     return n != null && n.type.scalar == scalar && n.type.pointers == 0 && n.type.record == null;
-}
-
-fn compute_id(text: ByteBuffer*, id: usize): bool {
-    return shader_text(text, "%v") && host_json_unsigned(text, convert(u64, id));
 }
 
 fn shader_word(out: ComputeEmission*, n: FoundationNode*): bool {
@@ -880,6 +878,18 @@ fn array_block_value(out: ComputeEmission*, place: ArrayBlockAddress*, floating:
 
 fn compute_expression(out: ComputeEmission*, entity: void*): usize {
     var n = sem_get(entity);
+    if out.parameter_record != null && n.kind == KCall {
+        var args: vector(usize) = default; defer vector_dispose(&args);
+        foreach (var arg in &n.items) {
+            var value = compute_expression(out,arg);
+            if value == 0 || !vector_push(&args,value) { return 0; }
+        }
+        out.functions.next = out.next;
+        var id = shader_fn_call(&out.functions,&out.body,n,&args);
+        out.next = out.functions.next;
+        if id == 0 { out.error = out.functions.error; }
+        return id;
+    }
     if out.array.half_pair {
         if (n.kind == KField || n.kind == KIndex) && (shader_scalar(n, SF32) || shader_scalar(n, SU32)) {
             var place: ArrayBlockAddress = {block: out.block_count, ..default};
@@ -2878,6 +2888,9 @@ fn emit_parameter_shader(program: SemanticProgram*, selected: FoundationNode*, r
     if local.y != ScalarWordEdge && stage != WordShaderStage.Compute { return "workgroup size requires compute stage"; }
     if entry_start != null { *entry_start = selected.start; }
     var out: ComputeEmission = {root: program.root, helper_result: SVoid, stage: stage, profile: profile, wgsl: wgsl, local: local, indexed: indexed, next: 1, error: "shader emission allocation failed", ..default};
+    out.functions.wgsl = wgsl != null;
+    out.functions.error = out.error;
+    defer dispose_shader_functions(&out.functions);
     defer vector_dispose(&out.helpers);
     defer vector_dispose(&out.components);
     defer vector_dispose(&out.ranges);
@@ -3084,8 +3097,8 @@ fn emit_parameter_shader(program: SemanticProgram*, selected: FoundationNode*, r
     if out.parameter_record != null { ok &&= parameter_decorations(&out, result); }
     ok &&= shader_text(result, "%void = OpTypeVoid\n%fn = OpTypeFunction %void\n%u32 = OpTypeInt 32 0\n");
     if out.parameter_record != null { ok &&= parameter_types(&out, result); }
-    if out.uses_bool { ok &&= shader_text(result, "%bool = OpTypeBool\n"); }
-    if out.mutable_words.length != 0 { ok &&= shader_text(result, "%local_word = OpTypePointer Function %u32\n"); }
+    if out.uses_bool || out.functions.needed[convert(usize,ShaderValue.Bool)] { ok &&= shader_text(result, "%bool = OpTypeBool\n"); }
+    if out.mutable_words.length != 0 || out.functions.pointers[convert(usize,ShaderValue.Word)] { ok &&= shader_text(result, "%local_word = OpTypePointer Function %u32\n"); }
     if out.tile_field != null {
         // Workgroup scope (2), AcquireRelease | WorkgroupMemory (0x108).
         ok &&= shader_text(result, "%lane_ptr = OpTypePointer Input %u32\n%lane = OpVariable %lane_ptr Input\n%count = OpConstant %u32 ")
@@ -3106,6 +3119,7 @@ fn emit_parameter_shader(program: SemanticProgram*, selected: FoundationNode*, r
     ok &&= shader_text(result, "%array = OpTypeRuntimeArray %u32\n%block = OpTypeStruct %array\n%storage = OpTypePointer StorageBuffer %block\n%buffer = OpVariable %storage StorageBuffer\n%word = OpTypePointer StorageBuffer %u32\n%zero = OpConstant %u32 0\n");
     if out.paired { ok &&= shader_text(result, "%second = OpVariable %storage StorageBuffer\n"); }
     ok &&= bytes_append(result, out.constants.data, out.constants.length);
+    ok &&= shader_function_types(&out.functions,result,out.float4_record != null) && bytes_append(result,out.functions.functions.data,out.functions.functions.length);
     ok &&= shader_text(result, "%main = OpFunction %void None %fn\n%label = OpLabel\n");
     if indexed != null {
         foreach (var &entry in &out.mutable_words) {
@@ -3569,6 +3583,7 @@ fn wgsl_module(out: ComputeEmission*, text: ByteBuffer*, xy: bool, uniform_color
             && shader_text(text, ") ")
             && shader_text(text, smooth ? "value: f32 }\n" : out.varying == ShaderVarying.FlatRgb ? "@interpolate(flat) value: vec3<f32> }\n" : "@interpolate(flat) value: u32 }\n");
     }
+    ok &&= bytes_append(text,out.functions.functions.data,out.functions.functions.length);
     var tiled = compute && out.local.y != ScalarWordEdge;
     if tiled || two_lane_workgroup(out.local) {
         ok &&= shader_text(text, "@compute @workgroup_size(") && shader_dimensions(text, out.local, ", ")

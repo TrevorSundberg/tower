@@ -22,7 +22,7 @@ import .library.entity_types;
 import .library.entity_api;
 
 extern fn llvm_worker_emit_shader(program: SemanticProgram*, selected: FoundationNode*, result: ByteBuffer*,
-    stage: WordShaderStage, offset: usize*, options: WgslEntry*, local: WordWorkgroup*, indexed: IndexedWordStorage*): u8*;
+    stage: WordShaderStage, offset: usize*, options: WgslEntry*, local: WordWorkgroup*, indexed: IndexedWordStorage*, infer_storage: bool): u8*;
 
 extern fn interpreter_invocation_dispose(invocation: IMInvocation*): void;
 
@@ -248,7 +248,7 @@ fn llvm_worker_wgsl(text: u8*, length: usize, environment: void*, entry: u8*, st
         }
     }
     error = llvm_worker_emit_shader(&program, sem_get(declaration), &output, convert(WordShaderStage, stage),
-        &offset, &options, &size, indexed);
+        &offset, &options, &size, indexed, select_symbol);
     if error != null { return backend_session_failure(backend, error, offset); }
     if !bytes_push(&output, 0) || !backend_text(&backend.response, "{\"status\":\"ready\",\"wgsl\":")
         || !backend_json_text(&backend.response, output.data)

@@ -55,3 +55,7 @@ fn wgsl_identifier(name: u8*): bool {
     }
     return true;
 }
+
+fn compute_id(text: ByteBuffer*, id: usize): bool {
+    return shader_text(text, "%v") && host_json_unsigned(text, convert(u64, id));
+}

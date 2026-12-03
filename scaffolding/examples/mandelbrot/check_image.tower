@@ -1,0 +1,46 @@
+import tower;
+import pixels;
+import fractal;
+import host.driver_files;
+import library.bytes;
+
+extern fn puts(text: u8*): i32;
+extern fn printf(format: u8*, a: u32, b: u32, c: u32, d: u32, e: u32): i32;
+
+fn near_channel(wanted: u32, actual: u32, shift: u32): bool {
+    var a = (wanted >> shift) & 255;
+    var b = (actual >> shift) & 255;
+    return a <= b + 1 && b <= a + 1;
+}
+
+extern fn getenv(name: u8*): u8*;
+extern fn exit(status: i32): void;
+fn compare(): i32 {
+    var path = getenv("MANDELBROT_OUTPUT");
+    if path == null { puts("Set MANDELBROT_OUTPUT to a capture filename"); return 2; }
+    var data: ByteBuffer = default; defer bytes_dispose(&data);
+    var width: u32 = 321; var height: u32 = 128;
+    if !driver_read_file(path, &data) || data.length != convert(usize,width * height) * sizeof(u32) {
+        puts("wrong RGBA8 capture extent"); return 1;
+    }
+    var left = width / 2; var adjusted: u32 = 0;
+    for (var y: u32 = 0; y < height; y++) {
+        for (var i: u32 = 0; i < width; i++) {
+            var x = i < left ? i : i - left;
+            var w = i < left ? left : width - left;
+            var wanted = pixel_word(x, y, w, height);
+            var actual = bits(u32*,data.data)[y * width + i];
+            if actual == wanted { continue; }
+            var steps = escape_at(complex_at(x, y, w, height), 64);
+            if i >= left || steps < 32 || (actual >> 24) != (wanted >> 24)
+                || !near_channel(wanted,actual,0) || !near_channel(wanted,actual,8) || !near_channel(wanted,actual,16) {
+                printf("unexpected pixel (%u,%u) escape=%u wanted=%08x observed=%08x\n", i,y,steps,wanted,actual); return 1;
+            }
+            printf("late escape (%u,%u) step=%u wanted=%08x observed=%08x\n",i,y,steps,wanted,actual);
+            adjusted++;
+        }
+    }
+    printf("checked %u GPU and %u CPU pixels, %u within boundary tolerance\n",left*height,(width-left)*height,adjusted,0,0);
+    return 0;
+}
+exit(compare());

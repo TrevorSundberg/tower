@@ -1,0 +1,147 @@
+import tower;
+import layout;
+import view;
+import library.frame_clock;
+import kernel;
+import stage;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_image;
+import library.graphics.vulkan.readback_clear;
+import library.graphics.vulkan.readback_mapping;
+import library.graphics.vulkan.readback_completion;
+import library.graphics.vulkan.bound_buffer;
+import library.graphics.vulkan.primary_command;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.counted_capture;
+import library.graphics.vulkan.counted_pipeline;
+import library.graphics.vulkan.counted_record;
+import library.graphics.vulkan.counted_device;
+import library.graphics.vulkan.validation_instance;
+import library.graphics.vulkan.command_begin;
+import library.graphics.vulkan.command_end;
+import library.graphics.vulkan.shader_module;
+import library.graphics.vulkan.synchronization2_abi;
+import host.driver_files;
+import library.bytes;
+
+// Offscreen device check. Capture only after both subregions of the target
+// have been copied and the submission fence has signaled.
+fn make_pipeline(device: VkDeviceHandle*, pipeline: CountedPipelines*): bool {
+    var params = pane_layout();
+    var binding: VkDescriptorSetLayoutBinding = {binding: params.storage_binding, descriptorType: VkDescriptorStorageBuffer,
+        descriptorCount: 1, stageFlags: VkComputeShader, ..default};
+    var descriptor: VkDescriptorSetLayoutCreateInfo = {sType: VkSetLayoutTag, bindingCount: 1, pBindings: &binding, ..default};
+    if !vk_ok("pane descriptor", vkCreateDescriptorSetLayout(device, &descriptor, null, &pipeline.bindings)) { return false; }
+    var push: VkPushConstantRange = {stageFlags: VkComputeShader, size: params.push_bytes, ..default};
+    var info: VkPipelineLayoutCreateInfo = {sType: VkPipelineLayoutTag, setLayoutCount: 1, pSetLayouts: &pipeline.bindings,
+        pushConstantRangeCount: 1, pPushConstantRanges: &push, ..default};
+    if !vk_ok("pane layout", vkCreatePipelineLayout(device, &info, null, &pipeline.layout)) { return false; }
+    var size: usize;
+    var code = pane_module(&size);
+    var module: VkShaderModuleHandle* = null;
+    var made = vk_create_shader_module(device, bits(u32*, code), size / sizeof(u32), &module);
+    if !made.called { return vk_failure("invalid pane shader span or module destination"); }
+    if !vk_ok("pane shader", made.result) { return false; }
+    defer vkDestroyShaderModule(device, module, null);
+    var desc: VkComputePipelineCreateInfo = {sType: VkComputePipelineTag, layout: pipeline.layout,
+        stage: {sType: VkShaderStageTag, stage: VkComputeShader, module: module, pName: "main", ..default}, ..default};
+    return vk_ok("pane pipeline", vkCreateComputePipelines(device, null, 1, &desc, null, &pipeline.compute));
+}
+
+struct Capture { extent: VkExtent2D; path: u8*; }
+fn save_image(c: Capture*, data: u8*): bool {
+    return driver_write_file(c.path, data, convert(usize,c.extent.width) * convert(usize,c.extent.height) * sizeof(u32));
+}
+fn image_region(x: u32, width: u32, height: u32, pitch: u32): VkBufferImageCopy {
+    return {bufferRowLength: pitch, imageSubresource: {aspectMask: VkColorAspect, layerCount: 1, ..default},
+        imageOffset: {x: convert(i32,x), ..default}, imageExtent: {width: width, height: height, depth: 1}, ..default};
+}
+fn capture(instance: VkInstanceHandle*, c: Capture*): bool {
+    var physical: VkPhysicalDeviceHandle*; var props: VkPhysicalDeviceProperties;
+    var ctx: ReadbackDevice = default;
+    if !readback_select_physical(instance, 0, &props, &physical) || !readback_create_device(physical, VkComputeQueue, "no compute queue", null, &ctx) { return false; }
+    var device = ctx.device;
+    defer vkDestroyDevice(device, null);
+    var p: CountedPipelines = default; defer counted_destroy_pipelines(device, &p);
+    var left = pane_layout_for(c.extent.width / 2, c.extent.height);
+    var right = pane_layout_for(c.extent.width - left.width, c.extent.height);
+    var target: ReadbackImage = default;
+    if !vk_acquire_view_image(&ctx, c.extent, VkRgba8Unorm, VkColorAttachmentUsage | VkTransferSrcUsage | VkTransferDstUsage, &target) { return false; }
+    defer vk_release_readback_image(&target);
+    var gpu: BoundBuffer = default;
+    var cpu: BoundBuffer = default;
+    var read: BoundBuffer = default;
+    defer { vk_release_bound_buffer(device, &read); vk_release_bound_buffer(device, &cpu); vk_release_bound_buffer(device, &gpu); }
+    var buffer: BufferOperations = {create: "create pane buffer", bind: "bind pane buffer"};
+    if !vk_create_bound_buffer(&ctx, &cpu, convert(u64,pane_bytes(right)), VkTransferSrcUsage, VkHostVisible | VkHostCoherent, buffer)
+        || !vk_create_bound_buffer(&ctx, &read, convert(u64,c.extent.width) * convert(u64,c.extent.height) * 4, VkTransferDstUsage, VkHostVisible, buffer) { return false; }
+    if left.width != 0 {
+        if !make_pipeline(device, &p)
+            || !vk_create_bound_buffer(&ctx, &gpu, convert(u64, pane_bytes(left)), VkStorageBufferUsage | VkTransferSrcUsage, 0, buffer)
+            || !counted_buffer_set(device, p.bindings, VkDescriptorStorageBuffer, pane_layout().storage_binding, gpu.handle, 0,
+                convert(u64, pane_bytes(left)), &p.pool, &p.set) { return false; }
+    }
+    {
+        var mapped: void*;
+        if !vk_ok("map CPU upload", vkMapMemory(device, cpu.memory, 0, VkWholeSize, 0, &mapped)) { return false; }
+        defer vkUnmapMemory(device, cpu.memory);
+        if !fill_pane(right, bits(u32*,mapped), pane_bytes(right)) { return false; }
+    }
+    var owner: PrimaryCommand = default;
+    if !vk_acquire_primary(device, ctx.family, VkCountedResetCommandBuffer, {create: "command pool", allocate: "command"}, &owner) { return false; }
+    defer vk_release_primary(&owner);
+    var cmd = owner.command;
+    if !vk_ok("begin", tower_vk_command_begin_v1(cmd)) { return false; }
+    if left.width != 0 {
+        vkCmdBindPipeline(cmd, VkComputeBindPoint, p.compute);
+        vkCmdBindDescriptorSets(cmd, VkComputeBindPoint, p.layout, 0, 1, &p.set, 0, null);
+        vkCmdPushConstants(cmd, p.layout, VkComputeShader, 0, convert(u32,sizeof(Pane)), bits(void*,&left));
+        vkCmdDispatch(cmd, 1, 1, left.height);
+        counted_buffer_barrier(cmd,gpu.handle,VkStageCompute,VkStageTransfer,VkShaderWrite,VkTransferRead);
+    }
+    var barrier: VkImageMemoryBarrier = {sType: VkImageBarrierTag, image: target.image, subresourceRange: target.range,
+        srcQueueFamilyIndex: VkNoFamily, dstQueueFamilyIndex: VkNoFamily, newLayout: VkTransferDstOptimal, dstAccessMask: VkTransferWrite, ..default};
+    vkCmdPipelineBarrier(cmd,VkStageTop,VkStageTransfer,0,0,null,0,null,1,&barrier);
+    if left.width != 0 {
+        var left_region = image_region(0, left.width, left.height, left.row_words);
+        vkCmdCopyBufferToImage(cmd, gpu.handle, target.image, VkTransferDstOptimal, 1, &left_region);
+    }
+    var region = image_region(left.width,right.width,right.height,right.row_words);
+    vkCmdCopyBufferToImage(cmd,cpu.handle,target.image,VkTransferDstOptimal,1,&region);
+    barrier.oldLayout = VkTransferDstOptimal; barrier.newLayout = VkCopyLayout;
+    barrier.srcAccessMask = VkTransferWrite; barrier.dstAccessMask = VkTransferRead;
+    vkCmdPipelineBarrier(cmd,VkStageTransfer,VkStageTransfer,0,0,null,0,null,1,&barrier);
+    region = image_region(0,c.extent.width,c.extent.height,0);
+    vkCmdCopyImageToBuffer(cmd,target.image,VkCopyLayout,read.handle,1,&region);
+    counted_buffer_barrier(cmd,read.handle,VkStageTransfer,VkStageHost,VkTransferWrite,VkHostRead);
+    var submit: VkSubmitInfo;
+    if !vk_ok("end",tower_vk_command_end_for_submit_v1(&submit,&cmd,null,null,null)) { return false; }
+    var fence: VkFenceHandle*;
+    if !vk_create_unsignaled_fence(device,"fence",&fence) { return false; }
+    defer vkDestroyFence(device,fence,null);
+    return vk_complete_submission(device,ctx.queue,fence,vkQueueSubmit(ctx.queue,1,&submit,fence),
+        {submit:"submit",submitted:"submitted",wait:"wait",signaled:"fence signaled"})
+        && vk_read_mapped(device,read.memory,read.flags,{map:"map combined image",invalidate:"invalidate",report_visibility:true},c,save_image);
+}
+extern fn getenv(name: u8*): u8*;
+extern fn exit(status: i32): void;
+struct CaptureResult { path: u8*; ok: bool; }
+fn paint_capture(context: void*, input: ViewInput): void {
+    var result = bits(CaptureResult*, context);
+    var c: Capture = {extent: {width: input.width, height: input.height}, path: result.path};
+    var messages: u32 = 0;
+    var ok = with_validation_instance("Mandelbrot", false, &messages, readback_validation_labels(), &c, capture);
+    readback_number("validation_warnings_errors", messages);
+    result.ok = ok && messages == 0;
+}
+fn run_capture(input: ViewInput, path: u8*): bool {
+    if path == null { trap("Set MANDELBROT_OUTPUT to a capture filename", 0); }
+    var result: CaptureResult = {path: path, ..default};
+    var view: SplitView = {context: bits(void*, &result), paint: paint_capture, ..default};
+    if !step_view(&view, input, 0) {
+        return (input.width == 0 || input.height == 0) && driver_write_file(path, null, 0);
+    }
+    return result.ok && frame_completed(&view.frames, {owner: &view.frames, serial: view.frames.submitted});
+}
+exit(run_capture({width: 321, height: 128, revision: 1}, getenv("MANDELBROT_OUTPUT")) ? 0 : 1);

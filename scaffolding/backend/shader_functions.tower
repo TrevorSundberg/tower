@@ -1,0 +1,448 @@
+import tower;
+import compiler.foundation_tags;
+import compiler.foundation_types;
+import library.bytes_interface;
+import library.bytes_types;
+import library.vector;
+import wgsl;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn host_json_unsigned(text: ByteBuffer*, value: u64): bool;
+
+// A checked direct call owns function-local storage. The lowering borrows
+// declaration identities from the live SemanticProgram until emission returns.
+// Only addresses of local words and packed f32 records can cross these calls.
+enum ShaderValue: u32 { Invalid, Void, Word, Float, Bool, Pair, Triple, Quad, Size }
+struct ShaderType { value: ShaderValue; pointer: bool; }
+struct ShaderSignature { type_id: usize; function: FoundationNode*; }
+struct ShaderDefinition { function: FoundationNode*; id: usize; complete: bool; }
+struct ShaderFunctions {
+    wgsl: bool; next: usize; error: u8*; types: ByteBuffer; constants: ByteBuffer; functions: ByteBuffer;
+    definitions: vector(ShaderDefinition); signatures: vector(ShaderSignature);
+    needed: bool[convert(usize, ShaderValue.Size)]; pointers: bool[convert(usize, ShaderValue.Size)];
+}
+struct LocalValue { id: usize; storage: bool; size: usize; whole_pointer: bool; }
+struct LocalBinding { declaration: void*; value: LocalValue; }
+struct ShaderFunction {
+    module: ShaderFunctions*; body: ByteBuffer; variables: ByteBuffer;
+    bindings: vector(LocalBinding); addressed: vector(void*); merge: usize; continuing: usize; ended: bool;
+}
+
+fn dispose_shader_functions(m: ShaderFunctions*): void {
+    bytes_dispose(&m.types); bytes_dispose(&m.constants); bytes_dispose(&m.functions);
+    vector_dispose(&m.definitions); vector_dispose(&m.signatures);
+}
+fn shader_value_type(t: FoundationType*): ShaderType {
+    var value = ShaderValue.Invalid;
+    if t.pointers > 1 { return default; }
+    if t.record == null {
+        if t.scalar == SU32 { value = ShaderValue.Word; }
+        if t.scalar == SF32 { value = ShaderValue.Float; }
+        if t.scalar == SBool { value = ShaderValue.Bool; }
+        if t.scalar == SVoid && t.pointers == 0 { value = ShaderValue.Void; }
+        if t.scalar == SUSize && t.pointers == 0 { value = ShaderValue.Size; }
+    } else { if t.scalar == SStruct {
+        var record = sem_get(t.record);
+        var n = record.items.length;
+        if n < 2 || n > 4 || record.size != n * sizeof(f32) { return default; }
+        for (var i: usize = 0; i < n; i++) {
+            var member = sem_get(record.items.data[i]);
+            if member.type.scalar != SF32 || member.type.pointers != 0 || member.byte_offset != i * sizeof(f32) { return default; }
+        }
+        value = n == 2 ? ShaderValue.Pair : n == 3 ? ShaderValue.Triple : ShaderValue.Quad;
+    } }
+    return {value: value, pointer: t.pointers == 1};
+}
+fn value_type_name(v: ShaderValue, web: bool): u8* {
+    if v == ShaderValue.Word { return web ? "u32" : "%u32"; }
+    if v == ShaderValue.Float { return web ? "f32" : "%f32"; }
+    if v == ShaderValue.Bool { return web ? "bool" : "%bool"; }
+    if v == ShaderValue.Pair { return web ? "array<f32,2>" : "%fn2"; }
+    if v == ShaderValue.Triple { return web ? "array<f32,3>" : "%fn3"; }
+    if v == ShaderValue.Quad { return web ? "array<f32,4>" : "%float4"; }
+    return web ? "void" : "%void";
+}
+fn shader_fn_type(m: ShaderFunctions*, b: ByteBuffer*, t: ShaderType): bool {
+    if t.value == ShaderValue.Invalid || t.value == ShaderValue.Size { m.error = "unsupported shader helper type"; return false; }
+    var i = convert(usize, t.value);
+    m.needed[i] = true;
+    if !t.pointer { return shader_text(b, value_type_name(t.value, m.wgsl)); }
+    m.pointers[i] = true;
+    if m.wgsl { return shader_text(b, "ptr<function,") && shader_text(b, value_type_name(t.value, true)) && shader_text(b, ">"); }
+    if t.value == ShaderValue.Float { return shader_text(b, "%local_float"); }
+    if t.value == ShaderValue.Word { return shader_text(b, "%local_word"); }
+    return shader_text(b, "%fp") && host_json_unsigned(b, convert(u64, i));
+}
+fn shader_fn_id(m: ShaderFunctions*, b: ByteBuffer*, id: usize): bool {
+    return id != 0 && (m.wgsl ? wgsl_value(b,id) : compute_id(b,id));
+}
+fn shader_fn_let(m: ShaderFunctions*, b: ByteBuffer*, id: usize): bool {
+    return m.wgsl ? wgsl_let(b,id) : compute_id(b,id) && shader_text(b," = ");
+}
+fn shader_fn_end(m: ShaderFunctions*, b: ByteBuffer*): bool { return shader_text(b, m.wgsl ? ";\n" : "\n"); }
+fn shader_fn_local(f: ShaderFunction*, decl: void*): LocalValue {
+    foreach (var &entry in &f.bindings) { if entry.declaration == decl { return entry.value; } }
+    f.module.error = "shader helper read outside its local scope"; return default;
+}
+fn shader_fn_bind(f: ShaderFunction*, entity: void*, v: LocalValue): bool {
+    return vector_push(&f.bindings, init(LocalBinding){declaration: entity, value: v});
+}
+// Predeclare storage only for declarations whose address or mutable binding is used.
+fn shader_fn_scan(f: ShaderFunction*, entity: void*): bool {
+    if entity == null { return true; }
+    var n = sem_get(entity);
+    if n.kind == KAssign || n.kind == KAddress {
+        var place = sem_get(n.kind == KAssign ? n.target : n.value);
+        while place.kind == KField && !place.indirect { place = sem_get(place.left); }
+        if place.kind == KOperand && !place.constant && !vector_push(&f.addressed, place.binding) { return false; }
+    }
+    if n.kind == KField && !n.indirect && sem_get(n.left).kind == KOperand
+        && !vector_push(&f.addressed, sem_get(n.left).binding) { return false; }
+    foreach (var child in &n.items) { if !shader_fn_scan(f, child) { return false; } }
+    return shader_fn_scan(f,n.value) && shader_fn_scan(f,n.left) && shader_fn_scan(f,n.right)
+        && shader_fn_scan(f,n.body) && shader_fn_scan(f,n.otherwise) && shader_fn_scan(f,n.target);
+}
+fn shader_fn_const(f: ShaderFunction*, v: ShaderValue, word: u64): usize {
+    var m = f.module;
+    var id = m.next++;
+    var b = m.wgsl ? &f.body : &m.constants;
+    if v == ShaderValue.Bool {
+        m.needed[convert(usize,v)] = true;
+        return shader_fn_let(m,b,id) && shader_text(b, m.wgsl ? (word != 0 ? "true;\n" : "false;\n")
+            : (word != 0 ? "OpConstantTrue %bool\n" : "OpConstantFalse %bool\n")) ? id : 0;
+    }
+    if v != ShaderValue.Word && v != ShaderValue.Float { m.error = "unsupported shader helper constant"; return 0; }
+    if m.wgsl { return wgsl_literal(b,id,word,v == ShaderValue.Float) ? id : 0; }
+    return shader_fn_let(m,b,id) && shader_text(b, v == ShaderValue.Float ? "OpConstant %f32 !" : "OpConstant %u32 ")
+        && host_json_unsigned(b,word) && bytes_push(b,10) ? id : 0;
+}
+fn shader_fn_load(f: ShaderFunction*, pointer: usize, t: ShaderType): usize {
+    var m = f.module; var b = &f.body; var id = m.next++;
+    if !shader_fn_let(m,b,id) { return 0; }
+    if m.wgsl { return bytes_push(b,42) && wgsl_value(b,pointer) && shader_text(b,";\n") ? id : 0; }
+    return shader_text(b,"OpLoad ") && shader_fn_type(m,b,t) && bytes_push(b,32) && compute_id(b,pointer) && bytes_push(b,10) ? id : 0;
+}
+fn shader_fn_store(f: ShaderFunction*, p: usize, id: usize): bool {
+    var m = f.module; var b = &f.body;
+    return p != 0 && id != 0 && shader_text(b,m.wgsl ? "*" : "OpStore ") && shader_fn_id(m,b,p)
+        && shader_text(b,m.wgsl ? " = " : " ") && shader_fn_id(m,b,id) && shader_fn_end(m,b);
+}
+fn shader_fn_place(f: ShaderFunction*, n: FoundationNode*): usize {
+    var m = f.module;
+    if n.kind == KLoad { return shader_fn_expr(f,n.value); }
+    if n.kind == KOperand && !n.constant {
+        var local = shader_fn_local(f,n.binding);
+        return local.storage ? local.id : 0;
+    }
+    if n.kind == KField {
+        var owner = sem_get(n.left);
+        var t = shader_value_type(&owner.type);
+        if convert(u32,t.value) < convert(u32,ShaderValue.Pair) || convert(u32,t.value) > convert(u32,ShaderValue.Quad) { m.error = "expected packed f32 shader field"; return 0; }
+        var p = n.indirect ? shader_fn_expr(f,n.left) : shader_fn_place(f,owner);
+        if p == 0 { return 0; }
+        var b = &f.body; var id = m.next++;
+        var lane = n.byte_offset / sizeof(f32);
+        if m.wgsl { return wgsl_let(b,id) && shader_text(b,"&(*") && wgsl_value(b,p) && shader_text(b,")[")
+            && host_json_unsigned(b,convert(u64,lane)) && shader_text(b,"];\n") ? id : 0; }
+        var index = shader_fn_const(f,ShaderValue.Word,convert(u64,lane));
+        return index != 0 && shader_fn_let(m,b,id) && shader_text(b,"OpAccessChain %local_float ")
+            && compute_id(b,p) && bytes_push(b,32) && compute_id(b,index) && bytes_push(b,10) ? id : 0;
+    }
+    m.error = "expected shader function-local address"; return 0;
+}
+fn shader_fn_binary(f: ShaderFunction*, n: FoundationNode*): usize {
+    var m = f.module;
+    var left = shader_fn_expr(f,n.left);
+    if left == 0 { return 0; }
+    var right = shader_fn_expr(f,n.right);
+    if right == 0 { return 0; }
+    var t = shader_value_type(&sem_get(n.left).type);
+    var float_op = t.value == ShaderValue.Float;
+    var words: u8*[OGe + 1] = {"OpIAdd","OpISub","OpIMul",null,null,"OpBitwiseAnd","OpBitwiseOr","OpBitwiseXor",
+        "OpIEqual","OpINotEqual","OpULessThan","OpULessThanEqual","OpUGreaterThan","OpUGreaterThanEqual"};
+    var floats: u8*[OGe + 1] = {"OpFAdd","OpFSub","OpFMul","OpFDiv",null,null,null,null,"OpFOrdEqual","OpFUnordNotEqual",
+        "OpFOrdLessThan","OpFOrdLessThanEqual","OpFOrdGreaterThan","OpFOrdGreaterThanEqual"};
+    var ops: u8*[OGe + 1] = {" + "," - "," * "," / "," % "," & "," | "," ^ "," == "," != "," < "," <= "," > "," >= "};
+    if t.pointer || (!float_op && t.value != ShaderValue.Word) || convert(usize,n.op) >= sizeof(decltype(ops))/sizeof(u8*) {
+        m.error = "unsupported shader helper binary operation"; return 0;
+    }
+    var op = float_op ? floats[n.op] : words[n.op];
+    if op == null { m.error = "unsupported shader helper arithmetic"; return 0; }
+    var id = m.next++;
+    if m.wgsl { return wgsl_binary(&f.body,id,left,ops[n.op],right) ? id : 0; }
+    var b = &f.body;
+    return shader_fn_let(m,b,id) && shader_text(b,op) && bytes_push(b,32) && shader_fn_type(m,b,shader_value_type(&n.type))
+        && bytes_push(b,32) && compute_id(b,left) && bytes_push(b,32) && compute_id(b,right) && bytes_push(b,10) ? id : 0;
+}
+
+// Vulkan logical addressing accepts whole function variables as pointer
+// arguments. WGSL also requires compatible aliasing between pointer arguments.
+// This profile admits a single borrowed local per call. Copies retain its origin.
+fn shader_whole_pointer(f: ShaderFunction*, entity: void*): bool {
+    var n = sem_get(entity);
+    if n.kind == KOperand && !n.constant { return shader_fn_local(f,n.binding).whole_pointer; }
+    if n.kind == KAddress {
+        var place = sem_get(n.value);
+        return place.kind == KOperand && !place.constant && shader_fn_local(f,place.binding).storage;
+    }
+    return false;
+}
+fn shader_fn_expr(f: ShaderFunction*, entity: void*): usize {
+    var m = f.module; var n = sem_get(entity);
+    var t = shader_value_type(&n.type);
+    if n.kind == KOperand {
+        if n.constant { return shader_fn_const(f,t.value,n.bits); }
+        var local = shader_fn_local(f,n.binding);
+        return local.storage ? shader_fn_load(f,local.id,t) : local.id;
+    }
+    if n.kind == KAddress { return shader_fn_place(f,sem_get(n.value)); }
+    if n.kind == KLoad || n.kind == KField {
+        var p = shader_fn_place(f,n); return p == 0 ? 0 : shader_fn_load(f,p,t);
+    }
+    if n.kind == KBinary { return shader_fn_binary(f,n); }
+    if n.kind == KCall {
+        var args: vector(usize) = default; defer vector_dispose(&args);
+        var borrowed = false;
+        foreach (var arg in &n.items) {
+            if sem_get(arg).type.pointers != 0 {
+                if borrowed || !shader_whole_pointer(f,arg) {
+                    m.error = "shader helper calls accept one whole function-local pointer"; return 0;
+                }
+                borrowed = true;
+            }
+            var id = shader_fn_expr(f,arg);
+            if id == 0 || !vector_push(&args,id) { return 0; }
+        }
+        return shader_fn_call(m,&f.body,n,&args);
+    }
+    if n.kind == KConvert || n.kind == KBits {
+        var src = shader_value_type(&sem_get(n.value).type);
+        var floating = t.value == ShaderValue.Float;
+        if src.pointer || t.pointer || (floating ? src.value != ShaderValue.Word : t.value != ShaderValue.Word || src.value != ShaderValue.Float) {
+            m.error = "expected shader f32/u32 conversion"; return 0;
+        }
+        var v = shader_fn_expr(f,n.value); if v == 0 { return 0; }
+        var id = m.next++; var b = &f.body;
+        if !shader_fn_let(m,b,id) { return 0; }
+        if m.wgsl { return shader_text(b,n.kind == KBits ? (floating ? "bitcast<f32>(" : "bitcast<u32>(") : (floating ? "f32(" : "u32("))
+            && wgsl_value(b,v) && shader_text(b,");\n") ? id : 0; }
+        return shader_text(b,n.kind == KBits ? "OpBitcast " : (floating ? "OpConvertUToF " : "OpConvertFToU "))
+            && shader_fn_type(m,b,t) && bytes_push(b,32) && compute_id(b,v) && bytes_push(b,10) ? id : 0;
+    }
+    m.error = "unsupported expression in checked shader helper"; return 0;
+}
+fn shader_fn_variable(f: ShaderFunction*, t: ShaderType): usize {
+    var m = f.module; var id = m.next++;
+    var b = &f.variables;
+    if m.wgsl {
+        var slot = m.next++;
+        return shader_text(b,"var ") && wgsl_value(b,slot) && shader_text(b,": ") && shader_fn_type(m,b,t)
+            && shader_text(b,";\n") && wgsl_let(b,id) && bytes_push(b,38) && wgsl_value(b,slot) && shader_text(b,";\n") ? id : 0;
+    }
+    t.pointer = true;
+    return shader_fn_let(m,b,id) && shader_text(b,"OpVariable ") && shader_fn_type(m,b,t) && shader_text(b," Function\n") ? id : 0;
+}
+fn shader_fn_declare(f: ShaderFunction*, entity: void*, n: FoundationNode*): bool {
+    var m = f.module; var t = shader_value_type(&n.type);
+    if t.value == ShaderValue.Invalid { m.error = "unsupported local in checked shader helper"; return false; }
+    if t.value == ShaderValue.Size {
+        if n.value == null || sem_get(n.value).kind != KSizeOf { m.error = "expected static shader object size"; return false; }
+        var size_type = &sem_get(n.value).element;
+        if size_type.record == null || size_type.pointers != 0 { m.error = "expected record sizeof"; return false; }
+        return shader_fn_bind(f,entity,{size: sem_get(size_type.record).size, ..default});
+    }
+    var v: LocalValue = default;
+    foreach (var addressed in &f.addressed) { if addressed == entity { v.storage = true; break; } }
+    if v.storage && t.pointer { m.error = "mutable shader pointer binding"; return false; }
+    var initial: usize = 0;
+    if n.value != null {
+        initial = shader_fn_expr(f,n.value);
+        if initial == 0 { return false; }
+        if t.pointer { v.whole_pointer = shader_whole_pointer(f,n.value); }
+    }
+    if v.storage {
+        v.id = shader_fn_variable(f,t);
+        if v.id == 0 || (initial != 0 && !shader_fn_store(f,v.id,initial)) { return false; }
+    } else { v.id = initial; }
+    return shader_fn_bind(f,entity,v);
+}
+fn shader_fn_jump(f: ShaderFunction*, id: usize): bool {
+    return shader_text(&f.body,"OpBranch ") && compute_id(&f.body,id) && bytes_push(&f.body,10);
+}
+fn shader_fn_label(f: ShaderFunction*, id: usize): bool {
+    return compute_id(&f.body,id) && shader_text(&f.body," = OpLabel\n");
+}
+fn shader_fn_if(f: ShaderFunction*, n: FoundationNode*): bool {
+    var m = f.module; var b = &f.body;
+    var test = shader_fn_expr(f,n.value); if test == 0 { return false; }
+    var yes = m.next++; var no = m.next++; var merge = m.next++;
+    if m.wgsl {
+        if !shader_text(b,"if (") || !wgsl_value(b,test) || !shader_text(b,") {\n") { return false; }
+    } else { if !shader_text(b,"OpSelectionMerge ") || !compute_id(b,merge) || !shader_text(b," None\nOpBranchConditional ")
+        || !compute_id(b,test) || !bytes_push(b,32) || !compute_id(b,yes) || !bytes_push(b,32) || !compute_id(b,no)
+        || !bytes_push(b,10) || !shader_fn_label(f,yes) { return false; } }
+    if !shader_fn_stmt(f,n.body) { return false; }
+    var yes_ended = f.ended; f.ended = false;
+    if m.wgsl { if !shader_text(b,"} else {\n") { return false; } }
+    else { if (!yes_ended && !shader_fn_jump(f,merge)) || !shader_fn_label(f,no) { return false; } }
+    if n.otherwise != null && !shader_fn_stmt(f,n.otherwise) { return false; }
+    var no_ended = f.ended; f.ended = yes_ended && no_ended;
+    if m.wgsl { return shader_text(b,"}\n"); }
+    return (no_ended || shader_fn_jump(f,merge)) && shader_fn_label(f,merge) && (!f.ended || shader_text(b,"OpUnreachable\n"));
+}
+fn shader_fn_loop(f: ShaderFunction*, n: FoundationNode*): bool {
+    var m = f.module; var b = &f.body;
+    var merge = f.merge; var cont = f.continuing;
+    defer { f.merge = merge; f.continuing = cont; }
+    var head = m.next++; var block = m.next++;
+    f.merge = m.next++; f.continuing = m.next++;
+    if m.wgsl { if !shader_text(b,"loop {\n") { return false; } }
+    else { if !shader_fn_jump(f,head) || !shader_fn_label(f,head) || !shader_text(b,"OpLoopMerge ")
+        || !compute_id(b,f.merge) || !bytes_push(b,32) || !compute_id(b,f.continuing) || !shader_text(b," None\n")
+        || !shader_fn_jump(f,block) || !shader_fn_label(f,block) { return false; } }
+    if !shader_fn_stmt(f,n.body) { return false; }
+    var ended = f.ended; f.ended = false;
+    return m.wgsl ? shader_text(b,"}\n") : (ended || shader_fn_jump(f,f.continuing)) && shader_fn_label(f,f.continuing)
+        && shader_fn_jump(f,head) && shader_fn_label(f,f.merge);
+}
+fn shader_fn_stmt(f: ShaderFunction*, entity: void*): bool {
+    var m = f.module; var n = sem_get(entity); var b = &f.body;
+    if n.kind == KBlock {
+        var length = f.bindings.length; defer { f.bindings.length = length; }
+        foreach (var child in &n.items) { if f.ended { break; } if !shader_fn_stmt(f,child) { return false; } }
+        return true;
+    }
+    if n.kind == KIf { return shader_fn_if(f,n); }
+    if n.kind == KLoop { return shader_fn_loop(f,n); }
+    if n.kind == KBreak || n.kind == KContinue {
+        if f.merge == 0 { m.error = "shader branch outside loop"; return false; }
+        f.ended = true;
+        return m.wgsl ? shader_text(b,n.kind == KBreak ? "break;\n" : "continue;\n")
+            : shader_fn_jump(f,n.kind == KBreak ? f.merge : f.continuing);
+    }
+    if n.kind == KReturn {
+        f.ended = true;
+        if n.value == null { return shader_text(b,m.wgsl ? "return;\n" : "OpReturn\n"); }
+        var id = shader_fn_expr(f,n.value);
+        return id != 0 && shader_text(b,m.wgsl ? "return " : "OpReturnValue ") && shader_fn_id(m,b,id) && shader_fn_end(m,b);
+    }
+    if n.kind == KDeclare { return shader_fn_declare(f,entity,n); }
+    if n.kind == KAssign {
+        var p = shader_fn_place(f,sem_get(n.target));
+        return p != 0 && shader_fn_store(f,p,shader_fn_expr(f,n.value));
+    }
+    if n.kind == KCall { return shader_fn_expr(f,entity) != 0; }
+    if n.kind == KFill {
+        var target = sem_get(n.left); var size = sem_get(n.value); var byte = sem_get(n.right);
+        if target.type.pointers != 1 || target.type.record == null || size.kind != KOperand || size.constant
+            || byte.kind != KOperand || !byte.constant || byte.bits != 0 || shader_fn_local(f,size.binding).size != sem_get(target.type.record).size {
+            m.error = "shader initialization requires a complete zero fill"; return false;
+        }
+        var t = shader_value_type(&target.type); t.pointer = false;
+        if convert(u32,t.value) < convert(u32,ShaderValue.Pair) || convert(u32,t.value) > convert(u32,ShaderValue.Quad) { return false; }
+        var p = shader_fn_expr(f,n.left); var zero = m.next++;
+        var dst = m.wgsl ? b : &m.constants;
+        return p != 0 && shader_fn_let(m,dst,zero) && (m.wgsl || shader_text(dst,"OpConstantNull "))
+            && shader_fn_type(m,dst,t) && shader_text(dst,m.wgsl ? "();\n" : "\n") && shader_fn_store(f,p,zero);
+    }
+    m.error = "unsupported statement in checked shader helper"; return false;
+}
+fn same_shader_type(a: FoundationType*, b: FoundationType*): bool {
+    var l = shader_value_type(a); var r = shader_value_type(b);
+    return l.value == r.value && l.pointer == r.pointer;
+}
+fn shader_signature(m: ShaderFunctions*, fn_node: FoundationNode*): usize {
+    foreach (var &s in &m.signatures) {
+        var other = s.function;
+        if other.parameters.length != fn_node.parameters.length || !same_shader_type(&other.type,&fn_node.type) { continue; }
+        var same = true;
+        for (var i: usize = 0; i < other.parameters.length; i++) {
+            if !same_shader_type(&sem_get(other.parameters.data[i]).type,&sem_get(fn_node.parameters.data[i]).type) { same = false; break; }
+        }
+        if same { return s.type_id; }
+    }
+    var id = m.next++; var b = &m.types;
+    if !compute_id(b,id) || !shader_text(b," = OpTypeFunction ") || !shader_fn_type(m,b,shader_value_type(&fn_node.type)) { return 0; }
+    foreach (var param in &fn_node.parameters) {
+        if !bytes_push(b,32) || !shader_fn_type(m,b,shader_value_type(&sem_get(param).type)) { return 0; }
+    }
+    return bytes_push(b,10) && vector_push(&m.signatures,init(ShaderSignature){type_id: id, function: fn_node}) ? id : 0;
+}
+fn shader_fn_definition(m: ShaderFunctions*, callee: FoundationNode*): usize {
+    foreach (var &d in &m.definitions) {
+        if d.function == callee { if !d.complete { m.error = "recursive shader helper"; return 0; } return d.id; }
+    }
+    var id = m.next++; var index = m.definitions.length;
+    if !vector_push(&m.definitions,init(ShaderDefinition){function: callee,id: id,..default}) { return 0; }
+    var f: ShaderFunction = {module: m,..default};
+    defer { bytes_dispose(&f.body); bytes_dispose(&f.variables); vector_dispose(&f.bindings); vector_dispose(&f.addressed); }
+    var header: ByteBuffer = default; defer bytes_dispose(&header);
+    if !shader_fn_scan(&f,callee.body) { return 0; }
+    var t = shader_value_type(&callee.type);
+    if t.pointer { m.error = "returning a shader pointer is unsupported"; return 0; }
+    if m.wgsl { if !shader_text(&header,"fn ") || !wgsl_value(&header,id) || !bytes_push(&header,40) { return 0; } }
+    else {
+        if !compute_id(&header,id) || !shader_text(&header," = OpFunction ") || !shader_fn_type(m,&header,t)
+            || !shader_text(&header," None ") { return 0; }
+        if callee.parameters.length == 0 && t.value == ShaderValue.Void { if !shader_text(&header,"%fn") { return 0; } }
+        else { var signature = shader_signature(m,callee); if signature == 0 || !compute_id(&header,signature) { return 0; } }
+        if !bytes_push(&header,10) { return 0; }
+    }
+    for (var i: usize = 0; i < callee.parameters.length; i++) {
+        var parameter = callee.parameters.data[i]; var pt = shader_value_type(&sem_get(parameter).type);
+        var arg = m.next++;
+        if m.wgsl {
+            if (i != 0 && !shader_text(&header,", ")) || !wgsl_value(&header,arg) || !shader_text(&header,": ") || !shader_fn_type(m,&header,pt) { return 0; }
+        } else { if !compute_id(&header,arg) || !shader_text(&header," = OpFunctionParameter ") || !shader_fn_type(m,&header,pt) || !bytes_push(&header,10) { return 0; } }
+        var v: LocalValue = {id: arg, whole_pointer: pt.pointer, ..default};
+        foreach (var affected in &f.addressed) { if affected == parameter {
+            if pt.pointer { m.error = "mutable shader pointer parameter"; return 0; }
+            v = {id: shader_fn_variable(&f,pt),storage: true,..default};
+            if !shader_fn_store(&f,v.id,arg) { return 0; }
+            break;
+        } }
+        if !shader_fn_bind(&f,parameter,v) { return 0; }
+    }
+    if m.wgsl {
+        if !bytes_push(&header,41) || (t.value != ShaderValue.Void && (!shader_text(&header," -> ") || !shader_fn_type(m,&header,t)))
+            || !shader_text(&header," {\n") { return 0; }
+    } else { if !compute_id(&header,m.next++) || !shader_text(&header," = OpLabel\n") { return 0; } }
+    if !shader_fn_stmt(&f,callee.body) { return 0; }
+    if !f.ended {
+        if t.value != ShaderValue.Void { m.error = "missing shader helper result"; return 0; }
+        if !shader_text(&f.body,m.wgsl ? "return;\n" : "OpReturn\n") { return 0; }
+    }
+    var b = &m.functions;
+    if !bytes_append(b,header.data,header.length) || !bytes_append(b,f.variables.data,f.variables.length)
+        || !bytes_append(b,f.body.data,f.body.length) || !shader_text(b,m.wgsl ? "}\n" : "OpFunctionEnd\n") { return 0; }
+    m.definitions.data[index].complete = true;
+    return id;
+}
+fn shader_fn_call(m: ShaderFunctions*, b: ByteBuffer*, call: FoundationNode*, args: vector(usize)*): usize {
+    if call.value != null || call.binding == null { m.error = "shader helper requires a direct call"; return 0; }
+    var node = sem_get(call.binding);
+    if node.external || node.body == null || args.length != node.parameters.length { m.error = "expected a defined shader helper"; return 0; }
+    var fn_id = shader_fn_definition(m,node); if fn_id == 0 { return 0; }
+    var id = m.next++; var t = shader_value_type(&node.type);
+    if m.wgsl {
+        if (t.value != ShaderValue.Void && !wgsl_let(b,id)) || !wgsl_value(b,fn_id) || !bytes_push(b,40) { return 0; }
+    } else { if !shader_fn_let(m,b,id) || !shader_text(b,"OpFunctionCall ") || !shader_fn_type(m,b,t)
+        || !bytes_push(b,32) || !compute_id(b,fn_id) { return 0; } }
+    for (var i: usize = 0; i < args.length; i++) {
+        if !(m.wgsl ? (i == 0 || shader_text(b,", ")) : bytes_push(b,32)) || !shader_fn_id(m,b,args.data[i]) { return 0; }
+    }
+    return shader_text(b,m.wgsl ? ");\n" : "\n") ? id : 0;
+}
+fn shader_function_types(m: ShaderFunctions*, b: ByteBuffer*, has_float4: bool): bool {
+    for (var i = convert(usize,ShaderValue.Pair); i <= convert(usize,ShaderValue.Quad); i++) {
+        if !m.needed[i] || (has_float4 && i == convert(usize,ShaderValue.Quad)) { continue; }
+        var v = convert(ShaderValue,i);
+        if !shader_text(b,value_type_name(v,false)) || !shader_text(b," = OpTypeVector %f32 ")
+            || !host_json_unsigned(b,convert(u64,i - convert(usize,ShaderValue.Pair) + 2)) || !bytes_push(b,10) { return false; }
+    }
+    for (var i = convert(usize,ShaderValue.Bool); i <= convert(usize,ShaderValue.Quad); i++) {
+        if m.pointers[i] && (!shader_text(b,"%fp") || !host_json_unsigned(b,convert(u64,i)) || !shader_text(b," = OpTypePointer Function ")
+            || !shader_text(b,value_type_name(convert(ShaderValue,i),false)) || !bytes_push(b,10)) { return false; }
+    }
+    return bytes_append(b,m.types.data,m.types.length) && bytes_append(b,m.constants.data,m.constants.length);
+}

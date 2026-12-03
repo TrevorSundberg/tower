@@ -1,0 +1,12 @@
+import tower;
+import kernel;
+import library.graphics.indexed_word_artifact;
+import library.graphics.word_grid;
+
+extern fn pane_module(size: usize*): u8*;
+fn pane_storage(): IndexedWordStorage {
+    var layout = pane_layout();
+    return {group: layout.storage_group, binding: layout.storage_binding};
+}
+[indexed_word_artifact(pane_storage(), pane_module)]
+export fn selected_pane(): decltype(render_pane) { return render_pane; }

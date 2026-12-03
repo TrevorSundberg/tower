@@ -1,0 +1,10 @@
+import tower;
+import browser;
+import library.graphics.gpu;
+import library.graphics.webgpu.compiled_compute;
+
+extern fn tower_shader_selected_pane(output: u8*, capacity: usize): usize;
+fn selected_module(frame: GpuFrame*): GpuShader* {
+    return browser_imported_compute(frame, tower_shader_selected_pane);
+}
+show_split(321, 128, selected_module);

@@ -1,0 +1,44 @@
+import tower;
+import script kernel as edited;
+import dispatch;
+import pixels;
+import library.graphics.webgpu.script_compute as live;
+import library.graphics.providers.webgpu_browser as browser;
+import library.graphics.gpu as api;
+
+export fn selected_compute(): decltype(edited.render_pane) { return edited.render_pane; }
+var slot: live.ScriptComputeSlot = default;
+var message: u8[1024];
+export fn replace_compute(revision: u32): bool {
+    message[0] = 0;
+    var layout = edited.pane_layout();
+    return live.request_compute(&slot, revision, null, layout.storage_group, layout.storage_binding);
+}
+export fn poll_compute(): u32 { return convert(u32, live.poll_compute(&slot, &message[0], sizeof(decltype(message)))); }
+export fn pipeline_message(): u8* { return &message[0]; }
+export fn accepted_revision(): u32 { return slot.accepted; }
+export fn active_pipeline(): api.GpuComputePipeline* { return slot.active; }
+export fn discard_compute(): void { live.discard_compute(&slot); }
+export fn close_compute(): void { live.close_compute(&slot); }
+extern fn browser_readback(buffer: api.GpuBuffer*): void;
+
+export fn dispatch_compute(): bool {
+    if slot.active == null { return false; }
+    var frame = browser.gpu_begin_commands();
+    var pane: edited.Pane = {width: 7, height: 5, row_words: 7};
+    var output = dispatch_rows(frame, slot.active, pane);
+    var wanted: u32[35];
+    for (var y: u32 = 0; y < pane.height; y++) {
+        for (var x: u32 = 0; x < pane.width; x++) {
+            var sample_x = slot.accepted == 2 ? pane.width - 1 - x : x;
+            wanted[y * pane.width + x] = pixel_word(sample_x, y, pane.width, pane.height);
+        }
+    }
+    var size = sizeof(decltype(wanted));
+    var read = browser.gpu_buffer(frame, api.GpuMapRead | api.GpuCopyDestination, size, null);
+    browser.gpu_copy_buffer(frame, output, 0, read, 0, convert(u64, size));
+    browser.gpu_expect_bytes(frame, read, 0, bits(void*, &wanted[0]), size);
+    browser_readback(read);
+    browser.gpu_submit(frame);
+    return true;
+}

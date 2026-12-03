@@ -1,0 +1,48 @@
+import tower;
+import library.frame_clock;
+
+struct ViewInput { width: u32; height: u32; revision: u32; }
+struct SplitView {
+    frames: FrameRequests; input: ViewInput; last: ViewInput; presented: bool;
+    context: void*; paint: function(void, void*, ViewInput);
+}
+
+fn same_view(a: ViewInput, b: ViewInput): bool {
+    return a.width == b.width && a.height == b.height && a.revision == b.revision;
+}
+
+// The owner supplies the revision of the shared kernel. Duplicate resize or
+// repaint notifications leave an idle view idle. A zero extent hides the view.
+fn request_view(view: SplitView*, input: ViewInput, ticket: FrameTicket*): FrameRequestResult {
+    view.input = input;
+    if input.width == 0 || input.height == 0 {
+        cancel_frame(&view.frames);
+        view.presented = false;
+        return FrameRequestResult.Refused;
+    }
+    if view.presented && same_view(view.last, input) {
+        cancel_frame(&view.frames);
+        return FrameRequestResult.Coalesced;
+    }
+    return request_frame(&view.frames, ticket);
+}
+
+fn paint_view(context: void*, frame: RequestedFrame*): void {
+    var view = bits(SplitView*, context);
+    var input = view.input;
+    if !frame_submit(&view.frames, frame.ticket) { trap("split frame submission refused", 0); }
+    view.paint(view.context, input);
+    view.last = input;
+    view.presented = true;
+}
+
+// A catalog Execute command owns one explicit step. A persistent display
+// provider delivers its display time through frame_display and retains the
+// owner through frame_completed. The catalog worker drains its single submit.
+fn step_view(view: SplitView*, input: ViewInput, tick: u64): bool {
+    var ticket: FrameTicket = default;
+    request_view(view, input, &ticket);
+    if ticket.serial == 0 { return false; }
+    if !view.frames.ready && !frame_timer_event(&view.frames, ticket, tick, input.width, input.height) { return false; }
+    return dispatch_frame(&view.frames, tick, bits(void*, view), paint_view);
+}

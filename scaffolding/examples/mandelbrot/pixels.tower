@@ -1,0 +1,11 @@
+import tower;
+import fractal;
+
+// The shared palette returns normalized linear RGBA. Round once at the
+// RGBA8Unorm boundary. The first byte in a little-endian upload is red.
+fn channel(value: f32): u32 { return convert(u32, value * 255.0 + 0.5); }
+
+fn pixel_word(x: u32, y: u32, width: u32, height: u32): u32 {
+    var color = mandelbrot_pixel(x, y, width, height);
+    return channel(color.r) + 256 * channel(color.g) + 65536 * channel(color.b) + 16777216 * channel(color.a);
+}

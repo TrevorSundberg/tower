@@ -1,0 +1,22 @@
+import tower;
+import pixels;
+import library.graphics.indexed_compute;
+import library.graphics.compute_parameters;
+
+struct Pane { width: u32; height: u32; row_words: u32; }
+
+fn pane_layout(): ComputeParameters {
+    return {push_bytes: convert(u32, sizeof(Pane)), uniform_group: 0, uniform_binding: 0,
+        storage_group: 0, storage_binding: 1, storage_offset: 0};
+}
+
+// One parameterized dispatch. Each row may include transfer padding.
+[pane_layout()]
+export fn render_pane(pane: Pane*, output: u32*, at: IndexedInvocation*): void {
+    var y = at.workgroup_z;
+    if y < pane.height {
+        for (var x: u32 = 0; x < pane.width; x++) {
+            output[y * pane.row_words + x] = pixel_word(x, y, pane.width, pane.height);
+        }
+    }
+}

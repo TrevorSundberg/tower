@@ -120,6 +120,9 @@ fn playground_examples(root: u8*, source: u8*): bool {
     var live_import: PlaygroundShaderImports = {live_indexed: true, ..default};
     var compute: u8*[4] = {"webgpu/guarded.tower", "transforms.tower", "webgpu/selected.tower", "webgpu/word_batch.tower"};
     var word: PlaygroundShaderImport = {source: "webgpu/selected.tower", symbol: "selected_mix", stage: WordShaderStage.Compute};
+    var fractal: u8*[9] = {"main.tower", "browser.tower", "dispatch.tower", "view.tower", "stage.tower", "kernel.tower", "layout.tower", "pixels.tower", "fractal.tower"};
+    var pane: PlaygroundShaderImport = {source: "stage.tower", symbol: "selected_pane", stage: WordShaderStage.Compute};
+    var pane_import: PlaygroundShaderImports = {entries: &pane, count: 1, ..default};
     var word_imports: PlaygroundShaderImports = {entries: &word, count: 1, ..default};
     var tile: u8*[6] = {"tile/editor.tower", "tile/exchange.tower", "tile/exchange.shader.json",
         "grid/dispatch.tower", "grid/packet.tower", "transforms.tower"};
@@ -154,6 +157,8 @@ fn playground_examples(root: u8*, source: u8*): bool {
         && playground_project(&json, source, "playground_indirect", "gpu_indirect", "Compute and indirect draw", "graphics", "", &indirect[0], sizeof(decltype(indirect)) / sizeof(u8*), false, null)
         && playground_project(&json, source, ".", "gpu_vertex_color", "Bound vertex colors", "graphics", "", &bound[0], sizeof(decltype(bound)) / sizeof(u8*), false, &bound_imports)
         && playground_project(&json, source, "shader_vertex_color", "gpu_perspective", "Perspective triangle", "graphics", "", &perspective[0], sizeof(decltype(perspective)) / sizeof(u8*), false, &graphics_imports)
+        && playground_project(&json, source, "mandelbrot", "mandelbrot", "Mandelbrot", "graphics", "",
+            &fractal[0], sizeof(decltype(fractal)) / sizeof(u8*), false, &pane_import)
         && playground_project(&json, source, "shader_compute", "gpu_compute", "Guarded word transform", "graphics", "", &compute[0], sizeof(decltype(compute)) / sizeof(u8*), false, &word_imports)
         && playground_project(&json, source, "shader_compute", "gpu_workgroup_tile", "8×8 workgroup tile", "graphics", "", &tile[0], sizeof(decltype(tile)) / sizeof(u8*), false, null)
         && playground_project(&json, source, "shader_compute/dispatch_header", "editable_compute", "Editable compute import", "graphics", "",
