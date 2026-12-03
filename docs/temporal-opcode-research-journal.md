@@ -201912,6 +201912,31 @@ readback remains unverified. The link maps and instrumented IR describe host
 coverage. Neither device shader execution nor the Dawn runtime was sanitized.
 The initial standalone compilation needed the checkout Foundation root, explicit
 size conversions and a byte comparison for the replay count parser.
+
+#### Published prefix recorders and device evidence
+
+The assigned publisher reran the example suite and verified Tower main at
+`f1e218ae40bc22a62d488aa2373126c646e224a8`. The [qualification packet](evidence/indexed_frame_prefix_f1e218ae.tar.gz)
+has SHA-256 `09f480f12b6605b1cb7ff58284e1b67e26ae9bf27c277bc6eeb13486d5c2bcf8`. It contains the source receipt,
+pinned device applications, complete guarded readbacks, driver traces,
+sanitizer link maps and individual timing samples.
+
+The evidence push reconciled concurrent main revisions `c1173928` and
+`88ad8755`. The updated compiler inputs produced a clean Linux development
+compiler with SHA-256 `712635273704aded6574f8a524d2ad73f7327af246664603d5cd50c3b8e1fe3c`.
+The example suite, original module digests and both new guarded-packet pins
+passed on the combined checkout. The publisher verified the evidence on main at
+`aa5f2c37b7b09bff20ffb671fdc362ac5875477b`. This journal entry restores the receipt
+values omitted in that revision and places them next to the rendering results.
+
+Jenkins returned HTTP 401 to host 12 at both publication checks. GitHub
+reported zero statuses and zero check runs for both revisions. The live
+receipt advanced from `7b373bf58c630e687f7cd2f7a44fe30bdcf41c50` to
+`597c02995ca23d6d5d36a150bec5be0b5a684137`, with current archive SHA-256
+`c7e45ee6624b658fad4748e9f7af782cce63e93b721434e853df9b5a89c49755`. A matching Jenkins
+build and hosted archive for the prefix change remain open. This follow-up
+records evidence and has no runtime cost.
+
 ### Source-imported native combined fragment on host 11
 
 Rendering manager assignment `5a2f0874-4b80-4e12-ad4a-a65b512726af`
@@ -202050,15 +202075,3 @@ for the pushed revision. The live receipt had advanced to
 A matching successful Jenkins build and hosted archive for the rendering
 revision remain unverified. This receipt-only journal update reuses the
 device evidence above and has no runtime performance or memory effect.
-The assigned publisher reran the example suite and read back
- on Tower main. The
-[qualification packet](evidence/indexed_frame_prefix_f1e218ae.tar.gz) has
-SHA-256 . It includes the source receipt,
-pinned device applications, complete guarded readbacks, driver traces,
-sanitizer link maps and individual timing samples. At the source check the
-Jenkins build endpoint returned HTTP 401. GitHub returned zero statuses and
-zero check runs for that revision. The live receipt still identified
- and site archive SHA-256
-.
-A successful matching Jenkins build and its hosted archive remain open.
-This follow-up records evidence and has no runtime cost.
