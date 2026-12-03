@@ -193439,6 +193439,149 @@ Rendering reviewed the four worker receipts against main `7ddb174a7e478fc07cb3a7
 The [two-storage compiler](../scaffolding/examples/shader_compute/storage_pair/README.md) was recovered to main at `793acf2889` after the original publisher returned HTTP 409. Rendering compared the archived Vulkan and WebGPU results for all five variants on the worker's RTX 5070 Ti, driver 595.91.07. The 196-case structured variant matched across all 2,930,592 bytes, SHA-256 `06cc9acd13b991318d525d66e34d96497f4c6ed72c2f4a58d1c23b5c2ed6777f`. Its Vulkan log records a signaled fence and the browser log records queue completion and mapping. The [10×10 halo handoff](../scaffolding/examples/shader_compute/temporal_halo/README.md) at `5032f12e` contains the reviewed emitter bundle, SHA-256 `3e69fabb6675d46783bd5ddd906c9b452483d69121cb58985bb6f1bae6655d8a`. Rendering verified both emitter bundles with `git bundle verify` and all 128 tile, 316 water, 201 paired-storage and 148 halo entries in the four coordinator evidence manifests with `sha256sum --check --strict`.
 
 At the reviewed main revision the ordinary compiler's graphics library has the plane-image declarations and the parameter-block interface. The two-storage attribute and full halo emitter are supplied by their development kits. Rendering assignment `7d8f6f13-c484-5e1c-8cc6-46ca2d3b0f62` owns integrating both into the default driver. Its acceptance check is a clean compiler from main that emits the paired-storage and halo fixtures to both targets, preserves the existing binding and barrier diagnostics, and reproduces the qualified artifacts or verifies changed outputs on device. Water-mip and parameter-block regression coverage stays with `a7c95aa1`. This receipt records existing captures and a queued assignment. It changes no runtime code.
+
+### Paired storage and texture halo in the ordinary Linux driver
+
+Rendering assigned host 12 to integrate both emitters in one checkout under
+`7d8f6f13-c484-5e1c-8cc6-46ca2d3b0f62`. The unmodified build input was
+`b0be77983aab8329eb68ee6215e4c3d7776b2c79`. The three source bundles in
+the paired-storage README and the halo emitter handoff passed Git bundle
+verification. The paired source was `fed9d073d80e060c250adaaa8a3b84a4ad938d17`,
+the halo source was `d12f14864c9013797da04e392949bc3c59cb424b`, and its
+parent was `d35ca2af50bc68485ffaab74f77dc3fe27539f0d`. At the baseline
+the canonical library had the imported parameter-block protocol and 2D
+image declarations. The driver lacked both the second storage descriptor
+and texture-backed workgroup lowering. The integration keeps the current
+parameter and linked-graphics dispatch and combines the scoped pointer
+aliases with the checked texel tile and uniform-barrier requirements.
+
+**Build and checks, 2026-12-03.** The clean bootstrap build at
+`f6106e5c260290edc030eba9aadf06951ea22215` produced Linux x64 towerc
+`774dec3f3d8c0d1d3519b486689b07fdd4f492f80919e6bd9e82a5466f54ef37`.
+The original Linux bootstrap hash was
+`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`.
+The two historical SDK archives matched `78928426` (pair) and `a53801c2`
+(halo), their source bundles matched `96485a64` and `e0e73f0a`, and the
+halo integration bundle matched `3e69fabb`. The offline structured ZIP
+matched `adc6c1e7`. All installed kit checksums passed. The full values
+and build/resource manifest are in the assignment packet.
+
+The unmodified driver rejected the pair at the missing nominal type and
+the halo at its five-parameter image signature. The first unit merge
+duplicated a field in ComputeEmission and failed compilation. The first
+combined package comparison caught a duplicate WGSL FrameParameters
+declaration at byte 527 of ALLOCATE. Removing the extra prologue emission
+reproduced the previously published parameter block. Array tile subscripts
+use texel indices. Only the paired word-buffer path converts checked record
+sizes and field offsets to word indices.
+
+From a Linux x64 checkout with Clang 19.1.7 and the Vulkan SDK, use these
+commands, with SDK pointing to the SPIRV-Tools installation. The compiler
+and its adjacent resource tree supply both targets.
+
+```bash
+set -eu
+out=$(mktemp -d)
+S=$PWD/scaffolding
+bootstrap/linux-x64/towerc "$S/compiler/units/driver_linux_x64.tower" --library \
+    --jobs 1 --target x86_64-pc-linux-gnu --foundation "$S/foundation.tower" \
+    --emit object -o "$out/driver.o"
+bash playground/scripts/build_linux_x64.sh "$out/compiler"
+export TC="$out/compiler/towerc" TOWERC="$out/compiler/towerc"
+export TOWER_SHADER_RESOURCES="$out/compiler/share/tower" SDK=${VULKAN_SDK:-/usr}
+f=$S/examples/shader_compute
+bash "$f/storage_pair/check.sh" --packages "$out/pair"
+bash "$f/temporal_halo/check.sh" "$out/halo"
+bash "$f/allocation/diagnostics.sh" "$out/allocate-controls"
+bash "$f/array_mip/build.sh" "$out/mip"
+bash "$f/array_mip/check.sh" "$out/mip"
+```
+
+**Storage pairs.** At fixture commit `9c7205f7` the local word and nested
+record sources, binding reuse across groups, swapped arguments, edited
+dispatch X and four-worker word package reproduced all 24 reviewed shader
+and manifest checksums. The record fixture
+(`cd85f762e47c2aace6daa4c63b6500d66f865d06e159edc95e5068a634167164`)
+was independently written against the published layout and shader. Its
+first counted-loop variant produced different latch instructions. Explicit
+increments in the loop bodies reproduced the reviewed WGSL and SPIR-V.
+The original annotated Draw source has a distinct digest (`0ae0db35`);
+this worker has the published ZIP and retained Draw receipt. Rebuilding the
+original file itself requires that input. Each target rejected a coordinate
+collision, wrong CLI coordinate, invalid pointee and wrong arity, preserving
+the last module and manifest.
+
+The structured module hashes are `17660dec` (SPIR-V) and `a37abdc9`
+(WGSL). With the same executable shader bytes, coordinates and unchanged
+submission harness, all five variants retain the hardware receipt at
+`85936fbcb1f6000e937eaa07bf1a7ae21e8a571a`: physical RTX 5070 Ti,
+NVIDIA 595.91.07. Each of the 196 guarded uploads completed the Vulkan
+fence or WebGPU queue and map. The full 2,930,592-byte returned streams
+matched `06cc9acd` for stock, record, binding reuse and swapped parameters
+and `b9e86f8c` for the edit. The logical stock digest is `83387ab3`.
+The published particle receipt SHA-256 is `b8a8445a27cd3d28d5c8d5f471b08923b14603c74fe69aa0fae9b0597df365ec`.
+
+**Texture halo.** Stock, comparison edit, both sets of manifests and resized
+WGSL matched all nine reviewed files. The resized SPIR-V also validated.
+Divergent barrier, bypassing return and loop controls failed at both targets
+and preserved the last good module and manifest. Restoration matched stock.
+The new compiler built both CPU packet programs. The 61,560-byte reference
+matched `0d256d4e78a28a79fc8aec127917587f6eb42568cffcf68c0aefa0526cbea8c3`
+and each of the 15 indexed spans passed its own checksum. The newly generated
+upload/expected packets matched the 17 retained Vulkan comparisons, including
+the two 13×11 variants. The 18 WebGPU shader/readback digests (including
+resized storage) matched the fresh packages and CPU bytes. The entire
+four-layer packets include source and two guard layers. Device execution
+was at `6c858842c4ddec488d6c860818dc4a4679a149e7`, RTX 4070 Ti,
+NVIDIA 595.99.02, signaled Vulkan fences and non-fallback Chromium Vulkan
+queue completion and mapping. The subsequent browser harness change adds
+the fixture path to mismatch messages. No device timing was taken.
+
+**Regression and instrumentation.** The ordinary indexed entry, tile exchange,
+parameter block and array mip reproduced baseline modules and manifests at
+one and four jobs. All 24 ordinary, compact, relocated and edited ALLOCATE
+and mip package files matched the host 11 receipt at `d4e6d69e`.
+SPIRV-Tools v2025.5 validated the Vulkan 1.1 modules. Four further
+passes of both formats for the word, record and halo entries at four jobs
+matched the pins. LLVM bounds checking, ASan/LSan and TSan each completed
+the six target/entry combinations with matching outputs at four jobs.
+The driver, native worker and driver-host units were instrumented. The
+link maps identify host.a's runtime-allocate.o and tower_work_host.o.
+The ASan and TSan IR extracts show checks in storage_index and
+plane_texel_address. TSan also had 34 process-start failures reporting
+unexpected memory mappings, prior to the six successful invocations.
+A setup attempt during the clean build failed to locate packaged Bedrock;
+its output was retained and all checks were rerun with the completed tree.
+The historical Vulkan device TSan fault at address 0x1048 remains separate
+from these compiler runs.
+
+**Host measurements.** Linux host 12, Ryzen 5 5600X (6C/12T, quota 11.52
+CPUs), external Debian LLVM 19.1.7. Each sample started a fresh driver
+with a warm filesystem, Vulkan SDK provider catalog and wasm32 WebIDL
+WGSL output. Baseline `b0be7798` and candidate shared the executor timing
+lock and alternated order on the same fixtures, comparing each output and
+manifest. Sample zero warmed each combination. The five-sample medians
+below give elapsed and user-plus-system CPU seconds, followed by the
+largest process RSS in KiB. No CPU quota throttling occurred during the
+series.
+
+| WGSL entry | Jobs | Baseline wall / CPU / peak KiB | Integrated wall / CPU / peak KiB |
+| --- | ---: | --- | --- |
+| Indexed | 1 | 0.33 / 0.32 / 78,872 | 0.33 / 0.32 / 78,516 |
+| Indexed | 4 | 0.35 / 0.36 / 83,844 | 0.35 / 0.36 / 83,972 |
+| Array mip | 1 | 0.34 / 0.33 / 78,636 | 0.34 / 0.33 / 78,640 |
+| Array mip | 4 | 0.37 / 0.37 / 83,904 | 0.37 / 0.38 / 84,820 |
+| Paired words | 1 / 4 | rejected | 0.33 / 0.33 / 77,848 and 0.35 / 0.36 / 84,428 |
+| Texture halo | 1 / 4 | rejected | 0.35 / 0.34 / 77,956 and 0.38 / 0.38 / 84,976 |
+
+A separate glibc libmemusage invocation measured cumulative heap bytes and
+peak live heap. At one job the before/after indexed peaks were
+25,957,467/25,957,414 bytes and mip peaks were 25,957,549/25,957,496.
+The new pair and halo paths peaked at 25,960,144 and 25,957,348 bytes.
+The raw timing rows include context switches and per-sample peak RSS.
+These process-level measurements cover package compilation. They do
+not measure GPU speed or the full Jenkins release.
+
 ### Linux platform checks and the Windows handoff on direct main
 
 The President confirmed the 124 original PRs had landed and disabled future
