@@ -200238,3 +200238,12 @@ success for `859fcf9f84d46c584b234667e7803e80f294b02e`. The archived site
 matched the live SHA-256 above. Build 292 was running on `7b373bf5` at review.
 Both revisions precede WebGPU application source `14f51bf3`. The manager
 queue showed no request for that source or evidence revision `c5ce7c2d`.
+
+At `c5ce7c2d`, [the browser entry](../scaffolding/examples/shader_compute/indexed_frame/browser.tower)
+binds the read-only asset using `asset_layout().binding`. The
+[Vulkan example](../scaffolding/examples/shader_compute/indexed_frame/vulkan.tower)
+assigns each descriptor number from its array index plus one. Both give binding
+3 for the published fixture. The accepted packet covers that layout.
+Rendering assignment `9906022f-b92d-4fee-968a-d6b373163945` will edit only
+the asset binding from 3 to 6, compare the emitted and bound descriptor numbers,
+and check the original 3,884-byte CPU result on both targets.
