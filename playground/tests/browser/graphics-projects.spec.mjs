@@ -1036,12 +1036,15 @@ test('Guarded word transform executes its checked import and reopens its saved p
   await execute('reopened', original, []);
 });
 
+async function openManualFrameEditor(page) {
+  await observeFrameWorker(page);
+  await page.addInitScript(() => localStorage.setItem('tower-auto-execute-v1', 'false'));
+  await page.goto('/');
+}
+
 test('a retired compute readback error leaves the current Bound results intact', async ({page}, info) => {
   test.setTimeout(90000);
-  await observeFrameWorker(page);
-  await page.goto('/');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#auto-execute').uncheck();
+  await openManualFrameEditor(page);
   const fixture = new URL('../../../scaffolding/examples/shader_compute/', import.meta.url);
   let zip = process.env.TOWER_TEST_COMPUTE_ZIP;
   if (!zip) {
@@ -1053,10 +1056,12 @@ test('a retired compute readback error leaves the current Bound results intact',
   const chooser = page.waitForEvent('filechooser');
   await page.locator('#open').click();
   await (await chooser).setFiles(zip);
+  await expect(page.locator('#project-kind')).not.toHaveValue('example:gpu_compute');
   await expect(page.locator('#project-kind option:checked')).toHaveText('Guarded word transform');
   const batch = page.locator('#file-tree button[data-path="webgpu/word_batch.tower"]');
-  const transform = await batch.count() ? 'transform' : 'mix_word';
-  if (await batch.count()) await batch.click();
+  const hasBatch = await batch.count();
+  const transform = hasBatch ? 'transform' : 'mix_word';
+  if (hasBatch) await batch.click();
   const call = transform + '(input.words[i])';
   await changeSource(page, '= ' + call + ';', '= ' + call + ' + 1;');
   await observePendingDraw(page, 'readback');
@@ -1102,10 +1107,7 @@ test('a retired compute readback error leaves the current Bound results intact',
 test('a retired Bound frame cannot replace the edited draw in the same project', async ({page, browser}, info) => {
   test.setTimeout(90000);
   async function openBound(tab) {
-    await observeFrameWorker(tab);
-    await tab.goto('/');
-    await expect(tab.locator('#status')).toContainText('Complete');
-    await tab.locator('#auto-execute').uncheck();
+    await openManualFrameEditor(tab);
     await select(tab, 'gpu_vertex_color');
     await tab.evaluate(() => { window.frameRequests = []; });
   }
