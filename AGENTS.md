@@ -358,3 +358,59 @@ Read the relevant contracts before changing syntax or migrating callers:
   [Burst aliasing](https://docs.unity3d.com/Packages/com.unity.burst@1.8/manual/aliasing.html)
   docs; transfer useful principles into Tower, not their implementation language
   or unmeasured performance claims.
+
+## Intgine comparison and port
+
+These requirements apply to the Intgine effort. The Tower distributed compiler
+manager owns implementation and qualification of temporal execution. Coordinate
+compiler dependencies with that manager through the President.
+
+- Publish the live comparison before beginning the port. Use the authorized
+  Unity Editor CLI on a detached fixture, pin the Editor, Burst, Entities and
+  resolved package lock, and compile optimized release Tower through its
+  ordinary compiler and ECS entry points. C# is appropriate for the Unity
+  reference and native interop harness. Tachyon Tactics is a private, read-only
+  reference for every participant. Keep its source, assets and recordings
+  private. With no read grant, use public examples for the comparison.
+- Pin Unity-Technologies/EntityComponentSystemSamples and trace workload choices
+  to BoidSystem, HelloCube, Physics springs/joints and Entities.Graphics. Record
+  origins and licenses. Write independent paired C# and Tower kernels for
+  integer physics, springs, broadphase, binary encode/decode, transforms,
+  culling, integer/fixed-point scalar and vector math, ECS queries, component
+  add/remove/enable, prefab cloning and hierarchy. Use fixed seeds, known
+  outputs, realistic sizes, vector tails and adversarial inputs. Match bounds,
+  dependency, allocation lifetime, alias and disjoint-write contracts. Label
+  deliberately unsafe modes separately.
+- Verify checksums before timing. Pair scalar/SIMD and serial/threaded runs on
+  one isolated executor. Publish hardware, target triples, flags, warmup,
+  repeated samples, distribution, wall and CPU time, actual worker overlap,
+  allocations and peak/retained memory. Retain artifact hashes, optimized and
+  unoptimized LLVM IR where available, vectorization diagnostics and x86-64
+  and ARM64 assembly. Identify cross-compilation and unavailable combinations.
+  Journal regressions, the first passing pair, exact invocations and outputs.
+  Schedule new CI on Jenkins.
+- After the comparison, audit the pinned read-only C# implementation. Port
+  generic simulation, deterministic math and independently importable 2D physics
+  into pure Tower. Put game-specific state and components in a gameplay library.
+  Use compile-time schema registration, archetypes, dense/sparse storage, stable
+  generations, enable bits and explicit initialization/ownership. Clone prefab
+  subtrees with remapped references, transforms and parent/child links. Measure
+  dynamic growth against the 1 MiB world limit. Keep storage applicable to
+  compiler entities and future Stronghold lifetime checks. Preserve deterministic
+  contact order with disjoint parallel work where measured.
+- Match widths, signs, scale, rounding, overflow, division and vector lanes.
+  Qualify x86/ARM SIMD and WGSL/SPIR-V primitives. Evaluate numeric spellings
+  and any need for fixed128 with compatibility and performance evidence before
+  renaming types. Keep physics and gameplay integer-deterministic. Exercise the
+  stable native library ABI through Unity DLL import. Compare every tick of
+  generated and privately recorded inputs for state, events, hierarchy and
+  physics across thread counts. Report measured time and memory improvements.
+- Treat authoritative corrections and predicted input edits as temporal edits
+  through instrumented opcodes. Disallow state checkpoints and chronological
+  suffix replay. Follow consumed value, control, allocation-version, address
+  and ordered-effect dependencies through convergence. Keep producer identity
+  across equal-value stores and independent work across corrections. Test
+  no-ops, insert/delete/undo and repeated corrections against fresh execution.
+  Report dispatched and reused occurrences, changed bytes, latency, optimized
+  LLVM recording overhead, retained history and peak memory. Qualify only the
+  behavior and entry points the evidence exercises.

@@ -209800,3 +209800,30 @@ site archive. The live receipt still reports
 `83438234bb7a3776a1fc6d4345eea2ab684fda67` and archive SHA-256
 `f3e1bf703608990e0a285f4b047b2a52ff8e7510482fa2ee69b8161e7ee2d075`,
 matching successful Jenkins #327. Hosted Pong remains unverified.
+
+## 2026-12-03 — Intgine comparison scope and baseline
+
+The owner's Intgine assignment begins with public Unity Burst/Entities and
+optimized Tower workloads. The distributed compiler manager owns temporal
+execution qualification. Earlier Burst and Flecs entries describe the compiler
+design. This entry records the comparison policy and its starting conditions.
+
+Pulled main with `git pull --rebase` to
+`e9a73cabc78c34b92e5c88fa595f7b1d25b0cb5f`. Appended a scoped section to
+AGENTS.md. This documentation change has no executable path to profile.
+The manager registration lists Tower as its checkout and supplies no reference
+checkout or read grant for Tachyon Tactics. Public comparison work can proceed.
+
+The Windows external list showed one available x64 host and one revoked host.
+Request `15482786-64c3-414c-88d4-01bab8431f13` was accepted for a real
+Editor/optimized Tower ECS iteration pair. Linux slot-0 request
+`66f238f5-b6bc-4b5b-a4e7-b92d9b157714` covers fixed-point springs and
+broadphase. These are assignment receipts. Timing and equivalence remain open.
+The public Unity sample input is frozen at
+`5f77d4d2ac20d9367506e2ec49bd5618cd21756c`.
+
+Jenkins #349 for the starting Tower revision failed in bootstrap comparison on
+`interpreter-wasm32-unknown-unknown` with `Unexpected runtime dependency:
+__table_base`. The live site receipt still named
+`83438234bb7a3776a1fc6d4345eea2ab684fda67`, archive SHA-256
+`f3e1bf703608990e0a285f4b047b2a52ff8e7510482fa2ee69b8161e7ee2d075`.
