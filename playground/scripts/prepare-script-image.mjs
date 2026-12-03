@@ -50,7 +50,9 @@ try {
         const prepared = tower.prepareFoundationPackage(fast.foundation,{pointerBytes,optimizationProfile:fast.optimizationProfile});
         try {
           bundle.compilerHash = await sha256(llvmBytes);
-          bundle.wasm = {...wasm,wasm:Array.from(wasm.wasm)};
+          // Host phase timings belong to the live compiler result.
+          const {timings: _timings, ...compiledWasm} = wasm;
+          bundle.wasm = {...compiledWasm,wasm:Array.from(wasm.wasm)};
           bundle.fast = {...fast,bytecode:Array.from(prepared.bytecode)};
         } finally { tower.destroyExecution(prepared.handle); }
       } finally { compiler.close?.(); }
