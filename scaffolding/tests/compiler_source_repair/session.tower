@@ -33,6 +33,7 @@ struct Window { offset: usize; size: usize; previous: usize; }
 struct Document {
     path: u8*;
     offered: u8*;
+    validator: void*;
     file: TemporalFile;
     windows: vector(Window);
     heads: usize*;
@@ -41,14 +42,52 @@ struct Document {
     visits: usize;
     dispatches: usize;
 }
-struct Session { documents: Document[2]; gate: void*; framed: bool; detail: bool; frontend: usize; parsed: usize; emits: usize; }
+struct Session { documents: Document[2]; gate: void*; framed: bool; detail: bool; serving: bool; read_key: u32; scans: usize; frontend: usize; parsed: usize; emits: usize; }
 var active: Session* = null;
+
+extern fn source_opcode_open(root: u8*, program: u8*, baseline: bool): void*;
+extern fn source_opcode_close(owner: void*): void;
+extern fn source_opcode_run(owner: void*, data: u8*, length: usize): usize;
+extern fn frontend_source_nul(data: u8*, length: usize): usize;
+
+// This symbol replaces only the native CLI execution session's preflight import.
+export fn session_source_nul(data: u8*, length: usize): usize {
+    if !active.serving || active.documents[0].validator == null { return frontend_source_nul(data, length); }
+    active.scans++;
+    return source_opcode_run(active.documents[0].validator, data, length);
+}
 
 fn workspace(file: TemporalFile*): usize { return file.capacity + sizeof(u32); }
 
 extern fn __real_frontend_compile_sources(program: void*, sources: FrontendSource*, count: usize, environment: void*): void;
 extern fn frontend_modules_observe_disk(environment: void*, context: void*,
     observer: function(void, void*, u8*, u32, u8*, usize)): void;
+
+// glibc's pthread_key_t is an unsigned int. Only the synchronous disk reader
+// identifies this validator call. Other workers and other source owners
+// continue to see the ordinary validator.
+extern fn pthread_key_create(key: u32*, destructor: void*): i32;
+extern fn pthread_key_delete(key: u32): i32;
+extern fn pthread_getspecific(key: u32): void*;
+extern fn pthread_setspecific(key: u32, value: void*): i32;
+extern fn frontend_module_read_disk(path: u8*, data: vector(u8)*): u32;
+extern fn frontend_modules_read_with(environment: void*, context: void*, read: function(u32, void*, u8*, vector(u8)*)): void;
+extern fn tower_utf8_validate(data: u8*, length: usize, reject_nul: u32): u32;
+
+fn read_file(context: void*, path: u8*, data: vector(u8)*): u32 {
+    var doc = bits(Document*, context);
+    if strcmp(doc.path, path) != 0 { return frontend_module_read_disk(path, data); }
+    assert(pthread_getspecific(active.read_key) == null && pthread_setspecific(active.read_key, context) == 0);
+    defer { assert(pthread_setspecific(active.read_key, null) == 0); }
+    return frontend_module_read_disk(path, data);
+}
+
+export fn parser_validate(data: u8*, length: usize, reject_nul: u32): u32 {
+    var doc = bits(Document*, pthread_getspecific(active.read_key));
+    if doc == null || doc.validator == null { return tower_utf8_validate(data, length, reject_nul); }
+    assert(reject_nul == 1 && length == doc.file.length && memcmp(data, doc.file.history.bytes, length) == 0);
+    return convert(u32, source_opcode_run(doc.validator, data, length));
+}
 
 fn disk_read(context: void*, path: u8*, status: u32, data: u8*, size: usize): void {
     var doc = bits(Document*, context);
@@ -59,12 +98,15 @@ fn disk_read(context: void*, path: u8*, status: u32, data: u8*, size: usize): vo
 }
 
 export fn __wrap_frontend_compile_sources(program: void*, sources: FrontendSource*, count: usize, environment: void*): void {
+    if !active.serving { __real_frontend_compile_sources(program, sources, count, environment); return; }
     active.frontend++;
     assert(count == 1 && sources[0].length == active.documents[0].file.length);
     active.documents[0].offered = sources[0].data;
+    frontend_modules_read_with(environment, bits(void*, &active.documents[1]), read_file);
     frontend_modules_observe_disk(environment, bits(void*, &active.documents[1]), disk_read);
     __real_frontend_compile_sources(program, sources, count, environment);
     frontend_modules_observe_disk(environment, null, null);
+    frontend_modules_read_with(environment, null, null);
     foreach (var &doc in &active.documents) { assert(doc.offered == null, "Source handoff did not complete"); }
 }
 
@@ -221,7 +263,11 @@ fn history_bytes(doc: Document*): usize {
 export fn main(argc: i32, argv: u8**): i32 {
     if argc < 10 || (argc - 6) % 4 != 0 { return 2; }
     var session: Session = {framed: strcmp(argv[1], "frame") == 0, detail: getenv("TRACE_READS") != null, ..default};
+    var baseline = strcmp(argv[1], "checkpoint") == 0;
+    session.framed ||= baseline;
     if !session.framed && strcmp(argv[1], "direct") != 0 { return 2; }
+    assert(pthread_key_create(&session.read_key, null) == 0);
+    defer { assert(pthread_key_delete(session.read_key) == 0); }
     active = &session;
     session.gate = work_gate_open();
     assert(session.gate != null);
@@ -238,8 +284,22 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     session.documents[0].path = argv[4];
     session.documents[1].path = argv[5];
+    var program = getenv("SOURCE_SCAN");
+    if session.framed {
+        assert(program != null, "Supply the checked source scan entry in SOURCE_SCAN");
+        var resources = getenv("SOURCE_RESOURCES");
+        assert(resources != null);
+        session.documents[0].validator = source_opcode_open(resources, program, baseline);
+        var imported = getenv("IMPORT_SCAN");
+        assert(imported != null);
+        session.documents[1].validator = source_opcode_open(resources, imported, baseline);
+    }
+    defer {
+        foreach (var &doc in &session.documents) { if doc.validator != null { source_opcode_close(doc.validator); } }
+    }
     var args: u8*[9] = {argv[0], argv[4], "--jobs", argv[2], "--emit", argv[3], "-o", null, null};
     for (var i: usize = 6; i < convert(usize, argc); i += 4) {
+        var submission = driver_clock();
         for (var j: usize = 0; j < 2; j++) {
             var doc = &session.documents[j];
             doc.visits = 0;
@@ -251,7 +311,12 @@ export fn main(argc: i32, argv: u8**): i32 {
         session.parsed = 0;
         session.emits = 0;
         var start = driver_clock();
+        session.serving = true;
+        session.scans = 0;
         var status = native_driver(8, &args[0]);
+        session.serving = false;
+        if session.documents[0].validator != null { assert(session.scans == 1, "Missing execution session preflight"); }
+        printf("submit_ns=%zu\n", convert(usize, start - submission), 0, 0, 0, 0, 0);
         printf("driver_ns=%zu frontend=%zu syntax_results=%zu backend_emit=%zu\n",
             convert(usize, driver_clock() - start), session.frontend, session.parsed, session.emits, 0, 0);
         for (var j: usize = 0; j < 2; j++) {

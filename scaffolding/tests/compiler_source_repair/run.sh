@@ -7,6 +7,7 @@ out=$(realpath "${3:?empty output directory}")
 t=$(cd "$(dirname "$0")" && pwd)
 llvm=${TOWER_LLVM_ROOT:-/usr/lib/llvm-19}
 sysroot=${TOWER_SYSROOT:-/}
+export IMPORT_SCAN="$t/import_scan.tower" SOURCE_SCAN="$t/source_scan.tower" SOURCE_RESOURCES="$b/share/tower"
 cd "$out"
 mkdir inputs project
 cp "$t/entry.tower" "$t/producer.tower" inputs

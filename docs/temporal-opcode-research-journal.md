@@ -206660,3 +206660,87 @@ Branch replacement, changed read extents and changed load/store destinations
 remain explicit failures on this slice. The version-2 endpoint is available
 to service and Playground consumers; the UI still selects its existing
 checkpoint endpoint.
+
+### Checked Graph source preflights in the native compiler
+
+Assignment dc153592 on host 12 first published the decoder controls at
+55983100. That revision contains the shared Graph request from 91f0fe1c.
+The experimental native link now replaces two decisions on the ordinary
+CLI path. The root preflight returns the first NUL offset. The module
+resolver's disk reader returns UTF-8 validity for the observed import.
+The checked programs call the same Tower functions as the native driver.
+Each owns a checked program and an ExecutionSession across saves. Only
+the active disk reader's thread can redirect the import validation.
+The driver then parses declarations, constructs syntax nodes, checks and
+lowers real bodies on its worker pool, emits Foundation or calls LLVM, and
+the linked guest is executed by the oracle matrix. The decoder records
+describe a different boundary from the preflight occurrences.
+
+On the first integration, the 217-byte root recorded 16007 rows and the
+50-byte import recorded 4463. Changing 3 to 8 at root byte 108 dispatched
+8131, 8132, 8135 and 8137. They loaded, stored, reloaded and compared the
+changed byte. The comparison stayed false. The import dispatched zero.
+Changing 2 to 4 at import byte 45 dispatched twelve instructions. The NUL
+and ASCII comparisons converged at 4024 and 4037. No subsequent loop
+iteration dispatched. Recorder inspection counts were 8354 and 4087 on
+the respective edits. Identical saves inspected 217 and 50 input lanes
+and dispatched zero in both scans. The 28/9-byte broad edit dispatched
+112/108. The separate checkpoint control ran 3551 root or 1028 import
+interpreter tasks on the respective sparse edits. Every accepted opcode
+run had zero checkpoints.
+
+Allocated Graph vector capacity was 3160128 root and 1061440 import bytes,
+approximately 197 and 238 bytes per recorded row. This counts occurrence,
+edge, input, active-byte and call vectors. It excludes execution machines,
+input and output buffers, temporary repair vectors and allocator overhead.
+The two histories kept the same capacity over edit/undo. The owner releases
+the accepted histories on close. A trial that dereferenced the optional
+history budget to estimate retained memory failed on the initial record.
+The final observer measures vector capacities directly.
+
+All 32 fresh comparisons on the two-body/import fixture agreed at one and
+four workers, including diagnostics on invalid syntax, Foundation, native
+objects and the fourteen guest runs. The later independent body was still
+checked and lowered on every valid edit. Object output still invoked one
+whole LLVM emission. No AST or semantic opcode reuse is established.
+The focused CTest also replaces one byte by NUL in each validator.
+Graph refuses the changed path, cancellation keeps its accepted owner,
+and a retry of the original bytes dispatches zero. The next integration
+needs branch creation and retirement and allocation/lifetime-aware writes
+for a mutable parser world. Then semantic workers and their aliased producer
+reads can own occurrence histories. The foreign emitter remains a whole
+invocation until it supplies its own finer dependency evidence.
+
+On the Ryzen 5 5600X, three interleaved samples per arm used CPU 2 or CPUs
+2–5, one process at a time under both host timing locks. Each warm process
+compiled sixteen saves including invalid/repair, wide whitespace edits
+and three edit/undo cycles. Peak RSS includes both validator programs.
+Cold measures one fresh native object compilation. The columns give median
+wall seconds, summed user/system CPU seconds and peak KiB, respectively.
+
+| Workers | Cold | Direct | Opcode | Checkpoint |
+| --- | --- | --- | --- | --- |
+| 1 | 0.19 / 0.18 / 90264 | 2.67 / 2.66 / 92348 | 3.03 / 3.02 / 125820 | 3.00 / 2.98 / 124984 |
+| 4 | 0.21 / 0.22 / 99164 | 2.99 / 3.19 / 105548 | 3.35 / 3.54 / 139240 | 3.29 / 3.47 / 140768 |
+
+Inside the one-worker opcode driver, median first/no-op/body/alias/broad
+times were 174.9/166.8/165.6/165.5/166.4 ms. Driver start excludes
+validator world setup. All process totals include setup. Fewer sparse
+dispatches did not improve end-to-end time. The ASan and LLVM static
+bounds passes completed the full one/four-worker matrix on the changed
+observer units. Link maps identify host.a(runtime-allocate.o) and
+host.a(tower_work_host.o). Stock parser and worker objects remain outside
+that instrumentation. TSan failed in runtime startup on a denied
+personality(ADDR_NO_RANDOMIZE) call. Source-level UBSan coverage is open.
+
+Integration with the integer-policy bootstrap b67e5461 and allocation
+receipts bd65c3f3 repeated the 32 clean comparisons at 83438234 plus
+the compiler controls. NUL and ASCII convergence and the control-path
+refusal survived. Root rows increased to 16222 and import rows to 4510.
+The root edit dispatched 8242, 8243, 8246 and 8248, inspecting 8465.
+The import comparisons converged at 4072 and 4085, inspecting 4135.
+The native client now includes each dispatched row's control, previous
+effect, allocation and address, and reports the shared engine's guest reuse,
+interpreter tasks, recorder dispatches, changed memory and live allocation
+index capacity. The shared engine tracks sparse lifetime edits on a fixed
+path. The NUL rejection directly exercises the remaining structural limit.

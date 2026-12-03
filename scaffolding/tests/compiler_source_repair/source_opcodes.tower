@@ -1,0 +1,110 @@
+import tower;
+import ..host.driver_request;
+import ..host.driver_support;
+import ..compiler.frontend_revision_types;
+import ..compiler.execution_session;
+import ..compiler.execution_graph_temporal;
+import ..compiler.temporal_opcode_types;
+import ..compiler.temporal_opcodes;
+import ..library.temporal_source_diff;
+import ..library.testing;
+
+extern fn getenv(key: u8*): u8*;
+extern fn puts(text: u8*): i32;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize, f: usize): i32;
+
+struct SourceOpcodeOwner {
+    options: DriverOptions;
+    request: DriverRequest;
+    session: ExecutionSession;
+    input: u64;
+    detail: bool;
+    baseline: bool;
+}
+
+export fn source_opcode_open(resource_root: u8*, program: u8*, baseline: bool): void* {
+    var owner = alloc(SourceOpcodeOwner, 1);
+    assert(owner != null);
+    *owner = default;
+    owner.detail = getenv("TRACE_READS") != null;
+    owner.baseline = baseline;
+    owner.options.source = program;
+    owner.options.jobs = 1;
+    owner.options.bedrock = "";
+    owner.options.foundation = "";
+    var req = &owner.request;
+    assert(driver_request_open(req, &owner.options, resource_root) && driver_request_prepare(req));
+    assert(driver_install_grammar(req, false, SyntaxFoundationBaseline));
+    var text = &req.text[DriverSourceText];
+    var s = &owner.session;
+    if !execution_session_compile(s, text.data, text.length, convert(u32, sizeof(usize)), req.modules) {
+        puts(s.error.data ?? "Cannot check source validator"); trap("Invalid validator", 0);
+    }
+    var selected: TemporalOpcodeRequest = default;
+    if owner.baseline {
+        assert(execution_session_graph_enable(s, 1));
+    } else {
+        assert(temporal_opcode_request(&s.program, s.program.root, 1, &selected) && execution_session_opcode_enable(s, selected));
+    }
+    return bits(void*, owner);
+}
+
+export fn source_opcode_close(opaque: void*): void {
+    var owner = bits(SourceOpcodeOwner*, opaque);
+    execution_session_close(&owner.session);
+    driver_request_close(&owner.request);
+    free(owner);
+}
+
+export fn source_opcode_run(opaque: void*, data: u8*, length: usize): usize {
+    var owner = bits(SourceOpcodeOwner*, opaque);
+    var s = &owner.session;
+    owner.input++;
+    assert(execution_session_graph_begin(s, 1, owner.input, init(SourceSnapshot){data: data, size: length}));
+    while !s.machine.done && !s.machine.failed { execution_session_graph_step(s, 1024); }
+    if s.machine.failed { puts(s.error.data ?? "Source scan failed"); trap("Source scan rejected", 0); }
+    var candidate = s.graph_temporal.candidate;
+    if owner.detail { printf("source_check_entry=%s\n", bits(usize, owner.options.source), 0, 0, 0, 0, 0); }
+    var prior = s.graph_temporal.accepted;
+    var converged: usize = 0;
+    if prior != null && !owner.baseline {
+        foreach (var id in &candidate.repair.dispatched) {
+            var row = &prior.history.rows.data[id - 1];
+            if row.value == candidate.repair.values.data[id - 1] { converged++; }
+            if !owner.detail { continue; }
+            printf("dispatch id=%zu kind=%zu invocation=%zu before=%zu after=%zu first_user_edge=%zu\n",
+                id, convert(usize, row.kind), row.invocation, convert(usize, row.value),
+                convert(usize, candidate.repair.values.data[id - 1]), row.users);
+            printf("context id=%zu control=%zu previous_effect=%zu allocation=%zu address=%zu\n",
+                id, row.control, row.previous_effect, row.allocation, row.address, 0);
+            for (var i: usize = 0; i < row.count; i++) {
+                var operand = &prior.history.edges.data[row.first + i].operand;
+                printf("operand id=%zu producer=%zu lane=%zu\n", id, operand.producer, convert(usize, operand.lane), 0, 0, 0);
+            }
+        }
+    }
+    assert(candidate.input.cursor == length && graph_accept(s.graph_temporal));
+    var run = s.graph_temporal.accepted;
+    assert(run.output.length == sizeof(usize));
+    if owner.baseline {
+        printf("checkpoint revision=%zu executed=%zu reused=%zu checkpoints=%zu bytes=%zu\n",
+            convert(usize, owner.input), run.locations.length - run.reused, run.reused,
+            run.checkpoints.length, run.checkpoint_bytes, 0);
+    } else { assert(run.checkpoints.length == 0); }
+    var result: usize;
+    copy(&result, run.output.data, sizeof(usize));
+    if !owner.baseline {
+        printf("source_check revision=%zu rows=%zu dispatched=%zu input_changes=%zu inspected=%zu value=%zu\n",
+            convert(usize, owner.input), run.history.rows.length, run.repair.dispatched.length, run.repair.changed_bytes,
+            run.repair.inspected, result);
+        var h = &run.history;
+        var storage = h.rows.capacity * sizeof(TemporalOccurrence) + h.edges.capacity * sizeof(TemporalUse)
+            + h.memory.capacity * sizeof(TemporalByteVersion) + h.live.capacity * sizeof(TemporalAllocation)
+            + (h.input.capacity + h.calls.capacity) * sizeof(usize);
+        printf("graph_index_bytes=%zu converged=%zu consumer_edges_checked=%zu\n",
+            storage, converged, run.repair.edges_checked, 0, 0, 0);
+        printf("guest_rows=%zu guest_reused=%zu interpreter_tasks=%zu recorder_dispatches=%zu memory_bytes_changed=%zu\n",
+            h.guest_rows, run.reused, run.repair.tasks, run.repair.recorder_dispatches, run.repair.memory_bytes_changed, 0);
+    }
+    return result;
+}

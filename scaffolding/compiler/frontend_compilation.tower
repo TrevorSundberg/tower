@@ -1,4 +1,5 @@
 import tower;
+import frontend_source_bytes;
 import semantic_program_types;
 import semantic_context;
 import grammar_observer;
@@ -35,11 +36,8 @@ export fn frontend_source_length(source: u8*): usize {
     }
 }
 
-// The caller supplies a readable span. Returning length means every byte is
-// source text; the terminator, if present, belongs outside that span.
 export fn frontend_source_nul(source: u8*, length: usize): usize {
-    for(var i: usize = 0; i < length; i++) { if source[i] == 0 { return i; } }
-    return length;
+    return source_first_nul(source, length);
 }
 
 fn frontend_compile_error(program: SemanticProgram*, message: u8*): void {

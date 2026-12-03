@@ -1,0 +1,11 @@
+import tower;
+import library.platform;
+import ..compiler.frontend_source_bytes;
+
+// One checked top-level request calls the same source preflight as the CLI.
+var bytes: u8[1024];
+var length = platform_read(0, &bytes[0], sizeof(decltype(bytes)));
+var extra: u8;
+if length < 0 || platform_read(0, &extra, sizeof(u8)) != 0 { trap("Source scan input exceeds the control buffer", 0); }
+var position = source_first_nul(&bytes[0], convert(usize, length));
+platform_write(1, bits(u8*, &position), sizeof(usize));

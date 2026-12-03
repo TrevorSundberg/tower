@@ -1,0 +1,8 @@
+import tower;
+
+// The caller supplies a readable span. Returning length means every byte is
+// source text; the terminator, if present, belongs outside that span.
+fn source_first_nul(source: u8*, length: usize): usize {
+    for (var i: usize = 0; i < length; i++) { if source[i] == 0 { return i; } }
+    return length;
+}

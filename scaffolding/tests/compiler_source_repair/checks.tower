@@ -22,6 +22,8 @@ export fn main(argc: i32, argv: u8**): i32 {
     defer bytes_dispose(&trace);
     if !driver_read_file(argv[2], &trace) || !bytes_push(&trace, 0) { return 1; }
     var at = trace.data;
+    var scans: usize = 0;
+    var nonpropagating: usize = 0;
     var revision: usize = 0;
     var file: usize = 0;
     var body: usize = 0;
@@ -34,6 +36,19 @@ export fn main(argc: i32, argv: u8**): i32 {
         *next = 0;
         if strstr(at, "kernel=body name=independent ") == at { body++; }
         if strstr(at, "kernel=lower name=independent ") == at { lower++; }
+        if strstr(at, "graph_index_bytes=") == at { nonpropagating += field(at, "converged="); }
+        if strstr(at, "source_check revision=") == at {
+            if revision >= sizeof(decltype(entry_dispatches)) / sizeof(usize) || scans > 1 { return 1; }
+            var changed = scans == 0 ? entry_dispatches[revision] : import_dispatches[revision];
+            // On these ASCII replacements the sentinel comparison reconverges.
+            // Import validation also checks the high bit before advancing.
+            var opcode_count = changed * (scans == 0 ? 4 : 12);
+            if field(at, "rows=") == 0 || field(at, "revision=") != revision + 1
+                || field(at, "input_changes=") != changed || field(at, "dispatched=") != opcode_count {
+                puts("Unexpected compiler source scan repair"); return 1;
+            }
+            scans++;
+        }
         if strstr(at, "revision=") == at {
             if revision >= sizeof(decltype(entry_dispatches)) / sizeof(usize) || field(at, "revision=") != revision
                 || field(at, "file=") != file || field(at, "status=") != (revision == 4 ? 1 : 0) { return 1; }
@@ -44,12 +59,16 @@ export fn main(argc: i32, argv: u8**): i32 {
             if entries != (revision == 0 ? records : wanted) { puts("Unexpected decoder dispatch count"); return 1; }
             file++;
             if file == 2 {
+                if scans != 2 || nonpropagating != entry_dispatches[revision] + 2 * import_dispatches[revision] {
+                    puts("Missing converged source scan comparisons"); return 1;
+                }
+                scans = 0; nonpropagating = 0;
                 if require_body && revision == 2 && (body != 0 || lower != 0) {
                     puts("Operand edit executed independent body or lowering work"); return 1;
                 }
                 // A missing dispatch hook cannot establish reuse. The ordinary
                 // compiler enters both kernels on valid edits at this milestone.
-                if (body != 0 && lower != 0) != (revision != 4) {
+                if (body != 0) != (revision != 4) || (lower != 0) != (revision != 4) {
                     puts("Missing expected body/lowering evidence"); return 1;
                 }
                 file = 0; revision++; body = 0; lower = 0;

@@ -21,7 +21,7 @@ export fn __wrap_work_kernel_execute(payload: void*): void {
         subject = bits(SemanticLowering*, kernel.payload).subject;
     }
     if subject == null || getenv("TRACE_BODIES") == null { __real_work_kernel_execute(payload); return; }
-    var name = sem_get(subject).name.data;
+    var name = sem_get(subject).name.data ?? "<entry>";
     var begin = driver_clock();
     __real_work_kernel_execute(payload);
     printf("kernel=%s name=%s thread=%zu start=%llu end=%llu\n", phase, name, pthread_self(), begin, driver_clock());

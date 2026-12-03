@@ -39,3 +39,36 @@ to check bodies and lower functions. Their trace records the entry and
 exit clock around the actual kernel. The backend count covers complete
 calls to backend_emit. Syntax counts cover nonempty declarations returned
 across the wrapped syntax_next boundary.
+
+Two checked Graph entries also supply results directly to the compiler. The
+root CLI preflight calls the shared first-NUL scan. The resolver's disk reader
+calls the ordinary UTF-8 validator on the selected import. Each request owns
+its checked program, execution session and accepted opcode history. The
+fixture passes a bulk stdin span and verifies EOF. Each checked entry handles
+up to 1024 bytes. The UTF-8 decoder frame and these two Graph histories have
+separate dispatch counters.
+
+The runner sets `SOURCE_SCAN`, `IMPORT_SCAN` and `SOURCE_RESOURCES` for the
+session. With `TRACE_READS=1`, each changed occurrence reports its ID, kind,
+invocation, old/new result and consumed producer/lane pairs. Read
+`first_user_edge` as an index into the consumer list. `graph_index_bytes`
+counts allocated capacity for occurrence, edge, byte-version, live allocation, input and call
+vectors. Recorder validation and scans are additional work. `direct` uses the
+native validators. The separately selected `checkpoint` argument runs the
+former Graph baseline for comparisons. The accepted `frame` path requires
+each Graph history to have zero checkpoints.
+
+The Linux Jenkins native lane also runs a focused test on the shared opcode
+interface. Use an existing native execution-test build to reproduce it.
+
+```bash
+cmake --build "$native" --target tower-compiler-source-scans
+ctest --test-dir "$native" -R '^tower-compiler-source-opcodes$' --no-tests=error --output-on-failure
+```
+
+It asserts convergence on each file, then inserts a NUL in place of the edited
+byte. The resulting branch flip currently fails with a control-path diagnostic.
+Cancelling must preserve the prior accepted history and permit a zero-dispatch
+retry. This test and the native client qualify a compiler experiment on Graph.
+The ordinary released editor, retained semantic and lowering workers, and
+foreign LLVM emission still need integration.

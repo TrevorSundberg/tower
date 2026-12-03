@@ -1,0 +1,65 @@
+import tower;
+import source_opcodes;
+import .execution_support;
+import ..host.driver_request;
+import ..host.driver_support;
+import ..compiler.execution_session;
+import ..library.bytes_interface;
+import ..library.temporal_source_diff;
+import ..library.testing;
+
+// The Jenkins control uses the same checked entries and runtime as the native
+// CLI interposition experiment. The artifact matrix uses the native client.
+extern fn strstr(text: u8*, part: u8*): u8*;
+
+fn check_scan(root: u8*, program: u8*, fixture: u8*, original: u8*, change: u8,
+    operand_offset: usize, reruns: usize, entry: bool): void {
+    var path: ByteBuffer = default;
+    var file: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    defer bytes_dispose(&file);
+    assert(driver_request_path(&path, "", root, fixture) && driver_read_file(path.data, &file));
+    path.length = 0;
+    assert(driver_request_path(&path, "", root, program));
+    var handle = source_opcode_open(root, path.data, false);
+    defer source_opcode_close(handle);
+    var result = entry ? file.length : 1;
+    var match_at = strstr(file.data, original);
+    assert(match_at != null);
+    var old = match_at[operand_offset];
+    var owner = bits(SourceOpcodeOwner*, handle);
+    for (var i: usize = 0; i < 4; i++) {
+        if i == 2 { match_at[operand_offset] = change; }
+        if i == 3 { match_at[operand_offset] = old; }
+        assert(source_opcode_run(handle, file.data, file.length) == result, "Source preflight result");
+        var run = owner.session.graph_temporal.accepted;
+        assert(run.history.rows.length != 0 && run.checkpoints.length == 0
+            && run.repair.dispatched.length == (i < 2 ? 0 : reruns), "Source opcode dispatch cutoff");
+    }
+    // Both validators exit early on a NUL. Keep the last accepted history
+    // live when the shared engine refuses this changed path.
+    var session = &owner.session;
+    var accepted = session.graph_temporal.accepted;
+    match_at[operand_offset] = 0;
+    owner.input++;
+    assert(execution_session_graph_begin(session, 1, owner.input,
+        init(SourceSnapshot){data: file.data, size: file.length}));
+    while !session.machine.done && !session.machine.failed { execution_session_graph_step(session, 1024); }
+    assert(session.machine.failed
+        && execution_text(&session.error, "Temporal repair requires a new control path"),
+        "Changed validation path must report its actual repair limit");
+    assert(execution_session_graph_cancel(session) && session.graph_temporal.accepted == accepted);
+    match_at[operand_offset] = old;
+    assert(source_opcode_run(handle, file.data, file.length) == result
+        && session.graph_temporal.accepted.repair.dispatched.length == 0, "Cancelled edit preserves reuse");
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 2 { return 2; }
+    var root = argv[1];
+    check_scan(root, "tests/compiler_source_repair/source_scan.tower", "tests/compiler_source_repair/entry.tower",
+        "+ 3;", *"8", 2, 4, true);
+    check_scan(root, "tests/compiler_source_repair/import_scan.tower", "tests/compiler_source_repair/producer.tower",
+        "2;", *"4", 0, 12, false);
+    return 0;
+}
