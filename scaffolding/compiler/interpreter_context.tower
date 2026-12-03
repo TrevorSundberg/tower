@@ -125,6 +125,10 @@ fn ix_foreign(m: IMExecution*, node: void*, args: u64*, count: usize): u64 {
 }
 
 fn ix_append(m: IMExecution*, text: u8*, count: usize): void {
+    if m.state.graph != null {
+        m.state.graph.output(m.state, text, count);
+        return;
+    }
     if m.context == null {
         im_append(m.state, text, count);
         return;

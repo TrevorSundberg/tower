@@ -11,6 +11,8 @@ import .library.work_budget_types;
 import .library.work_vector;
 import .library.work_vector_types;
 import .library.temporal_region;
+import execution_graph_temporal;
+import .library.temporal_source_diff;
 
 struct ExecutionFixtureAccess {
     selection: TestFileSelection*;
@@ -35,6 +37,7 @@ struct ExecutionSession {
     // Optional synchronous foreign-call service, borrowed with output_context.
     foreign_call: function(bool, ExecutionSession*, void*, u64*, usize, u64*);
     write_output: function(bool, void*, i32, u8*, usize);
+    graph_temporal: ExecutionGraphTemporal*;
 }
 
 extern fn compiler_node_world(node: void*): void*;
@@ -73,6 +76,7 @@ extern fn strlen(text: u8*): usize;
 extern fn bytes_assign_text(out: ByteBuffer*, text: u8*, length: usize): bool;
 
 fn execution_session_close(execution: ExecutionSession*): void {
+    execution_graph_temporal_close(execution.graph_temporal);
     if execution.fast != null {
         fast_interpreter_dispose(execution.fast);
     }
@@ -214,7 +218,7 @@ fn execution_session_start(execution: ExecutionSession*): bool {
 }
 
 fn execution_session_fast(execution: ExecutionSession*): bool {
-    if execution.machine.steps != 0 || !execution_session_start(execution) {
+    if execution.graph_temporal != null || execution.machine.steps != 0 || !execution_session_start(execution) {
         return false;
     }
     if execution.fast == null {
@@ -237,6 +241,7 @@ fn execution_session_trace_region(execution: ExecutionSession*, region: Temporal
 }
 
 fn execution_session_step(execution: ExecutionSession*, budget: usize): void {
+    if execution.graph_temporal != null { return; }
     if !execution_session_start(execution) {
         return;
     }
@@ -246,6 +251,72 @@ fn execution_session_step(execution: ExecutionSession*, budget: usize): void {
     else {
         interpreter_step(&execution.machine, budget);
     }
+}
+
+fn execution_session_graph_enable(execution: ExecutionSession*, revision: u32): bool {
+    var machine = &execution.machine;
+    if execution.graph_temporal != null || execution.fast != null || execution.program.test_mode
+        || machine.trace != null || machine.temporal != null || machine.selective != null
+        || machine.steps != 0 || !execution_session_start(execution) { return false; }
+    execution.graph_temporal = graph_open(machine, &execution.error, revision);
+    return execution.graph_temporal != null;
+}
+
+fn execution_session_graph_cancel(execution: ExecutionSession*): bool {
+    var graph = execution.graph_temporal;
+    if graph == null || graph.candidate == null { return false; }
+    graph_run_close(graph.candidate);
+    graph.candidate = null;
+    if graph.saved_live {
+        interpreter_storage_dispose(&execution.machine);
+        execution.machine = graph.saved;
+        graph.saved = default;
+        graph.saved_live = false;
+        execution.error.length = 0;
+    }
+    return true;
+}
+
+fn execution_session_graph_begin(execution: ExecutionSession*, revision: u32,
+    identity: u64, image: SourceSnapshot): bool {
+    var graph = execution.graph_temporal;
+    if graph == null || graph.revision != revision || graph.candidate != null { return false; }
+    var machine = &execution.machine;
+    var budget = machine.budget;
+    if !graph_prepare(graph, identity, image) {
+        execution_session_graph_cancel(execution);
+        return false;
+    }
+    var run = graph.candidate;
+    var prior = graph.accepted;
+    if prior != null && run.reused_reads == prior.checkpoints.length { return true; }
+    if prior != null {
+        graph.saved = *machine;
+        graph.saved_live = true;
+    } else {
+        interpreter_storage_dispose(machine);
+    }
+    *machine = default;
+    machine.budget = budget;
+    execution.error.length = 0;
+    if prior == null {
+        machine.stack = InterpreterRootBase;
+        machine.heap = InterpreterStackBytes;
+        execution.started = false;
+        execution_session_start(execution);
+    } else {
+        if !graph_checkpoint_restore(machine, &prior.checkpoints.data[run.reused_reads]) {
+            graph_stop(graph, "Cannot restore temporal Graph stdin checkpoint", 0);
+        }
+    }
+    machine.graph = &graph.observer;
+    return true;
+}
+
+fn execution_session_graph_step(execution: ExecutionSession*, budget: usize): void {
+    var graph = execution.graph_temporal;
+    if graph == null || graph.candidate == null { return; }
+    interpreter_step(&execution.machine, budget);
 }
 
 fn execution_session_append(execution: ExecutionSession*, text: u8*, count: usize): void {

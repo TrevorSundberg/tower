@@ -62,6 +62,45 @@ export fn interpreter_storage_dispose(m: IMState*): void {
     m.budget = null;
 }
 
+// Copy a continuation without its guest bytes. The caller supplies those
+// separately on restore. All node keys borrow the same checked program.
+export fn im_copy_continuation(out: IMState*, input: IMState*): bool {
+    *out = *input;
+    out.memory = default;
+    out.allocations = default;
+    out.free_blocks = default;
+    out.strings = default;
+    out.sequenced = default;
+    out.frames = default;
+    out.node_cache = default;
+    out.function_values = default;
+    out.type_values.values = default;
+    var budget = input.budget;
+    if !work_vector_reserve(&out.frames, budget, input.frames.length) { return false; }
+    if out.frames.capacity != 0 { fill(out.frames.data, 0, out.frames.capacity * sizeof(IMFrame)); }
+    out.frames.length = input.frames.length;
+    for (var i: usize = 0; i < input.frames.length; i++) {
+        var frame = &out.frames.data[i];
+        var original = &input.frames.data[i];
+        *frame = *original;
+        frame.tasks = default;
+        frame.values = default;
+        frame.addresses = default;
+        if !im_copy_vector(&frame.tasks, &original.tasks, original.tasks.length, budget)
+            || !im_copy_vector(&frame.values, &original.values, original.values.length, budget)
+            || !im_copy_vector(&frame.addresses, &original.addresses, original.addresses.length, budget) {
+            return false;
+        }
+    }
+    return im_node_cache_init(out)
+        && im_copy_vector(&out.allocations, &input.allocations, input.allocations.length, budget)
+        && im_copy_vector(&out.free_blocks, &input.free_blocks, input.free_blocks.length, budget)
+        && im_copy_vector(&out.strings, &input.strings, input.strings.length, budget)
+        && im_copy_vector(&out.sequenced, &input.sequenced, input.sequenced.length, budget)
+        && im_copy_vector(&out.function_values, &input.function_values, input.function_values.length, budget)
+        && im_copy_vector(&out.type_values.values, &input.type_values.values, input.type_values.values.length, budget);
+}
+
 fn im_storage_result(m: IMState*, result: WorkBudgetError): bool {
     if result == WorkBudgetError.None { return true; }
     if m.storage_error == WorkBudgetError.None { m.storage_error = result; }

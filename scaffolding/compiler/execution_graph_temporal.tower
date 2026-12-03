@@ -1,0 +1,315 @@
+import tower;
+import foundation_types;
+import foundation_tags;
+import interpreter_types;
+import interpreter_text;
+import .library.temporal_stdin;
+import .library.temporal_source_diff;
+import .library.work_vector;
+import .library.work_vector_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn memcmp(a: u8*, b: u8*, length: usize): i32;
+extern fn strlen(text: u8*): usize;
+extern fn interpreter_storage_dispose(machine: IMState*): void;
+extern fn im_copy_continuation(out: IMState*, input: IMState*): bool;
+extern fn im_memory_resize(machine: IMState*, count: usize): bool;
+extern fn im_task_push(machine: IMState*, node: void*, loop_resume: bool, phase: usize, offset: usize): bool;
+
+var GraphPageBytes: usize = 4096;
+var GraphCheckpointBytes: usize = 67108864;
+var GraphReadLimit: usize = 4096;
+var GraphStepLimit: usize = 1000000;
+var GraphInputLimit: usize = 65536;
+
+struct GraphPage { address: usize; offset: usize; length: usize; }
+struct GraphCheckpoint {
+    state: IMState;
+    memory_length: usize;
+    pages: work_vector(GraphPage);
+    bytes: work_vector(u8);
+    writes: usize;
+}
+struct GraphWrite { stream: u32; offset: usize; length: usize; node: void*; }
+struct GraphWriteChange { ordinal: usize; before: bool; after: bool; previous: GraphWrite; }
+struct GraphTemporalRun {
+    input: TemporalStdin;
+    checkpoints: work_vector(GraphCheckpoint);
+    checkpoint_bytes: usize;
+    locations: work_vector(void*);
+    output: work_vector(u8);
+    writes: work_vector(GraphWrite);
+    changes: work_vector(GraphWriteChange);
+    reused: usize;
+    reused_reads: usize;
+    rewind_cursor: usize;
+    had_prior: bool;
+    result: u64;
+    result_changed: bool;
+    truncated: bool;
+}
+struct ExecutionGraphTemporal {
+    accepted: GraphTemporalRun*;
+    candidate: GraphTemporalRun*;
+    observer: IMGraphObserver;
+    machine: IMState*;
+    error: work_vector(u8)*;
+    revision: u32;
+    last_input: u64;
+    saved: IMState;
+    saved_live: bool;
+}
+
+fn graph_checkpoint_close(checkpoint: GraphCheckpoint*): void {
+    interpreter_storage_dispose(&checkpoint.state);
+    work_vector_dispose(&checkpoint.pages);
+    work_vector_dispose(&checkpoint.bytes);
+}
+
+fn graph_run_close(run: GraphTemporalRun*): void {
+    if run == null { return; }
+    if run.input.file.history != null { temporal_stdin_close(&run.input); }
+    for (var i: usize = 0; i < run.checkpoints.length; i++) {
+        graph_checkpoint_close(&run.checkpoints.data[i]);
+    }
+    work_vector_dispose(&run.checkpoints);
+    work_vector_dispose(&run.locations);
+    work_vector_dispose(&run.output);
+    work_vector_dispose(&run.writes);
+    work_vector_dispose(&run.changes);
+    free(run);
+}
+
+fn execution_graph_temporal_close(graph: ExecutionGraphTemporal*): void {
+    if graph == null { return; }
+    graph.machine.graph = null;
+    if graph.saved_live { interpreter_storage_dispose(&graph.saved); }
+    graph_run_close(graph.candidate);
+    graph_run_close(graph.accepted);
+    free(graph);
+}
+
+fn graph_checkpoint_save(run: GraphTemporalRun*, machine: IMState*, task: IMTask*): bool {
+    var count = run.checkpoints.length;
+    var budget = machine.budget;
+    if count >= GraphReadLimit || !work_vector_reserve(&run.checkpoints, budget, count + 1) { return false; }
+    var checkpoint = &run.checkpoints.data[count];
+    *checkpoint = default;
+    run.checkpoints.length++;
+    if !im_copy_continuation(&checkpoint.state, machine)
+        || !im_task_push(&checkpoint.state, task.node, task.loop_resume != 0, task.phase, task.offset) { return false; }
+    // The finish task has consumed no effect yet. Requeue it and exclude it
+    // from the retained step count. Its arguments are already in the caches.
+    checkpoint.state.steps--;
+    checkpoint.writes = run.writes.length;
+    checkpoint.memory_length = machine.memory.length;
+    var zero: u8[GraphPageBytes];
+    fill(&zero[0], 0, GraphPageBytes);
+    for (var address: usize = 0; address < machine.memory.length;) {
+        var length = machine.memory.length - address;
+        if length > GraphPageBytes { length = GraphPageBytes; }
+        var data = machine.memory.data + address;
+        if memcmp(data, &zero[0], length) != 0 {
+            var bytes = &checkpoint.bytes;
+            var end = bytes.length + length;
+            if length > GraphCheckpointBytes - run.checkpoint_bytes
+                || !work_vector_reserve(bytes, budget, end)
+                || !work_vector_push(&checkpoint.pages, budget, init(GraphPage) {
+                    address: address, offset: bytes.length, length: length }) { return false; }
+            copy(bytes.data + bytes.length, data, length);
+            bytes.length = end;
+            run.checkpoint_bytes += length;
+        }
+        address += length;
+    }
+    return true;
+}
+
+fn graph_checkpoint_restore(machine: IMState*, checkpoint: GraphCheckpoint*): bool {
+    if !im_copy_continuation(machine, &checkpoint.state)
+        || !im_memory_resize(machine, checkpoint.memory_length) { return false; }
+    for (var i: usize = 0; i < checkpoint.pages.length; i++) {
+        var page = &checkpoint.pages.data[i];
+        copy(machine.memory.data + page.address, checkpoint.bytes.data + page.offset, page.length);
+    }
+    return true;
+}
+
+fn graph_stop(graph: ExecutionGraphTemporal*, message: u8*, offset: usize): void {
+    im_text_fail(graph.machine, graph.error, message, strlen(message), offset);
+}
+
+fn graph_step_location(machine: IMState*, node: void*): void {
+    var graph = bits(ExecutionGraphTemporal*, machine.graph.owner);
+    var locations = &graph.candidate.locations;
+    if locations.length >= GraphStepLimit || !work_vector_push(locations, machine.budget, node) {
+        graph_stop(graph, "Temporal Graph instruction receipt limit exceeded", 0);
+    }
+}
+
+fn graph_write(graph: ExecutionGraphTemporal*, stream: u32, data: u8*, length: usize, node: void*): void {
+    var machine = graph.machine;
+    var run = graph.candidate;
+    if length > InterpreterOutputLimit - machine.output_bytes {
+        machine.output_truncated = true;
+        graph_stop(graph, "Temporal Graph output limit exceeded", 0);
+        return;
+    }
+    if !work_vector_push(&run.writes, machine.budget, init(GraphWrite) {
+        stream: stream, offset: run.output.length, length: length, node: node }) {
+        graph_stop(graph, "Cannot retain temporal Graph output effect", 0);
+        return;
+    }
+    im_text_append(machine, &run.output, graph.error, data, length);
+}
+
+fn graph_print(machine: IMState*, data: u8*, length: usize): void {
+    var graph = bits(ExecutionGraphTemporal*, machine.graph.owner);
+    var locations = &graph.candidate.locations;
+    graph_write(graph, 1, data, length, locations.data[locations.length - 1]);
+}
+
+fn graph_platform_type(type: FoundationType*, scalar: u32, pointers: u32): bool {
+    return type.scalar == scalar && type.pointers == pointers && type.denied_arithmetic == 0;
+}
+
+fn graph_platform_signature(function: FoundationNode*, count: usize): bool {
+    return count == 3 && function.parameters.length == 3
+        && graph_platform_type(&function.type, SI64, 0)
+        && graph_platform_type(&sem_get(function.parameters.data[0]).type, SU32, 0)
+        && graph_platform_type(&sem_get(function.parameters.data[1]).type, SU8, 1)
+        && graph_platform_type(&sem_get(function.parameters.data[2]).type, SUSize, 0);
+}
+
+fn graph_foreign(machine: IMState*, binding: void*, task: IMTask*, args: u64*, count: usize): u64 {
+    var graph = bits(ExecutionGraphTemporal*, machine.graph.owner);
+    var function = sem_get(binding);
+    var read = function.name.length == 13 && memcmp(function.name.data, "platform_read", 13) == 0;
+    var write = function.name.length == 14 && memcmp(function.name.data, "platform_write", 14) == 0;
+    if task == null || (!read && !write) || !graph_platform_signature(function, count) {
+        graph_stop(graph, "Temporal Graph supports only platform_read and platform_write external effects",
+            task == null ? function.start : task.offset);
+        return 0;
+    }
+    var stream = convert(u32, args[0]);
+    if (read && stream != 0) || (write && stream != 1 && stream != 2) { return ~convert(u64, 0); }
+    var size = convert(u64, machine.memory.length);
+    if args[1] > size || args[2] > size - args[1] {
+        graph_stop(graph, "Temporal Graph platform buffer is outside execution memory", task.offset);
+        return 0;
+    }
+    var address = machine.memory.data + convert(usize, args[1]);
+    var length = convert(usize, args[2]);
+    if write {
+        graph_write(graph, stream, address, length, task.node);
+        return args[2];
+    }
+    var run = graph.candidate;
+    if !graph_checkpoint_save(run, machine, task) {
+        graph_stop(graph, "Cannot retain temporal Graph stdin checkpoint within its storage limits", task.offset);
+        return 0;
+    }
+    var read_count = temporal_stdin_read(&run.input, stream, address, length);
+    if read_count < 0 { graph_stop(graph, "Cannot record temporal Graph stdin read", task.offset); }
+    return bits(u64, read_count);
+}
+
+fn graph_open(machine: IMState*, error: work_vector(u8)*, revision: u32): ExecutionGraphTemporal* {
+    var graph = alloc(ExecutionGraphTemporal, 1);
+    if graph == null { return null; }
+    *graph = default;
+    graph.machine = machine;
+    graph.error = error;
+    graph.revision = revision;
+    graph.observer = { owner: bits(void*, graph), step: graph_step_location, foreign: graph_foreign, output: graph_print };
+    return graph;
+}
+
+// A candidate owns its input image and suffix. Retained checkpoint slots are
+// empty until acceptance, so cancellation cannot mutate accepted ownership.
+fn graph_prepare(graph: ExecutionGraphTemporal*, identity: u64, image: SourceSnapshot): bool {
+    if graph.candidate != null || identity <= graph.last_input || image.size > GraphInputLimit { return false; }
+    var run = alloc(GraphTemporalRun, 1);
+    if run == null { return false; }
+    *run = default;
+    graph.candidate = run;
+    if !temporal_stdin_open(&run.input, identity, image) { return false; }
+    graph.last_input = identity;
+    var prior = graph.accepted;
+    if prior == null { return true; }
+    run.had_prior = true;
+    var index: usize = 0;
+    while index < prior.input.reads.length {
+        var read = prior.input.reads.data[index];
+        var available = read.cursor < image.size ? image.size - read.cursor : 0;
+        var count = available < read.requested ? available : read.requested;
+        if count != read.count || (count != 0 && memcmp(temporal_stdin_bytes(&prior.input, read),
+            image.data + read.cursor, count) != 0) { break; }
+        if !temporal_stdin_observe(&run.input, read.requested) { return false; }
+        index++;
+    }
+    run.reused_reads = index;
+    var writes = prior.writes.length;
+    run.reused = prior.locations.length;
+    var output_bytes = prior.output.length;
+    if index < prior.checkpoints.length {
+        var checkpoint = &prior.checkpoints.data[index];
+        run.rewind_cursor = prior.input.reads.data[index].cursor;
+        writes = checkpoint.writes;
+        run.reused = convert(usize, checkpoint.state.steps);
+        output_bytes = checkpoint.state.output_bytes;
+    }
+    var budget = graph.machine.budget;
+    if !im_copy_vector(&run.locations, &prior.locations, run.reused, budget)
+        || !im_copy_vector(&run.output, &prior.output, output_bytes, budget)
+        || !im_copy_vector(&run.writes, &prior.writes, writes, budget)
+        || !work_vector_reserve(&run.checkpoints, budget, index) { return false; }
+    if index != 0 { fill(run.checkpoints.data, 0, index * sizeof(GraphCheckpoint)); }
+    run.checkpoints.length = index;
+    for (var i: usize = 0; i < index; i++) {
+        run.checkpoint_bytes += prior.checkpoints.data[i].bytes.length;
+    }
+    return true;
+}
+
+fn graph_accept(graph: ExecutionGraphTemporal*): bool {
+    var run = graph.candidate;
+    var prior = graph.accepted;
+    var machine = graph.machine;
+    if run == null || !machine.done || machine.failed { return false; }
+    run.result = machine.entry_result;
+    run.truncated = machine.output_truncated;
+    run.result_changed = prior == null || prior.result != run.result;
+    var old_count: usize = 0;
+    if prior != null { old_count = prior.writes.length; }
+    var count = old_count > run.writes.length ? old_count : run.writes.length;
+    for (var i: usize = 0; i < count; i++) {
+        var before = i < old_count;
+        var after = i < run.writes.length;
+        if before && after {
+            var a = &prior.writes.data[i];
+            var b = &run.writes.data[i];
+            if a.stream == b.stream && a.length == b.length
+                && (a.length == 0 || memcmp(prior.output.data + a.offset, run.output.data + b.offset, a.length) == 0) { continue; }
+        }
+        var change = init(GraphWriteChange) { ordinal: i, before: before, after: after, ..default };
+        if before { change.previous = prior.writes.data[i]; }
+        if !work_vector_push(&run.changes, machine.budget, change) {
+            graph_stop(graph, "Cannot retain temporal Graph write changes", 0);
+            return false;
+        }
+    }
+    for (var i: usize = 0; i < run.reused_reads; i++) {
+        run.checkpoints.data[i] = prior.checkpoints.data[i];
+        prior.checkpoints.data[i] = default;
+    }
+    graph.accepted = run;
+    graph.candidate = null;
+    if graph.saved_live {
+        interpreter_storage_dispose(&graph.saved);
+        graph.saved = default;
+        graph.saved_live = false;
+    }
+    graph_run_close(prior);
+    return true;
+}

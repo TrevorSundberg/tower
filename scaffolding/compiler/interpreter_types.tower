@@ -1,6 +1,7 @@
 import tower;
 import .library.vector;
 import .library.work_vector_types;
+import .library.work_vector;
 import .library.work_budget_types;
 import foundation_types;
 import interpreter_trace_types;
@@ -44,6 +45,14 @@ struct IMSelectiveMemory {
     access: function(bool, IMSelectiveMemory*, u64, usize, bool, u64*);
 }
 
+// Optional observer for a controller-owned Graph continuation.
+struct IMGraphObserver {
+    owner: void*;
+    step: function(void, IMState*, void*);
+    foreign: function(u64, IMState*, void*, IMTask*, u64*, usize);
+    output: function(void, IMState*, u8*, usize);
+}
+
 var InterpreterAlignment: usize = 16;
 fn im_align(n: usize): usize {
     return (n + InterpreterAlignment - 1) & ~(InterpreterAlignment - 1);
@@ -83,5 +92,14 @@ struct IMState {
     temporal: TemporalRegion*;
     selective: IMSelectiveMemory*;
     trace: IMTrace*;
+    graph: IMGraphObserver*;
     entry_result: u64;
+}
+
+fn im_copy_vector(T: type, out: work_vector(T)*, input: work_vector(T)*,
+    count: usize, budget: WorkBudget*): bool {
+    if !work_vector_reserve(out, budget, count) { return false; }
+    if count != 0 { copy(out.data, input.data, count * sizeof(T)); }
+    out.length = count;
+    return true;
 }

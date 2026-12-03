@@ -205394,3 +205394,73 @@ preserved the intended execution order and both entry paths passed.
 There is no old temporal stdin service for a before/after comparison.
 No Clang or Valgrind was installed in this WSL environment. Native executable
 sanitizers were not qualified.
+
+### Graph execution sessions over temporal stdin
+
+Windows assignment a9d077de-8136-43a8-b1a6-d3c72033898e started at
+`ad7b8bc4b47766becc5475a39641ce92051073b4`. The ordinary frontend owns
+the checked program for the lifetime of one execution handle. The Graph
+interpreter saves the pending call-completion task at each actual stream-0
+read, after evaluating its arguments and before returning bytes. A checkpoint
+keeps the live frames, cached values and addresses, guest memory, allocation
+maps and output position. To repair, compare returned bytes and counts at
+the accepted read ordinals, restore the first affected continuation, and
+execute the suffix. The new run records its reads against its own temporal
+file. The accepted run and its terminal guest state survive a rejected or
+cancelled candidate. Equal reads reuse the completed run with zero steps.
+Instruction counts refer to Graph task dispatch, including implicit returns.
+Per-instruction locations come from the checked nodes at those dispatches.
+This slice does not perform opcode cutoffs inside the invalidated suffix.
+
+The browser worker can use the following exports from `ide_execution.tower`.
+Each takes the ordinary Graph execution handle as its first argument.
+
+| Export suffix after `tw_exec_graph_temporal_` | Additional arguments and result |
+| --- | --- |
+| `enable` | `revision: u32 → bool`. Enable before stepping or choosing Fast or trace. |
+| `begin` | `revision: u32, input: u32, bytes: u8*, length: usize → bool`. The input ID increases within a handle. The bytes are copied synchronously. |
+| `step` | `budget: u32 → u32`. Returns 0 for no candidate, 1 for running, 2 for complete, 3 for runtime error. |
+| `error` | `→ u8*`. Borrow a NUL-terminated diagnostic from a failed candidate. |
+| `cancel`, `accept` | `→ bool`. Cancel drops the candidate. Accept publishes a successfully completed candidate. |
+| `receipt` | `→ u8*`. Borrow version-1 JSON for the accepted run, or `null` JSON. |
+| `output` | `→ u8*`. Borrow `outputBytes` raw bytes for the accepted run. |
+| `locations` | `first: u32, count: u32 → u8*`. Borrow JSON for up to 4096 source spans or null entries by instruction ordinal. |
+
+The receipt supplies source and input revisions, mode, rewind cursor and
+source location, reused and reexecuted instruction counts, read counts,
+ending cursor, result bits and change flag, output length, truncation flag
+and ordered `writes`. Each write contains stream, byte offset and length
+within the combined output buffer, and a source span. `changes` compares
+accepted writes by ordinal, with previous stream and byte range when
+present. A removal has `before: true, after: false`. Locations below
+`reused` were retained. Source spans use the ordinary absolute source map
+coordinates. Copy JSON before the next call that uses the shared IDE buffer,
+and copy the output borrow before publishing a new candidate or destroying
+the handle. Recompile into a new handle for a source revision change. Destroy
+retires the graph and any outstanding candidate. The controller supports
+stdin, stdout, stderr and Graph print effects. Other foreign calls stop with
+a diagnostic. The input image, checkpoint payload, read count and instruction
+receipt have explicit bounds. Checkpoint copies preserve nonzero pages and
+scan guest memory at each read. Counts measure avoided instructions and do
+not imply a wall-clock speedup.
+
+On Windows x64 with Ubuntu WSL2 kernel 6.6.87.2 and an Intel Core Ultra 9
+285K, the checked-in 236d0917 compiler built the native driver and test
+executable with LLVM 19. Both guest pointer widths produced the same counts.
+The unchanged owner fixture has Git blob
+`cfae2ec6a4ec3a1884bcdd90d31b72ae01f8532a`. Its fresh run dispatched 215
+instructions. Changing `cat` to `car` reused 141 and executed 74 with one
+changed write. Repeating `car` reused 215 and executed zero. Appending `!`
+rewound at the previous EOF, reused 204 and executed 61 with one added write.
+Shortening to `ca` reused 141 and executed 11 with two removals. Replacing
+the final digit of the nested stateful program reused 219 and executed 102,
+with one changed write and a short read followed by EOF. Changing its first
+read reused 21 and executed 300. A clean ordinary Graph run independently
+checked output, result bits, dispatch totals and terminal guest bytes.
+The native link first rejected duplicate interpreter storage exports from a
+direct module import. The session now binds the checkpoint copier through the
+existing interpreter unit. A stateful fixture initially expected reuse of
+two reads after changing the first read. The corrected fixture removes only
+the final short read. Local logs and the preserved pending Windows browser
+spec are in `build/graph-temporal-evidence`. Browser binding, reactor export
+packaging and matched Windows browser acceptance are separate assignments.

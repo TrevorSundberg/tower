@@ -2,6 +2,8 @@ import tower;
 import ide_types;
 import ide_format_cases;
 import .compiler.execution_session;
+import .compiler.execution_graph_temporal;
+import .library.temporal_source_diff;
 import .compiler.execution_fixtures;
 import ide_api;
 import ide_state;
@@ -74,6 +76,7 @@ fn ide_execution_compile(sources: FrontendSource*, count: usize, width: u32, fou
     session.machine.stack = 16;
     session.machine.heap = 4194304;
     interpreter_init(&session.machine);
+    session.started = true;
     return session;
 }
 
@@ -114,6 +117,7 @@ fn ide_execution_capacity(): bool {
 }
 
 fn ide_execution_fast(session: ExecutionSession*): bool {
+    if session.graph_temporal != null { return false; }
     if session.machine.failed || session.program.resource.error != WorkBudgetError.None { return false; }
     if session.machine.steps != 0 || session.machine.trace != null {
         return false;
@@ -324,7 +328,7 @@ export fn tw_exec_memory_size(handle: u32): usize {
 
 export fn tw_exec_allocate(handle: u32, size: u32): u32 {
     var session = ide_execution(handle);
-    if session == null {
+    if session == null || session.graph_temporal != null {
         return 0;
     }
     return convert(u32, interpreter_allocate(&session.machine, convert(usize, size)));
@@ -332,14 +336,14 @@ export fn tw_exec_allocate(handle: u32, size: u32): u32 {
 
 export fn tw_exec_deallocate(handle: u32, address: u32): void {
     var session = ide_execution(handle);
-    if session != null {
+    if session != null && session.graph_temporal == null {
         interpreter_deallocate(&session.machine, convert(u64, address));
     }
 }
 
 export fn tw_exec_fail(handle: u32, error: u8*, length: usize): void {
     var session = ide_execution(handle);
-    if session == null {
+    if session == null || session.graph_temporal != null {
         return;
     }
     im_text_fail(&session.machine, &session.error, error, length, 0);
@@ -352,7 +356,7 @@ export fn tw_exec_pending_output_size(handle: u32): usize {
 
 export fn tw_exec_output(handle: u32, data: u8*, length: usize): void {
     var session = ide_execution(handle);
-    if session == null {
+    if session == null || session.graph_temporal != null {
         return;
     }
     var left = 65536 -session.machine.output_bytes;
@@ -386,6 +390,9 @@ export fn tw_exec_step(handle: u32, budget: u32): u8* {
     if session == null {
         return "{\"status\":\"error\",\"error\":\"Invalid execution handle\"}";
     }
+    if session.graph_temporal != null {
+        return "{\"status\":\"error\",\"error\":\"Use the temporal Graph step API\"}";
+    }
     if session.program.resource.error != WorkBudgetError.None {
         session.machine.failed = true;
         session.machine.done = true;
@@ -408,7 +415,8 @@ export fn tw_exec_step(handle: u32, budget: u32): u8* {
 
 export fn tw_exec_trace_enable(handle: u32, revision: u32, limit: u32): bool {
     var session = ide_execution(handle);
-    if session == null || session.fast != null || session.machine.failed || session.machine.steps != 0 { return false; }
+    if session == null || session.graph_temporal != null || session.fast != null
+        || session.machine.failed || session.machine.steps != 0 { return false; }
     var t = &bits(IdeExecution*, session).trace;
     if !im_trace_open(t, session.machine.budget, revision, convert(usize, limit)) { return false; }
     if session.machine.done && session.machine.frame_count == 0 {
@@ -434,6 +442,129 @@ fn ide_trace_span(out: ByteBuffer*, node: void*): void {
     ide_field(out, "end", n.end);
     ide_string(out, "origin", origin != null && origin.generated ? "expansion" : sem_match(node) == null ? "lowered" : "source");
     ide_text(out, "}");
+}
+
+export fn tw_exec_graph_temporal_enable(handle: u32, revision: u32): bool {
+    var session = ide_execution(handle);
+    return session != null && execution_session_graph_enable(session, revision);
+}
+
+export fn tw_exec_graph_temporal_begin(handle: u32, revision: u32, input: u32, bytes: u8*, length: usize): bool {
+    var session = ide_execution(handle);
+    return session != null && execution_session_graph_begin(session, revision, convert(u64, input),
+        init(SourceSnapshot) { data: bytes, size: length });
+}
+
+export fn tw_exec_graph_temporal_step(handle: u32, budget: u32): u32 {
+    var session = ide_execution(handle);
+    if session == null || session.graph_temporal == null || session.graph_temporal.candidate == null { return 0; }
+    if budget > IdeExecutionStepLimit { budget = IdeExecutionStepLimit; }
+    execution_session_graph_step(session, convert(usize, budget));
+    if session.machine.failed { return 3; }
+    return session.machine.done ? 2 : 1;
+}
+
+export fn tw_exec_graph_temporal_error(handle: u32): u8* {
+    var session = ide_execution(handle);
+    if session == null || session.graph_temporal == null || session.graph_temporal.candidate == null
+        || !session.machine.failed { return ""; }
+    if session.error.length != 0 { return session.error.data; }
+    return "Temporal Graph execution failed without a diagnostic";
+}
+
+export fn tw_exec_graph_temporal_cancel(handle: u32): bool {
+    var session = ide_execution(handle);
+    return session != null && execution_session_graph_cancel(session);
+}
+
+export fn tw_exec_graph_temporal_accept(handle: u32): bool {
+    var session = ide_execution(handle);
+    return session != null && session.graph_temporal != null && graph_accept(session.graph_temporal);
+}
+
+fn ide_graph_accepted(handle: u32): GraphTemporalRun* {
+    var session = ide_execution(handle);
+    return session == null || session.graph_temporal == null ? null : session.graph_temporal.accepted;
+}
+
+// Borrowed binary output. Copy before accepting another candidate or destroying
+// the handle, and reacquire the Wasm memory view after any allocation.
+export fn tw_exec_graph_temporal_output(handle: u32): u8* {
+    var run = ide_graph_accepted(handle);
+    return run == null ? null : run.output.data;
+}
+
+export fn tw_exec_graph_temporal_receipt(handle: u32): u8* {
+    var run = ide_graph_accepted(handle);
+    if run == null { return "null"; }
+    var out = &ide_state().execution;
+    ide_assign(out, "{\"version\":1");
+    ide_field(out, "revision", convert(usize, ide_execution(handle).graph_temporal.revision));
+    ide_field(out, "input", convert(usize, run.input.file.identity));
+    ide_field(out, "reused", run.reused);
+    ide_field(out, "reexecuted", run.locations.length - run.reused);
+    ide_field(out, "reusedReads", run.reused_reads);
+    ide_field(out, "reads", run.input.reads.length);
+    ide_field(out, "cursor", run.input.cursor);
+    ide_field(out, "outputBytes", run.output.length);
+    var repaired = run.had_prior && run.reused < run.locations.length;
+    ide_string(out, "mode", !run.had_prior ? "fresh" : repaired ? "repair" : "noop");
+    ide_key(out, "rewindInputOffset");
+    if repaired { ide_number(out, run.rewind_cursor); } else { ide_text(out, "null"); }
+    ide_key(out, "rewindSource");
+    ide_trace_span(out, repaired ? run.locations.data[run.reused] : null);
+    ide_text(out, ",\"result\":\"");
+    ide_require(host_json_unsigned(out, run.result));
+    ide_text(out, run.result_changed ? "\",\"resultChanged\":true" : "\",\"resultChanged\":false");
+    ide_text(out, run.truncated ? ",\"truncated\":true" : ",\"truncated\":false");
+    ide_text(out, ",\"writes\":[");
+    for (var i: usize = 0; i < run.writes.length; i++) {
+        var write = &run.writes.data[i];
+        ide_comma(out, i);
+        ide_text(out, "{\"stream\":");
+        ide_number(out, convert(usize, write.stream));
+        ide_field(out, "offset", write.offset);
+        ide_field(out, "length", write.length);
+        ide_key(out, "span");
+        ide_trace_span(out, write.node);
+        ide_text(out, "}");
+    }
+    ide_text(out, "],\"changes\":[");
+    for (var i: usize = 0; i < run.changes.length; i++) {
+        var change = &run.changes.data[i];
+        ide_comma(out, i);
+        ide_text(out, "{\"ordinal\":");
+        ide_number(out, change.ordinal);
+        ide_text(out, change.before ? ",\"before\":true" : ",\"before\":false");
+        ide_text(out, change.after ? ",\"after\":true" : ",\"after\":false");
+        if change.before {
+            ide_field(out, "previousStream", convert(usize, change.previous.stream));
+            ide_field(out, "previousOffset", change.previous.offset);
+            ide_field(out, "previousLength", change.previous.length);
+        }
+        ide_text(out, "}");
+    }
+    ide_text(out, "]}");
+    return ide_result(out);
+}
+
+// Index is a zero-based instruction ordinal. Each row is an ordinary source
+// span or null. Compare its index with receipt.reused to determine provenance.
+export fn tw_exec_graph_temporal_locations(handle: u32, first: u32, count: u32): u8* {
+    var run = ide_graph_accepted(handle);
+    var start = convert(usize, first);
+    if run == null || start >= run.locations.length { return "[]"; }
+    var length = run.locations.length - start;
+    if length > convert(usize, count) { length = convert(usize, count); }
+    if length > 4096 { length = 4096; }
+    var out = &ide_state().execution;
+    ide_assign(out, "[");
+    for (var i: usize = 0; i < length; i++) {
+        ide_comma(out, i);
+        ide_trace_span(out, run.locations.data[start + i]);
+    }
+    ide_text(out, "]");
+    return ide_result(out);
 }
 
 export fn tw_exec_trace(handle: u32): u8* {

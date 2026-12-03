@@ -1151,7 +1151,7 @@ fn ix_returned(m: IMExecution*, value: u64): void {
     }
 }
 
-fn ix_call(m: IMExecution*, node: void*, offset: usize): void {
+fn ix_call(m: IMExecution*, node: void*, offset: usize, task: IMTask*): void {
     var n = im_cached_node(m.state, node);
     var binding = n.binding;
     if n.value != null {
@@ -1214,6 +1214,13 @@ fn ix_call(m: IMExecution*, node: void*, offset: usize): void {
                 return;
             }
             if m.state.selective != null { ix_fail(m, "Unsupported historical external call", offset); return; }
+            if m.state.graph != null {
+                var result = m.state.graph.foreign(m.state, binding, task, args, n.items.length);
+                if ix_ok(m) && !im_values_set(m.state, im_key(node), result) {
+                    ix_fail(m, "Cannot allocate interpreter value storage", offset);
+                }
+                return;
+            }
             if ix_has_foreign(m) == false {
                 ix_missing_foreign(m, binding, offset);
                 return;
@@ -1453,11 +1460,15 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
         var steps = m.state.steps + 1;
         m.state.steps = steps;
         if m.state.task_count == 0 {
+            if m.state.graph != null { m.state.graph.step(m.state, null); }
+            if !ix_ok(m) { break; }
             ix_returned(m, 0);
             continue;
         }
         var task: IMTask;
         im_task_pop(m.state, &task);
+        if m.state.graph != null { m.state.graph.step(m.state, task.node); }
+        if !ix_ok(m) { break; }
         // Ordinary statements clear both caches before evaluation. Only suspended
         // expression tasks can observe cached values or captured addresses.
         m.state.cached = task.phase != 0;
@@ -1610,7 +1621,7 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
                     } else {
                         if task.phase == InterpreterFinishValuePhase {
                             if n.kind == KCall {
-                                ix_call(m, task.node, task.offset);
+                                ix_call(m, task.node, task.offset, &task);
                                 if m.context != null && m.context.waiting_function {
                                     // Callee and arguments are already cached. Resume
                                     // this finish task, never their effects or statements.
@@ -2113,7 +2124,7 @@ fn im_call(m: IMState*, node: void*, offset: usize): void {
     var execution: IMExecution;
     execution.state = m;
     execution.context = null;
-    ix_call(&execution, node, offset);
+    ix_call(&execution, node, offset, null);
 }
 
 fn im_queue(m: IMState*, node: void*, phase: usize, offset: usize): void {
