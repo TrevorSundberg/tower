@@ -196935,6 +196935,39 @@ Chromium 159 selected NVIDIA 595.99.02 on the same RTX 4070 Ti and
 submitted six vertices once. Both 8,192-byte captures matched the stock
 digest. An immutable alias of the imported function also reproduced it.
 
+### Dedicated graphics worker startup after opening a ZIP without shader metadata
+
+Jenkins #271 at `2b60772101f1e5aa1eb6de609666e2070a85546e` passed the
+pane-enabled draws and the ordinary ZIP reopen on both profiles. The final
+Execute runs after removing `shaderPackage` and disabling Graph, Fast and Wasm.
+At line 351 of `graphics-projects.spec.mjs` the panel remained busy for the
+entire 45 s wait. The attachments reported an empty output and no presented
+adapter. The earlier host 10 failure at `d6a47e0d` recorded HTTP 200 for
+`graphics-worker.js`, `capabilities.json` and `tower-threads.wasm` on both
+profiles after the final click.
+
+For this path the graphics worker uses `getTower` to resolve the imported
+stages. When the site serves the threaded reactor, `compilerThreads` waits
+for `compilerWorkerFactory` to receive its owner port. The page created the
+dedicated graphics coordinator with the native Worker constructor, which
+never sends that port. The interpreter runners already use the page-owned
+factory. The dedicated runner now uses it too. Its existing completion, error
+and cancellation paths retire the coordinator and its children together.
+
+A focused Node 24.22.3 transport check exercised the ordinary
+`runGraphicsProject` entry, the real coordinator factory and child ports,
+with Node worker threads standing in for browser workers. Before the change
+the coordinator acknowledged startup and created zero children during a
+300 ms observation. With the change the child echoed a message, the promise
+resolved and both workers terminated. A second run held the child after its
+reply, cancelled the request, and verified both workers terminated after the
+existing retirement grace period. This check covers transport only. The
+existing desktop and mobile browser scenario checks the real graphics adapter
+and the 64 by 32 magenta frame with SHA-256
+`20ba6435cb948ac2251367e8a69a4158e3f7987aad5908c94dc034a9e3c53ad6`.
+Linux GPU qualification is tracked under `4a2db809`; the active graphics
+timing worker `988e5e8d` also received the repair for its next focused run.
+
 ### Fixed f32 vector declarations and the Texel4 caller
 
 `library.fixed_vectors` owns `f32_2`, `f32_3` and `f32_4`. Each is an

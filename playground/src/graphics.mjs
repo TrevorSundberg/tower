@@ -1,4 +1,5 @@
 import {compilerSelection} from './compiler-selection.mjs';
+import {createCompilerWorker} from './compiler-worker-group.mjs';
 import {projectSources} from './projects.mjs';
 import {linkInputsForTarget} from './targets.mjs';
 
@@ -61,7 +62,7 @@ export function runGraphicsProject({project, canvas, revision, signal:external})
     const compiled = cacheable && last?.project === project && last.revision === revision &&
       last.compiler === compiler ? last.compiled : undefined;
     if (!compiled) lastProducts.delete(canvas);
-    const worker = new Worker(new URL(import.meta.url.endsWith('.mjs') ?
+    const worker = createCompilerWorker(new URL(import.meta.url.endsWith('.mjs') ?
       './graphics-worker.mjs' : './graphics-worker.js', import.meta.url), {type:'module'});
     let draining = false;
     const stop = () => {
