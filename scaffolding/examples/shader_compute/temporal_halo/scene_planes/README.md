@@ -50,3 +50,24 @@ The 13×11 fixture covers four workgroups, including partial right and bottom ed
 | Border origin | Neighboring and clamped reads from both views | `7bf67f5eadd241c0200da512f01a561b1b8cbbbb0810624139828b9ce04f710f` |
 
 Both targets reproduced these hashes on an RTX 4070 Ti and on SwiftShader. Vulkan reported NVIDIA driver 595.99.02 and SwiftShader driver ID 10, version 20971520. Chromium 159.0.8154.6 reported NVIDIA 0x2782 (Lovelace) and the Google fallback adapter 0xc0de (SwiftShader). Removing the second annotation, repeating its type, or reusing the first or output coordinate exits 1 on each target and preserves its last module and manifest.
+
+## Linux compiler pin
+
+The [Linux x86-64 development kit](../../../../../distributions/tower-scene-planes-d9ac76da-linux-x64.tar.gz) carries the compiler built from `d9ac76da9f6b4edae38d47bc425ac7731a4a7f62`, its installed resources, the compilable selector, modules and both adapters' receipts. From the repository root in the LLVM 19 and Vulkan SDK environment above, run
+
+```bash
+set -euo pipefail
+pin=distributions/tower-scene-planes-d9ac76da-linux-x64.tar.gz
+echo "af927c8eb70c9232e2b54ff68254a127e96497d89e1bb0cf56f2cffeb31f7d7a  $pin" | sha256sum --strict -c
+kit=$(mktemp -d)
+tar -xzf "$pin" -C "$kit"
+(cd "$kit" && sha256sum --strict --quiet -c SHA256SUMS)
+export TOWERC="$kit/towerc" TOWER_SHADER_RESOURCES="$kit/share/tower"
+out=$(mktemp -d)
+bash "$kit/example/scene_planes/check.sh" "$out"
+for variant in ordinary alternate border; do
+    for ext in wgsl spv wgsl.manifest spv.manifest spvasm; do
+        cmp "$out/$variant/neighborhood.$ext" "$kit/products/$variant/neighborhood.$ext"
+    done
+done
+```

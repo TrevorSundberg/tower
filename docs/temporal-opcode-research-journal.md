@@ -197320,6 +197320,10 @@ Linux x86-64 Ryzen 5 5600X, 6 cores / 12 threads, LLVM 19.1.7, host 12 timing lo
 
 Four-job builds of both new shader products passed LLVM bounds instrumentation, ASan and TSan on the driver, production heap and pthread units. ASan leak checks completed. TSan encountered startup memory-mapping failures before completing WGSL and SPIR-V on attempt seven apiece. The evidence records the link maps, instrumented functions, attempt logs and exact packets. LLVM bounds checking covers a subset of undefined behavior. These checks exercise the host compiler.
 
+The assigned publisher rebased onto `5f1a46547059cf6cf9d15234b49154f49801eeb9`. Its clean build and matrix check passed at `d9ac76da9f6b4edae38d47bc425ac7731a4a7f62`, and the remote main readback matched. The [Linux x86-64 compiler kit](../distributions/tower-scene-planes-d9ac76da-linux-x64.tar.gz) has SHA-256 `af927c8eb70c9232e2b54ff68254a127e96497d89e1bb0cf56f2cffeb31f7d7a`, compiler ELF `6d48b3cb5746fb465bdd9c1743ad520e82e6a16fd5ff299a0343ea79a38ad03e`. A fresh extraction verified all 189 checksummed files, all 3,891 build and source checksums against the named Git tree, three emitted module/manifest pairs, disassemblies and all twelve saved Vulkan packets. The device receipts retain their original module identities. The [receiver commands](../scaffolding/examples/shader_compute/temporal_halo/scene_planes/README.md#linux-compiler-pin) use the extracted compiler and resources. The publication check used `bash playground/scripts/build_linux_x64.sh NEW_DIR` with the checked-in bootstrap and no private override.
+
+For source commit `d9ac76da`, GitHub returned zero statuses and zero check runs. The Jenkins job API returned HTTP 401 on host 12. The live HTTPS receipt reported `24a3dd979b82331b3aeaf78072abc56fb02a0c9b` and archive SHA-256 `8c40f1a8e8ede02d068b4b7498e198a8bb3f62049476674325346c60289cae05`. The compiler kit is available through Tower Git. A matching Jenkins site archive remains unverified.
+
 ### Direct GPU calls to imported stage declarations
 
 Rendering assignment `d30df451-4f6c-436d-967b-e882137d0317`, host 12, began on
