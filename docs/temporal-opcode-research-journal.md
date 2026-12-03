@@ -197880,6 +197880,80 @@ the public generic on an unrelated RGBA record fails during its compile-time
 lane-count check. The checked-in reductions cover the nominal two-, three-
 and four-lane records, with no change to whole-record operator syntax.
 
+#### Qualification of the public vector calls
+
+The implementation at `d6352d596b250da40a87dd07e103d1429b9462af`
+includes current main's scalar arithmetic policy from `b06881e6`. The
+unmodified compiler at `c5ce7c2d` still rejected the by-value shader for
+both targets. Its clean compiler hashed to `01da7d0d…1bf0ca`. The combined
+clean Linux x64 build produced `53fd24a7d85b263455178761d623ff92a6f8283040c246fcaeadb06de2380308`.
+The raw evidence contains the relocated 125-member development kit, archive SHA-256
+`a642e42dafcb0a2faf026fa4560463c9fabd46e702db5344433cf6cbca3e4c80`.
+Both installed package requests reproduced the modules and manifests.
+
+The ordered shader uses the same four image loads, three additions, quarter
+scale, binding slots 740/21 and 8×8×1 workgroup. SPIR-V changed from
+`f5bc5ff9` to `f16055ea` and WGSL from `7649ae2c` to `fbacd4ad`.
+The only manifest field change is the artifact digest. Native, fenced Vulkan
+and mapped WebGPU matched each full chain in the stock, layer edit and
+odd-size cases. The stock red cancellation word is 0x3e800000. The eighth
+edit gives 0x3e000000. Regrouping gives 0x00000000. Both device paths selected
+NVIDIA GeForce RTX 4070 Ti and driver 595.99.02. Chromium 159.0.8154.6
+reported the hardware adapter 0x2782 through Vulkan. All new SPIR-V passed
+Vulkan 1.1 validation. Naga 0.1.0 validated the direct WGSL for ordered,
+balanced, eighth, short-width, signed add/scale and edited-scale cases.
+
+The short fixture calls both functions on `f32_2` and `f32_3`. The second
+argument increments the first pair before returning. The later scale reads
+that increment, so both a late first-argument read and a repeated argument
+evaluation affect pixels. The two-module hashes are `d4fefae3/a3603e18`.
+The native and both device packets matched the 11,440-byte `e3ed1445`
+reference. On `f32_4` the signed oracle yielded `5686d4d5` for add and
+`90859892` for scale by -2. Blue and alpha were 0x80000000 and 0x00000000.
+Changing the public scale to read only the red input gave packet `f492d5b4`.
+The rerun of the older shorter-width aliases and cross-lane fixtures
+reproduced their modules and manifests, retaining their previous hardware
+readback evidence. All 102 identity-archive entries and the signed oracle
+archive's member checks were verified from their published Git pins.
+The Draw application and its pinned qualifications use their original sources.
+
+By-value ABI copies increased raw mip SPIR-V from 1,868 to 15,612 bytes
+and WGSL from 1,305 to 6,519 bytes. The arithmetic stayed packed. SPIRV-Tools
+`-O` followed by `--compact-ids` produced the same 1,452 bytes from both
+SPIR-V modules, SHA-256 `4f0e50848f0372ee61acc735f9d405c0c3be2b5c857b1bf97c0f0e320872f770`.
+The runtime checks used the actual unoptimized package bytes.
+
+Warm-filesystem, fresh-process medians on host 12 used both timing locks,
+CPUs 0–5 of the Ryzen 5 5600X, Linux x86-64, LLVM 19.1.7, three samples
+after a warmup. Each sample checked its result. Mip compares `ad0e56eb`
+against the implementation on that base. The larger two-plane fixture
+compares `c5ce7c2d` with its successor. Cells give wall/user/system seconds
+and peak RSS in KiB.
+
+| Kernel and compiler jobs | WGSL before | WGSL after | SPIR-V before | SPIR-V after |
+| --- | --- | --- | --- | --- |
+| Mip, 1 | .368/.326/.044/78800 | .366/.328/.038/78684 | .378/.336/.041/78764 | .379/.339/.044/78892 |
+| Mip, 4 | .392/.359/.045/84244 | .387/.351/.051/85596 | .402/.360/.055/82640 | .402/.360/.056/86132 |
+| Two planes, 1 | .380/.332/.047/80092 | .379/.340/.039/80968 | .389/.333/.053/80744 | .389/.338/.050/80520 |
+| Two planes, 4 | .406/.372/.054/87480 | .408/.370/.055/89704 | .418/.382/.056/88664 | .421/.371/.066/91232 |
+
+Fifteen native invocations including file IO and byte comparisons took
+.129/.106 seconds before/after on the 128² fixture and .029/.028 on 19×15.
+These measurements include process overhead. Allocation event counts, worker
+idle intervals and kernel-only device timings were not measured.
+
+The four-job address, LLVM static-bounds and thread-instrumented compilers
+emitted both current modules byte for byte. The changed loop-step function
+has ASan/TSan hooks. The maps resolve the production allocator and pthread
+worker transport. TSan completed WGSL on its first start and SPIR-V on its
+ninth. Seven earlier SPIR-V starts reported memory-map conflicts and one
+exited 139 before producing output. The first instrumentation audit searched
+for an inlined function and stopped before running tests. The corrected audit
+inspected its compiled loop-step helper. LLVM bounds instrumentation covers
+statically sized accesses. Full source UBSan and GPU driver instrumentation
+remain outside this qualification.
+[Reproduction commands, modules, timings and device receipts](evidence/public_float_vectors_81e346e6.tar.gz)
+
 #### GPU controls for the compiler team's frozen CPU vector oracle
 
 The rendering manager identified the CPU oracle at
