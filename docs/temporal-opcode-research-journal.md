@@ -202849,3 +202849,17 @@ interceptors linked and stopped at TSan startup with an unexpected memory
 mapping. Tower source-level UBSan and instrumented browser/driver coverage
 remain open. The [checksummed device, build and instrumentation evidence](evidence/array_mip_installed_bindings_9146c85d.tar.gz)
 has SHA-256 `4006d11001fc0e03681900c21cb51dae1740fd51f29d19adec5b504d745e0b4b`.
+
+**Publication.** The assignment publisher ran both device checks against
+the combined main and verified the push of
+`fa08ffef4c0f899b519c6c2fbab0273a9bf7e204`. An independent read of
+`refs/heads/main` returned the same revision. The publisher compared all
+24 mapped chains, submitted shaders and installed Wasm images with the
+frozen packet. At 11:44 UTC on December 3, 2026 the Jenkins job API returned
+HTTP 401. GitHub returned zero status contexts and check runs for the
+revision. The [live receipt](https://tower-lang.org/kinmen-build.json)
+served `0da8724e5898bb22c0b407f56399fdec108b581d` with archive SHA-256
+`9fd9aa3b51b260b16d6bbc695a65954955665308329c41a71ee40703330b34fb`.
+Manager progress receipt `3903885c-ded6-4750-b051-c734bad65d7c` records
+the outstanding matching Jenkins and hosted archive check. This journal
+update reuses the device evidence for the published rendering change.
