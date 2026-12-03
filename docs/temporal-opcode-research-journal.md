@@ -210244,3 +210244,42 @@ original private stress/rewind tests and their arithmetic contract remain
 unavailable. The previously prepared prefab reference is preserved separately.
 Its ordinary Tower check passed at both optimization settings and failed with
 the intended identity diagnostic when clone peer remapping was removed.
+
+### Standalone fixed-point correction inputs and cross-target checks
+
+The publisher rebased twice and reran the standalone .NET/Tower state
+comparison before publishing `abdf7d745c58f0ea847e557a4eea118fb6cbb500`.
+The two ring controls replace the impulse on body 2 at tick 17 with opposite
+signs. Their complete states start out identical for 16 ticks. They differ
+after the correction while the independently simulated body 16 retains its
+48 bytes at each of the remaining 17 ticks. The input manifest includes
+no-op, undo, insert, delete, clamp convergence and repeated corrections.
+Each named output is a fresh oracle. The worker owns retained dispatch counts.
+
+Native ABI negative controls supply a short span, a misaligned pointer, a
+missing pointer, a bad target, out-of-range impulses and invalid body counts.
+Refused calls preserve every caller byte. Initializing and then updating the
+last body with the extreme valid impulses preserves both guard words.
+The C# native-check ran the corrected 33-tick trace with ASan-instrumented
+Tower code. Used LLVM 19 `opt -S -verify-each -passes=forceattrs,asan
+-force-attribute=sanitize_address` on the optimized native module, then
+`clang-19 -fPIC -c` and `ld.lld-19 -shared` with the x86-64 Clang ASan
+runtime. The IR contained 52 load/store reporting call sites. Preloaded that
+runtime for the managed process, disabled process-wide leak checking, and
+compared all emitted bytes. The run exited 0 with empty sanitizer stderr.
+This covers serial native accesses. Thread sanitation and source-level UBSan
+coverage remain open.
+
+The default optimized Tower compiler emitted Linux AArch64 executables using
+the Debian 2.41-11cross1 arm64 sysroot. QEMU user 10.0.13 ran the arithmetic
+matrix and the original, corrected, inserted, deleted and convergent scene
+inputs. Each matched its x86-64 oracle. The AArch64 math and scene executable
+SHA-256 values were `33141dc6eba7a20fbc6a4b8f7af1e58a1a5c199363a9e4efffd339e3ffad650c`
+and `b474f4da7452d6861611782d4dfb0d2e144f3d51cacee30e26387efcf7d1fc5f`.
+The AArch64 and x86-64 ABI objects hash to
+`c2d31f7993f21056ba8eda3193803abdf6679240d66471be34199969b7519689`
+and `bb90f68ba8436ec64cfa81ad6042368df5d11f9fb01317d13d7bb9f2d4289edc`.
+Retained both listings and raw/optimized IR. A separate LLVM default O2
+diagnostic pass reported SLP stores and refused loops. QEMU results establish
+emulated correctness only. Performance and hardware overlap come from the
+isolated worker assignments.

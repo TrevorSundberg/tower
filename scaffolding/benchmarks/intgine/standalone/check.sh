@@ -17,6 +17,8 @@ ref=("$dotnet" "$out/build/bin/Standalone/release/Standalone.dll")
 "$compiler" "$case_dir/scene_abi.tower" "${flags[@]}" --library --emit object --raw-ir "$out/scene.raw.ll" --optimized-ir "$out/scene.opt.ll" -o "$out/scene.o"
 "${LLD:-ld.lld-19}" -shared -z defs -soname libintgine_fixture.so "$out/scene.o" -o "$out/libintgine_fixture.so"
 export LD_LIBRARY_PATH="$out${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+"$compiler" "$case_dir/abi_contract.tower" "${flags[@]}" --emit exe --link "$out/scene.o" -o "$out/abi_contract"
+"$out/abi_contract"
 "$out/math" > "$out/tower.math"
 "${ref[@]}" math > "$out/ref.math"
 cmp "$out/tower.math" "$out/ref.math"
@@ -49,4 +51,26 @@ printf '\021\000\001\020\000\156\000' > "$out/converged.in"
 check_input clamped
 check_input converged
 cmp "$out/clamped.out" "$out/converged.out"
+# Correct body 2 in the first ring. Body 16 is a later independent island.
+printf '\002\000\177\000' > "$out/positive"
+printf '\002\000\201\000' > "$out/negative"
+for direction in positive negative; do
+    cat "$out/prefix" "$out/$direction" "$out/suffix" > "$out/ring_$direction.in"
+    check_input "ring_$direction"
+done
+row_bytes=$((6 * 8))
+frame_bytes=$((17 * row_bytes + 8))
+cmp -n "$((16 * frame_bytes))" "$out/ring_positive.out" "$out/ring_negative.out"
+if cmp -s "$out/ring_positive.out" "$out/ring_negative.out"; then
+    echo "Opposite impulses failed to change the state trace" >&2
+    exit 1
+fi
+for ((tick=16; tick<33; tick++)); do
+    offset=$((tick * frame_bytes + 16 * row_bytes))
+    cmp -n "$row_bytes" -i "$offset" "$out/ring_positive.out" "$out/ring_negative.out"
+done
+# Replay this ordered edit list only as input revisions to a retained session.
+# Repeating a filename designates the same bytes. Each .out is its clean oracle.
+printf '%s\n' 17 17 corrected deleted inserted corrected 17 ring_positive ring_negative \
+    ring_positive ring_negative ring_negative clamped converged clamped 17 > "$out/revisions.txt"
 (cd "$out" && sha256sum -c "$OLDPWD/$case_dir/expected.sha256")

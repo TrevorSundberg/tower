@@ -80,3 +80,13 @@ working set are process measures, and peak working set is cumulative within
 the shared process. Allocations count the managed calling thread. Record
 SDK/runtime versions, tiering settings, host load and affinity with the raw
 samples. The checksum runs alone establish no performance ranking.
+
+## Authoritative edit inputs
+
+The validator writes `revisions.txt`, one input basename per accepted-candidate
+request, with a matching `.in` and clean `.out` for each. Use the same checked
+`main.tower` and retained session across the list. Two revisions apply opposite
+impulses to body 2 on tick 17. The full traces differ, the preceding 16 frames
+agree byte for byte, and body 16 retains all six words across the later 17
+frames. Inspect the recorded producers and dispatches for this independent
+body when qualifying repair. The clean files establish its observable state.

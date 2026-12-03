@@ -1,0 +1,42 @@
+import tower;
+
+extern fn intgine_fixture_v1_words(count: u32): usize;
+extern fn intgine_fixture_v1_init(storage: i64*, words: usize, count: u32): i32;
+extern fn intgine_fixture_v1_tick(storage: i64*, words: usize, count: u32, target: u32, dx: i32, dy: i32): i32;
+
+fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+fn check_contract(): void {
+    var bodies: u32 = 17;
+    var words = intgine_fixture_v1_words(bodies);
+    require(words == 6 * convert(usize, bodies) && intgine_fixture_v1_words(65535) == 393210
+        && intgine_fixture_v1_words(0) == 0 && intgine_fixture_v1_words(65536) == 0, "ABI word counts");
+    var storage = alloc(i64, words + 2);
+    require(storage != null, "ABI allocation");
+    defer free(storage);
+    var bytes = (words + 2) * sizeof(i64);
+    fill(storage, 165, bytes);
+    var state = &storage[1];
+    var unaligned = bits(i64*, bits(u8*, state) + 1);
+    require(intgine_fixture_v1_init(null, words, bodies) == 0
+        && intgine_fixture_v1_init(state, words - 1, bodies) == 0
+        && intgine_fixture_v1_init(unaligned, words, bodies) == 0, "Invalid init accepted");
+    var raw = bits(u8*, storage);
+    for (var i: usize = 0; i < bytes; i++) { require(raw[i] == 165, "Invalid init changed destination"); }
+    require(intgine_fixture_v1_init(state, words, bodies) == 1, "Valid init refused");
+    var oracle = alloc(i64, words + 2);
+    require(oracle != null, "ABI oracle allocation");
+    defer free(oracle);
+    copy(oracle, storage, bytes);
+    require(intgine_fixture_v1_tick(null, words, bodies, 0, 0, 0) == 0
+        && intgine_fixture_v1_tick(state, words - 1, bodies, 0, 0, 0) == 0
+        && intgine_fixture_v1_tick(unaligned, words, bodies, 0, 0, 0) == 0
+        && intgine_fixture_v1_tick(state, words, bodies, bodies, 0, 0) == 0
+        && intgine_fixture_v1_tick(state, words, bodies, 0, -129, 0) == 0
+        && intgine_fixture_v1_tick(state, words, bodies, 0, 0, 128) == 0, "Invalid tick accepted");
+    for (var i: usize = 0; i < words + 2; i++) { require(oracle[i] == storage[i], "Invalid tick changed state"); }
+    require(intgine_fixture_v1_tick(state, words, bodies, bodies - 1, -128, 127) == 1, "Valid tick refused");
+    for (var i: usize = 0; i < sizeof(i64); i++) {
+        require(raw[i] == 165 && raw[bytes - i - 1] == 165, "Caller guard was overwritten");
+    }
+}
+check_contract();
