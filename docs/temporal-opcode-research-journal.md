@@ -198425,6 +198425,25 @@ Manager progress receipt `9939a397-5ced-41d5-a322-928670cd4b7f` requested
 the matching Jenkins result. This verification entry records source and
 artifact identity. The runtime measurements belong to the implementation.
 
+**Integrated release, Jenkins #302.** The build passed at
+`597c02995ca23d6d5d36a150bec5be0b5a684137` in 31m54s. Git ancestry
+confirms this revision contains the packed vector copies at `77ce17476`,
+the native bloom SDK at `3f787714d`, and the caller-owned Vulkan compute
+recorder at `5ab54fab`. The console recorded 532 Node passes and 255
+Playwright passes, including all 31 desktop/mobile graphics-project
+cases. Each suite skipped two tests. The native mip repair at `9168bfd6`
+and its evidence at `158c4c18` followed this release.
+
+Rendering downloaded `site.tar.gz` with `kinmen-jobs --manager
+2eb15084-1c7a-4d8e-ac8c-3b9653b274e8 builds artifact 302` and a local
+destination. Its 98,023,858 bytes matched the live receipt's SHA-256
+`c7e45ee6624b658fad4748e9f7af782cce63e93b721434e853df9b5a89c49755`.
+All 213 listed files matched their archived manifest entries. The live
+and archived manifests both hashed to
+`e8714d9a4afc790db4878e0514502ad8628dfc6f68b7bfd71f5891ca1f581e55`.
+The compiler manager independently checked all 213 served files against
+the archive in receipt `56020adc-a340-41cb-bdba-cdafcf5444ed`.
+
 #### Canonical mip copies in a resident Vulkan application
 
 Rendering assigned host 12 `c02a39b1-f3cc-4169-98ab-b63953af0de9` after
