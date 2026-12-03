@@ -86,3 +86,23 @@ before the error reaches the location loop and reconverges. Replacing
 one after the error leaves every location opcode reusable. The focused
 CTest also denies candidate output storage and checks cancellation and
 reuse with the last accepted input independently of branch support.
+
+For valid saves the runner also sets `LITERAL_SCAN`. Each actual integer
+operand arrives from the semantic worker with the token text assembled
+from its parser match. The module source map supplies the document and
+offset. The worker consumes the checked entry's magnitude and validity
+before the ordinary width/sign range check writes the Foundation value.
+All sites share one frozen checked program. Each reached document offset
+owns a separate Graph history until the session closes, including sites
+temporarily absent during a syntax error. On each call the Graph entry
+reads the supplied count and that many token bytes. The coordinator
+rejects an offered token that differs from its submitted source span.
+`checks literals TRACE` checks the five observed sites independently at
+every save, including the imported producer and both call arguments.
+The parser still rebuilds the match entities and the body and lowering
+workers still run. The concurrent service serializes literal Graph work
+on its session gate.
+For these scans `converged` counts equal results of reexecuted binary
+operations and conversions. `equal_scalar_rows` also includes operations
+with other outputs. The changed integer write returns the same byte count
+while its payload changes.

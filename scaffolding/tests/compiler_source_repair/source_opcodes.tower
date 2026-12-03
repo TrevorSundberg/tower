@@ -3,6 +3,7 @@ import ..host.driver_request;
 import ..host.driver_support;
 import ..compiler.frontend_revision_types;
 import ..compiler.execution_session;
+import ..compiler.interpreter_types;
 import ..compiler.execution_graph_temporal;
 import ..compiler.temporal_opcode_types;
 import ..compiler.temporal_opcodes;
@@ -22,6 +23,8 @@ struct SourceOpcodeOwner {
     input: u64;
     detail: bool;
     baseline: bool;
+    program_owner: SourceOpcodeOwner*;
+    borrowers: usize;
 }
 
 export fn source_opcode_open(resource_root: u8*, program: u8*, baseline: bool): void* {
@@ -42,19 +45,49 @@ export fn source_opcode_open(resource_root: u8*, program: u8*, baseline: bool): 
     if !execution_session_compile(s, text.data, text.length, convert(u32, sizeof(usize)), req.modules) {
         puts(s.error.data ?? "Cannot check source validator"); trap("Invalid validator", 0);
     }
+    source_opcode_enable(owner);
+    return bits(void*, owner);
+}
+
+fn source_opcode_enable(owner: SourceOpcodeOwner*): void {
+    var s = &owner.session;
     var selected: TemporalOpcodeRequest = default;
     if owner.baseline {
         assert(execution_session_graph_enable(s, 1));
     } else {
         assert(temporal_opcode_request(&s.program, s.program.root, 1, &selected) && execution_session_opcode_enable(s, selected));
     }
+}
+
+// The compiled entry and its world stay frozen until every site closes.
+// Each site starts its own interpreter and owns its output and accepted graph.
+export fn source_opcode_site(checked: void*): void* {
+    var parent = bits(SourceOpcodeOwner*, checked);
+    var owner = alloc(SourceOpcodeOwner, 1);
+    assert(owner != null && parent.program_owner == null);
+    *owner = default;
+    owner.program_owner = parent;
+    parent.borrowers++;
+    owner.options.source = parent.options.source;
+    owner.detail = parent.detail;
+    owner.baseline = parent.baseline;
+    owner.session.program = parent.session.program;
+    owner.session.machine.budget = parent.session.machine.budget;
+    owner.session.machine.stack = InterpreterRootBase;
+    owner.session.machine.heap = InterpreterStackBytes;
+    source_opcode_enable(owner);
     return bits(void*, owner);
 }
 
 export fn source_opcode_close(opaque: void*): void {
     var owner = bits(SourceOpcodeOwner*, opaque);
+    assert(owner.borrowers == 0);
+    if owner.program_owner != null {
+        owner.session.program = default;
+        owner.program_owner.borrowers--;
+    }
     execution_session_close(&owner.session);
-    driver_request_close(&owner.request);
+    if owner.program_owner == null { driver_request_close(&owner.request); }
     free(owner);
 }
 
@@ -70,10 +103,16 @@ fn source_opcode_execute(opaque: void*, data: u8*, length: usize, words: usize*,
     if owner.detail { printf("source_check_entry=%s\n", bits(usize, owner.options.source), 0, 0, 0, 0, 0); }
     var prior = s.graph_temporal.accepted;
     var converged: usize = 0;
+    var equal_scalars: usize = 0;
     if prior != null && !owner.baseline {
         foreach (var id in &candidate.repair.dispatched) {
             var row = &prior.history.rows.data[id - 1];
-            if row.value == candidate.repair.values.data[id - 1] { converged++; }
+            if row.value == candidate.repair.values.data[id - 1] {
+                equal_scalars++;
+                // A write can return the same length and change its payload.
+                // Count convergence only for the measured pure value operations.
+                if row.kind == TemporalOpcode.Binary || row.kind == TemporalOpcode.Convert { converged++; }
+            }
             if !owner.detail { continue; }
             printf("dispatch id=%zu kind=%zu invocation=%zu before=%zu after=%zu first_user_edge=%zu\n",
                 id, convert(usize, row.kind), row.invocation, convert(usize, row.value),
@@ -101,8 +140,8 @@ fn source_opcode_execute(opaque: void*, data: u8*, length: usize, words: usize*,
             run.repair.inspected, words[0]);
         var h = &run.history;
         var storage = opcode_index_bytes(h);
-        printf("graph_index_bytes=%zu converged=%zu consumer_edges_checked=%zu\n",
-            storage, converged, run.repair.edges_checked, 0, 0, 0);
+        printf("graph_index_bytes=%zu converged=%zu consumer_edges_checked=%zu equal_scalar_rows=%zu\n",
+            storage, converged, run.repair.edges_checked, equal_scalars, 0, 0);
         printf("guest_rows=%zu guest_reused=%zu interpreter_tasks=%zu recorder_dispatches=%zu memory_bytes_changed=%zu\n",
             h.guest_rows, run.reused, run.repair.tasks, run.repair.recorder_dispatches, run.repair.memory_bytes_changed, 0);
     }
@@ -124,4 +163,16 @@ export fn source_opcode_location(opaque: void*, data: u8*, length: usize, offset
         "location_check revision=%zu rows=%zu dispatched=%zu input_changes=%zu inspected=%zu line=%zu\n");
     *line = words[0];
     *column = words[1];
+}
+
+
+export fn source_opcode_literal(opaque: void*, spelling: u8*, length: usize, number: u64*, valid: bool*): void {
+    var words: usize[2];
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    assert(bytes_append(&input, bits(u8*, &length), sizeof(usize)) && bytes_append(&input, spelling, length));
+    source_opcode_execute(opaque, input.data, input.length, &words[0], sizeof(decltype(words)) / sizeof(usize),
+        "literal_check revision=%zu rows=%zu dispatched=%zu input_changes=%zu inspected=%zu magnitude=%zu\n");
+    *number = convert(u64, words[0]);
+    *valid = words[1] != 0;
 }

@@ -207440,6 +207440,137 @@ CTest independently passed the UTF-8 diagnostic, branch and cancellation
 controls. These runs instrumented the experimental units. The prebuilt
 compiler and foreign LLVM objects retain their original instrumentation.
 
+### Parsed integer magnitudes on the compiler's semantic path
+
+Host 12 continued assignment dc153592 from 372a5f01. In the native
+semantic worker sem_operand_leaf calls sem_tokens, which assembles the
+terminal labels of the parser's match entities into context-owned scratch.
+The integer path already resolves the desired Foundation type before it
+accumulates the decimal magnitude. A separate range check uses the type's
+width and signedness before writing FoundationNode.bits.
+
+The new experiment extracts that accumulation into an ordinary Tower
+function shared by the native compiler and a checked Graph entry. The
+private link selects the real semantic caller before LLVM optimization.
+The submission coordinator keeps both TemporalFile histories alive while
+a request checks and lowers its program. The compiler's own module
+source map projects the reached match's semantic offset into its document.
+The experiment checks the supplied token against the corresponding
+submitted bytes. Per-offset sites reuse the checked entry's frozen program
+and world. Each owns its interpreter, result and occurrence history.
+Only a new execution request on the actual token can establish reuse.
+A source extent or spelling discrepancy is a visible experiment boundary.
+
+On the first bulk-read prototype, the one-digit token requested 1,024
+bytes. One site retained a 704,832-byte index for 420 guest rows. Most
+of the reserved stdin lanes were empty. The counted transport now reads a
+native-size count, allocates a terminated spelling and reads exactly its
+bytes. The same one-digit site retains 254,400 index bytes for 590 guest
+rows (431 bytes per guest row). A two-digit site retains the same capacity.
+The index stayed constant through identical, sparse, alias, failed parse,
+repair and undo saves. Each validated token still incurs copying and
+input inspection. The entire site's storage becomes reclaimable at session
+close; the session holds its inactive histories across the failed parse.
+
+The actual root call supplied byte 108. Changing 3 to 8 reexecuted 44
+of the 590 guest occurrences and reused 546. It inspected 618 rows/inputs,
+checked 143 consumer edges, dispatched one recorder occurrence and changed
+15 machine bytes. The imported alias producer at byte 45 changed from
+2 to 4, reexecuted 41, reused 549, checked 133 edges and changed 14
+machine bytes. On both edits the independent later literal at byte 167
+and the two call arguments at bytes 188 and 211 reexecuted zero guest
+occurrences. All five sites dispatched zero on the identical save.
+The independent function's full body and lower kernels still ran on both
+valid edits. Four distinct worker intervals overlapped on the operand edit
+at width four. Site histories themselves serialize on the coordinator gate.
+
+Four binary occurrences reconverged on each edit. For the root they
+were IDs 330, 366, 418 and 463. The changed write at ID 609 returned the
+same length (16) and supplied a different magnitude. The experiment now
+reports equal scalar results separately from convergence of these pure
+operations. Earlier counting all equal scalars overstated convergence by
+one on each changed integer. The CTest also alternates two live sites of
+the same checked program, checks a signed spelling with leading zeros
+and checks the retained prefix of an overflowing u64.
+
+The independent native oracle compared diagnostics and artifacts across
+the eight-save, two-file sequence at both widths. The checked
+magnitude reaches canonical Foundation, object bytes and native execution.
+The error on the fifth save precedes semantic body checking. Undo restored
+the original output. The additional diagnostic-coordinate sequence
+continued to pass. The original CTest still exercised changed-guard refusal
+and the independent failed-candidate/cancel control. The native
+tower-lr-work-tests type-smoke suite passed. These measurements do not
+establish opcode reuse in parser label construction, binding, width/sign
+checking, lowering, linked LLVM optimization or emission.
+
+Matched samples used one host-12 AMD Ryzen 5 5600X, Linux x86-64, LLVM
+19.1.7, CPU 2 at one worker and CPUs 2–5 at four. The ordinary compiler
+compiled the same source with the old and new implementations. Small input
+was the two-body/import fixture. The large input was the frozen compiler
+semantics unit from 372a5f01 including its transitive compiler sources.
+Each cell is the median of three interleaved process samples; every pair
+of emitted objects matched byte-for-byte.
+
+| Jobs | Ordinary compiler input | Before wall / CPU s / peak KiB | After wall / CPU s / peak KiB |
+| --- | --- | ---: | ---: |
+| 1 | Small | 0.19 / 0.19 / 90,288 | 0.19 / 0.18 / 90,144 |
+| 4 | Small | 0.21 / 0.22 / 98,296 | 0.21 / 0.22 / 96,480 |
+| 1 | Compiler | 12.77 / 12.76 / 814,136 | 12.73 / 12.72 / 814,356 |
+| 4 | Compiler | 10.61 / 13.21 / 838,412 | 10.60 / 13.17 / 838,544 |
+
+For the actual eight-save service, before/after includes opening the
+checked programs and disposing their histories. Three interleaved samples
+of the final counter build used the same locked executor. One-worker
+before/after medians were 1.70/1.87 s wall, 1.69/1.87 s CPU and
+128,364/165,884 KiB peak RSS. Four-worker medians were 1.85/2.02 s,
+1.94/2.12 s and 142,844/185,476 KiB. In the final one-worker trace
+the median native driver calls were 190.55 ms initial recording,
+163.51 identical, 161.14 operand, 161.30 alias, 159.13 syntax error,
+161.00 repair and 161.57 final undo. Process startup and recording cost
+more than the per-edit savings on this sequence.
+
+In the preceding timing wave the direct and checkpoint controls respectively
+took 1.34/1.88 s wall, 1.33/1.87 s CPU and 91,960/162,136 KiB peak RSS
+at one worker. At four they took 1.50/2.03 s wall, 1.60/2.12 s CPU and
+101,660/189,400 KiB. The fixed-capacity prototype took 1.89/2.04 s
+wall at one/four workers. The smaller counted request reduced per-site
+index capacity, but four-worker process RSS exceeded the prototype's
+177,952 KiB. The traces retain each process's allocator high-water mark
+and the actual index bytes separately.
+
+The upper u64 bound exposes a real unsupported semantic dependency.
+A valid entry declares u64 18446744073709551615. Editing byte 77 from
+5 to 6 produces the ordinary CLI diagnostic at line 4, column 18 at both
+widths. The private service instead refuses a changed control path before
+it can return the invalid result. The isolated checked entry on the same
+two semantic tokens identifies guard 3910, input producer 3909, false
+to true. Cancelling leaves the original maximum reusable with zero
+dispatches. Separate fresh native processes matched six range-error
+diagnostics and their absent objects before/after at each width, including
+signed overflow, underflow and an overflowing negative magnitude.
+
+The actual compiler now consumes a temporal result at the token magnitude.
+Its parser still publishes fresh token entities, and the next consumer
+applies a native type-width range check. The module map identifies the
+submitted span, while the Graph records begin at the counted semantic
+text. A causal record from parser label construction into these reads,
+and ownership for publishing or retiring dependent body jobs across the
+edit, remain open. No body scheduling decision in this experiment uses
+the per-offset lookup.
+
+Bounds and ASan builds passed the complete 56-comparison CLI matrix
+and the focused shared-interface control. TSan ran the one-worker
+Foundation sequence, but its next process failed at the host's denied
+personality(ADDR_NO_RANDOMIZE) call. A separate TSan launch completed
+the four-worker eight-save object sequence, with all artifacts, stderr,
+literal and decoder receipts checked, on attempt seven. The first six
+attempts failed in startup. The focused TSan process also failed in
+startup on the initial launch and eight retries. The sanitizer link maps
+identify the instrumented client/hook objects and the native compiler and
+foreign LLVM dependencies outside that coverage. The archive retains
+startup stderr separately from completed runs.
+
 ### Short reads, EOF and changing ordered writes on the Graph opcode path
 
 Host 4 continued the checked Graph request from published 45b8145d on

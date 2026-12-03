@@ -1,6 +1,7 @@
 import tower;
 import semantic_context_types;
 import semantic_attributes;
+import semantic_integer_literal;
 import semantic_shader_call;
 import semantic_work_ids;
 import foundation_tags;
@@ -301,6 +302,12 @@ fn sem_operand_impl(c: SemanticContext*, n: void*, expected_type: FoundationType
     return sem_operand_leaf(c, n, expected_type);
 }
 
+fn sem_literal_magnitude(c: SemanticContext*, node: void*, text: u8*): u64 {
+    var number: u64;
+    if !semantic_decimal_magnitude(text, &number) { sem_fail(c, node, "Integer literal out of range"); }
+    return number;
+}
+
 fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType*): void* {
     if c.value_depth > 128 {
         sem_fail(c, n, "Foundation expression nesting limit is 128");
@@ -495,28 +502,7 @@ fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType
                         return n;
                     }
                     var negative: bool = text[0] == 45;
-                    var number: u64 = 0;
-                    var i: usize = 0;
-                    if negative {
-                        i = 1;
-                    }
-                    var length: usize = sem_length(text);
-                    var maximum: u64 = 0;
-                    maximum--;
-                    for(; i < length; i++) {
-                        var digit: u64 = convert(u64, text[i]);
-                        digit = digit - 48;
-                        var step89 = digit > 9;
-                        if !step89 {
-                            var step92 =(maximum -digit) / 10;
-                            step89 = number > step92;
-                        }
-                        if step89 {
-                            sem_fail(c, n, "Integer literal out of range");
-                            break;
-                        }
-                        number = number * 10 + digit;
-                    }
+                    var number = sem_literal_magnitude(c, n, text);
                     var mask: u64 = semantic_mask(&value.type);
                     var limit: u64 = mask;
                     var signed: bool = semantic_signed(&value.type);

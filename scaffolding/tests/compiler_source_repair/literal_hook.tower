@@ -1,0 +1,21 @@
+import tower;
+import ..compiler.semantic_values;
+import ..compiler.semantic_context_types;
+import ..compiler.semantic_support;
+
+extern fn session_literal_active(): bool;
+extern fn session_literal(offset: usize, spelling: u8*, length: usize, number: u64*, valid: bool*): bool;
+
+// This private link intercepts the real semantic caller after it has resolved
+// the numeric type and obtained the parsed token text.
+export fn instrumented_literal_magnitude(c: SemanticContext*, node: void*, text: u8*): u64 {
+    if session_literal_active() {
+        var number: u64;
+        var valid: bool;
+        if session_literal(sem_offset(c, node), text, sem_length(text), &number, &valid) {
+            if !valid { sem_fail(c, node, "Integer literal out of range"); }
+            return number;
+        }
+    }
+    return sem_literal_magnitude(c, node, text);
+}

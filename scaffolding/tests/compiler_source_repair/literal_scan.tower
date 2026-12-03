@@ -1,0 +1,16 @@
+import tower;
+import library.platform;
+import ..compiler.semantic_integer_literal;
+
+var length: usize;
+if platform_read(0, bits(u8*, &length), sizeof(usize)) != convert(i64, sizeof(usize))
+    || length >= convert(usize, ~convert(u64, 0) >> 1) { trap("Invalid semantic token length", 0); }
+var spelling = alloc(u8, length + 1);
+var extra: u8;
+if spelling == null || platform_read(0, spelling, length) != convert(i64, length)
+    || platform_read(0, &extra, sizeof(u8)) != 0 { trap("Incomplete semantic token", 0); }
+spelling[length] = 0;
+var result: u64[2];
+result[1] = convert(u64, semantic_decimal_magnitude(spelling, &result[0]));
+platform_write(1, bits(u8*, &result[0]), sizeof(decltype(result)));
+free(spelling);

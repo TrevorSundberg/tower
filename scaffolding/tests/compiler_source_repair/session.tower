@@ -30,11 +30,13 @@ extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize, 
 // Index the pure decoder by its two actual arguments within that owner.
 // Temporal reads inside its framed body establish validity across edits.
 struct Window { offset: usize; size: usize; previous: usize; }
+struct LiteralSite { offset: usize; owner: void*; }
 struct Document {
     path: u8*;
     offered: u8*;
     validator: void*;
     locator: void*;
+    literals: vector(LiteralSite);
     file: TemporalFile;
     windows: vector(Window);
     heads: usize*;
@@ -43,13 +45,19 @@ struct Document {
     visits: usize;
     dispatches: usize;
 }
-struct Session { documents: Document[2]; gate: void*; framed: bool; detail: bool; serving: bool; read_key: u32; scans: usize; frontend: usize; parsed: usize; emits: usize; }
+struct Session { literal_program: void*; environment: void*; documents: Document[2]; gate: void*; framed: bool; detail: bool; serving: bool; read_key: u32; scans: usize; frontend: usize; parsed: usize; emits: usize; }
 var active: Session* = null;
 
 extern fn source_opcode_open(root: u8*, program: u8*, baseline: bool): void*;
 extern fn source_opcode_close(owner: void*): void;
 extern fn source_opcode_run(owner: void*, data: u8*, length: usize): usize;
 extern fn source_opcode_location(owner: void*, data: u8*, length: usize, offset: usize, line: usize*, column: usize*): void;
+extern fn source_opcode_site(checked: void*): void*;
+extern fn source_opcode_literal(site: void*, spelling: u8*, length: usize, number: u64*, valid: bool*): void;
+extern fn frontend_modules_source_count(environment: void*): usize;
+extern fn frontend_modules_source_name(environment: void*, index: usize): u8*;
+extern fn frontend_modules_source_base(environment: void*, index: usize): usize;
+extern fn frontend_modules_source_length(environment: void*, index: usize): usize;
 extern fn native_source_location(source: SyntaxSource*, offset: usize, line: usize*, column: usize*): void;
 extern fn frontend_source_nul(data: u8*, length: usize): usize;
 
@@ -58,6 +66,43 @@ export fn session_source_nul(data: u8*, length: usize): usize {
     if !active.serving || active.documents[0].validator == null { return frontend_source_nul(data, length); }
     active.scans++;
     return source_opcode_run(active.documents[0].validator, data, length);
+}
+
+export fn session_literal_active(): bool {
+    return active != null && active.environment != null && active.literal_program != null;
+}
+
+export fn session_literal(offset: usize, spelling: u8*, length: usize, number: u64*, valid: bool*): bool {
+    work_gate_enter(active.gate);
+    defer work_gate_leave(active.gate);
+    var env = active.environment;
+    for (var i: usize = 0; i < frontend_modules_source_count(env); i++) {
+        var base = frontend_modules_source_base(env, i);
+        if offset < base { continue; }
+        var local = offset - base;
+        if local >= frontend_modules_source_length(env, i) { continue; }
+        var name = frontend_modules_source_name(env, i);
+        foreach (var &doc in &active.documents) {
+            if strcmp(doc.path, name) != 0 { continue; }
+            assert(local <= doc.file.length && length <= doc.file.length - local
+                && memcmp(spelling, doc.file.history.bytes + local, length) == 0, "Semantic token differs from submitted span");
+            // A span selects a history; every call still offers every byte of
+            // the actual semantic token to the checked program.
+            var site: void* = null;
+            foreach (var &existing in &doc.literals) {
+                if existing.offset == local { site = existing.owner; break; }
+            }
+            if site == null {
+                site = source_opcode_site(active.literal_program);
+                assert(vector_push(&doc.literals, init(LiteralSite){offset: local, owner: site}));
+            }
+            source_opcode_literal(site, spelling, length, number, valid);
+            printf("literal file=%s offset=%zu length=%zu magnitude=%zu valid=%zu\n",
+                bits(usize, name), local, length, convert(usize, *number), convert(usize, *valid), 0);
+            return true;
+        }
+    }
+    return false;
 }
 
 fn workspace(file: TemporalFile*): usize { return file.capacity + sizeof(u32); }
@@ -127,7 +172,9 @@ export fn __wrap_frontend_compile_sources(program: void*, sources: FrontendSourc
     active.documents[0].offered = sources[0].data;
     frontend_modules_read_with(environment, bits(void*, &active.documents[1]), read_file);
     frontend_modules_observe_disk(environment, bits(void*, &active.documents[1]), disk_read);
+    active.environment = environment;
     __real_frontend_compile_sources(program, sources, count, environment);
+    active.environment = null;
     frontend_modules_observe_disk(environment, null, null);
     frontend_modules_read_with(environment, null, null);
     foreach (var &doc in &active.documents) { assert(doc.offered == null, "Source handoff did not complete"); }
@@ -316,6 +363,8 @@ export fn main(argc: i32, argv: u8**): i32 {
         var imported = getenv("IMPORT_SCAN");
         assert(imported != null);
         session.documents[1].validator = source_opcode_open(resources, imported, baseline);
+        var literal = getenv("LITERAL_SCAN");
+        if literal != null { session.literal_program = source_opcode_open(resources, literal, baseline); }
         var locator = getenv("LOCATION_SCAN");
         if locator != null {
             foreach (var &doc in &session.documents) { doc.locator = source_opcode_open(resources, locator, baseline); }
@@ -323,9 +372,12 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     defer {
         foreach (var &doc in &session.documents) {
+            foreach (var &site in &doc.literals) { source_opcode_close(site.owner); }
+            vector_dispose(&doc.literals);
             if doc.locator != null { source_opcode_close(doc.locator); }
             if doc.validator != null { source_opcode_close(doc.validator); }
         }
+        if session.literal_program != null { source_opcode_close(session.literal_program); }
     }
     var args: u8*[9] = {argv[0], argv[4], "--jobs", argv[2], "--emit", argv[3], "-o", null, null};
     for (var i: usize = 6; i < convert(usize, argc); i += 4) {

@@ -14,6 +14,7 @@ cp "$c" "$b/compiler-source-session" "$out/drivers/"
 ln -s "$(dirname "$c")/share" "$out/drivers/share"
 c="$out/drivers/$(basename "$c")"
 session="$out/drivers/compiler-source-session"
+export LITERAL_SCAN="$t/literal_scan.tower"
 export IMPORT_SCAN="$t/import_scan.tower" SOURCE_SCAN="$t/source_scan.tower" SOURCE_RESOURCES="$b/share/tower"
 cd "$out"
 mkdir inputs project
@@ -49,6 +50,7 @@ for width in 1 4; do
         done
         TRACE_BODIES=1 TRACE_READS=1 "$session" frame "$width" "$emit" "$root" "$lib" "${args[@]}" >"$dir/trace" 2>"$dir/frame.err"
         "$b/checks" decoder "$dir/trace"
+        "$b/checks" literals "$dir/trace"
         cat "$dir/"[0-7].err > "$dir/cold.err"
         cmp "$dir/cold.err" "$dir/frame.err"
         for i in "${!expected[@]}"; do

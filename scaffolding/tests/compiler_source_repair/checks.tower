@@ -51,9 +51,89 @@ fn check_locations(path: u8*, document: u8*): i32 {
     return coords == 6 && revision == coords ? 0 : 1;
 }
 
+struct LiteralWitness { offset: usize; calls: usize; }
+
+// The initial run identifies the two body literals, imported producer and
+// two call arguments. Later requests match the actual parser source spans.
+fn check_literals(path: u8*): i32 {
+    var trace: ByteBuffer = default;
+    defer bytes_dispose(&trace);
+    if !driver_read_file(path, &trace) || !bytes_push(&trace, 0) { return 1; }
+    var sites: LiteralWitness[5] = default;
+    var originals: usize[5] = {2, 3, 2, 5, 10};
+    var operand: usize[8] = {3, 3, 8, 8, 8, 8, 8, 3};
+    var producer: usize[8] = {2, 2, 2, 4, 4, 4, 2, 2};
+    var count = sizeof(decltype(sites)) / sizeof(LiteralWitness);
+    var saves = sizeof(decltype(operand)) / sizeof(usize);
+    var revision: usize = 0;
+    var calls: usize = 0;
+    var pending = false;
+    var changed: usize;
+    var dispatched: usize;
+    var guest: usize;
+    var reused: usize;
+    var converged: usize;
+    var equal_scalars: usize;
+    var visit: usize;
+    var at = trace.data;
+    while *at != 0 {
+        var next = strchr(at, 10);
+        if next == null { return 1; }
+        *next = 0;
+        if strstr(at, "literal_check revision=") == at {
+            if pending || revision >= saves { return 1; }
+            pending = true;
+            visit = field(at, "revision=");
+            changed = field(at, "input_changes=");
+            dispatched = field(at, "dispatched=");
+            guest = 0;
+        }
+        if pending && strstr(at, "graph_index_bytes=") == at {
+            converged = field(at, "converged=");
+            equal_scalars = field(at, "equal_scalar_rows=");
+        }
+        if pending && strstr(at, "guest_rows=") == at {
+            guest = field(at, "guest_rows="); reused = field(at, "guest_reused=");
+        }
+        if strstr(at, "literal file=") == at {
+            if !pending || guest == 0 || field(at, "valid=") != 1 || revision == 4 { return 1; }
+            var value = field(at, "magnitude=");
+            var offset = field(at, "offset=");
+            var imported = strstr(at, "/producer.tower offset=") != null;
+            if !imported && strstr(at, "/entry.tower offset=") == null { return 1; }
+            var site: usize = 0;
+            while site < count {
+                if imported == (site == 0) && (revision == 0 ? originals[site] == value : sites[site].offset == offset) { break; }
+                site++;
+            }
+            if site == count || sites[site].calls + 1 != visit { return 1; }
+            var wanted = site == 0 ? producer[revision] : (site == 1 ? operand[revision] : originals[site]);
+            var dirty = site == 0 && (revision == 3 || revision == 6) || site == 1 && (revision == 2 || revision == 7);
+            var expected_visit = revision + (revision > 4 ? 0 : 1);
+            if value != wanted || visit != expected_visit || changed != convert(usize, dirty)
+                || (dispatched != 0) != dirty || (dirty && (converged == 0 || equal_scalars <= converged))
+                || (revision == 0 ? reused != 0 : guest != dispatched + reused) {
+                puts("Unexpected semantic literal result or guest dispatches"); return 1;
+            }
+            sites[site].offset = offset;
+            sites[site].calls++;
+            calls++;
+            pending = false;
+        }
+        if strstr(at, "revision=") == at && field(at, "file=") == 1 {
+            if revision >= saves || pending || field(at, "revision=") != revision
+                || calls != (revision == 4 ? 0 : count) { puts("Missing semantic literal site"); return 1; }
+            calls = 0; revision++;
+        }
+        at = next + 1;
+    }
+    return revision == saves && !pending ? 0 : 1;
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
     if argc == 4 && strcmp(argv[1], "location") == 0 { return check_locations(argv[2], argv[3]); }
     if argc != 3 { return 2; }
+    if strcmp(argv[1], "literals") == 0 { return check_literals(argv[2]); }
     var require_body = strcmp(argv[1], "minimal") == 0;
     if !require_body && strcmp(argv[1], "decoder") != 0 { return 2; }
     var trace: ByteBuffer = default;
@@ -62,6 +142,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     var at = trace.data;
     var scans: usize = 0;
     var nonpropagating: usize = 0;
+    var source_index = false;
     var revision: usize = 0;
     var file: usize = 0;
     var body: usize = 0;
@@ -74,8 +155,12 @@ export fn main(argc: i32, argv: u8**): i32 {
         *next = 0;
         if strstr(at, "kernel=body name=independent ") == at { body++; }
         if strstr(at, "kernel=lower name=independent ") == at { lower++; }
-        if strstr(at, "graph_index_bytes=") == at { nonpropagating += field(at, "converged="); }
+        if strstr(at, "graph_index_bytes=") == at {
+            if source_index { nonpropagating += field(at, "converged="); }
+            source_index = false;
+        }
         if strstr(at, "source_check revision=") == at {
+            source_index = true;
             if revision >= sizeof(decltype(entry_dispatches)) / sizeof(usize) || scans > 1 { return 1; }
             var changed = scans == 0 ? entry_dispatches[revision] : import_dispatches[revision];
             // On these ASCII replacements the sentinel comparison reconverges.
