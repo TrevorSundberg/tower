@@ -210570,6 +210570,32 @@ receipt still matched successful #327 and its recorded archive digest.
 The live index and catalog matched their deployment-manifest hashes, and
 the catalog still listed all three earlier examples.
 
+**Focused input and delayed completion on the real Pong canvas.** Host 12
+reused the published frame provider at `a25904661`, renderer at `0c19fc1ec`,
+and the checksummed `c24ca4be1` catalog and local reactors. Chromium selected
+the RTX 4070 Ti, NVIDIA 595.99.2.0, through ANGLE Vulkan. The 261×156 backing
+bitmap contained 40,716 opaque pixels. Clicking the court gave it keyboard
+focus and a two-pixel outline. W moved the left paddle's top row from 67 to
+48. Tab left the court while W was still down. The paddle occupied rows
+48–70 at both completed frames 25 and 45, while the rest of the image
+changed. Returning by Tab and pressing ArrowDown moved the top to 70.
+Primary pointer motion then placed it at 47.
+
+The browser probe held the notification from a completed GPU queue
+submission. Stop at frame 78 detached the focus target. Releasing the
+notification left all pixels unchanged and the total bitmap presentations
+at 80. Play advanced to frame 82. In a separate interleaving, W remained
+down and a script-mode submission stayed held while the ordinary project
+installed a fresh owner. The new paddle started at row 67. Releasing the
+old result left the stopped replacement on frame 6 with identical pixels
+and 103 total bitmap presentations. Switching out of Pong with a third
+notification held kept the subsequent presentation count at 108. The
+readbacks and Tower pixel verifier are in the [focused-canvas evidence](evidence/c31a689d-c1d6-4b3d-b536-21ec5c99aad8-focused-pong.tar.gz),
+SHA-256 `940304c4783d337d9a15f46a1484ced78d7dcf7ce9008b57c9e8013def39ba66`.
+The release site still served #327. This replay used the single-worker
+editor and measured event ordering. It changed no runtime code and did
+not measure frame latency.
+
 The picker installs Pong from the public seeds. A separate archive supplies
 the original three graphics projects and their stage receipts to the ZIP and
 saved-project migration. The existing source and library digest checks retire
