@@ -210767,3 +210767,13 @@ The .NET arithmetic check compared the new results against the independent
 Int128 operator on 6,234 lanes. The full ABI and state checks through
 65,535 bodies passed. The frozen worker CSVs characterize the earlier
 managed implementation. A paired timing of the revised loop is required.
+## Standalone Intgine Windows package and temporal scene
+
+Assignment 48cd94a1-03a5-4775-a596-94989f95e923 verified the pinned package
+under Windows x64 CoreCLR and the unmodified standalone scene under WSL
+Graph and Fast. Both accepted three-tick same-path corrections and undo,
+with zero guest dispatch on identical input. Both rejected command
+insertion and deletion at the EOF branch. The reported history bound was
+approached by eight bodies for one tick and neither backend could record
+a 17-body tick. The independent ring remains unqualified. See the
+[reproduction and captured evidence](../scaffolding/benchmarks/intgine/standalone/evidence/48cd94a1_windows_temporal/README.md).

@@ -1,0 +1,28 @@
+late_flip graph: Temporal repair requires a new control path
+failure revision 1, global span start 25161, entry base 26442
+insert graph: Temporal repair requires a new control path
+failure revision 1, global span start 26807, entry base 26442
+delete graph: Temporal repair requires a new control path
+failure revision 1, global span start 26807, entry base 26442
+1_8_1 graph: Temporal opcode history exhausted or missing a producer
+failure revision 0, global span start 0, entry base 26442
+9_1_1 graph: Temporal opcode history exhausted or missing a producer
+failure revision 0, global span start 0, entry base 26442
+17_1_1 graph: Temporal opcode history exhausted or missing a producer
+failure revision 0, global span start 0, entry base 26442
+late_flip fast: Temporal repair requires a new control path
+failure revision 1, global span start 22461, entry base 26442
+insert fast: Temporal repair requires a new control path
+failure revision 1, global span start 26807, entry base 26442
+delete fast: Temporal repair requires a new control path
+failure revision 1, global span start 26807, entry base 26442
+1_8_1 fast: Cannot retain Fast instruction output
+failure revision 0, global span start 25987, entry base 26442
+9_1_1 fast: Cannot retain Fast instruction output
+failure revision 0, global span start 27176, entry base 26442
+17_1_1 fast: Cannot retain Fast instruction output
+failure revision 0, global span start 22676, entry base 26442
+17-body package clamp graph: Temporal opcode history exhausted or missing a producer
+failure revision 0, global span start 0, entry base 26442
+17-body package clamp fast: Unsupported temporal Fast instruction
+failure revision 0, global span start 22676, entry base 26442
