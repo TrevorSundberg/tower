@@ -205211,6 +205211,15 @@ Both served CNAME and app.js matched the served manifest (SHA-256
 A successful Jenkins build and hosted archive for this source remain open.
 [Live receipt](https://tower-lang.org/kinmen-build.json)
 
+The assignment publisher later read back the shared-sequence evidence on
+main at `709de0c87161d67becdd10dd30873c63b8d48bd0`. Its 710-member archive
+is `a7f6e9e9e2ff9b7fcec4f48b9496f20160ebf1c8520d8727152eb84311a09ca2`.
+Rendering rechecked the archive manifest, both physical adapters and the
+alternate 8×19×5 extent. The two installed applications matched their
+complete guarded levels, and reversible edits changed and restored the
+shared sequence on both backends. Jenkins/site publication for this later
+revision remains separate from the successful #313 publication above.
+
 ### Jenkins 311 and the scene-plane WebGPU import audit
 
 Assignment `710aaf76-6663-4e02-827e-1616ef90884f`, host 11, December 3.
@@ -205380,6 +205389,18 @@ observation. Rendering received the SDK pin and device results in
 receipt `47418290-8f63-40c5-8a49-e1312e51f0f2`. This follow-up restores
 the hash literals lost to shell quoting in the journal. The source,
 binary and device receipts belong to the two published revisions above.
+
+**Atlas integration check.** Jenkins #314 ran source revision
+`31bf97cffcc45a1f7a1a7da507402452adaa6162` and finished with eight browser
+failures after 247 browser cases passed and two were skipped. The failures
+were the existing bound-color and retired-frame graphics cases. Their first
+diagnostics were the WebGPU vertex entry error
+`Entry point ""vs"" doesn't exist in the shader module`, and empty
+interpreter output during the retirement checks. No atlas module validation,
+readback or device assertion failed in that run. The atlas physical evidence
+above remains the qualification record. The earlier integrated #313 run for
+the provider-audit repair passed 532 Node and 255 Playwright cases, with two
+skips in each suite, and its hosted archive was independently verified.
 
 ### Whole-program temporal execution for ordinary stdin programs
 
