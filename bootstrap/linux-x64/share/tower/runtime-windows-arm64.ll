@@ -20083,7 +20083,7 @@ valid6:                                           ; preds = %if.end5
   ret i64 %54
 
 error:                                            ; preds = %if.end5
-  call void @tower_trap(ptr @80, i64 55688)
+  call void @tower_trap(ptr @80, i64 55742)
   unreachable
 
 if.body7:                                         ; preds = %if.end
@@ -20473,7 +20473,7 @@ valid37:                                          ; preds = %if.end36
   br i1 true, label %valid39, label %error40
 
 error38:                                          ; preds = %if.end36
-  call void @tower_trap(ptr @81, i64 56819)
+  call void @tower_trap(ptr @81, i64 56873)
   unreachable
 
 valid39:                                          ; preds = %valid37
@@ -20485,7 +20485,7 @@ valid39:                                          ; preds = %valid37
   br label %loop
 
 error40:                                          ; preds = %valid37
-  call void @tower_trap(ptr @82, i64 56819)
+  call void @tower_trap(ptr @82, i64 56873)
   unreachable
 
 if.body41:                                        ; preds = %if.else26
@@ -20572,7 +20572,7 @@ valid50:                                          ; preds = %if.end49
   br label %loop52
 
 error51:                                          ; preds = %if.end49
-  call void @tower_trap(ptr @83, i64 57096)
+  call void @tower_trap(ptr @83, i64 57150)
   unreachable
 
 loop52:                                           ; preds = %valid57, %valid50
@@ -20637,7 +20637,7 @@ valid57:                                          ; preds = %if.end56
   br label %loop52
 
 error58:                                          ; preds = %if.end56
-  call void @tower_trap(ptr @84, i64 57096)
+  call void @tower_trap(ptr @84, i64 57150)
   unreachable
 
 if.body59:                                        ; preds = %loop.end53
@@ -20779,7 +20779,7 @@ valid76:                                          ; preds = %if.end75
   br label %loop71
 
 error77:                                          ; preds = %if.end75
-  call void @tower_trap(ptr @85, i64 57096)
+  call void @tower_trap(ptr @85, i64 57150)
   unreachable
 
 if.body78:                                        ; preds = %if.end70
@@ -20860,7 +20860,7 @@ valid83:                                          ; preds = %loop81
   br i1 %380, label %valid85, label %error86
 
 error84:                                          ; preds = %loop81
-  call void @tower_trap(ptr @86, i64 57843)
+  call void @tower_trap(ptr @86, i64 57897)
   unreachable
 
 valid85:                                          ; preds = %valid83
@@ -20886,7 +20886,7 @@ valid85:                                          ; preds = %valid83
   br i1 true, label %valid87, label %error88
 
 error86:                                          ; preds = %valid83
-  call void @tower_trap(ptr @87, i64 57843)
+  call void @tower_trap(ptr @87, i64 57897)
   unreachable
 
 valid87:                                          ; preds = %valid85
@@ -20910,7 +20910,7 @@ valid87:                                          ; preds = %valid85
   br i1 %402, label %if.body89, label %if.else90
 
 error88:                                          ; preds = %valid85
-  call void @tower_trap(ptr @88, i64 57843)
+  call void @tower_trap(ptr @88, i64 57897)
   unreachable
 
 if.body89:                                        ; preds = %valid87
@@ -21207,7 +21207,7 @@ valid10:                                          ; preds = %if.end9
   br i1 %70, label %valid11, label %error12
 
 error:                                            ; preds = %if.end9
-  call void @tower_trap(ptr @89, i64 58819)
+  call void @tower_trap(ptr @89, i64 58873)
   unreachable
 
 valid11:                                          ; preds = %valid10
@@ -21222,7 +21222,7 @@ valid11:                                          ; preds = %valid10
   br i1 %76, label %if.body13, label %if.else14
 
 error12:                                          ; preds = %valid10
-  call void @tower_trap(ptr @90, i64 58819)
+  call void @tower_trap(ptr @90, i64 58873)
   unreachable
 
 if.body13:                                        ; preds = %valid11
@@ -21254,7 +21254,7 @@ valid16:                                          ; preds = %if.end15
   br label %loop
 
 error17:                                          ; preds = %if.end15
-  call void @tower_trap(ptr @91, i64 58819)
+  call void @tower_trap(ptr @91, i64 58873)
   unreachable
 }
 
