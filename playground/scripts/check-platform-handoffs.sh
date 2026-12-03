@@ -63,8 +63,9 @@ for variant in "${variants[@]}"; do
         windows-tooling)
             inputs+=(.github/workflows/windows_tooling.yml ':(exclude)playground/scripts/package-macos.sh') ;;
         metal|window|bound-vertex|display)
-            # Exclude only the Windows producer and its standalone D3D12 clear test.
+            # The Windows producer uses the C differential driver wrapper and D3D12 clear test.
             inputs+=(':(exclude)playground/scripts/package-windows-tooling.sh'
+                     ':(exclude)playground/scripts/c-backend-compiler.sh'
                      ':(exclude)scaffolding/tests/d3d12/clear.tower') ;;
         *) echo "Unknown handoff: $variant" >&2; exit 2 ;;
     esac

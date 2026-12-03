@@ -197362,6 +197362,85 @@ case list matched the seed. The complete language gate passed all eight
 decimal CTests and both TextMate fixtures on Node 22.23.5. Native Windows
 and Apple execution and the full Jenkins release are outside this measurement.
 
+### Windows C wrapper and Apple handoff reuse
+
+The distributed compiler manager assigned host 2 `af1c933b-c23b-440d-a78c-03c7a7c6f915`.
+At main `d3e451c43944347f5ad46d28ddb41c4029b27956`, a wrapper edit matched
+the shared scripts directory for all five Linux producers. The change excludes
+`playground/scripts/c-backend-compiler.sh` only in the four Apple cases.
+
+The audit followed each compiler selection into the checkout where it runs.
+
+| Handoff | Executed recipe and compiler |
+| --- | --- |
+| Metal | The triggering checkout runs `metal_frame/package.sh`. The shader and native Metal Makefiles use its bootstrap. The indexed step verifies the kit named by `metal.sha256`. LLVM and SPIR-V tools process their output. |
+| Window | Tools at `dcd640ac` fetch the SDK and build the native compiler through `build-native.sh` and CMake. The triggering example's `package.sh` and `build_slice.sh` pass this compiler to Ninja for the slices. |
+| Bound vertex | The window recipe uses the SDK tools at `dcd640ac` and selects the verified `bb8ff1d4` kit through `bound-vertex.sha256`. Its `TOWERC` builds the application slices and observer. |
+| Display | The window recipe selects the app and geometry from `b63a32f8`, and the monitor inventory from the triggering checkout. Both use the native compiler built at `dcd640ac`. |
+| Windows tooling | The package passes the triggering checkout's wrapper as the C differential compiler. The bounded Make driver calls the same function for each selected case. The wrapper executes `TOWER_SHADER_COMPILER` with the original arguments and `--jobs 1`. |
+
+The supplied bf93703a packet and its ten required members passed SHA-256.
+Reconciled parent `0a357ec7135d06fcb0e378b9aa8b12bfd3a17923` already descends
+from `7f8ef4ea`. It contains wrapper blob `cf4a8ec4` and the Windows recipe that
+executes it. All five producer markers, archive checks and 385 regular file
+hashes matched the retained parent production. Fixture child
+`c280d62aafffd1e879fc45dfe118b2bbb1d951ab` adds a conditional trace before the
+wrapper's existing exec. Both arms ran the default dispatcher at this child
+with identical copies of the five transports. The pathspec was the sole
+difference between the two dispatcher overlays.
+
+The candidate restored all 20,705,280 bytes of the four Apple transports.
+The producer markers stayed at the parent. All four handoff directories,
+inner archives and their 148 Metal, 12 window, eight bound-vertex and 14
+display files matched the supplied originals. Independent script entry logs
+counted five real producer launches in the baseline and one in the candidate.
+All 196 wrapper invocations in each arm came from Windows C preparation.
+The first trace comparison included the randomized private staging directory
+in the working-directory field and failed. Comparing the compiler commands
+after that field gave identical traces. Both Windows rebuilds passed all 56 C
+comparisons and reproduced the seed's expectation JSON, 16-row indirect case
+list, generated C and indirect payloads. The two same-child Windows archives
+differed in bytes 5 and 6 of each historical COFF runtime object and in their
+checksum manifest.
+
+A separate child of the tested main, `2926af294a8e1650f5e40b8aa9a616f3dfd40f7f`,
+carried the identical trace edit. Its current bounded two-job Windows package
+executed the wrapper 196 times across all 28 registered case directories,
+passed the 56 comparisons and reproduced the seed's expectation and case files.
+
+GNU time covered `bash playground/scripts/check-platform-handoffs.sh` in both
+orders on the same Intel Core Ultra 9 285K. Both host timing locks were held.
+Each invocation used CPUs 4 and 5, two build jobs, PRoot, Debian LLVM 19.1.7
+and GCC 12.2. The timing CPUs sampled 99–100% idle before each arm. Each
+checkout build tree and package stage started empty. The native tools, SDK
+zip and parent transports were warm. OS page residency and vendor fetch
+latency were uncontrolled. Peak RSS is the maximum for an individual process.
+
+| Run order | Prepare / restore | Wall s | User s | System s | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Baseline | 5 / 0 | 168.53 | 139.92 | 48.13 | 790412 |
+| Candidate | 1 / 4 | 84.71 | 62.65 | 31.40 | 239592 |
+| Candidate | 1 / 4 | 87.17 | 64.39 | 32.23 | 239808 |
+| Baseline | 5 / 0 | 178.05 | 142.11 | 49.34 | 790244 |
+
+A shell boundary probe passed arguments with spaces, an empty argument, a
+literal asterisk and `--` through the parent and edited wrapper. The received
+argument bytes, stdout, stderr and statuses 0 and 71 matched. Separately, a
+refusal inside the real C wrapper made the Windows producer exit 1. The failed
+revision wrote no Windows marker and preserved all five transports. Repairing
+to the traced wrapper rebuilt Windows at `83ad0bb3` and restored four from the
+parent. An explicit Metal request then built the repair revision. Editing the
+shared shader staging function recorded each of the five variants inside the
+function at `03ef429c` and rebuilt and verified all five.
+
+The 22-case dispatch fixture now counts one Windows launch on wrapper
+addition and edit. Its other expectations are unchanged, including compiler
+selection, distribution changes and editor gating. The earlier bf93703a
+packet supplies the unaffected shallow-history, sibling rejection, corrupt
+member, concurrent writer and interrupted replacement controls. The pathspec
+changes shell-level cache selection. Compiler instrumentation and native Apple
+and Windows execution are outside this Linux package comparison.
+
 ### Cold Linux window, bound-vertex and display handoffs in one invocation
 
 Distributed compiler assignment `9a682101-e037-4c22-8de3-bbfcee12f2e7`
