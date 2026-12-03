@@ -197021,6 +197021,62 @@ statuses and zero check runs for the pushed revision. Rendering manager
 receipt `e79a96c2-ad07-40f5-98e2-cd08162794fb` requests matching build
 verification. This journal update records the source publication.
 
+#### GPU controls for the compiler team's frozen CPU vector oracle
+
+The rendering manager identified the CPU oracle at
+`c060cf4543b6525f35de9d4bb9aa3db622a4a6ae` while compiler assignment
+`c58ce148` prepared its checked expression and compiler/resources pin.
+Host 12 used the emitter from `3d15929e` with checkout `3778d5fa`.
+All 21 oracle files matched the Git snapshot. The SHA-256 of
+`inputs.tower` was `29496a99aed233dd8608b04a8f5b322d04277a967889fe1033edb77bd2bbd772`.
+The 18 programs in `baseline.jsonl` reproduced the reactor results in
+Graph and Fast at one and four jobs. The control printed `1`. Each of
+the 17 rejections matched its diagnostic text and source byte position.
+The linked x86-64 control and the formatted/reparsed scalar Foundation
+also printed `1`. That Foundation file is a scalar reference for the
+handoff.
+
+The native packet writer imported the frozen `left()` and `right()`.
+The shader fetched them through the production two-plane image entry.
+Every 13×11 RGBA32F output was compared with the native prediction along
+with both source layers and both guards (11,440 bytes total). The hardware
+was NVIDIA RTX 4070 Ti, Vulkan driver 595.99.02. Chromium 159.0.8154.6
+reported the same GPU and driver on its Vulkan-backed WebGPU adapter.
+The software reference ran separately on Vulkan SwiftShader driver ID 10,
+version 20971520 and WebGPU SwiftShader 5.0.0. Each adapter completed all
+six captures. Vulkan reported a signaled fence. WebGPU awaited submission
+and mapping and compared every byte.
+
+| Shader control | Result words (hexadecimal RGBA) | Full packet SHA-256 prefix |
+| --- | --- | --- |
+| Existing add helper | 40a00000 40000000 c1000000 3f000000 | 5686d4d5 |
+| Existing scale helper, factor −2 | c0c00000 40800000 80000000 00000000 | 90859892 |
+| Explicit fields for yx, or a saved-lane swap | c0000000 40400000 00000000 80000000 | 599e87d9 |
+| Explicit fields for grg, alpha retained | c0000000 40400000 c0000000 80000000 | 17cfbd59 |
+| Explicit fields for wzxx | 80000000 00000000 40400000 40400000 | 619f6e8c |
+
+Real SPIR-V contained four-lane `OpFAdd` and `OpVectorTimesScalar` for
+the two helpers. Each Vulkan module passed `spirv-val --target-env vulkan1.1`.
+Direct WGSL ran through the same entry and matched the Vulkan packet.
+With the same bindings, direct source edits for add, both scale orders,
+three swizzle reads and the overlapping write all exited 1 on each
+target and preserved the preceding module and manifest. An initial
+untyped scalar-left edit failed at literal inference. The typed f32
+factor reached the same aggregate mismatch as the CPU program. The
+explicit-field controls establish the target lane bits. Ordinary syntax,
+single evaluation and effect ordering in a device expression still need
+the producer's checked nodes. Host 12 reported the controls in rendering
+manager receipt `14546696-e8c0-4c0b-97ee-91869ed7a558`.
+
+The archive contains runnable Tower fixtures, the three replay commands
+and their source scripts, full packets, both shader formats and adapter
+receipts. Its SHA-256 is
+`e8c0687e4292f479f8c40597cad48c83bc327973fdb9e62125d05e67df12a6dd`.
+This evidence update exercises the published compiler and changes no
+backend implementation. No performance comparison or new instrumentation
+was needed.
+[Frozen oracle comparison and replay](evidence/cpu_vector_oracle_gpu_baseline.tar.gz)
+
 ### Retaining the indexed graphics selectors on Linux
 
 Rendering assignment `b933598c-5b80-4780-996e-26d0ebc9b747` on host 4 started at `b53ffca7563cae15d7c08c102f048e4b2fafac39` and fetched main `4b5aa51dea680a91fafd5c1c5ae711af84446ff9`. The `1708c42b` packet at `c7d4052b` verified as SHA-256 `13f5557db9028f45f571cb39a0fe55acf33bbe396adfd447fb6117aef8521321`. Its stock and location-3 sources, standalone modules, manifests, device pixels and indirect records supply the references here. `a38a69df` separately observed both stage visits during an application edit.
