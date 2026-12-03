@@ -205071,9 +205071,9 @@ TSan result. Full source-level UBSan and proprietary GPU driver
 instrumentation were unavailable.
 
 **SDK publication and independent receiver.** The assigned publisher pushed and
-read back source . Its first
+read back source `8f16abe557c8da3f16dd14fac8ba249ccf21d192`. Its first
 check passed standalone emission but the native receiver tried to import
- from the standard compiler-only resources. The publisher
+`counted_record` from the standard compiler-only resources. The publisher
 used the checkout's libraries for the source receiver. The consumable
 [SDK](../distributions/tower-atlas-mip-8f16abe5-linux-x64.tar.gz) adds the
 receiver's actual Tower depfile inputs to the entire clean installation.
@@ -205081,20 +205081,31 @@ A fresh extraction verified all 160 members, reproduced the two modules
 and passed all four cases on both physical backends using its own installed
 resources and the documented external LLVM, Vulkan and browser tools.
 
-Archive SHA-256 .
-SPIR-V .
-WGSL .
+Archive SHA-256 `2bafc70bcbcd12c4038d047d4dfc4740197d464f07ee0447b0b989ab2165dc38`.
+SPIR-V `b8a0cb6cb2db3293e5e6a266cf65f0e61e55c740cae82b0bfdfe3fd711d2ea7b`.
+WGSL `dbdf25b1018f01f29d291438307c112d5fff419a3d387897198a413e547b7645`.
 The [evidence archive](evidence/atlas_mip_92937f00.tar.gz) verified all 185
 member hashes and matched the assigned return file at SHA-256
-. A second TSan receiver run mapped the failing PC into
-. The local symbolizer supplied no
+`aafc8a187b3f6f562785af024808c503b265cb80ed3d5a4bd0e569b12ef4c4bc`.
+A second TSan receiver run mapped the failing PC into
+`libclang_rt.tsan-x86_64.so+0xd57cb`. The local symbolizer supplied no
 function name. The source-level reason for the runtime fault remains open.
 
 The source revision had zero GitHub check runs and status contexts. The
 Jenkins job API returned HTTP 401 on host 11. The live site still served
-revision  and archive SHA-256
-.
-The served manifest SHA-256 was .
+revision `3c9226666580437846654fae2aa8e7d043a686ed` and archive SHA-256
+`be6301caafe1dbc71997ab02c37dd4cdd7a2cd4f14d21b72e7d56348637c2592`.
+The served manifest SHA-256 was `a560fa9b0caaf4bf77c4f938894e93303e3115e88b550dc1df4c42aea5c230a3`.
 Both served CNAME and app.js matched the manifest between equal live
 receipts. A matching Jenkins success and site archive for the atlas
 source remain unverified. [Live receipt](https://tower-lang.org/kinmen-build.json)
+
+The publisher read back SDK and evidence commit
+`dea74c6861b87752a280a37d05b5f4587ad10a7c` on main. At 15:21 UTC the
+Jenkins API returned 401 for the job query. GitHub returned zero check
+runs and zero status contexts for that commit. The hosted revision,
+archive digest and two served asset checks matched the preceding source
+observation. Rendering received the SDK pin and device results in
+receipt `47418290-8f63-40c5-8a49-e1312e51f0f2`. This follow-up restores
+the hash literals lost to shell quoting in the journal. The source,
+binary and device receipts belong to the two published revisions above.
