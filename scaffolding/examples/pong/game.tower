@@ -1,0 +1,81 @@
+import tower;
+import library.float_vectors;
+
+// The court runs from -1 to 1 on each axis, with positive Y pointing up.
+var TickRate: u32 = 120;
+var PaddleX: f32 = 0.92;
+var PaddleHalfWidth: f32 = 0.018;
+var PaddleHalfHeight: f32 = 0.18;
+var BallRadius: f32 = 0.025;
+var PlayerSpeed: f32 = 1.6;
+var ComputerSpeed: f32 = 0.65;
+var BallSpeed: f32 = 0.88;
+
+struct Game {
+    player: f32; computer: f32;
+    ball: f32_2; velocity: f32_2;
+    player_score: u32; computer_score: u32;
+}
+
+struct Controls {
+    axis: f32;           // +1 up, -1 down; zero when both keys are held.
+    pointer_moved: bool; // Consume this edge on the first simulation tick.
+    pointer_y: f32;
+}
+
+fn bounded(value: f32, limit: f32): f32 {
+    if value < -limit { return -limit; }
+    if value > limit { return limit; }
+    return value;
+}
+
+fn serve(game: Game*, direction: f32): void {
+    game.ball = default;
+    game.velocity = {x: direction * BallSpeed, y: BallSpeed * 0.4};
+}
+
+fn new_game(): Game {
+    var game: Game = default;
+    serve(&game, 1.0);
+    return game;
+}
+
+// Mirror the overshoot so a wall bounce preserves the distance travelled.
+fn wall_y(y: f32): f32 {
+    var contact = bounded(y, 1.0 - BallRadius);
+    if contact == y { return y; }
+    return contact - (y - contact);
+}
+
+fn tick(game: Game*, input: Controls): void {
+    var dt: f32 = 1.0 / convert(f32, TickRate);
+    var travel = 1.0 - PaddleHalfHeight;
+    var player = game.player + bounded(input.axis, 1.0) * PlayerSpeed * dt;
+    if input.pointer_moved { player = input.pointer_y; }
+    game.player = bounded(player, travel);
+    game.computer = bounded(game.computer + bounded(game.ball.y - game.computer, ComputerSpeed * dt), travel);
+
+    var direction: f32 = 1.0;
+    var paddle = game.computer;
+    if game.velocity.x < 0.0 { direction = -1.0; paddle = game.player; }
+    var face = direction * (PaddleX - PaddleHalfWidth - BallRadius);
+    var x = game.ball.x + game.velocity.x * dt;
+    var y = game.ball.y + game.velocity.y * dt;
+    if direction * (face - game.ball.x) >= 0.0 && direction * (x - face) >= 0.0 && game.velocity.x != 0.0 {
+        var hit_time = (face - game.ball.x) / game.velocity.x;
+        var hit_y = wall_y(game.ball.y + game.velocity.y * hit_time);
+        var offset = hit_y - paddle;
+        var reach = PaddleHalfHeight + BallRadius;
+        if offset >= -reach && offset <= reach {
+            game.velocity.x = -game.velocity.x;
+            game.velocity.y = bounded(offset / PaddleHalfHeight, 1.0) * BallSpeed;
+            x = face + game.velocity.x * (dt - hit_time);
+            y = hit_y + game.velocity.y * (dt - hit_time);
+        }
+    }
+    if x > 1.0 + BallRadius { game.player_score++; serve(game, 1.0); return; }
+    if x < -1.0 - BallRadius { game.computer_score++; serve(game, -1.0); return; }
+    var reflected = wall_y(y);
+    if reflected != y { game.velocity.y = -game.velocity.y; }
+    game.ball = {x: x, y: reflected};
+}

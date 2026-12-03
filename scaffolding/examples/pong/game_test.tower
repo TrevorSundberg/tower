@@ -1,0 +1,49 @@
+import tower;
+import library.testing;
+import game;
+
+test() {
+    var g = new_game();
+    tick(&g, {axis: 1.0, pointer_moved: true, pointer_y: -0.5});
+    assert(g.player == -0.5);
+    tick(&g, {axis: 1.0, pointer_moved: false, pointer_y: -0.5});
+    assert(g.player > -0.5 && g.player < 0.0);
+    tick(&g, {axis: 0.0, pointer_moved: true, pointer_y: 2.0});
+    assert(g.player == 1.0 - PaddleHalfHeight);
+    assert(g.computer > 0.0 && g.computer < g.ball.y);
+}
+
+test() {
+    var g = new_game();
+    var face = PaddleX - PaddleHalfWidth - BallRadius;
+    g.ball = {x: -face + 0.001, y: 0.1};
+    g.velocity = {x: -BallSpeed, y: 0.0};
+    tick(&g, default);
+    assert(g.velocity.x > 0.0 && g.velocity.y > 0.0 && g.ball.x > -face);
+    g.ball = {x: face - 0.001, y: -0.05};
+    tick(&g, default);
+    assert(g.velocity.x < 0.0 && g.velocity.y < 0.0 && g.ball.x < face);
+    g.ball.y = 1.0 - BallRadius - 0.001;
+    g.velocity.y = 0.5;
+    tick(&g, default);
+    assert(g.velocity.y < 0.0 && g.ball.y < 1.0 - BallRadius);
+}
+
+test() {
+    var g = new_game();
+    g.ball = {x: PaddleX - PaddleHalfWidth - BallRadius - 0.001, y: 0.75};
+    g.velocity.y = 0.0;
+    for (var i: u32 = 0; i < TickRate && g.player_score == 0; i++) { tick(&g, default); }
+    assert(g.player_score == 1 && g.computer_score == 0);
+    assert(g.ball.x == 0.0 && g.ball.y == 0.0 && g.velocity.x > 0.0);
+    g.ball.x = -1.0 - BallRadius;
+    g.velocity.x = -BallSpeed;
+    tick(&g, default);
+    assert(g.player_score == 1 && g.computer_score == 1 && g.velocity.x < 0.0);
+}
+
+test() {
+    var g = new_game();
+    for (var i: u32 = 0; i < 4 * TickRate; i++) { tick(&g, default); }
+    assert(g.player_score == 0 && g.computer_score == 1);
+}
