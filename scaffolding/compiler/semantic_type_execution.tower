@@ -33,6 +33,7 @@ struct SemanticTypeExecution {
     kind: u32;
     first: u64;
     second: u64;
+    third: u64;
     input: FoundationType;
     extent: FoundationType;
     type: FoundationType;
@@ -117,7 +118,7 @@ export fn sem_type_execution_request(c: SemanticContext*, owner: void*, request:
     }
     *state = { owner: owner, subject: request.subject, sequence: request.sequence,
         receipt: *receipt, request: request, kind: request.kind, first: request.first,
-        second: request.second, input: request.input, ..default };
+        second: request.second, third: request.third, input: request.input, ..default };
     if operation.right != null { state.extent = sem_get(operation.right).type; }
     var id = work_request(&c.queries, owner, query, convert(u64, request.sequence));
     if id == 0 {
@@ -154,6 +155,7 @@ fn sem_type_execution_current(c: SemanticContext*, state: SemanticTypeExecution*
         && request.sequence == state.sequence && !request.ready && !request.failed;
     if !valid { return false; }
     if request.kind != state.kind || request.first != state.first || request.second != state.second
+        || request.third != state.third
         || request.input.scalar != state.input.scalar || request.input.pointers != state.input.pointers
         || request.input.record != state.input.record || request.input.pointer_bytes != state.input.pointer_bytes
         || request.input.denied_arithmetic != state.input.denied_arithmetic { return false; }
@@ -231,10 +233,13 @@ export fn sem_type_execution_pump(c: SemanticContext*): SemanticPumpResult {
                 if scalar == InvalidTypeScalar { sem_type_execution_error(c, request, "Unsupported primitive numeric width"); }
                 else {
                     state.type = { scalar: scalar, pointer_bytes: c.program.pointer_bytes, ..default };
-                    if floating && sem_get(state.subject).right != null {
-                        if request.second > convert(u64, FloatingArithmeticMask) {
-                            sem_type_execution_error(c, request, "Unsupported floating arithmetic policy bits");
-                        } else { state.type.denied_arithmetic = FloatingArithmeticMask ^ convert(u32, request.second); }
+                    var policy = floating && sem_get(state.subject).right != null ? request.second
+                        : integer && sem_get(state.subject).third != null ? request.third : ~convert(u64, 0);
+                    if policy != ~convert(u64, 0) {
+                        if policy > convert(u64, BinaryArithmeticMask) {
+                            sem_type_execution_error(c, request,
+                                floating ? "Unsupported floating arithmetic policy bits" : "Unsupported integer arithmetic policy bits");
+                        } else { state.type.denied_arithmetic = BinaryArithmeticMask ^ convert(u32, policy); }
                     }
                 }
             }

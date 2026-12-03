@@ -179,5 +179,27 @@ This increment covers binary and compound addition, subtraction,
 multiplication and division. Comparison, unary and increment operations,
 conversions and literal contextualization still use compiler rules.
 Unconstrained decimal literals still select the raw f64 representation.
-Integer, boolean, enum, pointer, array, record, function and metatype policies
-remain to be migrated. Integer binary operations are the next scalar case.
+Boolean, enum, pointer, array, record, function and metatype policies remain to
+be migrated.
+
+### Integer binary arithmetic policy
+
+An integer type declaration can use the same staged policy capture to restrict
+addition, subtraction, multiplication and division. The low bits have the same
+meaning as the floating policy. Integer width and signedness remain part of the
+representation, so wrapping, shifts and comparisons retain their existing
+rules.
+
+```tower
+import tower;
+var Difference: type = i32 : 14;
+var Sample: type = Difference;
+fn subtract(x: Sample, y: Sample): Sample { return x - y; }
+```
+
+Transparent aliases inherit the resolved policy and can narrow it further.
+An integer representation with an explicit policy reconstructs as
+`integer_type(width, signedness, allowed)`. Raw two-argument integer
+representations remain unchanged. The current policy covers the four arithmetic
+operations. Remainder, bitwise operations, shifts, comparisons, unary
+operations and conversions continue to use their existing compiler rules.

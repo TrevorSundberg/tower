@@ -44,7 +44,8 @@ var OSub: u32 = 1;
 var OMul: u32 = 2;
 var ODiv: u32 = 3;
 // The four low policy bits select the existing add/subtract/multiply/divide operations.
-var FloatingArithmeticMask: u32 = (1 << (ODiv + 1)) - 1;
+var BinaryArithmeticMask: u32 = (1 << (ODiv + 1)) - 1;
+var FloatingArithmeticMask: u32 = BinaryArithmeticMask;
 var ORem: u32 = 4;
 var OAnd: u32 = 5;
 var OOr: u32 = 6;

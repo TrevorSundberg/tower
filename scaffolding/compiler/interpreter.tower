@@ -873,6 +873,7 @@ fn ix_construct_type(m: IMExecution*, node: void*, n: FoundationNode*, offset: u
         *request = { owner: owner, subject: node, sequence: sequence, kind: n.op, budget: m.state.budget, ..default };
         if n.left != null { request.first = ix_read(m, n.left, offset); }
         if n.right != null { request.second = ix_read(m, n.right, offset); }
+        if n.third != null { request.third = ix_read(m, n.third, offset); }
         if !ix_ok(m) { return 0; }
         if n.op == convert(u32, TypeConstructionKind.Pointer) || n.op == convert(u32, TypeConstructionKind.Array) {
             var reference = request.first;

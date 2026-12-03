@@ -15,6 +15,7 @@ struct IMTypeConstruction {
     kind: u32;
     first: u64;
     second: u64;
+    third: u64;
     input: FoundationType;
     result: FoundationType;
     error: work_vector(u8);

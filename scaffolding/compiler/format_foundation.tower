@@ -27,6 +27,8 @@ extern fn semantic_signed(t: FoundationType*): bool;
 
 extern fn semantic_mask(t: FoundationType*): u64;
 
+extern fn semantic_width(t: FoundationType*): u32;
+
 fn format_is_Program(n: FoundationNode*): bool {
     var selected = n.kind == KProgram;
     return selected;
@@ -318,9 +320,17 @@ fn format_type(f: FormatEngine*, t: FoundationType*): void {
         } else {
             if t.denied_arithmetic != 0 && (t.scalar == SF32 || t.scalar == SF64) {
                 format_text(f, t.scalar == SF32 ? "float_type(32, " : "float_type(64, ");
-                format_unsigned(f, convert(u64, FloatingArithmeticMask ^ t.denied_arithmetic));
+                format_unsigned(f, convert(u64, BinaryArithmeticMask ^ t.denied_arithmetic));
                 format_text(f, ")");
-            } else { format_text(f, f.source_names ? semantic_scalar_name(t.scalar) : type_primitive_spelling(t.scalar)); }
+            } else {
+                if t.denied_arithmetic != 0 && semantic_integer(t) {
+                    format_text(f, "integer_type(");
+                    format_unsigned(f, convert(u64, semantic_width(t)));
+                    format_text(f, semantic_signed(t) ? ", 1, " : ", 0, ");
+                    format_unsigned(f, convert(u64, BinaryArithmeticMask ^ t.denied_arithmetic));
+                    format_text(f, ")");
+                } else { format_text(f, f.source_names ? semantic_scalar_name(t.scalar) : type_primitive_spelling(t.scalar)); }
+            }
         }
     }
     format_repeat(f, 42, convert(usize, t.pointers));
@@ -409,14 +419,15 @@ fn format_expression_body(f: FormatEngine*, entity: void*): void {
     if n.kind == KTypeConstruct {
         var name: u8* = null;
         var binary = false;
+        var ternary = false;
         match convert(TypeConstructionKind, n.op) {
-            TypeConstructionKind.Integer => { name = "integer_type"; binary = true; }
+            TypeConstructionKind.Integer => { name = "integer_type"; binary = true; ternary = n.third != null; }
             TypeConstructionKind.Floating => { name = "float_type"; binary = n.right != null; }
             TypeConstructionKind.Pointer => { name = "pointer_type"; }
             TypeConstructionKind.Array => { name = "array_type"; binary = true; }
             _ => { f.result.failed = true; return; }
         }
-        if n.left == null || (n.right != null) != binary {
+        if n.left == null || (n.right != null) != binary || (n.third != null) != ternary {
             f.result.failed = true;
             return;
         }
@@ -426,6 +437,10 @@ fn format_expression_body(f: FormatEngine*, entity: void*): void {
         if binary {
             format_text(f, ", ");
             format_integer_argument(f, n.right, SI32);
+        }
+        if ternary {
+            format_text(f, ", ");
+            format_integer_argument(f, n.third, SI32);
         }
         format_text(f, ")");
         return;

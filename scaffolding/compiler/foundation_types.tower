@@ -23,6 +23,7 @@ struct FoundationNode {
     binding: void*;
     left: void*;
     right: void*;
+    third: void*;
     value: void*;
     target: void*;
     body: void*;

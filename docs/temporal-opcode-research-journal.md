@@ -206487,3 +206487,51 @@ the counts and identical input dispatched neither callback. This is a
 separate compiler binary. Its results cannot be added to the native decoder
 receipt as if both stages ran under one owner. The next integration uses
 the Graph owner's checked opcode request, first published at 91f0fe1c.
+### Integer binary arithmetic policy implementation
+
+Assignment `3d27160e-b9a3-575c-83c9-593021499dfc`, host 2, started from main
+`01b23c53ce9d6e8baa42ebbd37b5f85c4cb8b125` after `git pull --rebase`. The
+existing floating implementation stores policy restrictions in
+`FoundationType.denied_arithmetic`, binds the staged declaration operand through
+the declaration dependency, and reconstructs restricted floating types in
+Foundation. Integer declarations still used the two-argument constructor, so
+the first implementation extended the same path with an optional third integer
+policy operand and a `FoundationNode.third` field. The four low bits retain the
+existing add, subtract, multiply and divide ordering. Remainder, bitwise
+operations, shifts, comparisons, unary operations and conversions remain on
+their existing rules.
+
+The successor compiled from the working semantic sources with
+`TOWER_LLVM_ROOT=/tmp/tower-26e9/sys/usr/lib/llvm-19`,
+`TOWER_SYSROOT=/tmp/tower-26e9/sys`, `TOWER_BUILD_JOBS=2` and the checked
+`bootstrap/linux-x64/towerc` into `build/int_policy_successor_20261203_6`.
+The first attempt exposed the host's missing `/usr/lib/llvm-19`; the extracted
+LLVM 19.1.7 sysroot was then used without changing source inputs. The build
+completed with the Tower-built compiler and external LLVM.
+
+The successor accepted `var Restricted: type = i32 : 14`, preserved a
+transparent alias and rejected alias addition with
+`The integer type policy disallows this arithmetic operation`. Subtraction and
+negative multiplication produced `4294967295` and `4294967284` in Graph and
+Fast at one and four jobs. Foundation emitted
+`integer_type(32, 1, 14)`, and an independent reparse produced identical
+Foundation bytes with SHA-256
+`b681d61b6f9b16e58f2b81104d2562fc6e04ac84e79f3a25a304628774161672` and the
+same two output words. A restricted shift remained accepted. An unrestricted
+`i8` compound increment wrapped `127` to `-128`. Negative policy operands
+were rejected with `Unsupported integer arithmetic policy bits`. Interpreted
+wasm32 Graph and Fast both reproduced the two output words, and a wasm32 object
+library compile succeeded for the exported restricted alias module.
+
+The implementation is currently source-compatible with the pinned bootstrap,
+but the standard integer declarations have not yet adopted the new suffix or
+constructor syntax. A complete successor package and public bootstrap pin must
+precede that source adoption. The remaining policy families are remainder,
+bitwise, shifts, comparisons, unary and conversion operations. Performance
+comparison and package publication remain open.
+
+The direct `towerc --test scaffolding/tests/format_suite_test.tower` attempts at
+jobs 1 and 4 stopped before test registration because the standalone compiler
+has no native interpreter binding for `driver_read_file`. This is an owner
+entry-point limitation, not a policy result. The focused CLI, Foundation
+reparse and wasm32 object checks above use ordinary compiler entry points.

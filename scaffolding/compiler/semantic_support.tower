@@ -178,7 +178,8 @@ export fn semantic_float(t: FoundationType*): bool {
 fn sem_binary_policy(c: SemanticContext*, node: void*, operation: u32, type: FoundationType*): void {
     if type.denied_arithmetic != 0 && type.pointers == 0 && operation <= ODiv
         && (type.denied_arithmetic & (1 << operation)) != 0 {
-        sem_fail(c, node, "The floating type policy disallows this arithmetic operation");
+        sem_fail(c, node, semantic_float(type) ? "The floating type policy disallows this arithmetic operation"
+            : "The integer type policy disallows this arithmetic operation");
     }
 }
 
@@ -402,8 +403,18 @@ fn sem_type_name(c: SemanticContext*, t: FoundationType*): u8* {
         } else {
             name = semantic_scalar_name(t.scalar);
             if t.denied_arithmetic != 0 {
-                name = sem_cat(c, t.scalar == SF32 ? "float_type(32, " : "float_type(64, ",
-                    sem_cat(c, sem_decimal(c, convert(u64, FloatingArithmeticMask ^ t.denied_arithmetic)), ")"));
+                if semantic_float(t) {
+                    name = sem_cat(c, t.scalar == SF32 ? "float_type(32, " : "float_type(64, ",
+                        sem_cat(c, sem_decimal(c, convert(u64, BinaryArithmeticMask ^ t.denied_arithmetic)), ")"));
+                } else {
+                    if semantic_integer(t) {
+                        var width = sem_decimal(c, convert(u64, semantic_width(t)));
+                        var sign = semantic_signed(t) ? "1, " : "0, ";
+                        var mask = sem_decimal(c, convert(u64, BinaryArithmeticMask ^ t.denied_arithmetic));
+                        name = sem_cat(c, "integer_type(", sem_cat(c, width,
+                            sem_cat(c, ", ", sem_cat(c, sign, sem_cat(c, mask, ")")))));
+                    }
+                }
             }
         }
     }
