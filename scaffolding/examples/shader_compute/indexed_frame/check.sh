@@ -35,7 +35,7 @@ installed() {
     (cd "$out/installed" && node "$example/webgpu.mjs" app.wasm "$dest/input.bin" "$dest/expected.bin" "$result" "$@")
 }
 run() {
-    local variant=$1 oracle=$2
+    local variant=$1 oracle=$2 asset_binding=$3
     local dest="$out/$variant"
     mkdir "$dest"
     stage "$dest" spv
@@ -43,15 +43,15 @@ run() {
     "$sdk/bin/spirv-val" --target-env vulkan1.1 "$dest/module.spv"
     "$sdk/bin/spirv-dis" "$dest/module.spv" -o "$dest/module.spvasm"
     "$sdk/bin/spirv-cross" "$dest/module.spv" --reflect >"$dest/reflect.json"
-    jq -e '. as $m | .entryPoints[0].workgroup_size == [2,1,1] and
+    jq -e --argjson asset "$asset_binding" '. as $m | .entryPoints[0].workgroup_size == [2,1,1] and
         ([.ssbos[] | [.set,.binding,(.readonly // false),$m.types[.type].members[0].type,$m.types[.type].members[0].array_stride]] | sort)
-         == [[0,1,false,"uint",4],[1,2,false,"uint",4],[1,3,true,"vec4",16]] and
+         == [[0,1,false,"uint",4],[1,2,false,"uint",4],[1,$asset,true,"vec4",16]] and
          ([.push_constants[] | $m.types[.type].members[] | [.type,.offset]] == [range(32) | ["uint", .*4]])' "$dest/reflect.json"
     for op in 'BuiltIn LocalInvocationIndex' 'BuiltIn WorkgroupId' 'OpBitcast %uint'; do grep -F "$op" "$dest/module.spvasm"; done
     for ext in wgsl spv; do
         local receipt="$dest/module.$ext.manifest"
         for line in 'layout=storage-rw-u32,group0,binding1,stride4' 'parameter2=storage-rw-u32,group1,binding2,stride4' \
-            'resource=storage-read-f32x4,group1,binding3,stride16' 'builtins=local-invocation-index,workgroup-id-z' 'workgroup=2,1,1'; do
+            "resource=storage-read-f32x4,group1,binding${asset_binding},stride16" 'builtins=local-invocation-index,workgroup-id-z' 'workgroup=2,1,1'; do
             grep -Fx "$line" "$receipt"
         done
     done
@@ -77,23 +77,27 @@ run() {
     "$dest/vulkan" "$dest/input.bin" "$dest/vulkan.bin" | tee "$dest/vulkan.log"
     grep -F 'discrete GPU (hardware)' "$dest/vulkan.log" || grep -F 'integrated GPU (hardware)' "$dest/vulkan.log"
     cmp "$dest/expected.bin" "$dest/vulkan.bin"
-    installed "$dest" "$dest/webgpu.bin" | tee "$dest/webgpu.log"
+    INDEXED_FRAME_EXPECT_ASSET_BINDING=$asset_binding installed "$dest" "$dest/webgpu.bin" | tee "$dest/webgpu.log"
     cmp "$dest/webgpu.bin.wgsl" "$dest/module.wgsl"
 }
-run ordinary expected
-installed "$out/ordinary" "$out/ordinary/cancelled.bin" --cancel | tee "$out/ordinary/cancelled.log"
-cmp "$out/ordinary/input.bin" "$out/ordinary/cancelled.bin"
 sed -i 's/+ lane].b/+ lane].a/' "$out/words.tower"
-run edited edited
+run edited edited 3
+cp "$example/words.tower" "$out/words.tower"
+run ordinary expected 3
 if cmp -s "$out/ordinary/expected.bin" "$out/edited/expected.bin"; then echo 'edit did not change expected words' >&2; exit 1; fi
-sed -i 's/group: 1, binding: 3/group: 1, binding: 2/' "$out/words.tower"
+INDEXED_FRAME_EXPECT_ASSET_BINDING=3 installed "$out/ordinary" "$out/ordinary/cancelled.bin" --cancel | tee "$out/ordinary/cancelled.log"
+cmp "$out/ordinary/input.bin" "$out/ordinary/cancelled.bin"
+sed 's/group: 1, binding: 3/group: 1, binding: 6/' "$example/words.tower" >"$out/words.tower"
+run rebound expected 6
+cmp "$out/ordinary/expected.bin" "$out/rebound/expected.bin"
+sed -i 's/group: 1, binding: 6/group: 1, binding: 2/' "$out/words.tower"
 if "${build[@]}" >"$out/rejected-app.log" 2>&1; then echo 'accepted overlapping application bindings' >&2; exit 1; fi
 grep -F 'overlapping compute resource bindings' "$out/rejected-app.log"
-for file in app.wasm app.wasm.d; do cmp "$out/$file" "$out/edited/$file"; done
+for file in app.wasm app.wasm.d; do cmp "$out/$file" "$out/rebound/$file"; done
 cp "$out/app.wasm" "$out/installed/"
-installed "$out/edited" "$out/edited/after-refusal.bin" | tee "$out/edited/after-refusal.log"
+INDEXED_FRAME_EXPECT_ASSET_BINDING=6 installed "$out/rebound" "$out/rebound/after-refusal.bin" | tee "$out/rebound/after-refusal.log"
 cp "$example/words.tower" "$out/words.tower"
-run restored expected
+run restored expected 3
 for file in module.wgsl module.wgsl.manifest module.spv module.spv.manifest app.wasm expected.bin vulkan.bin webgpu.bin; do
     cmp "$out/ordinary/$file" "$out/restored/$file"
 done

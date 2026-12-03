@@ -69,10 +69,13 @@ fn replay(instance: VkInstanceHandle*, r: Replay*): bool {
             vkDestroyDescriptorSetLayout(device, layouts[group], null);
         }
     }
+    var words = word_layout();
+    var asset = asset_layout();
+    var bindings: u32[3] = {words.first_binding, words.second_binding, asset.binding};
     var resources: VkDescriptorSetLayoutBinding[3];
     var spans: VkDescriptorBufferInfo[3];
     for (var i: u32 = 0; i < convert(u32, sizeof(decltype(sizes)) / sizeof(u64)); i++) {
-        resources[i] = {binding: i + 1, descriptorType: VkDescriptorStorageBuffer, descriptorCount: 1, stageFlags: VkComputeShader, ..default};
+        resources[i] = {binding: bindings[i], descriptorType: VkDescriptorStorageBuffer, descriptorCount: 1, stageFlags: VkComputeShader, ..default};
         spans[i] = {buffer: buffer.handle, offset: r.starts[i], range: sizes[i]};
     }
     for (var group: u32 = 0; group < convert(u32, sizeof(decltype(sets)) / sizeof(VkDescriptorSetHandle*)); group++) {

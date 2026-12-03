@@ -100,7 +100,11 @@ cat "$out/module.wgsl.manifest"
 
 The replay verifies reflection, both manifests, and equality of the selected
 Wasm and ELF shader spans with the directly emitted modules. It runs the
-original, edited and restored source on the CPU and both device backends.
+stock, rebound, restored and component-edited sources on the CPU and both
+device backends. In the rebound case, change only the binding in
+`asset_layout()` from 3 to 6. For a standalone receiver run set
+`INDEXED_FRAME_EXPECT_ASSET_BINDING=6` to check the actual bind group.
+The stock receiver expects binding 3.
 An asset store through a pointer alias and a duplicate storage coordinate
 must each exit nonzero on each target and preserve the last good module
 and manifest. The 3,884-byte packet contains a 128-byte frame, 12 bytes of
@@ -111,7 +115,8 @@ packet. WebGPU returns all 3,884 bytes including the bound uniform.
 | Variant | SPIR-V SHA-256 | WGSL SHA-256 | Expected packet SHA-256 |
 | --- | --- | --- | --- |
 | Original and restored | `2c15e1c12e7b9069f8b0159d83232586afd9dbda508ee6db2d8b2fb73474a9ce` | `222787c45a2d8d140b024ddd3f0c61ecaf18f281a7c7f6c3cdc656c98b4f60ab` | `f9318930e2c67cfbe56a181f338e3d2a2d94c43beb065cf15632ae3905f4e84c` |
-| Edited | `9fbd8234134a4ae0296a10dedd8291482535cd10409a989858a068d7ba33a9ff` | `c446183e4dd00f124864d44c2b8532f8e2bac32cc6ad2fda3e0add4ae821d283` | `90c59aea277ee8ba4f00a83f80a661d1bc038bb3d352c5e84dd1ce14a17f2331` |
+| Binding 6 | `cfa3578a90117199ca2705e1f79d577c15f23a9d0367f8691cb52f2339d6f354` | `35d21389a99d102d8c2d7abe82ab10fbfb7196255cd1e1447f8411fe19ae247d` | `f9318930e2c67cfbe56a181f338e3d2a2d94c43beb065cf15632ae3905f4e84c` |
+| Component edit | `9fbd8234134a4ae0296a10dedd8291482535cd10409a989858a068d7ba33a9ff` | `c446183e4dd00f124864d44c2b8532f8e2bac32cc6ad2fda3e0add4ae821d283` | `90c59aea277ee8ba4f00a83f80a661d1bc038bb3d352c5e84dd1ce14a17f2331` |
 
 Draw completed stock capture in `e958badb`. Application integration, NVIDIA
 full-island qualification and publication belong to Draw job

@@ -90,8 +90,9 @@ try {
     delete device.createBindGroup;
     pass.end();
   }
+  const assetBinding = Number(process.env.INDEXED_FRAME_EXPECT_ASSET_BINDING ?? 3);
   assert.deepEqual(groups, [[[30, 0, 0, frame], [1, 1, 0, control]],
-    [[2, 2, base, command], [3, 3, 0, assets]]]);
+    [[2, 2, base, command], [assetBinding, 3, 0, assets]]]);
   assert.throws(() => env.webgpu_compute_dispatch(passHandle, 1, 1, 3), /expired/);
   // Drop the recorded commands. A fresh copy-only encoder inspects all four
   // original buffers without ever submitting the cancelled dispatch.
