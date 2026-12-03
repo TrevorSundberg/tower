@@ -970,8 +970,11 @@ project, or reopen its ZIP.
 
 Use the usual `platform_read(0, buffer, length)` to read stdin. Graph tracks
 the bytes each read returned, including short reads and EOF. The first run
-establishes a baseline. After a stdin edit, source marks identify work Graph
-executed, and stdout marks identify changes to its accepted output writes.
+establishes a baseline. After an edit, Graph restores the state just before
+the first affected read and executes the remaining instructions. Source marks
+identify work Graph executed, and stdout marks identify changes to its
+accepted writes. The Graph recorder supports stdin, stdout, stderr and
+`print`. Calling another external function produces a diagnostic.
 For example, a top-level ROT13 loop reading one byte at a time writes `png`
 for `cat`. Changing the last byte to make `car` produces `pne`, with the
 final `e` marked. Retyping the selected `r` leaves the input identical and
