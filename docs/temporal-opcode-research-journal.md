@@ -194847,6 +194847,10 @@ Four uninstrumented 320×200 whole-frame runs measured 18.13 and 17.92 FPS for s
 
 Rendering read the [public Draw receipt](https://kinmenkill.com/game/kinmen-build.json) at revision `a0ab557e1d4c382e4372ee103e26ff254c3baa58`, with archive SHA-256 `e5d4fd5936198cbe323f7fec1ca6db19a93cff9c8d5daff20a01cccc4c67eebd`. Draw reports Jenkins #51 verified all 331 public payloads. The native pixel and timing measurements above come from Draw's device run.
 
+Draw repeated the Intel Vulkan comparison using the same executable and directory, with temporal AA enabled and four frames per run. The order was stock, Tower, Tower, stock, stock, Tower. All 21 pixel values that differed in the original comparison appeared with both modules. Four runs matched the historical stock capture exactly. A stock run matched the historical Tower capture exactly. A Tower run matched that capture except for one channel in frame 0 at (198, 115), which changed from 38 to 39. Camera state and ring counts matched in all six runs. These captures show run-to-run variation with either shader. The stock capture executable does not expose the final packed native command rows, so their equality remains unverified.
+
+Draw reported this result under `0e73cfd7-9feb-4379-8ebc-90df56fb1179`, job `0e5fa83d`, archive SHA-256 `04cc79a04d8c590b64e83427f57e28e50ef86d973e94cc6b63696a167c8664ff`.
+
 ### Linux qualification of the Windows tooling producer at ed94b020
 
 Assignment `48a162b0-c24f-4843-a918-182ca29edb9b`, worker 10, December 3.
