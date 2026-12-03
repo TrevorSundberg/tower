@@ -8,14 +8,33 @@ internal static class MathChecks
             -Fixed64.Unit, -65537, -1, 0, 1, 65535, 65536, Fixed64.Unit - 1,
             Fixed64.Unit, Fixed64.Unit + 1, long.MaxValue - 1, long.MaxValue];
         foreach (long a in edges)
+        {
+            CheckSpringFactors(a);
             foreach (long b in edges)
                 Pair(a, b);
+        }
         ulong seed = 42;
-        for (int i = 0; i < 1024; i++) Pair(Next(), Next());
+        for (int i = 0; i < 1024; i++)
+        {
+            long a = Next();
+            CheckSpringFactors(a);
+            Pair(a, Next());
+        }
         long Next()
         {
             seed = unchecked(seed * 6364136223846793005UL + 1442695040888963407UL);
             return unchecked((long)seed);
+        }
+    }
+
+    static void CheckSpringFactors(long raw)
+    {
+        var vector = new Fixed64x3(new(raw), new(~raw), new(unchecked(-raw)));
+        foreach (int divisor in (ReadOnlySpan<int>)[8, 16])
+        {
+            var factor = new Fixed64(Fixed64.Unit / divisor);
+            if (vector.DivideByPositiveInteger(divisor) != vector * factor)
+                throw new InvalidDataException($"Fixed64x3 differs for raw {raw}, divisor {divisor}");
         }
     }
 

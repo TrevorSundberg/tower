@@ -89,6 +89,15 @@ the shared process. Allocations count the managed calling thread. Record
 SDK/runtime versions, tiering settings, host load and affinity with the raw
 samples. The checksum runs alone establish no performance ranking.
 
+The [first isolated measurements](evidence/abdf7d74_wsl/README.md) used a
+managed spring loop with the general Int128 fixed-point multiplication.
+For the two coefficients in this fixture, multiplying by 1/8 and 1/16 in
+Q32.32 is exactly signed integer division of the raw value by 8 and 16,
+including signed minimum and negative fractional results. The current C#
+loop uses that identity. The math check compares all three lanes to the
+general operator for both factors on the edge and seeded values. Use the
+source revision recorded with each timing table.
+
 ## Authoritative edit inputs
 
 The validator writes `revisions.txt`, one input basename per accepted-candidate

@@ -7,7 +7,7 @@ public sealed class Scene
     struct Body { public Fixed64x3 Position, Velocity; }
     readonly Body[] bodies;
     const int IslandSize = 16;
-    static readonly Fixed64 Spring = new(Fixed64.Unit / 8), Drag = new(Fixed64.Unit / 16);
+    const int SpringDivisor = 8, DragDivisor = 16;
 
     public Scene(int count)
     {
@@ -37,7 +37,9 @@ public sealed class Scene
                 int next = i + 1 == end ? start : i + 1;
                 ref Body body = ref bodies[i];
                 var stretch = (bodies[prev].Position - body.Position) + (bodies[next].Position - body.Position);
-                body.Velocity = (body.Velocity + (stretch * Spring - body.Velocity * Drag)).ClampSpeed();
+                var spring = stretch.DivideByPositiveInteger(SpringDivisor);
+                var drag = body.Velocity.DivideByPositiveInteger(DragDivisor);
+                body.Velocity = (body.Velocity + (spring - drag)).ClampSpeed();
             }
         }
         for (int i = 0; i < bodies.Length; ++i) bodies[i].Position += bodies[i].Velocity;

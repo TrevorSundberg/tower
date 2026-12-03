@@ -210691,3 +210691,18 @@ ticks and two longer small-body batches. Tower had the lower median in
 each serial configuration, so no Tower optimization trial was needed.
 The focused evidence addition changes no compiler or guest source.
 See the [WSL run with raw CSV and artifact hashes](../scaffolding/benchmarks/intgine/standalone/evidence/abdf7d74_wsl/README.md).
+
+The worker's disassembly showed six general fixed-point multiplications
+in the managed spring loop. At 16,385 bodies for 128 ticks the first
+managed median was 96.108 ms against 6.962 ms through the native Tower
+ABI. To compare equivalent hot operations, the managed loop now divides
+each raw lane directly by the positive integer denominator of the two
+constant spring factors. Signed division rounds toward zero just as the
+general Int128 operation does. The Release .NET 8.0.15 JIT initially
+emitted two calls to the positive-integer division helper. Inlining the
+helper let it fold the divisors. The captured hot-loop listing contains
+three signed shifts by three and three by four, with sign corrections.
+The .NET arithmetic check compared the new results against the independent
+Int128 operator on 6,234 lanes. The full ABI and state checks through
+65,535 bodies passed. The frozen worker CSVs characterize the earlier
+managed implementation. A paired timing of the revised loop is required.
