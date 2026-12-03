@@ -206433,6 +206433,74 @@ of 209.0/225.0 µs at `ed157968` and 213.8/200.0 µs with the length label.
 The maximum sampled renderer peak RSS was 160,320 and 162,652 KiB in a
 shared process. These measurements cover the tooltip and DOM update.
 The compiler, guest runtime and opcode selector have their own checks.
+### Inspecting a Graph candidate before display acknowledgment
+
+Host 4, assignment `b9380abd-1ea7-4daa-b721-963c8d1852ef`. The checkbox
+owner needs occurrence provenance while deciding whether a worker result
+still belongs on screen. The previously published pages at `c550d1b0e`
+read accepted history. A completed edit can still have different values,
+read offsets, address selections and operand slices in candidate-owned
+storage. Reading the displayed rows at that point could associate the new
+marks with the wrong producers. Accepting to examine the rows would
+advance history even if the display then discarded the result.
+
+The checked Graph session now pages the prepared candidate by handle,
+source revision and input identity. Fresh recording owns its own tables.
+Sparse repair joins the displayed rows with candidate values and selected
+operands in occurrence order. A resized write supplies its prepared edge
+index. The two shared core helpers project address selection and delivered
+or retained read lanes both for inspection and publication. Each page
+copies the requested rows into the IDE serializer. The session retains no
+additional graph for inspection and dispatches no guest work to answer
+these queries. The accepted readers retain their existing signatures.
+The execution-worker and checkbox binding belongs to assignment
+`c082b85d-5183-4ee1-92ae-cb416a564230`; this change supplies the Tower
+exports it can call. The protocol and page bounds are in playground/ABI.md.
+
+The checked-in Tower IDE test performs small-page reads before and after
+display acknowledgment, exercises cancellation and a resized write, and
+rejects stale and malformed page requests at 4- and 8-byte guest widths.
+The direct Wasm ABI transport also compared all rows, edges, guest
+dispatch IDs and the source trace across acknowledgment. Six fixtures
+ran 72 candidate tickets across the two widths: 68 accepted, two
+prepared then cancelled, and two changed-control refusals. Each supported
+input agreed with an ordinary fresh Graph run. On each width the bulk
+expression produced 15, 30, 30, 15 and 25; the sparse edits dispatched
+65 guest occurrences, the identical edit zero. A prepared 50 was
+cancelled, then changing the multiply token was refused; displayed
+ticket 5 still owned 25, its accepted tables and its output. A repeat of
+ticket 5's bytes under a new identity dispatched zero. Parity 3 → 5
+dispatched 19 guest occurrences; its formatter stayed reusable. The
+transfer fixture changed a pre-move source with equal and unequal data;
+read and write fixtures changed byte ownership, EOF, streams and write
+length. At one width the write fixture's operand edges ranged from 368
+to 374. Both widths are executions of the same portable Graph backend.
+
+On the isolated host 4 i7-11700KF, CPU 8, one execution lane, the Node
+ABI transport read all 1,777 rows and 2,179 edges and decoded the JSON for
+five frozen parser inputs. Two serial processes per arm ran in forward
+and reversed arm order. The median of 24 warm full-page reads per input
+excluded one first read per process. Old accepted, new accepted and new
+preview took 2.613, 2.583 and 2.539 ms on the left edit (CPU 2.617,
+2.587 and 2.542 ms). Across all five medians the ranges were 2.408–2.678,
+2.386–2.660 and 2.377–2.640 ms respectively. Process peak RSS ranged
+from 170,072 to 176,948 KiB including runtime and compiler initialization.
+All arms returned the same table digest for every revision; the cold
+index retained 226,528 bytes. This measures inspection and decoding.
+Raw samples include initial and repeated reads. The pre-rebase binaries
+use the checked-in Linux x64 bootstrap on the `c550d1b0e` base.
+
+Native graph-temporal and temporal-opcodes tests, the Wasm IDE suite and
+the production direct ABI matrix passed. Native ASan and TSan ran the
+opcode tests with both shared projection helpers instrumented. The IDE
+exports were exercised on Wasm; this toolchain supplies no Wasm or
+source-level Tower UBSan result. Initial development builds caught an
+extra address-of on a borrowed selection and an unsupported chained
+else-if in the test. The first transport assertion used the wrong JSON
+field names; the recorded passing run uses firstEdge and edgeCount.
+General changed control paths, scalar store destinations, and copy
+destination or length changes still require structural repair.
+
 ### Dynamic source addresses for overlapping Graph copies
 
 Host 4, assignment `b9380abd-1ea7-4daa-b721-963c8d1852ef`, started at

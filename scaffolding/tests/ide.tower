@@ -539,6 +539,70 @@ fn ide_test_resource_width(width: u32): IdeResourceCheck {
     return IdeResourceCheck.Passed;
 }
 
+// Read every row and edge before acknowledging a displayed input. Small pages
+// exercise offsets inside an operand slice as well as the end of each table.
+fn ide_test_opcode_pages(out: ByteBuffer*, handle: u32, input: u32): bool {
+    for (var table: u32 = 0; table < 3; table++) {
+        for (var first: u32 = 0; ; first += 17) {
+            var page: u8* = null;
+            if table == 0 {
+                page = input == 0 ? tw_exec_graph_opcode_rows(handle, first, 17)
+                    : tw_exec_graph_opcode_preview_rows(handle, 1, input, first, 17);
+            }
+            if table == 1 {
+                page = input == 0 ? tw_exec_graph_opcode_edges(handle, first, 17)
+                    : tw_exec_graph_opcode_preview_edges(handle, 1, input, first, 17);
+            }
+            if table == 2 {
+                page = input == 0 ? tw_exec_graph_opcode_dispatches(handle, first, 17)
+                    : tw_exec_graph_opcode_preview_dispatches(handle, 1, input, first, 17);
+            }
+            if page == null { return false; }
+            ide_text(out, page);
+            if ide_test_same(page, "[]") { break; }
+        }
+    }
+    return true;
+}
+
+fn ide_test_opcode_candidate(width: u32): bool {
+    var handle = ide_test_compile("import tower; import library.platform; var buf: u8[2]; var n = platform_read(0, &buf[0], 2); platform_write(1, &buf[0], convert(usize, n));", width);
+    if handle == 0 { return false; }
+    defer tw_exec_destroy(handle);
+    if !tw_exec_graph_opcode_enable(handle, 1) { return false; }
+    var displayed: ByteBuffer = default; defer bytes_dispose(&displayed);
+    if !ide_test_opcode_pages(&displayed, handle, 0) { return false; }
+    // The second completed input is cancelled. Its late ticket must stay dead
+    // when the shorter input is submitted again and its write is resized.
+    for (var input: u32 = 1; input <= 4; input++) {
+        var size: usize = input == 1 ? 2 : 1;
+        if !tw_exec_graph_temporal_begin(handle, 1, input, "ab", size)
+            || tw_exec_graph_opcode_preview_rows(handle, 1, input, 0, 1) != null { return false; }
+        var status: u32 = 1;
+        while status == 1 { status = tw_exec_graph_temporal_step(handle, 17); }
+        if status != 2 || tw_exec_graph_temporal_preview(handle) == null
+            || tw_exec_graph_opcode_preview_rows(handle, 1, input-1, 0, 1) != null
+            || tw_exec_graph_opcode_preview_edges(handle, 2, input, 0, 1) != null
+            || tw_exec_graph_opcode_preview_edges(handle, 1, input, 0, IdeOpcodeEdgePage+1) != null
+            || tw_exec_graph_opcode_preview_dispatches(handle, 1, input, 0, 0) != null { return false; }
+        var candidate: ByteBuffer = default; defer bytes_dispose(&candidate);
+        if !ide_test_opcode_pages(&candidate, handle, input) { return false; }
+        var prior: ByteBuffer = default; defer bytes_dispose(&prior);
+        if !ide_test_opcode_pages(&prior, handle, 0) || !ide_test_same(ide_result(&prior), ide_result(&displayed)) { return false; }
+        if input == 4 && !ide_test_same(tw_exec_graph_opcode_preview_dispatches(handle, 1, input, 0, 1), "[]") { return false; }
+        if input == 2 {
+            if !tw_exec_graph_temporal_cancel(handle) { return false; }
+        } else {
+            if !tw_exec_graph_temporal_accept(handle) { return false; }
+            displayed.length = 0;
+            if !ide_test_opcode_pages(&displayed, handle, 0)
+                || !ide_test_same(ide_result(&candidate), ide_result(&displayed)) { return false; }
+        }
+        if tw_exec_graph_opcode_preview_rows(handle, 1, input, 0, 1) != null { return false; }
+    }
+    return true;
+}
+
 export fn ide_tests(): u32 {
     ide_completion_checks();
     ide_hover_checks();
@@ -557,6 +621,7 @@ export fn ide_tests(): u32 {
     widths[0] = 4;
     widths[1] = 8;
     for(var i: usize = 0; i < sizeof(decltype(widths)) / sizeof(u32); i++) {
+        if !ide_test_opcode_candidate(widths[i]) { return 114; }
         if !ide_test_source_trace(widths[i]) { return 111; }
         if !ide_test_arm_guard(widths[i], "import tower; fn choose(flag: bool, n: u32): i32 { return flag ? convert(i32, n) - 1 : 7; } print(choose(true, 4294967295));",
             "{ return flag ? ", "convert(i32, n) - 1") { return 112; }

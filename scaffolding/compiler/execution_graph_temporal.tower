@@ -552,6 +552,12 @@ fn graph_opcode_step(graph: ExecutionGraphTemporal*, budget: usize): void {
     if r.pending == 0 { graph_opcode_finish(graph); }
 }
 
+fn graph_opcode_input_lane(run: GraphTemporalRun*, h: TemporalOpcodeHistory*, lane: TemporalOccurrence*): void {
+    var read = &run.input.reads.data[h.rows.data[lane.operation-1].detail];
+    lane.detail = read.cursor+lane.extent;
+    lane.kind = lane.extent < read.count ? TemporalOpcode.InputByte : TemporalOpcode.RetainedByte;
+}
+
 fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*, prior: GraphTemporalRun*): void {
     if prior != null {
         run.history = prior.history;
@@ -564,10 +570,8 @@ fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*, 
         if values.length != 0 {
             foreach (var id in &run.history.input) {
                 var lane = &run.history.rows.data[id-1];
-                var read = &run.input.reads.data[run.history.rows.data[lane.operation-1].detail];
-                lane.detail = read.cursor+lane.extent;
+                graph_opcode_input_lane(run, &run.history, lane);
                 run.history.rows.data[id-2].detail = lane.detail;
-                lane.kind = lane.extent < read.count ? TemporalOpcode.InputByte : TemporalOpcode.RetainedByte;
             }
             foreach (var &byte in &run.history.memory) {
                 var next = convert(u8, opcode_projection(values.data[byte.source.producer-1], byte.source.lane));

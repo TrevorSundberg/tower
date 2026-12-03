@@ -509,6 +509,28 @@ The read count identifies which observations are active. An edge's lane
 selects a little-endian byte or the whole word (`TemporalWholeWord`).
 A row marked `recorder` accounts for validation or internal byte movement.
 
+Before acknowledging a version-2 candidate, call
+`tw_exec_graph_temporal_preview(handle)` after step returns 2. Copy its
+receipt and output. Three read-only exports then page that candidate:
+
+```
+tw_exec_graph_opcode_preview_rows(handle, sourceRevision, inputId, first, count)
+tw_exec_graph_opcode_preview_edges(handle, sourceRevision, inputId, first, count)
+tw_exec_graph_opcode_preview_dispatches(handle, sourceRevision, inputId, first, count)
+```
+
+Use the pending input ticket. A stale ticket, unprepared candidate,
+version-1 handle, zero count or count above the page limit returns a null
+pointer. A valid page beyond the table returns the JSON string `[]`.
+Rows allow 128 items per page, edges and dispatches allow 512. These
+tables describe the values, producers, and operand slices that accepting
+this candidate would publish. The accepted-page exports and accepted
+output continue to describe the displayed input throughout inspection.
+With tracing enabled, `tw_exec_trace(handle)` reads the prepared
+candidate's actual source dispatches before acknowledgment. Copy each
+JSON string before requesting another. Cancel discards the ticket.
+Only the display acknowledgment should trigger acceptance.
+
 On an edit, `tw_exec_graph_opcode_dispatches(handle, first, count)` returns
 up to 512 actual guest occurrence IDs per page. On initial recording, the
 guest occurrences are the non-recorder rows. On an identical edit the

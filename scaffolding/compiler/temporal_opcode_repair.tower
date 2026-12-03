@@ -209,6 +209,14 @@ fn opcode_selection_prefix(row: TemporalOccurrence*): usize {
     return row.kind == TemporalOpcode.Load ? 1 : 0;
 }
 
+// Used both on an inspection copy and when publishing the accepted row.
+fn opcode_select_location(row: TemporalOccurrence*, selection: TemporalOperandSelection*): void {
+    if row.kind == TemporalOpcode.TransferByte { row.address = selection.address; }
+    if row.kind == TemporalOpcode.Load { row.detail = selection.address; }
+    if row.kind == TemporalOpcode.Write { row.address = selection.address; }
+    if row.kind == TemporalOpcode.Load || row.kind == TemporalOpcode.Write { row.allocation = selection.allocation; }
+}
+
 // A new write length changes the contiguous operand slices. Allocate and
 // assemble the candidate index before acceptance; preserve all occurrence IDs.
 fn opcode_resize_edges(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): bool {
@@ -246,12 +254,7 @@ fn opcode_publish_selections(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*
     foreach (var &selection in &r.selections) {
         var row = &h.rows.data[selection.row-1];
         var begin = opcode_selection_prefix(row);
-        if row.kind == TemporalOpcode.TransferByte { row.address = selection.address; }
-        if begin != 0 {
-            if row.kind == TemporalOpcode.Load { row.detail = selection.address; }
-            else { row.address = selection.address; }
-            row.allocation = selection.allocation;
-        }
+        opcode_select_location(row, selection);
         if r.resized { continue; }
         for (var i: usize = begin; i < row.count; i++) {
             var index = row.first+i;
