@@ -195,7 +195,9 @@ The owner selected `f32_2`, `f32_3` and `f32_4` for fixed floating-point vectors
 
 - [x] Define the three widths as ordinary Tower types. Provide typed by-value addition and scalar multiplication for CPU callers.
 - [x] Collapse the four-channel `Texel4` record into `f32_4`. Keep the old spelling as a type alias for existing shaders. Use `f32_4` in the sampled/storage image APIs and the water-mip source.
+- [x] Use the same four-lane type through `library.float_vectors`, `library.fixed_vectors` and `library.graphics.array_image.Texel4`. The image API accepts a pointer from any of these imports.
 - [ ] Bind ordinary vector arithmetic and component access (including coordinate and color aliases and swizzles) through the shared type/checking path. Exercise the same expressions on CPU, Vulkan SPIR-V and WebGPU WGSL.
+- [ ] When the compiler supports alternate lane names in both field access and named initialization, alias the compatibility module’s two- and three-lane types to `vec(f32, 2)` and `vec(f32, 3)`. Cover existing `{r, g, b}` and `{x, y, z}` callers with the matched compiler.
 - [ ] Move the four-tap mip average off the foreign `texel_add` and `texel_scale` operations when shared expressions produce the checked outputs. Verify the operation order and guard pixels. Rendering assignment `c7608c97` owns this GPU adoption.
 
 

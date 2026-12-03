@@ -1,5 +1,6 @@
 import tower;
 import library.float_vectors;
+import library.fixed_vectors as fixed;
 import library.graphics.array_image;
 import library.testing;
 
@@ -25,7 +26,8 @@ test() {
     var pixel: Texel4 = {r: uv.y, g: uv.x, b: next.z, a: 0.0};
     var doubled = vec_add(uv, uv);
     assert(doubled.x == 0.5 && doubled.y == 1.5, "two lanes");
-    set_alpha(&pixel, 1.0);
+    var rgba: fixed.f32_4* = &pixel;
+    set_alpha(rgba, 1.0);
     var color: f32_4 = pixel;
     assert(color.r == 0.75 && color.g == 0.25 && color.b == 7.0 && color.a == 1.0, "four lanes");
     var half = vec_scale(color, 0.5);

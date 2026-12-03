@@ -197044,6 +197044,42 @@ Chromium 159 selected NVIDIA 595.99.02 on the same RTX 4070 Ti and
 submitted six vertices once. Both 8,192-byte captures matched the stock
 digest. An immutable alias of the imported function also reproduced it.
 
+### One four-lane type for image and CPU callers
+
+The two modules introduced independently at `93ea84c1` and `3cb178ce`
+agreed on RGBA order and size but created separate nominal types. On
+`251a43fb`, a call to a function taking `array_image.Texel4*` accepted
+`float_vectors.f32_4*` and rejected `fixed_vectors.f32_4*`. The diagnostic
+identified the expected `lanes4(f32)*` and the separately declared record.
+The compatibility module now aliases the type produced by
+`library.float_vectors.vec(f32, 4)`. The image declarations and generic
+producer retain their existing ABI. The pointer-identity regression in
+`scaffolding/tests/fixed_float_vectors.tower` takes the address of a
+`Texel4` through the compatibility spelling, writes its alpha through the
+public four-lane spelling and checks the original value.
+
+Validated with the checked-in Linux x64 bootstrap
+(`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`)
+and the checkout's resources. `towerc fixed_float_vectors.tower --test`
+passed at one and four jobs. A separate caller initialized RGBA to
+(1, 2, 3, 4), changed alpha through a `Texel4*` to 7, and used
+`vec_scale(color, 2.0)`. Graph, Fast and reparsed Foundation all returned
+(2, 4, 6, 14) and size 16. A same-layout foreign record still failed at the
+pointer argument. The caller also used two- and three-lane color initializers
+in `library.fixed_vectors`; the checked-in fixture uses coordinate initializers
+in `library.float_vectors`. Both continue to compile.
+
+Compiler assignment `c58ce148-e682-4f5a-9f62-ff5013f5709d` should use
+the bound types produced by `library.float_vectors` for ordinary operators,
+lanes and swizzles. Supersede the original separate-record assumption from
+its request. Keep the two shorter compatibility records until their color
+field access and initializer labels work on the canonical coordinate records.
+Test both module spellings, pointers and old source with the matched successor
+before adopting those aliases. The independent Windows consumer assignment is
+`9141570c-131f-4aa2-975e-d2f1c905638a`. Rendering owns shader emission in
+`c7608c97`. This integration changes type binding only. The complete operator
+toolchain and device measurements for the new operations are pending.
+
 ### Dedicated graphics worker startup after opening a ZIP without shader metadata
 
 Jenkins #271 at `2b60772101f1e5aa1eb6de609666e2070a85546e` passed the

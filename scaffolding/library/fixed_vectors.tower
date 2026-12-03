@@ -1,5 +1,6 @@
 import tower;
+import library.float_vectors as vectors;
 
 struct f32_2 { r: f32; g: f32; }
 struct f32_3 { r: f32; g: f32; b: f32; }
-struct f32_4 { r: f32; g: f32; b: f32; a: f32; }
+var f32_4: type = vectors.f32_4;
