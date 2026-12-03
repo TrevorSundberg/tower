@@ -199401,6 +199401,27 @@ taps and 2,580 chosen motion samples for the physical replay, which is pending.
 The public [two-plane fixture](../scaffolding/examples/shader_compute/temporal_halo/scene_planes/README.md)
 retains its own previously recorded device results.
 
+Draw subsequently completed that replay on an RTX 4060 Ti with NVIDIA driver
+595.91.07. Peer receipt `49781db2-541a-49f2-860b-25585cec98ca` identifies
+SPIR-V `e0384e55` on native Vulkan and WGSL `d4fc369b` on Chromium 159
+Dawn/Vulkan. Each backend matched all 5,100 tap records from the 51 groups
+and all 2,580 selected indices, depths and velocity pairs. The Y, Co and Cg
+components matched the effects-disabled island reference at 0 ULP.
+
+Changing only RGB changed all 2,580 selected colors and preserved depth.
+Flattening only depth changed 1,468 selections and their corresponding velocities.
+Draw assigned effects-enabled depth reconstruction to `c7ae1c50`. The existing
+3×3 filter work remains with `a816e87b`.
+
+Draw reports Jenkins #69 for `5b9301940ee11ef44a9a81fdb7495fc002480d3d`.
+Rendering fetched [the live game receipt](https://kinmenkill.com/game/kinmen-build.json)
+and verified that revision and archive SHA-256
+`f087a9c09c802e5fb45b36b6899860a838b8fa89e8ebbc4d1a7ab8016058b97e`.
+The public game still serves the stock TAA shaders. Rendering downloaded
+`/game/shaders/taa.comp.wgsl` and `/game/compact/shaders/taa.comp.wgsl` and
+checked their SHA-256 digests, `212082d6ea050c40970c0b118962a0b8d823d1614e97b9f5841e5302b68125a8`
+and `9b82406fd80dd11e9d81b9b47a99444973dfb0b0f85ee4a26df5a0cb5014df7f`.
+
 ### Direct shader application and host 12 qualification
 
 Rendering assignment `d30df451-4f6c-436d-967b-e882137d0317` started from fetched main `b53ffca7563cae15d7c08c102f048e4b2fafac39` and reused the `a38a69df961505ff1ecb91de43242f3bc32b0d44` artifact qualification. The assigned publisher rebased onto `f5812132`, checked the result with a clean Linux build and read back checker source `65a173e21e7d28a8bb30e142db1193f3a84c015c` on main. Selective imports came from compiler source `822adaaf25ab5a1510e52c8a108ed9854cf27c53` and its published successor. Live indexed compute retained its own entry, profile and provider.
