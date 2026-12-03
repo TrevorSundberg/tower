@@ -200118,6 +200118,36 @@ linear-filter values arithmetically. They are analytical controls. Draw
 retains its Intel stock frames and 14 NVIDIA captures for the device
 comparison at `d19afe96`.
 
+#### Draw's corrected host weights and the published Tower fragment
+
+Draw report `32ea3783-eab0-4670-8577-95e2c363481e` identifies the
+[corrected host helper](https://github.com/TrevorSundberg/draw/commit/290e3268ad311eeff069ab565e1106e0eae63ef3)
+on Draw main `9074b38885477121d9a55b6512fe7de013ebce70`, verified by Draw
+Jenkins #72. Draw checked both eight-word outputs against its stock Vulkan
+instruction order and matched 12 witness pixels. Draw also reports identical
+before/after host-predicted images and channel histograms across 14 retained
+RTX captures (4,707,507 pixels). The native Draw runs used its stock fragment
+`feaeb75c`.
+
+Rendering tested the two reported weight words by importing `w1` and `w3`
+directly from the [Tower presentation fragment](../scaffolding/examples/shader_package/history_lut/native_present.tower).
+At `423/1024`, `w1` returned `0x3f080164`. At `417/1024`, `w3` returned
+`0x3c386826`. From the Tower checkout, with `kit` pointing to the extracted
+[native combined presentation SDK](../scaffolding/examples/shader_package/history_lut/README.md#native-combined-presentation),
+the manager ran the following with the Linux x86-64 SDK at `3f787714`.
+
+```bash
+fixture=scaffolding/examples/shader_package/history_lut/native_present_weight_witness.tower
+"$kit/compiler/towerc" --test "$fixture" --jobs 1
+"$kit/compiler/towerc" --test "$fixture" --jobs 4
+```
+
+Both runs passed. In a private copy, replacing the final multiplication by
+the rounded reciprocal in `w3` with division by six failed the second
+assertion. This is a CPU test of the authored shader helpers. The separate
+six-case Vulkan qualification below covers the published pre-HUD module
+`a2d67962`; Draw owns the native island comparison.
+
 #### Native combined fragment qualification on host 11
 
 Rendering assignment `6334bc7e-2d7f-46da-b44b-fe315d62ddc0` rebuilt the
