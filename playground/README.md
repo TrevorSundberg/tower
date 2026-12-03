@@ -962,6 +962,21 @@ the small foundation module.
 
 ## Temporal Base64
 
+**Targets → Whole-program temporal execution** enables temporal execution for
+the project's ordinary entry point. Select **Graph interpreter** to see its
+source and stdout activity. Temporal Base64 enables the option by default.
+The setting stays with the project when you replace `main.tower`, save the
+project, or reopen its ZIP.
+
+Use the usual `platform_read(0, buffer, length)` to read stdin. Graph tracks
+the bytes each read returned, including short reads and EOF. The first run
+establishes a baseline. After a stdin edit, source marks identify work Graph
+executed, and stdout marks identify changes to its accepted output writes.
+For example, a top-level ROT13 loop reading one byte at a time writes `png`
+for `cat`. Changing the last byte to make `car` produces `pne`, with the
+final `e` marked. Retyping the selected `r` leaves the input identical and
+clears the activity marks.
+
 Select **Temporal Base64** and execute with `catdogx` in **Input**. The program writes
 `Y2F0ZG9neA==`. Replace `dog` with `dig` and the middle group changes to
 `ZGln`. Starting again from `catdogx`, append `y`. The final group changes from
@@ -970,13 +985,11 @@ the middle can change every group that follows. The encoder is
 in `main.tower`. Its helper fills a three-byte group even when stdin arrives
 in shorter reads. The final group uses standard `=` padding.
 
-Try replacing `catdoge` with `cat` in one edit. The Graph driver reads `cat`,
-reuses its four encoded bytes, writes `Y2F0`, and reads once more to check
-for EOF. The source highlights show the driver and I/O helpers that ran.
-The surviving stdout bytes are unchanged, so Graph displays them as plain text.
+Try replacing `catdoge` with `cat` in one edit. The output shrinks to `Y2F0`.
+Graph shows the surviving bytes as plain text and marks the removed suffix
+beside the output.
 Starting from `catdoge`, change the `o` to `w`. Graph highlights only `Hd`
 at output bytes [5, 7). Hover over either byte to see the write that produced it.
-The first run establishes the baseline, and repeating an input clears its marks.
 **Trace Graph execution** lets you inspect individual calls. Fast and Wasm
 display their own stdout as plain text.
 
