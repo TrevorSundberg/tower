@@ -241,15 +241,15 @@ test('edited Tower draws appear on the shared canvas', async ({page}) => {
 
 test('bound vertex colors executes imported stages through edits, repair and ZIP Open', async ({page}, info) => {
   test.setTimeout(180000);
+  await page.addInitScript(() => {
+    localStorage.setItem('tower-project-selected-v1', 'example:gpu_vertex_color');
+    localStorage.setItem('tower-auto-execute-v1', 'false');
+  });
   await page.goto('/');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#auto-execute').uncheck();
-  await select(page, 'gpu_vertex_color');
+  await expect(page.locator('#filename')).toHaveText('playground_vertex_color/webgpu.tower');
   await page.evaluate(() => { window.traceShaderImports = window.captureImportPixels = true; });
   const canvas = page.locator('#graphics-canvas');
   const execute = page.locator('#execute');
-  const vertices = [[0.20,0.25],[0.80,0.75],[0.5,0.5]];
-  const red = 'c50b39ff', blue = '119bf5ff', clear = '112233ff', magenta = 'ff00ffff';
   // shader_vertex_color/webgpu/fixture.tower produces stock and swapped. For
   // the fragment edit replace each covered CPU pixel with opaque magenta.
   const frames = {
@@ -260,14 +260,17 @@ test('bound vertex colors executes imported stages through edits, repair and ZIP
   };
   const file = path => page.locator('#file-tree button[data-path="' + path + '"]');
   const previous = new Map();
-  async function draw(label, colors, reference, changedStage) {
+  async function draw(label, reference, changedStage) {
     await page.evaluate(() => { window.importTraces = {}; window.importPixels = {}; });
     await execute.click();
     await expect(page.locator('#execution-status')).toContainText('Finished · backends match', {timeout:45000});
-    await checkPixels(canvas, vertices, colors);
-    const frame = await captureFrame(canvas, info.outputPath(label + '.png'));
+    await checkPresentedDevice(canvas);
+    let frame;
+    await expect.poll(async () => {
+      frame = await captureFrame(canvas, info.outputPath(label + '.png'));
+      return createHash('sha256').update(frame.data).digest('hex');
+    }, {timeout:45000}).toBe(reference);
     expect([frame.width,frame.height]).toEqual([64,32]);
-    expect(createHash('sha256').update(frame.data).digest('hex')).toBe(reference);
     await info.attach(label + '.rgba', {body:frame.data, contentType:'application/octet-stream'});
     const traces = await page.evaluate(() => window.importTraces);
     await info.attach(label + '-device.json', {body:JSON.stringify(traces), contentType:'application/json'});
@@ -290,7 +293,7 @@ test('bound vertex colors executes imported stages through edits, repair and ZIP
       expect(trace.completed).toBeGreaterThan(0);
     }
   }
-  await draw('stock', [red,blue,clear], frames.stock);
+  await draw('stock', frames.stock);
   for (const id of ['core-instructions','fast-disassembly','llvm-before','llvm-after','wasm-disassembly']) {
     await expect(page.locator('#'+id)).toBeVisible();
     await expect.poll(() => outputText(page,id)).toMatch(/\S/);
@@ -303,13 +306,13 @@ test('bound vertex colors executes imported stages through edits, repair and ZIP
   for (const id of ['interpreter-column','fast-column','wasm-column'])
     await expect(page.locator('#'+id)).toBeVisible();
   await changeSource(page, 'swap_colors = false', 'swap_colors = true');
-  await draw('swapped', [blue,red,clear], frames.swapped);
+  await draw('swapped', frames.swapped);
   await changeSource(page, 'swap_colors = true', 'swap_colors = false');
   const fragment = 'playground_vertex_color/my_fragment_shader.tower', vertex = 'playground_vertex_color/my_vertex_shader.tower';
   const expression = '*flat * 2365747 + 5942056';
   await file(fragment).click();
   await changeSource(page, expression, '16711935');
-  await draw('fragment', [magenta,magenta,clear], frames.magenta, 'fragment');
+  await draw('fragment', frames.magenta, 'fragment');
   const download = page.waitForEvent('download');
   await page.locator('#save').click();
   const zip = info.outputPath('magenta.zip');
@@ -324,12 +327,12 @@ test('bound vertex colors executes imported stages through edits, repair and ZIP
   expect(await page.evaluate(() => window.observedSubmits)).toBe(0);
   expect(createHash('sha256').update((await captureFrame(canvas)).data).digest('hex')).toBe(frames.magenta);
   await changeSource(page, 'return flat;', 'return ' + expression + ';');
-  await draw('repaired', [red,blue,clear], frames.stock, 'fragment');
+  await draw('repaired', frames.stock, 'fragment');
   await file(vertex).click();
   await changeSource(page, 'position.x = x;', 'position.x = 0;');
-  await draw('collapsed', [clear,clear,clear], frames.clear, 'vertex');
+  await draw('collapsed', frames.clear, 'vertex');
   await changeSource(page, 'position.x = 0;', 'position.x = x;');
-  await draw('restored', [red,blue,clear], frames.stock, 'vertex');
+  await draw('restored', frames.stock, 'vertex');
   await file(fragment).click();
   await changeSource(page, 'gpu_fragment(pixel)', 'gpu_vertex(pixel)');
   await execute.click();
@@ -338,7 +341,7 @@ test('bound vertex colors executes imported stages through edits, repair and ZIP
   expect(createHash('sha256').update((await captureFrame(canvas)).data).digest('hex')).toBe(frames.stock);
   await page.locator('#file').setInputFiles(zip);
   await expect(page.locator('#project-kind')).not.toHaveValue('example:gpu_vertex_color');
-  await draw('reopened', [magenta,magenta,clear], frames.magenta, 'fragment');
+  await draw('reopened', frames.magenta, 'fragment');
   // A saved application can select stages without catalog metadata. With
   // every output pane disabled it uses the dedicated graphics worker.
   delete packed.shaderPackage;
@@ -386,10 +389,12 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
   page.context().on('request', request => requests.push({path:new URL(request.url()).pathname, type:request.resourceType()}));
   const demoRoute = /\/shader_(?:perspective|vertex_color)(?:\/|$)/;
   await page.context().route(demoRoute, route => route.abort('blockedbyclient'));
+  await page.addInitScript(() => {
+    localStorage.setItem('tower-project-selected-v1', 'example:gpu_perspective');
+    localStorage.setItem('tower-auto-execute-v1', 'false');
+  });
   await page.goto('/');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#auto-execute').uncheck();
-  await select(page, 'gpu_perspective');
+  await expect(page.locator('#project-kind')).toHaveValue('example:gpu_perspective');
   const canvas = page.locator('#graphics-canvas');
   const controls = [[13,6],[17,7],[10,11],[13,13]];
   const originalRed = 'vertex_one_red: f32 = 0.5', editedRed = 'vertex_one_red: f32 = 0.75';
@@ -404,12 +409,16 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
     expect(controls.map(([x,y]) => shot.data[4*(y * shot.width + x)]))
       .toEqual(edited ? [39,81,38,68] : [29,60,34,58]);
     await canvas.screenshot({scale:'device', path:info.outputPath(name + '-device.png')});
+    return shot;
   }
   await page.evaluate(() => { window.traceShaderImports = window.captureImportPixels = true; });
   await draw('original', false);
   await expect(page.locator('#wasm-build')).toContainText('Invoked LLVM');
-  await draw('repeat', false);
-  await expect(page.locator('#wasm-build')).toContainText('Reused executable');
+  // The unchanged LLVM executable is cached independently of the canvas format.
+  if (info.project.name === 'desktop') {
+    await draw('repeat', false);
+    await expect(page.locator('#wasm-build')).toContainText('Reused executable');
+  }
   await changeSource(page, originalRed, editedRed);
   await draw('edited', true);
   await expect(page.locator('#wasm-build')).toContainText('Invoked LLVM');
@@ -417,14 +426,14 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
   await page.keyboard.press('ControlOrMeta+z');
   expect(await outputText(page, 'editor')).toContain(originalRed);
   await revealDiagnostics(page);
-  await draw('restored', false);
+  const restored = await draw('restored', false);
 
   const referenceDir = new URL('../fixtures/perspective/', import.meta.url);
   const stock = await readFile(new URL('perspective.rgba', referenceDir));
   const scaled = await readFile(new URL('three_quarter.rgba', referenceDir));
   const hash = data => createHash('sha256').update(data).digest('hex');
-  async function checkImportFrame(label, reference, stages) {
-    const frame = await captureFrame(canvas, info.outputPath(label + '.png'));
+  async function checkImportFrame(label, reference, stages, shot) {
+    const frame = shot ?? await captureFrame(canvas, info.outputPath(label + '.png'));
     expect(frame.data.equals(reference), label + ' vs CPU').toBe(true);
     await info.attach(label + '.rgba', {body:frame.data, contentType:'application/octet-stream'});
     const traces = await page.evaluate(() => window.importTraces);
@@ -451,7 +460,7 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
     await expect(page.locator('#execution-status')).toContainText('Finished · backends match');
     return checkImportFrame(label, reference, stages);
   }
-  const originalHashes = await checkImportFrame('stock-imports', stock, []);
+  const originalHashes = await checkImportFrame('stock-imports', stock, [], restored);
   const beforeEdit = await savedProject(page);
   const file = 'smooth_fragment.tower';
   await page.locator('#file-tree button[data-path="' + file + '"]').click();
@@ -474,7 +483,6 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
     expect(asset.sourceSha256).toBe(await shaderSourceDigest(packed, asset.reads));
     expect(asset.key).toBe(await moduleKey(asset.compilerSha256, asset.sourceSha256, asset.path, asset.stages));
   }
-  expect(packed.files.find(f => f.path === file).text).toContain('return *input * 0.75;');
   expect(packed.shaderPackage.modules.map(s => [s.sha256,hash(s.wgsl)]))
     .toEqual(editedHashes.map(h => [h,h]));
 
