@@ -197009,6 +197009,18 @@ It includes the intentional regrouping source and replay, shader modules,
 checksums and device receipts.
 [Identity and numerical controls](evidence/image_vector_identity_c7608c97.tar.gz)
 
+The assignment publisher verified main at
+`3d15929e8c95225a8328800342cdf12ae922be83`, based on `a8508324`.
+Its post-rebase check rebuilt the compiler, reproduced the control modules
+and manifests, repeated the refusals and matched all eight physical device
+readbacks to the native packets. The hosted receipt at the source push
+identified `24a3dd979b82331b3aeaf78072abc56fb02a0c9b` and archive
+SHA-256 `8c40f1a8e8ede02d068b4b7498e198a8bb3f62049476674325346c60289cae05`.
+Host 12 received HTTP 401 from Jenkins. GitHub returned zero commit
+statuses and zero check runs for the pushed revision. Rendering manager
+receipt `e79a96c2-ad07-40f5-98e2-cd08162794fb` requests matching build
+verification. This journal update records the source publication.
+
 ### Retaining the indexed graphics selectors on Linux
 
 Rendering assignment `b933598c-5b80-4780-996e-26d0ebc9b747` on host 4 started at `b53ffca7563cae15d7c08c102f048e4b2fafac39` and fetched main `4b5aa51dea680a91fafd5c1c5ae711af84446ff9`. The `1708c42b` packet at `c7d4052b` verified as SHA-256 `13f5557db9028f45f571cb39a0fe55acf33bbe396adfd447fb6117aef8521321`. Its stock and location-3 sources, standalone modules, manifests, device pixels and indirect records supply the references here. `a38a69df` separately observed both stage visits during an application edit.
