@@ -193926,6 +193926,22 @@ Rendering reduced the branch condition to `fn raw_requested(flags: u32): bool { 
 Both successful SPIR-V modules passed `spirv-val --target-env vulkan1.1`. Each rejected target invocation exited 1 in a fresh directory and left no module or manifest. The new `raw_helper` probe and its existing inline control ran through the source harness on the published compiler. The immutable distribution at `035bf2e5` retains its original probe suite.
 
 For the next SDK, Rendering assignment `3f131cca-f060-5a72-8269-57f4fe2efe95` requires the helper as written, the branch that rejoins with one changed color channel, and all four glyph operations to compile and compose on both targets. Check the taken and untaken color paths after the common return. Check that the two raw flags still bypass both grading and HUD, and that a digit or table edit changes the overlay. Draw owns the comparison of the full shader against its captured pixels. This check produced compiler diagnostics and modules only.
+
+### Full Draw HUD fragment input for the two-target compiler check
+
+Draw's reader verified its [source and build recipe](https://github.com/TrevorSundberg/draw/blob/86e742597375dd2c565ac852190743f48cdff71a/tests/shaders/presentation-fragment.md) at `86e742597375dd2c565ac852190743f48cdff71a`. Rendering assignment `3f131cca-f060-5a72-8269-57f4fe2efe95` should use entry `web_present_fragment(x, y, history, lut, sampler, frame, color)`. The frame pointer is the sixth argument at this revision and was the third at `5d34ec04`.
+
+| Draw source | SHA-256 from Draw's reader |
+| --- | --- |
+| `tower/web_present_fragment.tower` | `af4ea5985a493c80f621e7f1d17c7f94c361b103f623137e812558f60b829f3f` |
+| `tower/shaders/presentation_overlay.tower` | `341e92b9bef6874339dca7a51d9d0540a48b976f979aa249d629a12c174a2ba4` |
+| `tower/camera_frame.tower` | `41fd1824cba631204f6b1f0e451925c56e2c782d24b531112d124ebedd22bcd1` |
+| `tower/logc.tower` | `e2ceb7d1101a6a0d27d75398ff8fd25ab0d45336d21b36b29e55c6ca6028e292` |
+
+Rendering independently matched the last digest with `git show 035bf2e5:scaffolding/examples/shader_package/history_lut/logc.tower | sha256sum` and located the uniform, fragment color, storage image and sampled image libraries in that revision. The private Draw recipe returned HTTP 404 through the Rendering HTTPS route. The Rendering Git reader required credentials for that repository. The private files and captured pixels stay in Draw.
+
+Draw report `a9838602-5ee5-472b-9d54-eb2d8c77963d` records 54 host resource and flag cases, 89,544 HUD pixel checks and five raw flag cases. Both island reports and all 17 retained Intel digests replayed byte for byte. The private device note `e54c554494544f8b198071b70b9d024afe99aba3` at `5d34ec04` identifies archive SHA-256 `a4cc99fae3ce879684234083e8a9becc880670e53f0585006de95c8c0467e165`. At `f41032e8` Draw's full fragment still fails for both Vulkan and WebGPU with “expected an ordered comparison of u32 operands” in the helper condition. The retained Tower helper probe recorded the same diagnostic on both targets. The next acceptance is compilation of the unchanged full entry on both targets with a versioned successor. Draw assignment `8d3f5060` owns the direct raw and graded device comparison.
+
 ## Local deployment verifier with concurrent desktop and Pixel 7 profiles
 
 Assignment `b734c18d-9863-5d86-9be2-ffdb8a85dcb3` from the Tower distributed
