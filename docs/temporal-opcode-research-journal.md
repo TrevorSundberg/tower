@@ -209776,6 +209776,12 @@ Additional instrumentation of the physical native application passed LLVM bounds
 
 `git kinmen-builds show 353` and `log 353` reported **FAILURE** at the exact source revision. The bootstrap comparison stopped at `interpreter-wasm32-unknown-unknown` with `Unexpected runtime dependency: __table_base`. Build #350 had already failed at that check before this change. Build #353 produced zero artifacts. The hosted revision and archive digest still matched successful build #327 as recorded above. The hosted catalog matched its deployment manifest and contained no Mandelbrot entry. Release requires a successful matching Jenkins build with a site archive and a matching live receipt. The assignment evidence contains the publication receipts, per-backend captures, compiler and adapter identities, timing samples, sanitizer results, and selected Jenkins logs. This journal-only follow-up reuses those source-revision measurements.
 
+#### Mandelbrot catalog position
+
+At main `34e67348c494fc46d881f3668f16e5d785a104c5`, the Tower rendering manager requested Mandelbrot as the final project, immediately after Editable compute import. Assignment `8d2d4792-bf4d-49df-aecb-61e036f6b8f6` moved its existing row in `playground_examples`. On host 11, the generated 22-entry catalog matched the baseline JSON after moving that single object. All nine editable file bodies matched the files on disk, both catalog digests matched their deployment manifests, and the existing packaging test passed (187 and 175 asset hashes in its two configurations). Pong catalog migration and the compiler reactor were outside this edit.
+
+The default CMake tools build on this executor could not resolve `Scrt1.o`. Both packagers instead used the checksum-verified Linux bootstrap, `--library --target x86_64-pc-linux-gnu --jobs 1`, and LLVM 19 with the assigned sysroot and existing tool runtime. On the Xeon E5-2676 v3, locked to CPU 2 with warm files, three alternating batches of 100 serial packager processes took median 0.37 s before and 0.38 s after. Median user/system time was 0.14/0.23 s before and 0.13/0.24 s after. Peak RSS was 3,212 and 3,216 KiB respectively. The catalog stayed at 54,471 bytes. ASan/LSan, LLVM bounds instrumentation and TSan each emitted the expected catalog bytes. This packaging change uses the rendering and edit evidence already recorded for `f329a7f3`.
+
 ### Host 11 Pong command generation and indexed rendering
 
 Rendering assignment `42ce7e2a-a840-4c63-a221-0a9d02fb67b5` began from
