@@ -199806,6 +199806,69 @@ These are stock Draw observations for Rendering assignment `6334bc7e`.
 The exact UVs, tap offsets and weights, threshold dimension source and
 bloom/color combination remain open for the stock-pixel comparison.
 
+#### Native bloom taps and grading input
+
+Draw supplied the remaining sampling contract for stock `feaeb75c` in
+receipt `99f72d69-fc4b-4bcf-959f-06243866c606`. The branch uses screen
+width and height from `temporal.screen.xy`. The tap calculation queries the
+bloom texture's level-zero extent `S`. In both branches,
+`uv = FragCoord.xy / temporal.screen.xy` uses the fragment's pixel center.
+
+When width is below 800 **or** height is below 450, read bloom RGB once at
+`uv` with linear filtering and explicit LOD zero. Otherwise compute these
+values independently for each axis, using that axis's `uv` and `S`.
+
+```text
+p = uv * S - 0.5
+i = floor(p)
+f = p - i
+w0 = (1 - f)^3 / 6
+w1 = (3*f^3 - 6*f^2 + 4) / 6
+w2 = (-3*f^3 + 3*f^2 + 3*f + 1) / 6
+w3 = f^3 / 6
+g0 = w0 + w1
+g1 = w2 + w3
+a = (i - 1 + w1/g0 + 0.5) / S
+b = (i + 1 + w3/g1 + 0.5) / S
+```
+
+Here `^3` means cubing. Sample at explicit LOD zero in the order below.
+For each term, multiply sampled RGB by its X weight and then its Y weight.
+Add the four resulting RGB values in row order.
+
+| Tap coordinates | X weight | Y weight |
+| --- | --- | --- |
+| (ax, ay) | g0x | g0y |
+| (bx, ay) | g1x | g0y |
+| (ax, by) | g0x | g1y |
+| (bx, by) | g1x | g1y |
+
+On the graded path, let `C` be the history RGB, `t = controls.x` and
+`m = max(C.r, C.g, C.b)`. The threshold calculation and LUT input are
+
+```text
+k = 0.5*t + 1e-5
+q = clamp(m - (t - k), 0, 2*k)
+q = (q*q) * (0.25/k)
+H = C * (max(q, m - t) / max(m, 1e-4))
+gradingInput = max(C + (bloomRGB * tint.rgb - H) * controls.y, 0)
+```
+
+Grading then uses its separate texel-centered 3D LUT sample at LOD zero.
+The raw flag path returns the clamped history without performing either
+sampling stage.
+
+**Boundary control for assignment `6334bc7e`.** At both 799×450 and
+800×450 the bloom texture is 400×225. For a red stripe of value 1 in
+zero-based bloom column 51, zero elsewhere, consider output pixel (100,100)
+before tint and grading. At width 799 the single sample lies between columns
+49 and 50 and gives zero. At width 800 the four-tap branch has `i = 49` and
+`f = 3/4` in X. Column 51 contributes `w3 = 9/128` to red, independent
+of Y because the stripe spans all rows. Rendering checked these two ideal
+linear-filter values arithmetically. They are analytical controls. Draw
+retains its Intel stock frames and 14 NVIDIA captures for the device
+comparison at `d19afe96`.
+
 ### Draw application replay with fragment output helpers and separate scene depth
 
 Draw report `84d34d1f-5aa0-491b-b3d5-caf4c51b16a0` used [Draw
