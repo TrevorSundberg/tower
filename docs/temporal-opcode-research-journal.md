@@ -195576,6 +195576,31 @@ the `5c166149` compiler failed on the current mip shader. The packet retains
 both errors, exact input hashes, commands, depfiles and matched samples.
 The requested host-2 packet is `127dbde2-f3ad-4a3d-ab97-d78b186dec5e.tar.gz`.
 
+### Jenkins 311 provider lookup for the scene helper modules
+
+Jenkins #311 at `212c2c550c77ab64c343c2db6aa4f386733bfeb9` reached
+the Node suite and stopped with 531 passed, one failed and two skipped.
+The owned-path test opened `scene_package.tower` in isolation and reported
+`Cannot read imported module: selected_provider`. The scene guest's
+`webgpu_browser.entry` configures its root, `browser.tower`. That root
+imports `standalone_module.tower` and `scene_record.tower`, and both
+import `scene_package.tower`. The combined scene/mip guest also imports
+the recorder and package. Its saved build depfile at `7d1da59d` lists
+both helpers and `library/graphics/providers/webgpu_browser.tower`.
+[Jenkins console](https://kinmenkill.com/agents/jenkins/job/tower/311/console)
+
+Rendering registered the three indirect modules in the audit's existing
+per-file provider map. On `204e37b8`, Node 24.22.3 reproduced the same
+failure at byte 1552 of `owned_paths_test.tower`. After the change,
+`node --test playground/tests/module-path-names.test.mjs` passed both
+registrations. Copying the package to an unconfigured sibling again failed
+on its own provider import. The check used the #310 reactor via
+`TOWER_TEST_WASM` (SHA-256 `10a994eb4ca1afa563bc8834871c4a8d6613f5c777796de37c4f916e4052b256`)
+and a retained generated Linux registry via `TOWER_NATIVE_BUILD`
+(SHA-256 `7a822c4d3fc8b2ea791da1413df0be8315e4275801be7efa1df4df68ba3eb911`).
+The change affects test configuration only. The existing application and
+device receipts retain their original revisions.
+
 ### Retained direct WebIDL guest build after an entry rename
 
 Assignment `8447f7a0-e3c3-40b6-b0ea-92bf43944276` on Linux host 11.

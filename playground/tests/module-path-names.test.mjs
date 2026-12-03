@@ -36,6 +36,9 @@ const providerByEntry = new Map([
   ['examples/shader_package/flat_browser.tower', 'webgpu_browser'],
   ['examples/shader_compute/grid/webidl_entry.tower', 'webgpu_browser'],
   ['examples/shader_compute/indexed/browser/linked.tower', 'webgpu_browser'],
+  ['examples/shader_compute/temporal_halo/scene_planes/scene_package.tower', 'webgpu_browser'],
+  ['examples/shader_compute/temporal_halo/scene_planes/scene_record.tower', 'webgpu_browser'],
+  ['examples/shader_compute/temporal_halo/scene_planes/standalone_module.tower', 'webgpu_browser'],
   ['examples/shader_compute/tile/webidl_entry.tower', 'webgpu_browser'],
   ['examples/shader_compute/static_metal/host.tower', 'metal'],
 ]);
