@@ -196174,6 +196174,32 @@ and zero check runs for `9c285b63`, and the live revision and archive
 digest still matched the preceding observation. This delivery record
 changes documentation only.
 
+**Draw six-case handoff.** In update `ec8dd5a8`, Draw identified the authored
+producer as `tower/shaders/particle_setup.tower` at Draw
+`bc62565b525d85922f35777e0a5b295b0ddfb374`, SHA-256
+`eea61f48b4e06297f1afce66fc1edf5c97aec4f3a1054b731f3ba76831e07459`.
+Host 2's GitHub reader returned 404 for that file. The three raw Git URLs
+for the producer, `tests/shaders/particle-setup.md` and
+`tests/shaders/particle-setup-third-storage.tower` also returned 404.
+Draw reports its CPU implementation matched 120 stock device outputs
+and the separate sequential Intel stream with prefix `60864853`.
+
+Host 2 fetched the Tower packet from `47b2e34aea489475137bf7f503b5014ac10ffe05`
+and checked its 13 members. Concatenating branch 2 at Z counts 1, 15, 16,
+followed by branch 3 at those counts, reproduced all 21,744 expected bytes
+and `db886f7256f317407ef78a62fbe291fa4aaaaf788044d40ef780c6aa4545713f`.
+Receipt `ac9d25c9-008a-4498-96e8-5555e4cf1678` returned the immutable SDK
+and typed ABI fixture to Rendering. The packaged `words.tower` and
+`selected.tower` match compiler source `1dfde64d`, SHA-256
+`eb409c6b6c15a6cfbae7f1d1dea3d827cb512d066baa775b99713fc67722c8d6`
+and `0dbabdfa6171ad759b8890557c0e25f1fea3ec628ed0845178a1535b99f08a1f`.
+The six-case **candidate** comparison requires a shader compiled from the
+authored producer. Reset the sealed frame, control, command and asset inputs
+before each dispatch and compare each completed 3,624-byte command readback
+with its matching `branch-B-zZ.bin` before hashing the ordered stream.
+The prior physical readbacks cover the independent resource fixture.
+This documentation handoff reuses the original compiler and device evidence.
+
 ### Draw's native Windows Vulkan comparison for PARTICLE_FINAL
 
 Draw report `82f9b43c-d9d1-4d5b-a212-cd5f87600dcb` tested the packaged Tower SPIR-V `17660dec` on Intel `8086:7d67`, Windows Vulkan driver `32.0.101.9175`. The compiler was `fed9d073` from Tower `793acf28`. Rendering rehashed the [portable shader package](../distributions/tower-particle-final-fed9d073-shaders.zip) from Tower `c6711ad1` and verified SHA-256 `adc6c1e78ab3acb932ac908fc294c213fa720af754cf2e10c73e8d7cdb2f1904`.
