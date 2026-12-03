@@ -209924,6 +209924,36 @@ At main `34e67348c494fc46d881f3668f16e5d785a104c5`, the Tower rendering manager 
 
 The default CMake tools build on this executor could not resolve `Scrt1.o`. Both packagers instead used the checksum-verified Linux bootstrap, `--library --target x86_64-pc-linux-gnu --jobs 1`, and LLVM 19 with the assigned sysroot and existing tool runtime. On the Xeon E5-2676 v3, locked to CPU 2 with warm files, three alternating batches of 100 serial packager processes took median 0.37 s before and 0.38 s after. Median user/system time was 0.14/0.23 s before and 0.13/0.24 s after. Peak RSS was 3,212 and 3,216 KiB respectively. The catalog stayed at 54,471 bytes. ASan/LSan, LLVM bounds instrumentation and TSan each emitted the expected catalog bytes. This packaging change uses the rendering and edit evidence already recorded for `f329a7f3`.
 
+#### Mandelbrot evidence received and canvas resize assigned
+
+Rendering downloaded the primary artifact for `8d2d4792-bf4d-49df-aecb-61e036f6b8f6` using
+`kinmen-jobs evidence`. It was 15,778,160 bytes, SHA-256
+`853411ac32427d11adb833012d2136b0280d6a604f5a3e99d0401741ea06ae9e`.
+All 495 entries in `SHA256SUMS` verified. We compared the nine editable files in
+`browser-inputs/project.json` against Git at `927256da`. We also compared
+the 164,352-byte browser and native RGBA buffers against each other and the
+independent CPU image. The GPU backends matched each other. Only green and blue
+at (120, 33) and (120, 94) differed by one byte level from the reference.
+The CPU upload matched every reference pixel on the right. The trace identifies
+the 98,304-byte upload as the source of the second copy at x = 160, with
+one dispatch, one queue submission and zero readbacks from the application.
+The edited catalog image differed from stock and restoration matched stock.
+
+Jenkins #358 failed the compiler bootstrap symbol check at `927256da` and
+archived zero artifacts. At receipt review the hosted 21-entry catalog from
+#327 had SHA-256 `85894a9192d7678060c7ba5e1aed89eb749c615e0ab993d197e95c65ebb970a3`,
+matching the served deployment manifest. It did not contain Mandelbrot.
+The Pong integration at `c24ca4be` retains Mandelbrot as the final catalog
+entry following Editable compute import. [Build 358](https://kinmenkill.com/agents/jenkins/job/tower/358/console)
+
+The catalog's `main.tower` currently calls `show_split(321, 128, selected_module)`.
+Its view lives for one explicit frame. Rendering queued
+`b57fda87-a911-4c74-a690-4c2603eefa95` on slot 11 to retain the view across
+resize and source notifications, use the actual canvas backing dimensions and
+submit only when the input changes. It reuses the original reference and
+one-shot frame provider. The compiler manager owns the outstanding release check.
+This receipt review reused the existing device captures and timings.
+
 ### Host 11 Pong command generation and indexed rendering
 
 Rendering assignment `42ce7e2a-a840-4c63-a221-0a9d02fb67b5` began from
