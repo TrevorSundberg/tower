@@ -204842,6 +204842,8 @@ The Linux bootstrap passed all three `scaffolding/tests/frame_clock.tower` tests
 
 The common clock now exposes exact single stepping and bounded elapsed-time catch-up. Short deltas can coalesce. A batch reports the number of updates, fractional interpolation, skipped whole updates and discarded wall ticks separately. Pong uses that batch at 120 Hz, with an eight-tick budget and a quarter-second elapsed cap. A pointer movement is retained across a zero-tick presentation and consumed once. Four clock tests and five Pong tests passed using the public bootstrap. At 12,000 ticks/second a one-second stall produced eight updates, skipped 22 and discarded 9,000 clock ticks. No browser or display timing is inferred from this simulation replay.
 
+Rendering checked the terminal Jenkins results for the provider audit and subsequent release. Build 313 succeeded on `4270a9a0`. Build 326 succeeded on `7c14b0e9`. The authenticated `builds artifact 326` download matched the hosted receipt SHA-256 `01da3a16a387cc81c78eca9b2d7f29abd1d8aff64f716ef011e53e0a1d5eeba8`. The hosted and archived deployment manifests were byte-identical (SHA-256 `00d9493860c3248118219748e5940b0819e900a39efd28967a3f5bc26a15765e`), and all 215 archived asset hashes passed. The game and clock commits came later. The [Windows deadline qualification](#win64-exact-rational-deadline-qualification) landed at `d4dfc6ec`. The same station's next assignment, `e978ba9b-fe2c-4869-bd95-5b60c5629f0d`, connects the actual Win32 input and one-shot callbacks to the shared Pong simulation. This handoff updates verification and assignment ownership only.
+
 
 ## Recording the dependent scene and mip passes from Tower
 

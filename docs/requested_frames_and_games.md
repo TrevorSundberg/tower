@@ -7,7 +7,8 @@ Tower baseline `83438234` has a WebGPU presenter that requests recurring callbac
 | Work | Owner or dependency | Observable result |
 | --- | --- | --- |
 | Frame requests, clock, fixed updates, browser and Linux providers | Rendering `bfefb909-f66e-4107-8504-9cc165df0ecb` | The same Tower looping example runs with an explicit request each frame, stops, and restarts cleanly. |
-| Native Win32 timing, window and input | Windows `7e756b7c-64ad-4b94-bd3d-3cb3751241ab` | Real window, paced and refresh-driven callbacks, focus changes and event-aware idle waits. Verify the executable imports and test closing from a callback. |
+| Native Win32 timing, window and input | Windows `7e756b7c` and `f53b4c10` | Direct Win32 callbacks and the rational QPC schedule passed on the Intel station. The monitor-rate run used the 30 Hz fallback. [Measurements and replay](temporal-opcode-research-journal.md#win64-exact-rational-deadline-qualification). |
+| Native Pong input | Windows `e978ba9b-fe2c-4869-bd95-5b60c5629f0d` | Feed the shared Pong session from the Win32 pump. Check real message delivery, overlapping keys, pointer movement across zero-tick frames, resize, focus loss, and close/reopen against a replay of the same inputs. |
 | Pong simulation, shared draw generation and renderer | Rendering `42ce7e2a-a840-4c63-a221-0a9d02fb67b5` | One readable animated game exercises compute, vertex and fragment stages, bound geometry, perspective interpolation and indirect draws. |
 | Platform input and live Pong integration | Rendering `c31a689d-c1d6-4b3d-b536-21ec5c99aad8` | One catalog entry named **Pong** replaces the three demo entries. Existing saved projects and their editable sources still open. |
 | Shared CPU/GPU Mandelbrot | Rendering `8d2d4792-bf4d-49df-aecb-61e036f6b8f6` | One canvas shows GPU on the left and a CPU-generated texture on the right; both import the same Tower function. |
