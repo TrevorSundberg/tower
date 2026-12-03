@@ -365,6 +365,7 @@ fn sem_type_value(c: SemanticContext*, scalar: u32, pointers: u32, record: void*
 }
 
 fn sem_type_copy(c: SemanticContext*, t: FoundationType*): FoundationType* {
+    if !sem_ok(c) { return null; }
     var result: FoundationType* = sem_type_new(c, SI32, 0, null);
     if result == null { return null; }
     *result = *t;

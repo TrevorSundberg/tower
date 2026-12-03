@@ -550,6 +550,7 @@ fn sem_type_call(c: SemanticContext*, n: void*): FoundationType* {
             return sem_type_new(c, SI32, 0, null);
         }
         var result = sem_type(c, arguments.data[0]);
+        if !sem_ok(c) { return null; }
         var parameters = sem_list(c);
         if !sem_ok(c) { return default; }
         for(var i: usize = 1; i < arguments.length && sem_ok(c); i++) {
@@ -728,6 +729,16 @@ fn sem_array_intern(c: SemanticContext*, element: FoundationType*, length: usize
     return &array.type;
 }
 
+fn sem_resolved_type(c: SemanticContext*, use: void*, declaration: void*, spelling: u8*): FoundationType* {
+    if !sem_ok(c) { return null; }
+    if declaration == null {
+        sem_fail(c, use, sem_cat(c, "Unknown type '", sem_cat(c, spelling, "'")));
+        return null;
+    }
+    if !sem_declaration_type(c, declaration) { return null; }
+    return &sem_get(declaration).type;
+}
+
 fn sem_type_impl(c: SemanticContext*, n: void*): FoundationType* {
     n = sem_surface_unwrap(n);
     var prepared = sem_constructor_prepared(c, n);
@@ -808,14 +819,7 @@ fn sem_type_impl(c: SemanticContext*, n: void*): FoundationType* {
         var spelling = sem_identifier(c, qualified_name);
         if !sem_ok(c) { return default; }
         var declaration = sem_resolve(c, c.types, qualified_name, spelling);
-        var present = declaration != null;
-        if present {
-            sem_declaration_type(c, declaration);
-            var value = sem_get(declaration);
-            return &value.type;
-        }
-        sem_fail(c, n, sem_cat(c, "Unknown type '", sem_cat(c, spelling, "'")));
-        return invalid;
+        return sem_resolved_type(c, n, declaration, spelling);
     }
     var base: void* = sem_member(n, "base");
     if base != null {
@@ -871,17 +875,7 @@ fn sem_type_impl(c: SemanticContext*, n: void*): FoundationType* {
         return sem_type_new(c, SType, 0, null);
     }
     var found: void* = sem_resolve(c, c.types, n, text);
-    if found == null {
-        var step89 = sem_cat(c, "Unknown type '", text);
-        if !sem_ok(c) { return default; }
-        var step90 = sem_cat(c, step89, "'");
-        if !sem_ok(c) { return default; }
-        sem_fail(c, n, step90);
-        return invalid;
-    }
-    sem_declaration_type(c, found);
-    var step91 = sem_get(found);
-    return &step91.type;
+    return sem_resolved_type(c, n, found, text);
 }
 
 fn sem_type_header(c: SemanticContext*, n: void*, name: u8*): void {
@@ -944,6 +938,7 @@ fn sem_type_fields(c: SemanticContext*, n: void*): void {
         if !sem_ok(c) { return; }
         if !sem_set_name(c, f, name) { return; }
         var step19 = sem_type(c, sem_member(field, "type"));
+        if !sem_ok(c) { return; }
         sem_set_type(&f.type, step19);
         if name[0] == 0 || !sem_put(c, names, name, field) {
             var step25 = sem_cat(c, "Missing or duplicate field '", name);
@@ -1123,7 +1118,7 @@ fn sem_declaration_type(c: SemanticContext*, n: void*): bool {
     }
     if step4 {
         sem_query_input(c, n, convert(u32, SemanticQuery.Declaration));
-        return true;
+        return sem_ok(c);
     }
     if state.number == 1 {
         var chain: u8* = "";
@@ -1169,9 +1164,10 @@ fn sem_declaration_type(c: SemanticContext*, n: void*): bool {
         state.number = 1;
         if !sem_push_checked(c, &c.inferring, n) { return default; }
         var step27 = sem_type(c, annotation);
-        sem_set_type(&value.type, step27);
         c.inferring.length--;
-        if alias && sem_ok(c) {
+        if !sem_ok(c) { return false; }
+        sem_set_type(&value.type, step27);
+        if alias {
             var policy = sem_member(n, "binary_arithmetic");
             if policy != null {
                 if !semantic_float(&value.type) {

@@ -730,6 +730,7 @@ fn sem_builtin(c: SemanticContext*, n: void*, kind: u32, args: vector(void*)*): 
             } else {
                 if kind == KAllocate || kind == KReallocate {
                     var step46 = sem_type(c, args.data[0]);
+                    if !sem_ok(c) { return n; }
                     sem_set_type(&value.element, step46);
                     if !semantic_aggregate(&value.element) && semantic_size(&value.element) == 0 {
                         sem_fail(c, n, "Cannot allocate void elements");
@@ -747,6 +748,7 @@ fn sem_builtin(c: SemanticContext*, n: void*, kind: u32, args: vector(void*)*): 
                 } else {
                     if kind == KConvert || kind == KBits {
                         var step58 = sem_type(c, args.data[0]);
+                        if !sem_ok(c) { return n; }
                         sem_set_type(&value.type, step58);
                         var literal_type: FoundationType* = null;
                         if kind == KBits && semantic_float(&value.type) && sem_literal(c, args.data[1]) && !sem_float_literal(c, args.data[1]) {
