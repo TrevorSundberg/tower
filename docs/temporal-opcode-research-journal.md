@@ -199915,3 +199915,19 @@ The existing Debian 12 x64 producer qualification under Wine 8.0 also
 passed at this package pin. This entry adds native authoring evidence.
 GPU and Draw execution were outside this run. Only evidence changed, so
 runtime performance and memory measurements are inapplicable.
+
+Draw Windows station `ca90d1d3-8290-592c-bcc3-164a5d4c8d22` ran the two
+ordinary `build.cmd` shader commands on Draw’s editable sources at candidate
+`3fb375ff`. Draw verified the ZIP digest and every manifest member from
+Tower kit commit `4770b4feae13b0b09ca43ef337aea82cb79685fa`. Both a fresh
+download into an empty cache and an offline build from that cache passed
+without overrides. Draw reported Vulkan 1.4 validation for all six outputs.
+ALLOCATE stock/edit/restore `1b6ead2d/9e8e7fd1/1b6ead2d` and PARTICLE_FINAL
+`17660dec/edcdceda/17660dec`. Rendering rehashed the six corresponding
+`installed/{stock,edited,restored}/*.spv` files in the Tower producer archive.
+Each full digest matched the table above and its prefix matched Draw's receipt.
+
+Invalid source and a tampered cached ZIP each preserved the prior edited
+module for both entries. This closes Win64 build-host authoring for these
+entries in Draw's normal build. Draw retains release and island qualification.
+Peer receipt `5c0ac67a-b865-4685-9a56-d7a40d9e0dae`.
