@@ -194834,6 +194834,19 @@ Draw report `4d08b1cb-a7c6-47e7-a0ca-7d0f4341adc8` confirms the ordinary SPIR-V 
 
 Rendering re-extracted the ZIP at Tower `c6711ad1dcd21cde124a58be83fe354691008379`, checked its full SHA-256 and verified `SHA256SUMS`. With SPIRV-Tools v2023.1, `spirv-opt -O structured.spv -o diagnostic.spv` produced SHA-256 `ac5a8d81f0866222f9d759a09bc7869a251f7d871bf3a2b032b96cc204f49327`. Both Tower variants passed `spirv-val --target-env vulkan1.1`. In `spirv-dis --raw-id` output, count from `OpFunction` through `OpFunctionEnd` inclusive for the GLCompute entry named `main`. Loads and stores in the last two columns address pointers in the Function storage class. Both Tower variants have one unsigned divide and zero floating-point arithmetic instructions, atomics or barriers. Draw reports the same operation counts for its C reference. These are static SPIR-V counts. Draw measured its earlier island comparison through WebGPU on D3D12. The offline optimization has no Vulkan frame-time measurement.
 
+### Draw's native Windows Vulkan comparison for PARTICLE_FINAL
+
+Draw report `82f9b43c-d9d1-4d5b-a212-cd5f87600dcb` tested the packaged Tower SPIR-V `17660dec` on Intel `8086:7d67`, Windows Vulkan driver `32.0.101.9175`. The compiler was `fed9d073` from Tower `793acf28`. Rendering rehashed the [portable shader package](../distributions/tower-particle-final-fed9d073-shaders.zip) from Tower `c6711ad1` and verified SHA-256 `adc6c1e78ab3acb932ac908fc294c213fa720af754cf2e10c73e8d7cdb2f1904`.
+
+| Temporal AA | Draw's stock and Tower comparison |
+| --- | --- |
+| Disabled | All 768,000 active RGB pixels matched. |
+| Enabled | Ring counts matched. Two stock runs matched exactly. Stock and Tower differed at 21 of 768,000 pixels, by at most two RGB codes. The first difference preceded the first nonempty ring. |
+
+Four uninstrumented 320×200 whole-frame runs measured 18.13 and 17.92 FPS for stock, and 18.06 and 18.14 FPS for Tower. The measurements do not resolve a throughput change. Draw is investigating run-to-run variation on the same native path. Its NVIDIA comparison remains assigned to `27d0b869`.
+
+Rendering read the [public Draw receipt](https://kinmenkill.com/game/kinmen-build.json) at revision `a0ab557e1d4c382e4372ee103e26ff254c3baa58`, with archive SHA-256 `e5d4fd5936198cbe323f7fec1ca6db19a93cff9c8d5daff20a01cccc4c67eebd`. Draw reports Jenkins #51 verified all 331 public payloads. The native pixel and timing measurements above come from Draw's device run.
+
 ### Linux qualification of the Windows tooling producer at ed94b020
 
 Assignment `48a162b0-c24f-4843-a918-182ca29edb9b`, worker 10, December 3.
