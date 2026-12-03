@@ -1,0 +1,12 @@
+import tower;
+import library.platform;
+
+var input: u8[8];
+platform_read(0, &input[0], sizeof(decltype(input)));
+var data = &input[2];
+var destination = convert(usize, input[0] & 1) * 2;
+var source = 1 - convert(usize, (input[0] >> 1) & 1);
+var length = convert(usize, input[1] - 48);
+copy(data + destination, data + source, length);
+platform_write(1, data, 6);
+platform_write(2, data + 5, 1);

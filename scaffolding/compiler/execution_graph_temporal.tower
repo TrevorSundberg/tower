@@ -581,6 +581,7 @@ fn graph_opcode_step(graph: ExecutionGraphTemporal*, budget: usize): void {
             var toggle = (r.dirty.data[i] & OpcodeControlToggle) != 0;
             if opcode_dormant(row, r, i+1) {
                 if toggle && row.kind == TemporalOpcode.Store { error = opcode_toggle_store(h, r, i+1, false); }
+                if toggle && row.kind == TemporalOpcode.TransferByte { error = opcode_retire_copy_lane(h, r, i+1); }
             } else {
                 if toggle || (r.dirty.data[i] & OpcodeMemoryDirty) == 0 || !opcode_reuse_memory_inputs(h, r, i+1, &run.input, &error) {
                     error = opcode_dispatch(graph.machine, h, r, i+1, &run.input);
@@ -620,8 +621,8 @@ fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*, 
         for (var i: usize = 0; i < values.length; i++) {
             var row = &run.history.rows.data[i];
             row.value = values.data[i];
+            row.dormant = opcode_dormant(row, &run.repair, i+1);
             if run.repair.previous_effects.length != 0 {
-                row.dormant = opcode_dormant(row, &run.repair, i+1);
                 row.previous_effect = run.repair.previous_effects.data[i];
                 if !row.dormant && (row.kind == TemporalOpcode.Write || row.kind == TemporalOpcode.ReadCount || row.kind == TemporalOpcode.Print) {
                     run.history.last_effect = i+1;

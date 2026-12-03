@@ -542,6 +542,14 @@ opposite arm and activate it again. An unseen nonempty arm, nested control
 or unsupported effect reports a repair error and preserves the displayed
 revision. Fast retains its independent changed-control boundary.
 
+For a Graph `copy`, `createdMemoryLanes` and `retiredMemoryLanes` count
+byte-version transitions separately from guest dispatches. Each active
+`TransferByte` names its copy in `operation`, its source in `address`
+and its destination in `detail`. All source versions precede that copy,
+including for overlapping buffers. The destination and length may change
+within the recorded lane capacity. Growth beyond that capacity returns
+an explicit repair error.
+
 Before acknowledging a version-2 candidate, call
 `tw_exec_graph_temporal_preview(handle)` after step returns 2. Copy its
 receipt and output. Three read-only exports then page that candidate:

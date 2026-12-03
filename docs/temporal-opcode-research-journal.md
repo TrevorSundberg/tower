@@ -206881,6 +206881,49 @@ remain explicit repair boundaries. A general insertion needs new producer
 slots ordered before already-recorded consumers while retaining their
 externally visible occurrence identities.
 
+### Moving and resizing recorded Graph copy ranges
+
+Host 4, assignment `b9380abd-1ea7-4daa-b721-963c8d1852ef`, building on
+the conditional-arm receipt `bb20b736e61ba0c368d6675291af379b229b8e9e`.
+A changed copy destination previously failed at the aggregate operation.
+Graph now relocates the destination versions, retires lanes beyond the
+new count, and inserts their detached version links back into their byte
+chains when the range regrows. Each active lane selects a source version
+from before the move. Its occurrence, source address and destination
+address can be inspected before acknowledgment. Shrink and regrowth have
+separate recorder counts. The single guest copy dispatch is coalesced
+across its byte lanes. A speculative move can be cancelled.
+
+The regression is `tests/whole_program_copy_extent_fixture.tower`,
+SHA-256 `00236c3efe42f13629d6efb324d9df30222c8fa59bad5af84b180b9a4c65358e`.
+The first fixture used a conditional expression to select its source,
+which correctly hit the unseen branch diagnostic. Arithmetic selection
+isolates the move. Native Graph at four and eight guest pointer bytes
+compares every guest byte and result with independent fresh execution.
+Run `tower-execution-tests RESOURCE_ROOT temporal-opcodes`. On the
+production WASI reactor both widths reported copy 217 and byte slots
+218–221. Tickets 3, 4 and 5 produced `abbdeff`, `abcdeff` and `ababcdd`
+as three lanes retired, one retired, and four activated. They dispatched 16,
+45 and 16 guest occurrences respectively, including one copy per edit.
+Edits preserve the number of version links. The identical final revision
+ran zero opcodes. A request for a fifth, previously unrecorded lane failed
+and a repeat of the last displayed input ran zero. Fast keeps its own
+range restriction. LLVM execution is outside this Graph qualification.
+
+Two serial Node processes per arm on the i7-11700KF, logical CPU 8, used
+the same fixtures and checked outputs. After 11 warm-ups per process, a
+fixed-destination sparse edit had median wall/CPU 0.041/0.042 ms before
+and 0.040/0.040 ms after (132 samples each). Identical inputs measured
+0.030/0.030 and 0.028/0.028 ms (68 samples each). On the changing extents
+the 182 edited inputs took median 0.081/0.082 ms with opcodes and
+0.079/0.080 ms with checkpoints. The 18 identical inputs took 0.033/0.034
+and 0.030/0.031 ms respectively. Peak Node process RSS was 152256–153408
+KiB for opcodes and 153468–153684 KiB for checkpoints. This small fixture
+had a slightly higher median edit latency using the opcode path. Execution
+was serial. Initial production reactor SHA-256 was
+`015a1a829e8de9098a2600d8688531ebaafa0101f48528fd1364b0bae4667b75`
+under the same serial WASI SDK 34 Preview 1 release build.
+
 ### Inspecting a Graph candidate before display acknowledgment
 
 Host 4, assignment `b9380abd-1ea7-4daa-b721-963c8d1852ef`. The checkbox
