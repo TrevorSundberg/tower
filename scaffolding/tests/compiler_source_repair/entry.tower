@@ -1,0 +1,13 @@
+import tower;
+import producer as rates;
+
+fn adjusted(value: i32): i32 {
+    return value * rates.factor() + 3;
+}
+
+fn independent(value: i32): i32 {
+    return value - 2;
+}
+
+print(adjusted(5));
+print(independent(10));

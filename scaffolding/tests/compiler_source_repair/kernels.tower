@@ -1,0 +1,28 @@
+import tower;
+import ..compiler.compiler_kernel;
+import ..compiler.semantic_body_work;
+import ..compiler.semantic_lowering_types;
+import ..compiler.foundation_types;
+
+extern fn sem_get(subject: void*): FoundationNode*;
+extern fn __real_work_kernel_execute(payload: void*): void;
+extern fn getenv(key: u8*): u8*;
+extern fn printf(format: u8*, phase: u8*, name: u8*, thread: usize, start: u64, end: u64): i32;
+extern fn pthread_self(): usize;
+extern fn driver_clock(): u64;
+
+export fn __wrap_work_kernel_execute(payload: void*): void {
+    var kernel = bits(CompilerKernel*, payload);
+    var subject: void* = null;
+    var phase = "body";
+    if kernel.kind == CompilerKernelKind.Body { subject = bits(SemanticBodyWork*, kernel.payload).subject; }
+    if kernel.kind == CompilerKernelKind.Lower {
+        phase = "lower";
+        subject = bits(SemanticLowering*, kernel.payload).subject;
+    }
+    if subject == null || getenv("TRACE_BODIES") == null { __real_work_kernel_execute(payload); return; }
+    var name = sem_get(subject).name.data;
+    var begin = driver_clock();
+    __real_work_kernel_execute(payload);
+    printf("kernel=%s name=%s thread=%zu start=%llu end=%llu\n", phase, name, pthread_self(), begin, driver_clock());
+}

@@ -1,0 +1,5 @@
+import tower;
+
+fn factor(): i32 {
+    return 2;
+}

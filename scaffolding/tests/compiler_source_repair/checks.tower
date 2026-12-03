@@ -1,0 +1,61 @@
+import tower;
+import ..host.driver_files;
+import ..library.bytes;
+
+extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn strstr(text: u8*, part: u8*): u8*;
+extern fn strchr(text: u8*, byte: i32): u8*;
+extern fn strtoul(text: u8*, end: u8**, base: i32): usize;
+extern fn puts(text: u8*): i32;
+
+fn field(line: u8*, name: u8*): usize {
+    var start = strstr(line, name);
+    if start == null { trap("Missing compiler receipt field", 0); }
+    return strtoul(strchr(start, 61) + 1, null, 10);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 { return 2; }
+    var require_body = strcmp(argv[1], "minimal") == 0;
+    if !require_body && strcmp(argv[1], "decoder") != 0 { return 2; }
+    var trace: ByteBuffer = default;
+    defer bytes_dispose(&trace);
+    if !driver_read_file(argv[2], &trace) || !bytes_push(&trace, 0) { return 1; }
+    var at = trace.data;
+    var revision: usize = 0;
+    var file: usize = 0;
+    var body: usize = 0;
+    var lower: usize = 0;
+    var entry_dispatches: usize[8] = {0, 0, 1, 0, 1, 1, 0, 1};
+    var import_dispatches: usize[8] = {0, 0, 0, 1, 0, 0, 1, 0};
+    while *at != 0 {
+        var next = strchr(at, 10);
+        if next == null { return 1; }
+        *next = 0;
+        if strstr(at, "kernel=body name=independent ") == at { body++; }
+        if strstr(at, "kernel=lower name=independent ") == at { lower++; }
+        if strstr(at, "revision=") == at {
+            if revision >= sizeof(decltype(entry_dispatches)) / sizeof(usize) || field(at, "revision=") != revision
+                || field(at, "file=") != file || field(at, "status=") != (revision == 4 ? 1 : 0) { return 1; }
+            var entries = field(at, "decoder_entries=");
+            var records = field(at, "records=");
+            if records == 0 || field(at, "requests=") == 0 { puts("Missing reached UTF-8 reads"); return 1; }
+            var wanted = file == 0 ? entry_dispatches[revision] : import_dispatches[revision];
+            if entries != (revision == 0 ? records : wanted) { puts("Unexpected decoder dispatch count"); return 1; }
+            file++;
+            if file == 2 {
+                if require_body && revision == 2 && (body != 0 || lower != 0) {
+                    puts("Operand edit executed independent body or lowering work"); return 1;
+                }
+                // A missing dispatch hook cannot establish reuse. The ordinary
+                // compiler enters both kernels on valid edits at this milestone.
+                if (body != 0 && lower != 0) != (revision != 4) {
+                    puts("Missing expected body/lowering evidence"); return 1;
+                }
+                file = 0; revision++; body = 0; lower = 0;
+            }
+        }
+        at = next + 1;
+    }
+    return file == 0 && revision == sizeof(decltype(entry_dispatches)) / sizeof(usize) ? 0 : 1;
+}

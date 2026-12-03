@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Private experimental link of the native Linux compiler. Caller owns both directories.
+set -euo pipefail
+repo=$(cd "$(dirname "$0")/../../.." && pwd)
+if [[ ${1:-} == --clean ]]; then
+    root=$(realpath -ms "${2:?new build directory}")
+    mkdir "$root" "$root/units" "$root/link"
+    export SRC=$repo/scaffolding PIN=$repo/bootstrap/linux-x64
+    export TC=$PIN/towerc SDK=${TOWER_SYSROOT:-/} OUTPUT=$root/distribution
+    llvm=${TOWER_LLVM_ROOT:-/usr/lib/llvm-19}
+    export CLANG=$llvm/bin/clang ARCHIVER=$llvm/bin/llvm-ar LLVM_CONFIG_DIR=$llvm/include/llvm/Config
+    export LLVM_LIBRARY=$llvm/lib/libLLVM.so.19.1 LLVM_RUNPATH=-Wl,-rpath,$llvm/lib
+    export LANES=${TOWER_BUILD_JOBS:-4} PATH="$llvm/bin:$PATH"
+    unset LINUX_EDIT_MODE LINUX_EDIT_UNIT
+    (cd "$PIN" && sha256sum --quiet -c SHA256SUMS)
+    cd "$root/units"
+    mkdir package
+    "$TC" "$SRC/tools/build_linux_x64.tower" --target x86_64-pc-linux-gnu --cc "$CLANG" --sysroot "$SDK" \
+        --bedrock "$SRC/bedrock.tower" --foundation "$SRC/foundation.tower" --jobs 1 -o builder
+    ./builder
+    export TOWER_RESOURCE_ROOT=$OUTPUT/share
+    exec bash "$repo/scaffolding/tests/compiler_source_repair/build.sh" "$root/units" "$root/link"
+fi
+b=$(realpath "${1:?frozen build_linux_x64 object directory}")
+p=$(realpath "${2:?empty private object directory}")
+llvm=${TOWER_LLVM_ROOT:-/usr/lib/llvm-19}
+export PATH="$llvm/bin:$PATH"
+sysroot=${TOWER_SYSROOT:-/}
+cd "$repo"
+pin=bootstrap/linux-x64/towerc
+t=scaffolding/tests/compiler_source_repair
+flags=(--jobs 1 --foundation scaffolding/foundation.tower)
+# Select the complete exported Tower function, before LLVM optimization.
+# Include only this definition: the frame profile rejects validate's private stack borrow.
+{ head -1 scaffolding/compiler/utf8.tower; sed -n '/^export fn tower_utf8_decode(/,/^}/p' scaffolding/compiler/utf8.tower; } > "$p/decoder.tower"
+"$pin" "$p/decoder.tower" "${flags[@]}" --library --execution-profile scaffolding/tests/temporal_frame/execution.profile --raw-ir "$p/decoder.ll" -o "$p/frame.o"
+"$pin" "$t/session.tower" "${flags[@]}" --emit object -o "$p/session.o"
+hooks=(main syntax_source_create syntax_source_release parser_decode __wrap_frontend_compile_sources __wrap_backend_emit __wrap_syntax_next)
+llvm-objcopy "${hooks[@]/#/--keep-global-symbol=}" "$p/session.o" "$p/entry.o"
+"$pin" "$t/kernels.tower" "${flags[@]}" --library --emit llvm -o "$p/kernels.ll"
+opt -passes='internalize,globaldce,default<O2>' -internalize-public-api-list=__wrap_work_kernel_execute "$p/kernels.ll" -o "$p/kernels.bc"
+llc -relocation-model=pic -filetype=obj "$p/kernels.bc" -o "$p/kernels.o"
+"$pin" scaffolding/compiler/units/parser.tower "${flags[@]}" --library --emit llvm -o "$p/parser.ll"
+# Leave calls within this object visible across source creation and final release.
+symbols=(syntax_source_create syntax_source_release)
+llvm-extract --delete "${symbols[@]/#/--func=}" "$p/parser.ll" -o "$p/caller.bc"
+opt -passes='default<O2>' "$p/caller.bc" -o "$p/opt.bc"
+llc -relocation-model=pic -filetype=obj "$p/opt.bc" -o "$p/caller.o"
+llvm-objcopy --redefine-sym=tower_utf8_decode=parser_decode "$p/caller.o" "$p/parser.o"
+llvm-objcopy "${symbols[@]/#/--keep-global-symbol=}" "$b/tower-compiler-parser-nodes.o" "$p/sources.o"
+llvm-objcopy --redefine-sym=syntax_source_create=native_source_create --redefine-sym=syntax_source_release=native_source_release "$p/sources.o" "$p/native.o"
+llvm-objcopy --redefine-sym=main=native_driver "$b/tower-driver.o" "$p/driver.o"
+"$pin" "$t/checks.tower" "${flags[@]}" --library -o "$p/checks.o"
+clang --sysroot="$sysroot" -fuse-ld=lld "$p/checks.o" "$b/runtime-allocate.o" "$b/runtime-trap.o" "$b/memory.o" -o "$p/checks"
+cd "$b"
+objects=()
+for file in tower-compiler-*.o tower-shared-*.o tower-backend-*.o; do
+    case $file in tower-compiler-host.o|tower-compiler-parser-nodes.o) continue;; esac
+    objects+=("$file")
+done
+clang --sysroot="$sysroot" -fuse-ld=lld \
+    -Wl,--wrap=frontend_compile_sources,--wrap=work_kernel_execute,--wrap=backend_emit,--wrap=syntax_next \
+    -Wl,--export-dynamic-symbol=work_thread_entry,--export-dynamic-symbol=backend_register_targets,--export-dynamic-symbol=backend_thread_entry \
+    -Wl,-Map,"$p/link.map" "$p/entry.o" "$p/kernels.o" "$p/parser.o" "$p/driver.o" "$p/native.o" "$p/frame.o" \
+    "${objects[@]}" backend_registry_runtime.o runtime-legacy-storage.o host.a "$llvm/lib/libLLVM.so.19.1" \
+    -ldl -Wl,-rpath,"$llvm/lib" -o "$p/compiler-source-session"
+ln -s "${TOWER_RESOURCE_ROOT:-$b/package/share}" "$p/share"

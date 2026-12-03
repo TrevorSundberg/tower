@@ -206394,3 +206394,65 @@ on CPU 8 with both host timing locks took 0.29 s wall, 0.28 s CPU and
 suite measurement cannot establish per-edit performance. Raw inputs,
 commands, test output and further measurements belong to the assignment
 packet.
+### Compiler source edits through the native parser's UTF-8 reads
+
+The Tower distributed compiler manager assigned host 12
+`dc153592-c70c-4bb3-afbf-d1385846e87f` the compiler self-application controls.
+The branch starts at 71c88c79 and includes published dbb91dd9. The stock
+Graph stdin repair restores a saved continuation. The earlier watched lexer
+instruments DFA matching and token construction. Neither supplies a receipt
+for executing an independent later semantic body. The experiment below
+targets the production parser's calls to the UTF-8 decoder, with separate
+observations of body and lowering work. It uses two independently editable
+source paths and an ordinary import alias.
+
+The canonical bootstrap verified its pinned resources. Building native
+Linux edit mode on host 12 reached the hosted ELF linker, which rejected a
+duplicate temporal_record_region in the edit client. The ordinary driver
+objects from the completed compiler-unit phase linked separately with LLD
+19.1.7 and the stock host archive. That driver interpreted the new two-body
+fixture and printed 13 and 8. This does not qualify the edit client build.
+
+The private link follows the normal frontend_compile_sources input and the
+module resolver's disk observation through creation and final release of
+SyntaxSource. Matching the root path alone was insufficient: compiler
+bootstrap initially creates a Foundation source under that same name.
+The first control rejected the differing snapshot. The final control
+requires the actual supplied allocation or a live copy derived from it.
+It never uses file identity to qualify a semantic result for reuse.
+
+On dbb91dd9, all 32 fresh CLI comparisons across eight revisions, two
+widths and two emit modes matched the explicit-frame client, including
+the syntax error at 5:37. The fourteen successful object revisions linked
+and ran, returning 13/8, 18/8 or 28/8. At both widths the decoder recorded
+217 entry and 50 producer windows on 892 and 218 parser calls. Identical
+input dispatched zero decoders. Each operand, imported producer, syntax
+error, repair or undo dispatched one in the affected file and zero in
+the other. On each valid save the ordinary compiler still checked and
+lowered independent, and called backend_emit for object output. The
+minimal control returned 1 on the body edit. The syntax error yielded
+two nonempty syntax_next results instead of six and no object emission.
+Four-worker timestamps on the first revision showed independent and
+adjusted body kernels running on different threads with 14.77 µs overlap.
+
+The eight-save object sequences on the Ryzen 5 5600X (6 cores, 12 threads)
+were pinned to CPU 2 or CPUs 2–5, one process at a time under both host
+timing locks. CPU 2 was idle across the two-second preflight. Three
+interleaved runs per arm gave median wall times of 1.35 s direct and
+1.35 s framed at one worker, and 1.52 s for each at four workers.
+Median summed CPU was 1.35/1.34 and 1.61/1.61 s, respectively, and median
+peak RSS in KiB was 91796/92012 and 100960/102080. The direct arm includes
+the same input submission, address attribution and compiler driver as the
+framed arm. Initial retained payload and vector capacities were 232209
+bytes over 267 unique decoder windows. The two one-byte edits added a
+total of 64 bytes, stable through undo. This accounting excludes allocator
+overhead and the surrounding compiler worlds.
+
+An independent convergence check ran the published 01b6555f lexer pair on
+the actual producer text. Changing 2 to 4 at offset 45 reran eight DFA
+matches and zero winner callbacks. All eight match lengths converged.
+The frontend and three syntax_next invocations still ran. Undo reproduced
+the counts and identical input dispatched neither callback. This is a
+separate compiler binary. Its results cannot be added to the native decoder
+receipt as if both stages ran under one owner. The next integration uses
+the Graph owner's checked opcode request, first published at 91f0fe1c.

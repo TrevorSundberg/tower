@@ -1,0 +1,269 @@
+import tower;
+import ..library.vector;
+import ..library.temporal_history;
+import ..library.temporal_source_diff;
+import ..compiler.syntax_types;
+import ..compiler.semantic_program_types;
+import ..compiler.module_read_status;
+import ..library.temporal_file;
+import ..library.testing;
+import ..library.bytes_interface;
+import ..library.bytes_types;
+
+extern fn native_driver(argc: i32, argv: u8**): i32;
+extern fn native_source_create(name: u8*, data: u8*, size: usize): SyntaxSource*;
+extern fn native_source_release(source: SyntaxSource*): void;
+extern fn tower_utf8_decode(data: u8*, size: usize, scalar: u32*): usize;
+extern fn tower_history_v1_tower_utf8_decode(data: u8*, size: usize, scalar: u32*, frame: TemporalFrame*): usize;
+extern fn work_gate_open(): void*;
+extern fn work_gate_close(gate: void*): void;
+extern fn work_gate_enter(gate: void*): void;
+extern fn work_gate_leave(gate: void*): void;
+extern fn driver_read_file(path: u8*, data: ByteBuffer*): bool;
+extern fn driver_write_file(path: u8*, data: u8*, size: usize): bool;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn memcmp(a: u8*, b: u8*, size: usize): i32;
+extern fn getenv(key: u8*): u8*;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize, f: usize): i32;
+
+// Only live source owners can identify a decoder's borrowed input address.
+// Index the pure decoder by its two actual arguments within that owner.
+// Temporal reads inside its framed body establish validity across edits.
+struct Window { offset: usize; size: usize; previous: usize; }
+struct Document {
+    path: u8*;
+    offered: u8*;
+    file: TemporalFile;
+    windows: vector(Window);
+    heads: usize*;
+    changed: usize;
+    sources: vector(SyntaxSource*);
+    visits: usize;
+    dispatches: usize;
+}
+struct Session { documents: Document[2]; gate: void*; framed: bool; detail: bool; frontend: usize; parsed: usize; emits: usize; }
+var active: Session* = null;
+
+fn workspace(file: TemporalFile*): usize { return file.capacity + sizeof(u32); }
+
+extern fn __real_frontend_compile_sources(program: void*, sources: FrontendSource*, count: usize, environment: void*): void;
+extern fn frontend_modules_observe_disk(environment: void*, context: void*,
+    observer: function(void, void*, u8*, u32, u8*, usize)): void;
+
+fn disk_read(context: void*, path: u8*, status: u32, data: u8*, size: usize): void {
+    var doc = bits(Document*, context);
+    if status == ModuleReady && strcmp(path, doc.path) == 0 {
+        assert(doc.offered == null && size == doc.file.length);
+        doc.offered = data;
+    }
+}
+
+export fn __wrap_frontend_compile_sources(program: void*, sources: FrontendSource*, count: usize, environment: void*): void {
+    active.frontend++;
+    assert(count == 1 && sources[0].length == active.documents[0].file.length);
+    active.documents[0].offered = sources[0].data;
+    frontend_modules_observe_disk(environment, bits(void*, &active.documents[1]), disk_read);
+    __real_frontend_compile_sources(program, sources, count, environment);
+    frontend_modules_observe_disk(environment, null, null);
+    foreach (var &doc in &active.documents) { assert(doc.offered == null, "Source handoff did not complete"); }
+}
+
+extern fn __real_backend_emit(backend: void*): bool;
+extern fn __real_syntax_next(session: void*): void*;
+
+export fn __wrap_backend_emit(backend: void*): bool {
+    active.emits++;
+    return __real_backend_emit(backend);
+}
+
+export fn __wrap_syntax_next(session: void*): void* {
+    var node = __real_syntax_next(session);
+    if node != null {
+        work_gate_enter(active.gate);
+        active.parsed++;
+        work_gate_leave(active.gate);
+    }
+    return node;
+}
+
+export fn syntax_source_create(name: u8*, data: u8*, size: usize): SyntaxSource* {
+    var source = native_source_create(name, data, size);
+    if source == null { return null; }
+    work_gate_enter(active.gate);
+    defer work_gate_leave(active.gate);
+    foreach (var &doc in &active.documents) {
+        if strcmp(doc.path, name) != 0 { continue; }
+        var supplied = doc.offered != null && data == doc.offered;
+        foreach (var parent in &doc.sources) { supplied ||= data == parent.text.data; }
+        if supplied {
+            assert(size == doc.file.length && memcmp(data, doc.file.history.bytes, size) == 0,
+                "Scanner selected a different image of the submitted file");
+            if data == doc.offered { doc.offered = null; }
+            assert(vector_push(&doc.sources, source));
+        }
+    }
+    return source;
+}
+
+export fn syntax_source_release(source: SyntaxSource*): void {
+    if source != null {
+        work_gate_enter(active.gate);
+        defer work_gate_leave(active.gate);
+        if source.references == 1 {
+            foreach (var &doc in &active.documents) {
+                for (var i: usize = 0; i < doc.sources.length; i++) {
+                    if doc.sources.data[i] == source {
+                        doc.sources.data[i] = doc.sources.data[--doc.sources.length];
+                        break;
+                    }
+                }
+            }
+        }
+        native_source_release(source);
+    }
+}
+
+struct Invocation { doc: Document*; window: Window; }
+
+fn decode(frame: TemporalFrame*, capture: u8*): usize {
+    var invocation = bits(Invocation*, capture);
+    var doc = invocation.doc;
+    var address = frame.history.bytes + invocation.window.offset;
+    var output = frame.history.bytes + workspace(&doc.file);
+    var width = tower_history_v1_tower_utf8_decode(address, invocation.window.size, bits(u32*, output), frame);
+    var scalar: usize = 0;
+    for (var i: usize = 0; i < sizeof(u32); i++) {
+        scalar |= convert(usize, temporal_record_load(frame, output + i, 1)) << (i * 8);
+    }
+    doc.dispatches++;
+    if active.detail {
+        printf("decode file=%s offset=%zu size=%zu width=%zu scalar=%zu replay=%zu\n",
+            bits(usize, doc.path), invocation.window.offset, invocation.window.size, width, scalar, convert(usize, frame.replay));
+    }
+    return (scalar << 8) | width;
+}
+
+fn request(doc: Document*, offset: usize, size: usize, scalar: u32*): usize {
+    var file = &doc.file;
+    var h = file.history;
+    var link = doc.heads[offset];
+    while link != 0 && doc.windows.data[link - 1].size != size {
+        link = doc.windows.data[link - 1].previous;
+    }
+    if link == 0 {
+        var index = doc.windows.length;
+        var invocation: Invocation = {doc: doc, window: {offset: offset, size: size, previous: doc.heads[offset]}};
+        temporal_run(h, decode, bits(u8*, &invocation), sizeof(Invocation));
+        assert(h.status == TemporalStatus.Ok && temporal_allow_variable_reads(h, index),
+            "Cannot record UTF-8 decoder reads");
+        assert(vector_push(&doc.windows, invocation.window));
+        link = index + 1;
+        doc.heads[offset] = link;
+    }
+    var result = h.calls.data[link - 1].result;
+    *scalar = convert(u32, result >> 8);
+    return result & 255;
+}
+
+export fn parser_decode(data: u8*, size: usize, scalar: u32*): usize {
+    work_gate_enter(active.gate);
+    defer work_gate_leave(active.gate);
+    foreach (var &doc in &active.documents) {
+        foreach (var source in &doc.sources) {
+            var offset = bits(usize, data) - bits(usize, source.text.data);
+            if offset < source.text.length && size <= source.text.length - offset {
+                doc.visits++;
+                if active.framed { return request(doc, offset, size, scalar); }
+                doc.dispatches++;
+                return tower_utf8_decode(data, size, scalar);
+            }
+        }
+    }
+    return tower_utf8_decode(data, size, scalar);
+}
+
+fn submit(doc: Document*, path: u8*, identity: u64): void {
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    assert(driver_read_file(path, &input));
+    var image: SourceSnapshot = {data: input.data, size: input.length};
+    var file = &doc.file;
+    if file.history == null {
+        // This fixed-extent control admits equal-length edits, including syntax errors.
+        doc.heads = alloc(usize, image.size);
+        assert(doc.heads != null || image.size == 0);
+        fill(doc.heads, 0, image.size * sizeof(usize));
+        assert(temporal_file_open(file, identity, image.size, sizeof(u32), image));
+    } else {
+        assert(image.size == file.capacity, "Decoder control requires fixed file extent");
+        var repair = temporal_file_update(file, temporal_file_ticket(file), image, ~convert(usize, 0));
+        doc.changed = repair.changed_bytes;
+        assert(repair.status == FileRepairStatus.Ok, "Temporal source edit rejected");
+    }
+    assert(driver_write_file(doc.path, file.history.bytes, file.length));
+}
+
+extern fn driver_clock(): u64;
+
+fn history_bytes(doc: Document*): usize {
+    var h = doc.file.history;
+    var total = sizeof(TemporalHistory) + temporal_end_bytes + h.size * (1 + sizeof(u32) + sizeof(TemporalLinks))
+        + doc.file.capacity * (sizeof(TemporalWrite) + sizeof(usize)) + doc.windows.capacity * sizeof(Window)
+        + doc.sources.capacity * sizeof(SyntaxSource*) + h.versions.capacity * sizeof(TemporalVersion)
+        + h.reads.capacity * sizeof(TemporalRead) + h.accesses.capacity * sizeof(TemporalAccessRow)
+        + h.inputs.capacity * sizeof(TemporalInput) + h.calls.capacity * sizeof(TemporalCall)
+        + h.captures.capacity + h.heap.capacity * sizeof(u32) + h.selections.capacity * sizeof(TemporalSelection)
+        + h.byte_traces.capacity * sizeof(TemporalByteTrace);
+    foreach (var &trace in &h.byte_traces) { total += (trace.slots.capacity + trace.producers.capacity) * sizeof(u32); }
+    return total;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc < 10 || (argc - 6) % 4 != 0 { return 2; }
+    var session: Session = {framed: strcmp(argv[1], "frame") == 0, detail: getenv("TRACE_READS") != null, ..default};
+    if !session.framed && strcmp(argv[1], "direct") != 0 { return 2; }
+    active = &session;
+    session.gate = work_gate_open();
+    assert(session.gate != null);
+    defer {
+        foreach (var &doc in &session.documents) {
+            assert(doc.sources.length == 0);
+            vector_dispose(&doc.sources);
+            vector_dispose(&doc.windows);
+            free(doc.heads);
+            if doc.file.history != null { assert(temporal_file_close(&doc.file)); }
+        }
+        work_gate_close(session.gate);
+        active = null;
+    }
+    session.documents[0].path = argv[4];
+    session.documents[1].path = argv[5];
+    var args: u8*[9] = {argv[0], argv[4], "--jobs", argv[2], "--emit", argv[3], "-o", null, null};
+    for (var i: usize = 6; i < convert(usize, argc); i += 4) {
+        for (var j: usize = 0; j < 2; j++) {
+            var doc = &session.documents[j];
+            doc.visits = 0;
+            doc.dispatches = 0;
+            submit(doc, argv[i+j], convert(u64, j+1));
+        }
+        args[7] = argv[i+2];
+        session.frontend = 0;
+        session.parsed = 0;
+        session.emits = 0;
+        var start = driver_clock();
+        var status = native_driver(8, &args[0]);
+        printf("driver_ns=%zu frontend=%zu syntax_results=%zu backend_emit=%zu\n",
+            convert(usize, driver_clock() - start), session.frontend, session.parsed, session.emits, 0, 0);
+        for (var j: usize = 0; j < 2; j++) {
+            var doc = &session.documents[j];
+            assert(doc.sources.length == 0, "SyntaxSource loan survived compiler request");
+            printf("revision=%zu file=%zu requests=%zu decoder_entries=%zu records=%zu status=%zu\n",
+                (i-6)/4, j, doc.visits, doc.dispatches, doc.windows.length, convert(usize, status));
+            printf("file=%zu retained_bytes=%zu changed_bytes=%zu\n", j, history_bytes(doc), doc.changed, 0, 0, 0);
+            if status == 0 { assert(doc.visits != 0, "Compiler did not consume the submitted source"); }
+        }
+        if strcmp(argv[i+3], "invalid") == 0 { if status != 1 { return 1; } }
+        else { if strcmp(argv[i+3], "ok") != 0 || status != 0 { return 1; } }
+    }
+    return 0;
+}
