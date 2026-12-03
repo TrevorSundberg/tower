@@ -1,0 +1,10 @@
+import tower;
+import library.platform;
+
+var bytes: u8[3];
+fill(&bytes[0], 42, sizeof(decltype(bytes)));
+var first = platform_read(0, &bytes[0], sizeof(decltype(bytes)));
+var second = platform_read(0, &bytes[1], sizeof(decltype(bytes)) - 1);
+platform_write(1, &bytes[0], sizeof(decltype(bytes)));
+print(first);
+print(second);

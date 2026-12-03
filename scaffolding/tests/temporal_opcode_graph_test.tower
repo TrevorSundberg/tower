@@ -196,8 +196,10 @@ fn opcode_test_heap(req: DriverRequest*, width: u32): void {
     execution_session_graph_step(&session, 1);
     execution_check(execution_session_graph_cancel(&session) && session.graph_temporal.accepted == accepted
         && accepted.output.data[0] == written, "cancel retains accepted effects");
-    execution_check(graph_test_begin(&session, 7, 8, "end") && session.machine.failed && !graph_accept(session.graph_temporal)
-        && execution_session_graph_cancel(&session), "short read shape rejects atomically");
+    execution_check(graph_test_begin(&session, 7, 8, "end"), "begin short heap read");
+    while !session.machine.failed && !session.machine.done { execution_session_graph_step(&session, 11); }
+    execution_check(session.machine.failed && !graph_accept(session.graph_temporal)
+        && execution_session_graph_cancel(&session), "short read reaches changed trap guard and rejects atomically");
     execution_check(graph_test_begin(&session, 7, 9, "abcdefgh"), "retry after rejected extent");
     graph_test_finish(&session);
     execution_check(session.graph_temporal.accepted.repair.dispatched.length == 0, "retry uses last displayed input");
@@ -290,8 +292,166 @@ fn opcode_test_selection(req: DriverRequest*, width: u32): void {
     }
 }
 
+fn opcode_test_read_extent(req: DriverRequest*, width: u32): void {
+    var path: ByteBuffer = default;
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&source);
+    execution_check(driver_request_path(&path, "", req.root, "tests/whole_program_read_extent_fixture.tower")
+        && driver_read_file(path.data, &source), "load overlapping reads fixture");
+    execution_fixture_input(req, "overlapping_reads.tower");
+    var session: ExecutionSession = default;
+    defer execution_session_close(&session);
+    execution_compile(&session, source.data, width, req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program, session.program.root, 11, &request)
+        && execution_session_opcode_enable(&session, request), "enable overlapping reads");
+    var images: u8*[9] = {"abcbc", "abc", "axc", "axcy", "ab", "", "p", "abcbc", "abcbc"};
+    var output: u8*[9] = {"abc3\n2\n", "abc3\n0\n", "axc3\n0\n", "ayc3\n1\n", "ab*2\n0\n",
+        "***0\n0\n", "p**1\n0\n", "abc3\n2\n", "abc3\n2\n"};
+    for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
+        var text = images[i];
+        execution_check(graph_test_begin(&session, 11, convert(u32, i+1), text), "begin overlapping read edit");
+        graph_test_finish(&session);
+        var run = session.graph_temporal.accepted;
+        var clean: ExecutionSession = default;
+        defer execution_session_close(&clean);
+        execution_compile(&clean, source.data, width, req.modules);
+        var input = init(GraphCleanInput){image: init(SourceSnapshot){data: text, size: strlen(text)}, cursor: 0};
+        clean.foreign_call = graph_clean_platform; clean.output_context = bits(void*, &input);
+        execution_run(&clean, 19, 70000);
+        execution_check(clean.machine.done && !clean.machine.failed && execution_text(&run.output, output[i])
+            && execution_equal(&run.output, &clean.output) && clean.machine.entry_result == run.result
+            && execution_bytes_equal(clean.machine.memory.data, clean.machine.memory.length, session.machine.memory.data, session.machine.memory.length),
+            "changing read extents preserve overlapping predecessors, counts, final bytes and effects");
+        if i == 1 { execution_check(run.changes.length == 1 && run.changes.data[0].ordinal == 2,
+            "equal-value withdrawal changes only the second count print"); }
+        if i == 8 { execution_check(run.repair.dispatched.length == 0 && run.changes.length == 0, "identical restored input"); }
+    }
+}
+
+fn opcode_test_write_extent(req: DriverRequest*, width: u32): void {
+    var path: ByteBuffer = default;
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&source);
+    execution_check(driver_request_path(&path, "", req.root, "tests/whole_program_write_extent_fixture.tower")
+        && driver_read_file(path.data, &source), "load variable write fixture");
+    execution_fixture_input(req, "ordinary_echo.tower");
+    var session: ExecutionSession = default;
+    defer execution_session_close(&session);
+    execution_compile(&session, source.data, width, req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program, session.program.root, 5, &request)
+        && execution_session_opcode_enable(&session, request), "enable variable writes");
+    var images: u8*[8] = {"bcde", "acde", "zx", "", "x", "abcd", "bcde", "bcde"};
+    var outputs: u8*[8] = {"cdbcde2\n", "acacde2\n", "xzx1\n", "0\n", "x0\n", "ababcd2\n", "cdbcde2\n", "cdbcde2\n"};
+    var first: usize = 0;
+    for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
+        var text = images[i];
+        if i == 1 {
+            execution_check(graph_test_begin(&session, 5, 2, ""), "begin withdrawal preview");
+            while !session.machine.done && !session.machine.failed { execution_session_graph_step(&session, 31); }
+            execution_check(graph_prepare_result(session.graph_temporal) && session.graph_temporal.candidate.repair.resized
+                && execution_session_graph_cancel(&session), "cancel complete resized edge index");
+        }
+        execution_check(graph_test_begin(&session, 5, convert(u32, i == 0 ? 1 : i+2), text), "begin variable write edit");
+        graph_test_finish(&session);
+        var run = session.graph_temporal.accepted;
+        var clean: ExecutionSession = default;
+        defer execution_session_close(&clean);
+        execution_compile(&clean, source.data, width, req.modules);
+        var input = init(GraphCleanInput){image: init(SourceSnapshot){data: text, size: strlen(text)}, cursor: 0};
+        clean.foreign_call = graph_clean_platform; clean.output_context = bits(void*, &input);
+        execution_run(&clean, 19, 70000);
+        execution_check(clean.machine.done && !clean.machine.failed && execution_text(&run.output, outputs[i])
+            && execution_equal(&run.output, &clean.output) && clean.machine.entry_result == run.result
+            && execution_bytes_equal(clean.machine.memory.data, clean.machine.memory.length, session.machine.memory.data, session.machine.memory.length),
+            "write address, extent, return value and stream match independent execution");
+        execution_check(run.writes.length == 3 && run.writes.data[0].stream == (i == 1 || i == 5 ? 2 : 1)
+            && run.writes.data[1].stream == 1, "retained writes preserve ordered stream identity");
+        if i == 0 { first = run.writes.data[0].occurrence; }
+        execution_check(run.writes.data[0].occurrence == first && first != 0, "stable write identity across growth and withdrawal");
+        if i == 3 {
+            execution_check(run.changes.length == 3 && run.changes.data[0].previous.occurrence == first
+                && run.changes.data[0].previous.length == 1 && run.changes.data[1].previous.offset == 1
+                && run.changes.data[1].previous.length == 2, "withdrawn ranges preserve previous coordinates");
+        }
+        if i == 7 { execution_check(run.changes.length == 0 && run.repair.dispatched.length == 0, "no-op after restore"); }
+    }
+}
+
+fn opcode_test_bulk_lane(req: DriverRequest*, width: u32): void {
+    var source = "import tower; import library.platform; var data: u8[1000]; platform_read(0, &data[0], sizeof(decltype(data))); print(data[0]); print(data[sizeof(decltype(data))-1]);";
+    execution_fixture_input(req, "large_read.tower");
+    var session: ExecutionSession = default;
+    defer execution_session_close(&session);
+    execution_compile(&session, source, width, req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program, session.program.root, 5, &request)
+        && execution_session_opcode_enable(&session, request), "request large read");
+    var image: u8[1000];
+    var length = sizeof(decltype(image));
+    fill(&image[0], 65, length);
+    for (var i: u32 = 0; i < 3; i++) {
+        if i == 1 { image[length/2] = 66; }
+        if i == 2 { image[length-1] = 66; }
+        execution_check(execution_session_graph_begin(&session, 5, convert(u64, i+1), init(SourceSnapshot){data: &image[0], size: length}),
+            "begin single bulk observation");
+        graph_test_finish(&session);
+        var run = session.graph_temporal.accepted;
+        execution_check(run.history.input.length == length && run.input.reads.length == 1
+            && execution_text(&run.output, i == 2 ? "65\n66\n" : "65\n65\n"), "bulk result and observation count");
+        if i != 0 {
+            var line: ByteBuffer = default;
+            defer bytes_dispose(&line);
+            opcode_test_number(&line, "bulk edit ", convert(usize, i));
+            opcode_test_number(&line, " changed lanes ", run.repair.changed_bytes);
+            opcode_test_number(&line, " changed final memory ", run.repair.memory_bytes_changed);
+            opcode_test_number(&line, " dispatched ", run.repair.dispatched.length);
+            execution_check(host_text_terminate(&line), "format bulk evidence"); puts(line.data);
+            var base = run.history.rows.data[run.history.input.data[0]-1].address;
+            execution_check(run.repair.changed_bytes == 1
+                && execution_bytes_equal(session.machine.memory.data+base, length, &image[0], length), "all bulk destination bytes match their input lanes");
+        }
+        if i == 1 { execution_check(run.repair.dispatched.length == 0 && run.changes.length == 0, "unconsumed lane affects no guest operation"); }
+        if i == 2 { execution_check(run.changes.length == 1 && run.changes.data[0].ordinal == 1, "only final lane consumer changes"); }
+    }
+}
+
+// Negative control for the remaining guard-topology boundary. The new branch
+// must eventually retire the first write. An accepted suffix or stale output
+// would hide this boundary.
+fn opcode_test_pending_retirement(req: DriverRequest*, width: u32): void {
+    var source = "import tower; import library.platform; var byte: u8 = 0; platform_read(0, &byte, 1); if byte == 65 { platform_write(1, &byte, 1); } platform_write(2, &byte, 1);";
+    execution_fixture_input(req, "retire_output.tower");
+    var session: ExecutionSession = default;
+    defer execution_session_close(&session);
+    execution_compile(&session, source, width, req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program, session.program.root, 3, &request)
+        && execution_session_opcode_enable(&session, request) && graph_test_begin(&session, 3, 1, "A"), "start retire-write control");
+    graph_test_finish(&session);
+    var prior = session.graph_temporal.accepted;
+    execution_check(execution_text(&prior.output, "AA") && prior.writes.length == 2
+        && graph_test_begin(&session, 3, 2, "B"), "guard-controlled stdout followed by stderr");
+    while !session.machine.failed && !session.machine.done { execution_session_graph_step(&session, 17); }
+    execution_check(session.machine.failed && session.error.data != null && strstr(session.error.data, "new control path") != null
+        && !graph_accept(session.graph_temporal) && execution_session_graph_cancel(&session)
+        && session.graph_temporal.accepted == prior && execution_text(&prior.output, "AA"), "guard topology explicitly rejects and preserves acceptance");
+    var clean: ExecutionSession = default;
+    defer execution_session_close(&clean);
+    execution_compile(&clean, source, width, req.modules);
+    var input = init(GraphCleanInput){image: init(SourceSnapshot){data: "B", size: 1}, cursor: 0};
+    clean.foreign_call = graph_clean_platform; clean.output_context = bits(void*, &input);
+    execution_run(&clean, 11, 70000);
+    execution_check(clean.machine.done && !clean.machine.failed && execution_text(&clean.output, "B"), "ordinary oracle executes only the surviving write");
+}
+
 fn temporal_opcode_graph_tests(request: DriverRequest*): void {
     for (var width: u32 = 4; width <= 8; width += 4) {
+        opcode_test_pending_retirement(request, width);
+        opcode_test_bulk_lane(request, width);
+        opcode_test_write_extent(request, width);
+        opcode_test_read_extent(request, width);
         opcode_test_selection(request, width);
         opcode_test_filter(request, width, "examples/base64/main.tower", true);
         opcode_test_filter(request, width, "tests/whole_program_rot13_fixture.tower", false);

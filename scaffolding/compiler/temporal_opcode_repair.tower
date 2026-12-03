@@ -6,6 +6,7 @@ import foundation_types;
 import foundation_tags;
 import .library.work_vector;
 import .library.work_vector_types;
+import .library.temporal_stdin;
 
 extern fn sem_get(node: void*): FoundationNode*;
 extern fn semantic_mask(type: FoundationType*): u64;
@@ -14,10 +15,12 @@ extern fn semantic_signed(type: FoundationType*): bool;
 extern fn im_binary_values(m: IMState*, op: u32, x: u64, y: u64, type: FoundationType*, right: FoundationType*, offset: usize): u64;
 extern fn im_convert_value(m: IMState*, x: u64, from: FoundationType*, to: FoundationType*, offset: usize): u64;
 
-struct TemporalLoadSelection { row: usize; address: usize; allocation: usize; first: usize; }
+struct TemporalOperandSelection { row: usize; address: usize; allocation: usize; first: usize; }
 struct TemporalOpcodeRepair {
-    selections: work_vector(TemporalLoadSelection);
+    selections: work_vector(TemporalOperandSelection);
     sources: work_vector(TemporalOperand);
+    edges: work_vector(TemporalUse);
+    resized: bool;
     values: work_vector(u64);
     dirty: work_vector(u8);
     dispatched: work_vector(usize);
@@ -34,6 +37,7 @@ struct TemporalOpcodeRepair {
 fn opcode_repair_close(r: TemporalOpcodeRepair*): void {
     work_vector_dispose(&r.selections);
     work_vector_dispose(&r.sources);
+    work_vector_dispose(&r.edges);
     work_vector_dispose(&r.values);
     work_vector_dispose(&r.dirty);
     work_vector_dispose(&r.dispatched);
@@ -49,6 +53,10 @@ fn opcode_repair_open(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): bool
     return true;
 }
 
+fn opcode_queue(r: TemporalOpcodeRepair*, id: usize): void {
+    if r.dirty.data[id-1] == 0 { r.dirty.data[id-1] = 1; r.pending++; }
+}
+
 fn opcode_change(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, value: u64): void {
     var previous = r.values.data[id-1];
     if previous == value { return; }
@@ -58,9 +66,7 @@ fn opcode_change(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize,
         var edge = &h.edges.data[next-1];
         r.edges_checked++;
         var lane = edge.operand.lane;
-        if opcode_projection(previous, lane) != opcode_projection(value, lane) && r.dirty.data[edge.consumer-1] == 0 {
-            r.dirty.data[edge.consumer-1] = 1; r.pending++;
-        }
+        if opcode_projection(previous, lane) != opcode_projection(value, lane) { opcode_queue(r, edge.consumer); }
         next = edge.next;
     }
 }
@@ -73,20 +79,55 @@ fn opcode_read_operand(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, at: 
 // Reevaluate one ready dynamic occurrence through the ordinary scalar rules.
 // A changed access shape requires structural repair. Refusal leaves the
 // accepted topology and every accepted value live.
-fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize): u8* {
+fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, input: TemporalStdin*): u8* {
     var row = &h.rows.data[id-1];
     var first = row.first;
-    var a = opcode_read_operand(h, r, first);
+    var a: u64 = row.count == 0 ? 0 : opcode_read_operand(h, r, first);
     var value = a;
     var n = row.node == null ? null : sem_get(row.node);
-    if row.kind == TemporalOpcode.Write { value = row.value; }
+    var input_lane = row.kind == TemporalOpcode.InputByte || row.kind == TemporalOpcode.RetainedByte;
+    if row.kind == TemporalOpcode.ReadCount { value = convert(u64, input.reads.data[row.detail].count); }
+    if input_lane {
+        var read = &input.reads.data[h.rows.data[row.operation-1].detail];
+        var delivered = row.extent < read.count;
+        if delivered != (row.kind == TemporalOpcode.InputByte) {
+            var source = delivered ? opcode_word(id-1) : opcode_memory_before(h, row.address, id);
+            if !work_vector_push(&r.selections, h.budget, init(TemporalOperandSelection){
+                row: id, first: r.sources.length, ..default }) || !work_vector_push(&r.sources, h.budget, source) {
+                return "Cannot retain changed stdin byte producer";
+            }
+            value = opcode_projection(r.values.data[source.producer-1], source.lane);
+        }
+    }
+    if row.kind == TemporalOpcode.Write {
+        if a != 1 && a != 2 { return "Temporal repair requires retiring an output effect"; }
+        var address = opcode_read_operand(h, r, first+1);
+        var length = opcode_read_operand(h, r, first+2);
+        if address > convert(u64, row.extent) || length > convert(u64, row.extent)-address {
+            return "Temporal Graph platform buffer is outside execution memory";
+        }
+        if length > convert(u64, InterpreterOutputLimit) { return "Temporal Graph output limit exceeded"; }
+        if address != convert(u64, row.address) || length != row.value {
+            if !work_vector_push(&r.selections, h.budget, init(TemporalOperandSelection){ row: id, address: convert(usize, address),
+                first: r.sources.length, allocation: opcode_allocation_before(h, convert(usize, address), id) }) {
+                return "Cannot retain changed temporal write";
+            }
+            for (var i: usize = 0; i < convert(usize, length); i++) {
+                if !work_vector_push(&r.sources, h.budget, opcode_memory_before(h, convert(usize, address)+i, id)) {
+                    return "Cannot retain temporal write byte producer";
+                }
+            }
+            if length != row.value { r.resized = true; }
+        }
+        value = length;
+    }
     if row.kind == TemporalOpcode.Fixed || row.kind == TemporalOpcode.AccessShape { return "Temporal repair requires a changed call or range"; }
     if row.kind == TemporalOpcode.Load {
         var width = row.count-1;
         if a > convert(u64, row.extent) || convert(u64, width) > convert(u64, row.extent)-a { return "Address outside interpreter memory"; }
         var address = convert(usize, a);
         var selected = address != row.detail;
-        if selected && !work_vector_push(&r.selections, h.budget, init(TemporalLoadSelection){
+        if selected && !work_vector_push(&r.selections, h.budget, init(TemporalOperandSelection){
             row: id, address: address, allocation: opcode_allocation_before(h, address, id), first: r.sources.length }) {
             return "Cannot retain temporal load selection";
         }
@@ -126,7 +167,7 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
     var dispatched = id;
     if opcode_is_recorder(row) {
         r.recorder_dispatches++;
-        dispatched = row.operation;
+        dispatched = input_lane ? 0 : row.operation;
         if dispatched != 0 && r.dispatched.length != 0 && r.dispatched.data[r.dispatched.length-1] == dispatched {
             dispatched = 0;
         }
@@ -138,17 +179,58 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
     return null;
 }
 
-// The selection was made against versions strictly before the load. The
-// candidate owns these edits until acceptance, including equal-valued rewires.
+fn opcode_selection_prefix(row: TemporalOccurrence*): usize {
+    if row.kind == TemporalOpcode.Write { return 3; }
+    return row.kind == TemporalOpcode.Load ? 1 : 0;
+}
+
+// A new write length changes the contiguous operand slices. Allocate and
+// assemble the candidate index before acceptance; preserve all occurrence IDs.
+fn opcode_resize_edges(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): bool {
+    if !r.resized { return true; }
+    var which: usize = 0;
+    for (var i: usize = 0; i < h.rows.length; i++) {
+        var row = &h.rows.data[i];
+        var chosen = which < r.selections.length && r.selections.data[which].row == i+1;
+        var count = chosen && row.kind == TemporalOpcode.Write ? 3+convert(usize, r.values.data[i]) : row.count;
+        var prefix = opcode_selection_prefix(row);
+        for (var j: usize = 0; j < count; j++) {
+            var operand = chosen && j >= prefix ? r.sources.data[r.selections.data[which].first+j-prefix] : h.edges.data[row.first+j].operand;
+            if !work_vector_push(&r.edges, h.budget, init(TemporalUse){ operand: operand, consumer: i+1, next: 0 }) { return false; }
+        }
+        if chosen { which++; }
+    }
+    return true;
+}
+
 fn opcode_publish_selections(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): void {
+    if r.resized {
+        work_vector_dispose(&h.edges);
+        h.edges = r.edges; r.edges = default;
+        foreach (var &row in &h.rows) { row.users = 0; row.count = 0; row.first = 0; }
+        for (var i: usize = 0; i < h.edges.length; i++) {
+            var edge = &h.edges.data[i];
+            var consumer = &h.rows.data[edge.consumer-1];
+            var producer = &h.rows.data[edge.operand.producer-1];
+            if consumer.count == 0 { consumer.first = i; }
+            consumer.count++;
+            edge.next = producer.users;
+            producer.users = i+1;
+        }
+    }
     foreach (var &selection in &r.selections) {
         var row = &h.rows.data[selection.row-1];
-        row.detail = selection.address;
-        row.allocation = selection.allocation;
-        for (var i: usize = 1; i < row.count; i++) {
+        var begin = opcode_selection_prefix(row);
+        if begin != 0 {
+            if row.kind == TemporalOpcode.Load { row.detail = selection.address; }
+            else { row.address = selection.address; }
+            row.allocation = selection.allocation;
+        }
+        if r.resized { continue; }
+        for (var i: usize = begin; i < row.count; i++) {
             var index = row.first+i;
             var edge = &h.edges.data[index];
-            var next = r.sources.data[selection.first+i-1];
+            var next = r.sources.data[selection.first+i-begin];
             if next.producer != edge.operand.producer {
                 var owner = &h.rows.data[edge.operand.producer-1].users;
                 while *owner != index+1 { owner = &h.edges.data[*owner-1].next; }

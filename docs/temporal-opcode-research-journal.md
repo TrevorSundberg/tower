@@ -207001,3 +207001,104 @@ path only writes zero, while temporal_repair requires the previous fixed
 access sequence to end. This is a separate, earlier limit for this valid
 save. A parser-owned repair must retire the decoder occurrence at 54 when
 the new cursor advances from 53 to 55.
+### Short reads, EOF and changing ordered writes on the Graph opcode path
+
+Host 4 continued the checked Graph request from published 45b8145d on
+assignment b9380abd-1ea7-4daa-b721-963c8d1852ef and incorporated 2a958837.
+Previously, a changed return count was refused at input admission. A
+changing write address, size or stream was refused by the foreign-call
+argument check. The new request keeps the ordering of calls and control
+outcomes fixed while allowing both kinds of edits.
+
+Each read owns a count occurrence. Each candidate destination lane has a
+recorder observation and a memory producer. A delivered byte consumes its
+file observation. A lane beyond a short read consumes the previous physical
+memory version at that point. The preceding version is retrieved from the
+write chain, including overlapping earlier reads. Its input edge is rebound
+at acceptance even if both producers supply the same value. A change in read
+count wakes its value consumers. The recorder reserves lanes up to the smaller
+of the request and the supported file-size limit. Large, mostly empty reads
+therefore still cost history. Exceeding the history limit refuses recording.
+
+A write consumes its descriptor, buffer address, length, and reached byte
+versions. A changed address selects versions preceding the write. A changed
+length builds a replacement operand index owned by the candidate. Acceptance
+reconnects its reverse edges without changing occurrence IDs. Discarding a
+completed preview releases the candidate index. The receipt carries the old
+write identity, span, stream and coordinates. Adjacent removals can share a
+display group while preserving each original effect. The inspector and the
+compiler-source validator client now share the retained index byte count.
+
+The overlapping-read fixture starts with five bytes, shrinks through a
+short second read and two EOF observations, and grows again. The second
+read can stop overwriting bytes with equal values. Editing the first read
+then reaches the correctly selected bytes. The variable-write fixture
+changes its output stream, source address, length and returned count, with
+an independent following stdout write. Withdrawing the three displayed
+bytes of `xzx` reported [0,1) and [1,3), each with its previous write and
+source. Native tests compare each revision with a fresh execution at 4 and
+8 guest pointer bytes. The portable host checks the removed bytes and span
+coordinates before acknowledging the next revision.
+
+A separate 1,000-byte read changes one middle lane with no guest consumer,
+then the final lane used by a print. Both edits change precisely one input
+byte in the destination. The middle edit executes zero guest operations.
+The final edit executes four and changes two bytes of final machine memory:
+one input byte and one additional materialized value. An earlier test
+incorrectly equated total machine changes with destination changes. The
+revised check examines every destination byte and records both counters.
+The expression retains 65 guest dispatches and four evaluations on the
+edited side, zero on the other. Parity retains 19 and zero formatter calls.
+
+Matched timings used the same Intel i7-11700KF, LLVM 19, pinned Linux x64
+compiler, one lane on CPU 8, paired order, host locks, and checked
+65-revision protocol as the preceding investigation. These samples used
+the production code frozen on 45b8145d before incorporating the concurrent
+graphics resource changes. Wall and CPU medians are microseconds.
+
+| Fixture / input | Ordinary wall / CPU | Checkpoint wall / CPU | Opcode wall / CPU | Guest dispatched / reused |
+| --- | ---: | ---: | ---: | ---: |
+| Expression cold | 1142 / 1148 | 1719 / 1724 | 1310 / 1316 | 1241 / 0 |
+| Expression identical | 193.9 / 194.8 | 2.17 / 2.40 | 1.24 / 1.46 | 0 / 1241 |
+| Expression left | 194.1 / 195.1 | 211.5 / 211.8 | 9.15 / 9.42 | 65 / 1176 |
+| Expression both sides | 193.6 / 194.6 | 210.5 / 210.9 | 10.31 / 10.56 | 123 / 1118 |
+| Expression undo | 193.9 / 194.9 | 210.4 / 210.7 | 11.42 / 11.66 | 167 / 1074 |
+| Variable writes cold | 1084 / 1090 | 1627 / 1633 | 1095 / 1102 | 210 / 0 |
+| Variable writes identical | 131.6 / 132.8 | 1.41 / 1.62 | 0.80 / 1.01 | 0 / 210 |
+| Four input bytes to two | 130.8 / 131.9 | 171.0 / 171.3 | 5.49 / 5.71 | 41 / 169 |
+| Two input bytes to EOF | 131.0 / 131.9 | 166.9 / 167.3 | 5.71 / 5.93 | 54 / 156 |
+| Restore four input bytes | 131.4 / 132.4 | 166.8 / 167.1 | 5.97 / 6.19 | 54 / 156 |
+
+The expression retained 692,672 bytes (558 per guest occurrence). The
+variable-write case retained 63,872 (304 per guest occurrence). Both
+capacities stayed constant over the edit/undo cycle. The latter's edits
+changed 0, 18, 21 and 23 final machine bytes respectively. Peak RSS in KiB
+for expression was 75,748–75,988 ordinary, 76,800–76,968 checkpoint and
+76,060–76,272 opcode. For variable writes it was 75,984–76,096 ordinary,
+76,708–76,848 checkpoint and 76,140–76,152 opcode. The raw time files
+include process CPU and RSS for both waves. No worker overlap was observed.
+The independent compiler-source client in c5cf645c also passed its focused
+convergence and cancellation check after updating its index measurement.
+
+A guard flip still needs newly reached guest occurrences and retirement.
+Occurrence IDs currently encode their topological order. The recorder
+does not retain a branch-entry environment that can admit new occurrences
+between an existing guard and later consumers. The negative control starts
+with stdout and stderr writes, changes the input to remove stdout, and
+checks the `new control path` refusal, cancellation and fresh one-write
+oracle. This remains a failure of temporal branch-retirement acceptance.
+Variable-count loops in pasted Base64 and ROT13, movable guest stores and
+whole-program UI adoption remain open.
+
+The combined 2a958837 checkout passed the native execution suite and all
+three focused CTests. A fresh canonical SDK build produced the native
+compiler and test executable. Both native ASan and TSan completed the final
+focused suite. Earlier launches of the same sanitizer transport failed in
+startup at ADDR_NO_RANDOMIZE and are recorded separately. Generated-code
+UBSan and concurrent guest repair remain unqualified. The portable reactor
+a8368cd17eed5ce82a6bd6433f9cde1224af92f590287908436a045d13bdb644
+returned 26 raw occurrence/edge receipts, 12 Base64/ROT13 source traces and
+eight resizing-display receipts. The Jenkins Linux native lane now selects
+the Graph opcode CTest explicitly alongside its compiler-source consumer.
+The source receipt, Jenkins status observation, command logs, frozen fixtures,
+binaries, timing samples and sanitizer IR are kept in the assignment archive.

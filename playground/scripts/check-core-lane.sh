@@ -38,6 +38,7 @@ if [[ $mode == native ]]; then
   bash playground/scripts/build-native.sh -DTOWER_DRIVER_TESTS=ON -DTOWER_FORMAT_TESTS=ON -DTOWER_EXECUTION_TESTS=ON
   cmake --build "$native" --target tower-driver-tests tower-format-tests tower-execution-tests tower-compiler-source-scans --parallel "${TOWER_BUILD_JOBS:-2}"
   ctest --test-dir "$native" -R '^(tower-format|tower-driver-formatting|tower-graph-temporal)$' --no-tests=error --output-on-failure
+  ctest --test-dir "$native" -R '^tower-temporal-opcodes$' --no-tests=error --output-on-failure
   ctest --test-dir "$native" -R "^tower-compiler-source-opcodes$" --no-tests=error --output-on-failure
   verifier=verify_compiler
   if [[ -n ${TOWER_RELEASE_CHECK_DIR:-} ]]; then verifier=verify_release; fi

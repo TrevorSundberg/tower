@@ -146,7 +146,7 @@ function(tower_execution_tests)
   add_test(NAME tower-execution COMMAND tower-execution-tests "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding")
   add_test(NAME tower-graph-temporal COMMAND tower-execution-tests "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" graph-temporal)
   add_test(NAME tower-temporal-opcodes COMMAND tower-execution-tests "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" temporal-opcodes)
-  set_tests_properties(tower-graph-temporal PROPERTIES TIMEOUT 90 LABELS "native;focused;temporal")
+  set_tests_properties(tower-graph-temporal tower-temporal-opcodes PROPERTIES TIMEOUT 90 LABELS "native;focused;temporal")
   add_test(NAME tower-forward-references COMMAND tower-execution-tests "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" forward-references)
   set_tests_properties(tower-forward-references PROPERTIES TIMEOUT 60 LABELS "native;focused")
   add_test(NAME tower-execution-resource-root COMMAND tower-execution-tests

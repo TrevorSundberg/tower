@@ -8,7 +8,7 @@ struct TemporalOpcodeRequest { program: SemanticProgram*; entry: void*; revision
 
 enum TemporalOpcode: u32 {
     Constant, InputByte, ReadCount, Address, Load, Store, Convert, Binary,
-    Forward, Guard, Print, Write, Fixed, Result, Lifetime, LifetimeByte, TransferByte, AccessShape, Control, LiteralByte
+    Forward, Guard, Print, Write, Fixed, Result, Lifetime, LifetimeByte, TransferByte, AccessShape, Control, LiteralByte, RetainedByte, StdinObservation
 }
 var TemporalWholeWord: u32 = 8;
 struct TemporalOperand { producer: usize; lane: u32; }
@@ -39,6 +39,7 @@ struct TemporalOpcodeHistory {
     memory: work_vector(TemporalByteVersion);
     live: work_vector(TemporalAllocation);
     versions: work_vector(TemporalVersionLink);
+    reads: work_vector(usize);
     input: work_vector(usize);
     calls: work_vector(usize);
     budget: WorkBudget*;

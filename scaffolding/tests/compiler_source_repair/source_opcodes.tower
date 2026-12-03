@@ -98,9 +98,7 @@ export fn source_opcode_run(opaque: void*, data: u8*, length: usize): usize {
             convert(usize, owner.input), run.history.rows.length, run.repair.dispatched.length, run.repair.changed_bytes,
             run.repair.inspected, result);
         var h = &run.history;
-        var storage = h.rows.capacity * sizeof(TemporalOccurrence) + h.edges.capacity * sizeof(TemporalUse)
-            + h.memory.capacity * sizeof(TemporalByteVersion) + h.live.capacity * sizeof(TemporalAllocation)
-            + (h.input.capacity + h.calls.capacity) * sizeof(usize);
+        var storage = opcode_index_bytes(h);
         printf("graph_index_bytes=%zu converged=%zu consumer_edges_checked=%zu\n",
             storage, converged, run.repair.edges_checked, 0, 0, 0);
         printf("guest_rows=%zu guest_reused=%zu interpreter_tasks=%zu recorder_dispatches=%zu memory_bytes_changed=%zu\n",

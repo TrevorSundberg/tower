@@ -447,8 +447,11 @@ request and supplies the corresponding trace through the usual host API.
 Loads can select a different address. Each selected byte reads the last
 version written before that load, including bytes from interned string
 literals. Acceptance updates the producer even when the new byte is equal.
-Changes to control topology, store addresses or platform buffer extents
-currently fail the candidate and preserve the last accepted history.
+Short reads and EOF can change the count and the destination byte versions.
+A write can change its buffer address, byte count, and stream between stdout
+and stderr. Changes to control topology, guest store addresses or the buffer
+arguments supplied to a read currently fail the candidate and preserve the
+last accepted history.
 The Playground worker's existing version-1 path still selects checkpoints.
 
 Version 2 exposes accepted `occurrences` and `operandEdges`. Page
@@ -459,7 +462,10 @@ its checked span, kind, invocation, control producer, allocation birth,
 previous ordered effect, value bits as decimal text and its operand slice.
 Kinds follow `TemporalOpcode` in the matching compiler source.
 An input lane's `detail` is its stdin offset, `address` the numeric guest
-destination, and `operation` the read that supplied it. An edge's lane
+destination, and `operation` the read that supplied it. A delivered
+`InputByte` consumes its `StdinObservation`. A `RetainedByte` beyond a
+short read consumes the preceding memory producer at that guest address.
+The read count identifies which observations are active. An edge's lane
 selects a little-endian byte or the whole word (`TemporalWholeWord`).
 A row marked `recorder` accounts for validation or internal byte movement.
 
@@ -473,3 +479,9 @@ The version-2 source trace aggregates actual guest dispatches by checked
 node, invocation and event. During repair the call table includes ancestors
 of dispatched operations and retains each call's original occurrence number.
 An ancestor's presence in that table does not produce a source mark.
+Each output write includes its occurrence. Changes include the previous
+occurrence, source span, stream, length and offset when a previous write
+exists. The host groups adjacent stdout removals for display and retains
+the constituent effects and their original byte coordinates. `indexBytes`
+in an accepted receipt measures the allocated capacity of the opcode index
+vectors. A preview reports the currently retained history capacity.

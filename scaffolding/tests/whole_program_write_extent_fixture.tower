@@ -1,0 +1,11 @@
+import tower;
+import library.platform;
+
+var bytes: u8[4];
+fill(&bytes[0], 0, sizeof(decltype(bytes)));
+var length = convert(usize, platform_read(0, &bytes[0], sizeof(decltype(bytes))));
+var stream = convert(u32, 1 + (bytes[0] & 1));
+var offset = convert(usize, (bytes[0] >> 1) & 1);
+var prefix = platform_write(stream, &bytes[offset], length / 2);
+platform_write(1, &bytes[0], length);
+print(prefix);

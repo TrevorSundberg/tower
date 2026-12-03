@@ -168,6 +168,9 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
           const trace = host.sourceTrace(handle);
           const files = sourceMaps.get(handle).files;
           for (const write of receipt.writes) write.span = locateSpan(write.span,files);
+          for (const change of receipt.changes) {
+            if (change.previousSpan) change.previousSpan = locateSpan(change.previousSpan,files);
+          }
           receipt.rewindSource = locateSpan(receipt.rewindSource,files);
           const {display,stream} = graphInputDisplay(receipt,trace,output,accepted,accepted?.id);
           pending = {...display,id}; running = false;

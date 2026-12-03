@@ -561,7 +561,8 @@ fn ide_graph_receipt(handle: u32, run: GraphTemporalRun*, prior: GraphTemporalRu
     ide_assign(out, opcodes ? "{\"version\":2" : "{\"version\":1");
     if opcodes {
         ide_field(out, "occurrences", h.rows.length);
-        ide_field(out, "operandEdges", h.edges.length);
+        ide_field(out, "operandEdges", preview && run.repair.resized ? run.repair.edges.length : h.edges.length);
+        ide_field(out, "indexBytes", opcode_index_bytes(h));
         ide_field(out, "recorderRowsChecked", run.repair.inspected);
         ide_field(out, "consumerEdgesChecked", run.repair.edges_checked);
         ide_field(out, "changedInputBytes", run.repair.changed_bytes);
@@ -576,7 +577,7 @@ fn ide_graph_receipt(handle: u32, run: GraphTemporalRun*, prior: GraphTemporalRu
     ide_field(out, "reads", run.input.reads.length);
     ide_field(out, "cursor", run.input.cursor);
     ide_field(out, "outputBytes", run.output.length);
-    var repaired = run.had_prior && executed != 0;
+    var repaired = run.had_prior && (executed != 0 || (opcodes && run.repair.changed_bytes != 0));
     ide_string(out, "mode", !run.had_prior ? "fresh" : repaired ? "repair" : "noop");
     ide_key(out, "rewindInputOffset");
     if repaired && !opcodes { ide_number(out, run.rewind_cursor); } else { ide_text(out, "null"); }
@@ -592,6 +593,7 @@ fn ide_graph_receipt(handle: u32, run: GraphTemporalRun*, prior: GraphTemporalRu
         ide_comma(out, i);
         ide_text(out, "{\"stream\":");
         ide_number(out, convert(usize, write.stream));
+        if opcodes { ide_field(out, "occurrence", write.occurrence); }
         ide_field(out, "offset", write.offset);
         ide_field(out, "length", write.length);
         ide_key(out, "span");
@@ -610,6 +612,10 @@ fn ide_graph_receipt(handle: u32, run: GraphTemporalRun*, prior: GraphTemporalRu
             ide_field(out, "previousStream", convert(usize, change.previous.stream));
             ide_field(out, "previousOffset", change.previous.offset);
             ide_field(out, "previousLength", change.previous.length);
+            if opcodes {
+                ide_field(out, "previousOccurrence", change.previous.occurrence);
+                ide_key(out, "previousSpan"); ide_trace_span(out, change.previous.node);
+            }
         }
         ide_text(out, "}");
     }

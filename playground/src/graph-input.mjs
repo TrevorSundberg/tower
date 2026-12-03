@@ -18,7 +18,9 @@ export function graphInputDisplay(receipt, trace, output, previous, previousRevi
     while (write < stdout.length && stdout[write].offset + stdout[write].length <= first) write++;
     const effect = stdout[write];
     const call = calls.get(effect.offset);
-    outputChanges.push({outputStart:first, outputEnd:end, site:effect.span, id:call?.id});
+    const change = {outputStart:first, outputEnd:end, site:effect.span, id:call?.id};
+    if (receipt.version === 2) change.occurrence = effect.occurrence;
+    outputChanges.push(change);
   }
   const removals = [];
   for (const change of receipt.changes) {
@@ -27,8 +29,13 @@ export function graphInputDisplay(receipt, trace, output, previous, previousRevi
     const retained = next?.stream === 1 ? next.length : 0;
     if (retained >= change.previousLength) continue;
     const start = change.previousOffset + retained, end = change.previousOffset + change.previousLength;
-    if (removals.at(-1)?.end === start) removals.at(-1).end = end;
-    else removals.push({start,end});
+    let removal = removals.at(-1);
+    if (removal?.end === start) removal.end = end;
+    else { removal = {start,end}; removals.push(removal); }
+    if (receipt.version === 2) {
+      (removal.effects ??= []).push({start,end,ordinal:change.ordinal,occurrence:change.previousOccurrence,
+        stream:change.previousStream,site:change.previousSpan});
+    }
   }
   for (const removal of removals) {
     const {start,end} = removal;
