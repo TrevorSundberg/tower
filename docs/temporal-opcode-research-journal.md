@@ -208137,3 +208137,12 @@ internals were outside native sanitizer coverage. The isolated SDK needed its
 target CRT files for native links; the regression also needed the normal guest
 runtime for trap symbols. The reserved identifier in the initial test and the
 first link failure are retained in the evidence.
+
+The checked rebase onto `dc3fcdc3` exposed a semantic conflict in the
+reactor's row pager. Publication stopped when the old accepted-run local no
+longer existed. Fast had also indexed a PC by the page-relative position.
+The shared pager now uses the owning history and absolute occurrence ID for
+both candidate and accepted pages. The Tower IDE regression requests single
+rows at every offset and compares each PC, including its absence on recorder
+rows, with the packed instruction table. It checks cancellation, resized
+writes and the read/acknowledgment boundary at both guest pointer widths.

@@ -740,8 +740,8 @@ fn ide_opcode_rows(h: TemporalOpcodeHistory*, candidate: GraphTemporalRun*, firs
             }
         }
         ide_comma(out, i); ide_text(out, "{\"id\":"); ide_number(out, id);
-        if i < run.history.instructions.length && run.history.instructions.data[i] != 0 {
-            ide_field(out, "pc", run.history.instructions.data[i]-1);
+        if id <= h.instructions.length && h.instructions.data[id-1] != 0 {
+            ide_field(out, "pc", h.instructions.data[id-1]-1);
         }
         ide_field(out, "kind", convert(usize, row.kind));
         ide_text(out, opcode_is_recorder(&row) ? ",\"recorder\":true" : ",\"recorder\":false");
