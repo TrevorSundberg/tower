@@ -1,5 +1,5 @@
 import tower;
-import lane_math as lanes;
+import library.float_vectors as lanes;
 import library.fixed_vectors as fv;
 import library.graphics.array_image;
 import library.graphics.storage_image;
@@ -20,10 +20,10 @@ export fn reduce(x: u32, y: u32, layer: u32, source: SampledFloat2DArray*, desti
                 array_load_zero(source, sx, sy + 1, layer, &bl);
                 var br: fv.f32_4;
                 array_load_zero(source, sx + 1, sy + 1, layer, &br);
-                lanes.add(&tl, &tr, &tl);
-                lanes.add(&tl, &bl, &tl);
-                lanes.add(&tl, &br, &tl);
-                lanes.scale(&tl, 0.25, &tl);
+                tl = lanes.vec_add(tl, tr);
+                tl = lanes.vec_add(tl, bl);
+                tl = lanes.vec_add(tl, br);
+                tl = lanes.vec_scale(tl, 0.25);
                 array_store(destination, x, y, layer, &tl);
             }
         }

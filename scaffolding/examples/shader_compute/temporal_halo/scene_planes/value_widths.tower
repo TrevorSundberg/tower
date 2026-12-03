@@ -1,0 +1,21 @@
+import tower;
+import library.float_vectors;
+
+// The first argument to vec_add must already have been copied when this runs.
+fn second(first: f32_2*, next: f32_2*): f32_2 {
+    first.x += 1.0;
+    return *next;
+}
+
+export fn remap(pixel: f32_4*): void {
+    var xy: f32_2 = {pixel.r, pixel.g};
+    var yx: f32_2 = {pixel.b, pixel.a};
+    yx = vec_add(xy, second(&xy, &yx));
+    // Red starts at 0.5. Both the snapshot and one evaluation are observable.
+    xy = vec_scale(yx, xy.x - 1.0);
+    var rgb: f32_3 = {xy.x, xy.y, pixel.b};
+    var offset: f32_3 = {pixel.a, pixel.r, pixel.g};
+    rgb = vec_scale(rgb, 2.0);
+    offset = vec_add(offset, rgb);
+    pixel.r = offset.x; pixel.g = offset.y; pixel.b = offset.z;
+}

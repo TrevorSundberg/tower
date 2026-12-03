@@ -6,12 +6,13 @@ here=$(cd "$(dirname "$0")" && pwd)
 src=$(realpath "$here/../../..")
 copy=$(mktemp -d)
 trap 'rm -rf -- "$copy"' EXIT
-cp "$here"/{reduce,lane_math,select}.tower "$copy/"
+cp "$here"/{reduce,select}.tower "$copy/"
+resources=$src
 emit() {
     local ext=$1
     local target=(--target wasm32-unknown-unknown --webidl)
     if [[ $ext == spv ]]; then target=(--target x86_64-pc-linux-gnu --api vulkan --shader-tools "$SDK"); fi
-    "$TOWERC" "$copy/select.tower" --foundation "$src/foundation.tower" --providers "$src/library/graphics/providers/catalog.tower" \
+    "$TOWERC" "$copy/select.tower" --foundation "$resources/foundation.tower" --providers "$resources/library/graphics/providers/catalog.tower" \
       --jobs 4 --emit shader --shader-stage compute --symbol selected --shader-asset array_mip --workgroup-size 8x8x1 \
       "${target[@]}" -o "$out/check.$ext"
 }
@@ -38,7 +39,7 @@ expect_count 1 'textureStore\(' "$wgsl"
 expect_count 2 'textureDimensions\(' "$wgsl"
 expect_count 0 'sampler' "$wgsl"
 for ext in spv wgsl; do
-    cp "$here"/{reduce,lane_math,select}.tower "$copy/"
+    cp "$here"/{reduce,select}.tower "$copy/"
     emit "$ext"
     cmp "$out/check.$ext" "$out/reduce.$ext"
     cmp "$out/check.$ext.manifest" "$out/reduce.$ext.manifest"
@@ -84,7 +85,38 @@ for ext in spv wgsl; do
         grep -F '@group(1) @binding(13)' "$out/check.wgsl"
         grep -F '@group(2) @binding(9)' "$out/check.wgsl"
     fi
-    cp "$here"/{reduce,lane_math,select}.tower "$copy/"
+    cp "$here"/{reduce,select}.tower "$copy/"
+    emit "$ext"
+    cmp "$out/check.$ext" "$out/reduce.$ext"
+    cmp "$out/check.$ext.manifest" "$out/reduce.$ext.manifest"
+done
+
+# Edit the canonical producer in an isolated resource root. A cross-lane
+# read needs scalar emission. An out-of-range lane must retain that product.
+resources="$copy/resources"
+mkdir "$resources"
+cp -R "$src/library" "$src"/{tower,bedrock,foundation,foundation_syntax,types}.tower "$resources/"
+library="$resources/library/float_vectors.tower"
+for ext in spv wgsl; do
+    sed 's/input\[i\] \* scale/input[0] * scale/' "$src/library/float_vectors.tower" > "$library"
+    emit "$ext"
+    if cmp -s "$out/check.$ext" "$out/reduce.$ext"; then echo "Ignored edited scale" >&2; exit 1; fi
+    if [[ $ext == spv ]]; then
+        "$SDK/bin/spirv-val" --target-env vulkan1.1 "$out/check.spv"
+        "$SDK/bin/spirv-dis" "$out/check.spv" -o "$copy/edited.asm"
+        expect_count 0 'OpVectorTimesScalar' "$copy/edited.asm"
+        expect_count 4 'OpFMul %float' "$copy/edited.asm"
+    fi
+    sha256sum "$out/check.$ext" "$out/check.$ext.manifest" > "$copy/accepted"
+    sed -i 's/input\[0\]/input[4]/' "$library"
+    if emit "$ext" > "$out/index-$ext.log" 2>&1; then echo "Accepted lane 4 of RGBA" >&2; exit 1; fi
+    grep -F 'float vector index exceeds its lane count' "$out/index-$ext.log"
+    sha256sum --strict --quiet -c "$copy/accepted"
+    sed 's/i++) { output\[i\] = input/i += 2) { output[i] = input/' "$src/library/float_vectors.tower" > "$library"
+    if emit "$ext" > "$out/step-$ext.log" 2>&1; then echo "Ignored changed induction step" >&2; exit 1; fi
+    grep -F 'image lane loop requires a zero-based unit step' "$out/step-$ext.log"
+    sha256sum --strict --quiet -c "$copy/accepted"
+    cp "$src/library/float_vectors.tower" "$library"
     emit "$ext"
     cmp "$out/check.$ext" "$out/reduce.$ext"
     cmp "$out/check.$ext.manifest" "$out/reduce.$ext.manifest"

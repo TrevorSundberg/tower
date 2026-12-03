@@ -1,0 +1,62 @@
+import tower;
+import fixture;
+import library.float_vectors;
+import library.graphics.array_image as images;
+
+struct Level { width: u32; height: u32; texels: f32_4*; }
+extern fn abort(): void;
+extern fn reduce(x: u32, y: u32, layer: u32, src: images.SampledFloat2DArray*, dst: images.WriteRgba32Float2DArray*): void;
+
+export fn array_extent(image: images.WriteRgba32Float2DArray*, axis: u32): u32 {
+    var level = bits(Level*, image);
+    return axis == 0 ? level.width : level.height;
+}
+
+export fn array_load_zero(image: images.SampledFloat2DArray*, x: u32, y: u32, layer: u32, result: f32_4*): void {
+    var level = bits(Level*, image);
+    if x < level.width && y < level.height && layer < Layers {
+        *result = level.texels[(layer * level.height + y) * level.width + x];
+    } else { *result = default; }
+}
+
+export fn array_store(image: images.WriteRgba32Float2DArray*, x: u32, y: u32, layer: u32, value: f32_4*): void {
+    var level = bits(Level*, image);
+    if x >= level.width || y >= level.height || layer >= Layers { abort(); }
+    level.texels[(layer * level.height + y) * level.width + x] = *value;
+}
+
+extern fn read(fd: i32, data: u8*, size: usize): i64;
+extern fn write(fd: i32, data: u8*, size: usize): i64;
+extern fn atoi(value: u8*): i32;
+
+// Run the separately compiled, editable shader entry on the oracle's exact
+// initial chain. Include the fifth layer in every dispatch to exercise its guard.
+extern fn getenv(name: u8*): u8*;
+extern fn exit(code: i32): void;
+
+fn run(): i32 {
+    var selected = getenv("MIP_CASE");
+    if selected == null { return 2; }
+    var c = mip_case(atoi(selected));
+    var words = chain_words(c);
+    var data = alloc(f32, words);
+    if data == null { return 1; }
+    defer free(data);
+    var size = words * sizeof(f32);
+    if read(0, bits(u8*, data), size) != convert(i64, size) { return 1; }
+    var offset: usize = 0;
+    for (var level: u32 = 1; level < c.levels; level++) {
+        var src: Level = {c.width >> (level - 1), c.height >> (level - 1), bits(f32_4*, &data[offset])};
+        offset += mip_words(c, level - 1);
+        var dst: Level = {c.width >> level, c.height >> level, bits(f32_4*, &data[offset])};
+        for (var layer: u32 = 0; layer < Layers; layer++) {
+            for (var y: u32 = 0; y < dst.height; y++) {
+                for (var x: u32 = 0; x < dst.width; x++) {
+                    reduce(x, y, layer, bits(images.SampledFloat2DArray*, &src), bits(images.WriteRgba32Float2DArray*, &dst));
+                }
+            }
+        }
+    }
+    return write(1, bits(u8*, data), size) == convert(i64, size) ? 0 : 1;
+}
+exit(run());

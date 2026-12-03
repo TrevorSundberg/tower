@@ -8,7 +8,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 sources=$(realpath "$here/../../..")
 src=$out/source
 mkdir "$src" "$out/build"
-cp "$here"/{fixture,oracle,reduce,lane_math,vulkan}.tower "$src/"
+cp "$here"/{fixture,oracle,reduce,vulkan}.tower "$src/"
 make_app=(make -C "$out/build" -f "$here/Makefile" "example=$src/" "sources=$sources")
 export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_VALIDATE_SYNC=1
 
@@ -29,8 +29,14 @@ capture() {
     local image=$out/build/vulkan
     objcopy --dump-section ".tower.spirv=$out/$phase/resident.spv" "$image" /dev/null
     "$SDK/bin/spirv-val" --target-env vulkan1.1 "$out/$phase/resident.spv"
+    local args=(--foundation "$sources/foundation.tower" --target x86_64-pc-linux-gnu --jobs 1)
+    "$TOWERC" "$src/reduce.tower" --library "${args[@]}" -o "$out/reduce.o"
+    "$TOWERC" "$here/cpu.tower" "${args[@]}" --link "$out/reduce.o" --cc "${TOWER_LLVM_ROOT:-/usr/lib/llvm-19}/bin/clang" \
+        --sysroot "${TOWER_SYSROOT:-/}" -o "$out/cpu"
     for variant in 0 1 2; do (
         cd "$out/$phase/$variant"
+        MIP_CASE=$variant "$out/cpu" < initial.bin > cpu.bin
+        cmp expected.bin cpu.bin
         MIP_CASE=$variant strace -f -qq -e trace=%file -o files.trace "$image" > device.log 2>&1
         grep -F '(hardware)' device.log
         grep -Fx 'fence=signaled' device.log
@@ -52,7 +58,7 @@ bbbe4be047161f71e5b4d311e77acf4b404f28862e6ad1ef32f2ab6e2cff1826  1/vulkan.bin
 33f49ad8f4c36a6b66f5a8eba1def01b351099e4ecd3b448cef60103f2b787e1  2/vulkan.bin
 PINS
 )
-printf '%s  %s\n' f5bc5ff991d3762aed413d8c8f77a6aa8c741c5a74002fa77c375990c0f69724 "$out/stock/resident.spv" | sha256sum -c -
+printf '%s  %s\n' f16055ea452fb85baa94bc7f9ee1d0e89f765ab6c6734692066bfdce6899a004 "$out/stock/resident.spv" | sha256sum -c -
 sha256sum "$out/build/vulkan" > "$out/stock.sha256"
 grep -F "$src/reduce.tower" "$out/build/vulkan.d" > /dev/null
 

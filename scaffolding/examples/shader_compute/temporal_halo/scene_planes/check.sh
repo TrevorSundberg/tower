@@ -8,11 +8,12 @@ mkdir -p "$src" "$out/source/working"
 cp "$halo/halo_address.tower" "$out/source/"
 cp "$halo/working/"{math,working_color}.tower "$out/source/working/"
 cp "$here/"{select,widths}.tower "$src/"
-for variant in ordinary alternate border widths width_aliases lane_edit lane_edit_aliases; do
+for variant in ordinary alternate border widths public_widths width_aliases lane_edit lane_edit_aliases; do
     cp "$here/"{neighborhood,widths}.tower "$src/"
     slot=164
     case $variant in
-        widths|width_aliases|lane_edit|lane_edit_aliases)
+        public_widths|widths|width_aliases|lane_edit|lane_edit_aliases)
+            if [[ $variant == public_widths ]]; then cp "$here/value_widths.tower" "$src/widths.tower"; fi
             if [[ $variant == lane_edit* ]]; then
                 sed -i '/^fn add_triple/,/^}/s/o.y = l.y + r.y;/o.y = l.x + r.y;/' "$src/widths.tower"
             fi
@@ -35,7 +36,7 @@ for variant in ordinary alternate border widths width_aliases lane_edit lane_edi
             "resource=sampled-2d-float,group1,binding$slot" 'resource=storage-write-2d-rgba32float,group1,binding1') \
             <(grep '^resource=' "$dir/neighborhood.$ext.manifest")
     done
-    if [[ $variant == widths ]]; then
+    if [[ $variant == widths || $variant == public_widths ]]; then
         for width in 2 3; do
             grep -E " = OpFAdd %v${width}float " "$dir/neighborhood.spvasm"
             grep -E " = OpVectorTimesScalar %v${width}float " "$dir/neighborhood.spvasm"

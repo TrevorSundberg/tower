@@ -197841,6 +197841,45 @@ step by using the public by-value `vec_add` and `vec_scale` in the editable arra
 mip and comparing the ordered reduction. Ordinary infix operators and swizzles
 retain their separate compiler dependency.
 
+### Public by-value float vectors in the editable array mip
+
+Rendering assignment `81e346e6-3ce0-58d4-838d-43946642e9af`, host 12, began at
+`ad0e56eb620117364d6a1c5d350157b7d60558ad`. A clean Linux x64 build
+compiled the four-tap reduction with the unchanged public `vec_add` and
+`vec_scale` for native x86-64. The cancellation lane returned 0.25, the
+negative-zero lane retained its sign and the constant lane returned 4.
+Both checked shader package requests rejected the by-value source with
+`unsupported Foundation statement`. Emitting Foundation showed argument
+snapshots, a counted loop over packed f32 fields and a distinct return
+destination. The experiment keeps the public definition in place and consumes
+these operations at the existing image emission boundary.
+
+The implementation checks the actual packed fields and follows the checked
+Foundation copies at the call site and in the function body. The normalized
+counter must start at zero, compare against a fixed lane count, branch to its
+break edge and increment the same address once. A same-lane operation covering
+the whole nominal vector uses the existing packed emitter. A changed indexing
+expression uses the original body in lane order and checks each lane against
+its source record. The coordinator borrows the frozen semantic graph during
+emission. The per-emission counter and lane add no owned heap allocation.
+Earlier field-pointer helpers still follow their existing checked path.
+The CPU and shader import the single public definition at library SHA-256
+`36c7487a1f062c41c18ab33d9080ca18b58ce7a5fdcae499155ef8b0cd7b349e`.
+
+The first native image test linked fixture objects without the guest runtime
+and failed on the trap and allocator symbols. The executable now uses the
+ordinary driver with the real reduction linked as an object. Stock, eighth
+and restored native chains match the independent scalar references for all
+three inputs. Fenced Vulkan and mapped WebGPU reproduced all nine outcomes.
+The four-tap regrouping still produces zero on all three paths. A public
+scale edit reading lane zero for every result produced four copies of -6
+on CPU and both devices. Index four and an edited counter step failed on both
+targets, retaining the last accepted module and manifest. Separate short
+record lookalikes fail through both the packed and cross-lane paths. Calling
+the public generic on an unrelated RGBA record fails during its compile-time
+lane-count check. The checked-in reductions cover the nominal two-, three-
+and four-lane records, with no change to whole-record operator syntax.
+
 #### GPU controls for the compiler team's frozen CPU vector oracle
 
 The rendering manager identified the CPU oracle at

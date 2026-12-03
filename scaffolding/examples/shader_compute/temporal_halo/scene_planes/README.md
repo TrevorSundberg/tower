@@ -65,6 +65,13 @@ scalar multiplication. Its two 11,440-byte packet results are shown below.
 | `widths` | `OpFAdd` and `OpVectorTimesScalar` at both widths, including aliased outputs | `e3ed144527f7867366ee0dcd297e5a0858eb23231d7db1e1a25bf49da09eedef` |
 | `lane_edit` | The second triple store reads the just-written first lane through its aliased input | `622a07a7b9272f5d317b66e738598ca1306770222e0c264e7948fd201d2053f3` |
 
+The `public_widths` variant runs the same packet through the public by-value
+`vec_add` and `vec_scale` at widths two and three. The second argument to
+the pair addition increments the first pair and returns another pair. The scale
+factor reads the incremented lane, so a second evaluation changes the output. Native,
+Vulkan and WebGPU all read the saved first argument and reproduce the `widths`
+packet. [By-value width fixture](value_widths.tower)
+
 The compute emitter uses the checked parameter, field and local declaration
 identities of a direct Tower call. It can pack a straight-line function that
 writes every lane in order as `out[i] = left[i] + right[i]` or

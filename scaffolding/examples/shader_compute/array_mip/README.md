@@ -12,10 +12,20 @@ base level. The storage view supplies the destination width and height.
 Only in-bounds XY and layers 0 through 3 reach the store. At (x,y,z) the
 source reads start at (2x,2y,z) and visit top left, top right, bottom left,
 bottom right. Each addition and the final multiplication act on four f32
-channels. The kernel calls ordinary Tower functions on pointers to complete
-local `f32_4` values. Their scalar field assignments specify both the native
-CPU behavior and the operands for packed shader arithmetic. The output may
-alias either input. [Lane arithmetic](lane_math.tower)
+channels. After the four loads the editable kernel uses the public functions
+from `import library.float_vectors as lanes;` on its `f32_4` locals.
+
+```tower
+tl = lanes.vec_add(tl, tr);
+tl = lanes.vec_add(tl, bl);
+tl = lanes.vec_add(tl, br);
+tl = lanes.vec_scale(tl, 0.25);
+```
+
+The same `reduce.tower` compiles to an x86-64 object. The CPU fixture provides
+the three image operations and calls that entry for every output texel and
+the guard layer. `check_resident.sh` compares the complete CPU chain with the
+independent scalar oracle before checking Vulkan. [CPU image fixture](cpu.tower)
 
 `build.sh` selects Vulkan SPIR-V or browser WGSL with the normal package
 driver. Both packages retain the checked entry name, device entry `main`,
@@ -163,7 +173,7 @@ eighth, rejects colliding bindings, then restores stock. A rejected build
 must preserve the previous Wasm and depfile. Each successful run uses the
 ordinary browser GPU import on a borrowed device. The observer compares the
 descriptor text at `GPUDevice.createShaderModule` with the guest span, the
-Wasm file and the sealed shader. The fixture maps every level after queue
+Wasm file and the independently emitted WGSL with its pinned digest. The fixture maps every level after queue
 completion, writes a tightly packed chain per input, and compares it with
 the corresponding CPU file. Each `device.json` records the adapter, driver,
 source range, level and fifth-layer hashes, and count of checked copy-padding

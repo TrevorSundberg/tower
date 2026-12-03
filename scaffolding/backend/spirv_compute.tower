@@ -55,6 +55,8 @@ struct ComputeEmission {
     fragment_locals: ByteBuffer;
     helper_result: u32; // Non-void while emitting an inlined integer or Boolean helper.
     array: ArrayTexelProtocol;
+    lane_counter: void*;
+    lane_index: usize;
     components: vector(TexelComponent);
     uses_component_address: bool;
     stage: WordShaderStage;
@@ -771,6 +773,28 @@ fn scalar_arithmetic(out: ComputeEmission*, n: FoundationNode*): usize {
     out.error = out.array.plane ? "unsupported workgroup image f32 expression" : "unsupported f32 fragment expression"; return 0;
 }
 
+// Translate an indexed f32 view to the same checked component used for a
+// named field. The loop bound and the nominal record independently limit it.
+fn image_index_owner(out: ComputeEmission*, index: FoundationNode*, member: void**): void* {
+    var owner = image_vector_view(&out.array, index.left);
+    if owner == null || !image_helper_local(out, owner) {
+        out.error = "expected a lane view of a complete local float vector"; return null;
+    }
+    var subscript = sem_get(image_value_source(index.right, out.lane_counter));
+    var lane: u64;
+    if image_parameter(subscript, out.lane_counter) { lane = convert(u64, out.lane_index); }
+    else {
+        if subscript.kind != KOperand || !subscript.constant || !array_scalar(subscript, SUSize) {
+            out.error = "expected a bounded float vector lane"; return null;
+        }
+        lane = subscript.bits;
+    }
+    var fields = &sem_get(sem_get(owner).type.record).items;
+    if lane >= convert(u64, fields.length) { out.error = "float vector index exceeds its lane count"; return null; }
+    *member = fields.data[convert(usize, lane)];
+    return owner;
+}
+
 fn compute_expression(out: ComputeEmission*, entity: void*): usize {
     var n = sem_get(entity);
     if out.array.record != null {
@@ -780,6 +804,11 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
         }
     }
     if out.array.record != null && n.kind == KCall { return image_helper_call(out, n, false); }
+    if out.lane_counter != null && n.kind == KIndex && shader_scalar(n, SF32) {
+        var member: void*;
+        var owner = image_index_owner(out, n, &member);
+        return owner == null ? 0 : plane_component(out, owner, member);
+    }
     if out.array.record != null && n.kind == KLoad && shader_scalar(n, SF32) {
         var field = saved_component(out, n.value);
         if field == null { out.error = "expected a saved compute texel component"; return 0; }
@@ -791,7 +820,7 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
             && bytes_push(&out.body, 10) ? id : 0;
     }
     if out.array.record != null && n.kind == KField && shader_scalar(n, SF32) {
-        return plane_component(out, n);
+        return plane_component(out, n.left, n.binding);
     }
     if !shader_word(out, n) {
         out.error = out.varying == ShaderVarying.SmoothF32 ? "expected a supported smooth stage operand"
@@ -1115,15 +1144,15 @@ fn plane_texel_address(out: ComputeEmission*, element: FoundationNode*): usize {
     return storage_element(out, index, id) ? id : 0;
 }
 
-fn plane_component(out: ComputeEmission*, field: FoundationNode*): usize {
-    var owner = sem_get(field.left);
+fn plane_component(out: ComputeEmission*, base: void*, member: void*): usize {
+    var owner = sem_get(base);
     var slot: usize = 0;
     if owner.kind == KIndex { slot = plane_texel_address(out, owner); }
-    else { slot = array_texel_local(out, field.left); }
+    else { slot = array_texel_local(out, base); }
     if slot == 0 { return 0; }
     var fields = &sem_get(owner.type.record).items;
     for (var i: usize = 0; i < fields.length; i++) {
-        if fields.data[i] == field.binding {
+        if fields.data[i] == member {
             var value = array_read_local(out, slot, fields.length);
             var id = out.next++;
             if value == 0 { return 0; }
@@ -1140,13 +1169,13 @@ fn plane_component(out: ComputeEmission*, field: FoundationNode*): usize {
 
 // WGSL cannot take the address of a vector component. Save the evaluated
 // vector address and checked lane. SPIR-V can address the scalar directly.
-fn bind_component(out: ComputeEmission*, declaration: void*, field: FoundationNode*): bool {
-    var owner = sem_get(field.left);
-    var slot = owner.kind == KIndex ? plane_texel_address(out, owner) : array_texel_local(out, field.left);
+fn bind_component(out: ComputeEmission*, declaration: void*, base: void*, member: void*): bool {
+    var owner = sem_get(base);
+    var slot = owner.kind == KIndex ? plane_texel_address(out, owner) : array_texel_local(out, base);
     if slot == 0 { return false; }
     var fields = &sem_get(owner.type.record).items;
     for (var lane: usize = 0; lane < fields.length; lane++) {
-        if fields.data[lane] != field.binding { continue; }
+        if fields.data[lane] != member { continue; }
         if out.wgsl == null {
             while owner.kind == KOperand && owner.type.pointers == 1 && !owner.constant {
                 var decl = sem_get(owner.binding);
@@ -1258,18 +1287,22 @@ fn array_transfer(out: ComputeEmission*, call: FoundationNode*, load: bool): boo
 }
 
 fn array_math(out: ComputeEmission*, call: FoundationNode*, add: bool): bool {
-    var first = array_texel_local(out, call.items.data[0]);
-    if first == 0 { return false; }
     var width = image_local_width(&out.array, &sem_get(call.items.data[0]).type);
+    return image_vector_math(out, call.items.data[0], call.items.data[1], call.items.data[2], width, add);
+}
+
+fn image_vector_math(out: ComputeEmission*, lhs: void*, rhs: void*, destination: void*, width: usize, add: bool): bool {
+    var first = array_texel_local(out, lhs);
+    if first == 0 { return false; }
     var left = array_read_local(out, first, width);
     if left == 0 { return false; }
     var right: usize;
     if add {
-        var second = array_texel_local(out, call.items.data[1]);
+        var second = array_texel_local(out, rhs);
         if second == 0 { return false; }
         right = array_read_local(out, second, width);
-    } else { right = compute_expression(out, call.items.data[1]); }
-    var slot = array_texel_local(out, call.items.data[2]);
+    } else { right = compute_expression(out, rhs); }
+    var slot = array_texel_local(out, destination);
     if right == 0 || slot == 0 { return false; }
     var id = out.next++;
     if out.wgsl == null {
@@ -1353,6 +1386,26 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
             out.bindings.length = bindings; out.places.length = places; out.storage_aliases.length = aliases;
             out.parameter_roots.length = roots; out.local_addresses.length = addresses; out.components.length = components;
         }
+        if out.array.record != null && out.helpers.length != 0 && out.lane_counter == null {
+            var count: usize = 0;
+            var body = image_lane_iterations(n, &count);
+            if body != null {
+                out.lane_counter = n.items.data[0];
+                defer { out.lane_counter = null; }
+                var op: ImageLaneMath = default;
+                if image_loop_math(&out.array, sem_get(body), out.lane_counter, count, &op) {
+                    return image_vector_math(out, op.left, op.right, op.destination, count, !op.scale);
+                }
+                for (var lane: usize = 0; lane < count; lane++) {
+                    out.lane_index = lane;
+                    if !compute_statement(out, body) { return false; }
+                }
+                return true;
+            }
+            if n.items.length == 2 && sem_get(n.items.data[1]).kind == KLoop {
+                out.error = "image lane loop requires a zero-based unit step and a fixed bound of two to four"; return false;
+            }
+        }
         foreach (var child in &n.items) { if !compute_statement(out, child) { return false; } }
         return true;
     }
@@ -1361,6 +1414,10 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
     if out.array.record != null && out.helpers.length != 0 && out.helper_result == SVoid {
         // Only scalar computations, pointer copies, component stores and the
         // existing whole-texel operations are admitted inside this call.
+        if out.lane_counter != null && n.kind == KDeclare && array_scalar(n, SUSize) && n.value != null {
+            var index = sem_get(image_value_source(n.value, out.lane_counter));
+            if index.kind == KOperand && (index.constant || image_parameter(index, out.lane_counter)) { return true; }
+        }
         var component_store = n.kind == KAssign && sem_get(n.target).kind == KLoad
             && saved_component(out, sem_get(n.target).value) != null;
         var operation = n.kind == KCall && n.value == null && n.binding != null
@@ -1445,8 +1502,18 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
         }
         if n.kind == KDeclare && n.type.pointers == 1 && n.type.scalar == SF32 && n.value != null {
             var address = sem_get(n.value);
+            if out.helpers.length != 0 && (address.kind == KBits || address.kind == KOperand) {
+                var owner = image_vector_view(&out.array, n.value);
+                if owner != null && image_helper_local(out, owner) { return true; }
+            }
+            if out.lane_counter != null && address.kind == KAddress && sem_get(address.value).kind == KIndex {
+                var member: void*;
+                var owner = image_index_owner(out, sem_get(address.value), &member);
+                return owner != null && bind_component(out, entity, owner, member);
+            }
             if address.kind == KAddress && sem_get(address.value).kind == KField {
-                return bind_component(out, entity, sem_get(address.value));
+                var field = sem_get(address.value);
+                return bind_component(out, entity, field.left, field.binding);
             }
             var field = saved_component(out, n.value);
             if field != null {

@@ -17,10 +17,13 @@ mkdir -p "$out/cpu/source"
 mkdir -p "$out/cpu/working"
 cp "$halo/working/"{math,working_color}.tower "$out/cpu/working/"
 cp "$halo/fixture.tower" "$out/cpu/"
-cp "$here/packet.tower" "$out/lane_edit/widths.tower" "$out/cpu/source/"
-"$TOWERC" "$out/cpu/source/packet.tower" --library "${target[@]}" -o "$out/edited_packet.o"
-"$TOWERC" --link-executable "$out/edited_packet.o" "${target[@]}" --sysroot "${TOWER_SYSROOT:-/}" -o "$out/edited_packet"
-for variant in ordinary color_edit depth_edit swap alternate border widths lane_edit; do
+cp "$here/packet.tower" "$out/cpu/source/"
+for variant in lane_edit public_widths; do
+    cp "$out/$variant/widths.tower" "$out/cpu/source/"
+    "$TOWERC" "$out/cpu/source/packet.tower" --library "${target[@]}" -o "$out/$variant/packet.o"
+    "$TOWERC" --link-executable "$out/$variant/packet.o" "${target[@]}" --sysroot "${TOWER_SYSROOT:-/}" -o "$out/$variant/packet"
+done
+for variant in ordinary color_edit depth_edit swap alternate border widths lane_edit public_widths; do
     dir=$out/$variant
     mkdir -p "$dir"
     case $variant in
@@ -30,10 +33,11 @@ for variant in ordinary color_edit depth_edit swap alternate border widths lane_
         cd "$dir"
         mode=$variant
         if [[ $variant == alternate ]]; then mode=ordinary; fi
+        if [[ $variant == public_widths ]]; then mode=widths; fi
         "$out/packet" initial "$mode" > initial.bin
         "$out/packet" expected "$mode" > expected.bin
-        if [[ $variant == lane_edit ]]; then
-            "$out/edited_packet" host "$mode" > host.bin
+        if [[ $variant == lane_edit || $variant == public_widths ]]; then
+            "$dir/packet" host "$mode" > host.bin
         else
             "$out/packet" host "$mode" > host.bin
         fi

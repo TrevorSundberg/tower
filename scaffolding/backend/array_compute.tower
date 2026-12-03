@@ -47,10 +47,11 @@ fn array_param(entity: void*, index: usize): FoundationNode* { return sem_get(se
 
 fn array_vector_parameter(node: FoundationNode*, width: usize): bool {
     if !array_pointer(node, node.type.record) { return false; }
-    var fields = &sem_get(node.type.record).items;
-    if fields.length != width { return false; }
-    foreach (var member in fields) {
-        if !array_scalar(sem_get(member), SF32) { return false; }
+    var record = sem_get(node.type.record);
+    if record.items.length != width || record.size != width * sizeof(f32) { return false; }
+    for (var lane: usize = 0; lane < width; lane++) {
+        var field = sem_get(record.items.data[lane]);
+        if !array_scalar(field, SF32) || field.byte_offset != lane * sizeof(f32) { return false; }
     }
     return true;
 }
@@ -82,7 +83,7 @@ fn array_protocol_valid(p: ArrayTexelProtocol*, source: void*, destination: void
             || (p.add != null && !array_pointer(array_param(p.add, i), p.record)) { return false; }
     }
     var fields = &sem_get(p.record).items;
-    if fields.length != 4 { return false; }
+    if !array_vector_parameter(array_param(p.load, coords + 1), 4) { return false; }
     var names: u8*[4] = {"r", "g", "b", "a"};
     for (var i: usize = 0; i < fields.length; i++) {
         var field = sem_get(fields.data[i]);
@@ -109,17 +110,20 @@ fn image_local_width(protocol: ArrayTexelProtocol*, t: FoundationType*): usize {
     return 0;
 }
 
-// Resolve the def-use chain of an immutable Foundation operand. The caller
-// checks every statement of the helper, including unused declarations.
-fn image_initializer(entity: void*): FoundationNode* {
-    var node = sem_get(entity);
-    while node.kind == KOperand && !node.constant && node.binding != null {
+// Follow immutable local copies. Stop at the live induction variable before
+// its initializer. The caller checks all statements, including unused locals.
+fn image_value_source(value: void*, counter: void*): void* {
+    var node = sem_get(value);
+    while node.kind == KOperand && !node.constant && node.binding != null && node.binding != counter {
         var local = sem_get(node.binding);
-        if local.kind != KDeclare || local.value == null { break; }
-        node = sem_get(local.value);
+        if local.kind != KDeclare || local.global || local.value == null { break; }
+        value = local.value;
+        node = sem_get(value);
     }
-    return node;
+    return value;
 }
+
+fn image_initializer(entity: void*): FoundationNode* { return sem_get(image_value_source(entity, null)); }
 
 fn image_parameter(node: FoundationNode*, parameter: void*): bool {
     return node.kind == KOperand && !node.constant && node.binding == parameter;
@@ -173,4 +177,111 @@ fn image_lane_math(callee: FoundationNode*, record: void*, scale: bool): bool {
         lane++;
     }
     return lane == fields.length;
+}
+
+fn image_count_literal(node: FoundationNode*, value: u64): bool {
+    return node.kind == KOperand && node.constant && array_scalar(node, SUSize) && node.bits == value;
+}
+
+// The normalized header contains pure operand copies between its operations.
+// Consume every other statement, including unused computations and stores.
+fn image_loop_step(steps: vector(void*)*, next: usize*): FoundationNode* {
+    while *next < steps.length {
+        var step = sem_get(steps.data[*next]);
+        *next += 1;
+        if step.kind == KDeclare && step.value != null {
+            var value = sem_get(step.value);
+            if value.kind == KOperand && (value.constant || !sem_get(value.binding).global) { continue; }
+        }
+        return step;
+    }
+    return null;
+}
+
+fn image_loop_definition(steps: vector(void*)*, next: usize*, kind: u32): FoundationNode* {
+    var step = image_loop_step(steps, next);
+    if step == null || step.kind != KDeclare || step.value == null { return null; }
+    var value = sem_get(step.value);
+    return value.kind == kind ? value : null;
+}
+
+// Prove zero initialization, the tested bound, the break edge and exactly one
+// increment of the same counter. Emit the body only after consuming the block.
+fn image_lane_iterations(block: FoundationNode*, count: usize*): void* {
+    if block.items.length != 2 { return null; }
+    var counter = block.items.data[0];
+    var start = sem_get(counter);
+    var loop_node = sem_get(block.items.data[1]);
+    if start.kind != KDeclare || start.value == null || !image_count_literal(sem_get(start.value), 0)
+        || loop_node.kind != KLoop { return null; }
+    var steps = &sem_get(loop_node.body).items;
+    var next: usize = 0;
+    var test = image_loop_definition(steps, &next, KBinary);
+    if test == null || test.op != OLt || !image_parameter(sem_get(image_value_source(test.left, counter)), counter) { return null; }
+    var bound = image_initializer(test.right);
+    if bound.kind != KOperand || !bound.constant || !array_scalar(bound, SUSize) || bound.bits < 2 || bound.bits > 4 { return null; }
+    var branch = image_loop_step(steps, &next);
+    if branch == null || branch.kind != KIf || image_initializer(branch.value) != test || branch.otherwise == null { return null; }
+    var stop = &sem_get(branch.otherwise).items;
+    if stop.length != 1 || sem_get(stop.data[0]).kind != KBreak { return null; }
+
+    var address = image_loop_definition(steps, &next, KAddress);
+    var load = image_loop_definition(steps, &next, KLoad);
+    var add = image_loop_definition(steps, &next, KBinary);
+    var store = image_loop_step(steps, &next);
+    if address == null || !image_parameter(sem_get(address.value), counter) || load == null || image_initializer(load.value) != address
+        || add == null || add.op != OAdd || image_initializer(add.left) != load || !image_count_literal(image_initializer(add.right), 1)
+        || store == null || store.kind != KAssign || image_initializer(store.value) != add || next != steps.length { return null; }
+    var dest = sem_get(store.target);
+    if dest.kind != KLoad || image_initializer(dest.value) != address { return null; }
+    *count = convert(usize, bound.bits);
+    return branch.body;
+}
+
+// A lane view borrows the storage of a complete nominal vector. The image
+// emitter accepts no reassignment of these local pointers or escaping views.
+fn image_vector_view(protocol: ArrayTexelProtocol*, entity: void*): void* {
+    var cast = image_initializer(entity);
+    if cast.kind != KBits || cast.type.pointers != 1 || cast.type.scalar != SF32 { return null; }
+    var source = &sem_get(cast.value).type;
+    return source.pointers == 1 && image_local_width(protocol, source) != 0 ? cast.value : null;
+}
+
+fn image_indexed_vector(protocol: ArrayTexelProtocol*, index: FoundationNode*, counter: void*, count: usize): void* {
+    if index.kind != KIndex || !image_parameter(sem_get(image_value_source(index.right, counter)), counter) { return null; }
+    var owner = image_vector_view(protocol, index.left);
+    return owner != null && image_local_width(protocol, &sem_get(owner).type) == count ? owner : null;
+}
+
+struct ImageLaneMath { left: void*; right: void*; destination: void*; scale: bool; }
+
+// Packing requires a single store, both inputs sampled at this lane, and a
+// full-width loop. Other executable nodes go through scalar emission.
+fn image_loop_math(protocol: ArrayTexelProtocol*, block: FoundationNode*, counter: void*, width: usize, op: ImageLaneMath*): bool {
+    if block.kind != KBlock || block.items.length == 0 { return false; }
+    var store = sem_get(block.items.data[block.items.length - 1]);
+    if store.kind != KAssign || sem_get(store.target).kind != KLoad { return false; }
+    var address = image_initializer(sem_get(store.target).value);
+    if address.kind != KAddress { return false; }
+    op.destination = image_indexed_vector(protocol, sem_get(address.value), counter, width);
+    var binary = image_initializer(store.value);
+    if op.destination == null || binary.kind != KBinary || !(binary.op == OAdd || binary.op == OMul) { return false; }
+    op.left = image_indexed_vector(protocol, image_initializer(binary.left), counter, width);
+    op.scale = binary.op == OMul;
+    op.right = op.scale ? image_value_source(binary.right, counter)
+        : image_indexed_vector(protocol, image_initializer(binary.right), counter, width);
+    if op.left == null || op.right == null { return false; }
+    var rhs = sem_get(op.right);
+    // A scalar argument was evaluated in the caller, before the loop.
+    if op.scale && !(array_scalar(rhs, SF32) && rhs.kind == KOperand
+        && (rhs.constant || sem_get(rhs.binding).kind == KParameter)) { return false; }
+    for (var i: usize = 0; i + 1 < block.items.length; i++) {
+        var decl = sem_get(block.items.data[i]);
+        if decl.kind != KDeclare || decl.value == null { return false; }
+        var v = sem_get(decl.value);
+        if v.kind == KOperand && (v.constant || !sem_get(v.binding).global) { continue; }
+        if v == address || v == binary || v == image_initializer(binary.left) || v == image_initializer(binary.right) { continue; }
+        return false;
+    }
+    return true;
 }
