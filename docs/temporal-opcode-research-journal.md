@@ -201425,6 +201425,20 @@ Jenkins 294–296 reproduced the seven raw-image differences seen in 293. Build 
 - The two self-cycle diagnostics still point to file-local bytes 73 and 135. The browser's combined source positions grew by the 134 bytes added to the type prelude, to 21071 and 21115. The newly pinned native compiler reports the same values at lines 3 and 7. Both browser tests compare the complete message at both pointer widths. The native same-stem fixtures also compare the complete diagnostic.
 
 On Linux x86-64 with Node 24.22.3, all six original Node cases passed using the policy producer's portable reactor `2cda3014`, the archived Jenkins 292 LLVM reactor `9dbfedf6` and the current project sources. Both complete Bedrock and C emitter suites passed their 20 cases. The checked bootstrap `1dd3f099` passed all 24 native staged rejection cases. These changes affect the tests. The lifetime observations concern that portable reactor, whose allocation counter read zero throughout. Jenkins builds its own reactors and owns the full release result.
+#### Independent replay of Jenkins 299
+
+Build 299 at `be04575b48efa79f4e7e93c8b44e54eb81436318` reached the Node suite after the Linux linker checks. Of 534 registrations, 526 passed, six failed and two were skipped. Host 4 reproduced all six failures from that revision and passed the same six at `99cd1b06d4f38524664601cbffd381446859d01e`, which contains the fixture repair `722932bfb3f3610be62f9df3f92b9dfc3f93edcd`. The baseline reported the unexpected `CoreDeclare` in the imported type prelude, retained nodes after the first canonical C round trip, and stale self-cycle expectations in both backends. The two negative subjects reported the expected file-local offsets 73 and 135 in both runs.
+
+Both runs used Node 24.22.3 on Linux x86-64, one test file at a time, and identical manifest-verified Wasm from deployed revision `7b373bf58c630e687f7cd2f7a44fe30bdcf41c50`. Portable SHA-256 was `e17d9bc31a2bfa1251281f33d4627ed9fa73369944086282fee7bdb3c58865f6`. Decompressed LLVM SHA-256 was `9dbfedf68ee6985e84b9b3b506fb259384507daf8bc04a6678fce52e4036ef8a`. With those files as `TOWER_TEST_WASM` and `TOWER_TEST_LLVM_WASM`, both revisions ran the following selection.
+
+```sh
+node --test --test-concurrency=1 \
+  --test-name-pattern='bedrock keyword edits|C consumes the same entities|^comptime_(defer_)?cycle reports' \
+  playground/tests/{bedrock,c-source,compiletime}.test.mjs
+```
+
+The checked bootstrap initially stopped at loader startup for missing `libLLVM.so.19.1`. With Debian LLVM 19.1.7 on the local library path, `bootstrap/linux-x64/towerc --test scaffolding/tests/semantic_invalid/staged_rejections.tower --test-details` passed all 24 cases. This entry records correctness checks only. Runtime performance and memory comparisons do not apply to the journal change. A matching Jenkins result is required to establish release status.
+
 ### Reading the three stdout panes after each manual Base64 execution
 
 The distributed compiler manager assigned host 2 `b3b5985e-5fdd-41d0-8f51-16f0968737d1` after Jenkins #291 recorded 32.1 s on desktop and 20.6 s on Pixel 7 at `859fcf9f84d46c584b234667e7803e80f294b02e`. The test, runner config, lockfile and stock Base64 source at checkout `bb03b11d4be545da7faafa464bfa828b3b2a0f26` matched #291. Both arms used one loopback copy of the normal published LLVM, cross and threaded release at `7b373bf58c630e687f7cd2f7a44fe30bdcf41c50`. Its live receipt identified archive `5818920fc9a0e0274c16932fee1b899e595c5d14ff6f01b6f7fd86ecce78f538`. All 212 assets matched manifest `22f67d9db9fda49290ba1d7b5735b35055202d221435550075a2a7044eb7e0b5`. The catalog source matched main.tower byte for byte. The app, execution and language worker source maps matched the release's Git sources. The later checkout includes a Fast lowering cache outside this frozen comparison.
