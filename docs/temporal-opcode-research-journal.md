@@ -197814,6 +197814,33 @@ Continuation `e5a8fe6b-b466-5864-92d5-40a14b1774d4` stays on the original
 checkout to preserve the raw files and compare the application and SDK with
 leak detection enabled. Attribution of the 12,288 bytes remains open.
 
+### Draw application replay with fragment output helpers and separate scene depth
+
+Draw report `84d34d1f-5aa0-491b-b3d5-caf4c51b16a0` used [Draw
+`d219f3b7`](https://github.com/TrevorSundberg/draw/commit/d219f3b7ea7198804683bb0af478e249858312f2).
+Rendering rehashed the published [fragment SDK](../distributions/tower-fragment-output-2f8b8450-linux-x64.tar.gz)
+and [two-plane SDK](../distributions/tower-scene-planes-d9ac76da-linux-x64.tar.gz).
+Their SHA-256 prefixes matched `6d18a28d` and `af927c8e`, respectively.
+
+| Draw input | WGSL | Vulkan SPIR-V | Draw observation |
+| --- | --- | --- | --- |
+| Current `web_present_fragment` | `936fb173` | `bf4ed6a1` | Both modules match the retained Intel controls. |
+| Glyph 9 edited from 31695 to 31694 | `68e300c6` | `330c96dc` | Both modules match the earlier edited Intel controls. |
+| Raw and HUD output writes moved to two imported void helpers taking `FragmentColor*` | `d4288c79` | `bf4ed6a1` | SPIR-V stayed byte-identical. The only WGSL difference was the removal of two unused vec4 declarations. |
+
+Draw also compiled the two public helper reductions. The historical
+unmodified entry from `19c461dd` still exited 1 on both targets at
+`web_present_fragment.tower:16:1` with `unsupported mutable shader binding`.
+
+With the two-plane SDK at `d1400d9d`, Draw loaded color at group 1 binding
+100 and depth at group 1 binding 164 in both the initial tile fill and the
+conditional border fill. The application used its shared math and strict
+neighbor-depth comparisons. Draw obtained WGSL `d4fc369b` and validated
+SPIR-V `e0384e55`. Its effects-disabled captures contain 51 groups, 5,100
+taps and 2,580 chosen motion samples for the physical replay, which is pending.
+The public [two-plane fixture](../scaffolding/examples/shader_compute/temporal_halo/scene_planes/README.md)
+retains its own previously recorded device results.
+
 ### Direct shader application and host 12 qualification
 
 Rendering assignment `d30df451-4f6c-436d-967b-e882137d0317` started from fetched main `b53ffca7563cae15d7c08c102f048e4b2fafac39` and reused the `a38a69df961505ff1ecb91de43242f3bc32b0d44` artifact qualification. The assigned publisher rebased onto `f5812132`, checked the result with a clean Linux build and read back checker source `65a173e21e7d28a8bb30e142db1193f3a84c015c` on main. Selective imports came from compiler source `822adaaf25ab5a1510e52c8a108ed9854cf27c53` and its published successor. Live indexed compute retained its own entry, profile and provider.
