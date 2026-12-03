@@ -208057,6 +208057,11 @@ manifest entries verified and its SHA-256 is
 `0e071605ec97e2c0bc53a4ee139a79feceaa812bcc9df0ca2c2194d700738c84`.
 [Build and run commands](../scaffolding/examples/shader_compute/allocation/sdk_control/README.md)
 · [Raw comparison](evidence/allocate_sdk_pair_9ba04e28.tar.gz)
+
+Rendering verified the 30 checksums in the initial worker transfer, 44 in the expanded Git packet and 198 in the original ALLOCATE packet from `48ea0991`. In both transfers the application and SDK readbacks matched the 1,096,704-byte CPU reference byte for byte (SHA-256 `555892fc97457b6bededa2e616460ae6b0c951a6ae6ddede86992b11d9c24b7a`). To reproduce the comparison, extract the original tar before reading `reference/expected.bin`: that member is a hard link to `application/compact/native`. Both exit files record 1, and both logs report 16,144 leaked bytes in 11 allocations. Rendering accepted the matched comparison and assigned `0d2fe708-d5fb-4bec-afe9-b1a6fd8bc621` to map the recorded addresses with build-ID-matched Debian debug symbols and trace the retaining lifetime. The retaining owner remains unresolved.
+
+For the three earlier receipts delivered with this report, Rendering verified all 343 recorder-release, 185 atlas-mip and 710 shared scene/mip sequence checksums. Their main receipts (`9509db00`, `31bf97cf` and `709de0c8`) are ancestors of hosted [Jenkins #327](https://kinmenkill.com/agents/jenkins/job/tower/327/console), commit `83438234`, archive `f3e1bf703608990e0a285f4b047b2a52ff8e7510482fa2ee69b8161e7ee2d075`. The ALLOCATE receipt `3f9648a4` is newer than #327 and is included in [build #330](https://kinmenkill.com/agents/jenkins/job/tower/330/console) at the repaired SDK import revision `6a8ba282`.
+
 ## Win32 Pong input-to-simulation acceptance
 
 Assignment e978ba9b-fe2c-4869-bd95-5b60c5629f0d, from rendering manager
