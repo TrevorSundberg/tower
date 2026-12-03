@@ -219,6 +219,7 @@ fn heap_revisions(req: DriverRequest*, source: u8*, width: u32, checkpoint: bool
             }
             foreach (var id in &run.repair.dispatched) {
                 var row = &run.history.rows.data[id-1];
+                execution_check(retirement || id <= removed.occurrence, "fixed-path edit dispatched inside the independent allocation tail");
                 if row.node != null && sem_get(row.node).start >= tail { independent++; }
                 if rev == 1 {
                     printf("dispatch=%zu kind=%zu ", id, convert(usize,row.kind));
@@ -236,6 +237,8 @@ fn heap_revisions(req: DriverRequest*, source: u8*, width: u32, checkpoint: bool
                 }
             }
             if !taken {
+                execution_check(run.history.rows.data[marker-1].previous_effect == run.writes.data[0].occurrence,
+                    "surviving marker follows stdout after retirement");
                 execution_check(run.changes.length == 1, "only the retired write marked");
                 var change = &run.changes.data[0];
                 execution_check(change.before && !change.after && change.previous.occurrence == removed.occurrence
