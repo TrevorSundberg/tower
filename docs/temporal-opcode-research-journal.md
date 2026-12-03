@@ -210468,6 +210468,54 @@ available for this revision. The live receipt still identified Jenkins #327,
 revision `83438234bb7a3776a1fc6d4345eea2ab684fda67` and SHA-256
 `f3e1bf703608990e0a285f4b047b2a52ff8e7510482fa2ee69b8161e7ee2d075`.
 
+The publisher subsequently accepted the complete editor and catalog at
+`c24ca4be124ae3f5f1340a67424d829974609cbd`. The final integration keeps
+Mandelbrot immediately after editable compute. Production `packageShaders`
+processed both public projects and the three private regression seeds.
+Both local single-worker reactors were rebuilt from current sources using
+the verified #327 support and published unit/link recipes. Current Graph
+SHA-256 was `b049628a976c2713d5626b5180ae01c6fe385b09a7de892b68f07f769ad89e59`
+and LLVM was `eb8a79fd7fe0959042a81bbaa86e6fcd53ec009990ab2b26df398a1264f5e447`.
+Twelve Node project and packaging tests, the served Playwright test, both
+editor pixel profiles and persisted migration passed at `7e12e9029`. Only
+the journal differed when the publisher rebased onto `1af266fa0`. The first
+short recheck attempted to load the default reactor path. Passing the tested
+reactors with `TOWER_TEST_WASM` and `TOWER_TEST_LLVM_WASM` corrected the
+invocation. The source receipt followed a successful recheck.
+
+`measure-compiler` in the evidence archive ran the same `stageFoundation`
+request under Node 24, pinned to CPU 2 on the Ryzen 5 5600X with both idle
+executor locks. Four alternating processes each took one first and two
+repeat samples per fixture, hashing the returned Foundation. The reference
+restored the four touched stage/formatter paths from `504029c3`, retaining
+the current worker interface. Bound vertex colors produced 1,246,402 bytes
+with SHA-256 `13f62f6b9c73b26f8204503c8c2a48df86fa75311be57d4254aaacd793dabd7e`
+in both runs. First-request median wall time went from 564.6 to 566.2 ms
+and warm time from 218.0 to 218.1 ms. Warm median CPU was 217.9 and
+218.0 ms. Maximum process RSS during that fixture was 153,180 and
+151,748 KiB. Warm median external memory was 75,578,300 and 75,581,814
+bytes. Each process used one guest worker.
+
+The reference rejected Pong's resource-bearing stage. The current compiler
+returned 1,731,350 bytes of Foundation with SHA-256
+`8a54eaffc05477eec8cb4d07b0aee83360fa8f69283bcad1791c624c2a3aaeb5`.
+First and warm median wall time were 481.3 and 288.6 ms, warm median CPU
+was 288.6 ms and process peak was 202,704 KiB. The warm median external
+allocation was 96,931,722 bytes. Process RSS includes both fixtures and
+external memory includes the Wasm linear memory. The old refusal provides
+no equivalent successful Pong timing. The archive's `fixture-sha256.txt`
+covers both checked entry points, the live/ordinary command sources,
+shading and the shared input owner.
+
+Jenkins #361 selected the exact source receipt. After a temporary executor
+disconnect, the address, thread and native core lanes completed in 22, 68
+and 83 seconds. The interpreter Wasm bootstrap comparison then reported
+`Unexpected runtime dependency: __table_base`, also present on parent #360.
+Build #361 ended in failure after 280 seconds with no artifacts. The live
+receipt still matched successful #327 and its recorded archive digest.
+The live index and catalog matched their deployment-manifest hashes, and
+the catalog still listed all three earlier examples.
+
 The picker installs Pong from the public seeds. A separate archive supplies
 the original three graphics projects and their stage receipts to the ZIP and
 saved-project migration. The existing source and library digest checks retire
