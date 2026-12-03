@@ -450,6 +450,8 @@ fn sem_surface_binary(c: SemanticContext*, n: void*, left: void*, right: void*, 
     if !sem_ok(c) {
         return n;
     }
+    sem_binary_policy(c, n, op, &sem_get(value.left).type, &sem_get(value.right).type);
+    if !sem_ok(c) { return n; }
     if comparison {
         sem_set_type(&value.type, sem_type_new(c, SBool, 0, null));
     }
@@ -964,6 +966,9 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
             sem_set_type(&value.type, sem_type_new(c, SVoid, 0, null));
         } else { value.value = sem_operand(c, right, input); }
         if sem_ok(c) {
+            if compound && input != null {
+                sem_binary_policy(c, n, code, &value.type, &sem_get(value.value).type);
+            }
             if input == null {
                 sem_surface_integer(c, value.value);
             }

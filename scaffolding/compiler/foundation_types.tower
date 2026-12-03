@@ -10,6 +10,9 @@ struct FoundationType {
     pointers: u32;
     record: void*;
     pointer_bytes: u32;
+    // Restrictions inherited from the bound source type. Zero for raw
+    // Foundation representations and legacy type declarations.
+    denied_arithmetic: u32;
 }
 
 struct FoundationNode {

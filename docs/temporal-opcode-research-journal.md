@@ -200088,3 +200088,38 @@ Invalid source and a tampered cached ZIP each preserved the prior edited
 module for both entries. This closes Win64 build-host authoring for these
 entries in Draw's normal build. Draw retains release and island qualification.
 Peer receipt `5c0ac67a-b865-4685-9a56-d7a40d9e0dae`.
+### Floating arithmetic policy on bound type declarations
+
+Distributed compiler manager assignment `fc19f933-5572-45db-9df4-c6ca2c7386ab`,
+host 10. Baseline `ad0e56eb620117364d6a1c5d350157b7d60558ad` includes
+`7c45277d`. The c58ce148 archive and all three named probes matched the
+assignment manifest. Its add, swizzle and scale probes remain aggregate
+baselines. The new acceptance check edits only a floating type's arithmetic
+mask and compiles an unchanged alias consumer before, during and after the edit.
+
+The existing Linux pin built the unmodified checkout with
+`bash playground/scripts/build_linux_x64.sh build/baseline`, four lanes,
+Debian LLVM 19 and the local GNU SDK. The unmodified compiler parsed an
+extended CoreDeclare in a separate copy of its resources and executed an
+alias addition, yielding the f32 word 1082130432. That check establishes
+producer grammar compatibility only. Successor policy enforcement is a
+separate check.
+
+The first producer/checker increment adds a numeric policy capture to the
+source-owned CoreDeclare rule. Both standard floats select all four existing
+binary arithmetic operations. The declaration query obtains a known integer
+through the existing type-argument path. It copies the restricted operations
+into the checked type on the declaration's FoundationNode. An alias reads
+that node through its bound declaration dependency. Workers consume the
+descriptor by value. The coordinator publishes their stages after joining.
+Raw representations and old declarations initialize the restrictions to zero.
+
+The CLI checked `var Sample: type = f32;` and
+`fn add(left: Sample, right: Sample): Sample { return left + right; }`.
+Printing the u32 bits of `add(1.5, 2.5)` yielded `1082130432`.
+Unoptimized Foundation contains the binary addition of two f32 temporaries.
+Changing only the installed f32 mask from 15 to 14 produced
+`alias.tower:3:54: The floating type policy disallows this arithmetic operation`
+at one and four jobs. The immutable predecessor also read the default source
+declarations and executed the unchanged consumer. Retained-session and
+broader validation follow this initial CLI check.

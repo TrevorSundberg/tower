@@ -140,7 +140,7 @@ extern fn im_foreign(host: IMState*, node: void*, args: u64*, count: usize): u64
 
 fn im_pointee_size(type: FoundationType*): usize {
     var element: FoundationType = {
-        scalar: type.scalar, pointers: type.pointers - 1, record: type.record, pointer_bytes: type.pointer_bytes
+        scalar: type.scalar, pointers: type.pointers - 1, record: type.record, pointer_bytes: type.pointer_bytes, ..default
     };
     return semantic_size(&element);
 }

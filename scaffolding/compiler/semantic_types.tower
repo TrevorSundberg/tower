@@ -1153,6 +1153,22 @@ fn sem_declaration_type(c: SemanticContext*, n: void*): bool {
         var step27 = sem_type(c, annotation);
         sem_set_type(&value.type, step27);
         c.inferring.length--;
+        if alias && sem_ok(c) {
+            var policy = sem_member(n, "binary_arithmetic");
+            if policy != null {
+                if !semantic_float(&value.type) {
+                    sem_fail(c, policy, "A floating arithmetic policy requires a floating scalar type");
+                    return false;
+                }
+                var mask = sem_constant_value(c, policy, null);
+                if !sem_ok(c) { return false; }
+                if sem_get(mask).bits > convert(u64, FloatingArithmeticMask) {
+                    sem_fail(c, policy, "Unsupported floating arithmetic policy bits");
+                    return false;
+                }
+                value.type.denied_arithmetic |= FloatingArithmeticMask ^ convert(u32, sem_get(mask).bits);
+            }
+        }
     } else {
         var initial: void* = sem_member(n, "value");
         if initial == null {

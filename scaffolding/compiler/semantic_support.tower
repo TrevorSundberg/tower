@@ -175,6 +175,16 @@ export fn semantic_float(t: FoundationType*): bool {
     return t.pointers == 0 && (t.scalar == SF32 || t.scalar == SF64);
 }
 
+// The policy bits select existing arithmetic operations in Foundation order.
+var FloatingArithmeticMask: u32 = (1 << (ODiv + 1)) - 1;
+
+fn sem_binary_policy(c: SemanticContext*, node: void*, operation: u32, left: FoundationType*, right: FoundationType*): void {
+    if operation > ODiv || !semantic_float(left) { return; }
+    if ((left.denied_arithmetic | right.denied_arithmetic) & (1 << operation)) != 0 {
+        sem_fail(c, node, "The floating type policy disallows this arithmetic operation");
+    }
+}
+
 fn semantic_numeric_binary(t: FoundationType*, operation: u32): bool {
     if semantic_integer(t) { return true; }
     return semantic_float(t) && (operation <= ODiv || operation >= OEq && operation <= OGe);
