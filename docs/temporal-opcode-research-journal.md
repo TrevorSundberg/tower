@@ -204220,3 +204220,34 @@ WebGPU validation, allocation and internal scopes drained with zero errors.
 The preceding adapter-only Khronos enumeration diagnostic
 `VUID-VkPhysicalDeviceProperties2-pNext-pNext` remains recorded in
 `3c922666`; this run used ordinary browser validation.
+
+**Integration and publication, December 3.** Native Vulkan work at
+`ac6ba7d0f239dca602065213aeb9c0cac4ea521c` changed the common artifact
+driver. After rebasing, the assigned publisher's check ran a fresh documented
+Linux bootstrap build, SHA-256 `49e1b129b7949eb9a44bc3d5db76bab57cf6a965b7ac042bd03f1f63f0796926`.
+The native work remained in main. All four WebGPU installs reproduced their
+pre-rebase guests and every returned mapping matched. The provider tests
+and physical local-bounds-pass replay also passed. The ordinary receiver
+took 10.837 s wall, 8.678 s user, 1.191 s system and 337,764 KiB peak child
+RSS. On this run median two-guest versus combined open took 11.9075 versus
+10.0800 ms. Recording took 0.0700 versus 0.0675 ms, queue completion
+3.2500 versus 3.1900 ms, and mapping 0.0950 versus 0.1000 ms.
+
+The source publication receipt identified Tower main
+`999ffa999e9443570aa71c7f43c88b191f7683be` as both submitted and read back.
+The rendering manager acknowledged report `134ee860-4c6a-4114-85ed-6d3381b011ae`.
+The [evidence packet](evidence/scene_mip_install_6ce46cc7.tar.gz) contains
+both performance runs, source hashes, returned module bytes and mappings,
+independent replays, compiler and link diagnostics and the publication receipt.
+Its 177 member checks passed. The assigned return copy and Git copy each
+contain 200,395 bytes, SHA-256 `344de12fbb98dc586bb60ab1361a4a2173fe22b1b8849f331b5b1a8bb36a408e`.
+
+At 14:04 UTC the Jenkins job API returned HTTP 401 to host 12. The GitHub
+status and checks APIs had zero contexts and zero runs for the pushed source.
+The live receipt and served manifest matched the verified Jenkins #309
+release of `203f767665ab7112e535abe10699b1ad41ed720e`, archive
+`400612cb25779bf077b6106b818758349f52e33c5ab056a82abc249b04bdb88a`,
+manifest `512ce09edd99fa75c3a067563a52fecd3de23fb1d08bef428d932284f037a8bc`.
+Matching Jenkins success and hosted publication of the combined guest remain
+unverified. This follow-up adds the recorded run and its receipt. Runtime
+measurements belong to the source revisions above. [Live receipt](https://tower-lang.org/kinmen-build.json)
