@@ -200222,3 +200222,19 @@ listed zero statuses and zero check runs for the pushed revision. The live
 site still reported `859fcf9f84d46c584b234667e7803e80f294b02e` and archive
 `c333d262056f9975cf34c94d33c69ba9e1156ad034275b496d8761c34150c707`.
 Matching Jenkins build and hosted publication remain unverified.
+
+Rendering downloaded the coordinator handoff with `kinmen-jobs evidence` for
+`c7a72496-f1c6-423c-9e33-3af75f8b67ec`. The 37,122-byte archive hashed to
+`a48abf8da022e7356a6f04370280561071acdeefef30b445ec911596bf7b76a4`.
+Its 11 manifest entries passed. The enclosed device evidence matched the Git
+archive at `c5ce7c2d` byte for byte and all 91 entries passed. Each completed
+3,884-byte readback matched its retained CPU and expected packet, including
+the edited shader after binding refusal. The cancelled dispatch reproduced
+the input (`9359c3cc`). The five receiver logs identify the expected WGSL
+and four buffer slices, including the 3,624-byte command slice at offset 256.
+
+The manager's `builds show 291` and `builds artifact 291` confirmed Jenkins
+success for `859fcf9f84d46c584b234667e7803e80f294b02e`. The archived site
+matched the live SHA-256 above. Build 292 was running on `7b373bf5` at review.
+Both revisions precede WebGPU application source `14f51bf3`. The manager
+queue showed no request for that source or evidence revision `c5ce7c2d`.
