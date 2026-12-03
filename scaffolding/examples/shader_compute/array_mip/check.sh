@@ -45,9 +45,9 @@ for ext in spv wgsl; do
     emit "$ext"
     cmp "$out/check.$ext" "$out/reduce.$ext"
     cmp "$out/check.$ext.manifest" "$out/reduce.$ext.manifest"
-    # Resolve all four spellings before comparing the actual module and ABI.
+    # Resolve the canonical declarations and constructed type before comparing the actual module and ABI.
     sed -i -e '/^import tower;/a import library.float_vectors as floats;' \
-        -e 's/var tr: fv.f32_4;/var tr: floats.f32_4;/' -e 's/var bl: fv.f32_4;/var bl: Texel4;/' \
+        -e 's/var tr: fv.f32_4;/var tr: floats.f32_4;/' \
         -e 's/var br: fv.f32_4;/var br: floats.vec(f32, 4);/' "$copy/reduce.tower"
     emit "$ext"
     cmp "$out/check.$ext" "$out/reduce.$ext"

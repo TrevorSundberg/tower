@@ -1,0 +1,35 @@
+import tower;
+import library.float_vectors;
+import library.graphics.color;
+
+// Both panes sample pixel centers. Fit the same complex-plane view and
+// use equal horizontal and vertical steps, even in a tall or wide pane.
+fn complex_at(x: u32, y: u32, width: u32, height: u32): f32_2 {
+    var w = convert(f32, width);
+    var h = convert(f32, height);
+    var step: f32 = 3.5 / w;
+    if 2.5 / h > step { step = 2.5 / h; }
+    return {x: -0.75 + (convert(f32, x) + 0.5 - w * 0.5) * step,
+            y: (h * 0.5 - convert(f32, y) - 0.5) * step};
+}
+
+// Zero means the orbit stayed within radius two for the whole budget.
+fn escape_at(c: f32_2, limit: u32): u32 {
+    var z: f32_2 = default;
+    for (var i: u32 = 0; i < limit; i++) {
+        var next_x = z.x * z.x - z.y * z.y + c.x;
+        z.y = 2.0 * z.x * z.y + c.y;
+        z.x = next_x;
+        if z.x * z.x + z.y * z.y > 4.0 { return i + 1; }
+    }
+    return 0;
+}
+
+fn mandelbrot_pixel(x: u32, y: u32, width: u32, height: u32): f32_4 {
+    var ink = rgb(0.02, 0.03, 0.08);
+    if x >= width || y >= height { return ink; }
+    var steps = escape_at(complex_at(x, y, width, height), 64);
+    if steps == 0 { return ink; }
+    var t: f32 = convert(f32, steps) / (convert(f32, steps) + 8.0);
+    return rgb(t, t * t, 0.25 + 0.75 * t);
+}

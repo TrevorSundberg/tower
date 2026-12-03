@@ -2,7 +2,7 @@
 
 Import an exported Tower function through a selector such as `select.tower`. For the 2D image profile the positional parameters are global XYZ, local XYZ, workgroup XYZ, and the local invocation index (ten `u32` scalars), followed by `SampledFloat2D*`, `WriteRgba32Float2D*`, and a pointer to the source-declared tile record. The result is `void`. The two binding attributes select the descriptor coordinates. The fixture binds two disjoint, equally sized 2D views at group 0, bindings 0 and 1. The source supports level-zero integer-coordinate loads, and the rgba32float destination supports extent queries and stores. The host retains both views until completion.
 
-The tile record contains one fixed array of `Texel4`. Its size comes from the checked field declaration, up to 16 KiB. The foreign declaration `tower_workgroup_barrier_v1` takes that same nominal tile pointer. Each invocation has its own scalar and texel locals. All invocations in one group share the tile. The shader author owns index bounds and synchronization of conflicting accesses. The selector and device targets use the existing checked Foundation program and resource binding protocol.
+The tile record contains one fixed array of `f32_4`. Its size comes from the checked field declaration, up to 16 KiB. The foreign declaration `tower_workgroup_barrier_v1` takes that same nominal tile pointer. Each invocation has its own scalar and texel locals. All invocations in one group share the tile. The shader author owns index bounds and synchronization of conflicting accesses. The selector and device targets use the existing checked Foundation program and resource binding protocol.
 
 The entry in `neighborhood.tower` dispatches 8×8×1 lanes. Lane i fills texel i, and lanes 0–35 fill i+64. Every lane passes the barrier before checking the destination extent. A negative red component selects a second bounded fetch at x=0 on the same row. The 3×3 selection starts at the center, visits all nine positions row-major and replaces on strictly greater depth (alpha). The result carries the selected texel's original color.
 
@@ -13,7 +13,7 @@ The compiler accepts nested structured conditionals with unconditional barriers 
 To reproduce the accepted component read, replace the first `plane_load_zero` in [neighborhood.tower](neighborhood.tower) with these three lines. Keep the selector, tile declaration and workgroup size unchanged.
 
 ```tower
-var src: Texel4;
+var src: f32_4;
 plane_load_zero(source, sx, sy, &src);
 texel_scale(&src, src.r, &tile.texels[lane]);
 ```
@@ -157,7 +157,7 @@ The 13×11 fixture dispatches four groups. Before the edit, (2,2) keeps its tied
 
 The other 15 dispatches use the reviewed reference bytes in the neighboring `temporal_neighborhood` directory. The fixture reads image samples from the tile centers, tags blue with the source index and obtains every expected winning index from the recorded motion stream. Each adapter checks all 990 indices and both guard layers. This comparison covers the neighborhood selection in the five recorded extents. Draw owns full temporal rendering and its Intel baseline.
 
-The offline controls validate both modules, change the tile extent to 107 while retaining the same workgroup, and pass an invocation-private `Texel4` through the same load and arithmetic protocol. The resized WGSL also runs on the browser device. Both compilers refuse a lane-dependent barrier, an exit that bypasses it and a loop containing a break. After each refusal the preceding module and manifest compare byte-for-byte, and restoring the source reproduces the original pair.
+The offline controls validate both modules, change the tile extent to 107 while retaining the same workgroup, and pass an invocation-private `f32_4` through the same load and arithmetic protocol. The resized WGSL also runs on the browser device. Both compilers refuse a lane-dependent barrier, an exit that bypasses it and a loop containing a break. After each refusal the preceding module and manifest compare byte-for-byte, and restoring the source reproduces the original pair.
 
 ## Check the ordinary compiler
 

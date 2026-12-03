@@ -1,9 +1,8 @@
 import tower;
 import library.float_vectors;
-import library.graphics.array_image as image;
 import tests.cpu_vector_oracle.inputs;
 
-var p: image.Texel4 = left();
+var p: f32_4 = left();
 expect4(texel(p.x, p.y, p.z, p.w), 1077936128, 3221225472, 0, 2147483648);
 p.x = bits(f32, 1088421888);
 p.g = bits(f32, 1084227584);

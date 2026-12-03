@@ -1,6 +1,5 @@
 import tower;
 import library.float_vectors;
-import library.graphics.array_image as image;
 import tests.cpu_vector_oracle.inputs;
 
 struct Lookalike { r: f32; g: f32; b: f32; a: f32; }

@@ -1,12 +1,11 @@
 import tower;
 import library.float_vectors;
-import library.graphics.array_image as image;
 import tests.cpu_vector_oracle.inputs;
 
 var p: f32_4 = left();
 var q = right();
 expect4(p, 1077936128, 3221225472, 0, 2147483648);
 expect4(q, 1073741824, 1082130432, 3238002688, 1056964608);
-var value: image.Texel4 = p * q;
+var value: f32_4 = p * q;
 expect4(value, 1086324736, 3238002688, 2147483648, 2147483648);
 print(1);

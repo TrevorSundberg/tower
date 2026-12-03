@@ -1,0 +1,22 @@
+import tower;
+import library.testing;
+import library.graphics.color;
+import fractal;
+
+test() {
+    assert(escape_at({x: 0.0, y: 0.0}, 64) == 0);
+    assert(escape_at({x: -1.0, y: 0.0}, 64) == 0);
+    assert(escape_at({x: 3.0, y: 0.0}, 1) == 1);
+    assert(escape_at({x: 2.0, y: 0.0}, 2) == 2);
+    assert(escape_at({x: 2.0, y: 0.0}, 1) == 0);
+    var a = complex_at(3, 2, 7, 5);
+    var b = complex_at(4, 3, 7, 5);
+    assert(a.x == -0.75 && a.y == 0.0);
+    assert(b.x - a.x == a.y - b.y);
+    var bg = mandelbrot_pixel(3, 2, 7, 5);
+    var invalid = mandelbrot_pixel(0, 0, 0, 0);
+    var outer = mandelbrot_pixel(0, 0, 7, 5);
+    assert(bg.b == invalid.b && bg.a == 1.0 && outer.r > bg.r);
+    var tint = comptime(rgba(0.125, 0.25, 0.5, 0.75));
+    assert(tint.r == 0.125 && tint.g == 0.25 && tint.b == 0.5 && tint.a == 0.75);
+}

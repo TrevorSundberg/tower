@@ -204822,6 +204822,17 @@ Matching Jenkins success and hosted publication of the combined guest remain
 unverified. This follow-up adds the recorded run and its receipt. Runtime
 measurements belong to the source revisions above. [Live receipt](https://tower-lang.org/kinmen-build.json)
 
+### Requested frames and game examples
+
+The owner requested one Tower API for browser and native frame requests, timing and input, plus an animated Pong and a split CPU/GPU Mandelbrot. Draw's frame inventory and live-byte comparison at `a1392fac` are owner-reported. Inspection of Tower `83438234` found the recurring callback in `graphics/webgpu_canvas/presentation.mjs` and the SDL imports in `graphics/native_window.tower`. Both motivate the new provider work. The [implementation tasks and acceptance criteria](requested_frames_and_games.md) identify the five assigned work items, remaining native coverage, benchmark controls and release gates. New code is Tower, with direct system interfaces and no additional third-party dependencies.
+
+The owner subsequently removed the image-specific four-lane name from the public API. Image parameters, atlas and halo declarations and CPU fixtures now use the standard `library.float_vectors.f32_4`. A qualified use of the retired name returned “Unknown type” at line 3 column 12 with both the source resources and the installed Linux bootstrap. The executable retains its original source identity. Its installed module list, file sizes and checksums describe the updated resources. Historical evidence and previously issued SDK archives retain their original digests.
+
+All 18 CPU oracle fixtures reproduced their recorded exit status and diagnostic or output in Graph and Fast. Offsets were updated for the shorter imports. The two fixed-vector tests passed. With compiler `8f16abe5` (binary SHA-256 `236507149b61927473c9e33364a960cbd1d1599f603352def524ae904b4aef22`), the ordinary atlas and three halo builds each produced identical SPIR-V, WGSL and both manifests before and after migration. Vulkan 1.1 validation passed with SPIRV-Tools 2023.1. In atlas, single-plane, working-color and two-plane order, the SPIR-V digest prefixes were `b8a0cb6c`, `81f6c8e6`, `662e38eb`, `631c91a0`. The corresponding WGSL prefixes were `dbdf25b1`, `3bad6915`, `c1c9acaf`, `4718fab1`. The comparisons used the same compiler and assembler on both sides. No new GPU run or timing is claimed for identical module bytes.
+
+The Mandelbrot implementation now has a shared coordinate map, escape loop and palette, plus ordinary `rgb` and `rgba` constructors returning `f32_4`. The focused check `bootstrap/linux-x64/towerc --test scaffolding/examples/mandelbrot/fractal_test.tower --foundation scaffolding/foundation.tower --test-details` passed, including a compile-time RGBA constant, interior and exterior points, equal steps on both axes, and a zero-sized panel. The GPU presentation, CPU upload, Pong, and live site checks remain with the assignments above.
+
+
 ## Recording the dependent scene and mip passes from Tower
 
 Host 12, rendering assignment `581119b4-332e-460d-826b-4e48263edd9c`.

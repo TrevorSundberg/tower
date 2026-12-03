@@ -1,7 +1,6 @@
 import tower;
 import library.float_vectors;
 import library.fixed_vectors as fixed;
-import library.graphics.array_image;
 import library.testing;
 
 struct OtherColor { r: f32; g: f32; b: f32; a: f32; }
@@ -25,7 +24,7 @@ test() {
     var v: f32_3 = {x: 0.5, y: -1.0, z: 2.0};
     var next = advance(p, v, 2.0);
     assert(next.x == 2.0 && next.y == 0.0 && next.z == 7.0, "three lanes");
-    var pixel: Texel4 = {r: uv.y, g: uv.x, b: next.z, a: 0.0};
+    var pixel: f32_4 = {r: uv.y, g: uv.x, b: next.z, a: 0.0};
     var doubled = vec_add(uv, uv);
     assert(doubled.x == 0.5 && doubled.y == 1.5, "two lanes");
     var rgba: fixed.f32_4* = &pixel;
@@ -34,15 +33,15 @@ test() {
     assert(color.r == 0.75 && color.g == 0.25 && color.b == 7.0 && color.a == 1.0, "four lanes");
     var half = vec_scale(color, 0.5);
     assert(half.r == 0.375 && half.g == 0.125 && half.b == 3.5 && half.a == 0.5, "scale RGBA");
-    assert(type_value(Texel4) == type_value(fixed.f32_4), "image and shared vector binding");
-    assert(type_value(Texel4) != type_value(OtherColor), "a separate RGBA record has its own type");
+    assert(type_value(f32_4) == type_value(fixed.f32_4), "shared vector binding");
+    assert(type_value(f32_4) != type_value(OtherColor), "a separate RGBA record has its own type");
     assert(sizeof(f32_4) == 4 * sizeof(f32), "RGBA32F storage");
 }
 
 test() {
     var pairs: fixed.f32_2[2];
     var triples: fixed.f32_3[2];
-    var pixels: Texel4[2];
+    var pixels: f32_4[2];
     assert(sizeof(fixed.f32_2) == 2 * sizeof(f32), "pair size");
     assert(sizeof(fixed.f32_3) == 3 * sizeof(f32), "triple size");
     assert(bits(usize, &pairs[1]) - bits(usize, &pairs[0]) == 2 * sizeof(f32), "pair stride");

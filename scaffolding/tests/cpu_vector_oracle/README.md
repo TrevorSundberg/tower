@@ -4,9 +4,8 @@ This fixture is for compiler assignment `c58ce148` and consumers of
 `library.float_vectors` from `3cb178cea43b004cea1d225c2abd28cd6975cb94`.
 The run used the resource tree at `be304521d3eebe4f5bd7462a5a47bf890d23c9d8`
 plus the fixtures here. The imported functions pass vectors by value and
-observe every lane as a binary32 word. The four-lane type crosses the
-`array_image.Texel4` alias in both directions and retains named RGBA
-construction.
+observe every lane as a binary32 word. The current fixtures use the canonical
+`f32_4` directly, with named RGBA construction.
 
 | Expression | Scalar prediction in lane order |
 | --- | --- |

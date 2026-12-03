@@ -1,6 +1,5 @@
 import tower;
 import library.float_vectors;
-import library.graphics.array_image as image;
 import tests.cpu_vector_oracle.inputs;
 
 var q: f32_3 = {x: 1.0, y: 2.0, z: 3.0};

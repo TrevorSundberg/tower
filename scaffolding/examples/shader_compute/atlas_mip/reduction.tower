@@ -1,4 +1,5 @@
 import tower;
+import library.float_vectors;
 import library.graphics.array_image;
 import library.graphics.combined_image;
 
@@ -19,14 +20,14 @@ fn channel(a: f32, b: f32, c: f32, d: f32, wa: f32, wb: f32, wc: f32, wd: f32, t
     return (a + b + c + d) * 0.25;
 }
 
-fn filter(a: Texel4*, b: Texel4*, c: Texel4*, d: Texel4*, wa: f32, wb: f32, wc: f32, wd: f32, total: f32, result: Texel4*): void {
+fn filter(a: f32_4*, b: f32_4*, c: f32_4*, d: f32_4*, wa: f32, wb: f32, wc: f32, wd: f32, total: f32, result: f32_4*): void {
     result.r = channel(a.r, b.r, c.r, d.r, wa, wb, wc, wd, total);
     result.g = channel(a.g, b.g, c.g, d.g, wa, wb, wc, wd, total);
     result.b = channel(a.b, b.b, c.b, d.b, wa, wb, wc, wd, total);
     result.a = channel(a.a, b.a, c.a, d.a, wa, wb, wc, wd, total);
 }
 
-fn reduce_taps(d0: Texel4*, d1: Texel4*, d2: Texel4*, d3: Texel4*, i0: Texel4*, i1: Texel4*, i2: Texel4*, i3: Texel4*, direct: Texel4*, ambient: Texel4*): void {
+fn reduce_taps(d0: f32_4*, d1: f32_4*, d2: f32_4*, d3: f32_4*, i0: f32_4*, i1: f32_4*, i2: f32_4*, i3: f32_4*, direct: f32_4*, ambient: f32_4*): void {
     var weight = d0.a + d1.a + d2.a + d3.a;
     filter(d0, d1, d2, d3, d0.a, d1.a, d2.a, d3.a, weight, direct);
     direct.a = weight * 0.25;

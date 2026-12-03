@@ -28,8 +28,8 @@ for target in spv wgsl; do
     }
     # Keep dispatch width fixed while changing the allocation. Exercise a
     # private texel passed through the same operations as the shared elements.
-    sed -e 's/Texel4\[TileCount\]/Texel4[TileCount + 7]/' \
-        -e 's/plane_load_zero(source, sx, sy, \&tile.texels\[lane\]);/var fetched: Texel4; plane_load_zero(source, sx, sy, \&fetched); texel_scale(\&fetched, 1.0, \&tile.texels[lane]);/' \
+    sed -e 's/f32_4\[TileCount\]/f32_4[TileCount + 7]/' \
+        -e 's/plane_load_zero(source, sx, sy, \&tile.texels\[lane\]);/var fetched: f32_4; plane_load_zero(source, sx, sy, \&fetched); texel_scale(\&fetched, 1.0, \&tile.texels[lane]);/' \
         "$here/neighborhood.tower" > "$scratch/neighborhood.tower"
     compile
     if [[ $target == spv ]]; then

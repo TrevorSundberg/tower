@@ -25,6 +25,7 @@ library/graph_components.tower
 library/graph_components_interface.tower
 library/graph_components_types.tower
 library/graphics/array_image.tower
+library/graphics/color.tower
 library/graphics/plane_image.tower
 library/graphics/d3d12/descriptors.tower
 library/graphics/d3d12/gpu_commands.tower

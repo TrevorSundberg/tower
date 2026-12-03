@@ -1310,7 +1310,7 @@ fn array_texel_local(out: ComputeEmission*, value: void*): usize {
     out.error = "expected a local four-channel texel address"; return 0;
 }
 
-// A checked tile subscript addresses workgroup storage. A Texel4 local
+// A checked tile subscript addresses workgroup storage. An f32_4 local
 // instead receives a Function variable. Both may be passed to texel operations.
 fn plane_texel_address(out: ComputeEmission*, element: FoundationNode*): usize {
     var index: WordAddress;

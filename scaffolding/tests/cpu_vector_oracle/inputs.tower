@@ -1,6 +1,5 @@
 import tower;
 import library.float_vectors;
-import library.graphics.array_image as image;
 import library.testing;
 
 fn expect2(value: f32_2, x: u32, y: u32): void {
@@ -21,12 +20,12 @@ fn expect4(value: f32_4, r: u32, g: u32, b: u32, a: u32): void {
     assert(bits(u32, value.a) == a, "f32_4.a word");
 }
 
-fn texel(x: f32, y: f32, z: f32, w: f32): image.Texel4 {
-    var value: image.Texel4 = {r: x, g: y, b: z, a: w};
+fn texel(x: f32, y: f32, z: f32, w: f32): f32_4 {
+    var value: f32_4 = {r: x, g: y, b: z, a: w};
     return value;
 }
 
-fn left(): image.Texel4 {
+fn left(): f32_4 {
     return texel(bits(f32, 1077936128), bits(f32, 3221225472), bits(f32, 0), bits(f32, 2147483648));
 }
 

@@ -1,4 +1,5 @@
 import tower;
+import library.float_vectors;
 import library.graphics.array_image;
 import library.graphics.plane_image;
 import library.graphics.storage_image;
@@ -7,7 +8,7 @@ var GroupEdge: u32 = 8;
 var HaloEdge: u32 = GroupEdge + 2;
 var GroupLanes: u32 = GroupEdge * GroupEdge;
 var TileCount: u32 = HaloEdge * HaloEdge;
-struct Halo { texels: Texel4[TileCount]; }
+struct Halo { texels: f32_4[TileCount]; }
 extern fn tower_workgroup_barrier_v1(tile: Halo*): void;
 
 [image_binding(0, 0)]

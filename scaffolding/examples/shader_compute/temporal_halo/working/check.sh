@@ -30,7 +30,7 @@ done
 
 # Isolate checks for the original scale expressions on the stock stage.
 for expr in 'src.r * 0.25' 'src.r + src.g' 'src.r / 2.0'; do
-    sed "s@plane_load_zero(source, sx, sy, \&tile.texels\[lane\]);@var src: Texel4; plane_load_zero(source, sx, sy, \&src); src.r = src.g; texel_scale(\&src, $expr, \&tile.texels[lane]);@" \
+    sed "s@plane_load_zero(source, sx, sy, \&tile.texels\[lane\]);@var src: f32_4; plane_load_zero(source, sx, sy, \&src); src.r = src.g; texel_scale(\&src, $expr, \&tile.texels[lane]);@" \
         "$halo/neighborhood.tower" > "$src/neighborhood.tower"
     bash "$halo/build.sh" "$out/scale" "$src/select.tower"
     (cd "$out/scale" && "${NAGA:-naga}" neighborhood.wgsl)

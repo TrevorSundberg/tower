@@ -1,4 +1,5 @@
 import tower;
+import library.float_vectors;
 import library.graphics.array_image;
 import library.graphics.plane_image;
 import library.graphics.storage_image;
@@ -8,7 +9,7 @@ import working_color as working;
 
 var GroupEdge: u32 = 8;
 var HaloEdge = GroupEdge + 2;
-struct Halo { texels: Texel4[HaloEdge * HaloEdge]; }
+struct Halo { texels: f32_4[HaloEdge * HaloEdge]; }
 extern fn tower_workgroup_barrier_v1(tile: Halo*): void;
 
 [image_binding(0, 0)]
@@ -19,7 +20,7 @@ export fn neighborhood(x: u32, y: u32, z: u32, lx: u32, ly: u32, lz: u32,
     var height = plane_extent(destination, 1);
     var slot = color.row(ly) + lx;
     var pixel = address.source_pixel(gx * GroupEdge + 1, gy * GroupEdge + 1, slot, width, height);
-    var src: Texel4;
+    var src: f32_4;
     plane_load_zero(source, pixel % width, pixel / width, &src);
     working.encode(&src);
     tile.texels[lane] = src;

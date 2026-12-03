@@ -1,0 +1,11 @@
+import tower;
+import library.float_vectors;
+
+// Components are linear RGBA. Conversion to a texture format belongs at the store.
+fn rgba(red: f32, green: f32, blue: f32, alpha: f32): f32_4 {
+    return {r: red, g: green, b: blue, a: alpha};
+}
+
+fn rgb(red: f32, green: f32, blue: f32): f32_4 {
+    return rgba(red, green, blue, 1.0);
+}

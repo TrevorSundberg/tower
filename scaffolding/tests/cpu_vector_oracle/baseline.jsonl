@@ -1,18 +1,18 @@
-{"name":"add","status":"error","error":"Binary operators require scalar or pointer operands","errorOffset":307,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
+{"name":"add","status":"error","error":"Binary operators require scalar or pointer operands","errorOffset":254,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
 {"name":"add2","status":"error","error":"Binary operators require scalar or pointer operands","errorOffset":124,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
-{"name":"aliases","status":"error","error":"Unknown field 'x' in 'lanes4(f32)'","errorOffset":174,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
+{"name":"aliases","status":"error","error":"Unknown field 'x' in 'lanes4(f32)'","errorOffset":121,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
 {"name":"control","status":"done","error":"","errorOffset":0,"steps":4535,"outputTruncated":false,"output":"1\n"}
-{"name":"divide","status":"error","error":"Binary operators require scalar or pointer operands","errorOffset":307,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
-{"name":"duplicate_destination","status":"error","error":"Unknown field 'xx' in 'lanes2(f32)'","errorOffset":164,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
-{"name":"lookalike","status":"error","error":"Binary operators require scalar or pointer operands","errorOffset":250,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
-{"name":"multiply","status":"error","error":"Binary operators require scalar or pointer operands","errorOffset":307,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
-{"name":"negate","status":"error","error":"This operation requires integer operands","errorOffset":157,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
-{"name":"out_of_range_destination","status":"error","error":"Unknown field 'xz' in 'lanes2(f32)'","errorOffset":164,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
-{"name":"overlap","status":"error","error":"Unknown field 'xy' in 'lanes4(f32)'","errorOffset":160,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
-{"name":"read","status":"error","error":"Unknown field 'yx' in 'lanes4(f32)'","errorOffset":188,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
+{"name":"divide","status":"error","error":"Binary operators require scalar or pointer operands","errorOffset":254,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
+{"name":"duplicate_destination","status":"error","error":"Unknown field 'xx' in 'lanes2(f32)'","errorOffset":118,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
+{"name":"lookalike","status":"error","error":"Binary operators require scalar or pointer operands","errorOffset":204,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
+{"name":"multiply","status":"error","error":"Binary operators require scalar or pointer operands","errorOffset":254,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
+{"name":"negate","status":"error","error":"This operation requires integer operands","errorOffset":104,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
+{"name":"out_of_range_destination","status":"error","error":"Unknown field 'xz' in 'lanes2(f32)'","errorOffset":118,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
+{"name":"overlap","status":"error","error":"Unknown field 'xy' in 'lanes4(f32)'","errorOffset":107,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
+{"name":"read","status":"error","error":"Unknown field 'yx' in 'lanes4(f32)'","errorOffset":135,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
 {"name":"scale3","status":"error","error":"Binary operators require scalar or pointer operands","errorOffset":126,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
-{"name":"scale_left","status":"error","error":"Expected lanes4(f32), got f32; use an explicit conversion","errorOffset":176,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
-{"name":"scale_right","status":"error","error":"Binary operators require scalar or pointer operands","errorOffset":176,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
-{"name":"subtract","status":"error","error":"Binary operators require scalar or pointer operands","errorOffset":307,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
-{"name":"write_effects","status":"error","error":"Unknown field 'rg' in 'lanes4(f32)'","errorOffset":180,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
-{"name":"wrong_width","status":"error","error":"Binary operators require scalar or pointer operands","errorOffset":185,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
+{"name":"scale_left","status":"error","error":"Expected lanes4(f32), got f32; use an explicit conversion","errorOffset":123,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
+{"name":"scale_right","status":"error","error":"Binary operators require scalar or pointer operands","errorOffset":123,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
+{"name":"subtract","status":"error","error":"Binary operators require scalar or pointer operands","errorOffset":254,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
+{"name":"write_effects","status":"error","error":"Unknown field 'rg' in 'lanes4(f32)'","errorOffset":127,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}
+{"name":"wrong_width","status":"error","error":"Binary operators require scalar or pointer operands","errorOffset":139,"steps":0,"outputTruncated":false,"output":"","errorFile":"input.tower"}

@@ -3,7 +3,7 @@
 The [stage](neighborhood.tower) takes raw scene RGB and effective depth in the alpha channel of a single sampled image. Its output is Y, signed Co, signed Cg and the original effective depth. It uses the parent example's two nonoverlapping views with equal, nonzero extent, 8×8×1 dispatch, 100-texel workgroup allocation, and completion/readback contract. A stage can also assign an explicitly prepared depth to `src.a`.
 
 ```tower
-var src: Texel4;
+var src: f32_4;
 plane_load_zero(source, pixel % width, pixel / width, &src);
 working.encode(&src);
 tile.texels[lane] = src;

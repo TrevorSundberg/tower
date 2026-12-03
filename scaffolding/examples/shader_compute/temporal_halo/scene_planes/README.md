@@ -12,9 +12,9 @@ Import the exported stage and return its function value from the [selector](sele
 Each call to `plane_load_zero` resolves the checked parameter used as its first argument. The stage fetches color and raw depth at the same integer coordinates and mip level zero. Its color calculation retains the [single-input stage's](../working/neighborhood.tower) operation order.
 
 ```tower
-var src: Texel4;
+var src: f32_4;
 plane_load_zero(source, pixel % width, pixel / width, &src);
-var sample_depth: Texel4;
+var sample_depth: f32_4;
 plane_load_zero(depth, pixel % width, pixel / width, &sample_depth);
 src.a = sample_depth.r;
 ```
