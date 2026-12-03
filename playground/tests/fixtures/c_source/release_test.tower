@@ -11,7 +11,10 @@ fn warm_emitter(): void {
     var handle = c_open("comments.tower");
     defer c_release(handle);
     c_guest_output(handle, "42\n");
-    free(c_foundation(handle));
+    var canonical = c_foundation(handle);
+    defer free(canonical);
+    // Reparsed Foundation imports foundation_syntax and warms its parser state.
+    c_roundtrip(canonical);
     free(c_emit(handle, true));
 }
 

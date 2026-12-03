@@ -29,7 +29,11 @@ function inspect(source, kind = '') {
   try { const result = runToEnd(tower, handle); return { ...result, formatted: tower.format(handle), snapshot: tower.inspect(handle) }; }
   finally { tower.destroy(handle); }
 }
-function restore() { tower.configureModules({builtins:{foundation_syntax:foundationSyntax}}); tower.configureBedrock(bedrock); tower.configure(foundation); }
+function restore() {
+  tower.configureModules({builtins});
+  tower.configureBedrock(bedrock);
+  tower.configure(foundation);
+}
 
 const input = name => fixtureSource(caseRoot + 'inputs/' + name + '.tower');
 const entries = ['', 'foundation', 'bedrock'];
@@ -215,8 +219,12 @@ test('bedrock keyword edits affect following declarations, foundation and source
     tower.configureBedrock(edited);
     assert.equal(inspect(edited, 'bedrock').end.status, 'done');
     assert.throws(() => tower.configure(foundation), /Unexpected 'token'/);
-    const adapted = foundationSyntax.replace(/^parse /gm, 'rule ').replace(/^((?:\[[^\]]+\]\s*)*)token /gm, '$1lex ').replace(/^((?:\[[^\]]+\]\s*)*)skip /gm, '$1ignore ');
-    tower.configureModules({builtins:{foundation_syntax:adapted}});
+    const adaptDeclarations = source => source.replace(/^parse /gm, 'rule ')
+      .replace(/^((?:\[[^\]]+\]\s*)*)token /gm, '$1lex ').replace(/^((?:\[[^\]]+\]\s*)*)skip /gm, '$1ignore ');
+    tower.configureModules({builtins:{
+      foundation_syntax:adaptDeclarations(foundationSyntax),
+      types:adaptDeclarations(builtins.types),
+    }});
     tower.configure(foundation);
     const result = inspect("import foundation;\nrule Statement |= 'show' $value:CoreOperand ';' => replace { print($value); };show 42;");
     assert.equal(result.end.status, 'done', result.end.error);
