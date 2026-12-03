@@ -210782,6 +210782,18 @@ The manager also replayed the Mandelbrot CPU kernel and pane layout tests
 with the same serial bootstrap invocation as the Pong tests. One kernel
 and two layout tests passed.
 
+Jenkins #364, #365 and #366 all stopped at `__table_base` on
+`interpreter-wasm32-unknown-unknown`. The #368 console reproduces the
+#367 packaging total and excess exactly. For comparison, the manager
+downloaded the 25 objects listed in the live #327
+[`index.json`](https://tower-lang.org/compiler/first-edit/index.json).
+Its SHA-256 was `743820362a500be8676d2264c2190411cd24136d478cabbe56e7d70b27096d07`.
+All 25 sizes and hashes agreed with the index, and every object hash
+agreed with the hosted deployment manifest. Together they occupied
+4,069,634 bytes, 148,541 fewer than #367 and #368. Neither failing
+build archived the individual objects. The compiler manager received
+the comparison in `c25fbd38-b7ff-4ba0-89ac-dbd13030ae9f`.
+
 ### Standalone fixed-point Jenkins check and native execution profiles
 
 Jenkins' Linux language check now runs the native part of the standalone
