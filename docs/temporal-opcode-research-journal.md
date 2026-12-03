@@ -200573,6 +200573,88 @@ assigns each descriptor number from its array index plus one. Both give binding
 Rendering assignment `9906022f-b92d-4fee-968a-d6b373163945` will edit only
 the asset binding from 3 to 6, compare the emitted and bound descriptor numbers,
 and check the original 3,884-byte CPU result on both targets.
+### DXC archive acquisition in a fresh two-job Windows tooling package
+
+The distributed compiler manager assigned host 2 experiment
+`1068ae06-5ee0-444d-b0f7-9606f4eecbc3`. The source freeze
+`c5ce7c2db143a5f88abd98a42dcd1c51ba1fbb63` contains the published whole-case
+scheduler at `97225c626d2cbdc50c20558c50fb189ff11fbda0` and the later COFF
+timestamp work. The incoming evidence archive and its five required members
+matched their recorded hashes. Its B2/B3 graphics finishes were 27.033/26.752 s
+on host 4. Those intervals include the graphics fixture compiles. The experiment
+compares ordinary acquisition with a privately extracted, SHA-256-verified
+archive from a persistent Linux cache. Adoption depends on a full-package
+gain in both run orders with the two-slot scheduler and matching outputs.
+
+Host 2 used Debian 12, PRoot 5.5.0, an Intel Core Ultra 9 285K pinned to
+CPUs 4 and 5, a 1,152,000 µs cgroup quota per 100,000 µs period and
+`TOWER_BUILD_JOBS=2`. The two host timing locks were held for every run.
+One-second pre-run system idle samples were 95–96%. LLVM/Clang 19.1.7
+and GCC/G++ 12.2.0 ran in both arms. The checked-in bootstrap built
+`towerc`, `runtime_bind` and `tower-driver-tests` once for this freeze.
+The initial unscored package exposed a missing GNU assembler. Installing
+the matching Debian binutils completed the private toolchain. Its failure
+log is in the packet. All scored runs used the same warm host tools and OS
+caches, checkout, package path, two-job scheduler and absent output directory.
+
+The command was `bash playground/scripts/package-windows-tooling.sh
+/tmp/dxc1068/stage`. GNU time ran inside PRoot. Peak RSS is the largest
+individual process in KiB. Times are seconds. C1 and C2 mark the first real
+case and first two simultaneously live cases relative to package launch.
+Graphics ends at the recipe's completion status. Hash, extraction and words
+are timed around the real checksum, tar extraction and complete
+`prepare_words.sh` shader/guest preparation. Each reuse copied the archive
+into its fresh stage in about 0.002 s.
+
+| Acquisition | Wall | User | Sys | Peak KiB | GET | Hash | Extract | Words | Graphics | C1 | C2 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First cache fill | 51.33 | 66.93 | 15.67 | 240740 | .331 | .033 | .153 | 7.045 | 19.966 | .176 | 19.978 |
+| Stock A1 | 57.40 | 67.30 | 15.79 | 240912 | .318 | .049 | .154 | 7.126 | 20.324 | .160 | 20.335 |
+| Reuse B1 | 51.47 | 67.20 | 15.30 | 240748 | — | .029 | .156 | 7.033 | 19.874 | .156 | 19.880 |
+| Reuse B2 | 51.82 | 66.50 | 15.59 | 240680 | — | .030 | .149 | 7.246 | 19.568 | .160 | 19.575 |
+| Stock A2 | 53.85 | 67.48 | 15.65 | 240544 | .626 | .045 | .211 | 7.327 | 20.688 | .160 | 20.699 |
+| Reuse B3 | 54.31 | 65.51 | 15.27 | 240912 | — | .032 | .151 | 6.825 | 18.876 | .170 | 18.895 |
+| Stock A3 | 63.03 | 67.84 | 15.74 | 240776 | .311 | .034 | .150 | 7.161 | 19.829 | .163 | 19.848 |
+| Stock A4 | 61.91 | 68.13 | 15.76 | 240540 | .575 | .062 | .210 | 7.095 | 20.490 | .169 | 20.499 |
+| Reuse B4 | 56.90 | 66.30 | 15.36 | 240872 | — | .042 | .153 | 7.377 | 20.067 | .129 | 20.075 |
+
+Reuse advanced second-case admission by 0.424–1.124 s across the four
+pairs. A C case was live throughout every GET. Five or six cases had
+already finished when graphics released its slot. Indirect preparation
+took 4.46–4.96 s and direct preparation 1.70–1.90 s. Stock and reuse
+wall means were 59.05 and 53.63 s. The observed paired wall differences
+were 5.93, 2.03, 8.72 and 5.01 s. Much of that spread occurred after
+graphics finished. For example, the A3 and B3 functions cases occupied
+14.32 and 6.05 s wall with 2.62 and 2.53 s CPU. The data support removing
+one 12,648,060-byte network transfer. They do not establish a repeatable
+5.42 s network-induced package speedup. Six additional real downloads
+of the pinned bytes took 0.309–0.688 s. Other networks can differ.
+
+The producer now looks up the compressed archive by its existing SHA-256
+in the Linux XDG cache. Each package verifies its own private copy before
+extraction and runs the existing shader validators. A directory lock
+serializes lookup and publication. On a miss the original URL and retry
+policy supply the private archive. A same-directory rename publishes its
+verified copy. A previously verified complete handoff still bypasses this
+producer. An equal-length mutation and a truncation each failed verification
+before extraction. A refused connection returned curl exit 7. A forced
+SIGKILL left 4,096 bytes under a temporary name and no published archive.
+Eight concurrent callers then downloaded once, matched the pin and used
+distinct extracted files. An abrupt kill can leave an unused temporary file.
+These controls exercise shell and filesystem boundaries. The change adds
+no native compiler/runtime code for sanitizer instrumentation.
+
+All nine successful packages returned 448 host comparisons and the supplied
+56 ordered MSVC rows and 16 indirect fixtures. Their 448 host executable
+hashes, 54 packaged objects, all 202 manifest rows and outer archive
+matched across arms. Archive SHA-256 was
+`e3f4a3238e0da4144fa5ff9e6bc2db678a7be059120fd3387bb983847daf207a`.
+The older B2 packet's expectation and indirect table hashes matched. The
+stock source freeze already differed in 75 of 203 archive member hashes
+and 40 of 448 guest executable hashes from that older packet. Both
+inventories and every difference are recorded in the assignment evidence.
+Native Windows execution belongs to the separate receiver.
+
 ### Merged bound-color and perspective checks on the RTX 3070
 
 The distributed compiler manager assigned host 4 `851de90d-b765-4276-9228-4d0ebf4ef635`. The supplied archive matched SHA-256 `dc148458d7dabfc7ed7ba093b83b535baa9640b4e351465b71c2104600502174`, all three required members and all 325 internal checksums. Its Git bundle supplies `9752786dc3d4ecd6bba88ca65d1e62ce4aa8156d` on `1e7e074573ea00f3e8b79225ed1130c5775849a7`. On that parent the ordinary publisher rejected 25 objects totalling 4,206,318 bytes against the 4,194,304-byte limit. Host 10 separately ran the rebased source against the historical site, passing 31 cases after the retired-reply change. The paired measurements, independent frame references and deliberate wrong-stage failure above belong to host 10.

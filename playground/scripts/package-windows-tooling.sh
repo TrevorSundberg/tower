@@ -45,8 +45,26 @@ prepare_graphics() (
 
     sdk=$stage/word-shader-sdk
     mkdir "$sdk"
-    curl -fLsS --retry 3 https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.8.2505.1/linux_dxc_2025_07_14.x86_64.tar.gz -o "$sdk/dxc.tar.gz"
-    (cd "$sdk" && echo 'f2213da1fc99dc8778c8823078e16ba97c7f80f86a1d4520ab1adf4b462bc48c  dxc.tar.gz' | sha256sum --check)
+    (
+        pin=f2213da1fc99dc8778c8823078e16ba97c7f80f86a1d4520ab1adf4b462bc48c
+        cache=${XDG_CACHE_HOME:-$HOME/.cache}/tower/dxc
+        mkdir -p "$cache"
+        exec 8<"$cache"
+        flock -x 8
+        archive=$cache/$pin.tar.gz
+        if [[ -f $archive ]]; then
+            cp -- "$archive" "$sdk/dxc.tar.gz"
+        else
+            curl -fLsS --retry 3 https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.8.2505.1/linux_dxc_2025_07_14.x86_64.tar.gz -o "$sdk/dxc.tar.gz"
+        fi
+        (cd "$sdk" && echo "$pin  dxc.tar.gz" | sha256sum --check)
+        if [[ ! -f $archive ]]; then
+            pending=$(mktemp "$cache/.download.XXXXXXXX")
+            trap 'rm -f -- "$pending"' EXIT
+            cp -- "$sdk/dxc.tar.gz" "$pending"
+            mv -T -- "$pending" "$archive"
+        fi
+    )
     tar -xf "$sdk/dxc.tar.gz" -C "$sdk"
     chmod +x "$sdk/bin/dxv"
     for tool in spirv-as spirv-val spirv-cross; do ln -s "$(command -v "$tool")" "$sdk/bin/$tool"; done
