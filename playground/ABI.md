@@ -458,7 +458,35 @@ A write can change its buffer address, byte count, and stream between stdout
 and stderr. Changes to control topology, guest store addresses or the buffer
 arguments supplied to a read currently fail the candidate and preserve the
 last accepted history.
-The Playground worker's existing version-1 path still selects checkpoints.
+The production execution worker selects this request when an ordinary
+`backend: "interpreter"` message supplies `wholeProgramTemporal: true` and
+`graphTemporalVersion: 2`. Use the same `streamKey`, increasing `id` and
+`displayedStreamId` protocol described above. Answer `ready` with
+`{command:"execute",id}`. The completed reply includes `opcodeReceipt`,
+`result`, `trace` and `stream`. The receipt carries `version: 2`, the
+initial request ID in `revision`, the candidate ID in `input`, guest
+dispatch and reuse counts, and separate recorder counters. The version
+is part of the retained session identity. A missing opcode export or an
+unsupported request fails explicitly. The unversioned worker request and
+the current editor switch still select version 1.
+
+After displaying a result, a worker client can acknowledge it and read one
+page with `{command:"inspectGraphOpcodes",id,sourceRevision,displayedStreamId,
+table,first,count}`. Here `id` correlates the reply, `sourceRevision` is
+`opcodeReceipt.revision`, and `displayedStreamId` is the displayed input ID.
+Use `"rows"`, `"edges"` or `"dispatches"` for `table`. The page limits
+below apply. The reply is `{id,opcodePage:{version,sourceRevision,
+displayedStreamId,table,first,items}}`. Row source ranges are relative to
+their named module. Reading the prior accepted revision leaves any newer
+undisplayed candidate pending. A busy worker, stale revision or invalid
+range returns an error. Inspecting history is optional.
+
+When the opcode service rejects a candidate after an earlier revision was
+acknowledged, the worker sends `error` and
+`graphInputRejected:{version:2,sourceRevision,acceptedRevision}`. Keep
+that displayed result and its worker. Use the same `displayedStreamId`
+and a new request ID for the next edit. A rejected candidate has no output
+or source marks. A first-run failure has no accepted-revision receipt.
 
 Version 2 exposes accepted `occurrences` and `operandEdges`. Page
 `tw_exec_graph_opcode_rows(handle, first, count)` (up to 128) and

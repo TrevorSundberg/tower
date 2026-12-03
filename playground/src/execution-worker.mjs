@@ -32,12 +32,17 @@ async function receive(event) {
     finally { self.close(); }
     return;
   }
-  const changedCompiler = useCompiler(compiler);
   const temporal = event.data.scriptProgram;
   const whole = event.data.wholeProgramTemporal === true;
+  const graphVersion = event.data.graphTemporalVersion ?? 1;
+  if (whole && backend === 'interpreter' && graphVersion !== 1 && graphVersion !== 2) {
+    postMessage({id,backend,error:'Unsupported Graph temporal version'});
+    return;
+  }
+  const changedCompiler = useCompiler(compiler);
   const streamKey = event.data.wholeProgramTemporal === false ? undefined : event.data.streamKey;
   const graphKey = whole && backend === 'interpreter' && streamKey !== undefined
-    ? JSON.stringify([streamKey, entry, library, pointerBytes, files?.[0]?.text ?? source, drive, builtins, foundation, bedrock]) : null;
+    ? JSON.stringify([streamKey, graphVersion, entry, library, pointerBytes, files?.[0]?.text ?? source, drive, builtins, foundation, bedrock]) : null;
   const keepGraphInput = graphInput?.key === graphKey && graphInput.session.matches(event.data.displayedStreamId);
   if (graphInput && (changedCompiler || (command !== 'warm' && !keepGraphInput))) {
     graphInput.tower.destroyExecution(graphInput.handle);
@@ -273,7 +278,7 @@ async function receive(event) {
       }
       if (!await permitExecution(event, formatted?.graphics)) return;
       if (whole && backend === 'interpreter') {
-        graphInput ??= {tower,handle,key:graphKey,formatted,session:tower.openGraphInput(handle,id)};
+        graphInput ??= {tower,handle,key:graphKey,formatted,session:tower.openGraphInput(handle,id,{opcodes:graphVersion === 2})};
         const session = graphInput.session;
         try {
           const start = performance.now();
@@ -408,7 +413,7 @@ async function receive(event) {
     try { await closeCompute(); await finishGraphics(); }
     catch (cleanup) { send({error:error.message + '\n' + cleanup.message,timings}); return; }
     if (error.errorFile) send({result:{status:'error',error:error.message,errorFile:error.errorFile,errorOffset:error.errorOffset,output:''},timings});
-    else send({error:error.message,timings});
+    else send({error:error.message,graphInputRejected:error.graphInputRejected,timings});
   } finally {
     if (temporal) programRecording?.discard();
     if (recording) { streamHistory.close(); streamHistory = undefined; }
@@ -434,6 +439,13 @@ async function drain() {
 }
 self.onmessage = event => {
   const {command,id} = event.data;
+  if (command === 'inspectGraphOpcodes') {
+    try {
+      if (!graphInput || desired || draining) throw new Error('Graph opcode history unavailable or busy');
+      postMessage({id,opcodePage:graphInput.session.inspect(event.data)});
+    } catch (error) { postMessage({id,error:error.message}); }
+    return;
+  }
   if (command === 'closeCompute') postMessage({closingCompute:true});
   if (command === 'retireGraphics') {
     retiring = true;

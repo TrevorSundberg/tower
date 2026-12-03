@@ -206399,6 +206399,59 @@ of 209.0/225.0 µs at `ed157968` and 213.8/200.0 µs with the length label.
 The maximum sampled renderer peak RSS was 160,320 and 162,652 KiB in a
 shared process. These measurements cover the tooltip and DOM update.
 The compiler, guest runtime and opcode selector have their own checks.
+### Browser execution worker requests and inspects checked Graph opcodes
+
+Assignment `b9380abd-1ea7-4daa-b721-963c8d1852ef` from the Tower distributed
+compiler manager. The reactor entry at `bd65c3f3e` and the host selection
+at `45b8145d2` were callable from a Wasm host. The production execution
+worker at `24b5c1ae7` still opened the checkpoint handle. Its real Chromium
+baseline dispatched 434 interpreter tasks per changed bulk expression and
+66 for parity. The worker now accepts `graphTemporalVersion:2` in the
+whole-program request. It returns the Tower preview, source trace and display
+receipt. A version change starts a separate history. Display acknowledgment
+can accompany the next input or an explicit page request. The latter copies
+the bounded rows, edges or guest dispatch IDs from the accepted Tower owner.
+The unversioned editor protocol remains at v1 during this producer milestone.
+General branch creation and retirement are prerequisites for its cutover.
+
+Host 4 used Chromium 159.0.8154.6, the minified production worker and
+serial Wasm reactor SHA-256
+`a8368cd17eed5ce82a6bd6433f9cde1224af92f590287908436a045d13bdb644`
+from `4b16b1e60`. The two guest pointer widths ran in this same Graph
+backend. Both produced expression outputs 15, 30, 15, 25, 15, 15 and parity
+outputs 1, 1, 1, matching ordinary Graph runs. Expression edits dispatched
+65 guest occurrences and reused 1,176. The left edit dispatched four
+direct body operations in the first parse_group (253, 321, 403, 410),
+four in evaluate_left and three in evaluate_product (1755, 1766, 1770).
+Both right-hand bodies had zero. The right edit dispatched four in the
+second parse_group (1154, 1222, 1304, 1311), four in evaluate_right and three
+in evaluate_product (1759, 1766, 1770). Both left-hand bodies had zero.
+The parity edit dispatched 19 and reused 136. Its direct parity operations
+were 86, 92 and 98. The formatter reused all five direct operations.
+Identical input dispatched zero guest occurrences and produced empty source
+rows and stdout edges. The recorder still checked 11 rows on the identical
+expression. Its retained index capacity was 226,528 bytes.
+
+The producer regression runs with
+`cd playground && npx playwright test --project=desktop --workers=1 graph_opcode_worker.spec.mjs`
+against a build exposing the opcode reactor. It checks row/edge pages,
+wrong version, page bounds, stale inspection, an undisplayed right edit,
+changed-control rejection and an oversized input. The rejected edits kept
+revision 2 and its dispatch IDs. Returning to its input produced the same
+three output bytes with zero guest dispatches at each width. The independent
+Windows consumer qualification belongs to its own assignment.
+
+Two passes of ordinary, checkpoint and opcode requests ran one at a time on
+CPU 8 of an i7-11700KF. Each pass included launching Chromium, four fresh
+workers and 18 input images. Ordinary wall time was 2.41–2.43 s, process
+user/system time 0.43–0.44/0.17–0.18 s and peak RSS 159,656–162,428 KiB.
+Checkpoint measured 2.70 s, 0.74–0.76/0.20–0.21 s and 278,820–281,400 KiB.
+Opcode measured 2.38 s, 0.56/0.17–0.18 s and 200,188–200,344 KiB.
+These are harness process measurements, including browser startup.
+Occurrence inspection ran separately. Each guest had one execution lane.
+The first local launch lacked libnspr4. Using the existing host Chromium
+libraries under /tmp/tower1e supplied the dependencies. This worker change
+uses the previously checked reactor and changes no native binary.
 
 ### Bulk-read and convergence controls for opcode repair
 
