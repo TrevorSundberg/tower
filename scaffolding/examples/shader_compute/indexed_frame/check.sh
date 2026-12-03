@@ -6,6 +6,7 @@ example=$(cd "$(dirname "$0")" && pwd)
 src=$(cd "$example/../../.." && pwd)
 out=$(realpath -m "${1:?usage: check.sh NEW_OUTPUT_DIRECTORY}")
 mkdir "$out"
+mkdir "$out/installed"
 cp "$example"/*.tower "$out"
 tc=$(realpath -e "${TC:?set TC to the development compiler}")
 res=$(dirname "$tc")/share/tower
@@ -27,6 +28,12 @@ stage() {
 }
 "${cc[@]}" -O2 -ffunction-sections -fdata-sections -c "$res/runtime-host-linux-x64.ll" -o "$out/runtime.o"
 "${OBJCOPY:-objcopy}" --localize-symbol main "$out/runtime.o"
+build=(make -C "$out" -f "$example/Makefile" example="$out/" sources="$src" TOWERC="$tc")
+installed() {
+    local dest=$1 result=$2
+    shift 2
+    (cd "$out/installed" && node "$example/webgpu.mjs" app.wasm "$dest/input.bin" "$dest/expected.bin" "$result" "$@")
+}
 run() {
     local variant=$1 oracle=$2
     local dest="$out/$variant"
@@ -56,7 +63,11 @@ run() {
     "$dest/cases" "$oracle" >"$dest/expected.bin"
     "$dest/cases" guest >"$dest/cpu.bin"
     cmp "$dest/cpu.bin" "$dest/expected.bin"
-    "$tc" "$out/selected.tower" --jobs 1 "${web[@]}" "${provider[@]}" -o "$dest/app.wasm"
+    "${build[@]}"
+    "${build[@]}" -q
+    grep -Fq "$out/words.tower" "$out/app.wasm.d"
+    cp "$out/app.wasm" "$out/app.wasm.d" "$dest/"
+    cp "$out/app.wasm" "$out/installed/"
     "$tc" "$out/vulkan.tower" --jobs 1 "${native[@]}" --library --foundation "$src/foundation.tower" \
         --providers "$src/library/graphics/providers/catalog.tower" -o "$dest/vulkan.o"
     "${OBJCOPY:-objcopy}" --dump-section ".tower.spirv=$dest/selected.spv" "$dest/vulkan.o" /dev/null
@@ -66,12 +77,21 @@ run() {
     "$dest/vulkan" "$dest/input.bin" "$dest/vulkan.bin" | tee "$dest/vulkan.log"
     grep -F 'discrete GPU (hardware)' "$dest/vulkan.log" || grep -F 'integrated GPU (hardware)' "$dest/vulkan.log"
     cmp "$dest/expected.bin" "$dest/vulkan.bin"
-    node "$example/webgpu.mjs" "$dest/app.wasm" "$dest/module.wgsl" "$dest/input.bin" "$dest/expected.bin" "$dest/webgpu.bin" | tee "$dest/webgpu.log"
+    installed "$dest" "$dest/webgpu.bin" | tee "$dest/webgpu.log"
+    cmp "$dest/webgpu.bin.wgsl" "$dest/module.wgsl"
 }
 run ordinary expected
+installed "$out/ordinary" "$out/ordinary/cancelled.bin" --cancel | tee "$out/ordinary/cancelled.log"
+cmp "$out/ordinary/input.bin" "$out/ordinary/cancelled.bin"
 sed -i 's/+ lane].b/+ lane].a/' "$out/words.tower"
 run edited edited
 if cmp -s "$out/ordinary/expected.bin" "$out/edited/expected.bin"; then echo 'edit did not change expected words' >&2; exit 1; fi
+sed -i 's/group: 1, binding: 3/group: 1, binding: 2/' "$out/words.tower"
+if "${build[@]}" >"$out/rejected-app.log" 2>&1; then echo 'accepted overlapping application bindings' >&2; exit 1; fi
+grep -F 'overlapping compute resource bindings' "$out/rejected-app.log"
+for file in app.wasm app.wasm.d; do cmp "$out/$file" "$out/edited/$file"; done
+cp "$out/app.wasm" "$out/installed/"
+installed "$out/edited" "$out/edited/after-refusal.bin" | tee "$out/edited/after-refusal.log"
 cp "$example/words.tower" "$out/words.tower"
 run restored expected
 for file in module.wgsl module.wgsl.manifest module.spv module.spv.manifest app.wasm expected.bin vulkan.bin webgpu.bin; do
@@ -89,7 +109,7 @@ reject() {
 }
 sed -i '/var sample/i\    var component = \&assets[lane].b;\n    *component = 1.0;' "$out/words.tower"
 reject store 'cannot store to read-only float4 storage'
-sed 's/Storage){group: 1, binding: 3/Storage){group: 1, binding: 2/' "$example/words.tower" >"$out/words.tower"
+sed 's/group: 1, binding: 3/group: 1, binding: 2/' "$example/words.tower" >"$out/words.tower"
 reject binding 'overlapping compute resource bindings'
 cp "$example/words.tower" "$out/words.tower"
 (cd "$out" && sha256sum -c "$example/receipt.sha256")

@@ -1,0 +1,41 @@
+import tower;
+import selected;
+import words;
+import packet;
+import library.graphics.gpu;
+import selected_provider as provider;
+
+export fn create_pipeline(device: provider.BrowserDevice*): GpuComputePipeline* {
+    var size: usize = 0;
+    var data = module_address(&size);
+    var shader = provider.browser_device_module(device, {data: data, size: size});
+    if shader == null { return null; }
+    return provider.webgpu_device_compute_pipeline(device, null, shader, "main");
+}
+
+fn bind_pair(device: provider.BrowserDevice*, pass: GpuComputePass*, pipeline: GpuComputePipeline*,
+    index: u32, first: provider.BrowserGroupEntry, second: provider.BrowserGroupEntry): void {
+    var entries: provider.BrowserGroupEntry[2] = {first, second};
+    var layout = provider.webgpu_compute_layout(pipeline, index);
+    var group = provider.webgpu_device_group_entries(device, layout, &entries[0], sizeof(decltype(entries)) / sizeof(provider.BrowserGroupEntry));
+    provider.webgpu_compute_group(pass, index, group);
+}
+
+export fn record_component(device: provider.BrowserDevice*, pass: GpuComputePass*, pipeline: GpuComputePipeline*,
+    frame: GpuBuffer*, frame_offset: u64, frame_size: u64, control: GpuBuffer*, control_offset: u64, control_size: u64,
+    commands: GpuBuffer*, command_offset: u64, command_size: u64, assets: GpuBuffer*, asset_offset: u64, asset_size: u64): void {
+    var parameters = frame_layout();
+    var words = word_layout();
+    var asset = asset_layout();
+    if parameters.uniform_group != words.first_group || asset.group != words.second_group {
+        provider.browser_frame_error("Indexed frame requires the frame/control and command/asset group pairs");
+    }
+    provider.gpu_set_compute_pipeline(pass, pipeline);
+    bind_pair(device, pass, pipeline, words.first_group,
+        {binding: parameters.uniform_binding, buffer: frame, offset: frame_offset, size: frame_size, ..default},
+        {binding: words.first_binding, buffer: control, offset: control_offset, size: control_size, ..default});
+    bind_pair(device, pass, pipeline, words.second_group,
+        {binding: words.second_binding, buffer: commands, offset: command_offset, size: command_size, ..default},
+        {binding: asset.binding, buffer: assets, offset: asset_offset, size: asset_size, ..default});
+    provider.gpu_dispatch(pass, 1, 1, Effects);
+}

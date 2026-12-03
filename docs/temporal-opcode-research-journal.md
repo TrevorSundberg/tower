@@ -200123,3 +200123,25 @@ Changing only the installed f32 mask from 15 to 14 produced
 at one and four jobs. The immutable predecessor also read the default source
 declarations and executed the unchanged consumer. Retained-session and
 broader validation follow this initial CLI check.
+
+### Indexed frame recording on a caller-owned WebGPU compute pass
+
+Rendering assignment `c7a72496-f1c6-423c-9e33-3af75f8b67ec`, host 2.
+The original [indexed-frame fixture](../scaffolding/examples/shader_compute/indexed_frame/README.md)
+at Tower `1dfde64d2ecdcfd2ef50270f9dc1335e1954083d` shipped at
+`9c285b639c975200a461ae201d9b0d3ed8d6b5e1`. At checkout
+`7b373bf58c630e687f7cd2f7a44fe30bdcf41c50` its Wasm supplied the WGSL,
+while the Dawn runner still constructed both groups and recorded dispatch.
+Verified all member hashes of the published SDK (`9459772a…a37ba`) and
+qualification archive (`bd797b59…45be`), then reproduced the archived stock
+3,884-byte packet on the assigned physical RTX 5060 Ti.
+
+The WebIDL application now selects the same module, shares its layout
+functions with the shader attributes and binds the caller's byte ranges.
+The existing provider already implements every device operation. The
+borrowed session needed a scoped receiver for the caller's active compute
+pass. Only pipeline selection, group installation and dispatch resolve its
+handle. Scope exit revokes that handle and the temporary group and layout
+handles. The caller owns the buffers, encoder and queue disposition.
+The first unit build diagnosed an unavailable assertion function. The final
+entry uses the existing provider diagnostic for incompatible group pairs.

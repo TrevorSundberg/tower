@@ -5,10 +5,19 @@ import library.graphics.indexed_compute;
 
 struct Frame { number: u32; reserved: u32[31]; }
 
-[init(ComputeParameters){push_bytes: 128, uniform_group: 0, uniform_binding: 30,
-    storage_group: 0, storage_binding: 1, storage_offset: 0}]
-[init(WordStoragePair){first_group: 0, first_binding: 1, second_group: 1, second_binding: 2}]
-[init(ReadOnlyFloat4Storage){group: 1, binding: 3}]
+fn frame_layout(): ComputeParameters {
+    return {push_bytes: convert(u32, sizeof(Frame)), uniform_group: 0, uniform_binding: 30,
+        storage_group: 0, storage_binding: 1, storage_offset: 0};
+}
+fn word_layout(): WordStoragePair {
+    var control = frame_layout();
+    return {first_group: control.storage_group, first_binding: control.storage_binding, second_group: 1, second_binding: 2};
+}
+fn asset_layout(): ReadOnlyFloat4Storage { return {group: 1, binding: 3}; }
+
+[frame_layout()]
+[word_layout()]
+[asset_layout()]
 export fn write_component(frame: Frame*, control: u32*, commands: u32*, assets: lanes.f32_4*, at: IndexedInvocation*): void {
     var effect = at.workgroup_z;
     var lane = at.local_index;

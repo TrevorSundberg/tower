@@ -54,6 +54,33 @@ export DAWN_MODULE="$out/dawn/node_modules/webgpu/index.js"
 bash "$d/check.sh" "$out/replay"
 ```
 
+For the WebGPU application alone, build from the same checkout with the
+installed development compiler. The output directory can contain just the
+Wasm executable and its build depfile. The following run uses the stock
+packet files from the replay above.
+
+```bash
+mkdir "$out/app"
+make -C "$out/app" -f "$d/Makefile" TOWERC="$TC"
+node "$d/webgpu.mjs" "$out/app/app.wasm" "$out/replay/ordinary/input.bin" \
+    "$out/replay/ordinary/expected.bin" "$out/app/readback.bin"
+```
+
+`browser.tower` imports the selected provider. Its `create_pipeline(device)`
+creates a shader module from the embedded WGSL and returns the compute pipeline.
+The receiver borrows each buffer with `session.borrow(buffer)`. Within
+`session.recordComputePass(pass, callback)`, call
+`record_component(device, passHandle, pipeline, ...slices)`. Supply four
+handle, byte-offset and byte-size triples in frame, control, command, asset
+order. Wasm offsets and sizes take JS BigInts. The application uses the same
+checked group and binding values as the shader, gets both pipeline layouts,
+installs the two groups and dispatches (1,1,3). The receiver opens and ends
+the pass, copies the four ranges into staging, submits the encoder once,
+waits for the queue and maps the result. Keep the session and buffers alive
+through completion. The pass and group lookup handles expire when the
+synchronous callback returns or throws. To cancel, discard the encoder.
+The replay checks all input bytes with a fresh copy-only submission.
+
 Set `VK_DRIVER_FILES` to the intended ICD. For private SDKs, set
 `TOWER_SYSROOT`, `TOWER_LLVM_ROOT`, `CC`, `OBJCOPY`, `VULKAN_LOADER`,
 `ATOMIC_LIBRARY`, `VK_LAYER_PATH` and the loader search path as needed.

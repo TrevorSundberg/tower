@@ -1,43 +1,60 @@
-// Dawn transport. CPU inputs and expected bytes come from cases.tower.
+// Dawn receiver for the installed Wasm application. Only the caller owns the
+// encoder, the pass disposition, the backing buffers and the readback.
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {readFile, writeFile} from 'node:fs/promises';
+import {openBorrowedGraphics} from '../../../../playground/src/graphics-imports.mjs';
 const {create, globals} = await import(process.env.DAWN_MODULE ?? 'webgpu');
 
-const [wasm, wgsl, inputFile, expectedFile, resultFile] = process.argv.slice(2);
-const input = await readFile(inputFile);
-const {instance} = await WebAssembly.instantiate(await readFile(wasm));
-const {memory, module_address} = instance.exports;
-const scratch = memory.grow(1) * 65536;
-const start = module_address(scratch);
-const size = new DataView(memory.buffer).getUint32(scratch, true);
-const source = new Uint8Array(memory.buffer, start, size);
-assert.deepEqual(Buffer.from(source), await readFile(wgsl));
-
+const args = process.argv.slice(2);
+const cancel = args.at(-1) === '--cancel';
+if (cancel) args.pop();
+const wasm = args.shift();
+// Older check scripts pass the standalone shader for a post-run comparison.
+const reference = args.length === 4 ? args.shift() : undefined;
+assert.equal(args.length, 3, 'expected app.wasm [reference.wgsl] input.bin expected.bin result.bin [--cancel]');
+const [inputFile, expectedFile, resultFile] = args;
+const [binary, input] = await Promise.all([readFile(wasm), readFile(inputFile)]);
+const compiled = await WebAssembly.compile(binary);
 Object.assign(globalThis, globals);
 const gpu = create(['backend=vulkan']);
 const adapter = await gpu.requestAdapter();
-assert(adapter && !adapter.info.isFallbackAdapter, 'physical adapter required');
+assert(adapter, 'WebGPU adapter required');
+assert.equal(adapter.info.isFallbackAdapter, false, 'physical adapter required');
 const {vendor, architecture, device: deviceId, description} = adapter.info;
 const device = await adapter.requestDevice();
+const session = await openBorrowedGraphics(device);
 try {
   device.pushErrorScope('validation');
-  const module = device.createShaderModule({code: new TextDecoder('utf-8', {fatal: true}).decode(source)});
+  let app, source, module;
+  const env = {};
+  const memory = () => new Uint8Array(app.memory.buffer);
+  for (const {module, name} of WebAssembly.Module.imports(compiled)) {
+    const fn = session.imports[name];
+    assert(module === 'env' && fn, 'Unresolved guest import ' + module + '.' + name);
+    env[name] = fn.wasm ?? ((...args) => fn({memory}, ...args));
+  }
+  app = (await WebAssembly.instantiate(compiled, {env})).exports;
+  const deviceHandle = env.browser_device();
+  const createShaderModule = device.createShaderModule;
+  device.createShaderModule = function(descriptor) {
+    source = Buffer.from(descriptor.code);
+    module = createShaderModule.call(this, descriptor);
+    return module;
+  };
+  let pipeline;
+  try { pipeline = app.create_pipeline(deviceHandle); }
+  finally { delete device.createShaderModule; }
+  assert(pipeline && module && source.length && binary.includes(source), 'expected embedded WGSL');
   assert.deepEqual((await module.getCompilationInfo()).messages, []);
-  const stage = GPUShaderStage.COMPUTE;
-  const entries = [
-    [[30, 'uniform'], [1, 'storage']],
-    [[2, 'storage'], [3, 'read-only-storage']],
-  ];
-  const layouts = entries.map(group => device.createBindGroupLayout({entries:
-    group.map(([binding, type]) => ({binding, visibility: stage, buffer: {type}}))}));
-  const pipeline = await device.createComputePipelineAsync({layout: device.createPipelineLayout({bindGroupLayouts: layouts}),
-    compute: {module, entryPoint: 'main'}});
+
   const frame = 128, control = 12, command = 906 * 4, before = 8, after = 16, assets = 6 * 16;
   const logical = [frame, control, command, assets];
   const bytes = [frame, control, before + command + after, assets];
   assert.equal(input.length, bytes.reduce((a, b) => a + b));
-  const base = device.limits.minStorageBufferOffsetAlignment;
+  const base = Math.max(before, device.limits.minStorageBufferOffsetAlignment);
   const offsets = [0, 0, base - before, 0];
+  const bindings = [0, 0, base, 0];
   let cursor = 0;
   const buffers = bytes.map((length, i) => {
     const buffer = device.createBuffer({size: offsets[i] + length, usage: GPUBufferUsage.COPY_SRC |
@@ -46,18 +63,39 @@ try {
     cursor += length;
     return buffer;
   });
-  const groups = entries.map((group, g) => device.createBindGroup({layout: layouts[g], entries:
-    group.map(([binding], j) => {
-      const i = g * 2 + j;
-      return {binding, resource: {buffer: buffers[i], offset: i === 2 ? base : 0, size: logical[i]}};
-    })}));
+  const slices = buffers.flatMap((buffer, i) =>
+    [session.borrow(buffer), BigInt(bindings[i]), BigInt(logical[i])]);
   const dst = device.createBuffer({size: input.length, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST});
-  const commands = device.createCommandEncoder();
+  let commands = device.createCommandEncoder();
   const pass = commands.beginComputePass();
-  pass.setPipeline(pipeline);
-  groups.forEach((group, i) => pass.setBindGroup(i, group));
-  pass.dispatchWorkgroups(1, 1, 3);
-  pass.end();
+  const groups = [];
+  const createBindGroup = device.createBindGroup;
+  device.createBindGroup = function(descriptor) {
+    groups.push(descriptor.entries.map(({binding, resource}) =>
+      [binding, buffers.indexOf(resource.buffer), resource.offset, resource.size]));
+    return createBindGroup.call(this, descriptor);
+  };
+  let passHandle;
+  try {
+    const cancelled = new Error('caller cancelled the recorded pass');
+    const record = () => session.recordComputePass(pass, id => {
+      passHandle = id;
+      assert.throws(() => env.webgpu_compute_end(id), /expired/);
+      app.record_component(deviceHandle, id, pipeline, ...slices);
+      if (cancel) throw cancelled;
+    });
+    if (cancel) assert.throws(record, error => error === cancelled);
+    else record();
+  } finally {
+    delete device.createBindGroup;
+    pass.end();
+  }
+  assert.deepEqual(groups, [[[30, 0, 0, frame], [1, 1, 0, control]],
+    [[2, 2, base, command], [3, 3, 0, assets]]]);
+  assert.throws(() => env.webgpu_compute_dispatch(passHandle, 1, 1, 3), /expired/);
+  // Drop the recorded commands. A fresh copy-only encoder inspects all four
+  // original buffers without ever submitting the cancelled dispatch.
+  if (cancel) commands = device.createCommandEncoder();
   cursor = 0;
   bytes.forEach((length, i) => {
     commands.copyBufferToBuffer(buffers[i], offsets[i], dst, cursor, length);
@@ -70,9 +108,14 @@ try {
   const actual = Buffer.from(new Uint8Array(dst.getMappedRange()));
   dst.unmap();
   await writeFile(resultFile, actual);
-  assert.deepEqual(actual, await readFile(expectedFile));
-  console.log(JSON.stringify({vendor, architecture, deviceId, description, backend: 'vulkan',
-    fallback: adapter.info.isFallbackAdapter, completed: true, checkedBytes: actual.length}));
+  assert.deepEqual(actual, cancel ? input : await readFile(expectedFile));
+  if (reference) assert.deepEqual(source, await readFile(reference));
+  await writeFile(resultFile + '.wgsl', source);
+  console.log(JSON.stringify({vendor, architecture, deviceId, description, backend:'vulkan',
+    fallback:adapter.info.isFallbackAdapter, groups, shaderBytes:source.length,
+    shaderSha256:createHash('sha256').update(source).digest('hex'), cancelled:cancel,
+    completed:true, checkedBytes:actual.length}));
 } finally {
-  device.destroy();
+  try { await session.finish(false); }
+  finally { device.destroy(); }
 }

@@ -88,7 +88,7 @@ function deviceState(device) {
 async function graphicsSession(device, compiledShaders, ownsDevice) {
   const state = deviceState(device);
   const borrowed = new Map();
-  let closed = false, recording;
+  let closed = false, recording, callerCompute;
   const shaders = new Map(), requests = new Map(), pipelines = new Map(), pending = new Set();
   let selectedCompute;
   let objects = new Map();
@@ -102,6 +102,7 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
   function handle(object, owner = objects) {
     const id = allocateHandle();
     owner.set(id, object);
+    if (callerCompute && owner === objects) callerCompute.handles.push(id);
     return id;
   }
   const deviceId = handle(device);
@@ -169,15 +170,18 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
   const bind = raw((device, layout, binding, buffer, offset, size) => handle(get(device).createBindGroup({
     layout:get(layout), entries:[{binding, resource:{buffer:get(buffer), offset:integer(offset), size:integer(size)}}]})));
   const layout = raw((id,index) => handle((pipelines.get(Number(id)) ?? get(id)).getBindGroupLayout(index)));
-  const group = raw((pass, index, group) => get(pass).setBindGroup(index, get(group)));
+  function computePass(id) {
+    return callerCompute?.id === Number(id) ? callerCompute.pass : get(id);
+  }
+  const group = raw((pass, index, group) => computePass(pass).setBindGroup(index, get(group)));
   const pipeline = raw((pass,id) => {
     const resident = pipelines.get(Number(id));
-    get(pass).setPipeline(resident ?? get(id));
+    computePass(pass).setPipeline(resident ?? get(id));
     if (resident) (current.pipelines ??= new Set()).add(resident);
   });
   const end = raw(pass => get(pass).end());
   function requireProviderFrame() {
-    if (recording) throw Error('Caller recording owns this command batch');
+    if (recording || callerCompute) throw Error('Caller recording owns this command batch');
   }
   function beginPass(encoder,view,load,store,rgb) {
     return encoder.beginRenderPass({colorAttachments:[{view,loadOp:translate(['clear','load'],load),
@@ -416,7 +420,7 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
     webgpu_render_index_buffer:raw((pass,id,format,offset,size) => renderPass(pass).setIndexBuffer(
       commandBuffer(id),translate(['uint16','uint32'],format),integer(offset),integer(size))),
     webgpu_render_draw_indexed_indirect:raw((pass,id,offset) => renderPass(pass).drawIndexedIndirect(commandBuffer(id),integer(offset))),
-    webgpu_compute_dispatch:raw((pass,x,y,z) => get(pass).dispatchWorkgroups(x,y,z)),
+    webgpu_compute_dispatch:raw((pass,x,y,z) => computePass(pass).dispatchWorkgroups(x,y,z)),
     webgpu_render_draw:raw((pass,n,instances,first,base) => { renderPass(pass).draw(n,instances,first,base); current.count = n >>> 0; }),
     webgpu_render_draw_indirect:raw((pass,buffer,offset) => renderPass(pass).drawIndirect(get(buffer),integer(offset))),
     webgpu_compute_end:end,
@@ -514,9 +518,25 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
   const session = {imports, finish};
   if (ownsDevice) session.readSubmission = readSubmission;
   else {
+    // Only setPipeline, setBindGroup and dispatch can resolve this pass.
+    // The caller retains the encoder and the exclusive right to end the pass.
+    session.recordComputePass = (pass, callback) => {
+      requireOpen();
+      if (callerCompute || recording || framePointer || current.submitted || current.reads.size || canvas)
+        throw Error('WebGPU command batch is already in use');
+      if (!(pass instanceof GPUComputePassEncoder)) throw TypeError('Expected a caller GPUComputePassEncoder');
+      callerCompute = {id:allocateHandle(),pass,handles:[]};
+      try { return callback(callerCompute.id); }
+      finally {
+        // The native commands retain the recorded groups. Drop the lookup
+        // handles created by this callback, even when the caller cancels it.
+        for (const id of callerCompute.handles) objects.delete(id);
+        callerCompute = undefined;
+      }
+    };
     session.openRecording = (encoder,view) => {
       requireOpen();
-      if (recording || framePointer || current.submitted || current.reads.size || canvas)
+      if (recording || callerCompute || framePointer || current.submitted || current.reads.size || canvas)
         throw Error('WebGPU command batch is already in use');
       if (!(encoder instanceof GPUCommandEncoder && view instanceof GPUTextureView))
         throw TypeError('Expected a caller GPUCommandEncoder and GPUTextureView');

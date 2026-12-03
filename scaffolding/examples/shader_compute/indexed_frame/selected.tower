@@ -5,8 +5,13 @@ import library.graphics.word_grid;
 
 extern fn component_bytes(size: usize*): u8*;
 
+fn selected_control(): IndexedWordStorage {
+    var layout = kernel.word_layout();
+    return {group: layout.first_group, binding: layout.first_binding};
+}
+
 [compute_workgroup(2, 1, 1)]
-[indexed_word_artifact(init(IndexedWordStorage){group: 0, binding: 1}, component_bytes)]
+[indexed_word_artifact(selected_control(), component_bytes)]
 fn selected_component(): decltype(kernel.write_component) { return kernel.write_component; }
 
 export fn module_address(size: usize*): u8* { return component_bytes(size); }
