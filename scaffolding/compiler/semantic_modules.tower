@@ -20,10 +20,14 @@ import test_file_rule;
 struct SemanticModuleLink {
     module: void*;
     base: usize;
-    selection: u8*; // Decoded identifier owned by the import tree attached to this scope.
     cyclic: bool;
-    script: bool;
     test_role: ModuleTestRole;
+}
+
+struct SemanticImportLink {
+    module: void*;
+    selection: u8*; // Decoded identifier owned by the attached import tree.
+    script: bool;
 }
 
 extern fn frontend_module_name(module: void*): u8*;
@@ -72,7 +76,7 @@ export fn sem_modules_begin(program: SemanticProgram*, base: usize): SemanticMod
         sem_module_error(program, error, base); return null;
     }
     var owner = sem_kind_result(registry, sizeof(SemanticModuleLink), alignof(SemanticModuleLink), &error);
-    var imports = owner == null ? null : sem_kind_result(registry, sizeof(SemanticModuleLink), alignof(SemanticModuleLink), &error);
+    var imports = owner == null ? null : sem_kind_result(registry, sizeof(SemanticImportLink), alignof(SemanticImportLink), &error);
     var scopes = imports == null ? null : sem_create_result(registry, &error);
     if scopes == null { sem_module_error(program, error, base); return null; }
     var modules = bits(SemanticModules*, entity_component_data(entity_component_add_result(program.root, registry, &error)));
@@ -109,6 +113,14 @@ fn sem_module_link(program: SemanticProgram*, node: void*, kind: void*, scope: v
     var link = bits(SemanticModuleLink*, entity_component_data(entity_component_add_result(node, kind, &error)));
     if link == null { return sem_module_error(program, error, sem_module_offset(node, base)); }
     *link = { module: scope, ..default };
+    return true;
+}
+
+fn sem_attach_import(program: SemanticProgram*, node: void*, value: SemanticImportLink, base: usize): bool {
+    var error: WorkBudgetError;
+    var component = entity_component_add_result(node, program.modules.import_kind, &error);
+    if component == null { return sem_module_error(program, error, sem_module_offset(node, base)); }
+    *bits(SemanticImportLink*, entity_component_data(component)) = value;
     return true;
 }
 
@@ -161,13 +173,13 @@ export fn sem_module_record(program: SemanticProgram*, module: void*, base: usiz
         var tree = sem_parent(declaration) ?? declaration;
         // All metadata must exist before moving the ordered/named source tree.
         // A denial keeps the previous containment and the fatal program receipt.
-        if !sem_module_link(program, tree, registry.import_kind, target, base)
-            || !sem_module_link(program, declaration, registry.import_kind, target, base)
+        var edge: SemanticImportLink = {
+            module: target, selection: frontend_module_selection(module, i), script: sem_member(declaration, "mode") != null
+        };
+        if !sem_attach_import(program, tree, edge, base)
+            || (tree != declaration && !sem_attach_import(program, declaration, edge, base))
             || !sem_module_link(program, declaration, registry.owner_kind, scope, base) { return false; }
-        var edge = bits(SemanticModuleLink*, entity_component_data(entity_component_get(tree, registry.import_kind)));
-        edge.selection = frontend_module_selection(module, i);
         registry.has_selections ||= edge.selection != null;
-        edge.script = sem_member(declaration, "mode") != null;
         var error = entity_attach_result(tree, scope, alias);
         if error != WorkBudgetError.None { return sem_module_error(program, error, sem_module_offset(declaration, base)); }
     }
@@ -255,13 +267,8 @@ fn sem_local(c: SemanticContext*, name: u8*): void* {
     return null;
 }
 
-fn sem_import_target(c: SemanticContext*, edge: void*): void* {
-    var component = entity_component_get(edge, c.program.modules.import_kind);
-    var link = bits(SemanticModuleLink*, entity_component_data(component));
-    if link != null {
-        return link.module;
-    }
-    return null;
+fn sem_import_link(c: SemanticContext*, edge: void*): SemanticImportLink* {
+    return bits(SemanticImportLink*, entity_component_data(entity_component_get(edge, c.program.modules.import_kind)));
 }
 
 fn sem_import_alias(owner: void*, index: usize): u8* {
@@ -276,7 +283,7 @@ fn sem_import_alias(owner: void*, index: usize): u8* {
 fn sem_open_target(c: SemanticContext*, owner: void*, index: usize, name: u8*): void* {
     if sem_import_alias(owner, index)[0] != 0 { return null; }
     var edge = sem_child(owner, index);
-    var link = bits(SemanticModuleLink*, entity_component_data(entity_component_get(edge, c.program.modules.import_kind)));
+    var link = sem_import_link(c, edge);
     if link == null || (link.selection != null && (name == null || !sem_equal(link.selection, name))) { return null; }
     return link.module;
 }
@@ -452,7 +459,7 @@ fn sem_resolve_binding(c: SemanticContext*, table: SemanticTable*, node: void*, 
     if qualified {
         var edge = sem_namespace_edge(c, name, owner);
         if edge == null { return null; }
-        var link = bits(SemanticModuleLink*, entity_component_data(entity_component_get(edge, c.program.modules.import_kind)));
+        var link = sem_import_link(c, edge);
         if link == null { return null; }
         var binding = sem_owned(table, link.module, sem_identifier(c, field));
         if script_call != null { *script_call = link.script && binding != null && sem_owner(c, binding) == link.module; }
@@ -473,7 +480,7 @@ fn sem_namespace(c: SemanticContext*, node: void*): void* {
 
 fn sem_namespace_from(c: SemanticContext*, node: void*, owner: void*): void* {
     var edge = sem_namespace_edge(c, node, owner);
-    return edge == null ? null : sem_import_target(c, edge);
+    return edge == null ? null : sem_import_link(c, edge)?.module;
 }
 
 fn sem_namespace_edge(c: SemanticContext*, node: void*, owner: void*): void* {
@@ -646,7 +653,7 @@ fn sem_validate_selections(c: SemanticContext*): void {
         var scope = sem_child(registry.scopes, i);
         for (var j: usize = 0; j < sem_child_count(scope); j++) {
             var tree = sem_child(scope, j);
-            var link = bits(SemanticModuleLink*, entity_component_data(entity_component_get(tree, registry.import_kind)));
+            var link = sem_import_link(c, tree);
             if link == null || link.selection == null { continue; }
             if sem_callable_owned(c, link.module, link.selection) == null
                 && sem_owned(c.globals, link.module, link.selection) == null

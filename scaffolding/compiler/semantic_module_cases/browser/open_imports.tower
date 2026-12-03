@@ -10,14 +10,3 @@ test() {
     assert(scope_rejects("twins/missing_member.tower", "Unknown function 'left.missing'", "main.tower", "left.missing()"),
         "Missing qualified member");
 }
-
-test() {
-    scope_reset();
-    scope_file("my_vertex_shader.tower", "selected/my_vertex_shader.tower");
-    assert(both_outputs("selected/consumer.tower", "selected/consumer.expected"), "Repeated selections bind both calls to the producer");
-    assert(foundation_output("selected/consumer.tower", "selected/consumer.expected"), "Selected declaration survives Foundation round trip");
-    assert(scope_rejects("selected/missing.tower", "No declaration in imported module named absent",
-        "main.tower", "absent"), "Unused absent selection is diagnosed at the identifier");
-    assert(scope_rejects("selected/invisible.tower", "Unknown function 'hidden'",
-        "main.tower", "hidden()"), "Producer helpers remain private to this edge");
-}

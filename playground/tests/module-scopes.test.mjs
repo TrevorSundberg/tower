@@ -99,6 +99,10 @@ test('open imports diagnose ambiguity at use, while aliases and local declaratio
   runSelectedTest(checks, scopes + 'browser/open_imports.tower');
 });
 
+test('selected import visibility and missing-name locations survive Foundation emission', () => {
+  runSelectedTest(checks, scopes + 'browser/selected.tower');
+});
+
 test('callable visibility is shared by ordinary functions and templates', () => {
   runSelectedTest(checks, scopes + 'browser/callables.tower');
 });
@@ -197,6 +201,19 @@ test('formatting preserves aliases, comments and escaped identifiers', () => {
     } finally { compiler.destroy(handle); }
   }
   succeeds(source, twins, '1\n');
+});
+
+test('formatting a selection preserves its decoded identifier and exact path', () => {
+  configure(twins);
+  const source = 'import tower; import { `helper` } from "left/tools.tower"; print(helper());';
+  const handle = compiler.create(source);
+  try {
+    const {end} = runToEnd(compiler, handle);
+    assert.equal(end.status, 'done', end.error);
+    const formatted = compiler.format(handle).source;
+    assert.match(formatted, /import \{helper\} from 'left\/tools\.tower';/);
+    succeeds(formatted, twins, '1\n');
+  } finally { compiler.destroy(handle); }
 });
 
 test('editing import grammar cannot silently discard the alias capture', () => {
