@@ -48,6 +48,13 @@ fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, se
     if request.options.numeric_semantics == NumericSemantics.Deterministic {
         return "Deterministic numeric semantics are unsupported for shader emission";
     }
+    if request.options.timings { driver_message(2, "shaderRequest ", sem_name(sem_get(entry)), true); }
+    if request.options.shader_object {
+        if !packaged || selector == null || sem_get(accessor_binding).kind != KFunction || request.shader_accessor != null {
+            return "Shader object requires exactly one typed graphics package accessor";
+        }
+        request.shader_accessor = accessor_binding;
+    }
     var accessor = sem_get(accessor_binding);
     var span = accessor.kind == KDeclare;
     if !span && (!accessor.external || accessor.type.scalar != SU8 || accessor.type.pointers != 1 || accessor.parameters.length != 1) {
@@ -79,6 +86,7 @@ fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, se
     var graphics: PackageGraphicsInterface = default;
     var wgsl: WgslEntry = {name: "main", flip_y: stage == WordShaderStage.Vertex, ..default};
     var parameters: ComputeParameters = default;
+    if options.timings { driver_message(2, "shaderEmit ", sem_name(selected), true); }
     var error = emit_parameter_shader(program, selected, &assembly, stage, browser ? ShaderProfile.WebGPU : ShaderProfile.Vulkan,
         &offset, browser ? &wgsl : null, local, indexed, &graphics, &parameters, null, true, span);
     if error != null {

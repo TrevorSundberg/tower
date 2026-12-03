@@ -59,6 +59,7 @@ struct DriverRequest {
     tests: TestFileSelection;
     provider_inputs: DriverArguments;
     provider_path: ByteBuffer;
+    shader_accessor: void*; // Borrowed from the checked program for shader-object lowering.
 }
 
 fn driver_request_path(out: ByteBuffer*, override: u8*, root: u8*, name: u8*): bool {

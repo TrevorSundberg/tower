@@ -21,6 +21,7 @@ struct DriverOptions {
     workgroup_size: u8*;
     indexed_storage: u8*;
     shader_asset: u8*;
+    shader_object: bool;
     shader_tools: u8*;
     metal_translator: u8*;
     cc: u8*;

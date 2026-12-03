@@ -1,15 +1,15 @@
 import tower;
-import indexed_vertex as vertex;
-import indexed_fragment as fragment;
 import library.target_artifact;
+import vertex_product as v;
+import fragment_product as f;
+import pair_vertex_stage as vs;
+import pair_fragment_stage as fs;
 
-extern fn vertex_bytes(size: usize*): u8*;
-extern fn fragment_bytes(size: usize*): u8*;
-
-fn vertex_product(): TargetArtifact { return target_artifact(TargetArtifactKind.VertexStagePackage, vertex_bytes); }
-fn fragment_product(): TargetArtifact { return target_artifact(TargetArtifactKind.FragmentStagePackage, fragment_bytes); }
-
-[vertex_product()]
-fn selected_vertex(): decltype(vertex.indexed_vertex) { return vertex.indexed_vertex; }
-[fragment_product()]
-fn selected_fragment(): decltype(fragment.indexed_fragment) { return fragment.indexed_fragment; }
+// The original one-shot module also exposes the two linked products and
+// selectors to callers. The stage units bind the actual artifact accessors.
+fn vertex_bytes(size: usize*): u8* { return v.vertex_bytes(size); }
+fn fragment_bytes(size: usize*): u8* { return f.fragment_bytes(size); }
+fn vertex_product(): TargetArtifact { return v.vertex_product(); }
+fn fragment_product(): TargetArtifact { return f.fragment_product(); }
+fn selected_vertex(): decltype(vs.selected_vertex()) { return vs.selected_vertex(); }
+fn selected_fragment(): decltype(fs.selected_fragment()) { return fs.selected_fragment(); }

@@ -424,7 +424,14 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
     if !driver_static_artifacts(state.request, program, state.backend, &requested) { return 1; }
     if options.providers != null && !requested && !driver_provider_loaded(state.request) { return 1; }
     if options.shader_tools != null && !requested { driver_error("--shader-tools requires a shader request", ""); return 1; }
-    var binding: void* = null;
+    var binding = state.request.shader_accessor;
+    if options.shader_object {
+        if binding == null { driver_error("Shader object requires a typed graphics package accessor", ""); return 1; }
+        var outputs: u8*[2] = {options.output, options.depfile};
+        if !driver_shader_outputs(state.request, &outputs[0], options.depfile[0] == 0 ? 1 : 2) {
+            driver_error("Shader object output overlaps a compiler input or depfile: ", options.output); return 1;
+        }
+    }
     if options.object_target != null {
         binding = driver_select_function(state.request, program);
         if binding == null { return 1; }

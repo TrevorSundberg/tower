@@ -1,0 +1,6 @@
+import tower;
+import indexed_vertex as vertex;
+import vertex_product;
+
+[vertex_product()]
+fn selected_vertex(): decltype(vertex.indexed_vertex) { return vertex.indexed_vertex; }

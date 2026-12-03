@@ -174,6 +174,15 @@ closure, catalog, selected provider and shader tools. The module depfile
 tracks source files, including unselected declarations in those files.
 [Native application, build and readback](../scaffolding/examples/shader_compute/native_vulkan/README.md)
 
+For separate compilation on the Linux test lane, `--emit shader-object` takes
+a library source with one typed `VertexStagePackage` or `FragmentStagePackage`
+selector, the target/provider flags, and `-o`. The driver runs the ordinary
+selector and shader checks, then roots object lowering at the bound byte
+accessor. Link that object with `--link`. A consumer can import the shader
+source for CPU calls without a duplicate CPU definition in the stage object.
+The [indexed pair](../scaffolding/tests/webgpu/README.md#indexed-tower-vertex-and-flat-rgb-fragment)
+demonstrates both application ABIs, depfiles and one-shot compilation.
+
 An indexed Vulkan compute selector can return an exported `fn(u32*): void`.
 Import `library.graphics.indexed_word_artifact` and annotate the selector
 with `[indexed_word_artifact(storage(), linked_words_bytes)]`. The first

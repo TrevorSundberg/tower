@@ -1,22 +1,3 @@
 import tower;
 import pair_stages;
-import library.graphics.graphics_shader_input;
-import library.graphics.webgpu.memory_shader;
-import library.graphics.gpu;
-import library.graphics.providers.webgpu_browser as browser;
-
-// The caller owns the encoder, index buffer, indirect record and destination.
-export fn append_pair(scope: browser.BrowserRecording*, indices: GpuBuffer*, record: GpuBuffer*): void {
-    var device = browser.browser_device();
-    var v = linked_graphics_input(vertex_product());
-    var f = linked_graphics_input(fragment_product());
-    var vs = browser_create_checked_module(device, &v);
-    var fs = browser_create_checked_module(device, &f);
-    var pipeline = browser.webgpu_device_render_pipeline(device, null, vs, v.device_entry, fs, f.device_entry,
-        GpuRgba8Unorm, GpuTriangleList, null, 0);
-    var pass = browser.webgpu_recording_render(scope, browser.BrowserLoad.Load, browser.BrowserStore.Store, 0);
-    gpu_set_render_pipeline(pass, pipeline);
-    browser.webgpu_render_index_buffer(pass, indices, browser.BrowserIndexFormat.Uint16, 0, 8);
-    browser.webgpu_render_draw_indexed_indirect(pass, record, 0);
-    gpu_end_render(pass);
-}
+import pair_app;

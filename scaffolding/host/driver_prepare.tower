@@ -56,6 +56,17 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
     if options.providers == null && (options.api != null || options.webidl) {
         driver_error("--api and --webidl require --providers", ""); return 1;
     }
+    if driver_same(options.emit, "shader-object") {
+        if options.providers == null || options.source[0] == 0 || options.output[0] == 0 || options.link_count != 0
+            || options.symbol != null || options.execution_profile != null || options.interpret
+            || options.raw[0] != 0 || options.optimized[0] != 0 || options.linker[0] != 0 || options.sysroot[0] != 0
+            || !driver_same(options.cc, "clang") {
+            driver_error("--emit shader-object requires one typed selector source, --providers and -o", ""); return 1;
+        }
+        options.shader_object = true;
+        options.library = true;
+        options.emit = "object";
+    }
     var package = driver_same(options.emit, "shader");
     var selected_object = options.symbol != null && driver_same(options.emit, "object");
     if options.symbol != null && ((!package && !selected_object) || options.entry != null || options.symbol[0] == 0) {

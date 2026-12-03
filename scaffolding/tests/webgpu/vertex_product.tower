@@ -1,0 +1,5 @@
+import tower;
+import library.target_artifact;
+
+extern fn vertex_bytes(size: usize*): u8*;
+fn vertex_product(): TargetArtifact { return target_artifact(TargetArtifactKind.VertexStagePackage, vertex_bytes); }

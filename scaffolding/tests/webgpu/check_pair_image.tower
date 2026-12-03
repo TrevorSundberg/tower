@@ -1,0 +1,46 @@
+import tower;
+import host.driver_files;
+import examples.shader_package.embed_payload;
+import library.graphics.graphics_shader_input;
+import library.graphics.word_grid;
+import library.graphics.shader_package;
+import library.bytes;
+import library.bytes_types;
+
+extern fn getenv(name: u8*): u8*;
+extern fn puts(text: u8*): i32;
+extern fn exit(status: i32): void;
+
+fn check_image(): bool {
+    var path = getenv("IMAGE");
+    var binary = getenv("ARTIFACT");
+    var manifest = getenv("MANIFEST");
+    var location = getenv("LOCATION");
+    var graphics: PackageGraphicsInterface = {flat_rgb: true, ..default};
+    if path == null || binary == null || manifest == null || location == null
+        || !shader_coordinate(&location, 0, &graphics.location) { return false; }
+    var vertex = getenv("VERTEX") != null;
+    var browser = getenv("WGSL") != null;
+    var stage = vertex ? WordShaderStage.Vertex : WordShaderStage.Fragment;
+    var asset: ShaderAsset = {target: browser ? "wasm32-unknown-unknown" : "x86_64-pc-linux-gnu",
+        format: browser ? ShaderArtifact.BrowserWgsl : ShaderArtifact.VulkanSpirv,
+        module: vertex ? "vertex" : "fragment", entry: vertex ? "indexed_vertex" : "indexed_fragment"};
+    var code: ByteBuffer = default;
+    var receipt: ByteBuffer = default;
+    var image: ByteBuffer = default;
+    defer bytes_dispose(&code);
+    defer bytes_dispose(&receipt);
+    defer bytes_dispose(&image);
+    if !driver_read_file(binary, &code) || !driver_read_file(manifest, &receipt) || !driver_read_file(path, &image)
+        || !package_receipt_matches(&receipt, &code, &asset, stage, null, graphics) { return false; }
+    var header: u8[GraphicsHeaderBytes];
+    graphics_package_header(&header[0], stage, graphics, browser);
+    var prefix = sizeof(decltype(header));
+    if code.length == 0 || code.length > image.length || prefix > image.length - code.length { return false; }
+    var count: usize = 0;
+    for (var i: usize = 0; i <= image.length - code.length - prefix; i++) {
+        if memcmp(image.data + i, &header[0], prefix) == 0 && memcmp(image.data + i + prefix, code.data, code.length) == 0 { count++; }
+    }
+    return count == 1;
+}
+if !check_image() { puts("Expected one complete indexed stage package matching ARTIFACT, MANIFEST and LOCATION in IMAGE"); exit(1); }

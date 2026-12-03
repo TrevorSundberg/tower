@@ -1,0 +1,5 @@
+import tower;
+import library.target_artifact;
+
+extern fn fragment_bytes(size: usize*): u8*;
+fn fragment_product(): TargetArtifact { return target_artifact(TargetArtifactKind.FragmentStagePackage, fragment_bytes); }

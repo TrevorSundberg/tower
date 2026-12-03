@@ -1,0 +1,6 @@
+import tower;
+import indexed_fragment as fragment;
+import fragment_product;
+
+[fragment_product()]
+fn selected_fragment(): decltype(fragment.indexed_fragment) { return fragment.indexed_fragment; }
