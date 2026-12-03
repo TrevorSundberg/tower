@@ -205464,3 +205464,12 @@ two reads after changing the first read. The corrected fixture removes only
 the final short read. Local logs and the preserved pending Windows browser
 spec are in `build/graph-temporal-evidence`. Browser binding, reactor export
 packaging and matched Windows browser acceptance are separate assignments.
+
+The checked publisher verified the first Graph revision
+`2f44fdb7bd70710f84e917ce4adb01e367abfe32` on main. A clean native build
+passed the Graph regression, both temporal oracle modes, forward references
+and the ordinary execution core. The broader local CTest run passed all five
+selected tests, including the full execution suite. LLVM's symbol reader
+verified all nine ABI definitions in the compiled wasm32 object. The normal
+Jenkins native lane now enables and runs `tower-graph-temporal` alongside its
+existing formatting checks.
