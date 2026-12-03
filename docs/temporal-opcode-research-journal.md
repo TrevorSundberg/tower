@@ -197533,6 +197533,85 @@ This paired replay supplies the GPU result for graphics investigation
 `31ab2a5e-c981-481f-8ffa-68bcec44012b`. Reuse it for both assignments.
 Jenkins item 1146 tracks the complete build of the fix.
 
+#### Host 11 replay with the host 10 reactor bytes
+
+For distributed compiler assignment `4a2db809-b011-4af9-baa5-36ea0beb7fe1`,
+host 11 verified the parent archive and all 12 manifest members. The serial
+desktop trace contained the actual responses for the threaded frontend,
+compressed LLVM reactor, compiler project, stock example catalog and editor.
+Decompressing the LLVM response reproduced `d2af758b75e6e973381a5954c2450842179f534bc97cb663b37f7c609e868d86`.
+The threaded frontend matched `54da3bd1952d8406c63d45032a6590ee6d37155948f118a460b8f7f87d2ffa89`.
+The isolated loopback server supplied every URL in the original desktop
+network trace. All 127 recovered or rebuilt files matched the host 10 site
+manifest. The original `d6a47e0d` test created both ZIPs through the editor
+and project archive library.
+
+Desktop and Pixel 7 each passed the ordinary reopen, then reproduced the
+45-second busy timeout with one Playwright worker and no package producer.
+Both passed after rebuilding the page with just `graphics.mjs` from
+`971c23c2`. The checkout, test, worker bundles, reactor bytes and project
+inputs were identical across these two runs. The page bundle and its source
+map were the only site differences.
+
+| Frozen test on host 11 | Desktop final Execute to busy check | Pixel 7 final Execute to busy check | Two-profile wall | User / system CPU | Peak process RSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original | 45.093 s, timed out | 45.088 s, timed out | 201.95 s | 71.63 / 11.66 s | 457,220 KiB |
+| Page-owned coordinator | 4.543 s, finished | 4.711 s, finished | 121.81 s | 71.77 / 12.18 s | 435,384 KiB |
+
+Both runs held the host timing locks on an Intel Xeon E5-2676 v3 with an
+RTX 4060 Ti, driver 620.73.04. Node 24.22.3 and Playwright 1.65.1 started
+fresh desktop and emulated Pixel 7 contexts in Chromium headless shell 159
+using the stock Linux Vulkan flags. The site and tools were on local disk.
+GNU time reports the maximum individual process RSS. Each row is one
+traced pair. Its wall time includes browser setup and the original deadline
+on failure. The trace intervals start at the final click and end when
+Playwright observes the panel state.
+
+The original run reached dedicated worker startup and fetched the threaded
+reactor. Its last verified frame came from the earlier pane-enabled reopen.
+The repaired run finished with `6 vertices · 64 × 32` and a nonfallback
+NVIDIA adapter on both profiles. Each checked the full canvas against
+`20ba6435cb948ac2251367e8a69a4158e3f7987aad5908c94dc034a9e3c53ad6`.
+For a desktop failure control, the first compiler child of a fresh
+catalog-free Execute loaded a missing script. The browser returned HTTP
+404. The coordinator had received its owner port and all four children
+had received their thread ports. The worker error reached the page,
+which terminated all five workers, settled the panel to Failed and showed
+`Compiler thread failed during startup`. A second Execute in that
+same project presented the expected full frame.
+
+At main `12242f2c459a8a9176ef886dca83f6d34fcaf1d2`, the catalog's
+four editable sources matched the checked-in direct-shader application
+byte for byte. A fresh local site used the current source in the editable
+compiler's four-worker unit/link build, the published `822adaaf` generator,
+and the current threaded IDE built with WASI SDK 34 and the repository
+bootstrap. Both backend and thread requirements were set. The threaded
+and uncompressed LLVM reactor hashes start with `c9888918` and `12c47dfc`.
+The current stock case passed on both profiles, including the renamed
+shader edits, pane-enabled reopen and final dedicated frame. The final
+click-to-settle observations were 4.999 s desktop and 4.980 s mobile.
+The pair took 123.21 s wall, 73.90 s user, 12.71 s system and 419,416 KiB
+peak process RSS.
+
+The threaded build's linker refused an output-alias check under PRoot.
+Ninja linked the same objects and both threaded targets successfully
+outside PRoot. The full-package attempt on the reconstructed compiler
+recipe stopped during first-edit collection with `Shipped object size
+exceeds package contract`. The graphics check used a private copy of the
+staging directory with the stock shader packager and a verified local
+asset manifest. The first-edit cache and whole-release check remain open
+for that recipe. Jenkins #273 at the repair commit stopped at the
+owned-path audit before Playwright. The live receipt still identified
+`24a3dd97` during this replay.
+
+Evidence archive SHA-256
+`ff5fb91fc639b9f3a9342efbc95433722e82970f3a84661c21e8ef01f904fa6f`
+includes both historical schedules' logs, the matched GPU replay,
+the current-main and startup-failure traces, exact inputs and build
+commands. All archived member checksums passed after extraction.
+This journal entry records the existing fix. The independent producer's
+scheduling result stays with assignment `376023c0`.
+
 ### Fixed f32 vector declarations and the Texel4 caller
 
 `library.fixed_vectors` owns `f32_2`, `f32_3` and `f32_4`. Each is an
