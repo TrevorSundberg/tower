@@ -65,3 +65,53 @@ test() {
     assert(!fixed_begin(cadence, 6, 5, 1, &timer) && timer.index == 8);
     assert(!fixed_begin(cadence, 0, 100, 0, &timer) && timer.index == 8);
 }
+
+struct ClockTrial { calls: u32; next: FrameTicket; last: RequestedFrame; }
+fn fake_render(context: void*, frame: RequestedFrame*): void {
+    var trial = bits(ClockTrial*, context);
+    var owner = frame.ticket.owner;
+    trial.calls++;
+    trial.last = frame[0];
+    assert(frame_submit(owner, frame.ticket));
+    assert(!frame_submit(owner, frame.ticket));
+    assert(request_frame(owner, &trial.next) == FrameRequestResult.Scheduled);
+    assert(request_frame(owner, &trial.next) == FrameRequestResult.Coalesced);
+    assert(!dispatch_frame(owner, frame.now, context, fake_render));
+}
+
+test() {
+    var owner: FrameRequests = default; var other: FrameRequests = default;
+    var trial: ClockTrial = default; var context = bits(void*, &trial);
+    var first: FrameTicket; var second: FrameTicket;
+    assert(request_frame(&owner, &first) == FrameRequestResult.Scheduled);
+    assert(request_frame(&other, &second) == FrameRequestResult.Scheduled);
+    assert(!frame_display(&owner, second, 0, 1, 1));
+    assert(frame_display(&owner, first, 0, 1, 1));
+    assert(dispatch_frame(&owner, 0, context, fake_render));
+    assert(trial.calls == 1 && trial.last.elapsed == 0 && trial.last.display == 0);
+    // Display first. Deliver its original timestamp once the queue completes.
+    assert(frame_display(&owner, trial.next, 7, 1, 1));
+    assert(!dispatch_frame(&owner, 8, context, fake_render));
+    assert(frame_completed(&owner, first) && !frame_completed(&owner, first));
+    assert(dispatch_frame(&owner, 12, context, fake_render));
+    assert(trial.calls == 2 && trial.last.elapsed == 12 && trial.last.display == 7);
+    // Completion first. An edit then cancels the undelivered display.
+    assert(frame_completed(&owner, trial.last.ticket));
+    assert(!dispatch_frame(&owner, 13, context, fake_render));
+    var stale = trial.next;
+    stop_frames(&owner);
+    assert(request_frame(&owner, &first) == FrameRequestResult.Scheduled);
+    assert(!frame_display(&owner, stale, 15, 2, 1));
+    assert(!frame_display(&owner, first, 15, 0, 2));
+    assert(request_frame(&owner, &first) == FrameRequestResult.Scheduled);
+    assert(frame_display(&owner, first, 20, 2, 1));
+    assert(dispatch_frame(&owner, 22, context, fake_render));
+    assert(trial.calls == 3 && trial.last.elapsed == 0);
+    close_frames(&owner);
+    assert(frame_completed(&owner, first));
+    assert(!frame_display(&owner, trial.next, 25, 2, 1));
+    assert(request_frame(&owner, &first) == FrameRequestResult.Refused);
+    cancel_frame(&other);
+    other.serial = LastClockTick;
+    assert(request_frame(&other, &second) == FrameRequestResult.Refused);
+}

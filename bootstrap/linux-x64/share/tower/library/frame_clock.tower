@@ -123,3 +123,84 @@ fn fixed_catch_up(timer: FixedUpdate*, delta: u64, batch: FixedBatch*): bool {
     timer.elapsed = end; timer.pending = 0; timer.index = index; timer.interpolation = blend;
     return true;
 }
+
+// Keep this owner at a stable address. Its event thread serializes requests,
+// displays and completions. Drain external callbacks before releasing storage.
+struct FrameRequests {
+    serial: u64; pending: u64; ready: bool; may_submit: bool; active: u64; submitted: u64;
+    closed: bool; sampled: bool; previous: u64; display: u64;
+}
+struct FrameTicket { owner: FrameRequests*; serial: u64; }
+struct RequestedFrame {
+    ticket: FrameTicket;
+    now: u64; elapsed: u64; display: u64;
+}
+enum FrameRequestResult: u32 { Refused, Coalesced, Scheduled }
+
+fn request_frame(owner: FrameRequests*, ticket: FrameTicket*): FrameRequestResult {
+    if owner.closed { return FrameRequestResult.Refused; }
+    if owner.pending != 0 {
+        ticket[0] = {owner: owner, serial: owner.pending};
+        return FrameRequestResult.Coalesced;
+    }
+    if owner.serial == LastClockTick { return FrameRequestResult.Refused; }
+    owner.serial++;
+    owner.pending = owner.serial;
+    ticket[0] = {owner: owner, serial: owner.serial};
+    return FrameRequestResult.Scheduled;
+}
+
+fn cancel_frame(owner: FrameRequests*): void {
+    owner.pending = 0; owner.ready = false;
+}
+
+// Pause or replace the program. A submission keeps its original completion
+// ticket even across a stop. A fresh request starts a new elapsed interval.
+fn stop_frames(owner: FrameRequests*): void {
+    cancel_frame(owner);
+    owner.sampled = false; owner.may_submit = false;
+}
+
+fn close_frames(owner: FrameRequests*): void {
+    stop_frames(owner);
+    owner.closed = true;
+}
+
+fn frame_display(owner: FrameRequests*, ticket: FrameTicket, timestamp: u64,
+    width: u32, height: u32): bool {
+    if owner != ticket.owner || ticket.serial == 0 || ticket.serial != owner.pending || owner.ready { return false; }
+    if width == 0 || height == 0 { stop_frames(owner); return false; }
+    owner.display = timestamp; owner.ready = true;
+    return true;
+}
+
+fn dispatch_frame(owner: FrameRequests*, now: u64, context: void*,
+    callback: function(void, void*, RequestedFrame*)): bool {
+    if !owner.ready || owner.active != 0 || owner.submitted != 0 || callback == null { return false; }
+    if owner.sampled && now < owner.previous { return false; }
+    var frame: RequestedFrame = {ticket: {owner: owner, serial: owner.pending},
+        now: now, display: owner.display, ..default};
+    if owner.sampled { frame.elapsed = now - owner.previous; }
+    owner.previous = now; owner.sampled = true; owner.active = owner.pending;
+    cancel_frame(owner);
+    owner.may_submit = true;
+    callback(context, &frame);
+    owner.may_submit = false;
+    owner.active = 0;
+    return true;
+}
+
+// Reserve before issuing one ordinary GPU submit. Retire on synchronous
+// failure too. Both the display event and the completion event may call dispatch.
+fn frame_submit(owner: FrameRequests*, ticket: FrameTicket): bool {
+    if !owner.may_submit || owner.closed || owner != ticket.owner || ticket.serial == 0 || ticket.serial != owner.active
+        || owner.submitted != 0 { return false; }
+    owner.submitted = ticket.serial; owner.may_submit = false;
+    return true;
+}
+
+fn frame_completed(owner: FrameRequests*, ticket: FrameTicket): bool {
+    if owner != ticket.owner || ticket.serial == 0 || ticket.serial != owner.submitted { return false; }
+    owner.submitted = 0;
+    return true;
+}

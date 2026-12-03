@@ -208838,3 +208838,27 @@ opposite evaluation, and parity converged after six dispatches without the
 output store or write. The identical edits dispatched zero guest instructions.
 Acknowledgment preserved the paged indices and cancellation preserved the
 displayed revision. Registered Linux packet replay is still pending.
+
+### One-shot frame requests on rendering host 12
+
+Rendering assigned `bfefb909-f66e-4107-8504-9cc165df0ecb` on main
+`bca4b72bb3b94ce172bab77826f5802dabe6cd54`. The Win32 pump already
+computes absolute deadlines with `frame_due` and `frame_deadline`.
+Pong consumes the bounded fixed-update policy from `bc52c2c70`. The
+WebGPU canvas presenter's tick unconditionally registers another callback,
+including while paused. The proposed common owner consumes an explicit
+request before dispatch and retains a separate submission ticket until its
+completion. The native pump and browser adapters supply actual host times.
+
+Before changes, the four clock tests passed with the checked Linux x64
+bootstrap, checkout Foundation, `--jobs 1 --test-details`, pinned to CPU 2
+under both host timing locks. Wall/user/system times were 2.87/2.82/0.05 s
+on the Ryzen 5 5600X. This measures the test runner including compilation.
+
+The implemented common API returns a world-bound ticket from `request_frame`.
+Only `Scheduled` arms the host. `frame_display` latches the timestamp and
+`dispatch_frame` consumes it before the callback. A synchronous callback
+can reserve one submission with `frame_submit`. Its completion uses
+`frame_completed`. Five bootstrap tests passed, including both event orders,
+cross-owner delivery, zero time and extent, stop/edit, close and explicit
+re-request. All owner mutations take place on the event thread.
