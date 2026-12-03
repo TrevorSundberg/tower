@@ -32,9 +32,12 @@ async function expectLibraries(page, names) {
   await expect.poll(() => entries.evaluateAll(buttons => buttons.map(button => button.dataset.path)))
     .toEqual(names.map(name => '.tower/' + name + '.tower'));
 }
-async function executeProject(page, output) {
+async function executeAndWait(page) {
   await page.locator('#execute').click();
   await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
+}
+async function executeProject(page, output) {
+  await executeAndWait(page);
   for (const id of ['execution-output', 'fast-output', 'llvm-output'])
     await expect(page.locator('#' + id)).toHaveJSProperty('textContent', output);
 }
@@ -50,24 +53,33 @@ for (const optimize of [true,false]) test('Base64 repairs group calls and publis
   let previous = '';
   async function check(text, encoded, entered, reused, retained, expectedChanges = []) {
     await input.fill(text);
-    await executeProject(page, encoded);
-    for (const id of outputs) {
-      const pane = page.locator('#'+id);
-      const receipt = JSON.parse(await pane.getAttribute('data-stream'));
+    await executeAndWait(page);
+    const panes = await page.evaluate(ids => ids.map(id => {
+      const pane = document.getElementById(id);
+      return {id, stdout:pane.textContent, stream:pane.dataset.stream,
+        marks:Array.from(pane.querySelectorAll('mark'), mark => ({
+          text:mark.textContent, invocation:Number(mark.dataset.invocation)
+        }))};
+    }), outputs);
+    for (const {id, stdout, stream, marks} of panes) {
+      const context = id + ' for stdin ' + JSON.stringify(text);
+      expect(stdout, context).toBe(encoded);
+      expect(stream, context).toBeTruthy();
+      const receipt = JSON.parse(stream);
       trace.push({id,text,encoded,...receipt});
-      expect(receipt).toMatchObject({entered,reused,retained,bytes:encoded.length,previousBytes:previous.length});
+      expect(receipt, context).toMatchObject({entered,reused,retained,bytes:encoded.length,previousBytes:previous.length});
       const writes = id === 'execution-output' ? Array.from({length:encoded.length / 4},(_,group) =>
         [4 * group,4 * (group + 1)]) : [];
       const calls = receipt.outputCalls ?? [];
-      expect(calls.map(call => [call.outputStart,call.outputEnd])).toEqual(writes);
+      expect(calls.map(call => [call.outputStart,call.outputEnd]), context).toEqual(writes);
       const changes = id === 'execution-output' ? expectedChanges : [];
-      expect((receipt.outputChanges ?? []).map(call => [call.outputStart,call.outputEnd])).toEqual(changes);
-      await expect(pane.locator('mark')).toHaveText(changes.map(([a,b]) => encoded.slice(a,b)));
-      expect(await pane.locator('mark').evaluateAll(marks => marks.map(mark => Number(mark.dataset.invocation))))
+      expect((receipt.outputChanges ?? []).map(call => [call.outputStart,call.outputEnd]), context).toEqual(changes);
+      expect(marks.map(mark => mark.text), context).toEqual(changes.map(([a,b]) => encoded.slice(a,b)));
+      expect(marks.map(mark => mark.invocation), context)
         .toEqual(changes.map(([start]) => calls[Math.floor(start / 4)].id));
-      expect(receipt.writes).toBe(entered*4);
-      expect(receipt.replayedStores).toBe(reused*4);
-      if (!entered) expect(receipt.reads).toBe(0);
+      expect(receipt.writes, context).toBe(entered*4);
+      expect(receipt.replayedStores, context).toBe(reused*4);
+      if (!entered) expect(receipt.reads, context).toBe(0);
     }
     previous=encoded;
     await expect(page.locator('#project-output')).toBeHidden();
