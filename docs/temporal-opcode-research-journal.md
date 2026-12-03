@@ -195962,6 +195962,32 @@ Draw holds the input fixture and individual payload digests. Rendering checked
 the stream length from the layout. The compiler-produced PARTICLE_SETUP result
 for these inputs remains open.
 
+#### Replaying the six PARTICLE_SETUP inputs without a Draw checkout
+
+Draw pinned its [fixture generator](https://github.com/TrevorSundberg/draw/blob/d219f3b7ea7198804683bb0af478e249858312f2/tests/shaders/particle-setup-fixture.py)
+and [station record](https://github.com/TrevorSundberg/draw/blob/d219f3b7ea7198804683bb0af478e249858312f2/journals/2026-12-03-40.md)
+at `d219f3b7`. From that checkout run `python3 tests/shaders/particle-setup-fixture.py --write output`.
+The Draw reader available to Rendering returned 404 for the generator. Rendering
+used the little-endian initializers in report `f25ecbc0` and the stock ordinary
+WGSL whose digest is recorded above. A small Tower host replay on Linux x86-64
+reproduced the frame, control, asset and initial command hash prefixes and the
+full concatenated output SHA-256 `db886f7256f317407ef78a62fbe291fa4aaaaf788044d40ef780c6aa4545713f`.
+
+The [Tower fixture packet](evidence/particle_setup_d219f3b7.tar.gz) holds both frames,
+the three other inputs, each expected 906-word output, the ordered stream and
+their checksums for assignment `d2f979cf`. Extract it to a fresh directory,
+run `sha256sum -c SHA256SUMS` there and follow its README. The package
+SHA-256 is `9a8c67cf01245543fb042b1b03efb6d9424ff7b32e29f2281d3584dd29cbb077`.
+
+All six CPU cases preserved the four ordinary guard words. In a separate host
+replay, the logical control and command windows shared storage at their
+production relative offset of 11,200 bytes. After control upload the two
+leading command guards occupied the last eight bytes of that window. The
+six payloads matched again, preserving the guarded control prefix, both
+padding words and both trailing guards. Assets were in separate storage.
+Draw owns the physical Intel D3D12 results. This handoff supplies a CPU
+reference for the pending Tower-compiled GPU entry.
+
 ### Draw's native Windows Vulkan comparison for PARTICLE_FINAL
 
 Draw report `82f9b43c-d9d1-4d5b-a212-cd5f87600dcb` tested the packaged Tower SPIR-V `17660dec` on Intel `8086:7d67`, Windows Vulkan driver `32.0.101.9175`. The compiler was `fed9d073` from Tower `793acf28`. Rendering rehashed the [portable shader package](../distributions/tower-particle-final-fed9d073-shaders.zip) from Tower `c6711ad1` and verified SHA-256 `adc6c1e78ab3acb932ac908fc294c213fa720af754cf2e10c73e8d7cdb2f1904`.
