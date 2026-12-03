@@ -20,6 +20,7 @@ struct TemporalOccurrence {
     control: usize;
     previous_effect: usize;
     kind: TemporalOpcode;
+    dormant: bool;
     value: u64;
     detail: usize;
     address: usize;

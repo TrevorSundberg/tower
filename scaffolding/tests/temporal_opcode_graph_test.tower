@@ -689,10 +689,35 @@ fn opcode_test_bulk_lane(req: DriverRequest*, width: u32, fast: bool): void {
     }
 }
 
-// Negative control for the remaining guard-topology boundary. The new branch
-// must eventually retire the first write. An accepted suffix or stale output
-// would hide this boundary.
-fn opcode_test_pending_retirement(req: DriverRequest*, width: u32, fast: bool): void {
+fn opcode_test_branch_store(req: DriverRequest*, width: u32): void {
+    var source = "import tower; import library.platform; var input: u8[2]; platform_read(0,&input[0],2); var slot: u8 = 88; if input[0] == 65 { slot = input[1]; } platform_write(1,&slot,1);";
+    execution_fixture_input(req, "conditional_alias.tower");
+    var session: ExecutionSession = default; defer execution_session_close(&session);
+    execution_compile(&session, source, width, req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
+        && execution_session_opcode_enable(&session, request), "enable conditional store");
+    var inputs: u8*[8] = {"AX","BX","BZ","AZ","BX","AX","BX","AX"};
+    var write: usize = 0; var inside: usize = 0; var outside: usize = 0; var links: usize = 0;
+    for (var i: usize = 0; i < sizeof(decltype(inputs))/sizeof(u8*); i++) {
+        execution_check(graph_test_begin(&session, 1, convert(u32, i+1), inputs[i]), "begin conditional store edit");
+        graph_test_finish(&session);
+        opcode_store_oracle(req, &session, source, width, inputs[i]);
+        var run = session.graph_temporal.accepted;
+        var h = &run.history;
+        var row = &h.rows.data[run.writes.data[0].occurrence-1];
+        var producer = h.edges.data[row.first+3].operand.producer;
+        if i == 0 { write = run.writes.data[0].occurrence; inside = producer; links = h.versions.length; }
+        if i == 1 { outside = producer; }
+        execution_check(run.writes.data[0].occurrence == write && outside != inside && h.versions.length == links
+            && producer == (inputs[i][0] == 65 ? inside : outside), "published byte selects the live store with bounded version links");
+        var dispatched = false;
+        foreach (var id in &run.repair.dispatched) { if id == write { dispatched = true; } }
+        execution_check(dispatched == (i == 3 || i == 4), "equal-value arm edit changes producer without dispatching the write");
+    }
+}
+
+fn opcode_test_branch_retirement(req: DriverRequest*, width: u32, fast: bool): void {
     var source = "import tower; import library.platform; var byte: u8 = 0; platform_read(0, &byte, 1); if byte == 65 { platform_write(1, &byte, 1); } platform_write(2, &byte, 1);";
     execution_fixture_input(req, "retire_output.tower");
     var session: ExecutionSession = default;
@@ -712,6 +737,41 @@ fn opcode_test_pending_retirement(req: DriverRequest*, width: u32, fast: bool): 
     execution_check(execution_text(&prior.output, "AA") && prior.writes.length == 2
         && graph_test_begin(&session, 3, 2, "B"), "guard-controlled stdout followed by stderr");
     while !session.machine.failed && !session.machine.done { execution_session_graph_step(&session, 17); }
+    if !fast {
+        var first = prior.writes.data[0].occurrence;
+        var second = prior.writes.data[1].occurrence;
+        var guard = prior.history.rows.data[first-1].control;
+        var count: usize = 0;
+        foreach (var &row in &prior.history.rows) { if row.control == guard { count++; } }
+        execution_check(guard != 0 && count > 1 && graph_prepare_result(session.graph_temporal)
+            && session.graph_temporal.candidate.repair.retired == count && execution_session_graph_cancel(&session)
+            && session.graph_temporal.accepted == prior && !prior.history.rows.data[first-1].dormant, "cancel staged arm retirement");
+        var images: u8*[6] = {"B","C","C","A","B","A"};
+        for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
+            execution_check(graph_test_begin(&session, 3, convert(u32, 3+i), images[i]), "begin arm edit");
+            graph_test_finish(&session);
+            var run = session.graph_temporal.accepted;
+            opcode_store_oracle(req, &session, source, width, images[i]);
+            var active = images[i][0] == 65;
+            execution_check(run.writes.length == (active ? 2 : 1) && run.writes.data[active ? 1 : 0].occurrence == second
+                && run.writes.data[active ? 1 : 0].stream == 2 && run.history.rows.data[first-1].dormant != active
+                && run.history.rows.data[second-1].previous_effect == (active ? first : run.history.reads.data[0]),
+                "survivor retains its identity and selected predecessor");
+            var arm_dispatch: usize = 0;
+            foreach (var id in &run.repair.dispatched) { if run.history.rows.data[id-1].control == guard { arm_dispatch++; } }
+            execution_check(arm_dispatch == (active ? count : 0) && run.repair.created == arm_dispatch
+                && run.repair.retired == (i == 0 || i == 4 ? count : 0), "dispatch every activated instruction and no retired instruction");
+            if i == 0 || i == 4 {
+                var removal = &run.changes.data[0];
+                execution_check(removal.before && !removal.after && removal.previous.occurrence == first
+                    && removal.previous.stream == 1 && removal.previous.offset == 0 && removal.previous.length == 1, "old stdout coordinates");
+            }
+            if active { execution_check(!run.changes.data[0].before && run.changes.data[0].after
+                && run.writes.data[run.changes.data[0].ordinal].occurrence == first, "activated write addition"); }
+            if i == 2 { execution_check(run.repair.dispatched.length == 0 && run.changes.length == 0, "dormant no-op"); }
+        }
+        return;
+    }
     execution_check(session.machine.failed && session.error.data != null && strstr(session.error.data, "new control path") != null
         && !graph_accept(session.graph_temporal) && execution_session_graph_cancel(&session)
         && session.graph_temporal.accepted == prior && execution_text(&prior.output, "AA"), "guard topology explicitly rejects and preserves acceptance");
@@ -727,6 +787,7 @@ fn opcode_test_pending_retirement(req: DriverRequest*, width: u32, fast: bool): 
 
 fn temporal_opcode_graph_tests(request: DriverRequest*): void {
     for (var width: u32 = 4; width <= 8; width += 4) {
+        opcode_test_branch_store(request, width);
         opcode_test_store_address(request, width);
         opcode_test_store_aliases(request, width);
         opcode_test_vacated_reader(request, width);
@@ -734,7 +795,7 @@ fn temporal_opcode_graph_tests(request: DriverRequest*): void {
         opcode_test_store_lifetime(request, width, false);
         for (var engine: usize = 0; engine < 2; engine++) {
             var fast = engine != 0;
-            opcode_test_pending_retirement(request, width, fast);
+            opcode_test_branch_retirement(request, width, fast);
             opcode_test_bulk_lane(request, width, fast);
             opcode_test_write_extent(request, width, fast);
             opcode_test_read_extent(request, width, fast);

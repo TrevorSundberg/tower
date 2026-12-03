@@ -530,6 +530,18 @@ The read count identifies which observations are active. An edge's lane
 selects a little-endian byte or the whole word (`TemporalWholeWord`).
 A row marked `recorder` accounts for validation or internal byte movement.
 
+Graph row pages include `active`. A false value identifies a retained
+instruction slot from a retired branch arm. Its operands and value describe
+its last activation. Exclude those slots from current-path counts. The
+receipt's `created` and `retired` count guest occurrences that entered or
+left the path on this edit. Reactivation dispatches the affected arm using
+current inputs. The removal includes its old write identity, stream, span,
+offset and length. A surviving write can change ordinal while keeping its
+identity. Graph can retire a recorded straight-line arm into an empty
+opposite arm and activate it again. An unseen nonempty arm, nested control
+or unsupported effect reports a repair error and preserves the displayed
+revision. Fast retains its independent changed-control boundary.
+
 Before acknowledging a version-2 candidate, call
 `tw_exec_graph_temporal_preview(handle)` after step returns 2. Copy its
 receipt and output. Three read-only exports then page that candidate:

@@ -206825,6 +206825,62 @@ The Windows consumer reported 36 passing revisions on its c358e141
 reactor. The available Windows record does not identify the differing
 input, so its digest remains a separate build pin.
 
+### Graph retirement and reactivation of recorded conditional arms
+
+Host 4, assignment `b9380abd-1ea7-4daa-b721-963c8d1852ef`. Host
+transport and preview receipt at `90024102101a772e8d810c3b73403a8341d953d7`.
+The conditional fixture showed why dropping a write alone gives incorrect
+guest memory. Two lowered stores execute under its guard. Graph now removes
+each store lane from its byte-version chain, validates readers of the vacated
+version, and ties surviving effects to their new predecessors. A cancelling
+candidate owns and releases its changed links and output. On undo the guard
+activates its recorded instruction slots against the current operands. Each
+restored store reattaches its existing links in execution order. The alias
+test changes a producer without changing its value and requires zero output
+write dispatches at that transition.
+
+The independent heap fixture SHA-256 is
+`1148e6ed3d600236c4fbd9d9aa7e594a95624ebd0fac413548eb91cdb6a3456d`.
+Run `tower-execution-tests RESOURCE_ROOT heap-retirement` or the newly
+registered CTest `tower-temporal-heap-retirement`. Both native Graph guest
+pointer widths matched the fresh result, every guest byte and ordered
+streams on `abcdefg!`, `abcdefgh` and undo. Cold execution recorded 242
+guest occurrences. Retirement dispatched 11, retired 18 and reused 213.
+Undo dispatched 29 including all 18 restored occurrences and reused 213.
+The independent allocation tail dispatched zero on each repair. A repeated
+input while the arm was retired dispatched zero. The portable 32-bit guest
+reported guard 219, arm 220–237, removed stderr write 236 at previous
+offset 8 with length 2, and surviving write 293. The candidate row, effect
+and dispatch pages were read before display acknowledgment. Retired slots
+remain addressable for inspection and reactivation until session close.
+
+Two serial processes per arm, pinned to logical CPU 8 on the i7-11700KF,
+ran 103 inputs apiece with the same serial WASI reactor and source. After
+four warm-ups per process each mode had 66 samples. Median host wall/CPU
+milliseconds for retirement, unchanged input and restoration were
+0.059/0.058, 0.032/0.031 and 0.088/0.086. The checkpoint route measured
+1.768/1.766, 0.030/0.029 and 1.763/1.760. Node process peak RSS ranged
+from 155768 to 165016 KiB for opcodes and 159964 to 167104 KiB for
+checkpoints. The 64-bit guest's preview index peaked at 69824 bytes across
+103 inputs. Logical slot and version counts stayed bounded. The same bulk
+parser's median sparse repair on the previous and changed reactor was
+0.113 and 0.111 ms. Execution used one worker with zero worker overlap.
+
+The production serial reactor used the validated Linux x64 bootstrap
+`fd5d62e608a20b2ac3dc9980312bbe87d21e8c597eabba2ab96b943b2fae298c`,
+WASI SDK 34 Preview 1, CMake Release, TOWER_BROWSER=ON and IDE tests off.
+Its SHA-256 was `4994346d126ac79c67a7eaf3bdb73908fdc7b8afab1cac773eca5b14d0f20ac0`.
+The IDE-test reactor was `542ee879e2fc6fb8569c8c89b7ed165df3d805bbb8d62b5a5cf560ec63580dd2`.
+The first build diagnosed unsupported else-if syntax. The corrected native,
+production host, Chromium, IDE fixture, AddressSanitizer and ThreadSanitizer
+checks passed. The build offers no source-level UBSan mode. The structural repair is serial. Fast still
+refuses the changed guard, and the Graph checks exercise no LLVM repair.
+First entry into an unseen nonempty arm, a nonempty opposite arm, nested
+control, lifetime changes inside the arm and escaping non-memory values
+remain explicit repair boundaries. A general insertion needs new producer
+slots ordered before already-recorded consumers while retaining their
+externally visible occurrence identities.
+
 ### Inspecting a Graph candidate before display acknowledgment
 
 Host 4, assignment `b9380abd-1ea7-4daa-b721-963c8d1852ef`. The checkbox

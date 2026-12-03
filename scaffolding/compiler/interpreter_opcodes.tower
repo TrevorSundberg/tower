@@ -94,6 +94,7 @@ fn im_record_statement(m: IMState*, node: void*, n: FoundationNode*): void {
         var bits_value = h.rows.data[value-1].value;
         var kind = n.kind == KIf ? TemporalOpcode.Guard : (n.kind == KPrint ? TemporalOpcode.Print : TemporalOpcode.Forward);
         h.last_result = opcode_row(h, kind, node, bits_value, 0);
+        if kind == TemporalOpcode.Guard && !h.failed { h.rows.data[h.last_result-1].detail = bits_value == 0 ? 0 : 1; }
         opcode_arg(h, h.last_result, value);
     }
     if n.kind == KCopy || n.kind == KFill {

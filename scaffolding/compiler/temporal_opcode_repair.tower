@@ -19,6 +19,7 @@ extern fn im_convert_value(m: IMState*, x: u64, from: FoundationType*, to: Found
 struct TemporalOperandSelection { row: usize; address: usize; allocation: usize; first: usize; }
 var OpcodeValueDirty: u8 = 1;
 var OpcodeMemoryDirty: u8 = 2;
+var OpcodeControlToggle: u8 = 4;
 
 struct TemporalOpcodeRepair {
     moved: TemporalMovedMemory;
@@ -29,6 +30,9 @@ struct TemporalOpcodeRepair {
     values: work_vector(u64);
     dirty: work_vector(u8);
     dispatched: work_vector(usize);
+    previous_effects: work_vector(usize);
+    created: usize;
+    retired: usize;
     cursor: usize;
     tasks: usize;
     inspected: usize;
@@ -47,6 +51,7 @@ fn opcode_repair_close(r: TemporalOpcodeRepair*): void {
     work_vector_dispose(&r.values);
     work_vector_dispose(&r.dirty);
     work_vector_dispose(&r.dispatched);
+    work_vector_dispose(&r.previous_effects);
 }
 
 fn opcode_repair_open(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): bool {
@@ -81,6 +86,10 @@ fn opcode_change(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize,
 fn opcode_read_operand(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, at: usize): u64 {
     var op = h.edges.data[at].operand;
     return opcode_projection(r.values.data[op.producer-1], op.lane);
+}
+
+fn opcode_dormant(row: TemporalOccurrence*, r: TemporalOpcodeRepair*, id: usize): bool {
+    return row.dormant != (r != null && r.dirty.length >= id && (r.dirty.data[id-1] & OpcodeControlToggle) != 0);
 }
 
 struct TemporalReadRange { address: usize; length: usize; before: usize; }
@@ -192,6 +201,85 @@ fn opcode_reuse_memory_inputs(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair
     return true;
 }
 
+// A recorded straight-line arm can be removed when the other checked block
+// is empty. Keep its slots as recipes for a later activation. A consumer
+// outside the arm must have selected a memory version that we can rebind.
+fn opcode_change_arm(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, guard: usize, taken: bool): u8* {
+    var decision = &h.rows.data[guard-1];
+    var n = decision.node == null ? null : sem_get(decision.node);
+    if h.instructions.length != 0 || n == null || n.kind != KIf { return "Temporal repair requires a new control path"; }
+    var alternate = decision.detail == 0 ? n.body : n.otherwise;
+    if alternate != null && sem_get(alternate).items.length != 0 { return "Temporal repair requires a new control path"; }
+    var creating = taken == (decision.detail != 0);
+    for (var i = guard; i < h.rows.length; i++) {
+        var row = &h.rows.data[i];
+        r.inspected++;
+        if row.control != guard { continue; }
+        var kind = row.kind;
+        var supported = kind == TemporalOpcode.Address || kind == TemporalOpcode.Load || kind == TemporalOpcode.Store
+            || kind == TemporalOpcode.Convert || kind == TemporalOpcode.Binary || kind == TemporalOpcode.Print || kind == TemporalOpcode.Write
+            || (kind == TemporalOpcode.Constant && row.node != null && sem_get(row.node).kind != KString)
+            || (kind == TemporalOpcode.Forward && row.node != null && sem_get(row.node).kind != KReturn)
+            || (kind == TemporalOpcode.Fixed && row.called != null && sem_get(row.called).external && row.count == 0);
+        if !supported || row.dormant != creating { return "Temporal repair requires a new control path for this arm"; }
+        var next = row.users;
+        while next != 0 {
+            var use = &h.edges.data[next-1];
+            var consumer = &h.rows.data[use.consumer-1];
+            r.edges_checked++;
+            if consumer.control != guard {
+                var range = opcode_recorded_range(consumer, use.consumer);
+                var first = consumer.first+opcode_selection_prefix(consumer);
+                if kind != TemporalOpcode.Store || next-1 < first || next-1-first >= range.length {
+                    return "Temporal repair requires a new control path for an escaping value";
+                }
+            }
+            next = use.next;
+        }
+        opcode_queue(r, i+1);
+        r.dirty.data[i] |= OpcodeControlToggle;
+        if creating { r.created++; } else { r.retired++; }
+    }
+    return null;
+}
+
+// A store owns one version link per scalar lane. Dormant slots keep these
+// links detached. Reattach them at their topological position on activation.
+fn opcode_toggle_store(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, creating: bool): u8* {
+    var row = &h.rows.data[id-1];
+    var n = sem_get(row.node);
+    var target = n.kind == KAssign ? sem_get(n.target) : n;
+    var width = semantic_size(&target.type);
+    var address = row.detail;
+    var version: usize = 0;
+    if row.count != 2 || !opcode_moved_open(h, &r.moved) { return "Cannot stage conditional store versions"; }
+    if creating {
+        var a = opcode_read_operand(h, r, row.first);
+        if a > convert(u64, row.extent) || convert(u64, width) > convert(u64, row.extent)-a { return "Address outside interpreter memory"; }
+        address = convert(usize, a);
+        for (var i: usize = 0; i < r.moved.versions.length; i++) {
+            r.inspected++;
+            if r.moved.versions.data[i].source.producer == id { version = i+1; break; }
+        }
+        if version == 0 || !opcode_record_selection(h, r, id, address, opcode_allocation_before(h, address, id)) {
+            return "Cannot restore conditional store subscription";
+        }
+    }
+    for (var lane: usize = 0; lane < width; lane++) {
+        var byte = address+lane;
+        if creating {
+            var displaced = opcode_memory_before(h, byte, id);
+            if displaced.producer == 1 && opcode_missing_birth(h, r, byte, id) { return "Temporal repair requires a new allocation lifetime byte"; }
+            opcode_wake_byte_users(h, r, displaced.producer, byte, id);
+            if !opcode_insert_binding(h, &r.moved, byte, version+lane) { return "Cannot insert conditional store version"; }
+        } else {
+            opcode_wake_byte_users(h, r, id, byte, id);
+            if opcode_unlink_binding(h, &r.moved, byte, id, lane) == 0 { return "Cannot retire conditional store version"; }
+        }
+    }
+    return null;
+}
+
 // Reevaluate one ready dynamic occurrence through the ordinary scalar rules.
 // A changed access shape requires structural repair. Refusal leaves the
 // accepted topology and every accepted value live.
@@ -201,6 +289,8 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
     var a: u64 = row.count == 0 ? 0 : opcode_read_operand(h, r, first);
     var value = a;
     var n = row.node == null ? null : sem_get(row.node);
+    var creating = (r.dirty.data[id-1] & OpcodeControlToggle) != 0;
+    if creating && row.count == 0 { value = row.value; }
     var input_lane = row.kind == TemporalOpcode.InputByte || row.kind == TemporalOpcode.RetainedByte;
     if row.kind == TemporalOpcode.ReadCount { value = convert(u64, input.reads.data[row.detail].count); }
     if input_lane {
@@ -223,7 +313,7 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
             return "Temporal Graph platform buffer is outside execution memory";
         }
         if length > convert(u64, InterpreterOutputLimit) { return "Temporal Graph output limit exceeded"; }
-        if address != convert(u64, row.address) || length != row.value
+        if creating || address != convert(u64, row.address) || length != row.value
             || opcode_changed_binding(h, r, first+3, row.address, convert(usize, length), id) {
             if !work_vector_push(&r.selections, h.budget, init(TemporalOperandSelection){ row: id, address: convert(usize, address),
                 first: r.sources.length, allocation: opcode_allocation_before(h, convert(usize, address), id) }) {
@@ -239,7 +329,7 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
         }
         value = length;
     }
-    if row.kind == TemporalOpcode.Fixed || row.kind == TemporalOpcode.AccessShape {
+    if (row.kind == TemporalOpcode.Fixed && !(creating && row.called != null && row.count == 0)) || row.kind == TemporalOpcode.AccessShape {
         if row.kind != TemporalOpcode.Fixed || n == null || n.kind != KCopy { return "Temporal repair requires a changed call or range"; }
         var size = opcode_read_operand(h, r, first+1);
         if a != h.rows.data[h.edges.data[first].operand.producer-1].value
@@ -271,7 +361,7 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
         var width = row.count-1;
         if a > convert(u64, row.extent) || convert(u64, width) > convert(u64, row.extent)-a { return "Address outside interpreter memory"; }
         var address = convert(usize, a);
-        var selected = address != row.detail || opcode_changed_binding(h, r, first+1, address, width, id);
+        var selected = creating || address != row.detail || opcode_changed_binding(h, r, first+1, address, width, id);
         if selected && !work_vector_push(&r.selections, h.budget, init(TemporalOperandSelection){
             row: id, address: address, allocation: opcode_allocation_before(h, address, id), first: r.sources.length }) {
             return "Cannot retain temporal load selection";
@@ -287,7 +377,11 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
         }
     }
     if row.kind == TemporalOpcode.Store && row.count == 2 {
-        if a != convert(u64, row.detail) {
+        if creating {
+            var error = opcode_toggle_store(h, r, id, true);
+            if error != null { return error; }
+        }
+        if !creating && a != convert(u64, row.detail) {
             if row.extent == 0 || n == null { return "Temporal repair requires a recorded store memory bound"; }
             var target = n.kind == KAssign ? sem_get(n.target) : n;
             var width = semantic_size(&target.type);
@@ -310,7 +404,10 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
         }
         value = opcode_read_operand(h, r, first+1);
     }
-    if row.kind == TemporalOpcode.Guard && (row.value != 0) != (value != 0) { return "Temporal repair requires a new control path"; }
+    if row.kind == TemporalOpcode.Guard && (row.value != 0) != (value != 0) {
+        var error = opcode_change_arm(h, r, id, value != 0);
+        if error != null { return error; }
+    }
     if row.kind == TemporalOpcode.Address {
         if n.kind == KField { value += convert(u64, n.byte_offset); }
         if n.kind == KIndex {

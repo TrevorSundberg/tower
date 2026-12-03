@@ -380,18 +380,26 @@ fn graph_prepare_result(graph: ExecutionGraphTemporal*): bool {
     run.result_changed = prior == null || prior.result != run.result;
     var old_count: usize = 0;
     if prior != null { old_count = prior.writes.length; }
-    var count = old_count > run.writes.length ? old_count : run.writes.length;
-    for (var i: usize = 0; i < count; i++) {
-        var before = i < old_count;
-        var after = i < run.writes.length;
+    var earlier: usize = 0;
+    var later: usize = 0;
+    while earlier < old_count || later < run.writes.length {
+        var before = earlier < old_count;
+        var after = later < run.writes.length;
+        if before && after && graph.request.entry != null {
+            var old = prior.writes.data[earlier].occurrence;
+            var current = run.writes.data[later].occurrence;
+            before = old <= current;
+            after = current <= old;
+        }
+        var change = init(GraphWriteChange) { ordinal: after ? later : earlier, before: before, after: after, ..default };
+        if before { change.previous = prior.writes.data[earlier]; earlier++; }
+        if after { later++; }
         if before && after {
-            var a = &prior.writes.data[i];
-            var b = &run.writes.data[i];
+            var a = &change.previous;
+            var b = &run.writes.data[later-1];
             if a.stream == b.stream && a.length == b.length
                 && (a.length == 0 || memcmp(prior.output.data + a.offset, run.output.data + b.offset, a.length) == 0) { continue; }
         }
-        var change = init(GraphWriteChange) { ordinal: i, before: before, after: after, ..default };
-        if before { change.previous = prior.writes.data[i]; }
         if !work_vector_push(&run.changes, machine.budget, change) {
             graph_stop(graph, "Cannot retain temporal Graph write changes", 0);
             return false;
@@ -495,12 +503,14 @@ fn graph_opcode_finish(graph: ExecutionGraphTemporal*): void {
     }
     var at: usize = 0;
     var selected: usize = 0;
-    foreach (var &write in &prior.writes) {
-        var id = prior.effect_rows.data[at];
+    foreach (var id in &prior.effect_rows) {
         var row = &h.rows.data[id-1];
-        var old = prior.output.data + write.offset;
-        var size = write.length;
-        var stream = write.stream;
+        var previous: GraphWrite* = null;
+        if at < prior.writes.length && prior.writes.data[at].occurrence == id { previous = &prior.writes.data[at]; at++; }
+        if opcode_dormant(row, r, id) { continue; }
+        var old: u8* = null;
+        var size: usize = 0;
+        var stream: u32 = 1;
         while selected < r.selections.length && r.selections.data[selected].row < id { selected++; }
         var chosen = selected < r.selections.length && r.selections.data[selected].row == id;
         if row.kind == TemporalOpcode.Write {
@@ -508,14 +518,19 @@ fn graph_opcode_finish(graph: ExecutionGraphTemporal*): void {
             size = convert(usize, r.values.data[id-1]);
         }
         var formatted: u8[80];
-        if row.kind == TemporalOpcode.Print && row.value != r.values.data[id-1] {
-            var type = &sem_get(sem_get(row.node).value).type;
-            size = interpreter_format_scalar(r.values.data[id-1], type, convert(usize, type.pointer_bytes), &formatted[0]);
-            old = &formatted[0];
+        if row.kind == TemporalOpcode.Print {
+            if previous != null && row.value == r.values.data[id-1] {
+                old = prior.output.data+previous.offset;
+                size = previous.length;
+            } else {
+                var type = &sem_get(sem_get(row.node).value).type;
+                size = interpreter_format_scalar(r.values.data[id-1], type, convert(usize, type.pointer_bytes), &formatted[0]);
+                old = &formatted[0];
+            }
         }
         if size > InterpreterOutputLimit-run.output.length || !work_vector_reserve(&run.output, machine.budget, run.output.length+size+1)
             || !work_vector_push(&run.writes, machine.budget, init(GraphWrite) {
-                stream: stream, offset: run.output.length, length: size, node: write.node, occurrence: id }) {
+                stream: stream, offset: run.output.length, length: size, node: row.node, occurrence: id }) {
             graph_stop(graph, "Cannot materialize temporal output", 0); return;
         }
         if row.kind == TemporalOpcode.Print {
@@ -528,11 +543,23 @@ fn graph_opcode_finish(graph: ExecutionGraphTemporal*): void {
         }
         run.output.length += size;
         run.output.data[run.output.length] = 0;
-        at++;
     }
     if !opcode_resize_edges(h, r) { graph_stop(graph, "Cannot retain resized temporal operand index", 0); return; }
+    if r.created != 0 || r.retired != 0 {
+        if !work_vector_reserve(&r.previous_effects, h.budget, h.rows.length) { graph_stop(graph, "Cannot stage temporal effect order", 0); return; }
+        r.previous_effects.length = h.rows.length;
+        var effect: usize = 0;
+        for (var i: usize = 0; i < h.rows.length; i++) {
+            var row = &h.rows.data[i];
+            r.inspected++;
+            var ordered = !opcode_dormant(row, r, i+1)
+                && (row.kind == TemporalOpcode.Write || row.kind == TemporalOpcode.Print || row.kind == TemporalOpcode.ReadCount);
+            r.previous_effects.data[i] = ordered ? effect : 0;
+            if ordered { effect = i+1; }
+        }
+    }
     run.result = r.values.data[h.rows.length-1];
-    run.reused = h.guest_rows-r.dispatched.length;
+    run.reused = h.guest_rows+r.created-r.retired-r.dispatched.length;
     machine.done = true;
 }
 
@@ -550,8 +577,14 @@ fn graph_opcode_step(graph: ExecutionGraphTemporal*, budget: usize): void {
         if r.dirty.data[i] != 0 {
             r.pending--;
             var error: u8* = null;
-            if (r.dirty.data[i] & OpcodeMemoryDirty) == 0 || !opcode_reuse_memory_inputs(h, r, i+1, &run.input, &error) {
-                error = opcode_dispatch(graph.machine, h, r, i+1, &run.input);
+            var row = &h.rows.data[i];
+            var toggle = (r.dirty.data[i] & OpcodeControlToggle) != 0;
+            if opcode_dormant(row, r, i+1) {
+                if toggle && row.kind == TemporalOpcode.Store { error = opcode_toggle_store(h, r, i+1, false); }
+            } else {
+                if toggle || (r.dirty.data[i] & OpcodeMemoryDirty) == 0 || !opcode_reuse_memory_inputs(h, r, i+1, &run.input, &error) {
+                    error = opcode_dispatch(graph.machine, h, r, i+1, &run.input);
+                }
             }
             if error != null { graph_stop(graph, error, h.rows.data[i].node == null ? 0 : sem_get(h.rows.data[i].node).start); }
             if graph.machine.failed { return; }
@@ -581,7 +614,21 @@ fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*, 
             *moved = default;
         }
         var values = &run.repair.values;
-        for (var i: usize = 0; i < values.length; i++) { run.history.rows.data[i].value = values.data[i]; }
+        run.history.guest_rows += run.repair.created;
+        run.history.guest_rows -= run.repair.retired;
+        if run.repair.previous_effects.length != 0 { run.history.last_effect = 0; }
+        for (var i: usize = 0; i < values.length; i++) {
+            var row = &run.history.rows.data[i];
+            row.value = values.data[i];
+            if run.repair.previous_effects.length != 0 {
+                row.dormant = opcode_dormant(row, &run.repair, i+1);
+                row.previous_effect = run.repair.previous_effects.data[i];
+                if !row.dormant && (row.kind == TemporalOpcode.Write || row.kind == TemporalOpcode.ReadCount || row.kind == TemporalOpcode.Print) {
+                    run.history.last_effect = i+1;
+                }
+            }
+        }
+        work_vector_dispose(&run.repair.previous_effects);
         if values.length != 0 {
             foreach (var id in &run.history.input) {
                 var lane = &run.history.rows.data[id-1];

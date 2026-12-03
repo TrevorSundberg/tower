@@ -57,7 +57,7 @@ fn ide_opcode_trace(session: ExecutionSession*, t: IMTrace*, run: GraphTemporalR
     }
     foreach (var &call in &t.calls) { call.output_start = 0; call.output_end = 0; call.returned = true; }
     for (var i: usize = 0; i < run.writes.length; i++) {
-        var row = &h.rows.data[owner.effect_rows.data[i]-1];
+        var row = &h.rows.data[run.writes.data[i].occurrence-1];
         var invocation = ids.data[row.invocation];
         if invocation != 0 && row.kind == TemporalOpcode.Write {
             var call = &t.calls.data[invocation-1];

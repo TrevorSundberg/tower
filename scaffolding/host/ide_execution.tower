@@ -572,6 +572,8 @@ fn ide_graph_receipt(handle: u32, run: GraphTemporalRun*, prior: GraphTemporalRu
     if opcodes {
         ide_string(out, "backend", ide_execution(handle).fast_opcodes ? "fast" : "graph");
         ide_field(out, "occurrences", h.rows.length);
+        ide_field(out, "created", run.repair.created);
+        ide_field(out, "retired", run.repair.retired);
         ide_field(out, "operandEdges", preview && run.repair.resized ? run.repair.edges.length : h.edges.length);
         ide_field(out, "indexBytes", opcode_index_bytes(h));
         if preview && run.repair.moved.versions.length != 0 {
@@ -726,6 +728,8 @@ fn ide_opcode_rows(h: TemporalOpcodeHistory*, candidate: GraphTemporalRun*, firs
         var row = h.rows.data[id-1];
         if r != null && r.values.length != 0 {
             row.value = r.values.data[id-1];
+            row.dormant = opcode_dormant(&row, r, id);
+            if r.previous_effects.length != 0 { row.previous_effect = r.previous_effects.data[id-1]; }
             if which < r.selections.length && r.selections.data[which].row == id {
                 opcode_select_location(&row, &r.selections.data[which]); which++;
             }
@@ -749,6 +753,7 @@ fn ide_opcode_rows(h: TemporalOpcodeHistory*, candidate: GraphTemporalRun*, firs
             ide_field(out, "pc", h.instructions.data[id-1]-1);
         }
         ide_field(out, "kind", convert(usize, row.kind));
+        ide_text(out, row.dormant ? ",\"active\":false" : ",\"active\":true");
         ide_text(out, opcode_is_recorder(&row) ? ",\"recorder\":true" : ",\"recorder\":false");
         ide_field(out, "invocation", row.invocation); ide_field(out, "allocation", row.allocation);
         ide_field(out, "control", row.control); ide_field(out, "previousEffect", row.previous_effect);

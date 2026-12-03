@@ -35,10 +35,10 @@ fn opcode_byte_head(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, cel
 // Relink the same lane at its new address, between writes before and after
 // this occurrence. Overlapping destinations can temporarily contain two
 // different lanes of the same store while the remaining links are moved.
-fn opcode_move_binding(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, old: usize, address: usize,
-    id: usize, lane: usize): bool {
+fn opcode_unlink_binding(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, old: usize,
+    id: usize, lane: usize): usize {
     var at = opcode_byte_index(&memory.bytes, old);
-    if at == memory.bytes.length || memory.bytes.data[at].address != old { return false; }
+    if at == memory.bytes.length || memory.bytes.data[at].address != old { return 0; }
     var cell = &memory.bytes.data[at];
     var slot = &cell.version;
     while *slot != 0 {
@@ -47,12 +47,17 @@ fn opcode_move_binding(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, 
         slot = &link.previous;
     }
     var version = *slot;
-    if version == 0 { return false; }
+    if version == 0 { return 0; }
     var moved = &memory.versions.data[version-1];
     *slot = moved.previous;
     opcode_byte_head(h, memory, cell);
+    return version;
+}
 
-    at = opcode_byte_index(&memory.bytes, address);
+fn opcode_insert_binding(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, address: usize, version: usize): bool {
+    var moved = &memory.versions.data[version-1];
+    var id = moved.source.producer;
+    var at = opcode_byte_index(&memory.bytes, address);
     if at == memory.bytes.length || memory.bytes.data[at].address != address {
         if !work_vector_reserve(&memory.bytes, h.budget, memory.bytes.length+1) { return false; }
         if at < memory.bytes.length {
@@ -61,8 +66,8 @@ fn opcode_move_binding(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, 
         memory.bytes.length++;
         memory.bytes.data[at] = init(TemporalByteVersion){ address: address, ..default };
     }
-    cell = &memory.bytes.data[at];
-    slot = &cell.version;
+    var cell = &memory.bytes.data[at];
+    var slot = &cell.version;
     while *slot != 0 && memory.versions.data[*slot-1].source.producer > id {
         slot = &memory.versions.data[*slot-1].previous;
     }
@@ -70,4 +75,10 @@ fn opcode_move_binding(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, 
     *slot = version;
     opcode_byte_head(h, memory, cell);
     return true;
+}
+
+fn opcode_move_binding(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, old: usize, address: usize,
+    id: usize, lane: usize): bool {
+    var version = opcode_unlink_binding(h, memory, old, id, lane);
+    return version != 0 && opcode_insert_binding(h, memory, address, version);
 }
