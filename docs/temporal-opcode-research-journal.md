@@ -198434,6 +198434,34 @@ Continuation `e5a8fe6b-b466-5864-92d5-40a14b1774d4` stays on the original
 checkout to preserve the raw files and compare the application and SDK with
 leak detection enabled. Attribution of the 12,288 bytes remains open.
 
+### Draw #65 ships the WebGPU presentation fragment
+
+Draw reports that its full-scene comparison passed for the presentation fragment
+compiled with [Tower SDK `e2624f63`](https://github.com/TrevorSundberg/tower/tree/e2624f63f1821ad8f406183538756f39e97b33d5/distributions).
+The fragment grades the history color, selects the diagnostic view from frame
+flags and draws the visible FPS digits. Draw compared 48 pairs of RGBA images
+covering 16,902,752 pixels on an RTX 4060 Ti with NVIDIA driver 595.91.07.
+Draw's production native Vulkan path uses a separate bloom input and a combined
+LUT sampler. Draw peer receipt `95cd339f-e879-4e0a-a56c-c3921bc5b71f`
+records the WebGPU qualification.
+
+Rendering read the public revision before and after fetching the four assets below
+with `curl -fsSL` and hashing each response with SHA-256. Both release reads
+identified Draw `fcc03f3df98603da800f5fb28e52ee4db9821d8b`, archive
+`da19a3d895957671f8242141e974d053e86da68c947fe83ccb6d2b39a82b7473`.
+Draw identifies this as Jenkins #65. [Public release receipt](https://kinmenkill.com/game/kinmen-build.json)
+
+| Served asset under `/game/` | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `shaders/present.frag.wgsl` and `compact/shaders/present.frag.wgsl`, each | 7,845 | `936fb1738cdf9b96e85de63e8e4f63d4ecc745483b806f4c6b69f09996e5cdc4` |
+| `tower-active-pass/present.wasm` | 711 | `ff4851aed604e208e8a356df66d4065e7cd490a5b9269581a5889a4565ffc8b3` |
+| `tower-active-pass/graphics-imports.mjs` | 28,150 | `eefd4af4f09d86d46d20de1f31d1f74a6fe74aa7938d47a6d356f813b00ba5e3` |
+
+Both WGSL responses declare read-only RGBA16F history at group 1 binding 4,
+a 3D texture and sampler at group 0 bindings 298 and 806, and the frame uniform
+at group 0 binding 30. The recorder and provider have the same digests as the
+preceding Draw #64 integration. [Ordinary fragment](https://kinmenkill.com/game/shaders/present.frag.wgsl) · [Compact fragment](https://kinmenkill.com/game/compact/shaders/present.frag.wgsl)
+
 ### Draw application replay with fragment output helpers and separate scene depth
 
 Draw report `84d34d1f-5aa0-491b-b3d5-caf4c51b16a0` used [Draw
