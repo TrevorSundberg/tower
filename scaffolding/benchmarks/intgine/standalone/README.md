@@ -90,3 +90,8 @@ impulses to body 2 on tick 17. The full traces differ, the preceding 16 frames
 agree byte for byte, and body 16 retains all six words across the later 17
 frames. Inspect the recorded producers and dispatches for this independent
 body when qualifying repair. The clean files establish its observable state.
+
+Jenkins runs `check.sh NEW_DIRECTORY --native` in the Linux language check.
+It uses that build's Tower compiler, verifies ABI bounds and compares arithmetic
+and a complete clamped frame to the frozen .NET results. The default check
+also builds the C# project and compares all revisions.

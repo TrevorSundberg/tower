@@ -5,21 +5,31 @@ case_dir=scaffolding/benchmarks/intgine/standalone
 compiler=${TOWERC:-bootstrap/linux-x64/towerc}
 dotnet=${DOTNET:-dotnet}
 out=${1:?Pass a fresh output directory}
+suite=${2:---all}
+if (( $# > 2 )) || [[ $suite != --all && $suite != --native ]]; then
+    echo "Usage: $0 NEW_OUTPUT_DIRECTORY [--native|--all]" >&2
+    exit 2
+fi
 mkdir "$out"
 out=$(cd "$out" && pwd)
 flags=(--target x86_64-pc-linux-gnu --cc "${CLANG:-clang-19}")
 if [[ -n ${TOWER_SYSROOT:-} ]]; then flags+=(--sysroot "$TOWER_SYSROOT"); fi
-export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
-"$dotnet" build "$case_dir/Standalone.csproj" -c Release --artifacts-path "$out/build" -p:UseSharedCompilation=false --disable-build-servers
-ref=("$dotnet" "$out/build/bin/Standalone/release/Standalone.dll")
 "$compiler" "$case_dir/math_checks.tower" "${flags[@]}" --emit exe -o "$out/math"
 "$compiler" "$case_dir/main.tower" "${flags[@]}" --emit exe -o "$out/scene"
 "$compiler" "$case_dir/scene_abi.tower" "${flags[@]}" --library --emit object --raw-ir "$out/scene.raw.ll" --optimized-ir "$out/scene.opt.ll" -o "$out/scene.o"
-"${LLD:-ld.lld-19}" -shared -z defs -soname libintgine_fixture.so "$out/scene.o" -o "$out/libintgine_fixture.so"
-export LD_LIBRARY_PATH="$out${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 "$compiler" "$case_dir/abi_contract.tower" "${flags[@]}" --emit exe --link "$out/scene.o" -o "$out/abi_contract"
 "$out/abi_contract"
 "$out/math" > "$out/tower.math"
+printf '\021\000\001\020\000\144\000' > "$out/clamped.in"
+"$out/scene" < "$out/clamped.in" > "$out/clamped.out"
+(cd "$out" && sha256sum -c "$OLDPWD/$case_dir/native.sha256")
+if [[ $suite == --native ]]; then exit 0; fi
+
+export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+"$dotnet" build "$case_dir/Standalone.csproj" -c Release --artifacts-path "$out/build" -p:UseSharedCompilation=false --disable-build-servers
+ref=("$dotnet" "$out/build/bin/Standalone/release/Standalone.dll")
+"${LLD:-ld.lld-19}" -shared -z defs -soname libintgine_fixture.so "$out/scene.o" -o "$out/libintgine_fixture.so"
+export LD_LIBRARY_PATH="$out${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 "${ref[@]}" math > "$out/ref.math"
 cmp "$out/tower.math" "$out/ref.math"
 
@@ -46,7 +56,6 @@ check_input deleted
 cat "$out/prefix" "$out/impulse" "$out/impulse" "$out/suffix" > "$out/inserted.in"
 check_input inserted
 # The solitary seventeenth body's first impulse clamps to identical velocity.
-printf '\021\000\001\020\000\144\000' > "$out/clamped.in"
 printf '\021\000\001\020\000\156\000' > "$out/converged.in"
 check_input clamped
 check_input converged

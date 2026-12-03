@@ -29,3 +29,10 @@ done
   npm ci --prefix editors/tower
   npm test --prefix editors/tower
 )
+
+printf 'Standalone fixed-point arithmetic, native ABI and state output for %s\n' "$revision"
+(
+  stage=$(mktemp -d)
+  trap 'rm -r -- "$stage"' EXIT
+  TOWERC="$native/towerc" bash scaffolding/benchmarks/intgine/standalone/check.sh "$stage/native" --native
+)

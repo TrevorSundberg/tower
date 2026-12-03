@@ -210501,3 +210501,20 @@ alone also rebuilt it once. Object output remained clean for link-only
 changes. Code, fixtures, raw passes and failures, device reports, images,
 command lines, timing samples and receipts are indexed in assignment
 `c31a689d-c1d6-4b3d-b536-21ec5c99aad8.tar.gz`.
+
+Jenkins' Linux language check now runs the native part of the standalone
+fixture with the current checkout's built compiler. It verifies the ABI
+failure cases and two frozen SHA-256 oracles established by the independent
+.NET run (4,921 arithmetic values and an 824-byte state trace). The full
+standalone check also builds the managed project and checks every revised
+state. Both command paths passed with the published bootstrap on the control
+host. No new service or package installation is needed by the native CI gate.
+
+On the published bootstrap, the ordinary `--interpret` and `--interpret-fast`
+paths each produced the same 824 bytes for the convergent input. For the
+`scene_abi.tower` library the optimized native `--execution-profile` probes
+both returned 1 before object emission. The frame profile rejected branching
+private borrows at `fixed_math.tower:70`. The scalar profile rejected the
+`tower_trap` call at `fixed_math.tower:23`. Those bounded profiles provide no
+optimized native repair receipt for this scene. The Graph and Fast retained
+opcode sessions have separate acceptance paths.
