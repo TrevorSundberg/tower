@@ -201135,6 +201135,26 @@ statuses and check runs for that revision. The live receipt still reported
 `5818920fc9a0e0274c16932fee1b899e595c5d14ff6f01b6f7fd86ecce78f538`.
 Matching Jenkins and hosted delivery remain open.
 
+Rendering verified all 400 entries in the coordinator archive (4,447,722
+bytes, SHA-256 `510447141d00efb9f0a61f84a78998da4afe67c3ac2eae03f95304d9524f3aed`)
+and all 97 entries in the Git qualification packet. The rebound SPIR-V
+reflects read-only set 1 binding 6. The Vulkan trace wrote 96 bytes at
+binding 6 and offset 3,680, and the WebGPU receiver recorded binding 6 with
+a 96-byte range on the asset buffer. Stock, edited binding and restore each
+returned the same 3,884 CPU reference bytes after completion on both APIs.
+The two restored shader modules and their manifests matched stock exactly.
+After the binding-2 collision, the native executable, object and depfile
+matched their pre-refusal digests.
+
+The old and fixed validation-layer leak reports identify the same 4,056
+bytes in 11 allocations. The 3,040-byte allocation at layer offset
+`+0xb4a289` also appears in the earlier ALLOCATE control. That comparison
+does not establish the origin of the entire 4,056 bytes. The native TSan
+runs both stopped in the driver thread. Jenkins #300 started on descendant
+`99cd1b06d`. Rendering assignment `edf96dfd-411b-4b5c-b2d9-e82dfc95ef19`
+will exercise this native dispatch on a caller-owned command buffer, with a
+discarded recording and a subsequent fenced submission.
+
 ### DXC archive acquisition in a fresh two-job Windows tooling package
 
 The distributed compiler manager assigned host 2 experiment
