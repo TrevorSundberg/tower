@@ -142,7 +142,7 @@ function deviceState(device) {
 async function graphicsSession(device, compiledShaders, ownsDevice) {
   const state = deviceState(device);
   const borrowed = new Map();
-  let closed = false, recording, callerCompute, planePair;
+  let closed = false, recording, callerCompute, viewSelection, planePair;
   const shaders = new Map(), requests = new Map(), pipelines = new Map(), pending = new Set();
   let selectedCompute;
   let objects = new Map();
@@ -233,7 +233,6 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
     computePass(pass).setPipeline(resident ?? get(id));
     if (resident && callerCompute?.id !== Number(pass)) (current.pipelines ??= new Set()).add(resident);
   });
-  const end = raw(pass => get(pass).end());
   function requireProviderFrame() {
     if (recording || callerCompute) throw Error('Caller recording owns this command batch');
   }
@@ -436,7 +435,23 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
       recording.encoder = recording.view = undefined;
       return recording.passId;
     }),
-    webgpu_encoder_compute:raw(id => handle(get(id).beginComputePass())),
+    webgpu_borrow_layer_view:raw((id,level,first,count,arrayView) => {
+      if (!viewSelection || viewSelection.id !== Number(id)) throw Error('Invalid or expired caller texture');
+      const view = viewSelection.texture.createView({dimension:arrayView ? '2d-array' : '2d',
+        baseMipLevel:level,mipLevelCount:1,baseArrayLayer:first,arrayLayerCount:count});
+      const viewId = handle(view,borrowed);
+      viewSelection.handles.push(viewId);
+      return viewId;
+    }),
+    webgpu_encoder_compute:raw(id => {
+      if (!callerCompute?.encoder || callerCompute.encoderId !== Number(id))
+        return handle(get(id).beginComputePass());
+      if (callerCompute.pass) throw Error('A caller compute pass is already open');
+      const passId = allocateHandle();
+      callerCompute.pass = callerCompute.encoder.beginComputePass();
+      callerCompute.id = passId;
+      return passId;
+    }),
     webgpu_render_pipeline:raw((pass,id) => {
       const resident = pipelines.get(Number(id));
       if (resident) {
@@ -502,7 +517,13 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
     webgpu_compute_dispatch:raw((pass,x,y,z) => computePass(pass).dispatchWorkgroups(x,y,z)),
     webgpu_render_draw:raw((pass,n,instances,first,base) => { renderPass(pass).draw(n,instances,first,base); current.count = n >>> 0; }),
     webgpu_render_draw_indirect:raw((pass,buffer,offset) => renderPass(pass).drawIndirect(get(buffer),integer(offset))),
-    webgpu_compute_end:end,
+    webgpu_compute_end:raw(id => {
+      if (callerCompute?.encoder && callerCompute.id === Number(id)) {
+        const pass = callerCompute.pass;
+        callerCompute.pass = callerCompute.id = undefined;
+        pass.end();
+      } else get(id).end();
+    }),
     webgpu_render_end:raw(id => {
       renderPass(id).end();
       if (recording?.passId === Number(id)) recording.pass = undefined;
@@ -597,26 +618,44 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
   const session = {imports, finish};
   if (ownsDevice) session.readSubmission = readSubmission;
   else {
-    // Only setPipeline, setBindGroup and dispatch can resolve this pass.
-    // The caller retains the encoder and the exclusive right to end the pass.
-    session.recordComputePass = (pass, callback) => {
+    function recordCompute(scope, callback, id) {
+      callerCompute = scope;
+      try {
+        const result = callback(id);
+        if (scope.encoder && scope.pass) throw Error('Guest returned with an open compute pass');
+        return result;
+      } catch (error) {
+        // A throwing import unwinds the guest before it can end the pass.
+        if (scope.encoder && scope.pass) {
+          try { scope.pass.end(); }
+          catch (cleanup) { throw new AggregateError([error,cleanup],error.message,{cause:error}); }
+        }
+        throw error;
+      } finally {
+        for (const handle of scope.handles) objects.delete(handle);
+        callerCompute = undefined;
+      }
+    }
+    function requireIdleBatch() {
       requireOpen();
       if (callerCompute || recording || framePointer || current.submitted || current.reads.size || canvas)
         throw Error('WebGPU command batch is already in use');
+    }
+    // A pass lent directly by the caller can only be bound and dispatched.
+    session.recordComputePass = (pass, callback) => {
+      requireIdleBatch();
       if (!(pass instanceof GPUComputePassEncoder)) throw TypeError('Expected a caller GPUComputePassEncoder');
-      callerCompute = {id:allocateHandle(),pass,handles:[]};
-      try { return callback(callerCompute.id); }
-      finally {
-        // The native commands retain the recorded groups. Drop the lookup
-        // handles created by this callback, even when the caller cancels it.
-        for (const id of callerCompute.handles) objects.delete(id);
-        callerCompute = undefined;
-      }
+      const id = allocateHandle();
+      return recordCompute({id,pass,handles:[]}, callback, id);
+    };
+    session.recordComputeEncoder = (encoder, callback) => {
+      requireIdleBatch();
+      if (!(encoder instanceof GPUCommandEncoder)) throw TypeError('Expected a caller GPUCommandEncoder');
+      const encoderId = allocateHandle();
+      return recordCompute({encoderId,encoder,handles:[]}, callback, encoderId);
     };
     session.openRecording = (encoder,view) => {
-      requireOpen();
-      if (recording || callerCompute || framePointer || current.submitted || current.reads.size || canvas)
-        throw Error('WebGPU command batch is already in use');
+      requireIdleBatch();
       if (!(encoder instanceof GPUCommandEncoder && view instanceof GPUTextureView))
         throw TypeError('Expected a caller GPUCommandEncoder and GPUTextureView');
       const scope = {id:allocateHandle(),encoder,view};
@@ -642,6 +681,20 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
         return retired;
       }
       return {handle:scope.id, submitted:() => release(true), abandon:() => release(false)};
+    };
+    session.borrowTextureViews = (texture, select) => {
+      requireOpen();
+      if (viewSelection) throw Error('WebGPU view selection is already in use');
+      if (!(texture instanceof GPUTexture)) throw TypeError('Expected a caller GPUTexture');
+      const handles = [], id = allocateHandle();
+      viewSelection = {id,texture,handles};
+      try {
+        select(id);
+        return handles;
+      } catch (error) {
+        for (const handle of handles) borrowed.delete(handle);
+        throw error;
+      } finally { viewSelection = undefined; }
     };
     session.borrow = resource => {
       requireOpen();

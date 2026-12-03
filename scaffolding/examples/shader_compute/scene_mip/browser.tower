@@ -1,4 +1,5 @@
 import tower;
+import .temporal_halo.fixture as fixture;
 import .temporal_halo.scene_planes.scene_package as scene;
 import .temporal_halo.scene_planes.scene_record;
 import .array_mip.browser as mip;
@@ -8,4 +9,27 @@ import selected_provider as browser;
 
 export fn create_scene_module(device: browser.BrowserDevice*): GpuShader* {
     return scene.create_scene_module(device);
+}
+
+// Order matches the view arguments to record_scene_mip below.
+export fn select_scene_mip_views(texture: browser.BrowserTexture*, layers: u32): void {
+    browser.webgpu_borrow_layer_view(texture, 0, fixture.SourceLayer, 1, false);
+    browser.webgpu_borrow_layer_view(texture, 0, fixture.DepthLayer, 1, false);
+    browser.webgpu_borrow_layer_view(texture, 0, fixture.ResultLayer, 1, false);
+    browser.webgpu_borrow_layer_view(texture, 0, 0, layers, true);
+    browser.webgpu_borrow_layer_view(texture, 1, 0, layers, true);
+}
+
+export fn record_scene_mip(device: browser.BrowserDevice*, encoder: browser.BrowserEncoder*,
+    scene_pipeline: GpuComputePipeline*, mip_pipeline: GpuComputePipeline*, color: browser.BrowserView*,
+    depth: browser.BrowserView*, output: browser.BrowserView*, previous: browser.BrowserView*,
+    next: browser.BrowserView*, width: u32, height: u32, layers: u32): void {
+    var scene_pass = browser.webgpu_encoder_compute(encoder);
+    record_scene(device, scene_pass, scene_pipeline, color, depth, output, width, height);
+    browser.gpu_end_compute(scene_pass);
+
+    var mip_pass = browser.webgpu_encoder_compute(encoder);
+    record_selected_level(device, mip_pass, mip_pipeline, previous, next,
+        width > 1 ? width / 2 : 1, height > 1 ? height / 2 : 1, layers);
+    browser.gpu_end_compute(mip_pass);
 }

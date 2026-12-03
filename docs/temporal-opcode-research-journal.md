@@ -204383,3 +204383,97 @@ manifest `512ce09edd99fa75c3a067563a52fecd3de23fb1d08bef428d932284f037a8bc`.
 Matching Jenkins success and hosted publication of the combined guest remain
 unverified. This follow-up adds the recorded run and its receipt. Runtime
 measurements belong to the source revisions above. [Live receipt](https://tower-lang.org/kinmen-build.json)
+
+## Recording the dependent scene and mip passes from Tower
+
+Host 12, rendering assignment `581119b4-332e-460d-826b-4e48263edd9c`.
+Main started at `7d1da59d5c7a7eec5c5a178e4f69440c42e71a05`.
+All members of its 200,395-byte single-guest packet passed the manifest
+check (archive SHA-256 `344de12fbb98dc586bb60ab1361a4a2173fe22b1b8849f331b5b1a8bb36a408e`).
+The installed caller from `999ffa999e9443570aa71c7f43c88b191f7683be`
+began and ended two passes in JS. Compare that exact installation against
+one synchronous Tower call using the same physical device and uploads.
+
+**Implementation.** At setup the Tower selector borrows three mip-zero
+2D views (layers 1, 3 and 2) and two five-layer array views (mips 0 and
+1). The caller can also supply five view handles directly. The ordinary
+Tower function opens a compute pass on the lent encoder, calls
+`record_scene`, ends the pass, then repeats with `record_selected_level`.
+The original pass-level and standalone entries remain callable. The browser
+resolves the encoder capability only for begin-compute. The synchronous
+scope retires both pass IDs and all temporary group/layout handles. If
+an import throws, it ends the open pass before returning the diagnostic.
+The caller discards the partial encoder. Session close retires borrowed
+views and resident pipelines.
+
+**Device evidence.** The clean Linux x64 build produced compiler SHA-256
+`49e1b129b7949eb9a44bc3d5db76bab57cf6a965b7ac042bd03f1f63f0796926`.
+The first attempt to declare the view operation in the optional browser
+texture module failed because the packaged kit lacks that module. Moving
+the declaration to the shipped provider and rebuilding the clean kit
+completed the public Make install. The stock and restored Wasm both
+hashed to `0ca90d50aa3ae348eb23198971805fb86c5ccdcbced7ef8d1ef7a2b249d2c68a`.
+The scale edit, depth edit and rejected collision reproduced the preceding
+WGSL bytes or build diagnostic. The failed build preserved the prior guest,
+depfile and installation.
+
+Chromium 159.0.8154.6 selected physical NVIDIA GeForce RTX 4070 Ti,
+Vulkan, NVIDIA 595.99.02. On the 13×11×5 fixture the receiver observed
+one entry into `record_scene_mip`, two ordered begin/dispatch/end sequences
+(2×2×1 then 1×1×5), both caller copies and one submit. Each prepared
+recorder created five views, each composed recording created zero. Native
+groups referenced the selected views at group 1 slots 100/164/1 or
+100/173/1 and group 0 slots 740/21. Both module strings delivered to the
+device matched their pinned bytes. Every completed replay checked all
+14,368 and 6,688 mapped bytes against the guarded CPU output. The stock,
+eighth, depth, restored, omitted and discard outputs also matched the
+retained physical mappings. Swapping the two sampled views at either depth
+slot produced mapped SHA-256 `ede20b37e205563ca50389dcc0df2d1616a41982e135882cc4a1e374bb12905d`
+and `00a8b30e68c7833530ed76548bd05c09f7fbe2fce802b48611d1eaa2e17dd06c`.
+The swapped scene matched the retained physical and CPU texels. The mip
+oracle reduced those texels independently.
+
+A failed view selection revoked its earlier grant. A foreign mip view
+raised `Invalid or expired WebGPU handle` after the scene dispatch and
+before the mip dispatch. Both passes ended on the discarded encoder.
+After an ordinary return, lookups of the encoder, both pass IDs and all
+three temporary group/layout IDs failed. After the foreign view error,
+both pass IDs and both allocated group/layout IDs failed. A new valid call
+on the same session reproduced the complete ordinary output. The first
+stale-encoder observer accidentally appended failed probes while iterating
+its log. The receiver was terminated and drained. Recording only successful
+begins fixed the observer.
+
+**Timing.** Ryzen 5 5600X, Linux x64, LLVM 19.1.7, Node 24.22.3, both
+station timing locks, CPUs 0–5, one compiler job, one browser caller and
+one queue. Physical pixels passed in both arms before one warmup and 12
+alternating samples per arm on the same device. Each open prepared a fresh
+session. Both recordings used the same views and pipelines and separate
+uploads, copies and submissions. All measured returns matched. Intervals
+below are median milliseconds. The open includes local fetch, instantiation,
+both module checks, pipeline preparation and view selection.
+
+| Caller | Open | First record | Queue to completion | Map | Second record | Queue to completion | Map |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Sealed JS sequence | 10.260 | 0.0600 | 3.1875 | 0.1000 | 0.0500 | 1.0150 | 0.0850 |
+| Tower sequence | 10.275 | 0.0600 | 3.2000 | 0.1025 | 0.0575 | 1.1950 | 0.0900 |
+
+An initial prototype created five native views per recording and measured
+0.0925 ms versus 0.0625 ms in JS. Selecting the views once at setup
+preserved the resident scene-group reuse. The final guest grew from 12,020
+to 12,573 bytes. The entire build, CPU oracle, edits and browser receiver
+took 11.077 s wall, 8.945 s user, 1.093 s system, 345,536 KiB peak child RSS.
+These browser clocks include queue scheduling and earlier uploads. GPU
+timestamps, per-allocation browser memory and multi-caller scaling were
+unmeasured. [Reproduction and application entry](../scaffolding/examples/shader_compute/scene_mip/README.md)
+
+**Instrumentation.** Nine focused JS provider tests passed. WebGPU
+validation, internal and allocation scopes completed cleanly. The stock
+guest linked after LLVM local-bounds and passed the physical controls.
+Optimized IR contained the new export and no emitted bounds trap. Clang
+rejected ASan and TSan for wasm32-unknown-unknown. Full Dawn backend
+validation with SDK layer 1.4.335 attached to the physical device. The
+layer check failed on `VUID-VkPhysicalDeviceProperties2-pNext-pNext`
+during adapter enumeration, also reproduced by the adapter-only control
+before device creation. The composed check produced identical mappings
+with that layer attached and logged no further VUID.

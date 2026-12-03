@@ -13,9 +13,21 @@ export async function openSceneMip(session, texture, mipURL = 'mip.wasm') {
 // Both typed recorders borrow passes from the caller.
 export async function openInstalledSceneMip(session, url = 'scene_mip.wasm') {
   const prepare = await instantiateComputeGuest(session, url);
-  const planes = sceneRecorder(session, await prepare('create_scene_module', 'scene_digest'));
-  const mip = mipRecorder(session, await prepare('create_module', 'mip_digest'));
-  return {planes, mip};
+  const scene = await prepare('create_scene_module', 'scene_digest');
+  const level = await prepare('create_module', 'mip_digest');
+  function record(encoder, views, width, height, layers) {
+    if (views.length !== 5) throw Error('Expected color, depth, output, previous and next view handles');
+    return session.recordComputeEncoder(encoder, id =>
+      scene.app.record_scene_mip(scene.device, id, scene.pipeline, level.pipeline, ...views, width, height, layers));
+  }
+  return {
+    record, planes:sceneRecorder(session, scene), mip:mipRecorder(session, level),
+    recorder(texture) {
+      const {width,height,depthOrArrayLayers} = texture;
+      const views = session.borrowTextureViews(texture, id => scene.app.select_scene_mip_views(id, depthOrArrayLayers));
+      return encoder => record(encoder, views, width, height, depthOrArrayLayers);
+    },
+  };
 }
 
 export function sceneMipRecorder(session, texture, planes, mip) {

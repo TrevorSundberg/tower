@@ -28,9 +28,7 @@ async function check(variant, compare = false) {
     'device.mjs':here('device.mjs'), 'initial.bin':join(pin,'initial.bin'), 'upload.bin':join(pin,'upload.bin'),
   });
   if (compare) {
-    files['scene.wasm'] = join(out,'legacy/scene/scene.wasm');
-    files['mip.wasm'] = join(out,'legacy/mip/mip.wasm');
-    for (const name of hostFiles) files['baseline/'+name] = join(out,'baseline',name);
+    for (const name of inventory) files['baseline/'+name] = join(out,'prior/install/stock',name);
   }
   const label = compare ? 'comparison' : variant;
   const requests = [], opens = [], receipts = [], samples = [];
@@ -51,10 +49,11 @@ async function check(variant, compare = false) {
   let moduleIndex = 0;
   async function open(legacy, observed) {
     const start = requests.length;
-    const {openMs,shaders} = await page.evaluate(old => window.openFixture(old),legacy);
+    const {openMs,shaders,viewCount} = await page.evaluate(old => window.openFixture(old),legacy);
     const fetched = requests.slice(start);
-    assert.deepEqual(fetched,legacy ? ['/scene.wasm','/mip.wasm'] : ['/scene_mip.wasm']);
+    assert.deepEqual(fetched,legacy ? ['/baseline/scene_mip.wasm'] : ['/scene_mip.wasm']);
     if (observed) {
+      assert.equal(viewCount,5);
       const expected = [variant === 'depth' ? join(out,'depth.wgsl') : join(pin,'scene.wgsl'),
         join(pin,variant === 'eighth' ? 'eighth.wgsl' : 'stock.wgsl')];
       const modules = [];
@@ -62,10 +61,10 @@ async function check(variant, compare = false) {
       for (const [i,file] of expected.entries()) {
         const data = Buffer.from(shaders[moduleIndex+i]);
         assert.deepEqual(data,await readFile(file));
-        await writeFile(join(evidence,label+'-'+(legacy?'two':'one')+'-'+i+'.wgsl'),data);
+        await writeFile(join(evidence,label+'-'+(legacy?'js':'tower')+'-'+i+'.wgsl'),data);
         modules.push({bytes:data.length,sha256:digest(data)});
       }
-      opens.push({legacy,openMs,fetched,modules});
+      opens.push({legacy,openMs,fetched,viewCount,modules});
     }
     return openMs;
   }
@@ -74,9 +73,13 @@ async function check(variant, compare = false) {
     const omitted = control === 'omitted', discard = control === 'discard';
     const name = omitted ? 'omitted' : variant === 'eighth' ? 'eighth' : 'quarter';
     const expected = frozen.receipts.find(r => r.name===name && r.discard===discard);
-    const {bytes,events,construction,...times} = await page.evaluate(
-      ([omit,drop]) => window.replay(omit,drop),[omitted,discard]);
+    const swapped = control === 'swapped';
+    const {bytes,calls,events,construction,...times} = await page.evaluate(
+      args => window.replay(...args),[omitted,discard,swapped]);
     if (traced) {
+      assert.equal(construction.views,omitted ? 2 : 0);
+      assert.deepEqual(calls, omitted ? ['record_selected_level'] :
+        legacy ? ['record_scene','record_selected_level'] : ['record_scene_mip']);
       const trace = structuredClone(expected.events);
       const oldEncoder = trace[2].encoder;
       const encoder = events[2].encoder;
@@ -87,6 +90,8 @@ async function check(variant, compare = false) {
         if (event.encoders) event.encoders = event.encoders.map(id => id+encoder-oldEncoder);
         if (event.op === 'dispatch') {
           event.shader = moduleIndex+(event.index===0 ? 1 : 0);
+          if (swapped && event.index===1)
+            [event.bindings[0].view.baseArrayLayer,event.bindings[1].view.baseArrayLayer] = [3,1];
           if (variant==='depth' && event.index===1) event.bindings[1].binding = 173;
         }
       }
@@ -95,18 +100,37 @@ async function check(variant, compare = false) {
     const buffers = [];
     for (const [i,ref] of expected.buffers.entries()) {
       const data = Buffer.from(bytes[i]);
-      assert.deepEqual(data,await readFile(join(reference,ref.file)),variant+' '+control+' level '+i);
+      const priorPhysical = await readFile(join(reference,ref.file));
+      const size = i ? [6,5] : [13,11];
+      const cpuFile = swapped ? join(out,i ? 'swap-quarter.bin' : 'swap.bin') :
+        join(pin,i ? (discard ? 'upload' : name)+'.bin' : (discard || omitted ? 'initial.bin' : 'expected.bin'));
+      const cpu = await readFile(cpuFile);
+      const wanted = Buffer.alloc(priorPhysical.length,0xa5);
+      const stride = size[0]*16;
+      for (let row=0; row<size[1]*5; row++)
+        cpu.copy(wanted,256+row*256,row*stride,(row+1)*stride);
+      assert.deepEqual(data,wanted,variant+' '+control+' CPU level '+i);
+      if (!swapped) assert.deepEqual(data,priorPhysical,variant+' '+control+' prior device level '+i);
       if (traced) {
-        const file = [label,legacy?'two':'one',control,i].join('-')+'.mapped';
+        const file = [label,legacy?'js':'tower',control,i].join('-')+'.mapped';
         await writeFile(join(evidence,file),data);
-        buffers.push({file,bytes:data.length,sha256:digest(data),texelSha256:ref.texelSha256});
+        buffers.push({file,bytes:data.length,sha256:digest(data),texelSha256:digest(cpu)});
       }
     }
-    if (traced) receipts.push({legacy,control,events,construction,buffers});
+    if (traced) receipts.push({legacy,control,calls,events,construction,buffers});
     return times;
   }
   await open(false,true);
   await replay('composed',false,true);
+  let recovery;
+  if (!compare && variant==='stock') {
+    recovery = await page.evaluate(() => window.checkRecovery());
+    assert.deepEqual(recovery.entries,['record_scene_mip']);
+    assert.deepEqual(recovery.events.map(e => e.op),['begin','dispatch','end','begin','end']);
+    assert.equal(new Set(recovery.events.map(e => e.encoder)).size,1);
+    await replay('recovered',false,true);
+  }
+  if (!compare && ['stock','depth'].includes(variant)) await replay('swapped',false,true);
   if (!compare && variant==='stock') {
     await replay('omitted',false,true);
     await replay('discard',false,true);
@@ -120,7 +144,8 @@ async function check(variant, compare = false) {
       for (const legacy of sample%2 ? [true,false] : [false,true]) {
         const openMs = await open(legacy,false);
         const times = await replay('composed',legacy,false);
-        samples.push({sample,legacy,openMs,...times});
+        const repeat = await replay('composed',legacy,false);
+        samples.push({sample,legacy,openMs,...times,repeat});
       }
     }
   }
@@ -129,13 +154,15 @@ async function check(variant, compare = false) {
   const wasmBytes = {};
   for (const [url,path] of Object.entries(files)) if (url.endsWith('.wasm')) wasmBytes[url] = (await stat(path)).size;
   await page.close();
-  return {variant,compare,adapter,wasmBytes,opens,receipts,requests,samples,completed:true,validationErrors:0};
+  return {variant,compare,adapter,wasmBytes,opens,receipts,recovery,requests,samples,completed:true,validationErrors:0};
 }
 
 try {
   const runs = [];
-  for (const variant of ['stock','eighth','depth','restored']) runs.push(await check(variant));
-  runs.push(await check('stock',true));
+  const stockOnly = process.argv[3] === '--stock-only';
+  for (const variant of stockOnly ? ['stock'] : ['stock','eighth','depth','restored'])
+    runs.push(await check(variant));
+  if (!stockOnly) runs.push(await check('stock',true));
   await writeFile(join(evidence,'device.json'),JSON.stringify({chromium:browser.version(),runs},null,2)+'\n');
   console.log('Verified both installed compute stages and complete mappings on '+runs[0].adapter.description);
 } finally { await browser.close(); }

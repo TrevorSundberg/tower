@@ -65,6 +65,9 @@ extern fn webgpu_queue_write_texture_3d(queue: BrowserQueue*, texture: BrowserTe
     bytes_per_row: u32, rows_per_image: u32, width: u32, height: u32, depth: u32): void;
 extern fn webgpu_device_nearest_sampler(device: BrowserDevice*, address_u: BrowserAddressMode): BrowserSampler*;
 extern fn webgpu_texture_view(texture: BrowserTexture*): BrowserView*;
+// During borrowTextureViews, append a session-borrowed view of one mip.
+extern fn webgpu_borrow_layer_view(texture: BrowserTexture*, level: u32,
+    first: u32, count: u32, array_view: bool): BrowserView*;
 extern fn webgpu_device_buffer(device: BrowserDevice*, usage: u32, size: usize, mapped: bool): GpuBuffer*;
 extern fn webgpu_buffer_write_mapped(buffer: GpuBuffer*, source: void*, size: usize): void;
 extern fn webgpu_buffer_unmap(buffer: GpuBuffer*): void;

@@ -33,12 +33,12 @@ append its own copies.
 
 ```js
 import {openBorrowedGraphics} from './graphics-imports.mjs';
-import {openInstalledSceneMip, sceneMipRecorder} from './scene_mip.mjs';
+import {openInstalledSceneMip} from './scene_mip.mjs';
 
 const session = await openBorrowedGraphics(device);
 try {
-  const {planes, mip} = await openInstalledSceneMip(session);
-  const record = sceneMipRecorder(session, texture, planes, mip);
+  const pair = await openInstalledSceneMip(session);
+  const record = pair.recorder(texture);
   const encoder = device.createCommandEncoder();
   record(encoder);
   for (const [level, size] of [[13,11,5], [6,5,5]].entries()) {
@@ -52,6 +52,16 @@ try {
   await session.finish(false);
 }
 ```
+
+At setup, Tower selects the three plane views and two whole-level views.
+The session retains their handles until close. Each synchronous `record(encoder)`
+enters `record_scene_mip` once. Tower opens the scene pass, records and
+ends it, then opens, records and ends the mip pass on the same encoder.
+A caller with registered views can use
+`pair.record(encoder, [color, depth, output, previous, next], width, height, layers)`.
+The handles must belong to this session. On a recording error, discard
+the partially recorded encoder. The provider ends any pass still open
+and revokes temporary pass, layout and group handles before returning.
 
 The caller can also open its own passes and call
 `planes(pass, color, depth, output, width, height)` and
@@ -80,8 +90,8 @@ bash scaffolding/examples/shader_compute/scene_mip/check.sh "$out/check"
 ```
 
 The check verifies the retained composition packet from Tower
-`3c9226666580437846654fae2aa8e7d043a686ed` and rebuilds both standalone
-guests byte for byte. It builds the combined application from its public entry,
+`3c9226666580437846654fae2aa8e7d043a686ed` and the single-guest
+installation sealed at `7d1da59d5c7a7eec5c5a178e4f69440c42e71a05`. It builds the combined application from its public entry,
 then relocates the sources and edits the mip scale and scene depth slot
 independently. A rejected slot collision preserves the working Wasm and
 depfile. Restoring both suppliers must reproduce the original Wasm.
@@ -89,11 +99,17 @@ depfile. Restoring both suppliers must reproduce the original Wasm.
 Each single-guest run exposes one Wasm URL alongside the host modules and
 two input uploads. The receiver checks the two strings actually passed to
 `createShaderModule`, pipeline and view identities at dispatch, both copies
-and one submission. The comparison loads the two-guest host from the accepted
-Git revision on the same device, opens fresh sessions and alternates the
-two configurations after qualifying both. The open interval includes fetching,
+and one submission. The comparison runs the sealed JS-sequenced caller from
+`999ffa999e9443570aa71c7f43c88b191f7683be` on the same device, opens fresh
+sessions and alternates callers after qualifying both. It records twice on
+each live session. Each recording gets a fresh encoder, submission and readback. The open interval includes fetching,
 instantiation, digest checks, pipeline preparation and view registration.
 Separate intervals cover CPU recording, submit through completion and mapping.
+The receiver also exercises ordinary and swapped views at depth slots 164
+and 173, a partially failed view selection and a foreign mip view during
+recording. It checks the original diagnostic, expired handles and the next
+complete guarded readback. A swapped scene uses the previously verified CPU
+and physical level zero and its independently reduced CPU level one.
 
 For each replay the receiver compares both complete mappings, including
 the 256-byte prefix and 32-byte suffix of each buffer and the padding
