@@ -196234,3 +196234,49 @@ The owner also saw a longer Base64 value change without a Graph stdout mark. The
 Truncation has no store at the missing byte. The runtime retains the previous acknowledged stdout snapshot while preparing the new one. It now exposes the old suffix until acceptance, and the bridge reports its byte interval with up to 32 preview bytes. The Graph pane places a removal annotation beside the output. A fresh or unacknowledged baseline cannot supply a removal receipt. Old stream modules can supply the verified extent without the preview.
 
 The canonical checked-in Linux x64 compiler built the changed stream_history.tower for wasm32-unknown-unknown with one job and clang-19. The Node 24 bridge test used that actual Wasm module. For the transcribed 42-byte stdin ending in fdd, appending f added Zg== at stdout [56,60). Backspace reported the same four removed bytes, no changed surviving range and the original 56-byte output. An intervening unacknowledged run did not displace the baseline. Repeating the accepted value produced no removal; deleting to empty reported [0,56) with a bounded preview. The extended browser regression verifies the actual marks beyond the source budget and their removal on an identical keyboard edit. Browser qualification is assigned to b184f102-aa37-4f50-9598-17550e73de21.
+
+### Cost of reading scaffolding in isolated Node test processes
+
+The distributed compiler manager assigned host 10 experiment `7f40aa0c-13e3-4a76-bff4-36597145bc5a`. The loader blob `97ee0032bec2bb66acbe7186d6fb3abdeba2ce5c` is identical at the reported main `035bf2e5`, the assigned base `d4e6d69e5a9490ca6f066ba6c18e974699e4b3f1` and the comparison release `4cd25e6f6667edeb9f210e69dd0f3996d5af392b`. The assignment tests the effect on the complete Node phase. Jenkins #252's reported 269 seconds came from a different executor.
+
+The host helpers expose ordered mutable path/text rows and ordered builtins. The compiler test host indexes those rows by path. Fixture selection edits and replaces project uploads while execution handles remain live. Each Tower and LLVM instance separately owns its module environment. Packaging's compiler project supplies a different selection of source files. Reusing that package as the scaffolding tree would change the input contract.
+
+On the assigned base, two independent `strace -f -e trace=openat` imports each opened 2,983 Tower sources (2,980 distinct paths, with three initial grammar reads). The original depth-first walk awaited one filesystem operation per row. Switching just that walk to Node's synchronous filesystem calls, as in the existing module path audit, preserved the ordered SHA-256 of `JSON.stringify([builtins,files])`, `85f17126d9b6b457cf934b526a2c2d33bedcc976ac60b16e09055ff3e6f25b76`. Standalone processes saw a changed file, an added file and a deletion. Two simultaneous fixture roots returned their own contents, including after a process mutated its rows.
+
+The six fresh-process imports per arm took 0.09 s each with the original reader and 0.04 s each with the synchronous reader on a warm filesystem. Full `TOWER_REQUIRE_THREADS=1 npm run test:node --prefix playground` took 123.47 and 123.46 s respectively, with 584.22 and 579.48 s of user plus system CPU and peak individual RSS of 2,781,364 and 2,785,676 KiB. Both ran 530 tests with 527 passes, two skips and the same failure at `examples/playground_vertex_color/linked.tower`. That entry imports `selected_provider` and is absent from the import audit's provider map at this revision. It was added by `d98aba34`. The audit walks its own input tree. The full-suite timing includes its failure.
+
+Host 10 ran Debian 12 and Node 24.22.3 on a Ryzen 5 9600X, six cores and twelve hardware threads, CPUs 0–11, cgroup CPU quota 1152000/100000 and memory ceiling 31950110720 bytes. Independent arms acquired the two host timing locks and used the ordinary Node process concurrency. GNU time measured the command and its waited-for children. Maximum RSS is the largest single process. Startup timing excluded the order digest and syscall tracing. The assigned-base portable, shared and worker-test reactors were built locally with WASI SDK 34 and the checked-in bootstrap. Host tool links needed the extracted Debian sysroot. LLVM, cross, target SDK and compiler project inputs came from the verified 4cd25e6 deployment manifest. The raw packet includes the initial missing startup object and CMake link failures as well as the successful build commands.
+
+A second checkout used the exact 4cd25e6 release sources. Both locally built Graph reactors matched the published files byte for byte (portable `7ec08ecb`, shared `44a185d7`). The threaded worker-test reactor was `f9ba4dae`, LLVM `2b778910` and cross `e2f3de85`. The native target registry was generated from LLVM 19 by the release's Tower foreign tool. The original import audit passed here. The only experiment in the second arm was the Node fixture transport. Its launcher made a private build directory per invocation and serialized the existing ordered builtins and rows. Each importing subprocess checked the checkout root and parsed its own mutable objects. Direct invocation used the ordinary reader. Snapshot creation and cleanup were included in suite wall and CPU time.
+
+| Complete Node selection at 4cd25e6 | Wall seconds | User + system seconds | Peak individual RSS KiB |
+| --- | ---: | ---: | ---: |
+| Normal, original | 123.18 | 585.28 | 2,802,480 |
+| Normal, snapshot | 123.76 | 580.92 | 2,789,772 |
+| Threaded, snapshot | 125.99 | 672.81 | 2,905,288 |
+| Threaded, original | 125.82 | 677.64 | 2,886,900 |
+
+Each run passed 528 tests with the same two optional-export skips. The complete compiler selections included both backends, the two pointer widths, real host uploads, edits and retained handles. The snapshot reduced an importing process's fixture I/O to one open of a 12,616,537-byte file. The ordered transport digest remained `1f2881c821c5fa49651880c22e6c378472316c1f697014210fecb43312402b49` for 2,972 rows and five builtins. Reading the snapshot took 0.04 s per fresh process, with peak RSS near 108,200 KiB. The controls measure warm filesystem access and fresh Node processes. Neither change shortened the complete phase reproducibly on this worker.
+
+A repeat of the original normal suite took 123.30 s wall, 584.89 s CPU and 2,781,352 KiB peak individual RSS. All 530 registration names and statuses matched within each release comparison. A separate run of all 57 files with a pattern matching no registrations isolated module evaluation. The untraced discovery commands took 2.82 s wall / 27.10 s CPU / 263,040 KiB for the control and 2.33 s / 22.60 s / 281,408 KiB for the snapshot. Separate `strace --seccomp-bpf -f -e trace=openat` runs counted successful read-only opens beneath this checkout, joining split syscall records by thread. Discovery opened scaffolding Tower files 101,391 times with the control. With the snapshot, it opened those sources 3,216 times, including the producer's walk, and opened the snapshot 34 times.
+
+A separate check compared each of the 2,972 decoded rows with its original on-disk bytes (12,056,671 bytes) and compared both complete ordered serializations with `cmp`. A standalone filtered fixture-selection test passed using both the direct loader and the snapshot. A held invocation kept its old bytes while another invocation saw an edit and addition, then a deletion. A concurrent second checkout read its own inputs and rejected an explicitly misdirected snapshot. The fixture launcher retired the temporary directory after the child exited.
+
+**Decision.** Keep the existing loader. On host 10 the snapshot saved roughly four to five aggregate CPU seconds and less than half a second of discovery wall time. Neither the normal nor threaded complete suite finished faster. No compiler or test code was retained, and no Jenkins measurement or publication job was requested. The import-audit failure on the assigned base remains separate work for its owner.
+
+The verified raw evidence packet is `7f40aa0c-13e3-4a76-bff4-36597145bc5a.tar.gz`, 1,564,039 bytes, SHA-256 `73acbb05c6d6019ab764bc8f9185b7c4387869a9c409d97a5d3951dcbfa5bbe7`.
+
+### Two early Node workers in the release suite
+
+Assignment `f8c9dbf2-0234-537d-9e3e-19d82b97a6a5` measured starting the entity and semantic test files together. Host 2 used an Intel Core Ultra 9 285K, nine logical CPUs, Node 24.22.3, eight file slots and one frozen set of compiler and reactor inputs. The control and trial ran in both orders. The four full runs matched all 522 test outcomes, including two expected skips and four real threaded checks. A separate 19-test run matched all 255 frozen products.
+
+| Run in measurement order | Wall seconds | CPU seconds | Peak process-family RSS, GiB |
+| --- | ---: | ---: | ---: |
+| Ordinary order | 132.79 | 477.57 | 6.21 |
+| Early start | 101.58 | 468.15 | 7.73 |
+| Early start | 103.54 | 465.43 | 7.70 |
+| Ordinary order | 106.70 | 449.95 | 6.20 |
+
+Two earlier controls took 106.67 and 107.12 seconds. The reverse pair saved 3.16 seconds and increased peak anonymous RSS by 1,596.6 MiB. The smaller runner had 144.63 MiB of observed headroom. Keep the ordinary schedule. The verified worker archive has SHA-256 `ea271a3420c3f4d4d560a01f572042ce383aa691b42f7c02895258c1bb753e84`; it contains the per-file admission and completion times, cgroup samples, test logs and output inventory.
+
+The original Jenkins #259 console on `24a3dd97` records 35.5 and 33.5 seconds for the two profiles of the shared-canvas indirect draw edit scenario. Assignment `b4e12746-d228-4799-b40d-96566add4207` covers that case. The two durations are per-test elapsed times and can overlap. These Node trials and the browser assignment establish no change to full Jenkins elapsed time.
