@@ -195641,6 +195641,23 @@ Jenkins item 1059 covers integrated main `666bbf95`. Item 1053 retains the earli
 
 In parallel, the compiler team landed single-name import resolution in `96704768a` and the editor integration in `44e14b86a`. Its journal at `17c36042d` records native and Playground direct and indirect CPU calls to the same declaration. The rendering call `gpu_shader(frame, vs)` remains assigned to `d30df451`.
 
+## Exact Draw particle source through the ordinary compiler
+
+Rendering recovered both original input files from the already sealed assignment `b176663d-b3c0-58c9-a9f0-31fa74c2eabc` (archive SHA-256 `043391ae4b0310bad6cb4dc9829763096942d9ba596def9c2dd0d3f564ed9b3e`). Host 12 had qualified the [public record fixture](../scaffolding/examples/shader_compute/storage_pair/record.tower). To close its remaining source question, Rendering extracted `source/draw.tower` (SHA-256 `c612a1c8ff44e8e28b5a0b97a6e908a958e3eb8df83995e22b948a6a98af7f8d`) and `device/replay/structured.tower` (`0ae0db3597f6e25289c0529ceef84a940b6e66fab1daf469459d9a589e07e63c`) into a private scratch directory. Applying just the compute parameters import and the existing WordStoragePair annotation with the [fixture's transformation](../scaffolding/examples/shader_compute/storage_pair/check.sh) reproduced the archived annotated file byte for byte.
+
+Using the verified `7d8f6f13` compiler installation (`towerc` SHA-256 `774dec3f3d8c0d1d3519b486689b07fdd4f492f80919e6bd9e82a5466f54ef37`), run in that scratch directory:
+
+```bash
+args=(--shader-stage compute --shader-asset words --workgroup-size 1x1x1 --emit shader
+      --providers "$kit/share/tower/library/graphics/providers/catalog.tower"
+      --entry finalize_particle_commands --indexed-storage 0:1 --jobs 1)
+"$kit/towerc" structured.tower "${args[@]}" --target x86_64-pc-linux-gnu --api vulkan --shader-tools "$SDK" -o structured.spv
+"$kit/towerc" structured.tower "${args[@]}" --target wasm32-unknown-unknown --webidl -o structured.wgsl
+"$SDK/bin/spirv-val" --target-env vulkan1.1 structured.spv
+```
+
+Rendering compared both emitted modules and both manifests to the pinned offline ZIP and the [four published digests](../scaffolding/examples/shader_compute/storage_pair/receipt.sha256). All matched, including SPIR-V `17660dec` and direct WGSL `a37abdc9`. The previously verified 196-case RTX 5070 Ti device results still apply to those bytes. The newly exercised step is compiling the exact annotated Draw source with the ordinary driver. Jenkins #259 succeeded for `24a3dd979b82331b3aeaf78072abc56fb02a0c9b`; the live receipt identified that revision with archive `8c40f1a8e8ede02d068b4b7498e198a8bb3f62049476674325346c60289cae05`. That run predates the integrated compiler verification at `666bbf95` (item 1059).
+
 ## Imported halo address helper on the public temporal stage
 
 Draw receipt `29088a3a-9427-4f94-9798-1fdade78cdf8` identifies the private probe at Draw `e9fa73fbe7e1432b85b1141add24b40249b06883` (4,307 bytes, SHA-256 `24fb76bde4b860f2f085a3c44bae8a0abb8fd624d229433e8a6dcb3be69374c9`) and its imported module (`65e6a6be8a43565ecd10df45f101486cef3e202301ef66f6398f630a63a5b224`). Draw confirmed both blobs also at `86e74259`. Rendering used the [public Tower stage and helper recipe](../scaffolding/examples/shader_compute/temporal_halo/README.md#reproduce-the-imported-halo-address-call). The starting shader at Tower `702e4dd9` hashes to `66c82c21f8c6d7936d4d686161e53dc866cc0363cd428c76926acc29a9e0c412`. The reduction expresses the address calculation in Tower; only the first load's coordinates change.
