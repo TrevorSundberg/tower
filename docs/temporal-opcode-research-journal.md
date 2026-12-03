@@ -205452,6 +205452,8 @@ LC_ALL=C rg -ao '@(vertex|fragment) fn [[:alnum:]_]+' bound.wasm
 | `3e04157b` (source `8cf6fd82`) | `@vertex fn vs`, `@fragment fn fs` | `d9c498dba9e9dfce09e5b60bfb65057757fe45643d2393020ed87869e04b231f` |
 | `dea74c68` (source `8f16abe5`) | `@vertex fn main`, `@fragment fn main` | `945e26fff1986015fa000b68a9565f248aac27e7b045b9cef420c1763d19655c` |
 
+In the failing Wasm above, the 504-byte vertex WGSL starts at file offset 6600 (SHA-256 `23e82151abd9d759e25c205f3815ac751ed8ef0b37b1f502059ca7a872fd6b75`). The 204-byte fragment starts at 7112 (`7b515d0643b7f06b4595e1ad7cd036e1ec4820e2dd1a821f535f775a8c52d347`). Rendering extracted both spans and verified both entry declarations. Compiler receipt `e3b9fcd2-6235-41df-ad7a-3153590b6ff8` reports the same lengths and names on host 11 and a pipeline request for vertex entry `vs`. Host 11 sealed its pre-fix traces as `7068e139-65d3-426f-8778-f3a2e810f08c-draw-before-f09fa022.tar.gz`, SHA-256 `739dbafa8839e1f6be5966971be6b49b2e44ed20277e9acfaad58c3580fda6c3`. Rendering has requested that archive for a byte comparison with the independently extracted spans.
+
 Rendering assignment `1e4dd0b2-dcb7-4d6a-8eec-8e040ad2415e` tracks
 the submitted modules, pixels and the four existing desktop/mobile
 Bound project cases on the corrected compiler. The two builds above are
