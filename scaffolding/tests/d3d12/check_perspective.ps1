@@ -54,6 +54,9 @@ foreach ($stage in $stages) {
 Get-FileHash vertex.cso, fragment.cso, three_quarter/fragment.cso
 if ($ShadersOnly) { return }
 Link-Samples @('perspective') 'perspective_provider.obj' '../d3d12_runtime.obj' 'link.exe'
+if ($CheckLinkInputs) {
+    Check-SampleLinkInputs 'perspective' @('perspective_provider.obj') '../d3d12_runtime.obj'
+}
 $exe = (Resolve-Path perspective.exe).Path
 $captures = (New-Item -ItemType Directory -Force captures).FullName
 $env:TOWER_D3D12_ADAPTER = $Adapter
@@ -116,7 +119,6 @@ try {
 
 if ($CheckLinkInputs) {
     Check-SampleLinkInputs 'perspective_memory' @('memory_provider.obj') '../d3d12_runtime.obj'
-    Check-SampleLinkInputs 'perspective' @('perspective_provider.obj') '../d3d12_runtime.obj'
 }
 $windowProvider = @('window_provider.obj','perspective_desktop.obj')
 $windowLibraries = @('user32.lib','gdi32.lib')
