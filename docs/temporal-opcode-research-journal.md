@@ -202050,3 +202050,15 @@ for the pushed revision. The live receipt had advanced to
 A matching successful Jenkins build and hosted archive for the rendering
 revision remain unverified. This receipt-only journal update reuses the
 device evidence above and has no runtime performance or memory effect.
+The assigned publisher reran the example suite and read back
+ on Tower main. The
+[qualification packet](evidence/indexed_frame_prefix_f1e218ae.tar.gz) has
+SHA-256 . It includes the source receipt,
+pinned device applications, complete guarded readbacks, driver traces,
+sanitizer link maps and individual timing samples. At the source check the
+Jenkins build endpoint returned HTTP 401. GitHub returned zero statuses and
+zero check runs for that revision. The live receipt still identified
+ and site archive SHA-256
+.
+A successful matching Jenkins build and its hosted archive remain open.
+This follow-up records evidence and has no runtime cost.
