@@ -1,0 +1,145 @@
+import tower;
+import .backend.bindings;
+import .backend.import_bindings;
+import tool_file_identity_linux;
+
+extern fn LLVMGetTarget(module: void*): u8*;
+extern fn LLVMPrintModuleToFile(module: void*, path: u8*, error: u8**): i32;
+extern fn LLVMParseIRInContext(context: void*, input: void*, module: void**, error: u8**): i32;
+extern fn LLVMCreateMemoryBufferWithContentsOfFile(path: u8*, buffer: void**, error: u8**): i32;
+extern fn LLVMGetInstructionParent(instruction: void*): void*;
+extern fn LLVMGetBasicBlockParent(block: void*): void*;
+extern fn LLVMIsAGetElementPtrInst(value: void*): void*;
+extern fn LLVMIsABinaryOperator(value: void*): void*;
+extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
+extern fn puts(message: u8*): i32;
+extern fn strcmp(a: u8*, b: u8*): i32;
+
+// LLVM C API instruction, type and linkage discriminants.
+enum TileOp: u32 { Return = 1, Load = 27, Store, Address, Truncate, ZeroExtend, SignExtend, Compare = 42, Select = 46 }
+var TileIntegerType: u32 = 8;
+var TileInternalLinkage: u32 = 8;
+
+fn tile_address(value: void*, tile: void*): bool {
+    while LLVMIsAGetElementPtrInst(value) != null { value = LLVMGetOperand(value, 0); }
+    return value == tile;
+}
+
+fn tile_submission(call: void*, submit: void*, shader: void*): bool {
+    return LLVMIsACallInst(call) != null && LLVMGetCalledValue(call) == submit
+        && LLVMGetNumArgOperands(call) == 4 && LLVMGetOperand(call, 3) == shader;
+}
+
+fn tile_shader_error(context: void*, shader: void*, barrier: void*, submit: void*): u8* {
+    if LLVMIsAFunction(shader) == null { return "CPU tile submission needs a statically selected shader"; }
+    var word = LLVMIntTypeInContext(context, 32);
+    var address = LLVMPointerTypeInContext(context, 0);
+    var params: void*[3] = {word, word, address};
+    if LLVMGlobalGetValueType(shader) != LLVMFunctionType(word, &params[0], 3, 0) { return "invalid CPU tile shader signature"; }
+    for (var use = LLVMGetFirstUse(shader); use != null; use = LLVMGetNextUse(use)) {
+        if !tile_submission(LLVMGetUser(use), submit, shader) { return "CPU tile shader used outside a tile submission"; }
+    }
+    var block = LLVMGetFirstBasicBlock(shader);
+    if block == null || LLVMGetNextBasicBlock(block) != null { return "CPU tile requires straight-line control flow"; }
+    var tile = LLVMGetParam(shader, 2);
+    var arrivals: usize = 0;
+    for (var i = LLVMGetFirstInstruction(block); i != null; i = LLVMGetNextInstruction(i)) {
+        var op = convert(TileOp, LLVMGetInstructionOpcode(i));
+        if LLVMIsACallInst(i) != null {
+            if LLVMGetCalledValue(i) != barrier || LLVMGetNumArgOperands(i) != 1 || LLVMGetOperand(i, 0) != tile {
+                return "CPU tile supports only a direct barrier on the shared tile";
+            }
+            arrivals++;
+            continue;
+        }
+        if op == TileOp.Store || op == TileOp.Load {
+            var store = op == TileOp.Store;
+            var value = store ? LLVMGetOperand(i, 0) : i;
+            if LLVMTypeOf(value) != word || !tile_address(LLVMGetOperand(i, store ? 1 : 0), tile)
+                || LLVMGetVolatile(i) != 0 || LLVMGetOrdering(i) != 0 { return "CPU tile requires ordinary tile word accesses"; }
+            continue;
+        }
+        if op == TileOp.Address {
+            if !tile_address(i, tile) { return "CPU tile address outside the shared tile"; }
+            continue;
+        }
+        if op != TileOp.Return {
+            if LLVMGetTypeKind(LLVMTypeOf(i)) != TileIntegerType || (LLVMIsABinaryOperator(i) == null
+                && op != TileOp.Truncate && op != TileOp.ZeroExtend && op != TileOp.SignExtend
+                && op != TileOp.Compare && op != TileOp.Select) { return "unsupported CPU tile instruction"; }
+        }
+    }
+    return arrivals == 1 ? null : "CPU tile requires exactly one workgroup barrier";
+}
+
+// The executable is a closed native module. Bind the two foreign operations
+// only after checking every user, before optimizing or producing an object.
+fn link_cpu_tile(context: void*, module: void*): u8* {
+    if strcmp(LLVMGetTarget(module), "x86_64-pc-linux-gnu") != 0 { return "CPU tile requires x86_64-pc-linux-gnu"; }
+    var submit = LLVMGetNamedFunction(module, "cpu_dispatch_tile_words");
+    var run = LLVMGetNamedFunction(module, "tower_cpu_dispatch_tile_words_v1");
+    var barrier = LLVMGetNamedFunction(module, "tower_workgroup_barrier_v1");
+    var arrive = LLVMGetNamedFunction(module, "tower_cpu_tile_arrive_v1");
+    if submit == null || run == null || barrier == null || arrive == null || LLVMGetFirstUse(submit) == null
+        || LLVMIsDeclaration(submit) == 0 || LLVMIsDeclaration(barrier) == 0 || LLVMIsDeclaration(run) != 0 || LLVMIsDeclaration(arrive) != 0
+        || LLVMGetFirstUse(run) != null || LLVMGetFirstUse(arrive) != null
+        || LLVMGlobalGetValueType(submit) != LLVMGlobalGetValueType(run)
+        || LLVMGlobalGetValueType(barrier) != LLVMGlobalGetValueType(arrive) { return "missing or incompatible CPU tile operations"; }
+    for (var use = LLVMGetFirstUse(submit); use != null; use = LLVMGetNextUse(use)) {
+        var call = LLVMGetUser(use);
+        if LLVMIsACallInst(call) == null || LLVMGetCalledValue(call) != submit || LLVMGetNumArgOperands(call) != 4 {
+            return "CPU tile submission must be a direct call";
+        }
+        var shader = LLVMGetOperand(call, 3);
+        var error = tile_shader_error(context, shader, barrier, submit);
+        if error != null { return error; }
+        LLVMSetLinkage(shader, TileInternalLinkage);
+    }
+    for (var use = LLVMGetFirstUse(barrier); use != null; use = LLVMGetNextUse(use)) {
+        var call = LLVMGetUser(use);
+        if LLVMIsACallInst(call) == null || LLVMGetCalledValue(call) != barrier { return "indirect CPU tile barrier"; }
+        var shader = LLVMGetBasicBlockParent(LLVMGetInstructionParent(call));
+        var reference = LLVMGetFirstUse(shader);
+        if reference == null || !tile_submission(LLVMGetUser(reference), submit, shader) { return "barrier outside a submitted CPU tile shader"; }
+    }
+    LLVMReplaceAllUsesWith(barrier, arrive);
+    LLVMReplaceAllUsesWith(submit, run);
+    LLVMSetLinkage(run, TileInternalLinkage);
+    LLVMSetLinkage(arrive, TileInternalLinkage);
+    return null;
+}
+
+fn link_error(message: u8*): i32 {
+    if message != null { puts(message); LLVMDisposeMessage(message); }
+    return 1;
+}
+
+fn verified(module: void*): bool {
+    var message: u8* = null;
+    var return_status: u32 = 2;
+    var ok = LLVMVerifyModule(module, return_status, &message) == 0;
+    if message != null {
+        if !ok { puts(message); }
+        LLVMDisposeMessage(message);
+    }
+    return ok;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 { puts("usage: link_cpu_tile PROMOTED.ll OUTPUT.ll"); return 2; }
+    if !tool_output_distinct(argv[1], argv[2]) { puts("CPU tile output must differ from its input"); return 2; }
+    var context = LLVMContextCreate();
+    defer LLVMContextDispose(context);
+    var message: u8* = null;
+    var buffer: void* = null;
+    var module: void* = null;
+    if LLVMCreateMemoryBufferWithContentsOfFile(argv[1], &buffer, &message) != 0
+        || LLVMParseIRInContext(context, buffer, &module, &message) != 0 { return link_error(message); }
+    defer LLVMDisposeModule(module);
+    if !verified(module) { return 1; }
+    var error = link_cpu_tile(context, module);
+    if error != null { puts(error); return 1; }
+    if !verified(module) { return 1; }
+    if LLVMPrintModuleToFile(module, argv[2], &message) != 0 { return link_error(message); }
+    return 0;
+}

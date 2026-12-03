@@ -112,3 +112,67 @@ for format in spv wgsl; do
   done
 done
 ```
+
+## Run the imported exchange on a Linux x86-64 CPU
+
+The ordinary Tower [caller](cpu_dispatch.tower) borrows the payload and passes
+the imported shader declaration to the tile dispatcher.
+
+```tower
+return cpu_dispatch_tile_words(&local, &groups, &storage, shader.exchange);
+```
+
+Use the checked-in bootstrap, LLVM/Clang/LLD 19, GNU Make and a Linux x86-64
+GNU sysroot. From the repository root, build and run the caller in Bash.
+
+```bash
+set -eu
+tile=$PWD/scaffolding/examples/shader_compute/tile
+out=$(mktemp -d)
+make -C "$out" -f "$tile/cpu.mk"
+"$out/tile_cpu" > "$out/packet.bin"
+sha256sum "$out/packet.bin"
+bash "$tile/check_cpu.sh"
+```
+
+Set `LLVM_CONFIG` to the LLVM 19 llvm-config executable and `TOWER_SYSROOT`
+to the GNU sysroot when using an extracted toolchain. Make accepts
+`caller=/absolute/path/to/main.tower` for a different application. Use a
+fresh build directory when changing that entry or toolchain. A shader edit in
+the same project rebuilds through the ordinary source depfile.
+
+**Admission.** Submit a statically selected
+`fn(u32, u32, WorkgroupTile*): u32` directly to `cpu_dispatch_tile_words`.
+The [native link tool](../../../tools/link_cpu_tile.tower) inspects the
+bootstrap's checked, unoptimized Linux module after LLVM promotes locals to
+SSA values. Each submitted function must have one basic block, one direct
+barrier on its tile argument and a scalar return. It admits integer operations
+and ordinary u32 accesses rooted in the shared tile. Other calls, control
+flow, additional barriers and uses of the shader outside submission produce
+a build diagnostic. The executable links the admitted shader to the
+[CPU library](../../../library/graphics/cpu_workgroup_tile.tower).
+The same author obligations for in-range indices, initialized reads and
+ordered accesses apply as on the device. Keep the descriptors stable and
+the aligned binding exclusively available until dispatch returns.
+
+**Execution.** Each group owns one 64-word tile. A lane reaching the barrier
+starts the next lane on the same thread, preserving its own locals on the
+native call stack. The last arrival releases the group. Each lane then
+executes its authored suffix and returns its word to its own row-major
+destination. All 64 calls finish before the next group's tile is opened.
+The caller receives null on completion or a diagnostic before the first
+invocation for invalid dimensions, address or span. The scalar and
+barrier-free tiled APIs retain their original calling convention.
+[Barrier-free CPU check](../grid/README.md#run-the-same-word-function-on-the-cpu)
+
+**Observed results.** The check compares both guards and all 384 words of
+each 1,804-byte packet with the independent row or column permutation. Stock
+and restored SHA-256 is
+`e071a58043997d6d6eb295cd11e0fe243f7b0bfdea50245d07a6841f274f1b17`.
+Editing only `lane ^ 32` to `lane ^ 1` gives
+`f201f07d900ba7f1edbe77987e323befa8c846df1289139723b9888ccf39f3d3`.
+Moving the barrier before the store changes the payload while preserving
+both guards. The native checks also cover a second dispatch on changed
+input, a saved lane value and neighbor pointer across the barrier, and an
+unchanged packet after shape and span rejection.
+[Device receipts](../../../../distributions/workgroup_tile/README.md#replay-the-checks)

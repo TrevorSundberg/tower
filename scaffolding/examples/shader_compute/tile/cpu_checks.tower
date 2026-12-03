@@ -1,0 +1,51 @@
+import tower;
+import library.graphics.word_grid;
+import library.graphics.cpu_word_grid;
+import library.graphics.cpu_workgroup_tile;
+import library.graphics.workgroup_tile;
+import .grid.packet;
+import reference;
+import exchange as shader;
+
+extern fn memcmp(left: u8*, right: u8*, bytes: usize): i32;
+
+fn compare(a: GridPacket*, b: GridPacket*): bool {
+    return memcmp(bits(u8*, a), bits(u8*, b), sizeof(GridPacket)) == 0;
+}
+
+fn saved_word(word: u32, lane: u32, tile: WorkgroupTile*): u32 {
+    var neighbor = &tile.words[lane ^ 32];
+    tile.words[lane] = word;
+    var own = tile.words[lane];
+    tower_workgroup_barrier_v1(tile);
+    return own ^ *neighbor;
+}
+
+export fn main(): i32 {
+    var packet: GridPacket;
+    var original: GridPacket;
+    grid_packet(&packet, false);
+    original = packet;
+    var oracle: GridPacket;
+    exchange_reference(&oracle);
+    var local: WordWorkgroup = {TiledWordEdge, TiledWordEdge, 1};
+    var groups: WordWorkgroup = {convert(u32, GridWidth) / local.x, convert(u32, GridHeight) / local.y, 1};
+    var storage: CpuWordStorage = {&packet.words[0], sizeof(decltype(packet.words))};
+    var invalid: WordWorkgroup = {1, 1, 1};
+    var row: WordWorkgroup = {1, 1, 1};
+    if cpu_dispatch_tile_words(&invalid, &row, &storage, shader.exchange) == null || !compare(&packet, &original) { return 1; }
+    storage.bytes -= sizeof(u32);
+    if cpu_dispatch_tile_words(&local, &groups, &storage, shader.exchange) == null || !compare(&packet, &original) { return 2; }
+    storage.bytes += sizeof(u32);
+    if cpu_dispatch_tile_words(&local, &groups, &storage, shader.exchange) != null || !compare(&packet, &oracle) { return 3; }
+    for (var i: usize = 0; i < sizeof(decltype(packet.words)) / sizeof(u32); i++) {
+        packet.words[i] = ~oracle.words[i];
+        original.words[i] = ~original.words[i];
+    }
+    // This permutation is its own inverse; the second input differs at every lane.
+    if cpu_dispatch_tile_words(&local, &groups, &storage, shader.exchange) != null || !compare(&packet, &original) { return 4; }
+    grid_packet(&packet, false);
+    for (var i: usize = 0; i < sizeof(decltype(packet.words)) / sizeof(u32); i++) { oracle.words[i] ^= packet.words[i]; }
+    if cpu_dispatch_tile_words(&local, &groups, &storage, saved_word) != null || !compare(&packet, &oracle) { return 5; }
+    return 0;
+}

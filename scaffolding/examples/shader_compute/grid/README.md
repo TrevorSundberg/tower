@@ -130,3 +130,6 @@ bash scaffolding/examples/shader_compute/grid/check_cpu.sh
 ```
 
 The check uses the checked-in bootstrap and the `x86_64-pc-linux-gnu` target. It prints its output directory. Set `TOWER_SYSROOT` and `CC` for an extracted GNU sysroot and Clang 19. Running either `stock-cpu scalar` or `stock-cpu tiled` writes the full packet to stdout. Both outputs matched the direct oracle at `9a044b55e8aa19e2d2f3eabc1100dcbff61734f00f12696b9636084bc9e9d9d5`. Changing the imported multiplier to 19 in a disposable copy produced `4b38cfca3c7dd2f4950547e1fe296fbdabe84853b155a55fb8f91b92849b1649` for both shapes from identical input. The coordinate test checks each destination exactly once and compares every byte across each rejected submission. [Acceptance fixture](cpu_dispatch_test.tower)
+
+The [CPU workgroup tile caller](../tile/README.md#run-the-imported-exchange-on-a-linux-x86-64-cpu)
+executes an 8×8 shader with shared tile storage and one converged barrier.

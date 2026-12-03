@@ -197786,3 +197786,13 @@ control. The reactor predates the requested expression features. The existing
 native Windows compiler kit requires a Vulkan target, so the run used the
 portable reactor with the public vector library and image alias overlay. No
 compiler, shader or CI path changed. Only the qualified control runs by default.
+
+### Native CPU admission for a single workgroup barrier
+
+Assignment `b09c2c18-5aba-58ed-9b65-ff39ddf2cf38` started on host 4 at
+`9c574691c3475046238d10dcdf2e60ac330beef5`, which includes `fd63cc8d`
+and `d6a47e0d`. Before changing the library, the grid CPU reproduction
+passed both original and edited shapes and the coordinate/rejection checks.
+The pinned driver emits the authored tile store, direct barrier call and
+indexed load in a single native LLVM block. Its CLI lacks the later GPU
+workgroup-size option. The CPU experiment uses that native representation.

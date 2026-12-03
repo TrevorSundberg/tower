@@ -1,0 +1,24 @@
+import tower;
+import library.graphics.word_grid;
+import library.graphics.cpu_word_grid;
+import library.graphics.cpu_workgroup_tile;
+import .grid.packet;
+import exchange as shader;
+
+extern fn write(fd: i32, bytes: u8*, size: usize): i64;
+extern fn strlen(text: u8*): usize;
+
+export fn dispatch_exchange(packet: GridPacket*): u8* {
+    var local: WordWorkgroup = {TiledWordEdge, TiledWordEdge, 1};
+    var groups: WordWorkgroup = {convert(u32, GridWidth) / local.x, convert(u32, GridHeight) / local.y, 1};
+    var storage: CpuWordStorage = {&packet.words[0], sizeof(decltype(packet.words))};
+    return cpu_dispatch_tile_words(&local, &groups, &storage, shader.exchange);
+}
+
+export fn main(): i32 {
+    var packet: GridPacket;
+    grid_packet(&packet, false);
+    var error = dispatch_exchange(&packet);
+    if error != null { write(2, error, strlen(error)); return 1; }
+    return write(1, bits(u8*, &packet), sizeof(GridPacket)) == convert(i64, sizeof(GridPacket)) ? 0 : 1;
+}

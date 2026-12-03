@@ -1,0 +1,51 @@
+import tower;
+import workgroup_tile;
+import cpu_word_grid;
+import word_grid;
+
+var CpuTileShader: type = function(u32, u32, u32, WorkgroupTile*);
+
+// The native tile linker admits each direct submission and its checked shader
+// before binding this declaration to the host implementation.
+extern fn cpu_dispatch_tile_words(local: WordWorkgroup*, groups: WordWorkgroup*,
+    storage: CpuWordStorage*, shader: CpuTileShader): u8*;
+
+struct CpuTileGroup {
+    tile: WorkgroupTile;
+    shader: CpuTileShader;
+    first: u32*;
+    pitch: usize;
+    next_lane: u32;
+}
+
+fn cpu_tile_lane(group: CpuTileGroup*): void {
+    var lane = group.next_lane++;
+    var index = convert(usize, lane / TiledWordEdge) * group.pitch + convert(usize, lane % TiledWordEdge);
+    group.first[index] = group.shader(group.first[index], lane, &group.tile);
+}
+
+// tile is the first field of the group. Admission checks that the barrier
+// borrows this precise shader argument. The suspended native calls own their
+// lane locals until the last lane arrives and the stack unwinds.
+export fn tower_cpu_tile_arrive_v1(tile: WorkgroupTile*): void {
+    var group = bits(CpuTileGroup*, tile);
+    if convert(usize, group.next_lane) < sizeof(decltype(tile.words)) / sizeof(u32) { cpu_tile_lane(group); }
+}
+
+export fn tower_cpu_dispatch_tile_words_v1(local: WordWorkgroup*, groups: WordWorkgroup*,
+    storage: CpuWordStorage*, shader: CpuTileShader): u8* {
+    if local == null || groups == null || storage == null { return "missing CPU tile dispatch descriptor"; }
+    var error = word_dispatch_error(*local, *groups, convert(u64, storage.bytes));
+    if error != null { return error; }
+    if local.x != TiledWordEdge { return "CPU tile requires an 8x8x1 workgroup"; }
+    if storage.words == null || bits(usize, storage.words) % sizeof(u32) != 0 { return "invalid CPU word storage address"; }
+    var pitch = convert(usize, groups.x * local.x);
+    for (var y: usize = 0; y < convert(usize, groups.y); y++) {
+        for (var x: usize = 0; x < convert(usize, groups.x); x++) {
+            var first = y * convert(usize, local.y) * pitch + x * convert(usize, local.x);
+            var group: CpuTileGroup = {shader: shader, first: &storage.words[first], pitch: pitch, ..default};
+            cpu_tile_lane(&group);
+        }
+    }
+    return null;
+}
