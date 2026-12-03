@@ -203463,3 +203463,121 @@ and the live manifest hashed to `56998a253cb852fd7417ede107f664055ab845673706679
 Matching Jenkins success and hosted publication remain unverified. Rendering
 manager report `e1252e35-0488-4037-8b07-44265d387f3f` carries the access
 blocker and physical results. [Hosted receipt](https://tower-lang.org/kinmen-build.json)
+
+### Repeated binding of the two scene planes on host 12
+
+Rendering assignment `eac39c53-a9e9-47d7-be63-c46d16d99aef` started on
+`2c5eeb3377ffd29c7a6452e6fdd05bcaf046595d`. The accepted archive from
+`ed22c7a587784ba4a6aed9a4aee5773912297cab` verified against SHA-256
+`65f2ceab7b345652b7733dce80443489e33feb0f8547692e6f495410a968d841`
+and its member manifest. The experiment replays those Wasm images, shader
+texts and CPU packets. The preceding 512-record comparison did not isolate
+construction cost. First count the actual WebGPU calls, then try retaining
+one layout and one view-only group in their owning browser session.
+
+**Counts and ownership.** Before changing the provider, ordinary, second
+pass on the same views, swap and discard each made one native layout
+retrieval and one bind-group creation. All four pixel checks passed.
+A preliminary generic provider trial removed both calls on the repeat.
+It also changed the behavior of unrelated layout and group imports.
+The shipped trial confines reuse to the plane-pair library's private
+browser import. The ordinary JS recorder and guest export keep their
+signatures. The old guest and generic imports remain usable as the baseline.
+
+The Tower recorder reads the group and all three binding slots from the
+installed header. The browser resolves the pipeline and all views on every
+call. Its one retained entry requires a caller-owned pass scope, a resident
+pipeline, the session's device and three session-borrowed handles. Another
+pipeline or group index replaces the layout. Changing any ordered native
+view or slot rebuilds the group. Each call returns a fresh short-lived group
+handle. Eviction drops the provider reference; the caller's encoder owns
+its recorded commands. Pipeline release and session finish clear the entry.
+The caller's existing borrow registrations live until session finish.
+
+A physical retirement test found a second reference to a released pipeline
+in the provider's submission set. A caller-owned pass has its own encoder
+and completion, so this set now tracks only passes resolved from provider
+handles. The observer initially also held its own strong pipeline reference.
+With that reference removed, restoring the old submission tracking kept
+the wrapper alive after collection. The fixed run collected it while the
+other recorder stayed live. Collection observes JS wrappers. The browser
+and driver choose when to free underlying GPU allocations.
+
+**Qualified inputs.** The clean documented Linux build produced compiler
+`b4c5ef0f8aef16c270003de519fd9a287f7b9d86cea24f3dd1839573aac9e052`.
+Stock/restored Wasm SHA-256 is
+`94ba953270513376eb61079f309fbf1a7912f9699426b9bb2420b158bbae1b13`.
+Depth-173 Wasm is
+`70aae5a7cdc4899de4440702ca1e38c2e09a06acd962f82731d7dce0dc65e1cb`.
+The physical receiver compared the submitted WGSL to the accepted stock
+`4718fab1c4c2661366de1a4690fef23fc7fd1b57c4fbb1bfd7ebb4c8432751be`
+and edited `6caac1e0d4ab541351e15630e484abbdab13d61e41a795fe7ee0b75ef28e160c`.
+Collision, missing declaration metadata and split group failed the build
+and preserved the edited guest. Restoration reproduced the original guest.
+
+The independent CPU oracle reproduced the accepted packets. Chromium
+159.0.8154.6 selected NVIDIA GeForce RTX 4070 Ti, Lovelace 0x2782, Vulkan,
+NVIDIA 595.99.02 on host 12. Each submission completed and mapped all
+14,080 bytes. The 48 padding bytes on each of 55 rows stayed 0xa5;
+the 11,440 texel bytes, including guard layers, matched ordinary
+`6a0c980430db983cad769ec2f3688acc530cd15237df6337c6ff99de7e18abaa`,
+swapped `90147a575f8347ef50beb205a1ff0aeaf4c4caccca13db6d67992302bca5736e`
+or discarded `1a5d3135b5bb2a8321601875979c6b0a421aca604c96bde2404e6fcf0b6d3512`.
+The receiver observed the bound native pipeline, its layout for group 1,
+ordered slots 100/164/1 or 100/173/1 and the actual view objects. It replaced
+each view independently, exchanged only the two sampled slots on the same
+pipeline, switched pipelines in one live session and kept another session
+open. It submitted an encoder after eviction and after session finish, and
+discarded a separate recording. Closed, expired and foreign handles failed.
+Forced collection dropped the evicted and closed groups and released pipeline
+while retaining the current group. Device validation scopes and uncaptured
+error checks passed for the qualifying passes and measurements.
+
+**Recording measurements and decision.** Keep the bounded implementation.
+Host 12 used a Ryzen 5 5600X, Linux x64, two host timing locks, CPU affinity
+0–5, one Chromium process tree and one physical device. Immediate stock
+idle samples were 99–100% CPU and 0% GPU utilization. Each fresh process
+warmed up once then alternated 12 samples per arm on that same device. Each
+sample prepared a new recorder/pipeline and timed its first and second
+calls, 512 more fixed calls and 512 alternating calls on one pass. Commands
+were finished and discarded outside those recording intervals. Values below
+are medians in chronological order across two processes. Open includes
+guest loading, digest and pipeline preparation for the guest arms.
+
+| Arm | Open ms | First record µs | First reuse µs | Fixed 512 ms | Alternating 512 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Accepted guest | 10.498 / 9.520 | 25 / 25 | 5 / 5 | 1.903 / 1.993 | 2.080 / 2.068 |
+| Bounded guest | 10.303 / 10.328 | 12.5 / 15 | 2.5 / 5 | 0.395 / 0.338 | 1.385 / 1.230 |
+| Explicit-layout JS | 3.385 / 4.198 | 7.5 / 10 | 5 / 5 | 1.443 / 1.565 | 1.563 / 1.655 |
+
+Individual calls approached the browser's 5 µs clock increment. Independent
+censuses counted 512 layout retrievals and 512 group creations in each old
+guest batch. The prepared guest used 0/0 for fixed views and 0/512 for
+alternating views. The accepted explicit control used its prepared layouts
+and created 1,024 groups including the empty group 0. The whole stock
+receiver runs took 2.598/2.554 s wall and 1.562/1.572 s user plus system
+CPU with peak child RSS 305,952/306,108 KiB. These totals cover all three
+arms, inspection, readback and GPU timing.
+
+The new guest also uses a scalar WebIDL call for its triple. A private
+fourth arm disabled the previous-entry lookup in the same provider, on the
+exact same Wasm. Sixteen alternating samples per arm in two fresh processes
+gave 1.548/1.628 ms fixed without reuse and 0.333/0.363 ms with it. For
+alternating views the values were 1.475/1.605 and 1.108/1.165 ms. Both arms
+first passed their native descriptor, mapped-byte and validation checks.
+
+Separate GPU timestamp queries bracketed only the compute pass. Each arm
+submitted six fixed and six alternating batches per stock process. All 512
+dispatches wrote the same 13×11 surface. Every final mapped packet and padding
+byte matched. Stock GPU medians were 0.473–0.474 ms across both processes.
+This supports a CPU recording improvement for this fixture. Driver heap
+bytes, full Draw performance and other adapters remain unmeasured.
+
+**Reproduction and instrumentation.** The
+[scene fixture](../scaffolding/examples/shader_compute/temporal_halo/scene_planes/README.md#installed-webgpu-application)
+gives the build and physical comparison commands. The eight resident-handle
+and script-compute Node tests passed. LLVM local-bounds guest replay passed
+on the device. Clang rejected ASan and TSan for wasm32; this run provides
+no source-level Tower UBSan, browser/driver sanitizer or general race coverage.
+The host lacked GNU time at /usr/bin/time, so the existing rusage-based
+measurement wrapper recorded process CPU, wall and peak child RSS.

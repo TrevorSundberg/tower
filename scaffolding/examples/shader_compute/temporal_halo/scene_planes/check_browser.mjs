@@ -5,9 +5,9 @@ import {readFile, writeFile, mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {chromium} from '../../../../../playground/node_modules/playwright/index.mjs';
 
-const [wasm, packets, reference, out, slot, measure] = process.argv.slice(2);
-if (!out || !['164','173'].includes(slot) || (measure && measure !== '--measure'))
-  throw Error('usage: check_browser.mjs APP.wasm PACKETS REF.wgsl NEW_DIR EXPECTED_DEPTH_SLOT [--measure]');
+const [wasm, packets, reference, out, slot, measure, baseline] = process.argv.slice(2);
+if (!out || !['164','173'].includes(slot) || (measure && measure !== '--measure' && measure !== '--compare') || (measure === '--compare' && !baseline))
+  throw Error('usage: check_browser.mjs APP.wasm PACKETS REF.wgsl NEW_DIR EXPECTED_DEPTH_SLOT [--measure | --compare BASELINE.wasm]');
 await mkdir(out);
 const root = new URL('../../../../../playground/src/', import.meta.url);
 const files = new Map([
@@ -16,6 +16,10 @@ const files = new Map([
   ...['graphics-imports.mjs','host-bytes.mjs'].map(name => ['/' + name, [new URL(name, root).pathname, 'text/javascript']]),
   ['/initial.bin', [join(packets,'ordinary/initial.bin'), 'application/octet-stream']],
 ]);
+if (measure === '--compare') {
+  files.set('/baseline.wasm', [baseline, 'application/wasm']);
+  files.set('/compare.mjs', [new URL('compare_browser.mjs', import.meta.url).pathname, 'text/javascript']);
+}
 const requests = [];
 const browser = await chromium.launch({executablePath:process.env.CHROMIUM, args:[
   '--enable-unsafe-webgpu','--enable-webgpu-developer-features','--use-angle=vulkan',
@@ -27,19 +31,21 @@ try {
     const {pathname, origin} = new URL(route.request().url());
     requests.push(pathname);
     if (origin === 'http://localhost' && route.request().method() === 'GET') {
-      if (pathname === '/') return route.fulfill({contentType:'text/html', body:''});
+      if (pathname === '/') return route.fulfill({contentType:'text/html', body:'', headers:{
+        'Cross-Origin-Opener-Policy':'same-origin', 'Cross-Origin-Embedder-Policy':'require-corp',
+      }});
       const file = files.get(pathname);
       if (file) return route.fulfill({path:file[0], contentType:file[1]});
     }
     return route.abort();
   });
   await page.goto('http://localhost');
-  const result = await page.evaluate(async () => {
+  const result = await page.evaluate(async compare => {
     const {openBorrowedGraphics} = await import('./graphics-imports.mjs');
     const {openScenePlanes} = await import('./webgpu.mjs');
     const adapter = await navigator.gpu.requestAdapter();
     if (!adapter || adapter.info.isFallbackAdapter !== false) throw Error('Physical WebGPU adapter required');
-    const device = await adapter.requestDevice();
+    const device = await adapter.requestDevice({requiredFeatures:compare && adapter.features.has('timestamp-query') ? ['timestamp-query'] : []});
     const errors = [];
     device.addEventListener('uncapturederror', e => errors.push(e.error.message));
     const session = await openBorrowedGraphics(device);
@@ -53,13 +59,13 @@ try {
     buffer.unmap();
     const initial = await (await fetch('initial.bin')).arrayBuffer();
     if (initial.byteLength !== row*height*layers) throw Error('Invalid packet extent');
-    const identities = new Map(), groups = new Map(), records = [];
+    const identities = new Map(), groups = new WeakMap(), records = [];
     const views = [1,3,2].map(layer => {
       const view = texture.createView({dimension:'2d', baseArrayLayer:layer, arrayLayerCount:1});
       identities.set(view,{layer, handle:session.borrow(view)});
       return view;
     });
-    let pipeline, shader, submitted;
+    let pipeline, shader, submitted, layouts = 0, creations = 0;
     const makeShader = device.createShaderModule.bind(device);
     device.createShaderModule = descriptor => {
       if (shader) throw Error('Expected one installed module');
@@ -69,10 +75,14 @@ try {
     const prepare = device.createComputePipelineAsync.bind(device);
     device.createComputePipelineAsync = async descriptor => {
       if (!shader || descriptor.compute.module !== shader) throw Error('Incorrect pipeline module');
-      return pipeline = await prepare(descriptor);
+      pipeline = await prepare(descriptor);
+      const layout = pipeline.getBindGroupLayout.bind(pipeline);
+      pipeline.getBindGroupLayout = index => { layouts++; return layout(index); };
+      return pipeline;
     };
     const makeGroup = device.createBindGroup.bind(device);
     device.createBindGroup = descriptor => {
+      creations++;
       const group = makeGroup(descriptor);
       groups.set(group, descriptor.entries.map(({binding,resource}) => {
         if (!identities.has(resource)) throw Error('Unrecognized caller view');
@@ -83,10 +93,10 @@ try {
     device.pushErrorScope('validation');
     const record = await openScenePlanes(session);
     const handles = views.map(v => identities.get(v).handle);
-    async function replay(name, draw, trace) {
+    async function replay(name, draw, trace, descriptor, afterPass) {
       device.queue.writeTexture({texture}, initial, {bytesPerRow:row, rowsPerImage:height}, size);
       let encoder = device.createCommandEncoder();
-      const pass = encoder.beginComputePass();
+      const pass = encoder.beginComputePass(descriptor);
       if (trace) {
         const use = pass.setPipeline.bind(pass), bind = pass.setBindGroup.bind(pass), dispatch = pass.dispatchWorkgroups.bind(pass);
         let current;
@@ -101,6 +111,7 @@ try {
       }
       draw(pass);
       pass.end();
+      if (afterPass) await afterPass(encoder);
       if (name === 'discard') encoder = device.createCommandEncoder();
       encoder.copyTextureToBuffer({texture}, {buffer,bytesPerRow:pitch,rowsPerImage:height}, size);
       device.queue.submit([encoder.finish()]);
@@ -116,24 +127,34 @@ try {
       return Array.from(packet);
     }
     const stock = pass => record(pass,...handles,width,height);
-    const results = {};
-    for (const name of ['ordinary','swap','discard']) {
+    const results = {}, construction = {};
+    for (const name of ['ordinary','repeat','swap','discard']) {
       const draw = name === 'swap' ? pass => record(pass,handles[1],handles[0],handles[2],width,height) : stock;
-      results[name] = await replay(name,draw,true);
+      const before = [layouts,creations];
+      results[name] = await replay(name,draw,name !== 'repeat');
+      construction[name] = {layouts: layouts-before[0], groups: creations-before[1]};
     }
+    if (results.repeat.some((v,i) => v !== results.ordinary[i])) throw Error('Second pass differs');
+    delete results.repeat;
+    delete pipeline.getBindGroupLayout;
     const validation = await device.popErrorScope();
     if (validation || errors.length) throw Error(validation?.message ?? errors.join('\n'));
     const {vendor, device:id, architecture, description, driver, backend, isFallbackAdapter} = adapter.info;
     // Keep resources live while the Node receiver verifies the mapped bytes.
-    window.fixture = {device,shader,views,stock,replay,errors, async close() {
+    window.fixture = {device,shader,submitted,texture,views,stock,replay,errors,width,height, async close() {
       buffer.destroy(); texture.destroy(); await session.finish(false); device.destroy();
     }};
-    return {results, records, views:views.map(v => identities.get(v)), submitted,
+    return {results, records, construction, views:views.map(v => identities.get(v)), submitted,
       adapter:{vendor,id,architecture,description,driver,backend,isFallbackAdapter}, completed:true};
-  });
+  }, measure === '--compare');
   const shader = Buffer.from(result.submitted);
   assert.deepEqual(shader, await readFile(reference));
-  assert.ok((await readFile(wasm)).includes(shader));
+  const guest = await readFile(wasm);
+  assert.ok(guest.includes(shader));
+  const cached = WebAssembly.Module.imports(new WebAssembly.Module(guest)).some(i => i.name === 'webgpu_plane_pair_group');
+  for (const [phase,counts] of Object.entries(result.construction)) {
+    assert.deepEqual(counts, {layouts:Number(!cached || phase === 'ordinary'),groups:Number(!cached || phase !== 'repeat')},phase);
+  }
   await writeFile(join(out,'submitted.wgsl'), shader);
   delete result.submitted;
   const digest = data => createHash('sha256').update(data).digest('hex');
@@ -153,9 +174,29 @@ try {
     await writeFile(join(out,name+'.bin'),packet);
     result.results[name] = {bytes:packet.length,sha256:digest(packet)};
   }
-  assert.deepEqual(requests.sort(), ['/',...files.keys()].sort());
+  assert.deepEqual(requests.sort(), ['/',...files.keys()].filter(p => !['/compare.mjs','/baseline.wasm'].includes(p)).sort());
   result.requests = requests;
-  if (measure) {
+  if (measure === '--compare') {
+    const checked = await page.evaluate(async slot => {
+      const probe = await import('./compare.mjs');
+      return probe.qualify(window.fixture,slot);
+    }, Number(slot));
+    for (const [name,bytes] of Object.entries(checked.packets)) {
+      const variant = name.split('/').pop();
+      const path = variant === 'discard' ? 'ordinary/initial.bin' : variant + '/expected.bin';
+      assert.deepEqual(Buffer.from(bytes), await readFile(join(packets,path)), name);
+      checked.packets[name] = digest(Buffer.from(bytes));
+    }
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('HeapProfiler.collectGarbage');
+    checked.retirement = await page.evaluate(() => window.fixture.retirement());
+    assert.deepEqual(checked.retirement, {evicted:false, current:true, releasedPipeline:false, closed:false});
+    result.comparison = checked;
+    const expected = Object.fromEntries(['ordinary','swap'].map(name => [name,result.results[name].sha256]));
+    result.samples = await page.evaluate(async ([slot,expected]) =>
+      (await import('./compare.mjs')).measure(window.fixture,slot,expected), [Number(slot),expected]);
+  }
+  if (measure === '--measure') {
     // Time only after both receivers have passed the physical packet check.
     const control = await page.evaluate(async () => {
       const {device,shader,views,replay} = window.fixture;

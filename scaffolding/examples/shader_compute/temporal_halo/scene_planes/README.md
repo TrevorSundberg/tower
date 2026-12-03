@@ -185,3 +185,36 @@ identities at dispatch for stock, remapped depth (164 to 173), last usable
 guest after refusal, and restored source. Each replay checks the ordinary,
 swapped and discarded 11,440-byte packets and copy-row padding. The
 standalone Vulkan/WebGPU comparison remains available through `device.sh`.
+
+The browser provider retains the last native layout and three-view group in
+each borrowed session. Another pipeline or group index replaces the layout.
+A different binding slot or view in any position replaces the group. Each
+record gets a fresh callback-local group handle. A recorded pass keeps its
+bindings across replacement and session finish. The caller owns its views
+through GPU completion. Serve the matching provider with newly built guests
+to supply their private `webgpu_plane_pair_group` import.
+
+To compare the accepted guest, current guest and explicit-layout JS on one
+physical adapter, continue from the installed application check above. Use
+an idle executor. The browser validates the ordered resources and the full
+readback before measuring. The output directory must be new.
+
+```bash
+pin=docs/evidence/scene_planes_webgpu_95012e88.tar.gz
+echo "65f2ceab7b345652b7733dce80443489e33feb0f8547692e6f495410a968d841  $pin" | sha256sum --strict -c -
+mkdir "$out/accepted"
+tar -xzf "$pin" -C "$out/accepted"
+(cd "$out/accepted" && sha256sum --strict --quiet -c SHA256SUMS)
+for phase in ordinary edit restored; do
+    slot=164
+    if [ "$phase" = edit ]; then slot=173; fi
+    node "$p/check_browser.mjs" "$out/check/$phase/scene.wasm" \
+      "$out/accepted/inputs/cases" "$out/accepted/$phase/submitted.wgsl" \
+      "$out/compare-$phase" "$slot" --compare "$out/accepted/$phase/scene.wasm"
+done
+```
+
+Each `device.json` contains creation counts, observed group retirement,
+packet digests, CPU recording samples and, on adapters with timestamp
+queries, elapsed GPU pass times for separately submitted 512-dispatch
+batches. The single-record samples are subject to browser clock resolution.

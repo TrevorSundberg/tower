@@ -133,7 +133,7 @@ function deviceState(device) {
 async function graphicsSession(device, compiledShaders, ownsDevice) {
   const state = deviceState(device);
   const borrowed = new Map();
-  let closed = false, recording, callerCompute;
+  let closed = false, recording, callerCompute, planePair;
   const shaders = new Map(), requests = new Map(), pipelines = new Map(), pending = new Set();
   let selectedCompute;
   let objects = new Map();
@@ -222,7 +222,7 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
   const pipeline = raw((pass,id) => {
     const resident = pipelines.get(Number(id));
     computePass(pass).setPipeline(resident ?? get(id));
-    if (resident) (current.pipelines ??= new Set()).add(resident);
+    if (resident && callerCompute?.id !== Number(pass)) (current.pipelines ??= new Set()).add(resident);
   });
   const end = raw(pass => get(pass).end());
   function requireProviderFrame() {
@@ -401,7 +401,10 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
       out[length] = 0;
     },
     webgpu_release_request:raw(id => { requests.delete(Number(id)); }),
-    webgpu_release_pipeline:raw(id => { pipelines.delete(Number(id)); }),
+    webgpu_release_pipeline:raw(id => {
+      if (planePair && planePair.pipeline === pipelines.get(Number(id))) planePair = undefined;
+      pipelines.delete(Number(id));
+    }),
     webgpu_device_texture_2d(ctx,id,width,height,format,usage) {
       const texture = get(id).createTexture({size:{width,height},format:string(ctx,format),usage});
       resources.push(texture);
@@ -434,6 +437,28 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
     }), webgpu_compute_pipeline:pipeline,
     webgpu_render_layout:layout,
     webgpu_compute_layout:layout,
+    // The scene guest supplies the checked group and slots from its installed shader.
+    // Keep at most one native layout/group. Only the returned lookup handle belongs
+    // to the current callback. The encoder retains its recorded commands on eviction.
+    webgpu_plane_pair_group:raw((dev,pipe,index,colorSlot,first,depthSlot,second,outputSlot,output) => {
+      const owner = get(dev), resident = pipelines.get(Number(pipe));
+      const pipeline = resident ?? get(pipe);
+      const color = borrowed.get(Number(first)), depth = borrowed.get(Number(second)), target = borrowed.get(Number(output));
+      const retain = callerCompute && resident && color && depth && target && owner === device;
+      const previous = retain && planePair;
+      const sameLayout = previous && previous.pipeline === pipeline && previous.index === index;
+      if (sameLayout && previous.colorSlot === colorSlot &&
+          previous.depthSlot === depthSlot && previous.outputSlot === outputSlot &&
+          previous.color === color && previous.depth === depth && previous.target === target)
+        return handle(previous.group);
+      const layout = sameLayout ? previous.layout : pipeline.getBindGroupLayout(index);
+      const group = owner.createBindGroup({layout, entries:[
+        {binding:colorSlot,resource:color ?? get(first)}, {binding:depthSlot,resource:depth ?? get(second)},
+        {binding:outputSlot,resource:target ?? get(output)},
+      ]});
+      if (retain) planePair = {pipeline,index,layout,colorSlot,depthSlot,outputSlot,color,depth,target,group};
+      return handle(group);
+    }),
     webgpu_device_group_entries(ctx,id,layout,ptr,count) {
       // BrowserGroupEntry has two u64s, three guest pointers and a u32 binding.
       // Both guest ABIs align the complete row to eight bytes.
@@ -626,6 +651,7 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
   async function finish(success) {
     requireOpen();
     closed = true;
+    planePair = undefined;
     borrowed.clear();
     try {
       if (pending.size) await Promise.all(pending);
