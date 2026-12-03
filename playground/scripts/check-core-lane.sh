@@ -37,7 +37,7 @@ trap 'finish_lane "$?"' ERR
 if [[ $mode == native ]]; then
   bash playground/scripts/build-native.sh -DTOWER_DRIVER_TESTS=ON -DTOWER_FORMAT_TESTS=ON -DTOWER_EXECUTION_TESTS=ON
   cmake --build "$native" --target tower-driver-tests tower-format-tests tower-execution-tests tower-compiler-source-scans --parallel "${TOWER_BUILD_JOBS:-2}"
-  ctest --test-dir "$native" -R '^(tower-format|tower-driver-formatting|tower-graph-temporal)$' --no-tests=error --output-on-failure
+  ctest --test-dir "$native" -R '^(tower-format|tower-driver-formatting|tower-graph-temporal|tower-strict-float-selector-.*)$' --no-tests=error --output-on-failure
   ctest --test-dir "$native" -R '^tower-temporal-(opcodes|heap-opcodes|heap-fast|heap-checkpoint(-retirement)?)$' --no-tests=error --output-on-failure
   ctest --test-dir "$native" -R "^tower-compiler-source-opcodes$" --no-tests=error --output-on-failure
   verifier=verify_compiler
