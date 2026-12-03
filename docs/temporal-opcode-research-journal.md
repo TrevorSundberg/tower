@@ -206098,3 +206098,103 @@ entry, executable, logs and fresh matrix are in the assignment's
 `build/opcode-fixtures` directory. The failing control is outside the
 registered test suite. Instrumented Graph, Fast and LLVM results await
 the shared request and receipt from Graph core assignment `b9380abd`.
+
+### Cost of collecting configured provider imports on host 4
+
+December 3, 2026. The Tower distributed compiler manager assigned
+`9472e72f-1222-4fd8-ac69-6d0e168e6c6c` to explain the two-registration
+regression at `6b5a5302c1f241f71dea560ddbfb18b5aa4a6f28`. The supplied
+188742-byte packet and both required members matched their manifest sizes
+and SHA-256 values. The acceptance comparison used scaffolding from
+`49e0ac13dbeca158a63c36ddfe7ce4d03b6b4394`, the same release reactor
+(`b1c5d555a8bdecf92d915da34f07260764bd42a7636fd92a0d9f190b8bea9d88`)
+and the same native registry
+(`7a4f72757b6eb043389dc5841e1a465e593aa24a7ab5769f7e3eeab39dab01fe`).
+The checked comparison overlaid the 6b5a5302 audit and Tower cases on the
+original tree. Host 4 was the same Linux x64 i7-11700KF, eight cores and
+16 threads, Node 24.22.3. Both host timing locks were held, with one fresh
+Node process tree at a time pinned to CPU 8 and test concurrency one.
+The timing pattern selected the original owned-path and upgrade registrations.
+
+The first A/B/B/A/A/B repeat gave 3.07 and 4.04 seconds median wall and
+205.4 and 281.1 MiB median maximum RSS. The earlier packet measured 3.07
+and 4.05 seconds, 205.8 and 280.8 MiB. Phase probes on separate processes
+sampled wall and CPU time, current and high-water RSS, JavaScript heap and
+buffers, and each active parser's Wasm memory capacity at host boundaries.
+The following medians use three processes per version. Mounting the real
+drive and importing entries interleave by provider. Each memory figure
+sums the **increase in the process high-water mark** over intervals of that
+kind within one run, then takes the median. These figures include allocator
+and GC behavior and do not identify live object ownership.
+
+| Phase | Previous ms | Checked ms | Previous peak increase MiB | Checked peak increase MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Enumerate and prepare source inputs | 12 | 44 | 4.4 | 27.9 |
+| Open unbound parser and three provider hosts | 476 | 403 | 53.5 | 43.9 |
+| Mount and clear three real drives | — | 66 | — | 25.8 |
+| Step the 14 real entry imports | — | 1554 | — | 83.5 |
+| Create and destroy entry handles, read dependencies | — | 51 | — | 0.1 |
+| Prepare and mount empty spelling stubs after discovery | — | 30 | — | 4.4 |
+| Initialize Tower assertion host | 66 | 72 | 6.4 | 8.4 |
+| Execute standalone spelling audit | 2390 | 1737 | 86.4 | 30.2 |
+| Cleanup and upgrade registration | 49 | 49 | 0.1 | 0.4 |
+
+The earlier host configuration included its empty registered sources in
+initialization. The checked version mounts empty WASI files for the
+spelling pass. Reading and encoding the three real drives costs much less
+time than parsing their 12 WebGPU, one Vulkan and one Metal entry.
+Materializing the dependency lists in JavaScript took about 7 ms across
+all 14 roots. The spelling pass offsets roughly 0.65 s of the new work.
+Peak RSS after preparing sources, initializing the four parsers, mounting
+the final stub drives and running the spelling audit was approximately
+82, 126, 243 and 282 MiB. These observations explain why the 1.55 s import
+step appears as a smaller end-to-end regression.
+
+**Change under test.** The audit only calls `createBedrock` on its unbound
+and provider parser hosts. Imported modules build their grammar from the
+world's Bedrock seed and the module's imports (`frontend_module_grammar`).
+These hosts can bind their environment with an empty wrapper. The first
+trial also replaced the named Foundation file as a side effect of
+`moduleHost`. The accepted helper explicitly restores the complete named
+Foundation source before returning the host. A qualified Foundation import
+in a temporary Tower fixture reached both `.tower/foundation_syntax.tower`
+and `.tower/types.tower` on the original and accepted hosts. The assertion
+VM uses the ordinary full wrapper. Parser-host initialization fell from
+403 to 141 ms. The remaining time includes parsing the real modules with
+their source-defined grammars.
+
+The original and accepted per-entry read lists matched in order for all
+14 production entries and all three edits of the synthetic fixture. This
+held on the frozen, moved, renamed and shared-helper trees. The two frozen
+program sets matched the 27- and 30-module native oracles. The shared
+variant added exactly one module to each and its Vulkan set matched the
+independent native oracle. The orphan failed at its own file and missing
+Vulkan failed at the offscreen root through the shared helper. A fresh
+Linux kit from the 49e0ac13 sources, canonical bootstrap, LLVM 19.1.7 and
+six build lanes ran the two real Makefile recipes with JOBS=1. The frozen
+and shared variants matched both retained products and every ordered
+depfile token after normalizing checkout and kit paths. Make then reported
+both products current. The standalone scene SHA-256 was
+`94ba953270513376eb61079f309fbf1a7912f9699426b9bb2420b158bbae1b13`
+and the scene/mip SHA-256 was
+`0ca90d50aa3ae348eb23198971805fb86c5ccdcbced7ef8d1ef7a2b249d2c68a`.
+All three ordinary registrations passed, as did V8 Liftoff with bounds,
+stack and memory-movement checks. Native address and thread sanitizers
+do not instrument this Node host adapter. The comparison is serial and
+covers the audit only. Compiler and rendering throughput were outside
+this measurement.
+
+**End-to-end result.** After an unmeasured warmup per tree, 15 fresh
+uninstrumented processes ran sequentially in interleaved order. GNU time
+reported these independent column medians across five runs per row.
+
+| Two original Node registrations | Wall s | User s | System s | Peak KiB |
+| --- | ---: | ---: | ---: | ---: |
+| 49e0ac13 audit | 3.07 | 2.99 | 0.07 | 209056 |
+| 6b5a5302 entry-scoped audit | 4.02 | 3.92 | 0.10 | 287372 |
+| Entry-scoped audit with Bedrock hosts | 3.85 | 3.75 | 0.10 | 281584 |
+
+This recovers 0.17 s (4.2%) and 5.7 MiB in the measured medians. Peak
+ranges overlap. The primary repeatable improvement was CPU and wall time.
+The raw assignment archive contains the original receipt, exact inputs,
+phase probes, per-process logs, ordered traces, controls and native products.

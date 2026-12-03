@@ -3,7 +3,7 @@ import {readFileSync, readdirSync} from 'node:fs';
 import path from 'node:path';
 import {homedir} from 'node:os';
 import {refreshCompilerSources} from '../src/projects.mjs';
-import {selectedCases, moduleHost, moduleText as copyText} from './module_case_host.mjs';
+import {selectedCases, bedrockModuleHost, moduleText as copyText} from './module_case_host.mjs';
 import {guestString} from './guest_text.mjs';
 
 const scaffolding = new URL('../../scaffolding/', import.meta.url);
@@ -48,7 +48,7 @@ const generatedByEntry = new Map([
 
 async function openProvider(provider) {
   const moduleAliases = {selected_provider:'library/graphics/providers/' + provider + '.tower'};
-  return moduleHost({project:{library:'.'}, moduleAliases});
+  return bedrockModuleHost({project:{library:'.'}, moduleAliases});
 }
 
 // Import each entry in a fresh Bedrock session on its provider host.
@@ -166,7 +166,7 @@ test('every owned Tower source path has an ordinary dotted import spelling', asy
   const native = process.env.TOWER_NATIVE_BUILD || path.join(homedir(), '.cache', 'tower', 'native');
   available.set(registry, readFileSync(path.join(native, registry), 'utf8'));
   paths = [...available.keys(), ...towerFiles(fixtures).map(name => 'playground/tests/fixtures/' + name)];
-  parser = await moduleHost({project:{library:'.'}});
+  parser = await bedrockModuleHost({project:{library:'.'}});
   try {
     for (const provider of new Set(providerByEntry.values())) {
       providerParsers.set(provider, await openProvider(provider));

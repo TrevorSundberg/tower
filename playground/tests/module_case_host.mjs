@@ -23,6 +23,16 @@ export async function moduleHost(options = {}, wrapper = grammar.foundation) {
     {builtins:grammar, tower:grammar.tower, ...options});
 }
 
+// Bedrock sessions derive a module's grammar from its imports. Bind the
+// environment with an empty wrapper, then expose the ordinary Foundation file.
+export async function bedrockModuleHost(options) {
+  const host = await moduleHost(options, '');
+  try {
+    host.configureModules({builtins:{foundation:grammar.foundation}});
+    return host;
+  } catch (error) { host.close(); throw error; }
+}
+
 // Keep the assertion VM separate from the project whose loader is under test.
 export function selectedCases(directory, imports, settle, support = 'session.tower') {
   const root = new URL(directory + '/', import.meta.url);
