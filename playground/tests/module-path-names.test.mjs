@@ -23,6 +23,7 @@ const resolved = new Set();
 // These entry points receive selected_provider from their build's target catalog.
 const providerByEntry = new Map([
   ['examples/playground_vertex_color/linked.tower', 'webgpu_browser'],
+  ['examples/playground_vertex_color/offscreen.tower', 'vulkan'],
   ['examples/shader_package/perspective_entry.tower', 'webgpu_browser'],
   ['examples/shader_package/flat_browser.tower', 'webgpu_browser'],
   ['examples/shader_compute/allocation/browser.tower', 'webgpu_browser'],

@@ -1,0 +1,5 @@
+import tower;
+
+struct f32_2 { r: f32; g: f32; }
+struct f32_3 { r: f32; g: f32; b: f32; }
+struct f32_4 { r: f32; g: f32; b: f32; a: f32; }

@@ -1,13 +1,9 @@
 import tower;
-import library.graphics.gpu;
-import library.graphics.stage_artifact;
-import .shader_vertex_color.vertex as positions_stage;
-import .shader_indirect.shaders.flat_fragment as colors_stage;
-
-[gpu_vertex(positions_stage.vertex)]
-var vertex_code: GpuStageArtifact;
-[gpu_fragment(colors_stage.pixel)]
-var fragment_code: GpuStageArtifact;
+import library.graphics.gpu as gfx;
+import {gpu_shader} from library.graphics.direct_shader;
+import {vs} from my_vertex_shader;
+import {ClipPosition} from my_vertex_shader;
+import my_fragment_shader as colors_stage;
 
 var canvas_width: u32 = 64;
 var canvas_height: u32 = 32;
@@ -19,28 +15,30 @@ var positions: i16[12] = {-3, -3, -1, -3, -3, 2, 3, 3, 0, 3, 3, -1};
 var vertex_count: usize = sizeof(decltype(positions)) / (2 * sizeof(i16));
 var colors: u32[vertex_count] = {3735928559, 19473, 854991, 1161423475, 33717, 7265};
 
-fn draw_bound_colors(swap_colors: bool): GpuFrame* {
-    var frame = gpu_begin_frame(canvas_width, canvas_height, GpuRgba8Unorm);
-    var streams: GpuVertexStream[2] = {
-        {format: GpuSint16x2, location: 0, offset: 0, stride: convert(u32, 2 * sizeof(i16))},
-        {format: GpuUint32, location: 1, offset: 0, stride: convert(u32, sizeof(u32))}};
-    var pipeline = gpu_create_render_pipeline(frame, {
-        vertex: gpu_shader_artifact(frame, &vertex_code), fragment: gpu_shader_artifact(frame, &fragment_code),
-        topology: GpuTriangleList, streams: &streams[0], stream_count: sizeof(decltype(streams)) / sizeof(GpuVertexStream)});
-    var xy = gpu_buffer(frame, GpuVertex, sizeof(decltype(positions)), bits(void*, &positions[0]));
+fn draw_bound_colors(swap_colors: bool): gfx.GpuFrame* {
+    var pos: ClipPosition;
+    if vs(0, 2, 73, &pos) != 73 || pos.x != 0 || pos.y != 2 || pos.z != 0 || pos.w != 4 { trap("CPU vertex result", 0); }
+    var frame = gfx.gpu_begin_frame(canvas_width, canvas_height, gfx.GpuRgba8Unorm);
+    var streams: gfx.GpuVertexStream[2] = {
+        {format: gfx.GpuSint16x2, location: 0, offset: 0, stride: convert(u32, 2 * sizeof(i16))},
+        {format: gfx.GpuUint32, location: 1, offset: 0, stride: convert(u32, sizeof(u32))}};
+    var pipeline = gfx.gpu_create_render_pipeline(frame, {
+        vertex: gpu_shader(frame, vs), fragment: gpu_shader(frame, colors_stage.pixel),
+        topology: gfx.GpuTriangleList, streams: &streams[0], stream_count: sizeof(decltype(streams)) / sizeof(gfx.GpuVertexStream)});
+    var xy = gfx.gpu_buffer(frame, gfx.GpuVertex, sizeof(decltype(positions)), bits(void*, &positions[0]));
     var colors_size = sizeof(decltype(colors));
-    var source = gpu_buffer(frame, GpuCopySource, colors_size, bits(void*, &colors[0]));
-    var bound = gpu_buffer(frame, GpuCopyDestination | GpuVertex, colors_size, null);
-    gpu_copy_buffer(frame, source, 0, bound, 0, convert(u64, colors_size));
+    var source = gfx.gpu_buffer(frame, gfx.GpuCopySource, colors_size, bits(void*, &colors[0]));
+    var bound = gfx.gpu_buffer(frame, gfx.GpuCopyDestination | gfx.GpuVertex, colors_size, null);
+    gfx.gpu_copy_buffer(frame, source, 0, bound, 0, convert(u64, colors_size));
     if swap_colors {
-        gpu_copy_buffer(frame, source, 0, bound, 3 * convert(u64, sizeof(u32)), convert(u64, sizeof(u32)));
-        gpu_copy_buffer(frame, source, 3 * convert(u64, sizeof(u32)), bound, 0, convert(u64, sizeof(u32)));
+        gfx.gpu_copy_buffer(frame, source, 0, bound, 3 * convert(u64, sizeof(u32)), convert(u64, sizeof(u32)));
+        gfx.gpu_copy_buffer(frame, source, 3 * convert(u64, sizeof(u32)), bound, 0, convert(u64, sizeof(u32)));
     }
-    var pass = gpu_begin_render(frame, clear_rgb);
-    gpu_set_render_pipeline(pass, pipeline);
-    gpu_set_vertex_buffer(pass, 0, xy);
-    gpu_set_vertex_buffer(pass, 1, bound);
-    gpu_draw(pass, convert(u32, vertex_count), 1, 0, 0);
-    gpu_end_render(pass);
+    var pass = gfx.gpu_begin_render(frame, clear_rgb);
+    gfx.gpu_set_render_pipeline(pass, pipeline);
+    gfx.gpu_set_vertex_buffer(pass, 0, xy);
+    gfx.gpu_set_vertex_buffer(pass, 1, bound);
+    gfx.gpu_draw(pass, convert(u32, vertex_count), 1, 0, 0);
+    gfx.gpu_end_render(pass);
     return frame;
 }

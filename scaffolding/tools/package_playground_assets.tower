@@ -127,7 +127,7 @@ fn playground_examples(root: u8*, source: u8*): bool {
         "../shader_indirect/shaders/flat_vertex.tower", "../shader_indirect/shaders/flat_fragment.tower",
         "../shader_indirect/shaders/triangle.tower", "../shader_indirect/shaders/draw_color.tower"};
     var bound: u8*[4] = {"playground_vertex_color/webgpu.tower", "playground_vertex_color/linked_stages.tower",
-        "shader_vertex_color/vertex.tower", "shader_indirect/shaders/flat_fragment.tower"};
+        "playground_vertex_color/my_vertex_shader.tower", "playground_vertex_color/my_fragment_shader.tower"};
     var bound_imports: PlaygroundShaderImports = {declared_stages: true, ..default};
     var perspective: u8*[5] = {"main.tower", "perspective_vertex.tower", "perspective_fragment.tower",
         "smooth_vertex.tower", "smooth_fragment.tower"};

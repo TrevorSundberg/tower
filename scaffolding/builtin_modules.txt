@@ -17,6 +17,7 @@ library/entity_api.tower
 library/entity_stage.tower
 library/entity_stage_types.tower
 library/entity_types.tower
+library/fixed_vectors.tower
 library/float_bits.tower
 library/float_text.tower
 library/graph_components.tower

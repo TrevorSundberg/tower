@@ -304,7 +304,7 @@ test('bound vertex colors executes imported stages through edits, repair and ZIP
   await changeSource(page, 'swap_colors = false', 'swap_colors = true');
   await draw('swapped', [blue,red,clear], frames.swapped);
   await changeSource(page, 'swap_colors = true', 'swap_colors = false');
-  const fragment = 'shader_indirect/shaders/flat_fragment.tower', vertex = 'shader_vertex_color/vertex.tower';
+  const fragment = 'playground_vertex_color/my_fragment_shader.tower', vertex = 'playground_vertex_color/my_vertex_shader.tower';
   const expression = '*flat * 2365747 + 5942056';
   await file(fragment).click();
   await changeSource(page, expression, '16711935');
@@ -319,7 +319,7 @@ test('bound vertex colors executes imported stages through edits, repair and ZIP
   await changeSource(page, 'return 16711935;', 'return flat;');
   await execute.click();
   await expect(page.locator('#project-output')).toContainText('Expected u32', {timeout:45000});
-  await expect(page.getByRole('button', {name:/Go to error at .*flat_fragment.tower/})).toBeVisible();
+  await expect(page.getByRole('button', {name:/Go to error at .*my_fragment_shader.tower/})).toBeVisible();
   expect(await page.evaluate(() => window.observedSubmits)).toBe(0);
   expect(createHash('sha256').update((await captureFrame(canvas)).data).digest('hex')).toBe(frames.magenta);
   await changeSource(page, 'return flat;', 'return ' + expression + ';');
@@ -329,11 +329,12 @@ test('bound vertex colors executes imported stages through edits, repair and ZIP
   await draw('collapsed', [clear,clear,clear], frames.clear, 'vertex');
   await changeSource(page, 'position.x = 0;', 'position.x = x;');
   await draw('restored', [red,blue,clear], frames.stock, 'vertex');
-  await file('playground_vertex_color/linked_stages.tower').click();
-  await changeSource(page, 'gpu_vertex(positions_stage.vertex)', 'gpu_vertex(colors_stage.pixel)');
+  await file(fragment).click();
+  await changeSource(page, 'gpu_fragment(pixel)', 'gpu_vertex(pixel)');
   await execute.click();
   await expect(page.locator('#project-output')).toContainText('expected vertex index and position output');
   expect(await page.evaluate(() => window.observedSubmits)).toBe(0);
+  expect(createHash('sha256').update((await captureFrame(canvas)).data).digest('hex')).toBe(frames.stock);
   await page.locator('#file').setInputFiles(zip);
   await expect(page.locator('#project-kind')).not.toHaveValue('example:gpu_vertex_color');
   await draw('reopened', [magenta,magenta,clear], frames.magenta, 'fragment');
