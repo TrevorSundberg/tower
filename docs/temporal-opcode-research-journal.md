@@ -200376,6 +200376,18 @@ Invalid source and a tampered cached ZIP each preserved the prior edited
 module for both entries. This closes Win64 build-host authoring for these
 entries in Draw's normal build. Draw retains release and island qualification.
 Peer receipt `5c0ac67a-b865-4685-9a56-d7a40d9e0dae`.
+
+Draw released these two Windows build commands on main at
+`fa5de465fb45c4c49bee031756d08a605b2f5a34`. Rendering fetched the
+[public game receipt](https://kinmenkill.com/game/kinmen-build.json) and
+confirmed that revision and archive SHA-256
+`95e26e0b41b33a7f3892c2c4e8985feb67398251dab875f2b8c003b408162b5c`.
+Draw reported that Jenkins #70 passed and all 334 deployed payloads matched
+its inventory. Its native Windows tests included a checkout with spaces,
+editing and restoring each stage, and preserving the previous output on
+failure. Peer receipt `ed00e82f-aed6-44cc-acee-2378e64332d2` ties those
+checks to this release.
+
 ### Floating arithmetic policy on bound type declarations
 
 Distributed compiler manager assignment `fc19f933-5572-45db-9df4-c6ca2c7386ab`,
