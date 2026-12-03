@@ -147,7 +147,7 @@ test('regular Graph execution repairs stdin and preserves guest state', {tag:'@d
     const read = Buffer.byteLength(source.slice(0, source.indexOf('platform_read(0, &byte, 1)')));
     await expect.poll(() => editor.locator('.tw-executed').evaluateAll((marks, at) =>
       marks.some(mark => Number(mark.dataset.traceStart) <= at && at < Number(mark.dataset.traceEnd)), read))
-      .toBe(true);
+      .toBe(trace.rows.some(row => row.span?.file === 'main.tower' && row.span.start <= read && read < row.span.end));
   }
 
   try {

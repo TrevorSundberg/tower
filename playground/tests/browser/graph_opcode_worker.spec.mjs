@@ -50,12 +50,13 @@ for (const pointerBytes of [4,8]) {
       expect(dispatch.length).toBe(left.opcodeReceipt.reexecuted);
       expect(left.trace.calls.map(call=>call.name)).toContain('evaluate_left');
       expect(left.trace.calls.map(call=>call.name)).not.toContain('evaluate_right');
-      expect((await inspect(1,'dispatches',0,1)).error).toContain('No matching displayed');
+      expect((await inspect(1,'rows',0,128)).opcodePage).toEqual(first);
       evidence.push({left:left.opcodeReceipt,dispatch});
 
       // A completed preview can arrive after the display has moved on.
       const unseen = await input(3,'(2+8)*(7-2)',2);
       expect(unseen.result?.output, unseen.error).toBe('50\n');
+      expect((await inspect(3,'dispatches',0,512)).opcodePage.items).toHaveLength(unseen.opcodeReceipt.reexecuted);
       const rejected = await input(4,'(2+8)/(7-4)',2);
       expect(rejected.error).toContain('Temporal repair requires a new control path');
       expect(rejected.graphInputRejected).toEqual({version:2,sourceRevision:1,acceptedRevision:2});
@@ -67,12 +68,17 @@ for (const pointerBytes of [4,8]) {
       const oversized = await input(6,'x'.repeat(65537),2);
       expect(oversized.error).toContain('input limit');
       expect(oversized.graphInputRejected).toEqual(rejected.graphInputRejected);
-      const same = await input(7,'(2+8)*(7-4)',2);
+      const uploadLimit = await input(7,'x'.repeat(8*1024*1024+1),2);
+      expect(uploadLimit.error).toContain('8 MiB');
+      expect(uploadLimit.graphInputRejected).toEqual(rejected.graphInputRejected);
+      const stale = await input(8,base,1);
+      expect(stale.error).toBe('No matching displayed Graph input revision');
+      const same = await input(9,'(2+8)*(7-4)',2);
       expect(same.result?.output, same.error).toBe('30\n');
       expect(same.opcodeReceipt.reexecuted).toBe(0);
       expect(same.trace.rows).toEqual([]);
       expect(same.stream.stdoutEdges).toEqual([]);
-      expect((await inspect(7,'dispatches',0,1)).opcodePage.items).toEqual([]);
+      expect((await inspect(9,'dispatches',0,1)).opcodePage.items).toEqual([]);
       evidence.push({unseen:unseen.opcodeReceipt,rejected,oversized,same:same.opcodeReceipt});
     } finally {
       await page.evaluate(() => window.graphWorker.terminate());

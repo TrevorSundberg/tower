@@ -443,16 +443,19 @@ function stopExecution(message, preserveCompilation = false) {
     const runner = runners[backend];
     if (runner?.worker) {
       const worker = runner.worker;
+      const displayedGraph = runner.graphInputKey && runner.graphInputKey === worker.displayedGraphKey;
       if (runner.executing && runner.graphics) {
         retireGraphicsWorker(worker, runner.draining);
-      } else if (preserveCompilation && !runner.executing) {
+      } else if (displayedGraph || (preserveCompilation && !runner.executing)) {
+        // Graph yields between bounded opcode steps. Cancel its ticket while
+        // keeping the worker that owns the last displayed history.
         worker.postMessage({command:'cancel',id:runner.id});
         worker.onmessage = null;
         worker.onerror = event => {
           event.preventDefault(); worker.terminate();
           if (idleExecutionWorkers.get(backend) === worker) idleExecutionWorkers.delete(backend);
         };
-        worker.cancelledCompilation = true;
+        worker.cancelledCompilation = !displayedGraph;
         idleExecutionWorkers.set(backend,worker);
       } else if (preserveCompilation) {
         // A terminal reply may already be queued when the edit arrives. Give
@@ -637,7 +640,7 @@ function execute(freshProgram = true) {
       if (retained) {
         if (runner.crashed) { computeWorker = undefined; worker.terminate(); }
         else worker.onerror = () => { if (computeWorker === worker) computeWorker = undefined; };
-      } else if (runner.failure && (!scriptProgram || runner.crashed)) worker.terminate(); else { worker.cancelledCompilation=false; idleExecutionWorkers.set(backend, worker); }
+      } else if (runner.failure && !runner.retainedGraph && (!scriptProgram || runner.crashed)) worker.terminate(); else { worker.cancelledCompilation=false; idleExecutionWorkers.set(backend, worker); }
       runner.worker = null; showTimings(); updateComparison();
     };
     const fail = message => {
@@ -648,7 +651,7 @@ function execute(freshProgram = true) {
         projectRunError = message;
       }
       if (backend === 'fast' && !runner.hasBytecode) { outputPanes.get('fast-disassembly').clearDownload(); showCode('fast-disassembly',''); }
-      if (!scriptProgram) {
+      if (!scriptProgram && !runner.retainedGraph) {
         runnerPanes.get(backend).clearOutputReceipt();
         $(outputId(backend)).textContent='';
       }
@@ -676,7 +679,13 @@ function execute(freshProgram = true) {
         $('compiler-inputs').textContent = 'Compiler · loaded packaged script image';
       else if (backend === frontendBackend && data.timings?.reusedScriptFrontend)
         $('compiler-inputs').textContent = 'Compiler · reused checked script inputs';
-      if (data.error) { fail(data.error); return; }
+      if (data.error) {
+        const rejected = data.graphInputRejected;
+        runner.retainedGraph = runner.graphInputKey && rejected?.version === 2 &&
+          rejected.acceptedRevision === worker.displayedStreamId && rejected.sourceRevision === worker.displayedGraphSource;
+        fail(runner.retainedGraph ? data.error + ' · displaying Graph revision ' + rejected.acceptedRevision : data.error);
+        return;
+      }
       if (data.guestStarted) {
         runner.entered = true;
         if (backend === frontendBackend) $('guest-run').textContent = 'Guest · running from entry';
@@ -763,6 +772,8 @@ function execute(freshProgram = true) {
       if (data.stream) {
         runnerPanes.get(backend).showStream(runner.output,data.stream);
         worker.displayedStreamId = id;
+        worker.displayedGraphSource = data.opcodeReceipt?.revision;
+        worker.displayedGraphKey = runner.graphInputKey;
       }
       else if (data.streamStatus) runnerPanes.get(backend).streamStatus(data.streamStatus);
       runner.result = { ...answer, output: runner.output };
@@ -782,6 +793,10 @@ function execute(freshProgram = true) {
     if (request.wholeProgramTemporal) {
       request.displayedStreamId = worker.displayedStreamId;
       request.streamKey = JSON.stringify([project.id,documentRevision,temporalSessionRevision,request.entry,request.pointerBytes,request.optimize,request.comments]);
+      if (backend === 'interpreter') {
+        request.graphTemporalVersion = 2;
+        runner.graphInputKey = request.streamKey;
+      }
     }
     if (compute) {
       request.entry = projectSources(project)[0].path;
@@ -1244,15 +1259,6 @@ onCompilerSelection(selection => {
 });
 $('program-input').oninput = () => {
   const stdin = $('program-input').value;
-  if (project.temporalInput && !descriptorRoots.size && stdin === project.stdin) {
-    // A real edit already in flight still owns its results and trace.
-    if (!autoTimer && !isExecuting()) {
-      clearSourceTrace();
-      for (const backend of backendIds) runnerPanes.get(backend).clearStreamActivity();
-      $('guest-run').textContent = 'Stdin unchanged · no guest execution';
-    }
-    return;
-  }
   project.stdin = stdin;
   ++saveSequence;
   persist();

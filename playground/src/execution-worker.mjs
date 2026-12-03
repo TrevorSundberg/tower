@@ -34,8 +34,8 @@ async function receive(event) {
   }
   const temporal = event.data.scriptProgram;
   const whole = event.data.wholeProgramTemporal === true;
-  const graphVersion = event.data.graphTemporalVersion ?? 1;
-  if (whole && backend === 'interpreter' && graphVersion !== 1 && graphVersion !== 2) {
+  const graphVersion = event.data.graphTemporalVersion ?? 2;
+  if (whole && backend === 'interpreter' && graphVersion !== 2) {
     postMessage({id,backend,error:'Unsupported Graph temporal version'});
     return;
   }
@@ -43,8 +43,11 @@ async function receive(event) {
   const streamKey = event.data.wholeProgramTemporal === false ? undefined : event.data.streamKey;
   const graphKey = whole && backend === 'interpreter' && streamKey !== undefined
     ? JSON.stringify([streamKey, graphVersion, entry, library, pointerBytes, files?.[0]?.text ?? source, drive, builtins, foundation, bedrock]) : null;
-  const keepGraphInput = graphInput?.key === graphKey && graphInput.session.matches(event.data.displayedStreamId);
-  if (graphInput && (changedCompiler || (command !== 'warm' && !keepGraphInput))) {
+  if (!changedCompiler && graphInput?.key === graphKey && !graphInput.session.matches(event.data.displayedStreamId)) {
+    postMessage({id,backend,error:'No matching displayed Graph input revision'});
+    return;
+  }
+  if (graphInput && (changedCompiler || (command !== 'warm' && graphInput.key !== graphKey))) {
     graphInput.tower.destroyExecution(graphInput.handle);
     graphInput = undefined;
   }
@@ -278,11 +281,12 @@ async function receive(event) {
       }
       if (!await permitExecution(event, formatted?.graphics)) return;
       if (whole && backend === 'interpreter') {
-        graphInput ??= {tower,handle,key:graphKey,formatted,session:tower.openGraphInput(handle,id,{opcodes:graphVersion === 2})};
+        const displayed = graphInput ? event.data.displayedStreamId : undefined;
+        graphInput ??= {tower,handle,key:graphKey,formatted,session:tower.openGraphInput(handle,id)};
         const session = graphInput.session;
         try {
           const start = performance.now();
-          session.begin(stdin,id,event.data.displayedStreamId);
+          session.begin(stdin,id,displayed);
           send({phase:'Executing…',guestStarted:true});
           while (desired === event) {
             const reply = session.step(id,10000);

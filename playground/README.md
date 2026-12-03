@@ -970,10 +970,11 @@ project, or reopen its ZIP.
 
 Use the usual `platform_read(0, buffer, length)` to read stdin. Graph tracks
 the bytes each read returned, including short reads and EOF. The first run
-establishes a baseline. After an edit, Graph restores the state just before
-the first affected read and executes the remaining instructions. Source marks
-identify work Graph executed, and stdout marks identify changes to its
-accepted writes. The Graph recorder supports stdin, stdout, stderr and
+records dynamic instructions and their dependencies. After an edit, Graph
+checks the consumers of changed observations and stops propagation when the
+relevant outputs converge. Source marks identify dispatched guest instructions,
+and stdout marks identify changed bytes in the program's accepted writes.
+The Graph recorder supports stdin, stdout, stderr and
 `print`. Calling another external function produces a diagnostic.
 For example, a top-level ROT13 loop reading one byte at a time writes `png`
 for `cat`. Changing the last byte to make `car` produces `pne`, with the
@@ -982,15 +983,12 @@ clears the activity marks.
 
 Select **Temporal Base64** and execute with `catdogx` in **Input**. The program writes
 `Y2F0ZG9neA==`. Replace `dog` with `dig` and the middle group changes to
-`ZGln`. Starting again from `catdogx`, append `y`. The final group changes from
-`eA==` to `eHk=` as the second-byte branch runs. Inserting a byte in
-the middle can change every group that follows. The encoder is
-in `main.tower`. Its helper fills a three-byte group even when stdin arrives
-in shorter reads. The final group uses standard `=` padding.
+`ZGln`. An edit that changes a branch decision or the number of loop iterations
+can require a new execution path. The current opcode service diagnoses this
+case and keeps the last displayed Graph result. Undoing the edit can reuse
+that history. Within a supported path, a write can grow or shrink and the
+pane identifies removed bytes using their previous coordinates.
 
-Try replacing `catdoge` with `cat` in one edit. The output shrinks to `Y2F0`.
-Graph shows the surviving bytes as plain text and marks the removed suffix
-beside the output.
 Starting from `catdoge`, change the `o` to `w`. Graph highlights only `Hd`
 at output bytes [5, 7). Hover over either byte to see the write that produced it.
 **Trace Graph execution** lets you inspect individual calls. Fast and Wasm

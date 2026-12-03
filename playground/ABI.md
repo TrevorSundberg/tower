@@ -412,11 +412,10 @@ the project, source revision and target, a monotonically increasing request
 worker. The persisted project setting is `temporalInput`. Fast and Wasm execute
 the ordinary program and report their status separately.
 
-The host enables the Graph temporal service on a fresh execution handle,
+The host requests Graph opcodes on the checked entry of a fresh execution handle,
 begins each input image, and attaches the source collector through
-`tw_exec_graph_temporal_trace`. Sliced steps dispatch the suffix starting at
-the first changed stdin observation. The collector records source rows and
-write call sites from those steps. Equal observations produce an empty trace.
+`tw_exec_graph_temporal_trace`. Sliced steps repair the consumers of changed stdin observations. The collector
+records the dispatched guest occurrences. Equal inputs produce an empty trace.
 `tw_exec_graph_temporal_preview` prepares the write changes and returns the
 candidate receipt. `tw_exec_graph_temporal_preview_output` borrows the
 candidate's combined output bytes. Copy both before acknowledging the next
@@ -424,8 +423,8 @@ displayed result. Accept the displayed candidate, or cancel it to keep the
 previously acknowledged history. Source changes require a fresh handle.
 
 The worker sends `stream.mode = "wholeProgramTemporal"`, `newSteps`,
-`reusedSteps`, `reusedReads`, the final stdin cursor, and the input offset
-and source span where execution resumed. `effects` preserves write order,
+`reusedSteps`, `reusedReads`, the final stdin cursor, and separate counts for
+recorder dispatches, rows checked and consumer edges checked. `effects` preserves write order,
 stream, display byte offset, length and source span. `effectChanges`
 compares writes by ordinal. `outputChanges` reports half-open ranges of
 changed stdout bytes in the current display. `outputCalls` lists the
@@ -437,9 +436,7 @@ to 32 preview bytes. `preview` contains complete UTF-8 characters. If the
 range starts or ends within a character or contains invalid UTF-8, the worker
 can supply the sampled bytes as space-separated hex in `previewHex`. A
 `clipped` preview ends with an ellipsis in the pane.
-Reexecuting a suffix can include
-instructions independent of the edit. The runtime bounds one image at
-65,536 bytes, 4,096 recorded reads and one million Graph dispatches.
+The version-1 checkpoint service remains available for direct ABI baseline measurements.
 
 ### Fast opcode inspection
 
@@ -467,7 +464,7 @@ can bind the checked top-level entry before its first step. The native
 equivalent is `temporal_opcode_request` followed by
 `execution_session_opcode_enable`. Use the existing Graph input begin, step,
 preview, accept and cancel operations. The opcode request emits version 2.
-`host.openGraphInput(handle, sourceRevision, {opcodes:true})` selects this
+`host.openGraphInput(handle, sourceRevision)` selects this
 request and supplies the corresponding trace through the usual host API.
 Loads can select a different address. Each selected byte reads the last
 version written before that load, including bytes from interned string
@@ -497,13 +494,13 @@ The production execution worker selects this request when an ordinary
 initial request ID in `revision`, the candidate ID in `input`, guest
 dispatch and reuse counts, and separate recorder counters. The version
 is part of the retained session identity. A missing opcode export or an
-unsupported request fails explicitly. The unversioned worker request and
-the current editor switch still select version 1.
+unsupported request fails explicitly. The editor requests version 2 and a worker request without a version defaults
+to 2. A version-1 worker request returns an unsupported-version diagnostic.
 
-After displaying a result, a worker client can acknowledge it and read one
-page with `{command:"inspectGraphOpcodes",id,sourceRevision,displayedStreamId,
+A worker client can inspect a prepared or acknowledged result without changing
+its acknowledgment state. Request one page with `{command:"inspectGraphOpcodes",id,sourceRevision,displayedStreamId,
 table,first,count}`. Here `id` correlates the reply, `sourceRevision` is
-`opcodeReceipt.revision`, and `displayedStreamId` is the displayed input ID.
+`opcodeReceipt.revision`, and `displayedStreamId` identifies the prepared or acknowledged input being inspected.
 Use `"rows"`, `"edges"` or `"dispatches"` for `table`. The page limits
 below apply. The reply is `{id,opcodePage:{version,sourceRevision,
 displayedStreamId,table,first,items}}`. Row source ranges are relative to

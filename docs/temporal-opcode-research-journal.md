@@ -208862,3 +208862,115 @@ can reserve one submission with `frame_submit`. Its completion uses
 `frame_completed`. Five bootstrap tests passed, including both event orders,
 cross-owner delivery, zero time and extent, stop/edit, close and explicit
 re-request. All owner mutations take place on the event thread.
+### Whole-program checkbox requests the checked Graph entry
+
+Assignment `c082b85d-5183-4ee1-92ae-cb416a564230`, host 10. Inspected the
+published core owner's candidate ABI at `dc3fcdc349` on base `07adde6ca4`.
+The editor sent an unversioned worker request, whose default selected the
+checkpoint enable export. Inspecting a pending opcode page also acknowledged
+it. An identical-character DOM event could clear activity without requesting
+input validation. The checkbox now sends version 2, uses the checked handle,
+and keeps the worker and displayed output across a refused control edit.
+Inspection reads ticketed preview pages until a later begin acknowledges the
+displayed ticket. Guest and recorder counters come from the candidate receipt.
+
+The initial control used hosted assets from Jenkins 327 (`83438234`) verified
+against the hosted manifest. With a new project and the published one-read
+expression pasted into the editor, both answers were correct. The left edit
+failed the assertion that the later right evaluator had zero executed rows.
+
+The combined implementation incorporates host 4's `90024102` checked page
+reader, input and step ticket validation. Both host inspection methods copy
+the requested table without advancing history. A new checked source handle
+starts its own history. The browser rejects stale display tickets within a
+retained handle. Its cancellation message retires a pending or running edit
+while retaining the worker behind the displayed Graph revision. A source
+decoration uses the checked span on a dispatched row. Branch bodies and
+ancestors do not acquire a dispatch mark from the guard or call hierarchy.
+
+The focused Chromium checks exercised the real checkbox, worker, panes and
+CodeMirror state with the unchanged published fixtures pasted into blank
+projects. Independent ordinary Fast and LLVM runs agreed with each expected
+value. The one-read parser produced 15, 30, 50 and 50. Each sparse edit
+dispatched 65 of 1,241 guest occurrences. The trace counted 14 in
+`parse_group`, 16 in `parse_digit`, 18 in the edited evaluator including
+its generated operations, nine at entry and eight in `evaluate_product`.
+The opposite evaluator had zero. Each edit checked 1,786 recorder rows.
+Recorder dispatches were 27 on the left edit and 16 on the right. The
+identical edit checked 11 rows and dispatched zero guest operations.
+The editor test paged the two dispatch lists, checked each occurrence's
+guest flag and operand slice, and compared editor decorations with the
+worker's checked spans. Changing parity input 3 to 5 dispatched 19 guest
+occurrences including eight in `parity`. The formatter stayed reusable.
+
+The ROT13 beginning, middle and end substitutions each executed 33 guest
+occurrences and marked one output byte. Base64 marked [1,2), [6,7) and
+[8,10) in successive edits, and the renamed helper produced the independently
+expected result. The extent fixture shortened two writes across an
+intervening stderr byte and reported old [1,3) and [6,8) with their
+write occurrences. The existing UTF-8 pane regression also exercises
+short reads, zero-byte EOF, clipping, partial characters and undo.
+A real identical-character keyboard edit supplied a new noop receipt.
+A separate test held a completed parser reply, cancelled, changed only the
+right operand and then released the late reply. Output, history and marks
+still belonged to the displayed right edit. Turning the option off ran the
+ordinary program and enabling it again recorded a new history.
+
+**Open release gate.** The unchanged core refuses a new control path.
+Inserting a byte into the checked ROT13 loop and deleting Base64 groups
+both reported that diagnostic. The previous output and receipt stayed
+visible and undo dispatched zero guest opcodes. The broader
+`whole-program-temporal.spec.mjs` continues to require a successful loop
+insertion. Its run stopped at `car!` with Graph revision 17 displayed.
+This blocks full dynamic acceptance and site qualification. The core
+owner b9380abd owns creation/retirement of these occurrences. The previous
+successful site remains the release reference until a matching green build.
+
+Validation used CMake Release, WASI SDK 34, the checked-in bootstrap and
+serial and threaded Graph reactors built from this checkout. Their SHA-256
+values were `e289d79f32b0c21e66e36ea3bbf249574f398abf66529604eb8d097dc0539463`
+and `975b46fbd1d5efb7f8f9015f3e296ee527b37c6cd2af8bfc91024ed36484abbc`.
+The first two configurations failed to link the native build helper.
+Selecting host clang/LLVM 19 and supplying the matching Debian CRT files
+through proot resolved the host/target SDK distinction. Host 4 independently
+reported the same serial reactor SHA-256. The local site used verified
+Jenkins 327 runtime assets for the independent backends and replaced its
+two Graph reactors and editor/worker bundles for the test. Node 24.22.3
+ran the two `graph-input-host.test.mjs` pointer-width checks. Chromium ran
+the checked editor, 4/8-byte worker and disjoint-removal tests with one
+Playwright worker. An intermediate UI assertion mistakenly compared a cold
+trace with the next edit's already displayed marks. Checking each frame
+before issuing the next edit corrected the regression test. Native sanitizer
+instrumentation does not cover these JavaScript/browser transport changes.
+This assignment changes no native code. The cancellation and stale-page
+cases exercise the browser's asynchronous ownership boundary.
+
+For the matched editor comparison, one Chromium/Playwright process group at
+a time ran on logical CPU 8 of the AMD Ryzen 5 9600X (6C/12T), under the
+host timing locks. Both arms used the same reactor files, backend assets,
+15-input sequence and fresh browser/project per process. The baseline bundled
+the browser sources from `07adde6ca4`; the candidate bundled this change.
+The repeated sequence was cold/identical, left substitution, right substitution
+and undo of both substitutions. Each case checked all three output panes.
+Order was baseline, candidate, candidate, baseline. Worker wall time includes
+input upload, graph work, source trace and display receipt assembly. Excluding
+page inspection, median milliseconds were:
+
+| Input | Samples per arm | Checkpoint | Checked opcodes |
+| --- | ---: | ---: | ---: |
+| Initial recording | 2 | 37.608 | 15.095 |
+| Identical | 10 | 0.143 | 0.135 |
+| One operand | 12 | 2.983 | 0.240 |
+| Both operands | 6 | 1.740 | 0.245 |
+
+Checkpoint counted 434 suffix steps on each changed input. Opcode recording
+counted 65 guest dispatches on the one-sided edits and 123 on the two-sided
+edit. These counters use different instruction units. The opcode index
+reported 226,528 bytes on all 15 tickets. This is its index footprint,
+not total history storage. Complete browser test process wall/user/system
+seconds and maximum RSS KiB (largest process, not additive browser RSS)
+were 11.72/3.08/0.61/319868 and 11.58/3.12/0.66/321172 for the baseline,
+11.47/3.00/0.67/314268 and 11.43/3.00/0.66/315580 for the candidate.
+These single-CPU observations include browser launch and the ordinary
+backend oracles. They do not measure parallel scaling. Separate compiler,
+native hardware and Windows backend qualifications remain with their owners.

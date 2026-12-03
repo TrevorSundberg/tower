@@ -183,8 +183,15 @@ test('Graph shows disjoint removals at their previous display coordinates', asyn
     expectGraphWork(reply.stream, mode);
     if (previousId !== undefined) expect(reply.stream.previousRevision).toBe(previousId);
     previousId = reply.id;
-    expect(reply.stream.stdoutRemovals).toEqual(removals);
-    expect(reply.stream.stdoutRemoval).toEqual(removals[0]);
+    expect(reply.stream.stdoutRemovals).toMatchObject(removals);
+    expect(reply.stream.stdoutRemoval).toEqual(reply.stream.stdoutRemovals[0]);
+    for (const removal of reply.stream.stdoutRemovals) {
+      expect(removal.effects).toHaveLength(1);
+      const [effect] = removal.effects;
+      const previous = reply.stream.effectChanges.find(change => change.previousOccurrence === effect.occurrence);
+      expect(effect).toMatchObject({start:removal.start,end:removal.end,stream:1,
+        ordinal:previous.ordinal,site:previous.previousSpan});
+    }
     for (const id of ['execution-output','fast-output','llvm-output'])
       await expect(page.locator('#'+id)).toHaveJSProperty('textContent', display);
     const selected = await pane.evaluate(output => {
@@ -223,7 +230,10 @@ test('Graph shows disjoint removals at their previous display coordinates', asyn
   await input.focus();
   await input.evaluate(el => el.setSelectionRange(0,1));
   await input.press('a');
-  await expect(page.locator('#guest-run')).toHaveText('Stdin unchanged · no guest execution');
+  await page.locator('#execute').click(); // This fixture has Auto execute disabled.
+  await page.waitForFunction(id => window.graphReplies.at(-1)?.id > id,previousId);
+  expectGraphWork(JSON.parse(await pane.getAttribute('data-stream')),'noop');
+  previousId = JSON.parse(await pane.getAttribute('data-stream')).revision;
   await expect(badges).toHaveCount(0);
   await run('empty','','|!','repair',[{start:0,end:1,preview:'a',clipped:false}, {start:3,end:4,preview:'A',clipped:false}]);
   await run('restore','é','é|!AB','repair',[]);
