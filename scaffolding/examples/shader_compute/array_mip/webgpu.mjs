@@ -1,3 +1,5 @@
+import {openBorrowedGraphics, openComputeGuest} from './graphics-imports.mjs';
+
 // Device transport. The Tower CPU fixture supplies the upload and expected bytes.
 async function file(path) {
   const response = await fetch(path);
@@ -80,48 +82,9 @@ async function replay(device, app, variant, width, height, levels, saveReadback,
   } finally { for (const {buffer} of outputs) buffer.destroy(); texture.destroy(); }
 }
 
-// The borrowed provider owns the pending request and takes the module handle.
-// Yield to the browser while Dawn builds the pipeline and checks the module.
-async function preparePipeline(imports, device, shader) {
-  const request = imports.webgpu_request_compute.wasm(device, shader);
-  try {
-    let status;
-    while ((status = imports.webgpu_request_status.wasm(request)) === 0)
-      await new Promise(resolve => setTimeout(resolve, 0));
-    if (status !== 1) {
-      const message = new Uint8Array(4096);
-      imports.webgpu_request_message({memory:() => message}, request, 1, message.length - 1);
-      throw Error(new TextDecoder().decode(message.subarray(1, message.indexOf(0, 1))));
-    }
-    return imports.webgpu_take_compute_pipeline.wasm(request);
-  } finally { imports.webgpu_release_request.wasm(request); }
-}
-
 async function openMip(session) {
-  const binary = await WebAssembly.compileStreaming(fetch('mip.wasm'));
-  let app, code, offset;
-  const env = {};
-  const ctx = {memory: () => new Uint8Array(app.memory.buffer)};
-  for (const {module, name} of WebAssembly.Module.imports(binary)) {
-    const fn = session.imports[name];
-    if (module !== 'env' || !fn) throw Error('Unexpected guest import ' + module + '.' + name);
-    env[name] = fn.wasm ?? ((...args) => fn(ctx, ...args));
-  }
-  const consume = env.webgpu_device_shader_module;
-  env.webgpu_device_shader_module = (id, ptr, size) => {
-    code = new Uint8Array(app.memory.buffer, ptr, size).slice();
-    offset = ptr;
-    return consume(id, ptr, size);
-  };
-  app = (await WebAssembly.instantiate(binary, {env})).exports;
-  const device = env.browser_device();
-  const shader = app.create_module(device);
-  if (!shader || !code) throw Error('Missing guest module');
-  const sha256 = await digest(code);
-  const pin = new Uint8Array(app.memory.buffer, app.mip_digest(), sha256.length);
-  if (new TextDecoder().decode(pin) !== sha256) throw Error('Installed mip layout digest differs from guest shader');
-  const pipeline = await preparePipeline(session.imports, device, shader);
-  return {borrow:session.borrow, sha256, span:{offset, size:code.length},
+  const {app, device, pipeline, sha256, span} = await openComputeGuest(session, 'mip.wasm', 'mip_digest');
+  return {borrow:session.borrow, sha256, span,
     record(pass, previous, next, width, height, layers) {
       session.recordComputePass(pass, id =>
         app.record_selected_level(device, id, pipeline, previous, next, width, height, layers));
@@ -129,7 +92,6 @@ async function openMip(session) {
 }
 
 export async function capture({saveReadback, moduleOnly = false, discard = false, physicalOnly = false, observeDevice, observeBorrow} = {}) {
-  const {openBorrowedGraphics} = await import('./graphics-imports.mjs');
   const adapter = await navigator.gpu.requestAdapter();
   if (!adapter) throw Error('WebGPU adapter unavailable');
   if (physicalOnly && adapter.info.isFallbackAdapter !== false) throw Error('Physical WebGPU adapter required');

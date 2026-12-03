@@ -128,3 +128,60 @@ for variant in ordinary alternate border; do
     done
 done
 ```
+
+## Installed WebGPU application
+
+Build the guest from the imported `neighborhood` declaration with the Linux
+development compiler. From the repository root, with the Chromium and LLVM
+prerequisites above, run
+
+```bash
+set -euo pipefail
+out=$(mktemp -d)
+p=$PWD/scaffolding/examples/shader_compute/temporal_halo/scene_planes
+bash playground/scripts/build_linux_x64.sh "$out/kit"
+export TOWERC="$out/kit/towerc"
+mkdir "$out/app"
+make -C "$out/app" -f "$p/Makefile" sources="$out/kit/share/tower" scene.wasm
+bash "$p/check_guest.sh" "$out/check"
+```
+
+Serve `scene.wasm`, this directory's `webgpu.mjs`, and the playground's
+`graphics-imports.mjs` and `host-bytes.mjs` together. Open one borrowed
+session on the caller's device. The guest creates its shader from the
+installed package. The browser prepares its pipeline asynchronously.
+With a matching set of three nonoverlapping 2D views, record as follows.
+
+```js
+const session = await openBorrowedGraphics(device);
+try {
+  const record = await openScenePlanes(session);
+  const views = [colorView, depthView, outputView].map(view => session.borrow(view));
+  const encoder = device.createCommandEncoder();
+  const pass = encoder.beginComputePass();
+  record(pass, ...views, width, height);
+  pass.end();
+  // Append any readback copies before finishing the encoder.
+  device.queue.submit([encoder.finish()]);
+  await device.queue.onSubmittedWorkDone();
+} finally {
+  await session.finish(false);
+}
+```
+
+The caller retains the device, pass, finish, submit, readback and resource
+lifetimes. Discarding the unsubmitted encoder leaves the texture intact.
+The Tower recorder binds the actual views at the common group and slots
+from the installed declaration. It dispatches the 8×8 tile grid. The
+five little-endian u32 header fields are group, first sampled binding,
+second sampled binding, storage binding and byte offset of WGSL. The
+NUL-terminated SHA-256 hex digest lies between the header and WGSL.
+The browser's module import validates the installed digest before use.
+
+The check rebuilds the CPU oracle, verifies its ordinary and swap packets
+against the checksummed historical kit, and compares the submitted shader
+with current standalone emission. It records the device and actual view
+identities at dispatch for stock, remapped depth (164 to 173), last usable
+guest after refusal, and restored source. Each replay checks the ordinary,
+swapped and discarded 11,440-byte packets and copy-row padding. The
+standalone Vulkan/WebGPU comparison remains available through `device.sh`.

@@ -68,6 +68,51 @@ export function openBorrowedGraphics(device, compiledShaders = []) {
   return graphicsSession(device, compiledShaders, false);
 }
 
+// The borrowed provider owns the pending request and takes the module handle.
+// Yield to the browser while Dawn builds the pipeline and checks the module.
+async function preparePipeline(imports, device, shader) {
+  const request = imports.webgpu_request_compute.wasm(device, shader);
+  try {
+    let status;
+    while ((status = imports.webgpu_request_status.wasm(request)) === 0)
+      await new Promise(resolve => setTimeout(resolve, 0));
+    if (status !== 1) {
+      const message = new Uint8Array(4096);
+      imports.webgpu_request_message({memory:() => message}, request, 1, message.length - 1);
+      throw Error(new TextDecoder().decode(message.subarray(1, message.indexOf(0, 1))));
+    }
+    return imports.webgpu_take_compute_pipeline.wasm(request);
+  } finally { imports.webgpu_release_request.wasm(request); }
+}
+
+export async function openComputeGuest(session, url, digestExport) {
+  const binary = await WebAssembly.compileStreaming(fetch(url));
+  let app, code, offset;
+  const env = {};
+  const ctx = {memory: () => new Uint8Array(app.memory.buffer)};
+  for (const {module, name} of WebAssembly.Module.imports(binary)) {
+    const fn = session.imports[name];
+    if (module !== 'env' || !fn) throw Error('Unexpected guest import ' + module + '.' + name);
+    env[name] = fn.wasm ?? ((...args) => fn(ctx, ...args));
+  }
+  const consume = env.webgpu_device_shader_module;
+  env.webgpu_device_shader_module = (id, ptr, size) => {
+    code = new Uint8Array(app.memory.buffer, ptr, size).slice();
+    offset = ptr;
+    return consume(id, ptr, size);
+  };
+  app = (await WebAssembly.instantiate(binary, {env})).exports;
+  const device = env.browser_device();
+  const shader = app.create_module(device);
+  if (!shader || !code) throw Error('Missing guest module');
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', code));
+  const sha256 = Array.from(hash, b => b.toString(16).padStart(2, '0')).join('');
+  const pin = new Uint8Array(app.memory.buffer, app[digestExport](), sha256.length);
+  if (new TextDecoder().decode(pin) !== sha256) throw Error('Installed compute digest differs from guest shader');
+  const pipeline = await preparePipeline(session.imports, device, shader);
+  return {app, device, pipeline, sha256, span:{offset, size:code.length}};
+}
+
 // A handle from an earlier session must never resolve to an unrelated object.
 let nextHandle = 1;
 function allocateHandle() {

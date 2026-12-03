@@ -1,0 +1,22 @@
+import tower;
+import .gpu;
+import .providers.webgpu_browser as browser;
+import .shader_code;
+
+// The caller keeps all views and the pipeline live for this recording.
+// The installed header and WGSL come from the same checked entry.
+fn record_plane_pair(device: browser.BrowserDevice*, pass: GpuComputePass*, pipeline: GpuComputePipeline*,
+    header: WebGpuPlanePairComputeHeader*, first: browser.BrowserView*, second: browser.BrowserView*,
+    output: browser.BrowserView*, groups_x: u32, groups_y: u32): void {
+    var entries: browser.BrowserGroupEntry[3] = {
+        {binding: header.first_binding, view: first, ..default},
+        {binding: header.second_binding, view: second, ..default},
+        {binding: header.storage_binding, view: output, ..default}
+    };
+    var layout = browser.webgpu_compute_layout(pipeline, header.group);
+    var group = browser.webgpu_device_group_entries(device, layout, &entries[0],
+        sizeof(decltype(entries)) / sizeof(browser.BrowserGroupEntry));
+    browser.gpu_set_compute_pipeline(pass, pipeline);
+    browser.webgpu_compute_group(pass, header.group, group);
+    browser.gpu_dispatch(pass, groups_x, groups_y, 1);
+}

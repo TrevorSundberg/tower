@@ -3,7 +3,7 @@ import tower;
 // The selector supplies a declaration. Its signature belongs to the producer.
 // The accessor borrows immutable bytes from the linked application image.
 enum TargetArtifactKind: u32 { WordComputeShader = 1, PositionVertexShader = 2, RgbaFragmentShader = 3,
-    VertexStagePackage = 4, FragmentStagePackage = 5, WebGpuArrayComputePackage = 6 }
+    VertexStagePackage = 4, FragmentStagePackage = 5, WebGpuArrayComputePackage = 6, WebGpuPlanePairComputePackage = 7 }
 struct TargetArtifact {
     kind: u32;
     bytes: function(u8*, usize*);

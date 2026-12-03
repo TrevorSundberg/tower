@@ -55,7 +55,7 @@ for variant in ordinary color_edit depth_edit swap alternate border widths lane_
     )
 done
 cp "$halo/webgpu.mjs" "$out/halo_webgpu.mjs"
-cp "$here/webgpu.mjs" "$out/webgpu.mjs"
+cp "$here/standalone_webgpu.mjs" "$out/webgpu.mjs"
 touch "$out/index.html"
 port=${HALO_PORT:-19866}
 python3 -m http.server "$port" --bind 127.0.0.1 --directory "$out" > "$out/http.log" 2>&1 &

@@ -203114,3 +203114,100 @@ On boundary-only repeats, the four original/candidate compile pairs took 6.883/6
 Thirty-three TSan process launches stopped inside sanitizer initialization when Linux denied the address-personality change. The successful scratch, query and two ordinary CLI runs have separate status and output files. The first native CMake attempt wrapped the parallel build in proot and stopped during object generation. Supplying the relocated sysroot at the host link boundary let the builds complete. With a resource name of `.` the native type/control fixtures stopped at their exact source-location assertions. Running both from the repository root with the resource name `scaffolding` passed. The journals and raw logs retain those earlier failures. The scoped sanitizer runs establish coverage of the changed code on these inputs.
 
 Concurrent main `d673de777e9f5149b29b1a68078a8e90680e3bf4` is identified in full by the integration receipt accompanying the archive. The checked publisher rebuilds the clean Linux distribution at the commit it submits and independently compares one- and four-job output to the captured bytes. The manager retains site publication and verification of the matching Jenkins archive.
+### Recording the two-plane scene on a caller's WebGPU pass
+
+Rendering assignment `95012e88-a3bf-47c7-ad0d-75f5cd5b48aa`, host 12,
+started from `7ab74415a4ef63fc951c50febdd879be3ff5247a`. The control clean
+bootstrap reproduced compiler `ca45d0c92e4eae285c46275937f3149ce507dfdf4620032f9f8bba2c06d8b1fa`.
+The historical two-plane kit (SHA-256 `af927c8eb70c9232e2b54ff68254a127e96497d89e1bb0cf56f2cffeb31f7d7a`)
+and its member manifest verified. The current packet source hashes to
+`ceabdf30f62889e2f9d4b085e9f51177475c0679c83627d23a42ff70e6319bbe`.
+
+**Proposal.** Keep the standalone emitter and mip ABI. Use the existing
+checked compute interface to install the two sampled bindings and the
+storage binding alongside the imported entry's WGSL. The guest records
+the three caller views on the caller's open pass. Test the actual bound
+objects, module bytes, guarded packet, slot edit, rejected edit and discard.
+
+**Implementation and replay.** The new WebGPU target artifact selects
+the exported function by evaluating the imported declaration selector,
+then emits its shader and interface together. The driver enforces one
+common group and three distinct checked 2D bindings. The array package
+keeps its four-word header and the plane-pair package adds the second
+sampled slot. The group-entries import and borrowed-pass receiver already
+supported all three views. The recorder consumes them directly. The
+opening code shared with the mip verifies the module digest and requests
+the asynchronous pipeline. The [fixture README](../scaffolding/examples/shader_compute/temporal_halo/scene_planes/README.md#installed-webgpu-application)
+gives the normal build, call, resource ownership and complete replay commands.
+
+On Chromium 159.0.8154.6, Dawn selected NVIDIA 0x2782 (GeForce RTX 4070 Ti,
+Lovelace), Vulkan, driver 595.99.02. The queue completed each submitted
+copy and every mapped byte matched, including both guard layers and the
+48 bytes of copy padding on each of 55 rows. With group 1 and slots
+100/164/1 the physical views came from layers 1/3/2. Swapping the sampled
+handles produced layers 3/1/2. The edit renamed both parameters and moved
+only depth to 173. The dispatch stayed 2×2×1 for the 13×11 surface.
+All four guests (ordinary, edited, preserved, restored) produced the saved
+ordinary `6a0c9804…`, swapped `90147a57…` and discarded `1a5d3135…`
+packets. Each was 11,440 bytes. Only Wasm, the three JS modules, page and
+upload were available over HTTP. The submitted WGSL matched standalone
+emission from current source, 3,352 bytes, SHA-256
+`4718fab1c4c2661366de1a4690fef23fc7fd1b57c4fbb1bfd7ebb4c8432751be`
+or `6caac1e0d4ab541351e15630e484abbdab13d61e41a795fe7ee0b75ef28e160c`
+after editing. Corresponding 9,091-byte Wasm hashes were
+`7d11d10b2464e69f9506cfb9d419aa851bd75f68d081084219b2a21d7578dd8a` and
+`1e8f9069a1500ba3f2f8b8f3d1dda7116527d002bde276adeea02b2833fe6f01`.
+Collision, missing declaration metadata and split group each failed the
+build, retained the edited Wasm and depfile, and restoration reproduced
+the ordinary bytes. The accepted editable mip Wasm reproduced
+`8d7aa78edf8a8c206dc54c4c0d81dfd370fa61b3bbd2f9b7ae58e4b36c7e0e04`
+and its three physical readbacks. All mip exports therefore retained
+their previous binary ABI.
+
+**Measurements at the starting pin plus this implementation.** Host 12,
+AMD Ryzen 5 5600X, Linux x64, LLVM 19.1.7. Both host timing locks were
+held. One compiler job used CPU 0 and four used CPUs 0–5. The control
+built the standalone shader with the original compiler. The guest built
+the complete Wasm with the new compiler. Both used the same imported
+shader and warm filesystem pages, a fresh compiler process and output
+per sample. Each arm ran a warmup and three interleaved measured samples.
+Every output matched the physical reference. Values are median wall and
+CPU seconds followed by maximum peak child RSS in KiB.
+
+| Jobs | Source | Standalone WGSL | Installed application |
+| ---: | --- | --- | --- |
+| 1 | Original | 0.371 / 0.371 / 80780 | 0.708 / 0.707 / 98544 |
+| 1 | Depth 173 | 0.372 / 0.372 / 80408 | 0.709 / 0.709 / 98068 |
+| 1 | Restored | 0.373 / 0.372 / 80352 | 0.713 / 0.712 / 98312 |
+| 4 | Original | 0.400 / 0.415 / 89352 | 0.732 / 0.759 / 109004 |
+| 4 | Depth 173 | 0.399 / 0.416 / 89624 | 0.731 / 0.757 / 108552 |
+| 4 | Restored | 0.396 / 0.412 / 89524 | 0.734 / 0.759 / 108828 |
+
+The browser microbenchmark compared recording on an open pass, with
+already prepared pipelines and the same three live views. Both arms
+first passed their full physical packet check. In alternating batches
+of 512 unsubmitted records (one warmup and five samples per arm), median
+elapsed time was 1.7 ms for explicit JS layouts and 2.5 ms for the Wasm
+guest. The first measured reuse was 1.7 and 4.0 ms respectively. The
+guest resolves pipeline layout and caller handles and crosses WebIDL to
+create its group each time. These timings exclude pipeline preparation,
+submission and readback. Browser allocation counts, contention and GPU
+execution time were unmeasured.
+
+**Validation and limits.** The production driver unit was instrumented
+with LLVM 19 ASan and TSan. Link maps identify the host.a allocator and
+worker transport. Each completed ordinary guest compile at one and four
+jobs produced the qualified Wasm. TSan also had pre-output SIGSEGVs and
+unexpected memory mappings at startup. Both widths succeeded on attempt
+12 of the direct replay. The guest linked with LLVM local-bounds checks
+and passed the physical receiver. Clang rejected ASan and TSan for wasm32.
+The driver checks do not cover the browser or GPU driver, and source-level
+Tower UBSan remains open.
+
+The initial unit check needed an explicit foundation path. Comparing current
+standalone WGSL to the older SDK failed at byte 2,941. The historical CPU
+packets remain byte-identical to current oracle output. A direct executable
+build of the oracle encountered duplicate main, so the replay uses the
+fixture's documented object-then-link route. The checked-in bootstrap and
+installed resource manifest supply the packaged library. Full-island and
+Draw capture remain with their owners.
