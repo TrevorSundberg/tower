@@ -194833,3 +194833,54 @@ Draw report `4d08b1cb-a7c6-47e7-a0ca-7d0f4341adc8` confirms the ordinary SPIR-V 
 | Offline `spirv-opt -O` on the packaged module | 131 | 0 | 0 |
 
 Rendering re-extracted the ZIP at Tower `c6711ad1dcd21cde124a58be83fe354691008379`, checked its full SHA-256 and verified `SHA256SUMS`. With SPIRV-Tools v2023.1, `spirv-opt -O structured.spv -o diagnostic.spv` produced SHA-256 `ac5a8d81f0866222f9d759a09bc7869a251f7d871bf3a2b032b96cc204f49327`. Both Tower variants passed `spirv-val --target-env vulkan1.1`. In `spirv-dis --raw-id` output, count from `OpFunction` through `OpFunctionEnd` inclusive for the GLCompute entry named `main`. Loads and stores in the last two columns address pointers in the Function storage class. Both Tower variants have one unsigned divide and zero floating-point arithmetic instructions, atomics or barriers. Draw reports the same operation counts for its C reference. These are static SPIR-V counts. Draw measured its earlier island comparison through WebGPU on D3D12. The offline optimization has no Vulkan frame-time measurement.
+
+### Linux qualification of the Windows tooling producer at ed94b020
+
+Assignment `48a162b0-c24f-4843-a918-182ca29edb9b`, worker 10, December 3.
+The unmodified `bash playground/scripts/check-platform-handoffs.sh windows-tooling`
+produced a 626,089-byte Windows input archive at
+`ed94b020e0eb5488ff4c0500ae7ece881bcef102`. Its SHA-256 is
+`60bff0c2d4a70c0db583e2afa285b4be116811916711d839f952361c0dd04ea3`.
+The worker evidence packet contains the revision-named archive, its original
+sidecar and the logs. The packet itself hashes to
+`994dbf9deb51994d9edf6345c747e410b1a93b9511b16055d29a6eac2f910ed6`.
+
+The host ran Debian 12 x86-64 on a Ryzen 5 9600X with LLVM/Clang 19.1.7,
+GCC/G++ 12.2.0 and the Bookworm SPIR-V packages. With
+`TOWER_NATIVE_BUILD=$PWD/build/native_host` and `TOWER_BUILD_JOBS=1`,
+`bash playground/scripts/build-native.sh -DTOWER_COMPILER_JOBS=1 -DTOWER_DRIVER_TESTS=ON`
+took 51.27 s. Building `tower-driver-tests` with `--parallel 1` took 5.40 s.
+The checked-in bootstrap SHA-256 starts with `022e5350`. The ordinary
+compiler and driver test executable hashes start with `f75572aa` and
+`b401154b` respectively. The packet records all three full hashes.
+
+Two setup failures occurred with PRoot 5.1 providing the missing development
+packages at the standard Debian paths. The first producer exited 1 after
+77.05 s. Linux `statx` returned ENOENT following the SDK symlink to
+`/usr/bin/spirv-as`, so the compiler refused to publish the word shader.
+With a physical tool path the producer reached the parallel perspective
+recipe and exited 2 after 83.29 s. Reversing the two Make goals moved the
+segmentation fault to the other shader. The same parallel pair ran directly
+on Linux and reproduced both stock hashes. PRoot 5.5 passed the original
+symlink probe and three parallel pairs with those same hashes.
+
+Using PRoot 5.5 and the ordinary tool paths, the complete producer passed
+on CPUs 4 and 5 in 76.94 s, with 59.76 s user, 9.66 s system and
+244,420 KiB peak process RSS inside the userspace. This was one sample with
+an empty handoff directory and warm tools. It includes all 448 C/C++
+comparisons, indirect and direct draw preparation, both vertex-stream
+oracles, word-package edit and binding checks, the count objects and the
+perspective checks. The pinned DXC archive passed its checksum.
+The second invocation verified the existing handoff in 11.3 ms including
+the timing wrapper. The archive, sidecar and revision marker retained their
+inode, size and modification time.
+
+The 24 upload patterns in the prepare job at `48c5ed76` selected 201 files
+from the actual staging tree. The archive contained exactly those files,
+`source-revision` and `SHA256SUMS`. The outer digest, embedded revision and
+all 202 manifest entries verified after extraction. All 56 MSVC expectation
+rows had their C source, all 16 indirect rows had their object, guest and
+reference data, and LLVM identified all 54 objects as x64 COFF. The native
+Windows commands and report steps matched their pre-cutover text byte for
+byte. This journal entry records the Linux producer result. Native MSVC
+and WARP execution and the Jenkins site receipt require their own runs.
