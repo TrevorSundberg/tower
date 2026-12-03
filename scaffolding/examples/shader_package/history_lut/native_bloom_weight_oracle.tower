@@ -1,0 +1,20 @@
+import tower;
+import library.testing;
+
+// Draw's native bloom fragment uses this grouping for the second cubic weight.
+fn stock_numerator(f: f32): f32 {
+    return f * (((3.0 * f) * f) - (6.0 * f)) + 4.0;
+}
+
+test() {
+    var f: f32 = 423.0 / 1024.0;
+    var inv6: f32 = 1.0 / 6.0;
+    var expanded = (((3.0 * f) * f) * f - (6.0 * f) * f) + 4.0;
+    var rounded_up: u32 = 1057489252; // 0x3f080164
+    var rounded_down: u32 = 1057489251; // 0x3f080163
+
+    assert(bits(u32, inv6) == 1042983595); // 0x3e2aaaab
+    assert(bits(u32, stock_numerator(f) * inv6) == rounded_up);
+    assert(bits(u32, expanded * inv6) == rounded_down);
+    assert(bits(u32, stock_numerator(f) / 6.0) == rounded_down);
+}

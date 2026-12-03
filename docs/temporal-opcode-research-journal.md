@@ -199832,7 +199832,23 @@ a = (i - 1 + w1/g0 + 0.5) / S
 b = (i + 1 + w3/g1 + 0.5) / S
 ```
 
-Here `^3` means cubing. Sample at explicit LOD zero in the order below.
+Here `^3` means cubing. For the f32 evaluation order, Draw compared the
+stock module with `mega.glsl` at Draw `fa5de465fb45c4c49bee031756d08a605b2f5a34`
+(lines 2580–2593 and 6375–6386), receipt `3e3672a2-b68a-4d73-9edf-60182bd22f1f`.
+The emitted `w1` numerator is `f * (((3*f)*f) - (6*f)) + 4`.
+Each of the four weight numerators is multiplied by the f32 reciprocal of
+six (bits `0x3e2aaaab`). The ratios used to compute tap positions `a` and
+`b` use their respective denominators as written above.
+
+The [Tower CPU weight fixture](../scaffolding/examples/shader_package/history_lut/native_bloom_weight_oracle.tower)
+uses `f = 423/1024`. The stock grouping and reciprocal give `0x3f080164`.
+Expanding the numerator or using division by six independently gives
+`0x3f080163` in this control. From the Tower checkout run
+`bootstrap/linux-x64/towerc --test scaffolding/examples/shader_package/history_lut/native_bloom_weight_oracle.tower --jobs 1`.
+This scalar test supplies a rounding reference for the queued Vulkan
+qualification.
+
+Sample at explicit LOD zero in the order below.
 For each term, multiply sampled RGB by its X weight and then its Y weight.
 Add the four resulting RGB values in row order.
 
@@ -199844,19 +199860,19 @@ Add the four resulting RGB values in row order.
 | (bx, by) | g1x | g1y |
 
 On the graded path, let `C` be the history RGB, `t = controls.x` and
-`m = max(C.r, C.g, C.b)`. The threshold calculation and LUT input are
+`m = max(C.r, max(C.g, C.b))`. The threshold calculation and LUT input are
 
 ```text
-k = 0.5*t + 1e-5
+k = t*0.5 + 1e-5
 q = clamp(m - (t - k), 0, 2*k)
-q = (q*q) * (0.25/k)
-H = C * (max(q, m - t) / max(m, 1e-4))
+soft = (q*q) * (0.25/k)
+H = C * (max(soft, m - t) / max(m, 1e-4))
 gradingInput = max(C + (bloomRGB * tint.rgb - H) * controls.y, 0)
 ```
 
 Grading then uses its separate texel-centered 3D LUT sample at LOD zero.
-The raw flag path returns the clamped history without performing either
-sampling stage.
+The graded RGB passes through the HUD. The raw flag path returns the
+clamped history RGB with alpha one before bloom, grading or HUD processing.
 
 **Boundary control for assignment `6334bc7e`.** At both 799×450 and
 800×450 the bloom texture is 400×225. For a red stripe of value 1 in
