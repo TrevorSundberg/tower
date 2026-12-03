@@ -205659,3 +205659,33 @@ publication receipt. At qualification the live receipt still identified
 `4270a9a0434a0a7cb181992010bba53703bb822b`. The Jenkins API required
 authentication and the GitHub commit had zero Jenkins statuses or check runs.
 The assigning manager owns hosted UI acceptance and the matching site receipt.
+
+#### Jenkins 316 compiler project inventory replay
+
+Jenkins built `411063564d1e3ffd163fac860bf8c2c8b4edb65b`. The native
+`tower-graph-temporal` test passed. The first packaging error came from
+collecting `tower-compiler-ide.o`. Its generated entry imports
+`host.ide_execution`, which imports `compiler.execution_graph_temporal`,
+which reads `library/temporal_stdin.tower`. That flat library was missing
+from `scaffolding/builtin_modules.txt`. The WASI startup-object message
+came from the caller after dependency collection had already failed.
+[Build 316 console](https://kinmenkill.com/agents/jenkins/job/tower/316/console)
+
+On host 4 (Intel Core i7-11700KF), the checked-in Linux x64 bootstrap
+(SHA-256 `1dd3f099ba90fa6347e688d2da9b3eef8f983af27befd62001a458ed0c12072f`)
+compiled the release IDE entry from the failing source using
+`--jobs 1 --library --target wasm32-unknown-unknown` and the source
+Bedrock and Foundation. A Tower fixture ran `compiler_project_sources` and
+`compiler_project_unit` on the emitted depfile. It exited 1 and named the
+missing module. Replacing only the inventory with the one from
+`7bec3a71ca896c0785605cc4ff2a5b7ff1d76e5d` made the same check exit 0.
+A fresh IDE object, depfile and collector at main
+`cc52471b74b793193280586b1d77e98c5dc1f329` also passed.
+
+The assignment archive `0bca811d-19f5-4bb5-8585-4a05579aabe0.tar.gz`
+contains the fixture, commands, depfiles and console. This journal update
+records an existing inventory fix and changes no executable code, so runtime
+performance and memory comparisons do not apply. The focused check ends at
+IDE unit collection. At verification the Jenkins status API returned HTTP
+401 and the live receipt identified `4270a9a0434a0a7cb181992010bba53703bb822b`.
+[Site receipt](https://tower-lang.org/kinmen-build.json)
