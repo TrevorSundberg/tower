@@ -1,0 +1,33 @@
+import tower;
+import ..platform_input;
+
+// Install a listener group for this stable owner on the DOM event thread.
+// Abort that group before detaching or reusing its storage.
+struct CanvasInput {
+    input: PlatformInput*;
+    context: void*; release: function(void, void*);
+}
+
+fn canvas_release(owner: CanvasInput*): void {
+    if owner.release != null { owner.release(owner.context); }
+}
+
+export fn canvas_input_focus(owner: CanvasInput*, focus: bool, ms: f64): void {
+    if owner.input == null { return; }
+    input_focus(owner.input, focus, ms);
+    if !focus { canvas_release(owner); }
+}
+export fn canvas_input_key(owner: CanvasInput*, button: InputButton, down: bool, repeat: bool, modified: bool, ms: f64): bool {
+    if owner.input == null || !owner.input.pending.focused || (modified && down) { return false; }
+    if repeat && down { return !modified; }
+    return input_key(owner.input, button, down, ms) && !modified;
+}
+export fn canvas_input_cancel(owner: CanvasInput*, ms: f64): void {
+    if owner.input != null {
+        input_release(owner.input, ms); canvas_release(owner);
+    }
+}
+export fn canvas_input_motion(owner: CanvasInput*, kind: PointerKind, id: i32, ms: f64, x: f64, y: f64, dx: f64, dy: f64,
+    css_width: f64, css_height: f64, width: u32, height: u32): void {
+    if owner.input != null { input_motion(owner.input, kind, id, ms, x, y, dx, dy, css_width, css_height, width, height); }
+}

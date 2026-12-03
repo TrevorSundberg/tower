@@ -1,0 +1,139 @@
+import tower;
+
+// Physical directions remain distinct when two keys map to the same axis.
+enum PointerKind: u32 { Unknown, Mouse, Pen, Touch }
+enum InputButton: u32 { W = 1, S = 2, Up = 4, Down = 8, Left = 16, Right = 32 }
+struct InputButtons { held: u32; pressed: u32; released: u32; }
+
+fn input_button(buttons: InputButtons*, button: InputButton, down: bool): void {
+    var bit = convert(u32, button);
+    if down {
+        buttons.pressed |= bit & ~buttons.held;
+        buttons.held |= bit;
+    } else {
+        buttons.released |= bit & buttons.held;
+        buttons.held &= ~bit;
+    }
+}
+
+fn release_buttons(buttons: InputButtons*): void {
+    buttons.released |= buttons.held;
+    buttons.held = 0;
+}
+
+fn consume_edges(buttons: InputButtons*): void { buttons.pressed = 0; buttons.released = 0; }
+
+struct InputController {
+    device: u32; connected: bool; timestamp_ms: f64; buttons: InputButtons;
+    x: f32; y: f32;
+}
+
+struct InputSnapshot {
+    focused: bool; timestamp_ms: f64;
+    keyboard: InputButtons; keyboard_ms: f64; controller: InputController;
+    pointer_id: i32; pointer_kind: PointerKind; pointer_ms: f64; positioned: bool; moved: bool;
+    x: f64; y: f64; dx: f64; dy: f64;
+}
+
+struct PlatformInput {
+    pending: InputSnapshot;
+    // Keep absolute location as fractions of the content box across resizes.
+    unit_x: f64; unit_y: f64;
+}
+
+fn input_release(owner: PlatformInput*, ms: f64): void {
+    owner.pending.keyboard_ms = ms; owner.pending.pointer_ms = ms;
+    owner.pending.controller.timestamp_ms = ms;
+    release_buttons(&owner.pending.keyboard);
+    release_buttons(&owner.pending.controller.buttons);
+    owner.pending.controller.x = 0.0; owner.pending.controller.y = 0.0;
+    owner.pending.positioned = false; owner.pending.moved = false;
+    owner.pending.dx = 0.0; owner.pending.dy = 0.0;
+    owner.pending.timestamp_ms = ms;
+}
+
+fn input_focus(owner: PlatformInput*, focused: bool, ms: f64): void {
+    if !focused { input_release(owner, ms); }
+    owner.pending.focused = focused; owner.pending.timestamp_ms = ms;
+}
+
+fn input_key(owner: PlatformInput*, button: InputButton, down: bool, ms: f64): bool {
+    if !owner.pending.focused { return false; }
+    input_button(&owner.pending.keyboard, button, down);
+    owner.pending.keyboard_ms = ms;
+    owner.pending.timestamp_ms = ms;
+    return true;
+}
+
+fn input_fraction(value: f64): f64 {
+    if value < 0.0 { return 0.0; }
+    if value > 1.0 { return 1.0; }
+    return value;
+}
+
+fn input_motion(owner: PlatformInput*, kind: PointerKind, id: i32, ms: f64, x: f64, y: f64,
+    dx: f64, dy: f64, css_width: f64, css_height: f64, width: u32, height: u32): bool {
+    if !owner.pending.focused || !(css_width > 0.0 && css_height > 0.0) || width == 0 || height == 0 { return false; }
+    var ux = input_fraction(x / css_width);
+    var uy = input_fraction(y / css_height);
+    var changed = !owner.pending.positioned || owner.pending.pointer_kind != kind || owner.pending.pointer_id != id || owner.unit_x != ux || owner.unit_y != uy;
+    owner.unit_x = ux; owner.unit_y = uy;
+    owner.pending.pointer_ms = ms; owner.pending.pointer_kind = kind; owner.pending.pointer_id = id; owner.pending.positioned = true;
+    owner.pending.moved = owner.pending.moved || changed || dx != 0.0 || dy != 0.0;
+    owner.pending.dx += dx * convert(f64, width) / css_width;
+    owner.pending.dy += dy * convert(f64, height) / css_height;
+    owner.pending.timestamp_ms = ms;
+    return true;
+}
+
+// Device IDs identify connection lifetimes. Ignore late events from a lost pad.
+fn input_controller_connect(owner: PlatformInput*, device: u32, ms: f64): bool {
+    if owner.pending.controller.connected { return false; }
+    owner.pending.controller = {device: device, connected: true, timestamp_ms: ms, ..default};
+    owner.pending.timestamp_ms = ms;
+    return true;
+}
+fn input_controller_loss(owner: PlatformInput*, device: u32, ms: f64): bool {
+    var pad = &owner.pending.controller;
+    if !pad.connected || pad.device != device { return false; }
+    release_buttons(&pad.buttons);
+    pad.timestamp_ms = ms; pad.connected = false; pad.x = 0.0; pad.y = 0.0; owner.pending.timestamp_ms = ms;
+    return true;
+}
+
+fn input_axis(value: f32, dead_zone: f32): f32 {
+    if value < -dead_zone { return value < -1.0 ? -1.0 : (value + dead_zone) / (1.0 - dead_zone); }
+    if value > dead_zone { return value > 1.0 ? 1.0 : (value - dead_zone) / (1.0 - dead_zone); }
+    return 0.0;
+}
+
+fn input_controller_sample(owner: PlatformInput*, device: u32, ms: f64, x: f32, y: f32, dead_zone: f32,
+    left: bool, right: bool, up: bool, down: bool): bool {
+    var pad = &owner.pending.controller;
+    if !owner.pending.focused || !pad.connected || device != pad.device || !(dead_zone >= 0.0 && dead_zone < 1.0) { return false; }
+    pad.timestamp_ms = ms;
+    input_button(&pad.buttons, InputButton.Left, left); input_button(&pad.buttons, InputButton.Right, right);
+    input_button(&pad.buttons, InputButton.Up, up); input_button(&pad.buttons, InputButton.Down, down);
+    pad.x = left || right ? convert(f32, convert(i32, right) - convert(i32, left)) : input_axis(x, dead_zone);
+    pad.y = up || down ? convert(f32, convert(i32, up) - convert(i32, down)) : input_axis(y, dead_zone);
+    owner.pending.timestamp_ms = ms;
+    return true;
+}
+
+fn input_pixel(unit: f64, extent: u32): f64 {
+    if extent == 0 { return 0.0; }
+    var pixel = unit * convert(f64, extent);
+    return pixel < convert(f64, extent) ? pixel : convert(f64, extent - 1);
+}
+
+fn sample_input(owner: PlatformInput*, width: u32, height: u32): InputSnapshot {
+    var frame = owner.pending;
+    frame.positioned = frame.positioned && width != 0 && height != 0;
+    frame.moved = frame.moved && frame.positioned;
+    if frame.positioned {
+        frame.x = input_pixel(owner.unit_x, width); frame.y = input_pixel(owner.unit_y, height);
+    }
+    consume_edges(&owner.pending.keyboard); consume_edges(&owner.pending.controller.buttons);
+    owner.pending.dx = 0.0; owner.pending.dy = 0.0; owner.pending.moved = false;
+    return frame;
+}

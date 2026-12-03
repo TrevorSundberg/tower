@@ -1,0 +1,61 @@
+import tower;
+import frame_bindings;
+import ..platform_input;
+
+// Transport one canvas' DOM events into the supplied Wasm owner. Abort the
+// listener group before reusing its canvas or disposing its Wasm instance.
+fn listen_input(target: u8*, name: u8*, handler: u8*): void {
+    emit(target); emit(".addEventListener('"); emit(name); emit("', "); emit(handler); emit(", {signal});\n");
+}
+
+fn emit_key(code: u8*, button: InputButton): void {
+    emit("['"); emit(code); emit("',"); print(convert(u32, button)); emit("],");
+}
+
+fn emit_canvas_input(): void {
+    emit("export function attachCanvasInput(canvas, guest, owner, signal, lockOnSecondary = false) {\n");
+    method_line("", "signal", "throwIfAborted", "");
+    emit("const doc = canvas.ownerDocument, win = doc.defaultView;\n");
+    method_line("const oldTab = ", "canvas", "getAttribute", "'tabindex'");
+    emit("const oldOutline = canvas.style.outline;\n");
+    set_field("canvas", "tabIndex", "0");
+    emit("let locked = false;\n");
+    emit("const unlock = () => { if (doc.pointerLockElement === canvas) doc.exitPointerLock(); };\n");
+    emit("const focus = active => {\n");
+    emit("if (!active) unlock();\n");
+    set_field("canvas.style", "outline", "active ? '2px solid Highlight' : oldOutline");
+    method_line("", "guest", "canvas_input_focus", "owner, active, win.performance.now()"); emit("};\n");
+    listen_input("canvas", "focus", "() => focus(true)"); listen_input("canvas", "blur", "() => focus(false)");
+    listen_input("win", "focus", "() => focus(doc.activeElement === canvas)"); listen_input("win", "blur", "() => focus(false)");
+    listen_input("canvas", "pointerdown", "() => canvas.focus({preventScroll:true})");
+    emit("if (lockOnSecondary) {\n");
+    listen_input("canvas", "contextmenu", "e => { if (doc.activeElement === canvas) {e.preventDefault(); canvas.requestPointerLock()?.catch(console.error)} }");
+    listen_input("doc", "pointerlockchange", "() => { const next = doc.pointerLockElement === canvas; if (locked && !next) guest.canvas_input_cancel(owner,win.performance.now()); locked = next; }");
+    emit("}\n");
+    emit("const keys = new Map([");
+    emit_key("KeyW", InputButton.W); emit_key("KeyS", InputButton.S);
+    emit_key("ArrowUp", InputButton.Up); emit_key("ArrowDown", InputButton.Down);
+    emit_key("ArrowLeft", InputButton.Left); emit_key("ArrowRight", InputButton.Right);
+    emit("]);\n");
+    emit("const key = (down,e) => {const button = keys.get(e.code);\n");
+    emit("if (button && guest.canvas_input_key(owner,button,down,e.repeat,e.altKey || e.ctrlKey || e.metaKey || e.isComposing,e.timeStamp)) e.preventDefault();\n};\n");
+    listen_input("canvas", "keydown", "key.bind(null,true)"); listen_input("canvas", "keyup", "key.bind(null,false)");
+    emit("const pointerKinds = new Map([['mouse',"); print(convert(u32, PointerKind.Mouse));
+    emit("],['pen',"); print(convert(u32, PointerKind.Pen));
+    emit("],['touch',"); print(convert(u32, PointerKind.Touch)); emit("]]);\n");
+    emit("const motion = e => { if (!e.isPrimary || doc.activeElement !== canvas) return;\n");
+    method_line("const rect = ", "canvas", "getBoundingClientRect", "");
+    method_line("const css = ", "win", "getComputedStyle", "canvas");
+    emit("const sx = rect.width / canvas.offsetWidth, sy = rect.height / canvas.offsetHeight;\n");
+    emit("const left = parseFloat(css.paddingLeft), top = parseFloat(css.paddingTop);\n");
+    method_line("", "guest", "canvas_input_motion", "owner,pointerKinds.get(e.pointerType) ?? 0,e.pointerId,e.timeStamp,(e.clientX-rect.left)/sx-canvas.clientLeft-left,(e.clientY-rect.top)/sy-canvas.clientTop-top,e.movementX/sx,e.movementY/sy,canvas.clientWidth-left-parseFloat(css.paddingRight),canvas.clientHeight-top-parseFloat(css.paddingBottom),canvas.width,canvas.height");
+    emit("};\n");
+    listen_input("canvas", "pointermove", "motion");
+    listen_input("canvas", "pointercancel", "e => {if (e.isPrimary) {unlock(); guest.canvas_input_cancel(owner,e.timeStamp)}}");
+    emit("signal.addEventListener('abort', () => {\n");
+    emit("unlock();\n");
+    method_line("", "guest", "canvas_input_focus", "owner,false,win.performance.now()");
+    set_field("canvas.style", "outline", "oldOutline");
+    emit("if (oldTab === null) canvas.removeAttribute('tabindex'); else canvas.setAttribute('tabindex',oldTab);\n");
+    emit("}, {once:true});\nfocus(doc.activeElement === canvas && doc.hasFocus());\n}\n");
+}

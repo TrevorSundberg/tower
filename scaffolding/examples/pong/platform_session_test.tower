@@ -1,0 +1,68 @@
+import tower;
+import library.testing;
+import library.platform_input;
+import library.frame_clock;
+import platform_session;
+import library.graphics.browser.canvas_input;
+import game;
+
+test() {
+    var a: PlatformInput = default; var b: PlatformInput = default;
+    input_focus(&a, true, 0.5);
+    assert(input_key(&a, InputButton.W, true, 1.0));
+    assert(!input_key(&b, InputButton.S, true, 1.5));
+    assert(input_motion(&a, PointerKind.Mouse, 17, 2.0, 100.0, 25.0, -3.0, 5.0, 200.0, 100.0, 400, 200));
+    assert(input_motion(&a, PointerKind.Mouse, 17, 3.0, 99.0, 35.0, -1.5, 2.0, 200.0, 100.0, 400, 200));
+    var snap = sample_input(&a, 400, 200);
+    assert(snap.keyboard.held == 1 && snap.keyboard.pressed == 1 && snap.pointer_id == 17 && snap.pointer_kind == PointerKind.Mouse && snap.moved);
+    assert(snap.keyboard_ms == 1.0 && snap.pointer_ms == 3.0);
+    assert(snap.x == 198.0 && snap.y == 70.0 && snap.dx == -9.0 && snap.dy == 14.0 && snap.timestamp_ms == 3.0);
+    assert(input_key(&a, InputButton.W, true, 4.0));
+    snap = sample_input(&a, 200, 100);
+    assert(!snap.moved && snap.positioned && snap.x == 99.0 && snap.y == 35.0 && snap.dx == 0.0 && snap.dy == 0.0);
+    assert(snap.keyboard.held == 1 && snap.keyboard.pressed == 0);
+    input_focus(&a, false, 5.0);
+    snap = sample_input(&a, 200, 100);
+    assert(!snap.positioned && snap.keyboard.released == 1 && snap.keyboard.held == 0);
+    assert(sample_input(&b, 200, 100).keyboard.held == 0);
+}
+
+test() {
+    var a: PlatformInput = default;
+    assert(input_controller_connect(&a, 8, 0.0)); input_focus(&a, true, 1.0);
+    assert(input_controller_sample(&a, 8, 2.0, -0.625, 0.01, 0.25, false, false, true, false));
+    var snap = sample_input(&a, 0, 0);
+    assert(snap.controller.x == -0.5 && snap.controller.y == 1.0 && snap.controller.buttons.pressed != 0);
+    assert(input_controller_loss(&a, 8, 3.0));
+    snap = sample_input(&a, 0, 0);
+    assert(!snap.controller.connected && snap.controller.buttons.released != 0 && snap.controller.y == 0.0);
+    assert(input_controller_connect(&a, 9, 4.0));
+    assert(!input_controller_loss(&a, 8, 5.0));
+}
+
+test() {
+    var state: PlatformPong = default; var frame: RequestedFrame = default; var batch: FixedBatch;
+    var canvas: CanvasInput = {input: &state.input, context: bits(void*, &state.session), release: release_pong_motion};
+    assert(start_session(12000, &state.session)); canvas_input_focus(&canvas, true, 0.0);
+    assert(input_motion(&state.input, PointerKind.Mouse, 1, 0.5, 10.0, 75.0, 0.0, 0.0, 100.0, 100.0, 200, 200));
+    frame.elapsed = 10; assert(pong_update(&state, &frame, 200, 200, &batch) && batch.steps == 0);
+    canvas_input_cancel(&canvas, 1.0);
+    frame.elapsed = 90; assert(pong_update(&state, &frame, 200, 200, &batch) && state.session.game.player == 0.0);
+    assert(input_key(&state.input, InputButton.Up, true, 1.5));
+    frame.elapsed = 100; assert(pong_update(&state, &frame, 200, 200, &batch) && state.session.game.player > 0.0);
+}
+
+test() {
+    var state: PlatformInput = default;
+    var canvas: CanvasInput = {input: &state, ..default};
+    canvas_input_focus(&canvas, true, 0.0);
+    assert(!canvas_input_key(&canvas, InputButton.W, true, false, true, 0.1));
+    assert(canvas_input_key(&canvas, InputButton.W, true, false, false, 0.2));
+    canvas_input_focus(&canvas, false, 0.3);
+    canvas_input_focus(&canvas, true, 0.4);
+    assert(canvas_input_key(&canvas, InputButton.W, true, true, false, 0.5));
+    var snap = sample_input(&state, 200, 200);
+    assert(snap.keyboard.held == 0 && snap.keyboard.pressed == 1 && snap.keyboard.released == 1);
+    canvas.input = null;
+    assert(!canvas_input_key(&canvas, InputButton.W, true, false, false, 0.6));
+}

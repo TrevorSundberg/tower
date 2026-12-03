@@ -1,0 +1,45 @@
+import tower;
+import library.graphics.browser.frame_bindings;
+import library.graphics.browser.input_bindings;
+
+emit_canvas_input();
+// Canvas2D input reference. Draw the same game state and dimensions consumed
+// by the shader renderer, without claiming GPU stage qualification.
+emit("async function openPong(canvas, start, stop, score, lifetime) {\nconst env = {}; let guest, listeners;\n");
+emit("const win = canvas.ownerDocument.defaultView;\n");
+emit_frame_bindings();
+binding("canvas_backing_width", ""); emit("return canvas.width;\n"); end_binding();
+binding("canvas_backing_height", ""); emit("return canvas.height;\n"); end_binding();
+method_line("const ctx = ", "canvas", "getContext", "'2d'");
+set_field("canvas.style", "width", "'100%'");
+set_field("canvas.style", "maxWidth", "canvas.width + 'px'");
+set_field("canvas.style", "aspectRatio", "canvas.width + '/' + canvas.height");
+emit("const resize = () => { const w = Math.round(canvas.clientWidth * devicePixelRatio), h = Math.round(canvas.clientHeight * devicePixelRatio);\n");
+emit("if (canvas.width !== w) canvas.width = w; if (canvas.height !== h) canvas.height = h; guest.pong_resize(); };\n");
+binding("court_begin", "");
+emit("const w = canvas.width, h = canvas.height;\n");
+method_line("", "ctx", "setTransform", "w/2,0,0,-h/2,w/2,h/2");
+set_field("ctx", "fillStyle", "'#172838'"); method_line("", "ctx", "fillRect", "-1,-1,2,2");
+set_field("ctx", "fillStyle", "'#e5e9d8'"); end_binding();
+direct_binding("court_quad", "ctx", "fillRect");
+binding("court_score", "home,away");
+set_field("score", "value", "home + ' – ' + away"); end_binding();
+emit("const tower = {trap() {throw Error('Pong guest trapped')}};\n");
+method_line("const module = await ", "WebAssembly", "instantiateStreaming", "fetch('pong.wasm',{signal:lifetime}), {env,tower}");
+method_line("", "lifetime", "throwIfAborted", "");
+emit("guest = module.instance.exports;\n");
+method_line("", "guest", "pong_open", "");
+emit("const observer = new ResizeObserver(resize);\n");
+method_line("", "observer", "observe", "canvas,{box:'device-pixel-content-box'}");
+method_line("", "win", "addEventListener", "'resize',resize,{signal:lifetime}");
+emit("resize();\n");
+emit("const play = () => { if (listeners) return; listeners = new AbortController();\n");
+emit("attachCanvasInput(canvas, guest, guest.pong_play(), listeners.signal); };\n");
+emit("const pause = () => { listeners?.abort(); listeners = undefined; guest.pong_stop(); };\n");
+method_line("", "start", "addEventListener", "'click',play,{signal:lifetime}");
+method_line("", "stop", "addEventListener", "'click',pause,{signal:lifetime}");
+method_line("", "lifetime", "addEventListener", "'abort',() => {observer.disconnect(); pause(); guest.pong_close()}, {once:true}");
+emit("play();\n}\n");
+emit("const page = new AbortController();\n");
+method_line("", "window", "addEventListener", "'pagehide',() => page.abort(),{once:true}");
+emit("for (const game of document.querySelectorAll('fieldset')) await openPong(game.querySelector('canvas'),game.querySelector('[name=play]'),game.querySelector('[name=stop]'),game.querySelector('output'),page.signal);\n");

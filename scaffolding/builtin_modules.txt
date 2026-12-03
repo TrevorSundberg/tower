@@ -26,8 +26,10 @@ library/graph_components.tower
 library/graph_components_interface.tower
 library/graph_components_types.tower
 library/graphics/array_image.tower
+library/graphics/browser/canvas_input.tower
 library/graphics/browser/frame_bindings.tower
 library/graphics/browser/frame_pump.tower
+library/graphics/browser/input_bindings.tower
 library/graphics/color.tower
 library/graphics/plane_image.tower
 library/graphics/d3d12/descriptors.tower
@@ -83,6 +85,7 @@ library/graphics/workgroup_tile.tower
 library/graphics/webgpu/raw_device.tower
 library/gzip.tower
 library/platform.tower
+library/platform_input.tower
 library/provider_constraint.tower
 library/queue.tower
 library/script_import.tower

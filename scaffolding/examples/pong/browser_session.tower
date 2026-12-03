@@ -1,0 +1,61 @@
+import tower;
+import library.frame_clock;
+import library.graphics.browser.frame_pump;
+import library.graphics.browser.canvas_input;
+import platform_session;
+import game;
+
+// Each instance binds a frame pump and input to the same canvas. The renderer
+// consumes the simulation state synchronously inside the requested callback.
+struct BrowserPong {
+    state: PlatformPong; frames: FrameRequests; pump: BrowserFramePump;
+    playing: bool; canvas: CanvasInput; paint: function(void, RequestedFrame*, Game*);
+}
+var world: BrowserPong = default;
+
+extern fn canvas_backing_width(): u32;
+extern fn canvas_backing_height(): u32;
+fn pong_request(owner: BrowserPong*): void {
+    var ticket: FrameTicket;
+    if request_frame(&owner.frames, &ticket) == FrameRequestResult.Refused { trap("Pong frame request refused", 0); }
+}
+
+fn pong_frame(context: void*, frame: RequestedFrame*): void {
+    var owner = bits(BrowserPong*, context);
+    var batch: FixedBatch;
+    if !pong_update(&owner.state, frame, canvas_backing_width(), canvas_backing_height(), &batch) { trap("Pong clock overflow", 0); }
+    owner.paint(frame, &owner.state.session.game);
+    if owner.playing { pong_request(owner); }
+}
+
+export fn pong_stop(): void {
+    if !world.playing { return; }
+    canvas_input_focus(&world.canvas, false, browser_now_ms());
+    world.canvas.input = null;
+    world.playing = false;
+    stop_frames(&world.frames); browser_sync_request(&world.pump);
+}
+
+export fn pong_play(): CanvasInput* {
+    if world.frames.closed { return null; }
+    if !world.playing {
+        world.canvas.input = &world.state.input;
+        world.playing = true; pong_request(&world); browser_sync_request(&world.pump);
+    }
+    return &world.canvas;
+}
+
+fn open_browser_pong(paint: function(void, RequestedFrame*, Game*)): void {
+    world.paint = paint;
+    if !start_session(1000000000, &world.state.session) { trap("invalid Pong frame cadence", 0); }
+    world.canvas = {context: bits(void*, &world.state.session), release: release_pong_motion, ..default};
+    world.pump = {owner: &world.frames, context: bits(void*, &world), callback: pong_frame, ..default};
+}
+
+export fn pong_resize(): void {
+    if world.playing && canvas_backing_width() != 0 && canvas_backing_height() != 0 {
+        pong_request(&world); browser_sync_request(&world.pump);
+    }
+}
+
+export fn pong_close(): void { pong_stop(); close_frames(&world.frames); }

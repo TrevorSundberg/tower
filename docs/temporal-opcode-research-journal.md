@@ -209827,3 +209827,27 @@ Jenkins #349 for the starting Tower revision failed in bootstrap comparison on
 __table_base`. The live site receipt still named
 `83438234bb7a3776a1fc6d4345eea2ab684fda67`, archive SHA-256
 `f3e1bf703608990e0a285f4b047b2a52ff8e7510482fa2ee69b8161e7ee2d075`.
+### Focused browser input for the requested Pong callback
+
+Rendering assignment `c31a689d-c1d6-4b3d-b536-21ec5c99aad8` on host 12
+started at `c27703eda038015a48a8593a7acf755cd5c12900`. The inputs are the
+browser request owner at `a25904661d715bf1b694fcd103eed3113c5a63a3`,
+the shared 120 Hz Pong session, and the Draw input observations at
+`a1392fac95e6dbace7a17cf19afc92d6be0a04b1` in the
+[frame handoff](requested_frames_and_games.md). The three catalog projects
+are registered by `package_playground_assets.tower`. Stock-stage ZIP
+migration uses those registrations to recover old stage files. Removing
+the registrations before preserving that lookup would break saved ZIPs.
+At `2274a7b8f` the renderer from assignment `42ce7e2a` has no published
+Pong entry or shader stages in main. Rendering received handoff request
+`5cdab4b6-9bcf-4ad8-b62a-e786f8b78ed2`.
+
+The input library records per-owner held buttons, both edges between samples,
+a primary pointer ID, normalized position, summed backing-pixel motion and
+the most recent event time. The canvas provider binds one owner to a DOM
+listener group. Its cancellation callback also discards a pending zero-tick
+motion in Pong. The generated browser reference paints the fixed-step
+session on two independent Canvas2D courts to exercise this delivery.
+The initial optimized Wasm link reported undefined `__multi3` in the clock
+arithmetic. Linking `multi3.c` from the existing LLVM compiler-rt submodule
+at `1e57ee22ca274b663eeb279fd86e7010a8441c99` resolved it.

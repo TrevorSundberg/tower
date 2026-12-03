@@ -1,0 +1,18 @@
+import tower;
+import game;
+import library.frame_clock;
+import browser_session;
+
+extern fn court_begin(): void;
+extern fn court_quad(x: f32, y: f32, width: f32, height: f32): void;
+extern fn court_score(home: u32, away: u32): void;
+
+fn paint_input_reference(frame: RequestedFrame*, game: Game*): void {
+    court_begin();
+    court_quad(-PaddleX - PaddleHalfWidth, game.player - PaddleHalfHeight, 2.0 * PaddleHalfWidth, 2.0 * PaddleHalfHeight);
+    court_quad(PaddleX - PaddleHalfWidth, game.computer - PaddleHalfHeight, 2.0 * PaddleHalfWidth, 2.0 * PaddleHalfHeight);
+    court_quad(game.ball.x - BallRadius, game.ball.y - BallRadius, 2.0 * BallRadius, 2.0 * BallRadius);
+    court_score(game.player_score, game.computer_score);
+}
+
+export fn pong_open(): void { open_browser_pong(paint_input_reference); }
