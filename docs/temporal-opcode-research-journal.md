@@ -195125,6 +195125,25 @@ Rendering checked the later producer inputs from Tower `22e9d6a4` on Debian 12 x
 [Tower #254](https://kinmenkill.com/agents/jenkins/job/tower/254/console) stopped in the Node import audit at `examples/shader_compute/allocation/browser.tower`, before the platform producers. The allocation Makefile passes the graphics provider catalog and `--webidl` for that entry. Its local name `selected_provider` resolves to `library/graphics/providers/webgpu_browser.tower`. The [owned-path audit](../playground/tests/module-path-names.test.mjs) now configures the same alias for this entry. The audit still checks its other imports normally.
 
 In a source export of `22e9d6a4`, `node --test --test-name-pattern='every owned Tower source path' playground/tests/module-path-names.test.mjs` reproduced the Jenkins assertion at byte 1552 before the change and passed after it. The complete test file then passed both registrations. This offline replay used Node v24.22.3, the retained Tower Wasm SHA-256 `cbdb906b7ee3f58302fdf7f89afdc59cd848fddc2b25fb8ea4b4bff185986ea6` and the native target registry SHA-256 `7a822c4d3fc8b2ea791da1413df0be8315e4275801be7efa1df4df68ba3eb911`. The one-entry test setup change does not alter the compiler or shader runtime.
+### WebGPU provider for the mip and paired-storage import audit
+
+Jenkins #273 at `971c23c2` failed the owned-path audit at byte 1552 on
+`examples/shader_compute/array_mip/browser.tower`. Its Makefile supplies the
+provider catalog and selects WebIDL for the Wasm entry. Adding that entry to
+the audit exposed the same missing binding on `storage_pair/browser.tower`.
+The `particle.wasm` recipe selects WebIDL with the same catalog. Both entries
+now use the audit's existing `webgpu_browser` parser.
+
+On Linux x64, Node 24.22.3 with the published `b1c5d555` Graph reactor and a
+generated Linux target registry reproduced the Jenkins assertion. With both
+mappings, `node --test playground/tests/module-path-names.test.mjs` passed
+both tests. A temporary sibling importing `selected_provider` still failed
+at its own path. GNU Make dry runs for `mip.wasm` and `particle.wasm` confirmed
+both commands. The failing run stopped early at 3.21 s wall, 4.30 s CPU and
+169100 KiB peak RSS. The complete passing run took 4.77 s wall, 5.98 s CPU
+and 205744 KiB. The change affects test fixture configuration only.
+Jenkins #273 stopped before the Playwright graphics replay.
+
 ### Provider selection for the allocation browser import audit
 
 Jenkins #254 at `51ea965adf965cd5b0ec0b62a4f387ebc4878b0f` recorded
