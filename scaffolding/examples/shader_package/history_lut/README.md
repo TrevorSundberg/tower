@@ -355,21 +355,60 @@ res="$kit/compiler/share/tower"
 cmp "$kit/native.spv" "$kit/reference/present.spv"
 ```
 
-For the device check set `CC` to the Linux Clang 19 path, `VULKAN_LOADER`
-and `MATH_LIBRARY` to the Vulkan loader and C math shared libraries, and
-`VK_DRIVER_FILES` to the selected hardware ICD. Set `TOWER_SYSROOT` when
-using a separate sysroot. From the same shell run
+### Import the fragment in a Linux application
 
-```bash
-VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation \
-  bash scaffolding/examples/shader_package/history_lut/native_device.sh "$kit/products"
+The readback imports the supplier and declares the stage in the application.
+
+```tower
+import native_present as native_present;
+import library.graphics.stage_artifact;
+
+[gpu_fragment(native_present.present)]
+var fragment: GpuStageArtifact;
 ```
 
-The checked fragment is `a2d67962863d43bc3d55ddcaed5e8fd3e292239ea25bc48c5a0c37a99e66e034`.
-The readback fixture binds all ten LUT descriptors, uploads its images, orders
-transfer writes before fragment reads, waits on the submission fence, then
-maps staging memory. It keeps the images, backing buffers, layouts and sampler
-live through completion. On RTX 4060 Ti with driver 620.73.04, all six
-boundary, raw and LUT controls passed. The fixture uses synthetic color
-inputs and LUTs. Raw captures, tolerances and the scope of the device and
-sanitizer checks are in the [project journal](../../../../docs/temporal-opcode-research-journal.md#native-combined-fragment-qualification-on-host-11).
+One application compiler invocation resolves the declaration, lowers it with
+the Vulkan emitter and embeds the word-aligned SPIR-V. The executable owns
+`fragment.data` and `fragment.size` for its lifetime. Its separate header
+identifies the caller-owned native combined layout. The readback supplies
+those words to `vk_create_shader_module` on the device that creates its
+descriptor sets and push range. The image uploads, bindings and pipeline
+stay live through the submission fence.
+
+Build a compiler from the current checkout with the documented Linux
+bootstrap and LLVM 19. Set `CC` to Clang 19, `VULKAN_LOADER` and
+`MATH_LIBRARY` to the Linux shared libraries and `VK_DRIVER_FILES` to the
+hardware ICD. Set `TOWER_SYSROOT` and `TOWER_LLVM_ROOT` when using a
+separate sysroot and LLVM installation. From the shell above run
+
+```bash
+f="$PWD/scaffolding/examples/shader_package/history_lut"
+bash playground/scripts/build_linux_x64.sh "$kit/application-compiler"
+export TOWERC="$kit/application-compiler/towerc"
+mkdir "$kit/installed"
+cp "$kit/reference"/vertex.spv{,.manifest} "$kit/installed/"
+VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation \
+  bash "$f/native_device.sh" "$kit/installed"
+```
+
+The default run saves five 101×101 RGBA32F frames to `native.rgba32f`.
+`NATIVE_LUT_CONTROL=alternate` selects the sixth case's inputs and pixel
+expectation for an application rebuilt with LUT element 2. The embedded
+module is fixed at build time in both cases.
+
+Replay the accepted host 11 packet on RTX 4060 Ti, NVIDIA 620.73.04, with
+
+```bash
+bash "$f/native_import_check/check.sh" "$kit/import-check" "$kit/reference"
+```
+
+The replay builds and installs the stock and edited applications in separate
+directories. A Tower test observer saves both module-create calls and forwards
+the same Vulkan arguments. It compares the fragment bytes with direct emission
+and the SDK references. The readback uses absolute graded RGB tolerances of
+0.002 for four-tap red and 0.0007 for the remaining graded channels at
+(100,100). Raw, alternate and alpha require equality. The saved frames on
+the qualified adapter also reproduce the entire six-frame packet byte for
+byte. The check restores the supplier, rejects a descriptor collision and
+verifies the executable and Make dependencies. Exact hashes, pixels and
+instrumentation coverage are in the [project journal](../../../../docs/temporal-opcode-research-journal.md#source-imported-native-combined-fragment-on-host-11).

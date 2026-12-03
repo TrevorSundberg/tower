@@ -101,7 +101,8 @@ fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, se
         return "Cannot lower the requested entry under the requested Vulkan shader profile";
     }
     if selector == null && !span && parameters.push_bytes == 0 { return "Parameter shader import requires a checked ComputeParameters declaration"; }
-    if packaged && (graphics.uniform || graphics.image || graphics.storage || graphics.sampled
+    var native_combined = span && !browser && stage == WordShaderStage.Fragment && graphics.volume_count != 0;
+    if packaged && !native_combined && (graphics.uniform || graphics.image || graphics.storage || graphics.sampled
         || !(graphics.position_only || graphics.flat_rgb || span && graphics.flat_indices)) {
         return "Linked graphics package requires a resource-free position or flat RGB stage";
     }

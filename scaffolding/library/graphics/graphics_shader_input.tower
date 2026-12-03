@@ -24,7 +24,9 @@ fn linked_graphics_input(product: TargetArtifact): GpuGraphicsShaderInput {
     return graphics_package_input(data, size, stage);
 }
 
-enum GraphicsPackageLayout: u8 { Position, FlatRgb, FlatWord, BoundWord }
+// NativeCombined requires a caller-owned Vulkan descriptor and pipeline layout.
+// The common frame provider accepts the layouts through BoundWord.
+enum GraphicsPackageLayout: u8 { Position, FlatRgb, FlatWord, BoundWord, NativeCombined }
 
 fn graphics_package_input(data: u8*, size: usize, stage: WordShaderStage): GpuGraphicsShaderInput {
     if data == null || size <= GraphicsHeaderBytes { return default; }
@@ -51,7 +53,8 @@ fn graphics_package_header(header: u8*, stage: WordShaderStage, graphics: Packag
     header[0] = GraphicsHeaderVersion;
     header[1] = convert(u8, stage);
     header[2] = convert(u8, browser ? ShaderArtifact.BrowserWgsl : ShaderArtifact.VulkanSpirv);
-    header[3] = convert(u8, graphics.bound_words ? GraphicsPackageLayout.BoundWord : graphics.flat_indices ? GraphicsPackageLayout.FlatWord
+    header[3] = convert(u8, graphics.volume_count != 0 ? GraphicsPackageLayout.NativeCombined
+        : graphics.bound_words ? GraphicsPackageLayout.BoundWord : graphics.flat_indices ? GraphicsPackageLayout.FlatWord
         : graphics.flat_rgb ? GraphicsPackageLayout.FlatRgb : GraphicsPackageLayout.Position);
     for (var i: usize = 4; i < GraphicsHeaderBytes; i++) { header[i] = convert(u8, graphics.location >> convert(u32, (i - 4) * 8)); }
 }

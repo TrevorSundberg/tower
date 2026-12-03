@@ -201912,3 +201912,13 @@ readback remains unverified. The link maps and instrumented IR describe host
 coverage. Neither device shader execution nor the Dawn runtime was sanitized.
 The initial standalone compilation needed the checkout Foundation root, explicit
 size conversions and a byte comparison for the replay count parser.
+### Source-imported native combined fragment on host 11
+
+Rendering manager assignment `5a2f0874-4b80-4e12-ad4a-a65b512726af`
+started from `57cc88e02a0f74125f905a0db88c0ead314076c2`. The accepted
+6334bc7e archive had SHA-256
+`44916ef566e2c8c14a12c15b229d26d7d565cb6de9f4c92ec6c7e40242dae7b7`.
+Every entry passed its inventory. The native readback owns the VkDevice,
+descriptor layouts and completion fence. The application packaging path
+already resolves a GpuStageArtifact declaration and emits SPIR-V, but
+rejects all sampled descriptor layouts before installing the span.

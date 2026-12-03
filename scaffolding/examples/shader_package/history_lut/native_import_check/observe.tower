@@ -1,0 +1,26 @@
+import tower;
+import library.graphics.vulkan.shader_module;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.shader_module_types;
+
+extern fn dlsym(handle: void*, name: u8*): void*;
+extern fn puts(message: u8*): i32;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fclose(file: void*): i32;
+extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn exit(code: i32): void;
+
+// Host 11 Linux ELF loader observation. The readback makes two calls on
+// a single thread. Save each VkShaderModuleCreateInfo span, then forward
+// the original structure, allocator and output slot to the Vulkan loader.
+export fn observe_module(device: VkDeviceHandle*, info: VkShaderModuleCreateInfo*,
+    allocator: VkAllocationCallbacks*, result: VkShaderModuleHandle**): i32 {
+    var forward = bits(decltype(vkCreateShaderModule), dlsym(bits(void*, ~convert(usize, 0)), "vkCreateShaderModule"));
+    if forward == null { puts("unexpected module call or missing Vulkan loader"); exit(2); }
+    var file = fopen("vertex.submitted", "wbx");
+    if file == null { file = fopen("fragment.submitted", "wbx"); }
+    if file == null { puts("cannot open module capture"); exit(2); }
+    var written = fwrite(bits(u8*,info.pCode), 1, info.codeSize, file);
+    if fclose(file) != 0 || written != info.codeSize { puts("cannot save complete module span"); exit(2); }
+    return forward(device, info, allocator, result);
+}

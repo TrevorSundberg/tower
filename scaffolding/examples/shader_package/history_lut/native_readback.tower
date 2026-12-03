@@ -14,8 +14,14 @@ import library.graphics.vulkan.primary_command;
 import library.graphics.vulkan.shader_module;
 import library.graphics.vulkan.synchronization2_abi;
 import examples.shader_package.grading.sample_device;
+import library.graphics.stage_artifact;
+import library.graphics.graphics_shader_input;
+import native_present as native_present;
 import native_blocks;
 import logc;
+
+[gpu_fragment(native_present.present)]
+var fragment: GpuStageArtifact;
 
 var CombinedDescriptor: u32 = 1;
 var HistoryDescriptor: u32 = 3;
@@ -27,7 +33,11 @@ var LutCount: usize = 10;
 var Target: VkExtent2D = {width: 101, height: 101};
 var Pixels = convert(usize,Target.width * Target.height);
 var FrameBytes = Pixels * sizeof(f32[4]);
-var StepCount: usize = 6;
+// Select the saved cases for the supplier being tested. This changes only
+// the frame inputs and expected pixels. The module always comes from fragment.
+var StockCount: usize = 5;
+var first_case: usize = 0;
+var frame_count = StockCount;
 
 enum Input: u32 { History, Bloom, Grade, Other }
 fn ramp16(channel: u32): u16 {
@@ -101,14 +111,15 @@ extern fn fabsf(x: f32): f32;
 fn pixels(capture: Capture, data: u8*): bool {
     if !save(capture,data) { return false; }
     var rgba = bits(f32*, data);
-    for (var step: usize = 0; step < StepCount; step++) {
-        var p = (step*Pixels + Pixels-1)*4;
+    for (var i: usize = 0; i < frame_count; i++) {
+        var step = first_case + i;
+        var p = (i*Pixels + Pixels-1)*4;
         var red: f32 = 0.0; var green: f32 = 100.5*400.0/size_x(step) - 49.5;
         var blue: f32 = 0.0;
         if step == 3 { red = 9.0/128.0; green = 235.0/384.0; blue = red; }
         var wanted: f32[4] = {graded(red), graded(0.125 + green*0.5), graded(2.0 + blue), 1.0};
         if step == 4 { wanted = {0.0,0.125,1.0,1.0}; }
-        if step == 5 { wanted = {0.5,0.0,1.0,1.0}; }
+        if step == StockCount { wanted = {0.5,0.0,1.0,1.0}; }
         for (var c: usize = 0; c < 4; c++) {
             var actual = rgba[p+c];
             readback_number("observed_f32_bits",bits(u32,actual)); readback_number("expected_f32_bits",bits(u32,wanted[c]));
@@ -119,10 +130,10 @@ fn pixels(capture: Capture, data: u8*): bool {
     return true;
 }
 
-fn load_stage(device: VkDeviceHandle*, path: u8*, size_key: u8*, sha_key: u8*, module: VkShaderModuleHandle**): bool {
-    var size = getenv(size_key); var sha = getenv(sha_key);
+fn load_vertex(device: VkDeviceHandle*, module: VkShaderModuleHandle**): bool {
+    var size = getenv("VERTEX_SIZE"); var sha = getenv("VERTEX_SHA");
     if size == null || sha == null { return vk_failure("stage size and digest required"); }
-    return checked_shader_file(vk_create_shader_module, device, path, convert(usize,atoi(size)), sha, module);
+    return checked_shader_file(vk_create_shader_module, device, "vertex.spv", convert(usize,atoi(size)), sha, module);
 }
 
 fn exercise(ctx: ReadbackDevice*): bool {
@@ -170,44 +181,53 @@ fn exercise(ctx: ReadbackDevice*): bool {
     if !vk_ok("create pipeline layout",vkCreatePipelineLayout(device,&pi,null,&layout)) { return false; }
     defer vkDestroyPipelineLayout(device,layout,null);
     var vs: VkShaderModuleHandle* = null;
-    if !load_stage(device,"vertex.spv","VERTEX_SIZE","VERTEX_SHA",&vs) { return false; }
+    if !load_vertex(device, &vs) { return false; }
     defer vkDestroyShaderModule(device,vs,null);
-    var pipes: VkPipelineHandle*[2] = default;
-    defer { for (var i: usize = 0; i < 2; i++) { vkDestroyPipeline(device,pipes[i],null); } }
-    for (var i: usize = 0; i < 2; i++) {
-        var fs: VkShaderModuleHandle* = null;
-        if !load_stage(device,i == 0 ? "present.spv" : "other.spv",i == 0 ? "PRESENT_SIZE" : "OTHER_SIZE",i == 0 ? "PRESENT_SHA" : "OTHER_SHA",&fs) { return false; }
-        defer vkDestroyShaderModule(device,fs,null);
-        if !fullscreen_pipeline(device,layout,vs,fs,Target,Rgba32F,&pipes[i]) { return false; }
+    var fs: VkShaderModuleHandle* = null;
+    if fragment.header[3] != convert(u8, GraphicsPackageLayout.NativeCombined) || fragment.size % sizeof(u32) != 0 {
+        return vk_failure("expected native combined fragment words");
     }
+    var created = vk_create_shader_module(device, bits(u32*, fragment.data), fragment.size / sizeof(u32), &fs);
+    if !created.called { return vk_failure("invalid embedded fragment span"); }
+    if !vk_ok("vkCreateShaderModule(fragment)", created.result) { return false; }
+    defer vkDestroyShaderModule(device,fs,null);
+    var pipeline: VkPipelineHandle* = null;
+    if !fullscreen_pipeline(device,layout,vs,fs,Target,Rgba32F,&pipeline) { return false; }
+    defer vkDestroyPipeline(device,pipeline,null);
     var target: ReadbackImage = default;
     if !vk_acquire_view_image(ctx,Target,Rgba32F,VkColorAttachmentUsage | VkTransferSrcUsage,&target) { return false; }
     defer vk_release_readback_image(&target);
     var result: BoundBuffer = default;
-    var bytes = StepCount * FrameBytes;
+    var bytes = frame_count * FrameBytes;
     if !vk_create_bound_buffer(ctx,&result,convert(u64,bytes),VkTransferDstUsage,VkHostVisible,{create: "create results", bind: "bind results"}) { return false; }
     defer vk_release_bound_buffer(device,&result);
     var commands: Commands = {controls: {10.0,1.0,0.0,0.0}, tint: {1.0,0.5,1.0,0.0}, ..default};
     vkCmdUpdateBuffer(cmd,buffers[1].handle,0,spans[1].range,bits(void*,&commands));
     counted_buffer_barrier(cmd,buffers[1].handle,VkStageTransfer,FragmentStage,VkTransferWrite,ShaderRead);
-    for (var step: usize = 0; step < StepCount; step++) {
+    for (var i: usize = 0; i < frame_count; i++) {
+        var step = first_case + i;
         var temporal: Temporal = default; temporal.screen[0] = size_x(step); temporal.screen[1] = size_y(step);
-        if step != 0 { counted_buffer_barrier(cmd,buffers[0].handle,FragmentStage | VkStageTransfer,VkStageTransfer,ShaderRead | VkTransferWrite,VkTransferWrite); }
+        if i != 0 { counted_buffer_barrier(cmd,buffers[0].handle,FragmentStage | VkStageTransfer,VkStageTransfer,ShaderRead | VkTransferWrite,VkTransferWrite); }
         vkCmdUpdateBuffer(cmd,buffers[0].handle,0,spans[0].range,bits(void*,&temporal));
         counted_buffer_barrier(cmd,buffers[0].handle,VkStageTransfer,FragmentStage,VkTransferWrite,ShaderRead);
         var frame: NativeFrame = default; frame.info[3] = step == 4 ? 268435456 : 65536;
-        vk_begin_readback_extent(cmd,target.image,target.view,target.range,step == 0 ? ReadbackColorUse.FirstUse : ReadbackColorUse.TransferRead,Target);
-        vkCmdBindPipeline(cmd,VkGraphicsBindPoint,pipes[step == 5 ? 1 : 0]);
+        vk_begin_readback_extent(cmd,target.image,target.view,target.range,i == 0 ? ReadbackColorUse.FirstUse : ReadbackColorUse.TransferRead,Target);
+        vkCmdBindPipeline(cmd,VkGraphicsBindPoint,pipeline);
         vkCmdPushConstants(cmd,layout,VkFragmentShader,0,push.size,bits(void*,&frame));
         vkCmdBindDescriptorSets(cmd,VkGraphicsBindPoint,layout,0,2,&sets[0],0,null);
         vkCmdDraw(cmd,3,1,0,0); vkCmdEndRendering(cmd);
-        vk_copy_color_extent(cmd,target.image,target.range,result.handle,convert(u64,step*FrameBytes),Target);
+        vk_copy_color_extent(cmd,target.image,target.range,result.handle,convert(u64,i*FrameBytes),Target);
     }
     counted_buffer_barrier(cmd,result.handle,VkStageTransfer,VkStageHost,VkTransferWrite,VkHostRead);
     return finish(ctx,cmd) && vk_read_mapped(device,result.memory,result.flags,{map: "map pixels", invalidate: "invalidate", report_visibility: true},
         init(Capture){path: "native.rgba32f", size: bytes}, pixels);
 }
 fn check(): bool {
+    var control = getenv("NATIVE_LUT_CONTROL");
+    if control != null {
+        if strcmp(control, "alternate") != 0 { return vk_failure("expected alternate LUT control"); }
+        first_case = StockCount; frame_count = 1;
+    }
     var app: VkApplicationInfo = {pApplicationName: "Tower history LUT", apiVersion: VkApi13, ..default};
     var info: VkInstanceCreateInfo = {sType: 1, pApplicationInfo: &app, ..default};
     var instance: VkInstanceHandle*;
