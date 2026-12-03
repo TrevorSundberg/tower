@@ -199,16 +199,69 @@ fn bi_float_integer_type(c: BackendImport*, width: u32, signed: bool): u32 {
     return SU64;
 }
 
+fn bi_trap_message(c: BackendImport*, reason: u8*): void {
+    var entity = bi_node(c, KTrap, SVoid);
+    var trap_node = bi_get(c, entity);
+    if trap_node == null { return; }
+    var message = bi_node(c, KString, BackendImportPointer);
+    var text = bi_get(c, message);
+    if text == null { return; }
+    backend_require(c.backend, backend_text(&text.name, reason));
+    trap_node.left = message;
+    trap_node.right = bi_const(c, SU32, 0);
+    bi_append(c, c.block, entity);
+}
+
+fn bi_float_operation_valid(op: u32): bool {
+    return op <= ODiv || (op >= OEq && op <= OGe);
+}
+
+fn bi_float_operation(c: BackendImport*, op: u32, left: void*, right: void*, scalar: u32): void* {
+    return bi_float_pack(c, bi_binary(c, op, left, right, op >= OEq ? SBool : scalar));
+}
+
+fn bi_float_binary_call(c: BackendImport*, descriptor: void*, left: void*, right: void*, scalar: u32): void* {
+    if backend_failed(c.backend) { return null; }
+    if LLVMTypeOf(descriptor) != LLVMIntTypeInContext(c.backend.context, 32) {
+        backend_fail(c.backend, "Floating operation descriptor must be i32");
+        return null;
+    }
+    if LLVMGetValueKind(descriptor) == LLVMConstantIntegerValueKind {
+        var op = convert(u32, LLVMConstIntGetZExtValue(descriptor));
+        if !bi_float_operation_valid(op) {
+            backend_fail(c.backend, "Unsupported floating-point operation");
+            return null;
+        }
+        return bi_float_operation(c, op, left, right, scalar);
+    }
+
+    // LLVM may merge helper calls across control flow. Read its SSA selector
+    // once and execute just the selected typed operation at the merged call.
+    var selector = bi_value(c, descriptor);
+    var result = bi_decl(c, SU64);
+    var outer = c.block;
+    defer { c.block = outer; }
+    for (var op = OAdd; op <= OGe; op++) {
+        if !bi_float_operation_valid(op) { continue; }
+        var test = bi_binary(c, OEq, selector, bi_const(c, SU32, convert(u64, op)), SBool);
+        var branch = bi_get(c, bi_if(c, test));
+        if branch == null { return null; }
+        c.block = branch.body;
+        bi_assign(c, bi_ref(c, result), bi_float_operation(c, op, left, right, scalar));
+        c.block = branch.otherwise;
+    }
+    bi_trap_message(c, "Unsupported floating-point operation");
+    return bi_ref(c, result);
+}
+
 fn bi_float_call(c: BackendImport*, instruction: void*, name: u8*): void* {
     if backend_failed(c.backend) { return null; }
     var input = bi_value(c, LLVMGetOperand(instruction, 0));
     if backend_equal(name, "tower_strict_float_binary") {
-        var op = bi_float_parameter(c, instruction, 2);
         var scalar = bi_float_type(c, bi_float_parameter(c, instruction, 3));
         input = bi_float_unpack(c, input, scalar);
         var right = bi_float_unpack(c, bi_value(c, LLVMGetOperand(instruction, 1)), scalar);
-        var result = bi_binary(c, op, input, right, op >= OEq ? SBool : scalar);
-        return bi_float_pack(c, result);
+        return bi_float_binary_call(c, LLVMGetOperand(instruction, 2), input, right, scalar);
     }
     var width = bi_float_parameter(c, instruction, 1);
     if backend_equal(name, "tower_strict_float_print") {
@@ -589,16 +642,7 @@ fn bi_instruction(c: BackendImport*, instruction: void*, block: void*): void* {
     if selected {
         // A defined Tower execution reaches unreachable only after an explicit
         // trap. Retain a deterministic diagnostic for corrupted/undefined input.
-        var entity = bi_node(c, 33, 3);
-        var n = bi_get(c, entity);
-        if n == null { return null; }
-        var message = bi_node(c, KString, BackendImportPointer);
-        var text = bi_get(c, message);
-        if text == null { return null; }
-        backend_require(c.backend, backend_text(&text.name, "Reached unreachable LLVM block"));
-        n.left = message;
-        n.right = bi_const(c, 1, 0);
-        bi_append(c, c.block, entity);
+        bi_trap_message(c, "Reached unreachable LLVM block");
         return null;
     }
     selected = op == 44;

@@ -1,0 +1,24 @@
+import tower;
+import library.platform;
+
+fn reflect(y: f32): f32 {
+    var edge: f32 = 0.975;
+    if y > edge { return edge - (y - edge); }
+    if y < -edge { return -edge - (y + edge); }
+    return y;
+}
+
+fn compare(y: f64): bool {
+    if y < 0.0 { return y != 2.0; }
+    return y == 2.0;
+}
+
+// Stdin contains 04 00 02, selecting the upper wall, lower wall, then neither.
+var reflected_bits: u32[3] = {3175926976, 1028443328, 0};
+var byte: u8;
+for (var i: usize = 0; i < sizeof(decltype(reflected_bits)) / sizeof(u32); i++) {
+    if platform_read(0, &byte, 1) != 1 { trap("Missing selector input", 0); }
+    var y = convert(f32, byte) - 2.0;
+    if bits(u32, reflect(y)) != reflected_bits[i] { trap("Incorrect reflected bits", 0); }
+    if compare(convert(f64, y)) != (i != 2) { trap("Incorrect comparison", 0); }
+}

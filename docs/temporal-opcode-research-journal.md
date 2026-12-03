@@ -204962,6 +204962,69 @@ Pong now has a Tower-only fixed-step simulation at 120 Hz with normalized paddle
 
 During validation the older two-branch reflection expression in `bounce(y)` exposed a Fast importer issue on the installed compiler. For `edge: f32 = 0.975`, return `edge - (y - edge)` above the wall, `-edge - (y + edge)` below it, and `y` inside. Read one byte from stdin and call the function with `convert(f32, byte) - 2.0`. For byte 4, Graph printed the result bits 3175926976 and optimized Fast reported “Floating runtime descriptor must be constant”. The deterministic LLVM listing combines the two arithmetic calls with a phi-selected add/subtract opcode. The example reflects distance around the clamped wall contact in a single expression, which passed both interpreters.
 
+**Fast importer follow-up, assignment 28abb6ad, host 10.** On source
+`beb6b35bc50c012552be75861f18be40e3520442`, the checked-in Linux pin
+`fd5d62e608a20b2ac3dc9980312bbe87d21e8c597eabba2ab96b943b2fae298c`
+and a freshly built unmodified compiler both rejected the optimized program.
+For raw bytes 04, 00 and 02 respectively, fresh Graph and unoptimized Fast
+printed 3175926976, 1028443328 and 0. LLVM 19.1.7 merged the two helper
+calls inside the reflection into one call taking a phi of i32 subtract/add
+and a constant width of 32. Import failed at the call before guest execution.
+
+The binary helper importer now reads an SSA selector through its ordinary
+LLVM value binding. The surrounding block unpacks the two operands once.
+Each guarded Foundation arm performs one valid typed operation and packs its
+result into the shared u64 local. A comparison packs 0 or 1. Arithmetic
+packs IEEE bits. The constant selector still produces a single operation.
+Both paths reject invalid operation codes, at import for a literal and
+at execution for an invalid selected code. Conversion and print helpers
+still require constant layout descriptors, including width and conversion
+signedness. This change concerns operation selection only.
+
+The three raw inputs matched the Graph oracle in optimized Fast and after
+emitting and loading an optimized package. The registered ordinary stdin
+fixture also exercises comparison selection at width 64. Retain the raw IR,
+stdout, stderr and assignment-specific build and measurement logs with the
+evidence packet. In the f64 case LLVM selected equality or inequality against
+2.0, using a select input instead of a phi. Injecting operation 7 into the
+reconstructed Foundation selected the invalid-operation trap. A source-level
+attempt to call the reserved helper directly was rejected at symbol checking.
+
+The production build started from the public pin in an empty Ninja directory.
+This Debian 12 host had an extracted LLVM/GNU SDK. The stock build first
+failed to find Scrt1.o. Mapping startup objects under PRoot failed during
+bootstrap compilation. Passing the extracted SDK with `--sysroot` on the
+generated Tower link commands completed all 56 steps. The incremental and
+clean compilers had the same SHA-256, `de6461bb8f8ecea36396b1b8f4734249052af484afff7f1f79bd134cee24c48a`.
+The five selector CTests passed, as did the existing execution floating
+suite, nine strict float-bits tests, eight lowering/product/conversion tests
+and six Pong tests. Both ordinary interpreters reproduced the 0–1 replay.
+The baseline and candidate emitted byte-identical optimized Pong packages.
+
+On the Ryzen 5 9600X, five fresh processes per mode used a warm filesystem,
+one worker pinned to CPU 2, with one measurement at a time. Median wall
+seconds for Graph, raw Fast and optimized Fast were 0.11, 0.15 and 0.11
+before, then 0.11, 0.15 and 0.14 after. The last baseline time ends at
+import failure. In the repaired optimized process median user/system time
+was 0.13/0.01 seconds and peak RSS across the five samples was 90,128 KiB
+(baseline failure 87,056 KiB). Six alternating Pong pairs checked both
+outputs at one and four workers. Median wall time remained 0.20 seconds
+at one worker and 0.21 at four. Maximum RSS at four workers was 123,356
+KiB before and 123,100 after. The driver reports process RSS externally;
+per-node allocation totals and measured worker overlap are unavailable
+from these runs.
+
+LLVM 19 ASan with leak detection passed all five selector CTests and three
+four-worker Fast processes. The link maps identify runtime-allocate.o and
+tower_work_host.o from libtower-compiler-memory.a. Both ASan and TSan IR
+contain instrumented accesses in bi_float_binary_call. The initial PIE
+TSan CTests failed at startup on the denied ADDR_NO_RANDOMIZE personality
+(reload skipped its failed prerequisite). Relinking the same instrumented
+objects non-PIE completed one- and four-worker optimized Fast on first
+launch. The LLVM function bounds pass on the backend unit also completed
+both runs. It inserted three traps in that unit, zero in the new dispatcher.
+Tower source-level UBSan is unavailable in this build.
+
 Win32 source `c6f1a626` measured its 10 MHz, 60 Hz phase accumulating 20 excess ticks per second because the period was rounded once and then multiplied. The shared `library.frame_clock` now computes each deadline from the origin and inverts that mapping to skip missed frames. Its rational cycle supports rates such as 60000/1001. Overflow and rates finer than the supplied clock return false and preserve the output. `frame_run` uses the same functions for the requested cap and monitor-rate fallback, and honors the compositor anchor when available. The fixture independently checks each callback against its actual elapsed QPC time.
 
 The Linux bootstrap passed all three `scaffolding/tests/frame_clock.tower` tests. At 10 MHz the first three 60 Hz deadlines are 166667, 333334, 500000 ticks. After 5,184,000 frames the deadline was exactly 864,000,000,000 ticks. A separate 180-deadline replay passed Graph and Fast. The documented Windows object command compiled the integrated pump and fixture as AMD64 COFF. Its hash in this workspace was `5d840a729b4e752f9a5b8208029f89a98d8659a36e54109de32d7ab886a86c2e`. Physical wake lateness, actual idle CPU and completed device output on the revised pump belong to Windows follow-up `f53b4c10-b533-4adf-a0b7-83cdd88db639`; the preceding measurements remain attributed to the earlier implementation.
