@@ -3,6 +3,7 @@ import format_storage;
 import format_foundation;
 import format_types;
 import format;
+import syntax_reader;
 import syntax_tags;
 import syntax_types;
 import grammar_attributes;
@@ -178,6 +179,12 @@ fn format_grammar(f: FormatEngine*, entity: void*): void {
     if n.kind == convert(u32, SyntaxKind.Attribute) { format_grammar_attribute(f, n); return; }
     if n.kind == 7 {
         format_text(f, n.text.length == 0 ? "import " : "import script ");
+        var selected = syntax_reader_member(entity, "selected");
+        if selected != null {
+            format_text(f, "{");
+            format_identifier(f, &format_syntax(f, selected).text);
+            format_text(f, "} from ");
+        }
         if n.literal {
             format_quote(f, &n.name);
         }

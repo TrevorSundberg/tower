@@ -1,0 +1,14 @@
+import tower;
+import {vs} from my_vertex_shader;
+import {vs} from "my_vertex_shader.tower";
+import {amount} from my_vertex_shader;
+fn hidden(): i32 { return 99; }
+fn apply(callback: function(i32, i32*), data: i32*): i32 { return callback(data); }
+fn shadow(vs: i32): i32 { return vs; }
+var some_vertex_data: i32 = 11;
+var indirect = apply(vs, &some_vertex_data);
+var result = vs(&some_vertex_data);
+display_value indirect;
+print(result);
+print(amount);
+print(shadow(5));

@@ -1,0 +1,5 @@
+import tower;
+parse Statement |= 'display_value' $value:CoreOperand ';' => replace { print($value); };
+fn hidden(): i32 { return 31; }
+fn vs(data: i32*): i32 { return *data + hidden(); }
+var amount: i32 = 7;

@@ -20,6 +20,7 @@ import test_file_rule;
 struct SemanticModuleLink {
     module: void*;
     base: usize;
+    selection: u8*; // Decoded identifier owned by the import tree attached to this scope.
     cyclic: bool;
     script: bool;
     test_role: ModuleTestRole;
@@ -35,6 +36,7 @@ extern fn frontend_module_import_at(module: void*, index: usize): void*;
 
 extern fn frontend_module_dependency_at(module: void*, index: usize): void*;
 
+extern fn frontend_module_selection(module: void*, index: usize): u8*;
 extern fn frontend_module_alias(module: void*, index: usize): u8*;
 
 extern fn entity_child_name(node: void*, index: usize): u8*;
@@ -75,7 +77,7 @@ export fn sem_modules_begin(program: SemanticProgram*, base: usize): SemanticMod
     if scopes == null { sem_module_error(program, error, base); return null; }
     var modules = bits(SemanticModules*, entity_component_data(entity_component_add_result(program.root, registry, &error)));
     if modules == null { sem_module_error(program, error, base); return null; }
-    *modules = { root: registry, owner_kind: owner, import_kind: imports, scopes: scopes };
+    *modules = { root: registry, owner_kind: owner, import_kind: imports, scopes: scopes, ..default };
     program.modules = modules;
     return modules;
 }
@@ -163,6 +165,8 @@ export fn sem_module_record(program: SemanticProgram*, module: void*, base: usiz
             || !sem_module_link(program, declaration, registry.import_kind, target, base)
             || !sem_module_link(program, declaration, registry.owner_kind, scope, base) { return false; }
         var edge = bits(SemanticModuleLink*, entity_component_data(entity_component_get(tree, registry.import_kind)));
+        edge.selection = frontend_module_selection(module, i);
+        registry.has_selections ||= edge.selection != null;
         edge.script = sem_member(declaration, "mode") != null;
         var error = entity_attach_result(tree, scope, alias);
         if error != WorkBudgetError.None { return sem_module_error(program, error, sem_module_offset(declaration, base)); }
@@ -268,6 +272,15 @@ fn sem_import_alias(owner: void*, index: usize): u8* {
     return name;
 }
 
+// A null name asks whether this edge also opens the transitive type prelude.
+fn sem_open_target(c: SemanticContext*, owner: void*, index: usize, name: u8*): void* {
+    if sem_import_alias(owner, index)[0] != 0 { return null; }
+    var edge = sem_child(owner, index);
+    var link = bits(SemanticModuleLink*, entity_component_data(entity_component_get(edge, c.program.modules.import_kind)));
+    if link == null || (link.selection != null && (name == null || !sem_equal(link.selection, name))) { return null; }
+    return link.module;
+}
+
 fn sem_alias_edge(owner: void*, name: u8*): void* {
     var i: usize = 0;
     var count = sem_child_count(owner);
@@ -290,9 +303,8 @@ fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: v
     }
     var count = sem_child_count(owner);
     for(var i: usize = 0; i < count; i++) {
-        var alias = sem_import_alias(owner, i);
-        if alias[0] == 0 {
-            var target = sem_import_target(c, sem_child(owner, i));
+        var target = sem_open_target(c, owner, i, name);
+        if target != null {
             var candidate = sem_owned(table, target, name);
             if candidate != null {
                 var different = found != null;
@@ -315,10 +327,8 @@ fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: v
         var pending = &pending_values;
         var seen = &seen_values;
         for(var i: usize = 0; i < count; i++) {
-            if sem_import_alias(owner, i)[0] == 0 {
-                var target = sem_import_target(c, sem_child(owner, i));
-                if target != null { sem_push_checked(c, pending, target); }
-            }
+            var target = sem_open_target(c, owner, i, null);
+            if target != null { sem_push_checked(c, pending, target); }
         }
         while pending.length != 0 {
             pending.length--;
@@ -335,10 +345,8 @@ fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: v
                 continue;
             }
             for(var i: usize = 0; i < sem_child_count(scope); i++) {
-                if sem_import_alias(scope, i)[0] == 0 {
-                    var target = sem_import_target(c, sem_child(scope, i));
-                    if target != null { sem_push_checked(c, pending, target); }
-                }
+                var target = sem_open_target(c, scope, i, null);
+                if target != null { sem_push_checked(c, pending, target); }
             }
         }
     }
@@ -400,9 +408,8 @@ fn sem_callable_visible(c: SemanticContext*, table: SemanticTable*, node: void*,
     var i: usize = 0;
     var count = sem_child_count(owner);
     for(; i < count; i++) {
-        var alias = sem_import_alias(owner, i);
-        if alias[0] == 0 {
-            var dependency = sem_import_target(c, sem_child(owner, i));
+        var dependency = sem_open_target(c, owner, i, name);
+        if dependency != null {
             var candidate = sem_callable_owned(c, dependency, name);
             present = candidate != null;
             if present {
@@ -626,6 +633,27 @@ fn sem_validate_aliases(c: SemanticContext*): void {
                     sem_fail(c, sem_child(scope, edge), sem_cat(c, "Import alias conflicts with declaration: ", alias));
                     return;
                 }
+            }
+        }
+    }
+}
+
+// Headers now contain every directly owned declaration, including generics.
+fn sem_validate_selections(c: SemanticContext*): void {
+    var registry = c.program.modules;
+    if !sem_ok(c) || registry == null || !registry.has_selections { return; }
+    for (var i: usize = 0; i < sem_child_count(registry.scopes); i++) {
+        var scope = sem_child(registry.scopes, i);
+        for (var j: usize = 0; j < sem_child_count(scope); j++) {
+            var tree = sem_child(scope, j);
+            var link = bits(SemanticModuleLink*, entity_component_data(entity_component_get(tree, registry.import_kind)));
+            if link == null || link.selection == null { continue; }
+            if sem_callable_owned(c, link.module, link.selection) == null
+                && sem_owned(c.globals, link.module, link.selection) == null
+                && sem_owned(c.types, link.module, link.selection) == null {
+                var selected = sem_member(tree, "selected") ?? sem_member(sem_child(tree, 0), "selected");
+                sem_fail(c, selected, sem_cat(c, "No declaration in imported module named ", link.selection));
+                return;
             }
         }
     }

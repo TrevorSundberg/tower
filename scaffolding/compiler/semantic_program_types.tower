@@ -3,6 +3,7 @@ import .library.vector;
 import .library.work_budget_types;
 
 struct SemanticModules {
+    has_selections: bool;
     root: void*;
     owner_kind: void*;
     import_kind: void*;

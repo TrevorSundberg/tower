@@ -195568,3 +195568,23 @@ Draw receipt `29088a3a-9427-4f94-9798-1fdade78cdf8` identifies the private probe
 Rendering used the single-worker Linux x64 kit at `0fc04d68`, the stock selector and an 8x8x1 workgroup. The first attempt stopped at dynamic loading with an incompatible LLVM library. The retained Debian-compatible libLLVM 19.1 ran the same executable. The stock modules matched WGSL `3bad6915` and SPIR-V `81f6c8e6` and SPIR-V passed Vulkan 1.1 validation. With the aliased helper, both targets exited 1 at `neighborhood.tower:16:1` with `unsupported Foundation expression`. Each previous module and its manifest retained its SHA-256. Wasm-targeted LLVM for the same stage succeeded. The direct Wasm driver lacked clang on PATH, so Rendering emitted optimized wasm32 LLVM from an aliased host wrapper, then used Clang/wasm-ld 19 with `--no-entry --export=index`. Calling that export in Node matched independent signed-offset clamping at all 1,200 addresses across the five reference extents (stream `17e738165378fecc515da1138684b7753faf0ef8543ac269413bda09dbec117f`).
 
 Draw separately compared its private host module and its public-input reduction to all 18,900 captured tap indices across 189 groups (little-endian u32 stream `bf6ad90198a932223b5366d2e9502f54a55a9a6ac4966209904c9168aa6fc1bd`). Rendering did not replay those captures. The public fixture is available to existing assignment `f39039e8-18ae-5b08-9a5d-86ab1eea25d5`; Draw retains the exact private-probe run of the returned compiler under `7434179a`.
+### Selecting a producer declaration on a Bedrock import edge
+
+Compiler manager assignment `71470b6f-d072-4c45-880d-98ebf7c7716a`, host 11.
+The existing resolver already attached each importing syntax tree to the consumer
+scope with the supplying module as its target. Bedrock now captures one identifier
+on that tree. The frontend decodes it on the captured term, including when
+reconstructing cached imports. Semantic lookup filters by this spelling before
+reading the producer's existing symbol table. The ordinary declaration, value,
+call and completion paths use those table entries. A contextual token preserves
+`from` as a legal identifier elsewhere. The formatter uses the retained term.
+
+Initial source base `a4128593411c1bec8345d68a7d8e5ac4d0c9ab01` contains the
+requested `f7fd3648`. A clean baseline and initial candidate used the checked-in
+bootstrap on Debian 12 with the relocated host LLVM 19.1.7 SDK. The first
+semantic build exposed an undeclared helper dependency in a proposed scan of
+syntax roots. The implemented validation instead queries the producer's
+registered headers after functions, types and globals are declared. An older
+browser recipe demanded the retired `backend_frame_script_binding` export.
+The worker retained that failure and fetched the live compiler recipe, generator
+and support archives by deployment-manifest digest.

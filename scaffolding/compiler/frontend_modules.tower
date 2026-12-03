@@ -1454,6 +1454,11 @@ fn module_read_import(reader: SyntaxReader*, node: void*): bool {
     var name = syntax_reader_required(reader, node, "name");
     var ok = reader.error == null;
     ok &&= module_import_name(reader, name, value);
+    var selected = syntax_reader_member(node, "selected");
+    if ok && selected != null {
+        var term = syntax_reader_attach(reader, selected, SyntaxTerm);
+        ok = term != null && syntax_reader_name(reader, selected, &term.text) && term.text.length != 0;
+    }
     var alias = syntax_reader_member(node, "alias");
     if alias != null {
         var part = syntax_reader_attach(reader, alias, SyntaxTerm);
@@ -1747,6 +1752,12 @@ export fn frontend_module_import_at(module: FrontendModule*, index: usize): void
 
 export fn frontend_module_dependency_at(module: FrontendModule*, index: usize): FrontendModule* {
     return module.dependencies.data[index];
+}
+
+export fn frontend_module_selection(module: FrontendModule*, index: usize): u8* {
+    var selected = syntax_reader_member(module.imports.data[index], "selected");
+    if selected == null { return null; }
+    return frontend_syntax(selected, compiler_world_type(module.graph.world, CompilerSyntax)).text.data;
 }
 
 export fn frontend_module_alias(module: FrontendModule*, index: usize): u8* {

@@ -7,7 +7,7 @@ import Tower. The foreign C/C++ declaration grammar remains in
 `backend/foreign_grammar.tower`; it is not part of Foundation.
 Tower also supplies [match/while and generic collection libraries](tower.md).
 The [language plan](tower-language-plan.md) records the staged work beyond these
-features, including selective imports, dependency queries and returned errors.
+features, including dependency queries and returned errors.
 
 ## Why the compiler imports Tower
 
@@ -212,7 +212,15 @@ variable may shadow an alias within its lexical scope.
 Imports are not implicit re-exports. Import a declaration's defining file directly;
 importing an aggregator does not expose its dependencies' ordinary functions or
 types. A module cannot see a sibling merely because the entry imported both.
-Selective imports and explicit re-exports remain future work. `export` continues
+Use `import {vs} from my_vertex_shader;` to bring one declaration from the
+producer into unqualified lookup. The same path rules accept dotted paths,
+leading dots and exact quoted filenames. A function value and a direct call
+both reference the producer's declaration. Its body resolves names in the
+producer's scope. Selecting an absent name fails at the selected identifier,
+even when unused. Repeating a selection of the same declaration is valid.
+Conflicts between visible imports are diagnosed at use. The selection filters
+ordinary names on that edge. Grammar declarations still compose at the import
+boundary. Explicit re-exports remain future work. `export` continues
 to specify a foreign link symbol, independently of source visibility. Compatible
 `extern` declarations of the same link symbol coalesce and may resolve to a
 matching Tower `export`; incompatible signatures and duplicate exports fail.
@@ -228,7 +236,7 @@ while initialization retains source order.
 Canonical Foundation flattens the resolved program with deterministic escaped
 names for colliding bindings. It remains compilable text and preserves identity,
 order and effects. Source formatting retains aliases; completion and hover use
-module visibility and original source names. Separate objects, selective imports,
+module visibility and original source names. Separate objects,
 re-exports and declaration-level incremental dependency queries are later work.
 Grammar replacements retain their existing substitution rules; this binding
 milestone does not add hygienic macro bindings.

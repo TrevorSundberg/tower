@@ -230,6 +230,39 @@ test('completion offers only visible declarations and qualified members', () => 
   assert.ok(!complete('import tower; import a; var value: i32 = hid|;', files).includes('hidden_generic'));
 });
 
+test('selected function values and calls track producer edits in the editor and both execution hosts', async () => {
+  const path = 'my_vertex_shader.tower';
+  const producer = fixture('selected/' + path);
+  const source = fixture('selected/consumer.tower');
+  const llvm = await loadLLVM(await read(process.env.TOWER_TEST_LLVM_WASM || 'build/browser-wasi-llvm/tower-llvm.wasm'),
+    undefined, grammar.foundation, undefined, grammar.bedrock, {tower: grammar.tower, builtins: grammar});
+  const query = 'import tower; import {vs} from my_vertex_shader; ';
+  for (const value of [31, 51, 31]) {
+    const files = [file(path, producer.replace('return 31;', 'return ' + value + ';'))];
+    const output = [11 + value, 11 + value, 7, 5, ''].join('\n');
+    succeeds(source, files, output);
+    const inspected = compiler.inspectDocument(source);
+    assert.equal(inspected.error, undefined);
+    const index = hoverIndex(source, inspected);
+    for (const offset of [source.indexOf('apply(vs,') + 'apply('.length, source.indexOf('= vs(&') + 2]) {
+      const entry = hoverAt(index, offset);
+      assert.equal(entry.declarationFile, path);
+      assert.equal(entry.signature, 'fn vs(data: i32*): i32');
+    }
+    assert.ok(complete(query + 'v|', files).includes('vs'));
+    assert.ok(!complete(query + 'hid|', files).includes('hidden'));
+    llvm.configureModules({entry: 'main.tower', library: '.', files: [...libraries, ...files]});
+    const compiled = llvm.compile(source, {optimize: true});
+    assert.notEqual(compiled.status, 'error', compiled.error);
+    assert.equal((await executeWasm(compiled)).output, output);
+    const cold = await openTower();
+    cold.configureModules({entry: 'main.tower', library: '.', files: [...libraries, ...files]});
+    const handle = cold.compile(source);
+    try { assert.equal(cold.execute(handle, 100000).output, output); }
+    finally { cold.destroyExecution(handle); }
+  }
+});
+
 test('colliding names round trip through compilable Foundation and raw/optimized LLVM', async () => {
   const source = 'import tower; import left.tools as left; import right.tools as right; fn `helper@left/tools.tower`(): i32 { return 9; } print(left.helper()); print(right.helper()); print(`helper@left/tools.tower`());';
   configure(twins);

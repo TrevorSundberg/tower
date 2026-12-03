@@ -335,14 +335,17 @@ fn syntax_validation_imports(value: SyntaxValidation*): bool {
             var sequence = syntax_validation_node(value, rule.alternatives[alternative]);
             var item: usize = 0;
             var aliased = false;
+            var selected = false;
             for(; item < sequence.items.length; item++) {
                 var term = syntax_validation_node(value, sequence.items.data[item]);
                 if term.literal {
+                    selected ||= syntax_bytes_compare(term.text.data, term.text.length, "{", 1) == 0;
                     if syntax_bytes_compare(term.text.data, term.text.length, "as", 2) == 0 {
                         aliased = true;
                     }
                 }
             }
+            if selected && !syntax_validation_required(value, sequence, "ImportDeclaration", "selected") { return false; }
             if aliased {
                 ok = syntax_validation_required(value, sequence, "ImportDeclaration", "alias");
                 if !ok {

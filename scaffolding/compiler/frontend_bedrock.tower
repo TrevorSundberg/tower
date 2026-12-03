@@ -336,6 +336,7 @@ export fn frontend_bedrock_create(kinds: FrontendKinds*): void* {
     frontend_bedrock_term(&b, b.alternative, ".", "", true);
     frontend_bedrock_term(&b, b.alternative, "ScriptParentTail", "parent", false);
 
+    frontend_bedrock_token(&b, 2, "ImportFrom", "from", "keyword", true);
     frontend_bedrock_rule(&b, "ImportDeclaration");
     frontend_bedrock_alternative(&b);
     frontend_bedrock_term(&b, b.alternative, "import", "", true);
@@ -371,6 +372,17 @@ export fn frontend_bedrock_create(kinds: FrontendKinds*): void* {
             }
             frontend_bedrock_term(&b, b.alternative, ";", "", true);
         }
+    }
+    var selected_targets: u8*[2] = {"ImportName", "String"};
+    foreach (var target in &selected_targets) {
+        frontend_bedrock_alternative(&b);
+        frontend_bedrock_term(&b, b.alternative, "import", "", true);
+        frontend_bedrock_term(&b, b.alternative, "{", "", true);
+        frontend_bedrock_term(&b, b.alternative, "Identifier", "selected", false);
+        frontend_bedrock_term(&b, b.alternative, "}", "", true);
+        frontend_bedrock_term(&b, b.alternative, "ImportFrom", "", false);
+        frontend_bedrock_term(&b, b.alternative, target, "name", false);
+        frontend_bedrock_term(&b, b.alternative, ";", "", true);
     }
     frontend_table_dispose(&b.patterns);
     if b.failed {

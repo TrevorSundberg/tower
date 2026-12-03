@@ -1,0 +1,5 @@
+import tower;
+import {helper} from .twins.left.tools;
+import .twins.right.tools as right;
+print(comptime(helper()));
+print(right.helper());
