@@ -206253,6 +206253,83 @@ These checks exercise presentation. The bulk-read parser fixture owns
 the independent-subtree execution criterion. The production renderer and
 guest code were unchanged by the test edit.
 
+#### Disjoint stdout removals in the editor
+
+Assignment `6097f87e-e2bf-4921-98ef-e6adccf2181c` from the Tower
+distributed compiler manager started at `83438234bb7a3776a1fc6d4345eea2ab684fda67`.
+The five Linux spec migrations were already present through `e74bbc31`,
+`4fa24d27` and `7c14b0e9`. The remaining defect was visible on both
+desktop Chromium and Pixel 7 emulation. Two stdout writes shortened in one
+revision. The worker reported both previous display ranges and the editor
+read only the first.
+
+The [fixture](../playground/tests/browser/disjoint_stdout.tower) reads
+stdin once and writes the input and an equal-length prefix of an alphabet.
+A surviving pipe on stdout and an exclamation point on stderr separate
+them. Changing seven input bytes to the single byte `a` left `a|!A` in all
+three backends. Graph dispatched 67 steps and reused 17. No surviving
+stdout bytes changed. Its removal receipt identified `é😀` at [1,7)
+and `BCDEFG` at [10,16). Before the fix both browser frames
+contained one badge. The editor now displays both intervals in order,
+outside the selectable output. A manual repeat dispatched zero steps,
+reused 84 and cleared both badges. A same-character keyboard edit also
+cleared both. Empty stdin kept the two intervening writes and removed
+[0,1) and [3,4) from the preceding display.
+
+The preview bridge samples at most 32 old bytes and shows complete
+characters at the preview cutoff. A range consisting of the last byte of
+`é` displays `hex a9`. The older worker request with only a stream key
+still produced one reused Base64 group, four replayed stores, and one
+eight-byte removal starting at offset four. Its existing adjacent-sibling
+badge showed `ZG9neA==`. The late-reply check now compares badge text and
+coordinates across delivery of a retired worker's terminal.
+
+Linux host 11 served the normal esbuild editor and execution-worker
+entries on loopback with the verified `e74bbc31` test site and shared
+compiler resources from the handoff. Serial and pthread Graph and stream
+history matched the `7bec3a71` package. The packaged guest LLVM reactor
+from `822adaaf` matched after decompression, SHA-256
+`1be6ef74d34a578cf94955ce6b7824539edff61d8e6c6c3ac3d672af146372f6`.
+The first Chromium launch lacked libnspr4 in its search path. Reusing the
+host SDK's documented LD_LIBRARY_PATH enabled the ordinary browser run.
+
+An isolated Node 24.22.3 and Chromium 159 process tree ran on logical
+CPU 6 of an Intel Xeon E5-2676 v3 under the host timing locks.
+Six alternating measured batches followed one warm-up per version on
+the same page. Each iteration called `OutputPane.showStream` and read the
+pane height to include layout. Each batch checked output, mark count and
+badge coordinates. The two-range old and new samples intentionally show
+one and two badges. The 256-mark input is the archived ROT13 worker
+receipt from the predecessor. Times below are per call. Renderer CPU
+is derived from the browser's per-process counters.
+
+| Receipt | Calls per batch | Median wall, old → new (µs) | Median CPU, old → new (µs) | Shared renderer peak RSS (KiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Two removals | 600 | 117.6 → 134.0 | 116.7 → 133.3 | 183,696 |
+| Identical input | 600 | 63.8 → 64.6 | 66.7 → 66.7 | 183,696 |
+| 256 current marks | 20 | 2,332.5 → 2,412.5 | 3,000 → 2,500 | 199,764 |
+
+Including `clearOutputReceipt` before each update exercised the editor's
+clear-and-render sequence. Median wall/CPU per two-range frame rose from
+125.2/125.0 to 169.5/175.0 µs. Identical-input wall times were 79.8 → 73.3 µs
+and 256-mark wall times were 2,305 → 2,485 µs. Both runs used the same
+frozen input, which contained the four-byte wave character. The final frame
+fixture uses the four-byte grinning face available in the host font.
+
+The five specs passed all 42 cases, 23 desktop and 19 mobile, in 475.8 s
+with one Playwright worker. Both final frame controls still failed on the
+missing second interval in the unchanged editor. Both passed with the fix
+in 29.1 s. Changing just the continuation bytes at [2,3) and [6,7)
+marked the complete surviving characters `ê` and `😁`. The checked publisher
+rebuilds the two JS entries, verifies the local manifest and runs all five
+specs again on the revision submitted to main.
+
+The samples include DOM and JS allocations in one live renderer. They
+measure synchronous pane update and layout. Guest execution, backend
+instrumentation and compiler self-application have separate qualifications.
+This change touches the browser host and its regression fixture. Native
+allocator and thread sanitizers do not instrument this rendering path.
+
 ### Bulk-read and convergence controls for opcode repair
 
 Assignment `01197987-8504-46a4-b31f-f40116285f55` from the Tower

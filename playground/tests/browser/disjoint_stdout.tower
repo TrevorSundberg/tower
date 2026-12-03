@@ -1,0 +1,11 @@
+import tower;
+import library.platform;
+
+var bytes: u8[36];
+var received = platform_read(0, &bytes[0], sizeof(decltype(bytes)));
+if received < 0 { trap("Could not read stdin", 0); }
+var count = convert(usize, received);
+platform_write(1, &bytes[0], count);
+platform_write(1, "|", 1);
+platform_write(2, "!", 1);
+platform_write(1, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", count);

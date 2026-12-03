@@ -430,8 +430,14 @@ stream, display byte offset, length and source span. `effectChanges`
 compares writes by ordinal. `outputChanges` reports half-open ranges of
 changed stdout bytes in the current display. `outputCalls` lists the
 `platform_write` calls to stdout captured by this revision's trace. The trace and ordered
-effects also include stderr. `stdoutRemovals` refers to
-byte ranges in the previous display. Reexecuting a suffix can include
+effects also include stderr. Each entry in `stdoutRemovals` gives a half-open
+byte range in the previous display. `stdoutRemoval` is the first such entry.
+The pane shows each range beside the current output. A removal carries up
+to 32 preview bytes. `preview` contains complete UTF-8 characters. If the
+range starts or ends within a character or contains invalid UTF-8, the worker
+can supply the sampled bytes as space-separated hex in `previewHex`. A
+`clipped` preview ends with an ellipsis in the pane.
+Reexecuting a suffix can include
 instructions independent of the edit. The runtime bounds one image at
 65,536 bytes, 4,096 recorded reads and one million Graph dispatches.
 

@@ -1,3 +1,4 @@
+import {readFile} from 'node:fs/promises';
 import {test, expect} from './worker-lifecycle.mjs';
 import {expectGraphWork} from './project-helpers.mjs';
 
@@ -150,3 +151,125 @@ for (const profile of ['bundled','standard']) {
     }
   });
 }
+
+test('Graph shows disjoint removals at their previous display coordinates', async ({page}, info) => {
+  test.setTimeout(90000);
+  await page.addInitScript(observeGraph);
+  await page.goto('/');
+  await expect(page.locator('#status')).toContainText('Complete');
+  await page.locator('#auto-execute').uncheck();
+  page.once('dialog', dialog => dialog.accept('Removed writes'));
+  await page.locator('#new-project').click();
+  await expect(page.locator('#filename')).toHaveText('main.tower');
+  const editor = page.getByRole('textbox', {name:'Tower source'});
+  await editor.click();
+  await editor.press('ControlOrMeta+a');
+  await page.keyboard.insertText(await readFile(new URL('./disjoint_stdout.tower', import.meta.url), 'utf8'));
+  await page.locator('#build-targets summary').click();
+  await page.locator('#whole-program-temporal').check();
+  await page.locator('#build-targets summary').click();
+
+  const input = page.locator('#program-input');
+  const pane = page.locator('#execution-output');
+  const badges = page.locator('#execution-output ~ .stdout-removal');
+  let previousId;
+  async function run(label, stdin, display, mode, removals) {
+    await input.fill(stdin);
+    await page.locator('#execute').click();
+    await page.waitForFunction(previous => window.graphReplies.at(-1)?.id > previous, previousId ?? -1);
+    await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
+    const reply = await page.evaluate(() => window.graphReplies.at(-1));
+    expect(JSON.parse(await pane.getAttribute('data-stream'))).toEqual(reply.stream);
+    expectGraphWork(reply.stream, mode);
+    if (previousId !== undefined) expect(reply.stream.previousRevision).toBe(previousId);
+    previousId = reply.id;
+    expect(reply.stream.stdoutRemovals).toEqual(removals);
+    expect(reply.stream.stdoutRemoval).toEqual(removals[0]);
+    for (const id of ['execution-output','fast-output','llvm-output'])
+      await expect(page.locator('#'+id)).toHaveJSProperty('textContent', display);
+    const selected = await pane.evaluate(output => {
+      const range = document.createRange();
+      range.selectNodeContents(output);
+      return range.toString();
+    });
+    expect(selected).toBe(display);
+    const frame = await badges.evaluateAll(nodes => nodes.map(node => ({title:node.title, text:node.textContent})));
+    await info.attach(label, {body:JSON.stringify({display, reply, frame}), contentType:'application/json'});
+    if (label === 'shrink') {
+      expect(reply.stream.effectChanges.map(change => [change.ordinal,change.previousOffset,change.previousLength]))
+        .toEqual([[0,0,7],[3,9,7]]);
+      expect(reply.stream.effects.map(write => [write.stream,write.offset,write.length]))
+        .toEqual([[1,0,1],[1,1,1],[2,2,1],[1,3,1]]);
+      expect(reply.stream.stdoutEdges).toEqual([]);
+      await expect(pane.locator('mark')).toHaveCount(0);
+      await info.attach('shrink-frame', {
+        body:await page.locator('#interpreter-column').screenshot(), contentType:'image/png',
+      });
+    }
+    expect(frame.map(row => row.title)).toEqual(removals.map(({start,end}) => `Previous stdout bytes [${start}, ${end})`));
+    for (const [i, removal] of removals.entries()) {
+      const sample = removal.previewHex ? 'hex ' + removal.previewHex : JSON.stringify(removal.preview);
+      expect(frame[i].text).toContain(sample + (removal.clipped ? '…' : ''));
+      expect(frame[i].text).toContain(`[${removal.start}, ${removal.end})`);
+    }
+  }
+  const wide = 'aé😀';
+  const removed = [{start:1,end:7,preview:'é😀',clipped:false}, {start:10,end:16,preview:'BCDEFG',clipped:false}];
+  await run('initial',wide,wide+'|!ABCDEFG','fresh',[]);
+  await run('shrink','a','a|!A','repair',removed);
+  await run('unchanged','a','a|!A','noop',[]);
+  await run('undo',wide,wide+'|!ABCDEFG','repair',[]);
+  await run('shrink-again','a','a|!A','repair',removed);
+  await input.focus();
+  await input.evaluate(el => el.setSelectionRange(0,1));
+  await input.press('a');
+  await expect(page.locator('#guest-run')).toHaveText('Stdin unchanged · no guest execution');
+  await expect(badges).toHaveCount(0);
+  await run('empty','','|!','repair',[{start:0,end:1,preview:'a',clipped:false}, {start:3,end:4,preview:'A',clipped:false}]);
+  await run('restore','é','é|!AB','repair',[]);
+  await run('partial-scalar','a','a|!A','repair',[
+    {start:1,end:2,previewHex:'a9',clipped:false}, {start:5,end:6,preview:'B',clipped:false},
+  ]);
+  const long = 'a' + 'x'.repeat(31) + '🌊';
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  await run('grow',long,long+'|!'+alphabet,'repair',[]);
+  await run('clipped','a','a|!A','repair',[
+    {start:1,end:36,preview:'x'.repeat(31),clipped:true},
+    {start:39,end:74,preview:alphabet.slice(1,33),clipped:true},
+  ]);
+  await run('unicode',wide,wide+'|!ABCDEFG','repair',[]);
+  await run('continuation-bytes','aê😁','aê😁|!ABCDEFG','repair',[]);
+  const stream = JSON.parse(await pane.getAttribute('data-stream'));
+  expect(stream.stdoutEdges).toEqual([2,3,6,7]);
+  await expect(pane.locator('mark.stdout-change')).toHaveText(['ê','😁']);
+});
+
+test('legacy stream-key requests render their single acknowledged removal', {tag:'@desktop-only'}, async ({page}) => {
+  // Earlier clients send streamKey without a wholeProgramTemporal field.
+  // Exercise that request shape against the installed execution workers.
+  await page.addInitScript(() => {
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (request, ...transfer) {
+      if (request.wholeProgramTemporal === true) {
+        request = {...request};
+        delete request.wholeProgramTemporal;
+      }
+      return post.call(this,request,...transfer);
+    };
+  });
+  await page.goto('/');
+  await page.selectOption('#project-kind','example:base64');
+  const pane = page.locator('#execution-output');
+  await expect(pane).toHaveJSProperty('textContent','Y2F0ZG9neA==');
+  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
+  await page.locator('#program-input').fill('cat');
+  await expect(pane).toHaveJSProperty('textContent','Y2F0');
+  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
+  const receipt = JSON.parse(await pane.getAttribute('data-stream'));
+  expect(receipt).toMatchObject({retained:true,entered:0,reused:1,replayedStores:4,
+    stdoutRemoval:{start:4,end:12,preview:'ZG9neA=='}});
+  expect(receipt.stdoutRemovals).toBeUndefined();
+  const badge = page.locator('#execution-output + .stdout-removal');
+  await expect(badge).toHaveText('8 bytes removed · "ZG9neA=="');
+  await expect(badge).toHaveAttribute('title','Previous stdout bytes [4, 12)');
+});

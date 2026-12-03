@@ -1,3 +1,5 @@
+import {removedBytePreview} from './offsets.mjs';
+
 // The worker owns one Tower history per execution product. This bridge lends
 // actual guest bytes during admission. Only copied receipts cross the worker.
 let moduleReady;
@@ -73,9 +75,7 @@ export async function createStreamHistory(key, source) {
           const removal = receipt.stdoutRemoval = {start,end:previousBytes};
           const ptr = api.stream_removed_stdout?.(owner);
           if (ptr) {
-            const size = Math.min(32,previousBytes-start);
-            removal.preview = new TextDecoder().decode(new Uint8Array(api.memory.buffer,ptr,size));
-            removal.clipped = size < previousBytes-start;
+            Object.assign(removal,removedBytePreview(new Uint8Array(api.memory.buffer,ptr,previousBytes-start)));
           }
         }
       }

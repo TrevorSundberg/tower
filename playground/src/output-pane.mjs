@@ -22,6 +22,7 @@ export class OutputPane {
     heading.append(this.phase);
     const body = element('div', 'output-body');
     this.output = element(syntax ? 'div' : 'pre', '', output);
+    this.removals = [];
     this.output.setAttribute('aria-label', label);
     body.append(this.output);
     if (syntax) this.code = new CodeOutput(this.output, syntax);
@@ -45,7 +46,7 @@ export class OutputPane {
     parent.append(this.root);
   }
   clearOutputReceipt() {
-    this.removal?.remove();
+    this.showRemovals([]);
     delete this.output.dataset.generation;
     delete this.output.dataset.stream;
     this.output.removeAttribute('title');
@@ -67,24 +68,36 @@ export class OutputPane {
   streamStatus(text) {
     this.output.title = text;
   }
+  showRemovals(ranges) {
+    while (this.removals.length > ranges.length) this.removals.pop().remove();
+    for (let i = 0; i < ranges.length; i++) {
+      const {start,end,preview,previewHex,clipped} = ranges[i];
+      let badge = this.removals[i];
+      if (!badge) {
+        badge = element('span','stdout-removal');
+        (this.removals.at(-1) ?? this.output).after(badge);
+        this.removals.push(badge);
+      }
+      const count = end - start;
+      const coordinates = '[' + start + ', ' + end + ')';
+      const sample = previewHex === undefined ? JSON.stringify(preview) : 'hex ' + previewHex;
+      badge.textContent = count + (count === 1 ? ' byte removed' : ' bytes removed')
+        + (ranges.length > 1 ? ' ' + coordinates : '')
+        + (sample === undefined ? '' : ' · ' + sample + (clipped ? '…' : ''));
+      badge.title = 'Previous stdout bytes ' + coordinates;
+    }
+  }
   showStream(text, receipt) {
     const {entered, reused, reads, writes, replayedStores, bytes, previousBytes} = receipt;
     const wholeProgram = receipt.mode === 'wholeProgramTemporal';
     const summary = wholeProgram
       ? `Whole-program temporal · ${receipt.newSteps} steps executed · ${receipt.reusedSteps} steps reused`
       : `Driver from entry · ${entered} group entries · ${reused} reused · ${reads} loads · ${writes} body stores · ${replayedStores} replayed stores`;
-    this.streamStatus(summary + (previousBytes > bytes ? ' · '+(previousBytes-bytes)+' bytes removed' : ''));
+    const ranges = receipt.stdoutRemovals ?? (receipt.stdoutRemoval ? [receipt.stdoutRemoval] : []);
+    const removed = ranges.length ? ranges.reduce((total, r) => total + r.end - r.start, 0) : previousBytes - bytes;
+    this.streamStatus(summary + (removed > 0 ? ' · '+removed+' bytes removed' : ''));
     this.output.dataset.stream = JSON.stringify(receipt);
-    this.removal?.remove();
-    if (receipt.stdoutRemoval) {
-      const {start,end,preview,clipped} = receipt.stdoutRemoval;
-      const count = end - start;
-      this.removal ??= element('span','stdout-removal');
-      this.removal.textContent = count + (count === 1 ? ' byte removed' : ' bytes removed')
-        + (preview === undefined ? '' : ' · ' + JSON.stringify(preview) + (clipped ? '…' : ''));
-      this.removal.title = 'Previous stdout bytes [' + start + ', ' + end + ')';
-      this.output.after(this.removal);
-    }
+    this.showRemovals(ranges);
     const changes = receipt.outputChanges;
     const offsets = changes?.length && byteOffsets(text);
     if (!offsets || offsets.length !== receipt.displayBytes + 1) {

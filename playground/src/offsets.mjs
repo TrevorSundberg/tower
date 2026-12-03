@@ -11,3 +11,18 @@ export function byteOffsets(source) {
   offsets[bytes] = units;
   return offsets;
 }
+
+// A removed byte range can start inside a character. Preserve those bytes
+// explicitly when the range cannot be displayed as UTF-8 text.
+export function removedBytePreview(bytes) {
+  const prefix = bytes.subarray(0,32);
+  const clipped = prefix.length < bytes.length;
+  try {
+    const preview = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(prefix,{stream:clipped});
+    return {preview,clipped};
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    const previewHex = Array.from(prefix, byte => byte.toString(16).padStart(2,'0')).join(' ');
+    return {previewHex,clipped};
+  }
+}

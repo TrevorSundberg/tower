@@ -1,3 +1,5 @@
+import {removedBytePreview} from './offsets.mjs';
+
 // Keep the last displayed bytes for removal previews. All write comparisons,
 // stdin observations and instruction counts come from the checked Graph run.
 export function graphInputDisplay(receipt, trace, output, previous, previousRevision) {
@@ -39,8 +41,7 @@ export function graphInputDisplay(receipt, trace, output, previous, previousRevi
   }
   for (const removal of removals) {
     const {start,end} = removal;
-    removal.preview = new TextDecoder().decode(previous.bytes.subarray(start,Math.min(end,start+32)));
-    removal.clipped = end-start > 32;
+    Object.assign(removal,removedBytePreview(previous.bytes.subarray(start,end)));
   }
   const bytes = stdout.reduce((sum,w) => sum+w.length,0);
   return {

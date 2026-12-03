@@ -70,6 +70,7 @@ function editorState() {
   for (const id of ['execution-output','fast-output','llvm-output']) {
     const pane = el(id);
     panels[id] = {text:pane.textContent,stream:JSON.parse(pane.getAttribute('data-stream')),
+      removals:[...pane.parentElement.querySelectorAll('.stdout-removal')].map(node => [node.title,node.textContent]),
       marks:[...pane.querySelectorAll('mark')].map(mark => ({text:mark.textContent,...mark.dataset}))};
   }
   return {source,marks,panels,input:el('program-input').value,auto:el('auto-execute').checked,
