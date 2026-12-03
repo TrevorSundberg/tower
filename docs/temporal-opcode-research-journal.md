@@ -196033,6 +196033,112 @@ handoffs. Windows tooling, Metal, the rest of Jenkins, site publication and
 native Apple execution are outside this comparison. The five-minute
 end-to-end release target still needs a matching Jenkins measurement.
 
+### Testing platform package scheduling during Playwright on host 10
+
+The distributed compiler manager assigned `376023c0-2ec6-50f0-9bbe-c5b1398d1853`.
+The test freeze is `d6a47e0ddfe2c19e7efb3651b78e24d1b22193cd`,
+including the graphics selection in `3b54c3ed`, durable package receipts and
+the shared window SDK in `dcd880a2`. Jenkins #257 at `0aa889b5` took
+1,661 s in Playwright, 47 s in deployment verification and 505 s in the
+platform producer according to the manager. The selection and producer at
+that revision differ from the freeze. The earlier host 4 packet
+`50fc2b58-cbe7-4f72-a3fb-8da7ce8da58e` verified at SHA-256
+`9ab32a54c3297232577fd05323d8a46fff32720033cb041294133de54ecf2163`.
+Its 20 Node and six browser cases took 132.573 s serially, 164.477 s with
+two concurrent Node files (one desktop timeout), and 150.320 s with one.
+
+The proposed start is after the native browser export check. At that point
+the native executable, bootstrap, target packs, compiler project and site
+are complete. Playwright serves the packaged site via GET/HEAD and writes
+browser results, exports, screenshots and viewport captures under `build`.
+Deployment verification writes `build/deployment-verification`. Windows
+reads the frozen checkout and native products, and generates cases in
+private package scratch. Apple checks out its application and pinned tools
+there and shares completed SDK/compiler files between its own variants.
+The handoff coordinator writes `build/platform-handoffs` and its locked
+cache. Each measured invocation needs an empty package workspace and cache.
+The proposal gives one CPU and one build job to the competing package
+process, at nice level 10, while both ordinary Playwright workers keep
+their existing affinity and deadlines.
+
+Host 10 used a Ryzen 5 9600X (6 cores, 12 hardware threads, CPUs 0–11,
+11.52 CPU quota, 31,950,110,720-byte memory ceiling) and an RTX 4060 Ti
+with driver 595.91.07. The native, portable, shared, LLVM and cross
+products came from the frozen checkout, its checked-in bootstrap, Debian
+Clang 19.1.7, WASI SDK 34 and LLVM gitlink `1e57ee22`. The full site build
+used both backend and thread requirements. Its manifest SHA-256 was
+`2ab75cf2e899049f5b4ab6c58d8c6b1516900ead7b7dbb58b80e94d993bde5c1`.
+All 208 site files matched before and after the commands. Each arm held
+both host timing locks and checked CPU use over three idle seconds.
+Node 24.22.3, Playwright 1.65.1 and Chromium headless shell 159 used the
+ordinary two-worker desktop/mobile queue, shuffle seed 26. Tools, site,
+driver caches and filesystem pages were warm, browser processes fresh.
+Both package runs used the same absolute outer scratch path, a 64 MiB
+stack and one build job through PRoot 5.5 with a private Debian toolchain.
+The producer downloaded its SDKs afresh. Network latency was uncontrolled.
+Free space exceeded 299 GiB during production.
+
+| Command or interval | Serial wall s | Overlap wall s | Serial user / system s | Overlap user / system s | Serial / overlap max process RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Playwright, exit 1 | 689.72 | 704.99 | 679.79 / 193.46 | 693.78 / 196.66 | 523076 / 560732 |
+| Five verified handoffs | 185.54 | 276.44 | 166.96 / 30.76 | 224.32 / 42.31 | 829272 / 830852 |
+| Deployment verifier run independently | 17.49 | 16.97 | 10.38 / 2.68 | 10.37 / 2.68 | 435912 / 439808 |
+| Actual release tail up to failed verdict | 689.73 | 705.00 | 679.79 / 193.46 | 918.11 / 238.98 | 523076 / 830852 |
+
+Both Playwright runs passed 261, skipped the same two mobile compiler
+generation checks and failed two. The desktop and mobile bound-color cases
+completed the reopened image comparison, then opened the archive without
+catalog metadata with every target pane disabled. The dedicated graphics
+worker path left the execution panel busy past its 45 s deadline. Serial
+packaging had not started. Both independent deployment verifiers passed,
+with 207 asset responses and zero errors on both profiles. Neither released
+a site. The serial handoff measurement followed the failed gate as a
+separate command. Adding the independently exercised phases gives
+892.75 s serially and 721.97 s with overlap. These sums exclude common
+upstream work and setup between invocations. The observed failed verdict
+arrived 15.27 s later with overlap. There is no successful end-to-end
+release measurement. The failed full comparison ended qualification at
+one measured pair.
+
+GNU time above reports maximum individual process RSS. Since detached
+Chromium children escape its CPU accounting, the packet also includes
+0.5 s family samples and cgroup counters. Sampled family peak RSS at the
+actual gate was 6,569,348 / 7,273,872 KiB serial / overlap. The corresponding
+cgroup CPU deltas were 3,523.20 / 3,868.62 s and sampled whole-cgroup
+memory peaks 21,185,298,432 / 21,857,161,216 bytes, including file cache.
+The serial producer alone used 200.75 cgroup CPU seconds. There was no
+compiler allocation or worker-ownership implementation change to sanitize.
+
+The two ordinary handoff invocations each prepared and verified all five
+variants. Window, bound vertex and display archives matched byte for
+byte. Of the 202 Windows manifest entries only `runtime.obj` and
+`d3d12_runtime.obj` differed. Their only differing bytes fell within the
+COFF header timestamp. Of the 148 Metal manifest entries only
+`indexed/{1_7,3_23}/shader.d` differed, each in the random directory name
+of the pinned compiler extracted by `prepare_indexed.sh`. Both original
+manifests, revision markers, all ten archives and the individual member
+comparisons are retained. No producer changes were made for the comparison.
+
+In the shell fixture, browser failure 31 and producer failure 42 each
+prevented deployment and preserved its status after both children joined.
+Simultaneous failures returned 31 and logged 42. A verifier failure
+returned 53. All five controls, including success, observed the producer's
+grandchild finish before teardown. Setup first omitted the CMake driver
+test option, then a Linux header during the LLVM build. An initial timing
+logger used an awk built-in name and broke the producer pipe. Playwright
+was interrupted and drained in that invalid overlap. The next cold producer
+required the Debian libatomic runtime for its oracle link. All failed and
+interrupted trials have separate logs. The completed cold runs used the
+corrected logger and library.
+
+The scheduling prototype remains in the assignment evidence. The serial
+release recipe stays on main. A qualifying rerun needs the bound-color
+dedicated-worker check to pass at the frozen revision and repeat matched
+successful tails. The live receipt served `24a3dd979b82331b3aeaf78072abc56fb02a0c9b`
+with site archive SHA-256 `8c40f1a8e8ede02d068b4b7498e198a8bb3f62049476674325346c60289cae05`
+during this investigation. This work produced no published site or platform
+packages. The Jenkins API on this worker failed TLS negotiation (curl 35).
+
 ### First-edit digest inputs during site packaging on host 9
 
 Compiler management assignment `cb3229d2-77b7-44f9-882f-5e819d2f6351` followed the 52 s and 54 s packaging stages reported for Jenkins #250 and #251. The comparison used source `2714a5618cb67ba1eb061ceb853c533c56483d74`, the checked-in Linux bootstrap, WASI SDK 34, Node 24.22.3 and Chromium 159.0.8154.6. Host 9 had an i7-12700KF, affinity 0–19 and a 9.6-CPU quota. One command at a time held the host timing lock. Each started a fresh process and browser against a warm filesystem cache. The [release driver](../playground/scripts/build.mjs) ran with both backend and thread requirements enabled. The fixture used the ordinary built reactors, compiler recipe, support packs and asset packager. It held the script image fixed, including its recorded timing fields. The first local recipe preparation rejected depfiles naming the previous build directory. Relocating their paths in the private copy and rerunning the stock recipe writer completed the fixture.
