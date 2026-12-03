@@ -27,7 +27,8 @@ if (process.platform === 'linux') {
 test.beforeEach(async ({page}) => {
   await page.addInitScript(observePresentation);
   await page.context().route(/\/(?:execution|graphics)-worker\.js$/, async route => {
-    const response = await route.fetch();
+    // The local site can reset the connection while serving a worker script.
+    const response = await route.fetch({maxRetries:1});
     await route.fulfill({response,body:'(' + traceAdapter.toString() + ')();\n' + await response.text()});
   });
 });
@@ -918,7 +919,7 @@ test('frozen WebGPU modules survive ZIP Open and both workers recompile stale or
 async function observeFrameWorker(page, dedicated = false) {
   await page.addInitScript(observeFrameReplies);
   await page.context().route(dedicated ? '**/graphics-worker.js' : '**/execution-worker.js', async route => {
-    const response = await route.fetch();
+    const response = await route.fetch({maxRetries:1});
     await route.fulfill({response,body:'(' + traceAdapter.toString() + ')();\n(' +
       traceFrameResources.toString() + ')();\n' + await response.text()});
   });

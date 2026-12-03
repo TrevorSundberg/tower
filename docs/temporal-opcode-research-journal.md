@@ -205439,6 +205439,47 @@ The 25 first-edit objects exceeded 4 MiB by 53,317 bytes in #317 and
 54,150 bytes in #318–322. Compiler change `6e2afe98` reduced the total to
 4,009,276 bytes; #323 reached the browser suite.
 
+**Integrated Bound verification and the mobile ZIP test.** The renderer fix
+is `d2dd1b48369b97af5631da9bd792920149bf276d`. The last build before the
+fix, #324 at `bde3ee75`, failed all eight Bound cases. Jenkins #325 at
+`dbb91dd9ef1f3f8d7974cda877290d7996d2ee08` passed all eight. The stock
+project retained its result panes; Graph, Fast and LLVM supplied `vs` and
+`fs`, submitted once and matched the complete 64×32 stock, edited and
+restored frames. Both retired-frame cases passed on both profiles. The
+graphics assertions were the same as in #314. The spec also checks Base64
+marks after the stock Bound case and that expectation changed independently.
+[Build #325 console](https://kinmenkill.com/agents/jenkins/job/tower/325/console)
+
+Overall #325 passed 534 main Node and 255 browser cases, with two skips in
+each suite. One mobile frozen-shader ZIP case failed. At line 30 the
+Playwright instrumentation's HTTP GET of `/graphics-worker.js` from the
+local site exited with `ECONNRESET`, followed by the wait for presentation.
+Jenkins archived no site. The graphics test's two worker-script
+interceptors now allow one transport retry when fetching the original bytes.
+Playwright 1.65.1 applies this option only to a reset connection. A repeated
+reset surfaces the error; the same response status and bytes go to the
+existing instrumentation on a completed request.
+
+For the Linux control, use a Node HTTP server bound to loopback and a
+Playwright `request.newContext()`. For each row close the first N request
+sockets with `req.socket.destroy()`, then serve the archived #313
+`graphics-worker.js` (SHA-256
+`992d7265d97fd53ec756b5cecce1a278b52158e7982891a91d5def6882563a11`).
+Call `api.get(url, {maxRetries: limit})` and count requests on the server.
+`Route.fetch` uses this same API request transport. The observed results on
+Node 24.22.3 were:
+
+| Retry limit | Injected resets | Result | Requests received |
+| ---: | ---: | --- | ---: |
+| 0 | 1 | ECONNRESET | 1 |
+| 1 | 0 | Exact script | 1 |
+| 1 | 1 | Exact script | 2 |
+| 1 | 2 | ECONNRESET | 2 |
+| 1 | 0 | Injected HTTP 404 and original error body | 1 |
+
+This experiment checks the test transport. It makes no rendering timing
+claim. A successful first request served the exact script in one GET.
+
 ### Whole-program temporal execution for ordinary stdin programs
 
 The owner replaced the Temporal Base64 entry with a top-level ROT13 loop that
