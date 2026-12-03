@@ -1,0 +1,10 @@
+import tower;
+import library.float_vectors;
+import library.graphics.array_image as image;
+import tests.cpu_vector_oracle.inputs;
+
+var trace: u32 = 0;
+var value: image.Texel4 = argument(&trace, 1, left()) * factor(&trace, 2);
+expect4(value, 3233808384, 1082130432, 2147483648, 0);
+if trace != 12 { trap("scale right effect order", 0); }
+print(1);

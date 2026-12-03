@@ -1,0 +1,7 @@
+import tower;
+import library.float_vectors;
+import library.graphics.array_image as image;
+import tests.cpu_vector_oracle.inputs;
+
+var p: f32_2 = {x: 3.0, y: -2.0};
+p.xx = p;

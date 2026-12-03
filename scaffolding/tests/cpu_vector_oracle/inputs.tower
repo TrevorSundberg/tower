@@ -1,0 +1,65 @@
+import tower;
+import library.float_vectors;
+import library.graphics.array_image as image;
+import library.testing;
+
+fn expect2(value: f32_2, x: u32, y: u32): void {
+    assert(bits(u32, value.x) == x, "f32_2.x word");
+    assert(bits(u32, value.y) == y, "f32_2.y word");
+}
+
+fn expect3(value: f32_3, x: u32, y: u32, z: u32): void {
+    assert(bits(u32, value.x) == x, "f32_3.x word");
+    assert(bits(u32, value.y) == y, "f32_3.y word");
+    assert(bits(u32, value.z) == z, "f32_3.z word");
+}
+
+fn expect4(value: f32_4, r: u32, g: u32, b: u32, a: u32): void {
+    assert(bits(u32, value.r) == r, "f32_4.r word");
+    assert(bits(u32, value.g) == g, "f32_4.g word");
+    assert(bits(u32, value.b) == b, "f32_4.b word");
+    assert(bits(u32, value.a) == a, "f32_4.a word");
+}
+
+fn texel(x: f32, y: f32, z: f32, w: f32): image.Texel4 {
+    var value: image.Texel4 = {r: x, g: y, b: z, a: w};
+    return value;
+}
+
+fn left(): image.Texel4 {
+    return texel(bits(f32, 1077936128), bits(f32, 3221225472), bits(f32, 0), bits(f32, 2147483648));
+}
+
+fn right(): f32_4 {
+    var value: f32_4 = {r: bits(f32, 1073741824), g: bits(f32, 1082130432), b: bits(f32, 3238002688), a: bits(f32, 1056964608)};
+    return value;
+}
+
+fn uv_input(): f32_2 {
+    var value: f32_2 = {x: bits(f32, 1077936128), y: bits(f32, 3221225472)};
+    return value;
+}
+
+fn xyz_input(): f32_3 {
+    var value: f32_3 = {x: bits(f32, 1073741824), y: bits(f32, 1082130432), z: bits(f32, 3238002688)};
+    return value;
+}
+
+fn record(trace: u32*, tag: u32): void {
+    *trace = *trace * 10 + tag;
+}
+
+fn argument(trace: u32*, tag: u32, value: f32_4): f32_4 {
+    record(trace, tag);
+    return value;
+}
+
+fn factor(trace: u32*, tag: u32): f32 {
+    record(trace, tag);
+    return -2.0;
+}
+
+fn destination(trace: u32*, value: f32_4*): f32_4* {
+    record(trace, 1);
+    return value;
+}

@@ -1,0 +1,12 @@
+import tower;
+import library.float_vectors;
+import library.graphics.array_image as image;
+import tests.cpu_vector_oracle.inputs;
+
+var trace: u32 = 0;
+var p: image.Texel4 = left();
+expect2(p.yx, 3221225472, 1077936128);
+expect3(argument(&trace, 1, p).grg, 3221225472, 1077936128, 3221225472);
+expect4(p.wzxx, 2147483648, 0, 1077936128, 1077936128);
+if trace != 1 { trap("swizzle receiver evaluation count", 0); }
+print(1);

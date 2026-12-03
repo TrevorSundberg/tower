@@ -1,0 +1,8 @@
+import tower;
+import library.float_vectors;
+import tests.cpu_vector_oracle.inputs;
+
+var uv = uv_input();
+var value: f32_2 = uv + uv;
+expect2(value, 1086324736, 3229614080);
+print(1);

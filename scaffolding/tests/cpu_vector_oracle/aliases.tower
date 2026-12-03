@@ -1,0 +1,17 @@
+import tower;
+import library.float_vectors;
+import library.graphics.array_image as image;
+import tests.cpu_vector_oracle.inputs;
+
+var p: image.Texel4 = left();
+expect4(texel(p.x, p.y, p.z, p.w), 1077936128, 3221225472, 0, 2147483648);
+p.x = bits(f32, 1088421888);
+p.g = bits(f32, 1084227584);
+expect4(texel(p.r, p.y, p.b, p.a), 1088421888, 1084227584, 0, 2147483648);
+var uv = uv_input();
+var xyz = xyz_input();
+var rg: f32_2 = {x: uv.r, y: uv.g};
+var rgb: f32_3 = {x: xyz.r, y: xyz.g, z: xyz.b};
+expect2(rg, 1077936128, 3221225472);
+expect3(rgb, 1073741824, 1082130432, 3238002688);
+print(1);

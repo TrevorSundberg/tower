@@ -1,0 +1,9 @@
+import tower;
+import library.float_vectors;
+import library.graphics.array_image as image;
+import tests.cpu_vector_oracle.inputs;
+
+var p: image.Texel4 = left();
+p.xy = p.yx;
+expect4(p, 3221225472, 1077936128, 0, 2147483648);
+print(1);

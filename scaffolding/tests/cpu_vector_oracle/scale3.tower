@@ -1,0 +1,8 @@
+import tower;
+import library.float_vectors;
+import tests.cpu_vector_oracle.inputs;
+
+var xyz = xyz_input();
+var value: f32_3 = xyz * -2.0;
+expect3(value, 3229614080, 3238002688, 1098907648);
+print(1);
