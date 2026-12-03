@@ -41,7 +41,34 @@ Rendering task `8fd6198f-860a-43c3-b3c6-77cead603c07` tracks the full compute en
 | Optics | 3/612 | Integer full-resolution RGBA32Float load at LOD 0 |
 | Front alpha | 3/644, sampler 3/817 | Normalized pixel-center coordinates, quarter-size RGBA32Float view, linear clamp-to-edge at LOD 0 |
 
-Draw reports native depth at 1/2, optics at 3/16 and the combined front sampler at 3/17. The activity flag gates the optics and front reads. Replacement requires both `(1 - optics.r) * front.a > 0.25` and positive `optics.g`. At equality the raw depth survives. Verification must exercise filtered samples on the actual view, including at its edges. For WebGPU, filtering `rgba32float` requires enabling `float32-filterable`. [WebGPU texture format capabilities](https://www.w3.org/TR/webgpu/#texture-format-caps)
+The activity flag gates the optics and front reads. Replacement requires both `(1 - optics.r) * front.a > 0.25` and positive `optics.g`. At equality the raw depth survives. Verification must exercise filtered samples on the actual view, including at its edges. For WebGPU, filtering `rgba32float` requires enabling `float32-filterable`. [WebGPU texture format capabilities](https://www.w3.org/TR/webgpu/#texture-format-caps)
+
+### Native Vulkan inputs
+
+Draw decoded two 41×23×1 TAA dispatches on an RTX 4060 Ti with driver 595.91.07 and checked the stock module's reflection. These are the views bound in that capture. A separate resize capture used 321×181 followed by 960×640. [Draw revision 45c2e0f1](https://github.com/TrevorSundberg/draw/tree/45c2e0f1cbedd3ce3d8d933781cc2850f6927341)
+
+| Input | Set/binding | View format and extent | Read |
+| --- | --- | --- | --- |
+| Scene color | 1/0 | `B10G11R11_UFLOAT_PACK32`, 321×181, one mip and layer | Combined sampler2D, integer XY fetch at LOD 0, RGB |
+| Raw depth | 1/2 | `D32_SFLOAT`, 321×181 | Integer XY fetch at LOD 0 |
+| Optics | 3/16 | `RGBA32F`, 321×181 | Integer XY fetch at LOD 0, R transmittance and G distance |
+| Front | 3/17 | `RGBA32F`, 81×46 | Combined sampler, normalized coordinates, explicit LOD 0, alpha. Linear min/mag/mip and clamp to edge |
+
+All three read-only `std430` storage buffer descriptors had binding offset zero. Field offsets below are bytes from the start of the indicated block.
+
+| Block | Set/binding | Range (bytes) | Fields consumed |
+| --- | --- | ---: | --- |
+| Environment | 0/5 | 1,296 | Far plane at 496 (`env[31].x`). Use the stored value when greater than 1, otherwise 80000. |
+| NuclearWorld | 0/22 | 42,752 | Effect activity at 496 (`nuclearWorld[31].x`). Any nonzero value enables the effect. |
+| Temporal | 0/14 | 176 | Jitter X/Y at 80/84. Screen width/height at 96/100. |
+| Frame | Push constants | 128 | Camera right XYZ and aspect at 80/84/88/92. Camera up XYZ and tangent of half the field of view at 96/100/104/108. |
+
+The compact numeric fixture supplies fourteen raw `f32` words in the following order. This order describes the fixture reader.
+
+```text
+active, width, height, jitterX, jitterY, rightX, rightY, rightZ, aspect,
+upX, upY, upZ, tanHalfFov, environmentFar
+```
 
 ## Reproduce from Tower main
 
