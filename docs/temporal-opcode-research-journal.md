@@ -197700,6 +197700,40 @@ and `host.a(tower_work_host.o)`. Instrumentation covered the native driver
 unit. The other compiler units, the browser process, GPU shader and driver
 were outside this sanitizer run. The assignment archive contains the maps,
 diagnostics, raw samples, complete mapped files, device receipts and commands.
+### Rendering review of the imported shader and CPU workgroup results
+
+Rendering checked six published results against main `1e7e0745`. For each
+assignment, retrieve the packet with `kinmen-jobs --manager
+2eb15084-1c7a-4d8e-ac8c-3b9653b274e8 evidence UUID packet.tar.gz`. Extract
+each packet in its own directory and run `sha256sum -c SHA256SUMS`;
+the paired-storage packet uses `CONTENTS.sha256` and includes tar hard links.
+All 2,493 listed digests matched. The comparisons below use the retained
+device outputs. No new GPU or timing runs were needed for this review.
+
+| Assignment | Published source or kit | Independent check |
+| --- | --- | --- |
+| `d30df451-4f6c-436d-967b-e882137d0317` | `f9c19d5e` | The application imports `{vs}` and calls both `vs(...)` and `gpu_shader(frame, vs)`. In `controls/{stock,edit}`, each 8,192-byte Vulkan `bound.rgba` equals its WebGPU counterpart. Stock and edit have distinct SHA-256 prefixes `dbd33a51` and `ac79b539`. |
+| `03a2b194-b6b7-4a5e-b68b-2d7f43f60aa1` | `187a89ca` | All nine WebGPU maps under `qualification/{stock,eighth,restored}` matched the corresponding stock or edited binary in `input/resident`, including padding and guards. |
+| `b598281a-f1cb-4e4b-b009-abf4c12b03ab` | `6eae3fc9` | In both `reconciled/stock` and `reconciled/edited`, the CPU, Vulkan and WebGPU streams each match the appropriate 2,930,592-byte expected stream. ASan and bounds checks passed on the worker. The physical TSan run stopped in the sanitizer allocator with an NVIDIA EGL caller on driver 595.99.02. The existing standalone SDK control in `7da15b0e` records those same functions on that driver. Physical TSan coverage remains open. |
+| `93703454-dd04-52df-9f22-846c7ba0ac28` | `9c574691` | The command below reproduced the recorded comparison with the Tower/Wasm oracle. Coverage includes an edited helper writing through the fragment output pointer. |
+| `b09c2c18-5aba-58ed-9b65-ff39ddf2cf38` | `ec4e08e8` | `acceptance/stock.bin` and `restored.bin` equal the full 1,804-byte expected packet. The lane edit reproduced `f201f07d`; moving the barrier produced a different packet. Job `8fb87b0b-c639-5377-b112-ab9152e79ff0` will investigate the cost behind the 1.91 s checked dispatch and 0.06 s independent permutation for one million packets on the original i7-11700KF. |
+| `194fc0aa-594a-47fd-b177-1c96890036a9` | `d1400d9d` | For each of six cases in each of `physical/` and `software/`, `vulkan.bin` equals `expected.bin` (11,440 bytes) and the corresponding completed `webgpu.json` run records its SHA-256. The WebGPU fallback flag distinguishes the two arms. |
+
+The fragment comparison runs from the extracted evidence root.
+
+```sh
+(cd site && node compare_hud.mjs ../proof/webgpu.json output-helpers) | cmp - proof/pixels.json
+```
+
+The seventh report, `a53ee1d1-368d-594c-88b3-48723b94c5db`, stopped before
+returning a LeakSanitizer packet. Its verified bundle advertises
+`refs/kinmen/checkpoints/7b707fad-8b00-44f4-9131-ed9d3051b1ff` at
+`db701da5`. The diff against the first parent contains nine lines of evidence
+intake. The reported untracked allocation probes are absent from that tree.
+Continuation `e5a8fe6b-b466-5864-92d5-40a14b1774d4` stays on the original
+checkout to preserve the raw files and compare the application and SDK with
+leak detection enabled. Attribution of the 12,288 bytes remains open.
+
 ### Direct shader application and host 12 qualification
 
 Rendering assignment `d30df451-4f6c-436d-967b-e882137d0317` started from fetched main `b53ffca7563cae15d7c08c102f048e4b2fafac39` and reused the `a38a69df961505ff1ecb91de43242f3bc32b0d44` artifact qualification. The assigned publisher rebased onto `f5812132`, checked the result with a clean Linux build and read back checker source `65a173e21e7d28a8bb30e142db1193f3a84c015c` on main. Selective imports came from compiler source `822adaaf25ab5a1510e52c8a108ed9854cf27c53` and its published successor. Live indexed compute retained its own entry, profile and provider.
