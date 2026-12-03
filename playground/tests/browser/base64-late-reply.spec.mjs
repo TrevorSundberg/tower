@@ -126,6 +126,9 @@ for (const profile of ['bundled','standard']) test(profile+' late Graph reply af
       expect(graph.id).toBeGreaterThan(old.id);
       expect(graph.trace).toMatchObject({revision:graph.id,omitted:0});
       expect(current.map(t => t.backend).sort()).toEqual(['fast','interpreter','llvm']);
+      // Only stdin changed. The Fast worker finished the preceding request
+      // before Backspace and can run the same lowering with fresh input.
+      expect(current.find(t => t.backend === 'fast').timings.reusedFastLowering).toBe(true);
       expect(current.every(t => t.id === graph.id)).toBe(true);
       expect(graph.worker === old.worker).toBe(hold === 'settle');
       const heldAt = log.order.findIndex(e => e.action === 'hold' && e.id === old.id);

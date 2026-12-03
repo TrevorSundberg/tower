@@ -12,7 +12,7 @@ import {liveComputeProject, projectDiagnostic} from './projects.mjs';
 // Compilation is coalesced across edits. The UI grants execution explicitly,
 // after which edits/cancellation can terminate the worker and an infinite loop.
 let desired, executionPermit, wasmProduct, download, streamHistory, retiring = false, programRecording, recordingKey, checkedScript;
-let computeSession;
+let computeSession, fastLowering;
 async function closeCompute() {
   const owner = computeSession; computeSession = undefined;
   await owner?.close();
@@ -35,7 +35,7 @@ async function receive(event) {
   const changedCompiler = useCompiler(compiler);
   const temporal = event.data.scriptProgram;
   const streamKey = event.data.streamKey;
-  if (changedCompiler) { download = undefined; wasmProduct = undefined; }
+  if (changedCompiler) { download = undefined; wasmProduct = undefined; fastLowering = undefined; }
   if (changedCompiler || (command !== 'warm' && streamHistory && streamHistory.key !== streamKey)) {
     streamHistory?.close(); streamHistory = undefined;
   }
@@ -203,16 +203,28 @@ async function receive(event) {
     };
     if (backend === 'interpreter' || backend === 'fast') {
       if (backend === 'fast') {
-        send({phase:optimize?'Optimizing with LLVM…':'Lowering through LLVM…'});
         const prebuilt = optimize && bundle?.fast;
-        const llvmCompiler = prebuilt ? undefined : await getCompiler('./tower-llvm.wasm.gz');
-        const optimizationStart = performance.now();
-        const compiled = prebuilt || llvmCompiler.compiler.compile(formatted.source,{emit:'foundation',optimize,target:pointerBytes===8?'wasm64-unknown-unknown':'wasm32-unknown-unknown'});
-        timings.optimize = performance.now() - optimizationStart;
-        if (llvmCompiler) { timings.llvmLoad = llvmCompiler.loadMs; timings.llvmLoadCached = llvmCompiler.cached; }
+        // LLVM consumes canonical text in this worker's fixed builtin environment.
+        // Keep its last successful lowering. Each run still owns a new machine.
+        let compiled = prebuilt;
+        if (!compiled && fastLowering?.source === formatted.source && fastLowering.optimize === optimize && fastLowering.pointerBytes === pointerBytes) {
+          compiled = fastLowering.compiled;
+          timings.reusedFastLowering = true;
+        }
+        if (!compiled) {
+          fastLowering = undefined;
+          send({phase:optimize?'Optimizing with LLVM…':'Lowering through LLVM…'});
+          const loaded = await getCompiler('./tower-llvm.wasm.gz');
+          timings.llvmLoad = loaded.loadMs; timings.llvmLoadCached = loaded.cached;
+          const at = performance.now();
+          compiled = loaded.compiler.compile(formatted.source,{emit:'foundation',optimize,target:pointerBytes===8?'wasm64-unknown-unknown':'wasm32-unknown-unknown'});
+          timings.optimize = performance.now() - at;
+          if (compiled.status !== 'error') fastLowering = {source:formatted.source,optimize,pointerBytes,compiled};
+        }
         if(compiled.status==='error'){send({result:originalDiagnostic(compiled,formatted.spans,formatted.sourceMap),timings});return;}
         if (handle) { tower.destroyExecution(handle); handle = undefined; }
         const canonical = await getCanonicalTower();
+        if (desired !== event) return;
         timings.canonicalLoad = canonical.loadMs; timings.canonicalLoadCached = canonical.cached;
         tower = canonical.tower;
         tower.mountFiles(drive);
@@ -225,7 +237,7 @@ async function receive(event) {
         timings.package = performance.now() - packageStart;
         if (admitted || temporal) {
           if (download?.source !== ordinary.source || download.optimize !== optimize || download.pointerBytes !== pointerBytes) {
-            const {compiler} = llvmCompiler ?? await getCompiler('./tower-llvm.wasm.gz');
+            const {compiler} = await getCompiler('./tower-llvm.wasm.gz');
             const standalone = compiler.compile(ordinary.source,{emit:'foundation',optimize,target:pointerBytes===8?'wasm64-unknown-unknown':'wasm32-unknown-unknown'});
             if (standalone.status === 'error') throw Error(standalone.error);
             const pack = tower.prepareFoundationPackage(standalone.foundation,{pointerBytes,optimizationProfile:standalone.optimizationProfile});

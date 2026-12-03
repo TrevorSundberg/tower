@@ -196134,6 +196134,63 @@ Host 11 used Debian 12, Xeon E5-2676 v3 (12 cores, 24 threads, quota 11.52 CPUs)
 
 The other two callers of the trial helper passed on desktop and Pixel 7 (4/4, first try). They exercised byte edits and the fare/perspective switch with its delayed reply and real adapter. The implementation and runner remain at their original bytes. The assignment packet contains the timing commands, eight uninstrumented reports, both diagnostic traces, per-edit stdout and the expected failure. These trials measure one Linux executor. Concurrent release scheduling and backend execution performance require separate measurements. The journal is the only published file. Native sanitizers do not apply to this documentation change.
 
+### Ordinary backend preparation during the two fare Execute clicks
+
+The distributed compiler manager assigned host 11 `cb28a8a9-0fcd-4e2b-8312-18d99efca451`. The question was whether identical preparation held the real Execute button disabled across stdin edits in the whole-trip fare test. The six required members and the producer archive matched the assignment's byte counts and SHA-256 hashes. The reference was Jenkins #259 at `24a3dd979b82331b3aeaf78072abc56fb02a0c9b` and test source `3778d5fa3ee0958ef8728f80656588e3f24506d3`. The default ForEach startup, Complete wait, saved builtins, ZIP open, three execution backends, two Playwright clicks and original assertion deadlines were retained.
+
+**Original events.** Times below are seconds from the first page event. The first click followed the edit to 73. The second followed a reload of the saved 48 and a fresh set of workers. The temporal project host and ordinary Graph, Fast and Wasm runners proceed independently. The UI enables Execute when the project reply has settled and the last runner releases its worker.
+
+| Boundary | Edit to 73 | Edit to 48 and reload |
+| --- | ---: | ---: |
+| Last stdin edit | 7.80 | 18.94 |
+| Temporal receipt used before click | 7.85 | 24.87 |
+| Graph terminal | 8.57 | 24.56 |
+| Wasm terminal | 10.14 | 27.95 |
+| Fast terminal / backends match | 18.07 | 31.21 |
+| DOM click delivered | 18.15 | 31.65 |
+| Last edit to backend completion / click | 10.27 / 10.35 | 12.27 / 12.71 |
+| Completion to click, including Playwright actionability retry | 0.08 | 0.44 |
+
+The original trace recorded 9.873 and 5.864 s for the Playwright actions. Its action logs resolved a disabled button and recorded retries with waits up to 500 ms. The post-enable intervals include scrolling, frame stability, dispatch and scheduling. The two actions logged 22 and 14 disabled checks, including 18 and 10 waits of 500 ms. Those waits overlapped backend work. The pre-click Foundation polls took 82 and 131 ms and each succeeded on its first evaluation. The first screenshot took another 190 ms before the click action started. Each click issued a new run. Its zero-entry receipt arrived while ordinary work was still pending. The subsequent stdin edit and file selection superseded those respective runs.
+
+The first edit cancelled the 63 requests on the Fast and Wasm workers before either received an execute permit. Both workers survived. Wasm compiled the 63 program once and reused the executable at 73. Fast continued preparing 63, sent its package at 13.195 s and began processing 73 at 13.433 s. The 73 request repeated 3,301.5 ms of Fast LLVM lowering and 1,193.8 ms of packaging. Fast guest execution cost 4.6 ms. Graph rechecked the source in 640.5 ms, formatted in 56.7 ms and ran in 0.1 ms. Wasm ran in 0.7 ms. The second wait included cold preparation after reload. Graph took 1,037.0 ms to compile and 60.8 ms to format. Wasm compiled in 3,285.3 ms including 0.4 ms in the linker, then ran in 0.9 ms. Fast spent 3,835.8 ms lowering, 1,342.1 ms packaging and 3.5 ms in the guest. These phase values come from the original Playwright DOM snapshots. Parallel phases overlap. Successful temporal apply/reply intervals were 4–33 ms.
+
+**Implementation.** The Fast browser worker retains its last successful LLVM response to canonical Foundation, keyed by the exact text, target pointer width and optimization flag. Compiler replacement clears the entry. The LLVM reactor uses its own fixed builtin environment for that generation. Source checking and import resolution still produce the canonical input on each ordinary run. Every admitted request mounts its drive and prepares a fresh execution handle with its own stdin and execution permit. After asynchronous canonical reactor acquisition, a superseded request can leave before package construction. The existing shipped program, standalone download and diagnostic paths retain their own inputs. Reload opens a new worker.
+
+**Matched inputs and phase attribution.** We pinned integrated main at `d37924a618d04e6b54ca5fe76e29a6827c50b519`. The historical replay matched all 206 published asset digests. Its two click calls took 10.503 and 5.873 s. For the integrated pair we rebuilt the app and runtime worker JavaScript bundles with the pinned esbuild and used the same #259 reactors, runtime resources, guest fixtures, and compiler-object build worker in each arm. The tested deployment was a local overlay. The ordinary whole-trip spec, row helper, project-opening helper and output helper matched the historical test revision. Only the execution worker and its source map differed between measurement arms. Worker SHA-256 was `dcfa2ccc68c2d136522db067a360a2edb2783891c6dc6590ad123f57a35aee66` in A and `cd4a06ca6d267953d2f38d3716110acdfecf0a7b6b77ca8f62eb4b780f1c1fcc` in B.
+
+| Instrumented measurement | Integrated control | With Fast lowering reuse |
+| --- | ---: | ---: |
+| 73 edit to backends match / DOM click | 10.445 / 10.492 s | 5.747 / 5.826 s |
+| Click action at 73 | 9.930 s | 5.295 s |
+| 48 edit through reload to backends match / DOM click | 11.797 / 11.902 s | 12.168 / 12.433 s |
+| Click action after reload | 5.345 s | 5.649 s |
+
+The observer hashed the serialized request after removing the request ID, stdin, displayed stream ID and fresh-run flag. For requests 9 and 11 (63 and 73), the interpreter, Fast and Wasm hashes respectively matched within and across arms, including the formatted dependency response for the latter two. The Fast hash was `3fbe10f64cc8161e64cf38cffa129d350bc05caf0af84472c938c30a064e599c`. Each trace saw nine execution workers, nine permits, fourteen cancels and three explicit execution-worker terminations. At 73, worker 19 was still lowering the previous request. The control packaged the obsolete request, then lowered the identical text again in 3,305.7 ms and packaged in 1,177.4 ms. The changed worker skipped the obsolete package, reused the lowering, packaged the current request in 1,409.6 ms and ran it in 3.4 ms. Wasm already reused its executable. Graph retained its uploaded environment and still checked/formatted the input, concurrently with the outstanding backend work. Reload still incurred a cold Fast lowering (3,778.4 / 3,829.9 ms) and packaging (1,359.9 / 1,338.3 ms). Actionability polling and scheduling account for variation after enablement.
+
+The single retained fare entry holds a canonical key of 879,691 JavaScript string code units, 779,220 lowered Foundation units and 1,981,428 / 369,852 raw / optimized IR units, plus result metadata. Those lengths were observed at the browser worker boundary. They describe reachable text rather than an incremental heap-byte measurement. The browser keeps the canonical machine and download verification paths separate. No mutable guest execution handle is cached by this change.
+
+**Controls.** The historical, integrated-control and candidate diagnostic replays produced identical normalized temporal protocols (SHA-256 `a97ee44a5449af1b9242e8e2f680d7e8c70f2e7b1eb9f516d7c7cbb9570c9ef1`) and all ten expected receipt rows (SHA-256 `fa76e40132b0454fe5ed7514be0c222333dcf6742d3dabba0c306b5ae9bc89d3`). This includes the label/value/entry triples, retained flags, exact stdout, byte/write counts, the rejected input and repair, cold reload and producer edit. The supplied wrong-reader spec had the same total number of entries but assigned the cutoff to price. The unmodified row assertion exited 1 and reported both incorrect rows.
+
+The browser controls covered changed and empty UTF-8 stdin on all three backends, invalid import and restore, late Graph results after deletion, cancellation of loading and infinite execution, and stale execution permits. The existing delayed-reply test now also verifies the Fast lowering hit on the edited input. A separate seven-request browser transport probe used the checked-in bytecode package fixture. On one Fast worker the observed sequence was cold, hit, changed optimization, changed width, changed compiler generation, changed source, hit. The .towerbc headers reported the requested widths 4/8 and profiles 1/2. Guest output changed from 42 to 17. Native ASan, UBSan and TSan do not instrument this JavaScript browser worker. The runs used stock Chromium and the production Wasm reactors, with bundled and standard browser profiles for cancellation/reuse coverage.
+
+**Whole-trip timings.** A is integrated main and B adds the worker change. Each row is a fresh server, browser and private XDG cache with both host timing locks. The desktop command from `playground` was `npm run test:browser -- temporal_receipt.spec.mjs --project=desktop --workers=1 --retries=0 --reporter=list,json`, with seed 26, 1440×1000, release backends and threads required, and the original test's deadlines. Diagnostic observers were absent in these eight runs. Host 11 ran Debian 12 on a Xeon E5-2676 v3, 12 cores / 24 threads, 11.52 CPU quota and a 45,652,901,888-byte cgroup memory limit, with an RTX 4060 Ti, driver 620.73.04, Node 24.22.3, Playwright 1.65.1 and Chromium headless shell 159.0.8154.6. Each run used one Playwright worker with production browser worker groups. Immediate pre-run CPU samples were 96–100% idle and GPU utilization was zero. The second set required at least 98% idle in both immediate samples.
+
+| Order | Case s | Command wall s | User / system CPU s | Peak process RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| A1 | 36.322 | 38.47 | 22.95 / 5.29 | 325,432 |
+| B1 | 31.228 | 33.34 | 22.50 / 5.54 | 340,392 |
+| B2 | 32.054 | 34.22 | 22.11 / 4.98 | 363,044 |
+| A2 | 36.512 | 38.57 | 21.92 / 5.28 | 352,364 |
+| B3 | 31.746 | 34.10 | 22.23 / 5.15 | 339,708 |
+| A3 | 36.329 | 38.40 | 22.45 / 4.96 | 318,580 |
+| A4 | 37.198 | 39.30 | 22.72 / 4.89 | 352,260 |
+| B4 | 31.639 | 33.67 | 21.90 / 5.41 | 388,536 |
+
+Mean command wall fell from 38.685 to 33.833 s (4.853 s, 12.5%). Pair savings were 5.13, 4.35, 4.30 and 5.63 s. Mean case duration fell from 36.590 to 31.667 s. GNU time measured waited user + system CPU of 27.615 / 27.455 s. Its largest process RSS averaged 337,159 / 357,920 KiB, increasing in all four pairs. Process peak covers browser and compiler allocations beyond the retained strings. We accepted the one-entry memory cost for the consistent reduction in latency on this executor. These samples do not measure aggregate tab memory, full Jenkins suite speed or the cost on another host.
+
+The separate 11-case control run and six-case final desktop/Pixel 7 late-reply and superseded-permit run passed without skips or retries. The packet includes the raw events, source hashes, full receipt oracle, trace members, command/environment logs, seven profile responses, case reports and the expected wrong-reader failure. The normal main Jenkins build owns integrated reactor qualification and site publication.
+
 ### Retired compute error and Bound frame timing on host 11
 
 The distributed compiler manager assigned `6272b43d-e677-44b2-8bd8-5b4d8c7131af` at `e248f9d859d975ce3880da376300f8da0379fb65`. Jenkins #259 reported 16.9/16.1 s desktop/mobile for the retired compute rejection and 25.7/24.2 s for the late successful frame. The Fare/Perspective comparison in `5daf9082` identified automatic execution during setup. Here a desktop Playwright trace of the original tests measured 3.055 s waiting for the discarded default project's Complete status in the compute case, and 2.872/2.881 s in the frame case's two fresh contexts. The compute case also queried the same file-tree count twice (13/37 ms under tracing). The proposed test-only change sets the saved manual-execution preference before navigation and lets the first picker or Open action wait for editor hydration. The independent cold context and its own three-backend draw remain part of the frame case.
