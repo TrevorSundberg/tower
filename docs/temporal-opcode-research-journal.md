@@ -205603,6 +205603,10 @@ Its README gives the Git extraction, Linux bootstrap, product and timing
 commands. It includes the SDK and tool digests, depfiles, complete Wasm,
 separate headers and stages, manifests, diagnostics and original samples.
 
+Rendering accepted the Linux CLI receipt at `1e138af6e211cbdb3f5337ba19e062ab3bbdd425`. The coordinator download matched the Git archive. We ran `sha256sum --strict --quiet -c SHA256SUMS` on both that packet and the original atlas evidence from `dea74c68` (185 checksums each). Direct `cmp` checks matched each stock, edited and restored SPIR-V and WGSL module and its manifest to the earlier release. We extracted both interface headers and shader spans from the one- and four-job Wasm using the offsets above. Each matched its pre-atlas counterpart, as did the complete 8,271-byte Wasm. The pre-fix 8,281-byte Wasm carried `main` in both stages.
+
+The active slot 12 browser worker received the verified bytes for its device comparison. The normal pre-browser checks had passed on both #314 and #315 before the missing vertex entry surfaced in Playwright. Rendering queued `41bbd60b-e884-4ce1-8e87-4bb8ec03ae4f` to exercise the actual linked zero-block pair and the position-only `main` control in the existing Linux checks. Its acceptance requires demonstrating the historical mismatch with the old producer. At review time #330 was running `6a8ba282`, which contains the repair and predates the CLI evidence commit.
+
 Rendering assignment `1e4dd0b2-dcb7-4d6a-8eec-8e040ad2415e` tracks
 the submitted modules, pixels and the four existing desktop/mobile
 Bound project cases on the corrected compiler. The two builds above are
