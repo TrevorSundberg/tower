@@ -196775,6 +196775,21 @@ array (VUID 10684). The Tower-emitted SPIR-V passed Vulkan 1.1 validation
 and ran on device. The [compact evidence](evidence/checked_image_vectors_c7608c97.tar.gz)
 contains both shader outputs, source hashes and the host and adapter receipts.
 
+The assignment publisher rebased onto the compiler layout receipt and pushed
+`af1f1e3ed47cdd9e325a65085c91d70c9ef42d03`. Remote main read back that exact
+revision. Its clean compiler matched `4a1571e2`. Both layout tests passed at one
+and four jobs. The publisher repeated the mip and both halo compiler checks,
+then repeated all eight device and native packet comparisons on the RTX 4070 Ti.
+The compact archive SHA-256 is
+`4cccac400483ac64d2f1530d5215f2b233db134b1616bd4809623932e9d15180`.
+At the source push GitHub returned zero commit statuses and zero check runs.
+Jenkins returned HTTP 401 to host 12. The hosted receipt still identified
+`24a3dd979b82331b3aeaf78072abc56fb02a0c9b` and site archive SHA-256
+`8c40f1a8e8ede02d068b4b7498e198a8bb3f62049476674325346c60289cae05`.
+Manager progress receipt `e79434bc-4cd8-4bac-bd7c-0c7d14621916` requests
+matching Jenkins verification. This follow-up records source publication.
+[Source and device evidence](https://github.com/TrevorSundberg/tower/commit/af1f1e3ed47cdd9e325a65085c91d70c9ef42d03)
+
 ### Retaining the indexed graphics selectors on Linux
 
 Rendering assignment `b933598c-5b80-4780-996e-26d0ebc9b747` on host 4 started at `b53ffca7563cae15d7c08c102f048e4b2fafac39` and fetched main `4b5aa51dea680a91fafd5c1c5ae711af84446ff9`. The `1708c42b` packet at `c7d4052b` verified as SHA-256 `13f5557db9028f45f571cb39a0fe55acf33bbe396adfd447fb6117aef8521321`. Its stock and location-3 sources, standalone modules, manifests, device pixels and indirect records supply the references here. `a38a69df` separately observed both stage visits during an application edit.

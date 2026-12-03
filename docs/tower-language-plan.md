@@ -199,7 +199,7 @@ The owner selected `f32_2`, `f32_3` and `f32_4` for fixed floating-point vectors
 - [ ] Bind ordinary vector arithmetic and component access (including coordinate and color aliases and swizzles) through the shared type/checking path. Exercise the same expressions on CPU, Vulkan SPIR-V and WebGPU WGSL.
 - [ ] When the compiler supports alternate lane names in both field access and named initialization, alias the compatibility module’s two- and three-lane types to `vec(f32, 2)` and `vec(f32, 3)`. Cover existing `{r, g, b}` and `{x, y, z}` callers with the matched compiler.
 - [x] Compile the ordinary four-lane addition and scale helper bodies to packed operations on both image targets. The water-mip kernel uses them. Two- and three-lane helper bodies have native CPU, Vulkan and WebGPU readback coverage. [Checked image vector calls](temporal-opcode-research-journal.md#checked-image-vector-calls-on-host-12)
-- [ ] Use shared infix expressions for the four-tap mip average in place of its checked lane helpers. Retire direct reliance on the foreign `texel_add` and `texel_scale` operations when shared expressions produce the checked outputs. Verify the operation order and guard pixels. Rendering assignment `c7608c97` owns this GPU adoption.
+- [ ] Use shared infix expressions for the four-tap mip average when the frontend publishes their checked representation. Verify the operation order and guard pixels. Rendering assignment `c7608c97` owns this GPU adoption.
 
 
 Make fixed-size numeric vectors part of the language's core value/type model,
