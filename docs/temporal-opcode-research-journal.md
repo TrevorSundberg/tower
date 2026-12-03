@@ -183200,6 +183200,52 @@ The final single sample saved 153.06 s (10.8%) versus the control, including 22.
 
 All 181 desktop titles and the surviving mobile titles matched the control by file, title, status and retry. All 18 mobile omissions had a passing desktop counterpart. All 40 graphics registrations passed and their 40 RGBA attachments and 80 nonfallback NVIDIA adapter observations matched across the three queues. The retained mobile suite exercised actual tap selection/navigation, source traces, script edit overlap and project switching. The two skips throughout were the existing desktop-only successor/generation cases in the compiler project spec. There were zero retries. The final slow-parser cases took 14.224 s on desktop and 14.320 s on mobile. The test-only change runs through Playwright on the pinned site. Native sanitizer builds exercise a different path. The assignment archive contains the commands, inventories, host information, SHA-256 manifests, full timing JSON, CPU/memory samples, case outcomes, and both patches.
 
+## Warm Linux release timing and LLVM cache reuse on 3 December 2026
+
+Compiler assignment `acc015ea-6790-5f1b-ab4a-7ba657f3e4e1` ran
+`/bin/bash internal.sh` uninterrupted from bootstrap through loopback deployment.
+The frozen worker commit was `7e2414dd924fc296dba06481fcb065aa15d05755`,
+tree `7b6e4d67bb3e605f6b6920411ab1943d3430ac60`. Host 2 used a Core Ultra
+9 285K, a four-slot build budget, two Playwright workers and the existing
+same-path source, toolchain and build caches. The clock excluded setup and
+queue time. This historical recipe ends after loopback verification. The
+current Jenkins release also produces Windows and Apple handoffs and archives
+the site.
+
+| Measurement | Wall time | Result |
+| --- | ---: | --- |
+| Bootstrap, native, ASan and TSan | 59.700 s | Native checks and all three executables in each sanitizer lane passed |
+| Bootstrap comparison | 61.757 s | All 29 object pairs and 29 IR pairs matched |
+| LLVM reactors and compiler packaging | 16.423 s | Both Ninja builds ran zero actions |
+| Node | 116.162 s | 520 passed, 2 skipped |
+| Playwright | 992.100 s | 308 passed, 2 skipped |
+| Loopback deployment | 39.712 s | 189 served digests verified |
+| Entire command, including other stages | 1,340.18 s | Exit 0 |
+
+The command used 2,157.97 process CPU seconds and peaked at 7.21 GiB sampled
+process-family RSS. One warm observation leaves 1,040.18 s to the five-minute
+goal. Work outside Playwright consumed 348.08 s. The earlier segmented run
+included recovery from a Node version failure and a relocated partial LLVM
+cache, so subtracting its elapsed time would overstate the benefit of cache reuse.
+
+The manager verified all 156 packet checksums (archive SHA-256
+`58fc496b5acc7b8911663dea9476bfae7008fa966699b45eeef4a241097578a2`).
+The latest Ninja records for all 329 TableGen and 2,058 cross outputs matched
+before and after. The earlier copied cache contained commands with different
+source, build and SDK paths. Jenkins #259 also reported zero actions for its
+two LLVM builds and spent 31 s in the enclosing phase. On the worker,
+`package_compiler_project` took 8.726 s after the clean builds. Linux
+assignment `3a98457c-c5f6-5f0d-9365-343a6d2d4753` owns that cost.
+[Jenkins #259 console](https://kinmenkill.com/agents/jenkins/job/tower/259/console)
+
+All seven measured reactor digests matched the prior run. Of 189 site assets,
+only `script_program.json` had a different digest. The earlier packet retains
+only that file's digest. Comparing two available same-input generations
+showed that all differences disappeared when the six entries in
+`wasm.timings` were omitted. Portable assignment
+`a9f0a114-ec54-5e46-be63-1d27b597d6ee` owns reproducible image serialization
+and the live compile-timing check.
+
 ## First-edit coverage in the combined Linux browser selection
 
 Assignment `82f3360c-1c34-49ee-9e64-24f0ef6a8760` from the Tower distributed compiler manager tested the cost of adding the Pixel 7 worker probes and moving the operation edit to Pixel 7. PR 40 at `5414d9f9185bd84b7f73e0e4a01affa042e5c8c0` excludes the entire first-edit file on mobile. Applying that exclusion alongside PR 104's desktop filter would remove the XOR-to-OR oracle on both devices. The control combines PR 40 with the three desktop cases from PR 77 at `b1804d668db240ac49a30690f71b58db88b6ce3c`. The integration uses the unchanged spec and instructions from PR 104 at `dd1feb6b019ecff73157eca0f017b61e04229345`, preserves PR 40's other exclusions and limits tagged cases to the intended device. The combined config and spec SHA-256 are `d1477b8e10aaa9e74997c036797b4afed322585dfc0e0f3583d19f4118163ad4` and `3872a958eff5fc733e9ef24c1392190c6be1dd0ae7e6c2151504186a609d61de`.
