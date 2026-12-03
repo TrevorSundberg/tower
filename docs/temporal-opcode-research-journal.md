@@ -194821,3 +194821,15 @@ input hashes, commands, timing receipts and independent byte comparisons.
 Main advanced to `702e4dd93e0b79e25b817371e689ca1a5632a179` during the
 trial with a journal-only addition. The merged checkout has the same
 timed inputs and registration maps.
+
+### Instruction counts for Draw's paired-storage particle shader
+
+Draw report `4d08b1cb-a7c6-47e7-a0ca-7d0f4341adc8` confirms the ordinary SPIR-V and WGSL in the [source-pinned ZIP](../distributions/tower-particle-final-fed9d073-shaders.zip) match Draw's own `fed9d073` compilation. Draw verified all five checksum entries, both compiler manifests and the annotated source digest `0ae0db35`. Its Windows Vulkan island replay is assigned to use the packaged SPIR-V. The earlier Windows Intel D3D12 result covers WebGPU presentations in both layouts, with all 691,200 final RGB bytes matching per restored-state arm. Draw slot 9 owns the production selector change.
+
+| Compute entry | Instructions | Function-local loads | Function-local stores |
+| --- | ---: | ---: | ---: |
+| Draw's captured C-reference module `5c5c16dc` (Draw's count) | 108 | | |
+| Packaged Tower SPIR-V `17660dec` | 185 | 20 | 14 |
+| Offline `spirv-opt -O` on the packaged module | 131 | 0 | 0 |
+
+Rendering re-extracted the ZIP at Tower `c6711ad1dcd21cde124a58be83fe354691008379`, checked its full SHA-256 and verified `SHA256SUMS`. With SPIRV-Tools v2023.1, `spirv-opt -O structured.spv -o diagnostic.spv` produced SHA-256 `ac5a8d81f0866222f9d759a09bc7869a251f7d871bf3a2b032b96cc204f49327`. Both Tower variants passed `spirv-val --target-env vulkan1.1`. In `spirv-dis --raw-id` output, count from `OpFunction` through `OpFunctionEnd` inclusive for the GLCompute entry named `main`. Loads and stores in the last two columns address pointers in the Function storage class. Both Tower variants have one unsigned divide and zero floating-point arithmetic instructions, atomics or barriers. Draw reports the same operation counts for its C reference. These are static SPIR-V counts. The island timing comparison used the packaged shader and did not measure the offline optimized module.
