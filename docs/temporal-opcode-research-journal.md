@@ -196066,6 +196066,103 @@ diagnosed an unsupported else-if spelling, and the first CPU link detected
 a duplicate main. The checked recipe uses block syntax and links the host
 runtime with its main symbol localized.
 
+#### Main source and receiver verification on host 2
+
+The checked publisher rebased the three source commits onto `27b4f0e8`,
+reran the fixture and read back Tower main
+`1dfde64d2ecdcfd2ef50270f9dc1335e1954083d`. The concurrent nominal
+image-vector changes survived reconciliation. A clean build at this exact
+source revision used the repository's checksum-verified Linux x86-64
+bootstrap and Debian LLVM 19.1.7. Its executable matched the qualified
+build byte for byte before setting the distribution RUNPATH.
+
+The [Linux development SDK](../distributions/tower-indexed-frame-1dfde64d-linux-x64.tar.gz)
+has SHA-256 `9459772a914ca0e4a9a2f36d9da251b67521116dd1e2047300517de20f7a37ba`.
+After extraction, all 149 member hashes passed, including the executable
+`736575ab0fcf7ac7be23b393965f8d13988d72a395e6f041ff545372c4796aac`.
+Use `bash playground/scripts/build_linux_x64.sh NEW_DIRECTORY` to build it.
+Run `bash scaffolding/examples/shader_compute/indexed_frame/check.sh NEW_DIRECTORY`
+with that compiler or the installed pin and the environment described in
+the fixture README. The [qualification packet](evidence/indexed_frame_1dfde64d.tar.gz)
+has SHA-256 `bd797b599820e4d5b3505ead8884c716152ec67cd78da7be2fe6eb6749b545be`.
+It contains the exact command scripts, source, both compiler manifests,
+reflection, device readbacks, negative diagnostics and measurements.
+
+The installed pin reproduced all seven receipt entries. Native Vulkan
+selected physical device 0, NVIDIA GeForce RTX 5060 Ti, `10de:2d04`,
+driver 590.48.01, queue family/index 0/0. Three submissions across the
+original, edited and restored variants each signaled its fence with zero
+validation warnings/errors. Each host-coherent map returned all 3,756
+storage bytes. Dawn Node WebGPU 0.6.2 on Vulkan selected the nonfallback
+NVIDIA Blackwell RTX 5060 Ti, reported driver 590.48.01, validated each
+module against the explicit four-binding pipeline layout, waited for its
+queue and mapped all 3,884 bytes including the uniform on each run.
+The embedded ELF and Wasm spans matched the standalone modules. The
+CPU reference, native and WebGPU packets matched in every variant.
+
+Original words at command indices 3, 4, 43, 44, 83, 84 were
+`8000011f 8080012c 81000137 81800144 8200014f 8280015c` (hex).
+Changing only the selected component gave
+`3f800122 3f80212f 3f80413a 3f806147 3f808152 3f80a15f`. Every
+other word, both padding words and the input assets survived. Restoring
+the component restored the original module, manifest and packet bytes.
+Both backends rejected an aliased write into asset storage and an edit
+that bound it over commands. Each refusal preserved the preceding output
+and manifest. SPIRV-Cross reflected two four-byte word arrays and one
+read-only sixteen-byte vec4 array. The local index and workgroup Z
+were separate builtins. The generic pair probe reproduced the predecessor
+hashes `99510b29` and `007f4617`. The frame-only entry, scalar 1×1 and
+tile 8×8 controls also matched parent modules and manifests on both targets.
+
+**Compiler cost.** On the Intel Core Ultra 9 285K, the final sequential
+comparisons held both host timing locks, used affinity 2,3,4,5 after an
+idle sample, and alternated the parent (`7282d7c7`) and final compiler.
+One warm-up and three measured fresh processes per cell used the same
+input, target and checked output. Entries below give median wall seconds,
+user plus system CPU seconds and peak RSS KiB. The shader rows cover
+compilation to WGSL. The last row compiles the same full Linux driver
+source unit to a native object. Raw times include process startup.
+
+| Input | Workers | Parent wall / CPU / RSS | Final wall / CPU / RSS |
+| --- | ---: | --- | --- |
+| Scalar | 1 | 0.26 / 0.26 / 78212 | 0.25 / 0.25 / 78844 |
+| Scalar | 4 | 0.30 / 0.29 / 81500 | 0.30 / 0.29 / 81624 |
+| Grid 8×8 | 1 | 0.26 / 0.25 / 78156 | 0.25 / 0.25 / 78100 |
+| Grid 8×8 | 4 | 0.30 / 0.29 / 80788 | 0.30 / 0.29 / 80784 |
+| ALLOCATE | 1 | 0.24 / 0.23 / 78716 | 0.26 / 0.25 / 78296 |
+| ALLOCATE | 4 | 0.30 / 0.30 / 81984 | 0.30 / 0.30 / 81608 |
+| Indexed frame | 1 | unsupported | 0.26 / 0.26 / 78588 |
+| Indexed frame | 4 | unsupported | 0.31 / 0.30 / 82260 |
+| Linux driver | 1 | 3.61 / 3.61 / 563888 | 3.61 / 3.60 / 563716 |
+| Linux driver | 4 | 3.67 / 4.47 / 576124 | 3.62 / 4.44 / 576812 |
+
+An intermediate ALLOCATE compile loaded the host layout-checking helper
+through the public frame attribute and made 449,313 small allocations
+at one worker. Moving that helper to a module imported by the writers
+restored the parent's 436,874 small and 3,327 large allocations and
+1,390,920 live bytes at exit. In separate jemalloc samples at four workers,
+retained bytes were 17,313,792 and 20,447,232 for parent and final. The
+three timing samples do not resolve a GPU performance delta.
+
+LLVM 19 bounds checking, ASan and TSan each ran the actual driver emission
+path at four workers and reproduced both shader modules. Instrumentation
+covered the Linux driver unit. The maps identify the production host
+allocator and worker transport. The storage-element disassembly contains
+ASan load checks and TSan unaligned read hooks. The device checks used the
+ordinary runtime. Broader compiler sanitization and proprietary driver
+instrumentation remain outside this result.
+
+At the source push, the Jenkins job API returned HTTP 401 on host 2 and
+GitHub exposed zero status contexts. The live receipt still named
+`24a3dd979b82331b3aeaf78072abc56fb02a0c9b` with archive
+`8c40f1a8e8ede02d068b4b7498e198a8bb3f62049476674325346c60289cae05`.
+A matching successful build and site receipt remain unverified. Draw's
+production module declarations could not be read at its pinned ref on this
+executor. Its original ordinary and compact shader SHA-256 values are
+`3a739538cdec15087ae476305f814b756dc52c7ba6c0c18b94ed9569a752c17f`
+and `e12d2792c2d5a55e32215d4570cfb87bfaeb8ea8304c4e60d26d49417cd30c12`
+as reported by Draw. Draw retains the producer, compact and island comparisons.
+
 ### Draw's native Windows Vulkan comparison for PARTICLE_FINAL
 
 Draw report `82f9b43c-d9d1-4d5b-a212-cd5f87600dcb` tested the packaged Tower SPIR-V `17660dec` on Intel `8086:7d67`, Windows Vulkan driver `32.0.101.9175`. The compiler was `fed9d073` from Tower `793acf28`. Rendering rehashed the [portable shader package](../distributions/tower-particle-final-fed9d073-shaders.zip) from Tower `c6711ad1` and verified SHA-256 `adc6c1e78ab3acb932ac908fc294c213fa720af754cf2e10c73e8d7cdb2f1904`.
