@@ -47,8 +47,9 @@ verify() (
     rm -r members
 )
 
+# internal.sh runs the editor gate separately, before native packaging.
 shared_inputs=(scaffolding bootstrap cmake CMakeLists.txt third_party .gitmodules
-               playground/scripts internal.sh)
+               playground/scripts internal.sh ':(exclude)playground/scripts/check-language-ci.sh')
 may_deepen=$(git rev-parse --is-shallow-repository)
 has_ancestor() {
     git cat-file -e "$1^{commit}" 2>/dev/null && git merge-base --is-ancestor "$1" "$revision"

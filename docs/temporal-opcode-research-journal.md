@@ -197026,6 +197026,92 @@ last valid producer for each. The raw assignment archive contains the
 fixture commits, original and candidate logs, pin and member hashes,
 transport bytes, command traces and the publication recheck.
 
+### Editor CI launcher and the five Linux-produced handoffs
+
+Distributed compiler assignment `bf93703a-3007-4535-9a25-31257bee4d84`
+on host 2 started at `948ecf03abfdc3b4b87f6eea4c1f166d9f9bf1e3`.
+In `9761e6d8`, the only change matching the five handoffs' input paths
+was the Node 22 guard in `playground/scripts/check-language-ci.sh`.
+The other two files were documentation. The dispatcher still compared
+the entire scripts directory except for its existing per-platform exclusions.
+
+`internal.sh` invokes the launcher for eight decimal CTests and the editor
+grammar tests before calling the package dispatcher. The launcher runs npm
+under `editors/tower`. The Windows package runs the C driver with
+`c-backend-compiler.sh`, builds its graphics cases, then collects files from
+its own output directory. The retained `85ed503a` producer trace contains
+the C wrapper and zero opens of the editor launcher. Main's newer parallel
+C case recipe at `97225c62` still passes the wrapper to each driver.
+The Metal and bound-vertex recipes read their selected compiler archives.
+Window preparation checks out SDK and native compiler tools at `dcd640ac`.
+Display packages the window and geometry from `b63a32f8` and compiles the
+triggering application's inventory. These builds, their sourced scripts and
+Make targets, and the shared shader staging do not read the editor launcher.
+The dispatcher now excludes that one path from its shared Git comparison.
+
+The assigned packet SHA-256 was
+`2ff526988804acb49a01cec28b6bedc8747dbb6c42d42d1fb7071412588fdfdf`.
+Its bundle and six other required members passed their individual digests.
+All five transport markers named `0a357ec7135d06fcb0e378b9aa8b12bfd3a17923`.
+The archives, producer receipts and 384 member manifest entries matched the
+retained parent run. This parent already contains the historical Node guard.
+Fixture child `e78893ecbd3f9f9b560684247a1e7d56fba06977` restores only the
+launcher's blob from `c7d4052b`, replaying the actual edit in reverse. This
+keeps the parent recipes, including their Windows scheduling, and the five
+original producer identities intact.
+
+At the same child commit, each run of the default
+`bash playground/scripts/check-platform-handoffs.sh` started with an empty
+build tree and fresh copies of the five verified transports. Only the
+dispatcher's pathspec differed. A Bash startup hook counted real Windows
+and Apple payload script launches independently of the dispatch log.
+
+| Dispatcher | Prepare / launch / restore | Wall s | User s | System s | Peak process RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original | 5 / 5 / 0 | 168.50 | 141.09 | 48.24 | 790404 |
+| With editor launcher excluded | 0 / 0 / 5 | 0.56 | 0.31 | 0.27 | 5964 |
+
+The baseline produced all five at the child. The candidate restored
+21,340,160 bytes of parent transports with identical outer and inner archive
+bytes and all 385 regular files, including the Windows manifest itself.
+Across the child rebuild and the parent restore, 340 files had identical
+hashes and 45 differed. The differences include revision records, manifests,
+temporary paths in depfiles and Metal symbols, the rebuilt tool's compiler
+digest and COFF header timestamps in two Windows objects. The Metal fixture's
+LLVM, ASan LLVM and disassembly matched after replacing the staging path.
+All three nested macOS application archives and the Windows C expectations
+matched across the child rebuild and parent restore. The packet records the
+hash of every member in each arm.
+
+GNU time covered the five-package command once per arm on the same Intel
+Core Ultra 9 285K host. Both host timing locks were held, affinity was CPUs
+4 and 5, and the job budget was two. Both CPUs sampled 100% idle immediately
+before each run. Debian LLVM 19.1.7, GCC 12.2, CMake 3.25.1 and Ninja 1.11.1
+ran under PRoot. Native tools and the verified SDK download were already
+available. The baseline performed ordinary staging, SDK extraction and
+producer tool builds. Network and OS cache latency were uncontrolled. The
+timings end at verified package handoff and exclude the other Jenkins phases.
+
+The 22-case dispatch matrix passed. Adding, editing or deleting the editor
+launcher launched zero. The C wrapper, dispatcher and shader staging each
+retained five launches, the Windows recipe one and the Apple recipe four.
+Changing each compiler selector or its selected archive launched only its
+consumer. A failing real C wrapper stopped the Windows producer with
+status 1, preserved all five transports and allowed five verified restores
+after repair. Changing Metal's archived member under recomputed outer
+checksums failed at `fixture.o`. Repair restored the parent. Explicit Metal
+selection then built the child. The first corruption setup tried to write
+in place to a read-only copy of the supplied tar. The completed fixture
+renamed a private damaged copy over that cache entry. The retained shallow
+ancestry, sibling, failed producer, concurrent retry and interrupted write
+controls passed. Compiler sanitizers do not instrument this shell pathspec.
+
+Separately, main at `948ecf03` ran its newer parallel Windows producer with
+two jobs and verified all 56 C outputs. Its expectation file and indirect
+case list matched the seed. The complete language gate passed all eight
+decimal CTests and both TextMate fixtures on Node 22.23.5. Native Windows
+and Apple execution and the full Jenkins release are outside this measurement.
+
 ### Cold Linux window, bound-vertex and display handoffs in one invocation
 
 Distributed compiler assignment `9a682101-e037-4c22-8de3-bbfcee12f2e7`

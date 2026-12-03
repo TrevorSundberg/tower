@@ -39,7 +39,9 @@ and display use no distributions from the triggering checkout. The window
 toolchain and display application come from immutable commits selected by
 the Apple recipe and dispatcher. Changes to the other shared paths, including
 compiler sources, bootstrap resources and shared tool staging, invalidate all
-five. If a recipe starts reading another platform's input, update the path
+five. The release runs the separate decimal and TextMate gate before packaging. Its
+`check-language-ci.sh` launcher is excluded from native package inputs.
+If a recipe starts reading an excluded input, update the path
 selection in `check-platform-handoffs.sh` with that recipe.
 A shallow checkout can fetch up to 64 additional generations once per call
 to establish ancestry. When ancestry is still unknown the script packages
