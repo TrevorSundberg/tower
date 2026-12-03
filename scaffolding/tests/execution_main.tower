@@ -88,7 +88,8 @@ export fn main(argc: i32, argv: u8**): i32 {
     var forward = strcmp(suite, "forward-references") == 0;
     var graph_temporal = strcmp(suite, "graph-temporal") == 0;
     var opcodes = strcmp(suite, "temporal-opcodes") == 0;
-    var heap = strcmp(suite, "heap-opcodes") == 0 || strcmp(suite, "heap-checkpoint") == 0 || strcmp(suite, "heap-retirement") == 0;
+    var heap = strcmp(suite, "heap-opcodes") == 0 || strcmp(suite, "heap-checkpoint") == 0
+        || strcmp(suite, "heap-retirement") == 0 || strcmp(suite, "heap-checkpoint-retirement") == 0;
     execution_check(all || heap || opcodes || graph_temporal || forward || declarations || retained || known || bodies || type_smoke || capture_policy || editor || rejection || source_rejection || encoder_rejection || type_construction || type_staging || floating || oracle || negation || narrow || functions || semantics || core || core_static || attributes || aggregates || type_bindings, "known execution suite");
     if all || editor { editor_observation_tests(argv[1]); }
     if editor { return 0; }

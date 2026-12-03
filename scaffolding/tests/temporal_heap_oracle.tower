@@ -270,13 +270,11 @@ fn temporal_heap_oracle(req: DriverRequest*, suite: u8*): i32 {
     execution_check(driver_request_path(&path, "", req.root, "tests/whole_program_heap_move_fixture.tower")
         && driver_read_file(path.data, &source), "load ordinary heap program");
     execution_fixture_input(req, "heap_oracle.tower");
-    var checkpoint = strcmp(suite, "heap-checkpoint") == 0;
+    var checkpoint = strcmp(suite, "heap-checkpoint") == 0 || strcmp(suite, "heap-checkpoint-retirement") == 0;
+    var retirement = strcmp(suite, "heap-retirement") == 0 || strcmp(suite, "heap-checkpoint-retirement") == 0;
     var ok = true;
     for (var width: u32 = 4; width <= 8; width += 4) {
-        if strcmp(suite, "heap-retirement") != 0 { execution_check(heap_revisions(req, source.data, width, checkpoint, false), "fixed-path repair"); }
-        if checkpoint || strcmp(suite, "heap-retirement") == 0 {
-            if !heap_revisions(req, source.data, width, checkpoint, true) { ok = false; }
-        }
+        if !heap_revisions(req, source.data, width, checkpoint, retirement) { ok = false; }
     }
     return ok ? 0 : 1;
 }
