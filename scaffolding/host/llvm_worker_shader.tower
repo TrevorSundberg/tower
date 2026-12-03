@@ -1,0 +1,7 @@
+import tower;
+import .backend.spirv_compute;
+
+export fn llvm_worker_emit_shader(program: SemanticProgram*, selected: FoundationNode*, result: ByteBuffer*,
+    stage: WordShaderStage, offset: usize*, options: WgslEntry*, local: WordWorkgroup*, indexed: IndexedWordStorage*): u8* {
+    return emit_bound_word_shader(program, selected, result, stage, ShaderProfile.WebGPU, offset, options, *local, indexed, null);
+}

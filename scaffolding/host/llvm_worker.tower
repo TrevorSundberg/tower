@@ -21,6 +21,9 @@ import .library.vector;
 import .library.entity_types;
 import .library.entity_api;
 
+extern fn llvm_worker_emit_shader(program: SemanticProgram*, selected: FoundationNode*, result: ByteBuffer*,
+    stage: WordShaderStage, offset: usize*, options: WgslEntry*, local: WordWorkgroup*, indexed: IndexedWordStorage*): u8*;
+
 extern fn interpreter_invocation_dispose(invocation: IMInvocation*): void;
 
 extern fn core_component_type(): void*;
@@ -244,8 +247,8 @@ fn llvm_worker_wgsl(text: u8*, length: usize, environment: void*, entry: u8*, st
             return backend_session_failure(backend, "Shader package requires a defined exported function", offset);
         }
     }
-    error = emit_bound_word_shader(&program, sem_get(declaration), &output, convert(WordShaderStage, stage),
-        ShaderProfile.WebGPU, &offset, &options, size, indexed, null);
+    error = llvm_worker_emit_shader(&program, sem_get(declaration), &output, convert(WordShaderStage, stage),
+        &offset, &options, &size, indexed);
     if error != null { return backend_session_failure(backend, error, offset); }
     if !bytes_push(&output, 0) || !backend_text(&backend.response, "{\"status\":\"ready\",\"wgsl\":")
         || !backend_json_text(&backend.response, output.data)
