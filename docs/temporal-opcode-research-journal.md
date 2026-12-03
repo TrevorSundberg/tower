@@ -202570,3 +202570,94 @@ The live site still served Jenkins 302 at
 A successful matching Jenkins build and site archive for the new rendering
 revision remain unverified. This receipt records source and deployment
 state and reuses the application measurements above.
+
+### Recording an array mip level on a borrowed WebGPU pass
+
+Rendering assignment `7d150b94-c4c1-47d8-bbce-96a7ea91ed69` on host 12
+started at `89a46d34`. The update to `820b6384` touched the Windows
+packager and journal. The 79 member digests in the `fd1e3a70` WebIDL
+packet passed, as did its compiler kit and two source archive pins.
+The original Wasm/JavaScript pair mapped all three eighth-scale chains
+on the physical RTX 4070 Ti. The proposed recorder consumes the emitted
+sampled and storage binding metadata, borrows adjacent single-mip views,
+and records into the caller's open compute pass. The caller retains the
+encoder, submission decision, completion wait and mapped copies.
+
+**Implementation and device results.** `create_module` remains the source
+of the pipeline shader. The browser requests the pipeline asynchronously
+through the existing borrowed WebGPU provider. Every call to Tower's
+`record_level` receives the live pass, pipeline, two view handles,
+manifest binding slots, destination width, height and layer count. It
+constructs two 32-byte provider entries on the Wasm stack, binds the
+pipeline and group, and rounds each spatial group count using quotient and
+remainder. The caller retains the texture and buffers through queue completion
+and mapping. Its borrowed session retains 18 view handles across the three
+cases and releases them on close. The pass callback's layout and group
+handles retire on return. The shader source and native recorder are outside
+this change.
+
+On Linux x64 host 12, Chromium headless shell 159.0.8154.6 selected NVIDIA
+GeForce RTX 4070 Ti, Lovelace device 0x2782, Vulkan, NVIDIA 595.99.02,
+fallback false. The physical receiver checked all 15 dispatches per phase,
+including group 0 bindings 740/21, adjacent mip indices and the selected
+pipeline. The 19×15 texture reduced to 9×7 with 2×1×5 groups. The quarter,
+eighth and restored submissions passed all 18 mapped levels and all guard
+layers per phase. Each phase checked 12,400, 12,400 and 19,520 bytes of
+copy padding. The discarded quarter recording produced the three initial
+chains byte for byte after a separate copy-only submission. Moving the two
+attributes to 13/9 in a private quarter copy also passed all three maps.
+
+| Phase | Submitted 2,543-byte WGSL SHA-256 | Wasm SHA-256 |
+| --- | --- | --- |
+| Quarter and restored | `3e99b525d5193fff6a2483e9e85b72b6b86ba37947432e9aa6dd3a1e174b991d` | `2377eb4f41d4342a788faee933aeea179ebddd3ae0d684227fbe28d931375a4d` |
+| Eighth | `ede921518e82e25fa0c7c4633ef18f501d18d7c8b33bad4bd3da341c3f5d7e87` | `1d8a847b22b5452b04b96e80cf2e3e1e1fe7dfb3b0d5dc454b7e30a2ec81682b` |
+
+Both spans began at 4,194,304 in guest memory. The mapped quarter CPU
+oracle digests and eighth CPU inputs/outputs came from the verified
+`e08dab3eb997e418dedf8b5c15c7536b48521c45db71b38af1a081a82460ca60`
+packet. `bash "$M/check_canonical_browser.sh" NEW_DIRECTORY` rebuilds and
+checks the complete sequence. Collision at binding 740 exited nonzero with
+`sampled and storage array bindings collide` and preserved the eighth
+Wasm and depfile. Restoring the supplier reproduced both quarter files.
+The ordinary editable Tower kernel also passed `check_browser.sh` with
+the same quarter/eighth chains. See the [fixture commands](../scaffolding/examples/shader_compute/array_mip/README.md#resident-webgpu-application).
+
+**Cost.** Ryzen 5 5600X, one idle RTX 4070 Ti, one browser at a time,
+locked executor, warm files and a fresh browser per process. The original
+JavaScript arm used the packet's eighth Wasm and the receiver from
+`89a46d34`. Both arms uploaded, recorded, submitted, mapped, checked
+and saved the same three cases twice on the same live device/pipeline.
+Each affinity warmed once, then alternated three measured samples per arm.
+Times below are medians, RSS is the highest child peak in KiB. Recording
+includes pass begin/end and registering the candidate's views. Completion
+runs from encoder finish through the queue callback, including copies.
+The sums cover three cases per invocation. Browser timer resolution was
+roughly 0.1 ms. A displayed zero falls below that resolution.
+
+| CPU affinity | Recorder | Wall / CPU s | RSS KiB | First / second recording ms | First / second completion ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 0 | JavaScript | 2.160 / 1.207 | 236756 | 0.1 / 0.0 | 16.3 / 20.1 |
+| 0 | Tower | 2.182 / 1.233 | 236368 | 0.8 / 0.3 | 16.0 / 14.3 |
+| 0–5 | JavaScript | 1.616 / 1.430 | 241960 | 0.2 / 0.1 | 15.3 / 12.5 |
+| 0–5 | Tower | 1.602 / 1.397 | 244648 | 0.9 / 0.2 | 15.4 / 12.2 |
+
+The first candidate used synchronous pipeline construction. At affinity
+0–5 its first replay spent 22.9 ms through queue completion against 16.3 ms
+in the asynchronous baseline. Restoring asynchronous preparation removed
+that difference within sample variation. Tower's first pass adds WebIDL
+imports and decodes two group entries per level. Driver allocation
+counters and isolated GPU timestamp queries were unavailable.
+
+**Instrumentation and failures.** LLVM 19.1.7 accepted the local bounds
+pass. The optimized Wasm recorder uses constant offsets within its
+64-byte entry array and contains no dynamic bounds trap. Its linked
+application ran through the ordinary physical receiver and passed all
+three quarter maps. The first instrumentation link used an unoptimized
+runtime and import resolution stopped at `tower.trap` before recording.
+Using the optimized runtime reproduced the supported import set for this
+check. Clang refused ASan and TSan for `wasm32-unknown-unknown` before
+launch. Source-level UBSan and instrumented Chromium/driver coverage remain
+open. During receiver development a stale block produced a JavaScript
+syntax error before device execution. The corrected receiver passed syntax,
+trace and device checks. Host timing used the packet's measurement command
+after the absolute GNU time path proved absent.

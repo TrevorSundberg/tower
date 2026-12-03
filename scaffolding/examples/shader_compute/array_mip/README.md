@@ -100,7 +100,8 @@ for name in oracle edit_test; do
         --foundation "$S/foundation.tower" --cc "${TOWER_LLVM_ROOT:-/usr/lib/llvm-19}/bin/clang" \
         --sysroot "${TOWER_SYSROOT:-/}" --depfile "$out/site/$name.d" -o "$out/site/$name"
 done
-cp "$f/webgpu.mjs" "$out/site/"
+make -C "$out/site" -f "$f/Makefile" TARGET=wasm32-unknown-unknown mip.wasm
+cp "$f/webgpu.mjs" playground/src/{graphics-imports,host-bytes}.mjs "$out/site/"
 touch "$out/site/index.html"
 (cd "$out/site" && VK_LAYER_PATH="$SDK/share/vulkan/explicit_layer.d" bash "$f/native.sh")
 python3 -m http.server 19762 --directory "$out/site" --bind 127.0.0.1 > "$out/http.log" 2>&1 &
@@ -148,6 +149,14 @@ The compiler reads the workgroup from the checked selector and embeds the
 WGSL in the Wasm data. At execution, `create_module(device)` borrows the
 accessor's byte range and calls the selected provider on the caller's device.
 The browser checks the range against guest memory before decoding it.
+The caller uses the provider's asynchronous pipeline request for this module.
+It matches the module digest to `reduce.wgsl.manifest` and passes the emitted
+sampled and storage binding numbers to `record_level`. This recorder expects
+two distinct bindings in one group. For each caller-opened compute pass,
+Tower binds the previous and next single-mip array views and dispatches
+ceil(width/8) × ceil(height/8) × layers for the destination extent. The caller
+ends the pass, finishes and submits the encoder, awaits completion and maps
+each level before destroying the texture and readback buffers.
 
 Use the development compiler built above and its installed resources. To
 replay an older installed SDK, pair its executable and resources with the
@@ -207,11 +216,14 @@ m=$PWD/scaffolding/examples/shader_compute/array_mip
 bash "$m/check_canonical_browser.sh" "$PWD/build/mip_canonical_webidl"
 ```
 
-The check compares the actual guest import and `createShaderModule` text
-with independent emission for the quarter, eighth and restored imports.
-It also checks the binding manifest, supplier depfile, clean Make result
-and last accepted files after a binding collision. To replay the three
-eighth pixel checks, extract the evidence archive and pass its root as a
-second argument with a fresh results directory. The archive includes the
-guarded CPU fixtures, mapped bytes, device receipts and trace.
-[Canonical WebIDL evidence](../../../../docs/evidence/canonical_mip_webidl_6e15b176.tar.gz)
+The script verifies the 79-member WebIDL packet from `fd1e3a70` and its
+two canonical shader references. It rebuilds the quarter CPU chains with
+`oracle.tower`, verifies their pinned digests, and reads the eighth uploads
+and expectations from the packet. For the quarter, one-eighth edit and
+quarter restoration, the receiver compares the submitted shader with the
+Wasm span and direct emission, checks each actual pipeline, binding, mip
+view and dispatch, and saves all three fully mapped chains. The discard run
+ends the recorded passes and submits copies on a fresh encoder. All mapped
+bytes must match the initial uploads. A colliding binding must still fail
+and preserve the last accepted Wasm and depfile. The restored Wasm and
+depfile must reproduce the quarter build. [Canonical fixture packet](../../../../docs/evidence/canonical_mip_webidl_6e15b176.tar.gz)

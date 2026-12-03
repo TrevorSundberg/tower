@@ -23,14 +23,29 @@ PINS
 )
 sed 's/bitcast<f32>(1048576000u)/bitcast<f32>(1040187392u)/' "$out/quarter.reference.wgsl" > "$out/eighth.reference.wgsl"
 if cmp -s "$out/"{quarter,eighth}.reference.wgsl; then echo 'Missing quarter literal in reference' >&2; exit 1; fi
-eighth_cases=-
-if [[ -n ${2:-} ]]; then
-    raw=$(realpath -e "$2")
-    tar -xOf "$companion" ./raw-members.sha256 | sed -nE '/  \.\/gpu\/eighth\/[012]\/(expected|initial)\.bin$/p' > "$out/fixtures.sha256"
-    [[ $(wc -l < "$out/fixtures.sha256") -eq 6 ]] || { echo 'Incomplete CPU fixture inventory' >&2; exit 1; }
-    (cd "$raw" && sha256sum --strict -c "$out/fixtures.sha256")
-    eighth_cases=$raw/gpu/eighth
-fi
+packet=$evidence/canonical_mip_webidl_6e15b176.tar.gz
+printf '%s  %s\n' e08dab3eb997e418dedf8b5c15c7536b48521c45db71b38af1a081a82460ca60 "$packet" | sha256sum --strict -c -
+mkdir "$out/proof"
+tar -xzf "$packet" -C "$out/proof"
+(cd "$out/proof" && sha256sum --strict --quiet -c SHA256SUMS)
+raw=$(realpath -e "${2:-$out/proof}")
+eighth_cases=$raw/gpu/eighth
+sed -nE '/  \.\/gpu\/eighth\/[012]\/(expected|initial)\.bin$/p' "$out/proof/SHA256SUMS" > "$out/fixtures.sha256"
+[[ $(wc -l < "$out/fixtures.sha256") -eq 6 ]] || { echo 'Incomplete CPU fixture inventory' >&2; exit 1; }
+(cd "$raw" && sha256sum --strict -c "$out/fixtures.sha256")
+
+# The packet carries hashes for the quarter chains and raw eighth fixtures.
+# Regenerate quarter bytes with the independent CPU oracle and verify both.
+quarter_cases=$out/quarter_cases
+mkdir -p "$quarter_cases"/{0,1,2}
+"$compiler" "$here/oracle.tower" --target x86_64-pc-linux-gnu --jobs 1 --foundation "$resources/foundation.tower" \
+    --cc "${TOWER_LLVM_ROOT:-/usr/lib/llvm-19}/bin/clang" --sysroot "${TOWER_SYSROOT:-/}" -o "$out/oracle"
+for id in 0 1 2; do
+    (cd "$quarter_cases/$id" && MIP_CASE=$id "$out/oracle")
+    cmp "$quarter_cases/$id/initial.bin" "$eighth_cases/$id/initial.bin"
+done
+sed -E 's@retained/([012])\.bin@\1/expected.bin@;s@retained/@@' "$out/proof/inputs/d570a57e-raw.sha256" > "$out/quarter.sha256"
+(cd "$quarter_cases" && sha256sum --strict -c "$out/quarter.sha256")
 
 app=(make -C "$out/build" -f "$here/Makefile" "example=$out/src/" "sources=$resources"
     "TOWERC=$compiler" JOBS=1 TARGET=wasm32-unknown-unknown)
@@ -47,12 +62,13 @@ check() {
     done
     "${app[@]}" -q mip.wasm
     "${app[@]}" mip.wasm
-    node "$here/check_browser.mjs" "$out/build/mip.wasm" "$cases" "$wgsl" "$out/$phase"
+    node "$here/check_browser.mjs" "$out/build/mip.wasm" "$cases" "$wgsl" "$out/$phase" --trace
     cp "$out/build/"mip.wasm{,.d} "$out/$phase/"
 }
 
 cp "$out/original.tower" "$supplier"
-check quarter "$out/quarter.reference.wgsl" -
+check quarter "$out/quarter.reference.wgsl" "$quarter_cases"
+node "$here/check_browser.mjs" "$out/build/mip.wasm" "$quarter_cases" "$out/quarter.wgsl" "$out/discard" --discard
 sed -i 's/bits(f32, 1048576000)/bits(f32, 1040187392)/' "$supplier"
 tar -xOf "$companion" ./gpu/eighth/reduce.tower | cmp - "$supplier"
 check eighth "$out/eighth.reference.wgsl" "$eighth_cases"
@@ -63,6 +79,6 @@ cmp "$out/eighth/mip.wasm" "$out/build/mip.wasm"
 cmp "$out/eighth/mip.wasm.d" "$out/build/mip.wasm.d"
 
 cp "$out/original.tower" "$supplier"
-check restored "$out/quarter.reference.wgsl" -
+check restored "$out/quarter.reference.wgsl" "$quarter_cases"
 cmp "$out/quarter/mip.wasm" "$out/restored/mip.wasm"
 cmp "$out/quarter/mip.wasm.d" "$out/restored/mip.wasm.d"
