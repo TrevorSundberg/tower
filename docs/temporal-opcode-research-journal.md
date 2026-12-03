@@ -201407,6 +201407,83 @@ requires a registered current frame. The borrowed adapters used by
 The discard control will complete an independent upload before recording and
 resetting the dispatch, then reuse the resources for a checked submission.
 
+The checked publisher rebased onto `7368a056` and read back
+`361ccdef5c4d7a8343c8d8be64dda00ec0879056` on main. The new ordinary Tower
+module accepts a borrowed compute pass, a pipeline and its layout, a pointer
+to the two prepared set handles, and the frame. It records four commands.
+The executable keeps the original descriptor writes, resource owners, memory
+barriers, primary command buffer and fenced completion. A caller can request
+the intermediate device snapshot by passing a third path to the executable.
+
+The [native qualification packet](evidence/indexed_frame_vulkan_recorder_361ccdef.tar.gz)
+has SHA-256 `7e370fa6d6fe506bfde0f74031e460d126b01128eea988f87bcc1c533b584f0f`.
+From the source root, run `bash playground/scripts/build_linux_x64.sh NEW_COMPILER`,
+then `TC=NEW_COMPILER/towerc bash EXTRACTED/check-native.sh NEW_OUTPUT` with
+absolute paths and the example's Vulkan SDK environment. Both selected 2,112-byte
+SPIR-V modules matched the stock and binding-6 modules in the prior packet
+(`2c15e1c1` and `cfa3578a`). After the rebase the clean bootstrap produced
+development compiler SHA-256 `c679335f923b9d3d63472f2121df02e9dbf632a971f90c37cbd89b5ef3632755`.
+Both installed Wasm applications built with it also matched the original
+device-tested artifacts byte for byte. WebGPU evidence is the earlier
+RTX 4060 Ti run.
+
+Vulkan selected device 0, NVIDIA GeForce RTX 4070 Ti, `10de:2782`, driver
+595.99.02, queue family/index 0/0. In the published stock trace the loader
+saw primary `0x644fea95e0a0` for the caller's three updates, transfer barrier,
+pipeline `0xc000000000c`, layout `0xa000000000a`, sets `0x60000000006` and
+`0x90000000009`, push, dispatch (1,1,3), host barrier, end and queue submission.
+The debugger compared the bound pipeline and sets to the prepared handles.
+The 128 pushed bytes at offset zero matched the packet prefix. The application
+waited on the submitted fence, mapped coherent memory and reported zero
+validation warnings/errors. On both bindings the command descriptor was at
+32 + 3,624 bytes and the 96-byte asset descriptor was at 3,680.
+
+Each discard trace shows an upload-only submit and fence before the first
+dispatch recording. Reset discarded that recording. The intermediate mapping
+matched all 3,884 input bytes, SHA-256
+`9359c3cc31b625f97a181395a51e978895e7a52b9dd99cf2d21b9314c320b9be`.
+The next recording reused the same primary, pipeline, layout, sets and storage
+without a second upload. Both normal and recovered packets matched all oracle
+bytes including guards, SHA-256 `f9318930e2c67cfbe56a181f338e3d2a2d94c43beb065cf15632ae3905f4e84c`.
+Deliberately submitting the first dispatch in the control changed its snapshot
+at byte 161 and reproduced the complete oracle.
+
+On the Ryzen 5 5600X (6C/12T, 11.52-CPU quota), one executor held both timing
+locks with CPUs 0–5, over 99% host idle and 0% GPU utilization at entry.
+After a checked GPU run and one process warm-up per arm, five alternating
+samples timed the four Vulkan calls with validation enabled. Each process
+reset the same live primary before each of 4,096 recordings, then submitted
+the normal workload and checked the result. Both arms used the original
+development compiler `44d39622`, LLVM 19.1.7, optimized Linux x64 and one
+compiler job. The recorder introduces no Tower heap allocation or retained
+handle. Driver allocation counts and GPU execution times were unmeasured.
+The host records on a single externally synchronized primary.
+
+| Median across processes | Inline | Borrowed recorder |
+| --- | ---: | ---: |
+| First recording, µs | 180.518 | 184.928 |
+| Second recording, µs | 6.230 | 6.179 |
+| Mean recording across 4,096 calls, µs | 2.882 | 2.914 |
+| Process wall / CPU, ms | 202.220 / 200.974 | 198.531 / 197.613 |
+| Peak process RSS, KiB | 120,500 | 120,520 |
+
+The serial host probe checked call order, handles, all 32 pushed words and
+group counts under LLVM bounds checking, ASan/LSan and a completed TSan run.
+The bounds pass added no trap to the recorder. ASan checks accesses in the
+probe's callees. The TSan binary first refused its process memory layout,
+then ran successfully on a separate launch. These binaries link libc and
+their instrumentation without a GPU driver or worker pool. Source-level
+UBSan coverage is unavailable. The earlier device TSan driver-thread failure
+and 4,056-byte validation-layer LSan report remain open. An initial device
+capture using the API dump layer exited 1 on two loader warnings. The
+published captures used GDB and completed the application's validation checks.
+
+At source receipt time the Jenkins job API returned HTTP 401. GitHub returned
+zero statuses and zero check runs for `361ccdef`. The hosted receipt still
+named `7b373bf58c630e687f7cd2f7a44fe30bdcf41c50` and site archive
+`5818920fc9a0e0274c16932fee1b899e595c5d14ff6f01b6f7fd86ecce78f538`.
+Matching Jenkins and site publication remain unverified.
+
 ### DXC archive acquisition in a fresh two-job Windows tooling package
 
 The distributed compiler manager assigned host 2 experiment
