@@ -1,5 +1,6 @@
 import tower;
 import frame_loop;
+import library.frame_clock;
 import .vulkan.readback_abi;
 import .vulkan.readback_device;
 import .vulkan.readback_clear;
@@ -15,6 +16,7 @@ extern fn puts(text: u8*): i32;
 extern fn exit(status: i32): void;
 
 struct Sample {
+    target_hz: i32;
     frames: i64; prior: i64; last: i64; late: i64; missed: i64; max_late: i64;
     idle_start: i64; idle_elapsed: i64; input_tick: i64; input_to_frame: i64; input_to_render: i64; idle_cpu: u64;
     gpu: ReadbackDevice*;
@@ -116,6 +118,12 @@ fn resume_after_idle(window: FrameWindow*, kind: u32, id: usize, time: u32): voi
 fn measure_frame(owner: FrameLoop*, tick: FrameTick*): void {
     var sample = bits(Sample*, owner.context);
     require_frame(tick.elapsed >= tick.deadline && tick.elapsed >= sample.prior, "monotonic deadline");
+    if sample.target_hz > 0 {
+        var hz = convert(i64, sample.target_hz);
+        var index = tick.elapsed * hz / tick.frequency;
+        var due_tick = (index * tick.frequency + hz - 1) / hz;
+        require_frame(tick.deadline == due_tick, "callback stays on the requested phase");
+    }
     sample.frames++;
     sample.last = tick.elapsed;
     sample.prior = tick.elapsed;
@@ -161,7 +169,7 @@ fn sample_shutdown(owner: FrameLoop*): void {
 fn run_sample(gpu: ReadbackDevice*, hz: i32): void {
     var name: u16[6];
     name[0] = 84; name[1] = 111; name[2] = 119; name[3] = 101; name[4] = 114; name[5] = 0;
-    var sample: Sample = { gpu: gpu, ..default };
+    var sample: Sample = { gpu: gpu, target_hz: hz, ..default };
     var owner: FrameLoop = { frame: measure_frame, input: measure_input, shutdown: sample_shutdown, context: bits(void*, &sample), ..default };
     require_frame(frame_request(&owner), "initial request");
     require_frame(frame_run(&owner, &name[0], 320, 240, hz), "native pump");
@@ -170,8 +178,10 @@ fn run_sample(gpu: ReadbackDevice*, hz: i32): void {
     require_frame(sample.idle_elapsed >= owner.frequency / 5 && sample.missed > 0, "idle and missed periods");
     var period_error: i64 = 0;
     if hz > 0 {
-        period_error = owner.period * convert(i64, hz) - owner.frequency;
-        require_frame(period_error >= 0 && period_error < convert(i64, hz), "absolute cap phase error");
+        var at_second: u64;
+        require_frame(frame_deadline(owner.cadence, convert(u64, hz), &at_second), "one-second deadline");
+        period_error = convert(i64, at_second) - owner.frequency;
+        require_frame(period_error == 0, "one-second phase error");
     }
     printf("hz=%d frequency=%lld period=%lld high_res=%d frames=%lld wall_ticks=%lld idle_ticks=%lld late_sum=%lld late_max=%lld missed_active=%lld input_to_frame_ticks=%lld display_phase=%d idle_cpu_100ns=%llu input_to_completed_render_ticks=%lld period_error_ticks_per_second=%lld composition_hresult=%d\n",
         hz, owner.frequency, owner.period, convert(i32, owner.high_resolution), sample.frames,

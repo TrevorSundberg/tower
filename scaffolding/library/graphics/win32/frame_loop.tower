@@ -1,5 +1,6 @@
 // Win64, one owner thread per window. Callback arguments borrow the live frame loop.
 import tower;
+import library.frame_clock;
 
 struct FrameWindow {}
 struct FrameWaitHandle {}
@@ -67,7 +68,7 @@ struct FrameTick {
 struct FrameLoop {
     window: FrameWindow*;
     timer: FrameWaitHandle*;
-    frequency: i64; start: i64; period: i64; next: i64;
+    frequency: i64; start: i64; period: i64; next: i64; cadence: FrameCadence;
     pending: bool; closed: bool; running: bool; high_resolution: bool; display_phase: bool; composition_status: i32;
     context: void*;
     frame: function(void, FrameLoop*, FrameTick*);
@@ -257,6 +258,7 @@ fn frame_run(owner: FrameLoop*, name: u16*, width: i32, height: i32, target_hz: 
             var period = (convert(i64, timing.period_high) << 32) | convert(i64, timing.period_low);
             var blank = (convert(i64, timing.blank_high) << 32) | convert(i64, timing.blank_low);
             if period > 0 && blank > 0 {
+                owner.cadence = {ticks: convert(u64, period), frames: 1};
                 owner.period = period;
                 owner.next = blank - owner.start;
                 if owner.next <= 0 { owner.next = period + owner.next % period; }
@@ -272,9 +274,13 @@ fn frame_run(owner: FrameLoop*, name: u16*, width: i32, height: i32, target_hz: 
         }
     }
     if !owner.display_phase {
-        // Round up so the phase rate never exceeds the requested cap.
-        owner.period = (owner.frequency + convert(i64, hz) - 1) / convert(i64, hz);
+        if !frame_cadence(convert(u64, owner.frequency), convert(u32, hz), 1, &owner.cadence) { return false; }
+        var first: u64;
+        if !frame_deadline(owner.cadence, 1, &first) { return false; }
+        owner.period = convert(i64, first);
     }
+    var anchor = owner.next;
+    var next_index: u64 = 0;
     SetWindowLongPtrW(owner.window, FrameUserData, bits(i64, owner));
     while !owner.closed {
         var msg: FrameMessage;
@@ -289,10 +295,16 @@ fn frame_run(owner: FrameLoop*, name: u16*, width: i32, height: i32, target_hz: 
         if owner.closed { break; }
         var elapsed = frame_now() - owner.start;
         if owner.pending && elapsed >= owner.next {
-            var missed = (elapsed - owner.next) / owner.period;
-            var deadline = owner.next + missed * owner.period;
-            var tick: FrameTick = { elapsed: elapsed, frequency: owner.frequency, deadline: deadline, late: elapsed - deadline, missed: missed };
-            owner.next = deadline + owner.period;
+            var index: u64; var offset: u64; var following: u64;
+            if !frame_due(owner.cadence, convert(u64, elapsed - anchor), &index)
+                || !frame_deadline(owner.cadence, index, &offset)
+                || !frame_deadline(owner.cadence, index + 1, &following) { return false; }
+            if following > (LastClockTick >> 1) - convert(u64, anchor) { return false; }
+            var deadline = anchor + convert(i64, offset);
+            var tick: FrameTick = {elapsed: elapsed, frequency: owner.frequency, deadline: deadline,
+                late: elapsed - deadline, missed: convert(i64, index - next_index)};
+            next_index = index + 1;
+            owner.next = anchor + convert(i64, following);
             owner.pending = false;
             owner.frame(owner, &tick);
         } else {

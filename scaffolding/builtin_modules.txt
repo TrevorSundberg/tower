@@ -21,6 +21,7 @@ library/fixed_vectors.tower
 library/float_bits.tower
 library/float_text.tower
 library/float_vectors.tower
+library/frame_clock.tower
 library/graph_components.tower
 library/graph_components_interface.tower
 library/graph_components_types.tower

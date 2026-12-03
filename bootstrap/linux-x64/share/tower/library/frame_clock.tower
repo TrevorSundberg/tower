@@ -1,0 +1,65 @@
+import tower;
+
+// One complete cycle contains exactly these clock ticks and frames.
+struct FrameCadence { ticks: u64; frames: u32; }
+var LastClockTick: u64 = 18446744073709551615;
+
+fn clock_gcd(a: u64, b: u64): u64 {
+    while b != 0 { var r = a % b; a = b; b = r; }
+    return a;
+}
+
+// frequency is ticks per second. rate_num / rate_den is frames per second.
+fn frame_cadence(frequency: u64, rate_num: u32, rate_den: u32, result: FrameCadence*): bool {
+    if frequency == 0 || rate_num == 0 || rate_den == 0 { return false; }
+    var num = convert(u64, rate_num);
+    var den = convert(u64, rate_den);
+    var common = clock_gcd(num, den);
+    num /= common; den /= common;
+    common = clock_gcd(frequency, num);
+    frequency /= common; num /= common;
+    if frequency > LastClockTick / den { return false; }
+    var ticks = frequency * den;
+    if ticks < num { return false; }
+    result[0] = {ticks: ticks, frames: convert(u32, num)};
+    return true;
+}
+
+// Round each deadline upward from the origin. The partial-frame index is
+// smaller than frames, so its product with the remainder fits in 64 bits.
+fn cycle_offset(c: FrameCadence, i: u64): u64 {
+    var frames = convert(u64, c.frames);
+    var remainder = (c.ticks % frames) * i;
+    return (c.ticks / frames) * i + remainder / frames + convert(u64, remainder % frames != 0);
+}
+
+fn frame_deadline(c: FrameCadence, index: u64, ticks: u64*): bool {
+    var frames = convert(u64, c.frames);
+    if frames == 0 || c.ticks < frames { return false; }
+    var cycles = index / frames;
+    var partial = cycle_offset(c, index % frames);
+    if cycles > (LastClockTick - partial) / c.ticks { return false; }
+    ticks[0] = cycles * c.ticks + partial;
+    return true;
+}
+
+// Return the last frame due. Whole cycles skip long pauses in constant time.
+fn frame_due(c: FrameCadence, elapsed: u64, index: u64*): bool {
+    var frames = convert(u64, c.frames);
+    if frames == 0 || c.ticks < frames { return false; }
+    var whole = (elapsed / c.ticks) * frames;
+    var part = elapsed % c.ticks;
+    if part <= LastClockTick / frames {
+        index[0] = whole + part * frames / c.ticks;
+        return true;
+    }
+    // On unusually wide clocks, invert the partial cycle without overflowing.
+    var low: u64 = 0;
+    var high = frames - 1;
+    while low < high {
+        var middle = (low + high + 1) / 2;
+        if cycle_offset(c, middle) <= part { low = middle; } else { high = middle - 1; }
+    }
+    index[0] = whole + low;
+    return true;
+}

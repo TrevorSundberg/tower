@@ -15,8 +15,10 @@ to close finishes before teardown. The optional shutdown callback releases calle
 after drain and before the pump destroys the window.
 
 QPC supplies monotonic elapsed ticks and frequency. A positive target rate
-selects a fixed phase from the run origin. The period rounds up to the next
-tick. A late callback selects the latest elapsed deadline and reports skipped
+selects a fixed phase from the run origin. Each deadline rounds upward to a
+clock tick independently, so fractional ticks carry across frames. For a
+10 MHz clock at 60 Hz, every third deadline occupies exactly 500,000 ticks.
+The owner exposes the longest single interval as `period`. A late callback selects the latest elapsed deadline and reports skipped
 periods, including time spent without a request. The next deadline stays on
 the original phase and includes callback work time. With target zero, the
 pump first requests the DWM refresh period and QPC vblank anchor. When DWM

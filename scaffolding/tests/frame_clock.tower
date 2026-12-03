@@ -1,0 +1,48 @@
+import tower;
+import library.frame_clock;
+import library.testing;
+
+test() {
+    var rate: FrameCadence;
+    assert(frame_cadence(10000000, 60, 1, &rate));
+    var tick: u64 = 0;
+    assert(frame_deadline(rate, 1, &tick) && tick == 166667);
+    assert(frame_deadline(rate, 2, &tick) && tick == 333334);
+    assert(frame_deadline(rate, 3, &tick) && tick == 500000);
+    var index: u64 = 0;
+    assert(frame_due(rate, tick - 1, &index) && index == 2);
+    assert(frame_due(rate, tick, &index) && index == 3);
+    assert(frame_deadline(rate, 5184000, &tick) && tick == 864000000000);
+    assert(frame_due(rate, tick + 1, &index) && index == 5184000);
+}
+
+test() {
+    var rate: FrameCadence;
+    assert(frame_cadence(1000000000, 60000, 1001, &rate));
+    var tick: u64;
+    var before: u64; var at: u64;
+    for (var i: u64 = 1; i <= 300; i++) {
+        assert(frame_deadline(rate, i, &tick));
+        assert(frame_due(rate, tick - 1, &before) && before + 1 == i);
+        assert(frame_due(rate, tick, &at) && at == i);
+    }
+    assert(frame_deadline(rate, 60000, &tick) && tick == 1001000000000);
+}
+
+test() {
+    var rate: FrameCadence = {ticks: 4, frames: 1};
+    assert(!frame_cadence(0, 60, 1, &rate));
+    assert(!frame_cadence(100, 0, 1, &rate));
+    assert(!frame_cadence(100, 1, 0, &rate));
+    assert(!frame_cadence(100, 101, 1, &rate));
+    assert(!frame_cadence(LastClockTick, 1, 2, &rate));
+    assert(rate.ticks == 4 && rate.frames == 1);
+    var tick: u64 = 123;
+    assert(!frame_deadline(rate, LastClockTick, &tick) && tick == 123);
+    assert(frame_cadence(LastClockTick, 2, 1, &rate));
+    assert(frame_deadline(rate, 1, &tick) && tick == LastClockTick / 2 + 1);
+    var i: u64 = 123;
+    assert(frame_due(rate, tick, &i) && i == 1);
+    assert(frame_due(rate, LastClockTick - 1, &i) && i == 1);
+    assert(frame_due(rate, LastClockTick, &i) && i == 2);
+}
