@@ -107710,6 +107710,50 @@ a general speedup. All comparisons used fresh processes and warm files.
 The frozen release kit and the compiler built from the integration checkout
 have separate hash receipts. This probe ran only the affected build targets.
 
+### Host 4 critical path of the four body-continuation compiles
+
+Tower distributed compiler manager assignment `e6f07d90-2579-4528-bf44-e57167e10773`, continuing host 9 assignment `28d51cfd-5a0c-426f-a7e2-324fc558fd3f`. Capacity eight took longer in both orders with passive observers disabled. Most of the excess elapsed time fell inside the coordinator's work-claim and completion waits. The four compiles did the same body work at every capacity. A trial in the WASI semaphore owner failed to deliver a repeatable improvement on the target fixture.
+
+**Tested identities.** The 18,736,467-byte input archive matched SHA-256 `f4f8f4ae2d325507d4857065cbcb05047c65d12607346e2d56c19b3f4a542020` and all ten required members verified. The fixture freeze was `c2e13f55dc579e2f03d8f7cca376f9888865ddff`, tree `819fd50bdfdc8a8b67807a353820856dd270195e`. Its portable checker, threaded compiler and threaded work-test reactor start with SHA-256 `e17d9bc3`, `9fd94259` and `eb3679e9`. The final-claim comparison used that freeze plus the retained two-line final-claim change. With its checked-in Linux bootstrap `022e5350` and WASI SDK 34, the host 4 rebuild reproduced both comparison reactors byte for byte, `866fd1cc9bf9b3a6ade7aa353fca2c78a79485436faa2d082a628161c9c22b9a` and `bdc7840f92048c608b45a9bf390a191b3192983bd25f06e1d922235298c96256`. Main integrated the change at `16ea7f6bcd19e8afb2ecaa799432f52b2386756b`. Its separate retained build receipt gives `995ce77a`, `46705581` and `af5f1ed5`. The assigned checkout fast-forwarded from that integration to `6065743a95b55ad0090796d48883ccde6c5d8906`. All timings below used the frozen inputs.
+
+**Retained evidence.** Host 9's f1/f2/r1/r2 ranks give four-call excesses of 121.1/127.3/131.7/149.6 ms on control. The same rows for stress/workers give +217.3/+210.5/−72.9/−82.5 ms. The final-claim request trace gives 207.2/309.0 ms at one/eight, a 101.9 ms difference. In the separate final-claim kernel probe, wall was 211.9/326.5 ms. The union of all callback spans occupied 101.5/129.8 ms, leaving 110.4/196.7 ms outside a callback. At eight, summing lane spans instead gives 360.0 ms. For the corresponding control probe, wall was 210.7/329.9 ms and kernel union was 101.4/125.4 ms. Each union uses the request's own timestamps.
+
+**Host 4 comparison.** One Node 24.22.3 process at a time ran the frozen `declaration, body checking` registration on Linux x86-64, i7-11700KF, 8 cores/16 logical CPUs, affinity 0–15, cgroup quota 768000/100000 and memory ceiling 80,060,874,752 bytes. Both host timing locks were held. Warm filesystem, fresh Node processes and compiler instances per capacity, ordinary Wasm tiering. Each sample records a pre-run idle interval, wall, user/system CPU and peak process RSS. The forward and reverse original matrices each issued 408 compiles in capacity order 1/2/4/8 or 8/4/2/1. A pair of host timestamps surrounded each compile, with all internal observers off.
+
+| Final-claim request | Forward 1 / 8, ms | Reverse 1 / 8, ms |
+| --- | ---: | ---: |
+| 4-byte Graph | 63.1 / 89.8 | 60.3 / 92.0 |
+| 4-byte Fast | 62.3 / 90.5 | 59.5 / 87.9 |
+| 8-byte Graph | 63.4 / 89.4 | 59.4 / 91.9 |
+| 8-byte Fast | 63.0 / 88.8 | 59.8 / 93.8 |
+| Four independent calls | 251.9 / 358.5 | 239.0 / 365.6 |
+
+The two control-image excesses were 112.3/126.6 ms. Six boundary-only final-claim samples gave +104.7 to +128.2 ms. A second comparison removed even the request timestamps. One capacity per process ran six complete four-call groups. In 1/8/8/1 order the process wall times were 2.806/3.573/3.602/2.769 s, CPU 3.410/9.337/9.403/3.385 s and peak RSS 182316/316052/324992/181740 KiB. These process measurements include pool startup, execution, full Foundation comparison and teardown. Fast selection takes place after each new compile.
+
+**Elapsed attribution.** In separate runs a diagnostic reactor marked work-pool open/close, batch entry/exit, caller claim and completion waits, grammar phases, actual kernel entry/exit and lexical continuation events. Independent per-lane logs use one process clock. A Tower sweep partitions each compile from entry to return, counts kernel union once, checks balanced intervals and checks that the exclusive durations add to the exact request time. A waiter may overlap a child callback. The table assigns that interval to the coordinator's wait. The diagnostic process used the same grants and passed the same Foundation checks.
+
+| Elapsed time for four compiles, ms | Forward 1 / 8 | Reverse 1 / 8 |
+| --- | ---: | ---: |
+| Open guest work pool | 0.01 / 0.26 | 0.01 / 0.29 |
+| Drain, join pthreads, release guest pool | 0.00 / 0.97 | 0.00 / 0.35 |
+| Caller inside checking or another kernel | 119.61 / 93.38 | 121.86 / 100.87 |
+| Caller inside batch-claim semaphore wait | 0 / 68.29 | 0 / 63.65 |
+| Caller inside completion semaphore wait | 0 / 47.13 | 0 / 45.37 |
+| Other caller time inside dispatch | 2.64 / 5.20 | 1.92 / 5.90 |
+| Marked coordinator phases outside the intervals above | 123.27 / 142.31 | 123.97 / 144.67 |
+| Unattributed outside all those marks | 5.11 / 6.18 | 4.91 / 6.61 |
+| **Total** | **250.65 / 363.71** | **252.67 / 367.71** |
+
+Of the 115.42/109.02 ms of eight-capacity waits, 49.47/47.66 ms coincided with child kernels and 65.94/61.37 ms had no kernel executing. Wait spans include semaphore operations, required host failure/refresh checks, waking and any preemption. The underlying split among those costs remains unresolved. Node's outer worker initialization precedes the compile. Each measured body compile opened one guest pool, received its full grant of one or eight and at eight started and joined eight pthreads. Seven child slots executed callbacks alongside the caller. Kernel union was 144.12/149.88 ms at eight, versus 441.79/477.72 ms summed over lanes. The raw partitions cover each pointer width and mode separately, including capacities two and four.
+
+**Work ownership and counts.** The semantic body pipeline admits subject entities into the compilation's window. Each SemanticBodyWork retains its ordinal, cursor and saved lexical scope. The coordinator reserves jobs and stages, dispatches a wave, joins and publishes, then suspends unfinished tickets on preparation. On resumption the worker restores the saved scope. In every one of the 32 full-matrix traced body compiles, there were 84 first body entries, 127 suspensions, 127 resumes, 84 completions and 971 source-position visits. Grouping by body ordinal and normalizing source identities by first occurrence within that body produced identical visit, suspend and completion histories across both orders, widths, modes and capacities. The history covers the body cursor. Work inside individual callbacks has finer granularity than these markers.
+
+Each request executed 3,302 kernel callbacks. The 790 batches contained 3,277 jobs. The other 25 were layout callbacks from the submit/receive path. At eight, 245 batches admitted peers. Across four calls, mixed Declaration/DeclarationType batches accounted for +36.4/+36.7 ms forward/reverse in elapsed batch time, declaration-only batches +22.5/+21.1 ms, and known-binding batches +10.1/+9.5 ms. Body-only batches accounted for +3.7/+5.2 ms. These are subdivisions of dispatch, so adding them to the table would double count. Marked coordinator work outside dispatch grew by 19.0/20.7 ms.
+
+**Independent-function control and outputs.** The existing generator emitted the 300-function source `7768d1c1…`. Each fresh pool ran 12 Graph/Fast requests across both pointer sizes, in 1/8/8/1 and 8/1/1/8 order. The 24 compile calls per capacity took 376.2/658.7 ms at one/eight forward and 366.7/671.7 ms reverse with only the outer timestamps. The diagnostic runs found 302 body starts, 302 completions and zero body resumes per call. Caller waits at eight totaled 235.4/245.8 ms. The control printed 299 and 0 and emitted 12,438 Foundation bytes with SHA-256 `d47fe29851cd8a0b4fe039cbde3db1c9daeb1b5adc1a73e969fffaca89f1dd74`. The body source was `ea2de479720e77e08b1a5b80f317de8eccf1786ca9ba0579708675178fddef66`. It printed 0. Its 4/8-byte Foundation outputs were respectively 149,918/149,919 bytes with SHA-256 `97235cbd497b408875ddd47675daceb4e6d8676ae35e8f957f9c38fe3486f81f` and `854b18255a3444f139cf70dcff40cbaa546a63a3e7ea4be63a18faf2505bd5bb`. Both full diagnostic matrices matched the retained sequence of Foundation sizes and hashes. The ordinary Tower driver checked execution, diagnostics, complete Foundation text and closed-compiler behavior.
+
+**Private trial and decision.** A WASI-only experiment attempted `sem_trywait` after the usual failure/refresh check. Success skipped deadline construction and retained the post-acquisition check. Otherwise the original timed wait ran. On the original four-capacity command, the target's four capacity-eight calls changed by −13.8, −2.3, +1.4 and +12.1 ms over four matched pairs. On the isolated body-only command with all timers removed, wall changed from 3.339 to 3.318 s forward and 3.357 to 3.379 s reverse. On the full command the two probe-free pairs improved from 12.268 to 12.113 s and 12.338 to 12.227 s. On the larger control they improved from 2.367 to 2.350 s and 2.450 to 2.412 s. The target fixture's result changed sign with order, so the trial stays in the evidence archive. The repository change records attribution only. Sanitizers, compiler generations and a site asset rebuild are inapplicable to that journal edit.
+
 ### 2026-11-26 — Gzip publication and the independent decoder
 
 Host 8 started at `fbfdabf8`. The native inventory identifies the standalone
