@@ -1,0 +1,196 @@
+import tower;
+import frame_loop;
+import .vulkan.readback_abi;
+import .vulkan.readback_device;
+import .vulkan.readback_clear;
+import .vulkan.readback_rows;
+import .vulkan.validation_instance;
+
+extern fn PostMessageW(window: FrameWindow*, kind: u32, w: usize, l: i64): i32;
+extern fn SetTimer(window: FrameWindow*, id: usize, ms: u32, callback: function(void, FrameWindow*, u32, usize, u32)): usize;
+extern fn KillTimer(window: FrameWindow*, id: usize): i32;
+extern fn Sleep(ms: u32): void;
+extern fn printf(format: u8*, hz: i32, frequency: i64, period: i64, high_res: i32, frames: i64, wall: i64, idle: i64, sum_late: i64, max_late: i64, missed: i64, latency: i64, display_phase: i32, idle_cpu: u64, render_latency: i64, phase_error: i64, composition_status: i32): i32;
+extern fn puts(text: u8*): i32;
+extern fn exit(status: i32): void;
+
+struct Sample {
+    frames: i64; prior: i64; last: i64; late: i64; missed: i64; max_late: i64;
+    idle_start: i64; idle_elapsed: i64; input_tick: i64; input_to_frame: i64; input_to_render: i64; idle_cpu: u64;
+    gpu: ReadbackDevice*;
+    keys: i32; texts: i32; releases: i32; moves: i32; buttons: i32; shutdowns: i32;
+}
+
+struct FixtureFileTime { low: u32; high: u32; }
+extern fn GetCurrentThread(): void*;
+extern fn GetThreadTimes(thread: void*, creation: FixtureFileTime*, exit_time: FixtureFileTime*,
+    kernel: FixtureFileTime*, user: FixtureFileTime*): i32;
+
+var FixtureGuard: u8 = 165;
+
+fn fixture_cpu_ticks(): u64 {
+    var creation: FixtureFileTime; var exit_time: FixtureFileTime;
+    var kernel: FixtureFileTime; var user: FixtureFileTime;
+    require_frame(GetThreadTimes(GetCurrentThread(), &creation, &exit_time, &kernel, &user) != 0, "GetThreadTimes");
+    return ((convert(u64, kernel.high) << 32) | convert(u64, kernel.low))
+        + ((convert(u64, user.high) << 32) | convert(u64, user.low));
+}
+
+fn fixture_pixels(dst: ReadbackDestination*, active: bool): void {
+    var rgba: u8[4];
+    rgba[0] = 17; rgba[1] = 34; rgba[2] = 51; rgba[3] = 255;
+    for (var at: usize = 0; at < dst.capacity; at++) {
+        var reference = FixtureGuard;
+        if active && ((at >= 4 && at < 12) || (at >= 16 && at < 24)) {
+            reference = rgba[at % sizeof(decltype(rgba))];
+        }
+        require_frame(dst.data[at] == reference, "RGBA8 active rows, guards and padding");
+    }
+}
+
+fn fixture_render(gpu: ReadbackDevice*): void {
+    var bytes: u8[32];
+    for (var at: usize = 0; at < sizeof(decltype(bytes)); at++) { bytes[at] = FixtureGuard; }
+    var dst: ReadbackDestination = { data: &bytes[0], capacity: sizeof(decltype(bytes)), offset: 4, span: 24, pitch: 12 };
+    if gpu == null {
+        var source: u8[16];
+        for (var at: usize = 0; at < sizeof(decltype(source)); at += 4) {
+            source[at] = 17; source[at + 1] = 34; source[at + 2] = 51; source[at + 3] = 255;
+        }
+        var reject = dst;
+        reject.pitch = 7;
+        require_frame(!readback_two_rows(&reject, &source[0], sizeof(decltype(source)), 8), "short pitch");
+        fixture_pixels(&dst, false);
+        reject = dst;
+        reject.span = 19;
+        require_frame(!readback_two_rows(&reject, &source[0], sizeof(decltype(source)), 8), "short destination");
+        fixture_pixels(&dst, false);
+        require_frame(!readback_two_rows(&dst, &source[0], sizeof(decltype(source)) - 1, 8), "short source");
+        fixture_pixels(&dst, false);
+        require_frame(readback_two_rows(&dst, &source[0], sizeof(decltype(source)), 8), "CPU copy");
+        fixture_pixels(&dst, true);
+        puts("CPU RGBA8: 112233ff x4, pitch=12, guards/padding=a5, three no-write controls");
+        return;
+    }
+    require_frame(vk_readback_clear(gpu, &dst), "Vulkan completed readback");
+    fixture_pixels(&dst, true);
+    puts("Vulkan RGBA8: 112233ff x4, pitch=12, guards/padding=a5");
+}
+
+var FixtureFrames: i64 = 80;
+var FixtureKey: usize = 65;
+var FixtureScan: i64 = 1966080;
+var FixtureKeyUpBits: i64 = 3223191552;
+var FixtureText: usize = 955;
+var FixtureXY: i64 = 1310719;
+var FixtureIdleMs: u32 = 250;
+var FixtureLongWorkMs: u32 = 70;
+
+fn require_frame(condition: bool, operation: u8*): void {
+    if !condition { puts(operation); exit(1); }
+}
+
+fn measure_input(owner: FrameLoop*, event: FrameInput*): void {
+    var sample = bits(Sample*, owner.context);
+    if event.kind == FrameInputKind.Key && event.x == convert(i32, FixtureKey) {
+        require_frame(event.code == 30 && event.down == (sample.keys == 0), "physical key/edge");
+        sample.keys++;
+        sample.input_tick = event.ticks;
+    }
+    if event.kind == FrameInputKind.Text && event.code == convert(u32, FixtureText) { sample.texts++; }
+    if event.kind == FrameInputKind.PointerAbsolute && event.x == -1 && event.y == 19 { sample.moves++; }
+    if event.kind == FrameInputKind.Button && event.code == 0 { sample.buttons++; }
+    if event.kind == FrameInputKind.ReleaseAll { sample.releases++; }
+}
+
+fn resume_after_idle(window: FrameWindow*, kind: u32, id: usize, time: u32): void {
+    KillTimer(window, id);
+    var owner = bits(FrameLoop*, GetWindowLongPtrW(window, FrameUserData));
+    var sample = bits(Sample*, owner.context);
+    require_frame(sample.frames == 2, "cancelled callback dispatched");
+    sample.idle_elapsed = frame_now() - sample.idle_start;
+    sample.idle_cpu = fixture_cpu_ticks() - sample.idle_cpu;
+    require_frame(frame_request(owner), "resume request");
+}
+
+fn measure_frame(owner: FrameLoop*, tick: FrameTick*): void {
+    var sample = bits(Sample*, owner.context);
+    require_frame(tick.elapsed >= tick.deadline && tick.elapsed >= sample.prior, "monotonic deadline");
+    sample.frames++;
+    sample.last = tick.elapsed;
+    sample.prior = tick.elapsed;
+    if sample.frames > 3 { sample.missed += tick.missed; }
+    sample.late += tick.late;
+    if tick.late > sample.max_late { sample.max_late = tick.late; }
+    if sample.frames == 1 {
+        require_frame(PostMessageW(owner.window, FrameKeyDown, FixtureKey, FixtureScan) != 0, "post key down");
+        require_frame(PostMessageW(owner.window, FrameKeyUp, FixtureKey, FixtureKeyUpBits) != 0, "post key up");
+        require_frame(PostMessageW(owner.window, FrameChar, FixtureText, 0) != 0, "post text");
+        require_frame(PostMessageW(owner.window, FrameMouseMove, 0, FixtureXY) != 0, "post pointer");
+        require_frame(PostMessageW(owner.window, FrameLeftDown, 0, FixtureXY) != 0, "post button");
+        require_frame(PostMessageW(owner.window, FrameKillFocus, 0, 0) != 0, "post focus loss");
+        require_frame(PostMessageW(owner.window, FrameDeviceChange, FrameDeviceRemoved, 0) != 0, "post device loss");
+    }
+    if sample.frames == 2 {
+        require_frame(sample.keys == 2 && sample.texts == 1 && sample.moves == 1 && sample.buttons >= 1
+            && sample.releases >= 2, "key, text, pointer, button and release dispatch");
+        sample.input_to_frame = tick.elapsed - sample.input_tick;
+        fixture_render(sample.gpu);
+        sample.input_to_render = frame_now() - owner.start - sample.input_tick;
+        require_frame(frame_request(owner), "request before cancel");
+        frame_cancel(owner);
+        sample.idle_start = frame_now();
+        sample.idle_cpu = fixture_cpu_ticks();
+        require_frame(SetTimer(owner.window, 1, FixtureIdleMs, resume_after_idle) != 0, "idle timer");
+        return;
+    }
+    if sample.frames == 4 { Sleep(FixtureLongWorkMs); }
+    require_frame(frame_request(owner), "request from callback");
+    require_frame(!frame_request(owner), "duplicate pending request");
+    if sample.frames == FixtureFrames {
+        require_frame(PostMessageW(owner.window, FrameClose, 0, 0) != 0, "post close with pending request");
+    }
+}
+
+fn sample_shutdown(owner: FrameLoop*): void {
+    var sample = bits(Sample*, owner.context);
+    require_frame(owner.closed && !owner.pending && owner.window != null, "shutdown before window destruction");
+    sample.shutdowns++;
+}
+
+fn run_sample(gpu: ReadbackDevice*, hz: i32): void {
+    var name: u16[6];
+    name[0] = 84; name[1] = 111; name[2] = 119; name[3] = 101; name[4] = 114; name[5] = 0;
+    var sample: Sample = { gpu: gpu, ..default };
+    var owner: FrameLoop = { frame: measure_frame, input: measure_input, shutdown: sample_shutdown, context: bits(void*, &sample), ..default };
+    require_frame(frame_request(&owner), "initial request");
+    require_frame(frame_run(&owner, &name[0], 320, 240, hz), "native pump");
+    require_frame(sample.frames == FixtureFrames && sample.shutdowns == 1 && owner.closed && !owner.pending && owner.window == null, "close drain");
+    require_frame(!frame_request(&owner), "request after close");
+    require_frame(sample.idle_elapsed >= owner.frequency / 5 && sample.missed > 0, "idle and missed periods");
+    var period_error: i64 = 0;
+    if hz > 0 {
+        period_error = owner.period * convert(i64, hz) - owner.frequency;
+        require_frame(period_error >= 0 && period_error < convert(i64, hz), "absolute cap phase error");
+    }
+    printf("hz=%d frequency=%lld period=%lld high_res=%d frames=%lld wall_ticks=%lld idle_ticks=%lld late_sum=%lld late_max=%lld missed_active=%lld input_to_frame_ticks=%lld display_phase=%d idle_cpu_100ns=%llu input_to_completed_render_ticks=%lld period_error_ticks_per_second=%lld composition_hresult=%d\n",
+        hz, owner.frequency, owner.period, convert(i32, owner.high_resolution), sample.frames,
+        sample.last, sample.idle_elapsed, sample.late, sample.max_late, sample.missed, sample.input_to_frame,
+        convert(i32, owner.display_phase), sample.idle_cpu, sample.input_to_render, period_error, owner.composition_status);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    fixture_render(null);
+    var app: VkApplicationInfo = { sType: VkApplicationTag, apiVersion: VkApi13, ..default };
+    var info: VkInstanceCreateInfo = { sType: VkInstanceTag, pApplicationInfo: &app, ..default };
+    var instance: VkInstanceHandle*;
+    require_frame(vkCreateInstance(&info, null, &instance) == 0, "vkCreateInstance");
+    defer vkDestroyInstance(instance, null);
+    var gpu: ReadbackDevice = default;
+    require_frame(readback_open_device(instance, 0, &gpu), "readback device");
+    defer vkDestroyDevice(gpu.device, null);
+    fixture_render(&gpu);
+    run_sample(&gpu, 60);
+    run_sample(&gpu, 0);
+    return 0;
+}

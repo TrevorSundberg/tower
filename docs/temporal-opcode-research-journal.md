@@ -206870,3 +206870,74 @@ passed. TSan failed six times before guest startup at ADDR_NO_RANDOMIZE,
 then completed the same focused test on the seventh launch. The runs used
 the project's instrumented Tower IR and native worker transport. Each opcode
 history in these tests has one execution owner.
+## Win32 frame pump and offscreen rendering fixture
+
+Assignment `7e756b7c-64ad-4b94-bd3d-3cb3751241ab` from Rendering manager
+`2eb15084-1c7a-4d8e-ac8c-3b9653b274e8`. Started from Tower
+`c5cf645ce3d634c2ff11293cccc38b16b2b9e29b`. The assigned remote did
+not advertise `bfefb909` and a fetch by that abbreviated revision failed.
+The assignment's supplied frame contract was used directly. No frozen Pong
+scene was found on the checked main. The [Win32 contract and replay commands](../scaffolding/library/graphics/win32/README.md)
+define owner, shutdown, timer, input and rendering scope.
+
+The [existing readback contract](draw_tower_rgba8_v1.md) identifies Draw
+`7be8d020b07454789195427588712c72ee465637` and Tower
+`a580e70af42e67d5309c4121737fa9e21652a9dd`. The latter tree has no
+readback-named source file. This station used the published Tower CPU row
+implementation from `3dd5f11fabb4b08cce2a12f2ef8109a277b35380`, present
+on the starting main. Its checked-out blob matched Git object
+`660b071ce6ba29957825abd2922d45a6a0c56c1a`, SHA-256
+`18284e64a400afa23f2c8427d3cbdb5223a2a2d073e96960e6ee9d85d2ba763b`.
+The independent active-pixel SHA-256 is
+`f02bfdb41309299de61af6a7613ead6e48ee54f0a5bcdab58078f87cf5baeb88`.
+No Draw checkout or GPU capacity was added.
+
+Windows 11 Home build 26200, interactive session 1, Intel Core Ultra 9 285K.
+The checked-in compiler and runtime passed their SHA256SUMS in WSL x64.
+Compiler SHA-256 `fd5d62e608a20b2ac3dc9980312bbe87d21e8c597eabba2ab96b943b2fae298c`.
+Runtime IR SHA-256 `f83a6e094cf5a9347b6a4a6fadbfadacb21e6c1c37c605aa184a4f035ec71831`.
+Native link used LLVM 22.1.5, Windows SDK 10.0.26100.0 and MSVC 14.44.35207.
+The standalone pump emitted Win64 COFF, and the combined native example
+linked against the installed Vulkan loader, SHA-256
+`77d474229a9da03d9d2215d608cfdd11cd62f5739c8691ebb80f4f0f3226f5e`.
+The first link needed the console subsystem and the CRT's actual entry point.
+The initial input run also caught a checked narrowing conversion on signed
+packed client coordinates. Masking the 16-bit fields before interpreting
+their sign repaired it. No compiler or runtime source was changed.
+
+The CPU replay verified four `11 22 33 ff` pixels at pitch 12, `a5`
+padding and guards, and no writes for short source, pitch or destination.
+The actual Vulkan adapter was Intel(R) Graphics, integrated hardware,
+vendor/device `8086:7d67`, UUID `8680677d060000000002000000000000`, Intel
+Corporation driver `101.9175` (raw 1663959, driver ID 5), Vulkan API 4211047,
+queue family 0. The installed RTX 5090 was not selected. Each timed run
+started after the reference GPU readback had passed, and each timed input
+sample separately verified fence signal, host-coherent mapping, all four
+pixels and the complete guards and padding. The CPU replay is separate
+from the Vulkan hardware result.
+
+Three serial qualification trials each returned 0 with 160 callbacks, a
+checked shutdown before window destruction, and empty stderr. Host
+processor utilization samples near qualification were 6.7%, 0.4% and 0%.
+Per-mode QPC samples used a 10 MHz counter and high-resolution waitable
+timers. The comparison uses two modes of the new program on the same
+station. There is no equivalent old native Win32 loop with this fixture.
+
+| Mode | Callback span | Idle wall | Idle owner CPU | Mean deadline lateness range | Worst lateness | Active periods missed | Synthetic input to checked GPU completion |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 60 Hz absolute phase | 1.584–1.601 s | 248–250 ms | 0 reported by GetThreadTimes | 0.59–0.82 ms | 16.00 ms | 3 | 17.43–17.60 ms |
+| Display fallback, 30 Hz | 2.867–2.901 s | 256–272 ms | 0 reported by GetThreadTimes | 0.73–0.89 ms | 26.96 ms | 1 | 33.55–34.02 ms |
+
+The complete process took 4.594–4.645 s. The 60 Hz period of 166667 QPC ticks
+rounds up by 20 QPC ticks per second, or 2 microseconds per second of phase
+drift. Counts exclude the deliberate idle interval. Deadline misses include
+the deliberate 70 ms callback stall. The idle CPU measurement is for the
+owner thread and is subject to Windows accounting resolution. The display
+fallback used 333334 ticks per period after DWM returned `0x88980090`.
+Hardware compositor phase, swapchain presentation/pixels, scanout latency,
+physical input and real device removal were not verified on this station.
+The input fixture drives control and loss via the native queue. No software
+adapter timing, sanitization or before/after production performance is claimed.
+
+The native fixture executable SHA-256 was
+e4f9c26483ace8700eb84076f4972a0740dde4fe6f3dbc79e76ca51e7077faae.

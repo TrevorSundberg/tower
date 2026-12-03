@@ -1,0 +1,310 @@
+// Win64, one owner thread per window. Callback arguments borrow the live frame loop.
+import tower;
+
+struct FrameWindow {}
+struct FrameWaitHandle {}
+struct FrameInstance {}
+struct FrameDC {}
+struct FrameMessage {
+    window: FrameWindow*; kind: u32; w: usize; l: i64;
+    time: u32; x: i32; y: i32; reserved: u32;
+}
+struct FrameWindowClass {
+    style: u32;
+    proc: function(i64, FrameWindow*, u32, usize, i64);
+    class_extra: i32; window_extra: i32; instance: FrameInstance*;
+    icon: void*; cursor: void*; background: void*; menu: u16*; name: u16*;
+}
+// DWM_TIMING_INFO uses the SDK's one-byte packing.
+struct FrameCompositionTiming {
+    size: u32; refresh_num: u32; refresh_den: u32; period_low: u32; period_high: u32;
+    compose_num: u32; compose_den: u32; blank_low: u32; blank_high: u32; remaining: u32[60];
+}
+struct FrameRawDevice { page: u16; usage: u16; flags: u32; target: FrameWindow*; }
+struct FrameRawMouse {
+    kind: u32; size: u32; device: usize; w: usize;
+    flags: u16; padding: u16; buttons: u32; raw_buttons: u32;
+    x: i32; y: i32; extra: u32;
+}
+
+extern fn QueryPerformanceFrequency(value: i64*): i32;
+extern fn QueryPerformanceCounter(value: i64*): i32;
+extern fn CreateWaitableTimerExW(attributes: void*, name: u16*, flags: u32, access: u32): FrameWaitHandle*;
+extern fn SetWaitableTimer(timer: FrameWaitHandle*, due: i64*, period: i32, callback: void*, arg: void*, resume: i32): i32;
+extern fn CloseHandle(handle: FrameWaitHandle*): i32;
+extern fn MsgWaitForMultipleObjectsEx(count: u32, handles: FrameWaitHandle**, timeout: u32, wake_mask: u32, flags: u32): u32;
+extern fn PeekMessageW(message: FrameMessage*, window: FrameWindow*, first: u32, last: u32, remove: u32): i32;
+extern fn TranslateMessage(message: FrameMessage*): i32;
+extern fn DispatchMessageW(message: FrameMessage*): i64;
+extern fn DefWindowProcW(window: FrameWindow*, kind: u32, w: usize, l: i64): i64;
+extern fn GetWindowLongPtrW(window: FrameWindow*, index: i32): i64;
+extern fn SetWindowLongPtrW(window: FrameWindow*, index: i32, value: i64): i64;
+extern fn RegisterClassW(info: FrameWindowClass*): u16;
+extern fn UnregisterClassW(name: u16*, instance: FrameInstance*): i32;
+extern fn GetModuleHandleW(name: u16*): FrameInstance*;
+extern fn CreateWindowExW(ex: u32, class_name: u16*, name: u16*, style: u32, x: i32, y: i32,
+    width: i32, height: i32, parent: FrameWindow*, menu: void*, instance: FrameInstance*, param: void*): FrameWindow*;
+extern fn DestroyWindow(window: FrameWindow*): i32;
+extern fn RegisterRawInputDevices(devices: FrameRawDevice*, count: u32, stride: u32): i32;
+extern fn GetRawInputData(input: i64, command: u32, bytes: void*, size: u32*, header_size: u32): u32;
+extern fn DwmGetCompositionTimingInfo(window: FrameWindow*, timing: FrameCompositionTiming*): i32;
+extern fn GetDC(window: FrameWindow*): FrameDC*;
+extern fn ReleaseDC(window: FrameWindow*, dc: FrameDC*): i32;
+extern fn GetDeviceCaps(dc: FrameDC*, index: i32): i32;
+
+enum FrameInputKind: u32 { Key, Text, PointerAbsolute, PointerRelative, Button, ReleaseAll, Axis }
+struct FrameInput {
+    kind: FrameInputKind;
+    device: usize;
+    code: u32;
+    x: i32; y: i32;
+    down: bool; repeat: bool;
+    ticks: i64;
+}
+struct FrameTick {
+    elapsed: i64; frequency: i64; deadline: i64; late: i64; missed: i64;
+}
+struct FrameLoop {
+    window: FrameWindow*;
+    timer: FrameWaitHandle*;
+    frequency: i64; start: i64; period: i64; next: i64;
+    pending: bool; closed: bool; running: bool; high_resolution: bool; display_phase: bool; composition_status: i32;
+    context: void*;
+    frame: function(void, FrameLoop*, FrameTick*);
+    input: function(void, FrameLoop*, FrameInput*);
+    shutdown: function(void, FrameLoop*);
+}
+
+var FrameUserData: i32 = -21;
+var FrameVisibleWindow: u32 = 282001408;
+var FrameHighResolutionTimer: u32 = 2;
+var FrameTimerAccess: u32 = 1048578;
+var FrameInfinite: u32 = 4294967295;
+var FrameWaitError: u32 = 4294967295;
+var FrameAllInput: u32 = 1279;
+var FrameInputAvailable: u32 = 4;
+var FrameRemove: u32 = 1;
+var FrameTickUnits: i64 = 10000000;
+var FrameVRefresh: i32 = 116;
+var FrameDeviceNotify: u32 = 8192;
+var FrameDeviceRemove: u32 = 1;
+var FrameDeviceRemoved: usize = 2;
+var FrameRawInput: u32 = 268435459;
+var FrameMousePage: u16 = 1;
+var FrameMouseUsage: u16 = 2;
+var FrameRawHeaderBytes: u32 = 24;
+var FrameRawMouseType: u32 = 0;
+var FrameWordMask: i64 = 65535;
+var FramePhysicalMask: i64 = 511;
+var FrameRawAbsolute: u16 = 1;
+var FrameNcDestroy: u32 = 130;
+var FrameClose: u32 = 16;
+var FrameQuit: u32 = 18;
+var FrameKillFocus: u32 = 8;
+var FrameDeviceChange: u32 = 254;
+var FrameInputMessage: u32 = 255;
+var FrameKeyDown: u32 = 256;
+var FrameKeyUp: u32 = 257;
+var FrameChar: u32 = 258;
+var FrameSysKeyDown: u32 = 260;
+var FrameSysKeyUp: u32 = 261;
+var FrameSysChar: u32 = 262;
+var FrameMouseMove: u32 = 512;
+var FrameLeftDown: u32 = 513;
+var FrameMiddleUp: u32 = 520;
+var FrameMouseWheel: u32 = 522;
+var FrameXDown: u32 = 523;
+var FrameXUp: u32 = 524;
+var FrameMouseHWheel: u32 = 526;
+
+fn frame_now(): i64 {
+    var ticks: i64 = 0;
+    QueryPerformanceCounter(&ticks);
+    return ticks;
+}
+
+fn frame_request(owner: FrameLoop*): bool {
+    if owner.closed || owner.pending { return false; }
+    owner.pending = true;
+    return true;
+}
+
+fn frame_cancel(owner: FrameLoop*): void {
+    owner.pending = false;
+}
+
+fn frame_close(owner: FrameLoop*): void {
+    owner.closed = true;
+    frame_cancel(owner);
+}
+
+fn frame_input(owner: FrameLoop*, event: FrameInput*): void {
+    if owner.input != null {
+        event.ticks = frame_now() - owner.start;
+        owner.input(owner, event);
+    }
+}
+
+fn frame_window_proc(window: FrameWindow*, kind: u32, w: usize, l: i64): i64 {
+    var owner = bits(FrameLoop*, GetWindowLongPtrW(window, FrameUserData));
+    if owner == null || owner.closed { return DefWindowProcW(window, kind, w, l); }
+    var event: FrameInput = default;
+    if kind == FrameClose || kind == FrameNcDestroy || kind == FrameKillFocus || (kind == FrameDeviceChange && w == FrameDeviceRemoved) {
+        if kind == FrameNcDestroy { owner.window = null; }
+        if kind == FrameClose || kind == FrameNcDestroy { frame_close(owner); }
+        event.kind = FrameInputKind.ReleaseAll;
+        frame_input(owner, &event);
+        if kind == FrameClose { return 0; }
+    }
+    if kind == FrameKeyDown || kind == FrameKeyUp || kind == FrameSysKeyDown || kind == FrameSysKeyUp {
+        event.kind = FrameInputKind.Key;
+        event.code = convert(u32, (l >> 16) & FramePhysicalMask);
+        event.x = convert(i32, w);
+        event.down = kind == FrameKeyDown || kind == FrameSysKeyDown;
+        event.repeat = event.down && ((l >> 30) & 1) != 0;
+        frame_input(owner, &event);
+    }
+    if kind == FrameChar || kind == FrameSysChar {
+        event.kind = FrameInputKind.Text;
+        event.code = convert(u32, w);
+        frame_input(owner, &event);
+        return 0;
+    }
+    if kind == FrameMouseMove {
+        event.kind = FrameInputKind.PointerAbsolute;
+        event.x = convert(i32, bits(i16, convert(u16, l & FrameWordMask)));
+        event.y = convert(i32, bits(i16, convert(u16, (l >> 16) & FrameWordMask)));
+        frame_input(owner, &event);
+    }
+    if (kind >= FrameLeftDown && kind <= FrameMiddleUp && (kind - FrameLeftDown) % 3 != 2)
+        || kind == FrameXDown || kind == FrameXUp {
+        event.kind = FrameInputKind.Button;
+        event.code = (kind - FrameLeftDown) / 3;
+        event.down = (kind - FrameLeftDown) % 3 == 0;
+        if kind == FrameXDown || kind == FrameXUp {
+            event.code = 2 + convert(u32, (w >> 16) & 65535);
+            event.down = kind == FrameXDown;
+        }
+        frame_input(owner, &event);
+        return 1;
+    }
+    if kind == FrameMouseWheel || kind == FrameMouseHWheel {
+        event.kind = FrameInputKind.Axis;
+        if kind == FrameMouseHWheel { event.code = 1; }
+        event.x = convert(i32, bits(i16, convert(u16, (w >> 16) & 65535)));
+        frame_input(owner, &event);
+    }
+    if kind == FrameInputMessage {
+        var raw: FrameRawMouse;
+        var size = convert(u32, sizeof(FrameRawMouse));
+        var read = GetRawInputData(l, FrameRawInput, bits(void*, &raw), &size, FrameRawHeaderBytes);
+        if read == convert(u32, sizeof(FrameRawMouse)) && raw.size == read && raw.kind == FrameRawMouseType && (raw.flags & FrameRawAbsolute) == 0 {
+            event.kind = FrameInputKind.PointerRelative;
+            event.device = raw.device;
+            event.x = raw.x;
+            event.y = raw.y;
+            frame_input(owner, &event);
+        }
+    }
+    return DefWindowProcW(window, kind, w, l);
+}
+
+// The Unicode class name belongs to the caller and must be unique in the process.
+// Raw-input registration is process-wide per usage, so own one owner per process.
+fn frame_run(owner: FrameLoop*, name: u16*, width: i32, height: i32, target_hz: i32): bool {
+    if owner.running || target_hz < 0 || owner.frame == null { return false; }
+    if QueryPerformanceFrequency(&owner.frequency) == 0 || owner.frequency <= 0 { return false; }
+    var instance = GetModuleHandleW(null);
+    var class_info: FrameWindowClass = { proc: frame_window_proc, instance: instance, name: name, ..default };
+    if RegisterClassW(&class_info) == 0 { return false; }
+    defer UnregisterClassW(name, instance);
+    owner.running = true;
+    defer { owner.running = false; frame_close(owner); }
+    owner.closed = false;
+    owner.timer = CreateWaitableTimerExW(null, null, FrameHighResolutionTimer, FrameTimerAccess);
+    owner.high_resolution = owner.timer != null;
+    if owner.timer == null { owner.timer = CreateWaitableTimerExW(null, null, 0, FrameTimerAccess); }
+    if owner.timer == null { return false; }
+    defer { CloseHandle(owner.timer); owner.timer = null; }
+    owner.window = CreateWindowExW(0, name, name, FrameVisibleWindow, 80, 80, width, height, null, null, instance, null);
+    if owner.window == null { return false; }
+    defer {
+        frame_close(owner);
+        if owner.shutdown != null { owner.shutdown(owner); }
+        if owner.window != null {
+            SetWindowLongPtrW(owner.window, FrameUserData, 0);
+            DestroyWindow(owner.window);
+            owner.window = null;
+        }
+    }
+    var mouse: FrameRawDevice = { page: FrameMousePage, usage: FrameMouseUsage, flags: FrameDeviceNotify, target: owner.window };
+    if RegisterRawInputDevices(&mouse, 1, convert(u32, sizeof(FrameRawDevice))) == 0 { return false; }
+    defer {
+        mouse.flags = FrameDeviceRemove;
+        mouse.target = null;
+        RegisterRawInputDevices(&mouse, 1, convert(u32, sizeof(FrameRawDevice)));
+    }
+    owner.start = frame_now();
+    owner.next = 0;
+    owner.period = 0;
+    owner.display_phase = false;
+    owner.composition_status = 0;
+    var hz = target_hz;
+    if hz == 0 {
+        var timing: FrameCompositionTiming = { size: convert(u32, sizeof(FrameCompositionTiming)), ..default };
+        owner.composition_status = DwmGetCompositionTimingInfo(null, &timing);
+        if owner.composition_status == 0 {
+            var period = (convert(i64, timing.period_high) << 32) | convert(i64, timing.period_low);
+            var blank = (convert(i64, timing.blank_high) << 32) | convert(i64, timing.blank_low);
+            if period > 0 && blank > 0 {
+                owner.period = period;
+                owner.next = blank - owner.start;
+                if owner.next <= 0 { owner.next = period + owner.next % period; }
+                owner.display_phase = true;
+            }
+        }
+        if !owner.display_phase {
+            var dc = GetDC(owner.window);
+            if dc == null { return false; }
+            hz = GetDeviceCaps(dc, FrameVRefresh);
+            ReleaseDC(owner.window, dc);
+            if hz <= 1 { return false; }
+        }
+    }
+    if !owner.display_phase {
+        // Round up so the phase rate never exceeds the requested cap.
+        owner.period = (owner.frequency + convert(i64, hz) - 1) / convert(i64, hz);
+    }
+    SetWindowLongPtrW(owner.window, FrameUserData, bits(i64, owner));
+    while !owner.closed {
+        var msg: FrameMessage;
+        // Service queued input before a frame, with a bounded batch so input
+        // traffic cannot indefinitely postpone a ready callback.
+        for (var count = 0; count < 64 && !owner.closed; count++) {
+            if PeekMessageW(&msg, null, 0, 0, FrameRemove) == 0 { break; }
+            if msg.kind == FrameQuit { frame_close(owner); break; }
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        if owner.closed { break; }
+        var elapsed = frame_now() - owner.start;
+        if owner.pending && elapsed >= owner.next {
+            var missed = (elapsed - owner.next) / owner.period;
+            var deadline = owner.next + missed * owner.period;
+            var tick: FrameTick = { elapsed: elapsed, frequency: owner.frequency, deadline: deadline, late: elapsed - deadline, missed: missed };
+            owner.next = deadline + owner.period;
+            owner.pending = false;
+            owner.frame(owner, &tick);
+        } else {
+            var handles: u32 = 0;
+            if owner.pending {
+                var remaining = owner.next - elapsed;
+                var due = -(remaining * FrameTickUnits + owner.frequency - 1) / owner.frequency;
+                if SetWaitableTimer(owner.timer, &due, 0, null, null, 0) == 0 { return false; }
+                handles = 1;
+            }
+            if MsgWaitForMultipleObjectsEx(handles, &owner.timer, FrameInfinite, FrameAllInput, FrameInputAvailable) == FrameWaitError { return false; }
+        }
+    }
+    return true;
+}
