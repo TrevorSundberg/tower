@@ -201071,6 +201071,14 @@ The public game still serves the stock TAA shaders. Rendering downloaded
 checked their SHA-256 digests, `212082d6ea050c40970c0b118962a0b8d823d1614e97b9f5841e5302b68125a8`
 and `9b82406fd80dd11e9d81b9b47a99444973dfb0b0f85ee4a26df5a0cb5014df7f`.
 
+### Post-barrier exponential and jittered reconstruction
+
+Draw receipt `04ac3e36-bed4-4ea9-a2ae-0d68919719ad` asks for a checked shader for the filter in Draw `24ba8753d15748d114652cf7c7197bff26e49944`. Rendering verified that the served ordinary TAA WGSL at that revision hashes to `212082d6ea050c40970c0b118962a0b8d823d1614e97b9f5841e5302b68125a8`. Its nine taps subtract half the jitter times the screen extent from each offset before applying the natural exponential. The weighted RGB and total weight feed normalization. Separate unweighted sums, squares and extrema feed the subsequent operations.
+
+On Tower `ee1242c05fb80ff490982b477533e5b3b8433b70`, the checked-in Linux compiler (SHA-256 `fd5d62e608a20b2ac3dc9980312bbe87d21e8c597eabba2ab96b943b2fae298c`) emitted both stock modules and both post-barrier multiply controls. Both SPIR-V modules passed Vulkan 1.1 validation. With the same selector and tile, each writer refused an external scalar `expf` and independently refused a defined helper that accepted the workgroup tile pointer. All four stages passed Linux host lowering with `--library --emit llvm-optimized`. Draw separately observed `unsupported Foundation statement` for its full helper. The minimal public pointer case reports `unsupported image helper parameter`. See the [source edits, target commands and control hashes](../scaffolding/examples/shader_compute/temporal_halo/README.md#reproduce-the-post-barrier-exponential-and-tile-helper-limits).
+
+Rendering queued `06b8778a-4d2e-42b8-9772-d621515659df` on its existing GPU slot for the checked source, matched compiler/resources and CPU/Vulkan/WebGPU measurements. Draw retains its 25-lane fixture and island comparison under `a816e87b`. The manager's check measured compiler acceptance only. Device accuracy and timings for the reconstruction remain open.
+
 ### Direct shader application and host 12 qualification
 
 Rendering assignment `d30df451-4f6c-436d-967b-e882137d0317` started from fetched main `b53ffca7563cae15d7c08c102f048e4b2fafac39` and reused the `a38a69df961505ff1ecb91de43242f3bc32b0d44` artifact qualification. The assigned publisher rebased onto `f5812132`, checked the result with a clean Linux build and read back checker source `65a173e21e7d28a8bb30e142db1193f3a84c015c` on main. Selective imports came from compiler source `822adaaf25ab5a1510e52c8a108ed9854cf27c53` and its published successor. Live indexed compute retained its own entry, profile and provider.

@@ -8,6 +8,37 @@ The entry in `neighborhood.tower` dispatches 8×8×1 lanes. Lane i fills texel i
 
 The compiler accepts nested structured conditionals with unconditional barriers outside them. A conditional exit prevents any subsequent barrier. Loops, breaks and nonlocal jumps are outside this profile. Bounds on image coordinates and on subscripts are explicit in the shader. Both device views must have the same nonzero extent for this entry.
 
+## Reproduce the post-barrier exponential and tile-helper limits
+
+Tower `ee1242c05fb80ff490982b477533e5b3b8433b70` emits a shader for scalar arithmetic on the selected `f32_4`. From the repository root, copy this directory's `neighborhood.tower` and `select.tower` to a scratch directory called `$case_dir`. Replace the final `plane_store` in the copy with:
+
+```tower
+var picked: f32_4 = tile.texels[best];
+picked.r = picked.r * 0.5;
+plane_store(destination, x, y, &picked);
+```
+
+Run each command separately. Set `SDK` to the root containing `bin/spirv-as` and `bin/spirv-val`.
+
+```bash
+tc="$PWD/bootstrap/linux-x64/towerc"
+src="$PWD/scaffolding"
+args=(--foundation "$src/foundation.tower" --providers "$src/library/graphics/providers/catalog.tower"
+      --jobs 1 --emit shader --shader-stage compute --symbol selected --shader-asset neighborhood --workgroup-size 8x8x1)
+"$tc" "$case_dir/select.tower" "${args[@]}" --target x86_64-pc-linux-gnu --api vulkan --shader-tools "$SDK" -o "$case_dir/neighborhood.spv"
+"$tc" "$case_dir/select.tower" "${args[@]}" --target wasm32-unknown-unknown --webidl -o "$case_dir/neighborhood.wgsl"
+"$SDK/bin/spirv-val" --target-env vulkan1.1 "$case_dir/neighborhood.spv"
+```
+
+The scalar control produces SPIR-V `b49dc442aeb279afda1b5945f7546a33d0450c5625494f970a4d1a68407224e0` and WGSL `060962c11f7b4a88710bdc4d745350bc7418702d1db72bf02acd76e809ed18cc`. Two independent edits isolate the remaining work.
+
+| Edit | Vulkan and WebGPU compiler result |
+| --- | --- |
+| Declare `extern fn expf(x: f32): f32;` and replace `picked.r * 0.5` with `expf(picked.r)`. | Both exit 1 with `expected a direct defined image helper with a supported result`. The Linux host LLVM output contains a float call to `expf`. |
+| Add `fn read_tile(tile: Halo*, at: u32, result: f32_4*): void { *result = tile.texels[at]; }`. Use `var picked: f32_4;` and `read_tile(tile, best, &picked);` before the store. | Both exit 1 with `unsupported image helper parameter`. This case uses a single tile read and no exponential. |
+
+Both refused edits preserved the scalar control's module and manifest when compiled to the same output path. Rendering assignment `06b8778a-4d2e-42b8-9772-d621515659df` tracks both the scalar exponential and the complete jittered 3×3 reconstruction. Qualification of the latter requires checking the nine row-major weights, normalized RGB, moments, extrema and sharpened/clamped result against the CPU fixture on each device API.
+
 ## Working-color expressions in the 0fc04d68 kit
 
 To reproduce the accepted component read, replace the first `plane_load_zero` in [neighborhood.tower](neighborhood.tower) with these three lines. Keep the selector, tile declaration and workgroup size unchanged.
