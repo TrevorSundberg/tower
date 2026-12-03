@@ -207363,6 +207363,47 @@ two guest widths do not qualify the Fast or LLVM implementations of
 first-visit control. Raw time, CPU, per-edit counts, history and
 ordinary-execution samples are in the assignment archive under `unseen/`.
 
+### Inserting the heap fixture's first conditional stderr write
+
+Host 4 reused the independent retirement/undo guest
+`scaffolding/tests/whole_program_heap_move_fixture.tower` (SHA-256
+`1148e6ed3d600236c4fbd9d9aa7e594a95624ebd0fac413548eb91cdb6a3456d`).
+Starting with `abcdefgh` leaves the conditional write unrecorded. Editing
+to `abcdefg!` needs a new occurrence before the existing stderr marker.
+The production reactors at `bb20b736` and `87824731` refused that edit,
+kept displayed revision 1 and ran zero guest opcodes on the displayed input.
+
+The first passing producer was `5079b94ba30ff86f29055d4d06724a1655a8453b`,
+serial WASI Graph SHA-256
+`df38a06b086f9013c55f1f4eb86717b7695866098cc4b8c9e5eb68625350c110`.
+With both 4- and 8-byte guest pointers, new stderr write 303 ran at position
+236 before surviving write 275 at position 293. The receipt added only
+stderr `ab` at [0,2), combined [8,10). Stdout write 205 kept `babcdeef`
+at [0,8). Marker 275 kept `!`, moved from stderr [0,1) to [2,3), and
+changed predecessor from 205 to 303. Its combined range moved from [8,9)
+to [10,11). The merge in `graph_prepare_result` used each occurrence's
+execution position. Comparing IDs would place 275 before 303.
+
+The host ran every input on a fresh ordinary Graph handle, then inspected
+candidate and displayed pages through the opcode ABI. Superseding an
+undisplayed insertion and retrying the displayed input dispatched zero.
+The accepted insertion dispatched 29 guests and created 18 slots.
+Retirement dispatched 11, removed only write 303 at its previous
+coordinates and restored the marker's previous predecessor. Undo reused
+303, and the identical retry dispatched zero. All 21 guest occurrences
+in the independent allocation tail stayed reusable on every repair.
+
+The same handoff rechecked the moving copy ranges on `22826e16` and the
+two expanding overlapping copies on `87824731` and `5079b94b`, at both
+guest widths. The two original producers matched their published records
+after excluding timings. On growth from zero through six bytes, writes
+136 and 154 retained their identities. The two-width receipts, fresh
+outputs, source pins, reactors and reproduction commands are in
+`7cfdb252-from-b9380abd-first-heap-insertion.tar.gz`, SHA-256
+`db8a078f7b0a78962144340571914e2d18448c0c8930ea4ef7677d21eb6f64b4`.
+This qualification records existing runtime behavior. It adds no new
+performance measurement. Loop growth remains a separate acceptance gate.
+
 ### Call occurrence numbers when an earlier conditional write appears
 
 On the first-visit main revision
