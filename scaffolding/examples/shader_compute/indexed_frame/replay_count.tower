@@ -1,0 +1,14 @@
+import tower;
+
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn strtoul(text: u8*, end: u8**, base: i32): usize;
+
+// Native Linux x64 replay arguments.
+fn read_count(text: u8*, count: u32*): bool {
+    if text[0] < 48 || text[0] > 57 { return false; }
+    var end: u8*;
+    var value = strtoul(text, &end, 10);
+    if *end != 0 || value > 4294967295 { return false; }
+    *count = convert(u32, value);
+    return true;
+}

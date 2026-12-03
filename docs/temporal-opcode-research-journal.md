@@ -201832,3 +201832,83 @@ With Node 24.22.3, Playwright 1.65.1 and Chromium 159.0.8154.6 on Linux x86-64 (
 Build 301 tested `32d1690ff749b7d0b66b6fbe0913d14c4d889c53`. Native, ASan and TSan core checks passed. Node reported 532 passes and two skips. Playwright ran with four workers and shuffle seed 26, reporting 254 passes, two skips and one failure. The desktop Bedrock edit test exhausted its 60-second timeout at line 91 waiting for the type-prelude button. The host 4 replay at the same revision stopped at that line. Its page snapshot showed the unexpected `parse` in the first Foundation import, with buttons for Bedrock, Foundation syntax and Foundation. The editor builds those buttons from the parser's reported dependencies. Parsing stopped before the second import, `types`.
 
 Main already contained the fixture repair `597c02995ca23d6d5d36a150bec5be0b5a684137`. Host 4 ran the same case at `57cc88e02a0f74125f905a0db88c0ead314076c2` with the repaired spec (blob `060fd418b38534eaea727cd47e0c150ffb6c54b7`). The case passed on its first run, including separate undo histories and outputs 7, 42 and 7 on Graph, Fast and LLVM. Both arms used `playwright test bedrock.spec.mjs --project=desktop --workers=1 --retries=0 -g 'editing bedrock updates'`, Node 24.22.3 and the same loopback fixture described above. All 212 deployed assets matched the manifest before installing the build 301 type prelude. This journal-only follow-up records a correctness replay. Runtime performance and memory comparisons do not apply. Release qualification of the fix requires a matching Jenkins result.
+
+### Selecting an active prefix in the ordinary indexed-frame recorders
+
+Rendering assignment `44464fd9-3525-4091-9930-2a5b7873ec64` began on host 12 at
+`158c4c18e741f8eb70a19c0ca336813b069e8f8c` after the canonical mip investigation.
+Both borrowed recorders forwarded the packet's fixed three groups. The binding
+archive from `5ab54fab401ace10beccb169f23c86736a224a88` verified at SHA-256
+`a4643fc65380abc87f10d5dc581009b003feb4b7ab13aeb64ed1415f0b14f3b0`,
+including its member manifest. The proposed counted entries return the active
+prefix that fits the three storage descriptors. The sealed packet provides the
+input for device runs at zero, one, two, three and beyond capacity.
+
+Both implementations now return the recorded Z count. The new Vulkan call
+takes the byte lengths of the prepared descriptors. The WebGPU call uses its
+existing slice sizes. Each counts full control words and pairs of 16-byte
+vectors, and requires the last written command word of each admitted effect.
+The receiver retains submission and readback ownership. In the complete
+3,884-byte packet the initial command pairs at byte offsets 160, 320 and 480
+are respectively `deadbec7/deadbec6`, `deadbe9f/deadbe9e` and
+`deadbe77/deadbe76`. The independent Tower reference updates exactly two
+words per active effect. The [example contract and replay commands](../scaffolding/examples/shader_compute/indexed_frame/README.md#recording-an-active-prefix)
+give the four complete packet digests.
+
+The documented clean Linux build produced towerc SHA-256
+`bd91ebba4f902c8350bfd55a76c799fab728891ec6adb5d7f93e08b3a7105fa6`.
+The original executables at the starting revision reproduced the sealed control.
+On the physical RTX 4070 Ti, NVIDIA 595.99.02, Vulkan selected device 0,
+`10de:2782`, queue family/index 0/0. Dawn 0.6.2 through Vulkan reported
+`nvidia-geforce-rtx-4070-ti`, Lovelace, fallback false and the same driver.
+For requests 0/1/2/3/4 the actual API calls on each backend dispatched
+(1,1,Z) with Z 0/1/2/3/3. Each guarded result matched after Vulkan fence
+completion and coherent mapping or WebGPU queue completion and staging map.
+Short control (4 bytes), command (176, 180 or 16 bytes) and asset (80 bytes)
+ranges independently selected 1, 1/2/0 and 2 groups on each device path.
+The native trace checked the prepared pipeline, sets, exact 128 pushed bytes,
+recording primary, submit and waited fence. Vulkan reported zero validation
+messages. Dawn logged an advisory on zero workgroups and its validation scope
+was empty. An initial JSON-only log reader failed on that advisory. The replay
+now verifies the forwarded call in the receiver and preserves the advisory.
+
+The sealed receiver from `5ab54fab` called the original Wasm ABI on the new
+application and returned the three-effect control. The original Tower call did
+likewise. The stock selected SPIR-V and WGSL matched the earlier receipts,
+including local size (2,1,1). The full example check passed ordinary, edited,
+rebound, restored, discard and malformed controls. Earlier shader reflection
+and discard evidence remains in the binding and native qualification archives.
+
+One Ryzen 5 5600X executor held both host timing locks with CPUs 0–5, 11.52
+CPU quota, 99.0% host idle and zero GPU utilization at entry. With LLVM 19.1.7,
+optimized Linux x64 and Wasm, one compiler job and Node 24.22.3, both arms
+submitted the same three groups and checked every returned byte. After one
+warm process per arm, five alternating samples gave these medians.
+
+| Host recording path | Original | Counted |
+| --- | ---: | ---: |
+| Vulkan first / second recording on the live primary, µs | 181.968 / 5.980 | 184.248 / 6.040 |
+| Vulkan mean over 4,096 recordings per process, µs | 2.869 | 2.896 |
+| Vulkan process wall / CPU, ms | 204.186 / 203.707 | 201.707 / 201.085 |
+| Vulkan peak RSS, KiB | 120764 | 120512 |
+| WebGPU synchronous call including bind group creation, µs | 744.561 | 750.041 |
+| WebGPU process wall / CPU, ms | 232.809 / 235.259 | 232.321 / 234.665 |
+| WebGPU peak RSS, KiB | 189252 | 189416 |
+
+Both counts use scalar arithmetic with no extra Tower allocation or retained
+resource. The WebGPU receiver observed two group creations per call. Native
+driver allocations, GPU timestamps and full-scene scaling were unmeasured.
+The initial process timer required an absolute Node executable. That failed
+launch is excluded from the five paired samples.
+
+LLVM bounds and ASan with leak detection passed the host probe and the
+two-group physical Vulkan readback. The recorder probe also passed TSan
+after four startup mapping failures. It checked the default, each requested
+count, byte boundaries, a larger fourth record and u32 command-index limits.
+The driver-linked TSan binary encountered startup mapping failures and a
+segmentation fault. A debugger run reached NVIDIA thread creation and stopped
+in the TSan allocator's intercepted calloc on another thread. Device TSan
+readback remains unverified. The link maps and instrumented IR describe host
+coverage. Neither device shader execution nor the Dawn runtime was sanitized.
+The initial standalone compilation needed the checkout Foundation root, explicit
+size conversions and a byte comparison for the replay count parser.

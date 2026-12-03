@@ -14,3 +14,21 @@ struct Packet {
     after: u32[2];
     assets: lanes.f32_4[Effects * Lanes];
 }
+
+// write_component uses u32 indices. Its last lane writes word 4 of each
+// 40-word record. The final record only needs to extend through that write.
+fn limit_count(count: u32, capacity: u64): u32 {
+    return convert(u64, count) <= capacity ? count : convert(u32, capacity);
+}
+
+fn component_count(requested: u32, control_bytes: u64, command_bytes: u64, asset_bytes: u64): u32 {
+    var count = limit_count(requested, control_bytes / convert(u64, sizeof(u32)));
+    count = limit_count(count, asset_bytes / (convert(u64, Lanes) * convert(u64, sizeof(lanes.f32_4))));
+    var words = command_bytes / convert(u64, sizeof(u32));
+    var index_range: u64 = convert(u64, 1) << 32;
+    if words > index_range { words = index_range; }
+    var record_words: u64 = 40;
+    var written_end: u64 = 3 + convert(u64, Lanes);
+    if words < written_end { return 0; }
+    return limit_count(count, 1 + (words - written_end) / record_words);
+}

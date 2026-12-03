@@ -8,12 +8,25 @@ import packet;
 import words;
 
 // Record outside a render pass. The caller owns synchronization and retirement.
-fn record_component(pass: GpuComputePass*, pipeline: VkPipelineHandle*, layout: VkPipelineLayoutHandle*,
-        sets: VkDescriptorSetHandle*[2]*, frame: Frame*): void {
+fn dispatch_component(pass: GpuComputePass*, pipeline: VkPipelineHandle*, layout: VkPipelineLayoutHandle*,
+        sets: VkDescriptorSetHandle*[2]*, frame: Frame*, active: u32): void {
     var cmd = vulkan.vk_compute_command_buffer(pass);
     vkCmdBindPipeline(cmd, VkComputeBindPoint, pipeline);
     vkCmdBindDescriptorSets(cmd, VkComputeBindPoint, layout, 0,
         convert(u32, sizeof(decltype(*sets)) / sizeof(VkDescriptorSetHandle*)), &(*sets)[0], 0, null);
     vkCmdPushConstants(cmd, layout, VkComputeShader, 0, convert(u32, sizeof(Frame)), bits(void*, frame));
-    vulkan.gpu_dispatch(pass, 1, 1, Effects);
+    vulkan.gpu_dispatch(pass, 1, 1, active);
+}
+
+fn record_component_prefix(pass: GpuComputePass*, pipeline: VkPipelineHandle*, layout: VkPipelineLayoutHandle*,
+        sets: VkDescriptorSetHandle*[2]*, frame: Frame*,
+        requested: u32, control_bytes: u64, command_bytes: u64, asset_bytes: u64): u32 {
+    var active = component_count(requested, control_bytes, command_bytes, asset_bytes);
+    dispatch_component(pass, pipeline, layout, sets, frame, active);
+    return active;
+}
+
+fn record_component(pass: GpuComputePass*, pipeline: VkPipelineHandle*, layout: VkPipelineLayoutHandle*,
+        sets: VkDescriptorSetHandle*[2]*, frame: Frame*): void {
+    dispatch_component(pass, pipeline, layout, sets, frame, Effects);
 }

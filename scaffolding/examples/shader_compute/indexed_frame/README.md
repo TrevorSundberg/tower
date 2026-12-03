@@ -149,3 +149,48 @@ full-island qualification and publication belong to Draw job
 pins independent Draw inputs and expectations. This fixture qualifies the
 Tower ordinary resource combination and selected compiler output on the
 RTX 5060 Ti. It uses a small control window and dedicated ordinary buffers.
+
+## Recording an active prefix
+
+`record_component_prefix` returns the Z count it records. On WebGPU append
+the requested `u32` to the four existing buffer triples. In JS this final
+argument is a Number. On Vulkan pass the requested count and the three
+effective descriptor ranges in bytes after the frame pointer, in control,
+command, asset order. Resolve a whole-buffer range to the bytes from its
+descriptor offset to the buffer end. Vulkan set handles are opaque to the
+recorder. Keep the existing frame, pipeline, local size and caller-owned
+completion sequence described above.
+
+```tower
+var active = record_component_prefix(vk_gpu_compute_pass(cmd), pipeline, layout,
+    &sets, &frame, requested, control_bytes, command_bytes, asset_bytes);
+```
+
+The example records one dispatch of (1, 1, active), including (1, 1, 0) for
+an empty prefix. It lowers an oversized request to the largest complete prefix
+within all three valid bindings. Effect Z consumes control word Z, two packed
+asset vectors at 2Z and 2Z+1, and writes command words 40Z+3 and 40Z+4. A
+180-byte command range includes the last write of the second effect. A
+176-byte range admits only the first. Command indices must fit the shader's
+u32 arithmetic. Callers must also respect their device's dispatch limits.
+The original Tower call and void Wasm export select three groups with the
+original bindings. The original Vulkan call requires descriptors covering
+all three effects.
+
+`check.sh` includes the prefix matrix. To rerun it against its built stock
+application, use a fresh output directory and the build environment above.
+
+```bash
+bash "$d/check_prefix.sh" "$out/replay/ordinary" "$out/prefix"
+```
+
+The sealed input has distinct words at every inactive destination. Requests
+0, 1, 2, 3 and 4 produce the following SHA-256 values for the entire 3,884-byte
+packet after fence or queue completion.
+
+| Requested | Recorded Z | Packet SHA-256 |
+| --- | ---: | --- |
+| 0 | 0 | `9359c3cc31b625f97a181395a51e978895e7a52b9dd99cf2d21b9314c320b9be` |
+| 1 | 1 | `e8c9072dab6577479175ea242217b8340b60e96a69ff87ff8b1ef3db116ff148` |
+| 2 | 2 | `fce710a8fa7cdfad1bbf90982ee530725fd9350edff6d2e26a4c689fffc09261` |
+| 3 or 4 | 3 | `f9318930e2c67cfbe56a181f338e3d2a2d94c43beb065cf15632ae3905f4e84c` |

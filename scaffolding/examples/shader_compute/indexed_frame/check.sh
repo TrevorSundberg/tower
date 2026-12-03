@@ -84,6 +84,7 @@ sed -i 's/+ lane].b/+ lane].a/' "$out/words.tower"
 run edited edited 3
 cp "$example/words.tower" "$out/words.tower"
 run ordinary expected 3
+bash "$example/check_prefix.sh" "$out/ordinary" "$out/prefix"
 if cmp -s "$out/ordinary/expected.bin" "$out/edited/expected.bin"; then echo 'edit did not change expected words' >&2; exit 1; fi
 INDEXED_FRAME_EXPECT_ASSET_BINDING=3 installed "$out/ordinary" "$out/ordinary/cancelled.bin" --cancel | tee "$out/ordinary/cancelled.log"
 cmp "$out/ordinary/input.bin" "$out/ordinary/cancelled.bin"

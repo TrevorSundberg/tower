@@ -21,9 +21,10 @@ fn bind_pair(device: provider.BrowserDevice*, pass: GpuComputePass*, pipeline: G
     provider.webgpu_compute_group(pass, index, group);
 }
 
-export fn record_component(device: provider.BrowserDevice*, pass: GpuComputePass*, pipeline: GpuComputePipeline*,
+export fn record_component_prefix(device: provider.BrowserDevice*, pass: GpuComputePass*, pipeline: GpuComputePipeline*,
     frame: GpuBuffer*, frame_offset: u64, frame_size: u64, control: GpuBuffer*, control_offset: u64, control_size: u64,
-    commands: GpuBuffer*, command_offset: u64, command_size: u64, assets: GpuBuffer*, asset_offset: u64, asset_size: u64): void {
+    commands: GpuBuffer*, command_offset: u64, command_size: u64, assets: GpuBuffer*, asset_offset: u64, asset_size: u64,
+    requested: u32): u32 {
     var parameters = frame_layout();
     var words = word_layout();
     var asset = asset_layout();
@@ -37,5 +38,14 @@ export fn record_component(device: provider.BrowserDevice*, pass: GpuComputePass
     bind_pair(device, pass, pipeline, words.second_group,
         {binding: words.second_binding, buffer: commands, offset: command_offset, size: command_size, ..default},
         {binding: asset.binding, buffer: assets, offset: asset_offset, size: asset_size, ..default});
-    provider.gpu_dispatch(pass, 1, 1, Effects);
+    var active = component_count(requested, control_size, command_size, asset_size);
+    provider.gpu_dispatch(pass, 1, 1, active);
+    return active;
+}
+
+export fn record_component(device: provider.BrowserDevice*, pass: GpuComputePass*, pipeline: GpuComputePipeline*,
+    frame: GpuBuffer*, frame_offset: u64, frame_size: u64, control: GpuBuffer*, control_offset: u64, control_size: u64,
+    commands: GpuBuffer*, command_offset: u64, command_size: u64, assets: GpuBuffer*, asset_offset: u64, asset_size: u64): void {
+    record_component_prefix(device, pass, pipeline, frame, frame_offset, frame_size, control, control_offset, control_size,
+        commands, command_offset, command_size, assets, asset_offset, asset_size, Effects);
 }
