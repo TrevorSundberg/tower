@@ -2167,7 +2167,6 @@ fn wgsl_module(out: ComputeEmission*, text: ByteBuffer*, xy: bool, uniform_color
     var smooth = out.varying == ShaderVarying.SmoothF32;
     var varying = out.varying != ShaderVarying.None;
     var ok = true;
-    if out.parameter_record != null { ok = parameter_wgsl(out, text); }
     if out.storage_parameter != null {
         ok = shader_text(text, "requires readonly_and_readwrite_storage_textures;\n@group(")
             && host_json_unsigned(text, convert(u64, out.storage_group)) && shader_text(text, ") @binding(")
