@@ -1,0 +1,40 @@
+import tower;
+import library.platform;
+
+var BodyCount: usize = 17;
+var InputCapacity: usize = 64;
+var MaxSpeed: i32 = 256;
+var ImpulseScale: i32 = 16;
+
+fn clamp_speed(speed: i32): i32 {
+    if speed > MaxSpeed { return MaxSpeed; }
+    if speed < -MaxSpeed { return -MaxSpeed; }
+    return speed;
+}
+
+fn emit_state(position: i32, velocity: i32): void {
+    var state: i32[2] = {position, velocity};
+    if platform_write(1, bits(u8*, &state[0]), sizeof(decltype(state))) != convert(i64, sizeof(decltype(state))) {
+        trap("Cannot write body state", 1);
+    }
+}
+
+fn advance_later_body(position: i32*, velocity: i32): void {
+    *position += velocity;
+    emit_state(*position, velocity);
+}
+
+var commands: u8[InputCapacity];
+var count = platform_read(0, &commands[0], sizeof(decltype(commands)));
+if count < 0 { trap("Cannot read correction stream", 1); }
+var positions: i32[BodyCount];
+fill(&positions[0], 0, sizeof(decltype(positions)));
+var velocity: i32 = 0;
+for (var tick: usize = 0; tick < convert(usize, count); tick++) {
+    velocity = clamp_speed(velocity + convert(i32, bits(i8, commands[tick])) * ImpulseScale);
+    positions[0] += velocity;
+    emit_state(positions[0], velocity);
+    for (var body: usize = 1; body < BodyCount; body++) {
+        advance_later_body(&positions[body], convert(i32, body) - 9);
+    }
+}

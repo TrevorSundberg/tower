@@ -210518,3 +210518,26 @@ private borrows at `fixed_math.tower:70`. The scalar profile rejected the
 `tower_trap` call at `fixed_math.tower:23`. Those bounded profiles provide no
 optimized native repair receipt for this scene. The Graph and Fast retained
 opcode sessions have separate acceptance paths.
+## Standalone Intgine prediction corrections
+
+Assignment 87b3108c-033a-4f02-8a9c-8741e22a36c8 started from
+10af2be373b8e62ce12ac45349dcdf514746c120, a descendant of 82084d9f.
+The independently authored standalone fixture and reproduction commands are in
+[the prediction benchmark](../scaffolding/benchmarks/intgine/prediction/README.md).
+The Windows x64 host used WSL Linux and Clang/LLVM 19.1.1 with the Windows .NET
+9.0.300 SDK as the fresh C# oracle. The first CMake attempt needed Clang on PATH.
+The first native link then failed on backend_static_bytes until the documented
+TowerBackend.cmake opt-in was applied.
+
+For the 17-body fixed-length history, clean Tower and C# matched every output
+byte. Graph and Fast repaired the mid-history correction and matched undo
+and repeated corrections, with zero dispatches in later independent bodies.
+A clamp-equivalent edit dispatched guest operations and published no changed
+writes. Identical input dispatched zero guest operations. The first length
+failure in both backends was the tick-loop guard on insertion and deletion,
+with Temporal repair requires a new control path. The two-byte boundary
+reproduced the read-count control failure independently. Graph removed the
+conditional stdout effect and retained stderr attribution in the one-byte
+effect case. Fast rejected its control change. The retained scene history
+exercised the 64-byte input capacity. Occurrence-limit saturation, LLVM
+temporal execution and parallel overlap were outside the measured cases.

@@ -1,0 +1,140 @@
+import tower;
+import ...tests.execution_support;
+import ...tests.execution_semantics;
+import ...tests.temporal_opcode_graph_test;
+import ...compiler.execution_session;
+import ...compiler.interpreter_types;
+import ...compiler.execution_graph_temporal;
+import ...compiler.temporal_opcodes;
+import ...compiler.temporal_opcode_types;
+import ...host.driver_platform;
+import ...host.driver_request;
+import ...host.driver_support;
+import ...library.temporal_source_diff;
+import ...library.bytes_types;
+import ...library.bytes_interface;
+
+fn prediction_metrics(run: GraphTemporalRun*, input: u8*, elapsed: u64, later: usize): void {
+    var line: ByteBuffer = default;
+    defer bytes_dispose(&line);
+    execution_check(execution_append_text(&line, input), "record input identity");
+    var repair = &run.repair;
+    opcode_test_number(&line, ",", convert(usize, elapsed));
+    opcode_test_number(&line, ",", run.had_prior ? repair.dispatched.length : run.history.guest_rows);
+    opcode_test_number(&line, ",", run.reused);
+    opcode_test_number(&line, ",", later);
+    opcode_test_number(&line, ",", repair.recorder_dispatches);
+    opcode_test_number(&line, ",", repair.changed_bytes);
+    opcode_test_number(&line, ",", repair.memory_bytes_changed);
+    opcode_test_number(&line, ",", repair.created);
+    opcode_test_number(&line, ",", repair.retired);
+    opcode_test_number(&line, ",", run.changes.length);
+    opcode_test_number(&line, ",", run.history.rows.length);
+    opcode_test_number(&line, ",", opcode_index_bytes(&run.history));
+    execution_check(host_text_terminate(&line), "terminate prediction measurement");
+    puts(line.data);
+}
+
+fn prediction_trace(trace: ByteBuffer*, run: GraphTemporalRun*, prior: GraphTemporalRun*, h: TemporalOpcodeHistory*, revision: usize): void {
+    foreach (var id in &run.repair.dispatched) {
+        var row = &h.rows.data[id-1];
+        opcode_test_number(trace, "dispatch ", revision);
+        opcode_test_number(trace, ",", id);
+        opcode_test_number(trace, ",", convert(usize, row.kind));
+        opcode_test_number(trace, ",", row.node == null ? 0 : sem_get(row.node).start);
+        opcode_test_number(trace, ",", row.node == null ? 0 : sem_get(row.node).end);
+        execution_check(execution_append_text(trace, "\n"), "finish dispatch receipt");
+    }
+    foreach (var &change in &run.changes) {
+        var old = change.previous;
+        var current: GraphWrite = default;
+        if change.after { current = run.writes.data[change.ordinal]; }
+        var count: usize = 0;
+        for (var i: usize = 0; i < old.length || i < current.length; i++) {
+            if i >= old.length || i >= current.length || prior.output.data[old.offset+i] != run.output.data[current.offset+i] { count++; }
+        }
+        opcode_test_number(trace, "write ", revision);
+        opcode_test_number(trace, ",", old.occurrence);
+        opcode_test_number(trace, ",", convert(usize, old.stream));
+        opcode_test_number(trace, ",", old.offset);
+        opcode_test_number(trace, ",", old.length);
+        opcode_test_number(trace, ",", current.occurrence);
+        opcode_test_number(trace, ",", convert(usize, current.stream));
+        opcode_test_number(trace, ",", current.offset);
+        opcode_test_number(trace, ",", current.length);
+        opcode_test_number(trace, ",", count);
+        execution_check(execution_append_text(trace, "\n"), "finish write receipt");
+    }
+}
+
+fn prediction_run(req: DriverRequest*, argc: i32, argv: u8**): i32 {
+    // RESOURCE_ROOT intgine-prediction graph|fast SOURCE TRACE INPUT EXPECTED ...
+    execution_check(argc >= 8 && (argc - 6) % 2 == 0, "prediction arguments");
+    var fast = strcmp(argv[3], "fast") == 0;
+    execution_check(fast || strcmp(argv[3], "graph") == 0, "prediction backend");
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    execution_check(driver_read_file(argv[4], &source), "read prediction source");
+    frontend_modules_configure(req.modules, argv[4], req.root);
+    var session: ExecutionSession = default;
+    defer execution_session_close(&session);
+    execution_compile(&session, source.data, 8, req.modules);
+    var base = execution_semantic_entry_base(req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
+        && opcode_test_enable(&session, request, fast), "enable actual prediction opcode backend");
+    var accepted: ByteBuffer = default;
+    defer bytes_dispose(&accepted);
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    var oracle: ByteBuffer = default;
+    defer bytes_dispose(&oracle);
+    var trace: ByteBuffer = default;
+    defer bytes_dispose(&trace);
+    var has_later = strstr(source.data, "fn advance_later_body(") != null;
+    puts("input,wall_ns,guest_dispatched,reused,later_body_dispatched,recorder_dispatches,input_bytes_changed,memory_bytes_changed,created,retired,changed_writes,history_rows,index_bytes");
+    for (var arg: i32 = 6; arg < argc; arg += 2) {
+        execution_check(driver_read_file(argv[arg], &input) && driver_read_file(argv[arg+1], &oracle), "read revision fixture");
+        var identical = arg != 6 && execution_bytes_equal(input.data, input.length, accepted.data, accepted.length);
+        var start = driver_clock();
+        var image = init(SourceSnapshot) { data: input.data, size: input.length };
+        execution_check(execution_session_graph_begin(&session, 1, convert(u64, arg), image), "begin prediction revision");
+        for (var slice: usize = 0; slice < 10000 && !session.machine.done && !session.machine.failed; slice++) {
+            execution_session_graph_step(&session, 1024);
+        }
+        var graph = session.graph_temporal;
+        if !graph_prepare_result(graph) {
+            var diagnostic: ByteBuffer = default;
+            defer bytes_dispose(&diagnostic);
+            opcode_test_number(&diagnostic, "failure revision ", convert(usize, (arg-6)/2));
+            opcode_test_number(&diagnostic, ", global span start ", session.machine.error_offset);
+            opcode_test_number(&diagnostic, ", entry base ", base);
+            execution_check(execution_append_text(&diagnostic, "\n"), "finish failure receipt");
+            execution_check(bytes_append(&trace, diagnostic.data, diagnostic.length)
+                && driver_write_file(argv[5], trace.data, trace.length), "preserve rejected revision trace");
+            execution_error(argv[arg], session.error.data ?? "prediction candidate did not complete");
+            return 1;
+        }
+        var prepared = driver_clock();
+        var prior = graph.accepted;
+        var run = graph.candidate;
+        execution_check(execution_bytes_equal(run.output.data, run.output.length, oracle.data, oracle.length), argv[arg]);
+        prediction_trace(&trace, run, prior, graph_opcode_history(graph, run), convert(usize, (arg-6)/2));
+        var publish = driver_clock();
+        execution_check(graph_accept(graph), "publish verified prediction candidate");
+        var elapsed = (prepared - start) + (driver_clock() - publish);
+        execution_check(run.checkpoints.length == 0, "prediction used opcode history");
+        if identical { execution_check(run.repair.dispatched.length == 0 && run.changes.length == 0, "prediction no-op"); }
+        var later: usize = 0;
+        if has_later { later = opcode_test_count(run, source.data, base, "fn advance_later_body(", !run.had_prior); }
+        prediction_metrics(run, argv[arg], elapsed, later);
+        if has_later && run.had_prior && input.length == accepted.length {
+            execution_check(later == 0, "later independent body remains reusable");
+        }
+        var previous = accepted;
+        accepted = input;
+        input = previous;
+    }
+    execution_check(driver_write_file(argv[5], trace.data, trace.length), "save prediction trace");
+    return 0;
+}

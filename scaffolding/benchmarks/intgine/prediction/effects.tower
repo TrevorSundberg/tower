@@ -1,0 +1,9 @@
+import tower;
+import library.platform;
+
+var command: u8 = 0;
+platform_read(0, &command, 1);
+if command == 65 {
+    platform_write(1, &command, 1);
+}
+platform_write(2, &command, 1);
