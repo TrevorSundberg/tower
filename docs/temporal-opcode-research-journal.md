@@ -205463,6 +205463,88 @@ Both served CNAME and app.js matched their manifest entries. The Jenkins
 job API still required authentication. Host 12 could verify neither a
 matching successful build nor a site archive for the WebGPU encoder source.
 
+### X11 platform input adoption for Pong on rendering host 12
+
+Rendering assignment `77112fc6-f86b-45a8-a68d-d3b9f33e2ada` started at
+`d21b94881299dc148bb204ab1f6511c9093fe0b2`. Inputs are the frame pump
+at `a2590466`, Win32 session at `11efbaef`, renderer at `0c19fc1e`,
+and shared canvas/session at `0e126d91` with pointer units at `8c14067a`.
+The XCB callback already receives borrowed events on the frame owner's
+thread and updates the client extent before ConfigureNotify delivery.
+Pong already samples PlatformInput and retains pointer edges across zero
+fixed updates. The proposed adapter maps XKB physical key names, releases
+both input owners on blur, and feeds the same callback on native Linux.
+The unchanged pump passed its twelve-paint check on a private TigerVNC X
+display. The first SDK-only link lacked libc.so.6. A sysroot combining
+the installed SDK startup objects and host glibc linked successfully.
+
+The implemented X11 adapter uses the existing per-window XCB queue. XKB
+names map physical keys to distinct PlatformInput bits. The event thread
+samples controls once before the ordinary 120 Hz update. A 320 × 240
+window grew to 320 × 400 while live. The replay checked simultaneous keys
+in both directions, release of one alias while another stayed held, motion
+on a zero-step callback, a later keyboard step with stationary pointer,
+blur with a second retained edge, click to refocus, and WM_DELETE_WINDOW
+with a held key, both pointer edges and an outstanding frame. Reopening the
+same owner produced a clean first frame. Its next W input drove a real
+Present update with a measured interval. The standalone console accepted
+an injected W press and closed normally, ending its capture at tick 21
+with paddle 213 thousandths and score 0–0.
+
+The fixture controls the ten scripted frame times independently of server
+event delivery. A second Tower Game consumes the expected controls via
+`tick`. All seven ticks matched the controls, paddle positions, ball,
+velocity and scores. The last scripted player position has f32 bits
+`3f000000`. The paced reopen additionally compares against a new Session
+advanced with the captured delta. The five platform and six game tests
+passed. Ten repeated native replays passed on Xtigervnc 1.12.0, X.Org
+1.21.1.6, 800 × 600, depth 24, with XTEST and Present. These observations
+cover server input injection and headless window delivery. Physical
+devices, scanout and GPU rendering have separate qualification.
+
+Early test builds caught unsupported hex literal spelling and a type
+mismatch in the fixture length. Float varargs in an exploratory trace
+printed inconsistent values despite matching game fields. The final trace
+prints integer float bits. A timer-based close fixture allowed an already
+due deadline to run before server confirmation. The final test uses the
+ordinary Present request and an ordered WM close message. An uninitialized
+fixture flag also caused a false entry into the reopen check. The replay
+now initializes its control state. A missing display exits 1 with
+`XOpenDisplay failed`. On isolated copies, each of the five X libraries,
+Scrt1.o, libc.so.6 and runtime-host-linux-x64.ll independently triggered one
+relink of each importing entry followed by a clean make. The interactive
+entry stayed clean when only the XTEST library changed.
+
+Host 12 used a Ryzen 5 5600X (6C/12T), Linux x86-64, LLVM 19.1.7 and the
+checked bootstrap `fd5d62e6`. Both timing locks were held, the application
+was pinned to CPU 2, one guest thread ran, and load averages at entry were
+0.13/0.17/0.54. The buffered dispatch microbenchmark issues one alternating
+key and one pointer motion per tick and hashes all game fields and held keys.
+The baseline calls PlatformInput directly with the pre-change Pong sampler
+at `d21b9488`. The candidate decodes the equivalent XCB records before the
+same update. Six interleaved process samples per path and size used warm
+filesystem inputs. Median loop wall/CPU times were 55.53/55.28 µs direct
+and 58.79/58.54 µs through XCB at 240 ticks (hash 331425880). At 2,000,000
+ticks they were 448.71/448.51 ms and 477.10/476.99 ms (hash 4065175673).
+This measures about 14 ns added per key/motion pair at the larger size.
+The X server and wire transport are outside that measured loop. The
+adapter keeps 1,028 bytes per owner, frees the XKB description after
+mapping and allocates nothing per translated event. Linux VmHWM on separate
+single-threaded large runs was 1,868 KiB direct and 1,848 KiB translated.
+The native replay's 100 ms delayed server key woke an idle owner with a
+median 100.51 ms wall and 51.1 µs owner CPU over ten repetitions. The
+unchanged frame-pump eventfd control measured 100.15 ms and 53.3 µs.
+
+ASan with leak detection, LLVM bounds instrumentation and TSan each
+completed the native XTEST replay. The X11 client libraries are system
+binaries. The application uses one owner thread. The disassemblies show
+ASan and TSan instrumentation on `x_input_event`. Three TSan starts failed
+on an unexpected address mapping and one exited on SIGSEGV before output
+before the fifth completed. Bounds instrumentation covers the checks LLVM
+can derive from the emitted IR. The normal build and replay commands are in
+the [Pong instructions](../scaffolding/examples/pong/README.md#linux-keyboard-and-pointer-input).
+
+
 ### Retiring an installed WebGPU scene/mip recorder
 
 Rendering assigned host 12 task `2678108b-c4d0-456b-8b39-b1ebd2bc011b`.

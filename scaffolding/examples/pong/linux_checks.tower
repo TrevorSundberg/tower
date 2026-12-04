@@ -1,0 +1,194 @@
+import tower;
+import game;
+import linux_session;
+import library.platform_input;
+import library.frame_clock;
+import library.graphics.linux.frame_window;
+import library.graphics.linux.frame_pump;
+import library.graphics.linux.window_input;
+import library.graphics.linux.present_clock;
+
+extern fn XKeysymToKeycode(display: FrameXDisplay*, symbol: usize): u8;
+extern fn XTestFakeKeyEvent(display: FrameXDisplay*, code: u32, down: i32, delay_ms: usize): i32;
+extern fn XTestFakeButtonEvent(display: FrameXDisplay*, button: u32, down: i32, delay_ms: usize): i32;
+extern fn XWarpPointer(display: FrameXDisplay*, src: usize, dest: usize, sx: i32, sy: i32, sw: u32, sh: u32, x: i32, y: i32): i32;
+extern fn XResizeWindow(display: FrameXDisplay*, window: usize, width: u32, height: u32): i32;
+
+extern fn xcb_send_event(conn: FrameConnection*, propagate: u8, window: u32, mask: u32, event: ClientEvent*): u32;
+extern fn exit(code: i32): void;
+extern fn printf(fmt: u8*, a: u64, b: i32, c: i32, d: i32, e: i32): i32;
+
+fn require(ok: bool, why: u8*): void { if !ok { puts(why); exit(1); } }
+
+// XTEST injection uses the US keysyms on this fixture's display. Production
+// resolves XKB physical positions independently of this lookup.
+var W: usize = 119; var S: usize = 115; var Up: usize = 65362; var Down: usize = 65364;
+fn key(x: XFrameWindow*, symbol: usize, down: bool, delay: usize): void {
+    var code = XKeysymToKeycode(x.display, symbol);
+    require(code != 0 && XTestFakeKeyEvent(x.display, convert(u32, code), convert(i32, down), delay) != 0, "XTEST key failed");
+}
+fn move(x: XFrameWindow*, y: i32): void { XWarpPointer(x.display, 0, x.window, 0, 0, 0, 0, 20, y); }
+
+var barrier_atom: u32 = 0; var phase: usize = 0; var reopened: bool; var live_key_sent: bool = false; var waiting_focus: bool = false;
+var now: u64 = 0; var ticks: u64 = 0; var replay: Game;
+var sampled_controls: Controls;
+fn capture_controls(pong: LinuxPong*, frame: RequestedFrame*, controls: Controls, batch: FixedBatch*): void { sampled_controls = controls; }
+var live_replay: Session;
+var idle_start: u64; var idle_cpu: u64;
+fn barrier(x: XFrameWindow*): void {
+    var marker: ClientEvent = {kind: FrameClientMessage, format: FrameAtomFormat, window: convert(u32, x.window), atom: barrier_atom, ..default};
+    var conn = XGetXCBConnection(x.display);
+    XFlush(x.display);
+    xcb_send_event(conn, 0, marker.window, 0, &marker);
+    require(xcb_flush(conn) > 0, "could not flush ordered X event barrier");
+}
+
+struct Sample {
+    held: u32; pressed: u32; released: u32; focused: bool; motion: bool; y: f64;
+    step: bool; axis: f32; snap: bool; target: f32;
+}
+// Each row describes the expected server-event snapshot and the independent
+// controls consumed by the indicated tick. The first snap crosses a zero-step frame.
+var recording: Sample[10] = {
+    {held: 5, pressed: 5, focused: true, motion: true, y: 60.0, ..default},
+    {held: 4, released: 1, focused: true, step: true, axis: 1.0, snap: true, target: 0.5, ..default},
+    {held: 4, focused: true, step: true, axis: 1.0, ..default},
+    {held: 15, pressed: 11, focused: true, step: true, ..default},
+    {held: 8, released: 7, focused: true, step: true, axis: -1.0, ..default},
+    {held: 2, pressed: 2, released: 8, focused: true, step: true, axis: -1.0, ..default},
+    {held: 2, focused: true, motion: true, y: 300.0, ..default},
+    {released: 2, step: true, ..default},
+    {held: 4, pressed: 4, focused: true, motion: true, y: 100.0, step: true, axis: 1.0, snap: true, target: 0.5, ..default},
+    {held: 4, focused: true, motion: true, y: 200.0, ..default}
+};
+fn send_group(x: XFrameWindow*): void {
+    if phase == 0 {
+        XSetInputFocus(x.display, x.window, XPointerRoot, 0); move(x, 60);
+        key(x, W, true, 0); key(x, Up, true, 0);
+    }
+    if phase == 1 { key(x, W, false, 0); }
+    if phase == 2 { move(x, 60); }
+    if phase == 3 { key(x, W, true, 0); key(x, S, true, 0); key(x, Down, true, 0); }
+    if phase == 4 { key(x, Up, false, 0); key(x, W, false, 0); key(x, S, false, 0); }
+    if phase == 5 {
+        require(linux_frame_time(FrameMonotonic, &idle_start) && linux_frame_time(FrameThreadCpu, &idle_cpu), "idle clock unavailable");
+        key(x, S, true, 100); key(x, Down, false, 0);
+    }
+    if phase == 6 { XResizeWindow(x.display, x.window, 320, 400); move(x, 300); }
+    if phase == 7 {
+        XSetInputFocus(x.display, 0, XPointerRoot, 0); move(x, 10); key(x, S, false, 0);
+    }
+    if phase == 8 {
+        waiting_focus = true;
+        require(XTestFakeButtonEvent(x.display, 1, 1, 0) != 0 && XTestFakeButtonEvent(x.display, 1, 0, 0) != 0, "XTEST click failed");
+        XFlush(x.display); return;
+    }
+    if phase == 9 { move(x, 200); }
+    barrier(x);
+}
+
+fn same_game(a: Game, b: Game): bool {
+    return a.player == b.player && a.computer == b.computer && a.ball.x == b.ball.x && a.ball.y == b.ball.y
+        && a.velocity.x == b.velocity.x && a.velocity.y == b.velocity.y
+        && a.player_score == b.player_score && a.computer_score == b.computer_score;
+}
+fn check_sample(pong: LinuxPong*): void {
+    var x = &pong.host;
+    var row = recording[phase];
+    var copy = pong.state.input;
+    var seen = sample_input(&copy, x.width, x.height);
+    printf("frame=%lu held=%d focused=%d pointer_y=%d paddle_bits=%08x\n", convert(u64, phase),
+        convert(i32, seen.keyboard.held), convert(i32, seen.focused), convert(i32, seen.y), bits(i32, pong.state.session.game.player));
+    require(seen.keyboard.held == row.held && seen.keyboard.pressed == row.pressed && seen.keyboard.released == row.released, "key edges differ from recording");
+    require(seen.focused == row.focused && seen.moved == row.motion && (!row.motion || seen.y == row.y), "pointer or focus differs from recording");
+    require(phase < 6 || x.height == 400, "ConfigureNotify missing");
+    if phase == 5 {
+        var end: u64; var cpu: u64;
+        require(linux_frame_time(FrameMonotonic, &end) && linux_frame_time(FrameThreadCpu, &cpu), "idle clock failed");
+        printf("idle_wall_ns=%lu owner_cpu_ns=%d pending=%d\n", end - idle_start, convert(i32, cpu - idle_cpu), convert(i32, pong.frames.pending), 0, 0);
+        require(end - idle_start >= 90000000 && pong.frames.pending == 0, "idle receiver did not wait for delayed key");
+    }
+    var carried = pong.state.session.pointer_pending;
+    var carried_y = pong.state.session.pointer_y;
+    if row.step {
+        ticks++;
+        require(frame_deadline(pong.state.session.clock.cadence, ticks, &now), "fixture tick overflow");
+        tick(&replay, {axis: row.axis, pointer_moved: row.snap, pointer_y: row.target});
+    }
+    var ticket: FrameTicket;
+    require(request_frame(&pong.frames, &ticket) == FrameRequestResult.Scheduled
+        && frame_timer_event(&pong.frames, ticket, now, x.width, x.height)
+        && dispatch_frame(&pong.frames, now, x.context, linux_pong_frame), "scripted requested frame failed");
+    if row.step {
+        var snapped = sampled_controls.pointer_moved || carried;
+        var target = sampled_controls.pointer_moved ? sampled_controls.pointer_y : carried_y;
+        require(sampled_controls.axis == row.axis && snapped == row.snap && (!snapped || target == row.target), "tick controls differ from recording");
+    }
+    require(pong.state.session.clock.index == ticks && same_game(pong.state.session.game, replay), "per-tick game differs from independent replay");
+    require(pong.state.session.pointer_pending == (!row.step && row.motion), "zero-step pointer retention differed");
+    printf("ticks=%lu axis=%d snap=%d target_bits=%08x paddle_bits=%08x\n", ticks, convert(i32, row.axis),
+        convert(i32, row.snap), bits(i32, row.target), bits(i32, replay.player));
+    cancel_frame(&pong.frames);
+    phase++;
+    if phase < sizeof(decltype(recording)) / sizeof(Sample) { send_group(x); }
+    else { move(x, 201); barrier(x); }
+}
+fn checked_event(x: XFrameWindow*, kind: u8, raw: u8*): void {
+    linux_pong_event(x, kind, raw);
+    if waiting_focus && kind == XFocusIn {
+        waiting_focus = false; key(x, Up, true, 0); move(x, 100); barrier(x);
+    }
+    if kind != FrameClientMessage || bits(ClientEvent*, raw).atom != barrier_atom { return; }
+    var pong = bits(LinuxPong*, x.context);
+    if phase < sizeof(decltype(recording)) / sizeof(Sample) { check_sample(pong); return; }
+    require(pong.state.input.pending.moved && pong.state.input.pending.keyboard.held == 4
+        && pong.state.session.pointer_pending, "input missing before close");
+    linux_pong_request(pong);
+    var message: ClientEvent = {kind: FrameClientMessage, format: FrameAtomFormat, window: convert(u32, x.window),
+        atom: convert(u32, XInternAtom(x.display, "WM_PROTOCOLS", 1)), ..default};
+    message.data[0] = convert(u32, XInternAtom(x.display, "WM_DELETE_WINDOW", 1));
+    var conn = XGetXCBConnection(x.display);
+    xcb_send_event(conn, 0, message.window, 0, &message);
+    key(x, Up, false, 0); XFlush(x.display);
+}
+fn first_frame(context: void*, frame: RequestedFrame*): void {
+    var pong = bits(LinuxPong*, context);
+    printf("native_callback_ns=%lu reopened=%d held=%d retained=%d phase=%d\n", frame.elapsed, convert(i32, reopened), convert(i32, pong.state.input.pending.keyboard.held), convert(i32, pong.state.session.pointer_pending), convert(i32, phase));
+    if live_key_sent {
+        linux_pong_frame(context, frame);
+        var batch: FixedBatch;
+        require(advance_frame(&live_replay, frame.elapsed, {axis: 1.0, ..default}, &batch)
+            && sampled_controls.axis == 1.0 && !sampled_controls.pointer_moved
+            && same_game(pong.state.session.game, live_replay.game), "reopened paced update differs from held-W replay");
+        if batch.steps == 0 { return; }
+        key(&pong.host, W, false, 0); XFlush(pong.host.display);
+        close_frames(&pong.frames); return;
+    }
+    require(frame.elapsed == 0 && pong.state.input.pending.keyboard.held == 0 && !pong.state.session.pointer_pending, "first frame inherited input");
+    linux_pong_frame(context, frame);
+    require(same_game(pong.state.session.game, new_game()), "first frame inherited game state");
+    if reopened {
+        require(start_session(FrameNanoseconds, &live_replay), "live reference clock");
+        XSetInputFocus(pong.host.display, pong.host.window, XPointerRoot, 0);
+        key(&pong.host, W, true, 0); XFlush(pong.host.display); live_key_sent = true; return;
+    }
+    stop_frames(&pong.frames);
+    barrier_atom = convert(u32, XInternAtom(pong.host.display, "TOWER_INPUT_TEST_BARRIER", 0));
+    require(barrier_atom != 0, "missing barrier atom");
+    send_group(&pong.host);
+}
+fn run_checks(): void {
+    var pong: LinuxPong = default; replay = new_game();
+    for (var run: u32 = 0; run < 2; run++) {
+        reopened = run != 0;
+        require(open_linux_pong(&pong, 320, 240, capture_controls), "session open failed");
+        pong.host.input = checked_event; pong.host.frame = first_frame;
+        require(run_x_frames(&pong.host, "Linux Pong replay", true, 60, 1) && !pong.failed, "X11 pump failed");
+        require(pong.frames.closed && pong.frames.pending == 0 && !pong.state.input.pending.focused
+            && pong.state.input.pending.keyboard.held == 0 && !pong.state.input.pending.moved
+            && !pong.state.session.pointer_pending, "shutdown retained input");
+    }
+    require(phase == sizeof(decltype(recording)) / sizeof(Sample) && ticks == 7, "missing replay rows");
+    puts("PASS 10 native input snapshots, 7 independently replayed ticks, pending close and fresh reopen");
+}
+run_checks();

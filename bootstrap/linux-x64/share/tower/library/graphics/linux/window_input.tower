@@ -1,0 +1,86 @@
+// Linux x86-64 XCB wire records and Xlib XKB descriptor prefixes.
+import tower;
+import library.platform_input;
+import library.graphics.linux.frame_window;
+
+var XKeyRelease: u8 = 3;
+var XMotion: u8 = 6;
+var XFocusIn: u8 = 9;
+var XFocusOut: u8 = 10;
+var XWindowInputMask: i64 = 1 | 2 | 4 | 64 | (1 << 21); // key, button press, motion, focus
+var XCoreKeyboard: u32 = 256;
+var XKeyNamesMask: u32 = 1 << 9;
+var XPointerRoot: i32 = 1;
+struct XDeviceEvent {
+    kind: u8; detail: u8; sequence: u16; time: u32; root: u32; window: u32; child: u32;
+    root_x: i16; root_y: i16; x: i16; y: i16; state: u16; same_screen: u8;
+}
+struct XKeyName { bytes: u8[4]; }
+struct XKeyboardNames {
+    keycodes: usize; geometry: usize; symbols: usize; types: usize; compat: usize;
+    virtual_mods: usize[16]; indicators: usize[32]; groups: usize[4]; keys: XKeyName*;
+}
+struct XKeyboardDesc {
+    display: FrameXDisplay*; flags: u16; device: u16; minimum: u8; maximum: u8;
+    controls: void*; server: void*; map: void*; indicators: void*; names: XKeyboardNames*;
+}
+extern fn XkbGetMap(display: FrameXDisplay*, which: u32, device: u32): XKeyboardDesc*;
+extern fn XkbGetNames(display: FrameXDisplay*, which: u32, desc: XKeyboardDesc*): i32;
+extern fn XkbFreeKeyboard(desc: XKeyboardDesc*, which: u32, all: i32): void;
+extern fn XkbSetDetectableAutoRepeat(display: FrameXDisplay*, enabled: i32, supported: i32*): i32;
+extern fn XSetInputFocus(display: FrameXDisplay*, window: usize, revert: i32, time: usize): i32;
+extern fn memcmp(a: u8*, b: u8*, length: usize): i32;
+struct XWindowInput { buttons: InputButton[256]; last_x: i16; last_y: i16; }
+
+// Keycodes belong to this server. Resolve the physical positions once per map.
+fn x_input_open(keys: XWindowInput*, display: FrameXDisplay*): bool {
+    var supported: i32;
+    if XkbSetDetectableAutoRepeat(display, 1, &supported) == 0 || supported == 0 { return false; }
+    var desc = XkbGetMap(display, 0, XCoreKeyboard);
+    if desc == null { return false; }
+    defer XkbFreeKeyboard(desc, 0, 1);
+    if XkbGetNames(display, XKeyNamesMask, desc) != 0 || desc.names == null || desc.names.keys == null { return false; }
+    keys[0] = default;
+    for (var i = convert(u32, desc.minimum); i <= convert(u32, desc.maximum); i++) {
+        var name = &desc.names.keys[i].bytes[0];
+        if memcmp(name, "AD02", 4) == 0 { keys.buttons[i] = InputButton.W; }
+        if memcmp(name, "AC02", 4) == 0 { keys.buttons[i] = InputButton.S; }
+        if memcmp(name, "UP", 3) == 0 { keys.buttons[i] = InputButton.Up; }
+        if memcmp(name, "DOWN", 4) == 0 { keys.buttons[i] = InputButton.Down; }
+        if memcmp(name, "LEFT", 4) == 0 { keys.buttons[i] = InputButton.Left; }
+        if memcmp(name, "RGHT", 4) == 0 { keys.buttons[i] = InputButton.Right; }
+    }
+    return true;
+}
+
+// The frame owner calls this on its event thread. Focus and teardown records
+// have no X server timestamp. Retain the last device time for those transitions.
+fn x_input_event(keys: XWindowInput*, input: PlatformInput*, x: XFrameWindow*, kind: u8, raw: u8*): void {
+    if kind == XFocusIn || kind == XFocusOut || kind == FrameUnmapNotify {
+        input_focus(input, kind == XFocusIn, input.pending.timestamp_ms);
+        return;
+    }
+    if kind != FrameKeyPress && kind != XKeyRelease && kind != XMotion && kind != FrameButtonPress { return; }
+    var event = bits(XDeviceEvent*, raw);
+    if event.window != convert(u32, x.window) { return; }
+    if kind == FrameButtonPress {
+        if event.detail == 1 && !input.pending.focused {
+            XSetInputFocus(x.display, x.window, XPointerRoot, convert(usize, event.time));
+            XFlush(x.display);
+        }
+        return;
+    }
+    if !input.pending.focused { return; }
+    var ms = convert(f64, event.time);
+    if kind == XMotion {
+        var px = convert(f64, event.x); var py = convert(f64, event.y);
+        var width = convert(f64, x.width); var height = convert(f64, x.height);
+        var dx: f64 = 0.0; var dy: f64 = 0.0;
+        if input.pending.positioned { dx = px - convert(f64, keys.last_x); dy = py - convert(f64, keys.last_y); }
+        keys.last_x = event.x; keys.last_y = event.y;
+        input_motion(input, PointerKind.Mouse, 1, ms, px, py, dx, dy, width, height, x.width, x.height);
+        return;
+    }
+    var button = keys.buttons[event.detail];
+    if convert(u32, button) != 0 { input_key(input, button, kind == FrameKeyPress, ms); }
+}

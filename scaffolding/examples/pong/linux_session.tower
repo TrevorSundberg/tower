@@ -1,0 +1,53 @@
+import tower;
+import library.frame_clock;
+import library.platform_input;
+import library.graphics.linux.frame_pump;
+import library.graphics.linux.frame_window;
+import library.graphics.linux.window_input;
+import game;
+import platform_session;
+
+struct LinuxPong {
+    state: PlatformPong; frames: FrameRequests; host: XFrameWindow; keys: XWindowInput;
+    failed: bool; paint: function(void, LinuxPong*, RequestedFrame*, Controls, FixedBatch*);
+}
+fn linux_pong_request(pong: LinuxPong*): void {
+    var ticket: FrameTicket;
+    if request_frame(&pong.frames, &ticket) == FrameRequestResult.Refused {
+        puts("Pong frame request refused"); pong.failed = true; close_frames(&pong.frames);
+    }
+}
+fn linux_pong_frame(context: void*, frame: RequestedFrame*): void {
+    var pong = bits(LinuxPong*, context);
+    var batch: FixedBatch;
+    var controls = sample_pong_controls(&pong.state, pong.host.width, pong.host.height);
+    if !advance_frame(&pong.state.session, frame.elapsed, controls, &batch) {
+        puts("Pong fixed-step clock failed"); pong.failed = true; close_frames(&pong.frames); return;
+    }
+    if pong.paint != null { pong.paint(pong, frame, controls, &batch); }
+    if !pong.frames.closed { linux_pong_request(pong); }
+}
+fn linux_pong_event(x: XFrameWindow*, kind: u8, raw: u8*): void {
+    var pong = bits(LinuxPong*, x.context);
+    if kind == FrameMapNotify {
+        if !x_input_open(&pong.keys, x.display) {
+            puts("XKB physical key names or detectable repeat unavailable");
+            pong.failed = true; close_frames(&pong.frames); return;
+        }
+        linux_pong_request(pong);
+    }
+    x_input_event(&pong.keys, &pong.state.input, x, kind, raw);
+    if kind == XFocusOut || kind == FrameUnmapNotify { release_pending_input(&pong.state.session); }
+}
+fn linux_pong_shutdown(x: XFrameWindow*): void {
+    var pong = bits(LinuxPong*, x.context);
+    input_focus(&pong.state.input, false, pong.state.input.pending.timestamp_ms);
+    release_pending_input(&pong.state.session);
+}
+fn open_linux_pong(pong: LinuxPong*, width: u32, height: u32, paint: function(void, LinuxPong*, RequestedFrame*, Controls, FixedBatch*)): bool {
+    if pong.host.display != null { return false; }
+    pong[0] = {paint: paint, ..default};
+    pong.host = {frames: &pong.frames, context: bits(void*, pong), frame: linux_pong_frame, width: width,
+        height: height, input: linux_pong_event, input_mask: XWindowInputMask, shutdown: linux_pong_shutdown, ..default};
+    return start_session(FrameNanoseconds, &pong.state.session);
+}

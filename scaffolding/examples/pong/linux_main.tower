@@ -1,0 +1,21 @@
+import tower;
+import linux_session;
+import game;
+import library.frame_clock;
+import library.graphics.linux.frame_window;
+
+extern fn printf(fmt: u8*, index: u64, player: i32, x: i32, y: i32, a: u32, b: u32): i32;
+extern fn fflush(stream: void*): i32;
+extern fn exit(code: i32): void;
+fn console_frame(pong: LinuxPong*, frame: RequestedFrame*, controls: Controls, batch: FixedBatch*): void {
+    if batch.steps == 0 { return; }
+    var game = pong.state.session.game;
+    printf("tick %lu  paddle %d  ball (%d, %d) [thousandths]  score %u:%u\r",
+        batch.last_step, convert(i32, game.player * 1000.0), convert(i32, game.ball.x * 1000.0), convert(i32, game.ball.y * 1000.0),
+        game.player_score, game.computer_score);
+    fflush(null);
+}
+var pong: LinuxPong = default;
+puts("Tower Pong input console. Click the X11 window, then use W/S, arrows or the mouse.");
+if !open_linux_pong(&pong, 640, 480, console_frame)
+    || !run_x_frames(&pong.host, "Tower Pong input", true, 60, 1) || pong.failed { exit(1); }

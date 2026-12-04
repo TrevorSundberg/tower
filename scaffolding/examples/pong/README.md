@@ -28,6 +28,44 @@ the selected queue and enabled features. WebGPU records individual indirect
 on the frame provider. Its optional counted multi-draw belongs to a separate
 caller-pass provider. The frame provider exposes no direct indexed draw.
 
+## Linux keyboard and pointer input
+
+The simulation console opens an X11 window and reports the paddle, ball and
+score in the terminal. Click the window to focus it. Use the physical W/S
+positions, Up/Down, or move the mouse to position the paddle. Close the
+window to exit. Vulkan and WebGPU rendering have their own entries.
+
+Build from the repository root on x86-64 Linux with the development bootstrap,
+LLVM 19, the Linux target SDK and the X11 libraries used by the requested-frame
+example. The replay also links the system XTEST library.
+
+```sh
+rules="$PWD/scaffolding/examples/pong/linux.mk"
+mkdir -p build/pong_input
+make -C build/pong_input -f "$rules" all
+build/pong_input/linux_main
+```
+
+Run the replay on a dedicated X11 display with XKB, Present, XTEST and a US
+keymap. The fixture injects key and button events, changes focus and moves
+the pointer. On this slot a private TigerVNC X server provided that display.
+With `DISPLAY` and `XAUTHORITY` pointing to it, run either the full input
+check or the already-built replay.
+
+```sh
+make -C build/pong_input -f "$rules" check
+timeout 10 build/pong_input/linux_checks
+```
+
+Expect five platform tests, six game tests and a native receipt for ten
+input snapshots, seven fixed ticks and a fresh window lifetime. The replay
+sets deterministic timestamps for the ten scripted callbacks. A separate
+held-W update on the reopened window uses the actual Present callback
+interval. The shipped adapter reads physical XKB key names on map and uses
+detectable autorepeat. Opposite directions cancel. Focus loss and unmap
+release held keys and motion retained by a zero-step frame. The native
+core pointer reports client pixels and X server event times in milliseconds.
+
 ## Build and compare
 
 From the Tower root, with LLVM 19, its Linux sysroot, Vulkan loader, SDK tools,

@@ -9,7 +9,7 @@ struct PlatformPong { session: Session; input: PlatformInput; }
 
 fn release_pong_motion(context: void*): void { release_pending_input(bits(Session*, context)); }
 
-fn pong_update(state: PlatformPong*, frame: RequestedFrame*, width: u32, height: u32, batch: FixedBatch*): bool {
+fn sample_pong_controls(state: PlatformPong*, width: u32, height: u32): Controls {
     var snapshot = sample_input(&state.input, width, height);
     var held = snapshot.keyboard.held;
     var up = (held & (convert(u32, InputButton.W) | convert(u32, InputButton.Up))) != 0;
@@ -17,5 +17,10 @@ fn pong_update(state: PlatformPong*, frame: RequestedFrame*, width: u32, height:
     var axis = up || down ? convert(f32, convert(i32, up) - convert(i32, down)) : snapshot.controller.y;
     var controls: Controls = {axis: axis, pointer_moved: snapshot.moved, ..default};
     if snapshot.moved { controls.pointer_y = 1.0 - 2.0 * convert(f32, snapshot.y) / convert(f32, height); }
+    return controls;
+}
+
+fn pong_update(state: PlatformPong*, frame: RequestedFrame*, width: u32, height: u32, batch: FixedBatch*): bool {
+    var controls = sample_pong_controls(state, width, height);
     return advance_frame(&state.session, frame.elapsed, controls, batch);
 }

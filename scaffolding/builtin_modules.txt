@@ -51,6 +51,7 @@ library/graphics/graphics_shader_input.tower
 library/graphics/linux/frame_pump.tower
 library/graphics/linux/frame_window.tower
 library/graphics/linux/present_clock.tower
+library/graphics/linux/window_input.tower
 library/graphics/metal/gpu_commands_arm64.tower
 library/graphics/metal/raw_commands.tower
 library/graphics/providers/catalog.tower
