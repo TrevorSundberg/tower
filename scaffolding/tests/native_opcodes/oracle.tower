@@ -1,0 +1,41 @@
+import tower;
+import ..library.bytes;
+import ..library.bytes_types;
+import ..host.platform_output;
+
+// The independent optimized module keeps every original guest instruction.
+// Link only its three platform imports to this serial test transcript.
+extern fn fresh_root(): void;
+var oracle_input: u8*;
+var oracle_size: usize;
+var oracle_position: usize;
+var oracle_stdout: ByteBuffer;
+var oracle_stderr: ByteBuffer;
+
+export fn fresh_read(stream:u32, dest:u8*, size:usize): i64 {
+    if stream != 0 { return -1; }
+    var count = oracle_size-oracle_position;
+    if count > size { count = size; }
+    if count != 0 { copy(dest,oracle_input+oracle_position,count); }
+    oracle_position += count;
+    return convert(i64,count);
+}
+
+export fn fresh_write(stream:u32, data:u8*, size:usize): i64 {
+    if stream != 1 && stream != 2 { return -1; }
+    if !bytes_append(stream == 1 ? &oracle_stdout : &oracle_stderr,data,size) { return -1; }
+    return convert(i64,size);
+}
+
+export fn fresh_print(kind:u32,value:u64,width:u32): void {
+    var text:u8[80];
+    var size = runtime_format_value(&text[0],sizeof(decltype(text)),kind,value,width);
+    if size == 0 || fresh_write(1,&text[0],size) != convert(i64,size) { trap("Fresh print failed",0); }
+}
+
+fn fresh(input:u8*,size:usize): void {
+    oracle_input=input; oracle_size=size; oracle_position=0;
+    oracle_stdout.length=0; oracle_stderr.length=0;
+    fresh_root();
+    oracle_input=null;
+}

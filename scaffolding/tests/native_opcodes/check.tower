@@ -1,0 +1,202 @@
+import tower;
+import oracle;
+import ..library.bytes;
+import ..host.native_opcode_session;
+import ..compiler.temporal_opcodes;
+import ..compiler.temporal_opcode_types;
+import ..library.bytes_types;
+import ..library.work_vector;
+import ..host.memory;
+
+extern fn tower_native_record_v1(session: NativeOpcodeSession*): void;
+extern fn printf(fmt: u8*, a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,g:u64,h:u64): i32;
+extern fn puts(text: u8*): i32;
+extern fn strlen(text: u8*): usize;
+extern fn strcmp(a:u8*,b:u8*): i32;
+extern fn memcmp(a:u8*,b:u8*,n:usize): i32;
+extern fn atoi(text:u8*): i32;
+
+struct Clock { seconds: i64; nanos: i64; }
+extern fn clock_gettime(id:i32,t:Clock*): i32;
+fn now(id:i32): u64 {
+    var t:Clock;
+    if clock_gettime(id,&t) != 0 { trap("clock_gettime",0); }
+    return convert(u64,t.seconds)*1000000000 + convert(u64,t.nanos);
+}
+fn require(ok:bool, message:u8*): void { if !ok { trap(message,0); } }
+
+fn check_output(s:NativeOpcodeSession*, text:u8*): void {
+    require(s.effects.length == 1,"Expected one recorded write");
+    var effect = &s.effects.data[0];
+    require(effect.stream == 1 && effect.bytes.length == strlen(text)
+        && memcmp(effect.bytes.data,text,effect.bytes.length)==0,"Native retained output differs");
+}
+
+fn compare_fresh(s:NativeOpcodeSession*, text:u8*, revision:usize): void {
+    var size=strlen(text);
+    var wall=now(1);
+    var cpu=now(2);
+    fresh(text,size);
+    var used=now(2)-cpu;
+    var elapsed=now(1)-wall;
+    var data=&s.effects.data[0].bytes;
+    require(oracle_stderr.length==0 && oracle_stdout.length==data.length
+        && memcmp(oracle_stdout.data,data.data,data.length)==0,"Optimized LLVM oracle differs");
+    printf("oracle revision=%lu wall_ns=%lu cpu_ns=%lu bytes=%lu\n",convert(u64,revision),elapsed,used,convert(u64,data.length),0,0,0,0);
+}
+
+fn receipt(s:NativeOpcodeSession*): void {
+    var h = &s.history;
+    for (var i:usize=0; i<h.rows.length; i++) {
+        var row = &h.rows.data[i];
+        printf("row=%lu kind=%lu detail=%lu control=%lu previous_effect=%lu allocation=%lu extent=%lu value=%lu\n",
+            convert(u64,i+1),convert(u64,row.kind),convert(u64,row.detail),convert(u64,row.control),
+            convert(u64,row.previous_effect),convert(u64,row.allocation),convert(u64,row.extent),row.value);
+        for (var j:usize=0;j<row.count;j++) {
+            var edge = h.edges.data[row.first+j];
+            printf("edge consumer=%lu operand=%lu producer=%lu lane=%lu\n",convert(u64,i+1),convert(u64,j),
+                convert(u64,edge.operand.producer),convert(u64,edge.operand.lane),0,0,0,0);
+        }
+    }
+}
+
+fn hits(s:NativeOpcodeSession*, c:NativeCandidate*, site:usize): usize {
+    var count:usize=0;
+    foreach (var id in &c.repair.dispatched) { if s.history.rows.data[id-1].detail == site { count++; } }
+    return count;
+}
+
+// Site lists are test expectations for the two frozen optimized products.
+fn exact_sites(s: NativeOpcodeSession*, c: NativeCandidate*, sites: usize*, count: usize): void {
+    require(c.repair.dispatched.length == count,"Unexpected extra or missing LLVM dispatch");
+    for (var i: usize = 0; i < count; i++) {
+        var id = c.repair.dispatched.data[i];
+        require(s.history.rows.data[id-1].detail == sites[i],"Unexpected LLVM dispatch site");
+    }
+}
+
+fn verify_sparse_sites(s: NativeOpcodeSession*, c: NativeCandidate*, revision: usize): void {
+    if revision != 1 && revision != 3 && revision != 4 && revision != 5 { return; }
+    if s.history.input.length == 1 {
+        var parity: usize[4] = {6,7,8,12};
+        exact_sites(s,c,&parity[0],sizeof(decltype(parity))/sizeof(usize));
+    } else {
+        if revision == 1 || revision == 3 {
+            var left: usize[13] = {22,23,24,33,36,37,40,41,42,84,85,86,87};
+            exact_sites(s,c,&left[0],sizeof(decltype(left))/sizeof(usize));
+        } else {
+            var right: usize[11] = {53,54,55,76,77,80,81,83,85,86,87};
+            exact_sites(s,c,&right[0],sizeof(decltype(right))/sizeof(usize));
+        }
+    }
+}
+
+fn edit(s:NativeOpcodeSession*, text:u8*, output:u8*, active:usize, reusable:usize,
+    noop:bool, trace:bool, revision:usize): void {
+    var c:NativeCandidate=default;
+    defer native_candidate_close(&c);
+    var wall=now(1);
+    var cpu=now(2);
+    require(native_prepare(s,&c,text,strlen(text)),c.problem ?? "Cannot prepare edit");
+    var memory:usize=0;
+    foreach (var &cell in &s.history.memory) {
+        var source=cell.source;
+        if c.repair.values.length != 0 && opcode_projection(s.history.rows.data[source.producer-1].value,source.lane)
+            != opcode_projection(c.repair.values.data[source.producer-1],source.lane) { memory++; }
+    }
+    require(native_accept(s,&c),"Cannot accept candidate");
+    var used=now(2)-cpu;
+    var elapsed=now(1)-wall;
+    check_output(s,output);
+    compare_fresh(s,text,revision);
+    verify_sparse_sites(s,&c,revision);
+    if noop { require(c.ranges.length == 0,"Identical edit produced a write mark"); }
+    if trace {
+        foreach (var &range in &c.ranges) {
+            printf("mark revision=%lu row=%lu stream=%lu old=%lu old_length=%lu new=%lu new_length=%lu\n",
+                convert(u64,revision),convert(u64,range.occurrence),convert(u64,range.stream),convert(u64,range.old_start),
+                convert(u64,range.old_length),convert(u64,range.new_start),convert(u64,range.new_length),0);
+        }
+    }
+    if revision == 9 || revision == 10 {
+        require(c.ranges.length == 2,"Expected a replacement and one changed write extent");
+        var tail = &c.ranges.data[1];
+        require(tail.old_start == 2 && tail.new_start == 2 && tail.old_length == (revision == 9 ? 1 : 0)
+            && tail.new_length == (revision == 10 ? 1 : 0),"Wrong previous or current output coordinates");
+    }
+    require((c.repair.dispatched.length == 0) == noop,"Wrong no-op dispatch count");
+    if active != 0 { require(hits(s,&c,active)==1,"Expected changed site to dispatch"); }
+    if reusable != 0 { require(hits(s,&c,reusable)==0,"Reusable site dispatched"); }
+    printf("revision=%lu wall_ns=%lu cpu_ns=%lu guest=%lu edges=%lu validated=%lu changed_memory=%lu retained=%lu\n",
+        convert(u64,revision),elapsed,used,convert(u64,c.repair.dispatched.length),convert(u64,c.repair.edges_checked),
+        convert(u64,c.validated),convert(u64,memory),convert(u64,native_retained_bytes(s)));
+    if trace {
+        foreach (var id in &c.repair.dispatched) {
+            var row = &s.history.rows.data[id-1];
+            printf("dispatch revision=%lu row=%lu site=%lu value=%lu\n",convert(u64,revision),convert(u64,id),convert(u64,row.detail),row.value,0,0,0,0);
+        }
+    }
+}
+
+export fn main(argc:i32,argv:u8**): i32 {
+    if argc != 5 { puts("Expected parser|parity active-site independent-site repetitions"); return 2; }
+    oracle_stdout = default; oracle_stderr = default;
+    defer bytes_dispose(&oracle_stdout);
+    defer bytes_dispose(&oracle_stderr);
+    var parser = strcmp(argv[1],"parser")==0;
+    var left=convert(usize,atoi(argv[2]));
+    var right=convert(usize,atoi(argv[3]));
+    var repetitions=atoi(argv[4]);
+    require(repetitions>0 && left!=0 && right!=0,"Invalid fixture settings");
+    var initial=parser ? "(2+3)*(7-4)" : "3";
+    var changed=parser ? "(2+8)*(7-4)" : "5";
+    var answer=parser ? "15\n" : "1";
+    var changed_answer=parser ? "30\n" : "1";
+    var s:NativeOpcodeSession=default;
+    defer native_close(&s);
+    var wall=now(1);
+    var cpu=now(2);
+    var recorded=native_record(&s,tower_native_record_v1,initial,strlen(initial));
+    require(recorded,s.problem ?? "Cold recording failed");
+    var used=now(2)-cpu;
+    var elapsed=now(1)-wall;
+    check_output(&s,answer);
+    compare_fresh(&s,initial,0);
+    printf("cold_wall_ns=%lu cpu_ns=%lu guest=%lu recorder_rows=%lu retained=%lu edges=%lu\n",elapsed,used,
+        convert(u64,s.history.guest_rows),convert(u64,s.history.rows.length-s.history.guest_rows),
+        convert(u64,native_retained_bytes(&s)),convert(u64,s.history.edges.length),0,0);
+    if repetitions==1 { receipt(&s); }
+    for (var i:i32=0;i<repetitions;i++) {
+        edit(&s,changed,changed_answer,left,right,false,repetitions==1,1);
+        edit(&s,changed,changed_answer,0,right,true,repetitions==1,2);
+        edit(&s,initial,answer,left,right,false,repetitions==1,3);
+        if !parser {
+            edit(&s,"4","0",left,0,false,repetitions==1,6);
+            edit(&s,initial,answer,left,0,false,repetitions==1,7);
+        }
+        if parser {
+            edit(&s,"(2+3)*(9-4)","25\n",right,left,false,repetitions==1,4);
+            edit(&s,initial,answer,right,left,false,repetitions==1,5);
+            edit(&s,"(8+9)*(6-2)","68\n",left,0,false,repetitions==1,6);
+            edit(&s,initial,answer,right,0,false,repetitions==1,7);
+            edit(&s,"(2+3)*(5-4)","5\n",right,left,false,repetitions==1,9);
+            edit(&s,initial,answer,right,left,false,repetitions==1,10);
+        }
+    }
+    var late:NativeCandidate=default;
+    defer native_candidate_close(&late);
+    require(native_prepare(&s,&late,changed,strlen(changed)),"Cannot stage cancellation control");
+    var invalid=parser ? "(2+!)*(7-4)" : "!";
+    var rejected:NativeCandidate=default;
+    defer native_candidate_close(&rejected);
+    require(!native_prepare(&s,&rejected,invalid,strlen(invalid)) && rejected.problem!=null && strcmp(rejected.problem,"Changed native branch requires a new path")==0,"Expected a changed guard");
+    require(!native_accept(&s,&rejected) && !native_accept(&s,&late),"Rejected or stale candidate replaced accepted history");
+    check_output(&s,answer);
+    edit(&s,initial,answer,0,right,true,false,8);
+    // Deliberately misattribute a different value to a real dispatched site.
+    var id=s.sites.data[left-1];
+    tower_native_operand_v1(&s,convert(u64,left),s.history.rows.data[id-1].value ^ 1);
+    require(s.problem!=null,"Recorder accepted false SSA provenance");
+    puts("rejected branch, stale publication and false producer controls passed");
+    return 0;
+}

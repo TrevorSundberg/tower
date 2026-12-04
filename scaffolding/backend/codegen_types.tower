@@ -18,9 +18,10 @@ fn backend_numeric_lowering(semantics: NumericSemantics): FloatLowering {
     }
 }
 
-enum BackendExecutionProfile: u8 { Ordinary, TemporalScalarV1, TemporalFrameV1 }
+enum BackendExecutionProfile: u8 { Ordinary, TemporalScalarV1, TemporalFrameV1, TemporalOpcodesV1 }
 
 fn backend_execution_profile_name(profile: BackendExecutionProfile): u8* {
+    if profile == BackendExecutionProfile.TemporalOpcodesV1 { return "tower.temporal.opcodes.v1"; }
     if profile == BackendExecutionProfile.TemporalFrameV1 { return "tower.temporal.frame.v1"; }
     return profile == BackendExecutionProfile.TemporalScalarV1 ? "tower.temporal.scalar.v1" : "ordinary";
 }

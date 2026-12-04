@@ -37,6 +37,8 @@ import .compiler.semantic_program_types;
 import .compiler.format_types;
 import .compiler.foundation_types;
 import .compiler.execution_profiles;
+import .compiler.temporal_opcodes;
+import .compiler.temporal_opcode_types;
 import .library.work_budget_types;
 
 extern fn sem_resource_message(error: WorkBudgetError): u8*;
@@ -440,7 +442,15 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
             driver_compile_report(state, "Selected object requires a defined exported function", selected.start); return 1;
         }
     }
-    if !backend_lower_from(state.backend, program.root, program.functions.data, program.functions.length, state.width,
+    var entry = program.root;
+    if options.profile == BackendExecutionProfile.TemporalOpcodesV1 {
+        var request: TemporalOpcodeRequest;
+        if !temporal_opcode_request(program, entry, 1, &request) {
+            driver_error("Invalid checked LLVM temporal entry", ""); return 1;
+        }
+        entry = request.entry;
+    }
+    if !backend_lower_from(state.backend, entry, program.functions.data, program.functions.length, state.width,
         options.library || binding != null, binding) {
         driver_backend_failed(state);
         return 1;

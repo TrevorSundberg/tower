@@ -167,10 +167,10 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
         }
     }
     if options.execution_profile != null {
-        if !backend_x64_gnu_target(options.target) || !options.library || options.unit_count != 0
+        if options.unit_count != 0
             || options.link_count != 0 || options.interpret || options.link_executable || options.test_mode != DriverTestMode.None
             || !(driver_same(options.emit, "object") || driver_same(options.emit, "llvm") || driver_same(options.emit, "llvm-optimized")) {
-            driver_error("--execution-profile requires one isolated x86-64 GNU/Linux --library with object or LLVM output", "");
+            driver_error("--execution-profile requires one isolated source with object or LLVM output", "");
             return 1;
         }
         var profile: ByteBuffer = default;
@@ -185,12 +185,27 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
         }
         profile.data[profile.length - 1] = 0;
         if profile.length == strlen(profile.data) + 1 {
+            if driver_same(profile.data, backend_execution_profile_name(BackendExecutionProfile.TemporalOpcodesV1)) {
+                options.profile = BackendExecutionProfile.TemporalOpcodesV1;
+            }
             if driver_same(profile.data, backend_execution_profile_name(BackendExecutionProfile.TemporalScalarV1)) {
                 options.profile = BackendExecutionProfile.TemporalScalarV1;
             }
             if driver_same(profile.data, backend_execution_profile_name(BackendExecutionProfile.TemporalFrameV1)) {
                 options.profile = BackendExecutionProfile.TemporalFrameV1;
             }
+        }
+        if !backend_x64_gnu_target(options.target) && !(options.profile == BackendExecutionProfile.TemporalOpcodesV1
+            && driver_same(options.target,"wasm32-unknown-unknown")) {
+            driver_error("Unsupported target for the requested temporal profile: ",options.target); return 1;
+        }
+        if options.profile == BackendExecutionProfile.TemporalOpcodesV1 {
+            if options.library || !options.optimize || options.symbol != null || options.providers != null {
+                driver_error("Temporal opcodes require an optimized checked whole-program entry", ""); return 1;
+            }
+        }
+        if options.profile != BackendExecutionProfile.TemporalOpcodesV1 && options.profile != BackendExecutionProfile.Ordinary && !options.library {
+            driver_error("Temporal scalar and frame profiles require --library", ""); return 1;
         }
         if options.profile == BackendExecutionProfile.Ordinary {
             driver_error("Unknown execution profile in ", options.execution_profile);

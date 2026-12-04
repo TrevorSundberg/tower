@@ -100,7 +100,7 @@ export fn backend_set_float_lowering(backend: Backend*, mode: FloatLowering): bo
         return false;
     }
     if mode == FloatLowering.Automatic && ((!backend.x64_gnu && !(backend.wasm && backend.pointer_bytes == 4))
-        || backend.execution_profile != BackendExecutionProfile.Ordinary) { mode = FloatLowering.Strict; }
+        || backend.execution_profile == BackendExecutionProfile.TemporalScalarV1 || backend.execution_profile == BackendExecutionProfile.TemporalFrameV1) { mode = FloatLowering.Strict; }
     backend.float_lowering = mode;
     return true;
 }
@@ -110,9 +110,9 @@ export fn backend_enable_temporal_scalar(b: Backend*): bool {
 }
 
 export fn backend_enable_temporal_profile(b: Backend*, profile: BackendExecutionProfile): bool {
-    if profile != BackendExecutionProfile.TemporalScalarV1 && profile != BackendExecutionProfile.TemporalFrameV1 { return false; }
+    if profile != BackendExecutionProfile.TemporalScalarV1 && profile != BackendExecutionProfile.TemporalFrameV1 && profile != BackendExecutionProfile.TemporalOpcodesV1 { return false; }
     if b == null || backend_failed(b) || b.source_root != null || b.raw != null || b.optimized != null || b.object != null { return false; }
-    if !b.x64_gnu {
+    if !b.x64_gnu && !(profile == BackendExecutionProfile.TemporalOpcodesV1 && b.wasm && b.pointer_bytes == 4) {
         backend_fail(b, "Temporal scalar lowering requires an x86-64 GNU/Linux target");
         return false;
     }

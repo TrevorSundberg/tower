@@ -352,6 +352,10 @@ function(tower_driver_integrate)
         --library --execution-profile "${frame_fixture}/execution.profile" -o "${work}/overlap.o")
       set_tests_properties(tower-temporal-editor-loan-overlap PROPERTIES WILL_FAIL TRUE)
       list(APPEND scalar_tests tower-temporal-editor-loan-overlap)
+      add_test(NAME tower-native-opcode-repair COMMAND "${CMAKE_COMMAND}" -E env
+        "PATH=${LLVM_TOOLS_BINARY_DIR}:$ENV{PATH}" bash "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/native_opcodes/run.sh"
+        "$<TARGET_FILE:towerc>" "${CMAKE_CURRENT_BINARY_DIR}/native-opcode-check")
+      list(APPEND scalar_tests tower-native-opcode-repair)
       set_tests_properties(${scalar_tests}
         PROPERTIES TIMEOUT 90 LABELS "native;focused;temporal")
     endif()

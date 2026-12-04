@@ -209915,6 +209915,127 @@ rows at every offset and compares each PC, including its absence on recorder
 rows, with the packed instruction table. It checks cancellation, resized
 writes and the read/acknowledgment boundary at both guest pointer widths.
 
+### Native LLVM whole-program occurrence lowering
+
+Assignment `9a4c7419-c8be-4fd9-ad77-afba79dd68d2`, host 10. Starting checkout
+`526bc4e49f3497c2621632eb2bc1614516fd4c48`. The ordinary optimized native
+parser has a shared two-call parsing helper, separate left add and right sub,
+and one multiply. The ordinary parity optimizer combines the formatter and
+parity into one i8 mask with 49. There is no surviving formatter instruction
+at that site. The proposed fixed-path slice instruments optimized instructions,
+outlines their native repair operations, and keeps speculative values separate
+from the accepted ordered effects. The foreign stdin and output calls need
+explicit effect boundaries. Host 11's frame and Wasm results are separate.
+
+**Implementation and results.** The native CLI binds the shared
+`TemporalOpcodeRequest` to the ordinary checked root. The new profile runs
+the normal LLVM optimization pipeline before instrumenting the module.
+Direct calls are inlined to expose scalar operands. The new exported entry
+borrows a session. Its scalar instructions supply independently callable
+machine-code thunks. The host uses `opcode_row`, byte versions, reverse
+operand edges, `opcode_change` and speculative repair values from the shared
+core. Ordered effects own individual byte buffers. Only a current, accepted
+candidate replaces them. No source or project name enters this request.
+
+Host 10 produced the following native dynamic counts on the pinned
+bulk-expression and parity fixtures. The [reproduction commands](../scaffolding/tests/native_opcodes/README.md)
+write the raw IR, emitted executable, ordered edges and per-edit site lists.
+
+| Input revision | Result | Guest dispatches | Checked use edges | Final memory bytes changed |
+| --- | --- | ---: | ---: | ---: |
+| Expression cold | 15 | 64 | 115 recorded | initial |
+| Left digit 3 to 8 | 30 | 13 | 16 | 3 |
+| Identical input | 30 | 0 | 0 | 0 |
+| Undo left | 15 | 13 | 16 | 3 |
+| Right digit 7 to 9 | 25 | 11 | 11 | 2 |
+| Four digit edit | 68 | 35 | 41 | 9 |
+| Parity cold | 1 | 13 | 25 recorded | initial |
+| Odd digit 3 to 5 | 1 | 4 | 4 | 1 |
+| Digit 3 to 4 | 0 | 6 | 6 | 2 |
+
+Cold recording added 65 expression and 20 parity recorder rows. For the
+left edit the surviving checked parser and byte operations at sites
+22–24, 33, 36, 37 and 40 ran. The add, store, parent load, product, widen
+and print at 41, 42, 84–87 ran. The later right digit processing and right
+subtraction had zero dispatches. For the right edit the complete site list
+was 53–55, 76, 77, 80, 81, 83 and 85–87. The tests check the full ordered
+sets. The cold expression's print row 128 follows the stdin effect and
+consumes the value from row 125. A shorter decimal write retained its ID
+and marked the removal at previous stdout byte 2 with no replacement byte.
+
+Parity's sites 6, 7, 8 and 12 consumed the edited digit and evaluated its
+validation and mask. The same mask output left store 13 and write 14
+reusable. Its two source expressions were fused by ordinary LLVM. That
+instruction has no surviving single-expression span. On the expression
+module the two subtree arithmetic sites preserve checked intervals
+[22303,22363) and [22424,22484), and the multiply preserves [22550,22562).
+Those coordinates refer to checked input including imports.
+
+Both native and independently compiled wasm32 modules passed the output,
+ordered sparse-site, no-op, broad-edit, removal, undo, rejected branch,
+late publication and false-producer controls. The Linux control that swaps
+the two arithmetic sites exited nonzero. Every accepted revision also ran
+an independent ordinary optimized module with capturing platform imports.
+Each distinct input additionally ran through the ordinary Linux executable
+in a fresh process. Baseline and updated native ordinary IR, objects and
+executables were byte-identical for both fixtures. The existing scalar
+caller in ordinary and tracked modes and both bounded-frame callers printed
+42. The scalar bulk refusal and the existing three-span frame IR checker
+passed. Both bounded frame guest objects matched the starting compiler.
+
+**Measurements.** Debian 12, AMD Ryzen 5 9600X, LLVM 19.1.7, Linux x86-64,
+one executor pinned to CPU 2 under both host timing locks, one serial lane
+and zero worker overlap. Five processes per configuration each ran 128
+edit/undo cycles with identical inputs. Before/after pairs alternated and
+used the ordinary object from the starting/rebuilt compiler respectively.
+The first optimized ordinary invocation took 1.143/0.992 µs wall/CPU at
+baseline and 1.122/0.982 µs after for the parser. For parity the costs were
+1.112/0.971 and 1.142/0.992 µs. The harness took each median over matched
+samples, excluding source checking and process launch.
+
+| Rebuilt compiler, median wall / CPU in µs | Expression | Parity |
+| --- | ---: | ---: |
+| Initial recording | 66.113 / 65.494 | 30.516 / 30.017 |
+| Identical edit | 0.271 / 0.141 | 0.261 / 0.130 |
+| Sparse edit | 6.873 / 6.743 | 2.705 / 2.575 |
+| Right edit | 6.832 / 6.693 | — |
+| Broad edit | 10.670 / 10.540 | 4.719 / 4.589 |
+| Ordinary warm full execution on the broad input | 0.251 / 0.140 | 0.231 / 0.120 |
+
+Times include validation, staging, final-memory change counting and accept.
+Candidate destruction is outside the per-edit clock. Clock overhead is
+material for these small guests. Sparse opcode reuse cost more end to end
+than full native execution. The retained capacity excluding allocator
+headers was 38,608 bytes for 129 expression rows (299 bytes per row) and
+10,128 bytes for 33 parity rows (307 bytes per row), constant across cycles.
+Peak RSS for the combined native check and oracle was 1540–1572 KiB and
+1460–1580 KiB respectively. No isolated Graph checkpoint or compiler
+self-application timings are claimed here.
+
+A clean documented Linux build used the verified checkout bootstrap, the
+host's unpacked LLVM 19 SDK and two build lanes. Native ASan, LLVM bounds
+instrumentation and TSan executed both fixtures through their serial entries.
+The original linker script referenced an absolute path inside a different
+sysroot. The Tower hosted linker handled the test objects. An initial
+llvm-extract runtime link omitted private constants. Internalization and
+global DCE retained them. TSan also needed the unwind library. Some TSan
+launches failed before main when the container denied ADDR_NO_RANDOMIZE.
+The completed parser run used PIE, and parity completed with fixed executable
+placement. No conclusion about concurrent module ownership follows from
+these serial checks.
+
+**Open work.** The production browser compiler and display owner have yet
+to request and retain this representation. Wasm receipts here are for
+modules emitted through the checked CLI request. Native and Wasm support
+fixed paths and admitted scalar/global operations. Dynamic allocation
+lifetimes, changed addressing or read extent, arbitrary control, text print
+and opaque foreign operations need additional lowering and publication.
+The branch-arms select and heap allocation fixture both produced explicit
+unsupported-instruction diagnostics. The current implementation scans
+occurrence order for pending consumers and keeps one candidate value vector
+for changed revisions. Sparse scheduling and bounded candidate allocation
+remain measurable latency targets.
+
 ### Windows Chromium Fast optimized-package ABI verification
 
 Assignment `ff6842e6-c0ef-4e67-91f5-5f57b23168c9` from the Tower distributed

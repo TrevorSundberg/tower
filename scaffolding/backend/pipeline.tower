@@ -1,6 +1,7 @@
 import tower;
 import bindings;
 import context;
+import native_opcodes;
 import observation_types;
 
 // Pass-by-pass verification is a debugging policy. Production still verifies
@@ -40,6 +41,7 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
             return false;
         }
     }
+    if b.execution_profile == BackendExecutionProfile.TemporalOpcodesV1 && !native_opcode_lower(b) { return false; }
     var valid = backend_verify(b);
     backend_observe(b, phase, false);
     phase = BackendPhase.OptimizedText;

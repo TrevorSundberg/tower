@@ -1,0 +1,5 @@
+import tower;
+
+// ABI between the post-optimization LLVM pass and a retained native session.
+enum NativeOpcode: u64 { Scalar, Load, Store, Branch, Return, Read, Write, Print }
+var NativeOpcodeOperands: u32 = 3;
