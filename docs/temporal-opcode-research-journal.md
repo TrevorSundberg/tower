@@ -212640,3 +212640,15 @@ assignment `948c7ea9-912c-48c5-9b10-42f5442f51bc` owns those exports.
 Assignment `aa94aa45-6ce1-44b5-a132-6d1aafe9d9a2` owns a separate
 comparison of access checks on the frozen workload. The published ratio
 includes the checked Burst job dispatch and the Tower ABI call as measured.
+### Intgine Burst Inspector code export
+
+Assignment `948c7ea9-912c-48c5-9b10-42f5442f51bc`, Intgine manager.
+Used the licensed Windows Editors 6000.6.8f1 and 6000.3.10f1 in detached
+fixture copies. Exported the actual ECS, warm codec and fixed-point spring
+job producers through their version-specific Inspector services. The 12
+Burst captures contain both LLVM IR stages, assembly and pass analysis.
+The matching Tower object matrix has one explicit gap. The pinned ECS
+ARMv7 build rejects the libc foreign ABI profile. This assignment ran no
+timing samples. The reproducible commands, prior workload checksums,
+negative controls and paired codec listing are in the
+[code export packet](../scaffolding/benchmarks/intgine/code_export/README.md).
