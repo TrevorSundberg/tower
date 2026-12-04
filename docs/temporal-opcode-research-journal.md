@@ -212142,6 +212142,35 @@ at `83438234`. The terminal release and hosted asset checks follow separately.
 [Build #381](https://kinmenkill.com/agents/jenkins/job/tower/381/console) ·
 [Build #382](https://kinmenkill.com/agents/jenkins/job/tower/382/console)
 
+#### Pong's WebGPU entry in the owned-source audit
+
+Build #382 finished with 539 full Node tests passing, one failure and two
+skips. The audit stopped at byte 1717 of `owned_paths_test.tower` on
+`examples/pong/browser.tower`. The WebIDL build selected the WebGPU
+provider, but its Makefile named the entry inline. The audit could not
+associate that entry with `selected_provider`. Jenkins archived no site.
+
+Pong now consumes the same sibling `webgpu_browser.entry` in its WebIDL
+Make rule and in the existing audit. Rendering reproduced the failure with
+Node 24.22.3, the #327 serial reactor (SHA-256
+`ecd8f44261787ffa0e2598bf0f7fa15d46e0fd0a14ec0da222a8db9ce06189ba`)
+and the generated native target registry. After the change,
+`node --test --test-concurrency=1 playground/tests/module-path-names.test.mjs`
+passed all three registrations. An independent sibling importing
+`selected_provider` still failed as unconfigured.
+
+Using the published `0bdcc832` Linux kit, LLVM 19 on the tool and library
+paths, and `make -f "$pong/Makefile" TOWERC="$kit/towerc" JOBS=1 "$PWD/browser.wasm"`,
+the original and repaired recipes produced identical depfiles and the same
+16,158-byte Wasm (SHA-256
+`1eca25b660a966636d0cf7698b7b8af18b99ff7a9c4b621431fe457f00527790`).
+A relocated `PONG_SOURCE` and a renamed declared entry each reproduced that
+Wasm. Make recorded the renamed dependency and its next invocation was clean.
+A declaration pointing outside the entry directory failed before compilation.
+The first local build attempts lacked the LLVM shared-library and clang search
+paths. Reusing the installed toolchain resolved both. The verified guest
+bytes allow reuse of the existing rendering measurements.
+
 #### Unused locals in the temporal reconstruction entry
 
 Draw receipt `6c982513-0449-44d6-a2c2-3b37da26cca6` reports that its own

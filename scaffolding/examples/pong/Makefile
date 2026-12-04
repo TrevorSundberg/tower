@@ -1,7 +1,7 @@
 rules := $(abspath $(lastword $(MAKEFILE_LIST)))
-example := $(dir $(rules))
-src := $(abspath $(example)../..)
-PONG_SOURCE ?= $(example)
+src := $(abspath $(dir $(rules))../..)
+PONG_SOURCE ?= $(dir $(rules))
+example := $(abspath $(PONG_SOURCE))/
 TOWERC ?= $(CURDIR)/tower-linux-x64/towerc
 SYSROOT ?= /
 SDK ?= /usr
@@ -17,8 +17,9 @@ test:
 	$(TOWERC) --test $(PONG_SOURCE)/scene_test.tower --foundation $(src)/foundation.tower --test-details
 $(abspath pong): $(PONG_SOURCE)/vulkan.tower $(TOWERC) $(rules)
 	$(TOWERC) $< $(common) --target x86_64-pc-linux-gnu --api vulkan --shader-tools $(SDK) --cc $(CC) --sysroot $(SYSROOT) --link $(VULKAN_LOADER) --link $(ATOMIC_LIBRARY) --depfile $(abspath $@.d) -o $(abspath $@)
-$(abspath browser.wasm): $(PONG_SOURCE)/browser.tower $(TOWERC) $(rules)
-	$(TOWERC) $< $(common) --target wasm32-unknown-unknown --webidl --depfile $(abspath $@.d) -o $(abspath $@)
+sources := $(src)
+webidl_guest := $(abspath browser.wasm)
+include $(dir $(rules))../shader_compute/webidl_guest.mk
 
 .DELETE_ON_ERROR:
 -include pong.d browser.wasm.d
