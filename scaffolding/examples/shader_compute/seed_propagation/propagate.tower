@@ -1,0 +1,47 @@
+import tower;
+import library.graphics.compute_parameters;
+
+struct Frame { prefix: u32[30]; step: u32; source_bank: u32; }
+
+var EnabledWord: u32 = 8460 / 4;
+var SeedBase: u32 = 1562048 / 4;
+var BankWords: u32 = 1048576;
+var EmptySeed: u32 = 4294967295;
+
+fn cache_layout(): ComputeParameters {
+    return {push_bytes: 128, uniform_group: 0, uniform_binding: 30,
+        storage_group: 0, storage_binding: 24, storage_offset: 0};
+}
+
+// The step controls which cells to visit. Distance is to the seed stored in a cell.
+fn nearest_seed(words: u32*, source: u32, size: i32, x: i32, y: i32, step: i32): u32 {
+    var best = EmptySeed;
+    var best_distance: f32 = 1.0e20;
+    var span = convert(u32, size);
+    for (var row: i32 = -1; row <= 1; row++) {
+        var cy = y + row * step;
+        if cy < 0 || cy >= size { continue; }
+        for (var col: i32 = -1; col <= 1; col++) {
+            var cx = x + col * step;
+            if cx < 0 || cx >= size { continue; }
+            var seed = words[source + convert(u32, cy * size + cx)];
+            if seed == EmptySeed { continue; }
+            var dx = convert(f32, seed % span) - convert(f32, x);
+            var dy = convert(f32, seed / span) - convert(f32, y);
+            var distance = dx * dx + dy * dy;
+            if distance < best_distance { best = seed; best_distance = distance; }
+        }
+    }
+    return best;
+}
+
+[cache_layout()]
+export fn propagate(frame: Frame*, words: u32*, global_x: u32, global_y: u32): void {
+    if words[EnabledWord] == 0 { return; }
+    var size = convert(i32, bits(f32, words[0]));
+    if size <= 0 || global_x >= convert(u32, size) || global_y >= convert(u32, size) { return; }
+    var x = convert(i32, global_x); var y = convert(i32, global_y);
+    var source = SeedBase + frame.source_bank * BankWords;
+    var dest = SeedBase + (1 - frame.source_bank) * BankWords;
+    words[dest + convert(u32, y * size + x)] = nearest_seed(words, source, size, x, y, bits(i32, frame.step));
+}

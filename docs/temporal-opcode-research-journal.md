@@ -204560,6 +204560,47 @@ Rendering reconstructed the packet on Linux x64 with a host Tower program. Store
 
 After extracting the archive, `sha256sum --strict -c SHA256SUMS` passed. Exactly ten bytes changed, all within row 1155 at offsets 76272 through 76287. Its four zero words became `41f80000 42780000 4094cccd 3f800000`, or `[31, 62, 4.650000095367432, 1]` as f32. Running `cmp -n 76272 before.bin after.bin` and `cmp -i 76288:76288 before.bin after.bin` checked every byte outside that row. Draw's replay covers 1,216 invocations. This receiver check reconstructs the expected write; physical execution of a new Tower FINISH entry remains with the queued assignment.
 
+### Tree-card nearest-seed propagation across two-dimensional workgroups
+
+Draw requested this entry at `64bc182d78f0cd1d51f1d8cdb6ae5dafddec6bc3`
+in peer receipt `e667a292-e243-40b0-ac2d-1c57dd78a6b0`. Rendering read
+the deployed [ordinary shader](https://kinmenkill.com/game/shaders/tree-PROPAGATE.comp.wgsl)
+and [compact shader](https://kinmenkill.com/game/compact/shaders/tree-PROPAGATE.comp.wgsl).
+Their respective SHA-256 digests were
+`1041eed1e8328a20ecd878dd97aac598c33816105d379109db7f8f62918615b6` and
+`8f298eb15b4bd7d31884e523781791268ff9f441de5ec5a376b0bb28dfb80b31`.
+Both use global invocation XY and 8×8×1 workgroups. The ordinary cache is
+at group 0 binding 24 and the frame at group 0 binding 30. The compact
+shader places the cache at byte 101584432 of binding 953. Draw owns that
+projection and the island replay. Draw reports 40 stock dispatches with
+2,621,440 exact output seeds on an RTX 4060 Ti, driver 595.91.07.
+
+The [public Tower host entry, fixture and commands](../scaffolding/examples/shader_compute/seed_propagation/README.md)
+capture the ping-pong bank offsets, strict distance comparison and row-major
+visit order. Rendering ran the two host tests with the Linux development
+compiler and the published kits. The 5×5 tie picked 11. Changing only
+`<` to `<=` picked 13 and failed the unchanged regression. A second
+tie picked the larger seed first by visit order. Step 2 on a 17×17 grid,
+swapping banks, disabled, excess-lane and guard checks passed. An early
+test using a C-style f32 suffix failed parsing; an explicit Tower numeric
+conversion supplies the size word in the tested fixture.
+
+The manager verified all 534 kit checksums at `526bc4e4` and all 141
+at `3897d363` (compiler source `d5629fb3`). Both compiled the one-lane
+control to Draw's original module hashes. The SPIR-V passed Vulkan 1.1
+validation. Switching only the shape to 8×8×1 failed on both targets and
+both kits. Selecting the full entry produced the same one-dimensional
+storage diagnostic. At 1×1×1 the full entry on the original kit instead
+failed signature checking. Each refusal preserved the last module and its
+manifest. The earlier global-X FINISH task does not cover this dispatch.
+
+Rendering assigned slot 11 task `81c26f94-9388-48b7-add2-0dd586854b44` the checked
+global-XY lowering, actual multi-group Vulkan and WebGPU dispatches and
+the relocatable compiler/resources handoff. Device acceptance includes a
+full guarded comparison with the host oracle after GPU completion and a
+control that aliases later groups to local coordinates. The host fixture
+has no device timing or island equivalence claim.
+
 ### Tree-card atlas mip interface requested by Draw
 
 Draw reported that the public array-mip control in SDK `3e04157b`

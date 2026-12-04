@@ -1,0 +1,8 @@
+import tower;
+import propagate;
+
+// A one-lane frame/storage control independent of the global-coordinate parameters.
+[cache_layout()]
+export fn store_step(frame: Frame*, words: u32*): void {
+    words[SeedBase] = frame.step;
+}

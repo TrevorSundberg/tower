@@ -1,0 +1,47 @@
+import tower;
+import library.testing;
+import propagate;
+
+test() {
+    var seeds: u32[25];
+    for (var i: usize = 0; i < sizeof(decltype(seeds)) / sizeof(u32); i++) { seeds[i] = EmptySeed; }
+    assert(nearest_seed(&seeds[0], 0, 5, 0, 0, 1) == EmptySeed);
+    seeds[11] = 11; seeds[13] = 13;
+    assert(nearest_seed(&seeds[0], 0, 5, 2, 2, 1) == 11);
+    seeds[11] = 0;
+    assert(nearest_seed(&seeds[0], 0, 5, 2, 2, 1) == 13);
+    // A row-first tie where the numerically larger seed is visited first.
+    seeds[11] = EmptySeed; seeds[13] = EmptySeed;
+    seeds[8] = 13; seeds[16] = 11;
+    assert(nearest_seed(&seeds[0], 0, 5, 2, 2, 1) == 13);
+}
+
+test() {
+    var size: u32 = 17;
+    var count = size * size;
+    var dst = SeedBase + BankWords;
+    var words = alloc(u32, convert(usize, dst + count + 1));
+    assert(words != null); defer free(words);
+    var guard: u32 = 3735928559;
+    assert(sizeof(Frame) == 128 && dst == 5756352 / 4);
+    words[0] = bits(u32, convert(f32, size)); words[EnabledWord] = 1;
+    words[SeedBase - 1] = guard; words[dst - 1] = guard; words[dst + count] = guard;
+    for (var i: u32 = 0; i < count; i++) { words[SeedBase + i] = EmptySeed; words[dst + i] = guard; }
+    var frame: Frame = {step: 2, source_bank: 0, ..default};
+    var seed: u32 = 10 * size + 12;
+    var pixel: u32 = 12 * size + 10;
+    words[SeedBase + seed] = seed;
+    propagate(&frame, words, 10, 12);
+    assert(words[dst + pixel] == seed && words[SeedBase + pixel] == EmptySeed);
+    words[dst + pixel] = guard;
+    words[EnabledWord] = 0; propagate(&frame, words, 10, 12);
+    assert(words[dst + pixel] == guard);
+    words[EnabledWord] = 1;
+    propagate(&frame, words, size, 0); propagate(&frame, words, 0, size);
+    assert(words[dst + size] == guard && words[dst + count] == guard);
+    for (var i: u32 = 0; i < count; i++) { words[dst + i] = EmptySeed; }
+    words[dst + seed] = seed; frame.source_bank = 1;
+    propagate(&frame, words, 10, 12);
+    assert(words[SeedBase + pixel] == seed && words[dst + pixel] == EmptySeed);
+    assert(words[SeedBase - 1] == guard && words[dst - 1] == guard && words[dst + count] == guard);
+}
