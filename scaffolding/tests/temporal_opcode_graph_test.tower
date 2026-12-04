@@ -5,6 +5,7 @@ import execution_fixture_input;
 import execution_graph_temporal_test;
 import .compiler.execution_session;
 import .compiler.interpreter_types;
+import .compiler.foundation_tags;
 import .compiler.execution_graph_temporal;
 import .compiler.temporal_opcodes;
 import .compiler.temporal_opcode_types;
@@ -1105,6 +1106,75 @@ fn opcode_test_loop_exit(req: DriverRequest*, width: u32): void {
     }
 }
 
+fn opcode_test_group_retirement(req: DriverRequest*, width: u32): void {
+    var path: ByteBuffer = default; var source: ByteBuffer = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&source);
+    execution_check(driver_request_path(&path, "", req.root, "examples/base64/main.tower")
+        && driver_read_file(path.data, &source), "read grouped stdin program");
+    var name = strstr(source.data, "encode_group");
+    while name != null { copy(name, "encode_block", strlen("encode_block")); name = strstr(name+strlen("encode_block"), "encode_group"); }
+    execution_fixture_input(req, "grouped_input.tower");
+    var session: ExecutionSession = default; defer execution_session_close(&session);
+    execution_compile(&session, source.data, width, req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
+        && execution_session_opcode_enable(&session, request), "request checked groups");
+    var images: u8*[5] = {"batdige", "bat", "batdige", "bat", "bat"};
+    var writes: usize[3]; var last_prefix: usize = 0;
+    for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
+        execution_check(graph_test_begin(&session, 1, convert(u32, i+1), images[i]), "begin grouped input");
+        graph_test_finish(&session);
+        var run = session.graph_temporal.accepted;
+        opcode_store_oracle(req, &session, source.data, width, images[i]);
+        if i == 0 {
+            execution_check(run.writes.length == 3, "three cold group writes");
+            for (var j: usize = 0; j < run.writes.length; j++) { writes[j] = run.writes.data[j].occurrence; }
+            var header: void* = null;
+            foreach (var &row in &run.history.rows) {
+                if row.kind == TemporalOpcode.Control && row.invocation == 0 && sem_get(row.node).kind == KLoop {
+                    if row.node == header { break; }
+                    header = row.node;
+                }
+                last_prefix++;
+            }
+            execution_check(last_prefix > opcode_position(&run.history, writes[0]) && last_prefix < writes[1], "first complete group boundary");
+        } else {
+            execution_check(run.writes.data[0].occurrence == writes[0], "independent group write identity");
+            foreach (var id in &run.repair.dispatched) {
+                execution_check(opcode_position(&run.history, id) > last_prefix, "first group stays reusable");
+            }
+            if i == 1 || i == 3 {
+                execution_check(run.changes.length == 2 && run.writes.length == 1, "retire both obsolete writes");
+                for (var j: usize = 0; j < run.changes.length; j++) {
+                    var change = &run.changes.data[j];
+                    execution_check(change.before && !change.after && change.previous.occurrence == writes[j+1]
+                        && change.previous.offset == (j+1)*4 && change.previous.length == 4 && change.previous.stream == 1, "previous group write range");
+                }
+            }
+            if i == 4 { execution_check(run.repair.dispatched.length == 0 && run.changes.length == 0, "identical shortened group"); }
+        }
+        foreach (var id in &run.repair.dispatched) {
+            var row = &run.history.rows.data[id-1];
+            if row.kind == TemporalOpcode.Load || row.kind == TemporalOpcode.Store {
+                var birth = opcode_allocation_at(&run.history, row.detail, id, null);
+                execution_check(row.allocation == birth && (birth == 0 || !run.history.rows.data[birth-1].dormant),
+                    "restored scalar belongs to the active allocation");
+            }
+        }
+        var previous: usize = 0;
+        foreach (var &link in &run.history.versions) {
+            execution_check(link.source.producer >= previous, "producer-ordered byte version slots");
+            previous = link.source.producer;
+        }
+        foreach (var &edge in &run.history.edges) {
+            if !run.history.rows.data[edge.consumer-1].dormant {
+                execution_check(!run.history.rows.data[edge.operand.producer-1].dormant
+                    && opcode_position(&run.history, edge.operand.producer) < opcode_position(&run.history, edge.consumer), "live grouped operand");
+            }
+        }
+    }
+}
+
 fn opcode_test_nested_arm(req: DriverRequest*, width: u32): void {
     var source = "import tower; import library.platform; var buf: u8[2]; platform_read(0, &buf[0], 2); if buf[0] == 65 { if buf[1] == 120 { platform_write(1, &buf[0], 1); } else { platform_write(2, &buf[1], 1); } } else { platform_write(1, &buf[1], 1); } var tail: u8 = 35; platform_write(2, &tail, 1);";
     execution_fixture_input(req, "nested_arms.tower");
@@ -1179,6 +1249,7 @@ fn temporal_opcode_graph_tests(request: DriverRequest*): void {
         opcode_test_call_order(request, width);
         opcode_test_nested_arm(request, width);
         opcode_test_loop_exit(request, width);
+        opcode_test_group_retirement(request, width);
         opcode_test_unseen_arm(request, width);
         opcode_test_new_copy_lanes(request, width);
         opcode_test_copy_extent(request, width);

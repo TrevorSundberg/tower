@@ -37,7 +37,7 @@ fn graph_arm_readable(function: FoundationNode*): bool {
         && graph_platform_signature(function, 3);
 }
 
-enum GraphArmPhase: u32 { ArmVisitStatement, ArmVisitValue, ArmVisitAddress, ArmFinishValue, ArmFinishAddress, ArmFinishStatement }
+enum GraphArmPhase: u32 { ArmVisitStatement, ArmVisitValue, ArmVisitAddress, ArmFinishValue, ArmFinishAddress, ArmFinishStatement, ArmBackedge }
 struct GraphArmTask { node: void*; phase: GraphArmPhase; }
 struct GraphArmValue { node: void*; address: bool; id: usize; }
 struct GraphArmBuilder {
@@ -170,23 +170,53 @@ fn graph_arm_store_versions(b: GraphArmBuilder*, id: usize, width: usize): u8* {
 
 fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
     defer work_vector_dispose(&b.tasks); defer work_vector_dispose(&b.values);
-    if b.iteration != 0 && !b.taken {
-        var loop_node = b.h.rows.data[b.iteration-1].node;
-        var statements = &sem_get(sem_get(loop_node).body).items;
-        var start: usize = 0;
-        if b.iteration != b.guard {
-            start = opcode_loop_exit_index(loop_node, b.h.rows.data[b.guard-1].node);
-            if start == 0 { return "Missing checked loop continuation"; }
+    if b.iteration != 0 {
+        var header = &b.h.rows.data[b.iteration-1];
+        var body = sem_get(header.node).body;
+        var decision = &b.h.rows.data[b.guard-1];
+        if b.guard == b.iteration {
+            graph_arm_task(b, header.node, GraphArmPhase.ArmBackedge);
+            graph_arm_task(b, body, GraphArmPhase.ArmVisitStatement);
+        } else {
+            if b.taken != (opcode_exit_arm(sem_get(decision.node)) == 2) {
+                graph_arm_task(b, header.node, GraphArmPhase.ArmBackedge);
+                var parents: work_vector(usize) = default;
+                defer work_vector_dispose(&parents);
+                var cursor = b.guard;
+                while cursor != b.iteration {
+                    if cursor == 0 || b.h.rows.data[cursor-1].operation != b.iteration
+                        || !work_vector_push(&parents, b.h.budget, cursor) { return "Missing checked loop continuation"; }
+                    cursor = b.h.rows.data[cursor-1].control;
+                }
+                while parents.length != 0 {
+                    parents.length--;
+                    var enclosing = sem_get(b.h.rows.data[parents.data[parents.length]-1].node);
+                    var next = opcode_exit_arm(enclosing) == 2 ? enclosing.otherwise : enclosing.body;
+                    var start = opcode_block_index(body, b.h.rows.data[parents.data[parents.length]-1].node);
+                    if start == 0 { return "Missing checked loop continuation"; }
+                    // Adjacent exits share a block. Only an enclosing exit
+                    // contributes a separate level of lexical continuation.
+                    if parents.length == 0 || (next != null && opcode_block_index(next, b.h.rows.data[parents.data[parents.length-1]-1].node) != 0) {
+                        var items = &sem_get(body).items;
+                        var i = items.length;
+                        while i > start { i--; graph_arm_task(b, items.data[i], GraphArmPhase.ArmVisitStatement); }
+                        body = next;
+                    }
+                }
+            }
+            graph_arm_task(b, block, GraphArmPhase.ArmVisitStatement);
         }
-        graph_arm_task(b, loop_node, GraphArmPhase.ArmVisitStatement);
-        var i = statements.length;
-        while i > start { i--; graph_arm_task(b, statements.data[i], GraphArmPhase.ArmVisitStatement); }
     } else { graph_arm_task(b, block, GraphArmPhase.ArmVisitStatement); }
     while b.error == null && !b.h.failed && b.tasks.length != 0 {
         b.r.arm_tasks++;
         var task = b.tasks.data[b.tasks.length-1]; b.tasks.length--;
         var n = sem_get(task.node);
         var target = n.kind == KDeclare ? task.node : n.target;
+        if task.phase == GraphArmPhase.ArmBackedge {
+            var id = graph_arm_row(b, task.node, TemporalOpcode.Control, 0, 0, 0);
+            if id != 0 { b.h.rows.data[id-1].address = b.base; }
+            continue;
+        }
         if task.phase == GraphArmPhase.ArmVisitStatement {
             b.values.length = 0;
             if n.kind == KBlock {
@@ -194,12 +224,9 @@ fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
                 while i != 0 { i--; graph_arm_task(b, n.items.data[i], GraphArmPhase.ArmVisitStatement); }
                 continue;
             }
-            if b.iteration != 0 && (n.kind == KLoop || n.kind == KBreak) {
-                var loop_node = b.h.rows.data[b.iteration-1].node;
-                if (n.kind == KLoop && (b.taken || task.node != loop_node))
-                    || (n.kind == KBreak && !b.taken) { return "Temporal repair requires a new control path"; }
-                var id = graph_arm_row(b, task.node, TemporalOpcode.Control, 0, 0, 0);
-                if id != 0 { b.h.rows.data[id-1].address = b.base; }
+            if n.kind == KBreak && b.iteration != 0 && b.guard != b.iteration
+                && b.taken == (opcode_exit_arm(sem_get(b.h.rows.data[b.guard-1].node)) == 2) {
+                graph_arm_row(b, task.node, TemporalOpcode.Control, 0, 0, 0);
                 continue;
             }
             if n.kind == KCall { graph_arm_task(b, task.node, GraphArmPhase.ArmVisitValue); continue; }
@@ -218,7 +245,7 @@ fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
                 if guard != 0 {
                     var row = &b.h.rows.data[guard-1];
                     row.address = b.base;
-                    if b.iteration != 0 && opcode_loop_exit_index(b.h.rows.data[b.iteration-1].node, task.node) != 0 {
+                    if b.iteration != 0 && opcode_exit_arm(n) != 0 {
                         row.operation = b.iteration;
                         // The exit guard now owns the remaining lexical tasks.
                         b.tasks.length = 0;

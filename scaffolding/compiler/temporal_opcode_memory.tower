@@ -8,6 +8,7 @@ import .library.work_vector_types;
 // An edit that relocates writes owns a private copy of the version links
 // and their byte-address index. The guest bytes stay with the displayed run.
 struct TemporalMovedMemory {
+    activity: work_vector(u8)*; // borrowed from the candidate repair until publication
     bytes: work_vector(TemporalByteVersion);
     versions: work_vector(TemporalVersionLink);
 }
@@ -29,7 +30,7 @@ fn opcode_selected_byte(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*,
 
 fn opcode_byte_head(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, cell: TemporalByteVersion*): void {
     cell.source = cell.version == 0 ? opcode_word(1) : memory.versions.data[cell.version-1].source;
-    cell.allocation = cell.version == 0 ? 0 : opcode_allocation_before(h, cell.address, opcode_after(h, cell.source.producer));
+    cell.allocation = cell.version == 0 ? 0 : opcode_allocation_at(h, cell.address, opcode_after(h, cell.source.producer), memory.activity);
 }
 
 // Relink the same lane at its new address, between writes before and after
@@ -50,7 +51,7 @@ fn opcode_unlink_binding(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*
     if version == 0 { return 0; }
     var moved = &memory.versions.data[version-1];
     *slot = moved.previous;
-    opcode_byte_head(h, memory, cell);
+    if slot == &cell.version { opcode_byte_head(h, memory, cell); }
     return version;
 }
 
@@ -73,7 +74,7 @@ fn opcode_insert_binding(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*
     }
     moved.previous = *slot;
     *slot = version;
-    opcode_byte_head(h, memory, cell);
+    if slot == &cell.version { opcode_byte_head(h, memory, cell); }
     return true;
 }
 

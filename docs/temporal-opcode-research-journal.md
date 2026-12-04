@@ -211186,6 +211186,49 @@ passed, including parser, parity, short-read and no-op controls. The
 ASan and TSan native temporal suites completed on the first launch.
 The guest and recorder ran serially. Generated Tower UBSan was unavailable.
 
+#### Nested exits and previously recorded call frames
+
+The ROT13 publisher rechecked and pushed
+`bd5678a986cd57a10396f148467f917d93a9da3a`. Jenkins #384 failed in
+the module path test reading `selected_provider` from
+`examples/pong/browser.tower`. #383 reported the same diagnostic.
+The live receipt still identified #327 and revision `83438234bb7a3776a1fc6d4345eea2ab684fda67`.
+
+The Base64 group reader lowers its while condition to a checked if with a
+break in the else arm. A second exit lies inside the continuing arm.
+The candidate follows the reached guard chain to order the remaining
+checked block statements before the backedge. Withdrawing an entire
+recorded call also withdraws its parameter stores, stack-frame birth,
+imported byte versions and death. The active allocation lookup skips
+withdrawn lifetime records when rebinding a scalar. Heap birth or free in
+a withdrawn group remains a separate refusal.
+
+On the serial WASI ABI, shortening `batdige` to `bat` retained `YmF0`
+and withdrew the writes of `ZGln` and `ZQ==`. At width four their
+occurrences were 6040 and 8722, at width eight 6428 and 9367. Both
+previous stdout ranges [4,8) and [8,12) kept their original source spans.
+The first complete group executed zero guest instructions. The edit ran
+31 instructions, created two and retired 4,747. Undo ran 4,776 including
+the restored writes. The portable checker independently paged both tickets
+before superseding a completed short candidate, then retried and accepted
+the edit. An identical retry ran zero. The renamed and inlined encoder
+were separate checks. The native renamed test compared terminal guest
+memory and checked producer order and live edges.
+
+The first restoration experiment scanned the version vector for each
+reactivated scalar. Versions append in producer-ID order even after a link
+moves to another address. Seeking the first lane by binary search reduced
+the 64-bit restoration's inspected rows from 13,444,073 to 996,331.
+Changing a link inside a byte's chain now refreshes the allocation at its
+head only when the head changes. Using the CPU 8 and host-lock protocol
+above, seven measured cycles per process across two processes gave median
+withdrawal/restoration wall times of 3.714/13.523 ms and CPU times of
+3.715/13.522 ms. The checkpoint baseline took 1.463/5.988 ms wall.
+The acknowledged index alternated between 1,125,328 and 1,136,828 bytes.
+Process peaks were 164,028–164,164 KiB, against 161,732–164,296 KiB
+for checkpoints. First-visit creation of an internal call and a change
+to a still-active read's buffer shape remain distinct from this result.
+
 ### Short-read destination producers and downstream dispatch
 
 Host 4, assignment b9380abd-1ea7-4daa-b721-963c8d1852ef. The read-extent

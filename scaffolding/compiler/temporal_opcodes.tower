@@ -19,16 +19,23 @@ fn temporal_opcode_request(program: SemanticProgram*, entry: void*, revision: u3
     return true;
 }
 
-// One-based continuation index for a direct conditional exit from this
-// checked loop. The block and its ordered statements belong to the program.
-fn opcode_loop_exit_index(loop_node: void*, branch: void*): usize {
-    var decision = sem_get(branch);
-    if decision.kind != KIf || decision.otherwise != null { return 0; }
-    var body = sem_get(decision.body);
-    if body.items.length != 1 || sem_get(body.items.data[0]).kind != KBreak { return 0; }
-    var statements = &sem_get(sem_get(loop_node).body).items;
+fn opcode_break_block(node: void*): bool {
+    if node == null { return false; }
+    var block = sem_get(node);
+    return block.kind == KBlock && block.items.length == 1 && sem_get(block.items.data[0]).kind == KBreak;
+}
+
+fn opcode_exit_arm(branch: FoundationNode*): u8 {
+    if branch.kind != KIf { return 0; }
+    if opcode_break_block(branch.body) { return opcode_break_block(branch.otherwise) ? 0 : 2; }
+    return opcode_break_block(branch.otherwise) ? 1 : 0;
+}
+
+fn opcode_block_index(block: void*, node: void*): usize {
+    if block == null { return 0; }
+    var statements = &sem_get(block).items;
     for (var i: usize = 0; i < statements.length; i++) {
-        if statements.data[i] == branch { return i+1; }
+        if statements.data[i] == node { return i+1; }
     }
     return 0;
 }
@@ -259,12 +266,16 @@ fn opcode_memory_before(h: TemporalOpcodeHistory*, address: usize, occurrence: u
     return opcode_version_before(h, &h.memory, &h.versions, address, occurrence);
 }
 
-fn opcode_allocation_before(h: TemporalOpcodeHistory*, address: usize, occurrence: usize): usize {
+fn opcode_row_dormant(row: TemporalOccurrence*, activity: work_vector(u8)*, id: usize): bool {
+    return row.dormant != (activity != null && id <= activity.length && (activity.data[id-1] & OpcodeControlToggle) != 0);
+}
+
+fn opcode_allocation_at(h: TemporalOpcodeHistory*, address: usize, occurrence: usize, activity: work_vector(u8)*): usize {
     var i = opcode_position(h, occurrence)-1;
     while i != 0 {
         var id = opcode_at(h, i);
         var row = &h.rows.data[id-1];
-        if row.kind == TemporalOpcode.Lifetime && address >= row.detail {
+        if row.kind == TemporalOpcode.Lifetime && address >= row.detail && !opcode_row_dormant(row, activity, id) {
             var size = row.value;
             if size == 0 { size = h.rows.data[h.edges.data[row.first].operand.producer-1].value; }
             if convert(u64, address-row.detail) < size { return row.value == 0 ? 0 : id; }

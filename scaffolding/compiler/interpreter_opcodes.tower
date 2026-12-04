@@ -79,8 +79,9 @@ fn im_record_loop_exit(m: IMState*, guard: TemporalOccurrence*, id: usize): void
     var owner = parent.kind == TemporalOpcode.Guard ? parent.operation : guard.control;
     if owner == 0 { return; }
     var header = &h.rows.data[owner-1];
-    if header.kind != TemporalOpcode.Control || sem_get(header.node).kind != KLoop
-        || opcode_loop_exit_index(header.node, guard.node) == 0 { return; }
+    var arm = opcode_exit_arm(sem_get(guard.node));
+    if arm == 0 || header.kind != TemporalOpcode.Control || sem_get(header.node).kind != KLoop
+        || guard.invocation != header.invocation { return; }
     var tasks = &im_frame(m).tasks;
     var i = tasks.length;
     while i != 0 {
@@ -90,7 +91,7 @@ fn im_record_loop_exit(m: IMState*, guard: TemporalOccurrence*, id: usize): void
         if pending.loop_resume != 0 {
             if pending.node != header.node { return; }
             guard.operation = owner;
-            if guard.value == 0 {
+            if (guard.value != 0) != (arm == 2) {
                 for (var j = i; j < tasks.length; j++) { tasks.data[j].control = id; }
             }
             return;

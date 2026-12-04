@@ -10,6 +10,7 @@ enum TemporalOpcode: u32 {
     Constant, InputByte, ReadCount, Address, Load, Store, Convert, Binary,
     Forward, Guard, Print, Write, Fixed, Result, Lifetime, LifetimeByte, TransferByte, AccessShape, Control, LiteralByte, RetainedByte, StdinObservation, BackendScalar, ArgumentStore
 }
+var OpcodeControlToggle: u8 = 4;
 var TemporalWholeWord: u32 = 8;
 struct TemporalOperand { producer: usize; lane: u32; }
 struct TemporalUse { operand: TemporalOperand; consumer: usize; next: usize; }

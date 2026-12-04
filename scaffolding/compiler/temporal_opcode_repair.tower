@@ -19,7 +19,6 @@ extern fn im_convert_value(m: IMState*, x: u64, from: FoundationType*, to: Found
 struct TemporalOperandSelection { row: usize; address: usize; allocation: usize; first: usize; destination: usize; }
 var OpcodeValueDirty: u8 = 1;
 var OpcodeMemoryDirty: u8 = 2;
-var OpcodeControlToggle: u8 = 4;
 
 struct TemporalOpcodeRepair {
     moved: TemporalMovedMemory;
@@ -66,6 +65,7 @@ fn opcode_repair_close(r: TemporalOpcodeRepair*): void {
 
 fn opcode_repair_open(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): bool {
     var count = h.rows.length;
+    r.moved.activity = &r.dirty;
     if !work_vector_reserve(&r.values, h.budget, count) || !work_vector_reserve(&r.dirty, h.budget, count) { return false; }
     r.values.length = count;
     r.dirty.length = count;
@@ -99,7 +99,7 @@ fn opcode_read_operand(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, at: 
 }
 
 fn opcode_dormant(row: TemporalOccurrence*, r: TemporalOpcodeRepair*, id: usize): bool {
-    return row.dormant != (r != null && r.dirty.length >= id && (r.dirty.data[id-1] & OpcodeControlToggle) != 0);
+    return opcode_row_dormant(row, r == null ? null : &r.dirty, id);
 }
 
 struct TemporalReadRange { address: usize; length: usize; before: usize; }
@@ -145,7 +145,7 @@ fn opcode_missing_birth(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, add
         var id = opcode_at(h, i+1);
         var row = &h.rows.data[id-1];
         r.inspected++;
-        if row.kind != TemporalOpcode.Lifetime || row.value == 0 || address < row.detail
+        if row.kind != TemporalOpcode.Lifetime || opcode_dormant(row, r, id) || row.value == 0 || address < row.detail
             || convert(u64, address-row.detail) >= row.value { continue; }
         return opcode_memory_before(h, address, id).producer == 1;
     }
@@ -267,16 +267,23 @@ fn opcode_change_arm(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, guard:
         var kind = row.kind;
         var supported = kind == TemporalOpcode.Address || kind == TemporalOpcode.Load || kind == TemporalOpcode.Store
             || kind == TemporalOpcode.Convert || kind == TemporalOpcode.Binary || kind == TemporalOpcode.Print || kind == TemporalOpcode.Write || kind == TemporalOpcode.Guard
-            || (kind == TemporalOpcode.Constant && row.node != null && sem_get(row.node).kind != KString)
-            || (kind == TemporalOpcode.Forward && row.node != null && sem_get(row.node).kind != KReturn)
-            || (kind == TemporalOpcode.Fixed && row.called != null && sem_get(row.called).external && row.count == 0);
+            || (kind == TemporalOpcode.Constant && row.node != null)
+            || (kind == TemporalOpcode.Forward && row.node != null && (sem_get(row.node).kind != KReturn || (row.invocation != 0 && (r.dirty.data[row.invocation-1] & OpcodeControlToggle) != 0)))
+            || (kind == TemporalOpcode.Fixed && row.called != null && row.count == 0);
         if kind == TemporalOpcode.ReadCount || (kind == TemporalOpcode.AccessShape && (row.operation != 0 || row.dormant)) || kind == TemporalOpcode.StdinObservation
             || kind == TemporalOpcode.InputByte || kind == TemporalOpcode.RetainedByte {
             supported = row.node != null && sem_get(row.node).kind == KCall && h.instructions.length == 0;
         }
-        if kind == TemporalOpcode.Control && row.node != null && decision.operation != 0 && n.kind == KIf {
-            var jump = sem_get(row.node).kind;
-            supported = jump == KBreak || (jump == KLoop && h.rows.data[decision.operation-1].node == row.node);
+        if kind == TemporalOpcode.Control && row.node != null {
+            supported = sem_get(row.node).kind == KLoop || (sem_get(row.node).kind == KBreak && decision.operation != 0 && n.kind == KIf);
+        }
+        if kind == TemporalOpcode.Lifetime || kind == TemporalOpcode.LifetimeByte {
+            // Only an entire recorded call can withdraw its stack frame.
+            // Heap allocation, free and string initialization still refuse.
+            supported = row.invocation != 0 && row.node != null && row.node == h.rows.data[row.invocation-1].node
+                && h.rows.data[row.invocation-1].control == guard
+                && (r.dirty.data[row.invocation-1] & OpcodeControlToggle) != 0;
+            if !supported { return "Temporal repair requires a new control path for an allocation lifetime"; }
         }
         if h.instructions.length != 0 {
             supported = kind == TemporalOpcode.Constant || kind == TemporalOpcode.BackendScalar || kind == TemporalOpcode.Load
@@ -292,7 +299,7 @@ fn opcode_change_arm(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, guard:
             if consumer.control != guard {
                 var range = opcode_recorded_range(consumer, use.consumer);
                 var first = consumer.first+opcode_selection_prefix(consumer);
-                if (kind != TemporalOpcode.Store && kind != TemporalOpcode.InputByte && kind != TemporalOpcode.RetainedByte) || next-1 < first || next-1-first >= range.length {
+                if (kind != TemporalOpcode.Store && kind != TemporalOpcode.LifetimeByte && kind != TemporalOpcode.InputByte && kind != TemporalOpcode.RetainedByte) || next-1 < first || next-1-first >= range.length {
                     return "Temporal repair requires a new control path for an escaping value";
                 }
             }
@@ -307,6 +314,20 @@ fn opcode_change_arm(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, guard:
     return null;
 }
 
+// Version slots append in producer-ID order. Moving or withdrawing a byte
+// only relinks the address chain. The first slot holds the first scalar lane.
+fn opcode_first_version(r: TemporalOpcodeRepair*, id: usize): usize {
+    var versions = &r.moved.versions;
+    var lo: usize = 0;
+    var hi = versions.length;
+    while lo < hi {
+        var mid = lo+(hi-lo)/2;
+        r.inspected++;
+        if versions.data[mid].source.producer < id { lo = mid+1; } else { hi = mid; }
+    }
+    return lo < versions.length && versions.data[lo].source.producer == id ? lo+1 : 0;
+}
+
 // A store owns one version link per scalar lane. Dormant slots keep these
 // links detached. Reattach them at their topological position on activation.
 fn opcode_toggle_store(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, creating: bool): u8* {
@@ -316,16 +337,13 @@ fn opcode_toggle_store(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: 
     var width = semantic_size(&target.type);
     var address = row.detail;
     var version: usize = 0;
-    if row.count != 2 || !opcode_moved_open(h, &r.moved) { return "Cannot stage conditional store versions"; }
+    if (row.count != 1 && row.count != 2) || !opcode_moved_open(h, &r.moved) { return "Cannot stage conditional store versions"; }
     if creating {
-        var a = opcode_read_operand(h, r, row.first);
-        if a > convert(u64, row.extent) || convert(u64, width) > convert(u64, row.extent)-a { return "Address outside interpreter memory"; }
+        var a = row.count == 1 ? convert(u64, row.detail) : opcode_read_operand(h, r, row.first);
+        if row.count == 2 && (a > convert(u64, row.extent) || convert(u64, width) > convert(u64, row.extent)-a) { return "Address outside interpreter memory"; }
         address = convert(usize, a);
-        for (var i: usize = 0; i < r.moved.versions.length; i++) {
-            r.inspected++;
-            if r.moved.versions.data[i].source.producer == id { version = i+1; break; }
-        }
-        if version == 0 || !opcode_record_selection(h, r, id, address, opcode_allocation_before(h, address, id)) {
+        version = opcode_first_version(r, id);
+        if version == 0 || !opcode_record_selection(h, r, id, address, opcode_allocation_at(h, address, id, &r.dirty)) {
             return "Cannot restore conditional store subscription";
         }
     }
@@ -344,22 +362,19 @@ fn opcode_toggle_store(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: 
     return null;
 }
 
-fn opcode_toggle_input(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, creating: bool): u8* {
-    var row = &h.rows.data[id-1];
-    if !opcode_moved_open(h, &r.moved) { return "Cannot stage stdin destination versions"; }
+fn opcode_toggle_byte(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, address: usize, creating: bool): u8* {
+    if !opcode_moved_open(h, &r.moved) { return "Cannot stage conditional byte versions"; }
     if !creating {
-        opcode_wake_byte_users(h, r, id, row.address, id);
-        if opcode_unlink_binding(h, &r.moved, row.address, id, convert(usize, TemporalWholeWord)) == 0 { return "Missing stdin destination version"; }
+        opcode_wake_byte_users(h, r, id, address, id);
+        if opcode_unlink_binding(h, &r.moved, address, id, convert(usize, TemporalWholeWord)) == 0 { return "Missing conditional byte version"; }
         return null;
     }
-    var displaced = opcode_selected_byte(h, &r.moved, row.address, id);
-    if displaced.producer == 1 && opcode_missing_birth(h, r, row.address, id) { return "Temporal repair requires a new allocation lifetime byte"; }
-    opcode_wake_byte_users(h, r, displaced.producer, row.address, id);
-    for (var i: usize = 0; i < r.moved.versions.length; i++) {
-        r.inspected++;
-        if r.moved.versions.data[i].source.producer == id && opcode_insert_binding(h, &r.moved, row.address, i+1) { return null; }
-    }
-    return "Missing restored stdin destination version";
+    var displaced = opcode_selected_byte(h, &r.moved, address, id);
+    if displaced.producer == 1 && opcode_missing_birth(h, r, address, id) { return "Temporal repair requires a new allocation lifetime byte"; }
+    opcode_wake_byte_users(h, r, displaced.producer, address, id);
+    var version = opcode_first_version(r, id);
+    if version != 0 && opcode_insert_binding(h, &r.moved, address, version) { return null; }
+    return "Missing restored conditional byte version";
 }
 
 fn opcode_retire_copy_lane(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize): u8* {
@@ -438,7 +453,7 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
     }
     if input_lane {
         if creating {
-            var problem = opcode_toggle_input(h, r, id, true);
+            var problem = opcode_toggle_byte(h, r, id, row.address, true);
             if problem != null { return problem; }
         }
         var read = &input.reads.data[h.rows.data[row.operation-1].detail];
@@ -463,7 +478,7 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
         if creating || address != convert(u64, row.address) || length != row.value
             || opcode_changed_binding(h, r, first+3, row.address, convert(usize, length), id) {
             if !work_vector_push(&r.selections, h.budget, init(TemporalOperandSelection){ row: id, address: convert(usize, address),
-                first: r.sources.length, allocation: opcode_allocation_before(h, convert(usize, address), id), ..default }) {
+                first: r.sources.length, allocation: opcode_allocation_at(h, convert(usize, address), id, &r.dirty), ..default }) {
                 return "Cannot retain changed temporal write";
             }
             for (var i: usize = 0; i < convert(usize, length); i++) {
@@ -481,6 +496,15 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
         var error = opcode_copy_shape(h, r, id);
         if error != null { return error; }
         value = row.value;
+    }
+    if creating && row.kind == TemporalOpcode.Lifetime { value = row.value; }
+    if creating && row.kind == TemporalOpcode.LifetimeByte {
+        var problem = opcode_toggle_byte(h, r, id, row.detail, true);
+        if problem != null { return problem; }
+    }
+    if creating && row.kind == TemporalOpcode.Store && row.count == 1 {
+        var problem = opcode_toggle_store(h, r, id, true);
+        if problem != null { return problem; }
     }
     if row.kind == TemporalOpcode.LifetimeByte || (row.kind == TemporalOpcode.TransferByte
         && (row.operation == 0 || sem_get(row.node).kind == KCopy)) {
@@ -500,7 +524,7 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
         if creating || destination != row.detail || (row.kind == TemporalOpcode.TransferByte && source != row.address)
             || opcode_changed_binding(h, r, first, source, 1, before) {
             var operand = opcode_selected_byte(h, &r.moved, source, before);
-            var allocation = creating || destination != row.detail ? opcode_allocation_before(h, destination, id) : row.allocation;
+            var allocation = creating || destination != row.detail ? opcode_allocation_at(h, destination, id, &r.dirty) : row.allocation;
             if !opcode_record_selection(h, r, id, source, allocation) || !work_vector_push(&r.sources, h.budget, operand) {
                 return "Cannot retain selected memory byte";
             }
@@ -514,7 +538,7 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
         var address = convert(usize, a);
         var selected = creating || address != row.detail || opcode_changed_binding(h, r, first+1, address, width, id);
         if selected && !work_vector_push(&r.selections, h.budget, init(TemporalOperandSelection){
-            row: id, address: address, allocation: opcode_allocation_before(h, address, id), first: r.sources.length, ..default }) {
+            row: id, address: address, allocation: opcode_allocation_at(h, address, id, &r.dirty), first: r.sources.length, ..default }) {
             return "Cannot retain temporal load selection";
         }
         value = 0;
@@ -539,7 +563,7 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
             if a > convert(u64, row.extent) || convert(u64, width) > convert(u64, row.extent)-a { return "Address outside interpreter memory"; }
             var address = convert(usize, a);
             if !opcode_moved_open(h, &r.moved)
-                || !opcode_record_selection(h, r, id, address, opcode_allocation_before(h, address, id)) {
+                || !opcode_record_selection(h, r, id, address, opcode_allocation_at(h, address, id, &r.dirty)) {
                 return "Cannot retain relocated store versions";
             }
             for (var lane: usize = 0; lane < width; lane++) {

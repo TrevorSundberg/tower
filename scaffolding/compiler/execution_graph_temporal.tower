@@ -678,7 +678,7 @@ fn graph_toggle_read(graph: ExecutionGraphTemporal*, id: usize, creating: bool):
     if !graph_place_rows(h, builder.original, opcode_position(h, id), possible*2) { return "Cannot schedule new read lanes"; }
     for (var i: usize = 0; i < possible; i++) {
         var lane = h.input.data[h.rows.data[id-1].extent+i];
-        h.rows.data[lane-1].allocation = opcode_allocation_before(h, convert(usize, address)+i, lane);
+        h.rows.data[lane-1].allocation = opcode_allocation_at(h, convert(usize, address)+i, lane, &r.dirty);
     }
     return null;
 }
@@ -811,8 +811,9 @@ fn graph_opcode_step(graph: ExecutionGraphTemporal*, budget: usize): void {
             }
             if opcode_dormant(row, r, i+1) {
                 if toggle && (row.kind == TemporalOpcode.InputByte || row.kind == TemporalOpcode.RetainedByte) {
-                    error = opcode_toggle_input(h, r, i+1, false);
+                    error = opcode_toggle_byte(h, r, i+1, row.address, false);
                 }
+                if toggle && row.kind == TemporalOpcode.LifetimeByte { error = opcode_toggle_byte(h, r, i+1, row.detail, false); }
                 if toggle && row.kind == TemporalOpcode.Store { error = opcode_toggle_store(h, r, i+1, false); }
                 if toggle && row.kind == TemporalOpcode.TransferByte { error = opcode_retire_copy_lane(h, r, i+1); }
                 if toggle && (row.kind == TemporalOpcode.Guard || loop_header) { error = opcode_change_arm(h, r, i+1, false, false); }
