@@ -211744,3 +211744,14 @@ hashes passed using the existing Windows .NET 9 SDK. See the
 [WSL receipt](../scaffolding/benchmarks/intgine/prediction/evidence/b3e8e35e-wsl/README.md)
 for runner provenance, commands and per-backend results. This evidence-only
 change adds no compiler behavior or performance comparison.
+
+### Four-node prefab correctness on the external Windows executor
+
+The Intgine manager's assignment `e82df910-27a1-4de5-9987-27f887bd04ee`
+qualified the published fixture at `b3e8e35e082e5f277a46a5ec05fbb78d4f8a7913`.
+Unity 6000.6.8f1 with the unchanged Entities and Burst lock and an
+optimized Windows-native Tower executable returned the four oracle values.
+The local enable-bit mutation failed at the expected independent
+assertion. See the [prefab receipt](../scaffolding/benchmarks/intgine/prefab/evidence/b3e8e35e-windows/README.md)
+for commands, host, hashes, the rejected long-path import and coverage.
+This documentation change has no runtime performance measurements.
