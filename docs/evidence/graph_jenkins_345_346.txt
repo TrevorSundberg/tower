@@ -1,0 +1,18 @@
+Jenkins tower build 345
+{"number":345,"queueId":1541,"revision":"5079b94ba30ff86f29055d4d06724a1655a8453b","result":"FAILURE","building":false,"artifacts":[]}
+1/5 Test #279: tower-temporal-opcodes ......................   Passed    6.88 sec
+1/1 Test #234: tower-compiler-source-opcodes ....   Passed    2.10 sec
+Unexpected runtime dependency: __table_base
+Comparison child failed for interpreter-wasm32-unknown-unknown
+Finished: FAILURE
+d0d782962d5c913720d1485be367b3af1c39577eb15e18daf90a792107b49211  jenkins-345.json
+8ad9df9c8baf442453e77d79e124c5ec3048e004304d9357e540ae17e9c123a1  jenkins-345.log
+Jenkins tower build 346
+{"number":346,"queueId":1544,"revision":"330f803728b8618947695ae57be57fc54f5ab264","result":"FAILURE","building":false,"artifacts":[]}
+1/5 Test #279: tower-temporal-opcodes ......................   Passed    6.94 sec
+1/1 Test #234: tower-compiler-source-opcodes ....   Passed    2.01 sec
+Unexpected runtime dependency: __table_base
+Comparison child failed for interpreter-wasm32-unknown-unknown
+Finished: FAILURE
+d4a15eee49e3a26e5c5f785162152742d68df2689a1a1c20c278f7a81e258a0f  jenkins-346.json
+4c351b4f7529e4166b8f677f83afcc8ec8ca4ac5bb71e80939151e78ff9be24c  jenkins-346.log

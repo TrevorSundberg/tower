@@ -207497,6 +207497,13 @@ its main receipt, and the initial source patch. Applying the patch to
 `87824731` reproduces the initial Git tree above.
 [Checked-arm reactor provenance](evidence/graph_checked_arm_reactor_provenance.tar.gz).
 
+Jenkins #345 ran the exact checked-arm revision `5079b94b`.
+`tower-temporal-opcodes` passed in 6.88 s and
+`tower-compiler-source-opcodes` passed in 2.10 s. The later bootstrap
+comparison for `interpreter-wasm32-unknown-unknown` rejected
+`__table_base`. The build finished with failure and archived zero artifacts.
+[Jenkins receipt and console excerpts](evidence/graph_jenkins_345_346.txt).
+
 **Direct-export measurements published at `5079b94b`.** The
 checkpoint-labeled host invocations for both copy fixtures after
 `73a9f8c3b` actually returned
@@ -207687,6 +207694,14 @@ The first-visit `5079b94b` reactor fails the fresh ordinal comparison
 at both widths. The original `Bxy` to `axz` receipt showing 1, 1, 2 is
 preserved alongside the isolated insertion failure and passing receipts.
 [Loop effect sequences and original negative control](evidence/graph_loop_effect_sequences.tar.gz).
+
+Jenkins #346 ran the exact ordinal repair `330f8037`.
+`tower-temporal-opcodes` passed in 6.94 s and
+`tower-compiler-source-opcodes` passed in 2.01 s. The later
+`interpreter-wasm32-unknown-unknown` bootstrap comparison rejected
+`__table_base`. The build finished with failure and archived zero artifacts.
+The candidate and accepted effect sequences above come from the two-width
+local Graph qualification. [Jenkins receipt and console excerpts](evidence/graph_jenkins_345_346.txt).
 
 The serial i7-11700KF CPU 8 comparison verified receipt versions and
 fresh outputs on every input. Two processes per mode supplied 132 changed
