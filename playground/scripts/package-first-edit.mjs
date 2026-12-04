@@ -62,7 +62,9 @@ export async function collectFirstEdit() {
     }
     await writeFile(path.join(stage,'index.json'),JSON.stringify({key:result.key,rows}));
     await rename(stage,path.join(root,'compiler/first-edit'));
-    console.log(JSON.stringify({key:result.key,hashes:result.hashes,units:rows.length}));
+    const objects = rows.map(({name,size,hash}) => ({name,size,hash}));
+    const bytes = objects.reduce((sum, object) => sum + object.size, 0);
+    console.log(JSON.stringify({key:result.key,hashes:result.hashes,units:rows.length,bytes,objects}));
   } finally {
     try { await browser?.close(); }
     finally { server.kill(); await stopped; await rm(stage,{recursive:true,force:true}); }

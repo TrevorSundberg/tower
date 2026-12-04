@@ -212180,6 +212180,53 @@ catalog. The first-edit shader regression also named a return statement
 that the checked emitter had replaced. Its edit now targets the current
 return statement and keeps the fresh-link and restored-generation checks.
 
+#### Accounting for the 25 first-edit objects
+
+On assignment `b610dac6-5439-4f78-8617-7954381155e3`, host 10 compared
+all 25 names, lengths and SHA-256 digests with the manager's #327 inventory.
+Recompiling the successive source revisions with #327's verified generator
+reproduced the Jenkins totals. From #371 to #372, parser-format grew 19,171
+bytes and the IDE digest changed at equal length. Parser-format alone grew
+302 bytes in #373. Between #373 and #374 the IDE object alone changed,
+from 240,306 bytes (`5347c2c1a27a`) to 240,390 (`f79e8c0dad2d`).
+All 25 #374 objects matched the #376 reproduction. Across #327–376, nine
+digests changed and the net increase was 168,098 bytes.
+
+On the parent of `1157d61ed`, the replay measured 25 objects and
+4,265,765 bytes. On that fix it measured 26 objects and 3,867,187 bytes.
+Normal Jenkins #382 accepted 26 and later failed the Pong import audit.
+The existing transport checks every backing buffer against a combined
+4 MiB limit. The cross-target browser linker alone consumes the Mach-O
+writer. Importing it with the ELF and PE writers in its caller removes the
+separate browser Mach-O object and preserves the standalone native object.
+The collector now prints the accepted names, sizes and hashes with its
+reactor hashes so a later CI failure can be investigated from its console.
+
+On `0a9e87a6a` with that change, the local Chromium collector accepted
+25 objects and 3,854,900 bytes, leaving 339,404 bytes. The two old cross
+units (117,550 and 89,785 bytes) became one 185,199-byte unit. Graph and
+Wasm-target LLVM reactors matched their controls byte for byte. The cross
+reactor shrank 18,776 bytes and retained its exports. For the same program
+the x64 and ARM64 macOS and Linux executables and the Windows x64 executable
+each matched the prior link by SHA-256. The Wasm guest printed `42` with a
+newline. Both LLVM reactors emitted the same fragment WGSL. The checked-in
+Linux bootstrap compiled the combined WASI unit and its depfile named both
+the dispatcher and Mach-O writer. The WASI profile excludes the repository's
+native Linux address and thread sanitizer configurations.
+
+Host 10 (Ryzen 5 9600X, 12 logical CPUs, Node 24.22.3) held both host
+timing locks. The two-second preflight was 99.7% idle. Each row below is
+one warm-filesystem sample of the affected cross units through `compileUnits`
+using the same generator and inputs. CPU is user plus system. Every measured
+object matched its independently built reference. The four-worker control
+overlapped its two units for 2.42 seconds. Combining them leaves one ready
+unit. This increased the four-worker elapsed time for this pair.
+
+| Requested workers | Before/after wall s | Before/after CPU s | Before/after peak RSS KiB |
+| --- | --- | --- | --- |
+| 1 | 4.75 / 4.48 | 8.31 / 8.60 | 490380 / 571076 |
+| 4 | 3.00 / 4.47 | 9.79 / 8.76 | 709020 / 659180 |
+
 ### Temporal reconstruction SDK receipt and site check
 
 For assignment `06b8778a-4d2e-42b8-9772-d621515659df`, the publisher verified

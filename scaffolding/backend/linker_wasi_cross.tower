@@ -4,7 +4,7 @@ import linker_wasi;
 import text;
 import linker_tower_elf;
 import linker_tower_pe;
-extern fn backend_link_tower_macho(link: BackendLink*, triple: u8*): bool;
+import linker_tower_macho;
 
 // All production download formats use Tower byte services. LLVM supplies code
 // generation only; no linker stream, process-global context or filesystem plan.
