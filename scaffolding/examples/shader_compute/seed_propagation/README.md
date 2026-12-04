@@ -16,6 +16,27 @@ workgroup on both axes. This exercises the required global coordinates
 on the host. Rendering job `81c26f94-9388-48b7-add2-0dd586854b44` owns emission and physical dispatch
 of the 8×8×1 entry on Vulkan and WebGPU.
 
+## Captured island pixel
+
+The third host test reconstructs pixel (8,8) from Draw's native pass 3
+(zero-based). The 256×256 grid uses step 16 and reads bank 1. Bank 0
+starts with seed 34888 at the target. These are the four populated source
+cells used by the test. Each seed is decoded with row width 256.
+
+| Source cell | Seed | Decoded seed coordinates | Squared distance to (8,8) |
+| --- | ---: | --- | ---: |
+| (8,8) | 18536 | (104,72) | 13312 |
+| (24,8) | 18520 | (88,72) | 10496 |
+| (8,24) | 14440 | (104,56) | 11520 |
+| (24,24) | 22584 | (56,88) | 8704 |
+
+Workgroup (1,1), local (0,0) must write **22584** at global (8,8).
+For the device check on each backend, initialize the other source cells
+to `EmptySeed` and read back the destination bank after completion.
+With either global coordinate replaced by its local value, the target
+must retain **34888**. The host test also checks where the two calls
+at (0,8) and (8,0) actually write.
+
 ## Reproduce the current compiler boundary
 
 Use the [Linux kit at Tower 526bc4e4](https://raw.githubusercontent.com/TrevorSundberg/tower/526bc4e49f3497c2621632eb2bc1614516fd4c48/distributions/tower-surface-depth-61e37c6f-linux-x64.tar.gz)

@@ -45,3 +45,33 @@ test() {
     assert(words[SeedBase + pixel] == seed && words[dst + pixel] == EmptySeed);
     assert(words[SeedBase - 1] == guard && words[dst - 1] == guard && words[dst + count] == guard);
 }
+
+test() {
+    // Draw native pass 3. Group (1,1), local (0,0) addresses island pixel (8,8).
+    var size: u32 = 256;
+    var source = SeedBase + BankWords;
+    var words = alloc(u32, convert(usize, source + size * size));
+    assert(words != null); defer free(words);
+    words[0] = bits(u32, convert(f32, size)); words[EnabledWord] = 1;
+    for (var i: u32 = 0; i < size * size; i++) { words[source + i] = EmptySeed; }
+    words[source + 8 * size + 8] = 18536;
+    words[source + 8 * size + 24] = 18520;
+    words[source + 24 * size + 8] = 14440;
+    words[source + 24 * size + 24] = 22584;
+
+    var frame: Frame = {step: 16, source_bank: 1, ..default};
+    var target = SeedBase + 8 * size + 8;
+    var previous: u32 = 34888;
+    words[target] = previous;
+    propagate(&frame, words, 8, 8);
+    assert(words[target] == 22584);
+
+    // Replacing either global coordinate with the local zero writes another pixel.
+    words[target] = previous;
+    words[SeedBase + 8 * size] = previous;
+    propagate(&frame, words, 0, 8);
+    assert(words[target] == previous && words[SeedBase + 8 * size] == EmptySeed);
+    words[SeedBase + 8] = previous;
+    propagate(&frame, words, 8, 0);
+    assert(words[target] == previous && words[SeedBase + 8] == EmptySeed);
+}

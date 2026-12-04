@@ -201238,6 +201238,9 @@ The kit publisher returned main receipt `526bc4e49f3497c2621632eb2bc1614516fd4c4
 
 Draw confirmed in receipt `e667a292-e243-40b0-ac2d-1c57dd78a6b0` that it reproduced the Vulkan SPIR-V module and manifest and the WebGPU WGSL module and manifest from the [published surface-depth kit](../distributions/tower-surface-depth-61e37c6f-linux-x64.tar.gz) at `526bc4e4`. This is downstream compiler-product reproduction. Draw assignment `c7ae1c50` owns the application fixtures and island comparison. This receipt adds documentation only. The device and performance measurements above retain their original provenance.
 
+Draw reports in `82c78905` that assignment `e00b7f73` on Draw slot 10
+owns the surface-depth device replay using the verified `c7ae1c50` archive.
+
 As a control, the original optics-red insertion, using three bound wrappers and no state blocks, emitted exactly three integer fetches on both targets. SPIR-V SHA-256 was `011d29486127c8822094713a4b78a427d8ea417835466e3970fcf254af4c7c00` and WGSL was `cd03c3cfc76db5e8089e4978cc4740fab5f2a3f22fffede776cf31a92e6f40d9`. On the physical Vulkan adapter, substituting a front format of R32G32B32A32_UINT returned optimal flags 117891 and exited 1 before submit with “missing required format feature.” Under LLVM bounds checks and ASan, each of the five Tower oracle, Vulkan submit/readback and comparator runs matched the previously qualified CPU and device bytes. The Windows standalone shader compiler unit also cross-compiled with both shader-emission exports. No Windows device ran here.
 
 With the GPU idle, the CPU at 94% idle and the same checksummed bytes, one warmup plus three independent processes gave a median 0.19 s for each of active and inactive Vulkan setup, submit, fence and complete readback. Chromium startup plus the entire five-case transport took a median 3.32 s. All timed packets matched. After the concurrent scalar-math change, a fresh canonical bootstrap at `3897d363` passed both surface-depth targets and the scalar exp controls. Its native CMake build using `cmake/TowerBackend.cmake` also regenerated the same shader bytes. On this host its explicit link invocations needed the assigned Linux sysroot. The normal distribution build needed no compiler override.
@@ -204610,6 +204613,26 @@ the relocatable compiler/resources handoff. Device acceptance includes a
 full guarded comparison with the host oracle after GPU completion and a
 control that aliases later groups to local coordinates. The host fixture
 has no device timing or island equivalence claim.
+
+Draw receipt `82c78905-15ee-4cc8-a576-99a7822dd1fc` reports that its
+optimized host Wasm build of Tower `8c7eb152` matched all 2,621,440
+destination seeds from 40 stock dispatches recorded on the RTX 4060 Ti
+(595.91.07), including protected storage and both PAD planes. Draw ran
+the two public tests and its own host oracle. These captures supply
+expected results for the candidate's device tests.
+
+Rendering reconstructed one pixel from native pass 3 using the
+[four captured cells](../scaffolding/examples/shader_compute/seed_propagation/README.md#captured-island-pixel).
+With step 16 on a 256×256 grid, source bank 1 supplied seed 22584 at
+(24,24). Its decoded position (56,88) was closest to target (8,8).
+The unmodified `propagate` wrote 22584 over 34888. Calling it at (0,8)
+or (8,0) wrote an empty seed at the addressed pixel and left (8,8) alone.
+All three host tests passed on the checksummed `8c7eb152` Linux bootstrap
+with `--test propagate_test.tower --test-details` at one and four jobs.
+Replacing only global X with X modulo 8, then only Y with Y modulo 8,
+made the captured target assertion fail in each run. The shader source
+was unchanged. Assignment `81c26f94` will check device readbacks on
+Vulkan and WebGPU. Draw owns compact mapping and full-island integration.
 
 ### Tree-card atlas mip interface requested by Draw
 
