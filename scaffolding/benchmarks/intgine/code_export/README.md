@@ -110,3 +110,27 @@ stub, a foreign triple and reversed IR stages. Burst 2.0 returned
 invalid target. Burst 1.8 returned a blank line. Both responses were
 rejected as code. The receipt hashes the raw files, exact options, toolchain
 identity, frozen inputs and diagnostics.
+
+## Download the verified text export
+
+The [compressed evidence packet](evidence/tower-burst-code-export-text.tar.gz)
+contains the existing Burst and Tower assembly, both IR stages, pass reports,
+Burst options, target and toolchain metadata, and input and binary hashes.
+The Burst listings include compiler-generated producer wrappers for the public
+fixtures. The packet omits object binaries, Editor logs, and copied fixture
+sources. The original export remains on the worker.
+
+The packet replaces the local export and Editor roots with `<export-root>`
+and `<unity-editor-root>`. `REDACTED.txt` lists the affected files.
+`SHA256SUMS` covers the evidence payload and the retained object hash list.
+Every unchanged payload file matches the pinned [original manifest](artifacts.sha256).
+
+From this directory, verify the exact 3,235,194-byte download with PowerShell.
+
+```powershell
+$archive = 'evidence/tower-burst-code-export-text.tar.gz'
+$expected = '8cdc52003c446cefc8a39f9329a59723c5e16e37ff419b9bba09b38e6f46e20e'
+if ((Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash -ine $expected) {
+    throw 'Evidence archive SHA-256 mismatch.'
+}
+```
