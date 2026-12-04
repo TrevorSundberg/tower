@@ -1,0 +1,176 @@
+paired/17_1_1-fast-base-0.stdout
+frozen/17_1_1.in
+Cannot retain Fast instruction output
+failure revision 0, global span start 22676, entry base 26442
+paired/17_1_1-fast-candidate-0.stdout
+frozen/17_1_1.in
+Cannot retain Fast instruction inputs
+failure revision 0, global span start 27201, entry base 26467
+paired/17_1_1-graph-base-0.stdout
+frozen/17_1_1.in
+Temporal opcode history exhausted or missing a producer
+failure revision 0, global span start 0, entry base 26442
+paired/17_1_1-graph-candidate-0.stdout
+frozen/17_1_1.in
+Temporal opcode history exhausted or missing a producer
+failure revision 0, global span start 0, entry base 26467
+paired/1_8_1-fast-base-0.stdout
+frozen/1_8_1.in
+Cannot retain Fast instruction output
+failure revision 0, global span start 25987, entry base 26442
+paired/1_8_1-graph-base-0.stdout
+frozen/1_8_1.in
+Temporal opcode history exhausted or missing a producer
+failure revision 0, global span start 0, entry base 26442
+paired/9_1_1-fast-base-0.stdout
+frozen/9_1_1.in
+Cannot retain Fast instruction output
+failure revision 0, global span start 27176, entry base 26442
+paired/9_1_1-graph-base-0.stdout
+frozen/9_1_1.in
+Temporal opcode history exhausted or missing a producer
+failure revision 0, global span start 0, entry base 26442
+paired/delete-fast-base-0.stdout
+frozen/1_2_1.in
+Temporal repair requires a new control path
+write 0,0,0,0,0,391129,1,136,8,8
+write 0,0,0,0,0,399747,1,144,8,8
+write 0,0,0,0,0,408365,1,152,8,8
+write 0,0,0,0,0,416639,1,160,8,8
+failure revision 1, global span start 26807, entry base 26442
+paired/delete-fast-candidate-0.stdout
+frozen/1_2_1.in
+Temporal repair requires a new control path
+write 0,0,0,0,0,283574,1,136,8,8
+write 0,0,0,0,0,292192,1,144,8,8
+write 0,0,0,0,0,300810,1,152,8,8
+write 0,0,0,0,0,309084,1,160,8,8
+failure revision 1, global span start 26832, entry base 26467
+paired/delete-graph-base-0.stdout
+frozen/1_2_1.in
+Temporal repair requires a new control path
+write 0,0,0,0,0,393045,1,136,8,8
+write 0,0,0,0,0,401680,1,144,8,8
+write 0,0,0,0,0,410315,1,152,8,8
+write 0,0,0,0,0,418603,1,160,8,8
+failure revision 1, global span start 26807, entry base 26442
+paired/delete-graph-candidate-0.stdout
+frozen/1_2_1.in
+Temporal repair requires a new control path
+write 0,0,0,0,0,285058,1,136,8,8
+write 0,0,0,0,0,293693,1,144,8,8
+write 0,0,0,0,0,302328,1,152,8,8
+write 0,0,0,0,0,310616,1,160,8,8
+failure revision 1, global span start 26832, entry base 26467
+paired/insert-fast-base-0.stdout
+frozen/1_3_1.in
+Temporal repair requires a new control path
+write 0,0,0,0,0,251116,1,80,8,8
+write 0,0,0,0,0,259734,1,88,8,8
+write 0,0,0,0,0,268352,1,96,8,8
+write 0,0,0,0,0,276626,1,104,8,8
+failure revision 1, global span start 26807, entry base 26442
+paired/insert-fast-candidate-0.stdout
+frozen/1_3_1.in
+Temporal repair requires a new control path
+write 0,0,0,0,0,179768,1,80,8,8
+write 0,0,0,0,0,188386,1,88,8,8
+write 0,0,0,0,0,197004,1,96,8,8
+write 0,0,0,0,0,205278,1,104,8,8
+failure revision 1, global span start 26832, entry base 26467
+paired/insert-graph-base-0.stdout
+frozen/1_3_1.in
+Temporal repair requires a new control path
+write 0,0,0,0,0,252393,1,80,8,8
+write 0,0,0,0,0,261028,1,88,8,8
+write 0,0,0,0,0,269663,1,96,8,8
+write 0,0,0,0,0,277951,1,104,8,8
+failure revision 1, global span start 26807, entry base 26442
+paired/insert-graph-candidate-0.stdout
+frozen/1_3_1.in
+Temporal repair requires a new control path
+write 0,0,0,0,0,180757,1,80,8,8
+write 0,0,0,0,0,189392,1,88,8,8
+write 0,0,0,0,0,198027,1,96,8,8
+write 0,0,0,0,0,206315,1,104,8,8
+failure revision 1, global span start 26832, entry base 26467
+paired/late_flip-fast-base-0.stdout
+frozen/late_flip.in
+Temporal repair requires a new control path
+write 0,0,0,0,0,391129,1,136,8,8
+write 0,0,0,0,0,399747,1,144,8,8
+write 0,0,0,0,0,408365,1,152,8,8
+write 0,0,0,0,0,416639,1,160,8,8
+failure revision 1, global span start 22461, entry base 26442
+paired/late_flip-fast-candidate-0.stdout
+frozen/late_flip.in
+Temporal repair requires a new control path
+write 0,0,0,0,0,283574,1,136,8,8
+write 0,0,0,0,0,292192,1,144,8,8
+write 0,0,0,0,0,300810,1,152,8,8
+write 0,0,0,0,0,309084,1,160,8,8
+failure revision 1, global span start 25084, entry base 26467
+paired/late_flip-graph-base-0.stdout
+frozen/late_flip.in
+Temporal repair requires a new control path
+write 0,0,0,0,0,393045,1,136,8,8
+write 0,0,0,0,0,401680,1,144,8,8
+write 0,0,0,0,0,410315,1,152,8,8
+write 0,0,0,0,0,418603,1,160,8,8
+failure revision 1, global span start 25161, entry base 26442
+paired/late_flip-graph-candidate-0.stdout
+frozen/late_flip.in
+Temporal repair requires a new control path
+write 0,0,0,0,0,285058,1,136,8,8
+write 0,0,0,0,0,293693,1,144,8,8
+write 0,0,0,0,0,302328,1,152,8,8
+write 0,0,0,0,0,310616,1,160,8,8
+failure revision 1, global span start 25084, entry base 26467
+paired/ring-fast-base-0.stdout
+base-check/ring_positive.in
+Cannot retain Fast instruction output
+failure revision 0, global span start 22676, entry base 26442
+paired/ring-fast-candidate-0.stdout
+base-check/ring_positive.in
+Cannot retain Fast instruction inputs
+failure revision 0, global span start 27201, entry base 26467
+paired/ring-graph-base-0.stdout
+base-check/ring_positive.in
+Temporal opcode history exhausted or missing a producer
+failure revision 0, global span start 0, entry base 26442
+paired/ring-graph-candidate-0.stdout
+base-check/ring_positive.in
+Temporal opcode history exhausted or missing a producer
+failure revision 0, global span start 0, entry base 26467
+geometry/12_1-fast.stdout
+geometry/12_1.in
+Cannot retain Fast instruction inputs
+failure revision 0, global span start 27201, entry base 26467
+geometry/12_1-graph.stdout
+geometry/12_1.in
+Temporal opcode history exhausted or missing a producer
+failure revision 0, global span start 0, entry base 26467
+geometry/17_1-fast.stdout
+geometry/17_1.in
+Cannot retain Fast instruction inputs
+failure revision 0, global span start 27201, entry base 26467
+geometry/17_1-graph.stdout
+geometry/17_1.in
+Temporal opcode history exhausted or missing a producer
+failure revision 0, global span start 0, entry base 26467
+geometry/1_10-fast.stdout
+geometry/1_10.in
+Cannot retain Fast instruction output
+failure revision 0, global span start 27201, entry base 26467
+geometry/1_10-graph.stdout
+geometry/1_10.in
+Temporal opcode history exhausted or missing a producer
+failure revision 0, global span start 0, entry base 26467
+geometry/1_11-fast.stdout
+geometry/1_11.in
+Cannot retain Fast instruction output
+failure revision 0, global span start 27201, entry base 26467
+geometry/1_11-graph.stdout
+geometry/1_11.in
+Temporal opcode history exhausted or missing a producer
+failure revision 0, global span start 0, entry base 26467

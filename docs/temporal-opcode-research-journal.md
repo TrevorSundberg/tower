@@ -211985,3 +211985,17 @@ TSan exited 66 in CoreCLR before the first worker hash. The managed-only
 math command also triggered a TSan report in CoreCLR. The
 [commands and diagnostics](../scaffolding/benchmarks/intgine/standalone/evidence/d7fc183c_wsl/native_sanitizers.md)
 identify the intercepted accesses and the remaining race-coverage gap.
+### Standalone constant spring scaling on Windows WSL
+
+Assignment `c9dc9a70-315e-4980-aa37-41861be2715d` from the Intgine manager.
+Compared the actual standalone entry at `193a0623b57db078647266a48aecc7324aee3092`
+with signed raw lane division by 8 and 16. The same 22-column binary
+recorded both arms. The scratch candidate cut median late Y repair time
+by about 23% on each engine and raised the observed history limits to
+11 bodies at one tick and one body at nine ticks. Write identity and
+coordinates matched the clean streams on accepted edits. EOF and other
+control changes still refused. The 17-body ring did not record its
+first revision. The full standalone check passed on both arms.
+The native ABI regressed by 45–49% on the large forward case, so the
+baseline stays in use. The [evidence and reproduction](../scaffolding/benchmarks/intgine/standalone/evidence/c9dc9a70_wsl_spring/README.md)
+include the scratch patch, samples and receipts.

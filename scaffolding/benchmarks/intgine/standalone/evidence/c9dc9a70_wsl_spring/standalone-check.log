@@ -1,0 +1,17 @@
+tower.math: OK
+clamped.out: OK
+  Determining projects to restore...
+  Restored /home/trevor/tower-spring-c9dc9a70/candidate/scaffolding/benchmarks/intgine/standalone/Standalone.csproj (in 36 ms).
+  Standalone -> /home/trevor/tower-spring-c9dc9a70/verified-check/build/bin/Standalone/release/Standalone.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:01.65
+1.out: OK
+17.out: OK
+1025.out: OK
+21845.out: OK
+21846.out: OK
+65535.out: OK

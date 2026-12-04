@@ -1,0 +1,31 @@
+--- a/scaffolding/benchmarks/intgine/standalone/scene.tower
++++ b/scaffolding/benchmarks/intgine/standalone/scene.tower
+@@ -6,2 +5,0 @@
+-var SpringRaw: i64 = 536870912; // 1/8
+-var DragRaw: i64 = 268435456; // 1/16
+@@ -30,0 +29,3 @@
++fn scale_constant(value: fixed64_3, divisor: i64): fixed64_3 {
++    return {x: {raw: value.x.raw / divisor}, y: {raw: value.y.raw / divisor}, z: {raw: value.z.raw / divisor}};
++}
+@@ -32,2 +32,0 @@
+-    var spring: fixed64 = {raw: SpringRaw};
+-    var drag: fixed64 = {raw: DragRaw};
+@@ -45 +44 @@
+-            var v = add3(velocity, sub3(scale3(stretch, spring), scale3(velocity, drag)));
++            var v = add3(velocity, sub3(scale_constant(stretch, 8), scale_constant(velocity, 16)));
+--- a/scaffolding/benchmarks/intgine/standalone/math_checks.tower
++++ b/scaffolding/benchmarks/intgine/standalone/math_checks.tower
+@@ -2,0 +3 @@
++import scene;
+@@ -3,0 +5,8 @@
++fn check_spring_scale(raw: i64, divisor: i64): void {
++    var value: fixed64_3 = {x: {raw: raw}, y: {raw: ~raw}, z: {raw: -raw}};
++    var reference = scale3(value, {raw: Fixed64Unit / divisor});
++    var actual = scale_constant(value, divisor);
++    if actual.x.raw != reference.x.raw || actual.y.raw != reference.y.raw || actual.z.raw != reference.z.raw {
++        trap("Constant spring scale differs from Q32.32 multiply", 0);
++    }
++}
+@@ -4,0 +14,2 @@
++    check_spring_scale(left, 8);
++    check_spring_scale(left, 16);
