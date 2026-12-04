@@ -43,6 +43,13 @@ of differing lanes in that write. An absent write has occurrence ID zero.
 The raw results preserve the diagnostic and its source offset for rejected
 candidates.
 
+For the effects fixture the clean native oracle checks stdout and stderr
+individually as well as in write order. Input `A` must write one `A` to each
+stream. Input `B` must leave stdout empty and write one `B` to stderr.
+The raw `.clean.stdout` and `.clean.stderr` files accompany the merged
+`.clean` result. The retained runner records stream and occurrence IDs in
+the trace.
+
 ## Measured results
 
 Five serial samples on a Core Ultra 9 285K under WSL. The [revision CSV](revisions.csv),

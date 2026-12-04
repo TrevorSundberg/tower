@@ -212358,3 +212358,28 @@ existing Tower DLL and 28.078/27.909 ms through the Burst job. Tower's
 ordinary optimized Windows x64 object and Unity's pinned package lock
 are identified in the receipt. The reference project lives outside
 the standalone simulation. [Reproduction and raw samples](../scaffolding/benchmarks/intgine/spring_burst_windows/README.md).
+
+### Separate native streams in the Intgine prediction oracle
+
+The Intgine manager reviewed the effect-retirement receipts while Jenkins
+was checking the Pong import fix. At `de6636850392844115aaec7e4527fa1bd50e61eb`
+the prediction collector checked the clean effects executable through
+`2>&1`. Redirecting **all** writes in either direction still gave the
+expected merged `AA` and `B`. This could conceal a stream regression in
+the native reference used to qualify retained edits.
+
+The [clean check](../scaffolding/benchmarks/intgine/prediction/check_effect_streams.sh)
+preserves the ordered byte check and also captures the two descriptors
+independently. Both normal prediction modes invoke it. The existing Jenkins
+language check compiles the small fixture with its native driver and runs
+the same check. Neither the workload nor any timed revision interval changes.
+
+On Debian x64 with the checked-in Linux compiler and Clang 19.1.7,
+the original native executable had SHA-256
+`6b6dfe44dd47d4561cdd80b2411ae42e66e9b8bc82d60469e2ec012977f490ef`.
+The split streams were A/A and empty/B for inputs A and B respectively.
+Two disposable copies changed the unconditional write from fd 2 to fd 1
+or the conditional write from fd 1 to fd 2. Both still passed the old check
+on both inputs. Both failed the new check on the first input. This is
+native output validation. The pinned Graph and Fast traces retain their
+own occurrence and stream evidence.

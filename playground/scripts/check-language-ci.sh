@@ -35,4 +35,10 @@ printf 'Standalone fixed-point arithmetic, native ABI and state output for %s\n'
   stage=$(mktemp -d)
   trap 'rm -r -- "$stage"' EXIT
   TOWERC="$native/towerc" bash scaffolding/benchmarks/intgine/standalone/check.sh "$stage/native" --native
+  printf 'Prediction oracle stdout and stderr for %s\n' "$revision"
+  fixture=scaffolding/benchmarks/intgine/prediction
+  flags=(--target x86_64-pc-linux-gnu --cc "${CLANG:-clang-19}")
+  if [[ -n ${TOWER_SYSROOT:-} ]]; then flags+=(--sysroot "$TOWER_SYSROOT"); fi
+  "$native/towerc" "$fixture/effects.tower" "${flags[@]}" --emit exe -o "$stage/effects"
+  bash "$fixture/check_effect_streams.sh" "$stage/effects" "$stage"
 )

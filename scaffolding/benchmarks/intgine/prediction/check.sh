@@ -67,14 +67,7 @@ for name in two capped changed one; do
     cmp "$out/$name.ref" "$out/$name.clean"
 done
 
-printf A > "$out/active.in"
-printf B > "$out/retired.in"
-printf AA > "$out/active.ref"
-printf B > "$out/retired.ref"
-for name in active retired; do
-    "$out/effects" < "$out/$name.in" > "$out/$name.clean" 2>&1
-    cmp "$out/$name.ref" "$out/$name.clean"
-done
+bash "$fixture/check_effect_streams.sh" "$out/effects" "$out"
 
 printf 'fixture,backend,sample,exit\n' > "$out/status.csv"
 status=0
@@ -131,5 +124,6 @@ for sample in $(seq "${SAMPLES:-5}"); do
         done
     done
 done
-sha256sum "$out"/*.in "$out"/*.ref "$out"/scene "$out"/boundary "$out"/effects > "$out/fixtures.sha256"
+sha256sum "$out"/*.in "$out"/*.ref "$out"/*.clean.stdout "$out"/*.clean.stderr \
+    "$out"/scene "$out"/boundary "$out"/effects > "$out/fixtures.sha256"
 exit "$status"
