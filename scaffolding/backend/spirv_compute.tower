@@ -123,6 +123,7 @@ struct ComputeEmission {
     sample: void*;
     extent: void*;
     queries_extent: bool;
+    uses_scalar_math: bool;
     helpers: vector(void*);
     texel_load: void*;
     sampler_parameter: void*;
@@ -659,11 +660,13 @@ fn color_math(out: ComputeEmission*, call: FoundationNode*, name: u8*): usize {
     var wgsl = out.wgsl != null;
     var operation: u8* = null;
     if out.plane_count != 0 && call.items.length == 1 && sem_equal(name, "sqrtf") { operation = wgsl ? "sqrt(" : "Sqrt "; }
+    if call.items.length == 1 && sem_equal(name, "expf") { operation = wgsl ? "exp(" : "Exp "; }
     if call.items.length == 1 && sem_equal(name, "floorf") { operation = wgsl ? "floor(" : "Floor "; }
     if call.items.length == 1 && sem_equal(name, "log2f") { operation = wgsl ? "log2(" : "Log2 "; }
     if call.items.length == 2 && sem_equal(name, "fminf") { operation = wgsl ? "min(" : "FMin "; }
     if call.items.length == 2 && sem_equal(name, "fmaxf") { operation = wgsl ? "max(" : "FMax "; }
     if operation == null { out.error = "unsupported external scalar fragment function"; return 0; }
+    out.uses_scalar_math = true;
     var operands: usize[2];
     for (var i: usize = 0; i < call.items.length; i++) {
         operands[i] = compute_expression(out, call.items.data[i]);
@@ -934,9 +937,16 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
             return shader_float_literal(out, convert(u32, n.bits), "expected a finite normal scale or positive zero");
         }
     }
-    if out.plane_count != 0 && n.kind == KCall && n.binding != null && sem_get(n.binding).external
-        && sem_equal(sem_name(sem_get(n.binding)), "sqrtf") && shader_scalar(n, SF32) && n.items.length == 1 && shader_scalar(sem_get(n.items.data[0]), SF32) {
-        return color_math(out, n, "sqrtf");
+    if out.array.record != null && n.kind == KCall && n.value == null && n.binding != null {
+        var callee = sem_get(n.binding);
+        if callee.kind == KFunction && callee.external && shader_scalar(callee, SF32) && shader_scalar(n, SF32)
+            && (sem_equal(sem_name(callee), "expf") || out.plane_count != 0 && sem_equal(sem_name(callee), "sqrtf"))
+            && callee.parameters.length == n.items.length {
+            foreach (var parameter in &callee.parameters) {
+                if !shader_scalar(sem_get(parameter), SF32) { out.error = "image math requires scalar f32 parameters"; return 0; }
+            }
+            return color_math(out, n, sem_name(callee));
+        }
     }
     if out.array.record != null && n.kind == KCall { return image_helper_call(out, n, false); }
     if out.lane_counter != null && n.kind == KIndex && shader_scalar(n, SF32) {
@@ -1601,7 +1611,7 @@ fn array_compute_module(out: ComputeEmission*, text: ByteBuffer*): u8* {
     var half_pair = out.array.half_pair;
     var block_types: ByteBuffer = default;
     defer bytes_dispose(&block_types);
-    var ok = wgsl || shader_text(text, "OpCapability Shader\nOpCapability ImageQuery\n") && (out.plane_count == 0 || shader_text(text, "%glsl = OpExtInstImport \"GLSL.std.450\"\n")) && shader_text(text, "OpMemoryModel Logical GLSL450\nOpEntryPoint GLCompute %main \"main\" %gid")
+    var ok = wgsl || shader_text(text, "OpCapability Shader\nOpCapability ImageQuery\n") && ((out.plane_count == 0 && !out.uses_scalar_math) || shader_text(text, "%glsl = OpExtInstImport \"GLSL.std.450\"\n")) && shader_text(text, "OpMemoryModel Logical GLSL450\nOpEntryPoint GLCompute %main \"main\" %gid")
         && (!plane || shader_text(text, " %lid %wid %lane")) && shader_text(text, "\nOpExecutionMode %main LocalSize ")
         && shader_dimensions(text, out.local, " ") && shader_text(text, "\nOpDecorate %gid BuiltIn GlobalInvocationId\nOpDecorate %array_dst NonReadable\n");
     ok &&= (out.plane_count != 0 || array_slot(text, wgsl, "array_src", out.image_group, out.image_binding, plane ? ": texture_2d<f32>;\n" : ": texture_2d_array<f32>;\n"))

@@ -211093,3 +211093,23 @@ The compiler failures and the nine-body temporal recording limit are
 recorded here for the owning compiler manager. Direct delivery to the
 President through the project peer endpoint returned HTTP 403 because
 the two manager registrations are unlinked.
+
+### Checked natural exponential in the temporal halo
+
+Rendering assignment `06b8778a-4d2e-42b8-9772-d621515659df` began on host 12 at
+`c67b713f091442c2e1a7ddb42442b7d6cb1c49bc`, bootstrap `fd5d62e6`.
+The original post-barrier multiply reproducer uses the ordinary checked selector.
+The shared scalar writer already emits GLSL.std.450 operations for fragment math.
+The workgroup expression path sends external functions other than the bound-plane
+square root to the defined-helper checker. Single-plane shaders omit the SPIR-V
+extended-instruction import. The implementation uses the checked direct external
+binding and its scalar signature, then requests the import during body emission.
+The public shipping WGSL matched `212082d6ea050c40970c0b118962a0b8d823d1614e97b9f5841e5302b68125a8`.
+
+The checked-in bootstrap reproduced WGSL `060962c1` and SPIR-V `b49dc442`
+for the multiply. The successor passed the defined-name control and twelve
+refusals with preserved outputs. Its host LLVM contains a float call to
+`expf`. The [scalar check](../scaffolding/examples/shader_compute/temporal_halo/reconstruction/check_scalar.sh)
+calls both ordinary targets and Vulkan 1.1 validation. Shader qualification uses
+finite, normal binary32 filter inputs. The host links libm, WGSL calls `exp`
+and Vulkan calls GLSL.std.450 `Exp`. These APIs can round differently.
