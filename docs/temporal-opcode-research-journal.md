@@ -212643,6 +212643,23 @@ with 540 passes, zero failures and two skips. When its 273 browser tests
 started, the [hosted receipt](https://tower-lang.org/kinmen-build.json)
 still identified #327 at `83438234`.
 
+Jenkins #385 finished with 248 browser passes, 23 failures and two skips.
+Pong's script and ordinary fragment edit passed in 25.6 seconds.
+On both desktop and mobile the retired Bound frame test timed out at
+`graphics-projects.spec.mjs:1187`. The first context had already drawn
+and checked the edited frame. The fresh comparison context could not
+select the archived Bound project at line 38 because Playwright's
+`beforeEach` had installed the archive route only on its fixture context.
+Both logs reported “did not find some options”.
+
+The test now installs the same archived-catalog route on the fresh context
+before opening its page. The public picker and its current projects retain
+their existing behavior. Rendering regenerated the browser transport with
+the Pong `input.mk` target `archived-graphics.mjs` and the `0bdcc832` SDK.
+Node 24 passed syntax checks on the transport and the spec. An isolated
+route replay verified that both contexts offer Pong and the archived Bound
+project. The full desktop and mobile pixel assertions run in Jenkins.
+
 #### Unused locals in the temporal reconstruction entry
 
 Draw receipt `6c982513-0449-44d6-a2c2-3b37da26cca6` reports that its own

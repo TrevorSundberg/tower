@@ -1,4 +1,4 @@
-import './archived-graphics.mjs';
+import {installArchivedCatalog} from './archived-graphics.mjs';
 import {test, expect} from '@playwright/test';
 import png from 'pngjs';
 import {createHash} from 'node:crypto';
@@ -1182,6 +1182,7 @@ test('a retired Bound frame cannot replace the edited draw in the same project',
 
   const cold = await browser.newContext();
   try {
+    await installArchivedCatalog(cold);
     const tab = await cold.newPage();
     await tab.addInitScript(observePresentation);
     await openBound(tab);
