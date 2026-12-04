@@ -136,6 +136,7 @@ mkdir -p build/target-checks
 (cd build/target-checks && "$native/tower-driver-tests" --target-packs "$native/towerc" "$repo/scaffolding" "$llvm_bin" "$repo/build/targets")
 (cd build/linking && "$native/tower-driver-tests" --windows-linking "$native/towerc" "$repo/scaffolding" \
   "$llvm_bin/clang" "$llvm_bin/llvm-ar" "$llvm_bin/lld-link" "${TOWER_KERNEL32:-$repo/build/targets/kernel32.lib}")
+make -C build/linking -f "$repo/scaffolding/tests/webgpu/linked_entries/Makefile" TOWERC="$native/towerc" check
 release_phase_boundary 'browser installation'
 (cd playground && npx playwright install chromium)
 # The site build and the isolated packaging test run the same host program on

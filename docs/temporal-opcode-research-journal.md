@@ -206056,6 +206056,71 @@ claim. A successful first request served the exact script in one GET.
 
 [Jenkins #327](https://kinmenkill.com/agents/jenkins/job/tower/327/console) (item 1435) passed on the worker-script fetch fix `83438234bb7a3776a1fc6d4345eea2ab684fda67`. The frozen WebGPU ZIP test passed in 25.5 s on desktop and 20.7 s on mobile. Playwright reported 256 passed and two skipped. The main Node suite reported 534 passed and two skipped. Rendering matched the [hosted release receipt](https://tower-lang.org/kinmen-build.json) to the previously downloaded Jenkins archive, SHA-256 `f3e1bf703608990e0a285f4b047b2a52ff8e7510482fa2ee69b8161e7ee2d075`. The hosted 215-entry manifest matched the archived manifest byte for byte (`af9f70cd503e8140d1da7e29afec3fee4fa2f5d27e63f876e631fae0c6adfaf1`). Both `graphics-worker.js` and `worker.js` matched their listed digests on direct download. The compiler manager reported closing the duplicate #325 assignment `c85c61e8` in receipt `7f1bd89c-6b41-4599-90bc-a01a0c63a665`.
 
+### Linked WebGPU entry check in the Linux release
+
+Rendering assignment `41bbd60b-e884-4ce1-8e87-4bb8ec03ae4f` on host 11 inspected main
+`1f8d568404011439126245a9c2ede9972aa25ce1`. The import-path audit resolves
+modules. Site packaging records Foundation for the Bound project. Neither
+executes the provider over the compiler's linked shader bytes. The CLI
+packet at `1e138af6` remains the historical comparison (SHA-256
+`541fce86eda8bbd00aee483d7ee6529bb4612afad1a772b15b5a67d982e5704c`).
+
+The Linux native and target link phase now reuses its built compiler and
+the shared WebIDL Make rule for one Wasm guest, before browser installation.
+The guest imports the Bound vertex and fragment and the position-only
+triangle. For each linked artifact it checks header version, stage, WGSL
+format, layout and location zero. It calls the production
+`gpu_shader_artifact` and WebGPU provider. A Tower recording double returns
+the frame and records the exact bounded byte span passed to module creation.
+The guest compares the returned entry with the fixture contract, then finds
+that entry in the emitter's stage declaration in the recorded span.
+[Fixture and build rule](../scaffolding/tests/webgpu/linked_entries)
+
+Run the following in Bash at the repository root with the Linux LLVM 19
+toolchain on the path. Each compiler gets its own output directory.
+
+```bash
+out=$(mktemp -d)
+mkdir -p "$out"/{bad,good,red,green}
+tar xf distributions/tower-atlas-mip-8f16abe5-linux-x64.tar.gz -C "$out/bad"
+tar xf distributions/tower-halo-reconstruction-0bdcc832-linux-x64.tar.gz -C "$out/good"
+(cd "$out/bad/tower-linux-x64" && sha256sum --quiet --strict -c SHA256SUMS)
+(cd "$out/good" && sha256sum --quiet --strict -c SHA256SUMS)
+rules="$PWD/scaffolding/tests/webgpu/linked_entries/Makefile"
+make -C "$out/red" -f "$rules" TOWERC="$out/bad/tower-linux-x64/towerc" check
+make -C "$out/green" -f "$rules" TOWERC="$out/good/towerc" check
+```
+
+* The historical `8f16abe5` compiler linked the fixture and passed the
+  position-only `main` control. Make exited 2 at `linked vertex WGSL lacks
+  selected entry`. Moving the fragment assertion ahead of the Bound vertex
+  in a private copy gave `linked fragment WGSL lacks selected entry`.
+* The `0bdcc832` SDK, a descendant of `d2dd1b48`, printed
+  `Linked WebGPU package entries passed` and exited 0. The checked-in
+  bootstrap produced the same 9,506-byte guest. Consumer entries were
+  `main`, `vs`, `fs` for Position, BoundWord and FlatWord respectively.
+* Adding `[flat_location(3)]` to the imported fragment triggered its
+  depfile rebuild and failed the header assertion. Returning `main` for
+  flat stages in the guest's imported `package_device_entry`, with the
+  producer executable held fixed, failed `unexpected WebGPU consumer entry`.
+  Each restore rebuilt through Make and reproduced the stock Wasm exactly.
+  A preliminary packed-color fragment with an unsupported signature failed
+  during compilation and preserved the preceding product.
+
+Host 11 used a Xeon E5-2676 v3, CPU 2, one compiler job, LLVM 19.1.7 and
+Node 24.22.3. Both host timing locks were held and the last pre-run vmstat
+interval was 100% idle. After a warm-up, five samples alternated forced
+build-only and full checks, with a cached check per pair. Each sample
+compared the product with stock. Median wall / user+system seconds and
+peak RSS KiB were 1.82 / 1.81 / 154464 for the build, 1.87 / 1.87 /
+154456 for build and check, and 0.05 / 0.05 / 48088 for a check of the
+existing product. The full check adds one compile and one CPU Wasm run to
+a clean release. The slowest full sample was 2.42 seconds. Allocations
+and per-worker overlap were unmeasured. This single-threaded Wasm check
+covers package construction and consumption on the Linux CLI. Native
+ASan/TSan do not instrument this WebIDL guest. Browser submission and
+pixel evidence belong to assignment `1e4dd0b2`.
+
 ### Bound WebGPU pipeline qualification on rendering host 12
 
 Rendering manager assignment `1e4dd0b2-dcb7-4d6a-8eec-8e040ad2415e` started

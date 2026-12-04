@@ -1,0 +1,66 @@
+import tower;
+import library.testing;
+import library.test_data;
+import {fixture_text_length} from library.test_fixtures;
+import selected_provider as browser;
+import library.graphics.gpu;
+import library.graphics.webgpu.memory_shader;
+import library.graphics.stage_artifact;
+import library.graphics.word_grid;
+import library.graphics.shader_package;
+import library.graphics.graphics_shader_input;
+import {vs} from examples.playground_vertex_color.my_vertex_shader;
+import {pixel} from examples.playground_vertex_color.my_fragment_shader;
+import {vertex} from examples.shader_fragment.triangle;
+
+[gpu_vertex(vs)]
+var bound: GpuStageArtifact;
+[gpu_fragment(pixel)]
+var flat: GpuStageArtifact;
+[gpu_vertex(vertex)]
+var position: GpuStageArtifact;
+
+// Record the span handed to the device by the normal WebGPU module consumer.
+var frame: browser.BrowserFrame;
+var recorded_module: GpuShader;
+var code: u8*;
+var length: usize;
+export fn browser_frame(handle: GpuFrame*): browser.BrowserFrame* { return &frame; }
+export fn webgpu_device_shader_module(device: browser.BrowserDevice*, data: u8*, size: usize): GpuShader* {
+    code = data;
+    length = size;
+    return &recorded_module;
+}
+
+// The emitter puts the stage attribute and function declaration on one line.
+fn declares_entry(stage: WordShaderStage, entry: u8*): bool {
+    var prefix = stage == WordShaderStage.Vertex ? "@vertex fn " : "@fragment fn ";
+    var prefix_size = fixture_text_length(prefix);
+    var entry_size = fixture_text_length(entry);
+    for (var i: usize = 0; i < length && prefix_size <= length - i; i++) {
+        if (i == 0 || code[i - 1] == *"\n") && test_bytes_equal(code + i, prefix, prefix_size) {
+            var name = i + prefix_size;
+            if entry_size < length - name && code[name + entry_size] == *"("
+                && test_bytes_equal(code + name, entry, entry_size) { return true; }
+        }
+    }
+    return false;
+}
+
+fn check(product: GpuStageArtifact*, stage: WordShaderStage, layout: GraphicsPackageLayout, entry: u8*): void {
+    var header = &product.header[0];
+    assert(header[0] == GraphicsHeaderVersion && header[1] == convert(u8, stage)
+        && header[2] == convert(u8, ShaderArtifact.BrowserWgsl) && header[3] == convert(u8, layout)
+        && shader_little_word(header + 4) == 0, "linked WebGPU stage interface header");
+    code = null;
+    var selected = gpu_shader_artifact(null, product);
+    assert(selected.module == &recorded_module && code == product.data && length == product.size, "WebGPU module byte span");
+    assert(selected.entry != null && test_bytes_equal(selected.entry, entry, fixture_text_length(entry) + 1),
+        "unexpected WebGPU consumer entry");
+    assert(declares_entry(stage, selected.entry), stage == WordShaderStage.Vertex
+        ? "linked vertex WGSL lacks selected entry" : "linked fragment WGSL lacks selected entry");
+}
+
+check(&position, WordShaderStage.Vertex, GraphicsPackageLayout.Position, "main");
+check(&bound, WordShaderStage.Vertex, GraphicsPackageLayout.BoundWord, "vs");
+check(&flat, WordShaderStage.Fragment, GraphicsPackageLayout.FlatWord, "fs");
