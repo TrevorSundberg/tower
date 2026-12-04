@@ -209644,6 +209644,40 @@ retained native binding or cache validity flag. A source-token mismatch is
 an error. Splitting the key operations into a dependency-light module reduced
 the checked entry's formatted Foundation from 9.5 MB to roughly 452 KB.
 
+#### Name resolution and lexical shadowing at the checked enum use
+
+The first published source receipt is 4922479c1f0282e078642d066d79cf0b106e1b11.
+The next request extracts the ordinary nominal and shadow resolver before native
+optimization. A reached table probe consumes the checked spelling hash. A reached
+key or import-edge comparison consumes the checked equality word. Native table
+traversal selects the current world entity. The query also runs for a local
+variable shadowing an enum, where its result sends the caller down the ordinary
+field path. The earlier imported literal request still supplies explicit
+discriminants during ordinary enum construction. Each output contributes to
+the native typed operand before backend lowering reads it.
+
+The resolver holds a session gate across its synchronous query and a TLS handle
+identifies the worker actually reading those names. Each candidate retains its
+previous accepted history until this query completes. The gate serializes these
+lookups across the pool. Other bodies can run independently. Document-owned
+histories contain copied spellings and Graph values. They survive until session
+close. Membership and Foundation bindings are reconstructed with the live
+world. The joined native request releases all syntax borrows before the next
+edit. The focused scan test cancels two prepared name candidates and submits
+the accepted inputs again, checking both dispatch lists and history owners.
+
+Indexing comparisons solely by native visit ordinal failed when a new world
+visited different keys after a collision. Identifying both the candidate key
+and visit ordinal repaired that failure, but the frozen presentation no-op at
+one worker then recorded 10204 guest occurrences in newly reached comparisons.
+The native table had mixed a transient owner address into the spelling hash.
+The new layout chooses the spelling bucket deterministically and checks full
+owner identity before comparing each candidate. Tables keyed solely by entity
+keep their existing address hash. The artifact and timing controls explicitly
+test this change. A new source edit selects Amber with the same bits as the
+previous Green, then undoes both edits. The trace must identify the new
+declaration while the actual LLVM call continues to receive three.
+
 ### Short reads, EOF and changing ordered writes on the Graph opcode path
 
 Host 4 continued the checked Graph request from published 45b8145d on

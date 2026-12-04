@@ -37,8 +37,8 @@ flags=(--jobs 1 --foundation scaffolding/foundation.tower)
 "$pin" "$t/object_trace.tower" "${flags[@]}" --library -o "$p/object_trace.o"
 "$pin" "$t/session.tower" "${flags[@]}" --emit object -o "$p/session.o"
 "$pin" "$t/source_opcodes.tower" "${flags[@]}" --library -o "$p/scan.o"
-llvm-objcopy --keep-global-symbol=source_opcode_enum_finish --keep-global-symbol=source_opcode_enum --keep-global-symbol=source_opcode_site --keep-global-symbol=source_opcode_literal --keep-global-symbol=source_opcode_run --keep-global-symbol=source_opcode_location --keep-global-symbol=source_opcode_open --keep-global-symbol=source_opcode_close "$p/scan.o" "$p/graph.o"
-hooks=(session_enum_trace session_enum_active session_enum_site session_enum_execute session_ir_caller session_literal session_literal_active parser_validate session_source_nul main syntax_source_create syntax_source_release syntax_source_location parser_decode __wrap_frontend_compile_sources __wrap_backend_emit __wrap_syntax_next)
+llvm-objcopy --keep-global-symbol=source_opcode_index_bytes --keep-global-symbol=source_opcode_name_finish --keep-global-symbol=source_opcode_name --keep-global-symbol=source_opcode_enum_finish --keep-global-symbol=source_opcode_enum --keep-global-symbol=source_opcode_site --keep-global-symbol=source_opcode_literal --keep-global-symbol=source_opcode_run --keep-global-symbol=source_opcode_location --keep-global-symbol=source_opcode_open --keep-global-symbol=source_opcode_close "$p/scan.o" "$p/graph.o"
+hooks=(session_names_active session_names_begin session_names_end session_name_operation session_enum_trace session_enum_active session_enum_site session_enum_execute session_ir_caller session_literal session_literal_active parser_validate session_source_nul main syntax_source_create syntax_source_release syntax_source_location parser_decode __wrap_frontend_compile_sources __wrap_backend_emit __wrap_syntax_next)
 llvm-objcopy "${hooks[@]/#/--keep-global-symbol=}" "$p/session.o" "$p/entry.o"
 "$pin" "$t/kernels.tower" "${flags[@]}" --library --emit llvm -o "$p/kernels.ll"
 opt -passes='internalize,globaldce,default<O2>' -internalize-public-api-list=__wrap_work_kernel_execute "$p/kernels.ll" -o "$p/kernels.bc"
@@ -51,14 +51,28 @@ llc -relocation-model=pic -filetype=obj "$p/literal_hook.bc" -o "$p/literal_hook
 "$pin" "$t/enum_hook.tower" "${flags[@]}" --library --emit llvm -o "$p/enum_hook.ll"
 opt -passes='internalize,globaldce,default<O2>' -internalize-public-api-list=instrumented_enum_member "$p/enum_hook.ll" -o "$p/enum_hook.bc"
 llc -relocation-model=pic -filetype=obj "$p/enum_hook.bc" -o "$p/enum_hook.o"
+"$pin" "$t/name_hook.tower" "${flags[@]}" --library --emit llvm -o "$p/name_hook.ll"
+opt -passes='internalize,globaldce,default<O2>' -internalize-public-api-list=checked_name_hash,checked_key_equal "$p/name_hook.ll" -o "$p/name_hook.bc"
+llc -relocation-model=pic -filetype=obj "$p/name_hook.bc" -o "$p/name_hook.o"
+"$pin" "$t/binding_hook.tower" "${flags[@]}" --library --emit llvm -o "$p/binding.ll"
+# Redirect only the actual semantic index reads inside the native resolver.
+sed -e '/^define .*@tower.fn.sem_first_probe(/,/^}/s/call i64 @tower.fn.sem_hash(/call i64 @checked_name_hash(/g' \
+    -e '/^define .*@tower.fn.sem_find_occupied(/,/^}/s/@tower.fn.sem_key_equal(/@checked_key_equal(/g' \
+    -e '/^define .*@tower.fn.sem_alias_edge(/,/^}/s/@sem_equal(/@checked_key_equal(/g' "$p/binding.ll" > "$p/binding_calls.ll"
+rg -q 'call i64 @checked_name_hash\(' "$p/binding_calls.ll"
+rg -q 'call zeroext i8 @checked_key_equal\(' "$p/binding_calls.ll"
+echo 'declare i64 @checked_name_hash(ptr)' >> "$p/binding_calls.ll"
+echo 'declare zeroext i8 @checked_key_equal(ptr, ptr)' >> "$p/binding_calls.ll"
+opt -passes='internalize,globaldce,default<O2>' -internalize-public-api-list=instrumented_enum_name_binding "$p/binding_calls.ll" -o "$p/binding.bc"
+llc -relocation-model=pic -filetype=obj "$p/binding.bc" -o "$p/binding.o"
 "$pin" scaffolding/compiler/units/semantics.tower "${flags[@]}" --library --emit llvm -o "$p/semantics.ll"
-llvm-extract --delete --func=tower.fn.sem_enum_member --func=tower.fn.sem_literal_magnitude "$p/semantics.ll" -o "$p/semantic_caller.bc"
+llvm-extract --delete --func=tower.fn.sem_enum_name_binding --func=tower.fn.sem_enum_member --func=tower.fn.sem_literal_magnitude "$p/semantics.ll" -o "$p/semantic_caller.bc"
 opt -passes='default<O2>' "$p/semantic_caller.bc" -o "$p/semantic_opt.bc"
 llc -relocation-model=pic -filetype=obj "$p/semantic_opt.bc" -o "$p/semantic_caller.o"
 # llvm-extract promotes internal symbols. Preserve the visibility of the
 # original unit so parser and semantic helpers can keep private copies.
 llvm-nm --defined-only --extern-only --format=posix "$b/tower-compiler-semantics.o" | awk '{print $1}' > "$p/semantic_exports"
-llvm-objcopy --keep-global-symbols="$p/semantic_exports" --redefine-sym=tower.fn.sem_enum_member=instrumented_enum_member --redefine-sym=tower.fn.sem_literal_magnitude=instrumented_literal_magnitude "$p/semantic_caller.o" "$p/semantics.o"
+llvm-objcopy --keep-global-symbols="$p/semantic_exports" --redefine-sym=tower.fn.sem_enum_name_binding=instrumented_enum_name_binding --redefine-sym=tower.fn.sem_enum_member=instrumented_enum_member --redefine-sym=tower.fn.sem_literal_magnitude=instrumented_literal_magnitude "$p/semantic_caller.o" "$p/semantics.o"
 "$pin" scaffolding/compiler/units/parser.tower "${flags[@]}" --library --emit llvm -o "$p/parser.ll"
 # Leave calls within this object visible across source creation and final release.
 symbols=(syntax_source_create syntax_source_release syntax_source_location)
@@ -90,7 +104,7 @@ clang --sysroot="$sysroot" -fuse-ld=lld \
     -Wl,--wrap=frontend_compile_sources,--wrap=work_kernel_execute,--wrap=backend_emit,--wrap=syntax_next \
     -Wl,--wrap=LLVMBuildCall2,--wrap=LLVMTargetMachineEmitToMemoryBuffer \
     -Wl,--export-dynamic-symbol=work_thread_entry,--export-dynamic-symbol=backend_register_targets,--export-dynamic-symbol=backend_thread_entry \
-    -Wl,-Map,"$p/link.map" "$p/entry.o" "$p/object_trace.o" "$p/backend.o" "$p/graph.o" "$p/kernels.o" "$p/literal_hook.o" "$p/enum_hook.o" "$p/semantics.o" "$p/parser.o" "$p/driver.o" "$p/native.o" "$p/frame.o" \
+    -Wl,-Map,"$p/link.map" "$p/entry.o" "$p/object_trace.o" "$p/backend.o" "$p/graph.o" "$p/kernels.o" "$p/literal_hook.o" "$p/name_hook.o" "$p/binding.o" "$p/enum_hook.o" "$p/semantics.o" "$p/parser.o" "$p/driver.o" "$p/native.o" "$p/frame.o" \
     "${objects[@]}" backend_registry_runtime.o runtime-legacy-storage.o host.a "$llvm/lib/libLLVM.so.19.1" \
     -ldl -Wl,-rpath,"$llvm/lib" -o "$p/compiler-source-session"
 ln -s "${TOWER_RESOURCE_ROOT:-$b/package/share}" "$p/share"

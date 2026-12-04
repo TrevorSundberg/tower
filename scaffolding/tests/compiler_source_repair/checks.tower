@@ -144,6 +144,7 @@ fn check_object_coverage(path: u8*, outputs: u8**, count: usize): i32 {
     var calls: usize = 0;
     var constants: usize = 0;
     var emits: usize = 0;
+    var name_queries: usize = 0;
     var enum_queries: usize = 0;
     var dirty_queries: usize = 0;
     var members: usize = 0;
@@ -172,6 +173,10 @@ fn check_object_coverage(path: u8*, outputs: u8**, count: usize): i32 {
             if revision == 0 { offset = field(at, "offset="); }
             if field(at, "offset=") != offset { return 1; }
             sites++;
+        }
+        if strstr(at, "name_check ") == at { name_queries++; }
+        if revision == 1 && strstr(at, "guest_rows=") == at && field(at, "guest_rows=") != field(at, "guest_reused=") {
+            puts("Identical presentation input executed a checked operation"); return 1;
         }
         if strstr(at, "enum_check ") == at {
             if field(at, "rows=") == 0 { return 1; }
@@ -204,13 +209,13 @@ fn check_object_coverage(path: u8*, outputs: u8**, count: usize): i32 {
         if strstr(at, "revision=") == at && field(at, "file=") == 1 {
             var reached: usize = revision == 4 ? 0 : 1;
             if revision >= count || field(at, "revision=") != revision || field(at, "status=") != 0
-                || enum_queries != (reached+1)*2 || members != reached+1
+                || name_queries == 0 || enum_queries != (reached+1)*2 || members != reached+1
                 || dirty_queries != ((revision == 3 || revision == 5) ? 2 : 0)
                 || zero_members != convert(usize, revision == 3)
                 || scans != 2 || literals != 1 || sites != 1 || calls != reached || constants != reached || emits != 1 {
                 puts("Unexpected presentation-unit emission receipt"); return 1;
             }
-            enum_queries = 0; dirty_queries = 0; members = 0; zero_members = 0;
+            name_queries = 0; enum_queries = 0; dirty_queries = 0; members = 0; zero_members = 0;
             scans = 0; literals = 0; sites = 0; calls = 0; constants = 0; emits = 0;
             revision++;
         }
@@ -225,8 +230,8 @@ fn check_enum_edits(path: u8*, object: bool): i32 {
     var trace: ByteBuffer = default;
     defer bytes_dispose(&trace);
     if !driver_read_file(path, &trace) || !bytes_push(&trace, 0) { return 1; }
-    var wanted: usize[8] = {3, 3, 5, 7, 3, 3, 0, 3};
-    var ordinals: usize[8] = {1, 1, 1, 2, 2, 1, 0, 1};
+    var wanted: usize[10] = {3, 3, 5, 7, 3, 3, 0, 3, 3, 3};
+    var ordinals: usize[10] = {1, 1, 1, 2, 2, 1, 0, 1, 2, 1};
     var count = sizeof(decltype(wanted))/sizeof(usize);
     var save: usize = 0;
     var probes: usize = 0;
@@ -235,12 +240,27 @@ fn check_enum_edits(path: u8*, object: bool): i32 {
     var selected: usize = 0;
     var initial_member: usize = 0;
     var moved_member: usize = 0;
+    var type_binding = false;
+    var local_shadow = false;
+    var name_ops: usize = 0;
     var at = trace.data;
     while *at != 0 {
         var next = strchr(at, 10);
         if next == null { return 1; }
         *next = 0;
         if save == count { return strstr(at, "file=1 retained_bytes=") == at && next[1] == 0 ? 0 : 1; }
+        if save == 1 && strstr(at, "guest_rows=") == at && field(at, "guest_rows=") != field(at, "guest_reused=") {
+            puts("Identical alias input executed a checked operation"); return 1;
+        }
+        if strstr(at, "name_check ") == at {
+            if field(at, "rows=") == 0 { return 1; }
+            name_ops++;
+        }
+        if strstr(at, "name_resolution ") == at && field(at, "binding=") != 0 {
+            if field(at, "hashes=") == 0 || field(at, "comparisons=") == 0 { return 1; }
+            if field(at, "shadows=") == 0 { type_binding = true; }
+            else { local_shadow = true; }
+        }
         if strstr(at, "enum_probe ") == at {
             if (field(at, "occupied_slot=") == 0) != (ordinals[save] == 0) { return 1; }
             probes++;
@@ -254,7 +274,8 @@ fn check_enum_edits(path: u8*, object: bool): i32 {
             var member = field(at, "member=");
             if save == 0 { initial_member = member; }
             if save == 4 { moved_member = member; }
-            if (save == 5 || save == 7) && (initial_member != member || moved_member == member) { return 1; }
+            if (save == 5 || save == 7 || save == 9) && (initial_member != member || moved_member == member) { return 1; }
+            if save == 8 && member == initial_member { return 1; }
             selected++;
         }
         if strstr(at, "llvm_constant callee=observe argument=0 ") == at {
@@ -263,10 +284,11 @@ fn check_enum_edits(path: u8*, object: bool): i32 {
         }
         if strstr(at, "revision=") == at && field(at, "file=") == 1 {
             var missing = ordinals[save] == 0;
-            if probes != 1 || selected != 1 || queries != (missing ? 1 : 2)
+            if !type_binding || name_ops == 0 || (!missing && !local_shadow) || probes != 1 || selected != 1 || queries != (missing ? 1 : 2)
                 || constants != convert(usize, object && !missing) || field(at, "status=") != convert(usize, missing) {
                 puts("Incomplete checked enum edit receipt"); return 1;
             }
+            type_binding = false; local_shadow = false; name_ops = 0;
             save++; probes = 0; queries = 0; constants = 0; selected = 0;
         }
         at = next+1;

@@ -29,7 +29,9 @@ fn sem_first_probe(t: SemanticTable*, text: u8*, entity: void*): usize {
     }
     var h: usize = bits(usize, entity);
     if text != null {
-        h = sem_hash(text) ^ h;
+        // A spelling has the same bucket in successive semantic worlds.
+        // Entries with this spelling still require the exact owner below.
+        h = sem_hash(text);
     } else {
         h = h / 8;
     }
@@ -45,12 +47,7 @@ fn sem_find_occupied(t: SemanticTable*, text: u8*, entity: void*, first: usize):
         }
         var entry: SemanticEntry* = t.entries[i];
         if text != null {
-            var step11 = entry.text != null;
-            if step11 {
-                step11 = sem_key_equal(entry.text, text);
-                step11 &&= entry.entity == entity;
-            }
-            if step11 {
+            if entry.entity == entity && entry.text != null && sem_key_equal(entry.text, text) {
                 return entry;
             }
         } else {
@@ -66,7 +63,7 @@ fn sem_find_occupied(t: SemanticTable*, text: u8*, entity: void*, first: usize):
 fn sem_insert(t: SemanticTable*, entry: SemanticEntry*): void {
     var h: usize = bits(usize, entry.entity);
     if entry.text != null {
-        h = sem_hash(entry.text) ^ h;
+        h = sem_hash(entry.text);
     } else {
         h = h / 8;
     }

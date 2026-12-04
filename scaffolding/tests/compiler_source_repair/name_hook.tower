@@ -1,0 +1,14 @@
+import tower;
+import ..compiler.semantic_table_probe;
+extern fn session_name_operation(left: u8*, right: u8*, result: usize*): bool;
+export fn checked_name_hash(text: u8*): usize {
+    var result: usize;
+    if session_name_operation(text, null, &result) { return result; }
+    return sem_hash(text);
+}
+export fn checked_key_equal(left: u8*, right: u8*): bool {
+    if left == null || right == null { return false; }
+    var result: usize;
+    if session_name_operation(left, right, &result) { return result != 0; }
+    return sem_key_equal(left, right);
+}

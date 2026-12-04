@@ -288,16 +288,40 @@ export fn source_opcode_enum_finish(opaque: void*, publish: bool, use: usize): v
     }
     source_opcode_publish(opaque,
         "enum_check revision=%zu rows=%zu dispatched=%zu input_changes=%zu inspected=%zu use=%zu\n", use);
-    if owner.detail {
-        var h = &owner.session.graph_temporal.accepted.history;
-        for (var i: usize = 0; i < h.rows.length; i++) {
-            var row = &h.rows.data[i];
-            if row.kind != TemporalOpcode.Write || row.dormant { continue; }
-            for (var j: usize = 3; j < row.count; j++) {
-                var operand = h.edges.data[row.first+j].operand;
-                printf("enum_result write=%zu byte=%zu producer=%zu lane=%zu use=%zu\n",
-                    i+1, j-3, operand.producer, convert(usize, operand.lane), use, 0);
-            }
+    if owner.detail { output_producers(owner, use, "enum_result write=%zu byte=%zu producer=%zu lane=%zu use=%zu\n"); }
+}
+
+fn output_producers(owner: SourceOpcodeOwner*, site: usize, receipt: u8*): void {
+    var h = &owner.session.graph_temporal.accepted.history;
+    for (var i: usize = 0; i < h.rows.length; i++) {
+        var row = &h.rows.data[i];
+        if row.kind != TemporalOpcode.Write || row.dormant { continue; }
+        for (var j: usize = 3; j < row.count; j++) {
+            var operand = h.edges.data[row.first+j].operand;
+            printf(receipt, i+1, j-3, operand.producer, convert(usize, operand.lane), site, 0);
         }
     }
+}
+
+export fn source_opcode_name(opaque: void*, input: ByteBuffer*, value: usize*): bool {
+    var owner = bits(SourceOpcodeOwner*, opaque);
+    owner.detail = getenv("TRACE_NAME") != null;
+    return source_opcode_prepare(opaque, input.data, input.length, value, 1, true);
+}
+
+export fn source_opcode_name_finish(opaque: void*, publish: bool, value: usize): void {
+    var owner = bits(SourceOpcodeOwner*, opaque);
+    if !publish {
+        var accepted = owner.session.graph_temporal.accepted;
+        assert(execution_session_graph_cancel(&owner.session) && owner.session.graph_temporal.accepted == accepted);
+        return;
+    }
+    source_opcode_publish(opaque, "name_check revision=%zu rows=%zu dispatched=%zu input_changes=%zu inspected=%zu value=%zu\n", value);
+    if owner.detail { output_producers(owner, value, "name_result write=%zu byte=%zu producer=%zu lane=%zu value=%zu\n"); }
+}
+
+export fn source_opcode_index_bytes(opaque: void*): usize {
+    var owner = bits(SourceOpcodeOwner*, opaque);
+    var run = owner.session.graph_temporal.accepted;
+    return run == null ? 0 : opcode_index_bytes(&run.history);
 }

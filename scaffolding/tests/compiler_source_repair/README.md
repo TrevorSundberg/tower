@@ -163,8 +163,19 @@ The session gate protects the pair while it prepares and publishes.
 The checked result selects an entity from the source world's live member
 relation and supplies the Foundation operand's bits. Each site retains
 its histories until the session closes. The native resolver still visits
-the alias, type and lexical scopes on every save. The body, lowering and
-foreign LLVM calls still run.
+the alias, type and lexical scopes on every save. With NAME_SCAN set, these
+lookups consume checked spelling hashes and checked key comparisons. The
+session prepares these operations before accepting the resolver result.
+TRACE_NAME=1 records their dynamic producers and byte writes.
+The separate body, lowering and foreign LLVM calls still run.
+
+The second fixture submits an imported discriminant edit, a different selected
+member, a declaration reorder, an unknown member and recovery. Its last two
+saves exchange the two explicit discriminants while selecting the other member,
+then undo both changes. Its independent function reads a local struct whose
+name shadows an enum. Each accepted Foundation and object is compared with the
+ordinary driver at one and four workers. Both this fixture and the presentation
+control check every reported guest count on the identical save.
 
 With `TRACE_ENUM=1`, `enum_result` records each output byte's actual write
 and producer occurrence. IDs are local to the site and probe or collision

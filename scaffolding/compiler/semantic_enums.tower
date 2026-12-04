@@ -123,7 +123,8 @@ fn sem_enum_operand(c: SemanticContext*, n: void*): bool {
     if !sem_ok(c) { return default; }
     // Most member accesses are ordinary fields. Reject those before walking
     // lexical scopes; only a matching enum type needs the shadowing check.
-    var definition = sem_resolve(c, c.types, base, name);
+    var definition = sem_enum_name_binding(c, base, field, name, false);
+    if !sem_ok(c) { return true; }
     if definition == null {
         return false;
     }
@@ -131,21 +132,8 @@ fn sem_enum_operand(c: SemanticContext*, n: void*): bool {
     if !semantic_enum(&type.type) {
         return false;
     }
-    var scope = c.scope;
-    loop {
-        if scope == null {
-            break;
-        }
-        var shadowed = sem_lookup_table(scope.names, name) != null;
-        if shadowed {
-            return false;
-        }
-        scope = scope.parent;
-    }
-    var shadowed = sem_resolve(c, c.globals, base, name) != null;
-    if shadowed {
-        return false;
-    }
+    if sem_enum_name_binding(c, base, field, name, true) != null { return false; }
+    if !sem_ok(c) { return true; }
     if sem_editor_capture(c, field, EditorEnumMembers, &type.type) {
         return true;
     }
@@ -175,4 +163,14 @@ fn sem_enum_member(c: SemanticContext*, field: void*, type: FoundationNode*, mem
     var member = sem_lookup_table(names, member_name);
     if member != null { *discriminant = sem_get(member).bits; }
     return member;
+}
+
+// All lexical and module visibility decisions go through the ordinary resolver.
+fn sem_enum_name_binding(c: SemanticContext*, base: void*, field: void*, name: u8*, shadow: bool): void* {
+    if shadow {
+        var local = sem_local(c, name);
+        if local != null { return local; }
+        return sem_resolve(c, c.globals, base, name);
+    }
+    return sem_resolve(c, c.types, base, name);
 }

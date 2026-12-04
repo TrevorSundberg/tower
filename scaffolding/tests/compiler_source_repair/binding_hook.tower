@@ -1,0 +1,26 @@
+import tower;
+import ..compiler.semantic_context_types;
+import ..compiler.semantic_enums;
+import ..compiler.semantic_context;
+import ..compiler.semantic_support;
+
+extern fn session_names_active(): bool;
+extern fn session_enum_site(offset: usize, spelling: u8*, length: usize): void*;
+extern fn session_names_begin(site: void*, shadow: bool): void;
+extern fn session_names_end(binding: void*, position: usize, valid: bool): bool;
+
+export fn instrumented_enum_name_binding(c: SemanticContext*, base: void*, field: void*, name: u8*, shadow: bool): void* {
+    var site: void* = null;
+    if session_names_active() {
+        var spelling = sem_token_text(c, field);
+        if !sem_ok(c) { return null; }
+        site = session_enum_site(sem_offset(c, field), spelling, sem_length(spelling));
+    }
+    if site != null { session_names_begin(site, shadow); }
+    var binding = sem_enum_name_binding(c, base, field, name, shadow);
+    if site != null && !session_names_end(binding, binding == null ? 0 : sem_offset(c, binding), sem_ok(c)) {
+        sem_fail(c, field, "Temporal repair requires a new control path");
+        return null;
+    }
+    return binding;
+}

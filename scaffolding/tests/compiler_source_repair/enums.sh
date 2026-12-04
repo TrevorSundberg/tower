@@ -6,7 +6,7 @@ b=$(realpath "${2:?experimental link directory}")
 out=$(realpath "${3:?empty output directory}")
 t=$(cd "$(dirname "$0")" && pwd)
 export SOURCE_SCAN="$t/source_scan.tower" IMPORT_SCAN="$t/import_scan.tower" LITERAL_SCAN="$t/literal_scan.tower"
-export ENUM_SCAN="$t/enum_scan.tower" SOURCE_RESOURCES="$b/share/tower" TRACE_IR_CALLER=selected
+export NAME_SCAN="$t/name_scan.tower" ENUM_SCAN="$t/enum_scan.tower" SOURCE_RESOURCES="$b/share/tower" TRACE_IR_CALLER=selected
 mkdir "$out/project" "$out/inputs"
 inputs="$out/inputs"
 root="$out/project/consumer.tower"
@@ -17,8 +17,9 @@ sed 's/Signal.Green/Signal.Amber/' "$inputs/base" > "$inputs/use"
 sed 's/Signal.Green/Signal.Black/' "$inputs/base" > "$inputs/unknown"
 sed 's/Green = 3/Green = 5/' "$inputs/initial" > "$inputs/changed"
 sed 's/Green = 3, Amber = 7/Amber = 7, Green = 3/' "$inputs/initial" > "$inputs/moved"
-uses=(base base base use base base unknown base)
-declarations=(initial initial changed changed moved initial initial initial)
+sed 's/Green = 3, Amber = 7/Green = 7, Amber = 3/' "$inputs/initial" > "$inputs/swapped"
+uses=(base base base use base base unknown base use base)
+declarations=(initial initial changed changed moved initial initial initial swapped initial)
 for width in 1 4; do
     for emit in foundation object; do
         dir="$out/$width-$emit"; mkdir "$dir"
@@ -38,7 +39,7 @@ for width in 1 4; do
             fi
         done
         TRACE_BODIES=1 "$b/compiler-source-session" frame "$width" "$emit" "$root" "$lib" "${args[@]}" -- --library --emit "$emit" >"$dir/trace" 2>"$dir/frame.err"
-        cat "$dir/"[0-7].err > "$dir/cold.err"
+        cat "$dir/"[0-9].err > "$dir/cold.err"
         cmp "$dir/cold.err" "$dir/frame.err"
         "$b/checks" enum-edits "$dir/trace" "$emit"
         for i in "${!uses[@]}"; do

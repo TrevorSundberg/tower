@@ -1,0 +1,31 @@
+import tower;
+import library.platform;
+import ..compiler.semantic_table_probe;
+
+fn word(): usize {
+    var n: usize;
+    if platform_read(0, bits(u8*, &n), sizeof(usize)) != convert(i64, sizeof(usize)) { trap("Incomplete lookup operand", 0); }
+    return n;
+}
+fn name(): u8* {
+    var size = word();
+    if size >= convert(usize, ~convert(u64, 0) >> 1) { trap("Invalid lookup operand size", 0); }
+    var bytes = alloc(u8, size+1);
+    if bytes == null || platform_read(0, bytes, size) != convert(i64, size) { trap("Incomplete lookup spelling", 0); }
+    bytes[size] = 0;
+    return bytes;
+}
+var compare = word();
+var left = name();
+var value: usize;
+if compare != 0 {
+    var right = name();
+    value = convert(usize, sem_key_equal(left, right));
+    free(right);
+} else {
+    value = sem_hash(left);
+}
+var extra: u8;
+if platform_read(0, &extra, sizeof(u8)) != 0 { trap("Trailing lookup bytes", 0); }
+platform_write(1, bits(u8*, &value), sizeof(usize));
+free(left);

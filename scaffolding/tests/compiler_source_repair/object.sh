@@ -31,7 +31,7 @@ awk -v before="$before" -v after="$after" 'i=index($0,before) { printf "%s%-*s%s
 test "$(wc -c < "$inputs/short")" -lt "$(wc -c < "$inputs/base")"
 test "$(wc -c < "$inputs/padded")" = "$(wc -c < "$inputs/base")"
 export SOURCE_SCAN="$t/source_scan.tower" IMPORT_SCAN="$t/import_scan.tower" LITERAL_SCAN="$t/literal_scan.tower" SOURCE_RESOURCES="$b/share/tower"
-export ENUM_SCAN="$t/enum_scan.tower"
+export NAME_SCAN="$t/name_scan.tower" ENUM_SCAN="$t/enum_scan.tower"
 export TRACE_IR_CALLER=llvm_worker_emit_shader
 opts=(--library --target wasm32-unknown-unknown --foundation "$out/project/foundation.tower")
 saves=(base base space profile padded space base)
@@ -61,6 +61,20 @@ for width in 1 4; do
     different "$dir/2.frame" "$dir/3.frame"; different "$dir/3.frame" "$dir/4.frame"; different "$dir/0.frame" "$dir/4.frame"
     "$llvm/bin/llvm-nm" --defined-only "$dir/0.frame" > "$dir/symbols"
     rg -q ' T llvm_worker_emit_shader$' "$dir/symbols"
+    foundation=()
+    for i in "${!saves[@]}"; do
+        cp "$inputs/${saves[i]}" "$lib"
+        "$c" "$root" --jobs "$width" "${opts[@]}" --emit foundation -o "$dir/$i.foundation" 2>"$dir/$i.foundation.err"
+        foundation+=("$inputs/entry" "$inputs/${saves[i]}" "$dir/$i.retained-foundation" ok)
+    done
+    "$b/compiler-source-session" frame "$width" foundation "$root" "$lib" "${foundation[@]}" -- "${opts[@]}" --emit foundation \
+        >"$dir/foundation.trace" 2>"$dir/foundation.err"
+    cat "$dir/"[0-6].foundation.err >"$dir/cold-foundation.err"
+    cmp "$dir/cold-foundation.err" "$dir/foundation.err"
+    for i in "${!saves[@]}"; do
+        cmp "$dir/$i.foundation" "$dir/$i.retained-foundation"
+        if [[ $width == 4 ]]; then cmp "$dir/$i.foundation" "$out/jobs-1/$i.foundation"; fi
+    done
     cp "$inputs/short" "$lib"
     "$c" "$root" --jobs "$width" "${opts[@]}" --emit object -o "$dir/short.cold" 2>"$dir/short.err"
     different "$dir/0.frame" "$dir/short.cold"

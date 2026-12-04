@@ -32,7 +32,11 @@ extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize, 
 // Temporal reads inside its framed body establish validity across edits.
 struct Window { offset: usize; size: usize; previous: usize; }
 struct LiteralSite { offset: usize; owner: void*; }
-struct EnumSite { offset: usize; probe: void*; occupied: void*; }
+struct NameOccurrence { ordinal: usize; key: u8*; owner: void*; }
+struct NameSites { hashes: vector(NameOccurrence); comparisons: vector(NameOccurrence); }
+struct PendingName { owner: void*; value: usize; }
+struct BindingQuery { pending: vector(PendingName); names: NameSites*; site: usize; shadow: bool; hashes: usize; comparisons: usize; failed: bool; }
+struct EnumSite { definition: NameSites; shadows: NameSites; offset: usize; probe: void*; occupied: void*; }
 struct Document {
     path: u8*;
     offered: u8*;
@@ -48,7 +52,7 @@ struct Document {
     visits: usize;
     dispatches: usize;
 }
-struct Session { enum_trace: bool; enum_program: void*; ir_caller: u8*; ir_caller_length: usize; literal_program: void*; environment: void*; documents: Document[2]; gate: void*; framed: bool; detail: bool; serving: bool; read_key: u32; scans: usize; frontend: usize; parsed: usize; emits: usize; }
+struct Session { names_gate: void*; names_key: u32; name_program: void*; enum_trace: bool; enum_program: void*; ir_caller: u8*; ir_caller_length: usize; literal_program: void*; environment: void*; documents: Document[2]; gate: void*; framed: bool; detail: bool; serving: bool; read_key: u32; scans: usize; frontend: usize; parsed: usize; emits: usize; }
 var active: Session* = null;
 
 extern fn source_opcode_open(root: u8*, program: u8*, baseline: bool): void*;
@@ -174,6 +178,121 @@ export fn session_enum_execute(site: void*, data: u8*, length: usize, words: usi
     printf("enum use=%zu definition=%zu ordinal=%zu member=%zu bits=%zu\n",
         words[0], words[1], words[2], words[3], words[4], 0);
     return true;
+}
+
+extern fn source_opcode_name(opaque: void*, input: ByteBuffer*, result: usize*): bool;
+extern fn source_opcode_name_finish(opaque: void*, publish: bool, value: usize): void;
+
+export fn session_names_active(): bool {
+    return session_enum_active() && active.name_program != null;
+}
+
+export fn session_names_begin(opaque: void*, shadow: bool): void {
+    var site = bits(EnumSite*, opaque);
+    work_gate_enter(active.names_gate);
+    var query = alloc(BindingQuery, 1);
+    assert(query != null && pthread_getspecific(active.names_key) == null);
+    *query = { names: shadow ? &site.shadows : &site.definition, site: site.offset, shadow: shadow, ..default };
+    assert(pthread_setspecific(active.names_key, bits(void*, query)) == 0);
+}
+
+export fn session_names_end(binding: void*, position: usize, valid: bool): bool {
+    defer work_gate_leave(active.names_gate);
+    var q = bits(BindingQuery*, pthread_getspecific(active.names_key));
+    assert(q != null && pthread_setspecific(active.names_key, null) == 0);
+    var ok = !q.failed;
+    work_gate_enter(active.gate);
+    foreach (var &op in &q.pending) { source_opcode_name_finish(op.owner, valid && ok, op.value); }
+    work_gate_leave(active.gate);
+    if valid && ok {
+        printf("name_resolution offset=%zu shadows=%zu hashes=%zu comparisons=%zu binding=%zu position=%zu\n", q.site,
+            convert(usize, q.shadow), q.hashes, q.comparisons, bits(usize, binding), position);
+    } else {
+        printf("name_cancelled offset=%zu shadows=%zu prepared=%zu\n", q.site, convert(usize, q.shadow), q.pending.length, 0, 0, 0);
+    }
+    vector_dispose(&q.pending);
+    free(q);
+    return ok;
+}
+
+fn append_name_observation(input: ByteBuffer*, spelling: u8*): void {
+    var size = strlen(spelling);
+    assert(bytes_append(input, bits(u8*, &size), sizeof(usize)) && bytes_append(input, spelling, size));
+}
+
+export fn session_name_operation(left: u8*, right: u8*, result: usize*): bool {
+    if active == null || active.name_program == null { return false; }
+    var q = bits(BindingQuery*, pthread_getspecific(active.names_key));
+    if q == null { return false; }
+    if q.failed { *result = 0; return true; }
+    var compare = convert(usize, right != null);
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    assert(bytes_append(&input, bits(u8*, &compare), sizeof(usize)));
+    append_name_observation(&input, left);
+    if right != null { append_name_observation(&input, right); }
+    work_gate_enter(active.gate);
+    defer work_gate_leave(active.gate);
+    var sites = right == null ? &q.names.hashes : &q.names.comparisons;
+    var index = right == null ? q.hashes : q.comparisons;
+    if right == null { q.hashes++; } else { q.comparisons++; }
+    var operation: void* = null;
+    // The left operand of an equality probe is the name on the reached
+    // declaration or import edge. Bucket collisions can visit a different
+    // key after rebuilding a native world. Submit both operands on every visit.
+    foreach (var &stored in sites) {
+        if stored.ordinal == index && (right == null || strcmp(stored.key, left) == 0) { operation = stored.owner; break; }
+    }
+    if operation == null {
+        var key: u8* = null;
+        if right != null {
+            var size = strlen(left)+1;
+            key = alloc(u8, size);
+            assert(key != null);
+            copy(key, left, size);
+        }
+        operation = source_opcode_site(active.name_program);
+        assert(vector_push(sites, init(NameOccurrence){ordinal: index, key: key, owner: operation}));
+    }
+    if active.enum_trace {
+        printf("name_operands offset=%zu shadows=%zu ordinal=%zu left=%s right=%s\n", q.site, convert(usize, q.shadow),
+            index, bits(usize, left), bits(usize, right ?? "<hash>"), 0);
+    }
+    if !source_opcode_name(operation, &input, result) { q.failed = true; *result = 0; }
+    else { assert(vector_push(&q.pending, init(PendingName){owner: operation, value: *result})); }
+    return true;
+}
+
+extern fn source_opcode_index_bytes(owner: void*): usize;
+
+// Count a live history once even if multiple native reads visited it on a save.
+fn name_index_bytes(sites: NameSites*): usize {
+    var bytes: usize = 0;
+    foreach (var &op in &sites.hashes) { bytes += source_opcode_index_bytes(op.owner); }
+    foreach (var &op in &sites.comparisons) { bytes += source_opcode_index_bytes(op.owner); }
+    return bytes;
+}
+
+fn enum_index_receipt(doc: Document*): void {
+    var names: usize = 0;
+    var fields: usize = 0;
+    var histories: usize = 0;
+    foreach (var site in &doc.enum_sites) {
+        fields += source_opcode_index_bytes(site.probe);
+        if site.occupied != null { fields += source_opcode_index_bytes(site.occupied); }
+        names += name_index_bytes(&site.definition) + name_index_bytes(&site.shadows);
+        histories += site.definition.hashes.length + site.shadows.hashes.length
+            + site.definition.comparisons.length + site.shadows.comparisons.length;
+    }
+    printf("lookup_storage file=%s sites=%zu name_histories=%zu name_index_bytes=%zu member_index_bytes=%zu\n",
+        bits(usize, doc.path), doc.enum_sites.length, histories, names, fields, 0);
+}
+
+fn close_name_sites(sites: NameSites*): void {
+    foreach (var &op in &sites.hashes) { source_opcode_close(op.owner); }
+    foreach (var &op in &sites.comparisons) { free(op.key); source_opcode_close(op.owner); }
+    vector_dispose(&sites.hashes);
+    vector_dispose(&sites.comparisons);
 }
 
 fn workspace(file: TemporalFile*): usize { return file.capacity + sizeof(u32); }
@@ -412,9 +531,14 @@ export fn main(argc: i32, argv: u8**): i32 {
     var baseline = strcmp(argv[1], "checkpoint") == 0;
     session.framed ||= baseline;
     if !session.framed && strcmp(argv[1], "direct") != 0 { return 2; }
+    assert(pthread_key_create(&session.names_key, null) == 0);
+    defer { assert(pthread_key_delete(session.names_key) == 0); }
     assert(pthread_key_create(&session.read_key, null) == 0);
     defer { assert(pthread_key_delete(session.read_key) == 0); }
     active = &session;
+    session.names_gate = work_gate_open();
+    assert(session.names_gate != null);
+    defer work_gate_close(session.names_gate);
     session.gate = work_gate_open();
     assert(session.gate != null);
     defer {
@@ -439,6 +563,8 @@ export fn main(argc: i32, argv: u8**): i32 {
         var imported = getenv("IMPORT_SCAN");
         assert(imported != null);
         session.documents[1].validator = source_opcode_open(resources, imported, baseline);
+        var binding = getenv("NAME_SCAN");
+        if binding != null && !baseline { session.name_program = source_opcode_open(resources, binding, false); }
         var enums = getenv("ENUM_SCAN");
         if enums != null && !baseline { session.enum_program = source_opcode_open(resources, enums, false); }
         var literal = getenv("LITERAL_SCAN");
@@ -451,6 +577,8 @@ export fn main(argc: i32, argv: u8**): i32 {
     defer {
         foreach (var &doc in &session.documents) {
             foreach (var site in &doc.enum_sites) {
+                close_name_sites(&site.definition);
+                close_name_sites(&site.shadows);
                 if site.occupied != null { source_opcode_close(site.occupied); }
                 source_opcode_close(site.probe);
                 free(site);
@@ -461,6 +589,7 @@ export fn main(argc: i32, argv: u8**): i32 {
             if doc.locator != null { source_opcode_close(doc.locator); }
             if doc.validator != null { source_opcode_close(doc.validator); }
         }
+        if session.name_program != null { source_opcode_close(session.name_program); }
         if session.enum_program != null { source_opcode_close(session.enum_program); }
         if session.literal_program != null { source_opcode_close(session.literal_program); }
     }
@@ -498,6 +627,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         for (var j: usize = 0; j < 2; j++) {
             var doc = &session.documents[j];
             assert(doc.sources.length == 0, "SyntaxSource loan survived compiler request");
+            if session.enum_program != null { enum_index_receipt(doc); }
             printf("revision=%zu file=%zu requests=%zu decoder_entries=%zu records=%zu status=%zu\n",
                 (i-6)/4, j, doc.visits, doc.dispatches, doc.windows.length, convert(usize, status));
             printf("file=%zu retained_bytes=%zu changed_bytes=%zu\n", j, history_bytes(doc), doc.changed, 0, 0, 0);
