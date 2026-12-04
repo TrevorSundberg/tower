@@ -15,13 +15,14 @@ and [prefab hierarchy](prefab/README.md).
 
 ## Measured against Unity Burst
 
-Both fixtures checked their outputs before timing on an Intel Core Ultra 9
+The fixtures checked their outputs before timing on an Intel Core Ultra 9
 285K. Times below are median wall times for the whole sample.
 
 | Workload | Optimized Tower | Unity Burst |
 | --- | ---: | ---: |
 | 65,537 entities × 32 updates, serial | 8.594 ms | 6.527 ms |
 | 65,537 packets × 64 encode/hash/decode batches, serial | 27.928 ms | 94.838 ms |
+| 16,385 Q32.32 spring bodies × 128 ticks, serial | 6.138 ms | 28.078 ms |
 
 The ECS pair ran natively on Windows. Unity Burst 2.0.0 with Entities 6.6.0
 included scheduling and completion. Tower traversed an open ECS view.
@@ -32,6 +33,13 @@ The codec paired native Windows Burst 1.8.25 with Linux Tower under WSL2.
 Unity forced per-access safety checks. Tower checked available lengths and
 guard bytes using raw pointers. The speed ratio includes those differences.
 [Codec samples and compiler output](packet_codec/warm-serial.md)
+
+The spring pair ran in a single native Windows Editor process. A second
+process measured 6.161 ms for the Tower DLL and 27.909 ms for the synchronous
+Burst job. Both checked all six state lanes after every qualification tick.
+Burst used checked NativeArray accesses. The Tower ABI validated the extent,
+alignment and command at entry. The standalone kit contains the same Windows
+DLL used for timing. [Spring samples and per-tick checks](spring_burst_windows/README.md)
 
 ## Standalone results
 
