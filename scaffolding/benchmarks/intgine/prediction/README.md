@@ -65,6 +65,9 @@ or 19 Fast guest opcodes, with zero changed writes. A correction changed
 five effect writes. Clean Tower and C# matched on every scene input,
 including the shortened input. The clean executable finished below GNU
 time's 10 ms resolution and peaked at 1,152 KiB RSS in these samples.
+The [in-process comparison](evidence/06f23288/README.md) measures fresh
+Graph and Fast at microsecond resolution on the same eight- and 64-tick
+inputs as retained repair.
 At 64 ticks the retained index reached 109,093,696 bytes on Graph and
 114,074,432 bytes on Fast, with approximately 180 MiB process peak RSS
 in the first sample. This exercised input capacity, with occurrence

@@ -34,6 +34,16 @@ initial tick failed before the independent ring could be tested.
 The [spring correction and Windows DLL evidence](standalone/evidence/48cd94a1_windows_temporal/README.md)
 gives the commands, memory use, source locations and write identities.
 
+The 17-body prediction fixture also has a matched clean-run baseline.
+At eight ticks, a repeated changing edit took 322 µs on Graph versus
+496 µs fresh. At 64 ticks, it took 4.287 ms versus 3.066 ms fresh on
+Graph, and 4.401 ms versus 1.074 ms fresh on Fast. Both reused the later
+independent bodies and returned the exact complete output. The 64-tick
+histories retained 109 MB and 114 MB of index capacity respectively.
+Identical edits took about 11 µs and dispatched zero guest opcodes.
+The [matched correction runs](prediction/evidence/06f23288/README.md)
+include the clock boundaries and repeated samples.
+
 These are public, reproducible workloads. Comparing private Intgine's original
 stress and rewind tests requires its pinned source and input recordings.
 
