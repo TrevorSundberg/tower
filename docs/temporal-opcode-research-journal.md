@@ -209678,6 +209678,129 @@ test this change. A new source edit selects Amber with the same bits as the
 previous Green, then undoes both edits. The trace must identify the new
 declaration while the actual LLVM call continues to receive three.
 
+#### Verified compiler request, binding and machine operand
+
+The checked publisher confirmed d192c05441fb319860e391662f16941d7474a6ea
+on main. The native binaries came from 71aa2c07023dfc44c8939d31939c7b0cd8131efd.
+The rebase left bootstrap, compiler, host, tests and frozen inputs identical.
+The alias matrix ran again on the integrated revision. The checked-in Linux
+bootstrap and LLVM 19.1.7 built the distribution with
+`bash scaffolding/tests/compiler_source_repair/build.sh --clean DIR`.
+Recorder units were linked against that distribution's native objects.
+The underlying program is the frozen a43e103c compiler presentation corpus.
+
+* The presentation unit passed `object.sh` at jobs 1 and 4 for all seven
+  saves. Object bytes, canonical Foundation and diagnostics agreed with the
+  fresh driver at every save. A second fresh object request with `--raw-ir`
+  captured the complete emitted caller and checked argument 4 at each width.
+  The six-byte member edit at import offset 398 yielded zero name dispatches.
+  All 42626 name operations and all 590 literal operations were reusable.
+  The field at combined source offset 434666 dispatched 205 probe and 242
+  collision operations. The later field at 435021 reused all 10795 operations.
+  The import validator ran 72 guest operations. The member queries made
+  17 recorder dispatches and changed 137 memory bytes. The two source queries
+  made six recorder dispatches and changed six bytes. The identical save
+  reused all 145735 guest operations across these four kinds of request.
+  Native parsing, checking, lowering and object emission still ran.
+* In the jobs-1 edit the nominal lookup at import byte 398 returned declaration
+  190513. Its shadow query returned no binding. The selected member changed
+  from position 190547 to 190539. In the collision history, write 8244
+  consumed the member position from occurrence 8200 and its low discriminant
+  byte from 8222. Current-world member 95813951623680 and nominal
+  95813951624928 reached Foundation node 95813931660160 at 434652.
+  LLVM call 95814010980400 consumed value 95813933155968 as argument 4,
+  changing the i32 from one to zero. Native entity and LLVM IDs are meaningful
+  only within this revision and process. The initial and edited Wasm objects
+  measured 319285 and 319489 bytes with SHA-256
+  67b390bc4282fb7b7d96d0dedf695b443bd84f83fb36f3514ba712ae37ae219c and
+  19162c798b88cc50416ef9501570886b38b9c14307bd77b46f8bf8e4e48be995.
+* In the ten-save alias fixture, input offset 41 produced the changed
+  discriminant. Replacing three by five ran 41 literal operations and 19
+  member operations (7 probe, 12 collision). All 15975 name operations
+  were reusable. The actual LLVM observer received 3, 3, 5, 7, 3, 3,
+  no call on error, 3, 3 and 3. On save 8 the chosen declaration moved from
+  Green at 21065 to Amber at 21076 while its scalar stayed three. The native
+  object stayed byte-identical; canonical Foundation changed. Undo restored
+  both artifacts. The caller at file offset 211 used the import edge
+  `colors`. The ordinary field at 306 resolved the local shadow. A separately
+  linked Tower ABI observer ran every valid fresh and retained object at both
+  widths and returned the expected selected value and independent field nine.
+  The later independent body and its lowering ran on all valid saves.
+* The ordinary missing-member diagnostic for Black matched byte-for-byte,
+  and undo recovered the initial object. The additional colliding Grape miss
+  still exceeded structural Graph support. Its candidate stopped with the
+  new-control-path diagnostic, both retained slices survived, and the original
+  submission then dispatched zero member operations. The 783-byte short
+  emitter crossed import-scan guard 69511, producer 69510. The shorter
+  candidate produced no object. The separate type-smoke and focused source
+  scan selectors passed, including denial of candidate output and cancellation
+  of two prepared name queries. The code continues to borrow the declaration
+  list only in the current world and validates the token span on every visit.
+* LLVM's bounds-checking pass and AddressSanitizer with leak detection passed
+  the ten-save matrices at both widths. These binaries instrumented the
+  session, source Graph wrapper, name and member hooks, resolver, semantic
+  caller and native backend unit. Other prebuilt compiler units, allocator,
+  worker transport and libLLVM lay outside that instrumentation. The link maps
+  identify host.a(tower-compiler-host.o) for compiler buffers and
+  host.a(tower_work_host.o) for thread entry and the gate. LLVM bounds
+  instrumentation covers the accesses the pass can instrument. TSan failed
+  before the first retained request in both PIE and non-PIE links with exit
+  139 when the host denied personality(ADDR_NO_RANDOMIZE).
+
+#### Cost on host 12
+
+Two serially scheduled samples per mode used the same Ryzen 5 5600X (six
+cores, two threads per core) under Linux x86-64. The measurement harness held
+both host timing locks, pinned jobs 1 to CPU 2 and jobs 4 to CPUs 2–5, and
+froze the opcode request sources and presentation corpus independently.
+The pre-run one-second sample showed 98–100 percent idle on those CPUs.
+The table reports process wall seconds, user plus system seconds and peak
+resident KiB. Each interval spans the two samples. The fresh compiler rows
+measure one ordinary object request. Retained rows include opening each
+requested program, initial recording, identical save, member edit, undo and
+shutdown. All output objects matched the separate clean drivers.
+
+| Presentation request | Jobs | Wall s | CPU s | Peak KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Ordinary bootstrap-built compiler before this assignment | 1 | 2.82–2.82 | 2.81–2.82 | 354476–354504 |
+| Ordinary compiler with stable buckets | 1 | 2.78–2.83 | 2.78–2.82 | 353936–354028 |
+| Direct retained driver | 1 | 10.85–10.89 | 10.84–10.88 | 357524–358776 |
+| Existing checkpoint control | 1 | 11.33–11.38 | 11.33–11.35 | 409120–409308 |
+| Retained source/import/literal opcodes | 1 | 11.33–11.40 | 11.32–11.39 | 426376–426588 |
+| With enum name and member opcodes | 1 | 12.14–12.23 | 12.13–12.22 | 665392–665924 |
+| Ordinary compiler before this assignment | 4 | 2.58–2.58 | 2.96–2.97 | 369096–369512 |
+| Ordinary compiler with stable buckets | 4 | 2.58–2.58 | 2.97–2.98 | 369296–369640 |
+| Direct retained driver | 4 | 9.98–10.08 | 11.39–11.50 | 379784–380744 |
+| Existing checkpoint control | 4 | 10.54–10.57 | 11.98–11.99 | 427208–427260 |
+| Retained source/import/literal opcodes | 4 | 10.49–10.50 | 11.88–11.92 | 441748–448672 |
+| With enum name and member opcodes | 4 | 11.28–11.35 | 12.70–12.80 | 683444–685236 |
+
+The two presentation uses retained 22 name histories. Their Graph index
+capacities totaled 18355584 bytes for 50574 rows and 12031488 bytes for
+33666 member rows, about 361 bytes per recorded row across both. The
+capacities stayed constant across all seven saves. These figures count the
+opcode index allocations once per history. RSS also includes compiler worlds,
+VMs, native code and ordinary LLVM work. The small fixture retained ten name
+histories (4471680 index bytes). Its two member indexes ranged from 3609808
+to 4049664 bytes after publication. Replaced candidates release their private
+work on accept or cancellation. Unreached lookup sites remain resident until
+the retained client closes. The native LLVM module, optimizer and target
+machine still lack input histories sufficient to validate an object cache hit.
+
+For the four-save small native object, direct versus temporal wall time was
+0.69 versus 1.92–1.93 s at one worker, and 0.77 versus 2.02–2.03 s at four.
+Peak RSS reached 326936 and 348936 KiB respectively with the name/member
+requests. The seven-save and ten-save correctness traces include zero-work
+validation, sparse edits, broader changes, error/recovery and repeated undo.
+Each timing trace also records the per-save submit and native driver clocks.
+
+A separately traced real presentation edit dispatched 515 native body kernels
+at either width. At four workers the interval log showed four concurrent bodies
+and 29.904 ms with at least two active. At one worker no body intervals
+overlapped. The later browser_emit_graphics_stage body and lowering both ran,
+even though its two member histories dispatched zero operations. This is the
+remaining compiler-service dependency boundary for that later function.
+
 ### Short reads, EOF and changing ordered writes on the Graph opcode path
 
 Host 4 continued the checked Graph request from published 45b8145d on
