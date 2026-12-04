@@ -206160,6 +206160,37 @@ covers package construction and consumption on the Linux CLI. Native
 ASan/TSan do not instrument this WebIDL guest. Browser submission and
 pixel evidence belong to assignment `1e4dd0b2`.
 
+Rendering received the sealed `41bbd60b` archive, SHA-256
+`977ec58f10943f8385c3e9c395a578815124df3fb7b690f33eb3294f3b139d33`,
+and verified all 51 entries in its checksum manifest. Running the published
+`run.mjs` from `a28a1e0d` on Node 24.22.3 reproduced the missing vertex
+entry on the historical Wasm and the interface-header failure on the edited
+Wasm. The repaired and restored guests passed. The stock and restored
+products matched byte for byte. [Jenkins #384](https://kinmenkill.com/agents/jenkins/job/tower/384/console)
+and [#385](https://kinmenkill.com/agents/jenkins/job/tower/385/console)
+both logged `Linked WebGPU package entries passed` before browser installation.
+
+#### Canonical float-vector output for the Pong fragment
+
+At `2132152252540a9c0ad23d5604a430df52889138`, Pong stores each quad's
+color as `f32_4`, while `court_fragment` writes to a separate nominal
+`FragmentColor` record. Using the Linux `0bdcc832` SDK, Rendering compiled
+the stock `browser.tower` and `vulkan.tower` to LLVM. In a copy of Pong,
+adding `import library.float_vectors;` to `shading.tower` and changing the
+single output parameter to `color: f32_4*` made both compiles exit 1 at
+`court_fragment`. Both diagnostics still require `FragmentColor*`.
+The fragment body and smooth scalar varying were unchanged.
+
+The reproduction used `--jobs 1 --emit llvm --foundation "$s/foundation.tower"
+--providers "$s/library/graphics/providers/catalog.tower"`, with `s`
+pointing to the revision's `scaffolding` tree. The browser flags were
+`--target wasm32-unknown-unknown --webidl`. The native flags were
+`--target x86_64-pc-linux-gnu --api vulkan --shader-tools "$SDK"`.
+The first invocation lacked the LLVM 19 shared library. The four compiler
+results above used the installed LLVM library path. Rendering assignment
+`7094081d-6de0-4387-8c72-498da256ce2b` owns canonical output support,
+the editable Pong source, and verification on both providers.
+
 ### Bound WebGPU pipeline qualification on rendering host 12
 
 Rendering manager assignment `1e4dd0b2-dcb7-4d6a-8eec-8e040ad2415e` started
