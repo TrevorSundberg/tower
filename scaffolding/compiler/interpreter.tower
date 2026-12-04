@@ -26,7 +26,6 @@ extern fn compiler_world_work_budget(world: void*): WorkBudget*;
 var InterpreterFinishValuePhase: usize = 4;
 var InterpreterFinishAddressPhase: usize = 5;
 var InterpreterHeapBytes: usize = 268435456;
-var InterpreterCallDepth: usize = 128;
 
 fn ix_ok(m: IMExecution*): bool {
     var ok = !m.state.failed;

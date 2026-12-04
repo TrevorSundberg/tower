@@ -1106,7 +1106,7 @@ fn opcode_test_loop_exit(req: DriverRequest*, width: u32): void {
     }
 }
 
-fn opcode_test_group_retirement(req: DriverRequest*, width: u32): void {
+fn opcode_test_group_retirement(req: DriverRequest*, width: u32, first_visit: bool): void {
     var path: ByteBuffer = default; var source: ByteBuffer = default;
     defer bytes_dispose(&path); defer bytes_dispose(&source);
     execution_check(driver_request_path(&path, "", req.root, "examples/base64/main.tower")
@@ -1119,10 +1119,20 @@ fn opcode_test_group_retirement(req: DriverRequest*, width: u32): void {
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
         && execution_session_opcode_enable(&session, request), "request checked groups");
+    if first_visit {
+        execution_check(graph_test_begin(&session, 1, 1, "bat"), "record one group before growing");
+        graph_test_finish(&session);
+        var prior = session.graph_temporal.accepted;
+        execution_check(graph_test_begin(&session, 1, 2, "batdige"), "stage new call frames");
+        while !session.machine.failed && !session.machine.done { execution_session_graph_step(&session, 17); }
+        execution_check(graph_prepare_result(session.graph_temporal) && session.graph_temporal.candidate.repair.new_guest_slots != 0
+            && execution_session_graph_cancel(&session) && session.graph_temporal.accepted == prior
+            && execution_text(&prior.output, "YmF0"), "cancel first-visit frames before acknowledgment");
+    }
     var images: u8*[5] = {"batdige", "bat", "batdige", "bat", "bat"};
     var writes: usize[3]; var last_prefix: usize = 0;
     for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
-        execution_check(graph_test_begin(&session, 1, convert(u32, i+1), images[i]), "begin grouped input");
+        execution_check(graph_test_begin(&session, 1, convert(u32, i+(first_visit ? 3 : 1)), images[i]), "begin grouped input");
         graph_test_finish(&session);
         var run = session.graph_temporal.accepted;
         opcode_store_oracle(req, &session, source.data, width, images[i]);
@@ -1249,7 +1259,8 @@ fn temporal_opcode_graph_tests(request: DriverRequest*): void {
         opcode_test_call_order(request, width);
         opcode_test_nested_arm(request, width);
         opcode_test_loop_exit(request, width);
-        opcode_test_group_retirement(request, width);
+        opcode_test_group_retirement(request, width, false);
+        opcode_test_group_retirement(request, width, true);
         opcode_test_unseen_arm(request, width);
         opcode_test_new_copy_lanes(request, width);
         opcode_test_copy_extent(request, width);

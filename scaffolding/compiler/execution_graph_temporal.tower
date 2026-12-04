@@ -539,7 +539,7 @@ fn graph_extend_arm(graph: ExecutionGraphTemporal*, id: usize): u8* {
         h = &run.history;
     }
     var builder = init(GraphArmBuilder){h: h, r: &run.repair, guard: id, taken: taken, base: guard.address,
-        bound: guard.extent, parent: guard.invocation, original: h.rows.length, iteration: header ? id : guard.operation, ..default};
+        bound: guard.extent, parent: guard.invocation, root: graph.request.entry, strings: graph.machine, original: h.rows.length, iteration: header ? id : guard.operation, ..default};
     var problem = path.engine == null ? graph_arm_compile(&builder, block) : fm_build_arm(&path, &builder);
     if problem != null { return problem; }
     if !graph_place_rows(h, builder.original, opcode_position(h, id), h.rows.length-builder.original) {
@@ -600,6 +600,62 @@ fn graph_extend_copy(graph: ExecutionGraphTemporal*, id: usize): u8* {
         r.dirty.data[lane-1] = 0; r.values.data[lane-1] = 0;
     }
     r.new_byte_slots += add;
+    return null;
+}
+
+// A stack birth imports only bytes with a physical predecessor at this
+// occurrence. The new lifetime rows precede the parameter and local stores.
+fn graph_extend_frame(graph: ExecutionGraphTemporal*, id: usize): u8* {
+    var run = graph.candidate;
+    var h = graph_opcode_history(graph, run);
+    var birth = h.rows.data[id-1];
+    if birth.value == 0 || birth.invocation == 0 { return null; }
+    var r = &run.repair;
+    if !opcode_moved_open(h, &r.moved) { return "Cannot stage call frame versions"; }
+    var builder = init(GraphArmBuilder){h: h, r: r, guard: birth.control, taken: birth.taken_arm, parent: birth.invocation, original: h.rows.length, ..default};
+    var pos = opcode_position(h, id);
+    var imported: work_vector(u8) = default;
+    defer work_vector_dispose(&imported);
+    for (var next = pos+1; next <= builder.original; next++) {
+        var row = &h.rows.data[opcode_at(h, next)-1];
+        if row.kind != TemporalOpcode.LifetimeByte || row.allocation != id { break; }
+        if imported.length == 0 {
+            var bytes = (convert(usize, birth.value)+7)/8;
+            if !work_vector_reserve(&imported, h.budget, bytes) { return "Cannot index stack birth bytes"; }
+            imported.length = bytes;
+            fill(imported.data, 0, bytes);
+        }
+        var offset = row.detail-birth.detail;
+        imported.data[offset/8] |= convert(u8, 1 << (offset%8));
+        r.inspected++;
+    }
+    var cell = opcode_byte_index(&r.moved.bytes, birth.detail);
+    while cell < r.moved.bytes.length {
+        var address = r.moved.bytes.data[cell].address; cell++;
+        if address-birth.detail >= convert(usize, birth.value) { break; }
+        var source = opcode_selected_byte(h, &r.moved, address, id);
+        if source.producer == 1 { continue; }
+        var offset = address-birth.detail;
+        r.inspected++;
+        if imported.length != 0 && (imported.data[offset/8] & convert(u8, 1 << (offset%8))) != 0 { continue; }
+        if h != &run.history {
+            if !graph_copy_index(h, &run.history) { return "Cannot stage expanded frame history"; }
+            h = &run.history; builder.h = h;
+        }
+        var lane = graph_arm_row(&builder, birth.node, TemporalOpcode.LifetimeByte, 0, 0, 0);
+        if lane == 0 { return builder.error; }
+        opcode_edge(h, lane, source);
+        if h.failed { return "Cannot select a stack birth producer"; }
+        h.rows.data[lane-1].allocation = id;
+        h.rows.data[lane-1].detail = address;
+        if !work_vector_push(&r.moved.versions, h.budget, init(TemporalVersionLink){source: opcode_word(lane), ..default}) {
+            return "Cannot retain stack birth byte";
+        }
+        opcode_queue(r, lane); r.dirty.data[lane-1] |= OpcodeControlToggle;
+    }
+    var added = h.rows.length-builder.original;
+    if !graph_place_rows(h, builder.original, pos, added) { return "Cannot place new stack birth bytes"; }
+    r.new_byte_slots += added;
     return null;
 }
 
@@ -804,6 +860,11 @@ fn graph_opcode_step(graph: ExecutionGraphTemporal*, budget: usize): void {
                 h = graph_opcode_history(graph, run); row = &h.rows.data[i];
             }
             var toggle = (r.dirty.data[i] & OpcodeControlToggle) != 0;
+            if toggle && row.dormant && row.kind == TemporalOpcode.Lifetime {
+                error = graph_extend_frame(graph, i+1);
+                if error != null { graph_stop(graph, error, sem_get(graph_opcode_history(graph, run).rows.data[i].node).start); return; }
+                h = graph_opcode_history(graph, run); row = &h.rows.data[i];
+            }
             if toggle && row.kind == TemporalOpcode.ReadCount {
                 error = graph_toggle_read(graph, i+1, row.dormant);
                 if error != null { graph_stop(graph, error, sem_get(graph_opcode_history(graph, run).rows.data[i].node).start); return; }

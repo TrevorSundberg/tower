@@ -211360,6 +211360,43 @@ Process peaks were 164,028–164,164 KiB, against 161,732–164,296 KiB
 for checkpoints. First-visit creation of an internal call and a change
 to a still-active read's buffer shape remain distinct from this result.
 
+#### First visits to checked calls in new loop iterations
+
+At main `4d6a07ddebb0f4b144fff7db3d8b7018fd19abeb`, reactivating a recorded
+group worked. Extending a one-group session required creating internal calls
+that had no prior occurrence. The candidate takes the direct checked callee,
+evaluates its argument producers, opens the callee's aligned frame, publishes
+scalar parameter stores, and follows reached guards and loop headers. A terminal
+return supplies its actual operand to the caller. Each frame birth imports the
+preceding versions at the stack bytes it covers. Imports retain their allocation
+and producer through retirement. The candidate owns the additional rows until
+acknowledgment. An interned string address requires an earlier active
+initialization of that same literal. Indirect calls, first-time literal allocation
+and nonterminal returns in a new call still receive explicit diagnostics.
+
+Starting at `bat`, the 64-bit portable Graph executed 2,660 guest instructions
+and reused 2,743 for `batdig`. It executed 2,147 and reused 5,372 for
+`batdige`. The recorder dispatched 821 and 824 rows respectively and inspected
+87,515 and 118,164 rows. The first group dispatched zero during either repair.
+The newly written strings were `ZGln` and `ZQ==`. Both the separately renamed
+and inlined sources matched fresh Graph on every revision at 32 and 64 bits.
+The host checked live operand ordering across candidate paging, withdrawal,
+restoration and a superseded initial growth. The native test also compared
+terminal guest memory and current allocation identities when the frames had
+been created by repair. The cold receipt counts recording executions. Its
+repair-dispatch page acquires entries on subsequent edits.
+
+The same CPU-8 serial WASI protocol measured two fresh processes per mode,
+48 revisions per width. For the two 64-bit first-visit edits, opcode wall
+times were 11.630/15.323 ms and 7.929/8.095 ms, with CPU times
+11.631/15.314 and 7.932/8.096 ms. Checkpoint wall times were 3.795/3.793
+and 4.290/4.313 ms. The opcode index grew from 495,808 to 1,456,820 then
+1,538,784 bytes. After retirement and restoration it occupied 1,162,516
+bytes. The dormant IDs remain available for undo until session release.
+Process peaks were 164,776–165,548 KiB for opcodes and 161,912–162,900 KiB
+for checkpoints. ASan and TSan completed the native temporal suites on their
+first launches. This path has one guest execution lane.
+
 ### Short-read destination producers and downstream dispatch
 
 Host 4, assignment b9380abd-1ea7-4daa-b721-963c8d1852ef. The read-extent

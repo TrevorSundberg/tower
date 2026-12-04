@@ -444,6 +444,19 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
     var n = row.node == null ? null : sem_get(row.node);
     var creating = (r.dirty.data[id-1] & OpcodeControlToggle) != 0;
     if creating && row.count == 0 { value = row.value; }
+    if creating && row.kind == TemporalOpcode.Constant && n != null && n.kind == KString {
+        // The ordinary interpreter interns a literal on its first visit.
+        // A later cached address is usable only after its initialization.
+        var initialized = false;
+        for (var pos = opcode_position(h, id)-1; pos != 0; pos--) {
+            var before = opcode_at(h, pos);
+            var literal = &h.rows.data[before-1];
+            r.inspected++;
+            if literal.kind == TemporalOpcode.LiteralByte && literal.detail == 0 && literal.node == row.node
+                && !opcode_dormant(literal, r, before) { initialized = true; break; }
+        }
+        if !initialized { return "Temporal repair requires allocating a new string literal"; }
+    }
     var input_lane = row.kind == TemporalOpcode.InputByte || row.kind == TemporalOpcode.RetainedByte;
     if row.kind == TemporalOpcode.ReadCount { value = convert(u64, input.reads.data[row.detail].count); }
     if creating && row.kind == TemporalOpcode.StdinObservation {

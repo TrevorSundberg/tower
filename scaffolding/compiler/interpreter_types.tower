@@ -68,6 +68,7 @@ fn im_align(n: usize): usize {
     return (n + InterpreterAlignment - 1) & ~(InterpreterAlignment - 1);
 }
 
+var InterpreterCallDepth: usize = 128;
 var InterpreterStackBytes: usize = 4194304;
 
 // Shared by Tower execution sessions and engines; Tower owns all arrays.
