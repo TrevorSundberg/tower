@@ -79,9 +79,19 @@ The runner copies fixture sources and package metadata into disposable
 projects, checks the exact Editor revisions and lock hashes, and invokes
 only the Inspector exporter.
 
+Use the exporter's receipt revision to reproduce the original job sources
+and package locks after subsequent fixture changes.
+
 ```powershell
+git worktree add --detach ../tower-inspector-454442f4 454442f4d0d0ae07bb39158dc84d302bb74fa65f
+Set-Location ../tower-inspector-454442f4
 & scaffolding/benchmarks/intgine/code_export/export-burst.ps1 C:/Temp/tower-burst-export
 ```
+
+The [bounded spring comparison](../spring_burst_windows/README.md#bounded-raw-burst-job)
+at `9dd1ce3d42f6ca601ff2f69b56a8b08fc2be79ff` adds a second job with
+entry-validated raw payload access. Its archive includes both spring jobs'
+Inspector outputs and the timed Tower DLL's IR and disassembly.
 
 Use Linux or WSL with LLVM 19. Run `export-tower.sh FIXTURE TRIPLE NEW_OUTPUT`
 from the root of each detached pinned checkout. Use the triples above and

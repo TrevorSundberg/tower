@@ -22,7 +22,8 @@ The fixtures checked their outputs before timing on an Intel Core Ultra 9
 | --- | ---: | ---: |
 | 65,537 entities × 32 updates, serial | 8.594 ms | 6.527 ms |
 | 65,537 packets × 64 encode/hash/decode batches, serial | 27.928 ms | 94.838 ms |
-| 16,385 Q32.32 spring bodies × 128 ticks, serial | 6.138 ms | 28.078 ms |
+| 16,385 Q32.32 spring bodies × 128 ticks, checked Burst NativeArray | 6.138 ms | 28.078 ms |
+| Same spring workload, Burst validates the extent then uses a raw pointer | 6.1457 ms | 10.3135 ms |
 
 The ECS pair ran natively on Windows. Unity Burst 2.0.0 with Entities 6.6.0
 included scheduling and completion. Tower traversed an open ECS view.
@@ -39,7 +40,11 @@ process measured 6.161 ms for the Tower DLL and 27.909 ms for the synchronous
 Burst job. Both checked all six state lanes after every qualification tick.
 Burst used checked NativeArray accesses. The Tower ABI validated the extent,
 alignment and command at entry. The standalone kit contains the same Windows
-DLL used for timing. [Spring samples and per-tick checks](spring_burst_windows/README.md)
+DLL used for timing. The bounded Burst job and Tower both validated the buffer
+at entry and refused invalid inputs before writing. A second process measured
+10.3163 ms for bounded Burst and 6.1524 ms for Tower. The 4.16 ms gap includes
+synchronous Burst job dispatch and the Tower DLL call.
+[Spring samples and per-tick checks](spring_burst_windows/README.md)
 
 The Burst Inspector exported assembly, LLVM IR before and after optimization,
 and pass diagnostics for each of these three jobs on x86, x64, ARMv7 and ARM64.
@@ -47,6 +52,13 @@ Tower emitted 11 of the 12 corresponding objects. Its pinned ECS build rejected
 the ARMv7 foreign ABI. Only x64 has timing samples. The x64 codec listing shows
 one hash byte per Burst loop iteration and four in Tower, with the same serial
 dependency on the preceding byte. [Listings, triples and reproduction](code_export/README.md)
+
+The spring archive includes both Burst job variants. For the bounded job,
+the Inspector reports that vectorizing the three-lane neighbor loop would
+require runtime pointer checks on all four targets. The timed Tower x64
+DLL contains packed 64-bit adds. These listings identify code the compilers
+emitted. The contribution of those instructions to the measured gap has
+yet to be isolated. [Spring assembly, LLVM IR and pass diagnostics](spring_burst_windows/evidence/bounded/codegen.tar.gz)
 
 ## Standalone results
 

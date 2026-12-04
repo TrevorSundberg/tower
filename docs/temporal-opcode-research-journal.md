@@ -212792,3 +212792,14 @@ the difference to safety checks in isolation. The initial export validator
 rejected optimized LLVM shift flags even though the code was valid.
 Validation now accepts flagged shifts and checks both retained matrices.
 [Commands, samples, controls and listings](../scaffolding/benchmarks/intgine/spring_burst_windows/README.md).
+
+The Intgine manager extracted the checked and bounded spring Inspector
+packet from `9dd1ce3d`. Both 34-file manifests passed `sha256sum -c`,
+and the Tower DLL disassembly and both IR files matched the original timing
+build hashes. All four bounded-job pass reports locate the pointer-check
+vectorization remark at the three-lane loop, `SpringPair.cs:95`. The native
+Tower x64 listing contains packed 64-bit additions. The two 768-row checksum
+files matched the original qualification files byte for byte. Sorting each
+set of 11 wall samples and converting the median from its 10 MHz counter
+reproduced the four large-case medians in the comparison index. This review
+used the existing recordings and changed documentation only.
