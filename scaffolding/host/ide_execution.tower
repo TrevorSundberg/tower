@@ -4,6 +4,7 @@ import ide_opcode_trace;
 import ide_format_cases;
 import .compiler.execution_session;
 import .compiler.execution_graph_temporal;
+import graph_opcode_view;
 import .compiler.temporal_opcode_types;
 import .compiler.temporal_opcode_repair;
 import .compiler.temporal_opcodes;
@@ -698,24 +699,6 @@ fn ide_opcode_candidate(handle: u32, revision: u32, input: u32, count: u32, limi
     return graph;
 }
 
-fn ide_opcode_selection(r: TemporalOpcodeRepair*, id: usize): usize {
-    var lo: usize = 0; var hi = r.selections.length;
-    while lo < hi {
-        var mid = lo+(hi-lo)/2;
-        if r.selections.data[mid].row < id { lo = mid+1; } else { hi = mid; }
-    }
-    return lo;
-}
-
-fn ide_opcode_resized_first(r: TemporalOpcodeRepair*, id: usize): usize {
-    var lo: usize = 0; var hi = r.edges.length;
-    while lo < hi {
-        var mid = lo+(hi-lo)/2;
-        if r.edges.data[mid].consumer < id { lo = mid+1; } else { hi = mid; }
-    }
-    return lo;
-}
-
 // An edited candidate borrows the displayed topology. Project the candidate
 // values, selected operands and read observations into a private row.
 fn ide_opcode_rows(h: TemporalOpcodeHistory*, candidate: GraphTemporalRun*, first: u32, count: u32): u8* {
@@ -724,37 +707,12 @@ fn ide_opcode_rows(h: TemporalOpcodeHistory*, candidate: GraphTemporalRun*, firs
     var size = h.rows.length-start;
     if size > convert(usize, count) { size = convert(usize, count); }
     if size > convert(usize, IdeOpcodeRowPage) { size = convert(usize, IdeOpcodeRowPage); }
-    var r: TemporalOpcodeRepair* = candidate == null ? null : &candidate.repair;
-    var which: usize = r == null ? 0 : ide_opcode_selection(r, start+1);
-    var edge: usize = r != null && r.resized ? ide_opcode_resized_first(r, start+1) : 0;
+    var cursor = opcode_view_cursor(candidate, start+1);
     var out = &ide_state().execution;
     ide_assign(out, "[");
     for (var i: usize = 0; i < size; i++) {
         var id = start+i+1;
-        var row = h.rows.data[id-1];
-        if r != null && r.values.length != 0 {
-            row.value = r.values.data[id-1];
-            if row.called != null { row.detail = opcode_call_detail(r, id, row.detail); }
-            row.dormant = opcode_dormant(&row, r, id);
-            if r.previous_effects.length != 0 { row.previous_effect = r.previous_effects.data[id-1]; }
-            if which < r.selections.length && r.selections.data[which].row == id {
-                opcode_select_location(&row, &r.selections.data[which]); which++;
-            }
-            if row.kind == TemporalOpcode.StdinObservation {
-                var lane = h.rows.data[id];
-                graph_opcode_input_lane(candidate, h, &lane);
-                row.detail = lane.detail;
-            }
-            if row.kind == TemporalOpcode.InputByte || row.kind == TemporalOpcode.RetainedByte {
-                graph_opcode_input_lane(candidate, h, &row);
-            }
-            if r.resized {
-                var end = ide_opcode_resized_first(r, id+1);
-                row.count = end-edge;
-                row.first = row.count == 0 ? 0 : edge;
-                edge = end;
-            }
-        }
+        var row = opcode_view_row(h, candidate, id, &cursor);
         ide_comma(out, i); ide_text(out, "{\"id\":"); ide_number(out, id);
         if id <= h.instructions.length && h.instructions.data[id-1] != 0 {
             ide_field(out, "pc", h.instructions.data[id-1]-1);
@@ -782,20 +740,15 @@ fn ide_opcode_edges(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, first: 
     if size > convert(usize, count) { size = convert(usize, count); }
     if size > convert(usize, IdeOpcodeEdgePage) { size = convert(usize, IdeOpcodeEdgePage); }
     var rebind = r != null && !r.resized && r.selections.length != 0;
-    var which: usize = rebind ? ide_opcode_selection(r, edges.data[start].consumer) : 0;
+    var which: usize = rebind ? opcode_view_selection(r, edges.data[start].consumer) : 0;
     var out = &ide_state().execution;
     ide_assign(out, "[");
     for (var i: usize = 0; i < size; i++) {
         var edge = &edges.data[start+i];
-        var operand = edge.operand;
         if rebind {
             while which < r.selections.length && r.selections.data[which].row < edge.consumer { which++; }
-            if which < r.selections.length && r.selections.data[which].row == edge.consumer {
-                var row = &h.rows.data[edge.consumer-1];
-                var begin = row.first+opcode_selection_prefix(row);
-                if start+i >= begin { operand = r.sources.data[r.selections.data[which].first+(start+i-begin)]; }
-            }
         }
+        var operand = opcode_view_operand(h, r, edge, start+i, which);
         ide_comma(out, i); ide_text(out, "{\"producer\":"); ide_number(out, operand.producer);
         ide_field(out, "consumer", edge.consumer);
         ide_field(out, "lane", convert(usize, operand.lane)); ide_text(out, "}");

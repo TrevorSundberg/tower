@@ -1,0 +1,12 @@
+import tower;
+import library.platform;
+
+var bytes: u8[4];
+if platform_read(0, &bytes[0], sizeof(decltype(bytes))) != 4 { trap("Expected four source bytes", 0); }
+var offset = convert(usize, bytes[0] & 1);
+var value = convert(usize, bytes[1 + offset]);
+if bytes[3] == 33 { value += 1; }
+var output = bits(u8*, &value);
+var prefix = convert(usize, bytes[3] & 1);
+platform_write(1, output, prefix);
+platform_write(1, output + prefix, sizeof(decltype(value)) - prefix);

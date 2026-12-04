@@ -1,6 +1,7 @@
 import tower;
 import ..host.driver_request;
 import ..host.driver_support;
+import ..host.graph_opcode_view;
 import ..compiler.frontend_revision_types;
 import ..compiler.execution_session;
 import ..compiler.interpreter_types;
@@ -92,6 +93,81 @@ export fn source_opcode_close(opaque: void*): void {
     free(owner);
 }
 
+// A refused guard can belong to a first-visit arm. Its single scalar operand
+// is in the running index even when repair stopped before preparing the pages.
+struct SourceGuardObservation {
+    id: usize; producer: usize; parent: usize; proposed: u64;
+    surviving: bool; before: u64;
+}
+
+fn source_opcode_refused_guard(graph: ExecutionGraphTemporal*): SourceGuardObservation {
+    var candidate = graph.candidate;
+    var repair = &candidate.repair;
+    var history = graph_opcode_history(graph, candidate);
+    var id = repair.cursor;
+    if graph.accepted == null || repair.values.length != history.rows.length
+        || id == 0 || id > history.rows.length { return default; }
+    var row = &history.rows.data[id-1];
+    if row.kind != TemporalOpcode.Guard || row.count != 1 { return default; }
+    var producer = history.edges.data[row.first].operand.producer;
+    assert(producer > 0 && opcode_position(history, producer) < opcode_position(history, id));
+    var observation: SourceGuardObservation = { id: id, producer: producer, parent: row.control,
+        proposed: opcode_read_operand(history, repair, row.first), ..default };
+    var prior = &graph.accepted.history;
+    if id <= prior.rows.length && !prior.rows.data[id-1].dormant {
+        observation.surviving = true;
+        observation.before = prior.rows.data[id-1].value;
+    }
+    return observation;
+}
+
+struct SourceDispatchCounts { new_rows: usize; reactivated: usize; converged: usize; equal_scalars: usize; }
+
+fn source_opcode_dispatch_evidence(graph: ExecutionGraphTemporal*, detail: bool): SourceDispatchCounts {
+    var counts: SourceDispatchCounts = default;
+    var candidate = graph.candidate;
+    var r = &candidate.repair;
+    var index = graph_opcode_history(graph, candidate);
+    var prior = &graph.accepted.history;
+    foreach (var id in &r.dispatched) {
+        assert(id > 0 && id <= index.rows.length && id <= r.values.length);
+        var fresh = id > prior.rows.length;
+        var surviving = !fresh && !prior.rows.data[id-1].dormant;
+        var after = r.values.data[id-1];
+        var kind = index.rows.data[id-1].kind;
+        if !surviving {
+            if fresh { counts.new_rows++; } else { counts.reactivated++; }
+        }
+        if surviving && prior.rows.data[id-1].value == after {
+            counts.equal_scalars++;
+            if kind == TemporalOpcode.Binary || kind == TemporalOpcode.Convert { counts.converged++; }
+        }
+        if !detail { continue; }
+        var cursor = opcode_view_cursor(candidate, id);
+        var selection = cursor.selection;
+        var row = opcode_view_row(index, candidate, id, &cursor);
+        if surviving {
+            printf("dispatch id=%zu kind=%zu invocation=%zu before=%zu after=%zu\n",
+                id, convert(usize, kind), row.invocation, convert(usize, prior.rows.data[id-1].value), convert(usize, after), 0);
+        } else {
+            printf("activated id=%zu kind=%zu control=%zu after=%zu new_slot=%zu invocation=%zu\n",
+                id, convert(usize, kind), row.control, convert(usize, after), convert(usize, fresh), row.invocation);
+        }
+        printf("context id=%zu control=%zu previous_effect=%zu allocation=%zu address=%zu order=%zu\n",
+            id, row.control, row.previous_effect, row.allocation,
+            kind == TemporalOpcode.Load || kind == TemporalOpcode.Store ? row.detail : row.address, opcode_position(index, id));
+        var edges = r.resized ? &r.edges : &index.edges;
+        for (var i: usize = 0; i < row.count; i++) {
+            var at = row.first+i;
+            var edge = &edges.data[at];
+            assert(edge.consumer == id);
+            var operand = opcode_view_operand(index, r, edge, at, selection);
+            printf("operand id=%zu producer=%zu lane=%zu\n", id, operand.producer, convert(usize, operand.lane), 0, 0, 0);
+        }
+    }
+    return counts;
+}
+
 fn source_opcode_execute(opaque: void*, data: u8*, length: usize, words: usize*, word_count: usize,
     receipt: u8*): void {
     var owner = bits(SourceOpcodeOwner*, opaque);
@@ -101,61 +177,30 @@ fn source_opcode_execute(opaque: void*, data: u8*, length: usize, words: usize*,
     while !s.machine.done && !s.machine.failed { execution_session_graph_step(s, 1024); }
     if s.machine.failed {
         var graph = s.graph_temporal;
-        var repair = &graph.candidate.repair;
-        var history = graph_opcode_history(graph, graph.candidate);
-        if s.error.data != null && driver_same(s.error.data, "Temporal repair requires a new control path")
-            && graph.accepted != null && repair.values.length == history.rows.length
-            && repair.cursor > 0 && repair.cursor <= repair.values.length {
-            var row = &history.rows.data[repair.cursor-1];
-            if row.kind == TemporalOpcode.Guard && row.count == 1 {
-                var message = repair.cursor > graph.accepted.history.rows.length
-                    ? "source_refusal request=%s new_guard=%zu producer=%zu parent=%zu proposed=%zu input_bytes=%zu\n"
-                    : "source_refusal request=%s guard=%zu producer=%zu before=%zu proposed=%zu input_bytes=%zu\n";
-                printf(message, bits(usize, owner.options.source), repair.cursor, history.edges.data[row.first].operand.producer,
-                    repair.cursor > graph.accepted.history.rows.length ? row.control : convert(usize, row.value),
-                    convert(usize, opcode_read_operand(history, repair, row.first)), length);
+        if s.error.data != null && driver_same(s.error.data, "Temporal repair requires a new control path") {
+            var guard = source_opcode_refused_guard(graph);
+            if guard.id != 0 {
+                var message = guard.surviving
+                    ? "source_refusal request=%s guard=%zu producer=%zu before=%zu proposed=%zu input_bytes=%zu\n"
+                    : (guard.id > graph.accepted.history.rows.length
+                        ? "source_refusal request=%s new_guard=%zu producer=%zu parent=%zu proposed=%zu input_bytes=%zu\n"
+                        : "source_refusal request=%s reactivated_guard=%zu producer=%zu parent=%zu proposed=%zu input_bytes=%zu\n");
+                printf(message, bits(usize, owner.options.source), guard.id, guard.producer,
+                    guard.surviving ? convert(usize, guard.before) : guard.parent, convert(usize, guard.proposed), length);
                 fflush(null);
             }
         }
         trap(s.error.data ?? "Source scan rejected", convert(u32, s.machine.error_offset));
     }
     var candidate = s.graph_temporal.candidate;
-    if owner.detail { printf("source_check_entry=%s\n", bits(usize, owner.options.source), 0, 0, 0, 0, 0); }
-    var prior = s.graph_temporal.accepted;
-    var converged: usize = 0;
-    var equal_scalars: usize = 0;
-    if prior != null && !owner.baseline {
-        var index = graph_opcode_history(s.graph_temporal, candidate);
-        foreach (var id in &candidate.repair.dispatched) {
-            if id > prior.history.rows.length || prior.history.rows.data[id-1].dormant {
-                if owner.detail {
-                    var added = &index.rows.data[id-1];
-                    printf("activated id=%zu kind=%zu control=%zu after=%zu\n", id, convert(usize, added.kind),
-                        added.control, convert(usize, candidate.repair.values.data[id-1]), 0, 0);
-                }
-                continue;
-            }
-            var row = &prior.history.rows.data[id - 1];
-            if row.value == candidate.repair.values.data[id - 1] {
-                equal_scalars++;
-                // A write can return the same length and change its payload.
-                // Count convergence only for the measured pure value operations.
-                if row.kind == TemporalOpcode.Binary || row.kind == TemporalOpcode.Convert { converged++; }
-            }
-            if !owner.detail { continue; }
-            printf("dispatch id=%zu kind=%zu invocation=%zu before=%zu after=%zu first_user_edge=%zu\n",
-                id, convert(usize, row.kind), row.invocation, convert(usize, row.value),
-                convert(usize, candidate.repair.values.data[id - 1]), row.users);
-            printf("context id=%zu control=%zu previous_effect=%zu allocation=%zu address=%zu\n",
-                id, row.control, row.previous_effect, row.allocation, row.address, 0);
-            for (var i: usize = 0; i < row.count; i++) {
-                var operand = &prior.history.edges.data[row.first + i].operand;
-                printf("operand id=%zu producer=%zu lane=%zu\n", id, operand.producer, convert(usize, operand.lane), 0, 0, 0);
-            }
-        }
-    }
     assert(candidate.input.cursor == length && graph_prepare_result(s.graph_temporal)
-        && candidate.output.length == word_count * sizeof(usize) && graph_accept(s.graph_temporal));
+        && candidate.output.length == word_count * sizeof(usize));
+    if owner.detail { printf("source_check_entry=%s\n", bits(usize, owner.options.source), 0, 0, 0, 0, 0); }
+    var counts: SourceDispatchCounts = default;
+    if s.graph_temporal.accepted != null && !owner.baseline {
+        counts = source_opcode_dispatch_evidence(s.graph_temporal, owner.detail);
+    }
+    assert(graph_accept(s.graph_temporal));
     var run = s.graph_temporal.accepted;
     if owner.baseline {
         printf("checkpoint revision=%zu executed=%zu reused=%zu checkpoints=%zu bytes=%zu\n",
@@ -168,9 +213,15 @@ fn source_opcode_execute(opaque: void*, data: u8*, length: usize, words: usize*,
             convert(usize, owner.input), run.history.rows.length, run.repair.dispatched.length, run.repair.changed_bytes,
             run.repair.inspected, words[0]);
         var h = &run.history;
+        // Reverse consumer chains become authoritative when the selected edges publish.
+        if owner.detail {
+            foreach (var id in &run.repair.dispatched) {
+                printf("users id=%zu first_user_edge=%zu\n", id, h.rows.data[id-1].users, 0, 0, 0, 0);
+            }
+        }
         var storage = opcode_index_bytes(h);
-        printf("graph_index_bytes=%zu converged=%zu consumer_edges_checked=%zu equal_scalar_rows=%zu\n",
-            storage, converged, run.repair.edges_checked, equal_scalars, 0, 0);
+        printf("graph_index_bytes=%zu converged=%zu consumer_edges_checked=%zu equal_scalar_rows=%zu newly_executed=%zu reactivated=%zu\n",
+            storage, counts.converged, run.repair.edges_checked, counts.equal_scalars, counts.new_rows, counts.reactivated);
         printf("guest_rows=%zu guest_reused=%zu interpreter_tasks=%zu recorder_dispatches=%zu memory_bytes_changed=%zu\n",
             h.guest_rows, run.reused, run.repair.tasks, run.repair.recorder_dispatches, run.repair.memory_bytes_changed, 0);
     }

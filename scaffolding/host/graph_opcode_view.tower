@@ -1,0 +1,75 @@
+import tower;
+import .compiler.execution_graph_temporal;
+import .compiler.temporal_opcode_repair;
+import .compiler.temporal_opcode_types;
+
+// Prepared edits have sorted selections and, on a resized write, new operand
+// slices. Callers can seek by stable ID or advance through a contiguous page.
+fn opcode_view_selection(r: TemporalOpcodeRepair*, id: usize): usize {
+    var lo: usize = 0; var hi = r.selections.length;
+    while lo < hi {
+        var mid = lo+(hi-lo)/2;
+        if r.selections.data[mid].row < id { lo = mid+1; } else { hi = mid; }
+    }
+    return lo;
+}
+
+fn opcode_view_edge_start(r: TemporalOpcodeRepair*, id: usize): usize {
+    var lo: usize = 0; var hi = r.edges.length;
+    while lo < hi {
+        var mid = lo+(hi-lo)/2;
+        if r.edges.data[mid].consumer < id { lo = mid+1; } else { hi = mid; }
+    }
+    return lo;
+}
+
+struct OpcodeViewCursor { selection: usize; edge: usize; }
+
+fn opcode_view_cursor(candidate: GraphTemporalRun*, id: usize): OpcodeViewCursor {
+    if candidate == null { return default; }
+    var r = &candidate.repair;
+    return { selection: opcode_view_selection(r, id), edge: r.resized ? opcode_view_edge_start(r, id) : 0 };
+}
+
+fn opcode_view_row(h: TemporalOpcodeHistory*, candidate: GraphTemporalRun*, id: usize,
+    cursor: OpcodeViewCursor*): TemporalOccurrence {
+    var r: TemporalOpcodeRepair* = candidate == null ? null : &candidate.repair;
+    var row = h.rows.data[id-1];
+    if r != null && r.values.length != 0 {
+        row.value = r.values.data[id-1];
+        if row.called != null { row.detail = opcode_call_detail(r, id, row.detail); }
+        row.dormant = opcode_dormant(&row, r, id);
+        if r.previous_effects.length != 0 { row.previous_effect = r.previous_effects.data[id-1]; }
+        if cursor.selection < r.selections.length && r.selections.data[cursor.selection].row == id {
+            opcode_select_location(&row, &r.selections.data[cursor.selection]); cursor.selection++;
+        }
+        if row.kind == TemporalOpcode.StdinObservation {
+            var lane = h.rows.data[id];
+            graph_opcode_input_lane(candidate, h, &lane);
+            row.detail = lane.detail;
+        }
+        if row.kind == TemporalOpcode.InputByte || row.kind == TemporalOpcode.RetainedByte {
+            graph_opcode_input_lane(candidate, h, &row);
+        }
+        if r.resized {
+            var end = opcode_view_edge_start(r, id+1);
+            row.count = end-cursor.edge;
+            row.first = row.count == 0 ? 0 : cursor.edge;
+            cursor.edge = end;
+        }
+    }
+    return row;
+}
+
+fn opcode_view_operand(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, edge: TemporalUse*,
+    at: usize, selection: usize): TemporalOperand {
+    if r != null && !r.resized && selection < r.selections.length {
+        var chosen = &r.selections.data[selection];
+        if chosen.row == edge.consumer {
+            var row = &h.rows.data[edge.consumer-1];
+            var begin = row.first+opcode_selection_prefix(row);
+            if at >= begin { return r.sources.data[chosen.first+at-begin]; }
+        }
+    }
+    return edge.operand;
+}

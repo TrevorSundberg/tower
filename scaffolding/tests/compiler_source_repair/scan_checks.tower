@@ -3,6 +3,7 @@ import source_opcodes;
 import .execution_support;
 import ..host.driver_request;
 import ..host.driver_support;
+import ..host.graph_opcode_view;
 import ..compiler.execution_session;
 import ..compiler.execution_graph_temporal;
 import ..compiler.temporal_opcode_repair;
@@ -84,28 +85,42 @@ fn check_scan(root: u8*, program: u8*, fixture: u8*, original: u8*, change: u8,
     if refused {
         assert(execution_text(&session.error, "Temporal repair requires a new control path"),
             "Unexpected reason for refusing the NUL edit");
-        var repair = &session.graph_temporal.candidate.repair;
-        var history = graph_opcode_history(session.graph_temporal, session.graph_temporal.candidate);
-        var id = repair.cursor;
-        assert(id > 0 && id <= history.rows.length);
-        var guard = &history.rows.data[id - 1];
-        assert(guard.kind == TemporalOpcode.Guard && guard.count == 1);
-        var producer = history.edges.data[guard.first].operand.producer;
-        var proposed = opcode_read_operand(history, repair, guard.first);
-        assert(producer > 0 && opcode_position(history, producer) < opcode_position(history, id));
-        if id > accepted.history.rows.length {
-            assert(guard.dormant && guard.control > 0 && guard.control <= accepted.history.rows.length
-                && !opcode_dormant(guard, repair, id), "Refused first visit belongs to the selected parent");
-            printf("refused_new_guard=%zu producer=%zu active_parent=%zu proposed=%zu file_byte=%zu entry=%zu\n",
-                id, producer, guard.control, convert(usize, proposed),
-                bits(usize, match_at) - bits(usize, file.data) + operand_offset, convert(usize, entry));
+        var graph = session.graph_temporal;
+        var guard = source_opcode_refused_guard(graph);
+        var history = graph_opcode_history(graph, graph.candidate);
+        assert(guard.id != 0);
+        var offset = bits(usize, match_at) - bits(usize, file.data) + operand_offset;
+        if !guard.surviving {
+            assert(guard.parent != 0 && opcode_position(history, guard.parent) < opcode_position(history, guard.id)
+                && !opcode_dormant(&history.rows.data[guard.parent-1], &graph.candidate.repair, guard.parent),
+                "First visit belongs to the selected parent");
+            var message = guard.id > accepted.history.rows.length
+                ? "refused_new_guard=%zu producer=%zu active_parent=%zu proposed=%zu file_byte=%zu entry=%zu\n"
+                : "refused_reactivated_guard=%zu producer=%zu active_parent=%zu proposed=%zu file_byte=%zu entry=%zu\n";
+            printf(message, guard.id, guard.producer, guard.parent, convert(usize, guard.proposed), offset, convert(usize, entry));
         } else {
-            assert((guard.value != 0) != (proposed != 0));
+            assert((guard.before != 0) != (guard.proposed != 0));
             printf("refused_guard=%zu producer=%zu before=%zu proposed=%zu file_byte=%zu entry=%zu\n",
-                id, producer, convert(usize, guard.value), convert(usize, proposed),
-                bits(usize, match_at) - bits(usize, file.data) + operand_offset, convert(usize, entry));
+                guard.id, guard.producer, convert(usize, guard.before), convert(usize, guard.proposed), offset, convert(usize, entry));
         }
-        assert(execution_session_graph_cancel(session) && session.graph_temporal.accepted == accepted);
+        var previous_rows = accepted.history.rows.length;
+        var anchor = guard.id;
+        while anchor != 0 && (anchor > previous_rows || accepted.history.rows.data[anchor-1].dormant) {
+            anchor = history.rows.data[anchor-1].control;
+        }
+        assert(anchor != 0 && accepted.history.rows.data[anchor-1].kind == TemporalOpcode.Guard);
+        var saved_guard = accepted.history.rows.data[anchor-1];
+        var saved_input = accepted.history.edges.data[saved_guard.first].operand;
+        assert(!graph_accept(graph) && execution_session_graph_cancel(session) && graph.accepted == accepted);
+        var saved: usize;
+        copy(&saved, accepted.output.data, sizeof(usize));
+        var retained = &accepted.history.rows.data[anchor-1];
+        var input = &accepted.history.edges.data[retained.first].operand;
+        assert(saved == result && accepted.history.rows.length == previous_rows && graph.candidate == null
+            && retained.value == saved_guard.value && input.producer == saved_input.producer && input.lane == saved_input.lane,
+            "Refused scan preserves the displayed result, guard and input edge");
+        printf("retained_guard=%zu accepted_rows=%zu producer=%zu value=%zu\n",
+            anchor, previous_rows, input.producer, convert(usize, retained.value), 0, 0);
     } else {
         var changed = session.graph_temporal.candidate;
         var wanted = entry ? bits(usize, match_at) - bits(usize, file.data) + operand_offset : 0;
@@ -122,6 +137,102 @@ fn check_scan(root: u8*, program: u8*, fixture: u8*, original: u8*, change: u8,
     check_output_refusal(owner, init(SourceSnapshot){data: file.data, size: file.length});
     assert(source_opcode_run(handle, file.data, file.length) == result
         && session.graph_temporal.accepted.repair.dispatched.length == 0, "Output denial preserves reuse");
+}
+
+// Exercise the evidence reader while the displayed history still owns its
+// operands. The first edit grows an arm and resizes the two output writes;
+// the second changes only the surviving load's byte subscription.
+fn check_candidate_reads(root: u8*): void {
+    var path: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    assert(driver_request_path(&path, "", root, "tests/compiler_source_repair/candidate_read_scan.tower"));
+    var handle = source_opcode_open(root, path.data, false);
+    defer source_opcode_close(handle);
+    var owner = bits(SourceOpcodeOwner*, handle);
+    var s = &owner.session;
+    var graph = s.graph_temporal;
+    assert(source_opcode_run(handle, "0AB.", 4) == 65);
+    for (var pass: usize = 0; pass < 2; pass++) {
+        var input = pass == 0 ? "1AB!" : "0AB!";
+        var displayed = graph.accepted;
+        var extent = displayed.history.rows.length;
+        owner.input++;
+        assert(execution_session_graph_begin(s, 1, owner.input, init(SourceSnapshot){ data: input, size: 4 }));
+        while !s.machine.done && !s.machine.failed { execution_session_graph_step(s, 7); }
+        assert(graph_prepare_result(graph));
+        var candidate = graph.candidate;
+        var r = &candidate.repair;
+        assert(r.resized == (pass == 0));
+        var counts = source_opcode_dispatch_evidence(graph, owner.detail);
+        var h = graph_opcode_history(graph, candidate);
+        var edges = r.resized ? &r.edges : &h.edges;
+        var appended: usize = 0;
+        var new_id: usize = 0;
+        var new_producer: usize = 0;
+        var load_id: usize = 0;
+        var previous_source: usize = 0;
+        var candidate_source: usize = 0;
+        foreach (var id in &r.dispatched) {
+            var cursor = opcode_view_cursor(candidate, id);
+            var selection = cursor.selection;
+            var row = opcode_view_row(h, candidate, id, &cursor);
+            if id > extent {
+                appended++;
+                if row.count != 0 {
+                    new_id = id;
+                    var at = row.first;
+                    assert(edges.data[at].consumer == id);
+                    new_producer = opcode_view_operand(h, r, &edges.data[at], at, selection).producer;
+                    assert(new_producer != 0 && opcode_position(h, new_producer) < opcode_position(h, id));
+                }
+                continue;
+            }
+            var old = &displayed.history.rows.data[id-1];
+            if row.kind != TemporalOpcode.Load || row.count != 2 || old.value != (pass == 0 ? 65 : 66)
+                || row.value != (pass == 0 ? 66 : 65) { continue; }
+            var at = row.first+1;
+            var operand = opcode_view_operand(h, r, &edges.data[at], at, selection);
+            if h.rows.data[operand.producer-1].kind != TemporalOpcode.InputByte { continue; }
+            load_id = id;
+            previous_source = displayed.history.edges.data[old.first+1].operand.producer;
+            candidate_source = operand.producer;
+            assert(previous_source != candidate_source && opcode_position(h, candidate_source) < opcode_position(h, id));
+        }
+        assert(counts.new_rows == appended && (appended != 0) == (pass == 0) && load_id != 0);
+        printf("candidate_read rows_before=%zu new_id=%zu newly_executed=%zu load=%zu before_producer=%zu candidate_producer=%zu\n",
+            extent, new_id, appended, load_id, previous_source, candidate_source);
+        if appended != 0 {
+            assert(new_id > extent);
+            printf("candidate_first_visit id=%zu producer=%zu order=%zu accepted_rows=%zu\n",
+                new_id, new_producer, opcode_position(h, new_id), extent, 0, 0);
+        }
+        var wanted: usize;
+        assert(candidate.output.length == sizeof(usize));
+        copy(&wanted, candidate.output.data, sizeof(usize));
+        assert(wanted == (pass == 0 ? 67 : 66) && displayed.history.rows.length == extent);
+        if pass == 0 {
+            assert(execution_session_graph_cancel(s) && graph.accepted == displayed && graph.candidate == null);
+            var old = &displayed.history.rows.data[load_id-1];
+            assert(displayed.history.rows.length == extent && displayed.history.edges.data[old.first+1].operand.producer == previous_source);
+            var original: usize;
+            copy(&original, displayed.output.data, sizeof(usize));
+            assert(original == 65 && source_opcode_run(handle, "0AB.", 4) == original && graph.accepted.repair.dispatched.length == 0);
+            assert(source_opcode_run(handle, input, 4) == wanted);
+        } else { assert(graph_accept(graph)); }
+        var published = &graph.accepted.history;
+        var load = &published.rows.data[load_id-1];
+        assert(published.edges.data[load.first+1].operand.producer == candidate_source);
+    }
+    assert(source_opcode_run(handle, "0AB.", 4) == 65);
+    owner.input++;
+    assert(execution_session_graph_begin(s, 1, owner.input, init(SourceSnapshot){ data: "0AB!", size: 4 }));
+    while !s.machine.done && !s.machine.failed { execution_session_graph_step(s, 7); }
+    assert(graph_prepare_result(graph));
+    var restored = source_opcode_dispatch_evidence(graph, owner.detail);
+    assert(restored.new_rows == 0 && restored.reactivated != 0);
+    printf("candidate_revisit newly_executed=%zu reactivated=%zu\n", restored.new_rows, restored.reactivated, 0, 0, 0, 0);
+    assert(execution_session_graph_cancel(s) && source_opcode_run(handle, "0AB.", 4) == 65
+        && graph.accepted.repair.dispatched.length == 0);
 }
 
 fn check_coordinates(root: u8*): void {
@@ -218,6 +329,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         "+ 3;", *"8", 2, 4, true);
     check_scan(root, "tests/compiler_source_repair/import_scan.tower", "tests/compiler_source_repair/producer.tower",
         "2;", *"4", 0, 12, false);
+    check_candidate_reads(root);
     check_coordinates(root);
     check_literal_sites(root);
     check_target_open(root);

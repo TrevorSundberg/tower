@@ -208758,6 +208758,65 @@ access sequence to end. This is a separate, earlier limit for this valid
 save. A parser-owned repair must retire the decoder occurrence at 54 when
 the new cursor advances from 53 to 55.
 
+### Reading a compiler scan candidate before Graph acceptance
+
+Host 4, assignment `b9380abd-1ea7-4daa-b721-963c8d1852ef`. The comparison
+base was `c67b713f091442c2e1a7ddb42442b7d6cb1c49bc`. At that revision
+the detailed compiler-source reader could print the displayed byte producer
+for a surviving load and omit every operand of a newly dispatched store.
+It still returned the correct program result in both cases.
+
+The source client prepares the candidate and reads its dispatch list. The
+IDE and native reader now share the read-only projection for row values,
+addresses, resized operand slices and selected byte producers. Prior scalar
+values come from active displayed rows only. First visits increment
+`newly_executed`, and a visit to a previously retired ID increments
+`reactivated`. Published reverse consumer chains supply the separate
+`users` lines. A refusal may precede preparation of the pages. Both
+compiler-source readers inspect the guard and its scalar operand in the
+in-progress graph, using execution order for the producer and control tests.
+
+`TRACE_READS=1 ctest -R '^tower-compiler-source-opcodes$' -V` exercises
+`tests/compiler_source_repair/candidate_read_scan.tower` under scaffolding.
+The four-byte inputs `0AB.`, `1AB!`, `0AB!` and `0AB.` return 65, 67,
+66 and 65. The first edit dispatched 81 guest occurrences, including
+21 new ones, and reused 119. Displayed history had 191 rows. Candidate
+store 212 appeared at order 121 under guard 100 and consumed 209 and 211.
+Load 75 changed byte producer from 24 to 26. Both store operands were
+absent and the load still reported 24 in the earlier detailed receipt.
+Cancellation retained 191 rows, producer 24 and output 65. Retrying the
+displayed input executed zero guest instructions. Accepting the edit
+published producer 26. Changing the selection back without resizing the
+writes published 24. Revisiting the retired arm reactivated 21 slots and
+created zero. In the imported UTF-8 scan, guard 6522 consumed 6521
+under active parent 6076 at file byte 45. After refusal and cancellation
+the displayed 6509 rows retained guard 6076 with producer 6075 and value 0.
+
+The four Node Graph host tests passed with a WASI reactor at both 4- and
+8-byte guest pointer widths. The full candidate and accepted row, edge,
+dispatch and write captures matched the baseline byte for byte in the
+ordered-copy fixture. These runs exercise Graph through the portable ABI.
+
+One process at a time ran the same 513 scan requests on logical CPU 8
+of an i7-11700KF. Each process compiled the fixture once and checked
+every result during 128 edit/undo/identical cycles. Five alternating
+samples per build followed one warmup. Normal median wall/CPU time in
+ms was 184.56/184.31 before and 183.01/182.72 after, with maximum RSS
+76292/76636 KiB respectively. With detailed output sent to the null
+device the medians were 192.94/192.59 and 194.15/193.90, maximum RSS
+76432/76368 KiB. Retained index capacity was 63872 bytes after the
+cold scan, 92112 after insertion and 80784 after undo and identical
+retry. The identical retry inspected four input bytes. The serial
+reader measurement includes program setup and trace formatting.
+
+The instrumented native scan passed AddressSanitizer with leak detection
+and ThreadSanitizer on the frozen change. Eight TSan starts were refused
+by the host personality syscall before launch nine completed. A temporary
+CMake target gate change made the ordinary scan executable available to
+both instrumenters. The packet includes that one-line test-build diff,
+link maps, instrumented IR excerpts, raw timings, failure controls,
+reactor and native receipts. This test uses the serial scan owner.
+
 ### Compiler diagnostic coordinates from checked source reads
 
 Host 12, assignment dc153592-c70c-4bb3-afbf-d1385846e87f. Base

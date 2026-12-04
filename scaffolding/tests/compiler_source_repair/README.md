@@ -51,9 +51,14 @@ up to 1024 bytes. The UTF-8 decoder frame and these two Graph histories have
 separate dispatch counters.
 
 The runner sets `SOURCE_SCAN`, `IMPORT_SCAN` and `SOURCE_RESOURCES` for the
-session. With `TRACE_READS=1`, each changed occurrence reports its ID, kind,
-invocation, old/new result and consumed producer/lane pairs. Read
-`first_user_edge` as an index into the consumer list. `graph_index_bytes`
+session. With `TRACE_READS=1`, each dispatched occurrence reports its ID,
+kind, invocation, execution order, and the producer/lane pairs it consumed
+in the candidate. Only surviving active IDs have a comparable `before`
+value. An `activated` line identifies a first visit with `new_slot=1` or
+a revisit with `new_slot=0`. The repair summary counts these dispatches
+as `newly_executed` and `reactivated`. Neither contributes to the equal-value
+counters. The separate `users` line supplies `first_user_edge` from the
+reverse consumer list after publication. `graph_index_bytes`
 reports retained vector capacity in bytes. The count includes spare slots in
 the occurrence, dependency, memory-version, allocation, input, call and
 execution-order indexes. Recorder validation and scans are additional work.
@@ -72,8 +77,12 @@ ctest --test-dir "$native" -R '^tower-compiler-source-opcodes$' --no-tests=error
 It asserts convergence on each file, then inserts a NUL in place of the edited
 byte. The resulting branch flip currently fails with a control-path diagnostic.
 With CTest's `-V` option, `refused_guard` identifies the attempted one-based
-occurrence. Its receipt gives the consumed producer, both guard values and
-the edited file offset. The probe reads the candidate before cancellation.
+occurrence. Its receipt gives the consumed producer, proposed guard value
+and edited file offset. A surviving guard also reports its previous value.
+A first-visit guard reports its controlling parent. The probe reads the
+candidate before cancellation. The same test exercises a first-visit
+dispatch beyond the displayed row range and a surviving load whose byte
+subscription changes, with both fixed and resized write operand slices.
 Cancelling must preserve the prior accepted history and permit a zero-dispatch
 retry. This test and the native client qualify a compiler experiment on Graph.
 The ordinary released editor, retained semantic and lowering workers, and
