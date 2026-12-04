@@ -5,6 +5,7 @@ import interpreter_types;
 import temporal_opcode_types;
 import temporal_opcode_memory;
 import graph_checked_arm;
+import fast_packed_arm;
 import temporal_opcodes;
 import temporal_opcode_repair;
 import interpreter_text;
@@ -507,25 +508,35 @@ fn graph_extend_arm(graph: ExecutionGraphTemporal*, id: usize): u8* {
     var run = graph.candidate;
     var h = graph_opcode_history(graph, run);
     var guard = h.rows.data[id-1];
-    if h.instructions.length != 0 || guard.node == null || sem_get(guard.node).kind != KIf { return null; }
+    if guard.node == null || sem_get(guard.node).kind != KIf { return null; }
     var taken = opcode_read_operand(h, &run.repair, guard.first) != 0;
     var bit: u8 = taken ? 2 : 1;
-    if (guard.known_arms & bit) != 0 { return null; }
-    var checked = sem_get(guard.node);
-    var block = taken ? checked.body : checked.otherwise;
-    if block == null || (sem_get(block).kind == KBlock && sem_get(block).items.length == 0) { return null; }
+    var block: void* = null;
+    var path: FMPackedArm = default;
+    if h.instructions.length != 0 {
+        var problem = fm_select_arm(&path, graph.machine.graph.backend, h.instructions.data[id-1]-1,
+            &guard, taken, &run.repair);
+        if problem != null || path.start == path.join { return problem; }
+    } else {
+        if (guard.known_arms & bit) != 0 { return null; }
+        var checked = sem_get(guard.node);
+        block = taken ? checked.body : checked.otherwise;
+        if block == null || (sem_get(block).kind == KBlock && sem_get(block).items.length == 0) { return null; }
+    }
     if h != &run.history {
         if !graph_copy_index(h, &run.history) { return "Cannot stage expanded temporal index"; }
         h = &run.history;
     }
     var builder = init(GraphArmBuilder){h: h, r: &run.repair, guard: id, taken: taken, base: guard.address,
         bound: guard.extent, parent: guard.invocation, original: h.rows.length, ..default};
-    var problem = graph_arm_compile(&builder, block);
+    var problem = path.engine == null ? graph_arm_compile(&builder, block) : fm_build_arm(&path, &builder);
     if problem != null { return problem; }
     if !graph_place_rows(h, builder.original, opcode_position(h, id), h.rows.length-builder.original) {
         return "Cannot stage expanded branch schedule";
     }
-    run.repair.new_guest_slots += h.rows.length-builder.original;
+    for (var i = builder.original; i < h.rows.length; i++) {
+        if !opcode_is_recorder(&h.rows.data[i]) { run.repair.new_guest_slots++; }
+    }
     h.rows.data[id-1].known_arms |= bit;
     run.effect_rows.length = 0;
     for (var i: usize = 1; i <= h.rows.length; i++) {

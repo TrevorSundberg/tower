@@ -257,7 +257,7 @@ fn opcode_call_detail(r: TemporalOpcodeRepair*, id: usize, previous: usize): usi
 fn opcode_change_arm(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, guard: usize, enabled: bool, taken: bool): u8* {
     var decision = &h.rows.data[guard-1];
     var n = decision.node == null ? null : sem_get(decision.node);
-    if h.instructions.length != 0 || n == null || n.kind != KIf { return "Temporal repair requires a new control path"; }
+    if n == null || n.kind != KIf { return "Temporal repair requires a new control path"; }
     for (var i = guard; i < h.rows.length; i++) {
         var row = &h.rows.data[i];
         r.inspected++;
@@ -270,6 +270,10 @@ fn opcode_change_arm(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, guard:
             || (kind == TemporalOpcode.Constant && row.node != null && sem_get(row.node).kind != KString)
             || (kind == TemporalOpcode.Forward && row.node != null && sem_get(row.node).kind != KReturn)
             || (kind == TemporalOpcode.Fixed && row.called != null && sem_get(row.called).external && row.count == 0);
+        if h.instructions.length != 0 {
+            supported = kind == TemporalOpcode.Constant || kind == TemporalOpcode.BackendScalar || kind == TemporalOpcode.Load
+                || kind == TemporalOpcode.Control || kind == TemporalOpcode.Store || kind == TemporalOpcode.Write || kind == TemporalOpcode.Print;
+        }
         if !supported { return "Temporal repair requires a new control path"; }
         if row.called != null && !opcode_changed_call(h, r, i+1) { return "Cannot retain changed temporal call site"; }
         var next = row.users;
@@ -288,7 +292,9 @@ fn opcode_change_arm(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, guard:
         }
         opcode_queue(r, i+1);
         r.dirty.data[i] |= OpcodeControlToggle;
-        if creating { r.created++; } else { r.retired++; }
+        if !opcode_is_recorder(row) {
+            if creating { r.created++; } else { r.retired++; }
+        }
     }
     return null;
 }

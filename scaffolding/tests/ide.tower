@@ -7,6 +7,9 @@ import .host.ide_parser;
 import .host.ide_tree;
 import .host.ide_completion;
 import .host.ide_execution;
+import .compiler.execution_graph_temporal;
+import .compiler.module_read_status;
+import .library.vector;
 import .host.ide_artifacts;
 import .host.ide_selftest;
 import .library.bytes_types;
@@ -18,6 +21,7 @@ import .compiler.frontend_revision_types;
 import .compiler.semantic_program_types;
 import .library.work_budget_types;
 
+extern fn frontend_module_read_disk(path: u8*, text: vector(u8)*): u32;
 extern fn sem_resource_record(program: SemanticProgram*, error: WorkBudgetError, offset: usize): void;
 extern fn sem_resource_message(error: WorkBudgetError): u8*;
 extern fn puts(text: u8*): i32;
@@ -569,7 +573,7 @@ fn ide_test_opcode_pages(out: ByteBuffer*, handle: u32, input: u32): bool {
 // recorder's original PC. Recorder-only rows have no instruction coordinate.
 fn ide_test_fast_page_pcs(handle: u32, input: u32): bool {
     var graph = ide_execution(handle).graph_temporal;
-    var h = graph.accepted == null ? &graph.candidate.history : &graph.accepted.history;
+    var h = graph_opcode_history(graph, graph.candidate);
     var prefix: ByteBuffer = default; defer bytes_dispose(&prefix);
     for (var i: usize = 0; i < h.rows.length; i++) {
         var page = tw_exec_graph_opcode_preview_rows(handle, 1, input, convert(u32, i), 1);
@@ -623,6 +627,43 @@ fn ide_test_opcode_candidate(width: u32, fast: bool): bool {
     return true;
 }
 
+// Enter an unseen packed arm through the public host ABI, discard it after
+// preview, then retry. Compare every paged row, edge and dispatch on accept.
+fn ide_test_fast_branch(width: u32): bool {
+    var source: vector(u8) = default;
+    defer vector_dispose(&source);
+    if frontend_module_read_disk(".tower/tests/whole_program_heap_move_fixture.tower", &source) != ModuleReady { return false; }
+    var handle = tw_exec_create_target(source.data, source.length, width);
+    if handle == 0 { return false; }
+    defer tw_exec_destroy(handle);
+    if !tw_exec_fast_opcode_enable(handle, 1) { return false; }
+    var displayed: ByteBuffer = default; defer bytes_dispose(&displayed);
+    if !ide_test_opcode_pages(&displayed, handle, 0) { return false; }
+    for (var ticket: u32 = 1; ticket <= 6; ticket++) {
+        var active = ticket == 2 || ticket == 3 || ticket == 6;
+        if !tw_exec_graph_temporal_begin(handle, 1, ticket, active ? "abcdefg!" : "abcdefgh", 8) { return false; }
+        var status: u32 = 1;
+        while status == 1 { status = tw_exec_graph_temporal_step(handle, 3); }
+        if status != 2 || tw_exec_graph_temporal_preview(handle) == null
+            || !ide_test_same(tw_exec_graph_temporal_preview_output(handle), active ? "babcdeefab!" : "babcdeef!")
+            || !ide_test_fast_page_pcs(handle, ticket) { return false; }
+        var pages: ByteBuffer = default; defer bytes_dispose(&pages);
+        var prior: ByteBuffer = default; defer bytes_dispose(&prior);
+        if !ide_test_opcode_pages(&pages, handle, ticket) || !ide_test_opcode_pages(&prior, handle, 0)
+            || !ide_test_same(ide_result(&prior), ide_result(&displayed)) { return false; }
+        if ticket == 5 && !ide_test_same(tw_exec_graph_opcode_preview_dispatches(handle, 1, ticket, 0, 1), "[]") { return false; }
+        if ticket == 2 {
+            if !tw_exec_graph_temporal_cancel(handle) { return false; }
+        } else {
+            if !tw_exec_graph_temporal_accept(handle) { return false; }
+            displayed.length = 0;
+            if !ide_test_opcode_pages(&displayed, handle, 0)
+                || !ide_test_same(ide_result(&displayed), ide_result(&pages)) { return false; }
+        }
+    }
+    return true;
+}
+
 export fn ide_tests(): u32 {
     ide_completion_checks();
     ide_hover_checks();
@@ -643,6 +684,7 @@ export fn ide_tests(): u32 {
     for(var i: usize = 0; i < sizeof(decltype(widths)) / sizeof(u32); i++) {
         if !ide_test_opcode_candidate(widths[i], false) { return 114; }
         if !ide_test_opcode_candidate(widths[i], true) { return 115; }
+        if !ide_test_fast_branch(widths[i]) { return 116; }
         if !ide_test_source_trace(widths[i]) { return 111; }
         if !ide_test_arm_guard(widths[i], "import tower; fn choose(flag: bool, n: u32): i32 { return flag ? convert(i32, n) - 1 : 7; } print(choose(true, 4294967295));",
             "{ return flag ? ", "convert(i32, n) - 1") { return 112; }

@@ -143,6 +143,16 @@ fn graph_arm_value(b: GraphArmBuilder*, node: void*, n: FoundationNode*, address
     return id;
 }
 
+fn graph_arm_store_versions(b: GraphArmBuilder*, id: usize, width: usize): u8* {
+    if !opcode_moved_open(b.h, &b.r.moved) { return "Cannot stage conditional store versions"; }
+    b.h.appended_versions.data[b.h.appended_versions.length-1] = b.r.moved.versions.length+1;
+    for (var i: usize = 0; i < width; i++) {
+        if !work_vector_push(&b.r.moved.versions, b.h.budget, init(TemporalVersionLink){
+            source: init(TemporalOperand){producer: id, lane: convert(u32, i)}, previous: 0}) { return "Cannot stage conditional store versions"; }
+    }
+    return null;
+}
+
 fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
     defer work_vector_dispose(&b.tasks); defer work_vector_dispose(&b.values);
     graph_arm_task(b, block, GraphArmPhase.ArmVisitStatement);
@@ -178,12 +188,8 @@ fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
             if id == 0 { continue; }
             var width = semantic_size(&sem_get(target).type);
             if width != 1 && width != 2 && width != 4 && width != 8 { return "Unsupported temporal scalar store width"; }
-            if !opcode_moved_open(b.h, &b.r.moved) { return "Cannot stage conditional store versions"; }
-            b.h.appended_versions.data[b.h.appended_versions.length-1] = b.r.moved.versions.length+1;
-            for (var i: usize = 0; i < width; i++) {
-                if !work_vector_push(&b.r.moved.versions, b.h.budget, init(TemporalVersionLink){
-                    source: init(TemporalOperand){producer: id, lane: convert(u32, i)}, previous: 0}) { return "Cannot stage conditional store versions"; }
-            }
+            var error = graph_arm_store_versions(b, id, width);
+            if error != null { return error; }
             continue;
         }
         var address = task.phase == GraphArmPhase.ArmVisitAddress || task.phase == GraphArmPhase.ArmFinishAddress;

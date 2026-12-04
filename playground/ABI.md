@@ -450,8 +450,13 @@ A Fast guest row also has a zero-based `pc` in its retained packed-word stream.
 Its occurrence ID identifies a particular execution of that PC. Operand and
 call IDs belong to that retained history.
 
-Fast validates guards during repair. A different successor currently rejects
-the candidate and leaves the last accepted result available for another edit.
+At a changed statement guard Fast selects its packed successor and rejoins at
+the immediate postdominator in the same invocation. The recorder can retire
+and activate straight-line scalar computations, loads, stores, prints and
+platform writes. On a first visit it builds their operand edges from packed
+instructions. A first visit requiring an incoming register producer, an
+assignment to a pinned register, nested control, allocation or an internal
+call within the changing arm currently yields a diagnostic.
 Indirect calls also require more instrumentation. A package's checked source
 spans refer to the reconstructed Foundation. Mapping an optimized, inlined
 instruction back to the original Tower expression requires provenance from the

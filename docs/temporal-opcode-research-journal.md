@@ -208509,6 +208509,109 @@ and 8 startup refusals. The native Fast retirement command and its ASan run
 both returned 1 on the guard diagnostic. The backend-specific IDs, timings
 and test exit statuses are in the assignment archive.
 
+#### Packed Fast branch retirement and first visit
+
+Assignment `48ec7d10-b236-4ba1-b464-8301a32983a6` on host 12 began at
+`99d80b2f1cb214ec0aef49dccd725b3ee652bdfa`, which includes the two-width
+heap oracle above. The unchanged strict command exited 1 at each guest
+width on the changed guard. A packed trace located a difference that matters
+when constructing the new path.
+
+| Guest pointer bytes | Guard occurrence / PC | Selected body starts | Join PC | Conditional stderr PC | Marker PC |
+| --- | --- | --- | --- | --- | --- |
+| 4 | 235 / 153 | 155 | 177 | 173 | 217 |
+| 8 | 235 / 153 | 155 | 189 | 185 | 281 |
+
+Both branches and joins are in the root invocation. Fallthrough enters the
+body, and the zero successor goes directly to the immediate postdominator.
+The body includes generated scalar temporary stores, byte subscriptions
+and a final packed jump. An early adapter that admitted only arithmetic,
+loads and writes still failed the strict test. The next revision took the
+store extent from the recording and checked its width against the packed
+word. The shared store-version operations remove and reinsert its byte
+producers. The manager received the admission and schedule dependencies in
+receipt `294fb6d8-1ddf-44bc-8f8d-53f8a500022f`.
+
+On a first visit the Fast adapter takes the branch's recorded frame base,
+memory bound and invocation. It follows packed words to the join, builds
+operand edges with a temporary table of register producer IDs, and attaches
+PCs and source sites to the new occurrences. The candidate owns these
+new slots until acceptance or cancellation. The existing common dispatcher
+evaluates them in execution order and stages effect predecessors. Previously
+visited arms retain dormant slots for undo. Retiring a recorder-only address
+producer changes membership without counting a guest dispatch. A first visit
+that needs an unbound register and a change involving pinned register writes,
+nested control, allocation or an internal call have explicit refusal paths.
+
+The normal checked Fast request ran both directions from independent cold
+starts. Every accepted revision matched fresh Fast output, result and all
+terminal guest memory. Withdrawal removed occurrence 257 at old stderr
+[0,2), combined [8,10). Marker 319 then followed stdout 221. Its byte
+producer remained store 306 in birth 272 at the reused address. Restoring
+the arm reattached the write and traversed its actual packed PCs in order.
+The oracle rejected a copy of the marker row with the retired predecessor
+and identical output. Single-step cancellation after membership staging kept
+the displayed history for retry. The native lane includes the strict selector.
+
+Host 12 used a Ryzen 5 5600X (6 cores, 12 threads), Debian x86-64, a
+relocated Debian LLVM 19.1.7 SDK and the checked-in Linux bootstrap.
+`tower-execution-tests scaffolding heap-fast-retirement` ran five revisions
+per starting arm at each guest width. Its post-join check includes guest
+instructions without a source mark. Seven native CTests passed, including
+the original parser and parity checks in `tower-temporal-opcodes` and the
+17-revision fixed-path suite. The WASI SDK 34 IDE reactor ran the unchanged
+heap source at both widths through `tw_exec_fast_opcode_enable`, stepping
+three instructions at a time, checking preview output and paged PCs, rows,
+edges and dispatches across cancellation and acceptance. The initial local
+WASI build passed its target SDK to the native linker by mistake. Building
+the configured reactor with the host sysroot restored passed. Node v24.22.3
+ran `playground/scripts/test-ide.mjs`.
+
+Four serial, alternating-order process trials per clock used CPU 4 and both
+host timing locks. CPUs 4 and 10 (its SMT sibling) were idle across the
+two-second preflight. There is one guest lane and zero guest worker overlap.
+The four-byte guest ran first. Median ordinary/recording wall times at that
+width were 2.118/2.584 ms in the candidate fixed-path run. The table gives
+eight-byte medians in microseconds, wall / process CPU, at the existing
+driver-clock boundaries. CPU trials redirected CLOCK_MONOTONIC to the Linux
+process CPU clock. Cold means the initial recording in that session. Guest
+compilation and fresh comparisons are outside the measured repair interval.
+
+| Operation | Baseline Fast | Candidate Fast | Graph checkpoint |
+| --- | --- | --- | --- |
+| Initial fixed-path recording | 2074 / 2048 | 2040 / 2033 | 2377 / 2340 |
+| Sparse byte | 8.23 / 8.80 | 8.13 / 8.83 | |
+| Identical fixed path | 3.33 / 4.03 | 3.31 / 3.94 | |
+| Broad fixed path | 9.02 / 9.48 | 8.78 / 9.38 | |
+| Retire | refused | 13.59 / 14.19 | 2157 / 2150 |
+| Undo retirement | | 24.29 / 24.66 | 2269 / 2330 |
+| First visit from cold untaken | | 40.09 / 41.56 | |
+| Identical after undo | | 3.30 / 3.92 | |
+
+Ordinary eight-byte Fast execution took 173.0 / 174.2 µs in the candidate
+fixed-path trials. The unchanged sparse oracle dispatched 8 and reused 210.
+Retire dispatched 11, reused 186 and reported one recorder dispatch. Undo
+dispatched 32, reused 186 and reported four recorder dispatches. Both
+changed nine terminal memory bytes. Identical after undo dispatched zero.
+Checkpoint retirement ran 90 steps including 13 in the independent tail.
+Cold Fast index capacities remained 98,624 and 131,392 bytes. At eight-byte
+width the initially taken index used 119,144 after retirement and 129,704
+after undo. First visit from the smaller cold index used 155,008 bytes
+including the stable order and position tables. Index capacity excludes
+candidate scratch, input, output and allocator overhead. The strict Fast
+wall trials peaked at 81,656–81,924 KiB RSS including the fresh oracles.
+The earlier host 10 numbers above remain a separate machine comparison.
+
+The Release, address and thread builds used the production Tower allocator
+and worker transport. The instrumented IR contains memory hooks in
+`fm_build_arm`, `fm_check_arm`, `fm_record_steps` and `opcode_change_arm`.
+ASan with leak detection passed strict, fixed-path and parser/parity suites.
+The same TSan suites completed after respectively 1, 0 and 18 failed starts
+at the kernel address-personality check. These tests exercise serial guest
+repair. The native instrumentation profile supports address and thread modes.
+The assignment archive retains build diagnostics, timings, the rejected
+baseline, per-launch test status and the ABI logs.
+
 #### Heap lifetimes, portable inspection and fixed-path measurements
 
 The first checked publisher receipt named

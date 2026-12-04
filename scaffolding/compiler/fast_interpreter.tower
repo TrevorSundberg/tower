@@ -1403,6 +1403,7 @@ fn fm_record_steps(m: IMState*, f: FMState*, budget: usize): void {
         }
         if op == FMStore {
             row = opcode_store(h, site, convert(usize, reg[i.a]), i.c, ids[i.a], ids[i.b]);
+            if !h.failed { h.rows.data[row-1].extent = m.memory.length; }
         }
         if op == FMPrint || op == FMBranch {
             kind = op == FMPrint ? TemporalOpcode.Print : TemporalOpcode.Guard;
@@ -1504,6 +1505,10 @@ fn fm_record_steps(m: IMState*, f: FMState*, budget: usize): void {
         while pcs.length < row { pcs.data[pcs.length] = 0; pcs.length++; }
         pcs.data[row-1] = pc+1;
         if op == FMBranch {
+            var decision = &h.rows.data[row-1];
+            decision.address = frame_base;
+            decision.extent = m.memory.length;
+            decision.known_arms = decision.value != 0 ? 2 : 1;
             if !work_vector_push(guards, h.budget, init(FMGuard){depth: depth, join: recording.joins.data[pc], previous: h.control}) {
                 im_fail(m, "Cannot retain Fast control decision", fm_offset(f, pc)); return;
             }

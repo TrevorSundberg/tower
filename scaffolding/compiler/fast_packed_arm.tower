@@ -1,0 +1,159 @@
+import tower;
+import fast_opcode_control;
+import fast_interpreter_types;
+import graph_checked_arm;
+import temporal_opcode_types;
+import temporal_opcode_repair;
+import temporal_opcodes;
+import interpreter_types;
+import foundation_tags;
+import .library.work_vector_types;
+import .library.work_vector;
+
+// Statement scratch registers are allocated afresh after an if. Pinned slots
+// survive the join. Reject writes to them until register merges can rebind
+// the later read, even if neither old arm producer has a recorded consumer.
+fn fm_arm_function(f: FMState*, pc: usize): FMFunction* {
+    var owner: FMFunction* = null;
+    foreach (var &entry in &f.functions) {
+        if entry.entry > pc { break; }
+        if !entry.external { owner = entry; }
+    }
+    return owner;
+}
+
+fn fm_arm_start(branch: FMInstruction, taken: bool): usize {
+    return taken ? branch.next : branch.b;
+}
+
+fn fm_check_arm(f: FMState*, pc: usize, join: usize, owner: FMFunction*, r: TemporalOpcodeRepair*): u8* {
+    while pc != join {
+        if pc >= join || join >= f.words.length { return "Temporal repair requires a new control path"; }
+        var i = fm_decode(f, pc);
+        r.arm_tasks++;
+        if i.op == FMJump {
+            if i.a != join { return "Temporal repair requires a new control path"; }
+            return null;
+        }
+        if i.op == FMStore {
+            var n = sem_get(f.recording.sites.data[pc]);
+            var target = n.kind == KAssign ? sem_get(n.target) : n;
+            if semantic_size(&target.type) != i.c { return "Temporal Fast store width differs from its checked target"; }
+            pc = i.next;
+            continue;
+        }
+        if i.op != FMPrint {
+            if i.a < owner.pinned { return "Temporal Fast arm writes a register live across the join"; }
+            if i.op == FMDirectCall {
+                if !graph_arm_writable(sem_get(f.functions.data[i.b].node)) { return "Temporal repair requires a new control path"; }
+            } else {
+                if i.op != FMConstant && i.op != FMLocalAddress && i.op != FMGlobalAddress && i.op != FMMove
+                    && i.op != FMConvert && i.op != FMSignExtend && i.op < FMIntegerBinaryBase
+                    && i.op != FMLoad && i.op != FMLocalLoad && i.op != FMGlobalLoad {
+                    return "Temporal repair requires a new control path";
+                }
+            }
+        }
+        pc = i.next;
+    }
+    return null;
+}
+
+struct FMPackedArm { engine: FMState*; owner: FMFunction*; start: usize; join: usize; }
+
+// A previously recorded arm already owns its PC and operand slots. For an
+// unseen arm return only the selected half-open path in the owning function.
+fn fm_select_arm(path: FMPackedArm*, backend: void*, pc: usize, guard: TemporalOccurrence*, taken: bool,
+    repair: TemporalOpcodeRepair*): u8* {
+    if taken == (guard.value != 0) { return null; }
+    var f = bits(FMState*, backend);
+    var branch = fm_decode(f, pc);
+    var owner = fm_arm_function(f, pc);
+    var join = f.recording.joins.data[pc];
+    if branch.op != FMBranch || owner == null || join <= pc || join >= f.words.length {
+        return "Temporal repair requires a new control path";
+    }
+    var problem = fm_check_arm(f, fm_arm_start(branch, !taken), join, owner, repair);
+    if problem != null { return problem; }
+    var start = fm_arm_start(branch, taken);
+    var bit: u8 = taken ? 2 : 1;
+    if start == join || (guard.known_arms & bit) != 0 { return null; }
+    *path = {engine: f, owner: owner, start: start, join: join};
+    return fm_check_arm(f, start, join, owner, repair);
+}
+
+// Build recipes from the selected packed words. Only producer IDs are kept in
+// this temporary register window. The common dispatcher evaluates the new
+// occurrences against the candidate operands and pre-occurrence byte versions.
+fn fm_build_arm(path: FMPackedArm*, b: GraphArmBuilder*): u8* {
+    var f = path.engine;
+    var pc = path.start;
+    var regs: work_vector(usize) = default;
+    defer work_vector_dispose(&regs);
+    if !work_vector_reserve(&regs, b.h.budget, path.owner.registers) { return "Cannot stage Fast register dependencies"; }
+    fill(regs.data, 0, path.owner.registers*sizeof(usize));
+    while pc != path.join {
+        var i = fm_decode(f, pc);
+        var node = f.recording.sites.data[pc];
+        var kind = TemporalOpcode.Constant;
+        var a: usize = 0; var c: usize = 0; var value: u64 = 0;
+        var op = i.op;
+        b.r.arm_tasks++;
+        if op == FMJump { kind = TemporalOpcode.Control; }
+        if op == FMConstant { value = f.constants.data[i.b]; }
+        if op == FMLocalAddress || op == FMGlobalAddress {
+            value = convert(u64, (op == FMLocalAddress ? b.base : InterpreterRootBase)+i.b);
+        }
+        if op == FMMove || op == FMConvert || op == FMSignExtend || op >= FMIntegerBinaryBase {
+            kind = TemporalOpcode.BackendScalar;
+            a = regs.data[op == FMSignExtend ? i.a : i.b];
+            if op >= FMIntegerBinaryBase { c = regs.data[i.c]; }
+            if a == 0 || (op >= FMIntegerBinaryBase && c == 0) { return "Temporal Fast arm requires a live-in register"; }
+        }
+        if op == FMLoad || op == FMLocalLoad || op == FMGlobalLoad {
+            kind = TemporalOpcode.Load;
+            if op == FMLoad { a = regs.data[i.b]; }
+            else {
+                var address = (op == FMLocalLoad ? b.base : InterpreterRootBase)+i.b;
+                a = graph_arm_row(b, null, TemporalOpcode.Constant, convert(u64, address), 0, 0);
+            }
+            if b.error != null { return b.error; }
+            if a == 0 { return "Temporal Fast arm requires a live-in address"; }
+        }
+        if op == FMStore {
+            kind = TemporalOpcode.Store;
+            a = regs.data[i.a]; c = regs.data[i.b];
+            if a == 0 || c == 0 { return "Temporal Fast arm requires live-in store operands"; }
+        }
+        if op == FMPrint {
+            kind = TemporalOpcode.Print; a = regs.data[i.a];
+            if a == 0 { return "Temporal Fast arm requires a live-in print value"; }
+        }
+        if op == FMDirectCall { kind = TemporalOpcode.Write; }
+        var id = graph_arm_row(b, node, kind, value, a, c);
+        if id == 0 { return b.error; }
+        if kind == TemporalOpcode.Store {
+            var error = graph_arm_store_versions(b, id, i.c);
+            if error != null { return error; }
+        }
+        if kind == TemporalOpcode.Load {
+            for (var lane: usize = 0; lane < i.c; lane++) { opcode_arg(b.h, id, 1); }
+        }
+        if kind == TemporalOpcode.Write {
+            for (var k: usize = 0; k < f.functions.data[i.b].parameter_count; k++) {
+                if regs.data[i.c+k] == 0 { return "Temporal Fast arm requires a live-in call argument"; }
+                opcode_arg(b.h, id, regs.data[i.c+k]);
+            }
+        }
+        if b.h.failed { return "Cannot retain packed branch operands"; }
+        if kind == TemporalOpcode.BackendScalar { b.h.rows.data[id-1].detail = pc; }
+        var pcs = &b.h.instructions;
+        if !work_vector_reserve(pcs, b.h.budget, id) { return "Cannot stage packed branch PCs"; }
+        while pcs.length < id { pcs.data[pcs.length] = 0; pcs.length++; }
+        pcs.data[id-1] = pc+1;
+        if op == FMJump { break; }
+        if op != FMPrint && op != FMStore { regs.data[i.a] = id; }
+        pc = i.next;
+    }
+    return null;
+}

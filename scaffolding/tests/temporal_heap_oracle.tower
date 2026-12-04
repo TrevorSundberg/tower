@@ -1,4 +1,6 @@
 import tower;
+import .compiler.fast_interpreter_types;
+import .compiler.fast_opcode_control;
 import execution_support;
 import execution_semantics;
 import execution_fixture_input;
@@ -112,8 +114,49 @@ fn heap_producers(run: GraphTemporalRun*): void {
     printf("marker_store=%zu marker_write=%zu\n", final_store, run.writes.data[run.writes.length-1].occurrence);
 }
 
+fn heap_marker_order(run: GraphTemporalRun*, marker: TemporalOccurrence*): bool {
+    return run.writes.length >= 2 && marker.previous_effect == run.writes.data[run.writes.length-2].occurrence;
+}
+
+fn heap_fast_activation(session: ExecutionSession*, run: GraphTemporalRun*, write: usize, marker: usize): void {
+    var controlled = &run.history.rows.data[write-1];
+    var guard = controlled.control;
+    var f = bits(FMState*, session.machine.graph.backend);
+    var branch_pc = run.history.instructions.data[guard-1]-1;
+    var pc = fm_decode(f, branch_pc).next;
+    var join = f.recording.joins.data[branch_pc];
+    foreach (var id in &run.repair.dispatched) {
+        var arm = &run.history.rows.data[id-1];
+        if arm.control != guard { continue; }
+        execution_check(run.history.instructions.data[id-1] == pc+1 && arm.invocation == controlled.invocation
+            && arm.node == f.recording.sites.data[pc], "activation dispatched the selected PC, source and invocation");
+        var ins = fm_decode(f, pc);
+        pc = ins.op == FMJump ? ins.a : ins.next;
+    }
+    execution_check(pc == join && run.changes.length == 1 && !run.changes.data[0].before && run.changes.data[0].after,
+        "all selected packed instructions dispatched up to the join and the write was added");
+    printf("branch_pc=%zu join_pc=%zu ", branch_pc, join);
+    printf("write_pc=%zu marker_pc=%zu\n", run.history.instructions.data[write-1]-1,
+        run.history.instructions.data[marker-1]-1);
+}
+
+fn heap_fast_tail_reused(session: ExecutionSession*, run: GraphTemporalRun*, write: usize): bool {
+    var h = &run.history;
+    var guard = h.rows.data[write-1].control;
+    var f = bits(FMState*, session.machine.graph.backend);
+    var join = f.recording.joins.data[h.instructions.data[guard-1]-1];
+    for (var pos = opcode_position(h, guard)+1; pos <= h.rows.length; pos++) {
+        var id = opcode_at(h, pos);
+        if id > h.instructions.length || h.instructions.data[id-1] != join+1
+            || h.rows.data[id-1].invocation != h.rows.data[guard-1].invocation { continue; }
+        foreach (var dispatch in &run.repair.dispatched) { if opcode_position(h, dispatch) >= pos { return false; } }
+        return true;
+    }
+    return false;
+}
+
 enum HeapEngine: u32 { Graph, Fast, Checkpoint }
-fn heap_revisions(req: DriverRequest*, source: u8*, width: u32, engine: HeapEngine, retirement: bool): bool {
+fn heap_revisions(req: DriverRequest*, source: u8*, width: u32, engine: HeapEngine, retirement: bool, unseen: bool): bool {
     var checkpoint = engine == HeapEngine.Checkpoint;
     var fast = engine == HeapEngine.Fast;
     var session: ExecutionSession = default;
@@ -126,15 +169,19 @@ fn heap_revisions(req: DriverRequest*, source: u8*, width: u32, engine: HeapEngi
     var tail = base + bits(usize, free_site) - bits(usize, source);
     var removed: GraphWrite = default;
     var marker: usize = 0;
+    var marker_birth: usize = 0;
+    var marker_store: usize = 0;
     var history_bytes: usize = 0;
     // Sparse edit, identical replacement, broad edit, undo. The last edit
     // changes only the guard. Run it in the explicit retirement qualification.
     var images: u8*[4] = {"abcdefg!", "axcdefg!", "axcdefg!", "1234567!"};
     var stdout: u8*[4] = {"babcdeef", "xaxcdeef", "xaxcdeef", "21234556"};
-    var count: usize = retirement ? 3 : 17;
+    var withdraw: bool[5] = {true, false, true, true, false};
+    var create: bool[5] = {false, true, true, false, true};
+    var count: usize = retirement ? (fast ? sizeof(decltype(withdraw))/sizeof(bool) : 3) : 17;
     for (var rev: usize = 0; rev < count; rev++) {
         var slot = retirement ? 0 : rev % (sizeof(decltype(images))/sizeof(u8*));
-        var taken = !retirement || rev != 1;
+        var taken = !retirement || (unseen ? create[rev] : withdraw[rev]);
         var text = taken ? images[slot] : "abcdefgh";
         var clean: ExecutionSession = default;
         defer execution_session_close(&clean);
@@ -164,7 +211,7 @@ fn heap_revisions(req: DriverRequest*, source: u8*, width: u32, engine: HeapEngi
         }
         var ticket = convert(u32, 2*rev+1);
         execution_check(graph_test_begin(&session, 1, ticket, text), "admit heap edit");
-        if retirement && !checkpoint && !taken {
+        if retirement && !checkpoint && !unseen && rev == 1 {
             var displayed = session.graph_temporal.accepted;
             for (var steps: usize = 0; steps < 10000 && !session.machine.done && !session.machine.failed; steps++) {
                 execution_session_graph_step(&session, 7);
@@ -210,7 +257,36 @@ fn heap_revisions(req: DriverRequest*, source: u8*, width: u32, engine: HeapEngi
             guest = rev == 0 ? run.history.guest_rows : run.repair.dispatched.length;
             reused = run.history.guest_rows-guest;
             bytes = opcode_index_bytes(&run.history);
-            if rev == 0 { history_bytes = bytes; removed = run.writes.data[1]; marker = run.writes.data[writes-1].occurrence; heap_producers(run); }
+            if rev == 0 {
+                history_bytes = bytes;
+                marker = run.writes.data[writes-1].occurrence;
+                heap_producers(run);
+            }
+            if taken {
+                if removed.occurrence != 0 { execution_check(removed.occurrence == run.writes.data[1].occurrence, "restored conditional write identity"); }
+                removed = run.writes.data[1];
+            }
+            var marker_row = run.history.rows.data[marker-1];
+            execution_check(heap_marker_order(run, &marker_row), "marker consumes the preceding write");
+            if retirement && fast {
+                if rev != 0 { execution_check(heap_fast_tail_reused(&session, run, removed.occurrence), "zero dispatches from the packed join onward"); }
+                var source_store = run.history.edges.data[marker_row.first+3].operand.producer;
+                if rev == 0 { marker_birth = marker_row.allocation; marker_store = source_store; }
+                execution_check(marker_row.allocation == marker_birth && source_store == marker_store,
+                    "marker retains the allocation birth and byte producer through the flip");
+                execution_check(run.history.guest_rows == convert(usize, clean.machine.steps), "one active guest occurrence per clean Fast dispatch");
+                if !taken && rev != 0 {
+                    marker_row.previous_effect = removed.occurrence;
+                    execution_check(!heap_marker_order(run, &marker_row), "unchanged bytes with retired predecessor are rejected");
+                }
+                if rev == (unseen ? 2 : 3) {
+                    execution_check(guest == 0 && run.changes.length == 0, "identical branch input leaves no dispatches or marks");
+                }
+                if rev == (unseen ? 1 : 2) {
+                    heap_fast_activation(&session, run, removed.occurrence, marker);
+                    heap_producers(run);
+                }
+            }
             if !retirement { execution_check(bytes == history_bytes, "fixed-topology index capacity does not grow across edits"); }
             if rev == 0 {
                 for (var i: usize = 0; i < run.history.rows.length; i++) {
@@ -247,7 +323,7 @@ fn heap_revisions(req: DriverRequest*, source: u8*, width: u32, engine: HeapEngi
                         && change.previous.occurrence == run.writes.data[i].occurrence, "sparse write retains its occurrence");
                 }
             }
-            if !taken {
+            if !taken && rev != 0 {
                 execution_check(run.history.rows.data[marker-1].previous_effect == run.writes.data[0].occurrence,
                     "surviving marker follows stdout after retirement");
                 execution_check(run.changes.length == 1, "only the retired write marked");
@@ -268,9 +344,18 @@ fn heap_revisions(req: DriverRequest*, source: u8*, width: u32, engine: HeapEngi
         printf("independent=%zu input_reads=%zu ", independent, run.input.reads.length);
         printf("ordinary_steps=%zu writes=%zu\n", convert(usize,clean.machine.steps), writes);
         if rev == 0 {
-            execution_check(graph_test_begin(&session, 1, ticket+1, "1234567!"), "speculative heap edit");
+            var speculative = retirement && fast ? (taken ? "abcdefgh" : "abcdefg!") : "1234567!";
+            execution_check(graph_test_begin(&session, 1, ticket+1, speculative), "speculative heap edit");
             execution_session_graph_step(&session, 1);
-            execution_check(execution_session_graph_cancel(&session) && !graph_test_begin(&session, 1, ticket+1, "1234567!")
+            if retirement && fast {
+                var repair = &session.graph_temporal.candidate.repair;
+                while !session.machine.done && !session.machine.failed && repair.retired+repair.created == 0 {
+                    execution_session_graph_step(&session, 1);
+                }
+                execution_check(!session.machine.done && !session.machine.failed && repair.retired+repair.created != 0,
+                    "cancel after branch membership staged and before publication");
+            }
+            execution_check(execution_session_graph_cancel(&session) && !graph_test_begin(&session, 1, ticket+1, speculative)
                 && session.graph_temporal.accepted == run && execution_equal(&clean.output, &run.output), "cancel and stale ticket retain displayed history");
         }
     }
@@ -290,7 +375,8 @@ fn temporal_heap_oracle(req: DriverRequest*, suite: u8*): i32 {
     var retirement = strstr(suite, "-retirement") != null;
     var ok = true;
     for (var width: u32 = 4; width <= 8; width += 4) {
-        if !heap_revisions(req, source.data, width, engine, retirement) { ok = false; }
+        if !heap_revisions(req, source.data, width, engine, retirement, false) { ok = false; }
+        if fast && retirement && !heap_revisions(req, source.data, width, engine, true, true) { ok = false; }
     }
     return ok ? 0 : 1;
 }

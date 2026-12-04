@@ -563,6 +563,7 @@ fn opcode_test_copy_source(req: DriverRequest*, width: u32, fast: bool): void {
 fn opcode_store_oracle(req: DriverRequest*, session: ExecutionSession*, source: u8*, width: u32, image: u8*): void {
     var clean: ExecutionSession = default; defer execution_session_close(&clean);
     execution_compile(&clean, source, width, req.modules);
+    if session.fast_opcodes { execution_check(execution_session_fast(&clean), "ordinary Fast memory oracle"); }
     var input = init(GraphCleanInput){image: init(SourceSnapshot){data: image, size: strlen(image)}, cursor: 0};
     clean.foreign_call = graph_clean_platform; clean.output_context = bits(void*, &input);
     execution_run(&clean, 13, 70000);
@@ -948,52 +949,38 @@ fn opcode_test_branch_retirement(req: DriverRequest*, width: u32, fast: bool): v
     execution_check(execution_text(&prior.output, "AA") && prior.writes.length == 2
         && graph_test_begin(&session, 3, 2, "B"), "guard-controlled stdout followed by stderr");
     while !session.machine.failed && !session.machine.done { execution_session_graph_step(&session, 17); }
-    if !fast {
-        var first = prior.writes.data[0].occurrence;
-        var second = prior.writes.data[1].occurrence;
-        var guard = prior.history.rows.data[first-1].control;
-        var count: usize = 0;
-        foreach (var &row in &prior.history.rows) { if row.control == guard { count++; } }
-        execution_check(guard != 0 && count > 1 && graph_prepare_result(session.graph_temporal)
-            && session.graph_temporal.candidate.repair.retired == count && execution_session_graph_cancel(&session)
-            && session.graph_temporal.accepted == prior && !prior.history.rows.data[first-1].dormant, "cancel staged arm retirement");
-        var images: u8*[6] = {"B","C","C","A","B","A"};
-        for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
-            execution_check(graph_test_begin(&session, 3, convert(u32, 3+i), images[i]), "begin arm edit");
-            graph_test_finish(&session);
-            var run = session.graph_temporal.accepted;
-            opcode_store_oracle(req, &session, source, width, images[i]);
-            var active = images[i][0] == 65;
-            execution_check(run.writes.length == (active ? 2 : 1) && run.writes.data[active ? 1 : 0].occurrence == second
-                && run.writes.data[active ? 1 : 0].stream == 2 && run.history.rows.data[first-1].dormant != active
-                && run.history.rows.data[second-1].previous_effect == (active ? first : run.history.reads.data[0]),
-                "survivor retains its identity and selected predecessor");
-            var arm_dispatch: usize = 0;
-            foreach (var id in &run.repair.dispatched) { if run.history.rows.data[id-1].control == guard { arm_dispatch++; } }
-            execution_check(arm_dispatch == (active ? count : 0) && run.repair.created == arm_dispatch
-                && run.repair.retired == (i == 0 || i == 4 ? count : 0), "dispatch every activated instruction and no retired instruction");
-            if i == 0 || i == 4 {
-                var removal = &run.changes.data[0];
-                execution_check(removal.before && !removal.after && removal.previous.occurrence == first
-                    && removal.previous.stream == 1 && removal.previous.offset == 0 && removal.previous.length == 1, "old stdout coordinates");
-            }
-            if active { execution_check(!run.changes.data[0].before && run.changes.data[0].after
-                && run.writes.data[run.changes.data[0].ordinal].occurrence == first, "activated write addition"); }
-            if i == 2 { execution_check(run.repair.dispatched.length == 0 && run.changes.length == 0, "dormant no-op"); }
+    var first = prior.writes.data[0].occurrence;
+    var second = prior.writes.data[1].occurrence;
+    var guard = prior.history.rows.data[first-1].control;
+    var count: usize = 0;
+    foreach (var &row in &prior.history.rows) { if row.control == guard && !opcode_is_recorder(row) { count++; } }
+    execution_check(guard != 0 && count > 1 && graph_prepare_result(session.graph_temporal)
+        && session.graph_temporal.candidate.repair.retired == count && execution_session_graph_cancel(&session)
+        && session.graph_temporal.accepted == prior && !prior.history.rows.data[first-1].dormant, "cancel staged arm retirement");
+    var images: u8*[6] = {"B","C","C","A","B","A"};
+    for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
+        execution_check(graph_test_begin(&session, 3, convert(u32, 3+i), images[i]), "begin arm edit");
+        graph_test_finish(&session);
+        var run = session.graph_temporal.accepted;
+        opcode_store_oracle(req, &session, source, width, images[i]);
+        var active = images[i][0] == 65;
+        execution_check(run.writes.length == (active ? 2 : 1) && run.writes.data[active ? 1 : 0].occurrence == second
+            && run.writes.data[active ? 1 : 0].stream == 2 && run.history.rows.data[first-1].dormant != active
+            && run.history.rows.data[second-1].previous_effect == (active ? first : run.history.reads.data[0]),
+            "survivor retains its identity and selected predecessor");
+        var arm_dispatch: usize = 0;
+        foreach (var id in &run.repair.dispatched) { if run.history.rows.data[id-1].control == guard { arm_dispatch++; } }
+        execution_check(arm_dispatch == (active ? count : 0) && run.repair.created == arm_dispatch
+            && run.repair.retired == (i == 0 || i == 4 ? count : 0), "dispatch every activated instruction and no retired instruction");
+        if i == 0 || i == 4 {
+            var removal = &run.changes.data[0];
+            execution_check(removal.before && !removal.after && removal.previous.occurrence == first
+                && removal.previous.stream == 1 && removal.previous.offset == 0 && removal.previous.length == 1, "old stdout coordinates");
         }
-        return;
+        if active { execution_check(!run.changes.data[0].before && run.changes.data[0].after
+            && run.writes.data[run.changes.data[0].ordinal].occurrence == first, "activated write addition"); }
+        if i == 2 { execution_check(run.repair.dispatched.length == 0 && run.changes.length == 0, "dormant no-op"); }
     }
-    execution_check(session.machine.failed && session.error.data != null && strstr(session.error.data, "new control path") != null
-        && !graph_accept(session.graph_temporal) && execution_session_graph_cancel(&session)
-        && session.graph_temporal.accepted == prior && execution_text(&prior.output, "AA"), "guard topology explicitly rejects and preserves acceptance");
-    var clean: ExecutionSession = default;
-    defer execution_session_close(&clean);
-    execution_compile(&clean, source, width, req.modules);
-    var input = init(GraphCleanInput){image: init(SourceSnapshot){data: "B", size: 1}, cursor: 0};
-    clean.foreign_call = graph_clean_platform; clean.output_context = bits(void*, &input);
-    if fast { execution_check(execution_session_fast(&clean), "ordinary Fast branch oracle"); }
-    execution_run(&clean, 11, 70000);
-    execution_check(clean.machine.done && !clean.machine.failed && execution_text(&clean.output, "B"), "ordinary oracle executes only the surviving write");
 }
 
 fn opcode_test_unseen_arm(req: DriverRequest*, width: u32): void {
