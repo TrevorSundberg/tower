@@ -207238,25 +207238,30 @@ offset 8 with length 2, and surviving write 293. The candidate row, effect
 and dispatch pages were read before display acknowledgment. Retired slots
 remain addressable for inspection and reactivation until session close.
 
-**Withdrawn at `bb20b736`: heap checkpoint arm and derived comparisons.**
-The original harness passed an empty options object to `openGraphInput`.
-Its samples recorded the requested label and elapsed time but omitted the
-receipt version. The published host at this revision always selected
-opcodes. The archived heap samples cannot establish their backend, so the
-checkpoint retirement, unchanged-input and restoration times below, its RSS
-range and the comparisons with opcodes are withdrawn. The independent
-heap correctness checks and the opcode-to-opcode parser timings have their
-own evidence. Use the [direct-export comparison](#direct-graph-export-timing-controls)
-for heap latency and RSS.
+**Historical heap host pin.** The earlier withdrawal at `94f40d02`
+used the host in the published `bb20b736` checkout. The actual timing
+processes ran at 21:14 UTC on December 3 with checkout
+`62708527a9905fb0278a4fb053139825dc98b296`. Its `tower-host.mjs`
+was introduced at `90024102101a772e8d810c3b73403a8341d953d7`, blob
+`d1aea3e0e34409b5f59a265f8d00817c30f4d747`. It selected
+`tw_exec_graph_temporal_enable` for the heap harness's empty options
+object and `tw_exec_graph_opcode_enable` for `{opcodes:true}`.
+The clocked build log pins the reactor to `4994346d` before the run.
+Replaying the original harness with a raw receipt read outside its timer
+confirmed all 103 tickets per arm as v1 and v2, respectively. Every
+originally recorded field except time matched both old repetitions.
+This restores the comparison below for that host and reactor. The later
+direct-export measurements have their own acknowledgment boundaries.
+[Heap harness provenance and loop receipts](evidence/graph_loop_effect_sequences.tar.gz).
 
 Two serial processes per arm, pinned to logical CPU 8 on the i7-11700KF,
 ran 103 inputs apiece with the same serial WASI reactor and source. After
 four warm-ups per process each mode had 66 samples. Median host wall/CPU
 milliseconds for retirement, unchanged input and restoration were
 0.059/0.058, 0.032/0.031 and 0.088/0.086 for the opcode arm. The
-withdrawn checkpoint-labeled samples were 1.768/1.766, 0.030/0.029 and
+checkpoint samples were 1.768/1.766, 0.030/0.029 and
 1.763/1.760. Node process peak RSS ranged from 155768 to 165016 KiB for
-opcodes. The withdrawn arm reported 159964–167104 KiB. The 64-bit
+opcodes and 159964–167104 KiB for checkpoints. The 64-bit
 guest's preview index peaked at 69824 bytes across
 103 inputs. Logical slot and version counts stayed bounded. The same bulk
 parser's median sparse repair on the previous and changed reactor was
@@ -207553,6 +207558,12 @@ insertion (18 each). These are host-to-reactor measurements. The earlier
 direct-export table at `5079b94b` used the published reactor for each
 fixture and ended its timer immediately after acknowledgment.
 
+The heap label in the original `94f40d02` evidence README was subsequently
+resolved from the pre-rebase host pin and an export-level receipt replay.
+The earlier heap comparison is valid at `62708527a`. The later copy
+hosts had already removed the selector, so both copy withdrawals stand.
+[Historical heap host and reactor](#graph-retirement-and-reactivation-of-recorded-conditional-arms).
+
 The original parser fail control at `dc3fcdc3` called the v1 export
 directly. At both guest widths its version-1 receipt reported 451 steps
 on `(2+3)*(7-4)` and 434 on the left edit to `(2+8)*(7-4)`. Output
@@ -207637,6 +207648,28 @@ candidate preserves the prior two ordinals and repeating the displayed
 input dispatches zero. Retiring the first two leaves call 246 at ordinal 1.
 Restoring the three calls preserves their stable IDs. The public host
 checks the trace, candidate page and previously acknowledged rows.
+
+The public host regression isolates the ordinal change by keeping both
+later bytes fixed. At guest pointer widths 4 and 8 it reads each candidate
+and then the actual accepted receipt and pages after the next input
+acknowledges it. Ordinary fresh Graph execution independently supplies the
+stdout write boundaries, bytes and call-site ordinals.
+
+| Input | Output | Candidate and accepted write IDs in order | Call IDs in order | Site ordinals | Guest instructions |
+| --- | --- | --- | --- | --- | ---: |
+| `Bxy` | `xy` | 161, 247 | 160, 246 | 1, 2 | 288 recorded |
+| `axy` | `axy` | 316, 161, 247 | 315, 160, 246 | 1, 2, 3 | 26 dispatched |
+| `Bxy` (undo) | `xy` | 161, 247 | 160, 246 | 1, 2 | 7 dispatched |
+
+Each write emitted one byte. Write 161 moved from offset 0 to 1 and
+back, and 247 moved from offset 1 to 2 and back. Both later calls and
+their writes dispatched zero instructions on insertion and undo.
+On insertion, write 161 acquired predecessor 316. Undo restored
+predecessor 20. The repeat that acknowledged undo dispatched zero.
+The first-visit `5079b94b` reactor fails the fresh ordinal comparison
+at both widths. The original `Bxy` to `axz` receipt showing 1, 1, 2 is
+preserved alongside the isolated insertion failure and passing receipts.
+[Loop effect sequences and original negative control](evidence/graph_loop_effect_sequences.tar.gz).
 
 The serial i7-11700KF CPU 8 comparison verified receipt versions and
 fresh outputs on every input. Two processes per mode supplied 132 changed

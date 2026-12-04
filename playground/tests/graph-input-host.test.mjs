@@ -6,6 +6,18 @@ import {builtins, loadTowerBytes} from './compiler-fixtures.mjs';
 const wasm = await readFile(process.env.TOWER_TEST_WASM || new URL('../../build/browser-wasi/tower.wasm', import.meta.url));
 const source = await readFile(new URL('../../scaffolding/tests/whole_program_bulk_expression_fixture.tower', import.meta.url),'utf8');
 const copyWrite = await readFile(new URL('../../scaffolding/tests/whole_program_copy_write_order_fixture.tower', import.meta.url),'utf8');
+const callOrder = await readFile(new URL('../../scaffolding/tests/whole_program_call_order_fixture.tower', import.meta.url),'utf8');
+
+function opcodePages(session, sourceRevision, ticket, table, candidate) {
+  const count = table === 'rows' ? 128 : 512, items = [];
+  for (let first=0;;first+=count) {
+    const args = {sourceRevision,table,first,count};
+    const page = candidate ? session.inspectCandidate({...args,inputId:ticket})
+      : session.inspect({...args,displayedStreamId:ticket});
+    items.push(...page.items);
+    if (page.items.length < count) return items;
+  }
+}
 
 for (const pointerBytes of [4,8]) {
   test(`prepared Graph opcode pages retain display ownership at guest width ${pointerBytes}`, async () => {
@@ -58,16 +70,7 @@ for (const pointerBytes of [4,8]) {
         while (!reply) reply = session.step(id,31);
         return reply;
       };
-      function pages(table, ticket, candidate) {
-        const count = table === 'rows' ? 128 : 512, items = [];
-        for (let first=0;;first+=count) {
-          const args = {sourceRevision,table,first,count};
-          const page = candidate ? session.inspectCandidate({...args,inputId:ticket})
-            : session.inspect({...args,displayedStreamId:ticket});
-          items.push(...page.items);
-          if (page.items.length < count) return items;
-        }
-      }
+      const pages = (table,ticket,candidate) => opcodePages(session,sourceRevision,ticket,table,candidate);
       const cold = edit(1,'0abcdefgh');
       assert.equal(cold.result.output,'cdh');
       const original = pages('rows',1,true);
@@ -118,6 +121,96 @@ for (const pointerBytes of [4,8]) {
       assert.equal(host.exports.tw_exec_graph_opcode_preview_rows(handle,sourceRevision,4,0,1),0);
       assert.deepEqual(pages('rows',3,false),displayed);
       assert.deepEqual(pages('edges',3,false),displayedEdges);
+    } finally { host.destroyExecution(handle); host.close(); }
+  });
+
+  test(`Graph preserves later loop writes across insertion and undo at guest width ${pointerBytes}`, async t => {
+    const host = await loadTowerBytes(wasm,undefined,builtins.foundation);
+    const handle = host.compile(callOrder,{pointerBytes}), revision = 17;
+    try {
+      const session = host.openGraphInput(handle,revision,{opcodes:true});
+      function freshEffects(input) {
+        const fresh = host.compile(callOrder,{pointerBytes});
+        try {
+          host.setStdin(fresh,input);
+          host.enableSourceTrace(fresh,revision);
+          const effects = [];
+          let step;
+          do {
+            step = host.execute(fresh,37,(bytes,offset) => {
+              assert.ok(Number.isInteger(offset), 'expected an ordinary stdout write');
+              effects.push({stream:1,offset,length:bytes.length,bytes:Buffer.from(bytes).toString('hex')});
+            },true);
+          } while (step.status === 'executing');
+          assert.equal(step.status,'done');
+          const trace = host.sourceTrace(fresh);
+          assert.equal(trace.omitted,0);
+          const calls = trace.calls.filter(c => c.name === 'platform_write');
+          assert.equal(calls.length,effects.length);
+          return effects.map((effect,i) => {
+            assert.equal(calls[i].occurrence,i+1);
+            assert.equal(calls[i].outputStart,effect.offset);
+            return {...effect,ordinal:calls[i].occurrence};
+          });
+        } finally { host.destroyExecution(fresh); }
+      }
+      function sequence(receipt, output, candidate, oracle) {
+        const {input} = receipt;
+        assert.equal(receipt.version,2);
+        assert.equal(receipt.revision,revision);
+        assert.equal(receipt.backend,'graph');
+        assert.equal(receipt.outputBytes,output.length);
+        assert.equal(output.length,oracle.reduce((total,effect) => total+effect.length,0));
+        const rows = opcodePages(session,revision,input,'rows',candidate);
+        const ids = opcodePages(session,revision,input,'dispatches',candidate);
+        const effects = receipt.writes.map(({occurrence,stream,offset,length},i) => {
+          const write = rows[occurrence-1], call = rows[write.invocation-1];
+          assert.ok(write.active && call.active);
+          if (i) assert.equal(write.previousEffect,receipt.writes[i-1].occurrence);
+          const observed = {stream,offset,length,bytes:output.subarray(offset,offset+length).toString('hex'),ordinal:call.detail};
+          assert.deepEqual(observed,oracle[i]);
+          const dispatched = ids.filter(id => id === call.id || rows[id-1].invocation === call.id);
+          return {...observed,call:call.id,write:occurrence,predecessor:write.previousEffect,dispatched};
+        });
+        assert.equal(effects.length,oracle.length);
+        return effects;
+      }
+      let previous, initial;
+      for (const [i,input] of ['Bxy','axy','Bxy','Bxy'].entries()) {
+        const ticket = i+1;
+        session.begin(input,ticket,previous?.ticket);
+        let reply;
+        while (!reply) reply = session.step(ticket,37);
+        if (previous) {
+          // Beginning this ticket acknowledged the previous one. Read the accepted export
+          // while the new candidate is held, including the final undo on ticket three.
+          const e = host.exports, ptr = e.tw_exec_graph_temporal_receipt(handle);
+          assert.ok(ptr);
+          const memory = Buffer.from(e.memory.buffer);
+          const receipt = JSON.parse(memory.toString('utf8',ptr,memory.indexOf(0,ptr)));
+          assert.equal(receipt.input,previous.ticket);
+          const output = Buffer.from(new Uint8Array(e.memory.buffer,e.tw_exec_graph_temporal_output(handle),receipt.outputBytes));
+          const accepted = sequence(receipt,output,false,previous.oracle);
+          assert.deepEqual(accepted,previous.candidate);
+          t.diagnostic(JSON.stringify({...previous,accepted}));
+        }
+        if (i === 3) {
+          assert.equal(reply.opcodeReceipt.reexecuted,0);
+          break;
+        }
+        const oracle = freshEffects(input);
+        const candidate = sequence(reply.opcodeReceipt,Buffer.from(reply.result.output),true,oracle);
+        if (i === 0) initial = candidate;
+        else {
+          const later = candidate.slice(-initial.length);
+          assert.deepEqual(later.map(e => [e.call,e.write,e.dispatched]),initial.map(e => [e.call,e.write,[]]));
+          if (i === 1) {
+            assert.equal(candidate.length,initial.length+1);
+            assert.ok(initial.every(e => e.write !== candidate[0].write && e.call !== candidate[0].call));
+          } else assert.deepEqual(candidate,initial);
+        }
+        previous = {pointerBytes,ticket,input,guest:reply.opcodeReceipt.reexecuted,oracle,candidate};
+      }
     } finally { host.destroyExecution(handle); host.close(); }
   });
 }
