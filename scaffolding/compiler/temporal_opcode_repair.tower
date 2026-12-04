@@ -257,7 +257,7 @@ fn opcode_call_detail(r: TemporalOpcodeRepair*, id: usize, previous: usize): usi
 fn opcode_change_arm(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, guard: usize, enabled: bool, taken: bool): u8* {
     var decision = &h.rows.data[guard-1];
     var n = decision.node == null ? null : sem_get(decision.node);
-    if n == null || n.kind != KIf { return "Temporal repair requires a new control path"; }
+    if n == null || (n.kind != KIf && n.kind != KLoop) { return "Temporal repair requires a new control path"; }
     for (var i = guard; i < h.rows.length; i++) {
         var row = &h.rows.data[i];
         r.inspected++;
@@ -270,6 +270,14 @@ fn opcode_change_arm(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, guard:
             || (kind == TemporalOpcode.Constant && row.node != null && sem_get(row.node).kind != KString)
             || (kind == TemporalOpcode.Forward && row.node != null && sem_get(row.node).kind != KReturn)
             || (kind == TemporalOpcode.Fixed && row.called != null && sem_get(row.called).external && row.count == 0);
+        if kind == TemporalOpcode.ReadCount || (kind == TemporalOpcode.AccessShape && (row.operation != 0 || row.dormant)) || kind == TemporalOpcode.StdinObservation
+            || kind == TemporalOpcode.InputByte || kind == TemporalOpcode.RetainedByte {
+            supported = row.node != null && sem_get(row.node).kind == KCall && h.instructions.length == 0;
+        }
+        if kind == TemporalOpcode.Control && row.node != null && decision.operation != 0 && n.kind == KIf {
+            var jump = sem_get(row.node).kind;
+            supported = jump == KBreak || (jump == KLoop && h.rows.data[decision.operation-1].node == row.node);
+        }
         if h.instructions.length != 0 {
             supported = kind == TemporalOpcode.Constant || kind == TemporalOpcode.BackendScalar || kind == TemporalOpcode.Load
                 || kind == TemporalOpcode.Control || kind == TemporalOpcode.Store || kind == TemporalOpcode.Write || kind == TemporalOpcode.Print;
@@ -284,7 +292,7 @@ fn opcode_change_arm(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, guard:
             if consumer.control != guard {
                 var range = opcode_recorded_range(consumer, use.consumer);
                 var first = consumer.first+opcode_selection_prefix(consumer);
-                if kind != TemporalOpcode.Store || next-1 < first || next-1-first >= range.length {
+                if (kind != TemporalOpcode.Store && kind != TemporalOpcode.InputByte && kind != TemporalOpcode.RetainedByte) || next-1 < first || next-1-first >= range.length {
                     return "Temporal repair requires a new control path for an escaping value";
                 }
             }
@@ -334,6 +342,24 @@ fn opcode_toggle_store(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: 
         }
     }
     return null;
+}
+
+fn opcode_toggle_input(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, creating: bool): u8* {
+    var row = &h.rows.data[id-1];
+    if !opcode_moved_open(h, &r.moved) { return "Cannot stage stdin destination versions"; }
+    if !creating {
+        opcode_wake_byte_users(h, r, id, row.address, id);
+        if opcode_unlink_binding(h, &r.moved, row.address, id, convert(usize, TemporalWholeWord)) == 0 { return "Missing stdin destination version"; }
+        return null;
+    }
+    var displaced = opcode_selected_byte(h, &r.moved, row.address, id);
+    if displaced.producer == 1 && opcode_missing_birth(h, r, row.address, id) { return "Temporal repair requires a new allocation lifetime byte"; }
+    opcode_wake_byte_users(h, r, displaced.producer, row.address, id);
+    for (var i: usize = 0; i < r.moved.versions.length; i++) {
+        r.inspected++;
+        if r.moved.versions.data[i].source.producer == id && opcode_insert_binding(h, &r.moved, row.address, i+1) { return null; }
+    }
+    return "Missing restored stdin destination version";
 }
 
 fn opcode_retire_copy_lane(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize): u8* {
@@ -405,10 +431,19 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
     if creating && row.count == 0 { value = row.value; }
     var input_lane = row.kind == TemporalOpcode.InputByte || row.kind == TemporalOpcode.RetainedByte;
     if row.kind == TemporalOpcode.ReadCount { value = convert(u64, input.reads.data[row.detail].count); }
+    if creating && row.kind == TemporalOpcode.StdinObservation {
+        var read = &input.reads.data[h.rows.data[row.operation-1].detail];
+        var offset = h.rows.data[id].extent;
+        value = offset < read.count ? convert(u64, input.file.history.bytes[read.cursor+offset]) : 0;
+    }
     if input_lane {
+        if creating {
+            var problem = opcode_toggle_input(h, r, id, true);
+            if problem != null { return problem; }
+        }
         var read = &input.reads.data[h.rows.data[row.operation-1].detail];
         var delivered = row.extent < read.count;
-        if delivered != (row.kind == TemporalOpcode.InputByte)
+        if creating || delivered != (row.kind == TemporalOpcode.InputByte)
             || (!delivered && opcode_changed_binding(h, r, first, row.address, 1, id)) {
             var source = delivered ? opcode_word(id-1) : opcode_selected_byte(h, &r.moved, row.address, id);
             if !opcode_record_selection(h, r, id, 0, 0) || !work_vector_push(&r.sources, h.budget, source) {
@@ -441,7 +476,7 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
         }
         value = length;
     }
-    if (row.kind == TemporalOpcode.Fixed && !(creating && row.called != null && row.count == 0)) || row.kind == TemporalOpcode.AccessShape {
+    if (row.kind == TemporalOpcode.Fixed && !(creating && row.called != null && row.count == 0)) || (row.kind == TemporalOpcode.AccessShape && !creating) {
         if row.kind != TemporalOpcode.Fixed || n == null || n.kind != KCopy { return "Temporal repair requires a changed call or range"; }
         var error = opcode_copy_shape(h, r, id);
         if error != null { return error; }
@@ -520,6 +555,10 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
         }
         value = opcode_read_operand(h, r, first+1);
     }
+    if creating && row.kind == TemporalOpcode.Control && n != null && n.kind == KLoop && h.instructions.length == 0 {
+        var error = opcode_change_arm(h, r, id, true, false);
+        if error != null { return error; }
+    }
     if row.kind == TemporalOpcode.Guard && (creating || (row.value != 0) != (value != 0)) {
         var error = opcode_change_arm(h, r, id, true, value != 0);
         if error != null { return error; }
@@ -548,7 +587,7 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
     var dispatched = id;
     if opcode_is_recorder(row) {
         r.recorder_dispatches++;
-        dispatched = input_lane ? 0 : row.operation;
+        dispatched = input_lane || row.kind == TemporalOpcode.StdinObservation || row.kind == TemporalOpcode.AccessShape ? 0 : row.operation;
         if dispatched != 0 && r.dispatched.length != 0 && r.dispatched.data[r.dispatched.length-1] == dispatched {
             dispatched = 0;
         }

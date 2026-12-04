@@ -32,12 +32,18 @@ fn graph_arm_writable(function: FoundationNode*): bool {
         && graph_platform_signature(function, 3);
 }
 
+fn graph_arm_readable(function: FoundationNode*): bool {
+    return function.external && function.name.length == 13 && memcmp(function.name.data, "platform_read", 13) == 0
+        && graph_platform_signature(function, 3);
+}
+
 enum GraphArmPhase: u32 { ArmVisitStatement, ArmVisitValue, ArmVisitAddress, ArmFinishValue, ArmFinishAddress, ArmFinishStatement }
 struct GraphArmTask { node: void*; phase: GraphArmPhase; }
 struct GraphArmValue { node: void*; address: bool; id: usize; }
 struct GraphArmBuilder {
     h: TemporalOpcodeHistory*; r: TemporalOpcodeRepair*; guard: usize; taken: bool;
     base: usize; bound: usize; parent: usize; original: usize;
+    iteration: usize;
     tasks: work_vector(GraphArmTask); values: work_vector(GraphArmValue); error: u8*;
 }
 
@@ -79,7 +85,7 @@ fn graph_arm_operands(b: GraphArmBuilder*, node: void*, n: FoundationNode*, addr
         return;
     }
     if n.kind == KCall {
-        if n.value != null || n.binding == null || !graph_arm_writable(sem_get(n.binding)) || n.items.length != 3 {
+        if n.value != null || n.binding == null || (!graph_arm_writable(sem_get(n.binding)) && !graph_arm_readable(sem_get(n.binding))) || n.items.length != 3 {
             b.error = "Temporal repair requires a new control path"; return;
         }
         var i = n.items.length;
@@ -113,10 +119,19 @@ fn graph_arm_value(b: GraphArmBuilder*, node: void*, n: FoundationNode*, address
         var call = graph_arm_row(b, node, TemporalOpcode.Fixed, 0, 0, 0);
         if call == 0 { return 0; }
         b.h.rows.data[call-1].called = n.binding;
-        var id = graph_arm_row(b, node, TemporalOpcode.Write, 0, 0, 0);
+        var read = graph_arm_readable(sem_get(n.binding));
+        var id = graph_arm_row(b, node, read ? TemporalOpcode.AccessShape : TemporalOpcode.Write, 0, 0, 0);
         if id != 0 {
             b.h.rows.data[id-1].invocation = call;
             foreach (var arg in &n.items) { opcode_arg(b.h, id, graph_arm_lookup(b, arg, false)); }
+        }
+        if read && id != 0 {
+            var count = graph_arm_row(b, node, TemporalOpcode.ReadCount, 0, 0, 0);
+            if count != 0 {
+                b.h.rows.data[count-1].invocation = call;
+                b.h.rows.data[count-1].operation = id;
+            }
+            return count;
         }
         return id;
     }
@@ -155,7 +170,18 @@ fn graph_arm_store_versions(b: GraphArmBuilder*, id: usize, width: usize): u8* {
 
 fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
     defer work_vector_dispose(&b.tasks); defer work_vector_dispose(&b.values);
-    graph_arm_task(b, block, GraphArmPhase.ArmVisitStatement);
+    if b.iteration != 0 && !b.taken {
+        var loop_node = b.h.rows.data[b.iteration-1].node;
+        var statements = &sem_get(sem_get(loop_node).body).items;
+        var start: usize = 0;
+        if b.iteration != b.guard {
+            start = opcode_loop_exit_index(loop_node, b.h.rows.data[b.guard-1].node);
+            if start == 0 { return "Missing checked loop continuation"; }
+        }
+        graph_arm_task(b, loop_node, GraphArmPhase.ArmVisitStatement);
+        var i = statements.length;
+        while i > start { i--; graph_arm_task(b, statements.data[i], GraphArmPhase.ArmVisitStatement); }
+    } else { graph_arm_task(b, block, GraphArmPhase.ArmVisitStatement); }
     while b.error == null && !b.h.failed && b.tasks.length != 0 {
         b.r.arm_tasks++;
         var task = b.tasks.data[b.tasks.length-1]; b.tasks.length--;
@@ -166,6 +192,14 @@ fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
             if n.kind == KBlock {
                 var i = n.items.length;
                 while i != 0 { i--; graph_arm_task(b, n.items.data[i], GraphArmPhase.ArmVisitStatement); }
+                continue;
+            }
+            if b.iteration != 0 && (n.kind == KLoop || n.kind == KBreak) {
+                var loop_node = b.h.rows.data[b.iteration-1].node;
+                if (n.kind == KLoop && (b.taken || task.node != loop_node))
+                    || (n.kind == KBreak && !b.taken) { return "Temporal repair requires a new control path"; }
+                var id = graph_arm_row(b, task.node, TemporalOpcode.Control, 0, 0, 0);
+                if id != 0 { b.h.rows.data[id-1].address = b.base; }
                 continue;
             }
             if n.kind == KCall { graph_arm_task(b, task.node, GraphArmPhase.ArmVisitValue); continue; }
@@ -181,7 +215,15 @@ fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
             if n.kind == KPrint { graph_arm_row(b, task.node, TemporalOpcode.Print, 0, value, 0); continue; }
             if n.kind == KIf {
                 var guard = graph_arm_row(b, task.node, TemporalOpcode.Guard, 0, value, 0);
-                if guard != 0 { b.h.rows.data[guard-1].address = b.base; }
+                if guard != 0 {
+                    var row = &b.h.rows.data[guard-1];
+                    row.address = b.base;
+                    if b.iteration != 0 && opcode_loop_exit_index(b.h.rows.data[b.iteration-1].node, task.node) != 0 {
+                        row.operation = b.iteration;
+                        // The exit guard now owns the remaining lexical tasks.
+                        b.tasks.length = 0;
+                    }
+                }
                 continue;
             }
             var id = graph_arm_row(b, task.node, TemporalOpcode.Store, 0, graph_arm_lookup(b, target, true), value);

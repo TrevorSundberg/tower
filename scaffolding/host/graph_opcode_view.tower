@@ -43,12 +43,12 @@ fn opcode_view_row(h: TemporalOpcodeHistory*, candidate: GraphTemporalRun*, id: 
         if cursor.selection < r.selections.length && r.selections.data[cursor.selection].row == id {
             opcode_select_location(&row, &r.selections.data[cursor.selection]); cursor.selection++;
         }
-        if row.kind == TemporalOpcode.StdinObservation {
+        if !row.dormant && row.kind == TemporalOpcode.StdinObservation {
             var lane = h.rows.data[id];
             graph_opcode_input_lane(candidate, h, &lane);
             row.detail = lane.detail;
         }
-        if row.kind == TemporalOpcode.InputByte || row.kind == TemporalOpcode.RetainedByte {
+        if !row.dormant && (row.kind == TemporalOpcode.InputByte || row.kind == TemporalOpcode.RetainedByte) {
             graph_opcode_input_lane(candidate, h, &row);
         }
         if r.resized {

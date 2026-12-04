@@ -72,6 +72,32 @@ fn im_record_value(m: IMState*, node: void*, n: FoundationNode*, value: u64): vo
     im_publish_producer(m, node, false, id);
 }
 
+fn im_record_loop_exit(m: IMState*, guard: TemporalOccurrence*, id: usize): void {
+    var h = m.opcodes;
+    if guard.control == 0 { return; }
+    var parent = &h.rows.data[guard.control-1];
+    var owner = parent.kind == TemporalOpcode.Guard ? parent.operation : guard.control;
+    if owner == 0 { return; }
+    var header = &h.rows.data[owner-1];
+    if header.kind != TemporalOpcode.Control || sem_get(header.node).kind != KLoop
+        || opcode_loop_exit_index(header.node, guard.node) == 0 { return; }
+    var tasks = &im_frame(m).tasks;
+    var i = tasks.length;
+    while i != 0 {
+        i--;
+        var pending = &tasks.data[i];
+        if pending.control != guard.control { return; }
+        if pending.loop_resume != 0 {
+            if pending.node != header.node { return; }
+            guard.operation = owner;
+            if guard.value == 0 {
+                for (var j = i; j < tasks.length; j++) { tasks.data[j].control = id; }
+            }
+            return;
+        }
+    }
+}
+
 fn im_record_statement(m: IMState*, node: void*, n: FoundationNode*): void {
     var h = m.opcodes;
     if n.kind == KAssign || (n.kind == KDeclare && n.value != null) {
@@ -96,6 +122,7 @@ fn im_record_statement(m: IMState*, node: void*, n: FoundationNode*): void {
             guard.known_arms = bits_value == 0 ? 1 : 2;
             guard.address = im_base(m);
             guard.extent = m.memory.length;
+            im_record_loop_exit(m, guard, h.last_result);
         }
         opcode_arg(h, h.last_result, value);
     }
@@ -118,7 +145,13 @@ fn im_record_statement(m: IMState*, node: void*, n: FoundationNode*): void {
         opcode_move(h, node, to, from, size, n.kind == KFill ? src : 0, guard);
     }
     if n.kind == KLoop || n.kind == KBreak || n.kind == KContinue {
-        opcode_row(h, TemporalOpcode.Control, node, 0, 0);
+        var id = opcode_row(h, TemporalOpcode.Control, node, 0, 0);
+        if !h.failed && n.kind == KLoop {
+            var header = &h.rows.data[id-1];
+            header.known_arms = 1;
+            header.address = im_base(m);
+            header.extent = m.memory.length;
+        }
     }
     if n.kind == KFree {
         var id = opcode_row(h, TemporalOpcode.Fixed, node, 0, 0);

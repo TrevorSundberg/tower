@@ -267,8 +267,8 @@ fn opcode_test_filter(req: DriverRequest*, width: u32, path: u8*, renamed: bool,
         if at > 0 && at < 4 { execution_check(run.changes.length == 1, "beginning, middle and end change one write"); }
     }
     if !fast && !renamed {
-        var edits: u8*[6] = {"aZ!defghi", "AZ!defghi", "Aq!defghi", "!q?defghi", "aZ!defghi", "aZ!defghi"};
-        var rotated: u8*[6] = {"nM!qrstuv", "NM!qrstuv", "Nd!qrstuv", "!d?qrstuv", "nM!qrstuv", "nM!qrstuv"};
+        var edits: u8*[13] = {"aZ!defghi", "AZ!defghi", "Aq!defghi", "!q?defghi", "aZ!defghi", "aZ!defghi", "aZ!defghi!", "aZ", "", "cat", "car!", "ca", "car!"};
+        var rotated: u8*[13] = {"nM!qrstuv", "NM!qrstuv", "Nd!qrstuv", "!d?qrstuv", "nM!qrstuv", "nM!qrstuv", "nM!qrstuv!", "nM", "", "png", "pne!", "pn", "pne!"};
         for (var at: usize = 0; at < sizeof(decltype(edits))/sizeof(u8*); at++) {
             execution_check(graph_test_begin(&session, 9, convert(u32, at+7), edits[at]), "begin ROT13 character class edit");
             graph_test_finish(&session);
@@ -1072,6 +1072,39 @@ fn opcode_test_unseen_arm(req: DriverRequest*, width: u32): void {
     }
 }
 
+fn opcode_test_loop_exit(req: DriverRequest*, width: u32): void {
+    var path: ByteBuffer = default; var source: ByteBuffer = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&source);
+    execution_check(driver_request_path(&path, "", req.root, "tests/whole_program_loop_exit_fixture.tower")
+        && driver_read_file(path.data, &source), "read loop exit fixture");
+    execution_fixture_input(req, "loop_exit.tower");
+    var session: ExecutionSession = default; defer execution_session_close(&session);
+    execution_compile(&session, source.data, width, req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
+        && execution_session_opcode_enable(&session, request), "request checked loop");
+    var images: u8*[7] = {"a", "abc", "a", "", "abc", "axc", "axc"};
+    var marker: usize = 0; var prefix: usize = 0; var high_water: usize = 0;
+    for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
+        execution_check(graph_test_begin(&session, 1, convert(u32, i+1), images[i]), "begin loop edit");
+        graph_test_finish(&session);
+        opcode_store_oracle(req, &session, source.data, width, images[i]);
+        var run = session.graph_temporal.accepted;
+        var count = strlen(images[i]);
+        execution_check(run.writes.length == count+1, "loop write count");
+        if i == 0 { prefix = run.writes.data[0].occurrence; marker = run.writes.data[count].occurrence; }
+        execution_check(run.writes.data[count].occurrence == marker && run.writes.data[count].stream == 2
+            && (count == 0 || run.writes.data[0].occurrence == prefix), "loop join and prefix identities");
+        foreach (var id in &run.repair.dispatched) {
+            execution_check(id != marker && (i == 4 || id != prefix), "dispatch only reached loop work");
+        }
+        // Each newly selected break arm contributes its own checked instruction.
+        if i == 3 { high_water = run.history.rows.length; }
+        if i >= 4 { execution_check(run.history.rows.length == high_water, "regrowth reuses allocated occurrence slots"); }
+        if i == 6 { execution_check(run.repair.dispatched.length == 0 && run.changes.length == 0, "identical loop image"); }
+    }
+}
+
 fn opcode_test_nested_arm(req: DriverRequest*, width: u32): void {
     var source = "import tower; import library.platform; var buf: u8[2]; platform_read(0, &buf[0], 2); if buf[0] == 65 { if buf[1] == 120 { platform_write(1, &buf[0], 1); } else { platform_write(2, &buf[1], 1); } } else { platform_write(1, &buf[1], 1); } var tail: u8 = 35; platform_write(2, &tail, 1);";
     execution_fixture_input(req, "nested_arms.tower");
@@ -1145,6 +1178,7 @@ fn temporal_opcode_graph_tests(request: DriverRequest*): void {
     for (var width: u32 = 4; width <= 8; width += 4) {
         opcode_test_call_order(request, width);
         opcode_test_nested_arm(request, width);
+        opcode_test_loop_exit(request, width);
         opcode_test_unseen_arm(request, width);
         opcode_test_new_copy_lanes(request, width);
         opcode_test_copy_extent(request, width);

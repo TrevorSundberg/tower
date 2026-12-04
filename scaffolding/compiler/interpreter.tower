@@ -1511,7 +1511,11 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
         if m.state.task_count == 0 {
             if m.state.graph != null { m.state.graph.step(m.state, null); }
             if !ix_ok(m) { break; }
-            if m.state.opcodes != null { m.state.opcodes.last_result = 1; }
+            if m.state.opcodes != null {
+                var history = m.state.opcodes;
+                history.last_result = 1;
+                history.control = history.calls.length == 0 ? 0 : history.rows.data[history.calls.data[history.calls.length-1]-1].control;
+            }
             ix_returned(m, 0);
             continue;
         }

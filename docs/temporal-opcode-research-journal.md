@@ -211039,6 +211039,75 @@ rejected the support archive's `__wasm_first_page_end`. The browser
 in 1731350 bytes of Foundation. Compiling it with the #327 browser LLVM
 reactor exported the requested callbacks. Optimized linking requires the
 existing compiler-rt multi3 object; unoptimized linking also passed without it.
+
+### Graph loop exits from checked instruction occurrences
+
+Host 4 assignment `7cfdb252-cea2-473f-9b63-0c1ea3e9f2ac` started at
+`8105a5164fc8030dd326a24043f70dc114577dbb` after the fixed-path seal.
+On that main the native Graph, temporal opcode and heap retirement CTests
+passed. A clean WASI reactor (SHA-256
+`2f53133671336655b9f92e9e4397390329d9cb2c4cfd7bb113d401e6ef0010d7`)
+ran the guarded write with both guest widths. Changing A to B retired stdout
+occurrence 44, previous A at combined [0,1), source [101,128). Stderr 56
+at [132,159) retained identity and executed to change its byte to B.
+Restoring A dispatched both writes. Superseding a prepared B from the
+displayed A kept the displayed rows intact and dispatched zero on the A
+retry. The manager received the early handoff for the editor and service
+owners under receipt `5a02892d-51d1-4f7d-b056-0d5eb9379270`.
+
+The recorded loop backedge currently depends on the loop entry even when
+a conditional break bypasses it. In the ROT13 trace guard 51 decides
+whether control reaches loop occurrence 179, whose recorded parent was 6.
+The proposed repair gives the fallthrough and backedge their actual exit
+guard as parent. The checked loop body supplies the lexical continuation
+when a new iteration is needed. The coordinator owns all candidate rows,
+byte versions and effect changes until display acknowledgment.
+
+The implementation records which lexical loop owns a direct conditional
+break. Its fallthrough owns the remainder of that iteration and its backedge.
+A first visit lowers the requested checked statements into candidate slots.
+A withdrawn read detaches its byte versions. EOF leaves the previous byte
+producer visible. Returning implicitly joins the invocation before ending
+the frame. The first ROT13 growth experiment exposed that its root frame
+death still carried the final break's guard. Linking the implicit return to
+its invocation fixed both growth and withdrawal. The scalar loop regression
+compares every guest byte against fresh execution, keeps a post-loop stderr
+write reusable and verifies that regrowth stabilizes the slot count.
+
+The production serial WASI ABI at both guest widths repaired unmodified
+ROT13 from `car` to `car!`. It added write 604 after 168, 341 and 514,
+dispatched 120 guests, created 105, retired one and reused 542. Shrinking
+to `ca` retired writes 514 and 604 at old stdout [2,3) and [3,4) with
+source [484,511). That revision dispatched 16 guests and reused 372.
+Empty, restoration, letter-class changes, identical and ordinary Graph
+comparisons passed. The native suite also compared terminal guest memory.
+A renamed Base64 helper still refused the three-group to one-group change
+in its nested control flow. The displayed output and zero-dispatch retry
+remained available. Inserting a read before a later live read and removing
+a nonempty read before another currently require cursor rebinding.
+
+On the i7-11700KF, serial WASI on CPU 8 under both host timing locks,
+two interleaved processes per variant ran eight cycles with warm files.
+The table uses the fourteen post-warmup 64-bit samples of each edit.
+Times cover begin through acceptance, including the candidate index work.
+
+| ROT13 edit | Opcode wall / CPU µs | Checkpoint wall / CPU µs | Guest dispatch / reuse | Recorder rows inspected |
+| --- | ---: | ---: | ---: | ---: |
+| Identical cat | 6.2 / 6 | 7.4 / 8 | 0 / 558 | 3 |
+| cat to car | 18.5 / 19 | 2815.6 / 2816.5 | 33 / 525 | 650 |
+| car to car! | 114.9 / 115.5 | 2807.7 / 2809 | 120 / 542 | 8906 |
+| car! to ca | 121.1 / 121 | 1450.6 / 1451 | 16 / 372 | 4970 |
+| ca to car! | 221 / 222 | 4159.5 / 4160.5 | 290 / 372 | 17936 |
+
+The acknowledged index occupied 76,080 bytes throughout the seven measured
+cycles after warmup at width eight. Process peaks were 162,224–163,784 KiB
+for opcodes and 157,436–159,360 KiB for checkpoints. On the fixed-length
+sequence, before/after sparse edit medians were 17.1/18.0 µs wall and
+17/18 µs CPU, both dispatching 33. The nine execution and heap CTests
+passed, including parser, parity, short-read and no-op controls. The
+ASan and TSan native temporal suites completed on the first launch.
+The guest and recorder ran serially. Generated Tower UBSan was unavailable.
+
 ### Short-read destination producers and downstream dispatch
 
 Host 4, assignment b9380abd-1ea7-4daa-b721-963c8d1852ef. The read-extent
