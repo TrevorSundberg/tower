@@ -207464,7 +207464,10 @@ are `yy#`. The old stdout write 135 at [0,1) disappears and stderr write
 reactivates 34 slots with zero checked lowering tasks. The repeated
 `Ayz` input executes zero guest opcodes and produces zero marks.
 
-The initial portable build used the checked-in Linux x64 bootstrap
+The initial portable build came from the pre-rebase checked-arm commit
+`93cb869dad76ba817bde5eb7e335ebe2fc8b2600`, tree
+`0cf27b74b7ded32ab68aa1500d9c39d22b4ba557`, on public parent
+`87824731c5e9a70b19a33cb571ad4bf71d2748b4`. It used the checked-in Linux x64 bootstrap
 `fd5d62e608a20b2ac3dc9980312bbe87d21e8c597eabba2ab96b943b2fae298c`,
 WASI SDK 34 Preview 1, CMake Release with `TOWER_BROWSER=ON`, serial
 execution and LLVM disabled. Production reactor SHA-256 was
@@ -207479,6 +207482,20 @@ Tower UBSan pass here. Guest worker overlap was zero. The earliest
 bootstrap compile diagnosed a capture in an unrelated imported file.
 Isolating the new phase enum identified colliding unqualified member
 names. Distinct phase names resolved it.
+
+For the published main revision
+`5079b94ba30ff86f29055d4d06724a1655a8453b`, tree
+`f012303037c42fd3477bc362ea77c07e68842a55`, the publisher checked production reactor SHA-256
+`df38a06b086f9013c55f1f4eb86717b7695866098cc4b8c9e5eb68625350c110`.
+The final rebase from `5989a2375` changed two documentation files.
+The publisher reused that revision's full check, reran all four native
+Graph CTests and both host tests on the final revision, and logged the
+reactor digest before the successful push. The archive contains the
+original publisher log (SHA-256
+`e72d10a9e705e2b3c0c1aecbbea91256ccec197434c2bfde7dc35577950b9a47`),
+its main receipt, and the initial source patch. Applying the patch to
+`87824731` reproduces the initial Git tree above.
+[Checked-arm reactor provenance](evidence/graph_checked_arm_reactor_provenance.tar.gz).
 
 **Direct-export measurements published at `5079b94b`.** The
 checkpoint-labeled host invocations for both copy fixtures after
