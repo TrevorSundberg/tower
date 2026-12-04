@@ -13,7 +13,8 @@ half-size and color. The CPU projects those records into two bound vertex
 streams, signed 16-bit XY and a float light value, and a uint16 index buffer.
 Four vertices and six indices describe each quad. The vertex shader varies
 clip W with depth. The fragment shader shades the perspective-interpolated
-light into RGBA. These are expanded per-quad attributes. The current browser
+light into a linear `f32_4` at fragment output location zero. These are
+expanded per-quad attributes. The current browser
 vertex-stream ABI has no instance-rate field.
 
 `commands.tower` contains the single checked CPU/compute producer. A 128-byte

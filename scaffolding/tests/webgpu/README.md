@@ -52,7 +52,8 @@ Make compiles each of those same selectors as a separate accessor object.
 The application body consumes the two products through the ordinary Tower
 byte-accessor ABI. A vertex taking a full-width `u32` index writes
 clip XYZW and flat RGB. The fragment takes a pointer to a record with three
-`f32` fields named `r`, `g`, and `b` and writes a nominal `FragmentColor`.
+`f32` fields named `r`, `g`, and `b` and writes an `f32_4`. The fixture
+uses the existing `FragmentColor` name for that vector.
 Apply the same `[flat_location(n)]` to the two declarations. The linked stage package carries the checked location, stage and format into
 the application’s memory shader descriptor. Independent package builds supply
 the reference bytes and textual receipts for the device observer.

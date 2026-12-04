@@ -206191,6 +206191,37 @@ results above used the installed LLVM library path. Rendering assignment
 `7094081d-6de0-4387-8c72-498da256ce2b` owns canonical output support,
 the editable Pong source, and verification on both providers.
 
+Rendering changed the fragment output witness to the canonical `f32_4`
+from `library.float_vectors`. Existing shaders can refer to that same type
+as `FragmentColor`. Pong imports the vector explicitly and uses it in its
+editable fragment signature. An initial edit imported the vector selectively
+only inside the graphics library. Adding the explicit import to Pong fixed
+the resulting unknown-type diagnostic. The Linux bootstrap carries the same
+resource and its updated payload checksum.
+
+At parent `6e969e81`, the `0bdcc832` SDK emitted the original compute,
+vertex and fragment payloads for the canonical source on each target.
+All six payloads and the four graphics headers matched byte for byte.
+The 393-byte WGSL and 552-byte SPIR-V fragment payloads have SHA-256
+`d9327ce4c114cc95f18581aa6b2bcabc034b3f624d3878cf0313183f01e99e38`
+and `d2784439ab41b9934bbba1dad4275cad7d39ce5046b9202a9aa0a3e09e651925`.
+Setting green to zero changed only the fragment on both targets.
+Restoration reproduced all six payloads. A different four-float record
+was refused on each target and preserved the preceding compiler output.
+All three stock SPIR-V stages and the edited fragment passed
+`spirv-val --target-env vulkan1.1`.
+
+The ordinary WebGPU Make target `play.wasm` in `examples/pong/input.mk`
+linked the repository's pinned compiler-rt `multi3.o` and produced a
+25,852-byte validating module. Omitting that object in a preliminary
+manual link diagnosed the unresolved `__multi3`. Six game, three scene
+and five platform-session tests passed with one compiler job. The
+`tests/webgpu/linked_entries` Make check now also drives Pong's
+smooth fragment through the WebGPU module consumer. The three WGSL
+stages and the zero-green edit match the bytes captured on device by
+the editor at `6fa9d1fc`. Fresh browser execution, device qualification
+and isolated measurements for this source are assigned to `7094081d`.
+
 ### Bound WebGPU pipeline qualification on rendering host 12
 
 Rendering manager assignment `1e4dd0b2-dcb7-4d6a-8eec-8e040ad2415e` started

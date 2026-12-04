@@ -12,6 +12,7 @@ import library.graphics.graphics_shader_input;
 import {vs} from examples.playground_vertex_color.my_vertex_shader;
 import {pixel} from examples.playground_vertex_color.my_fragment_shader;
 import {vertex} from examples.shader_fragment.triangle;
+import {court_fragment} from examples.pong.shading;
 
 [gpu_vertex(vs)]
 var bound: GpuStageArtifact;
@@ -19,6 +20,8 @@ var bound: GpuStageArtifact;
 var flat: GpuStageArtifact;
 [gpu_vertex(vertex)]
 var position: GpuStageArtifact;
+[gpu_fragment(court_fragment)]
+var court: GpuStageArtifact;
 
 // Record the span handed to the device by the normal WebGPU module consumer.
 var frame: browser.BrowserFrame;
@@ -64,3 +67,4 @@ fn check(product: GpuStageArtifact*, stage: WordShaderStage, layout: GraphicsPac
 check(&position, WordShaderStage.Vertex, GraphicsPackageLayout.Position, "main");
 check(&bound, WordShaderStage.Vertex, GraphicsPackageLayout.BoundWord, "vs");
 check(&flat, WordShaderStage.Fragment, GraphicsPackageLayout.FlatWord, "fs");
+check(&court, WordShaderStage.Fragment, GraphicsPackageLayout.SmoothFloat, "main");

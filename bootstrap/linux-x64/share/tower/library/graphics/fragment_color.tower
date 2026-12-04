@@ -1,8 +1,8 @@
 import tower;
+import {f32_4} from library.float_vectors;
 
-// A linear color at fragment output location zero. Target storage applies
-// transfer and channel ordering after the shader has returned.
-struct FragmentColor { r: f32; g: f32; b: f32; a: f32; }
+// Existing callers can use FragmentColor for the same linear RGBA value.
+var FragmentColor: type = f32_4;
 
-// Bind the nominal output record in checked source and canonical Foundation.
-extern fn tower_shader_fragment_color_v1(color: FragmentColor*): void;
+// Bind the canonical vector to fragment output location zero.
+extern fn tower_shader_fragment_color_v1(color: f32_4*): void;
