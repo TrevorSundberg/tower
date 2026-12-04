@@ -211309,14 +211309,33 @@ the packaging repair under assignment `40bb3891-6874-430c-aacd-a9a2bbfd50ef`.
 The isolated Windows worker compared 8c14067a608e2f14843f91a7b5ab7f43d70aa2ee
 with 526bc4e49f3497c2621632eb2bc1614516fd4c48. Both Linux bootstrap manifests
 verified in WSL. The ordinary Wasm observer and the generated bindings passed
-12 checks in a simulated DOM. The published Tower host fixture passed five
-tests. Frozen fractional motion, backing scaling across resize, consume,
+12 checks in a simulated DOM. The worker reported five passing Tower host
+tests in WSL. Frozen fractional motion, backing scaling across resize, consume,
 clear, and the predecessor guest are covered in the
 [checksummed evidence packet](evidence/browser-input-windows-127873e3/README.md).
 The Windows runner rejected the installed Edge launch with
 `CreateProcess ... rejected: blocked by policy`. Browser pointer lock,
 trusted motion, and Escape and click behavior remain unverified. The packet
 contains the interactive canvas and same-executor host timings.
+
+Draw receipt `19f9adf1-3444-4648-89d1-dc53751def2b` reports 14 passing
+one-job host tests at Tower `8c14067a`. Draw replayed synthetic events in
+Node through the captured `attachCanvasInput` listener, the compiled input
+Wasm and the deployed `f4a72ae1` island camera. It compared camera, frame
+and temporal data twice per scenario. The scenarios covered 1×, 2×, resize
+between events, CSS transform plus resize, and blur before sampling.
+All ten comparisons matched. Each focused case consumed (−4.5, +7) once,
+then returned zero. Blur cleared the first sample too. Draw owns the
+in-island input check under `e0e8017f` and frame requests under `1a6d8834`.
+
+Rendering verified the Windows packet against its 14 checksum entries.
+Its `host-tower-test.txt` records a missing compiler path and contains no
+test results. On Linux, Rendering extracted the published `8c14067a`
+bootstrap and Pong sources, verified `SHA256SUMS`, and ran
+`bootstrap/linux-x64/towerc --test scaffolding/examples/pong/platform_session_test.tower --jobs 1 --test-details`.
+The host needed the compatible LLVM 19.1 library from the Linux Tower kit
+on its library path. All five cases passed. Trusted browser pointer lock,
+click and Escape still require an interactive Windows run.
 
 ### Row-major public temporal reconstruction on host 12
 

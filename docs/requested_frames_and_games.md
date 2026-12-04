@@ -41,8 +41,11 @@ pending motion. Guests that manually list Wasm exports include
 Draw keeps its left-click lock request, Escape release and right-click
 action in the application. Its movement bindings also use A/D, E/Q and
 left Shift, and R retries streaming. The shared canvas keyboard provider
-currently forwards W/S and the arrows. Draw's window-level input after
-Play is a separate adoption step.
+currently forwards W/S and the arrows. Draw assignment
+`e0e8017f-f908-51e5-ae16-a67b0cb560cd` owns island input integration,
+including window-level input after Play. Draw's synthetic camera replay
+passed. Trusted pointer lock, click and Escape still need an interactive
+Windows run. [Input qualification and test-log correction](temporal-opcode-research-journal.md#windows-canvas-input-qualification-127873e3)
 
 Use Draw `a1392fac95e6dbace7a17cf19afc92d6be0a04b1` as the application reference. The rows below specify checks for Tower's platform work and Draw's eventual integration. The movement caps belong to Draw's camera policy. Pong uses its own fixed-step policy. [Draw source revision](https://github.com/TrevorSundberg/draw/tree/a1392fac95e6dbace7a17cf19afc92d6be0a04b1)
 
