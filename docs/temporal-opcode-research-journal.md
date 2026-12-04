@@ -211837,3 +211837,11 @@ The executable, packages and inputs are pinned. The publisher ran no new
 timings or sanitizer suite. The original ASan, bounds and TSan checks
 exercised native paths. This replay measures neither Chromium on the receiver
 nor instrumentation of Wasm internals.
+
+The manager also ran the released 17-body worker check with LLVM 19.1.7
+sanitizer instrumentation on the native tick and the normal .NET 8.0.15
+thread pool. ASan completed with empty stderr and the frozen tick hash.
+TSan exited 66 in CoreCLR before the first worker hash. The managed-only
+math command also triggered a TSan report in CoreCLR. The
+[commands and diagnostics](../scaffolding/benchmarks/intgine/standalone/evidence/d7fc183c_wsl/native_sanitizers.md)
+identify the intercepted accesses and the remaining race-coverage gap.

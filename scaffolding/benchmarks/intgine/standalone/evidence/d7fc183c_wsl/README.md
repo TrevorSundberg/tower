@@ -77,9 +77,10 @@ sampled in the first large worker process was 38,969,344 bytes. The CSV
 contains the approximate managed heap after each sample, including
 uncollected objects and shared runtime state, plus current and cumulative
 peak RSS. The counters cannot attribute retained heap, thread-pool pages
-or peak RSS to individual arms. No mixed .NET/native race sanitizer ran.
-Coverage comes from extent checks, ABI guards, synchronous joins and
-full-state concurrency stress. All runs are forward public spring ticks.
+or peak RSS to individual arms. The WSL runs exercised extent checks, ABI
+guards, synchronous joins and full-state concurrency stress on forward
+public spring ticks. A separate Linux run of the 17-body entry passed native
+ASan and reported a CoreCLR race under TSan. [Sanitizer coverage](native_sanitizers.md)
 
 ## Reproduce
 

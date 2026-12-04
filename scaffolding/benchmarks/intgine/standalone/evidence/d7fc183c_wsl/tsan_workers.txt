@@ -1,0 +1,16 @@
+==================
+WARNING: ThreadSanitizer: data race (pid=16230)
+  Write of size 8 at 0x72080000f680 by main thread:
+    #0 free <null> (libclang_rt.tsan-x86_64.so+0x735a6) (BuildId: 229b67347f9d16547489a41e6cdd38bf904a70b2)
+    #1 <null> <null> (libcoreclr.so+0x4a1308) (BuildId: e9a6b4b573f4bedcfa90ad045c0095cc496dc1db)
+
+  Previous write of size 8 at 0x72080000f680 by thread T7:
+    #0 malloc <null> (libclang_rt.tsan-x86_64.so+0x72e44) (BuildId: 229b67347f9d16547489a41e6cdd38bf904a70b2)
+    #1 <null> <null> (libcoreclr.so+0x4a12ca) (BuildId: e9a6b4b573f4bedcfa90ad045c0095cc496dc1db)
+
+  Thread T7 '.NET TP Worker' (tid=16238, running) created by main thread at:
+    #0 pthread_create <null> (libclang_rt.tsan-x86_64.so+0x74a05) (BuildId: 229b67347f9d16547489a41e6cdd38bf904a70b2)
+    #1 <null> <null> (libcoreclr.so+0x616c09) (BuildId: e9a6b4b573f4bedcfa90ad045c0095cc496dc1db)
+
+SUMMARY: ThreadSanitizer: data race (/tmp/intgine-dotnet/shared/Microsoft.NETCore.App/8.0.15/libcoreclr.so+0x4a1308) (BuildId: e9a6b4b573f4bedcfa90ad045c0095cc496dc1db)
+==================
