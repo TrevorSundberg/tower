@@ -211858,6 +211858,73 @@ timings, commands, sanitizer logs and maps. The full source was admitted to
 Jenkins as #373. The prior live receipt identified `83438234bb7a3776a1fc6d4345eea2ab684fda67`,
 archive `f3e1bf703608990e0a285f4b047b2a52ff8e7510482fa2ee69b8161e7ee2d075`.
 
+### Jenkins 376 first-edit compiler objects
+
+The distributed compiler manager assigned `b610dac6-5439-4f78-8617-7954381155e3`
+to investigate `94f40d02f449acca2b51b96ed4d9d86cb76f2b15` on host 10.
+The console passed the native and target link phase, then failed in
+`collectFirstEdit`. Its 25 backing buffers occupied 4,237,732 bytes, 43,428
+over the 4 MiB transfer contract. Jenkins archived no site. The same total
+occurred on #374. The changes from #374 through #376 contain no compiler or
+Playground packaging changes.
+
+On the assigned revision, a local four-worker `compileUnits` run used the
+verified #327 generator, runtime entry and link plans with the changed Tower
+sources from the checkout. The resulting objects reproduced the console's
+aggregate exactly. The largest changes since the #327 index were compiler-ide.o
+(+70,990 bytes), compiler-parser-format.o (+68,997) and compiler-interpreter.o
+(+17,418). The complete original object set passed `linkCompiler`'s candidate
+checks and reproduced the refusal in `objectsFitTransferBudget`.
+
+The Wasm-only and cross-target LLVM recipes each imported the backend core,
+WASI worker and embedded guest runtime. The repair builds those inputs as one
+editable object. Each reactor still supplies its own LLVM registration and
+target linker. Both consume the wrap flags generated from the same WASI ABI
+source. All frontend and shader units remain in the editable project.
+
+On the #376 source, the production Chromium collector accepted all 26
+objects at 3,850,481 bytes. The Wasm and cross target objects shrank from
+392,990 and 505,092 bytes to 1,382 and 117,550. The shared object occupied
+391,899 bytes. All 23 other object hashes matched. The Graph reactor
+was byte-identical. All three reactor export sets matched, both LLVM
+reactors returned the same fragment shader, and the cross reactor produced
+identical x64 Linux, ARM64 Linux and Windows x64 objects. Wasm executed
+the guest to `42\n`. An initial shader probe omitted the nested builtin
+library files and failed import resolution. Repeating it with the builtin
+inventory gave the matching shader results.
+
+The following measurements use the #327 generator, the frozen #376 inputs,
+Node 24.22.3 and a fresh process per run on host 10 (Ryzen 5 9600X,
+12 logical CPUs). Both host timing locks were held. The two-second preflight
+measured 99.7% idle. Each cell is one warm-filesystem sample, original /
+repaired. CPU is process user plus system time. Every timed object matched
+its untimed reference byte for byte.
+
+| Objects | Workers | Wall seconds | CPU seconds | Peak RSS KiB | Peak overlapping unit compilations |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Changed backend units | 1 | 10.01 / 6.66 | 15.68 / 11.75 | 730656 / 598500 | 1 / 1 |
+| Changed backend units | 4 | 6.71 / 4.34 | 19.13 / 13.59 | 1112844 / 903488 | 2 / 3 |
+| Complete recipe | 1 | 43.78 / 40.73 | 51.95 / 49.11 | 845152 / 844176 | 1 / 1 |
+| Complete recipe | 4 | 15.53 / 15.04 | 68.09 / 65.40 | 1928208 / 1962820 | 4 / 4 |
+
+The full four-worker sample used 34,612 KiB more peak RSS. The measurements
+cover object production; the Chromium collector and reactor checks ran
+separately. CMake configured with WASI SDK 34, pinned LLVM source
+`1e57ee22` and the verified checked-in bootstrap. The focused build used
+Ninja's generated commands for the three objects, foreign wrap response
+and embedded runtime, supplying the extracted Debian sysroot for host tool
+links. A first host link lacked Scrt1.o. The generated runtime source
+matched the #327 runtime entry. Wasm does not support the repository's
+native address/thread sanitizer profiles. These measurements concern
+packaging and do not measure temporal dispatch.
+
+The local staging run reused the verified #327 support archives. The first
+UI run used the older example catalog and failed to load
+`archived-examples.json`. The current Tower asset packager produces that
+catalog. The first-edit shader regression also named a return statement
+that the checked emitter had replaced. Its edit now targets the current
+return statement and keeps the fresh-link and restored-generation checks.
+
 ### Temporal reconstruction SDK receipt and site check
 
 For assignment `06b8778a-4d2e-42b8-9772-d621515659df`, the publisher verified

@@ -269,7 +269,7 @@ test('shader emitter edit requires fresh objects with both shipped and retained 
       }
     };
   });
-  const original = 'return emit_bound_word_shader(program, selected, result, stage, ShaderProfile.WebGPU, offset, options, *local, indexed, null);';
+  const original = 'return emit_parameter_shader(program, selected, result, stage, ShaderProfile.WebGPU, offset, options, *local, indexed, null, null, null, infer_storage, false);';
   const edit = 'return "first-edit checked emitter probe";';
   const button = page.locator('#rebuild-compiler');
   const active = page.locator('#active-compiler');

@@ -87,6 +87,22 @@ function(tower_backend_integrate)
     add_custom_command(OUTPUT "${runtime_source}"
       COMMAND "${embed_tool}" "${guest_runtime}" "${runtime_source}"
       DEPENDS "${embed_tool}" "${guest_runtime}" VERBATIM)
+
+    # Both LLVM reactors link the same compiler and embedded guest runtime.
+    # Give the project packager one editable object for those inputs.
+    set(common_input "${CMAKE_CURRENT_BINARY_DIR}/tower_backend_wasi_common.tower")
+    set(common_source "import tower;\nimport compiler.units.backend_wasi;\nimport tower_runtime;\n")
+    if(TOWER_BACKEND_TESTS)
+      string(APPEND common_source "import compiler.units.backend_checks;\nimport compiler.units.backend_wasi_checks;\n")
+    endif()
+    file(GENERATE OUTPUT "${common_input}" CONTENT "${common_source}")
+    set(common_expanded "${CMAKE_CURRENT_BINARY_DIR}/tower_backend_wasi_common_expanded.tower")
+    set(mangle_input "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/backend/wasi_support.tower")
+    add_custom_command(OUTPUT "${common_expanded}" "${common_expanded}.wrap.rsp"
+      COMMAND "${foreign_tool}" "${triple}" "${common_input}" "${common_expanded}" "${mangle_input}"
+      DEPENDS "${foreign_tool}" "${common_input}" "${mangle_input}" VERBATIM)
+    tower_runtime_object(tower-backend-wasi-common "${common_expanded}" "${triple}")
+    add_custom_command(OUTPUT "${tower-backend-wasi-common_OBJECT}" APPEND DEPENDS "${runtime_source}")
   endif()
   set(file_profile posix)
   if(triple MATCHES "windows")
@@ -106,7 +122,10 @@ function(tower_backend_integrate)
   foreach(flavor IN ITEMS native wasm)
     set(input "${CMAKE_CURRENT_BINARY_DIR}/tower_backend_${flavor}.tower")
     set(object "${CMAKE_CURRENT_BINARY_DIR}/tower-backend-${flavor}.o")
-    set(source "import tower;\nimport compiler.units.backend_core;\nimport backend.file_${file_profile};\n")
+    set(source "import tower;\n")
+    if(NOT TOWER_BROWSER_LLVM)
+      string(APPEND source "import compiler.units.backend_core;\nimport backend.file_${file_profile};\n")
+    endif()
     set(targets "")
     if(backend_llvm_config AND flavor STREQUAL "native")
       set(targets "${CMAKE_CURRENT_BINARY_DIR}/tower_backend_native_targets.tower")
@@ -123,7 +142,7 @@ function(tower_backend_integrate)
       string(APPEND profile "_${flavor}")
     endif()
     string(APPEND source "import compiler.units.backend_${profile};\n")
-    if(TOWER_BACKEND_TESTS)
+    if(TOWER_BACKEND_TESTS AND NOT TOWER_BROWSER_LLVM)
       string(APPEND source "import compiler.units.backend_checks;\n")
       if(TOWER_BROWSER)
         string(APPEND source "import compiler.units.backend_wasi_checks;\n")
@@ -133,16 +152,6 @@ function(tower_backend_integrate)
     if(TOWER_EXECUTION_TESTS AND flavor STREQUAL "native")
       string(APPEND source "import tests.backend_pointer_fixture;\n")
     endif()
-    set(expanded "${input}")
-    if(TOWER_BROWSER_LLVM)
-      string(APPEND source "import tower_runtime;\n")
-      set(expanded "${CMAKE_CURRENT_BINARY_DIR}/tower_backend_${flavor}_expanded.tower")
-      set(mangle_input "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/backend/wasi_support.tower")
-      add_custom_command(OUTPUT "${expanded}"
-        COMMAND "${foreign_tool}" "${triple}" "${mangle_input}" "${expanded}"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${input}" "${expanded}"
-        DEPENDS "${foreign_tool}" "${input}" "${mangle_input}" BYPRODUCTS "${expanded}.wrap.rsp" VERBATIM)
-    endif()
     # Only profile selection remains here; Tower imports own member ordering.
     if(triple MATCHES "^x86_64-.*linux.*gnu" AND targets AND NOT TOWER_BROWSER
         AND NOT TOWER_BACKEND_TESTS AND NOT TOWER_EXECUTION_TESTS)
@@ -151,20 +160,23 @@ function(tower_backend_integrate)
       file(GENERATE OUTPUT "${input}" CONTENT "${source}")
     endif()
     if(TOWER_SANITIZER)
-      tower_runtime_object(tower-backend-${flavor} "${expanded}" "${triple}")
+      tower_runtime_object(tower-backend-${flavor} "${input}" "${triple}")
       add_custom_command(OUTPUT "${tower-backend-${flavor}_PRIMARY_OUTPUT}" APPEND
-        DEPENDS ${targets} ${runtime_source})
+        DEPENDS ${targets})
     else()
       add_custom_command(OUTPUT "${object}"
-        COMMAND "${TOWER_BOOTSTRAP_COMPILER}" "${expanded}" --jobs "${TOWER_COMPILER_JOBS}" --library --target "${triple}"
+        COMMAND "${TOWER_BOOTSTRAP_COMPILER}" "${input}" --jobs "${TOWER_COMPILER_JOBS}" --library --target "${triple}"
           --bedrock "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/bedrock.tower"
           --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower" -o "${object}" --depfile "${object}.d"
         DEPFILE "${object}.d"
-      DEPENDS "${expanded}" ${targets} ${runtime_source} "${TOWER_BOOTSTRAP_COMPILER}" scaffolding/bedrock.tower scaffolding/foundation.tower VERBATIM)
+      DEPENDS "${input}" ${targets} "${TOWER_BOOTSTRAP_COMPILER}" scaffolding/bedrock.tower scaffolding/foundation.tower VERBATIM)
     endif()
     set_source_files_properties("${object}" PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
     add_library(tower-backend-${flavor} INTERFACE)
     target_sources(tower-backend-${flavor} INTERFACE "${object}")
+    if(TOWER_BROWSER_LLVM)
+      target_sources(tower-backend-${flavor} INTERFACE "${tower-backend-wasi-common_OBJECT}")
+    endif()
     target_sources(tower-backend-${flavor} INTERFACE "${target_registry_runtime}")
     target_sources(tower-backend-${flavor} INTERFACE "${tower-backend-linker_OBJECT}")
     if(flavor STREQUAL "native" AND (TOWER_NATIVE OR TOWER_BROWSER_CROSS))
@@ -222,12 +234,8 @@ function(tower_backend_integrate)
   endif()
   foreach(target IN ITEMS tower-browser-llvm tower-browser-cross)
     if(TARGET ${target})
-      set(wrap_flavor native)
-      if(target STREQUAL "tower-browser-llvm")
-        set(wrap_flavor wasm)
-      endif()
-      target_link_options(${target} PRIVATE
-        "-Wl,@${CMAKE_CURRENT_BINARY_DIR}/tower_backend_${wrap_flavor}_expanded.tower.wrap.rsp")
+      target_link_options(${target} PRIVATE "-Wl,@${common_expanded}.wrap.rsp")
+      set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${common_expanded}.wrap.rsp")
       # Browser compiler builds use the same Tower linker and explicit inputs.
       # Retire this host export list when Tower owns the complete reactor recipe.
       foreach(symbol IN ITEMS backend_link_create backend_link_close backend_link_add_input
