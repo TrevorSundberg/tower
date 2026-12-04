@@ -17,12 +17,12 @@ struct ShaderAsset {
 
 fn shader_blocks_text(out: ByteBuffer*, graphics: PackageGraphicsInterface): bool {
     var ok = true;
-    if graphics.block_count > FragmentBlockLimit { return false; }
+    if graphics.block_count > (graphics.plane_count != 0 ? ComputeBlockLimit : FragmentBlockLimit) { return false; }
     for (var i: usize = 0; i < graphics.block_count; i++) {
         var block = &graphics.blocks[i];
         if block.push { ok &&= shader_field(out, "resource=push-constant,offset0"); }
         else {
-            ok &&= shader_field(out, "resource=storage-read,group") && shader_coordinate_text(out, block.group)
+            ok &&= shader_field(out, block.uniform ? "resource=uniform,group" : "resource=storage-read,group") && shader_coordinate_text(out, block.group)
                 && shader_field(out, ",binding") && shader_coordinate_text(out, block.binding);
         }
         ok &&= shader_field(out, ",bytes") && shader_coordinate_text(out, block.bytes) && bytes_push(out, 10);
@@ -312,7 +312,25 @@ fn shader_resource_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, si
         && shader_field(out, "\nstage=");
     match stage {
         WordShaderStage.Compute => {
-            if graphics.array_compute {
+            if graphics.plane_count != 0 {
+                if graphics.plane_count > ComputePlaneLimit { return false; }
+                ok &&= shader_field(out, "compute\nlayout=global-local-workgroup-xyz-local-index");
+                for (var i: usize = 0; i < graphics.plane_count; i++) {
+                    var plane = &graphics.planes[i];
+                    ok &&= shader_field(out, asset.format == ShaderArtifact.BrowserWgsl ? "\nresource=sampled-2d-float,group" : "\nresource=combined-sampled-2d-float,group")
+                        && shader_coordinate_text(out, plane.group) && shader_field(out, ",binding") && shader_coordinate_text(out, plane.binding);
+                    if plane.filtered {
+                        ok &&= shader_field(out, ",rgba32float,linear-clamp-lod0");
+                        if asset.format == ShaderArtifact.BrowserWgsl {
+                            ok &&= shader_field(out, "\nrequires=float32-filterable\nresource=filtering-sampler,group")
+                                && shader_coordinate_text(out, plane.sampler_group) && shader_field(out, ",binding") && shader_coordinate_text(out, plane.sampler_binding);
+                        }
+                    }
+                }
+                ok &&= shader_field(out, "\nresource=storage-write-2d-rgba32float,group") && shader_coordinate_text(out, graphics.storage_group)
+                    && shader_field(out, ",binding") && shader_coordinate_text(out, graphics.storage_binding) && bytes_push(out, 10) && shader_blocks_text(out, graphics);
+            }
+            if graphics.array_compute && graphics.plane_count == 0 {
                 ok &&= shader_field(out, graphics.plane_compute ? "compute\nlayout=global-local-workgroup-xyz-local-index\nresource=sampled-2d-float,group" : "compute\nlayout=global-invocation-xyz\nresource=sampled-2d-array-float,group")
                     && shader_coordinate_text(out, graphics.image_group) && shader_field(out, ",binding") && shader_coordinate_text(out, graphics.image_binding)
                     && (!graphics.second_image || shader_field(out, graphics.plane_compute ? "\nresource=sampled-2d-float,group" : "\nresource=sampled-2d-array-float,group")
@@ -322,7 +340,8 @@ fn shader_resource_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, si
                     && (!graphics.second_storage || shader_field(out, "\nresource=storage-write-2d-array-rgba16float,group")
                         && shader_coordinate_text(out, graphics.second_storage_group) && shader_field(out, ",binding") && shader_coordinate_text(out, graphics.second_storage_binding))
                     && bytes_push(out, 10) && shader_blocks_text(out, graphics);
-            } else {
+            }
+            if !graphics.array_compute {
                 ok &&= shader_field(out, "compute\nlayout=storage-rw-u32,group")
                 && shader_coordinate_text(out, indexed == null ? 0 : indexed.group) && shader_field(out, ",binding")
                 && shader_coordinate_text(out, indexed == null ? 0 : indexed.binding) && shader_field(out, ",stride4\n");

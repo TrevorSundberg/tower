@@ -5,10 +5,14 @@ enum WordShaderStage: u32 { Compute, Fragment, Vertex }
 // Graphics package ABI selected from the checked export. Flat vertices use
 // vertex_index and instance_index with no application vertex buffers.
 var FragmentBlockLimit: usize = 3;
-struct FragmentBlockLayout { push: bool; group: u32; binding: u32; bytes: u32; }
+var ComputeBlockLimit: usize = 4;
+var ComputePlaneLimit: usize = 8;
+struct ComputePlaneLayout { group: u32; binding: u32; filtered: bool; sampler_group: u32; sampler_binding: u32; }
+struct FragmentBlockLayout { push: bool; group: u32; binding: u32; bytes: u32; uniform: bool; }
 struct PackageGraphicsInterface {
+    plane_count: usize; planes: ComputePlaneLayout[ComputePlaneLimit];
     block_count: usize;
-    blocks: FragmentBlockLayout[FragmentBlockLimit];
+    blocks: FragmentBlockLayout[ComputeBlockLimit];
     array_compute: bool;
     plane_compute: bool;
     flat_indices: bool; position_only: bool; bound_words: bool; location: u32; flat_rgb: bool; smooth_float: bool;

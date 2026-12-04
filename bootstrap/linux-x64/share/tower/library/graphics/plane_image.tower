@@ -15,3 +15,11 @@ fn second_image_binding(group: u32, binding: u32): SecondImageBinding {
     return {group: group, binding: binding};
 }
 extern fn tower_shader_second_image_binding_v1(value: SecondImageBinding*): void;
+
+// A checked resource wrapper contains one inline image handle. image_binding
+// selects the WebGPU view. Native Vulkan uses a combined image and sampler.
+struct NativePlaneBinding { group: u32; binding: u32; }
+fn native_plane_binding(group: u32, binding: u32): NativePlaneBinding { return {group, binding}; }
+extern fn tower_native_plane_binding_v1(value: NativePlaneBinding*): void;
+struct LinearRgba32Float2D {}
+extern fn plane_sample_linear_zero(image: LinearRgba32Float2D*, u: f32, v: f32, result: fv.f32_4*): void;
