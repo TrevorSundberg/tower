@@ -1,0 +1,131 @@
+import tower;
+import library.float_vectors;
+import library.graphics.array_image;
+import library.graphics.plane_image;
+import library.graphics.storage_image;
+import library.graphics.sampled_image;
+import library.graphics.combined_image;
+import library.graphics.uniform_block;
+
+[image_binding(1, 100)] [native_plane_binding(1, 100)]
+struct Colors { view: SampledFloat2D; }
+[image_binding(1, 164)] [native_plane_binding(1, 164)]
+struct Parameters { view: SampledFloat2D; }
+var Edge: u32 = 8;
+var Stride = Edge + 2;
+var TileSize = Stride * Stride;
+struct Halo { texels: f32_4[TileSize]; }
+extern fn tower_workgroup_barrier_v1(tile: Halo*): void;
+extern fn expf(x: f32): f32;
+
+fn border(padded: u32, extent: u32): u32 {
+    if padded == 0 { return 0; }
+    var pos = padded - 1;
+    if pos >= extent { return extent - 1; }
+    return pos;
+}
+fn least(a: f32, b: f32): f32 { if a < b { return a; } return b; }
+fn greatest(a: f32, b: f32): f32 { if a > b { return a; } return b; }
+fn sharpen(normal: f32, sum: f32, strength: f32, lo: f32, hi: f32): f32 {
+    return least(hi, greatest(lo, normal + (normal - sum * 0.11111111) * strength));
+}
+
+// Source RGB carries working color. Alpha carries the selection depth.
+// Parameter RG is normalized jitter, B is sharpen strength and A selects the output.
+[storage_image_binding(1, 1)]
+export fn neighborhood(x: u32, y: u32, z: u32, lx: u32, ly: u32, lz: u32,
+    gx: u32, gy: u32, gz: u32, lane: u32, colors: Colors*, params: Parameters*,
+    destination: WriteRgba32Float2D*, tile: Halo*): void {
+    var width = plane_extent(destination, 0);
+    var height = plane_extent(destination, 1);
+    var slot = lane;
+    while slot < TileSize {
+        var sx = border(gx * Edge + slot % Stride, width);
+        var sy = border(gy * Edge + slot / Stride, height);
+        var source: f32_4;
+        plane_load_zero(&colors.view, sx, sy, &source);
+        tile.texels[slot] = source;
+        slot += Edge * Edge;
+    }
+    tower_workgroup_barrier_v1(tile);
+    if x >= width { return; }
+    if y >= height { return; }
+    var state: f32_4;
+    plane_load_zero(&params.view, x, y, &state);
+    var shift_x = (state.r * convert(f32, width)) * 0.5;
+    var shift_y = (state.g * convert(f32, height)) * 0.5;
+    var top = ly * Stride + lx;
+    var best = top + Stride + 1;
+    var sum: f32_4;
+    var square: f32_4;
+    var weighted: f32_4;
+    var lo: f32_4;
+    var hi: f32_4;
+    sum.r = 0.0;
+    square.r = 0.0;
+    weighted.r = 0.0;
+    lo.r = 1.0e30;
+    hi.r = -1.0e30;
+    sum.g = 0.0;
+    square.g = 0.0;
+    weighted.g = 0.0;
+    lo.g = 1.0e30;
+    hi.g = -1.0e30;
+    sum.b = 0.0;
+    square.b = 0.0;
+    weighted.b = 0.0;
+    lo.b = 1.0e30;
+    hi.b = -1.0e30;
+    weighted.a = 0.0;
+    var row_weights: f32_4;
+    row_weights.r = 0.0; row_weights.g = 0.0; row_weights.b = 0.0;
+    for (var row: u32 = 0; row < 3; row++) {
+        for (var col: u32 = 0; col < 3; col++) {
+            var at = top + row * Stride + col;
+            var tap: f32_4 = tile.texels[at];
+            if tap.a > tile.texels[best].a { best = at; }
+            var dx = (convert(f32, col) - 1.0) - shift_x;
+            var dy = (convert(f32, row) - 1.0) - shift_y;
+            var weight = expf(-2.2727273 * (dx * dx + dy * dy));
+            if state.a > 5.5 {
+                var selected_row = state.a - 6.0;
+                if selected_row > convert(f32, row) - 0.5 {
+                    if selected_row < convert(f32, row) + 0.5 {
+                        if col == 0 { row_weights.r = weight; }
+                        if col == 1 { row_weights.g = weight; }
+                        if col == 2 { row_weights.b = weight; }
+                    }
+                }
+            }
+            weighted.a = weighted.a + weight;
+            sum.r = sum.r + tap.r;
+            square.r = square.r + tap.r * tap.r;
+            weighted.r = weighted.r + tap.r * weight;
+            lo.r = least(lo.r, tap.r);
+            hi.r = greatest(hi.r, tap.r);
+            sum.g = sum.g + tap.g;
+            square.g = square.g + tap.g * tap.g;
+            weighted.g = weighted.g + tap.g * weight;
+            lo.g = least(lo.g, tap.g);
+            hi.g = greatest(hi.g, tap.g);
+            sum.b = sum.b + tap.b;
+            square.b = square.b + tap.b * tap.b;
+            weighted.b = weighted.b + tap.b * weight;
+            lo.b = least(lo.b, tap.b);
+            hi.b = greatest(hi.b, tap.b);
+        }
+    }
+    var result: f32_4;
+    result.r = sharpen(weighted.r / weighted.a, sum.r, state.b, lo.r, hi.r);
+    result.g = sharpen(weighted.g / weighted.a, sum.g, state.b, lo.g, hi.g);
+    result.b = sharpen(weighted.b / weighted.a, sum.b, state.b, lo.b, hi.b);
+    result.a = tile.texels[best].a;
+    if state.a > 0.5 { result.r = weighted.r / weighted.a; result.g = weighted.g / weighted.a; result.b = weighted.b / weighted.a; result.a = weighted.a; }
+    if state.a > 1.5 { result.r = sum.r; result.g = sum.g; result.b = sum.b; }
+    if state.a > 2.5 { result.r = square.r; result.g = square.g; result.b = square.b; }
+    if state.a > 3.5 { result.r = lo.r; result.g = lo.g; result.b = lo.b; }
+    if state.a > 4.5 { result.r = hi.r; result.g = hi.g; result.b = hi.b; }
+    if state.a > 5.5 { result.r = row_weights.r; result.g = row_weights.g; result.b = row_weights.b; }
+    if state.a > 8.5 { result.r = weighted.r; result.g = weighted.g; result.b = weighted.b; }
+    plane_store(destination, x, y, &result);
+}

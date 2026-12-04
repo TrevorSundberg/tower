@@ -12,12 +12,19 @@ async function digest(data) {
 
 export async function dispatch(device, name, expectedFile, width, height, prefix = '', planes) {
   const [code, initial, expected] = await Promise.all([name, prefix + 'initial.bin', prefix + expectedFile].map(bytes));
+  const packet = await readback(device, code, initial, width, height, planes);
+  const offset = packet.findIndex((b,i) => b !== expected[i]);
+  if (expected.length !== packet.length || offset >= 0) throw Error(`${prefix}${name} byte ${offset}: ${packet[offset]} expected ${expected[offset]}`);
+  return {name, width, height, prefix, shader:await digest(code), completed:true, bytes:packet.length, readback:await digest(packet)};
+}
+
+export async function readback(device, code, initial, width, height, planes) {
   const module = device.createShaderModule({code: new TextDecoder().decode(code)});
   const info = await module.getCompilationInfo();
   for (const msg of info.messages) if (msg.type === 'error') throw Error(msg.message);
   const layers = planes ? 5 : 4, pixelBytes = 16;
   const row = width * pixelBytes, pitch = Math.ceil(row / 256) * 256;
-  if (initial.length !== row * height * layers || expected.length !== initial.length) throw Error('fixture size');
+  if (initial.length !== row * height * layers) throw Error('fixture size');
   const entries = [
     {binding: planes ? 100 : 0, visibility: GPUShaderStage.COMPUTE, texture: {sampleType: 'unfilterable-float'}},
     {binding: 1, visibility: GPUShaderStage.COMPUTE, storageTexture: {format: 'rgba32float', access: 'write-only'}}
@@ -51,9 +58,7 @@ export async function dispatch(device, name, expectedFile, width, height, prefix
     const packet = new Uint8Array(initial.length);
     for (let i = 0; i < height * layers; ++i) packet.set(mapped.subarray(i*pitch, i*pitch+row), i*row);
     buffer.unmap();
-    const offset = packet.findIndex((b,i) => b !== expected[i]);
-    if (offset >= 0) throw Error(`${prefix}${name} byte ${offset}: ${packet[offset]} expected ${expected[offset]}`);
-    return {name, width, height, prefix, shader:await digest(code), completed:true, bytes:packet.length, readback:await digest(packet)};
+    return packet;
   } finally { buffer.destroy(); texture.destroy(); }
 }
 

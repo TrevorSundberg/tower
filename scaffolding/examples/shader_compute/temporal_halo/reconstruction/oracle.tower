@@ -1,0 +1,147 @@
+import tower;
+import .fixture;
+extern fn getenv(name: u8*): u8*;
+extern fn atoi(text: u8*): i32;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fread(data: f32*, size: usize, count: usize, file: void*): usize;
+extern fn fwrite(data: f32*, size: usize, count: usize, file: void*): usize;
+extern fn fclose(file: void*): i32;
+extern fn printf(format: u8*, a: u32, b: u32, c: u32, d: u32): i32;
+extern fn ferror(file: void*): i32;
+extern fn exit(code: i32): void;
+extern fn expf(x: f32): f32;
+extern fn fabsf(x: f32): f32;
+
+var Normalized: u32 = 1;
+var Sum: u32 = 2;
+var SecondMoment: u32 = 3;
+var Minimum: u32 = 4;
+var Maximum: u32 = 5;
+var FirstWeightRow: u32 = 6;
+var LastWeightRow: u32 = 8;
+var WeightedSum: u32 = 9;
+var Words = PacketWords + Width * Height * Channels;
+fn packet(path: u8*, data: f32*, write: bool): bool {
+    var f = fopen(path, write ? "wb" : "rb");
+    if f == null { return false; }
+    var n = write ? fwrite(data, sizeof(f32), convert(usize, Words), f) : fread(data, sizeof(f32), convert(usize, Words), f);
+    var extra: f32;
+    var complete = write || fread(&extra, 1, 1, f) == 0 && ferror(f) == 0;
+    return fclose(f) == 0 && n == convert(usize, Words) && complete;
+}
+
+fn bounded(at: i32, extent: u32): u32 {
+    if at < 0 { return 0; }
+    return convert(u32, at) < extent ? convert(u32, at) : extent - 1;
+}
+
+// Exact dyadic samples include both chroma signs, unique asymmetric impulses,
+// depth ties and every row and column across the four workgroup boundaries.
+fn initialize(data: f32*, mode: u32): void {
+    for (var i: u32 = 0; i < Words; i++) { data[i] = -7401.25; }
+    for (var y: u32 = 0; y < Height; y++) {
+        for (var x: u32 = 0; x < Width; x++) {
+            var p = pixel(SourceLayer, x, y);
+            data[p] = convert(f32, (17*x + 7*y + 3*x*y) % 97) / 128.0;
+            data[p+1] = convert(f32, (3*x + 31*y + 2*x*x) % 83) / 64.0 - 0.75;
+            data[p+2] = convert(f32, (13*x + 19*y + y*y) % 79) / 32.0 - 1.25;
+            data[p+3] = convert(f32, (x + 2*y) % 5) / 8.0;
+            var q = pixel(DepthLayer, x, y);
+            var pattern = (x + 2*y) % 3;
+            data[q] = pattern == 0 ? 0.0 : (pattern == 1 ? 0.0625 : -0.0625);
+            data[q+1] = pattern == 0 ? 0.0 : (pattern == 1 ? -0.03125 : 0.03125);
+            data[q+2] = convert(f32, (x + y) % 4) * 0.75;
+            data[q+3] = convert(f32, mode);
+        }
+    }
+}
+
+fn reference(data: f32*, mode: u32, flip: bool): void {
+    for (var y: u32 = 0; y < Height; y++) {
+        for (var x: u32 = 0; x < Width; x++) {
+            var p = pixel(ResultLayer, x, y);
+            var q = pixel(DepthLayer, x, y);
+            var weights: f32[9];
+            var samples: u32[9];
+            var total: f32 = 0.0;
+            var best = pixel(SourceLayer, x, y);
+            var i: usize = 0;
+            for (var dy: i32 = -1; dy <= 1; dy++) {
+                for (var dx: i32 = -1; dx <= 1; dx++) {
+                    var sx = bounded(convert(i32,x) + dx, Width);
+                    var sy = bounded(convert(i32,y) + dy, Height);
+                    var sample = pixel(SourceLayer, sx, sy);
+                    samples[i] = sample;
+                    if data[sample+3] > data[best+3] { best = sample; }
+                    var jx = data[q] * convert(f32,Width) * 0.5;
+                    var ox = flip ? convert(f32,dx) + jx : convert(f32,dx) - jx;
+                    var oy = convert(f32,dy) - data[q+1] * convert(f32,Height) * 0.5;
+                    weights[i] = expf(-2.2727273 * (ox*ox + oy*oy));
+                    total += weights[i];
+                    i++;
+                }
+            }
+            for (var c: u32 = 0; c < 3; c++) {
+                var sum: f32 = 0.0; var squares: f32 = 0.0; var weighted: f32 = 0.0;
+                var low = data[samples[0]+c]; var high = low;
+                for (var k: usize = 0; k < sizeof(decltype(weights)) / sizeof(f32); k++) {
+                    var v = data[samples[k]+c]; sum += v; squares += v*v; weighted += weights[k]*v;
+                    if v < low { low = v; }
+                    if v > high { high = v; }
+                }
+                var normal = weighted / total;
+                var sharp = normal + (normal - sum * 0.11111111) * data[q+2];
+                data[p+c] = sharp < low ? low : (sharp > high ? high : sharp);
+                if mode == Normalized { data[p+c] = normal; }
+                if mode == Sum { data[p+c] = sum; }
+                if mode == SecondMoment { data[p+c] = squares; }
+                if mode == Minimum { data[p+c] = low; }
+                if mode == Maximum { data[p+c] = high; }
+                if mode >= FirstWeightRow && mode <= LastWeightRow { data[p+c] = weights[(mode-FirstWeightRow)*3+c]; }
+                if mode == WeightedSum { data[p+c] = weighted; }
+            }
+            data[p+3] = mode == 0 ? data[best+3] : total;
+        }
+    }
+}
+
+fn compare(actual: f32*, reference_words: f32*, mode: u32): bool {
+    var exact: u32[4] = default;
+    var worst: f32[4] = default;
+    var guards: u32 = 0;
+    for (var i: u32 = 0; i < Words; i++) {
+        var same = bits(u32, actual[i]) == bits(u32, reference_words[i]);
+        if i < pixel(ResultLayer,0,0) || i >= pixel(ResultLayer+1,0,0) {
+            if !same { printf("guard/input mismatch at %u\n",i, 0, 0, 0); return false; }
+            guards++;
+        } else {
+            var c = i % Channels;
+            var delta = fabsf(actual[i] - reference_words[i]);
+            if same { exact[c]++; }
+            if delta > worst[c] { worst[c] = delta; }
+            if (!(delta <= 0.000002) || ((mode >= Sum && mode <= Maximum && c < 3 || mode == 0 && c == 3) && !same)) {
+                printf("output mismatch at %u got %08x expected %08x\n", i, bits(u32,actual[i]),bits(u32,reference_words[i]),0); return false;
+            }
+        }
+    }
+    printf("guard/input words %u\n", guards, 0, 0, 0);
+    for (var c: u32 = 0; c < Channels; c++) {
+        printf("channel %u exact %u/%u worst absolute f32 bits %08x\n", c, exact[c], Width*Height, bits(u32,worst[c]));
+    }
+    return true;
+}
+fn run(): bool {
+    var setting = getenv("HALO_MODE");
+    if setting == null { return false; }
+    var mode = convert(u32, atoi(setting));
+    if mode > WeightedSum { return false; }
+    var data: f32[Words];
+    initialize(&data[0], mode);
+    var result = getenv("HALO_RESULT");
+    if result == null && !packet("initial.bin", &data[0], true) { return false; }
+    reference(&data[0], mode, getenv("HALO_FLIP") != null);
+    if result == null { return packet("expected.bin", &data[0], true); }
+    var actual: f32[Words];
+    return packet(result, &actual[0], false) && compare(&actual[0], &data[0], mode);
+}
+exit(run() ? 0 : 1);

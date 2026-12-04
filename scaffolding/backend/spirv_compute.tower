@@ -184,7 +184,8 @@ fn shader_binary(out: ComputeEmission*, id: usize, left: usize, opcode: u8*, rig
 
 fn shader_integer_literal(out: ComputeEmission*, bits_value: u64): usize {
     var id = out.next++;
-    if out.rgba_output && !vector_push(&out.ranges, init(WordInterval){id: id, low: bits_value, high: bits_value}) { return 0; }
+    var outside_tile = out.tile_field != null && bits_value >= convert(u64, out.tile_count);
+    if (out.rgba_output || outside_tile) && !vector_push(&out.ranges, init(WordInterval){id: id, low: bits_value, high: bits_value}) { return 0; }
     if out.wgsl != null { return wgsl_literal(&out.constants, id, bits_value, false) ? id : 0; }
     return compute_id(&out.constants, id) && shader_text(&out.constants, " = OpConstant %u32 ")
         && host_json_unsigned(&out.constants, bits_value) && bytes_push(&out.constants, 10) ? id : 0;
@@ -249,6 +250,9 @@ fn storage_index(out: ComputeEmission*, n: FoundationNode*, address: WordAddress
                     out.error = "storage index requires u32 or a representable word literal"; return false;
                 }
                 offset = shader_integer_literal(out, index.bits);
+            }
+            if out.tile_field != null && offset != 0 && fragment_range(out, offset).low >= convert(u64, out.tile_count) {
+                out.error = "constant workgroup index exceeds the declared tile"; return false;
             }
             if address.slot == StorageSlot.Float4 {
                 if offset == 0 { return false; }

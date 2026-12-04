@@ -211153,3 +211153,42 @@ The Windows runner rejected the installed Edge launch with
 `CreateProcess ... rejected: blocked by policy`. Browser pointer lock,
 trusted motion, and Escape and click behavior remain unverified. The packet
 contains the interactive canvas and same-executor host timings.
+
+### Row-major public temporal reconstruction on host 12
+
+Rendering assignment `06b8778a-4d2e-42b8-9772-d621515659df` sent the first
+scalar pin from main `3897d363e2d9d677a04efc900a3b3c73c550e44d` to its
+manager, receipt `caf62b8a-bcb6-41fa-a7f1-bf42f04eddcb`. The public kernel
+uses the shipping shader's arithmetic from lines 328–382. It copies each
+indexed shared texel into a local after the uniform barrier. Passing the full
+tile pointer into a defined helper still fails the existing storage-class
+check. A mutable scalar compound addition initially failed statement lowering.
+The supported source accumulates total weight in the fourth component of its
+private weighted-color vector. Signed offsets use exact small integer-to-f32
+conversion. A direct float equality for the diagnostic selector also failed
+predicate lowering. Half-integer thresholds select the ten integer modes.
+
+The initial Vulkan pipeline used separate sampled-image descriptors for bound
+plane wrappers; validation reported `VUID-VkComputePipelineCreateInfo-layout-07990`.
+The runner now supplies the two combined nearest samplers declared by its
+manifest. All eleven subsequent Vulkan validation runs were clean and fenced.
+Chromium 159 completed and mapped all eleven runs on the same RTX 4070 Ti.
+Full input and guard layers matched the oracle bitwise. On 143 pixels the
+ordinary sharpened RGB channels had 112/106/96 exact words on Vulkan and
+85/77/86 on WebGPU. The maximum absolute error was 2^-22 on either API.
+The dyadic unweighted sums, second moments and extrema matched bitwise.
+The [shader, fixture and device commands](../scaffolding/examples/shader_compute/temporal_halo/reconstruction/README.md)
+identify the separate positive, negative and zero jitter cases and the
+horizontal-sign edit. The private Draw revision `24ba8753` and 25-lane JSON
+were absent from the assigned input directories and available mirror.
+Rendering requested delivery of the already verified file in worker progress
+receipt `65daba36-32b6-4e63-abe5-fef9640e8172`.
+
+An additional end-of-tile read revealed that the earlier producer accepted
+a constant index of 100 into a 100-element tile. Checked Foundation carries
+a named constant through temporary bindings. Inspecting only the immediate
+index node caught a literal and missed that copy. The writer now records
+out-of-range word literals in its existing SSA interval table. Immutable
+copies retain the value ID; loading a mutable slot creates a fresh value ID.
+The tile address check runs for reads and writes. Dynamic indices remain
+the shader author's responsibility.
