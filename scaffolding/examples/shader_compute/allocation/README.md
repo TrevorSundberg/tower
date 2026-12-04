@@ -101,6 +101,46 @@ The compiler SHA-256 is `796a080e36c3c980b12b80119e93a7f64376a692af2dcf4dddc763b
 | Compact | `0a8b97a42e05d314255930ad450f975a9cc1539bc00f3df7c7b8e6bc5889f71e` | `2363d3b6db7e31b730339651fb993daf7e5eec969439f33f34fbd131b5865dd8` |
 | Ordinary with multiplier 29 | `9e8e7fd141a90e6acda03dcb84076ffaa2b571a4d52a65fa054ab28864f0d5f3` | `088bbfe7168a301bdde38983f37996614d482d3dc1f5de085a8d65fb3b754d86` |
 
+## Function-valued compute request
+
+The direct-shader SDK built from `65a173e2` and the SDK built from
+`0bdcc832` both reject ALLOCATE as a function argument to `gpu_shader`.
+The working byte accessor is defined in [linked.tower](linked.tower). The
+following fixture tests the requested function-valued API with the real
+compute pipeline consumer. Save it as `$out/compute_stage.tower`.
+
+```tower
+import tower;
+import library.graphics.gpu as gfx;
+import {gpu_shader} from library.graphics.direct_shader;
+import {allocate_effect_slot} from examples.shader_compute.allocation.allocate;
+
+export fn allocation_pipeline(frame: gfx.GpuFrame*): gfx.GpuComputePipeline* {
+    return gfx.gpu_create_compute_pipeline(frame, gpu_shader(frame, allocate_effect_slot));
+}
+```
+
+From the Tower root at `2821892df1d8f64d8e778adcea8379980fd93e0c`, set
+`tc` to the extracted compiler, `SDK` to the SPIRV-Tools prefix, and `out`
+to the fixture directory. Run each command separately in Bash.
+
+```bash
+s="$PWD/scaffolding"
+common=("$out/compute_stage.tower" --library --foundation "$s/foundation.tower"
+        --providers "$s/library/graphics/providers/catalog.tower" --jobs 1 --emit llvm)
+"$tc" "${common[@]}" --target wasm32-unknown-unknown --webidl -o "$out/web.ll"
+"$tc" "${common[@]}" --target x86_64-pc-linux-gnu --api vulkan --shader-tools "$SDK" -o "$out/native.ll"
+```
+
+Both commands with the `65a173e2` kit exited 1 at `allocate.tower:27:1`
+with `A direct shader requires one vertex or fragment stage attribute`.
+In the linked bound-color application, changing only the function argument
+to the annotated vertex compiled on both targets. The existing ALLOCATE
+accessor embedded 2,788 bytes of SPIR-V and 1,774 bytes of WGSL there.
+Rendering assignment `3363eebf-b93a-4c75-b3be-5bffae5ef2b5` tracks
+the direct declaration and its use in a compute pipeline on each provider.
+[Direct-shader SDK and installation](../../playground_vertex_color/README.md)
+
 ## Replay and inspect
 
 Use LLVM FileCheck on PATH, Clang 19, Vulkan with synchronization validation, and the repository's Chromium/Playwright installation in `playground/node_modules`. Run the following in the same shell. Set `CC`, `VULKAN_LOADER`, `ATOMIC_LIBRARY` and `TOWER_SYSROOT` for a relocated native SDK.

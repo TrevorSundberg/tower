@@ -201329,6 +201329,36 @@ GitHub commit statuses and zero check runs). The live receipt still served
 `8c40f1a8e8ede02d068b4b7498e198a8bb3f62049476674325346c60289cae05`.
 [Published source](https://github.com/TrevorSundberg/tower/commit/187a89ca5e9c101935f907ff33bacc60345bb166) · [Live receipt](https://tower-lang.org/kinmen-build.json)
 
+#### ALLOCATE as a function argument to gpu_shader
+
+Draw reported a working direct presentation vertex and requested the
+same call for its compute stages (peer receipt `47bdc24d`). Rendering
+tested the public ALLOCATE supplier at Tower
+`2821892df1d8f64d8e778adcea8379980fd93e0c`. The
+[361-byte fixture and target commands](../scaffolding/examples/shader_compute/allocation/README.md#function-valued-compute-request)
+have source SHA-256 `384092cceaf6c2bf6138a9ce1e5176a36cfce5f17592f2238edc0296cff9b95d`.
+Both target requests with the verified `65a173e2` kit exited 1 at
+`allocate.tower:27:1` before producing LLVM IR.
+
+In a copy of the linked bound-color example the compute call failed on
+both targets with the `65a173e2` and `0bdcc832` compilers. Replacing its
+function argument with `vs` compiled with both. A third copy consumed
+the ordinary `parameter_shader` accessor and emitted identical LLVM IR
+across kits for each target. The compute constants measured 2,788 bytes
+(SPIR-V) and 1,774 bytes (WGSL). The WebGPU entry was `main`, with one
+invocation per workgroup and bindings 30 (uniform) and 1 (storage) in
+group zero. The first native positive controls omitted `--shader-tools`
+and failed tool discovery. Supplying the SPIRV-Tools prefix fixed those
+controls. These were compiler runs at one job. They executed no GPU work.
+
+The source checker collects the vertex/fragment stage attributes when
+materializing a direct function argument. ALLOCATE declares nominal
+`ComputeParameters`. The graphics artifact reader also rejects a compute
+stage tag. Rendering slot 12 assignment `3363eebf-b93a-4c75-b3be-5bffae5ef2b5`
+covers declaration checking, target materialization, and actual provider
+dispatch against the existing public CPU oracle. Draw retains application
+integration. This entry documents an interface gap and changes no product.
+
 ### Imported paired-storage application on host 12
 
 Rendering assignment `b598281a-f1cb-4e4b-b009-abf4c12b03ab` started from
