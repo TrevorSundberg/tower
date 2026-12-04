@@ -211988,6 +211988,26 @@ object limit, and archived no site. The live receipt still identified #327.
 Rendering's hosted Pong and Mandelbrot checks depend on compiler packaging
 assignment `40bb3891`.
 
+#### First containing Jenkins build for the shared WASI backend
+
+Jenkins #380 and #381 each rejected 25 first-edit objects totaling
+4,265,765 bytes, 71,461 over the 4 MiB limit. Neither build archived a site.
+Only three Markdown files changed between #381 (`8105a516`) and the repair's
+parent (`2bc643f5`). The parent and repair use the same collector and byte limit.
+
+Jenkins #382 (queue item 1670) selected the exact repair
+`1157d61ed8ed5a0b0ec5bb203eaf8b8470643d93`, which contains both Pong
+and split Mandelbrot. The collector accepted 26 objects with key
+`a45c4e1d065bcbedba039d2f6a59bd92bb5ee000eec034ce014088503b8feffd`.
+Site packaging completed in 52 seconds. The console reports the unit count
+and reactor hashes. The 3,850,481-byte measurement in the compiler journal
+uses frozen #376 inputs. The newer per-object sizes and the independent
+fresh-link comparison are tracked with the compiler manager under `40bb3891`.
+At the start of #382's Node tests the hosted receipt still identified #327
+at `83438234`. The terminal release and hosted asset checks follow separately.
+[Build #381](https://kinmenkill.com/agents/jenkins/job/tower/381/console) ·
+[Build #382](https://kinmenkill.com/agents/jenkins/job/tower/382/console)
+
 #### Unused locals in the temporal reconstruction entry
 
 Draw receipt `6c982513-0449-44d6-a2c2-3b37da26cca6` reports that its own
