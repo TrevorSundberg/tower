@@ -31,3 +31,7 @@ export fn canvas_input_motion(owner: CanvasInput*, kind: PointerKind, id: i32, m
     css_width: f64, css_height: f64, width: u32, height: u32): void {
     if owner.input != null { input_motion(owner.input, kind, id, ms, x, y, dx, dy, css_width, css_height, width, height); }
 }
+
+export fn canvas_input_locked_motion(owner: CanvasInput*, dx: f64, dy: f64, ms: f64): void {
+    if owner.input != null { input_locked_motion(owner.input, dx, dy, ms); }
+}

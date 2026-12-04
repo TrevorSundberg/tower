@@ -28,6 +28,39 @@ test() {
 }
 
 test() {
+    var input: PlatformInput = default;
+    var canvas: CanvasInput = {input: &input, ..default};
+    canvas_input_focus(&canvas, true, 0.0);
+    for (var scale: u32 = 1; scale <= 2; scale++) {
+        var width = 200 * scale; var height = 100 * scale;
+        canvas_input_locked_motion(&canvas, -3.0, 5.0, 1.0);
+        canvas_input_motion(&canvas, PointerKind.Mouse, 17, 1.0, 100.0, 25.0, -3.0, 5.0, 200.0, 100.0, width, height);
+        canvas_input_locked_motion(&canvas, -1.5, 2.0, 2.0);
+        canvas_input_motion(&canvas, PointerKind.Mouse, 17, 2.0, 99.0, 35.0, -1.5, 2.0, 200.0, 100.0, width, height);
+        var frame = sample_input(&input, width, height);
+        assert(frame.locked_dx == -4.5 && frame.locked_dy == 7.0);
+        assert(frame.dx == -4.5 * convert(f64, scale) && frame.dy == 7.0 * convert(f64, scale));
+        assert(frame.x == 99.0 * convert(f64, scale) && frame.y == 35.0 * convert(f64, scale));
+    }
+    // The backing resolution doubles between events, then an unlocked event arrives.
+    canvas_input_locked_motion(&canvas, -3.0, 5.0, 3.0);
+    canvas_input_motion(&canvas, PointerKind.Mouse, 17, 3.0, 100.0, 25.0, -3.0, 5.0, 200.0, 100.0, 200, 100);
+    canvas_input_locked_motion(&canvas, -1.5, 2.0, 4.0);
+    canvas_input_motion(&canvas, PointerKind.Mouse, 17, 4.0, 99.0, 35.0, -1.5, 2.0, 200.0, 100.0, 400, 200);
+    canvas_input_motion(&canvas, PointerKind.Mouse, 17, 5.0, 102.0, 36.0, 3.0, 1.0, 200.0, 100.0, 400, 200);
+    var frame = sample_input(&input, 400, 200);
+    assert(frame.locked_dx == -4.5 && frame.locked_dy == 7.0 && frame.dx == 0.0 && frame.dy == 11.0);
+    assert(frame.x == 204.0 && frame.y == 72.0);
+    frame = sample_input(&input, 400, 200);
+    assert(frame.locked_dx == 0.0 && frame.locked_dy == 0.0);
+    canvas_input_locked_motion(&canvas, 2.0, -3.0, 6.0);
+    canvas_input_focus(&canvas, false, 7.0);
+    canvas_input_locked_motion(&canvas, 8.0, 9.0, 8.0);
+    frame = sample_input(&input, 400, 200);
+    assert(frame.locked_dx == 0.0 && frame.locked_dy == 0.0 && frame.pointer_ms == 7.0);
+}
+
+test() {
     var a: PlatformInput = default;
     assert(input_controller_connect(&a, 8, 0.0)); input_focus(&a, true, 1.0);
     assert(input_controller_sample(&a, 8, 2.0, -0.625, 0.01, 0.25, false, false, true, false));

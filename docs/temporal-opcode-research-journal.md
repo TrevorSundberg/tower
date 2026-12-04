@@ -210903,6 +210903,44 @@ agreed with the hosted deployment manifest. Together they occupied
 build archived the individual objects. The compiler manager received
 the comparison in `c25fbd38-b7ff-4ba0-89ac-dbd13030ae9f`.
 
+#### Locked pointer motion in event units for the island camera
+
+Draw receipt `0f63bcf6-7237-40a5-8b4e-f5e280a036e4` reports a host
+replay of the camera at Draw `e8ce47e0` with the deployed `f4a72ae1` Wasm.
+At zero yaw and pitch, event deltas (−4.5, +7) produced (−0.009, −0.014)
+radians at both resolutions. Feeding backing-pixel deltas (−9, +14)
+doubled that rotation. Draw also independently passed the prior 13 input,
+game and scene tests.
+
+Tower's canvas transport at `eaf6a81a7` divided the DOM movement by the
+CSS transform scale. The input owner then converted to backing pixels
+at each event. A resize between events makes the original sum impossible
+to recover from the final scale alone. The new Wasm export receives the
+original event values directly when the focused canvas owns pointer lock.
+The snapshot appends two `f64` fields and consumes them once per sample.
+Release clears both. Older guests expose only the existing motion export.
+See the [input contract](requested_frames_and_games.md#draw-compatibility-checks).
+
+The manager used the published Linux x64 bootstrap, explicit
+`--foundation scaffolding/foundation.tower` and `--test-details`.
+At one and four jobs, `platform_session_test`, `game_test` and `scene_test`
+passed 5, 6 and 3 cases under `scaffolding/examples/pong`. The test covers
+both resolutions, a resize between events, mixed locked and unlocked
+input, sampling twice and blur. An exploratory scene test with the
+bootstrap's default Foundation refused the existing `smooth_float` field.
+The project Foundation passed.
+
+The generated canvas listener also ran against the actual compiled Wasm
+input owner in Node 24 with DOM event targets supplied by the test driver.
+With a 2× CSS transform, a backing resize and three primary events, it
+returned (−4.5, +7) locked, (0, +5.5) backing delta, and (204, 72)
+absolute backing position. A second sample and a non-primary event
+retained the position with zero deltas. Window blur cleared the pending
+locked motion. The first driver lacked the DOM's `exitPointerLock`
+method and failed on blur. Supplying that method exercised the complete
+path. Native desktop browser pointer lock and delivery cost remain for
+the dedicated input check.
+
 ### Standalone fixed-point Jenkins check and native execution profiles
 
 Jenkins' Linux language check now runs the native part of the standalone

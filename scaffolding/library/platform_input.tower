@@ -33,6 +33,8 @@ struct InputSnapshot {
     keyboard: InputButtons; keyboard_ms: f64; controller: InputController;
     pointer_id: i32; pointer_kind: PointerKind; pointer_ms: f64; positioned: bool; moved: bool;
     x: f64; y: f64; dx: f64; dy: f64;
+    // Pointer-lock movement in the units reported by each input event.
+    locked_dx: f64; locked_dy: f64;
 }
 
 struct PlatformInput {
@@ -49,6 +51,7 @@ fn input_release(owner: PlatformInput*, ms: f64): void {
     owner.pending.controller.x = 0.0; owner.pending.controller.y = 0.0;
     owner.pending.positioned = false; owner.pending.moved = false;
     owner.pending.dx = 0.0; owner.pending.dy = 0.0;
+    owner.pending.locked_dx = 0.0; owner.pending.locked_dy = 0.0;
     owner.pending.timestamp_ms = ms;
 }
 
@@ -69,6 +72,12 @@ fn input_fraction(value: f64): f64 {
     if value < 0.0 { return 0.0; }
     if value > 1.0 { return 1.0; }
     return value;
+}
+
+fn input_locked_motion(owner: PlatformInput*, dx: f64, dy: f64, ms: f64): void {
+    if !owner.pending.focused { return; }
+    owner.pending.locked_dx += dx; owner.pending.locked_dy += dy;
+    owner.pending.pointer_ms = ms; owner.pending.timestamp_ms = ms;
 }
 
 fn input_motion(owner: PlatformInput*, kind: PointerKind, id: i32, ms: f64, x: f64, y: f64,
@@ -135,5 +144,6 @@ fn sample_input(owner: PlatformInput*, width: u32, height: u32): InputSnapshot {
     }
     consume_edges(&owner.pending.keyboard); consume_edges(&owner.pending.controller.buttons);
     owner.pending.dx = 0.0; owner.pending.dy = 0.0; owner.pending.moved = false;
+    owner.pending.locked_dx = 0.0; owner.pending.locked_dy = 0.0;
     return frame;
 }

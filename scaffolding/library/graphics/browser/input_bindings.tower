@@ -44,6 +44,8 @@ fn emit_canvas_input(): void {
     emit("],['pen',"); print(convert(u32, PointerKind.Pen));
     emit("],['touch',"); print(convert(u32, PointerKind.Touch)); emit("]]);\n");
     emit("const motion = e => { if (!e.isPrimary || doc.activeElement !== canvas) return;\n");
+    // Older guests only expose the canvas-pixel motion export.
+    emit("if (doc.pointerLockElement === canvas) guest.canvas_input_locked_motion?.(owner,e.movementX,e.movementY,e.timeStamp);\n");
     method_line("const rect = ", "canvas", "getBoundingClientRect", "");
     method_line("const css = ", "win", "getComputedStyle", "canvas");
     emit("const sx = rect.width / canvas.offsetWidth, sy = rect.height / canvas.offsetHeight;\n");

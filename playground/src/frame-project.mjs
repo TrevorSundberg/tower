@@ -38,6 +38,7 @@ const pointerKinds = new Map([['mouse',1
 ],['touch',3
 ]]);
 const motion = e => { if (!e.isPrimary || doc.activeElement !== canvas) return;
+if (doc.pointerLockElement === canvas) guest.canvas_input_locked_motion?.(owner,e.movementX,e.movementY,e.timeStamp);
 const rect = canvas.getBoundingClientRect();
 const css = win.getComputedStyle(canvas);
 const sx = rect.width / canvas.offsetWidth, sy = rect.height / canvas.offsetHeight;

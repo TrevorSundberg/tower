@@ -30,6 +30,20 @@ Expose timestamped device events and per-frame snapshots with held, pressed and 
 
 ### Draw compatibility checks
 
+For camera motion, read `locked_dx` and `locked_dy` from `sample_input`.
+They sum the primary pointer's original `movementX` and `movementY` while
+this canvas owns pointer lock. Sampling consumes the sum. The absolute
+`x` and `y` are backing pixels at sampling time. The existing `dx` and
+`dy` accumulate backing-pixel deltas at each event's scale. Blur clears
+pending motion. Guests that manually list Wasm exports include
+`canvas_input_locked_motion` to receive locked deltas.
+
+Draw keeps its left-click lock request, Escape release and right-click
+action in the application. Its movement bindings also use A/D, E/Q and
+left Shift, and R retries streaming. The shared canvas keyboard provider
+currently forwards W/S and the arrows. Draw's window-level input after
+Play is a separate adoption step.
+
 Use Draw `a1392fac95e6dbace7a17cf19afc92d6be0a04b1` as the application reference. The rows below specify checks for Tower's platform work and Draw's eventual integration. The movement caps belong to Draw's camera policy. Pong uses its own fixed-step policy. [Draw source revision](https://github.com/TrevorSundberg/draw/tree/a1392fac95e6dbace7a17cf19afc92d6be0a04b1)
 
 | Owner | Action and expected observation |

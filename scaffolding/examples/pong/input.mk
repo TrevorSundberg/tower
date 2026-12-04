@@ -7,7 +7,7 @@ TOWERC ?= $(repo)/bootstrap/linux-x64/towerc
 CLANG ?= clang
 WASM_LD ?= wasm-ld
 BUILTINS ?= $(repo)/third_party/llvm-project/compiler-rt/lib/builtins
-exports := browser_display_event pong_open pong_play pong_stop pong_resize pong_close canvas_input_focus canvas_input_key canvas_input_motion canvas_input_cancel
+exports := browser_display_event pong_open pong_play pong_stop pong_resize pong_close canvas_input_focus canvas_input_key canvas_input_motion canvas_input_locked_motion canvas_input_cancel
 target := --target=wasm32-unknown-unknown
 
 .PHONY: web check
