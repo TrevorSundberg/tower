@@ -6,7 +6,7 @@ public sealed class Scene
 {
     struct Body { public Fixed64x3 Position, Velocity; }
     readonly Body[] bodies;
-    const int IslandSize = 16;
+    internal const int IslandSize = 16;
     const int SpringDivisor = 8, DragDivisor = 16;
 
     public Scene(int count)
@@ -26,11 +26,16 @@ public sealed class Scene
     public void Advance(int target, sbyte dx, sbyte dy)
     {
         if ((uint)target >= bodies.Length) throw new InvalidDataException("Unknown body");
+        AdvanceRange(new(0, bodies.Length), target, dx, dy);
+    }
+
+    internal void AdvanceRange(IslandRange range, int target, sbyte dx, sbyte dy)
+    {
         static Fixed64 Impulse(int v) => new Fixed32(v * 1024).Widen();
-        bodies[target].Velocity += new Fixed64x3(Impulse(dx), Impulse(dy), Impulse(-dx - dy));
-        for (int start = 0; start < bodies.Length; start += IslandSize)
+        bodies[range.Offset + target].Velocity += new Fixed64x3(Impulse(dx), Impulse(dy), Impulse(-dx - dy));
+        for (int start = range.Offset; start < range.End; start += IslandSize)
         {
-            int end = Math.Min(start + IslandSize, bodies.Length);
+            int end = Math.Min(start + IslandSize, range.End);
             for (int i = start; i < end; ++i)
             {
                 int prev = i == start ? end - 1 : i - 1;
@@ -42,8 +47,11 @@ public sealed class Scene
                 body.Velocity = (body.Velocity + (spring - drag)).ClampSpeed();
             }
         }
-        for (int i = 0; i < bodies.Length; ++i) bodies[i].Position += bodies[i].Velocity;
+        for (int i = range.Offset; i < range.End; ++i) bodies[i].Position += bodies[i].Velocity;
     }
+
+    internal void Verify(Scene other) =>
+        Verify(System.Runtime.InteropServices.MemoryMarshal.Cast<Body, long>(other.bodies.AsSpan()));
 
     public void WriteState(Stream output, bool full)
     {

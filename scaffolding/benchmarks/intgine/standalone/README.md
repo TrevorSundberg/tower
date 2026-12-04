@@ -98,6 +98,26 @@ loop uses that identity. The math check compares all three lanes to the
 general operator for both factors on the edge and seeded values. Use the
 source revision recorded with each timing table.
 
+## Standalone worker comparison
+
+Run `workers-check BODY_COUNT` with the tested library on the loader path
+to check both implementations at requested widths 1, 2 and 4 against direct
+serial C# after initialization and every tick. The check emits the same 128
+tick hashes as `generate BODY_COUNT 128 0` followed by the serial executable.
+It also sends explicit commands to both sides of each partition boundary and
+to the tail. The full standalone check runs all seven sizes from 1 to 65,535.
+
+Run `workers-measure 16385 128 11` for paired timings and final-state hashes
+on those same 128 generated commands. The .NET host schedules both arms
+with a bounded, synchronous `Parallel.For`. It partitions a globally
+initialized scene into disjoint ranges of 16-body islands, including the
+last short ring in the final range. Only the range owning the target receives
+the original impulse. Every other range uses a valid local index and zero
+impulse. Each Tower callback pins its slice for one ordinary native tick ABI
+call. The host joins all callbacks before it reads any state. One requested
+worker calls the direct serial path. Fewer islands than requested workers
+reduce the number of ranges. See the [reproduction and raw CSV](evidence/d7fc183c_wsl/README.md).
+
 ## Authoritative edit inputs
 
 The validator writes `revisions.txt`, one input basename per accepted-candidate

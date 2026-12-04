@@ -39,6 +39,16 @@ internal sealed unsafe class NativeScene
                 throw new InvalidDataException("Native scene rejected tick");
     }
 
+    internal void AdvanceRange(IslandRange range, int target, sbyte dx, sbyte dy)
+    {
+        int start = checked(1 + range.Offset * 6);
+        int words = checked(range.Count * 6);
+        var slice = storage.AsSpan(1, storage.Length - 2).Slice(start - 1, words);
+        fixed (long* data = slice)
+            if (Tick(data, (nuint)words, (uint)range.Count, (uint)target, dx, dy) != 1)
+                throw new InvalidDataException("Native scene rejected range tick");
+    }
+
     public ReadOnlySpan<long> State
     {
         get

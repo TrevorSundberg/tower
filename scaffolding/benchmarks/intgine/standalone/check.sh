@@ -88,3 +88,10 @@ done
 printf '%s\n' 17 17 corrected deleted inserted corrected 17 ring_positive ring_negative \
     ring_positive ring_negative ring_negative clamped converged clamped 17 > "$out/revisions.txt"
 (cd "$out" && sha256sum -c "$OLDPWD/$case_dir/expected.sha256")
+
+for count in 1 15 16 17 1025 16385 65535; do
+    "${ref[@]}" generate "$count" 128 0 > "$out/workers-$count.in"
+    "$out/scene" < "$out/workers-$count.in" > "$out/workers-$count.serial"
+    "${ref[@]}" workers-check "$count" > "$out/workers-$count.out"
+    cmp "$out/workers-$count.serial" "$out/workers-$count.out"
+done

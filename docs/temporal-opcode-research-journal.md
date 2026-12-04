@@ -211221,6 +211221,25 @@ recorded here for the owning compiler manager. Direct delivery to the
 President through the project peer endpoint returned HTTP 403 because
 the two manager registrations are unlinked.
 
+## Standalone spring island workers on Windows WSL2
+
+The Intgine manager assigned `d7fc183c-807e-44e1-8850-bacacab3a968` from
+`8c7eb15252ba3b2e4c4c1fec5090e7062ae1fc4c`. The managed host schedules
+both forward arms in disjoint 16-body island ranges using the same bounded
+.NET scheduler. Tower enters the existing Q32.32 native tick ABI per range.
+Global initialization preserves the seed stream and a join precedes state
+verification. Serial command streams and the native artifact digest match the
+pinned baseline. All lanes match per tick through 65,535 bodies, including
+partition edges and the short final ring. Restarting the seed in a nonzero
+native range in a detached mutation failed the oracle on body 16.
+
+At 16,385 bodies and 128 frozen ticks, 1/2/4 worker medians were
+29.829/15.704/11.597 ms for .NET and 6.169/4.916/2.986 ms for Tower.
+Both arms reached the requested peak overlap in every large parallel sample.
+Two-worker overhead dominated at 17 bodies. The repeat, serial drift,
+heap and CPU counters, toolchain, checksums and reproduction commands are in
+the [standalone evidence](../scaffolding/benchmarks/intgine/standalone/evidence/d7fc183c_wsl/README.md).
+
 ### Checked natural exponential in the temporal halo
 
 Rendering assignment `06b8778a-4d2e-42b8-9772-d621515659df` began on host 12 at

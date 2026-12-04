@@ -28,6 +28,14 @@ else if (args is ["measure", var size, var steps, var samples])
 {
     Measure.Run(int.Parse(size), int.Parse(steps), int.Parse(samples));
 }
+else if (args is ["workers-check", var checkSize])
+{
+    WorkerComparison.Check(int.Parse(checkSize), output);
+}
+else if (args is ["workers-measure", var workerSize, var workerSteps, var workerSamples])
+{
+    WorkerComparison.Measure(int.Parse(workerSize), int.Parse(workerSteps), int.Parse(workerSamples));
+}
 else if (args is ["math"])
 {
     MathChecks.WriteVectors();
@@ -58,4 +66,4 @@ else if (args.Length == 0 || args is ["native-check"])
         scene.WriteState(output, header[2] == 1);
     }
 }
-else throw new ArgumentException("Use stdin, native-check, math, generate BODY_COUNT TICKS FULL_STATE_FLAG or measure BODY_COUNT TICKS SAMPLES.");
+else throw new ArgumentException("Use stdin, native-check, math, generate BODY_COUNT TICKS FULL_STATE_FLAG, measure BODY_COUNT TICKS SAMPLES, workers-check BODY_COUNT or workers-measure BODY_COUNT TICKS SAMPLES.");
