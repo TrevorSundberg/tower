@@ -207215,14 +207215,26 @@ offset 8 with length 2, and surviving write 293. The candidate row, effect
 and dispatch pages were read before display acknowledgment. Retired slots
 remain addressable for inspection and reactivation until session close.
 
+**Withdrawn at `bb20b736`: heap checkpoint arm and derived comparisons.**
+The original harness passed an empty options object to `openGraphInput`.
+Its samples recorded the requested label and elapsed time but omitted the
+receipt version. The published host at this revision always selected
+opcodes. The archived heap samples cannot establish their backend, so the
+checkpoint retirement, unchanged-input and restoration times below, its RSS
+range and the comparisons with opcodes are withdrawn. The independent
+heap correctness checks and the opcode-to-opcode parser timings have their
+own evidence. Use the [direct-export comparison](#direct-graph-export-timing-controls)
+for heap latency and RSS.
+
 Two serial processes per arm, pinned to logical CPU 8 on the i7-11700KF,
 ran 103 inputs apiece with the same serial WASI reactor and source. After
 four warm-ups per process each mode had 66 samples. Median host wall/CPU
 milliseconds for retirement, unchanged input and restoration were
-0.059/0.058, 0.032/0.031 and 0.088/0.086. The checkpoint route measured
-1.768/1.766, 0.030/0.029 and 1.763/1.760. Node process peak RSS ranged
-from 155768 to 165016 KiB for opcodes and 159964 to 167104 KiB for
-checkpoints. The 64-bit guest's preview index peaked at 69824 bytes across
+0.059/0.058, 0.032/0.031 and 0.088/0.086 for the opcode arm. The
+withdrawn checkpoint-labeled samples were 1.768/1.766, 0.030/0.029 and
+1.763/1.760. Node process peak RSS ranged from 155768 to 165016 KiB for
+opcodes. The withdrawn arm reported 159964–167104 KiB. The 64-bit
+guest's preview index peaked at 69824 bytes across
 103 inputs. Logical slot and version counts stayed bounded. The same bulk
 parser's median sparse repair on the previous and changed reactor was
 0.113 and 0.111 ms. Execution used one worker with zero worker overlap.
@@ -207271,17 +207283,25 @@ ran zero opcodes. A request for a fifth, previously unrecorded lane failed
 and a repeat of the last displayed input ran zero. Fast keeps its own
 range restriction. LLVM execution is outside this Graph qualification.
 
+**Withdrawn at `22826e16`: changing-extent checkpoint arm and derived comparisons.**
+The historical `checkpoint-*.jsonl` files contain opcode index and lane
+counters. The host ignored the requested selector. The checkpoint-labeled
+edit and identical-input times and RSS range below are withdrawn, as is
+the conclusion that this fixture was slower with opcodes. The fixed-range
+before/after samples intentionally compared two opcode reactors. Use the
+[direct-export comparison](#direct-graph-export-timing-controls) for the
+changing extents.
+
 Two serial Node processes per arm on the i7-11700KF, logical CPU 8, used
 the same fixtures and checked outputs. After 11 warm-ups per process, a
 fixed-destination sparse edit had median wall/CPU 0.041/0.042 ms before
 and 0.040/0.040 ms after (132 samples each). Identical inputs measured
 0.030/0.030 and 0.028/0.028 ms (68 samples each). On the changing extents
-the 182 edited inputs took median 0.081/0.082 ms with opcodes and
-0.079/0.080 ms with checkpoints. The 18 identical inputs took 0.033/0.034
-and 0.030/0.031 ms respectively. Peak Node process RSS was 152256–153408
-KiB for opcodes and 153468–153684 KiB for checkpoints. This small fixture
-had a slightly higher median edit latency using the opcode path. Execution
-was serial. Initial production reactor SHA-256 was
+the 182 edited inputs took median 0.081/0.082 ms with opcodes. The 18
+identical inputs took 0.033/0.034 ms. Peak Node process RSS was
+152256–153408 KiB. The withdrawn checkpoint-labeled arm reported
+0.079/0.080 ms, 0.030/0.031 ms and 153468–153684 KiB respectively.
+Execution was serial. Initial production reactor SHA-256 was
 `015a1a829e8de9098a2600d8688531ebaafa0101f48528fd1364b0bae4667b75`
 under the same serial WASI SDK 34 Preview 1 release build.
 
@@ -207338,13 +207358,23 @@ new occurrence consumes the same history limit as cold recording. A
 request beyond that limit fails before publishing. Private staging costs
 are transient. The last accepted high-water row count survives edits.
 
+**Withdrawn at `87824731`: expanding-copy checkpoint arm and derived comparisons.**
+Both historical arms returned opcode data, including the newly added lane
+and retained index counters in the checkpoint-labeled files. The checkpoint
+edit and identical-input medians below and the comparisons derived from
+them are withdrawn. The RSS range quoted for the explicitly selected opcode
+process and the fixed-range comparison retain their original scope. Use the
+[direct-export comparison](#direct-graph-export-timing-controls) for the
+two expanding copies.
+
 On host 4, i7-11700KF CPU 8, two serial runs per arm used 111 inputs
 each. After 11 warm-ups per process, fixed-range sparse median wall/CPU
 changed from 0.041/0.042 to 0.043/0.044 ms across 132 samples. Its 68
 identical samples changed from 0.029/0.029 to 0.030/0.030 ms. For the
 two moving copies and resized output, 182 edits measured 0.083/0.084
-ms on Graph opcodes and 0.081/0.082 ms on the checkpoint baseline. The
-18 identical samples measured 0.034/0.034 and 0.034/0.035 ms. The
+ms on Graph opcodes. The 18 identical samples measured 0.034/0.034 ms.
+The withdrawn checkpoint-labeled arm reported 0.081/0.082 ms for edits
+and 0.034/0.035 ms for identical inputs. The
 opcode Node process peaked at 150760–156968 KiB. Worker overlap was zero.
 These small-program measurements include host transport and trace generation.
 
@@ -207422,8 +207452,9 @@ bootstrap compile diagnosed a capture in an unrelated imported file.
 Isolating the new phase enum identified colliding unqualified member
 names. Distinct phase names resolved it.
 
-**Correction to the two preceding copy timing comparisons.** Their
-checkpoint-labeled host invocations after `73a9f8c3b` actually returned
+**Direct-export measurements published at `5079b94b`.** The
+checkpoint-labeled host invocations for both copy fixtures after
+`73a9f8c3b` actually returned
 opcode receipts. The earlier checkpoint latency and memory conclusions
 for the single and double copy fixtures are withdrawn. Fixed-range
 before/after samples used opcodes intentionally. The parser fail-control
@@ -207455,6 +207486,60 @@ to 0.043/0.043 ms across 132 edits. Native and WASI Graph results at
 two guest widths do not qualify the Fast or LLVM implementations of
 first-visit control. Raw time, CPU, per-edit counts, history and
 ordinary-execution samples are in the assignment archive under `unseen/`.
+
+### Direct Graph export timing controls
+
+Host 4 replayed the original heap, copy-extent and copy-insertion input
+sequences using one published serial reactor for all six arms. The host
+modules and Tower resources came from `87824731c5e9a70b19a33cb571ad4bf71d2748b4`.
+Reactor SHA-256 was
+`672012b91378c59d7712a33a88e14b42b9db126854dda13240a74d2c1e9df79d`.
+Each process selected `tw_exec_graph_temporal_enable` (checkpoint v1)
+or `tw_exec_graph_opcode_enable` (Graph opcodes v2) directly. All 1,300
+samples asserted the version, source revision and input ticket in both
+the preview and the acknowledged receipt. Each checked both output byte
+sequences against ordinary fresh Graph execution for that input.
+
+Timing began before stdin transfer and included trace enablement, stepping
+in slices of 31, reading the preview receipt, output and source trace,
+acknowledging that ticket, and reading the accepted receipt and output.
+Fresh execution and log writes were outside the timed interval. An initial
+pilot captured only stdout from fresh execution. It failed on the heap's
+stderr bytes before producing a timing sample. The completed experiment
+read the combined raw output bytes from the ordinary step export.
+
+The i7-11700KF's logical CPU 8 was idle at the pre-run check. Both host
+timing locks covered the entire comparison. Node v24.22.3 used one
+8-byte Graph guest at a time, with two separate serial processes per
+fixture and version in v1, v2, v2, v1 order. Each heap process submitted
+103 inputs and dropped four warm-ups. Each copy process submitted 111
+and dropped eleven. The table gives medians over changed inputs in
+milliseconds and whole-process peak RSS ranges in KiB.
+
+| Fixture | Edits per version | v1 wall / CPU | v2 wall / CPU | v1 peak RSS | v2 peak RSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Heap retirement and restoration | 132 | 1.7375 / 1.7340 | 0.0827 / 0.0810 | 169484–169740 | 166260–169860 |
+| Single overlapping copy | 182 | 1.5905 / 1.5890 | 0.0806 / 0.0785 | 159232–160816 | 160956–161644 |
+| Two expanding copies | 182 | 1.5493 / 1.5470 | 0.0789 / 0.0770 | 159268–160040 | 158360–159844 |
+
+Heap retirement and restoration separately had median wall times of
+1.7316 and 1.7455 ms for v1, 0.0634 and 0.1013 ms for v2 (66 each).
+Identical-input median wall times for v1/v2 were 0.0279/0.0316 ms for
+heap (66 each), 0.0268/0.0291 ms for extent and 0.0280/0.0316 ms for
+insertion (18 each). These are host-to-reactor measurements. The earlier
+direct-export table at `5079b94b` used the published reactor for each
+fixture and ended its timer immediately after acknowledgment.
+
+The original parser fail control at `dc3fcdc3` called the v1 export
+directly. At both guest widths its version-1 receipt reported 451 steps
+on `(2+3)*(7-4)` and 434 on the left edit to `(2+8)*(7-4)`. Output
+changed from 15 to 30 and opcode pages were unavailable. Repeating that
+control on the common reactor reproduced its four original log lines
+byte for byte. It supplies a suffix-replay control independent of these
+timings. The sealed packet contains the original harnesses, withdrawn raw
+arms, per-fixture direct samples, common reactor, source and stdin bytes,
+raw preview and accepted receipts, timings, and reproduction commands.
+[Download the timing evidence](evidence/graph_checkpoint_timing_correction.tar.gz).
 
 ### Inserting the heap fixture's first conditional stderr write
 
