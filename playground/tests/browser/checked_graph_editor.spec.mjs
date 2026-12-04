@@ -1,5 +1,7 @@
+import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {expect, test} from '@playwright/test';
+import {downloadedProject, expectGraphWork, expectPlainBackends} from './project-helpers.mjs';
 
 const source = path => readFile(new URL(path, import.meta.url), 'utf8');
 const parser = await source('../../../scaffolding/tests/whole_program_bulk_expression_fixture.tower');
@@ -14,11 +16,12 @@ function observe() {
   Worker.prototype.postMessage = function (message, ...args) {
     if (message.wholeProgramTemporal && message.backend === 'interpreter') {
       window.graphOwner = this;
-      const {entry, id, graphTemporalVersion, displayedStreamId, stdin} = message;
+      const {entry, id, graphTemporalVersion, displayedStreamId, stdin, streamKey, pointerBytes, optimize, comments} = message;
+      const source = message.files?.find(file => file.path === entry)?.text;
       const terminal = ({data}) => {
-        if (data.id !== id || (!data.error && data.result?.status !== 'done')) return;
+        if (data.id !== id || (!data.error && !['done','error'].includes(data.result?.status))) return;
         this.removeEventListener('message',terminal);
-        window.graphEdits.push({entry,id,graphTemporalVersion,displayedStreamId,stdin,...data});
+        window.graphEdits.push({entry,id,graphTemporalVersion,displayedStreamId,stdin,streamKey,source,pointerBytes,optimize,comments,...data});
       };
       this.addEventListener('message',terminal);
     }
@@ -43,7 +46,7 @@ async function blank(page, text) {
   await page.locator('#build-targets summary').click();
 }
 
-async function edit(page, info, stdin, output, rejection = false) {
+async function edit(page, info, stdin, output, rejection = false, entry = 'main.tower') {
   const input = page.locator('#program-input'), pane = page.locator('#execution-output');
   const oldText = await pane.textContent();
   const before = await pane.getAttribute('data-stream');
@@ -54,7 +57,7 @@ async function edit(page, info, stdin, output, rejection = false) {
   await page.waitForFunction(count => window.graphEdits.length > count,count);
   const reply = await page.evaluate(() => window.graphEdits.at(-1));
   await info.attach('Graph '+reply.id,{body:JSON.stringify(reply),contentType:'application/json'});
-  expect(reply.entry).toBe('main.tower');
+  expect(reply.entry).toBe(entry);
   expect(reply.stdin).toBe(stdin);
   if (previous) expect(reply.displayedStreamId).toBe(previous.revision);
   await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy','false');
@@ -278,4 +281,145 @@ test('cancel and late delivery keep the last displayed Graph history', {tag:'@de
   await expect(page.locator('#execution-output')).toHaveText('25');
   expect(JSON.parse(await page.locator('#execution-output').getAttribute('data-stream'))).toEqual(right.stream);
   await checked(page,right);
+});
+
+test('project ZIP reopens with its own checked Graph entry and stdin history', async ({page},info) => {
+  test.setTimeout(120000);
+  const program = parser.replaceAll('evaluate_left','zip_left_operand');
+  const base = '(2+3)*(7-4)', changed = '(2+8)*(7-4)';
+  const picker = page.locator('#project-kind');
+  const toggle = page.locator('#whole-program-temporal');
+  const editor = page.getByRole('textbox',{name:'Tower source'});
+  const pane = page.locator('#execution-output');
+  const documentText = () => editor.evaluate(el => el.cmView.rootView.view.state.doc.toString());
+  const selected = () => picker.inputValue();
+
+  async function display(label, temporal) {
+    const frame = await page.evaluate(temporal => {
+      const pane = document.querySelector('#execution-output');
+      const reply = temporal && window.graphEdits.at(-1);
+      return {file:document.querySelector('#filename').textContent, stdin:document.querySelector('#program-input').value,
+        prior:reply?.displayedStreamId, candidate:reply?.id, displayed:JSON.parse(pane.getAttribute('data-stream')),
+        outputs:['execution-output','fast-output','llvm-output'].map(id => [id,document.getElementById(id).textContent]),
+        marks:Array.from(pane.querySelectorAll('mark'),mark => mark.textContent),
+        sourceMarks:Array.from(document.querySelectorAll('.tw-executed'),mark => [mark.dataset.traceStart,mark.dataset.traceEnd])};
+    },temporal);
+    await info.attach(label,{body:JSON.stringify(frame),contentType:'application/json'});
+  }
+
+  async function run(stdin, stdout, mode, entry = 'main.tower') {
+    const reply = await edit(page,info,stdin,stdout,false,entry).finally(() => display(mode+' '+entry,true));
+    expect(reply.source).toBe(program);
+    expect(reply).toMatchObject({pointerBytes:4,optimize:false,comments:true});
+    expectGraphWork(reply.stream,mode);
+    await checked(page,reply);
+    await expectPlainBackends(page);
+    const print = program.indexOf('print(evaluate_product');
+    expect(reply.opcodeReceipt.writes).toMatchObject([{stream:1,offset:0,length:Buffer.byteLength(stdout),
+      span:{file:entry,start:print,end:program.indexOf(';',print)}}]);
+    if (mode === 'fresh') {
+      expect(reply.opcodeReceipt.revision).toBe(reply.id);
+      expect(reply.stream.previousRevision).toBeUndefined();
+    }
+    return reply;
+  }
+
+  async function checkRepair(previous, stdin, stdout, entry) {
+    const reply = await run(stdin,stdout,'repair',entry);
+    expect(reply.streamKey).toBe(previous.streamKey);
+    expect(reply.opcodeReceipt.revision).toBe(previous.opcodeReceipt.revision);
+    expect(reply.stream).toMatchObject({previousRevision:previous.id,changedInputBytes:1,stdoutEdges:[0,2]});
+    const work = await occurrences(page,info,reply);
+    const names = reply.trace.rows.map(row => reply.trace.calls[row.invocation-1].name);
+    expect(names).toContain('zip_left_operand');
+    expect(names).toContain('evaluate_product');
+    expect(names).not.toContain('evaluate_right');
+    const write = reply.opcodeReceipt.writes[0];
+    expect(write).toEqual(previous.opcodeReceipt.writes[0]);
+    expect(work.map(({row}) => row)).toContainEqual(expect.objectContaining({id:write.occurrence,source:write.span}));
+    return reply;
+  }
+
+  async function plain(stdout) {
+    await page.locator('#execute').click();
+    await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
+    for (const id of ['execution-output','fast-output','llvm-output'])
+      await expect(page.locator('#'+id)).toHaveJSProperty('textContent',stdout);
+    expect(await pane.getAttribute('data-stream')).toBeNull();
+    await display('Ordinary execution '+stdout.trim(),false);
+  }
+
+  async function target(id, enabled) {
+    await page.locator('#build-targets summary').click();
+    await page.locator('#'+id).setChecked(enabled);
+    await page.locator('#build-targets summary').click();
+  }
+
+  await blank(page,program);
+  await target('optimize',false);
+  const original = await selected();
+  const first = await run(base,'15\n','fresh');
+  const download = page.waitForEvent('download');
+  await page.locator('#save').click();
+  const archive = await download;
+  const path = info.outputPath(archive.suggestedFilename());
+  await archive.saveAs(path);
+  await info.attach('saved project',{path,contentType:'application/zip'});
+  const saved = await downloadedProject(archive);
+  expect(saved).toMatchObject({name:'Checked stdin',active:'main.tower',stdin:base,temporalInput:true,
+    files:[{path:'main.tower',text:program}]});
+
+  // Leave a different project displayed and reload, so the exporting editor
+  // and its worker cannot supply the imported project's first result.
+  page.once('dialog', dialog => dialog.accept('Separate project'));
+  await page.locator('#new-project').click();
+  await expect(picker.locator('option:checked')).toHaveText('Separate project');
+  await expect.poll(documentText).toContain('print(42)');
+  await plain('42\n');
+  await page.reload();
+  await expect(picker.locator('option:checked')).toHaveText('Separate project');
+  await expect(toggle).not.toBeChecked();
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('#open').click();
+  await (await chooser).setFiles(path);
+  await expect(picker.locator('option:checked')).toHaveText('Checked stdin');
+  expect(await selected()).not.toBe(original);
+  await expect(page.locator('#filename')).toHaveText(saved.active);
+  await expect.poll(documentText).toBe(program);
+  await expect(page.locator('#program-input')).toHaveValue(base);
+  await expect(toggle).toBeChecked();
+  await expect(page.locator('#optimize')).not.toBeChecked();
+  const reopened = await run(base,'15\n','fresh');
+  expect(reopened.streamKey).not.toBe(first.streamKey);
+
+  const workers = page.workers().filter(worker => worker.url().endsWith('/execution-worker.js'));
+  const resources = await Promise.all(workers.map(worker => worker.evaluate(() =>
+    performance.getEntriesByType('resource').map(resource => resource.name)
+      .filter(url => /\/tower(?:-threads)?\.wasm$/.test(url)))));
+  const reactors = [...new Set(resources.flat())];
+  expect(reactors).toHaveLength(1);
+  const reactor = await page.request.get(reactors[0]);
+  expect(reactor.ok()).toBe(true);
+  await info.attach('Graph reactor',{body:JSON.stringify({resources,sha256:
+    createHash('sha256').update(await reactor.body()).digest('hex')}),contentType:'application/json'});
+
+  const left = await checkRepair(reopened,changed,'30\n','main.tower');
+  const same = await run(changed,'30\n','noop');
+  expect(same.stream).toMatchObject({sourceRevision:reopened.id,previousRevision:left.id,changedInputBytes:0});
+  expect(same.trace.rows).toEqual([]);
+  await expect(page.locator('.tw-executed,#execution-output mark')).toHaveCount(0);
+  const undo = await checkRepair(same,base,'15\n','main.tower');
+  await target('whole-program-temporal',false);
+  await plain('15\n');
+  await target('whole-program-temporal',true);
+  const restart = await run(base,'15\n','fresh');
+  expect(restart.streamKey).not.toBe(undo.streamKey);
+
+  const entry = 'zip_expression.tower';
+  page.once('dialog',dialog => dialog.accept(entry));
+  await page.locator('#rename-file').click();
+  await expect(page.locator('#filename')).toHaveText(entry);
+  const renamed = await run(base,'15\n','fresh',entry);
+  expect(renamed.streamKey).not.toBe(restart.streamKey);
+  await checkRepair(renamed,changed,'30\n',entry);
 });

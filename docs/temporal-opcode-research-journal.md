@@ -210480,6 +210480,63 @@ SHA-256 `e6656907242a701ad352ccd62234fc12c316b76203289bf51544191062fe489b`.
 Draw assignment `1a6d8834-9d38-5bdb-8c43-c1cb95ba7554` owns browser Play
 integration. Its application-level frame ordering and publication are pending.
 
+### Whole-program Graph history after a project ZIP round trip
+
+The Tower distributed compiler manager assigned host 11
+`286c8108-dbf5-4d58-ba0c-37f99cae220e`. On
+`5809fbedfa87a03ba393b1cc52b029e9737d7039`, a user-created project contained
+the one-read expression fixture with `evaluate_left` renamed to
+`zip_left_operand`. The editor's Save control wrote the ZIP. A second blank
+project printed 42. After reloading that editor, Open imported the saved ZIP
+under a new project ID. Both desktop Chromium and the configured Pixel 7
+profile recovered the exact entry text, stdin and whole-program checkbox.
+Each worker request used 4-byte pointers, optimization off and comments on.
+The archive stores the project option and stdin. The optimization preference
+survived the reload in browser storage.
+
+| Editor action | Source / input ticket | Guest dispatched / reused | Recorder rows checked | Output |
+| --- | --- | --- | ---: | --- |
+| Record before Save | 14 / 14 | 1,241 / 0 | 0 | 15 |
+| First Execute after Open | 10 / 10 | 1,241 / 0 | 0 | 15 |
+| Replace 3 with 8 in the left group | 10 / 12 | 65 / 1,176 | 1,786 | 30 |
+| Execute identical input | 10 / 14 | 0 / 1,241 | 11 | 30 |
+| Restore the original operand | 10 / 16 | 65 / 1,176 | 1,786 | 15 |
+| Disable, run ordinarily, re-enable | 21 / 21 | 1,241 / 0 | 0 | 15 |
+| Rename entry to `zip_expression.tower` | 25 / 25 | 1,241 / 0 | 0 | 15 |
+| Edit renamed entry's stdin | 25 / 27 | 65 / 1,176 | 1,786 | 30 |
+
+The two editor lifetimes can reuse ticket numbers. The worker's source key
+includes the new project ID. On the change and undo, the accepted Graph v2
+write at occurrence 1775 covered stdout [0,3), including the newline. Its
+changed bytes were [0,2). The operand-edge pages and dispatch list included
+the edited evaluator, product and print. The right evaluator had zero guest
+dispatches. The identical input produced empty source and output marks. The
+editor's file Rename control moved the checked print span [1323,1359) to the
+new entry path. Fast and LLVM independently produced each expected output.
+The evidence includes both ZIPs, worker replies, editor frames, checked rows
+and their producer edges.
+
+Run from `playground` with a corresponding built site:
+`npm run test:browser -- checked_graph_editor.spec.mjs -g 'project ZIP' --workers=1 --retries=0`.
+The original `whole-program-temporal.spec.mjs` release gate at `73a9f8c3`
+stopped at ROT13 insertion with ticket 17 displayed. Its blob is still
+`c8ba47b09d0ec0fd2d19fba0abf246d3d59f6702`. Loop insertion and
+integration replay belong to the control-flow owner, assignment `7cfdb252`.
+
+The worker used Linux x86-64, Xeon E5-2676 v3, Node 24.22.3, Playwright
+1.65.1 and one Playwright worker. Its serial Release Graph reactor from the
+assigned base had SHA-256
+`9759eda35dd8a15f9517718e74a169beb972ccb5939a184143d4589802652b97`.
+The independent LLVM reactor's gzip digest matched Jenkins #327's live
+manifest (`589162d56563468b6053e1dca33cbbb0e6d44a2f6fbf78153d0c4faae9e98af5`).
+The native tools used host LLVM 19, the checked-in bootstrap and WASI SDK 34.
+Linking inside the CRT configuration proot produced “output aliases a link
+input”. Running the same Ninja link directly on the host succeeded. The
+existing desktop parser control passed before extending the test. The first
+two-profile ZIP check took 46 seconds including launch. This adds a browser
+regression only. There is no change to compiler, renderer or guest execution
+to benchmark or sanitize.
+
 ### Whole-program checkbox requests the checked Graph entry
 
 Assignment `c082b85d-5183-4ee1-92ae-cb416a564230`, host 10. Inspected the
