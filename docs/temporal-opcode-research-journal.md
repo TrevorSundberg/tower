@@ -211118,3 +211118,15 @@ The assigned publisher rebased onto `8c14067a`, rebuilt from the public
 bootstrap, repeated the scalar and existing halo checks, then verified main
 `d5629fb3800d71da66b0a88e09631f829b85e321`. The [relocatable kit and invocation](../scaffolding/examples/shader_compute/temporal_halo/reconstruction/README.md)
 pin that producer. Its ELF hashes to `c665a99538b6a69813fb04c56d347af0edd28c29696b085fc832e9d41dcfcf23`.
+### Prediction repair phase breakdown
+
+The Intgine manager requested a benchmark-only breakdown on
+`ace4621627a0b7bba0ceb17278ce47de473facb4`. The unchanged 8/64-tick scene
+matched frozen states and prior effect traces. At 64 ticks, Graph's
+clamp-equivalent edit spent median 1.206 ms in begin/input and 2.665 ms
+in accept, with 20 guest dispatches and 467,348 entries in each repair
+array before accept. These enclosing phases do not isolate individual
+loops. The identical input retained zero repair-array entries and
+dispatched zero guest opcodes. The [receipt](../scaffolding/benchmarks/intgine/prediction/evidence/ace46216-phases/README.md)
+includes paired fresh timings, raw counters, commands and the focused clamp
+reproducer for the compiler manager.
