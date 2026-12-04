@@ -100,7 +100,24 @@ for sample in $(seq "${SAMPLES:-5}"); do
                 "$build/tower-execution-tests" "$(realpath scaffolding)" intgine-prediction "$backend" \
                 "$(realpath "$fixture/$source.tower")" "$prefix.trace" "${pairs[@]}" > "$prefix.raw" 2> "$prefix.log" || result=$?
             printf '%s,%s,%s,%s\n' "$case_name" "$backend" "$sample" "$result" >> "$out/status.csv"
-            awk -F, 'NR == 1 || (NF == 13 && $13 ~ /^[0-9]+$/)' "$prefix.raw" > "$prefix.csv"
+            # Rejected runs can append diagnostics after their last accepted revision.
+            # The runner's header includes the phase counters when available.
+            awk -F, -v revisions="$((${#pairs[@]} / 2))" -v result="$result" '
+                NR == 1 && $1 == "input" && $3 == "guest_dispatched" && $13 == "index_bytes" {
+                    width = NF; print; next
+                }
+                width && NF == width {
+                    numeric = 1
+                    for (field = 2; field <= NF; field++) if ($field !~ /^[0-9]+$/) numeric = 0
+                    if (numeric) { print; rows++; next }
+                }
+                !result { print FILENAME ": invalid metrics at line " FNR > "/dev/stderr"; exit 1 }
+                END {
+                    if (!result && rows != revisions) {
+                        print FILENAME ": expected " revisions " revisions, found " rows+0 > "/dev/stderr"; exit 1
+                    }
+                }
+            ' "$prefix.raw" > "$prefix.csv"
             if [[ $case_name == scene-stable && $result == 0 ]]; then
                 awk -F, '
                     NR == 2 { if ($3 == 0 || $5 == 0) exit 1 }

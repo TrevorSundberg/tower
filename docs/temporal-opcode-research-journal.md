@@ -211258,6 +211258,33 @@ dispatched zero guest opcodes. The [receipt](../scaffolding/benchmarks/intgine/p
 includes paired fresh timings, raw counters, commands and the focused clamp
 reproducer for the compiler manager.
 
+### Reproducing standalone prediction receipts with the phase counters
+
+On `8c7eb15252ba3b2e4c4c1fec5090e7062ae1fc4c`, the prediction runner
+emitted 22 columns. Its shell collector still selected 13-column rows.
+The original collector kept only the header from a successful eight-revision
+Graph sequence. This also blocked the stable-input setup used by `latency.sh`.
+The collector now reads the header width, retains the numeric counters and
+checks that each successful invocation produced a row per requested revision.
+Rejected candidates retain the preceding accepted rows and the raw diagnostic.
+
+The Intgine manager exercised the transport with the eight-tick Graph and
+Fast sequences in both published formats. All 32 rows compared byte for
+byte. Removing a revision, truncating a row, replacing a counter with text
+and renaming the index column each failed. One cold Fast sample in the phase
+CSV used spaces between the counters. Restoring its delimiters preserved
+every value. All 210 published intervals equal the sum of their four phases.
+These checks use retained measurements. The change is in the collector
+after the timed process exits.
+
+The reported Jenkins consoles for #353–366 stopped at the Wasm callback
+table check. #367–369 and #371 reached site packaging and exceeded its
+4,194,304-byte limit by 23,871 bytes. #370 lost its executor. #372 and #373
+passed the standalone math and state checks and exceeded the same limit
+by 43,042 and 43,344 bytes respectively. The live site receipt still named
+`83438234bb7a3776a1fc6d4345eea2ab684fda67`. The compiler manager tracks
+the packaging repair under assignment `40bb3891-6874-430c-aacd-a9a2bbfd50ef`.
+
 ### Windows canvas input qualification, 127873e3
 
 The isolated Windows worker compared 8c14067a608e2f14843f91a7b5ab7f43d70aa2ee

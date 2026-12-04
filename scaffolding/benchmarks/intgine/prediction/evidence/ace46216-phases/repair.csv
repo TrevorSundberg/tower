@@ -1,5 +1,5 @@
 ticks,backend,case,sample,revision,input,wall_ns,guest_dispatched,reused,later_body_dispatched,recorder_dispatches,input_bytes_changed,memory_bytes_changed,created,retired,changed_writes,history_rows,index_bytes,begin_ns,step_ns,prepare_ns,accept_ns,clock_min_delta_ns,inspected,edges_checked,value_rows,dirty_rows
-64,fast,cold,0,0,64-predicted.in 74941991 197616 0 8192 0 0 0 0 0 1088 473688 114074432 1647645 73272730 17062 4554 12 0 0 0 0
+64,fast,cold,0,0,64-predicted.in,74941991,197616,0,8192,0,0,0,0,0,1088,473688,114074432,1647645,73272730,17062,4554,12,0,0,0,0
 64,fast,changing,0,1,64-corrected.in,4624387,513,197103,0,190,1,5,0,0,29,473688,114074432,1436611,535654,6289,2645833,12,466899,1720,473688,473688
 64,fast,changing,0,2,64-predicted.in,4347262,513,197103,0,190,1,5,0,0,29,473688,114074432,1248831,438495,6523,2653413,12,466899,1720,473688,473688
 64,fast,changing,0,3,64-corrected.in,4597692,513,197103,0,190,1,5,0,0,29,473688,114074432,1203900,532352,5947,2855493,12,466899,1720,473688,473688
