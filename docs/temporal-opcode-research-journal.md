@@ -210365,14 +210365,32 @@ fixed. Play restarted presentation. The held-key, Tab, pointer, cancelled
 motion, independent owner and DPR transitions were checked on the two-court
 Canvas2D reference.
 
-With the verified Jenkins #327 LLVM reactor, the same running script game
-accepted an edit to the indexed command producer: changing instance count to
-zero left all 245760 pixels at RGB (17,34,51). Invalid syntax preserved
-that frame; restoring one drew the court again. In the ordinary CLI profile
-the full game recompiled from `play.tower`. A fragment edit set green to
+The separately served `play.html` callback used the verified Jenkins #327
+LLVM reactor for its script edit. Setting the indexed instance count to zero
+cleared the whole court. The rejected edit preserved that result and restoring
+one drew the court again. The following dimensions come from the original
+capture and the later editor comparisons on host 12. All targets used
+`rgba8unorm` with clear color (17, 34, 51, 255).
+
+| Capture and entry point | Backing pixels | Active pixels | Packed RGBA8 bytes | Packed bytes/row |
+| --- | ---: | ---: | ---: | ---: |
+| `compute-zero.png`, separately served moving callback | 640 × 384 | 245,760, all clear | 983,040 | 2,560 |
+| `catalog-final.log`, moving Playground editor, script edit | 261 × 156 | 40,716, all clear | 162,864 | 1,044 |
+| `editor-script-compute.rgba`, fixed replay in the Playground editor | 320 × 192 | 61,440, all clear | 245,760 | 1,280 |
+| `cli-stock.rgba`, fixed CLI replay with digest `5e9e6ed5…` | 320 × 192 | 61,440, including 381 non-clear | 245,760 | 1,280 |
+
+The callback saved a DevTools RGB8 screenshot. Decoding it at its native
+three bytes per pixel yields 737,280 bytes at 1,920 bytes/row. Its RGBA8
+layout above is the opaque four-channel expansion. The moving editor counted
+the backing canvas with `getImageData`. The two fixed captures saved packed
+RGBA8. All four checks observed presented images. None recorded a mapped
+GPU color buffer, so its mapped length and physical row pitch are unknown.
+
+The ordinary CLI profile also ran through the separately served callback.
+It recompiled the full game from `play.tower`. A fragment edit set green to
 zero on every covered pixel. Halving vertex clip Y reduced the vertical
-bounds from 177 to 89 pixels. Invalid syntax left the accepted executable in
-service; restoring the source reproduced its SHA-256
+bounds from 177 to 89 pixels. The executable survived the failed edit.
+Restoring the source reproduced the stock `play.wasm` SHA-256
 `1c69a93c21b0c376303a05a0a936533b5e6735a46818ca7e4e8eaa9d9b1973da`.
 
 The #327 IDE frontend rejected the same smooth stage at offset 221 with
