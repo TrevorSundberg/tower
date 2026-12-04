@@ -212339,6 +212339,19 @@ The first local build attempts lacked the LLVM shared-library and clang search
 paths. Reusing the installed toolchain resolved both. The verified guest
 bytes allow reuse of the existing rendering measurements.
 
+[Jenkins #384](https://kinmenkill.com/agents/jenkins/job/tower/384/console)
+on `bd5678a986cd57a10396f148467f917d93a9da3a` repeated the same Pong
+audit failure at byte 1717. The full Node suite had 539 passes, one
+failure and two skips. Jenkins listed zero artifacts. Git ancestry places
+the entry repair `de6636850392844115aaec7e4527fa1bd50e61eb` after #384
+and in [#385](https://kinmenkill.com/agents/jenkins/job/tower/385/console)
+at `27ee08832598de6aafd806de7a1b81d6e1f690ad`. Both builds packaged
+26 first-edit objects with the same collector key. On #385 the owned-path
+audit and both related import tests passed. The full Node suite finished
+with 540 passes, zero failures and two skips. When its 273 browser tests
+started, the [hosted receipt](https://tower-lang.org/kinmen-build.json)
+still identified #327 at `83438234`.
+
 #### Unused locals in the temporal reconstruction entry
 
 Draw receipt `6c982513-0449-44d6-a2c2-3b37da26cca6` reports that its own
