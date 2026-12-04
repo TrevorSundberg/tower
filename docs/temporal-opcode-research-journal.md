@@ -210878,6 +210878,24 @@ These are payload and bounds measurements on the public standalone fixture.
 Original Intgine world residency and the relative stress timings still
 depend on access to its pinned sources and inputs. The simulation is
 unchanged by the additional checks.
+## Standalone Intgine prediction latency against fresh execution
+
+Assignment 06f23288-4e94-4b71-8fc0-aed5b40aad01 measured the unchanged
+standalone scene on compiler base 9e839a5c54eacde39ab13263f99ad4741a573673.
+The prediction harness gained fresh in-process Graph and Fast execution
+with a retained checked program and real buffered platform I/O. The C#
+stdin oracle and the batched managed benchmark use the same simulation.
+Initial Tower harness builds exposed a reserved identifier and a libc
+signature mismatch, both resolved within benchmark code.
+
+Graph's first repair beat fresh Graph at 8 ticks and lost at 64 ticks.
+Fresh Fast led changing and clamp-equivalent repairs at both lengths.
+Both retained backends matched the full oracle, kept independent bodies
+reusable and accepted the 64-tick sequence. The report records the
+timing and I/O boundaries, raw sample distributions, per-process CPU and
+RSS, retained index sizes and the separate .NET cost.
+See the [prediction latency evidence](../scaffolding/benchmarks/intgine/prediction/evidence/06f23288/README.md).
+
 ## Standalone Intgine prediction corrections
 
 Assignment 87b3108c-033a-4f02-8a9c-8741e22a36c8 started from

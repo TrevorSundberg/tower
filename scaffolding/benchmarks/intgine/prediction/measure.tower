@@ -14,6 +14,85 @@ import ...library.temporal_source_diff;
 import ...library.bytes_types;
 import ...library.bytes_interface;
 
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fclose(file: void*): i32;
+extern fn fread(data: void*, size: usize, count: usize, file: void*): usize;
+extern fn fwrite(data: void*, size: usize, count: usize, file: void*): usize;
+extern fn fflush(file: void*): i32;
+extern fn ferror(file: void*): i32;
+
+struct PredictionFiles {
+    input: void*;
+    output: void*;
+}
+
+fn prediction_platform(session: ExecutionSession*, node: void*, args: u64*, count: usize, result: u64*): bool {
+    var name = sem_get(node).name.data;
+    var reading = strcmp(name, "platform_read") == 0;
+    if count != 3 || (!reading && strcmp(name, "platform_write") != 0) { return false; }
+    *result = ~convert(u64, 0);
+    if args[0] != (reading ? 0 : 1) { return true; }
+    var length = convert(usize, args[2]);
+    var data = interpreter_bytes(&session.machine, args[1], length, 0);
+    if data == null { return true; }
+    var files = bits(PredictionFiles*, session.output_context);
+    if reading {
+        var received = fread(bits(void*, data), 1, length, files.input);
+        if ferror(files.input) == 0 { *result = convert(u64, received); }
+    } else {
+        *result = convert(u64, fwrite(bits(void*, data), 1, length, files.output));
+    }
+    return true;
+}
+
+fn prediction_fresh(session: ExecutionSession*, fast: bool, argc: i32, argv: u8**): i32 {
+    var actual: ByteBuffer = default;
+    defer bytes_dispose(&actual);
+    var reference: ByteBuffer = default;
+    defer bytes_dispose(&reference);
+    var budget = session.machine.budget;
+    var clock_delta: u64 = ~convert(u64, 0);
+    for (var sample: usize = 0; sample < 512; sample++) {
+        var before = driver_clock();
+        var delta = driver_clock() - before;
+        if delta != 0 && delta < clock_delta { clock_delta = delta; }
+    }
+    execution_check(clock_delta != ~convert(u64, 0), "fresh prediction clock advances");
+    puts("input,wall_ns,guest_steps,clock_min_delta_ns");
+    for (var arg: i32 = 6; arg < argc; arg += 2) {
+        var files: PredictionFiles = { input: fopen(argv[arg], "rb"), output: fopen(argv[5], "wb") };
+        execution_check(files.input != null && files.output != null, "open fresh prediction transport");
+        session.output_context = bits(void*, &files);
+        session.foreign_call = prediction_platform;
+        var start = driver_clock();
+        if fast { execution_check(execution_session_fast(session), "prepare fresh Fast"); }
+        execution_run(session, 1024, 10240000);
+        execution_check(session.machine.done && !session.machine.failed, session.error.data ?? "fresh prediction did not complete");
+        execution_check(fflush(files.output) == 0, "flush fresh prediction output");
+        var elapsed = driver_clock() - start;
+        var steps = session.machine.steps;
+        execution_check(fclose(files.input) == 0 && fclose(files.output) == 0, "close fresh prediction transport");
+        execution_check(driver_read_file(argv[5], &actual) && driver_read_file(argv[arg+1], &reference)
+            && execution_bytes_equal(actual.data, actual.length, reference.data, reference.length), argv[arg]);
+        var row: ByteBuffer = default;
+        defer bytes_dispose(&row);
+        execution_check(execution_append_text(&row, argv[arg]), "record fresh input identity");
+        opcode_test_number(&row, ",", convert(usize, elapsed));
+        opcode_test_number(&row, ",", convert(usize, steps));
+        opcode_test_number(&row, ",", convert(usize, clock_delta));
+        execution_check(host_text_terminate(&row), "terminate fresh measurement");
+        puts(row.data);
+        if session.fast != null { fast_interpreter_dispose(session.fast); session.fast = null; }
+        interpreter_storage_dispose(&session.machine);
+        session.machine = default;
+        session.machine.budget = budget;
+        session.machine.stack = InterpreterRootBase;
+        session.machine.heap = InterpreterStackBytes;
+        session.started = false;
+    }
+    return 0;
+}
+
 fn prediction_metrics(run: GraphTemporalRun*, input: u8*, elapsed: u64, later: usize): void {
     var line: ByteBuffer = default;
     defer bytes_dispose(&line);
@@ -70,8 +149,10 @@ fn prediction_trace(trace: ByteBuffer*, run: GraphTemporalRun*, prior: GraphTemp
 fn prediction_run(req: DriverRequest*, argc: i32, argv: u8**): i32 {
     // RESOURCE_ROOT intgine-prediction graph|fast SOURCE TRACE INPUT EXPECTED ...
     execution_check(argc >= 8 && (argc - 6) % 2 == 0, "prediction arguments");
-    var fast = strcmp(argv[3], "fast") == 0;
-    execution_check(fast || strcmp(argv[3], "graph") == 0, "prediction backend");
+    var fresh_fast = strcmp(argv[3], "fresh-fast") == 0;
+    var fresh = fresh_fast || strcmp(argv[3], "fresh-graph") == 0;
+    var fast = fresh_fast || strcmp(argv[3], "fast") == 0;
+    execution_check(fresh || fast || strcmp(argv[3], "graph") == 0, "prediction backend");
     var source: ByteBuffer = default;
     defer bytes_dispose(&source);
     execution_check(driver_read_file(argv[4], &source), "read prediction source");
@@ -79,10 +160,9 @@ fn prediction_run(req: DriverRequest*, argc: i32, argv: u8**): i32 {
     var session: ExecutionSession = default;
     defer execution_session_close(&session);
     execution_compile(&session, source.data, 8, req.modules);
+    if fresh { return prediction_fresh(&session, fast, argc, argv); }
     var base = execution_semantic_entry_base(req.modules);
     var request: TemporalOpcodeRequest = default;
-    execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
-        && opcode_test_enable(&session, request, fast), "enable actual prediction opcode backend");
     var accepted: ByteBuffer = default;
     defer bytes_dispose(&accepted);
     var input: ByteBuffer = default;
@@ -97,6 +177,10 @@ fn prediction_run(req: DriverRequest*, argc: i32, argv: u8**): i32 {
         execution_check(driver_read_file(argv[arg], &input) && driver_read_file(argv[arg+1], &oracle), "read revision fixture");
         var identical = arg != 6 && execution_bytes_equal(input.data, input.length, accepted.data, accepted.length);
         var start = driver_clock();
+        if arg == 6 {
+            execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
+                && opcode_test_enable(&session, request, fast), "enable actual prediction opcode backend");
+        }
         var image = init(SourceSnapshot) { data: input.data, size: input.length };
         execution_check(execution_session_graph_begin(&session, 1, convert(u64, arg), image), "begin prediction revision");
         for (var slice: usize = 0; slice < 10000 && !session.machine.done && !session.machine.failed; slice++) {
