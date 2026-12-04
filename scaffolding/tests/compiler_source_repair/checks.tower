@@ -144,6 +144,10 @@ fn check_object_coverage(path: u8*, outputs: u8**, count: usize): i32 {
     var calls: usize = 0;
     var constants: usize = 0;
     var emits: usize = 0;
+    var enum_queries: usize = 0;
+    var dirty_queries: usize = 0;
+    var members: usize = 0;
+    var zero_members: usize = 0;
     var offset: usize = 0;
     var at = trace.data;
     while *at != 0 {
@@ -169,6 +173,17 @@ fn check_object_coverage(path: u8*, outputs: u8**, count: usize): i32 {
             if field(at, "offset=") != offset { return 1; }
             sites++;
         }
+        if strstr(at, "enum_check ") == at {
+            if field(at, "rows=") == 0 { return 1; }
+            enum_queries++;
+            dirty_queries += convert(usize, field(at, "dispatched=") != 0);
+        }
+        if strstr(at, "enum use=") == at {
+            var number = field(at, "bits=");
+            if number > 1 || field(at, "ordinal=") != number+1 || field(at, "member=") == 0 { return 1; }
+            members++;
+            zero_members += convert(usize, number == 0);
+        }
         if strstr(at, "llvm_call caller=llvm_worker_emit_shader callee=tower.fn.emit_bound_word_shader ") == at {
             if field(at, "arguments=") != 10 { return 1; }
             calls++;
@@ -189,9 +204,13 @@ fn check_object_coverage(path: u8*, outputs: u8**, count: usize): i32 {
         if strstr(at, "revision=") == at && field(at, "file=") == 1 {
             var reached: usize = revision == 4 ? 0 : 1;
             if revision >= count || field(at, "revision=") != revision || field(at, "status=") != 0
+                || enum_queries != (reached+1)*2 || members != reached+1
+                || dirty_queries != ((revision == 3 || revision == 5) ? 2 : 0)
+                || zero_members != convert(usize, revision == 3)
                 || scans != 2 || literals != 1 || sites != 1 || calls != reached || constants != reached || emits != 1 {
                 puts("Unexpected presentation-unit emission receipt"); return 1;
             }
+            enum_queries = 0; dirty_queries = 0; members = 0; zero_members = 0;
             scans = 0; literals = 0; sites = 0; calls = 0; constants = 0; emits = 0;
             revision++;
         }
