@@ -13,6 +13,26 @@ the pinned Editor, package lock, Windows checksums and native samples.
 Other reference fixtures cover the [packet codec](packet_codec/README.md)
 and [prefab hierarchy](prefab/README.md).
 
+## Measured against Unity Burst
+
+Both fixtures checked their outputs before timing on an Intel Core Ultra 9
+285K. Times below are median wall times for the whole sample.
+
+| Workload | Optimized Tower | Unity Burst |
+| --- | ---: | ---: |
+| 65,537 entities × 32 updates, serial | 8.594 ms | 6.527 ms |
+| 65,537 packets × 64 encode/hash/decode batches, serial | 27.928 ms | 94.838 ms |
+
+The ECS pair ran natively on Windows. Unity Burst 2.0.0 with Entities 6.6.0
+included scheduling and completion. Tower traversed an open ECS view.
+Unity took 1.647 ms with four workers configured. Actual worker overlap and
+a threaded Tower run of that query remain unmeasured. [ECS samples](entity_iteration/README.md)
+
+The codec paired native Windows Burst 1.8.25 with Linux Tower under WSL2.
+Unity forced per-access safety checks. Tower checked available lengths and
+guard bytes using raw pointers. The speed ratio includes those differences.
+[Codec samples and compiler output](packet_codec/warm-serial.md)
+
 ## Standalone results
 
 On a Core Ultra 9 285K, 16,385 bodies over 128 serial spring ticks took

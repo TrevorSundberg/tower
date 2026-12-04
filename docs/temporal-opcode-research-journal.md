@@ -212287,3 +212287,31 @@ EOF and sign edits, and the 17-body cold retaining run still failed.
 The standalone fixture used its shipped general multiply.
 [Prediction evidence](../scaffolding/benchmarks/intgine/prediction/evidence/a27f5d98-fast-wsl/README.md) ·
 [Spring evidence](../scaffolding/benchmarks/intgine/standalone/evidence/a27f5d98-fast-wsl/README.md)
+
+### Compiler output for the timed Intgine packet codec
+
+The owner requested machine code and IR from both compilers for the timed
+kernels. On Debian x64 the Intgine manager ran the checked-in timing generator
+from `10af2be3` on project revision `a28a1e0d0c59657c9a9d49f26be44c2844b76a35`.
+The checked-in Linux compiler and Debian LLVM 19.1.7 emitted the six objects
+described in the [reproduction](../scaffolding/benchmarks/intgine/packet_codec/warm-serial.md#reproduce).
+All six headers matched the requested platform and pointer width. Each
+optimized module retained the FNV prime and expected checksum. The output
+directory collision control refused to overwrite the first result. Linux
+i686 failed before emitting an object. The per-target checksum manifests,
+IR, objects, disassemblies, pass remarks and refusal are in conversation
+artifact `packet_tower_codegen_a28a1e0d.tar.gz`, SHA-256
+`e6964edcaf464bb9f0714e9b441c8d59b042d88de7eb21c78010f6abb81d59ca`.
+This export ran outside measurement and supplies no new runtime samples.
+
+The registered Windows spring comparison has receipt
+`6d3db7f6-88ab-428f-a90d-ee86d67c58b3`. The manager coordinator rejected
+a live message to this external job with HTTP 400. External assignment
+`948c7ea9-912c-48c5-9b10-42f5442f51bc` carries the Burst capture request
+for ECS, the timed codec and the public spring entry, using each installed
+version and package lock. Those outputs require a separate compiler receipt.
+
+Jenkins #382 packaged the 26 first-edit objects, then failed the module
+path audit on `examples/pong/browser.tower` at `import selected_provider as
+browser;` with the provider reported as unconfigured. Tower and parser tests
+passed. The live publication receipt still identified #327 at inspection.

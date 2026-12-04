@@ -384,9 +384,12 @@ compiler dependencies with that manager through the President.
 - Verify checksums before timing. Pair scalar/SIMD and serial/threaded runs on
   one isolated executor. Publish hardware, target triples, flags, warmup,
   repeated samples, distribution, wall and CPU time, actual worker overlap,
-  allocations and peak/retained memory. Retain artifact hashes, optimized and
-  unoptimized LLVM IR where available, vectorization diagnostics and x86-64
-  and ARM64 assembly. Identify cross-compilation and unavailable combinations.
+  allocations and peak/retained memory. For each timed job, capture both
+  Burst's and Tower's pre-optimization and optimized LLVM IR, vectorization
+  diagnostics and assembly for x86, x64, ARMv7 and ARM64 where available.
+  Record the entry, ABI, CPU features, safety options and artifact hashes.
+  Identify the targets that actually ran and retain diagnostics for unavailable
+  combinations.
   Journal regressions, the first passing pair, exact invocations and outputs.
   Schedule new CI on Jenkins.
 - After the comparison, audit the pinned read-only C# implementation. Port

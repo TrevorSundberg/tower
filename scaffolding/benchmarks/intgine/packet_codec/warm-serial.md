@@ -41,6 +41,26 @@ parallel scaling and ECS workloads remain open.
 
 ## Reproduce
 
+To inspect the **timed kernel**, generate its two harness sources and emit a
+Tower object with the following command from a Linux checkout with LLVM 19.
+Supply a new output directory per triple.
+
+```sh
+bash scaffolding/benchmarks/intgine/packet_codec/emit_tower.sh i686-pc-windows-msvc out-x86
+(cd out-x86 && sha256sum -c SHA256SUMS)
+```
+
+At source revision `a28a1e0d0c59657c9a9d49f26be44c2844b76a35` the
+Windows x86, x64 and ARM64 objects were COFF. Linux x64, ARMv7 hard-float
+and AArch64 produced ELF. Linux `i686-pc-linux-gnu` exited 1 with
+`Unsupported target memory layout`. The export retains raw and optimized IR,
+the object header, disassembly with relocations, generated inputs, toolchain
+identity and hashes. The separate LLVM 19 O2 diagnostic pass produced empty
+remarks files for Windows x86 and Linux ARMv7. Each successful export had
+the packet loop in its raw IR and the FNV multiply and expected checksum in
+optimized IR. These objects include an external reference to the Linux clock
+used by the timing harness. Object emission alone measures no target runtime.
+
 Generate the two timing harnesses from the unchanged correctness fixture
 with Python 3 from the Tower checkout root.
 
