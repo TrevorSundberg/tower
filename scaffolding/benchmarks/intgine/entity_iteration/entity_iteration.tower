@@ -1,7 +1,15 @@
 import tower;
+import library.platform;
 import ...library.entities;
 import ...host.memory;
 import ...library.entity_types;
+import ...library.work_pool;
+import ...library.work_budget_types;
+import ...host.work_windows;
+import ...host.work_dispatch;
+
+extern fn GetEnvironmentVariableA(name: u8*, value: u8*, capacity: u32): u32;
+extern fn GetCurrentThreadId(): u32;
 
 extern fn QueryPerformanceCounter(value: i64*): i32;
 extern fn QueryPerformanceFrequency(value: i64*): i32;
@@ -66,7 +74,46 @@ fn advance(query: EntityTableQuery*): void {
     }
 }
 
-fn measure(count: usize, reference: i64): void {
+// The coordinator owns the open view and the complete row partition until
+// WorkPool joins. Position slots belong to distinct entities. No structural
+// mutation, view close, or component release is allowed during the batch.
+struct ReadColumns { ids: EntityComponent**; velocities: EntityComponent**; }
+struct WriteColumn { positions: EntityComponent**; }
+struct RowJob {
+    reads: ReadColumns; writes: WriteColumn; count: usize; first: usize;
+    observe: bool; thread: u32; start: i64; end: i64;
+}
+
+fn advance_range(payload: void*): void {
+    var job = bits(RowJob*, payload);
+    if job.observe {
+        job.thread = GetCurrentThreadId();
+        check(QueryPerformanceCounter(&job.start) != 0);
+    }
+    for (var row: usize = 0; row < job.count; row++) {
+        var id = *bits(i32*, job.reads.ids[row].data);
+        var pos = bits(Pair*, job.writes.positions[row].data);
+        var vel = bits(Pair*, job.reads.velocities[row].data);
+        pos.x += vel.x + (id & 1);
+        pos.y += vel.y;
+    }
+    if job.observe { check(QueryPerformanceCounter(&job.end) != 0); }
+}
+
+fn paired_tick(query: EntityTableQuery*, pool: WorkPool*, jobs: void**, count: usize, workers: usize): void {
+    if workers == 1 { advance(query); }
+    else { check(work_pool_batch(pool, jobs, count, 0, workers - 1)); }
+}
+
+fn await_pair(): void {
+    var command: u8;
+    check(platform_read(0, &command, 1) == 1 && command == 120);
+}
+
+fn measure(count: usize, reference: i64, workers: usize): void {
+    if workers != 0 { await_pair(); }
+    var setup_start: i64; var query_start: i64; var setup_end: i64;
+    check(QueryPerformanceCounter(&setup_start) != 0);
     var store = entity_store_create();
     check(store != null);
     var kinds: Entity*[3];
@@ -92,11 +139,42 @@ fn measure(count: usize, reference: i64): void {
         *bits(Pair*, pos.data) = position(convert(i32, index));
         *bits(Pair*, vel.data) = velocity(convert(i32, index));
     }
+    check(QueryPerformanceCounter(&query_start) != 0);
     var view = entity_view_open(kinds[0]);
     check(view != null);
     var query = entity_view_tables(view, &kinds[0], 3);
     check(query != null && entity_table_query_count(query) == count);
-    for (var sample: i32 = -1; sample < 9; sample++) {
+    check(QueryPerformanceCounter(&setup_end) != 0);
+    var pool: WorkPool = default;
+    if workers > 1 {
+        check(work_pool_open_kernel(&pool, workers, advance_range));
+        check(pool.threaded && pool.count == workers);
+    }
+    var ranges: RowJob[4];
+    var jobs: void*[4];
+    var lanes = workers < count ? workers : count;
+    if workers != 0 && lanes != 0 {
+        check(entity_table_query_ranges(query) == 1);
+        for (var lane: usize = 0; lane < lanes; lane++) {
+            var first = lane * count / lanes;
+            var last = (lane + 1) * count / lanes;
+            var range: EntityTableRange;
+            check(entity_table_query_range(query, 0, first, last - first, &range));
+            ranges[lane] = init(RowJob) {
+                reads: init(ReadColumns) {
+                    ids: entity_table_range_column(&range, 0),
+                    velocities: entity_table_range_column(&range, 2)
+                },
+                writes: init(WriteColumn) { positions: entity_table_range_column(&range, 1) },
+                count: last - first, first: first, ..default
+            };
+            jobs[lane] = bits(void*, &ranges[lane]);
+        }
+    }
+    if workers != 0 { print(query_start - setup_start); print(setup_end - query_start); }
+    var samples: i32 = workers == 0 ? 9 : 11;
+    for (var sample: i32 = -1; sample < samples; sample++) {
+        if workers != 0 { await_pair(); }
         for (var index: usize = 0; index < count; index++) {
             *bits(Pair*, entity_component_get(owners[index], kinds[1]).data) = position(convert(i32, index));
         }
@@ -105,10 +183,16 @@ fn measure(count: usize, reference: i64): void {
         var cpu = cpu_ticks();
         var start: i64; var end: i64;
         check(QueryPerformanceCounter(&start) != 0);
-        for (var step: i32 = 0; step < steps; step++) { advance(query); }
+        for (var step: i32 = 0; step < steps; step++) {
+            if workers == 0 { advance(query); }
+            else { paired_tick(query, &pool, &jobs[0], lanes, workers); }
+        }
         check(QueryPerformanceCounter(&end) != 0);
         cpu = cpu_ticks() - cpu;
-        if sample < 0 { continue; }
+        if sample < 0 {
+            if workers != 0 { print(-1); }
+            continue;
+        }
         var checksum: i64 = 0;
         for (var index: usize = 0; index < count; index++) {
             var id = *bits(i32*, entity_component_get(owners[index], kinds[0]).data);
@@ -122,6 +206,26 @@ fn measure(count: usize, reference: i64): void {
         check(checksum == reference);
         print(count); print(sample); print(checksum); print(end - start); print(cpu); memory();
     }
+    if workers != 0 {
+        await_pair();
+        // Observe a real update separately from timing. One-worker mode keeps
+        // the original serial traversal, with an interval around that callback.
+        if workers == 1 && lanes != 0 {
+            ranges[0].thread = GetCurrentThreadId();
+            check(QueryPerformanceCounter(&ranges[0].start) != 0);
+            advance(query);
+            check(QueryPerformanceCounter(&ranges[0].end) != 0);
+        } else {
+            for (var lane: usize = 0; lane < lanes; lane++) { ranges[lane].observe = true; }
+            paired_tick(query, &pool, &jobs[0], lanes, workers);
+        }
+        print(lanes);
+        for (var lane: usize = 0; lane < lanes; lane++) {
+            var job = &ranges[lane];
+            print(job.thread); print(job.start); print(job.end); print(job.first); print(job.count);
+        }
+    }
+    if workers > 1 { work_pool_close(&pool); }
     entity_view_close(view);
     for (var index: usize = 0; index < count; index++) { entity_release(owners[index]); }
     for (var term: usize = 0; term < 3; term++) { entity_release(kinds[term]); }
@@ -132,9 +236,15 @@ fn measure(count: usize, reference: i64): void {
 var frequency: i64;
 check(QueryPerformanceFrequency(&frequency) != 0);
 print(frequency);
-measure(0, 0);
-measure(1, -193);
-measure(17, 21790);
-measure(1025, 9167285);
-measure(65537, 34423429379);
+var mode: u8[2];
+var workers: usize = 0;
+if GetEnvironmentVariableA("TOWER_ECS_WORKERS", &mode[0], 2) != 0 {
+    check(mode[0] == 49 || mode[0] == 50 || mode[0] == 52);
+    workers = convert(usize, mode[0] - 48);
+}
+measure(0, 0, workers);
+measure(1, -193, workers);
+measure(17, 21790, workers);
+measure(1025, 9167285, workers);
+measure(65537, 34423429379, workers);
 print(0);

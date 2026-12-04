@@ -212943,3 +212943,30 @@ files matched the original qualification files byte for byte. Sorting each
 set of 11 wall samples and converting the median from its 10 MHz counter
 reproduced the four large-case medians in the comparison index. This review
 used the existing recordings and changed documentation only.
+
+
+### Windows entity-iteration worker comparison
+
+Intgine manager assignment `e2ae7a37-f64a-4cf2-90a4-a02c747ff482`.
+The pinned public fixture and package lock at `82084d9f` matched the
+`827c9400` build base. The Tower fixture retains its direct serial
+dispatch and uses the existing Windows WorkPool over checked disjoint
+ranges of one live query at two and four workers. The Editor acts as a
+paired-run coordinator and never owns the Tower world. Standalone
+checks covered all three worker configurations and the original serial
+protocol.
+
+The first pilot failed its per-ID oracle because Burst could not resolve
+direct Win32 imports in the trace job. The successful observer receives
+native function addresses from the Editor and calls them only during
+the untimed trace update. A transient Windows performance-counter error
+interrupted the first matrix after one complete repetition. Those logs
+were retained and the launcher now retries the idle observation while
+retaining errors. A new private run completed both repetitions and all
+330 sample pairs. The 65,537-row four-worker Tower medians were 2.173
+and 2.491 ms, with four distinct overlapping callback lifetimes in each
+trace. Cached Burst JIT disassembly and Tower object disassembly identify
+the different payload-access paths. No hardware counter result
+attributes their serial timing gap. The report includes timing and
+safety boundaries, setup, held memory, small cases, raw data and
+reproduction. [Windows ECS comparison](../scaffolding/benchmarks/intgine/entity_iteration/README.md#isolated-windows-worker-comparison).

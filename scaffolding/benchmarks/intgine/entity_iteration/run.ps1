@@ -1,5 +1,6 @@
 param(
     [string]$Artifacts = (Join-Path $env:TEMP ("tower-entity-" + [guid]::NewGuid().ToString("N"))),
+    [switch]$BuildOnly,
     [string]$Unity = 'C:/Program Files/Unity/Hub/Editor/6000.6.8f1-x86_64/Editor/Unity.exe',
     [string]$Llvm = 'C:/Program Files/LLVM/bin',
     [string]$Sdk = 'C:/Program Files (x86)/Windows Kits/10/Lib/10.0.26100.0'
@@ -32,7 +33,7 @@ try {
         $target, '-O2', '-c', 'bootstrap/linux-x64/share/tower/runtime-windows-x64.ll',
         '-o', "$run/runtime.obj")
     Invoke-Checked "$Llvm/lld-link.exe" @('/machine:x64', '/subsystem:console',
-        '/entry:mainCRTStartup', '/nodefaultlib', "/out:$run/tower.exe",
+        '/entry:mainCRTStartup', '/nodefaultlib', '/export:work_windows_entry', "/out:$run/tower.exe",
         "$run/tower.obj", "$run/runtime.obj", "$Sdk/um/x64/kernel32.lib", "$Sdk/ucrt/x64/ucrt.lib")
     Invoke-Checked "$Llvm/llvm-objdump.exe" @('-d', "$run/tower.obj") | Set-Content "$run/tower.x64.asm"
     Invoke-Checked git.exe @('rev-parse', 'HEAD') | Set-Content "$run/revision.txt"
@@ -41,6 +42,8 @@ try {
 } finally {
     Pop-Location
 }
+
+if ($BuildOnly) { return }
 
 Get-CimInstance Win32_Processor | Select-Object Name, NumberOfCores, NumberOfLogicalProcessors |
     ConvertTo-Json | Set-Content "$run/cpu.json"

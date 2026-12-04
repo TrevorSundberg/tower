@@ -449,3 +449,14 @@ compiler dependencies with that manager through the President.
   Preserve Unity measurements as reference evidence. Use a pinned Intgine
   stress or rewind test for performance parity claims when read access is
   available. Identify any independently authored workload and numeric profile.
+- For the entity-iteration follow-up, keep the accepted serial fixture and
+  package lock as the baseline. Keep the native Tower ECS executable and its
+  checks independent of Unity. On the isolated Windows executor, compare
+  1/2/4-worker configurations at 0, 1, 17, 1,025 and 65,537 entities over 32
+  updates. Use two fresh process pairs, warmup, at least 11 alternating pairs
+  per case, stable-ID validation, and the same explicit CPU affinity policy.
+  Separate setup and query construction from traversal and scheduling. Observe
+  actual per-worker callback intervals in separate untimed updates. Keep the
+  view alive until disjoint writers drain. Verify the x64 hot loops against
+  source and artifact hashes before interpreting the timing gap. Record
+  unequal safety contracts and any transport or measurement limitation.
