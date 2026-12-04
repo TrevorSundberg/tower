@@ -211659,3 +211659,15 @@ blocked on delivery of `temporal-reconstruction.json`, 20,585 bytes, SHA-256
 `54b709a13b08bf2539bf93a2410964714b466f70ef06b68796571535b83e10db`.
 The pinned public Git URL returned HTTP 404. This journal update changes no
 executable inputs and has no separate runtime measurements.
+
+### Standalone prediction receipt reproduction on Windows WSL
+
+Assignment `b3e8e35e-082e-5f27-ba46-a5ec05fbb78d` from the Intgine manager.
+At `b3e8e35e082e5f277a46a5ec05fbb78d4f8a7913`, both published native
+runner formats retained all stable Graph and Fast revisions and counters.
+The 22-column all-mode run preserved every accepted row before reporting
+the existing control-path rejections. The latency setup and frozen 8/64-tick
+hashes passed using the existing Windows .NET 9 SDK. See the
+[WSL receipt](../scaffolding/benchmarks/intgine/prediction/evidence/b3e8e35e-wsl/README.md)
+for runner provenance, commands and per-backend results. This evidence-only
+change adds no compiler behavior or performance comparison.

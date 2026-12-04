@@ -1,0 +1,16 @@
+64-clamped.in: OK
+64-corrected.in: OK
+64-predicted.in: OK
+64-same.in: OK
+8-clamped.in: OK
+8-corrected.in: OK
+8-predicted.in: OK
+8-same.in: OK
+64-clamped.ref: OK
+64-corrected.ref: OK
+64-predicted.ref: OK
+64-same.ref: OK
+8-clamped.ref: OK
+8-corrected.ref: OK
+8-predicted.ref: OK
+8-same.ref: OK
