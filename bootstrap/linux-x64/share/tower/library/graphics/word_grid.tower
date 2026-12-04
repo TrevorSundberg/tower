@@ -11,7 +11,7 @@ struct PackageGraphicsInterface {
     blocks: FragmentBlockLayout[FragmentBlockLimit];
     array_compute: bool;
     plane_compute: bool;
-    flat_indices: bool; position_only: bool; bound_words: bool; location: u32; flat_rgb: bool;
+    flat_indices: bool; position_only: bool; bound_words: bool; location: u32; flat_rgb: bool; smooth_float: bool;
     storage: bool; storage_group: u32; storage_binding: u32;
     volume_count: u32; volume_group: u32; volume_binding: u32;
     sampled: bool; sampler_group: u32; sampler_binding: u32;

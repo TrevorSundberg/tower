@@ -25,8 +25,8 @@ fn linked_graphics_input(product: TargetArtifact): GpuGraphicsShaderInput {
 }
 
 // NativeCombined requires a caller-owned Vulkan descriptor and pipeline layout.
-// The common frame provider accepts the layouts through BoundWord.
-enum GraphicsPackageLayout: u8 { Position, FlatRgb, FlatWord, BoundWord, NativeCombined }
+// The common frame provider accepts the resource-free stage layouts.
+enum GraphicsPackageLayout: u8 { Position, FlatRgb, FlatWord, BoundWord, NativeCombined, SmoothFloat }
 
 fn graphics_package_input(data: u8*, size: usize, stage: WordShaderStage): GpuGraphicsShaderInput {
     if data == null || size <= GraphicsHeaderBytes { return default; }
@@ -38,10 +38,10 @@ fn graphics_code_input(header: u8*, data: u8*, capacity: usize, offset: usize, s
         (stage != WordShaderStage.Vertex && stage != WordShaderStage.Fragment) { return default; }
     var layout = convert(GraphicsPackageLayout, header[3]);
     var format = convert(ShaderArtifact, header[2]);
-    if header[1] != convert(u8, stage) || header[3] > convert(u8, GraphicsPackageLayout.BoundWord) ||
+    if header[1] != convert(u8, stage) || header[3] > convert(u8, GraphicsPackageLayout.SmoothFloat) || layout == GraphicsPackageLayout.NativeCombined ||
         (layout == GraphicsPackageLayout.BoundWord && stage != WordShaderStage.Vertex) ||
         (format != ShaderArtifact.BrowserWgsl && format != ShaderArtifact.VulkanSpirv) { return default; }
-    var graphics: PackageGraphicsInterface = {flat_rgb: layout == GraphicsPackageLayout.FlatRgb, position_only: layout == GraphicsPackageLayout.Position,
+    var graphics: PackageGraphicsInterface = {smooth_float: layout == GraphicsPackageLayout.SmoothFloat, flat_rgb: layout == GraphicsPackageLayout.FlatRgb, position_only: layout == GraphicsPackageLayout.Position,
         flat_indices: layout == GraphicsPackageLayout.FlatWord || layout == GraphicsPackageLayout.BoundWord, bound_words: layout == GraphicsPackageLayout.BoundWord,
         location: shader_little_word(header + 4), ..default};
     return {data: data, capacity: capacity, offset: offset, size: capacity - offset,
@@ -55,6 +55,6 @@ fn graphics_package_header(header: u8*, stage: WordShaderStage, graphics: Packag
     header[2] = convert(u8, browser ? ShaderArtifact.BrowserWgsl : ShaderArtifact.VulkanSpirv);
     header[3] = convert(u8, graphics.volume_count != 0 ? GraphicsPackageLayout.NativeCombined
         : graphics.bound_words ? GraphicsPackageLayout.BoundWord : graphics.flat_indices ? GraphicsPackageLayout.FlatWord
-        : graphics.flat_rgb ? GraphicsPackageLayout.FlatRgb : GraphicsPackageLayout.Position);
+        : graphics.flat_rgb ? GraphicsPackageLayout.FlatRgb : graphics.smooth_float ? GraphicsPackageLayout.SmoothFloat : GraphicsPackageLayout.Position);
     for (var i: usize = 4; i < GraphicsHeaderBytes; i++) { header[i] = convert(u8, graphics.location >> convert(u32, (i - 4) * 8)); }
 }
