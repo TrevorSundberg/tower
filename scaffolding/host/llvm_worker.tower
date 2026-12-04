@@ -4,6 +4,7 @@ import syntax_baseline_api;
 import .compiler.syntax_version_types;
 import .backend.source_api;
 import .backend.spirv_compute;
+import .backend.shader_interface;
 import .backend.wgsl;
 import .backend.context;
 import .compiler.semantic_program_types;

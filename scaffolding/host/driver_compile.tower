@@ -19,7 +19,7 @@ import driver_shader_package;
 import driver_static_artifact;
 import driver_symbol;
 import driver_spirv;
-import .backend.spirv_compute;
+import .backend.shader_interface;
 import driver_paths;
 import driver_types;
 import driver_units;

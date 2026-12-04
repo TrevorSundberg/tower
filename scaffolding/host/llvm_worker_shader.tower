@@ -1,5 +1,6 @@
 import tower;
 import .backend.spirv_compute;
+import .backend.shader_interface;
 import .library.graphics.word_grid;
 
 export fn llvm_worker_emit_shader(program: SemanticProgram*, selected: FoundationNode*, result: ByteBuffer*,

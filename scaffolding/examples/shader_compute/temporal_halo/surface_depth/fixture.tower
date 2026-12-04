@@ -1,0 +1,12 @@
+import tower;
+
+var Width: u32 = 12;
+var Height: u32 = 12;
+var QuarterWidth = (Width + 3) / 4;
+var QuarterHeight = (Height + 3) / 4;
+var PixelCount = Width * Height;
+var Layers: u32 = 3;
+var OutputWords = PixelCount * Layers * 4;
+var BlockSizes: usize[4] = {1296, 42752, 176, 128};
+var BlockPaths: u8*[4] = {"environment.bin", "activity.bin", "temporal.bin", "frame.bin"};
+var Guard: u32 = 1194612344;

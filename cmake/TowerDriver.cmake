@@ -104,7 +104,8 @@ function(tower_driver_integrate)
   set_property(GLOBAL PROPERTY TOWER_DRIVER_PRODUCTION_SOURCE "${production_source}")
   cmake_language(DEFER CALL tower_execution_tests)
   tower_runtime_object(tower-driver "${input}" "${triple}")
-  target_sources(towerc PRIVATE "${tower-driver_OBJECT}")
+  tower_runtime_object(tower-shader-emission "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/backend/shader_emission.tower" "${triple}")
+  target_sources(towerc PRIVATE "${tower-driver_OBJECT}" "${tower-shader-emission_OBJECT}")
   if(NOT CMAKE_CROSSCOMPILING AND triple MATCHES "^x86_64-.*linux.*gnu" AND TARGET tower-backend-native)
     # The serial disk client has its own process entry and reuses the driver
     # diagnostics and platform services. Build only on explicit request.

@@ -9,7 +9,8 @@ import driver_paths;
 import driver_support;
 import driver_types;
 import driver_request;
-import .backend.spirv_compute;
+import .backend.shader_interface;
+import .backend.shader_emission_api;
 import .backend.wgsl;
 import .compiler.semantic_program_types;
 import driver_symbol;
@@ -258,8 +259,8 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     var graphics: PackageGraphicsInterface = default;
     var parameters: ComputeParameters = default;
     var pair: WordStoragePair = default;
-    var error = emit_parameter_shader(program, selected, &code, stage,
-        browser ? ShaderProfile.WebGPU : ShaderProfile.Vulkan, &start, browser ? &wgsl : null, local, indexed, &graphics, &parameters, &pair, false, false);
+    var error = driver_emit_parameter_shader(program, selected, &code, stage,
+        browser ? ShaderProfile.WebGPU : ShaderProfile.Vulkan, &start, browser ? &wgsl : null, &local, indexed, &graphics, &parameters, &pair, false, false);
     if error != null {
         if start == unknown {
             driver_message(2, options.source, ": ", false); driver_error(error, ""); return 1;

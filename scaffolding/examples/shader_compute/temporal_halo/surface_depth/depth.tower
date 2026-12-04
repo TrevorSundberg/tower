@@ -1,0 +1,37 @@
+import tower;
+
+extern fn sqrtf(value: f32): f32;
+
+fn far_plane(value: f32): f32 {
+    if value > 1.0 { return value; }
+    return 80000.0;
+}
+
+fn at_least_near(value: f32): f32 {
+    if value > 0.5 { return value; }
+    return 0.5;
+}
+
+fn center_distance(depth: f32, far: f32): f32 {
+    if depth > 0.0 { return (0.5 * far) / (0.5 + depth * (far - 0.5)); }
+    return 0.0;
+}
+
+fn project_depth(distance: f32, u: f32, v: f32, jitter_x: f32, jitter_y: f32,
+    rx: f32, ry: f32, rz: f32, aspect: f32, ux: f32, uy: f32, uz: f32, tan_half: f32, far: f32): f32 {
+    var cx = ry * uz - rz * uy;
+    var cy = rz * ux - rx * uz;
+    var cz = rx * uy - ry * ux;
+    var norm = sqrtf(cx * cx + cy * cy + cz * cz);
+    var fx = cx / norm;
+    var fy = cy / norm;
+    var fz = cz / norm;
+    var dx = (((u * 2.0 - 1.0) - jitter_x) * aspect) * tan_half;
+    var dy = ((v * 2.0 - 1.0) - jitter_y) * tan_half;
+    var x = (fx + rx * dx) - ux * dy;
+    var y = (fy + ry * dx) - uy * dy;
+    var z = (fz + rz * dx) - uz * dy;
+    var length = sqrtf(x * x + y * y + z * z);
+    var projected = at_least_near(distance * ((x / length) * fx + (y / length) * fy + (z / length) * fz));
+    return (0.5 * (far - projected)) / (projected * (far - 0.5));
+}

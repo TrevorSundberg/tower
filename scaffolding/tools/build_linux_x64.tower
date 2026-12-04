@@ -121,8 +121,9 @@ fn build(edit_status: i32*): bool {
     var units_dir: ByteBuffer = default; defer bytes_dispose(&units_dir);
     if !tool_join(&units_dir, b.src, "compiler/units") || !copy_member(units_dir.data, ".", "backend_linux_registry.tower") { return false; }
     // Link order follows the hosted ELF target. Null sources were bound in prepare.
-    var units: Unit[26] = {
+    var units: Unit[27] = {
         {"compiler/units/driver_linux_x64.tower", "tower-driver.o", CompilerUnitRole.Driver, 0},
+        {"backend/shader_emission.tower", "tower-shader-emission.o", CompilerUnitRole.Backend, 0},
         {"compiler/units/parser.tower", "tower-compiler-parser-nodes.o", CompilerUnitRole.Frontend, 0},
         {"compiler/parser_presentation.tower", "tower-compiler-parser-format.o", CompilerUnitRole.Frontend, 0},
         {"compiler/parser_integration.tower", "tower-compiler-parser-integration.o", CompilerUnitRole.Frontend, 0},

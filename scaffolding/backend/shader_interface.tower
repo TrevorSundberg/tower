@@ -1,0 +1,12 @@
+import tower;
+import .compiler.foundation_types;
+
+enum ShaderProfile: u32 { Vulkan, WebGPU }
+var ShaderFrontendPointerBytes: u32 = 8;
+fn shader_scalar(n: FoundationNode*, scalar: u32): bool {
+    return n != null && n.type.scalar == scalar && n.type.pointers == 0 && n.type.record == null;
+}
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn sem_name(node: FoundationNode*): u8*;
+extern fn sem_equal(left: u8*, right: u8*): bool;
+extern fn foundation_attribute_get(declaration: FoundationNode*, type: void*): FoundationNode*;

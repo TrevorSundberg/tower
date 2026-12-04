@@ -1,0 +1,44 @@
+import tower;
+import fixture;
+import library.graphics.vulkan.readback_device;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fread(data: void*, size: usize, count: usize, file: void*): usize;
+extern fn ferror(file: void*): i32;
+extern fn fclose(file: void*): i32;
+extern fn getenv(name: u8*): u8*;
+extern fn exit(code: i32): void;
+extern fn puts(text: u8*): i32;
+
+fn read(path: u8*, words: u32*): bool {
+    var f = fopen(path, "rb"); if f == null { return false; }
+    defer fclose(f);
+    var extra: u8;
+    return fread(bits(void*, words), sizeof(u32), convert(usize, OutputWords), f) == convert(usize, OutputWords)
+        && fread(bits(void*, &extra), 1, 1, f) == 0 && ferror(f) == 0;
+}
+// Draw observed up to seven ULP in the stock projection. Guards and motion indices must match exactly.
+var DepthUlpLimit: u32 = 7;
+fn compare(path: u8*): bool {
+    var reference: u32[OutputWords]; var actual: u32[OutputWords];
+    if !read("expected.bin", &reference[0]) || !read(path, &actual[0]) { return false; }
+    var bins: u32[DepthUlpLimit + 2] = default; var worst: u32 = 0; var failures: u32 = 0;
+    var choices: u32 = 0; var guards: u32 = 0;
+    for (var i: u32 = 0; i < OutputWords; i++) {
+        var a = actual[i]; var b = reference[i];
+        var delta = a < b ? b - a : a - b;
+        bins[delta <= DepthUlpLimit ? delta : DepthUlpLimit + 1]++;
+        if delta > worst { worst = delta; }
+        var outside = i < PixelCount * 4 || i >= PixelCount * 8;
+        if outside && delta == 0 { guards++; }
+        if !outside && i % 4 == 1 && delta == 0 { choices++; }
+        if (outside || i % 4 < 2 ? delta != 0 : delta > DepthUlpLimit) {
+            if failures < 8 { readback_number("word", i); readback_number("expected_bits", b); readback_number("observed_bits", a); }
+            failures++;
+        }
+    }
+    puts(path);
+    for (var j: u32 = 0; j < DepthUlpLimit + 2; j++) { readback_number("ulp_bin", j); readback_number("count", bins[j]); }
+    readback_number("max_ulp", worst); readback_number("motion_matches", choices); readback_number("guard_matches", guards);
+    return failures == 0;
+}
+exit(getenv("SURFACE_RESULT") != null && compare(getenv("SURFACE_RESULT")) ? 0 : 1);

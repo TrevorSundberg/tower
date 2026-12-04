@@ -1,0 +1,113 @@
+import tower;
+import fixture;
+import depth;
+
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fwrite(data: void*, size: usize, count: usize, file: void*): usize;
+extern fn fclose(file: void*): i32;
+extern fn getenv(key: u8*): u8*;
+extern fn atoi(s: u8*): i32;
+extern fn exit(code: i32): void;
+extern fn floorf(x: f32): f32;
+
+fn write(path: u8*, data: void*, size: usize): bool {
+    var file = fopen(path, "wb");
+    if file == null { return false; }
+    var count = fwrite(data, 1, size, file);
+    return fclose(file) == 0 && count == size;
+}
+
+fn clamp_pixel(x: i32, side: u32): u32 {
+    if x < 0 { return 0; }
+    if convert(u32, x) >= side { return side - 1; }
+    return convert(u32, x);
+}
+
+fn front_alpha(x: u32, y: u32, mode: i32): f32 {
+    if mode == 2 && x == 1 && y == 1 { return 0.0; }
+    if x == 0 && y == 0 { return 0.5; }
+    return convert(f32, (x * 3 + y * 2) % 5 + 1) * 0.1875;
+}
+
+fn bilinear(x: u32, y: u32, mode: i32): f32 {
+    var fx = (convert(f32, x) + 0.5) * convert(f32, QuarterWidth) / convert(f32, Width) - 0.5;
+    var fy = (convert(f32, y) + 0.5) * convert(f32, QuarterHeight) / convert(f32, Height) - 0.5;
+    var ix = convert(i32, floorf(fx)); var iy = convert(i32, floorf(fy));
+    var wx = fx - convert(f32, ix); var wy = fy - convert(f32, iy);
+    var a = front_alpha(clamp_pixel(ix, QuarterWidth), clamp_pixel(iy, QuarterHeight), mode);
+    var b = front_alpha(clamp_pixel(ix + 1, QuarterWidth), clamp_pixel(iy, QuarterHeight), mode);
+    var c = front_alpha(clamp_pixel(ix, QuarterWidth), clamp_pixel(iy + 1, QuarterHeight), mode);
+    var d = front_alpha(clamp_pixel(ix + 1, QuarterWidth), clamp_pixel(iy + 1, QuarterHeight), mode);
+    return (a + wx * (b - a)) * (1.0 - wy) + (c + wx * (d - c)) * wy;
+}
+
+fn transmittance(x: u32, y: u32, mode: i32): f32 {
+    if x == 0 && y == 0 { return 0.5; }
+    if mode == 1 && x == 6 && y == 4 { return 1.0; }
+    return convert(f32, (x + 3 * y) % 4) * 0.125;
+}
+fn distance(x: u32, y: u32): f32 {
+    if (x + y) % 7 == 1 { return 0.0; }
+    return 0.75 + convert(f32, (7 * x + 11 * y) % 37) * 0.375;
+}
+fn raw(x: u32, y: u32): f32 {
+    if (2 * x + y) % 13 == 1 { return 0.0; }
+    return convert(f32, 3 + ((x + 3 * y) % 37)) / 128.0;
+}
+fn luminance(pixel: u32): f32 { return convert(f32, 1 << (pixel % 3)); }
+fn effective(x: u32, y: u32, mode: i32, far: f32): f32 {
+    if mode == 3 || (1.0 - transmittance(x, y, mode)) * bilinear(x, y, mode) <= 0.25 || distance(x, y) <= 0.0 { return raw(x, y); }
+    return project_depth(distance(x, y), (convert(f32, x) + 0.5) / convert(f32, Width), (convert(f32, y) + 0.5) / convert(f32, Height),
+        0.03125, -0.0625, 0.8, 0.0, -0.6, 1.375, 0.0, 1.0, 0.0, 0.625, far);
+}
+
+fn run(mode: i32): bool {
+    var scene: u32[PixelCount]; var depth_map: f32[PixelCount]; var optics: f32[PixelCount * 4] = default;
+    var front: f32[QuarterWidth * QuarterHeight * 4] = default;
+    var output: u32[OutputWords]; var initial: u32[OutputWords];
+    for (var i: u32 = 0; i < OutputWords; i++) { output[i] = Guard; initial[i] = Guard; }
+    var far_input: f32 = mode == 4 ? 0.0 : 256.0;
+    var far = far_plane(far_input);
+    for (var y: u32 = 0; y < Height; y++) {
+        for (var x: u32 = 0; x < Width; x++) {
+            var i = y * Width + x;
+            var exp = 15 + (i % 3);
+            scene[i] = (exp << 6) | (exp << 17) | (exp << 27);
+            depth_map[i] = raw(x, y);
+            optics[i * 4] = transmittance(x, y, mode);
+            optics[i * 4 + 1] = distance(x, y);
+            var center = effective(x, y, mode, far); var best = center; var winner = i;
+            for (var dy: i32 = -1; dy <= 1; dy++) {
+                for (var dx: i32 = -1; dx <= 1; dx++) {
+                    var sx = clamp_pixel(convert(i32, x) + dx, Width); var sy = clamp_pixel(convert(i32, y) + dy, Height);
+                    var value = effective(sx, sy, mode, far);
+                    if value > best { best = value; winner = sy * Width + sx; }
+                }
+            }
+            var dst = (PixelCount + i) * 4;
+            var rgb = luminance(winner);
+            output[dst] = bits(u32, rgb / (1.0 + rgb)); output[dst + 1] = bits(u32, convert(f32, winner));
+            output[dst + 2] = bits(u32, best); output[dst + 3] = bits(u32, center_distance(center, far));
+        }
+    }
+    for (var y: u32 = 0; y < QuarterHeight; y++) {
+        for (var x: u32 = 0; x < QuarterWidth; x++) { front[(y * QuarterWidth + x) * 4 + 3] = front_alpha(x, y, mode); }
+    }
+    for (var i: usize = 0; i < 4; i++) {
+        var words = alloc(f32, BlockSizes[i] / sizeof(f32)); if words == null { return false; }
+        defer free(words);
+        for (var j: usize = 0; j < BlockSizes[i] / sizeof(f32); j++) { words[j] = -9.0; }
+        if i == 0 { words[124] = far_input; }
+        if i == 1 { words[124] = mode == 3 ? 0.0 : -1.0; }
+        if i == 2 { words[20] = 0.03125; words[21] = -0.0625; words[24] = convert(f32, Width); words[25] = convert(f32, Height); }
+        if i == 3 {
+            words[20] = 0.8; words[21] = 0.0; words[22] = -0.6; words[23] = 1.375;
+            words[24] = 0.0; words[25] = 1.0; words[26] = 0.0; words[27] = 0.625;
+        }
+        if !write(BlockPaths[i], bits(void*, words), BlockSizes[i]) { return false; }
+    }
+    return write("scene.bin", bits(void*, &scene), sizeof(decltype(scene))) && write("depth.bin", bits(void*, &depth_map), sizeof(decltype(depth_map)))
+        && write("optics.bin", bits(void*, &optics), sizeof(decltype(optics))) && write("front.bin", bits(void*, &front), sizeof(decltype(front)))
+        && write("expected.bin", bits(void*, &output), sizeof(decltype(output))) && write("initial.bin", bits(void*, &initial), sizeof(decltype(initial)));
+}
+exit(getenv("SURFACE_CASE") != null && run(atoi(getenv("SURFACE_CASE"))) ? 0 : 1);

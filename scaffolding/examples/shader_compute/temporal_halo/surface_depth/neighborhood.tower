@@ -1,0 +1,104 @@
+import tower;
+import library.float_vectors;
+import library.graphics.array_image;
+import library.graphics.plane_image;
+import library.graphics.storage_image;
+import library.graphics.sampled_image;
+import library.graphics.combined_image;
+import library.graphics.uniform_block;
+import .halo_address as address;
+import .working.working_color as working;
+import depth as math;
+
+[image_binding(1, 100)] [native_plane_binding(1, 0)]
+struct Scene { view: SampledFloat2D; }
+[image_binding(1, 164)] [native_plane_binding(1, 2)]
+struct Depth { view: SampledFloat2D; }
+[image_binding(3, 612)] [native_plane_binding(3, 16)]
+struct Optics { view: SampledFloat2D; }
+[image_binding(3, 644)] [native_plane_binding(3, 17)] [sampler_binding(3, 817)]
+struct Front { view: LinearRgba32Float2D; }
+
+[fragment_storage(0, 5)]
+struct Environment { prefix: u8[496]; far: f32; tail: u8[796]; }
+[fragment_storage(0, 22)] [uniform_binding(0, 22)]
+struct Activity { prefix: u8[496]; active: f32; tail: u8[42252]; }
+[fragment_storage(0, 14)] [uniform_binding(0, 14)]
+struct Temporal {
+    prefix: u8[80]; jitter_x: f32; jitter_y: f32; padding: u8[8];
+    width: f32; height: f32; tail: u8[72];
+}
+[fragment_push()] [uniform_binding(0, 30)]
+struct Frame {
+    prefix: u8[80]; rx: f32; ry: f32; rz: f32; aspect: f32;
+    ux: f32; uy: f32; uz: f32; tan_half: f32; tail: u8[16];
+}
+
+var Edge: u32 = 8;
+var Stride = Edge + 2;
+var TileSize = Stride * Stride;
+struct Halo { texels: f32_4[TileSize]; }
+extern fn tower_workgroup_barrier_v1(tile: Halo*): void;
+
+fn read_depth(depth_view: SampledFloat2D*, optics: SampledFloat2D*, front: LinearRgba32Float2D*,
+    x: u32, y: u32, active: f32, far: f32, temporal: Temporal*, frame: Frame*, result: f32_4*): void {
+    var raw: f32_4;
+    plane_load_zero(depth_view, x, y, &raw);
+    result.a = raw.r;
+    if active != 0.0 {
+        var optic: f32_4;
+        plane_load_zero(optics, x, y, &optic);
+        var u = (convert(f32, x) + 0.5) / temporal.width;
+        var v = (convert(f32, y) + 0.5) / temporal.height;
+        var sample: f32_4;
+        plane_sample_linear_zero(front, u, v, &sample);
+        if (1.0 - optic.r) * sample.a > 0.25 {
+            if optic.g > 0.0 {
+                result.a = math.project_depth(optic.g, u, v, temporal.jitter_x, temporal.jitter_y,
+                    frame.rx, frame.ry, frame.rz, frame.aspect, frame.ux, frame.uy, frame.uz, frame.tan_half, far);
+            }
+        }
+    }
+}
+
+[storage_image_binding(1, 1)]
+export fn neighborhood(x: u32, y: u32, z: u32, lx: u32, ly: u32, lz: u32,
+    gx: u32, gy: u32, gz: u32, lane: u32, scene: Scene*, depth: Depth*, optics: Optics*, front: Front*,
+    destination: WriteRgba32Float2D*, env: Environment*, activity: Activity*, temporal: Temporal*, frame: Frame*, tile: Halo*): void {
+    var width = bits(u32, convert(i32, temporal.width));
+    var height = bits(u32, convert(i32, temporal.height));
+    var far = math.far_plane(env.far);
+    var slot = lane;
+    while slot < TileSize {
+        var sx = address.clamp_axis(gx * Edge + slot % Stride, width);
+        var sy = address.clamp_axis(gy * Edge + slot / Stride, height);
+        var color: f32_4;
+        plane_load_zero(&scene.view, sx, sy, &color);
+        working.encode(&color);
+        read_depth(&depth.view, &optics.view, &front.view, sx, sy, activity.active, far, temporal, frame, &color);
+        tile.texels[slot] = color;
+        slot += Edge * Edge;
+    }
+    tower_workgroup_barrier_v1(tile);
+    if x >= width { return; }
+    if y >= height { return; }
+    if x >= plane_extent(destination, 0) { return; }
+    if y >= plane_extent(destination, 1) { return; }
+    var result: f32_4;
+    read_depth(&depth.view, &optics.view, &front.view, x, y, activity.active, far, temporal, frame, &result);
+    var center = result.a;
+    var top = ly * Stride + lx;
+    var best = top + Stride + 1;
+    for (var dy: u32 = 0; dy < 3; dy++) {
+        for (var dx: u32 = 0; dx < 3; dx++) {
+            var tap = top + dy * Stride + dx;
+            if tile.texels[tap].a > tile.texels[best].a { best = tap; }
+        }
+    }
+    // Diagnostic packet: encoded winner Y, clamped motion pixel, winning device depth, center distance.
+    result.r = tile.texels[best].r;
+    result.g = convert(f32, address.source_pixel(gx * Edge, gy * Edge, best, width, height));
+    result.b = tile.texels[best].a;
+    result.a = math.center_distance(center, far);
+    plane_store(destination, x, y, &result);
+}
