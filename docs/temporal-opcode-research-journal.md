@@ -213156,3 +213156,17 @@ The manifest contains 141 packaged files and the source hash for
 The package checksum check passed. Its normal executable entry point produced
 the restricted arithmetic words, standard `i32` subtraction and interpreted
 wasm32 output, and its Foundation output reparsed byte-for-byte.
+
+The checkout then rebased onto the X11 input publication at `e3d08b84`. The
+tracked package was restored to its verified predecessor before rebuilding so
+the bootstrap checksum gate remained meaningful. The current-main successor
+and package are `build/int_policy_final_20261204_2` and
+`build/bootstrap_int_final_20261204_2`. The package executable SHA-256 is
+`3d875564fd7545cb4bb8e2f0777f220b8020127172b4c20dc38a5961bdaf9d35`, its
+`SHA256SUMS` SHA-256 is
+`23e5a102fa7fb647190749d385a154b0de0495eef2a967756b4cb1d474b75023`, and
+its `development.json` SHA-256 is
+`b3776990d241cb7fa39d3699e86252269ad5ed55ac4bc6e8974a8ccd0650203c`.
+The manifest contains 142 files, including the current Linux window input
+resource. Checksums, native Graph/Fast, interpreted wasm32 and Foundation
+round-trip checks all passed again.
