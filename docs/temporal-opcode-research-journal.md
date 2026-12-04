@@ -212120,3 +212120,16 @@ first revision. The full standalone check passed on both arms.
 The native ABI regressed by 45–49% on the large forward case, so the
 baseline stays in use. The [evidence and reproduction](../scaffolding/benchmarks/intgine/standalone/evidence/c9dc9a70_wsl_spring/README.md)
 include the scratch patch, samples and receipts.
+
+### Fast branch repair qualification on Windows WSL
+
+Assignment `a27f5d98-b4e9-4a74-95ab-29c0b7752f3f` from the Intgine manager.
+Built the native Release execution test target from pinned main `8105a516`
+with installed LLVM 19 in a private WSL build. The packed heap retirement
+control passed at pointer widths 4 and 8. Fresh clean outputs matched
+the frozen byte streams. Fast accepted effects retirement and boundary
+flips, including identical input and undo. Prediction EOF edits, spring
+EOF and sign edits, and the 17-body cold retaining run still failed.
+The standalone fixture used its shipped general multiply.
+[Prediction evidence](../scaffolding/benchmarks/intgine/prediction/evidence/a27f5d98-fast-wsl/README.md) ·
+[Spring evidence](../scaffolding/benchmarks/intgine/standalone/evidence/a27f5d98-fast-wsl/README.md)

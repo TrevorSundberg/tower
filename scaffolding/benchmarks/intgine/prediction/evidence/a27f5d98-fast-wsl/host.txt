@@ -1,0 +1,4 @@
+Linux 6.6.87.2-microsoft-standard-WSL2 x86_64 GNU/Linux
+Model name:                           Intel(R) Core(TM) Ultra 9 285K
+Ubuntu clang version 19.1.1 (1ubuntu1~24.04.2)
+9.0.300

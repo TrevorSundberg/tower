@@ -1,0 +1,7 @@
+case,exit,accepted
+effects-retire,0,4
+boundary-flip,0,4
+boundary-stable,0,4
+scene-delete,1,1
+scene-insert,1,1
+scene-stable,0,8

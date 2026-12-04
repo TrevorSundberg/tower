@@ -1,0 +1,5 @@
+input,wall_ns,guest_dispatched,reused,later_body_dispatched,recorder_dispatches,input_bytes_changed,memory_bytes_changed,created,retired,changed_writes,history_rows,index_bytes,begin_ns,step_ns,prepare_ns,accept_ns,clock_min_delta_ns,inspected,edges_checked,value_rows,dirty_rows
+active.in,1675295,52,0,0,0,0,0,0,0,2,64,16704,1653724,20835,172,564,14,0,0,0,0
+retired.in,9415,8,31,0,1,1,5,0,13,2,64,15896,1356,5901,216,1942,14,155,93,64,64
+retired.in,1096,0,39,0,0,0,0,0,0,0,64,15896,534,151,54,357,14,1,0,0,0
+active.in,6935,21,31,0,2,1,5,13,0,2,64,16656,472,5444,81,938,14,557,29,64,64

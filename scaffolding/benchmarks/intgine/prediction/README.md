@@ -73,10 +73,15 @@ At 64 ticks the retained index reached 109,093,696 bytes on Graph and
 in the first sample. This exercised input capacity, with occurrence
 history still below its limit.
 
-Both opcode backends rejected insertion and deletion at the tick loop
+In the historical run above, both opcode backends rejected insertion and deletion at the tick loop
 with `Temporal repair requires a new control path`. The two-byte fixture
 reproduces the read-count control change without the scene. In the
 one-byte effect fixture, Graph retired the stdout write at previous
 range [0, 1) and retained the stderr occurrence as it shifted to the
 same range. Fast rejected the control change. The test does not measure
 LLVM temporal recording, history-limit saturation, or worker overlap.
+
+On pinned main `8105a516`, Fast accepted the effects retirement and
+boundary flip, including identical input and undo. The eight-tick prediction
+loop still rejected EOF insertion and deletion. See the
+[Windows WSL dispatch and effect evidence](evidence/a27f5d98-fast-wsl/README.md).

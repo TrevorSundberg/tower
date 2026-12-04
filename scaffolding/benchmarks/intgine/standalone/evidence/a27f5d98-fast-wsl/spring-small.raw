@@ -1,0 +1,5 @@
+input,wall_ns,guest_dispatched,reused,later_body_dispatched,recorder_dispatches,input_bytes_changed,memory_bytes_changed,created,retired,changed_writes,history_rows,index_bytes,begin_ns,step_ns,prepare_ns,accept_ns,clock_min_delta_ns,inspected,edges_checked,value_rows,dirty_rows
+1_3_1.in,91895561,243741,0,0,0,0,0,0,0,21,417100,113902144,1832659,90060394,1746,762,13,0,0,0,0
+late_small.in,4373697,1192,242549,0,275,1,66,0,0,0,417100,113902144,1319514,481079,289,2572815,13,417042,6400,417100,417100
+late_small.in,11104,0,243741,0,0,0,0,0,0,0,417100,113902144,7516,980,235,2373,13,15,0,0,0
+1_3_1.in,4099079,1192,242549,0,275,1,66,0,0,0,417100,113902144,1221300,466169,252,2411358,13,417042,6400,417100,417100

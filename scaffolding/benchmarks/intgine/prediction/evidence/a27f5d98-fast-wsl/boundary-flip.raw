@@ -1,0 +1,5 @@
+input,wall_ns,guest_dispatched,reused,later_body_dispatched,recorder_dispatches,input_bytes_changed,memory_bytes_changed,created,retired,changed_writes,history_rows,index_bytes,begin_ns,step_ns,prepare_ns,accept_ns,clock_min_delta_ns,inspected,edges_checked,value_rows,dirty_rows
+two.in,1756120,102,0,0,0,0,0,0,0,2,126,33088,1724924,30220,191,785,14,0,0,0,0
+changed.in,10356,12,83,0,1,1,6,0,7,1,126,31064,1261,6372,316,2407,14,274,92,126,126
+changed.in,1055,0,95,0,0,0,0,0,0,0,126,31064,487,170,70,328,14,2,0,0,0
+two.in,6825,19,83,0,2,1,6,7,0,1,126,34264,501,5074,54,1196,14,802,29,126,126

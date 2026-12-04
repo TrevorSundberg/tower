@@ -73,6 +73,11 @@ These are clean-state oracles for a retained temporal run. A repair result
 requires the actual backend dispatch and reuse records on the edited program.
 The `native-check` entry always runs forward.
 
+On pinned main `8105a516`, Fast recorded the one-body two- and three-tick
+scenes and accepted stable edits, identical input and undo. The EOF and
+sign edits rejected, and the 17-body cold recording reached a Fast history
+refusal. See the [Windows WSL qualification](evidence/a27f5d98-fast-wsl/README.md).
+
 On one isolated worker, use the same tested native library and .NET assembly:
 
 ```sh

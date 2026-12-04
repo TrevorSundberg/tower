@@ -1,0 +1,2 @@
+input,wall_ns,guest_dispatched,reused,later_body_dispatched,recorder_dispatches,input_bytes_changed,memory_bytes_changed,created,retired,changed_writes,history_rows,index_bytes,begin_ns,step_ns,prepare_ns,accept_ns,clock_min_delta_ns,inspected,edges_checked,value_rows,dirty_rows
+1_2_1.in,87186985,163518,0,0,0,0,0,0,0,14,277087,97124800,2132641,85052621,962,761,14,0,0,0,0
