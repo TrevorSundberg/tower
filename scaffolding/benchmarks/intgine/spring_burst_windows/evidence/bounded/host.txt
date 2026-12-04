@@ -1,0 +1,17 @@
+
+
+Caption                : Microsoft Windows 11 Home
+Version                : 10.0.26200
+TotalVisibleMemorySize : 66346840
+
+
+
+
+
+Name                      : Intel(R) Core(TM) Ultra 9 285K
+NumberOfCores             : 24
+NumberOfLogicalProcessors : 24
+
+
+
+Power Scheme GUID: 18e6c1b1-c0ec-4400-b079-ad45641a3c93  (DroneFlight stability - no CPU boost)9.0.300

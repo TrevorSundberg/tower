@@ -116,3 +116,95 @@ and 624,308,224 bytes. These are shared Editor process measurements.
 [run 2](evidence/samples-2.csv),
 [CPU summaries](evidence/summary-1.txt),
 [repeat CPU summaries](evidence/summary-2.txt).
+
+## Bounded raw Burst job
+
+Run from the Tower root with the same prerequisites and idle executor.
+
+```powershell
+$editor = 'C:/Program Files/Unity/Hub/Editor/6000.6.8f1-x86_64/Editor/Unity.exe'
+$output = Join-Path $env:TEMP 'tower-spring-bounded'
+python scaffolding/benchmarks/intgine/spring_burst_windows/run.py $editor $output --bounded
+python scaffolding/benchmarks/intgine/spring_burst_windows/run.py $editor $output --bounded --verify
+```
+
+This optional mode reads the exact seeded and tail input files also sent to
+the standalone oracle. The runner requires the original release Tower DLL
+SHA-256. The original checked mode remains the default and its published
+samples are retained above.
+
+The bounded job borrows the payload of its live NativeArray from a single
+serial caller, with the same six-word body layout and guards as the Tower
+arm, in a separate allocation of the same size. Before writing the payload
+it checks null, eight-byte alignment, word extent, body count, target and
+both signed impulse ranges. Its checked status NativeArray is separate
+from the payload. At every size both entry points refuse a one-word-short
+extent, a pointer offset by one byte, null, zero and oversized counts,
+targets of -1 and count, and both out-of-range endpoints for each impulse.
+The harness compares every word, including both guards, against the
+original state after each refusal. Managed Execute and synchronous Burst
+dispatch exercise the BurstDiscard sentinel. Each Editor verifies 768
+ticks, including every lane, both buffers' guards, and the independent
+oracle hashes, before recording any timed samples.
+
+Each timed arm includes 128 commands. The bounded arm uses normal
+synchronous IJob.Run and checks the returned status each tick. The Tower
+arm calls the release DLL export with the same command and validates its
+status. Both include entry validation and dispatch. The raw pointer
+carries no explicit no-alias assertion and its payload accesses cannot
+consult a NativeArray safety handle. The caller guarantees lifetime and
+exclusive serial access. The job keeps DisableSafetyChecks=false and the
+bounded run leaves Editor safety options at their existing values. The
+checked job has forced checks. The change in access representation,
+available alias information, validation and job data prevents attributing
+the difference to safety checks alone. A direct compiled Burst entry,
+body-only timing, native ARM execution and exact Burst runtime JIT bytes
+were outside the measurement.
+
+The runner invokes the existing Burst Inspector exporter after timing.
+It records exact Inspector options and hashes alongside raw and optimized
+LLVM IR, pass diagnostics and ISA for both jobs. These are Inspector
+outputs for the selected targets. The measured Tower x64 DLL's IR and
+disassembly come from the actual build. The only native timings here are
+for the Windows x64 Editor and DLL.
+
+### Bounded results
+
+The same Windows 11 x64 Core Ultra 9 285K executor and no-boost plan ran
+two fresh Editor processes. Prelaunch CPU samples ranged from 0 to 8.01%.
+Both processes reported Burst enabled, safety enabled and forced checks.
+The Inspector options for both jobs specify Burst LLVM 21 and ForceOn.
+Each session used two warmup pairs and 11 measured pairs per size,
+alternating arm order. Wall intervals are in microseconds for 128 ticks.
+
+| Bodies | Arm | Session 1 p50 / p95 | Session 2 p50 / p95 |
+| ---: | --- | ---: | ---: |
+| 17 | Bounded Burst job | 42.1 / 50.2 | 41.5 / 47.4 |
+| 17 | Tower DLL | 6.8 / 6.9 | 6.7 / 6.9 |
+| 1,025 | Bounded Burst job | 634.1 / 649.4 | 644.6 / 672.3 |
+| 1,025 | Tower DLL | 332.3 / 336.3 | 334.5 / 343.6 |
+| 16,385 | Bounded Burst job | 10,313.5 / 10,714.6 | 10,316.3 / 10,484.2 |
+| 16,385 | Tower DLL | 6,145.7 / 6,477.9 | 6,152.4 / 6,205.5 |
+
+At 16,385 bodies the remaining median wall gap was 4.168 ms and 4.164 ms.
+Dividing these gaps by the original checked Burst minus Tower gaps for
+the corresponding sessions (21.940 ms and 21.748 ms) gives 19.0% and
+19.1%. This compares two runs of the respective job variants across
+sessions and does not isolate a single cause.
+
+Both arms had zero managed caller allocations in every timed sample.
+The bounded job's status storage was eight bytes, in addition to the
+guarded state. Shared Editor working-set peaks were 690,176,000 and
+622,522,368 bytes. CPU time is quantized on this executor. At 16,385
+bodies the bounded job's process CPU p50 and p95 were both 15.625 ms in
+each session. Tower process CPU p50/p95 were 0 / 31.250 ms and
+0 / 15.625 ms. These coarse CPU samples cannot resolve the wall gap.
+
+The raw samples, CPU and allocation summaries, all oracle checks,
+refusal results, host information and SHA-256 manifests are in the
+[bounded evidence directory](evidence/bounded/). The
+[code generation archive](evidence/bounded/codegen.tar.gz) includes
+checked and bounded Burst Inspector listings for x86 SSE2, x64 SSE2,
+ARMv7 NEON and ARM64, plus the measured Tower x64 DLL listings. The
+Tower cross-target spring exports are covered by the earlier
+[code export assignment](../code_export/README.md).

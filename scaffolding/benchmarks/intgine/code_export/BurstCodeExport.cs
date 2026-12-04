@@ -31,6 +31,7 @@ public static class BurstCodeExport
         {
             "ecs" => ("Advance", "6000.6.8f1", "2.0.0"),
             "codec" => ("PacketCodecCheck+CheckBatch", "6000.3.10f1", "1.8.25"),
+            "spring-bounded" => ("BoundedSpringTick", "6000.6.8f1", "2.0.0"),
             "spring" => ("SpringTick", "6000.6.8f1", "2.0.0"),
             _ => throw new InvalidOperationException("Unknown fixture " + fixture)
         };
@@ -45,9 +46,12 @@ public static class BurstCodeExport
         var inspector = inspectorAssembly.GetType("Unity.Burst.Editor.BurstInspectorGUI", true);
         var reflection = (builtin ? inspectorAssembly : typeof(BurstCompiler).Assembly)
             .GetType("Unity.Burst.Editor.BurstReflection", true);
-        BurstCompiler.Options.EnableBurstCompilation = true;
-        BurstCompiler.Options.EnableBurstSafetyChecks = true;
-        BurstCompiler.Options.ForceEnableBurstSafetyChecks = true;
+        if (fixture != "spring-bounded")
+        {
+            BurstCompiler.Options.EnableBurstCompilation = true;
+            BurstCompiler.Options.EnableBurstSafetyChecks = true;
+            BurstCompiler.Options.ForceEnableBurstSafetyChecks = true;
+        }
 
         var find = Method(reflection, "FindExecuteMethods");
         object[] discoveryArguments = builtin ? null : new[]
@@ -77,7 +81,10 @@ public static class BurstCodeExport
         File.WriteAllLines(Path.Combine(path, "identity.txt"), new[]
         {
             $"Editor={editor}", $"Burst={version}", $"Job={job}", $"Producer={selected}",
-            $"Inspector={inspectorAssembly.FullName}", "Safety=forced", "Execution=Inspector export only"
+            $"Inspector={inspectorAssembly.FullName}",
+            $"SafetyEnabled={BurstCompiler.Options.EnableBurstSafetyChecks}",
+            $"SafetyForced={BurstCompiler.Options.ForceEnableBurstSafetyChecks}",
+            "Execution=Inspector export only"
         });
         var invalidOptions = flags.TrimEnd() + "\n--target=InvalidTowerExportControl" + modes[0];
         var invalidResult = (string)disassemble.Invoke(null, new[] { selected, invalidOptions });

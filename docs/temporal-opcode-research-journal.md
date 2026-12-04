@@ -212775,3 +212775,20 @@ The Windows worker retained the original raw export with SHA-256
 The manager's evidence and share endpoints returned HTTP 404 for that
 external receipt. Transfer assignment `e5b24a51-6e44-48a7-85b3-98474cd6436d`
 uses the existing Windows queue.
+### Windows spring bounded Burst follow-up
+
+Intgine manager assignment `aa94aa45-6ce1-44b5-a132-6d1aafe9d9a2`.
+Extended the native Windows spring pair from `2821892d` using the
+Inspector exporter from `454442f4`. Two fresh Editor processes passed
+768 cold tick checks and 33 refusal cases each before the alternating
+11-pair measurements at each size. The release Tower DLL matched the
+original SHA-256. At 16,385 bodies the bounded job took 10.314 and
+10.316 ms median versus 6.146 and 6.152 ms for Tower. About 19% of the
+original absolute wall gap remained. The comparison includes synchronous
+job dispatch and ABI checks. The checked and bounded Burst modes both
+used forced safety on the executor, and the bounded payload uses raw
+pointer access with a validated extent. This comparison does not assign
+the difference to safety checks in isolation. The initial export validator
+rejected optimized LLVM shift flags even though the code was valid.
+Validation now accepts flagged shifts and checks both retained matrices.
+[Commands, samples, controls and listings](../scaffolding/benchmarks/intgine/spring_burst_windows/README.md).

@@ -1,0 +1,9 @@
+SPRING_CONFIG unity=6000.6.8f1 affinity=0xffffff hz=10000000 safety=editor-default mode=bounded-job
+SPRING_OPTIONS enabled=True safety=True forced=True
+bodies,arm,wall_p50_us,wall_p95_us,cpu_p50_us,cpu_p95_us,thread_cpu_p50_us,thread_cpu_p95_us,caller_gc_p50_bytes,caller_gc_p95_bytes
+17,burst-bounded-job,41.5,47.4,0.0,0.0,0.0,0.0,0,0
+17,tower,6.7,6.9,0.0,0.0,0.0,0.0,0,0
+1025,burst-bounded-job,644.6,672.3,0.0,15625.0,0.0,15625.0,0,0
+1025,tower,334.5,343.6,0.0,0.0,0.0,0.0,0,0
+16385,burst-bounded-job,10316.3,10484.2,15625.0,15625.0,15625.0,15625.0,0,0
+16385,tower,6152.4,6205.5,0.0,15625.0,0.0,15625.0,0,0
