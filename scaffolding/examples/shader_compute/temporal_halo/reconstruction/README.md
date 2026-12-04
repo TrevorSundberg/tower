@@ -119,3 +119,30 @@ The first out-of-bounds index (100) is rejected on reads and writes while
 retaining the previous module and manifest. Index 99 and a reassigned
 in-range index compile. Dynamic indices follow the caller's shader bounds.
 This packet qualifies the public 13×11 case. Draw's 25 captured lanes await replay.
+
+## Unused locals in the 0bdcc832 shader compiler
+
+The published compiler accepts `expf` after the workgroup barrier. An
+unused local can still prevent emission. To reproduce, add these two
+declarations immediately before `struct Halo` in `neighborhood.tower`.
+
+```tower
+struct ProbeChannel { low: f32; high: f32; }
+struct ProbeResult { channel: ProbeChannel; }
+```
+
+With those types alone, the two shader commands above produce the stock
+modules. Insert one of the following declarations immediately before
+`var state: f32_4;` and rerun the same commands.
+
+| Uninitialized local | Vulkan and WebGPU result |
+| --- | --- |
+| `var nested: ProbeResult;` | Both report `unsupported Foundation statement` at the entry. |
+| `var channel: ProbeChannel;` | Same diagnostic. |
+| `var unused: f32;` | Same diagnostic. |
+| `var unused: f32_4;` | Both emit the shader. |
+
+Removing the unused declaration restores compilation. Draw also reports
+that composing this filter with its border-addressing and raw RGB helpers
+emits both targets. Rendering tracks the local-declaration issue under
+`d6d6f0cf`. [Qualification journal](../../../../../docs/temporal-opcode-research-journal.md#unused-locals-in-the-temporal-reconstruction-entry)

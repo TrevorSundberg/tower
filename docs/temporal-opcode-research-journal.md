@@ -211921,6 +211921,32 @@ object limit, and archived no site. The live receipt still identified #327.
 Rendering's hosted Pong and Mandelbrot checks depend on compiler packaging
 assignment `40bb3891`.
 
+#### Unused locals in the temporal reconstruction entry
+
+Draw receipt `6c982513-0449-44d6-a2c2-3b37da26cca6` reports that its own
+working-tile wrapper now emits a post-barrier exponential on both targets.
+Composing the public signed filter with Draw's border addressing and raw
+RGB helpers produced validated SPIR-V `b8d40655` and WGSL `764e5e6d`.
+Draw assigned the body and island comparisons to `4de98daa` on slot 10.
+Rendering's public 25-lane replay remains with `0823faa7`.
+
+Rendering applied the [declaration-only and local edits](../scaffolding/examples/shader_compute/temporal_halo/reconstruction/README.md#unused-locals-in-the-0bdcc832-shader-compiler)
+to the public selector with the checksum-verified SDK at `c7534f33`.
+The type declarations preserved stock SPIR-V `8838edf4` and WGSL
+`ef3bbfc6`; SPIR-V passed Vulkan 1.1 validation. Adding only the unused
+nested local returned exit 1 on both targets at `neighborhood.tower:38:1`.
+The modules and manifests at the existing output paths remained
+byte-identical. The flat two-float record and plain `f32` local also
+failed, while the canonical `f32_4` local compiled on both targets.
+
+Host `--library --emit foundation` retained `var nested: ProbeResult;`.
+Host `--library --emit llvm-optimized` produced identical IR with and
+without that local, SHA-256 `dac80176318104fb74656fdff4c84b3237a1a9c7c97d4f821a0537e42e5ab624`.
+Slot 12 task `d6d6f0cf-a729-4b9a-beca-dafa6ef83b18` tracks the shader
+writer fix, including a check that an unused result preserves initializer
+effects. The private Draw body's remaining lowering requirements and
+device behavior are open. These probes measured compilation outcomes.
+
 ### Standalone prediction receipt reproduction on Windows WSL
 
 Assignment `b3e8e35e-082e-5f27-ba46-a5ec05fbb78d` from the Intgine manager.
