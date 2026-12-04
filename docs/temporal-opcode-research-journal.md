@@ -211139,3 +211139,17 @@ loops. The identical input retained zero repair-array entries and
 dispatched zero guest opcodes. The [receipt](../scaffolding/benchmarks/intgine/prediction/evidence/ace46216-phases/README.md)
 includes paired fresh timings, raw counters, commands and the focused clamp
 reproducer for the compiler manager.
+
+### Windows canvas input qualification, 127873e3
+
+The isolated Windows worker compared 8c14067a608e2f14843f91a7b5ab7f43d70aa2ee
+with 526bc4e49f3497c2621632eb2bc1614516fd4c48. Both Linux bootstrap manifests
+verified in WSL. The ordinary Wasm observer and the generated bindings passed
+12 checks in a simulated DOM. The published Tower host fixture passed five
+tests. Frozen fractional motion, backing scaling across resize, consume,
+clear, and the predecessor guest are covered in the
+[checksummed evidence packet](evidence/browser-input-windows-127873e3/README.md).
+The Windows runner rejected the installed Edge launch with
+`CreateProcess ... rejected: blocked by policy`. Browser pointer lock,
+trusted motion, and Escape and click behavior remain unverified. The packet
+contains the interactive canvas and same-executor host timings.

@@ -1,0 +1,4 @@
+import tower;
+import library.graphics.browser.input_bindings;
+
+emit_canvas_input();

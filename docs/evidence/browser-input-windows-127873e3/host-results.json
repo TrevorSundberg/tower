@@ -1,0 +1,595 @@
+{
+  "node": "v24.23.0",
+  "observed": [
+    {
+      "name": "unlocked",
+      "fields": [
+        "x",
+        "y",
+        "dx",
+        "dy",
+        "locked_dx",
+        "locked_dy",
+        "focused",
+        "positioned"
+      ],
+      "actual": [
+        50,
+        50,
+        -4.5,
+        7,
+        0,
+        0,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "locked 1x",
+      "fields": [
+        "x",
+        "y",
+        "dx",
+        "dy",
+        "locked_dx",
+        "locked_dy",
+        "focused",
+        "positioned"
+      ],
+      "actual": [
+        50,
+        50,
+        -4.5,
+        7,
+        -4.5,
+        7,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "consume twice",
+      "fields": [
+        "x",
+        "y",
+        "dx",
+        "dy",
+        "locked_dx",
+        "locked_dy",
+        "focused",
+        "positioned"
+      ],
+      "actual": [
+        50,
+        50,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "locked 2x",
+      "fields": [
+        "x",
+        "y",
+        "dx",
+        "dy",
+        "locked_dx",
+        "locked_dy",
+        "focused",
+        "positioned"
+      ],
+      "actual": [
+        100,
+        100,
+        -9,
+        14,
+        -4.5,
+        7,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "transform and resize between events",
+      "fields": [
+        "x",
+        "y",
+        "dx",
+        "dy",
+        "locked_dx",
+        "locked_dy",
+        "focused",
+        "positioned"
+      ],
+      "actual": [
+        100,
+        100,
+        -3,
+        4.5,
+        -4.5,
+        7,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "nonprimary and unrelated event target",
+      "fields": [
+        "x",
+        "y",
+        "dx",
+        "dy",
+        "locked_dx",
+        "locked_dy",
+        "focused",
+        "positioned"
+      ],
+      "actual": [
+        100,
+        100,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "release clears",
+      "fields": [
+        "x",
+        "y",
+        "dx",
+        "dy",
+        "locked_dx",
+        "locked_dy",
+        "focused",
+        "positioned"
+      ],
+      "actual": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ]
+    },
+    {
+      "name": "unrelated lock owner",
+      "fields": [
+        "x",
+        "y",
+        "dx",
+        "dy",
+        "locked_dx",
+        "locked_dy",
+        "focused",
+        "positioned"
+      ],
+      "actual": [
+        100,
+        100,
+        -4.5,
+        7,
+        0,
+        0,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "blur clears same owner",
+      "fields": [
+        "x",
+        "y",
+        "dx",
+        "dy",
+        "locked_dx",
+        "locked_dy",
+        "focused",
+        "positioned"
+      ],
+      "actual": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "reacquire",
+      "fields": [
+        "x",
+        "y",
+        "dx",
+        "dy",
+        "locked_dx",
+        "locked_dy",
+        "focused",
+        "positioned"
+      ],
+      "actual": [
+        100,
+        100,
+        -4.5,
+        7,
+        -4.5,
+        7,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "old guest, new binding, captured=false",
+      "fields": [
+        "x",
+        "y",
+        "dx",
+        "dy",
+        "focused",
+        "positioned"
+      ],
+      "actual": [
+        50,
+        50,
+        -4.5,
+        7,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "old guest, new binding, captured=true",
+      "fields": [
+        "x",
+        "y",
+        "dx",
+        "dy",
+        "focused",
+        "positioned"
+      ],
+      "actual": [
+        50,
+        50,
+        -4.5,
+        7,
+        1,
+        1
+      ]
+    }
+  ],
+  "timings": [
+    {
+      "captured": false,
+      "round": 0,
+      "version": "old",
+      "count": 100000,
+      "wallMs": 13.495399999999997,
+      "cpuUs": {
+        "user": 0,
+        "system": 15000
+      },
+      "rssBefore": 53452800,
+      "rssAfter": 55209984,
+      "heapBefore": 5190216,
+      "heapAfter": 5250576,
+      "wasmBytes": 131072
+    },
+    {
+      "captured": false,
+      "round": 0,
+      "version": "new",
+      "count": 100000,
+      "wallMs": 13.573699999999995,
+      "cpuUs": {
+        "user": 16000,
+        "system": 16000
+      },
+      "rssBefore": 55287808,
+      "rssAfter": 53305344,
+      "heapBefore": 5211360,
+      "heapAfter": 6105472,
+      "wasmBytes": 131072
+    },
+    {
+      "captured": false,
+      "round": 1,
+      "version": "new",
+      "count": 100000,
+      "wallMs": 13.213099999999997,
+      "cpuUs": {
+        "user": 16000,
+        "system": 16000
+      },
+      "rssBefore": 53370880,
+      "rssAfter": 53424128,
+      "heapBefore": 5194592,
+      "heapAfter": 5559512,
+      "wasmBytes": 131072
+    },
+    {
+      "captured": false,
+      "round": 1,
+      "version": "old",
+      "count": 100000,
+      "wallMs": 11.662999999999997,
+      "cpuUs": {
+        "user": 31000,
+        "system": 0
+      },
+      "rssBefore": 53506048,
+      "rssAfter": 56811520,
+      "heapBefore": 5196920,
+      "heapAfter": 5245392,
+      "wasmBytes": 131072
+    },
+    {
+      "captured": false,
+      "round": 2,
+      "version": "old",
+      "count": 100000,
+      "wallMs": 12.313500000000005,
+      "cpuUs": {
+        "user": 16000,
+        "system": 15000
+      },
+      "rssBefore": 56987648,
+      "rssAfter": 53526528,
+      "heapBefore": 5198216,
+      "heapAfter": 6121704,
+      "wasmBytes": 131072
+    },
+    {
+      "captured": false,
+      "round": 2,
+      "version": "new",
+      "count": 100000,
+      "wallMs": 12.714800000000011,
+      "cpuUs": {
+        "user": 15000,
+        "system": 0
+      },
+      "rssBefore": 53592064,
+      "rssAfter": 53198848,
+      "heapBefore": 5260848,
+      "heapAfter": 5452768,
+      "wasmBytes": 131072
+    },
+    {
+      "captured": false,
+      "round": 3,
+      "version": "new",
+      "count": 100000,
+      "wallMs": 12.742699999999985,
+      "cpuUs": {
+        "user": 16000,
+        "system": 0
+      },
+      "rssBefore": 53297152,
+      "rssAfter": 53297152,
+      "heapBefore": 5261112,
+      "heapAfter": 5451448,
+      "wasmBytes": 131072
+    },
+    {
+      "captured": false,
+      "round": 3,
+      "version": "old",
+      "count": 100000,
+      "wallMs": 10.5,
+      "cpuUs": {
+        "user": 0,
+        "system": 0
+      },
+      "rssBefore": 53338112,
+      "rssAfter": 53338112,
+      "heapBefore": 5261376,
+      "heapAfter": 5893288,
+      "wasmBytes": 131072
+    },
+    {
+      "captured": false,
+      "round": 4,
+      "version": "old",
+      "count": 100000,
+      "wallMs": 10.581600000000009,
+      "cpuUs": {
+        "user": 15000,
+        "system": 0
+      },
+      "rssBefore": 53379072,
+      "rssAfter": 53379072,
+      "heapBefore": 5261640,
+      "heapAfter": 5893552,
+      "wasmBytes": 131072
+    },
+    {
+      "captured": false,
+      "round": 4,
+      "version": "new",
+      "count": 100000,
+      "wallMs": 12.830100000000016,
+      "cpuUs": {
+        "user": 16000,
+        "system": 0
+      },
+      "rssBefore": 53379072,
+      "rssAfter": 53379072,
+      "heapBefore": 5261904,
+      "heapAfter": 5452240,
+      "wasmBytes": 131072
+    },
+    {
+      "captured": true,
+      "round": 0,
+      "version": "old",
+      "count": 100000,
+      "wallMs": 15.182600000000008,
+      "cpuUs": {
+        "user": 0,
+        "system": 16000
+      },
+      "rssBefore": 56205312,
+      "rssAfter": 55394304,
+      "heapBefore": 5205696,
+      "heapAfter": 5232112,
+      "wasmBytes": 131072
+    },
+    {
+      "captured": true,
+      "round": 0,
+      "version": "new",
+      "count": 100000,
+      "wallMs": 15.26509999999999,
+      "cpuUs": {
+        "user": 16000,
+        "system": 0
+      },
+      "rssBefore": 57122816,
+      "rssAfter": 53379072,
+      "heapBefore": 5205888,
+      "heapAfter": 5647080,
+      "wasmBytes": 131072
+    },
+    {
+      "captured": true,
+      "round": 1,
+      "version": "new",
+      "count": 100000,
+      "wallMs": 13.938400000000001,
+      "cpuUs": {
+        "user": 15000,
+        "system": 0
+      },
+      "rssBefore": 53469184,
+      "rssAfter": 53469184,
+      "heapBefore": 5290216,
+      "heapAfter": 6086432,
+      "wasmBytes": 131072
+    },
+    {
+      "captured": true,
+      "round": 1,
+      "version": "old",
+      "count": 100000,
+      "wallMs": 10.346600000000024,
+      "cpuUs": {
+        "user": 0,
+        "system": 0
+      },
+      "rssBefore": 53477376,
+      "rssAfter": 53477376,
+      "heapBefore": 5290480,
+      "heapAfter": 5922392,
+      "wasmBytes": 131072
+    },
+    {
+      "captured": true,
+      "round": 2,
+      "version": "old",
+      "count": 100000,
+      "wallMs": 10.399399999999986,
+      "cpuUs": {
+        "user": 16000,
+        "system": 0
+      },
+      "rssBefore": 53477376,
+      "rssAfter": 53477376,
+      "heapBefore": 5290744,
+      "heapAfter": 5922656,
+      "wasmBytes": 131072
+    },
+    {
+      "captured": true,
+      "round": 2,
+      "version": "new",
+      "count": 100000,
+      "wallMs": 13.967000000000041,
+      "cpuUs": {
+        "user": 15000,
+        "system": 0
+      },
+      "rssBefore": 53493760,
+      "rssAfter": 53493760,
+      "heapBefore": 5291008,
+      "heapAfter": 6087224,
+      "wasmBytes": 131072
+    },
+    {
+      "captured": true,
+      "round": 3,
+      "version": "new",
+      "count": 100000,
+      "wallMs": 13.809900000000027,
+      "cpuUs": {
+        "user": 16000,
+        "system": 0
+      },
+      "rssBefore": 53506048,
+      "rssAfter": 53522432,
+      "heapBefore": 5291272,
+      "heapAfter": 6087488,
+      "wasmBytes": 131072
+    },
+    {
+      "captured": true,
+      "round": 3,
+      "version": "old",
+      "count": 100000,
+      "wallMs": 10.427099999999996,
+      "cpuUs": {
+        "user": 16000,
+        "system": 0
+      },
+      "rssBefore": 53567488,
+      "rssAfter": 53567488,
+      "heapBefore": 5291536,
+      "heapAfter": 5923448,
+      "wasmBytes": 131072
+    },
+    {
+      "captured": true,
+      "round": 4,
+      "version": "old",
+      "count": 100000,
+      "wallMs": 10.503300000000024,
+      "cpuUs": {
+        "user": 0,
+        "system": 0
+      },
+      "rssBefore": 53600256,
+      "rssAfter": 53600256,
+      "heapBefore": 5292008,
+      "heapAfter": 5923920,
+      "wasmBytes": 131072
+    },
+    {
+      "captured": true,
+      "round": 4,
+      "version": "new",
+      "count": 100000,
+      "wallMs": 14.158799999999985,
+      "cpuUs": {
+        "user": 0,
+        "system": 0
+      },
+      "rssBefore": 53600256,
+      "rssAfter": 53600256,
+      "heapBefore": 5292272,
+      "heapAfter": 6088488,
+      "wasmBytes": 131072
+    }
+  ]
+}

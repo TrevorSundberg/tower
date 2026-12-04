@@ -1,0 +1,25 @@
+import tower;
+import library.platform_input;
+import library.graphics.browser.canvas_input;
+
+var input: PlatformInput = default;
+var canvas: CanvasInput = default;
+var frame: InputSnapshot = default;
+
+export fn observer_open(): CanvasInput* {
+    canvas.input = &input;
+    return &canvas;
+}
+
+export fn observer_sample(width: u32, height: u32): void {
+    frame = sample_input(&input, width, height);
+}
+
+export fn observer_x(): f64 { return frame.x; }
+export fn observer_y(): f64 { return frame.y; }
+export fn observer_dx(): f64 { return frame.dx; }
+export fn observer_dy(): f64 { return frame.dy; }
+export fn observer_focused(): bool { return frame.focused; }
+export fn observer_positioned(): bool { return frame.positioned; }
+export fn observer_locked_dx(): f64 { return frame.locked_dx; }
+export fn observer_locked_dy(): f64 { return frame.locked_dy; }
