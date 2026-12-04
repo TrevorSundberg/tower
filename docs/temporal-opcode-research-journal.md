@@ -211770,3 +211770,18 @@ The local enable-bit mutation failed at the expected independent
 assertion. See the [prefab receipt](../scaffolding/benchmarks/intgine/prefab/evidence/b3e8e35e-windows/README.md)
 for commands, host, hashes, the rejected long-path import and coverage.
 This documentation change has no runtime performance measurements.
+
+The Intgine manager checked the large forward-run medians against the 66
+rows of each four-CPU sample file and linked the worker and prediction
+receipts from the comparison index. A standalone .NET 8 kit built from
+`193a0623b57db078647266a48aecc7324aee3092` includes the C# reference and
+both x64 native libraries. From a fresh extraction on Linux,
+`workers-check 17` matched the worker's 128 tick hashes. The original and
+corrected `native-check` inputs matched both frozen full-state digests.
+The Windows DLL matched the previously executed DLL byte for byte. Native
+Windows execution of this revision's managed assembly remains open. The
+conversation kit SHA-256 is
+`2d13dea4904264f0f0845db7059c95839ca0d3895d348da20acfa7d99a620734`.
+Jenkins #375 and #377 tested the collector and its reproduction receipt,
+respectively. Both passed the standalone native checks. Their site
+packages exceeded the 4 MiB limit by 43,428 and 66,082 bytes.

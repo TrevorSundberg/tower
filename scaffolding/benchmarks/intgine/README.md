@@ -24,6 +24,15 @@ coefficients. With tiering disabled, the paired medians were 6.181 ms and
 29.027 ms. The [forward comparison](standalone/evidence/e01f1ef7_wsl/README.md)
 includes the general Int128 reference, repeat runs and memory counters.
 
+With tiering disabled and both arms restricted to the same four guest CPUs,
+the .NET host scheduled independent spring islands in parallel. At 16,385
+bodies over 128 ticks, the one-, two- and four-worker medians were 6.169,
+4.916 and 2.986 ms through the Tower ABI, and 29.829, 15.704 and 11.597 ms
+in managed C#. All 11 four-worker samples reached four overlapping callbacks.
+At 17 bodies the Tower median rose from 0.006 ms serial to 0.619 ms with
+two workers. Each implementation matched the serial state after every tick
+at seven sizes up to 65,535 bodies. [Threaded runs and independent repeat](standalone/evidence/d7fc183c_wsl/README.md)
+
 On the **same Q32.32 spring program**, changing the third tick of a one-body
 trace changed nine stdout bytes across three writes. In one sample, Graph
 repaired it in 5.02 ms and Fast in 4.55 ms. The engines dispatched 4,288
@@ -43,6 +52,10 @@ histories retained 109 MB and 114 MB of index capacity respectively.
 Identical edits took about 11 µs and dispatched zero guest opcodes.
 The [matched correction runs](prediction/evidence/06f23288/README.md)
 include the clock boundaries and repeated samples.
+The [Windows/WSL reproduction](prediction/evidence/b3e8e35e-wsl/README.md)
+checks all eight fixed-length scene revisions and four boundary revisions
+on Graph and Fast with both the original and extended counters. It records
+which length and control-flow edits each backend rejected.
 
 These are public, reproducible workloads. Comparing private Intgine's original
 stress and rewind tests requires its pinned source and input recordings.
