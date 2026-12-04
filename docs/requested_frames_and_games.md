@@ -55,6 +55,13 @@ Use Draw `a1392fac95e6dbace7a17cf19afc92d6be0a04b1` as the application reference
 
 ## Examples and release evidence
 
+Pong and split Mandelbrot share one site release dependency. The compiler
+manager owns the first-edit object budget repair under
+`40bb3891-6874-430c-aacd-a9a2bbfd50ef`. Use the first scheduled Jenkins
+build containing its published repair. Verify that site packaging passes,
+the build succeeds, and the hosted revision and archive digest match that
+build before marking either example live.
+
 Pong uses W/S or arrow keys against a simple computer opponent. Mouse movement snaps the paddle to its position once per movement; subsequent keyboard input works while the pointer is stationary. A compact scene record supplies geometry and authored float colors. Use named color constructors and real `f32_2`, `f32_3` and `f32_4` values in checked shader and CPU code. Packed integers belong at a format boundary. Track operators and swizzles with Compiler; independently verify their CPU, SPIR-V and WGSL representations as each becomes available.
 
 The [Pong simulation](../scaffolding/examples/pong/game.tower) advances once per fixed tick. The input provider supplies a signed axis and a pointer-motion edge. The renderer reads the resulting ball and paddle positions. The [Mandelbrot kernel](../scaffolding/examples/mandelbrot/fractal.tower) defines the coordinate map and color shared by both panes.

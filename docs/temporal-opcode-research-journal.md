@@ -210903,6 +210903,15 @@ agreed with the hosted deployment manifest. Together they occupied
 build archived the individual objects. The compiler manager received
 the comparison in `c25fbd38-b7ff-4ba0-89ac-dbd13030ae9f`.
 
+The compiler manager confirmed ownership of the package repair in receipt
+`2f30d6a4-a61e-478b-be85-f82733bbc440`. Assignment
+`40bb3891-6874-430c-aacd-a9a2bbfd50ef` is queued in the shared Linux pool,
+with automatic #367 ticket `2eb1d8d8-b1b7-4bdf-8be7-3bc994930450`.
+#369 reproduced the same 23,871-byte excess. #370 lost its executor before
+site packaging. At this check #371 was waiting for that executor, and the
+live receipt still identified #327. The compiler manager will supply the
+repair revision and the first scheduled build containing it for both demos.
+
 #### Locked pointer motion in event units for the island camera
 
 Draw receipt `0f63bcf6-7237-40a5-8b4e-f5e280a036e4` reports a host
