@@ -8,7 +8,13 @@ t=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$t/../../.." && pwd)
 llvm=${TOWER_LLVM_ROOT:-/usr/lib/llvm-19}
 mkdir "$out/project" "$out/inputs"
-cp -R "$repo/scaffolding/." "$out/project/"
+# Keep the measured source corpus and the native compiler revision independent.
+if [[ $# -ge 4 ]]; then
+    cp -R "$4/." "$out/project/"
+else
+    git -C "$repo" archive a43e103c09f1683e29d082ab0c433bba5be61c28 scaffolding |
+        tar -xf - --strip-components=1 -C "$out/project"
+fi
 root="$out/project/compiler/units/browser_presentation.tower"
 lib="$out/project/host/llvm_worker_shader.tower"
 inputs="$out/inputs"
@@ -25,6 +31,7 @@ awk -v before="$before" -v after="$after" 'i=index($0,before) { printf "%s%-*s%s
 test "$(wc -c < "$inputs/short")" -lt "$(wc -c < "$inputs/base")"
 test "$(wc -c < "$inputs/padded")" = "$(wc -c < "$inputs/base")"
 export SOURCE_SCAN="$t/source_scan.tower" IMPORT_SCAN="$t/import_scan.tower" LITERAL_SCAN="$t/literal_scan.tower" SOURCE_RESOURCES="$b/share/tower"
+export ENUM_SCAN="$t/enum_scan.tower"
 export TRACE_IR_CALLER=llvm_worker_emit_shader
 opts=(--library --target wasm32-unknown-unknown --foundation "$out/project/foundation.tower")
 saves=(base base space profile padded space base)

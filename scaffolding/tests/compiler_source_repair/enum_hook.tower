@@ -1,0 +1,70 @@
+import tower;
+import ..compiler.semantic_context_types;
+import ..compiler.semantic_context;
+import ..compiler.semantic_enums;
+import ..compiler.semantic_support;
+import ..compiler.foundation_types;
+import ..library.vector;
+import ..compiler.frontend_compilation;
+import ..library.testing;
+
+extern fn session_enum_site(offset: usize, spelling: u8*, length: usize): void*;
+extern fn session_enum_execute(site: void*, data: u8*, length: usize, words: usize*): bool;
+extern fn session_enum_active(): bool;
+
+extern fn session_enum_trace(): bool;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize): i32;
+
+fn append_word(input: vector(u8)*, word: usize): void {
+    assert(bytes_append(input, bits(u8*, &word), sizeof(usize)));
+}
+
+fn append_name(input: vector(u8)*, name: u8*): void {
+    var length = sem_length(name);
+    append_word(input, length);
+    assert(bytes_append(input, name, length));
+}
+
+// Called before the native lookup. Borrow the current world's completed enum
+// declaration for this call only. Project the guest ordinal back into this
+// same ordered relation; no entity or table pointer is retained by the site.
+export fn instrumented_enum_member(c: SemanticContext*, field: void*, type: FoundationNode*, name: u8*, discriminant: u64*): void* {
+    if !session_enum_active() { return sem_enum_member(c, field, type, name, discriminant); }
+    var at = sem_offset(c, field);
+    var raw = sem_token_text(c, field);
+    if !sem_ok(c) { return null; }
+    var site = session_enum_site(at, raw, sem_length(raw));
+    if site == null { return sem_enum_member(c, field, type, name, discriminant); }
+    var state = sem_state(c, c.fields_done, type.type.record);
+    if !sem_ok(c) { return null; }
+    var input: vector(u8) = default;
+    defer vector_dispose(&input);
+    var definition = sem_offset(c, type.type.record);
+    append_word(&input, 0);
+    append_word(&input, at);
+    append_word(&input, definition);
+    append_name(&input, raw);
+    var names = bits(SemanticTable*, state.value);
+    append_word(&input, names == null ? 0 : names.capacity);
+    append_word(&input, type.items.length);
+    foreach (var member in &type.items) {
+        var item = sem_get(member);
+        append_word(&input, sem_offset(c, member));
+        append_word(&input, convert(usize, item.bits));
+        append_name(&input, sem_name(item));
+    }
+    var words: usize[5];
+    if !session_enum_execute(site, input.data, input.length, &words[0]) {
+        sem_fail(c, field, "Temporal repair requires a new control path");
+        return null;
+    }
+    assert(words[0] == at && words[1] == definition && words[2] <= type.items.length);
+    if words[2] == 0 { return null; }
+    var selected = type.items.data[words[2]-1];
+    assert(words[3] == sem_offset(c, selected));
+    if session_enum_trace() {
+        printf("enum_binding use=%zu binding=%zu nominal=%zu bits=%zu\n", at, bits(usize, selected), bits(usize, type.type.record), words[4], 0);
+    }
+    *discriminant = convert(u64, words[4]);
+    return selected;
+}

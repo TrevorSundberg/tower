@@ -142,3 +142,34 @@ checks the import validator’s guard and producer, the diagnostic, the
 saved initial object and absence of a candidate object. That private
 driver process exits on refusal. The focused Graph test exercises
 cancellation and reuse of the accepted history in a live session.
+
+The enum control uses the scaffolding tree at
+`a43e103c09f1683e29d082ab0c433bba5be61c28` for the presentation object.
+An optional fourth argument to `object.sh` selects an already extracted
+copy of that tree. Build the client against the compiler sources under test.
+
+```bash
+mkdir "$b/enum-results"
+TRACE_ENUM=1 bash scaffolding/tests/compiler_source_repair/enums.sh \
+    "$b/distribution/towerc" "$b/link" "$b/enum-results"
+```
+
+The semantic worker supplies the raw field token at its source position and
+the resolved declaration's ordered member entities to the selected Graph
+entry. It uses the same identifier decoder, insertion, first probe and
+collision loop as the native compiler. The first occurrence history yields
+the occupied slot or zero. The second runs only on an occupied probe.
+The session gate protects the pair while it prepares and publishes.
+The checked result selects an entity from the source world's live member
+relation and supplies the Foundation operand's bits. Each site retains
+its histories until the session closes. The native resolver still visits
+the alias, type and lexical scopes on every save. The body, lowering and
+foreign LLVM calls still run.
+
+With `TRACE_ENUM=1`, `enum_result` records each output byte's actual write
+and producer occurrence. IDs are local to the site and probe or collision
+history. The five native-width words are the use position, definition
+position, slot or ordinal, member position and discriminant. `enum_binding`
+and `lower_enum` identify live native entities within one compiler request.
+`llvm_operand` identifies the foreign call and its LLVM value within one
+module. These native observations do not authorize reuse of an object.

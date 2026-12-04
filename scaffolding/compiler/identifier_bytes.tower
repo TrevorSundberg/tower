@@ -1,0 +1,40 @@
+import tower;
+
+fn decode_identifier_bytes(text: u8*, length: usize): usize {
+    var quoted = length >= 2;
+    quoted &&= text[0] == 96;
+    var end = length -1;
+    quoted &&= text[end] == 96;
+    if !quoted {
+        return length;
+    }
+    var read: usize = 1;
+    var write: usize = 0;
+    for(; read != end; write++) {
+        var byte = text[read];
+        read++;
+        var escape = byte == 92;
+        escape &&= read < end;
+        if escape {
+            byte = text[read];
+            read++;
+            var selected = byte == 110;
+            if selected {
+                byte = 10;
+            } else {
+                selected = byte == 114;
+                if selected {
+                    byte = 13;
+                } else {
+                    selected = byte == 116;
+                    if selected {
+                        byte = 9;
+                    }
+                }
+            }
+        }
+        text[write] = byte;
+    }
+    text[write] = 0;
+    return write;
+}

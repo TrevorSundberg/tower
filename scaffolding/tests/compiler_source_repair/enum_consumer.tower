@@ -1,0 +1,11 @@
+import tower;
+import enum_producer as colors;
+
+struct Reading { Green: u32; }
+enum State: u32 { Green = 4 }
+extern fn observe(value: colors.Signal): u32;
+export fn selected(): u32 { return observe(colors.Signal.Green); }
+export fn independent(): u32 {
+    var State: Reading = {Green: 9};
+    return State.Green;
+}

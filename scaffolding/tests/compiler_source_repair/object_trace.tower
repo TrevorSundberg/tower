@@ -1,4 +1,5 @@
 import tower;
+import ..compiler.foundation_types;
 
 // Linux experimental link. The function name limits logging only. The real
 // foreign call always receives the original module, builder and arguments.
@@ -18,6 +19,21 @@ extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize):
 
 extern fn session_ir_caller(length: usize*): u8*;
 
+extern fn sem_get(entity: void*): FoundationNode*;
+extern fn semantic_enum(type: FoundationType*): bool;
+extern fn session_enum_trace(): bool;
+
+// The private backend link redirects the component reads inside backend_read.
+// These identities are meaningful only in the current native compiler world.
+export fn source_enum_lower_read(entity: void*): FoundationNode* {
+    var n = sem_get(entity);
+    if session_enum_trace() && n != null && n.constant && n.binding != null && semantic_enum(&n.type) {
+        printf("lower_enum entity=%zu binding=%zu nominal=%zu start=%zu bits=%zu\n",
+            bits(usize, entity), bits(usize, n.binding), bits(usize, n.type.record), n.start, convert(usize, n.bits));
+    }
+    return n;
+}
+
 export fn __wrap_LLVMBuildCall2(builder: void*, type: void*, callee: void*, args: void**, count: u32, name: u8*): void* {
     var instruction = __real_LLVMBuildCall2(builder, type, callee, args, count, name);
     var caller_length: usize;
@@ -36,6 +52,9 @@ export fn __wrap_LLVMBuildCall2(builder: void*, type: void*, callee: void*, args
         if LLVMIsAConstantInt(args[i]) != null {
             var width = LLVMGetIntTypeWidth(LLVMTypeOf(args[i]));
             if width <= 64 {
+                if session_enum_trace() {
+                    printf("llvm_operand call=%zu argument=%zu value=%zu\n", bits(usize, instruction), convert(usize, i), bits(usize, args[i]), 0, 0);
+                }
                 printf("llvm_constant callee=%.*s argument=%zu width=%zu bits=%zu\n",
                     length, bits(usize, called), convert(usize, i), convert(usize, width), convert(usize, LLVMConstIntGetZExtValue(args[i])));
             }

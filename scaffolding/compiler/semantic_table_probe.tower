@@ -1,0 +1,81 @@
+import tower;
+import semantic_context_types;
+
+fn sem_key_equal(a: u8*, b: u8*): bool {
+    if a == null || b == null { return false; }
+    for(var i: usize = 0; a[i] == b[i]; i++) {
+        if a[i] == 0 {
+            return true;
+        }
+    }
+    return false;
+}
+
+fn sem_hash(key: u8*): usize {
+    var h: usize = 2166136261;
+    for(var i: usize = 0; key[i] != 0; i++) {
+        var step3 = convert(usize, key[i]);
+        h = h ^ step3;
+        h = h * 16777619;
+    }
+    return h;
+}
+
+// A zero first probe completes an absent lookup. A nonzero probe identifies
+// the first occupied slot in this table and is consumed before it can grow.
+fn sem_first_probe(t: SemanticTable*, text: u8*, entity: void*): usize {
+    if t == null || t.capacity == 0 {
+        return 0;
+    }
+    var h: usize = bits(usize, entity);
+    if text != null {
+        h = sem_hash(text) ^ h;
+    } else {
+        h = h / 8;
+    }
+    var slot = h % t.capacity;
+    return (slot + 1) * convert(usize, t.entries[slot] != null);
+}
+
+fn sem_find_occupied(t: SemanticTable*, text: u8*, entity: void*, first: usize): SemanticEntry* {
+    var i = first - 1;
+    loop {
+        if t.entries[i] == null {
+            break;
+        }
+        var entry: SemanticEntry* = t.entries[i];
+        if text != null {
+            var step11 = entry.text != null;
+            if step11 {
+                step11 = sem_key_equal(entry.text, text);
+                step11 &&= entry.entity == entity;
+            }
+            if step11 {
+                return entry;
+            }
+        } else {
+            if entry.text == null && entry.entity == entity {
+                return entry;
+            }
+        }
+        i =(i + 1) % t.capacity;
+    }
+    return null;
+}
+
+fn sem_insert(t: SemanticTable*, entry: SemanticEntry*): void {
+    var h: usize = bits(usize, entry.entity);
+    if entry.text != null {
+        h = sem_hash(entry.text) ^ h;
+    } else {
+        h = h / 8;
+    }
+    var i: usize = h % t.capacity;
+    loop {
+        if t.entries[i] == null {
+            break;
+        }
+        i =(i + 1) % t.capacity;
+    }
+    t.entries[i] = entry;
+}

@@ -32,12 +32,14 @@ extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize, 
 // Temporal reads inside its framed body establish validity across edits.
 struct Window { offset: usize; size: usize; previous: usize; }
 struct LiteralSite { offset: usize; owner: void*; }
+struct EnumSite { offset: usize; probe: void*; occupied: void*; }
 struct Document {
     path: u8*;
     offered: u8*;
     validator: void*;
     locator: void*;
     literals: vector(LiteralSite);
+    enum_sites: vector(EnumSite*);
     file: TemporalFile;
     windows: vector(Window);
     heads: usize*;
@@ -46,7 +48,7 @@ struct Document {
     visits: usize;
     dispatches: usize;
 }
-struct Session { ir_caller: u8*; ir_caller_length: usize; literal_program: void*; environment: void*; documents: Document[2]; gate: void*; framed: bool; detail: bool; serving: bool; read_key: u32; scans: usize; frontend: usize; parsed: usize; emits: usize; }
+struct Session { enum_trace: bool; enum_program: void*; ir_caller: u8*; ir_caller_length: usize; literal_program: void*; environment: void*; documents: Document[2]; gate: void*; framed: bool; detail: bool; serving: bool; read_key: u32; scans: usize; frontend: usize; parsed: usize; emits: usize; }
 var active: Session* = null;
 
 extern fn source_opcode_open(root: u8*, program: u8*, baseline: bool): void*;
@@ -67,6 +69,10 @@ export fn session_source_nul(data: u8*, length: usize): usize {
     if !active.serving || active.documents[0].validator == null { return frontend_source_nul(data, length); }
     active.scans++;
     return source_opcode_run(active.documents[0].validator, data, length);
+}
+
+export fn session_enum_trace(): bool {
+    return active != null && active.serving && active.enum_trace;
 }
 
 export fn session_ir_caller(length: usize*): u8* {
@@ -110,6 +116,64 @@ export fn session_literal(offset: usize, spelling: u8*, length: usize, number: u
         }
     }
     return false;
+}
+
+extern fn source_opcode_enum(site: void*, input: ByteBuffer*, words: usize*): bool;
+
+extern fn source_opcode_enum_finish(site: void*, publish: bool, use: usize): void;
+
+export fn session_enum_active(): bool {
+    return active != null && active.environment != null && active.enum_program != null;
+}
+
+export fn session_enum_site(offset: usize, spelling: u8*, length: usize): void* {
+    work_gate_enter(active.gate);
+    defer work_gate_leave(active.gate);
+    var env = active.environment;
+    for (var i: usize = 0; i < frontend_modules_source_count(env); i++) {
+        var base = frontend_modules_source_base(env, i);
+        if offset < base { continue; }
+        var local = offset - base;
+        if local >= frontend_modules_source_length(env, i) { continue; }
+        var name = frontend_modules_source_name(env, i);
+        foreach (var &doc in &active.documents) {
+            if strcmp(doc.path, name) != 0 { continue; }
+            assert(local <= doc.file.length && length <= doc.file.length-local
+                && memcmp(spelling, doc.file.history.bytes+local, length) == 0, "Enum token differs from submitted span");
+            foreach (var stored in &doc.enum_sites) {
+                if stored.offset == local { return bits(void*, stored); }
+            }
+            var site = alloc(EnumSite, 1);
+            assert(site != null);
+            *site = {offset: local, probe: source_opcode_site(active.enum_program), ..default};
+            assert(vector_push(&doc.enum_sites, site));
+            return bits(void*, site);
+        }
+    }
+    return null;
+}
+
+export fn session_enum_execute(site: void*, data: u8*, length: usize, words: usize*): bool {
+    work_gate_enter(active.gate);
+    defer work_gate_leave(active.gate);
+    var input: ByteBuffer = {data: data, length: length, capacity: length};
+    var lookup = bits(EnumSite*, site);
+    if !source_opcode_enum(lookup.probe, &input, words) { return false; }
+    var first = words[2];
+    printf("enum_probe use=%zu occupied_slot=%zu\n", words[0], first, 0, 0, 0, 0);
+    if first != 0 {
+        if lookup.occupied == null { lookup.occupied = source_opcode_site(active.enum_program); }
+        copy(data, &first, sizeof(usize));
+        if !source_opcode_enum(lookup.occupied, &input, words) {
+            source_opcode_enum_finish(lookup.probe, false, 0);
+            return false;
+        }
+    }
+    source_opcode_enum_finish(lookup.probe, true, words[0]);
+    if first != 0 { source_opcode_enum_finish(lookup.occupied, true, words[0]); }
+    printf("enum use=%zu definition=%zu ordinal=%zu member=%zu bits=%zu\n",
+        words[0], words[1], words[2], words[3], words[4], 0);
+    return true;
 }
 
 fn workspace(file: TemporalFile*): usize { return file.capacity + sizeof(u32); }
@@ -342,6 +406,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     while end < argc && strcmp(argv[end], "--") != 0 { end++; }
     if end < 10 || (end - 6) % 4 != 0 { return 2; }
     var session: Session = {framed: strcmp(argv[1], "frame") == 0, detail: getenv("TRACE_READS") != null, ..default};
+    session.enum_trace = getenv("TRACE_ENUM") != null;
     session.ir_caller = getenv("TRACE_IR_CALLER");
     if session.ir_caller != null { session.ir_caller_length = strlen(session.ir_caller); }
     var baseline = strcmp(argv[1], "checkpoint") == 0;
@@ -374,6 +439,8 @@ export fn main(argc: i32, argv: u8**): i32 {
         var imported = getenv("IMPORT_SCAN");
         assert(imported != null);
         session.documents[1].validator = source_opcode_open(resources, imported, baseline);
+        var enums = getenv("ENUM_SCAN");
+        if enums != null && !baseline { session.enum_program = source_opcode_open(resources, enums, false); }
         var literal = getenv("LITERAL_SCAN");
         if literal != null { session.literal_program = source_opcode_open(resources, literal, baseline); }
         var locator = getenv("LOCATION_SCAN");
@@ -383,11 +450,18 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     defer {
         foreach (var &doc in &session.documents) {
+            foreach (var site in &doc.enum_sites) {
+                if site.occupied != null { source_opcode_close(site.occupied); }
+                source_opcode_close(site.probe);
+                free(site);
+            }
+            vector_dispose(&doc.enum_sites);
             foreach (var &site in &doc.literals) { source_opcode_close(site.owner); }
             vector_dispose(&doc.literals);
             if doc.locator != null { source_opcode_close(doc.locator); }
             if doc.validator != null { source_opcode_close(doc.validator); }
         }
+        if session.enum_program != null { source_opcode_close(session.enum_program); }
         if session.literal_program != null { source_opcode_close(session.literal_program); }
     }
     var standard: u8*[8] = {argv[0], argv[4], "--jobs", argv[2], "--emit", argv[3], "-o", null};

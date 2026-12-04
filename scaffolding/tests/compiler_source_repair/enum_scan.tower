@@ -1,0 +1,70 @@
+import tower;
+import library.platform;
+import ..compiler.semantic_context_types;
+import ..compiler.semantic_table_probe;
+import ..compiler.identifier_bytes;
+
+// The native caller offers the checked declaration's ordered member entities.
+// Construct only the guest's derived lookup index. Native addresses never
+// cross revisions. Ordinal zero denotes a missing declaration.
+fn read_word(): usize {
+    var word: usize;
+    if platform_read(0, bits(u8*, &word), sizeof(usize)) != convert(i64, sizeof(usize)) {
+        trap("Incomplete enum observation", 0);
+    }
+    return word;
+}
+
+fn read_name(length: usize): u8* {
+    if length >= convert(usize, ~convert(u64, 0) >> 1) { trap("Invalid enum name length", 0); }
+    var name = alloc(u8, length + 1);
+    if name == null || platform_read(0, name, length) != convert(i64, length) { trap("Incomplete enum name", 0); }
+    name[length] = 0;
+    return name;
+}
+
+struct Member { ordinal: usize; position: usize; bits: usize; entry: SemanticEntry; }
+
+var first = read_word();
+var position = read_word();
+var definition = read_word();
+var spelling_length = read_word();
+var spelling = read_name(spelling_length);
+spelling[decode_identifier_bytes(spelling, spelling_length)] = 0;
+var capacity = read_word();
+var count = read_word();
+if (count != 0 && count >= capacity) || capacity > ~convert(usize, 0) / sizeof(SemanticEntry*)
+    || count > ~convert(usize, 0) / sizeof(Member) { trap("Invalid enum index extent", 0); }
+var slots = alloc(SemanticEntry*, capacity + convert(usize, capacity == 0));
+var members = alloc(Member, count + convert(usize, count == 0));
+if slots == null || members == null { trap("Cannot allocate enum index", 0); }
+fill(slots, 0, capacity * sizeof(SemanticEntry*));
+var table: SemanticTable = {entries: slots, capacity: capacity, count: count};
+for (var i: usize = 0; i < count; i++) {
+    var member = &members[i];
+    member.ordinal = i+1;
+    member.position = read_word();
+    member.bits = read_word();
+    member.entry = {text: read_name(read_word()), value: bits(void*, member), ..default};
+    sem_insert(&table, &member.entry);
+}
+var extra: u8;
+if platform_read(0, &extra, sizeof(u8)) != 0 { trap("Trailing enum observations", 0); }
+var output: usize[5] = {position, definition, 0, 0, 0};
+if first == 0 {
+    output[2] = sem_first_probe(&table, spelling, null);
+} else {
+    if first > capacity { trap("Invalid enum continuation slot", 0); }
+    var entry = sem_find_occupied(&table, spelling, null, first);
+    if entry != null {
+        var item = bits(Member*, entry.value);
+        output[2] = item.ordinal;
+        output[3] = item.position;
+        output[4] = item.bits;
+    }
+}
+platform_write(1, bits(u8*, &output[0]), sizeof(decltype(output)));
+for (var i: usize = 0; i < count; i++) { free(members[i].entry.text); }
+free(members);
+free(slots);
+free(spelling);

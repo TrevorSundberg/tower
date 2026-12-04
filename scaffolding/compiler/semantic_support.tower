@@ -1,5 +1,6 @@
 import tower;
 import semantic_context_types;
+import semantic_table_probe;
 import foundation_tags;
 import foundation_types;
 import frontend_compilation;
@@ -278,13 +279,7 @@ fn sem_length(s: u8*): usize {
 }
 
 export fn sem_equal(a: u8*, b: u8*): bool {
-    if a == null || b == null { return false; }
-    for(var i: usize = 0; a[i] == b[i]; i++) {
-        if a[i] == 0 {
-            return true;
-        }
-    }
-    return false;
+    return sem_key_equal(a, b);
 }
 
 export fn sem_allocate(c: SemanticContext*, count: usize): u8* {
@@ -674,16 +669,6 @@ fn sem_maximum(): usize {
     return n -1;
 }
 
-fn sem_hash(key: u8*): usize {
-    var h: usize = 2166136261;
-    for(var i: usize = 0; key[i] != 0; i++) {
-        var step3 = convert(usize, key[i]);
-        h = h ^ step3;
-        h = h * 16777619;
-    }
-    return h;
-}
-
 export fn sem_table(c: SemanticContext*): SemanticTable* {
     var step2 = sem_allocate(c, sizeof(SemanticTable));
     if step2 == null { return null; }
@@ -694,55 +679,9 @@ export fn sem_table(c: SemanticContext*): SemanticTable* {
 }
 
 export fn sem_find(t: SemanticTable*, text: u8*, entity: void*): SemanticEntry* {
-    if t == null || t.capacity == 0 {
-        return null;
-    }
-    var h: usize = bits(usize, entity);
-    if text != null {
-        h = sem_hash(text) ^ h;
-    } else {
-        h = h / 8;
-    }
-    var i: usize = h % t.capacity;
-    loop {
-        if t.entries[i] == null {
-            break;
-        }
-        var entry: SemanticEntry* = t.entries[i];
-        if text != null {
-            var step11 = entry.text != null;
-            if step11 {
-                step11 = sem_equal(entry.text, text);
-                step11 &&= entry.entity == entity;
-            }
-            if step11 {
-                return entry;
-            }
-        } else {
-            if entry.text == null && entry.entity == entity {
-                return entry;
-            }
-        }
-        i =(i + 1) % t.capacity;
-    }
-    return null;
-}
-
-fn sem_insert(t: SemanticTable*, entry: SemanticEntry*): void {
-    var h: usize = bits(usize, entry.entity);
-    if entry.text != null {
-        h = sem_hash(entry.text) ^ h;
-    } else {
-        h = h / 8;
-    }
-    var i: usize = h % t.capacity;
-    loop {
-        if t.entries[i] == null {
-            break;
-        }
-        i =(i + 1) % t.capacity;
-    }
-    t.entries[i] = entry;
+    var first = sem_first_probe(t, text, entity);
+    if first == 0 { return null; }
+    return sem_find_occupied(t, text, entity, first);
 }
 
 fn sem_entry(c: SemanticContext*, t: SemanticTable*, text: u8*, entity: void*): SemanticEntry* {

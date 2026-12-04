@@ -209526,6 +209526,54 @@ relink omitted TOWER_RESOURCE_ROOT. Its clients failed to locate resources;
 linking to the verified distribution restored both matrices. The clean
 build entry exports that root itself.
 
+### Retained enum member requests on the native compiler path
+
+Assignment 723a11aa-b2d5-4250-9b64-1db31aa9993c, host 12, starts from
+1157d61ed8ed5a0b0ec5bb203eaf8b8470643d93. The seven-save control uses the
+scaffolding tree at a43e103c09f1683e29d082ab0c433bba5be61c28. The root and
+nested emitter compare byte-for-byte with the initial/inputs files in the
+previous owner's a43e103c evidence. The newer emitter has grown to 1237
+bytes and changed its first callee. It cannot supply the frozen call receipt.
+The native link also now needs tower-shader-emission.o for two shader driver
+symbols. The first private link diagnosed these missing definitions.
+After linking the object from the ordinary build, the baseline reproduced
+both seven-save matrices and the shorter-source refusal on both widths.
+
+The semantic world owns the declaration and its ordered member entities.
+sem_enum_fields writes the nominal type and discriminant on each member and
+inserts the member into a derived SemanticTable in fields_done. sem_find
+hashes, probes and compares the full key. sem_enum_operand first resolves the
+nominal declaration and checks lexical and global shadows. The request being
+tested starts immediately before the final member lookup. Its proposed
+transport sends the actual member entities' names, discriminants and positions
+in declaration order. The checked entry inserts these into guest-local slots
+and calls the compiler's own sem_lookup_table. The caller must receive the
+selected current-world binding and use the returned bits in the Foundation
+operand before the backend consumes it. A native entity pointer must not
+survive the call. Nominal resolution and shadowing currently execute natively.
+
+The first working request used one history for the complete lookup. On the
+frozen profile edit it dispatched 429 guest operations, reused 6274, and
+changed LLVM call argument four from one to zero. The later use reused all
+6703 guest operations. The 319285-byte initial object and 319489-byte edited
+object matched separate cold builds. An independent imported enum exposed
+a changed-path refusal at occurrence 8176 on a missing first bucket. Cancelling
+preserved the accepted member result for a zero-dispatch recovery, but the
+refusal differed from the ordinary unknown-member diagnostic. This was an
+intermediate failure.
+
+The shared table lookup now exposes its first probe and occupied collision
+loop as ordinary Tower operations. The checked entry derives its own index
+from the live ordered declarations. An occupied probe supplies the one-based
+slot consumed by the collision query. An empty bucket completes the negative
+lookup on the first request. The session gate covers both candidates and the
+coordinator prepares both before publication. Undo can revisit an occupied
+query and validate all its current inputs. The private link returns the
+selected current-world entity and bits to sem_enum_operand. There is no
+retained native binding or cache validity flag. A source-token mismatch is
+an error. Splitting the key operations into a dependency-light module reduced
+the checked entry's formatted Foundation from 9.5 MB to roughly 452 KB.
+
 ### Short reads, EOF and changing ordered writes on the Graph opcode path
 
 Host 4 continued the checked Graph request from published 45b8145d on

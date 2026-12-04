@@ -1,4 +1,5 @@
 import tower;
+import identifier_bytes;
 import foundation_nodes;
 import parser_nodes;
 import parser_types;
@@ -172,42 +173,7 @@ export fn syntax_identifier_decode(text: u8*, length: usize, result: vector(u8)*
 // Borrow a writable, NUL-terminated buffer so existing callers can reuse their
 // own storage rather than allocating a second string solely to decode a name.
 export fn syntax_identifier_decode_in_place(text: u8*, length: usize): usize {
-    var quoted = length >= 2;
-    quoted &&= text[0] == 96;
-    var end = length -1;
-    quoted &&= text[end] == 96;
-    if !quoted {
-        return length;
-    }
-    var read: usize = 1;
-    var write: usize = 0;
-    for(; read != end; write++) {
-        var byte = text[read];
-        read++;
-        var escape = byte == 92;
-        escape &&= read < end;
-        if escape {
-            byte = text[read];
-            read++;
-            var selected = byte == 110;
-            if selected {
-                byte = 10;
-            } else {
-                selected = byte == 114;
-                if selected {
-                    byte = 13;
-                } else {
-                    selected = byte == 116;
-                    if selected {
-                        byte = 9;
-                    }
-                }
-            }
-        }
-        text[write] = byte;
-    }
-    text[write] = 0;
-    return write;
+    return decode_identifier_bytes(text, length);
 }
 
 fn syntax_reader_name(reader: SyntaxReader*, node: void*, result: vector(u8)*): bool {

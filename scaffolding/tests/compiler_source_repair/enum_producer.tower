@@ -1,0 +1,2 @@
+import tower;
+enum Signal: u32 { Green = 3, Amber = 7 }

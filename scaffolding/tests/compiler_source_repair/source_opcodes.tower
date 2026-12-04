@@ -168,8 +168,7 @@ fn source_opcode_dispatch_evidence(graph: ExecutionGraphTemporal*, detail: bool)
     return counts;
 }
 
-fn source_opcode_execute(opaque: void*, data: u8*, length: usize, words: usize*, word_count: usize,
-    receipt: u8*): void {
+fn source_opcode_prepare(opaque: void*, data: u8*, length: usize, words: usize*, word_count: usize, cancel_refusal: bool): bool {
     var owner = bits(SourceOpcodeOwner*, opaque);
     var s = &owner.session;
     owner.input++;
@@ -190,11 +189,24 @@ fn source_opcode_execute(opaque: void*, data: u8*, length: usize, words: usize*,
                 fflush(null);
             }
         }
+        if cancel_refusal && s.error.data != null && driver_same(s.error.data, "Temporal repair requires a new control path") {
+            var accepted = graph.accepted;
+            assert(!graph_accept(graph) && execution_session_graph_cancel(s) && graph.accepted == accepted);
+            puts("enum_candidate_cancelled=1");
+            return false;
+        }
         trap(s.error.data ?? "Source scan rejected", convert(u32, s.machine.error_offset));
     }
     var candidate = s.graph_temporal.candidate;
     assert(candidate.input.cursor == length && graph_prepare_result(s.graph_temporal)
         && candidate.output.length == word_count * sizeof(usize));
+    copy(words, candidate.output.data, candidate.output.length);
+    return true;
+}
+
+fn source_opcode_publish(opaque: void*, receipt: u8*, first_word: usize): void {
+    var owner = bits(SourceOpcodeOwner*, opaque);
+    var s = &owner.session;
     if owner.detail { printf("source_check_entry=%s\n", bits(usize, owner.options.source), 0, 0, 0, 0, 0); }
     var counts: SourceDispatchCounts = default;
     if s.graph_temporal.accepted != null && !owner.baseline {
@@ -207,11 +219,10 @@ fn source_opcode_execute(opaque: void*, data: u8*, length: usize, words: usize*,
             convert(usize, owner.input), run.locations.length - run.reused, run.reused,
             run.checkpoints.length, run.checkpoint_bytes, 0);
     } else { assert(run.checkpoints.length == 0); }
-    copy(words, run.output.data, run.output.length);
     if !owner.baseline {
         printf(receipt,
             convert(usize, owner.input), run.history.rows.length, run.repair.dispatched.length, run.repair.changed_bytes,
-            run.repair.inspected, words[0]);
+            run.repair.inspected, first_word);
         var h = &run.history;
         // Reverse consumer chains become authoritative when the selected edges publish.
         if owner.detail {
@@ -225,6 +236,11 @@ fn source_opcode_execute(opaque: void*, data: u8*, length: usize, words: usize*,
         printf("guest_rows=%zu guest_reused=%zu interpreter_tasks=%zu recorder_dispatches=%zu memory_bytes_changed=%zu\n",
             h.guest_rows, run.reused, run.repair.tasks, run.repair.recorder_dispatches, run.repair.memory_bytes_changed, 0);
     }
+}
+
+fn source_opcode_execute(opaque: void*, data: u8*, length: usize, words: usize*, word_count: usize, receipt: u8*): void {
+    assert(source_opcode_prepare(opaque, data, length, words, word_count, false));
+    source_opcode_publish(opaque, receipt, words[0]);
 }
 
 export fn source_opcode_run(opaque: void*, data: u8*, length: usize): usize {
@@ -255,4 +271,33 @@ export fn source_opcode_literal(opaque: void*, spelling: u8*, length: usize, num
         "literal_check revision=%zu rows=%zu dispatched=%zu input_changes=%zu inspected=%zu magnitude=%zu\n");
     *number = convert(u64, words[0]);
     *valid = words[1] != 0;
+}
+
+export fn source_opcode_enum(opaque: void*, input: ByteBuffer*, words: usize*): bool {
+    var owner = bits(SourceOpcodeOwner*, opaque);
+    owner.detail = getenv("TRACE_ENUM") != null;
+    return source_opcode_prepare(opaque, input.data, input.length, words, 5, true);
+}
+
+export fn source_opcode_enum_finish(opaque: void*, publish: bool, use: usize): void {
+    var owner = bits(SourceOpcodeOwner*, opaque);
+    if !publish {
+        var accepted = owner.session.graph_temporal.accepted;
+        assert(execution_session_graph_cancel(&owner.session) && owner.session.graph_temporal.accepted == accepted);
+        return;
+    }
+    source_opcode_publish(opaque,
+        "enum_check revision=%zu rows=%zu dispatched=%zu input_changes=%zu inspected=%zu use=%zu\n", use);
+    if owner.detail {
+        var h = &owner.session.graph_temporal.accepted.history;
+        for (var i: usize = 0; i < h.rows.length; i++) {
+            var row = &h.rows.data[i];
+            if row.kind != TemporalOpcode.Write || row.dormant { continue; }
+            for (var j: usize = 3; j < row.count; j++) {
+                var operand = h.edges.data[row.first+j].operand;
+                printf("enum_result write=%zu byte=%zu producer=%zu lane=%zu use=%zu\n",
+                    i+1, j-3, operand.producer, convert(usize, operand.lane), use, 0);
+            }
+        }
+    }
 }

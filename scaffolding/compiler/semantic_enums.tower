@@ -1,6 +1,7 @@
 import tower;
 import semantic_context_types;
 import foundation_tags;
+import foundation_types;
 import semantic_context;
 import semantic_modules;
 import semantic_support;
@@ -150,21 +151,28 @@ fn sem_enum_operand(c: SemanticContext*, n: void*): bool {
     }
     var member_name = sem_identifier(c, field);
     if !sem_ok(c) { return default; }
-    // Reuse the per-definition derived member index; payloads remain on entities.
-    var state = sem_state(c, c.fields_done, type.type.record);
-    if !sem_ok(c) { return default; }
-    var names = bits(SemanticTable*, state.value);
-    var member = sem_lookup_table(names, member_name);
+    var discriminant: u64;
+    var member = sem_enum_member(c, field, type, member_name, &discriminant);
+    if !sem_ok(c) { return true; }
     if member == null {
         sem_fail(c, n, sem_cat(c, "Unknown enum member '", sem_cat(c, member_name, "'")));
         return true;
     }
-    var item = sem_get(member);
     var value = sem_node_result(c, n, KOperand);
     if value == null { return true; }
     value.binding = member;
     value.constant = true;
-    value.bits = item.bits;
+    value.bits = discriminant;
     sem_set_type(&value.type, &type.type);
     return true;
+}
+
+fn sem_enum_member(c: SemanticContext*, field: void*, type: FoundationNode*, member_name: u8*, discriminant: u64*): void* {
+    // Reuse the per-definition derived member index; payloads remain on entities.
+    var state = sem_state(c, c.fields_done, type.type.record);
+    if !sem_ok(c) { return null; }
+    var names = bits(SemanticTable*, state.value);
+    var member = sem_lookup_table(names, member_name);
+    if member != null { *discriminant = sem_get(member).bits; }
+    return member;
 }
