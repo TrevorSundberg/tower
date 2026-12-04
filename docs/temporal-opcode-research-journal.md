@@ -211406,3 +211406,29 @@ includes complete per-case channel counts, inputs, outputs, disassemblies,
 timings, commands, sanitizer logs and maps. The full source was admitted to
 Jenkins as #373. The prior live receipt identified `83438234bb7a3776a1fc6d4345eea2ab684fda67`,
 archive `f3e1bf703608990e0a285f4b047b2a52ff8e7510482fa2ee69b8161e7ee2d075`.
+
+### Temporal reconstruction SDK receipt and site check
+
+For assignment `06b8778a-4d2e-42b8-9772-d621515659df`, the publisher verified
+main `c7534f333626976a3247e280a3ea7c959f258ba8`. A fresh extraction checked
+all 141 SDK entries and all 311 evidence entries, then recompiled the scalar,
+tile controls and complete reconstruction. The eleven new CPU, fenced Vulkan
+and mapped WebGPU packets per implementation matched their respective saved
+bytes. Rendering received the published kit and evidence location in receipt
+`4da7069a-bea5-48b4-93c1-03d42b4cca1f`.
+
+On 2026-12-04 the assigned checkout's `git kinmen-builds show 373` and
+`show 374` both reported FAILURE with no site artifact. The corresponding
+`git kinmen-builds log` results identify the Playground first-edit object
+size check. Source build #373 (`0bdcc832`) measured 4,237,648 bytes across
+25 objects. SDK publication build #374 (`c7534f33`) measured 4,237,732 bytes,
+43,428 above the 4,194,304-byte contract. Preceding build #372 had exceeded
+the same contract by 43,042 bytes. The live receipt still matched successful
+#327, revision `83438234bb7a3776a1fc6d4345eea2ab684fda67` and
+`git kinmen-builds checksum 327` archive digest
+`f3e1bf703608990e0a285f4b047b2a52ff8e7510482fa2ee69b8161e7ee2d075`.
+The SDK and readbacks are available from Git. The 25-lane Draw replay is
+blocked on delivery of `temporal-reconstruction.json`, 20,585 bytes, SHA-256
+`54b709a13b08bf2539bf93a2410964714b466f70ef06b68796571535b83e10db`.
+The pinned public Git URL returned HTTP 404. This journal update changes no
+executable inputs and has no separate runtime measurements.
