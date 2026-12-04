@@ -208806,9 +208806,14 @@ These measurements cover this expression and omit compiler self-application.
 
 The combined source passed tower-execution, tower-graph-temporal and
 tower-temporal-opcodes. The unmodified pinned compiler also linked the SDK
-native compiler and execution test and completed the focused test. Portable
-reactor ea4cc174fa0ab2a7b6642a43aef563fc437a0878318dadaa512eeb0138b3dc55
-returned nine paged occurrence/edge receipts and twelve source traces. ASan
+native compiler and execution test and completed the focused test. The local
+pre-rebase build at `a76e3eb8b18c527af62d52198d7f32cc5bfbe0f9` logged
+portable reactor SHA-256 `ea4cc174fa0ab2a7b6642a43aef563fc437a0878318dadaa512eeb0138b3dc55`
+and returned nine paged occurrence/edge receipts and twelve source traces.
+Both publisher checks, first at `26dcc9f37c8870a1e1328004c3b3e0f0f7d2bf39`
+and then at the published `45b8145d27b01f2a4b1566e82918ef4bee25a343`,
+logged SHA-256 `6f83517678a09602bce6ffb533700e87ff80e116902a5c969e0448a24bb15fe1`.
+The retained published binary matches that digest. ASan
 passed. TSan failed six times before guest startup at ADDR_NO_RANDOMIZE,
 then completed the same focused test on the seventh launch. The runs used
 the project's instrumented Tower IR and native worker transport. Each opcode
