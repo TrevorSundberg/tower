@@ -41,6 +41,13 @@ Burst used checked NativeArray accesses. The Tower ABI validated the extent,
 alignment and command at entry. The standalone kit contains the same Windows
 DLL used for timing. [Spring samples and per-tick checks](spring_burst_windows/README.md)
 
+The Burst Inspector exported assembly, LLVM IR before and after optimization,
+and pass diagnostics for each of these three jobs on x86, x64, ARMv7 and ARM64.
+Tower emitted 11 of the 12 corresponding objects. Its pinned ECS build rejected
+the ARMv7 foreign ABI. Only x64 has timing samples. The x64 codec listing shows
+one hash byte per Burst loop iteration and four in Tower, with the same serial
+dependency on the preceding byte. [Listings, triples and reproduction](code_export/README.md)
+
 ## Standalone results
 
 On a Core Ultra 9 285K, 16,385 bodies over 128 serial spring ticks took
@@ -84,6 +91,13 @@ The [Windows/WSL reproduction](prediction/evidence/b3e8e35e-wsl/README.md)
 checks all eight fixed-length scene revisions and four boundary revisions
 on Graph and Fast with both the original and extended counters. It records
 which length and control-flow edits each backend rejected.
+
+After the Fast branch change, a repeat at `8105a516` accepted the boundary
+flip and the edit that removes a stdout write. The latter dispatched eight
+opcodes and retired thirteen. Its identical edit dispatched zero, and undo
+restored the same stdout occurrence. Insertion and deletion at the prediction
+loop's EOF still rejected the first edit on that revision.
+[Fast dispatch and write records](prediction/evidence/a27f5d98-fast-wsl/README.md)
 
 These are public, reproducible workloads. Comparing private Intgine's original
 stress and rewind tests requires its pinned source and input recordings.

@@ -35,9 +35,10 @@ workload storage.
 Unity force-enables Burst safety checks. Tower checks the declared available
 length before accessing the wire fields and verifies surrounding guard bytes.
 Its raw pointer accesses lack Unity's NativeArray per-access and job safety
-checks. The timing is for these specific configurations. Equivalent runtime
-safety, deliberately unsafe modes, Burst IR/ISA, native ARM64 performance,
-parallel scaling and ECS workloads remain open.
+checks. The timing is for these specific configurations. The subsequent
+Inspector export captured the measured codec job on four architectures.
+Matched runtime safety, native ARM64 timings and parallel codec throughput
+remain open. [Paired listing and compiler output](../code_export/README.md)
 
 ## Reproduce
 

@@ -212763,3 +212763,15 @@ ARMv7 build rejects the libc foreign ABI profile. This assignment ran no
 timing samples. The reproducible commands, prior workload checksums,
 negative controls and paired codec listing are in the
 [code export packet](../scaffolding/benchmarks/intgine/code_export/README.md).
+
+The Intgine manager cross-checked the published manifest against the
+comparison index. It lists all 48 Burst outputs, 11 paired Tower objects
+and the Linux x64 codec object used for the timing-target comparison.
+The manager also checked the Fast edit, identical input and undo counts
+in `effects-retire.raw` and the insertion/deletion exit codes in
+`status.csv`. The documentation update uses the original worker measurements.
+The Windows worker retained the original raw export with SHA-256
+`feef3db882aa1e5213aae1ff2a98ff88987bec9c196fbe975e2b306e8cfe37d3`.
+The manager's evidence and share endpoints returned HTTP 404 for that
+external receipt. Transfer assignment `e5b24a51-6e44-48a7-85b3-98474cd6436d`
+uses the existing Windows queue.
