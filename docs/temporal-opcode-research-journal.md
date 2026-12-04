@@ -207230,6 +207230,30 @@ was serial. Initial production reactor SHA-256 was
 `015a1a829e8de9098a2600d8688531ebaafa0101f48528fd1364b0bae4667b75`
 under the same serial WASI SDK 34 Preview 1 release build.
 
+On the published `22826e16` reactor, the `34aaaaaa` to `35aaaaaa`
+edit requested a fifth byte beyond the four recorded lanes of copy 217.
+At both guest widths ticket 12 returned status 3. After cancellation,
+ticket 11 still held `aaaaaaa`, both writes and its complete occurrence,
+edge and dispatch tables. Retrying the displayed input at ticket 13
+executed zero guest opcodes.
+
+The identical edit on the published insertion producer `87824731`
+appended lane 254 at execution position 222. It copied guest byte 22 to
+24, just past the input array in this fixture. The lower-ID loads 224
+and 236 consumed that byte of the stored data pointer. It changed from
+18 to 97. Writes 232 and 250 kept their identities and emitted six NUL
+bytes on stdout and one on stderr, matching fresh Graph execution. Undo
+restored `aaaaaaa`. The captured copy destination comes from the copy's
+operand because the later output pointer itself changed.
+
+The sealed host-4 packet `b9380abd-recorded-extent-and-insertion-final.tar.gz`
+(SHA-256 `4c45de33a15a1003e2314009a49cfb8181035fb0d0d53e607e3ce20abcff0276`)
+contains the original extent archive, the complete pre-ack and displayed
+page strings at both widths, and the separate in-bounds insertion check.
+The reproduction is in the copy-pages supplement. Two captures on each
+exact reactor produced byte-identical histories. These observations
+use the existing runtime and add no timing comparison.
+
 ### Inserting newly observed Graph byte producers before existing consumers
 
 Host 4, assignment `b9380abd-1ea7-4daa-b721-963c8d1852ef`. Main
