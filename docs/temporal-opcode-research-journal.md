@@ -211113,3 +211113,8 @@ refusals with preserved outputs. Its host LLVM contains a float call to
 calls both ordinary targets and Vulkan 1.1 validation. Shader qualification uses
 finite, normal binary32 filter inputs. The host links libm, WGSL calls `exp`
 and Vulkan calls GLSL.std.450 `Exp`. These APIs can round differently.
+
+The assigned publisher rebased onto `8c14067a`, rebuilt from the public
+bootstrap, repeated the scalar and existing halo checks, then verified main
+`d5629fb3800d71da66b0a88e09631f829b85e321`. The [relocatable kit and invocation](../scaffolding/examples/shader_compute/temporal_halo/reconstruction/README.md)
+pin that producer. Its ELF hashes to `c665a99538b6a69813fb04c56d347af0edd28c29696b085fc832e9d41dcfcf23`.
