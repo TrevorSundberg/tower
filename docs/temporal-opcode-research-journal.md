@@ -205544,6 +205544,35 @@ before the fifth completed. Bounds instrumentation covers the checks LLVM
 can derive from the emitted IR. The normal build and replay commands are in
 the [Pong instructions](../scaffolding/examples/pong/README.md#linux-keyboard-and-pointer-input).
 
+#### X11 input publication and receiver costs
+
+The publisher confirmed Linux input on main at
+`2b1802e36c905e3d3c06928c0711a73a94c42189`. The rebase onto `1280ee1c9`
+preserved the concurrent fragment-color resource and added the X11 adapter
+to the bootstrap manifest. The combined manifest passed its checksum check.
+The publisher reran all eleven portable tests and the X11 replay. At the
+push, Jenkins #386 was running on `d21b9488`. The public site receipt
+still matched successful #327, revision `83438234`, archive SHA-256
+`f3e1bf703608990e0a285f4b047b2a52ff8e7510482fa2ee69b8161e7ee2d075`.
+
+A separate native dispatch measurement on host 12 sent 32,768 alternating
+W press/release events through XTEST in groups of 128. Both receivers used
+the same X11 pump and sampled the platform keyboard after every event.
+The control called the existing PlatformInput setter for the fixture's sole
+key. The production receiver decoded the physical key through the new
+adapter. Each sample verified focus, held, pressed and released bits on all
+32,768 deliveries, checksum 92258304. Six samples per receiver, interleaved
+under the same timing locks on CPU 2, gave median wall/client CPU times of
+96.87/94.10 ms for the control and 96.85/94.13 ms for the adapter, including
+the client-side injection work. The asynchronous X server ran on the same
+host. Its CPU time is outside the client clock. The buffered-record loop
+above isolates translation from server delivery.
+
+The checked replay fixture at that commit has SHA-256
+`7d9bd483e35149221ddcb0c1365267deb34d9365483121aa4fe50742ec50d4bc`.
+The assignment packet carries the Tower profile sources, raw samples,
+publisher receipt, sanitizer attempts and changed-function disassembly.
+
 
 ### Retiring an installed WebGPU scene/mip recorder
 
