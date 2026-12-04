@@ -213137,3 +213137,22 @@ the different payload-access paths. No hardware counter result
 attributes their serial timing gap. The report includes timing and
 safety boundaries, setup, held memory, small cases, raw data and
 reproduction. [Windows ECS comparison](../scaffolding/benchmarks/intgine/entity_iteration/README.md#isolated-windows-worker-comparison).
+
+## Integer policy publication continuation
+
+The first final package was regenerated after concurrent main revisions changed
+the builtin resource inventory. The checked current-main package was built with
+`build/int_policy_final_20261204_1/towerc` and the rebuilt
+`build/package_tool_stage_20261204_1/package_bootstrap`. Its package executable
+SHA-256 is
+`366ce9ff19174d6737be2a4602fc64790a9f4a18a00c9ec8bc55e1fb6e6c88c2`, its
+`SHA256SUMS` SHA-256 is
+`77ce074154f122e5434dd260708d478bd4d51240ddd7f0c871e2943fba38b4d0`, and
+its `development.json` SHA-256 is
+`3f95d713e9448a4d1928f6c8f26a7b548b6143181fac6f5b1d3b720ec1e8dbb3`.
+The manifest contains 141 packaged files and the source hash for
+`scaffolding/types.tower` is
+`cee3b7160ffdaa821478fe776c403aeb66472c567357ecb85acda1a3a575ad30`.
+The package checksum check passed. Its normal executable entry point produced
+the restricted arithmetic words, standard `i32` subtraction and interpreted
+wasm32 output, and its Foundation output reparsed byte-for-byte.
