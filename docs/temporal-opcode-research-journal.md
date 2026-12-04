@@ -211785,3 +211785,50 @@ conversation kit SHA-256 is
 Jenkins #375 and #377 tested the collector and its reproduction receipt,
 respectively. Both passed the standalone native checks. Their site
 packages exceeded the 4 MiB limit by 43,428 and 66,082 bytes.
+### Standalone replay of the host 11 Fast packages
+
+The Tower distributed compiler manager assigned host 11 to publish the portable
+ABI used for the bulk-expression and parity runs. Assignment
+`312cc8eb-203d-4ec0-9c67-b687b7b05149` consumed the published producer
+`8d97bd9332a2978e9c4145ee02d02a6623a83d6e`. The previous temporal-input
+and selected-import Playground kits have different portable reactor hashes.
+
+The producer checkout retained the source and toolchain. Its build directory
+was empty. A Release build of `tower-browser` from that checkout, using the
+recorded WASI SDK 34 toolchain, checked-in Linux bootstrap and
+`TOWER_IDE_TESTS=OFF`, reproduced the release SHA-256
+`c374b925616951de0f2d8177981d8d5890a7dfaaa7492fd88b95f9483e53a56b`.
+The first host-tool link could not locate Scrt1.o. The SDK startup-object
+view supplied the two native tools, runtime_bind and link_wasi. Normal
+Ninja then built the serial reactor in a separate build directory.
+
+The original harness prepared both optimization-profile-1 packages in memory.
+Its small files ending in .fast contained stdout. We recovered the LLVM
+producer from Pages artifact 15764192416, checked the ZIP against GitHub's
+digest, and checked its deployment manifest and compressed LLVM module
+against the original inputs. Repeating the original harness with a transport
+write of the prepared bytecode reproduced all ten records, including preview
+receipts and dispatch IDs, byte for byte (SHA-256
+`3ebd08dd74e92a1e232dca1bb7522381323f709c81321cd2d23fdbd3eadb85e4`).
+Both package hashes agree with the independent Windows run. The guest Wasm
+oracles came directly from the Linux producer.
+
+Extract [the Fast ABI kit](../distributions/tower-fast-abi-8d97bd93.tar.gz)
+and run `node fast-abi/replay.mjs` from the extraction directory. Archive
+SHA-256 is `485e63d1fbdf2e02ad9fa19b3ff5c9b2a1d3c17bfa4103af8d5f428449ab5d51`.
+The SHA-256 of the 27-entry member manifest is
+`8b6abf407fc67cf1a7016bcd845b3dbd73c93dcf32b9bf87f5c8ad65b77a4842`.
+The command ran under Linux Node 24.22.3 from an empty directory outside
+the checkout. It loaded the saved bytecode, enabled Fast on each checked
+program root, stepped and accepted each revision, and ran the original guest
+Wasm afresh on each input. Expression dispatched 725/27/0/27/24/24 and
+produced 15/30/30/15/25/15 with LF. Parity dispatched 150/6/0/6 and wrote
+one ASCII 1 at each revision. Each output, dispatch count and ordered repair
+dispatch list matched the producer. The archive includes the resource and
+host module closure for this serial replay.
+
+Packaging reuses the [host 11 measurements and native sanitizer coverage](#measured-costs-and-validation-on-host-11).
+The executable, packages and inputs are pinned. The publisher ran no new
+timings or sanitizer suite. The original ASan, bounds and TSan checks
+exercised native paths. This replay measures neither Chromium on the receiver
+nor instrumentation of Wasm internals.
