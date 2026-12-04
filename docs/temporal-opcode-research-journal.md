@@ -211292,3 +211292,53 @@ out-of-range word literals in its existing SSA interval table. Immutable
 copies retain the value ID; loading a mutable slot creates a fresh value ID.
 The tile address check runs for reads and writes. Dynamic indices remain
 the shader author's responsibility.
+
+The assigned publisher verified source `0bdcc83223d4df2364148fdb3885f98cd788f38a`
+on main after rebasing onto `3302f235`. The publisher check rebuilt with
+the checked-in bootstrap and repeated shader, refusal and device checks.
+The [full kit and reproduction commands](../scaffolding/examples/shader_compute/temporal_halo/reconstruction/README.md#producer-with-constant-workgroup-bounds-checks)
+pin ELF `baf5c49b85bcc1bdf988314d031dfe6cd51cfa90baa7d2fb80a1bbb34df671a8`
+and archive `0a09f0af58ea82f7d282d297c2a114b95a3f4a440f2b5c1f9aeb181f46493fa6`.
+The evidence archive has 311 checksummed members. Unchanged single-plane
+stock and comparison-edit synthetic readbacks also passed both APIs after
+the harness changes.
+
+Host 12 is an AMD Ryzen 5 5600X (6 cores, 12 threads). With both host timing
+locks held, the CLI used CPU 2 for one job and CPUs 0–5 for four. Measurements
+are three fresh processes after one warm-up, warm filesystem, x86-64 Linux,
+LLVM 19, default shader flags. Rows give mean wall seconds, mean summed
+user/system CPU seconds and largest child max RSS in KiB.
+
+| Frozen input / producer | Jobs | WGSL wall / CPU / RSS | Vulkan wall / CPU / RSS |
+| --- | ---: | --- | --- |
+| Multiply / checked-in bootstrap | 1 | .3770 / .3768 / 80328 | .3858 / .3855 / 80688 |
+| Multiply / reconstruction kit | 1 | .3764 / .3761 / 80456 | .3867 / .3864 / 80552 |
+| Multiply / bootstrap | 4 | .4061 / .4225 / 89912 | .4141 / .4305 / 90324 |
+| Multiply / reconstruction kit | 4 | .4061 / .4224 / 88380 | .4169 / .4334 / 90248 |
+| Reconstruction / reconstruction kit | 1 | .3832 / .3829 / 80372 | .3949 / .3946 / 80788 |
+| Reconstruction / reconstruction kit | 4 | .4128 / .4306 / 91404 | .4305 / .4483 / 92400 |
+
+Every measured compile matched its checked module. Four jobs took longer for
+these small files. The fixture reserves 1,600 workgroup bytes per group and
+reads nine taps for each of 143 output pixels. On the already pixel-checked
+hardware, a new fenced Vulkan process including instance/device setup, copy
+and readback took .188–.198 s wall, .187–.196 s CPU, peak 121008 KiB.
+A fresh Chromium receiver performing one mapped run took .903–.911 s wall,
+.655–.675 s CPU and up to 200840 KiB. CPU reference generation including
+process start and two file writes took .00110–.00115 s wall. Each receiver
+includes different host work. GPU-only latency and per-allocation traces
+were unmeasured.
+
+ASan and TSan instrumented 275 shader-unit functions including the shared
+scalar emitter. At jobs 1 and 4 both ordinary target requests reproduced
+the checked module on the final source. Link maps identify `runtime-allocate.o`
+and `tower_work_host.o`. The final run retained 33 TSan unexpected-mapping
+startup failures separately. An earlier binary also had a silent SIGSEGV on
+one launch. The CPU oracle compared all 22 readbacks under address and LLVM
+local-bounds instrumentation. These runs cover the CPU code and writer;
+device validation and guarded readbacks cover the shader on this driver.
+The [evidence packet](evidence/temporal_halo_reconstruction_06b8778a.tar.gz)
+includes complete per-case channel counts, inputs, outputs, disassemblies,
+timings, commands, sanitizer logs and maps. The full source was admitted to
+Jenkins as #373. The prior live receipt identified `83438234bb7a3776a1fc6d4345eea2ab684fda67`,
+archive `f3e1bf703608990e0a285f4b047b2a52ff8e7510482fa2ee69b8161e7ee2d075`.

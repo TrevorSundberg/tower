@@ -90,3 +90,32 @@ comparison examined 11,440 bytes, including 2,288 exact input/guard words.
 The largest sharpened-channel error was 0.00000023841858 on each API.
 The 143 depth values were exact on both. The check scripts write each module,
 disassembly, manifest, input, reference, readback and channel comparison.
+
+## Producer with constant workgroup bounds checks
+
+The [reconstruction SDK](../../../../../distributions/tower-halo-reconstruction-0bdcc832-linux-x64.tar.gz)
+was built from main `0bdcc83223d4df2364148fdb3885f98cd788f38a`.
+The original scalar kit above remains reproducible. Use this successor for
+constant tile-index refusal and the full qualification.
+
+```bash
+out=$(mktemp -d)
+kit=$out/sdk
+mkdir "$kit"
+archive=distributions/tower-halo-reconstruction-0bdcc832-linux-x64.tar.gz
+echo "0a09f0af58ea82f7d282d297c2a114b95a3f4a440f2b5c1f9aeb181f46493fa6  $archive" | sha256sum -c
+tar -xf "$archive" -C "$kit"
+(cd "$kit" && sha256sum --strict --quiet -c SHA256SUMS)
+export TOWERC=$kit/towerc TOWER_SHADER_RESOURCES=$kit/share/tower
+f=scaffolding/examples/shader_compute/temporal_halo/reconstruction
+bash "$f/check_scalar.sh" "$out/scalar"
+bash "$f/check_tile.sh" "$out/tile"
+bash "$f/check_device.sh" "$out/device"
+```
+
+[Checked modules, disassembly, measurements and readbacks](../../../../../docs/evidence/temporal_halo_reconstruction_06b8778a.tar.gz)
+have archive SHA-256 `d21532a5f073c5e8981a83ab3f5bd4a224190ca096756965e0ee72e786ea1f9a`.
+The first out-of-bounds index (100) is rejected on reads and writes while
+retaining the previous module and manifest. Index 99 and a reassigned
+in-range index compile. Dynamic indices follow the caller's shader bounds.
+This packet qualifies the public 13×11 case. Draw's 25 captured lanes await replay.
