@@ -209563,6 +209563,34 @@ the Graph opcode CTest explicitly alongside its compiler-source consumer.
 The source receipt, Jenkins status observation, command logs, frozen fixtures,
 binaries, timing samples and sanitizer IR are kept in the assignment archive.
 
+### Single-read Graph reactor measurements on host 11
+
+Assignment `06ed4bd9-f57e-4512-ba0a-4bac7c54a680` from the Tower distributed
+compiler manager uses published main `2b076d4a79076935569f6f36c5cb49a82c632a6c`.
+The storage owner's slot-4 dense comparison used two stdin reads, an overlay
+and thousands of guest stores. Its timing window excluded receipt serialization.
+Here the guest is the one-read, two-print source in `opcode_test_bulk_lane`.
+The production host submits the full buffer and acknowledges a prepared
+result on the next request. The measurement keeps the checked source,
+reactor and resources frozen while varying the input extent.
+
+At both extents, all five scored processes matched fresh ordinary output
+and both ordered prints for every input. Repair of the consumed lane ran
+four guest occurrences. The 4,096-byte identical ticket ran zero and still
+validated 4,096 observations. Median submission through acknowledgment was
+835 µs for the consumed edit and 613 µs for its identical successor. The
+separate storage probe showed 842,617 newly reserved candidate bytes even
+on that identical preview. The accepted index reserved 1,589,408 bytes
+throughout. The packet records 970 scored-process tickets, 194 paired
+production/inspection tickets, phase timings, CPU samples, fixtures, host
+and reactor hashes. Publication replays both sizes against the frozen
+reactor. The initial inspection driver incorrectly expected stdout edges on
+the accepted receipt. It now verifies accepted writes, bytes and dispatches
+and checks the edges on preview. The bootstrap required explicit vector
+types in the measurement probe. The scope ends at host acknowledgment on
+the serial checked Graph entry. The measurements leave execution, repair,
+editor and memory growth policy with their owners. [Report and reproduction](temporal_graph_bulk_06ed4bd9.md)
+
 ### Win64 exact rational deadline qualification
 
 Rendering manager `2eb15084-1c7a-4d8e-ac8c-3b9653b274e8`, assignment
