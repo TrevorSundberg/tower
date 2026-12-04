@@ -211020,6 +211020,16 @@ site packaging. At this check #371 was waiting for that executor, and the
 live receipt still identified #327. The compiler manager will supply the
 repair revision and the first scheduled build containing it for both demos.
 
+Jenkins #371 (`ace4621627a0`) and #372 (`074abc169b94`) passed the
+bootstrap comparison and Linux linker checks. Site packaging stopped at
+the 4,194,304-byte limit in both builds. The 25 first-edit compiler objects
+totalled 4,218,175 bytes in #371 and 4,237,346 in #372. The excess grew
+from 23,871 to 43,042 bytes. Neither run archived a site. The hosted
+receipt still identified #327, whose 25 objects were 167,712 bytes smaller
+than #372. The Jenkins consoles give aggregate sizes. Rendering sent the
+19,171-byte increase between the two revisions to the compiler packaging
+owner for per-object comparison in receipt `67dd5307-a46e-4d82-b4a7-3218f2f0f49c`.
+
 #### Locked pointer motion in event units for the island camera
 
 Draw receipt `0f63bcf6-7237-40a5-8b4e-f5e280a036e4` reports a host
