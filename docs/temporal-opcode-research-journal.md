@@ -212344,3 +212344,17 @@ Jenkins #382 packaged the 26 first-edit objects, then failed the module
 path audit on `examples/pong/browser.tower` at `import selected_provider as
 browser;` with the provider reported as unconfigured. Tower and parser tests
 passed. The live publication receipt still identified #327 at inspection.
+## Native Windows Burst and Tower spring pair
+
+The Intgine manager assigned `6d3db7f6-88ab-428f-a90d-ee86d67c58b3`.
+At frozen standalone revision `4aeb71ae7a1c6e1dc505258110fdba4a09e0aabd`,
+two native Unity Editor processes verified all six Q32.32 lanes on
+128 seeded ticks and 128 tail-impulse ticks at 17, 1,025 and 16,385
+bodies. The same synchronous job passed the native sentinel after a
+direct managed call proved the sentinel detects fallback. Each process
+ran 11 alternating serial pairs after qualification and warmup. At
+16,385 bodies the 128-tick medians were 6.138/6.161 ms through the
+existing Tower DLL and 28.078/27.909 ms through the Burst job. Tower's
+ordinary optimized Windows x64 object and Unity's pinned package lock
+are identified in the receipt. The reference project lives outside
+the standalone simulation. [Reproduction and raw samples](../scaffolding/benchmarks/intgine/spring_burst_windows/README.md).

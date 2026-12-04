@@ -1,0 +1,8 @@
+SPRING_CONFIG unity=6000.6.8f1 affinity=0xffffff hz=10000000 safety=forced
+bodies,arm,wall_p50_us,wall_p95_us,cpu_p50_us,cpu_p95_us
+17,burst,70.1,81.5,0.0,0.0
+17,tower,6.8,6.9,0.0,0.0
+1025,burst,1822.6,1942.8,0.0,15625.0
+1025,tower,351.4,355.3,0.0,0.0
+16385,burst,28078.1,29757.0,31250.0,31250.0
+16385,tower,6138.0,6762.2,0.0,15625.0
