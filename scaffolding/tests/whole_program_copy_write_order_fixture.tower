@@ -1,0 +1,12 @@
+import tower;
+import library.platform;
+
+var bytes: u8[9];
+platform_read(0, &bytes[0], sizeof(decltype(bytes)));
+var count = convert(usize, bytes[0] & 7);
+var data = &bytes[1];
+copy(data + 1, data, count);
+var pair = *bits(u16*, data + 2);
+if count != 0 { platform_write(2, data + 1, 1); }
+platform_write(1, bits(u8*, &pair), sizeof(decltype(pair)));
+platform_write(2, data + 7, 1);

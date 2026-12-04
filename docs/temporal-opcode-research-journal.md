@@ -207452,6 +207452,49 @@ was `5f7ffd49cfd22e60396b09c9aa913291921416815118b32213e65d213eeecb25`
 and the IDE-test build was
 `4f68f59bd83bd40e33f57fe6542b44be02ede4e9cc5d4efea0e6acbabf8a7f89`.
 
+### One Graph edit inserts copy producers and an ordered write
+
+Host 4, assignment `b9380abd-1ea7-4daa-b721-963c8d1852ef`. The
+published producer for ordered copy lanes, conditional writes and call
+ordinals is `330f803728b8618947695ae57be57fc54f5ab264`. The host
+regression used its original serial WASI reactor at SHA-256
+`5f7ffd49cfd22e60396b09c9aa913291921416815118b32213e65d213eeecb25`.
+The write merge compares `opcode_position` for both effect IDs. The IDE
+builds the call-parent table in `opcode_at` order. The compiler scanner's
+refusal check compares producer and consumer positions in candidate history.
+The public row table remains indexed by stable ID.
+
+The guest is `scaffolding/tests/whole_program_copy_write_order_fixture.tower`,
+SHA-256 `56d2ae7495ab1d1be70e9bf98c85125716dc0b2c9ed6c2079170fb919fa89506`.
+Changing `0abcdefgh` to `5abcdefgh` grows an overlapping move from zero to
+five bytes and takes a new write branch. On both 4- and 8-byte Graph
+guests, lanes 175 and 176 at positions 97 and 98 supplied the unaligned
+reader 114 at position 119. Before acknowledgment, the accepted reader
+still named 28 and 30. Stderr write 195 preceded surviving stdout write
+152 and stderr write 170. The fresh and repaired outputs were `abch`.
+The repair dispatched 44 guests and reused 125, including the independent
+tail write. Recorder dispatches totaled six. At 32 bits the recorder
+inspected 1,762 rows and 353 consumer edges. At 64 bits it inspected
+2,418 rows and 805 consumer edges.
+
+On shrink, five copy lanes and the new write became inactive. Undo
+reactivated the same identities. An explicit cancellation of the prepared
+shrink invalidated all three ticket-8 preview tables. The accepted output,
+writes, rows, edges and dispatched IDs still matched ticket 7. Retrying
+its input at ticket 9 returned `abch`, zero guest dispatches, no source
+marks and no output changes. The independent call-order probe matched
+all sixteen original receipts. The older reactors at `bb20b736`,
+`22826e16` and `87824731` respectively refused a changed copy range, a
+new copy byte and a new control path at both widths.
+
+Run `TOWER_TEST_WASM=/path/to/tower.wasm node --test playground/tests/graph-input-host.test.mjs`
+from the checkout. The packet `b9380abd-graph-order-contract-330f8037.tar.gz`
+contains the producer receipt and reactor, checked spans, per-ticket tables,
+the negative controls and reproduction commands. Its SHA-256 is
+`98e70719e3823c87dafd6c90786f358c30b6b8ad7f56d93a457cd5ecfa267699`.
+The fixture and ABI checks exercise the existing runtime. They add no new
+runtime timing or sanitizer measurement.
+
 ### Inspecting a Graph candidate before display acknowledgment
 
 Host 4, assignment `b9380abd-1ea7-4daa-b721-963c8d1852ef`. The checkbox

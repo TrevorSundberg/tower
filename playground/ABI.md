@@ -578,6 +578,51 @@ reports `stagedIndexBytes` for its private dependency index. Cancellation,
 an invalid range or an exhausted history budget preserves the displayed
 index. New slots remain available for later shrink and regrowth.
 
+#### Graph occurrence identity and execution order
+
+The verified producer for this contract is
+`330f803728b8618947695ae57be57fc54f5ab264`. Its serial WASI Graph
+reactor has SHA-256
+`5f7ffd49cfd22e60396b09c9aa913291921416815118b32213e65d213eeecb25`.
+It uses the version-2 row, edge and dispatch pages at both guest pointer widths.
+
+* Join by `id`. In a complete row table, `rows[id-1]` is the occurrence.
+  In a page beginning at `first`, its index is `id-1-first`. Resolve each
+  producer, invocation, control and previous effect in the **same revision**.
+  Slots appended by an undisplayed candidate are private to that ticket
+  until acceptance. Discard cached candidate pages when its ticket is cancelled.
+* Compare `order` to determine execution position. Earlier instructions
+  inserted during repair can have larger IDs. Adding a slot can shift
+  existing positions. A retired instruction or copy lane keeps its ID
+  and still has an `order` in that revision. Filter on `active` to
+  enumerate the selected path. Only active consumers' edges describe
+  live dependencies.
+* Read `dispatches` to see which guests ran during repair. Reused active
+  rows, retiring a write, and a surviving call's change of ordinal do
+  not by themselves produce dispatches. A no-op has an empty dispatch
+  page, no source marks and no write changes. The recorder can still
+  inspect inputs. On cold recording the dispatch page is also empty.
+  Use the receipt's `mode` and cold non-recorder rows to distinguish it.
+* Before display acknowledgment, pass `sourceRevision`, `inputId`,
+  `table`, `first` and `count` to `inspectCandidate` for the prepared
+  ticket. Use `inspect` with the acknowledged `displayedStreamId` for
+  the prior history.
+  Each view supplies its own row positions, operand slices and dispatch
+  IDs. Neither read acknowledges a candidate. Starting a new input
+  with the displayed candidate's ticket acknowledges it. Cancelling a
+  prepared ticket invalidates its preview pages.
+
+The [overlapping-copy fixture](../scaffolding/tests/whole_program_copy_write_order_fixture.tower)
+starts at `0abcdefgh` and changes to `5abcdefgh`. In the candidate,
+new byte producers 175 and 176 at positions 97 and 98 feed the existing
+unaligned load 114 at position 119. Its displayed operands still name
+28 and 30. New stderr write 195 precedes surviving stdout write 152
+and stderr write 170 in the candidate. Shrinking to zero retires the
+five copy lanes and write 195. Cancelling that shrink leaves the
+acknowledged expanded output and all three writes inspectable.
+The [host ABI regression](tests/graph-input-host.test.mjs) exercises
+the same consumer joins at 4- and 8-byte guest widths.
+
 #### Reading a prepared Graph candidate
 
 The verified Graph paging producer is main revision
@@ -634,7 +679,8 @@ buffer until the next serialization. Copy the receipt and output bytes
 before accepting another display revision or destroying its handle.
 The version-2 source trace aggregates actual guest dispatches by checked
 node, invocation and event. During repair the call table includes ancestors
-of dispatched operations and retains each call's original occurrence number.
+of dispatched operations. Each call's ordinal reflects the selected
+revision's execution order at its call site within its parent invocation.
 An ancestor's presence in that table does not produce a source mark.
 Each output write includes its occurrence. Changes include the previous
 occurrence, source span, stream, length and offset when a previous write
