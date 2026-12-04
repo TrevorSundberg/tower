@@ -143119,6 +143119,15 @@ remain with their respective owners.
 
 ### Whole-program Graph with the dense bulk input
 
+The owner's December 4 [platform edit requirement](../AGENTS.md#platform-edits-for-temporal-files-and-playground-stdin)
+sets a common input boundary for Playground stdin and watched files. An editor
+or writer with an exact byte edit can submit it against a known revision. A
+path-only notification requires the watcher to reread the file and derive
+equivalent edits. Both feed the same temporal file and opcode repair path.
+The current [bulk-read measurement](temporal_graph_bulk_06ed4bd9.md) used
+complete input images. This prompt change defines future acceptance criteria
+and introduces no executable change or new performance measurement.
+
 Slot 4 repeated the 4,096-byte explicit native profile from `11759dbe`
 and ran a whole-program stdin guest on the published Graph reactor
 `07adde6ca`. Each of the six timed processes per arm ran 320 edits on

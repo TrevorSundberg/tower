@@ -64,6 +64,32 @@ Do NOT modify todo.txt.
   their build-source identity and concurrent publication receipts. Do not rebuild
   unchanged binaries or relabel old checks as validation of new compiler sources.
 
+## Platform edits for temporal files and Playground stdin
+
+- Give Playground stdin, writes made through Tower, and platform file-change
+  notifications one shared, byte-oriented temporal file edit API. Identify the
+  input and its base revision. Express an edit as a byte offset, the number of
+  old bytes to remove and the bytes to insert. For example, inserting `X` at
+  offset 2 in `abcd` produces `abXcd`. The same operation handles replacement
+  and deletion. Validate the revision and bounds before publishing any change.
+- When the editor or writer knows the edit, submit it directly. Convert browser
+  text positions to UTF-8 byte offsets at the boundary. When a watcher only
+  signals that a file changed, read the new bytes, compare them with the
+  retained version and submit equivalent edits through that same API. Support
+  a complete input image on first load and when a caller needs to resynchronize.
+  If a base is stale, resynchronize before applying offsets from that revision.
+- Apply edits to the temporal input first. Instrumented opcode dependencies
+  determine which observed bytes, read counts, cursors and EOF results change,
+  which guest instructions execute, and which ordered writes change. Preserve
+  the accepted input and output when a candidate is cancelled or superseded.
+- Test the same insertion, deletion, replacement, undo and no-op through the
+  Playground and an actual watched file. Include a multibyte character before
+  the edit. On the file path, also exercise binary data, an atomic-save rename
+  and duplicate notifications.
+  Compare final bytes, observed reads, guest dispatches and stdout effects
+  against the direct-edit path, and compare results with fresh execution.
+  Measure host scanning separately from guest replay.
+
 ## ECS, dependencies and threading
 
 - When adding a compiler pass, name the world that owns its inputs, the
