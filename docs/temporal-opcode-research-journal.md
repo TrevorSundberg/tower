@@ -211856,6 +211856,43 @@ blocked on delivery of `temporal-reconstruction.json`, 20,585 bytes, SHA-256
 The pinned public Git URL returned HTTP 404. This journal update changes no
 executable inputs and has no separate runtime measurements.
 
+### Rendering review of Pong, temporal shaders and Vulkan leak evidence
+
+Rendering downloaded three raw archives with `kinmen-jobs evidence` and
+verified each archive's SHA-256 and every entry in its top-level
+`SHA256SUMS`. The fourth assignment returned a Git checkpoint.
+
+| Assignment | Archive SHA-256 | Entries checked | Result |
+| --- | --- | ---: | --- |
+| Pong `c31a689d` | `e7240bf01fa2fb00a11c6b8bfa95bbb3904be677fd7985b5c3c2bfc32066d319` | 255 | Accepted the served Playground run at `c24ca4be`. The RTX 4070 Ti records show input, animation, both shader edit paths and recovery. The migration log records reopening saved projects. |
+| Temporal reconstruction `06b8778a` | `f40a3aaf59fa4889e98a1128b8a518fb223b4ad1987cd91fc6e689a5c9ed7ba2` | 348 | The public fixture passed eleven fenced Vulkan and eleven mapped WebGPU comparisons. The stock sharpened RGB differed from the CPU oracle by at most 2⁻²². The captured lanes still need a device run. |
+| Surface depth `8fd6198f` | `f05d41d54fdeeeda189ec1ddcfa006cdb775086983528baaf497ee5bcd1a6ef9` | 272 | Accepted five cases per backend on the RTX 4060 Ti. Each backend matched all 720 motion selections and 5,760 guard words, with a maximum depth error of five f32 ULPs. Draw owns the island replay under `e00b7f73`. |
+
+The reconstruction worker finished before it received Draw's private
+25-lane fixture. Slot 12 assignment `0823faa7-ce35-42d9-83b8-aed1a0e3b7b9`
+includes the 52 taps and ten distinct rows needed to reconstruct all 25
+cases. Direct file upload was unavailable while queued. Rendering read
+the data back from the coordinator's stored brief, reconstructed all
+20,585 bytes and matched them byte for byte to Draw's fixture (SHA-256
+`54b709a13b08bf2539bf93a2410964714b466f70ef06b68796571535b83e10db`).
+Draw received the public SDK pin and replay scope in receipt `a60623e1`.
+
+The interrupted leak investigation `0d2fe708` returned a bundle with
+SHA-256 `ec8d0c1458d3aaff3600a339aa75aa430dc51faffa01e6eb4ac7f6a8b8b9d6f9`.
+The fetch helper verified it and then requested an absent `HEAD` ref.
+Fetching the advertised `refs/kinmen/checkpoints/c8654acc-0828-4680-959b-d5650c9c2250`
+recovered `19d0690c`. Its first-parent diff contains nine journal lines
+from the earlier `ebef346a` experiment. The reported untracked `lsan/`
+directory is absent from the tree. Slot 11 assignment
+`a478b052-ba15-4a26-86b0-a49cb956648c` will inspect the original checkout
+and use the sealed paired traces from `3f9648a4` to identify what retained
+the allocations. Both original leak-enabled runs exited 1.
+
+Jenkins #376 stopped during site packaging, 43,428 bytes over the first-edit
+object limit, and archived no site. The live receipt still identified #327.
+Rendering's hosted Pong and Mandelbrot checks depend on compiler packaging
+assignment `40bb3891`.
+
 ### Standalone prediction receipt reproduction on Windows WSL
 
 Assignment `b3e8e35e-082e-5f27-ba46-a5ec05fbb78d` from the Intgine manager.
