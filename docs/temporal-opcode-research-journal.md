@@ -210677,10 +210677,16 @@ no equivalent successful Pong timing. The archive's `fixture-sha256.txt`
 covers both checked entry points, the live/ordinary command sources,
 shading and the shared input owner.
 
-Jenkins #361 selected the exact source receipt. After a temporary executor
+Jenkins #361 tested the exact Pong catalog integration
+`c24ca4be124ae3f5f1340a67424d829974609cbd`. After a temporary executor
 disconnect, the address, thread and native core lanes completed in 22, 68
-and 83 seconds. The interpreter Wasm bootstrap comparison then reported
-`Unexpected runtime dependency: __table_base`, also present on parent #360.
+and 83 seconds. Console line 549 confirmed that Tower and parser tests
+passed. Lines 660–661 reported `Unexpected runtime dependency: __table_base`
+in the bootstrap comparison for `interpreter-wasm32-unknown-unknown`.
+The build stopped before browser tests. Predecessor builds #359
+(`27ef9e936`) and #360 (`1af266fa0`) recorded the same diagnostic at
+lines 657–658. The compiler manager owns the release blocker. The Pong
+browser evidence below comes from the locally served editor on host 12.
 Build #361 ended in failure after 280 seconds with no artifacts. The live
 receipt still matched successful #327 and its recorded archive digest.
 The live index and catalog matched their deployment-manifest hashes, and
