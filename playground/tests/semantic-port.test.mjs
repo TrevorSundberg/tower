@@ -13,8 +13,8 @@ test('Tower semantic compiler preserves layouts, bindings, templates, and Founda
   check('layouts', runs);
 });
 
-for (const name of ['language_control', 'language_collections', 'language_enums', 'work_graph', 'work_access',
-  'work_resume', 'work_observe', 'compiler_work', 'compiler_batch', 'backend_popcount', 'backend_stack',
+for (const name of ['language_control', 'language_collections', 'language_enums', 'work_schedule_matrix',
+  'compiler_batch', 'backend_popcount', 'backend_stack',
   'backend_import_constants']) testMatrixSubject(name);
 
 test('Tower semantic diagnostics agree between interpreter and LLVM entry points',

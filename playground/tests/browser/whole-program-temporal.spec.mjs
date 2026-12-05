@@ -1,5 +1,5 @@
 import {readFile} from 'node:fs/promises';
-import {expect, test} from '@playwright/test';
+import {expect, test} from './failure-diagnostics.mjs';
 import {downloadedProject} from './project-helpers.mjs';
 
 const rot13 = (await readFile(new URL('./whole-program-rot13.tower', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');

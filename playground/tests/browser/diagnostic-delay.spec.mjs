@@ -1,4 +1,4 @@
-import {test,expect} from '@playwright/test';
+import {test,expect} from './failure-diagnostics.mjs';
 import {savedSource} from './project-helpers.mjs';
 
 const missingSemicolon = 'import foundation;\nprint(42)';

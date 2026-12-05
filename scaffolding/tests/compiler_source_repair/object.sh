@@ -83,13 +83,10 @@ for width in 1 4; do
         "$inputs/entry" "$inputs/base" "$dir/initial.frame" ok \
         "$inputs/entry" "$inputs/short" "$dir/short.frame" ok -- "${opts[@]}" >"$dir/short.trace" 2>"$dir/short-client.err" || rc=$?
     cmp "$dir/0.cold" "$dir/initial.frame"
-    if [[ $rc == 0 ]]; then
-        cmp "$dir/short.cold" "$dir/short.frame"; cmp "$dir/short.err" "$dir/short-client.err"
-    else
-        test "$rc" = 134
-        test ! -e "$dir/short.frame"
-        rg -Fq 'Temporal repair requires a new control path' "$dir/short-client.err"
-        rg -q "source_refusal request=.*/import_scan.tower guard=[1-9][0-9]* producer=[1-9][0-9]* before=(0 proposed=1|1 proposed=0) input_bytes=$(wc -c < "$inputs/short")$" "$dir/short.trace"
-    fi
     echo "$rc" > "$dir/short.status"
+    # This checked-in script is the repaired acceptance fixture. The frozen
+    # a43e103c copy remains the separate negative control that permits 134.
+    test "$rc" = 0
+    cmp "$dir/short.cold" "$dir/short.frame"
+    cmp "$dir/short.err" "$dir/short-client.err"
 done

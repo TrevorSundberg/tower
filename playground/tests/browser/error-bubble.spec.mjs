@@ -1,5 +1,5 @@
 import {savedSource, revealDiagnostics} from './project-helpers.mjs';
-import {test,expect} from '@playwright/test';
+import {test,expect} from './failure-diagnostics.mjs';
 
 test('error bubble connects to the marked text at both corners, across wide and wrapped tokens',async({page},info)=>{
   const errors=[]; page.on('pageerror',error=>errors.push(error.message));

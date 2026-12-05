@@ -1,6 +1,6 @@
 import { outputText } from './output-text.mjs';
 import {selectDocument, savedSource, revealDiagnostics, downloadedProject} from './project-helpers.mjs';
-import {test,expect} from '@playwright/test';
+import {test,expect} from './failure-diagnostics.mjs';
 async function edit(page,text){
  await page.locator('#editor').click({position:{x:80,y:20}});
  await page.getByRole('textbox',{name:'Tower source'}).press('ControlOrMeta+a');
@@ -86,7 +86,7 @@ test('typing resets the quiet period and keeps errors until the replacement resu
  });
 });
 
-test('old semantic errors clear after compilation while a new infinite loop is still running',async({page})=>{
+test('old semantic errors clear after compilation while a new infinite loop is still running', {tag:'@desktop-only'}, async({page})=>{
  await openEditor(page);
  await showTypeError(page);
  const loop = 'import tower;\nprint(17); loop { }';
@@ -148,7 +148,7 @@ test('reload restores the selected document and its text together',async({page,r
  expect(await savedSource(page)).toBe(source);
 });
 
-test('legacy saved example text recovers its filename without discarding edits',async({page,request})=>{
+test('legacy saved example text recovers its filename without discarding edits', {tag:'@mobile-only'}, async({page,request})=>{
  const source=await(await request.get('/execution.tower')).text();
  await page.addInitScript(source=>localStorage.setItem('tower-playground-source-v1',source),source);
  await page.goto('/');

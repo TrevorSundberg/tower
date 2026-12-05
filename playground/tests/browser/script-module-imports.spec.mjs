@@ -5,7 +5,7 @@ import {exportProject} from '../../src/project-archive.mjs';
 import {savedProject} from './project-helpers.mjs';
 
 for (const selection of ['bundled', 'standard']) {
-  test(`one ${selection} analysis worker follows resolved script edges across project edits`, async ({page}) => {
+  test(`one ${selection} analysis worker follows resolved script edges across project edits`, {tag:selection === 'standard' ? '@desktop-only' : '@mobile-only'}, async ({page}) => {
     if (selection === 'standard' && process.env.TOWER_TEST_WASM) {
       await page.route('**/tower.wasm', route => route.fulfill({path:process.env.TOWER_TEST_WASM, contentType:'application/wasm'}));
     }
@@ -66,7 +66,7 @@ for (const selection of ['bundled', 'standard']) {
 }
 
 for (const grammar of ['ordinary', 'legacy']) {
-  test(`the editor marks both ${grammar} script closures before startup and across selection and edits`, async ({page}, info) => {
+  test(`the editor marks both ${grammar} script closures before startup and across selection and edits`, {tag:grammar === 'ordinary' ? '@desktop-only' : '@mobile-only'}, async ({page}, info) => {
     test.setTimeout(90000);
     await page.goto('/');
     const legacy = grammar === 'legacy';
@@ -160,7 +160,7 @@ for (const grammar of ['ordinary', 'legacy']) {
     for (const id of ['execution','fast','llvm']) await expect(page.locator('#'+id+'-output')).toHaveText('42\n');
   });
 }
-test('unchanged saved example upgrades and an edited stdin project survives reopening', async ({page}, info) => {
+test('unchanged saved example upgrades and an edited stdin project survives reopening', {tag:'@mobile-only'}, async ({page}, info) => {
   test.setTimeout(90000);
   await page.goto('/');
   await expect(page.locator('#status')).toContainText('Complete');

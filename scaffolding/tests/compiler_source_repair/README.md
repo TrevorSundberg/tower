@@ -136,12 +136,13 @@ performs lowering, optimization and emission. These observations identify
 where the object changes. The compiler session currently provides no
 object reuse decision for a browser worker.
 
-The shorter emitter edit is also submitted without padding. A supported
-repair must match the fresh object. On a changed-path refusal the runner
-checks the import validator’s guard and producer, the diagnostic, the
-saved initial object and absence of a candidate object. That private
-driver process exits on refusal. The focused Graph test exercises
-cancellation and reuse of the accepted history in a live session.
+The shorter emitter edit is also submitted without padding. The checked-in
+repaired fixture requires `short.status` to be zero for both one- and
+four-worker runs, then compares the candidate object and diagnostics with the
+fresh invocation. The archived `a43e103c` copy of `object.sh` remains the
+separate negative control that accepts exit 134, checks the import validator’s
+guard and producer, and requires no candidate object. The focused Graph test
+exercises cancellation and reuse of the accepted history in a live session.
 
 The enum control uses the scaffolding tree at
 `a43e103c09f1683e29d082ab0c433bba5be61c28` for the presentation object.

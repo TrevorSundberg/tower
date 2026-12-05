@@ -1,0 +1,6 @@
+import tower;
+import .library.entity_types;
+
+export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {
+    trap("Plain entity fixture has no lifecycle payloads", 0);
+}

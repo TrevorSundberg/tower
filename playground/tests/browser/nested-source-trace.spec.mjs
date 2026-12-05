@@ -5,7 +5,7 @@ const source = await readFile(new URL('../fixtures/nested_trace.tower', import.m
 const bytes = Buffer.from(source);
 const editorOffset = byte => bytes.subarray(0, byte).toString().length;
 
-test('Graph distinguishes entered blocks from reached expressions in each invocation', async ({page}, info) => {
+test('Graph distinguishes entered blocks from reached expressions in each invocation', {tag:'@mobile-only'}, async ({page}, info) => {
   test.setTimeout(90000);
   await page.addInitScript(() => {
     window.Worker = class extends Worker {

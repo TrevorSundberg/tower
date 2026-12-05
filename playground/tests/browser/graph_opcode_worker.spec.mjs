@@ -1,5 +1,5 @@
 import {readFile} from 'node:fs/promises';
-import {test, expect} from '@playwright/test';
+import {test, expect} from './failure-diagnostics.mjs';
 import {builtins} from '../compiler-fixtures.mjs';
 
 const moduleText = path => readFile(new URL('../../../scaffolding/' + path, import.meta.url), 'utf8');

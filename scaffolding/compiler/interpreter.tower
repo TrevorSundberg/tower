@@ -380,6 +380,23 @@ fn ix_write_bytes(m: IMExecution*, address: u64, value: u64, size: usize, offset
 }
 
 export fn ix_allocate(m: IMExecution*, count: usize): u64 {
+    return ix_allocate_block(m, count, null, true);
+}
+
+// Repairs need the same first-fit choice, coalesced free intervals and heap limit
+// as ordinary execution. Their private allocator only owns range metadata.
+export fn interpreter_layout_allocate(state: IMState*, count: usize): u64 {
+    var m = init(IMExecution){state: state, ..default};
+    return ix_allocate_block(&m, count, null, false);
+}
+
+export fn interpreter_layout_free(state: IMState*, at: u64): bool {
+    var m = init(IMExecution){state: state, ..default};
+    ix_deallocate_at(&m, at, 0);
+    return !state.failed;
+}
+
+fn ix_allocate_block(m: IMExecution*, count: usize, site: void*, materialize: bool): u64 {
     if !ix_ok(m) || count > InterpreterHeapBytes {
         return 0;
     }
@@ -405,7 +422,7 @@ export fn ix_allocate(m: IMExecution*, count: usize): u64 {
                     return 0;
                 }
             }
-            if m.state.opcodes != null { opcode_birth(m.state.opcodes, null, convert(usize, at), count); }
+            if m.state.opcodes != null { opcode_birth(m.state.opcodes, site, convert(usize, at), count); }
             return at;
         }
         var next = at + 1;
@@ -419,14 +436,13 @@ export fn ix_allocate(m: IMExecution*, count: usize): u64 {
     }
     if !im_heap_admit(m.state) { return 0; }
     var end = heap + count;
-    var grown = im_memory_resize(m.state, end);
-    if !grown {
+    if materialize && !im_memory_resize(m.state, end) {
         return 0;
     }
     at = convert(u64, heap);
     if !im_allocations_set(m.state, at, convert(u64, count)) { return 0; }
     m.state.heap = end;
-    if m.state.opcodes != null { opcode_birth(m.state.opcodes, null, convert(usize, at), count); }
+    if m.state.opcodes != null { opcode_birth(m.state.opcodes, site, convert(usize, at), count); }
     return at;
 }
 
@@ -547,7 +563,7 @@ fn ix_read_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset: us
         }
         if m.state.trace != null { im_trace_event(m.state, node, IMTraceEvent.TraceValue); }
         var count = n.name.length + 1;
-        var at = ix_allocate(m, count);
+        var at = ix_allocate_block(m, count, node, true);
         if at == 0 {
             ix_fail(m, "String allocation failed", offset);
             return 0;
@@ -563,6 +579,9 @@ fn ix_read_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset: us
             var h = m.state.opcodes;
             for (var i: usize = 0; !h.failed && i < count; i++) {
                 var literal = opcode_row(h, TemporalOpcode.LiteralByte, node, convert(u64, memory[index+i]), i);
+                if h.failed { break; }
+                h.rows.data[literal-1].allocation = h.live.data[h.live.length-1].birth;
+                h.rows.data[literal-1].address = index+i;
                 opcode_binding(h, index+i, opcode_word(literal));
             }
         }
@@ -1157,6 +1176,14 @@ fn ix_returned(m: IMExecution*, value: u64): void {
     var history = m.state.opcodes;
     if history != null {
         var frame = im_frame(m.state);
+        if !history.failed && history.calls.length != 0 && opcode_return_loop(im_cached_node(m.state, frame.function)) != null {
+            var invocation = history.calls.data[history.calls.length-1];
+            history.control = history.rows.data[invocation-1].control;
+            var join = opcode_row(history, TemporalOpcode.ReturnJoin, call, value, 0);
+            opcode_arg(history, join, history.last_result);
+            history.rows.data[invocation-1].operation = join;
+            history.last_result = join;
+        }
         opcode_death(history, call, frame.base, im_align(im_cached_node(m.state, frame.function).frame_size));
     }
     if history != null && history.calls.length != 0 { history.calls.length--; }

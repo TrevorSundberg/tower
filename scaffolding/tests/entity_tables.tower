@@ -3,13 +3,10 @@ import .host.memory;
 import .library.entities;
 import .library.entity_types;
 import .library.entity_stage;
+import entity_storage_finalizer as lifecycle;
 
 var failures:i32=0;
 fn check(ok:bool):void { if !ok { failures++; } }
-export fn tower_entity_finalize(lifecycle:usize,component:EntityComponent*,data:u8*):void {
-    check(lifecycle==1 && entity_component_data(component)==data);
-    check(entity_component_from_data(data)==component);
-}
 
 fn table_rows(query:EntityTableQuery*,a:Entity*,b:Entity*):usize {
     var total:usize=0;
@@ -242,7 +239,8 @@ fn unchanged_tables(): void {
     }
 }
 
+var initial_lifecycle_failures = lifecycle.failures;
 tables();
 reserved_tables();
 unchanged_tables();
-print(failures);
+print(failures + (lifecycle.failures - initial_lifecycle_failures));

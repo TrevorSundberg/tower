@@ -1,4 +1,5 @@
-import {test, expect} from '@playwright/test';
+import {test, expect} from './failure-diagnostics.mjs';
+import {test as lifecycleTest} from './worker-lifecycle.mjs';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {savedProject} from './project-helpers.mjs';
@@ -18,10 +19,14 @@ async function hoverValue(page) {
   });
   await page.mouse.move(position.x,position.y);
 }
-test('compiler sources, migration comments, cancellation and persistence are available',async({page},info) => {
+lifecycleTest('browse compiler sources and tests, cancel a build and restore a saved edit',async({page},info) => {
   // The compiler-project parse assertion allows 65 seconds before the remaining
   // cancellation/persistence checks; it must fit inside the whole-test budget.
-  test.setTimeout(120000);
+  lifecycleTest.setTimeout(120000);
+  const builds = [];
+  page.on('worker', worker => {
+    if (worker.url().endsWith('/compiler-build-worker.js')) builds.push(worker.url());
+  });
   await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#project-kind').selectOption('tower:compiler');
   await expect(page.locator('#compiler-controls')).toBeVisible();
@@ -33,6 +38,21 @@ test('compiler sources, migration comments, cancellation and persistence are ava
   await expect(page.locator('#status')).toContainText('Complete',{timeout:65000});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(await page.locator('#file-tree').evaluate(el=>el.clientHeight)).toBeGreaterThan(40);
+  await test.step('browsing the owner and its companion leaves compilation idle', async () => {
+    const folder = page.locator('.file-folder[data-path="compiler"]');
+    if (!await folder.evaluate(element => element.open)) await folder.locator(':scope > summary').click();
+    for (const [path, text] of [
+      ['compiler/generic_body_types.tower', 'struct GenericBodyCopy'],
+      ['compiler/generic_body_types_test.tower', 'Generic body copy lost its registry instance'],
+    ]) {
+      await page.locator('#file-tree button[data-path="' + path + '"]').click();
+      await expect.poll(() => outputText(page, 'editor')).toContain(text);
+      await expect(page.locator('#execute')).toHaveText('Rebuild compiler');
+    }
+    await expect(page.locator('#auto-rebuild-compiler')).toBeChecked();
+    await page.waitForTimeout(1200); // Allow any mistakenly armed rebuild debounce to fire.
+    expect(builds).toEqual([]);
+  });
   await page.locator('button[data-path="units/compiler_parser_nodes.tower"]').click();
   await page.screenshot({path:'../build/compiler-workbench/workbench-'+info.project.name+'.png'});
   const buildWorkersSetting = page.getByLabel('Build workers',{exact:true});

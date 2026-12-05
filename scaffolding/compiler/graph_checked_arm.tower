@@ -10,7 +10,6 @@ import .library.work_vector;
 import .library.work_vector_types;
 import .library.vector;
 
-extern fn im_strings_get(m: IMState*, key: u64, found: bool*): u64;
 extern fn sem_get(node: void*): FoundationNode*;
 extern fn semantic_size(type: FoundationType*): usize;
 extern fn semantic_alignment(type: FoundationType*): usize;
@@ -44,7 +43,7 @@ struct GraphArmValue { node: void*; address: bool; id: usize; }
 struct GraphArmBuilder {
     h: TemporalOpcodeHistory*; r: TemporalOpcodeRepair*; guard: usize; taken: bool;
     base: usize; bound: usize; parent: usize; original: usize;
-    iteration: usize; root: void*; strings: IMState*; terminal: void*; result: usize;
+    iteration: usize; root: void*; terminal: void*; result: usize;
     tasks: work_vector(GraphArmTask); values: work_vector(GraphArmValue); error: u8*;
 }
 
@@ -146,10 +145,9 @@ fn graph_arm_value(b: GraphArmBuilder*, node: void*, n: FoundationNode*, address
     if kind == TemporalOpcode.Convert || kind == TemporalOpcode.Forward { a = graph_arm_lookup(b, n.value, n.kind == KAddress); }
     if kind == TemporalOpcode.Constant {
         if n.kind == KString {
-            var found: bool;
-            value = im_strings_get(b.strings, convert(u64, bits(usize, node)), &found);
-            if !found { b.error = "Temporal repair requires allocating a new string literal"; return 0; }
-            return graph_arm_row(b, node, kind, value, 0, 0);
+            // The dispatcher selects the allocation at this occurrence's
+            // position after the new arm has been placed in execution order.
+            return graph_arm_row(b, node, kind, 0, 0, 0);
         }
         if n.kind != KSizeOf && n.kind != KAlignOf && (n.kind != KOperand || !n.constant) {
             b.error = "Temporal repair requires a new control path"; return 0;
@@ -190,7 +188,7 @@ fn graph_arm_call(b: GraphArmBuilder*, site: void*, n: FoundationNode*, call: us
     var base = b.base+im_align(sem_get(caller).frame_size);
     var size = im_align(function.frame_size);
     if base > InterpreterStackBytes || size > InterpreterStackBytes-base { b.error = "Tower call stack limit exceeded"; return 0; }
-    var inner = init(GraphArmBuilder){h: b.h, r: b.r, guard: b.guard, taken: b.taken, root: b.root, strings: b.strings,
+    var inner = init(GraphArmBuilder){h: b.h, r: b.r, guard: b.guard, taken: b.taken, root: b.root,
         parent: call, base: base, bound: b.bound, result: 1, ..default};
     var birth: usize = 0;
     if size != 0 {
@@ -212,6 +210,11 @@ fn graph_arm_call(b: GraphArmBuilder*, site: void*, n: FoundationNode*, call: us
     if items.length != 0 && sem_get(items.data[items.length-1]).kind == KReturn { inner.terminal = items.data[items.length-1]; }
     b.error = graph_arm_compile(&inner, function.body);
     if b.error != null { return 0; }
+    if opcode_return_loop(function) != null {
+        inner.result = graph_arm_row(&inner, site, TemporalOpcode.ReturnJoin, 0, inner.result, 0);
+        if inner.result == 0 { b.error = inner.error; return 0; }
+        b.h.rows.data[call-1].operation = inner.result;
+    }
     if birth != 0 {
         var death = graph_arm_row(&inner, site, TemporalOpcode.Lifetime, 0, birth, 0);
         if death == 0 { b.error = inner.error; return 0; }
@@ -230,7 +233,7 @@ fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
             graph_arm_task(b, header.node, GraphArmPhase.ArmBackedge);
             graph_arm_task(b, body, GraphArmPhase.ArmVisitStatement);
         } else {
-            if b.taken != (opcode_exit_arm(sem_get(decision.node)) == 2) {
+            if b.taken != (opcode_exit_arm(b.h, b.iteration, sem_get(decision.node)) == 2) {
                 graph_arm_task(b, header.node, GraphArmPhase.ArmBackedge);
                 var parents: work_vector(usize) = default;
                 defer work_vector_dispose(&parents);
@@ -243,7 +246,7 @@ fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
                 while parents.length != 0 {
                     parents.length--;
                     var enclosing = sem_get(b.h.rows.data[parents.data[parents.length]-1].node);
-                    var next = opcode_exit_arm(enclosing) == 2 ? enclosing.otherwise : enclosing.body;
+                    var next = opcode_exit_arm(b.h, b.iteration, enclosing) == 2 ? enclosing.otherwise : enclosing.body;
                     var start = opcode_block_index(body, b.h.rows.data[parents.data[parents.length]-1].node);
                     if start == 0 { return "Missing checked loop continuation"; }
                     // Adjacent exits share a block. Only an enclosing exit
@@ -276,10 +279,10 @@ fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
                 while i != 0 { i--; graph_arm_task(b, n.items.data[i], GraphArmPhase.ArmVisitStatement); }
                 continue;
             }
-            if n.kind == KBreak && b.iteration != 0 && b.guard != b.iteration
-                && b.taken == (opcode_exit_arm(sem_get(b.h.rows.data[b.guard-1].node)) == 2) {
-                graph_arm_row(b, task.node, TemporalOpcode.Control, 0, 0, 0);
-                continue;
+            if (n.kind == KBreak || n.kind == KReturn) && b.iteration != 0 && b.guard != b.iteration
+                && b.taken == (opcode_exit_arm(b.h, b.iteration, sem_get(b.h.rows.data[b.guard-1].node)) == 2) {
+                if n.kind == KBreak { graph_arm_row(b, task.node, TemporalOpcode.Control, 0, 0, 0); continue; }
+                b.terminal = task.node;
             }
             if n.kind == KCall { graph_arm_task(b, task.node, GraphArmPhase.ArmVisitValue); continue; }
             if n.kind == KDeclare && n.value == null { continue; }
@@ -301,7 +304,7 @@ fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
                 if guard != 0 {
                     var row = &b.h.rows.data[guard-1];
                     row.address = b.base;
-                    if b.iteration != 0 && opcode_exit_arm(n) != 0 {
+                    if b.iteration != 0 && opcode_exit_arm(b.h, b.iteration, n) != 0 {
                         row.operation = b.iteration;
                         // The exit guard now owns the remaining lexical tasks.
                         b.tasks.length = 0;

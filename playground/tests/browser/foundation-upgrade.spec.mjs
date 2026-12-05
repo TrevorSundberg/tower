@@ -1,6 +1,6 @@
 import {outputText} from './output-text.mjs';
 import {selectDocument, savedProject, downloadedProject, revealDiagnostics} from './project-helpers.mjs';
-import {test, expect} from '@playwright/test';
+import {test, expect} from './failure-diagnostics.mjs';
 import {readFile} from 'node:fs/promises';
 const legacy = await readFile(new URL('../fixtures/foundation_legacy.tower', import.meta.url), 'utf8');
 

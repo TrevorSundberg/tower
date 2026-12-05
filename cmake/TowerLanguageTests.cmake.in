@@ -84,7 +84,7 @@ if(driver_tests)
     --link "@scc_objects@/libtower-compiler-memory.a")
 endif()
 
-# The stage and page fixtures each supply their own payload finalizer.
+# Select the ownership companion that registers and verifies held references.
 register_language_tests(entity-stage-ownership library/entity_stage 2
   --test-suffix _ownership_test.tower ${compiler_memory_links})
 register_language_tests(entity-stage-ownership-direct library/entity_stage_ownership_test 2

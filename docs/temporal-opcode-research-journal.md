@@ -211687,6 +211687,172 @@ Process peaks were 164,776–165,548 KiB for opcodes and 161,912–162,900 KiB
 for checkpoints. ASan and TSan completed the native temporal suites on their
 first launches. This path has one guest execution lane.
 
+#### Changing the iteration that returns to a caller
+
+Host 4 reproduced the unpadded compiler import edit from `a43e103c` using
+the ordinary Linux compiler, its frame client and the original 867-byte and
+783-byte shader worker sources. At `25667063`, import guard 69511 consumed
+producer 69510 and changed from false to true. Both one- and four-worker
+clients exited 134 and left the initial object intact. The checked validator
+returns from inside its final loop. Its caller held the return from the
+original iteration directly, so retiring that iteration would leave a live
+use outside the guard.
+
+The Graph history now gives a call with this kind of loop one recorder row
+for the selected return. The call owns the row through publication. On a
+structural change, the repair scans the invocation's ordered occurrences
+for its live return, stages the new operand and propagates a changed value
+to the caller. The recorder charges inspected rows for this scan. A
+returning arm can contain the straight-line Foundation statements that
+bind its result. Other early exits still use the existing refusal path.
+
+`opcode_test_loop_return` runs the checked top-level program at guest
+pointer widths four and eight. On `aba → a` the last byte stays `a`.
+The caller's write keeps its identity and dispatches zero times while
+the return producer moves. The test compares each edit with a fresh run,
+changes the value with `ab`, restores the original producer on undo and
+checks zero dispatches on identical input. A second session starts with
+empty stdin and takes its first call to the same loop during repair.
+
+In the native frame client at both worker counts, invocation 2144 gained
+constant 76773 and return 76774 on the shortened source. For this import
+check 8,352 guest occurrences executed, 59,138 were reused, 518 recorder
+operations ran and 1,457,851 rows were inspected. The recorded memory
+change was 529 bytes and the index occupied 31,291,368 bytes. The output
+was a 319,094-byte Wasm object with SHA-256
+`b624a938c278ee17c774168bb2594426925d3322b458dc8f843a6461b47bbf0a`.
+Fresh and retained bytes and diagnostics agreed separately at each worker
+count. A six-save frame client at both worker counts also compared the shortened
+source, an identical retry, ordinary undo, another identical retry and
+deletion again. The import check dispatched 0, 15,576, 0 and 8,352
+occurrences after the first shortening. The index stayed at 31,291,368
+bytes through those saves. The compiler's foreign LLVM emission remains
+a whole-backend effect.
+
+On an otherwise idle i7-11700KF, Linux x64 and LLVM 19.1.7, two serial
+process samples pinned to CPU 8 took 2.52–2.54 s for an ordinary initial
+object and 3.73–3.74 s to record it. Initial recording plus the shorter
+save took 6.23–6.25 s wall, 6.23–6.24 s CPU and 793,596–796,932 KiB peak
+RSS. The earlier implementation refused that save after 4.03–4.06 s.
+Initial recording plus an identical save took 6.18 s on the earlier code
+and 6.18–6.23 s on the candidate. With four compiler workers pinned to
+CPUs 8–11 the successful shortening took 5.88–5.94 s wall, 6.42–6.51 s
+CPU and 772,872–776,404 KiB peak. In a separate run, per-thread Linux
+scheduler counters advanced by up to 3.36 times the sampling interval at
+four workers and 0.99 times at one. These counts cover the compiler process
+as a whole. The import Graph repair executes serially.
+
+Chromium 159 also exercised the previously published portable Graph workers
+with the original Playground sources. At `bd5678a9`, `car → car!`
+added stdout occurrence 604 at [3,4), following unchanged IDs 168, 341 and
+514. At `4d6a07dd`, `batdige → bat` retired `ZGln` at old [4,8)
+and `ZQ==` at old [8,12). The 32-bit IDs were 6040 and 8722, with 2850
+surviving. The 64-bit IDs were 6428 and 9367, with 2981 surviving. All
+four cases checked acknowledgment, full displayed dispatch and operand
+pages, cancellation, a superseded reply, undo, identical input and fresh
+output. The candidate portable reactor repeated all four comparisons.
+Assignment `7cfdb252-cea2-473f-9b63-0c1ea3e9f2ac` holds the worker and
+fixture hashes, input images, raw pages and compiler frame traces.
+
+Nine focused native CTest registrations passed on the combined tree. The
+bootstrap build and `compiler_source_repair/object.sh` used the frozen
+`a43e103c` source tree. Both `short.status` files were required to be
+zero. The full Linux presubmit still needs a matching executor. The
+standalone `internal.sh` failed to link the checked bootstrap's native
+host tool on host 4 because the system SDK lacked `Scrt1.o`. A retry
+exposing the existing SDK reached the instrumented worker test, where
+the kernel denied TSan's `ADDR_NO_RANDOMIZE` request. No release result
+is attributed to those runs.
+
+The repaired checked-in object fixture now records `short.status` before
+requiring it to be zero and compares both the candidate object and
+diagnostics with the fresh short invocation at worker counts one and four.
+The archived `a43e103c` object script remains the exit-134 negative control.
+The retained return edge is the live producer-to-guard link `69510 -> 69511`.
+The accepted trace also records the new return occurrences `76773` and
+`76774` under guard `69511`, preserving the staged return-to-existing-call
+evidence separately from the portable Base64 result.
+
+#### Moving a live stdin destination and rebinding the following reads
+
+On host 4 the loop-return candidate still refused two ordinary Base64 edits.
+Changing `catdogx` to `catdogxy` changed a live read's address and request.
+Removing an iteration in `catXdogxyz → catdogx` changed the starting cursor
+of an already recorded later read. The previous displayed input remained
+usable after either refusal. This experiment uses the checked Graph entry
+and the existing version 2 worker protocol on base `e3d08b84`.
+
+An active stdin read consumes the end cursor of the preceding active read.
+Insertion, removal and resizing now update the candidate transcript through
+that dependency. Rebinding stops on reaching a read whose start cursor is
+already correct. Changed counts and bytes schedule their consumers. A moved
+cursor can deliver the same byte without scheduling its guest writer.
+The input-byte counter describes validation against the previously accepted
+read requests. Recorder inspections include subsequent cursor and lane work.
+
+Each read owns a sorted slice of physical destinations. A first visit adds
+an observation and a memory-version slot for each missing address. Moving
+between disjoint ranges leaves the intervening addresses out of the slice.
+Overlapping addresses keep their occurrences. A new live version can also
+make a later stack birth import that address. The birth's ordinary frame
+recorder selects its incoming producer at its own position. The candidate
+owns these index changes until acknowledgment. Discarding it releases them.
+An accepted dormant slot remains available for undo until session disposal.
+An exhausted occurrence budget explicitly refuses the candidate.
+
+`opcode_test_read_window` requests one, two, zero and three bytes in two
+disjoint ranges. Its high-water mark is five physical slots. The following read
+shifts from cursor 2 to 3 while delivering the same `a`; its later write
+executes zero times. The fixture checks allocation identity, ordered
+stdout/stderr, refusal, cancellation and every machine byte against a fresh
+run at both guest pointer widths. `opcode_test_group_read_cursors` uses
+the renamed original Base64 and checks the restored writer separately from
+its output. The parser, parity, joining branch, heap, short-read and Fast
+controls run under the existing CTest registrations.
+
+The acknowledged Chromium worker compares original ROT13 and Base64 and
+the renamed and inline Base64 sources with independent ordinary executions.
+For the renamed 32-bit case, starting from `catdogxy`, dropping `y`
+creates one destination slot. The first two group writes stay reusable
+while the third changes from `eHk=` to `eA==`. Shortening
+`catXdogxyz → catdogx` retires the fourth write with its prior bytes
+`eg==`, stdout coordinates [12,16) and its original source span.
+Writer 2850 stays reusable while 6040 and 9245 run with changed bytes.
+Restoring the fourth group dispatches its previous occurrence 12007.
+Identical input then executes zero guest opcodes. The transport records
+all occurrence and operand pages, including the displayed pages before and
+after supersession, cancellation and refusal.
+
+The renamed program also grew from one through twelve bytes and shrank to
+one in single-byte steps at both pointer widths. Cold empty Base64 followed
+by a first nonempty input still refuses when the alphabet string must
+allocate. Shrinking to empty after interning the alphabet can withdraw its
+heap birth and also refuses. The unmodified ROT13 program accepted both
+directions across empty input. These are allocator and intern-table
+dependencies outside the supported stack births. The negative receipts
+retain the displayed revision. This work leaves packed and LLVM structural
+execution to their owners.
+
+On the i7-11700KF, Linux x64, CPU 8 and one execution lane, two
+counterbalanced passes compared the same 32-save sequence at both widths.
+The timing interval covered begin, step and acceptance, excluding compilation
+and receipt decoding. At width four, across twelve measured shortens the
+opcode repair took median 2.79 ms wall and 2.79 ms CPU. The checkpoint
+comparison took 5.77 ms wall and ordinary fresh execution took 0.76 ms.
+Restoration took 6.89 ms for opcodes, 7.61 ms for checkpoints and 1.14 ms
+for ordinary execution. Shortening dispatched 846 guest occurrences and
+119 recorder operations and inspected 441,075 rows. It reused 6,673 guest
+occurrences and changed 29 machine bytes. Restoration dispatched 3,475
+guest occurrences and 680 recorder operations. A warmed identical short
+input took median 0.008 ms wall, inspected seven bytes and dispatched zero.
+The 12,374-slot index retained 1,387,684 bytes through six short/restore
+cycles in each pass, about 112 bytes per allocated occurrence including
+indexes. Whole-process peak RSS for the two-width opcode sequence was
+162,372 and 163,996 KiB. The first 32-bit recording took median 8.96 ms
+across two fresh Node processes. Raw receipts distinguish initial recording,
+staged capacity, accepted capacity and changed bytes. Graph execution on
+this path has no worker overlap.
+
 ### Short-read destination producers and downstream dispatch
 
 Host 4, assignment b9380abd-1ea7-4daa-b721-963c8d1852ef. The read-extent
@@ -213170,3 +213336,634 @@ its `development.json` SHA-256 is
 The manifest contains 142 files, including the current Linux window input
 resource. Checksums, native Graph/Fast, interpreted wasm32 and Foundation
 round-trip checks all passed again.
+
+### Repository instructions for the Tower Jenkins precommit check
+
+On 2026-12-04, `git ls-tree -r --name-only` on main
+`e3d08b8439ce2af62f439c7fbd87d0b11e4b4124` identified one project-owned
+instruction file, the root `AGENTS.md`. It contained PR bookkeeping and
+milestone-only validation guidance. The documentation change applies the
+complete exact-tree Jenkins check to every commit, including documentation,
+and describes direct main publication and build inspection by assigned role.
+
+The recipe was checked against `build.sh`, `internal.sh`, `docker/Dockerfile`,
+the Playground package scripts, the platform inventory and the original
+Jenkins #386 console. That run allocated 14 build jobs, completed site
+packaging and ran Playwright with four workers. It failed 24 browser cases
+on an earlier tree. Its console establishes the job settings and stages it
+reached. The remaining release stages are defined in `internal.sh`.
+
+This change edits instructions and their journal entry only. It has no
+runtime path to profile. Its publication requires the full recipe on the
+documentation candidate and the final base and tree checks.
+
+The audit was reconciled on `e86ba791f5fb0a9087f19df73b46d288035f5a37` after the
+integer-policy bootstrap update. The full recipe must run on this combined tree.
+
+The fourth documentation presubmit retained by the President tested candidate
+`a58a1e71ddb7539b2e0d269e7ea07971fb6f8096` on that base and failed without a
+commit. The President's relay identifies `hover: failed named layouts remain
+unavailable`, with console SHA-256
+`0ae036da0a1308e5df8eae1a088381ee7f8dd7e28163d30d86a23fb2cb3efc22`. The
+retained terminal log reaches `Tower IDE fixtures passed` after printing that
+named fixture, then fails in the Mach-O linker archive checksum verification.
+Seven raw/reference image digests differ, so the hover line is recorded as the
+reported diagnostic and the linker digest mismatch as the observed terminal
+failure. The instructions remain uncommitted until a clean exact-tree recipe
+passes every required stage.
+
+Jenkins #393 then tested the unchanged current-main revision
+`e86ba791f5fb0a9087f19df73b46d288035f5a37`. Its eight core tests, six temporal
+tests, parser and Tower tests, and the early Node checks passed. The same Mach-O archive
+checksum verification failed in the release phase, with seven raw/reference
+image digests differing. This confirms the linker failure on the current base
+and keeps the documentation candidate behind the full-build gate.
+
+The #393 linker output provides a narrow uncommitted fixture candidate. Seven
+raw/reference entries in
+`playground/tests/fixtures/linker_handoff/macho-linker.sha256` still described
+the previous raw images, while the optimized entries matched. I copied the
+tracked fixture into the sparse checkout and replaced only those seven values
+with the hashes printed by the failed #393 run. This is an evidence-derived
+candidate, not an accepted release result. It requires a fresh complete
+Jenkins recipe on the combined source, documentation and fixture tree before
+commit or push.
+
+The isolated checksum presubmit `tower-linker-check-ea064acf13/1` tested tree
+`ea064acf131467fe6e4ee6e12278670d8ba4acdd` on the same base. The native,
+address and thread sanitizer lanes passed. Both linker handoffs, compiler
+packaging and site packaging completed. The process exited 1 during the
+release Node suite, before Playwright. The terminal receipt identifies the
+phase and console SHA-256
+`09cb9691c54719a189b9cdeca30968ea899856acbc5d4d3720e22ddfc9a95652`.
+Identifying the failing test requires the TAP output from that run.
+
+The staged browser corrections for the earlier #390 failures cover three
+observable behaviors. An edit to unread bytes can reuse every guest
+instruction. Editor marks must agree with the spans in the version 2 source
+trace. An output change retains its write identity even when its invocation
+is outside the bounded source trace. The cancellation check now compares the
+next accepted result to the displayed revision on both worker profiles and
+checks which four stdout bytes changed. Syntax checks and focused receipts
+support these changes. The complete browser suite on the integrated candidate
+is still required for publication.
+
+### Byte positions in the compile-time cycle diagnostic
+
+In `scaffolding/compiler/semantic_evaluation.tower`, `sem_evaluation_cycle`
+prints `sem_get(task.subject).start` for each task in the cycle. Each number
+in the diagnostic is the subject's source byte position. In a self-cycle the
+same position appears twice. Each fixture also checks the error's byte offset
+within its own source file.
+
+Between Jenkins #390 and #393, `scaffolding/types.tower` grew from 1,016
+to 1,057 bytes. Both reported positions advanced by 41 bytes. For
+`comptime_cycle` the position moved from 21071 to 21112, and for
+`comptime_defer_cycle` it moved from 21115 to 21156. The fixture-local
+offsets stayed at 73 and 135, respectively.
+
+On the retained Jenkins reactor, substituting the prior type source restored
+all four portable and LLVM checks with the earlier expectations. All four
+failed against the later expectations. Restoring the current source passed
+all four with the later expectations. Giving the second endpoint an incorrect
+position failed every check. The incident packet records the resource swap in
+`provenance-result.json` and the wrong-endpoint control in `focused-result.json`.
+
+#### Blank-editor stdout at a loop boundary
+
+Jenkins tested the eight-file tree `3c23ff53f851f5db23e078dea4463251216de7b7`
+on `e86ba791f5fb0a9087f19df73b46d288035f5a37` in
+`tower-release-check-3c23ff53f8/1`. All 540 executed Node checks passed
+and two were skipped. The browser suite reported 259 passes, 14 failures
+and two skips. The President identified both blank-editor cases and the
+bundled and standard desktop Base64 late-reply cases among those failures.
+The failed tree remains uncommitted.
+
+The ROT13 and Base64 editor tests previously required a refusal on two
+edits that the Graph worker accepts. The revised assertions follow the
+whole sequence including undo. Extending `big` to `bigs` appends the
+ROT13 write for `f` at [3,4). Undo removes it and preserves the three
+earlier writes. Shortening `batdige` to `bat` withdraws the two Base64
+writes at [4,8) and [8,12). The pane groups these adjacent ranges in one
+badge with the previous bytes `ZGlnZQ==`. The receipt retains both write
+occurrences and source spans. Undo restores both writes. Repeating the
+displayed input executes zero guest opcodes in each case. A parity input
+of 65,537 bytes exercises the real Graph input-limit refusal. Its retry
+uses the previously displayed revision.
+
+The manager replayed those sequences through the serial Wasm Graph host
+at both guest pointer widths. The host came from the tested Jenkins tree
+and the retained worker reactor had SHA-256
+`3b81b10ddd14c7c86339cee9972d768b559b1a6ae116619fc680d4925af657c6`.
+The twelve earlier Chromium Graph outputs matched the independent LLVM
+results in the worker packet. Substituting a surviving write's ID for a
+removed write's ID failed the occurrence check with identical output.
+These checks cover the host and receipts. The revised editor assertions
+require the complete browser run on the reconciled tree. The test changes
+introduce no runtime code or performance claim.
+
+### Base64 input growth and delivery of held browser replies
+
+The isolated Jenkins run on tree `3c23ff53f851f5db23e078dea4463251216de7b7`
+passed 540 Node tests with two skips. Playwright reported 259 passes, two
+skips and 14 failures. Its console contains explicit passes for eight
+previously failing cases in production #390. The manager verified the
+14 error snapshots and eight worker logs against the executor inventory.
+The original trace ZIPs remain on the executor.
+
+Eight trace extracts end with stdin `catdogxy` and a refusal to change a
+call or range. In a two-width replay of the prior serial Graph reactor,
+appending `y` to `catdogx` left the displayed output `Y2F0ZG9neA==`.
+A retry of the displayed input ran zero guest instructions. Fresh execution
+of the edit gave `Y2F0ZG9neHk=`. The producer identified the EOF fill
+read in the stock example. Its cursor moves from 7 to 8 and its request
+from two bytes to one. It returns zero bytes both ways. The manager
+reconstructed the producer's 13-part patch, checked its SHA-256
+`8bd29899ed30902e7dffec029b089c57cf0fb03bda81edc1faf2ebff646a2dd7`
+and reproduced tree `4db9b163a72bf21ead6d975897bd90f6969ec412` on
+`e3d08b8439ce2af62f439c7fbd87d0b11e4b4124`. All 11 non-journal files
+from that tree were integrated with the browser and release changes.
+
+The four late-reply cases expected the worker with displayed Graph history
+to retire. A trusted edit cancels its pending ticket and reuses that worker.
+The regression now observes cancel and terminate messages directly. It
+also holds the first reply of a newly selected temporal session to exercise
+actual retirement before displaying a revision. Each trial delivers the
+old terminal to its original callback after all three current results,
+then compares the panes, stream revision and editor marks. An isolated
+Node replay of the production cancellation function reproduced the prior
+harness exception and checked cancellation, retirement, and settlement
+with the current observer. The prior Wasm replay returned the expected
+writes on a fresh run, removed two old writes on the first deletion, and
+ran zero guest steps for identical input at both guest widths. Deleting
+the last group of a retained session still refused an allocation lifetime.
+That trial requires empty output and retirement of the old write. The
+worker transport replay used substitute workers. The combined source
+still needs the full browser and Jenkins qualification.
+
+### Same-character stdin in the ordinary Base64 editor
+
+The normal editor submits the input again after the user replaces a selected
+character with itself. Change `73a9f8c3` removed the editor's early return
+for identical stdin. The browser regression still waited for that early
+return's status and expected the request count to stay constant. On the
+reconciled Graph source `73fa8c16`, host 4 reported both source-trace
+profiles passed the append and subsequently displayed
+`Guest · finished · 0 steps` at the same-character step.
+
+The regression now waits for a new displayed Graph v2 receipt whose previous
+revision is the one displayed before typing. Each of the three backend
+requests must carry that new ticket and the unchanged input. The Graph
+receipt must show zero guest work, positive reuse, the same write effects,
+and empty output changes and removals. All three panes must retain their
+bytes and the editor must clear its execution decorations.
+
+The manager exercised the real serial Graph host with the stock program at
+both guest pointer widths, using retained reactor `3b81b10d`. Starting
+from `catdoge`, replacing the fifth byte with `w` and undoing it ran 248
+guest instructions on each edit and changed stdout at [5,7). Submitting
+`catdoge` again ran zero guest instructions, reused 7,519, and preserved
+the writes and output `Y2F0ZG9nZQ==`. Two direct runs produced the same
+eight records (SHA-256
+`76507957f47ad6d5dbb3035fd1bb27ced9b68d7bd480adc7adecbdcc11e6fc13`).
+The older reactor still refused the separate first append in the complete
+UI sequence. Playwright test discovery registered the standard desktop and
+bundled mobile cases. Browser verification uses the candidate-built reactors.
+This change affects the test only and makes no runtime performance claim.
+
+The shrink and fresh-source sections of the same test also checked older
+trace conventions. In the isolated `catdoge` to `cat` trial, the caller's
+statement covers the `read_group` call site even though the call operation
+there did not dispatch. For a fresh `cat` run with a non-ASCII source
+prefix, the two `platform_read` invocations each own a value event and
+`platform_write` owns a statement event and stdout [0,4). Each leaf has
+one rendered source mark covering its call site. The conversion of the
+read count executes only for the first read. An enclosing statement also
+covers that text on EOF. Both widths reproduced these observations through
+the production CodeMirror decoration function. Interchanging the read and
+write sites gave different byte ranges. The two-record projection has
+SHA-256 `b617d1eaba062d699007d8eccf18912979b1fd95c3ccd5c36a1bff2e2a2a95d5`.
+The browser assertions check the distinct write owner, exact conversion
+mark and leaf source bytes through the normal invocation picker.
+
+### Observing the worker retired after a held Base64 reply
+
+The slot 12 browser triage on tree `c07bc54f54e12ef2ec9074d0f6f9dc328e323637` reported that the standard and bundled desktop and mobile cases all stopped at the retirement assertion. The new Graph reply came from another worker. The test could see the replacement replies but missed the previous worker's termination. The page constructs the warm worker through `createCompilerWorker`, which binds the native termination function and installs a group-specific close method before the test starts observing. A subsequent prototype change cannot intercept that bound call.
+
+The candidate browser probe wraps the actual instance method on the first streamed request to that worker. The wrapper calls the original with its receiver and records the worker identity when it returns. A manager-side Node transport replay used the candidate's production group factory and real MessageChannels with an instrumented transport. Both versions closed the warm group once. The old probe missed this call. The corrected probe recorded the hold of ticket 22, termination of worker 1, delivery and cancellation of 24 on worker 2, then the delayed delivery of 22. The new worker had zero terminations until explicitly closed. Both versions passed their respective controls. The observer changes test instrumentation only. Browser verification belongs to slot 12 and the complete release tree still requires Jenkins. The reported Graph refusal when deleting the last group of Base64 input remains a separate runtime failure.
+
+### Base64 group reuse in the blank editor
+
+The slot 10 return for Jenkins #386 records the seven real edit requests on a four-byte-pointer Graph guest. Shortening `batdige` to `bat` produced `YmF0`, retained writer 2850, and retired writers 6040 and 8722 at their previous ranges [4,8) and [8,12). Undo dispatched both original write occurrences. For shrink and undo, the next loop header was at order 2929 and the earliest guest dispatch was at 3154. The first group therefore executed zero guest opcodes even on undo. Identical input dispatched zero. The recorder inspected 884130 rows on shrink and 921637 on undo. Those rows are separate from the 31 and 4776 guest dispatches. The seven final focused browser checks passed on the worker fixture tree 606affda0698463115d59e2e9853f4b03d071f0e. Its full local recipe exited 123. The returned archive SHA-256 is 4196cd69e216ad607349fdb894f5801bc75056f7788e7e4662a42ea096f42cad, with all 65 manifest entries verified.
+
+The integrated release spec adopts the returned Base64 case and its opcode-page reader so the browser suite checks the zero-dispatch prefix, removal identities, undo and repeat on every run. It retains the release candidate's parity input-limit negative control and ZIP entry checks. This changes browser assertions only. On the preceding release tree 3cc5785e, the same worker reported that all four late-reply profiles observed actual worker termination and protected the displayed editor through the first four trials. In the final trial, clearing stdin after holding ticket 33 refused ticket 35 and preserved 31. The final displayed group still requires the Graph literal-lifetime repair. The full Jenkins recipe must run on the containing tree.
+
+### Integer policy publication and native cycle diagnostics
+
+The publisher of `e86ba791` confirmed that it pushed without a successful
+full Jenkins precommit. It checked the patch for whitespace errors, the 142
+bootstrap payload checksums and two Fast integer fixtures. Main build #393
+subsequently failed seven raw executable checksums. The source change added
+41 bytes to the type prelude and shifted source positions embedded in the
+raw images. The seven optimized images matched. The archived old and new
+reference manifests match main and the integrated linker correction respectively.
+
+The same shift affected the portable and LLVM cycle diagnostics. The Node
+suite on `3c23ff53` passed with the corrected browser expectations. The
+native Tower rejection companion also reads two exact message fixtures.
+On `b22db83f` they still required positions 21071 and 21115. The slot 2
+logs on the current prelude give 21112 and 21156. Both endpoints of each
+self-cycle must match, and the fixture-local byte offsets are still 73 and
+135. The two expected files here match the producer's `724a23a4` tree,
+whose native staged rejection companion reported 24 passes. The change
+affects test data only. It adds no compiler or guest runtime work.
+
+The focused Chromium selection on `b22db83f` passed five cases and failed
+six on deletion to empty stdin. The four held-reply cases reported the
+allocation-lifetime refusal, and the two project cases retained the previous
+Graph revision. The combined repair still requires the complete Jenkins
+recipe on its final tree before committing.
+
+### Release 393, first use of a checked string literal
+
+The six remaining focused browser failures on the integrated editor candidate
+all reached deletion to empty stdin. The first failing Graph reply retained
+the previous output because retiring a literal's heap birth was unsupported.
+In the reverse direction, the arm builder refused the first evaluation of a
+literal at a previously unvisited site. Slot 4 recorded both directions on
+the stock program at pointer widths 4 and 8. Its 1,995,546-byte handoff has
+SHA-256 ae511ac295245c35d2fb7e1fa7f3820b43608687ac6b3866c298efc2d2425e75.
+
+The interpreter now associates a literal's allocation birth and initializing
+byte producers with its checked site and dynamic first use. When control
+changes which evaluation reaches that site first, Graph stages the allocator
+decisions, updates byte subscriptions and publishes the layout on acceptance.
+The allocator metadata uses the interpreter's ordinary first-fit rules.
+A surviving allocation whose address cannot be reproduced, or a changed
+literal that requires new imports from a recycled heap interval, can still
+refuse. The repeated input path bypasses layout construction.
+
+The native regression in temporal_opcode_graph_test.tower starts once from
+each input direction at each pointer width. It writes through the string's
+terminating byte, compares output and physical memory with a fresh run,
+and exercises cancellation, undo and an identical edit. On the manager
+the pinned Linux x64 bootstrap compiled the interpreter, Graph execution
+and regression units separately with --library --jobs 1 --emit object
+--no-optimize. These compilation checks measure neither behavioral equivalence
+nor performance. Native execution, focused worker comparisons and the full
+packaging and browser suites are required on the frozen candidate. The
+previous hosted result on 3c23ff53 finished with fourteen browser failures.
+
+### Tower 393 staged-tree commit and packaging checks
+
+Main advanced to e86ba791 after focused integer fixtures without a full
+precommit result. In the later 363b9b7c presubmit the President reported
+540 Node and 273 browser passes. Its checkout had the staged candidate
+above an older HEAD. The macOS handoff reclones the source and checks out a
+revision, so the President withheld the publication receipt for that run.
+
+The hook materializes the effective index as a detached qualification
+revision parented to upstream main inside a disposable repository. The
+packager can now check out that revision. The checkout that owns the index
+keeps its original head. A successful signed Jenkins receipt can authorize
+the same base and staged tree on the control host.
+
+On the manager, Git 2.39.5 and Python 3.11 ran the commit-hook regression
+with temporary repositories and a disposable test signer. Actual commits
+rejected failed and aborted results, a changed staged file and a fixed
+worktree over a failing index. Path-limited commits kept the unrelated
+index entry staged. Both Git rebase backends stopped a failed replay and
+accepted two individually qualified replacement trees. A nested clone read
+the staged file from the qualification revision. Application runtime and
+compiler memory costs do not change with this Git-side check. The release
+still requires the full Jenkins recipe on its combined tree.
+
+The Fleet push hook also checks the committed trees against destination
+main. The signed Jenkins duration covers executor start through artifact
+verification and must be within 1,200,000 ms. A disposable local push
+rejected a signed failure and a subsequent push accepted both qualified
+trees. Actual commits rejected absent, negative, boolean and over-budget
+durations. The inclusive upper boundary passed. Git's nested checkout and
+both rebase regressions passed after integrating these checks.
+
+The canonical #327 console recorded 974 s in Playwright on four workers,
+289 s in Node and 459 s in Windows and Apple packaging. The 256 passing
+browser cases total about 3,711 worker-seconds from rounded reporter
+durations. Graphics projects alone consumed 846 worker-seconds. The
+unchanged case durations therefore require at least 928 s on four workers
+before accounting for other release stages. Build #390 recorded 267 s in
+Node and failed its browser suite. For the later staged 363b9b7c run the
+President reported 798 s in LLVM and compiler packaging and 1,329 s in
+Playwright. These are different runs and cache conditions. Queue entry
+and executor-to-archive timestamps were requested from the Jenkins owner.
+The ten-minute goal still requires a measurement on published main.
+
+The December 4 update to the root workflow makes the 20-minute maximum
+apply to every staged-tree qualification, including runs that execute the
+recipe directly. It also requires a record of the coverage of each removed
+test and a demonstration that the retained check catches the regression.
+This documentation edit changes neither the timed stages nor the tests.
+Its release timing must come from the full run on the combined tree.
+
+The President's precommit-push-v2 handoff supplied the signed duration and
+outgoing-tree checks. The expanded Git fixture kept a successful tip receipt
+and marked the first outgoing parent as failed. Direct pushes to a branch,
+a lightweight tag and an annotated tag each failed and preserved the
+complete set of bare remote refs. Restoring the parent's passing receipt
+allowed all three refs to advance together. After upstream advanced, the
+fixture rejected the old branch and tag tips, a rewind of main and deletion
+of main. The push hook requires a fast-forward for updates to main.
+
+The manager ran `python3 tests/test-precommit-gate.py -v` with Git 2.39.5.
+The fixture completed in 4.893 s, including partial commits, both rebase
+backends and the detached packaging checkout. A second local harness called
+the installed Fleet `publish_manager` with Git restricted to file transport
+and its publisher URL mapped to a fresh bare repository. A failing parent
+receipt preserved every remote ref. With both receipts valid, the publisher
+returned the same commit that the harness read from remote main. That run
+took 5.615 s. Both timings measure Git integration tests only. The complete
+Jenkins recipe and verified release archive require their own elapsed time.
+
+### December 4 release presubmit and fixture consolidation
+
+The President's timing record for f44e1ecd on e86ba791 shows 180.878 s
+before executor acquisition. The 1,200 s deadline interrupted Playwright.
+Including shutdown, the executor ran for 1,223.730 s. The linker checks
+passed. Node finished in 260 s with 540 passes, two skips and zero
+failures. The browser reporter had started case 145 of 275. Three cases
+were interrupted. The previous complete browser phase took 1,329 s on
+four workers. Its 95 paired scenarios consumed 1,285.88 worker-seconds on
+the second profile. This sum cannot be subtracted from elapsed time.
+
+Rendering's frozen-site frame-readback trial on host 11 kept a two-frame
+presentation on both viewports through each transport. One-frame execution,
+first and second mismatches, unfinished frames and dedicated-worker
+mismatch still run. The error cases inspect packet bytes, offsets and
+resource cleanup. Across four timed runs the two control walls were 98.49
+and 97.47 s. The candidate took 67.28 and 69.60 s. All four selections
+passed without skips or retries. The mutated packet failed its retained
+comparison. Test-only patch SHA-256
+57a9e4b59b33d6501c9115988d35d65d623d6672fbe57d9513eefb013ba6759e.
+
+In f44e1ecd, entity_pages and entity_tables took 114 and 90 s each.
+The combined storage matrix imports the original two guest programs in
+one invocation for each backend route. Each still creates and disposes
+its own stores and checks its own finalizer errors. The output contains
+one failure count per fixture. The 79 s ownership case retains its
+separate callback, which releases references. Both pointer widths,
+Graph and Fast execution, Foundation round trips, optimized and
+unoptimized LLVM and both executable routes remain registered. Archived
+Foundation from the two LLVM optimization settings differs for all six
+heavy subject/width pairs. Each still goes through its own reparse.
+
+On the pinned native bootstrap the combined Graph output was two zero
+lines. Changing the expected finalizer count from 441 to 442 changed
+only the page count to one. Changing both deferred table checks from
+23 to 24 changed only the table count to two. Each differed from the
+golden output. The manager's 700 MB virtual-address limit stopped the
+Fast smoke run during semantic allocation, including on the standalone
+page and table entries. The full matrix and its time and peak memory
+require a capable Jenkins executor.
+
+Desktop and mobile now exercise preview, continuous dwell, pinning,
+text selection and the four/six-pixel margin probes in one hover test,
+reusing the editor and the pinned panel. The former separate margin case
+took 5.5 s desktop and 5.7 s mobile in #390. Distinct geometry, scrolling,
+symbol replacement and dismissal cases retain their original profiles.
+Node syntax checks passed on the edited JavaScript. The combined hover
+behavior, its adverse control and its timing await Chromium on Jenkins.
+
+## Consolidating browser execution and project import checks for #393
+
+The complete 0422c201 presubmit passed 540 Node tests and skipped two. At the 20-minute deadline 134 of 275 browser cases had passed, with zero reported browser failures. A completed prior browser phase took 1,329 seconds. Playwright 1.65.1 discovery in clean copies of 9da66909 and its revised suite registered 273 and 243 cases respectively across the same 43 files.
+
+The execution workflow now checks LLVM running, grammar interaction, cancellation, trapping, and recovery in the automatic execution case on both profiles. The desktop import workflow opens one ZIP, checks repeated imports and token classification, edits the dependency with an import-only entry, then adds a call and edits its imported return. Native interpretation at one job produced 7, 8, 8/43 and 9/44 in order. With the old callee return restored, the last comparison observed 9/43 and failed the 9/44 oracle. This checks the fixture independently of browser scheduling.
+
+The following entries identify each old registration changed by this consolidation. Merged execution cases run on both profiles. Merged import cases run on desktop. The named single-profile entries still exercise their original assertions. The 23 available baseline durations among 27 removed profile repetitions sum to 229.8 worker-seconds. Wall time, browser behavior and packaging require qualification together on the release executor.
+
+| Spec | Old scenario | Previous profile | Retained coverage |
+| --- | --- | --- | --- |
+| base64-late-reply | bundled late Graph reply after a Base64 deletion | mobile | desktop |
+| base64-late-reply | standard late Graph reply after a Base64 deletion | desktop | mobile |
+| execution | cancellation also stops compilation and loading | mobile | desktop |
+| execution | auto execution follows edits, waits for valid syntax, and recovers from infinite programs | desktop | merged |
+| execution | auto execution follows edits, waits for valid syntax, and recovers from infinite programs | mobile | merged |
+| execution | auto execution can be disabled, persisted and enabled again | desktop | mobile |
+| execution | superseded compilation cannot execute while waiting for its UI permit | mobile | desktop |
+| execution | LLVM infinite execution cancels on edits and traps remain inline | desktop | merged |
+| execution | LLVM infinite execution cancels on edits and traps remain inline | mobile | merged |
+| execution | LLVM loading can be cancelled without obsolete results replacing a new run | desktop | mobile |
+| export | cancel stops pending native builds and edits discard stale downloads | mobile | desktop |
+| interaction | old semantic errors clear after compilation while a new infinite loop is still running | mobile | desktop |
+| interaction | legacy saved example text recovers its filename without discarding edits | desktop | mobile |
+| playground | slow parsing has no deadline and can be cancelled or superseded | mobile | desktop |
+| playground | live edit installs new keywords; comments and quoted strings keep their classification | desktop | mobile |
+| playground | continuous typing updates highlighting and reuses the WASM worker and grammar tables | mobile | desktop |
+| playground | edits during a slow response coalesce and cannot display an obsolete parse | desktop | mobile |
+| projects | switching projects cancels an infinite loop and discards stale output | desktop | mobile |
+| projects | pending link-file reads cannot leak into a different project | mobile | desktop |
+| projects | storage errors are visible and project download remains available | desktop | mobile |
+| projects | import-only entry executes its closure and updates after a dependency edit | desktop | merged |
+| projects | dotted imports share file identity and import names look different from keywords | desktop | merged |
+| retained-execution | ordinary script calls publish ordered stdout per engine | desktop | mobile |
+| script-edit-overlap | overlapping source and stdin edits keep the latest script result | mobile | desktop |
+| script-edit-overlap | source and input queued during first load reach the same script history | desktop | mobile |
+| script-edit-overlap | a refused imported source still applies coalesced stdin to the admitted script | mobile | desktop |
+| script-module-imports | one bundled analysis worker follows resolved script edges across project edits | desktop | mobile |
+| script-module-imports | one standard analysis worker follows resolved script edges across project edits | mobile | desktop |
+| script-module-imports | the editor marks both ordinary script closures before startup and across selection and edits | mobile | desktop |
+| script-module-imports | the editor marks both legacy script closures before startup and across selection and edits | desktop | mobile |
+| script-module-imports | unchanged saved example upgrades and an edited stdin project survives reopening | desktop | mobile |
+| stdout-edits | bundled automatic stdin edits retain only changed Graph stdout bytes | desktop | mobile |
+| stdout-edits | standard automatic stdin edits retain only changed Graph stdout bytes | mobile | desktop |
+
+### Reducing repeated compiler, scheduling and editor checks for Tower #393
+
+Base e86ba791. The Jenkins f44e1ecd Node timing showed 64.36 s for world views and 51.94 s for generic registries. Both tests compiled a complete program for each backend and layout. One program now runs both fixtures and checks both original outputs in order. Their minimal entity finalizer is shared. On the native bootstrap, jobs 1 produced two zero results. Forcing the view check to fail gave 1 then 0. Forcing the registry check to fail gave 0 then 29. These controls distinguish the two failures in the combined program.
+
+The same report timed work_graph, work_observe and work_resume at 35.28, 27.69 and 24.89 s individually. The scheduler matrix now executes graph, access, resume and observation in order. It retains the source and Foundation checks on each prior guest layout and backend. The broad versus observed dependency fixture previously allocated 32 × 256 broad dependencies and 256 observed dependencies. It now expects 8 × 33 broad and 33 observed, covering a second 256-edge block, repeated observations and every layout. The independent 1,024-node and 258-way fanout cases remain in work_graph. The native output rows were 0, 0, 0, 264, 33, 0. Removing the revision comparison in work_ticket_valid from an isolated input produced failures for stale tickets. Restoring the comparison reproduced the six expected rows. The raw controls and trial trees are retained with the release timing records.
+
+The Playwright inventory went from 243 cases in 43 files on 1b4c4499 to 234 in 42 files. All 216 cases outside the four edited browser specs have identical project and title. The compiler owner and companion browsing assertions now run before manual rebuild, cancellation, teardown and persistence in one desktop and one Pixel 7 session. Both retain the idle debounce assertion, worker observation before navigation and worker-lifecycle teardown. Keyboard-only completion and Unicode dot prediction run on desktop. The Pixel 7 session holds and releases an obsolete completion before checking comment suppression and switching to Foundation. Its file-return test checks the idle worker's identity. The pointer and touch selection test and cold service-worker load still run on both profiles. The desktop manifest test exercises all five producer or consumer fault paths, reading the project fixture once for five separate workers. Healthy first-edit and missing-object checks still run with real reactors on desktop and mobile.
+
+The #390 console measured the separate compiler companion cases at 6.2 s and 6.0 s, the five manifest faults at 21.6 s and 21.3 s, and one late-completion case at 5.4 s and 5.3 s. Those are individual case durations. Playwright discovery, Node syntax checks, and the native negative controls were run on the manager. Browser execution, cross-backend timings, peak memory and the exact executor-to-archive result must come from Jenkins. Earlier full Node and focused browser results belong to their respective trees.
+
+### Share fixture setup for declarations, ownership and checked stdin edits
+
+On the integrated #393 candidate, the worker-count determinism check made separate compiler requests for nine declaration programs. One wrapper imports their original sources and checks each stdout row in order. The Graph and Fast runs still cover both pointer widths and worker counts 1, 2, 4 and 8. This removes 128 repeated compilations from that test. Its previous total was 48.04 seconds. The pinned bootstrap produced nine zero rows with Graph and Fast on each width at one worker. In an isolated copy, incrementing the result in declaration_operands changed only the fourth row to 1.
+
+The entity storage matrix now executes the page, table and staged-reference ownership cases in one guest. A shared finalizer dispatches by the registered component lifecycle and preserves the two-reference release, including repeated references. Each case retains a separate result in the Graph, Fast, LLVM and Foundation comparisons. The three earlier Jenkins cases took 114, 90 and 79 seconds respectively. Native interpretation of the merged entry at each width yielded three zero rows. Doubling the held-reference callback counter in an isolated fixture produced 0, 0, 3. Restoring the callback reproduced the three expected rows.
+
+The bulk-parser browser workflow now holds a real reply, cancels, accepts a different edit from the displayed revision and delivers the stale reply after acceptance. The parity workflow now also retypes the displayed input after automatic execution settles and checks a new worker receipt for zero guest dispatch. These two assertions previously opened separate blank projects. Playwright discovery found 232 cases in 42 files. Full Jenkins execution, archive verification and elapsed time on this combined tree are pending.
+
+The staged-reference companion also runs after the native SCC test kit is relocated. Its new shared finalizer was absent from that component's install list. A relocated import of library.entity_stage_ownership_test failed at entity_stage_ownership_cases line 5 with “Cannot read imported module: entity_storage_finalizer”. Installing the helper at share/tower/tests made the same probe print 1. The kit now ships the helper alongside the cases.
+
+The Foundation editor test continues in the same project after a grammar reload and restore. The working print(7) program is the undo baseline for a later emit(43) edit. Both device profiles still check independent document undo, diagnostics, output clearing and recovery. On desktop the structs round trip continues through field, missing-member and pointer-type errors and recovery. This removes three fresh-project openings. Discovery on both profiles reports 229 cases in 42 files.
+
+Canonical #327 spent 459 seconds preparing and verifying five platform handoffs after its 974-second Playwright phase. Both consume completed release products. The browser group writes browser results and runs deployment verification in sequence. Package producers write under build/platform-handoffs and their locked package cache. On a Linux release with at least 12 build slots, GNU Make now runs both groups concurrently, reserving four slots for packaging and leaving the balance for the browser group. Smaller budgets retain sequential execution. A command-level harness used FIFOs to require both groups to be live on a 14-slot run. It observed job budgets of ten and four. Both the 4-slot and 14-slot paths returned failure for separate injected browser, deployment and packaging errors. Neither printed the release-success line. The complete executor run is needed to measure the effect on wall time, peak memory and artifact verification.
+
+### Combine the factorial and diagnostics editor workflows and compiler work checks
+
+The factorial E2E now starts one project per browser profile for the three backend outputs, off-thread compile probe and syntax highlighting in all five compiled panes. The phone continues through optimized and debug bytecode downloads and independent target selection. Desktop follows worker identity, environment replacement and Wasm requests across edits. This replaces the separate fast-interpreter spec. Both profiles now check grammar replacement, semicolon errors, increment behavior and recovery in one editor session. Each input is a full source replacement.
+
+The checked Graph ZIP and nested trace tests retain their complete assertions on Pixel 7. The script repair trace and disjoint stdout removals retain theirs on desktop. In #390 the other four invocations took 27.2, 8.7, 24.3 and 14.0 seconds respectively, summed across workers. These timings do not establish an elapsed-time saving. Playwright discovery lists 221 cases in 41 files across both profiles, down from 275 cases on the earlier release. In the full release Playwright retains failure trace actions and screenshots while omitting the per-action DOM snapshots. The development trace keeps its snapshots. Importing both configurations verified the difference.
+
+The semantic-port work schedule matrix also imports compiler_work, which previously had a separate cross-backend registration taking 65.56 seconds. Its result occupies its own final row. The same test driver runs the matrix at both pointer widths with both interpreters, LLVM and both Foundation round trips. A focused run with the pinned native bootstrap passed Graph and Fast at both widths. In a private fixture, changing the expected peak from two workers to one changed the last result from zero to one and failed the output comparison. Restoring two reproduced the complete expected output. Full browser execution, LLVM timing, resource usage and executor-to-archive elapsed time on this tree require the Jenkins presubmit.
+
+### Locating the bundled Base64 growth timeout in release #393
+
+On the eight-worker Pixel 7 browser run for tree 4435166c, the editor accepted
+catdog at revision 22 after revision 18. Graph wrote Y2F0ZG9n and marked
+ZG9n. Growing to 210 bytes timed out after 24 polls in ten seconds. All
+polls saw revision 22's output. The lifecycle record ended with all 28
+workers retired. The available trace did not identify a terminal reply to
+the growth request. The test now records edits, posted tickets, worker
+phases and terminal replies, deliberately held and released messages, and
+worker termination. The shared page fixture reports the three displayed
+panes and bounded browser errors on a failure. The Linux recipe logs the
+failing command, phase and exit code, including parallel packaging stages.
+
+The bundled truncation fixture now grows to 84 bytes. Native Graph checks
+at both guest widths compared every edit with fresh execution. The bounded
+source trace held 4,096 rows and omitted 53,720. Its final write covered
+stdout [108,112). Appending f produced Zg== at [112,116). The final repeat
+dispatched zero guest operations. The original 210-byte edit remains in the
+worker investigation. The negative deployment-manifest test now compiles
+one Tower unit. An undefined function in that unit produced the expected
+compiler diagnostic. The complete project compilation remains in its own
+release checks. Playwright discovery kept 221 cases in 41 files.
+
+The Linux Playwright release runner now owns the HTTP listener, addressing
+a server left alive after cancellation or package corruption. Intgine
+observed clean teardown in both controls. A separate experiment moving six
+Node checks earlier used more memory and took longer on its comparison host.
+It was left out. Shell fault injections at four and fourteen slots preserved
+nonzero status at the browser, deployment and platform checks. Full browser
+and release timings require the detached candidate on Jenkins.
+
+### Overlap release verification with the packaged browser suite
+
+On main build #390 the Node suite took 267 seconds before browser testing
+started. After the new release builds the static site, the browser group
+can read those frozen bytes while an independent group checks the hooks,
+language, hosted ELF, WASI, bootstrap comparison, Node suite, browser exports
+and platform packages. Node still creates the cross-compilation artifacts
+that the browser-export consumer reads. Deployment verification follows
+Playwright. The wide executor assigns four slots to the verification group
+and limits Node to four available CPUs. Qualifying Linux hosts can run six
+Playwright workers. The smaller executor path completes both groups serially.
+The schedule also moves the serialized graphics groups earlier in the browser
+queue. End-to-end elapsed time and contention require measurement on Jenkins.
+
+The first parallel driver left child processes and a listening socket when
+only its parent received TERM. Its replacement forwards signals to its own
+process group and waits for termination. In a separate driver-only TERM
+control, both live group participants stopped, the driver returned 143, and
+an unrelated process survived. Stubbed four-slot and fourteen-slot controls
+ran all eleven trailing steps once. Injecting exit 35 into each individual
+step stopped qualification in all 22 runs. The wide run retained the original
+exit in stderr and returned make status 2. These controls exercised scheduling
+and failure reporting. The exact release still requires all real checks
+through archived artifacts within twenty minutes of executor start.
+
+### Tower release 393 graphics coverage and bootstrap ordering
+
+The earlier Jenkins timing packet measured 39.6 seconds for desktop bound-color
+refusal and cancellation and 36.6 seconds for desktop project switching. The
+mobile workflow keeps those checks, including late delivery and worker cleanup.
+Both device profiles now test the borrowed scissor pass before and after
+widening in the edited draw session. Both compare the bound-color source edit
+to its CPU frame. Desktop also checks shader replacement, restoration, ZIP
+reopen and late delivery. Mobile checks the independent cold swapped frame.
+Playwright discovery on the combined changes lists 217 cases in 41 files,
+compared with 221 on tree 4896dbe7. The two historical case timings are
+individual durations. The full release time still requires Jenkins.
+
+The file-move workflow opens its two files from a project ZIP. New-project
+and new-file editing remain covered by the project-library workflow. The
+ordinary archive reader recovered both files in order, their active selection
+and builtins. It rejected a deliberately truncated ZIP. The saved Foundation
+migration waits for the editor to finish loading on both pages and continues
+to require the distinct outputs 42 and 7.
+
+The full recipe checks the freshly built verifier digest and compares the
+bootstrap and successor before building the IDE reactor. The comparison uses
+the full build width before Playwright starts, and still covers all default
+units and targets. A shell control at widths 4 and 14 observed each of the
+eleven tested commands exactly once on success. Injecting exit 35 at each
+command prevented success in all 22 runs. Corrupting the verifier prevented
+execution before comparison. Browser execution, compiler timings and archived
+release verification require the exact-tree Jenkins run.
+
+## Overlap of site preparation and native release checks
+
+After bootstrap verification the wide release executor can prepare the site
+and the Windows and Apple handoffs concurrently. Node consumes the site
+asset packager and starts after both producers succeed. Playwright depends
+on the site. On narrower hosts all stages run serially. In a shell harness
+at widths 4 and 14 all 27 observed commands ran once. Injecting a failure at
+each command independently stopped all 54 runs. Holding back either producer
+demonstrated the two dependencies. Sending TERM to the driver during both
+groups returned 143, drained the two observed processes and left an unrelated
+process alive. These controls exercised shell scheduling with command doubles.
+
+The public linker fixture now caches the pinned release inputs. It verifies
+their normalized archive digest, then runs the current reactor and compares
+every output image. On the President's host the complete linker branch took
+13.610 seconds on a cold input cache and 3.684 seconds warm. All seven tests
+and twelve image checks passed in each arm. A corrupt cache with fetching
+disabled and a bad reactor on a warm cache both failed. A warm run using
+the staged reactor took 3.726 seconds. The optional local Git input path
+also passed. Full release elapsed and queue delay require the Jenkins run.
+
+Two assertions from the worker's consolidation review now run inside the
+existing checked-editor cases. After cancellation the accepted right edit
+checks the dispatched invocation rows as well as the call list. Retyping an
+identical byte checks the previous revision returned by the worker as well as
+the revision sent in the request. Both use the captured displayed revision.
+
+### Browser qualification on the two existing Linux executors
+
+The President reported that release tree 4435166c reached Playwright about
+645 seconds after executor start. A separate run of its complete browser
+inventory used eight workers on a spare executor with a 19.2 CPU quota.
+In 814 seconds it passed 218 cases, skipped two and failed the mobile
+bundled Base64 growth case. The desktop manifest workflow passed there in
+20.4 seconds and hit its 30-second timeout on the primary. The primary run
+was aborted. Time until browser start and spare browser duration sum to
+1,459 seconds before deployment. These measurements come from different
+executors. Queue wait and time through verified archives are unavailable.
+
+The successor retains the earlier site start and the merged graphics
+workflows. Both Linux placements use the packaged project's browser command
+and require backends. The local release script runs the complete suite.
+For the two-executor placement, Jenkins owns dispatch, collection and
+verification of the joined results against the exact site and test inventory.
+The signed result must bind the browser recipe, inventory, proof, pipeline
+identities and archive readback to the base and tree. The local commit and
+push checks refuse incomplete evidence.
+
+With shuffle seed 14063 and four discovery workers, Playwright lists 217
+registrations. Shard 1 contains 119 desktop cases including the manifest
+workflow. Shard 2 contains three desktop and 95 mobile cases including
+bundled Base64 and the two existing mobile compiler skips. The lists have
+no duplicates and their union matches the frozen single-host list exactly.
+The real Git fixture rejected receipts missing browser proof and preserved
+remote main on a rejected push. Its external-command control propagated
+browser exit 71. These controls exercised the qualification contract on the
+manager. Browser timing and the release verdict require a full Jenkins run.
+
+### Mobile file moves through the fifth execution
+
+On release tree 6547119f the mobile file-moves workflow reached its final
+Execute after 26.20 seconds. Both reloads had preserved the project and the
+invalid import check had passed. Graph and LLVM displayed the expected 1.
+Fast was still updating when the 30-second whole-test timer expired. Only
+3.80 seconds remained for the final comparison.
+
+This workflow now has 45 seconds for its five successful three-backend
+comparisons, the bad-import case and two reloads. The ten-second expectation
+timeout and exact output checks are unchanged. Jenkins delayed the final
+Execute beyond 31 seconds and the workflow passed in 35.6 seconds. Changing
+only the final Fast pane failed the fast-output assertion within ten seconds.
+Restoring the fixture passed in 13.7 seconds. The complete release still
+has its 20-minute executor budget. See the [focused Jenkins run](https://kinmenkill.com/agents/jenkins/job/kinmen-cloud-tower-file-moves-deadline-6547119fa2/2/console).

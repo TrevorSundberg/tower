@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Qualify the actual Tower commit index in a clean copy with the Linux Jenkins recipe."""
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import subprocess
+import tempfile
+import time
+import sys
+
+
+def git(*args, cwd=None, env=None):
+    return subprocess.check_output(["git", *args], text=True, cwd=cwd, env=env).strip()
+
+
+# This verification-only key signs successful full Tower Jenkins presubmits.
+SIGNER = "jenkins-tower ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJaaK+1aeR+CJZh3ej79aDnIJHPXqef4ZkQ3za3W6kPF"
+
+
+def check_jenkins_receipt(path, base, tree):
+    message = path.read_bytes()
+    with tempfile.TemporaryDirectory(prefix="tower-verifier-") as tmp:
+        signers = Path(tmp) / "allowed_signers"
+        signers.write_text(SIGNER + "\n")
+        subprocess.run(["ssh-keygen", "-Y", "verify", "-f", signers, "-I", "jenkins-tower",
+                        "-n", "kinmen-tower-jenkins", "-s", str(path) + ".sig"], input=message, check=True)
+    result = json.loads(message)
+    if type(result.get("runtimeMs")) is not int or not 0 < result["runtimeMs"] <= 1_200_000:
+        raise SystemExit("Tower Jenkins did not certify a complete build within 20 minutes.")
+    expected = {"repository": "TrevorSundberg/tower", "base": base, "tree": tree, "result": "SUCCESS",
+                "job": "tower-release-check-" + tree[:10]}
+    if any(result.get(key) != value for key, value in expected.items()) or not isinstance(result.get("build"), int) or result["build"] < 1 or not re.fullmatch("[0-9a-f]{64}", result.get("archiveSha256", "")):
+        raise SystemExit("Jenkins receipt does not cover this exact Tower tree and base.")
+
+    # A tree that supports distributed execution requires the trusted signer's joined evidence.
+    if git("ls-tree", tree, "--", "playground/scripts/check-release-browser.sh"):
+        recipe = git("show", tree + ":playground/scripts/release-browser-spec.sha256")
+        hashes = ("canonicalPipelineSha256", "candidatePipelineSha256", "browserInventorySha256", "browserProofSha256")
+        if (not re.fullmatch("[0-9a-f]{64}", recipe) or result.get("recipeSha256") != recipe or
+                result.get("archiveReadbackSha256") != result["archiveSha256"] or
+                result.get("browserMode") not in ("local", "peer") or
+                type(result.get("browserCases")) is not int or result["browserCases"] < 2 or
+                any(not re.fullmatch("[0-9a-f]{64}", str(result.get(field, ""))) for field in hashes)):
+            raise SystemExit("Jenkins did not certify the approved browser recipe, complete inventory and archived bytes.")
+
+
+def checkout_candidate(root, source, remote_url, base, tree, env):
+    # Some packaging stages check out HEAD again in a child clone. Give
+    # them a revision for the candidate in this disposable repository only.
+    git("clone", "-q", "--shared", "--no-checkout", str(root), str(source), env=env)
+    git("remote", "set-url", "origin", remote_url, cwd=source, env=env)
+    if git("rev-parse", "--is-shallow-repository", cwd=source, env=env) == "true":
+        git("fetch", "--unshallow", "--no-tags", "origin", cwd=source, env=env)
+    revision = git("-c", "user.name=Tower presubmit", "-c", "user.email=presubmit@localhost",
+                   "commit-tree", tree, "-p", base, "-m", "Tower staged-tree qualification",
+                   cwd=source, env=env)
+    git("checkout", "-q", "--detach", revision, cwd=source, env=env)
+    if git("rev-parse", "HEAD^{tree}", cwd=source, env=env) != tree or git("write-tree", cwd=source, env=env) != tree:
+        raise SystemExit("Failed to materialize the intended Tower tree at HEAD and in the index.")
+    return revision
+
+
+def main():
+    root = Path(git("rev-parse", "--show-toplevel"))
+    remote = "kinmen" if "kinmen" in git("remote").splitlines() else "origin"
+
+    def upstream():
+        return git("ls-remote", "--exit-code", remote, "refs/heads/main").split()[0]
+
+    base = upstream()
+    common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir"))
+    if sys.argv[1:] and sys.argv[1] == "--push":
+        destination = sys.argv[3]
+        actual = git("ls-remote", "--exit-code", destination, "refs/heads/main").split()[0]
+        if actual != base:
+            raise SystemExit("The push destination has a different main. Fetch and reconcile.")
+        revisions = set()
+        for update in sys.stdin:
+            local_ref, tip, remote_ref, previous = update.split()
+            if not tip.strip("0"):
+                if remote_ref == "refs/heads/main":
+                    raise SystemExit("Tower main must advance by fast-forward.")
+                continue
+            head = git("rev-parse", "--verify", tip + "^{commit}")
+            if remote_ref == "refs/heads/main":
+                if previous != base:
+                    raise SystemExit("Remote main changed before the push.")
+                subprocess.run(["git", "merge-base", "--is-ancestor", base, head], check=True)
+            if subprocess.run(["git", "merge-base", "--is-ancestor", head, base]).returncode == 0:
+                continue
+            subprocess.run(["git", "merge-base", "--is-ancestor", base, head], check=True)
+            revisions.update(git("rev-list", head, "^" + base).splitlines())
+        for tree in sorted({git("rev-parse", oid + "^{tree}") for oid in revisions}):
+            qualify(root, remote, common, base, tree)
+        if upstream() != base or git("ls-remote", "--exit-code", destination, "refs/heads/main").split()[0] != base:
+            raise SystemExit("Tower main changed during the push check.")
+        return
+    tree = git("write-tree")
+    parents = [git("rev-parse", "HEAD")]
+    merge = Path(git("rev-parse", "--git-path", "MERGE_HEAD"))
+    if merge.is_file():
+        parents.extend(merge.read_text().splitlines())
+    if not any(subprocess.run(["git", "merge-base", "--is-ancestor", base, parent]).returncode == 0 for parent in parents):
+        raise SystemExit("Fetch and reconcile Tower main before committing.")
+    qualify(root, remote, common, base, tree)
+    if tree != git("write-tree") or base != upstream():
+        raise SystemExit("The index or remote main changed. Reconcile and rerun.")
+
+
+def qualify(root, remote, common, base, tree):
+    receipts = common / "tower-presubmit"
+    receipt = receipts / base / (tree + ".json")
+    if receipt.is_file():
+        check_jenkins_receipt(receipt, base, tree)
+        print(f"Verified Jenkins presubmit for {tree} against {base}", flush=True)
+        return
+    started = time.monotonic()
+    node = Path("/opt/node-v22.23.5-linux-x64/bin")
+    llvm = Path("/usr/lib/llvm-19/bin")
+    if platform.system() != "Linux" or platform.machine() != "x86_64" or not (node / "node").is_file() or not (llvm / "llvm-nm").is_file():
+        raise SystemExit("Tower commit blocked. Run this staged tree on a Linux x86-64 executor with Jenkins' LLVM 19 and Node 22.23.5 toolchain.")
+    if subprocess.check_output([node / "node", "--version"], text=True).strip() != "v22.23.5":
+        raise SystemExit("Tower commit blocked. The installed Node does not match Jenkins.")
+
+    env = os.environ.copy()
+    for key in git("rev-parse", "--local-env-vars").splitlines():
+        env.pop(key, None)
+    # Keep build/test switches and cached binaries from the caller out of the qualification run.
+    for key in list(env):
+        if key.startswith(("TOWER_", "CTEST_", "PLAYWRIGHT_")) or key in ("NODE_OPTIONS","GIT_PREFIX"):
+            env.pop(key)
+    env.update(TOWER_BUILD_JOBS="14", TOWER_EDITOR_NODE_BIN=str(node),
+               PATH=f"{llvm}:/usr/local/bin:" + env["PATH"])
+    with tempfile.TemporaryDirectory(prefix="tower-precommit-") as tmp:
+        scratch = Path(tmp)
+        source = scratch / "source"
+        candidate = checkout_candidate(root, source, git("remote", "get-url", remote), base, tree, env)
+        env.update(WORKSPACE=str(scratch), REVISION=candidate, ARTIFACT=str(scratch / "site.tar.gz"))
+        for key, directory in (("NATIVE_BUILD","native"), ("TOOLS_BUILD","tools"), ("CORE_TEST_BUILD","core"),
+                               ("HOST_WASI_TEST_BUILD","host-wasi"), ("LLVM_HOST_BUILD","llvm-host"),
+                               ("LLVM_WASM_BUILD","llvm-wasi")):
+            env["TOWER_" + key] = str(scratch / "builds" / directory)
+        print(f"Running full Tower Jenkins recipe on tree {tree}, main {base}", flush=True)
+        git("submodule", "update", "--init", "--recursive", "--depth", "1", cwd=source, env=env)
+        # GNU timeout terminates the process group, including descendant build tools.
+        remaining = 1200 - (time.monotonic() - started)
+        if remaining <= 0:
+            raise SystemExit("Tower checkout exhausted the 20-minute budget.")
+        subprocess.run(["timeout", "--kill-after=5s", f"{remaining:.3f}s", "bash", "internal.sh"],
+                       cwd=source, env=env, check=True)
+        dist = source / "playground/dist"
+        if not (dist / ".nojekyll").is_file() or (dist / "CNAME").stat().st_size == 0:
+            raise SystemExit("Incomplete site output.")
+        subprocess.run(["tar", "-czf", env["ARTIFACT"], "-C", dist, "."], check=True)
+        if Path(env["ARTIFACT"]).stat().st_size == 0:
+            raise SystemExit("Empty site archive.")
+        print(subprocess.check_output(["sha256sum","site.tar.gz"], cwd=scratch, text=True).strip())
+    if time.monotonic() - started > 1200:
+        raise SystemExit("The full Tower recipe exceeded 20 minutes.")
+    print(f"Tower Jenkins recipe passed on tree {tree}, main {base}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

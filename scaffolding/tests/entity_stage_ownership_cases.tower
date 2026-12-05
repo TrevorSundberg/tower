@@ -2,19 +2,7 @@ import library.testing;
 import .library.entities;
 import .library.entity_types;
 import .library.entity_stage;
-
-struct HeldReferences { first: Entity*; second: Entity*; }
-var HeldLifecycle: usize = 1;
-var finalized: usize = 0;
-
-export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {
-    assert(lifecycle == HeldLifecycle, "Unexpected component lifecycle");
-    assert(entity_component_data(component) == data, "Finalize the component's own payload");
-    var held = bits(HeldReferences*, data);
-    if held.first != null { entity_release(held.first); }
-    if held.second != null { entity_release(held.second); }
-    finalized++;
-}
+import entity_storage_finalizer as lifecycle;
 
 struct OwnershipCase { store: EntityStore*; root: Entity*; kind: Entity*; target: Entity*; }
 
@@ -22,13 +10,13 @@ fn ownership_case(): OwnershipCase {
     var store = entity_store_create();
     var root = entity_create(store);
     var kind = entity_create(store);
-    assert(entity_register(kind, sizeof(HeldReferences), alignof(HeldReferences), HeldLifecycle),
+    assert(entity_register(kind, sizeof(lifecycle.HeldReferences), alignof(lifecycle.HeldReferences), lifecycle.HeldLifecycle),
         "Register the reference-owning component");
     return {store: store, root: root, kind: kind, target: entity_create(store)};
 }
 
 fn queue_references(stage: EntityStage*, owner: Entity*, kind: Entity*, first: Entity*, second: Entity*): void {
-    var held = bits(HeldReferences*, entity_component_data(entity_component_add(owner, kind)));
+    var held = bits(lifecycle.HeldReferences*, entity_component_data(entity_component_add(owner, kind)));
     *held = default;
     var refs: Entity*[2];
     refs[0] = first;

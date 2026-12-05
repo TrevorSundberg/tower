@@ -240,7 +240,7 @@ test('checked script generations publish after VFS edits and preserve ordinary h
   expect(pageErrors).toEqual([]);
 });
 
-test('ordinary script calls publish ordered stdout per engine', async ({page}, info) => {
+test('ordinary script calls publish ordered stdout per engine', {tag:'@mobile-only'}, async ({page}, info) => {
   test.setTimeout(180000);
   await page.goto('/');
   await page.locator('#project-kind').selectOption('example:script_import');

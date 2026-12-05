@@ -3,18 +3,10 @@ import .host.memory;
 import .library.entities;
 import .library.entity_types;
 import .library.entity_stage;
+import entity_storage_finalizer as lifecycle;
 
 var failures:i32=0;
-var finalized:usize=0;
 fn check(ok:bool):void { if !ok { failures++; } }
-
-// Standalone Tower clients supply their own lifecycle dispatch. Keep LLVM/Wasm
-// self-contained and verify lifetime identity on removal, publication and discard.
-export fn tower_entity_finalize(lifecycle:usize,component:EntityComponent*,data:u8*):void {
-    check(lifecycle==1 && entity_component_data(component)==data);
-    check(entity_component_from_data(data)==component);
-    finalized++;
-}
 
 fn pages():void {
     var store=entity_store_create();
@@ -157,9 +149,11 @@ fn owned_layout():void {
     }
 }
 
+var initial_lifecycle_failures = lifecycle.failures;
+var initial_finalized = lifecycle.finalized;
 owned_layout();
 pages();
-check(finalized==200);
+check(lifecycle.finalized-initial_finalized==200);
 stages();
-check(finalized==441);
-print(failures);
+check(lifecycle.finalized-initial_finalized==441);
+print(failures + (lifecycle.failures - initial_lifecycle_failures));

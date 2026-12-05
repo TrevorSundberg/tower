@@ -79,14 +79,16 @@ function interpret(source, pointerBytes, outputs, {fast = false, execute = true,
  } finally { tower.destroyExecution(handle); }
 }
 
-for (const [title, fixture] of [
- ['the shared entity library runs under both interpreter layouts and LLVM', 'entities'],
- ['Tower world views pin query ranges and defer ownership reclamation', 'entity_views'],
- ['Tower generic registries belong to their programs and reclaim their types', 'generic_registry'],
+for (const [title, fixtures] of [
+ ['the shared entity library runs under both interpreter layouts and LLVM', ['entities']],
+ ['world views defer reclamation and registries reclaim program-owned types', ['entity_views', 'generic_registry']],
 ]) test(title, async () => {
- const rebuild = fixture !== 'entities';
- const source = `import ${rebuild ? 'host.memory' : 'library.entities'}; import tests.${fixture};`;
- const outputs = [await readFile(new URL(`../../scaffolding/tests/${fixture}.expected`, import.meta.url))];
+ const rebuild = fixtures[0] !== 'entities';
+ const source = [rebuild ? 'host.memory' : 'library.entities', ...fixtures.map(name => 'tests.' + name)]
+  .map(module => 'import ' + module + ';').join(' ');
+ const expected = await Promise.all(fixtures.map(name =>
+  readFile(new URL(`../../scaffolding/tests/${name}.expected`, import.meta.url))));
+ const outputs = [Buffer.concat(expected)];
  let wasm32;
  for (const pointerBytes of [4, 8]) {
   const canonical = interpret(source, pointerBytes, outputs);

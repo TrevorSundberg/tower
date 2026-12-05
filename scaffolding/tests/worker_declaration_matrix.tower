@@ -1,0 +1,10 @@
+import tower;
+import tests.decltype_expressions as expressions;
+import tests.declaration_continuations as continuations;
+import tests.declaration_inference as inference;
+import tests.declaration_operands as operands;
+import tests.enum_expressions as enums;
+import tests.default_initialization as defaults;
+import tests.named_initialization as named;
+import tests.struct_values as structs;
+import tests.known_bindings as bindings;

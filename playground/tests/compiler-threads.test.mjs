@@ -119,6 +119,9 @@ test('declaration, body checking, lowering and staging are deterministic at 1/2/
   const grammar = await readModules(['bedrock','foundation_syntax','types','foundation','tower']);
   // Inputs imported by the fixture programs and their four Tower source producers.
   const libraries = await readModules(['library/vector','tests/generic_body_cases','tests/stress_sources',
+    'tests/decltype_expressions','tests/declaration_continuations','tests/declaration_inference',
+    'tests/declaration_operands','tests/enum_expressions','tests/default_initialization',
+    'tests/named_initialization','tests/struct_values','tests/known_bindings',
     'tests/utility_checks','library/bytes','library/bytes_interface','library/bytes_types','library/platform','compiler/host_text']);
   const files = Object.entries(libraries).map(([name, text]) => ({path:'.tower/' + name + '.tower', text}));
   const sources = new Map();

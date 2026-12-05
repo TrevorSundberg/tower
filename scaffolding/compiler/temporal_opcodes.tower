@@ -19,16 +19,51 @@ fn temporal_opcode_request(program: SemanticProgram*, entry: void*, revision: u3
     return true;
 }
 
-fn opcode_break_block(node: void*): bool {
-    if node == null { return false; }
+fn opcode_block_exit(node: void*): u32 {
+    if node == null { return KBlock; }
     var block = sem_get(node);
-    return block.kind == KBlock && block.items.length == 1 && sem_get(block.items.data[0]).kind == KBreak;
+    if block.kind != KBlock || block.items.length == 0 { return KBlock; }
+    var last = sem_get(block.items.data[block.items.length-1]).kind;
+    if block.items.length == 1 { return last; }
+    if last != KReturn { return KBlock; }
+    // Foundation can bind a return expression with several straight-line
+    // statements before the return. Each is part of the selected arm.
+    for (var i: usize = 0; i+1 < block.items.length; i++) {
+        var kind = sem_get(block.items.data[i]).kind;
+        if kind != KDeclare && kind != KAssign && kind != KCall && kind != KPrint { return KBlock; }
+    }
+    return last;
 }
 
-fn opcode_exit_arm(branch: FoundationNode*): u8 {
+// A return from the final loop can change which iteration supplies the
+// caller's result without skipping any statements after the loop.
+fn opcode_return_loop(function: FoundationNode*): void* {
+    if function.body == null { return null; }
+    var items = &sem_get(function.body).items;
+    if items.length == 0 { return null; }
+    var last = items.data[items.length-1];
+    var loop_node = sem_get(last);
+    if loop_node.kind == KLoop {
+        foreach (var child in &sem_get(loop_node.body).items) {
+            var branch = sem_get(child);
+            if branch.kind == KIf && (opcode_block_exit(branch.body) == KReturn
+                || opcode_block_exit(branch.otherwise) == KReturn) { return last; }
+        }
+    }
+    return null;
+}
+
+fn opcode_exit_arm(h: TemporalOpcodeHistory*, header: usize, branch: FoundationNode*): u8 {
     if branch.kind != KIf { return 0; }
-    if opcode_break_block(branch.body) { return opcode_break_block(branch.otherwise) ? 0 : 2; }
-    return opcode_break_block(branch.otherwise) ? 1 : 0;
+    var entry = &h.rows.data[header-1];
+    var yes = opcode_block_exit(branch.body);
+    var no = opcode_block_exit(branch.otherwise);
+    var returns = (yes == KReturn || no == KReturn) && entry.invocation != 0
+        && entry.node == opcode_return_loop(sem_get(h.rows.data[entry.invocation-1].called));
+    var then_exits = yes == KBreak || (returns && yes == KReturn);
+    var else_exits = no == KBreak || (returns && no == KReturn);
+    if then_exits == else_exits { return 0; }
+    return then_exits ? 2 : 1;
 }
 
 fn opcode_block_index(block: void*, node: void*): usize {
@@ -243,7 +278,7 @@ fn opcode_move(h: TemporalOpcodeHistory*, node: void*, to: usize, from: usize, s
 }
 
 fn opcode_is_recorder(row: TemporalOccurrence*): bool {
-    return row.kind == TemporalOpcode.ArgumentStore || row.kind == TemporalOpcode.StdinObservation || row.kind == TemporalOpcode.RetainedByte || row.kind == TemporalOpcode.LiteralByte || row.kind == TemporalOpcode.AccessShape || row.kind == TemporalOpcode.InputByte || row.kind == TemporalOpcode.TransferByte
+    return row.kind == TemporalOpcode.ReturnJoin || row.kind == TemporalOpcode.ArgumentStore || row.kind == TemporalOpcode.StdinObservation || row.kind == TemporalOpcode.RetainedByte || row.kind == TemporalOpcode.LiteralByte || row.kind == TemporalOpcode.AccessShape || row.kind == TemporalOpcode.InputByte || row.kind == TemporalOpcode.TransferByte
         || row.kind == TemporalOpcode.Lifetime || row.kind == TemporalOpcode.LifetimeByte
         || (row.kind == TemporalOpcode.Constant && row.node == null);
 }

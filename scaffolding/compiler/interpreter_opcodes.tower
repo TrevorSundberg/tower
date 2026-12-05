@@ -58,6 +58,14 @@ fn im_record_value(m: IMState*, node: void*, n: FoundationNode*, value: u64): vo
     if h.failed { return; }
     var address = a == 0 ? 0 : convert(usize, h.rows.data[a-1].value);
     var id = opcode_row(h, kind, node, value, kind == TemporalOpcode.Load ? address : 0);
+    if !h.failed && n.kind == KString {
+        h.rows.data[id-1].address = convert(usize, value);
+        if id > 1 && h.rows.data[id-2].kind == TemporalOpcode.LiteralByte && h.rows.data[id-2].node == node {
+            var birth = h.rows.data[id-2].allocation;
+            h.rows.data[id-1].allocation = birth;
+            h.rows.data[birth-1].address = id;
+        }
+    }
     if a != 0 { opcode_arg(h, id, a); }
     if b != 0 { opcode_arg(h, id, b); }
     if kind == TemporalOpcode.Load && !h.failed {
@@ -79,9 +87,10 @@ fn im_record_loop_exit(m: IMState*, guard: TemporalOccurrence*, id: usize): void
     var owner = parent.kind == TemporalOpcode.Guard ? parent.operation : guard.control;
     if owner == 0 { return; }
     var header = &h.rows.data[owner-1];
-    var arm = opcode_exit_arm(sem_get(guard.node));
-    if arm == 0 || header.kind != TemporalOpcode.Control || sem_get(header.node).kind != KLoop
+    if header.kind != TemporalOpcode.Control || sem_get(header.node).kind != KLoop
         || guard.invocation != header.invocation { return; }
+    var arm = opcode_exit_arm(h, owner, sem_get(guard.node));
+    if arm == 0 { return; }
     var tasks = &im_frame(m).tasks;
     var i = tasks.length;
     while i != 0 {

@@ -1,8 +1,9 @@
-import {test, expect} from '@playwright/test';
+import {test, expect} from './failure-diagnostics.mjs';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
+import {compilerResources} from '../../src/compiler-build.mjs';
 
 const sourcePath = 'compiler/interpreter.tower';
 const optional = '/compiler/first-edit/';
@@ -157,9 +158,17 @@ for (const [name, original, replacement, fault, output, tag, workers] of [
   });
 }
 
-test('shipped producer requires its manifest and consumers verify the advertised generator', async ({page, request}, info) => {
+test('shipped producer requires its manifest and consumers verify the advertised generator', {tag:'@desktop-only'}, async ({page, request}, info) => {
   const manifest = await (await request.get('/deployment-manifest.json')).json();
+  const published = await (await request.get('/compiler/project.json')).json();
+  const entry = 'compiler/manifest_probe.tower';
+  const files = Object.entries(compilerResources(published.files)).map(([name,text]) => ({path:name+'.tower',text}));
+  files.push({path:entry,text:'import tower;\n'});
+  // A rejected manifest still exercises the real compiler on this unit.
+  const recipe = {...published,entry,files,units:[{entry,object:'manifest-probe.o'}]};
+  await page.context().route('**/compiler/project.json', route => route.fulfill({json:recipe}));
   await page.goto('/capabilities.json');
+  const projectFiles = await page.evaluateHandle(async () => (await (await fetch('./compiler/project.json')).json()).files);
   for (const [mode, producing, expected] of [
     ['503',true,/Compiler manifest HTTP 503/],
     ['reject',true,/fetch/i],
@@ -181,13 +190,12 @@ test('shipped producer requires its manifest and consumers verify the advertised
         [indexPath]:'1'.repeat(64), 'tower-llvm.wasm.gz':mode === 'invalid' ? 'invalid' : '0'.repeat(64)}}});
     };
     await page.context().route('**/deployment-manifest.json',routeManifest);
-    const result = await page.evaluate(async ({mode,producing,sourcePath}) => {
-      const {files} = await (await fetch('./compiler/project.json')).json();
-      if (!producing) {
-        // On a rejected fetch, a consumer must get far enough to diagnose its edited source.
-        files.find(file => file.path === sourcePath).text += mode === 'reject'
-          ? '\nfn first_edit_probe(): void { first_edit_missing(); }' : '\n// first edit';
-      }
+    const result = await page.evaluate(async ({mode,producing,entry,projectFiles}) => {
+      // Each worker receives its own structured clone of the source list.
+      const files = producing ? projectFiles : projectFiles.map(file => file.path === entry
+        ? {...file, text:file.text + (mode === 'reject'
+          ? '\nfn first_edit_probe(): void { first_edit_missing(); }' : '\n// first edit')}
+        : file);
       const phases = [];
       const worker = new Worker('./compiler-build-worker.js',{type:'module'});
       try {
@@ -200,13 +208,13 @@ test('shipped producer requires its manifest and consumers verify the advertised
           worker.postMessage({id:1, files, buildWorkers:'1', collectShipped:producing});
         });
       } finally { worker.terminate(); }
-    },{mode,producing,sourcePath});
+    },{mode,producing,entry,projectFiles});
     expect(result.error).toMatch(expected);
     expect(optionalRequests).toEqual([]);
     if (mode === 'reject') expect(failedManifest).toHaveLength(1);
     if (!producing && mode === 'reject') {
       expect(result.phases[0]).toMatch(/Optional compiler objects unavailable: .*fetch.*Running full build/i);
-      expect(result.phases.some(phase => phase.startsWith('Compiling '))).toBe(true);
+      expect(result.phases).toContain('Compiling '+entry+' (1 worker)');
     }
     await info.attach(mode+'-'+(producing ? 'producer' : 'consumer'),{
       body:JSON.stringify({failedManifest,optionalRequests,...result}),contentType:'application/json',

@@ -7,7 +7,7 @@ const bytes = Buffer.from(source);
 const editorOffset = byte => bytes.subarray(0, byte).toString().length;
 const path = 'scripts/score.tower';
 
-test('a retained script shows Graph operations from the current input repair', async ({page}, info) => {
+test('a retained script shows Graph operations from the current input repair', {tag:'@desktop-only'}, async ({page}, info) => {
   test.setTimeout(120000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));

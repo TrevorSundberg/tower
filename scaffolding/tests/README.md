@@ -2277,8 +2277,8 @@ It independently observes both query counts at that boundary.
 
 The stage's lifecycle callback belongs to the client that registered the
 component. Use the ownership-specific suffix to select this fixture's
-finalizer when testing the library owner. Other clients, including
-`entity_pages.tower`, supply their own export of the same name.
+finalizer when testing the library owner. The stage, page and table fixtures share a test finalizer. It dispatches
+by the lifecycle registered for each payload.
 
 ```sh
 for jobs in 1 4; do

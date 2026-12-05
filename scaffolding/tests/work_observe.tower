@@ -9,8 +9,9 @@ var ProbeRevision: u64 = 41;
 var ProbeProfile: u64 = 17;
 var ProbeDomain: u64 = 1;
 var ProbeComponent: u64 = 1;
-var FixtureTypes: usize = 32;
-var FixtureBodies: usize = 256;
+// Cycle through every layout repeatedly and exceed 256 broad dependency edges.
+var FixtureTypes: usize = 8;
+var FixtureBodies: usize = 33;
 var failures: u32 = 0;
 
 fn verify(ok: bool, message: u8*): void {

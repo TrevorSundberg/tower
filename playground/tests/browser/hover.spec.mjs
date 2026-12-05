@@ -1,4 +1,4 @@
-import {test,expect} from '@playwright/test';
+import {test,expect} from './failure-diagnostics.mjs';
 import {readFile} from 'node:fs/promises';
 import {renameBedrockKeyword,savedSource,selectDocument} from './project-helpers.mjs';
 
@@ -497,7 +497,7 @@ self.onmessage=event=>{
   expect(await page.evaluate(()=>window.retiredWorkers)).toBeGreaterThan(retired);
 });
 
-test('preview follows the mouse and becomes opaque after dwelling on a moving symbol',async({page},info)=>{
+test('hover preview follows the pointer, pins on dwell, and permits interaction inside its dismissal margin',async({page},info)=>{
   const text='import tower;\n\n\n\nvar movingSymbol:i32 = 42;\nprint(movingSymbol);';
   await source(page,text);await ready(page,text);
   await page.clock.install({time:new Date('2030-01-01T00:00:00Z')});
@@ -520,17 +520,10 @@ test('preview follows the mouse and becomes opaque after dwelling on a moving sy
   await page.clock.runFor(1);await expect(panel).toHaveClass(/tw-hover-pinned/);
   await expect(panel).toHaveCSS('opacity','1');await expect(panel).toHaveCSS('pointer-events','auto');
   await page.screenshot({path:`../build/hover-dwell-pinned-${info.project.name}.png`});
-  const pinned=await panel.boundingBox();
-  await page.mouse.move(position.x-8,position.y);await page.clock.runFor(32);
-  expect(await panel.boundingBox()).toEqual(pinned);
-});
-
-test('a pinned panel allows interaction and exactly a five pixel dismissal margin',async({page})=>{
-  const text='import tower;\n\n\n\nvar stickySymbol:i32 = 42;\nprint(stickySymbol);';
-  await source(page,text);await ready(page,text);
-  const position=await point(page,'stickySymbol'),panel=page.locator('.tw-hover-panel');
-  await page.mouse.move(position.x,position.y);await expect(panel).toHaveClass(/tw-hover-pinned/);
   const box=await panel.boundingBox();
+  await page.mouse.move(position.x-8,position.y);await page.clock.runFor(32);
+  expect(await panel.boundingBox()).toEqual(box);
+  await page.clock.resume();
   await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await expect(panel).toBeVisible();
   expect(await panel.evaluate(dom=>{
     const box=dom.getBoundingClientRect();return dom.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));

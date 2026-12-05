@@ -1,0 +1,25 @@
+import tower;
+import library.testing;
+import .library.entities;
+import .library.entity_types;
+
+struct HeldReferences { first: Entity*; second: Entity*; }
+var HeldLifecycle: usize = 2;
+var held_finalized: usize = 0;
+var failures: i32 = 0;
+var finalized: usize = 0;
+
+export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {
+    if lifecycle == HeldLifecycle {
+        assert(entity_component_data(component) == data, "Finalize the component's own payload");
+        var held = bits(HeldReferences*, data);
+        if held.first != null { entity_release(held.first); }
+        if held.second != null { entity_release(held.second); }
+        held_finalized++;
+        return;
+    }
+    assert(lifecycle == 1, "Unknown storage finalizer lifecycle");
+    if entity_component_data(component) != data { failures++; }
+    if entity_component_from_data(data) != component { failures++; }
+    finalized++;
+}

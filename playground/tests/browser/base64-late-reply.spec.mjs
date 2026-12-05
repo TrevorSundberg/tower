@@ -16,14 +16,31 @@ function observeTerminals() {
   let nextOwner = 0;
   const post = Worker.prototype.postMessage;
   Worker.prototype.postMessage = function(request, ...args) {
+    if (request.command === 'cancel' && owners.has(this))
+      probe.order.push({action:'cancel',worker:owners.get(this),id:request.id});
     if (request.streamKey) {
       const {id,backend,stdin} = request;
       const receive = this.onmessage;
-      if (!owners.has(this)) owners.set(this,++nextOwner);
+      if (!owners.has(this)) {
+        const worker = ++nextOwner;
+        owners.set(this,worker);
+        // A warm compiler group already owns its terminate method.
+        const terminate = this.terminate;
+        this.terminate = function (...args) {
+          const result = terminate.apply(this,args);
+          probe.order.push({action:'terminate',worker});
+          return result;
+        };
+      }
       const worker = owners.get(this);
       const record = action => probe.order.push({action,id,backend,worker});
       const intercept = event => {
-        if (event.data.id !== id || event.data.result?.status !== 'done') return receive.call(this,event);
+        if (event.data.id !== id) return receive.call(this,event);
+        if (event.data.error || event.data.result?.status === 'error') {
+          probe.terminals.push({worker,stdin,...event.data});
+          return receive.call(this,event);
+        }
+        if (event.data.result?.status !== 'done') return receive.call(this,event);
         probe.terminals.push({worker,stdin,...event.data});
         const deliver = () => {
           record('deliver');
@@ -31,15 +48,6 @@ function observeTerminals() {
         };
         if (backend !== 'interpreter' || stdin !== 'catdoge' || !probe.hold) return deliver();
         record('hold');
-        if (probe.hold === 'settle') {
-          // Return the warm worker during the production one-task settlement
-          // window. The original completion callback stays queued for release.
-          input.addEventListener('input', () => {
-            if (!this.onmessage || this.onmessage === intercept) throw Error('Expected the retirement handler');
-            record('settle');
-            this.onmessage(event);
-          }, {once:true});
-        }
         probe.hold = false;
         probe.release = () => {
           delete probe.release;
@@ -78,7 +86,7 @@ function editorState() {
     busy:el('execution-panel').getAttribute('aria-busy'),execution:el('execution-status').textContent};
 }
 
-for (const profile of ['bundled','standard']) test(profile+' late Graph reply after a Base64 deletion', async ({page}, info) => {
+for (const profile of ['bundled','standard']) test(profile+' late Graph reply after a Base64 deletion', {tag:profile === 'bundled' ? '@desktop-only' : '@mobile-only'}, async ({page}, info) => {
   test.setTimeout(90000);
   const errors = [], trials = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -96,14 +104,33 @@ for (const profile of ['bundled','standard']) test(profile+' late Graph reply af
   await expect(page.locator('#trace-source')).not.toBeChecked();
   await page.evaluate(observeTerminals);
   try {
-    for (const [hold,text] of [['settle','cat'],['retire','cat'],['retire','']]) {
-      await page.evaluate(mode => { window.base64Replies.hold = mode; },hold);
+    for (const [mode,text] of [['repair','cat'],['noop','cat'],['fresh',''],['fresh','cat'],['repair','']]) {
+      const fresh = mode === 'fresh';
+      const displayed = JSON.parse(await page.locator('#execution-output').getAttribute('data-stream'));
+      const priorText = await page.locator('#execution-output').textContent();
+      const auto = page.locator('#auto-execute');
+      if (fresh) {
+        // Start a session with no displayed Graph revision. Hold its first
+        // terminal so the ordinary edit path must retire its executing worker.
+        await auto.uncheck();
+        const targets = page.locator('#build-targets summary'), temporal = page.locator('#whole-program-temporal');
+        await targets.click();
+        await temporal.uncheck();
+        await temporal.check();
+        await targets.click();
+      }
+      await page.evaluate(() => { window.base64Replies.hold = true; });
       await input.fill('catdoge');
+      if (fresh) await auto.check();
       await page.waitForFunction(() => typeof window.base64Replies.release === 'function' &&
         window.base64Replies.terminals.filter(t => t.stdin === 'catdoge').length === 3);
       await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy','true');
       await input.evaluate((el,start) => el.setSelectionRange(start,el.value.length),text.length);
       await input.press('Backspace');
+      const response = await page.waitForFunction(stdin => window.base64Replies.terminals.find(
+        reply => reply.stdin === stdin && reply.backend === 'interpreter'),text);
+      const error = await response.evaluate(reply => reply.error || reply.result?.error || '');
+      expect(error,`Graph edit to ${JSON.stringify(text)} after holding catdoge`).toBe('');
       await finished();
       const before = await page.evaluate(editorState);
       await page.evaluate(() => window.base64Replies.release());
@@ -112,17 +139,21 @@ for (const profile of ['bundled','standard']) test(profile+' late Graph reply af
         const {terminals,order,edits} = window.base64Replies;
         return {terminals:terminals.splice(0),order:order.splice(0),edits:edits.splice(0)};
       });
-      trials.push({hold,text,before,after,...log});
+      trials.push({mode,text,before,after,...log});
       const old = log.terminals.find(t => t.stdin === 'catdoge' && t.backend === 'interpreter');
       expect(old.trace.revision).toBe(old.id);
       expect(old.result.output).toBe('Y2F0ZG9nZQ==');
-      const warm = hold === 'settle';
-      expectGraphWork(old.stream,'repair');
+      expectGraphWork(old.stream,fresh ? 'fresh' : 'repair');
+      expect(old.stream.previousRevision).toBe(fresh ? undefined : displayed.revision);
       const oldWrites = old.stream.outputCalls;
-      expect(oldWrites.map(c => [c.outputStart,c.outputEnd])).toEqual(warm ? [[8,12]] : [[4,8],[8,12]]);
-      expect(old.stream.stdoutEdges).toEqual(warm ? [8,10] : [4,8,8,12]);
+      const lastByteEdit = !fresh && priorText === 'Y2F0ZG9neA==';
+      const expectedCalls = fresh ? [[0,4],[4,8],[8,12]] : [[4,8],[8,12]];
+      const oldEdges = lastByteEdit ? [8,10] : expectedCalls.flat();
+      expect(old.stream.stdoutEdges).toEqual(oldEdges);
+      expect(oldWrites.map(c => [c.outputStart,c.outputEnd])).toEqual(
+        lastByteEdit ? [[8,12]] : expectedCalls);
       expect(old.stream.outputChanges.map(c => [c.id,c.outputStart,c.outputEnd])).toEqual(
-        warm ? [[oldWrites[0].id,8,10]] : [[oldWrites[0].id,4,8],[oldWrites[1].id,8,12]]);
+        oldWrites.map((call,i) => [call.id,oldEdges[2*i],oldEdges[2*i+1]]));
       const current = log.terminals.filter(t => t.stdin === text);
       const graph = current.find(t => t.backend === 'interpreter');
       expect(graph.id).toBeGreaterThan(old.id);
@@ -132,9 +163,11 @@ for (const profile of ['bundled','standard']) test(profile+' late Graph reply af
       // before Backspace and can run the same lowering with fresh input.
       expect(current.find(t => t.backend === 'fast').timings.reusedFastLowering).toBe(true);
       expect(current.every(t => t.id === graph.id)).toBe(true);
-      expect(graph.worker === old.worker).toBe(hold === 'settle');
+      expect(graph.worker === old.worker).toBe(!fresh);
+      const action = fresh ? {action:'terminate',worker:old.worker} : {action:'cancel',worker:old.worker,id:old.id};
       const heldAt = log.order.findIndex(e => e.action === 'hold' && e.id === old.id);
       expect(heldAt).toBeGreaterThanOrEqual(0);
+      expect(log.order.slice(heldAt+1,-1)).toContainEqual(action);
       expect(log.order.slice(heldAt+1,-1).filter(e => e.action === 'deliver' && e.id === graph.id)
         .map(e => e.backend).sort()).toEqual(['fast','interpreter','llvm']);
       expect(log.order.at(-1)).toMatchObject({action:'deliver',backend:'interpreter',id:old.id});
@@ -146,29 +179,42 @@ for (const profile of ['bundled','standard']) test(profile+' late Graph reply af
       expect(before).toMatchObject({input:text,auto:true,traceSelector:false,traceHidden:true,busy:'false',
         execution:'Finished · backends match'});
       const {calls,rows} = graph.trace;
+      expectGraphWork(graph.stream,mode);
+      expect(graph.stream.previousRevision).toBe(fresh ? undefined : displayed.revision);
       const spanText = span => before.source.slice(span.start,span.end);
       const reads = calls.filter(c => c.name === 'platform_read');
       const eof = rows.filter(r => ['true','false'].includes(r.event) && r.span && spanText(r.span) === 'n == 0');
-      expect(eof.map(r => [r.invocation,r.event,r.count])).toEqual(reads.map((c,i) =>
-        [c.parent,text && !warm && i === 0 ? 'false' : 'true',1]));
-      expect(reads).toHaveLength(text && !warm ? 2 : 1);
+      const encoded = fresh && !!text;
+      if (mode === 'noop') {
+        expect(rows).toEqual([]);
+        expect(reads).toEqual([]);
+      } else if (fresh || text) {
+        expect(eof.map(r => [r.invocation,r.event,r.count])).toEqual(reads.map((c,i) =>
+          [c.parent,encoded && i === 0 ? 'false' : 'true',1]));
+        expect(reads).toHaveLength(encoded ? 2 : 1);
+      } else {
+        expect(graph.stream.bytes).toBe(0);
+        expect(graph.stream.effects.filter(effect => effect.stream === 1)).toEqual([]);
+      }
       const writes = calls.filter(c => c.name === 'platform_write');
-      expect(writes.map(c => [c.outputStart,c.outputEnd])).toEqual(text && !warm ? [[0,4]] : []);
+      expect(writes.map(c => [c.outputStart,c.outputEnd])).toEqual(encoded ? [[0,4]] : []);
       expect(graph.stream.outputCalls).toEqual(writes);
-      expectGraphWork(graph.stream,warm ? 'repair' : 'fresh');
-      expect(graph.stream.stdoutEdges).toEqual(text && !warm ? [0,4] : []);
-      if (warm) expect(graph.stream.stdoutRemoval).toMatchObject({start:4,end:12,preview:'ZG9neA=='});
+      expect(graph.stream.stdoutEdges).toEqual(encoded ? [0,4] : []);
+      const stdout = text ? 'Y2F0' : '';
+      if (mode === 'repair') {
+        const removed = displayed.effects.filter(w => w.stream === 1 && w.offset >= stdout.length);
+        expect(graph.stream.stdoutRemovals).toMatchObject([{start:stdout.length,end:priorText.length,
+          preview:priorText.slice(stdout.length),effects:removed.map(w => ({
+            occurrence:w.occurrence,start:w.offset,end:w.offset+w.length,site:w.span,stream:1}))}]);
+      } else expect(graph.stream.stdoutRemovals).toEqual([]);
       for (const call of [...reads,...writes]) {
         expect(call.site).toMatchObject({file:'main.tower',origin:'source'});
         expect(spanText(call.site)).toContain(call.name + '(');
       }
-      const encoded = !!text && !warm;
       expect(calls.filter(c => c.name === 'encode_group')).toHaveLength(Number(encoded));
-      for (const [site,reached] of [['read_group(&input',!warm],['platform_read(0',true],
-        ['write_group(&output',encoded],['platform_write(1',encoded],['convert(u32, input[0])',encoded]]) {
-        expect(before.marks.some(m => m.source.startsWith(site)),site).toBe(reached);
-      }
-      const stdout = text ? 'Y2F0' : '';
+      const spans = rows.map(row => row.span).filter(s => s?.file === 'main.tower' && s.start < s.end);
+      const coordinates = s => [s.start,s.end].join('-');
+      expect(new Set(before.marks.map(m => [m.from,m.to].join('-')))).toEqual(new Set(spans.map(coordinates)));
       for (const [backend,id] of [['interpreter','execution-output'],['fast','fast-output'],['llvm','llvm-output']]) {
         const reply = current.find(t => t.backend === backend);
         expect(reply.result.output).toBe(stdout);

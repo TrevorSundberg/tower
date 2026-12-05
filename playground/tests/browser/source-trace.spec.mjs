@@ -143,7 +143,7 @@ for (const profile of ['bundled', 'standard']) {
       const requests = window.base64StdinRequests = [];
       const post = Worker.prototype.postMessage;
       Worker.prototype.postMessage = function(message, ...rest) {
-        if (message.streamKey) requests.push({backend:message.backend, stdin:message.stdin});
+        if (message.streamKey) requests.push({backend:message.backend, stdin:message.stdin, id:message.id});
         return post.call(this,message,...rest);
       };
     });
@@ -161,18 +161,27 @@ for (const profile of ['bundled', 'standard']) {
         .map(r => r.backend).sort(),stdin)).toEqual(['fast','interpreter','llvm']);
     }
     expect((await editor.evaluate(traceDecorations)).length).toBeGreaterThan(0);
+    const readStream = async () => JSON.parse(await page.locator('#execution-output').getAttribute('data-stream'));
+    const prior = await readStream();
+    const requestCount = await page.evaluate(() => window.base64StdinRequests.length);
     await input.evaluate(el => el.setSelectionRange(3,4));
     await input.press('d');
     await expect(input).toHaveValue('catdoge');
-    await expect(page.locator('#guest-run')).toHaveText('Stdin unchanged · no guest execution');
+    await expect.poll(readStream).toMatchObject({previousRevision:prior.revision, executionMode:'noop'});
+    const same = await readStream();
+    expect(same.revision).toBeGreaterThan(prior.revision);
+    expectGraphWork(same,'noop');
+    expect(same).toMatchObject({version:2,sourceRevision:prior.sourceRevision,stdoutRemovals:[],effects:prior.effects});
+    await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
+    await expect(page.locator('#guest-run')).toHaveText('Guest · finished · 0 steps');
+    const requests = await page.evaluate(start => window.base64StdinRequests.slice(start),requestCount);
+    expect(requests.map(r => r.backend).sort()).toEqual(['fast','interpreter','llvm']);
+    for (const request of requests) expect(request).toMatchObject({id:same.revision,stdin:'catdoge'});
     expect(await editor.evaluate(traceDecorations)).toEqual([]);
     for (const id of ['execution-output','fast-output','llvm-output']) {
       await expect(page.locator('#'+id)).toHaveText('Y2F0ZG9nZQ==');
       await expect(page.locator('#'+id+' mark')).toHaveCount(0);
     }
-    // Let the normal zero-delay auto-run dispatch reach the worker boundary.
-    expect(await page.evaluate(() => new Promise(resolve => setTimeout(() =>
-      resolve(window.base64StdinRequests.length),0)))).toBe(6);
     await input.evaluate(el => el.setSelectionRange(3,7));
     await input.press('Backspace');
     await expect(input).toHaveValue('cat');
@@ -187,7 +196,15 @@ for (const profile of ['bundled', 'standard']) {
     expect(stream).toMatchObject({stdoutEdges:[],outputChanges:[],outputCalls:[],
       stdoutRemoval:{start:4,end:12,preview:'ZG9nZQ=='}});
     await expectMarkAt('platform_read(0',true);
-    for (const needle of ['read_group(&input','write_group(&output','platform_write(1','convert(u32, input[0])'])
+    // The caller's assignment can dispatch while its read_group call remains reusable.
+    const readSite = Buffer.byteLength(source.slice(0,source.indexOf('read_group(&input')));
+    const shrinkTrace = await page.evaluate(() => window.temporalGraphTrace);
+    expect(shrinkTrace.revision).toBe(stream.revision);
+    const atRead = shrinkTrace.rows.filter(row => row.span?.file === 'main.tower' &&
+      row.span.start <= readSite && readSite < row.span.end);
+    expect(atRead.some(row => row.event === 'call')).toBe(false);
+    await expectMarkAt('read_group(&input',atRead.length > 0);
+    for (const needle of ['write_group(&output','platform_write(1','convert(u32, input[0])'])
       await expectMarkAt(needle,false);
     await page.locator('#auto-execute').uncheck();
     await targets.click();
@@ -207,23 +224,33 @@ for (const profile of ['bundled', 'standard']) {
     const calls = await select.locator('option').allTextContents();
     const reads = calls.filter(label => label.includes(' read_group '));
     expect(reads).toHaveLength(2);
-    expect(calls.filter(label => label.includes(' write_group '))).toEqual([
-      expect.stringContaining('output [0, 4)'),
+    expect(calls.filter(label => label.includes('output ['))).toEqual([
+      expect.stringMatching(/ platform_write .*output \[0, 4\)/),
     ]);
     const eofByte = Buffer.byteLength(source.slice(0,source.indexOf('n == 0')));
+    const converted = 'convert(usize, n)';
+    const convertedByte = Buffer.byteLength(source.slice(0,source.indexOf(converted)));
     for (const [i,label] of reads.entries()) {
       await select.selectOption({label});
       await expectMarkAt('platform_read(0',true);
-      await expectMarkAt('convert(usize, n)',i === 0);
+      const marks = await editor.evaluate(traceDecorations);
+      expect(marks.some(mark => mark.text === converted &&
+        Number(mark.attributes?.['data-trace-start']) === convertedByte)).toBe(i === 0);
       const guard = editor.locator(`[data-trace-start="${eofByte}"][title*="${i === 1} · full 1 · replay 0"]`);
       await expect(guard.first()).toHaveText('n == 0');
     }
-    const leaves = calls.filter(label => / platform_(read|write) /.test(label));
+    const freshTrace = await page.evaluate(() => window.temporalGraphTrace);
+    const leaves = freshTrace.calls.filter(call => ['platform_read','platform_write'].includes(call.name));
     expect(leaves).toHaveLength(3);
-    for (const label of leaves) {
-      await select.selectOption({label});
-      // A host call has a recorded site in its caller and no guest body.
-      expect(await editor.evaluate(traceDecorations)).toEqual([]);
+    for (const leaf of leaves) {
+      await select.selectOption(String(leaf.id));
+      const rows = freshTrace.rows.filter(row => row.invocation === leaf.id);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({event:leaf.name === 'platform_read' ? 'value' : 'statement',span:leaf.site});
+      const marks = await editor.evaluate(traceDecorations);
+      expect(marks).toHaveLength(1);
+      expect(marks[0].attributes).toMatchObject({'data-trace-start':String(leaf.site.start),'data-trace-end':String(leaf.site.end)});
+      expect(marks[0].text).toBe(Buffer.from(source).subarray(leaf.site.start,leaf.site.end).toString());
     }
     await expect(page.locator('#file-tree [data-path="stdin_groups.tower"]')).toHaveCount(0);
     await select.selectOption({label:(await select.locator('option').allTextContents()).find(call=>call.includes(' write_group '))});
@@ -273,12 +300,12 @@ for (const profile of ['bundled', 'standard']) {
       for (const id of [0, ...encoders.map(call => call.id)]) {
         await select.selectOption(String(id));
         const marks = await editor.evaluate(traceDecorations);
+        expect(trace.opcodeVersion).toBe(2);
         const ranges = new Set();
         for (const row of trace.rows) {
-          if ((id && row.invocation !== id) || row.event === 'address' || (!trace.mapped && row.event === 'statement')) continue;
-          for (const [kind,span] of [['source',row.span],['branch',row.body]]) {
-            if (span?.file === 'main.tower' && span.start < span.end) ranges.add([kind,span.start,span.end].join('/'));
-          }
+          if (id && row.invocation !== id) continue;
+          const span = row.span;
+          if (span?.file === 'main.tower' && span.start < span.end) ranges.add(['source',span.start,span.end].join('/'));
         }
         if (id === 0 && mode !== 'noop') {
           expect(ranges.size, 'changed input must have a displayable source span').toBeGreaterThan(0);

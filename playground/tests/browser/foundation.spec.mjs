@@ -1,6 +1,6 @@
 import { outputText } from './output-text.mjs';
 import {openIncrement, selectDocument, revealDiagnostics, savedProject} from './project-helpers.mjs';
-import { test, expect } from '@playwright/test';
+import { test, expect } from './failure-diagnostics.mjs';
 const withEmit = foundation => foundation + "\nparse Statement |= 'emit' $value:CoreOperand ';' => replace { print($value); };";
 async function setSource(page, text, touch = false) {
   const editor = page.locator('#editor');
@@ -56,47 +56,44 @@ test('editing the shared foundation changes parsing, highlights and both runners
   await expect(page.locator('#status')).toContainText('Stopped');
   await setSource(page, program('print(7);'));
   await expectOutput(page, '7\n');
-});
 
-test('source and foundation undo independently and a broken definition clears output until restored', async ({ page, request }) => {
-  const foundation = await (await request.get('/foundation.tower')).text();
-  await openIncrement(page);
-  await setSource(page, program('print(42);'));
-  await openFoundation(page);
-  await setSource(page, withEmit(foundation));
-  await expect(page.locator('#status')).toContainText('Complete');
-  await selectDocument(page, 'increment.tower');
-  await setSource(page, program('emit 43;'));
-  await expectOutput(page, '43\n');
-  await page.getByRole('textbox', { name: 'Tower source' }).press('ControlOrMeta+z');
-  await expect.poll(() => outputText(page, 'editor')).toBe(program('print(42);'));
-  await openFoundation(page);
-  await expect(page.locator('#rules')).toContainText("'emit'");
-  await page.locator('#editor').click({ position: { x: 80, y: 20 } });
-  await page.getByRole('textbox', { name: 'Tower source' }).press('ControlOrMeta+z');
-  await expect.poll(() => outputText(page, 'editor')).toBe(foundation);
-  await expect(page.locator('#rules')).not.toContainText("'emit'");
-  await expect(page.locator('#rules')).toContainText('CoreCall');
-  await selectDocument(page, 'increment.tower');
-  await expectOutput(page, '42\n');
+  await test.step('source and Foundation undo independently and recover from a broken grammar', async () => {
+    await openFoundation(page);
+    await setSource(page, withEmit(foundation));
+    await expect(page.locator('#status')).toContainText('Complete');
+    await selectDocument(page, 'increment.tower');
+    await setSource(page, program('emit 43;'));
+    await expectOutput(page, '43\n');
+    await page.getByRole('textbox', { name: 'Tower source' }).press('ControlOrMeta+z');
+    await expect.poll(() => outputText(page, 'editor')).toBe(program('print(7);'));
+    await openFoundation(page);
+    await expect(page.locator('#rules')).toContainText("'emit'");
+    await page.locator('#editor').click({ position: { x: 80, y: 20 } });
+    await page.getByRole('textbox', { name: 'Tower source' }).press('ControlOrMeta+z');
+    await expect.poll(() => outputText(page, 'editor')).toBe(foundation);
+    await expect(page.locator('#rules')).not.toContainText("'emit'");
+    await expect(page.locator('#rules')).toContainText('CoreCall');
+    await selectDocument(page, 'increment.tower');
+    await expectOutput(page, '7\n');
 
-  // Both undos restored the stock grammar and a running guest. Break that
-  // same grammar and verify the editor clears all three previous results.
-  await openFoundation(page);
-  const broken = foundation + '\ntoken Broken = /a*/;';
-  await setSource(page, broken);
-  await expect(page.locator('.tw-inline-error-message')).toContainText('empty input');
-  await selectDocument(page, 'increment.tower');
-  await expect(page.locator('#diagnostic')).toContainText('foundation.tower');
-  for (const id of ['execution-output', 'fast-output', 'llvm-output'])
-    await expect(page.locator('#' + id)).toBeEmpty();
-  await openFoundation(page);
-  await expect.poll(() => outputText(page, 'editor')).toBe(broken);
-  await page.locator('#restore').click();
-  await expect.poll(() => outputText(page, 'editor')).toBe(foundation);
-  await expect(page.locator('#status')).toContainText('Complete');
-  await selectDocument(page, 'increment.tower');
-  await expectOutput(page, '42\n');
+    // Both undos restored the stock grammar and a running guest. Break that
+    // same grammar and verify the editor clears all three previous results.
+    await openFoundation(page);
+    const broken = foundation + '\ntoken Broken = /a*/;';
+    await setSource(page, broken);
+    await expect(page.locator('.tw-inline-error-message')).toContainText('empty input');
+    await selectDocument(page, 'increment.tower');
+    await expect(page.locator('#diagnostic')).toContainText('foundation.tower');
+    for (const id of ['execution-output', 'fast-output', 'llvm-output'])
+      await expect(page.locator('#' + id)).toBeEmpty();
+    await openFoundation(page);
+    await expect.poll(() => outputText(page, 'editor')).toBe(broken);
+    await page.locator('#restore').click();
+    await expect.poll(() => outputText(page, 'editor')).toBe(foundation);
+    await expect(page.locator('#status')).toContainText('Complete');
+    await selectDocument(page, 'increment.tower');
+    await expectOutput(page, '7\n');
+  });
 });
 
 test('a backend mismatch is reported automatically and does not survive an edit', {tag:'@desktop-only'}, async ({ page }) => {

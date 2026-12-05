@@ -1,4 +1,4 @@
-import {expect, test} from '@playwright/test';
+import {expect, test} from './failure-diagnostics.mjs';
 import {expectRows, openTemporalFixture} from './temporal-rows.mjs';
 import {outputText} from './output-text.mjs';
 import {revealDiagnostics} from './project-helpers.mjs';

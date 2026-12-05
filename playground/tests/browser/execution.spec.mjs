@@ -1,6 +1,6 @@
 import { outputText } from './output-text.mjs';
 import {expectWorkspaceViewport, selectDocument, savedSource, revealDiagnostics} from './project-helpers.mjs';
-import { test, expect } from '@playwright/test';
+import { test, expect } from './failure-diagnostics.mjs';
 import { readFile } from 'node:fs/promises';
 const grammar = 'import foundation;'; // These fixtures exercise basic operations.
 async function setSource(page, text) {
@@ -38,9 +38,10 @@ test('initializer inference shows explicit checked types and clear dependency er
   await expect(page.locator('#execution-output')).toHaveJSProperty('textContent', '42\n');
 });
 
-test('replacement errors explain the required syntax inline and recover after correction', async ({ page }, info) => {
-  const source = "import foundation; parse Statement |= 'fart' $name:Identifier ';'\n    => replace { $name - $name; };\n\nvar value: i32 = 5;\nfart value;\nprint(value);";
-  await setSource(page, source);
+test('grammar and semicolon diagnostics recover into a working increment program', async ({ page }, info) => {
+  test.setTimeout(60000);
+  const grammarSource = "import foundation; parse Statement |= 'fart' $name:Identifier ';'\n    => replace { $name - $name; };\n\nvar value: i32 = 5;\nfart value;\nprint(value);";
+  await setSource(page, grammarSource);
   await expect(page.locator('.tw-inline-error-message')).toContainText('Replacement for Statement must produce a valid Statement.');
   await expect(page.locator('.tw-inline-error-message')).toContainText('"$name - $name;" is not a valid Statement.');
   await expect(page.locator('.tw-error-range')).toHaveText('-');
@@ -48,13 +49,11 @@ test('replacement errors explain the required syntax inline and recover after co
   await page.locator('#editor-error').click();
   expect(await page.locator('.tw-inline-error-card').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.screenshot({ path: `../build/playground-replacement-error-${info.project.name}.png` });
-  await setSource(page, source.replace('$name - $name;', '$name = $name - $name;'));
+  await setSource(page, grammarSource.replace('$name - $name;', '$name = $name - $name;'));
   await expect(page.locator('.tw-inline-error')).toHaveCount(0);
   await expect(page.locator('#execution-output')).toHaveText('0\n');
   await expect(page.locator('#execution-status')).toHaveText('Finished \u00b7 backends match', { timeout: 30000 });
-});
 
-test('extra semicolons have concise context and increment demonstrates both returned values', async ({page},info) => {
   await setSource(page,'import foundation; // Aliases share the same typed storage.\nvar alias: i32*;;');
   await expect(page.locator('.tw-inline-error-message')).toHaveText("Unexpected ';'. Expected a statement or grammar declaration.");
   await expect(page.locator('.tw-inline-error-heading')).toHaveText(`Error${await page.locator('#filename').innerText()}:2:17`);
@@ -130,7 +129,7 @@ test('compile and runtime errors appear inline and clear after editing', {tag:'@
   await expect(page.locator('#execution-output')).toHaveText('1\n');
 });
 
-test('cancellation also stops compilation and loading', async ({ page }) => {
+test('cancellation also stops compilation and loading', {tag:'@desktop-only'}, async ({ page }) => {
   await page.locator('#auto-execute').uncheck();
   // Warm workers may already exist. Hold their request transport rather than
   // assuming a new script download occurs for every execution.
@@ -156,7 +155,8 @@ test('cancellation also stops compilation and loading', async ({ page }) => {
   await expect(page.locator('#execution-output')).toHaveText('2\n');
 });
 
-test('auto execution follows edits, waits for valid syntax, and recovers from infinite programs', async ({ page }) => {
+test('automatic execution waits for valid edits, cancels loops and recovers from a runtime trap', async ({ page, request }) => {
+  const {llvm} = await (await request.get('/capabilities.json')).json();
   await expect(page.locator('#auto-execute')).toBeChecked();
   await expect(page.locator('#execution-status')).toHaveText('Syntax only');
   await expect(page.locator('.tw-inline-error')).toHaveCount(0);
@@ -173,22 +173,29 @@ test('auto execution follows edits, waits for valid syntax, and recovers from in
   await setSource(page, grammar + '\nloop { print(7); }');
   await expect(page.locator('#execution-status')).toHaveText('Updating…');
   await expect(page.locator('#execution-output')).toContainText('7');
+  await page.getByRole('tab', {name:'Active grammar'}).click();
+  await expect(page.locator('#grammar-pane')).toBeVisible();
   await page.locator('#cancel-execution').click();
   await expect(page.locator('#execution-status')).toHaveText('Cancelled');
   // Re-inspection must not undo an explicit cancellation of this revision.
+  await page.getByRole('tab', {name:'Parse tree'}).click();
   await page.locator('#tokens').check();
   await page.locator('.document-root').click();
   await expect(page.locator('#status')).toContainText('Complete');
   await expect(page.locator('#execution-status')).toHaveText('Cancelled');
-  await setSource(page, grammar + '\nprint(43);');
-  await expect(page.locator('#execution-output')).toHaveText('43\n');
+  await setSource(page, grammar + '\nvar a: i32; a = 1 / 0;');
+  await expect(page.locator('.tw-inline-error-message')).toContainText('Division by zero');
   await setSource(page, grammar + '\nloop {}');
   await expect(page.locator('#execution-status')).toHaveText('Updating…');
+  if (llvm) await expect(page.locator('#llvm-phase')).toHaveText('Executing…', {timeout:30000});
   await setSource(page, grammar + '\nprint(44);');
   await expect(page.locator('#execution-output')).toHaveText('44\n');
+  await expect(page.locator('#execution-status')).toContainText('Finished');
+  if (llvm) await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
+  await expect.poll(() => savedSource(page)).toBe(grammar + '\nprint(44);');
 });
 
-test('auto execution can be disabled, persisted and enabled again', async ({ page }) => {
+test('auto execution can be disabled, persisted and enabled again', {tag:'@mobile-only'}, async ({ page }) => {
   await page.locator('#auto-execute').uncheck();
   await setSource(page, grammar + '\nprint(12);');
   await expect(page.locator('#status')).toContainText('Complete');
@@ -254,10 +261,11 @@ test('workspace fits the viewport with output, instructions and errors', async (
   await expectWorkspaceViewport(page);
 });
 
-test('projects and edits reuse idle execution workers with replaced environments', async ({ page, request }, info) => {
-  test.skip(!(await (await request.get('/capabilities.json')).json()).llvm);
+test('factorial runs off-thread, supports independent targets and reuses idle workers across edits', async ({page, isMobile}, info) => {
+  test.setTimeout(60000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
   await test.step('functions compile and execute off the UI thread with matching backends', async () => {
-    const errors = []; page.on('pageerror', error => errors.push(error.message));
     // Any accidental compilation/instantiation on the UI thread fails this test.
     const stopProbe = await page.evaluateHandle(() => {
       const {compile, instantiate} = WebAssembly;
@@ -288,6 +296,53 @@ test('projects and edits reuse idle execution workers with replaced environments
     await page.screenshot({ path: `../build/playground-functions-${info.project.name}.png` });
     await expectWorkspaceViewport(page);
   });
+  await expect.poll(()=>outputText(page,'fast-disassembly')).toContain('label(');
+  await test.step('real compilation highlights foundation, both LLVM forms and Wasm', async () => {
+    for(const id of ['core-instructions','fast-disassembly','llvm-before','llvm-after','wasm-disassembly']) {
+      await page.locator('#'+id).scrollIntoViewIfNeeded();
+      await expect(page.locator('#'+id+' .tw-keyword').first()).toBeVisible();
+      expect((await outputText(page,id)).length).toBeGreaterThan(10);
+    }
+    expect(errors).toEqual([]);
+  });
+  // Both profiles check the compiled panes. The phone checks the target menu
+  // and downloaded bytecode. Desktop follows worker identity across edits.
+  if (isMobile) {
+    const download=page.waitForEvent('download');await page.locator('#fast-download').click();
+    const artifact=await download, bytes=await readFile(await artifact.path());
+    expect(artifact.suggestedFilename()).toMatch(/\.towerbc$/);
+    expect(bytes.subarray(0,7).toString()).toBe('TOWERBC');expect(bytes.readUInt32LE(8)).toBe(1);
+    expect(bytes.readUInt32LE(12)).toBe(9);expect(bytes.readUInt32LE(16)).toBe(6);expect(bytes.readUInt32LE(24)).toBe(1);
+    await page.locator('#build-targets summary').click();
+    await expect(page.locator('#optimize')).toBeChecked();
+    await page.locator('#optimize').uncheck();
+    await expect(page.locator('#execution-status')).toContainText('backends match');
+    const debugDownload=page.waitForEvent('download');await page.locator('#fast-download').click();
+    const debugArtifact=await debugDownload, debugBytes=await readFile(await debugArtifact.path());
+    expect(debugBytes.readUInt32LE(24)).toBe(2);
+    await expect.poll(()=>outputText(page,'fast-disassembly')).toContain('fn factorial');
+    await page.locator('#build-targets summary').click();
+    await page.locator('#optimize').check();
+    await expect(page.locator('#target-interpreter')).toBeChecked();
+    await expect(page.locator('#target-fast')).toBeChecked();
+    await expect.poll(()=>page.locator('.target-menu').evaluate(menu=>menu.getBoundingClientRect().top)).toBeGreaterThanOrEqual(0);
+    await page.locator('#target-interpreter').uncheck();
+    await page.locator('#target-wasm').uncheck();
+    await page.locator('#build-targets summary').click();
+    await expect(page.locator('#execution-status')).toHaveText('Finished');
+    await expect(page.locator('#interpreter-column')).toBeHidden();
+    await expect(page.locator('#wasm-column')).toBeHidden();
+    await expect(page.locator('#fast-column')).toBeVisible();
+    await expect(page.locator('#fast-output')).toHaveText('720\n721\n');
+    await page.locator('#build-targets summary').click();
+    await page.locator('#target-fast').uncheck();
+    await page.locator('#target-interpreter').check();
+    await page.locator('#build-targets summary').click();
+    await expect(page.locator('#execution-status')).toHaveText('Finished');
+    await expect(page.locator('#fast-column')).toBeHidden();
+    await expect(page.locator('#execution-output')).toHaveText('720\n721\n');
+    return;
+  }
   const workers = page.workers().filter(worker => worker.url().includes('execution-worker'));
   expect(workers).toHaveLength(3);
   for (const worker of workers) await worker.evaluate(() => {
@@ -332,7 +387,7 @@ test('projects and edits reuse idle execution workers with replaced environments
   expect(requests.filter(url => /tower(?:-llvm)?\.wasm/.test(url))).toEqual([]);
 });
 
-test('superseded compilation cannot execute while waiting for its UI permit',async({page})=>{
+test('superseded compilation cannot execute while waiting for its UI permit', {tag:'@desktop-only'}, async({page})=>{
   await selectDocument(page,'functions.tower');
   await expect(page.locator('#execution-status')).toContainText('backends match');
   const workers=page.workers().filter(worker=>worker.url().includes('execution-worker'));
@@ -360,26 +415,7 @@ test('superseded compilation cannot execute while waiting for its UI permit',asy
   for(const id of ['execution-output','fast-output','llvm-output'])await expect(page.locator('#'+id)).toHaveText('720\n721\n');
 });
 
-test('LLVM infinite execution cancels on edits and traps remain inline', async ({ page, request }) => {
-  test.skip(!(await (await request.get('/capabilities.json')).json()).llvm);
-  await setSource(page, grammar + '\nloop { print(7); }');
-  await expect(page.locator('#execution-output')).toContainText('7', { timeout: 30000 });
-  await page.getByRole('tab', { name: 'Active grammar' }).click();
-  await expect(page.locator('#grammar-pane')).toBeVisible();
-  await page.locator('#cancel-execution').click();
-  await expect(page.locator('#execution-status')).toHaveText('Cancelled');
-  await setSource(page, grammar + '\nvar a: i32; a = 1 / 0;');
-  await expect(page.locator('.tw-inline-error-message')).toContainText('Division by zero', { timeout: 30000 });
-  await setSource(page, grammar + '\nloop {}');
-  await expect(page.locator('#llvm-phase')).toHaveText('Executing…', { timeout: 30000 });
-  await setSource(page, grammar + '\nprint(42);');
-  await expect(page.locator('#execution-output')).toHaveText('42\n', { timeout: 30000 });
-  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
-  // An error's caret/widget must never become source when replacing the document.
-  await expect.poll(()=>savedSource(page)).toBe(grammar + '\nprint(42);');
-});
-
-test('LLVM loading can be cancelled without obsolete results replacing a new run', async ({ page, request }) => {
+test('LLVM loading can be cancelled without obsolete results replacing a new run', {tag:'@mobile-only'}, async ({ page, request }) => {
   test.skip(!(await (await request.get('/capabilities.json')).json()).llvm);
   await page.locator('#auto-execute').uncheck();
   await page.locator('#build-targets summary').click();

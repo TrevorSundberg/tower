@@ -136,7 +136,8 @@ test() {
     var iteration: Program = {path: "worker_iteration", ..default};
     var generic: Program = {path: "stress/generic_workers", ..default};
     var modules: Program = {path: "worker_modules/main", ..default};
-    var dependencies: Program[17] = {
+    var declarations: Program = {path: "worker_declaration_matrix", ..default};
+    var dependencies: Program[8] = {
         {path: "decltype_layout", ..default},
         {path: "decltype_generic_headers", ..default},
         {path: "stress/type_fields", ..default},
@@ -144,15 +145,6 @@ test() {
         {path: "body_continuation", ..default},
         {path: "decltype_lazy_body", ..default},
         {path: "generic_body_lazy", ..default},
-        {path: "decltype_expressions", ..default},
-        {path: "declaration_continuations", ..default},
-        {path: "declaration_inference", ..default},
-        {path: "declaration_operands", ..default},
-        {path: "enum_expressions", ..default},
-        {path: "default_initialization", ..default},
-        {path: "named_initialization", ..default},
-        {path: "struct_values", ..default},
-        {path: "known_bindings", ..default},
         {path: "computed_type_arguments", ..default},
     };
 
@@ -200,6 +192,7 @@ test() {
             reject_fixture(row.path, row.contains, {baseline: &row.baseline, compare_offset: true, ..default});
         }
         reject("semantic_invalid/worker_field_errors", "duplicate field 'first'", "duplicate field 'second'");
+        graph_and_fast(&declarations, "0\n0\n0\n0\n0\n0\n0\n0\n0\n", null);
         foreach (var &program in &dependencies) {
             graph_and_fast(program, "0\n", null);
         }
@@ -227,6 +220,7 @@ test() {
     release_program(&iteration);
     release_program(&generic);
     release_program(&modules);
+    release_program(&declarations);
     foreach (var &program in &dependencies) {
         release_program(program);
     }

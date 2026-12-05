@@ -8,7 +8,7 @@ struct TemporalOpcodeRequest { program: SemanticProgram*; entry: void*; revision
 
 enum TemporalOpcode: u32 {
     Constant, InputByte, ReadCount, Address, Load, Store, Convert, Binary,
-    Forward, Guard, Print, Write, Fixed, Result, Lifetime, LifetimeByte, TransferByte, AccessShape, Control, LiteralByte, RetainedByte, StdinObservation, BackendScalar, ArgumentStore
+    Forward, Guard, Print, Write, Fixed, Result, Lifetime, LifetimeByte, TransferByte, AccessShape, Control, LiteralByte, RetainedByte, StdinObservation, BackendScalar, ArgumentStore, ReturnJoin
 }
 var OpcodeControlToggle: u8 = 4;
 var TemporalWholeWord: u32 = 8;

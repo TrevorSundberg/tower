@@ -9,7 +9,7 @@
     "test:ide": "node scripts/test-ide.mjs",
     "test:node": "cd .. && node --test playground/tests/*.test.mjs",
     "test:roku": "node --test --test-concurrency=1 tests/roku/*.test.mjs",
-    "test:browser": "playwright test --shuffle=26",
+    "test:browser": "playwright test --shuffle=14063",
     "test:compiler": "node scripts/test-compiler-project.mjs",
     "test:deployment": "node scripts/verify-local.mjs",
     "profile": "node scripts/profile-execution.mjs"

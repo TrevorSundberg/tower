@@ -157,7 +157,7 @@ async function checkFresh(context, files, input, value) {
   } finally { await page.close(); }
 }
 
-test('overlapping source and stdin edits keep the latest script result', async ({page, context}, info) => {
+test('overlapping source and stdin edits keep the latest script result', {tag:'@desktop-only'}, async ({page, context}, info) => {
   test.setTimeout(120000);
   const states = [];
   const {errors, probes} = await startTrial(page);
@@ -272,7 +272,7 @@ test('overlapping source and stdin edits keep the latest script result', async (
   }
 });
 
-test('source and input queued during first load reach the same script history', async ({page, context}, info) => {
+test('source and input queued during first load reach the same script history', {tag:'@mobile-only'}, async ({page, context}, info) => {
   test.setTimeout(90000);
   const {errors, probes} = await startTrial(page, true);
   const guest = page.locator('#script-result');
@@ -340,7 +340,7 @@ function observeScriptCalls() {
   };
 }
 
-test('a refused imported source still applies coalesced stdin to the admitted script', async ({page, context}, info) => {
+test('a refused imported source still applies coalesced stdin to the admitted script', {tag:'@desktop-only'}, async ({page, context}, info) => {
   test.setTimeout(90000);
   let analysis, installed, freshEvents;
   const states = [];

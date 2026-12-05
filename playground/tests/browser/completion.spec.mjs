@@ -1,4 +1,4 @@
-import {test, expect} from '@playwright/test';
+import {test, expect} from './failure-diagnostics.mjs';
 import {selectDocument} from './project-helpers.mjs';
 
 async function source(page, text) {
@@ -52,7 +52,7 @@ async function openEditor(page) {
   await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#auto-execute').uncheck();
 }
-test('keyboard completion for typing, call arguments and inferred members', async ({page}) => {
+test('keyboard completion for typing, call arguments and inferred members', {tag:'@desktop-only'}, async ({page}) => {
   await openEditor(page);
   // Exercise undo first on a fresh editor. Later fixtures replace the whole
   // document, move to its end and dismiss completion before the next query.
@@ -122,8 +122,20 @@ test('locals, types and members complete on unfinished code, including a touch s
   await page.keyboard.type('i');
   await expect(page.getByRole('option').filter({hasText:'i32'})).toBeVisible();
 });
-test('comments suppress completion and switching documents rejects old results', async ({page}) => {
+test('completion rejects superseded replies, comments and stale document results', {tag:'@mobile-only'}, async ({page}) => {
   await openEditor(page);
+  await test.step('a held reply cannot overwrite newer suggestions', async () => {
+    const oldSource = 'import tower; pri';
+    await source(page, oldSource);
+    const held = await nextCompletion(page, oldSource, true);
+    await page.keyboard.press('Control+Space');
+    await expect.poll(() => held.evaluate(state => state.answer)).toContain('print');
+    await expect(page.getByRole('listbox')).toHaveCount(0);
+    await source(page, 'import tower; var value: u'); await page.keyboard.press('Control+Space');
+    await held.evaluate(state => state.release());
+    await expect(page.locator('.cm-tooltip-autocomplete [role=option]').filter({hasText:'usize'})).toBeVisible();
+    await expect(page.locator('.cm-tooltip-autocomplete [role=option]').filter({hasText:'print'})).toHaveCount(0);
+  });
   await selectDocument(page, 'memory.tower');
   await expect(page.locator('[data-path=".tower/foundation.tower"]')).toBeVisible();
   await expect(page.locator('#filename')).toHaveText('memory.tower');
@@ -147,21 +159,7 @@ test('comments suppress completion and switching documents rejects old results',
   await expect(page.getByRole('option').filter({hasText:'Identifier'})).toBeVisible();
 });
 
-test('late completion replies cannot replace suggestions for newer input', async ({page}) => {
-  await openEditor(page);
-  const oldSource = 'import tower; pri';
-  await source(page, oldSource);
-  const held = await nextCompletion(page, oldSource, true);
-  await page.keyboard.press('Control+Space');
-  await expect.poll(() => held.evaluate(state => state.answer)).toContain('print');
-  await expect(page.getByRole('listbox')).toHaveCount(0);
-  await source(page, 'import tower; var value: u'); await page.keyboard.press('Control+Space');
-  await held.evaluate(state => state.release());
-  await expect(page.locator('.cm-tooltip-autocomplete [role=option]').filter({hasText:'usize'})).toBeVisible();
-  await expect(page.locator('.cm-tooltip-autocomplete [role=option]').filter({hasText:'print'})).toHaveCount(0);
-});
-
-test('dot uses an exact prepared compiler answer, including changed types and a Unicode prefix',async({page})=>{
+test('dot uses an exact prepared compiler answer, including changed types and a Unicode prefix', {tag:'@desktop-only'}, async({page})=>{
   await openEditor(page);
   await page.evaluate(()=>{
     window.queries=[];window.prepared=[];
@@ -230,7 +228,7 @@ test('a slow first worker load does not let speculation discard the visible comp
   await expect(page.locator('#editor .cm-line')).toHaveText(['import tower;', 'print']);
 });
 
-test('returning to a file reuses the idle language worker with the edited project inputs', async ({page}) => {
+test('returning to a file reuses the idle language worker with the edited project inputs', {tag:'@mobile-only'}, async ({page}) => {
   await page.addInitScript(() => {
     const workers = new Map(), post = Worker.prototype.postMessage;
     window.documentReplies = [];

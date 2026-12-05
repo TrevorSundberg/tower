@@ -1,5 +1,5 @@
 import {installArchivedCatalog} from './archived-graphics.mjs';
-import {test, expect} from '@playwright/test';
+import {test, expect} from './failure-diagnostics.mjs';
 import png from 'pngjs';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
@@ -93,7 +93,7 @@ async function checkPixels(canvas, points, colors, path) {
   return pixels;
 }
 
-test('the stock bound-color draw keeps its selected result panes through refusal and cancel', async ({page}, info) => {
+test('the stock bound-color draw keeps its selected result panes through refusal and cancel', {tag:'@mobile-only'}, async ({page}, info) => {
   test.setTimeout(120000);
   await page.goto('/');
   await expect(page.locator('#status')).toContainText('Complete');
@@ -160,21 +160,6 @@ test('the stock bound-color draw keeps its selected result panes through refusal
   }
 });
 
-test('a borrowed WebIDL render pass clips the shared Tower draw', async ({page}) => {
-  const source = await readFile(new URL('../../../scaffolding/examples/playground_webgpu/scissor.tower', import.meta.url), 'utf8');
-  await page.goto('/');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#auto-execute').uncheck();
-  await select(page, 'gpu_indirect');
-  await changeSource(page, await outputText(page, 'editor'), source);
-  await page.locator('#execute').click();
-  const canvas = page.locator('#graphics-canvas');
-  await checkPixels(canvas, [[0.125,0.25],[0.375,0.25]], ['f59136ff','112233ff']);
-  await changeSource(page, '0, 0, 16, 32', '0, 0, 32, 32');
-  await page.locator('#execute').click();
-  await checkPixels(canvas, [[0.125,0.25],[0.375,0.25]], ['f59136ff','f59136ff']);
-});
-
 test('graphics projects diagnose an unavailable WebGPU adapter in the playground', {tag:'@desktop-only'}, async ({page}) => {
   test.setTimeout(120000);
   await page.goto('/');
@@ -202,7 +187,7 @@ test('perspective project reports adapter refusal after compilation', {tag:'@mob
   await expect(page.locator('#execution-status')).toHaveText(/^Failed(?: · target build failed)?$/);
 });
 
-test('edited Tower draws appear on the shared canvas', async ({page}) => {
+test('edited Tower draws appear on the shared canvas', async ({page}, info) => {
   test.setTimeout(240000);
   await page.goto('/');
   await expect(page.locator('#status')).toContainText('Complete');
@@ -221,27 +206,46 @@ test('edited Tower draws appear on the shared canvas', async ({page}) => {
   }
   const triangle = [[0.25,0.25],[0.75,0.75]];
   await draw(3, triangle, ['f59136ff', clear]);
-  await page.locator('#file-tree button[data-path="count.tower"]').click();
-  await changeSource(page, 'enabled * 3', 'enabled * 0');
-  await draw(0, triangle, [clear, clear]);
-  await page.reload();
-  await expect(page.locator('#filename')).toHaveText('count.tower');
-  await expect.poll(() => outputText(page, 'editor')).toContain('enabled * 0');
-  await draw(0, triangle, [clear, clear]);
-  await changeSource(page, 'enabled * 0', 'enabled * 3');
-  await page.locator('#file-tree button[data-path="main.tower"]').click();
+  if (info.project.name === 'mobile') await test.step('reopen the saved count edit', async () => {
+    await page.locator('#file-tree button[data-path="count.tower"]').click();
+    await changeSource(page, 'enabled * 3', 'enabled * 0');
+    await draw(0, triangle, [clear, clear]);
+    await page.reload();
+    await expect(page.locator('#filename')).toHaveText('count.tower');
+    await expect.poll(() => outputText(page, 'editor')).toContain('enabled * 0');
+    await draw(0, triangle, [clear, clear]);
+    await changeSource(page, 'enabled * 0', 'enabled * 3');
+    await page.locator('#file-tree button[data-path="main.tower"]').click();
+  });
   await changeSource(page, 'first_vertex: u32 = 0', 'first_vertex: u32 = 4');
   await draw(3, triangle, ['c1f6c6ff', clear]);
   await changeSource(page, 'flat_color = true', 'flat_color = false');
   await draw(3, [triangle[0],[0.1,0.4],triangle[1]], ['e15428ff', '1464b4ff', clear]);
-  await changeSource(page, 'draw_triangle = true', 'draw_triangle = false');
-  await draw(0, triangle, [clear, clear]);
-  await changeSource(page, 'test_missing_indirect = false', 'test_missing_indirect = true');
-  await execute.click();
-  await expect(page.locator('#project-output')).toContainText(/indirect.*usage|usage.*indirect/i, {timeout:45000});
+  if (info.project.name === 'desktop') {
+    await test.step('clear the draw and reject the missing indirect usage', async () => {
+      await changeSource(page, 'draw_triangle = true', 'draw_triangle = false');
+      await draw(0, triangle, [clear, clear]);
+      await changeSource(page, 'test_missing_indirect = false', 'test_missing_indirect = true');
+      await execute.click();
+      await expect(page.locator('#project-output')).toContainText(/indirect.*usage|usage.*indirect/i, {timeout:45000});
+    });
+  }
+  await test.step('a borrowed WebIDL render pass clips the shared Tower draw', async () => {
+    const source = await readFile(new URL('../../../scaffolding/examples/playground_webgpu/scissor.tower', import.meta.url), 'utf8');
+    await changeSource(page, await outputText(page, 'editor'), source);
+    await execute.click();
+    const points = [[0.125,0.25],[0.375,0.25]];
+    await checkPixels(canvas, points, ['f59136ff', clear]);
+    await changeSource(page, '0, 0, 16, 32', '0, 0, 32, 32');
+    await execute.click();
+    await checkPixels(canvas, points, ['f59136ff','f59136ff']);
+  });
 });
 
-test('bound vertex colors executes imported stages through edits, repair and ZIP Open', async ({page}, info) => {
+// SHA-256 of the CPU fixture's complete swapped 64 × 32 RGBA8 frame.
+const swappedBoundDigest = '7f2612ae3fee4edad654a581446daece2988e6a118bf4ee0f1e84016bbf05233';
+
+test('bound vertex colors executes imported stages on the editor canvas', async ({page}, info) => {
   test.setTimeout(180000);
   await page.addInitScript(() => {
     localStorage.setItem('tower-project-selected-v1', 'example:gpu_vertex_color');
@@ -256,7 +260,7 @@ test('bound vertex colors executes imported stages through edits, repair and ZIP
   // the fragment edit replace each covered CPU pixel with opaque magenta.
   const frames = {
     stock: 'dbd33a51a2f6a24bea0dbbf5c6c1192dd4cb03f94a1a751d38bb8b8aa359272c',
-    swapped: '7f2612ae3fee4edad654a581446daece2988e6a118bf4ee0f1e84016bbf05233',
+    swapped: swappedBoundDigest,
     magenta: '20ba6435cb948ac2251367e8a69a4158e3f7987aad5908c94dc034a9e3c53ad6',
     clear: 'ac79b5393b5ef7a9ba5f84a08e7c63e0faf228bfcc092f6d927fcf4fe50ae1d4',
   };
@@ -309,6 +313,9 @@ test('bound vertex colors executes imported stages through edits, repair and ZIP
     await expect(page.locator('#'+id)).toBeVisible();
   await changeSource(page, 'swap_colors = false', 'swap_colors = true');
   await draw('swapped', frames.swapped);
+  // Both profiles exercise a live source edit and all three presented frames.
+  // The desktop session continues through stage replacement, repair and ZIP Open.
+  if (info.project.name === 'mobile') return;
   await changeSource(page, 'swap_colors = true', 'swap_colors = false');
   const fragment = 'playground_vertex_color/my_fragment_shader.tower', vertex = 'playground_vertex_color/my_vertex_shader.tower';
   const expression = '*flat * 2365747 + 5942056';
@@ -463,6 +470,9 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
     return checkImportFrame(label, reference, stages);
   }
   const originalHashes = await checkImportFrame('stock-imports', stock, [], restored);
+  // Mobile has checked its device-scale frames, source edit, undo and every backend's bitmap.
+  // The desktop continues through shader-package edits, archive contents and worker retirement.
+  if (info.project.use.isMobile) return;
   const beforeEdit = await savedProject(page);
   const file = 'smooth_fragment.tower';
   await page.locator('#file-tree button[data-path="' + file + '"]').click();
@@ -536,7 +546,7 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
   expect(await page.evaluate(() => window.presentedAdapter)).toBeNull();
 });
 
-test('switching directly between fare and perspective drains the previous project', async ({page}, info) => {
+test('switching directly between fare and perspective drains the previous project', {tag:'@mobile-only'}, async ({page}, info) => {
   test.setTimeout(180000);
   const referenceFrame = await loadPerspectiveReference();
   const picker = page.locator('#project-kind'), canvas = page.locator('#graphics-canvas');
@@ -1132,6 +1142,34 @@ test('a retired Bound frame cannot replace the edited draw in the same project',
   const stock = await outputText(page, 'editor');
   const original = stock.replace('gpu_present(frame);', 'gpu_present(frame);\nprint(6432);');
   const edited = original.replace('swap_colors = false', 'swap_colors = true').replace('print(6432)', 'print(3264)');
+  const colors = ['119bf5ff','c50b39ff','112233ff'];
+  const results = (tab, label) => boundResults(tab, info, label, '3264\n', colors);
+  async function coldControl() {
+    const cold = await browser.newContext();
+    try {
+      await installArchivedCatalog(cold);
+      const tab = await cold.newPage();
+      await tab.addInitScript(observePresentation);
+      await openBound(tab);
+      expect(tab.viewportSize()).toEqual(page.viewportSize());
+      await changeSource(tab, stock, edited);
+      await tab.locator('#execute').click();
+      const control = await results(tab, 'cold');
+      const coldTrace = await tab.evaluate(() => ({requests:window.frameRequests, replies:window.frameReplies}));
+      await info.attach('cold-trace.json', {body:JSON.stringify(coldTrace), contentType:'application/json'});
+      expect(coldTrace.requests.map(r => r.source)).toEqual([edited, edited, edited]);
+      if (info.project.use.isMobile) {
+        const frame = await captureFrame(tab.locator('#graphics-canvas'));
+        expect([frame.width,frame.height]).toEqual([64,32]);
+        expect(createHash('sha256').update(frame.data).digest('hex')).toBe(swappedBoundDigest);
+      }
+      return control;
+    } finally { await cold.close(); }
+  }
+  if (info.project.use.isMobile) {
+    await coldControl();
+    return;
+  }
   await changeSource(page, stock, original);
   await observePendingDraw(page);
   const execute = page.locator('#execute');
@@ -1144,8 +1182,6 @@ test('a retired Bound frame cannot replace the edited draw in the same project',
   await expect(page.locator('#execution-status')).toHaveText('Cancelled by edit');
   await execute.click();
 
-  const colors = ['119bf5ff','c50b39ff','112233ff'];
-  const results = (tab, label) => boundResults(tab, info, label, '3264\n', colors);
   const before = await results(page, 'edited');
   const newId = await page.evaluate(() => window.frameRequests.at(-1).id);
   expect(newId).toBeGreaterThan(oldId);
@@ -1180,21 +1216,7 @@ test('a retired Bound frame cannot replace the edited draw in the same project',
   }
   expect(await results(page, 'released')).toEqual(before);
 
-  const cold = await browser.newContext();
-  try {
-    await installArchivedCatalog(cold);
-    const tab = await cold.newPage();
-    await tab.addInitScript(observePresentation);
-    await openBound(tab);
-    expect(tab.viewportSize()).toEqual(page.viewportSize());
-    await changeSource(tab, stock, edited);
-    await tab.locator('#execute').click();
-    const control = await results(tab, 'cold');
-    const coldTrace = await tab.evaluate(() => ({requests:window.frameRequests, replies:window.frameReplies}));
-    await info.attach('cold-trace.json', {body:JSON.stringify(coldTrace), contentType:'application/json'});
-    expect(coldTrace.requests.map(r => r.source)).toEqual([edited, edited, edited]);
-    expect(control.pixels).toBe(before.pixels);
-  } finally { await cold.close(); }
+  expect((await coldControl()).pixels).toBe(before.pixels);
 });
 
 function checkFrameResources(reply, submissions, markers, returned) {
@@ -1226,10 +1248,15 @@ function checkFrameResources(reply, submissions, markers, returned) {
 const firstPacket = [3,0,0,0,17,0,0,0,0,0,0,0];
 const lastPacket = [0,0,0,0,0,0,0,0,34,0,0,0];
 
-for (const dedicated of [false, true]) {
-  const variants = dedicated ? ['two frames', 'first mismatch'] :
-    ['one frame', 'two frames', 'first mismatch', 'second mismatch', 'unfinished frame'];
+// Present both frames on each viewport and worker transport. The packet bytes,
+// error offsets and resource lifetimes are independent of viewport dimensions.
+for (const {dedicated, desktop, mobile} of [
+  {dedicated:false, desktop:['one frame', 'two frames', 'first mismatch'],
+    mobile:['two frames', 'second mismatch', 'unfinished frame']},
+  {dedicated:true, desktop:['two frames'], mobile:['two frames', 'first mismatch']},
+]) {
   test('frame readbacks · ' + (dedicated ? 'dedicated graphics' : 'execution backends'), async ({page}, info) => {
+    const variants = info.project.use.isMobile ? mobile : desktop;
     const variantTimeout = info.timeout;
     test.setTimeout(variantTimeout * variants.length);
     const fixture = await openFrameFixture(page, dedicated);

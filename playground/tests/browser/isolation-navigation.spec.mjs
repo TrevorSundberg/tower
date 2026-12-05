@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './failure-diagnostics.mjs';
 
 test('the first same-tab navigation survives isolation worker activation', async ({ page, context, isMobile }) => {
   // Hold the actual worker script until the user's navigation is in flight.

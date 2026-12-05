@@ -1,4 +1,4 @@
-import {test,expect} from '@playwright/test';
+import {test,expect} from './failure-diagnostics.mjs';
 import {readFile} from 'node:fs/promises';
 import {outputText} from './output-text.mjs';
 

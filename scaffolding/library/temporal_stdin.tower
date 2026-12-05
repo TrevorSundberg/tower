@@ -50,22 +50,25 @@ fn temporal_stdin_record(frame: TemporalFrame*, arguments: u8*): usize {
 
 // The paused file is immutable, so the ABI can copy the exact recorded span
 // after the callback succeeds. The callback retains no caller buffer pointer.
-fn temporal_stdin_observe(run: TemporalStdin*, requested: usize): bool {
-    var reads = &run.reads;
-    if !vector_reserve(reads, reads.length + 1) { return false; }
+fn temporal_stdin_observe_at(run: TemporalStdin*, cursor: usize, requested: usize, read: TemporalStdinRead*): bool {
     var count: usize = 0;
     if requested != 0 {
         var request = init(TemporalStdinRequest) {
-            capacity: run.file.capacity, cursor: run.cursor, count: requested
+            capacity: run.file.capacity, cursor: cursor, count: requested
         };
         var history = run.file.history;
         count = temporal_run(history, temporal_stdin_record, bits(u8*, &request), sizeof(TemporalStdinRequest));
         if history.status != TemporalStatus.Ok { return false; }
     }
-    reads.data[reads.length] = { cursor: run.cursor, requested: requested,
-        count: count, eof: requested != 0 && count == 0 };
+    *read = { cursor: cursor, requested: requested, count: count, eof: requested != 0 && count == 0 };
+    return true;
+}
+
+fn temporal_stdin_observe(run: TemporalStdin*, requested: usize): bool {
+    var reads = &run.reads;
+    if !vector_reserve(reads, reads.length + 1) || !temporal_stdin_observe_at(run, run.cursor, requested, &reads.data[reads.length]) { return false; }
+    run.cursor += reads.data[reads.length].count;
     reads.length++;
-    run.cursor += count;
     return true;
 }
 

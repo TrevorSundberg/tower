@@ -1,5 +1,5 @@
 import {readFile} from 'node:fs/promises';
-import { test, expect } from '@playwright/test';
+import { test, expect } from './failure-diagnostics.mjs';
 test.use({ storageState: { cookies: [], origins: [] } });
 
 test('fresh Mac hints select its platform plus Wasm and preserve subsequent native choices', {tag:'@desktop-only'}, async({page})=>{

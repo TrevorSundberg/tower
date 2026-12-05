@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
-import {expect, test} from '@playwright/test';
+import {expect, test} from './failure-diagnostics.mjs';
 import {downloadedProject, expectGraphWork, expectPlainBackends} from './project-helpers.mjs';
 
 const source = path => readFile(new URL(path, import.meta.url), 'utf8');
@@ -46,7 +46,7 @@ async function blank(page, text) {
   await page.locator('#build-targets summary').click();
 }
 
-async function edit(page, info, stdin, output, rejection = false, entry = 'main.tower') {
+async function edit(page, info, stdin, output, {entry = 'main.tower', error} = {}) {
   const input = page.locator('#program-input'), pane = page.locator('#execution-output');
   const oldText = await pane.textContent();
   const before = await pane.getAttribute('data-stream');
@@ -64,8 +64,8 @@ async function edit(page, info, stdin, output, rejection = false, entry = 'main.
   // Fast and LLVM execute this input independently through the ordinary worker paths.
   for (const id of ['fast-output','llvm-output'])
     await expect(page.locator('#'+id)).toHaveJSProperty('textContent',output);
-  if (rejection) {
-    expect(reply.error).toContain('Temporal repair requires a new control path');
+  if (error) {
+    expect(reply.error).toContain(error);
     expect(reply.result).toBeUndefined();
     expect(reply.graphInputRejected.acceptedRevision).toBe(previous.revision);
     await expect(pane).toHaveAttribute('data-stream',before);
@@ -114,15 +114,20 @@ async function checked(page,reply) {
 
 // Read the prepared ticket on the editor's own worker before the next edit
 // acknowledges display. Join dispatch IDs and operand slices to checked rows.
-async function occurrences(page,info,reply) {
-  const {rows,edges,dispatches} = await page.evaluate(async ({revision,input,occurrences,operandEdges,reexecuted}) => {
+async function opcodeTables(page,{revision,input,reexecuted},occurrences = 0,operandEdges = 0) {
+  return page.evaluate(async ({revision,input,occurrences,operandEdges,reexecuted}) => {
     const worker = window.graphOwner;
     const read = (table,first,count) => new Promise((resolve,reject) => {
       const page = ({data}) => {
         if (data.id !== 0) return;
         worker.removeEventListener('message',page);
         if (data.error) reject(Error(data.error));
-        else resolve(data.opcodePage.items);
+        else {
+          const result = data.opcodePage;
+          if (result?.version !== 2 || result.sourceRevision !== revision || result.displayedStreamId !== input ||
+              result.table !== table || result.first !== first) reject(Error('Unexpected displayed opcode page'));
+          else resolve(result.items);
+        }
       };
       worker.addEventListener('message',page);
       worker.postMessage({command:'inspectGraphOpcodes',id:0,sourceRevision:revision,displayedStreamId:input,table,first,count});
@@ -133,8 +138,14 @@ async function occurrences(page,info,reply) {
       return items;
     };
     return {rows:await table('rows',occurrences,128),edges:await table('edges',operandEdges,512),
-      dispatches:await table('dispatches',reexecuted,512)};
-  },reply.opcodeReceipt);
+      dispatches:reexecuted ? await table('dispatches',reexecuted,512) : await read('dispatches',0,1)};
+  },{revision,input,reexecuted,occurrences,operandEdges});
+}
+
+async function occurrences(page,info,reply) {
+  const r = reply.opcodeReceipt;
+  const {rows,edges,dispatches} = await opcodeTables(page,r,r.occurrences,r.operandEdges);
+
   expect(rows).toHaveLength(reply.opcodeReceipt.occurrences);
   expect(edges).toHaveLength(reply.opcodeReceipt.operandEdges);
   expect(dispatches).toHaveLength(reply.stream.newSteps);
@@ -151,6 +162,19 @@ async function occurrences(page,info,reply) {
 
 test('blank editor repairs only the affected bulk expression subtree', {tag:'@desktop-only'}, async ({page},info) => {
   test.setTimeout(90000);
+  await page.addInitScript(() => {
+    window.Worker = class extends Worker {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener('message',event => {
+          if (!window.holdGraph || !event.data.opcodeReceipt) return;
+          event.stopImmediatePropagation();
+          window.holdGraph = false;
+          window.releaseGraph = () => this.dispatchEvent(new MessageEvent('message',{data:event.data}));
+        });
+      }
+    };
+  });
   await blank(page,parser);
   const cold = await edit(page,info,'(2+3)*(7-4)','15\n');
   await checked(page,cold);
@@ -198,24 +222,62 @@ test('blank editor repairs only the affected bulk expression subtree', {tag:'@de
   const restarted = await edit(page,info,'(2+3)*(7-4)','15\n');
   expect(restarted.stream.executionMode).toBe('fresh');
   await checked(page,restarted);
+  await test.step('a cancelled left edit cannot replace the subsequent right edit', async () => {
+    await page.evaluate(() => {window.holdGraph = true;});
+    await page.locator('#program-input').fill('(2+8)*(7-4)');
+    await page.locator('#execute').click();
+    await page.waitForFunction(() => typeof window.releaseGraph === 'function');
+    await page.locator('#cancel-execution').click();
+    const right = await edit(page,info,'(2+3)*(7-2)','25\n');
+    await checked(page,right);
+    expect(right.stream.previousRevision).toBe(restarted.id);
+    expect(dispatched(right)).not.toContain('evaluate_left');
+    expect(right.trace.calls.map(call => call.name)).not.toContain('evaluate_left');
+    await page.evaluate(() => window.releaseGraph());
+    await expect(page.locator('#execution-output')).toHaveText('25');
+    expect(JSON.parse(await page.locator('#execution-output').getAttribute('data-stream'))).toEqual(right.stream);
+    await checked(page,right);
+  });
 });
 
 for (const [name, program, edits] of [
   ['parity',parity,[['3','1',[0,1]],['5','1',[]],['4','0',[0,1]]]],
   ['ROT13',rot13,[['cat','png',[0,1,1,2,2,3]],['bat','ong',[0,1]],['bit','ovg',[1,2]],['big','ovt',[2,3]],
-    ['bigs','ovtf','control'],['big','ovt',[]]]],
-  ['Base64',base64,[['catdogx','Y2F0ZG9neA==',[0,4,4,8,8,12]],['batdogx','YmF0ZG9neA==',[1,2]],
-    ['batdigx','YmF0ZGlneA==',[6,7]],['batdige','YmF0ZGlnZQ==',[8,10]],['bat','YmF0','control'],['batdige','YmF0ZGlnZQ==',[]]]],
+    ['bigs','ovtf',[3,4]],['big','ovt',[],[[3,4]]],['big','ovt',[]]]],
   ['renamed Base64 helper',base64.replaceAll('encode_group','encode_three'),[['cat','Y2F0',[0,4]],['car','Y2Fy',[3,4]]]],
   ['write extents',writes,[['abc','abc|!ABC',[0,3,3,4,5,8]],['a','a|!A',[]],['','|!',[]],['abc','abc|!ABC',[0,3,5,8]]]],
 ]) test('blank editor checked '+name,{tag:'@desktop-only'},async ({page},info) => {
   test.setTimeout(90000);
   await blank(page,program);
-  for (const [stdin,output,edges] of edits) {
-    const reply = await edit(page,info,stdin,output,edges === 'control');
-    if (edges === 'control') continue;
+  let previous;
+  const writesByInput = new Map();
+  for (const [stdin,output,edges,retired] of edits) {
+    const reply = await edit(page,info,stdin,output);
     await checked(page,reply);
     expect(reply.stream.stdoutEdges).toEqual(edges);
+    const writes = reply.opcodeReceipt.writes;
+    if (writesByInput.has(stdin)) expect(writes).toEqual(writesByInput.get(stdin));
+    writesByInput.set(stdin,writes);
+    if (retired) {
+      const oldWrites = previous.opcodeReceipt.writes;
+      expect(writes).toEqual(oldWrites.slice(0,oldWrites.length-retired.length));
+      const effects = oldWrites.slice(-retired.length).map(write => ({
+        start:write.offset,end:write.offset+write.length,stream:1,occurrence:write.occurrence,site:write.span,
+      }));
+      expect(effects.map(effect => [effect.start,effect.end])).toEqual(retired);
+      const start = effects[0].start, end = effects.at(-1).end;
+      const preview = previous.result.output.slice(start,end);
+      expect(reply.stream.stdoutRemovals).toMatchObject([{start,end,preview,effects}]);
+      const badge = page.locator('#execution-output ~ .stdout-removal');
+      await expect(badge).toHaveCount(1);
+      await expect(badge).toContainText(JSON.stringify(preview));
+    }
+    if (previous?.stdin === stdin) {
+      expect(reply.stream.newSteps).toBe(0);
+      expect(reply.trace.rows).toEqual([]);
+      expect(reply.stream.stdoutRemovals).toEqual([]);
+      await expect(page.locator('#execution-output ~ .stdout-removal')).toHaveCount(0);
+    }
     if (name === 'parity' && stdin === '5') {
       await occurrences(page,info,reply);
       const called = reply.trace.rows.map(row => reply.trace.calls[row.invocation-1].name);
@@ -229,61 +291,40 @@ for (const [name, program, edits] of [
       for (const r of removed) expect(r.effects[0]).toMatchObject({stream:1,occurrence:expect.any(Number)});
       await expect(page.locator('#execution-output ~ .stdout-removal')).toHaveCount(2);
     }
+    previous = reply;
+  }
+  if (name === 'parity') {
+    // This program reads one digit. The ordinary backends can run the larger input.
+    const overGraphInputLimit = '5'.repeat(65537);
+    await edit(page,info,overGraphInputLimit,'1',{error:'input limit'});
+    const retry = await edit(page,info,previous.stdin,previous.result.output);
+    expect(retry.stream.newSteps).toBe(0);
+    expect(retry.opcodeReceipt.writes).toEqual(previous.opcodeReceipt.writes);
+    await checked(page,retry);
+    await test.step('retyping the displayed byte sends a zero-dispatch worker request', async () => {
+      await page.locator('#auto-execute').check();
+      await page.waitForFunction(id => window.graphEdits.at(-1)?.id > id,retry.id);
+      await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy','false');
+      const displayed = JSON.parse(await page.locator('#execution-output').getAttribute('data-stream'));
+      const input = page.locator('#program-input');
+      await input.focus();
+      await input.evaluate(el => el.setSelectionRange(0,1));
+      await input.press('4');
+      await page.waitForFunction(id => window.graphEdits.at(-1)?.id > id,displayed.revision);
+      await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy','false');
+      const same = await page.evaluate(() => window.graphEdits.at(-1));
+      expect(same.stdin).toBe('4');
+      expect(same.displayedStreamId).toBe(displayed.revision);
+      expect(same.stream.previousRevision).toBe(displayed.revision);
+      await checked(page,same);
+      expect(same.stream).toMatchObject({executionMode:'noop',newSteps:0,changedInputBytes:0});
+      expect(same.trace.rows).toEqual([]);
+      await info.attach('same-key receipt',{body:JSON.stringify(same),contentType:'application/json'});
+    });
   }
 });
 
-// The input and the pane are unchanged. Require a new worker receipt for the
-// actual keyboard event, including its guest and recorder counts.
-test('retyping an identical byte reaches the checked worker', {tag:'@desktop-only'}, async ({page},info) => {
-  await blank(page,parity);
-  const cold = await edit(page,info,'3','1');
-  await page.locator('#auto-execute').check();
-  await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy','false');
-  const input = page.locator('#program-input');
-  await input.focus();
-  await input.evaluate(el => el.setSelectionRange(0,1));
-  await input.press('3');
-  await page.waitForFunction(id => window.graphEdits.at(-1)?.id > id,cold.id);
-  await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy','false');
-  const same = await page.evaluate(() => window.graphEdits.at(-1));
-  await checked(page,same);
-  expect(same.stream).toMatchObject({executionMode:'noop',newSteps:0,changedInputBytes:0});
-  expect(same.trace.rows).toEqual([]);
-  await info.attach('same-key receipt',{body:JSON.stringify(same),contentType:'application/json'});
-});
-
-test('cancel and late delivery keep the last displayed Graph history', {tag:'@desktop-only'}, async ({page},info) => {
-  await page.addInitScript(() => {
-    window.Worker = class extends Worker {
-      constructor(...args) {
-        super(...args);
-        this.addEventListener('message',event => {
-          if (!window.holdGraph || !event.data.opcodeReceipt) return;
-          event.stopImmediatePropagation();
-          window.holdGraph = false;
-          window.releaseGraph = () => this.dispatchEvent(new MessageEvent('message',{data:event.data}));
-        });
-      }
-    };
-  });
-  await blank(page,parser);
-  const cold = await edit(page,info,'(2+3)*(7-4)','15\n');
-  await page.evaluate(() => {window.holdGraph = true;});
-  await page.locator('#program-input').fill('(2+8)*(7-4)');
-  await page.locator('#execute').click();
-  await page.waitForFunction(() => typeof window.releaseGraph === 'function');
-  await page.locator('#cancel-execution').click();
-  const right = await edit(page,info,'(2+3)*(7-2)','25\n');
-  await checked(page,right);
-  expect(right.stream.previousRevision).toBe(cold.id);
-  expect(right.trace.calls.map(call => call.name)).not.toContain('evaluate_left');
-  await page.evaluate(() => window.releaseGraph());
-  await expect(page.locator('#execution-output')).toHaveText('25');
-  expect(JSON.parse(await page.locator('#execution-output').getAttribute('data-stream'))).toEqual(right.stream);
-  await checked(page,right);
-});
-
-test('project ZIP reopens with its own checked Graph entry and stdin history', async ({page},info) => {
+test('project ZIP reopens with its own checked Graph entry and stdin history', {tag:'@mobile-only'}, async ({page},info) => {
   test.setTimeout(120000);
   const program = parser.replaceAll('evaluate_left','zip_left_operand');
   const base = '(2+3)*(7-4)', changed = '(2+8)*(7-4)';
@@ -308,7 +349,7 @@ test('project ZIP reopens with its own checked Graph entry and stdin history', a
   }
 
   async function run(stdin, stdout, mode, entry = 'main.tower') {
-    const reply = await edit(page,info,stdin,stdout,false,entry).finally(() => display(mode+' '+entry,true));
+    const reply = await edit(page,info,stdin,stdout,{entry}).finally(() => display(mode+' '+entry,true));
     expect(reply.source).toBe(program);
     expect(reply).toMatchObject({pointerBytes:4,optimize:false,comments:true});
     expectGraphWork(reply.stream,mode);
@@ -422,4 +463,72 @@ test('project ZIP reopens with its own checked Graph entry and stdin history', a
   const renamed = await run(base,'15\n','fresh',entry);
   expect(renamed.streamKey).not.toBe(restart.streamKey);
   await checkRepair(renamed,changed,'30\n',entry);
+});
+
+test('blank editor checked Base64',{tag:'@desktop-only'},async ({page},info) => {
+  test.setTimeout(90000);
+  await blank(page,base64);
+  const badge = page.locator('#execution-output ~ .stdout-removal');
+  async function run(stdin,mode,edges) {
+    const reply = await edit(page,info,stdin,Buffer.from(stdin).toString('base64'));
+    expect(reply.source).toBe(base64);
+    expect(reply.opcodeReceipt.truncated).toBe(false);
+    expectGraphWork(reply.stream,mode);
+    await checked(page,reply);
+    await expectPlainBackends(page);
+    expect(reply.stream.stdoutEdges).toEqual(edges);
+    return reply;
+  }
+  const cold = await run('catdogx','fresh',[0,4,4,8,8,12]);
+  await run('batdogx','repair',[1,2]);
+  await run('batdigx','repair',[6,7]);
+  const full = await run('batdige','repair',[8,10]);
+  const writes = full.opcodeReceipt.writes;
+  expect(writes).toEqual(cold.opcodeReceipt.writes);
+  expect(writes.map(w => [w.stream,w.offset,w.length])).toEqual([[1,0,4],[1,4,4],[1,8,4]]);
+
+  async function checkGroupReuse(reply) {
+    const {rows,dispatches:ids} = await opcodeTables(page,reply.opcodeReceipt,reply.opcodeReceipt.occurrences);
+    expect(rows).toHaveLength(reply.opcodeReceipt.occurrences);
+    expect(ids).toHaveLength(reply.stream.newSteps);
+    // The second visit to the top-level loop begins after write_group returns.
+    const headers = rows.filter(row => row.active && row.invocation === 0 &&
+      row.source?.file === reply.entry && row.source.start === base64.indexOf('loop {'));
+    const firstWrite = rows[writes[0].occurrence-1];
+    const [first,second] = headers.sort((a,b) => a.order-b.order);
+    expect(first.order).toBeLessThan(firstWrite.order);
+    expect(second.order).toBeGreaterThan(firstWrite.order);
+    const dispatched = ids.map(id => rows[id-1]);
+    expect(dispatched.filter(row => row.recorder || row.order < second.order)).toEqual([]);
+    const orders = dispatched.map(row => row.order);
+    await info.attach('Group reuse '+reply.id,{body:JSON.stringify({first,firstWrite,second,ids,orders}),contentType:'application/json'});
+    return ids;
+  }
+
+  const short = await run('bat','repair',[]);
+  expect(short.result.output).toBe('YmF0');
+  expect(short.opcodeReceipt.writes).toEqual([writes[0]]);
+  await checkGroupReuse(short);
+  const effects = writes.slice(1).map((write,i) => ({ordinal:i+1,occurrence:write.occurrence,
+    start:write.offset,end:write.offset+write.length,site:write.span,stream:write.stream}));
+  expect(short.stream.stdoutRemovals).toMatchObject([{start:4,end:12,preview:'ZGlnZQ==',effects}]);
+  await expect(badge).toHaveCount(1);
+  await expect(badge).toHaveAttribute('title','Previous stdout bytes [4, 12)');
+  await expect(badge).toContainText('"ZGlnZQ=="');
+
+  const undo = await run('batdige','repair',[4,8,8,12]);
+  expect(undo.opcodeReceipt.writes).toEqual(writes);
+  expect(undo.stream.outputChanges.map(change => change.occurrence)).toEqual(writes.slice(1).map(w => w.occurrence));
+  const restored = await checkGroupReuse(undo);
+  for (const write of writes.slice(1)) expect(restored).toContain(write.occurrence);
+  await expect(badge).toHaveCount(0);
+
+  const repeat = await run('batdige','noop',[]);
+  expect(repeat.opcodeReceipt.writes).toEqual(writes);
+  const {dispatches} = await opcodeTables(page,repeat.opcodeReceipt);
+  expect(dispatches).toEqual([]);
+  expect(repeat.trace.rows).toEqual([]);
+  expect(repeat.stream.stdoutRemovals).toEqual([]);
+  await expect(page.locator('.tw-executed,#execution-output mark')).toHaveCount(0);
+  await expect(badge).toHaveCount(0);
 });

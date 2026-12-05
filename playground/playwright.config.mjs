@@ -4,6 +4,11 @@ import { availableParallelism, totalmem } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 const baseURL = process.env.TOWER_TEST_URL ?? 'http://127.0.0.1:4173';
 
+// A local Linux release owns its server. Explicit URLs and interactive runs
+// continue to use Playwright's ordinary server selection.
+const ownServer = process.platform === 'linux' && process.env.TOWER_REQUIRE_BACKENDS === '1' &&
+  process.env.TOWER_TEST_URL === undefined;
+
 function releaseWorkers() {
   const memoryFloor = 16 * 1024 ** 3;
   if (process.platform !== 'linux' || process.env.TOWER_REQUIRE_BACKENDS !== '1' ||
@@ -38,7 +43,7 @@ function releaseWorkers() {
       group = dirname(group);
     }
   }
-  return 4;
+  return Number(process.env.TOWER_BUILD_JOBS) >= 8 ? 6 : 4;
 }
 
 export default defineConfig({
@@ -47,7 +52,9 @@ export default defineConfig({
   timeout: 30000,
   expect: { timeout: 10000 },
   workers: releaseWorkers(),
-  use: { baseURL, trace: 'retain-on-failure', screenshot: 'only-on-failure',
+  use: { baseURL, trace: process.env.TOWER_REQUIRE_BACKENDS === '1'
+      ? {mode:'retain-on-failure', screenshots:true, snapshots:false}
+      : 'retain-on-failure', screenshot: 'only-on-failure',
     // Language tests retain their original Wasm-only selection. Detection tests
     // explicitly start with empty storage instead of depending on the test host.
     storageState: { cookies: [], origins: [{ origin: new URL(baseURL).origin, localStorage: [
@@ -70,5 +77,6 @@ export default defineConfig({
       grepInvert: [/@module-resolution\b/, /@desktop-only\b/],
     },
   ],
-  webServer: { command: 'node scripts/serve.mjs', url: baseURL, reuseExistingServer: true },
+  globalSetup: ownServer ? './scripts/serve.mjs' : undefined,
+  webServer: ownServer ? undefined : { command: 'node scripts/serve.mjs', url: baseURL, reuseExistingServer: true },
 });

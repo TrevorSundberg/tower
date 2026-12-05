@@ -1,6 +1,6 @@
 import { outputText } from './output-text.mjs';
 import {expectWorkspaceViewport, openIncrement, selectDocument, downloadedProject, revealDiagnostics, savedProject, renameBedrockKeyword} from './project-helpers.mjs';
-import { test, expect } from '@playwright/test';
+import { test, expect } from './failure-diagnostics.mjs';
 async function setSource(page, text) {
   await page.locator('#editor').click({ position: { x: 80, y: 20 } });
   await page.getByRole('textbox', { name: 'Tower source' }).press('ControlOrMeta+a');

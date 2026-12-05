@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
-import {test,expect} from '@playwright/test';
+import {test,expect} from './failure-diagnostics.mjs';
 import {exportProject, importProject} from '../../src/project-archive.mjs';
 import {outputText} from './output-text.mjs';
 

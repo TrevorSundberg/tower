@@ -1,6 +1,6 @@
 import { outputText } from './output-text.mjs';
 import {selectDocument} from './project-helpers.mjs';
-import {test,expect} from '@playwright/test';
+import {test,expect} from './failure-diagnostics.mjs';
 
 test('Templates run in both workers and show concrete shared foundation output',async({page},info)=>{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));

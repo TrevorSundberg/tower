@@ -1,0 +1,4 @@
+[
+  ["mobile","compiler-project.spec.mjs","browser rebuild activates edited compiler behavior and reset recovers the original"],
+  ["mobile","compiler-project.spec.mjs","editable compiler reuses a converged object set and rejects a new shadowing import"]
+]

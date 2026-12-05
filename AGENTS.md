@@ -2,18 +2,58 @@ Do NOT modify todo.txt.
 
 ## Workflow and evidence
 
-- Work directly on main. Start with `git pull --rebase` and preserve local
-  commits. Fetch again before publishing. If main has advanced, reconcile
-  concurrent changes, validate the combined result, and retry a normal
-  fast-forward push to main. Preserve unpublished work and original evidence.
-- Jenkins verifies the pushed main revision. Only its successful matching
-  build may supply the site archive. Verify the revision and archive digest
-  in the [live receipt](https://tower-lang.org/kinmen-build.json) through the
-  [publication procedure](playground/README.md#checks). Leave the last
-  verified site in service while the next build is pending or failed.
-- For existing PRs, including drafts, record the PR number, reviewed head,
-  integration commit and validation or outstanding failure for each batch.
-  Coordinate semantic conflicts with the owning project manager.
+- Work directly on `main`. Start with `git pull --rebase` and preserve
+  unpublished work. Before **every commit**, including documentation, fetch
+  the target and reconcile concurrent changes with the owners. Stage the
+  intended files. Record the upstream commit and the tree from `git write-tree`.
+- Every contributor must pass the full Tower Jenkins recipe below on that
+  exact tree before committing. Use a clean executor workspace containing
+  the staged content, including new files. Retain the tree ID, toolchain,
+  settings, commands, logs and results. A failed, unavailable or interrupted
+  stage leaves the change uncommitted until the full run passes.
+- Enable the tracked hooks before the first commit. In a clone with no custom
+  hooks, use `git config --local core.hooksPath .githooks`. On managed
+  checkouts keep the Fleet dispatchers. With other existing hooks, chain
+  each corresponding tracked hook and propagate a failure from either.
+  The pre-commit hook reads Git's effective index for partial commits.
+  The merge and apply hooks cover automatic commits, and
+  `prepare-commit-msg` covers replay by the merge rebase sequencer.
+- A capable Linux executor runs the full recipe in an isolated checkout
+  whose detached HEAD has the staged tree, so nested platform packaging
+  sees the same sources. A controller can verify Jenkins' signed success
+  receipt from the common Git directory under
+  `tower-presubmit/<base>/<tree>.json` with its adjacent `.sig` file.
+  Retain the base, tree, job, build, archive digest and terminal console.
+  The signed receipt must include a positive `runtimeMs` of at most
+  1,200,000. The pre-push hook rechecks the destination main and the trees
+  being published. Keep it enabled for direct `git push` and
+  `kinmen-jobs publish` in the registered checkout. For branches and tags
+  pointing to commits, qualify every outgoing commit tree against current
+  main. Reuse a result only for the same tree, target base and full recipe.
+- Target 10 minutes for the complete Jenkins build and keep the maximum at
+  20 minutes, from executor start through required artifact packaging and
+  verification. Record queue wait separately. Before every commit, the full
+  required recipe must pass on the exact staged tree within that budget.
+  A timeout or an incomplete run fails qualification.
+- Use measured stage timings to choose which redundant tests to cut and
+  which fixtures to simplify first. When several cases exercise the same
+  user workflow, share setup and combine their assertions in one quick
+  end-to-end test. Preserve coverage of distinct failure modes, platforms and
+  critical user behavior. Record what each removed test covered and verify
+  that the retained check catches the regression.
+- Immediately before committing, verify that the candidate still matches
+  the passing tree. Before pushing, fetch again and verify that
+  `git rev-parse 'HEAD^{tree}'` matches the passing tree and that upstream
+  still points to the tested base. If either changed, reconcile and repeat
+  the full precommit check. With both identifiers verified, use
+  `kinmen-jobs publish` from the registered checkout for a normal fast-forward
+  push to `main`. A push race requires a fresh base check. Apply the same
+  full precommit gate before creating a rebased replacement commit.
+- Jenkins verifies the pushed revision and publishes only its successful
+  matching site archive. Check the published revision and archive SHA-256
+  against the [live receipt](https://tower-lang.org/kinmen-build.json).
+  Keep new CI on Jenkins and existing Windows exceptions on their assigned
+  workflows.
 - Before work, read relevant entries in
   [the project journal](docs/temporal-opcode-research-journal.md) and applicable
   design/handoff docs. Maintain that journal throughout substantive work: sources,
@@ -33,6 +73,50 @@ Do NOT modify todo.txt.
   independently by touching only that file. The executable must rebuild once
   and the next invocation must be clean. Object-only outputs should stay clean
   when only the link runtime changes.
+
+## Tower Jenkins recipe
+
+Run `bash ./internal.sh` from the repository root on the standard Linux x64
+Jenkins executor with the job's environment. The repository's Docker entry
+point is `bash ./build.sh` on a compatible worker. It builds the Linux amd64
+image, mounts the checkout, and invokes the same full script. Match the job's
+`TOWER_BUILD_JOBS` and browser configuration. For example, build 386 granted
+14 build jobs (5 native, 5 address sanitizer, 4 thread sanitizer) and ran
+Playwright with four workers. Use the assigned worker for builds, browser
+tests and measurements. Keep the coordination host available.
+
+The [image definition](docker/Dockerfile) lists the Linux development tools,
+including Clang/LLVM/LLD 19, compiler-rt, GCC and the native startup objects,
+CMake, Ninja, Make, AArch64 cross tools and sysroot, QEMU and SPIR-V tools.
+Use the checked-in Linux x64 bootstrap, WASI SDK 34, the locked npm packages,
+Node 22 for the editor tests (`TOWER_EDITOR_NODE_BIN` on Jenkins), and the
+locked Playwright Chromium with its system dependencies. Use an executor
+that can run the sanitizer binaries.
+
+The [full script](internal.sh) owns the stage order and settings.
+
+1. Verify the bootstrap and run the timed native, ASan/LSan and TSan lanes.
+   Run the language and editor checks, hosted ELF link and execution checks,
+   WASI tests, bootstrap comparison and IDE reactor tests.
+2. Run the linker handoffs, build the portable, threaded and LLVM reactors,
+   and run native and target checks, including the linked WebGPU stages.
+3. Install Chromium. Build the site with `TOWER_REQUIRE_THREADS=1` and
+   `TOWER_REQUIRE_BACKENDS=1`, including the first-edit object package and
+   manifest. Run the Node tests, browser export checks, full desktop and
+   mobile Playwright suite, local deployment verification and Windows and
+   Apple package handoffs. Follow the [platform inventory](docs/ci/platform-checks.md)
+   for checks that run on matching hardware.
+
+Use the assigned project identity to inspect the selected revision with
+`kinmen-jobs builds show NUMBER`, timing data with `kinmen-jobs builds timing NUMBER`
+and the original output with `kinmen-jobs builds log NUMBER`.
+After success, `kinmen-jobs builds artifact NUMBER DESTINATION` downloads
+and verifies the archived site. The manager CLI accepts the assigned
+`KINMEN_MANAGER_ID` or an explicit `--manager` argument. Workers with the
+assigned Git helper use `git kinmen-builds show NUMBER` and
+`git kinmen-builds log NUMBER`. A normal main build checks the published commit.
+For precommit validation, identify the actual candidate tree separately
+from any base commit recorded by a packaging script.
 
 ## Tower implementation and bootstrapping
 
@@ -60,9 +144,9 @@ Do NOT modify todo.txt.
   development bootstrap from a validated portable release. See
   [bootstrap distribution](docs/bootstrap-distribution.md) and
   [bootstrap resources](bootstrap/README.md).
-- Documentation-only deployment reuses verified runtime assets and preserves
-  their build-source identity and concurrent publication receipts. Do not rebuild
-  unchanged binaries or relabel old checks as validation of new compiler sources.
+- When the release recipe reuses verified runtime assets for a documentation
+  change, retain their original build-source identity and publication receipts.
+  Run the full recipe on the documentation tree before committing.
 
 ## Platform edits for temporal files and Playground stdin
 
@@ -352,6 +436,14 @@ Read the relevant contracts before changing syntax or migrating callers:
   State host, compiler, target, flags, worker count, warm/cold state and samples;
   separate microbenchmarks from end-to-end claims. Documentation-only changes
   record why runtime performance/memory measurements are inapplicable.
+- For a frontend comparison, set `TOWER_NATIVE_BUILD` to the absolute path of
+  the release build. From `scaffolding/` run
+  `/usr/bin/time -v "$TOWER_NATIVE_BUILD/tower-frontend-tests" "$PWD" iteration-cold`
+  and repeat with `iteration-installed`. For browser execution, serve the
+  built site with `npm run serve --prefix playground` on the measurement
+  worker, then run `npm run profile --prefix playground` against it.
+  Set `TOWER_PROFILE_URL` when using a different served URL. Keep the same
+  isolated executor, fixtures and hardware for both sides of a comparison.
 - Validate independently against known-correct/reference behavior where possible.
   Use focused regression, differential, round-trip, malformed-input, stress and
   reproducible fuzz/property cases appropriate to the change; keep test logic in
@@ -361,16 +453,13 @@ Read the relevant contracts before changing syntax or migrating callers:
   race freedom in every execution.
 - Compile the smallest changed unit first. Run `tower-lr-work-tests RESOURCE_ROOT`
   with `type-smoke` for type/query changes, `control-smoke` for lexical control,
-  or `query-smoke` for scheduler/staging continuations. Inspect logs at phase
-  boundaries and reuse unaffected evidence. Reserve full native/bootstrap/browser
-  and compiler-generation matrices for a frozen publication milestone or changed
-  ownership contracts; do not restart passing matrices for every handler.
+  or `query-smoke` for scheduler/staging continuations. Use these checks during
+  development. Run the full Jenkins recipe on each final candidate tree.
 - At final validation of code changes, run applicable supported memory/undefined-
   behavior and race/thread sanitization passes plus targeted concurrency stress.
   Fix findings; report unsupported instrumentation and remaining coverage gaps
   explicitly. Do not claim a serial allocator check sanitizes threaded Tower code.
-  This replaces the former blanket sanitizer prohibition; keep expensive checks
-  at the milestone boundary, without broad source cleanup or formatting sweeps.
+  Keep sanitizer startup failures and completed test results separately identifiable.
 - For a threaded sanitizer run, use the executable's link map to identify
   the allocator and worker transport it actually uses. Check the changed
   function for instrumentation and exercise it through the ordinary entry
@@ -387,9 +476,9 @@ Read the relevant contracts before changing syntax or migrating callers:
 
 ## Intgine comparison and port
 
-These requirements apply to the Intgine effort. The Tower distributed compiler
-manager owns implementation and qualification of temporal execution. Coordinate
-compiler dependencies with that manager through the President.
+These requirements apply to the Intgine effort. The compiler project owns
+implementation and qualification of temporal execution. Coordinate compiler
+dependencies with its assigned owner through the President.
 
 - Publish the live comparison before beginning the port. Use the authorized
   Unity Editor CLI on a detached fixture, pin the Editor, Burst, Entities and

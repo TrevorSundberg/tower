@@ -1,5 +1,5 @@
 import {selectDocument} from './project-helpers.mjs';
-import { test, expect } from '@playwright/test';
+import { test, expect } from './failure-diagnostics.mjs';
 import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
 import { outputText } from './output-text.mjs';

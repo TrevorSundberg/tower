@@ -65,6 +65,7 @@ install(FILES scaffolding/host/memory.tower scaffolding/host/memory_libc.tower s
 install(FILES scaffolding/compiler/generic_registry.tower scaffolding/compiler/generic_registry_types.tower
   scaffolding/compiler/entity_require.tower DESTINATION scc-suite/share/tower/compiler ${scc_install})
 install(FILES scaffolding/tests/entities.tower scaffolding/tests/entities_test.tower scaffolding/tests/entities.expected
+  scaffolding/tests/entity_plain_finalizer.tower
   scaffolding/tests/entity_views.tower scaffolding/tests/entity_views_test.tower scaffolding/tests/entity_views.expected
   scaffolding/tests/generic_registry.tower scaffolding/tests/generic_registry_test.tower scaffolding/tests/generic_registry.expected
   scaffolding/tests/generic_body_budget.tower scaffolding/tests/entity_store.tower scaffolding/tests/entity_store_test.tower
@@ -72,7 +73,7 @@ install(FILES scaffolding/tests/entities.tower scaffolding/tests/entities_test.t
   scaffolding/tests/compiler_buffer_contract.tower scaffolding/tests/compiler_buffer_contract_test.tower
   scaffolding/tests/work_arena_shared_fixture.tower scaffolding/tests/work_arena_shared_fixture_test.tower
   scaffolding/tests/work_arena_fault_fixture.tower scaffolding/tests/work_arena_fault_fixture_test.tower
-  scaffolding/tests/entity_stage_ownership_cases.tower
+  scaffolding/tests/entity_stage_ownership_cases.tower scaffolding/tests/entity_storage_finalizer.tower
   scaffolding/tests/decimal_round_trips.tower scaffolding/tests/decimal_round_trips_test.tower
   scaffolding/tests/graph_components_checks_test.tower scaffolding/tests/utility_checks.tower
   scaffolding/tests/narrow_foreign.tower scaffolding/tests/narrow_foreign_test.tower

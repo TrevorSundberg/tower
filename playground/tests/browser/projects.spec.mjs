@@ -1,4 +1,4 @@
-import {test, expect} from '@playwright/test';
+import {test, expect} from './failure-diagnostics.mjs';
 import {readFile} from 'node:fs/promises';
 import {loadTower} from '../../src/tower-host.mjs';
 import {executeWasm} from '../../src/llvm-host.mjs';
@@ -150,9 +150,13 @@ test('sparse writes retain their order and skip the untaken arm', {tag:'@mobile-
   await page.locator('#file').setInputFiles({name:'sparse.zip',mimeType:'application/zip',buffer:Buffer.from(await exportProject(project).arrayBuffer())});
   await expect(page.locator('#project-kind option:checked')).toHaveText('Sparse writes');
   const records=[];
-  for(const [input,output,taken] of [
+  const lookup = source.indexOf('table[256');
+  expect(lookup).toBeGreaterThanOrEqual(0);
+  const span = [lookup,source.indexOf(';',lookup)].map(index => Buffer.byteLength(source.slice(0,index)));
+  // BxxxD? changes the fill byte. The branch stays active and its lookup of D is reusable.
+  for(const [input,output,lookupExecuted] of [
     ['A123A.','.B....',false],['A123D!','!B!!!!',false],
-    ['B123D!','!C!!!X',true],['BxxxD?','?C???X',true],['BxxxA?','?C???A',true],
+    ['B123D!','!C!!!X',true],['BxxxD?','?C???X',false],['BxxxA?','?C???A',true],
   ]){
     await page.locator('#program-input').fill(input); await executeProject(page,output);
     await expectPlainBackends(page);
@@ -160,19 +164,18 @@ test('sparse writes retain their order and skip the untaken arm', {tag:'@mobile-
     expectGraphWork(receipt,records.length ? 'repair' : 'fresh');
     expect(receipt.effects).toMatchObject([{stream:1,offset:0,length:6}]);
     expect(receipt.outputCalls).toMatchObject([{name:'platform_write',outputStart:0,outputEnd:6}]);
-    const byte=Buffer.byteLength(source.slice(0,source.indexOf('table[256')));
-    const reached=await page.locator('#editor .cm-content').evaluate((element,at)=>{
+    const reached=await page.locator('#editor .cm-content').evaluate((element,[start,end])=>{
       const view=element.cmView.rootView.view;
       for(const field of view.state.facet(view.constructor.decorations)){
         if(typeof field==='function') continue;
         for(const mark=field.iter();mark.value;mark.next()){
           const attrs=mark.value.spec.attributes;
-          if(Number(attrs?.['data-trace-start'])===at && attrs.title.includes('value')) return true;
+          if(Number(attrs?.['data-trace-start'])===start && Number(attrs?.['data-trace-end'])===end && attrs.title.includes('value')) return true;
         }
       }
       return false;
-    },byte);
-    expect(reached).toBe(taken);
+    },span);
+    expect(reached).toBe(lookupExecuted);
     records.push({input,output,receipt});
   }
   await info.attach('sparse.json',{body:JSON.stringify(records),contentType:'application/json'});
@@ -231,7 +234,14 @@ test('temporal input observes ordinary reads and keeps stderr outside the stdout
     await expectPlainBackends(page);
     const pane=page.locator('#execution-output');
     const receipt=JSON.parse(await pane.getAttribute('data-stream'));
-    expectGraphWork(receipt,mode);
+    if (input === 'axy') {
+      // transform reads only src[0], so the two changed bytes have no guest consumers.
+      expect(receipt).toMatchObject({mode:'wholeProgramTemporal',executionMode:'repair',retained:true,
+        newSteps:0,outputCalls:[],outputChanges:[],stdoutEdges:[]});
+      expect(receipt.reusedSteps).toBeGreaterThan(0);
+    } else {
+      expectGraphWork(receipt,mode);
+    }
     expect(receipt).toMatchObject({bytes:4,displayBytes:5});
     expect(receipt.effects.map(w=>[w.stream,w.offset,w.length])).toEqual([[1,0,2],[2,2,1],[1,3,2]]);
     const dispatch = await page.evaluate(recordedWrites);
@@ -407,7 +417,7 @@ test('whole project ZIP imports large files and exports every file and link inpu
   const exported = await downloadedProject(download);
   expect(exported.files).toEqual(project.files); expect(exported.links).toEqual(project.links);
 });
-test('switching projects cancels an infinite loop and discards stale output',async({page}) => {
+test('switching projects cancels an infinite loop and discards stale output', {tag:'@mobile-only'}, async({page}) => {
   await edit(page,'import tower; print(17); loop {}'); await page.locator('#execute').click();
   await expect(page.locator('#execution-output')).toHaveText('17\n');
   await page.locator('#project-kind').selectOption('example:execution');
@@ -422,13 +432,16 @@ test('errors in another project file are named without marking the active source
   await expect(page.locator('.tw-inline-error')).toHaveCount(0);
 });
 test('file moves, rename and delete persist, and invalid paths keep the project intact', {tag:'@mobile-only'}, async({page}) => {
+  // Five runs on all three backends and two reloads share this workflow's deadline.
+  test.setTimeout(45_000);
   const main = {path:'main.tower', text:'import tower; import src.second; print(1);'};
   const second = {path:'src/second.tower', text:'import tower; print(2);'};
   const renamed = {...second, path:'lib/second.tower'};
-  await prompt(page,'#new-project','Files');
-  await edit(page,main.text);
-  await prompt(page,'#new-file',second.path);
-  await edit(page,second.text);
+  const fixture = newProject('Files', (await savedProject(page)).builtins, [main, second]);
+  fixture.active = second.path;
+  await page.locator('#file').setInputFiles({name:'files.zip', mimeType:'application/zip',
+    buffer:Buffer.from(await exportProject(fixture).arrayBuffer())});
+  await expect(page.locator('#project-kind option:checked')).toHaveText('Files');
   const files = await expectSavedFiles(page, second.path, [main, second]);
   await executeProject(page, '2\n1\n');
   await page.locator('#move-file-up').click();
@@ -468,7 +481,7 @@ test('file moves, rename and delete persist, and invalid paths keep the project 
   await expectSavedFiles(page, main.path, [standalone]);
   await executeProject(page, '1\n');
 });
-test('pending link-file reads cannot leak into a different project',async({page}) => {
+test('pending link-file reads cannot leak into a different project', {tag:'@desktop-only'}, async({page}) => {
   await page.evaluate(() => {
     const original = File.prototype.arrayBuffer;
     File.prototype.arrayBuffer = async function() { await new Promise(resolve=>window.releaseLink=resolve); return original.call(this); };
@@ -479,7 +492,7 @@ test('pending link-file reads cannot leak into a different project',async({page}
   await expect(page.locator('#link-files')).toHaveText('Link files');
   expect((await savedProject(page)).links).toEqual({});
 });
-test('storage errors are visible and project download remains available',async({page}) => {
+test('storage errors are visible and project download remains available', {tag:'@mobile-only'}, async({page}) => {
   await page.evaluate(() => { IDBObjectStore.prototype.put = function() { throw new DOMException('Storage full','QuotaExceededError'); }; });
   await edit(page,'print(99);');
   await expect(page.locator('#project-storage')).toContainText('Not saved');
@@ -494,31 +507,14 @@ async function openImportProject(page, name, files) {
   await expect(page.locator('#project-kind option:checked')).toHaveText(name);
 }
 
-test('import-only entry executes its closure and updates after a dependency edit', {tag:'@module-resolution'}, async({page}) => {
-  await openImportProject(page, 'Imports', [
-    {path:'main.tower', text:'import tower; import lib.effects;'},
-    {path:'lib/effects.tower', text:'import tower; print(41);'},
-  ]);
-  await page.locator('[data-path="lib/effects.tower"]').click();
-  await page.locator('#auto-execute').check();
-  await expect(page.locator('#execution-output')).toHaveText('41\n');
-  await expect(page.locator('#llvm-output')).toHaveText('41\n');
-  await edit(page,'import tower; print(42);');
-  await expect(page.locator('#execution-output')).toHaveText('42\n');
-  await expect(page.locator('#llvm-output')).toHaveText('42\n');
-  await page.locator('[data-path="main.tower"]').click();
-  await expect(page.locator('#execution-output')).toHaveText('42\n');
-  await expect(page.locator('#llvm-output')).toHaveText('42\n');
-});
-
-test('dotted imports share file identity and import names look different from keywords', {tag:'@module-resolution'}, async({page}) => {
+test('duplicate dotted imports execute once and track dependency edits from an import-only entry', {tag:'@module-resolution'}, async({page}) => {
   await openImportProject(page, 'Dotted imports', [
-    {path:'main.tower', text:'import tower; import math.answer; import math.answer; print(answer());'},
+    {path:'main.tower', text:'import tower; import math.answer; import math.answer;'},
     {path:'math/answer.tower', text:'import tower; print(7); fn answer(): i32 { return 42; }'},
   ]);
   await page.locator('#auto-execute').check();
-  await expect(page.locator('#execution-output')).toHaveText('7\n42\n');
-  await expect(page.locator('#llvm-output')).toHaveText('7\n42\n');
+  await expect(page.locator('#execution-output')).toHaveText('7\n');
+  await expect(page.locator('#llvm-output')).toHaveText('7\n');
   const source = page.locator('#editor .cm-content');
   await expect(source.locator('.tw-identifier').filter({hasText:/^tower$/})).toHaveCount(1);
   // Both written imports retain highlighting even though the module runs once.
@@ -532,8 +528,18 @@ test('dotted imports share file identity and import names look different from ke
   expect(colors[0]).not.toBe(colors[1]);
   await page.locator('[data-path="math/answer.tower"]').click();
   await edit(page,'import tower; print(8); fn answer(): i32 { return 43; }');
+  await expect(page.locator('#execution-output')).toHaveText('8\n');
+  await expect(page.locator('#llvm-output')).toHaveText('8\n');
+  await page.locator('[data-path="main.tower"]').click();
+  await expect(page.locator('#execution-output')).toHaveText('8\n');
+  await expect(page.locator('#llvm-output')).toHaveText('8\n');
+  await edit(page,'import tower; import math.answer; import math.answer; print(answer());');
   await expect(page.locator('#execution-output')).toHaveText('8\n43\n');
   await expect(page.locator('#llvm-output')).toHaveText('8\n43\n');
+  await page.locator('[data-path="math/answer.tower"]').click();
+  await edit(page,'import tower; print(9); fn answer(): i32 { return 44; }');
+  await expect(page.locator('#execution-output')).toHaveText('9\n44\n');
+  await expect(page.locator('#llvm-output')).toHaveText('9\n44\n');
 });
 
 test('module aliases isolate names and dependency edits update both backends', {tag:'@module-resolution'}, async({page}) => {

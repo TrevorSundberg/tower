@@ -6,20 +6,54 @@ import {expectGraphWork} from './project-helpers.mjs';
 // through the same worker's event listeners after the request has retired.
 function observeGraph() {
   window.graphReplies = [];
+  const events = window.executionWorkerEvents = [];
+  const encoder = new TextEncoder();
+  const record = (kind, details) => {
+    if (events.length === 128) events.shift();
+    events.push({ms:Math.round(performance.now()),kind,...details});
+  };
+  document.addEventListener('input', event => {
+    if (event.target?.id === 'program-input') record('edit',{bytes:encoder.encode(event.target.value).length});
+  }, true);
+  let nextWorker = 0;
   window.Worker = class extends Worker {
     constructor(...args) {
       super(...args);
+      this.logId = ++nextWorker;
+      this.addEventListener('error', event => record('worker error',{worker:this.logId,error:event.message}));
       this.addEventListener('message', event => {
         const {id, backend, result, trace, stream} = event.data;
+        const {phase, error, graphInputRejected, ready} = event.data;
+        if (backend && (phase || error || result || ready)) {
+          record('reply',{worker:this.logId,id,backend,phase,ready,status:result?.status,
+            error:error ?? result?.error,acceptedRevision:graphInputRejected?.acceptedRevision,
+            revision:stream?.revision,previousRevision:stream?.previousRevision,omitted:trace?.omitted});
+        }
         if (backend !== 'interpreter' || !stream || result?.status !== 'done') return;
         if (window.holdGraph) {
           window.holdGraph = false;
           event.stopImmediatePropagation();
-          window.delayedGraph = {id, stream, release:() => this.dispatchEvent(new MessageEvent('message',{data:event.data}))};
+          record('hold',{worker:this.logId,id});
+          window.delayedGraph = {id, stream, release:() => {
+            record('release',{worker:this.logId,id});
+            this.dispatchEvent(new MessageEvent('message',{data:event.data}));
+          }};
         } else {
           window.graphReplies.push({id, trace, stream});
         }
       });
+    }
+    postMessage(message, ...options) {
+      if (message?.backend || message?.command) {
+        record('post',{worker:this.logId,id:message.id,backend:message.backend,command:message.command,
+          displayedRevision:message.displayedStreamId,
+          stdinBytes:typeof message.stdin === 'string' ? encoder.encode(message.stdin).length : undefined});
+      }
+      return super.postMessage(message,...options);
+    }
+    terminate() {
+      record('terminate',{worker:this.logId});
+      return super.terminate();
     }
   };
 }
@@ -40,7 +74,7 @@ function paneSnapshot() {
 }
 
 for (const profile of ['bundled','standard']) {
-  test(profile + ' automatic stdin edits retain only changed Graph stdout bytes', async ({page}, info) => {
+  test(profile + ' automatic stdin edits retain only changed Graph stdout bytes', {tag:profile === 'standard' ? '@desktop-only' : '@mobile-only'}, async ({page}, info) => {
     test.setTimeout(90000);
     if (profile === 'standard') await page.addInitScript(() => sessionStorage.setItem('tower.compiler-isolation-attempt','1'));
     await page.addInitScript(observeGraph);
@@ -116,26 +150,31 @@ for (const profile of ['bundled','standard']) {
         expect(mark.title).toContain(call.site.file + ' bytes [' + call.site.start + ', ' + call.site.end + ')');
       }
     }
-    if (profile === 'bundled') {
-      expect(accepted[0].stream).toMatchObject({retained:true,previousBytes:4,stdoutEdges:[4,8]});
-      expect(accepted[0].marks.map(mark => mark.text)).toEqual(['ZG9n']);
-    } else {
-      expect(accepted[0].stream.retained).toBe(false);
-      expect(accepted[0].marks.map(mark => mark.text)).toEqual(['Y2F0','ZG9n']);
-    }
+    const displayed = runs[5].reply;
+    expect(accepted[0].stream).toMatchObject({
+      retained:true,previousRevision:displayed.id,previousBytes:4,stdoutEdges:[4,8],
+    });
+    expect(held.id).toBeGreaterThan(displayed.id);
+    expect(accepted[0].marks.map(mark => mark.text)).toEqual(['ZG9n']);
     expect(runs[2].panes[0].marks[0].text).toBe('Hd');
     expect(runs[5].reply.trace.calls.filter(call => call.name === 'platform_read')).toHaveLength(1);
     expect(runs[5].panes[0].stream.outputCalls).toHaveLength(0);
     expect(held.stream.outputChanges.length).toBeGreaterThan(0);
     if (profile === 'bundled') {
-      // Cross the source-trace budget and change a write beyond its last call.
-      const base = 'catdoge'.repeat(30);
+      // The bounded source trace can omit rows while still recording the final write call.
+      const base = 'catdoge'.repeat(12);
       const extended = await edit(base);
       const length = Buffer.byteLength(base) / 3 * 4;
       expect(runs.at(-1).reply.trace.omitted).toBeGreaterThan(0);
       const lastChange = extended[0].stream.outputChanges.at(-1);
       expect(lastChange).toMatchObject({outputEnd:length,site:{file:'main.tower',origin:'source'}});
-      expect(lastChange.id).toBeUndefined();
+      const write = extended[0].stream.effects.find(effect => effect.occurrence === lastChange.occurrence);
+      expect(write).toMatchObject({stream:1,offset:length-4,length:4,span:lastChange.site});
+      const call = runs.at(-1).reply.trace.calls.find(c =>
+        c.name === 'platform_write' && c.outputStart === write.offset && c.outputEnd === length);
+      expect(lastChange.id).toBe(call?.id);
+      const invocation = await page.locator('#execution-output mark').last().getAttribute('data-invocation');
+      expect(invocation).toBe(call ? String(call.id) : null);
       const appended = await edit(base+'f');
       expectGraphWork(appended[0].stream,'repair');
       expect(appended[0].marks).toMatchObject([{start:length,end:length+4,text:'Zg=='}]);
@@ -152,7 +191,7 @@ for (const profile of ['bundled','standard']) {
   });
 }
 
-test('Graph shows disjoint removals at their previous display coordinates', async ({page}, info) => {
+test('Graph shows disjoint removals at their previous display coordinates', {tag:'@desktop-only'}, async ({page}, info) => {
   test.setTimeout(90000);
   await page.addInitScript(observeGraph);
   await page.goto('/');

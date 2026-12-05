@@ -1,5 +1,5 @@
 import {selectDocument, downloadedProject, revealDiagnostics, savedSource} from './project-helpers.mjs';
-import { test, expect } from '@playwright/test';
+import { test, expect } from './failure-diagnostics.mjs';
 import { readFile } from 'node:fs/promises';
 const numberToken = "[number] token Number = /[0-9]+/;\n";
 const base = numberToken + "parse Variable = Identifier;\nparse Expression = Identifier | Number;\nparse Statement = Expression ';';\n";
@@ -34,7 +34,7 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('#status')).toContainText('Complete');
 });
 
-test('slow parsing has no deadline and can be cancelled or superseded', async ({page}) => {
+test('slow parsing has no deadline and can be cancelled or superseded', {tag:'@desktop-only'}, async ({page}) => {
   test.setTimeout(45000);
   await page.locator('#auto-execute').uncheck();
   const parser = () => page.workers().find(worker => new URL(worker.url()).pathname.endsWith('/worker.js'));
@@ -153,7 +153,7 @@ test('whole-document tree selects roots, nested nodes and replacements', async (
   await expect(page.locator('.expanded-code')).toHaveCount(0);
 });
 
-test('live edit installs new keywords; comments and quoted strings keep their classification', async ({ page }) => {
+test('live edit installs new keywords; comments and quoted strings keep their classification', {tag:'@mobile-only'}, async ({ page }) => {
   const source = base + 'for;\n' + loop + 'for(item in items){}\n' +
     "parse ForEach = 'walk' '(' $Variable 'in' $Expression ')' '{' $Statement* '}';\n" + 'for;forest;walk(entry in entries){}';
   await setSource(page, source);
@@ -279,7 +279,7 @@ test('the error shortcut reveals errors outside the editor viewport', async ({ p
   await expect(page.locator('.tw-error-range')).toBeInViewport();
 });
 
-test('continuous typing updates highlighting and reuses the WASM worker and grammar tables', async ({ page }) => {
+test('continuous typing updates highlighting and reuses the WASM worker and grammar tables', {tag:'@desktop-only'}, async ({ page }) => {
   const workers = []; page.on('worker', worker => { if (new URL(worker.url()).pathname.endsWith('/worker.js')) workers.push(worker); });
   const worker = page.workers().find(worker => new URL(worker.url()).pathname.endsWith('/worker.js'));
   const editor = page.getByRole('textbox', { name: 'Tower source' });
@@ -311,7 +311,7 @@ test('continuous typing updates highlighting and reuses the WASM worker and gram
   expect(await worker.evaluate(() => self.__grammarBuilds)).toEqual([0, 0, 0]);
 });
 
-test('edits during a slow response coalesce and cannot display an obsolete parse', async ({ page }) => {
+test('edits during a slow response coalesce and cannot display an obsolete parse', {tag:'@mobile-only'}, async ({ page }) => {
   const workers = []; page.on('worker', worker => { if (new URL(worker.url()).pathname.endsWith('/worker.js')) workers.push(worker); });
   const worker = page.workers().find(worker => new URL(worker.url()).pathname.endsWith('/worker.js'));
   await worker.evaluate(() => {
