@@ -1,0 +1,20 @@
+--- a/spring_workers.tower
++++ b/spring_workers.tower
+@@ -44,9 +44,15 @@
+         }
+         if lanes == 1 { spring_job(jobs[0]); }
+         else {
+-            if !work_pool_batch(&workers.pool, &jobs[0], convert(usize,lanes), 0, convert(usize,lanes-1)) {
+-                trap("Spring work pool failed",1);
++            // There is exactly one frozen output span for each participant.
++            // Drain all admitted spans before releasing stack-owned descriptors.
++            var admitted: i32 = 0;
++            while admitted < lanes - 1 && work_pool_submit(&workers.pool, jobs[admitted]) {
++                ++admitted;
+             }
++            if admitted == lanes - 1 { spring_job(jobs[admitted]); }
++            while workers.pool.running != 0 { work_pool_receive(&workers.pool, true); }
++            if admitted != lanes - 1 { trap("Could not admit a spring worker",1); }
+         }
+     }
+     if workers.samples {

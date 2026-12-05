@@ -1,0 +1,26 @@
+import tower;
+import fixture;
+
+// A permutation of each odd body count puts group neighbors in different
+// ranges of input IDs. Signed cell origins cross zero in the spread case.
+fn write_scene(count: i32, group_size: i32, spread_x: bool): void {
+    var header: SceneHeader = {probes: 0, bodies: count, ticks: 0};
+    send(bits(u8*, &header), sizeof(SceneHeader));
+    for (var body_id: i32 = 0; body_id < count; body_id++) {
+        var rank = (8 * body_id + 7) % count;
+        var body: Body = default;
+        body.p.x = -1;
+        if spread_x { body.p.x += 3 * Scale * rank; }
+        body.p.y = -Scale + 3 * Scale * (rank / group_size);
+        send(bits(u8*, &body), sizeof(Body));
+    }
+}
+fn write_size(count: i32): void {
+    write_scene(count, count, false);
+    write_scene(count, 4, false);
+    write_scene(count, 1, false);
+    write_scene(count, 1, true);
+}
+write_size(17);
+write_size(65);
+write_size(257);

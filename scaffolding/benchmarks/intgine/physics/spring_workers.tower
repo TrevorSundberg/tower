@@ -1,0 +1,71 @@
+import tower;
+import library.platform;
+import library.work_pool;
+import fixture;
+import physics;
+
+extern fn spring_worker_clock(): i64;
+extern fn spring_worker_thread(): usize;
+struct SpringRead { bodies: Body*; count: i32; }
+struct SpringWrite { rows: Body*; count: i32; }
+struct SpringInterval { first: i64; count: i64; thread: usize; start: i64; end: i64; }
+struct SpringWorkers { pool: WorkPool; observe: bool; samples: bool; captured: SpringInterval*; }
+struct SpringJob { input: SpringRead; output: SpringWrite; first: i32; interval: SpringInterval*; }
+fn spring_job(raw: void*): void {
+    var job = bits(SpringJob*, raw);
+    if job.interval != null {
+        job.interval.first = convert(i64,job.first);
+        job.interval.count = convert(i64,job.output.count);
+        job.interval.thread = spring_worker_thread();
+        job.interval.start = spring_worker_clock();
+    }
+    spring_range(job.input.bodies, job.input.count, job.first, job.output.rows, job.output.count);
+    if job.interval != null { job.interval.end = spring_worker_clock(); }
+}
+fn run_spring_step(workers: SpringWorkers*, current: Body*, next: Body*, count: i32): void {
+    if count == 0 { return; }
+    var partitions: SpringJob[4]; var jobs: void*[4]; var intervals: SpringInterval[4];
+    var lanes = convert(i32, workers.pool.count);
+    if lanes > count { lanes = count; }
+    if lanes < 1 || lanes > convert(i32,sizeof(decltype(jobs))/sizeof(void*)) {
+        trap("Spring worker grant exceeded the available job storage", 1);
+    }
+    var start: i64 = 0;
+    if workers.samples { start = spring_worker_clock(); }
+    if lanes == 1 && !workers.observe { spring_range(current, count, 0, next, count); }
+    else {
+        for (var lane: i32 = 0; lane < lanes; ++lane) {
+            var first = count * lane / lanes;
+            var end = count * (lane+1) / lanes;
+            partitions[lane] = { input: {bodies: current, count: count},
+                output: {rows: &next[first], count: end-first}, first: first,
+                interval: workers.observe ? (workers.captured == null ? &intervals[lane] : &workers.captured[lane]) : null };
+            jobs[lane] = bits(void*, &partitions[lane]);
+        }
+        if lanes == 1 { spring_job(jobs[0]); }
+        else {
+            if !work_pool_batch(&workers.pool, &jobs[0], convert(usize,lanes), 0, convert(usize,lanes-1)) {
+                trap("Spring work pool failed",1);
+            }
+        }
+    }
+    if workers.samples {
+        var elapsed = spring_worker_clock() - start;
+        var sample: i64[2] = {convert(i64,count), elapsed};
+        if platform_write(2,bits(u8*,&sample[0]),sizeof(decltype(sample))) != convert(i64,sizeof(decltype(sample))) {
+            trap("Cannot publish spring batch timing",1);
+        }
+    }
+    if workers.observe && workers.captured == null {
+        var bytes = convert(usize,lanes)*sizeof(SpringInterval);
+        if platform_write(2,bits(u8*,&intervals[0]),bytes) != convert(i64,bytes) { trap("Cannot publish spring intervals",1); }
+    }
+}
+fn run_spring_workers(width: usize, observe: bool, samples: bool): void {
+    var workers: SpringWorkers = { observe: observe, samples: samples, ..default };
+    if observe && samples { trap("Select either callback observation or batch timing",1); }
+    if !work_pool_open_kernel(&workers.pool,width,spring_job) { trap("Cannot open spring worker pool",1); }
+    defer work_pool_close(&workers.pool);
+    if workers.pool.count != width || (width > 1 && !workers.pool.threaded) { trap("Spring worker grant is incomplete",1); }
+    run_cases(&workers,evaluate,run_spring_step,broadphase);
+}

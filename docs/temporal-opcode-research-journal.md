@@ -213967,3 +213967,151 @@ Execute beyond 31 seconds and the workflow passed in 35.6 seconds. Changing
 only the final Fast pane failed the fast-output assertion within ten seconds.
 Restoring the fixture passed in 13.7 seconds. The complete release still
 has its 20-minute executor budget. See the [focused Jenkins run](https://kinmenkill.com/agents/jenkins/job/kinmen-cloud-tower-file-moves-deadline-6547119fa2/2/console).
+
+## Spring dispatch after Tower release 394
+
+The President cleared the Tower release hold at main `74f4ad57b6a61a3f90db5d6cdce71d7d7bf5b215`. The first public Unity ECS pair had already landed in `82084d9f334c4d635c9642883ffb4bf35fcd4e5d`. The equal-store spring control in `018e05c8-29dc-4a71-a12e-9e45e9dc1318` measured a four-lane dispatch regression. A first attempt to isolate that overhead stopped before execution because the worker lacked its source. The replacement request carried all fixture sources and both callback patches in a checksum-verified packet.
+
+Windows assignment `81bfc1e1-8080-4181-bc55-c1957caafa51` compared dynamic and fixed ranges in two fresh Unity processes against serial Tower and synchronous and scheduled Burst. The scope was seven sizes and 46 state transitions of a public Q16.16 spring model. Checksums cover the input, independent oracle and all DLLs. At 4,097 bodies, fixed ranges took 13.926 and 12.222 µs versus 18.514 and 17.370 µs for dynamic ranges. Tower serial took 10.730 and 10.713 µs and scheduled Burst took 5.025 and 4.895 µs. Keep the fixed schedule as an experimental comparison. The evidence supports serial Tower at both large measured sizes.
+
+The manager decoded and verified all 1,540 wall samples and regenerated every median and p95. Both four-lane Tower schedules and their serial controls matched the complete 966,640-byte Linux oracle. Returning the previous tick's final body caused the four-lane negative to differ at byte 1,129. Restoring the implementation restored the complete trace. A one-byte-short timing packet failed validation. Process-wide CPU and working set cover different scopes from caller-thread managed allocations. Native allocation attribution and ARM timings remain open. [Fixture, data, provenance and commands](../scaffolding/benchmarks/intgine/physics/README.md)
+
+The exact Burst spring job also exported raw and optimized LLVM IR, assembly and pass diagnostics on four targets through Inspector request `b4ee3a7d-2955-4697-9fd0-558d4f1db05f`. It packed two coordinates of one body on x86 and x64. The manager cross-compiled both Tower schedules for x86, x64, ARMv7 and ARM64 and matched both x64 objects to the linked DLL inputs.
+
+A separate ordered broadphase experiment on the i7-11700KF used the same input and oracle hash. Four lanes searched disjoint first-body ranges and merged private contact lists in order. Eleven measured rounds following three warmups gave a median of 140 ms against 410 ms serial for 32 copies of the frozen stream. The corresponding small and dense batches regressed from 80 to 380 ms and from 70 to 90 ms. CPU time on the frozen batch rose from 400 to 440 ms, and peak heap on one copy rose from 149,576 to 154,152 bytes. These are Tower-only Linux measurements. All 265 archived files and both patch-derived trees verified on manager readback, including worker candidate `337173015a6a554998660239ca8a11d4805529bf`. Worker `6cdc0bff-5583-4f87-b012-285cc0fe24fc` retained the separate uncommitted implementation. Its host stopped before the full precommit recipe at the LLVM 19 and Node 22.23.5 toolchain check.
+
+### Contact search on release 394, December 5, 2026
+
+The President closed the release repair at `74f4ad57` and returned Intgine to
+the Burst/DOTS comparison. The cloud coordinator delivered Linux worker
+receipt `5fcaf1e4-dd6c-464d-badf-90544b5b6b4d`. The manager downloaded
+the original archive (SHA-256
+`5a1b79fee8391f82af6cb0934e9a12ffc2571c7b8042c26488176366c212b135`),
+verified all 142 member hashes, reconstructed the two Git trees and compared
+three native outputs against the all-pairs oracle on both streams for each
+tree. All twelve comparisons passed.
+
+Both variants used the next link in the body's own bucket. Only their two
+masked cell-coordinate shifts differed. Recomputing the worker's raw timings
+retained all eleven measured ABBA blocks after three warmups, giving 22
+processes per variant, mode and profile. The original narrative summarized
+only part of those rows. The median within-block change on the standard
+batch was −11.36% serial and −16.13% with four lanes on the i7-11700KF
+(CPUs 0–3). Dense four-lane blocks ranged from −12.90% to +16.00% and
+the pooled process medians moved from 130 to 135 ms. The process clock
+resolves 10 ms. Nine of nine 4,097-body frames on each tree had four
+distinct callbacks active together. Median index time was 41.39 → 2.84 µs.
+Heap peaks and allocation counts matched. The allocation balance at exit
+was zero serial and 1,152 bytes with four lanes on both trees. The
+allocation log does not identify the surviving owner.
+
+The manager also separated the two source sites. All eight x64 executable
+and fixture combinations matched the density oracle. In optimized LLVM IR
+the signed baseline had sixteen divisions by two in each of the coordinator
+and range worker. A logical shift in index construction removed the former.
+A logical shift in range search removed the latter. X64 range-worker text
+shrank from 1,157 to 917 bytes with search changed, and cross-compiled ARM64
+text from 1,068 to 752. A fresh scratch reconstruction via the ordinary
+release bootstrap, Clang 19 and one build worker reproduced all eight x64
+and ARM64 object files. The four-arm Linux timing assignment is `c7cfd9e4`.
+
+Separately, Windows Unity worker `2f89a191` finished the twelve-frame
+fixed-density comparison with signed shifts in both Tower DLLs. ABBA passes,
+the reordered-pair failure and the restored pass produced six exit codes
+0, 0, 0, 0, 1, 0. At 257 bodies generating every pair, the head → next
+link change reduced Tower serial wall latency from 111.51 to 68.29 µs;
+four-lane latency was 348.06 → 346.90 µs. In the one-bucket zero-contact
+scene four lanes improved from 39.06 to 28.97 µs. Spreading those bodies
+across X regressed from 17.67 to 19.90 µs. Four-lane Burst measured 75.01,
+39.45 and 6.75 µs in the same three scenes, respectively. The worker
+recorded Burst execution in every active lane and reported zero caller
+managed allocation in the measured rounds. Windows per-thread CPU probes
+lack callback interval boundaries. The earlier loop counts and the Unity
+settings are in the [physics comparison](../scaffolding/benchmarks/intgine/physics/README.md#ordered-contacts-at-fixed-body-counts).
+Receipt transfer `7fa944e0` requests the original twelve-case timing table.
+
+For the dense four-lane case the manager built a one-callback experiment
+on baseline tree `0de193d3` and candidate `dfc51fcb`. Each callback keeps
+its exclusive lane's vector descriptor local until the final append, then
+publishes it before returning. Each lane still owns its backing buffer
+and the coordinator merges in lane order after joining. The optimized
+Windows IR moved the length store off the append path. Both builds passed
+53 standard, 21 edge and 12 density frames at one and four workers. A
+separate short-output test refused capacity 135 for 136 pairs, preserved
+every sentinel, and emitted all 136 IDs in order on an exact-fit retry
+using the same backing arrays. Dropping the length on an allocation's
+second use failed the retry and restoration reproduced the executable.
+The 3 → 257 → 3 body sequence retained 160 → 361,476 → 361,476 bytes of
+index and pair capacity in both builds. A fresh rebuild reproduced the
+previously timed DLL `ecf0211c` and experimental DLL `1ee8e47b`. The
+native Unity timing request for these DLLs is `95821cd0`. This experiment
+has no candidate qualification or publication receipt. The incremental
+compiler and temporal guest dispatch contracts require separate evidence.
+
+The detached Unity source review found the original Burst serial and worker
+jobs both read `Heads[cell & mask]` to seed the own-bucket cursor. Request
+`3e84a1d7` runs the same traversal in both languages, head versus next,
+with two separate skipped-bucket controls in the Burst jobs. It reuses the
+frozen Editor, package lock, oracle and already verified head/next DLLs.
+
+The manager added a two-frame signed-coordinate regression on X and Y with
+known pairs (0,2), (1,3), (2,4) and (3,5). The original 21 edge frames use
+negative bucket aliases but leave the numerical distance between opposite
+signed 32-bit endpoints untested. Ordinary `check` and `ordered_linux`
+passed for all four cell-extraction combinations. The registered checkout's
+generator, spatial check and all-pairs oracle independently reproduced
+the same 288 output bytes. A disposable change computing the difference
+in 32 bits before widening added the false pair (0,1) in each frame and
+failed at output byte 109 in both entry points. Restored executables
+matched the originals. During fixture compilation the release frontend
+diagnosed an omitted initializer field and then unsupported bare-array
+iteration. The tested generator uses an explicit default initializer and
+an indexed loop. Source changes remain uncommitted. The active six-file
+precommit input and previously delivered evidence retain their identities.
+
+Windows spring readback `8434d830` subsequently delivered the eight original
+log rows and checked, bounded, negative and restored exits 0, 0, 1, 0. The
+first collector had treated the queue's assigned state as terminal. The
+manager corrected its completion test, retrieved the finished receipt and
+verified all eight hashes in order against the frozen 112-byte reference
+outputs. The normalized row digest is
+`d1fba70a9e6e2213e2d7727ba7709cc2c361f18d8e9d3cacb3193edcbb0eeece`.
+The negative log identified dx56, tick 1, lane 5. The original full archive
+digest was checked on Windows; the manager received verified excerpts.
+These spring runs used Unity 6000.6.8f1, Burst 2.0.0 and Entities 6.6.0.
+In fresh outputs the 55 → 56 edit changes seven bytes at [75,76), [99,100)
+and [107,112). The 56 → 57 edit leaves all 112 output bytes identical.
+Those comparisons supply an oracle for the pending instrumented run.
+
+Windows transfer `7fa944e0` subsequently returned the original 4,689-byte
+case table. Its SHA-256 matches
+`275cf2c01eae1489686a99f48e69fe2fb296686ac950a3f08e827a8f6a9d0729`.
+The manager checked the 72 unique rows, sample counts and all 24 published
+257-body median/p95 pairs against the original. Each Tower cell pooled
+24 samples, Burst pooled 48, and the p95 uses nearest rank. The serial
+median improved for every scene. All four 17-body threaded medians
+increased. The linked repository CSV uses LF line endings; the handoff
+retains the byte-exact native CSV.
+
+### Linux spring control import failure in Jenkins queue 1943
+
+The President reported the first failing test on tree
+`f237d17488aeb469f8934d4d290dc7f1283ef535`. On that tree,
+`node --test playground/tests/module-path-names.test.mjs` reproduced the
+failure at byte 1717 of the Tower assertion. Bedrock could not resolve
+`import spring_workers;` from `physics/controls/linux_springs.tower`.
+The native control script had copied the entry up into `physics/` before
+compiling it. Its sibling import and three relative host imports depended
+on that layout. The entry now imports all four modules by their paths
+from the scaffolding library root.
+
+Using Node 24.22.3 with the verified Jenkins #394 Wasm and an LLVM 19
+native target registry, the original tree passed two of the three tests.
+After the import change all three passed. The release bootstrap compiled
+the entry directly in `controls/`. Runs at widths one and four each
+matched the 966,640-byte oracle. The documented `controls/check-linux.sh`
+also passed in its scratch layout for dynamic and static schedules.
+Its deliberately stale four-lane result first differed at byte 1,129,
+and restoring the callback reproduced the oracle. This change only affects
+module lookup. These runs measured correctness and collected no performance
+samples. Full qualification uses the pinned Jenkins toolchain.

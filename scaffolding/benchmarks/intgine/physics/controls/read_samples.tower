@@ -1,0 +1,61 @@
+import tower;
+import library.platform;
+
+extern fn printf(format: u8*, a: u32, b: u32, c: u32, d: u32, e: u32, f: u32, g: u32): i32;
+extern fn puts(message: u8*): i32;
+extern fn getenv(name: u8*): u8*;
+
+// The Windows receipt emits 22 sample ticks followed by their 22 repeat counts.
+// Values in the two packets are little-endian uint32. A QPC tick is 100 ns.
+struct Samples { ticks: u32[22]; repeats: u32[22]; }
+var SamplesPerRound: usize = 11;
+var NanosecondsPerTick: u64 = 100;
+fn frame(samples: Samples*): void {
+    var offset: usize = 0;
+    while offset < sizeof(Samples) {
+        var count = platform_read(0, bits(u8*, samples) + offset, sizeof(Samples) - offset);
+        if count <= 0 { trap("Missing wall samples or repeat counts", 1); }
+        offset += convert(usize, count);
+    }
+}
+fn emit_cell(launch: u32, bodies: u32, arm: u32, summary: bool): void {
+    var data: Samples;
+    frame(&data);
+    var n = sizeof(decltype(data.ticks)) / sizeof(u32);
+    var repeats: u32 = bodies >= 1025 ? 1024 : 1;
+    for (var i: usize = 0; i < n; i++) {
+        if data.repeats[i] != repeats { trap("Unexpected number of calls in sample", 1); }
+        if !summary {
+            printf("%u,%u,%u,%u,%u,%u,%u\n", launch, bodies, arm,
+                convert(u32,i/SamplesPerRound),convert(u32,i%SamplesPerRound),data.ticks[i],repeats);
+        }
+    }
+    if !summary { return; }
+    for (var i: usize = 1; i < n; i++) {
+        var value = data.ticks[i];
+        var j = i;
+        while j != 0 && data.ticks[j-1] > value { data.ticks[j] = data.ticks[j-1]; j--; }
+        data.ticks[j] = value;
+    }
+    var doubled_median = convert(u64, data.ticks[(n-1)/2]) + convert(u64, data.ticks[n/2]);
+    var calls = convert(u64,repeats);
+    var median_ns = (doubled_median * NanosecondsPerTick + calls) / (2*calls);
+    var p95 = data.ticks[(95*n+99)/100-1];
+    var p95_ns = (convert(u64,p95)*NanosecondsPerTick + calls/2) / calls;
+    printf("%u,%u,%u,%u,%u,%u,%u\n",launch,bodies,arm,convert(u32,n),repeats,convert(u32,median_ns),convert(u32,p95_ns));
+}
+var summary = getenv("SPRING_SUMMARY") != null;
+if summary { puts("launch,bodies,arm,samples,calls_per_sample,median_ns,p95_ns"); }
+else { puts("launch,bodies,arm,round,sample,wall_ticks,calls_per_sample"); }
+for (var packet: usize = 0; packet < 2; packet++) {
+    var sizes: u32[6] = {0,1,3,16,17,1025};
+    var size_count = sizeof(decltype(sizes))/sizeof(u32);
+    if packet == 0 { size_count = 1; sizes[0] = 4097; }
+    for (var launch: u32 = 0; launch < 2; launch++) {
+        for (var i: usize = 0; i < size_count; i++) {
+            for (var arm: u32 = 0; arm < 5; arm++) { emit_cell(launch,sizes[i],arm,summary); }
+        }
+    }
+}
+var extra: u8;
+if platform_read(0,&extra,1) != 0 { trap("Unexpected data after last cell",1); }

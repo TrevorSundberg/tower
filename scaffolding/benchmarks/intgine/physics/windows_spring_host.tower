@@ -1,0 +1,21 @@
+import tower;
+import spring_workers;
+import ...host.work_windows;
+import ...host.work_dispatch;
+import ...host.memory;
+extern fn GetCurrentThreadId(): u32;
+extern fn QueryPerformanceCounter(value: i64*): i32;
+extern fn GetEnvironmentVariableA(name: u8*, value: u8*, capacity: u32): u32;
+fn enabled(name: u8*): bool {
+    var value: u8[2];
+    var length = GetEnvironmentVariableA(name, &value[0], convert(u32,sizeof(decltype(value))));
+    if length == 0 { return false; }
+    if length != 1 || value[0] != 49 { trap("Expected a single 1 for the spring runner switch",1); }
+    return true;
+}
+export fn spring_worker_thread(): usize { return convert(usize,GetCurrentThreadId()); }
+export fn spring_worker_clock(): i64 {
+    var ticks: i64;
+    if QueryPerformanceCounter(&ticks) == 0 { trap("Cannot read performance counter",1); }
+    return ticks;
+}

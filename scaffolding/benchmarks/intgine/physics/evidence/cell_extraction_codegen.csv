@@ -1,0 +1,9 @@
+arm,triple,object_bytes,text_bytes,coordinator_bytes,range_worker_bytes,coordinator_signed_div2,range_worker_signed_div2,coordinator_instructions,range_worker_instructions
+signed,x86_64-pc-linux-gnu,27128,11103,2492,1157,16,16,585,317
+signed,aarch64-unknown-linux-gnu,26512,10112,2340,1068,16,16,585,267
+index,x86_64-pc-linux-gnu,26984,10959,2348,1157,0,16,504,317
+index,aarch64-unknown-linux-gnu,26184,9784,2012,1068,0,16,503,267
+search,x86_64-pc-linux-gnu,26888,10863,2492,917,16,0,585,224
+search,aarch64-unknown-linux-gnu,26200,9796,2340,752,16,0,585,188
+logical,x86_64-pc-linux-gnu,26744,10719,2348,917,0,0,504,224
+logical,aarch64-unknown-linux-gnu,25872,9472,2016,752,0,0,504,188

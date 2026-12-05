@@ -1,0 +1,16 @@
+import tower;
+import benchmarks.intgine.physics.spring_workers;
+import host.work_linux;
+import host.work_dispatch;
+import host.memory;
+extern fn clock_gettime(clock: i32, result: i64*): i32;
+extern fn pthread_self(): usize;
+extern fn getenv(name: u8*): u8*;
+export fn spring_worker_thread(): usize { return pthread_self(); }
+export fn spring_worker_clock(): i64 {
+    var stamp: i64[2];
+    if clock_gettime(1,&stamp[0]) != 0 { trap("Cannot read monotonic clock",1); }
+    return stamp[0]*1000000000 + stamp[1];
+}
+var width: usize = getenv("INTGINE_SPRING_SERIAL") != null ? 1 : 4;
+run_spring_workers(width,getenv("INTGINE_SPRING_OBSERVE") != null,getenv("INTGINE_SPRING_SAMPLES") != null);

@@ -1,0 +1,13 @@
+--- a/spring_workers.tower
++++ b/spring_workers.tower
+@@ -19,6 +19,10 @@ fn spring_job(raw: void*): void {
+         job.interval.start = spring_worker_clock();
+     }
+     spring_range(job.input.bodies, job.input.count, job.first, job.output.rows, job.output.count);
++    if job.first > 0 && job.first + job.output.count == job.input.count {
++        // Fault injection. The last partition publishes the previous tick's final body.
++        job.output.rows[job.output.count - 1] = job.input.bodies[job.input.count - 1];
++    }
+     if job.interval != null { job.interval.end = spring_worker_clock(); }
+ }
+ fn run_spring_step(workers: SpringWorkers*, current: Body*, next: Body*, count: i32): void {

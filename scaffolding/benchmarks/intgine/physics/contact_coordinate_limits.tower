@@ -1,0 +1,21 @@
+import tower;
+import fixture;
+
+// Opposite signed endpoints are numerically distant, but their X buckets
+// are adjacent after masking. Each endpoint touches exactly one cutoff.
+fn endpoint_scene(vertical: bool): void {
+    var low: i32 = -2147483648;
+    var high: i32 = 2147483647;
+    var positions: i32[6] = {low, high, low + Scale, high - Scale,
+        low + Scale + 1, high - Scale - 1};
+    var header = init(SceneHeader) {bodies: convert(i32, sizeof(decltype(positions)) / sizeof(i32)), ..default};
+    send(bits(u8*, &header), sizeof(SceneHeader));
+    for (var i: i32 = 0; i < header.bodies; ++i) {
+        var position = positions[i];
+        var body: Body = default;
+        if vertical { body.p.y = position; } else { body.p.x = position; }
+        send(bits(u8*, &body), sizeof(Body));
+    }
+}
+endpoint_scene(false);
+endpoint_scene(true);

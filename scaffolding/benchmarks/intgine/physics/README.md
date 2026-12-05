@@ -1,0 +1,110 @@
+# Fixed-range spring dispatch in Unity and Tower
+
+Two fresh Unity Editor processes ran the same Q16.16 spring step on an Intel Core Ultra 9 285K. At 4,097 bodies, assigning each Tower participant a fixed span reduced four-lane median latency by 24.8% and 29.6%. The serial Tower loop still finished sooner. Scheduled Burst had the lowest median at this size. These were spring dispatch measurements in a single Editor process. Each engine used its own worker pool.
+
+| Engine and schedule | 1,025 bodies, launch A / B | 4,097 bodies, launch A / B | 4,097 bodies p95, A / B |
+|---|---:|---:|---:|
+| Tower serial | 2.762 / 2.686 | 10.730 / 10.713 | 11.418 / 10.840 |
+| Tower dynamic, four lanes | 19.394 / 17.357 | 18.514 / 17.370 | 24.553 / 17.833 |
+| Tower fixed ranges, four lanes | 9.659 / 8.112 | 13.926 / 12.222 | 17.819 / 12.422 |
+| Burst synchronous | 2.879 / 2.562 | 9.023 / 8.892 | 9.560 / 9.121 |
+| Burst scheduled | 2.882 / 2.636 | 5.025 / 4.895 | 5.264 / 5.108 |
+
+Times are microseconds per completed dispatch. Each large sample includes 1,024 dispatches. Each process rotated the five arms for three warmups and eleven measured samples in each of two rounds. The wall clock ran at 10 MHz. At the smallest sizes individual calls sometimes finished within a clock tick. A zero in the raw table means the counter did not advance. Column arm IDs are 0 for Tower serial, 1 for Tower dynamic, 2 for Burst synchronous, 3 for Burst scheduled and 4 for Tower fixed. [All 1,540 wall samples](evidence/wall-samples.csv) · [All 70 median and nearest-rank p95 measurements](evidence/wall-summary.csv)
+
+Both Tower schedules use the same per-body math, immutable input and disjoint writes. The dynamic arm claims job indices from a shared batch. The fixed arm submits one descriptor per child, computes the final span on the caller, and drains the admitted work before releasing the descriptors. The separate 4,097-body traces measured two and three concurrent callbacks with dynamic dispatch, and three with fixed dispatch in both launches. Burst scheduling includes completion. Its internal callback overlap was unmeasured.
+
+All seven fixture sizes used a fixed seed or explicitly constructed edge inputs. The independent reference iterates the springs by edge and checks contacts by all-pairs search. The 53 frames contain 46 transitions. The Unity harness compared every body after each transition, including signed wrap, zero, singleton and odd tails. It poisoned destination rows before timing a sample and verified them afterwards. Its managed negative control checked that calling the job's managed fallback leaves the sentinel in place. A separate Linux control deliberately published the old final body of a range. The four-lane output differed at byte 1,129, while the serial control and restored four-lane run both matched all 966,640 bytes. Native Tower's full trace includes ordered contacts and arithmetic probes. The timed Burst arm checks spring state.
+
+Tower validates span extents and overlap at its ABI. Burst enables forced safety checks and uses NativeArray access permissions. Pool ownership and the lifetime of pinned buffers extend through synchronous completion. At both large sizes, measured caller-thread managed allocation was zero. The Windows memory ranges cover the entire Editor process during samples. Per-worker allocations, native retained memory after teardown, and exclusive ownership of physical cores were unmeasured. Five prelaunch CPU readings peaked at 2.17% and 4.11%. [Process CPU and memory ranges](evidence/cpu-memory-ranges.csv)
+
+## Reproduce
+
+The public fixture uses Tower revision `74f4ad57b6a61a3f90db5d6cdce71d7d7bf5b215`, tree `0a813be8bd82024130bac1de049bac2e27dd3034`. It uses Unity 6000.3.10f1 (e35f0c77bd8e), Burst 1.8.25 and Entities 1.4.3. Fixed-range, dynamic and stock Windows DLLs came from the ordinary release bootstrap. The stock Windows DLL looks up the worker callback in the host executable. Its serial pool opened and its four-worker pool failed in the Editor. The typed callback patch enables the dynamic and fixed worker pools.
+
+From a Tower checkout containing that pinned revision, with Clang, LLVM and LLD 19, build each launch into a new directory. Under WSL the output must be accessible on Windows.
+
+```sh
+kit="$PWD/scaffolding/benchmarks/intgine/physics"
+bash "$kit/build-pair.sh" /mnt/c/spring-a
+bash "$kit/build-pair.sh" /mnt/c/spring-b
+```
+
+Set the PowerShell variables to the fixture directory, the Tower checkout with the pinned package files, and the licensed Editor executable. Run each launch in a new disposable Unity project. The launch script verifies the lock and Editor revision, including the package files after execution.
+
+```powershell
+& "$Kit/launch.ps1" -Editor $Editor -Checkout $Tower -Output C:/spring-a
+& "$Kit/launch.ps1" -Editor $Editor -Checkout $Tower -Output C:/spring-b
+```
+
+The output includes `samples.csv`, `intervals.csv`, `pool-control.txt`, and `editor.log` in each launch directory. The native replay uses new output directories and an isolated copy of the frozen sources.
+
+```sh
+bash "$kit/controls/check-linux.sh" "$PWD" "$kit" /tmp/spring-linux-check
+bash "$kit/controls/check-isa.sh" "$PWD" "$kit" /tmp/spring-coff
+```
+
+The object export records x86, x64, ARMv7 and ARM64 Windows target objects, raw and optimized IR, disassembly and LLVM vectorization diagnostics for both schedules. Diagnostic remarks come from a separate LLVM O2 pass on raw IR. Native Unity timings cover Windows x64. The dedicated Linux check runs x64 Tower.
+
+The reference and Tower kernels were written independently for this comparison. The workload is inspired by the public Unity Physics spring examples at pinned revision `5f77d4d2ac20d9367506e2ec49bd5618cd21756c`. See the [sample origins, licenses and workload mapping](../README.md#public-workload-sources). The fixture contains no private Intgine source, recordings or game assets.
+
+## Compiler listings for the timed spring job
+
+Burst Inspector selected `PhysicsCheck+Springs` in the pinned Editor. On x64 the hot body widens the x and y components of one body into a two-lane integer vector. The Inspector reported a NativeArray read that prevented loop vectorization across bodies in the parallel-for producer. The ARM listings used scalar widened arithmetic. The Burst ARMv7 triple was Linux ELF and the Tower ARMv7 triple was Windows COFF. Performance measurements cover x64 only. The worker retained the four-target Burst archive under SHA-256 `063e0d328c3e410e6ba0b9d2e41a710f6d3083f7c5e4404ce184cce8b36f19f5`. [Compiler identity, flags, listing excerpts and hashes](evidence/burst-listings.txt)
+
+`controls/export-spring.ps1 -Checkout $PinnedTower -Kit $Kit -Output $NewOutput -Editor $Editor` reproduces the Inspector export from the pinned checkout. Use a fresh directory for each export. Compare the linked x64 DLL with the SHA-256 recorded below before associating a listing with an execution.
+
+| Timed or control input | SHA-256 |
+|---|---|
+| Generated input, 165,156 bytes | `00024735c5a251b9db90d80b156fa615b9c624d1767198c52a986cb4ac0c7ae4` |
+| Full oracle, 966,640 bytes | `68cabba7c323f878b483a4afb1a3674047dbf8582088acb96b5f2ab81605d023` |
+| Stock serial control DLL | `c7af06db5d9dafb576f9fd8d533453e9b6339358183f0609bac9b398bfa90655` |
+| Typed callback, serial and dynamic DLL | `7d8001b71f4db6a6c6925fdcde2ee833a7588c26b60311224f69b48bfc525b64` |
+| Typed callback, fixed ranges DLL | `f62b2db997a8caceed2862a46e4f4aebcd4e5a155106d846d8a9629747071fc0` |
+
+The original callback rows for [launch A](evidence/intervals-A.csv) and [launch B](evidence/intervals-B.csv) include the half-open clock interval, native thread ID, first row and row count. Counting distinct threads active in the same clock tick gives 1.1 / 3.5 µs of two-or-more-thread overlap for dynamic ranges and 3.7 / 3.4 µs for fixed ranges at 4,097 bodies.
+
+The checked-in interval CSVs use LF line endings. The byte-exact Windows CSVs, including CRLF, are preserved in the archived worker receipt.
+
+## Ordered contacts at fixed body counts
+
+The density fixture keeps the body count fixed at 17, 65 or 257. For each count, three scenes share an X cell and emit all pairs, pairs within groups of four, or zero pairs. A fourth scene spreads X and preserves the third scene's Y coordinates. A deterministic permutation distributes neighbors across input IDs. At 257 bodies the scenes emit 32,896, 384, zero and zero pairs. The spread scene wraps the 256-entry bucket index once. [Generator](contact_density.tower) · [Ordered-ID check](check_density.tower)
+
+Run these commands from the Tower checkout on Linux x64 using the release 394 bootstrap and Clang 19. The reference tests all body pairs. The ordinary contact entry uses the spatial index. The final check also verifies body counts, group membership, contact counts and every ordered identifier.
+
+```sh
+set -eu
+out=$(mktemp -d)
+kit=scaffolding/benchmarks/intgine/physics
+for entry in contact_density oracle check check_density; do
+    bootstrap/linux-x64/towerc "$kit/$entry.tower" --jobs 1 --target x86_64-pc-linux-gnu \
+        --cc clang-19 --emit exe -o "$out/$entry"
+done
+"$out/contact_density" > "$out/input"
+"$out/oracle" < "$out/input" > "$out/reference"
+"$out/check" < "$out/input" > "$out/actual"
+cmp "$out/reference" "$out/actual"
+(cd "$out" && echo '94d7cfe9c1e756c0208c41d8ce11069421e6e93c50bc1f1f5b954111a2d1f364  actual' | sha256sum -c -)
+"$out/check_density" < "$out/actual"
+```
+
+In the 257-body fixtures the successor traversal starts at the current body's next link in its own bucket. It visited 32,896 entries in each same-cell scene, including the one that produced zero contacts. Spreading X in the zero-contact scene reduced that count to 517. The original traversal started at the head and visited 66,049 and 775 entries respectively.
+
+Windows worker receipt `2f89a191-8685-41c7-8742-aaf9d03dfa04` ran both traversals on the same Core Ultra 9 285K with Unity 6000.3.10f1, Burst 1.8.25 and Entities 1.4.3. Both Tower DLLs used signed cell shifts. The table gives median microseconds per call at 257 bodies. “Head → next” shows the original traversal and its replacement. Burst used the same jobs throughout.
+
+| Contact pattern | Pairs | Tower serial, head → next | Tower four lanes, head → next | Burst serial | Burst four lanes |
+|---|---:|---:|---:|---:|---:|
+| Every pair | 32,896 | 111.51 → 68.29 | 348.06 → 346.90 | 173.29 | 75.01 |
+| Within quartets | 384 | 95.23 → 52.54 | 37.44 → 30.16 | 124.66 | 41.67 |
+| One X bucket | 0 | 95.12 → 50.82 | 39.06 → 28.97 | 120.51 | 39.45 |
+| Spread across X buckets | 0 | 6.28 → 5.83 | 17.67 → 19.90 | 3.28 | 6.75 |
+
+The four measured launches ran head, next, next, head, each with four warmups and twelve measured rounds per case and arm. All twelve input frames passed the pair-order and guard checks in each launch. Swapping two expected pair IDs failed on the first frame. Restoration passed. Every active Burst lane passed its native-execution sentinel. The worker recorded zero caller-managed allocations in measured rounds. Its process CPU counters had coarse resolution for individual rounds, and its Burst probes lacked callback start/end timestamps. The median sampled host idle was 91.15%.
+
+Both original Burst jobs began at the head of the body's own bucket. Windows request `3e84a1d7` measures the same head and next-link algorithms in both languages. The request includes separate controls that drop the own bucket in the Burst serial and four-worker jobs.
+
+The signed-coordinate boundary fixture places six bodies near the minimum and maximum Q16.16 coordinates and repeats the scene on the other axis. Each scene has exactly four pairs, (0,2), (1,3), (2,4) and (3,5). In the commands above, compile `contact_coordinate_limits` alongside the other entries, then pipe its output into `oracle` or `check`. Either entry emits a 288-byte stream with SHA-256 `8c8f30b76dffa6733ae8bea985954dc2fffb35cb7e74151b9a7a81348ff1ef34`. Computing the separation in signed 32 bits before widening adds the spurious pair (0,1) in both scenes. [Coordinate fixture](contact_coordinate_limits.tower)
+
+A separate Linux experiment kept the next link in both arms and changed only the two cell shifts. On the i7-11700KF, the median paired wall time across eleven signed/logical/logical/signed blocks fell by 11.36% serial and 16.13% with four workers on the full input. Dense four-worker block changes ranged from −12.90% to +16.00%. Changing only the search shift shrank the x64 range-worker symbol from 1,157 to 917 bytes and the cross-compiled ARM64 symbol from 1,068 to 752 bytes. The code table counts signed divisions by two in optimized LLVM IR. [Linux paired timings and CPU](evidence/cell_extraction_linux.csv) · [Code size and IR counts by site](evidence/cell_extraction_codegen.csv) · [All Windows timings, CPU and allocations](evidence/ordered_contacts_windows.csv)
+
+The recovered native CSV contains 72 rows. Each Tower cell pools 24 samples and each Burst cell pools 48. The timer ran at 10 MHz. The reported p95 uses nearest rank. The next link improved every serial Tower median. At 17 bodies all four threaded medians increased, and dense 65-body latency increased from 25.214 to 28.921 µs. These data support keeping a serial path for small inputs.

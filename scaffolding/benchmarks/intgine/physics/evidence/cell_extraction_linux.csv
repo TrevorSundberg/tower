@@ -1,0 +1,7 @@
+profile,mode,rounds,observations_per_arm,signed_median_ms,logical_median_ms,signed_p95_ms,logical_p95_ms,median_within_round_wall_change_pct,min_change_pct,max_change_pct,logical_faster_rounds,tie_rounds,logical_slower_rounds,signed_median_user_plus_system_ms,logical_median_user_plus_system_ms,median_within_round_cpu_change_pct,signed_median_maxrss_kib,logical_median_maxrss_kib
+full,serial,11,22,360.00,335.00,440.00,390.00,-11.364,-16.279,-3.846,11,0,0,360.00,335.00,-11.594,1628.0,1630.0
+full,parallel,11,22,170.00,145.00,220.00,200.00,-16.129,-25.581,3.571,9,0,2,425.00,395.00,-8.108,1632.0,1626.0
+dense,serial,11,22,60.00,60.00,70.00,70.00,0.000,-21.429,25.000,5,2,4,60.00,50.00,-8.333,1630.0,1558.0
+dense,parallel,11,22,130.00,135.00,180.00,160.00,-6.452,-12.903,16.000,6,1,4,280.00,265.00,0.000,1850.0,1910.0
+small,serial,11,22,80.00,60.00,110.00,90.00,-25.000,-31.250,-5.000,11,0,0,75.00,60.00,-21.429,1554.0,1632.0
+small,parallel,11,22,440.00,440.00,890.00,800.00,-1.124,-11.765,8.642,6,0,5,670.00,690.00,-2.273,1604.0,1608.0

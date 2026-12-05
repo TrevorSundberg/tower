@@ -1,0 +1,68 @@
+Tower 74f4ad57b6a61a3f90db5d6cdce71d7d7bf5b215; timed reference 81bfc1e1
+Unity build e35f0c77bd8e; Windows x64 Core Ultra 9 285K
+Editor=6000.3.10f1
+Burst=1.8.25
+Job=PhysicsCheck+Springs
+Producer=Void Execute(Springs ByRef, IntPtr, IntPtr, Unity.Jobs.LowLevel.Unsafe.JobRanges ByRef, Int32)
+Inspector=Unity.Burst.Editor, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null
+SafetyEnabled=True
+SafetyForced=True
+Execution=Inspector export only
+Symbol=386a597b441f923707f88e77f374d911
+Targets: i386-pc-windows-msvc-coff, x86_64-pc-windows-msvc-coff, armv7-pc-linux-elf, aarch64-pc-windows-msvc-coff
+--opt-level=2 --global-safety-checks-setting=ForceOn --debug=LineOnly
+Per dump --debug=0 (Asm/IR/IROptimized); --debug=1 (IRPassAnalysis)
+InvalidTowerExportControl => LF only
+X64 raw IR:
+  %1 = sext i32 %0 to i64, !dbg !179
+  %2 = mul i64 %1, 3, !dbg !179
+  %3 = sdiv i64 %2, 4, !dbg !179
+X64 optimized IR:
+  %71 = sub nsw <2 x i64> %65, %66
+  %72 = sdiv <2 x i64> %71, <i64 8, i64 8>
+  %73 = sub nsw <2 x i64> %67, %66
+  %74 = sdiv <2 x i64> %73, <i64 8, i64 8>
+  %75 = mul nsw <2 x i64> %68, <i64 3, i64 3>
+  %76 = sdiv <2 x i64> %75, <i64 4, i64 4>
+  %77 = add nsw <2 x i64> %74, %76
+  %78 = add nsw <2 x i64> %77, %72
+  %79 = trunc <2 x i64> %78 to <2 x i32>
+  %80 = add <2 x i32> %34, %79
+  store <2 x i32> %80, ptr %70, align 1
+  store <2 x i32> %79, ptr %.repack1.i.i, align 1
+X64 asm:
+        movdqa        xmm0, xmm9
+        psrlq        xmm0, 61
+        paddq        xmm0, xmm9
+        psrlq        xmm0, 3
+        psubq        xmm8, xmm1
+        movdqa        xmm1, xmm8
+        psrlq        xmm1, 61
+        paddq        xmm1, xmm8
+        psrlq        xmm1, 3
+        movdqa        xmm2, xmm7
+        paddq        xmm2, xmm7
+        paddq        xmm2, xmm7
+        movdqa        xmm3, xmm2
+        psrlq        xmm3, 62
+        paddq        xmm3, xmm2
+        psrlq        xmm3, 2
+        paddq        xmm3, xmm1
+        paddq        xmm3, xmm0
+        pshufd        xmm0, xmm3, 232
+        paddd        xmm6, xmm0
+ARMv7/ARM64 asm:
+adds.w        r0, r0, r5, lsr #29
+lsr        x9, x9, #3
+Pass diagnostic:
+Remark Type: Analysis
+Message:     NativeArray`1_CheckElementReadAccess:0:0: loop not vectorized: control flow cannot be substituted for a select
+Pass:        loop-vectorize
+Remark:      NoCFGForSelect
+Function:    386a597b441f923707f88e77f374d911
+SHA256:
+063e0d328c3e410e6ba0b9d2e41a710f6d3083f7c5e4404ce184cce8b36f19f5 springs-burst-listings.tar.gz
+b69bc29ea17184799c5adaa92841573de3eca3cf5fa1d5110e2c8ed5c9615394 manifest.sha256
+bdb215cc751ed348ec504198058165f27db7cfc2f8031adb01812dac5db04d1c PhysicsCheck.cs
+65c653542f56e5a86a88b8e05507ce436c0b4ab0ad3da70928a9f09f2b36bb7a X64_SSE2.opt.txt
+18dfb8866f1bdfd84e6f84c91ff1964bc31947d19535dce166b974f57c024656 X64_SSE2.asm.txt

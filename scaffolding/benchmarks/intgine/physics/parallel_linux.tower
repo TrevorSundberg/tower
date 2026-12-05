@@ -1,0 +1,64 @@
+import tower;
+import fixture;
+import library.platform;
+import physics;
+import ...host.work_linux;
+import ...host.work_dispatch;
+import ...host.memory;
+import ...library.work_pool;
+
+struct SpringRead { bodies: Body*; count: i32; }
+struct SpringWrite { rows: Body*; count: i32; }
+struct SpringWorkers { pool: WorkPool; observe: bool; }
+struct CallbackTrace { first: i64; count: i64; thread: usize; start: i64; end: i64; }
+struct SpringJob { input: SpringRead; output: SpringWrite; first: i32; trace: CallbackTrace*; }
+extern fn clock_gettime(clock: i32, result: i64*): i32;
+extern fn pthread_self(): usize;
+extern fn getenv(name: u8*): u8*;
+fn monotonic_ns(): i64 {
+    var stamp: i64[2];
+    if clock_gettime(1, &stamp[0]) != 0 { trap("Monotonic clock failed", 1); }
+    return stamp[0] * 1000000000 + stamp[1];
+}
+fn execute_rows(payload: void*): void {
+    var job = bits(SpringJob*, payload);
+    if job.trace != null {
+        job.trace.first = convert(i64, job.first);
+        job.trace.count = convert(i64, job.output.count);
+        job.trace.thread = pthread_self();
+        job.trace.start = monotonic_ns();
+    }
+    spring_range(job.input.bodies, job.input.count, job.first, job.output.rows, job.output.count);
+    if job.trace != null { job.trace.end = monotonic_ns(); }
+}
+fn parallel_step(workers: SpringWorkers*, current: Body*, next: Body*, count: i32): void {
+    var pool = &workers.pool;
+    var traces: CallbackTrace[4];
+    var partitions: SpringJob[4];
+    var jobs: void*[4];
+    var lanes = convert(i32, pool.count);
+    if count < lanes { lanes = count; }
+    if lanes == 0 { return; }
+    for (var lane: i32 = 0; lane < lanes; lane++) {
+        var first = count * lane / lanes;
+        var end = count * (lane + 1) / lanes;
+        partitions[lane] = init(SpringJob) {
+            input: {bodies: current, count: count}, output: {rows: &next[first], count: end - first}, first: first,
+            trace: workers.observe ? &traces[lane] : null};
+        jobs[lane] = bits(void*, &partitions[lane]);
+    }
+    if !work_pool_batch(pool, &jobs[0], convert(usize, lanes), 0, convert(usize, lanes - 1)) {
+        trap("Spring batch failed", 1);
+    }
+    if workers.observe {
+        var bytes = convert(usize, lanes) * sizeof(CallbackTrace);
+        if platform_write(2, bits(u8*, &traces[0]), bytes) != convert(i64, bytes) { trap("Trace write failed", 1); }
+    }
+}
+var workers: SpringWorkers = default;
+workers.observe = getenv("INTGINE_PHYSICS_OBSERVE") != null;
+if !work_pool_open_kernel(&workers.pool, 4, execute_rows) || !workers.pool.threaded || workers.pool.count != 4 {
+    trap("Physics parallel fixture requires four CPU lanes", 1);
+}
+run_cases(&workers, evaluate, parallel_step, broadphase);
+work_pool_close(&workers.pool);

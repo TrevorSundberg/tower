@@ -14,6 +14,7 @@ Other reference fixtures cover the [packet codec](packet_codec/README.md)
 and [prefab hierarchy](prefab/README.md).
 
 ## Measured against Unity Burst
+The [Q16.16 spring dispatch comparison](physics/README.md) checks two Tower scheduling strategies against the same native Burst job and records every wall sample at seven sizes.
 
 The fixtures checked their outputs before timing on an Intel Core Ultra 9
 285K. Times below are median wall times for the whole sample.

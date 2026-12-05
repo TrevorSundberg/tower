@@ -1,0 +1,43 @@
+import tower;
+import fixture;
+
+extern fn printf(format: u8*, bodies: i32, shape: i32, pairs: i32): i32;
+
+fn read_exact(p: u8*, length: usize): void {
+    if !receive(p, length) { trap("Incomplete density reference", 1); }
+}
+fn check_frame(n: i32, shape: i32): void {
+    var h: SceneHeader;
+    read_exact(bits(u8*, &h), sizeof(SceneHeader));
+    if h.bodies != n || h.probes != 0 || h.ticks != 0 { trap("Unexpected density scene", 1); }
+    var rows = alloc(Body, convert(usize, n));
+    if rows == null { trap("Cannot allocate body table", 1); }
+    defer free(rows);
+    read_exact(bits(u8*, rows), convert(usize, n) * sizeof(Body));
+    var count: i32;
+    read_exact(bits(u8*, &count), sizeof(i32));
+    var wanted = shape == 0 ? n * (n - 1) / 2 : (shape == 1 ? 6 * (n / 4) : 0);
+    if count != wanted { trap("Wrong number of contacts", 1); }
+    var seen: i32 = 0;
+    for (var i: i32 = 0; i < n; i++) {
+        var a = rows[i];
+        if a.v.x != 0 || a.v.y != 0 || (shape != 3 && a.p.x != -1) { trap("Invalid fixture body", 1); }
+        for (var j = i + 1; j < n; j++) {
+            var b = rows[j];
+            if shape == 3 && a.p.x == b.p.x { trap("Spread bodies share an X position", 1); }
+            if a.p.y != b.p.y { continue; }
+            var pair: u64;
+            read_exact(bits(u8*, &pair), sizeof(u64));
+            if convert(i32, pair >> 32) != i || convert(u32, pair & 4294967295) != convert(u32,j) { trap("Wrong ordered contact", 1); }
+            seen++;
+        }
+    }
+    if count != seen { trap("Contact grouping mismatch", 1); }
+    printf("%d,%d,%d\n",n,shape,count);
+}
+fn check_size(n: i32): void { for (var shape: i32 = 0; shape < 4; shape++) { check_frame(n,shape); } }
+check_size(17);
+check_size(65);
+check_size(257);
+var extra: u8;
+if receive(&extra, 1) { trap("Unexpected trailing density data", 1); }

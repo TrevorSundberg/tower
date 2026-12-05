@@ -1,0 +1,55 @@
+import tower;
+import fixture;
+import library.vector;
+
+// Divide magnitudes, restore the sign and take the low word. Operands in
+// this oracle keep the full intermediate strictly above the i64 minimum.
+fn ratio(n: i64, d: i64): i32 {
+    var quotient = (n < 0 ? -n : n) / (d < 0 ? -d : d);
+    var word = convert(u32, bits(u64, quotient) & 4294967295);
+    return bits(i32, (n < 0) != (d < 0) ? -word : word);
+}
+fn probe(input: Operands): Operands {
+    var ax = convert(i64, input.a.x);
+    var ay = convert(i64, input.a.y);
+    var bx = convert(i64, input.b.x);
+    var by = convert(i64, input.b.y);
+    var p: Vec2 = {x: ratio(ax * bx, 65536), y: ratio(ay * by, 65536)};
+    var q: Vec2 = {x: ratio(ax * 65536, bx), y: ratio(ay * 65536, by)};
+    return {a: p, b: q};
+}
+fn step(unused: void*, old: Body*, next: Body*, count: i32): void {
+    for (var i: i32 = 0; i < count; i++) {
+        next[i] = old[i];
+        next[i].v.x = ratio(convert(i64, old[i].v.x) * 3, 4);
+        next[i].v.y = ratio(convert(i64, old[i].v.y) * 3, 4);
+    }
+    for (var i: i32 = 1; i < count; i++) {
+        var a = old[i - 1].p;
+        var b = old[i].p;
+        var dx = ratio(convert(i64, b.x) - convert(i64, a.x), 8);
+        var dy = ratio(convert(i64, b.y) - convert(i64, a.y), 8);
+        next[i - 1].v.x += dx;
+        next[i - 1].v.y += dy;
+        next[i].v.x -= dx;
+        next[i].v.y -= dy;
+    }
+    for (var i: i32 = 0; i < count; i++) {
+        next[i].p.x += next[i].v.x;
+        next[i].p.y += next[i].v.y;
+    }
+}
+fn pairs(old: Body*, count: i32, unused_links: i32*, output: vector(u64)*): void {
+    for (var i: i32 = 0; i < count; i++) {
+        var p = old[i].p;
+        for (var j = i + 1; j < count; j++) {
+            var x = convert(i64, old[j].p.x);
+            var y = convert(i64, old[j].p.y);
+            if x >= convert(i64, p.x) - 65536 && x <= convert(i64, p.x) + 65536
+                && y >= convert(i64, p.y) - 65536 && y <= convert(i64, p.y) + 65536 {
+                append_pair(output, i, j);
+            }
+        }
+    }
+}
+run_cases(void, null, probe, step, pairs);

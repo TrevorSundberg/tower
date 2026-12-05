@@ -1,0 +1,93 @@
+import tower;
+import library.platform;
+import library.vector;
+
+// The fixture wire format is little-endian on all qualified hosts.
+struct Vec2 { x: i32; y: i32; }
+struct Body { p: Vec2; v: Vec2; }
+struct Operands { a: Vec2; b: Vec2; }
+struct SceneHeader { probes: i32; bodies: i32; ticks: i32; }
+var Scale: i32 = 65536;
+var MaxBodies: i32 = 4097;
+var MaxTicks: i32 = 32;
+var MaxProbes: i32 = 4097;
+
+fn receive(p: u8*, length: usize): bool {
+    var done: usize = 0;
+    while done < length {
+        var n = platform_read(0, p + done, length - done);
+        if n == 0 && done == 0 { return false; }
+        if n <= 0 { trap("Short physics record or failed read", 1); }
+        done += convert(usize, n);
+    }
+    return true;
+}
+fn send(p: u8*, length: usize): void {
+    var done: usize = 0;
+    while done < length {
+        var n = platform_write(1, p + done, length - done);
+        if n <= 0 { trap("Physics trace write failed", 1); }
+        done += convert(usize, n);
+    }
+}
+fn append_pair(pairs: vector(u64)*, a: i32, b: i32): void {
+    var id = (convert(u64, a) << 32) | convert(u64, b);
+    if !vector_push(pairs, id) { trap("Pair allocation failed", 1); }
+}
+fn process_probes(count: i32, math: function(Operands, Operands)): void {
+    if count == 0 { return; }
+    var slots = convert(usize, count);
+    var rows = alloc(Operands, slots);
+    if rows == null { trap("Probe allocation failed", 1); }
+    defer free(rows);
+    if !receive(bits(u8*, rows), slots * sizeof(Operands)) { trap("Missing probe table", 1); }
+    for (var i: i32 = 0; i < count; i++) {
+        var probe = rows[i];
+        if probe.b.x == 0 || probe.b.y == 0 { trap("Invalid fixed point operands", 1); }
+        rows[i] = math(probe);
+    }
+    send(bits(u8*, rows), slots * sizeof(Operands));
+}
+fn process_scene(T: type, context: T*, header: SceneHeader, math: function(Operands, Operands),
+    step: function(void, T*, Body*, Body*, i32), contacts: function(void, Body*, i32, i32*, vector(u64)*)): void {
+    if header.probes < 0 || header.probes > MaxProbes || header.bodies < 0 || header.bodies > MaxBodies
+        || header.ticks < 0 || header.ticks > MaxTicks { trap("Invalid physics fixture header", 1); }
+    send(bits(u8*, &header), sizeof(SceneHeader));
+    process_probes(header.probes, math);
+    var count = header.bodies;
+    var slots = convert(usize, count) + 1;
+    var first = alloc(Body, slots);
+    var second = alloc(Body, slots);
+    if first == null || second == null { trap("Body allocation failed", 1); }
+    defer free(first);
+    defer free(second);
+    var links = alloc(i32, slots);
+    if links == null { trap("Cell link allocation failed", 1); }
+    defer free(links);
+    var current = first;
+    var next = second;
+    if !receive(bits(u8*, current), sizeof(Body) * convert(usize, count)) { trap("Missing bodies", 1); }
+    var pairs: vector(u64) = default;
+    defer vector_dispose(&pairs);
+    for (var tick: i32 = 0; tick <= header.ticks; tick++) {
+        pairs.length = 0;
+        contacts(current, count, links, &pairs);
+        send(bits(u8*, current), sizeof(Body) * convert(usize, count));
+        var length = convert(i32, pairs.length);
+        send(bits(u8*, &length), sizeof(i32));
+        send(bits(u8*, pairs.data), pairs.length * sizeof(u64));
+        if tick < header.ticks {
+            step(context, current, next, count);
+            var swap = current;
+            current = next;
+            next = swap;
+        }
+    }
+}
+fn run_cases(T: type, context: T*, math: function(Operands, Operands), step: function(void, T*, Body*, Body*, i32),
+    contacts: function(void, Body*, i32, i32*, vector(u64)*)): void {
+    var header: SceneHeader;
+    if !receive(bits(u8*, &header), sizeof(SceneHeader)) { trap("Missing fixture", 1); }
+    process_scene(context, header, math, step, contacts);
+    while receive(bits(u8*, &header), sizeof(SceneHeader)) { process_scene(context, header, math, step, contacts); }
+}

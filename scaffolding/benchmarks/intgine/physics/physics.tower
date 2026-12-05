@@ -1,0 +1,71 @@
+import tower;
+import fixture;
+import library.vector;
+import .standalone.fixed_math as fixed;
+
+fn product(a: i32, b: i32): i32 {
+    return fixed.mul32(init(fixed.fixed32) {raw: a}, init(fixed.fixed32) {raw: b}).raw;
+}
+fn quotient(a: i32, b: i32): i32 {
+    return fixed.div32(init(fixed.fixed32) {raw: a}, init(fixed.fixed32) {raw: b}).raw;
+}
+fn evaluate(input: Operands): Operands {
+    var p: Vec2 = {x: product(input.a.x, input.b.x), y: product(input.a.y, input.b.y)};
+    var q: Vec2 = {x: quotient(input.a.x, input.b.x), y: quotient(input.a.y, input.b.y)};
+    return {a: p, b: q};
+}
+fn pull(neighbor: i32, center: i32): i32 {
+    return convert(i32, (convert(i64, neighbor) - convert(i64, center)) / 8);
+}
+fn speed(left: i32, p: i32, right: i32, v: i32): i32 {
+    return product(v, 49152) + pull(left, p) + pull(right, p);
+}
+fn spring_velocity(current: Body*, count: i32, i: i32): Vec2 {
+    var b = current[i];
+    var left = current[i == 0 ? i : i - 1].p;
+    var right = current[i + 1 == count ? i : i + 1].p;
+    return {x: speed(left.x, b.p.x, right.x, b.v.x), y: speed(left.y, b.p.y, right.y, b.v.y)};
+}
+fn spring_range(current: Body*, count: i32, first: i32, output: Body*, length: i32): void {
+    for (var row: i32 = 0; row < length; row++) {
+        var i = first + row;
+        var b = current[i];
+        var v = spring_velocity(current, count, i);
+        var p: Vec2 = {x: b.p.x + v.x, y: b.p.y + v.y};
+        output[row] = {p: p, v: v};
+    }
+}
+fn spring(unused: void*, current: Body*, next: Body*, count: i32): void {
+    spring_range(current, count, 0, next, count);
+}
+fn near(a: i32, b: i32): bool {
+    var gap = convert(i64, a) - convert(i64, b);
+    return gap >= -convert(i64, Scale) && gap <= convert(i64, Scale);
+}
+// Each list contains increasing body IDs. Merging the three lists preserves
+// pair order even across signed cell boundaries and modulo bucket collisions.
+fn broadphase(bodies: Body*, count: i32, links: i32*, pairs: vector(u64)*): void {
+    var heads: i32[256];
+    var buckets = convert(i32, sizeof(decltype(heads)) / sizeof(i32));
+    for (var h: i32 = 0; h < buckets; h++) { heads[h] = count; }
+    for (var i = count - 1; i >= 0; i--) {
+        var h = (bodies[i].p.x >> 16) & (buckets - 1);
+        links[i] = heads[h];
+        heads[h] = i;
+    }
+    for (var i: i32 = 0; i < count; i++) {
+        var p = bodies[i].p;
+        var cell = p.x >> 16;
+        var a = heads[(cell - 1) & (buckets - 1)];
+        var b = heads[cell & (buckets - 1)];
+        var c = heads[(cell + 1) & (buckets - 1)];
+        while a < count || b < count || c < count {
+            var j = a < b ? a : b;
+            if c < j { j = c; }
+            if j == a { a = links[j]; } else {
+                if j == b { b = links[j]; } else { c = links[j]; }
+            }
+            if j > i && near(p.x, bodies[j].p.x) && near(p.y, bodies[j].p.y) { append_pair(pairs, i, j); }
+        }
+    }
+}

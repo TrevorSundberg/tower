@@ -1,0 +1,62 @@
+import tower;
+import fixture;
+
+fn next_word(seed: u32*): u32 {
+    *seed = *seed * 1664525 + 1013904223;
+    return *seed;
+}
+fn coordinate(seed: u32*): i32 {
+    return convert(i32, next_word(seed) >> 6) - 33554432;
+}
+fn literal(): void {
+    var header: SceneHeader = {probes: 2, bodies: 3, ticks: 1};
+    send(bits(u8*, &header), sizeof(SceneHeader));
+    var a: Vec2 = {x: -98304, y: 1};
+    var b: Vec2 = {x: 32768, y: -3};
+    var input: Operands = {a: a, b: b};
+    send(bits(u8*, &input), sizeof(Operands));
+    input.a.x = -2147483648; input.a.y = 2147483647;
+    input.b.x = -1; input.b.y = 65536;
+    send(bits(u8*, &input), sizeof(Operands));
+    var body: Body = default;
+    body.p.x = -65536;
+    send(bits(u8*, &body), sizeof(Body));
+    body.p.x = 0;
+    send(bits(u8*, &body), sizeof(Body));
+    send(bits(u8*, &body), sizeof(Body));
+}
+fn seeded(count: i32, ticks: i32, probes: i32): void {
+    var seed: u32 = 1729;
+    var header: SceneHeader = {probes: probes, bodies: count, ticks: ticks};
+    send(bits(u8*, &header), sizeof(SceneHeader));
+    for (var i: i32 = 0; i < probes; i++) {
+        var a: Vec2 = {x: bits(i32, next_word(&seed)), y: bits(i32, next_word(&seed))};
+        var b: Vec2 = {x: bits(i32, next_word(&seed)), y: bits(i32, next_word(&seed))};
+        if b.x == 0 { b.x = 1; }
+        if b.y == 0 { b.y = -1; }
+        var input: Operands = {a: a, b: b};
+        send(bits(u8*, &input), sizeof(Operands));
+    }
+    for (var i: i32 = 0; i < count; i++) {
+        var p: Vec2 = {x: coordinate(&seed), y: coordinate(&seed)};
+        var v: Vec2 = {x: coordinate(&seed) / 256, y: coordinate(&seed) / 256};
+        // Force distant modulo collisions, one-unit boundaries, and a
+        // numerical wrap on the singleton scene's first integration.
+        if i < 6 { p.y = 0; }
+        if i == 0 { p.x = 2147483647; v.x = 4; }
+        if i == 1 { p.x = -2147483648; }
+        if i == 2 { p.x = -1; }
+        if i == 3 { p.x = 65535; }
+        if i == 4 { p.x = 65536; }
+        if i == 5 { p.x = -1 + 256 * 65536; }
+        var body: Body = {p: p, v: v};
+        send(bits(u8*, &body), sizeof(Body));
+    }
+}
+literal();
+seeded(0, 1, 0);
+seeded(1, 4, 1);
+seeded(16, 8, 16);
+seeded(17, 8, 17);
+seeded(1025, 16, 1025);
+seeded(4097, 8, 4097);
