@@ -214115,3 +214115,40 @@ Its deliberately stale four-lane result first differed at byte 1,129,
 and restoring the callback reproduced the oracle. This change only affects
 module lookup. These runs measured correctness and collected no performance
 samples. Full qualification uses the pinned Jenkins toolchain.
+
+### Destination of a byte delivered by native temporal stdin
+
+On `74f4ad57`, the optimized LLVM recorder binds each delivered byte to
+the correct guest address in the memory index. The input occurrence itself
+retains the read ID, allocation and absolute stdin position, but its address
+and read-relative offset both default to zero. The Graph recorder fills both
+fields when recording the same platform call. The native change takes the
+destination and offset from the loop that performs the read. It adds no rows,
+edges or allocations.
+
+The archived `native/bulk_expression.trace` and `wasm/bulk_expression.trace`
+from assignment `9a4c7419` both show eleven input rows with stdin positions
+0 through 10 and allocation 2. All eleven read-relative offsets are zero in
+both traces. Those receipts print the offset but omit the destination address.
+
+The existing native parser and parity checks now compare every delivered
+lane with the recorded pointer operand of the single bulk read. The trace
+identifies the parent read and the destination offset from allocation birth.
+The parser covers all eleven offsets and parity covers a one-byte read.
+These assertions run after the cold recording timer.
+
+Host 4 ran `scaffolding/tests/native_opcodes/run.sh` on Linux x64 and Wasm32
+with LLVM 19 for assignment `6f804735`. On both targets, expression rows
+13 through 23 named read 12 and allocation offsets 0 through 10. The left
+operand edit changed 15 to 30 in 13 guest dispatches and reused the right
+subtraction. A right operand edit took 11 dispatches and reused the left
+subtree. The parity edit took four dispatches. Identical input took zero on
+both fixtures. The new assertions failed on both fixtures and both targets
+when linked with the previous recorder. Restoring the recorder passed.
+
+Expression history occupied 38,608 bytes on x64 and 22,384 bytes on Wasm32
+in both arms. The first sparse expression edit took 28.0 and 39.8 microseconds
+on x64 before and after the change, and 506.5 and 421.3 on Wasm32. Each
+measurement used one repair worker and one sample on a shared host. The
+worker archive includes CPU times and per-revision counters. Repeat timing
+on an idle executor and full staged-tree Jenkins qualification remain open.

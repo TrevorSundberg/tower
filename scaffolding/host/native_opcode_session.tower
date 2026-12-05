@@ -151,10 +151,13 @@ export fn tower_native_step_v1(s: NativeOpcodeSession*, site: u64, kind: NativeO
             var byte = s.input[position];
             var producer = opcode_row(h,TemporalOpcode.InputByte,null,convert(u64,byte),position);
             if h.failed { return 0; }
-            h.rows.data[producer-1].operation = id;
-            h.rows.data[producer-1].allocation = allocation;
+            var lane = &h.rows.data[producer-1];
+            lane.operation = id;
+            lane.allocation = allocation;
+            lane.address = address+i;
+            lane.extent = i;
             if !work_vector_push(&h.input,h.budget,producer) { h.failed = true; return 0; }
-            opcode_binding(h,address+i,opcode_word(producer));
+            opcode_binding(h,lane.address,opcode_word(producer));
             bits(u8*,address)[i] = byte;
         }
     }

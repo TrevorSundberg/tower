@@ -52,6 +52,11 @@ fn receipt(s:NativeOpcodeSession*): void {
         printf("row=%lu kind=%lu detail=%lu control=%lu previous_effect=%lu allocation=%lu extent=%lu value=%lu\n",
             convert(u64,i+1),convert(u64,row.kind),convert(u64,row.detail),convert(u64,row.control),
             convert(u64,row.previous_effect),convert(u64,row.allocation),convert(u64,row.extent),row.value);
+        if row.kind == TemporalOpcode.InputByte {
+            var birth = &h.rows.data[row.allocation-1];
+            printf("input_row=%lu read=%lu allocation_offset=%lu\n",convert(u64,i+1),convert(u64,row.operation),
+                convert(u64,row.address-birth.detail),0,0,0,0,0);
+        }
         for (var j:usize=0;j<row.count;j++) {
             var edge = h.edges.data[row.first+j];
             printf("edge consumer=%lu operand=%lu producer=%lu lane=%lu\n",convert(u64,i+1),convert(u64,j),
@@ -160,6 +165,17 @@ export fn main(argc:i32,argv:u8**): i32 {
     require(recorded,s.problem ?? "Cold recording failed");
     var used=now(2)-cpu;
     var elapsed=now(1)-wall;
+    require(s.history.reads.length == 1 && s.history.input.length == strlen(initial),"Expected one read of the complete fixture");
+    var read_id = s.history.reads.data[0];
+    var read = &s.history.rows.data[read_id-1];
+    require(read.kind == TemporalOpcode.ReadCount && read.count >= 3 && read.extent == strlen(initial),"Incomplete native read receipt");
+    var destination = convert(usize,native_operand_value(&s.history,null,read.first+1));
+    for (var i: usize = 0; i < s.history.input.length; i++) {
+        var lane = &s.history.rows.data[s.history.input.data[i]-1];
+        require(lane.kind == TemporalOpcode.InputByte && lane.operation == read_id && lane.detail == i
+            && lane.allocation != 0 && lane.allocation == read.allocation
+            && lane.address == destination+i && lane.extent == i,"Native stdin lane lost its read destination");
+    }
     check_output(&s,answer);
     compare_fresh(&s,initial,0);
     printf("cold_wall_ns=%lu cpu_ns=%lu guest=%lu recorder_rows=%lu retained=%lu edges=%lu\n",elapsed,used,
