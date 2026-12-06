@@ -1,0 +1,134 @@
+import tower;
+import tests.native_opcodes.oracle;
+import host.native_opcode_session;
+import host.memory;
+import compiler.temporal_opcode_types;
+import library.bytes;
+import library.bytes_types;
+
+// Sites in the optimized coordinates.tower product. Each load feeds a width
+// conversion, a shift into Q32.32 representation and a distinct print.
+var XLoadSite: usize = 6;
+var YLoadSite: usize = 10;
+var SitesPerCoordinate: usize = 4;
+struct Input { x: i32; y: i32; }
+
+extern fn tower_native_record_v1(session: NativeOpcodeSession*): void;
+extern fn memcmp(a: u8*, b: u8*, count: usize): i32;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize, f: usize): i32;
+
+fn check(ok: bool, message: u8*): void { if !ok { trap(message,1); } }
+fn verify_output(s: NativeOpcodeSession*, input: u8*): void {
+    fresh(input,sizeof(Input));
+    check(s.effects.length == 2 && oracle_stderr.length == 0 && oracle_position == sizeof(Input),"Fresh read or output count");
+    var offset: usize = 0;
+    foreach (var &effect in &s.effects) {
+        check(effect.stream == 1 && offset + effect.bytes.length <= oracle_stdout.length,"Unexpected output stream or size");
+        check(memcmp(effect.bytes.data,oracle_stdout.data+offset,effect.bytes.length) == 0,"Fresh coordinate differs");
+        offset += effect.bytes.length;
+    }
+    check(offset == oracle_stdout.length,"Unexpected fresh output");
+}
+
+// A mark must cover exactly the affected bytes in its write. Check both sides
+// independently so a deletion still has an observable old coordinate.
+fn check_marks(c: NativeCandidate*, bytes: ByteBuffer*, other: ByteBuffer*, base: usize, old: bool): void {
+    foreach (var &mark in &c.ranges) {
+        var start = old ? mark.old_start : mark.new_start;
+        var length = old ? mark.old_length : mark.new_length;
+        check(start >= base && start-base <= bytes.length && length <= bytes.length-(start-base),"Mark outside coordinate write");
+    }
+    for (var i: usize = 0; i < bytes.length; ++i) {
+        var hits: usize = 0;
+        foreach (var &mark in &c.ranges) {
+            var start = old ? mark.old_start : mark.new_start;
+            var length = old ? mark.old_length : mark.new_length;
+            if base+i >= start && base+i-start < length { ++hits; }
+        }
+        var changed = i >= other.length || bytes.data[i] != other.data[i];
+        check(hits == (changed ? 1 : 0),"Wrong coordinate write coverage");
+    }
+}
+
+fn edit(s: NativeOpcodeSession*, input: u8*, revision: usize, byte: usize, noop: bool): void {
+    var c: NativeCandidate = default;
+    defer native_candidate_close(&c);
+    check(native_prepare(s,&c,input,sizeof(Input)),c.problem ?? "Cannot prepare coordinate edit");
+    var start = byte < sizeof(i32) ? XLoadSite : YLoadSite;
+    var count: usize = noop ? 0 : SitesPerCoordinate;
+    check(c.repair.dispatched.length == count && c.validated == sizeof(Input),"Unrelated opcode executed or unvalidated input");
+    if noop { check(c.effects.length == 0 && c.ranges.length == 0,"No-op carried a write mark"); }
+    else {
+        var which: usize = byte < sizeof(i32) ? 0 : 1;
+        check(c.effects.length == 1 && c.effects.data[0].occurrence == s.effects.data[which].occurrence,"Wrong output occurrence");
+        check(c.ranges.length != 0,"Changed coordinate had no marks");
+        for (var i: usize = 0; i < count; ++i) {
+            var id = c.repair.dispatched.data[i];
+            var site = s.history.rows.data[id-1].detail;
+            check(site == start+i,"Unexpected coordinate producer dispatched");
+            printf("dispatch revision=%zu id=%zu site=%zu\n",revision,id,site,0,0,0);
+        }
+        foreach (var &mark in &c.ranges) {
+            check(mark.stream == 1 && mark.occurrence == c.effects.data[0].occurrence,"Wrong marked write");
+            printf("mark rev=%zu id=%zu old=%zu+%zu new=%zu+%zu\n",revision,mark.occurrence,mark.old_start,mark.old_length,mark.new_start,mark.new_length);
+        }
+        var base: usize = which == 0 ? 0 : s.effects.data[0].bytes.length;
+        var before = &s.effects.data[which].bytes;
+        var after = &c.effects.data[0].bytes;
+        check_marks(&c,before,after,base,true);
+        check_marks(&c,after,before,base,false);
+    }
+    check(native_accept(s,&c),"Cannot accept coordinate edit");
+    verify_output(s,input);
+    for (var effect: usize = 0; effect < s.effects.length; ++effect) {
+        var bytes = &s.effects.data[effect].bytes;
+        for (var i: usize = 0; i < bytes.length; ++i) {
+            printf("byte %zu %zu %zu %zu\n",revision,effect,i,convert(usize,bytes.data[i]),0,0);
+        }
+    }
+    printf("accepted rev=%zu changed_at=%zu guest=%zu validated=%zu inspected=%zu retained=%zu\n",revision,byte,count,c.validated,c.repair.inspected,native_retained_bytes(s));
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var q: Input = {x:2,y:-7};
+    var input = bits(u8*,&q);
+    oracle_stdout = default; oracle_stderr = default;
+    defer bytes_dispose(&oracle_stdout);
+    defer bytes_dispose(&oracle_stderr);
+    var s: NativeOpcodeSession = default;
+    defer native_close(&s);
+    check(native_record(&s,tower_native_record_v1,input,sizeof(decltype(q))),s.problem ?? "Recording failed");
+    verify_output(&s,input);
+    var length = sizeof(decltype(q));
+    check(s.history.reads.length == 1 && s.history.input.length == length,"Expected one bulk read of both coordinates");
+    var read_id = s.history.reads.data[0];
+    var read = &s.history.rows.data[read_id-1];
+    var addr = convert(usize,native_operand_value(&s.history,null,read.first+1));
+    for (var lane: usize = 0; lane < length; ++lane) {
+        var row = &s.history.rows.data[s.history.input.data[lane]-1];
+        check(row.kind == TemporalOpcode.InputByte && row.operation == read_id && row.allocation != 0
+            && row.allocation == read.allocation && row.detail == lane && row.extent == lane && row.address == addr+lane,"Bulk-read destination lane mismatch");
+    }
+    printf("record guest=%zu rows=%zu retained=%zu input=%zu writes=%zu edges=%zu\n",s.history.guest_rows,s.history.rows.length,native_retained_bytes(&s),length,s.effects.length,s.history.edges.length);
+    var revision: usize = 1;
+    edit(&s,input,revision++,0,true);
+    for (var lane: usize = 0; lane < length; ++lane) {
+        input[lane] ^= 128;
+        edit(&s,input,revision++,lane,false);
+        edit(&s,input,revision++,lane,true);
+        input[lane] ^= 128;
+        edit(&s,input,revision++,lane,false);
+    }
+    var pending: NativeCandidate = default;
+    defer native_candidate_close(&pending);
+    input[0] ^= 1;
+    check(native_prepare(&s,&pending,input,length),"Could not stage superseded edit");
+    input[0] ^= 1;
+    var short_read: NativeCandidate = default;
+    defer native_candidate_close(&short_read);
+    check(!native_prepare(&s,&short_read,input,length-1) && short_read.problem!=null,"Changed read extent silently accepted");
+    check(!native_accept(&s,&short_read) && !native_accept(&s,&pending),"Stale candidate accepted");
+    verify_output(&s,input);
+    edit(&s,input,revision++,0,true);
+    return 0;
+}

@@ -1,0 +1,44 @@
+import tower;
+import fixed_q32;
+
+// The standalone implementations and these ABI adapters share one Tower module.
+export fn q32_add_raw(a: i64, b: i64): i64 {
+    var left: FixedQ32 = {raw: a};
+    var right: FixedQ32 = {raw: b};
+    return fixed_q32_add(left, right).raw;
+}
+export fn q32_subtract_raw(a: i64, b: i64): i64 {
+    var left: FixedQ32 = {raw: a};
+    var right: FixedQ32 = {raw: b};
+    return fixed_q32_subtract(left, right).raw;
+}
+export fn q32_negate_raw(a: i64): i64 {
+    var value: FixedQ32 = {raw: a};
+    return fixed_q32_negate(value).raw;
+}
+export fn q32_from_int_raw(a: i32): i64 { return fixed_q32_from_int(a).raw; }
+export fn q32_multiply_raw(a: i64, b: i64): i64 {
+    var left: FixedQ32 = {raw: a};
+    var right: FixedQ32 = {raw: b};
+    return fixed_q32_multiply(left, right).raw;
+}
+
+// Callers supply count live elements in each range. Overlap follows forward
+// iteration order, including when an output feeds the next input.
+export fn q32_subtract_column(left: FixedQ32*, right: FixedQ32*, output: FixedQ32*, count: usize): void {
+    for (var i: usize = 0; i < count; ++i) {
+        output[i] = fixed_q32_subtract(left[i], right[i]);
+    }
+}
+
+export fn q32_multiply_column(left: FixedQ32*, right: FixedQ32*, output: FixedQ32*, count: usize): void {
+    for (var i: usize = 0; i < count; ++i) {
+        output[i] = fixed_q32_multiply(left[i], right[i]);
+    }
+}
+
+export fn q32_divide_raw(a: i64, b: i64): i64 {
+    var left: FixedQ32 = {raw: a};
+    var right: FixedQ32 = {raw: b};
+    return fixed_q32_divide(left, right).raw;
+}

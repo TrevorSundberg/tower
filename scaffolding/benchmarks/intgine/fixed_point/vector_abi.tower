@@ -1,0 +1,22 @@
+import tower;
+import fixed_vec2;
+
+// Exercise the same typed vector functions over the native FFI. Copy the inputs
+// first so a caller can reuse either input as the beginning of the output.
+export fn q32_vector_pair(left: FixedVec2*, right: FixedVec2*, output: i64*, count: usize): i32 {
+    if left == null || right == null || output == null || count < 8 { return 0; }
+    var a = *left;
+    var b = *right;
+    var sum = fixed_vec2_add(a, b);
+    var difference = fixed_vec2_subtract(a, b);
+    var scaled = fixed_vec2_scale(a, b.x);
+    output[0] = sum.x.raw;
+    output[1] = sum.y.raw;
+    output[2] = difference.x.raw;
+    output[3] = difference.y.raw;
+    output[4] = scaled.x.raw;
+    output[5] = scaled.y.raw;
+    output[6] = fixed_vec2_dot(a, b).raw;
+    output[7] = fixed_vec2_cross(a, b).raw;
+    return 1;
+}

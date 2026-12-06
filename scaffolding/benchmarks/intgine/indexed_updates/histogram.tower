@@ -1,0 +1,18 @@
+import tower;
+
+// The confined fixture has six counters and publishes only a complete result.
+// Inputs may repeat and may overlap the output. All input reads precede publication.
+export fn histogram_six(indices: i32*, count: i32, output: i32*, capacity: i32): i32 {
+    var bins: i32[6] = default;
+    var width = convert(i32, sizeof(decltype(bins)) / sizeof(i32));
+    if count < 0 || capacity < width || output == null || (count != 0 && indices == null) {
+        return 0;
+    }
+    for (var i: i32 = 0; i < count; ++i) {
+        var bucket = indices[i];
+        if bucket < 0 || bucket >= width { return 0; }
+        ++bins[bucket];
+    }
+    for (var i: i32 = 0; i < width; ++i) { output[i] = bins[i]; }
+    return 1;
+}

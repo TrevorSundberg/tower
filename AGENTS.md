@@ -480,6 +480,32 @@ These requirements apply to the Intgine effort. The compiler project owns
 implementation and qualification of temporal execution. Coordinate compiler
 dependencies with its assigned owner through the President.
 
+- Include the original Intgine standalone stress suites and its own Unity
+  Burst compilation in the comparison phase. Refresh the private Fleet copy
+  from the President at assignment or reconnect and pin the same revision for
+  all arms. The President alone fetches upstream. Build detached copies outside
+  the Tower checkout. Keep private source, assets, traces and raw logs there.
+  Keep the game's Editor and package lock separate from the public DOTS fixtures.
+- For the real tick, verify Intgine's native-execution marker, the executed
+  tick count and matching managed state. Measure the synchronous tick and the
+  scheduled tick through completion separately. Include the original bot-match
+  stress, collision capacity and late-input workloads. Record which validation
+  ran, which work each timer includes, and the precise failing test or missing
+  input. Attribute historical results to the revision that produced them.
+- Keep release optimization on for ordinary Tower code. Use measured public
+  kernels to isolate a difference seen in a real workload. For ECS changes
+  measure the ordinary compiler or parser caller as well as the simulation.
+  Compare memory growth, retained bytes and allocations at small and large
+  worlds. Clear the live comparison milestone before porting the standalone
+  core. Exercise the eventual Tower DLL with Tachyon in an external Unity
+  workspace after standalone parity.
+- During the comparison, isolate individual original functions and value types
+  as reusable Tower modules. Exercise the same module through its typed API,
+  the original C# oracle and the native Burst benchmark. Record the functions,
+  revision, inputs and targets each result covers. Count a standalone project
+  as ported once its integrated Tower replacement passes the original behavior
+  checks. Keep the full simulation migration and external bridge in that order.
+
 - Publish the live comparison before beginning the port. Use the authorized
   Unity Editor CLI on a detached fixture, pin the Editor, Burst, Entities and
   resolved package lock, and compile optimized release Tower through its

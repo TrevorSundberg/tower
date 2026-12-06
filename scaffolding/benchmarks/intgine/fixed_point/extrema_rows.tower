@@ -1,0 +1,14 @@
+import tower;
+import extrema;
+
+// Each column contains count initialized triples. The four columns are disjoint.
+export fn extrema_rows(left: FixedVec3*, right: FixedVec3*, low: FixedVec3*, high: FixedVec3*, count: i32): i32 {
+    if count < 0 { return -1; }
+    for (var i: i32 = 0; i < count; ++i) {
+        var a = left[i];
+        var b = right[i];
+        low[i] = fixed_vec3_min(a, b);
+        high[i] = fixed_vec3_max(a, b);
+    }
+    return count;
+}

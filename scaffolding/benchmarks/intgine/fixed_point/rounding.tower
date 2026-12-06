@@ -1,0 +1,37 @@
+import tower;
+import fixed_q32;
+
+var Q32FractionMask: i64 = FixedQ32Unit - 1;
+var Q32MidpointAwayFromZero: i32 = 1;
+
+fn fixed_q32_abs(value: FixedQ32): FixedQ32 {
+    if value.raw < 0 { return fixed_q32_negate(value); }
+    return value;
+}
+
+fn fixed_q32_floor(value: FixedQ32): FixedQ32 {
+    return {raw: value.raw & ~Q32FractionMask};
+}
+
+fn fixed_q32_ceiling(value: FixedQ32): FixedQ32 {
+    if (value.raw & Q32FractionMask) == 0 { return value; }
+    return fixed_q32_add(fixed_q32_floor(value), fixed_q32_from_int(1));
+}
+
+fn fixed_q32_round(value: FixedQ32, midpoint_mode: i32): FixedQ32 {
+    var fraction = value.raw & Q32FractionMask;
+    var lower = fixed_q32_floor(value);
+    var half = FixedQ32Unit / 2;
+    var one = fixed_q32_from_int(1);
+    if fraction < half { return lower; }
+    if fraction == half {
+        // The pinned engine subtracts one from the floor at a negative away tie.
+        if midpoint_mode == Q32MidpointAwayFromZero && value.raw < 0 {
+            return fixed_q32_subtract(lower, one);
+        }
+        if midpoint_mode != Q32MidpointAwayFromZero && (lower.raw & FixedQ32Unit) == 0 {
+            return lower;
+        }
+    }
+    return fixed_q32_add(lower, one);
+}

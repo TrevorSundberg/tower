@@ -1,0 +1,46 @@
+import tower;
+import range_edges;
+extern fn mesh_rebase_u16(src: u16*, count: i32, vertices: u32, base: u32, dst: u32*, capacity: i32): i32;
+extern fn mesh_rebase_u32(src: u32*, count: i32, vertices: u32, base: u32, dst: u32*, capacity: i32): i32;
+fn require(value: bool): void { if !value { trap("Mesh rebasing contract", 1); } }
+
+var narrow: u16[35] = default;
+var wide: u32[35] = default;
+var joined: u32[72] = default;
+var n = convert(i32, sizeof(decltype(narrow)) / sizeof(u16));
+for (var i: i32 = 0; i < n; ++i) {
+    var k = convert(u32, i);
+    narrow[i] = convert(u16, 65535 - k * 111);
+    wide[i] = 70000 + k * 2171;
+}
+joined[0] = 19;
+joined[71] = 23;
+require(mesh_rebase_u16(&narrow[0], n, 65536, 3, &joined[1], n) == 1);
+require(mesh_rebase_u32(&wide[0], n, 160000, 65539, &joined[n+1], n) == 1);
+for (var i: i32 = 0; i < n; ++i) {
+    require(joined[i+1] == 65538 - convert(u32, i) * 111);
+    require(joined[i+n+1] == 135539 + convert(u32, i) * 2171);
+}
+require(joined[0] == 19 && joined[71] == 23);
+var previous: decltype(joined) = default;
+for (var i: usize = 0; i < sizeof(decltype(joined)) / sizeof(u32); ++i) {
+    previous[i] = joined[i];
+}
+wide[n-1] = 160000;
+require(mesh_rebase_u32(&wide[0], n, 160000, 65539, &joined[1], n) == 0);
+require(mesh_rebase_u16(&narrow[0], n, 65536, 0, &joined[1], n-1) == 0);
+require(mesh_rebase_u16(&narrow[0], n, 65536, 4294967295, &joined[1], n) == 0);
+require(mesh_rebase_u16(null, 1, 100, 0, &joined[0], 1) == 0);
+require(mesh_rebase_u32(&joined[1], n, 1000000, 0, &joined[2], n) == 0);
+require(mesh_rebase_u32(&joined[2], n, 1000000, 0, &joined[1], n) == 0);
+require(mesh_rebase_u32(null, 0, 0, 0, null, 0) == 1);
+require(mesh_rebase_u32(null, -1, 0, 0, null, 0) == 0);
+for (var i: usize = 0; i < sizeof(decltype(joined)) / sizeof(u32); ++i) {
+    require(joined[i] == previous[i]);
+}
+require(mesh_rebase_u32(&joined[0], 2, 1000000, 0, &joined[2], 2) == 1);
+require(joined[2] == 19 && joined[3] == 65538);
+
+// Check each possible position of one boundary value around the vector tails.
+// The same driver can call the C# reference through the native callback ABI.
+require(mesh_check_ranges(mesh_rebase_u16, mesh_rebase_u32) == 2496);

@@ -214152,3 +214152,383 @@ on x64 before and after the change, and 506.5 and 421.3 on Wasm32. Each
 measurement used one repair worker and one sample on a shared host. The
 worker archive includes CPU times and per-revision counters. Repeat timing
 on an idle executor and full staged-tree Jenkins qualification remain open.
+
+### Original Intgine workloads in the Burst comparison
+
+The owner added the original standalone stress and native Burst workloads to the first milestone. The President supplies the pinned private Git copy. The external Unity workspace retains private source, manifests, raw traces, compiler listings and package lock. Record the original project's lock separately from the public ECS samples. The following tasks track the order of work.
+
+| Stage | Evidence and remaining work |
+| --- | --- |
+| Public Burst and DOTS | Retain the paired springs, broadphase, codec, graphics, numeric, query, structural-change and prefab cases. Record each workload's scope, safety, native target and repeats. Track losses in ECS iteration and worker joins. |
+| Source-derived graphics | Unity's MIT-licensed MeshApiExamples at e82668f26fbf615d3ee4b1a5941c8fe167d3d485 uses separate vertex and index offsets for combining meshes. The next confined case should rebase 16/32-bit indices for differently sized meshes and check the transform, offsets and output ownership against a scalar reference. [Original combining job](https://github.com/Unity-Technologies/MeshApiExamples/blob/e82668f26fbf615d3ee4b1a5941c8fe167d3d485/Assets/CreateMeshFromAllSceneMeshes/CreateMeshFromWholeScene.cs) |
+| Original game baseline | Run the unchanged managed tests, the original Burst native-execution test, and the scheduled 3v3 state/rewind comparison in detached copies. Require the native marker, test-case counts, frames and state comparisons. Record the real recovery and synchronous tick measurements separately. |
+| Compiler comparison | Use ordinary release Tower entries. For each paired workload match inputs and checks first, then compare managed, Burst and Tower output, timings, memory, safety, worker overlap, raw/optimized IR, vectorization diagnostics and native/cross-target assembly. The [indexed update](../scaffolding/benchmarks/intgine/indexed_updates/README.md) covers repeated indirect writes; the public scalar spring covers independent interior updates. |
+| Standalone port after comparison | Audit pinned scalar/vector integer and fixed-point semantics. Drive compile-time component registration, dense/sparse storage, stable generation/enable handling, parent/child and prefab remapping through the ordinary ECS. Keep generic simulation, importable 2D physics and gameplay separate. Measure growth across the 1 MiB baseline, actual deterministic parallelism and compiler/AST use of the same ownership model. Test native and shader fixed-point lanes before deciding on type names or widths. |
+| Corrections and external integration | Feed authoritative corrections into instrumented temporal opcodes. Compare fresh-oracle state, dispatched and reused instructions, tracked bytes, latency and retained/peak memory across backends. After standalone parity, drive the native ABI from the separate Unity project and compare actual gameplay state and events tick by tick. |
+
+The indexed fixture compiled with the released Tower CLI on Linux x64, and both the original managed indexer and Tower returned the same six counts for one million indices. They also agreed on empty, repeated, tail and rejected-input cases. Overlap checks and an ASan/LSan run passed. The first sanitizer attempt instrumented already instrumented LLVM IR a second time; compiling the once-instrumented IR and enabling ASan at link fixed the harness. The alternate all-updates-to-zero implementation failed. The local run does not time either implementation.
+
+The original-game baseline uncovered a difference in the earlier public fixed-point profile. At positive half a raw unit the reference rounds multiplication and division up, while the fixture truncates. Positive addition overflow saturates in the reference and wraps in the fixture. Keep the old public-workload contract and use the original-game outputs to qualify the eventual standalone implementation.
+
+The original standalone Release build passed 149 primitive checks, two collision-capacity checks and 18 explicit full matches in the detached Linux reference. Ten standard matches covered 80,902 frames, 42 rounds and 30 replay checks. Six navigation matches covered 286,680 frames, 122 rounds and 124 replay checks. Two thirty-round matches covered 102,332 frames, 60 rounds and 44 replay checks. Aggregate counts come from the individual NUnit result records. These are managed C# baseline checks for later paired validation. A private Unity job has the original marker and three scheduled 2,500-tick comparisons assigned.
+
+Across 21 distinct Q32.32 raw operands, the public fixture disagreed with the original on 68 of 441 additions, 138 of 441 multiplications and 144 of 420 nonzero-divisor divisions. The matrix deliberately emphasizes numerical boundaries. The raw result file has SHA-256 b0c1c8f16f996b4814ffaa9237ca0cbb59e748f3749d005001719281afbe9e43. The independently built indexer comparison matched on all six bins and passed the release and instrumented ABI checks, including unchanged output after a late invalid index.
+
+The final Windows crossover measurement also resolved the singleton spring experiment. Across four fresh Editor launches, the shorter one-body path used 24 and 24 median timer counts per batch of 64 sequences. The original bounded form used 23 and 26. Their respective p95 values were 32/25 and 24/27. The 616 returned uint32 samples verified against SHA-256 2403320bb052fb88e1315ce71dbaf9d03b8f9c5a5f617d553ea39a54d265b9ca. The overlapping results leave the previously measured bounded implementation in place.
+
+A subsequent original managed run passed 26 selected late-authority, recovery, allocator, navigation and event-correction checks. Private Windows request f3d42641 verified the President's Git copy, the original package locks and the matching installed Editor. The authorized cache lacked three locked Git dependencies and six registry versions. Automatic approval review rejected the cache-confined Editor launch. The worker ran zero tests and zero ticks. Private preflight receipt SHA-256 3a1fccc494d20d525e9ed8ab65e0556f8d2cb48be2ff482c3a656ecf00f0bc9e identifies the exact inputs. The source pin is available to both executors. Resume the original Unity test only when the approved execution route and complete pinned inputs are available. The public Unity comparison proceeds independently.
+
+The confined graphics task now has ordinary Tower u16 and u32 index loops and a separate managed C# reference. The two matched 24 per-size/per-width checksum rows on Linux, with input sizes from zero to 65,537. The corpus checksum is 26f95a360e250603f9b3ae7cb41e3368edbf19726b79b882d7b4126205676fa6. The release x64 listing contains packed adds; ARM64 cross-generated widening vector adds. The separate public Windows request is 694e9223. The [graphics fixture](../scaffolding/benchmarks/intgine/mesh_indices/README.md) scopes these results to index validation and rebasing.
+
+The original project journal records an earlier 14-test C# Burst/math pass including three 2,500-tick matches and a 71,416-tick scheduled rewind soak. The raw historical XML is outside the source revision. It establishes a historical C# comparison target for this effort. The two standalone Release project manifests resolve 118 unique source files (34 abstractions, 48 core, 29 gameplay and seven math). The manager compared all 118 detached files byte for byte with the pinned checkout. The current public Tower work remains a set of comparison fixtures.
+
+The original storage regression measures the full simulation at 959,632 bytes and the world at 135,048 bytes on Linux x64, leaving 88,944 bytes below the simulation's 1 MiB assertion. Four original storage/clone tests and sixteen additional identity, hierarchy and enable tests passed. Compare this with the eventual Tower world at matching populated capacities and measure heap/process costs separately. The original recorded-match test needs a private recording, player streams and a matching exported map outside the source commit.
+
+The public mesh regression also passed with ASan and leak detection. Removing the unsigned index-overflow check reproduced a failing regression. Replaying the diagnostic LLVM O2 pipeline vectorized each of four loops at width four on x86-64 and selected widths four and eight on ARM64. Default x86-32 and ARMv7 objects had scalar loops. The production optimized IR retained a runtime overlap check before the narrow output loop despite the source-level range validation. No alias metadata was added. The high-volume native performance comparison is delegated to the existing Windows executor.
+
+An isolated saturation comparison kept the public wrapping fixture intact. Two ordinary Tower implementations of saturating 64-bit addition matched the original C# operator and an independent Int128 clamp oracle on 441 edge pairs and 65,537 seeded pairs. The 65,978 outputs included 16,548 saturations. Their little-endian SHA-256 was bc162e088596991936faf04204cfbb7d5420e6a78998689073c0c7985e205280. Nine column lengths and one shifted overlapping output also matched. On Windows x64 the sign-comparison form had nine scalar instructions and the bitwise form had eleven. Cross-compiled ARM64 had nine and eight respectively. These are whole static function bodies excluding padding. No source form was selected for the port based on these counts. Native Burst measurement, multiply and divide remain open.
+
+### Porting fixed-point operators as Burst comparison inputs
+
+The owner requested small standalone functions and value types during the comparison phase. The President reconfirmed the manager's Fleet Git copy, which refreshed from its private bundle at 5dee413f. A reusable [Q32.32 module and native checks](../scaffolding/benchmarks/intgine/fixed_point/README.md) now cover the eight-byte representation, integer construction and five arithmetic operators. The existing private C# operator supplies the output oracle. No integrated standalone project has passed its acceptance suite in Tower yet.
+
+A targeted sweep across powers of two, saturation boundaries and adjacent raw values caught three products the first mathematical implementation rounded differently from the pinned C#. The integer-word product triggers early saturation in the original. After matching that behavior all 87,448 products and 88,082 nonzero quotients passed. The previous 65,978 multiplication and 63,543 division rows also passed, including the two different negative tie rules. The public regression retains an actual counterexample and a checksum over 4,097 pairs. The native column ABI passed overlap and guard checks with address and leak sanitization. A standalone negative check requires exit 1 and the exact division-by-zero diagnostic.
+
+A release IR listing exposed loops for arithmetic right shift by 32 in the first multiplication candidate. Using an unsigned upper-word extraction and sign extension removed those loops. The corrected scalar body contains 50 static Windows x64 instructions and 37 cross-compiled ARM64 instructions. Native performance for that binary is open. A previous binary used for the isolated original-code Burst request has an independent identity and excludes the newly discovered boundary correction.
+
+Public mesh request 694e9223 finished. The Windows worker reported 24 matching checksum rows and 352 timing rows under Editor 6000.3.10f1, Burst 1.8.25 and Entities 1.4.3. The median for 65,537 16-bit indices was 14.4 microseconds for ordinary Tower and 7.6 for Burst. At 32 bits the medians were 15.1 and 8.2 microseconds. Tiny counts through nine favored Tower. The measured Burst body used AVX2 and the ordinary Tower build used baseline x64. A separate Clang 19 control using the identical raw Tower IR and x86-64-v3 generated eight-lane integer loads and YMM widening instructions. It has no paired timing. The native run's raw archive SHA-256 is e14f1c0b40a289d8c78e2eefba6451bf6a56a72fe1d76a41d4e9bb13913b3e60 (worker verified). Manager-side evidence download returned HTTP 404 for the external job. Keep the worker receipt distinct from a manager-verified raw archive.
+
+The confined original-operator Unity request db680a32 finished before Editor startup. Automatic execution review rejected Q32BurstPair.Run. Zero planned checksum or timing rows executed. The Windows worker retained the verified fixture and reported blocker receipt SHA-256 d209e2fa6b0ccc041dc1026bcecfd2e999d49343590b1eafbdfce272d0c8ddb1. Retrying needs an approved execution route. The corrected fixed module and the original managed oracle continue to run independently. The standalone full game request f3d42641 is a separate earlier blocked run.
+
+A second reusable slice covers the original 16-byte 2D vector's addition, subtraction, scale, dot product and cross product. At pin 5dee413f the original C# and ordinary Tower matched 359,568 outputs from 44,946 edge and seeded vector pairs. The native adapter was called with overlapping inputs/output, poisoned guard words and a short output check. Saturation happens at each intermediate product. The fixed-width Tower check includes a dot product of individually saturated products whose sum is −1. The original managed layout has x at offset 0 and y at 8. These are initial arithmetic functions, with zero complete runtime projects qualified. Continue to compare additional functions under the original suite as well as the benchmarks. Keep the integrated simulation, full math surface and standalone physics open.
+
+### Standalone arithmetic inside original test callers
+
+At the pinned source revision 5dee413f, the two production C# assemblies contain 1,467 executable method bodies with visible source locations. The matched portable symbols identify 232 in Abstractions and 1,235 in Core. Eleven fixed-point scalar and vector functions have independently exercised Tower counterparts, or 0.75 percent by unweighted method count. Zero complete standalone projects have qualified. In a detached Linux x64 CLR harness, the original callers consumed the output of the compiled Tower functions for fixed-to-fixed addition, subtraction, multiplication, division and unary negation. Each return was checked against the original operator before publication to its caller. The 149 primitive tests, seven hill and collision cases, 26 late-input cases and 16 hierarchy cases matched original outcomes and compared 30,401,717 native results with zero differences. A wrong low product bit failed on the first multiply in the collision control. The original simulation owned scheduling and corrections. These checks supply no native Burst performance or temporal repair timings.
+
+### Four-launch singleton spring trace
+
+The manager verified the public Windows worker's compressed QPC packet SHA-256 2403320bb052fb88e1315ce71dbaf9d03b8f9c5a5f617d553ea39a54d265b9ca and both loaded DLL hashes against the retained builds. There are 616 little-endian u32 intervals. At one body and four ticks, pairing launches 1 and 3 by sample in matching execution order gave the singleton 9 faster batches, zero ties and 2 slower. Pairing launches 4 and 2 gave zero faster, 3 tied and 8 slower. Median pairs were 24/26 and 24/23 QPC counts per 64 complete sequences. The shortest arithmetic path removed 18 instructions per axis. The wall measurements support keeping the bounded default. Each p95 is the maximum of eleven observations. Timing includes prepare, four advances and output readback on Tower and four synchronous jobs on Burst.
+
+### One-body fixed-point coordinates through retained LLVM
+
+On Tower main f1065055 the [ordinary two-coordinate program](../scaffolding/benchmarks/intgine/fixed_point/coordinates.tower) calls the ported scalar Intgine constructor on both signed integers in one stdin read. The retained native LLVM session verified the read ID, allocation, destination address and byte offset of all eight input rows. A cold record had 12 guest occurrences and 35 total history rows. Sixteen one-byte changes and undos dispatched four occurrences apiece, all for the selected coordinate, preserving the other four and their output. Ten identical inputs dispatched zero guest sites. The checker validated all 54 marked byte ranges against their producing writes and both previous and new coordinates. The accepted stream at each revision matched a fresh native run, and all 708 bytes across those revisions matched the original C# constructor. Retained capacity was 10,016 bytes throughout. Short input and superseded candidates left the accepted history intact. A deliberately exchanged site expectation failed on the first correction. With the same program and checker, the previous native host failed the per-byte destination assertion. Commands are in the [fixed-point comparison](../scaffolding/benchmarks/intgine/fixed_point/README.md#retained-llvm-coordinate-edits). These results concern coordinate conversion under optimized LLVM. The scalar product's data-dependent control flow and the game correction path remain outstanding.
+
+### Mesh-index CPU targets and the standalone fixed-point vector
+
+Four fresh Unity 6000.3.10f1 Editor runs on the same Windows 285K used
+Burst 1.8.25 and Entities 1.4.3. The worker returned 24 matching checksum
+rows and 352 measured intervals per launch. At 65,537 indices the baseline
+Clang x64 compilations of the same Tower IR took 14.3 and 14.4 µs for u16
+and 15.2 and 15.1 µs for u32. In the two intervening x86-64-v3 launches,
+the u16 medians were 7.6 and 7.7 µs against Burst at 7.5 and 7.7 µs.
+The u32 medians were 8.2 µs against Burst at 8.3 µs in both launches.
+The clock interval at this batch size was 0.1 µs. The frozen worker archive
+digest was 1447ebcab450aa9eedba384873950fecd6cfe20e9b4bcd71a04a6dce39713e6c.
+
+The experimental CPU selection request reproduced the ordinary generic Tower
+object byte for byte for the mesh and fixed-point vector. Its v3 mesh object
+and the measured Clang v3 object differed in the entry guards. In the
+standalone vector comparison each native Linux profile matched all 359,568
+original C# outputs on 44,946 inputs. Both Linux code sections were 1,340
+bytes and used scalar operations. Native Burst timing of the original
+fixed-point functions and production target selection are open.
+
+A separate paired source experiment checks whether the caller's bounds cover
+the entire source type before scanning the largest index. Both changes used
+the same inequality. Nine array lengths straddled 8-, 32- and 64-index
+boundaries. The Tower checker exercised each lane and checked immutable
+inputs, output guards and complete rejection before any write. All 2,496
+calls passed for ordinary Tower, managed C#, and the two Linux CPU controls.
+Changing either boundary or writing through the source reproduced a failure.
+The address-sanitized ordinary kernel passed. The benchmark is a detached
+public comparison and the tested source tree for precommit remains separately
+pinned.
+
+On those source-range fixtures the Windows worker then completed another
+four fresh Editors in modified, original, original, modified order. For
+65,537 u16 indices, both modified Tower and Burst launches measured 5.5 µs.
+Original Tower took 14.4–14.5 µs and Burst 7.6–7.8 µs. All 1,408 source-range
+QPC deltas were recovered, hashed and ranked independently. The 32-bit
+export occupies 688 identical instruction bytes in both ordinary plugins.
+Its 1,025-element latency varied across launches of the same modified binary.
+The archive SHA-256 is dd01dcb931168c4b2bdadf734d1a37873902badaece7607ecb8399b0523cfee4.
+The retained [source and shared check](../scaffolding/benchmarks/intgine/mesh_indices/README.md)
+keep the wide scan and check all output guards. The improvement applies to
+the narrow caller bounds that permit the scan to be removed.
+
+The subsequent Windows run measured the experimental Tower backend request
+itself. Its generic plugin was byte-identical to ordinary Tower. At 65,537
+indices the v3 u16 median was 7.6 µs in both Editors versus Burst at 7.5
+and 7.8 µs. For u32 the Tower medians were 8.3 and 9.1 µs versus Burst at
+8.4 and 8.6 µs. The second v3 u32 MAD was 0.6 µs. That run used the
+original scanning source in both languages. It establishes a 40–47% decrease
+from the generic Tower median for these large inputs. Explicit v3 selection
+is experimental. Each of three four-launch studies returned 1,408 raw QPC
+intervals, whose compressed and expanded hashes the manager verified before
+independently computing per-launch median and unscaled MAD.
+
+Nine original standalone C# hill/collision cases ran against five native
+Tower scalar operators under each CPU profile. The unmodified C# run and
+both patched runs had identical named outcomes. The loader receipts confirmed
+the requested libraries. Each profile supplied 5,320 results with zero
+differences from the original operators. The wider filter added two distinct
+capacity cases to the 198 earlier tests. The source-mapped port count remains
+11 of 1,467 methods. These are functional checks of original C# callers.
+
+### Standalone 3v3 with five Tower operators and integral rounding
+
+The President verified the read-only Windows, manager and Linux Fleet checkouts
+at `5dee413fc366e7fd30d2958c08d57198a05d19e8`. On Windows an unmodified
+Release build and a detached P/Invoke build ran the original seeded 3v3 match.
+The five native Tower arithmetic operations supplied 37,631,675 results to
+the game. Each result matched its managed counterpart. Both runs completed
+6,472 frames, four rounds and two replay checks. The manager independently
+reproduced the SHA-256 of the 39 gameplay summary fields from the retained
+Linux .NET result, including all three ordered player arrays. Sorting JSON
+keys and excluding the three timing fields gave
+`576483bd3fc1ef0b20079d9aefaef12f58fafbea1a02bfc7ec312564aea0d686` in
+all three arms. The Windows worker used .NET SDK 9.0.300 targeting net8.0.
+Parallel MSBuild hit CS2012. A serial build of each arm passed. The original
+test took 0.978 s and the per-call differential took 1.374 s in one launch.
+The original engine handled replay. A native Burst tick and full Tower
+simulation repair remain open.
+
+Four independent Tower counterparts cover absolute value, floor, ceiling and
+integral rounding. The pinned Release C# assembly and Tower agreed on all
+1,512 values in 378 rows. The pinned negative-half AwayFromZero result is −2
+at input −0.5. Changing the implementation to return the lower integer on
+this case failed the regression. ASan and leak detection passed on Linux x64,
+including zero-length columns, vector tails and canaries. Source-matched PDB
+counts for the two standalone assemblies give 15 tested equivalents out of
+1,467 method bodies. The constructor and operator overloads counted in the
+previous 11 remain included once. Gameplay, physics and simulation still
+depend on the original engine. [Reproduction](../scaffolding/benchmarks/intgine/fixed_point/README.md#rounding-and-grid-snapping)
+
+### First public Burst pair for nearest-even grid snapping
+
+Two Windows Unity Editors on the same Core Ultra 9 285K ran the ordinary
+optimized Tower DLL and a synchronous Burst 1.8.25 function pointer on
+identical restored inputs. All eight sizes matched the independent decimal
+oracle, with guard checks and a native-only sentinel. At 65,537 coordinates
+the medians were 45.1 µs in Tower and 54.6 µs in Burst in both launches.
+At 17 coordinates the second launch tied. The manager verified both hashes
+of the sample packet and independently reconstructed all 32 sets of summary
+statistics. All 448 warmup and timed arm batches recorded zero
+calling-thread managed allocations. OS CPU ticks were too coarse to resolve
+per-batch time. The maximum whole-Editor working sets were 1,059,733,504
+and 1,039,740,928 bytes. Assembly and LLVM show packed i64 arithmetic in
+both implementations. The Windows operator kept the full public Unity
+evidence ZIP with digest
+`cbfac928a3f1df62f5295d20523c5a2e1290ce9188b7b21fc9e295a078ac9bca`.
+[Fixture, settings and samples](../scaffolding/benchmarks/intgine/fixed_point/README.md#windows-burst-comparison-for-nearest-even-grid-snapping)
+
+### Unsigned mesh index validation on the generic CPU target
+
+The 65,537-element wide mesh case previously took 15.1–15.2 µs in ordinary
+Tower and 8.2–8.3 µs in Burst. A separate Linux experiment compared two
+candidate scans before the output loop. Comparing each unsigned lane with
+the tighter inclusive bound gave an eleven-instruction loop on generic
+Windows x64. For a bound with all lower bits set, bitwise OR followed by a
+single range check gave seven instructions; the existing maximum scan uses
+23. Each loop processes eight indices. Cross-compiled ARM64 counts were
+ten, six and six, respectively. The mask candidate keeps a maximum scan
+for irregular bounds. Using an OR scan unconditionally rejected a valid
+input and failed the regression.
+
+Both candidates passed 20,090 independent 32-bit bound, input preservation
+and output guard checks, the existing 2,496-case two-width suite and the
+24 reference checksum rows. The focused native ASan/LSan checks passed.
+The new Linux timing driver was checked in validation-only mode on all 72
+input-shape, size and implementation combinations. Wall and CPU measurements
+await the queued isolated Linux job. No change to the repository mesh kernel
+has been adopted from the experiment.
+
+### Mesh validation at protected page boundaries
+
+The ordinary Tower baseline, both experimental validation loops above and
+the managed C# reference each passed the same 4,170 calls on Linux x86-64.
+The fixture placed 16-bit and 32-bit inputs and 32-bit outputs against the
+beginning or end of independent 4,096-byte pages. Each buffer had an
+inaccessible page on either side. All populated inputs were read-only during
+dispatch. For each width, 544 valid calls checked the entire destination page,
+1,536 invalid calls used a read-only destination, and five early returns used
+inaccessible addresses. The inputs exercised irregular bounds, high unsigned
+values, vertex limits, base addition overflow and vector tails. The incorrect
+unconditional OR implementation failed on valid data with an irregular bound.
+
+A clean extraction reproduced all four results and the 24 public checksum rows.
+The frozen timing inputs and publication candidate were unchanged. These tests
+ran through native Tower and the .NET 8 reference. The stopped Windows launch
+supplied no Unity measurements. The isolated Linux latency comparison is queued.
+
+### Matched mesh index bounds in Tower and the Burst reference
+
+The public C# kernel now applies the same mask test as the experimental
+Tower kernel. The regular and irregular vertex counts are 4,194,304 and
+4,194,303. Both backends receive identical input and base per pair. The
+driver resets the destination outside the timed interval. The .NET 8
+reference passed the 4,170 Linux protected-page calls and all 24 original
+checksum rows. The ordinary Tower Windows x64 plugin has SHA-256
+aae41f32c277e65a86bd27b78312e26516ab89461f7f6498b2ed3a1f71932df3.
+
+For these functions, generic Windows x64 and ARM64 lowered the u32 OR and
+maximum reductions to four-lane LLVM operations. Generic i686 and Thumbv7
+used scalar code. In independent LLVM feature controls, SSE2 on i686 and
+NEON on Thumbv7 produced four-lane reductions; AVX2 on x64 produced eight
+lanes. A Linux x64 AVX2 control passed the same protected-page suite and
+public checksums. The real target-feature controls used the same raw Tower
+IR and downstream LLVM 19 pass sequence. Only a matching hardware run
+measures the cost of each target choice. Windows request 86307d54 owns
+the new independent, matched Unity experiment.
+
+The two 285K Editors have completed. Both passed all 24 known outputs and
+both Burst native execution markers. Both original timing CSVs were reconstructed
+on the manager, checked against their worker-reported SHA-256 digests, and
+reduced independently in Tower. Across 1,408 measured intervals, the 65,537
+u32 contiguous-bound median was 8.5 µs for Tower versus 8.2 and 8.3 µs for
+Burst. The irregular-bound Tower medians were 15.1 and 15.2 µs versus 8.2
+and 8.3 µs for Burst, with all 22 paired samples slower. The u16 medians
+at that length tied at 5.5 µs. The 64 condition-by-launch medians comprised
+43 Tower wins, eight ties and 13 losses. The hybrid CPU used default
+scheduling. Kernel core placement and retained native memory were unmeasured.
+
+A new confined alternative retains the regular mask branch and replaces
+the irregular unsigned maximum with an OR of per-element comparisons in
+both C# and Tower. The Tower implementation passed 20,090 bound cases and
+both implementations passed 4,170 protected-page cases, 1,038 shared-arena
+alias/adjacency cases and all 24 checksum rows. It is reserved for a new
+paired measurement (952f7062). These correctness checks do not measure its
+latency or qualify a change to the project compiler.
+
+### Standalone fixed-point interpolation through the ordinary native ABI
+
+The comparison fixture reproduced the pinned standalone C# interpolation on
+6,293 generated triples through a separately linked native Tower export.
+The result CSV SHA-256 is
+7bce51d08688c7a5e9e19d19ad1bb1047b4561bfc1250087efc83a1c08957007.
+The 2,197 directed cases enumerate endpoint and weight boundaries, including
+both signed extrema. A fixed seed generates 4,096 further triples.
+Using the alternate formula that scales the endpoint difference changed
+1,251 rows. A fresh portable-PDB audit verified 16 of 1,467 source-mapped
+standalone methods at the pinned revision. The percentage counts explicitly
+compared functions, without weighting their implementation complexity.
+The original C# assemblies and source remain in the private reference workspace.
+
+In a separate ordinary program, one 48-byte stdin read supplied two independent
+tracks. Advancing only the first weight from one half to one changed its
+result from 8589934592 to 17179869184 while the later track stayed at
+8589934592. The optimized temporal request rejected the first non-trapping
+conditional before object emission. Its diagnostic was "Native temporal
+conditional requires a fixed path with a trap exit". This fixture has no
+retained-dispatch or convergence evidence until the compiler supports that
+control flow.
+
+### Mesh index bounds reduced with per-lane comparisons
+
+On the Core Ultra 9 285K, the new predicate reduction in both source
+languages passed two live Unity launches in public request 952f7062.
+Both 704-row timing CSVs reconstructed byte-for-byte at SHA-256
+f5169e45c4d9d4ff78ae485c8eea4d77dedcc1d64b201e73d60d27803198d365 and
+9700d0e0a0ca42c4d59e89fdc7bb0d83057f0fc67c41df1b8bd936ed8070e929.
+At 65,537 wide irregular-bound indices the paired median was 9.4 versus
+10.9 µs (Tower, Burst) in the first process and 9.4 versus 10.8 µs in the
+second. The previously measured maximum reduction still gave Burst its
+best median of 8.2–8.3 µs. Both contiguous controls at that size favored
+Burst and the narrow medians tied. Across all 64 new launch-specific
+conditions the median favored Tower 52 times and Burst six times, with
+six ties. The manager inspected the actual Tower Windows x64 unsigned
+comparison loop: sign-bit XOR, packed signed compares and OR. The report
+records all buffer checks, observed process memory, sample dispersion and
+unavailable per-kernel native memory. These serial measurements establish
+neither ECS throughput nor standalone simulation parity.
+
+### Standalone scalar and three-axis clamp through a native call
+
+At the pinned original revision 5dee413f, the concrete Q32.32 clamp and
+three-axis clamp matched the release Tower ABI on 6,293 triples and 18,879
+scalar lane values. A detached .NET caller also passed the output as each
+input in turn for 18,879 aliased native calls. A separate Tower driver
+checked 2,401 combinations of partially overlapping source and output
+slices. The address-sanitized Linux x64 export passed those same checks.
+Original generic and concrete overloads disagreed in 968 first-lane cases
+with inverted limits. Reversing the order of the concrete comparisons
+failed the directed Tower regression. The generic overload remains outside
+the inventory. Eighteen of 1,467 source-mapped C# bodies have a separately
+verified counterpart across the two standalone runtime assemblies. Native
+comparison timings and temporal repair for these operations remain open.
+Generic cross-compiled Windows ARM64 packed two signed 64-bit lanes and
+handled the third separately. No ARM hardware result is attached.
+
+### Fixed-point vector clamp with overlapping result lanes on Linux x64
+
+The standalone clamp's 6,293-row transcript still matched the C# oracle when
+the implementation stored each lane before reading the next one. To test the
+missing case, the existing Tower driver now moves a three-lane result one word
+right and then left in a five-word allocation. Value and both bounds refer
+to the same three initialized lanes. Both assertions check every word after
+the call. The unchanged release implementation passed. Storing lanes in
+ascending order failed the right shift, and descending order failed the left
+shift. Both altered builds exited 1 before producing CSV output.
+
+A separately linked Tower driver compared all eleven words for each of 2,401
+layouts against the pre-call values. The release library passed every layout.
+With ascending stores, 822 layouts had a mismatch, affecting 1,022 words
+in total. In the first failing arrangement all input slices began at word 1
+and the output began at word 2. Word 3 should have contained 11 but contained
+the signed 64-bit minimum. This establishes an observable failure under
+partial overlap even though each whole-input alias in the numeric driver
+still matched the reference.
+
+The manager compiled those focused drivers with the Linux x64 bootstrap
+from f1065055, clang-19 and one compiler worker. The original C# reference
+was pinned at 5dee413f. The ordinary and LLVM address-sanitized runs of the
+updated project driver both produced the same 6,293 rows, SHA-256
+2e1a55ec5c0f14c5ac3546ef61556bfedf49e1ca3b96a7f6ba88a87861f14001.
+The sanitized run emitted zero diagnostic bytes. The production clamp shared
+object was byte-identical to the preceding oracle comparison. This change
+adds a correctness assertion and carries no new throughput measurement.
+The added assertion is outside the earlier frozen 608fcdae qualification.
+
+### Steam Deck clamp receipt and original standalone signed extrema
+
+The President identified the AMD SteamOS executor. External request
+87a87249 ran both dynamically linked clamp drivers on SteamOS 3.8.16,
+AMD Custom APU 0932, x86-64. The nine-member manifest and library hash
+matched the manager's fixture. Both drivers resolved the packaged shared
+object with LD_LIBRARY_PATH unset. Both exited zero with zero stderr bytes.
+The numeric driver emitted 6,293 LF-terminated rows (655,483 bytes) matching
+the original transcript and its three input columns. The layout driver
+emitted exactly 2401 and a newline. Successor f8752769 verified the retained
+outputs and exit records without repeating either run. This was a native CPU
+correctness check. No performance sample was taken.
+
+Four additional comparison functions implement scalar and three-lane signed
+fixed-point minimum and maximum. The existing clamp and these functions now
+share a single FixedVec3 declaration. Their drivers share a Tower generator
+for all triples over thirteen signed endpoints followed by 4,096 xorshift
+triples from seed 2287. Clamp's emitted Linux object and full original
+transcript remained byte-identical after extracting the type and generator.
+For extrema, the original C# Core assembly at 5dee413f supplied each scalar
+reference return and each vector return. DLL import compared all 37,758
+scalar and 12,586 vector results. The independent typed Tower entry yielded
+the same six-column transcript, digest
+a1bf2feb6edd1243c15124d5840734c103f066673a6820c86a0bf7d2220d591f.
+Changing the scalar minimum to an unsigned comparison failed at zero-based
+row 6 in the original C# oracle. A verified portable-PDB audit found 22
+individually compared methods among 1,467 source-mapped standalone method
+bodies. Abstractions contributes 0/232 and Core contributes 22/1,235.
+
+The single-worker Linux x64 bootstrap at f1065055 and clang-19 emitted
+raw and optimized LLVM plus objects for Linux x64 and Windows x86, x64,
+ARMv7 and ARM64. Generic Linux x64 used conditional moves and packed
+32-bit comparisons for three 64-bit lanes. Windows ARM64 used a packed
+two-lane signed compare and scalar conditional select for the third lane.
+Only Linux x64 executed these extrema targets in the manager check.
+
+A separate public batch fixture uses two signed Q32.32 input columns and
+writes lane minima and maxima to two disjoint destination columns. Its
+eight managed-versus-native Linux preflights passed. The one-export
+Windows DLL and public Unity C# driver were admitted as external request
+cac420e2 for the existing pinned Core Ultra 9 285K Editor environment.
+Real Burst timings require that worker's receipt.

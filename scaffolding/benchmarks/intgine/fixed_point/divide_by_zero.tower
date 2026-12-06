@@ -1,0 +1,7 @@
+import tower;
+import fixed_q32;
+
+var one = fixed_q32_from_int(1);
+var zero: FixedQ32 = default;
+var result = fixed_q32_divide(one, zero);
+trap("Division unexpectedly returned", 2);

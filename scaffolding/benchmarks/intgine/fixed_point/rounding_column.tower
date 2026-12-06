@@ -1,0 +1,15 @@
+import tower;
+import fixed_q32;
+import rounding;
+
+// The caller owns the specified contiguous range for the duration of the call.
+export fn q32_round_in_place(values: FixedQ32*, count: usize, midpoint_mode: i32): void {
+    for (var i: usize = 0; i < count; ++i) {
+        values[i] = fixed_q32_round(values[i], midpoint_mode);
+    }
+}
+
+// Round display coordinates to the nearest integral grid point, with even ties.
+export fn q32_snap_to_grid(values: FixedQ32*, count: usize): void {
+    q32_round_in_place(values, count, 0);
+}

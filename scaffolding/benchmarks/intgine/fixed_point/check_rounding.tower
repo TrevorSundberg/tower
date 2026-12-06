@@ -1,0 +1,62 @@
+import tower;
+import fixed_q32;
+import rounding;
+
+extern fn printf(format: u8*, raw: i64, mode: i32, magnitude: i64, lower: i64,
+                 upper: i64, rounded: i64): i32;
+extern fn q32_round_in_place(values: FixedQ32*, count: usize, mode: i32): void;
+extern fn q32_snap_to_grid(values: FixedQ32*, count: usize): void;
+
+fn emit_case(raw: i64, mode: i32): void {
+    var value: FixedQ32 = {raw: raw};
+    printf("%lld,%d,%lld,%lld,%lld,%lld\n", raw, mode, fixed_q32_abs(value).raw,
+           fixed_q32_floor(value).raw, fixed_q32_ceiling(value).raw,
+           fixed_q32_round(value, mode).raw);
+}
+
+var grid: FixedQ32[3];
+grid[0].raw = FixedQ32Unit / 2;
+grid[1].raw = -3 * (FixedQ32Unit / 2);
+grid[2].raw = FixedQ32Max;
+q32_snap_to_grid(&grid[0], sizeof(decltype(grid)) / sizeof(FixedQ32));
+if grid[0].raw != 0 || grid[1].raw != -2 * FixedQ32Unit || grid[2].raw != FixedQ32Max {
+    trap("even grid rounding", 1);
+}
+
+var origins: i32[9] = {-2147483648, -2147483647, -3, -2, -1, 0, 1, 2, 2147483647};
+var half = FixedQ32Unit / 2;
+var offsets: i64[6] = {0, 1, half - 1, half, half + 1, FixedQ32Unit - 1};
+// The five named .NET modes and two unnamed enum values exercise the fallback.
+var modes: i32[7] = {-1, 0, 1, 2, 3, 4, 99};
+for (var i: usize = 0; i < sizeof(decltype(origins)) / sizeof(i32); ++i) {
+    var base = fixed_q32_from_int(origins[i]).raw;
+    for (var j: usize = 0; j < sizeof(decltype(offsets)) / sizeof(i64); ++j) {
+        for (var k: usize = 0; k < sizeof(decltype(modes)) / sizeof(i32); ++k) {
+            emit_case(base + offsets[j], modes[k]);
+        }
+    }
+}
+
+if fixed_q32_round({raw: -half}, Q32MidpointAwayFromZero).raw != -2 * FixedQ32Unit {
+    trap("negative halfway compatibility", 1);
+}
+if fixed_q32_ceiling({raw: FixedQ32Max}).raw != FixedQ32Max {
+    trap("positive ceiling saturation", 1);
+}
+
+// Check a subrange with canaries and an odd tail against the scalar results.
+var lanes: FixedQ32[19];
+var lane_count = sizeof(decltype(lanes)) / sizeof(FixedQ32);
+for (var k: usize = 0; k < sizeof(decltype(modes)) / sizeof(i32); ++k) {
+    for (var count: usize = 0; count + 2 <= lane_count; ++count) {
+        for (var i: usize = 0; i < lane_count; ++i) {
+            lanes[i].raw = (convert(i64, i) - 9) * half;
+        }
+        q32_round_in_place(&lanes[1], count, modes[k]);
+        for (var i: usize = 0; i < lane_count; ++i) {
+            var wanted: FixedQ32 = {raw: (convert(i64, i) - 9) * half};
+            if i >= 1 && i <= count { wanted = fixed_q32_round(wanted, modes[k]); }
+            if lanes[i].raw != wanted.raw { trap("in-place rounding range", 1); }
+        }
+    }
+}

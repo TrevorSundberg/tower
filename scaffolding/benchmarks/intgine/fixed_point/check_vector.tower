@@ -1,0 +1,25 @@
+import tower;
+import fixed_q32;
+import fixed_vec2;
+
+var min_value: FixedQ32 = {raw: FixedQ32Min};
+var max_value: FixedQ32 = {raw: FixedQ32Max};
+var twice = fixed_q32_from_int(2);
+var left: FixedVec2 = {x: max_value, y: min_value};
+var right: FixedVec2 = {x: twice, y: twice};
+// Both products saturate individually before the sum or difference.
+if fixed_vec2_dot(left, right).raw != -1 || fixed_vec2_cross(left, right).raw != FixedQ32Max {
+    trap("Vector product order", 1);
+}
+var half: FixedQ32 = {raw: FixedQ32Unit / 2};
+var unit_raw: FixedQ32 = {raw: 1};
+var tiny: FixedVec2 = {x: unit_raw, y: fixed_q32_negate(unit_raw)};
+var scaled = fixed_vec2_scale(tiny, half);
+var sum = fixed_vec2_add(left, tiny);
+var difference = fixed_vec2_subtract(left, tiny);
+if scaled.x.raw != 1 || scaled.y.raw != 0 || sum.x.raw != FixedQ32Max || sum.y.raw != FixedQ32Min {
+    trap("Vector lanes", 1);
+}
+if difference.x.raw != FixedQ32Max - 1 || difference.y.raw != FixedQ32Min + 1 || sizeof(FixedVec2) != 16 {
+    trap("Vector difference or layout", 1);
+}

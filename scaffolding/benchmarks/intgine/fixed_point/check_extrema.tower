@@ -1,0 +1,15 @@
+import tower;
+import extrema;
+import fixed_samples;
+
+extern fn printf(format: u8*, a: i64, b: i64, c: i64, x: i64, y: i64, z: i64): i32;
+
+fn check(a: i64, b: i64, c: i64): void {
+    var left: FixedVec3 = {x: {raw: a}, y: {raw: b}, z: {raw: c}};
+    var right: FixedVec3 = {x: left.y, y: left.z, z: left.x};
+    var low = fixed_vec3_min(left, right);
+    var high = fixed_vec3_max(left, right);
+    printf("%lld,%lld,%lld,%lld,%lld,%lld\n", low.x.raw, low.y.raw, low.z.raw, high.x.raw, high.y.raw, high.z.raw);
+}
+
+visit_fixed_triples(check);

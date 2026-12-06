@@ -1,0 +1,16 @@
+import tower;
+import fixed_q32;
+
+fn fixed_q32_interpolate(start: FixedQ32, end_value: FixedQ32, weight: FixedQ32): FixedQ32 {
+    if weight.raw <= 0 { return start; }
+    if weight.raw >= FixedQ32Unit { return end_value; }
+    var remaining: FixedQ32 = {raw: FixedQ32Unit - weight.raw};
+    return fixed_q32_add(fixed_q32_multiply(end_value, weight), fixed_q32_multiply(start, remaining));
+}
+
+export fn q32_interpolate_raw(start: i64, end_value: i64, weight: i64): i64 {
+    var a: FixedQ32 = {raw: start};
+    var b: FixedQ32 = {raw: end_value};
+    var t: FixedQ32 = {raw: weight};
+    return fixed_q32_interpolate(a, b, t).raw;
+}

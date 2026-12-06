@@ -1,0 +1,104 @@
+import tower;
+
+// Signed Q32.32 storage is the same for scalar components and packed columns.
+struct FixedQ32 { raw: i64; }
+
+var FixedQ32Min: i64 = -9223372036854775808;
+var FixedQ32Max: i64 = 9223372036854775807;
+var FixedQ32Unit: i64 = 4294967296;
+
+fn fixed_q32_from_int(value: i32): FixedQ32 {
+    return {raw: convert(i64, value) * FixedQ32Unit};
+}
+
+fn fixed_q32_add(left: FixedQ32, right: FixedQ32): FixedQ32 {
+    var sum = left.raw + right.raw;
+    if right.raw >= 0 && sum < left.raw { return {raw: FixedQ32Max}; }
+    if right.raw < 0 && sum > left.raw { return {raw: FixedQ32Min}; }
+    return {raw: sum};
+}
+
+fn fixed_q32_subtract(left: FixedQ32, right: FixedQ32): FixedQ32 {
+    var result = left.raw - right.raw;
+    if right.raw < 0 && result < left.raw { return {raw: FixedQ32Max}; }
+    if right.raw >= 0 && result > left.raw { return {raw: FixedQ32Min}; }
+    return {raw: result};
+}
+
+fn fixed_q32_negate(value: FixedQ32): FixedQ32 {
+    if value.raw == FixedQ32Min { return {raw: FixedQ32Max}; }
+    return {raw: -value.raw};
+}
+
+fn fixed_q32_signed_high_word(value: i64): i64 {
+    var word = convert(u32, bits(u64, value) >> 32);
+    return convert(i64, bits(i32, word));
+}
+
+fn fixed_q32_multiply(left: FixedQ32, right: FixedQ32): FixedQ32 {
+    // Split each signed raw operand into a signed high word and an unsigned
+    // low word. Each cross product plus its 32-bit carry fits in signed i64.
+    var low_mask: i64 = FixedQ32Unit - 1;
+    var left_high = fixed_q32_signed_high_word(left.raw);
+    var right_high = fixed_q32_signed_high_word(right.raw);
+    // The reference saturates when the integer-word product exceeds its
+    // carry range, even when fractional terms would bring the result back.
+    var integer_product = left_high * right_high;
+    if integer_product >= FixedQ32Unit { return {raw: FixedQ32Max}; }
+    if integer_product < -FixedQ32Unit { return {raw: FixedQ32Min}; }
+    var left_low = left.raw & low_mask;
+    var right_low = right.raw & low_mask;
+    var low_product = convert(u64, left_low) * convert(u64, right_low);
+    var cross = left_high * right_low + convert(i64, low_product >> 32);
+    var middle = left_low * right_high + (cross & low_mask);
+    var high = integer_product + fixed_q32_signed_high_word(cross) + fixed_q32_signed_high_word(middle);
+
+    // The discarded low word rounds a half unit toward positive infinity.
+    // Propagate that carry before testing the signed result's range.
+    var rounded = (middle & low_mask) + convert(i64, (low_product >> 31) & 1);
+    high += rounded >> 32;
+    if high > 2147483647 { return {raw: FixedQ32Max}; }
+    if high < -2147483648 { return {raw: FixedQ32Min}; }
+    return {raw: (high << 32) | (rounded & low_mask)};
+}
+
+fn fixed_q32_magnitude(value: i64): u64 {
+    var raw = bits(u64, value);
+    return value < 0 ? 0 - raw : raw;
+}
+
+fn fixed_q32_divide(left: FixedQ32, right: FixedQ32): FixedQ32 {
+    if right.raw == 0 { trap("Q32.32 division by zero", 1); }
+    var negative = (left.raw < 0) != (right.raw < 0);
+    var numerator = fixed_q32_magnitude(left.raw);
+    var divisor = fixed_q32_magnitude(right.raw);
+    var quotient: u64 = 0;
+    var remainder: u64 = 0;
+    if numerator <= 4294967295 {
+        var scaled = numerator << 32;
+        quotient = scaled / divisor;
+        remainder = scaled % divisor;
+    } else {
+        quotient = numerator / divisor;
+        remainder = numerator % divisor;
+        if quotient >= 2147483648 {
+            return {raw: negative ? FixedQ32Min : FixedQ32Max};
+        }
+        for (var bit: i32 = 0; bit < 32; ++bit) {
+            // The unsigned remainder is below the divisor, which is at most 2^63.
+            remainder += remainder;
+            quotient += quotient;
+            if remainder >= divisor {
+                remainder -= divisor;
+                ++quotient;
+            }
+        }
+    }
+    // Division rounds half a unit away from zero on either side.
+    if remainder >= divisor - remainder { ++quotient; }
+    if quotient > bits(u64, FixedQ32Max) {
+        return {raw: negative ? FixedQ32Min : FixedQ32Max};
+    }
+    var signed_result = bits(i64, quotient);
+    return {raw: negative ? -signed_result : signed_result};
+}

@@ -1,0 +1,52 @@
+import tower;
+extern fn q32_interpolate_raw(start: i64, end_value: i64, weight: i64): i64;
+
+extern fn getenv(name: u8*): u8*;
+extern fn printf(format: u8*, a: i64, b: i64, t: i64, output: i64): i32;
+
+fn emit(a: i64, b: i64, t: i64, inputs: bool): void {
+    if inputs {
+        printf("%lld,%lld,%lld\n", a, b, t, 0);
+    } else {
+        printf("%lld,%lld,%lld,%lld\n", a, b, t, q32_interpolate_raw(a, b, t));
+    }
+}
+
+fn next_bits(state: u64*): u64 {
+    var x = *state;
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    *state = x;
+    return x;
+}
+
+var inputs = getenv("INTERPOLATION_INPUTS") != null;
+var unit: i64 = 4294967296;
+if !inputs {
+    if q32_interpolate_raw(-3, 7, -1) != -3 || q32_interpolate_raw(-3, 7, unit + 1) != 7 {
+        trap("Interpolation must return the endpoint outside the unit interval", 1);
+    }
+    if q32_interpolate_raw(-9223372036854775808, 0, unit / 2 + 1) != -4611686016279904256 {
+        trap("Weighted endpoint terms must retain the original rounding order", 1);
+    }
+}
+var endpoints: i64[13] = {-9223372036854775808,-9223372036854775807,-4294967297,-4294967296,-3,-1,
+                            0,1,3,4294967296,4294967297,9223372036854775806,9223372036854775807};
+var weights: i64[13] = {-9223372036854775808,-1,0,1,2,unit/2-1,unit/2,unit/2+1,
+                          unit-2,unit-1,unit,unit+1,9223372036854775807};
+for (var a: usize = 0; a < sizeof(decltype(endpoints)) / sizeof(i64); ++a) {
+    for (var b: usize = 0; b < sizeof(decltype(endpoints)) / sizeof(i64); ++b) {
+        for (var t: usize = 0; t < sizeof(decltype(weights)) / sizeof(i64); ++t) {
+            emit(endpoints[a], endpoints[b], weights[t], inputs);
+        }
+    }
+}
+var state: u64 = 2287;
+for (var i: i32 = 0; i < 4096; ++i) {
+    var a = bits(i64, next_bits(&state));
+    var b = bits(i64, next_bits(&state));
+    var t = next_bits(&state);
+    // Alternate full signed weights with samples inside the unit interval.
+    emit(a, b, i % 2 == 0 ? bits(i64, t) : convert(i64, t & 4294967295), inputs);
+}

@@ -1,0 +1,52 @@
+import tower;
+
+// One mesh owns one destination slice. Reject overlap before inspecting either
+// range. Distances avoid constructing a one-past pointer across allocations.
+fn rebase_indices(T: type, input: T*, count: i32, vertex_count: u32,
+                  vertex_start: u32, output: u32*, capacity: i32): i32 {
+    if count < 0 || count > capacity { return 0; }
+    if count == 0 { return 1; }
+    if input == null || output == null || vertex_count == 0 { return 0; }
+    var input_addr = bits(usize, input);
+    var output_addr = bits(usize, output);
+    var rows = convert(u64, count);
+    if input_addr <= output_addr {
+        if convert(u64, output_addr - input_addr) < rows * convert(u64, sizeof(T)) { return 0; }
+    } else {
+        if convert(u64, input_addr - output_addr) < rows * convert(u64, sizeof(u32)) { return 0; }
+    }
+
+    var type_max = convert(u32, ~convert(T, 0));
+    var limit = vertex_count - 1;
+    if ~vertex_start < limit { limit = ~vertex_start; }
+    if type_max > limit {
+        if (limit & (limit + 1)) == 0 {
+            // A bit above a contiguous low-bit mask rejects the entire slice.
+            var used_bits: u32 = 0;
+            for (var i: i32 = 0; i < count; ++i) {
+                used_bits |= convert(u32, input[i]);
+            }
+            if used_bits > limit { return 0; }
+        } else {
+            var outside: u32 = 0;
+            for (var i: i32 = 0; i < count; ++i) {
+                outside |= convert(u32, input[i]) > limit ? ~convert(u32, 0) : 0;
+            }
+            if outside != 0 { return 0; }
+        }
+    }
+    for (var i: i32 = 0; i < count; ++i) {
+        output[i] = vertex_start + convert(u32, input[i]);
+    }
+    return 1;
+}
+
+export fn mesh_rebase_u16(input: u16*, count: i32, vertex_count: u32,
+                          vertex_start: u32, output: u32*, capacity: i32): i32 {
+    return rebase_indices(u16, input, count, vertex_count, vertex_start, output, capacity);
+}
+
+export fn mesh_rebase_u32(input: u32*, count: i32, vertex_count: u32,
+                          vertex_start: u32, output: u32*, capacity: i32): i32 {
+    return rebase_indices(u32, input, count, vertex_count, vertex_start, output, capacity);
+}

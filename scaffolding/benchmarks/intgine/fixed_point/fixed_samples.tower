@@ -1,0 +1,29 @@
+import tower;
+
+fn next_raw(state: u64*): i64 {
+    var bits_value = *state;
+    bits_value ^= bits_value << 13;
+    bits_value ^= bits_value >> 7;
+    bits_value ^= bits_value << 17;
+    *state = bits_value;
+    return bits(i64, bits_value);
+}
+
+fn visit_fixed_triples(visit: function(void, i64, i64, i64)): void {
+    var endpoints: i64[13] = {-9223372036854775808,-9223372036854775807,-4294967297,-4294967296,
+                              -4294967295,-1,0,1,4294967295,4294967296,4294967297,
+                              9223372036854775806,9223372036854775807};
+    var count = sizeof(decltype(endpoints)) / sizeof(i64);
+    for (var a: usize = 0; a < count; ++a) {
+        for (var b: usize = 0; b < count; ++b) {
+            for (var c: usize = 0; c < count; ++c) { visit(endpoints[a], endpoints[b], endpoints[c]); }
+        }
+    }
+    var state: u64 = 2287;
+    for (var i: i32 = 0; i < 4096; ++i) {
+        var a = next_raw(&state);
+        var b = next_raw(&state);
+        var c = next_raw(&state);
+        visit(a, b, c);
+    }
+}

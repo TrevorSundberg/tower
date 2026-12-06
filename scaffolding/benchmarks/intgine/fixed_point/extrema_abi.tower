@@ -1,0 +1,18 @@
+import tower;
+import extrema;
+
+export fn fixed_q32_min_raw(a: i64, b: i64): i64 {
+    return fixed_q32_min({raw: a}, {raw: b}).raw;
+}
+
+export fn fixed_q32_max_raw(a: i64, b: i64): i64 {
+    return fixed_q32_max({raw: a}, {raw: b}).raw;
+}
+
+export fn fixed_vec3_min_into(a: FixedVec3*, b: FixedVec3*, result: FixedVec3*): void {
+    *result = fixed_vec3_min(*a, *b);
+}
+
+export fn fixed_vec3_max_into(a: FixedVec3*, b: FixedVec3*, result: FixedVec3*): void {
+    *result = fixed_vec3_max(*a, *b);
+}

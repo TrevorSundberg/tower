@@ -1,0 +1,4 @@
+import tower;
+import fixed_q32;
+
+struct FixedVec3 { x: FixedQ32; y: FixedQ32; z: FixedQ32; }

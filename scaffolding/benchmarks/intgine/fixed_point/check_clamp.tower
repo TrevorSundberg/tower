@@ -1,0 +1,53 @@
+import tower;
+import clamp;
+import fixed_samples;
+
+extern fn printf(format: u8*, a: i64, b: i64, c: i64, x: i64, y: i64, z: i64): i32;
+
+fn same(a: FixedVec3, b: FixedVec3): bool {
+    return a.x.raw == b.x.raw && a.y.raw == b.y.raw && a.z.raw == b.z.raw;
+}
+
+fn check(a: i64, b: i64, c: i64): void {
+    var value: FixedVec3 = {x: {raw: a}, y: {raw: b}, z: {raw: c}};
+    var low: FixedVec3 = {x: {raw: b}, y: {raw: c}, z: {raw: a}};
+    var high: FixedVec3 = {x: {raw: c}, y: {raw: a}, z: {raw: b}};
+    var result: FixedVec3;
+    clamp_vec3_into(&value, &low, &high, &result);
+    var source = value;
+    clamp_vec3_into(&source, &low, &high, &source);
+    if !same(source, result) { trap("Clamp changed when writing into the input value", 1); }
+    var bound = low;
+    clamp_vec3_into(&value, &bound, &high, &bound);
+    if !same(bound, result) { trap("Clamp changed when writing into the lower bound", 1); }
+    bound = high;
+    clamp_vec3_into(&value, &low, &bound, &bound);
+    if !same(bound, result) { trap("Clamp changed when writing into the upper bound", 1); }
+    printf("%lld,%lld,%lld,%lld,%lld,%lld\n", a, b, c, result.x.raw, result.y.raw, result.z.raw);
+}
+
+
+// A value between reversed limits selects the lower argument in Intgine.
+var probe: FixedVec3 = {x: {raw: -4}, y: {raw: 3}, z: {raw: 9}};
+var lower: FixedVec3 = {x: {raw: -2}, y: {raw: 8}, z: {raw: 4}};
+var upper: FixedVec3 = {x: {raw: 6}, y: {raw: -5}, z: {raw: 7}};
+var expected_lanes: FixedVec3 = {x: {raw: -2}, y: {raw: 8}, z: {raw: 7}};
+if !same(fixed_vec3_clamp(probe, lower, upper), expected_lanes) { trap("Fixed clamp lane or bound precedence changed", 1); }
+
+// Move the three lanes right, then left. A store in either traversal order
+// can overwrite a lane the call has yet to read.
+var shared: i64[5] = {3, 1, 2, 4, 7};
+var original = bits(FixedVec3*, &shared[0]);
+var shifted = bits(FixedVec3*, &shared[1]);
+clamp_vec3_into(original, original, original, shifted);
+var expected_words: decltype(shared) = {3, 3, 1, 2, 7};
+for (var i: usize = 0; i < sizeof(decltype(shared)) / sizeof(i64); ++i) {
+    if shared[i] != expected_words[i] { trap("Clamp overwrote an unread input lane", 1); }
+}
+clamp_vec3_into(shifted, shifted, shifted, original);
+expected_words = {3, 1, 2, 2, 7};
+for (var i: usize = 0; i < sizeof(decltype(shared)) / sizeof(i64); ++i) {
+    if shared[i] != expected_words[i] { trap("Clamp changed a lane during the left shift", 1); }
+}
+
+visit_fixed_triples(check);

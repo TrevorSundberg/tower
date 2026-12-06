@@ -1,0 +1,13 @@
+import tower;
+import fixed_vec3;
+
+fn fixed_q32_min(a: FixedQ32, b: FixedQ32): FixedQ32 { return a.raw < b.raw ? a : b; }
+fn fixed_q32_max(a: FixedQ32, b: FixedQ32): FixedQ32 { return a.raw > b.raw ? a : b; }
+
+fn fixed_vec3_min(a: FixedVec3, b: FixedVec3): FixedVec3 {
+    return {x: fixed_q32_min(a.x, b.x), y: fixed_q32_min(a.y, b.y), z: fixed_q32_min(a.z, b.z)};
+}
+
+fn fixed_vec3_max(a: FixedVec3, b: FixedVec3): FixedVec3 {
+    return {x: fixed_q32_max(a.x, b.x), y: fixed_q32_max(a.y, b.y), z: fixed_q32_max(a.z, b.z)};
+}

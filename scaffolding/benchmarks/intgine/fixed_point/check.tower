@@ -1,0 +1,70 @@
+import tower;
+import fixed_q32;
+
+fn check_raw(actual: FixedQ32, wanted: i64): void {
+    if actual.raw != wanted { trap("Q32.32 scalar mismatch", 1); }
+}
+
+var smallest: FixedQ32 = {raw: FixedQ32Min};
+var largest: FixedQ32 = {raw: FixedQ32Max};
+var tick: FixedQ32 = {raw: 1};
+var below_zero = fixed_q32_negate(tick);
+check_raw(fixed_q32_add(largest, tick), FixedQ32Max);
+check_raw(fixed_q32_add(smallest, below_zero), FixedQ32Min);
+check_raw(fixed_q32_add(smallest, largest), -1);
+check_raw(fixed_q32_subtract(smallest, tick), FixedQ32Min);
+check_raw(fixed_q32_subtract(largest, below_zero), FixedQ32Max);
+check_raw(fixed_q32_subtract(smallest, smallest), 0);
+check_raw(fixed_q32_subtract(below_zero, smallest), FixedQ32Max);
+check_raw(fixed_q32_negate(smallest), FixedQ32Max);
+check_raw(fixed_q32_negate(largest), FixedQ32Min + 1);
+check_raw(fixed_q32_from_int(-2147483648), FixedQ32Min);
+check_raw(fixed_q32_from_int(2147483647), FixedQ32Max - FixedQ32Unit + 1);
+check_raw(fixed_q32_add(fixed_q32_from_int(-2), tick), -8589934591);
+if sizeof(FixedQ32) != sizeof(i64) { trap("Q32.32 storage width", 1); }
+var half: FixedQ32 = {raw: FixedQ32Unit / 2};
+check_raw(fixed_q32_multiply(tick, half), 1);
+check_raw(fixed_q32_multiply(below_zero, half), 0);
+check_raw(fixed_q32_multiply(smallest, below_zero), 2147483648);
+check_raw(fixed_q32_multiply(smallest, fixed_q32_from_int(-1)), FixedQ32Max);
+check_raw(fixed_q32_multiply(largest, fixed_q32_from_int(-2)), FixedQ32Min);
+check_raw(fixed_q32_multiply(largest, fixed_q32_from_int(1)), FixedQ32Max);
+var near_minimum: FixedQ32 = {raw: -9223372034707292159};
+var below_minus_one: FixedQ32 = {raw: -4294967297};
+check_raw(fixed_q32_multiply(near_minimum, below_minus_one), FixedQ32Max);
+check_raw(fixed_q32_divide(tick, fixed_q32_from_int(2)), 1);
+check_raw(fixed_q32_divide(below_zero, fixed_q32_from_int(2)), -1);
+check_raw(fixed_q32_divide(smallest, smallest), FixedQ32Unit);
+check_raw(fixed_q32_divide(largest, tick), FixedQ32Max);
+check_raw(fixed_q32_divide(smallest, tick), FixedQ32Min);
+
+fn next_raw(state: u64*): i64 {
+    var x = *state;
+    x ^= x >> 12;
+    x ^= x << 25;
+    x ^= x >> 27;
+    *state = x;
+    return bits(i64, x * 2685821657736338717);
+}
+
+fn mix_raw(hash: u64, value: FixedQ32): u64 {
+    return (hash ^ bits(u64, value.raw)) * 1099511628211;
+}
+
+// The original standalone operators produced this checksum at the reference pin.
+var state: u64 = 47173;
+var digest: u64 = 14695981039346656037;
+for (var i: i32 = 0; i < 4097; ++i) {
+    var x: FixedQ32 = {raw: next_raw(&state)};
+    var y: FixedQ32 = {raw: next_raw(&state)};
+    if i % 4 == 1 { y.raw = fixed_q32_signed_high_word(y.raw); }
+    if i % 4 == 2 { x.raw /= 1048576; y.raw /= 1048576; }
+    if i % 4 == 3 { y.raw = (y.raw % 7) * 2147483648; }
+    digest = mix_raw(digest, fixed_q32_add(x, y));
+    digest = mix_raw(digest, fixed_q32_subtract(x, y));
+    digest = mix_raw(digest, fixed_q32_negate(x));
+    digest = mix_raw(digest, fixed_q32_multiply(x, y));
+    digest = mix_raw(digest, fixed_q32_from_int(bits(i32, convert(u32, bits(u64, x.raw) & 4294967295))));
+    if y.raw != 0 { digest = mix_raw(digest, fixed_q32_divide(x, y)); }
+}
+if digest != 6997540468832332503 { trap("Q32.32 operator corpus", 1); }

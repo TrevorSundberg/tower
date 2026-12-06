@@ -1,0 +1,26 @@
+import tower;
+extern fn histogram_six(indices: i32*, count: i32, output: i32*, capacity: i32): i32;
+fn require(ok: bool): void { if !ok { trap("Indexed update boundary failed", 1); } }
+
+var words: i32[10] = {81, 1, 2, 5, 5, 5, 0, 2, 0, 82};
+// The destination begins one element into the input. Publishing it too early
+// would overwrite indices still to be consumed.
+require(histogram_six(&words[1], 8, &words[2], 6) == 1);
+var wanted: i32[10] = {81, 1, 2, 1, 2, 0, 0, 3, 0, 82};
+for (var i: usize = 0; i < sizeof(decltype(words)) / sizeof(i32); ++i) {
+    require(words[i] == wanted[i]);
+}
+require(histogram_six(null, 1, &words[2], 6) == 0);
+require(histogram_six(null, 0, null, 6) == 0);
+require(histogram_six(&words[1], -1, &words[2], 6) == 0);
+require(histogram_six(&words[1], 3, &words[2], 5) == 0);
+var malformed: i32[3] = {2, 5, 6};
+require(histogram_six(&malformed[0], 3, &words[2], 6) == 0);
+malformed[2] = -1;
+require(histogram_six(&malformed[0], 3, &words[2], 6) == 0);
+for (var i: usize = 0; i < sizeof(decltype(words)) / sizeof(i32); ++i) {
+    require(words[i] == wanted[i]);
+}
+require(histogram_six(null, 0, &words[2], 6) == 1);
+for (var i: usize = 2; i < 8; ++i) { require(words[i] == 0); }
+require(words[1] == 1 && words[8] == 0 && words[9] == 82);

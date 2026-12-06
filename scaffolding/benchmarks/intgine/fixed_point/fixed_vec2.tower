@@ -1,0 +1,24 @@
+import tower;
+import fixed_q32;
+
+struct FixedVec2 { x: FixedQ32; y: FixedQ32; }
+
+fn fixed_vec2_add(left: FixedVec2, right: FixedVec2): FixedVec2 {
+    return {x: fixed_q32_add(left.x, right.x), y: fixed_q32_add(left.y, right.y)};
+}
+
+fn fixed_vec2_subtract(left: FixedVec2, right: FixedVec2): FixedVec2 {
+    return {x: fixed_q32_subtract(left.x, right.x), y: fixed_q32_subtract(left.y, right.y)};
+}
+
+fn fixed_vec2_scale(value: FixedVec2, factor: FixedQ32): FixedVec2 {
+    return {x: fixed_q32_multiply(value.x, factor), y: fixed_q32_multiply(value.y, factor)};
+}
+
+fn fixed_vec2_dot(left: FixedVec2, right: FixedVec2): FixedQ32 {
+    return fixed_q32_add(fixed_q32_multiply(left.x, right.x), fixed_q32_multiply(left.y, right.y));
+}
+
+fn fixed_vec2_cross(left: FixedVec2, right: FixedVec2): FixedQ32 {
+    return fixed_q32_subtract(fixed_q32_multiply(left.x, right.y), fixed_q32_multiply(left.y, right.x));
+}

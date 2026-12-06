@@ -1,0 +1,51 @@
+import tower;
+
+var MeshOutputGuard: u32 = 3735928559;
+
+fn verify_mesh_range(T: type, src: T*, n: i32, changed_lane: i32, lane_value: u32,
+          vertices: u32, base: u32, accepted: bool,
+          dst: u32*, run: function(i32, T*, i32, u32, u32, u32*, i32)): void {
+    for (var i: i32 = 0; i < n + 2; ++i) { dst[i] = MeshOutputGuard; }
+    var status = run(src, n, vertices, base, &dst[1], n);
+    if status != (accepted ? 1 : 0) { trap("Wrong mesh range status", 1); }
+    if dst[0] != MeshOutputGuard || dst[n + 1] != MeshOutputGuard { trap("Changed mesh guard", 1); }
+    for (var i: i32 = 0; i < n; ++i) {
+        var original = i == changed_lane ? lane_value : convert(u32, i);
+        if convert(u32, src[i]) != original { trap("Changed mesh input", 1); }
+        var wanted = accepted ? base + original : MeshOutputGuard;
+        if dst[i + 1] != wanted { trap("Wrong or partially published mesh indices", 1); }
+    }
+}
+
+fn sweep_mesh_lanes(T: type, n: i32, limit: u32,
+         run: function(i32, T*, i32, u32, u32, u32*, i32)): i32 {
+    var src = alloc(T, convert(usize, n));
+    defer free(src);
+    var dst = alloc(u32, convert(usize, n + 2));
+    defer free(dst);
+    if src == null || dst == null { trap("Cannot allocate mesh fixture", 1); }
+    for (var i: i32 = 0; i < n; ++i) { src[i] = convert(T, i); }
+    var calls: i32 = 0;
+    for (var lane: i32 = 0; lane < n; ++lane) {
+        src[lane] = convert(T, limit);
+        verify_mesh_range(T, src, n, lane, limit, limit + 1, ~limit, true, dst, run);
+        verify_mesh_range(T, src, n, lane, limit, limit, ~limit, false, dst, run);
+        verify_mesh_range(T, src, n, lane, limit, limit + 1, ~limit + 1, false, dst, run);
+        src[lane] = convert(T, lane);
+        // The caller's range permits invalid values but the actual indices fit.
+        verify_mesh_range(T, src, n, -1, 0, limit, ~limit + 1, true, dst, run);
+        calls += 4;
+    }
+    return calls;
+}
+
+export fn mesh_check_ranges(narrow: function(i32, u16*, i32, u32, u32, u32*, i32),
+                            wide: function(i32, u32*, i32, u32, u32, u32*, i32)): i32 {
+    var sizes: i32[9] = { 7, 8, 9, 31, 32, 33, 63, 64, 65 };
+    var calls: i32 = 0;
+    for (var i: usize = 0; i < sizeof(decltype(sizes)) / sizeof(i32); ++i) {
+        calls += sweep_mesh_lanes(u16, sizes[i], 65535, narrow);
+        calls += sweep_mesh_lanes(u32, sizes[i], 4294967294, wide);
+    }
+    return calls;
+}
