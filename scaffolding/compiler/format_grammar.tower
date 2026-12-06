@@ -213,6 +213,12 @@ fn format_grammar(f: FormatEngine*, entity: void*): void {
                 }
             }
         }
+        var property = syntax_reader_member(entity, "property");
+        if property != null {
+            format_text(f, "(");
+            format_identifier(f, &format_syntax(f, property).text);
+            format_text(f, ")");
+        }
         if n.capture.length != 0 {
             format_text(f, " as ");
             format_identifier(f, &n.capture);

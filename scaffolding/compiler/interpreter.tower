@@ -35,7 +35,7 @@ fn ix_ok(m: IMExecution*): bool {
 extern fn entity_component_get(node: void*, type: void*): void*;
 extern fn entity_component_data(component: void*): void*;
 
-fn ix_value_input(m: IMExecution*, n: FoundationNode*): void* {
+fn ix_value_input(m: IMExecution*, n: FoundationNode*, consumed: bool): void* {
     if m.context == null || m.context.value_inputs == null || n.kind != KOperand || n.binding == null { return null; }
     var input = bits(IMValueInput*, entity_component_data(entity_component_get(n.binding, m.context.value_inputs)));
     if input == null || input.owner != null && m.state.frames.length != 0 && im_frame(m.state).function == input.owner { return null; }
@@ -48,6 +48,17 @@ fn ix_value_input(m: IMExecution*, n: FoundationNode*): void* {
     if required && m.context.capture_order && input.owner == null && input.ordinal >= m.context.capture_ordinal {
         ix_fail(m, "Compile-time initializer reads a module binding before its initialization", n.start);
         return null;
+    }
+    if consumed && required && input.capture_query != 0 {
+        foreach (var query in &m.context.capture_reads) {
+            if query == input.capture_query { return producer; }
+        }
+        var error = work_vector_push_result(&m.context.capture_reads, m.state.budget, input.capture_query);
+        if error != WorkBudgetError.None {
+            if m.state.storage_error == WorkBudgetError.None { m.state.storage_error = error; }
+            ix_fail(m, "Cannot retain compile-time input observation", n.start);
+            return null;
+        }
     }
     return producer;
 }
@@ -76,7 +87,7 @@ fn ix_pending(m: IMExecution*, node: void*): bool {
         }
     }
     var n = im_cached_node(m.state, node);
-    var input = ix_value_input(m, n);
+    var input = ix_value_input(m, n, false);
     if !ix_ok(m) { return false; }
     if input == null && m.context.type_arguments && n.kind == KOperand && n.binding != null
         && !n.constant && !ix_local_binding(m, n.binding) {
@@ -147,7 +158,7 @@ fn ix_strict_node(m: IMExecution*, n: FoundationNode*, offset: usize): bool {
         global ||= im_cached_node(m.state, n.binding).global;
     }
     if global {
-        if ix_value_input(m, n) != null { return true; }
+        if ix_value_input(m, n, false) != null { return true; }
         if m.state.frames.length != 0 && im_frame(m.state).function == m.context.root {
             ix_fail(m, "Compile-time expression cannot capture runtime storage; pass explicit compile-time arguments", offset);
         } else {
@@ -158,7 +169,7 @@ fn ix_strict_node(m: IMExecution*, n: FoundationNode*, offset: usize): bool {
     // A lowered stage borrows declaration identities, never their caller's
     // frame offsets. Check only executed reads; an untaken arm has no capture.
     if n.kind == KOperand && n.binding != null && !n.constant
-        && ix_value_input(m, n) == null && !ix_local_binding(m, n.binding) {
+        && ix_value_input(m, n, false) == null && !ix_local_binding(m, n.binding) {
         ix_fail(m, "Compile-time expression cannot capture runtime storage; pass explicit compile-time arguments", offset);
         return false;
     }
@@ -595,7 +606,7 @@ fn ix_read_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset: us
     if n.constant {
         return n.bits;
     }
-    var input = ix_value_input(m, n);
+    var input = ix_value_input(m, n, true);
     // Published inputs can be relocated type/function references as well as
     // numeric literals. Read the ordinary Foundation value in this invocation;
     // another invocation's private reference index is not an input constant.
@@ -697,7 +708,7 @@ fn ix_address_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset:
     // A published scalar input supplies a value, not storage in this invocation.
     // In particular, taking its address must not borrow a helper-frame slot.
     if ix_strict(m) {
-        var input = ix_value_input(m, n);
+        var input = ix_value_input(m, n, true);
         if input != null {
             if n.type.pointers == 0 && (n.type.scalar == SStruct || n.type.scalar == SArray) {
                 return ix_input_storage(m, n, input, offset);
@@ -2014,6 +2025,7 @@ export fn interpreter_invocation_dispose(invocation: IMInvocation*): void {
     work_vector_dispose(&invocation.context.initialized);
     work_vector_dispose(&invocation.context.type_construction.error);
     work_vector_dispose(&invocation.context.input_storage);
+    work_vector_dispose(&invocation.context.capture_reads);
     *invocation = default;
 }
 

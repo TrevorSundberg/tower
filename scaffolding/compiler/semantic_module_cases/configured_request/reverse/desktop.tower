@@ -1,0 +1,5 @@
+import tower;
+import policy;
+import shared;
+import library.provider_constraint;
+fn desktop_request(): Request { return comptime(configure(shared_value, provider_for(ProviderLinuxX64Gnu), TemporalPolicy.Ordinary)); }

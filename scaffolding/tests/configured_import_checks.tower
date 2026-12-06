@@ -1,0 +1,116 @@
+import tower;
+import .compiler.execution_session;
+import .compiler.format_types;
+import .compiler.grammar_types;
+import .host.driver_request;
+import .host.driver_support;
+import .library.bytes_types;
+import .library.bytes_interface;
+import execution_support;
+import execution_world;
+
+extern fn compiler_world_grammar(world: void*): CompilerGrammarCache*;
+extern fn frontend_modules_source(environment: void*, path: u8*, text: u8*, length: usize): bool;
+extern fn frontend_modules_location(environment: void*, offset: usize, line: usize*, column: usize*): u8*;
+extern fn format_entity(result: FormatResult*, root: void*, syntax: void*, foundation: void*, parser: void*): void;
+extern fn format_dispose(result: FormatResult*): void;
+extern fn printf(format: u8*, first: usize, second: usize): i32;
+
+struct PropertyReads {
+    modules: void*;
+    left: usize;
+    right: usize;
+}
+
+fn property_read(context: void*, phase: GrammarPhase, entering: bool, consumer: usize, producer: usize): void {
+    if phase != GrammarPhase.SemanticCaptureRead || entering { return; }
+    var reads = bits(PropertyReads*, context);
+    var line: usize; var column: usize;
+    var file = frontend_modules_location(reads.modules, consumer, &line, &column);
+    if strstr(file, "/configured/shared.tower") == null { return; }
+    var supplier = frontend_modules_location(reads.modules, producer, &line, &column);
+    printf("Staged property read at %zu from declaration at %zu\n", consumer, producer);
+    puts(supplier);
+    if strstr(supplier, "/configured/left.tower") != null { reads.left++; }
+    if strstr(supplier, "/configured/right.tower") != null { reads.right++; }
+}
+
+fn property_compile(world: void*, modules: void*, main: u8*, source: ByteBuffer*, path: u8*, left: ByteBuffer*,
+    root: u8*, wanted: u8*, output: FormatResult*): void {
+    frontend_modules_configure(modules, main, root);
+    execution_check(frontend_modules_source(modules, path, left.data, left.length), "Install importer revision");
+    var reads: PropertyReads = { modules: modules, ..default };
+    var grammar = compiler_world_grammar(world);
+    var previous = grammar.observer;
+    grammar.observer = { context: bits(void*, &reads), event: property_read };
+    defer { grammar.observer = previous; }
+    var session: ExecutionSession = default;
+    defer execution_session_close(&session);
+    execution_compile(&session, source.data, 8, modules);
+    execution_check(session.error.length == 0 && reads.left == 1 && reads.right == 1,
+        "Two staged consumers each read their importer's distinct capture");
+    format_entity(output, session.program.root, null, null, null);
+    execution_check(!output.failed, "Format configured functions");
+    execution_run(&session, 7, 100000);
+    execution_check(session.machine.done && !session.machine.failed && execution_text(&session.output, wanted),
+        "Each configured binding emits its own result in presentation order");
+}
+
+fn property_fixture(root: u8*, name: u8*, path: ByteBuffer*, text: ByteBuffer*): void {
+    execution_check(driver_request_path(path, "", root, name) && driver_read_file(path.data, text), "Read configured fixture");
+}
+
+fn configured_import_checks(request: DriverRequest*, world: void*, modules: void*): void {
+    var directory: ByteBuffer = default; defer bytes_dispose(&directory);
+    execution_check(driver_request_path(&directory, "", request.root, "compiler/semantic_module_cases/configured"), "Fixture directory");
+    var left: ByteBuffer = default; defer bytes_dispose(&left);
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    property_fixture(directory.data, "left.tower", &path, &left);
+    var initializer = strstr(left.data, "value: 3");
+    execution_check(initializer != null, "Edit only the left setting");
+    var digit = initializer + strlen("value: ");
+    var entries: u8*[2] = {"main.tower", "reversed.tower"};
+    foreach (var name in &entries) {
+        var main: ByteBuffer = default; defer bytes_dispose(&main);
+        var source: ByteBuffer = default; defer bytes_dispose(&source);
+        property_fixture(directory.data, name, &main, &source);
+        var initial: FormatResult = default; defer format_dispose(&initial);
+        for (var revision: usize = 0; revision < 3; revision++) {
+            *digit = revision == 1 ? *"5" : *"3";
+            var wanted = revision == 1 ? "11\n15\n" : "7\n15\n";
+            printf("Entry %s revision %zu (retained, then fresh)\n", bits(usize, name), revision);
+            var retained: FormatResult = default; defer format_dispose(&retained);
+            property_compile(world, modules, main.data, &source, path.data, &left, request.root, wanted, &retained);
+            var fresh_world = compiler_world_create();
+            var fresh_modules = frontend_modules_create();
+            execution_world_prepare(fresh_world, fresh_modules, request);
+            var clean: FormatResult = default; defer format_dispose(&clean);
+            property_compile(fresh_world, fresh_modules, main.data, &source, path.data, &left, request.root, wanted, &clean);
+            execution_check(execution_bytes_equal(retained.text.data, retained.text.length, clean.text.data, clean.text.length),
+                "Retained and fresh checked Foundation agree at this revision");
+            frontend_modules_destroy(fresh_modules);
+            execution_check(frontend_world_clear(fresh_world) && compiler_world_dispose(fresh_world), "Fresh compiler world drained");
+            if revision == 0 { initial = retained; retained = default; }
+            else {
+                var identical = execution_bytes_equal(initial.text.data, initial.text.length, retained.text.data, retained.text.length);
+                execution_check(identical == (revision == 2), "Edit changes Foundation and undo restores it");
+            }
+        }
+    }
+    // An import-only wrapper is admitted to the existing syntax cache. Its
+    // snapshot contains both instances of shared.tower and the alias diamond.
+    var wrapper: ByteBuffer = default; defer bytes_dispose(&wrapper);
+    execution_check(driver_request_path(&wrapper, "", directory.data, "cached_pair.tower"), "Wrapper path");
+    var body = "import reversed;";
+    execution_check(frontend_modules_source(modules, wrapper.data, body, strlen(body)), "Cache the complete pair");
+    var main: ByteBuffer = default; defer bytes_dispose(&main);
+    execution_check(driver_request_path(&main, "", directory.data, "cache_driver.tower"), "Wrapper entry");
+    frontend_modules_configure(modules, main.data, request.root);
+    for (var run: usize = 0; run < 2; run++) {
+        var session: ExecutionSession = default; defer execution_session_close(&session);
+        execution_compile(&session, "import cached_pair;", 8, modules);
+        execution_run(&session, 7, 100000);
+        execution_check(session.machine.done && !session.machine.failed && execution_text(&session.output, "7\n15\n"),
+            "A cached import-only wrapper reconstructs both producer scopes");
+    }
+}

@@ -187,7 +187,7 @@ export fn frontend_compile_sources(program: SemanticProgram*, sources: FrontendS
             var duplicate = false;
             if current != module {
                 foreach(var previous in &published) {
-                    if sem_equal(frontend_module_name(previous), frontend_module_name(current)) { duplicate = true; break; }
+                    if sem_equal(frontend_module_instance(previous), frontend_module_instance(current)) { duplicate = true; break; }
                 }
             }
             if duplicate { dependency++; continue; }

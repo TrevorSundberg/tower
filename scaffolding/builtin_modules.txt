@@ -20,6 +20,7 @@ library/entity_types.tower
 library/fixed_vectors.tower
 library/float_bits.tower
 library/float_text.tower
+library/module_properties.tower
 library/float_vectors.tower
 library/frame_clock.tower
 library/graph_components.tower

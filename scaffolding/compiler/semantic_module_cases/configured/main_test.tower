@@ -1,0 +1,8 @@
+import library.testing;
+import left;
+import right;
+
+test() {
+    assert(left_answer() == 7 && right_answer() == 15, "Each importer supplies its own compile-time property");
+    assert(same_instance(), "Both lexical paths use the same configured function");
+}

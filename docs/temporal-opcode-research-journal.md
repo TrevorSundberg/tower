@@ -214532,3 +214532,131 @@ eight managed-versus-native Linux preflights passed. The one-export
 Windows DLL and public Unity C# driver were admitted as external request
 cac420e2 for the existing pinned Core Ultra 9 285K Editor environment.
 Real Burst timings require that worker's receipt.
+
+### A typed binding on a configured import
+
+The distributed compiler manager assigned e53dea69-b303-4baa-a0a7-4e840e17924b
+on host 11 at `70a11a459bfa92ae8962f98b4d3ac547bcc3e836`. The runnable
+entry is `scaffolding/compiler/semantic_module_cases/configured/main.tower`.
+The importer brings in `library.module_properties`, writes
+`import shared(Setting) as producer;`, and declares
+`var Setting: module_property(i32) = { value: 3 };`. Inside the dependency,
+`comptime(property_value(i32, Setting) * 2 + 1)` reads that binding. The edge
+names one importer-local binding. It can carry a typed record with multiple
+fields. A second alias of that binding on the same source shares its function.
+Independently declared bindings retain distinct producer identities even when
+their current values compare equal.
+
+The published compiler with this editable library grammar reaches the read in
+`shared.tower:4:41` and reports `Unknown local 'Setting'`. The loader used
+to return the first lexical path in the graph. The clone index and semantic
+scope registry also used that path, as did root deduplication in
+`frontend_compile_sources`. The implementation keeps the lexical name for
+resolution and source locations. The configured module component separately
+owns a scope key derived from the supplier instance, normalized dependency
+path and binding name. Each field escapes the separators. The empty
+configuration retains the ordinary lexical key. The cache still validates
+the actual resolved sources. A cached graph copies instance keys and rebuilds
+its import declarations. The checked program owns the supplier and target
+scopes. A property component on the latter refers to the supplier and the
+captured import identifier. Ordinary global lookup returns the supplier's
+declaration. The generic checker enforces the property type and the ordinary
+staging interpreter evaluates the expression.
+
+The capture publisher supplies its completed WorkGraph ticket ID with each
+required input. Each interpreter invocation collects the distinct producers
+it actually reads, including inputs that were ready before it asked. The
+coordinator adds these edges with `work_observe` after the workers join.
+The `SemanticCaptureRead` event identifies the evaluation and declaration
+at their offsets in that request. Eligibility probes do not add edges.
+Private read storage is released with the invocation. The compiler still
+treats a captured aggregate as one input. Its scheduler disposes the checked
+query graph at the end of `semantic_compile`.
+
+Native Linux x64 development used the checked-in bootstrap, project build
+driver `scaffolding/tools/build_linux_x64.tower`, and LLVM 19.1.7. Clean
+CLI runs at jobs 1 and 4 produced 7/15, 11/15 and 7/15 in both import orders.
+The test selector checked function identity across the quoted path alias.
+A separate pair of ordered initializer writes produced 101/202 or 202/101
+ahead of the same 7/15. The native executable agreed. A missing supplier
+and a boolean property for an i32 reader both failed checking. A path-only
+mutation merged the two functions and failed the fixture assertion.
+
+`configured_import_checks` runs within the retained-sources selector. It
+edits only the left source in the module environment, compares complete
+formatted Foundation and output against a fresh world at every revision,
+and checks the undo. Each successful compilation observed one capture from
+each importer, including after the one-sided edit. The independent right
+consumer has no read of the left binding. It still evaluates again across
+requests. Reuse of its checked result requires a retained dependency-validated
+evaluation history across program roots. The source cache retains parse
+snapshots. Its entries cannot authorize reuse of a staged value.
+
+On the Xeon E5-2676 v3, with affinity 4–7, a warm OS cache and fresh compiler
+processes, a development candidate took 0.44–0.45 s for the configured
+entry at jobs 1 and 0.54–0.59 s at jobs 4 (three samples each). The base
+refused this input, so a paired comparison used the unchanged diamond and
+the base's complete frontend_modules.tower as inputs. In two trials per
+compiler the larger input at one worker took 7.89–8.16 s on the base and
+7.93–7.95 s on the development candidate. At four workers the ranges were
+6.22–6.39 s and 6.35–6.38 s. The outputs matched. Individual wall, CPU and
+peak RSS measurements and lookup-mutation evidence are in the assignment
+packet. These timings precede the final adjustment preserving the first alias
+site for diagnostics. No production deployment or end-to-end temporal
+compiler speedup is established by these runs.
+
+The first complete presubmit attempt on tree
+`1a37304639a16598bcc32a75df18f53db4f6ce57` reached the native and
+sanitizer lanes on host 11. The combined execution-test object rejected an
+incompatible three-argument tracing declaration of printf. The fixture now
+uses the existing two-word signature. The relocated host linker also lacked
+the search path for LLVM's transitive system libraries. Both sanitizer links
+failed, and the core runner exited 123 after 126 s. The retry supplies the
+system and relocated library directories for link-time lookup. A successful
+standalone test never qualified that first tree.
+
+On tree `6d19cb1245bb1faae05fc51d468fac6ab1c31862`, applying the SDK
+link flag to every lane sent a Clang option to Tower's native linker. Running
+sanitizer binaries under the filesystem relocation tracer also failed. A
+fresh detached checkout scoped the flag to the sanitizer link and ran those
+binaries directly. Native, ASan and TSan then passed in 252, 150 and 176 s,
+respectively. The next stage rejected two semantic-unit imports on Linux x64,
+Wasm32, Windows x64 and macOS ARM64. Both are defined by the parser unit:
+`frontend_module_instance` returns the configured identity and
+`frontend_module_property` returns the decoded identifier on an import.
+The bootstrap symbol inventory now names both cross-unit calls explicitly.
+
+### Rendering configured-import request fixture
+
+Rendering supplied `configured-imports.tar.gz` through the assignment input.
+The exact source was added under
+`scaffolding/compiler/semantic_module_cases/configured_request/` with the
+stock, reverse, edited, clean, wrong and repaired directories preserved. The
+entry is `entry.tower`; `browser.tower` and `desktop.tower` are the two
+independent importers of `shared.tower`. The source files are unchanged from
+the supplied archive.
+
+Using the checked candidate compiler, LLVM 19.1.7 and the relocated Linux x64
+SDK, the native executable receipt is in
+`build/import_property/evidence/rendering-fixture-native.tsv`. Stock, reverse
+and repaired produced `1,1` with exit 0 and identical optimized IR. Edited and
+clean produced `0,0` with identical optimized IR. The wrong provider exited 1
+without output. The stock and repaired executables were byte-identical for
+this checkout, as were edited and clean. The supplied archive's reference
+hashes use its original source root, so the executable hashes differ while
+the output and IR identities match.
+
+The native path is required for this fixture at present. The portable
+interpreter stops in `bedrock.tower` with `No native interpreter binding for
+'compiler_buffer_allocation_size'` before dispatching the entry. This is the
+first concrete boundary for the owner-facing request fixture. The retained
+compiler observer remains the evidence for actual semantic capture reads. Its
+accepted query graph is request-owned and is disposed at `semantic_compile`
+completion, so the unchanged sibling is observed again on the next request
+instead of producing a zero-dispatch reuse record. The source cache hit is
+recorded separately and does not establish semantic reuse.
+
+The fixture integration is staged at tree
+`b73d891884089bcc346e81d73a9ef72e90b18277` against the unchanged base
+`70a11a459bfa92ae8962f98b4d3ac547bcc3e836`. The supplied source archive and
+the tracked Tower sources have matching hashes for all 30 `.tower` files.

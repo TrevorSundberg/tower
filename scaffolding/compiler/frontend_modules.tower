@@ -151,6 +151,7 @@ struct FrontendModule {
     entity: void*;
     graph: ModuleGraph*;
     source: SyntaxSource*;
+    instance: vector(u8); // Empty for the canonical, unconfigured instance.
     dependencies: vector(FrontendModule*);
     imports: vector(void*);
     declarations: vector(void*);
@@ -966,22 +967,46 @@ fn module_resolve(parent: FrontendModule*, name: u8*, literal: bool, path: vecto
     return status;
 }
 
-fn module_load(parent: FrontendModule*, name: u8*, literal: bool): FrontendModule* {
+export fn frontend_module_instance(module: FrontendModule*): u8* {
+    return module.instance.data ?? module.source.name.data;
+}
+
+// './' cannot begin a normalized module path. Escape separators in each new
+// field once, so nested configurations grow linearly with the import chain.
+fn module_instance_field(key: vector(u8)*, field: u8*): bool {
+    for (var i: usize = 0; field[i] != 0; i++) {
+        if (field[i] == *"|" || field[i] == *"%") && !vector_push(key, *"%") { return false; }
+        if !vector_push(key, field[i]) { return false; }
+    }
+    return true;
+}
+
+fn module_load(parent: FrontendModule*, name: u8*, literal: bool, property: u8*): FrontendModule* {
     if frontend_module_error(parent)[0] != 0 { return null; }
     var path: vector(u8) = default;
     var text: vector(u8) = default;
     defer vector_dispose(&path);
     defer vector_dispose(&text);
     var status = module_resolve(parent, name, literal, &path, &text);
-    return module_load_input(parent, name, path.data, &text, status);
+    var instance: vector(u8) = default;
+    defer vector_dispose(&instance);
+    if status == ModuleReady && property != null {
+        var ok = parent.instance.length != 0 ? bytes_append(&instance, parent.instance.data, parent.instance.length)
+            : bytes_append(&instance, "./", 2) && module_instance_field(&instance, parent.source.name.data);
+        if !ok || !vector_push(&instance, *"|") || !module_instance_field(&instance, path.data)
+            || !vector_push(&instance, *"|") || !module_instance_field(&instance, property) || !vector_push(&instance, 0) {
+            module_clone_memory(parent.graph); return null;
+        }
+    }
+    return module_load_input(parent, name, path.data, &text, status, instance.data);
 }
 
-fn module_load_input(parent: FrontendModule*, name: u8*, path: u8*, text: vector(u8)*, status: u32): FrontendModule* {
+fn module_load_input(parent: FrontendModule*, name: u8*, path: u8*, text: vector(u8)*, status: u32, instance: u8*): FrontendModule* {
     var result: FrontendModule* = null;
     if status == ModuleReady {
         foreach(var & entitie in &parent.graph.entities) {
             var old = module_node(parent.graph, *entitie);
-            if module_equal(path, old.source.name.data) {
+            if module_equal(instance ?? path, frontend_module_instance(old)) {
                 result = old;
                 break;
             }
@@ -996,7 +1021,7 @@ fn module_load_input(parent: FrontendModule*, name: u8*, path: u8*, text: vector
                 }
             }
         } else {
-            var cached = module_cached(parent.graph.environment, path, text.data);
+            var cached = module_cached(parent.graph.environment, instance ?? path, text.data);
             if cached != null {
                 result = module_clone(parent.graph, cached);
             }
@@ -1007,6 +1032,7 @@ fn module_load_input(parent: FrontendModule*, name: u8*, path: u8*, text: vector
                 else {
                     result = module_new_result(parent.graph, path, text.data, text.length);
                     if result == null { return null; }
+                    if instance != null && !node_text_set(&result.instance, instance) { module_clone_memory(parent.graph); return null; }
                     parent.graph.depth++;
                     var session = parent.graph.import_session;
                     parent.graph.import_session = null;
@@ -1148,7 +1174,7 @@ export fn frontend_module_load_companion(owner: FrontendModule*, path: u8*): Fro
     var text: vector(u8) = default;
     defer vector_dispose(&text);
     var status = module_read(owner.graph.environment, path, &text);
-    return module_load_input(owner, path, path, &text, status);
+    return module_load_input(owner, path, path, &text, status, null);
 }
 
 // Native absolute paths and project-relative provider keys use the ordinary
@@ -1459,10 +1485,15 @@ fn module_read_import(reader: SyntaxReader*, node: void*): bool {
         var term = syntax_reader_attach(reader, selected, SyntaxTerm);
         ok = term != null && syntax_reader_name(reader, selected, &term.text) && term.text.length != 0;
     }
+    var property = syntax_reader_member(node, "property");
+    if ok && property != null {
+        var term = syntax_reader_attach(reader, property, SyntaxTerm);
+        ok = term != null && syntax_reader_name(reader, property, &term.text) && term.text.length != 0;
+    }
     var alias = syntax_reader_member(node, "alias");
     if alias != null {
         var part = syntax_reader_attach(reader, alias, SyntaxTerm);
-        ok = part != null;
+        ok &&= part != null;
         ok &&= syntax_reader_name(reader, alias, &value.capture);
         if ok {
             ok = value.capture.length != 0;
@@ -1536,7 +1567,9 @@ export fn frontend_module_import(module: FrontendModule*, node: void*, source: S
             }
         }
     }
-    var dependency = module_load(module, value.name.data, value.literal);
+    var property = syntax_reader_member(node, "property");
+    var dependency = module_load(module, value.name.data, value.literal,
+        property == null ? null : frontend_syntax(property, reader.syntax_kind).text.data);
     if dependency != null {
         if !module_script_root(module.graph, value, dependency) { return false; }
         module_require(vector_push(&module.dependencies, dependency));
@@ -1760,6 +1793,12 @@ export fn frontend_module_selection(module: FrontendModule*, index: usize): u8* 
     return frontend_syntax(selected, compiler_world_type(module.graph.world, CompilerSyntax)).text.data;
 }
 
+export fn frontend_module_property(module: FrontendModule*, index: usize): u8* {
+    var property = syntax_reader_member(module.imports.data[index], "property");
+    if property == null { return null; }
+    return frontend_syntax(property, compiler_world_type(module.graph.world, CompilerSyntax)).text.data;
+}
+
 export fn frontend_module_alias(module: FrontendModule*, index: usize): u8* {
     var value = bits(SyntaxNode*, compiler_node_get(module.imports.data[index], CompilerSyntax));
     return module_binding(value);
@@ -1826,6 +1865,7 @@ fn module_graph_destroy(graph: ModuleGraph*): void {
         vector_dispose(&current.roots);
         vector_dispose(&current.comments);
         vector_dispose(&current.dependencies);
+        vector_dispose(&current.instance);
         syntax_source_release(current.source);
         entity_release(current.entity);
         i++;
@@ -2014,14 +2054,14 @@ fn module_cache_valid(module: FrontendModule*): bool {
     return true;
 }
 
-fn module_cached(environment: ModuleEnvironment*, path: u8*, text: u8*): FrontendModule* {
+fn module_cached(environment: ModuleEnvironment*, instance: u8*, text: u8*): FrontendModule* {
     var i: usize = 0;
     loop {
         if i == environment.cache.length {
             return null;
         }
         var candidate = environment.cache.data[i];
-        var same = module_equal(candidate.source.name.data, path);
+        var same = module_equal(frontend_module_instance(candidate), instance);
         same &&= module_equal(candidate.source.text.data, text);
         same &&= module_cache_valid(candidate);
         if same {
@@ -2036,7 +2076,7 @@ fn module_clone(graph: ModuleGraph*, source: FrontendModule*): FrontendModule* {
     var i: usize = 0;
     for(; i != graph.entities.length; i++) {
         var old = module_node(graph, graph.entities.data[i]);
-        if module_equal(old.source.name.data, source.source.name.data) {
+        if module_equal(frontend_module_instance(old), frontend_module_instance(source)) {
             if old.state == ModuleLoading {
                 module_clone_fail(graph, WorkBudgetError.None, "Import cycle in cached module graph");
                 return null;
@@ -2046,6 +2086,7 @@ fn module_clone(graph: ModuleGraph*, source: FrontendModule*): FrontendModule* {
     }
     var result = module_new_result(graph, source.source.name.data, source.source.text.data, source.source.text.length);
     if result == null { return null; }
+    if source.instance.length != 0 && !node_text_set(&result.instance, source.instance.data) { module_clone_memory(graph); return null; }
     i = 0;
     for(; i != source.dependencies.length; i++) {
         var dependency = module_clone(graph, source.dependencies.data[i]);

@@ -1065,7 +1065,7 @@ fn sem_run(c: SemanticContext*): void {
         i++;
     }
     sem_direct_shader_protocol(c);
-    sem_validate_selections(c);
+    sem_validate_imports(c);
     sem_declarations(c, statements);
     sem_link_functions(c);
     sem_layout_all(c);

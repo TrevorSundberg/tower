@@ -349,6 +349,7 @@ export fn sem_capture_pump(c: SemanticContext*): SemanticPumpResult {
         // Publish only after completing this exact capture ticket. Retain an
         // optional known producer already present on the same declaration.
         input.producer = result.evaluation.literal;
+        input.capture_query = ticket.task;
         input.owner = result.proof.owner;
         input.ordinal = result.proof.ordinal;
         input.aggregate = result.evaluation.aggregate;

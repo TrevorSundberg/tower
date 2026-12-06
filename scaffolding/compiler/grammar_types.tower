@@ -18,7 +18,7 @@ enum GrammarPhase: u32 {
     BodyDiscovery, BodyWave, BodyPrepare, SemanticDeclarations, SemanticQueries,
     SemanticLayout, SemanticKnown, SemanticLifecycle, SemanticFinish,
     SemanticStages, SemanticDispatch, SemanticKernel, SemanticAdmission,
-    SemanticLowering, SemanticPhasePublish, SemanticLifecycleQueries, SemanticDispose, Count
+    SemanticLowering, SemanticPhasePublish, SemanticLifecycleQueries, SemanticDispose, SemanticCaptureRead, Count
 }
 struct GrammarObserver {
     // Borrowed until the world's synchronous work drains. Coordinator phases
@@ -28,6 +28,8 @@ struct GrammarObserver {
     // SemanticKernel uses its dispatch ordinal and CompilerKernelKind; dispatch
     // boundaries carry actual job count and admitted lanes. Semantic phases use
     // this same optional world-owned observer, not another scheduling authority.
+    // SemanticCaptureRead reports a completed stage and the declaration it
+    // consumed, both as offsets in this request's combined source.
     context: void*;
     event: function(void, void*, GrammarPhase, bool, usize, usize);
 }

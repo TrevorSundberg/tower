@@ -30,7 +30,15 @@ struct SemanticImportLink {
     script: bool;
 }
 
+struct SemanticImportProperty {
+    supplier: void*; // Scope owned by this program's module registry.
+    name: u8*;       // Decoded identifier on its attached import declaration.
+    site: void*;
+}
+
 extern fn frontend_module_name(module: void*): u8*;
+extern fn frontend_module_instance(module: void*): u8*;
+extern fn frontend_module_property(module: void*, index: usize): u8*;
 extern fn frontend_module_test_role(module: void*): ModuleTestRole;
 extern fn frontend_module_cyclic_result(module: void*, error: WorkBudgetError*): bool;
 
@@ -90,7 +98,7 @@ export fn sem_module_scope(program: SemanticProgram*, module: void*, base: usize
     if !sem_module_ok(program) { return null; }
     var registry = sem_modules_begin(program, base);
     if registry == null { return null; }
-    var path = frontend_module_name(module);
+    var path = frontend_module_instance(module);
     var scope = sem_member(registry.scopes, path);
     if scope != null { return scope; }
     var error: WorkBudgetError;
@@ -179,6 +187,21 @@ export fn sem_module_record(program: SemanticProgram*, module: void*, base: usiz
         if !sem_attach_import(program, tree, edge, base)
             || (tree != declaration && !sem_attach_import(program, declaration, edge, base))
             || !sem_module_link(program, declaration, registry.owner_kind, scope, base) { return false; }
+        var property = frontend_module_property(module, i);
+        if property != null {
+            var error: WorkBudgetError;
+            if registry.property_kind == null {
+                registry.property_kind = sem_kind_result(registry.root, sizeof(SemanticImportProperty), alignof(SemanticImportProperty), &error);
+                if registry.property_kind == null { return sem_module_error(program, error, base); }
+            }
+            if entity_component_get(target, registry.property_kind) == null {
+                var component = entity_component_add_result(target, registry.property_kind, &error);
+                if component == null { return sem_module_error(program, error, base); }
+                *bits(SemanticImportProperty*, entity_component_data(component)) = {
+                    supplier: scope, name: property, site: sem_member(declaration, "property")
+                };
+            }
+        }
         registry.has_selections ||= edge.selection != null;
         var error = entity_attach_result(tree, scope, alias);
         if error != WorkBudgetError.None { return sem_module_error(program, error, sem_module_offset(declaration, base)); }
@@ -242,6 +265,20 @@ fn sem_owned(table: SemanticTable*, module: void*, name: u8*): void* {
         return entry.value;
     }
     return null;
+}
+
+// Each configured scope points to the importer that supplied its property.
+// Forwarding preserves the original declaration and its staged reads.
+fn sem_property_binding(c: SemanticContext*, property: SemanticImportProperty*): void* {
+    var name = property.name;
+    loop {
+        var scope = property.supplier;
+        var binding = sem_owned(c.globals, scope, name);
+        if binding != null { return binding; }
+        var component = entity_component_get(scope, c.program.modules.property_kind);
+        property = bits(SemanticImportProperty*, entity_component_data(component));
+        if property == null || !sem_equal(property.name, name) { return null; }
+    }
 }
 
 // Tower masks shift counts to the word width. Colliding initial bytes keep
@@ -314,6 +351,13 @@ fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: v
     }
     if owner == null {
         return null;
+    }
+    if table == c.globals && c.program.modules != null && c.program.modules.property_kind != null {
+        var component = entity_component_get(owner, c.program.modules.property_kind);
+        var property = bits(SemanticImportProperty*, entity_component_data(component));
+        if property != null && sem_equal(property.name, name) {
+            return sem_property_binding(c, property);
+        }
     }
     var count = sem_child_count(owner);
     for(var i: usize = 0; i < count; i++) {
@@ -653,11 +697,25 @@ fn sem_validate_aliases(c: SemanticContext*): void {
 }
 
 // Headers now contain every directly owned declaration, including generics.
-fn sem_validate_selections(c: SemanticContext*): void {
+fn sem_validate_imports(c: SemanticContext*): void {
     var registry = c.program.modules;
-    if !sem_ok(c) || registry == null || !registry.has_selections { return; }
+    if !sem_ok(c) || registry == null || (!registry.has_selections && registry.property_kind == null) { return; }
     for (var i: usize = 0; i < sem_child_count(registry.scopes); i++) {
         var scope = sem_child(registry.scopes, i);
+        if registry.property_kind != null {
+            var property = bits(SemanticImportProperty*, entity_component_data(entity_component_get(scope, registry.property_kind)));
+            if property != null {
+                if sem_property_binding(c, property) == null {
+                    sem_fail(c, property.site, sem_cat(c, "No property binding in importer named ", property.name));
+                    return;
+                }
+                if sem_owned(c.globals, scope, property.name) != null {
+                    sem_fail(c, property.site, sem_cat(c, "Property conflicts with a dependency binding named ", property.name));
+                    return;
+                }
+            }
+        }
+        if !registry.has_selections { continue; }
         for (var j: usize = 0; j < sem_child_count(scope); j++) {
             var tree = sem_child(scope, j);
             var link = sem_import_link(c, tree);

@@ -1,0 +1,6 @@
+import library.module_properties;
+import shared(Setting) as producer;
+
+var Setting: module_property(i32) = { value: 7 };
+
+fn right_answer(): i32 { return producer.answer(); }

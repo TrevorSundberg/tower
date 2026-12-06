@@ -1,0 +1,19 @@
+import tower;
+import library.provider_constraint;
+
+enum TemporalPolicy: u8 { Ordinary, WholeProgram }
+
+fn Configured(T: type): type {
+    struct Settings {
+        source: T;
+        provider: ProviderConstraint;
+        temporal: TemporalPolicy;
+    }
+    return Settings;
+}
+
+fn configure(T: type, source: T, provider: ProviderConstraint, temporal: TemporalPolicy): Configured(T) {
+    return {source: source, provider: provider, temporal: temporal};
+}
+
+var Request: type = Configured(function(i32, i32));

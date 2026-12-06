@@ -1,5 +1,6 @@
 import library.testing;
 import execution_world;
+import configured_import_checks;
 import retained_sources;
 import .host.driver_request;
 import .host.driver_types;
@@ -360,6 +361,7 @@ fn execution_retained_sources(request: DriverRequest*, workers: usize): void {
     retained_world_field_address(&session, world, modules, &budget);
     retained_world_abi_type(&session, world, modules, &budget);
     retained_world_target_width(&session, world, modules, &budget, request.root);
+    if workers == 1 { configured_import_checks(request, world, modules); }
     execution_close_checked(&session);
     retained_world_drained(world, &budget);
     execution_check(probe.active == 0 && (workers == 1 || probe.peak >= 2), "Retained native LR work actually overlaps and drains");

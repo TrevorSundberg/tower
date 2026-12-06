@@ -1,0 +1,60 @@
+import tower;
+import browser;
+import desktop;
+import policy;
+import library.entities as ecs;
+import library.entity_types;
+import library.provider_constraint;
+
+export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, payload: u8*): void {
+    trap("Unexpected finalizer for a value component", 0);
+}
+
+fn put(T: type, owner: Entity*, kind: Entity*, value: T): bool {
+    var component = ecs.entity_component_add(owner, kind);
+    if component == null { return false; }
+    var payload = bits(T*, ecs.entity_component_data(component));
+    if payload == null { return false; }
+    *payload = value;
+    return true;
+}
+
+fn check_settings(world: EntityStore*, reverse: bool): bool {
+    var kind = ecs.entity_create(world);
+    if kind == null { return false; }
+    defer ecs.entity_release(kind);
+    if !ecs.entity_register(kind, sizeof(Request), alignof(Request), 0) { return false; }
+
+    var desktop_owner = ecs.entity_create(world);
+    if desktop_owner == null { return false; }
+    defer ecs.entity_release(desktop_owner);
+    var browser_owner = ecs.entity_create(world);
+    if browser_owner == null { return false; }
+    defer ecs.entity_release(browser_owner);
+
+    if reverse {
+        if !put(browser_owner, kind, browser_request()) || !put(desktop_owner, kind, desktop_request()) { return false; }
+    } else {
+        if !put(desktop_owner, kind, desktop_request()) || !put(browser_owner, kind, browser_request()) { return false; }
+    }
+    var desktop_component = ecs.entity_component_get(desktop_owner, kind);
+    var browser_component = ecs.entity_component_get(browser_owner, kind);
+    var a = bits(Request*, ecs.entity_component_data(desktop_component));
+    var b = bits(Request*, ecs.entity_component_data(browser_component));
+    if a == null || b == null || a == b { return false; }
+    if a.provider.targets != ProviderLinuxX64Gnu || b.provider.targets != ProviderBrowserWebIDL { return false; }
+    if a.temporal != TemporalPolicy.Ordinary || a.source != b.source { return false; }
+    if a.source(35) != 42 || b.source(35) != 42 { return false; }
+    print(convert(i32, b.temporal));
+    return true;
+}
+
+fn run(): bool {
+    var world = ecs.entity_store_create();
+    if world == null { return false; }
+    var ok = check_settings(world, false) && check_settings(world, true);
+    return ecs.entity_store_dispose(world) && ok;
+}
+
+extern fn exit(code: i32): void;
+exit(run() ? 0 : 1);
