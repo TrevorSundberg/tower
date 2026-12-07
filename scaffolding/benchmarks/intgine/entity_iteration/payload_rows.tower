@@ -1,0 +1,40 @@
+import tower;
+import ...library.entities;
+import ...library.entity_types;
+import ...host.memory;
+
+struct Pair { x: i32; y: i32; }
+struct PayloadRow { id: i32*; position: Pair*; velocity: Pair*; }
+
+// The caller owns the query's open view and all three kinds for this entire call.
+fn advance_with_addresses(query: EntityTableQuery*, steps: i32): bool {
+    var count = entity_table_query_count(query);
+    if count == 0 { return true; }
+    if count > (~convert(usize,0))/sizeof(PayloadRow) { return false; }
+    var rows = alloc(PayloadRow,count);
+    if rows == null { return false; }
+    defer free(rows);
+    var next: usize = 0;
+    for (var range: usize = 0; range < entity_table_query_ranges(query); ++range) {
+        var n = entity_table_query_range_count(query,range);
+        if n > count-next { return false; }
+        var ids = entity_table_query_column(query,range,0);
+        var positions = entity_table_query_column(query,range,1);
+        var velocities = entity_table_query_column(query,range,2);
+        for (var row: usize = 0; row < n; ++row) {
+            rows[next+row] = { id:bits(i32*,ids[row].data), position:bits(Pair*,positions[row].data),
+                               velocity:bits(Pair*,velocities[row].data) };
+        }
+        next += n;
+    }
+    if next != count { return false; }
+    for (var step: i32 = 0; step < steps; ++step) {
+        for (var row: usize = 0; row < count; ++row) {
+            var pos = rows[row].position;
+            var vel = rows[row].velocity;
+            pos.x += vel.x + (*rows[row].id & 1);
+            pos.y += vel.y;
+        }
+    }
+    return true;
+}

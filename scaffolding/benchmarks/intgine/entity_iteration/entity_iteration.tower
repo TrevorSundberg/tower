@@ -1,4 +1,5 @@
 import tower;
+import payload_rows;
 import library.platform;
 import ...library.entities;
 import ...host.memory;
@@ -26,7 +27,6 @@ struct MemoryCounters {
     pagefile_usage: usize; peak_pagefile_usage: usize;
 }
 
-struct Pair { x: i32; y: i32; }
 var Steps: i32 = 32;
 
 fn check(ok: bool): void {
@@ -110,7 +110,7 @@ fn await_pair(): void {
     check(platform_read(0, &command, 1) == 1 && command == 120);
 }
 
-fn measure(count: usize, reference: i64, workers: usize): void {
+fn measure(count: usize, reference: i64, workers: usize, prepared: bool): void {
     if workers != 0 { await_pair(); }
     var setup_start: i64; var query_start: i64; var setup_end: i64;
     check(QueryPerformanceCounter(&setup_start) != 0);
@@ -183,9 +183,13 @@ fn measure(count: usize, reference: i64, workers: usize): void {
         var cpu = cpu_ticks();
         var start: i64; var end: i64;
         check(QueryPerformanceCounter(&start) != 0);
-        for (var step: i32 = 0; step < steps; step++) {
-            if workers == 0 { advance(query); }
-            else { paired_tick(query, &pool, &jobs[0], lanes, workers); }
+        if prepared {
+            check(advance_with_addresses(query,steps));
+        } else {
+            for (var step: i32 = 0; step < steps; step++) {
+                if workers == 0 { advance(query); }
+                else { paired_tick(query, &pool, &jobs[0], lanes, workers); }
+            }
         }
         check(QueryPerformanceCounter(&end) != 0);
         cpu = cpu_ticks() - cpu;
@@ -213,7 +217,8 @@ fn measure(count: usize, reference: i64, workers: usize): void {
         if workers == 1 && lanes != 0 {
             ranges[0].thread = GetCurrentThreadId();
             check(QueryPerformanceCounter(&ranges[0].start) != 0);
-            advance(query);
+            if prepared { check(advance_with_addresses(query,1)); }
+            else { advance(query); }
             check(QueryPerformanceCounter(&ranges[0].end) != 0);
         } else {
             for (var lane: usize = 0; lane < lanes; lane++) { ranges[lane].observe = true; }
@@ -242,9 +247,14 @@ if GetEnvironmentVariableA("TOWER_ECS_WORKERS", &mode[0], 2) != 0 {
     check(mode[0] == 49 || mode[0] == 50 || mode[0] == 52);
     workers = convert(usize, mode[0] - 48);
 }
-measure(0, 0, workers);
-measure(1, -193, workers);
-measure(17, 21790, workers);
-measure(1025, 9167285, workers);
-measure(65537, 34423429379, workers);
+var address_mode: u8[2];
+check(GetEnvironmentVariableA("TOWER_ECS_ADDRESS_MODE",&address_mode[0],2) == 1);
+check(address_mode[0] == 68 || address_mode[0] == 80);
+var prepared = address_mode[0] == 80;
+check(!prepared || workers == 1);
+measure(0, 0, workers, prepared);
+measure(1, -193, workers, prepared);
+measure(17, 21790, workers, prepared);
+measure(1025, 9167285, workers, prepared);
+measure(65537, 34423429379, workers, prepared);
 print(0);

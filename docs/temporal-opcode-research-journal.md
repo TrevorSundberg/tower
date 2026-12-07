@@ -214660,3 +214660,8 @@ The fixture integration is staged at tree
 `b73d891884089bcc346e81d73a9ef72e90b18277` against the unchanged base
 `70a11a459bfa92ae8962f98b4d3ac547bcc3e836`. The supplied source archive and
 the tracked Tower sources have matching hashes for all 30 `.tower` files.
+
+
+### Main reconciliation and qualification note
+
+The target main advanced to `f16fe4c1784b726f6abc53ab919df8dc1428eb1e` during this assignment. The experiment files and receipt entry were reconciled onto that revision at staged tree `6a2d124c8fc70bfbc03799d22b94b6323009789d`. The rerun used LLVM 19.1.7, Node 22.20.0, the pinned LLVM source checkout, and the local linker release repository. Core, temporal, release, linker, portable/threaded/LLVM reactors, packaging, platform handoffs and editor checks passed. Playwright reached 187 passed and 2 skipped in 10.8 minutes, with the same pre-existing mobile graphics and script-compute failures reported by the prior base run. Those failures are retained as the local WSL qualification limitation. Jenkins build 398 remains the verified full-recipe result for base `70a11a459bfa92ae8962f98b4d3ac547bcc3e836`, duration 1,031,878 ms, with LLVM 19.1.7.
