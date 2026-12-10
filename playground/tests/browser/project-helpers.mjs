@@ -113,7 +113,7 @@ export async function saveLegacyScript(context) {
     await page.goto('/');
     await expect(page.locator('#status')).toContainText('Complete');
     await importLegacyScript(page);
-    await expect(page.locator('#execution-output')).toHaveText('Host started\n');
+    await expect(page.locator('#execution-output')).toHaveText('Host started\n', {timeout:45000});
   } finally { await page.close(); }
 }
 

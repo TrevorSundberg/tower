@@ -67,9 +67,9 @@ const checks = await createTower(await readFile(process.env.TOWER_TEST_WASM ||
   undefined, builtins.bedrock, {tower:builtins.tower, builtins, imports, threads:{capacity:1}, project:{files:assertionFiles}});
 after(() => checks.close());
 
-export function check(program, runs) {
+export function check(program, runs, chunks = 4096) {
   records = runs;
-  try { runSelectedTest(checks, cases + program + '_test.tower', 4096, {suffix:'_browser_test.tower'}); }
+  try { runSelectedTest(checks, cases + program + '_test.tower', chunks, {suffix:'_browser_test.tower'}); }
   finally { records = undefined; }
 }
 
@@ -115,7 +115,7 @@ export async function executable(source, save, label, phase) {
   return {output:result.output};
 }
 
-export function testMatrixSubject(name) {
+export function testMatrixSubject(name, chunks) {
   test(`Tower ${name} agrees across graph, fast, LLVM and Foundation text`, async context => {
     const phase = label => console.error(process.env.TOWER_TEST_PHASES
       ? JSON.stringify({case:name, phase:label, pid:process.pid, milliseconds:performance.now(),
@@ -160,7 +160,7 @@ export function testMatrixSubject(name) {
     }
     runs[4]['source wasm'] = await executable(source, save, 'source', phase);
     runs[4]['canonical wasm'] = await executable(runs[4].fast.foundation, save, 'canonical', phase);
-    check('matrix', runs);
+    check('matrix', runs, chunks);
     phase('complete');
   });
 }

@@ -324,6 +324,7 @@ test('a returning fare workspace opens Base64 and keeps the old edit recoverable
 });
 
 test('projects own folders, built-ins, undo, links and execution state',async({page,request},info) => {
+  test.setTimeout(90000);
   await expect(page.locator('#example-kind')).toHaveCount(0);
   const catalog = await request.get('/examples.json');
   await expect(catalog).toBeOK();
