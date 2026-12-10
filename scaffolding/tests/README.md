@@ -425,6 +425,9 @@ its expected output is shared Tower data, with no prerequisite native test or
 generated text files. `--target-packs` consumes the five runtime objects and import
 descriptions produced by Tower's `package_targets` tool. It compiles and links all five target
 programs, executes Linux x64, and detects `qemu-aarch64` for Linux ARM64 execution.
+On runners with ARM64 or Windows execution support, the same target pack also
+links and runs `examples/collections.tower` and checks all six stack and queue
+outputs. The Linux image provides QEMU and 64-bit Wine.
 This separates artifact construction from validation; repeating a test does not
 rebuild the packs. Run each mode in its own writable output directory.
 
