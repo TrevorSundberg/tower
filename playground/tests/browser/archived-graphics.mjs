@@ -8,7 +8,7 @@ if(!current.ok()||!archive.ok())throw Error('Missing published regression catalo
   });
 }
 test.beforeEach(async ({context}) => { await installArchivedCatalog(context); });
-test('Pong retains its checked script and recompiles its ordinary fragment',{tag:'@desktop-only'},async({page,request})=>{
+test('Pong retains its checked script and recompiles its ordinary fragment',{tag:'@desktop-only',lock:'graphics-adapter'},async({page,request})=>{
 test.setTimeout(120000);const catalog=await (await request.get('/examples.json')).json();const source=catalog.find(p=>p.id==='example:pong');
 if(!source || catalog.some(p=>['example:gpu_indirect','example:gpu_vertex_color','example:gpu_perspective'].includes(p.id)))throw Error('Incorrect public graphics catalog');
 await page.goto('/');

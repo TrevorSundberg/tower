@@ -7,3 +7,7 @@ import gpu;
 extern fn gpu_expect_bytes(frame: GpuFrame*, readback: GpuBuffer*, offset: u64,
     contents: void*, size: usize): void;
 extern fn gpu_report_vertex_count(frame: GpuFrame*, readback: GpuBuffer*, offset: u64): void;
+// Observe count resolved timestamps at an eight-byte aligned offset. After
+// completion the host reports each tick and the device period, and fails the
+// frame when a later timestamp precedes an earlier one.
+extern fn gpu_report_timestamps(frame: GpuFrame*, readback: GpuBuffer*, offset: u64, count: u32): void;
