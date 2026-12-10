@@ -34,21 +34,20 @@ finish_lane() {
 # only the lane shell receives a signal and its child is still working.
 trap 'finish_lane "$?"' ERR
 
-if [[ $mode == native ]]; then
-  bash playground/scripts/build-native.sh -DTOWER_DRIVER_TESTS=ON -DTOWER_FORMAT_TESTS=ON -DTOWER_EXECUTION_TESTS=ON
+if [[ $mode == native || $mode == native-prepared ]]; then
+  if [[ $mode == native ]]; then
+    bash playground/scripts/build-native.sh -DTOWER_DRIVER_TESTS=ON -DTOWER_FORMAT_TESTS=ON -DTOWER_EXECUTION_TESTS=ON
+  fi
   cmake --build "$native" --target tower-driver-tests tower-format-tests tower-execution-tests tower-compiler-source-scans --parallel "${TOWER_BUILD_JOBS:-2}"
   ctest --test-dir "$native" -R '^(tower-format|tower-driver-formatting|tower-graph-temporal|tower-strict-float-selector-.*)$' --no-tests=error --output-on-failure
   ctest --test-dir "$native" -R '^tower-temporal-(opcodes|heap-opcodes|heap-fast(-retirement)?|heap-checkpoint(-retirement)?)$' --no-tests=error --output-on-failure
   ctest --test-dir "$native" -R "^tower-compiler-source-opcodes$" --no-tests=error --output-on-failure
-  verifier=verify_compiler
-  if [[ -n ${TOWER_RELEASE_CHECK_DIR:-} ]]; then verifier=verify_release; fi
-  tools="$(bash playground/scripts/build-bootstrap.sh --tools "$verifier")"
-  executable="$tools/$verifier"
-  if [[ $verifier == verify_release ]]; then
-    # Both checks in this release use the same freshly built executable.
-    install -m 700 -- "$executable" "$TOWER_RELEASE_CHECK_DIR/$verifier"
-    executable="$TOWER_RELEASE_CHECK_DIR/$verifier"
-    (cd "$TOWER_RELEASE_CHECK_DIR" && sha256sum "$verifier" > verify_release.sha256)
+  if [[ -n ${TOWER_RELEASE_CHECK_DIR:-} ]]; then
+    (cd "$TOWER_RELEASE_CHECK_DIR" && sha256sum --check --strict verify_release.sha256)
+    executable="$TOWER_RELEASE_CHECK_DIR/verify_release"
+  else
+    tools="$(bash playground/scripts/build-bootstrap.sh --tools verify_compiler)"
+    executable="$tools/verify_compiler"
   fi
   "$executable" --development-package "$repo/build/native/towerc" "$repo/scaffolding/tests" "$repo/build/distribution"
   core_tools="$(bash playground/scripts/build-bootstrap.sh --tools check_core)"

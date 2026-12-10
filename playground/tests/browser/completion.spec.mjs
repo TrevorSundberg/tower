@@ -49,6 +49,7 @@ async function nextCompletion(page, source, hold = false) {
 }
 
 async function openEditor(page) {
+  await page.addInitScript(() => localStorage.setItem('tower-auto-execute-v1', 'false'));
   await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#auto-execute').uncheck();
 }

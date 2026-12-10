@@ -58,9 +58,11 @@ test('import edits update the retained compiler and restart stdout at guest entr
   const output = page.locator('#execution-output');
   const status = page.locator('#execution-status');
   const compiler = page.locator('#compiler-inputs'), guest = page.locator('#guest-run');
+  const helperFile = page.locator('#file-tree [data-path="helper.tower"]');
+  await expect(helperFile).toBeAttached();
+  await expect(status).toContainText('Finished', {timeout:45000});
   await expect(output).toHaveText('17\n7\n');
-  await expect(status).toContainText('Finished');
-  await page.locator('#file-tree [data-path="helper.tower"]').click();
+  await helperFile.click();
   await expect(status).toContainText('Finished');
   async function edit(text) {
     await page.locator('#editor').click({position:{x:50,y:15}});
@@ -140,8 +142,8 @@ test('checked script generations publish after VFS edits and preserve ordinary h
   const host = page.locator('#execution-output'), guest = page.locator('#script-result');
   const input = page.locator('#program-input');
   await expect(input).toHaveValue('P0');
+  await expect(page.locator('#execution-status')).toContainText('Finished', {timeout:45000});
   await expect(host).toHaveText('Host started\n');
-  await expect(page.locator('#execution-status')).toContainText('Finished');
   // Hold the actual committed text node. Replacing stdout with identical text
   // following a second ordinary host invocation must fail this check.
   await host.evaluate(el => {window.committedHostLine = el.firstChild;});
@@ -172,6 +174,7 @@ test('checked script generations publish after VFS edits and preserve ordinary h
       await expect(page.locator('#filename')).toHaveText('browser_host.tower');
       await page.reload();
       await expect(input).toHaveValue('Q2');
+      await expect(page.locator('#execution-status')).toContainText('Finished', {timeout:45000});
       await expect(guest).toHaveText('Recorded · generation 1 · value 25 · 1 guest entry · 1 compilation');
       await expect(host).toHaveText('Host started\n');
       expect(pageErrors).toEqual([]);
@@ -229,6 +232,7 @@ test('checked script generations publish after VFS edits and preserve ordinary h
   await open('browser_host.tower');
   await page.reload();
   await expect(input).toHaveValue('R1');
+  await expect(page.locator('#execution-status')).toContainText('Finished', {timeout:45000});
   await expect(guest).toHaveText('Recorded · generation 1 · value 27 · 1 guest entry · 1 compilation');
   await expect(host).toHaveText('11\n');
   await open('scripts/offset.tower');

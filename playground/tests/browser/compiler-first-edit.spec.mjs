@@ -5,6 +5,10 @@ import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {compilerResources} from '../../src/compiler-build.mjs';
 
+// Each case owns its editor and compiler generation. A full shader rebuild
+// can start while a different browser context checks transport fallbacks.
+test.describe.configure({mode:'parallel'});
+
 const sourcePath = 'compiler/interpreter.tower';
 const optional = '/compiler/first-edit/';
 const indexPath = 'compiler/first-edit/index.json';
