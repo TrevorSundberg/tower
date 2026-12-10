@@ -105,7 +105,8 @@ export function traceAdapter() {
   GPUCanvasContext.prototype.configure = function(descriptor) {
     configure.call(this,descriptor);
     const {vendor,architecture,device,description,backend,driver,isFallbackAdapter} = this.getConfiguration().device.adapterInfo;
-    adapter = {vendor,architecture,device,description,backend,driver,isFallbackAdapter};
+    adapter = {vendor,architecture,device,description,backend,driver,isFallbackAdapter,
+      timestamps:descriptor.device.features.has('timestamp-query')};
   };
   self.postMessage = (data,...rest) => send(data.bitmap || data.graphicsFrame || data.summary || data.error || data.result?.status === 'error' ? {...data,importTrace:importTrace && {...importTrace,adapter,submits},observedAdapter:adapter,observedCompiles:compiles,observedModules:modules,observedSubmits:submits} : data,...rest);
   const complete = GPUQueue.prototype.onSubmittedWorkDone, destroy = GPUDevice.prototype.destroy;
