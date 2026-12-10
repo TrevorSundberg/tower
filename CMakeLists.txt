@@ -81,6 +81,11 @@ endif()
 
 option(TOWER_NATIVE "Build Tower's native compiler/linker driver against an installed LLVM" OFF)
 if(TOWER_NATIVE)
+  set(builtin_entry "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tools/builtin_modules.tower")
+  set(builtin_inventory "${CMAKE_CURRENT_BINARY_DIR}/builtin_modules.txt")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${builtin_entry}" "${TOWER_BOOTSTRAP_COMPILER}")
+  execute_process(COMMAND "${TOWER_BOOTSTRAP_COMPILER}" "${builtin_entry}" --jobs 1 --interpret
+    OUTPUT_FILE "${builtin_inventory}" COMMAND_ERROR_IS_FATAL ANY)
   find_package(LLVM REQUIRED CONFIG)
   if(TOWER_SANITIZER AND NOT LLVM_PACKAGE_VERSION MATCHES "^19\\.")
     message(FATAL_ERROR "Tower sanitizer mode requires LLVM 19; configured package is ${LLVM_PACKAGE_VERSION}")
@@ -88,8 +93,6 @@ if(TOWER_NATIVE)
   # Relocatable resources include the generated Tower runtime target artifacts.
   file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/share/tower")
   # Production resource ownership is independent of the caller's test file rule.
-  set(builtin_inventory "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/builtin_modules.txt")
-  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${builtin_inventory}")
   file(STRINGS "${builtin_inventory}" builtin_modules)
   foreach(resource IN LISTS builtin_modules)
     configure_file("scaffolding/${resource}" "share/tower/${resource}" COPYONLY)
