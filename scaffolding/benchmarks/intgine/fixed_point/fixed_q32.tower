@@ -67,6 +67,19 @@ fn fixed_q32_magnitude(value: i64): u64 {
     return value < 0 ? 0 - raw : raw;
 }
 
+// An unscaled integer divisor leaves the numerator in Q32.32 units.
+fn fixed_q32_divide_integer(value: FixedQ32, divisor: i32): FixedQ32 {
+    if divisor == 0 { trap("Q32.32 division by zero", 1); }
+    if divisor == -1 && value.raw == FixedQ32Min { return {raw: FixedQ32Max}; }
+    var denominator = convert(i64, divisor);
+    var quotient = value.raw / denominator;
+    var remainder = fixed_q32_magnitude(value.raw % denominator);
+    if remainder * 2 >= fixed_q32_magnitude(denominator) {
+        quotient += (value.raw < 0) != (divisor < 0) ? -1 : 1;
+    }
+    return {raw: quotient};
+}
+
 fn fixed_q32_divide(left: FixedQ32, right: FixedQ32): FixedQ32 {
     if right.raw == FixedQ32Unit { return left; }
     if right.raw == 0 { trap("Q32.32 division by zero", 1); }

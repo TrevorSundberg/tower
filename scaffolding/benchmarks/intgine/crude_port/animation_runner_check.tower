@@ -1,0 +1,100 @@
+import tower;
+import gameplay.animation_runner;
+import gameplay.match_clock;
+import gameplay.match_session;
+import abstractions;
+import entity_store;
+import reference_trace;
+import switchable_components;
+import .fixed_point.fixed_q32;
+import ...host.memory;
+import ...host.work_portable;
+import ...library.entities;
+
+export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected animation finalizer", 1); }
+
+fn record_runner(trace: ReferenceTrace*, runner: AnimationRunner*): void {
+    observe(trace, &runner.start_frame); observe(trace, &runner.last_frame); observe(trace, &runner.paused_frames);
+    observe(trace, &runner.time); observe(trace, &runner.speed); observe(trace, &runner.playing); observe(trace, &runner.bindings_initialized);
+    for (var i: usize = 0; i < countof(runner.targets); ++i) {
+        observe(trace, &runner.targets[i].entity_index);
+        observe(trace, &runner.bound_targets[i].index); observe(trace, &runner.bound_targets[i].generation);
+    }
+}
+
+fn check_clocks(scene: i32, trace: ReferenceTrace*, inputs: bool): void {
+    var store = entity_store_create();
+    var matches = register_matches(store);
+    var runners = register_animation_runners(store);
+    var node = entity_create(store);
+    var runner = add_switchable(node, runners, default, true);
+    var entities: CrudeEntityStore = default;
+    crude_entity_store_init(&entities, 4);
+    var first = ensure_sim_entity(&entities, 0, -1, -1, true);
+    var second = ensure_sim_entity(&entities, 2, -1, -1, true);
+    var game = scene % 3;
+    var clip_frames: i32 = (scene & 4) != 0 ? 60 : 120;
+    var duration: i32 = (scene & 8) != 0 ? 2 * clip_frames : ((scene & 16) != 0 ? -1 : 0);
+    var frame: i32 = (scene & 32) != 0 ? 101 : -11;
+    var start: i32 = (scene & 64) != 0 ? 2147483640 : 91;
+    var phase: i64 = (scene & 128) != 0 ? 1 : 0;
+    var speeds: i64[6] = {0, FixedQ32Unit, FixedQ32Unit * 2, -FixedQ32Unit, FixedQ32Max, FixedQ32Unit / 3};
+    var speed = speeds[convert(usize, (scene / 3) % 6)];
+    var numerators: i64[15] = {FixedQ32Min, FixedQ32Min + 1, -FixedQ32Unit - 1, -7, -3, -2, -1, 0, 1, 2, 3, 7,
+        FixedQ32Unit + 1, FixedQ32Max - 1, FixedQ32Max};
+    var divisors: i32[12] = {-2147483648, -97, -7, -3, -2, -1, 1, 2, 3, 7, 97, 2147483647};
+    var index = convert(usize, scene);
+    var raw = numerators[index % countof(numerators)];
+    var divisor = divisors[(index / countof(numerators)) % countof(divisors)];
+    if inputs {
+        var wire: ReferenceTrace = {write: true, ..default};
+        observe(&wire, &game); observe(&wire, &clip_frames); observe(&wire, &duration);
+        observe(&wire, &frame); observe(&wire, &start); observe(&wire, &phase); observe(&wire, &speed);
+        observe(&wire, &raw); observe(&wire, &divisor);
+    }
+    if game != 0 {
+        var session = add_switchable(node, matches, default, true);
+        session.phase = game == 1 ? MatchPhase.PreGame : MatchPhase.InRound;
+        session.round_seconds = 3;
+        session.start_frame = start;
+    }
+    record_runner(trace, runner);
+    runner.targets[1].entity_index = 2;
+    runner.targets[3].entity_index = 3;
+    awake_animation_runner(runner, start);
+    bind_animation_target(runner, &entities, 4, crude_entity_id(0, first.generation));
+    record_runner(trace, runner);
+    crude_entity_store_destroy(&entities, second);
+    var replacement = ensure_sim_entity(&entities, 2, -1, -1, true);
+    runner.playing = false;
+    prepare_animation_runner(runner, &entities, start + 17);
+    runner.time.raw = FixedQ32Max;
+    runner.speed.raw = speed; runner.phase.raw = phase; runner.duration_frames = duration;
+    record_runner(trace, runner);
+    for (var clock: i32 = 0; clock < 4; ++clock) {
+        runner.clock = bits(AnimationClock, clock);
+        var time = animation_runner_time(runner, frame, clip_frames, matches);
+        observe(trace, &time.normalized); observe(trace, &time.exact_frame);
+    }
+    bind_animation_target(runner, &entities, 1, crude_entity_id(2, replacement.generation));
+    restart_animation_runner(runner, frame);
+    record_runner(trace, runner);
+    var stale = crude_entity_id(2, second.generation);
+    bind_animation_target(runner, &entities, 7, stale);
+    observe(trace, &runner.bound_targets[7].generation);
+    var old_alive = animation_target_alive(&entities, runner.bound_targets[7]);
+    var new_alive = animation_target_alive(&entities, runner.bound_targets[1]);
+    crude_entity_store_mark_destroy_recursive(&entities, replacement);
+    var pending_alive = animation_target_alive(&entities, runner.bound_targets[1]);
+    observe(trace, &old_alive); observe(trace, &new_alive); observe(trace, &pending_alive);
+    var ratio = fixed_q32_divide_integer({raw: raw}, divisor);
+    observe(trace, &ratio);
+    entity_release(node); release_switchable(&runners); release_switchable(&matches);
+    if !entity_store_dispose(store) { trap("retained animation runner", 1); }
+    crude_entity_store_dispose(&entities);
+}
+var trace = reference_trace("INTGINE_ANIMATION_RUNNER_TRACE");
+var inputs = getenv("INTGINE_ANIMATION_RUNNER_INPUT") != null;
+for (var scene: i32 = 0; scene < 256; ++scene) { check_clocks(scene, &trace, inputs); }
+if !inputs && trace.checksum != 2956438518 { trap("animation runner differs from standalone", 1); }
+if !inputs && !trace.write { print(1); }

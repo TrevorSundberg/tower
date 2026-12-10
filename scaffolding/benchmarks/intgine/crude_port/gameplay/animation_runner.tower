@@ -1,0 +1,110 @@
+import tower;
+import match_clock;
+import match_session;
+import .abstractions;
+import .animation_curve;
+import .component_metadata;
+import .entity_store;
+import .switchable_components;
+import ..fixed_point.fixed_q32;
+import ....library.entities;
+
+enum AnimationClock: i32 { Round, Playback, Simulation, Manual }
+var AnimationTargetSlots: usize = 8;
+struct AnimationRunner {
+    clip_key: i64;
+    clock: AnimationClock;
+    duration_frames: i32;
+    time: FixedQ32;
+    speed: FixedQ32;
+    phase: FixedQ32;
+    wrap: CurveWrap;
+    playing: bool;
+    targets: CrudeObjectReference[AnimationTargetSlots];
+    bound_targets: CrudeEntityId[AnimationTargetSlots];
+    bindings_initialized: bool;
+    start_frame: i32;
+    last_frame: i32;
+    paused_frames: i32;
+}
+struct AnimationTime { normalized: FixedQ32; exact_frame: i64; }
+var NoExactAnimationFrame: i64 = -9223372036854775808;
+var EnabledAnimationRunnerCapacity: usize = 64;
+var DisabledAnimationRunnerCapacity: usize = 64;
+
+fn initialize_animation_runner(runner: AnimationRunner*): void {
+    runner.speed.raw = FixedQ32Unit;
+    runner.playing = true;
+    for (var i: usize = 0; i < countof(runner.targets); ++i) { runner.targets[i].entity_index = -1; }
+}
+fn register_animation_runners(store: EntityStore*): SwitchableKind(AnimationRunner) {
+    return register_limited_switchable(AnimationRunner, store, initialize_animation_runner,
+        EnabledAnimationRunnerCapacity + DisabledAnimationRunnerCapacity, EnabledAnimationRunnerCapacity);
+}
+fn awake_animation_runner(runner: AnimationRunner*, frame: i32): void {
+    runner.bindings_initialized = false;
+    runner.start_frame = frame;
+    runner.last_frame = frame;
+    runner.paused_frames = 0;
+}
+fn restart_animation_runner(runner: AnimationRunner*, frame: i32): void {
+    runner.start_frame = frame;
+    runner.last_frame = frame;
+    runner.paused_frames = 0;
+    runner.time = default;
+    runner.playing = true;
+}
+fn bind_animation_targets(runner: AnimationRunner*, entities: CrudeEntityStore*): void {
+    for (var i: usize = 0; i < countof(runner.targets); ++i) {
+        var slot = convert(i32, runner.targets[i].entity_index);
+        runner.bound_targets[i] = crude_entity_id(-1, -1);
+        if slot >= 0 {
+            var index = convert(usize, slot);
+            if index >= entities.capacity { trap("animation target outside world", 1); }
+            if entities.alive[index] { runner.bound_targets[i] = crude_entity_id(slot, entities.generations[index]); }
+        }
+    }
+    runner.bindings_initialized = true;
+}
+fn bind_animation_target(runner: AnimationRunner*, entities: CrudeEntityStore*, slot: usize, target: CrudeEntityId): void {
+    if slot >= countof(runner.targets) { trap("animation binding slot outside runner", 1); }
+    if !runner.bindings_initialized { bind_animation_targets(runner, entities); }
+    runner.targets[slot].entity_index = target.index;
+    runner.bound_targets[slot] = target;
+}
+fn animation_target_alive(entities: CrudeEntityStore*, target: CrudeEntityId): bool {
+    if target.index < 0 { return false; }
+    var id: CrudeEntityHandle = {index: convert(usize, target.index), generation: target.generation};
+    return crude_entity_store_is_valid(entities, id) && !entities.pending_destroy[id.index];
+}
+fn prepare_animation_runner(runner: AnimationRunner*, entities: CrudeEntityStore*, frame: i32): void {
+    if !runner.bindings_initialized { bind_animation_targets(runner, entities); }
+    if !runner.playing { runner.paused_frames += frame - runner.last_frame; }
+    runner.last_frame = frame;
+}
+fn animation_runner_time(runner: AnimationRunner*, current_frame: i32, clip_frames: i32, matches: SwitchableKind(MatchSession)): AnimationTime {
+    var frame = convert(i64, current_frame);
+    var duration = runner.duration_frames > 0 ? runner.duration_frames : clip_frames;
+    if runner.clock == AnimationClock.Round {
+        var session = enabled_singleton(matches);
+        frame = 0;
+        if session != null {
+            if session.phase == MatchPhase.InRound { frame = convert(i64, current_frame - session.start_frame); }
+            if runner.duration_frames <= 0 && !gameplay_frames(session.round_seconds, &duration) { trap("round duration overflow", 1); }
+        }
+    }
+    if runner.clock == AnimationClock.Playback {
+        frame -= convert(i64, runner.start_frame + runner.paused_frames);
+    }
+    if runner.clock == AnimationClock.Manual {
+        return {normalized: fixed_q32_add(runner.time, runner.phase), exact_frame: NoExactAnimationFrame};
+    }
+    if bits(u32, runner.clock) > bits(u32, AnimationClock.Manual) { trap("unknown animation clock", 1); }
+    if clip_frames <= 0 { trap("invalid animation clip duration", 1); }
+    var speed = runner.speed.raw;
+    var exact = speed > 0 && speed <= FixedQ32Max / convert(i64, clip_frames) &&
+        speed * convert(i64, clip_frames) == convert(i64, duration) * FixedQ32Unit && runner.phase.raw == 0;
+    var fraction = fixed_q32_divide_integer({raw: frame * FixedQ32Unit}, duration);
+    return {normalized: fixed_q32_add(fixed_q32_multiply(fraction, runner.speed), runner.phase),
+        exact_frame: exact ? frame : NoExactAnimationFrame};
+}
