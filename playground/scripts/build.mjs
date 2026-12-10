@@ -52,6 +52,7 @@ for (const name of builtinModules) {
   await copyFile(path.join(root, '../scaffolding', name + '.tower'), destination);
 }
 await writeFile(path.join(dist, 'builtins.json'), JSON.stringify(builtinModules));
+tool(packager, ['--builtin-sources', toolPath(dist), ...builtinModules], {stdio:'inherit'});
 let llvm = false;
 try {
   await copyFile(path.join(root, '../build/browser-wasi-llvm/tower-llvm.wasm'), path.join(dist, 'tower-llvm.wasm'));

@@ -16,6 +16,8 @@ var D3D12RenderTargetState: u32 = 4;
 var D3D12CopyDest: u32 = 1024;
 var D3D12CopySource: u32 = 2048;
 var D3D12InvalidArgument: i32 = -2147024809;
+var D3D12TimestampHeap: u32 = 1;
+var D3D12TimestampQuery: u32 = 2;
 
 // Supply a live device (or adapter) and an initialized empty output slot.
 // Input descriptors, nested arrays and shader bytecode are synchronous borrows.
@@ -69,6 +71,11 @@ fn d3d12_create_compute_pipeline(device: ID3D12Device*, desc: D3D12_COMPUTE_PIPE
     if out == null || *out != null { return D3D12InvalidArgument; }
     var iid: IID = {1985622259, 63012, 19567, {168, 40, 172, 233, 72, 98, 36, 69}};
     return d3d12_create_compute_pipeline_state(device, desc, &iid, bits(void**, out));
+}
+fn d3d12_create_query_heap(device: ID3D12Device*, desc: D3D12QueryHeapDesc*, out: ID3D12QueryHeap**): i32 {
+    if out == null || *out != null { return D3D12InvalidArgument; }
+    var iid: IID = {227956910, 60741, 18078, {166, 29, 151, 14, 197, 131, 202, 180}};
+    return device.lpVtbl.CreateQueryHeap(device, desc, &iid, bits(void**, out));
 }
 fn d3d12_create_command_signature(device: ID3D12Device*, desc: D3D12SignatureDesc*, root: ID3D12RootSignature*, out: ID3D12CommandSignature**): i32 {
     if out == null || *out != null { return D3D12InvalidArgument; }
