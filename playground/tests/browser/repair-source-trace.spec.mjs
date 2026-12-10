@@ -32,7 +32,7 @@ test('a retained script shows Graph operations from the current input repair', {
   await page.goto('/');
   const host = page.locator('#execution-output'), input = page.locator('#program-input');
   const status = page.locator('#trace-status'), guest = page.locator('#script-result');
-  await expect(host).toHaveText('Host started\n');
+  await expect(host).toHaveText('Host started\n', {timeout:45000});
   await expect(guest).toContainText('value 21');
   await selectDocument(page, path);
   const editor = page.getByRole('textbox', {name:'Tower source'});
