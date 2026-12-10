@@ -1,0 +1,110 @@
+import tower;
+import gameplay.player_motion;
+import gameplay.match_clock;
+import gameplay.match_session;
+import abstractions;
+import metadata;
+import entity_store;
+import simulation;
+import switchable_components;
+import ...library.entities;
+import .fixed_point.fixed_vec2;
+import gameplay.player;
+import inputs;
+import transform_store;
+import reference_trace;
+import .fixed_point.fixed_q32;
+import ...host.memory;
+import ...host.work_portable;
+import ...library.entity_types;
+
+export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected motion finalizer", 1); }
+
+struct RunState { frame: i32; next_shoot: i32; active: i32; carrier: i32; }
+var axes: u8[7] = {0, 1, 127, 128, 129, 254, 255};
+var angles: InputAimBytes[5] = {{0, 0}, {255, 127}, {0, 128}, {1, 0}, {255, 255}};
+var positions: i64[6] = {0, -1, 2147483648, -FixedQ32Unit, FixedQ32Max - 1, FixedQ32Min + 1};
+var speeds: i64[4] = {2 * FixedQ32Unit + 1, 3 * FixedQ32Unit - 1, -FixedQ32Unit / 2, 71582788};
+var generate = getenv("INTGINE_MOTION_INPUT") != null;
+var trace = reference_trace("INTGINE_MOTION_TRACE");
+var store = entity_store_create();
+var matches = register_matches(store);
+var singleton = entity_create(store);
+var session = add_switchable(singleton, matches, default, true);
+var sim: Simulation(i32) = default;
+simulation_initialize(&sim, 8);
+var entity = crude_entity_store_create(&sim.entities);
+var weapon = crude_entity_store_create(&sim.entities);
+var transforms: CrudeTransformStore;
+crude_transform_store_init(&transforms, sim.entities.capacity);
+crude_transform_store_add(&transforms, entity, default);
+var history: MatchHistory = default;
+var index: usize = 0;
+for (var axis: usize = 0; axis < countof(axes); ++axis) {
+    for (var a: usize = 0; a < countof(angles); ++a) {
+        for (var mode: usize = 0; mode < countof(positions); ++mode) {
+            var frame = convert(i32, index + 1);
+            var state: RunState = {frame: frame, next_shoot: frame + convert(i32, a % 3) - 1,
+                active: mode == 0 ? 0 : 1, carrier: mode % 2 == 0 ? 1 : 0};
+            var pose: CrudeTransform = {position: {x: {raw: positions[mode]}, y: {raw: positions[(mode + axis) % countof(positions)]}},
+                rotation: {raw: positions[a]}};
+            var input: SimulationInputs = {flags: 0, horizontal: axes[axis], vertical: axes[(a + mode) % countof(axes)],
+                aim_x: angles[a], aim_y: angles[(axis + mode) % countof(angles)]};
+            if generate {
+                trace.write = true;
+                observe(&trace, &state); observe(&trace, &speeds); observe(&trace, &pose); observe(&trace, &input);
+            } else {
+                var player: Player = {speed: {raw: speeds[0]}, sprint_speed: {raw: speeds[1]},
+                    flag_speed: {raw: speeds[2]}, next_shoot_frame: state.next_shoot,
+                    current_weapon: {entity_index: convert(i16, weapon.index)}, echo_source_round: -1, ..default};
+                session.phase = state.active != 0 ? MatchPhase.InRound : MatchPhase.BetweenRounds;
+                sim.frame = frame; sim.delta_time.raw = speeds[3]; sim.inputs.values[0] = input;
+                crude_entity_store_set_flags(&sim.entities, weapon, state.carrier != 0 ? CrudeEntityFlagPickup : 0);
+                crude_transform_store_set_local(&transforms, entity, pose);
+                var aim: FixedVec2;
+                if !record_match_inputs(&sim, matches, &history) ||
+                    !try_move_match_player(&sim, matches, &history, &transforms, entity, &player, 0, &aim) {
+                    trap("player motion did not consume the recorded input", 1);
+                }
+                pose = crude_transform_store_get_local(&transforms, entity);
+                observe(&trace, &pose); observe(&trace, &aim);
+            }
+            ++index;
+        }
+    }
+}
+if !generate {
+    if trace.checksum != 3521436215 { trap("player pose or aim differs from standalone", 1); }
+    // An echo in round one uses the same owner's lane from the preceding round.
+    sim.start.match_mode = crude_match_format_first_match_id(CrudeMatchFormat.Format1v1);
+    session.round = 1; session.round_seconds = 1; session.settings.pregame_seconds = 0; session.settings.intermission_seconds = 0;
+    session.phase = MatchPhase.InRound;
+    var source_frame = 31;
+    sim.frame = CrudeFixedFramesPerSecond + source_frame;
+    var recorded: SimulationInputs;
+    var comparison_sim_frame = sim.frame;
+    sim.frame = source_frame;
+    if !try_match_player_input(&sim, matches, &history, 0, &recorded) { trap("echo source input missing", 1); }
+    sim.frame = comparison_sim_frame;
+    var echo: Player = {echo_source_round: 0, current_weapon: {entity_index: -1}, sprint_speed: {raw: FixedQ32Unit}, ..default};
+    var initial: CrudeTransform = default;
+    var direct = initial;
+    var reference_aim = move_and_aim_player(&echo, &direct, recorded, sim.frame, sim.delta_time, true, false);
+    crude_transform_store_set_local(&transforms, entity, initial);
+    var aim: FixedVec2;
+    if !try_move_match_player(&sim, matches, &history, &transforms, entity, &echo, CrudeMaxPlayers, &aim) {
+        trap("echo motion failed", 1);
+    }
+    var pose = crude_transform_store_get_local(&transforms, entity);
+    if pose.position.x.raw != direct.position.x.raw || pose.position.y.raw != direct.position.y.raw ||
+        pose.rotation.raw != direct.rotation.raw || aim.x.raw != reference_aim.x.raw || aim.y.raw != reference_aim.y.raw {
+        trap("echo motion used a different input lane or frame", 1);
+    }
+    if !trace.write { print(1); }
+}
+close_match_history(&history);
+crude_transform_store_dispose(&transforms);
+simulation_dispose(&sim);
+entity_release(singleton);
+release_switchable(&matches);
+if !entity_store_dispose(store) { trap("player motion retained ECS state", 1); }
