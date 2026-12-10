@@ -1,0 +1,8 @@
+import library.module_properties;
+import guest(RecordOpcodes) as compiler;
+
+var RecordOpcodes: bool = true;
+
+fn retained_object(tool: u8*, source: u8*, out: u8*): bool {
+    return compiler.build(tool, source, out);
+}
