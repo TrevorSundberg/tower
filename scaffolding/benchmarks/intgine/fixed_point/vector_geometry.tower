@@ -1,0 +1,72 @@
+import tower;
+import fixed_q32;
+import fixed_vec3;
+import vector_products;
+import square_root;
+
+var GeometryEpsilonRaw: i64 = FixedQ32Unit >> 20;
+
+fn vec3_length(v: FixedVec3): FixedQ32 {
+    var squared = fixed_vec3_squared_magnitude(v);
+    if squared.raw > FixedQ32Unit && squared.raw <= FixedQ32Unit + GeometryEpsilonRaw {
+        return {raw: FixedQ32Unit};
+    }
+    return fixed_q32_sqrt(squared);
+}
+
+fn vec3_distance_squared(a: FixedVec3, b: FixedVec3): FixedQ32 {
+    var delta: FixedVec3 = {
+        x: fixed_q32_subtract(a.x,b.x),
+        y: fixed_q32_subtract(a.y,b.y),
+        z: fixed_q32_subtract(a.z,b.z)
+    };
+    return fixed_vec3_squared_magnitude(delta);
+}
+
+fn vec3_distance(a: FixedVec3, b: FixedVec3): FixedQ32 {
+    return fixed_q32_sqrt(vec3_distance_squared(a,b));
+}
+
+fn vec3_normalize_with_length(v: FixedVec3*, length: FixedQ32*): FixedVec3 {
+    *length = vec3_length(*v);
+    if length.raw == 0 {
+        *v = default;
+        return *v;
+    }
+    if length.raw != FixedQ32Unit {
+        // The out parameter may be one of the receiver's components.
+        v.x = fixed_q32_divide(v.x,*length);
+        v.y = fixed_q32_divide(v.y,*length);
+        v.z = fixed_q32_divide(v.z,*length);
+    }
+    return *v;
+}
+
+fn vec3_normalized(v: FixedVec3): FixedVec3 {
+    var value = v;
+    var length: FixedQ32;
+    return vec3_normalize_with_length(&value,&length);
+}
+
+fn vec3_is_normalized(v: FixedVec3): bool {
+    var length = vec3_length(v).raw;
+    return length >= FixedQ32Unit - GeometryEpsilonRaw && length <= FixedQ32Unit + GeometryEpsilonRaw;
+}
+
+fn vec3_clamp_length(v: FixedVec3, limit: FixedQ32): FixedVec3 {
+    if fixed_vec3_squared_magnitude(v).raw <= fixed_q32_multiply(limit,limit).raw { return v; }
+    var direction = vec3_normalized(v);
+    return {
+        x: fixed_q32_multiply(direction.x,limit),
+        y: fixed_q32_multiply(direction.y,limit),
+        z: fixed_q32_multiply(direction.z,limit)
+    };
+}
+
+fn vec3_right_normal(v: FixedVec3): FixedVec3 {
+    return {x:v.z, y:v.y, z:fixed_q32_negate(v.x)};
+}
+
+fn vec3_left_normal(v: FixedVec3): FixedVec3 {
+    return {x:fixed_q32_negate(v.z), y:v.y, z:v.x};
+}

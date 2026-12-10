@@ -1,0 +1,67 @@
+import tower;
+import reference_trace;
+import .fixed_point.fixed_q32;
+import .fixed_point.fixed_vec2;
+import .fixed_point.fixed_vec3;
+import .fixed_point.planar_geometry;
+import .fixed_point.vector_geometry;
+
+struct NormalizationInput { a: FixedVec3; b: FixedVec3; limit: FixedQ32; }
+fn normalization_case(row: NormalizationInput, trace: ReferenceTrace*, inputs: bool): void {
+    if inputs { observe(trace, &row); return; }
+    var magnitude = vec3_length(row.a);
+    var squared = vec3_distance_squared(row.a, row.b);
+    var distance = vec3_distance(row.a, row.b);
+    var unit = vec3_is_normalized(row.a);
+    var direction = vec3_normalized(row.a);
+    var changed = row.a;
+    var old_length: FixedQ32;
+    var returned = vec3_normalize_with_length(&changed, &old_length);
+    var clamped = vec3_clamp_length(row.a, row.limit);
+    var right = vec3_right_normal(row.a);
+    var left = vec3_left_normal(row.a);
+    observe(trace, &magnitude); observe(trace, &squared); observe(trace, &distance); observe(trace, &unit);
+    observe(trace, &direction); observe(trace, &changed); observe(trace, &returned); observe(trace, &old_length);
+    observe(trace, &clamped); observe(trace, &right); observe(trace, &left);
+    for (var lane: usize = 0; lane < 3; ++lane) {
+        var aliased = row.a;
+        var out = lane == 0 ? &aliased.x : (lane == 1 ? &aliased.y : &aliased.z);
+        var result = vec3_normalize_with_length(&aliased, out);
+        observe(trace, &aliased); observe(trace, &result);
+    }
+    var planar: FixedVec2 = {x: row.a.x, y: row.a.y};
+    var length = fixed_vec2_length(planar);
+    var normalized = fixed_vec2_normalized(planar);
+    var scaled: FixedVec2 = {x: {raw: 17}, y: {raw: -23}};
+    var valid = fixed_vec2_scale_to_unit(planar, &scaled);
+    observe(trace, &length); observe(trace, &normalized); observe(trace, &valid); observe(trace, &scaled);
+}
+
+var trace = reference_trace("INTGINE_NORMALIZATION_TRACE");
+var inputs = getenv("INTGINE_NORMALIZATION_INPUTS") != null;
+if inputs { trace.write = true; }
+var limits: i64[19] = {FixedQ32Min, -4294969345, -FixedQ32Unit, -4294967295, -65536, -1, 0, 1,
+    65535, 65536, 4294963199, 4294967295, FixedQ32Unit, 4294967297, 4294969343, 4294969344,
+    4294969345, 4294971393, FixedQ32Max};
+for (var i: usize = 0; i < countof(limits); ++i) {
+    for (var j: usize = 0; j < countof(limits); ++j) {
+        var x: FixedQ32 = {raw: limits[i]}; var y: FixedQ32 = {raw: limits[j]};
+        normalization_case({a: {x: x, ..default}, b: {x: y, ..default}, limit: y}, &trace, inputs);
+        normalization_case({a: {y: y, z: x, ..default}, b: {x: y, y: x, ..default},
+            limit: {raw: -FixedQ32Unit}}, &trace, inputs);
+        normalization_case({a: {x: {raw: 3 * FixedQ32Unit}, y: {raw: 4 * FixedQ32Unit}, ..default},
+            b: {x: y, y: {raw: -x.raw}, z: x}, limit: y}, &trace, inputs);
+    }
+}
+var state: u64 = 88346921;
+for (var row: u32 = 0; row < 8192; ++row) {
+    var values: FixedQ32[7];
+    for (var i: usize = 0; i < countof(values); ++i) {
+        state ^= state << 13; state ^= state >> 7; state ^= state << 17;
+        values[i] = {raw: bits(i64, state) >> ((row & 3) * 14)};
+    }
+    normalization_case({a: {x: values[0], y: values[1], z: values[2]},
+        b: {x: values[3], y: values[4], z: values[5]}, limit: values[6]}, &trace, inputs);
+}
+if !inputs && trace.checksum != 1167868874 { trap("vector normalization differs from the standalone reference", 1); }
+if !trace.write { print(1); }

@@ -1,0 +1,29 @@
+import tower;
+import fixed_q32;
+import reciprocal;
+import fixed_vec2;
+import square_root;
+
+fn fixed_vec2_length(value: FixedVec2): FixedQ32 {
+    var squared = fixed_vec2_dot(value, value);
+    var epsilon = FixedQ32Unit >> 20;
+    if squared.raw > FixedQ32Unit && squared.raw <= FixedQ32Unit + epsilon {
+        return {raw: FixedQ32Unit};
+    }
+    return fixed_q32_sqrt(squared);
+}
+
+fn fixed_vec2_normalized(value: FixedVec2): FixedVec2 {
+    var length = fixed_vec2_length(value);
+    if length.raw == 0 { return default; }
+    if length.raw == FixedQ32Unit { return value; }
+    return {x: fixed_q32_divide(value.x, length), y: fixed_q32_divide(value.y, length)};
+}
+
+fn fixed_vec2_scale_to_unit(value: FixedVec2, direction: FixedVec2*): bool {
+    var squared = fixed_vec2_dot(value, value);
+    if squared.raw == 0 { return false; }
+    var inverse = fixed_q32_reciprocal(fixed_q32_sqrt(squared));
+    *direction = fixed_vec2_scale(value, inverse);
+    return true;
+}
