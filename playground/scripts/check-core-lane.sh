@@ -34,8 +34,10 @@ finish_lane() {
 # only the lane shell receives a signal and its child is still working.
 trap 'finish_lane "$?"' ERR
 
-if [[ $mode == native ]]; then
-  bash playground/scripts/build-native.sh -DTOWER_DRIVER_TESTS=ON -DTOWER_FORMAT_TESTS=ON -DTOWER_EXECUTION_TESTS=ON
+if [[ $mode == native || $mode == native-prepared ]]; then
+  if [[ $mode == native ]]; then
+    bash playground/scripts/build-native.sh -DTOWER_DRIVER_TESTS=ON -DTOWER_FORMAT_TESTS=ON -DTOWER_EXECUTION_TESTS=ON
+  fi
   cmake --build "$native" --target tower-driver-tests tower-format-tests tower-execution-tests tower-compiler-source-scans --parallel "${TOWER_BUILD_JOBS:-2}"
   ctest --test-dir "$native" -R '^(tower-format|tower-driver-formatting|tower-graph-temporal|tower-strict-float-selector-.*)$' --no-tests=error --output-on-failure
   ctest --test-dir "$native" -R '^tower-temporal-(opcodes|heap-opcodes|heap-fast(-retirement)?|heap-checkpoint(-retirement)?)$' --no-tests=error --output-on-failure
