@@ -26,6 +26,13 @@ are separate inputs. The driver creates the LLVM target machine for the
 object before checking the library source. The selector and the backend
 borrow the checked declaration from the same live compilation.
 
+The project choices are declared in [`project.tower`](project.tower). Make
+compiles that entry module once and includes its generated settings while it
+orchestrates the existing compiler, assembler, linker and QEMU steps. Editing
+`jobs` in the entry changes the compiler invocation and rebuilds its
+transitive products. A second invocation after the edit is clean, and
+restoring the entry reproduces the original object bytes.
+
 ```sh
 towerc select.tower --target x86_64-pc-linux-gnu --emit object \
   --object-target aarch64-unknown-linux-gnu --symbol selected \

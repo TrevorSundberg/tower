@@ -3,17 +3,28 @@ here := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 src := $(abspath $(here)../..)
 rules := $(here)Makefile
 TOWERC ?= $(src)/../build/linux_x64/towerc
-APP_TARGET ?= x86_64-pc-linux-gnu
-OBJECT_TARGET ?= aarch64-unknown-linux-gnu
+CC ?= clang-19
 SYSROOT ?= /
-JOBS ?= 1
-common := --foundation $(src)/foundation.tower --jobs $(JOBS) --target $(APP_TARGET)
+project_exe := project-config
+project_mk := project-config.mk
+common = --foundation $(src)/foundation.tower --jobs $(JOBS) --target $(APP_TARGET)
 
 .DELETE_ON_ERROR:
 .PHONY: all
 all: libtransformed.a
 
-transformed.o: $(here)select.tower $(rules) $(TOWERC)
+# The entry module emits the typed project settings. This generated include is
+# disposable build output and never becomes a second project manifest.
+$(project_exe): $(here)project.tower $(TOWERC)
+	$(TOWERC) $< --foundation $(src)/foundation.tower --cc $(CC) --depfile $@.d -o $@
+
+$(project_mk): $(project_exe)
+	./$(project_exe) > $@.tmp && mv $@.tmp $@
+
+-include $(project_mk)
+-include $(project_exe).d
+
+transformed.o: $(here)select.tower $(here)project.tower $(rules) $(TOWERC) $(project_mk)
 	$(TOWERC) $< $(common) --emit object --symbol selected --object-target $(OBJECT_TARGET) --depfile $@.d -o $@
 
 embedded_linux_x64.o: $(here)embedded_linux_x64.S transformed.o $(rules)
