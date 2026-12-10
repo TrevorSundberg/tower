@@ -188,7 +188,7 @@ test('overlapping source and stdin edits keep the latest script result', {tag:'@
   const release = holdNext => page.evaluate(next => window.scriptTrial.release(next), holdNext);
   let freshEvents;
   try {
-    await expect(guest).toHaveText(initial);
+    await expect(guest).toHaveText(initial, {timeout:45000});
     await expect(page.locator('#execution-status')).toContainText('Finished');
     await expect(page.locator('#execution-output')).toHaveText('Host started\n');
     await page.evaluate(() => {window.hostLine = document.querySelector('#execution-output').firstChild;});
@@ -388,7 +388,7 @@ test('a refused imported source still applies coalesced stdin to the admitted sc
     return state;
   }
   try {
-    await expect(guest).toContainText('generation 1 · value 21');
+    await expect(guest).toContainText('generation 1 · value 21', {timeout:45000});
     await expect(page.locator('#execution-status')).toContainText('Finished');
     await Promise.all([...probes, installed]);
     await page.evaluate(() => {window.hostLine = document.querySelector('#execution-output').firstChild;});

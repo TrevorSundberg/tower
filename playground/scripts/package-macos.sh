@@ -140,16 +140,29 @@ else
     else
         artifact=universal-macos-window
         compiler_revision=$tool_revision
-        if [[ $prepared && -d $prepared/build/native ]]; then
-            compiler_root=$prepared
-        else
-            # Bound vertex may have supplied only the SDK.
-            [[ -d tools ]] || checkout "$tool_revision" tools
-            unset TOWER_BOOTSTRAP_COMPILER
-            export LLVM_CONFIG=llvm-config-19 TOWER_NATIVE_BUILD=$stage/native
-            (cd tools && bash playground/scripts/build-native.sh)
-            compiler_root=$stage/tools
+        # Every window variant uses the same pinned Linux compiler. Keep its
+        # verified source and Ninja inputs at stable paths across releases.
+        # The application and both architecture slices are rebuilt in the stage.
+        cache=${XDG_CACHE_HOME:-$HOME/.cache}/tower/macos-window-tools/$tool_revision
+        mkdir -p "$cache"
+        exec 8<"$cache"
+        flock -x 8
+        compiler_root=$cache/source
+        if [[ ! -d $compiler_root ]]; then
+            incoming=$(mktemp -d "$cache/.source.XXXXXXXX")
+            trap 'rm -rf -- "$incoming"' EXIT
+            git init --quiet "$incoming"
+            git -C "$incoming" fetch --quiet --no-tags --depth=1 "$repo" "$tool_revision"
+            git -C "$incoming" checkout --quiet --detach "$tool_revision"
+            mv -T "$incoming" "$compiler_root"
+            trap - EXIT
         fi
+        [[ $(git -C "$compiler_root" rev-parse HEAD) == "$tool_revision" ]] || die "Wrong window compiler source"
+        git -C "$compiler_root" diff --quiet "$tool_revision" -- || die "Modified window compiler source"
+        [[ -z $(git -C "$compiler_root" ls-files --others --exclude-standard) ]] || die "Unexpected window compiler inputs"
+        unset TOWER_BOOTSTRAP_COMPILER
+        export LLVM_CONFIG=llvm-config-19 TOWER_NATIVE_BUILD=$cache/native
+        (cd "$compiler_root" && bash playground/scripts/build-native.sh)
         export TOWERC=$compiler_root/build/native/towerc
         "$example/package.sh" "${args[@]}"
         archive=Tower-Shader-Window-macOS-universal.tar.gz
