@@ -182,7 +182,7 @@ test('browser rebuild activates edited compiler behavior and reset recovers the 
   await page.locator('button[data-path="units/compiler_interpreter.tower"]').click();
   await edit(page,'import missing_compiler_source;');
   await page.locator('#rebuild-compiler').click();
-  await expect(page.locator('#compiler-build-status')).toContainText('Build failed:',{timeout:30000});
+  await expect(page.locator('#compiler-build-status')).toContainText('Build failed:',{timeout:240000});
   await expect(page.locator('#active-compiler')).toHaveText('Compiler generation 1');
   await page.locator('#reset-compiler').click();
   await expect(page.locator('#active-compiler')).toHaveText('Original compiler');

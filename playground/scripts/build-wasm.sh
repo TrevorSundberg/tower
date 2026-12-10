@@ -12,16 +12,23 @@ case ${1:-} in
   --with-llvm) mode=llvm; shift ;;
 esac
 bootstrap="$(bash "$repo/playground/scripts/build-bootstrap.sh")"
-cmake "$@" -S "$repo" -B "$repo/build/browser-wasi" -G Ninja \
+output="$repo/build/browser-wasi"
+build=${TOWER_WASI_BUILD:-$output}
+cmake "$@" -S "$repo" -B "$build" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$sdk/share/cmake/wasi-sdk-p1.cmake" \
   -DCMAKE_BUILD_TYPE=Release -DTOWER_BROWSER=ON -DTOWER_BOOTSTRAP_COMPILER="$bootstrap"
 # test-ide.mjs loads only tower.wasm. Keep the common object files for the
 # release configuration; the full build below produces the package fixtures.
 if [[ $mode == ide ]]; then
-  cmake --build "$repo/build/browser-wasi" --target tower-browser --parallel "${TOWER_BUILD_JOBS:-4}"
+  cmake --build "$build" --target tower-browser --parallel "${TOWER_BUILD_JOBS:-4}"
+  if [[ $build != "$output" ]]; then mkdir -p "$output"; cp "$build/tower.wasm" "$output/"; fi
   exit 0
 fi
-cmake --build "$repo/build/browser-wasi" --parallel "${TOWER_BUILD_JOBS:-4}"
+cmake --build "$build" --parallel "${TOWER_BUILD_JOBS:-4}"
+if [[ $build != "$output" ]]; then
+  mkdir -p "$output"
+  cp "$build"/{tower,script_runtime,script_watch,stream_history}.wasm "$output/"
+fi
 # LLVM may lower checked 64-bit products in a wasm32 game to compiler-rt.
 "$sdk/bin/clang" --target=wasm32-unknown-unknown -O2 -ffreestanding -c \
   "$repo/third_party/llvm-project/compiler-rt/lib/builtins/multi3.c" -o "$repo/build/browser-wasi/frame-math.o"

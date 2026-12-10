@@ -1412,17 +1412,12 @@ $('editor-error').onclick = () => goToDiagnostic(editor);
 
 
 async function loadExampleProjects() {
-  const [builtinNames, activeExamples, archivedExamples] = await Promise.all(['builtins.json', 'examples.json', 'archived-examples.json'].map(async path => {
+  const [builtins, activeExamples, archivedExamples] = await Promise.all(['builtin-sources.json', 'examples.json', 'archived-examples.json'].map(async path => {
     const response = await fetch('./' + path);
     if (!response.ok) throw new Error('Unable to load ' + path);
     return response.json();
   }));
   const exampleProjects = activeExamples.concat(archivedExamples);
-  const builtins = Object.fromEntries(await Promise.all(builtinNames.map(async name => {
-    const response = await fetch('./' + name + '.tower');
-    if (!response.ok) throw new Error('Unable to load ' + name);
-    return [name, await response.text()];
-  })));
   bundledBuiltins = builtins;
   bundledBedrock = builtins.bedrock; bundledFoundation = builtins.foundation; bundledTower = builtins.tower;
   for (const {id, files} of exampleProjects) {
