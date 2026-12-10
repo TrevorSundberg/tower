@@ -2,6 +2,7 @@ import tower;
 import abstractions;
 import event_payload;
 import event_store;
+import simulation;
 
 fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
 var source = crude_entity_id(3, 7);
@@ -13,11 +14,19 @@ require(event.status == CrudeEventStatus.Predicted && event.payload.size == 8, "
 var store: CrudeEventStore = default;
 crude_event_store_init(&store);
 var read = event;
+require(store.events == null && store.allocated == 0, "empty event store reserved payloads");
 require(!crude_event_store_try_get(&store, 0, &read) && read.payload.size == 0, "empty read resets output");
 for (var i: usize = 0; i < 3 * CrudeEventStoreCapacity; ++i) {
     event.frame = convert(i32, i / CrudeEventStoreCapacity);
     event.source_ordinal = convert(i32, i);
+    var previous = store.allocated;
     crude_event_store_add(&store, event);
+    if previous != store.allocated {
+        require(store.count == i + 1 && store.start_index == 0 && store.allocated <= CrudeEventStoreCapacity, "growth changed logical ring");
+        for (var j: usize = 0; j <= i; ++j) {
+            require(crude_event_store_try_get(&store, j, &read) && read.source_ordinal == convert(i32, j), "growth lost an earlier event");
+        }
+    }
 }
 for (var i: usize = 0; i < CrudeEventStoreCapacity; ++i) {
     require(crude_event_store_try_get(&store, i, &read) && read.frame == 2 &&
@@ -36,4 +45,21 @@ require(sizeof(WeaponData) == 6 && crude_event_data_equals(event.payload, read.p
 read.kind = EventKind.MaxHealthUpdated;
 require(event_try_data(HealthData, &read, &copied), "shared schema");
 crude_event_store_dispose(&store);
+require(store.events == null && store.allocated == 0 && !store.initialized, "event storage survived disposal");
+crude_event_store_init(&store);
+require(crude_event_store_try_add(&store, event) && store.count == 1 &&
+    store.allocated == CrudeEventFirstAllocation && crude_event_store_try_get(&store, 0, &read) &&
+    read.source_ordinal == event.source_ordinal, "reopened event store retained old entries");
+crude_event_store_dispose(&store);
+var sim: Simulation(i32) = default;
+simulation_initialize(&sim, 1);
+for (var i: usize = 0; i <= CrudeEventStoreCapacity; ++i) {
+    event.source_ordinal = convert(i32, i);
+    crude_event_store_add(&sim.events, event);
+}
+require(sim.events.count == CrudeEventStoreCapacity && sim.events.start_index == 1 &&
+    crude_event_store_try_get(&sim.events, 0, &read) && read.source_ordinal == 1 &&
+    crude_event_store_try_get(&sim.events, sim.events.count - 1, &read) &&
+    read.source_ordinal == convert(i32, CrudeEventStoreCapacity), "Release simulation did not retain newest events");
+simulation_dispose(&sim);
 print(CrudeEventStoreCapacity);

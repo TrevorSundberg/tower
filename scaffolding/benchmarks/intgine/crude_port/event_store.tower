@@ -7,6 +7,7 @@ import event_payload;
 // as a different event type by accident.
 var CrudeEventPayloadCapacity: usize = 16;
 var CrudeEventStoreCapacity: usize = 2048;
+var CrudeEventFirstAllocation: usize = 8;
 
 struct CrudeEventData { bytes: u8[CrudeEventPayloadCapacity]; size: u8; }
 
@@ -41,6 +42,9 @@ struct CrudeEventStore {
     events: CrudeEvent*;
     start_index: usize;
     count: usize;
+    allocated: usize;
+    initialized: bool;
+    allow_same_frame_eviction: bool;
 }
 
 fn crude_event_data_equals(left: CrudeEventData, right: CrudeEventData): bool {
@@ -52,11 +56,14 @@ fn crude_event_data_equals(left: CrudeEventData, right: CrudeEventData): bool {
 }
 
 fn crude_event_store_init(value: CrudeEventStore*): void {
-    if value.events != null { trap("event store already initialized", 1); }
-    value.events = alloc(CrudeEvent, CrudeEventStoreCapacity);
-    if value.events == null { trap("event store allocation failed", 1); }
-    value.start_index = 0;
-    value.count = 0;
+    if value.initialized { trap("event store already initialized", 1); }
+    *value = {initialized: true, ..default};
+}
+
+// Release omits the original engine's assertion on eviction within one frame.
+fn crude_event_store_init_release(value: CrudeEventStore*): void {
+    crude_event_store_init(value);
+    value.allow_same_frame_eviction = true;
 }
 
 fn crude_event_store_dispose(value: CrudeEventStore*): void {
@@ -65,13 +72,24 @@ fn crude_event_store_dispose(value: CrudeEventStore*): void {
 }
 
 fn crude_event_store_try_add(value: CrudeEventStore*, event_data: CrudeEvent): bool {
+    if !value.initialized { return false; }
     var write_index: usize;
     if value.count < CrudeEventStoreCapacity {
-        write_index = (value.start_index + value.count) % CrudeEventStoreCapacity;
-        value.count++;
+        // No record can be evicted until the logical ring is full. Its live
+        // prefix is contiguous through every allocation and can grow in place.
+        if value.count == value.allocated {
+            var capacity = value.allocated == 0 ? CrudeEventFirstAllocation : value.allocated * 2;
+            if capacity > CrudeEventStoreCapacity { capacity = CrudeEventStoreCapacity; }
+            var next = realloc(CrudeEvent, value.events, capacity);
+            if next == null { return false; }
+            value.events = next;
+            value.allocated = capacity;
+        }
+        write_index = value.count;
+        ++value.count;
     } else {
         write_index = value.start_index;
-        if value.events[write_index].frame == event_data.frame { return false; }
+        if !value.allow_same_frame_eviction && value.events[write_index].frame == event_data.frame { return false; }
         value.start_index = (value.start_index + 1) % CrudeEventStoreCapacity;
     }
     value.events[write_index] = event_data;
@@ -79,7 +97,10 @@ fn crude_event_store_try_add(value: CrudeEventStore*, event_data: CrudeEvent): b
 }
 
 fn crude_event_store_add(value: CrudeEventStore*, event_data: CrudeEvent): void {
-    if !crude_event_store_try_add(value, event_data) { trap("one simulation frame exceeded event capacity", 1); }
+    if crude_event_store_try_add(value, event_data) { return; }
+    if !value.initialized { trap("event store is not initialized", 1); }
+    if value.count < CrudeEventStoreCapacity { trap("event store allocation failed", 1); }
+    trap("one simulation frame exceeded event capacity", 1);
 }
 
 fn crude_event_store_try_get(value: CrudeEventStore*, index: usize, result: CrudeEvent*): bool {

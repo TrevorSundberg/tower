@@ -29,7 +29,7 @@ fn Simulation(W: type): type {
 fn simulation_initialize(W: type, sim: Simulation(W)*, capacity: usize): void {
     if sim.entities.capacity != 0 { return; }
     crude_entity_store_init(&sim.entities, capacity);
-    crude_event_store_init(&sim.events);
+    crude_event_store_init_release(&sim.events);
     sim.delta_time = fixed_q32_divide(fixed_q32_from_int(1), fixed_q32_from_int(CrudeFixedFramesPerSecond));
 }
 
