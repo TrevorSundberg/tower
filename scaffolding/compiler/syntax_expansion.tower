@@ -70,7 +70,7 @@ fn expansion_resource(state: ExpansionState*, error: WorkBudgetError): bool {
 fn expansion_same(left: u8*, right: u8*): bool {
     var left_length = syntax_text_length(left);
     var right_length = syntax_text_length(right);
-    var order = syntax_bytes_compare(left, left_length, right, right_length);
+    var order = bytes_compare(left, left_length, right, right_length);
     var same = order == 0;
     return same;
 }

@@ -42,7 +42,7 @@ fn emission_entry_before(left: SyntaxEmissionEntry*, right: SyntaxEmissionEntry*
     if numeric {
         return left.literal != right.literal ? left.literal < right.literal: left.ordinal < right.ordinal;
     }
-    return syntax_bytes_compare(left.text.data, left.text.length, right.text.data, right.text.length) < 0;
+    return bytes_compare(left.text.data, left.text.length, right.text.data, right.text.length) < 0;
 }
 
 fn emission_entry_sift(rows: SyntaxEmissionEntry**, size: usize, root: usize, numeric: bool): void {

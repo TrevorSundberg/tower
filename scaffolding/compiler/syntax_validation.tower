@@ -36,33 +36,11 @@ struct SyntaxValidation {
     allocated: bool;
 }
 
+extern fn bytes_compare(left: u8*, left_length: usize, right: u8*, right_length: usize): i32;
+
 fn syntax_validation_node(value: SyntaxValidation*, node: void*): SyntaxNode* {
     var component = entity_component_get(node, value.kind);
     return bits(SyntaxNode*, entity_component_data(component));
-}
-
-fn syntax_bytes_compare(left: u8*, left_length: usize, right: u8*, right_length: usize): i32 {
-    var index: usize = 0;
-    loop {
-        var end = index == left_length;
-        if end {
-            if index == right_length {
-                return 0;
-            }
-            return -1;
-        }
-        end = index == right_length;
-        if end {
-            return 1;
-        }
-        if left[index] < right[index] {
-            return -1;
-        }
-        if left[index] > right[index] {
-            return 1;
-        }
-        index++;
-    }
 }
 
 fn syntax_rule_find(rules: SyntaxRuleView*, count: usize, name: u8*, length: usize): usize {
@@ -76,7 +54,7 @@ fn syntax_rule_find(rules: SyntaxRuleView*, count: usize, name: u8*, length: usi
         middle = middle / 2;
         middle = middle + low;
         var rule = &rules[middle];
-        var order = syntax_bytes_compare(name, length, rule.name, rule.name_length);
+        var order = bytes_compare(name, length, rule.name, rule.name_length);
         if order == 0 {
             return middle;
         }
@@ -104,7 +82,7 @@ fn syntax_validation_token(value: SyntaxValidation*, text: u8*, length: usize, s
             eligible = true;
         }
         if eligible {
-            var order = syntax_bytes_compare(text, length, node.name.data, node.name.length);
+            var order = bytes_compare(text, length, node.name.data, node.name.length);
             if order == 0 {
                 return true;
             }
@@ -176,7 +154,7 @@ fn syntax_validation_capture(value: SyntaxValidation*, term: SyntaxNode*): bool 
             value.captures.data[slot] = term;
             return true;
         }
-        if syntax_text_equal(&previous.capture, &term.capture) {
+        if bytes_compare(previous.capture.data, previous.capture.length, term.capture.data, term.capture.length) == 0 {
             return syntax_validation_error(value, "Duplicate capture: ", term.capture.data, term.capture.length);
         }
         slot++;
@@ -246,7 +224,7 @@ fn syntax_validation_has_capture(value: SyntaxValidation*, sequence: SyntaxNode*
             return false;
         }
         var term = syntax_validation_node(value, sequence.items.data[index]);
-        var order = syntax_bytes_compare(term.capture.data, term.capture.length, capture, length);
+        var order = bytes_compare(term.capture.data, term.capture.length, capture, length);
         if order == 0 {
             return true;
         }
@@ -339,9 +317,9 @@ fn syntax_validation_imports(value: SyntaxValidation*): bool {
             for(; item < sequence.items.length; item++) {
                 var term = syntax_validation_node(value, sequence.items.data[item]);
                 // Editable grammars may also use braces around ordinary paths.
-                selected ||= !term.literal && syntax_bytes_compare(term.text.data, term.text.length, "ImportFrom", 10) == 0;
+                selected ||= !term.literal && bytes_compare(term.text.data, term.text.length, "ImportFrom", 10) == 0;
                 if term.literal {
-                    if syntax_bytes_compare(term.text.data, term.text.length, "as", 2) == 0 {
+                    if bytes_compare(term.text.data, term.text.length, "as", 2) == 0 {
                         aliased = true;
                     }
                 }
@@ -374,9 +352,9 @@ fn syntax_validation_imports(value: SyntaxValidation*): bool {
             while item < sequence.items.length {
                 var term = syntax_validation_node(value, sequence.items.data[item]);
                 if !term.literal {
-                    var recursive = syntax_bytes_compare(term.text.data, term.text.length, "ImportName", 10) == 0;
+                    var recursive = bytes_compare(term.text.data, term.text.length, "ImportName", 10) == 0;
                     if recursive {
-                        valid = syntax_bytes_compare(term.capture.data, term.capture.length, "parent", 6) == 0;
+                        valid = bytes_compare(term.capture.data, term.capture.length, "parent", 6) == 0;
                         if !valid {
                             syntax_validation_location(value, term);
                             syntax_validation_text(value, "Recursive ImportName must preserve capture 'parent'");
@@ -413,9 +391,9 @@ fn syntax_validation_imports(value: SyntaxValidation*): bool {
             }
             var term = syntax_validation_node(value, sequence.items.data[item]);
             var recursive = !term.literal;
-            recursive &&= syntax_bytes_compare(term.text.data, term.text.length, "ImportPath", 10) == 0;
+            recursive &&= bytes_compare(term.text.data, term.text.length, "ImportPath", 10) == 0;
             if recursive {
-                ok = syntax_bytes_compare(term.capture.data, term.capture.length, "previous", 8) == 0;
+                ok = bytes_compare(term.capture.data, term.capture.length, "previous", 8) == 0;
                 if !ok {
                     syntax_validation_location(value, term);
                     syntax_validation_text(value, "Recursive ImportPath must preserve capture 'previous'");

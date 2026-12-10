@@ -145,7 +145,7 @@ tokens: void**, token_count: usize, kind: void*, exact: bool): bool {
         }
         var previous = &revision.rules.data[i];
         var next = &rules[i];
-        var order = syntax_bytes_compare(previous.name, previous.name_length, next.name, next.name_length);
+        var order = bytes_compare(previous.name, previous.name_length, next.name, next.name_length);
         different = order != 0;
         if different {
             return false;
@@ -293,7 +293,7 @@ export fn frontend_cache_pattern(cache: FrontendCache*, entity: void*, kind: voi
             }
             component = entity_component_get(revision.tokens.data[j], kind);
             var previous = bits(SyntaxNode*, entity_component_data(component));
-            if syntax_text_equal(&node.text, &previous.text) {
+            if bytes_compare(node.text.data, node.text.length, previous.text.data, previous.text.length) == 0 {
                 syntax_node_pattern(node, previous.compiled);
                 return;
             }

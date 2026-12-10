@@ -69,7 +69,7 @@ fn syntax_session_match(entity: void*): ParserMatchData* {
     return bits(ParserMatchData*, compiler_node_get(entity, CompilerParserMatch));
 }
 fn syntax_session_text(text: u8*, wanted: u8*): bool {
-    return syntax_bytes_compare(text, syntax_text_length(text), wanted, syntax_text_length(wanted)) == 0;
+    return bytes_compare(text, syntax_text_length(text), wanted, syntax_text_length(wanted)) == 0;
 }
 fn syntax_session_fail_static(value: SyntaxSession*, message: u8*): void* {
     value.error_fallback = message;

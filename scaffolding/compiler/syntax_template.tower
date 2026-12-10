@@ -90,7 +90,7 @@ export fn syntax_template_holes_revision_result(input: SyntaxTemplateGrammar*, r
                     compatible = false;
                 }
                 if compatible {
-                    var order = syntax_bytes_compare(target.text.data, target.text.length, term.text.data, term.text.length);
+                    var order = bytes_compare(target.text.data, target.text.length, term.text.data, term.text.length);
                     compatible = order == 0;
                 }
                 if compatible {
@@ -118,7 +118,7 @@ export fn syntax_template_holes_revision_result(input: SyntaxTemplateGrammar*, r
 fn template_text_order(left: u8*, right: u8*): i32 {
     var left_length = syntax_text_length(left);
     var right_length = syntax_text_length(right);
-    return syntax_bytes_compare(left, left_length, right, right_length);
+    return bytes_compare(left, left_length, right, right_length);
 }
 
 fn template_source(input: SyntaxTemplateRemap*, index: usize): SyntaxEmissionProduction* {

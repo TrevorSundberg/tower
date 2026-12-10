@@ -214665,3 +214665,29 @@ the tracked Tower sources have matching hashes for all 30 `.tower` files.
 ### Main reconciliation and qualification note
 
 The target main advanced to `f16fe4c1784b726f6abc53ab919df8dc1428eb1e` during this assignment. The experiment files and receipt entry were reconciled onto that revision at staged tree `6a2d124c8fc70bfbc03799d22b94b6323009789d`. The rerun used LLVM 19.1.7, Node 22.20.0, the pinned LLVM source checkout, and the local linker release repository. Core, temporal, release, linker, portable/threaded/LLVM reactors, packaging, platform handoffs and editor checks passed. Playwright reached 187 passed and 2 skipped in 10.8 minutes, with the same pre-existing mobile graphics and script-compute failures reported by the prior base run. Those failures are retained as the local WSL qualification limitation. Jenkins build 398 remains the verified full-recipe result for base `70a11a459bfa92ae8962f98b4d3ac547bcc3e836`, duration 1,031,878 ms, with LLVM 19.1.7.
+
+### Shared byte-span ordering API
+
+The Draw checkout and Tower examples/tools were inspected for duplicated
+helpers. Tower had byte-span lexicographic comparators in syntax validation,
+syntax-node equality and compiler support ordering. Draw's path and graphics
+helpers are owned by its port and were left in place. `bytes_compare` now lives
+in `scaffolding/library/bytes.tower`, is declared by `bytes_interface.tower`,
+and has ordered, equal, prefix and empty-span assertions in `bytes_test.tower`.
+The compiler and tool callers use the shared symbol. The ParserNodes bootstrap
+inventory explicitly admits the new reviewed dependency.
+
+Five optimized native benchmark pairs compared the previous inline loop with
+`bytes_compare` over 50,000,000 calls. The old loop took 69.0--72.5 ms and the
+library routine took 62.4--63.0 ms. Checksums matched. Peak RSS was about
+0.9--1.1 MiB for either executable.
+
+Focused native checks passed for `bytes_test`, `frontend_syntax_preview`,
+`compiler_support_checks`, and compile-only syntax-session and project-output
+units. The complete isolated `internal.sh` run passed native, ASan, TSan with
+the container's personality startup shim, bootstrap comparison, WASI, IDE,
+linker, reactor, package and target stages. Playwright completed 187 tests and
+2 skips but the graphics cases failed because the container's NVIDIA Vulkan ICD
+cannot initialize (`vk_icdGetInstanceProcAddr` returns initialization failure)
+and llvmpipe hangs device creation. This is an environment limitation after
+installing the Vulkan loader/tools, not a change to the browser suite.

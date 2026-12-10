@@ -35,7 +35,7 @@ export fn syntax_revision_create(rules: SyntaxRuleView*, count: usize, tokens: v
         var at = i;
         while at != 0 {
             var previous = &revision.rules.data[at -1];
-            if syntax_bytes_compare(previous.name, previous.name_length, item.name, item.name_length) <= 0 {
+            if bytes_compare(previous.name, previous.name_length, item.name, item.name_length) <= 0 {
                 break;
             }
             copy(&revision.rules.data[at], previous, sizeof(SyntaxRuleView));
@@ -57,7 +57,7 @@ export fn syntax_revision_rule(revision: FrontendRevision*, name: u8*, length: u
 fn syntax_revision_token(tokens: void**, count: usize, name: u8*, length: usize, kind: void*): usize {
     for(var i: usize = 0; i < count; ++i) {
         var node = syntax_revision_node(tokens[i], kind);
-        if syntax_bytes_compare(node.name.data, node.name.length, name, length) == 0 {
+        if bytes_compare(node.name.data, node.name.length, name, length) == 0 {
             return i;
         }
     }
@@ -100,7 +100,7 @@ tokens: void**, token_count: usize, kind: void*, error: WorkBudgetError*): Front
             var at: usize = 0;
             while at < selected.length {
                 var old = &selected.data[at];
-                if syntax_bytes_compare(old.name, old.name_length, rules[i].name, rules[i].name_length) == 0 {
+                if bytes_compare(old.name, old.name_length, rules[i].name, rules[i].name_length) == 0 {
                     break;
                 }
                 ++at;

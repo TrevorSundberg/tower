@@ -142,7 +142,7 @@ export fn syntax_world_matches(world: void*, source: u8*, length: usize, foundat
         return false;
     }
     var baseline = foundation ? &owner.foundation: &owner.bedrock;
-    return baseline.revision is not null && syntax_bytes_compare(baseline.source.data, baseline.source.length, source, length) == 0;
+    return baseline.revision is not null && bytes_compare(baseline.source.data, baseline.source.length, source, length) == 0;
 }
 
 // Caller has validated grammar semantics. Enforce ownership at this publication

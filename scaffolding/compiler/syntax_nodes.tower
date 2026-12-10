@@ -12,6 +12,7 @@ import .library.vector;
 // Grammar declarations augment the same entities used by syntax and foundation.
 // Source entities are authoritative; lexer tables and comparison work lists are derived.
 extern fn entity_retain(node: void*): usize;
+extern fn bytes_compare(left: u8*, left_length: usize, right: u8*, right_length: usize): i32;
 
 export fn syntax_pattern_size(): usize {
     return sizeof(SyntaxPattern);
@@ -145,24 +146,6 @@ export fn syntax_node_dispose(value: SyntaxNode*): void {
     syntax_node_replacement(value, null);
 }
 
-fn syntax_text_equal(left: vector(u8)*, right: vector(u8)*): bool {
-    var different = left.length != right.length;
-    if different {
-        return false;
-    }
-    var index: usize = 0;
-    loop {
-        if index == left.length {
-            return true;
-        }
-        different = left.data[index] != right.data[index];
-        if different {
-            return false;
-        }
-        index++;
-    }
-}
-
 struct SyntaxComparison {
     left: void*;
     right: void*;
@@ -246,10 +229,10 @@ export fn syntax_nodes_equal_result(left: void*, right: void*, kind: void*, loca
         same = x.kind == y.kind;
         same &&= x.precedence == y.precedence;
         same &&= x.associativity == y.associativity;
-        same &&= syntax_text_equal(&x.name, &y.name);
-        same &&= syntax_text_equal(&x.text, &y.text);
-        same &&= syntax_text_equal(&x.capture, &y.capture);
-        same &&= syntax_text_equal(&x.style, &y.style);
+        same &&= bytes_compare(x.name.data, x.name.length, y.name.data, y.name.length) == 0;
+        same &&= bytes_compare(x.text.data, x.text.length, y.text.data, y.text.length) == 0;
+        same &&= bytes_compare(x.capture.data, x.capture.length, y.capture.data, y.capture.length) == 0;
+        same &&= bytes_compare(x.style.data, x.style.length, y.style.data, y.style.length) == 0;
         same &&= x.literal == y.literal;
         same &&= x.append == y.append;
         same &&= x.contextual == y.contextual;

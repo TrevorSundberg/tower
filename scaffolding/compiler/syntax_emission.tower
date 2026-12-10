@@ -147,7 +147,7 @@ fn emission_name(value: SyntaxEmission*, text: u8*, length: usize): usize {
         var entry = value.names.data[index];
         var same = entry.hash == hash;
         if same {
-            var order = syntax_bytes_compare(text, length, entry.text.data, entry.text.length);
+            var order = bytes_compare(text, length, entry.text.data, entry.text.length);
             same = order == 0;
             if same {
                 return index;
@@ -211,7 +211,7 @@ fn emission_find_text(value: SyntaxEmission*, text: u8*, length: usize): SyntaxE
         var entry = value.names.data[index];
         var same = entry.hash == hash;
         if same {
-            var order = syntax_bytes_compare(text, length, entry.text.data, entry.text.length);
+            var order = bytes_compare(text, length, entry.text.data, entry.text.length);
             same = order == 0;
             if same {
                 return entry;
@@ -1032,7 +1032,7 @@ fn emission_declarations(value: SyntaxEmission*): void {
 }
 
 fn emission_helper_order(left: SyntaxEmissionHelper*, right: SyntaxEmissionHelper*): i32 {
-    return syntax_bytes_compare(left.name, syntax_text_length(left.name), right.name, syntax_text_length(right.name));
+    return bytes_compare(left.name, syntax_text_length(left.name), right.name, syntax_text_length(right.name));
 }
 
 fn emission_helper_swap(rows: SyntaxEmissionHelper*, left: usize, right: usize): void {
@@ -1266,7 +1266,7 @@ export fn syntax_emission_find_name(value: SyntaxEmission*, name: u8*, alternati
         middle = middle / 2;
         middle = middle + low;
         var row = &value.productions.data[middle];
-        var order = syntax_bytes_compare(row.name, syntax_text_length(row.name), name, length);
+        var order = bytes_compare(row.name, syntax_text_length(row.name), name, length);
         var same_name = order == 0;
         if same_name {
             if row.alternative == alternative {

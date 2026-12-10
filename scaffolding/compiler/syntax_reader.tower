@@ -683,19 +683,19 @@ fn syntax_reader_rule(reader: SyntaxReader*, node: void*): bool {
             return false;
         }
         var spelling = reader.source.text.data + span.start;
-        if syntax_bytes_compare(spelling, span.length, "left", 4) == 0 {
+        if bytes_compare(spelling, span.length, "left", 4) == 0 {
             rule.associativity = 1;
         }
-        if syntax_bytes_compare(spelling, span.length, "L>R", 3) == 0 {
+        if bytes_compare(spelling, span.length, "L>R", 3) == 0 {
             rule.associativity = 1;
         }
-        if syntax_bytes_compare(spelling, span.length, "right", 5) == 0 {
+        if bytes_compare(spelling, span.length, "right", 5) == 0 {
             rule.associativity = 2;
         }
-        if syntax_bytes_compare(spelling, span.length, "R<L", 3) == 0 {
+        if bytes_compare(spelling, span.length, "R<L", 3) == 0 {
             rule.associativity = 2;
         }
-        if syntax_bytes_compare(spelling, span.length, "nonassoc", 8) == 0 {
+        if bytes_compare(spelling, span.length, "nonassoc", 8) == 0 {
             rule.associativity = 3;
         }
         if rule.associativity == 0 {

@@ -149,7 +149,7 @@ export fn syntax_session_lexemes(value: SyntaxSession*, output: SyntaxHighlights
             continue;
         }
         var definition = bits(SyntaxNode*, compiler_node_get(value.pins.grammar.tokens.data[index], CompilerSyntax));
-        row.opaque ||= syntax_bytes_compare(definition.name.data, definition.name.length, "GrammarPattern", 14) == 0;
+        row.opaque ||= bytes_compare(definition.name.data, definition.name.length, "GrammarPattern", 14) == 0;
     }
     return true;
 }
@@ -157,7 +157,7 @@ export fn syntax_session_lexemes(value: SyntaxSession*, output: SyntaxHighlights
 export fn syntax_capture_comments(opaque: void*, module: FrontendModule*): void {
     var value = bits(SyntaxSession*, opaque);
     foreach(var & row in &value.highlights.items) {
-        if syntax_bytes_compare(row.kind, syntax_text_length(row.kind), "comment", syntax_text_length("comment")) == 0 {
+        if bytes_compare(row.kind, syntax_text_length(row.kind), "comment", syntax_text_length("comment")) == 0 {
             frontend_module_comment(module, row.start, row.end);
         }
     }

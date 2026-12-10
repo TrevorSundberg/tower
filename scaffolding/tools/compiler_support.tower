@@ -146,16 +146,9 @@ fn compiler_support_select(support: CompilerSupport*): bool {
     }
 }
 
-fn compiler_support_compare(left: WasmBytes, right: WasmBytes): i32 {
-    var count = left.length < right.length ? left.length : right.length;
-    for(var at: usize = 0; at < count; at++) {
-        if left.data[at] != right.data[at] { return left.data[at] < right.data[at] ? -1 : 1; }
-    }
-    return left.length == right.length ? 0 : left.length < right.length ? -1 : 1;
-}
 fn compiler_support_before(left: CompilerSupportMember*, right: CompilerSupportMember*): bool {
-    var order = compiler_support_compare(left.source, right.source);
-    return order < 0 || (order == 0 && compiler_support_compare(left.name, right.name) < 0);
+    var order = bytes_compare(left.source.data, left.source.length, right.source.data, right.source.length);
+    return order < 0 || (order == 0 && bytes_compare(left.name.data, left.name.length, right.name.data, right.name.length) < 0);
 }
 fn compiler_support_order(support: CompilerSupport*, order: vector(CompilerSupportMember*)*): bool {
     if support.error != CompilerSupportError.None || order.length != 0 { return false; }

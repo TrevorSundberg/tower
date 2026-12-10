@@ -29,7 +29,7 @@ fn replacement_test_source(source: u8*, count: usize, prefix: u8*): bool {
         } else {
             ok = length >= prefix_length;
             if ok {
-                var order = syntax_bytes_compare(error, prefix_length, prefix, prefix_length);
+                var order = bytes_compare(error, prefix_length, prefix, prefix_length);
                 ok = order == 0;
             }
         }

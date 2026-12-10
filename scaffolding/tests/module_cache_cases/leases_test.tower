@@ -30,7 +30,7 @@ fn module_cache_lease_root(session: void*, text: u8*): void* {
         "Lease parse root belongs to its owning world");
     var length = syntax_text_length(text);
     module_cache_lease_check(span.start <= reader.source_length && span.length <= reader.source_length - span.start
-        && span.length == length && syntax_bytes_compare(reader.source + span.start, span.length, text, length) == 0,
+        && span.length == length && bytes_compare(reader.source + span.start, span.length, text, length) == 0,
         "Lease parse output matches the exact expected source bytes");
     return root;
 }

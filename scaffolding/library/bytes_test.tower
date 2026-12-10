@@ -3,6 +3,17 @@ import bytes;
 import bytes_types;
 
 test() {
+    var left: u8[3] = {1, 2, 3};
+    var right: u8[3] = {1, 2, 4};
+    assert(bytes_compare(&left[0], 3, &right[0], 3) < 0, "Byte spans order by the first differing byte");
+    assert(bytes_compare(&right[0], 3, &left[0], 3) > 0, "Byte spans reverse their order");
+    assert(bytes_compare(&left[0], 3, &left[0], 3) == 0, "Equal byte spans compare equal");
+    assert(bytes_compare(&left[0], 2, &left[0], 3) < 0, "A matching prefix sorts before its extension");
+    assert(bytes_compare(null, 0, null, 0) == 0, "Empty null spans compare equal");
+    assert(bytes_compare(null, 0, &left[0], 1) < 0, "An empty span sorts before a nonempty span");
+}
+
+test() {
     var buffer: ByteBuffer;
     bytes_init(&buffer);
     defer bytes_dispose(&buffer);

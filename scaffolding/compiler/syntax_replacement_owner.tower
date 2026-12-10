@@ -118,7 +118,7 @@ export fn syntax_replacement_capture(context: void*, name: u8*, source: void*): 
     var index: usize = 0;
     for(; index < captures.length; ++index) {
         var previous = &captures.data[index];
-        var order = syntax_bytes_compare(previous.name.data, previous.name.length, name, length);
+        var order = bytes_compare(previous.name.data, previous.name.length, name, length);
         if order == 0 {
             entity_retain(source);
             replacement_release(previous.source);

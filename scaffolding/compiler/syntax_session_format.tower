@@ -108,7 +108,7 @@ export fn syntax_format_into(opaque: void*, output: FormatResult*, error: u8**):
     var comment_storage: WorkBuffer = default;
     defer work_buffer_dispose(&comment_storage);
     foreach(var & row in &source.highlights.items) {
-        if syntax_bytes_compare(row.kind, syntax_text_length(row.kind), "comment", syntax_text_length("comment")) != 0 {
+        if bytes_compare(row.kind, syntax_text_length(row.kind), "comment", syntax_text_length("comment")) != 0 {
             continue;
         }
         var resource = WorkBudgetError.None;

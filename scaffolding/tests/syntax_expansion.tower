@@ -19,7 +19,7 @@ extern fn tower_test_buffer_fail_after(count: usize): void;
 // Test fixtures use the production Tower expander and shared entities directly.
 fn expansion_test_error(f: ExpansionFixture*, text: u8*): bool {
     var length = syntax_text_length(text);
-    var order = syntax_bytes_compare(f.result.error.data, f.result.error.length, text, length);
+    var order = bytes_compare(f.result.error.data, f.result.error.length, text, length);
     var same = order == 0;
     return same;
 }

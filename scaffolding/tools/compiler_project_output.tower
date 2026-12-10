@@ -35,7 +35,9 @@ fn compiler_project_json(package: CompilerProjectPackage*): bool {
         if file == entry { continue; }
         if !vector_push(&ordered, file) { return false; }
         var at = ordered.length - 1;
-        while at != 0 && compiler_support_compare(compiler_project_span(&file.name), compiler_project_span(&ordered.data[at - 1].name)) < 0 {
+        while at != 0 {
+            var previous = compiler_project_span(&ordered.data[at - 1].name);
+            if bytes_compare(file.name.data, file.name.length, previous.data, previous.length) >= 0 { break; }
             ordered.data[at] = ordered.data[at - 1]; at--;
         }
         ordered.data[at] = file;

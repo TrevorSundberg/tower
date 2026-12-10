@@ -14,7 +14,7 @@ fn syntax_highlight_style(value: SyntaxHighlights*, text: u8*): u8* {
         return "";
     }
     foreach(var & style in &value.styles) {
-        if syntax_bytes_compare(style.data, style.length, text, length) == 0 {
+        if bytes_compare(style.data, style.length, text, length) == 0 {
             return style.data;
         }
     }

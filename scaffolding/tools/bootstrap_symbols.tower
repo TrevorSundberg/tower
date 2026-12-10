@@ -140,7 +140,7 @@ fn bootstrap_symbol_allowed(unit: BootstrapUnit, windows: bool, wasm: bool, maco
             || bootstrap_symbol_in("compiler_grammar_rule compiler_grammar_reference compiler_grammar_literal compiler_grammar_range", symbol, length)
             || bootstrap_symbol_in("entity_component_get entity_component_data entity_component_add entity_member_index entity_create_related", symbol, length)
             || bootstrap_symbol_in("entity_attach entity_child_at entity_child_count entity_parent entity_release entity_retain compiler_parse_match", symbol, length)
-            || bootstrap_symbol_in("parse_forest_leaf parse_forest_join parse_forest_attach parse_forest_take bytes_assign_text bytes_append", symbol, length)
+            || bootstrap_symbol_in("parse_forest_leaf parse_forest_join parse_forest_attach parse_forest_take bytes_assign_text bytes_append bytes_compare", symbol, length)
             || bootstrap_symbol_in("core_component_type semantic_builtin_name semantic_operator semantic_scalar_name semantic_signed semantic_mask", symbol, length)
             || bootstrap_symbol_in("abort compiler_clone_tree compiler_clone_tree_result compiler_host_world compiler_world_component compiler_world_get compiler_world_grammar", symbol, length)
             || bootstrap_symbol_in("compiler_world_pinned compiler_world_store compiler_world_type entity_create entity_register fclose ferror fopen", symbol, length)

@@ -1505,7 +1505,7 @@ fn module_read_import(reader: SyntaxReader*, node: void*): bool {
         // The modifier shares the ordinary path prefix until the second name.
         // Only the literal, unescaped single identifier selects script mode.
         var span = syntax_reader_span(reader, mode);
-        if span == null || syntax_bytes_compare(reader.source.text.data + span.start, span.length, "script", 6) != 0 {
+        if span == null || bytes_compare(reader.source.text.data + span.start, span.length, "script", 6) != 0 {
             return false;
         }
         // Import text stores the default binding. Explicit aliases remain in
