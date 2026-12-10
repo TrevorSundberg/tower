@@ -5,7 +5,8 @@ Runs on Debian 12 x86-64 at source revision `23a8667675aa86378095b67ce3bb299f0c4
 | Target | Check | Runner | Result |
 | --- | --- | --- | --- |
 | Linux x64 | Relocated development compiler: interpret, object emission, library link, execution, successor rebuild | x86-64, LLVM 19.1.7 installed | Pass |
-| Linux x64 | Standalone compiler, package-only tool path | Strict `verify_compiler` on x86-64 | Fail at `link`: `Cannot find tool: clang`. Clean offline OS test not run. |
+| Linux x64 | Standalone compiler, package-only tool path | Strict `verify_compiler` on x86-64 | Fail at `link`: `Cannot find tool: clang`. On the minimal offline Debian guest this archive exits 127 at startup because it requires system LLVM. |
+| Linux x64 | Relocated candidate with packaged LLVM, Clang and host SDK, 21 strict verifier checks | Offline x86-64 QEMU system guest, Debian 12 glibc, unprivileged user | Pass on the candidate described below. Separate development archive tested above. |
 | Linux ARM64 | Raw and optimized hosted ELF (Tower and LLD); `examples/memory.tower` compiled by the installed x64 compiler | QEMU user 7.2.22, Debian AArch64 sysroot | Pass under emulation; native run not performed |
 | Wasm / WASI | Parser, semantic and graph/fast trials in `check_core wasi` | WASI SDK 34, Node with `scaffolding/tests/host-wasi.mjs` | Pass |
 | Wasm / WASI | Run the CLI's `--target wasm32-wasi` output for `examples/memory.tower` as a WASI command | Same Node WASI host | Fail to instantiate: imports `tower.print`, exports `tower_main`, not `_start` |
@@ -37,3 +38,19 @@ For ARM64, verify the hosted-ELF archive's adjacent checksum before extracting i
 qemu-aarch64 -L /usr/aarch64-linux-gnu "$root/memory-arm64" > "$root/memory.stdout"
 diff -u scaffolding/examples/memory.expected "$root/memory.stdout"
 ```
+
+## Offline Linux x64 compiler candidate
+
+The driver loads a packaged host SDK from `share/tower/host-sysroot` when the requested triple equals the compiler's GNU/Linux host triple. An explicit `--sysroot` takes precedence. The development package omits this directory and uses the system SDK.
+
+For the Debian 12 test package, build the native compiler with `bash playground/scripts/build-native.sh` and copy `build/native/towerc` and its adjacent `share` directory to a fresh prefix. Install Debian Clang 19.1.7 in `tools/clang`. Place `Scrt1.o` and `libc.so.6` from the matching Debian amd64 SDK under `share/tower/host-sysroot/usr/lib/x86_64-linux-gnu/`. These two files cover ordinary source-to-executable linking. Direct object linking also uses `crti.o` and `crtn.o`.
+
+Collect the resolved non-glibc dependencies from `ldd` on the compiler and Clang into the package's `lib` directory, naming each file by its SONAME. With the package as the working directory, set its loader paths using `patchelf --force-rpath --set-rpath '$ORIGIN/lib' towerc` and `patchelf --force-rpath --set-rpath '$ORIGIN/../lib' tools/clang`. Keep the package root and its `tools` directory on the user's PATH. The tested runtime baseline provided the amd64 glibc 2.36 loader, libc, libdl and libm.
+
+Move the package to a path containing spaces in a fresh guest. The guest needs procfs for executable discovery, a writable temporary directory, and GNU env and timeout for the verifier. Run the Linux verifier with the tracked distribution fixtures as an ordinary user:
+
+```sh
+verify_compiler '/opt/Tower Candidate/towerc' /fixtures /work/strict
+```
+
+The December 10 run booted Debian kernel `6.1.0-58-cloud-amd64` with QEMU 7.2.22, TCG, and `-nic none`. The verifier passed all 21 checks, including separate and foreign library execution. Three object emissions matched SHA-256 `85b8b24fce30f9b54adb0fe5ccdc92a9299b82d298cc499bf65bee00d8ebba3d`. The project journal records the controls and package identity. This candidate covers ordinary Linux x64 programs. The public installer still supplies the development package.

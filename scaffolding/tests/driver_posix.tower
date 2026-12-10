@@ -27,8 +27,6 @@ export fn driver_test_windows_runner(out: ByteBuffer*): DriverWindowsRunner {
     return DriverWindowsRunner.Unavailable;
 }
 
-extern fn driver_resource_root(out: ByteBuffer*, executable: u8*): bool;
-
 export fn driver_test_cli_platform(compiler: u8*): void {
     var alias = "./driver compiler symlink";
     driver_platform_remove(alias);
@@ -38,30 +36,7 @@ export fn driver_test_cli_platform(compiler: u8*): void {
     ok = result == 0;
     driver_check(ok, "resource lookup follows the running executable");
     driver_platform_remove(alias);
-    // Copy the complete resource directory beside the compiler, then execute
-    // from a different cwd with spaces in the package and source names.
-    mkdir("driver relocated", DriverTestPrivateMode);
-    mkdir("driver relocated/share", DriverTestPrivateMode);
-    var bytes: ByteBuffer;
-    var root: ByteBuffer;
-    fill(&bytes, 0, sizeof(ByteBuffer));
-    fill(&root, 0, sizeof(ByteBuffer));
-    driver_check(driver_read_file(compiler, &bytes), "read compiler for relocation");
-    driver_check(driver_write_file("driver relocated/towerc", bytes.data, bytes.length), "write relocated compiler");
-    bytes_dispose(&bytes);
-    ok = driver_posix_chmod("driver relocated/towerc", DriverTestPrivateMode) == 0;
-    driver_check(ok, "relocated executable mode");
-    driver_check(driver_resource_root(&root, compiler), "relocation resource root");
-    var args: DriverArguments;
-    driver_arguments_init(&args);
-    driver_argument(&args, "", "cp");
-    driver_argument(&args, "", "-R");
-    driver_argument(&args, "", root.data);
-    driver_argument(&args, "", "driver relocated/share");
-    ok = driver_command(&args) == 0;
-    driver_check(ok, "relocate resource tree");
-    driver_arguments_dispose(&args);
-    bytes_dispose(&root);
+    driver_test_relocate_compiler(compiler);
     var depfile = "driver relocated/result.d";
     result = driver_test_compile("./driver relocated/towerc", "driver fixture with spaces.tower", "object", "driver relocated/result.o", "--depfile", depfile);
     ok = result == 0;

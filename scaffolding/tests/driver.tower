@@ -271,6 +271,25 @@ fn driver_test_same_file(left: u8*, right: u8*): void {
     bytes_dispose(&b);
 }
 
+extern fn driver_resource_root(out: ByteBuffer*, executable: u8*): bool;
+
+fn driver_test_relocate_compiler(compiler: u8*): void {
+    driver_test_directory("driver relocated");
+    driver_test_directory("driver relocated/share");
+    var bytes: ByteBuffer = default; defer bytes_dispose(&bytes);
+    var root: ByteBuffer = default; defer bytes_dispose(&root);
+    driver_check(driver_read_file(compiler, &bytes)
+        && driver_write_file("driver relocated/towerc", bytes.data, bytes.length)
+        && driver_test_make_executable("driver relocated/towerc"), "relocate compiler");
+    driver_check(driver_resource_root(&root, compiler), "relocation resource root");
+    var args: DriverArguments = default; driver_arguments_init(&args); defer driver_arguments_dispose(&args);
+    driver_argument(&args, "", "cp");
+    driver_argument(&args, "", "-R");
+    driver_argument(&args, "", root.data);
+    driver_argument(&args, "", "driver relocated/share");
+    driver_check(driver_command(&args) == 0, "relocate resource tree");
+}
+
 fn driver_test_compile(compiler: u8*, source: u8*, kind: u8*, output: u8*, extra: u8*, value: u8*): i32 {
     var args: DriverArguments;
     driver_arguments_init(&args);

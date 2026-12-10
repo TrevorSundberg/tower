@@ -21,13 +21,29 @@ extern fn driver_resource_root(out: ByteBuffer*, executable: u8*): bool;
 // One invocation owns argv-derived options and all host buffers until compilation
 // returns. No process-global request state is introduced by the entry point.
 // Compiler services are synchronous and may only borrow these pinned views.
-fn driver_entry_compile(options: DriverOptions*, timing: DriverTiming*): i32 {
+fn driver_entry_compile(options: DriverOptions*, timing: DriverTiming*, host_target: u8*): i32 {
     var executable: ByteBuffer;
     var resources: ByteBuffer;
     executable = default;
     resources = default;
     var located = driver_platform_executable(&executable);
     located &&= driver_resource_root(&resources, executable.data);
+    defer bytes_dispose(&resources);
+    defer bytes_dispose(&executable);
+    var sdk: ByteBuffer = default;
+    defer bytes_dispose(&sdk);
+    var caller_sysroot = options.sysroot;
+    defer options.sysroot = caller_sysroot;
+    // A native GNU/Linux package can carry its host SDK alongside the grammars.
+    // Cross targets and explicit sysroots retain their own SDK selection.
+    if located && options.sysroot[0] == 0 && driver_same(options.target, host_target)
+        && strstr(host_target, "-linux-gnu") != null {
+        if !driver_text(&sdk, resources.data) || !driver_text(&sdk, "/host-sysroot") || !host_text_terminate(&sdk) {
+            driver_error("Cannot construct packaged host sysroot path", ""); return 1;
+        }
+        if driver_platform_exists(sdk.data) { options.sysroot = sdk.data; }
+    }
+    if options.link_executable { return driver_link_objects(options); }
     var result: i32 = 1;
     if located {
         var request: DriverRequest;
@@ -40,8 +56,6 @@ fn driver_entry_compile(options: DriverOptions*, timing: DriverTiming*): i32 {
     } else {
         driver_error("Cannot locate compiler resources", "");
     }
-    bytes_dispose(&resources);
-    bytes_dispose(&executable);
     return result;
 }
 
@@ -57,7 +71,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     var parsed = driver_prepare(&options, convert(usize, argc), argv, target);
     var status: i32 = 1;
     if parsed == 0 {
-        status = options.link_executable ? driver_link_objects(&options) : driver_entry_compile(&options, timing);
+        status = driver_entry_compile(&options, timing, target);
     } else {
         if parsed == 2 {
             status = 0;
