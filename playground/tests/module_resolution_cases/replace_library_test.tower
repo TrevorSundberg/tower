@@ -15,4 +15,17 @@ test() {
     module_replace_library("main.tower");
     run_fixture("examples/functions.tower", false);
     check_output("factorial.expected");
+
+    var text = module_builtin("tower");
+    defer free(text);
+    module_put(".tower/tower.tower", text);
+    module_configure("main.tower");
+    var uploads = module_uploads();
+    module_configure("renamed.tower");
+    assert(module_uploads() == uploads, "An entry change preserves identical file and builtin uploads");
+    module_put(".tower/tower.tower", "import absent;");
+    module_configure("main.tower");
+    assert(module_uploads() > uploads, "Conflicting duplicate inputs are installed in order");
+    module_execute("import './.tower/tower.tower'; print(17);", false);
+    field_is("output", "17\n");
 }
