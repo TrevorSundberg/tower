@@ -1,0 +1,99 @@
+import tower;
+import navigation_mesh;
+import ...library.intgine.navigation_routes;
+import navigation_fixture;
+import random;
+import asset_bytes;
+import reference_trace;
+import .fixed_point.fixed_q32;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.crc32;
+import ...library.platform;
+
+fn route_link(to: i32, cost: i64, teleport: u8): MeshLink {
+    return {to: route_int(to), cost: route_fixed(cost), teleport: teleport, ..default};
+}
+fn graph_fixture(layout: i32, payload: AssetPayload*): void {
+    var root: MeshRoot = default;
+    root.version = route_int(MeshVersion); root.width = route_int(1); root.height = route_int(1);
+    root.cell_size = route_fixed(FixedQ32Unit); root.agent_radius = root.cell_size; root.clearance = root.cell_size;
+    root.portal_cost = route_fixed(layout == 1 ? 8 : 0);
+    var polys: MeshPolygon[NavRoutePolygonLimit + 1] = default;
+    var links: MeshLink[255] = default;
+    var points: MeshPoint[3] = default;
+    var offsets: MeshInt[2] = default;
+    var n: i32 = 7; var m: i32 = 8;
+    for (var i: i32 = 0; i < NavRoutePolygonLimit + 1; ++i) { polys[i].vertices = route_int(3); }
+    polys[0].links = route_int(3);
+    links[0] = route_link(1, 8, 0); links[1] = route_link(2, 2, 1); links[2] = route_link(3, 2, 0);
+    polys[1].first_link = route_int(3); polys[1].links = route_int(1); links[3] = route_link(4, 1, 0);
+    polys[2].first_link = route_int(4); polys[2].links = route_int(2); links[4] = route_link(1, 1, 0); links[5] = route_link(4, 2, 0);
+    polys[3].first_link = route_int(6); polys[3].links = route_int(1); links[6] = route_link(4, 2, 0);
+    polys[4].first_link = route_int(7); polys[4].links = route_int(1); links[7] = route_link(0, 4, 0);
+    polys[5].first_link = route_int(m); polys[6].first_link = route_int(m);
+    if layout == 2 { links[1].cost = route_fixed(FixedQ32Max); root.portal_cost = route_fixed(1); }
+    if layout == 3 { links[4].cost = route_fixed(FixedQ32Max); }
+    if layout == 4 { links[0].cost = route_fixed(FixedQ32Max); }
+    if layout >= 5 && layout <= 9 {
+        n = layout == 5 ? 0 : (layout == 6 ? NavRoutePolygonLimit : NavRoutePolygonLimit + 1); m = 0;
+        if layout >= 8 { n = 1; m = layout == 8 ? 254 : 255; }
+        for (var i: i32 = 0; i < n; ++i) { polys[i].first_link = default; polys[i].links = default; }
+        if n > 0 { polys[0].links = route_int(m); }
+        for (var i: i32 = 0; i < m; ++i) { links[i] = route_link(0, 1, 0); }
+    }
+    if layout >= 10 {
+        var rng = crude_random_init(layout);
+        n = 12 + layout % 17; m = 0;
+        for (var i: i32 = 0; i < n; ++i) {
+            polys[i].first_link = route_int(m);
+            var outgoing = crude_random_next_index(&rng, 7);
+            polys[i].links = route_int(outgoing);
+            for (var edge: i32 = 0; edge < outgoing; ++edge) {
+                var to = crude_random_next_index(&rng, n);
+                var cost = convert(i64, 1 + crude_random_next_index(&rng, 9));
+                var teleport = convert(u8, crude_random_next_index(&rng, 2));
+                links[m++] = route_link(to, cost, teleport);
+            }
+        }
+    }
+    if !asset_begin(payload, sizeof(MeshRoot)) { trap("cannot reserve route root", 1); }
+    root.vertices = append_span(payload, &points[0], 3); root.polygons = append_span(payload, &polys[0], n);
+    root.links = append_span(payload, &links[0], m); root.offsets = append_span(payload, &offsets[0], 2);
+    root.occluder_offsets = root.offsets;
+    var empty: MeshRange = {offset: route_int(convert(i32, sizeof(MeshRoot))), count: default};
+    root.bucket_polygons = empty; root.next_exits = empty; root.occluders = empty; root.occluder_indices = empty;
+    copy(payload.bytes.data, bits(u8*, &root), sizeof(MeshRoot));
+}
+fn route_write(data: u8*, size: usize): void {
+    if size > 0 && platform_write(1, data, size) != convert(i64, size) { trap("short route fixture output", 1); }
+}
+var cases: i32 = 26;
+var inputs = getenv("INTGINE_ROUTE_INPUTS") != null;
+var trace = reference_trace("INTGINE_ROUTE_TRACE");
+if inputs { route_write(bits(u8*, &cases), sizeof(i32)); }
+for (var layout: i32 = 0; layout < cases; ++layout) {
+    var payload: AssetPayload = default;
+    graph_fixture(layout, &payload);
+    var view: NavigationMeshView = default;
+    if !mesh_open({data: payload.bytes.data, length: payload.bytes.length, root_size: sizeof(MeshRoot)}, &view) { trap("invalid routing fixture", 1); }
+    if inputs {
+        var size = convert(i32, payload.bytes.length);
+        route_write(bits(u8*, &size), sizeof(i32)); route_write(payload.bytes.data, payload.bytes.length);
+    }
+    var routes: ByteBuffer = default;
+    if !bytes_push(&routes, 123) { trap("cannot seed route output", 1); }
+    var before = routes.data;
+    var ok = navigation_build_routes(&view, &routes);
+    if !ok && (routes.length != 1 || routes.data != before || routes.data[0] != 123) { trap("failed route build changed output", 1); }
+    observe(&trace, &ok);
+    if ok {
+        var size = convert(i32, routes.length);
+        observe(&trace, &size);
+        trace.checksum = crc32_update(trace.checksum, routes.data, routes.length);
+        if trace.write { route_write(routes.data, routes.length); }
+    }
+    bytes_dispose(&routes); bytes_dispose(&payload.bytes);
+}
+if trace.checksum != 1455642743 { trap("navigation routing table differs from standalone Intgine", 1); }
+if !inputs && !trace.write { print(cases); }

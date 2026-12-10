@@ -1,0 +1,14 @@
+import tower;
+import navigation_mesh;
+import asset_bytes;
+import .fixed_point.fixed_q32;
+import ...library.intgine.navigation_bundle;
+fn route_int(v: i32): MeshInt { var x: MeshInt; put_navigation_word(&x.bytes[0], bits(u32,v)); return x; }
+fn route_fixed(v: i64): MeshFixed {
+    return {low: route_int(bits(i32, convert(u32, bits(u64, v) & 4294967295))), high: route_int(convert(i32, fixed_q32_signed_high_word(v)))};
+}
+fn append_span(T: type, payload: AssetPayload*, data: T*, count: i32): MeshRange {
+    var range: AssetRange;
+    if !asset_append(payload, bits(u8*, data), sizeof(T), convert(usize, count), &range) { trap("cannot construct route fixture", 1); }
+    return {offset: route_int(range.offset), count: route_int(count)};
+}

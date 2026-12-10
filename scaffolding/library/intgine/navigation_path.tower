@@ -1,0 +1,174 @@
+import tower;
+import ..benchmarks.intgine.crude_port.navigation_mesh;
+import navigation_projection;
+import navigation_routes;
+import ..benchmarks.intgine.fixed_point.fixed_q32;
+import ..benchmarks.intgine.fixed_point.fixed_vec2;
+import ..benchmarks.intgine.fixed_point.square_root;
+
+enum NavPathStatus: i16 { Incomplete, Complete, NearestReachable }
+struct NavCorner { position: FixedVec2; portal_link: i32; }
+var NavCornerCapacity: usize = 6;
+var NavInlinePolygons: i32 = 16;
+struct NavPath {
+    corners: NavCorner[NavCornerCapacity]; destination: FixedVec2; portal_cost: FixedQ32;
+    count: i32; index: i32; target: i32; source: i32; status: NavPathStatus;
+}
+fn nav_add_corner(path: NavPath*, point: FixedVec2, portal_link: i32): bool {
+    if path.count == convert(i32, NavCornerCapacity) { return false; }
+    path.corners[path.count++] = {position: point, portal_link: portal_link};
+    return true;
+}
+fn nav_distance_squared(a: FixedVec2, b: FixedVec2): FixedQ32 {
+    var d = fixed_vec2_subtract(a, b);
+    return fixed_vec2_dot(d, d);
+}
+fn nav_offset_destination(view: NavigationMeshView*, target: i32, position: FixedVec2, offset: FixedVec2): FixedVec2 {
+    var center = nav_point(&view.polygons.data[target].center);
+    if fixed_vec2_dot(offset, fixed_vec2_subtract(center, position)).raw < 0 {
+        offset = {x: fixed_q32_negate(offset.x), y: fixed_q32_negate(offset.y)};
+    }
+    return nav_closest_point(view, target, fixed_vec2_add(position, offset));
+}
+fn nav_get_corridor(view: NavigationMeshView*, path: NavPath*, corridor: i32*): i32 {
+    var count = view.polygons.count;
+    var goal = path.target;
+    var start = path.source;
+    var length: i32 = 0;
+    if view.next_exits.count > 0 && path.portal_cost.raw == mesh_fixed(&view.root.portal_cost) {
+        var current = start;
+        while current != goal {
+            var local = view.next_exits.data[goal * count + current];
+            if local == NavNoExit { break; }
+            var p = &view.polygons.data[current];
+            if length == count || convert(i32, local) >= mesh_int(&p.links) { return -1; }
+            var index = mesh_int(&p.first_link) + convert(i32, local);
+            corridor[length++] = index;
+            current = mesh_int(&view.links.data[index].to);
+        }
+        if current == goal { return length; }
+    }
+    var local_nodes: RouteNode[NavInlinePolygons];
+    var local_heap: i32[NavInlinePolygons];
+    var nodes = &local_nodes[0];
+    var heap = &local_heap[0];
+    if count > NavInlinePolygons {
+        nodes = alloc(RouteNode, convert(usize, count));
+        if nodes == null { return -1; }
+        heap = alloc(i32, convert(usize, count));
+        if heap == null { free(nodes); return -1; }
+    }
+    defer { if count > NavInlinePolygons { free(heap); free(nodes); } }
+    var search: RouteSearch = {nodes: nodes, heap: heap, size: 0};
+    if !route_search(view, start, goal, path.portal_cost.raw, &search) { return -1; }
+    if nodes[goal].distance == FixedQ32Max {
+        var best = FixedQ32Max;
+        goal = start;
+        for (var i: i32 = 0; i < count; ++i) {
+            if nodes[i].distance == FixedQ32Max { continue; }
+            var closest = nav_closest_point(view, i, path.destination);
+            var distance = nav_distance_squared(closest, path.destination).raw;
+            if distance < best || (distance == best && nodes[i].distance < nodes[goal].distance) {
+                best = distance;
+                goal = i;
+            }
+        }
+    }
+    path.target = goal;
+    length = 0;
+    var node = goal;
+    while node != start {
+        var link = nodes[node].incoming;
+        if length == count || link < 0 { return -1; }
+        corridor[length++] = link;
+        var low: i32 = 0; var high = count - 1;
+        while low < high {
+            var mid = (low + high + 1) / 2;
+            if mesh_int(&view.polygons.data[mid].first_link) <= link { low = mid; } else { high = mid - 1; }
+        }
+        node = low;
+    }
+    for (var i: i32 = 0; i < length / 2; ++i) {
+        var other = length - 1 - i;
+        var swap = corridor[other]; corridor[other] = corridor[i]; corridor[i] = swap;
+    }
+    return length;
+}
+fn nav_same(a: FixedVec2, b: FixedVec2): bool { return a.x.raw == b.x.raw && a.y.raw == b.y.raw; }
+fn nav_funnel_area(a: FixedVec2, b: FixedVec2, c: FixedVec2): i64 {
+    return fixed_q32_negate(fixed_vec2_cross(fixed_vec2_subtract(b, a), fixed_vec2_subtract(c, a))).raw;
+}
+fn nav_funnel(view: NavigationMeshView*, links: i32*, count: i32, start: FixedVec2, end: FixedVec2, path: NavPath*): bool {
+    var apex = start; var left = start; var right = start;
+    var left_index: i32 = -1; var right_index: i32 = -1;
+    for (var i: i32 = 0; i <= count; ++i) {
+        var next_left = end; var next_right = end;
+        if i < count {
+            var link = &view.links.data[links[i]];
+            next_left = nav_point(&link.left); next_right = nav_point(&link.right);
+        }
+        if nav_funnel_area(apex, right, next_right) <= 0 {
+            if nav_same(apex, right) || nav_funnel_area(apex, left, next_right) > 0 { right = next_right; right_index = i; }
+            else {
+                if !nav_add_corner(path, left, 0) { return false; }
+                apex = left; right = apex; i = left_index; right_index = i;
+                continue;
+            }
+        }
+        if nav_funnel_area(apex, left, next_left) >= 0 {
+            if nav_same(apex, left) || nav_funnel_area(apex, right, next_left) < 0 { left = next_left; left_index = i; }
+            else {
+                if !nav_add_corner(path, right, 0) { return false; }
+                apex = right; left = apex; i = right_index; left_index = i;
+            }
+        }
+    }
+    return true;
+}
+// A full corner buffer is an observable, incomplete path. Malformed route
+// tables, cost overflow and allocation failure reject the call atomically.
+fn navigation_find_path(view: NavigationMeshView*, start: FixedVec2, destination: FixedVec2, portal_cost: FixedQ32,
+    offset: FixedVec2, result: NavPath*): bool {
+    if result == null || portal_cost.raw < 0 { return false; }
+    var path: NavPath = {destination: destination, portal_cost: portal_cost, source: -1, target: -1, ..default};
+    if view.polygons.count == 0 { *result = path; return true; }
+    var from: FixedVec2; var end: FixedVec2;
+    path.source = nav_project(view, start, &from);
+    path.target = nav_project(view, destination, &end);
+    if path.source < 0 || path.target < 0 { return false; }
+    var neighbor = nav_find_polygon(view, fixed_vec2_add(end, offset), path.target);
+    if neighbor >= 0 && nav_contains(view, neighbor, end) { path.target = neighbor; }
+    end = nav_offset_destination(view, path.target, end, offset);
+    if (mesh_int(&view.root.portals) == 0 || portal_cost.raw >= fixed_q32_sqrt(nav_distance_squared(start, end)).raw) &&
+        nav_contains(view, path.source, start) && nav_can_walk_straight(view, start, end, path.source) {
+        nav_add_corner(&path, end, 0); path.status = NavPathStatus.Complete; *result = path; return true;
+    }
+    var local_corridor: i32[NavInlinePolygons];
+    var corridor = &local_corridor[0];
+    if view.polygons.count > NavInlinePolygons {
+        corridor = alloc(i32, convert(usize, view.polygons.count));
+        if corridor == null { return false; }
+    }
+    defer { if view.polygons.count > NavInlinePolygons { free(corridor); } }
+    var requested = path.target;
+    var count = nav_get_corridor(view, &path, corridor);
+    if count < 0 { return false; }
+    if requested != path.target { end = nav_offset_destination(view, path.target, nav_closest_point(view, path.target, destination), offset); }
+    var approach = fixed_q32_divide({raw: FixedQ32Unit}, fixed_q32_from_int(10000));
+    if nav_distance_squared(start, from).raw > approach.raw { nav_add_corner(&path, from, 0); }
+    var first: i32 = 0;
+    var apex = from;
+    for (var i: i32 = 0; i < count; ++i) {
+        var link = &view.links.data[corridor[i]];
+        if link.teleport == 0 { continue; }
+        var entry = nav_point(&link.left);
+        if !nav_funnel(view, corridor + first, i - first, apex, entry, &path) ||
+            !nav_add_corner(&path, entry, corridor[i] + 1) { *result = path; return true; }
+        apex = nav_point(&link.exit_point); first = i + 1;
+    }
+    if nav_funnel(view, corridor + first, count - first, apex, end, &path) && nav_add_corner(&path, end, 0) {
+        path.status = requested == path.target ? NavPathStatus.Complete : NavPathStatus.NearestReachable;
+    }
+    *result = path;
+    return true;
+}

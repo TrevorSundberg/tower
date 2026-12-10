@@ -1,0 +1,11 @@
+import tower;
+import ..benchmarks.intgine.fixed_point.fixed_q32;
+
+struct NavigationSettings {
+    agent_radius_raw: i64; clearance_raw: i64; cell_size_raw: i64; portal_cost_raw: i64;
+}
+var NavDefaultPortalCostRaw: i64 = 12 * FixedQ32Unit;
+fn navigation_default_settings(): NavigationSettings {
+    return {agent_radius_raw: FixedQ32Unit / 2, clearance_raw: FixedQ32Unit / 20,
+        cell_size_raw: 4 * FixedQ32Unit, portal_cost_raw: NavDefaultPortalCostRaw};
+}

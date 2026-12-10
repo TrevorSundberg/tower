@@ -1,0 +1,75 @@
+import tower;
+import navigation_bundle;
+import navigation_path;
+import .sha256;
+import ..benchmarks.intgine.crude_port.asset_bytes;
+import ..benchmarks.intgine.crude_port.navigation_mesh;
+import ..benchmarks.intgine.fixed_point.fixed_q32;
+import ..benchmarks.intgine.fixed_point.fixed_vec2;
+
+struct IntgineNavHandle { image: u8*; view: NavigationMeshView; }
+// ImmutableAssetSchema<NavigationMesh> from the standalone wire layout.
+fn navigation_asset_schema(): Sha256Digest {
+    return {bytes: {
+        45, 0, 51, 110, 24, 100, 214, 242, 145, 170, 238, 96, 215, 186, 255, 25,
+        168, 197, 248, 164, 94, 114, 131, 211, 41, 72, 11, 32, 180, 75, 94, 0
+    }};
+}
+struct NavWireCorner { point: MeshPoint; link: MeshInt; }
+struct NavWirePath {
+    corners: NavWireCorner[NavCornerCapacity]; destination: MeshPoint; portal_cost: MeshFixed;
+    count: MeshInt; index: MeshInt; target: MeshInt; source: MeshInt; status: u8[sizeof(i16)];
+}
+fn nav_put_int(word: MeshInt*, value: i32): void { put_navigation_word(&word.bytes[0], bits(u32, value)); }
+fn nav_put_fixed(word: MeshFixed*, value: FixedQ32): void {
+    var bits64 = bits(u64, value.raw);
+    put_navigation_word(&word.low.bytes[0], convert(u32, bits64 & 4294967295));
+    put_navigation_word(&word.high.bytes[0], convert(u32, bits64 >> 32));
+}
+fn nav_put_point(point: MeshPoint*, value: FixedVec2): void { nav_put_fixed(&point.x, value.x); nav_put_fixed(&point.y, value.y); }
+
+// The caller can release its encoded bytes when open returns. Each
+// successful open transfers one owned handle to an initially empty slot.
+export fn intgine_navigation_open_v1(encoded: u8*, size: u32, output: IntgineNavHandle**): i32 {
+    if output == null || bits(usize, output) % alignof(IntgineNavHandle*) != 0 || *output != null ||
+        encoded == null || size > 2147483647 || convert(usize, size) < asset_header_size() + sizeof(MeshRoot) { return 0; }
+    var owner = alloc(IntgineNavHandle, 1);
+    if owner == null { return 0; }
+    var n = convert(usize, size);
+    var image = alloc(u8, n);
+    if image == null { free(owner); return 0; }
+    copy(image, encoded, n);
+    var asset: AssetBytesView = default;
+    var schema = navigation_asset_schema();
+    if !asset_open(image, n, sizeof(MeshRoot), &schema, &asset) || !mesh_open(asset, &owner.view) {
+        free(image); free(owner); return 0;
+    }
+    owner.image = image;
+    *output = owner;
+    return 1;
+}
+export fn intgine_navigation_close_v1(owner: IntgineNavHandle*): void {
+    if owner != null { free(owner.image); free(owner); }
+}
+
+// All positions, offsets and costs are signed Q32.32. The byte-aligned
+// result is the little-endian packed NavigationPath including all six slots.
+// The handle must stay live. Concurrent calls need disjoint output storage.
+export fn intgine_navigation_find_v1(owner: IntgineNavHandle*, sx: i64, sy: i64, dx: i64, dy: i64,
+    portal_cost: i64, ox: i64, oy: i64, output: u8*, capacity: u32): i32 {
+    if owner == null || output == null || convert(usize, capacity) < sizeof(NavWirePath) { return 0; }
+    var path: NavPath;
+    if !navigation_find_path(&owner.view, {x: {raw: sx}, y: {raw: sy}}, {x: {raw: dx}, y: {raw: dy}},
+        {raw: portal_cost}, {x: {raw: ox}, y: {raw: oy}}, &path) { return 0; }
+    var wire = bits(NavWirePath*, output);
+    for (var i: usize = 0; i < NavCornerCapacity; ++i) {
+        nav_put_point(&wire.corners[i].point, path.corners[i].position);
+        nav_put_int(&wire.corners[i].link, path.corners[i].portal_link);
+    }
+    nav_put_point(&wire.destination, path.destination); nav_put_fixed(&wire.portal_cost, path.portal_cost);
+    nav_put_int(&wire.count, path.count); nav_put_int(&wire.index, path.index);
+    nav_put_int(&wire.target, path.target); nav_put_int(&wire.source, path.source);
+    var status = bits(u16, bits(i16, path.status));
+    wire.status[0] = convert(u8, status & 255); wire.status[1] = convert(u8, status >> 8);
+    return 1;
+}

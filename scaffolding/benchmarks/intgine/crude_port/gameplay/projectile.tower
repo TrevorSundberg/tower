@@ -1,0 +1,70 @@
+import tower;
+import collision_layers;
+import match_roster;
+import map_components;
+import .entity_store;
+import .match_start;
+import .physics.colliders;
+import .simulation;
+import .switchable_components;
+import .transform_store;
+import ..fixed_point.fixed_q32;
+import ..fixed_point.fixed_vec2;
+import ....library.entity_types;
+
+var ProjectileCapacity: usize = 448;
+var ProjectileLifetime: i32 = 120;
+struct Projectile {
+    speed: FixedQ32; direction: FixedVec2; spawn_frame: i32; step: FixedVec2;
+    source_player: i16; source_entity: i16; pending_destroy: i32;
+}
+fn projectile_defaults(value: Projectile*): void {
+    value.speed = {raw: FixedQ32Unit};
+    value.spawn_frame = 0;
+    value.source_player = convert(i16, CrudeEntityInvalidIndex);
+    value.source_entity = convert(i16, CrudeEntityInvalidIndex);
+    value.pending_destroy = 0;
+}
+fn register_projectiles(store: EntityStore*): SwitchableKind(Projectile) {
+    return register_limited_switchable(Projectile, store, projectile_defaults, ProjectileCapacity, ProjectileCapacity);
+}
+fn projectile_refresh_step(value: Projectile*, delta: FixedQ32): void {
+    value.step = fixed_vec2_scale(fixed_vec2_scale(value.direction, value.speed), delta);
+}
+fn projectile_set_pending(value: Projectile*, pending: bool): void { value.pending_destroy = pending ? 1 : 0; }
+
+fn projectile_update(W: type, sim: Simulation(W)*, transforms: CrudeTransformStore*, id: CrudeEntityHandle,
+    value: Projectile*, swept: SweptPointShape*, disable_entity: function(void, Simulation(W)*, CrudeEntityHandle)): void {
+    if sim.frame - value.spawn_frame > ProjectileLifetime || value.pending_destroy != 0 {
+        disable_entity(sim, id);
+        crude_entity_store_mark_destroy_recursive(&sim.entities, id);
+        return;
+    }
+    if swept == null { trap("moving projectile requires a swept point collider", 1); }
+    if swept.has_previous == 0 {
+        var world = crude_transform_store_world(transforms, &sim.entities, id);
+        capture_sweep(swept, world.position);
+    }
+    var local = crude_transform_store_get_local(transforms, id);
+    local.position = fixed_vec2_add(local.position, value.step);
+    crude_transform_store_set_local(transforms, id, local);
+}
+
+// The two checked conversions publish in source order. The ignore ID is
+// assigned even on a disabled swept collider. Only enabled shapes change masks.
+fn projectile_assign_source(value: Projectile*, player: i32, entity: i32, swept: SweptPointShape*, swept_enabled: bool,
+    circle: CircleShape*, rectangle: RectangleShape*): bool {
+    if player < -32768 || player > 32767 { return false; }
+    value.source_player = convert(i16, player);
+    if entity < -32768 || entity > 32767 { return false; }
+    value.source_entity = convert(i16, entity);
+    if swept == null { return false; }
+    swept.ignored_entity = value.source_entity;
+    var filter: ShapeFilter = {layer: projectile_layer(player, false), contacts: projectile_collides_with(false), ..default};
+    set_shape_filters(circle, rectangle, swept_enabled ? swept : null, filter);
+    return true;
+}
+fn projectile_friendly(start: MatchStart*, player: i32, enabled_owner: MapOwner*): bool {
+    return enabled_owner != null && player >= 0 && enabled_owner.player_index >= 0 &&
+        roster_player_team(start, player) == roster_player_team(start, convert(i32, enabled_owner.player_index));
+}

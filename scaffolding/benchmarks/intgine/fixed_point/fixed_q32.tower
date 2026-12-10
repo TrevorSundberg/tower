@@ -68,6 +68,7 @@ fn fixed_q32_magnitude(value: i64): u64 {
 }
 
 fn fixed_q32_divide(left: FixedQ32, right: FixedQ32): FixedQ32 {
+    if right.raw == FixedQ32Unit { return left; }
     if right.raw == 0 { trap("Q32.32 division by zero", 1); }
     var negative = (left.raw < 0) != (right.raw < 0);
     var numerator = fixed_q32_magnitude(left.raw);

@@ -1,0 +1,171 @@
+import tower;
+import navigation_fixture;
+import navigation_mesh;
+import ...library.intgine.navigation_path;
+import ...library.intgine.navigation_abi;
+import ...library.intgine.navigation_settings;
+import asset_bytes;
+import reference_trace;
+import .fixed_point.fixed_q32;
+import .fixed_point.fixed_vec2;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.platform;
+import ...library.crc32;
+
+var PathRooms: i32 = 9;
+var MaxPathRooms: i32 = 17;
+fn path_point(x: i64, y: i64): MeshPoint { return {x: route_fixed(x), y: route_fixed(y)}; }
+fn door(from: i32, to: i32, layout: i32): MeshLink {
+    var forward = to > from;
+    var boundary = forward ? to : from;
+    var low: i64 = 0; var high = FixedQ32Unit;
+    if layout == 10 {
+        if boundary % 2 == 0 { high = FixedQ32Unit / 8; } else { low = 7 * (FixedQ32Unit / 8); }
+    }
+    var x = convert(i64, boundary) * FixedQ32Unit;
+    var link: MeshLink = {left: path_point(x, forward ? high : low), right: path_point(x, forward ? low : high),
+        exit_point: path_point(convert(i64, to) * FixedQ32Unit + FixedQ32Unit / 2, FixedQ32Unit / 2),
+        to: route_int(to), cost: route_fixed(FixedQ32Unit), ..default};
+    if layout == 2 || ((layout == 1 || layout >= 13) && boundary == 4) { link.teleport = 1; }
+    if layout == 3 && boundary == 4 { link.to = route_int(from); }
+    if layout == 8 && boundary == 3 { link.cost = route_fixed(FixedQ32Max); link.teleport = 1; }
+    return link;
+}
+fn path_fixture(layout: i32, payload: AssetPayload*): void {
+    var width = layout == 13 ? MaxPathRooms - 1 : (layout == 14 ? MaxPathRooms : PathRooms);
+    var count = layout == 9 ? 0 : width;
+    var root: MeshRoot = {version: route_int(MeshVersion), height: route_int(1), width: route_int(width),
+        cell_size: route_fixed(FixedQ32Unit), agent_radius: route_fixed(1), clearance: route_fixed(1),
+        portals: route_int(layout == 0 ? 0 : 1), ..default};
+    var vertices: MeshPoint[4 * MaxPathRooms] = default;
+    var polygons: MeshPolygon[MaxPathRooms] = default;
+    var links: MeshLink[2 * MaxPathRooms] = default;
+    var offsets: MeshInt[MaxPathRooms + 1] = default;
+    var empty_buckets: MeshInt[MaxPathRooms + 1] = default;
+    var indices: MeshInt[MaxPathRooms] = default;
+    var table: u8[PathRooms * PathRooms] = default;
+    var nlinks: i32 = 0;
+    for (var i: i32 = 0; i < count; ++i) {
+        var x = convert(i64, i) * FixedQ32Unit; var next = x + FixedQ32Unit;
+        var first = 4 * i;
+        vertices[first] = path_point(x, 0); vertices[first + 1] = path_point(next, 0);
+        vertices[first + 2] = path_point(next, FixedQ32Unit); vertices[first + 3] = path_point(x, FixedQ32Unit);
+        var p = &polygons[i];
+        p.minimum = vertices[first]; p.maximum = vertices[first + 2]; p.center = path_point(x + FixedQ32Unit / 2, FixedQ32Unit / 2);
+        p.first_vertex = route_int(first); p.vertices = route_int(4); p.first_link = route_int(nlinks);
+        if i > 0 { links[nlinks++] = door(i, i - 1, layout); }
+        if i + 1 < count { links[nlinks++] = door(i, i + 1, layout); }
+        p.links = route_int(nlinks - mesh_int(&p.first_link));
+        indices[i] = route_int(i); offsets[i + 1] = route_int(i + 1);
+        if layout >= 4 && layout <= 7 {
+            for (var target: i32 = 0; target < count; ++target) {
+                table[target * count + i] = target == i ? 255 : (target < i || i == 0 ? 0 : 1);
+            }
+        }
+    }
+    if layout == 5 { table[(count - 1) * count + 1] = 255; }
+    if layout == 6 { table[(count - 1) * count + 1] = 3; }
+    if layout == 7 { table[(count - 1) * count + 1] = 0; }
+    if layout == 12 { polygons[3].vertices = route_int(3); }
+    if !asset_begin(payload, sizeof(MeshRoot)) { trap("cannot reserve path root", 1); }
+    root.vertices = append_span(payload, &vertices[0], 4 * count); root.polygons = append_span(payload, &polygons[0], count);
+    root.links = append_span(payload, &links[0], nlinks);
+    root.offsets = append_span(payload, layout == 11 ? &empty_buckets[0] : &offsets[0], width + 1);
+    root.bucket_polygons = append_span(payload, &indices[0], layout == 11 ? 0 : count);
+    root.occluder_offsets = append_span(payload, &empty_buckets[0], width + 1);
+    root.next_exits = append_span(payload, &table[0], layout >= 4 && layout <= 7 ? count * count : 0);
+    var empty: MeshRange = {offset: route_int(convert(i32, sizeof(MeshRoot))), count: default};
+    root.occluders = empty; root.occluder_indices = empty;
+    copy(payload.bytes.data, bits(u8*, &root), sizeof(MeshRoot));
+}
+fn send_path(data: u8*, length: usize): void {
+    if platform_write(1, data, length) != convert(i64, length) { trap("short path fixture", 1); }
+}
+fn send_vec(p: FixedVec2*): void { send_path(bits(u8*, &p.x.raw), sizeof(i64)); send_path(bits(u8*, &p.y.raw), sizeof(i64)); }
+fn record_vec(t: ReferenceTrace*, p: FixedVec2*): void { observe(t, &p.x.raw); observe(t, &p.y.raw); }
+fn open_path_handle(payload: AssetPayload*): IntgineNavHandle* {
+    var encoded: ByteBuffer = default;
+    var schema = navigation_asset_schema();
+    if !asset_encode(payload, payload.bytes.data, &schema, &encoded) { trap("cannot encode navigation asset", 1); }
+    defer bytes_dispose(&encoded);
+    var handle: IntgineNavHandle* = null;
+    var size = convert(u32, encoded.length);
+    encoded.data[4] ^= 1;
+    if intgine_navigation_open_v1(encoded.data, size, &handle) != 0 || handle != null { trap("navigation schema mismatch accepted", 1); }
+    encoded.data[4] ^= 1;
+    if intgine_navigation_open_v1(encoded.data, size, &handle) != 1 { trap("native navigation asset rejected", 1); }
+    var owned = handle;
+    if intgine_navigation_open_v1(encoded.data, size, &handle) != 0 || handle != owned { trap("lost live navigation handle", 1); }
+    return handle;
+}
+fn check_wire(handle: IntgineNavHandle*, start: FixedVec2, end: FixedVec2, cost: FixedQ32, offset: FixedVec2,
+    accepted: bool, trace: ReferenceTrace*): void {
+    var scratch: u8[sizeof(NavWirePath) + 2];
+    for (var i: usize = 0; i < sizeof(decltype(scratch)); ++i) { scratch[i] = 183; }
+    var ok = intgine_navigation_find_v1(handle, start.x.raw, start.y.raw, end.x.raw, end.y.raw, cost.raw, offset.x.raw, offset.y.raw,
+        &scratch[1], convert(u32, sizeof(NavWirePath))) == 1;
+    if accepted != ok || scratch[0] != 183 || scratch[sizeof(NavWirePath) + 1] != 183 { trap("native path guards or admission differ", 1); }
+    observe(trace, &ok);
+    if ok {
+        trace.checksum = crc32_update(trace.checksum, &scratch[1], sizeof(NavWirePath));
+        if trace.write { send_path(&scratch[1], sizeof(NavWirePath)); }
+    } else {
+        for (var i: usize = 1; i <= sizeof(NavWirePath); ++i) {
+            if scratch[i] != 183 { trap("rejected native path changed the result", 1); }
+        }
+    }
+}
+var layouts: i32 = 15;
+var inputs = getenv("INTGINE_PATH_INPUTS") != null;
+var trace = reference_trace("INTGINE_PATH_TRACE");
+var wire = reference_trace("INTGINE_PATH_ABI_TRACE");
+var settings = navigation_default_settings();
+observe(&trace, &settings.agent_radius_raw); observe(&trace, &settings.clearance_raw);
+observe(&trace, &settings.cell_size_raw); observe(&trace, &settings.portal_cost_raw); observe(&trace, &NavDefaultPortalCostRaw);
+if inputs { send_path(bits(u8*, &layouts), sizeof(i32)); }
+var q = FixedQ32Unit;
+var points: FixedVec2[6] = {
+    {x: {raw:q / 2}, y: {raw:q / 2}}, {x: {raw:8 * q + q / 2}, y: {raw:q / 2}},
+    {x: {raw:-q}, y: {raw:2 * q}}, {x: {raw:9 * q}, y: {raw:q}}, {x: {raw:q}, y: {raw:q}},
+    {x: {raw:3 * q + q / 2}, y: {raw:q / 4}}
+};
+var positions = convert(i32, sizeof(decltype(points)) / sizeof(FixedVec2));
+for (var layout: i32 = 0; layout < layouts; ++layout) {
+    var payload: AssetPayload = default;
+    path_fixture(layout, &payload);
+    var handle = open_path_handle(&payload);
+    defer intgine_navigation_close_v1(handle);
+    var view: NavigationMeshView = default;
+    if !mesh_open({data: payload.bytes.data, length: payload.bytes.length, root_size: sizeof(MeshRoot)}, &view) { trap("invalid path fixture", 1); }
+    if layout >= 13 { points[1].x.raw = convert(i64, view.polygons.count) * q - q / 2; }
+    if inputs {
+        var length = convert(i32, payload.bytes.length); var cases = positions * positions * 4;
+        send_path(bits(u8*, &length), sizeof(i32)); send_path(payload.bytes.data, payload.bytes.length); send_path(bits(u8*, &cases), sizeof(i32));
+    }
+    for (var i: i32 = 0; i < positions; ++i) {
+        for (var j: i32 = 0; j < positions; ++j) {
+            for (var mode: i32 = 0; mode < 4; ++mode) {
+                var cost: FixedQ32 = {raw: mode == 1 ? q / 2 : (mode == 2 ? 12 * q : (mode == 3 ? -1 : 0))};
+                var offset: FixedVec2 = default;
+                if mode == 1 { offset = {x: {raw:q / 4}, y: {raw:q / 8}}; }
+                if inputs { send_vec(&points[i]); send_vec(&points[j]); send_path(bits(u8*, &cost.raw), sizeof(i64)); send_vec(&offset); }
+                var result: NavPath = {index: -1234, ..default};
+                var ok = navigation_find_path(&view, points[i], points[j], cost, offset, &result);
+                check_wire(handle, points[i], points[j], cost, offset, ok, &wire);
+                observe(&trace, &ok);
+                if !ok { if result.index != -1234 { trap("rejected path changed caller output", 1); } continue; }
+                record_vec(&trace, &result.destination); observe(&trace, &result.portal_cost.raw);
+                observe(&trace, &result.count); observe(&trace, &result.index); observe(&trace, &result.target);
+                observe(&trace, &result.source); observe(&trace, &result.status);
+                for (var k: usize = 0; k < NavCornerCapacity; ++k) {
+                    record_vec(&trace, &result.corners[k].position); observe(&trace, &result.corners[k].portal_link);
+                }
+            }
+        }
+    }
+    bytes_dispose(&payload.bytes);
+}
+if trace.checksum != 1467896665 { trap("navigation paths differ from standalone Intgine", 1); }
+if wire.checksum != 3788754596 { trap("packed path differs from managed P/Invoke comparison", 1); }
+if !inputs && !trace.write && !wire.write { print(layouts * positions * positions * 4); }

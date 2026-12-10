@@ -1,0 +1,100 @@
+import tower;
+import gameplay.projectile;
+import gameplay.collision_layers;
+import gameplay.map_components;
+import physics.colliders;
+import entity_store;
+import transform_store;
+import simulation;
+import switchable_components;
+import match_start;
+import reference_trace;
+import .fixed_point.fixed_q32;
+import .fixed_point.fixed_vec2;
+import ...library.platform;
+import ...library.entities;
+import ...library.entity_types;
+import ...host.memory;
+import ...host.work_portable;
+
+struct ProjectileFixture { transforms: CrudeTransformStore; projectiles: SwitchableKind(Projectile); node: Entity*; }
+export fn tower_entity_finalize(kind: usize, component: EntityComponent*, bytes: u8*): void { trap("unexpected projectile finalizer", 1); }
+fn disable_fixture(sim: Simulation(ProjectileFixture)*, id: CrudeEntityHandle): void {
+    crude_entity_store_set_enabled_recursive(&sim.entities, id, false);
+    crude_transform_store_set_enabled(&sim.world.transforms, id, false);
+    if !set_component_enabled(sim.world.node, sim.world.projectiles, false) { trap("cannot disable projectile", 1); }
+}
+fn pair(trace: ReferenceTrace*, value: FixedVec2): void {
+    observe(trace, &value.x.raw); observe(trace, &value.y.raw);
+}
+fn record_projectile(trace: ReferenceTrace*, value: Projectile*): void {
+    observe(trace, &value.speed.raw); pair(trace, value.direction); observe(trace, &value.spawn_frame); pair(trace, value.step);
+    observe(trace, &value.source_player); observe(trace, &value.source_entity); observe(trace, &value.pending_destroy);
+}
+var trace = reference_trace("INTGINE_PROJECTILE_TRACE");
+var inputs = reference_trace("INTGINE_PROJECTILE_INPUTS");
+var store = entity_store_create();
+var sim: Simulation(ProjectileFixture) = default;
+simulation_initialize(&sim, 8);
+crude_transform_store_init(&sim.world.transforms, 8);
+sim.world.projectiles = register_projectiles(store);
+sim.start.match_mode = 1;
+var ages: i32[6] = {-1, 0, 1, 119, 120, 121};
+var id_values: i32[9] = {-32769, -32768, -1, 0, 1, 7, 16, 32767, 32768};
+var raw: i64[9] = {0, 1, -1, 4294967296, -4294967296, 13153337323, -7367418243, 9223372036854775807, -9223372036854775808};
+var n = convert(i32, sizeof(decltype(id_values)) / sizeof(i32));
+var count = n * n * 2;
+if inputs.write { observe(&inputs, &count); }
+for (var i: i32 = 0; i < count; ++i) {
+    var id = crude_entity_store_create(&sim.entities);
+    sim.world.node = entity_create(store);
+    var direction: FixedVec2 = {x: {raw: raw[i % n]}, y: {raw: raw[(i / n + 5) % n]}};
+    var step: FixedVec2 = {x: {raw: 371}, y: {raw: -962}};
+    var existing: Projectile = {speed: {raw: 875}, direction: direction, step: step, spawn_frame: 99,
+        source_player: 13, source_entity: 31, pending_destroy: 42};
+    var p = add_switchable(sim.world.node, sim.world.projectiles, existing, true);
+    var player = id_values[i % n]; var owner_id = id_values[(i / n) % n];
+    var speed: FixedQ32 = {raw: raw[(i / n + i) % n]};
+    var delta: FixedQ32 = {raw: raw[(i / n + 2 * i) % n]};
+    var age = ages[i % convert(i32, sizeof(decltype(ages)) / sizeof(i32))];
+    var pending = i % 7 == 0; var enabled = i % 3 != 0;
+    var owner: MapOwner = {player_index: convert(i16, i % 24 - 2), ..default};
+    var with_owner = i % 4 != 0;
+    if inputs.write {
+        pair(&inputs, direction); observe(&inputs, &speed.raw); observe(&inputs, &delta.raw);
+        observe(&inputs, &player); observe(&inputs, &owner_id); observe(&inputs, &age);
+        observe(&inputs, &pending); observe(&inputs, &enabled); observe(&inputs, &owner.player_index); observe(&inputs, &with_owner);
+    }
+    record_projectile(&trace, p);
+    p.speed = speed; p.spawn_frame = 23;
+    projectile_refresh_step(p, sim.delta_time); pair(&trace, p.step);
+    projectile_refresh_step(p, delta); pair(&trace, p.step);
+    var swept = default_swept_point();
+    swept.layer = 113; swept.collides = 77; swept.contacts = 83; swept.ignored_entity = 61;
+    var ok = projectile_assign_source(p, player, owner_id, &swept, enabled, null, null);
+    observe(&trace, &ok); observe(&trace, &swept.ignored_entity); observe(&trace, &swept.layer);
+    observe(&trace, &swept.collides); observe(&trace, &swept.contacts);
+    var friendly = projectile_friendly(&sim.start, player, with_owner ? &owner : null);
+    observe(&trace, &friendly);
+    projectile_set_pending(p, pending); record_projectile(&trace, p);
+    var local: CrudeTransform = {position: step, ..default};
+    crude_transform_store_add(&sim.world.transforms, id, local);
+    sim.frame = p.spawn_frame + age;
+    for (var tick: i32 = 0; tick < 2; ++tick) {
+        if crude_entity_store_is_enabled(&sim.entities, id) { projectile_update(&sim, &sim.world.transforms, id, p, &swept, disable_fixture); }
+        var active = crude_entity_store_is_enabled(&sim.entities, id);
+        observe(&trace, &active); observe(&trace, &sim.entities.pending_destroy[id.index]);
+        observe(&trace, &swept.has_previous); pair(&trace, swept.previous);
+        var position = crude_transform_store_get_local(&sim.world.transforms, id); pair(&trace, position.position);
+        ++sim.frame;
+    }
+    crude_transform_store_remove(&sim.world.transforms, id);
+    if sim.entities.pending_destroy[id.index] { crude_entity_store_flush_destroy(&sim.entities); }
+    else { crude_entity_store_destroy(&sim.entities, id); }
+    entity_release(sim.world.node);
+}
+release_switchable(&sim.world.projectiles); crude_transform_store_dispose(&sim.world.transforms);
+simulation_dispose(&sim);
+if !entity_store_dispose(store) { trap("projectile fixture leaked an entity", 1); }
+if trace.checksum != 2073531886 { trap("projectile lifecycle differs from standalone Intgine", 1); }
+if !inputs.write && !trace.write { print(count); }

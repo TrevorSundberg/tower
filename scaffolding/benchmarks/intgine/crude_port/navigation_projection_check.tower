@@ -1,0 +1,132 @@
+import tower;
+import navigation_mesh;
+import ...library.intgine.navigation_projection;
+import asset_bytes;
+import reference_trace;
+import .fixed_point.fixed_q32;
+import .fixed_point.fixed_vec2;
+import ...library.intgine.navigation_bundle;
+import ...library.platform;
+
+struct AdjacentPolygons {
+    root: MeshRoot; vertices: MeshPoint[9]; polygons: MeshPolygon[2]; links: MeshLink[2];
+    offsets: MeshInt[3]; bucket: MeshInt[4]; occluder_offsets: MeshInt[3];
+}
+fn packed_int(value: i32): MeshInt {
+    var word: MeshInt;
+    put_navigation_word(&word.bytes[0], bits(u32, value));
+    return word;
+}
+fn integer_point(x: i32, y: i32): MeshPoint {
+    var point: MeshPoint = default;
+    point.x.high = packed_int(x); point.y.high = packed_int(y);
+    return point;
+}
+fn mesh_range(T: type, owner: AdjacentPolygons*, first: T*, count: i32): MeshRange {
+    return {offset: packed_int(convert(i32, bits(usize, first) - bits(usize, owner))), count: packed_int(count)};
+}
+fn build_adjacent(f: AdjacentPolygons*): void {
+    var r = &f.root;
+    r.version = packed_int(MeshVersion); r.width = packed_int(2); r.height = packed_int(1);
+    r.cell_size.high = packed_int(1); r.clearance.high = packed_int(1); r.agent_radius.high = packed_int(1);
+    r.vertices = mesh_range(f, &f.vertices[0], 9); r.polygons = mesh_range(f, &f.polygons[0], 2);
+    r.offsets = mesh_range(f, &f.offsets[0], 3); r.bucket_polygons = mesh_range(f, &f.bucket[0], 4);
+    r.occluder_offsets = mesh_range(f, &f.occluder_offsets[0], 3);
+    var empty: MeshRange = {offset: packed_int(convert(i32, sizeof(AdjacentPolygons))), count: default};
+    r.links = mesh_range(f, &f.links[0], 2); r.next_exits = empty; r.occluders = empty; r.occluder_indices = empty;
+    f.vertices[0] = integer_point(0, 0); f.vertices[1] = integer_point(1, 0);
+    f.vertices[2] = integer_point(1, 1); f.vertices[3] = f.vertices[2]; f.vertices[4] = integer_point(0, 1);
+    f.vertices[5] = f.vertices[1]; f.vertices[6] = integer_point(2, 0);
+    f.vertices[7] = integer_point(2, 1); f.vertices[8] = f.vertices[2];
+    f.polygons[0].maximum = f.vertices[2]; f.polygons[0].vertices = packed_int(5);
+    f.polygons[1].minimum = f.vertices[5]; f.polygons[1].maximum = f.vertices[7];
+    f.polygons[1].first_vertex = packed_int(5); f.polygons[1].vertices = packed_int(4);
+    f.polygons[0].links = packed_int(1); f.polygons[1].links = packed_int(1); f.polygons[1].first_link = packed_int(1);
+    f.links[0].to = packed_int(1); f.links[0].left = f.vertices[2]; f.links[0].right = f.vertices[1];
+    f.links[1].left = f.vertices[1]; f.links[1].right = f.vertices[2];
+    f.links[0].cost.high = packed_int(1); f.links[1].cost.high = packed_int(1);
+    f.offsets[1] = packed_int(2); f.offsets[2] = packed_int(4);
+    f.bucket[0] = packed_int(1); f.bucket[2] = packed_int(1);
+}
+fn send(data: u8*, size: usize): void {
+    if platform_write(1, data, size) != convert(i64, size) { trap("short projection fixture write", 1); }
+}
+fn emit_point(trace: ReferenceTrace*, point: FixedVec2): void {
+    observe(trace, &point.x.raw); observe(trace, &point.y.raw);
+}
+var fixture: AdjacentPolygons = default;
+build_adjacent(&fixture);
+var asset: AssetBytesView = {data: bits(u8*, &fixture), length: sizeof(AdjacentPolygons), root_size: sizeof(MeshRoot)};
+var view: NavigationMeshView = default;
+if !mesh_open(asset, &view) { trap("invalid adjacent polygons", 1); }
+var trace = reference_trace("INTGINE_PROJECTION_TRACE");
+var inputs = getenv("INTGINE_PROJECTION_INPUTS") != null;
+var tolerance = NavEdgeToleranceRaw;
+var one = FixedQ32Unit;
+var coordinates: i64[22] = {
+    FixedQ32Min, -2 * one, -tolerance - 1, -tolerance, -1, 0, 1, tolerance,
+    one / 2, one - tolerance, one - 1, one, one + 1, one + tolerance, one + tolerance + 1,
+    2 * one - 1, 2 * one, 2 * one + 1, 2 * one + tolerance, 3 * one, 17 * one, FixedQ32Max
+};
+var sides = sizeof(decltype(coordinates)) / sizeof(i64);
+if inputs {
+    var size = convert(i32, asset.length); var count = convert(i32, sides * sides);
+    send(bits(u8*, &size), sizeof(i32)); send(asset.data, asset.length); send(bits(u8*, &count), sizeof(i32));
+}
+for (var i: usize = 0; i < sides; ++i) {
+    for (var j: usize = 0; j < sides; ++j) {
+        var pos: FixedVec2 = {x: {raw: coordinates[i]}, y: {raw: coordinates[j]}};
+        if inputs { send(bits(u8*, &pos.x.raw), sizeof(i64)); send(bits(u8*, &pos.y.raw), sizeof(i64)); }
+        for (var id: i32 = 0; id < view.polygons.count; ++id) {
+            var inside = nav_contains(&view, id, pos);
+            observe(&trace, &inside); emit_point(&trace, nav_closest_point(&view, id, pos));
+        }
+        for (var previous: i32 = -1; previous <= view.polygons.count; ++previous) {
+            var found = nav_find_polygon(&view, pos, previous); observe(&trace, &found);
+        }
+        var linear = nav_find_polygon_linear(&view, pos); observe(&trace, &linear);
+        var projected: FixedVec2;
+        var id = nav_project(&view, pos, &projected);
+        observe(&trace, &id); emit_point(&trace, projected);
+    }
+}
+if trace.checksum != 837733677 { trap("point location or projection differs from standalone Intgine", 1); }
+var traversal = reference_trace("INTGINE_PROJECTION_TRACE");
+var layouts: i32 = 6;
+if inputs { send(bits(u8*, &layouts), sizeof(i32)); }
+for (var layout: i32 = 0; layout < layouts; ++layout) {
+    var scene = fixture;
+    if layout == 1 { scene.links[0].teleport = 1; }
+    if layout == 2 { scene.links[0].teleport = 1; scene.links[1].teleport = 1; }
+    if layout == 3 { scene.links[0].right = fixture.links[0].left; scene.links[0].left = fixture.links[0].right; }
+    if layout == 4 { scene.links[0].right.y.low = packed_int(1073741824); scene.links[1].left = scene.links[0].right; }
+    if layout == 5 { scene.links[0].left.x.high = packed_int(0); scene.links[0].right.x.high = packed_int(0); }
+    asset.data = bits(u8*, &scene);
+    if !mesh_open(asset, &view) { trap("invalid traversal fixture", 1); }
+    var levels: i64[5] = {-one, 0, one / 2, one, one + tolerance + 1};
+    var level_count = sizeof(decltype(levels)) / sizeof(i64);
+    if inputs {
+        var size = convert(i32, asset.length);
+        var count = convert(i32, level_count * level_count * 2 * 3);
+        send(bits(u8*, &size), sizeof(i32)); send(asset.data, asset.length); send(bits(u8*, &count), sizeof(i32));
+    }
+    for (var side: i32 = 0; side < 2; ++side) {
+        for (var i: usize = 0; i < level_count; ++i) {
+            for (var j: usize = 0; j < level_count; ++j) {
+                var start: FixedVec2 = {x: {raw: side == 0 ? one / 2 : one + one / 2}, y: {raw: levels[i]}};
+                var end: FixedVec2 = {x: {raw: 2 * one - start.x.raw}, y: {raw: levels[j]}};
+                for (var hint: i32 = -1; hint < 2; ++hint) {
+                    if inputs {
+                        send(bits(u8*, &start.x.raw), sizeof(i64)); send(bits(u8*, &start.y.raw), sizeof(i64));
+                        send(bits(u8*, &end.x.raw), sizeof(i64)); send(bits(u8*, &end.y.raw), sizeof(i64));
+                        send(bits(u8*, &hint), sizeof(i32));
+                    }
+                    var ok = nav_can_walk_straight(&view, start, end, hint);
+                    observe(&traversal, &ok);
+                }
+            }
+        }
+    }
+}
+if traversal.checksum != 1507743698 { trap("segment traversal differs from standalone Intgine", 1); }
+if !inputs && !trace.write { print(sides * sides); }

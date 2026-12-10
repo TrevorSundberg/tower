@@ -1,0 +1,164 @@
+import tower;
+import ..benchmarks.intgine.crude_port.navigation_mesh;
+import ..benchmarks.intgine.fixed_point.fixed_q32;
+import ..benchmarks.intgine.fixed_point.fixed_vec2;
+
+var NavEdgeToleranceRaw: i64 = FixedQ32Unit / 4096;
+
+fn nav_point(value: MeshPoint*): FixedVec2 {
+    return {x: {raw: mesh_fixed(&value.x)}, y: {raw: mesh_fixed(&value.y)}};
+}
+fn nav_polygon_at(view: NavigationMeshView*, index: i32): MeshPolygon* {
+    if index < 0 || index >= view.polygons.count { trap("navigation polygon index out of range", 1); }
+    return &view.polygons.data[index];
+}
+fn nav_contains(view: NavigationMeshView*, index: i32, position: FixedVec2): bool {
+    var polygon = nav_polygon_at(view, index);
+    var low = nav_point(&polygon.minimum);
+    var high = nav_point(&polygon.maximum);
+    if position.x.raw < fixed_q32_subtract(low.x, {raw: NavEdgeToleranceRaw}).raw ||
+        position.x.raw > fixed_q32_add(high.x, {raw: NavEdgeToleranceRaw}).raw ||
+        position.y.raw < fixed_q32_subtract(low.y, {raw: NavEdgeToleranceRaw}).raw ||
+        position.y.raw > fixed_q32_add(high.y, {raw: NavEdgeToleranceRaw}).raw { return false; }
+    var vertices = view.vertices.data + mesh_int(&polygon.first_vertex);
+    var count = mesh_int(&polygon.vertices);
+    var a = nav_point(&vertices[count - 1]);
+    for (var i: i32 = 0; i < count; ++i) {
+        var b = nav_point(&vertices[i]);
+        var edge = fixed_vec2_subtract(b, a);
+        if fixed_vec2_cross(edge, fixed_vec2_subtract(position, a)).raw < -NavEdgeToleranceRaw { return false; }
+        a = b;
+    }
+    return true;
+}
+fn nav_find_polygon(view: NavigationMeshView*, position: FixedVec2, previous: i32): i32 {
+    if previous >= 0 && previous < view.polygons.count && nav_contains(view, previous, position) { return previous; }
+    var root = view.root;
+    var minimum = nav_point(&root.minimum);
+    var offset = fixed_vec2_subtract(position, minimum);
+    var cell: FixedQ32 = {raw: mesh_fixed(&root.cell_size)};
+    var x = convert(i32, fixed_q32_signed_high_word(fixed_q32_divide(offset.x, cell).raw));
+    var y = convert(i32, fixed_q32_signed_high_word(fixed_q32_divide(offset.y, cell).raw));
+    var width = mesh_int(&root.width);
+    var height = mesh_int(&root.height);
+    // The grid includes its exact outer edges. Values beyond the edge
+    // may still be inside a polygon's tolerance when a prior ID is supplied.
+    if x == width && position.x.raw == fixed_q32_add(minimum.x, fixed_q32_multiply(cell, fixed_q32_from_int(width))).raw { --x; }
+    if y == height && position.y.raw == fixed_q32_add(minimum.y, fixed_q32_multiply(cell, fixed_q32_from_int(height))).raw { --y; }
+    if x < 0 || x >= width || y < 0 || y >= height { return -1; }
+    var bucket = y * width + x;
+    var end = mesh_int(&view.offsets.data[bucket + 1]);
+    for (var i = mesh_int(&view.offsets.data[bucket]); i < end; ++i) {
+        var id = mesh_int(&view.bucket_polygons.data[i]);
+        if nav_contains(view, id, position) { return id; }
+    }
+    return -1;
+}
+fn nav_find_polygon_linear(view: NavigationMeshView*, position: FixedVec2): i32 {
+    for (var i: i32 = 0; i < view.polygons.count; ++i) { if nav_contains(view, i, position) { return i; } }
+    return -1;
+}
+// Cross only a forward-facing walkable link. The small step tests which
+// neighbor owns the segment immediately beyond the current polygon.
+fn nav_can_walk_straight(view: NavigationMeshView*, start: FixedVec2, end: FixedVec2, polygon: i32): bool {
+    if polygon < 0 { polygon = nav_find_polygon(view, start, -1); }
+    if polygon < 0 { return false; }
+    var delta = fixed_vec2_subtract(end, start);
+    var progress: FixedQ32 = default;
+    var one: FixedQ32 = {raw: FixedQ32Unit};
+    var probe_step: FixedQ32 = {raw: FixedQ32Unit / 65536};
+    for (var visited: i32 = 0; visited < view.polygons.count; ++visited) {
+        if nav_contains(view, polygon, end) { return true; }
+        var p = nav_polygon_at(view, polygon);
+        var vertices = view.vertices.data + mesh_int(&p.first_vertex);
+        var count = mesh_int(&p.vertices);
+        var exit_fraction = one;
+        var a = nav_point(&vertices[count - 1]);
+        for (var i: i32 = 0; i < count; ++i) {
+            var b = nav_point(&vertices[i]);
+            var edge = fixed_vec2_subtract(b, a);
+            var from = fixed_vec2_cross(edge, fixed_vec2_subtract(start, a));
+            var to = fixed_vec2_cross(edge, fixed_vec2_subtract(end, a));
+            if to.raw < 0 && from.raw > to.raw {
+                var t = fixed_q32_divide(from, fixed_q32_subtract(from, to));
+                if t.raw < exit_fraction.raw { exit_fraction = t; }
+            }
+            a = b;
+        }
+        if exit_fraction.raw < progress.raw || exit_fraction.raw >= one.raw { return false; }
+        var crossing = fixed_vec2_add(start, fixed_vec2_scale(delta, exit_fraction));
+        var beyond = fixed_q32_add(exit_fraction, probe_step);
+        if beyond.raw > one.raw { beyond = one; }
+        var after = fixed_vec2_add(start, fixed_vec2_scale(delta, beyond));
+        var links = view.links.data + mesh_int(&p.first_link);
+        var next: i32 = -1;
+        for (var i: i32 = 0; i < mesh_int(&p.links); ++i) {
+            var link = &links[i];
+            var neighbor = mesh_int(&link.to);
+            if link.teleport != 0 || !nav_contains(view, neighbor, after) { continue; }
+            var left = nav_point(&link.left);
+            var edge = fixed_vec2_subtract(nav_point(&link.right), left);
+            if fixed_vec2_cross(edge, delta).raw <= 0 { continue; }
+            var relative = fixed_vec2_subtract(crossing, left);
+            var area = fixed_vec2_cross(edge, relative);
+            if area.raw < -NavEdgeToleranceRaw || area.raw > NavEdgeToleranceRaw { continue; }
+            var dot = fixed_vec2_dot(relative, edge);
+            if dot.raw < -NavEdgeToleranceRaw ||
+                dot.raw > fixed_q32_add(fixed_vec2_dot(edge, edge), {raw: NavEdgeToleranceRaw}).raw { continue; }
+            next = neighbor;
+            break;
+        }
+        if next < 0 { return false; }
+        polygon = next;
+        progress = exit_fraction;
+    }
+    return false;
+}
+fn nav_closest_point(view: NavigationMeshView*, index: i32, position: FixedVec2): FixedVec2 {
+    if nav_contains(view, index, position) { return position; }
+    var polygon = nav_polygon_at(view, index);
+    var vertices = view.vertices.data + mesh_int(&polygon.first_vertex);
+    var count = mesh_int(&polygon.vertices);
+    var best = FixedQ32Max;
+    var closest: FixedVec2 = default;
+    for (var i: i32 = 0; i < count; ++i) {
+        var a = nav_point(&vertices[i]);
+        var edge = fixed_vec2_subtract(nav_point(&vertices[(i + 1) % count]), a);
+        var length = fixed_vec2_dot(edge, edge);
+        var t: FixedQ32 = default;
+        if length.raw > 0 {
+            t = fixed_q32_divide(fixed_vec2_dot(fixed_vec2_subtract(position, a), edge), length);
+            if t.raw < 0 { t.raw = 0; }
+            if t.raw > FixedQ32Unit { t.raw = FixedQ32Unit; }
+        }
+        var candidate = fixed_vec2_add(a, fixed_vec2_scale(edge, t));
+        var delta = fixed_vec2_subtract(candidate, position);
+        var distance = fixed_vec2_dot(delta, delta).raw;
+        if distance < best { closest = candidate; best = distance; }
+    }
+    return closest;
+}
+fn nav_box_distance(value: FixedQ32, low: FixedQ32, high: FixedQ32): FixedQ32 {
+    var left = fixed_q32_subtract(low, value);
+    var right = fixed_q32_subtract(value, high);
+    if left.raw > right.raw && left.raw > 0 { return left; }
+    if right.raw > 0 { return right; }
+    return default;
+}
+fn nav_project(view: NavigationMeshView*, position: FixedVec2, projected: FixedVec2*): i32 {
+    *projected = position;
+    var found = nav_find_polygon(view, position, -1);
+    if found >= 0 { return found; }
+    var best = FixedQ32Max;
+    for (var i: i32 = 0; i < view.polygons.count; ++i) {
+        var p = &view.polygons.data[i];
+        var low = nav_point(&p.minimum); var high = nav_point(&p.maximum);
+        var outside: FixedVec2 = {x: nav_box_distance(position.x, low.x, high.x), y: nav_box_distance(position.y, low.y, high.y)};
+        if fixed_vec2_dot(outside, outside).raw > best { continue; }
+        var candidate = nav_closest_point(view, i, position);
+        var delta = fixed_vec2_subtract(candidate, position);
+        var distance = fixed_vec2_dot(delta, delta).raw;
+        if distance < best { *projected = candidate; found = i; best = distance; }
+    }
+    return found;
+}

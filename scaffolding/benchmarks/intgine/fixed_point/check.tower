@@ -35,6 +35,9 @@ check_raw(fixed_q32_multiply(near_minimum, below_minus_one), FixedQ32Max);
 check_raw(fixed_q32_divide(tick, fixed_q32_from_int(2)), 1);
 check_raw(fixed_q32_divide(below_zero, fixed_q32_from_int(2)), -1);
 check_raw(fixed_q32_divide(smallest, smallest), FixedQ32Unit);
+check_raw(fixed_q32_divide(smallest, {raw: FixedQ32Unit}), FixedQ32Min);
+check_raw(fixed_q32_divide(largest, {raw: FixedQ32Unit}), FixedQ32Max);
+check_raw(fixed_q32_divide(below_minus_one, {raw: FixedQ32Unit}), below_minus_one.raw);
 check_raw(fixed_q32_divide(largest, tick), FixedQ32Max);
 check_raw(fixed_q32_divide(smallest, tick), FixedQ32Min);
 

@@ -1,0 +1,118 @@
+import tower;
+import ..benchmarks.intgine.crude_port.navigation_mesh;
+import ..benchmarks.intgine.fixed_point.fixed_q32;
+import .bytes;
+import .bytes_types;
+
+var NavRoutePolygonLimit: i32 = 1024;
+var NavNoExit: u8 = 255;
+struct RouteNode { distance: i64; heap_index: i32; first_exit: u8; incoming: i32; }
+struct RouteSearch { nodes: RouteNode*; heap: i32*; size: i32; }
+
+fn route_before(search: RouteSearch*, a: i32, b: i32): bool {
+    var left = search.nodes[a].distance;
+    var right = search.nodes[b].distance;
+    return left < right || (left == right && a < b);
+}
+fn route_queue(search: RouteSearch*, node: i32): void {
+    var slot = search.nodes[node].heap_index;
+    if slot < 0 { slot = search.size++; }
+    while slot > 0 {
+        var parent = (slot - 1) / 2;
+        var other = search.heap[parent];
+        if !route_before(search, node, other) { break; }
+        search.nodes[other].heap_index = slot;
+        search.heap[slot] = other;
+        slot = parent;
+    }
+    search.nodes[node].heap_index = slot;
+    search.heap[slot] = node;
+}
+fn route_take(search: RouteSearch*): i32 {
+    var selected = search.heap[0];
+    search.nodes[selected].heap_index = -1;
+    var last = search.heap[--search.size];
+    if search.size > 0 {
+        var slot: i32 = 0;
+        while 2 * slot + 1 < search.size {
+            var child = 2 * slot + 1;
+            if child + 1 < search.size && route_before(search, search.heap[child + 1], search.heap[child]) { ++child; }
+            var other = search.heap[child];
+            if !route_before(search, other, last) { break; }
+            search.heap[slot] = other;
+            search.nodes[other].heap_index = slot;
+            slot = child;
+        }
+        search.heap[slot] = last;
+        search.nodes[last].heap_index = slot;
+    }
+    return selected;
+}
+
+// The graph is borrowed from a checked mesh. Equal-cost paths retain the
+// first predecessor. The heap breaks distance ties by polygon ID.
+fn route_search(view: NavigationMeshView*, start: i32, goal: i32, portal_cost: i64, search: RouteSearch*): bool {
+    if start < 0 || start >= view.polygons.count || goal < -1 || goal >= view.polygons.count || portal_cost < 0 { return false; }
+    search.size = 0;
+    for (var i: i32 = 0; i < view.polygons.count; ++i) {
+        search.nodes[i] = {distance: FixedQ32Max, heap_index: -1, first_exit: NavNoExit, incoming: -1};
+    }
+    search.nodes[start].distance = 0;
+    route_queue(search, start);
+    while search.size > 0 {
+        var id = route_take(search);
+        if id == goal { break; }
+        var polygon = &view.polygons.data[id];
+        var first = mesh_int(&polygon.first_link);
+        var count = mesh_int(&polygon.links);
+        for (var local: i32 = 0; local < count; ++local) {
+            var link = &view.links.data[first + local];
+            var cost = mesh_fixed(&link.cost);
+            if link.teleport != 0 {
+                if cost > FixedQ32Max - portal_cost { return false; }
+                cost += portal_cost;
+            }
+            var distance = search.nodes[id].distance;
+            if cost > FixedQ32Max - distance { return false; }
+            distance += cost;
+            var to = mesh_int(&link.to);
+            var neighbor = &search.nodes[to];
+            if distance >= neighbor.distance { continue; }
+            neighbor.distance = distance;
+            neighbor.first_exit = id == start ? convert(u8, local & 255) : search.nodes[id].first_exit;
+            neighbor.incoming = first + local;
+            route_queue(search, to);
+        }
+    }
+    return true;
+}
+
+// Columns name starting polygons, rows name destinations. Over-limit
+// meshes use the ordinary corridor search and store an empty table.
+fn navigation_build_routes(view: NavigationMeshView*, routes: ByteBuffer*): bool {
+    var count = view.polygons.count;
+    if count > NavRoutePolygonLimit { bytes_dispose(routes); return true; }
+    for (var i: i32 = 0; i < count; ++i) {
+        if mesh_int(&view.polygons.data[i].links) >= convert(i32, NavNoExit) { bytes_dispose(routes); return true; }
+    }
+    var built: ByteBuffer = default;
+    if count > 0 {
+        var size = convert(usize, count);
+        var nodes = alloc(RouteNode, size);
+        if nodes == null { return false; }
+        defer free(nodes);
+        var heap = alloc(i32, size);
+        if heap == null { return false; }
+        defer free(heap);
+        if !bytes_reserve(&built, size * size) { return false; }
+        built.length = size * size;
+        var search: RouteSearch = {nodes: nodes, heap: heap, size: 0};
+        for (var start: i32 = 0; start < count; ++start) {
+            if !route_search(view, start, -1, mesh_fixed(&view.root.portal_cost), &search) { bytes_dispose(&built); return false; }
+            for (var target: i32 = 0; target < count; ++target) { built.data[target * count + start] = nodes[target].first_exit; }
+        }
+    }
+    bytes_dispose(routes);
+    *routes = built;
+    return true;
+}
