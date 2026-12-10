@@ -57,6 +57,30 @@ provides an independent output check for every accepted edit. The two
 fixtures cover stdout. More general effects, source reconstruction across
 optimization and branch retirement need separate qualification.
 
+## Importer-selected Linux objects
+
+The [project entry](configured/project.tower) builds the expression fixture
+twice. The plain and retained importers configure the same guest module with
+`import guest(RecordOpcodes) as compiler;`. Each importer supplies its own
+Boolean. The dependency reads the typed property at compile time. The plain
+object exports `tower_main` and the retained object exports
+`tower_native_record_v1`. Its profile reaches the compiler through an anonymous
+Linux file descriptor. The checkout needs no profile file for this build.
+
+From the repository root with the native `towerc` on PATH, run
+
+```sh
+root=$PWD
+out=$(mktemp -d)
+towerc scaffolding/tests/native_opcodes/configured/project.tower --cc clang-19 -o "$out/project"
+(cd "$out" && TOWER_FIXTURE="$root/scaffolding/tests/whole_program_bulk_expression_fixture.tower" ./project)
+llvm-nm-19 --defined-only "$out/plain.o" "$out/retained.o"
+```
+
+Setting only the retained importer's `RecordOpcodes` to `false` produces
+two identical ordinary objects. Changing the order of the two imports in
+the project entry preserves both outputs.
+
 ## Wasm32 cross-target check
 
 The same checked CLI request can emit a wasm32 object. With LLVM 19, Node
