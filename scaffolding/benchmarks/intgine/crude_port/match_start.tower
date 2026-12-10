@@ -13,6 +13,8 @@ fn default_bot_settings(): BotSettings {
     return {index: 1, character: 0, responsiveness: 30, randomness: 50};
 }
 
+fn is_bot(settings: BotSettings): bool { return settings.index > 0; }
+
 fn bot_settings_valid(bot: BotSettings): bool {
     return bot.index >= 0 && bot.index <= CrudeMaxPlayers &&
         bot.character >= 0 && bot.character < 5 &&
@@ -35,12 +37,12 @@ fn bot_round_seed(bot: BotSettings, round: i32, match_seed: i32): i32 {
 }
 
 fn PlayerSlots(T: type): type {
-    struct Slots { values: T[8]; }
+    struct Slots { values: T[CrudeMaxPlayers]; }
     return Slots;
 }
 
 fn player_slot(T: type, slots: PlayerSlots(T)*, index: i32): T* {
-    if index < 0 || index >= CrudeMaxPlayers { trap("player slot out of range", 1); }
+    if index < 0 || convert(usize, index) >= countof(slots.values) { trap("player slot out of range", 1); }
     return &slots.values[convert(usize, index)];
 }
 
@@ -57,13 +59,13 @@ struct MatchStart {
 }
 
 fn assign_all_squads(squads: PlayerSlots(i32)*, squad: i32): void {
-    for (var i: i32 = 0; i < CrudeMaxPlayers; ++i) { squads.values[i] = squad; }
+    for (var i: usize = 0; i < countof(squads.values); ++i) { squads.values[i] = squad; }
 }
 
 fn bot_assignment_mask(bots: PlayerSlots(BotSettings)*): i32 {
     var mask: i32 = 0;
-    for (var i: i32 = 0; i < CrudeMaxPlayers; ++i) {
-        if bots.values[i].index > 0 { mask |= 1 << i; }
+    for (var i: usize = 0; i < countof(bots.values); ++i) {
+        if is_bot(bots.values[i]) { mask |= 1 << i; }
     }
     return mask;
 }

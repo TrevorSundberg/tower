@@ -1,0 +1,82 @@
+import tower;
+import player;
+import .abstractions;
+import .bot_axis;
+import .bot_controller;
+import .match_start;
+import .metadata;
+import .switchable_components;
+import ..fixed_point.fixed_q32;
+import ..fixed_point.rounding;
+import ..fixed_point.fixed_vec2;
+import ....library.intgine.navigation_path;
+import ....library.intgine.navigation_settings;
+import ....library.entity_types;
+
+// Entity references carry a generation. The navigation and input state belong to this bot.
+struct Bot {
+    controller: BotController;
+    move_x: CrudeBotInputAxis; move_y: CrudeBotInputAxis;
+    aim_x: CrudeBotInputAxis; aim_y: CrudeBotInputAxis; shoot: CrudeBotInputAxis;
+    reserved: u8;
+    target: CrudeEntityId; shooting_target: CrudeEntityId; nearby_target: CrudeEntityId;
+    movement_offset: FixedVec2; wall_direction: FixedVec2;
+    wall_reaction_remaining: FixedQ32; target_time_remaining: FixedQ32; acquisition_range: FixedQ32;
+    path: NavPath; portal_cost: FixedQ32; navigation_plans: i32; path_target: CrudeEntityId;
+    navigation_position: FixedVec2; navigation_refresh_remaining: FixedQ32; navigation_stuck_remaining: FixedQ32;
+    suppression_point: FixedVec2; suppression_time_remaining: FixedQ32; suppression_decision_remaining: FixedQ32;
+    suppression_polygon: i16; lead_target: CrudeEntityId; lead_position: FixedVec2; lead_frame: i32;
+    transit_platform: CrudeEntityId; transit_door: CrudeEntityId; transit_door_mate: CrudeEntityId;
+    transit_destination: FixedVec2; transit_refresh: FixedQ32; transit_stage: i32;
+    transit_padding: i16;
+}
+
+var HadronBotCharacter: i32 = 1;
+var QuarkBotCharacter: i32 = 2;
+
+fn register_bots(store: EntityStore*): SwitchableKind(Bot) {
+    var capacity = convert(usize, CrudeMaxPlayers);
+    return register_limited_switchable(Bot, store, null, capacity, capacity);
+}
+
+fn bot_initial_direction(controller: BotController*, variation: FixedQ32): CrudeBotInputAxis {
+    var half: FixedQ32 = {raw: FixedQ32Unit / 2};
+    var offset = fixed_q32_scale_fraction(fixed_q32_subtract(bot_next_unit(controller), half), variation);
+    return crude_bot_axis_init(fixed_q32_add(half, offset));
+}
+
+fn make_bot(settings: BotSettings, round: i32, match_seed: i32): Bot {
+    var one: FixedQ32 = {raw: FixedQ32Unit};
+    var minimum = fixed_q32_divide_integer(one, 15);
+    var maximum = fixed_q32_divide_integer(fixed_q32_from_int(3), 10);
+    if settings.character == HadronBotCharacter {
+        minimum = fixed_q32_divide_integer(one, 10);
+        maximum = fixed_q32_divide_integer(fixed_q32_from_int(2), 5);
+    }
+    if settings.character == QuarkBotCharacter {
+        minimum = fixed_q32_divide_integer(one, 30);
+        maximum = fixed_q32_divide_integer(one, 5);
+    }
+    var invalid = crude_entity_id(-1, -1);
+    var bot: Bot = {controller: build_bot_controller(bot_round_seed(settings, round, match_seed),
+        fixed_q32_divide_integer(fixed_q32_from_int(settings.responsiveness), 100),
+        fixed_q32_divide_integer(fixed_q32_from_int(settings.randomness), 100), minimum, maximum, false),
+        target: invalid, shooting_target: invalid, nearby_target: invalid, path_target: invalid, lead_target: invalid,
+        transit_platform: invalid, transit_door: invalid, suppression_polygon: -1,
+        portal_cost: {raw: NavDefaultPortalCostRaw}, ..default};
+    var variation = fixed_q32_scale_fraction(bot.controller.randomness, fixed_q32_subtract(one, bot.controller.responsiveness));
+    bot.move_x = bot_initial_direction(&bot.controller, variation);
+    bot.move_y = bot_initial_direction(&bot.controller, variation);
+    bot.aim_x = bot_initial_direction(&bot.controller, variation);
+    bot.aim_y = bot_initial_direction(&bot.controller, variation);
+    bot.shoot = crude_bot_axis_init(fixed_q32_half_even(fixed_q32_scale_fraction(bot_next_unit(&bot.controller), variation)));
+    return bot;
+}
+
+fn attach_round_bot(start: MatchStart*, round: i32, owner_lane: i32, player: Player*,
+    node: Entity*, bots: SwitchableKind(Bot)): Bot* {
+    if player_is_echo(player) { return null; }
+    var settings = *player_slot(&start.bots, owner_lane);
+    if !is_bot(settings) { return null; }
+    return add_switchable(node, bots, make_bot(settings, round, start.seed), true);
+}

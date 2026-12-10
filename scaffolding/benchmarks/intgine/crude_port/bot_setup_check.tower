@@ -1,0 +1,167 @@
+import tower;
+import gameplay.bot;
+import gameplay.player;
+import match_start;
+import reference_trace;
+import abstractions;
+import bot_axis;
+import bot_controller;
+import switchable_components;
+import .fixed_point.fixed_q32;
+import .fixed_point.rounding;
+import ...library.intgine.navigation_path;
+import ...library.entities;
+import ...host.memory;
+import ...host.work_portable;
+
+export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected bot finalizer", 1); }
+
+fn observe_id(trace: ReferenceTrace*, id: CrudeEntityId*): void {
+    observe(trace, &id.index); observe(trace, &id.generation);
+}
+
+fn observe_axis(trace: ReferenceTrace*, axis: CrudeBotInputAxis*): void {
+    observe(trace, &axis.current_value); observe(trace, &axis.current_velocity);
+    observe(trace, &axis.held_target); observe(trace, &axis.inertia);
+    observe(trace, &axis.decision_frames_remaining); observe(trace, &axis.pressed);
+}
+
+// The reference's public component ABI uses sequential, one-byte packing.
+fn observe_bot(trace: ReferenceTrace*, bot: Bot*): void {
+    var c = &bot.controller;
+    observe(trace, &c.seed); observe(trace, &c.minimum_time); observe(trace, &c.maximum_time);
+    observe(trace, &c.responsiveness); observe(trace, &c.randomness); observe(trace, &c.random.state);
+    observe(trace, &c.noise); observe(trace, &c.response); observe(trace, &c.spring); observe(trace, &c.inertia);
+    observe(trace, &c.decision_center); observe(trace, &c.decision_spread); observe(trace, &c.snap_chance);
+    observe_axis(trace, &bot.move_x); observe_axis(trace, &bot.move_y);
+    observe_axis(trace, &bot.aim_x); observe_axis(trace, &bot.aim_y); observe_axis(trace, &bot.shoot);
+    observe(trace, &bot.reserved);
+    observe_id(trace, &bot.target); observe_id(trace, &bot.shooting_target); observe_id(trace, &bot.nearby_target);
+    observe(trace, &bot.movement_offset); observe(trace, &bot.wall_direction); observe(trace, &bot.wall_reaction_remaining);
+    observe(trace, &bot.target_time_remaining); observe(trace, &bot.acquisition_range);
+    for (var i: usize = 0; i < countof(bot.path.corners); ++i) {
+        observe(trace, &bot.path.corners[i].position); observe(trace, &bot.path.corners[i].portal_link);
+    }
+    observe(trace, &bot.path.destination); observe(trace, &bot.path.portal_cost);
+    observe(trace, &bot.path.count); observe(trace, &bot.path.index); observe(trace, &bot.path.target);
+    observe(trace, &bot.path.source); observe(trace, &bot.path.status);
+    observe(trace, &bot.portal_cost); observe(trace, &bot.navigation_plans); observe_id(trace, &bot.path_target);
+    observe(trace, &bot.navigation_position); observe(trace, &bot.navigation_refresh_remaining); observe(trace, &bot.navigation_stuck_remaining);
+    observe(trace, &bot.suppression_point); observe(trace, &bot.suppression_time_remaining); observe(trace, &bot.suppression_decision_remaining);
+    observe(trace, &bot.suppression_polygon); observe_id(trace, &bot.lead_target); observe(trace, &bot.lead_position);
+    observe(trace, &bot.lead_frame); observe_id(trace, &bot.transit_platform); observe_id(trace, &bot.transit_door);
+    observe_id(trace, &bot.transit_door_mate); observe(trace, &bot.transit_destination); observe(trace, &bot.transit_refresh);
+    observe(trace, &bot.transit_stage); observe(trace, &bot.transit_padding);
+}
+
+var trace = reference_trace("INTGINE_BOT_SETUP_TRACE");
+if getenv("INTGINE_BOT_BAD_BEHAVIOR") != null {
+    var controller: BotController = default;
+    bot_controller_set_behavior(&controller, {raw: FixedQ32Unit + 1}, default);
+    return;
+}
+if getenv("INTGINE_BOT_BAD_SLOT") != null {
+    var invalid: PlayerSlots(BotSettings) = default;
+    print(player_slot(BotSettings, &invalid, convert(i32, countof(invalid.values))).index);
+    return;
+}
+var world = entity_store_create();
+var kind = register_bots(world);
+var settings = default_bot_settings();
+observe(&trace, &settings);
+var indices: i32[6] = {-1, 0, 1, 7, 8, 9};
+var characters: i32[6] = {-1, 0, 1, 2, 4, 5};
+var percent: i32[6] = {-1, 0, 1, 50, 100, 101};
+for (var i: usize = 0; i < countof(indices); ++i) {
+    for (var j: usize = 0; j < countof(characters); ++j) {
+        for (var r: usize = 0; r < countof(percent); ++r) {
+            for (var n: usize = 0; n < countof(percent); ++n) {
+                settings = {index: indices[i], character: characters[j], responsiveness: percent[r], randomness: percent[n]};
+                var valid = bot_settings_valid(settings);
+                var seed = bot_seed(settings);
+                var round = convert(i32, i * 17 + j) - 34;
+                var base = bits(i32, bits(u32, seed) ^ 2654435769);
+                var round_seed = bot_round_seed(settings, round, base);
+                observe(&trace, &valid); observe(&trace, &seed); observe(&trace, &round_seed);
+                if valid {
+                    var entity = entity_create(world);
+                    var bot = add_switchable(entity, kind, make_bot(settings, round, base), true);
+                    observe_bot(&trace, bot);
+                    if !set_component_enabled(entity, kind, false) || enabled_component(entity, kind) != null ||
+                        !set_component_enabled(entity, kind, true) || enabled_component(entity, kind) != bot {
+                        trap("bot enable transition lost its payload", 1);
+                    }
+                    // Advancing the controller exposes the exact RNG and decision state left by construction.
+                    var target: FixedQ32 = {raw: FixedQ32Unit / 3};
+                    var motion = bot_controller_step(&bot.controller, &bot.move_x, target);
+                    var button = bot_controller_button(&bot.controller, &bot.shoot, target);
+                    observe(&trace, &motion); observe(&trace, &button);
+                    observe_bot(&trace, bot);
+                    entity_release(entity);
+                }
+            }
+        }
+    }
+}
+var slots: PlayerSlots(BotSettings) = default;
+for (var mask: usize = 0; mask < (1 << countof(slots.values)); ++mask) {
+    for (var lane: usize = 0; lane < countof(slots.values); ++lane) {
+        var slot = player_slot(BotSettings, &slots, convert(i32, lane));
+        *slot = {index: (mask & (1 << lane)) != 0 ? convert(i32, lane) + 1 : 0,
+            character: convert(i32, lane), responsiveness: convert(i32, mask), randomness: -convert(i32, mask)};
+    }
+    var result = bot_assignment_mask(&slots);
+    observe(&trace, &result);
+    for (var lane: usize = 0; lane < countof(slots.values); ++lane) {
+        observe(&trace, player_slot(BotSettings, &slots, convert(i32, lane)));
+    }
+}
+var roster: MatchStart = {seed: -175, ..default};
+var live: Player = default;
+initialize_player(&live);
+var echo = live;
+echo.echo_source_round = 0;
+var bot_node = entity_create(world);
+if attach_round_bot(&roster, 1, 0, &live, bot_node, kind) != null { trap("human received bot state", 1); }
+*player_slot(&roster.bots, 0) = default_bot_settings();
+if attach_round_bot(&roster, 1, 8, &echo, bot_node, kind) != null { trap("echo received bot state", 1); }
+var attached = attach_round_bot(&roster, 1, 0, &live, bot_node, kind);
+if attached == null || attached.controller.seed != bot_round_seed(default_bot_settings(), 1, roster.seed) {
+    trap("assigned player lost its seeded bot state", 1);
+}
+entity_release(bot_node);
+release_switchable(&kind);
+if !entity_store_dispose(world) { trap("bot components retained after disposal", 1); }
+for (var bit: usize = 0; bit < sizeof(i64) * 8 - 1; ++bit) {
+    var base: i64 = 1 << bit;
+    for (var d: i64 = -3; d <= 3; ++d) {
+        var positive = fixed_q32_half_even({raw: base + d});
+        var negative = fixed_q32_half_even({raw: -base - d});
+        observe(&trace, &positive); observe(&trace, &negative);
+    }
+}
+var min_half = fixed_q32_half_even({raw: FixedQ32Min});
+var max_half = fixed_q32_half_even({raw: FixedQ32Max});
+observe(&trace, &min_half); observe(&trace, &max_half);
+// Release construction also accepts settings outside the roster validator's range.
+for (var i: usize = 0; i < countof(percent); ++i) {
+    var outside = default_bot_settings();
+    outside.responsiveness = percent[i];
+    outside.randomness = percent[countof(percent) - 1 - i];
+    var bot = make_bot(outside, -3, 27);
+    observe_bot(&trace, &bot);
+}
+var limits: i64[10] = {FixedQ32Min, -FixedQ32Unit, -1, 0, 1, FixedQ32Unit / 2,
+    FixedQ32Unit - 1, FixedQ32Unit, FixedQ32Unit + 1, FixedQ32Max};
+for (var i: usize = 0; i < countof(limits); ++i) {
+    for (var j: usize = 0; j < countof(limits); ++j) {
+        var value: FixedQ32 = {raw: limits[i]};
+        var factor: FixedQ32 = {raw: limits[j]};
+        if fixed_q32_scale_fraction(value, factor).raw != fixed_q32_multiply(value, factor).raw ||
+            (factor.raw != 0 && fixed_q32_fraction_of(value, factor).raw != fixed_q32_divide(value, factor).raw) {
+            trap("fraction arithmetic differs at the supported bounds", 1);
+        }
+    }
+}
+if trace.checksum != 1480557853 { trap("bot setup differs from the standalone reference", 1); }
+if !trace.write { print(1); }

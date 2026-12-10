@@ -1,0 +1,86 @@
+import tower;
+import fixed_vec3;
+import fixed_q32;
+import vector_products;
+import clamp;
+
+var ProjectionEpsilonRaw: i64 = FixedQ32Unit >> 20;
+
+fn vec3_difference(a: FixedVec3, b: FixedVec3): FixedVec3 {
+    return {x: fixed_q32_subtract(a.x, b.x), y: fixed_q32_subtract(a.y, b.y),
+        z: fixed_q32_subtract(a.z, b.z)};
+}
+
+fn vec3_project(value: FixedVec3, normal: FixedVec3): FixedVec3 {
+    var squared = fixed_vec3_squared_magnitude(normal);
+    if squared.raw < ProjectionEpsilonRaw { return default; }
+    var dot = fixed_vec3_dot(value, normal);
+    // Multiply each component before dividing to preserve Q32.32 rounding and saturation.
+    return {x: fixed_q32_divide(fixed_q32_multiply(normal.x, dot), squared),
+        y: fixed_q32_divide(fixed_q32_multiply(normal.y, dot), squared),
+        z: fixed_q32_divide(fixed_q32_multiply(normal.z, dot), squared)};
+}
+
+fn vec3_project_on_plane(value: FixedVec3, normal: FixedVec3): FixedVec3 {
+    return vec3_difference(value, vec3_project(value, normal));
+}
+
+fn vec3_point_at(start: FixedVec3, direction: FixedVec3, t: FixedQ32): FixedVec3 {
+    return {x: fixed_q32_add(start.x, fixed_q32_multiply(direction.x, t)),
+        y: fixed_q32_add(start.y, fixed_q32_multiply(direction.y, t)),
+        z: fixed_q32_add(start.z, fixed_q32_multiply(direction.z, t))};
+}
+
+fn vec3_closest_point_on_segment(start: FixedVec3, end: FixedVec3, point: FixedVec3): FixedVec3 {
+    var direction = vec3_difference(end, start);
+    var distance = fixed_vec3_dot(vec3_difference(point, start), direction);
+    var t = fixed_q32_clamp(fixed_q32_divide(distance, fixed_vec3_squared_magnitude(direction)),
+        {raw: 0}, {raw: FixedQ32Unit});
+    return vec3_point_at(start, direction, t);
+}
+
+struct ClosestSegmentPoints { first: FixedVec3; second: FixedVec3; }
+
+fn vec3_segment_fraction(numerator: FixedQ32, squared_length: FixedQ32): FixedQ32 {
+    if numerator.raw < 0 { return default; }
+    if numerator.raw > squared_length.raw { return {raw: FixedQ32Unit}; }
+    return fixed_q32_divide(numerator, squared_length);
+}
+
+fn vec3_closest_points_on_two_lines(first_start: FixedVec3, first_end: FixedVec3,
+    second_start: FixedVec3, second_end: FixedVec3): ClosestSegmentPoints {
+    var u = vec3_difference(first_end, first_start);
+    var v = vec3_difference(second_end, second_start);
+    var offset = vec3_difference(first_start, second_start);
+    var uu = fixed_vec3_squared_magnitude(u);
+    var uv = fixed_vec3_dot(u, v);
+    var vv = fixed_vec3_squared_magnitude(v);
+    var uw = fixed_vec3_dot(u, offset);
+    var vw = fixed_vec3_dot(v, offset);
+    var determinant = fixed_q32_subtract(fixed_q32_multiply(uu, vv), fixed_q32_multiply(uv, uv));
+    var s: FixedQ32 = default;
+    var t: FixedQ32;
+    if determinant.raw < ProjectionEpsilonRaw {
+        t = uv.raw > vv.raw ? fixed_q32_divide(uw, uv) : fixed_q32_divide(vw, vv);
+    } else {
+        s = fixed_q32_divide(fixed_q32_subtract(fixed_q32_multiply(uv, vw), fixed_q32_multiply(vv, uw)), determinant);
+        t = fixed_q32_divide(fixed_q32_subtract(fixed_q32_multiply(uu, vw), fixed_q32_multiply(uv, uw)), determinant);
+    }
+    if s.raw < 0 {
+        s = default;
+        t = vec3_segment_fraction(vw, vv);
+    }
+    if s.raw > FixedQ32Unit {
+        s = {raw: FixedQ32Unit};
+        t = vec3_segment_fraction(fixed_q32_add(vw, uv), vv);
+    }
+    if t.raw < 0 {
+        t = default;
+        s = vec3_segment_fraction(fixed_q32_negate(uw), uu);
+    }
+    if t.raw > FixedQ32Unit {
+        t = {raw: FixedQ32Unit};
+        s = vec3_segment_fraction(fixed_q32_add(fixed_q32_negate(uw), uv), uu);
+    }
+    return {first: vec3_point_at(first_start, u, s), second: vec3_point_at(second_start, v, t)};
+}

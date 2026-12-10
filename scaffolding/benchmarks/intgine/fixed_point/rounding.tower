@@ -4,6 +4,28 @@ import fixed_q32;
 var Q32FractionMask: i64 = FixedQ32Unit - 1;
 var Q32MidpointAwayFromZero: i32 = 1;
 
+// The reference's integer half first rounds the signed raw input to 53 significant bits.
+// Preserve both ties-to-even steps without using host floating point.
+fn fixed_q32_half_even(value: FixedQ32): FixedQ32 {
+    var raw = fixed_q32_magnitude(value.raw);
+    var half = raw >> 1;
+    if raw > 9007199254740992 {
+        var leading = raw >> 53;
+        var quantum: u64 = 1;
+        while leading != 0 { quantum <<= 1; leading >>= 1; }
+        var discarded = raw & (quantum - 1);
+        var rounded = raw - discarded;
+        if discarded > (quantum >> 1) || (discarded == (quantum >> 1) && (rounded & quantum) != 0) {
+            rounded += quantum;
+        }
+        half = rounded >> 1;
+    } else {
+        if (raw & 3) == 3 { ++half; }
+    }
+    var result = convert(i64, half);
+    return {raw: value.raw < 0 ? -result : result};
+}
+
 fn fixed_q32_abs(value: FixedQ32): FixedQ32 {
     if value.raw < 0 { return fixed_q32_negate(value); }
     return value;

@@ -1,0 +1,20 @@
+import tower;
+import fixed_vec3;
+import fixed_q32;
+
+fn fixed_vec3_dot(a: FixedVec3, b: FixedVec3): FixedQ32 {
+    var xy = fixed_q32_add(fixed_q32_multiply(a.x, b.x), fixed_q32_multiply(a.y, b.y));
+    return fixed_q32_add(xy, fixed_q32_multiply(a.z, b.z));
+}
+
+fn fixed_vec3_cross(a: FixedVec3, b: FixedVec3): FixedVec3 {
+    return {
+        x: fixed_q32_subtract(fixed_q32_multiply(a.y, b.z), fixed_q32_multiply(a.z, b.y)),
+        y: fixed_q32_subtract(fixed_q32_multiply(a.z, b.x), fixed_q32_multiply(a.x, b.z)),
+        z: fixed_q32_subtract(fixed_q32_multiply(a.x, b.y), fixed_q32_multiply(a.y, b.x))
+    };
+}
+
+fn fixed_vec3_squared_magnitude(value: FixedVec3): FixedQ32 {
+    return fixed_vec3_dot(value, value);
+}

@@ -3,6 +3,7 @@ import bot_axis;
 import random;
 import metadata;
 import .fixed_point.fixed_q32;
+import .fixed_point.rounding;
 
 struct BotController {
     seed: i32;
@@ -21,56 +22,68 @@ struct BotController {
 }
 
 fn bot_tick_duration(): FixedQ32 {
-    return fixed_q32_divide(fixed_q32_from_int(1), fixed_q32_from_int(CrudeFixedFramesPerSecond));
+    return fixed_q32_divide_integer(fixed_q32_from_int(1), CrudeFixedFramesPerSecond);
 }
 
 fn bot_controller_set_behavior(bot: BotController*, responsiveness: FixedQ32, randomness: FixedQ32): void {
     if responsiveness.raw < 0 || responsiveness.raw > FixedQ32Unit || randomness.raw < 0 || randomness.raw > FixedQ32Unit {
         trap("bot behavior outside unit interval", 1);
     }
+    apply_bot_behavior(bot, responsiveness, randomness);
+}
+
+fn apply_bot_behavior(bot: BotController*, responsiveness: FixedQ32, randomness: FixedQ32): void {
     var one = fixed_q32_from_int(1);
-    var two = fixed_q32_from_int(2);
     bot.responsiveness = responsiveness;
     bot.randomness = randomness;
     var imprecision = fixed_q32_subtract(one, responsiveness);
-    var variation = fixed_q32_multiply(imprecision, randomness);
-    var noise = fixed_q32_multiply(fixed_q32_multiply(variation, variation), randomness);
+    var variation = fixed_q32_scale_fraction(imprecision, randomness);
+    var noise = fixed_q32_scale_fraction(fixed_q32_scale_fraction(variation, variation), randomness);
     var activity = fixed_q32_add(responsiveness, variation);
     bot.response = default;
     bot.noise = noise;
     if activity.raw > 0 {
-        bot.response = fixed_q32_divide(responsiveness, activity);
-        bot.noise = fixed_q32_divide(noise, activity);
+        bot.response = fixed_q32_fraction_of(responsiveness, activity);
+        bot.noise = fixed_q32_fraction_of(noise, activity);
     }
-    var step = fixed_q32_multiply(activity, bot_tick_duration());
-    var spring_time = fixed_q32_divide(one, fixed_q32_from_int(5));
-    var rate = fixed_q32_divide(step, fixed_q32_add(fixed_q32_multiply(spring_time, imprecision), step));
-    bot.spring = fixed_q32_multiply(rate, rate);
+    var step = fixed_q32_scale_fraction(activity, bot_tick_duration());
+    var spring_time = fixed_q32_divide_integer(one, 5);
+    var rate = fixed_q32_fraction_of(step, fixed_q32_add(fixed_q32_scale_fraction(spring_time, imprecision), step));
+    bot.spring = fixed_q32_scale_fraction(rate, rate);
     var retained = fixed_q32_subtract(one, rate);
-    bot.inertia = fixed_q32_multiply(retained, retained);
-    bot.decision_center = fixed_q32_divide(fixed_q32_multiply(
-        fixed_q32_add(bot.minimum_time, bot.maximum_time), imprecision), two);
-    bot.decision_spread = fixed_q32_divide(fixed_q32_multiply(
-        fixed_q32_subtract(bot.maximum_time, bot.minimum_time), variation), two);
-    bot.snap_chance = fixed_q32_multiply(fixed_q32_multiply(activity, noise), {raw: FixedQ32Unit / 8});
+    bot.inertia = fixed_q32_scale_fraction(retained, retained);
+    bot.decision_center = fixed_q32_half_even(fixed_q32_scale_fraction(
+        fixed_q32_add(bot.minimum_time, bot.maximum_time), imprecision));
+    bot.decision_spread = fixed_q32_half_even(fixed_q32_scale_fraction(
+        fixed_q32_subtract(bot.maximum_time, bot.minimum_time), variation));
+    bot.snap_chance = fixed_q32_scale_fraction(fixed_q32_scale_fraction(activity, noise), {raw: FixedQ32Unit / 8});
 }
 
 fn bot_controller_init(seed: i32, responsiveness: FixedQ32, randomness: FixedQ32,
     minimum: FixedQ32, maximum: FixedQ32): BotController {
-    if minimum.raw < 0 || maximum.raw < minimum.raw { trap("invalid bot decision interval", 1); }
+    return build_bot_controller(seed, responsiveness, randomness, minimum, maximum, true);
+}
+
+// The standalone builds enable configuration assertions only in their checked profile.
+fn build_bot_controller(seed: i32, responsiveness: FixedQ32, randomness: FixedQ32,
+    minimum: FixedQ32, maximum: FixedQ32, check_settings: bool): BotController {
+    if check_settings && (minimum.raw < 0 || maximum.raw < minimum.raw) { trap("invalid bot decision interval", 1); }
     var bot: BotController = default;
     bot.seed = seed;
     bot.random = crude_random_init(seed);
     bot.minimum_time = minimum;
     bot.maximum_time = maximum;
-    bot_controller_set_behavior(&bot, responsiveness, randomness);
+    if check_settings {
+        bot_controller_set_behavior(&bot, responsiveness, randomness);
+    } else {
+        apply_bot_behavior(&bot, responsiveness, randomness);
+    }
     return bot;
 }
 
 fn bot_controller_default_times(seed: i32, responsiveness: FixedQ32, randomness: FixedQ32): BotController {
-    var divisor = fixed_q32_from_int(15);
     return bot_controller_init(seed, responsiveness, randomness,
-        fixed_q32_divide(fixed_q32_from_int(1), divisor), fixed_q32_divide(fixed_q32_from_int(4), divisor));
+        fixed_q32_divide_integer(fixed_q32_from_int(1), 15), fixed_q32_divide_integer(fixed_q32_from_int(4), 15));
 }
 
 fn bot_next_unit(bot: BotController*): FixedQ32 {
@@ -97,17 +110,17 @@ fn bot_controller_step(bot: BotController*, axis: CrudeBotInputAxis*, target: Fi
     }
     if axis.decision_frames_remaining == 0 {
         var delta = fixed_q32_subtract(crude_bot_axis_clamp01(target), axis.current_value);
-        axis.held_target = fixed_q32_add(axis.current_value, fixed_q32_multiply(delta, bot.response));
+        axis.held_target = fixed_q32_add(axis.current_value, fixed_q32_scale_fraction(delta, bot.response));
         axis.inertia = bot.inertia;
         var duration = bot.decision_center;
         var snap = false;
         if bot.noise.raw > 0 {
             var deviation = fixed_q32_subtract(bot_next_unit(bot), axis.current_value);
-            axis.held_target = fixed_q32_add(axis.held_target, fixed_q32_multiply(deviation, bot.noise));
+            axis.held_target = fixed_q32_add(axis.held_target, fixed_q32_scale_fraction(deviation, bot.noise));
             var margin: FixedQ32 = {raw: FixedQ32Unit - bot.inertia.raw};
             if bot.inertia.raw < margin.raw { margin = bot.inertia; }
-            var jitter = fixed_q32_multiply(bot_random_signed(bot), bot.noise);
-            axis.inertia = fixed_q32_add(axis.inertia, fixed_q32_multiply(jitter, margin));
+            var jitter = fixed_q32_scale_fraction(bot_random_signed(bot), bot.noise);
+            axis.inertia = fixed_q32_add(axis.inertia, fixed_q32_scale_fraction(jitter, margin));
             duration = fixed_q32_add(duration, fixed_q32_multiply(bot_random_signed(bot), bot.decision_spread));
             snap = bot_next_unit(bot).raw < bot.snap_chance.raw;
         }
@@ -121,8 +134,8 @@ fn bot_controller_step(bot: BotController*, axis: CrudeBotInputAxis*, target: Fi
     }
     axis.decision_frames_remaining--;
     var error = fixed_q32_subtract(axis.held_target, axis.current_value);
-    axis.current_velocity = fixed_q32_add(fixed_q32_multiply(axis.current_velocity, axis.inertia),
-        fixed_q32_multiply(error, bot.spring));
+    axis.current_velocity = fixed_q32_add(fixed_q32_scale_fraction(axis.current_velocity, axis.inertia),
+        fixed_q32_scale_fraction(error, bot.spring));
     var next = fixed_q32_add(axis.current_value, axis.current_velocity);
     if bot.noise.raw == 0 && ((error.raw >= 0 && next.raw >= axis.held_target.raw) ||
         (error.raw <= 0 && next.raw <= axis.held_target.raw)) {
@@ -136,8 +149,7 @@ fn bot_controller_step(bot: BotController*, axis: CrudeBotInputAxis*, target: Fi
 
 fn bot_controller_button(bot: BotController*, axis: CrudeBotInputAxis*, target: FixedQ32): bool {
     var sample = bot_controller_step(bot, axis, target);
-    var fifths = fixed_q32_from_int(5);
-    if sample.raw >= fixed_q32_divide(fixed_q32_from_int(3), fifths).raw { axis.pressed = 1; }
-    if sample.raw <= fixed_q32_divide(fixed_q32_from_int(2), fifths).raw { axis.pressed = 0; }
+    if sample.raw >= fixed_q32_divide_integer(fixed_q32_from_int(3), 5).raw { axis.pressed = 1; }
+    if sample.raw <= fixed_q32_divide_integer(fixed_q32_from_int(2), 5).raw { axis.pressed = 0; }
     return axis.pressed != 0;
 }

@@ -1,0 +1,72 @@
+import tower;
+import .fixed_point.vector_projection;
+import .fixed_point.fixed_q32;
+import .fixed_point.fixed_vec3;
+import .fixed_point.vector_products;
+import reference_trace;
+
+struct ProjectionInput { value: FixedVec3; normal: FixedVec3; start: FixedVec3; end: FixedVec3; }
+
+fn projection_coordinate(seed: u32*): FixedQ32 {
+    *seed = *seed * 1664525 + 1013904223;
+    return {raw: convert(i64, bits(i32, *seed)) * 129};
+}
+
+fn projection_vector(seed: u32*): FixedVec3 {
+    return {x: projection_coordinate(seed), y: projection_coordinate(seed), z: projection_coordinate(seed)};
+}
+
+fn check_projection(input: ProjectionInput*, trace: ReferenceTrace*, write_input: bool): void {
+    if write_input { observe(trace, input); return; }
+    var on_axis = vec3_project(input.value, input.normal);
+    var on_plane = vec3_project_on_plane(input.value, input.normal);
+    var on_segment = vec3_closest_point_on_segment(input.start, input.end, input.value);
+    var pair = vec3_closest_points_on_two_lines(input.start, input.end, input.value, input.normal);
+    var cross = fixed_vec3_cross(input.value, input.normal);
+    observe(trace, &on_axis);
+    observe(trace, &on_plane);
+    observe(trace, &on_segment);
+    observe(trace, &pair);
+    observe(trace, &cross);
+}
+
+if getenv("INTGINE_DEGENERATE_SEGMENT") != null {
+    var zero: FixedVec3 = default;
+    print(vec3_closest_point_on_segment(zero, zero, zero).x.raw);
+    return;
+}
+if getenv("INTGINE_DEGENERATE_PAIR") != null {
+    var zero: FixedVec3 = default;
+    var end: FixedVec3 = {x: {raw: FixedQ32Unit}, ..default};
+    print(vec3_closest_points_on_two_lines(zero, end, zero, zero).second.x.raw);
+    return;
+}
+var inputs = getenv("INTGINE_PROJECTION_INPUTS") != null;
+var trace = reference_trace("INTGINE_PROJECTION_TRACE");
+if inputs { trace.write = true; }
+var unit = FixedQ32Unit;
+var boundaries: i64[11] = {0, 1, 4194000, 4194303, 4194304, 4194305, -4194304,
+    unit, -unit, FixedQ32Max, FixedQ32Min};
+var seed: u32 = 12648430;
+for (var index: usize = 0; index < countof(boundaries); ++index) {
+    var end: FixedVec3 = {x: {raw: unit}, y: {raw: -unit}, z: {raw: unit + 1}};
+    var input: ProjectionInput = {value: projection_vector(&seed), normal: {x: {raw: boundaries[index]}, ..default}, end: end, ..default};
+    check_projection(&input, &trace, inputs);
+}
+// Parallel segments exercise both choices of denominator and both endpoint clamps.
+for (var offset: i32 = -2; offset <= 2; ++offset) {
+    for (var length: i32 = 1; length <= 3; ++length) {
+        var input: ProjectionInput = {
+            value: {x: fixed_q32_from_int(offset), y: {raw: unit}, ..default},
+            normal: {x: fixed_q32_from_int(offset + length), y: {raw: unit}, ..default},
+            end: {x: fixed_q32_from_int(2), ..default}, ..default};
+        check_projection(&input, &trace, inputs);
+    }
+}
+for (var index: usize = 0; index < 4096; ++index) {
+    var input: ProjectionInput = {value: projection_vector(&seed), normal: projection_vector(&seed),
+        start: projection_vector(&seed), end: projection_vector(&seed)};
+    check_projection(&input, &trace, inputs);
+}
+if !inputs && trace.checksum != 4030423861 { trap("fixed-point projection differs from the standalone reference", 1); }
+if !trace.write { print(1); }

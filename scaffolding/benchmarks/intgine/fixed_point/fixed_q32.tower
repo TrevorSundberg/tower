@@ -67,6 +67,28 @@ fn fixed_q32_magnitude(value: i64): u64 {
     return value < 0 ? 0 - raw : raw;
 }
 
+// For a normalized fraction the scaled numerator and the quotient both fit one native word.
+fn fixed_q32_fraction_of(part: FixedQ32, total: FixedQ32): FixedQ32 {
+    if total.raw <= 0 || bits(u64, part.raw) > convert(u64, FixedQ32Unit) || part.raw > total.raw {
+        return fixed_q32_divide(part, total);
+    }
+    if part.raw == total.raw { return {raw: FixedQ32Unit}; }
+    if part.raw == FixedQ32Unit { return fixed_q32_divide(part, total); }
+    var scaled = bits(u64, part.raw) << 32;
+    var divisor = bits(u64, total.raw);
+    var quotient = scaled / divisor;
+    var remainder = scaled % divisor;
+    return {raw: convert(i64, quotient + (remainder >= divisor - remainder ? 1 : 0))};
+}
+
+// A factor in [0,1] cannot overflow the signed input's magnitude.
+fn fixed_q32_scale_fraction(value: FixedQ32, factor: FixedQ32): FixedQ32 {
+    if bits(u64, factor.raw) > convert(u64, FixedQ32Unit) { return fixed_q32_multiply(value, factor); }
+    var low = (bits(u64, value.raw) & 4294967295) * bits(u64, factor.raw);
+    var high = fixed_q32_signed_high_word(value.raw) * factor.raw;
+    return {raw: high + convert(i64, (low >> 32) + ((low >> 31) & 1))};
+}
+
 // An unscaled integer divisor leaves the numerator in Q32.32 units.
 fn fixed_q32_divide_integer(value: FixedQ32, divisor: i32): FixedQ32 {
     if divisor == 0 { trap("Q32.32 division by zero", 1); }
@@ -98,13 +120,28 @@ fn fixed_q32_divide(left: FixedQ32, right: FixedQ32): FixedQ32 {
         if quotient >= 2147483648 {
             return {raw: negative ? FixedQ32Min : FixedQ32Max};
         }
-        for (var bit: i32 = 0; bit < 32; ++bit) {
-            // The unsigned remainder is below the divisor, which is at most 2^63.
-            remainder += remainder;
-            quotient += quotient;
-            if remainder >= divisor {
-                remainder -= divisor;
-                ++quotient;
+        // Append the fractional quotient in chunks whenever the scaled remainder fits.
+        if remainder <= 4294967295 {
+            remainder <<= 32;
+            quotient = (quotient << 32) + remainder / divisor;
+            remainder %= divisor;
+        } else {
+            if divisor <= (1 << 48) {
+                for (var chunk: usize = 0; chunk < 2; ++chunk) {
+                    remainder <<= 16;
+                    quotient = (quotient << 16) + remainder / divisor;
+                    remainder %= divisor;
+                }
+            } else {
+                for (var bit: i32 = 0; bit < 32; ++bit) {
+                    // The divisor is at most 2^63, so doubling a smaller remainder fits.
+                    remainder += remainder;
+                    quotient += quotient;
+                    if remainder >= divisor {
+                        remainder -= divisor;
+                        ++quotient;
+                    }
+                }
             }
         }
     }
