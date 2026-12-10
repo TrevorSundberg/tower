@@ -1,0 +1,86 @@
+import tower;
+import entity_store;
+import reference_trace;
+
+// The shipped standalone level format addresses 1,984 slots. Exercise every
+// one so the free-stack swap is observable on subsequent automatic creation.
+var ReferenceSlots: i32 = 1984;
+
+fn observe_slot(trace: ReferenceTrace*, store: CrudeEntityStore*, slot: usize): void {
+    var index = convert(i32, slot);
+    var free_slots = convert(i32, store.free_count);
+    observe(trace, &index);
+    observe(trace, &free_slots);
+    observe(trace, &store.generations[slot]);
+    observe(trace, &store.alive[slot]);
+    if store.alive[slot] {
+        observe(trace, &store.enabled[slot]);
+        observe(trace, &store.default_enabled[slot]);
+        observe(trace, &store.pending_destroy[slot]);
+        observe(trace, &store.flags[slot]);
+        observe(trace, &store.clone_roots[slot]);
+        observe(trace, &store.sources[slot]);
+        observe(trace, &store.parents[slot]);
+        observe(trace, &store.spawn_ids[slot].high);
+        observe(trace, &store.spawn_ids[slot].low);
+    }
+}
+
+var store: CrudeEntityStore = default;
+crude_entity_store_init(&store, convert(usize, ReferenceSlots));
+var trace = reference_trace("INTGINE_AUTHORED_SLOT_TRACE");
+var parent = ensure_sim_entity(&store, 0, 0, 0, true);
+if store.free_positions != null { trap("sequential authoring allocated a sparse index", 1); }
+var child = ensure_sim_entity(&store, ReferenceSlots - 1, 32768, -32769, false);
+crude_entity_store_set_parent(&store, child, parent);
+crude_entity_store_set_flags(&store, child, CrudeEntityPylon);
+crude_entity_store_set_enabled(&store, child, false);
+ensure_sim_entity(&store, ReferenceSlots - 1, -2, 65537, true);
+observe_slot(&trace, &store, child.index);
+
+var clone = crude_entity_store_clone_subtree(&store, child);
+observe_slot(&trace, &store, clone.index);
+crude_entity_store_mark_destroy_recursive(&store, clone);
+ensure_sim_entity(&store, convert(i32, clone.index), 71, -1, false);
+observe_slot(&trace, &store, clone.index);
+crude_entity_store_flush_destroy(&store);
+observe_slot(&trace, &store, clone.index);
+var reuse = create_sim_entity(&store, -1, -1, true);
+observe_slot(&trace, &store, reuse.index);
+
+for (var pass: i32 = 0; pass < 2; ++pass) {
+    for (var i: i32 = 0; i < ReferenceSlots; ++i) {
+        var slot = (i * 67 + 991) % ReferenceSlots;
+        var entry = ensure_sim_entity(&store, slot, i + 32767, -i - 1, i % 3 == 0);
+        observe_slot(&trace, &store, entry.index);
+    }
+    // Leave the parent and child in place. Destroy each other entity alone,
+    // then alternate explicit reauthoring with automatic allocation.
+    for (var i: i32 = 1; i < ReferenceSlots - 1; ++i) {
+        var slot = convert(usize, i);
+        var entity: CrudeEntityHandle = {index: slot, generation: store.generations[slot]};
+        crude_entity_store_destroy(&store, entity);
+        observe_slot(&trace, &store, slot);
+    }
+    for (var i: i32 = 1; i < ReferenceSlots / 2; ++i) {
+        var named = ensure_sim_entity(&store, i, i, -2, false);
+        observe_slot(&trace, &store, named.index);
+        var automatic = create_sim_entity(&store, i, i, true);
+        observe_slot(&trace, &store, automatic.index);
+    }
+}
+crude_entity_store_dispose(&store);
+if trace.checksum != 2349924746 { trap("authored slot sequence differs from standalone", 1); }
+
+// Tower worlds can exceed the original level format. Only the authored
+// provenance fields are narrowed. The free-list position and handle stay wide.
+var wide_slot: i32 = 65537;
+crude_entity_store_init(&store, convert(usize, wide_slot + 1));
+var wide = ensure_sim_entity(&store, wide_slot, wide_slot, wide_slot, true);
+if wide.index != convert(usize, wide_slot) || store.sources[wide.index] != 1 {
+    trap("wide authored slot lost its identity", 1);
+}
+var next = create_sim_entity(&store, 0, 0, true);
+if next.index != 1 { trap("wide sparse reservation changed free order", 1); }
+crude_entity_store_dispose(&store);
+if !trace.write { print(1); }

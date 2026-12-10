@@ -16,6 +16,8 @@ struct CrudeEntityStore {
     spawn_ids: CrudeEntitySpawnId*;
     spawn_sequences: SpawnSequence*;
     free_slots: usize*;
+    // Created on the first out-of-order reservation. Only free slots have an entry.
+    free_positions: i32*;
     free_count: usize;
     destruction_queue: vector(CrudeEntityHandle);
     alive: bool*;
@@ -47,6 +49,7 @@ var OneBitPerFlagByte: u64 = 72340172838076673;
 fn crude_entity_store_init(value: CrudeEntityStore*, capacity: usize): void {
     if capacity == 0 || capacity > 2147483647 { trap("entity capacity exceeds index range", 1); }
     value.free_slots = alloc(usize, capacity);
+    value.free_positions = null;
     value.free_count = capacity;
     value.allocated_slots = 0;
     vector_init(&value.destruction_queue);
@@ -92,6 +95,7 @@ fn crude_entity_store_dispose(value: CrudeEntityStore*): void {
     if value.spawn_sequences != null { free(value.spawn_sequences); }
     vector_dispose(&value.destruction_queue);
     if value.free_slots != null { free(value.free_slots); }
+    if value.free_positions != null { free(value.free_positions); }
     if value.generations != null { free(value.generations); }
     if value.alive != null { free(value.alive); }
     if value.enabled != null { free(value.enabled); }
@@ -148,6 +152,38 @@ fn create_sim_entity(value: CrudeEntityStore*, clone_root: i32, source: i32, def
         entity_origin_index(clone_root), entity_origin_index(source), default_enabled);
 }
 
+// Level loading may name arbitrary slots and revisit a live slot. Reauthoring
+// metadata preserves the entity's identity, current enable state and hierarchy.
+fn ensure_sim_entity(value: CrudeEntityStore*, index: i32, clone_root: i32, source: i32, default_enabled: bool): CrudeEntityHandle {
+    if index < 0 || convert(usize, index) >= value.capacity { trap("entity index out of range", 1); }
+    var slot = convert(usize, index);
+    var root = entity_origin_index(clone_root);
+    var origin = entity_origin_index(source);
+    if value.alive[slot] {
+        value.clone_roots[slot] = root;
+        value.sources[slot] = origin;
+        value.default_enabled[slot] = default_enabled;
+        return {index: slot, generation: value.generations[slot]};
+    }
+
+    var last = value.free_count - 1;
+    var next = value.free_slots[last];
+    if slot != next {
+        if value.free_positions == null {
+            value.free_positions = alloc(i32, value.capacity);
+            if value.free_positions == null { trap("cannot index free entity slots", 1); }
+            for (var pos: usize = 0; pos < value.free_count; ++pos) {
+                value.free_positions[value.free_slots[pos]] = convert(i32, pos);
+            }
+        }
+        var position = value.free_positions[slot];
+        value.free_slots[convert(usize, position)] = next;
+        value.free_positions[next] = position;
+    }
+    value.free_count = last;
+    return initialize_entity_slot(value, slot, root, origin, default_enabled);
+}
+
 fn crude_entity_store_unlink(value: CrudeEntityStore*, child: i32): void {
     var child_slot = convert(usize, child);
     var parent = value.parents[child_slot];
@@ -185,6 +221,7 @@ fn crude_entity_store_destroy(value: CrudeEntityStore*, handle: CrudeEntityHandl
             value.clone_roots[slot] = CrudeEntityInvalidIndex;
             value.sources[slot] = CrudeEntityInvalidIndex;
             value.generations[slot]++;
+            if value.free_positions != null { value.free_positions[slot] = convert(i32, value.free_count); }
             value.free_slots[value.free_count++] = slot;
             if slot == handle.index { return; }
             slot = convert(usize, parent);
