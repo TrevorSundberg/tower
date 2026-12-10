@@ -215447,3 +215447,17 @@ historical driver at `dcd640ac3`. It rejected `sizeof(state.seeds)` at the
 first array field. The sample keeps its existing `sizeof(decltype(...))`
 spelling for that toolchain. The live compiler uses the direct spelling for
 the formatter's six-byte UTF-8 scratch buffer.
+
+## Mach-O linker execution and deployment verification scheduling
+
+The handoff from tree `c382986c91ee541823ae994bce934d5745556d04` passed 12 actual Mach-O runs across x64 and ARM64 Darling guests. After checksum verification, each guest ran the raw and optimized LLD reference, Tower linker and CLI images from its architecture directory. The programs checked the callback, 64 KiB stack frame and unwind count and exited zero with identical output. Both guests powered off. Native macOS compiler installation remains unverified.
+
+Jenkins 437 completed 215 Playwright cases with two skips in 748 seconds. Its Node lane completed independently. Deployment verification then spent 53 seconds checking all 233 assets and the desktop and mobile workflows. The 20-minute executor timeout interrupted artifact archival. The packaged site is the input to both Playwright and deployment verification. The deployment verifier starts its own server on an ephemeral port and writes its report under `build/deployment-verification`. Node packaging tests write to a private temporary fixture.
+
+The parallel Linux recipe lets the deployment verifier use the next available slot after site preparation. The three-slot cap and all browser, Node, packaging and deployment assertions stay in place. The serial path still runs each command in order. No tests were removed.
+
+On the first local attempt all 233 assets matched and the deployment verifier finished both browser profiles in 60 seconds while Playwright was still running. That attempt missed the local gate because the display wrapper was absent. A mobile graphics interaction that stalled for two minutes passed in 15 seconds with the established 1600 × 1200 Xvfb display. The incomplete run did not qualify the candidate. The full retry uses this machine's working display.
+
+The display-enabled retry on base `4503153de` finished deployment in 72 seconds during Playwright and completed all five platform handoffs. The local deadline stopped the suite after case 216 of 217. A separate ten-case graphics run measured 77.417 seconds with the existing setup and 77.746 seconds when each fixture opened its graphics project directly. Both runs passed. The source change to those fixtures was discarded.
+
+The bootstrap comparison had occupied 61 seconds before site preparation. Its inputs are the frozen predecessor and the native successor from the completed core lane. The comparator writes to its own output directory. The parallel Linux recipe assigns four slots to those cross-target comparisons, one to platform checks and the remaining build slots to site preparation. Browser, Node and deployment jobs wait for the comparison and the packaged site. The target packs are still produced before site packaging. The execution and link assertions consume those packs alongside browser testing and finish before Node exports. The serial recipe performs the comparison before site preparation. All existing tests and their assertions are retained.
