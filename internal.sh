@@ -11,13 +11,30 @@ if (( $# > 1 )) || { (( $# == 1 )) && [[ $1 != --core ]]; }; then
   echo 'Usage: internal.sh [--core]' >&2
   exit 2
 fi
-started=$SECONDS
+# Timestamp each console line without changing the compiler or test reporters.
+if [[ ${TOWER_TIMING_CHILD:-} != "$BASHPID" ]]; then
+  timing_dir="$repo/build/qualification-timings"
+  mkdir -p "$timing_dir"
+  timing=${TOWER_CHECKPOINT_FILE:-$(mktemp "$timing_dir/run.XXXXXXXX")}
+  origin_ms=${TOWER_EXECUTOR_START_MS:-$(python3 -c 'import time; print(time.monotonic_ns() // 1000000)')}
+  printf 'Qualification checkpoints (elapsed milliseconds): %s\n' "$timing"
+  timer_bootstrap=$(bash playground/scripts/build-bootstrap.sh)
+  "$timer_bootstrap" scaffolding/tools/qualification_checkpoints.tower --jobs 1 --library \
+    --bedrock scaffolding/bedrock.tower --foundation scaffolding/foundation.tower -o "$timing_dir/checkpoints.o"
+  "$(llvm-config-19 --bindir)/clang" "$timing_dir/checkpoints.o" -o "$timing_dir/checkpoints"
+  if bash -c 'export TOWER_TIMING_CHILD=$BASHPID; exec bash "$@"' _ "$repo/internal.sh" "$@" 2>&1 \
+      | "$timing_dir/checkpoints" "$timing" "$origin_ms"; then exit 0; else result=$?; fi
+  printf 'Inspect the slowest checkpoints in %s. Reduce redundant tests, simplify fixtures and combine related assertions with shared setup.\n' "$timing" >&2
+  exit "$result"
+fi
+core_clock() { local uptime _; read -r uptime _ < /proc/uptime; printf '%s\n' "${uptime%%.*}"; }
+started=$(core_clock)
 core_budget=595  # Reserve the final five seconds for process-group termination.
 printf 'Starting native, ASan and TSan core checks\n'
 # Verify the normal pin once. An explicit predecessor override still passes through.
 bootstrap="$(timeout --kill-after=5s "${core_budget}s" bash playground/scripts/build-bootstrap.sh)" || {
   result=$?
-  printf 'Core bootstrap verification failed in %ds (exit %d)\n' "$((SECONDS - started))" "$result" >&2
+  printf 'Core bootstrap verification failed in %ds (exit %d)\n' "$(($(core_clock) - started))" "$result" >&2
   exit "$result"
 }
 export TOWER_BOOTSTRAP_COMPILER="$bootstrap"
@@ -27,45 +44,45 @@ if ! [[ $budget =~ ^[1-9][0-9]{0,8}$ ]]; then
   echo 'TOWER_BUILD_JOBS must be a positive integer' >&2
   exit 2
 fi
-lanes=3
-if (( budget < lanes )); then lanes=$budget; fi
-# A two-slot host starts both sanitizer builds together. At width three all
-# modes start together. Each child owns a separate CMake tree.
-order=(native address thread)
-if (( lanes == 2 )); then order=(address thread native); fi
-lane_args=()
-for i in "${!order[@]}"; do
-  jobs=$((budget / lanes + (i < budget % lanes)))
-  lane_args+=("${order[i]}" "$jobs")
-done
-printf 'Core build jobs: %s=%s %s=%s %s=%s\n' "${lane_args[@]}"
-# With two lanes the first returned slot starts native. With three, native
-# has its own reservation from launch. Each sanitizer returns its grant once.
-unset TOWER_CORE_CTEST_JOBS_FILE TOWER_RELEASE_CHECK_DIR
-if (( lanes > 1 )) || [[ ${1:-} != --core ]]; then
-  core_state=$(mktemp -d)
-  trap 'rm -rf -- "$core_state"' EXIT
-fi
-if [[ ${1:-} != --core ]]; then export TOWER_RELEASE_CHECK_DIR="$core_state"; fi
-if (( lanes > 1 )); then
-  export TOWER_CORE_CTEST_JOBS_FILE="$core_state/jobs"
-  available=0
-  if (( lanes == 3 )); then available=${lane_args[1]}; fi
-  printf '%d' "$available" >"$TOWER_CORE_CTEST_JOBS_FILE"
-fi
-# Include the preceding pin verification in the budget and allow five seconds
-# for the whole process group to stop before enforcing the ten-minute ceiling.
-remaining=$((core_budget - (SECONDS - started)))
-if (( remaining < 1 )); then echo 'Core time budget exhausted during bootstrap verification' >&2; exit 124; fi
-if printf '%s\n' "${lane_args[@]}" | timeout --kill-after=5s "${remaining}s" xargs -n 2 -P "$lanes" bash playground/scripts/check-core-lane.sh; then
-  printf 'Native, ASan and TSan core checks passed in %ds (including builds)\n' "$((SECONDS - started))"
-else
-  result=$?
-  printf 'Core checks failed in %ds (runner exit %d)\n' "$((SECONDS - started))" "$result" >&2
-  exit "$result"
-fi
-if [[ ${1:-} == --core ]]; then exit 0; fi
-unset TOWER_CORE_CTEST_JOBS_FILE
+core_state=$(mktemp -d)
+trap 'rm -rf -- "$core_state"' EXIT
+run_core() (
+  local budget=${TOWER_BUILD_JOBS:-4}
+  lanes=3
+  if (( budget < lanes )); then lanes=$budget; fi
+  # A two-slot host starts both sanitizer builds together. At width three all
+  # modes start together. Each child owns a separate CMake tree.
+  order=(native address thread)
+  if (( lanes == 2 )); then order=(address thread native); fi
+  lane_args=()
+  for i in "${!order[@]}"; do
+    jobs=$((budget / lanes + (i < budget % lanes)))
+    lane_args+=("${order[i]}" "$jobs")
+  done
+  printf 'Core build jobs: %s=%s %s=%s %s=%s\n' "${lane_args[@]}"
+  # With two lanes the first returned slot starts native. With three, native
+  # has its own reservation from launch. Each sanitizer returns its grant once.
+  unset TOWER_CORE_CTEST_JOBS_FILE TOWER_RELEASE_CHECK_DIR
+  if [[ ${1:-} != --core ]]; then export TOWER_RELEASE_CHECK_DIR="$core_state"; fi
+  if (( lanes > 1 )); then
+    export TOWER_CORE_CTEST_JOBS_FILE="$core_state/jobs"
+    available=0
+    if (( lanes == 3 )); then available=${lane_args[1]}; fi
+    printf '%d' "$available" >"$TOWER_CORE_CTEST_JOBS_FILE"
+  fi
+  # Include the preceding pin verification in the budget and allow five seconds
+  # for the whole process group to stop before enforcing the ten-minute ceiling.
+  remaining=$((core_budget - ($(core_clock) - started)))
+  if (( remaining < 1 )); then echo 'Core time budget exhausted during bootstrap verification' >&2; exit 124; fi
+  if printf '%s\n' "${lane_args[@]}" | timeout --kill-after=5s "${remaining}s" xargs -n 2 -P "$lanes" bash playground/scripts/check-core-lane.sh; then
+    printf 'Native, ASan and TSan core checks passed in %ds (including builds)\n' "$(($(core_clock) - started))"
+  else
+    result=$?
+    printf 'Core checks failed in %ds (runner exit %d)\n' "$(($(core_clock) - started))" "$result" >&2
+    exit "$result"
+  fi
+)
+if [[ ${1:-} == --core ]]; then run_core --core; exit 0; fi
 
 # The native lanes report their joined time above. Keep the rest of the release
 # visible in the Jenkins console even when it runs in a single Pipeline sh step.
@@ -88,28 +105,32 @@ sdk="${WASI_SDK_PATH:-$HOME/.cache/tower/wasi-sdk/wasi-sdk-34.0-x86_64-linux}"
 llvm_bin="$("${LLVM_CONFIG:-llvm-config-19}" --bindir)"
 llvm_lib="$("${LLVM_CONFIG:-llvm-config-19}" --libdir)"
 bash playground/scripts/setup-wasi.sh
-release_phase_boundary 'bootstrap comparison'
-(cd "$core_state" && sha256sum verify_release | cmp - verify_release.sha256) || {
-  echo 'Release verifier failed its same-build checksum before bootstrap comparison' >&2
-  exit 1
-}
-"$core_state/verify_release" --compare "$bootstrap" "$native/towerc" "$repo/scaffolding" "$native" "$llvm_bin/llvm-nm" "$repo/build/bootstrap-check" --jobs "$budget"
 release_phase_boundary
-# Site preparation and native platform packaging write to independent build directories.
-prepare_site() {
+check_bootstrap_comparison() {
+  release_phase_boundary 'bootstrap comparison'
+  (cd "$core_state" && sha256sum verify_release | cmp - verify_release.sha256) || {
+    echo 'Release verifier failed its same-build checksum before bootstrap comparison' >&2
+    exit 1
+  }
+  "$core_state/verify_release" --compare "$bootstrap" "$native/towerc" "$repo/scaffolding" "$native" "$llvm_bin/llvm-nm" "$repo/build/bootstrap-check" --jobs "$TOWER_BUILD_JOBS"
+  release_phase_boundary
+}
+prepare_reactors() {
   release_phase_boundary 'IDE reactor and tests'
   bash playground/scripts/build-wasm.sh --ide-test-only
-  native_sha=$(sha256sum "$native/towerc")
-  reactor_sha=$(sha256sum build/browser-wasi/tower.wasm)
+  cp build/browser-wasi/tower.wasm "$core_state/ide.wasm"
+  sha256sum "$core_state/ide.wasm" > "$core_state/ide.sha256"
   npm ci --prefix playground
-  TOWER_TEST_WASM="$repo/build/browser-wasi/tower.wasm" npm run test:ide --prefix playground
-  release_phase_boundary 'linker handoffs'
-  bash playground/scripts/check-linux-linkers.sh --accepted "${native_sha%% *}" "${reactor_sha%% *}"
+  TOWER_TEST_WASM="$core_state/ide.wasm" npm run test:ide --prefix playground
   # The compiler project and the static site both consume build/browser-wasi.
   release_phase_boundary 'portable reactor'
   bash playground/scripts/build-wasm.sh --with-llvm -DTOWER_IDE_TESTS=OFF
   release_phase_boundary 'threaded reactor'
   TOWER_WORK_TESTS=ON bash playground/scripts/build-threads.sh
+  release_phase_boundary
+}
+# LLVM and native packaging share the host tools build with core verification.
+prepare_site() {
   release_phase_boundary 'LLVM reactors and compiler packaging'
   TOWER_BROWSER_CROSS=ON bash playground/scripts/build-llvm.sh
   release_phase_boundary 'native and target link checks'
@@ -139,11 +160,19 @@ prepare_site() {
 check_browser_release() {
   release_phase_boundary 'Playwright'
   bash playground/scripts/check-release-browser.sh --reporter=list
+  release_phase_boundary
+}
+check_deployment() {
   release_phase_boundary 'deployment verification'
   npm run test:deployment --prefix playground
   release_phase_boundary
 }
 check_platforms() {
+  local native_sha reactor_sha
+  release_phase_boundary 'linker handoffs'
+  native_sha=$(sha256sum "$native/towerc")
+  read -r reactor_sha _ < "$core_state/ide.sha256"
+  TOWER_TEST_WASM="$core_state/ide.wasm" bash playground/scripts/check-linux-linkers.sh --accepted "${native_sha%% *}" "$reactor_sha"
   release_phase_boundary 'commit hook checks'
   python3 tests/test-precommit-gate.py
   release_phase_boundary 'language checks'
@@ -187,9 +216,9 @@ check_node_exports() {
 if (( budget >= 12 )); then
   # Bound Node worker discovery on machines whose CPU quota is smaller than their affinity mask.
   # Native packaging has finished by the time Node shares the executor with Chromium.
-  verification_cpus=$(python3 -c 'import os; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:8])))')
-  export verification_cpus repo sdk llvm_bin llvm_lib native core_state bootstrap budget
-  export -f prepare_site check_browser_release check_platforms check_node_exports release_phase_boundary release_failure
+  verification_cpus=$(python3 -c 'import os; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:4])))')
+  export verification_cpus repo sdk llvm_bin llvm_lib native core_state bootstrap budget started core_budget
+  export -f core_clock run_core prepare_reactors check_bootstrap_comparison prepare_site check_browser_release check_deployment check_platforms check_node_exports release_phase_boundary release_failure
   export release_phase phase_started
   # GNU timeout owns a separate process group. Forward a signal addressed to
   # this script as well as one sent to the enclosing Jenkins process group.
@@ -208,21 +237,30 @@ if (( budget >= 12 )); then
   trap 'stop_release 129' HUP
   trap 'stop_release 130' INT
   trap 'stop_release 143' TERM
-  # Platform packaging finishes while the much larger LLVM build is still
-  # compiling. Reserve one slot for packaging and give the rest to the site build.
-  TOWER_BUILD_JOBS=$((budget - 1)) MAKEFLAGS= MFLAGS= MAKELEVEL=0 \
-    timeout --kill-after=5s 0 make -rR -j2 -f - browser node-exports <<'MAKE' &
+  TOWER_BUILD_JOBS=$((budget - 4)) MAKEFLAGS= MFLAGS= MAKELEVEL=0 \
+    timeout --kill-after=5s 0 make -rR -j2 -f - browser deployment <<'MAKE' &
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
-.PHONY: site platforms browser node-exports
-site:
+.PHONY: core reactors site comparison platforms browser node-exports deployment
+core:
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; run_core
+reactors:
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" reactors "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=4 prepare_reactors
+site: core reactors
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" site "$$LINENO" "$$BASH_COMMAND"' ERR; prepare_site
-platforms:
+# Both checks use the verified native compiler. The comparison writes only
+# its private output and runs on the four slots reserved for handoff checks.
+comparison: core
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" comparison "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=4 check_bootstrap_comparison
+platforms: comparison reactors
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" platforms "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=1 check_platforms
 browser: site
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" browser "$$LINENO" "$$BASH_COMMAND"' ERR; check_browser_release
 node-exports: platforms site
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" node "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=8 check_node_exports
+# Deployment reads the same finished site on its own ephemeral HTTP port.
+deployment: node-exports
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" deployment "$$LINENO" "$$BASH_COMMAND"' ERR; check_deployment
 MAKE
   release_pid=$!
   if (( release_signal )); then stop_release "$release_signal"; fi
@@ -230,9 +268,13 @@ MAKE
   trap - HUP INT TERM
 else
   export TOWER_BUILD_JOBS="$budget"
+  run_core
+  prepare_reactors
+  check_bootstrap_comparison
   prepare_site
   check_platforms
   check_node_exports
   check_browser_release
+  check_deployment
 fi
 printf 'Linux build and local deployment validation passed. Website: playground/dist/\n'
