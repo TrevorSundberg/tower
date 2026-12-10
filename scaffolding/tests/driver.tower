@@ -139,11 +139,13 @@ fn driver_test_policies(): void {
 
 fn driver_test_process(self: u8*): void {
     var mapping: DriverMappedFile = default; var payload: u8[3];
-    payload[0] = *"a"; payload[1] = 0; payload[2] = *"z"; var payload_length: usize = 3;
-    driver_check(driver_write_file("driver mapped input.bin", &payload[0], payload_length)
-        && driver_platform_map("driver mapped input.bin", &mapping), "map explicit binary input");
+    payload[0] = *"a"; payload[1] = 0; payload[2] = *"\n"; var payload_length: usize = 3;
+    var output = fopen("driver mapped input.bin", "w");
+    driver_check(output != null, "open text-mode descriptor for binary output");
+    driver_platform_write(driver_test_file(output), &payload[0], payload_length);
+    driver_check(fclose(output) == 0 && driver_platform_map("driver mapped input.bin", &mapping), "map explicit binary input");
     driver_check(mapping.length == payload_length && mapping.data[0] == payload[0] && mapping.data[1] == 0
-        && mapping.data[2] == payload[2], "mapped input preserves embedded NUL and exact extent");
+        && mapping.data[2] == payload[2], "driver output and mapping preserve NUL, LF and exact extent");
     driver_platform_unmap(&mapping);
     driver_check(mapping.data == null && mapping.length == 0, "mapping closes without retaining a view");
     driver_check(driver_write_file("driver mapped input.bin", &payload[0], 0)
