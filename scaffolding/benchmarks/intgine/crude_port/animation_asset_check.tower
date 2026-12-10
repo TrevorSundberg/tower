@@ -1,0 +1,78 @@
+import tower;
+import asset_bytes;
+import gameplay.animation_asset;
+import gameplay.animation_value_types;
+import reference_trace;
+import ...library.sha256;
+
+fn observe_clip(trace: ReferenceTrace*, library: AnimationAssetLibrary, key: i64): void {
+    observe(trace, &key);
+    var clip: AnimationAssetClip = default;
+    var found = find_animation_clip(library, key, &clip);
+    observe(trace, &found);
+    if !found { return; }
+    observe(trace, &clip.key);
+    observe(trace, &clip.duration);
+    observe(trace, &clip.tracks.length);
+    for (var i: i32 = 0; i < clip.tracks.length; ++i) {
+        var track: AnimationAssetTrack;
+        if !read_animation_asset_track(library, clip, convert(usize, i), &track) { trap("missing baked track", 1); }
+        observe(trace, &track.binding);
+        observe(trace, &track.array_offset);
+        observe(trace, &track.component_size);
+        observe(trace, &track.member_offset);
+        observe(trace, &track.enabled_capacity);
+        observe(trace, &track.kind);
+        observe(trace, &track.blend);
+        var count = convert(i32, track.sample_bytes);
+        observe(trace, &count);
+        for (var j: usize = 0; j < track.sample_bytes; ++j) { observe(trace, &track.samples[j]); }
+    }
+}
+
+// A synthetic four-clip immutable asset written by the pinned standalone .NET builder.
+var bytes: u8[253] = {
+    49, 83, 65, 73, 84, 89, 236, 214, 27, 80, 1, 228, 195, 193, 188, 75,
+    39, 185, 6, 232, 252, 84, 248, 7, 219, 216, 102, 28, 243, 181, 0, 228,
+    33, 149, 60, 175, 65, 219, 135, 221, 132, 229, 23, 27, 117, 161, 231, 167,
+    108, 221, 238, 214, 0, 169, 181, 115, 126, 32, 137, 9, 153, 171, 31, 134,
+    253, 139, 121, 178, 105, 0, 0, 0, 4, 0, 0, 0, 47, 1, 0, 0,
+    0, 10, 0, 0, 0, 21, 0, 0, 0, 8, 0, 0, 0, 255, 255, 255,
+    255, 0, 0, 8, 0, 0, 0, 1, 0, 0, 0, 94, 99, 100, 101, 102,
+    103, 2, 0, 0, 0, 11, 0, 0, 0, 21, 0, 0, 0, 8, 0, 0,
+    0, 255, 255, 255, 255, 0, 0, 39, 0, 0, 0, 1, 0, 0, 0, 3,
+    0, 0, 0, 11, 0, 0, 0, 22, 0, 0, 0, 7, 0, 0, 0, 101,
+    0, 0, 0, 0, 0, 40, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 128, 3, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0,
+    0, 254, 255, 255, 255, 255, 255, 255, 255, 4, 0, 0, 0, 9, 0, 0,
+    0, 1, 0, 0, 0, 17, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0,
+    0, 45, 0, 0, 0, 2, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255,
+    127, 6, 0, 0, 0, 105, 0, 0, 0, 0, 0, 0, 0
+};
+var schema: Sha256Digest;
+copy(&schema.bytes[0], &bytes[sizeof(u32)], sizeof(decltype(schema.bytes)));
+var asset: AssetBytesView;
+if !asset_open(&bytes[0], countof(bytes), sizeof(AssetRange), &schema, &asset) { trap("unreadable original asset", 1); }
+var library: AnimationAssetLibrary;
+if !read_animation_library(asset, &library) { trap("invalid original clip table", 1); }
+var keys: i64[11] = {-9223372036854775808, -9223372036854775807, -3, -2, -1, 0, 16, 17, 18, 9223372036854775806, 9223372036854775807};
+var trace = reference_trace("INTGINE_ANIMATION_ASSET_TRACE");
+for (var i: usize = 0; i < countof(keys); ++i) { observe_clip(&trace, library, keys[i]); }
+if trace.checksum != 2975500018 { trap("clip and track observations differ from standalone", 1); }
+
+var found: AnimationAssetClip = default;
+if !find_animation_clip(library, -2, &found) { trap("missing bounds fixture", 1); }
+var track: AnimationAssetTrack = {binding: -7, ..default};
+if read_animation_asset_track(library, found, convert(usize, found.tracks.length), &track) || track.binding != -7 {
+    trap("out-of-range track altered the destination", 1);
+}
+var damaged = found;
+damaged.tracks.offset = -1;
+if read_animation_asset_track(library, damaged, 0, &track) { trap("invalid track range accepted", 1); }
+var packed = bits(PackedTrack*, asset.data + convert(usize, found.tracks.offset));
+var bad_range: AssetRange = {offset: 0, length: 1};
+write_animation_sample(&packed.samples[0], bad_range);
+if read_animation_asset_track(library, found, 0, &track) || track.binding != -7 { trap("invalid sample range accepted", 1); }
+write_animation_sample(asset.data, bad_range);
+if read_animation_library(asset, &library) { trap("invalid root range accepted", 1); }
+if !trace.write { print(1); }

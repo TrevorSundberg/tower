@@ -1,0 +1,80 @@
+import tower;
+import animation_value_types;
+import .asset_bytes;
+
+// The standalone asset is byte-packed. Fields wider than one byte may start at any address.
+struct PackedClip {
+    key: u8[sizeof(i64)];
+    duration: u8[sizeof(i32)];
+    tracks: u8[sizeof(AssetRange)];
+}
+struct PackedTrack {
+    binding: u8[sizeof(i32)];
+    array_offset: u8[sizeof(i32)];
+    component_size: u8[sizeof(i32)];
+    member_offset: u8[sizeof(i32)];
+    enabled_capacity: u8[sizeof(i32)];
+    kind: u8;
+    blend: u8;
+    samples: u8[sizeof(AssetRange)];
+}
+struct AnimationAssetLibrary { asset: AssetBytesView; clips: PackedClip*; count: usize; }
+struct AnimationAssetClip { key: i64; duration: i32; tracks: AssetRange; }
+struct AnimationAssetTrack {
+    binding: i32;
+    array_offset: i32;
+    component_size: i32;
+    member_offset: i32;
+    enabled_capacity: i32;
+    kind: AnimationValueKind;
+    blend: AnimationBlend;
+    samples: u8*;
+    sample_bytes: usize;
+}
+
+// The asset owner retains the original bytes until all library, clip and sample views drain.
+fn read_animation_library(asset: AssetBytesView, result: AnimationAssetLibrary*): bool {
+    if result == null || asset.data == null || asset.root_size != sizeof(AssetRange) || asset.length < asset.root_size { return false; }
+    var range = read_animation_sample(AssetRange, asset.data);
+    var data: u8*;
+    if !asset_span(asset, range, sizeof(PackedClip), &data) { return false; }
+    *result = {asset: asset, clips: bits(PackedClip*, data), count: convert(usize, range.length)};
+    return true;
+}
+
+// The standalone builder orders clips by signed 64-bit key.
+fn find_animation_clip(library: AnimationAssetLibrary, key: i64, result: AnimationAssetClip*): bool {
+    if result == null { return false; }
+    var lower: usize = 0;
+    var upper = library.count;
+    while lower < upper {
+        var middle = lower + (upper - lower - 1) / 2;
+        var clip = &library.clips[middle];
+        var candidate = read_animation_sample(i64, &clip.key[0]);
+        if candidate == key {
+            *result = {key: key, duration: read_animation_sample(i32, &clip.duration[0]),
+                tracks: read_animation_sample(AssetRange, &clip.tracks[0])};
+            return true;
+        }
+        if candidate < key { lower = middle + 1; } else { upper = middle; }
+    }
+    return false;
+}
+
+fn read_animation_asset_track(library: AnimationAssetLibrary, clip: AnimationAssetClip, index: usize, result: AnimationAssetTrack*): bool {
+    var data: u8*;
+    if result == null || !asset_span(library.asset, clip.tracks, sizeof(PackedTrack), &data) ||
+        index >= convert(usize, clip.tracks.length) { return false; }
+    var track = &bits(PackedTrack*, data)[index];
+    var range = read_animation_sample(AssetRange, &track.samples[0]);
+    var samples: u8*;
+    if !asset_span(library.asset, range, sizeof(u8), &samples) { return false; }
+    *result = {binding: read_animation_sample(i32, &track.binding[0]),
+        array_offset: read_animation_sample(i32, &track.array_offset[0]),
+        component_size: read_animation_sample(i32, &track.component_size[0]),
+        member_offset: read_animation_sample(i32, &track.member_offset[0]),
+        enabled_capacity: read_animation_sample(i32, &track.enabled_capacity[0]),
+        kind: bits(AnimationValueKind, track.kind), blend: bits(AnimationBlend, track.blend),
+        samples: samples, sample_bytes: convert(usize, range.length)};
+    return true;
+}

@@ -1,0 +1,100 @@
+import tower;
+import animation_runner;
+import animation_value_types;
+import .abstractions;
+import .animation_rotation;
+import .animation_sampling;
+import .simulation_components;
+import ..fixed_point.fixed_q32;
+import ..fixed_point.fixed_vec2;
+import ..fixed_point.fixed_vec3;
+import ....library.entity_types;
+
+// Component identity belongs to the schema's world. The asset owner keeps samples live for the entire read.
+struct AnimationTrackView {
+    binding: usize;
+    component: Entity*;
+    member_offset: usize;
+    kind: AnimationValueKind;
+    blend: AnimationBlend;
+    samples: u8*;
+    sample_bytes: usize;
+}
+struct AnimationClipView { duration: i32; tracks: AnimationTrackView*; track_count: usize; }
+
+fn animation_track_interval(duration: i32, time: AnimationTime, wrap: CurveWrap): SampleInterval {
+    if duration <= 0 || duration >= 2147483647 { trap("invalid animation clip duration", 1); }
+    if time.exact_frame == NoExactAnimationFrame { return animation_locate(duration + 1, time.normalized, wrap); }
+    var index = animation_frame_index(duration + 1, time.exact_frame, wrap);
+    return {from: index, to: index, ..default};
+}
+
+fn animation_sample_size(kind: AnimationValueKind): usize {
+    var widths: usize[12] = {sizeof(u8), sizeof(i16), sizeof(i32), sizeof(i64), sizeof(bool), sizeof(FixedQ32),
+        sizeof(FixedVec2), sizeof(FixedVec3), sizeof(FixedRotation), sizeof(i32), sizeof(bool), sizeof(bool)};
+    var index = convert(usize, bits(u8, kind));
+    if index >= countof(widths) { trap("unknown animation value kind", 1); }
+    return widths[index];
+}
+fn animation_allows_blend(kind: AnimationValueKind, blend: AnimationBlend): bool {
+    if blend == AnimationBlend.Step { return true; }
+    if blend == AnimationBlend.Angle { return kind == AnimationValueKind.Fixed; }
+    if blend == AnimationBlend.Rotation { return kind == AnimationValueKind.Quaternion; }
+    return blend == AnimationBlend.Linear && (kind == AnimationValueKind.Byte || kind == AnimationValueKind.Short ||
+        kind == AnimationValueKind.Int || kind == AnimationValueKind.Fixed || kind == AnimationValueKind.Vector2 || kind == AnimationValueKind.Vector3);
+}
+fn interpolate_animation_integer(T: type, a: u8*, b: u8*, fraction: FixedQ32): T {
+    var from = convert(i32, read_animation_sample(T, a));
+    var to = convert(i32, read_animation_sample(T, b));
+    return convert(T, animation_integer(from, to, fraction, AnimationRounding.NearestEven));
+}
+fn sample_animation_value(track: AnimationTrackView*, duration: i32, interval: SampleInterval, destination: u8*, width: usize): void {
+    var size = animation_sample_size(track.kind);
+    if destination == null || size > width || track.samples == null || !animation_allows_blend(track.kind, track.blend) {
+        trap("invalid animation value destination or blend", 1);
+    }
+    if track.sample_bytes == size { copy(destination, track.samples, size); return; }
+    if duration <= 0 || duration >= 2147483647 || track.sample_bytes % size != 0 ||
+        track.sample_bytes / size != convert(usize, duration + 1) || interval.from < 0 || interval.to < 0 ||
+        interval.from > duration || interval.to > duration { trap("invalid animation sample range", 1); }
+    var a = track.samples + convert(usize, interval.from) * size;
+    if track.blend == AnimationBlend.Step || interval.fraction.raw == 0 { copy(destination, a, size); return; }
+    var b = track.samples + convert(usize, interval.to) * size;
+    var t = interval.fraction;
+    if track.kind == AnimationValueKind.Byte { write_animation_sample(destination, interpolate_animation_integer(u8, a, b, t)); return; }
+    if track.kind == AnimationValueKind.Short { write_animation_sample(destination, interpolate_animation_integer(i16, a, b, t)); return; }
+    if track.kind == AnimationValueKind.Int { write_animation_sample(destination, interpolate_animation_integer(i32, a, b, t)); return; }
+    if track.kind == AnimationValueKind.Fixed {
+        var from = read_animation_sample(FixedQ32, a); var to = read_animation_sample(FixedQ32, b);
+        write_animation_sample(destination, track.blend == AnimationBlend.Angle ? animation_angle(from, to, t) : animation_linear(from, to, t));
+        return;
+    }
+    if track.kind == AnimationValueKind.Vector2 {
+        write_animation_sample(destination, animation_linear2(read_animation_sample(FixedVec2, a), read_animation_sample(FixedVec2, b), t)); return;
+    }
+    if track.kind == AnimationValueKind.Vector3 {
+        write_animation_sample(destination, animation_linear3(read_animation_sample(FixedVec3, a), read_animation_sample(FixedVec3, b), t)); return;
+    }
+    write_animation_sample(destination, animation_rotation(read_animation_sample(FixedRotation, a), read_animation_sample(FixedRotation, b), t));
+}
+
+// Sample into a caller-owned component copy. Structural tracks and object references have no effect here.
+fn sample_component_interval(T: type, component: ComponentKind(T), runner: AnimationRunner*, clip: AnimationClipView,
+    entity: CrudeEntityId, interval: SampleInterval, value: T*): void {
+    if value == null { trap("missing animation preview destination", 1); }
+    if clip.track_count != 0 && clip.tracks == null { trap("missing animation tracks", 1); }
+    for (var i: usize = 0; i < clip.track_count; ++i) {
+        var track = &clip.tracks[i];
+        if track.component != component.entity || track.kind == AnimationValueKind.Reference ||
+            track.kind == AnimationValueKind.EntityEnabled || track.kind == AnimationValueKind.ComponentEnabled { continue; }
+        if track.binding >= countof(runner.bound_targets) { trap("invalid animation target slot", 1); }
+        if !crude_entity_id_equals(entity, runner.bound_targets[track.binding]) { continue; }
+        if track.member_offset > sizeof(T) { trap("animation member outside component", 1); }
+        sample_animation_value(track, clip.duration, interval, bits(u8*, value) + track.member_offset, sizeof(T) - track.member_offset);
+    }
+}
+fn sample_animated_component(T: type, component: ComponentKind(T), runner: AnimationRunner*, clip: AnimationClipView,
+    entity: CrudeEntityId, time: FixedQ32, value: T*): void {
+    var interval = animation_track_interval(clip.duration, {normalized: time, exact_frame: NoExactAnimationFrame}, runner.wrap);
+    sample_component_interval(component, runner, clip, entity, interval, value);
+}

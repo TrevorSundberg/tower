@@ -22,8 +22,8 @@ fn animation_locate(count: i32, time: FixedQ32, wrap: CurveWrap): SampleInterval
         fraction: {raw: position.raw % FixedQ32Unit}};
 }
 
-fn animation_frame(T: type, samples: T*, count: i32, frame: i64, wrap: CurveWrap): T {
-    if count <= 0 || samples == null { trap("empty animation sample span", 1); }
+fn animation_frame_index(count: i32, frame: i64, wrap: CurveWrap): i32 {
+    if count <= 0 { trap("empty animation sample span", 1); }
     var last = convert(i64, count - 1);
     var index = frame;
     if wrap == CurveWrap.Clamp {
@@ -31,13 +31,18 @@ fn animation_frame(T: type, samples: T*, count: i32, frame: i64, wrap: CurveWrap
         if index > last { index = last; }
     } else {
         if wrap != CurveWrap.Loop && wrap != CurveWrap.PingPong { trap("invalid frame wrap", 1); }
-        if last == 0 { return samples[0]; }
+        if last == 0 { return 0; }
         var period = wrap == CurveWrap.Loop ? last : 2 * last;
         index %= period;
         if index < 0 { index += period; }
         if index > last { index = period - index; }
     }
-    return samples[convert(usize, index)];
+    return convert(i32, index);
+}
+
+fn animation_frame(T: type, samples: T*, count: i32, frame: i64, wrap: CurveWrap): T {
+    if samples == null { trap("empty animation sample span", 1); }
+    return samples[animation_frame_index(count, frame, wrap)];
 }
 
 fn animation_keys_valid(T: type, keys: TimedKey(T)*, count: usize): bool {

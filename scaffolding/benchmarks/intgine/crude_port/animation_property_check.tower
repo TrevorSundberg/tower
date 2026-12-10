@@ -1,0 +1,87 @@
+import tower;
+import abstractions;
+import animation_curve;
+import animation_rotation;
+import animation_sampling;
+import gameplay.animation_property;
+import gameplay.animation_value_types;
+import gameplay.animation_runner;
+import reference_trace;
+import simulation_components;
+import .fixed_point.fixed_q32;
+import ...host.memory;
+import ...host.work_portable;
+import ...library.entities;
+
+export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected property finalizer", 1); }
+struct PreviewComponent { bytes: u8[43]; }
+struct OtherComponent { unused: u8; }
+
+fn key_data(bytes: u8*, kind: AnimationValueKind, key: i32): void {
+    var width = animation_sample_size(kind);
+    for (var i: usize = 0; i < width; ++i) {
+        bytes[i] = convert(u8, (convert(usize, key) * 131 + i * 61 + 3) & 255);
+    }
+    if kind == AnimationValueKind.Bool || kind == AnimationValueKind.EntityEnabled || kind == AnimationValueKind.ComponentEnabled {
+        bytes[0] = convert(u8, key & 1);
+    }
+    if kind == AnimationValueKind.Reference { write_animation_sample(bytes, key - 1); }
+    if kind == AnimationValueKind.Quaternion {
+        var values: FixedRotation[3] = default;
+        values[0].w.raw = FixedQ32Unit;
+        values[1].z.raw = FixedQ32Unit;
+        values[2].w.raw = -FixedQ32Unit;
+        write_animation_sample(bytes, values[key]);
+    }
+}
+fn check_property(kind: AnimationValueKind, blend: AnimationBlend, count: i32, schema: ComponentKind(PreviewComponent),
+    other: ComponentKind(OtherComponent), trace: ReferenceTrace*, inputs: bool): void {
+    var bytes: u8[1 + 3 * sizeof(FixedRotation)] = default;
+    var samples = &bytes[1];
+    var size = animation_sample_size(kind);
+    for (var i: i32 = 0; i < count; ++i) { key_data(samples + convert(usize, i) * size, kind, i); }
+    var tracks: AnimationTrackView[3];
+    tracks[0] = {binding: 0, component: other.entity, member_offset: 0, kind: kind, blend: blend,
+        samples: samples, sample_bytes: convert(usize, count) * size};
+    tracks[1] = tracks[0]; tracks[1].component = schema.entity; tracks[1].binding = 1;
+    tracks[2] = tracks[0]; tracks[2].component = schema.entity; tracks[2].member_offset = 3;
+    var clip: AnimationClipView = {duration: 2, tracks: &tracks[0], track_count: countof(tracks)};
+    var runner: AnimationRunner = default;
+    var id = crude_entity_id(7, 3);
+    runner.bound_targets[0] = id;
+    runner.bound_targets[1] = crude_entity_id(7, 2);
+    var wire: ReferenceTrace = {write: inputs, ..default};
+    if inputs {
+        observe(&wire, &kind); observe(&wire, &blend); observe(&wire, &count);
+        for (var i: usize = 0; i < tracks[2].sample_bytes; ++i) { observe(&wire, &samples[i]); }
+    }
+    var times: i64[11] = {-FixedQ32Unit - 1, -1, 0, 1, FixedQ32Unit / 4, FixedQ32Unit / 2 - 1,
+        FixedQ32Unit / 2, 3 * FixedQ32Unit / 4, FixedQ32Unit - 1, FixedQ32Unit, FixedQ32Unit + 1};
+    for (var wrap: u8 = 0; wrap < 3; ++wrap) {
+        runner.wrap = bits(CurveWrap, wrap);
+        for (var i: usize = 0; i < countof(times); ++i) {
+            var preview: PreviewComponent;
+            for (var j: usize = 0; j < countof(preview.bytes); ++j) { preview.bytes[j] = convert(u8, j + 111); }
+            sample_animated_component(schema, &runner, clip, id, {raw: times[i]}, &preview);
+            if inputs { observe(&wire, &times[i]); } else { observe(trace, &preview); }
+        }
+    }
+}
+var store = entity_store_create();
+var schema = register_component(PreviewComponent, store);
+var other = register_component(OtherComponent, store);
+var trace = reference_trace("INTGINE_PROPERTY_TRACE");
+var inputs = getenv("INTGINE_PROPERTY_INPUT") != null;
+for (var index: u8 = 0; index <= bits(u8, AnimationValueKind.ComponentEnabled); ++index) {
+    var kind = bits(AnimationValueKind, index);
+    for (var mode: u8 = 0; mode <= bits(u8, AnimationBlend.Rotation); ++mode) {
+        var blend = bits(AnimationBlend, mode);
+        if !animation_allows_blend(kind, blend) { continue; }
+        check_property(kind, blend, 1, schema, other, &trace, inputs);
+        check_property(kind, blend, 3, schema, other, &trace, inputs);
+    }
+}
+entity_release(schema.entity); entity_release(other.entity);
+if !entity_store_dispose(store) { trap("retained preview schema", 1); }
+if !inputs && trace.checksum != 3513669611 { trap("animation property differs from standalone", 1); }
+if !inputs && !trace.write { print(1); }

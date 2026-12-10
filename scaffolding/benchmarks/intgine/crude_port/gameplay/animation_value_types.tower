@@ -1,0 +1,14 @@
+import tower;
+
+enum AnimationValueKind: u8 { Byte, Short, Int, Long, Bool, Fixed, Vector2, Vector3, Quaternion, Reference, EntityEnabled, ComponentEnabled }
+enum AnimationBlend: u8 { Step, Linear, Angle, Rotation }
+
+fn read_animation_sample(T: type, source: u8*): T {
+    var value: T;
+    copy(bits(u8*, &value), source, sizeof(T));
+    return value;
+}
+
+fn write_animation_sample(T: type, destination: u8*, value: T): void {
+    copy(destination, bits(u8*, &value), sizeof(T));
+}
