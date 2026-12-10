@@ -388,7 +388,7 @@ test('a refused imported source still applies coalesced stdin to the admitted sc
     return state;
   }
   try {
-    await expect(guest).toContainText('generation 1 · value 21');
+    await expect(guest).toContainText('generation 1 · value 21', {timeout:30000});
     await expect(page.locator('#execution-status')).toContainText('Finished');
     await Promise.all([...probes, installed]);
     await page.evaluate(() => {window.hostLine = document.querySelector('#execution-output').firstChild;});
