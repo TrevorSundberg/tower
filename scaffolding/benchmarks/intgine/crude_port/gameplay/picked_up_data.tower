@@ -1,0 +1,33 @@
+import tower;
+import player;
+import .entity_store;
+import .switchable_components;
+import ....library.entities;
+
+// The standalone bridge packs eight signed words at byte alignment. Each
+// returned value owns its bytes, including the unused entries.
+struct PickedUpData { indices: u8[PlayerPickupSlots * sizeof(i16)]; }
+
+fn contains_pickup(data: PickedUpData*, entity_index: i32): bool {
+    for (var offset: usize = 0; offset < sizeof(data.indices); offset += sizeof(i16)) {
+        var entry: i16;
+        copy(bits(u8*, &entry), &data.indices[offset], sizeof(entry));
+        if convert(i32, entry) == entity_index { return true; }
+    }
+    return false;
+}
+
+// The coordinator reads after joining the owning tick. Disabled player rows
+// remain queryable. A stale identity or missing component returns cleared data.
+fn try_read_player_pickups(C: type, entities: CrudeEntityStore*, player: CrudeEntityHandle,
+    players: SwitchableKind(Player), context: C*, resolve: function(Entity*, C*, CrudeEntityHandle), out: PickedUpData*): bool {
+    *out = default;
+    if !crude_entity_store_is_valid(entities, player) { return false; }
+    var node = resolve(context, player);
+    if node == null { return false; }
+    var cell = entity_component_get(node, players.row.entity);
+    if cell == null { return false; }
+    var row = bits(SwitchableValue(Player)*, entity_component_data(cell));
+    copy(&out.indices[0], bits(u8*, &row.value.pickup_indices[0]), sizeof(out.indices));
+    return true;
+}

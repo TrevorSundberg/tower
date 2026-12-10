@@ -1,0 +1,69 @@
+import tower;
+import gameplay.picked_up_data;
+import gameplay.player;
+import entity_store;
+import reference_trace;
+import switchable_components;
+import ...host.memory;
+import ...host.work_portable;
+import ...library.entities;
+
+export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void {
+    trap("unexpected pickup data finalizer", 1);
+}
+struct Fixture { nodes: Entity*[3]; }
+fn resolve_node(fixture: Fixture*, id: CrudeEntityHandle): Entity* { return fixture.nodes[id.index]; }
+struct PackedPickupProbe { prefix: u8; data: PickedUpData; suffix: u8; }
+
+var registry = entity_store_create();
+var kinds = register_players(registry);
+var entities: CrudeEntityStore = default;
+var fixture: Fixture = default;
+crude_entity_store_init(&entities, countof(fixture.nodes));
+var actor = crude_entity_store_create(&entities);
+var missing = crude_entity_store_create(&entities);
+var dead = crude_entity_store_create(&entities);
+crude_entity_store_destroy(&entities, dead);
+fixture.nodes[actor.index] = entity_create(registry);
+fixture.nodes[missing.index] = entity_create(registry);
+var node = fixture.nodes[actor.index];
+var player = add_player(node, kinds, default, true);
+var handles: CrudeEntityHandle[5] = {actor, missing, dead, {index: actor.index, generation: 0}, {index: entities.capacity, generation: 1}};
+var trace = reference_trace("INTGINE_PICKED_UP_TRACE");
+var seed: u32 = 1618033;
+for (var scene: i32 = 0; scene < 256; ++scene) {
+    if try_set_component_enabled(node, kinds, scene % 2 == 0) != EnableResult.Applied { trap("cannot change player enable state", 1); }
+    crude_entity_store_set_enabled(&entities, actor, (scene & 2) == 0);
+    player.pickup_count = convert(i16, scene % 11 - 1);
+    for (var i: usize = 0; i < countof(player.pickup_indices); ++i) {
+        seed = seed * 1664525 + 1013904223;
+        player.pickup_indices[i] = scene == 0 ? 0 : bits(i16, convert(u16, seed >> 16));
+    }
+    if scene == 1 { player.pickup_indices[0] = -32768; player.pickup_indices[7] = 32767; }
+    for (var h: usize = 0; h < countof(handles); ++h) {
+        var probe: PackedPickupProbe;
+        fill(bits(u8*, &probe), 165, sizeof(probe));
+        var ok = try_read_player_pickups(&entities, handles[h], kinds, &fixture, resolve_node, &probe.data);
+        if sizeof(probe) != sizeof(probe.data) + 2 || probe.prefix != 165 || probe.suffix != 165 { trap("pickup data layout", 1); }
+        observe(&trace, &ok);
+        observe(&trace, &probe.data);
+        for (var i: usize = 0; i < countof(player.pickup_indices); ++i) {
+            var query = convert(i32, player.pickup_indices[i]);
+            var exact = contains_pickup(&probe.data, query);
+            var wide = contains_pickup(&probe.data, query + 65536);
+            observe(&trace, &exact); observe(&trace, &wide);
+        }
+        var saved = player.pickup_indices[0];
+        player.pickup_indices[0] = ~saved;
+        var retained = contains_pickup(&probe.data, convert(i32, saved));
+        var zero = contains_pickup(&probe.data, 0);
+        observe(&trace, &retained); observe(&trace, &zero);
+        player.pickup_indices[0] = saved;
+    }
+}
+entity_release(node); entity_release(fixture.nodes[missing.index]);
+release_switchable(&kinds);
+if !entity_store_dispose(registry) { trap("pickup query retained its world", 1); }
+crude_entity_store_dispose(&entities);
+if trace.checksum != 2888974007 { trap("pickup data differs from standalone", 1); }
+if !trace.write { print(1); }
