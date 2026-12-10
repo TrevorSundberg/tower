@@ -1,0 +1,120 @@
+import tower;
+import gameplay.item_pickup;
+import gameplay.ghost_state;
+import gameplay.health;
+import gameplay.map_components;
+import gameplay.match_session;
+import gameplay.picked_up_data;
+import gameplay.player;
+import gameplay.player_equipment;
+import gameplay.player_wire;
+import abstractions;
+import entity_store;
+import event_abi;
+import event_store;
+import physics.colliders;
+import reference_trace;
+import simulation;
+import simulation_components;
+import switchable_components;
+import ...host.memory;
+import ...host.work_portable;
+import ...library.entities;
+import ...library.platform;
+import ...library.test_data;
+
+export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected pickup finalizer", 1); }
+enum StartingWeapon: i32 { Ordinary, Flag, Missing }
+struct PickupScene {
+    flags: i32; starting_weapon: StartingWeapon; same_team: i32; enabled: i32; ghost: i32; health: i32;
+    ammo: i32; difference: i32; count: i32; known: i32; capture_mode: i32;
+}
+struct PickupWorld { nodes: Entity*[5]; full_count: i32; }
+fn pickup_node(world: PickupWorld*, handle: CrudeEntityHandle): Entity* { return world.nodes[handle.index]; }
+fn pickup_full(world: PickupWorld*): void { ++world.full_count; }
+
+fn run_pickup(scene: PickupScene, trace: ReferenceTrace*): void {
+    var world: PickupWorld = default;
+    var sim: Simulation(i32) = default;
+    simulation_initialize(&sim, countof(world.nodes));
+    var store = entity_store_create();
+    var players = register_players(store);
+    var kinds: PickupKinds = {health: {identity: register_component(CrudeEntityHandle, store), health: register_component(Health, store)},
+        weapons: register_weapons(store), owners: register_map_owners(store), matches: register_matches(store),
+        ghosts: {circles: register_switchable(CircleShape, store, null), points: register_switchable(SweptPointShape, store, null)}};
+    var ids: CrudeEntityHandle[countof(world.nodes)];
+    for (var i: usize = 0; i < countof(world.nodes); ++i) {
+        ids[i] = crude_entity_store_create(&sim.entities);
+        world.nodes[i] = entity_create(store);
+        add_sim_component(world.nodes[i], kinds.health.identity, ids[i]);
+    }
+    var health = add_sim_component(world.nodes[0], kinds.health.health, {current: convert(i16, scene.health), maximum: 3});
+    add_switchable(world.nodes[0], kinds.owners, default, true).team_index = 0;
+    sim_component(world.nodes[0], kinds.owners.row).value.player_index = 0;
+    add_switchable(world.nodes[1], kinds.owners, default, false).team_index = convert(i16, 1 - scene.same_team);
+    add_switchable(world.nodes[0], kinds.ghosts.circles, {flags: scene.ghost, ..default}, false);
+    var session = add_switchable(world.nodes[4], kinds.matches, default, true);
+    session.game = scene.capture_mode != 0 ? CrudeGameMode.CaptureTheFlag : CrudeGameMode.DeathMatch;
+    session.round = 2;
+    var item = add_switchable(world.nodes[1], kinds.weapons, default, scene.enabled != 0);
+    item.maximum_ammo = 9;
+    add_switchable(world.nodes[3], kinds.weapons, default, false);
+    var held = add_switchable(world.nodes[2], kinds.weapons, default, false);
+    *held = *item;
+    if scene.difference == 1 { ++held.projectile.entity_index; }
+    if scene.difference == 2 { ++held.cooldown_frames; }
+    if scene.difference == 3 { ++held.projectiles_per_shot; }
+    if scene.difference == 4 { ++held.spread_degrees; }
+    if scene.difference == 5 { ++held.maximum_ammo; }
+    crude_entity_store_set_flags(&sim.entities, ids[1], convert(u8, scene.flags));
+    if scene.starting_weapon == StartingWeapon.Flag { crude_entity_store_set_flags(&sim.entities, ids[2], CrudeEntityFlagPickup); }
+    var player = add_player(world.nodes[0], players, default, true);
+    *player = default;
+    player.current_weapon.entity_index = scene.starting_weapon == StartingWeapon.Missing ? -1 : 2; player.weapon_before_flag.entity_index = 3;
+    player.remaining_ammo = scene.ammo; player.ammo_before_flag = 11;
+    player.pickup_count = convert(i16, scene.count);
+    if scene.known != 0 { player.pickup_indices[countof(player.pickup_indices) - 1] = 1; }
+    sim.frame = 5;
+    for (var touch: i32 = 0; touch < 2; ++touch) {
+        var first = sim.events.count;
+        apply_item_pickup(&sim, kinds, ids[0], player, ids[1], &world, pickup_node, pickup_full);
+        var pickups: PickedUpData;
+        if !try_read_player_pickups(&sim.entities, ids[0], players, &world, pickup_node, &pickups) ||
+            !test_bytes_equal(&pickups.indices[0], bits(u8*, &player.pickup_indices[0]), sizeof(pickups)) { trap("pickup readback differs", 1); }
+        var wire = player_to_wire(player);
+        observe(trace, &wire); observe(trace, health); observe(trace, &session.scores.points[0]); observe(trace, &world.full_count);
+        var count = convert(i32, sim.events.count - first); observe(trace, &count);
+        for (var i = first; i < sim.events.count; ++i) {
+            var event: CrudeEvent;
+            if !crude_event_store_try_get(&sim.events, i, &event) { trap("missing pickup event", 1); }
+            var record = event_wire(&event); observe(trace, &record);
+        }
+    }
+    for (var i: usize = 0; i < countof(world.nodes); ++i) { entity_release(world.nodes[i]); }
+    release_switchable(&kinds.weapons); release_switchable(&kinds.owners); release_switchable(&kinds.matches);
+    release_switchable(&kinds.ghosts.circles); release_switchable(&kinds.ghosts.points);
+    release_switchable(&players);
+    entity_release(kinds.health.health.entity); entity_release(kinds.health.identity.entity);
+    if !entity_store_dispose(store) { trap("pickup retained ECS data", 1); }
+    simulation_dispose(&sim);
+}
+
+var trace = reference_trace("INTGINE_ITEM_PICKUP_TRACE");
+var generate = getenv("INTGINE_ITEM_PICKUP_INPUT") != null;
+var counts: i32[4] = {0, 1, convert(i32, PlayerPickupSlots) - 1, convert(i32, PlayerPickupSlots)};
+var flag_sets: u8[8] = {0, CrudeEntityWeaponPickup, CrudeEntityHealthPickup, CrudeEntityHealthPickup | CrudeEntityWeaponPickup,
+    CrudeEntityFlagPickup, CrudeEntityFlagPickup | CrudeEntityWeaponPickup, CrudeEntityFlagPickup | CrudeEntityHealthPickup, CrudeEntityPickup};
+for (var flag_index: usize = 0; flag_index < countof(flag_sets); ++flag_index) {
+    for (var scenario: i32 = 0; scenario < 256; ++scenario) {
+        var initial = flag_index == 0 && scenario == 0 ? StartingWeapon.Missing : convert(StartingWeapon, scenario & 1);
+        var scene: PickupScene = {flags: convert(i32, flag_sets[flag_index]), starting_weapon: initial, same_team: (scenario >> 1) & 1,
+            enabled: (scenario >> 2) & 1, ghost: (scenario >> 3) & 1, health: 2 + ((scenario >> 4) & 1),
+            ammo: 8 + ((scenario / 3) % 3), difference: (scenario / 5) % 6, count: counts[(scenario / 7) % convert(i32, countof(counts))],
+            known: (scenario >> 6) & 1, capture_mode: (scenario >> 7) & 1};
+        if generate {
+            if platform_write(1, bits(u8*, &scene), sizeof(scene)) != convert(i64, sizeof(scene)) { trap("incomplete pickup input", 1); }
+        } else { run_pickup(scene, &trace); }
+    }
+}
+if !generate && trace.checksum != 177734177 { trap("pickup sequence differs from standalone", 1); }
+if !generate && !trace.write { print(1); }

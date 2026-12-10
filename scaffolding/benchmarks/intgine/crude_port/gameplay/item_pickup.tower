@@ -1,0 +1,114 @@
+import tower;
+import ghost_state;
+import health;
+import map_components;
+import match_scoring;
+import match_session;
+import picked_up_data;
+import player;
+import player_equipment;
+import .abstractions;
+import .entity_store;
+import .event_payload;
+import .event_store;
+import .simulation;
+import .simulation_components;
+import .switchable_components;
+import ....library.entity_types;
+
+struct PickupKinds {
+    health: HealthKinds;
+    weapons: SwitchableKind(Weapon);
+    owners: SwitchableKind(MapOwner);
+    matches: SwitchableKind(MatchSession);
+    ghosts: GhostColliders;
+}
+
+fn holds_same_gun_with_as_much_ammo(player: Player*, current: Weapon*, pickup: Weapon*): bool {
+    return player.remaining_ammo >= pickup.maximum_ammo &&
+        current.projectile.entity_index == pickup.projectile.entity_index &&
+        current.cooldown_frames == pickup.cooldown_frames &&
+        current.projectiles_per_shot == pickup.projectiles_per_shot &&
+        current.spread_degrees == pickup.spread_degrees;
+}
+
+// Called for a contact that the simulation has identified as an enabled pickup.
+// The coordinator owns the player and match writes and publishes events in contact order.
+fn apply_item_pickup(W: type, C: type, sim: Simulation(W)*, kinds: PickupKinds, actor: CrudeEntityHandle,
+    player: Player*, item: CrudeEntityHandle, context: C*, resolve: function(Entity*, C*, CrudeEntityHandle),
+    history_full: function(void, C*)): void {
+    var flags = crude_entity_store_get_flags(&sim.entities, item);
+    var player_node = resolve(context, actor);
+    var item_index = convert(i32, item.index);
+    var actor_index = convert(i32, actor.index);
+    var known = contains_pickup(bits(PickedUpData*, &player.pickup_indices[0]), item_index);
+    var consumed = CrudeEntityInvalidIndex;
+    var picked_up = false;
+    if !known && (flags & CrudeEntityHealthPickup) != 0 {
+        var health = sim_component(player_node, kinds.health.health);
+        if health.current < health.maximum {
+            health_set_current(sim, kinds.health, player_node, convert(i32, health.maximum));
+            picked_up = true;
+            consumed = item_index;
+        }
+    }
+
+    var held = convert(i32, player.current_weapon.entity_index);
+    if held >= 0 && convert(usize, held) >= sim.entities.capacity { trap("held weapon outside world", 1); }
+    var carrying_flag = held >= 0 && (sim.entities.flags[held] & CrudeEntityFlagPickup) != 0;
+    var item_node: Entity* = null;
+    var weapon: Weapon* = null;
+    if (flags & CrudeEntityFlagPickup) != 0 || ((flags & CrudeEntityWeaponPickup) != 0 && !carrying_flag && !known) {
+        item_node = resolve(context, item);
+        weapon = enabled_component(item_node, kinds.weapons);
+    }
+    if (flags & CrudeEntityFlagPickup) != 0 && weapon != null {
+        var team = sim_component(player_node, kinds.owners.row).value.team_index;
+        var same_team = team == sim_component(item_node, kinds.owners.row).value.team_index;
+        if carrying_flag && same_team {
+            consumed = held;
+            if equip_weapon_with_ammo(sim, actor_index, player, convert(i32, player.weapon_before_flag.entity_index),
+                convert(i32, player.ammo_before_flag)) != EquipResult.Equipped { trap("invalid saved weapon", 1); }
+            if !entity_is_ghost(player_node, kinds.ghosts) &&
+                !match_try_add_flag_score(sim, kinds.matches, kinds.owners, kinds.health.identity, convert(i32, team), player_node) {
+                trap("cannot record flag capture", 1);
+            }
+        }
+        if !carrying_flag && !same_team && !known {
+            if equip_player_weapon(sim, actor_index, player, item_node, kinds.health.identity, kinds.weapons) != EquipResult.Equipped {
+                trap("cannot equip flag", 1);
+            }
+            picked_up = true;
+        }
+    }
+
+    // The carrying decision precedes the flag branch. The equipped weapon can have changed in it.
+    if (flags & CrudeEntityWeaponPickup) != 0 && !carrying_flag && !known && weapon != null &&
+        convert(i32, player.current_weapon.entity_index) != item_index {
+        var current = convert(i32, player.current_weapon.entity_index);
+        if current < 0 || convert(usize, current) >= sim.entities.capacity { trap("missing current weapon", 1); }
+        var handle: CrudeEntityHandle = {index: convert(usize, current), generation: sim.entities.generations[current]};
+        var previous = &sim_component(resolve(context, handle), kinds.weapons.row).value;
+        if !holds_same_gun_with_as_much_ammo(player, previous, weapon) {
+            if equip_player_weapon(sim, actor_index, player, item_node, kinds.health.identity, kinds.weapons) != EquipResult.Equipped {
+                trap("cannot equip pickup", 1);
+            }
+            picked_up = true;
+            consumed = item_index;
+        }
+    }
+    if consumed != CrudeEntityInvalidIndex {
+        if player.pickup_count < 0 { trap("negative pickup history index", 1); }
+        if convert(usize, player.pickup_count) < countof(player.pickup_indices) {
+            player.pickup_indices[player.pickup_count] = convert(i16, consumed);
+            ++player.pickup_count;
+        } else { history_full(context); }
+    }
+    if picked_up {
+        var target = crude_entity_id(item_index, item.generation);
+        var source = crude_entity_id(actor_index, actor.generation);
+        var data: ItemPickupData = default;
+        simulation_emit(sim, EventKind.PickupItem, target, target, data, CrudeEventDeliveryMode.Predictive);
+        simulation_emit(sim, EventKind.PickupItem, source, target, data, CrudeEventDeliveryMode.Predictive);
+    }
+}
