@@ -7,9 +7,8 @@ test() {
     var subject = observation(0, "case", "subject");
     defer free(subject.data);
     var file: u8* = "zero";
-    if backend_equal(subject.data, "entity_storage_matrix") { file = "entity_storage_matrix"; }
+    if backend_equal(subject.data, "storage_schedule_matrix") { file = "storage_schedule_matrix"; }
     if backend_equal(subject.data, "language_control") { file = "language_control"; }
-    if backend_equal(subject.data, "work_schedule_matrix") { file = "work_schedule_matrix"; }
     var wanted = observation(0, "expected", file);
     defer free(wanted.data);
     for (var width: usize = 4; width <= 8; width *= 2) {
