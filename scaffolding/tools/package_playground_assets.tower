@@ -32,6 +32,30 @@ fn playground_asset_write(root: u8*, name: u8*, bytes: ByteBuffer*): bool {
         && driver_write_file(path.data, bytes.data, bytes.length);
 }
 
+// Response.text() omits an initial UTF-8 BOM when loading an individual source.
+fn playground_quote_source(json: ByteBuffer*, contents: ByteBuffer*): bool {
+    var bom: usize = 0;
+    if contents.length >= 3 && contents.data[0] == 239 && contents.data[1] == 187 && contents.data[2] == 191 { bom = 3; }
+    return host_json_quote(json, contents.data + bom, contents.length - bom);
+}
+
+fn playground_builtin_sources(root: u8*, names: u8**, count: i32): bool {
+    var json: ByteBuffer = default; defer bytes_dispose(&json);
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    var contents: ByteBuffer = default; defer bytes_dispose(&contents);
+    if !playground_asset_text(&json, "{") { return false; }
+    for (var i: i32 = 0; i < count; ++i) {
+        if !tool_join(&path, root, names[i]) || !playground_asset_text(&path, ".tower")
+            || !host_text_terminate(&path) || !tool_read_file(path.data, PlaygroundAssetLimit, &contents)
+            || tower_utf8_validate(contents.data, contents.length, 1) == 0 {
+            puts("Cannot load bundled Tower source"); puts(names[i]); return false;
+        }
+        if (i != 0 && !playground_asset_text(&json, ",")) || !host_json_quote(&json, names[i], strlen(names[i]))
+            || !playground_asset_text(&json, ":") || !playground_quote_source(&json, &contents) { return false; }
+    }
+    return playground_asset_text(&json, "}\n") && playground_asset_write(root, "builtin-sources.json", &json);
+}
+
 // One ordered registration supplies both the public source URL and the editor's
 // project seed. A user's saved project with the same ID keeps its edited files.
 fn playground_example_header(json: ByteBuffer*, stem: u8*, title: u8*): bool {
@@ -50,9 +74,6 @@ fn playground_example_file(json: ByteBuffer*, source: u8*, root: u8*, file: u8*)
         puts("Unreadable example source or invalid Tower UTF-8"); puts(path.data); return false;
     }
     if root != null && !playground_asset_write(root, file, &contents) { puts("Cannot copy example"); puts(file); return false; }
-    // fetch(...).text() consumes an initial UTF-8 BOM on the standalone URL.
-    var bom: usize = 0;
-    if contents.length >= 3 && contents.data[0] == 239 && contents.data[1] == 187 && contents.data[2] == 191 { bom = 3; }
     var project_path = file;
     if file[0] == *"." && file[1] == *"." && file[2] == *"/" {
         for (var i: usize = 0; file[i] != 0; i++) {
@@ -60,7 +81,7 @@ fn playground_example_file(json: ByteBuffer*, source: u8*, root: u8*, file: u8*)
         }
     }
     return playground_asset_text(json, "{\"path\":") && host_json_quote(json, project_path, strlen(project_path))
-        && playground_asset_text(json, ",\"text\":") && host_json_quote(json, contents.data + bom, contents.length - bom)
+        && playground_asset_text(json, ",\"text\":") && playground_quote_source(json, &contents)
         && playground_asset_text(json, "}");
 }
 
@@ -230,9 +251,17 @@ fn playground_asset_manifest(root: u8*, first_edit: bool): bool {
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
+    if argc >= 2 && strcmp(argv[1], "--builtin-sources") == 0 {
+        if argc < 4 { puts("Usage: package_playground_assets --builtin-sources DIST_DIRECTORY MODULE..."); return convert(i32, PlaygroundAssetExit.Usage); }
+        return convert(i32, playground_builtin_sources(argv[2], argv + 3, argc - 3)
+            ? PlaygroundAssetExit.Success : PlaygroundAssetExit.Failure);
+    }
     var dist_only: i32 = 2; var with_examples: i32 = 3;
     var first_edit = argc == with_examples + 1 && strcmp(argv[with_examples], "--first-edit") == 0;
-    if argc != dist_only && argc != with_examples && !first_edit { puts("Usage: package_playground_assets DIST_DIRECTORY [EXAMPLE_SOURCE_DIRECTORY [--first-edit]]"); return convert(i32, PlaygroundAssetExit.Usage); }
+    if argc != dist_only && argc != with_examples && !first_edit {
+        puts("Usage: package_playground_assets DIST_DIRECTORY [EXAMPLE_SOURCE_DIRECTORY [--first-edit]]");
+        return convert(i32, PlaygroundAssetExit.Usage);
+    }
     var root = realpath(argv[1], null); defer free(root);
     if root == null || !tool_directory(root)
         || (argc >= with_examples && !playground_examples(root, argv[2]))
