@@ -1,0 +1,62 @@
+import tower;
+import match_session;
+import match_roster;
+import match_clock;
+import map_components;
+import team_scores;
+import .abstractions;
+import .entity_store;
+import .event_payload;
+import .event_store;
+import .metadata;
+import .simulation;
+import .simulation_components;
+import .switchable_components;
+import ....library.entity_api;
+import ....library.entity_types;
+
+fn match_add_kill_score(matches: SwitchableKind(MatchSession), team: i32): void {
+    if team < 0 || team >= CrudeMaxPlayers { return; }
+    var session = enabled_singleton(matches);
+    if session != null && session.game == CrudeGameMode.DeathMatch { ++session.scores.points[team]; }
+}
+
+fn match_try_add_flag_score(W: type, sim: Simulation(W)*, matches: SwitchableKind(MatchSession),
+    owners: SwitchableKind(MapOwner), identities: ComponentKind(CrudeEntityHandle), team: i32, player: Entity*): bool {
+    if team < 0 || team >= CrudeMaxPlayers { return true; }
+    var session = enabled_singleton(matches);
+    if session == null || session.game != CrudeGameMode.CaptureTheFlag { return true; }
+
+    // The score is already awarded if resolving the event's player fails.
+    ++session.scores.points[team];
+    if player == null { return false; }
+    var cell = entity_component_get(player, owners.row.entity);
+    if cell == null { return false; }
+    var owner = bits(SwitchableValue(MapOwner)*, entity_component_data(cell));
+    var player_index = convert(i32, owner.value.player_index);
+    var identity = entity_component_get(player, identities.entity);
+    if identity == null { return false; }
+    var handle = *bits(CrudeEntityHandle*, entity_component_data(identity));
+    if !crude_entity_store_is_valid(&sim.entities, handle) { return false; }
+    var data: PlayerStatData = {round: session.round, player: player_index, source_player: roster_source_player(&sim.start, player_index)};
+    simulation_emit(sim, EventKind.CapturedFlag, crude_entity_id(convert(i32, handle.index), handle.generation),
+        crude_entity_id(-1, -1), data, CrudeEventDeliveryMode.AuthoritativeOnly);
+    return true;
+}
+
+// Run during the in-round controller update after scoring systems have run.
+// A point awarded later in the same simulation frame is seen on the next update.
+fn match_try_finish_scored_round(W: type, sim: Simulation(W)*, source: CrudeEntityId, session: MatchSession*): bool {
+    if session.phase != MatchPhase.InRound || !match_played_to_score(session.game) { return true; }
+    var winner: i32;
+    if !match_score_winner(&session.scores, &session.settings, session.game, sim.start.match_mode, &winner) { return false; }
+    if winner < 0 { return true; }
+    var none = crude_entity_id(-1, -1);
+    var ended: RoundData = {round: session.round};
+    simulation_emit(sim, EventKind.RoundEnd, source, none, ended, CrudeEventDeliveryMode.AuthoritativeOnly);
+    session.phase = MatchPhase.EndGame;
+    session.start_frame = sim.frame;
+    var result: GameEndData = {winner: winner, ..default};
+    simulation_emit(sim, EventKind.GameEnd, source, none, result, CrudeEventDeliveryMode.AuthoritativeOnly);
+    return true;
+}

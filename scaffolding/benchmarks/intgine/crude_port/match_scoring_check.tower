@@ -1,0 +1,106 @@
+import tower;
+import abstractions;
+import entity_store;
+import event_abi;
+import event_store;
+import gameplay.map_components;
+import gameplay.match_clock;
+import gameplay.match_parameters;
+import gameplay.match_scoring;
+import gameplay.match_session;
+import metadata;
+import reference_trace;
+import simulation;
+import simulation_components;
+import ...host.memory;
+import switchable_components;
+import ...library.entities;
+import ...library.entity_types;
+
+export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected scoring finalizer", 1); }
+
+enum ScoreAction: i32 { Kill, Capture, Update }
+struct ScoreStep { action: ScoreAction; team: i32; frame: i32; }
+
+var input = reference_trace("INTGINE_SCORING_INPUTS");
+var trace = reference_trace("INTGINE_SCORING_TRACE");
+var cases: i32 = 40;
+var operations: i32 = 0;
+if input.write { observe(&input, &cases); }
+var store = entity_store_create();
+var matches = register_matches(store);
+var owners = register_map_owners(store);
+var identities = register_component(CrudeEntityHandle, store);
+for (var i: i32 = 0; i < cases; ++i) {
+    var sim: Simulation(i32) = default;
+    simulation_initialize(&sim, 8);
+    sim.start.match_mode = 1 + i % 11;
+    var controller = entity_create(store);
+    var player = entity_create(store);
+    var controller_id = crude_entity_store_create(&sim.entities);
+    add_sim_component(player, identities, crude_entity_store_create(&sim.entities));
+    var enabled = i % 10 != 4;
+    var owner_state = i % 3;
+    var player_index = i % 4 == 0 ? -1 : (i * 7) % 23;
+    if owner_state != 0 {
+        var owner = add_switchable(player, owners, default, owner_state == 1);
+        owner.player_index = convert(i16, player_index);
+    }
+    var session = add_switchable(controller, matches, match_defaults(), enabled);
+    var games: CrudeGameMode[4] = {CrudeGameMode.DeathMatch, CrudeGameMode.CaptureTheFlag,
+        CrudeGameMode.KingOfTheHill, CrudeGameMode.Tag};
+    session.game = games[i % 4];
+    session.phase = MatchPhase.InRound;
+    session.round = i % 2;
+    session.start_frame = 5;
+    gameplay_set_target(&session.settings, session.game, 2);
+    if i % 5 == 1 { session.scores.points[0] = 1; }
+    if i % 5 == 2 { session.scores.points[7] = 2147483647; }
+    if i % 5 == 3 { session.scores.points[2] = 3; session.scores.points[6] = 3; }
+    var steps: ScoreStep[9] = {
+        {action: ScoreAction.Kill, team: -1, frame: 10}, {action: ScoreAction.Capture, team: 8, frame: 10},
+        {action: ScoreAction.Kill, team: 7, frame: 10}, {action: ScoreAction.Update, team: 0, frame: 10},
+        {action: ScoreAction.Capture, team: 0, frame: 10}, {action: ScoreAction.Capture, team: 0, frame: 10},
+        {action: ScoreAction.Kill, team: 7, frame: 10}, {action: ScoreAction.Update, team: 0, frame: 11},
+        {action: ScoreAction.Update, team: 0, frame: 12}
+    };
+    var count = convert(i32, sizeof(decltype(steps)) / sizeof(ScoreStep));
+    if input.write {
+        observe(&input, &sim.start.match_mode); observe(&input, &session.game); observe(&input, &session.round);
+        observe(&input, &enabled); observe(&input, &owner_state); observe(&input, &player_index);
+        observe(&input, &session.scores); observe(&input, &count); observe(&input, &steps);
+    }
+    for (var j: i32 = 0; j < count; ++j) {
+        var step = steps[j];
+        ++operations;
+        sim.frame = step.frame;
+        var before = sim.events.count;
+        var ok = true;
+        if step.action == ScoreAction.Kill { match_add_kill_score(matches, step.team); }
+        if step.action == ScoreAction.Capture {
+            ok = match_try_add_flag_score(&sim, matches, owners, identities, step.team, player);
+        }
+        if step.action == ScoreAction.Update && enabled {
+            ok = match_try_finish_scored_round(&sim, crude_entity_id(convert(i32, controller_id.index), controller_id.generation), session);
+        }
+        observe(&trace, &ok); observe(&trace, &session.scores); observe(&trace, &session.phase);
+        observe(&trace, &session.start_frame);
+        var total = convert(i32, sim.events.count);
+        observe(&trace, &total);
+        for (var k = before; k < sim.events.count; ++k) {
+            var event: CrudeEvent;
+            if !crude_event_store_try_get(&sim.events, k, &event) { trap("missing scoring event", 1); }
+            var wire = event_wire(&event);
+            observe(&trace, &wire);
+        }
+    }
+    entity_release(player);
+    entity_release(controller);
+    simulation_dispose(&sim);
+}
+release_switchable(&matches);
+release_switchable(&owners);
+entity_release(identities.entity);
+if !entity_store_dispose(store) { trap("scoring fixture retained a world lease", 1); }
+if trace.checksum != 2546503973 { trap("score, match transition or event bytes differ from standalone", 1); }
+if !trace.write && !input.write { print(operations); }
