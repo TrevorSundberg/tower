@@ -46,7 +46,7 @@ if [ "${TOWER_BROWSER_CROSS:-OFF}" = ON ]; then
   "$sdk/bin/llvm-strip" "$repo/build/browser-wasi-llvm/tower-cross.wasm"
   tools="$(TOWER_BOOTSTRAP_COMPILER="$bootstrap" bash "$repo/playground/scripts/build-bootstrap.sh" --tools package_compiler_project)"
   mkdir -p "$cross/compiler-project-gzip"
-  "$tools/package_compiler_project" "$repo" "$repo/build/browser-wasi" "$cross" \
+  "$tools/package_compiler_project" "$repo" "${TOWER_WASI_BUILD:-$repo/build/browser-wasi}" "$cross" \
     "$repo/build/compiler-project" "$cross/compiler-project-gzip"
 fi
 

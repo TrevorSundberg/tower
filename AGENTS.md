@@ -20,8 +20,12 @@ Do NOT modify todo.txt.
   `prepare-commit-msg` covers replay by the merge rebase sequencer.
 - Run the full recipe on your own Linux x64 machine in an isolated checkout
   whose detached HEAD has the staged tree, so nested platform packaging
-  sees the same sources. The hook also accepts Jenkins' signed success
-  receipt from the common Git directory under
+  sees the same sources. The pre-commit hook cleans its private checkout under
+  `~/.cache/tower-precommit/<repository>/source` before each run. The native
+  and cross build directories beside it support incremental builds. Clones sharing the local
+  executor cache queue on one lock before using its GPU and browser port.
+  The hook reports queue wait separately from recipe runtime. When present,
+  it also verifies Jenkins' signed success receipt in the common Git directory under
   `tower-presubmit/<base>/<tree>.json` with its adjacent `.sig` file.
   Retain the base, tree, job, build, archive digest and terminal console.
   The signed receipt must include a positive `runtimeMs` of at most
@@ -29,11 +33,13 @@ Do NOT modify todo.txt.
   being published. Keep it enabled for every `git push`. For branches and tags
   pointing to commits, qualify every outgoing commit tree against current
   main. Reuse a result only for the same tree, target base and full recipe.
-- Target 10 minutes for the complete Jenkins build and keep the maximum at
-  20 minutes, from executor start through required artifact packaging and
-  verification. Record queue wait separately. Before every commit, the full
-  required recipe must pass on the exact staged tree within that budget.
-  A timeout or an incomplete run fails qualification.
+- Target 10 minutes from executor allocation through artifact packaging and
+  verification. Local pre-commit and pre-push qualification have a 15-minute
+  limit. The Jenkins executor has a 20-minute limit. Record queue wait
+  separately. Each local qualification prints the elapsed stage and test log
+  under the common Git directory in `qualification-timings/<base>/`.
+  Keep partial logs on failure and inspect the slowest checkpoints before
+  retrying. A timeout or an incomplete run fails qualification.
 - Use measured stage timings to choose which redundant tests to cut and
   which fixtures to simplify first. When several cases exercise the same
   user workflow, share setup and combine their assertions in one quick
