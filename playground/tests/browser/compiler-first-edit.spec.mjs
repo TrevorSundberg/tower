@@ -5,6 +5,10 @@ import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {compilerResources} from '../../src/compiler-build.mjs';
 
+// Each case owns its editor and compiler generation. A full shader rebuild
+// can start while a different browser context checks transport fallbacks.
+test.describe.configure({mode:'parallel'});
+
 const sourcePath = 'compiler/interpreter.tower';
 const optional = '/compiler/first-edit/';
 const indexPath = 'compiler/first-edit/index.json';
@@ -268,7 +272,7 @@ test('shader emitter edit requires fresh objects with both shipped and retained 
       }
       postMessage(data, transfer) {
         if (this.isBuild && data.files && !data.type) {
-          window.buildInputs = {files:data.files,generator:data.compiler?.llvm};
+          window.buildInputs = structuredClone({files:data.files,generator:data.compiler?.llvm});
           window.buildPhases = [];
           window.offeredReads = data.retained?.receipts.filter(row => row?.lookupVersion === 1).length ?? 0;
           if (window.temporalBuild) data = {...data,wholeProgramTemporal:true};
@@ -320,9 +324,8 @@ test('shader emitter edit requires fresh objects with both shipped and retained 
       return {hashes,sizes,stats,retainedCount,calls,shaders,graph,wasm,offeredReads:window.offeredReads};
     }, {files:shaderFiles,generation});
   }
-  async function checkFreshLinks(candidate) {
-    const fresh = await page.evaluate(async () => {
-      const {files,generator} = window.buildInputs;
+  async function checkFreshLinks(candidate, inputs, revision) {
+    const fresh = await page.evaluate(async ({files,generator}) => {
       const {buildCompiler,fetchBytes,loadCompilerWithBuiltins} = window.shaderHost;
       const recipe = await (await fetch('./compiler/project.json')).json();
       const compiler = await loadCompilerWithBuiltins(generator ?? fetchBytes('./tower-llvm.wasm.gz'));
@@ -331,8 +334,8 @@ test('shader emitter edit requires fresh objects with both shipped and retained 
         createWorker:() => new Worker('./compiler-build-worker.js',{type:'module'}),
         support:name => fetchBytes('./compiler/'+name)});
       return {hashes,sizes,entries:stats.timings.map(row => row.entry),links:linkStats.calls};
-    });
-    await info.attach('all-object-'+generation,{body:JSON.stringify(fresh),contentType:'application/json'});
+    }, inputs);
+    await info.attach('all-object-'+revision,{body:JSON.stringify(fresh),contentType:'application/json'});
     expect(fresh.entries).toEqual(entries);
     expect(fresh.links.sort()).toEqual(['cross','llvm','tower']);
     expect(candidate.hashes).toEqual(fresh.hashes);
@@ -351,6 +354,19 @@ test('shader emitter edit requires fresh objects with both shipped and retained 
     expect(downloads).toEqual([]);
     return result;
   }
+  async function nextBuildChecking(candidate) {
+    // The cold reference owns this generation's files and generator while the
+    // editor builds the next one. Wait for both sets of workers to finish.
+    const inputs = await page.evaluateHandle(() => window.buildInputs);
+    try {
+      const [reference, next] = await Promise.allSettled([
+        checkFreshLinks(candidate, inputs, generation), ordinaryBuild(),
+      ]);
+      if (reference.status === 'rejected') throw reference.reason;
+      if (next.status === 'rejected') throw next.reason;
+      return next.value;
+    } finally { await inputs.dispose(); }
+  }
 
   const clean = await observeCandidate();
   expect(clean.shaders.llvm.status).toBe('ready');
@@ -359,17 +375,15 @@ test('shader emitter edit requires fresh objects with both shipped and retained 
   await refuseTemporal(0);
   const edited = await ordinaryBuild();
   expect(edited.calls.sort()).toEqual(['cross','llvm','tower']);
-  await checkFreshLinks(edited);
   for (const shader of Object.values(edited.shaders))
     expect(shader).toEqual({status:'error',error:'first-edit checked emitter probe',errorOffset:0,errorFile:'branch.tower'});
 
   await replaceSource(page,edit,original);
-  const restored = await ordinaryBuild();
+  const restored = await nextBuildChecking(edited);
   expect(restored.shaders).toEqual(clean.shaders);
-  await checkFreshLinks(restored);
 
   // The restored generator must reproduce itself to offer an actual retained set.
-  const repeated = await ordinaryBuild();
+  const repeated = await nextBuildChecking(restored);
   expect(repeated.hashes).toEqual(restored.hashes);
   expect(repeated.sizes).toEqual(restored.sizes);
   expect(repeated.shaders).toEqual(restored.shaders);

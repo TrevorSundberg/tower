@@ -8,7 +8,7 @@ tc := $(kit)/towerc
 runtime := $(kit)/share/tower/runtime-macos-arm64.ll
 triple := arm64-apple-macos11
 flags := --target $(triple) --jobs 1 --bedrock $(sources)/bedrock.tower --foundation $(sources)/foundation.tower
-scenes := indirect vertex_color perspective
+scenes := indirect vertex_color perspective timed
 objects := $(addsuffix .o,$(scenes)) pixels.o runtime.o indirect.asan.ll runtime.asan.ll
 apps := $(addsuffix .window,$(scenes))
 sdkroot ?= $(shell xcrun --sdk macosx --show-sdk-path)
@@ -25,6 +25,8 @@ goals := $(if $(MAKECMDGOALS),$(MAKECMDGOALS),objects)
 ifneq ($(filter objects,$(goals)),)
 app_indirect := $(sources)/examples/playground_indirect/main.tower
 indirect.ll: $(app_indirect)
+app_timed := $(sources)/tests/gpu_timestamps/main.tower
+timed.ll: $(app_timed)
 app_vertex_color := $(sources)/examples/playground_vertex_color/main.tower
 vertex_color.ll: $(app_vertex_color)
 app_perspective := $(sources)/examples/shader_vertex_color/webgpu/perspective/main.tower
