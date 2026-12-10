@@ -26,6 +26,25 @@ are separate inputs. The driver creates the LLVM target machine for the
 object before checking the library source. The selector and the backend
 borrow the checked declaration from the same live compilation.
 
+To build the archive directly, start from the repository root with LLVM 19 on
+`PATH`. The compiler reads the entry and its imports. Run the resulting host
+program in a private output directory.
+
+```sh
+export TOWERC="$PWD/bootstrap/linux-x64/towerc"
+export TOWER_PROJECT_DIR="$PWD/scaffolding/examples/compiled_object"
+out=$(mktemp -d)
+"$TOWERC" "$TOWER_PROJECT_DIR/project.tower" -o "$out/project-build"
+(cd "$out" && ./project-build)
+```
+
+The [entry module](project.tower) selects the producer, selector, targets,
+worker count and link inputs. It runs the four archive steps in dependency
+order and publishes `libtransformed.a` after packaging succeeds. Each direct
+invocation rebuilds the archive. The optional Make driver calls the same
+steps individually and uses the compiler's depfiles for its existing targets.
+Its `check` target also links and runs the AArch64 reference program.
+
 ```sh
 towerc select.tower --target x86_64-pc-linux-gnu --emit object \
   --object-target aarch64-unknown-linux-gnu --symbol selected \

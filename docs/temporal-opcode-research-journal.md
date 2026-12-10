@@ -214732,3 +214732,217 @@ Also used the candidate compiler with its packaged host SDK present to build `sc
 Sealed a local review archive with the package members, a fresh SHA256SUMS, the Debian component versions and package copyright notices. Archive SHA-256 `3dde2d014a0d84e7c5d166170bc3e7861f1df258c697907ea729724b45e66c30`. In a third fresh offline guest, user 1001 extracted the archive, checked the manifest, moved the installation to /work/Relocated Kit and passed all 21 restricted checks. The archive, kernel, boot images, hashes and serial logs are retained in the evidence directory above.
 
 The inherited matrix commit then fast-forwarded main after the tracked pre-push hook passed the same tree/base in 19m22.629s, with 215 Playwright passes, two suite skips and 233 matching deployment assets. Local queue wait was zero. The terminal log is `build/platforms-push.iSvMlO/push.log`.
+## Modules: compiled-object project choice moved to the entry module (2026-12-10)
+
+The Modules assignment started from `23a866767` on `main` after `git pull
+--rebase`. The checkout uses `.githooks` through `core.hooksPath`, with local
+identity `Kinmen Modules <modules@kinmenkill.com>`. The workspace had 298 GB
+free before tool installation. LLVM/Clang/LLD 19, CMake, Ninja, Make and QEMU
+user mode were installed from Debian. No repository-wide cleanup was run.
+
+### Project-choice census
+
+The repository still contains project choices in the root build bridge and in
+many opt-in examples. The root CMake bridge selects `TOWER_TOOLS_ONLY`,
+`TOWER_TOOL`, `TOWER_NATIVE`, `TOWER_SANITIZER`, compiler and semantics worker
+budgets, browser/LLVM/cross/threaded profiles, the bootstrap compiler, LLVM
+source/tablegen paths and build parallelism. The production CMake resource
+selection still reads `scaffolding/builtin_modules.txt`. The shader-package
+CMake project selects `TOWERC`, `APP_TARGET`, `PROVIDER`, `SHADER_TOOLS`,
+`STAGE_SOURCE`, `SHADER_ASSET`, `STAGE_ENTRY`, `WORKGROUP_SIZE`,
+`VULKAN_LOADER`, `APP_SYSROOT`, `SCENE`, `VERTEX_SOURCE`, `FRAGMENT_SOURCE`
+and its provider-specific stage entries and link handoffs.
+
+The Make and shell examples retain their external tool and target inputs. The
+remaining groups are compiler/object examples (`TOWERC`, `TARGET`, `JOBS`,
+`SDK`, sysroot and linker inputs), graphics examples (provider, scene, stage,
+entry, shader tools, SDK and loader), platform examples (Apple/Windows target,
+SDK, sysroot and framework/link inputs), and temporal fixtures (variant,
+profile, target, worker count and device/ICD paths). IDE/browser manifests
+retain package scripts, browser target cases and entry names. These are the
+next migration queue. This census was obtained from the tracked Makefiles,
+CMake files, shell drivers, browser package files and manifests with `rg`; the
+choices are still intentionally present until each example receives an entry
+module.
+
+The first migrated choice is `scaffolding/examples/compiled_object/Makefile`.
+Its application triple, object triple, sysroot, compiler worker count, LLVM
+binary directory and QEMU runner now originate in the typed `project.tower`
+entry. The Makefile only compiles that entry, consumes its generated disposable
+include, and schedules the existing compiler, assembler, linker and check
+steps. The project executable's depfile tracks its full Tower import closure.
+
+### Executable example and edited/clean comparison
+
+Toolchain: checked-in `bootstrap/linux-x64/towerc`, LLVM 19.1.7 in
+`/usr/lib/llvm-19`, `clang-19`, `ld.lld-19`, `llvm-ar-19`, `llvm-objcopy-19`,
+and `qemu-aarch64` on this Linux x86-64 host. Commands were run in separate
+private output directories under `/tmp`.
+
+The clean source (`JOBS=1`) ran:
+
+```
+make -C /tmp/tower-object-check-clean -f "$PWD/scaffolding/examples/compiled_object/Makefile" check \
+  TOWERC=$PWD/bootstrap/linux-x64/towerc CC=clang-19 \
+  LLVM_BIN=/usr/lib/llvm-19/bin QEMU=qemu-aarch64
+```
+
+The resulting object, package, archive and stdout hashes were respectively
+`08215faae0a171a8ab358a091a92b0dec3ca4980b01e9463a14e714745670037`,
+`b359b412a0ff54018dfc830d103ddeed52cbb0d8609c4763842fbfbd95ddc9a0`,
+`1b163e65ac7fb32d61af3ed0e2da68ddc578c4dfd520ba6f0c087402ccad13e9`, and
+`c56f22c6fcd8e82f9fefd9a3a35a2fb97fbf029d3c3df39a06e939621d685527`.
+QEMU printed the three expected lines `5`, `26`, and `-7`. A repeated
+invocation with the same arguments reported `Nothing to be done for 'all'`.
+
+For the edited arm, only the entry's worker choice changed from `jobs: 1` to
+`jobs: 2`. The edited check used the same command in
+`/tmp/tower-object-check-edited`, emitted `JOBS := 2`, passed the archive,
+section, stripped-package and QEMU checks, then reported `Nothing to be done`
+on its next invocation. Its transformed object, package and stdout hashes
+matched the clean directory byte-for-byte. The entry was restored to
+`jobs: 1` before staging.
+
+The comparison demonstrates source-owned project configuration and stable
+products across a changed build setting. It does not claim a throughput gain
+from worker width. No temporary output is part of the repository.
+
+### Main reconciliation and full-recipe qualification
+
+`origin/main` advanced to `6b18ce8` after the first candidate. The staged
+changes were rebased onto that revision and initially produced tree
+`439ce099b8759ca2e109a40781768b300405fce0`. Removing the Makefile's external
+sysroot default left the generated Tower setting authoritative in that prototype.
+
+The isolated local `internal.sh` run used Clang/LLVM/LLD 19, CMake, Ninja,
+Make, QEMU and Node 22. The first run exposed missing unversioned `clang` in
+the clean relocation environment. `/usr/local/bin` links to the versioned
+LLVM 19 tools were installed and the complete recipe was rerun with fresh
+native, tools and host-WASI cache directories. Native and address lanes passed
+within 262 seconds. The later run with the patched system LLVM 19 runtime
+completed the thread lane in 254 seconds.
+
+Jenkins build 409 for the reconciled base `6b18ce8` waited on the
+manager-affined label `linux-1-vast-63629315` and was aborted after
+1,625,624 ms without an executor. Candidate build 411 then ran on the
+registered `linux-1-vast-63734501` node but failed during checkout because
+the node lacked checkout credentials. Those attempts ended before validation.
+
+### Running the archive entry directly on c590d440a
+
+After fetching and reconciling the shared byte-span change, the Modules worker
+replaced the initial Make-include emitter. That prototype left the previously
+compiled reference object in place after a project edit. The new entry runs
+the selector, assembler, compiler/linker and archive producer. It also serves
+the individual targets of the optional Make driver. Compiling project.tower
+alone and running it with the example directory and compiler paths produces
+the archive. The direct path always executes the four steps. The Make adapter
+continues to honor its existing depfiles. No additional cache was introduced.
+
+The [inventory](project-build-inventory.md) indexes tracked build definitions,
+including extensionless shell drivers, CMake target families, source selectors,
+foreign-tool settings, compiler arguments, editor projects and package manifests.
+The application archive now builds without Make. The reference test still uses
+Make to link the caller and invoke the archive, section and QEMU checks.
+
+In a private copy on this machine, the published compiler built and ran the
+entry with LLVM 19.1.7. The direct path and the Make driver produced identical
+784-byte archives. Providing a missing compiler for the host link returned
+failure and preserved the previously accepted archive. The existing configured
+module example ran in the native development compiler with --interpret and the
+checkout foundation. Both main.tower and reversed.tower printed 7 and 15. The
+two importers bind Setting to 3 and 7 on the same dependency. The build entry
+uses the published generic module_property and stages its worker count with
+property_value. It does not depend on a private compiler accepting newer syntax.
+
+The reproducible timing command was make -C OUT -f FIXTURE/Makefile check, with
+absolute paths for the checked-in towerc and fixture and CC=clang-19. For each
+trial the edited directory already contained a complete one-worker build. Only
+the worker property changed to four. The fresh directory then built exactly
+the same edited source. Edited/fresh seconds were 1.855/1.847, 1.875/1.841 and
+1.847/1.853. The reference object rebuilt on all edits, all nine products
+compared equal with cmp, and make -q all reference returned success afterward.
+Changing helper.scale from three times its argument to four took 0.877 s
+edited and 1.867 s fresh. Both runs changed the archive digest to
+7eca13006b314723e2829679f362ae0bb8e46003274d1a932ae883b60f4f6c22 and QEMU
+printed 5, 33 and -11. These times measure the Make compatibility path.
+
+The host now has the recipe's AArch64 cross compiler and sysroot, SPIR-V tools,
+verified WASI SDK 34 archive, Node 22.23.5, and checked-out pinned LLVM and
+Binaryen submodules. Build and browser qualification is recorded separately
+against the Git tree so the record does not change its own identifier.
+
+### Qualification after the machine runtime update
+
+The owner confirmed the patched system LLVM 19 runtime as the Linux agent
+toolchain. On this machine the tracked hook ran the native, address and thread
+lanes on tree `2958a101d151dd9f7be8cdcd9411a7f9a846222b` in 281, 243 and
+254 seconds respectively. This was an incomplete full run on the previous base.
+The Windows input packager required g++, which was missing. Installed g++ and
+reconciled the staged changes with `fcaf2c07e` before repeating the hook.
+
+The full local gate on tree `20a23aa8d450b2e338bb04903bb84a28e9b58ed1`
+against `fcaf2c07e084bacedd0cd61af26903558a184ed1` started at 08:32:31 UTC
+with zero queue time. The command was `xvfb-run -a -s '-screen 0 1600x1200x24'
+git commit` with the tracked hooks enabled. Native, ASan and TSan passed in
+275, 238 and 249 seconds. Bootstrap comparison took 84 seconds, and all five
+Windows and Apple handoffs completed and verified in 478 seconds. The hook
+spent 126 seconds preparing the clean checkout. The 1,200-second deadline
+expired at action 555 of 1,788 in the LLVM reactor build. The hook exited at
+08:52:38 after cleanup. Playwright, deployment and site archiving were pending.
+The index was retained without a commit. The full log and the base/tree
+record are under `.git/modules-qualification` in this checkout. A separate
+checkout of the same tree is building the pinned LLVM dependencies with the
+same Release settings so the next full run can reuse C/C++ compiler outputs.
+
+The next build choice is the compiled-object example's reference link and
+verification entry. The compatibility Makefile still selects its static
+linker flags, archive inspection tools and QEMU run. A later importer-policy
+fixture should use the existing `shared(Setting)` binding and the ordinary
+semantic capture observer. The current compiler retires that observer's query
+graph after each request. Cross-request reuse needs Temporal's mechanism.
+
+A direct-entry comparison used a private copy of the fixture after the LLVM
+compile processes had exited. For each sample, the checked-in compiler built
+`project.tower -o project-build` and the resulting executable built the
+archive. The helper changed from `value * 3` to `value * 4`. Three trials
+started with a copy of the completed baseline output and three with an empty
+directory. Edited/fresh pairs in seconds were 1.341/1.306, 1.310/1.311 and
+1.314/1.325, with trial order alternated. The baseline archive was 784 bytes
+at SHA-256 `1b163e65ac7fb32d61af3ed0e2da68ddc578c4dfd520ba6f0c087402ccad13e9`.
+The four products (selected object, host wrapper, packager and archive)
+matched byte for byte in every edited/fresh pair. All six archives had the
+same `7eca1300…` digest as the edited Make fixture. The direct path executed
+all four steps on every invocation.
+
+The separate LLVM build linked both reactors. Its first packaging attempt
+read a depfile from the expired checkout, so the packager rejected the missing
+source. Rebuilding the portable reactor in the diagnostic checkout regenerated
+the depfiles. The compiler-project packaging script then completed. This was
+a diagnosis of that checkout and did not qualify the candidate.
+
+The second exact-tree gate used tree `d4bfcce60068b61b347ca10336c21e059fe1184e`
+against `fcaf2c07e084bacedd0cd61af26903558a184ed1`, with the tracked hooks
+and the xvfb display. Native, ASan and TSan passed in 282, 248 and 259
+seconds. Bootstrap comparison took 106 seconds. The IDE, language, linker,
+WASI and target checks passed. All five Windows and Apple handoffs passed in
+166 seconds. Site packaging reached the Playwright asset build, where the
+cached Chromium headless shell exited 127 because `libnspr4.so` was absent.
+No browser assertions or deployment checks ran, so this tree is not qualified.
+Installed Debian's `libnspr4`, `libnss3`, GTK, ATK, GBM, ALSA and related
+Playwright runtime libraries. The cached Chromium binary now starts under
+Xvfb and reports its version. The failed hook log is retained under
+`.git/modules-qualification`.
+
+The reconciled gate on tree `eb5a932ee894760ee76a55e3156a6cdac0636302`
+against `5ec2b7b28c351a268594e4598cdcfdb93ad532a7` started at 09:27:25 UTC
+with zero queue wait. The missing Chromium libraries were installed before
+this run. Native, ASan and TSan passed in 256, 221 and 231 seconds.
+Bootstrap, IDE, language, linker, WASI, target, LLVM and all five platform
+handoffs passed. Site packaging passed. The parallel browser and Node phases
+then contended for this machine's 7.68-CPU cgroup quota. Playwright reported
+eight stalled cases, and the Node compiler-threads case timed out at 120
+seconds. The outer gate ended at 09:47:29 after its browser sibling was
+terminated. No archive, deployment verification or commit was produced.
+This run is retained as a host-capacity failure after the browser dependency
+repair.
