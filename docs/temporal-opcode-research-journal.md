@@ -215286,3 +215286,15 @@ the private Git common directory. Pre-push verifies the running hook, helper
 and compiler against the candidate, reads back the actual archive under the
 workspace lock, then checks the record with Tower. The existing signed Jenkins
 path remains available. With the opt-in disabled, both hooks run as before.
+
+### December 10 — Using the published layout queries in the compiler
+
+The development pin published in 678cbe2de911b80722027c0e4bcc08c90c64b239 supplies both grammar rules.
+foundation_node_offset now selects the named field for each of its 29 ABI
+indices. The independent storage test still computes addresses from a real
+record. All 31 sampled results, including both out-of-range inputs, matched
+on wasm32 and Linux x64. The LR builder now asks bytesof for storage charges
+and countof for inline capacities. The missing-field fixture checks the message
+and source position through bytesof at the ordinary semantic suite entry point.
+Five alternating native compiler pairs measured the previous and migrated
+31-index fixture; full samples are in the Language journal at /home/agent/.local/state/tower-language/field-offset/adoption-678cbe2de/times.

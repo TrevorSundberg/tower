@@ -137,125 +137,36 @@ export fn foundation_name_append(value: vector(u8)*, byte: u8): bool {
 
 // Temporary native-view verification, evaluated under each explicit build target.
 export fn foundation_node_offset(field: usize): usize {
-    var value: FoundationNode;
-    var base = bits(usize, &value);
-    var address: usize = base;
-    var selected = field == 0;
-    if selected {
-        address = bits(usize, &value.kind);
+    match field {
+        0 => { return offsetof(FoundationNode, kind); },
+        1 => { return offsetof(FoundationNode, type); },
+        2 => { return offsetof(FoundationNode, op); },
+        3 => { return offsetof(FoundationNode, name); },
+        4 => { return offsetof(FoundationNode, binding); },
+        5 => { return offsetof(FoundationNode, left); },
+        6 => { return offsetof(FoundationNode, right); },
+        7 => { return offsetof(FoundationNode, value); },
+        8 => { return offsetof(FoundationNode, target); },
+        9 => { return offsetof(FoundationNode, body); },
+        10 => { return offsetof(FoundationNode, otherwise); },
+        11 => { return offsetof(FoundationNode, items); },
+        12 => { return offsetof(FoundationNode, locals); },
+        13 => { return offsetof(FoundationNode, parameters); },
+        14 => { return offsetof(FoundationNode, element); },
+        15 => { return offsetof(FoundationNode, size); },
+        16 => { return offsetof(FoundationNode, alignment); },
+        17 => { return offsetof(FoundationNode, length); },
+        18 => { return offsetof(FoundationNode, byte_offset); },
+        19 => { return offsetof(FoundationNode, frame_size); },
+        20 => { return offsetof(FoundationNode, index); },
+        21 => { return offsetof(FoundationNode, start); },
+        22 => { return offsetof(FoundationNode, end); },
+        23 => { return offsetof(FoundationNode, bits); },
+        24 => { return offsetof(FoundationNode, constant); },
+        25 => { return offsetof(FoundationNode, indirect); },
+        26 => { return offsetof(FoundationNode, external); },
+        27 => { return offsetof(FoundationNode, exported); },
+        28 => { return offsetof(FoundationNode, global); },
+        _ => { return 0; }
     }
-    selected = field == 1;
-    if selected {
-        address = bits(usize, &value.type);
-    }
-    selected = field == 2;
-    if selected {
-        address = bits(usize, &value.op);
-    }
-    selected = field == 3;
-    if selected {
-        address = bits(usize, &value.name);
-    }
-    selected = field == 4;
-    if selected {
-        address = bits(usize, &value.binding);
-    }
-    selected = field == 5;
-    if selected {
-        address = bits(usize, &value.left);
-    }
-    selected = field == 6;
-    if selected {
-        address = bits(usize, &value.right);
-    }
-    selected = field == 7;
-    if selected {
-        address = bits(usize, &value.value);
-    }
-    selected = field == 8;
-    if selected {
-        address = bits(usize, &value.target);
-    }
-    selected = field == 9;
-    if selected {
-        address = bits(usize, &value.body);
-    }
-    selected = field == 10;
-    if selected {
-        address = bits(usize, &value.otherwise);
-    }
-    selected = field == 11;
-    if selected {
-        address = bits(usize, &value.items);
-    }
-    selected = field == 12;
-    if selected {
-        address = bits(usize, &value.locals);
-    }
-    selected = field == 13;
-    if selected {
-        address = bits(usize, &value.parameters);
-    }
-    selected = field == 14;
-    if selected {
-        address = bits(usize, &value.element);
-    }
-    selected = field == 15;
-    if selected {
-        address = bits(usize, &value.size);
-    }
-    selected = field == 16;
-    if selected {
-        address = bits(usize, &value.alignment);
-    }
-    selected = field == 17;
-    if selected {
-        address = bits(usize, &value.length);
-    }
-    selected = field == 18;
-    if selected {
-        address = bits(usize, &value.byte_offset);
-    }
-    selected = field == 19;
-    if selected {
-        address = bits(usize, &value.frame_size);
-    }
-    selected = field == 20;
-    if selected {
-        address = bits(usize, &value.index);
-    }
-    selected = field == 21;
-    if selected {
-        address = bits(usize, &value.start);
-    }
-    selected = field == 22;
-    if selected {
-        address = bits(usize, &value.end);
-    }
-    selected = field == 23;
-    if selected {
-        address = bits(usize, &value.bits);
-    }
-    selected = field == 24;
-    if selected {
-        address = bits(usize, &value.constant);
-    }
-    selected = field == 25;
-    if selected {
-        address = bits(usize, &value.indirect);
-    }
-    selected = field == 26;
-    if selected {
-        address = bits(usize, &value.external);
-    }
-    selected = field == 27;
-    if selected {
-        address = bits(usize, &value.exported);
-    }
-    selected = field == 28;
-    if selected {
-        address = bits(usize, &value.global);
-    }
-    var offset = address -base;
-    return offset;
 }

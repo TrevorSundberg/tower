@@ -364,9 +364,9 @@ nonterminal_count: usize, budget: WorkBudget*, error: WorkBudgetError*): LRAnaly
         var item = &result.nonterminals[index];
         item.order = index;
         item.first.data = &item.initial_first[0];
-        item.first.capacity = sizeof(decltype(item.initial_first)) / sizeof(SymbolRange);
+        item.first.capacity = countof(item.initial_first);
         item.productions.data = &item.initial_productions[0];
-        item.productions.capacity = sizeof(decltype(item.initial_productions)) / sizeof(usize);
+        item.productions.capacity = countof(item.initial_productions);
     }
     index = 0;
     loop {
@@ -497,14 +497,14 @@ export fn lr_items_create_result(budget: WorkBudget*, error: WorkBudgetError*): 
 
 fn lr_items_initial(value: LRItems*): void {
     if value.memory == null {
-        var bytes = sizeof(WorkArenaChunk) + sizeof(decltype(value.initial_values)) + sizeof(decltype(value.initial_pending));
+        var bytes = sizeof(WorkArenaChunk) + bytesof(value.initial_values) + bytesof(value.initial_pending);
         if !work_arena_init(&value.scratch, value.budget, bytes) { lr_items_fail(value, WorkBudgetError.Invalid); }
         value.memory = &value.scratch;
     }
     value.values.data = &value.initial_values[0];
-    value.values.capacity = sizeof(decltype(value.initial_values)) / sizeof(LRItem);
+    value.values.capacity = countof(value.initial_values);
     value.pending.data = &value.initial_pending[0];
-    value.pending.capacity = sizeof(decltype(value.initial_pending)) / sizeof(LRItem);
+    value.pending.capacity = countof(value.initial_pending);
 }
 
 // Coordinator state/item descriptors share the state's retirement boundary.

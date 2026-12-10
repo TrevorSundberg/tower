@@ -25,3 +25,4 @@ declaration_index_type
 range_bounds
 countof_pointer
 offsetof_missing
+bytesof_missing

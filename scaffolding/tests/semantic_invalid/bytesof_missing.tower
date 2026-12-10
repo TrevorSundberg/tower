@@ -1,0 +1,4 @@
+import tower;
+struct Pixel { red: u8; }
+var pixel: Pixel;
+print(bytesof(pixel.blue));
