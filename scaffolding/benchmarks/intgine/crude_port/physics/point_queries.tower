@@ -1,0 +1,111 @@
+import tower;
+import circle_system;
+import colliders;
+import .entity_store;
+import .transform_store;
+import .switchable_components;
+import .simulation_components;
+import ..fixed_point.fixed_vec2;
+import ..fixed_point.fixed_q32;
+import ..fixed_point.circle_contact;
+import ....library.entities;
+import ....library.entity_types;
+import ....library.intgine.physics.circle_rectangle;
+
+struct PointQuery { position: FixedVec2; layer: i32; hit: bool; }
+struct PointColliderKinds {
+    circles: CircleKinds;
+    rectangles: SwitchableKind(RectangleShape);
+    static_rectangles: SwitchableKind(StaticRectangleShape);
+}
+
+fn point_abs_raw(value: i64): i64 { return value < 0 ? -value : value; }
+
+fn point_in_bounds(point: FixedVec2, center: FixedVec2, extent: i64): bool {
+    return point_abs_raw(point.x.raw - center.x.raw) <= extent && point_abs_raw(point.y.raw - center.y.raw) <= extent;
+}
+
+fn overlap_circle_points(points: PointQuery*, count: usize, layers: i32, shape: FixedCircle): void {
+    for (var i: usize = 0; i < count; ++i) {
+        var point = &points[i];
+        if point.hit || (point.layer & layers) == 0 || !point_in_bounds(point.position, shape.center, shape.radius.raw) { continue; }
+        var contact: FixedContact;
+        point.hit = fixed_circle_contact({center: point.position, ..default}, shape, &contact);
+    }
+}
+
+fn overlap_rectangle_points(points: PointQuery*, count: usize, layers: i32, pose: CrudeTransform,
+    width: FixedQ32, height: FixedQ32, angle: FixedQ32): void {
+    var extent = point_abs_raw(width.raw) + point_abs_raw(height.raw);
+    var box: OrientedRectangle = {center: pose.position, half_width: width, half_height: height, ..default};
+    var ready = false;
+    for (var i: usize = 0; i < count; ++i) {
+        var point = &points[i];
+        if point.hit || (point.layer & layers) == 0 || !point_in_bounds(point.position, pose.position, extent) { continue; }
+        if !ready { box.axes = rectangle_axes(fixed_q32_add(pose.rotation, angle)); ready = true; }
+        var contact: RectangleContact;
+        point.hit = circle_rectangle_contact(&box, point.position, default, false, &contact);
+    }
+}
+
+struct PointShape {
+    circle: bool; half_size: FixedVec2; rotation: FixedQ32;
+    filter: ShapeFilter; flagged_circle: CircleShape*;
+}
+
+fn query_circle(shape: CircleShape*): PointShape {
+    return {circle: true, half_size: {x: shape.radius, ..default}, filter: shape.filter,
+        flagged_circle: shape.flags != 0 ? shape : null, ..default};
+}
+fn query_static_circle(shape: StaticCircleShape*): PointShape {
+    return {circle: true, half_size: {x: shape.radius, ..default},
+        filter: {layer: shape.layer, collides: shape.collides, ..default}, ..default};
+}
+fn query_rectangle(shape: RectangleShape*): PointShape {
+    return {half_size: {x: shape.half_width, y: shape.half_height}, rotation: shape.rotation, filter: shape.filter, ..default};
+}
+fn query_static_rectangle(shape: StaticRectangleShape*): PointShape {
+    return {half_size: {x: shape.half_width, y: shape.half_height}, rotation: shape.rotation,
+        filter: {layer: shape.layer, collides: shape.collides, ..default}, ..default};
+}
+
+fn apply_point_colliders(T: type, Context: type, kind: SwitchableKind(T), describe: function(PointShape, T*),
+    identities: ComponentKind(CrudeEntityHandle), entities: CrudeEntityStore*, transforms: CrudeTransformStore*,
+    points: PointQuery*, count: usize, target: i32, ancestor_flags: u8, context: Context*,
+    resolve: function(ShapeFilter, Context*, Entity*, CircleShape*)): void {
+    var length = entity_query_count(kind.row.entity);
+    for (var i: usize = 0; i < length; ++i) {
+        var cell = entity_query_at(kind.row.entity, i);
+        var row = bits(SwitchableValue(T)*, entity_component_data(cell));
+        if !row.enabled { continue; }
+        var node = entity_component_owner(cell);
+        var shape = describe(&row.value);
+        var filter = shape.filter;
+        if shape.flagged_circle != null {
+            if resolve == null { trap("missing circle filter resolver", 1); }
+            filter = resolve(context, node, shape.flagged_circle);
+        }
+        if (filter.layer & target) == 0 { continue; }
+        var handle = *sim_component(node, identities);
+        if ancestor_flags != 0 && crude_entity_store_find_ancestor_with_flags(entities, handle, ancestor_flags) < 0 { continue; }
+        var pose = crude_transform_store_world(transforms, entities, handle);
+        var layers = filter.collides | filter.contacts | filter.separates;
+        if shape.circle {
+            overlap_circle_points(points, count, layers, {center: pose.position, radius: shape.half_size.x});
+        } else {
+            overlap_rectangle_points(points, count, layers, pose, shape.half_size.x, shape.half_size.y, shape.rotation);
+        }
+    }
+}
+
+// Query inputs and collider payloads remain borrowed for this call. Only hit fields are written.
+fn overlap_world_points(Context: type, kinds: PointColliderKinds, entities: CrudeEntityStore*, transforms: CrudeTransformStore*,
+    points: PointQuery*, count: usize, target: i32, ancestor_flags: u8,
+    context: Context*, resolve: function(ShapeFilter, Context*, Entity*, CircleShape*)): void {
+    for (var i: usize = 0; i < count; ++i) { points[i].hit = false; }
+    if count == 0 || target == 0 { return; }
+    apply_point_colliders(kinds.circles.mobile, query_circle, kinds.circles.identity, entities, transforms, points, count, target, ancestor_flags, context, resolve);
+    apply_point_colliders(kinds.circles.obstacle, query_static_circle, kinds.circles.identity, entities, transforms, points, count, target, ancestor_flags, context, resolve);
+    apply_point_colliders(kinds.rectangles, query_rectangle, kinds.circles.identity, entities, transforms, points, count, target, ancestor_flags, context, resolve);
+    apply_point_colliders(kinds.static_rectangles, query_static_rectangle, kinds.circles.identity, entities, transforms, points, count, target, ancestor_flags, context, resolve);
+}

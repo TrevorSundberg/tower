@@ -1,0 +1,56 @@
+import tower;
+import collision_layers;
+import map_components;
+import team_scores;
+import .entity_store;
+import .simulation_components;
+import .switchable_components;
+import .transform_store;
+import .physics.colliders;
+import .physics.point_queries;
+import ....library.entities;
+import ....library.entity_types;
+import ....library.vector;
+
+fn hill_player_point(node: Entity*, kinds: PointColliderKinds, sweeps: SwitchableKind(SweptPointShape),
+    entities: CrudeEntityStore*, transforms: CrudeTransformStore*): PointQuery {
+    var circle = entity_component_get(node, kinds.circles.mobile.row.entity);
+    if circle == null { return default; }
+    var body = bits(SwitchableValue(CircleShape)*, entity_component_data(circle));
+    if !body.enabled || body.value.flags != 0 { return default; }
+    var sweep = entity_component_get(node, sweeps.row.entity);
+    // Ghost state also observes the flags on a disabled swept-point component.
+    if sweep != null && bits(SwitchableValue(SweptPointShape)*, entity_component_data(sweep)).value.flags != 0 { return default; }
+    var id = *sim_component(node, kinds.circles.identity);
+    var pose = crude_transform_store_world(transforms, entities, id);
+    return {position: pose.position, layer: body.value.filter.layer, ..default};
+}
+
+// The world owns the component kinds and freezes membership across both traversals.
+// Scratch can be reused between queries; no node or payload address escapes.
+fn count_team_hill_occupants(P: type, Context: type, players: SwitchableKind(P), owners: SwitchableKind(MapOwner),
+    sweeps: SwitchableKind(SweptPointShape), kinds: PointColliderKinds, entities: CrudeEntityStore*, transforms: CrudeTransformStore*,
+    scratch: vector(PointQuery)*, context: Context*, resolve: function(ShapeFilter, Context*, Entity*, CircleShape*)): TeamScores {
+    var count = entity_query_count(players.row.entity);
+    if !vector_reserve(scratch, count) { trap("cannot allocate hill queries", 1); }
+    scratch.length = count;
+    for (var i: usize = 0; i < count; ++i) {
+        var cell = entity_query_at(players.row.entity, i);
+        var row = bits(SwitchableValue(P)*, entity_component_data(cell));
+        scratch.data[i] = default;
+        if row.enabled {
+            scratch.data[i] = hill_player_point(entity_component_owner(cell), kinds, sweeps, entities, transforms);
+        }
+    }
+    overlap_world_points(kinds, entities, transforms, scratch.data, count, HillLayer, CrudeEntityHill, context, resolve);
+    var counts: TeamScores = default;
+    for (var i: usize = 0; i < count; ++i) {
+        if !scratch.data[i].hit { continue; }
+        var node = entity_component_owner(entity_query_at(players.row.entity, i));
+        var owner = sim_component(node, owners.row);
+        var team = owner.value.team_index;
+        if team < 0 || convert(usize, team) >= sizeof(decltype(counts.points)) / sizeof(i32) { trap("hill occupant has invalid team", 1); }
+        ++counts.points[team];
+    }
+    return counts;
+}

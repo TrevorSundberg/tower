@@ -1,0 +1,44 @@
+import tower;
+import circle_scene_fixture;
+import entity_store;
+import transform_store;
+import simulation_components;
+import switchable_components;
+import physics.colliders;
+import physics.point_queries;
+import gameplay.hill_occupancy;
+import gameplay.map_components;
+import gameplay.team_scores;
+import ...library.entities;
+import ...library.entity_types;
+import ...library.vector;
+
+struct HillPlayer {}
+struct HillScene {
+    circles: CircleScene;
+    kinds: PointColliderKinds;
+    owners: SwitchableKind(MapOwner);
+    players: SwitchableKind(HillPlayer);
+    sweeps: SwitchableKind(SweptPointShape);
+    points: vector(PointQuery);
+}
+fn open_hill_scene(scene: HillScene*, capacity: usize): void {
+    open_scene(&scene.circles, capacity);
+    var store = scene.circles.store;
+    scene.kinds = {circles: scene.circles.sim.world.kinds,
+        rectangles: register_switchable(RectangleShape, store, null),
+        static_rectangles: register_switchable(StaticRectangleShape, store, null)};
+    scene.owners = register_switchable(MapOwner, store, null);
+    scene.players = register_switchable(HillPlayer, store, null);
+    scene.sweeps = register_switchable(SweptPointShape, store, null);
+}
+fn close_hill_scene(scene: HillScene*): void {
+    vector_dispose(&scene.points);
+    release_switchable(&scene.kinds.rectangles); release_switchable(&scene.kinds.static_rectangles);
+    release_switchable(&scene.owners); release_switchable(&scene.players); release_switchable(&scene.sweeps);
+    close_scene(&scene.circles);
+}
+fn query_scene_hill(Context: type, scene: HillScene*, context: Context*, resolve: function(ShapeFilter, Context*, Entity*, CircleShape*)): TeamScores {
+    return count_team_hill_occupants(scene.players, scene.owners, scene.sweeps, scene.kinds,
+        &scene.circles.sim.entities, &scene.circles.sim.world.transforms, &scene.points, context, resolve);
+}
