@@ -60,6 +60,38 @@ fn try_match_player_input(W: type, sim: Simulation(W)*, matches: SwitchableKind(
     *result = value;
     return true;
 }
+
+// Fetch an echo's input from the same player lane in its source round. Before
+// or after that round's playing interval the original returns a neutral input.
+fn try_echo_player_input(W: type, sim: Simulation(W)*, matches: SwitchableKind(MatchSession), history: MatchHistory*,
+    source_round: i32, echo_player: i32, result: SimulationInputs*): bool {
+    var session = enabled_singleton(matches);
+    if session == null { return false; }
+    var pregame: i32;
+    var duration: i32;
+    var intermission: i32;
+    if !gameplay_pregame_frames(&session.settings, &pregame) || !gameplay_frames(session.round_seconds, &duration) ||
+        !gameplay_intermission_frames(&session.settings, &intermission) { return false; }
+    var stride = duration + intermission;
+    var current_start = pregame + session.round * stride;
+    if sim.frame < current_start { *result = default; return true; }
+    var source_start = pregame + source_round * stride;
+    var frame = source_start + (sim.frame - current_start);
+    if frame < source_start || frame >= source_start + duration { *result = default; return true; }
+    var format: CrudeMatchFormat;
+    if !crude_match_mode_try_format(sim.start.match_mode, &format) { return false; }
+    var players = crude_match_format_players(format);
+    var lane = echo_player - CrudeMaxPlayers - source_round * players;
+    // The Release engine uses match width to map the ID. Reads are bounded
+    // by the eight lanes in the external timeline, even in a smaller match.
+    if lane < 0 || lane >= CrudeMaxPlayers || frame < 0 { return false; }
+    var stream = owned_timeline(&history.inputs, session.input_key);
+    var value: SimulationInputs;
+    if stream == null || !timeline_try_read(stream, frame, lane, &value) { return false; }
+    *result = value;
+    return true;
+}
+
 fn close_match_history(history: MatchHistory*): void {
     close_timelines(&history.inputs);
     close_timelines(&history.positions);
