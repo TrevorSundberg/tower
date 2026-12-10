@@ -1,0 +1,10 @@
+import tower;
+import configured.retained;
+import library.platform;
+
+var name = retained_profile_name();
+var size: usize = 0;
+while name[size] != 0 { size++; }
+if platform_write(1, name, size) != convert(i64, size) || platform_write(1, "\n", 1) != 1 {
+    trap("Cannot write the selected opcode profile", 0);
+}
