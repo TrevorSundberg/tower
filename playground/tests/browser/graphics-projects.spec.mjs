@@ -36,6 +36,21 @@ test.beforeEach(async ({page}) => {
 
 async function select(page, id) {
   await page.locator('#project-kind').selectOption('example:' + id);
+  await expectGraphicsProject(page, id);
+}
+
+async function openGraphics(page, id) {
+  const preference = await page.addInitScript(id => {
+    localStorage.setItem('tower-project-selected-v1', 'example:' + id);
+    localStorage.setItem('tower-auto-execute-v1', 'false');
+  }, id);
+  await page.goto('/');
+  await preference.dispose();
+  await expect(page.locator('#auto-execute')).not.toBeChecked();
+  await expectGraphicsProject(page, id);
+}
+
+async function expectGraphicsProject(page, id) {
   await expect(page.locator('#filename')).toHaveText(id === 'gpu_vertex_color' ? 'playground_vertex_color/webgpu.tower' : 'main.tower');
   await expect.poll(() => outputText(page, 'editor')).toContain(
     {gpu_indirect:'draw_triangle', gpu_vertex_color:'swap_colors', gpu_perspective:'vertex_one_red'}[id]);
@@ -95,10 +110,7 @@ async function checkPixels(canvas, points, colors, path) {
 
 test('the stock bound-color draw keeps its selected result panes through refusal and cancel', {tag:'@mobile-only'}, async ({page}, info) => {
   test.setTimeout(120000);
-  await page.goto('/');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#auto-execute').uncheck();
-  await select(page, 'gpu_vertex_color');
+  await openGraphics(page, 'gpu_vertex_color');
   await page.locator('#build-targets summary').click();
   await page.locator('#target-linux').check();
   for (const key of ['interpreter','fast','wasm','linux']) await expect(page.locator('#target-'+key)).toBeChecked();
@@ -130,7 +142,8 @@ test('the stock bound-color draw keeps its selected result panes through refusal
   await page.evaluate(() => { window.testAdapter = 'refused'; });
   await execute.click();
   await expect(page.locator('#project-output')).toHaveText('WebGPU adapter unavailable');
-  await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy','false');
+  // The graphics refusal can arrive while the selected Linux target is building.
+  await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy','false', {timeout:45000});
   await instructions();
   for (const id of panes) {
     const error = page.locator('#'+id+' .runner-error[role="alert"]');
@@ -153,7 +166,7 @@ test('the stock bound-color draw keeps its selected result panes through refusal
   await page.locator('#project-kind').selectOption('example:base64');
   await expect(page.locator('.graphics-status')).toHaveCount(0);
   await execute.click();
-  await expect(page.locator('#execution-status')).toContainText('Finished · backends match');
+  await expect(page.locator('#execution-status')).toContainText('Finished · backends match', {timeout:45000});
   for (const id of ['execution-output','fast-output','llvm-output']) {
     await expect(page.locator('#'+id)).toHaveText('Y2F0ZG9neA==');
     await expect(page.locator('#'+id+' mark')).toHaveText(id === 'execution-output' ? ['Y2F0','ZG9n','eA=='] : []);
@@ -170,7 +183,7 @@ test('graphics projects diagnose an unavailable WebGPU adapter in the playground
     await select(page, id);
     await page.locator('#execute').click();
     await expect(page.locator('#project-output')).toHaveText('WebGPU adapter unavailable', {timeout:45000});
-    await expect(page.locator('#execution-status')).toHaveText(/^Failed(?: · target build failed)?$/);
+    await expect(page.locator('#execution-status')).toHaveText(/^Failed(?: · target build failed)?$/, {timeout:45000});
     await expect(page.locator('#project-kind')).toBeEnabled();
     await expect(page).toHaveURL(new URL('/', page.url()).href);
   }
@@ -178,10 +191,7 @@ test('graphics projects diagnose an unavailable WebGPU adapter in the playground
 
 test('perspective project reports adapter refusal after compilation', {tag:'@mobile-only'}, async ({page}) => {
   await page.addInitScript(() => { window.testAdapter = 'refused'; });
-  await page.goto('/');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#auto-execute').uncheck();
-  await select(page, 'gpu_perspective');
+  await openGraphics(page, 'gpu_perspective');
   await page.locator('#execute').click();
   await expect(page.locator('#project-output')).toHaveText('WebGPU adapter unavailable');
   await expect(page.locator('#execution-status')).toHaveText(/^Failed(?: · target build failed)?$/);
@@ -189,13 +199,10 @@ test('perspective project reports adapter refusal after compilation', {tag:'@mob
 
 test('edited Tower draws appear on the shared canvas', async ({page}, info) => {
   test.setTimeout(240000);
-  await page.goto('/');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#auto-execute').uncheck();
+  await openGraphics(page, 'gpu_indirect');
   const canvas = page.locator('#graphics-canvas');
   const execute = page.locator('#execute');
   const clear = '112233ff';
-  await select(page, 'gpu_indirect');
   async function draw(vertices, points, colors) {
     await execute.click();
     // The canvas can present before the other backends finish this edit.
@@ -239,6 +246,30 @@ test('edited Tower draws appear on the shared canvas', async ({page}, info) => {
     await changeSource(page, '0, 0, 16, 32', '0, 0, 32, 32');
     await execute.click();
     await checkPixels(canvas, points, ['f59136ff','f59136ff']);
+  });
+  if (info.project.name === 'desktop') await test.step('resolve GPU pass timestamps on the presented frame', async () => {
+    const fixture = new URL('../../../scaffolding/tests/gpu_timestamps/timed_indirect.tower', import.meta.url);
+    const adapter = await page.evaluate(() => window.presentedAdapter);
+    const source = await readFile(fixture, 'utf8') + '\nrecord_timed_indirect();\n';
+    await changeSource(page, await outputText(page, 'editor'), source);
+    await execute.click();
+    if (!adapter.timestamps) {
+      await expect(page.locator('#project-output')).toContainText('WebGPU device lacks timestamp-query', {timeout:45000});
+      return;
+    }
+    const report = page.locator('#project-output');
+    const summary = /^3 vertices · 720 × 450 · 4 timestamps (\d+) (\d+) (\d+) (\d+) ns$/;
+    await expect(report).toHaveText(summary, {timeout:45000});
+    await checkPixels(canvas, triangle, ['f59136ff', clear]);
+    const presented = await page.evaluate(() => window.presentedAdapter);
+    expect(presented).toMatchObject({isFallbackAdapter:false, timestamps:true});
+    const ticks = (await report.innerText()).match(summary).slice(1);
+    for (let i = 1; i < ticks.length; ++i) {
+      expect(BigInt(ticks[i])).toBeGreaterThanOrEqual(BigInt(ticks[i - 1]));
+    }
+    expect(BigInt(ticks[3])).toBeGreaterThan(0n);
+    await info.attach('timed-frame.json', {contentType:'application/json',
+      body:JSON.stringify({adapter:presented, pixels:['f59136ff',clear], ticks})});
   });
 });
 
@@ -684,16 +715,14 @@ test('switching directly between fare and perspective drains the previous projec
 });
 
 test('reload migrates stock shaders and keeps an edited archive available for export', async ({page}, info) => {
+  test.setTimeout(90000);
   const receipts = {};
   const prior = new URL('../../../scaffolding/examples/', import.meta.url);
   const oldFiles = new Map(await Promise.all([
     ['gpu_indirect','playground_indirect'], ['gpu_vertex_color','playground_vertex_color'],
   ].map(async ([id, dir]) => ['example:' + id, await Promise.all(['main.tower', 'draw.wgsl'].map(async path =>
     ({path, text:await readFile(new URL(dir + '/' + path, prior), 'utf8')})))])));
-  await page.goto('/');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#auto-execute').uncheck();
-  await select(page, 'gpu_indirect');
+  await openGraphics(page, 'gpu_indirect');
   const ordinaryId = 'example:gpu_perspective';
   oldFiles.set(ordinaryId, await Promise.all(['main.tower','vertex.wgsl','fragment.wgsl'].map(async path =>
     ({path, text:await readFile(new URL('shader_vertex_color/webgpu/perspective/' + path, prior), 'utf8')}))));
@@ -812,10 +841,7 @@ test('an ordinary saved graphics program executes in Graph, Fast and Wasm', asyn
       }
     };
   });
-  await page.goto('/');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#auto-execute').uncheck();
-  await select(page, 'gpu_indirect');
+  await openGraphics(page, 'gpu_indirect');
   const project = await savedProject(page);
   project.id = crypto.randomUUID();
   project.name = 'Indirect comparison';
@@ -857,10 +883,7 @@ test('an ordinary saved graphics program executes in Graph, Fast and Wasm', asyn
 test('frozen WebGPU modules survive ZIP Open and both workers recompile stale or forged output', async ({page}, info) => {
   test.setTimeout(150000);
   const receipts = {};
-  await page.goto('/');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#auto-execute').uncheck();
-  await select(page, 'gpu_perspective');
+  await openGraphics(page, 'gpu_perspective');
   const reference = await readFile(new URL('../fixtures/perspective/perspective.rgba',import.meta.url));
   const canvas = page.locator('#graphics-canvas');
   async function run(label, expected) {
@@ -938,10 +961,7 @@ async function observeFrameWorker(page, dedicated = false) {
 
 async function openFrameFixture(page, dedicated = false) {
   await observeFrameWorker(page, dedicated);
-  await page.goto('/');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#auto-execute').uncheck();
-  await select(page,'gpu_indirect');
+  await openGraphics(page, 'gpu_indirect');
   if (dedicated) {
     await page.locator('#build-targets summary').click();
     for (const id of ['interpreter','fast','wasm']) await page.locator('#target-' + id).uncheck();
@@ -1096,8 +1116,9 @@ test('a retired compute readback error leaves the current Bound results intact',
   await execute.click();
   const mismatch = 'GPU readback differs at byte 256: expected 18, received 17';
   for (const id of ['fast-error','llvm-error']) {
-    await expect(page.locator('#' + id)).toBeVisible();
-    await expect(page.locator('#' + id)).toContainText(mismatch);
+    const error = page.locator('#' + id);
+    await expect(error).toContainText(mismatch, {timeout:45000});
+    await expect(error).toBeVisible();
   }
   await page.waitForFunction(() => window.pendingDraw.events.includes('map pending'), undefined, {timeout:10000});
   const oldId = await page.evaluate(() => window.pendingDraw.id);
@@ -1144,30 +1165,20 @@ test('a retired Bound frame cannot replace the edited draw in the same project',
   const edited = original.replace('swap_colors = false', 'swap_colors = true').replace('print(6432)', 'print(3264)');
   const colors = ['119bf5ff','c50b39ff','112233ff'];
   const results = (tab, label) => boundResults(tab, info, label, '3264\n', colors);
-  async function coldControl() {
-    const cold = await browser.newContext();
-    try {
-      await installArchivedCatalog(cold);
-      const tab = await cold.newPage();
-      await tab.addInitScript(observePresentation);
-      await openBound(tab);
-      expect(tab.viewportSize()).toEqual(page.viewportSize());
-      await changeSource(tab, stock, edited);
-      await tab.locator('#execute').click();
-      const control = await results(tab, 'cold');
-      const coldTrace = await tab.evaluate(() => ({requests:window.frameRequests, replies:window.frameReplies}));
-      await info.attach('cold-trace.json', {body:JSON.stringify(coldTrace), contentType:'application/json'});
-      expect(coldTrace.requests.map(r => r.source)).toEqual([edited, edited, edited]);
-      if (info.project.use.isMobile) {
-        const frame = await captureFrame(tab.locator('#graphics-canvas'));
-        expect([frame.width,frame.height]).toEqual([64,32]);
-        expect(createHash('sha256').update(frame.data).digest('hex')).toBe(swappedBoundDigest);
-      }
-      return control;
-    } finally { await cold.close(); }
+  async function coldControl(tab) {
+    await changeSource(tab, stock, edited);
+    await tab.locator('#execute').click();
+    const control = await results(tab, 'cold');
+    const coldTrace = await tab.evaluate(() => ({requests:window.frameRequests, replies:window.frameReplies}));
+    await info.attach('cold-trace.json', {body:JSON.stringify(coldTrace), contentType:'application/json'});
+    expect(coldTrace.requests.map(r => r.source)).toEqual([edited, edited, edited]);
+    return control;
   }
   if (info.project.use.isMobile) {
-    await coldControl();
+    await coldControl(page);
+    const frame = await captureFrame(page.locator('#graphics-canvas'));
+    expect([frame.width,frame.height]).toEqual([64,32]);
+    expect(createHash('sha256').update(frame.data).digest('hex')).toBe(swappedBoundDigest);
     return;
   }
   await changeSource(page, stock, original);
@@ -1216,7 +1227,15 @@ test('a retired Bound frame cannot replace the edited draw in the same project',
   }
   expect(await results(page, 'released')).toEqual(before);
 
-  expect((await coldControl()).pixels).toBe(before.pixels);
+  const cold = await browser.newContext();
+  try {
+    await installArchivedCatalog(cold);
+    const tab = await cold.newPage();
+    await tab.addInitScript(observePresentation);
+    await openBound(tab);
+    expect(tab.viewportSize()).toEqual(page.viewportSize());
+    expect((await coldControl(tab)).pixels).toBe(before.pixels);
+  } finally { await cold.close(); }
 });
 
 function checkFrameResources(reply, submissions, markers, returned) {

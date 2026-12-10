@@ -32,7 +32,7 @@ class TowerCommit(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
-                       GIT_ALLOW_PROTOCOL="file", GIT_TERMINAL_PROMPT="0")
+                       GIT_ALLOW_PROTOCOL="file", GIT_TERMINAL_PROMPT="0", XDG_CACHE_HOME=str(root/"cache"))
             for key in ("GIT_INDEX_FILE","GIT_DIR","GIT_WORK_TREE"):
                 env.pop(key,None)
             def run(*args, check=True):
@@ -50,6 +50,12 @@ class TowerCommit(unittest.TestCase):
             contract.mkdir(parents=True)
             (contract/"check-release-browser.sh").write_text("true\n")
             (contract/"release-browser-spec.sha256").write_text("2"*64+"\n")
+            (root/"internal.sh").touch()
+            dist = root/"playground/dist"
+            dist.mkdir()
+            (dist/".nojekyll").touch()
+            (dist/"CNAME").write_text("fixture.invalid\n")
+            git("add","internal.sh")
             git("add","playground")
             git("add","input","other")
             git("commit","-qm","base")
@@ -89,6 +95,31 @@ class TowerCommit(unittest.TestCase):
                 self.assertEqual(git("-C",str(scratch/"package"),"rev-parse","HEAD^"),base)
                 self.assertEqual((scratch/"package/input").read_text(),"staged")
                 self.assertEqual(git("rev-parse","HEAD"),base)
+                # A reused qualification checkout matches the next tree exactly:
+                # stale and ignored files go, a local edit is discarded, and an
+                # unchanged file keeps its timestamp for incremental builds.
+                source = scratch/"source"
+                (source/".gitignore").write_text("build\n")
+                (source/"build").mkdir()
+                (source/"build/stale").write_text("old output")
+                (source/"untracked").write_text("junk")
+                (source/"other").write_text("edited")
+                kept = (source/"playground/scripts/check-release-browser.sh").stat().st_mtime_ns
+                (root/"input").write_text("second")
+                git("add","input")
+                second = git("write-tree")
+                again = checkout(root, source, str(root/"upstream.git"), base, second, env)
+                self.assertEqual(git("-C",str(source),"rev-parse","HEAD^{tree}"),second)
+                self.assertEqual(git("-C",str(source),"rev-parse",again+"^"),base)
+                self.assertEqual((source/"input").read_text(),"second")
+                self.assertEqual((source/"other").read_text(),"old")
+                for gone in ("untracked",".gitignore","build"):
+                    self.assertFalse((source/gone).exists())
+                self.assertEqual((source/"playground/scripts/check-release-browser.sh").stat().st_mtime_ns,kept)
+                (root/"input").write_text("staged")
+                git("add","input")
+                (root/"input").write_text("fixed")
+                self.assertEqual(git("write-tree"),tree)
             for elapsed in (None, -1, True, 1200001):
                 record = dict(data, runtimeMs=elapsed)
                 if elapsed is None:
@@ -136,6 +167,12 @@ class TowerCommit(unittest.TestCase):
             git("commit","-qm","verified staged tree")
             self.assertEqual(git("rev-parse","HEAD^{tree}"),tree)
             self.assertEqual(git("show","HEAD:input"),"staged")
+            timing, = (root/".git/qualification-timings"/base).glob(tree+"-*.tsv")
+            checkpoints = [line.split("\t", 1) for line in timing.read_text().splitlines()]
+            self.assertEqual([row[1] for row in checkpoints[1:]],
+                             ["Packaging site archive", "Verifying site archive", "Executor finished"])
+            times = [int(row[0]) for row in checkpoints]
+            self.assertEqual(times, sorted(times))
 
             # A path-limited commit has its own effective index. The unrelated
             # staged file must stay staged and cannot be part of the receipt.

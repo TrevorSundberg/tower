@@ -34,6 +34,7 @@ async function ready(page,text) {
 
 test.beforeEach(async({page})=>{
   await page.addInitScript(()=>{
+    localStorage.setItem('tower-auto-execute-v1', 'false');
     window.documentQueries=[];
     const post=Worker.prototype.postMessage;
     Worker.prototype.postMessage=function(data,...rest) {

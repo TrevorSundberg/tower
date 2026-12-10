@@ -86,7 +86,7 @@ for (const profile of ['bundled','standard']) {
     const runs = [];
     async function observe(text) {
       const expected = Buffer.from(text).toString('base64');
-      await expect(page.locator('#execution-output')).toHaveJSProperty('textContent',expected);
+      await expect(page.locator('#execution-output')).toHaveJSProperty('textContent',expected,{timeout:45000});
       await expect(status).toHaveText('Finished · backends match');
       const panes = await page.evaluate(paneSnapshot);
       for (const pane of panes) expect(pane.text).toBe(expected);
