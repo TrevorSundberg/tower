@@ -7,9 +7,10 @@ import .fixed_point.fixed_vec2;
 
 fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
 var entities: CrudeEntityStore = default;
-var transforms: CrudeTransformStore = default;
+var transforms: CrudeTransformStore = {count: 3, count_including_disabled: 8, ..default};
 crude_entity_store_init(&entities, 8);
 crude_transform_store_init(&transforms, 8);
+require(transforms.count == 0 && transforms.count_including_disabled == 0, "new transform store retained old row counts");
 var root = crude_entity_store_create(&entities);
 var child = crude_entity_store_create(&entities);
 var leaf = crude_entity_store_create(&entities);

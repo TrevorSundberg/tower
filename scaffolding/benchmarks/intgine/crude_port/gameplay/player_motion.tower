@@ -26,9 +26,12 @@ fn move_and_aim_player(player: Player*, pose: CrudeTransform*, input: Simulation
     return aim;
 }
 
-// Called with the enabled player and the owner's lane after the world has recorded this frame's inputs.
-fn try_move_match_player(W: type, sim: Simulation(W)*, matches: SwitchableKind(MatchSession), history: MatchHistory*,
-    transforms: CrudeTransformStore*, entity: CrudeEntityHandle, player: Player*, owner_lane: i32, aim: FixedVec2*): bool {
+struct PlayerFrameInput { input: SimulationInputs; in_round: bool; carrying_flag: bool; }
+
+// The remaining input actions use the same input and flag state as movement, even if one action drops the flag.
+fn try_move_match_player_frame(W: type, sim: Simulation(W)*, matches: SwitchableKind(MatchSession), history: MatchHistory*,
+    transforms: CrudeTransformStore*, entity: CrudeEntityHandle, player: Player*, owner_lane: i32, aim: FixedVec2*,
+    frame: PlayerFrameInput*): bool {
     if !crude_entity_store_is_valid(&sim.entities, entity) || !crude_transform_store_has(transforms, entity) { return false; }
     var session = enabled_singleton(matches);
     if session == null { return false; }
@@ -42,7 +45,14 @@ fn try_move_match_player(W: type, sim: Simulation(W)*, matches: SwitchableKind(M
     if weapon >= 0 && convert(usize, weapon) >= sim.entities.capacity { return false; }
     var carrying = weapon >= 0 && (sim.entities.flags[weapon] & CrudeEntityFlagPickup) != 0;
     var pose = crude_transform_store_get_local(transforms, entity);
-    *aim = move_and_aim_player(player, &pose, input, sim.frame, sim.delta_time, session.phase == MatchPhase.InRound, carrying);
+    *frame = {input: input, in_round: session.phase == MatchPhase.InRound, carrying_flag: carrying};
+    *aim = move_and_aim_player(player, &pose, input, sim.frame, sim.delta_time, frame.in_round, carrying);
     crude_transform_store_set_local(transforms, entity, pose);
     return true;
+}
+
+fn try_move_match_player(W: type, sim: Simulation(W)*, matches: SwitchableKind(MatchSession), history: MatchHistory*,
+    transforms: CrudeTransformStore*, entity: CrudeEntityHandle, player: Player*, owner_lane: i32, aim: FixedVec2*): bool {
+    var frame: PlayerFrameInput;
+    return try_move_match_player_frame(sim, matches, history, transforms, entity, player, owner_lane, aim, &frame);
 }

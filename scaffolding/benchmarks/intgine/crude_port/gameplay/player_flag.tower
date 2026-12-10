@@ -1,0 +1,55 @@
+import tower;
+import player;
+import player_equipment;
+import player_motion;
+import match_session;
+import .abstractions;
+import .entity_store;
+import .event_payload;
+import .event_store;
+import .inputs;
+import .metadata;
+import .simulation;
+import .switchable_components;
+import .transform_store;
+import ..fixed_point.fixed_vec2;
+
+var FlagDropHoldFrames: u8 = convert(u8, CrudeFixedFramesPerSecond / 2);
+var FlagTriggerHeld: u8 = 255;
+enum FlagTriggerResult: u8 { NoDrop, Dropped, InvalidEntity, MissingMotionInput }
+
+// Carrying is sampled at the beginning of the player's update, before firing or processing new contacts.
+fn update_flag_trigger(W: type, sim: Simulation(W)*, player_index: i32, player: Player*, frame: PlayerFrameInput): FlagTriggerResult {
+    if !input_is_shooting(frame.input) {
+        player.flag_drop_frames = 0;
+        return FlagTriggerResult.NoDrop;
+    }
+    if !frame.carrying_flag || player.flag_drop_frames == FlagTriggerHeld {
+        player.flag_drop_frames = FlagTriggerHeld;
+        return FlagTriggerResult.NoDrop;
+    }
+    if !frame.in_round { return FlagTriggerResult.NoDrop; }
+    ++player.flag_drop_frames;
+    if player.flag_drop_frames < FlagDropHoldFrames { return FlagTriggerResult.NoDrop; }
+    player.flag_drop_frames = FlagTriggerHeld;
+    var flag = player.current_weapon.entity_index;
+    if flag < 0 || convert(usize, flag) >= sim.entities.capacity || player_index < 0 || player_index > 32767 ||
+        convert(usize, player_index) >= sim.entities.capacity { return FlagTriggerResult.InvalidEntity; }
+    var source = crude_entity_id(player_index, sim.entities.generations[player_index]);
+    var target = crude_entity_id(convert(i32, flag), sim.entities.generations[flag]);
+    var data: ItemPickupData = default;
+    simulation_emit(sim, EventKind.DropFlag, source, target, data, CrudeEventDeliveryMode.Predictive);
+    var equip = equip_weapon_with_ammo(sim, player_index, player, convert(i32, player.weapon_before_flag.entity_index),
+        convert(i32, player.ammo_before_flag));
+    return equip == EquipResult.Equipped ? FlagTriggerResult.Dropped : FlagTriggerResult.InvalidEntity;
+}
+
+struct PlayerControlFrame { frame: PlayerFrameInput; aim: FixedVec2; }
+fn move_player_and_update_flag(W: type, sim: Simulation(W)*, matches: SwitchableKind(MatchSession), history: MatchHistory*,
+    transforms: CrudeTransformStore*, entity: CrudeEntityHandle, player: Player*, owner_lane: i32,
+    control: PlayerControlFrame*): FlagTriggerResult {
+    if !try_move_match_player_frame(sim, matches, history, transforms, entity, player, owner_lane, &control.aim, &control.frame) {
+        return FlagTriggerResult.MissingMotionInput;
+    }
+    return update_flag_trigger(sim, convert(i32, entity.index), player, control.frame);
+}

@@ -30,6 +30,8 @@ fn crude_transform_store_init(value: CrudeTransformStore*, capacity: usize): voi
     value.generations = alloc(i32, capacity);
     value.enabled = alloc(bool, capacity);
     value.capacity = capacity;
+    value.count = 0;
+    value.count_including_disabled = 0;
     for (var i: usize = 0; i < capacity; ++i) {
         value.entities[i] = -1;
         value.sparse[i] = -1;
