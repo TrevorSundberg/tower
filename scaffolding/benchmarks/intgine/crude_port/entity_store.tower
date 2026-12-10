@@ -436,25 +436,37 @@ fn crude_entity_store_find_ancestor_with_flags(value: CrudeEntityStore*, entity:
     return CrudeEntityInvalidIndex;
 }
 
-fn crude_entity_store_set_enabled_recursive(value: CrudeEntityStore*, root: CrudeEntityHandle, enabled: bool): void {
+fn crude_entity_store_set_enabled_with(C: type, value: CrudeEntityStore*, root: CrudeEntityHandle, enabled: bool,
+    context: C*, change_components: function(void, C*, CrudeEntityHandle, bool)): void {
     if !crude_entity_store_is_valid(value, root) { trap("stale entity handle", 1); }
-    var stack = alloc(i32, value.capacity);
-    var stack_count: usize = 0;
-    stack[stack_count++] = convert(i32, root.index);
-    var force_root = true;
-    while stack_count > 0 {
-        stack_count--;
-        var index = stack[stack_count];
-        var slot = convert(usize, index);
-        value.enabled[slot] = enabled && (force_root || value.default_enabled[slot]);
-        var child = value.first_children[slot];
-        while child >= 0 {
-            stack[stack_count++] = child;
-            child = value.next_siblings[convert(usize, child)];
+    var slot = root.index;
+    loop {
+        var next = enabled && (slot == root.index || value.default_enabled[slot]);
+        if value.enabled[slot] != next {
+            value.enabled[slot] = next;
+            if change_components != null {
+                var handle: CrudeEntityHandle = {index: slot, generation: value.generations[slot]};
+                change_components(context, handle, next);
+            }
         }
-        force_root = false;
+        // The standalone stack pops the last sibling first. The coordinator
+        // holds this hierarchy stable while callbacks edit component payloads.
+        var child = value.first_children[slot];
+        if child >= 0 {
+            while value.next_siblings[child] >= 0 { child = value.next_siblings[child]; }
+            slot = convert(usize, child);
+            continue;
+        }
+        while slot != root.index && value.previous_siblings[slot] < 0 {
+            slot = convert(usize, value.parents[slot]);
+        }
+        if slot == root.index { return; }
+        slot = convert(usize, value.previous_siblings[slot]);
     }
-    free(stack);
+}
+
+fn crude_entity_store_set_enabled_recursive(value: CrudeEntityStore*, root: CrudeEntityHandle, enabled: bool): void {
+    crude_entity_store_set_enabled_with(CrudeEntityStore, value, root, enabled, null, null);
 }
 
 fn crude_entity_store_mark_destroy_recursive(value: CrudeEntityStore*, root: CrudeEntityHandle): void {

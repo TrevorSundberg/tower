@@ -1,0 +1,73 @@
+import tower;
+import .abstractions;
+import .debug_draw;
+import .entity_store;
+import .simulation_components;
+import .switchable_components;
+import .transform_store;
+import ..fixed_point.circle_contact;
+import ..fixed_point.fixed_q32;
+import ..fixed_point.fixed_vec2;
+import ....library.entities;
+import ....library.intgine.physics.circle_rectangle;
+
+enum PlatformShape: i32 { Rectangle, Circle }
+struct MovingPlatform {
+    shape: PlatformShape;
+    half_size: FixedVec2;
+    priority: i32;
+    previous: CrudeTransform;
+    captured_frame: i32;
+    captured_generation: i32;
+}
+var MaxEnabledMovingPlatforms: usize = 64;
+var MaxDisabledMovingPlatforms: usize = 64;
+fn initialize_moving_platform(platform: MovingPlatform*): void {
+    platform.half_size = {x: {raw: FixedQ32Unit}, y: {raw: FixedQ32Unit}};
+}
+fn register_moving_platforms(store: EntityStore*): SwitchableKind(MovingPlatform) {
+    return register_limited_switchable(MovingPlatform, store, initialize_moving_platform,
+        MaxEnabledMovingPlatforms + MaxDisabledMovingPlatforms, MaxEnabledMovingPlatforms);
+}
+fn draw_moving_platform(C: type, platform: MovingPlatform*, entities: CrudeEntityStore*, transforms: CrudeTransformStore*,
+    id: CrudeEntityHandle, draw: DebugDraw(C)*): void {
+    var pose = crude_transform_store_world(transforms, entities, id);
+    if platform.shape == PlatformShape.Circle {
+        debug_draw_circle(draw, pose.position, platform.half_size.x, DebugColor.StaticCollider);
+    } else {
+        debug_draw_rectangle(draw, pose.position, platform.half_size, pose.rotation, DebugColor.StaticCollider);
+    }
+}
+fn platform_contains_point(platform: MovingPlatform*, pose: CrudeTransform, position: FixedVec2): bool {
+    if platform.half_size.x.raw <= 0 { return false; }
+    if platform.shape == PlatformShape.Circle {
+        var contact: FixedContact;
+        return fixed_circle_contact({center: position, ..default},
+            {center: pose.position, radius: platform.half_size.x}, &contact);
+    }
+    if platform.half_size.y.raw <= 0 { return false; }
+    var rectangle: OrientedRectangle = {center: pose.position, half_width: platform.half_size.x,
+        half_height: platform.half_size.y, axes: rectangle_axes(pose.rotation)};
+    var contact: RectangleContact;
+    return circle_rectangle_contact(&rectangle, position, default, false, &contact);
+}
+fn find_moving_platform(entities: CrudeEntityStore*, transforms: CrudeTransformStore*,
+    identity: ComponentKind(CrudeEntityHandle), platforms: SwitchableKind(MovingPlatform), position: FixedVec2): CrudeEntityId {
+    var support = crude_entity_id(-1, -1);
+    var priority: i32 = -2147483648;
+    var count = entity_query_count(platforms.row.entity);
+    for (var i: usize = 0; i < count; ++i) {
+        var cell = entity_query_at(platforms.row.entity, i);
+        var row = bits(SwitchableValue(MovingPlatform)*, entity_component_data(cell));
+        if !row.enabled || row.value.priority < priority { continue; }
+        var id = *sim_component(entity_component_owner(cell), identity);
+        if !crude_entity_store_is_valid(entities, id) { trap("stale moving platform identity", 1); }
+        if entities.pending_destroy[id.index] { continue; }
+        if row.value.priority == priority && support.index >= 0 && id.index > convert(usize, support.index) { continue; }
+        if platform_contains_point(&row.value, crude_transform_store_world(transforms, entities, id), position) {
+            support = crude_entity_id(convert(i32, id.index), id.generation);
+            priority = row.value.priority;
+        }
+    }
+    return support;
+}

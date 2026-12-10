@@ -1,0 +1,92 @@
+import tower;
+import entity_store;
+import reference_trace;
+import simulation_components;
+import switchable_components;
+import ...host.memory;
+import ...host.work_portable;
+import ...library.entities;
+
+export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected enable finalizer", 1); }
+
+struct EnableFixture { nodes: Entity*[7]; schema: ComponentKind(EntityEnableLayout); last_visit: i32; }
+enum EnableOp: u8 { Entity, First, Second }
+struct EnableCommand { operation: EnableOp; slot: u8; enabled: u8; }
+fn apply_enabled(world: EnableFixture*, id: CrudeEntityHandle, enabled: bool): void {
+    // The reference pushes siblings from the head, then pops them in reverse.
+    var visit_rank: i32[countof(world.nodes)] = {0,1,5,2,4,3,6};
+    var rank = visit_rank[id.index];
+    if world.last_visit >= rank { trap("hierarchy toggle visited children out of order", 1); }
+    world.last_visit = rank;
+    set_entity_enabled_components(world.nodes[id.index], world.schema, enabled);
+}
+fn row_bits(T: type, node: Entity*, kind: SwitchableKind(T)): u8 {
+    if entity_component_get(node, kind.row.entity) == null { return 0; }
+    return component_is_enabled(node, kind) ? 3 : 1;
+}
+fn check_enable_scene(scene: u8, trace: ReferenceTrace*, input: bool): void {
+    var store = entity_store_create();
+    var world: EnableFixture = {schema: register_component(EntityEnableLayout, store), ..default};
+    var entities: CrudeEntityStore = default;
+    crude_entity_store_init(&entities, countof(world.nodes));
+    var first = register_limited_switchable(i16, store, null, countof(world.nodes), countof(world.nodes));
+    var second = register_switchable(i64, store, null);
+    var independent = register_switchable(u8, store, null);
+    var plain = register_component(u32, store);
+    include_entity_enable(world.schema, first);
+    include_entity_enable(world.schema, second);
+    var parents: i8[countof(world.nodes)] = {-1,0,0,1,1,3,-1};
+    var ids: CrudeEntityHandle[countof(world.nodes)];
+    var held: u32*[countof(world.nodes)];
+    var wire: ReferenceTrace = {write: input, ..default};
+    for (var i: usize = 0; i < countof(ids); ++i) {
+        var ix = convert(i32, i);
+        var flags = convert(u8, (convert(u32, scene) * 13 + convert(u32, i) * 19) & 31);
+        var enabled_by_default = (flags & 1) != 0;
+        if input { observe(&wire, &parents[i]); observe(&wire, &flags); }
+        ids[i] = ensure_sim_entity(&entities, ix, ix, ix, enabled_by_default);
+        if parents[i] >= 0 { crude_entity_store_set_parent(&entities, ids[i], ids[convert(usize, parents[i])]); }
+        var node = entity_create(store); world.nodes[i] = node;
+        if (flags & 2) != 0 { add_switchable(node, first, convert(i16, ix), (flags & 8) != 0); }
+        if (flags & 4) != 0 { add_switchable(node, second, convert(i64, ix), (flags & 16) != 0); }
+        held[i] = add_sim_component(node, plain, convert(u32, i));
+        add_switchable(node, independent, flags, false);
+    }
+    var commands: EnableCommand[14] = {
+        {EnableOp.Entity,0,1}, {EnableOp.First,2,0}, {EnableOp.Second,1,0}, {EnableOp.Entity,0,1},
+        {EnableOp.Entity,0,0}, {EnableOp.Second,3,1}, {EnableOp.Entity,0,0}, {EnableOp.Entity,1,1},
+        {EnableOp.Entity,0,1}, {EnableOp.Entity,6,0}, {EnableOp.First,2,1}, {EnableOp.Entity,2,1},
+        {EnableOp.Entity,6,1}, {EnableOp.Entity,0,1}};
+    for (var j: usize = 0; j < countof(commands); ++j) {
+        var command = commands[j];
+        if input { observe(&wire, &command); }
+        var id = ids[command.slot]; var node = world.nodes[id.index];
+        var enabled = command.enabled != 0;
+        if command.operation == EnableOp.Entity {
+            world.last_visit = -1;
+            crude_entity_store_set_enabled_with(&entities, id, enabled, &world, apply_enabled);
+        } else {
+            if command.operation == EnableOp.First { set_component_enabled(node, first, enabled); }
+            else { set_component_enabled(node, second, enabled); }
+        }
+        for (var i: usize = 0; i < countof(ids); ++i) {
+            var owner = world.nodes[i];
+            if held[i] != sim_component(owner, plain) || *held[i] != convert(u32, i) || component_is_enabled(owner, independent) {
+                trap("unregistered component changed during hierarchy enable", 1);
+            }
+            var state: u8 = (entities.enabled[i] ? convert(u8, 1) : convert(u8, 0)) |
+                (row_bits(owner, first) << 1) | (row_bits(owner, second) << 3);
+            if !input { observe(trace, &state); }
+        }
+    }
+    for (var i: usize = 0; i < countof(ids); ++i) { entity_release(world.nodes[i]); }
+    release_switchable(&first); release_switchable(&second); release_switchable(&independent);
+    entity_release(plain.entity); entity_release(world.schema.entity);
+    if !entity_store_dispose(store) { trap("retained hierarchy enable owner", 1); }
+    crude_entity_store_dispose(&entities);
+}
+var trace = reference_trace("INTGINE_ENTITY_ENABLE_TRACE");
+var input = getenv("INTGINE_ENTITY_ENABLE_INPUT") != null;
+for (var scene: u8 = 0; scene < 32; ++scene) { check_enable_scene(scene, &trace, input); }
+if !input && trace.checksum != 74039716 { trap("entity enable differs from standalone", 1); }
+if !input && !trace.write { print(1); }

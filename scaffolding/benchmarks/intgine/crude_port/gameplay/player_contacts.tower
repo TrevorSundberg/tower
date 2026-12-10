@@ -1,0 +1,50 @@
+import tower;
+import item_pickup;
+import player;
+import portal;
+import .entity_store;
+import .physics.colliders;
+import .simulation;
+import .simulation_components;
+import .switchable_components;
+import .transform_store;
+import ....library.entity_types;
+import ....library.intgine.inline_list;
+
+struct PlayerContactKinds {
+    pickups: PickupKinds;
+    portals: SwitchableKind(Portal);
+    obstacles: SwitchableKind(StaticCircleShape);
+}
+
+// Consume the circle's ordered contacts after movement and firing. A portal
+// remains occupied even if the player is too far from its center to teleport.
+fn apply_player_contacts(W: type, C: type, sim: Simulation(W)*, transforms: CrudeTransformStore*,
+    kinds: PlayerContactKinds, actor: CrudeEntityHandle, player: Player*, context: C*,
+    resolve: function(Entity*, C*, CrudeEntityHandle), history_full: function(void, C*)): void {
+    if !crude_entity_store_is_valid(&sim.entities, actor) { trap("stale player contact owner", 1); }
+    var circle = &sim_component(resolve(context, actor), kinds.pickups.ghosts.circles.row).value;
+    var portal_touch = false;
+    for (var i: i32 = 0; i < convert(i32, circle.hits.count); ++i) {
+        var slot = convert(i32, inline_list_get(ColliderContact, decltype(circle.hits), &circle.hits, i).other);
+        if slot < 0 || convert(usize, slot) >= sim.entities.capacity { trap("player contact outside world", 1); }
+        var hit: CrudeEntityHandle = {index: convert(usize, slot), generation: sim.entities.generations[slot]};
+        if !crude_entity_store_is_valid(&sim.entities, hit) { continue; }
+        if sim.entities.enabled[slot] && crude_entity_store_has_flags(&sim.entities, hit, CrudeEntityPickup) {
+            apply_item_pickup(sim, kinds.pickups, actor, player, hit, context, resolve, history_full);
+            continue;
+        }
+        var other = resolve(context, hit);
+        if other != null && component_is_enabled(other, kinds.portals) {
+            portal_touch = true;
+            if player.can_teleport == 1 {
+                var portal_kinds: PortalKinds = {portals: kinds.portals, obstacles: kinds.obstacles,
+                    ghosts: kinds.pickups.ghosts, health: kinds.pickups.health};
+                var result = try_portal_teleport(sim, transforms, portal_kinds, actor, hit, context, resolve);
+                if result == TeleportResult.Applied { player.can_teleport = 0; }
+                if result != TeleportResult.Applied && result != TeleportResult.Inactive { trap("invalid portal contact", 1); }
+            }
+        }
+    }
+    if !portal_touch { player.can_teleport = 1; }
+}

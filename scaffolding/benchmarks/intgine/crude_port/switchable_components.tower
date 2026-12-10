@@ -30,17 +30,56 @@ fn register_limited_switchable(T: type, store: EntityStore*, initialize: functio
     kind.maximum_enabled = maximum_enabled;
     return kind;
 }
-fn can_enable_another(T: type, kind: SwitchableKind(T), count: usize): bool {
-    if kind.maximum_enabled == 0 || count < kind.maximum_enabled { return true; }
+// Attach this capability to the ECS kind once while configuring the world.
+// A plain component has no layout record and needs no enable storage.
+struct EntityEnableLayout { offset: usize; maximum_enabled: usize; }
+fn entity_enable_layout(T: type, kind: SwitchableKind(T)): EntityEnableLayout {
+    return {offset: offsetof(SwitchableValue(T), enabled), maximum_enabled: kind.maximum_enabled};
+}
+fn include_entity_enable(T: type, schema: ComponentKind(EntityEnableLayout), kind: SwitchableKind(T)): void {
+    add_sim_component(kind.row.entity, schema, entity_enable_layout(kind));
+}
+fn can_enable_layout(kind: Entity*, layout: EntityEnableLayout, count: usize): bool {
+    if layout.maximum_enabled == 0 || count < layout.maximum_enabled { return true; }
     var enabled: usize = 0;
     for (var i: usize = 0; i < count; ++i) {
-        var cell = entity_query_at(kind.row.entity, i);
-        if bits(SwitchableValue(T)*, entity_component_data(cell)).enabled {
+        var cell = entity_query_at(kind, i);
+        if *bits(bool*, entity_component_data(cell) + layout.offset) {
             ++enabled;
-            if enabled == kind.maximum_enabled { return false; }
+            if enabled == layout.maximum_enabled { return false; }
         }
     }
     return true;
+}
+fn can_enable_another(T: type, kind: SwitchableKind(T), count: usize): bool {
+    return can_enable_layout(kind.row.entity, entity_enable_layout(kind), count);
+}
+
+enum EnableResult: u8 { Missing, Applied, Capacity }
+fn update_enabled_row(cell: EntityComponent*, layout: EntityEnableLayout, enabled: bool): EnableResult {
+    var flag = bits(bool*, entity_component_data(cell) + layout.offset);
+    if *flag == enabled { return EnableResult.Applied; }
+    if enabled && layout.maximum_enabled != 0 {
+        var kind = entity_component_type(cell);
+        if !can_enable_layout(kind, layout, entity_query_count(kind)) { return EnableResult.Capacity; }
+    }
+    *flag = enabled;
+    return EnableResult.Applied;
+}
+
+// Coordinator operation after workers drain. Row addresses and membership stay
+// stable. Capacity scans read other owners of the same bounded kind.
+fn set_entity_enabled_components(node: Entity*, schema: ComponentKind(EntityEnableLayout), enabled: bool): void {
+    if node == null || schema.entity == null || node.store != schema.entity.store { trap("invalid enable schema owner", 1); }
+    var count = entity_component_count(node);
+    for (var i: usize = 0; i < count; ++i) {
+        var cell = entity_component_at(node, i);
+        var kind = entity_component_type(cell);
+        var metadata = entity_component_get(kind, schema.entity);
+        if metadata == null { continue; }
+        var layout = *bits(EntityEnableLayout*, entity_component_data(metadata));
+        if update_enabled_row(cell, layout, enabled) == EnableResult.Capacity { trap("enabled component limit reached", 1); }
+    }
 }
 fn release_switchable(T: type, kind: SwitchableKind(T)*): void {
     entity_release(kind.row.entity);
@@ -113,15 +152,10 @@ fn enabled_component(T: type, node: Entity*, kind: SwitchableKind(T)): T* {
     var row = bits(SwitchableValue(T)*, entity_component_data(component));
     return row.enabled ? &row.value : null;
 }
-enum EnableResult: u8 { Missing, Applied, Capacity }
 fn try_set_component_enabled(T: type, node: Entity*, kind: SwitchableKind(T), enabled: bool): EnableResult {
     var component = entity_component_get(node, kind.row.entity);
     if component == null { return EnableResult.Missing; }
-    var row = bits(SwitchableValue(T)*, entity_component_data(component));
-    if enabled && !row.enabled && kind.maximum_enabled != 0 &&
-        !can_enable_another(kind, entity_query_count(kind.row.entity)) { return EnableResult.Capacity; }
-    row.enabled = enabled;
-    return EnableResult.Applied;
+    return update_enabled_row(component, entity_enable_layout(kind), enabled);
 }
 fn set_component_enabled(T: type, node: Entity*, kind: SwitchableKind(T), enabled: bool): bool {
     var result = try_set_component_enabled(node, kind, enabled);

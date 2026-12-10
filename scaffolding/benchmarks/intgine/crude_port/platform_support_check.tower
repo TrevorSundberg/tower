@@ -1,0 +1,104 @@
+import tower;
+import gameplay.moving_platform;
+import debug_draw;
+import entity_store;
+import fixed_trig;
+import reference_trace;
+import simulation_components;
+import switchable_components;
+import transform_store;
+import .fixed_point.fixed_q32;
+import .fixed_point.fixed_vec2;
+import ...host.memory;
+import ...host.work_portable;
+import ...library.entities;
+
+export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected support finalizer", 1); }
+
+fn record_line(trace: ReferenceTrace*, x: i64, y: i64, ex: i64, ey: i64, color: DebugColor): void {
+    var values: i64[4] = {x, y, ex, ey}; observe(trace, &values); observe(trace, &color);
+}
+fn record_circle(trace: ReferenceTrace*, x: i64, y: i64, radius: i64, color: DebugColor): void {
+    var values: i64[3] = {x, y, radius}; observe(trace, &values); observe(trace, &color);
+}
+fn record_rectangle(trace: ReferenceTrace*, x: i64, y: i64, width: i64, height: i64, angle: i64, color: DebugColor): void {
+    var values: i64[5] = {x, y, width, height, angle}; observe(trace, &values); observe(trace, &color);
+}
+fn check_support_scene(scene: i32, trace: ReferenceTrace*, inputs: bool): void {
+    var store = entity_store_create();
+    var platforms = register_moving_platforms(store);
+    var identity = register_component(CrudeEntityHandle, store);
+    var nodes: Entity*[5];
+    var ids: CrudeEntityHandle[countof(nodes)];
+    var entities: CrudeEntityStore = default;
+    crude_entity_store_init(&entities, countof(nodes));
+    var transforms: CrudeTransformStore;
+    crude_transform_store_init(&transforms, countof(nodes));
+    var wire: ReferenceTrace = {write: inputs, ..default};
+    for (var i: usize = 0; i < countof(nodes); ++i) {
+        var slot = convert(i32, i);
+        ids[i] = ensure_sim_entity(&entities, slot, slot, slot, true);
+        nodes[i] = entity_create(store);
+        add_sim_component(nodes[i], identity, ids[i]);
+        var pose: CrudeTransform = default;
+        if i == 0 {
+            pose.rotation.raw = (scene & 1) != 0 ? FixedHalfPiRaw : FixedQuarterPiRaw;
+            pose.position.y.raw = (scene & 2) != 0 ? FixedQ32Unit : 0;
+        }
+        if i == 4 { pose.position.x.raw = FixedQ32Unit; pose.rotation.raw = FixedQuarterPiRaw; }
+        crude_transform_store_add(&transforms, ids[i], pose);
+        var parent: i32 = i > 0 && (scene & 4) != 0 ? 0 : -1;
+        if parent >= 0 { crude_entity_store_set_parent(&entities, ids[i], ids[convert(usize, parent)]); }
+        if inputs { observe(&wire, &parent); observe(&wire, &pose.position); observe(&wire, &pose.rotation); }
+    }
+    for (var order: usize = 1; order < countof(nodes); ++order) {
+        var slot = (scene & 8) == 0 ? order : countof(nodes) - order;
+        var row = add_switchable(nodes[slot], platforms, default, true);
+        row.shape = slot == 3 ? PlatformShape.Circle : PlatformShape.Rectangle;
+        if slot == 3 { row.half_size.y.raw = -1; }
+        if slot == 4 && (scene & 16) != 0 { row.half_size.x.raw = 0; }
+        if slot == 2 && (scene & 32) != 0 { row.half_size.y.raw = -FixedQ32Unit; }
+        row.priority = (scene & 1) != 0 ? -2147483648 : (slot == 4 ? 7 : -1);
+        var enabled = slot != 1 || (scene & 16) == 0;
+        set_component_enabled(nodes[slot], platforms, enabled);
+        var pending = slot == 4 && (scene & 32) != 0;
+        if pending { crude_entity_store_mark_destroy_recursive(&entities, ids[slot]); }
+        if inputs {
+            var index = convert(i32, slot);
+            observe(&wire, &index); observe(&wire, &row.shape); observe(&wire, &row.half_size);
+            observe(&wire, &row.priority); observe(&wire, &enabled); observe(&wire, &pending);
+        }
+    }
+    if !inputs {
+        var draw: DebugDraw(ReferenceTrace) = {context: trace, line: record_line, circle: record_circle, rectangle: record_rectangle};
+        debug_draw_line(&draw, crude_transform_store_world(&transforms, &entities, ids[1]).position,
+            crude_transform_store_world(&transforms, &entities, ids[4]).position, DebugColor.DynamicCollider);
+        for (var i: usize = 1; i < countof(nodes); ++i) {
+            draw_moving_platform(&sim_component(nodes[i], platforms.row).value, &entities, &transforms, ids[i], &draw);
+        }
+    }
+    var axis: i64[9] = {-2 * FixedQ32Unit, -FixedQ32Unit - 1, -FixedQ32Unit, -FixedQ32Unit + 1,
+        0, FixedQ32Unit - 1, FixedQ32Unit, FixedQ32Unit + 1, 2 * FixedQ32Unit};
+    for (var y: usize = 0; y < countof(axis); ++y) {
+        for (var x: usize = 0; x < countof(axis); ++x) {
+            var point: FixedVec2 = {x: {raw: axis[x]}, y: {raw: axis[y]}};
+            if inputs { observe(&wire, &point); continue; }
+            for (var i: usize = 1; i < countof(nodes); ++i) {
+                var row = &sim_component(nodes[i], platforms.row).value;
+                var inside = platform_contains_point(row, crude_transform_store_world(&transforms, &entities, ids[i]), point);
+                observe(trace, &inside);
+            }
+            var support = find_moving_platform(&entities, &transforms, identity, platforms, point);
+            observe(trace, &support.index); observe(trace, &support.generation);
+        }
+    }
+    for (var i: usize = 0; i < countof(nodes); ++i) { entity_release(nodes[i]); }
+    release_switchable(&platforms); entity_release(identity.entity);
+    if !entity_store_dispose(store) { trap("retained moving platform", 1); }
+    crude_transform_store_dispose(&transforms); crude_entity_store_dispose(&entities);
+}
+var trace = reference_trace("INTGINE_PLATFORM_SUPPORT_TRACE");
+var inputs = getenv("INTGINE_PLATFORM_SUPPORT_INPUT") != null;
+for (var scene: i32 = 0; scene < 64; ++scene) { check_support_scene(scene, &trace, inputs); }
+if !inputs && trace.checksum != 144766445 { trap("moving platform support differs from standalone", 1); }
+if !inputs && !trace.write { print(1); }

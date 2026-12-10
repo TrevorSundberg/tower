@@ -1,0 +1,116 @@
+import tower;
+import gameplay.player_contacts;
+import gameplay.player;
+import gameplay.player_wire;
+import gameplay.portal;
+import gameplay.health;
+import gameplay.match_session;
+import gameplay.map_components;
+import gameplay.player_equipment;
+import entity_store;
+import event_abi;
+import event_store;
+import physics.colliders;
+import reference_trace;
+import simulation;
+import simulation_components;
+import switchable_components;
+import transform_store;
+import .fixed_point.fixed_q32;
+import ...host.memory;
+import ...host.work_portable;
+import ...library.entities;
+import ...library.intgine.inline_list;
+import ...library.platform;
+
+export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected contact finalizer", 1); }
+struct Fixture { nodes: Entity*[7]; schema: ComponentKind(EntityEnableLayout); }
+fn resolve(fixture: Fixture*, id: CrudeEntityHandle): Entity* { return fixture.nodes[id.index]; }
+fn toggle_contact_entity(fixture: Fixture*, id: CrudeEntityHandle, enabled: bool): void {
+    set_entity_enabled_components(resolve(fixture, id), fixture.schema, enabled);
+}
+fn history_full(fixture: Fixture*): void { trap("unexpected full pickup history", 1); }
+fn check_scene(scene: i32, trace: ReferenceTrace*, emit_input: bool): void {
+    var sim: Simulation(i32) = default;
+    var fixture: Fixture = default;
+    simulation_initialize(&sim, countof(fixture.nodes));
+    var store = entity_store_create();
+    fixture.schema = register_component(EntityEnableLayout, store);
+    var players = register_players(store);
+    var kinds: PlayerContactKinds = {
+        portals: register_portals(store), obstacles: register_switchable(StaticCircleShape, store, null),
+        pickups: {weapons: register_weapons(store), owners: register_map_owners(store), matches: register_matches(store),
+            health: {identity: register_component(CrudeEntityHandle, store), health: register_component(Health, store)},
+            ghosts: {circles: register_switchable(CircleShape, store, null), points: register_switchable(SweptPointShape, store, null)}}};
+    include_entity_enable(fixture.schema, kinds.portals);
+    var transforms: CrudeTransformStore;
+    crude_transform_store_init(&transforms, countof(fixture.nodes));
+    var ids: CrudeEntityHandle[countof(fixture.nodes)];
+    for (var i: usize = 0; i < countof(ids); ++i) {
+        ids[i] = crude_entity_store_create(&sim.entities); fixture.nodes[i] = entity_create(store);
+        add_sim_component(fixture.nodes[i], kinds.pickups.health.identity, ids[i]);
+        var pose: CrudeTransform = default;
+        if i == 1 && scene < 128 { pose.position.x.raw = convert(i64, scene % 3) * FixedQ32Unit / 4; }
+        if i == 4 { pose.position.x.raw = FixedQ32Unit / 4; }
+        if i == 5 { pose.position.x.raw = -FixedQ32Unit / 4; }
+        crude_transform_store_add(&transforms, ids[i], pose);
+    }
+    var actor = fixture.nodes[1];
+    var player = add_player(actor, players, default, true);
+    player.default_weapon.entity_index = 6; player.current_weapon.entity_index = 6;
+    player.next_shoot_frame = 2147483647; player.can_teleport = scene < 128 ? convert(u8, scene % 3) : convert(u8, 2);
+    var circle = add_switchable(actor, kinds.pickups.ghosts.circles, default, (scene & 32) == 0);
+    var health = add_sim_component(actor, kinds.pickups.health.health, {current: convert(i16, 1 + (scene & 1)), maximum: 3});
+    var first = add_switchable(fixture.nodes[2], kinds.portals, default, true);
+    first.destination.entity_index = 4;
+    var second = add_switchable(fixture.nodes[3], kinds.portals, default, true);
+    second.destination.entity_index = (scene & 64) == 0 ? 5 : -1;
+    if (scene & 4) != 0 { crude_entity_store_set_flags(&sim.entities, ids[2], CrudeEntityHealthPickup); }
+    crude_entity_store_set_enabled_with(&sim.entities, ids[2], (scene & 8) == 0, &fixture, toggle_contact_entity);
+    set_component_enabled(fixture.nodes[2], kinds.portals, (scene & 2) == 0);
+    var visits: i16[10] = {2,3,3,2,2,2,3,3,2,3};
+    var lengths: i32[6] = {2,2,0,3,1,2};
+    var next: usize = 0;
+    for (var tick: usize = 0; tick < countof(lengths); ++tick) {
+        sim.frame = convert(i32, tick) + 12;
+        circle.hits.count = 0;
+        for (var i: i32 = 0; i < lengths[tick]; ++i) {
+            var other = visits[next++]; if (scene & 16) != 0 { other = other == 2 ? 3 : 2; }
+            var hit: ColliderContact = {other: other, ..default};
+            if !inline_list_push(&circle.hits, hit) { trap("contact buffer full", 1); }
+        }
+        if emit_input {
+            var header: i32[3] = {scene, sim.frame, lengths[tick]};
+            if platform_write(1, bits(u8*, &header[0]), sizeof(header)) != convert(i64, sizeof(header)) { trap("short contact header", 1); }
+            for (var i: i32 = 0; i < lengths[tick]; ++i) {
+                var slot = circle.hits.items[i].other;
+                if platform_write(1, bits(u8*, &slot), sizeof(slot)) != convert(i64, sizeof(slot)) { trap("short contact slot", 1); }
+            }
+            continue;
+        }
+        var start = sim.events.count;
+        apply_player_contacts(&sim, &transforms, kinds, ids[1], player, &fixture, resolve, history_full);
+        var state = player_to_wire(player); var pose = crude_transform_store_world(&transforms, &sim.entities, ids[1]);
+        observe(trace, &state); observe(trace, &pose.position); observe(trace, health); observe(trace, &circle.flags);
+        var added = convert(i32, sim.events.count - start); observe(trace, &added);
+        for (var i = start; i < sim.events.count; ++i) {
+            var event: CrudeEvent; if !crude_event_store_try_get(&sim.events, i, &event) { trap("missing contact effect", 1); }
+            var wire = event_wire(&event); observe(trace, &wire);
+        }
+    }
+    for (var i: usize = 0; i < countof(ids); ++i) { entity_release(fixture.nodes[i]); }
+    release_switchable(&players); release_switchable(&kinds.portals); release_switchable(&kinds.obstacles);
+    release_switchable(&kinds.pickups.weapons); release_switchable(&kinds.pickups.owners); release_switchable(&kinds.pickups.matches);
+    release_switchable(&kinds.pickups.ghosts.circles); release_switchable(&kinds.pickups.ghosts.points);
+    entity_release(fixture.schema.entity);
+    entity_release(kinds.pickups.health.health.entity); entity_release(kinds.pickups.health.identity.entity);
+    if !entity_store_dispose(store) { trap("contact fixture retained its world", 1); }
+    crude_transform_store_dispose(&transforms); simulation_dispose(&sim);
+}
+var trace = reference_trace("INTGINE_PLAYER_CONTACT_TRACE");
+var generate = getenv("INTGINE_PLAYER_CONTACT_INPUT") != null;
+// The last scenes put a latch of two inside the entry radius. This distinguishes
+// an exact ready value of one from treating every nonzero latch as ready.
+for (var scene: i32 = 0; scene < 134; ++scene) { check_scene(scene, &trace, generate); }
+if !generate && trace.checksum != 4104634182 { trap("player contacts differ from standalone", 1); }
+if !generate && !trace.write { print(1); }

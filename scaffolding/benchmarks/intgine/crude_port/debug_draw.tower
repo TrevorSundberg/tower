@@ -1,0 +1,23 @@
+import tower;
+import .fixed_point.fixed_q32;
+import .fixed_point.fixed_vec2;
+
+enum DebugColor: u8 { DynamicCollider = 0, StaticCollider = 1 }
+fn DebugDraw(C: type): type {
+    struct Sink {
+        context: C*;
+        line: function(void, C*, i64, i64, i64, i64, DebugColor);
+        circle: function(void, C*, i64, i64, i64, DebugColor);
+        rectangle: function(void, C*, i64, i64, i64, i64, i64, DebugColor);
+    }
+    return Sink;
+}
+fn debug_draw_line(C: type, draw: DebugDraw(C)*, start: FixedVec2, end: FixedVec2, color: DebugColor): void {
+    draw.line(draw.context, start.x.raw, start.y.raw, end.x.raw, end.y.raw, color);
+}
+fn debug_draw_circle(C: type, draw: DebugDraw(C)*, center: FixedVec2, radius: FixedQ32, color: DebugColor): void {
+    draw.circle(draw.context, center.x.raw, center.y.raw, radius.raw, color);
+}
+fn debug_draw_rectangle(C: type, draw: DebugDraw(C)*, center: FixedVec2, half_size: FixedVec2, rotation: FixedQ32, color: DebugColor): void {
+    draw.rectangle(draw.context, center.x.raw, center.y.raw, half_size.x.raw, half_size.y.raw, rotation.raw, color);
+}

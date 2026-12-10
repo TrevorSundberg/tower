@@ -1,0 +1,94 @@
+import tower;
+import gameplay.platform_motion;
+import gameplay.moving_platform;
+import gameplay.match_clock;
+import gameplay.match_session;
+import gameplay.player;
+import abstractions;
+import entity_store;
+import fixed_trig;
+import reference_trace;
+import simulation;
+import simulation_components;
+import switchable_components;
+import transform_store;
+import .fixed_point.fixed_q32;
+import .fixed_point.fixed_vec2;
+import ...host.memory;
+import ...host.work_portable;
+import ...library.entities;
+
+export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected platform finalizer", 1); }
+struct MotionWorld { nodes: Entity*[4]; }
+fn resolve_node(world: MotionWorld*, handle: CrudeEntityHandle): Entity* { return world.nodes[handle.index]; }
+fn emit_support(trace: ReferenceTrace*, support: CrudeEntityId): void {
+    observe(trace, &support.index); observe(trace, &support.generation);
+}
+fn check_motion_scene(scene: i32, trace: ReferenceTrace*, input: bool): void {
+    var fixture: MotionWorld = default;
+    var sim: Simulation(i32) = default;
+    simulation_initialize(&sim, countof(fixture.nodes));
+    sim.frame = 19;
+    var store = entity_store_create();
+    var kinds: PlatformMotionKinds = {identity: register_component(CrudeEntityHandle, store),
+        platforms: register_moving_platforms(store), players: register_players(store), matches: register_matches(store)};
+    var transforms: CrudeTransformStore;
+    crude_transform_store_init(&transforms, countof(fixture.nodes));
+    var ids: CrudeEntityHandle[countof(fixture.nodes)];
+    var poses: CrudeTransform[countof(fixture.nodes)] = default;
+    poses[1].position.x.raw = FixedQ32Unit;
+    poses[2].position.y.raw = -FixedQ32Unit / 4;
+    poses[3].position = {x: {raw: FixedQ32Unit / 2}, y: {raw: FixedQ32Unit / 8}};
+    var moved: CrudeTransform = {position: {x: {raw: -FixedQ32Unit / 3}, y: {raw: FixedQ32Unit / 2}},
+        rotation: {raw: (scene & 1) == 0 ? FixedQuarterPiRaw + 3 : -FixedHalfPiRaw}, ..default};
+    // At this small angle the fixed sine and cosine have a measurable norm error.
+    if (scene & 3) == 0 { moved.rotation.raw = FixedPiRaw / 1024; }
+    if input {
+        var wire: ReferenceTrace = {write: true, ..default};
+        observe(&wire, &scene); observe(&wire, &poses); observe(&wire, &moved);
+    }
+    for (var i: usize = 0; i < countof(ids); ++i) {
+        ids[i] = crude_entity_store_create(&sim.entities);
+        fixture.nodes[i] = entity_create(store);
+        add_sim_component(fixture.nodes[i], kinds.identity, ids[i]);
+        crude_transform_store_add(&transforms, ids[i], poses[i]);
+    }
+    crude_entity_store_set_parent(&sim.entities, ids[2], ids[1]);
+    if (scene & 2) != 0 { crude_entity_store_set_parent(&sim.entities, ids[3], ids[1]); }
+    var platform = add_switchable(fixture.nodes[2], kinds.platforms, default, (scene & 4) == 0);
+    platform.half_size = {x: {raw: 3 * FixedQ32Unit}, y: {raw: 3 * FixedQ32Unit}};
+    var player = add_player(fixture.nodes[3], kinds.players, default, (scene & 8) == 0);
+    var mode = (scene >> 4) & 3;
+    if mode != 0 {
+        var session = add_switchable(fixture.nodes[0], kinds.matches, default, true);
+        session.phase = mode == 1 ? MatchPhase.PreGame : MatchPhase.InRound;
+        session.start_frame = mode == 2 ? sim.frame : 0;
+    }
+    capture_platforms(&sim, &transforms, kinds);
+    if !input { emit_support(trace, player.riding_platform); }
+    crude_transform_store_set_local(&transforms, ids[1], moved);
+    var invalidation = scene >> 6;
+    if invalidation == 1 { ++sim.frame; }
+    if invalidation == 2 { crude_entity_store_mark_destroy_recursive(&sim.entities, ids[2]); }
+    if invalidation == 3 { ++player.riding_platform.generation; }
+    if invalidation == 4 { set_component_enabled(fixture.nodes[2], kinds.platforms, false); }
+    carry_platform_players(&sim, &transforms, kinds, &fixture, resolve_node);
+    var pose = crude_transform_store_world(&transforms, &sim.entities, ids[3]);
+    var velocity = platform_point_velocity(&sim, &transforms, kinds, player.riding_platform,
+        pose.position, &fixture, resolve_node);
+    refresh_player_platforms(&sim.entities, &transforms, kinds);
+    if !input {
+        observe(trace, &pose.position); observe(trace, &pose.rotation); observe(trace, &velocity);
+        emit_support(trace, player.riding_platform);
+    }
+    for (var i: usize = 0; i < countof(ids); ++i) { entity_release(fixture.nodes[i]); }
+    release_switchable(&kinds.players); release_switchable(&kinds.platforms); release_switchable(&kinds.matches);
+    entity_release(kinds.identity.entity);
+    if !entity_store_dispose(store) { trap("retained platform world", 1); }
+    crude_transform_store_dispose(&transforms); simulation_dispose(&sim);
+}
+var trace = reference_trace("INTGINE_PLATFORM_MOTION_TRACE");
+var inputs = getenv("INTGINE_PLATFORM_MOTION_INPUT") != null;
+for (var scene: i32 = 0; scene < 320; ++scene) { check_motion_scene(scene, &trace, inputs); }
+if !inputs && trace.checksum != 3131706548 { trap("moving platform motion differs from standalone", 1); }
+if !inputs && !trace.write { print(1); }

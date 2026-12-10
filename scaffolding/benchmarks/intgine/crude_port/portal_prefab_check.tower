@@ -12,9 +12,14 @@ export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*):
     trap("unexpected portal prefab finalizer", 1);
 }
 
-struct LevelFixture { store: EntityStore*; nodes: Entity*[17]; portals: SwitchableKind(Portal); }
+struct LevelFixture {
+    store: EntityStore*; nodes: Entity*[17]; portals: SwitchableKind(Portal); enable_schema: ComponentKind(EntityEnableLayout);
+}
 
 fn level_node(level: LevelFixture*, id: CrudeEntityHandle): Entity* { return level.nodes[id.index]; }
+fn set_level_components(level: LevelFixture*, id: CrudeEntityHandle, enabled: bool): void {
+    set_entity_enabled_components(level_node(level, id), level.enable_schema, enabled);
+}
 
 fn clone_level_components(level: LevelFixture*, entities: CrudeEntityStore*, map: SubtreeCloneMap): void {
     for (var i: usize = 0; i < map.count; ++i) {
@@ -26,7 +31,9 @@ fn clone_level_components(level: LevelFixture*, entities: CrudeEntityStore*, map
 
 fn check_level(trace: ReferenceTrace*, target: i16, flags: i32): void {
     var store = entity_store_create();
-    var level: LevelFixture = {store: store, portals: register_portals(store), ..default};
+    var level: LevelFixture = {store: store, portals: register_portals(store),
+        enable_schema: register_component(EntityEnableLayout, store), ..default};
+    include_entity_enable(level.enable_schema, level.portals);
     var world: CrudeEntityStore = default;
     crude_entity_store_init(&world, countof(level.nodes));
     var authored: CrudeEntityHandle[5];
@@ -46,8 +53,7 @@ fn check_level(trace: ReferenceTrace*, target: i16, flags: i32): void {
     }
     if (flags & 2) != 0 { set_component_enabled(level.nodes[3], level.portals, false); }
     if (flags & 4) != 0 {
-        crude_entity_store_set_enabled_recursive(&world, authored[1], false);
-        for (var i: usize = 2; i < countof(authored); ++i) { set_component_enabled(level.nodes[i], level.portals, false); }
+        crude_entity_store_set_enabled_with(&world, authored[1], false, &level, set_level_components);
     }
 
     var first = crude_entity_store_clone_with(&world, authored[1], &level, clone_level_components);
@@ -71,6 +77,7 @@ fn check_level(trace: ReferenceTrace*, target: i16, flags: i32): void {
     }
     for (var i: usize = 0; i < countof(level.nodes); ++i) { entity_release(level.nodes[i]); }
     release_switchable(&level.portals);
+    entity_release(level.enable_schema.entity);
     crude_entity_store_dispose(&world);
     if !entity_store_dispose(store) { trap("portal prefab retained world", 1); }
 }

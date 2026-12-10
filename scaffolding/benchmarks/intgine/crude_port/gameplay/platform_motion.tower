@@ -1,0 +1,109 @@
+import tower;
+import match_clock;
+import match_session;
+import moving_platform;
+import player;
+import .abstractions;
+import .entity_store;
+import .fixed_trig;
+import .simulation;
+import .simulation_components;
+import .switchable_components;
+import .transform_store;
+import ..fixed_point.fixed_q32;
+import ..fixed_point.fixed_vec2;
+import ....library.entities;
+
+struct PlatformMotionKinds {
+    identity: ComponentKind(CrudeEntityHandle);
+    platforms: SwitchableKind(MovingPlatform);
+    players: SwitchableKind(Player);
+    matches: SwitchableKind(MatchSession);
+}
+fn any_platform_enabled(kind: SwitchableKind(MovingPlatform)): bool {
+    var count = entity_query_count(kind.row.entity);
+    for (var i: usize = 0; i < count; ++i) {
+        var cell = entity_query_at(kind.row.entity, i);
+        if bits(SwitchableValue(MovingPlatform)*, entity_component_data(cell)).enabled { return true; }
+    }
+    return false;
+}
+fn refresh_player_platforms(entities: CrudeEntityStore*, transforms: CrudeTransformStore*, kinds: PlatformMotionKinds): void {
+    var have_platforms = any_platform_enabled(kinds.platforms);
+    var count = entity_query_count(kinds.players.row.entity);
+    for (var i: usize = 0; i < count; ++i) {
+        var cell = entity_query_at(kinds.players.row.entity, i);
+        var row = bits(SwitchableValue(Player)*, entity_component_data(cell));
+        if !row.enabled { continue; }
+        var support = crude_entity_id(-1, -1);
+        if have_platforms {
+            var actor = *sim_component(entity_component_owner(cell), kinds.identity);
+            var position = crude_transform_store_world(transforms, entities, actor).position;
+            support = find_moving_platform(entities, transforms, kinds.identity, kinds.platforms, position);
+        }
+        row.value.riding_platform = support;
+    }
+}
+fn capture_platforms(W: type, sim: Simulation(W)*, transforms: CrudeTransformStore*, kinds: PlatformMotionKinds): void {
+    var count = entity_query_count(kinds.platforms.row.entity);
+    for (var i: usize = 0; i < count; ++i) {
+        var cell = entity_query_at(kinds.platforms.row.entity, i);
+        var row = bits(SwitchableValue(MovingPlatform)*, entity_component_data(cell));
+        if !row.enabled { continue; }
+        var id = *sim_component(entity_component_owner(cell), kinds.identity);
+        row.value.previous = crude_transform_store_world(transforms, &sim.entities, id);
+        row.value.captured_frame = sim.frame;
+        row.value.captured_generation = id.generation;
+    }
+    refresh_player_platforms(&sim.entities, transforms, kinds);
+}
+fn current_platform(C: type, entities: CrudeEntityStore*, kind: SwitchableKind(MovingPlatform), frame: i32,
+    support: CrudeEntityId, context: C*, resolve: function(Entity*, C*, CrudeEntityHandle), id: CrudeEntityHandle*): MovingPlatform* {
+    if support.index < 0 { return null; }
+    *id = {index: convert(usize, support.index), generation: support.generation};
+    if !crude_entity_store_is_valid(entities, *id) || entities.pending_destroy[id.index] { return null; }
+    var platform = enabled_component(resolve(context, *id), kind);
+    if platform == null || platform.captured_frame != frame || platform.captured_generation != support.generation { return null; }
+    return platform;
+}
+fn platform_motion_allowed(matches: SwitchableKind(MatchSession), frame: i32): bool {
+    var session = enabled_singleton(matches);
+    return session == null || (session.phase == MatchPhase.InRound && session.start_frame != frame);
+}
+fn carry_platform_players(W: type, C: type, sim: Simulation(W)*, transforms: CrudeTransformStore*, kinds: PlatformMotionKinds,
+    context: C*, resolve: function(Entity*, C*, CrudeEntityHandle)): void {
+    if !any_platform_enabled(kinds.platforms) || !platform_motion_allowed(kinds.matches, sim.frame) { return; }
+    var count = entity_query_count(kinds.players.row.entity);
+    for (var i: usize = 0; i < count; ++i) {
+        var cell = entity_query_at(kinds.players.row.entity, i);
+        var row = bits(SwitchableValue(Player)*, entity_component_data(cell));
+        if !row.enabled { continue; }
+        var support: CrudeEntityHandle;
+        var platform = current_platform(&sim.entities, kinds.platforms, sim.frame, row.value.riding_platform, context, resolve, &support);
+        if platform == null { continue; }
+        var current = crude_transform_store_world(transforms, &sim.entities, support);
+        var actor = *sim_component(entity_component_owner(cell), kinds.identity);
+        var pose = crude_transform_store_world(transforms, &sim.entities, actor);
+        var relative = fixed_vec2_subtract(pose.position, platform.previous.position);
+        pose.position = fixed_vec2_add(current.position, crude_transform_rotate(relative, fixed_q32_subtract(current.rotation, platform.previous.rotation)));
+        crude_transform_store_set_world(transforms, &sim.entities, actor, pose);
+    }
+}
+fn platform_point_velocity(W: type, C: type, sim: Simulation(W)*, transforms: CrudeTransformStore*, kinds: PlatformMotionKinds,
+    support: CrudeEntityId, position: FixedVec2, context: C*, resolve: function(Entity*, C*, CrudeEntityHandle)): FixedVec2 {
+    var id: CrudeEntityHandle;
+    var platform = current_platform(&sim.entities, kinds.platforms, sim.frame, support, context, resolve, &id);
+    if platform == null || !platform_motion_allowed(kinds.matches, sim.frame) { return default; }
+    var current = crude_transform_store_world(transforms, &sim.entities, id);
+    var relative = fixed_vec2_subtract(position, current.position);
+    var rotation = fixed_q32_subtract(current.rotation, platform.previous.rotation);
+    var cosine = intgine_cos(rotation); var sine = intgine_sin(rotation);
+    // Fixed sine and cosine need not form a unit vector. Divide by their
+    // squared length to invert the actual carry transform.
+    var norm = fixed_q32_add(fixed_q32_multiply(cosine, cosine), fixed_q32_multiply(sine, sine));
+    var previous_offset: FixedVec2 = {
+        x: fixed_q32_divide(fixed_q32_subtract(fixed_q32_multiply(relative.x, cosine), fixed_q32_multiply(relative.y, sine)), norm),
+        y: fixed_q32_divide(fixed_q32_add(fixed_q32_multiply(relative.x, sine), fixed_q32_multiply(relative.y, cosine)), norm)};
+    var displacement = fixed_vec2_subtract(position, fixed_vec2_add(platform.previous.position, previous_offset));
+    return {x: fixed_q32_divide(displacement.x, sim.delta_time), y: fixed_q32_divide(displacement.y, sim.delta_time)};
+}
