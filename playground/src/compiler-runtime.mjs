@@ -34,13 +34,9 @@ async function bundledTowerBytes() {
 }
 export function getCanonicalSources() {
   canonicalSources ??= (async () => {
-    const manifest = await fetch('./builtins.json');
-    if (!manifest.ok) throw new Error('Builtin module manifest is unavailable');
-    return Object.fromEntries(await Promise.all((await manifest.json()).map(async name => {
-      const response = await fetch('./'+name+'.tower');
-      if (!response.ok) throw new Error(name+'.tower is unavailable');
-      return [name, await response.text()];
-    })));
+    const response = await fetch('./builtin-sources.json');
+    if (!response.ok) throw new Error('Bundled Tower sources are unavailable');
+    return response.json();
   })();
   return canonicalSources;
 }

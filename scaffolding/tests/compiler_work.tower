@@ -4,10 +4,7 @@ import .library.compiler_work;
 import .library.entities;
 import .library.entity_types;
 import .library.work_graph;
-
-export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {
-    trap("Unexpected unit lifecycle", 0);
-}
+import entity_storage_finalizer as lifecycle;
 
 var failures: u32 = 0;
 
@@ -111,5 +108,7 @@ fn compiler_work_tests(): void {
     compiler_work_close(work);
 }
 
+lifecycle.compiler_work_active = true;
 compiler_work_tests();
+lifecycle.compiler_work_active = false;
 print(failures);

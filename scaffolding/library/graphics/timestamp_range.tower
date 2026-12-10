@@ -1,0 +1,37 @@
+import tower;
+import gpu;
+
+// Timestamp range rules shared by the explicit providers. The browser WebGPU
+// implementation validates the same rules, so one contract holds everywhere.
+fn timestamp_boundaries_valid(count: u32, begin: u32, end: u32): bool {
+    var none = GpuTimestampNone;
+    if begin == none && end == none { return false; }
+    if begin == end { return false; }
+    if begin != none && begin >= count { return false; }
+    return end == none || end < count;
+}
+
+// One pending pass per frame. Arming checks availability without publishing a
+// result. Only an encoded boundary can make an index eligible for resolve.
+fn timestamp_indices_available(written: u8*, begin: u32, end: u32): bool {
+    return (begin == GpuTimestampNone || written[begin] == 0)
+        && (end == GpuTimestampNone || written[end] == 0);
+}
+
+fn timestamp_record_write(written: u8*, index: u32): void {
+    if index != GpuTimestampNone { written[index] = 1; }
+}
+
+fn timestamp_resolve_fits(set_count: u32, first: u32, count: u32, buffer_bytes: u64, offset: u64): bool {
+    if count == 0 || first >= set_count || count > set_count - first { return false; }
+    if offset % GpuTimestampResolveAlignment != 0 || offset > buffer_bytes { return false; }
+    return convert(u64, count) * GpuTimestampBytes <= buffer_bytes - offset;
+}
+
+// Timestamps written in one submission never run backwards.
+fn timestamps_ordered(ticks: u64*, count: u32): bool {
+    for (var i: u32 = 1; i < count; i++) {
+        if ticks[i] < ticks[i - 1] { return false; }
+    }
+    return true;
+}

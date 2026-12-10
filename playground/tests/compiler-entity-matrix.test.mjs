@@ -1,3 +1,4 @@
 import {testMatrixSubject} from './semantic_port_fixture.mjs';
 
-testMatrixSubject('entity_storage_matrix');
+// The combined Foundation comparison has the two original instruction budgets.
+testMatrixSubject('storage_schedule_matrix', 8192);

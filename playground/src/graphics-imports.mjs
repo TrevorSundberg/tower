@@ -40,6 +40,9 @@ const formats = [null,
   {target:'bgra8unorm-srgb', canvas:'bgra8unorm'},
 ];
 const vertexFormats = [null, 'sint16x2', 'uint32', 'float32'];
+// GpuTimestampNone in library/graphics/gpu.tower leaves one pass boundary unrecorded.
+const timestampNone = 0xffffffff;
+const timestampBytes = 8;
 const topologies = [null, 'triangle-list'];
 function translate(table, index) {
   if (!table[index]) throw Error('Unsupported GPU descriptor value ' + index);
@@ -57,7 +60,7 @@ export function graphicsEntry(files, entry, stageArtifacts = false) {
 export async function openGraphics(compiledShaders) {
   const adapter = await navigator.gpu?.requestAdapter();
   if (!adapter) throw Error('WebGPU adapter unavailable');
-  const requiredFeatures = adapter.features.has('indirect-first-instance') ? ['indirect-first-instance'] : [];
+  const requiredFeatures = ['indirect-first-instance','timestamp-query'].filter(feature => adapter.features.has(feature));
   return graphicsSession(await adapter.requestDevice({requiredFeatures}), compiledShaders, true);
 }
 
@@ -148,7 +151,8 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
   let objects = new Map();
   const stageVaryings = new WeakMap(), moduleChecks = new WeakMap();
   const pendingReads = [], resources = [];
-  const newFrame = () => ({reads:new Map(), count:0});
+  const timestampWritesBySet = new WeakMap();
+  const newFrame = () => ({reads:new Map(), count:0, timing:undefined});
   let current = newFrame(), presented;
   const queue = device.queue;
   let framePointer, frameHandle, asynchronousError;
@@ -236,9 +240,25 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
   function requireProviderFrame() {
     if (recording || callerCompute) throw Error('Caller recording owns this command batch');
   }
-  function beginPass(encoder,view,load,store,rgb) {
-    return encoder.beginRenderPass({colorAttachments:[{view,loadOp:translate(['clear','load'],load),
-      storeOp:translate(['store','discard'],store),clearValue:[(rgb&255)/255,(rgb>>>8&255)/255,(rgb>>>16&255)/255,1]}]});
+  function beginPass(encoder,view,load,store,rgb,timestampWrites) {
+    const descriptor = {colorAttachments:[{view,loadOp:translate(['clear','load'],load),
+      storeOp:translate(['store','discard'],store),clearValue:[(rgb&255)/255,(rgb>>>8&255)/255,(rgb>>>16&255)/255,1]}]};
+    if (timestampWrites) descriptor.timestampWrites = timestampWrites;
+    return encoder.beginRenderPass(descriptor);
+  }
+  // The provider frame's armed timestamps belong to the next pass it begins.
+  function beginTimedPass(begin) {
+    const timing = current.timing;
+    if (!timing) return begin();
+    const writes = {querySet:timing.querySet};
+    if (timing.begin !== timestampNone) writes.beginningOfPassWriteIndex = timing.begin;
+    if (timing.end !== timestampNone) writes.endOfPassWriteIndex = timing.end;
+    const pass = begin(writes);
+    current.timing = undefined;
+    const written = timestampWritesBySet.get(timing.querySet);
+    if (timing.begin !== timestampNone) written.add(timing.begin);
+    if (timing.end !== timestampNone) written.add(timing.end);
+    return pass;
   }
   function renderPass(id) {
     return recording?.pass && recording.passId === Number(id) ? recording.pass : get(id);
@@ -426,7 +446,8 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
       get(encoder).copyTextureToBuffer({texture:get(texture),origin:{x,y}},{buffer:get(buffer),bytesPerRow},{width,height})),
     webgpu_encoder_copy_buffer:raw((id,src,from,dst,to,size) => get(id).copyBufferToBuffer(get(src),integer(from),get(dst),integer(to),integer(size))),
     webgpu_encoder_copy_texture:raw((id,src,dst,width,height) => get(id).copyTextureToTexture({texture:get(src)},{texture:get(dst)},{width,height})),
-    webgpu_encoder_render:raw((id,view,load,store,rgb) => handle(beginPass(get(id),get(view),load,store,rgb))),
+    webgpu_encoder_render:raw((id,view,load,store,rgb) =>
+      handle(beginTimedPass(writes => beginPass(get(id),get(view),load,store,rgb,writes)))),
     webgpu_recording_render:raw((id,load,store,rgb) => {
       if (!recording || recording.id !== Number(id) || !recording.encoder)
         throw Error('Invalid or expired caller recording');
@@ -444,8 +465,10 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
       return viewId;
     }),
     webgpu_encoder_compute:raw(id => {
-      if (!callerCompute?.encoder || callerCompute.encoderId !== Number(id))
-        return handle(get(id).beginComputePass());
+      if (!callerCompute?.encoder || callerCompute.encoderId !== Number(id)) {
+        return handle(beginTimedPass(timestampWrites =>
+          get(id).beginComputePass(timestampWrites ? {timestampWrites} : undefined)));
+      }
       if (callerCompute.pass) throw Error('A caller compute pass is already open');
       const passId = allocateHandle();
       callerCompute.pass = callerCompute.encoder.beginComputePass();
@@ -532,6 +555,7 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
     webgpu_device_queue:raw(id => handle(get(id).queue)),
     webgpu_queue_submit:raw((id,commands) => {
       requireProviderFrame();
+      if (current.timing) throw Error('Armed pass timestamps were never used by a pass');
       get(id).submit([get(commands)]);
       current.submitted = submitted = true;
       if (!ownsDevice) {
@@ -556,6 +580,52 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
     browser_report_vertex_count:raw((buf,start) => {
       const offset = integer(start);
       inspect(buf, (bytes,frame) => { frame.count = new DataView(bytes.buffer).getUint32(offset,true); });
+    }),
+    // GPU timestamps. Wasm i32 arguments arrive signed; the indices and counts are u32.
+    webgpu_device_timestamps:raw((id,count) => {
+      const device = get(id);
+      if (!device.features.has('timestamp-query')) throw Error('WebGPU device lacks timestamp-query');
+      if (!(count >>> 0)) throw Error('A timestamp set needs at least one entry');
+      const set = device.createQuerySet({type:'timestamp', count:count >>> 0});
+      timestampWritesBySet.set(set, new Set());
+      resources.push(set);
+      return handle(set);
+    }),
+    webgpu_time_next_pass:raw((set,begin,end) => {
+      requireProviderFrame();
+      const querySet = get(set);
+      if (!(querySet instanceof GPUQuerySet)) throw TypeError('Expected a timestamp query set');
+      begin >>>= 0; end >>>= 0;
+      if (current.timing) throw Error('A timed pass is already armed');
+      if (begin === end || (begin === timestampNone && end === timestampNone) ||
+          (begin !== timestampNone && begin >= querySet.count) || (end !== timestampNone && end >= querySet.count))
+        throw Error('Invalid timestamp boundary indices');
+      const written = timestampWritesBySet.get(querySet);
+      if (written.has(begin) || written.has(end)) throw Error('Timestamp index already written in this frame');
+      current.timing = {querySet, begin, end};
+    }),
+    webgpu_encoder_resolve_timestamps:raw((id,set,first,count,buffer,offset) => {
+      const querySet = get(set), target = get(buffer);
+      first >>>= 0; count >>>= 0;
+      if (!count || first + count > querySet.count) throw Error('Invalid timestamp resolve range');
+      const written = timestampWritesBySet.get(querySet);
+      for (let i = first; i < first + count; ++i) {
+        if (!written.has(i)) throw Error('Resolving a timestamp that no pass of this frame wrote');
+      }
+      get(id).resolveQuerySet(querySet, first, count, target, integer(offset));
+    }),
+    webgpu_timestamp_period:raw(() => 1),
+    browser_report_timestamps:raw((buf,start,count) => {
+      const offset = integer(start), n = count >>> 0;
+      if (!n || offset % timestampBytes) throw Error('Empty or unaligned timestamp observation');
+      inspect(buf, (bytes,frame) => {
+        if (n * timestampBytes > bytes.length - offset) throw Error('GPU timestamp range exceeds the mapped buffer at offset ' + offset);
+        const view = new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+        const ticks = [];
+        for (let i = 0; i < n; ++i) ticks.push(view.getBigUint64(offset + timestampBytes * i,true));
+        for (let i = 1; i < n; ++i) if (ticks[i] < ticks[i-1]) throw Error('GPU timestamp ' + i + ' precedes timestamp ' + (i-1));
+        (frame.timestamps ??= []).push(...ticks);
+      });
     }),
   };
   for (const {symbol,path,copyBytes} of compiledShaders) {
@@ -741,8 +811,9 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
       if (error) throw Error(error.message);
       if (!presented) return;
       await readFrames(pendingReads);
-      const frame = bitmap ? {bitmap, summary:presented.count + ' vertices · ' + bitmap.width + ' × ' + bitmap.height}
-        : {summary:'Compute submission complete'};
+      const timestamps = presented.timestamps ? ' · ' + presented.timestamps.length + ' timestamps ' + presented.timestamps.join(' ') + ' ns' : '';
+      const frame = bitmap ? {bitmap, summary:presented.count + ' vertices · ' + bitmap.width + ' × ' + bitmap.height + timestamps}
+        : {summary:'Compute submission complete' + timestamps};
       if (compiledShaders.length && compiledShaders.every(s => s.artifact))
         frame.shaderModules = compiledShaders.map(s => s.artifact);
       bitmap = null;
