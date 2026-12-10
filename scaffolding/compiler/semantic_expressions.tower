@@ -54,7 +54,10 @@ fn sem_surface_unwrap(n: void*): void* {
         if !wrapper {
             return n;
         }
-        if sem_child_count(n) == 1 {
+        // Declaration queries may append non-syntax entities to a parsed
+        // wrapper. Only the parsed children determine whether it is transparent.
+        var children = sem_child_count(n);
+        if children == 1 || children > 1 && sem_match(sem_child(n, 1)) == null {
             n = sem_child(n, 0);
         }
         else {

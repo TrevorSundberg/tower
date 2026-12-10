@@ -112,3 +112,7 @@ test() {
 test() {
     check_fixture_rejection("tests/semantic_invalid/bytesof_missing.tower", "bytesof_missing.expected", 72, 4, 15);
 }
+
+test() {
+    check_fixture_rejection("tests/semantic_invalid/sizeof_missing.tower", "sizeof_missing.expected", 71, 4, 14);
+}

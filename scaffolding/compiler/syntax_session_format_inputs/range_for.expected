@@ -22,5 +22,5 @@ fn offset(): usize {
 }
 
 fn bytes(value: u32): usize {
-    return bytesof(value);
+    return sizeof(value);
 }

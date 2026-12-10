@@ -215340,3 +215340,45 @@ Compile and run `scaffolding/benchmarks/intgine/crude_port/match_scoring_check.t
 All 360 operations across 40 scenarios matched, including signed overflow, ties, teams outside the valid range, inactive controllers, disabled and missing owners, repeated captures, and a win observed on the following frame. The original made 108 controller updates, encountered six missing-owner failures, emitted 50 events and ended 18 matches. Both 20,000-byte result streams had SHA-256 `6ed326e8af3d9561f3bede1120bf8235a28bf90d005da66053406c75ce731f34`. The input hash was `bb36ef6c476dabaa1f38247f17f5bf2672c31708348ad9975ce9f7ce54d3f474`. Twenty-five paired fixtures now reach 3,042/8,831 instrumentable C# lines, 1,592/5,183 branch outcomes and 511/1,429 methods. The scoring fixture added 90 lines, 67 branch outcomes and 13 methods to the union. Setup contributes to these totals. They do not measure executable parity for a complete match.
 
 On the same Linux x86-64 Ryzen 7 7800X3D core, five alternating samples of ten fresh native or .NET 8 processes followed a warmup batch for each. Every run compared its result bytes. Ten Tower processes used 0.04 s wall, 0.00–0.02 s user, 0.01–0.03 s system and 3,100–3,300 KiB peak RSS. Ten original processes used 1.13–1.16 s wall, 0.61–0.68 s user, 0.15–0.22 s system and 42,496–42,556 KiB peak RSS. These include fixture setup, startup, trace output and comparison. Scoring alone, complete match time and retained gameplay memory are still unmeasured. The separate hill accrual, pylon/generator victory, timeout and world update paths remain open.
+
+### December 10 — Unevaluated operands in sizeof
+
+The parenthesized form accepts an expression wherever it previously required a
+type. Ordinary lexical lookup distinguishes a local value from a same-named
+record. Array indexing and multiplication keep their ordinary expression
+meaning. Type-producing calls use their published signature, including a
+return type spelled through an alias. Value operands share the unevaluated
+expression query with decltype. Both forms produce the existing Foundation
+size query and use its target layout.
+
+A grouped local type exposed an annotation added to a call-argument wrapper.
+Transparent wrappers now follow parsed children and type construction uses the
+same unwrapped syntax when it registers and reads a dependency. Negative and
+positive integration fixtures passed with one and four workers. A field access
+points to the missing member and an index increment and pointer-producing call
+retain their counters. Two clean native generations matched. Cross-target
+outputs and full qualification checkpoints are in the Language journal under
+sizeof. A separate unary grammar experiment exceeded the cumulative generic
+node budget while compiling the parser. The budget was kept in place.
+
+The IDE reactor caught the old type-only completion contract for sizeof.
+A direct operand now offers visible variables and types. The ordinary receiver
+lookup still owns field completion. The focused test:ide suite passed after
+adding both operand roles to its builtin fixture.
+
+Canonical Foundation replay exposed a second grammar role. A pointer type in
+an ordinary Foundation argument has a CorePointerArgument node. The sizeof
+classifier recognizes it alongside Tower pointer suffixes. The existing Node
+entity fixtures cover this through Foundation reparse and LLVM reconstruction.
+A forward inferred type alias also exposed premature worker admission. Admission
+now waits for the declaration producing the operand's type before starting a
+type-construction query. The forward alias test sizes three u16 elements.
+
+Jenkins builds 433 and 435 timed out at 20 executor minutes. On 435 all 215
+browser cases passed in 686 seconds and platform handoffs took 804 seconds.
+Node tests then started just before timeout. Node tests and browser exports
+consume the site and its asset packager, which site preparation publishes.
+The release graph now starts both site consumers when those inputs are ready
+and joins the independent platform producer. It reserves five Node slots,
+one platform slot and up to six browser slots on the parallel path.
+All platform handoffs, browser cases, Node tests and checks remain in the graph.

@@ -49,3 +49,31 @@ test() {
     assert(bytesof(*counted_pointer(&calls)) == 4 && calls == 0, "Size checks the operand without executing it");
     assert(bytesof(counted_pointer(&calls)) == sizeof(u32*) && calls == 0, "Pointers follow the target width");
 }
+
+var inferred_alias_bytes = sizeof(LayoutElement[3]);
+var LayoutElement = u16;
+var layout_bytes = sizeof(layout_grid);
+var layout_grid: u32[3];
+
+var LayoutMeta: type = type;
+fn layout_byte_type(): LayoutMeta { return u8; }
+
+fn size_of_shadowed_record(): usize {
+    var OffsetHeader: u8 = 0;
+    return sizeof(OffsetHeader);
+}
+
+test() {
+    var calls: usize = 0;
+    var index: usize = 0;
+    assert(inferred_alias_bytes == 6, "Size waits for the inferred element type of a later declaration");
+    assert(layout_bytes == 12 && sizeof(layout_grid[index++]) == 4 && index == 0,
+        "sizeof an array or one element keeps the index unevaluated");
+    assert(sizeof(counted_pointer(&calls)) == sizeof(u32*) && sizeof(*counted_pointer(&calls)) == 4 && calls == 0,
+        "sizeof calls and dereferences uses their static type");
+    var T: type = u16;
+    assert(sizeof((T)) == 2 && sizeof(layout_byte_type()) == 1, "Size resolves staged type descriptors");
+    assert(sizeof(OffsetHeader) > 1 && size_of_shadowed_record() == 1, "A local value shadows a type in sizeof");
+    assert(sizeof(u32[3]) == sizeof(layout_grid) && sizeof(2 * 3) == sizeof(i32),
+        "Array type spelling, indexing and multiplication retain their distinct operand roles");
+}

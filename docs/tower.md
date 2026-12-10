@@ -328,16 +328,22 @@ A pointer does not record how many elements it points to:
 the element count with the pointer`. Canonical Foundation holds the resulting
 integer constant; no operation or runtime call is added.
 
-`bytesof(value)` returns the target storage size of the expression's static
-type as a `usize`. The compiler checks the expression without executing it.
-A fixed array includes all its elements, a record includes its padding, and
-a pointer occupies one target pointer slot.
+`sizeof(T)` gives the target storage size of a type in bytes, as a `usize`.
+`sizeof(expression)` gives the same result for the expression's static type.
+The expression is checked and remains unevaluated, including calls, increments
+and dereferences. A fixed array includes all its elements, a record includes
+padding, and a pointer occupies one target pointer slot. An ordinary local
+variable shadows a same-named record inside `sizeof`. Type aliases and staged
+type constructors continue to select the type they denote.
+`bytesof(value)` remains available as shorthand for `sizeof(decltype(value))`.
 
 ```tower
 var pixels: u32[3];
-print(countof(pixels)); // 3 elements
-print(bytesof(pixels)); // 12 bytes
-print(bytesof(&pixels[0])); // 4 on wasm32, 8 on x86-64
+var i: usize = 0;
+print(countof(pixels));       // 3 elements
+print(sizeof(pixels));        // 12 bytes
+print(sizeof(pixels[i++]));   // 4 bytes, i stays zero
+print(sizeof(&pixels[0]));    // 4 on wasm32, 8 on x86-64
 ```
 
 `offsetof(Record, field)` gives the byte offset of a named field as a `usize`.

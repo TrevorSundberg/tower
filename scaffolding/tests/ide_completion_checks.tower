@@ -110,9 +110,9 @@ fn ide_completion_checks(): void {
     prefix = "import foundation;\nvar count: usize; var byte: u8; var number: i32; var pointer: i32*; ";
     { var text = q_join(prefix, "alloc(i|"); defer bytes_dispose(&text); q_offer(&f, text.data, "i32", true); }
     { var text = q_join(prefix, "alloc(i32, c|"); defer bytes_dispose(&text); q_labels(&f, text.data, "count|convert"); }
-    { var text = q_join(prefix, "sizeof(n|"); defer bytes_dispose(&text); q_labels(&f, text.data, ""); }
+    { var text = q_join(prefix, "sizeof(n|"); defer bytes_dispose(&text); q_offer(&f, text.data, "number", true); }
     { var text = q_join(prefix, "sizeof(|"); defer bytes_dispose(&text); names = q_complete(&f, text.data);
-      utility_check(q_has(names, "i32") && !q_has(names, "false") && !q_has(names, "true") && !q_has(names, "null") && !q_has(names, "pointer"), "Type-only sizeof argument"); }
+      utility_check(q_has(names, "i32") && q_has(names, "true") && q_has(names, "pointer"), "sizeof accepts both types and expressions"); }
     { var text = q_join(prefix, "free(p|"); defer bytes_dispose(&text); q_labels(&f, text.data, "pointer"); }
     { var text = q_join(prefix, "fill(pointer, b|"); defer bytes_dispose(&text); q_labels(&f, text.data, "byte|bits"); }
 

@@ -581,7 +581,7 @@ fn sem_declaration_waiting(c: SemanticContext*, result: SemanticDeclaration*, la
             if !sem_ok(c) { return default; }
             var argument: usize = 0;
             while argument < args.length {
-                var type_argument = semantic_builtin_type_argument(builtin, argument);
+                var type_argument = sem_builtin_type_operand(c, builtin, argument, args.data[argument]);
                 // Omitted generic type arguments leave only value arguments.
                 // Match ordinary call admission before classifying their nodes.
                 if definition != null && args.length == generic_parameter_count(c.generics, definition) {
@@ -672,7 +672,7 @@ fn sem_declaration_dependencies(c: SemanticContext*, subject: void*, result: Sem
             }
             var args = sem_collect(c, sem_member(node, "args"), sem_is(node, "CoreType") ? "CoreTypeArgument" : "CoreCallArgument");
             if !sem_ok(c) { return; }
-            if args.length != 0 && (builtin == KSizeOf || builtin == KAlignOf) {
+            if args.length != 0 && (builtin == KAlignOf || builtin == KSizeOf && sem_sizeof_type_operand(c, args.data[0])) {
                 var argument = sem_surface_unwrap(args.data[0]);
                 var nominal = sem_resolve(c, c.types, argument, sem_identifier(c, argument));
                 if !sem_ok(c) { return; }
@@ -683,7 +683,7 @@ fn sem_declaration_dependencies(c: SemanticContext*, subject: void*, result: Sem
             }
             var index: usize = 0;
             while index < args.length {
-                var type_argument = semantic_builtin_type_argument(builtin, index);
+                var type_argument = sem_builtin_type_operand(c, builtin, index, args.data[index]);
                 if definition != null && args.length == generic_parameter_count(c.generics, definition) {
                     type_argument = generic_type_parameter(c.generics, definition, index);
                 }
@@ -893,7 +893,7 @@ fn sem_declaration_expression(c: SemanticContext*, root: void*): bool {
                 : sem_collect(c, sem_member(node, "args"), "CoreCallArgument");
             if !sem_ok(c) { return false; }
             for(var argument: usize = 0; argument < args.length; argument++) {
-                if !semantic_builtin_type_argument(builtin, argument) { sem_push_checked(c, pending, args.data[argument]); }
+                if !sem_builtin_type_operand(c, builtin, argument, args.data[argument]) { sem_push_checked(c, pending, args.data[argument]); }
             }
             continue;
         }
@@ -1021,8 +1021,16 @@ fn sem_declaration_syntax_read(c: SemanticContext*, annotation: void*, nodes: ve
             var args = prepared != null ? prepared.values
                 : sem_collect(c, sem_member(node, "args"), "CoreCallArgument");
             if !sem_ok(c) { return false; }
+            if builtin == KSizeOf && args.length == 1 {
+                // The producer decides whether this operand names a value or
+                // names a type that needs its own construction query.
+                var waiting: usize = 0;
+                var layout: void* = null;
+                sem_declaration_location(c, args.data[0], &waiting, &layout, 0);
+                if waiting != 0 { return false; }
+            }
             for(var argument: usize = 0; argument < args.length; argument++) {
-                sem_declaration_scan_push(c, &pending, args.data[argument], semantic_builtin_type_argument(builtin, argument));
+                sem_declaration_scan_push(c, &pending, args.data[argument], sem_builtin_type_operand(c, builtin, argument, args.data[argument]));
             }
             continue;
         }
@@ -1458,7 +1466,7 @@ fn sem_declaration_calls(c: SemanticContext*, result: SemanticDeclaration*): voi
         scan.length--;
         var entry: DeclarationCallScan;
         copy(&entry, &scan.data[scan.length], sizeof(DeclarationCallScan));
-        var node = entry.node;
+        var node = entry.type ? sem_surface_unwrap(entry.node) : entry.node;
         if sem_is(node, "TowerDefault") || sem_is(node, "TowerInitializer") {
             if sem_is(node, "TowerInitializer") {
                 sem_declaration_call_push(c, &scan, sem_member(node, "fields"), false, entry.unevaluated, false, entry.evaluation_depth);
@@ -1510,11 +1518,11 @@ fn sem_declaration_calls(c: SemanticContext*, result: SemanticDeclaration*): voi
             if !sem_ok(c) { return; }
             for(var i: usize = args.length; i != 0; i--) {
                 var index = i - 1;
-                var type = semantic_builtin_type_argument(builtin, index);
+                var type = sem_builtin_type_operand(c, builtin, index, args.data[index]);
                 if definition != null && args.length == generic_parameter_count(c.generics, definition) {
                     type = generic_type_parameter(c.generics, definition, index);
                 }
-                sem_declaration_call_push(c, &scan, args.data[index], type, entry.unevaluated, false, entry.evaluation_depth);
+                sem_declaration_call_push(c, &scan, args.data[index], type, entry.unevaluated || builtin == KSizeOf && !type, false, entry.evaluation_depth);
             }
             // The stack visits this last push first: callable locations may
             // themselves contain generic calls, prepared before their args.

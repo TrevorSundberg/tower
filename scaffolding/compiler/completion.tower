@@ -830,7 +830,7 @@ export fn completion_offer(q: CompletionQuery*, name: u8*, kind: u8*, detail: u8
         if category == 3 {
             wrong = true;
         }
-        if category == 1 {
+        if category == 1 && q.editor.kind != EditorTypeOrValue {
             wrong = true;
         }
         if wrong {
@@ -996,6 +996,11 @@ fn completion_templates(q: CompletionQuery*, table: SemanticTable*, kind: u8*, d
     vector_dispose(&nodes);
 }
 
+fn completion_types(q: CompletionQuery*): void {
+    completion_table(q, q.context.types, "type", 1);
+    completion_templates(q, q.context.type_functions, "type", "type function", 1);
+}
+
 export fn completion_symbols(q: CompletionQuery*): void {
     if completion_semantic_failed(q) { return; }
     if !q.editor.found {
@@ -1018,8 +1023,7 @@ export fn completion_symbols(q: CompletionQuery*): void {
         }
     }
     if q.editor.kind == 2 {
-        completion_table(q, q.context.types, "type", 1);
-        completion_templates(q, q.context.type_functions, "type", "type function", 1);
+        completion_types(q);
         return;
     }
     var editor_condition25 = q.editor.kind == 3;
@@ -1063,6 +1067,7 @@ export fn completion_symbols(q: CompletionQuery*): void {
         }
         completion_table(q, q.context.globals, "variable", 0);
     }
+    if q.editor.kind == EditorTypeOrValue { completion_types(q); }
     completion_table(q, q.context.functions, "function", 0);
     completion_templates(q, q.context.templates, "function", "generic function", 0);
     if completion_semantic_failed(q) { return; }

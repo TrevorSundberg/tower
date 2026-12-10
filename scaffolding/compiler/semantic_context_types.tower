@@ -85,6 +85,7 @@ struct SemanticBodyDemand { source: void*; }
 struct SemanticEvaluationAlias { producer: void*; original: void*; clone: void*; }
 
 var EditorEnumMembers: u32 = 5;
+var EditorTypeOrValue: u32 = 6;
 
 // Default resource policy for attached semantic payloads, not a language/node
 // index limit or a bound on the entire process heap. Callers may supply another

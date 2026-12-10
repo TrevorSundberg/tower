@@ -186,8 +186,8 @@ check_node_exports() {
 }
 if (( budget >= 12 )); then
   # Bound Node worker discovery on machines whose CPU quota is smaller than their affinity mask.
-  # Native packaging has finished by the time Node shares the executor with Chromium.
-  verification_cpus=$(python3 -c 'import os; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:8])))')
+  # Reserve six CPUs for Chromium and one for handoffs on a twelve-slot executor.
+  verification_cpus=$(python3 -c 'import os; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:5])))')
   export verification_cpus repo sdk llvm_bin llvm_lib native core_state bootstrap budget
   export -f prepare_site check_browser_release check_platforms check_node_exports release_phase_boundary release_failure
   export release_phase phase_started
@@ -208,10 +208,10 @@ if (( budget >= 12 )); then
   trap 'stop_release 129' HUP
   trap 'stop_release 130' INT
   trap 'stop_release 143' TERM
-  # Platform packaging finishes while the much larger LLVM build is still
-  # compiling. Reserve one slot for packaging and give the rest to the site build.
+  # Site and handoffs are independent. Both site consumers can start as soon
+  # as the site has published its packager. Make waits for all three targets.
   TOWER_BUILD_JOBS=$((budget - 1)) MAKEFLAGS= MFLAGS= MAKELEVEL=0 \
-    timeout --kill-after=5s 0 make -rR -j2 -f - browser node-exports <<'MAKE' &
+    timeout --kill-after=5s 0 make -rR -j3 -f - platforms browser node-exports <<'MAKE' &
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 .PHONY: site platforms browser node-exports
@@ -221,8 +221,8 @@ platforms:
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" platforms "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=1 check_platforms
 browser: site
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" browser "$$LINENO" "$$BASH_COMMAND"' ERR; check_browser_release
-node-exports: platforms site
-	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" node "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=8 check_node_exports
+node-exports: site
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" node "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=5 check_node_exports
 MAKE
   release_pid=$!
   if (( release_signal )); then stop_release "$release_signal"; fi

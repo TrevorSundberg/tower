@@ -1,154 +1,366 @@
+diff --git a/scaffolding/compiler/completion.tower b/scaffolding/compiler/completion.tower
+index b8893d0cc683dd6655e36635863166b362b0e248..d7e6d11ab2806b32746d0b5de7f02cd371369218 100644
+--- a/scaffolding/compiler/completion.tower
++++ b/scaffolding/compiler/completion.tower
+@@ -830,7 +830,7 @@ export fn completion_offer(q: CompletionQuery*, name: u8*, kind: u8*, detail: u8
+         if category == 3 {
+             wrong = true;
+         }
+-        if category == 1 {
++        if category == 1 && q.editor.kind != EditorTypeOrValue {
+             wrong = true;
+         }
+         if wrong {
+@@ -996,6 +996,11 @@ fn completion_templates(q: CompletionQuery*, table: SemanticTable*, kind: u8*, d
+     vector_dispose(&nodes);
+ }
+ 
++fn completion_types(q: CompletionQuery*): void {
++    completion_table(q, q.context.types, "type", 1);
++    completion_templates(q, q.context.type_functions, "type", "type function", 1);
++}
++
+ export fn completion_symbols(q: CompletionQuery*): void {
+     if completion_semantic_failed(q) { return; }
+     if !q.editor.found {
+@@ -1018,8 +1023,7 @@ export fn completion_symbols(q: CompletionQuery*): void {
+         }
+     }
+     if q.editor.kind == 2 {
+-        completion_table(q, q.context.types, "type", 1);
+-        completion_templates(q, q.context.type_functions, "type", "type function", 1);
++        completion_types(q);
+         return;
+     }
+     var editor_condition25 = q.editor.kind == 3;
+@@ -1063,6 +1067,7 @@ export fn completion_symbols(q: CompletionQuery*): void {
+         }
+         completion_table(q, q.context.globals, "variable", 0);
+     }
++    if q.editor.kind == EditorTypeOrValue { completion_types(q); }
+     completion_table(q, q.context.functions, "function", 0);
+     completion_templates(q, q.context.templates, "function", "generic function", 0);
+     if completion_semantic_failed(q) { return; }
+diff --git a/scaffolding/compiler/semantic_context_types.tower b/scaffolding/compiler/semantic_context_types.tower
+index 1e2a7f5c47c5686ded21a9016e5527e3d5535697..a42a6cd3e4a90d35266c0f32d4e65c41332d2534 100644
+--- a/scaffolding/compiler/semantic_context_types.tower
++++ b/scaffolding/compiler/semantic_context_types.tower
+@@ -85,6 +85,7 @@ struct SemanticBodyDemand { source: void*; }
+ struct SemanticEvaluationAlias { producer: void*; original: void*; clone: void*; }
+ 
+ var EditorEnumMembers: u32 = 5;
++var EditorTypeOrValue: u32 = 6;
+ 
+ // Default resource policy for attached semantic payloads, not a language/node
+ // index limit or a bound on the entire process heap. Callers may supply another
 diff --git a/scaffolding/compiler/semantic_declarations.tower b/scaffolding/compiler/semantic_declarations.tower
-index 9aa404dda88f63e054e430535312ac44698e185d..a169f343b50608fcb6dcc81cce0875ade14e4f18 100644
+index a169f343b50608fcb6dcc81cce0875ade14e4f18..18d55d84faed634de980f0f2ade9721bcbf7fcb9 100644
 --- a/scaffolding/compiler/semantic_declarations.tower
 +++ b/scaffolding/compiler/semantic_declarations.tower
-@@ -260,6 +260,19 @@ fn sem_declaration_type_projection(c: SemanticContext*, node: void*, depth: usiz
-     var type = sem_constructor_prepared(c, node);
-     if type == null { type = sem_array_type_prepared(c, node); }
-     if type != null { return type; }
-+    // A cast to a named record pointer can precede the record definition.
-+    // Its field use must wait on the same layout query as a typed variable.
-+    if sem_declaration_named_type(node) {
-+        var binding = sem_resolve(c, c.types, node, sem_identifier(c, node));
-+        if !sem_ok(c) || binding == null { return null; }
-+        var nominal = sem_get(binding);
-+        if nominal.global {
-+            var query = sem_declaration_query(c, binding);
-+            if query != 0 && work_task(&c.queries, query).state != WorkState.Succeeded { return null; }
-+        }
-+        if nominal.type.scalar == SStruct && nominal.type.record != null { return &nominal.type; }
-+        return null;
-+    }
-     var base = sem_member(node, "base");
-     var pointers: u32 = 1;
-     if base != null {
+@@ -581,7 +581,7 @@ fn sem_declaration_waiting(c: SemanticContext*, result: SemanticDeclaration*, la
+             if !sem_ok(c) { return default; }
+             var argument: usize = 0;
+             while argument < args.length {
+-                var type_argument = semantic_builtin_type_argument(builtin, argument);
++                var type_argument = sem_builtin_type_operand(c, builtin, argument, args.data[argument]);
+                 // Omitted generic type arguments leave only value arguments.
+                 // Match ordinary call admission before classifying their nodes.
+                 if definition != null && args.length == generic_parameter_count(c.generics, definition) {
+@@ -672,7 +672,7 @@ fn sem_declaration_dependencies(c: SemanticContext*, subject: void*, result: Sem
+             }
+             var args = sem_collect(c, sem_member(node, "args"), sem_is(node, "CoreType") ? "CoreTypeArgument" : "CoreCallArgument");
+             if !sem_ok(c) { return; }
+-            if args.length != 0 && (builtin == KSizeOf || builtin == KAlignOf) {
++            if args.length != 0 && (builtin == KAlignOf || builtin == KSizeOf && sem_sizeof_type_operand(c, args.data[0])) {
+                 var argument = sem_surface_unwrap(args.data[0]);
+                 var nominal = sem_resolve(c, c.types, argument, sem_identifier(c, argument));
+                 if !sem_ok(c) { return; }
+@@ -683,7 +683,7 @@ fn sem_declaration_dependencies(c: SemanticContext*, subject: void*, result: Sem
+             }
+             var index: usize = 0;
+             while index < args.length {
+-                var type_argument = semantic_builtin_type_argument(builtin, index);
++                var type_argument = sem_builtin_type_operand(c, builtin, index, args.data[index]);
+                 if definition != null && args.length == generic_parameter_count(c.generics, definition) {
+                     type_argument = generic_type_parameter(c.generics, definition, index);
+                 }
+@@ -893,7 +893,7 @@ fn sem_declaration_expression(c: SemanticContext*, root: void*): bool {
+                 : sem_collect(c, sem_member(node, "args"), "CoreCallArgument");
+             if !sem_ok(c) { return false; }
+             for(var argument: usize = 0; argument < args.length; argument++) {
+-                if !semantic_builtin_type_argument(builtin, argument) { sem_push_checked(c, pending, args.data[argument]); }
++                if !sem_builtin_type_operand(c, builtin, argument, args.data[argument]) { sem_push_checked(c, pending, args.data[argument]); }
+             }
+             continue;
+         }
+@@ -1021,8 +1021,16 @@ fn sem_declaration_syntax_read(c: SemanticContext*, annotation: void*, nodes: ve
+             var args = prepared != null ? prepared.values
+                 : sem_collect(c, sem_member(node, "args"), "CoreCallArgument");
+             if !sem_ok(c) { return false; }
++            if builtin == KSizeOf && args.length == 1 {
++                // The producer decides whether this operand names a value or
++                // names a type that needs its own construction query.
++                var waiting: usize = 0;
++                var layout: void* = null;
++                sem_declaration_location(c, args.data[0], &waiting, &layout, 0);
++                if waiting != 0 { return false; }
++            }
+             for(var argument: usize = 0; argument < args.length; argument++) {
+-                sem_declaration_scan_push(c, &pending, args.data[argument], semantic_builtin_type_argument(builtin, argument));
++                sem_declaration_scan_push(c, &pending, args.data[argument], sem_builtin_type_operand(c, builtin, argument, args.data[argument]));
+             }
+             continue;
+         }
+@@ -1458,7 +1466,7 @@ fn sem_declaration_calls(c: SemanticContext*, result: SemanticDeclaration*): voi
+         scan.length--;
+         var entry: DeclarationCallScan;
+         copy(&entry, &scan.data[scan.length], sizeof(DeclarationCallScan));
+-        var node = entry.node;
++        var node = entry.type ? sem_surface_unwrap(entry.node) : entry.node;
+         if sem_is(node, "TowerDefault") || sem_is(node, "TowerInitializer") {
+             if sem_is(node, "TowerInitializer") {
+                 sem_declaration_call_push(c, &scan, sem_member(node, "fields"), false, entry.unevaluated, false, entry.evaluation_depth);
+@@ -1510,11 +1518,11 @@ fn sem_declaration_calls(c: SemanticContext*, result: SemanticDeclaration*): voi
+             if !sem_ok(c) { return; }
+             for(var i: usize = args.length; i != 0; i--) {
+                 var index = i - 1;
+-                var type = semantic_builtin_type_argument(builtin, index);
++                var type = sem_builtin_type_operand(c, builtin, index, args.data[index]);
+                 if definition != null && args.length == generic_parameter_count(c.generics, definition) {
+                     type = generic_type_parameter(c.generics, definition, index);
+                 }
+-                sem_declaration_call_push(c, &scan, args.data[index], type, entry.unevaluated, false, entry.evaluation_depth);
++                sem_declaration_call_push(c, &scan, args.data[index], type, entry.unevaluated || builtin == KSizeOf && !type, false, entry.evaluation_depth);
+             }
+             // The stack visits this last push first: callable locations may
+             // themselves contain generic calls, prepared before their args.
+diff --git a/scaffolding/compiler/semantic_expressions.tower b/scaffolding/compiler/semantic_expressions.tower
+index b5da3d4e0d99ce1bbc506579dd0a6ae36e4c8208..cc582c4e95a8479ea097a111985a9d8973141b3f 100644
+--- a/scaffolding/compiler/semantic_expressions.tower
++++ b/scaffolding/compiler/semantic_expressions.tower
+@@ -54,7 +54,10 @@ fn sem_surface_unwrap(n: void*): void* {
+         if !wrapper {
+             return n;
+         }
+-        if sem_child_count(n) == 1 {
++        // Declaration queries may append non-syntax entities to a parsed
++        // wrapper. Only the parsed children determine whether it is transparent.
++        var children = sem_child_count(n);
++        if children == 1 || children > 1 && sem_match(sem_child(n, 1)) == null {
+             n = sem_child(n, 0);
+         }
+         else {
 diff --git a/scaffolding/compiler/semantic_layout_test.tower b/scaffolding/compiler/semantic_layout_test.tower
-index 2bca96bf170e8e6c77b5ca090bbe8176b9c0944b..d929dfbb2008784380924814075b31bb00b6bb95 100644
+index d929dfbb2008784380924814075b31bb00b6bb95..23b30cbea219c84c7c6118cdfcf2af04070ffdf6 100644
 --- a/scaffolding/compiler/semantic_layout_test.tower
 +++ b/scaffolding/compiler/semantic_layout_test.tower
-@@ -13,3 +13,39 @@ fn layout_registry_test(): bool {
- test() {
-     assert(layout_registry_test(), "Layout registry lost its result");
+@@ -49,3 +49,31 @@ test() {
+     assert(bytesof(*counted_pointer(&calls)) == 4 && calls == 0, "Size checks the operand without executing it");
+     assert(bytesof(counted_pointer(&calls)) == sizeof(u32*) && calls == 0, "Pointers follow the target width");
  }
 +
-+var forward_offset = offsetof(OffsetHeader, payload);
-+var alias_offset = offsetof(OffsetAlias, payload);
-+var OffsetAlias: type = OffsetHeader;
++var inferred_alias_bytes = sizeof(LayoutElement[3]);
++var LayoutElement = u16;
++var layout_bytes = sizeof(layout_grid);
++var layout_grid: u32[3];
 +
-+struct OffsetHeader {
-+    tag: u8;
-+    payload: u8*;
-+    count: u32;
-+}
++var LayoutMeta: type = type;
++fn layout_byte_type(): LayoutMeta { return u8; }
 +
-+fn field_offset_for(T: type): usize {
-+    return offsetof(T, count);
-+}
-+
-+test() {
-+    var bytes: u8[offsetof(OffsetHeader, count)];
-+    assert(offsetof(OffsetHeader, tag) == 0, "First field starts at zero");
-+    assert(forward_offset == sizeof(u8*), "Forward field layout includes target alignment");
-+    assert(alias_offset == forward_offset, "A forward type alias selects the same record layout");
-+    assert(countof(bytes) == sizeof(u8*) * 2, "Field offset sets an array extent");
-+    assert(field_offset_for(OffsetHeader) == countof(bytes), "Generic field queries share the concrete layout");
-+}
-+
-+fn counted_pointer(calls: usize*): u32* {
-+    *calls += 1;
-+    return null;
++fn size_of_shadowed_record(): usize {
++    var OffsetHeader: u8 = 0;
++    return sizeof(OffsetHeader);
 +}
 +
 +test() {
 +    var calls: usize = 0;
-+    var grid: u32[3];
-+    assert(bytesof(grid) == 12 && countof(grid) == 3, "A fixed array occupies storage for every element");
-+    assert(bytesof(*counted_pointer(&calls)) == 4 && calls == 0, "Size checks the operand without executing it");
-+    assert(bytesof(counted_pointer(&calls)) == sizeof(u32*) && calls == 0, "Pointers follow the target width");
++    var index: usize = 0;
++    assert(inferred_alias_bytes == 6, "Size waits for the inferred element type of a later declaration");
++    assert(layout_bytes == 12 && sizeof(layout_grid[index++]) == 4 && index == 0,
++        "sizeof an array or one element keeps the index unevaluated");
++    assert(sizeof(counted_pointer(&calls)) == sizeof(u32*) && sizeof(*counted_pointer(&calls)) == 4 && calls == 0,
++        "sizeof calls and dereferences uses their static type");
++    var T: type = u16;
++    assert(sizeof((T)) == 2 && sizeof(layout_byte_type()) == 1, "Size resolves staged type descriptors");
++    assert(sizeof(OffsetHeader) > 1 && size_of_shadowed_record() == 1, "A local value shadows a type in sizeof");
++    assert(sizeof(u32[3]) == sizeof(layout_grid) && sizeof(2 * 3) == sizeof(i32),
++        "Array type spelling, indexing and multiplication retain their distinct operand roles");
 +}
+diff --git a/scaffolding/compiler/semantic_values.tower b/scaffolding/compiler/semantic_values.tower
+index c6654c79b6c749ad4208266f21d56795f42ada02..ee991cc151f6512a1e012eba573177f3bd6dc181 100644
+--- a/scaffolding/compiler/semantic_values.tower
++++ b/scaffolding/compiler/semantic_values.tower
+@@ -41,12 +41,7 @@ fn sem_location_base(c: SemanticContext*, n: void*, depth: u32): void* {
+ 
+ fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
+     if c.program.resource.error != WorkBudgetError.None { return null; }
+-    loop {
+-        if !((sem_is(n, "CoreCallArgument") || sem_is(n, "CoreOperand")) && sem_child_count(n) == 1) {
+-            break;
+-        }
+-        n = sem_child(n, 0);
+-    }
++    n = sem_surface_unwrap(n);
+     if sem_is(n, "CorePointerArgument") {
+         if sem_node_result(c, n, KOperand) == null { return default; }
+         sem_fail(c, n, "Expected a value argument, got a type spelling");
+@@ -268,6 +263,49 @@ fn sem_query_expression(c: SemanticContext*, operand: void*): void* {
+     return sem_operand(c, c.type_query_operand, null);
+ }
+ 
++// Classify the existing operand tree before demanding a value or a type.
++// An array type and an indexed array expression share their bracket syntax.
++fn sem_sizeof_type_operand(c: SemanticContext*, node: void*): bool {
++    node = sem_surface_unwrap(node);
++    while sem_array_syntax(node) { node = sem_surface_unwrap(sem_member(node, "base")); }
++    if sem_is(node, "TowerDecltype") || sem_is(node, "CoreType") || sem_is(node, "CorePointerArgument") { return true; }
++    if sem_is(node, "TowerExpression") {
++        var left = sem_member(node, "left");
++        if left == null || !sem_equal(sem_surface_operator(c, node, left), "*") { return false; }
++        var tail = sem_tokens(c, sem_member(node, "right"));
++        for (var i: usize = 0; tail[i] != 0; i++) { if tail[i] != 42 { return false; } }
++        return true;
++    }
++    if sem_is(node, "CoreCall") {
++        var callee = sem_member(node, "name");
++        var name = sem_identifier(c, callee);
++        if sem_call_uses_value(c, callee) { return false; }
++        if sem_type_representation_name(name) || sem_type_identity_call(c, node)
++            || sem_resolve(c, c.type_functions, callee, name) != null { return true; }
++        var waiting: usize = 0;
++        var layout: void* = null;
++        var result = sem_declaration_location(c, node, &waiting, &layout, 0);
++        if result != null { return result.scalar == SType && result.pointers == 0; }
++        // Before its signature publishes, an explicitly type-returning function
++        // can already register the ordinary type-construction dependency.
++        var function = sem_resolve(c, c.functions, callee, name) ?? sem_resolve(c, c.templates, callee, name);
++        return function != null && sem_equal(sem_tokens(c, sem_member(function, "type")), "type");
++    }
++    if !sem_is(node, "CoreLocation") { return false; }
++    var binding = sem_value_binding(c, node);
++    if binding != null { return sem_type_query_binding(c, node, binding); }
++    if sem_member(node, "base") != null && sem_namespace(c, node) == null { return false; }
++    var bound = generic_lookup(c.generics, node, node);
++    if bound != null { return sem_get(bound).kind == KType; }
++    var name = sem_identifier(c, node);
++    return sem_equal(name, "type") || sem_resolve(c, c.types, node, name) != null;
++}
++
++fn sem_builtin_type_operand(c: SemanticContext*, kind: u32, index: usize, argument: void*): bool {
++    if kind == KSizeOf && index == 0 { return sem_sizeof_type_operand(c, argument); }
++    return semantic_builtin_type_argument(kind, index);
++}
++
+ fn sem_countof(c: SemanticContext*, n: void*, expected_type: FoundationType*): void* {
+     var operand = sem_member(n, "value");
+     var expression = sem_query_expression(c, operand);
+@@ -603,7 +641,13 @@ fn sem_builtin(c: SemanticContext*, n: void*, kind: u32, args: vector(void*)*):
+         for(var index: usize = 0; index != args.length; index++) {
+             var argument = args.data[index];
+             if sem_editor_contains(c, argument) {
+-                var type_argument = semantic_builtin_type_argument(kind, index);
++                if kind == KSizeOf && index == 0 {
++                    var operand = sem_surface_unwrap(argument);
++                    if sem_is(operand, "CoreLocation")
++                        && (sem_member(operand, "base") == null || sem_namespace(c, operand) != null)
++                        && sem_editor_symbol(c, operand, EditorTypeOrValue) { return n; }
++                }
++                var type_argument = sem_builtin_type_operand(c, kind, index, argument);
+                 if type_argument {
+                     sem_type(c, argument);
+                 } else {
+@@ -741,8 +785,16 @@ fn sem_builtin(c: SemanticContext*, n: void*, kind: u32, args: vector(void*)*):
+             }
+         } else {
+             if kind == KSizeOf || kind == KAlignOf {
+-                var step40 = sem_type(c, args.data[0]);
+-                sem_set_type(&value.element, step40);
++                var argument = args.data[0];
++                if kind == KSizeOf && !sem_sizeof_type_operand(c, argument) {
++                    var expression = sem_query_expression(c, argument);
++                    if !sem_ok(c) || expression == null { return n; }
++                    value.element = sem_get(expression).type;
++                } else {
++                    var type = sem_type(c, argument);
++                    if !sem_ok(c) || type == null { return n; }
++                    value.element = *type;
++                }
+                 // The result type is usize without consulting the operand's
+                 // byte layout. Layout queries run after declarations publish;
+                 // the ordinary interpreter/backend reads that result later.
 diff --git a/scaffolding/compiler/syntax_session_format_inputs/range_for.expected b/scaffolding/compiler/syntax_session_format_inputs/range_for.expected
-index 37ce9cb3edb1ace34672b2b40f87027b7831faaa..89081c141841059df668cdea50578c0b8932977c 100644
+index 89081c141841059df668cdea50578c0b8932977c..13404b663beb519b9a7fcf245d2a3ee38205395d 100644
 --- a/scaffolding/compiler/syntax_session_format_inputs/range_for.expected
 +++ b/scaffolding/compiler/syntax_session_format_inputs/range_for.expected
-@@ -16,3 +16,11 @@ fn sum(count: usize): i32 {
-     }
-     return total;
+@@ -22,5 +22,5 @@ fn offset(): usize {
  }
-+
-+fn offset(): usize {
-+    return offsetof(Header, payload);
-+}
-+
-+fn bytes(value: u32): usize {
-+    return bytesof(value);
-+}
+ 
+ fn bytes(value: u32): usize {
+-    return bytesof(value);
++    return sizeof(value);
+ }
 diff --git a/scaffolding/compiler/syntax_session_format_inputs/range_for.tower b/scaffolding/compiler/syntax_session_format_inputs/range_for.tower
-index 2ef36c9fd025884a74df6567a274e3cbef9f792c..c8311a924d6b9e12a4db4070840d27d004607793 100644
+index c8311a924d6b9e12a4db4070840d27d004607793..b7bdfb70f0a888b02e2c92904c94e787201cf857 100644
 --- a/scaffolding/compiler/syntax_session_format_inputs/range_for.tower
 +++ b/scaffolding/compiler/syntax_session_format_inputs/range_for.tower
-@@ -1,2 +1,4 @@
+@@ -1,4 +1,4 @@
  import tower;
  fn sum(count:usize):i32 { var total:i32=0; for(var i=0..4){total+=i;} for (var j: usize = 1 .. count) { for(var k=j..count){total+=1;} } var lanes:u8[3]; for(var l=0..countof(lanes)){total+=1;} return total; }
-+fn offset():usize{return offsetof(Header,payload);}
-+fn bytes(value:u32):usize{return bytesof( value );}
-diff --git a/scaffolding/tests/semantic_invalid/offsetof_missing.expected b/scaffolding/tests/semantic_invalid/offsetof_missing.expected
+ fn offset():usize{return offsetof(Header,payload);}
+-fn bytes(value:u32):usize{return bytesof( value );}
++fn bytes(value:u32):usize{return sizeof( value );}
+diff --git a/scaffolding/tests/ide_completion_checks.tower b/scaffolding/tests/ide_completion_checks.tower
+index a53cae4d015d2e208477b2af38328de3286422f7..c3d09dbef55f9a8491849d9efc3067b35d9d52ce 100644
+--- a/scaffolding/tests/ide_completion_checks.tower
++++ b/scaffolding/tests/ide_completion_checks.tower
+@@ -110,9 +110,9 @@ fn ide_completion_checks(): void {
+     prefix = "import foundation;\nvar count: usize; var byte: u8; var number: i32; var pointer: i32*; ";
+     { var text = q_join(prefix, "alloc(i|"); defer bytes_dispose(&text); q_offer(&f, text.data, "i32", true); }
+     { var text = q_join(prefix, "alloc(i32, c|"); defer bytes_dispose(&text); q_labels(&f, text.data, "count|convert"); }
+-    { var text = q_join(prefix, "sizeof(n|"); defer bytes_dispose(&text); q_labels(&f, text.data, ""); }
++    { var text = q_join(prefix, "sizeof(n|"); defer bytes_dispose(&text); q_offer(&f, text.data, "number", true); }
+     { var text = q_join(prefix, "sizeof(|"); defer bytes_dispose(&text); names = q_complete(&f, text.data);
+-      utility_check(q_has(names, "i32") && !q_has(names, "false") && !q_has(names, "true") && !q_has(names, "null") && !q_has(names, "pointer"), "Type-only sizeof argument"); }
++      utility_check(q_has(names, "i32") && q_has(names, "true") && q_has(names, "pointer"), "sizeof accepts both types and expressions"); }
+     { var text = q_join(prefix, "free(p|"); defer bytes_dispose(&text); q_labels(&f, text.data, "pointer"); }
+     { var text = q_join(prefix, "fill(pointer, b|"); defer bytes_dispose(&text); q_labels(&f, text.data, "byte|bits"); }
+ 
+diff --git a/scaffolding/tests/semantic_invalid/sizeof_missing.expected b/scaffolding/tests/semantic_invalid/sizeof_missing.expected
 new file mode 100644
-index 0000000000000000000000000000000000000000..c71eca60a743eb8b2362a9949497698aa3678f1a
+index 0000000000000000000000000000000000000000..91a4efdd46b6a8d35fd48dad9ec3676804e31d2f
 --- /dev/null
-+++ b/scaffolding/tests/semantic_invalid/offsetof_missing.expected
++++ b/scaffolding/tests/semantic_invalid/sizeof_missing.expected
 @@ -0,0 +1 @@
-+Unknown field 'missing' in 'Header'
++Unknown field 'blue' in 'Pixel'
 \ No newline at end of file
-diff --git a/scaffolding/tests/semantic_invalid/offsetof_missing.tower b/scaffolding/tests/semantic_invalid/offsetof_missing.tower
+diff --git a/scaffolding/tests/semantic_invalid/sizeof_missing.tower b/scaffolding/tests/semantic_invalid/sizeof_missing.tower
 new file mode 100644
-index 0000000000000000000000000000000000000000..70229784ae60ee059b6fd269d83a4f42027dc4b3
+index 0000000000000000000000000000000000000000..f201c68be86f2ab37ee7d75859e8720a0039de2b
 --- /dev/null
-+++ b/scaffolding/tests/semantic_invalid/offsetof_missing.tower
-@@ -0,0 +1,3 @@
++++ b/scaffolding/tests/semantic_invalid/sizeof_missing.tower
+@@ -0,0 +1,4 @@
 +import tower;
-+struct Header { tag: u8; }
-+print(offsetof(Header, missing));
++struct Pixel { red: u8; }
++var pixel: Pixel;
++print(sizeof(pixel.blue));
 diff --git a/scaffolding/tests/semantic_invalid/staged_rejections.fixtures b/scaffolding/tests/semantic_invalid/staged_rejections.fixtures
-index 69cde8f7220f0e01b1d4a924241c88e0c8e7a19f..6819bcaee9f58f8da9c1c93ae09782b562419b82 100644
+index 58c340d63da1a60e4183b9559563fb4f38e34cb3..0a585289018d823042f403df9ce3539e79b27b40 100644
 --- a/scaffolding/tests/semantic_invalid/staged_rejections.fixtures
 +++ b/scaffolding/tests/semantic_invalid/staged_rejections.fixtures
-@@ -24,3 +24,4 @@ declaration_index_cycle
- declaration_index_type
- range_bounds
+@@ -26,3 +26,4 @@ range_bounds
  countof_pointer
-+offsetof_missing
+ offsetof_missing
+ bytesof_missing
++sizeof_missing
 diff --git a/scaffolding/tests/semantic_invalid/staged_rejections_test.tower b/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
-index aa75ee2686483efb4ee0d78e398e8dedcbb9beb8..a59c8e461f9cc7e9bd6e3f8acb89781db0381212 100644
+index ac3775e1b4ec9cf22e9daf957f32b493cbf793ef..1dcb3445792f7ad84e79aab8e542dda643c51c14 100644
 --- a/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
 +++ b/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
-@@ -104,3 +104,7 @@ test() {
+@@ -112,3 +112,7 @@ test() {
  test() {
-     check_fixture_rejection("tests/semantic_invalid/countof_pointer.tower", "countof_pointer.expected", 115, 5, 15);
+     check_fixture_rejection("tests/semantic_invalid/bytesof_missing.tower", "bytesof_missing.expected", 72, 4, 15);
  }
 +
 +test() {
-+    check_fixture_rejection("tests/semantic_invalid/offsetof_missing.tower", "offsetof_missing.expected", 47, 3, 7);
++    check_fixture_rejection("tests/semantic_invalid/sizeof_missing.tower", "sizeof_missing.expected", 71, 4, 14);
 +}
-diff --git a/scaffolding/tower.tower b/scaffolding/tower.tower
-index 56d7255df1d4db217550f75fb70bdd81358bf079..e2fa3d2e5a107c83d50d99b94d63c0e91b81b49c 100644
---- a/scaffolding/tower.tower
-+++ b/scaffolding/tower.tower
-@@ -94,6 +94,10 @@ parse TowerExpression |= TowerComptime;
- // operand is checked for its type and never evaluated.
- parse TowerCountof = 'countof' '(' $value:TowerExpression ')';
- parse TowerExpression |= TowerCountof;
-+// Field address on a zero-based record pointer, measured in target bytes.
-+// Taking the address reads layout and never loads the field's value.
-+parse TowerExpression |= 'offsetof' '(' $record:TowerExpression ',' $field:Identifier ')'
-+    => replace { bits(usize, &(bits($record *, convert(usize, 0))).$field) };
- // Type positions accept the same operands as calls. Semantic parameter roles
- // decide whether an operand denotes a type or a staged integer value.
- parse CoreTypeArgument = CoreOperand;
-@@ -149,3 +153,7 @@ parse Statement |= 'for' '(' 'var' $name:Identifier '=' $start:TowerExpression '
-     => replace { for (var $name: decltype($start + $end) = $start; $name < $end; $name += 1) $body };
- parse Statement |= 'for' '(' 'var' $name:Identifier ':' $type:CoreType '=' $start:TowerExpression '..' $end:TowerExpression ')' $body:CoreBlock
-     => replace { for (var $name: $type = $start; $name < $end; $name += 1) $body };
-+
-+// Storage size of an unevaluated expression on the selected target.
-+parse TowerExpression |= 'bytesof' '(' $value:TowerExpression ')'
-+    => replace { sizeof(decltype($value)) };
