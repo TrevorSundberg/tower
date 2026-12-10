@@ -10,7 +10,7 @@ test('the first same-tab navigation survives isolation worker activation', async
   // A worker fetch for / means the bootstrap reloaded. A fetch for builtins
   // means it yielded to the navigation after this worker claimed the document.
   const bootstrapRequest = context.waitForEvent('request', request => request.serviceWorker() &&
-    ['/', '/builtins.json'].includes(new URL(request.url()).pathname));
+    ['/', '/builtin-sources.json'].includes(new URL(request.url()).pathname));
   await page.route('**/THIRD-PARTY-NOTICES.txt', async route => {
     await script.continue();
     await bootstrapRequest;
@@ -20,6 +20,6 @@ test('the first same-tab navigation survives isolation worker activation', async
   await link.evaluate(anchor => anchor.removeAttribute('target'));
   if (isMobile) await link.tap();
   else await link.click();
-  expect((await bootstrapRequest).url(), 'bootstrap superseded the navigation').toBe(home + 'builtins.json');
+  expect((await bootstrapRequest).url(), 'bootstrap superseded the navigation').toBe(home + 'builtin-sources.json');
   await expect(page).toHaveURL(home + 'THIRD-PARTY-NOTICES.txt');
 });

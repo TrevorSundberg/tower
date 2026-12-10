@@ -109,11 +109,8 @@ function(tower_driver_integrate)
   if(NOT CMAKE_CROSSCOMPILING AND triple MATCHES "^x86_64-.*linux.*gnu" AND TARGET tower-backend-native)
     # The serial disk client has its own process entry and reuses the driver
     # diagnostics and platform services. Build only on explicit request.
-    set(platform_input "${CMAKE_CURRENT_BINARY_DIR}/retained_unit_platform.tower")
-    file(GENERATE OUTPUT "${platform_input}" CONTENT "${production_source}import host.driver_execution;\n")
-    tower_runtime_object(retained-unit-platform "${platform_input}" "${triple}")
-    tower_runtime_object(retained-unit-driver "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_units/driver.tower" "${triple}")
-    add_executable(tower-retained-units EXCLUDE_FROM_ALL "${retained-unit-driver_OBJECT}" "${retained-unit-platform_OBJECT}")
+    tower_runtime_object(retained-unit-driver "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_units/driver_linux_x64.tower" "${triple}")
+    add_executable(tower-retained-units EXCLUDE_FROM_ALL "${retained-unit-driver_OBJECT}")
     set_target_properties(tower-retained-units PROPERTIES LINKER_LANGUAGE CXX)
     get_target_property(client_libraries towerc LINK_LIBRARIES)
     target_link_libraries(tower-retained-units PRIVATE ${client_libraries})
