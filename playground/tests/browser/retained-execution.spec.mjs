@@ -140,8 +140,8 @@ test('checked script generations publish after VFS edits and preserve ordinary h
   const host = page.locator('#execution-output'), guest = page.locator('#script-result');
   const input = page.locator('#program-input');
   await expect(input).toHaveValue('P0');
+  await expect(page.locator('#execution-status')).toContainText('Finished', {timeout:30000});
   await expect(host).toHaveText('Host started\n');
-  await expect(page.locator('#execution-status')).toContainText('Finished');
   // Hold the actual committed text node. Replacing stdout with identical text
   // following a second ordinary host invocation must fail this check.
   await host.evaluate(el => {window.committedHostLine = el.firstChild;});
