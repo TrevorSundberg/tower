@@ -1,0 +1,52 @@
+import tower;
+import .entity_store;
+import .physics.colliders;
+import .switchable_components;
+import ....library.entity_api;
+import ....library.entity_types;
+
+struct GhostColliders { circles: SwitchableKind(CircleShape); points: SwitchableKind(SweptPointShape); }
+var GhostColliderBit: i32 = 1;
+
+// Ghost state is stored on collider payloads, including disabled rows.
+fn ghost_collider(T: type, node: Entity*, kind: SwitchableKind(T)): T* {
+    if node == null || kind.row.entity == null { return null; }
+    var cell = entity_component_get(node, kind.row.entity);
+    if cell == null { return null; }
+    return &bits(SwitchableValue(T)*, entity_component_data(cell)).value;
+}
+
+fn has_ghost_flags(T: type, collider: T*): bool {
+    return collider != null && collider.flags != 0;
+}
+
+fn entity_is_ghost(node: Entity*, kinds: GhostColliders): bool {
+    return has_ghost_flags(ghost_collider(node, kinds.circles)) || has_ghost_flags(ghost_collider(node, kinds.points));
+}
+
+fn update_ghost_flag(flags: i32, ghost: bool): i32 {
+    return ghost ? flags | GhostColliderBit : flags & ~GhostColliderBit;
+}
+
+// The caller owns the hierarchy and exclusive access to the two collider columns
+// through the traversal. Parent links supply the return path with no scratch.
+fn set_hierarchy_ghost(C: type, entities: CrudeEntityStore*, root: CrudeEntityHandle,
+    context: C*, resolve: function(Entity*, C*, CrudeEntityHandle), kinds: GhostColliders, ghost: bool): bool {
+    if !crude_entity_store_is_valid(entities, root) { return false; }
+    var first = convert(i32, root.index);
+    var index = first;
+    while true {
+        var handle: CrudeEntityHandle = {index: convert(usize, index), generation: entities.generations[index]};
+        var node = resolve(context, handle);
+        var point = ghost_collider(node, kinds.points);
+        var circle = ghost_collider(node, kinds.circles);
+        if point != null { point.flags = update_ghost_flag(point.flags, ghost); }
+        if circle != null { circle.flags = update_ghost_flag(circle.flags, ghost); }
+        var child = entities.first_children[index];
+        if child >= 0 { index = child; continue; }
+        while index != first && entities.next_siblings[index] < 0 { index = entities.parents[index]; }
+        if index == first { break; }
+        index = entities.next_siblings[index];
+    }
+    return true;
+}

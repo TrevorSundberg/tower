@@ -1,0 +1,61 @@
+import tower;
+import gameplay.ghost_state;
+import entity_store;
+import physics.colliders;
+import switchable_components;
+import ...host.work_portable;
+import reference_trace;
+import ...host.memory;
+import ...library.entities;
+
+export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected ghost finalizer", 1); }
+var GhostFixtureNodeCount: usize = 17;
+struct GhostFixture { nodes: Entity*[GhostFixtureNodeCount]; handles: CrudeEntityHandle[GhostFixtureNodeCount]; }
+struct GhostStateSample { circle: i32; point: i32; ghost: i32; circle_enabled: i32; point_enabled: i32; }
+fn resolve_ghost_node(fixture: GhostFixture*, id: CrudeEntityHandle): Entity* {
+    if id.index >= countof(fixture.nodes) || fixture.handles[id.index].generation != id.generation { trap("wrong ghost entity", 1); }
+    return fixture.nodes[id.index];
+}
+fn record_ghost(trace: ReferenceTrace*, fixture: GhostFixture*, kinds: GhostColliders): void {
+    for (var i: usize = 0; i < countof(fixture.nodes); ++i) {
+        var node = fixture.nodes[i];
+        var circle = ghost_collider(node, kinds.circles); var point = ghost_collider(node, kinds.points);
+        var sample: GhostStateSample = {circle: circle == null ? -1 : circle.flags, point: point == null ? -1 : point.flags,
+            ghost: entity_is_ghost(node, kinds) ? 1 : 0, circle_enabled: component_is_enabled(node, kinds.circles) ? 1 : 0,
+            point_enabled: component_is_enabled(node, kinds.points) ? 1 : 0};
+        observe(trace, &sample);
+    }
+}
+var trace = reference_trace("INTGINE_GHOST_TRACE");
+var fixture: GhostFixture = default; var entities: CrudeEntityStore = default;
+crude_entity_store_init(&entities, countof(fixture.nodes)); var store = entity_store_create();
+var kinds: GhostColliders = {circles: register_switchable(CircleShape, store, null), points: register_switchable(SweptPointShape, store, null)};
+for (var i: usize = 0; i < countof(fixture.nodes); ++i) {
+    var id = crude_entity_store_create(&entities);
+    if id.index != i { trap("unexpected ghost fixture slot", 1); }
+    fixture.handles[i] = id; fixture.nodes[i] = entity_create(store);
+    if i > 0 && i < countof(fixture.nodes) - 2 { crude_entity_store_set_parent(&entities, id, fixture.handles[(i - 1) / 2]); }
+    if i != 3 && i % 4 != 1 {
+        var circle: CircleShape = {flags: convert(i32, i % 4), ..default};
+        add_switchable(fixture.nodes[i], kinds.circles, circle, i % 3 != 0);
+    }
+    if i != 3 && i % 4 != 2 {
+        var point: SweptPointShape = {flags: convert(i32, (i + 1) % 4) * 2, ..default};
+        add_switchable(fixture.nodes[i], kinds.points, point, i % 3 == 0);
+    }
+}
+record_ghost(&trace, &fixture, kinds);
+var roots: usize[10] = {3, 0, 0, 7, 1, 2, 2, 16, 0, 15};
+var states: bool[countof(roots)] = {true, true, false, true, true, true, false, true, false, false};
+for (var i: usize = 0; i < countof(roots); ++i) {
+    if !set_hierarchy_ghost(&entities, fixture.handles[roots[i]], &fixture, resolve_ghost_node, kinds, states[i]) { trap("live ghost root rejected", 1); }
+    record_ghost(&trace, &fixture, kinds);
+}
+var stale = fixture.handles[0]; ++stale.generation;
+if set_hierarchy_ghost(&entities, stale, &fixture, resolve_ghost_node, kinds, true) { trap("stale ghost root accepted", 1); }
+if entity_is_ghost(fixture.nodes[0], default) { trap("unregistered colliders treated as ghost", 1); }
+for (var i: usize = 0; i < countof(fixture.nodes); ++i) { entity_release(fixture.nodes[i]); }
+release_switchable(&kinds.points); release_switchable(&kinds.circles); crude_entity_store_dispose(&entities);
+if !entity_store_dispose(store) { trap("ghost fixture retained its world", 1); }
+if !trace.write && trace.checksum != 2295760614 { trap("ghost hierarchy differs from standalone", 1); }
+if !trace.write { print(1); }

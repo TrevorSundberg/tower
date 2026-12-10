@@ -1,5 +1,6 @@
 import tower;
 import collision_layers;
+import ghost_state;
 import map_components;
 import match_clock;
 import match_scoring;
@@ -24,10 +25,7 @@ fn hill_player_point(node: Entity*, kinds: PointColliderKinds, sweeps: Switchabl
     var circle = entity_component_get(node, kinds.circles.mobile.row.entity);
     if circle == null { return default; }
     var body = bits(SwitchableValue(CircleShape)*, entity_component_data(circle));
-    if !body.enabled || body.value.flags != 0 { return default; }
-    var sweep = entity_component_get(node, sweeps.row.entity);
-    // Ghost state also observes the flags on a disabled swept-point component.
-    if sweep != null && bits(SwitchableValue(SweptPointShape)*, entity_component_data(sweep)).value.flags != 0 { return default; }
+    if !body.enabled || has_ghost_flags(&body.value) || has_ghost_flags(ghost_collider(node, sweeps)) { return default; }
     var id = *sim_component(node, kinds.circles.identity);
     var pose = crude_transform_store_world(transforms, entities, id);
     return {position: pose.position, layer: body.value.filter.layer, ..default};
