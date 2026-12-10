@@ -1,0 +1,33 @@
+import tower;
+
+// WASI Preview 1 uses wasm32 pointers and lengths in its scatter/gather ABI.
+struct GuestWasiBuffer { data: u8*; length: usize; }
+
+extern fn wasi_fd_read(fd: u32, buffers: GuestWasiBuffer*, count: u32, used: u32*): u32;
+extern fn wasi_fd_write(fd: u32, buffers: GuestWasiBuffer*, count: u32, used: u32*): u32;
+extern fn wasi_proc_exit(status: u32): void;
+extern fn __wasm_call_ctors(): void;
+extern fn guest_program_main(): void;
+
+export fn platform_read(stream: u32, data: u8*, length: usize): i64 {
+    if stream != 0 { return -1; }
+    if length == 0 { return 0; }
+    var buffer: GuestWasiBuffer = {data: data, length: length};
+    var used: u32 = 0;
+    return wasi_fd_read(stream, &buffer, 1, &used) == 0 ? convert(i64, used) : -1;
+}
+
+export fn platform_write(stream: u32, data: u8*, length: usize): i64 {
+    if stream != 1 && stream != 2 { return -1; }
+    if length == 0 { return 0; }
+    var buffer: GuestWasiBuffer = {data: data, length: length};
+    var used: u32 = 0;
+    return wasi_fd_write(stream, &buffer, 1, &used) == 0 ? convert(i64, used) : -1;
+}
+
+export fn guest_exit(status: i32): void { wasi_proc_exit(bits(u32, status)); }
+
+export fn guest_wasi_start(): void {
+    __wasm_call_ctors();
+    guest_program_main();
+}

@@ -9,7 +9,7 @@ Runs on Debian 12 x86-64 at source revision `23a8667675aa86378095b67ce3bb299f0c4
 | Linux x64 | Relocated candidate with packaged LLVM, Clang and host SDK, 21 strict verifier checks | Offline x86-64 QEMU system guest, Debian 12 glibc, unprivileged user | Pass on the candidate described below. Separate development archive tested above. |
 | Linux ARM64 | Raw and optimized hosted ELF (Tower and LLD); `examples/memory.tower` compiled by the installed x64 compiler | QEMU user 7.2.22, Debian AArch64 sysroot | Pass under emulation; native run not performed |
 | Wasm / WASI | Parser, semantic and graph/fast trials in `check_core wasi` | WASI SDK 34, Node with `scaffolding/tests/host-wasi.mjs` | Pass |
-| Wasm / WASI | Run the CLI's `--target wasm32-wasi` output for `examples/memory.tower` as a WASI command | Same Node WASI host | Fail to instantiate: imports `tower.print`, exports `tower_main`, not `_start` |
+| Wasm / WASI | Run the CLI's `--target wasm32-wasi` output for `examples/memory.tower` and `examples/templates.tower` as WASI commands | Tower WASI host and Node 22.23.5 Preview 1 | Pass with the command runtime on base `5ec2b7b28`. The earlier development archive failed to instantiate. |
 | Wasm / browser | Full desktop and mobile release suite | Locked Playwright Chromium, RTX 5060 Ti | Pass on tree `2a232032f5a59621501036a27a0bf77a33b343a8` (base `6b18ce88a`): 215 passed, two skipped; all 233 deployed assets verified |
 | Windows x64 | Installed compiler, PE execution and Windows examples | Native Windows | Not run here |
 | macOS x64 / arm64 | Installed compiler, Mach-O execution and Cocoa examples | Native Intel / Apple silicon | Not run here |
