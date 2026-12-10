@@ -1,0 +1,136 @@
+import tower;
+import gameplay.match_parameters;
+import gameplay.match_clock;
+import gameplay.team_scores;
+import metadata;
+import abstractions;
+import match_start;
+import reference_trace;
+import ...library.crc32;
+import ...library.platform;
+
+fn record_image(trace: ReferenceTrace*, bytes: u8*, size: usize): void {
+    trace.checksum = crc32_update(trace.checksum, bytes, size);
+    if trace.write && platform_write(1, bytes, size) != convert(i64, size) { trap("incomplete settings image", 1); }
+}
+var trace = reference_trace("INTGINE_SETTINGS_TRACE");
+var inputs = reference_trace("INTGINE_SETTINGS_INPUTS");
+var defaults = gameplay_defaults();
+struct GuardedSettings { before: u8; image: GameplaySettingsWire; after: u8; }
+var guarded: GuardedSettings = {before: 73, after: 193, ..default};
+var encoded = bits(u8*, &guarded.image);
+var size = sizeof(GameplaySettingsWire);
+if !settings_write(&defaults, encoded, size) { trap("cannot encode default settings", 1); }
+if settings_write(&defaults, encoded, size - 1) { trap("accepted a short settings destination", 1); }
+if settings_read(encoded, size - 1, &defaults) { trap("accepted a short settings source", 1); }
+if guarded.before != 73 || guarded.after != 193 { trap("settings encoder crossed a guard", 1); }
+record_image(&trace, encoded, size);
+var samples: u8[5] = {0, 1, 127, 128, 255};
+var values: i32[15] = {-2147483648, -2147483647, -1001, -1, 0, 1, 2, 44, 45, 46, 32767, 32768, 47721858, 2147483646, 2147483647};
+var modes: i32[8] = {4, 8, 32, 2, 64, 16, 0, -1};
+var count = convert(i32, size * sizeof(decltype(samples)) + 1);
+var words = convert(i32, sizeof(decltype(values)) / sizeof(i32));
+var mode_count = convert(i32, sizeof(decltype(modes)) / sizeof(i32));
+if inputs.write { observe(&inputs, &count); }
+for (var i: i32 = 0; i < count; ++i) {
+    var index = convert(usize, i) % size;
+    var saved = encoded[index];
+    if i != 0 { encoded[index] = samples[convert(usize, i - 1) / size]; }
+    var settings: GameplaySettings;
+    if !settings_read(encoded, size, &settings) { trap("settings decode", 1); }
+    var game = bits(CrudeGameMode, modes[i % mode_count]);
+    var match_mode = i % 14 - 1;
+    var n = values[i % words]; var frames = values[(i / words) % words];
+    var limit: i32 = i % 5 == 0 ? 12 : CrudeMaxRounds;
+    var tier = i % 12 - 1;
+    if inputs.write {
+        record_image(&inputs, encoded, size); observe(&inputs, &game); observe(&inputs, &match_mode);
+        observe(&inputs, &n); observe(&inputs, &frames); observe(&inputs, &limit); observe(&inputs, &tier);
+    }
+    var valid = gameplay_valid(&settings, limit); observe(&trace, &valid);
+    var target: i32 = -635; var ok = gameplay_target(&settings, game, match_mode, &target);
+    observe(&trace, &ok); observe(&trace, &target);
+    var value: i32 = -635; ok = format_reduced(&settings.generator, match_mode, n, &value);
+    observe(&trace, &ok); observe(&trace, &value);
+    var amount = tier_ammo(&settings.sudden.machine_gun.ammo, tier); observe(&trace, &amount);
+    amount = ammo_tier_count(&settings.sudden.shotgun.ammo); observe(&trace, &amount);
+    var total = bonus_total(&settings.sudden.echo_damage, n); observe(&trace, &total);
+    if valid {
+        value = landed_head_start(&settings.generator.reduction, n, frames); observe(&trace, &value);
+        value = landed_head_start(&settings.hill.reduction, n, frames); observe(&trace, &value);
+        value = landed_echo(&settings.sudden, n, frames); observe(&trace, &value);
+    }
+    ok = gameplay_set_target(&settings, game, n); observe(&trace, &ok);
+    var output: GameplaySettingsWire;
+    if !settings_write(&settings, bits(u8*, &output), size) { trap("settings encode", 1); }
+    record_image(&trace, bits(u8*, &output), size);
+    encoded[index] = saved;
+}
+var scenarios: i32 = 768;
+if inputs.write { observe(&inputs, &scenarios); }
+var rounds: i32[12] = {-1, 0, 1, 5, 10, 11, 12, 18, 19, 30, 50, 55};
+var enhancements: i32[6] = {0, 1, 2, 6, 29, 31};
+var enhancement_count = convert(i32, sizeof(decltype(enhancements)) / sizeof(i32));
+var round_count = convert(i32, sizeof(decltype(rounds)) / sizeof(i32));
+var default_round_seconds = GameplayDefaultRoundSeconds;
+var default_solo_spawn = GameplayDefaultSoloSpawn;
+observe(&trace, &default_round_seconds);
+observe(&trace, &default_solo_spawn);
+for (var i: i32 = 0; i < scenarios; ++i) {
+    var settings = gameplay_defaults();
+    if i % 3 == 0 { settings.pregame_seconds = values[i % words]; }
+    if i % 4 == 0 { settings.intermission_seconds = values[(i + 2) % words]; }
+    if (i & 1) == 0 { settings.sudden.shotgun.prefab.entity_index = 17; }
+    if (i & 2) == 0 { settings.sudden.machine_gun.prefab.entity_index = 23; }
+    if i % 7 == 0 { settings.sudden.health.maximum_tier = 0; settings.starting_health = 1; }
+    if i % 9 == 0 { settings.sudden.first_round = 2; settings.sudden.first_reduction = 3; }
+    var start: MatchStart = {seed: bits(i32, convert(u32, i) * 2654435761), match_mode: (i / 5) % 11 + 1, ..default};
+    for (var t: i32 = 0; t < convert(i32, CrudeEnhancement.Count); ++t) {
+        var option = enhancements[(i / (t + 1) + t) % enhancement_count];
+        start.customizations = crude_customizations_set_first_round(start.customizations, bits(CrudeEnhancement, t), option);
+    }
+    var round = rounds[(i / 3) % round_count];
+    var game = bits(CrudeGameMode, modes[i % mode_count]);
+    var players = i % 14 - 4;
+    var seconds = values[i % words];
+    if inputs.write {
+        var wire: GameplaySettingsWire; settings_write(&settings, bits(u8*, &wire), size);
+        record_image(&inputs, bits(u8*, &wire), size); observe(&inputs, &start.seed); observe(&inputs, &start.match_mode);
+        observe(&inputs, &start.customizations.value); observe(&inputs, &round); observe(&inputs, &game);
+        observe(&inputs, &players); observe(&inputs, &seconds);
+    }
+    var duration: i32 = -635;
+    var ok = gameplay_frames(seconds, &duration); observe(&trace, &ok); observe(&trace, &duration);
+    duration = -635; ok = gameplay_pregame_frames(&settings, &duration); observe(&trace, &ok); observe(&trace, &duration);
+    duration = -635; ok = gameplay_intermission_frames(&settings, &duration); observe(&trace, &ok); observe(&trace, &duration);
+    var maximum: i32 = -635; ok = gameplay_max_rounds(players, &maximum); observe(&trace, &ok); observe(&trace, &maximum);
+    var points: i32 = -635; ok = gameplay_points_to_win(&settings, game, start.match_mode, &points);
+    observe(&trace, &ok); observe(&trace, &points);
+    var modifiers = gameplay_sudden(&settings, &start, game, round);
+    observe(&trace, &modifiers);
+}
+var score_cases: i32 = 256;
+if inputs.write { observe(&inputs, &score_cases); }
+for (var sample: i32 = 0; sample < score_cases; ++sample) {
+    var scores: TeamScores;
+    var mode = sample % 12;
+    var game = bits(CrudeGameMode, modes[sample % mode_count]);
+    var settings = gameplay_defaults();
+    var goal = values[(sample / 3) % words];
+    var adjustment = values[(sample / 5) % words];
+    gameplay_set_target(&settings, game, goal);
+    for (var lane: i32 = 0; lane < CrudeMaxPlayers; ++lane) {
+        scores.points[lane] = sample % 3 == 0 ? goal : values[(lane + sample) % words];
+    }
+    if inputs.write {
+        observe(&inputs, &mode); observe(&inputs, &game); observe(&inputs, &goal);
+        observe(&inputs, &adjustment); observe(&inputs, &scores);
+    }
+    award_all_teams(&scores, mode, adjustment);
+    observe(&trace, &scores);
+    var winner: i32 = -635;
+    var ok = match_score_winner(&scores, &settings, game, mode, &winner);
+    observe(&trace, &ok); observe(&trace, &winner);
+}
+if trace.checksum != 1197936434 { trap("gameplay parameters or team scores differ from the managed reference", 1); }
+if !trace.write && !inputs.write { print(count + scenarios + score_cases); }

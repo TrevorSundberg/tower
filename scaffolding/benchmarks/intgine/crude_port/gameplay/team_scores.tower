@@ -1,0 +1,25 @@
+import tower;
+import .abstractions;
+import .metadata;
+import match_parameters;
+
+struct TeamScores { points: i32[CrudeMaxPlayers]; }
+
+fn award_all_teams(scores: TeamScores*, match_mode: i32, points: i32): void {
+    var count = crude_match_mode_team_count(match_mode);
+    for (var i: i32 = 0; i < count; ++i) { scores.points[i] += points; }
+}
+
+// Threshold lookup can fail before the match selects a winner. With a
+// valid threshold, -1 means play continues. The first team wins a tie.
+fn match_score_winner(scores: TeamScores*, settings: GameplaySettings*, game: CrudeGameMode, mode: i32, winner: i32*): bool {
+    var threshold: i32;
+    if !gameplay_points_to_win(settings, game, mode, &threshold) { return false; }
+    var best: i32 = -1;
+    for (var i: i32 = 0; i < CrudeMaxPlayers; ++i) {
+        var score = scores.points[i];
+        if score >= threshold && (best < 0 || score > scores.points[best]) { best = i; }
+    }
+    *winner = best;
+    return true;
+}
