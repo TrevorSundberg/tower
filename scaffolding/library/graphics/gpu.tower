@@ -45,6 +45,8 @@ var GpuVertex: u32 = 32;
 var GpuUniform: u32 = 64;
 var GpuStorage: u32 = 128;
 var GpuIndirect: u32 = 256;
+// Destination of gpu_resolve_timestamps. Matches WebGPU's QUERY_RESOLVE usage.
+var GpuTimestampResolve: u32 = 512;
 
 // A command batch has no surface. Submit closes recording and schedules its
 // registered readbacks for validation after queue completion.
@@ -78,7 +80,33 @@ extern fn gpu_end_compute(pass: GpuComputePass*): void;
 // Make prior compute writes available to indirect commands. Explicit-API
 // providers record the barrier. WebGPU orders usages at the pass boundary.
 extern fn gpu_compute_to_indirect(frame: GpuFrame*, buffer: GpuBuffer*): void;
+// A frame with a surface presents it. An offscreen frame completes like a
+// submitted batch and delivers its pixels to the host.
 extern fn gpu_present(frame: GpuFrame*): void;
+
+// GPU timestamps. A set owns count 64-bit tick values for one frame. Each
+// value is written at a boundary of one of this frame's passes and resolved
+// into a buffer after that pass. The period converts ticks to nanoseconds.
+struct GpuTimestampSet {}
+// A resolve destination offset is a multiple of this alignment, and each
+// resolved timestamp occupies GpuTimestampBytes in little-endian order.
+var GpuTimestampResolveAlignment: u64 = 256;
+var GpuTimestampBytes: u64 = 8;
+// Leaves one boundary of a timed pass unrecorded.
+var GpuTimestampNone: u32 = 4294967295;
+// Fails when the selected device cannot time its graphics and compute queues.
+extern fn gpu_timestamps(frame: GpuFrame*, count: u32): GpuTimestampSet*;
+// Arm the next render or compute pass begun on this frame. Its start writes
+// index begin and its end writes index end. Each index is written at most
+// once per frame. An armed frame must begin a pass before it submits.
+extern fn gpu_time_next_pass(frame: GpuFrame*, set: GpuTimestampSet*, begin: u32, end: u32): void;
+// Copy count written timestamps starting at first into destination at offset,
+// ordered after the passes that wrote them. Each copied index must have been
+// written by an earlier pass of this frame.
+extern fn gpu_resolve_timestamps(frame: GpuFrame*, set: GpuTimestampSet*, first: u32, count: u32,
+    destination: GpuBuffer*, offset: u64): void;
+// Nanoseconds represented by one tick on this frame's device.
+extern fn gpu_timestamp_period(frame: GpuFrame*): f64;
 
 // Tower-side pipeline descriptions. Foreign providers receive the existing
 // scalar ABI. The stream array is borrowed only during pipeline creation.

@@ -9,6 +9,7 @@ cc=bootstrap/linux-x64/towerc
 flags=(--jobs 1 --foundation scaffolding/foundation.tower --target x86_64-pc-windows-msvc)
 
 "$cc" --test scaffolding/tests/d3d12/sample_assets_test.tower --jobs 1 --foundation scaffolding/foundation.tower
+"$cc" --test scaffolding/library/graphics/d3d12/frame_commands_test.tower --jobs 1 --foundation scaffolding/foundation.tower
 "$cc" scaffolding/tests/d3d12/shared_sample.tower "${flags[@]}" --library -o "$out/provider.obj"
 for shader in count flat_vertex flat_fragment triangle draw_color; do
     options=()
@@ -68,3 +69,6 @@ for layout in saved generated; do
         done
     done
 done
+
+"$cc" scaffolding/tests/gpu_timestamps/main.tower "${flags[@]}" --emit object -o "$out/timed.obj"
+echo 'timed,three,flat-zero,0' >> "$out/cases.csv"

@@ -20,7 +20,11 @@ Do NOT modify todo.txt.
   `prepare-commit-msg` covers replay by the merge rebase sequencer.
 - Run the full recipe on your own Linux x64 machine in an isolated checkout
   whose detached HEAD has the staged tree, so nested platform packaging
-  sees the same sources. The hook also accepts Jenkins' signed success
+  sees the same sources. The pre-commit hook cleans its private checkout under
+  `~/.cache/tower-precommit/<repository>/source` before each run. The native
+  and cross build directories beside it support incremental builds. Clones sharing the local
+  executor cache queue on one lock before using its GPU and browser port.
+  The hook reports queue wait separately from recipe runtime. The hook also accepts Jenkins' signed success
   receipt from the common Git directory under
   `tower-presubmit/<base>/<tree>.json` with its adjacent `.sig` file.
   Retain the base, tree, job, build, archive digest and terminal console.

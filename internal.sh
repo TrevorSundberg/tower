@@ -88,13 +88,16 @@ sdk="${WASI_SDK_PATH:-$HOME/.cache/tower/wasi-sdk/wasi-sdk-34.0-x86_64-linux}"
 llvm_bin="$("${LLVM_CONFIG:-llvm-config-19}" --bindir)"
 llvm_lib="$("${LLVM_CONFIG:-llvm-config-19}" --libdir)"
 bash playground/scripts/setup-wasi.sh
-release_phase_boundary 'bootstrap comparison'
-(cd "$core_state" && sha256sum verify_release | cmp - verify_release.sha256) || {
-  echo 'Release verifier failed its same-build checksum before bootstrap comparison' >&2
-  exit 1
-}
-"$core_state/verify_release" --compare "$bootstrap" "$native/towerc" "$repo/scaffolding" "$native" "$llvm_bin/llvm-nm" "$repo/build/bootstrap-check" --jobs "$budget"
 release_phase_boundary
+check_bootstrap_comparison() {
+  release_phase_boundary 'bootstrap comparison'
+  (cd "$core_state" && sha256sum verify_release | cmp - verify_release.sha256) || {
+    echo 'Release verifier failed its same-build checksum before bootstrap comparison' >&2
+    exit 1
+  }
+  "$core_state/verify_release" --compare "$bootstrap" "$native/towerc" "$repo/scaffolding" "$native" "$llvm_bin/llvm-nm" "$repo/build/bootstrap-check" --jobs "$TOWER_BUILD_JOBS"
+  release_phase_boundary
+}
 # Site preparation and native platform packaging write to independent build directories.
 prepare_site() {
   release_phase_boundary 'IDE reactor and tests'
@@ -189,7 +192,7 @@ if (( budget >= 12 )); then
   # Native packaging has finished by the time Node shares the executor with Chromium.
   verification_cpus=$(python3 -c 'import os; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:8])))')
   export verification_cpus repo sdk llvm_bin llvm_lib native core_state bootstrap budget
-  export -f prepare_site check_browser_release check_platforms check_node_exports release_phase_boundary release_failure
+  export -f check_bootstrap_comparison prepare_site check_browser_release check_platforms check_node_exports release_phase_boundary release_failure
   export release_phase phase_started
   # GNU timeout owns a separate process group. Forward a signal addressed to
   # this script as well as one sent to the enclosing Jenkins process group.
@@ -212,10 +215,14 @@ if (( budget >= 12 )); then
     timeout --kill-after=5s 0 make -rR -j2 -f - browser node-exports <<'MAKE' &
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
-.PHONY: site platforms browser node-exports
+.PHONY: site comparison platforms browser node-exports
 site:
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" site "$$LINENO" "$$BASH_COMMAND"' ERR; prepare_site
-platforms:
+# Both checks use the verified native compiler. The comparison writes only
+# its private output and runs on the four slots reserved for handoff checks.
+comparison:
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" comparison "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=4 check_bootstrap_comparison
+platforms: comparison
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" platforms "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=4 check_platforms
 browser: site
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" browser "$$LINENO" "$$BASH_COMMAND"' ERR; check_browser_release
@@ -228,6 +235,7 @@ MAKE
   trap - HUP INT TERM
 else
   export TOWER_BUILD_JOBS="$budget"
+  check_bootstrap_comparison
   prepare_site
   check_platforms
   check_node_exports
