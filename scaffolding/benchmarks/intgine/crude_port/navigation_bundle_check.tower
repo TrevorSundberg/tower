@@ -1,0 +1,94 @@
+import tower;
+import abstractions;
+import reference_trace;
+import gameplay.navigation_variants;
+import ...library.intgine.navigation_bundle;
+import ...library.bytes;
+import ...library.bytes_types;
+
+fn report_mesh(trace: ReferenceTrace*, mesh: NavigationBytes): void {
+    var length = convert(i32, mesh.length);
+    observe(trace, &length);
+    for (var i: usize = 0; i < mesh.length; ++i) { observe(trace, &mesh.data[i]); }
+}
+struct FixtureMesh { bytes: u8[4]; }
+var backing: FixtureMesh[NavigationVariantCount];
+var parts: NavigationBytes[NavigationVariantCount];
+for (var i: usize = 0; i < NavigationVariantCount; ++i) {
+    var key: usize = i % 5 == 0 ? 0 : i % 11;
+    parts[i] = {data: &backing[i].bytes[0], length: 1 + key % 4};
+    for (var j: usize = 0; j < parts[i].length; ++j) { parts[i].data[j] = convert(u8, (key * 13 + j * 29) & 255); }
+}
+var full: ByteBuffer = default;
+var grouped: ByteBuffer = default;
+if !navigation_build(&parts[0], NavigationVariantCount, &full) || !navigation_build_modes(parts[0], parts[1], parts[2], &grouped) {
+    trap("cannot encode navigation bundle", 1);
+}
+var trace = reference_trace("INTGINE_NAVIGATION_BUNDLE_TRACE");
+var first: NavigationBytes = {data: full.data, length: full.length};
+var second: NavigationBytes = {data: grouped.data, length: grouped.length};
+report_mesh(&trace, first); report_mesh(&trace, second);
+var mesh: NavigationBytes = default;
+for (var i: usize = 0; i < NavigationVariantCount; ++i) {
+    var mode = navigation_game_mode(convert(i32, i)); var match_id = navigation_match_mode(convert(i32, i));
+    observe(&trace, &mode); observe(&trace, &match_id);
+    if !navigation_find_mesh(first, mode, match_id, &mesh) { trap("lost navigation variant", 1); }
+    report_mesh(&trace, mesh);
+    if !navigation_find_mesh(second, mode, match_id, &mesh) { trap("lost grouped navigation variant", 1); }
+    report_mesh(&trace, mesh);
+    if !navigation_default_mesh(first, mode, &mesh) { trap("lost default navigation variant", 1); }
+    report_mesh(&trace, mesh);
+}
+for (var match_id: i32 = 1; match_id <= 11; ++match_id) {
+    if !navigation_find_mesh(first, navigation_game_mode(7), match_id, &mesh) { trap("ranked navigation mismatch", 1); }
+    report_mesh(&trace, mesh);
+}
+for (var test: i32 = 0; test < 13; ++test) {
+    var modified: ByteBuffer = default;
+    if !bytes_append(&modified, full.data, full.length) { trap("cannot copy navigation input", 1); }
+    var mode = navigation_game_mode(0);
+    if test == 0 { modified.data[0] ^= 1; }
+    if test == 1 { ++modified.data[4]; }
+    if test == 2 { modified.length = 7; }
+    if test == 3 { put_navigation_word(modified.data + 8, convert(u32, NavigationHeaderSize - 1)); }
+    if test == 4 { put_navigation_word(modified.data + 8, 4294967295); }
+    if test == 5 { put_navigation_word(modified.data + 12, 0); }
+    if test == 6 { put_navigation_word(modified.data + 12, 4294967295); }
+    if test == 7 { put_navigation_word(modified.data + 12, 2147483647); }
+    if test == 8 { put_navigation_word(modified.data + 8, convert(u32, modified.length)); }
+    if test == 9 { put_navigation_word(modified.data + 8, convert(u32, modified.length - 1)); }
+    if test == 10 { mode = bits(CrudeGameMode, 6); }
+    if test == 11 { mode = CrudeGameMode.Tag; }
+    if test == 12 { modified.length = NavigationHeaderSize - 1; }
+    var previous = mesh;
+    var ok = navigation_default_mesh({data: modified.data, length: modified.length}, mode, &mesh);
+    observe(&trace, &ok);
+    if ok { report_mesh(&trace, mesh); }
+    if !ok && (mesh.data != previous.data || mesh.length != previous.length) { trap("invalid lookup replaced output", 1); }
+    mesh = default;
+    bytes_dispose(&modified);
+}
+var early_game = navigation_game_mode(-1);
+var wrapped_match = navigation_match_mode(-6);
+observe(&trace, &early_game); observe(&trace, &wrapped_match);
+var invalid_matches: i32[4] = {-1, 0, 12, 2147483647};
+for (var j: usize = 0; j < sizeof(decltype(invalid_matches)) / sizeof(i32); ++j) {
+    var valid = navigation_find_mesh(first, navigation_game_mode(0), invalid_matches[j], &mesh);
+    observe(&trace, &valid);
+}
+var rejected = !navigation_build(&parts[0], NavigationVariantCount - 1, &full);
+observe(&trace, &rejected);
+parts[NavigationVariantCount - 1] = default;
+rejected = !navigation_build(&parts[0], NavigationVariantCount, &full);
+observe(&trace, &rejected);
+if full.data != first.data || full.length != first.length { trap("invalid rebuild replaced bundle", 1); }
+for (var i: usize = 0; i < NavigationVariantCount; ++i) {
+    if !navigation_mesh_at(first, i, &parts[i]) { trap("lost original navigation entry", 1); }
+}
+var original: ByteBuffer = default;
+if !bytes_append(&original, first.data, first.length) { trap("cannot retain expected bundle", 1); }
+if !navigation_build(&parts[0], NavigationVariantCount, &full) { trap("aliased rebuild failed", 1); }
+if bytes_compare(full.data, full.length, original.data, original.length) != 0 { trap("aliased rebuild changed bytes", 1); }
+if trace.checksum != 335202481 { trap("standalone navigation bundle mismatch", 1); }
+bytes_dispose(&full); bytes_dispose(&grouped); bytes_dispose(&original);
+if !trace.write { print(30); }

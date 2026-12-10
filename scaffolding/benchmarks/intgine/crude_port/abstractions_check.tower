@@ -1,0 +1,53 @@
+import tower;
+import abstractions;
+
+extern fn strcmp(a: u8*, b: u8*): i32;
+
+fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+
+var invalid = crude_entity_id(-1, -1);
+require(crude_entity_id_equals(invalid, invalid), "entity equality");
+require(crude_entity_id_hash(invalid) == ((-1 * 397) ^ -1), "entity hash");
+var authored = crude_spawn_id_authored(crude_entity_id(6, 9));
+require(crude_spawn_id_valid(authored), "authored spawn id");
+var spawned = crude_spawn_id_spawn(authored, 17, 3);
+var child = crude_spawn_id_child(spawned, 4);
+require(!crude_spawn_id_equals(spawned, child), "spawn id derivation");
+require(crude_game_mode_at(0) == CrudeGameMode.DestroyTheGenerator, "game mode order");
+require(crude_game_mode_is_selectable(CrudeGameMode.Pylons), "game mode selection");
+require(crude_game_mode_to_id(CrudeGameMode.Pylons) == 6, "game mode id");
+require(crude_game_mode_from_id(3) == CrudeGameMode.CaptureTheFlag, "game mode from id");
+require(strcmp(crude_game_mode_name(CrudeGameMode.DeathMatch), "Deathmatch") == 0, "game mode name");
+require(crude_match_format_teams(CrudeMatchFormat.Format3v3) == 2, "team count");
+require(crude_match_format_team_size(CrudeMatchFormat.Format3v3) == 3, "team size");
+require(crude_match_format_players(CrudeMatchFormat.Format4v4) == 8, "player count");
+require(crude_match_format_first_match_id(CrudeMatchFormat.Practice) == 9, "match id");
+require(strcmp(crude_match_format_name(CrudeMatchFormat.Format3v3), "3v3") == 0, "match format name");
+var ranked = crude_match_mode_create(CrudeMatchFormat.Format3v3, true);
+require(crude_match_mode_player_count(ranked) == 6 && crude_match_mode_team_count(ranked) == 2, "match mode counts");
+require(crude_match_mode_is_ranked(ranked) && crude_match_mode_resolve_team(ranked, 4, 1) == 1, "ranked team");
+require(strcmp(crude_match_mode_protocol_name(ranked), "3v3_ranked") == 0, "protocol name");
+var parsed: i32 = 0;
+require(crude_match_mode_try_parse("3v3_unranked", &parsed) && parsed == crude_match_mode_create(CrudeMatchFormat.Format3v3, false), "protocol parse");
+require(!crude_match_mode_try_parse("unknown", &parsed) && parsed == 0, "protocol parse failure");
+var custom = crude_customizations_set_speed_bonus({value: 0}, 30);
+custom = crude_customizations_set_player_health(custom, 7);
+custom = crude_customizations_set_target(custom, CrudeGameMode.KingOfTheHill, 120);
+require(crude_customizations_speed_bonus(custom) == 30 && crude_customizations_player_health(custom) == 7, "customization fields");
+require(crude_customizations_target(custom, CrudeGameMode.KingOfTheHill) == 120, "customization target");
+require(custom.value == 13510798882111724, "packed match settings differ");
+custom = crude_customizations_set_target(custom, CrudeGameMode.DestroyTheGenerator, 500);
+custom = crude_customizations_set_first_round(custom, CrudeEnhancement.Objective, 31);
+custom = crude_customizations_set_draw_round(custom, 50);
+require(crude_customizations_valid(custom) && crude_customizations_draw_round(custom) == 50, "valid match settings rejected");
+var erased = crude_customizations_clear_targets(custom);
+require(erased.value == ((convert(i64, 50) << 34) | (convert(i64, 31) << 29) | 236), "clear targets changed adjacent fields");
+require(crude_customizations_first_round(erased, CrudeEnhancement.Objective) == 31, "objective round lost");
+require(!crude_customizations_valid(crude_customizations_set_target(custom, CrudeGameMode.CaptureTheFlag, 21)),
+    "out-of-range flag target accepted");
+require(!crude_customizations_valid({value: convert(i64, 1) << 61}), "unused replay bit accepted");
+custom = crude_customizations_set_friends_block_bullets(custom, false);
+require(!crude_customizations_friends_block_bullets(custom), "friendly bullet pass flag lost");
+custom = crude_customizations_set_friendly_fire(custom, true);
+require(crude_customizations_friends_block_bullets(custom), "friendly fire must hit teammates");
+print(crude_match_format_players(CrudeMatchFormat.Format3v3));

@@ -1,0 +1,33 @@
+import tower;
+import ....library.entity_types;
+import .simulation;
+import .simulation_components;
+import .abstractions;
+import .entity_store;
+import .event_payload;
+import .event_store;
+
+struct Health { current: i16; maximum: i16; }
+struct HealthKinds { identity: ComponentKind(CrudeEntityHandle); health: ComponentKind(Health); }
+
+fn health_try_set(W: type, sim: Simulation(W)*, kinds: HealthKinds, node: Entity*, kind: EventKind, value: i32): bool {
+    var state = sim_component(node, kinds.health);
+    var handle = *sim_component(node, kinds.identity);
+    if !crude_entity_store_is_valid(&sim.entities, handle) { trap("health entity is stale", 1); }
+    if value < -32768 || value > 32767 { return false; }
+    if kind != EventKind.HealthUpdated && kind != EventKind.MaxHealthUpdated { trap("unknown health event", 1); }
+    if kind == EventKind.HealthUpdated { state.current = convert(i16, value); }
+    else { state.maximum = convert(i16, value); }
+    var data: HealthData = {current: convert(i32, state.current), maximum: convert(i32, state.maximum)};
+    simulation_emit(sim, kind, crude_entity_id(convert(i32, handle.index), handle.generation),
+        crude_entity_id(-1, -1), data, CrudeEventDeliveryMode.PredictiveWithRejection);
+    return true;
+}
+
+fn health_set_current(W: type, sim: Simulation(W)*, kinds: HealthKinds, node: Entity*, value: i32): void {
+    if !health_try_set(sim, kinds, node, EventKind.HealthUpdated, value) { trap("current health exceeds signed 16-bit range", 1); }
+}
+
+fn health_set_max(W: type, sim: Simulation(W)*, kinds: HealthKinds, node: Entity*, value: i32): void {
+    if !health_try_set(sim, kinds, node, EventKind.MaxHealthUpdated, value) { trap("maximum health exceeds signed 16-bit range", 1); }
+}

@@ -1,0 +1,39 @@
+import tower;
+import .metadata;
+import .entity_store;
+import .switchable_components;
+import ....library.entity_types;
+
+struct MapOwner { player_index: i16; team_index: i16; }
+struct MapSpawnPoint { round_index: i16; player_team_relative_index: i16; }
+struct HealthPack { health_amount: i32; }
+
+var MapOwnershipSlots: i32 = 32;
+var PlayerPrefabSlots: i32 = 2;
+var MaxMapAndPlayerOwners: i32 = CrudeMaxRounds * CrudeMaxPlayers + MapOwnershipSlots;
+var MaxDisabledMapAndPlayerOwners: i32 = (CrudeMaxRounds - 1) * CrudeMaxPlayers + PlayerPrefabSlots + MapOwnershipSlots;
+var MapSpawnSlots: i32 = CrudeMaxTeamsPerMap * CrudeMaxPlayersPerTeam;
+var DisabledMapSpawnSlots: i32 = MapSpawnSlots + 1;
+
+fn initialize_map_owner(owner: MapOwner*): void {
+    owner.player_index = -1;
+    owner.team_index = -1;
+}
+
+fn initialize_map_spawn(point: MapSpawnPoint*): void {
+    point.round_index = convert(i16, CrudeEntityInvalidIndex);
+    point.player_team_relative_index = 0;
+}
+
+fn initialize_health_pack(pack: HealthPack*): void {
+    pack.health_amount = 5;
+}
+
+fn register_map_owners(store: EntityStore*): SwitchableKind(MapOwner) {
+    return register_limited_switchable(MapOwner, store, initialize_map_owner,
+        convert(usize, MaxMapAndPlayerOwners + MaxDisabledMapAndPlayerOwners), convert(usize, MaxMapAndPlayerOwners));
+}
+fn register_map_spawns(store: EntityStore*): SwitchableKind(MapSpawnPoint) {
+    return register_limited_switchable(MapSpawnPoint, store, initialize_map_spawn,
+        convert(usize, MapSpawnSlots + DisabledMapSpawnSlots), convert(usize, MapSpawnSlots));
+}

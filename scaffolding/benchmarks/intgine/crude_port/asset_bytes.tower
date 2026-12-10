@@ -1,0 +1,87 @@
+import tower;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.sha256;
+
+// Offsets are relative to the payload, which begins with the root value.
+struct AssetRange { offset: i32; length: i32; }
+struct AssetPayload { bytes: ByteBuffer; root_size: usize; }
+struct AssetBytesView { data: u8*; length: usize; root_size: usize; }
+var AssetMagic: u32 = 1229017905;
+var AssetDigestSize: usize = 32;
+
+fn asset_header_size(): usize { return sizeof(u32) + 2 * AssetDigestSize; }
+
+fn asset_begin(builder: AssetPayload*, root_size: usize): bool {
+    if root_size == 0 || root_size > 2147483647 || !bytes_reserve(&builder.bytes, root_size) { return false; }
+    builder.root_size = root_size;
+    builder.bytes.length = root_size;
+    for (var i: usize = 0; i < root_size; ++i) { builder.bytes.data[i] = 0; }
+    return true;
+}
+
+fn asset_append(builder: AssetPayload*, source: u8*, stride: usize, count: usize, range: AssetRange*): bool {
+    if builder.root_size == 0 || stride == 0 || range == null ||
+        (source == null && count != 0) || count > (2147483647 - builder.bytes.length) / stride { return false; }
+    var offset = builder.bytes.length;
+    if !bytes_append(&builder.bytes, source, count * stride) { return false; }
+    *range = {offset: convert(i32, offset), length: convert(i32, count)};
+    return true;
+}
+
+fn asset_sha256(data: u8*, length: usize): Sha256Digest {
+    var state: Sha256 = default;
+    sha256_init(&state);
+    if !sha256_update(&state, data, length) { trap("invalid asset digest input", 1); }
+    return sha256_finish(&state);
+}
+
+// The caller supplies its layout's schema fingerprint and the exact root
+// bytes. Use a private buffer until the header and complete payload are ready.
+fn asset_encode(builder: AssetPayload*, root: u8*, schema: Sha256Digest*, output: ByteBuffer*): bool {
+    var header = asset_header_size();
+    if builder.root_size == 0 || root == null || schema == null || output == null ||
+        output == &builder.bytes || builder.bytes.length > 2147483647 - header { return false; }
+    var encoded: ByteBuffer = default;
+    if !bytes_reserve(&encoded, header + builder.bytes.length) { return false; }
+    encoded.length = header + builder.bytes.length;
+    for (var i: usize = 0; i < sizeof(u32); ++i) {
+        encoded.data[i] = convert(u8, (AssetMagic >> convert(u32, 8 * i)) & 255);
+    }
+    var body = encoded.data + header;
+    copy(body, root, builder.root_size);
+    copy(body + builder.root_size, builder.bytes.data + builder.root_size, builder.bytes.length - builder.root_size);
+    var digest = asset_sha256(body, builder.bytes.length);
+    copy(encoded.data + sizeof(u32), &schema.bytes[0], AssetDigestSize);
+    copy(encoded.data + sizeof(u32) + AssetDigestSize, &digest.bytes[0], AssetDigestSize);
+    bytes_dispose(output);
+    *output = encoded;
+    return true;
+}
+
+// The caller owns encoded storage for the lifetime of the returned view.
+fn asset_open(encoded: u8*, length: usize, root_size: usize, schema: Sha256Digest*, view: AssetBytesView*): bool {
+    var header = asset_header_size();
+    if encoded == null || view == null || schema == null || root_size == 0 ||
+        length < header || length - header < root_size { return false; }
+    for (var i: usize = 0; i < sizeof(u32); ++i) {
+        if encoded[i] != convert(u8, (AssetMagic >> convert(u32, 8 * i)) & 255) { return false; }
+    }
+    if bytes_compare(encoded + sizeof(u32), AssetDigestSize, &schema.bytes[0], AssetDigestSize) != 0 { return false; }
+    var body = encoded + header;
+    var size = length - header;
+    var digest = asset_sha256(body, size);
+    if bytes_compare(encoded + sizeof(u32) + AssetDigestSize, AssetDigestSize, &digest.bytes[0], AssetDigestSize) != 0 { return false; }
+    *view = {data: body, length: size, root_size: root_size};
+    return true;
+}
+
+fn asset_span(view: AssetBytesView, range: AssetRange, stride: usize, result: u8**): bool {
+    if view.data == null || result == null || range.offset < 0 || range.length < 0 || stride == 0 { return false; }
+    var offset = convert(usize, range.offset);
+    if offset < view.root_size || offset > view.length || convert(usize, range.length) > (view.length - offset) / stride {
+        return false;
+    }
+    *result = view.data + offset;
+    return true;
+}

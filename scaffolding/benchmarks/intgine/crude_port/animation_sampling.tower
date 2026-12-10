@@ -1,0 +1,102 @@
+import tower;
+import animation_curve;
+import fixed_trig;
+import .fixed_point.fixed_q32;
+import .fixed_point.fixed_vec2;
+import .fixed_point.fixed_vec3;
+import .fixed_point.interpolation;
+
+enum AnimationRounding: u8 { Floor, Ceiling, NearestEven }
+struct SampleInterval { from: i32; to: i32; fraction: FixedQ32; }
+
+fn TimedKey(T: type): type {
+    struct Key { time: FixedQ32; value: T; }
+    return Key;
+}
+
+fn animation_locate(count: i32, time: FixedQ32, wrap: CurveWrap): SampleInterval {
+    if count <= 0 { trap("empty animation sample span", 1); }
+    var position = fixed_q32_multiply(curve_wrap(time, wrap), fixed_q32_from_int(count - 1));
+    var from = convert(i32, position.raw / FixedQ32Unit);
+    return {from: from, to: from < count - 1 ? from + 1 : from,
+        fraction: {raw: position.raw % FixedQ32Unit}};
+}
+
+fn animation_frame(T: type, samples: T*, count: i32, frame: i64, wrap: CurveWrap): T {
+    if count <= 0 || samples == null { trap("empty animation sample span", 1); }
+    var last = convert(i64, count - 1);
+    var index = frame;
+    if wrap == CurveWrap.Clamp {
+        if index < 0 { index = 0; }
+        if index > last { index = last; }
+    } else {
+        if wrap != CurveWrap.Loop && wrap != CurveWrap.PingPong { trap("invalid frame wrap", 1); }
+        if last == 0 { return samples[0]; }
+        var period = wrap == CurveWrap.Loop ? last : 2 * last;
+        index %= period;
+        if index < 0 { index += period; }
+        if index > last { index = period - index; }
+    }
+    return samples[convert(usize, index)];
+}
+
+fn animation_keys_valid(T: type, keys: TimedKey(T)*, count: usize): bool {
+    if keys == null || count == 0 { return false; }
+    for (var i: usize = 0; i < count; ++i) {
+        if keys[i].time.raw < 0 || keys[i].time.raw > FixedQ32Unit ||
+            (i != 0 && keys[i].time.raw <= keys[i - 1].time.raw) { return false; }
+    }
+    return true;
+}
+
+fn animation_sample_step(T: type, keys: TimedKey(T)*, count: usize, time: FixedQ32, wrap: CurveWrap): T {
+    if count == 0 || keys == null { trap("empty animation key span", 1); }
+    var at = curve_wrap(time, wrap);
+    var lo: usize = 0;
+    var hi = count;
+    while lo < hi {
+        var mid = lo + (hi - lo) / 2;
+        if keys[mid].time.raw <= at.raw { lo = mid + 1; }
+        else { hi = mid; }
+    }
+    return keys[lo == 0 ? 0 : lo - 1].value;
+}
+
+fn animation_linear(a: FixedQ32, b: FixedQ32, t: FixedQ32): FixedQ32 {
+    if a.raw == b.raw { return a; }
+    return fixed_q32_interpolate(a, b, t);
+}
+
+fn animation_linear2(a: FixedVec2, b: FixedVec2, t: FixedQ32): FixedVec2 {
+    return {x: animation_linear(a.x, b.x, t), y: animation_linear(a.y, b.y, t)};
+}
+
+fn animation_linear3(a: FixedVec3, b: FixedVec3, t: FixedQ32): FixedVec3 {
+    return {x: animation_linear(a.x, b.x, t), y: animation_linear(a.y, b.y, t), z: animation_linear(a.z, b.z, t)};
+}
+
+fn animation_integer(a: i32, b: i32, t: FixedQ32, rounding: AnimationRounding): i32 {
+    if bits(u8, rounding) > bits(u8, AnimationRounding.NearestEven) { trap("invalid integer animation rounding", 1); }
+    var delta = convert(i64, b) - convert(i64, a);
+    var magnitude = convert(u64, delta < 0 ? -delta : delta);
+    var product = magnitude * convert(u64, curve_wrap(t, CurveWrap.Clamp).raw);
+    var whole = convert(i64, product >> 32);
+    var remainder = convert(i64, product & 4294967295);
+    var floor = convert(i64, a) + (delta < 0 ? -whole : whole);
+    if delta < 0 && remainder != 0 {
+        floor--;
+        remainder = FixedQ32Unit - remainder;
+    }
+    if (rounding == AnimationRounding.Ceiling && remainder != 0) ||
+        (rounding == AnimationRounding.NearestEven && (remainder > FixedQ32Unit / 2 ||
+            (remainder == FixedQ32Unit / 2 && (floor & 1) != 0))) { floor++; }
+    return convert(i32, floor);
+}
+
+fn animation_angle(from: FixedQ32, to: FixedQ32, t: FixedQ32): FixedQ32 {
+    var turn = 2 * FixedPiRaw;
+    var delta = (to.raw % turn - from.raw % turn) % turn;
+    if delta > FixedPiRaw { delta -= turn; }
+    if delta <= -FixedPiRaw { delta += turn; }
+    return fixed_q32_add(from, fixed_q32_multiply({raw: delta}, curve_wrap(t, CurveWrap.Clamp)));
+}

@@ -1,0 +1,103 @@
+import tower;
+import ...library.vector;
+import abstractions;
+import event_store;
+
+struct EventDispatch {
+    events: vector(CrudeEvent);
+    predictions: vector(CrudeEvent);
+    completed_frame: i32;
+    latest_frame: i32;
+}
+
+fn event_dispatch_init(state: EventDispatch*): void {
+    *state = {completed_frame: -1, latest_frame: -1, ..default};
+}
+
+fn event_dispatch_clear(state: EventDispatch*): void {
+    state.events.length = 0;
+    state.predictions.length = 0;
+    state.latest_frame = -1;
+    state.completed_frame = -1;
+}
+
+fn event_dispatch_skip_history(state: EventDispatch*): void {
+    var through = state.latest_frame > state.completed_frame ? state.latest_frame : state.completed_frame;
+    event_dispatch_clear(state);
+    state.completed_frame = through;
+}
+
+fn event_dispatch_dispose(state: EventDispatch*): void {
+    vector_dispose(&state.events);
+    vector_dispose(&state.predictions);
+    event_dispatch_init(state);
+}
+
+fn event_dispatch_begin(state: EventDispatch*, frame: i32): void {
+    state.latest_frame = frame;
+    while state.events.length != 0 && state.events.data[state.events.length - 1].frame >= frame {
+        state.events.length--;
+    }
+}
+
+fn event_dispatch_add(state: EventDispatch*, event: CrudeEvent): void {
+    if event.frame > state.completed_frame && !vector_push(&state.events, event) { trap("cannot append event", 1); }
+}
+
+fn event_identity(spawn: CrudeEntitySpawnId, entity: CrudeEntityId): CrudeEntitySpawnId {
+    return crude_spawn_id_valid(spawn) ? spawn : crude_spawn_id_authored(entity);
+}
+
+fn event_same_key(a: CrudeEvent*, b: CrudeEvent*): bool {
+    return a.frame == b.frame && a.kind == b.kind && a.source_ordinal == b.source_ordinal &&
+        a.delivery_mode == b.delivery_mode && crude_event_data_equals(a.payload, b.payload) &&
+        crude_spawn_id_equals(event_identity(a.source_spawn_id, a.source_entity), event_identity(b.source_spawn_id, b.source_entity)) &&
+        crude_spawn_id_equals(event_identity(a.target_spawn_id, a.target_entity), event_identity(b.target_spawn_id, b.target_entity));
+}
+
+fn event_find(events: vector(CrudeEvent)*, key: CrudeEvent*): CrudeEvent* {
+    for (var i: usize = 0; i < events.length; ++i) {
+        if event_same_key(&events.data[i], key) { return &events.data[i]; }
+    }
+    return null;
+}
+
+// The simulation supplies the effects for each revised frame. The dispatcher
+// holds unresolved deliveries until that frame becomes authoritative.
+fn event_dispatch(Context: type, state: EventDispatch*, through: i32, context: Context*,
+    deliver: function(void, Context*, CrudeEvent)): void {
+    for (var i: usize = 0; i < state.predictions.length; ++i) {
+        var event = state.predictions.data[i];
+        if event.frame <= through && event.delivery_mode != CrudeEventDeliveryMode.Predictive &&
+            event_find(&state.events, &event) == null {
+            event.status = CrudeEventStatus.PredictionRejected;
+            deliver(context, event);
+        }
+    }
+    var pending: usize = 0;
+    for (var i: usize = 0; i < state.events.length; ++i) {
+        var event = state.events.data[i];
+        var prediction = event_find(&state.predictions, &event);
+        if event.frame <= through {
+            if prediction != null {
+                if prediction.delivery_mode != CrudeEventDeliveryMode.PredictiveWithResolution { continue; }
+                event = *prediction;
+                event.status = CrudeEventStatus.PredictionConfirmed;
+            } else { event.status = CrudeEventStatus.Authoritative; }
+            deliver(context, event);
+        } else {
+            state.events.data[pending++] = event;
+            if event.delivery_mode != CrudeEventDeliveryMode.AuthoritativeOnly && prediction == null {
+                if !vector_push(&state.predictions, event) { trap("cannot retain event prediction", 1); }
+                deliver(context, event);
+            }
+        }
+    }
+    state.events.length = pending;
+    pending = 0;
+    for (var i: usize = 0; i < state.predictions.length; ++i) {
+        if state.predictions.data[i].frame > through { state.predictions.data[pending++] = state.predictions.data[i]; }
+    }
+    state.predictions.length = pending;
+    if through > state.completed_frame { state.completed_frame = through; }
+}

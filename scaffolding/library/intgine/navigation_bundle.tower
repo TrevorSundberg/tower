@@ -1,0 +1,76 @@
+import tower;
+import .bytes;
+import .bytes_types;
+
+struct NavigationBytes { data: u8*; length: usize; }
+
+var NavigationModeCount: usize = 5;
+var NavigationFormatCount: usize = 6;
+var NavigationVariantCount: usize = NavigationModeCount * NavigationFormatCount;
+var NavigationMagic: u32 = 1312904753;
+var NavigationVersion: u32 = 4;
+var NavigationEntrySize: usize = 2 * sizeof(i32);
+var NavigationEntriesOffset: usize = 2 * sizeof(i32);
+var NavigationHeaderSize: usize = NavigationEntriesOffset + NavigationVariantCount * NavigationEntrySize;
+
+fn navigation_word(data: u8*): u32 {
+    var result: u32 = 0;
+    for (var i: usize = 0; i < sizeof(u32); ++i) { result |= convert(u32, data[i]) << convert(u32, 8 * i); }
+    return result;
+}
+fn put_navigation_word(data: u8*, value: u32): void {
+    for (var i: usize = 0; i < sizeof(u32); ++i) { data[i] = convert(u8, (value >> convert(u32, 8 * i)) & 255); }
+}
+
+// A successful replacement may take slices of the caller's previous output as inputs.
+fn navigation_build(meshes: NavigationBytes*, count: usize, output: ByteBuffer*): bool {
+    if count != NavigationVariantCount || meshes == null || output == null { return false; }
+    var offsets: usize[NavigationVariantCount] = default;
+    var total = NavigationHeaderSize;
+    for (var i: usize = 0; i < count; ++i) {
+        var mesh = meshes[i];
+        if mesh.data == null || mesh.length == 0 || mesh.length > 2147483647 { return false; }
+        for (var j: usize = 0; j < i; ++j) {
+            var previous = meshes[j];
+            if mesh.length == previous.length && bytes_compare(mesh.data, mesh.length, previous.data, previous.length) == 0 {
+                offsets[i] = offsets[j];
+                break;
+            }
+        }
+        if offsets[i] == 0 {
+            if mesh.length > 2147483647 - total { return false; }
+            offsets[i] = total;
+            total += mesh.length;
+        }
+    }
+    var built: ByteBuffer = default;
+    if !bytes_reserve(&built, total) { return false; }
+    put_navigation_word(built.data, NavigationMagic);
+    put_navigation_word(built.data + sizeof(u32), NavigationVersion);
+    built.length = NavigationHeaderSize;
+    for (var i: usize = 0; i < count; ++i) {
+        var entry = built.data + NavigationEntriesOffset + i * NavigationEntrySize;
+        put_navigation_word(entry, convert(u32, offsets[i]));
+        put_navigation_word(entry + sizeof(u32), convert(u32, meshes[i].length));
+        if offsets[i] == built.length {
+            copy(built.data + built.length, meshes[i].data, meshes[i].length);
+            built.length += meshes[i].length;
+        }
+    }
+    bytes_dispose(output);
+    *output = built;
+    return true;
+}
+
+// A returned mesh borrows its bytes from the encoded bundle.
+fn navigation_mesh_at(bundle: NavigationBytes, variant: usize, result: NavigationBytes*): bool {
+    if result == null || bundle.data == null || variant >= NavigationVariantCount ||
+        bundle.length < NavigationHeaderSize || bundle.length > 2147483647 { return false; }
+    if navigation_word(bundle.data) != NavigationMagic || navigation_word(bundle.data + sizeof(u32)) != NavigationVersion { return false; }
+    var entry = bundle.data + NavigationEntriesOffset + variant * NavigationEntrySize;
+    var offset = convert(usize, navigation_word(entry));
+    var length = convert(usize, navigation_word(entry + sizeof(u32)));
+    if offset < NavigationHeaderSize || offset > bundle.length || length == 0 || length > bundle.length - offset { return false; }
+    *result = {data: bundle.data + offset, length: length};
+    return true;
+}

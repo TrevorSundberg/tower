@@ -1,0 +1,32 @@
+import tower;
+import entity_store;
+import reference_trace;
+
+var store: CrudeEntityStore = default;
+crude_entity_store_init(&store, 8);
+var root = crude_entity_store_create(&store);
+var child = crude_entity_store_create(&store);
+crude_entity_store_set_parent(&store, child, root);
+var creator = crude_entity_store_create(&store);
+var trace = reference_trace("INTGINE_CLONE_TRACE");
+for (var step: i32 = 0; step < 6; ++step) {
+    var frame = step / 3;
+    var owner: CrudeEntityHandle = default;
+    if step % 3 != 0 { owner = creator; }
+    var clone = clone_prefab(CrudeEntityStore, &store, root, owner, frame, null, null);
+    var slot = convert(i32, clone.index);
+    for (var member: i32 = 0; member < 2; ++member) {
+        if slot < 0 { trap("clone lost child", 1); }
+        var index = convert(usize, slot);
+        observe(&trace, &slot);
+        observe(&trace, &store.sources[index]);
+        observe(&trace, &store.parents[index]);
+        observe(&trace, &store.spawn_ids[index].high);
+        observe(&trace, &store.spawn_ids[index].low);
+        slot = store.first_children[index];
+    }
+    crude_entity_store_destroy(&store, clone);
+}
+crude_entity_store_dispose(&store);
+if trace.checksum != 4280125649 { trap("prefab identity or ancestry differs from standalone", 1); }
+if !trace.write { print(6); }

@@ -1,0 +1,111 @@
+import tower;
+import asset_bytes;
+import ...library.intgine.navigation_bundle;
+
+// The immutable asset is little-endian and packed. A link is 61 bytes and
+// can leave every following array unaligned.
+struct MeshInt { bytes: u8[sizeof(i32)]; }
+struct MeshFixed { low: MeshInt; high: MeshInt; }
+struct MeshPoint { x: MeshFixed; y: MeshFixed; }
+struct MeshRange { offset: MeshInt; count: MeshInt; }
+struct MeshPolygon {
+    center: MeshPoint; minimum: MeshPoint; maximum: MeshPoint;
+    first_vertex: MeshInt; vertices: MeshInt; first_link: MeshInt; links: MeshInt;
+}
+struct MeshLink { to: MeshInt; left: MeshPoint; right: MeshPoint; exit_point: MeshPoint; cost: MeshFixed; teleport: u8; }
+struct MeshOccluder {
+    position: MeshPoint; minimum: MeshPoint; maximum: MeshPoint;
+    half_width: MeshFixed; half_height: MeshFixed; radius: MeshFixed; cosine: MeshFixed; sine: MeshFixed; mask: MeshInt;
+}
+struct MeshRoot {
+    version: MeshInt; minimum: MeshPoint;
+    cell_size: MeshFixed; agent_radius: MeshFixed; clearance: MeshFixed; portal_cost: MeshFixed;
+    width: MeshInt; height: MeshInt; portals: MeshInt;
+    vertices: MeshRange; polygons: MeshRange; links: MeshRange; offsets: MeshRange; bucket_polygons: MeshRange;
+    next_exits: MeshRange; occluders: MeshRange; occluder_offsets: MeshRange; occluder_indices: MeshRange;
+}
+var MeshVersion: i32 = 3;
+var MeshMaximumPolygons: i32 = 16384;
+var MeshMaximumOccluders: i32 = 1024;
+
+fn mesh_int(word: MeshInt*): i32 { return bits(i32, navigation_word(&word.bytes[0])); }
+fn mesh_fixed(word: MeshFixed*): i64 {
+    var high = convert(u64, navigation_word(&word.high.bytes[0])) << 32;
+    return bits(i64, high | convert(u64, navigation_word(&word.low.bytes[0])));
+}
+fn MeshSlice(T: type): type {
+    struct Slice { data: T*; count: i32; }
+    return Slice;
+}
+struct NavigationMeshView {
+    root: MeshRoot*;
+    vertices: MeshSlice(MeshPoint); polygons: MeshSlice(MeshPolygon); links: MeshSlice(MeshLink);
+    offsets: MeshSlice(MeshInt); bucket_polygons: MeshSlice(MeshInt); next_exits: MeshSlice(u8);
+    occluders: MeshSlice(MeshOccluder); occluder_offsets: MeshSlice(MeshInt); occluder_indices: MeshSlice(MeshInt);
+}
+
+fn mesh_slice(T: type, asset: AssetBytesView, range: MeshRange*, result: MeshSlice(T)*): bool {
+    var count = mesh_int(&range.count);
+    var data: u8*;
+    if !asset_span(asset, {offset: mesh_int(&range.offset), length: count}, sizeof(T), &data) { return false; }
+    *result = {data: bits(T*, data), count: count};
+    return true;
+}
+fn mesh_index_buckets(offsets: MeshSlice(MeshInt), indices: MeshSlice(MeshInt), cell_count: i64, limit: i32): bool {
+    if convert(i64, offsets.count) != cell_count + 1 || mesh_int(&offsets.data[0]) != 0 { return false; }
+    var previous: i32 = 0;
+    for (var i: i32 = 1; i < offsets.count; ++i) {
+        var current = mesh_int(&offsets.data[i]);
+        if current < previous || current > indices.count { return false; }
+        previous = current;
+    }
+    if previous != indices.count { return false; }
+    for (var i: i32 = 0; i < indices.count; ++i) {
+        var index = mesh_int(&indices.data[i]);
+        if index < 0 || index >= limit { return false; }
+    }
+    return true;
+}
+
+// A successful view borrows only from the caller's immutable asset. A
+// rejected replacement leaves the previous view and its owner untouched.
+fn mesh_open(asset: AssetBytesView, output: NavigationMeshView*): bool {
+    if output == null || asset.data == null || asset.root_size != sizeof(MeshRoot) || asset.length < asset.root_size { return false; }
+    var root = bits(MeshRoot*, asset.data);
+    var width = mesh_int(&root.width);
+    var height = mesh_int(&root.height);
+    if mesh_int(&root.version) != MeshVersion || width <= 0 || height <= 0 || mesh_fixed(&root.cell_size) <= 0 ||
+        mesh_fixed(&root.agent_radius) <= 0 || mesh_fixed(&root.clearance) <= 0 || mesh_fixed(&root.portal_cost) < 0 { return false; }
+    var view: NavigationMeshView = {root: root, ..default};
+    if !mesh_slice(MeshPoint, asset, &root.vertices, &view.vertices) ||
+        !mesh_slice(MeshPolygon, asset, &root.polygons, &view.polygons) ||
+        !mesh_slice(MeshLink, asset, &root.links, &view.links) ||
+        !mesh_slice(MeshInt, asset, &root.offsets, &view.offsets) ||
+        !mesh_slice(MeshInt, asset, &root.bucket_polygons, &view.bucket_polygons) ||
+        !mesh_slice(u8, asset, &root.next_exits, &view.next_exits) ||
+        !mesh_slice(MeshOccluder, asset, &root.occluders, &view.occluders) ||
+        !mesh_slice(MeshInt, asset, &root.occluder_offsets, &view.occluder_offsets) ||
+        !mesh_slice(MeshInt, asset, &root.occluder_indices, &view.occluder_indices) { return false; }
+    var polygons = view.polygons.count;
+    if polygons > MeshMaximumPolygons || view.occluders.count > MeshMaximumOccluders ||
+        (view.next_exits.count != 0 && convert(i64, view.next_exits.count) != convert(i64, polygons) * convert(i64, polygons)) { return false; }
+    for (var i: i32 = 0; i < polygons; ++i) {
+        var polygon = &view.polygons.data[i];
+        var first_vertex = mesh_int(&polygon.first_vertex);
+        var vertices = mesh_int(&polygon.vertices);
+        var first_link = mesh_int(&polygon.first_link);
+        var links = mesh_int(&polygon.links);
+        if vertices < 3 || first_vertex < 0 || first_vertex > view.vertices.count - vertices ||
+            links < 0 || first_link < 0 || first_link > view.links.count - links { return false; }
+    }
+    for (var i: i32 = 0; i < view.links.count; ++i) {
+        var link = &view.links.data[i];
+        var to = mesh_int(&link.to);
+        if to < 0 || to >= polygons || mesh_fixed(&link.cost) <= 0 || link.teleport > 1 { return false; }
+    }
+    var cells = convert(i64, width) * convert(i64, height);
+    if !mesh_index_buckets(view.offsets, view.bucket_polygons, cells, polygons) ||
+        !mesh_index_buckets(view.occluder_offsets, view.occluder_indices, cells, view.occluders.count) { return false; }
+    *output = view;
+    return true;
+}

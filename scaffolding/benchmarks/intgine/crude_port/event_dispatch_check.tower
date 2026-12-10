@@ -1,0 +1,65 @@
+import tower;
+import event_store;
+import event_payload;
+import event_dispatch;
+import event_abi;
+import ...library.crc32;
+import ...library.platform;
+import abstractions;
+
+struct Deliveries { values: CrudeEvent[16]; count: usize; }
+fn capture(log: Deliveries*, event: CrudeEvent): void {
+    if log.count >= sizeof(decltype(log.values)) / sizeof(CrudeEvent) { trap("too many deliveries", 1); }
+    log.values[log.count++] = event;
+}
+fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+var dispatcher: EventDispatch;
+event_dispatch_init(&dispatcher);
+var log: Deliveries = default;
+var source = crude_entity_id(9, 1);
+var event = event_create(RoundData, 4, EventKind.RoundStart, source, 0, {round: 1},
+    crude_entity_id(-1, -1), default, default, CrudeEventDeliveryMode.PredictiveWithResolution);
+event_dispatch_begin(&dispatcher, 4);
+event_dispatch_add(&dispatcher, event);
+event.delivery_mode = CrudeEventDeliveryMode.PredictiveWithRejection;
+event_dispatch_add(&dispatcher, event);
+event.delivery_mode = CrudeEventDeliveryMode.Predictive;
+event_dispatch_add(&dispatcher, event);
+event.delivery_mode = CrudeEventDeliveryMode.AuthoritativeOnly;
+event_dispatch_add(&dispatcher, event);
+event_dispatch(&dispatcher, 3, &log, capture);
+event_dispatch(&dispatcher, 3, &log, capture);
+require(log.count == 3 && log.values[0].status == CrudeEventStatus.Predicted, "prediction double delivery or wrong mode");
+event_dispatch_begin(&dispatcher, 4);
+event_dispatch_add(&dispatcher, event);
+event.delivery_mode = CrudeEventDeliveryMode.PredictiveWithResolution;
+event.source_spawn_id = crude_spawn_id_authored(source);
+event.source_entity = crude_entity_id(12, 2);
+event_dispatch_add(&dispatcher, event);
+event_dispatch(&dispatcher, 4, &log, capture);
+require(log.count == 6 && log.values[3].status == CrudeEventStatus.PredictionRejected &&
+    log.values[3].delivery_mode == CrudeEventDeliveryMode.PredictiveWithRejection &&
+    log.values[4].status == CrudeEventStatus.Authoritative && log.values[5].status == CrudeEventStatus.PredictionConfirmed,
+    "event resolution order or spawn identity");
+require(dispatcher.predictions.length == 0 && dispatcher.events.length == 0, "completed events retained");
+event_dispatch_begin(&dispatcher, 5);
+event_dispatch_skip_history(&dispatcher);
+event.frame = 5;
+event_dispatch_add(&dispatcher, event);
+require(dispatcher.events.length == 0 && dispatcher.completed_frame == 5, "skipped history redelivered");
+event_dispatch_clear(&dispatcher);
+event_dispatch_add(&dispatcher, event);
+require(dispatcher.events.length == 1 && dispatcher.completed_frame == -1, "reset suppressed event");
+event_dispatch_dispose(&dispatcher);
+extern fn getenv(name: u8*): u8*;
+var trace = getenv("INTGINE_EVENT_TRACE") != null;
+var checksum: u32 = 0;
+require(sizeof(EventWire) == 76, "packed managed event size");
+for (var i: usize = 0; i < log.count; ++i) {
+    var record = event_wire(&log.values[i]);
+    var bytes = bits(u8*, &record);
+    checksum = crc32_update(checksum, bytes, sizeof(EventWire));
+    if trace && platform_write(1, bytes, sizeof(EventWire)) != convert(i64, sizeof(EventWire)) { trap("event trace write failed", 1); }
+}
+require(checksum == 3195572103, "standalone event delivery trace changed");
+if !trace { print(log.count); }

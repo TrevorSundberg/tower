@@ -1,0 +1,51 @@
+import tower;
+import animation_curve;
+import ...library.vector;
+import .fixed_point.fixed_q32;
+
+fn require(ok: bool, msg: u8*): void { if !ok { trap(msg, 1); } }
+
+fn key(time: i64, value: i32, incoming: i32, outgoing: i32, mode: CurveInterpolation): CurveKey {
+    return {time: {raw: time}, value: fixed_q32_from_int(value), in_tangent: fixed_q32_from_int(incoming),
+        out_tangent: fixed_q32_from_int(outgoing), interpolation: mode};
+}
+
+var keys: CurveKey[5] = default;
+var unit = FixedQ32Unit;
+keys[0] = key(0, -3, 0, 0, CurveInterpolation.Step);
+keys[1] = key(unit / 4, 2, 0, -9, CurveInterpolation.Cubic);
+keys[2] = key(3 * unit / 4, 9, 12, 0, CurveInterpolation.Linear);
+keys[3] = key(3 * unit / 4 + 2, -4, 0, 0, CurveInterpolation.Step);
+keys[4] = key(unit, 3, 0, 0, CurveInterpolation.Step);
+var segments: vector(CurveSegment) = default;
+var frames: vector(FixedQ32) = default;
+require(curve_bake(&keys[0], 5, &segments), "curve bake");
+var times: i64[10] = {-unit / 2, 0, unit / 4 - 1, unit / 4, unit / 2, 3 * unit / 4,
+    3 * unit / 4 + 1, unit, unit + unit / 4, 3 * unit / 2};
+var reference: i64[39] = {
+    -12884901888, -12884901888, -12884901888, 8589934592, 17985175552, 38654705664, 10737418240, 12884901888, 12884901888, 12884901888,
+    17985175552, -12884901888, -12884901888, 8589934592, 17985175552, 38654705664, 10737418240, -12884901888, 8589934592, 17985175552,
+    17985175552, -12884901888, -12884901888, 8589934592, 17985175552, 38654705664, 10737418240, 12884901888, 38654705664, 17985175552,
+    -12884901888, -12884901888, 8589934592, 9361686528, 17985175552, 29427236864, 38654705664, -17179869184, 12884901888
+};
+var at: usize = 0;
+for (var mode: u8 = 0; mode < 3; ++mode) {
+    for (var i: usize = 0; i < sizeof(decltype(times)) / sizeof(i64); ++i) {
+        var s = curve_sample(&segments, {raw: times[i]}, bits(CurveWrap, mode));
+        require(s.raw == reference[at++], "wrapped curve sample");
+    }
+}
+require(curve_bake_frames(&segments, 8, &frames) && frames.length == 9, "frame bake");
+for (var i: usize = 0; i < frames.length; ++i) {
+    require(frames.data[i].raw == reference[at++], "baked frame");
+}
+keys[2].time = keys[1].time;
+require(!curve_bake(&keys[0], 5, &segments) && segments.length == 4, "invalid replacement");
+keys[4].interpolation = bits(CurveInterpolation, convert(u8, 73));
+require(!curve_bake(&keys[4], 1, &segments), "invalid single-key interpolation");
+require(!curve_bake_frames(&segments, 0, &frames) && frames.length == 9, "invalid frame count");
+require(curve_bake(&keys[1], 1, &segments) && segments.length == 1, "constant key");
+require(curve_sample(&segments, {raw: unit}, CurveWrap.Clamp).raw == keys[1].value.raw, "one-key endpoint");
+vector_dispose(&frames);
+vector_dispose(&segments);
+print(at);

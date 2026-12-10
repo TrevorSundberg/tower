@@ -1,0 +1,34 @@
+import tower;
+import .abstractions;
+import ....library.intgine.navigation_bundle;
+import ....library.bytes_types;
+
+fn navigation_game_mode(variant: i32): CrudeGameMode {
+    return crude_game_mode_at(variant / convert(i32, NavigationFormatCount));
+}
+fn navigation_match_mode(variant: i32): i32 {
+    return crude_match_mode_create(crude_match_format_at(variant % convert(i32, NavigationFormatCount)), false);
+}
+fn navigation_build_modes(generators: NavigationBytes, death_match: NavigationBytes,
+    hill: NavigationBytes, output: ByteBuffer*): bool {
+    var meshes: NavigationBytes[NavigationVariantCount];
+    for (var i: usize = 0; i < NavigationVariantCount; ++i) {
+        var mode = navigation_game_mode(convert(i32, i));
+        meshes[i] = mode == CrudeGameMode.DestroyTheGenerator ? generators : (mode == CrudeGameMode.KingOfTheHill ? hill : death_match);
+    }
+    return navigation_build(&meshes[0], NavigationVariantCount, output);
+}
+fn navigation_find_mesh(bundle: NavigationBytes, mode: CrudeGameMode, match_mode: i32, mesh: NavigationBytes*): bool {
+    for (var game: usize = 0; game < NavigationModeCount; ++game) {
+        if crude_game_mode_at(convert(i32, game)) == mode {
+            var format: CrudeMatchFormat;
+            if !crude_match_mode_try_format(match_mode, &format) { return false; }
+            var index = game * NavigationFormatCount + convert(usize, crude_match_format_index(format));
+            return navigation_mesh_at(bundle, index, mesh);
+        }
+    }
+    return false;
+}
+fn navigation_default_mesh(bundle: NavigationBytes, mode: CrudeGameMode, mesh: NavigationBytes*): bool {
+    return navigation_find_mesh(bundle, mode, crude_match_mode_create(CrudeMatchFormat.Format1v1, false), mesh);
+}

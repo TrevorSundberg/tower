@@ -1,0 +1,39 @@
+import tower;
+
+enum EventKind: i32 {
+    WeaponFired = 1, RoundStart = 2, RoundEnd = 3, GameStart = 4, GameEnd = 5,
+    HealthUpdated = 6, MaxHealthUpdated = 7, HitEnemyPlayer = 8, HitEnemyGenerator = 9,
+    ProjectileImpactWall = 10, PickupItem = 11, PickupWeapon = 12, AmmoUpdated = 13,
+    KilledEnemyPlayer = 14, KilledByPlayer = 15, DamagedEnemyGenerator = 16,
+    ScoredHillPoint = 17, CapturedFlag = 18, DropFlag = 19, CapturedPylon = 20,
+}
+
+struct HealthData { current: i32; maximum: i32; }
+struct AmmoData { remaining: i32; }
+struct WeaponData { index: u8[2]; generation: u8[4]; }
+struct PlayerStatData { round: i32; player: i32; source_player: i32; }
+struct RoundData { round: i32; }
+struct GameStartData { rounds: i32; }
+struct GameEndData { winner: i32; rounds: i32; }
+struct HitData { target: i32; }
+struct KilledByPlayerData { killer: i32; }
+struct WeaponFiredData { reserved: u8; }
+struct ItemPickupData { reserved: u8; }
+struct WallImpactData { reserved: u8; }
+
+fn supports_payload(T: type, kind: EventKind): bool {
+    if T == HealthData { return kind == EventKind.HealthUpdated || kind == EventKind.MaxHealthUpdated; }
+    if T == AmmoData { return kind == EventKind.AmmoUpdated; }
+    if T == WeaponData { return kind == EventKind.PickupWeapon; }
+    if T == PlayerStatData { return kind == EventKind.KilledEnemyPlayer || kind == EventKind.DamagedEnemyGenerator ||
+        kind == EventKind.ScoredHillPoint || kind == EventKind.CapturedFlag || kind == EventKind.CapturedPylon; }
+    if T == RoundData { return kind == EventKind.RoundStart || kind == EventKind.RoundEnd; }
+    if T == GameStartData { return kind == EventKind.GameStart; }
+    if T == GameEndData { return kind == EventKind.GameEnd; }
+    if T == HitData { return kind == EventKind.HitEnemyPlayer || kind == EventKind.HitEnemyGenerator; }
+    if T == KilledByPlayerData { return kind == EventKind.KilledByPlayer; }
+    if T == WeaponFiredData { return kind == EventKind.WeaponFired; }
+    if T == ItemPickupData { return kind == EventKind.PickupItem || kind == EventKind.DropFlag; }
+    if T == WallImpactData { return kind == EventKind.ProjectileImpactWall; }
+    return false;
+}

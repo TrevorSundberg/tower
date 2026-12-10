@@ -1,0 +1,78 @@
+import tower;
+import entity_store;
+
+var store: CrudeEntityStore = default;
+crude_entity_store_init(&store, 8);
+if crude_entity_store_live_count(&store) != 0 { trap("empty store mismatch", 1); }
+
+var first = crude_entity_store_create(&store);
+var second = crude_entity_store_create(&store);
+if !crude_entity_store_is_valid(&store, first) || !crude_entity_store_is_valid(&store, second) {
+    trap("created entity mismatch", 1);
+}
+if crude_entity_store_live_count(&store) != 2 { trap("live count mismatch", 1); }
+crude_entity_store_set_enabled(&store, first, false);
+if crude_entity_store_is_enabled(&store, first) { trap("disable mismatch", 1); }
+
+crude_entity_store_set_flags(&store, first, CrudeEntityGenerator);
+crude_entity_store_set_flags(&store, second, CrudeEntityHill);
+crude_entity_store_set_parent(&store, second, first);
+var third = crude_entity_store_create(&store);
+crude_entity_store_set_parent(&store, third, second);
+if crude_entity_store_find_next_with_flags(&store, CrudeEntityHill, 0) != convert(i32, second.index) {
+    trap("flag query mismatch", 1);
+}
+if crude_entity_store_count_with_flags(&store, CrudeEntityHill) != 1 {
+    trap("flag count mismatch", 1);
+}
+crude_entity_store_set_default_enabled(&store, second, false);
+if !crude_entity_store_is_enabled(&store, second) { trap("editing default changed live state", 1); }
+crude_entity_store_set_enabled_recursive(&store, first, true);
+if !crude_entity_store_is_enabled(&store, first) || crude_entity_store_is_enabled(&store, second) ||
+    !crude_entity_store_is_enabled(&store, third) {
+    trap("default-enabled hierarchy mismatch", 1);
+}
+if crude_entity_store_find_ancestor_with_flags(&store, third, CrudeEntityGenerator) != convert(i32, first.index) {
+    trap("ancestor query mismatch", 1);
+}
+var clone = crude_entity_store_clone_subtree(&store, first);
+if !crude_entity_store_is_valid(&store, clone) || !crude_entity_store_is_enabled(&store, clone) {
+    trap("clone root mismatch", 1);
+}
+if crude_entity_store_live_count(&store) != 6 { trap("clone count mismatch", 1); }
+var clone_child_index = store.first_children[clone.index];
+if clone_child_index < 0 { trap("clone hierarchy mismatch", 1); }
+var clone_child: CrudeEntityHandle = {index: convert(usize, clone_child_index), generation: store.generations[convert(usize, clone_child_index)]};
+if crude_entity_store_get_flags(&store, clone_child) != CrudeEntityHill { trap("clone flag mismatch", 1); }
+if store.clone_roots[clone.index] != store.clone_roots[first.index] ||
+    store.clone_roots[clone_child.index] != store.clone_roots[second.index] { trap("authored clone root mismatch", 1); }
+crude_entity_store_mark_destroy_recursive(&store, clone);
+if crude_entity_store_flush_destroy(&store) != 3 { trap("recursive destroy mismatch", 1); }
+if !crude_entity_store_is_valid(&store, first) { trap("source subtree destroyed", 1); }
+
+crude_entity_store_destroy(&store, first);
+if crude_entity_store_is_valid(&store, first) { trap("stale handle remained valid", 1); }
+if crude_entity_store_is_valid(&store, second) || crude_entity_store_is_valid(&store, third) ||
+    crude_entity_store_live_count(&store) != 0 { trap("immediate destroy left descendants", 1); }
+var replacement = crude_entity_store_create(&store);
+if replacement.index != first.index || replacement.generation == first.generation {
+    trap("generation was not advanced on reuse", 1);
+}
+if !crude_entity_store_is_enabled(&store, replacement) { trap("new entity not enabled", 1); }
+var sibling = crude_entity_store_create(&store);
+var oldest = crude_entity_store_create(&store);
+if sibling.index != second.index || oldest.index != third.index { trap("subtree free order", 1); }
+crude_entity_store_mark_destroy_recursive(&store, sibling);
+crude_entity_store_mark_destroy_recursive(&store, replacement);
+crude_entity_store_mark_destroy_recursive(&store, sibling);
+if crude_entity_store_flush_destroy(&store) != 2 { trap("deferred destroy count", 1); }
+var reused = crude_entity_store_create(&store);
+if reused.index != replacement.index { trap("deferred free order", 1); }
+crude_entity_store_mark_destroy_recursive(&store, reused);
+crude_entity_store_destroy(&store, reused);
+var survivor = crude_entity_store_create(&store);
+if crude_entity_store_flush_destroy(&store) != 0 || !crude_entity_store_is_valid(&store, survivor) {
+    trap("old queue entry destroyed replacement", 1);
+}
+crude_entity_store_dispose(&store);
+print(1);

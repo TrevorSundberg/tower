@@ -1,0 +1,142 @@
+import tower;
+import ....library.intgine.inline_list;
+import ....library.vector;
+import ....library.entities;
+import ....library.entity_types;
+import ..fixed_point.fixed_vec2;
+import ..fixed_point.fixed_q32;
+import ..fixed_point.circle_contact;
+import colliders;
+import .simulation_components;
+import .switchable_components;
+import .entity_store;
+import .transform_store;
+
+struct CircleKinds {
+    identity: ComponentKind(CrudeEntityHandle);
+    mobile: SwitchableKind(CircleShape);
+    obstacle: SwitchableKind(StaticCircleShape);
+}
+
+struct CircleBody {
+    handle: CrudeEntityHandle;
+    shape: FixedCircle;
+    filter: ShapeFilter;
+    mobile: CircleShape*;
+    min_x: i64;
+}
+struct CircleWork { moving: vector(CircleBody); obstacles: vector(CircleBody); }
+
+fn circle_work_dispose(work: CircleWork*): void {
+    vector_dispose(&work.moving);
+    vector_dispose(&work.obstacles);
+}
+
+fn append_circle(work: vector(CircleBody)*, body: CircleBody): void {
+    if !vector_push(work, body) { trap("circle query scratch exhausted", 1); }
+}
+fn order_circles(rows: vector(CircleBody)*): void {
+    for (var i: usize = 1; i < rows.length; ++i) {
+        var row = rows.data[i];
+        var slot = i;
+        while slot > 0 && rows.data[slot - 1].min_x > row.min_x {
+            rows.data[slot] = rows.data[slot - 1];
+            --slot;
+        }
+        rows.data[slot] = row;
+    }
+}
+
+// Gather once in ECS query order. Equal minimums retain that order. Rows
+// borrow collider payloads until this serial pass returns to the coordinator.
+fn gather_circles(T: type, Context: type, kind: SwitchableKind(T), identity: ComponentKind(CrudeEntityHandle),
+    transforms: CrudeTransformStore*, entities: CrudeEntityStore*, rows: vector(CircleBody)*,
+    context: Context*, resolve: function(ShapeFilter, Context*, Entity*, CircleShape*)): void {
+    rows.length = 0;
+    var count = entity_query_count(kind.row.entity);
+    for (var i: usize = 0; i < count; ++i) {
+        var component = entity_query_at(kind.row.entity, i);
+        var node = entity_component_owner(component);
+        var entry = bits(SwitchableValue(T)*, entity_component_data(component));
+        if !entry.enabled { continue; }
+        var handle = *sim_component(node, identity);
+        if !crude_entity_store_is_valid(entities, handle) { trap("stale collider entity", 1); }
+        if !crude_entity_store_is_enabled(entities, handle) { continue; }
+        var position = crude_transform_store_world(transforms, entities, handle).position;
+        var payload = &entry.value;
+        var row: CircleBody = {handle: handle, shape: {center: position, radius: payload.radius},
+            min_x: position.x.raw - payload.radius.raw, ..default};
+        if T == CircleShape {
+            var dynamic_shape = bits(CircleShape*, payload);
+            row.filter = dynamic_shape.filter;
+            if dynamic_shape.flags != 0 {
+                if resolve == null { trap("missing collision filter resolver", 1); }
+                row.filter = resolve(context, node, dynamic_shape);
+            }
+            row.filter.contacts |= row.filter.separates;
+            row.filter.collides |= row.filter.contacts;
+            dynamic_shape.hits = default;
+            row.mobile = dynamic_shape;
+        } else {
+            var obstacle = bits(StaticCircleShape*, payload);
+            row.filter.layer = obstacle.layer;
+            row.filter.collides = obstacle.collides;
+        }
+        append_circle(rows, row);
+    }
+    order_circles(rows);
+}
+
+fn circles_touch(a: CircleBody*, b: CircleBody*, hit: FixedContact*): bool {
+    if (a.filter.collides & b.filter.layer) == 0 || (b.filter.collides & a.filter.layer) == 0 { return false; }
+    var reach = a.shape.radius.raw + b.shape.radius.raw;
+    var dx = a.shape.center.x.raw - b.shape.center.x.raw;
+    var dy = a.shape.center.y.raw - b.shape.center.y.raw;
+    if (dx < 0 ? -dx : dx) > reach || (dy < 0 ? -dy : dy) > reach { return false; }
+    return fixed_circle_contact(a.shape, b.shape, hit);
+}
+
+fn publish_circle_hit(receiver: CircleBody*, other: CircleBody*, hit: FixedContact, kind: ShapeKind): void {
+    if (receiver.filter.contacts & other.filter.layer) != 0 {
+        var contact: ColliderContact = {other: convert(i16, other.handle.index), shape: kind, normal: hit.normal, overlap: hit.depth};
+        inline_list_push(&receiver.mobile.hits, contact);
+    }
+}
+
+fn update_circle_contacts(Context: type, work: CircleWork*, kinds: CircleKinds, transforms: CrudeTransformStore*, entities: CrudeEntityStore*,
+    context: Context*, resolve: function(ShapeFilter, Context*, Entity*, CircleShape*)): void {
+    gather_circles(kinds.mobile, kinds.identity, transforms, entities, &work.moving, context, resolve);
+    gather_circles(kinds.obstacle, kinds.identity, transforms, entities, &work.obstacles, context, resolve);
+    for (var i: usize = 0; i < work.moving.length; ++i) {
+        var left = &work.moving.data[i];
+        var max_x = left.shape.center.x.raw + left.shape.radius.raw;
+        for (var j = i + 1; j < work.moving.length; ++j) {
+            var right = &work.moving.data[j];
+            if right.min_x > max_x { break; }
+            var hit: FixedContact;
+            if circles_touch(left, right, &hit) {
+                publish_circle_hit(left, right, hit, ShapeKind.Circle);
+                hit.normal = {x: fixed_q32_negate(hit.normal.x), y: fixed_q32_negate(hit.normal.y)};
+                publish_circle_hit(right, left, hit, ShapeKind.Circle);
+            }
+        }
+        for (var j: usize = 0; j < work.obstacles.length; ++j) {
+            var wall = &work.obstacles.data[j];
+            if wall.min_x > max_x { break; }
+            if wall.shape.center.x.raw + wall.shape.radius.raw < left.shape.center.x.raw - left.shape.radius.raw { continue; }
+            var hit: FixedContact;
+            if !circles_touch(left, wall, &hit) { continue; }
+            publish_circle_hit(left, wall, hit, ShapeKind.StaticCircle);
+            if (left.filter.separates & wall.filter.layer) != 0 {
+                var world = crude_transform_store_world(transforms, entities, left.handle);
+                world.position = fixed_vec2_add(world.position, fixed_vec2_scale(hit.normal, hit.depth));
+                crude_transform_store_set_world(transforms, entities, left.handle, world);
+                left.shape.center = crude_transform_store_world(transforms, entities, left.handle).position;
+                max_x = left.shape.center.x.raw + left.shape.radius.raw;
+            }
+        }
+    }
+    // End all borrowed query rows before any following structural mutations.
+    work.moving.length = 0;
+    work.obstacles.length = 0;
+}

@@ -1,0 +1,72 @@
+import tower;
+import .fixed_point.fixed_q32;
+
+// Raw Q32.32 constants from the pinned FixedMathSharp implementation.
+var FixedPiRaw: i64 = 13493037705;
+var FixedHalfPiRaw: i64 = 6746518852;
+var FixedQuarterPiRaw: i64 = 3373259426;
+
+fn intgine_sin(angle: FixedQ32): FixedQ32 {
+    if angle.raw == FixedHalfPiRaw { return {raw: FixedQ32Unit}; }
+    if angle.raw == -FixedHalfPiRaw { return {raw: -FixedQ32Unit}; }
+    var turn = 2 * FixedPiRaw;
+    var raw = angle.raw % turn;
+    if raw > FixedPiRaw { raw -= turn; }
+    if raw < -FixedPiRaw { raw += turn; }
+    if raw == 0 || raw == FixedPiRaw || raw == -FixedPiRaw { return {raw: 0}; }
+    var negative = raw < 0;
+    if negative { raw = -raw; }
+    if raw > FixedHalfPiRaw { raw = FixedPiRaw - raw; }
+    var x: FixedQ32 = {raw: raw};
+    var x2 = fixed_q32_multiply(x, x);
+    var x4 = fixed_q32_multiply(x2, x2);
+    var x6 = fixed_q32_multiply(x4, x2);
+    var series = fixed_q32_subtract(fixed_q32_from_int(1), fixed_q32_multiply(x2, {raw: 715827923}));
+    series = fixed_q32_add(series, fixed_q32_multiply(x4, {raw: 35789250}));
+    series = fixed_q32_subtract(series, fixed_q32_multiply(x6, {raw: 841335}));
+    var sine = fixed_q32_multiply(x, series);
+    return negative ? fixed_q32_negate(sine) : sine;
+}
+
+fn intgine_cos(angle: FixedQ32): FixedQ32 {
+    // The rounded pi and half-pi constants differ by one raw unit after
+    // doubling. Use the same quadrant shift as the fixed-point reference.
+    var shift = angle.raw > 0 ? -FixedPiRaw - FixedHalfPiRaw : FixedHalfPiRaw;
+    return intgine_sin({raw: angle.raw + shift});
+}
+
+fn intgine_atan(z: FixedQ32): FixedQ32 {
+    var one = fixed_q32_from_int(1);
+    var negative = z.raw < 0;
+    var x = negative ? fixed_q32_negate(z) : z;
+    var result = x;
+    if x.raw == FixedQ32Unit { result.raw = FixedQuarterPiRaw; }
+    else {
+        if x.raw > FixedQ32Unit / 2 {
+            var reduced = fixed_q32_divide(fixed_q32_subtract(one, x), fixed_q32_add(one, x));
+            result = fixed_q32_subtract({raw: FixedQuarterPiRaw}, intgine_atan(reduced));
+        } else {
+            var square = fixed_q32_multiply(x, x);
+            var power = x;
+            var subtract = true;
+            for (var divisor: i32 = 3; divisor < 15; divisor += 2) {
+                power = fixed_q32_multiply(power, square);
+                var term = fixed_q32_divide(power, fixed_q32_from_int(divisor));
+                if term.raw == 0 { break; }
+                result = subtract ? fixed_q32_subtract(result, term) : fixed_q32_add(result, term);
+                subtract = !subtract;
+            }
+        }
+    }
+    return negative ? fixed_q32_negate(result) : result;
+}
+
+fn intgine_atan2(y: FixedQ32, x: FixedQ32): FixedQ32 {
+    if x.raw == 0 {
+        if y.raw == 0 { return {raw: 0}; }
+        return {raw: y.raw > 0 ? FixedHalfPiRaw : -FixedHalfPiRaw};
+    }
+    var angle = intgine_atan(fixed_q32_divide(y, x));
+    if x.raw < 0 { return fixed_q32_add(angle, {raw: y.raw >= 0 ? FixedPiRaw : -FixedPiRaw}); }
+    return angle;
+}

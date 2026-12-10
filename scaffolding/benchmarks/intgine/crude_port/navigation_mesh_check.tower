@@ -1,0 +1,98 @@
+import tower;
+import navigation_mesh;
+import asset_bytes;
+import reference_trace;
+import ...library.intgine.navigation_bundle;
+import ...library.platform;
+
+// Consecutive fields form a complete synthetic asset payload, including
+// deliberately unaligned bucket offsets following its single portal link.
+struct MeshFixture {
+    root: MeshRoot; vertices: MeshPoint[3]; polygon: MeshPolygon; link: MeshLink;
+    offsets: MeshInt[3]; bucket: MeshInt; exit_code: u8; occluder: MeshOccluder;
+    occluder_offsets: MeshInt[3]; occluder_index: MeshInt;
+}
+fn put(word: MeshInt*, value: i32): void { put_navigation_word(&word.bytes[0], bits(u32, value)); }
+fn range_of(T: type, state: MeshFixture*, first: T*, count: i32): MeshRange {
+    var range: MeshRange = default;
+    put(&range.offset, convert(i32, bits(usize, first) - bits(usize, state)));
+    put(&range.count, count);
+    return range;
+}
+fn make_mesh(f: MeshFixture*): void {
+    var root = &f.root;
+    put(&root.version, MeshVersion); put(&root.width, 2); put(&root.height, 1);
+    put(&root.cell_size.high, 1); put(&root.agent_radius.high, 1); put(&root.clearance.high, 1);
+    root.vertices = range_of(f, &f.vertices[0], 3); root.polygons = range_of(f, &f.polygon, 1);
+    root.links = range_of(f, &f.link, 1); root.offsets = range_of(f, &f.offsets[0], 3);
+    root.bucket_polygons = range_of(f, &f.bucket, 1); root.next_exits = range_of(f, &f.exit_code, 1);
+    root.occluders = range_of(f, &f.occluder, 1);
+    root.occluder_offsets = range_of(f, &f.occluder_offsets[0], 3);
+    root.occluder_indices = range_of(f, &f.occluder_index, 1);
+    put(&f.polygon.vertices, 3); put(&f.polygon.links, 1); put(&f.link.cost.high, 1);
+    put(&f.offsets[1], 1); put(&f.offsets[2], 1); put(&f.occluder_offsets[2], 1);
+    f.exit_code = 255;
+}
+struct MeshCases { inputs: bool; decisions: ReferenceTrace; count: i32; }
+fn write_mesh_bytes(data: u8*, length: usize): void {
+    if platform_write(1, data, length) != convert(i64, length) { trap("incomplete navigation fixture stream", 1); }
+}
+fn probe(cases: MeshCases*, f: MeshFixture*, length: usize, should_accept: bool): void {
+    var asset: AssetBytesView = {data: bits(u8*, f), length: length, root_size: sizeof(MeshRoot)};
+    var marker: MeshRoot = default;
+    var view: NavigationMeshView = {root: &marker, ..default};
+    var ok = mesh_open(asset, &view);
+    if ok != should_accept || (!ok && view.root != &marker) { print(cases.count); trap("navigation mesh admission mismatch", 1); }
+    if ok && (view.root != &f.root || view.links.data != &f.link || view.offsets.data != &f.offsets[0]) {
+        trap("navigation mesh view lost its owner", 1);
+    }
+    if cases.inputs {
+        var size = convert(i32, length);
+        write_mesh_bytes(bits(u8*, &size), sizeof(i32)); write_mesh_bytes(asset.data, length);
+    }
+    observe(&cases.decisions, &ok);
+    ++cases.count;
+}
+fn change(cases: MeshCases*, f: MeshFixture*, field: MeshInt*, value: i32, valid: bool): void {
+    var original = *field;
+    put(field, value);
+    probe(cases, f, sizeof(MeshFixture), valid);
+    *field = original;
+}
+
+var fixture: MeshFixture = default;
+make_mesh(&fixture);
+var cases: MeshCases = {inputs: getenv("INTGINE_MESH_INPUTS") != null, decisions: reference_trace("INTGINE_MESH_TRACE"), count: 0};
+var f = &fixture;
+var root = &f.root;
+probe(&cases, f, sizeof(MeshFixture), true);
+probe(&cases, f, sizeof(MeshFixture) - 1, false);
+change(&cases, f, &root.version, MeshVersion + 1, false);
+change(&cases, f, &root.width, 0, false); change(&cases, f, &root.height, -1, false);
+change(&cases, f, &root.width, 2147483647, false);
+change(&cases, f, &root.cell_size.high, 0, false); change(&cases, f, &root.clearance.high, -1, false);
+change(&cases, f, &root.agent_radius.high, 0, false); change(&cases, f, &root.portal_cost.high, -1, false);
+change(&cases, f, &root.portal_cost.low, -1, true);
+change(&cases, f, &root.vertices.offset, -1, false);
+change(&cases, f, &root.polygons.count, -1, false);
+change(&cases, f, &root.links.offset, convert(i32, sizeof(MeshRoot) - 1), false);
+change(&cases, f, &root.next_exits.count, 0, true); change(&cases, f, &root.next_exits.count, 2, false);
+change(&cases, f, &f.polygon.first_vertex, -1, false); change(&cases, f, &f.polygon.first_vertex, 1, false);
+change(&cases, f, &f.polygon.vertices, 2, false); change(&cases, f, &f.polygon.vertices, 2147483647, false);
+change(&cases, f, &f.polygon.first_link, -1, false); change(&cases, f, &f.polygon.first_link, 1, false);
+change(&cases, f, &f.polygon.links, -1, false); change(&cases, f, &f.polygon.links, 0, true);
+change(&cases, f, &f.link.to, -1, false); change(&cases, f, &f.link.to, 1, false);
+change(&cases, f, &f.link.cost.high, 0, false);
+f.link.teleport = 1; probe(&cases, f, sizeof(MeshFixture), true);
+f.link.teleport = 2; probe(&cases, f, sizeof(MeshFixture), false); f.link.teleport = 0;
+change(&cases, f, &f.offsets[0], 1, false); change(&cases, f, &f.offsets[1], 2, false);
+change(&cases, f, &f.offsets[2], 0, false); change(&cases, f, &f.bucket, -1, false);
+change(&cases, f, &root.occluder_offsets.count, 2, false);
+change(&cases, f, &f.occluder_offsets[0], 1, false); change(&cases, f, &f.occluder_offsets[1], -1, false);
+change(&cases, f, &f.occluder_offsets[2], 0, false); change(&cases, f, &f.occluder_index, 1, false);
+change(&cases, f, &f.occluder_index, -1, false);
+if cases.inputs {
+    var end: i32 = -1;
+    write_mesh_bytes(bits(u8*, &end), sizeof(i32));
+}
+if !cases.inputs && !cases.decisions.write { print(cases.count); }

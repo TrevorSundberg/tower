@@ -1,0 +1,17 @@
+import tower;
+import .fixed_point.fixed_q32;
+import bot_axis;
+
+fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+
+var low = crude_bot_axis_init({raw: -1});
+var high = crude_bot_axis_init({raw: FixedQ32Unit + 1});
+var middle = crude_bot_axis_init({raw: FixedQ32Unit / 2});
+require(low.current_value.raw == 0 && low.held_target.raw == 0 && low.pressed == 0, "low clamp");
+require(high.current_value.raw == FixedQ32Unit && high.held_target.raw == FixedQ32Unit && high.pressed == 1, "high clamp");
+require(middle.current_value.raw == FixedQ32Unit / 2 && middle.pressed == 1, "half press");
+var moving = middle;
+moving.current_velocity = fixed_q32_from_int(2);
+var delta = fixed_q32_divide(fixed_q32_from_int(1), fixed_q32_from_int(45));
+require(crude_bot_axis_velocity(moving, delta).raw == 386547055380, "velocity scale");
+print(moving.pressed);

@@ -1,0 +1,128 @@
+import tower;
+import ...library.vector;
+import .fixed_point.fixed_q32;
+
+enum CurveInterpolation: u8 { Step, Linear, Cubic }
+enum CurveWrap: u8 { Clamp, Loop, PingPong }
+
+struct CurveKey {
+    time: FixedQ32;
+    value: FixedQ32;
+    in_tangent: FixedQ32;
+    out_tangent: FixedQ32;
+    interpolation: CurveInterpolation;
+}
+
+struct CurveSegment {
+    start: FixedQ32;
+    end: FixedQ32;
+    start_value: FixedQ32;
+    end_value: FixedQ32;
+    inverse_duration: FixedQ32;
+    a: FixedQ32;
+    b: FixedQ32;
+    c: FixedQ32;
+}
+
+fn curve_wrap(time: FixedQ32, mode: CurveWrap): FixedQ32 {
+    if mode == CurveWrap.Clamp {
+        if time.raw < 0 { return {raw: 0}; }
+        if time.raw > FixedQ32Unit { return {raw: FixedQ32Unit}; }
+        return time;
+    }
+    if mode != CurveWrap.Loop && mode != CurveWrap.PingPong { trap("invalid curve wrap", 1); }
+    var period = mode == CurveWrap.Loop ? FixedQ32Unit : 2 * FixedQ32Unit;
+    var wrapped = time.raw % period;
+    if wrapped < 0 { wrapped += period; }
+    if wrapped > FixedQ32Unit { wrapped = period - wrapped; }
+    return {raw: wrapped};
+}
+
+fn curve_segment(left: CurveKey, right: CurveKey): CurveSegment {
+    var s: CurveSegment = default;
+    s.start = left.time;
+    s.end = right.time;
+    s.start_value = left.value;
+    s.end_value = right.value;
+    var duration = fixed_q32_subtract(right.time, left.time);
+    if duration.raw > 2 {
+        s.inverse_duration = fixed_q32_divide(fixed_q32_from_int(1), duration);
+    }
+    var delta = fixed_q32_subtract(right.value, left.value);
+    if left.interpolation == CurveInterpolation.Linear { s.c = delta; }
+    if left.interpolation == CurveInterpolation.Cubic {
+        var outgoing = fixed_q32_multiply(left.out_tangent, duration);
+        var incoming = fixed_q32_multiply(right.in_tangent, duration);
+        var two = fixed_q32_from_int(2);
+        s.a = fixed_q32_subtract(fixed_q32_add(outgoing, incoming), fixed_q32_multiply(delta, two));
+        s.b = fixed_q32_subtract(fixed_q32_subtract(fixed_q32_multiply(delta, fixed_q32_from_int(3)),
+            fixed_q32_multiply(outgoing, two)), incoming);
+        s.c = outgoing;
+    }
+    return s;
+}
+
+// Outputs are caller-owned vectors. Validate all keys before replacing an
+// accepted curve, including the outgoing mode of the last key.
+fn curve_bake(keys: CurveKey*, count: usize, segments: vector(CurveSegment)*): bool {
+    if keys == null || count == 0 || segments == null { return false; }
+    for (var i: usize = 0; i < count; ++i) {
+        if keys[i].time.raw < 0 || keys[i].time.raw > FixedQ32Unit ||
+            (i != 0 && keys[i - 1].time.raw >= keys[i].time.raw) ||
+            bits(u8, keys[i].interpolation) > bits(u8, CurveInterpolation.Cubic) { return false; }
+    }
+    var length = count == 1 ? convert(usize, 1) : count - 1;
+    if !vector_reserve(segments, length) { return false; }
+    if count == 1 {
+        var left: CurveKey = default;
+        left.value = keys[0].value;
+        var right = left;
+        right.time = fixed_q32_from_int(1);
+        segments.data[0] = curve_segment(left, right);
+    } else {
+        for (var i: usize = 0; i < length; ++i) {
+            segments.data[i] = curve_segment(keys[i], keys[i + 1]);
+        }
+    }
+    segments.length = length;
+    return true;
+}
+
+fn curve_evaluate(segment: CurveSegment*, time: FixedQ32): FixedQ32 {
+    if time.raw <= segment.start.raw { return segment.start_value; }
+    if time.raw >= segment.end.raw { return segment.end_value; }
+    var offset = fixed_q32_subtract(time, segment.start);
+    var t = segment.inverse_duration.raw == 0 ?
+        fixed_q32_divide(offset, fixed_q32_subtract(segment.end, segment.start)) :
+        fixed_q32_multiply(offset, segment.inverse_duration);
+    var p = fixed_q32_add(fixed_q32_multiply(segment.a, t), segment.b);
+    p = fixed_q32_add(fixed_q32_multiply(p, t), segment.c);
+    return fixed_q32_add(fixed_q32_multiply(p, t), segment.start_value);
+}
+
+fn curve_sample(segments: vector(CurveSegment)*, time: FixedQ32, wrap: CurveWrap): FixedQ32 {
+    if segments.length == 0 { trap("cannot sample an empty curve", 1); }
+    var wrapped = curve_wrap(time, wrap);
+    var lo: usize = 0;
+    var hi = segments.length;
+    while lo < hi {
+        var mid = lo + (hi - lo) / 2;
+        if segments.data[mid].start.raw <= wrapped.raw { lo = mid + 1; }
+        else { hi = mid; }
+    }
+    var index: usize = lo == 0 ? 0 : lo - 1;
+    return curve_evaluate(&segments.data[index], wrapped);
+}
+
+fn curve_bake_frames(segments: vector(CurveSegment)*, intervals: i32, frames: vector(FixedQ32)*): bool {
+    if intervals <= 0 || intervals == 2147483647 || segments.length == 0 { return false; }
+    var length = convert(usize, intervals) + 1;
+    if !vector_reserve(frames, length) { return false; }
+    var divisor = fixed_q32_from_int(intervals);
+    for (var i: usize = 0; i < length; ++i) {
+        var time = fixed_q32_divide(fixed_q32_from_int(convert(i32, i)), divisor);
+        frames.data[i] = curve_sample(segments, time, CurveWrap.Clamp);
+    }
+    frames.length = length;
+    return true;
+}

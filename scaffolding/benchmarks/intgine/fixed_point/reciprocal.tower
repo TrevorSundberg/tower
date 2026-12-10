@@ -1,0 +1,16 @@
+import tower;
+import fixed_q32;
+
+// The exact unsigned numerator is 2^64. Divide its predecessor in 64 bits,
+// then count the missing unit in the rounding decision before restoring the sign.
+fn fixed_q32_reciprocal(value: FixedQ32): FixedQ32 {
+    if value.raw == 0 { trap("Q32.32 division by zero", 1); }
+    var divisor = fixed_q32_magnitude(value.raw);
+    if divisor <= 2 { return {raw: value.raw < 0 ? FixedQ32Min : FixedQ32Max}; }
+    var predecessor = bits(u64, convert(i64,-1));
+    var quotient = predecessor / divisor;
+    var remainder = predecessor % divisor + 1;
+    if remainder >= divisor - remainder { ++quotient; }
+    var signed_result = bits(i64, quotient);
+    return {raw: value.raw < 0 ? -signed_result : signed_result};
+}

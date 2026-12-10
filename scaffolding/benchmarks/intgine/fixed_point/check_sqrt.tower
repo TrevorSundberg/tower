@@ -1,0 +1,25 @@
+import tower;
+import fixed_q32;
+import square_root;
+
+fn check(raw: i64, want: i64): void {
+    var output: i64 = -1;
+    if q32_sqrt_checked(raw, &output) != 1 || output != want {
+        trap("square-root value mismatch", 1);
+    }
+}
+
+check(0, 0);
+check(FixedQ32Unit, FixedQ32Unit);
+check(4 * FixedQ32Unit, 2 * FixedQ32Unit);
+check(9 * FixedQ32Unit, 3 * FixedQ32Unit);
+// The residual rounds the irrational square root of two to this raw value.
+check(2 * FixedQ32Unit, 6074001000);
+
+var output: i64 = 6074001000;
+if q32_sqrt_checked(-1, &output) != 0 || output != 6074001000 {
+    trap("negative input mutation", 1);
+}
+if q32_sqrt_checked(1, null) != 0 || output != 6074001000 {
+    trap("null output mutation", 1);
+}

@@ -1,0 +1,99 @@
+import tower;
+import abstractions;
+import metadata;
+
+struct CrudeLevelModes {
+    filter: CrudeFilterDefinition;
+    default_game_mode: CrudeGameMode;
+    practice_game_mode: CrudeGameMode;
+}
+
+fn crude_select_game_mode(match_mode: i32, level: CrudeLevelModes): CrudeGameMode {
+    return match_mode == crude_match_mode_create(CrudeMatchFormat.Practice, false)
+        ? level.practice_game_mode : level.default_game_mode;
+}
+
+fn crude_level_supports_game_mode(mode: CrudeGameMode, level: CrudeLevelModes): bool {
+    return crude_game_mode_is_selectable(mode) && (convert(i32, level.filter.game_modes) & convert(i32, mode)) != 0;
+}
+
+fn crude_match_mode_supports_game_mode(match_mode: i32, mode: CrudeGameMode): bool {
+    if !crude_game_mode_is_selectable(mode) { return false; }
+    if mode == CrudeGameMode.DestroyTheGenerator && crude_match_mode_team_count(match_mode) != 2 { return false; }
+    if mode == CrudeGameMode.CaptureTheFlag && crude_match_mode_team_count(match_mode) < 2 { return false; }
+    return true;
+}
+
+fn crude_level_can_seat_match_mode(match_mode: i32, level: CrudeLevelModes): bool {
+    return (convert(i32, level.filter.match_formats) & convert(i32, crude_match_mode_format(match_mode))) != 0;
+}
+
+fn crude_mode_can_play_level(match_mode: i32, mode: CrudeGameMode, level: CrudeLevelModes): bool {
+    return crude_level_supports_game_mode(mode, level)
+        && crude_match_mode_supports_game_mode(match_mode, mode)
+        && crude_level_can_seat_match_mode(match_mode, level);
+}
+
+fn crude_match_mode_selects_game_mode(match_mode: i32): bool {
+    return match_mode != crude_match_mode_create(CrudeMatchFormat.Practice, false);
+}
+
+fn crude_is_rollable_game_mode(mode: CrudeGameMode): bool {
+    return crude_game_mode_is_selectable(mode) && mode != CrudeGameMode.DeathMatch;
+}
+
+fn crude_count_game_modes(match_mode: i32, level: CrudeLevelModes, rollable_only: bool): i32 {
+    if !crude_match_mode_selects_game_mode(match_mode) { return 0; }
+    var count: i32 = 0;
+    for (var i: i32 = 0; i < 5; ++i) {
+        var mode = crude_game_mode_at(i);
+        if rollable_only && !crude_is_rollable_game_mode(mode) { continue; }
+        if crude_mode_can_play_level(match_mode, mode, level) { count++; }
+    }
+    return count;
+}
+
+fn crude_count_level_game_modes(match_mode: i32, level: CrudeLevelModes): i32 {
+    return crude_count_game_modes(match_mode, level, false);
+}
+
+fn crude_count_rollable_game_modes(match_mode: i32, level: CrudeLevelModes): i32 {
+    return crude_count_game_modes(match_mode, level, true);
+}
+
+fn crude_game_mode_at_level(match_mode: i32, level: CrudeLevelModes, index: i32, rollable_only: bool): CrudeGameMode {
+    if crude_match_mode_selects_game_mode(match_mode) {
+        var seen: i32 = 0;
+        for (var i: i32 = 0; i < 5; ++i) {
+            var mode = crude_game_mode_at(i);
+            if rollable_only && !crude_is_rollable_game_mode(mode) { continue; }
+            if !crude_mode_can_play_level(match_mode, mode, level) { continue; }
+            if seen == index { return mode; }
+            seen++;
+        }
+    }
+    trap("invalid level game mode index", 1);
+    return CrudeGameMode.None;
+}
+
+fn crude_level_game_mode_at(match_mode: i32, level: CrudeLevelModes, index: i32): CrudeGameMode {
+    return crude_game_mode_at_level(match_mode, level, index, false);
+}
+
+fn crude_rollable_game_mode_at(match_mode: i32, level: CrudeLevelModes, index: i32): CrudeGameMode {
+    return crude_game_mode_at_level(match_mode, level, index, true);
+}
+
+fn crude_level_is_playable(match_mode: i32, level: CrudeLevelModes): bool {
+    if !crude_level_can_seat_match_mode(match_mode, level) { return false; }
+    return crude_count_level_game_modes(match_mode, level) > 0
+        || crude_mode_can_play_level(match_mode, crude_select_game_mode(match_mode, level), level);
+}
+
+fn crude_select_game_mode_for_level(match_mode: i32, level: CrudeLevelModes, roll: i32): CrudeGameMode {
+    var rollable_count = crude_count_rollable_game_modes(match_mode, level);
+    if rollable_count > 0 { return crude_rollable_game_mode_at(match_mode, level, roll % rollable_count); }
+    var count = crude_count_level_game_modes(match_mode, level);
+    if count == 0 { return crude_select_game_mode(match_mode, level); }
+    return crude_level_game_mode_at(match_mode, level, roll % count);
+}

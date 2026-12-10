@@ -1,0 +1,43 @@
+import tower;
+import animation_sampling;
+import animation_curve;
+import fixed_trig;
+import .fixed_point.fixed_q32;
+import .fixed_point.fixed_vec3;
+
+fn require(ok: bool, msg: u8*): void { if !ok { trap(msg, 1); } }
+var endpoints: i32[8] = {-8,5,8,-5,-2147483648,2147483647,2147483647,-2147483648};
+var weights: i64[6] = {-1,0,1,FixedQ32Unit / 2,FixedQ32Unit - 1,FixedQ32Unit + 1};
+var reference: i32[72] = {
+    -8, -8, -8, -8, -8, -8, -8, -7, -8, -2, -1, -2, 4, 5, 5, 5, 5, 5,
+    8, 8, 8, 8, 8, 8, 7, 8, 8, 1, 2, 2, -5, -4, -5, -5, -5, -5,
+    -2147483648, -2147483648, -2147483648, -2147483648, -2147483648, -2147483648, -2147483648, -2147483647, -2147483647, -1, 0, 0, 2147483646, 2147483647, 2147483646, 2147483647, 2147483647, 2147483647,
+    2147483647, 2147483647, 2147483647, 2147483647, 2147483647, 2147483647, 2147483646, 2147483647, 2147483646, -1, 0, 0, -2147483648, -2147483647, -2147483647, -2147483648, -2147483648, -2147483648
+};
+var at: usize = 0;
+for (var pair: usize = 0; pair < sizeof(decltype(endpoints)) / sizeof(i32); pair += 2) {
+    for (var w: usize = 0; w < sizeof(decltype(weights)) / sizeof(i64); ++w) {
+        for (var r: u8 = 0; r <= 2; ++r) {
+            require(animation_integer(endpoints[pair], endpoints[pair + 1], {raw: weights[w]},
+                bits(AnimationRounding,r)) == reference[at++], "integer animation sample");
+        }
+    }
+}
+var keys: TimedKey(i32)[2] = default;
+keys[0] = {time: {raw: FixedQ32Unit / 4}, value: 21};
+keys[1] = {time: {raw: FixedQ32Unit / 2}, value: -37};
+require(animation_keys_valid(i32, &keys[0], 2) && animation_sample_step(i32, &keys[0], 2,
+    {raw: -FixedQ32Unit / 2}, CurveWrap.PingPong) == -37, "step at reflected key");
+require(animation_sample_step(i32, &keys[0], 2, {raw: 0}, CurveWrap.Clamp) == 21, "step before first key");
+keys[1].time = keys[0].time;
+require(!animation_keys_valid(i32, &keys[0], 2), "duplicate key accepted");
+var interval = animation_locate(4, {raw: FixedQ32Unit / 2}, CurveWrap.Clamp);
+require(interval.from == 1 && interval.to == 2 && interval.fraction.raw == FixedQ32Unit / 2, "interval location");
+require(animation_frame(i32, &endpoints[0], 4, -1, CurveWrap.Loop) == 8 &&
+    animation_frame(i32, &endpoints[0], 4, -1, CurveWrap.PingPong) == 5, "negative frame wrap");
+require(animation_frame(i32, &endpoints[0], 1, FixedQ32Min, CurveWrap.PingPong) == -8, "one frame wrap");
+require(animation_angle({raw: 0}, {raw: -FixedPiRaw}, {raw: FixedQ32Unit}).raw == FixedPiRaw, "half-turn direction");
+var v: FixedVec3 = {x: {raw: 1}, y: {raw: -1}, z: {raw: FixedQ32Max}};
+var result = animation_linear3(v, v, {raw: FixedQ32Unit / 2});
+require(result.x.raw == 1 && result.y.raw == -1 && result.z.raw == FixedQ32Max, "equal vector endpoints");
+print(at);

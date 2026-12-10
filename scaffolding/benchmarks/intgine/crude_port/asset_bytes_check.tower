@@ -1,0 +1,50 @@
+import tower;
+import asset_bytes;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.sha256;
+
+fn require(ok: bool, msg: u8*): void { if !ok { trap(msg, 1); } }
+// Original ImmutableAssetBuilder<int> output for this synthetic payload.
+var reference: u8[83] = {
+    49, 83, 65, 73, 30, 5, 107, 104, 22, 245, 68, 16, 205, 136, 38, 183,
+    142, 230, 63, 144, 28, 156, 199, 230, 205, 181, 203, 228, 39, 243, 170, 194,
+    147, 209, 103, 91, 125, 251, 36, 46, 151, 212, 87, 49, 117, 40, 133, 146,
+    28, 223, 250, 29, 84, 107, 236, 97, 133, 85, 98, 15, 85, 232, 232, 53,
+    0, 185, 72, 180, 179, 255, 255, 255, 83, 127, 19, 120, 86, 52, 18, 253,
+    255, 255, 255
+};
+var builder: AssetPayload = default;
+var encoded: ByteBuffer = default;
+var schema: Sha256Digest = default;
+copy(&schema.bytes[0], &reference[4], sizeof(Sha256Digest));
+var root: i32 = -77;
+require(asset_begin(&builder, sizeof(i32)), "asset begin");
+var tags: u8[3] = {83,127,19};
+var words: i32[2] = {305419896,-3};
+var r: AssetRange = default;
+var s: AssetRange = default;
+var empty: AssetRange = default;
+require(asset_append(&builder, &tags[0], sizeof(u8), 3, &r) &&
+    asset_append(&builder, bits(u8*, &words[0]), sizeof(i32), 2, &s) &&
+    asset_append(&builder, null, sizeof(u8), 0, &empty), "append asset ranges");
+require(r.offset == 4 && s.offset == 7 && empty.offset == 15 && empty.length == 0, "asset offsets");
+require(asset_encode(&builder, bits(u8*, &root), &schema, &encoded), "asset encode");
+require(bytes_compare(encoded.data, encoded.length, &reference[0], sizeof(decltype(reference))) == 0, "reference asset bytes");
+var view: AssetBytesView = default;
+require(asset_open(encoded.data, encoded.length, sizeof(i32), &schema, &view), "load asset");
+var data: u8* = null;
+require(asset_span(view, s, sizeof(i32), &data) && data[0] == 120 && data[7] == 255, "unaligned asset read");
+var before = data;
+require(!asset_span(view, {offset: 3, length: 0}, 1, &data) && data == before, "root alias accepted");
+require(!asset_span(view, {offset: 7, length: 2147483647}, 8, &data), "out-of-range asset read");
+require(asset_span(view, empty, 1, &data) && data == view.data + view.length, "empty end range");
+encoded.data[encoded.length - 1] ^= 1;
+var rejected: AssetBytesView = default;
+require(!asset_open(encoded.data, encoded.length, sizeof(i32), &schema, &rejected) && rejected.data == null, "damaged digest accepted");
+encoded.data[encoded.length - 1] ^= 1;
+schema.bytes[0] ^= 1;
+require(!asset_open(encoded.data, encoded.length, sizeof(i32), &schema, &rejected), "wrong root schema accepted");
+bytes_dispose(&encoded);
+bytes_dispose(&builder.bytes);
+print(sizeof(decltype(reference)));

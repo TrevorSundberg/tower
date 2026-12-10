@@ -1,0 +1,35 @@
+import tower;
+import .fixed_point.fixed_q32;
+
+struct CrudeBotInputAxis {
+    current_value: FixedQ32;
+    current_velocity: FixedQ32;
+    held_target: FixedQ32;
+    inertia: FixedQ32;
+    decision_frames_remaining: i32;
+    pressed: u8;
+}
+
+fn crude_bot_axis_clamp01(value: FixedQ32): FixedQ32 {
+    if value.raw < 0 { return {raw: 0}; }
+    if value.raw > FixedQ32Unit { return {raw: FixedQ32Unit}; }
+    return value;
+}
+
+fn crude_bot_axis_init(initial_value: FixedQ32): CrudeBotInputAxis {
+    var value = crude_bot_axis_clamp01(initial_value);
+    return {
+        current_value: value,
+        current_velocity: {raw: 0},
+        held_target: value,
+        inertia: {raw: 0},
+        decision_frames_remaining: 0,
+        pressed: value.raw >= FixedQ32Unit / 2 ? 1 : 0,
+    };
+}
+
+fn crude_bot_axis_value(axis: CrudeBotInputAxis): FixedQ32 { return axis.current_value; }
+
+fn crude_bot_axis_velocity(axis: CrudeBotInputAxis, fixed_delta_time: FixedQ32): FixedQ32 {
+    return fixed_q32_divide(axis.current_velocity, fixed_delta_time);
+}

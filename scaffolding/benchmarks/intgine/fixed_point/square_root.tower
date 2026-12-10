@@ -1,0 +1,49 @@
+import tower;
+import fixed_q32;
+
+struct SquareRootDigits {
+    root: u64;
+    remainder: u64;
+}
+
+fn append_pair(state: SquareRootDigits, pair: u64): SquareRootDigits {
+    var remainder = (state.remainder << 2) | pair;
+    var trial = (state.root << 2) + 1;
+    var root = state.root << 1;
+    if remainder >= trial {
+        remainder -= trial;
+        ++root;
+    }
+    return { root: root, remainder: remainder };
+}
+
+fn square_root_nonnegative(digits: u64): FixedQ32 {
+    var state: SquareRootDigits = default;
+    var input_bits = sizeof(u64) * 8;
+    for (var pair: usize = 0; pair < input_bits / 2; ++pair) {
+        state = append_pair(state, digits >> (input_bits - 2));
+        digits <<= 2;
+    }
+    // Scaling the radicand by 2^32 appends sixteen zero digit pairs.
+    for (var pair: usize = 0; pair < 32 / 2; ++pair) {
+        state = append_pair(state, 0);
+    }
+    var root = state.root;
+    var remainder = state.remainder;
+    // The original fixed-point API rounds up only beyond this residual.
+    if remainder > root + (root >> 1) { ++root; }
+    // A 96-bit radicand yields at most 48 root bits before rounding.
+    return {raw:bits(i64,root)};
+}
+
+fn fixed_q32_sqrt(value: FixedQ32): FixedQ32 {
+    if value.raw < 0 { trap("Square root requires a nonnegative fixed-point value", 1); }
+    return square_root_nonnegative(convert(u64,value.raw));
+}
+
+// A failed call leaves the caller's output intact.
+export fn q32_sqrt_checked(raw: i64, out: i64*): i32 {
+    if raw < 0 || out == null { return 0; }
+    *out = square_root_nonnegative(convert(u64,raw)).raw;
+    return 1;
+}

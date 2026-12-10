@@ -1,0 +1,27 @@
+import tower;
+import .abstractions;
+import .metadata;
+import .match_start;
+
+fn roster_team(start: MatchStart*, live_player: i32): i32 {
+    var squad = *player_slot(&start.squads, live_player);
+    return crude_match_mode_resolve_team(start.match_mode, live_player, squad);
+}
+
+fn roster_source_player(start: MatchStart*, player: i32): i32 {
+    if player < 0 { return -1; }
+    if player < CrudeMaxPlayers { return player; }
+    var count = crude_match_mode_player_count(start.match_mode);
+    if count == 0 { trap("echo requires a started match", 1); }
+    return (player - CrudeMaxPlayers) % count;
+}
+
+fn roster_player_team(start: MatchStart*, player: i32): i32 {
+    var live_player = roster_source_player(start, player);
+    return live_player < 0 ? -1 : roster_team(start, live_player);
+}
+
+fn match_played_to_score(mode: CrudeGameMode): bool {
+    return mode == CrudeGameMode.KingOfTheHill || mode == CrudeGameMode.DeathMatch ||
+        mode == CrudeGameMode.CaptureTheFlag;
+}

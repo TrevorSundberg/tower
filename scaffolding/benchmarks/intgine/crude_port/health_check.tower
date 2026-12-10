@@ -1,0 +1,61 @@
+import tower;
+import simulation;
+import simulation_components;
+import entity_store;
+import event_store;
+import event_payload;
+import event_abi;
+import gameplay.health;
+import ...library.entities;
+import ...library.entity_types;
+import reference_trace;
+import ...host.memory;
+import ...host.work_portable;
+
+export fn tower_entity_finalize(kind: usize, component: EntityComponent*, bytes: u8*): void {
+    trap("unexpected finalizer on plain gameplay component", 1);
+}
+
+
+var store = entity_store_create();
+var kinds: HealthKinds = {identity: register_component(CrudeEntityHandle, store), health: register_component(Health, store)};
+var sim: Simulation(HealthKinds) = default;
+sim.world = kinds;
+simulation_initialize(&sim, 8);
+var node = entity_create(store);
+add_sim_component(node, kinds.identity, crude_entity_store_create(&sim.entities));
+var state = add_sim_component(node, kinds.health, default);
+var values: i32[9] = {0, 1, 1, -1, 32767, -32768, 32768, -32769, 44};
+var trace = reference_trace("INTGINE_HEALTH_TRACE");
+for (var step: usize = 0; step < sizeof(decltype(values)) / sizeof(i32); ++step) {
+    sim.frame = convert(i32, step / 3);
+    for (var field: i32 = 0; field < 2; field++) {
+        var kind = field == 0 ? EventKind.HealthUpdated : EventKind.MaxHealthUpdated;
+        var value = values[step];
+        var accepted = true;
+        if value < -32768 || value > 32767 { accepted = health_try_set(&sim, kinds, node, kind, value); }
+        else {
+            if field == 0 { health_set_current(&sim, kinds, node, value); }
+            else { health_set_max(&sim, kinds, node, value); }
+        }
+        var flag: u8 = accepted ? 1 : 0;
+        var count = convert(i32, sim.events.count);
+        observe(&trace, &flag);
+        observe(&trace, &state.current);
+        observe(&trace, &state.maximum);
+        observe(&trace, &count);
+        if accepted {
+            var event: CrudeEvent;
+            if !crude_event_store_try_get(&sim.events, sim.events.count - 1, &event) { trap("missing health event", 1); }
+            var record = event_wire(&event);
+            observe(&trace, &record);
+        }
+    }
+}
+entity_release(node);
+entity_release(kinds.health.entity);
+entity_release(kinds.identity.entity);
+if !entity_store_dispose(store) { trap("gameplay ECS leak", 1); }
+simulation_dispose(&sim);
+if trace.checksum != 1275459658 { trap("health state or event differs from standalone", 1); }
+if !trace.write { print(18); }

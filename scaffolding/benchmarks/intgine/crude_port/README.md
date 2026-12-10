@@ -1,0 +1,41 @@
+# Intgine standalone port
+
+The reference is the standalone C# solution at revision `5dee413fc366e7fd30d2958c08d57198a05d19e8`. These modules are importable through ordinary Tower entry points. The complete world update, standalone native ABI and whole-game tick comparison are still in progress.
+
+| Tower module | Behavior |
+| --- | --- |
+| `abstractions`, `metadata`, `selection` | Entity and spawn identity, match and level selection, protocol names and packed match customizations. |
+| `match_start` | Match settings, eight squad and bot slots, character settings, deterministic round seeds and the 192-byte little-endian startup record. |
+| `inputs` | The seven-byte per-player replay input, including signed movement, little-endian aim, shooting flags and world-space aim. |
+| `random`, `bot_axis`, `bot_controller` | Seeded input decisions, held targets, spring response, button hysteresis and changes in behavior during a match. |
+| `allocator`, `containers`, `entity_store` | Arena and bounded-array operations, generation-checked entity handles, parent and sibling links, subtree clone, enable restoration and deferred destruction. The entity store uses a fixed capacity and one writer. |
+| `animation_curve`, `animation_sampling`, `animation_rotation`, `fixed_trig` | Fixed-point curve baking, step and frame lookup, clamp/loop/ping-pong time, integer and vector interpolation, angle and quaternion interpolation. |
+| `asset_bytes` | Standalone immutable-asset envelope, SHA-256 validation, root bytes and checked relative array ranges. The caller supplies the expected schema fingerprint. |
+| `transform_store`, `component_metadata` | Local and world transforms, dense enabled rows, optional lifecycle callbacks and component reference remapping after subtree identity allocation. |
+| `event_payload`, `event_store`, `event_dispatch`, `event_abi` | Built-in typed payloads, bounded event retention, ordered prediction and authority delivery, and the packed 76-byte bridge output on little-endian Linux x64. |
+
+## Run the checks
+
+From the repository root on Linux x64 with Clang 19, compile each checker as an ordinary program. The compiler follows its imports.
+
+```sh
+set -eu
+port=scaffolding/benchmarks/intgine/crude_port
+out=$(mktemp -d)
+trap 'rm -r -- "$out"' EXIT
+for entry in "$port"/*_check.tower; do
+  ./bootstrap/linux-x64/towerc "$entry" --target x86_64-pc-linux-gnu \
+    --cc clang-19 --jobs 1 -o "$out/check"
+  "$out/check"
+done
+```
+
+The match-start checker compares every byte with a synthetic match configuration encoded by the pinned managed assembly, including the bot in slot seven. The bot checker runs five sequences of 256 ticks against reference checksums. With `INTGINE_BOT_COMMANDS=1` it writes the commands for the private reference binding. With `INTGINE_BOT_REFERENCE=1` it reads the original observations on stdin and diagnoses the first differing tick and field. The observations cover axis position, velocity, held target, inertia, decision timer, button state, the next random sample and encoded movement. The animation fixtures use managed reference samples for value, timing, rounding and rotation boundaries.
+
+The fixed-point trigonometry and quaternion code follows FixedMathSharp as distributed in the pinned source. Its license is in [LICENSE_fixed_math.txt](LICENSE_fixed_math.txt).
+
+The event dispatch checker covers the four delivery modes, repeated dispatch, and a frame correction that changes the source entity slot while preserving spawn identity. With `INTGINE_EVENT_TRACE=1` it writes the six packed deliveries to stdout. The matched managed output has SHA-256 `ebf9e30ace75f6a3e4d224be9d1086bf658beb701997f3c1252449547c62b43b`. Custom event schemas and full simulation integration remain open.
+
+The generic simulation fixture compares 1,025 original standalone updates on generated input with the Tower world callback, including entity generation reuse and 3,075 ordered events. The health fixture invokes the shipping gameplay health setters, and the clone and timeline fixtures compare the original subtree identities and lane observations. Set `INTGINE_WORLD_TRACE`, `INTGINE_HEALTH_TRACE`, `INTGINE_CLONE_TRACE` or `INTGINE_TIMELINE_TRACE` respectively to emit their binary observations. These checks leave whole-game tick equivalence and performance open.
+
+The gameplay roster checks squad selection, echo identities and scoring modes with `INTGINE_MATCH_ROSTER_TRACE=1`. The navigation bundle checker emits the complete generated version 4 bundles and their selected mesh slices with `INTGINE_NAVIGATION_BUNDLE_TRACE=1`. Packed mesh admission uses `mesh_open` with an `AssetBytesView`: callers keep the input alive while using a successful view. Run `navigation_mesh_check.tower` with `INTGINE_MESH_INPUTS=1` to emit the size-prefixed synthetic payloads and end marker, or with `INTGINE_MESH_TRACE=1` to emit one admission byte per payload.

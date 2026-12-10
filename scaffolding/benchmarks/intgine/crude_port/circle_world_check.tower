@@ -1,0 +1,62 @@
+import tower;
+import simulation;
+import simulation_components;
+import switchable_components;
+import transform_store;
+import entity_store;
+import physics.circle_system;
+import physics.colliders;
+import gameplay.collision_layers;
+import reference_trace;
+import circle_scene_fixture;
+import .fixed_point.fixed_q32;
+import ...library.entities;
+import ...library.entity_types;
+import ...host.memory;
+import ...host.work_portable;
+
+var scene: CircleScene = default;
+open_scene(&scene, 8);
+var sim = &scene.sim;
+var world = &sim.world;
+var mover_entity = add_member(&scene, default);
+var wall_entity = add_member(&scene, default);
+var mover = mover_entity.id;
+var mobile_node = mover_entity.node;
+var wall_node = wall_entity.node;
+var circle = default_circle_shape();
+circle.radius = fixed_q32_from_int(1);
+circle.filter = {layer: GenericLayer, collides: StaticLayer, contacts: StaticLayer, separates: StaticLayer};
+var shape = add_switchable(mobile_node, world.kinds.mobile, circle, true);
+var obstacle = default_static_circle();
+obstacle.layer = StaticLayer;
+obstacle.collides = GenericLayer;
+obstacle.radius = fixed_q32_from_int(1);
+add_switchable(wall_node, world.kinds.obstacle, obstacle, true);
+var trace = reference_trace("INTGINE_CIRCLE_WORLD_TRACE");
+var contacts: usize = 0;
+for (var tick: i32 = 0; tick < 256; ++tick) {
+    sim.frame = tick;
+    var transform = crude_transform_store_world(&world.transforms, &sim.entities, mover);
+    transform.position.x.raw += convert(i64, tick % 7 - 3) << 29;
+    transform.position.y.raw += convert(i64, tick % 5 - 2) << 29;
+    if tick % 32 == 0 { transform.position = default; }
+    crude_transform_store_set_world(&world.transforms, &sim.entities, mover, transform);
+    simulation_update(sim, circle_update);
+    transform = crude_transform_store_world(&world.transforms, &sim.entities, mover);
+    var count = convert(i32, shape.hits.count);
+    var events = convert(i32, sim.events.count);
+    observe(&trace, &sim.frame); observe(&trace, &transform.position.x.raw); observe(&trace, &transform.position.y.raw);
+    observe(&trace, &count); observe(&trace, &events);
+    for (var i: i32 = 0; i < count; ++i) {
+        var hit = &shape.hits.items[i];
+        var kind = convert(u8, hit.shape);
+        observe(&trace, &hit.other); observe(&trace, &kind);
+        observe(&trace, &hit.normal.x.raw); observe(&trace, &hit.normal.y.raw); observe(&trace, &hit.overlap.raw);
+        contacts++;
+    }
+}
+entity_release(mobile_node); entity_release(wall_node);
+close_scene(&scene);
+if contacts != 41 || trace.checksum != 2010130557 { trap("ordinary standalone circle world tick mismatch", 1); }
+if !trace.write { print(256); }

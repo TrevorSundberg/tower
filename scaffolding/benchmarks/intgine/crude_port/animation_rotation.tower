@@ -1,0 +1,50 @@
+import tower;
+import fixed_trig;
+import .fixed_point.fixed_q32;
+import .fixed_point.square_root;
+
+struct FixedRotation { x: FixedQ32; y: FixedQ32; z: FixedQ32; w: FixedQ32; }
+
+fn rotation_product(a: FixedRotation, b: FixedRotation): FixedQ32 {
+    var sum = fixed_q32_add(fixed_q32_multiply(a.x, b.x), fixed_q32_multiply(a.y, b.y));
+    sum = fixed_q32_add(sum, fixed_q32_multiply(a.z, b.z));
+    return fixed_q32_add(sum, fixed_q32_multiply(a.w, b.w));
+}
+
+fn rotation_normalized(q: FixedRotation): FixedRotation {
+    var square = rotation_product(q, q);
+    if square.raw == 0 {
+        var identity: FixedRotation = default;
+        identity.w = fixed_q32_from_int(1);
+        return identity;
+    }
+    if square.raw > FixedQ32Unit && square.raw <= FixedQ32Unit + 4096 { return q; }
+    var magnitude = fixed_q32_sqrt(square);
+    if magnitude.raw == FixedQ32Unit { return q; }
+    return {x: fixed_q32_divide(q.x, magnitude), y: fixed_q32_divide(q.y, magnitude),
+        z: fixed_q32_divide(q.z, magnitude), w: fixed_q32_divide(q.w, magnitude)};
+}
+
+fn rotation_blend_lane(a: FixedQ32, b: FixedQ32, wa: FixedQ32, wb: FixedQ32): FixedQ32 {
+    return fixed_q32_add(fixed_q32_multiply(a, wa), fixed_q32_multiply(b, wb));
+}
+
+fn animation_rotation(a: FixedRotation, b: FixedRotation, t: FixedQ32): FixedRotation {
+    if t.raw <= 0 { return a; }
+    if t.raw >= FixedQ32Unit { return b; }
+    var cosine = rotation_product(a, b);
+    if cosine.raw < 0 {
+        b = {x: fixed_q32_negate(b.x), y: fixed_q32_negate(b.y), z: fixed_q32_negate(b.z), w: fixed_q32_negate(b.w)};
+        cosine = fixed_q32_negate(cosine);
+    }
+    var wa: FixedQ32 = {raw: FixedQ32Unit - t.raw};
+    var wb = t;
+    if cosine.raw <= FixedQ32Unit - 1 {
+        var sine = fixed_q32_sqrt(fixed_q32_subtract(fixed_q32_from_int(1), fixed_q32_multiply(cosine, cosine)));
+        var angle = intgine_atan2(sine, cosine);
+        wa = fixed_q32_divide(intgine_sin(fixed_q32_multiply(wa, angle)), sine);
+        wb = fixed_q32_divide(intgine_sin(fixed_q32_multiply(wb, angle)), sine);
+    }
+    return rotation_normalized({x: rotation_blend_lane(a.x, b.x, wa, wb), y: rotation_blend_lane(a.y, b.y, wa, wb),
+        z: rotation_blend_lane(a.z, b.z, wa, wb), w: rotation_blend_lane(a.w, b.w, wa, wb)});
+}
