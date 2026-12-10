@@ -21,6 +21,11 @@ fn register_portals(store: EntityStore*): SwitchableKind(Portal) {
     return register_limited_switchable(Portal, store, initialize_portal, MaxPortals, MaxPortals);
 }
 
+fn remap_portal_destination(portal: Portal*, map: SubtreeCloneMap): void {
+    var link = &portal.destination.entity_index;
+    try_remap_object_index(*link, map.destination_by_source, map.slots, link);
+}
+
 struct PortalKinds {
     portals: SwitchableKind(Portal);
     obstacles: SwitchableKind(StaticCircleShape);

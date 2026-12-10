@@ -87,6 +87,23 @@ fn clone_switchable_value(T: type, source: Entity*, destination: Entity*, kind: 
     finish(cloned, map);
     return true;
 }
+
+// The prefab coordinator supplies the complete identity map and the component
+// kinds in its schema. A clone inherits membership from the source and enabled
+// state from the new entity's hierarchy.
+fn clone_switchable_subtree(T: type, C: type, entities: CrudeEntityStore*, map: SubtreeCloneMap,
+    kind: SwitchableKind(T), context: C*, resolve: function(Entity*, C*, CrudeEntityHandle),
+    finish: function(void, T*, SubtreeCloneMap)): void {
+    for (var i: usize = 0; i < map.count; ++i) {
+        var source = convert(usize, map.sources[i]);
+        var destination = convert(usize, map.destination_by_source[source]);
+        var from: CrudeEntityHandle = {index: source, generation: entities.generations[source]};
+        var to: CrudeEntityHandle = {index: destination, generation: entities.generations[destination]};
+        clone_switchable_value(resolve(context, from), resolve(context, to), kind,
+            entities.enabled[destination], map, finish);
+    }
+}
+
 fn component_is_enabled(T: type, node: Entity*, kind: SwitchableKind(T)): bool {
     return enabled_component(node, kind) != null;
 }

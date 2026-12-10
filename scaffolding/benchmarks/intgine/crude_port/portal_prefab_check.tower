@@ -1,0 +1,84 @@
+import tower;
+import entity_store;
+import gameplay.portal;
+import reference_trace;
+import simulation_components;
+import switchable_components;
+import ...host.memory;
+import ...host.work_portable;
+import ...library.entities;
+
+export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void {
+    trap("unexpected portal prefab finalizer", 1);
+}
+
+struct LevelFixture { store: EntityStore*; nodes: Entity*[17]; portals: SwitchableKind(Portal); }
+
+fn level_node(level: LevelFixture*, id: CrudeEntityHandle): Entity* { return level.nodes[id.index]; }
+
+fn clone_level_components(level: LevelFixture*, entities: CrudeEntityStore*, map: SubtreeCloneMap): void {
+    for (var i: usize = 0; i < map.count; ++i) {
+        var slot = map.destination_by_source[map.sources[i]];
+        level.nodes[slot] = entity_create(level.store);
+    }
+    clone_switchable_subtree(entities, map, level.portals, level, level_node, remap_portal_destination);
+}
+
+fn check_level(trace: ReferenceTrace*, target: i16, flags: i32): void {
+    var store = entity_store_create();
+    var level: LevelFixture = {store: store, portals: register_portals(store), ..default};
+    var world: CrudeEntityStore = default;
+    crude_entity_store_init(&world, countof(level.nodes));
+    var authored: CrudeEntityHandle[5];
+    for (var i: usize = 0; i < countof(authored); ++i) {
+        authored[i] = crude_entity_store_create(&world);
+        level.nodes[i] = entity_create(store);
+    }
+    var child_enabled = (flags & 1) == 0;
+    crude_entity_store_set_default_enabled(&world, authored[2], child_enabled);
+    crude_entity_store_set_parent(&world, authored[2], authored[1]);
+    crude_entity_store_set_parent(&world, authored[3], authored[1]);
+    crude_entity_store_set_parent(&world, authored[4], authored[2]);
+    for (var i: usize = 2; i < countof(authored); ++i) {
+        var portal = add_switchable(level.nodes[i], level.portals, default, world.enabled[i]);
+        portal.destination.entity_index = i == 2 ? 3 : (i == 3 ? 2 : target);
+        portal.reserved = convert(i16, -30000 + 177 * convert(i32, i) + flags);
+    }
+    if (flags & 2) != 0 { set_component_enabled(level.nodes[3], level.portals, false); }
+    if (flags & 4) != 0 {
+        crude_entity_store_set_enabled_recursive(&world, authored[1], false);
+        for (var i: usize = 2; i < countof(authored); ++i) { set_component_enabled(level.nodes[i], level.portals, false); }
+    }
+
+    var first = crude_entity_store_clone_with(&world, authored[1], &level, clone_level_components);
+    var second = crude_entity_store_clone_with(&world, authored[1], &level, clone_level_components);
+    var third = crude_entity_store_clone_with(&world, first, &level, clone_level_components);
+    var roots: i32[3] = {convert(i32, first.index), convert(i32, second.index), convert(i32, third.index)};
+    observe(trace, &roots);
+    for (var i: usize = 0; i < countof(level.nodes); ++i) {
+        observe(trace, &world.parents[i]);
+        observe(trace, &world.sources[i]);
+        observe(trace, &world.enabled[i]);
+        var component = entity_component_get(level.nodes[i], level.portals.row.entity);
+        var has = component != null;
+        observe(trace, &has);
+        if has {
+            var row = bits(SwitchableValue(Portal)*, entity_component_data(component));
+            observe(trace, &row.enabled);
+            observe(trace, &row.value.destination.entity_index);
+            observe(trace, &row.value.reserved);
+        }
+    }
+    for (var i: usize = 0; i < countof(level.nodes); ++i) { entity_release(level.nodes[i]); }
+    release_switchable(&level.portals);
+    crude_entity_store_dispose(&world);
+    if !entity_store_dispose(store) { trap("portal prefab retained world", 1); }
+}
+
+var trace = reference_trace("INTGINE_PORTAL_PREFAB_TRACE");
+var targets: i16[8] = {2, 3, 1, 4, 0, -1, -2, 32767};
+for (var i: usize = 0; i < countof(targets); ++i) {
+    for (var flags: i32 = 0; flags < 8; ++flags) { check_level(&trace, targets[i], flags); }
+}
+if trace.checksum != 1924386357 { trap("portal prefab differs from standalone", 1); }
+if !trace.write { print(1); }
