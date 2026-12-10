@@ -1,0 +1,73 @@
+import tower;
+import ghost_state;
+import health;
+import .component_metadata;
+import .entity_store;
+import .event_payload;
+import .physics.colliders;
+import .simulation;
+import .simulation_components;
+import .switchable_components;
+import .transform_store;
+import ..fixed_point.fixed_q32;
+import ..fixed_point.fixed_vec2;
+import ....library.entity_api;
+import ....library.entity_types;
+
+struct Portal { destination: CrudeObjectReference; reserved: i16; }
+var MaxPortals: usize = 32;
+fn initialize_portal(portal: Portal*): void { *portal = {destination: {entity_index: -1}, ..default}; }
+fn register_portals(store: EntityStore*): SwitchableKind(Portal) {
+    return register_limited_switchable(Portal, store, initialize_portal, MaxPortals, MaxPortals);
+}
+
+struct PortalKinds {
+    portals: SwitchableKind(Portal);
+    obstacles: SwitchableKind(StaticCircleShape);
+    ghosts: GhostColliders;
+    health: HealthKinds;
+}
+enum TeleportResult: u8 { Inactive, Applied, InvalidReference, MissingComponent, HealthOutOfRange }
+
+fn inside_portal(source: FixedVec2, actor: FixedVec2, collider: StaticCircleShape*): bool {
+    var radius: FixedQ32 = {raw: FixedQ32Unit};
+    if collider != null { radius = collider.radius; }
+    var half: FixedQ32 = {raw: FixedQ32Unit / 2};
+    var inner = fixed_q32_multiply(radius, half);
+    var offset = fixed_vec2_subtract(source, actor);
+    return fixed_vec2_dot(offset, offset).raw < fixed_q32_multiply(inner, inner).raw;
+}
+
+fn try_portal_teleport(W: type, C: type, sim: Simulation(W)*, transforms: CrudeTransformStore*, kinds: PortalKinds,
+    actor: CrudeEntityHandle, source: CrudeEntityHandle, context: C*, resolve: function(Entity*, C*, CrudeEntityHandle)): TeleportResult {
+    if !crude_entity_store_is_valid(&sim.entities, actor) || !crude_entity_store_is_valid(&sim.entities, source) {
+        return TeleportResult.InvalidReference;
+    }
+    var entrance = resolve(context, source);
+    var source_pose = crude_transform_store_world(transforms, &sim.entities, source);
+    var actor_pose = crude_transform_store_world(transforms, &sim.entities, actor);
+    if !inside_portal(source_pose.position, actor_pose.position, enabled_component(entrance, kinds.obstacles)) { return TeleportResult.Inactive; }
+    var cell = entity_component_get(entrance, kinds.portals.row.entity);
+    if cell == null { return TeleportResult.MissingComponent; }
+    var index = bits(SwitchableValue(Portal)*, entity_component_data(cell)).value.destination.entity_index;
+    if index == -1 { return TeleportResult.Inactive; }
+    if index < 0 || convert(usize, index) >= sim.entities.capacity { return TeleportResult.InvalidReference; }
+    var destination: CrudeEntityHandle = {index: convert(usize, index), generation: sim.entities.generations[index]};
+    if crude_transform_store_has(transforms, destination) && transforms.enabled[transforms.sparse[index]] {
+        var dest_pose = crude_transform_store_world(transforms, &sim.entities, destination);
+        crude_transform_store_set_world(transforms, &sim.entities, actor, dest_pose);
+    }
+    // A linked portal charges health even when its destination has no enabled transform.
+    // The move has already happened if the subsequent health write fails.
+    var player = resolve(context, actor);
+    if !entity_is_ghost(player, kinds.ghosts) {
+        var health_cell = entity_component_get(player, kinds.health.health.entity);
+        if health_cell == null { return TeleportResult.MissingComponent; }
+        var remaining = convert(i32, bits(Health*, entity_component_data(health_cell)).current) - 1;
+        if !health_try_set(sim, kinds.health, player, EventKind.HealthUpdated, remaining) { return TeleportResult.HealthOutOfRange; }
+        if remaining <= 0 && !set_hierarchy_ghost(&sim.entities, actor, context, resolve, kinds.ghosts, true) {
+            return TeleportResult.InvalidReference;
+        }
+    }
+    return TeleportResult.Applied;
+}

@@ -1,0 +1,117 @@
+import tower;
+import gameplay.portal;
+import gameplay.ghost_state;
+import gameplay.health;
+import entity_store;
+import event_abi;
+import event_store;
+import physics.colliders;
+import reference_trace;
+import simulation;
+import simulation_components;
+import switchable_components;
+import transform_store;
+import .fixed_point.fixed_q32;
+import ...host.memory;
+import ...host.work_portable;
+import ...library.entities;
+
+export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected portal finalizer", 1); }
+struct PortalTrial { obstacle: i32; position: i32; destination: i32; state: i32; parented: i32; }
+struct PortalNodes { source: Entity*[7]; }
+fn portal_node(rows: PortalNodes*, id: CrudeEntityHandle): Entity* { return rows.source[id.index]; }
+fn check_portal(trial: PortalTrial, trace: ReferenceTrace*): void {
+    var sim: Simulation(i32) = default;
+    simulation_initialize(&sim, DefaultSimulationEntityCapacity);
+    var store = entity_store_create();
+    var nodes: PortalNodes;
+    var ids: CrudeEntityHandle[countof(nodes.source)];
+    var kinds: PortalKinds = {portals: register_portals(store), obstacles: register_switchable(StaticCircleShape, store, null),
+        ghosts: {circles: register_switchable(CircleShape, store, null), points: register_switchable(SweptPointShape, store, null)},
+        health: {identity: register_component(CrudeEntityHandle, store), health: register_component(Health, store)}};
+    var transforms: CrudeTransformStore;
+    crude_transform_store_init(&transforms, countof(ids));
+    for (var i: usize = 0; i < countof(ids); ++i) {
+        ids[i] = crude_entity_store_create(&sim.entities);
+        nodes.source[i] = entity_create(store);
+        add_sim_component(nodes.source[i], kinds.health.identity, ids[i]);
+    }
+    var x: i64[5] = {0, FixedQ32Unit/2-1, FixedQ32Unit/2, 2*FixedQ32Unit-1, 2*FixedQ32Unit};
+    var actor_pose: CrudeTransform = {position: {x: {raw: x[trial.position]}, ..default}, rotation: {raw: -12345678}};
+    var dest_pose: CrudeTransform = {position: {x: {raw: 18*FixedQ32Unit}, y: {raw: -7*FixedQ32Unit}}, rotation: {raw: 2*FixedQ32Unit}};
+    var parent_pose: CrudeTransform = {position: {x: {raw: 3*FixedQ32Unit}, y: {raw: 5*FixedQ32Unit}}, rotation: {raw: FixedQ32Unit/3}};
+    crude_transform_store_add(&transforms, ids[1], actor_pose);
+    crude_transform_store_add(&transforms, ids[2], default);
+    crude_transform_store_add(&transforms, ids[3], dest_pose);
+    crude_transform_store_add(&transforms, ids[5], parent_pose);
+    crude_entity_store_set_parent(&sim.entities, ids[4], ids[1]);
+    if trial.parented != 0 {
+        for (var i: usize = 1; i <= 3; ++i) { crude_entity_store_set_parent(&sim.entities, ids[i], ids[5]); }
+    }
+    if trial.destination == 2 { crude_transform_store_set_enabled(&transforms, ids[3], false); }
+    var destinations: i16[6] = {-1, 6, 3, 3, -2, 32767};
+    if trial.destination < convert(i32, countof(destinations)) {
+        var portal = add_switchable(nodes.source[2], kinds.portals, default, true);
+        if portal.destination.entity_index != -1 || portal.reserved != 0 { trap("incorrect portal defaults",1); }
+        portal.destination.entity_index = destinations[trial.destination];
+    }
+    if trial.obstacle != 0 {
+        var obstacle: StaticCircleShape = {radius: {raw: trial.obstacle == 3 ? -4*FixedQ32Unit : 4*FixedQ32Unit}, ..default};
+        add_switchable(nodes.source[2], kinds.obstacles, obstacle, trial.obstacle != 1);
+    }
+    var healths: i16[6] = {1, -32768, 3, 0, 2, 0};
+    var life: Health = {current: healths[trial.state], maximum: 9};
+    var health = &life;
+    if trial.state != 5 { health = add_sim_component(nodes.source[1], kinds.health.health, life); }
+    var body: CircleShape = {flags: trial.state == 2 ? 2 : 0, ..default};
+    var circle = add_switchable(nodes.source[1], kinds.ghosts.circles, body, trial.state != 2);
+    var sp: SweptPointShape = {flags: trial.state == 3 ? 1 : 0, ..default};
+    var point = add_switchable(nodes.source[1], kinds.ghosts.points, sp, false);
+    var child = add_switchable(nodes.source[4], kinds.ghosts.points, default, false);
+    sim.frame = 11;
+    var result = try_portal_teleport(&sim, &transforms, kinds, ids[1], ids[2], &nodes, portal_node);
+    if trial.state == 5 && entity_component_get(nodes.source[1], kinds.health.health.entity) != null {
+        trap("portal created a missing health component", 1);
+    }
+    var local = crude_transform_store_get_local(&transforms, ids[1]);
+    var world = crude_transform_store_world(&transforms, &sim.entities, ids[1]);
+    observe(trace, &result);
+    observe(trace, &local);
+    observe(trace, &world);
+    observe(trace, health);
+    observe(trace, &circle.flags);
+    observe(trace, &point.flags);
+    observe(trace, &child.flags);
+    var count = convert(i32, sim.events.count);
+    observe(trace, &count);
+    for (var i: usize = 0; i < sim.events.count; ++i) {
+        var event: CrudeEvent;
+        if !crude_event_store_try_get(&sim.events, i, &event) { trap("missing portal health event",1); }
+        var wire = event_wire(&event);
+        observe(trace, &wire);
+    }
+    for (var i: usize = 0; i < countof(ids); ++i) { entity_release(nodes.source[i]); }
+    release_switchable(&kinds.portals);
+    release_switchable(&kinds.obstacles);
+    release_switchable(&kinds.ghosts.circles);
+    release_switchable(&kinds.ghosts.points);
+    entity_release(kinds.health.identity.entity);
+    entity_release(kinds.health.health.entity);
+    crude_transform_store_dispose(&transforms);
+    simulation_dispose(&sim);
+    if !entity_store_dispose(store) { trap("portal world retained",1); }
+}
+
+var trace = reference_trace("INTGINE_PORTAL_TRACE"); var generate = getenv("INTGINE_PORTAL_INPUT") != null;
+for (var o:i32=0;o<4;++o) {
+    for(var x:i32=0;x<5;++x) {
+        for(var d:i32=0;d<7;++d) {
+            for(var s:i32=0;s<6;++s) {
+                var trial:PortalTrial={obstacle:o,position:x,destination:d,state:s,parented:(o+x+d+s)%2};
+                if generate { trace.write=true; observe(&trace,&trial); } else { check_portal(trial,&trace); }
+            }
+        }
+    }
+}
+if !generate && trace.checksum != 169996579 { trap("portal effects differ from standalone",1); }
+if !trace.write { print(1); }
