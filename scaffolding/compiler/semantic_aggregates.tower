@@ -287,7 +287,7 @@ fn sem_aggregate_value(c: SemanticContext*, block: void*, n: void*): void* {
     }
     var result = sem_aggregate_local(c, block, type);
     if !sem_ok(c) { return default; }
-    if value.kind == SurfaceDefault || value.kind == SurfaceInitializer {
+    if value.kind == SurfaceStorageFill || value.kind == SurfaceInitializer {
         sem_lift_initialization(c, block, result, n);
         if !sem_ok(c) { return default; }
         return result;

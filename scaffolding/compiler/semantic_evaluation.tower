@@ -296,11 +296,7 @@ export fn sem_evaluation_request(c: SemanticContext*, result: SemanticEvaluation
         || !work_seal(&c.queries, id) { sem_type_resource(c, result.subject, sem_query_error(c)); }
 }
 
-fn sem_comptime(c: SemanticContext*, n: void*, expected_type: FoundationType*): void* {
-    return sem_comptime_operand(c, n, sem_member(n, "value"), expected_type);
-}
-
-fn sem_comptime_operand(c: SemanticContext*, n: void*, operand: void*, expected_type: FoundationType*): void* {
+fn sem_required_operand(c: SemanticContext*, n: void*, operand: void*, expected_type: FoundationType*): void* {
     var existing = sem_get(n);
     if existing != null { return sem_surface_expected(c, n, expected_type); }
     c.evaluation_depth++;

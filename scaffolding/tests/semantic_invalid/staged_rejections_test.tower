@@ -116,3 +116,11 @@ test() {
 test() {
     check_fixture_rejection("tests/semantic_invalid/sizeof_missing.tower", "sizeof_missing.expected", 71, 4, 14);
 }
+
+test() {
+    check_fixture_rejection("tests/semantic_invalid/syntax_narrowing.tower", "syntax_narrowing.expected", 75, 2, 62);
+}
+
+test() {
+    check_fixture_rejection("tests/semantic_invalid/syntax_unknown_rule.tower", "syntax_unknown_rule.expected", 33, 2, 20);
+}

@@ -25,6 +25,9 @@ parse Statement |= TowerMatch | TowerWhile;
 
 // Higher-level expression grammar; Foundation itself keeps its small operands.
 parse Statement = ';';
+// Grammar declarations in this module use Bedrock attributes. Activate full
+// expression-valued attributes with the complete surface grammar below.
+parse Attribute = '[' $name:Identifier ']' | '[' $name:Identifier '(' $args:AttributeArguments ')' ']';
 parse TowerExpression = CoreLocation | CoreCall | Number | FloatNumber | String | 'true' | 'false' | 'null'
                        | '(' $value:TowerComma ')';
 [precedence(150, left)] parse TowerPostfixOperator = '++' | '--';
@@ -83,17 +86,33 @@ parse CoreLocation |= $base:TowerInvoke '.' $field:Identifier | $base:TowerInvok
 parse CoreValue = CoreOperand;
 parse CoreCallArgument = CoreOperand;
 parse CoreOperand = TowerExpression;
+parse Expression = TowerExpression;
+// A syntax handle uses the ordinary type-constructor grammar with a rule name.
+[contextual][keyword] token ExpectedTypeProperty = /expected_type/;
+parse CoreExpectedType = 'context_of' '(' ')' '.' ExpectedTypeProperty;
+parse CoreType |= CoreExpectedType;
+parse TowerExpression |= CoreExpectedType;
 // Unevaluated type query. Semantic resolution uses ordinary bindings/types;
 // canonical Foundation spells the resolved type, with no runtime query call.
-parse TowerDecltype = 'decltype' '(' $value:TowerExpression ')';
-parse CoreType |= TowerDecltype;
-parse TowerExpression |= TowerDecltype;
-parse TowerComptime = 'comptime' '(' $value:TowerExpression ')';
-parse TowerExpression |= TowerComptime;
-// Element count of a fixed-size array as a usize constant. Like decltype, the
-// operand is checked for its type and never evaluated.
-parse TowerCountof = 'countof' '(' $value:TowerExpression ')';
-parse TowerExpression |= TowerCountof;
+[contextual][keyword] token StaticTypeProperty = /static_type/;
+[contextual][keyword] token StagedValueProperty = /staged_value/;
+parse CoreExpressionType = 'inspect_operand' '(' $value:TowerExpression ')' '.' StaticTypeProperty;
+parse CoreType |= CoreExpressionType;
+parse TowerExpression |= CoreExpressionType;
+parse CoreType |= 'decltype' '(' $value:TowerExpression ')' => replace { inspect_operand($value).static_type };
+parse TowerExpression |= 'decltype' '(' $value:TowerExpression ')' => replace { inspect_operand($value).static_type };
+parse CoreRequiredValue = 'inspect_operand' '(' $value:TowerExpression ')' '.' StagedValueProperty;
+parse TowerExpression |= CoreRequiredValue;
+parse TowerExpression |= 'comptime' '(' $value:TowerExpression ')' => replace { inspect_operand($value).staged_value };
+// Layout projections read the selected target's type. Asking for an array
+// extent needs only its type identity, so the operand has no value effects.
+parse TowerExpression |= TowerTypeProperty;
+parse CoreSyntaxProperty = 'syntax_info' '(' $operand:TowerExpression ')' '.' $property:Identifier;
+parse TowerExpression |= CoreSyntaxProperty;
+parse TowerExpression |= 'alignof' '(' $type:CoreType ')'
+    => replace { type_layout($type).alignment };
+parse TowerExpression |= 'countof' '(' $value:TowerExpression ')'
+    => replace { type_layout(decltype($value)).extent };
 // Field address on a zero-based record pointer, measured in target bytes.
 // Taking the address reads layout and never loads the field's value.
 parse TowerExpression |= 'offsetof' '(' $record:TowerExpression ',' $field:Identifier ')'
@@ -103,11 +122,14 @@ parse TowerExpression |= 'offsetof' '(' $record:TowerExpression ',' $field:Ident
 parse CoreTypeArgument = CoreOperand;
 parse CoreArrayCount = CoreOperand;
 // Contextual zero value. Aggregate defaults initialize their destination in place.
-parse TowerDefault = 'default' | 'default' '(' $type:CoreType ')';
-parse TowerExpression |= TowerDefault;
+parse TowerStorageFill = 'init_bytes' '(' $byte:Number ')'
+                       | 'init_bytes' '(' $type:CoreType ',' $byte:Number ')';
+parse TowerExpression |= TowerStorageFill;
+parse TowerExpression |= 'default' => replace { init_bytes(0) };
+parse TowerExpression |= 'default' '(' $type:CoreType ')' => replace { init_bytes($type, 0) };
 // Aggregate construction initializes destination storage, including value temporaries.
 // Bare braces require an entry so an empty statement block stays unambiguous.
-parse TowerInitializerDefault = '..' 'default';
+parse TowerInitializerDefault = '..' $base:CoreValue;
 parse TowerInitializerField = $name:Identifier ':' $value:CoreValue;
 parse TowerInitializerEntry = TowerInitializerField | TowerInitializerDefault;
 parse TowerInitializerEntries = TowerInitializerEntry | TowerInitializerEntries ',' TowerInitializerEntry;
@@ -136,9 +158,17 @@ parse TowerFor = 'for' '(' $initial:TowerForInitial $condition:TowerForCondition
 // The semantic header requires precisely test(). Existing bindings named test
 // still use ordinary identifier and call syntax.
 parse TowerTest = $head:CoreCall $body:CoreBlock;
+// Storage size of an unevaluated expression on the selected target.
+// Bind at the unary tier. A type-valued operand denotes the type to inspect.
+[precedence(140, right)] parse TowerExpression |= 'sizeof' $operand:TowerExpression
+    => replace { operand_layout($operand).size };
+parse TowerExpression |= 'bytesof' '(' $value:TowerExpression ')'
+    => replace { type_layout(decltype($value)).size };
+
 // Reuse the ordinary conditional and block grammar. At module scope the
 // selected block contributes declarations to its enclosing module.
 parse TowerConditionalDeclaration = 'comptime' $selection:CoreIf;
+parse Attribute = '[' $value:CoreMetadataOperand ']';
 parse Statement = CoreDeclare | CoreBlock | CoreIf | CoreLoop | CoreBreak | CoreContinue | CoreFunction
                  | CoreReturn | CoreStruct | CoreEnum | CoreExternal | CoreExport
                  | TowerMatch | TowerWhile | TowerFor | TowerForeach | TowerDefer
@@ -153,10 +183,3 @@ parse Statement |= 'for' '(' 'var' $name:Identifier '=' $start:TowerExpression '
     => replace { for (var $name: decltype($start + $end) = $start; $name < $end; $name += 1) $body };
 parse Statement |= 'for' '(' 'var' $name:Identifier ':' $type:CoreType '=' $start:TowerExpression '..' $end:TowerExpression ')' $body:CoreBlock
     => replace { for (var $name: $type = $start; $name < $end; $name += 1) $body };
-
-// Storage size of an unevaluated expression on the selected target.
-// Bind at the unary tier. The quoted name calls the Foundation builtin.
-[precedence(140, right)] parse TowerExpression |= 'sizeof' $operand:TowerExpression
-    => replace { `sizeof`($operand) };
-parse TowerExpression |= 'bytesof' '(' $value:TowerExpression ')'
-    => replace { `sizeof`(decltype($value)) };

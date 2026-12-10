@@ -49,7 +49,7 @@ struct ReplacementRuleState {
 
 struct ReplacementPlanState {
     plan: SyntaxReplacementPlan*;
-    structures: ParserStructureCache;
+    structures: ParserStructureCache*;
     rules: vector(ReplacementRuleState);
     pending: vector(usize);
     tried: vector(usize);
@@ -352,7 +352,7 @@ fn replacement_prepare_one(state: ReplacementPlanState*, index: usize, alternati
             if !state.allocated {
                 return false;
             }
-            var status = syntax_replacement_attempt_reusing(state.plan.host, state.plan.rules[category].name, &state.structures);
+            var status = syntax_replacement_attempt_reusing(state.plan.host, state.plan.rules[category].name, state.structures);
             state.plan.resource_error = syntax_replacement_resource_error(state.plan.host);
             if state.plan.resource_error != WorkBudgetError.None { return false; }
             if status == 1 {
@@ -469,11 +469,12 @@ fn replacement_prepare_all(state: ReplacementPlanState*): bool {
     }
 }
 
-export fn syntax_replacements_prepare(plan: SyntaxReplacementPlan*): bool {
+export fn syntax_replacements_prepare(plan: SyntaxReplacementPlan*, shared: ParserStructureCache*): bool {
     plan.resource_error = WorkBudgetError.None;
     var state: ReplacementPlanState = default;
-    // One prepare call owns one frozen version and import environment.
-    defer parser_structure_cache_dispose(&state.structures);
+    var local: ParserStructureCache = default;
+    defer parser_structure_cache_dispose(&local);
+    state.structures = shared ?? &local;
     state.plan = plan;
     state.allocated = true;
     var ok = replacement_prepare_all(&state);

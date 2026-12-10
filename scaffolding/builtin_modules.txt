@@ -92,6 +92,7 @@ library/platform.tower
 library/platform_input.tower
 library/provider_constraint.tower
 library/queue.tower
+library/reflection.tower
 library/script_import.tower
 library/script_application.tower
 library/script_native_watch.tower

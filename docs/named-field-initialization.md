@@ -12,10 +12,11 @@ var point: Point = { x: 3, y: 4 };
 var inferred = init(Point) { y: 4, x: 3 };
 var segment: Segment = { start: { x: 1, ..default }, end: default };
 point = { x: 8, ..default };
+var shifted: Point = { x: 12, ..point };
 ```
 
 Field names bind to the ordinary reflected struct fields. Each field must appear
-exactly once unless a final `..default` explicitly supplies a zero baseline.
+exactly once unless a final `..base` supplies an initial value of the same struct type.
 Unknown and duplicate fields are errors. Nested initializers inherit their field's
 type; ordinary exact typing, numeric range rules and generic type applications
 apply. `init(Type)` supplies an explicit type for inference. Parentheses are
@@ -24,9 +25,10 @@ transparent and trailing commas are allowed. An empty struct can use `init(Empty
 
 This is in-place construction. The destination is evaluated once, then field
 expressions and their writes execute in written order. Later fields can observe
-earlier writes through aliases. With `..default`, the entire target storage is
+earlier writes through aliases. A final `..base` evaluates its expression once
+and initializes the destination before the first explicit field. With `..default`, the entire target storage is
 zeroed **before** any field expression executes, including nested storage and
-padding. Without it, only the specified fields are written; padding is unspecified.
+padding. Without a base, only the specified fields are written and padding is unspecified.
 For example, `point = { x: point.y + 1, ..default };` reads the newly zeroed `y`
 and sets `x` to 1. Preserve this ordering when migrating existing assignments.
 

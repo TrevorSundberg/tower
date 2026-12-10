@@ -38,6 +38,7 @@ var KFunctionReference: u32 = 34;
 var KMetadataValue: u32 = 35;
 var KTypeReference: u32 = 36;
 var KTypeConstruct: u32 = 37;
+var KSyntaxProperty: u32 = 38;
 enum TypeConstructionKind: u32 { Integer = 0, Floating = 1, Pointer = 2, Array = 3 }
 var OAdd: u32 = 0;
 var OSub: u32 = 1;
@@ -73,7 +74,8 @@ var SI16: u32 = 13;
 var SU16: u32 = 14;
 var SFunction: u32 = 15;
 var SType: u32 = 16;
-var FoundationScalarLimit: u32 = 17;
+var SSyntax: u32 = 17;
+var FoundationScalarLimit: u32 = 18;
 var FoundationBuiltinScalarCount: usize = 13;
 var FoundationPointerDepthLimit: u32 = 16;
 var FoundationArrayLengthLimit: u64 = 1048576;

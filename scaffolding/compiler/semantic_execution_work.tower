@@ -150,7 +150,7 @@ fn semantic_executable_kernel(result: SemanticExecutable*): void {
     result.function = sem_defer_clone(&context, result.root, result.subject, clones, nodes);
     if sem_ok(&context) { foreach(var node in nodes) {
         var value = sem_get(node);
-        if value.binding == null || sem_get(value.binding).kind == KFunction { continue; }
+        if value.binding == null || value.kind == KSyntaxProperty || sem_get(value.binding).kind == KFunction { continue; }
         var local = sem_find(clones, null, value.binding);
         if local != null { value.binding = local.value; }
     } }

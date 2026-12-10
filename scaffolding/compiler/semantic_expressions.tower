@@ -25,8 +25,8 @@ var SurfaceDiscard: u32 = 108;
 var SurfaceCoalesce: u32 = 109;
 var SurfaceNullField: u32 = 110;
 var SurfaceNullIndex: u32 = 111;
-var SurfaceDefault: u32 = 112;
-var SurfaceDefaultStore: u32 = 113;
+var SurfaceStorageFill: u32 = 112;
+var SurfaceStorageFillStore: u32 = 113;
 var SurfaceInitializer: u32 = 114;
 var SurfaceInitializerStore: u32 = 115;
 var SurfaceShiftLeft: u32 = 14;
@@ -89,8 +89,10 @@ fn sem_surface_expected(c: SemanticContext*, n: void*, expected_type: Foundation
     return n;
 }
 
-// Aggregate defaults initialize destination storage, including value temporaries.
-fn sem_default(c: SemanticContext*, n: void*, expected_type: FoundationType*, destination: bool): void* {
+// A repeated byte has the same representation on every target endian order.
+// Nonzero patterns are usable on numbers and arrays of numbers. Arbitrary
+// nonzero bit patterns need not be valid references or opaque handles.
+fn sem_storage_fill(c: SemanticContext*, n: void*, expected_type: FoundationType*): void* {
     var value = sem_node_result(c, n, KOperand);
     if value == null { return default; }
     var type = expected_type;
@@ -98,26 +100,46 @@ fn sem_default(c: SemanticContext*, n: void*, expected_type: FoundationType*, de
     if annotation != null { type = sem_type(c, annotation); }
     if !sem_ok(c) { return n; }
     if type == null {
-        sem_fail(c, n, "default requires a target type or an explicit default(Type)");
+        sem_fail(c, n, "Storage initialization requires a target type or explicit type");
         return n;
     }
     sem_set_type(&value.type, type);
+    if type.pointers == 0 && type.scalar == SSyntax {
+        sem_fail(c, n, "A syntax handle requires captured syntax");
+        return n;
+    }
     if type.pointers == 0 && type.scalar == SType {
         sem_fail(c, n, "A type value requires an explicit type, not a zero default");
         return n;
     }
     if type.pointers == 0 && type.scalar == SVoid {
-        sem_fail(c, n, "default requires a non-void type");
+        sem_fail(c, n, "Storage initialization requires a non-void type");
         return n;
     }
-    if semantic_aggregate(type) {
-        if !destination {
-            sem_fail(c, n, "Aggregate default requires a complete declaration initializer or reset destination");
+    var byte_node = sem_member(n, "byte");
+    var byte = sem_literal_magnitude(c, byte_node, sem_tokens(c, byte_node));
+    if !sem_ok(c) { return n; }
+    if byte > 255 {
+        sem_fail(c, byte_node, "Storage fill byte must be between 0 and 255");
+        return n;
+    }
+    if byte != 0 {
+        var element = type;
+        while element.pointers == 0 && element.scalar == SArray { element = &sem_get(element.record).element; }
+        if element.pointers != 0 || !(semantic_integer(element) || semantic_float(element)) {
+            sem_fail(c, byte_node, "A nonzero storage fill requires numeric elements");
             return n;
         }
-        value.kind = SurfaceDefault;
+    }
+    if semantic_aggregate(type) {
+        value.kind = SurfaceStorageFill;
+        value.bits = byte;
         c.surface_expressions = true;
     } else {
+        var pattern = byte;
+        if byte != 0 {
+            for (var i: usize = 1; i < semantic_size(type); i++) { pattern = (pattern << 8) | byte; }
+        }
         if type.pointers == 0 && semantic_enum(type) {
             // Zero need not name an enum member. Preserve its ordinary compilable
             // conversion spelling instead of creating an unnamed enum constant.
@@ -125,12 +147,12 @@ fn sem_default(c: SemanticContext*, n: void*, expected_type: FoundationType*, de
             if !sem_ok(c) { return default; }
             underlying.record = null;
             value.kind = KConvert;
-            value.value = sem_surface_constant(c, n, underlying, 0);
+            value.value = sem_surface_constant(c, n, underlying, pattern);
             if value.value == null { return default; }
             c.surface_expressions = true;
         } else {
             value.constant = true;
-            value.bits = 0;
+            value.bits = pattern;
         }
     }
     return sem_surface_expected(c, n, expected_type);
@@ -212,11 +234,14 @@ fn sem_aggregate_initialization(c: SemanticContext*, n: void*, expected_type: Fo
     if !sem_ok(c) { return default; }
     for(var i: usize = 0; i < entries.length && sem_ok(c); i++) {
         var entry = sem_child(entries.data[i], 0);
-        if sem_is(entry, "TowerInitializerDefault") {
+        var base = sem_member(entry, "base");
+        if base != null {
             if initial.op != 0 || i + 1 != entries.length {
-                sem_fail(c, entry, "The ..default initializer must occur once, at the end");
+                sem_fail(c, entry, "An initializer base must occur once, at the end");
+                break;
             }
             initial.op = 1;
+            initial.value = sem_initial_value(c, base, type);
             continue;
         }
         var field = sem_node_result(c, entry, KAssign);
@@ -253,8 +278,11 @@ fn sem_aggregate_initialization(c: SemanticContext*, n: void*, expected_type: Fo
 }
 
 fn sem_initial_value(c: SemanticContext*, n: void*, expected_type: FoundationType*): void* {
+    var previous_type = c.context_type;
+    c.context_type = expected_type;
+    defer { c.context_type = previous_type; }
     var source = sem_surface_unwrap(n);
-    if sem_is(source, "TowerDefault") { return sem_default(c, source, expected_type, true); }
+    if sem_is(source, "TowerStorageFill") { return sem_storage_fill(c, source, expected_type); }
     if sem_is(source, "TowerInitializer") {
         if c.value_depth >= 128 {
             sem_fail(c, source, "Foundation expression nesting limit is 128");
@@ -963,9 +991,9 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
         }
         var initial = sem_surface_unwrap(right);
         var named = sem_is(initial, "TowerInitializer");
-        if !compound && semantic_aggregate(input) && (sem_is(initial, "TowerDefault") || named) {
+        if !compound && semantic_aggregate(input) && (sem_is(initial, "TowerStorageFill") || named) {
             value.value = sem_initial_value(c, initial, input);
-            value.kind = named ? SurfaceInitializerStore : SurfaceDefaultStore;
+            value.kind = named ? SurfaceInitializerStore : SurfaceStorageFillStore;
             sem_set_type(&value.type, sem_type_new(c, SVoid, 0, null));
         } else { value.value = sem_operand(c, right, input); }
         if sem_ok(c) {

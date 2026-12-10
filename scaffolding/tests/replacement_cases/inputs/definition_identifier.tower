@@ -1,0 +1,4 @@
+parse Statement = Identifier Identifier ';';
+parse Statement |= 'use' '(' $item:Identifier ')' ';' => replace { original $item; };
+[identifier] token Identifier = /new[A-Za-z]+/;
+use(newName);

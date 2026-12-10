@@ -157,6 +157,7 @@ struct FrontendModule {
     declarations: vector(void*);
     roots: vector(void*);
     grammar: ModuleGrammar;
+    root_grammars: vector(FrontendRevision*);
     state: u32;
     body: bool;
     companion: bool;
@@ -1580,7 +1581,18 @@ export fn frontend_module_import(module: FrontendModule*, node: void*, source: S
     return clean;
 }
 
+extern fn frontend_revision_retain(revision: FrontendRevision*): FrontendRevision*;
+extern fn frontend_revision_release(revision: FrontendRevision*): void;
+
+export fn frontend_module_root_grammar(module: FrontendModule*, index: usize): FrontendRevision* {
+    return index < module.root_grammars.length ? module.root_grammars.data[index] : null;
+}
+
 export fn frontend_module_record(module: FrontendModule*, root: void*, declaration: bool): void {
+    frontend_module_record_grammar(module, root, declaration, null);
+}
+
+export fn frontend_module_record_grammar(module: FrontendModule*, root: void*, declaration: bool, revision: FrontendRevision*): void {
     var node = entity_child_at(root, 0);
     if declaration {
         var value = bits(SyntaxNode*, compiler_node_get(node, CompilerSyntax));
@@ -1590,6 +1602,12 @@ export fn frontend_module_record(module: FrontendModule*, root: void*, declarati
         entity_retain(node);
         module_require(vector_push(&module.declarations, node));
     } else {
+        if !vector_reserve(&module.roots, module.roots.length + 1)
+            || !vector_push(&module.root_grammars, revision) {
+            module_clone_memory(module.graph);
+            return;
+        }
+        frontend_revision_retain(revision);
         entity_retain(root);
         module_require(vector_push(&module.roots, root));
     }
@@ -1862,6 +1880,8 @@ fn module_graph_destroy(graph: ModuleGraph*): void {
         vector_dispose(&current.grammar.rules);
         vector_dispose(&current.grammar.tokens);
         vector_dispose(&current.declarations);
+        foreach (var revision in &current.root_grammars) { frontend_revision_release(revision); }
+        vector_dispose(&current.root_grammars);
         vector_dispose(&current.roots);
         vector_dispose(&current.comments);
         vector_dispose(&current.dependencies);
@@ -2100,6 +2120,10 @@ fn module_clone(graph: ModuleGraph*, source: FrontendModule*): FrontendModule* {
         var declaration = source.declarations.data[i];
         if !vector_push(&result.declarations, declaration) { module_clone_memory(graph); return null; }
         entity_retain(declaration);
+    }
+    foreach (var revision in &source.root_grammars) {
+        if !vector_push(&result.root_grammars, revision) { module_clone_memory(graph); return null; }
+        frontend_revision_retain(revision);
     }
     foreach(var root in &source.roots) {
         var copied: usize = 0;

@@ -15,13 +15,16 @@ import semantic_evaluation;
 // Text is owned by ordinary entity relationship names; no context allocation
 // escapes into a retained component. Foundation output encodes resolved bindings.
 import semantic_program_types;
+import frontend_revision_types;
 import test_file_rule;
+import syntax_reflection;
 
 struct SemanticModuleLink {
     module: void*;
     base: usize;
     cyclic: bool;
     test_role: ModuleTestRole;
+    revision: FrontendRevision*;
 }
 
 struct SemanticImportLink {
@@ -34,6 +37,23 @@ struct SemanticImportProperty {
     supplier: void*; // Scope owned by this program's module registry.
     name: u8*;       // Decoded identifier on its attached import declaration.
     site: void*;
+}
+
+extern fn frontend_module_root_grammar(module: void*, index: usize): FrontendRevision*;
+extern fn frontend_revision_retain(revision: FrontendRevision*): FrontendRevision*;
+extern fn frontend_revision_release(revision: FrontendRevision*): void;
+
+fn sem_syntax_revision(c: SemanticContext*, node: void*): FrontendRevision* {
+    while node != null && c.program.modules != null {
+        var link = bits(SemanticModuleLink*, entity_component_data(entity_component_get(node, c.program.modules.owner_kind)));
+        if link != null && link.revision != null { return link.revision; }
+        if c.generics != null {
+            var original = generic_definition(c.generics, node);
+            if original != node { node = original; continue; }
+        }
+        node = sem_parent(node);
+    }
+    return null;
 }
 
 extern fn frontend_module_name(module: void*): u8*;
@@ -85,11 +105,12 @@ export fn sem_modules_begin(program: SemanticProgram*, base: usize): SemanticMod
     }
     var owner = sem_kind_result(registry, sizeof(SemanticModuleLink), alignof(SemanticModuleLink), &error);
     var imports = owner == null ? null : sem_kind_result(registry, sizeof(SemanticImportLink), alignof(SemanticImportLink), &error);
-    var scopes = imports == null ? null : sem_create_result(registry, &error);
+    var captures = imports == null ? null : sem_kind_result(registry, sizeof(CapturedSyntax), alignof(CapturedSyntax), &error);
+    var scopes = captures == null ? null : sem_create_result(registry, &error);
     if scopes == null { sem_module_error(program, error, base); return null; }
     var modules = bits(SemanticModules*, entity_component_data(entity_component_add_result(program.root, registry, &error)));
     if modules == null { sem_module_error(program, error, base); return null; }
-    *modules = { root: registry, owner_kind: owner, import_kind: imports, scopes: scopes, ..default };
+    *modules = { root: registry, owner_kind: owner, import_kind: imports, capture_kind: captures, scopes: scopes, ..default };
     program.modules = modules;
     return modules;
 }
@@ -167,7 +188,18 @@ export fn sem_module_record(program: SemanticProgram*, module: void*, base: usiz
     var registry = program.modules;
     var count = frontend_module_roots(module);
     for(var i: usize = 0; i < count; i++) {
-        if !sem_module_link(program, frontend_module_tree(module, i), registry.owner_kind, scope, base) { return false; }
+        var root = frontend_module_tree(module, i);
+        if !sem_module_link(program, root, registry.owner_kind, scope, base) { return false; }
+        var revision = frontend_module_root_grammar(module, i);
+        if revision != null {
+            var pinned = false;
+            foreach (var previous in &program.syntax_revisions) { if previous == revision { pinned = true; break; } }
+            if !pinned {
+                if !vector_push(&program.syntax_revisions, revision) { return sem_module_error(program, WorkBudgetError.Memory, base); }
+                frontend_revision_retain(revision);
+            }
+            bits(SemanticModuleLink*, entity_component_data(entity_component_get(root, registry.owner_kind))).revision = revision;
+        }
     }
     count = frontend_module_import_count(module);
     for(var i: usize = 0; i < count; i++) {

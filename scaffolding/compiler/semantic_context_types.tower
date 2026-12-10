@@ -224,6 +224,7 @@ struct SemanticContext {
     evaluation_depth: usize;
     unevaluated: bool;
     type_query_operand: void*;
+    context_type: FoundationType*;
     flow_results: void*;
     flow_count: usize;
     flow_dependencies: vector(void*);

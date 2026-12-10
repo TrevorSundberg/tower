@@ -6,7 +6,15 @@ with the platform `sha256sum` command and returns the compiler path. There is
 no installer, unpacking step, bootstrap cache or Python dependency on this path.
 `TOWER_BOOTSTRAP_COMPILER` remains an explicit development override.
 
-The current Linux x64 pin accepts unary `sizeof`, including fields, dereferences and
+The current Linux x64 pin runs source-defined layout, staging and initialization
+rules and ships the importable `library.reflection` module. Two successive
+Linux x64 builds from `7f700ccde` and the accompanying patch produced identical
+distributions on Debian 12 with LLVM 19.1.7. The 2,763,392-byte compiler has
+SHA-256 `e11be0e5a77a093785b8b7792a2090ff56c9b5f590399af778fc8ac8556fd9a8`.
+The package verifies 145 members. Its predecessor supplied the original
+grammar while the new checker and parse rules were bootstrapped.
+
+The previous Linux x64 pin accepts unary `sizeof`, including fields, dereferences and
 indexed operands. It was built on Debian 12 with LLVM 19.1.7 from
 `4503153de` and the adjacent source patch. Two native generations
 produced identical distribution trees. The 2,749,104-byte compiler has SHA-256

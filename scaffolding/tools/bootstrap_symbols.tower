@@ -77,6 +77,8 @@ fn bootstrap_symbol_allowed(unit: BootstrapUnit, windows: bool, wasm: bool, maco
         if bootstrap_symbol_in("work_signal_open work_thread_available work_thread_open compiler_node_get compiler_node_world compiler_world_worker_limit", symbol, length) { return true; }
     }
     if unit == BootstrapUnit.Interpreter {
+        // Staged reflection reads the capture registry retained by this compilation.
+        if bootstrap_symbol_in("entity_query_at entity_query_count", symbol, length) { return true; }
         // The mutually exclusive interpreter/evaluation entries own Publish;
         // semantic lookups and the shared arena retain their existing owners.
         if bootstrap_symbol_in("sem_context_snapshot sem_entry_arena sem_evaluation_get sem_find sem_known_binding sem_query_input_checked work_arena_dispose", symbol, length) { return true; }
@@ -179,6 +181,8 @@ fn bootstrap_symbol_allowed(unit: BootstrapUnit, windows: bool, wasm: bool, maco
             || bootstrap_symbol_in("syntax_template_holes_revision_result syntax_template_remap_revisions_result syntax_version_create_result syntax_version_lexicon_result syntax_version_release syntax_version_seed_result", symbol, length);
     }
     if unit == BootstrapUnit.Semantics {
+        // Syntax handles retain the grammar that interpreted the caller's token.
+        if bootstrap_symbol_in("frontend_module_root_grammar frontend_revision_retain frontend_revision_release syntax_revision_rule compiler_world_type_existing", symbol, length) { return true; }
         // Actual native imports for observation, owned generic leases and the
         // immutable declaration-stage page registration contract.
         if bootstrap_symbol_in("compiler_world_grammar entity_component_owner entity_register_stage_result", symbol, length) { return true; }

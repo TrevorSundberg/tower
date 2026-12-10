@@ -30,6 +30,7 @@ extern fn syntax_version_create_result(world: void*, grammar: FrontendRevision*,
 extern fn syntax_version_release(value: SyntaxVersion*): void;
 extern fn syntax_version_seed_result(value: SyntaxVersion*, definitions: FrontendRevision*, category: u8*, parent: void*, error: WorkBudgetError*): bool;
 extern fn syntax_version_lexicon_result(value: SyntaxVersion*, error: WorkBudgetError*): bool;
+extern fn lexicon_bind_identifier(value: void*, table: LexerTable*): void;
 extern fn syntax_replacement_candidate(owner: void*, category: u8*): SyntaxReplacement*;
 extern fn syntax_replacement_host(owner: void*): void*;
 extern fn syntax_replacement_sequence(owner: void*): void*;
@@ -70,6 +71,9 @@ fn template_build_text(text: vector(u8)*): u8* { return text.data ?? ""; }
 var TemplateAttemptFailed: u32 = 0;
 var TemplateAttemptReady: u32 = 1;
 var TemplateAttemptGrammarConflict: u32 = 2;
+// One grammar revision commonly alternates expression, type and statement
+// replacements with different typed holes. The prepare pass owns this cache.
+var TemplateStructureSlots: usize = 6;
 
 fn template_build_error(owner: void*, message: u8*): u32 {
     syntax_replacement_error(owner, message);
@@ -118,7 +122,8 @@ export fn syntax_replacement_attempt_reusing(context: void*, category: u8*, stru
     if session is null { return template_build_resource(owner, resource_error, "Unable to allocate replacement session"); }
     defer syntax_destroy(bits(void*, session));
     var sequence = template_build_node(syntax_replacement_sequence(owner), version);
-    var text = &template_build_node(sequence.replacement, version).text;
+    var source = template_build_node(sequence.replacement, version);
+    var text = &source.text;
     if !syntax_session_inputs_source(&session.inputs, text.data, text.length, "replacement") {
         return template_build_memory(owner, "Unable to allocate replacement source text");
     }
@@ -161,7 +166,7 @@ export fn syntax_replacement_attempt_reusing(context: void*, category: u8*, stru
     // A finite ledger must have the same headroom for a different next grammar.
     // Names, rule order, holes, terminals and parser profile are checked at lookup.
     if structures != null && table.budget == null {
-        if structures.world == null { *structures = {world: world, limit: 1, ..default}; }
+        if structures.world == null { *structures = {world: world, limit: TemplateStructureSlots, ..default}; }
         table.reuse = structures;
     }
     if table is not null { table.trace = entity_member_index(grammar.kinds.`match`, "parser.trace") != ~convert(usize, 0); }
@@ -175,6 +180,12 @@ export fn syntax_replacement_attempt_reusing(context: void*, category: u8*, stru
     }
     if !syntax_version_lexicon_result(grammar, &resource_error) {
         return template_build_resource(owner, resource_error, "Unable to allocate replacement lexical indexes");
+    }
+    // Retain the destination production and terminal IDs while reading names
+    // and capture holes using the lexical rule in effect at their definition.
+    if source.template_identifier != null {
+        var pattern = template_build_node(source.template_identifier, version).compiled;
+        lexicon_bind_identifier(grammar.lexicon, pattern.table);
     }
     var stream = parser_stream_create(sizeof(SyntaxTemplateInput*), ParserInputService.Template);
     if stream is null { return template_build_memory(owner, "Unable to allocate replacement input stream"); }

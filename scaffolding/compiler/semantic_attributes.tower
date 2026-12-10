@@ -42,7 +42,7 @@ fn sem_attributes_check(c: SemanticContext*): void {
         var attributes = sem_collect(c, sem_member(wrapper, "attributes"), "Attribute");
         if !sem_ok(c) { return; }
         foreach(var attribute in attributes) {
-            sem_comptime(c, attribute, null);
+            sem_required_operand(c, attribute, sem_member(attribute, "value"), null);
             if !sem_ok(c) { break; }
             var value = sem_get(attribute);
             if value.type.pointers != 0 || value.type.scalar != SStruct {

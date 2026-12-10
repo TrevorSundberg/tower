@@ -1,5 +1,5 @@
 import {after, test} from 'node:test';
-import {mkdir, readFile} from 'node:fs/promises';
+import {mkdir, readFile, readdir} from 'node:fs/promises';
 import {writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -25,7 +25,18 @@ try {
   if (error.code !== 'ENOENT') throw error;
 }
 
-const compiler = bytes ? await loadLLVM(bytes, console.error, builtins.foundation) : null;
+// Each Wasm compiler parses its source with the prelude shipped in its distribution.
+let compilerBuiltins = builtins;
+if (process.env.TOWER_CROSS_PRELUDE) {
+  const dir = process.env.TOWER_CROSS_PRELUDE;
+  const names = ['bedrock', 'foundation', 'foundation_syntax', 'tower', 'types',
+    ...(await readdir(resolve(dir, 'types'))).filter(name => name.endsWith('.tower'))
+      .map(name => 'types/' + name.slice(0, -6))];
+  compilerBuiltins = Object.fromEntries(await Promise.all(names.map(async name =>
+    [name, await readFile(resolve(dir, name + '.tower'), 'utf8')])));
+}
+const compiler = bytes ? await loadLLVM(bytes, console.error, compilerBuiltins.foundation,
+  compilerBuiltins.foundation, compilerBuiltins.bedrock, {tower:compilerBuiltins.tower, builtins:compilerBuiltins}) : null;
 const folder = 'playground/tests/fixtures/cross_compilation/';
 const suiteFile = async path => ({path, text:(await read(folder + path)).toString()});
 const shared = await Promise.all(['cross.tower', 'checks_test.tower'].map(suiteFile));

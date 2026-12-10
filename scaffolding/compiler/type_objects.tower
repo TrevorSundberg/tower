@@ -32,7 +32,7 @@ export fn type_object_abi_safe_result(type: FoundationType*, budget: WorkBudget*
     if error != WorkBudgetError.None { return error; }
     while pending.length != 0 {
         var current = pending.data[--pending.length];
-        if current.scalar == SType { return WorkBudgetError.None; }
+        if current.scalar == SType || current.scalar == SSyntax { return WorkBudgetError.None; }
         if current.scalar != SStruct && current.scalar != SArray && current.scalar != SFunction { continue; }
         if current.record == null { return WorkBudgetError.None; }
         var seen = false;

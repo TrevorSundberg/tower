@@ -1,0 +1,2 @@
+import tower;
+fn narrow(x: syntax(Statement)): syntax(Expression) { return x; }

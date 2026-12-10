@@ -651,6 +651,22 @@ identity ideas in the TODO do not supersede the current raw Foundation contract.
 
 ## Arbitrary values at compile time
 
+The first end-to-end acceptance case is an imported module defining the
+reflection operators, required evaluation and contextual default initialization.
+The module may use the same public Foundation queries as the compiler prelude.
+Use a second module with different surface spellings to check that the checker
+has no dependency on those names. Cover type versus value shadowing, target
+width, array extent, field padding, forward references and genuine layout
+cycles. An unevaluated side effect, a staged effect rejection and a destination
+evaluated once distinguish three different execution contracts.
+
+The [layout and syntax fixtures](../scaffolding/compiler/semantic_layout_test.tower)
+capture an expression in an explicitly typed local, store the handle in a
+field, and pass it through an imported function and its result. The returned
+handle compares equal to the original. Asking for its type leaves the captured
+increment unevaluated. See [the compile-time value goals](tower.md#compile-time-value-goals)
+for the capture rule, grammar compatibility and snapshot lifetime.
+
 The intended language accepts any Tower value as an input to, intermediate value
 of, or result from compile-time execution. This includes types, every scalar kind,
 whole structs and tagged values, strings, buffers, arrays and containers, trees,
@@ -869,6 +885,14 @@ permission to reorder or discard module initialization, capability reads, or
 observable compile-time effects. Keep tracked source imports in the project tree;
 later declaration-level use tracking may reduce reflection/emission without
 hiding source dependencies that were actually read.
+
+The prelude and imported modules use the same type, layout, byte
+initialization and staged evaluation queries. The language acceptance tests
+include a caller's increment captured in a local, forwarded through a field
+and a function, and queried for layout. Preserve distinct tests for type
+identity, target layout, operand side effects and diagnostic locations.
+Compiled syntax retains its snapshot identity. Cross-snapshot transport and
+explicit quotation are outside the current interface.
 
 ## Operators, pointers and syntax decisions
 

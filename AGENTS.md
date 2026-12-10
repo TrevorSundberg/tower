@@ -116,6 +116,14 @@ from any base commit recorded by a packaging script.
 
 ## Tower implementation and bootstrapping
 
+- For Language work, implement surface features in importable Tower source.
+  Give a user module the same capture, type, layout, staging and diagnostic
+  facilities as the standard prelude. Exercise a user-defined spelling in a
+  fixture, including capture into a local and forwarding an existing value.
+  Preserve target layout, source spans, effects and lazy dependency cycles.
+  Follow the [compile-time value goals](docs/tower.md#compile-time-value-goals)
+  when migrating the reflection, evaluation and initialization expressions.
+
 - Write all new project-owned code in `.tower`: compiler/runtime, libraries,
   tests, fixtures, tools, benchmarks, audits and temporary/one-off experiments.
   Do not add C++, Python or JavaScript implementations of logic Tower can own.

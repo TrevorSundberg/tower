@@ -5,6 +5,8 @@ import foundation_tags;
 import foundation_types;
 import frontend_compilation;
 import parser_types;
+import syntax_view;
+import semantic_syntax_values;
 import semantic_context;
 import semantic_definitions;
 import semantic_lifecycle;
@@ -138,6 +140,11 @@ export fn semantic_type_equal(a: FoundationType*, b: FoundationType*): bool {
     if a.scalar != b.scalar || a.pointers != b.pointers || a.denied_arithmetic != b.denied_arithmetic {
         return false;
     }
+    if a.record != b.record && a.scalar == SSyntax {
+        var left = bits(SyntaxRuleView*, a.record);
+        var right = bits(SyntaxRuleView*, b.record);
+        return sem_rule_includes(left, right) && sem_rule_includes(right, left) && a.pointer_bytes == b.pointer_bytes;
+    }
     if a.record != b.record {
         if a.scalar != SFunction || a.record == null || b.record == null { return false; }
         var left = sem_get(a.record);
@@ -159,7 +166,7 @@ export fn semantic_enum(t: FoundationType*): bool {
     var nominal = t.record != null;
     nominal &&= t.scalar != SStruct;
     nominal &&= t.scalar != SArray;
-    nominal &&= t.scalar != SFunction;
+    nominal &&= t.scalar != SFunction && t.scalar != SSyntax;
     return nominal;
 }
 
@@ -376,6 +383,11 @@ fn sem_set_type(out: FoundationType*, t: FoundationType*): void {
 fn sem_type_name(c: SemanticContext*, t: FoundationType*): u8* {
     if !sem_ok(c) || t == null { return null; }
     var name: u8* = "";
+    if t.scalar == SSyntax {
+        name = sem_cat(c, "syntax(", sem_cat(c, bits(SyntaxRuleView*, t.record).name, ")"));
+        for (var i: u32 = 0; i < t.pointers; i++) { name = sem_cat(c, name, "*"); }
+        return name;
+    }
     if t.scalar == SFunction {
         var signature = sem_get(t.record);
         name = sem_cat(c, "function(", sem_type_name(c, &signature.element));
@@ -639,7 +651,7 @@ fn sem_literal(c: SemanticContext*, n: void*): bool {
             }
         }
     }
-    if sem_is(n, "TowerDefault") { return sem_member(n, "type") == null; }
+    if sem_is(n, "TowerStorageFill") { return sem_member(n, "type") == null; }
     if sem_is(n, "TowerInitializer") { return sem_member(n, "type") == null; }
     if sem_is(n, "TowerExpression") || sem_is(n, "TowerComma") {
         var right = sem_member(n, "right");

@@ -53,6 +53,7 @@ extern fn compiler_world_type(world: void*, kind: u32): void*;
 extern fn compiler_world_work_budget(world: void*): WorkBudget*;
 extern fn compiler_world_type_result(world: void*, kind: u32, error: WorkBudgetError*): void*;
 extern fn entity_component_data(component: void*): void*;
+extern fn entity_retain(node: void*): usize;
 extern fn entity_child_at(parent: void*, index: usize): void*;
 extern fn tower_node_attach(child: void*, parent: void*): void;
 extern fn tower_node_get_child_member(parent: void*, name: u8*): void*;
@@ -172,6 +173,17 @@ fn syntax_session_read_declaration(value: SyntaxSession*, construct: void*, rule
     if syntax_kind is null { return false; }
     var ready = rule ? syntax_read_rule_result(construct, value.inputs.source, match_kind, syntax_kind, &error, &value.resource_error)
         : syntax_read_token_result(construct, value.inputs.source, match_kind, syntax_kind, skipped, &error, &value.resource_error);
+    if ready && rule {
+        var body = syntax_session_node(construct).replacement;
+        if body != null {
+            var count: usize;
+            var identifier = syntax_revision_reference(value.pins.version.grammar, "Identifier", 10, 0, &count, syntax_kind);
+            if identifier != null {
+                entity_retain(identifier);
+                syntax_session_node(body).template_identifier = identifier;
+            }
+        }
+    }
     if !ready {
         if error.length == 0 { syntax_session_error(value, "Unable to allocate grammar declaration"); }
         else { syntax_session_error_bytes(value, error.data, error.length); }
@@ -437,7 +449,7 @@ fn syntax_session_next(value: SyntaxSession*, declarations: ParserStructureCache
         }
         value.comment_cursor = value.cursor;
     }
-    if value.inputs.module is not null && !value.formatting { frontend_module_record(bits(FrontendModule*, value.inputs.module), root, value.declaration); }
+    if value.inputs.module is not null && !value.formatting { frontend_module_record_grammar(bits(FrontendModule*, value.inputs.module), root, value.declaration, value.pins.grammar); }
     var result = root;
     root = null;
     return result;

@@ -178,7 +178,7 @@ fn sem_capture_clone_range(c: SemanticContext*, result: SemanticCapture*): void 
     foreach(var node in nodes) {
         var value = sem_get(node);
         if value.kind == KDeclare { value.global = false; }
-        if value.binding == null || sem_get(value.binding).kind == KFunction { continue; }
+        if value.binding == null || value.kind == KSyntaxProperty || sem_get(value.binding).kind == KFunction { continue; }
         var local = sem_find(clones, null, value.binding);
         if local != null { value.binding = local.value; }
     }

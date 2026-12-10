@@ -17,22 +17,24 @@ if [[ ! -s $TOWER_TEST_WASM ]]; then
   echo "Missing current test reactor at $TOWER_TEST_WASM. Build the current browser-wasi tower-browser target first." >&2
   exit 1
 fi
-# Cache only the eight input blobs from the public release. The current reactor,
+# Pin the published compiler, its grammar and the target inputs together. The current reactor,
 # source revision, generated images, tests and expected image hashes stay per run.
 export TOWER_CROSS_BUILD=$out/build
+export TOWER_CROSS_PRELUDE=$TOWER_CROSS_BUILD
+members=(bedrock.tower foundation.tower foundation_syntax.tower tower.tower types.tower types targets tower-cross.wasm.gz)
 mkdir -p "$TOWER_CROSS_BUILD/browser-wasi-llvm"
 stage_public_inputs() (
   cache_dir=${XDG_CACHE_HOME:-$HOME/.cache}/tower/published-linker
   mkdir -p "$cache_dir"
   exec 9<"$cache_dir"
   flock -x 9
-  cached=$cache_dir/$pin.tar
+  cached=$cache_dir/$pin-prelude.tar
   local_copy=$out/public-linker-inputs.tar
   pending=
   trap 'rm -f -- "$local_copy"; if [[ -n $pending ]]; then rm -f -- "$pending"; fi' EXIT
   # Digest of the normalized, uncompressed tar of targets and tower-cross.wasm.gz
   # at the immutable commit above. Check a private copy before extracting it.
-  expected=315da1a4b33e7458e7ffa1d41564c89c7fe3dd3f9ac89f1023ff93bbc40dcced
+  expected=1416240cb26d81ec55f284d8db6bc21ddcef52987dc31501c4bbc0faf1977e43
   verify_snapshot() {
     printf '%s  %s\n' "$expected" "$1" | sha256sum --strict --check --status
   }
@@ -43,24 +45,24 @@ stage_public_inputs() (
 
   git init -q --bare "$release"
   git -C "$release" fetch --depth=1 --filter=blob:none https://github.com/TrevorSundberg/tower.git "$pin"
-  git -C "$release" archive "$pin" tower-cross.wasm.gz targets | tar -xC "$TOWER_CROSS_BUILD"
+  git -C "$release" archive "$pin" "${members[@]}" | tar -xC "$TOWER_CROSS_BUILD"
   pending=$(mktemp "$cache_dir/.inputs.XXXXXXXX")
   LC_ALL=C tar --format=ustar --sort=name --mtime=@0 --numeric-owner --owner=0 --group=0 \
-    --mode=u=rwX,go=rX -cf "$pending" -C "$TOWER_CROSS_BUILD" targets tower-cross.wasm.gz
+    --mode=u=rwX,go=rX -cf "$pending" -C "$TOWER_CROSS_BUILD" "${members[@]}"
   verify_snapshot "$pending" || { echo "Pinned public linker inputs differ at $pin" >&2; return 1; }
   mv -fT -- "$pending" "$cached"
 )
 if [[ $# == 1 ]]; then
   stage_public_inputs
 else
-  git -C "$release" archive "$pin" tower-cross.wasm.gz targets | tar -xC "$TOWER_CROSS_BUILD"
+  git -C "$release" archive "$pin" "${members[@]}" | tar -xC "$TOWER_CROSS_BUILD"
 fi
 set -x
 cross=$TOWER_CROSS_BUILD/browser-wasi-llvm/tower-cross.wasm
 gzip -dc "$TOWER_CROSS_BUILD/tower-cross.wasm.gz" > "$cross"
 (
   cd "$TOWER_CROSS_BUILD"
-  sha256sum tower-cross.wasm.gz browser-wasi-llvm/tower-cross.wasm targets/*
+  sha256sum tower-cross.wasm.gz browser-wasi-llvm/tower-cross.wasm targets/* *.tower types/*.tower
 ) > "$out/release-inputs.sha256"
 reactor_sha=$(sha256sum < "$TOWER_TEST_WASM")
 printf '%s  tower.wasm\n' "${reactor_sha%% *}" > "$out/test-reactor.sha256"

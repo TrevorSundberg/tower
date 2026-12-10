@@ -114,6 +114,7 @@ fn named_initialization_tests(modules: void*, root: u8*): void {
     named_initialization_reject(modules, "import tower;struct P{x:i32;y:bool;}var p:P={1,convert(i32,23)};", "Expected bool, got i32");
     named_initialization_reject(modules, "import tower;struct P{x:i32;}var p:P={..default,x:1};", "once, at the end");
     named_initialization_reject(modules, "import tower;struct P{x:i32;}var p:P={..default,..default};", "once, at the end");
+    named_initialization_reject(modules, "import tower;struct P{x:i32;}var b:bool=true;var p:P={..b};", "Expected P, got bool");
     named_initialization_reject(modules, "import tower;var p={x:1};", "requires a target type");
     named_initialization_reject(modules, "import tower;var p=init(i32){x:1};", "requires a struct type");
     named_initialization_reject(modules, "import tower;struct P{x:i32;}struct Q{x:i32;}var p:P=init(Q){x:1};", "Expected P");

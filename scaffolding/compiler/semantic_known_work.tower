@@ -158,7 +158,7 @@ fn semantic_known_kernel(result: SemanticKnownWork*): void {
             }
             if value.kind == KAddress { sem_known_write(&context, result, value.value); }
             if value.kind == KAssign || value.kind == SurfaceAssign || value.kind == SurfaceModify
-                || value.kind == SurfaceDefaultStore || value.kind == SurfaceInitializerStore {
+                || value.kind == SurfaceStorageFillStore || value.kind == SurfaceInitializerStore {
                 sem_known_write(&context, result, value.target);
             }
         }

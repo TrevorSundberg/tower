@@ -1,4 +1,5 @@
 import tower;
+import frontend_revision_types;
 import .library.vector;
 import .library.work_budget_types;
 
@@ -7,6 +8,7 @@ struct SemanticModules {
     root: void*;
     owner_kind: void*;
     import_kind: void*;
+    capture_kind: void*;
     property_kind: void*;
     scopes: void*;
 }
@@ -31,4 +33,5 @@ struct SemanticProgram {
     resource: SemanticResourceFailure;
     test_mode: bool;
     test_count: usize;
+    syntax_revisions: vector(FrontendRevision*);
 }

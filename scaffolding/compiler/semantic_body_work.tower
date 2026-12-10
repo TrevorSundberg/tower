@@ -392,6 +392,10 @@ fn sem_body_tree(c: SemanticContext*, source: void*, nodes: vector(void*)*, name
         || sem_body_type_name(c, node, names)) {
             return false;
         }
+        if sem_is(node, "TowerTypeProperty") {
+            var input = sem_member(node, "type") ?? sem_member(node, "operand");
+            if sem_body_type_structure(c, input, names) { return false; }
+        }
         if sem_is(node, "CoreCall") {
             if sem_type_identity_call(c, node) { return false; }
             var name = sem_member(node, "name");

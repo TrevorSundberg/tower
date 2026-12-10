@@ -215607,3 +215607,178 @@ Two original and two Tower worlds ran the same 2,048 cycles with authored or dyn
 The existing authored four-entity prefab workload, 192 clones per sample, ran on Ryzen 7 7800X3D core 6 under Linux x86-64, Clang 19 -O3, five fresh processes and 15 measured samples after five warmups per process. Base median was 48.413 microseconds (10th–90th percentile 44.377–50.895). The changed median was 45.324 microseconds (43.360–48.519). In the three-clone allocation probe both trees made 13 grants and 13 releases, peaked at 17,904 tracked bytes and retained zero. These intervals cover subtree creation. Standalone full-match throughput and memory parity remain open.
 
 Portal prefab support reached main at `adaff62dfbfd4e6293a009c8e8095c38bd36e0aa` after the complete local recipe passed in 782 seconds. The original combined suite's portal tests produced four actual portal clones. The typed Tower subtree copier matched all four partner remaps, retained source bytes and enabled states. Central Jenkins 453 for the earlier ghost-state revision aborted in Windows and Apple package handoffs after 215 applicable browser tests passed in 13.7 minutes. Its desktop shader-emitter edit took 7.6 minutes. Full local and central results remain separately recorded.
+### December 10 — User-defined reflection, staged evaluation and defaults
+
+The owner directed Language to move the surface semantics into importable
+Tower code. The initial research on c56aee768 ran an independent type-query
+spelling in a local annotation and in a type-value comparison. At both
+pointer widths it preserved the increment operand. A different rule that
+unconditionally took decltype measured the four-byte metatype for u8. A
+full size operator must distinguish the denoted type from a value's type.
+
+The owner requested implicit capture through the expected syntax value type
+and deferred explicit quotation. The implementation goal includes local
+variables, fields, arguments and returns. Public reflection must use tracked
+queries on the caller's syntax entity. A local alias to a captured operand
+must preserve the original binding and source location. The six public
+forms still require implementation and exact-tree qualification.
+
+The layout prototype defines `sizeof`, `alignof`, `bytesof` and
+`countof` as Tower replacements. An imported module defines its own
+`storage_width` and `fixed_slots` spellings using the same projections.
+A forward fixed array gave extent 7 with one and four workers. Querying
+an indexed expression left its index unchanged. A pointer-containing
+record gave alignment 4 on wasm32 and 8 on x86-64. The first operand-layout
+build rejected a local type-valued binding in `sizeof((T))`. Registering
+layout inputs with body type discovery fixed that regression. The layout
+and iteration companion tests passed. The invalid pointer and missing
+field fixtures retained their operand locations with one and four workers.
+
+This increment still uses syntax-tree replacements and Foundation type
+queries. The separate work on first-class syntax values, required staged
+evaluation and expected-type initialization remains open. The Language
+Fleet prompt was updated and read back at revision 1.
+
+The 353.350-second interrupted attempt and the failed 440.487-second qualification have separate checkpoint logs. The latter exposed old browser and macOS compilers reading a newer language module.
+
+The seven published cross-compiler tests passed using the prelude from the
+same release as the pinned Wasm compiler. The bound-vertex compiler produced
+arm64 Mach-O objects from the current window and observer sources with its
+installed grammar. The handoff combines those language files with the selected
+application's modules through a private module directory. No test was removed.
+
+The combined implementation now defines all six public forms and `decltype`
+with Tower parse rules. The bare Foundation grammar also declares its
+parenthesized size and alignment forms. Both use the same target layout
+queries. The compiler's builtin name lookup no longer selects either form.
+The regular library inventory now includes `library.reflection`.
+
+The two successive Linux x64 distributions built from 330e020cc and the
+source patch were byte-identical. Both compilers had SHA-256
+`2e94bd85997499120db75e9c021b954e18f20dd3453f8e17527b4fa34a0aa69c`.
+With the installed compiler, all six semantic layout tests and 31 staged
+diagnostic tests passed. An imported function used a captured increment in
+a type annotation and a staged size query. The checked and fast interpreters
+at both pointer widths and a linked x86-64 executable each returned 42 with
+the increment unevaluated. Raw Foundation measured an eight-byte record
+with four-byte alignment. The strict interpreter still applies its ordinary
+execution and effect restrictions to staged evaluation.
+
+The optimized Mach-O and PE fixture images matched the preceding layout build
+byte for byte. In the raw arm64, x64 and Windows CLI disassemblies, exactly two
+immediates changed per program. Both pass the diagnostic source offset to
+`tower_trap`. The encoding changed by 1,687 bytes on each target after the
+prelude grew. The linker checks validated both Mach-O linkers and all CLI
+headers before updating the raw-image hashes.
+
+The full run on 76ee035318ba passed the native and sanitizer lanes. The
+IDE fixture then found missing completions inside a discarded Foundation
+layout call. A replacement-generated argument can span the entire call.
+The checker now continues to the argument containing the caller's actual
+token. It also accepts every valid operand type when the outer result has
+an expected size type. The focused IDE suite passed with the original
+incomplete-statement example and an added typed-initializer regression.
+The bootstrap dependency comparison found two read-only ECS dependencies
+used by interpreter reflection. The exact-symbol contract and focused
+symbol tests now cover both on all four comparison targets.
+
+The revised compiler reproduced its full distribution on the next generation
+at SHA-256 e11be0e5a77a093785b8b7792a2090ff56c9b5f590399af778fc8ac8556fd9a8.
+A staged query through an imported function resolved a later u16[3] global
+to six bytes, and a separate annotation resolved its element type. Both
+one-worker and four-worker execution printed 6 and 42.
+
+The subsequent full run reached the semantic unit after the interpreter
+unit passed. Its verifier reported the five new dependencies for retained
+grammar revisions, rule lookup and the final syntax-property publication.
+After recording those interfaces, the full standalone bootstrap comparison
+passed for all seven default units at all four target triples, including
+object/IR agreement and explicit grammar inputs.
+
+The edited-grammar execution tests exposed a dependency in the discarded
+Foundation layout form. Overriding either call rule made the prelude's
+conversion call unparseable. A discarded layout projection now uses the
+ordinary expression-statement handler. Both original fixtures report the
+missing call capture at the use site. The unoptimized Apple and Windows
+image changes adjust the two source-offset constants by the prelude's byte
+length change. The optimized images matched.
+
+On the Language machine, two interleaved single-worker runs of the unchanged
+structs example took 0.36–0.41 seconds with the new prelude before parser
+tuning. Callgrind attributed 52% of the dynamic instructions to replacement
+preparation. Template parsing now visits productions reachable from the
+destination and inherits all lexical identities. A bounded cache retains
+six parser structures during replacement validation in an unbudgeted world.
+The same example took 0.29 seconds twice with identical output. The previous
+public compiler took 0.19–0.20 seconds. Both self-hosted compiler generations
+and their complete runtime trees matched.
+
+### 2026-12-10 — Contextual default in a named initializer
+
+A trailing `..base` parses an ordinary value of the enclosing struct type.
+The checker captures the destination once. It initializes it from the base
+before applying the explicit fields in written order. The prelude's ordinary
+`default` replacement now supplies the zero baseline in `..default`.
+An imported module can define another spelling in the same position.
+
+The seven layout tests include a side-effecting base, a saved struct,
+an overriding field that observes the base's side effect, and a user-defined
+zero initializer. A separate executable returned 42 in both interpreters
+at both pointer widths and on native Linux x64. A boolean base produced
+“Expected P, got bool” at the supplied expression.
+
+The preceding tree passed all native suites, both sanitizers, bootstrap
+comparisons, 533 Node tests, platform handoffs and deployment verification.
+Its browser run reached case 160 of 217 at the local time limit. The prelude
+now uses Bedrock attributes while declaring the expression grammar and
+activates full expression-valued attributes once. An experimental shared
+raw Foundation expression rule changed bytecode on a second encoding.
+Restoring the raw grammar made Foundation text and bytecode byte-identical
+across a second parse at both pointer widths. Three idle runs of the
+structs example took 0.20 seconds each, against 0.29 before the attribute
+change. The original edited-call fixtures report missing captures at the edits.
+Both clean Linux self-hosts produced compiler SHA-256
+`25aa825c15b9b2907f693386612b44e8ead458f31fba427712861b96dfe24af7`.
+All seven optimized Mach-O and PE fixture images matched the preceding
+build. Disassembling the seven raw images identified the same two source
+offsets advancing by the 314-byte change in the prelude.
+
+The full browser run caught an identifier edit reinterpreting names inside
+an imported replacement. The previous compiler failed on its own
+`$operand`. With definition-site identifier recognition, the three-line
+Foundation fixture reports the edited declaration at line 3, column 7. A
+user-defined layout rule still accepts a caller variable written with the
+new identifier spelling. A scanner fixture covers both the template's own
+identifier and a spliced identifier.
+
+Activating both range rules with the final statement grammar reduced the
+cold structs example from 0.20 to 0.18 seconds over three runs. Typed and
+inferred range loops produced 9 together. Both self-host distributions
+matched with compiler SHA-256
+`c2497b417220f296a8434b50d2670d473d344df8213566253a7dde9d5b3e256e`.
+All seven optimized image fixtures matched. Each raw image changed only
+at the two source offsets, by the same 15 bytes added to the prelude.
+
+The unbraced-while Node fixture showed that regrouping the range rules
+changed the expected-token diagnostic for `while true break;`. Restoring
+the statement productions preserves the diagnostic, including `not_eq`.
+The focused Node fixture now passes. The Playwright Identifier edit fixture
+also passes in all three editors with the definition-site lexical rule.
+
+Reusing the six-entry parser structure cache across replacement-template
+rebuilds in an unbudgeted compiler world brought the structs example back
+to 0.18 seconds from 0.20 seconds with the restored grammar. Four cold,
+single-job runs gave the same elapsed time. Finite-budget builds use their
+original path. A range-prefix comparison optimization was discarded after
+it produced no measurable improvement. Two complete self-host distributions
+matched byte for byte with compiler SHA-256
+`9756f78c520a192a3094176279dd58fd5b559430df5bcfe948a25caa52b1ee50`.
+
+The native parser suite exposed a cache ownership regression in that build.
+A direct template preparation supplies a private cache and checks that it
+receives the table, including when it retries with a different source.
+Cache selection now happens in the grammar-version builder. Direct calls
+keep their supplied cache, and finite-budget calls retain their original
+allocation behavior. The complete focused parser binary passed in 1.08 s.
+Two independent self-host distributions matched again, with compiler SHA-256
+`c0226a5e84d3deb0b74b6ac4b86380932f4bfb036d45771a6647e2b85bec2516`.

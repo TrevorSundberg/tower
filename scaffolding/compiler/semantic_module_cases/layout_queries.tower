@@ -1,0 +1,20 @@
+import tower;
+
+parse TowerExpression |= 'storage_width' '(' $operand:TowerExpression ')'
+    => replace { operand_layout($operand).size };
+parse TowerExpression |= 'fixed_slots' '(' $operand:TowerExpression ')'
+    => replace { type_layout(decltype($operand)).extent };
+
+fn has_fixed_slots(T: type): bool {
+    return type_layout(T).is_array;
+}
+
+parse CoreType |= 'caller_type' '(' $operand:TowerExpression ')'
+    => replace { inspect_operand($operand).static_type };
+parse TowerExpression |= 'during_build' '(' $operand:TowerExpression ')'
+    => replace { inspect_operand($operand).staged_value };
+parse TowerExpression |= 'cleared' => replace { init_bytes(0) };
+
+fn forward_expression(tree: syntax(Expression)): syntax(Expression) { return tree; }
+
+parse TowerExpression |= 'painted' => replace { init_bytes(context_of().expected_type, 1) };

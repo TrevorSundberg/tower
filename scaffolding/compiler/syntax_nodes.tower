@@ -144,6 +144,7 @@ export fn syntax_node_dispose(value: SyntaxNode*): void {
     syntax_node_source(value, null);
     syntax_node_pattern(value, null);
     syntax_node_replacement(value, null);
+    if value.template_identifier != null { entity_release(value.template_identifier); }
 }
 
 struct SyntaxComparison {
@@ -258,6 +259,9 @@ export fn syntax_nodes_equal_result(left: void*, right: void*, kind: void*, loca
             }
         }
         ok &&= syntax_comparison_push(&pending, x.replacement, y.replacement, &storage, budget, error);
+        if locations && x.template_identifier != y.template_identifier {
+            ok &&= syntax_comparison_push(&pending, x.template_identifier, y.template_identifier, &storage, budget, error);
+        }
         for(var index: usize = 0; index < x.attributes.length && ok; index++) {
             ok = syntax_comparison_push(&pending, x.attributes.data[index], y.attributes.data[index], &storage, budget, error);
         }

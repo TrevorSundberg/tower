@@ -2,6 +2,17 @@
 
 Import `tower` to use `default` with an expected type, or `default(Type)` with an
 explicit type. Ordinary names and parenthesized type applications resolve the type.
+The Tower prelude expands these two forms to `init_bytes(0)` and
+`init_bytes(Type, 0)`. A user rule can select another byte pattern for
+numeric storage. For example, `init_bytes(context_of().expected_type, 1)`
+fills a destination of type `u16[3]` with three values of 257.
+
+In a named struct initializer, `..` supplies the base value from which
+explicit fields are updated. The base is evaluated once, before the
+explicit fields, and has the struct's expected type. For example,
+`{ x: 4, ..default }` starts from zero and `{ x: 4, ..previous }` starts
+from the contents of `previous`. A function or imported replacement can
+supply the base in the same position.
 
 ```tower
 import tower;
@@ -32,8 +43,8 @@ This is raw initialization/reset, not a constructor or ownership operation. A
 zero representation may violate a library invariant; keep its initialization
 function when required. Resetting an owning object does not release its resources;
 dispose them first. No automatic drop, clone, move, bounds check or trap unwinding
-is introduced. Byte fills of partial storage, nonzero patterns, externally sized
-buffers and allocation batches remain explicit `fill` calls.
+is introduced. Use `init_bytes` for a typed numeric destination and `fill` for partial
+storage, externally sized buffers and allocation batches.
 
 Scalar defaults work in ordinary compile-time execution. Aggregate defaults use
 the same memory operations as handwritten Foundation; the current strict staged

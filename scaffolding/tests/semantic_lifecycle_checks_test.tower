@@ -20,7 +20,7 @@ fn lifecycle_pin_evaluation(payload: void*, phase: GrammarPhase, entering: bool,
         if entering { return; }
         for(var i: usize = 0; i < entity_query_count(pin.matches); i++) {
             var node = entity_component_owner(entity_query_at(pin.matches, i));
-            if compiler_node_label(node, "TowerComptime") && sem_member(node, "value") != null {
+            if compiler_node_label(node, "CoreRequiredValue") && sem_member(node, "value") != null {
                 assert(pin.subject == null, "Aggregate fixture has one staged expression");
                 pin.subject = bits(Entity*, node);
             }

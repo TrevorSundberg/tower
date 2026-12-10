@@ -228,6 +228,12 @@ export fn lexicon_skip(value: SyntaxLexicon*, source: u8*, length: usize, start:
     }
 }
 
+export fn lexicon_bind_identifier(value: SyntaxLexicon*, table: LexerTable*): void {
+    foreach (var &entry in &value.tokens) {
+        if entry.identifier { entry.table = table; return; }
+    }
+}
+
 export fn lexicon_identifier(value: SyntaxLexicon*, source: u8*, length: usize, start: usize): usize {
     var index: usize = 0;
     loop {

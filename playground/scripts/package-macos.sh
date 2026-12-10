@@ -118,6 +118,18 @@ else
     package=$stage/package
     args=("$package" "$sdk/SDL3.framework" "$sdk/macOS" "$sdk/libSystem.tbd" "$sdk/notices")
     git -C "$source" rev-parse HEAD > "$payload/app-source.txt"
+    # Application imports come from its selected tree. Language modules must
+    # match the pinned compiler that consumes them. Keep both inputs explicit.
+    pair_modules() {
+        local application=$1 language=$2 destination=$3 name
+        mkdir "$destination"
+        ln -s "$application/scaffolding/"* "$destination/"
+        for name in bedrock.tower foundation.tower foundation_syntax.tower tower.tower types.tower; do
+            [[ -e $language/$name ]] || die "Missing compiler module $language/$name"
+            ln -sfnT "$language/$name" "$destination/$name"
+        done
+        if [[ -d $language/types ]]; then ln -sfnT "$language/types" "$destination/types"; fi
+    }
     if [[ $mode == bound-vertex ]]; then
         artifact=bound-vertex-macos-window
         compiler_revision=$bound_revision
@@ -129,10 +141,12 @@ else
         tar -xzf "$archive" -C "$kit"
         (cd "$kit" && sha256sum -c --quiet SHA256SUMS)
         export TOWERC=$kit/towerc
+        export TOWER_WINDOW_MODULE_ROOT=$stage/modules
+        pair_modules "$app" "$kit/share/tower" "$TOWER_WINDOW_MODULE_ROOT"
         (cd "$app" && "$example/package.sh" --bound-vertex "${args[@]}")
         cp "$package/Tower-Bound-Vertex-macOS-universal.tar.gz" "$package/slices/arm64/runtime.o" "$payload/"
         (cd "$app" && "$TOWERC" scaffolding/examples/macos_window/bound_vertex_observer.tower \
-            --foundation scaffolding/foundation.tower --library --jobs 1 --emit object --target arm64-apple-macos11 \
+            --foundation "$TOWER_WINDOW_MODULE_ROOT/foundation.tower" --library --jobs 1 --emit object --target arm64-apple-macos11 \
             --depfile "$payload/observer.d" -o "$payload/observer.o")
         sha256sum "$TOWERC" > "$payload/compiler.sha256"
         echo "$compiler_revision" > "$payload/compiler-source.txt"
@@ -151,24 +165,29 @@ else
             compiler_root=$stage/tools
         fi
         export TOWERC=$compiler_root/build/native/towerc
+        export TOWER_WINDOW_MODULE_ROOT=$stage/modules
+        pair_modules "$source" "$compiler_root/build/native/share/tower" "$TOWER_WINDOW_MODULE_ROOT"
         "$example/package.sh" "${args[@]}"
         archive=Tower-Shader-Window-macOS-universal.tar.gz
         mv "$package/$archive" "$payload/"
         (cd "$compiler_root" && sha256sum build/native/towerc) > "$payload/compiler.sha256"
         echo "$compiler_revision" > "$payload/compiler-source.txt"
         slice=$package/slices/arm64
-        grep -F "$source/scaffolding/examples/tower_vulkan_window.tower" "$slice/sample.o.d"
+        # The historical display checkout uses its original package driver.
+        grep -F -e "$TOWER_WINDOW_MODULE_ROOT/examples/tower_vulkan_window.tower" \
+            -e "$source/scaffolding/examples/tower_vulkan_window.tower" "$slice/sample.o.d"
         geometry=$payload/geometry
         mkdir "$geometry"
         cp "$slice"/{sample.o,runtime.o,sample.o.d} "$package/bundle_entry.tower" "$geometry/"
         "$TOWERC" "$example/geometry_observer.tower" --library --emit object --jobs 1 --target arm64-apple-macos11 \
-            --bedrock "$source/scaffolding/bedrock.tower" --foundation "$source/scaffolding/foundation.tower" -o "$geometry/observer.o"
+            --bedrock "$TOWER_WINDOW_MODULE_ROOT/bedrock.tower" --foundation "$TOWER_WINDOW_MODULE_ROOT/foundation.tower" -o "$geometry/observer.o"
         (cd "$geometry" && sha256sum ./*.o ./*.d ./*.tower > SHA256SUMS && sha256sum -c SHA256SUMS)
         { clang-19 --version; ld64.lld-19 --version; spirv-val --version; "$sdk/bin/rcodesign" --version; } > "$payload/build-tools.txt"
         (cd "$payload" && wc -c "$archive" && sha256sum "$archive" | tee archive.sha256)
         if [[ $display ]]; then
+            pair_modules "$app" "$compiler_root/build/native/share/tower" "$stage/inventory-modules"
             "$TOWERC" "$app/scaffolding/examples/macos_window/display_inventory.tower" --library --emit object --jobs 1 \
-                --target arm64-apple-macos11 --foundation "$app/scaffolding/foundation.tower" -o "$payload/inventory.o"
+                --target arm64-apple-macos11 --foundation "$stage/inventory-modules/foundation.tower" -o "$payload/inventory.o"
             (cd "$payload" && sha256sum inventory.o > inventory.sha256)
         fi
     fi

@@ -63,6 +63,18 @@
 //                   ^^^^^^^ support.function.tower
     var unary = sizeof lanes;
 //              ^^^^^^ support.function.tower
+    var extent = type_layout(u8[4]).extent;
+//               ^^^^^^^^^^^ support.function.tower
+    var width = operand_layout(lanes).size;
+//              ^^^^^^^^^^^^^^ support.function.tower
+    var captured: syntax(Expression) = lanes;
+//                ^^^^^^ support.function.tower
+    var width_again = syntax_info(captured).size;
+//                    ^^^^^^^^^^^ support.function.tower
+    var tag = inspect_operand(lanes).static_type;
+//            ^^^^^^^^^^^^^^^ support.function.tower
+    var seed = init_bytes(u16, 1);
+//             ^^^^^^^^^^ support.function.tower
     var byte_size = sizeof(lanes);
 //                  ^^^^^^ support.function.tower
     var size = bytesof(lanes);

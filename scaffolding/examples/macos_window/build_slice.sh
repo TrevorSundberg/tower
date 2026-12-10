@@ -24,7 +24,7 @@ build_slice() (
     if ! cmp -s link.inputs.new link.inputs; then mv link.inputs.new link.inputs; else rm link.inputs.new; fi
     cat >build.ninja <<NINJA
 rule compile
-  command = $(ninja_argument "$tc") \$in --library --emit object --target $triple --jobs 1 --bedrock $(ninja_argument "$root/scaffolding/bedrock.tower") --foundation $(ninja_argument "$root/scaffolding/foundation.tower") --depfile sample.o.d -o \$out
+  command = $(ninja_argument "$tc") \$in --library --emit object --target $triple --jobs 1 --bedrock $(ninja_argument "${TOWER_WINDOW_MODULE_ROOT:-$root/scaffolding}/bedrock.tower") --foundation $(ninja_argument "${TOWER_WINDOW_MODULE_ROOT:-$root/scaffolding}/foundation.tower") --depfile sample.o.d -o \$out
   depfile = sample.o.d
   description = COMPILE $arch sample
 rule runtime

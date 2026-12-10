@@ -1,0 +1,19 @@
+import tower;
+
+// Target storage layout. Asking for these fields never executes a captured operand.
+struct Layout {
+    size: usize;
+    alignment: usize;
+}
+
+fn layout_of(T: type): Layout {
+    return { size: type_layout(T).size, alignment: type_layout(T).alignment };
+}
+
+fn expression_layout(e: syntax(Expression)): Layout {
+    return { size: syntax_info(e).size, alignment: syntax_info(e).alignment };
+}
+
+fn expression_type(e: syntax(Expression)): type {
+    return syntax_info(e).static_type;
+}

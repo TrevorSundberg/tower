@@ -2,6 +2,7 @@ import tower;
 import semantic_context_types;
 import semantic_declaration_types;
 import type_primitives;
+import semantic_syntax_values;
 import semantic_enums;
 import semantic_layout;
 import foundation_tags;
@@ -58,7 +59,7 @@ fn sem_type_binding_header(c: SemanticContext*, n: void*): void {
 fn sem_type_representation_name(name: u8*): bool {
     return sem_equal(name, "integer_type") || sem_equal(name, "float_type")
         || sem_equal(name, "boolean_type") || sem_equal(name, "empty_type") || sem_equal(name, "address_type")
-        || sem_equal(name, "pointer_type") || sem_equal(name, "array_type") || sem_equal(name, "type_type");
+        || sem_equal(name, "syntax") || sem_equal(name, "pointer_type") || sem_equal(name, "array_type") || sem_equal(name, "type_type");
 }
 
 fn sem_apply_binary_policy(c: SemanticContext*, type: FoundationType*, policy: void*, floating: bool): void {
@@ -72,6 +73,7 @@ fn sem_apply_binary_policy(c: SemanticContext*, type: FoundationType*, policy: v
 }
 
 fn sem_type_primitive(c: SemanticContext*, n: void*, name: u8*): FoundationType* {
+    if sem_equal(name, "syntax") { return sem_syntax_type(c, n); }
     var integer = sem_equal(name, "integer_type");
     var floating = sem_equal(name, "float_type");
     var boolean = sem_equal(name, "boolean_type");
@@ -754,7 +756,11 @@ fn sem_type_impl(c: SemanticContext*, n: void*): FoundationType* {
     while sem_is(query, "CoreType") && sem_child_count(query) == 1 {
         query = sem_child(query, 0);
     }
-    if sem_is(query, "TowerDecltype") {
+    if sem_is(query, "CoreExpectedType") {
+        if c.context_type == null { sem_fail(c, query, "This expression requires an expected type"); return null; }
+        return sem_type_copy(c, c.context_type);
+    }
+    if sem_is(query, "CoreExpressionType") {
         var expression = sem_query_expression(c, sem_member(query, "value"));
         if !sem_ok(c) || expression == null {
             return sem_type_new(c, SI32, 0, null);

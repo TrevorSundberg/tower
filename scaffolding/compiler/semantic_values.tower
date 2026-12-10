@@ -1,6 +1,7 @@
 import tower;
 import semantic_context_types;
 import semantic_attributes;
+import semantic_syntax_values;
 import semantic_integer_literal;
 import semantic_shader_call;
 import semantic_work_ids;
@@ -234,8 +235,14 @@ export fn sem_operand(c: SemanticContext*, n: void*, expected_type: FoundationTy
         sem_fail(c, n, "Missing operand");
         return null;
     }
+    var previous_type = c.context_type;
+    c.context_type = expected_type;
+    defer { c.context_type = previous_type; }
     c.value_depth++;
-    var result: void* = sem_operand_impl(c, n, expected_type);
+    var result: void* = null;
+    if expected_type != null && expected_type.scalar == SSyntax && expected_type.pointers == 0 {
+        result = sem_syntax_operand(c, n, expected_type);
+    } else { result = sem_operand_impl(c, n, expected_type); }
     c.value_depth--;
     if c.program.resource.error != WorkBudgetError.None { return null; }
     return result;
@@ -265,10 +272,10 @@ fn sem_query_expression(c: SemanticContext*, operand: void*): void* {
 
 // Classify the existing operand tree before demanding a value or a type.
 // An array type and an indexed array expression share their bracket syntax.
-fn sem_sizeof_type_operand(c: SemanticContext*, node: void*): bool {
+fn sem_operand_denotes_type(c: SemanticContext*, node: void*): bool {
     node = sem_surface_unwrap(node);
     while sem_array_syntax(node) { node = sem_surface_unwrap(sem_member(node, "base")); }
-    if sem_is(node, "TowerDecltype") || sem_is(node, "CoreType") || sem_is(node, "CorePointerArgument") { return true; }
+    if sem_is(node, "CoreExpressionType") || sem_is(node, "CoreType") || sem_is(node, "CorePointerArgument") { return true; }
     if sem_is(node, "TowerExpression") {
         var left = sem_member(node, "left");
         if left == null || !sem_equal(sem_surface_operator(c, node, left), "*") { return false; }
@@ -301,27 +308,67 @@ fn sem_sizeof_type_operand(c: SemanticContext*, node: void*): bool {
     return sem_equal(name, "type") || sem_resolve(c, c.types, node, name) != null;
 }
 
-fn sem_builtin_type_operand(c: SemanticContext*, kind: u32, index: usize, argument: void*): bool {
-    if kind == KSizeOf && index == 0 { return sem_sizeof_type_operand(c, argument); }
-    return semantic_builtin_type_argument(kind, index);
+fn sem_layout_input(c: SemanticContext*, n: void*, type_input: bool*): void* {
+    var operand = sem_member(n, "operand");
+    if operand == null {
+        *type_input = true;
+        return sem_member(n, "type");
+    }
+    *type_input = sem_operand_denotes_type(c, operand);
+    return operand;
 }
 
-fn sem_countof(c: SemanticContext*, n: void*, expected_type: FoundationType*): void* {
-    var operand = sem_member(n, "value");
-    var expression = sem_query_expression(c, operand);
-    if !sem_ok(c) || expression == null { return n; }
-    var type = &sem_get(expression).type;
-    if type.pointers != 0 || type.scalar != SArray {
-        var text = sem_cat(c, "countof requires a fixed-size array, got ", sem_type_name(c, type));
+fn sem_type_property(c: SemanticContext*, n: void*, expected_type: FoundationType*): void* {
+    var type_input = false;
+    var operand = sem_layout_input(c, n, &type_input);
+    var type: FoundationType* = null;
+    if sem_editor_contains(c, operand) && sem_member(n, "operand") != null {
+        var place = sem_surface_unwrap(operand);
+        if sem_is(place, "CoreLocation") && (sem_member(place, "base") == null || sem_namespace(c, place) != null)
+            && sem_editor_symbol(c, place, EditorTypeOrValue) {
+            c.editor.has_expected = false;
+            c.editor.require_pointer = false;
+            c.editor.require_integer = false;
+            return n;
+        }
+    }
+    if type_input { type = sem_type(c, operand); }
+    else {
+        var expression = sem_query_expression(c, operand);
+        if !sem_ok(c) || expression == null { return n; }
+        type = &sem_get(expression).type;
+    }
+    if !sem_ok(c) || type == null { return n; }
+    var field = sem_member(n, "property");
+    var name = sem_identifier(c, field);
+    if !sem_ok(c) { return n; }
+    var size = sem_equal(name, "size");
+    if size || sem_equal(name, "alignment") {
+        // Canonical layout operands keep the type until layout publication.
+        var value = sem_node_result(c, n, size ? KSizeOf : KAlignOf);
+        if value == null { return null; }
+        value.element = *type;
+        value.type = sem_type_value(c, SUSize, 0, null);
+        return sem_surface_expected(c, n, expected_type);
+    }
+    var is_array = type.pointers == 0 && type.scalar == SArray;
+    var extent = sem_equal(name, "extent");
+    if !extent && !sem_equal(name, "is_array") {
+        sem_fail(c, field, sem_cat(c, "Unknown type_layout property '", sem_cat(c, name, "'")));
+        return n;
+    }
+    if extent && !is_array {
+        var text = sem_cat(c, "Array extent requires a fixed-size array, got ", sem_type_name(c, type));
         if type.pointers != 0 { text = sem_cat(c, text, "; pass the element count with the pointer"); }
+        while sem_is(operand, "CoreType") && sem_child_count(operand) == 1 { operand = sem_child(operand, 0); }
+        if sem_is(operand, "CoreExpressionType") { operand = sem_member(operand, "value"); }
         if sem_ok(c) { sem_fail(c, operand, text); }
         return n;
     }
-    var length = sem_get(type.record).length;
     var value = sem_node_result(c, n, KOperand);
     if value == null { return null; }
-    value.type = sem_type_value(c, SUSize, 0, null);
-    value.bits = convert(u64, length);
+    value.type = sem_type_value(c, extent ? SUSize : SBool, 0, null);
+    value.bits = extent ? convert(u64, sem_get(type.record).length) : convert(u64, is_array);
     value.constant = true;
     return sem_surface_expected(c, n, expected_type);
 }
@@ -344,10 +391,20 @@ fn sem_operand_impl(c: SemanticContext*, n: void*, expected_type: FoundationType
         value.constant = true;
         return sem_surface_expected(c, n, expected_type);
     }
-    if sem_is(n, "TowerComptime") { return sem_comptime(c, n, expected_type); }
-    if sem_is(n, "TowerCountof") { return sem_countof(c, n, expected_type); }
+    if sem_is(n, "CoreRequiredValue") { return sem_required_operand(c, n, sem_member(n, "value"), expected_type); }
+    if sem_is(n, "CoreExpressionType") || sem_is(n, "CoreExpectedType") {
+        var type = sem_type(c, n);
+        if !sem_ok(c) || type == null { return n; }
+        var value = sem_node_result(c, n, KTypeReference);
+        if value == null { return null; }
+        value.element = *type;
+        value.type = sem_type_value(c, SType, 0, null);
+        return sem_surface_expected(c, n, expected_type);
+    }
+    if sem_is(n, "TowerTypeProperty") { return sem_type_property(c, n, expected_type); }
+    if sem_is(n, "CoreSyntaxProperty") { return sem_syntax_property(c, n, expected_type); }
     if sem_is(n, "CoreMetadataValue") { return sem_metadata_literal(c, n, expected_type); }
-    if sem_is(n, "TowerDefault") { return sem_default(c, n, expected_type, true); }
+    if sem_is(n, "TowerStorageFill") { return sem_storage_fill(c, n, expected_type); }
     if sem_is(n, "TowerInitializer") { return sem_aggregate_initialization(c, n, expected_type); }
     if sem_is(n, "TowerNullAccess") {
         var result = sem_surface_nullable(c, n, expected_type);
@@ -641,13 +698,7 @@ fn sem_builtin(c: SemanticContext*, n: void*, kind: u32, args: vector(void*)*): 
         for(var index: usize = 0; index != args.length; index++) {
             var argument = args.data[index];
             if sem_editor_contains(c, argument) {
-                if kind == KSizeOf && index == 0 {
-                    var operand = sem_surface_unwrap(argument);
-                    if sem_is(operand, "CoreLocation")
-                        && (sem_member(operand, "base") == null || sem_namespace(c, operand) != null)
-                        && sem_editor_symbol(c, operand, EditorTypeOrValue) { return n; }
-                }
-                var type_argument = sem_builtin_type_operand(c, kind, index, argument);
+                var type_argument = semantic_builtin_type_argument(kind, index);
                 if type_argument {
                     sem_type(c, argument);
                 } else {
@@ -706,7 +757,9 @@ fn sem_builtin(c: SemanticContext*, n: void*, kind: u32, args: vector(void*)*): 
                     }
                     sem_operand(c, argument, expected_type);
                 }
-                return n;
+                // Generated siblings can share the full replacement span.
+                // Continue until the actual caller token is observed.
+                if c.editor.found || !sem_ok(c) { return n; }
             }
         }
     }
@@ -748,6 +801,9 @@ fn sem_builtin(c: SemanticContext*, n: void*, kind: u32, args: vector(void*)*): 
         if sem_ok(c) && sem_get(step14).type.pointers == 0 && sem_get(step14).type.scalar == SFunction {
             sem_fail(c, step14, "Function values cannot be printed; compare their identities or print a descriptive name");
         }
+        if sem_ok(c) && sem_get(step14).type.pointers == 0 && sem_get(step14).type.scalar == SSyntax {
+            sem_fail(c, step14, "Syntax values have opaque identity and cannot be printed as numbers");
+        }
         if sem_ok(c) && sem_get(step14).type.pointers == 0 && sem_get(step14).type.scalar == SType {
             sem_fail(c, step14, "Type values have opaque identity and cannot be printed as numbers");
         }
@@ -784,98 +840,85 @@ fn sem_builtin(c: SemanticContext*, n: void*, kind: u32, args: vector(void*)*): 
                 }
             }
         } else {
-            if kind == KSizeOf || kind == KAlignOf {
-                var argument = args.data[0];
-                if kind == KSizeOf && !sem_sizeof_type_operand(c, argument) {
-                    var expression = sem_query_expression(c, argument);
-                    if !sem_ok(c) || expression == null { return n; }
-                    value.element = sem_get(expression).type;
-                } else {
-                    var type = sem_type(c, argument);
-                    if !sem_ok(c) || type == null { return n; }
-                    value.element = *type;
+            if kind == KAllocate || kind == KReallocate {
+                var step46 = sem_type(c, args.data[0]);
+                if !sem_ok(c) { return n; }
+                sem_set_type(&value.element, step46);
+                if !semantic_aggregate(&value.element) && semantic_size(&value.element) == 0 {
+                    sem_fail(c, n, "Cannot allocate void elements");
+                    return n;
                 }
-                // The result type is usize without consulting the operand's
-                // byte layout. Layout queries run after declarations publish;
-                // the ordinary interpreter/backend reads that result later.
-                sem_set_type(&value.type, size);
+                sem_set_type(&value.type, &value.element);
+                value.type.pointers++;
+                var step50 = args.length -1;
+                var step51 = sem_operand(c, args.data[step50], size);
+                value.right = step51;
+                if kind == KReallocate {
+                    var step53 = sem_operand(c, args.data[1], &value.type);
+                    value.left = step53;
+                }
             } else {
-                if kind == KAllocate || kind == KReallocate {
-                    var step46 = sem_type(c, args.data[0]);
+                if kind == KConvert || kind == KBits {
+                    var step58 = sem_type(c, args.data[0]);
                     if !sem_ok(c) { return n; }
-                    sem_set_type(&value.element, step46);
-                    if !semantic_aggregate(&value.element) && semantic_size(&value.element) == 0 {
-                        sem_fail(c, n, "Cannot allocate void elements");
+                    sem_set_type(&value.type, step58);
+                    var literal_type: FoundationType* = null;
+                    if kind == KBits && semantic_float(&value.type) && sem_literal(c, args.data[1]) && !sem_float_literal(c, args.data[1]) {
+                        var text = sem_tokens(c, args.data[1]);
+                        if !sem_ok(c) { return default; }
+                        var negative = text[0] == FloatDecimalMinus;
+                        var integer = value.type.scalar == SF32 ? (negative ? SI32 : SU32) : (negative ? SI64 : SU64);
+                        literal_type = sem_type_new(c, integer, 0, null);
+                        if !sem_ok(c) { return default; }
+                    }
+                    var step59 = sem_operand(c, args.data[1], literal_type);
+                    value.value = step59;
+                    if !sem_ok(c) {
                         return n;
                     }
-                    sem_set_type(&value.type, &value.element);
-                    value.type.pointers++;
-                    var step50 = args.length -1;
-                    var step51 = sem_operand(c, args.data[step50], size);
-                    value.right = step51;
-                    if kind == KReallocate {
-                        var step53 = sem_operand(c, args.data[1], &value.type);
-                        value.left = step53;
+                    var step62 = sem_get(value.value);
+                    var source: FoundationType* = &step62.type;
+                    if value.type.pointers == 0 && value.type.scalar == SSyntax || source.pointers == 0 && source.scalar == SSyntax {
+                        sem_fail(c, n, "Syntax values cannot be constructed or reinterpreted from numeric representations");
+                        return n;
+                    }
+                    if value.type.pointers == 0 && value.type.scalar == SType || source.pointers == 0 && source.scalar == SType {
+                        sem_fail(c, n, "Type values cannot be converted or reinterpreted as numeric representations");
+                        return n;
+                    }
+                    if semantic_aggregate(source) || semantic_aggregate(&value.type) || value.type.pointers == 0 && value.type.scalar == SVoid {
+                        sem_fail(c, n, "Conversion requires scalar values");
+                    }
+                    var function = value.type.pointers == 0 && value.type.scalar == SFunction
+                        || source.pointers == 0 && source.scalar == SFunction;
+                    if function && (kind != KBits || semantic_float(source) || semantic_float(&value.type)) {
+                        sem_fail(c, n, "Function representation casts require equal-width integer/pointer bits");
+                        return n;
+                    }
+                    if kind == KConvert &&(value.type.pointers != 0 || source.pointers != 0) {
+                        sem_fail(c, n, "Pointer reinterpretation requires bits");
+                    }
+                    var step76 = kind == KBits;
+                    if step76 {
+                        var step77 = semantic_width(&value.type);
+                        var step78 = semantic_width(source);
+                        step76 = step77 != step78 || !semantic_integer(&value.type) && !semantic_float(&value.type) && value.type.pointers == 0 && value.type.scalar != SFunction || !semantic_integer(source) && !semantic_float(source) && source.pointers == 0 && source.scalar != SFunction;
+                        step76 ||= semantic_float(&value.type) && source.pointers != 0;
+                        step76 ||= semantic_float(source) && value.type.pointers != 0;
+                    }
+                    if step76 {
+                        sem_fail(c, n, "bits requires equal-width numeric values, or integers and pointers");
+                    }
+                    if sem_ok(c) && kind == KBits && semantic_float(&value.type) && step62.constant {
+                        // Canonical floating operands spell their storage bits exactly.
+                        // This is representation decoding, not arithmetic evaluation.
+                        value.kind = KOperand;
+                        value.constant = true;
+                        value.bits = step62.bits;
+                        value.value = null;
                     }
                 } else {
-                    if kind == KConvert || kind == KBits {
-                        var step58 = sem_type(c, args.data[0]);
-                        if !sem_ok(c) { return n; }
-                        sem_set_type(&value.type, step58);
-                        var literal_type: FoundationType* = null;
-                        if kind == KBits && semantic_float(&value.type) && sem_literal(c, args.data[1]) && !sem_float_literal(c, args.data[1]) {
-                            var text = sem_tokens(c, args.data[1]);
-                            if !sem_ok(c) { return default; }
-                            var negative = text[0] == FloatDecimalMinus;
-                            var integer = value.type.scalar == SF32 ? (negative ? SI32 : SU32) : (negative ? SI64 : SU64);
-                            literal_type = sem_type_new(c, integer, 0, null);
-                            if !sem_ok(c) { return default; }
-                        }
-                        var step59 = sem_operand(c, args.data[1], literal_type);
-                        value.value = step59;
-                        if !sem_ok(c) {
-                            return n;
-                        }
-                        var step62 = sem_get(value.value);
-                        var source: FoundationType* = &step62.type;
-                        if value.type.pointers == 0 && value.type.scalar == SType || source.pointers == 0 && source.scalar == SType {
-                            sem_fail(c, n, "Type values cannot be converted or reinterpreted as numeric representations");
-                            return n;
-                        }
-                        if semantic_aggregate(source) || semantic_aggregate(&value.type) || value.type.pointers == 0 && value.type.scalar == SVoid {
-                            sem_fail(c, n, "Conversion requires scalar values");
-                        }
-                        var function = value.type.pointers == 0 && value.type.scalar == SFunction
-                            || source.pointers == 0 && source.scalar == SFunction;
-                        if function && (kind != KBits || semantic_float(source) || semantic_float(&value.type)) {
-                            sem_fail(c, n, "Function representation casts require equal-width integer/pointer bits");
-                            return n;
-                        }
-                        if kind == KConvert &&(value.type.pointers != 0 || source.pointers != 0) {
-                            sem_fail(c, n, "Pointer reinterpretation requires bits");
-                        }
-                        var step76 = kind == KBits;
-                        if step76 {
-                            var step77 = semantic_width(&value.type);
-                            var step78 = semantic_width(source);
-                            step76 = step77 != step78 || !semantic_integer(&value.type) && !semantic_float(&value.type) && value.type.pointers == 0 && value.type.scalar != SFunction || !semantic_integer(source) && !semantic_float(source) && source.pointers == 0 && source.scalar != SFunction;
-                            step76 ||= semantic_float(&value.type) && source.pointers != 0;
-                            step76 ||= semantic_float(source) && value.type.pointers != 0;
-                        }
-                        if step76 {
-                            sem_fail(c, n, "bits requires equal-width numeric values, or integers and pointers");
-                        }
-                        if sem_ok(c) && kind == KBits && semantic_float(&value.type) && step62.constant {
-                            // Canonical floating operands spell their storage bits exactly.
-                            // This is representation decoding, not arithmetic evaluation.
-                            value.kind = KOperand;
-                            value.constant = true;
-                            value.bits = step62.bits;
-                            value.value = null;
-                        }
-                    } else {
-                        sem_fail(c, n, "Unsupported foundation builtin");
-                    }
+                    sem_fail(c, n, "Unsupported foundation builtin");
                 }
             }
         }

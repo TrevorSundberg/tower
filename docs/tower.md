@@ -144,6 +144,69 @@ these features do not imply a completely threaded compiler yet.
 
 ## Compile-time value goals
 
+The Tower prelude defines `sizeof`, `alignof`, `countof`, `offsetof`,
+`decltype`, `comptime(e)` and `default` with parse rules and replacements.
+Imported modules can use the same operations. For example, this rule gives
+the caller the static type of an expression in a type annotation.
+
+```tower
+parse CoreType |= 'caller_type' '(' $operand:TowerExpression ')'
+    => replace { inspect_operand($operand).static_type };
+```
+
+`inspect_operand(e).static_type` checks the expression in its lexical scope.
+`inspect_operand(e).staged_value` requests execution through the staged
+interpreter. Layout queries use the target's pointer width, field offsets and
+padding. The language module supplies the operator precedence, operand
+grammar and choice of query. The checker provides the shared queries and
+records their dependencies.
+
+A replacement keeps the identifier rule used to read its definition.
+If a caller changes that rule, names written inside the replacement and
+its `$operand` still have their original spelling. The caller's argument
+and subsequent declarations use the caller's current identifier rule.
+
+`syntax(Rule)` is a value type indexed by a grammar rule visible at the
+declaration. A local initializer, argument, field initializer or return with
+an expected syntax type can capture the corresponding subtree. An inferred
+binding such as `var n = ++i;` evaluates its initializer. A syntax value
+can be assigned, passed and returned while retaining the original capture.
+
+```tower
+struct Captured { tree: syntax(Expression); }
+fn keep(e: syntax(Expression)): syntax(Expression) { return e; }
+var i: u16 = 0;
+var leaf: syntax(TowerExpression) = ++i;
+var saved: Captured = { tree: leaf };
+var forwarded = keep(saved.tree);
+```
+
+Here `i` stays zero and `forwarded == leaf`. Applying
+`syntax_info(forwarded).size` gives two bytes. The same projection on a
+captured type name gives the size of the denoted type. The `static_type`
+projection answers a different question. For the expression `u8`, the
+static type is `type` and the denoted type is `u8`. The `source_start` and
+`source_end` projections identify the original byte range in the source
+snapshot. Compiler-owned handles have an internal ABI and belong to that
+snapshot.
+
+`import library.reflection as reflection;` makes `reflection.layout_of(T)` available as
+an ordinary function returning a `Layout` with `size` and `alignment`
+fields. `reflection.expression_layout(e)` accepts a syntax handle and
+returns the same struct. `reflection.expression_type(e)` returns a type
+value. Their definitions use the same projections available in any
+imported module.
+
+Assignment widens a handle when the destination rule includes the supplied
+category through single-rule alternatives. Tower's `Statement` includes
+`TowerExpressionStatement`, so a handle for the complete statement `i++;`
+can be used as `syntax(Statement)`. Its child `i++` is an expression. The
+semicolon belongs to the enclosing statement. Assigning a general statement
+handle to an expression slot produces a compile-time diagnostic such as
+`Expected syntax(Expression), got syntax(Statement)`. Invalid tokens produce
+a parser diagnostic. Writing `syntax(u32)` in a type annotation looks up
+a grammar rule named `u32`.
+
 The intended compile-time model accepts arbitrary Tower values: structs, buffers,
 containers, trees and parse trees, shared compiler entities/graphs, functions and
 function pointers, as well as types and scalar values. Any of these can be an
@@ -324,7 +387,7 @@ Like `decltype`, the operand is checked but never evaluated, so
 array type, so it follows a declaration whose length changes and does not
 repeat the element type the way `sizeof(decltype(images)) / sizeof(u8*)` did.
 A pointer does not record how many elements it points to:
-`countof(pointer)` reports `countof requires a fixed-size array, got u8*; pass
+`countof(pointer)` reports `Array extent requires a fixed-size array, got u8*; pass
 the element count with the pointer`. Canonical Foundation holds the resulting
 integer constant; no operation or runtime call is added.
 
@@ -339,6 +402,13 @@ padding, and a pointer occupies one target pointer slot. An ordinary local
 variable shadows a same-named record inside `sizeof`. Type aliases and staged
 type constructors continue to select the type they denote.
 `bytesof(value)` remains available as shorthand for `sizeof(decltype(value))`.
+
+An imported Tower grammar can read the same layout properties. For example,
+`type_layout(u16[3]).size` gives 6 and `type_layout(u16[3]).extent` gives
+3. The other projections are `alignment` in target bytes and `is_array`,
+a boolean. `operand_layout(e)` also accepts an ordinary expression. It
+uses the type denoted by a type operand and the static type of a value
+operand. Both forms check the operand in its lexical scope.
 
 ```tower
 var pixels: u32[3];

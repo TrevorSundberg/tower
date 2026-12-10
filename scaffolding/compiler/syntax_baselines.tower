@@ -23,6 +23,7 @@ struct SyntaxStructureOwner {
     storage: WorkBuffer;
     bedrock: FrontendRevision*;
     cache: ParserStructureCache;
+    templates: ParserStructureCache;
 }
 
 // A world's coordinator publishes complete validated baselines. Sessions retain
@@ -73,6 +74,14 @@ fn syntax_baselines_owner(world: void*, create: bool): SyntaxBaselines* {
 // Never carry entries across worlds, budget owners or immutable seed revisions.
 // Failure to reserve cache metadata leaves the caller's private cache usable.
 export fn syntax_world_structures(world: void*, bedrock: FrontendRevision*): ParserStructureCache* {
+    return syntax_world_structure_pool(world, bedrock, false);
+}
+
+export fn syntax_world_template_structures(world: void*, bedrock: FrontendRevision*): ParserStructureCache* {
+    return syntax_world_structure_pool(world, bedrock, true);
+}
+
+fn syntax_world_structure_pool(world: void*, bedrock: FrontendRevision*, templates: bool): ParserStructureCache* {
     if compiler_world_pinned(world) { return null; }
     var owner = syntax_baselines_owner(world, false);
     if owner == null { return null; }
@@ -87,11 +96,12 @@ export fn syntax_world_structures(world: void*, bedrock: FrontendRevision*): Par
     }
     if shared.bedrock != bedrock || shared.cache.budget != budget {
         parser_structure_cache_dispose(&shared.cache);
+        parser_structure_cache_dispose(&shared.templates);
         frontend_revision_release(shared.bedrock);
         shared.bedrock = frontend_revision_retain(bedrock);
         shared.cache = {world: world, budget: budget, limit: FrontendCacheLimit, ..default};
     }
-    return &shared.cache;
+    return templates ? &shared.templates : &shared.cache;
 }
 
 // Requests have joined before this coordinator boundary. Tables keep their own
@@ -102,6 +112,7 @@ export fn syntax_world_structures_clear(world: void*): void {
     var shared = owner.structures;
     owner.structures = null;
     parser_structure_cache_dispose(&shared.cache);
+    parser_structure_cache_dispose(&shared.templates);
     frontend_revision_release(shared.bedrock);
     var storage = shared.storage;
     work_buffer_dispose(&storage);

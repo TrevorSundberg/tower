@@ -78,3 +78,20 @@ parse Attributes = $list:AttributeList | ;
 parse CoreAttributeTarget = CoreFunction | CoreExternal | CoreExport | CoreStruct | CoreEnum | CoreDeclare;
 parse CoreAttributed = $attributes:AttributeList $declaration:CoreAttributeTarget;
 parse Statement |= CoreAttributed;
+
+// Both grammar levels use the same type and target-layout queries. Persisted
+// Foundation programs can keep their parenthesized layout spellings.
+parse TowerTypeProperty = 'type_layout' '(' $type:CoreType ')' '.' $property:Identifier
+                         | 'operand_layout' '(' $operand:CoreCallArgument ')' '.' $property:Identifier;
+parse CoreOperand |= TowerTypeProperty;
+parse CoreOperand |= 'sizeof' '(' $operand:CoreCallArgument ')'
+    => replace { operand_layout($operand).size };
+parse CoreOperand |= 'alignof' '(' $type:CoreType ')'
+    => replace { type_layout($type).alignment };
+// A discarded layout query has the same operand semantics as its value form.
+parse TowerExpressionStatement = $value:TowerTypeProperty ';';
+parse Statement |= TowerExpressionStatement;
+parse Statement |= 'sizeof' '(' $operand:CoreCallArgument ')' ';'
+    => replace { operand_layout($operand).size; };
+parse Statement |= 'alignof' '(' $type:CoreType ')' ';'
+    => replace { type_layout($type).alignment; };

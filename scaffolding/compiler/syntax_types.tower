@@ -67,6 +67,8 @@ struct SyntaxNode {
     precedence: u32;
     associativity: u32;
     attributes: vector(void*);
+    // Replacement source keeps the Identifier declaration that read its names.
+    template_identifier: void*;
 }
 
 // Provenance is metadata on shared entities, retained independently of sessions.

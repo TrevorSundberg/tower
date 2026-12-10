@@ -1,4 +1,6 @@
 import library.testing;
+import library.reflection as reflection;
+import semantic_module_cases.layout_queries as queries;
 import semantic_layout_kernel as layout;
 import semantic_context_types as semantic;
 import .library.vector;
@@ -45,6 +47,10 @@ fn counted_pointer(calls: usize*): u32* {
 test() {
     var calls: usize = 0;
     var grid: u32[3];
+    assert(queries.has_fixed_slots(u32[3]) && !queries.has_fixed_slots(u32*));
+    assert(fixed_slots(grid) == 3 && storage_width(u8) == 1);
+    assert(storage_width(*counted_pointer(&calls)) == 4 && calls == 0,
+        "An imported rule queries the operand in its caller's scope");
     assert(bytesof(grid) == 12 && countof(grid) == 3, "A fixed array occupies storage for every element");
     assert(bytesof(*counted_pointer(&calls)) == 4 && calls == 0, "Size checks the operand without executing it");
     assert(bytesof(counted_pointer(&calls)) == sizeof(u32*) && calls == 0, "Pointers follow the target width");
@@ -82,4 +88,55 @@ test() {
     assert(sizeof(OffsetHeader) > 1 && size_of_shadowed_record() == 1, "A local value shadows a type in sizeof");
     assert(sizeof(u32[3]) == sizeof(layout_grid) && sizeof(2 * 3) == sizeof(i32),
         "Array type spelling, indexing and multiplication retain their distinct operand roles");
+}
+
+test() {
+    var calls: u32 = cleared;
+    var value: caller_type(++calls) = during_build(6 * 7);
+    var lanes: u16[3] = init_bytes(1);
+    var index: usize = 1;
+    lanes[index++] = init_bytes(17);
+    assert(value == 42 && calls == 0 && decltype(value) == type_value(u32));
+    assert(lanes[0] == 257 && lanes[1] == 4369 && index == 2);
+    lanes = cleared;
+    assert(lanes[0] == 0 && lanes[1] == 0 && lanes[2] == 0);
+}
+
+struct CapturedExpression { tree: syntax(Expression); }
+
+struct BasePair { x: i32; y: i32; }
+
+fn next_base(calls: i32*): BasePair {
+    *calls += 1;
+    return { x: 9, y: *calls };
+}
+
+test() {
+    var calls: i32 = 0;
+    var first: BasePair = { x: calls + 40, ..next_base(&calls) };
+    assert(calls == 1 && first.x == 41 && first.y == 1);
+    var copy: BasePair = { y: 42, ..first };
+    assert(copy.x == 41 && copy.y == 42 && first.y == 1);
+    copy = { x: 42, ..cleared };
+    assert(copy.x == 42 && copy.y == 0);
+}
+
+test() {
+    var counter: i32 = 0;
+    var leaf: syntax(TowerExpression) = ++counter;
+    var stored: CapturedExpression = { tree: leaf };
+    var forwarded = queries.forward_expression(stored.tree);
+    var distinct: syntax(Expression) = counter + 1;
+    var lanes: u16[2] = painted;
+    assert(counter == 0 && forwarded == stored.tree && forwarded != distinct);
+    assert(lanes[1] == 257);
+    var from_site = reflection.expression_layout(forwarded);
+    var from_type = reflection.layout_of(i32);
+    assert(from_site.size == from_type.size && from_site.alignment == from_type.alignment);
+    assert(reflection.expression_type(forwarded) == type_value(i32));
+    assert(reflection.expression_layout(u8).size == 1 && reflection.expression_type(u8) == type_value(type));
+    var reflected: reflection.expression_type(++counter) = 42;
+    assert(reflected == 42 && counter == 0 && comptime(reflection.expression_layout(++counter).size) == 4);
+    var array: syntax(Expression) = lanes;
+    assert(syntax_info(array).extent == 2 && syntax_info(array).source_end > syntax_info(array).source_start);
 }

@@ -215,12 +215,6 @@ export fn semantic_builtin_kind(name: u8*): u32 {
     if sem_equal(name, "fill") {
         return KFill;
     }
-    if sem_equal(name, "sizeof") {
-        return KSizeOf;
-    }
-    if sem_equal(name, "alignof") {
-        return KAlignOf;
-    }
     if sem_equal(name, "convert") {
         return KConvert;
     }

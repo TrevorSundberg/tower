@@ -1,0 +1,282 @@
+import tower;
+import foundation_tags;
+import foundation_types;
+import frontend_revision_types;
+import syntax_types;
+import syntax_view;
+import component_kinds;
+import semantic_context_types;
+import semantic_context;
+import semantic_declarations;
+import semantic_support;
+import semantic_modules;
+import semantic_control;
+import semantic_expressions;
+import semantic_values;
+import semantic_types;
+import syntax_reflection;
+import .library.work_budget_types;
+import semantic_expression_lowering;
+import .library.vector;
+
+extern fn entity_id(node: void*): usize;
+extern fn syntax_revision_rule(revision: FrontendRevision*, name: u8*, length: usize): SyntaxRuleView*;
+
+// A revision owns the names and all production entities in its rule views.
+// A named rule can be extended in an importing module.
+fn sem_rule_includes(destination: SyntaxRuleView*, source: SyntaxRuleView*): bool {
+    if destination == source { return true; }
+    if destination == null || source == null || !sem_equal(destination.name, source.name) { return false; }
+    for (var i: usize = 0; i < source.count; i++) {
+        var found = false;
+        for (var j: usize = 0; j < destination.count; j++) {
+            if source.alternatives[i] == destination.alternatives[j] { found = true; break; }
+        }
+        if !found { return false; }
+    }
+    return true;
+}
+
+fn sem_syntax_type(c: SemanticContext*, node: void*): FoundationType* {
+    var arguments = sem_collect(c, sem_member(node, "args"), sem_is(node, "CoreCall") ? "CoreCallArgument" : "CoreTypeArgument");
+    if !sem_ok(c) { return null; }
+    if arguments.length != 1 { sem_fail(c, node, "syntax requires one grammar rule name"); return null; }
+    var category = arguments.data[0];
+    var name = sem_identifier(c, category);
+    if !sem_ok(c) { return null; }
+    var rule = syntax_revision_rule(sem_syntax_revision(c, node), name, sem_length(name));
+    if rule == null {
+        sem_fail(c, category, sem_cat(c, "Unknown syntax rule '", sem_cat(c, name, "'")));
+        return null;
+    }
+    return sem_type_new(c, SSyntax, 0, bits(void*, rule));
+}
+
+// Unit productions admit exactly the child subtree. Punctuation, captures
+// with a repetition, and other siblings require constructing a different tree.
+fn sem_rule_accepts(c: SemanticContext*, revision: FrontendRevision*, requested_rule: SyntaxRuleView*, supplied: SyntaxRuleView*): bool {
+    if sem_rule_includes(requested_rule, supplied) { return true; }
+    if revision == null || supplied == null || requested_rule == null { return false; }
+    var pending = sem_list(c);
+    if !sem_push_checked(c, pending, bits(void*, requested_rule)) { return false; }
+    for (var i: usize = 0; i < pending.length; i++) {
+        var rule = bits(SyntaxRuleView*, pending.data[i]);
+        for (var j: usize = 0; j < rule.count; j++) {
+            var sequence = bits(SyntaxNode*, compiler_node_get(rule.alternatives[j], CompilerSyntax));
+            if sequence == null || sequence.items.length != 1 { continue; }
+            var term = bits(SyntaxNode*, compiler_node_get(sequence.items.data[0], CompilerSyntax));
+            if term.literal || term.repetition != 0 { continue; }
+            var child = syntax_revision_rule(revision, term.text.data, term.text.length);
+            if sem_rule_includes(child, supplied) { return true; }
+            if child != null && !sem_has(pending, bits(void*, child)) && !sem_push_checked(c, pending, bits(void*, child)) { return false; }
+        }
+    }
+    return false;
+}
+
+fn sem_syntax_operand(c: SemanticContext*, node: void*, expected_type: FoundationType*): void* {
+    var requested_rule = bits(SyntaxRuleView*, expected_type.record);
+    var revision = sem_syntax_revision(c, node);
+    var waiting: usize = 0;
+    var layout: void* = null;
+    var declared = sem_declaration_location(c, node, &waiting, &layout, 0);
+    if !sem_ok(c) { return null; }
+    if declared != null && declared.pointers == 0 && declared.scalar == SSyntax {
+        var value = sem_operand_impl(c, node, null);
+        if !sem_ok(c) || value == null { return null; }
+        var source = bits(SyntaxRuleView*, sem_get(value).type.record);
+        if !sem_rule_accepts(c, revision, requested_rule, source) {
+            sem_fail(c, node, sem_cat(c, "Expected syntax(", sem_cat(c, requested_rule.name,
+                sem_cat(c, "), got syntax(", sem_cat(c, source.name, ")")))));
+            return null;
+        }
+        if semantic_type_equal(&sem_get(value).type, expected_type) { return value; }
+        var widened = sem_control_node(c, node, KBits);
+        if widened != null {
+            sem_get(widened).type = *expected_type;
+            sem_get(widened).value = value;
+        }
+        return widened;
+    }
+    var tree = node;
+    while tree != null {
+        var label = sem_label(tree);
+        var supplied = syntax_revision_rule(revision, label, sem_length(label));
+        if sem_rule_accepts(c, revision, requested_rule, supplied) {
+            var id = entity_id(tree);
+            if id > convert(usize, ~convert(u32, 0)) { sem_fail(c, tree, "Syntax identity exceeds the snapshot limit"); return null; }
+            var result = sem_surface_constant(c, node, expected_type, convert(u64, id));
+            if result == null { return null; }
+            var error: WorkBudgetError;
+            var row = bits(CapturedSyntax*, entity_component_data(entity_component_add_result(result, c.program.modules.capture_kind, &error)));
+            if row == null { sem_type_resource(c, node, error); return null; }
+            *row = default;
+            var span = sem_match(tree);
+            row.tree = tree;
+            row.identity = convert(u64, id);
+            row.start = sem_node_offset(c, tree);
+            row.end = row.start + (span == null ? convert(usize, 0) : span.length);
+            var expression_rule = syntax_revision_rule(revision, "TowerExpression", 15);
+            if sem_rule_accepts(c, revision, expression_rule, supplied) || sem_rule_accepts(c, revision, supplied, expression_rule) {
+                if sem_operand_denotes_type(c, tree) {
+                    var type = sem_type(c, tree);
+                    if !sem_ok(c) || type == null { return null; }
+                    row.layout_type = *type;
+                    row.expression_type = sem_type_value(c, SType, 0, null);
+                } else {
+                    var checked = sem_query_expression(c, tree);
+                    if !sem_ok(c) || checked == null { return null; }
+                    row.expression_type = sem_get(checked).type;
+                    row.layout_type = row.expression_type;
+                }
+                row.typed = true;
+            }
+            return result;
+        }
+        var child = sem_child(tree, 0);
+        var parent_span = sem_match(tree);
+        var child_span = sem_match(child);
+        if child_span == null || parent_span == null || parent_span.start != child_span.start
+            || parent_span.length != child_span.length || sem_match(sem_child(tree, 1)) != null { break; }
+        tree = child;
+    }
+    sem_fail(c, node, sem_cat(c, "Expected syntax(", sem_cat(c, requested_rule.name,
+        sem_cat(c, "), got ", sem_label(sem_surface_unwrap(node))))));
+    return null;
+}
+
+fn sem_syntax_property_name(name: u8*): SyntaxProperty {
+    if sem_equal(name, "static_type") { return SyntaxProperty.StaticType; }
+    if sem_equal(name, "layout_type") { return SyntaxProperty.LayoutType; }
+    if sem_equal(name, "size") { return SyntaxProperty.Size; }
+    if sem_equal(name, "alignment") { return SyntaxProperty.Alignment; }
+    if sem_equal(name, "is_array") { return SyntaxProperty.IsArray; }
+    if sem_equal(name, "extent") { return SyntaxProperty.Extent; }
+    if sem_equal(name, "source_start") { return SyntaxProperty.SourceStart; }
+    if sem_equal(name, "source_end") { return SyntaxProperty.SourceEnd; }
+    return SyntaxProperty.Invalid;
+}
+
+fn sem_syntax_property(c: SemanticContext*, node: void*, expected_type: FoundationType*): void* {
+    var operand = sem_member(node, "operand");
+    var value = sem_operand(c, operand, null);
+    if !sem_ok(c) || value == null { return null; }
+    var type = &sem_get(value).type;
+    if type.scalar != SSyntax || type.pointers != 0 {
+        sem_fail(c, operand, "Syntax reflection requires a syntax handle");
+        return null;
+    }
+    var field = sem_member(node, "property");
+    var name = sem_identifier(c, field);
+    var property = sem_syntax_property_name(name);
+    if property == SyntaxProperty.Invalid { sem_fail(c, field, sem_cat(c, "Unknown syntax property '", sem_cat(c, name, "'"))); return null; }
+    var result = sem_node_result(c, node, KSyntaxProperty);
+    if result == null { return null; }
+    var type_result = property == SyntaxProperty.StaticType || property == SyntaxProperty.LayoutType;
+    result.type = sem_type_value(c, type_result ? SType : (property == SyntaxProperty.IsArray ? SBool : SUSize), 0, null);
+    result.value = value;
+    result.op = convert(u32, property);
+    result.binding = c.program.modules.capture_kind;
+    var error: WorkBudgetError;
+    var site = bits(CapturedSyntax*, entity_component_data(entity_component_add_result(node, result.binding, &error)));
+    if site == null { sem_type_resource(c, node, error); return null; }
+    *site = { tree: node, projection: true, ..default };
+    return sem_surface_expected(c, node, expected_type);
+}
+
+extern fn compiler_world_type_existing(world: void*, kind: u32): void*;
+extern fn entity_component_owner(component: void*): void*;
+
+// At the successful compilation join all capture sites and target layouts
+// have published. Materialize each requested projection once as an ordinary
+// function, so native, packaged and source targets share its semantics.
+fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*): void* {
+    var function = sem_control_node(c, c.program.root, KFunction);
+    if function == null { return null; }
+    var declaration = sem_get(function);
+    if !sem_set_name(c, declaration, sem_control_name(c)) { return null; }
+    declaration.type = query.type;
+    declaration.index = c.program.functions.length;
+    if !sem_push_checked(c, &c.program.functions, function) || !sem_push_checked(c, &sem_get(c.program.root).items, function) { return null; }
+    var saved = c.current;
+    c.current = function;
+    defer { c.current = saved; }
+    var argument = sem_control_node(c, function, KParameter);
+    if argument == null { return null; }
+    var key = sem_get(argument);
+    key.type = sem_type_value(c, SU32, 0, null);
+    if !sem_set_name(c, key, "capture") || !sem_push_checked(c, &declaration.parameters, argument) { return null; }
+    sem_add_local(c, argument);
+    var body = sem_control_node(c, function, KBlock);
+    if body == null { return null; }
+    declaration.body = body;
+    for (var i: usize = 0; i < entity_query_count(query.binding) && sem_ok(c); i++) {
+        var capture = syntax_capture_at(query.binding, i);
+        var type: FoundationType*;
+        var bits_value: u64 = 0;
+        if !syntax_capture_fact(capture, convert(SyntaxProperty, query.op), &type, &bits_value) { continue; }
+        var branch = sem_control_node(c, body, KIf);
+        var equal = sem_control_node(c, branch, KBinary);
+        var arm = sem_control_node(c, branch, KBlock);
+        var returned = sem_control_node(c, arm, KReturn);
+        if !sem_ok(c) { return null; }
+        var comparison = sem_get(equal);
+        comparison.type = sem_type_value(c, SBool, 0, null);
+        comparison.op = OEq;
+        comparison.left = sem_control_read(c, equal, argument);
+        comparison.right = sem_surface_constant(c, equal, &key.type, capture.identity);
+        var matched = sem_control_local(c, body, equal);
+        if matched == null { return null; }
+        sem_get(branch).value = sem_control_read(c, branch, matched);
+        sem_get(branch).body = arm;
+        if type == null {
+            sem_get(returned).value = sem_surface_constant(c, returned, &query.type, bits_value);
+        } else {
+            var ref = sem_control_node(c, returned, KTypeReference);
+            if ref == null { return null; }
+            sem_get(ref).element = *type;
+            sem_get(ref).type = query.type;
+            sem_get(returned).value = ref;
+        }
+        sem_lift_append(c, arm, returned);
+        sem_lift_append(c, body, branch);
+    }
+    var failure = sem_control_node(c, body, KTrap);
+    var message = sem_control_node(c, failure, KString);
+    if !sem_ok(c) { return null; }
+    sem_get(message).type = sem_type_value(c, SU8, 1, null);
+    if !sem_set_name(c, sem_get(message), "Requested property is unavailable on the captured syntax") { return null; }
+    sem_get(failure).left = message;
+    sem_get(failure).right = sem_surface_constant(c, failure, sem_type_new(c, SU32, 0, null), convert(u64, query.start));
+    sem_lift_append(c, body, failure);
+    return function;
+}
+
+fn sem_publish_syntax_queries(c: SemanticContext*): void {
+    if !sem_ok(c) || c.program.modules == null { return; }
+    var registry = c.program.modules.capture_kind;
+    if entity_query_count(registry) == 0 { return; }
+    var kind = compiler_world_type_existing(compiler_node_world(c.program.root), CompilerFoundation);
+    var count = entity_query_count(kind);
+    var helpers: void*[8] = default;
+    for (var i: usize = 0; i < count && sem_ok(c); i++) {
+        var component = entity_query_at(kind, i);
+        var use = bits(FoundationNode*, entity_component_data(component));
+        if use.kind != KSyntaxProperty || use.binding != registry { continue; }
+        var node = entity_component_owner(component);
+        var helper = helpers[use.op];
+        if helper == null {
+            helper = sem_syntax_lookup(c, use);
+            if helper == null { return; }
+            helpers[use.op] = helper;
+        }
+        var key = sem_control_node(c, node, KBits);
+        if key == null { return; }
+        sem_get(key).value = use.value;
+        sem_get(key).type = sem_type_value(c, SU32, 0, null);
+        if !sem_push_checked(c, &use.items, key) { return; }
+        use.kind = KCall;
+        use.binding = helper;
+        use.value = null;
+    }
+}
