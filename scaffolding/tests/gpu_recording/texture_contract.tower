@@ -1,0 +1,13 @@
+import tower;
+import selected_provider;
+import library.graphics.gpu;
+
+// Compile-time contract shared by native providers that cannot run on this
+// Linux host. The runtime providers must expose the same opaque handle shape,
+// usage bits and padded RGBA8 copy declarations as the Vulkan and browser
+// implementations.
+export fn texture_contract_shape(texture: GpuTexture*, frame: GpuFrame*): u32 {
+    if texture == null || frame == null { return 0; }
+    var usage = GpuTextureCopySource | GpuTextureCopyDestination;
+    return GpuTextureRgba8Unorm | usage;
+}
