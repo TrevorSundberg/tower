@@ -4,7 +4,7 @@ Do NOT modify todo.txt.
 
 - Work directly on `main`. Start with `git pull --rebase` and preserve
   unpublished work. Before **every commit**, including documentation, fetch
-  the target and reconcile concurrent changes with the owners. Stage the
+  the target and reconcile concurrent changes in your own checkout. Stage the
   intended files. Record the upstream commit and the tree from `git write-tree`.
 - Every contributor must pass the full Tower Jenkins recipe below on that
   exact tree before committing. Use a clean executor workspace containing
@@ -12,22 +12,21 @@ Do NOT modify todo.txt.
   settings, commands, logs and results. A failed, unavailable or interrupted
   stage leaves the change uncommitted until the full run passes.
 - Enable the tracked hooks before the first commit. In a clone with no custom
-  hooks, use `git config --local core.hooksPath .githooks`. On managed
-  checkouts keep the Fleet dispatchers. With other existing hooks, chain
-  each corresponding tracked hook and propagate a failure from either.
+  hooks, use `git config --local core.hooksPath .githooks`. With other
+  existing hooks, chain each corresponding tracked hook and propagate a
+  failure from either.
   The pre-commit hook reads Git's effective index for partial commits.
   The merge and apply hooks cover automatic commits, and
   `prepare-commit-msg` covers replay by the merge rebase sequencer.
-- A capable Linux executor runs the full recipe in an isolated checkout
+- Run the full recipe on your own Linux x64 machine in an isolated checkout
   whose detached HEAD has the staged tree, so nested platform packaging
-  sees the same sources. A controller can verify Jenkins' signed success
+  sees the same sources. The hook also accepts Jenkins' signed success
   receipt from the common Git directory under
   `tower-presubmit/<base>/<tree>.json` with its adjacent `.sig` file.
   Retain the base, tree, job, build, archive digest and terminal console.
   The signed receipt must include a positive `runtimeMs` of at most
   1,200,000. The pre-push hook rechecks the destination main and the trees
-  being published. Keep it enabled for direct `git push` and
-  `kinmen-jobs publish` in the registered checkout. For branches and tags
+  being published. Keep it enabled for every `git push`. For branches and tags
   pointing to commits, qualify every outgoing commit tree against current
   main. Reuse a result only for the same tree, target base and full recipe.
 - Target 10 minutes for the complete Jenkins build and keep the maximum at
@@ -45,10 +44,10 @@ Do NOT modify todo.txt.
   the passing tree. Before pushing, fetch again and verify that
   `git rev-parse 'HEAD^{tree}'` matches the passing tree and that upstream
   still points to the tested base. If either changed, reconcile and repeat
-  the full precommit check. With both identifiers verified, use
-  `kinmen-jobs publish` from the registered checkout for a normal fast-forward
-  push to `main`. A push race requires a fresh base check. Apply the same
-  full precommit gate before creating a rebased replacement commit.
+  the full precommit check. With both identifiers verified, use a normal
+  fast-forward `git push` to `main`. A push race requires a fresh base
+  check. Apply the same full precommit gate before creating a rebased
+  replacement commit.
 - Jenkins verifies the pushed revision and publishes only its successful
   matching site archive. Check the published revision and archive SHA-256
   against the [live receipt](https://tower-lang.org/kinmen-build.json).
@@ -76,22 +75,22 @@ Do NOT modify todo.txt.
 
 ## Tower Jenkins recipe
 
-Run `bash ./internal.sh` from the repository root on the standard Linux x64
-Jenkins executor with the job's environment. The repository's Docker entry
-point is `bash ./build.sh` on a compatible worker. It builds the Linux amd64
+Run `bash ./internal.sh` from the repository root on Linux x64 with the
+Jenkins job's environment. The repository's Docker entry point is
+`bash ./build.sh` on a compatible machine. It builds the Linux amd64
 image, mounts the checkout, and invokes the same full script. Match the job's
 `TOWER_BUILD_JOBS` and browser configuration. For example, build 386 granted
 14 build jobs (5 native, 5 address sanitizer, 4 thread sanitizer) and ran
-Playwright with four workers. Use the assigned worker for builds, browser
-tests and measurements. Keep the coordination host available.
+Playwright with four workers. Run builds, browser tests and measurements
+on your own machine.
 
 The [image definition](docker/Dockerfile) lists the Linux development tools,
 including Clang/LLVM/LLD 19, compiler-rt, GCC and the native startup objects,
 CMake, Ninja, Make, AArch64 cross tools and sysroot, QEMU and SPIR-V tools.
 Use the checked-in Linux x64 bootstrap, WASI SDK 34, the locked npm packages,
 Node 22 for the editor tests (`TOWER_EDITOR_NODE_BIN` on Jenkins), and the
-locked Playwright Chromium with its system dependencies. Use an executor
-that can run the sanitizer binaries.
+locked Playwright Chromium with its system dependencies. The machine must
+be able to run the sanitizer binaries.
 
 The [full script](internal.sh) owns the stage order and settings.
 
@@ -107,14 +106,11 @@ The [full script](internal.sh) owns the stage order and settings.
    Apple package handoffs. Follow the [platform inventory](docs/ci/platform-checks.md)
    for checks that run on matching hardware.
 
-Use the assigned project identity to inspect the selected revision with
-`kinmen-jobs builds show NUMBER`, timing data with `kinmen-jobs builds timing NUMBER`
-and the original output with `kinmen-jobs builds log NUMBER`.
-After success, `kinmen-jobs builds artifact NUMBER DESTINATION` downloads
-and verifies the archived site. The manager CLI accepts the assigned
-`KINMEN_MANAGER_ID` or an explicit `--manager` argument. Workers with the
-assigned Git helper use `git kinmen-builds show NUMBER` and
-`git kinmen-builds log NUMBER`. A normal main build checks the published commit.
+Read the `tower` job with `kinmen-team jenkins PATH`, where PATH is a
+Jenkins API path. Use `/job/tower/NUMBER/api/json` for the selected
+revision, result and duration, and `/job/tower/NUMBER/consoleText` for the
+original output and stage timing. After success the archived site is under
+`/job/tower/NUMBER/artifact/`. A normal main build checks the published commit.
 For precommit validation, identify the actual candidate tree separately
 from any base commit recorded by a packaging script.
 
@@ -476,15 +472,14 @@ Read the relevant contracts before changing syntax or migrating callers:
 
 ## Intgine comparison and port
 
-These requirements apply to the Intgine effort. The compiler project owns
-implementation and qualification of temporal execution. Coordinate compiler
-dependencies with its assigned owner through the President.
+These requirements apply to the Intgine effort. When the port needs a
+compiler or library change, make it in this repository yourself.
 
 - Include the original Intgine standalone stress suites and its own Unity
-  Burst compilation in the comparison phase. Refresh the private Fleet copy
-  from the President at assignment or reconnect and pin the same revision for
-  all arms. The President alone fetches upstream. Build detached copies outside
-  the Tower checkout. Keep private source, assets, traces and raw logs there.
+  Burst compilation in the comparison phase. Use the private reference copy
+  already on your machine and pin the same revision for all arms. Build
+  detached copies outside the Tower checkout. Keep private source, assets,
+  traces and raw logs there.
   Keep the game's Editor and package lock separate from the public DOTS fixtures.
 - For the real tick, verify Intgine's native-execution marker, the executed
   tick count and matching managed state. Measure the synchronous tick and the
