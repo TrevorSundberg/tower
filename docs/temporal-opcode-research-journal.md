@@ -215382,3 +215382,11 @@ The release graph now starts both site consumers when those inputs are ready
 and joins the independent platform producer. It reserves five Node slots,
 one platform slot and up to six browser slots on the parallel path.
 All platform handoffs, browser cases, Node tests and checks remain in the graph.
+
+## Mach-O linker execution and deployment verification scheduling
+
+The handoff from tree `c382986c91ee541823ae994bce934d5745556d04` passed 12 actual Mach-O runs across x64 and ARM64 Darling guests. After checksum verification, each guest ran the raw and optimized LLD reference, Tower linker and CLI images from its architecture directory. The programs checked the callback, 64 KiB stack frame and unwind count and exited zero with identical output. Both guests powered off. Native macOS compiler installation remains unverified.
+
+Jenkins 437 completed 215 Playwright cases with two skips in 748 seconds. Its Node lane completed independently. Deployment verification then spent 53 seconds checking all 233 assets and the desktop and mobile workflows. The 20-minute executor timeout interrupted artifact archival. The packaged site is the input to both Playwright and deployment verification. The deployment verifier starts its own server on an ephemeral port and writes its report under `build/deployment-verification`. Node packaging tests write to a private temporary fixture.
+
+The parallel Linux recipe lets the deployment verifier use the next available slot after site preparation. The three-slot cap and all browser, Node, packaging and deployment assertions stay in place. The serial path still runs each command in order. No tests were removed.

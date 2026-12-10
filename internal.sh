@@ -139,6 +139,9 @@ prepare_site() {
 check_browser_release() {
   release_phase_boundary 'Playwright'
   bash playground/scripts/check-release-browser.sh --reporter=list
+  release_phase_boundary
+}
+check_deployment() {
   release_phase_boundary 'deployment verification'
   npm run test:deployment --prefix playground
   release_phase_boundary
@@ -189,7 +192,7 @@ if (( budget >= 12 )); then
   # Reserve six CPUs for Chromium and one for handoffs on a twelve-slot executor.
   verification_cpus=$(python3 -c 'import os; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:5])))')
   export verification_cpus repo sdk llvm_bin llvm_lib native core_state bootstrap budget
-  export -f prepare_site check_browser_release check_platforms check_node_exports release_phase_boundary release_failure
+  export -f prepare_site check_browser_release check_deployment check_platforms check_node_exports release_phase_boundary release_failure
   export release_phase phase_started
   # GNU timeout owns a separate process group. Forward a signal addressed to
   # this script as well as one sent to the enclosing Jenkins process group.
@@ -208,13 +211,13 @@ if (( budget >= 12 )); then
   trap 'stop_release 129' HUP
   trap 'stop_release 130' INT
   trap 'stop_release 143' TERM
-  # Site and handoffs are independent. Both site consumers can start as soon
-  # as the site has published its packager. Make waits for all three targets.
+  # The browser suite, Node tests and deployment verifier each read the packaged site.
+  # The verifier can use the next free slot with its own server on an ephemeral port.
   TOWER_BUILD_JOBS=$((budget - 1)) MAKEFLAGS= MFLAGS= MAKELEVEL=0 \
-    timeout --kill-after=5s 0 make -rR -j3 -f - platforms browser node-exports <<'MAKE' &
+    timeout --kill-after=5s 0 make -rR -j3 -f - platforms browser node-exports deployment <<'MAKE' &
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
-.PHONY: site platforms browser node-exports
+.PHONY: site platforms browser node-exports deployment
 site:
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" site "$$LINENO" "$$BASH_COMMAND"' ERR; prepare_site
 platforms:
@@ -223,6 +226,8 @@ browser: site
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" browser "$$LINENO" "$$BASH_COMMAND"' ERR; check_browser_release
 node-exports: site
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" node "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=5 check_node_exports
+deployment: site
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" deployment "$$LINENO" "$$BASH_COMMAND"' ERR; check_deployment
 MAKE
   release_pid=$!
   if (( release_signal )); then stop_release "$release_signal"; fi
@@ -234,5 +239,6 @@ else
   check_platforms
   check_node_exports
   check_browser_release
+  check_deployment
 fi
 printf 'Linux build and local deployment validation passed. Website: playground/dist/\n'
