@@ -1,0 +1,98 @@
+import tower;
+import library.testing;
+import library.graphics.gpu;
+import library.graphics.d3d12.descriptors;
+import library.graphics.d3d12.raw_device;
+import library.graphics.d3d12.raw_commands;
+import library.graphics.d3d12.device;
+import library.graphics.d3d12.frame_commands;
+
+// Host doubles for the Windows runtime and host callbacks the frame provider imports.
+extern fn exit(code: i32): void;
+export fn ExitProcess(code: u32): void { exit(convert(i32, code)); }
+export fn d3d12_host_device(): ID3D12Device* { return null; }
+export fn d3d12_host_root(device: ID3D12Device*): ID3D12RootSignature* { return null; }
+export fn d3d12_host_shader(asset: u8*): GpuShader* { return null; }
+export fn d3d12_host_shader_entry(shader: GpuShader*, entry: u8*, stage: u32, out: ByteBuffer*, binding: FrameBinding*): bool { return false; }
+export fn d3d12_host_pixels(data: u8*, width: u32, height: u32, pitch: usize): void {}
+export fn d3d12_host_count_readback(packet: u8*, size: usize, offset: usize): void {}
+
+var device: ID3D12Device;
+var queue: ID3D12CommandQueue;
+var list: ID3D12GraphicsCommandList;
+var heap: ID3D12QueryHeap;
+var resource: ID3D12Resource;
+var created: u32 = 0;
+var ended: u32 = 0;
+var resolved: u32 = 0;
+var expected_indices: u32[4] = {0, 1, 3, 2};
+
+fn create_query_heap(self: ID3D12Device*, desc: D3D12QueryHeapDesc*, iid: IID*, output: void**): i32 {
+    assert(self == &device && desc.kind == D3D12TimestampHeap && desc.count == 4 && desc.node_mask == 0);
+    assert(iid.Data1 == 227956910 && iid.Data2 == 60741 && iid.Data3 == 18078 && iid.Data4[0] == 166 && iid.Data4[7] == 180);
+    *output = bits(void*, &heap);
+    created += 1;
+    return 0;
+}
+fn timestamp_frequency(self: ID3D12CommandQueue*, out: u64*): i32 {
+    assert(self == &queue);
+    *out = 2000000000;
+    return 0;
+}
+fn end_query(self: ID3D12GraphicsCommandList*, owner: ID3D12QueryHeap*, kind: u32, index: u32): void {
+    assert(self == &list && owner == &heap && kind == D3D12TimestampQuery);
+    assert(ended < 4 && index == expected_indices[ended]);
+    ended += 1;
+}
+fn resolve_query_data(self: ID3D12GraphicsCommandList*, owner: ID3D12QueryHeap*, kind: u32, first: u32, count: u32,
+        destination: ID3D12Resource*, offset: u64): void {
+    assert(self == &list && owner == &heap && kind == D3D12TimestampQuery);
+    assert(first == 0 && count == 4 && destination == &resource && offset == 256);
+    resolved += 1;
+}
+
+test() {
+    var device_slots: function(void)[42] = default;
+    device_slots[39] = bits(function(void), create_query_heap);
+    device.lpVtbl = bits(ID3D12DeviceVtbl*, &device_slots[0]);
+    var queue_slots: function(void)[17] = default;
+    queue_slots[16] = bits(function(void), timestamp_frequency);
+    queue.lpVtbl = bits(ID3D12CommandQueueVtbl*, &queue_slots[0]);
+    var list_slots: function(void)[60] = default;
+    list_slots[D3D12EndQuerySlot] = bits(function(void), end_query);
+    list_slots[D3D12ResolveQueryDataSlot] = bits(function(void), resolve_query_data);
+    list.lpVtbl = bits(ID3D12GraphicsCommandListVtbl*, &list_slots[0]);
+
+    var f: D3D12Frame = {device: &device, queue: &queue, list: &list, ..default};
+    var frame = bits(GpuFrame*, &f);
+    // The destination is already in the copy destination state, so no barrier is recorded.
+    var destination: FrameBuffer = {frame: &f, resource: &resource, usage: GpuTimestampResolve | GpuCopySource,
+        state: D3D12CopyDest, size: 512, ..default};
+    var set = gpu_timestamps(frame, 4);
+    assert(created == 1 && f.timestamps != null && f.timestamps.count == 4);
+    assert(gpu_timestamp_period(frame) == 0.5);
+
+    gpu_time_next_pass(frame, set, 0, 1);
+    assert(f.timestamps.written[0] == 0 && f.timestamps.written[1] == 0);
+    var first = gpu_begin_compute(frame);
+    assert(ended == 1 && f.armed == null && f.timestamps.written[0] == 1 && f.timestamps.written[1] == 0);
+    gpu_end_compute(first);
+    assert(ended == 2 && f.pass_timing == null && f.timestamps.written[1] == 1);
+
+    // A pass with only an end boundary, then one with only a begin boundary.
+    gpu_time_next_pass(frame, set, GpuTimestampNone, 3);
+    var second = gpu_begin_compute(frame);
+    assert(ended == 2);
+    gpu_end_compute(second);
+    assert(ended == 3);
+    gpu_time_next_pass(frame, set, 2, GpuTimestampNone);
+    var third = gpu_begin_compute(frame);
+    assert(ended == 4);
+    gpu_end_compute(third);
+    assert(ended == 4);
+
+    gpu_resolve_timestamps(frame, set, 0, 4, bits(GpuBuffer*, &destination), 256);
+    assert(resolved == 1 && destination.state == D3D12CopyDest);
+    for (var i: u32 = 0; i < 4; i++) { assert(f.timestamps.written[i] == 1); }
+    device.lpVtbl = null; queue.lpVtbl = null; list.lpVtbl = null;
+}
