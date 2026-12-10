@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Qualify the actual Tower commit index in a clean copy with the Linux Jenkins recipe."""
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -52,17 +53,58 @@ def check_jenkins_receipt(path, base, tree):
 def checkout_candidate(root, source, remote_url, base, tree, env):
     # Some packaging stages check out HEAD again in a child clone. Give
     # them a revision for the candidate in this disposable repository only.
-    git("clone", "-q", "--shared", "--no-checkout", str(root), str(source), env=env)
+    # An earlier qualification's clone is reused like a Jenkins workspace:
+    # checking out the candidate rewrites only the files that differ, so
+    # unchanged sources keep their timestamps for incremental builds, and
+    # cleaning removes every untracked or ignored file, including outputs.
+    reused = (source / ".git").is_dir() and subprocess.run(
+        ["git", "rev-parse", "--git-dir"], cwd=source, env=env, capture_output=True).returncode == 0
+    if not reused:
+        shutil.rmtree(source, ignore_errors=True)
+        git("clone", "-q", "--shared", "--no-checkout", str(root), str(source), env=env)
     git("remote", "set-url", "origin", remote_url, cwd=source, env=env)
     if git("rev-parse", "--is-shallow-repository", cwd=source, env=env) == "true":
         git("fetch", "--unshallow", "--no-tags", "origin", cwd=source, env=env)
     revision = git("-c", "user.name=Tower presubmit", "-c", "user.email=presubmit@localhost",
                    "commit-tree", tree, "-p", base, "-m", "Tower staged-tree qualification",
                    cwd=source, env=env)
-    git("checkout", "-q", "--detach", revision, cwd=source, env=env)
+    git("checkout", "-q", "-f", "--detach", revision, cwd=source, env=env)
+    if reused:
+        git("reset", "-q", "--hard", revision, cwd=source, env=env)
+        git("clean", "-q", "-ffdx", cwd=source, env=env)
+        if git("status", "--porcelain", "--ignored", "--ignore-submodules=all", cwd=source, env=env):
+            raise SystemExit("The reused qualification checkout is not clean.")
     if git("rev-parse", "HEAD^{tree}", cwd=source, env=env) != tree or git("write-tree", cwd=source, env=env) != tree:
         raise SystemExit("Failed to materialize the intended Tower tree at HEAD and in the index.")
     return revision
+
+
+def qualification_root(common):
+    # Jenkins reuses its qualification workspace between release checks, so warm
+    # CMake and Ninja caches rebuild only what a candidate changed. Keep one
+    # stable checkout per repository so unchanged inputs retain timestamps.
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    return cache / "tower-precommit" / hashlib.sha256(str(common).encode()).hexdigest()[:16]
+
+
+def local_submodules(common, source, env):
+    # Fetch pinned submodule commits from the superproject's own module stores
+    # when it has them, instead of downloading them again from their origins.
+    modules = common / "modules"
+    listing = subprocess.run(["git", "config", "--file", ".gitmodules", "--get-regexp", r"^submodule\..*\.path$"],
+                             cwd=source, env=env, text=True, capture_output=True)
+    count = int(env.get("GIT_CONFIG_COUNT", "0") or 0)
+    for line in listing.stdout.splitlines():
+        key, path = line.split(None, 1)
+        name = key[len("submodule."):-len(".path")]
+        store = modules / name
+        if (store / "HEAD").is_file():
+            git("config", f"submodule.{name}.url", store.resolve().as_uri(), cwd=source, env=env)
+    for key, value in (("protocol.file.allow", "always"), ("uploadpack.allowAnySHA1InWant", "true")):
+        env[f"GIT_CONFIG_KEY_{count}"] = key
+        env[f"GIT_CONFIG_VALUE_{count}"] = value
+        count += 1
+    env["GIT_CONFIG_COUNT"] = str(count)
 
 
 def main():
@@ -118,8 +160,10 @@ def qualify(root, remote, common, base, tree):
     if receipt.is_file():
         check_jenkins_receipt(receipt, base, tree)
         print(f"Verified Jenkins presubmit for {tree} against {base}", flush=True)
-        return
-    started = time.monotonic()
+    qualify_local(root, remote, common, base, tree)
+
+
+def qualify_local(root, remote, common, base, tree):
     node = Path("/opt/node-v22.23.5-linux-x64/bin")
     llvm = Path("/usr/lib/llvm-19/bin")
     if platform.system() != "Linux" or platform.machine() != "x86_64" or not (node / "node").is_file() or not (llvm / "llvm-nm").is_file():
@@ -135,47 +179,81 @@ def qualify(root, remote, common, base, tree):
         if key.startswith(("TOWER_", "CTEST_", "PLAYWRIGHT_")) or key in ("NODE_OPTIONS","GIT_PREFIX"):
             env.pop(key)
     env.update(TOWER_BUILD_JOBS="14", TOWER_EDITOR_NODE_BIN=str(node),
-               PATH=f"{llvm}:/usr/local/bin:" + env["PATH"])
-    # The qualification workspace keeps a stable path so its CMake caches stay
-    # valid, and retains its own build directories between runs the way the
-    # Jenkins workspace does. The source tree is a fresh clone of the exact
-    # staged tree every time, and the caller's own build caches are never used.
-    workspace = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "tower" / "precommit"
-    workspace.mkdir(parents=True, exist_ok=True)
-    with open(workspace / "lock", "w") as lock:
+               PATH=f"{node}:{llvm}:/usr/local/bin:" + env["PATH"])
+    scratch = qualification_root(common)
+    scratch.mkdir(parents=True, exist_ok=True)
+    # Clones with separate Ninja caches still use the same browser port and GPU.
+    # Share the executor lock with previous versions using one common checkout.
+    executor = scratch.parent.parent / "tower" / "precommit"
+    executor.mkdir(parents=True, exist_ok=True)
+    with (executor / "lock").open("a") as lock:
+        queued = time.monotonic()
         fcntl.flock(lock, fcntl.LOCK_EX)
-        scratch = workspace
-        source = scratch / "source"
-        if source.exists():
-            shutil.rmtree(source)
-        artifact = scratch / "site.tar.gz"
-        if artifact.exists():
-            artifact.unlink()
-        candidate = checkout_candidate(root, source, git("remote", "get-url", remote), base, tree, env)
-        env.update(WORKSPACE=str(scratch), REVISION=candidate, ARTIFACT=str(artifact))
-        for key, directory in (("NATIVE_BUILD","native"), ("TOOLS_BUILD","tools"), ("CORE_TEST_BUILD","core"),
-                               ("HOST_WASI_TEST_BUILD","host-wasi"), ("LLVM_HOST_BUILD","llvm-host"),
-                               ("LLVM_WASM_BUILD","llvm-wasi")):
-            env["TOWER_" + key] = str(scratch / "builds" / directory)
-        print(f"Running full Tower Jenkins recipe on tree {tree}, main {base}", flush=True)
-        git("submodule", "update", "--init", "--recursive", "--depth", "1", cwd=source, env=env)
-        # GNU timeout terminates the process group, including descendant build tools.
-        remaining = LOCAL_BUDGET_SECONDS - (time.monotonic() - started)
-        if remaining <= 0:
-            raise SystemExit("Tower checkout exhausted the 15-minute local budget.")
-        subprocess.run(["timeout", "--kill-after=5s", f"{remaining:.3f}s", "bash", "internal.sh"],
-                       cwd=source, env=env, check=True)
-        dist = source / "playground/dist"
-        if not (dist / ".nojekyll").is_file() or (dist / "CNAME").stat().st_size == 0:
-            raise SystemExit("Incomplete site output.")
-        subprocess.run(["tar", "-czf", env["ARTIFACT"], "-C", dist, "."], check=True)
-        if Path(env["ARTIFACT"]).stat().st_size == 0:
-            raise SystemExit("Empty site archive.")
-        print(subprocess.check_output(["sha256sum","site.tar.gz"], cwd=scratch, text=True).strip())
-    if time.monotonic() - started > LOCAL_BUDGET_SECONDS:
-        raise SystemExit("The full Tower recipe exceeded the 15-minute local budget.")
-    print(f"Tower Jenkins recipe passed on tree {tree}, main {base}", flush=True)
+        started = time.monotonic()
+        print(f"Local Tower executor queue wait: {started - queued:.1f}s", flush=True)
+        timings = common / "qualification-timings" / base
+        timings.mkdir(parents=True, exist_ok=True)
+        checkpoint = timings / f"{tree}-{time.time_ns()}.tsv"
+        env.update(TOWER_CHECKPOINT_FILE=str(checkpoint), TOWER_EXECUTOR_START_MS=str(int(started * 1000)))
+        checkpoint.write_text(f"0\tCheckout of {tree} on {base}, queue wait {started - queued:.1f}s\n")
+        print(f"Qualification checkpoints: {checkpoint}", flush=True)
+        try:
+            # Reserve the last four seconds for process-group teardown.
+            limit = LOCAL_BUDGET_SECONDS - 4 - (time.monotonic() - started)
+            if limit <= 0:
+                raise SystemExit("Local executor setup exhausted its time budget.")
+            subprocess.run(["timeout", "--kill-after=4s", f"{limit:.3f}s", sys.executable, __file__,
+                            "--run-local", str(root), remote, str(common), base, tree, str(scratch), str(started)],
+                           env=env, check=True)
+            if time.monotonic() - started > LOCAL_BUDGET_SECONDS:
+                raise SystemExit("The local recipe exceeded 15 minutes.")
+        except BaseException:
+            print(f"Inspect the slowest checkpoints in {checkpoint}. Reduce redundant tests, simplify fixtures "
+                  "and combine related assertions with shared setup.", file=sys.stderr, flush=True)
+            raise
+        finally:
+            with checkpoint.open("a") as log:
+                log.write(f"{int((time.monotonic() - started) * 1000)}\tExecutor finished\n")
+
+
+def run_recipe(root, remote, common, base, tree, scratch, env, started):
+    source = scratch / "source"
+    artifact = scratch / "site.tar.gz"
+    artifact.unlink(missing_ok=True)
+    candidate = checkout_candidate(root, source, git("remote", "get-url", remote), base, tree, env)
+    env.update(WORKSPACE=str(scratch), REVISION=candidate, ARTIFACT=str(artifact))
+    for key, directory in (("NATIVE_BUILD","native"), ("TOOLS_BUILD","tools"), ("CORE_TEST_BUILD","core"),
+                           ("HOST_WASI_TEST_BUILD","host-wasi"), ("LLVM_HOST_BUILD","llvm-host"),
+                           ("LLVM_WASM_BUILD","llvm-wasi"), ("WASI_BUILD","browser-wasi"),
+                           ("WASI_THREADS_BUILD","browser-wasi-threads")):
+        env["TOWER_" + key] = str(scratch / "builds" / directory)
+    print(f"Running full Tower Jenkins recipe on tree {tree}, main {base} in {scratch}", flush=True)
+    local_submodules(common, source, env)
+    git("submodule", "update", "--init", "--recursive", "--depth", "1", "--force", cwd=source, env=env)
+    git("submodule", "foreach", "--quiet", "--recursive", "git reset -q --hard && git clean -q -ffdx", cwd=source, env=env)
+    subprocess.run(["bash", "internal.sh"], cwd=source, env=env, check=True)
+    dist = source / "playground/dist"
+    if not (dist / ".nojekyll").is_file() or (dist / "CNAME").stat().st_size == 0:
+        raise SystemExit("Incomplete site output.")
+    checkpoint = Path(env["TOWER_CHECKPOINT_FILE"])
+    with checkpoint.open("a") as log:
+        log.write(f"{int((time.monotonic() - started) * 1000)}\tPackaging site archive\n")
+    subprocess.run(["tar", "-czf", env["ARTIFACT"], "-C", dist, "."], check=True)
+    if artifact.stat().st_size == 0:
+        raise SystemExit("Empty site archive.")
+    with checkpoint.open("a") as log:
+        log.write(f"{int((time.monotonic() - started) * 1000)}\tVerifying site archive\n")
+    subprocess.run(["tar", "-tzf", artifact], stdout=subprocess.DEVNULL, check=True)
+    print(subprocess.check_output(["sha256sum","site.tar.gz"], cwd=scratch, text=True).strip())
+    elapsed = time.monotonic() - started
+    if elapsed > LOCAL_BUDGET_SECONDS:
+        raise SystemExit("The local Tower recipe exceeded 15 minutes.")
+    print(f"Tower Jenkins recipe passed on tree {tree}, main {base} in {elapsed:.0f}s", flush=True)
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:2] == ["--run-local"]:
+        root, remote, common, base, tree, scratch, started = sys.argv[2:]
+        run_recipe(Path(root), remote, Path(common), base, tree, Path(scratch), os.environ.copy(), float(started))
+    else:
+        main()
