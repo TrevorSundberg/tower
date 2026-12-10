@@ -1,0 +1,154 @@
+import tower;
+import animation_property;
+import animation_runner;
+import animation_value_types;
+import match_session;
+import .abstractions;
+import .animation_curve;
+import .animation_sampling;
+import .component_metadata;
+import .entity_store;
+import .simulation_components;
+import .switchable_components;
+import ..fixed_point.fixed_q32;
+import ....library.entity_api;
+import ....library.entity_types;
+import ....library.entities;
+
+enum AnimationPass: u8 { Pose, EntityEnabled, ComponentEnabled }
+
+// Only kinds declared by the game schema participate in property writes.
+struct AnimatedPayload { offset: usize; size: usize; }
+fn animate_component(T: type, schema: ComponentKind(AnimatedPayload), kind: ComponentKind(T)): void {
+    add_sim_component(kind.entity, schema, {offset: 0, size: sizeof(T)});
+}
+fn animate_switchable(T: type, schema: ComponentKind(AnimatedPayload), kind: SwitchableKind(T)): void {
+    add_sim_component(kind.row.entity, schema, {offset: offsetof(SwitchableValue(T), value), size: sizeof(T)});
+}
+struct AnimationPlaybackWorld {
+    entities: CrudeEntityStore*;
+    nodes: Entity**;
+    node_count: usize;
+    identities: ComponentKind(CrudeEntityHandle);
+    components: ComponentKind(AnimatedPayload);
+    enables: ComponentKind(EntityEnableLayout);
+}
+fn animation_node(world: AnimationPlaybackWorld*, id: CrudeEntityHandle): Entity* {
+    if id.index >= world.node_count || world.nodes == null { trap("missing simulation node mapping", 1); }
+    var node = world.nodes[id.index];
+    if node != null {
+        var mapped = sim_component(node, world.identities);
+        if mapped.index != id.index || mapped.generation != id.generation { trap("stale animation node mapping", 1); }
+    }
+    return node;
+}
+fn propagate_animation_enable(world: AnimationPlaybackWorld*, target: CrudeEntityHandle, enabled: bool): void {
+    var node = animation_node(world, target);
+    if node != null { set_entity_enabled_components(node, world.enables, enabled); }
+}
+fn animation_pass(kind: AnimationValueKind): AnimationPass {
+    if kind == AnimationValueKind.EntityEnabled { return AnimationPass.EntityEnabled; }
+    if kind == AnimationValueKind.ComponentEnabled { return AnimationPass.ComponentEnabled; }
+    return AnimationPass.Pose;
+}
+fn animation_structural_key(T: type, track: AnimationTrackView*, duration: i32, interval: SampleInterval): T {
+    var key: T;
+    sample_animation_value(track, duration, interval, bits(u8*, &key), sizeof(T));
+    return key;
+}
+// The simulation coordinator owns the world for the pass. Only the caller's runner copy survives a structural write.
+fn apply_animation_pass(world: AnimationPlaybackWorld*, runner: AnimationRunner*, clip: AnimationClipView,
+    interval: SampleInterval, pass: AnimationPass): void {
+    if clip.track_count != 0 && clip.tracks == null { trap("missing animation tracks", 1); }
+    for (var i: usize = 0; i < clip.track_count; ++i) {
+        var track = &clip.tracks[i];
+        if animation_pass(track.kind) != pass { continue; }
+        if track.binding >= countof(runner.bound_targets) { trap("invalid animation target", 1); }
+        var target = runner.bound_targets[track.binding];
+        if !animation_target_alive(world.entities, target) { continue; }
+        var id: CrudeEntityHandle = {index: convert(usize, target.index), generation: target.generation};
+        if pass == AnimationPass.EntityEnabled {
+            var enabled = animation_structural_key(u8, track, clip.duration, interval) != 0;
+            crude_entity_store_set_enabled_with(world.entities, id, enabled, world, propagate_animation_enable);
+            continue;
+        }
+        var node = animation_node(world, id);
+        if node == null { continue; }
+        var cell = entity_component_get(node, track.component);
+        if cell == null { continue; }
+        if pass == AnimationPass.ComponentEnabled {
+            if !crude_entity_store_is_enabled(world.entities, id) { continue; }
+            var metadata = sim_component(track.component, world.enables);
+            var enabled = animation_structural_key(u8, track, clip.duration, interval) != 0;
+            if update_enabled_row(cell, *metadata, enabled) == EnableResult.Capacity { trap("enabled component limit reached", 1); }
+            continue;
+        }
+        var payload = sim_component(track.component, world.components);
+        if track.member_offset > payload.size { trap("animation member outside payload", 1); }
+        var width = payload.size - track.member_offset;
+        var dest = entity_component_data(cell) + payload.offset + track.member_offset;
+        if track.kind == AnimationValueKind.Reference {
+            var slot = animation_structural_key(i32, track, clip.duration, interval);
+            if slot < -1 || slot >= convert(i32, countof(runner.bound_targets)) || width < sizeof(CrudeObjectReference) {
+                trap("invalid animation reference field or slot", 1);
+            }
+            var value: CrudeObjectReference = {entity_index: -1};
+            if slot >= 0 {
+                var source = runner.bound_targets[convert(usize, slot)];
+                if animation_target_alive(world.entities, source) { value.entity_index = source.index; }
+            }
+            write_animation_sample(dest, value);
+        } else { sample_animation_value(track, clip.duration, interval, dest, width); }
+    }
+}
+fn sample_animation(world: AnimationPlaybackWorld*, runner: AnimationRunner*, clip: AnimationClipView, time: FixedQ32): void {
+    if !runner.bindings_initialized { bind_animation_targets(runner, world.entities); }
+    var player = *runner;
+    var interval = animation_track_interval(clip.duration, {normalized: time, exact_frame: NoExactAnimationFrame}, player.wrap);
+    apply_animation_pass(world, &player, clip, interval, AnimationPass.Pose);
+    apply_animation_pass(world, &player, clip, interval, AnimationPass.EntityEnabled);
+    apply_animation_pass(world, &player, clip, interval, AnimationPass.ComponentEnabled);
+}
+
+// Sort the owner identities before the first write. Each pass reacquires the current enabled row.
+fn update_animations(R: type, world: AnimationPlaybackWorld*, runners: SwitchableKind(AnimationRunner),
+    matches: SwitchableKind(MatchSession), frame: i32,
+    resources: R*, lookup: function(bool, R*, i64, AnimationClipView*)): void {
+    var rows = entity_query_count(runners.row.entity);
+    var ordered: CrudeEntityHandle[EnabledAnimationRunnerCapacity];
+    var count: usize = 0;
+    for (var i: usize = 0; i < rows; ++i) {
+        var cell = entity_query_at(runners.row.entity, i);
+        if !bits(SwitchableValue(AnimationRunner)*, entity_component_data(cell)).enabled { continue; }
+        if count == countof(ordered) { trap("too many enabled animation runners", 1); }
+        var owner = entity_component_owner(cell);
+        var id = *sim_component(owner, world.identities);
+        var j = count;
+        while j > 0 && ordered[j - 1].index > id.index { ordered[j] = ordered[j - 1]; --j; }
+        ordered[j] = id;
+        ++count;
+    }
+    if count == 0 { return; }
+    if resources == null || lookup == null { trap("missing animation library", 1); }
+    var passes: AnimationPass[3] = {AnimationPass.Pose, AnimationPass.EntityEnabled, AnimationPass.ComponentEnabled};
+    for (var p: usize = 0; p < countof(passes); ++p) {
+        var pass = passes[p];
+        for (var i: usize = 0; i < count; ++i) {
+            var id = ordered[i];
+            if !crude_entity_store_is_valid(world.entities, id) || world.entities.pending_destroy[id.index] { continue; }
+            var row = enabled_component(animation_node(world, id), runners);
+            if row == null || row.clip_key == 0 { continue; }
+            var player = *row;
+            var clip: AnimationClipView;
+            if !lookup(resources, player.clip_key, &clip) { trap("missing animation clip", 1); }
+            if pass == AnimationPass.Pose {
+                prepare_animation_runner(&player, world.entities, frame);
+                *row = player;
+            }
+            if !player.playing { continue; }
+            var time = animation_runner_time(&player, frame, clip.duration, matches);
+            var interval = animation_track_interval(clip.duration, time, player.wrap);
+            apply_animation_pass(world, &player, clip, interval, pass);
+        }
+    }
+}

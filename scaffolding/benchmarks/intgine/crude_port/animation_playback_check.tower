@@ -1,0 +1,188 @@
+import tower;
+import animation_curve;
+import component_metadata;
+import entity_store;
+import gameplay.animation_playback;
+import gameplay.animation_property;
+import gameplay.animation_runner;
+import gameplay.animation_value_types;
+import gameplay.match_session;
+import gameplay.portal;
+import reference_trace;
+import simulation_components;
+import switchable_components;
+import .fixed_point.fixed_q32;
+import ...host.memory;
+import ...host.work_portable;
+import ...library.entities;
+
+export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected playback finalizer", 1); }
+
+fn field(T: type, slot: usize, component: Entity*, offset: usize, kind: AnimationValueKind, keys: T*): AnimationTrackView {
+    return {binding: slot, component: component, member_offset: offset, kind: kind, blend: AnimationBlend.Step,
+        samples: bits(u8*, keys), sample_bytes: sizeof(T)};
+}
+fn check_playback(scene: i32, trace: ReferenceTrace*): void {
+    var store = entity_store_create();
+    var identities = register_component(CrudeEntityHandle, store);
+    var portals = register_portals(store);
+    var payloads = register_component(AnimatedPayload, store);
+    var enables = register_component(EntityEnableLayout, store);
+    animate_switchable(payloads, portals);
+    include_entity_enable(enables, portals);
+    var ids: CrudeEntityHandle[4];
+    var nodes: Entity*[12] = default;
+    var entities: CrudeEntityStore = default;
+    crude_entity_store_init(&entities, countof(nodes));
+    var world: AnimationPlaybackWorld = {entities: &entities, nodes: &nodes[0], node_count: countof(nodes), identities: identities, components: payloads, enables: enables};
+    var runner: AnimationRunner = default;
+    initialize_animation_runner(&runner);
+    runner.clip_key = 7;
+    runner.wrap = bits(CurveWrap, convert(u8, scene % 3));
+    for (var j: usize = 0; j < countof(ids); ++j) {
+        var slot = convert(i32, j) + 8;
+        ids[j] = ensure_sim_entity(&entities, slot, slot, slot, j != 1 || (scene & 1) == 0);
+        runner.targets[j].entity_index = convert(i16, slot);
+        if j == 1 && (scene & 2) != 0 { crude_entity_store_set_parent(&entities, ids[j], ids[0]); }
+        nodes[slot] = entity_create(store);
+        add_sim_component(nodes[slot], identities, ids[j]);
+        if j != 2 || (scene & 4) != 0 { add_switchable(nodes[slot], portals, default, true); }
+    }
+    if (scene & 1) == 0 { bind_animation_targets(&runner, &entities); }
+    if (scene & 8) != 0 { crude_entity_store_mark_destroy_recursive(&entities, ids[3]); }
+    else {
+        crude_entity_store_destroy(&entities, ids[3]);
+        entity_release(nodes[11]);
+        ids[3] = ensure_sim_entity(&entities, 11, 11, 11, true);
+        nodes[11] = entity_create(store);
+        add_sim_component(nodes[11], identities, ids[3]);
+        add_switchable(nodes[11], portals, default, true);
+    }
+    if getenv("INTGINE_PLAYBACK_STALE_NODE") != null { --sim_component(nodes[8], identities).generation; }
+    var component_flags: u8[3] = {0, 1, 0};
+    var entity_flags: u8[3] = {1, 0, 1};
+    var parent_refs: i32[3] = {1, 3, -1};
+    var child_refs: i32[3] = {2, 0, 3};
+    var values: i16[3] = {-73, 12, 32767};
+    var present: i16 = 77;
+    var stale: i16 = -31;
+    var row = portals.row.entity;
+    var tracks: AnimationTrackView[7] = {
+        field(1, row, 0, AnimationValueKind.ComponentEnabled, &component_flags),
+        field(0, row, offsetof(Portal, destination), AnimationValueKind.Reference, &parent_refs),
+        field(1, row, offsetof(Portal, reserved), AnimationValueKind.Short, &values),
+        field(2, row, offsetof(Portal, reserved), AnimationValueKind.Short, &present),
+        field(3, row, offsetof(Portal, reserved), AnimationValueKind.Short, &stale),
+        field(1, row, offsetof(Portal, destination), AnimationValueKind.Reference, &child_refs),
+        field(0, null, 0, AnimationValueKind.EntityEnabled, &entity_flags)
+    };
+    var clip: AnimationClipView = {duration: 2, tracks: &tracks[0], track_count: countof(tracks)};
+    var times: i64[6] = {0, FixedQ32Unit / 2, FixedQ32Unit, -FixedQ32Unit / 2, 0, FixedQ32Unit + 1};
+    for (var i: usize = 0; i < countof(times); ++i) {
+        sample_animation(&world, &runner, clip, {raw: times[i]});
+        for (var j: usize = 0; j < countof(ids); ++j) {
+            var node = nodes[ids[j].index];
+            var cell = entity_component_get(node, row);
+            var has = cell != null;
+            var active = crude_entity_store_is_enabled(&entities, ids[j]);
+            observe(trace, &active); observe(trace, &has);
+            if has {
+                var payload = bits(SwitchableValue(Portal)*, entity_component_data(cell));
+                observe(trace, &payload.enabled); observe(trace, &payload.value.reserved); observe(trace, &payload.value.destination.entity_index);
+            }
+        }
+    }
+    for (var j: usize = 0; j < countof(ids); ++j) { entity_release(nodes[ids[j].index]); }
+    release_switchable(&portals);
+    entity_release(identities.entity);
+    entity_release(payloads.entity); entity_release(enables.entity);
+    if !entity_store_dispose(store) { trap("retained playback schema", 1); }
+    crude_entity_store_dispose(&entities);
+}
+struct FixtureClips { clips: AnimationClipView[2]; }
+fn lookup_fixture_clip(resources: FixtureClips*, key: i64, clip: AnimationClipView*): bool {
+    if key < 7 || key > 8 { return false; }
+    *clip = resources.clips[convert(usize, key - 7)];
+    return true;
+}
+fn check_ordered_update(scene: i32, trace: ReferenceTrace*): void {
+    var store = entity_store_create();
+    var portals = register_portals(store);
+    var runners = register_animation_runners(store);
+    var matches = register_matches(store);
+    var identities = register_component(CrudeEntityHandle, store);
+    var payloads = register_component(AnimatedPayload, store);
+    var enables = register_component(EntityEnableLayout, store);
+    animate_switchable(payloads, portals);
+    include_entity_enable(enables, portals);
+    include_entity_enable(enables, runners);
+    var nodes: Entity*[11] = default;
+    var entities: CrudeEntityStore = default;
+    crude_entity_store_init(&entities, countof(nodes));
+    var world: AnimationPlaybackWorld = {entities: &entities, nodes: &nodes[0], node_count: countof(nodes), identities: identities, components: payloads, enables: enables};
+    var flags: u8[3] = {1, 0, 1};
+    var active: u8 = 1;
+    var inactive: u8 = 0;
+    var low: i16 = 17;
+    var high: i16 = 83;
+    var row = portals.row.entity;
+    var earlier: AnimationTrackView[3] = {field(0, row, 0, AnimationValueKind.ComponentEnabled, &inactive),
+        field(1, null, 0, AnimationValueKind.EntityEnabled, &flags),
+        field(0, row, offsetof(Portal, reserved), AnimationValueKind.Short, &low)};
+    var later: AnimationTrackView[3] = {field(0, row, 0, AnimationValueKind.ComponentEnabled, &active),
+        field(1, null, 0, AnimationValueKind.EntityEnabled, &active),
+        field(0, row, offsetof(Portal, reserved), AnimationValueKind.Short, &high)};
+    var resources: FixtureClips = {clips: {{duration: 2, tracks: &earlier[0], track_count: countof(earlier)},
+        {duration: 2, tracks: &later[0], track_count: countof(later)}}};
+    update_animations(FixtureClips, &world, runners, matches, 0, null, lookup_fixture_clip);
+    for (var slot: i32 = 8; slot <= 10; ++slot) {
+        var id = ensure_sim_entity(&entities, slot, slot, slot, true);
+        nodes[slot] = entity_create(store);
+        add_sim_component(nodes[slot], identities, id);
+    }
+    var portal = add_switchable(nodes[10], portals, default, true);
+    for (var n: i32 = 0; n < 2; ++n) {
+        var lane = (scene & 1) != 0 ? 1 - n : n;
+        var player = add_switchable(nodes[8 + lane], runners, default, true);
+        player.clip_key = lane == 0 && (scene & 8) != 0 ? 0 : 7 + convert(i64, lane);
+        player.clock = (scene & 32) == 0 ? AnimationClock.Manual : AnimationClock.Simulation;
+        player.wrap = bits(CurveWrap, convert(u8, scene % 3));
+        player.targets[0].entity_index = 10;
+        player.targets[1].entity_index = lane == 0 ? 9 : 10;
+    }
+    var second = *sim_component(nodes[9], identities);
+    if getenv("INTGINE_PLAYBACK_MISSING_LIBRARY") != null {
+        update_animations(FixtureClips, &world, runners, matches, 0, null, lookup_fixture_clip);
+        trap("missing animation library accepted", 1);
+    }
+    if (scene & 2) != 0 { crude_entity_store_set_enabled_with(&entities, second, false, &world, propagate_animation_enable); }
+    if (scene & 16) != 0 { crude_entity_store_mark_destroy_recursive(&entities, second); }
+    var frames: i32[6] = {0, 1, 2, 5, 8, 9};
+    if (scene & 32) != 0 { frames[4] = -1; }
+    var times: i64[countof(frames)] = {0, FixedQ32Unit / 2, FixedQ32Unit, 0, -FixedQ32Unit / 2, FixedQ32Unit / 2};
+    for (var s: usize = 0; s < countof(frames); ++s) {
+        for (var lane: usize = 0; lane < 2; ++lane) {
+            var player = &sim_component(nodes[8 + lane], runners.row).value;
+            player.time.raw = times[s]; player.playing = lane == 0 || (scene & 4) == 0 || s >= 3;
+        }
+        update_animations(&world, runners, matches, frames[s], &resources, lookup_fixture_clip);
+        var on = component_is_enabled(nodes[10], portals);
+        observe(trace, &portal.reserved); observe(trace, &on);
+        for (var lane: usize = 0; lane < 2; ++lane) {
+            var player = sim_component(nodes[8 + lane], runners.row);
+            observe(trace, &entities.enabled[8 + lane]); observe(trace, &player.enabled);
+            observe(trace, &player.value.last_frame); observe(trace, &player.value.paused_frames);
+            observe(trace, &player.value.bindings_initialized);
+        }
+    }
+    for (var slot: usize = 8; slot < countof(nodes); ++slot) { entity_release(nodes[slot]); }
+    release_switchable(&portals); release_switchable(&runners); release_switchable(&matches);
+    entity_release(identities.entity); entity_release(payloads.entity); entity_release(enables.entity);
+    if !entity_store_dispose(store) { trap("retained update schema", 1); }
+    crude_entity_store_dispose(&entities);
+}
+var trace = reference_trace("INTGINE_ANIMATION_PLAYBACK_TRACE");
+for (var scene: i32 = 0; scene < 16; ++scene) { check_playback(scene, &trace); }
+for (var scene: i32 = 0; scene < 64; ++scene) { check_ordered_update(scene, &trace); }
+if trace.checksum != 2294566890 { trap("animation playback differs from standalone", 1); }
+if !trace.write { print(1); }
