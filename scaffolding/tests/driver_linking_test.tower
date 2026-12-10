@@ -92,6 +92,18 @@ fn link_wasm_archive(context: DriverLinking*): void {
     var input: ByteBuffer = default; defer bytes_dispose(&input);
     assert(driver_read_file("tower-input.o", &input) && driver_execution_equal(&archive, &input),
         "caller archive bytes survive both links");
+
+    link_compile_fixture(&builtin, "/examples/memory.tower", "memory-wasi.wasm", "wasm32-wasi", false, false, null, null);
+    var host: ByteBuffer = default; defer bytes_dispose(&host);
+    driver_check(driver_text(&host, context.compiler.grammar) && driver_text(&host, "/tests/host-wasi.mjs")
+        && host_text_terminate(&host), "WASI host path");
+    var args: DriverArguments = default; driver_arguments_init(&args); defer driver_arguments_dispose(&args);
+    var node: ByteBuffer = default; defer bytes_dispose(&node);
+    driver_check(driver_test_posix_tool(&node, "node"), "locate Node for WASI command execution");
+    driver_argument(&args, "", node.data);
+    driver_argument(&args, "", host.data);
+    driver_argument(&args, "", "memory-wasi.wasm");
+    link_checked_command(&args, driver_target_output(DriverTargetCase.Memory));
 }
 
 fn link_separate_object(context: DriverLinking*): void {

@@ -6,7 +6,7 @@ import .library.bytes;
 import .library.bytes_types;
 
 // Native runtime resources have their own target ABI, independent of the builder's host.
-enum GuestAbi: u8 { Posix, Windows, LinuxX64, LinuxArm64 }
+enum GuestAbi: u8 { Posix, Windows, LinuxX64, LinuxArm64, Wasi }
 struct GuestResource { file: u8*; target: u8*; abi: GuestAbi; }
 
 fn build_guest_resource(b: Build*, resource: GuestResource*, directory: u8*): bool {
@@ -17,6 +17,7 @@ fn build_guest_resource(b: Build*, resource: GuestResource*, directory: u8*): bo
     if resource.abi == GuestAbi.Windows { platform = "import host.guest_windows;\nimport host.guest_bytes;\n"; }
     if resource.abi == GuestAbi.LinuxX64 { platform = "import host.guest_linux;\nimport host.guest_linux_x64;\nimport host.guest_bytes;\n"; }
     if resource.abi == GuestAbi.LinuxArm64 { platform = "import host.guest_linux;\nimport host.guest_linux_arm64;\nimport host.guest_bytes;\n"; }
+    if resource.abi == GuestAbi.Wasi { platform = "import host.guest_wasi;\nimport host.guest_bytes;\nimport host.guest_wasm_runtime;\n"; }
     var entry = "import host.guest_output;\nimport host.guest_entry;\n";
     if !bytes_append(&source, imports, strlen(imports)) || !bytes_append(&source, platform, strlen(platform))
         || !bytes_append(&source, entry, strlen(entry)) || !driver_write_file("guest_resource.tower", source.data, source.length)
@@ -33,6 +34,12 @@ fn build_guest_resource(b: Build*, resource: GuestResource*, directory: u8*): bo
         "--declare", "guest_runtime_output", "tower_print", "guest_runtime_print", "tower_print", "guest_runtime_trap", "tower_trap", null};
     var hosted: u8*[8] = {"--declare", "guest_program_main", "tower_main", "guest_runtime_main", "main", "--exports", "private", null};
     if resource.abi == GuestAbi.Posix { return run(&common[0], &hosted[0]); }
+    if resource.abi == GuestAbi.Wasi {
+        var wasi: u8*[22] = {"guest_host_allocate", "malloc", "guest_host_reallocate", "realloc", "guest_host_free", "free",
+            "guest_runtime_copy", "memcpy", "guest_runtime_move", "memmove", "guest_runtime_fill", "memset",
+            "--declare", "guest_program_main", "tower_main", "guest_wasi_start", "_start", "--exports", "private", "--platform", "wasip1", null};
+        return run(&common[0], &wasi[0]);
+    }
     var startup = resource.abi == GuestAbi.Windows ? "mainCRTStartup" : "tower_start";
     var platform_option: u8* = resource.abi == GuestAbi.Windows ? null : "--platform";
     var profile = resource.abi == GuestAbi.LinuxX64 ? "linux-x64" : "linux-arm64";
@@ -42,7 +49,8 @@ fn build_guest_resource(b: Build*, resource: GuestResource*, directory: u8*): bo
 }
 
 fn build_native_resources(b: Build*, directory: u8*): bool {
-    var resources: GuestResource[8] = {
+    var resources: GuestResource[9] = {
+        {"runtime-wasip1.ll", "wasm32-unknown-wasi", GuestAbi.Wasi},
         {"runtime-linux-x64.ll", "x86_64-unknown-linux-gnu", GuestAbi.LinuxX64},
         {"runtime-linux-arm64.ll", "aarch64-unknown-linux-gnu", GuestAbi.LinuxArm64},
         {"runtime-host-linux-x64.ll", "x86_64-unknown-linux-gnu", GuestAbi.Posix},

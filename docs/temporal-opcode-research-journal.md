@@ -214938,3 +214938,8 @@ The two browser profiles passed 215 tests with two configured skips. Local
 deployment verified all 233 assets. The archive SHA-256 was
 fdf1d9e13f7e956fcf1054cf59b9aa687a3c6f3ae3ff45221430eb32e7ad31fe.
 Main advanced to 5ec2b7b28 during the run and the hook withheld the commit.
+### December 10 — WASI Preview 1 command execution
+
+Built the native driver and unshared wasm32 command runtime on Debian 12 with LLVM 19.1.7, on base `5ec2b7b28`. Invoked `build/native/towerc scaffolding/examples/memory.tower --target wasm32-wasi -o memory.wasm` and repeated with `templates.tower`. Ran each module with `node scaffolding/tests/host-wasi.mjs FILE` and with Node 22.23.5's native Preview 1 implementation. Both hosts matched each example's tracked expected output. The memory command hashed to `b08ab3feeb2b69d5d72bb42932e1d1aff9c484fb6d1338d5a527ea91a354c5c1` and the templates command to `7771e1ba2aaf62cf8fdd12ecbeadf7b2e79663813365edeb5939d36dadfb64ec`. The compiler depfile includes the command runtime. The memory example also ran using upstream wasm-ld.
+
+The existing ROT13 fixture read stdin and wrote `Uryyb, Gbjre!` plus a newline for `Hello, Tower!` plus a newline. Returning WASI EBADF from fd_read instead produced exit 1, empty stdout, and the fixture's `Could not read stdin` on stderr. Its imports were fd_read, fd_write and proc_exit from wasi_snapshot_preview1. The old installed compiler reproduced the missing tower import on the memory command. Its browser-target memory module matched the new compiler's browser module byte for byte. The existing Jenkins native-to-Wasm linker case now runs the memory command on the repository's WASI host as well.
