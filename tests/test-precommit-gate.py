@@ -89,6 +89,31 @@ class TowerCommit(unittest.TestCase):
                 self.assertEqual(git("-C",str(scratch/"package"),"rev-parse","HEAD^"),base)
                 self.assertEqual((scratch/"package/input").read_text(),"staged")
                 self.assertEqual(git("rev-parse","HEAD"),base)
+                # A reused qualification checkout matches the next tree exactly:
+                # stale and ignored files go, a local edit is discarded, and an
+                # unchanged file keeps its timestamp for incremental builds.
+                source = scratch/"source"
+                (source/".gitignore").write_text("build\n")
+                (source/"build").mkdir()
+                (source/"build/stale").write_text("old output")
+                (source/"untracked").write_text("junk")
+                (source/"other").write_text("edited")
+                kept = (source/"playground/scripts/check-release-browser.sh").stat().st_mtime_ns
+                (root/"input").write_text("second")
+                git("add","input")
+                second = git("write-tree")
+                again = checkout(root, source, str(root/"upstream.git"), base, second, env)
+                self.assertEqual(git("-C",str(source),"rev-parse","HEAD^{tree}"),second)
+                self.assertEqual(git("-C",str(source),"rev-parse",again+"^"),base)
+                self.assertEqual((source/"input").read_text(),"second")
+                self.assertEqual((source/"other").read_text(),"old")
+                for gone in ("untracked",".gitignore","build"):
+                    self.assertFalse((source/gone).exists())
+                self.assertEqual((source/"playground/scripts/check-release-browser.sh").stat().st_mtime_ns,kept)
+                (root/"input").write_text("staged")
+                git("add","input")
+                (root/"input").write_text("fixed")
+                self.assertEqual(git("write-tree"),tree)
             for elapsed in (None, -1, True, 1200001):
                 record = dict(data, runtimeMs=elapsed)
                 if elapsed is None:

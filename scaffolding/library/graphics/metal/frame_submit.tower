@@ -8,6 +8,7 @@ import frame_objects;
 import frame_resources;
 import frame_encoding;
 import readback_layout;
+import .timestamp_range;
 
 extern fn memcmp(a: void*, b: void*, size: usize): i32;
 
@@ -17,7 +18,7 @@ fn metal_add_check(handle: GpuFrame*, buffer: GpuBuffer*, offset: u64, size: usi
     var check = alloc(MetalReadCheck, 1);
     metal_require(check != null, "Cannot allocate Metal readback check");
     *check = {buffer: metal_native_buffer(buffer), offset: convert(usize, offset), size: size,
-        wanted: null, vertex_count: false, next: null};
+        wanted: null, vertex_count: false, timestamps: 0, next: null};
     if frame.last_check == null { frame.checks = check; } else { frame.last_check.next = check; }
     frame.last_check = check;
     return check;
@@ -34,11 +35,17 @@ export fn gpu_report_vertex_count(handle: GpuFrame*, buffer: GpuBuffer*, offset:
     var check = metal_add_check(handle, buffer, offset, sizeof(u32));
     check.vertex_count = true;
 }
+export fn gpu_report_timestamps(handle: GpuFrame*, buffer: GpuBuffer*, offset: u64, count: u32): void {
+    metal_require(count != 0 && offset % GpuTimestampBytes == 0, "Empty or unaligned Metal timestamp observation");
+    var check = metal_add_check(handle, buffer, offset, convert(usize, count) * convert(usize, GpuTimestampBytes));
+    check.timestamps = count;
+}
 
 // Synchronous submission. All +1 references survive the wait. On failure
 // the caller can inspect the native command buffer until metal_dispose.
 fn metal_submit(frame: MetalFrame*): bool {
     if !metal_idle(frame) { return false; }
+    if frame.armed != null { puts("Armed Metal pass timestamps were never used by a pass"); return false; }
     var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
     frame.finished = true;
     if frame.drawable != null { metal_set(frame.command, sel_registerName("presentDrawable:"), frame.drawable); }
@@ -57,8 +64,16 @@ fn metal_submit(frame: MetalFrame*): bool {
             copy(bits(u8*, &count), data + check.offset, sizeof(u32));
             puts("Metal vertex count"); fflush(null); print(count);
         } else {
-            if check.size != 0 && memcmp(bits(void*, data + check.offset), bits(void*, check.wanted), check.size) != 0 {
-                puts("Metal completed buffer bytes differ"); return false;
+            if check.timestamps != 0 {
+                var ticks = bits(u64*, data + check.offset);
+                puts("Metal timestamp ticks and nanoseconds per tick"); fflush(null);
+                for (var i: u32 = 0; i < check.timestamps; i++) { print(ticks[i]); }
+                print(gpu_timestamp_period(bits(GpuFrame*, frame)));
+                if !timestamps_ordered(ticks, check.timestamps) { puts("Metal timestamps are not ordered"); return false; }
+            } else {
+                if check.size != 0 && memcmp(bits(void*, data + check.offset), bits(void*, check.wanted), check.size) != 0 {
+                    puts("Metal completed buffer bytes differ"); return false;
+                }
             }
         }
         check = check.next;

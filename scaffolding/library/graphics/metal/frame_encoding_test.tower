@@ -29,3 +29,18 @@ test() {
     assert(metal_compute_buffer_slot(&pass, &pipeline, 3, 23, &storage, 1, 16, &slot) != null);
     assert(metal_compute_buffer_slot(&pass, &pipeline, 3, 23, &storage, 0, 17, &slot) != null);
 }
+
+// Arming records both boundaries before any Metal object is touched.
+test() {
+    var frame: MetalFrame = default;
+    var written: u8[4] = default;
+    var set: MetalTimestamps = {buffer: null, count: 4, written: &written[0], next: null};
+    frame.timestamps = &set;
+    var handle = bits(GpuTimestampSet*, &set);
+    gpu_time_next_pass(bits(GpuFrame*, &frame), handle, 0, 1);
+    assert(frame.armed == &set && frame.armed_begin == 0 && frame.armed_end == 1);
+    assert(written[0] == 1 && written[1] == 1 && written[2] == 0 && written[3] == 0);
+    frame.armed = null;
+    gpu_time_next_pass(bits(GpuFrame*, &frame), handle, GpuTimestampNone, 3);
+    assert(frame.armed == &set && frame.armed_begin == GpuTimestampNone && frame.armed_end == 3 && written[3] == 1);
+}
