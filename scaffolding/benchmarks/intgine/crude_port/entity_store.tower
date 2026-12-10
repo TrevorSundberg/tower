@@ -112,19 +112,40 @@ fn crude_entity_store_is_valid(value: CrudeEntityStore*, handle: CrudeEntityHand
         value.generations[handle.index] == handle.generation;
 }
 
-fn crude_entity_store_create(value: CrudeEntityStore*): CrudeEntityHandle {
+fn take_free_entity_slot(value: CrudeEntityStore*): usize {
     if value.free_count == 0 { trap("entity store full", 1); }
     value.free_count--;
-    var index = value.free_slots[value.free_count];
+    return value.free_slots[value.free_count];
+}
+
+fn initialize_entity_slot(value: CrudeEntityStore*, index: usize, clone_root: i32, source: i32, default_enabled: bool): CrudeEntityHandle {
     if index >= value.allocated_slots { value.allocated_slots = index + 1; }
     value.alive[index] = true;
     value.enabled[index] = true;
-    value.default_enabled[index] = true;
-    value.clone_roots[index] = convert(i32, index);
-    value.sources[index] = convert(i32, index);
+    value.default_enabled[index] = default_enabled;
+    value.clone_roots[index] = clone_root;
+    value.sources[index] = source;
     value.spawn_ids[index] = {high: convert(u64, bits(u32, value.generations[index])), low: convert(u64, index) + 1};
     value.spawn_sequences[index] = {frame: -1, ordinal: 0};
     return {index: index, generation: value.generations[index]};
+}
+
+fn crude_entity_store_create(value: CrudeEntityStore*): CrudeEntityHandle {
+    var index = take_free_entity_slot(value);
+    var authored = convert(i32, index);
+    return initialize_entity_slot(value, index, authored, authored, true);
+}
+
+fn entity_origin_index(index: i32): i32 {
+    return convert(i32, bits(i16, convert(u16, bits(u32, index) & 65535)));
+}
+
+// The standalone entry takes signed int arguments and stores signed 16-bit
+// provenance. A newly created entity starts enabled even if its prefab
+// default disables descendants in subsequent clones.
+fn create_sim_entity(value: CrudeEntityStore*, clone_root: i32, source: i32, default_enabled: bool): CrudeEntityHandle {
+    return initialize_entity_slot(value, take_free_entity_slot(value),
+        entity_origin_index(clone_root), entity_origin_index(source), default_enabled);
 }
 
 fn crude_entity_store_unlink(value: CrudeEntityStore*, child: i32): void {
@@ -297,14 +318,13 @@ fn clone_prefab(Context: type, value: CrudeEntityStore*, source: CrudeEntityHand
     for (var i: usize = 0; i < source_count; ++i) {
         var source_index = source_indices[i];
         var source_slot = convert(usize, source_index);
-        var destination = crude_entity_store_create(value);
+        var origin = value.sources[source_slot] == CrudeEntityInvalidIndex ? source_index : value.sources[source_slot];
+        var destination = initialize_entity_slot(value, take_free_entity_slot(value), value.clone_roots[source_slot],
+            origin, value.default_enabled[source_slot]);
         if i == 0 { root = destination; }
         var destination_slot = destination.index;
         remap[source_slot] = convert(i32, destination.index);
-        value.clone_roots[destination_slot] = value.clone_roots[source_slot];
-        value.sources[destination_slot] = value.sources[source_slot] >= 0 ? value.sources[source_slot] : source_index;
-        value.spawn_ids[destination_slot] = i == 0 ? spawn_id : crude_spawn_id_child(spawn_id, value.sources[destination_slot]);
-        value.default_enabled[destination_slot] = value.default_enabled[source_slot];
+        value.spawn_ids[destination_slot] = i == 0 ? spawn_id : crude_spawn_id_child(spawn_id, origin);
         value.flags[destination_slot] = value.flags[source_slot];
     }
     for (var i: usize = 0; i < source_count; ++i) {

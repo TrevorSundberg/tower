@@ -1,0 +1,33 @@
+import tower;
+import entity_store;
+import reference_trace;
+
+// Exercise both origin arguments independently, including standalone's
+// unchecked narrowing at the signed 16-bit boundary.
+var indices: i32[12] = {-2147483648, -32769, -32768, -2, -1, 0, 1, 13, 32767, 32768, 65537, 2147483647};
+var trace = reference_trace("INTGINE_ENTITY_ORIGIN_TRACE");
+for (var r: usize = 0; r < countof(indices); ++r) {
+    for (var s: usize = 0; s < countof(indices); ++s) {
+        for (var flag: i32 = 0; flag < 2; ++flag) {
+            var entities: CrudeEntityStore = default;
+            crude_entity_store_init(&entities, 6);
+            var parent = create_sim_entity(&entities, indices[r], indices[r], true);
+            var child = create_sim_entity(&entities, indices[r], indices[s], flag == 0);
+            crude_entity_store_set_parent(&entities, child, parent);
+            var clone = crude_entity_store_clone_subtree(&entities, parent);
+            crude_entity_store_clone_subtree(&entities, clone);
+            for (var slot: usize = 0; slot < entities.allocated_slots; ++slot) {
+                observe(&trace, &entities.generations[slot]);
+                observe(&trace, &entities.clone_roots[slot]);
+                observe(&trace, &entities.sources[slot]);
+                observe(&trace, &entities.parents[slot]);
+                observe(&trace, &entities.enabled[slot]);
+                observe(&trace, &entities.spawn_ids[slot].high);
+                observe(&trace, &entities.spawn_ids[slot].low);
+            }
+            crude_entity_store_dispose(&entities);
+        }
+    }
+}
+if trace.checksum != 501690326 { trap("dynamic entity origins differ from standalone", 1); }
+if !trace.write { print(1); }
