@@ -13,6 +13,7 @@ Runs on Debian 12 x86-64 at source revision `23a8667675aa86378095b67ce3bb299f0c4
 | Wasm / WASI | Run the CLI's `--target wasm32-wasi` output for `examples/memory.tower` and `examples/templates.tower` as WASI commands | Tower WASI host and Node 22.23.5 Preview 1 | Pass with the command runtime on base `5ec2b7b28`. The earlier development archive failed to instantiate. |
 | Wasm / browser | Full desktop and mobile release suite | Locked Playwright Chromium, RTX 5060 Ti | Pass on tree `2a232032f5a59621501036a27a0bf77a33b343a8` (base `6b18ce88a`): 215 passed, two skipped; all 233 deployed assets verified |
 | Windows x64 | Installed compiler, PE execution and Windows examples | Native Windows | Not run here |
+| Windows x64 | Relocated Windows compiler interprets nine examples, compiles them with Windows Clang and runs each PE | Debian 12, Wine 8.0 x64 | Pass on the [Windows compiler build below](#windows-x64-compiler-under-wine). All 18 outputs matched the example oracles byte for byte. |
 | Windows x64 | Seven emitted PE executables, including raw and optimized CLI links | Debian 12, Wine 8.0 x64 | Pass on tree `0a68d61df8a113ee3409e98a5896a780d448ac85` (`b1e14199d`). Covers memory, foreign-library linking, browser exports, callbacks and the 64 KiB stack probe. |
 | macOS x64 / arm64 | Installed compiler, Mach-O execution and Cocoa examples | Native Intel / Apple silicon | Not run here |
 
@@ -58,6 +59,22 @@ The Linux handoff built from tree `c382986c91ee541823ae994bce934d5745556d04` als
 | ARM64 | Both passed | Both passed | Both passed |
 
 The fixture exercises archive linking, a callback, a 64 KiB stack allocation and stack unwinding. All 12 programs exited zero and printed three lines, `3`, `Tower Mach-O execution passed` and `42`. The native macOS installation rows above still require Apple hosts.
+
+## Windows x64 compiler under Wine
+
+The Linux bootstrap on base `1d7bdacd0` emitted the Windows compiler objects for `x86_64-pc-windows-msvc`. The LLVM backend used the target lists from the Windows LLVM 19.1.7 SDK. They match the AArch64, ARM and X86 initializers exported by its `LLVM-C.dll`. Using Debian's target lists with that DLL left 89 unresolved initializers. This Windows package covers the x64 example column above. Other output targets require separate execution checks. [LLVM 19.1.7 SDKs](https://github.com/llvm/llvm-project/releases/tag/llvmorg-19.1.7)
+
+Generate the native build with `playground/scripts/build-native.sh --configure-only -DTOWER_UTILITIES_TARGET=x86_64-pc-windows-msvc`. Build the object inputs listed by `ninja -t query towerc`, the compiler memory archive and the Windows x64 runtime resource in that build directory. Run the build's `tower-foreign --llvm-targets /path/to/windows-sdk/include/llvm/Config tower_backend_native_targets.tower` there and rebuild `tower-backend-native.o`. Link the objects and archive with LLD 19, the Windows `LLVM-C.lib`, `kernel32.lib`, `msvcrt.lib`, `ucrt.lib`, `vcruntime.lib` and `oldnames.lib`. Use `/subsystem:console /entry:mainCRTStartup /export:work_windows_entry /export:backend_windows_entry`. The two exports allow the compiler to start its worker threads with the default job count.
+
+Install `towerc.exe` with its generated `share/tower` directory, `clang.exe`, `LLVM-C.dll` and the LLVM distribution's Visual C++ runtime DLLs. Put that directory on the Windows tool path. From a separate project directory, run the following for each of the nine examples and compare both files with the expected bytes from the example table.
+
+```bat
+towerc.exe memory.tower --interpret > interpreted.out
+towerc.exe memory.tower -o memory.exe
+memory.exe > compiled.out
+```
+
+The test installation and project both used paths containing spaces. The independent `scaffolding/tests/distribution_program.tower` fixture produced exactly `34 32 0A` through both paths. The tested compiler's SHA-256 was `70fa6ff8b8d52bce7105482d7f5d2db79967e3a5173cc37513e0d94295104d8c`.
 
 ## Reproduce the Linux checks
 
