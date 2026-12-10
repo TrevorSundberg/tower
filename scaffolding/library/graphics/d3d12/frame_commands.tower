@@ -11,6 +11,7 @@ import submission;
 import frame_binding;
 import memory_shader;
 import .word_grid;
+import .timestamp_range;
 
 // A statically selected host supplies one owned device and compatible root,
 // immutable shader assets, and a synchronous consumer for completed RGBA8.
@@ -38,7 +39,12 @@ var DirectBaseAlignment: usize = 256;
 struct DrawBasePage {
     resource: ID3D12Resource*; mapped: u8*; address: u64; used: usize; next: DrawBasePage*;
 }
-struct FrameReadback { buffer: FrameBuffer*; offset: usize; size: usize; expected_bytes: u8*; count: bool; next: FrameReadback*; }
+// timestamps counts the 64-bit ticks of a timestamp observation; zero means bytes or the vertex count.
+struct FrameReadback {
+    buffer: FrameBuffer*; offset: usize; size: usize; expected_bytes: u8*; count: bool; timestamps: u32; next: FrameReadback*;
+}
+// One timestamp query heap per set. written marks the indices a pass of this frame reserved.
+struct FrameTimestamps { heap: ID3D12QueryHeap*; count: u32; written: u8*; next: FrameTimestamps*; }
 struct D3D12Frame {
     device: ID3D12Device*; queue: ID3D12CommandQueue*; allocator: ID3D12CommandAllocator*;
     list: ID3D12GraphicsCommandList*; fence: ID3D12Fence*; target: ID3D12Resource*;
@@ -47,6 +53,9 @@ struct D3D12Frame {
     readbacks: FrameReadback*; last_readback: FrameReadback*; active_pipeline: FramePipeline*; bound_uav: FrameBuffer*; color_bound: bool;
     indirect_vertex_info: FrameBuffer*;
     direct_bases: DrawBasePage*; backbuffer: bool; compute_open: bool;
+    // armed describes the pass gpu_time_next_pass requested. pass_timing holds its end index until the pass ends.
+    timestamps: FrameTimestamps*; armed: FrameTimestamps*; armed_begin: u32; armed_end: u32;
+    pass_timing: FrameTimestamps*; pass_end: u32; frequency: u64;
     // Optional synchronous inspection of a completed expectation's mapped range.
     observe: function(void, u8*, usize); trace: bool;
 }
@@ -217,16 +226,93 @@ export fn gpu_begin_compute(frame: GpuFrame*): GpuComputePass* {
     var f = bits(D3D12Frame*, frame);
     frame_require(!f.compute_open, "A D3D12 compute pass is already open");
     f.compute_open = true;
+    frame_pass_started(f);
     return bits(GpuComputePass*, frame);
 }
 export fn gpu_end_compute(pass: GpuComputePass*): void {
     var f = bits(D3D12Frame*, pass);
     frame_require(f.compute_open, "No open D3D12 compute pass");
+    frame_pass_ended(f);
     f.compute_open = false; f.active_pipeline = null;
+}
+
+// GPU timestamps. A direct queue always supports timestamp queries; its
+// frequency converts ticks to nanoseconds.
+fn frame_timestamp_frequency(f: D3D12Frame*): u64 {
+    if f.frequency == 0 {
+        frame_hr(f.queue.lpVtbl.GetTimestampFrequency(f.queue, &f.frequency), "GetTimestampFrequency");
+        frame_require(f.frequency != 0, "D3D12 queue reports no timestamp frequency");
+    }
+    return f.frequency;
+}
+export fn gpu_timestamps(frame: GpuFrame*, count: u32): GpuTimestampSet* {
+    var f = bits(D3D12Frame*, frame);
+    frame_require(count != 0, "A D3D12 timestamp set needs at least one entry");
+    frame_timestamp_frequency(f);
+    var t = frame_new(FrameTimestamps);
+    t.count = count; t.next = f.timestamps; f.timestamps = t;
+    t.written = alloc(u8, convert(usize, count));
+    frame_require(t.written != null, "D3D12 timestamp bookkeeping allocation");
+    for (var i: u32 = 0; i < count; i++) { t.written[i] = 0; }
+    var desc: D3D12QueryHeapDesc = {kind: D3D12TimestampHeap, count: count, ..default};
+    frame_hr(d3d12_create_query_heap(f.device, &desc, &t.heap), "CreateQueryHeap(TIMESTAMP)");
+    return bits(GpuTimestampSet*, t);
+}
+fn frame_timestamp_set(f: D3D12Frame*, set: GpuTimestampSet*): FrameTimestamps* {
+    var t = f.timestamps;
+    while t != null && t != bits(FrameTimestamps*, set) { t = t.next; }
+    frame_require(t != null, "D3D12 timestamp set belongs to another frame");
+    return t;
+}
+fn frame_reserve_timestamp(t: FrameTimestamps*, index: u32): bool {
+    if index == GpuTimestampNone { return true; }
+    if t.written[index] != 0 { return false; }
+    t.written[index] = 1;
+    return true;
+}
+export fn gpu_time_next_pass(frame: GpuFrame*, set: GpuTimestampSet*, begin: u32, end: u32): void {
+    var f = bits(D3D12Frame*, frame);
+    var t = frame_timestamp_set(f, set);
+    frame_require(f.armed == null, "A timed D3D12 pass is already armed");
+    frame_require(timestamp_boundaries_valid(t.count, begin, end), "Invalid D3D12 timestamp boundary indices");
+    frame_require(frame_reserve_timestamp(t, begin) && frame_reserve_timestamp(t, end), "D3D12 timestamp index already written in this frame");
+    f.armed = t; f.armed_begin = begin; f.armed_end = end;
+}
+// EndQuery records the timestamp where it sits in the list: before the pass's
+// first command and after its last, matching WebGPU's pass timestamp writes.
+fn frame_pass_started(f: D3D12Frame*): void {
+    var t = f.armed;
+    if t == null { return; }
+    if f.armed_begin != GpuTimestampNone { d3d12_end_query(f.list, t.heap, D3D12TimestampQuery, f.armed_begin); }
+    f.pass_timing = t; f.pass_end = f.armed_end;
+    f.armed = null;
+}
+fn frame_pass_ended(f: D3D12Frame*): void {
+    var t = f.pass_timing;
+    if t == null { return; }
+    if f.pass_end != GpuTimestampNone { d3d12_end_query(f.list, t.heap, D3D12TimestampQuery, f.pass_end); }
+    f.pass_timing = null;
+}
+export fn gpu_resolve_timestamps(frame: GpuFrame*, set: GpuTimestampSet*, first: u32, count: u32,
+        destination: GpuBuffer*, offset: u64): void {
+    var f = bits(D3D12Frame*, frame); var b = bits(FrameBuffer*, destination);
+    var t = frame_timestamp_set(f, set);
+    frame_require(b != null && b.frame == f && (b.usage & GpuTimestampResolve) != 0, "D3D12 timestamp destination lacks GpuTimestampResolve");
+    frame_require(timestamp_resolve_fits(t.count, first, count, convert(u64, b.size), offset), "D3D12 timestamp resolve range exceeds the set or destination");
+    for (var i: u32 = 0; i < count; i++) {
+        frame_require(t.written[first + i] != 0, "Resolving a D3D12 timestamp that no pass of this frame wrote");
+    }
+    frame_state(f, b, D3D12CopyDest);
+    d3d12_resolve_query_data(f.list, t.heap, D3D12TimestampQuery, first, count, b.resource, offset);
+}
+export fn gpu_timestamp_period(frame: GpuFrame*): f64 {
+    var nanoseconds_per_second: f64 = 1000000000.0;
+    return nanoseconds_per_second / convert(f64, frame_timestamp_frequency(bits(D3D12Frame*, frame)));
 }
 export fn gpu_begin_render(frame: GpuFrame*, rgb: u32): GpuRenderPass* {
     var f = bits(D3D12Frame*, frame);
     frame_require(f.target != null, "D3D12 render pass requires a frame");
+    frame_pass_started(f);
     var color: f32[4] = {convert(f32, rgb & 255) / 255.0, convert(f32, (rgb >> 8) & 255) / 255.0, convert(f32, (rgb >> 16) & 255) / 255.0, 1.0};
     var v: D3D12Viewport = {width: convert(f32, f.width), height: convert(f32, f.height), max_depth: 1.0, ..default};
     var r: D3D12Rect = {right: convert(i32, f.width), bottom: convert(i32, f.height), ..default};
@@ -238,7 +324,11 @@ export fn gpu_begin_render(frame: GpuFrame*, rgb: u32): GpuRenderPass* {
     f.list.lpVtbl.ClearRenderTargetView(f.list, f.rtv.ptr, &color[0], 0, null);
     return bits(GpuRenderPass*, frame);
 }
-export fn gpu_end_render(pass: GpuRenderPass*): void { bits(D3D12Frame*, pass).active_pipeline = null; }
+export fn gpu_end_render(pass: GpuRenderPass*): void {
+    var f = bits(D3D12Frame*, pass);
+    frame_pass_ended(f);
+    f.active_pipeline = null;
+}
 export fn gpu_set_compute_pipeline(pass: GpuComputePass*, pipeline: GpuComputePipeline*): void {
     var f = bits(D3D12Frame*, pass);
     var p = bits(FramePipeline*, pipeline); frame_require(p != null && p.frame == f && p.stage == D3D12ComputeStage, "Invalid compute pipeline");
@@ -411,6 +501,10 @@ export fn gpu_expect_bytes(frame: GpuFrame*, buffer: GpuBuffer*, offset: u64, co
 export fn gpu_report_vertex_count(frame: GpuFrame*, buffer: GpuBuffer*, offset: u64): void {
     frame_readback(frame, buffer, offset, sizeof(u32)).count = true;
 }
+export fn gpu_report_timestamps(frame: GpuFrame*, buffer: GpuBuffer*, offset: u64, count: u32): void {
+    frame_require(count != 0 && offset % GpuTimestampBytes == 0, "Empty or unaligned D3D12 timestamp observation");
+    frame_readback(frame, buffer, offset, convert(usize, count) * convert(usize, GpuTimestampBytes)).timestamps = count;
+}
 fn frame_check_readbacks(f: D3D12Frame*): void {
     var no_write: D3D12Range = default;
     while f.readbacks != null {
@@ -424,6 +518,14 @@ fn frame_check_readbacks(f: D3D12Frame*): void {
         if r.count {
             d3d12_host_count_readback(bits(u8*, mapped), r.buffer.size, r.offset);
         }
+        if r.timestamps != 0 {
+            var ticks = bits(u64*, data);
+            puts("D3D12 timestamp ticks and period in nanoseconds");
+            for (var i: u32 = 0; i < r.timestamps; i++) { print(ticks[i]); }
+            print(gpu_timestamp_period(bits(GpuFrame*, f)));
+            frame_require(timestamps_ordered(ticks, r.timestamps), "D3D12 timestamps are not ordered");
+            if f.observe != null { f.observe(data, r.size); }
+        }
         if r.expected_bytes != null {
             frame_require(memcmp(bits(void*, data), bits(void*, r.expected_bytes), r.size) == 0, "D3D12 expected buffer bytes differ");
             if f.observe != null { f.observe(data, r.size); }
@@ -435,6 +537,7 @@ fn frame_check_readbacks(f: D3D12Frame*): void {
 fn d3d12_frame_finish(frame: GpuFrame*): u64 {
     var f = bits(D3D12Frame*, frame);
     frame_require(f.target != null, "D3D12 present requires a frame");
+    frame_require(f.armed == null, "Armed D3D12 pass timestamps were never used by a pass");
     var RowPitchAlignment: usize = 256;
     var active = convert(usize, f.width) * 4;
     var pitch = ((active + RowPitchAlignment - 1) / RowPitchAlignment) * RowPitchAlignment;
@@ -467,6 +570,11 @@ fn frame_submit_readbacks(f: D3D12Frame*): u64 {
     return receipt.completed;
 }
 fn frame_release(f: D3D12Frame*): void {
+    while f.timestamps != null {
+        var t = f.timestamps; f.timestamps = t.next;
+        d3d12_release(&t.heap); free(t.written); free(t);
+    }
+    f.armed = null; f.pass_timing = null;
     while f.direct_bases != null {
         var p = f.direct_bases; f.direct_bases = p.next;
         var written: D3D12Range = {0, p.used};
@@ -490,6 +598,7 @@ fn frame_release(f: D3D12Frame*): void {
 export fn gpu_submit(commands: GpuFrame*): void {
     var f = bits(D3D12Frame*, commands);
     frame_require(f != null && f.target == null && !f.compute_open, "D3D12 submit requires a command batch with closed passes");
+    frame_require(f.armed == null, "Armed D3D12 pass timestamps were never used by a pass");
     frame_submit_readbacks(f);
     frame_release(f);
 }

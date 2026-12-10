@@ -4,6 +4,9 @@ import raw_commands;
 import raw_device;
 import gpu_commands_arm64;
 import frame_objects;
+import .timestamp_range;
+
+extern fn strcmp(left: u8*, right: u8*): i32;
 
 export fn gpu_begin_render(handle: GpuFrame*, clear_rgb: u32): GpuRenderPass* {
     var frame = metal_native_frame(handle);
@@ -17,6 +20,10 @@ export fn gpu_begin_render(handle: GpuFrame*, clear_rgb: u32): GpuRenderPass* {
     metal_set(color, sel_registerName("setStoreAction:"), MetalStore);
     tower_metal_clear_color(color, convert(f64, clear_rgb & 255) / 255.0,
         convert(f64, (clear_rgb >> 8) & 255) / 255.0, convert(f64, (clear_rgb >> 16) & 255) / 255.0);
+    if frame.armed != null {
+        var samples = metal_get(MetalDescriptorArray(MTLSampleBufferAttachmentDescriptor)*, MTLRenderPassDescriptor, desc, "sampleBufferAttachments");
+        metal_attach_timing(frame, samples, "setStartOfVertexSampleIndex:", "setEndOfFragmentSampleIndex:");
+    }
     var send = bits(function(MTLRenderCommandEncoder*, MTLCommandBuffer*, ObjcSelector*, MTLRenderPassDescriptor*), objc_msgSend);
     var encoder = send(frame.command, sel_registerName("renderCommandEncoderWithDescriptor:"), desc);
     if encoder == null { return null; }
@@ -69,10 +76,133 @@ export fn gpu_begin_compute(handle: GpuFrame*): GpuComputePass* {
     var frame = metal_native_frame(handle);
     if !metal_idle(frame) { return null; }
     var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
-    var encoder = metal_get(MTLComputeCommandEncoder*, MTLCommandBuffer, frame.command, "computeCommandEncoder");
+    var encoder: MTLComputeCommandEncoder* = null;
+    if frame.armed != null {
+        var desc = metal_get(MTLComputePassDescriptor*, ObjcClass, objc_getClass("MTLComputePassDescriptor"), "computePassDescriptor");
+        var samples = metal_get(MetalDescriptorArray(MTLSampleBufferAttachmentDescriptor)*, MTLComputePassDescriptor, desc, "sampleBufferAttachments");
+        metal_attach_timing(frame, samples, "setStartOfEncoderSampleIndex:", "setEndOfEncoderSampleIndex:");
+        var send = bits(function(MTLComputeCommandEncoder*, MTLCommandBuffer*, ObjcSelector*, MTLComputePassDescriptor*), objc_msgSend);
+        encoder = send(frame.command, sel_registerName("computeCommandEncoderWithDescriptor:"), desc);
+    } else {
+        encoder = metal_get(MTLComputeCommandEncoder*, MTLCommandBuffer, frame.command, "computeCommandEncoder");
+    }
     if encoder == null { return null; }
     frame.compute.commands.encoder = bits(MTLComputeCommandEncoder*, objc_retain(bits(void*, encoder)));
     return metal_gpu_compute_pass(&frame.compute.commands);
+}
+
+// GPU timestamps. The pass descriptor samples the counter buffer at the
+// armed boundaries, so a timed pass consumes the arming when it begins.
+fn metal_attach_timing(frame: MetalFrame*, samples: MetalDescriptorArray(MTLSampleBufferAttachmentDescriptor)*,
+        start_selector: u8*, end_selector: u8*): void {
+    var t = frame.armed;
+    var attachment = metal_index(MTLSampleBufferAttachmentDescriptor, samples, 0);
+    metal_set(attachment, sel_registerName("setSampleBuffer:"), t.buffer);
+    metal_set(attachment, sel_registerName(start_selector),
+        frame.armed_begin == GpuTimestampNone ? MetalCounterDontSample : convert(usize, frame.armed_begin));
+    metal_set(attachment, sel_registerName(end_selector),
+        frame.armed_end == GpuTimestampNone ? MetalCounterDontSample : convert(usize, frame.armed_end));
+    frame.armed = null;
+}
+
+fn metal_sample_clocks(frame: MetalFrame*, cpu: u64*, gpu: u64*): void {
+    var send = bits(function(void, MTLDevice*, ObjcSelector*, u64*, u64*), objc_msgSend);
+    send(frame.device, sel_registerName("sampleTimestamps:gpuTimestamp:"), cpu, gpu);
+}
+
+fn metal_timestamp_counter_set(frame: MetalFrame*): MTLCounterSet* {
+    var sets = metal_get(NSArray*, MTLDevice, frame.device, "counterSets");
+    if sets == null { return null; }
+    var count = metal_get(usize, NSArray, sets, "count");
+    var at = bits(function(MTLCounterSet*, NSArray*, ObjcSelector*, usize), objc_msgSend);
+    for (var i: usize = 0; i < count; i++) {
+        var set = at(sets, sel_registerName("objectAtIndex:"), i);
+        var name = metal_get(u8*, NSString, metal_get(NSString*, MTLCounterSet, set, "name"), "UTF8String");
+        // MTLCommonCounterSetTimestamp names the timestamp counter set.
+        if name != null && strcmp(name, "timestamp") == 0 { return set; }
+    }
+    return null;
+}
+
+export fn gpu_timestamps(handle: GpuFrame*, count: u32): GpuTimestampSet* {
+    var frame = metal_native_frame(handle);
+    metal_require(count != 0 && !frame.finished, "A Metal timestamp set needs at least one entry on an open frame");
+    var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
+    var supports = bits(function(bool, MTLDevice*, ObjcSelector*, usize), objc_msgSend);
+    metal_require(supports(frame.device, sel_registerName("supportsCounterSampling:"), MetalSamplingAtStageBoundary),
+        "Metal device lacks counter sampling at stage boundaries");
+    var counter_set = metal_timestamp_counter_set(frame);
+    metal_require(counter_set != null, "Metal device has no timestamp counter set");
+    var descriptor = metal_get(MTLCounterSampleBufferDescriptor*, ObjcClass, objc_getClass("MTLCounterSampleBufferDescriptor"), "new");
+    metal_require(descriptor != null, "Cannot allocate a Metal counter sample buffer descriptor");
+    defer objc_release(bits(void*, descriptor));
+    metal_set(descriptor, sel_registerName("setCounterSet:"), counter_set);
+    metal_set(descriptor, sel_registerName("setStorageMode:"), MetalStorageShared);
+    metal_set(descriptor, sel_registerName("setSampleCount:"), convert(usize, count));
+    var error: NSError* = null;
+    var create = bits(function(MTLCounterSampleBuffer*, MTLDevice*, ObjcSelector*, MTLCounterSampleBufferDescriptor*, NSError**), objc_msgSend);
+    var buffer = create(frame.device, sel_registerName("newCounterSampleBufferWithDescriptor:error:"), descriptor, &error);
+    if buffer == null { metal_error(error, "Metal counter sample buffer allocation failed"); }
+    var owned = metal_own(frame, buffer);
+    metal_require(owned != null, "Cannot retain the Metal counter sample buffer");
+    var t = alloc(MetalTimestamps, 1);
+    metal_require(t != null, "Cannot allocate Metal timestamp bookkeeping");
+    *t = {buffer: owned, count: count, written: alloc(u8, convert(usize, count)), next: frame.timestamps};
+    metal_require(t.written != null, "Cannot allocate Metal timestamp bookkeeping");
+    for (var i: u32 = 0; i < count; i++) { t.written[i] = 0; }
+    frame.timestamps = t;
+    if frame.gpu_start == 0 { metal_sample_clocks(frame, &frame.cpu_start, &frame.gpu_start); }
+    return bits(GpuTimestampSet*, t);
+}
+
+fn metal_timestamp_set(frame: MetalFrame*, set: GpuTimestampSet*): MetalTimestamps* {
+    var t = frame.timestamps;
+    while t != null && t != bits(MetalTimestamps*, set) { t = t.next; }
+    metal_require(t != null, "Metal timestamp set belongs to another frame");
+    return t;
+}
+fn metal_reserve_timestamp(t: MetalTimestamps*, index: u32): bool {
+    if index == GpuTimestampNone { return true; }
+    if t.written[index] != 0 { return false; }
+    t.written[index] = 1;
+    return true;
+}
+export fn gpu_time_next_pass(handle: GpuFrame*, set: GpuTimestampSet*, begin: u32, end: u32): void {
+    var frame = metal_native_frame(handle);
+    var t = metal_timestamp_set(frame, set);
+    metal_require(frame.armed == null, "A timed Metal pass is already armed");
+    metal_require(timestamp_boundaries_valid(t.count, begin, end), "Invalid Metal timestamp boundary indices");
+    metal_require(metal_reserve_timestamp(t, begin) && metal_reserve_timestamp(t, end), "Metal timestamp index already written in this frame");
+    frame.armed = t; frame.armed_begin = begin; frame.armed_end = end;
+}
+export fn gpu_resolve_timestamps(handle: GpuFrame*, set: GpuTimestampSet*, first: u32, count: u32,
+        destination: GpuBuffer*, offset: u64): void {
+    var frame = metal_native_frame(handle);
+    var t = metal_timestamp_set(frame, set);
+    metal_require(metal_idle(frame) && destination != null, "Metal timestamp resolve requires an idle command buffer and a destination");
+    var length = convert(u64, metal_get(usize, MTLBuffer, metal_native_buffer(destination), "length"));
+    metal_require(timestamp_resolve_fits(t.count, first, count, length, offset), "Metal timestamp resolve range exceeds the set or destination");
+    for (var i: u32 = 0; i < count; i++) {
+        metal_require(t.written[first + i] != 0, "Resolving a Metal timestamp that no pass of this frame wrote");
+    }
+    var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
+    var encoder = metal_get(MTLBlitCommandEncoder*, MTLCommandBuffer, frame.command, "blitCommandEncoder");
+    metal_require(encoder != null, "Cannot create Metal blit encoder");
+    var send = bits(function(void, MTLBlitCommandEncoder*, ObjcSelector*, MTLCounterSampleBuffer*, NSRange, MTLBuffer*, usize), objc_msgSend);
+    var range: NSRange = {location: convert(usize, first), length: convert(usize, count)};
+    send(encoder, sel_registerName("resolveCounters:inRange:destinationBuffer:destinationOffset:"), t.buffer, range,
+        metal_native_buffer(destination), convert(usize, offset));
+    metal_call(encoder, sel_registerName("endEncoding"));
+}
+// Metal reports GPU ticks in the device timebase. Both clocks sampled together
+// at the first set and again here give the nanoseconds per GPU tick.
+export fn gpu_timestamp_period(handle: GpuFrame*): f64 {
+    var frame = metal_native_frame(handle);
+    if frame.gpu_start == 0 { metal_sample_clocks(frame, &frame.cpu_start, &frame.gpu_start); return 1.0; }
+    var cpu: u64; var gpu: u64;
+    metal_sample_clocks(frame, &cpu, &gpu);
+    if gpu <= frame.gpu_start || cpu <= frame.cpu_start { return 1.0; }
+    return convert(f64, cpu - frame.cpu_start) / convert(f64, gpu - frame.gpu_start);
 }
 
 export fn gpu_set_compute_pipeline(pass: GpuComputePass*, pipeline: GpuComputePipeline*): void {
