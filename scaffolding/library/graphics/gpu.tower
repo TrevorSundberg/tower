@@ -24,6 +24,10 @@ struct GpuFrame {}
 struct GpuShader {}
 struct GpuRenderPipeline {}
 struct GpuComputePipeline {}
+// A texture is retained by its frame until submission completion. The first
+// portable texture contract is a single-layer, single-mip 2D image. Providers
+// may add views and array/mip operations without changing this handle.
+struct GpuTexture {}
 
 // One vertex attribute per stream. Each stream occupies its position in the
 // array as a buffer slot. Offsets and strides are bytes.
@@ -46,6 +50,15 @@ var GpuUniform: u32 = 64;
 var GpuStorage: u32 = 128;
 var GpuIndirect: u32 = 256;
 
+// Texture usage bits intentionally match WebGPU's texture usage values. The
+// Vulkan provider translates them to VkImageUsageFlags.
+var GpuTextureCopySource: u32 = 1;
+var GpuTextureCopyDestination: u32 = 2;
+var GpuTextureSampled: u32 = 4;
+var GpuTextureStorage: u32 = 8;
+var GpuTextureRenderAttachment: u32 = 16;
+var GpuTextureRgba8Unorm: u32 = 1;
+
 // A command batch has no surface. Submit closes recording and schedules its
 // registered readbacks for validation after queue completion.
 extern fn gpu_begin_commands(): GpuFrame*;
@@ -56,6 +69,17 @@ extern fn gpu_begin_frame(width: u32, height: u32, format: u32): GpuFrame*;
 extern fn gpu_shader(frame: GpuFrame*, asset: u8*): GpuShader*;
 // initial is null or points to size bytes copied before the call returns.
 extern fn gpu_buffer(frame: GpuFrame*, usage: u32, size: usize, initial: void*): GpuBuffer*;
+// The first portable texture shape is one 2D layer and one mip. The provider
+// rejects unsupported layers, mip counts, dimensions and formats.
+extern fn gpu_texture(frame: GpuFrame*, width: u32, height: u32, layers: u32,
+    mips: u32, format: u32, usage: u32): GpuTexture*;
+// bytes_per_row is the caller's source/destination pitch. Only the active
+// width*4 bytes in each row are copied. Both operations are recorded on the
+// frame's one submission and retain all resources until completion.
+extern fn gpu_copy_buffer_to_texture(frame: GpuFrame*, source: GpuBuffer*, source_offset: u64,
+    bytes_per_row: u32, destination: GpuTexture*, width: u32, height: u32): void;
+extern fn gpu_copy_texture_to_buffer(frame: GpuFrame*, source: GpuTexture*, destination: GpuBuffer*,
+    destination_offset: u64, bytes_per_row: u32, width: u32, height: u32): void;
 extern fn gpu_render_pipeline(frame: GpuFrame*, vertex: GpuShader*, vertex_entry: u8*,
     fragment: GpuShader*, fragment_entry: u8*, topology: u32,
     streams: GpuVertexStream*, stream_count: usize): GpuRenderPipeline*;
