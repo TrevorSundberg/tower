@@ -49,16 +49,17 @@ fn driver_test_windows_linking(context: DriverLinking*, kernel: u8*): i32 {
     return 0;
 }
 
-fn driver_target_pack(context: DriverLinking*, tools: u8*, packs: u8*, triple: u8*, format: DriverTargetFormat, arch: u8*): void {
-    var object = driver_target_path(triple, ".o"); defer bytes_dispose(&object);
+fn driver_target_pack(context: DriverLinking*, tools: u8*, packs: u8*, triple: u8*, format: DriverTargetFormat,
+    arch: u8*, source: u8*, stem: u8*): void {
+    var object = driver_target_path(stem, ".o"); defer bytes_dispose(&object);
     var runtime_name = driver_target_path(triple, "-runtime.o"); defer bytes_dispose(&runtime_name);
     var runtime = driver_target_path(packs, "/"); defer bytes_dispose(&runtime);
     driver_check(driver_text(&runtime, runtime_name.data) && host_text_terminate(&runtime), "target runtime path");
     driver_check(driver_platform_exists(runtime.data), "required prebuilt target runtime");
     driver_message(DriverLinkingStdout, "Target pack: ", triple, true);
-    driver_linking_compile(context, "/examples/memory.tower", object.data, triple, false, true, null, null);
+    driver_linking_compile(context, source, object.data, triple, false, true, null, null);
     var suffix = format == DriverTargetFormat.Elf ? ".elf" : format == DriverTargetFormat.Coff ? ".exe" : ".macho";
-    var output = driver_target_path(triple, suffix); defer bytes_dispose(&output);
+    var output = driver_target_path(stem, suffix); defer bytes_dispose(&output);
     var tool_name = format == DriverTargetFormat.Elf ? "/ld.lld" : format == DriverTargetFormat.Coff ? "/lld-link" : "/ld64.lld";
     var linker = driver_target_path(tools, tool_name); defer bytes_dispose(&linker);
     var import_name = format == DriverTargetFormat.Coff ? "/kernel32.lib" : "/libSystem.tbd";
@@ -90,21 +91,35 @@ fn driver_target_pack(context: DriverLinking*, tools: u8*, packs: u8*, triple: u
 }
 
 fn driver_test_target_packs(context: DriverLinking*, tools: u8*, packs: u8*): i32 {
-    driver_target_pack(context, tools, packs, "x86_64-unknown-linux-gnu", DriverTargetFormat.Elf, "x86_64");
-    driver_target_pack(context, tools, packs, "aarch64-unknown-linux-gnu", DriverTargetFormat.Elf, "aarch64");
-    driver_target_pack(context, tools, packs, "x86_64-pc-windows-msvc", DriverTargetFormat.Coff, "x86_64");
-    driver_target_pack(context, tools, packs, "x86_64-apple-macos11", DriverTargetFormat.MachO, "x86_64");
-    driver_target_pack(context, tools, packs, "arm64-apple-macos11", DriverTargetFormat.MachO, "arm64");
+    var memory = "/examples/memory.tower";
+    var linux_x64 = "x86_64-unknown-linux-gnu";
+    var linux_arm64 = "aarch64-unknown-linux-gnu";
+    var windows_x64 = "x86_64-pc-windows-msvc";
+    var mac_x64 = "x86_64-apple-macos11";
+    var mac_arm64 = "arm64-apple-macos11";
+    driver_target_pack(context, tools, packs, linux_x64, DriverTargetFormat.Elf, "x86_64", memory, linux_x64);
+    driver_target_pack(context, tools, packs, linux_arm64, DriverTargetFormat.Elf, "aarch64", memory, linux_arm64);
+    driver_target_pack(context, tools, packs, windows_x64, DriverTargetFormat.Coff, "x86_64", memory, windows_x64);
+    driver_target_pack(context, tools, packs, mac_x64, DriverTargetFormat.MachO, "x86_64", memory, mac_x64);
+    driver_target_pack(context, tools, packs, mac_arm64, DriverTargetFormat.MachO, "arm64", memory, mac_arm64);
     var wanted = driver_target_output(DriverTargetCase.Memory);
     driver_linking_execute("x86_64-unknown-linux-gnu.elf", wanted);
     var runner: ByteBuffer = default; var qemu: ByteBuffer = default;
     defer bytes_dispose(&runner); defer bytes_dispose(&qemu);
     var windows = driver_test_windows_runner(&runner);
     driver_target_windows("x86_64-pc-windows-msvc.exe", wanted, windows, &runner);
+    var collections = "/examples/collections.tower";
+    var collection_output = "30\n20\n10\n10\n20\n30\n";
+    if windows != DriverWindowsRunner.Unavailable {
+        driver_target_pack(context, tools, packs, windows_x64, DriverTargetFormat.Coff, "x86_64", collections, "collections-windows");
+        driver_target_windows("collections-windows.exe", collection_output, windows, &runner);
+    } else { driver_message(DriverLinkingStdout, "SKIP Windows collections: requires WSL interop or Wine", "", true); }
     if driver_test_posix_tool(&qemu, "qemu-aarch64") {
         driver_download_execute("aarch64-unknown-linux-gnu.elf", qemu.data, wanted);
-        driver_message(DriverLinkingStdout, "ARM64 Linux target pack passed under QEMU", "", true);
-    } else { driver_message(DriverLinkingStdout, "SKIP ARM64 Linux execution: install qemu-user", "", true); }
+        driver_target_pack(context, tools, packs, linux_arm64, DriverTargetFormat.Elf, "aarch64", collections, "collections-arm64");
+        driver_download_execute("collections-arm64.elf", qemu.data, collection_output);
+        driver_message(DriverLinkingStdout, "ARM64 Linux target pack passed under QEMU: memory and collections", "", true);
+    } else { driver_message(DriverLinkingStdout, "SKIP ARM64 Linux memory and collections execution: install qemu-user", "", true); }
     driver_message(DriverLinkingStdout, "All five target packs link; x64 Linux executes. macOS execution requires a Mac.", "", true);
     return 0;
 }
