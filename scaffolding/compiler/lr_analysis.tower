@@ -497,7 +497,7 @@ export fn lr_items_create_result(budget: WorkBudget*, error: WorkBudgetError*): 
 
 fn lr_items_initial(value: LRItems*): void {
     if value.memory == null {
-        var bytes = sizeof(WorkArenaChunk) + bytesof(value.initial_values) + bytesof(value.initial_pending);
+        var bytes = sizeof(WorkArenaChunk) + sizeof(value.initial_values) + sizeof(value.initial_pending);
         if !work_arena_init(&value.scratch, value.budget, bytes) { lr_items_fail(value, WorkBudgetError.Invalid); }
         value.memory = &value.scratch;
     }

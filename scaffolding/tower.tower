@@ -155,5 +155,8 @@ parse Statement |= 'for' '(' 'var' $name:Identifier ':' $type:CoreType '=' $star
     => replace { for (var $name: $type = $start; $name < $end; $name += 1) $body };
 
 // Storage size of an unevaluated expression on the selected target.
+// Bind at the unary tier. The quoted name calls the Foundation builtin.
+[precedence(140, right)] parse TowerExpression |= 'sizeof' $operand:TowerExpression
+    => replace { `sizeof`($operand) };
 parse TowerExpression |= 'bytesof' '(' $value:TowerExpression ')'
-    => replace { sizeof(decltype($value)) };
+    => replace { `sizeof`(decltype($value)) };

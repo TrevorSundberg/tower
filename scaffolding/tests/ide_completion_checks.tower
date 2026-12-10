@@ -116,6 +116,8 @@ fn ide_completion_checks(): void {
     { var text = q_join(prefix, "free(p|"); defer bytes_dispose(&text); q_labels(&f, text.data, "pointer"); }
     { var text = q_join(prefix, "fill(pointer, b|"); defer bytes_dispose(&text); q_labels(&f, text.data, "byte|bits"); }
 
+    q_offer(&f, "import tower; var count: u16; var size = sizeof cou|", "count", true);
+
     q_case(&f, "completion: incremental grammar and lexer declarations");
     q_labels(&f, "import foundation;\nparse Statement = 'only' ';'; va|", "");
     prefix = "import foundation;\nparse Choice = 'alpha' 'omega'; parse Statement |= Choice ';'; ";

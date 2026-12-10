@@ -67,6 +67,12 @@ test() {
     var calls: usize = 0;
     var index: usize = 0;
     assert(inferred_alias_bytes == 6, "Size waits for the inferred element type of a later declaration");
+    assert(sizeof layout_grid[index++] + 1 == 5 && index == 0,
+        "Unary sizeof binds after indexing and before addition");
+    assert(sizeof *counted_pointer(&calls) * 2 == 8 && calls == 0,
+        "Unary dereference binds inside sizeof and multiplication outside it");
+    assert(sizeof (calls++, layout_grid[0]) == 4 && calls == 0,
+        "The grouped comma operand is unevaluated");
     assert(layout_bytes == 12 && sizeof(layout_grid[index++]) == 4 && index == 0,
         "sizeof an array or one element keeps the index unevaluated");
     assert(sizeof(counted_pointer(&calls)) == sizeof(u32*) && sizeof(*counted_pointer(&calls)) == 4 && calls == 0,

@@ -215396,3 +215396,54 @@ On a Linux x86-64 Ryzen 7 7800X3D the glibc malloc/realloc/free wrappers measure
 In the scoring fixture, native heap immediately before awards fell from 218,272 to 38,040–38,072 bytes. A 1,024-attempt flag batch emitted 803 events, grew to 1,024 ring slots and finished at 128,160 live bytes. The kill-only batch used no event storage. Five process pairs on the same isolated core alternated fixed and growing libraries, each running three warmup pairs and 15 measured pairs against C# with identical seeded inputs. Median Tower ns/attempt for fixed then growing were 1.72 and 1.69 for 65,536 kill attempts, 9.63 and 10.03 for 1,024 flag attempts. Flag 5th–95th percentiles were 9.08–13.20 and 9.23–11.98. The original medians across the two configurations were 3.84–3.94 for kills and 42.58–42.68 for flags. Each pair compared all scores and every retained event byte. These are serial, single-world award timings.
 
 The first candidate used the existing checked policy for every simulation. A direct test of 2,049 events in one frame found that the pinned Release DLL overwrote the oldest event while Debug refused it. Qualification of that candidate stopped before commit. A longer oracle then submitted 8,195 events including repeated and out-of-order frame numbers, checking acceptance, start, count and four packed reads per operation. With the corrected policy the Tower normal simulator matched Release and the checked store matched Debug. Release refused zero and Debug refused 2,046. Result SHA-256 values were `a03a603e69c8a11069ac10cd8c526eed9fd95828f72194107d3b8ea844b1edec` and `d69ca5a58884efac5059224a215a6530d01f4eaf54a77f5fb895d1ee049e4b69` respectively. A fixture copy initially resolved the Debug assembly under the Release output path. Isolated assembly directories and bytewise checks against both pinned configurations removed that ambiguity.
+
+### December 10 — Unary sizeof precedence
+
+The parenthesized type and value forms reached main in `534f726ff`. The
+complete local release recipe on tree `30ef0067af06f7c09f992a5edcd70b29818d7973`
+took 852.445 seconds with zero queue wait. The pre-push hook verified the
+same archive and base in 6.448 seconds. Playwright passed 215 cases with
+two existing skips. The archive SHA-256 was
+`685576c19ad301c7478634f2504cbdbbc442fe9a202e4db16e8076a034b6312f`.
+
+One TowerExpression parse rule at right-associative unary precedence lowers
+`sizeof expression` to the Foundation size query. Postfix calls, indexing
+and field selection bind inside it. Multiplication and addition bind outside
+it. Both forms use the same target layout and lazy type dependencies. The LR
+allocator and UTF-8 formatter now size their own array storage directly. The compatibility spelling `bytesof` still expands in Tower.
+
+The first grammar trial exhausted the self-host parser unit's existing
+generic-node budget. Flattening call-argument wrappers would have changed
+CoreOperand extension points. Simplifying the generic vector's reserve bounds
+keeps those wrappers and its original overflow, minimum-capacity and
+allocation-failure behavior. A custom CoreOperand passed through an ordinary
+call produced 7. The vector growth fixture produced 40, 39, false, 0, true,
+42, 0 before and after the change.
+
+The first full run exposed a 64-to-32-bit Foundation replay regression in
+five Node cases. Folding a constant unsigned maximum into the division wrote
+a width-specific literal into the emitted vector helper. Restoring the
+width-dependent decrement preserves portable Foundation. The ordinary lower
+bound already covers a wrapped capacity double. A 64-bit foreach fixture
+now reparses at 32 bits, and all 22 foreach, generic-inference and default
+Node cases passed with the corrected source.
+
+On Linux x64 with LLVM 19, two native generations produced identical
+distribution trees. The layout and 29 negative checker fixtures passed with
+one and four workers. The size of a record's two array fields was 24 bytes
+on wasm32 and 32 on x86-64. The previous and direct forms emitted identical
+Foundation on both targets. Seven alternating pairs of fresh single-worker
+Linux x64 compilations of that fixture had median wall times of 176.32 ms
+with the previous compiler and spelling, and 192.61 ms with unary sizeof.
+This measures the full short compiler invocation, including grammar loading.
+
+The Linux linker handoff regenerated 14 images. All seven optimized images
+were byte-identical. In each raw image, disassembly differed at exactly two
+trap source-position immediates, both advanced by the 198-byte grammar change.
+The independent system linker references agreed on those adjustments.
+
+The Apple window handoff compiles the checkout's Vulkan sample with the
+historical driver at `dcd640ac3`. It rejected `sizeof(state.seeds)` at the
+first array field. The sample keeps its existing `sizeof(decltype(...))`
+spelling for that toolchain. The live compiler uses the direct spelling for
+the formatter's six-byte UTF-8 scratch buffer.

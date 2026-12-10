@@ -20,29 +20,22 @@ fn vector_reserve(T: type, value: vector(T)*, needed: usize): bool {
     if needed <= value.capacity {
         return true;
     }
-    var maximum: usize = 0;
-    maximum--;
     var size = sizeof(T);
     if size == 0 {
         return false;
     }
+    var maximum: usize = 0;
+    maximum--;
     var limit = maximum / size;
     if needed > limit {
         return false;
     }
-    var capacity = value.capacity *2;
-    if capacity < value.capacity {
-        capacity = needed;
-    }
-    var small = capacity < 8;
-    if small {
+    var capacity = value.capacity * 2;
+    if capacity < 8 {
         capacity = 8;
     }
-    small = capacity < needed;
-    if small {
-        capacity = needed;
-    }
-    if capacity > limit {
+    // A wrapped double also falls below needed, which exceeds the old capacity.
+    if capacity < needed || capacity > limit {
         capacity = needed;
     }
     var next = realloc(T, value.data, capacity);

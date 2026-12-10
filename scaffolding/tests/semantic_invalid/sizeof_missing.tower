@@ -1,4 +1,4 @@
 import tower;
 struct Pixel { red: u8; }
 var pixel: Pixel;
-print(sizeof(pixel.blue));
+print(sizeof pixel.blue);
