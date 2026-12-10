@@ -18,15 +18,16 @@ function releaseWorkers() {
   // Account for quotas shared by the runner and its Chromium children. In a
   // container the cgroup mount can start at the process's group itself.
   const read = file => readFileSync(file, 'utf8').trim();
-  // Node rounds a fractional quota down. Check affinity separately so that
-  // a 12-CPU mask with 11.5 CPUs of quota qualifies for four workers.
+  // Linux can grant a fractional CPU. Combine the affinity mask with the
+  // tightest parent quota before choosing the release worker count.
   const allowed = read('/proc/self/status').match(/^Cpus_allowed_list:\s*([\d,-]+)$/m);
   if (!allowed) return 2;
   const affinity = allowed[1].split(',').reduce((total, range) => {
     const [first, last = first] = range.split('-').map(Number);
     return total + last - first + 1;
   }, 0);
-  if (affinity < 12) return 2;
+  let cpuCapacity = affinity;
+  if (cpuCapacity < 8) return 2;
   const groups = read('/proc/self/cgroup').split('\n').map(line => line.match(/^\d+:([^:]*):(.*)$/));
   const unified = existsSync('/sys/fs/cgroup/cgroup.controllers');
   for (const controller of ['cpu', 'memory']) {
@@ -42,7 +43,10 @@ function releaseWorkers() {
         if (existsSync(limit)) {
           const [quota, period] = unified ? read(limit).split(/\s+/) :
             [read(limit), read(join(group, 'cpu.cfs_period_us'))];
-          if (quota !== 'max' && quota !== '-1' && Number(quota) / Number(period) < 11.5) return 2;
+          if (quota !== 'max' && quota !== '-1') {
+            cpuCapacity = Math.min(cpuCapacity, Number(quota) / Number(period));
+            if (!(cpuCapacity >= 7.5)) return 2;
+          }
         }
       } else {
         const limit = join(group, unified ? 'memory.max' : 'memory.limit_in_bytes');
@@ -52,7 +56,7 @@ function releaseWorkers() {
       group = dirname(group);
     }
   }
-  return Number(process.env.TOWER_BUILD_JOBS) >= 8 && availableParallelism() >= 12 ? 6 : 4;
+  return cpuCapacity >= 11.5 && Number(process.env.TOWER_BUILD_JOBS) >= 8 && availableParallelism() >= 12 ? 6 : 4;
 }
 
 export default defineConfig({
