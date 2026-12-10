@@ -1,5 +1,7 @@
 import tower;
 import tool_files_posix;
+import tool_files_linux;
+import tool_capture_linux;
 import tool_streams_posix;
 import .library.bytes;
 import .library.bytes_types;
@@ -46,11 +48,9 @@ fn builtin_module_namespace(path: u8*): bool {
 }
 
 // Returned paths borrow text until the consumer finishes copying its modules.
-fn package_inventory_read(repository: u8*, inventory_name: u8*, text: ByteBuffer*, modules: vector(u8*)*,
+fn package_inventory_parse(text: ByteBuffer*, modules: vector(u8*)*,
     accepts: function(bool, u8*)): bool {
-    var path: ByteBuffer = default; defer bytes_dispose(&path);
-    if !tool_join(&path, repository, inventory_name)
-        || !tool_read_file(path.data, BuiltinInventoryLimit, text) || !host_text_terminate(text) { return false; }
+    if !host_text_terminate(text) { return false; }
     var at: usize = 0;
     while at < text.length {
         var start = at;
@@ -66,6 +66,25 @@ fn package_inventory_read(repository: u8*, inventory_name: u8*, text: ByteBuffer
     return modules.length != 0;
 }
 
-fn builtin_modules_read(repository: u8*, inventory_name: u8*, text: ByteBuffer*, modules: vector(u8*)*): bool {
-    return package_inventory_read(repository, inventory_name, text, modules, builtin_inventory_member);
+fn package_inventory_read(directory: u8*, name: u8*, text: ByteBuffer*, modules: vector(u8*)*,
+    accepts: function(bool, u8*)): bool {
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    return tool_join(&path, directory, name) && tool_read_file(path.data, BuiltinInventoryLimit, text)
+        && package_inventory_parse(text, modules, accepts);
+}
+
+// A packager may inspect a different checkout from the one that built it.
+// Return the selected source-relative name for the bootstrap provenance check.
+fn builtin_modules_read(source: u8*, compiler: u8*, text: ByteBuffer*, modules: vector(u8*)*): u8* {
+    var entry = "tools/builtin_modules.tower";
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    if !tool_join(&path, source, entry) { return null; }
+    if tool_file_kind(path.data, false) == ToolFileKind.Missing {
+        var legacy = "builtin_modules.txt";
+        return package_inventory_read(source, legacy, text, modules, builtin_inventory_member) ? legacy : null;
+    }
+    var args: u8*[6] = {compiler, path.data, "--jobs", "1", "--interpret", null};
+    if tool_capture(compiler, &args[0], BuiltinInventoryLimit, text) != 0
+        || !package_inventory_parse(text, modules, builtin_inventory_member) { return null; }
+    return entry;
 }
