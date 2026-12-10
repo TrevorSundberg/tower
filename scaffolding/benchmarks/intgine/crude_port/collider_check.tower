@@ -1,0 +1,44 @@
+import tower;
+import ...library.intgine.inline_list;
+import physics.colliders;
+import gameplay.collision_layers;
+import .fixed_point.fixed_q32;
+
+fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+var circle = default_circle_shape();
+var rectangle = default_rectangle_shape();
+var swept = default_swept_point();
+var wall = default_static_circle();
+var floor = default_static_rectangle();
+require(circle.radius.raw == FixedQ32Unit / 2 && rectangle.half_width.raw == FixedQ32Unit &&
+    wall.radius.raw == circle.radius.raw && floor.rotation.raw == 0, "shape defaults");
+require(wall.layer == StaticLayer && floor.collides == DynamicLayers && swept.ignored_entity == -1, "filter defaults");
+var contact: ColliderContact = {other: 11, shape: ShapeKind.StaticCircle, ..default};
+for (var i: i16 = 0; i < 6; i++) {
+    contact.other = i;
+    require(inline_list_push(&circle.hits, contact), "dynamic contact capacity");
+}
+require(!inline_list_push(&circle.hits, contact), "lost full contact set");
+inline_list_remove_range(&circle.hits, 1, 2);
+inline_list_remove_swap(&circle.hits, 2);
+require(circle.hits.count == 3 && circle.hits.items[1].other == 3 && circle.hits.items[2].other == 5 &&
+    circle.hits.items[3].other == 0, "contact compaction");
+require(swept_contact_add(&swept.hit, contact), "missing swept contact");
+contact.other = 81;
+require(!swept_contact_add(&swept.hit, contact) && swept_contact_at(&swept.hit, 0).other == 5,
+    "first swept contact replaced");
+var filter: ShapeFilter = {layer: 23, collides: 8, contacts: 5, separates: 10};
+set_shape_filters(&circle, null, &swept, filter);
+require(circle.filter.contacts == 5 && swept.contacts == 15 && rectangle.filter.layer == GenericLayer, "per-shape filter update");
+capture_sweep(&swept, {x: {raw: 23}, y: {raw: -7}});
+require(swept.previous.y.raw == -7 && swept.has_previous == 1 && swept.hit.count == 1, "capture retired contact");
+reset_sweep(&swept, {x: {raw: 47}, y: default});
+require(swept.previous.x.raw == 47 && swept.hit.count == 0, "reset sweep");
+for (var i: i32 = -3; i <= 8; ++i) {
+    var team = i & 1;
+    require(player_layer(i, false) == 4 << team && player_layer(i, true) == 256 << team, "player layer");
+    require(projectile_layer(i, false) == (i < 0 ? 64 : 16 << team) &&
+        projectile_layer(i, true) == (i < 0 ? 4096 : 1024 << team), "projectile layer");
+}
+require(projectile_collides_with(true) == 12 && projectile_collides_with(false) == 142, "ghost collision mask");
+print(5);

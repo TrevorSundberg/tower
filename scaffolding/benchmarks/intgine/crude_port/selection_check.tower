@@ -1,0 +1,30 @@
+import tower;
+import abstractions;
+import selection;
+import metadata;
+
+fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+
+var all: CrudeLevelModes = {
+    filter: crude_filter_everything(),
+    default_game_mode: CrudeGameMode.DeathMatch,
+    practice_game_mode: CrudeGameMode.Pylons,
+};
+var ranked = crude_match_mode_create(CrudeMatchFormat.Format3v3, true);
+var practice = crude_match_mode_create(CrudeMatchFormat.Practice, false);
+require(crude_select_game_mode(ranked, all) == CrudeGameMode.DeathMatch, "default mode");
+require(crude_select_game_mode(practice, all) == CrudeGameMode.Pylons, "practice mode");
+require(crude_count_level_game_modes(ranked, all) == 5, "all mode count");
+require(crude_count_rollable_game_modes(ranked, all) == 4, "rollable mode count");
+require(crude_rollable_game_mode_at(ranked, all, 0) == CrudeGameMode.DestroyTheGenerator, "first rollable");
+require(crude_rollable_game_mode_at(ranked, all, 3) == CrudeGameMode.Pylons, "last rollable");
+require(crude_select_game_mode_for_level(ranked, all, 1) == CrudeGameMode.KingOfTheHill, "rolled mode");
+require(crude_count_level_game_modes(practice, all) == 0, "practice has no choice");
+require(crude_level_is_playable(practice, all), "practice playable");
+var limited: CrudeLevelModes = {
+    filter: {game_modes: CrudeGameMode.CaptureTheFlag, match_formats: CrudeMatchFormat.Format1v1},
+    default_game_mode: CrudeGameMode.CaptureTheFlag,
+    practice_game_mode: CrudeGameMode.CaptureTheFlag,
+};
+require(!crude_level_is_playable(ranked, limited), "limited team mismatch");
+print(crude_count_rollable_game_modes(ranked, all));

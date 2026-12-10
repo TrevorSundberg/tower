@@ -1,0 +1,83 @@
+import tower;
+import ...library.platform;
+import ...library.crc32;
+import bot_controller;
+import bot_axis;
+import inputs;
+import .fixed_point.fixed_q32;
+
+extern fn getenv(name: u8*): u8*;
+
+fn transfer(bytes: u8*, length: usize, writing: bool): void {
+    var offset: usize = 0;
+    while offset < length {
+        var n = writing ? platform_write(1, &bytes[offset], length - offset) :
+            platform_read(0, &bytes[offset], length - offset);
+        if n <= 0 { trap("incomplete bot trace", 1); }
+        offset += convert(usize, n);
+    }
+}
+
+// Generate one stream of commands for both implementations. In comparison
+// mode stdin contains the managed implementation's observation after each tick.
+var generate = getenv("INTGINE_BOT_COMMANDS") != null;
+var compare = getenv("INTGINE_BOT_REFERENCE") != null;
+var reference_crc: u32[5] = {901117380, 2410799663, 1686039841, 3263176931, 1430894675};
+var checked: i32 = 0;
+for (var run: i32 = 0; run < 5; ++run) {
+    var seed: i32 = -37 * run;
+    var response: FixedQ32 = {raw: FixedQ32Unit * convert(i64, run) / 4};
+    var noise: FixedQ32 = {raw: run == 0 ? 0 : FixedQ32Unit * convert(i64, 5 - run) / 4};
+    var bot = bot_controller_default_times(seed, response, noise);
+    var axis = crude_bot_axis_init({raw: FixedQ32Unit / 2});
+    var crc: u32 = 0;
+    for (var tick: i32 = 0; tick < 256; ++tick) {
+        var target: FixedQ32 = {raw: ((convert(i64, tick % 31) - 4) * FixedQ32Unit) / 22};
+        var button = (tick % 7) != 0;
+        if tick == 127 {
+            response = {raw: FixedQ32Unit - response.raw};
+            bot_controller_set_behavior(&bot, response, noise);
+        }
+        if generate {
+            var command: i64[6] = default;
+            command[0] = tick == 0 ? 1 : (tick == 127 ? 2 : 0);
+            command[1] = convert(i64, seed);
+            command[2] = response.raw;
+            command[3] = noise.raw;
+            command[4] = target.raw;
+            command[5] = button ? 1 : 0;
+            transfer(bits(u8*, &command), sizeof(decltype(command)), true);
+        } else {
+            if button { bot_controller_button(&bot, &axis, target); }
+            else { bot_controller_step(&bot, &axis, target); }
+            var copy = bot;
+            var observed: i64[8] = default;
+            observed[0] = axis.current_value.raw;
+            observed[1] = axis.current_velocity.raw;
+            observed[2] = axis.held_target.raw;
+            observed[3] = axis.inertia.raw;
+            observed[4] = convert(i64, axis.decision_frames_remaining);
+            observed[5] = convert(i64, axis.pressed);
+            observed[6] = bot_next_unit(&copy).raw;
+            observed[7] = convert(i64, input_pack_axis(axis.current_value));
+            crc = crc32_update(crc, bits(u8*, &observed), sizeof(decltype(observed)));
+            if compare {
+                var reference: i64[8] = default;
+                transfer(bits(u8*, &reference), sizeof(decltype(reference)), false);
+                for (var lane: usize = 0; lane < sizeof(decltype(reference)) / sizeof(i64); ++lane) {
+                    if observed[lane] != reference[lane] {
+                        print(run); print(tick); print(lane); print(observed[lane]); print(reference[lane]);
+                        trap("bot controller differs from reference", 1);
+                    }
+                }
+            }
+            checked++;
+        }
+    }
+    if !generate && crc != reference_crc[run] { trap("bot trace checksum differs from reference", 1); }
+}
+if !generate {
+    var extra: u8 = 0;
+    if compare && platform_read(0, &extra, 1) != 0 { trap("trailing bot trace", 1); }
+    print(checked);
+}

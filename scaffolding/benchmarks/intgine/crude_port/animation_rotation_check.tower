@@ -1,0 +1,44 @@
+import tower;
+import animation_rotation;
+import .fixed_point.fixed_q32;
+
+fn rotation(x: i64, y: i64, z: i64, w: i64): FixedRotation {
+    return {x: {raw: x}, y: {raw: y}, z: {raw: z}, w: {raw: w}};
+}
+
+var reference: i64[112] = {
+    0, 0, 0, 4294967296, 2, 0, 0, 4294967296,
+    1643620554, 0, 0, 3968029177, 3037000500, 0, 0, 3037000500,
+    3968029177, 0, 0, 1643620554, 4294967296, 0, 0, 2,
+    4294967296, 0, 0, 0, 0, 0, 0, 4294967296,
+    0, 0, 0, 4294967296, 1073742, 0, 0, 4294967759,
+    2147484, 0, 0, 4294967222, 3221226, 0, 0, 4294966686,
+    4294967, 0, 0, 4294965149, 4294967, 0, 0, 4294965149,
+    0, 0, 0, 4294967296, 1, 0, 0, 4294967296,
+    641793721, -641793720, -641793720, 4148619835, 1239850263, -1239850262, -1239850262, 3719550788,
+    1753413057, -1753413057, -1753413057, 3037000498, 2147483649, -2147483647, -2147483647, 2147483650,
+    -2147483648, 2147483648, 2147483648, -2147483648, 0, 0, 0, 4294967296,
+    0, 0, 0, 4294967296, 0, 0, 0, 4294967296,
+    0, 0, 0, 4294967296, 0, 0, 0, 4294967296,
+    0, 0, 0, 4294967296, 0, 0, 0, 0
+};
+var unit = FixedQ32Unit;
+var half = unit / 2;
+var from = rotation(0,0,0,unit);
+var ends: FixedRotation[4] = default;
+ends[0] = rotation(unit,0,0,0);
+ends[1] = rotation(4294967,0,0,4294965149);
+ends[2] = rotation(-half,half,half,-half);
+var times: i64[7] = {0,1,unit / 4,half,3 * unit / 4,unit - 1,unit};
+var cursor: usize = 0;
+for (var i: usize = 0; i < sizeof(decltype(ends)) / sizeof(FixedRotation); ++i) {
+    for (var t: usize = 0; t < sizeof(decltype(times)) / sizeof(i64); ++t) {
+        var q = animation_rotation(from, ends[i], {raw: times[t]});
+        if q.x.raw != reference[cursor] || q.y.raw != reference[cursor + 1] ||
+            q.z.raw != reference[cursor + 2] || q.w.raw != reference[cursor + 3] {
+            print(i); print(t); trap("rotation sample differs from reference", 1);
+        }
+        cursor += 4;
+    }
+}
+print(cursor);

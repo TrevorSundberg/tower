@@ -1,0 +1,23 @@
+import tower;
+
+// PCG RXS-M-XS stream used by Intgine.Core.DeterministicRandom. The raw
+// fixed-point result uses the same Q32.32 scale as the existing Tower math.
+struct CrudeDeterministicRandom { state: u32; }
+
+fn crude_random_init(seed: i32): CrudeDeterministicRandom {
+    return {state: bits(u32, seed)};
+}
+
+fn crude_random_next_raw(value: CrudeDeterministicRandom*): i64 {
+    value.state = value.state * 747796405 + 2891336453;
+    var shift = (value.state >> 28) + 4;
+    var word = ((value.state >> shift) ^ value.state) * 277803737;
+    var sample = (word >> 22) ^ word;
+    return convert(i64, sample >> 8) << 8;
+}
+
+fn crude_random_next_index(value: CrudeDeterministicRandom*, count: i32): i32 {
+    if count <= 0 { trap("random index count must be positive", 1); }
+    var raw = crude_random_next_raw(value);
+    return convert(i32, (convert(u64, raw) * convert(u64, count)) >> 32);
+}

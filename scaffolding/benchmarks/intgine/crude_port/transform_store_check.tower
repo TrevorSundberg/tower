@@ -1,0 +1,51 @@
+import tower;
+import entity_store;
+import transform_store;
+import fixed_trig;
+import .fixed_point.fixed_q32;
+import .fixed_point.fixed_vec2;
+
+fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+var entities: CrudeEntityStore = default;
+var transforms: CrudeTransformStore = default;
+crude_entity_store_init(&entities, 8);
+crude_transform_store_init(&transforms, 8);
+var root = crude_entity_store_create(&entities);
+var child = crude_entity_store_create(&entities);
+var leaf = crude_entity_store_create(&entities);
+crude_entity_store_set_parent(&entities, child, root);
+crude_entity_store_set_parent(&entities, leaf, child);
+var root_local: CrudeTransform = {position: {x: fixed_q32_from_int(10), y: fixed_q32_from_int(0)}, rotation: default};
+root_local.rotation = {raw: FixedHalfPiRaw};
+crude_transform_store_add(&transforms, root, root_local);
+crude_transform_store_add(&transforms, child, {position: {x: fixed_q32_from_int(2), y: fixed_q32_from_int(0)}, rotation: default});
+crude_transform_store_add(&transforms, leaf, {position: {x: fixed_q32_from_int(1), y: fixed_q32_from_int(0)}, rotation: default});
+var child_world = crude_transform_store_world(&transforms, &entities, child);
+require(child_world.position.x.raw == 10 * FixedQ32Unit && child_world.position.y.raw == -2 * FixedQ32Unit,
+    "world transform rotation");
+var leaf_world = crude_transform_store_world(&transforms, &entities, leaf);
+require(leaf_world.position.x.raw == 10 * FixedQ32Unit && leaf_world.position.y.raw == -3 * FixedQ32Unit,
+    "nested world transform");
+crude_transform_store_set_world(&transforms, &entities, leaf,
+    {position: {x: fixed_q32_from_int(12), y: fixed_q32_from_int(-5)}, rotation: {raw: FixedHalfPiRaw}});
+var changed = crude_transform_store_get_local(&transforms, leaf);
+require(changed.position.x.raw == 3 * FixedQ32Unit && changed.position.y.raw == 2 * FixedQ32Unit &&
+    changed.rotation.raw == 0, "world to local transform");
+crude_transform_store_set_parent_preserve_world(&transforms, &entities, child, default);
+var preserved = crude_transform_store_world(&transforms, &entities, child);
+require(preserved.position.x.raw == 10 * FixedQ32Unit && preserved.position.y.raw == -2 * FixedQ32Unit,
+    "preserve world parent");
+crude_transform_store_set_enabled(&transforms, child, false);
+require(transforms.count == 2 && transforms.count_including_disabled == 3, "component disable packing");
+crude_transform_store_set_enabled(&transforms, child, true);
+require(transforms.count == 3 && transforms.count_including_disabled == 3, "component enable packing");
+crude_transform_store_remove(&transforms, leaf);
+require(!crude_transform_store_has(&transforms, leaf) && transforms.count_including_disabled == 2,
+    "component removal");
+var stale = leaf;
+crude_entity_store_destroy(&entities, leaf);
+var replacement = crude_entity_store_create(&entities);
+require(replacement.index == leaf.index && !crude_transform_store_has(&transforms, stale), "generation guard");
+crude_transform_store_dispose(&transforms);
+crude_entity_store_dispose(&entities);
+print(1);

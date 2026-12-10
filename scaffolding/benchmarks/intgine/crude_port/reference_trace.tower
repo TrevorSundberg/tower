@@ -1,0 +1,17 @@
+import tower;
+import ...library.crc32;
+import ...library.platform;
+
+extern fn getenv(name: u8*): u8*;
+
+struct ReferenceTrace { checksum: u32; write: bool; }
+fn reference_trace(variable: u8*): ReferenceTrace {
+    return {checksum: 0, write: getenv(variable) != null};
+}
+fn observe(T: type, trace: ReferenceTrace*, value: T*): void {
+    var bytes = bits(u8*, value);
+    trace.checksum = crc32_update(trace.checksum, bytes, sizeof(T));
+    if trace.write && platform_write(1, bytes, sizeof(T)) != convert(i64, sizeof(T)) {
+        trap("incomplete reference trace write", 1);
+    }
+}

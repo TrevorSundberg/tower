@@ -1,0 +1,20 @@
+import tower;
+import random;
+
+fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+
+var first = crude_random_init(1);
+require(crude_random_next_raw(&first) == 2831084032, "seed one first value");
+require(crude_random_next_raw(&first) == 645514496, "seed one second value");
+require(crude_random_next_index(&first, 7) == 4, "seed one index");
+var second = crude_random_init(1);
+crude_random_next_raw(&second);
+crude_random_next_raw(&second);
+crude_random_next_raw(&second);
+require(crude_random_next_raw(&second) == 710021888, "seed one fourth value");
+var zero = crude_random_init(0);
+require(crude_random_next_raw(&zero) == 129707776, "zero seed value");
+var negative = crude_random_init(-1);
+var index = crude_random_next_index(&negative, 7);
+require(index >= 0 && index < 7, "negative seed index range");
+print(index);

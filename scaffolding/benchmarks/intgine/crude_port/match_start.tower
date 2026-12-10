@@ -1,0 +1,88 @@
+import tower;
+import metadata;
+import abstractions;
+
+struct BotSettings {
+    index: i32;
+    character: i32;
+    responsiveness: i32;
+    randomness: i32;
+}
+
+fn default_bot_settings(): BotSettings {
+    return {index: 1, character: 0, responsiveness: 30, randomness: 50};
+}
+
+fn bot_settings_valid(bot: BotSettings): bool {
+    return bot.index >= 0 && bot.index <= CrudeMaxPlayers &&
+        bot.character >= 0 && bot.character < 5 &&
+        bot.responsiveness >= 0 && bot.responsiveness <= 100 &&
+        bot.randomness >= 0 && bot.randomness <= 100;
+}
+
+var BotHashPrime: i32 = 16777619;
+var BotHashOffset: i32 = -2128831035;
+
+fn bot_seed(bot: BotSettings): i32 {
+    var hash = (BotHashOffset ^ bot.responsiveness) * BotHashPrime;
+    hash = (hash ^ bot.randomness) * BotHashPrime;
+    hash = (hash ^ bot.character) * BotHashPrime;
+    return (hash ^ bot.index) * BotHashPrime;
+}
+
+fn bot_round_seed(bot: BotSettings, round: i32, match_seed: i32): i32 {
+    return (bot_seed(bot) ^ round) * BotHashPrime + match_seed;
+}
+
+fn PlayerSlots(T: type): type {
+    struct Slots { values: T[8]; }
+    return Slots;
+}
+
+fn player_slot(T: type, slots: PlayerSlots(T)*, index: i32): T* {
+    if index < 0 || index >= CrudeMaxPlayers { trap("player slot out of range", 1); }
+    return &slots.values[convert(usize, index)];
+}
+
+struct MatchStart {
+    match_mode: i32;
+    game_mode: CrudeGameMode;
+    seed: i32;
+    round_seconds: i32;
+    solo_team_spawn: i32;
+    version: i32;
+    squads: PlayerSlots(i32);
+    bots: PlayerSlots(BotSettings);
+    customizations: CrudeCustomizations;
+}
+
+fn assign_all_squads(squads: PlayerSlots(i32)*, squad: i32): void {
+    for (var i: i32 = 0; i < CrudeMaxPlayers; ++i) { squads.values[i] = squad; }
+}
+
+fn bot_assignment_mask(bots: PlayerSlots(BotSettings)*): i32 {
+    var mask: i32 = 0;
+    for (var i: i32 = 0; i < CrudeMaxPlayers; ++i) {
+        if bots.values[i].index > 0 { mask |= 1 << i; }
+    }
+    return mask;
+}
+
+// The standalone little-endian ABI has no padding between these fields.
+// Copy through byte pointers so a match header may begin at any byte offset.
+fn match_start_read(source: u8*, length: usize, start: MatchStart*): bool {
+    if source == null || start == null || length < sizeof(MatchStart) { return false; }
+    var copy: MatchStart = default;
+    var bytes = bits(u8*, &copy);
+    for (var i: usize = 0; i < sizeof(MatchStart); ++i) { bytes[i] = source[i]; }
+    *start = copy;
+    return true;
+}
+
+fn match_start_write(start: MatchStart*, destination: u8*, length: usize): bool {
+    if destination == null || start == null || length < sizeof(MatchStart) { return false; }
+    var copy = *start;
+    var bytes = bits(u8*, &copy);
+    for (var i: usize = 0; i < sizeof(MatchStart); ++i) { destination[i] = bytes[i]; }
+    return true;
+}

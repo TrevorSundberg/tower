@@ -1,0 +1,126 @@
+import tower;
+import abstractions;
+import event_payload;
+
+// IntgineEventData is a fixed 16-byte payload with an explicit size. The
+// event id owns the payload schema, so callers cannot reinterpret a payload
+// as a different event type by accident.
+var CrudeEventPayloadCapacity: usize = 16;
+var CrudeEventStoreCapacity: usize = 2048;
+
+struct CrudeEventData { bytes: u8[CrudeEventPayloadCapacity]; size: u8; }
+
+enum CrudeEventDeliveryMode: u8 {
+    Predictive = 0,
+    AuthoritativeOnly = 1,
+    PredictiveWithRejection = 2,
+    PredictiveWithResolution = 3,
+}
+
+enum CrudeEventStatus: u8 {
+    Predicted = 0,
+    Authoritative = 1,
+    PredictionConfirmed = 2,
+    PredictionRejected = 3,
+}
+
+struct CrudeEvent {
+    frame: i32;
+    kind: EventKind;
+    source_entity: CrudeEntityId;
+    source_ordinal: i32;
+    payload: CrudeEventData;
+    target_entity: CrudeEntityId;
+    source_spawn_id: CrudeEntitySpawnId;
+    target_spawn_id: CrudeEntitySpawnId;
+    delivery_mode: CrudeEventDeliveryMode;
+    status: CrudeEventStatus;
+}
+
+struct CrudeEventStore {
+    events: CrudeEvent*;
+    start_index: usize;
+    count: usize;
+}
+
+fn crude_event_data_equals(left: CrudeEventData, right: CrudeEventData): bool {
+    if left.size != right.size { return false; }
+    for (var i: usize = 0; i < CrudeEventPayloadCapacity; ++i) {
+        if left.bytes[i] != right.bytes[i] { return false; }
+    }
+    return true;
+}
+
+fn crude_event_store_init(value: CrudeEventStore*): void {
+    if value.events != null { trap("event store already initialized", 1); }
+    value.events = alloc(CrudeEvent, CrudeEventStoreCapacity);
+    if value.events == null { trap("event store allocation failed", 1); }
+    value.start_index = 0;
+    value.count = 0;
+}
+
+fn crude_event_store_dispose(value: CrudeEventStore*): void {
+    if value.events != null { free(value.events); }
+    *value = default;
+}
+
+fn crude_event_store_try_add(value: CrudeEventStore*, event_data: CrudeEvent): bool {
+    var write_index: usize;
+    if value.count < CrudeEventStoreCapacity {
+        write_index = (value.start_index + value.count) % CrudeEventStoreCapacity;
+        value.count++;
+    } else {
+        write_index = value.start_index;
+        if value.events[write_index].frame == event_data.frame { return false; }
+        value.start_index = (value.start_index + 1) % CrudeEventStoreCapacity;
+    }
+    value.events[write_index] = event_data;
+    return true;
+}
+
+fn crude_event_store_add(value: CrudeEventStore*, event_data: CrudeEvent): void {
+    if !crude_event_store_try_add(value, event_data) { trap("one simulation frame exceeded event capacity", 1); }
+}
+
+fn crude_event_store_try_get(value: CrudeEventStore*, index: usize, result: CrudeEvent*): bool {
+    if result == null { return false; }
+    if index >= value.count { *result = default; return false; }
+    var read_index = (value.start_index + index) % CrudeEventStoreCapacity;
+    *result = value.events[read_index];
+    return true;
+}
+
+fn event_set_data(T: type, event: CrudeEvent*, data: T): void {
+    if !supports_payload(T, event.kind) || sizeof(T) > CrudeEventPayloadCapacity {
+        trap("payload type does not support this event", 1);
+    }
+    var payload: CrudeEventData = default;
+    copy(&payload.bytes[0], bits(u8*, &data), sizeof(T));
+    payload.size = convert(u8, sizeof(T));
+    event.payload = payload;
+}
+
+fn event_try_data(T: type, event: CrudeEvent*, data: T*): bool {
+    *data = default;
+    if convert(usize, event.payload.size) != sizeof(T) || !supports_payload(T, event.kind) { return false; }
+    copy(bits(u8*, data), &event.payload.bytes[0], sizeof(T));
+    return true;
+}
+
+fn event_create(T: type, frame: i32, kind: EventKind, source: CrudeEntityId, ordinal: i32, data: T,
+    target: CrudeEntityId, source_spawn: CrudeEntitySpawnId, target_spawn: CrudeEntitySpawnId,
+    delivery: CrudeEventDeliveryMode): CrudeEvent {
+    var event: CrudeEvent = {frame: frame, kind: kind, source_entity: source, source_ordinal: ordinal,
+        target_entity: target, source_spawn_id: source_spawn, target_spawn_id: target_spawn,
+        delivery_mode: delivery, status: CrudeEventStatus.Predicted, ..default};
+    event_set_data(T, &event, data);
+    return event;
+}
+
+fn event_data_hash(payload: CrudeEventData): i32 {
+    var hash = convert(u32, payload.size);
+    for (var i: usize = 0; i < sizeof(decltype(payload.bytes)); ++i) {
+        hash = hash * 397 ^ convert(u32, payload.bytes[i]);
+    }
+    return bits(i32, hash);
+}

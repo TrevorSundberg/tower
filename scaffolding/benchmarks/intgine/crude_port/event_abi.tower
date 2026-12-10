@@ -1,0 +1,30 @@
+import tower;
+import event_store;
+
+// The packed bridge record has one trailing byte. Use byte-aligned members so
+// its layout is independent of the Tower host's alignment for integers.
+struct EventWireEntity { index: u8[2]; generation: u8[4]; }
+struct EventWireSpawn { high: u8[8]; low: u8[8]; }
+struct EventWire {
+    frame: u8[4]; kind: u8[4]; source: EventWireEntity; ordinal: u8[4];
+    payload: CrudeEventData; target: EventWireEntity;
+    source_spawn: EventWireSpawn; target_spawn: EventWireSpawn;
+    delivery: u8; status: u8; padding: u8;
+}
+
+fn event_wire(event: CrudeEvent*): EventWire {
+    var record: EventWire = default;
+    copy(&record.frame[0], bits(u8*, &event.frame), sizeof(decltype(record.frame)));
+    copy(&record.kind[0], bits(u8*, &event.kind), sizeof(decltype(record.kind)));
+    copy(&record.ordinal[0], bits(u8*, &event.source_ordinal), sizeof(decltype(record.ordinal)));
+    copy(&record.source.index[0], bits(u8*, &event.source_entity.index), sizeof(decltype(record.source.index)));
+    copy(&record.source.generation[0], bits(u8*, &event.source_entity.generation), sizeof(decltype(record.source.generation)));
+    copy(&record.target.index[0], bits(u8*, &event.target_entity.index), sizeof(decltype(record.target.index)));
+    copy(&record.target.generation[0], bits(u8*, &event.target_entity.generation), sizeof(decltype(record.target.generation)));
+    copy(&record.source_spawn.high[0], bits(u8*, &event.source_spawn_id), sizeof(EventWireSpawn));
+    copy(&record.target_spawn.high[0], bits(u8*, &event.target_spawn_id), sizeof(EventWireSpawn));
+    record.payload = event.payload;
+    record.delivery = convert(u8, event.delivery_mode);
+    record.status = convert(u8, event.status);
+    return record;
+}

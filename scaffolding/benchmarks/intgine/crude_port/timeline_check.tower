@@ -1,0 +1,63 @@
+import tower;
+import ...library.intgine.timeline;
+import inputs;
+import reference_trace;
+
+fn require(ok: bool, reason: u8*): void { if !ok { trap(reason, 1); } }
+var stream = timeline_open(SimulationInputs, 3);
+var first: SimulationInputs = default;
+var probe = first;
+require(!timeline_try_read(&stream, 0, 2, &probe), "unexpected observation");
+var initial = timeline_write(&stream, 0, 2, first, TimelineWriteMode.SameOrThrow);
+require(initial.status == TimelineWriteStatus.Created && initial.lane == 2 && initial.frame == 0, "initial observation");
+var same = timeline_write(&stream, 0, 2, first, TimelineWriteMode.SameOrThrow);
+require(same.status == TimelineWriteStatus.Unchanged && stream.records == 1, "identical observation allocated");
+var revised = first;
+var bytes = bits(u8*, &revised);
+bytes[0] = 17;
+require(timeline_try_write(&stream, 0, 2, revised, TimelineWriteMode.SameOrThrow).status == TimelineWriteStatus.Conflict,
+    "write-once observation changed");
+var address = timeline_record(&stream, 1);
+var read = timeline_read(&stream, 0, 2);
+require(bits(u8*, &read)[0] == 0, "conflict overwrote observation");
+for (var f: i32 = 1; f <= 1024; ++f) {
+    bytes[0] = convert(u8, f & 255);
+    timeline_write(&stream, f, 0, revised, TimelineWriteMode.SetLatest);
+}
+require(stream.records == 1025 && stream.chunks.length == 2 && address == timeline_record(&stream, 1), "record moved across growth");
+bytes[0] = 99;
+var update = timeline_write(&stream, 0, 2, revised, TimelineWriteMode.SetLatest);
+read = timeline_read(&stream, 0, 2);
+require(update.status == TimelineWriteStatus.Updated && stream.records == 1025 && bits(u8*, &read)[0] == 99, "set latest appended or lost observation");
+require(!timeline_try_read(&stream, 999, 1, &read) && bits(u8*, &read)[0] == 0, "empty lane in populated frame");
+timeline_close(&stream);
+require(stream.chunks.data == null && stream.ids.data == null, "timeline disposal");
+
+fn read_sample(trace: ReferenceTrace*, stream: Timeline(i32)*, frame: i32, lane: i32): void {
+    var value: i32;
+    var present: u8 = timeline_try_read(stream, frame, lane, &value) ? 1 : 0;
+    observe(trace, &present);
+    observe(trace, &value);
+}
+fn write_sample(trace: ReferenceTrace*, stream: Timeline(i32)*, frame: i32, lane: i32, value: i32, mode: TimelineWriteMode): void {
+    var result = timeline_try_write(stream, frame, lane, value, mode);
+    require(result.frame == frame && result.lane == lane, "wrong write coordinates");
+    var status = convert(u8, result.status);
+    observe(trace, &status);
+    read_sample(trace, stream, frame, lane);
+}
+var trace = reference_trace("INTGINE_TIMELINE_TRACE");
+var lanes = timeline_open(i32, 3);
+write_sample(&trace, &lanes, 0, 2, 0, TimelineWriteMode.SameOrThrow);
+write_sample(&trace, &lanes, 0, 2, 0, TimelineWriteMode.SameOrThrow);
+write_sample(&trace, &lanes, 0, 2, -1, TimelineWriteMode.SameOrThrow);
+for (var frame: i32 = 1; frame <= 1024; ++frame) {
+    write_sample(&trace, &lanes, frame, frame % 3, frame * 72917, TimelineWriteMode.SameOrThrow);
+}
+write_sample(&trace, &lanes, 0, 2, -2147483648, TimelineWriteMode.SetLatest);
+for (var frame: i32 = 0; frame <= 1024; ++frame) {
+    for (var lane: i32 = 0; lane < 3; ++lane) { read_sample(&trace, &lanes, frame, lane); }
+}
+timeline_close(&lanes);
+if trace.checksum != 1744488744 { trap("timeline trace differs from standalone", 1); }
+if !trace.write { print(1025); }

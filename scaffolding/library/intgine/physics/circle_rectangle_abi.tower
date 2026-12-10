@@ -1,0 +1,21 @@
+import tower;
+import circle_rectangle;
+import ...benchmarks.intgine.fixed_point.fixed_q32;
+import ...benchmarks.intgine.fixed_point.fixed_vec2;
+
+// The v1 C ABI takes signed Q32.32 words and borrows the aligned output for
+// one call. The three output words hold normal X, normal Y and penetration.
+// A hit returns 1. A miss returns 0 and clears all three words. Invalid
+// storage or mode returns -1 before writing anything.
+export fn intgine_circle_rectangle_v1(cx: i64, cy: i64, radius: i64, bx: i64, by: i64,
+    half_width: i64, half_height: i64, rotation: i64, use_thin_axis: u32, output: i64*, words: u32): i32 {
+    if output == null || bits(usize, output) % alignof(i64) != 0 || words < 3 || use_thin_axis > 1 { return -1; }
+    var box: OrientedRectangle = {center: {x: {raw: bx}, y: {raw: by}}, half_width: {raw: half_width},
+        half_height: {raw: half_height}, axes: rectangle_axes({raw: rotation})};
+    var result: RectangleContact;
+    var hit = circle_rectangle_contact(&box, {x: {raw: cx}, y: {raw: cy}}, {raw: radius}, use_thin_axis != 0, &result);
+    output[0] = result.normal.x.raw;
+    output[1] = result.normal.y.raw;
+    output[2] = result.overlap.raw;
+    return hit ? 1 : 0;
+}

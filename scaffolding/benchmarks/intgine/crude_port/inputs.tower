@@ -1,0 +1,79 @@
+import tower;
+import .fixed_point.fixed_q32;
+import .fixed_point.fixed_vec2;
+
+// The replay format stores signed aim components in little-endian order.
+// Byte alignment matters when several consecutive ticks share a buffer.
+struct InputAimBytes { low: u8; high: u8; }
+struct SimulationInputs {
+    flags: u8;
+    horizontal: u8;
+    vertical: u8;
+    aim_x: InputAimBytes;
+    aim_y: InputAimBytes;
+}
+
+var InputShooting: u8 = 2;
+var InputAxisMax: i64 = 127;
+var InputAimUnits: i64 = 64;
+
+fn input_set_shooting(inputs: SimulationInputs*, shooting: bool): void {
+    if shooting { inputs.flags |= InputShooting; }
+    else { inputs.flags &= ~InputShooting; }
+}
+
+fn input_is_shooting(inputs: SimulationInputs): bool {
+    return (inputs.flags & InputShooting) != 0;
+}
+
+fn input_pack_axis(value: FixedQ32): u8 {
+    var raw = value.raw;
+    if raw > FixedQ32Unit { raw = FixedQ32Unit; }
+    if raw < -FixedQ32Unit { raw = -FixedQ32Unit; }
+    var scaled = raw * InputAxisMax;
+    var rounded = scaled + (scaled >= 0 ? FixedQ32Unit / 2 : -(FixedQ32Unit / 2));
+    return bits(u8, convert(i8, rounded / FixedQ32Unit));
+}
+
+fn input_unpack_axis(value: u8): FixedQ32 {
+    return fixed_q32_divide(fixed_q32_from_int(convert(i32, bits(i8, value))),
+        fixed_q32_from_int(convert(i32, InputAxisMax)));
+}
+
+fn input_pack_aim(value: FixedQ32): InputAimBytes {
+    var step = FixedQ32Unit / InputAimUnits;
+    // The signed rounding addition wraps before division in the original.
+    var rounded = value.raw + (value.raw >= 0 ? step / 2 : -(step / 2));
+    var sample = rounded / step;
+    if sample > 32767 { sample = 32767; }
+    if sample < -32768 { sample = -32768; }
+    var word = bits(u16, convert(i16, sample));
+    return {low: convert(u8, word & 255), high: convert(u8, word >> 8)};
+}
+
+fn input_unpack_aim(bytes: InputAimBytes): FixedQ32 {
+    var word = (convert(u16, bytes.high) << 8) | convert(u16, bytes.low);
+    return {raw: convert(i64, bits(i16, word)) * (FixedQ32Unit / InputAimUnits)};
+}
+
+fn input_set_movement(inputs: SimulationInputs*, movement: FixedVec2): void {
+    inputs.horizontal = input_pack_axis(movement.x);
+    inputs.vertical = input_pack_axis(movement.y);
+}
+
+fn input_movement(inputs: SimulationInputs): FixedVec2 {
+    return {x: input_unpack_axis(inputs.horizontal), y: input_unpack_axis(inputs.vertical)};
+}
+
+fn input_set_aim(inputs: SimulationInputs*, offset: FixedVec2): void {
+    inputs.aim_x = input_pack_aim(offset.x);
+    inputs.aim_y = input_pack_aim(offset.y);
+}
+
+fn input_aim_offset(inputs: SimulationInputs): FixedVec2 {
+    return {x: input_unpack_aim(inputs.aim_x), y: input_unpack_aim(inputs.aim_y)};
+}
+
+fn input_aim_world_position(inputs: SimulationInputs, position: FixedVec2): FixedVec2 {
+    return fixed_vec2_add(position, input_aim_offset(inputs));
+}

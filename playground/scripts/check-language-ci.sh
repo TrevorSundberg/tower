@@ -41,4 +41,8 @@ printf 'Standalone fixed-point arithmetic, native ABI and state output for %s\n'
   if [[ -n ${TOWER_SYSROOT:-} ]]; then flags+=(--sysroot "$TOWER_SYSROOT"); fi
   "$native/towerc" "$fixture/effects.tower" "${flags[@]}" --emit exe -o "$stage/effects"
   bash "$fixture/check_effect_streams.sh" "$stage/effects" "$stage"
+  "$native/towerc" scaffolding/tools/check_intgine.tower "${flags[@]}" --library --emit object -o "$stage/check-intgine.o"
+  "$native/towerc" --link-executable "$stage/check-intgine.o" "$native/guest-host-library.o" -o "$stage/check-intgine"
+  "$stage/check-intgine" "$native/towerc" "$stage/intgine-fixture" "${flags[@]}" -- \
+    scaffolding/benchmarks/intgine/crude_port/*_check.tower scaffolding/benchmarks/intgine/fixed_point/check_sqrt.tower
 )

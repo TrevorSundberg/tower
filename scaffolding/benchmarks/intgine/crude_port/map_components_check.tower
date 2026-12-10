@@ -1,0 +1,85 @@
+import tower;
+import gameplay.map_components;
+import simulation_components;
+import switchable_components;
+import reference_trace;
+import ...library.entities;
+import ...library.entity_types;
+import ...library.vector;
+import ...host.memory;
+import ...host.work_portable;
+
+export fn tower_entity_finalize(kind: usize, component: EntityComponent*, bytes: u8*): void {
+    trap("unexpected map component finalizer", 1);
+}
+
+fn emit(T: type, trace: ReferenceTrace*, value: T): void { observe(trace, &value); }
+
+var trace = reference_trace("INTGINE_MAP_TRACE");
+emit(&trace, convert(i32, sizeof(MapOwner)));
+emit(&trace, convert(i32, sizeof(MapSpawnPoint)));
+emit(&trace, convert(i32, sizeof(HealthPack)));
+emit(&trace, MaxMapAndPlayerOwners); emit(&trace, MaxDisabledMapAndPlayerOwners);
+emit(&trace, MapSpawnSlots); emit(&trace, DisabledMapSpawnSlots);
+
+var store = entity_store_create();
+if store == null { trap("map component world allocation failed", 1); }
+var node = entity_create(store);
+var owners = register_map_owners(store);
+var points = register_map_spawns(store);
+for (var cycle: i32 = 0; cycle < 8; ++cycle) {
+    var owner_seed: MapOwner = {player_index: 321, team_index: 123};
+    var point_seed: MapSpawnPoint = {round_index: 321, player_team_relative_index: 123};
+    var owner = add_switchable(node, owners, owner_seed, true);
+    var point = add_switchable(node, points, point_seed, true);
+    var pack: HealthPack = {health_amount: -2147483648 + cycle};
+    initialize_health_pack(&pack);
+    emit(&trace, owner.player_index); emit(&trace, owner.team_index);
+    emit(&trace, point.round_index); emit(&trace, point.player_team_relative_index); emit(&trace, pack.health_amount);
+    owner.player_index = convert(i16, -32768 + cycle); owner.team_index = convert(i16, 32767 - cycle);
+    point.round_index = convert(i16, -10 + cycle); point.player_team_relative_index = convert(i16, cycle * 5);
+    for (var step: i32 = 0; step < 4; ++step) {
+        var enabled = step >= 2;
+        emit(&trace, set_component_enabled(node, owners, enabled));
+        emit(&trace, set_component_enabled(node, points, enabled));
+        emit(&trace, try_add_switchable(node, owners, default, true) == null);
+        emit(&trace, component_is_enabled(node, owners));
+        emit(&trace, component_is_enabled(node, points));
+        var saved_owner = sim_component(node, owners.row);
+        var saved_point = sim_component(node, points.row);
+        emit(&trace, saved_owner.value.player_index); emit(&trace, saved_owner.value.team_index);
+        emit(&trace, saved_point.value.round_index); emit(&trace, saved_point.value.player_team_relative_index);
+    }
+    emit(&trace, entity_component_remove(node, owners.row.entity));
+    emit(&trace, entity_component_remove(node, points.row.entity));
+    emit(&trace, entity_component_remove(node, owners.row.entity));
+    emit(&trace, set_component_enabled(node, points, true));
+}
+entity_release(node);
+var members: vector(Entity*) = default;
+for (var i: usize = 0; i <= points.maximum; ++i) {
+    var member = entity_create(store);
+    if member == null || !vector_push(&members, member) { trap("cannot create map member", 1); }
+    var added = try_add_switchable(member, points, default, true) != null;
+    emit(&trace, added);
+    if added { emit(&trace, set_component_enabled(member, points, false)); }
+}
+for (var i: usize = 0; i < points.maximum; ++i) {
+    var result = try_set_component_enabled(members.data[i], points, true);
+    if result == EnableResult.Missing { trap("lost spawn at enable limit", 1); }
+    emit(&trace, result == EnableResult.Applied);
+    emit(&trace, component_is_enabled(members.data[i], points));
+}
+var overflow = members.data[points.maximum];
+emit(&trace, entity_component_remove(members.data[points.maximum - 1], points.row.entity));
+emit(&trace, try_add_switchable(overflow, points, default, true) == null);
+emit(&trace, entity_component_get(overflow, points.row.entity) != null);
+emit(&trace, set_component_enabled(members.data[0], points, false));
+var accepted = add_switchable(overflow, points, default, true);
+emit(&trace, accepted.round_index); emit(&trace, accepted.player_team_relative_index);
+for (var i: usize = 0; i < members.length; ++i) { entity_release(members.data[i]); }
+vector_dispose(&members);
+release_switchable(&owners); release_switchable(&points);
+if !entity_store_dispose(store) { trap("map component world leaked", 1); }
+if trace.checksum != 1718093544 { trap("map component lifecycle differs from standalone", 1); }
+if !trace.write { print(8); }

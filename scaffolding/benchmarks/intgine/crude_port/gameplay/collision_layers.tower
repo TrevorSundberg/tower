@@ -1,0 +1,79 @@
+import tower;
+import .physics.colliders;
+import ..fixed_point.fixed_q32;
+
+var GenericLayer: i32 = 1;
+var StaticLayer: i32 = 2;
+var PlayerTeam0: i32 = 4;
+var PlayerTeam1: i32 = 8;
+var ProjectileTeam0: i32 = 16;
+var ProjectileTeam1: i32 = 32;
+var UnownedProjectile: i32 = 64;
+var GeneratorLayer: i32 = 128;
+var GhostPlayerTeam0: i32 = 256;
+var GhostPlayerTeam1: i32 = 512;
+var GhostProjectileTeam0: i32 = 1024;
+var GhostProjectileTeam1: i32 = 2048;
+var UnownedGhostProjectile: i32 = 4096;
+var ItemPickupLayer: i32 = 8192;
+var HillLayer: i32 = 16384;
+var LivePlayers: i32 = PlayerTeam0 | PlayerTeam1;
+var AllPlayers: i32 = LivePlayers | GhostPlayerTeam0 | GhostPlayerTeam1;
+var AllProjectiles: i32 = ProjectileTeam0 | ProjectileTeam1 | UnownedProjectile |
+    GhostProjectileTeam0 | GhostProjectileTeam1 | UnownedGhostProjectile;
+var DynamicLayers: i32 = GenericLayer | AllPlayers | AllProjectiles;
+
+fn player_layer(player: i32, ghost: bool): i32 {
+    var team0 = (player & 1) == 0;
+    if ghost { return team0 ? GhostPlayerTeam0 : GhostPlayerTeam1; }
+    return team0 ? PlayerTeam0 : PlayerTeam1;
+}
+
+fn projectile_layer(player: i32, ghost: bool): i32 {
+    if player < 0 { return ghost ? UnownedGhostProjectile : UnownedProjectile; }
+    var team0 = (player & 1) == 0;
+    if ghost { return team0 ? GhostProjectileTeam0 : GhostProjectileTeam1; }
+    return team0 ? ProjectileTeam0 : ProjectileTeam1;
+}
+
+fn projectile_collides_with(ghost: bool): i32 {
+    return ghost ? LivePlayers : StaticLayer | GeneratorLayer | LivePlayers;
+}
+
+fn dynamic_shape_filter(): ShapeFilter {
+    return {layer: GenericLayer, collides: AllProjectiles, contacts: GenericLayer | AllPlayers, separates: StaticLayer | GeneratorLayer};
+}
+
+fn default_circle_shape(): CircleShape {
+    return {radius: {raw: FixedQ32Unit / 2}, filter: dynamic_shape_filter(), ..default};
+}
+
+fn default_rectangle_shape(): RectangleShape {
+    return {half_width: {raw: FixedQ32Unit}, half_height: {raw: FixedQ32Unit}, filter: dynamic_shape_filter(), ..default};
+}
+
+fn default_static_circle(): StaticCircleShape {
+    return {radius: {raw: FixedQ32Unit / 2}, layer: StaticLayer, collides: DynamicLayers};
+}
+
+fn initialize_circle_shape(shape: CircleShape*): void { *shape = default_circle_shape(); }
+fn initialize_static_circle(shape: StaticCircleShape*): void { *shape = default_static_circle(); }
+
+fn default_static_rectangle(): StaticRectangleShape {
+    return {half_width: {raw: FixedQ32Unit}, half_height: {raw: FixedQ32Unit}, layer: StaticLayer, collides: DynamicLayers, ..default};
+}
+
+fn default_swept_point(): SweptPointShape {
+    return {layer: UnownedProjectile, contacts: projectile_collides_with(false), ignored_entity: -1, ..default};
+}
+
+// Supply writable views only for enabled components on this entity.
+fn set_shape_filters(circle: CircleShape*, rectangle: RectangleShape*, swept: SweptPointShape*, filter: ShapeFilter): void {
+    if circle != null { circle.filter = filter; }
+    if rectangle != null { rectangle.filter = filter; }
+    if swept != null {
+        swept.layer = filter.layer;
+        swept.collides = filter.collides;
+        swept.contacts = filter.contacts | filter.separates;
+    }
+}

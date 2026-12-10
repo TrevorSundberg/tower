@@ -1,0 +1,43 @@
+import tower;
+import ....library.intgine.inline_list;
+import ..fixed_point.fixed_q32;
+import ..fixed_point.fixed_vec2;
+
+enum ShapeKind: u8 { Circle = 1, StaticCircle = 2, Rectangle = 3, StaticRectangle = 4, SweptPoint = 5 }
+struct ColliderContact { other: i16; shape: ShapeKind; normal: FixedVec2; overlap: FixedQ32; }
+struct ShapeFilter { layer: i32; collides: i32; contacts: i32; separates: i32; }
+struct CircleShape { radius: FixedQ32; filter: ShapeFilter; flags: i32; hits: InlineList(ColliderContact, 6); }
+struct RectangleShape {
+    half_width: FixedQ32; half_height: FixedQ32; rotation: FixedQ32;
+    filter: ShapeFilter; flags: i32; hits: InlineList(ColliderContact, 6);
+}
+struct StaticCircleShape { radius: FixedQ32; layer: i32; collides: i32; }
+struct StaticRectangleShape { half_width: FixedQ32; half_height: FixedQ32; rotation: FixedQ32; layer: i32; collides: i32; flags: i32; }
+struct SweptContact { contact: ColliderContact; count: u8; }
+struct SweptPointShape {
+    layer: i32; collides: i32; contacts: i32; flags: i32;
+    previous: FixedVec2; has_previous: i16; ignored_entity: i16;
+    hit: SweptContact;
+}
+
+fn swept_contact_add(hit: SweptContact*, contact: ColliderContact): bool {
+    if hit.count != 0 { return false; }
+    hit.contact = contact;
+    hit.count = 1;
+    return true;
+}
+
+fn swept_contact_at(hit: SweptContact*, index: i32): ColliderContact {
+    if index != 0 || hit.count == 0 { trap("swept contact outside live range", 1); }
+    return hit.contact;
+}
+
+fn capture_sweep(shape: SweptPointShape*, position: FixedVec2): void {
+    shape.previous = position;
+    shape.has_previous = 1;
+}
+
+fn reset_sweep(shape: SweptPointShape*, position: FixedVec2): void {
+    capture_sweep(shape, position);
+    shape.hit = default;
+}

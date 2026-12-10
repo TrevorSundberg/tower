@@ -1,0 +1,39 @@
+import tower;
+import ...library.entity_api;
+import ...library.entity_types;
+import entity_store;
+
+// Each world owns its kinds. A node bound into the simulation carries its
+// slot and generation as a component, so events resolve through the same node
+// as the payload. All accesses here require the caller's exclusive world view.
+fn ComponentKind(T: type): type {
+    struct Kind { entity: Entity*; }
+    return Kind;
+}
+
+fn register_component(T: type, store: EntityStore*): ComponentKind(T) {
+    var kind = entity_create(store);
+    if kind == null || !entity_register(kind, sizeof(T), alignof(T), 0) { trap("cannot register simulation component", 1); }
+    return {entity: kind};
+}
+
+fn try_add_sim_component(T: type, owner: Entity*, kind: ComponentKind(T), value: T): T* {
+    if entity_component_get(owner, kind.entity) != null { return null; }
+    var cell = entity_component_add(owner, kind.entity);
+    if cell == null { trap("cannot attach simulation component", 1); }
+    var payload = bits(T*, entity_component_data(cell));
+    *payload = value;
+    return payload;
+}
+
+fn add_sim_component(T: type, owner: Entity*, kind: ComponentKind(T), value: T): T* {
+    var payload = try_add_sim_component(owner, kind, value);
+    if payload == null { trap("duplicate simulation component", 1); }
+    return payload;
+}
+
+fn sim_component(T: type, owner: Entity*, kind: ComponentKind(T)): T* {
+    var cell = entity_component_get(owner, kind.entity);
+    if cell == null { trap("required simulation component is missing", 1); }
+    return bits(T*, entity_component_data(cell));
+}

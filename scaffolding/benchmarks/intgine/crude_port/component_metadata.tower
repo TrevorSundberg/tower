@@ -1,0 +1,62 @@
+import tower;
+
+enum CrudeComponentOperation: i32 { SetDefaults = 0, Awake = 1, Destroy = 2 }
+
+struct CrudeObjectReference { entity_index: i16; }
+
+struct CrudeComponentMetadata {
+    size: usize;
+    capacity: usize;
+    enabled_capacity: usize;
+    reference_offsets: i32*;
+    reference_count: usize;
+    lifecycle: function(void, void*, void*, CrudeComponentOperation);
+}
+
+fn crude_component_metadata_init(value: CrudeComponentMetadata*, size: usize, capacity: usize,
+    enabled_capacity: usize, offsets: i32*, offset_count: usize,
+    lifecycle: function(void, void*, void*, CrudeComponentOperation)): void {
+    if value == null || value.size != 0 || size == 0 || capacity == 0 || enabled_capacity > capacity ||
+        (offset_count != 0 && offsets == null) || offset_count > size / sizeof(CrudeObjectReference) {
+        trap("invalid component metadata", 1);
+    }
+    for (var i: usize = 0; i < offset_count; ++i) {
+        if offsets[i] < 0 || convert(usize, offsets[i]) > size - sizeof(CrudeObjectReference) {
+            trap("component reference outside payload", 1);
+        }
+    }
+    value.size = size;
+    value.capacity = capacity;
+    value.enabled_capacity = enabled_capacity;
+    value.reference_offsets = null;
+    value.reference_count = offset_count;
+    value.lifecycle = lifecycle;
+    if offset_count != 0 {
+        value.reference_offsets = alloc(i32, offset_count);
+        if value.reference_offsets == null { trap("cannot allocate component reference offsets", 1); }
+        copy(value.reference_offsets, offsets, offset_count * sizeof(i32));
+    }
+}
+
+fn crude_component_metadata_dispose(value: CrudeComponentMetadata*): void {
+    if value.reference_offsets != null { free(value.reference_offsets); }
+    *value = default;
+}
+
+fn crude_component_metadata_invoke(value: CrudeComponentMetadata*, component: void*, simulation: void*, operation: CrudeComponentOperation): void {
+    if value.lifecycle != null { value.lifecycle(component, simulation, operation); }
+}
+
+fn crude_component_metadata_remap(value: CrudeComponentMetadata*, component: u8*, remap: i32*, remap_count: usize): void {
+    if value.reference_count == 0 { return; }
+    if component == null || remap == null { trap("component remap requires storage", 1); }
+    for (var i: usize = 0; i < value.reference_count; ++i) {
+        var field = component + convert(usize, value.reference_offsets[i]);
+        var source: i16;
+        copy(bits(u8*, &source), field, sizeof(i16));
+        if source >= 0 && convert(usize, source) < remap_count && remap[source] >= 0 {
+            var destination = convert(i16, remap[source]);
+            copy(field, bits(u8*, &destination), sizeof(i16));
+        }
+    }
+}

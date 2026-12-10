@@ -19,6 +19,7 @@ def git(*args, cwd=None, env=None):
 
 # This verification-only key signs successful full Tower Jenkins presubmits.
 SIGNER = "jenkins-tower ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJaaK+1aeR+CJZh3ej79aDnIJHPXqef4ZkQ3za3W6kPF"
+LOCAL_BUDGET_SECONDS = 15 * 60
 
 
 def check_jenkins_receipt(path, base, tree):
@@ -159,9 +160,9 @@ def qualify(root, remote, common, base, tree):
         print(f"Running full Tower Jenkins recipe on tree {tree}, main {base}", flush=True)
         git("submodule", "update", "--init", "--recursive", "--depth", "1", cwd=source, env=env)
         # GNU timeout terminates the process group, including descendant build tools.
-        remaining = 1200 - (time.monotonic() - started)
+        remaining = LOCAL_BUDGET_SECONDS - (time.monotonic() - started)
         if remaining <= 0:
-            raise SystemExit("Tower checkout exhausted the 20-minute budget.")
+            raise SystemExit("Tower checkout exhausted the 15-minute local budget.")
         subprocess.run(["timeout", "--kill-after=5s", f"{remaining:.3f}s", "bash", "internal.sh"],
                        cwd=source, env=env, check=True)
         dist = source / "playground/dist"
@@ -171,8 +172,8 @@ def qualify(root, remote, common, base, tree):
         if Path(env["ARTIFACT"]).stat().st_size == 0:
             raise SystemExit("Empty site archive.")
         print(subprocess.check_output(["sha256sum","site.tar.gz"], cwd=scratch, text=True).strip())
-    if time.monotonic() - started > 1200:
-        raise SystemExit("The full Tower recipe exceeded 20 minutes.")
+    if time.monotonic() - started > LOCAL_BUDGET_SECONDS:
+        raise SystemExit("The full Tower recipe exceeded the 15-minute local budget.")
     print(f"Tower Jenkins recipe passed on tree {tree}, main {base}", flush=True)
 
 

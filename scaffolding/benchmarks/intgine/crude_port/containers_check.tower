@@ -1,0 +1,28 @@
+import tower;
+import containers;
+
+fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+
+var values: CrudeDynamicArray6;
+crude_dynamic_array6_init(&values);
+require(values.count == 0 && crude_dynamic_array6_capacity() == 6, "initial state");
+require(crude_dynamic_array6_try_add(&values, 3), "try add 3");
+crude_dynamic_array6_add(&values, 5);
+crude_dynamic_array6_add(&values, 7);
+crude_dynamic_array6_set(&values, 1, 6);
+require(crude_dynamic_array6_get(&values, 1) == 6, "set and get");
+crude_dynamic_array6_remove(&values, 0);
+require(values.count == 2 && crude_dynamic_array6_get(&values, 0) == 6, "ordered remove");
+crude_dynamic_array6_add(&values, 9);
+crude_dynamic_array6_add(&values, 11);
+crude_dynamic_array6_remove_at_swap_back(&values, 0);
+require(values.count == 3 && crude_dynamic_array6_get(&values, 0) == 11, "swap back remove");
+crude_dynamic_array6_remove_range(&values, 1, 2);
+require(values.count == 1 && crude_dynamic_array6_get(&values, 0) == 11, "range remove");
+crude_dynamic_array6_clear(&values);
+require(values.count == 0, "clear");
+for (var i: i32 = 0; i < 6; ++i) { require(crude_dynamic_array6_try_add(&values, i), "capacity fill"); }
+require(!crude_dynamic_array6_try_add(&values, 99), "capacity refusal");
+crude_dynamic_array6_dispose(&values);
+require(values.data == null && values.count == 0, "dispose");
+print(9);

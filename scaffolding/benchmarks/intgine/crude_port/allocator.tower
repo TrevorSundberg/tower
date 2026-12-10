@@ -1,0 +1,46 @@
+import tower;
+
+// Semantic port of the fixed arena boundary used by Intgine.Core.FixedAllocator.
+// The host pointer is kept explicit so the fixture can exercise alignment,
+// monotonic allocation and refusal without exposing a raw global arena.
+struct CrudeFixedAllocator {
+    memory: u8*;
+    allocation_head: usize;
+}
+
+fn crude_fixed_allocator_capacity(): usize { return 580000; }
+fn crude_fixed_allocator_alignment(): usize { return 4; }
+
+fn crude_fixed_allocator_init(value: CrudeFixedAllocator*): void {
+    value.memory = alloc(u8, crude_fixed_allocator_capacity());
+    value.allocation_head = 0;
+}
+
+fn crude_fixed_allocator_dispose(value: CrudeFixedAllocator*): void {
+    if value.memory != null { free(value.memory); }
+    *value = default;
+}
+
+fn crude_fixed_allocator_allocate_bytes(value: CrudeFixedAllocator*, count: usize, element_size: usize): usize {
+    if element_size == 0 || count > (~convert(usize, 0) / element_size) {
+        trap("invalid fixed allocation size", 1);
+    }
+    if value.allocation_head == 0 { value.allocation_head = crude_fixed_allocator_alignment(); }
+    var size = count * element_size;
+    if size >= crude_fixed_allocator_capacity() - value.allocation_head {
+        trap("fixed allocator exhausted", 1);
+    }
+    var pointer = value.allocation_head;
+    value.allocation_head += size;
+    if value.allocation_head % crude_fixed_allocator_alignment() != 0 {
+        trap("fixed allocation lost alignment", 1);
+    }
+    return pointer;
+}
+
+fn crude_fixed_allocator_index_i32(value: CrudeFixedAllocator*, base_pointer: usize, index: usize, count: usize): i32* {
+    if base_pointer == 0 || base_pointer % crude_fixed_allocator_alignment() != 0 || index >= count {
+        trap("invalid fixed allocator index", 1);
+    }
+    return bits(i32*, value.memory + base_pointer) + index;
+}

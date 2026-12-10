@@ -1,0 +1,82 @@
+import tower;
+import ...library.entity_api;
+import ...library.entity_types;
+import ...library.entities;
+import simulation_components;
+
+// An enabled flag belongs only to types whose schema requests this capability.
+// Queries read it in the same payload as the value. Toggling a bit requires
+// write access to that row and leaves ECS membership and outstanding addresses intact.
+fn SwitchableValue(T: type): type {
+    struct Row { value: T; enabled: bool; }
+    return Row;
+}
+fn SwitchableKind(T: type): type {
+    struct Kind {
+        row: ComponentKind(SwitchableValue(T)); initialize: function(void, T*);
+        maximum: usize; maximum_enabled: usize;
+    }
+    return Kind;
+}
+fn register_switchable(T: type, store: EntityStore*, initialize: function(void, T*)): SwitchableKind(T) {
+    return {row: register_component(SwitchableValue(T), store), initialize: initialize, ..default};
+}
+fn register_limited_switchable(T: type, store: EntityStore*, initialize: function(void, T*),
+    maximum: usize, maximum_enabled: usize): SwitchableKind(T) {
+    if maximum_enabled == 0 || maximum_enabled > maximum { trap("invalid component limits", 1); }
+    var kind = register_switchable(T, store, initialize);
+    kind.maximum = maximum;
+    kind.maximum_enabled = maximum_enabled;
+    return kind;
+}
+fn can_enable_another(T: type, kind: SwitchableKind(T), count: usize): bool {
+    if kind.maximum_enabled == 0 || count < kind.maximum_enabled { return true; }
+    var enabled: usize = 0;
+    for (var i: usize = 0; i < count; ++i) {
+        var cell = entity_query_at(kind.row.entity, i);
+        if bits(SwitchableValue(T)*, entity_component_data(cell)).enabled {
+            ++enabled;
+            if enabled == kind.maximum_enabled { return false; }
+        }
+    }
+    return true;
+}
+fn release_switchable(T: type, kind: SwitchableKind(T)*): void {
+    entity_release(kind.row.entity);
+    *kind = default;
+}
+fn try_add_switchable(T: type, node: Entity*, kind: SwitchableKind(T), value: T, enabled: bool): T* {
+    if kind.maximum != 0 {
+        var count = entity_query_count(kind.row.entity);
+        if count >= kind.maximum || (enabled && !can_enable_another(kind, count)) { return null; }
+    }
+    var initial: SwitchableValue(T) = {value: value, enabled: enabled};
+    var row = try_add_sim_component(node, kind.row, initial);
+    if row == null { return null; }
+    if kind.initialize != null { kind.initialize(&row.value); }
+    return &row.value;
+}
+fn add_switchable(T: type, node: Entity*, kind: SwitchableKind(T), value: T, enabled: bool): T* {
+    var payload = try_add_switchable(node, kind, value, enabled);
+    if payload == null { trap("duplicate component or component limit reached", 1); }
+    return payload;
+}
+fn component_is_enabled(T: type, node: Entity*, kind: SwitchableKind(T)): bool {
+    var component = entity_component_get(node, kind.row.entity);
+    return component != null && bits(SwitchableValue(T)*, entity_component_data(component)).enabled;
+}
+enum EnableResult: u8 { Missing, Applied, Capacity }
+fn try_set_component_enabled(T: type, node: Entity*, kind: SwitchableKind(T), enabled: bool): EnableResult {
+    var component = entity_component_get(node, kind.row.entity);
+    if component == null { return EnableResult.Missing; }
+    var row = bits(SwitchableValue(T)*, entity_component_data(component));
+    if enabled && !row.enabled && kind.maximum_enabled != 0 &&
+        !can_enable_another(kind, entity_query_count(kind.row.entity)) { return EnableResult.Capacity; }
+    row.enabled = enabled;
+    return EnableResult.Applied;
+}
+fn set_component_enabled(T: type, node: Entity*, kind: SwitchableKind(T), enabled: bool): bool {
+    var result = try_set_component_enabled(node, kind, enabled);
+    if result == EnableResult.Capacity { trap("enabled component limit reached", 1); }
+    return result == EnableResult.Applied;
+}

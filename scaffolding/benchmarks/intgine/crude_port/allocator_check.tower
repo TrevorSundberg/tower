@@ -1,0 +1,19 @@
+import tower;
+import allocator;
+
+fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+
+var arena: CrudeFixedAllocator;
+crude_fixed_allocator_init(&arena);
+require(arena.memory != null && arena.allocation_head == 0, "allocator init");
+var first = crude_fixed_allocator_allocate_bytes(&arena, 3, sizeof(i32));
+var second = crude_fixed_allocator_allocate_bytes(&arena, 2, sizeof(i32));
+require(first == 4 && second == 16 && arena.allocation_head == 24, "monotonic aligned allocation");
+var a = crude_fixed_allocator_index_i32(&arena, first, 1, 3);
+var b = crude_fixed_allocator_index_i32(&arena, second, 0, 2);
+*a = 41;
+*b = 73;
+require(*a == 41 && *b == 73, "typed arena access");
+crude_fixed_allocator_dispose(&arena);
+require(arena.memory == null && arena.allocation_head == 0, "allocator dispose");
+print(4);

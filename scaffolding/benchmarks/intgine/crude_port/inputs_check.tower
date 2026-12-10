@@ -1,0 +1,36 @@
+import tower;
+import inputs;
+import .fixed_point.fixed_q32;
+import .fixed_point.fixed_vec2;
+
+fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+
+var inputs: SimulationInputs = default;
+require(sizeof(SimulationInputs) == 7 && alignof(SimulationInputs) == 1, "input replay ABI");
+inputs.flags = 161;
+input_set_shooting(&inputs, true);
+input_set_movement(&inputs, {x: {raw: -FixedQ32Unit / 2}, y: {raw: FixedQ32Max}});
+var step = FixedQ32Unit / InputAimUnits;
+input_set_aim(&inputs, {x: {raw: -(step / 2)}, y: {raw: 257 * step}});
+var bytes = bits(u8*, &inputs);
+require(bytes[0] == 163 && bytes[1] == 192 && bytes[2] == 127 &&
+    bytes[3] == 255 && bytes[4] == 255 && bytes[5] == 1 && bytes[6] == 1, "packed tick bytes");
+require(input_is_shooting(inputs), "shoot flag absent");
+input_set_shooting(&inputs, false);
+require(!input_is_shooting(inputs) && inputs.flags == 161, "other replay flags changed");
+var position = input_aim_world_position(inputs, {x: {raw: FixedQ32Min}, y: {raw: 3}});
+require(position.x.raw == FixedQ32Min && position.y.raw == 257 * step + 3, "absolute aim");
+for (var axis: i32 = -127; axis <= 127; ++axis) {
+    var encoded = bits(u8, convert(i8, axis));
+    require(input_pack_axis(input_unpack_axis(encoded)) == encoded, "movement quantization");
+}
+inputs.horizontal = 128;
+require(input_movement(inputs).x.raw < -FixedQ32Unit, "raw replay axis -128");
+for (var aim: i32 = -32768; aim <= 32767; ++aim) {
+    var encoded = input_pack_aim({raw: convert(i64, aim) * step});
+    require(input_unpack_aim(encoded).raw == convert(i64, aim) * step, "aim quantization");
+}
+input_set_aim(&inputs, {x: {raw: FixedQ32Max}, y: {raw: FixedQ32Min}});
+var extremes = input_aim_offset(inputs);
+require(extremes.x.raw == -32768 * step && extremes.y.raw == 32767 * step, "signed rounding overflow");
+print(sizeof(SimulationInputs));

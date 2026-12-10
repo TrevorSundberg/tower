@@ -1,0 +1,78 @@
+import tower;
+
+// Semantic port of Intgine.Core.DynamicArray6 for the integer fixture used by
+// the standalone comparison. Storage ownership is explicit at the API edge.
+struct CrudeDynamicArray6 {
+    data: i32*;
+    count: usize;
+}
+
+fn crude_dynamic_array6_init(value: CrudeDynamicArray6*): void {
+    value.data = alloc(i32, 6);
+    value.count = 0;
+}
+
+fn crude_dynamic_array6_dispose(value: CrudeDynamicArray6*): void {
+    if value.data != null { free(value.data); }
+    *value = default;
+}
+
+fn crude_dynamic_array6_capacity(): usize { return 6; }
+
+fn crude_dynamic_array6_clear(value: CrudeDynamicArray6*): void {
+    for (var i: usize = 0; i < value.count; ++i) { value.data[i] = 0; }
+    value.count = 0;
+}
+
+fn crude_dynamic_array6_get(value: CrudeDynamicArray6*, index: usize): i32 {
+    if index >= value.count { trap("invalid dynamic array index", 1); }
+    return value.data[index];
+}
+
+fn crude_dynamic_array6_set(value: CrudeDynamicArray6*, index: usize, element: i32): void {
+    if index >= value.count { trap("invalid dynamic array index", 1); }
+    value.data[index] = element;
+}
+
+fn crude_dynamic_array6_add(value: CrudeDynamicArray6*, element: i32): void {
+    if value.count >= crude_dynamic_array6_capacity() {
+        trap("dynamic array full", 1);
+    }
+    value.data[value.count] = element;
+    value.count++;
+}
+
+fn crude_dynamic_array6_try_add(value: CrudeDynamicArray6*, element: i32): bool {
+    if value.count >= crude_dynamic_array6_capacity() { return false; }
+    value.data[value.count] = element;
+    value.count++;
+    return true;
+}
+
+fn crude_dynamic_array6_remove_at_swap_back(value: CrudeDynamicArray6*, index: usize): void {
+    if index >= value.count { trap("invalid dynamic array index", 1); }
+    var last = value.count - 1;
+    value.data[index] = value.data[last];
+    value.data[last] = 0;
+    value.count = last;
+}
+
+fn crude_dynamic_array6_remove(value: CrudeDynamicArray6*, index: usize): void {
+    if index >= value.count { trap("invalid dynamic array index", 1); }
+    var last = value.count - 1;
+    for (var i = index; i < last; ++i) { value.data[i] = value.data[i + 1]; }
+    value.data[last] = 0;
+    value.count = last;
+}
+
+fn crude_dynamic_array6_remove_range(value: CrudeDynamicArray6*, index: usize, remove_count: usize): void {
+    if remove_count == 0 { return; }
+    if index >= value.count || remove_count > value.count - index {
+        trap("invalid dynamic array range", 1);
+    }
+    var old_count = value.count;
+    var new_count = old_count - remove_count;
+    for (var i = index; i < new_count; ++i) { value.data[i] = value.data[i + remove_count]; }
+    for (var i = new_count; i < old_count; ++i) { value.data[i] = 0; }
+    value.count = new_count;
+}

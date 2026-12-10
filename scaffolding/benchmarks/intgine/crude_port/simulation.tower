@@ -1,0 +1,84 @@
+import tower;
+import abstractions;
+import entity_store;
+import event_store;
+import event_payload;
+import match_start;
+import metadata;
+import inputs;
+import .fixed_point.fixed_q32;
+
+var DefaultSimulationEntityCapacity: usize = 1984;
+
+fn Simulation(W: type): type {
+    struct State {
+        world: W;
+        inputs: PlayerSlots(SimulationInputs);
+        entities: CrudeEntityStore;
+        events: CrudeEventStore;
+        delta_time: FixedQ32;
+        frame: i32;
+        start: MatchStart;
+        started: bool;
+    }
+    return State;
+}
+
+// A zero-initialized state may be stepped directly. Explicit initialization
+// lets a small world select its entity capacity before the first step.
+fn simulation_initialize(W: type, sim: Simulation(W)*, capacity: usize): void {
+    if sim.entities.capacity != 0 { return; }
+    crude_entity_store_init(&sim.entities, capacity);
+    crude_event_store_init(&sim.events);
+    sim.delta_time = fixed_q32_divide(fixed_q32_from_int(1), fixed_q32_from_int(CrudeFixedFramesPerSecond));
+}
+
+fn simulation_start(W: type, sim: Simulation(W)*, start: MatchStart): void {
+    if start.game_mode != CrudeGameMode.None && start.game_mode != CrudeGameMode.Tag &&
+        !crude_game_mode_is_selectable(start.game_mode) { trap("unknown game mode", 1); }
+    var players = crude_match_mode_player_count(start.match_mode);
+    if players <= 0 || players > CrudeMaxPlayers { trap("invalid match player count", 1); }
+    simulation_initialize(sim, DefaultSimulationEntityCapacity);
+    if sim.started { trap("simulation already started", 1); }
+    sim.started = true;
+    sim.start = start;
+}
+
+fn simulation_spawn(entities: CrudeEntityStore*, id: CrudeEntityId): CrudeEntitySpawnId {
+    if id.index == -1 { return default; }
+    if id.index < 0 || convert(usize, id.index) >= entities.capacity { trap("event entity outside this world", 1); }
+    return entities.spawn_ids[convert(usize, id.index)];
+}
+
+fn simulation_emit(W: type, T: type, sim: Simulation(W)*, kind: EventKind, source: CrudeEntityId,
+    target: CrudeEntityId, data: T, delivery: CrudeEventDeliveryMode): void {
+    var ordinal: i32 = 0;
+    var index = sim.events.count;
+    while index > 0 {
+        var previous: CrudeEvent;
+        index--;
+        if !crude_event_store_try_get(&sim.events, index, &previous) { trap("invalid event ring", 1); }
+        if previous.frame < sim.frame { break; }
+        if previous.frame == sim.frame && previous.kind == kind &&
+            crude_entity_id_equals(previous.source_entity, source) && previous.source_ordinal >= ordinal {
+            ordinal = previous.source_ordinal + 1;
+        }
+    }
+    var event = event_create(T, sim.frame, kind, source, ordinal, data, target,
+        simulation_spawn(&sim.entities, source), simulation_spawn(&sim.entities, target), delivery);
+    crude_event_store_add(&sim.events, event);
+}
+
+// The caller owns the simulation frame. Generic worlds finish their own
+// update before retiring entities marked during the callback.
+fn simulation_update(W: type, sim: Simulation(W)*, update: function(void, W*, Simulation(W)*)): void {
+    simulation_initialize(sim, DefaultSimulationEntityCapacity);
+    update(&sim.world, sim);
+    crude_entity_store_flush_destroy(&sim.entities);
+}
+
+fn simulation_dispose(W: type, sim: Simulation(W)*): void {
+    crude_event_store_dispose(&sim.events);
+    crude_entity_store_dispose(&sim.entities);
+    *sim = default;
+}

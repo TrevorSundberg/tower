@@ -1,0 +1,36 @@
+import tower;
+import fixed_q32;
+import fixed_vec2;
+import reciprocal;
+import square_root;
+
+struct FixedCircle { center: FixedVec2; radius: FixedQ32; }
+struct FixedContact { normal: FixedVec2; depth: FixedQ32; }
+
+fn fixed_circle_contact(left: FixedCircle, right: FixedCircle, contact: FixedContact*): bool {
+    // Positions and radius sums enter the original narrow phase as raw machine words.
+    var separation: FixedVec2 = {
+        x: {raw: left.center.x.raw - right.center.x.raw},
+        y: {raw: left.center.y.raw - right.center.y.raw}
+    };
+    var reach: FixedQ32 = {raw: left.radius.raw + right.radius.raw};
+    var squared = fixed_vec2_dot(separation, separation);
+    if squared.raw > fixed_q32_multiply(reach, reach).raw {
+        *contact = default;
+        return false;
+    }
+    if squared.raw == 0 {
+        *contact = {normal: {x: {raw: FixedQ32Unit}, y: {raw: 0}}, depth: reach};
+        return true;
+    }
+    var distance = fixed_q32_sqrt(squared);
+    *contact = {
+        normal: fixed_vec2_scale(separation, fixed_q32_reciprocal(distance)),
+        depth: fixed_q32_subtract(reach, distance)
+    };
+    return true;
+}
+
+export fn circle_contact_raw(left: FixedCircle*, right: FixedCircle*, contact: FixedContact*): i32 {
+    return fixed_circle_contact(*left, *right, contact) ? 1 : 0;
+}

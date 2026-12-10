@@ -1,0 +1,63 @@
+import tower;
+import entity_store;
+import component_metadata;
+
+fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+
+struct Sample { bytes: u8[6]; }
+struct CloneFixture {
+    values: Sample[8];
+    metadata: CrudeComponentMetadata;
+    calls: i32[3];
+    cloned: usize;
+}
+
+fn observe(component: void*, context: void*, operation: CrudeComponentOperation): void {
+    var fixture = bits(CloneFixture*, context);
+    require(component != null && fixture != null, "missing lifecycle arguments");
+    fixture.calls[convert(usize, operation)]++;
+}
+
+fn clone_samples(fixture: CloneFixture*, entities: CrudeEntityStore*, map: SubtreeCloneMap): void {
+    for (var i: usize = 0; i < map.count; ++i) {
+        var source = map.sources[i];
+        var destination = map.destination_by_source[source];
+        fixture.values[destination] = fixture.values[source];
+        crude_component_metadata_remap(&fixture.metadata, &fixture.values[destination].bytes[0], map.destination_by_source, map.slots);
+        crude_component_metadata_invoke(&fixture.metadata, bits(void*, &fixture.values[destination]), bits(void*, fixture), CrudeComponentOperation.Awake);
+        fixture.cloned++;
+    }
+}
+
+var fixture: CloneFixture = default;
+var offsets: i32[2] = {1, 3};
+crude_component_metadata_init(&fixture.metadata, sizeof(Sample), 8, 6, &offsets[0], 2, observe);
+offsets[0] = -1;
+var world: CrudeEntityStore = default;
+crude_entity_store_init(&world, sizeof(decltype(fixture.values)) / sizeof(Sample));
+var root = crude_entity_store_create(&world);
+var child = crude_entity_store_create(&world);
+var outside = crude_entity_store_create(&world);
+crude_entity_store_set_parent(&world, child, root);
+fixture.values[root.index] = {bytes: {77, convert(u8, child.index), 0, convert(u8, outside.index), 0, 99}};
+fixture.values[child.index] = {bytes: {31, convert(u8, root.index), 0, 255, 255, 88}};
+crude_component_metadata_invoke(&fixture.metadata, bits(void*, &fixture.values[root.index]), bits(void*, &fixture), CrudeComponentOperation.SetDefaults);
+var clone = crude_entity_store_clone_with(&world, root, &fixture, clone_samples);
+var cloned_child = convert(usize, world.first_children[clone.index]);
+var root_copy = fixture.values[clone.index];
+var child_copy = fixture.values[cloned_child];
+require(fixture.cloned == 2 && fixture.calls[1] == 2, "component clone count");
+require(root_copy.bytes[1] == convert(u8, cloned_child) && child_copy.bytes[1] == convert(u8, clone.index), "two-way references");
+require(root_copy.bytes[3] == convert(u8, outside.index) && child_copy.bytes[3] == 255 && child_copy.bytes[4] == 255, "external or invalid reference changed");
+require(root_copy.bytes[0] == 77 && root_copy.bytes[5] == 99 && fixture.values[root.index].bytes[1] == convert(u8, child.index), "remap modified unrelated bytes");
+crude_component_metadata_invoke(&fixture.metadata, bits(void*, &fixture.values[root.index]), bits(void*, &fixture), CrudeComponentOperation.Destroy);
+require(fixture.calls[0] == 1 && fixture.calls[2] == 1, "defaults and destroy callbacks");
+crude_component_metadata_dispose(&fixture.metadata);
+var plain: CrudeComponentMetadata = default;
+crude_component_metadata_init(&plain, sizeof(i32), 1, 1, null, 0, null);
+crude_component_metadata_remap(&plain, null, null, 0);
+crude_component_metadata_invoke(&plain, null, null, CrudeComponentOperation.Awake);
+require(plain.reference_offsets == null, "allocated absent remap table");
+crude_component_metadata_dispose(&plain);
+crude_entity_store_dispose(&world);
+print(fixture.cloned);

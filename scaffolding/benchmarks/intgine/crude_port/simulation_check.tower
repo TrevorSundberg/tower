@@ -1,0 +1,45 @@
+import tower;
+import simulation;
+import entity_store;
+import abstractions;
+import event_store;
+import event_payload;
+import event_abi;
+import reference_trace;
+
+struct ProbeWorld { distance: i32; }
+fn advance(world: ProbeWorld*, sim: Simulation(ProbeWorld)*): void {
+    var entity = crude_entity_store_create(&sim.entities);
+    var id = crude_entity_id(convert(i32, entity.index), entity.generation);
+    var none = crude_entity_id(-1, -1);
+    world.distance += (sim.frame % 9) - 4;
+    var health: HealthData = {current: world.distance, maximum: 100};
+    simulation_emit(sim, EventKind.HealthUpdated, id, none, health, CrudeEventDeliveryMode.Predictive);
+    health.current++;
+    simulation_emit(sim, EventKind.MaxHealthUpdated, id, none, health, CrudeEventDeliveryMode.Predictive);
+    simulation_emit(sim, EventKind.HealthUpdated, id, none, health, CrudeEventDeliveryMode.Predictive);
+    crude_entity_store_mark_destroy_recursive(&sim.entities, entity);
+}
+
+var trace = reference_trace("INTGINE_WORLD_TRACE");
+var sim: Simulation(ProbeWorld) = default;
+for (var frame: i32 = 0; frame < 1025; ++frame) {
+    sim.frame = frame;
+    simulation_update(&sim, advance);
+    observe(&trace, &sim.frame);
+    observe(&trace, &sim.world.distance);
+    observe(&trace, &sim.delta_time.raw);
+    var count = convert(i32, sim.events.count);
+    observe(&trace, &count);
+    for (var j = sim.events.count - 3; j < sim.events.count; ++j) {
+        var event: CrudeEvent;
+        if !crude_event_store_try_get(&sim.events, j, &event) || sim.entities.alive[event.source_entity.index] {
+            trap("tick ended before event publication or retirement", 1);
+        }
+        var record = event_wire(&event);
+        observe(&trace, &record);
+    }
+}
+simulation_dispose(&sim);
+if trace.checksum != 2342842681 { trap("generic world tick trace differs from standalone runtime", 1); }
+if !trace.write { print(1025); }

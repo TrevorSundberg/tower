@@ -1,0 +1,34 @@
+import tower;
+
+fn InlineList(T: type, capacity: usize): type {
+    struct Storage { items: T[capacity]; count: i16; }
+    return Storage;
+}
+
+fn inline_list_push(L: type, T: type, list: L*, value: T): bool {
+    if list.count < 0 || convert(usize, list.count) >= sizeof(decltype(list.items)) / sizeof(decltype(list.items[0])) || list.count == 32767 { return false; }
+    list.items[list.count++] = value;
+    return true;
+}
+
+fn inline_list_get(T: type, L: type, list: L*, index: i32): T* {
+    if index < 0 || index >= convert(i32, list.count) { trap("list index outside live range", 1); }
+    return &list.items[index];
+}
+
+fn inline_list_remove_range(L: type, list: L*, index: i32, length: i32): void {
+    if length == 0 { return; }
+    var old = convert(i32, list.count);
+    if length < 0 || length > old || index < 0 || index > old - length { trap("invalid removal range", 1); }
+    var end = old - length;
+    for (var i = index; i < end; ++i) { list.items[i] = list.items[i + length]; }
+    for (var i = end; i < old; ++i) { list.items[i] = default; }
+    list.count = convert(i16, end);
+}
+
+fn inline_list_remove_swap(L: type, list: L*, index: i32): void {
+    var item = inline_list_get(decltype(list.items[0]), L, list, index);
+    var last = --list.count;
+    *item = list.items[last];
+    list.items[last] = default;
+}

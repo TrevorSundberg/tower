@@ -1,0 +1,32 @@
+import tower;
+import tool_process_linux;
+import .library.vector;
+
+extern fn puts(text: u8*): i32;
+extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn fflush(stream: void*): i32;
+
+// The Jenkins caller supplies a private temporary output path and the same
+// compiler flags used for its other standalone native fixtures.
+export fn main(argc: i32, argv: u8**): i32 {
+    var split: i32 = 3;
+    while split < argc && strcmp(argv[split], "--") != 0 { ++split; }
+    if split >= argc - 1 { puts("Usage: check_intgine COMPILER OUTPUT [compiler flags] -- SOURCE..."); return 2; }
+
+    var compile: vector(u8*) = default;
+    defer vector_dispose(&compile);
+    if !vector_push(&compile, argv[1]) || !vector_push(&compile, argv[split + 1]) { return 1; }
+    for (var i: i32 = 3; i < split; ++i) { if !vector_push(&compile, argv[i]) { return 1; } }
+    if !vector_push(&compile, "-o") || !vector_push(&compile, argv[2]) || !vector_push(&compile, null) { return 1; }
+    var execute: u8*[2] = {argv[2], null};
+    for (var index = split + 1; index < argc; ++index) {
+        compile.data[1] = argv[index];
+        puts(argv[index]);
+        fflush(null);
+        var status = tool_process_status(tool_process(argv[1], compile.data));
+        if status != 0 { return status; }
+        status = tool_process_status(tool_process(argv[2], &execute[0]));
+        if status != 0 { return status; }
+    }
+    return 0;
+}

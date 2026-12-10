@@ -1,0 +1,45 @@
+import tower;
+import abstractions;
+import match_start;
+
+fn require(ok: bool, msg: u8*): void { if !ok { trap(msg, 1); } }
+
+var start: MatchStart = default;
+start.match_mode = 3;
+start.game_mode = CrudeGameMode.KingOfTheHill;
+start.seed = -17891602;
+start.round_seconds = 120;
+start.solo_team_spawn = -1;
+start.version = 19;
+assign_all_squads(&start.squads, -1);
+*player_slot(i32, &start.squads, 7) = 3;
+*player_slot(BotSettings, &start.bots, 0) = default_bot_settings();
+var bot: BotSettings = {index: 8, character: 4, responsiveness: 100, randomness: 100};
+*player_slot(BotSettings, &start.bots, 7) = bot;
+start.customizations = crude_customizations_set_target(start.customizations, start.game_mode, 120);
+start.customizations = crude_customizations_set_player_health(start.customizations, 7);
+start.customizations = crude_customizations_set_speed_bonus(start.customizations, 30);
+
+require(bot_settings_valid(bot) && bot_assignment_mask(&start.bots) == 129, "match participants");
+require(bot_seed(bot) == -630535503 && bot_round_seed(bot, -1, start.seed) == 1993468088, "bot random seed");
+bot.index = -1;
+require(!bot_settings_valid(bot), "negative bot index");
+var wire: u8[194] = default;
+wire[0] = 67;
+wire[193] = 89;
+require(sizeof(MatchStart) == 192 && match_start_write(&start, &wire[1], 192), "write match header");
+// Synthetic fixture from the pinned standalone Release assembly.
+var reference_hex = "0300000020000000EEFEEEFE78000000FFFFFFFF13000000FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0300000001000000000000001E0000003200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000008000000040000006400000064000000EC00000000003000";
+var digits = "0123456789ABCDEF";
+for (var i: usize = 0; i < sizeof(MatchStart); ++i) {
+    var byte = wire[1 + i];
+    require(digits[byte >> 4] == reference_hex[2 * i] && digits[byte & 15] == reference_hex[2 * i + 1], "match wire bytes");
+}
+var received: MatchStart = default;
+require(!match_start_read(&wire[1], 191, &received) && received.version == 0, "partial read");
+require(match_start_read(&wire[1], 192, &received) && received.bots.values[7].character == 4 &&
+    received.squads.values[7] == 3 && received.customizations.value == 13510798882111724, "match decode");
+received.match_mode = 88;
+require(!match_start_write(&received, &wire[1], 191) && wire[1] == 3, "partial write");
+require(wire[0] == 67 && wire[193] == 89, "match buffer overrun");
+print(sizeof(MatchStart));

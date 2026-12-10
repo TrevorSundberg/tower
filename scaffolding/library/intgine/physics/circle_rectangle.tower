@@ -1,0 +1,62 @@
+import tower;
+import ...benchmarks.intgine.fixed_point.fixed_q32;
+import ...benchmarks.intgine.fixed_point.fixed_vec2;
+import ...benchmarks.intgine.fixed_point.square_root;
+import ...benchmarks.intgine.fixed_point.clamp;
+import ...benchmarks.intgine.crude_port.fixed_trig;
+
+struct RectangleAxes { x: FixedVec2; y: FixedVec2; }
+struct OrientedRectangle { center: FixedVec2; half_width: FixedQ32; half_height: FixedQ32; axes: RectangleAxes; }
+struct RectangleContact { normal: FixedVec2; overlap: FixedQ32; }
+
+fn rectangle_axes(rotation: FixedQ32): RectangleAxes {
+    var sine = intgine_sin(rotation);
+    var cosine = intgine_cos(rotation);
+    return {x: {x: cosine, y: fixed_q32_negate(sine)}, y: {x: sine, y: cosine}};
+}
+
+fn circle_rectangle_contact(box: OrientedRectangle*, center: FixedVec2, radius: FixedQ32,
+    push_on_thin_axis: bool, result: RectangleContact*): bool {
+    var offset: FixedVec2 = {x: {raw: center.x.raw - box.center.x.raw}, y: {raw: center.y.raw - box.center.y.raw}};
+    var x = fixed_vec2_dot(offset, box.axes.x);
+    var y = fixed_vec2_dot(offset, box.axes.y);
+    var delta: FixedVec2 = {
+        x: fixed_q32_subtract(x, fixed_q32_clamp(x, fixed_q32_negate(box.half_width), box.half_width)),
+        y: fixed_q32_subtract(y, fixed_q32_clamp(y, fixed_q32_negate(box.half_height), box.half_height))
+    };
+    var square = fixed_vec2_dot(delta, delta);
+    if square.raw > fixed_q32_multiply(radius, radius).raw { *result = default; return false; }
+
+    if push_on_thin_axis {
+        var lateral = box.half_width.raw < box.half_height.raw;
+        var distance = lateral ? x : y;
+        var extent = lateral ? box.half_width : box.half_height;
+        var axis = lateral ? box.axes.x : box.axes.y;
+        var sign = fixed_q32_from_int(distance.raw > 0 ? 1 : -1);
+        var magnitude = distance.raw < 0 ? fixed_q32_negate(distance) : distance;
+        var slop = fixed_q32_divide(fixed_q32_from_int(1), fixed_q32_from_int(1000));
+        *result = {normal: fixed_vec2_scale(axis, sign),
+            overlap: fixed_q32_add(fixed_q32_subtract(fixed_q32_add(extent, radius), magnitude), slop)};
+        return true;
+    }
+
+    if square.raw == 0 {
+        // Face order breaks ties when the center is on a corner or symmetry axis.
+        var distance = fixed_q32_subtract(box.half_width, x);
+        var normal = box.axes.x;
+        var face = fixed_q32_add(box.half_width, x);
+        if face.raw < distance.raw { distance = face; normal = {x: fixed_q32_negate(box.axes.x.x), y: fixed_q32_negate(box.axes.x.y)}; }
+        face = fixed_q32_subtract(box.half_height, y);
+        if face.raw < distance.raw { distance = face; normal = box.axes.y; }
+        face = fixed_q32_add(box.half_height, y);
+        if face.raw < distance.raw { distance = face; normal = {x: fixed_q32_negate(box.axes.y.x), y: fixed_q32_negate(box.axes.y.y)}; }
+        *result = {normal: normal, overlap: fixed_q32_add(distance, radius)};
+        return true;
+    }
+
+    var length = fixed_q32_sqrt(square);
+    var local = fixed_vec2_scale(delta, fixed_q32_divide(fixed_q32_from_int(1), length));
+    *result = {normal: fixed_vec2_add(fixed_vec2_scale(box.axes.x, local.x), fixed_vec2_scale(box.axes.y, local.y)),
+        overlap: fixed_q32_subtract(radius, length)};
+    return true;
+}

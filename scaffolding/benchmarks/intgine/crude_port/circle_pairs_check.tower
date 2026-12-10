@@ -1,0 +1,72 @@
+import tower;
+import circle_scene_fixture;
+import simulation;
+import switchable_components;
+import transform_store;
+import physics.colliders;
+import gameplay.collision_layers;
+import reference_trace;
+import .fixed_point.fixed_q32;
+import ...library.entities;
+import ...host.memory;
+import ...host.work_portable;
+
+var scene: CircleScene = default;
+open_scene(&scene, 8);
+var sim = &scene.sim;
+var world = &sim.world;
+var members: Member[4];
+var movers: CircleShape*[2];
+for (var i: usize = 0; i < sizeof(decltype(members)) / sizeof(Member); ++i) {
+    var pose: CrudeTransform = default;
+    if i >= 2 { pose.position.x.raw = i == 2 ? -6442450944 : 6442450944; }
+    members[i] = add_member(&scene, pose);
+    if i < 2 {
+        var body = add_switchable(members[i].node, world.kinds.mobile, default, true);
+        body.radius = fixed_q32_from_int(1);
+        body.filter = {layer: GenericLayer, collides: GenericLayer | StaticLayer, contacts: GenericLayer, separates: StaticLayer};
+        movers[i] = body;
+    } else {
+        var wall = add_switchable(members[i].node, world.kinds.obstacle, default, true);
+        wall.radius = fixed_q32_from_int(1);
+        wall.layer = StaticLayer;
+        wall.collides = GenericLayer;
+    }
+}
+var trace = reference_trace("INTGINE_CIRCLE_PAIRS_TRACE");
+var contacts: usize = 0;
+for (var tick: i32 = 0; tick < 128; ++tick) {
+    sim.frame = tick;
+    if !set_component_enabled(members[1].node, world.kinds.mobile, tick % 16 < 9) ||
+        !set_component_enabled(members[2].node, world.kinds.obstacle, tick % 11 < 6) { trap("missing circle component", 1); }
+    for (var i: i32 = 0; i < 2; ++i) {
+        var member = members[i];
+        var pose = crude_transform_store_world(&world.transforms, &sim.entities, member.id);
+        if tick % 16 == 0 { pose.position = {x: {raw: convert(i64, i) << 29}, y: default}; }
+        pose.position.x.raw += convert(i64, (tick+i) % 5 - 2) << 28;
+        pose.position.y.raw += convert(i64, (tick+i) % 3 - 1) << 28;
+        crude_transform_store_set_world(&world.transforms, &sim.entities, member.id, pose);
+    }
+    simulation_update(sim, circle_update);
+    for (var i: i32 = 0; i < 2; ++i) {
+        var member = members[i];
+        var position = crude_transform_store_world(&world.transforms, &sim.entities, member.id).position;
+        var enabled: u8 = component_is_enabled(member.node, world.kinds.mobile) ? 1 : 0;
+        var shape = movers[i];
+        var count = convert(i32, shape.hits.count);
+        var slot = convert(i32, member.id.index);
+        observe(&trace, &tick); observe(&trace, &slot); observe(&trace, &enabled);
+        observe(&trace, &position.x.raw); observe(&trace, &position.y.raw); observe(&trace, &count);
+        for (var j: i32 = 0; j < count; ++j) {
+            var hit = &shape.hits.items[j];
+            var kind = convert(u8, hit.shape);
+            observe(&trace, &hit.other); observe(&trace, &kind);
+            observe(&trace, &hit.normal.x.raw); observe(&trace, &hit.normal.y.raw); observe(&trace, &hit.overlap.raw);
+            contacts++;
+        }
+    }
+}
+for (var i: usize = 0; i < sizeof(decltype(members)) / sizeof(Member); ++i) { entity_release(members[i].node); }
+close_scene(&scene);
+if contacts != 359 || trace.checksum != 208578024 { trap("enabled circle contact trace differs from standalone", 1); }
+if !trace.write { print(128); }

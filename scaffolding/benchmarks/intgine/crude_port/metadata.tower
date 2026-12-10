@@ -1,0 +1,26 @@
+import tower;
+import abstractions;
+
+var CrudeFixedFramesPerSecond: i32 = 45;
+var CrudeTeamMatchTeams: i32 = 2;
+var CrudeMaxPlayersPerTeam: i32 = 4;
+var CrudeMaxTeamsPerMap: i32 = 3;
+var CrudeMaxPlayers: i32 = 8;
+var CrudeMaxRounds: i32 = 30;
+var CrudeInputByteCount: i32 = 7;
+
+struct CrudeFilterDefinition {
+    game_modes: CrudeGameMode;
+    match_formats: CrudeMatchFormat;
+}
+
+fn crude_filter_everything(): CrudeFilterDefinition {
+    return {game_modes: CrudeGameMode.Everything, match_formats: CrudeMatchFormat.Everything};
+}
+
+fn crude_filter_matches(value: CrudeFilterDefinition, mode: CrudeGameMode, match_mode: i32): bool {
+    if mode != CrudeGameMode.None && !crude_game_mode_is_selectable(mode) { trap("filter requires one game mode", 1); }
+    var format = match_mode == 0 ? bits(CrudeMatchFormat, 0) : crude_match_mode_format(match_mode);
+    return (mode == CrudeGameMode.None || (convert(i32, value.game_modes) & convert(i32, mode)) != 0)
+        && (match_mode == 0 || (convert(i32, value.match_formats) & convert(i32, format)) != 0);
+}

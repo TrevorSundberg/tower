@@ -1,0 +1,377 @@
+import tower;
+
+extern fn strcmp(a: u8*, b: u8*): i32;
+
+// First semantic slice of the crude surface. Names are prefixed so this
+// compatibility module can be tested beside the existing focused fixtures.
+enum CrudeGameMode: i32 {
+    None = 0,
+    DestroyTheGenerator = 2,
+    DeathMatch = 4,
+    CaptureTheFlag = 8,
+    Tag = 16,
+    KingOfTheHill = 32,
+    Pylons = 64,
+    Everything = -1,
+}
+
+enum CrudeMatchFormat: i32 {
+    Format1v1 = 1,
+    Format2v2 = 2,
+    Format3v3 = 4,
+    Format1v1v1 = 8,
+    Practice = 16,
+    Format4v4 = 32,
+    Everything = -1,
+}
+
+struct CrudeEntityId { index: i16; generation: i32; }
+struct CrudeEntitySpawnId { high: u64; low: u64; }
+
+fn crude_entity_id(index: i32, generation: i32): CrudeEntityId {
+    return {index: convert(i16, index), generation: generation};
+}
+
+fn crude_entity_id_equals(left: CrudeEntityId, right: CrudeEntityId): bool {
+    return left.index == right.index && left.generation == right.generation;
+}
+
+fn crude_entity_id_hash(value: CrudeEntityId): i32 {
+    return (convert(i32, value.index) * 397) ^ value.generation;
+}
+
+fn crude_spawn_id(high: u64, low: u64): CrudeEntitySpawnId {
+    return {high: high, low: low};
+}
+
+fn crude_spawn_id_valid(value: CrudeEntitySpawnId): bool { return value.high != 0 || value.low != 0; }
+
+fn crude_spawn_id_authored(entity: CrudeEntityId): CrudeEntitySpawnId {
+    return {high: convert(u64, bits(u32, entity.generation)), low: convert(u64, bits(u32, convert(i32, entity.index))) + 1};
+}
+
+var CrudeMixA: u64 = 13787848793156543929;
+var CrudeMixB: u64 = 10723151780598845931;
+var CrudeMixC: u64 = 11400714819323198485;
+var CrudeMixD: u64 = 15111065706836454659;
+
+fn crude_spawn_mix(value: u64): u64 {
+    var mixed = (value ^ (value >> 30)) * CrudeMixA;
+    mixed = (mixed ^ (mixed >> 27)) * CrudeMixB;
+    return mixed ^ (mixed >> 31);
+}
+
+fn crude_spawn_id_spawn(value: CrudeEntitySpawnId, frame: i32, ordinal: i32): CrudeEntitySpawnId {
+    var input = (convert(u64, bits(u32, frame)) << 32) | convert(u64, bits(u32, ordinal));
+    return {
+        high: crude_spawn_mix(value.high ^ crude_spawn_mix(input ^ CrudeMixC)),
+        low: crude_spawn_mix(value.low ^ crude_spawn_mix(input ^ CrudeMixD)),
+    };
+}
+
+fn crude_spawn_id_child(value: CrudeEntitySpawnId, source_entity_index: i32): CrudeEntitySpawnId {
+    var source = convert(u64, bits(u32, source_entity_index));
+    return {
+        high: crude_spawn_mix(value.high ^ crude_spawn_mix(source ^ CrudeMixB)),
+        low: crude_spawn_mix(value.low ^ crude_spawn_mix(source ^ CrudeMixA)),
+    };
+}
+
+fn crude_spawn_id_equals(left: CrudeEntitySpawnId, right: CrudeEntitySpawnId): bool {
+    return left.high == right.high && left.low == right.low;
+}
+
+fn crude_game_mode_at(index: i32): CrudeGameMode {
+    if index == 0 { return CrudeGameMode.DestroyTheGenerator; }
+    if index == 1 { return CrudeGameMode.DeathMatch; }
+    if index == 2 { return CrudeGameMode.KingOfTheHill; }
+    if index == 3 { return CrudeGameMode.CaptureTheFlag; }
+    if index == 4 { return CrudeGameMode.Pylons; }
+    trap("unknown game mode", 1);
+    return CrudeGameMode.None;
+}
+
+fn crude_game_mode_is_selectable(mode: CrudeGameMode): bool {
+    for (var i: i32 = 0; i < 5; i++) { if crude_game_mode_at(i) == mode { return true; } }
+    return false;
+}
+
+fn crude_game_mode_to_id(mode: CrudeGameMode): i32 {
+    if mode == CrudeGameMode.None { return 0; }
+    if !crude_game_mode_is_selectable(mode) && mode != CrudeGameMode.Tag { trap("unknown game mode", 1); }
+    var bits = convert(i32, mode);
+    var result: i32 = 0;
+    for (; bits > 1; bits >>= 1) { result++; }
+    return result;
+}
+
+fn crude_game_mode_from_id(id: i32): CrudeGameMode {
+    if id == 0 { return CrudeGameMode.None; }
+    if id == 1 { return CrudeGameMode.DestroyTheGenerator; }
+    if id == 2 { return CrudeGameMode.DeathMatch; }
+    if id == 3 { return CrudeGameMode.CaptureTheFlag; }
+    if id == 4 { return CrudeGameMode.Tag; }
+    if id == 5 { return CrudeGameMode.KingOfTheHill; }
+    if id == 6 { return CrudeGameMode.Pylons; }
+    trap("unknown game mode id", 1);
+    return CrudeGameMode.None;
+}
+
+fn crude_game_mode_name(mode: CrudeGameMode): u8* {
+    if mode == CrudeGameMode.DestroyTheGenerator { return "Generators"; }
+    if mode == CrudeGameMode.DeathMatch { return "Deathmatch"; }
+    if mode == CrudeGameMode.CaptureTheFlag { return "Capture the Flag"; }
+    if mode == CrudeGameMode.KingOfTheHill { return "King of the Hill"; }
+    if mode == CrudeGameMode.Pylons { return "Pylons"; }
+    if mode == CrudeGameMode.Tag { return "Tag"; }
+    trap("unknown game mode name", 1);
+    return "";
+}
+
+fn crude_match_format_at(index: i32): CrudeMatchFormat {
+    if index < 0 || index >= 6 { trap("unknown match format", 1); }
+    return bits(CrudeMatchFormat, convert(u32, 1) << convert(u32, index));
+}
+
+fn crude_match_format_index(format: CrudeMatchFormat): i32 {
+    var bits = convert(i32, format);
+    if bits <= 0 || (bits & (bits - 1)) != 0 { trap("expected one match format", 1); }
+    var index: i32 = 0;
+    for (; bits > 1; bits >>= 1) { index++; }
+    return index;
+}
+
+fn crude_match_format_teams(format: CrudeMatchFormat): i32 {
+    if format == CrudeMatchFormat.Format1v1 || format == CrudeMatchFormat.Format2v2 || format == CrudeMatchFormat.Format3v3 || format == CrudeMatchFormat.Format4v4 { return 2; }
+    if format == CrudeMatchFormat.Format1v1v1 { return 3; }
+    if format == CrudeMatchFormat.Practice { return 1; }
+    trap("unknown match format", 1);
+    return 0;
+}
+
+fn crude_match_format_team_size(format: CrudeMatchFormat): i32 {
+    if format == CrudeMatchFormat.Format1v1 || format == CrudeMatchFormat.Format1v1v1 || format == CrudeMatchFormat.Practice { return 1; }
+    if format == CrudeMatchFormat.Format2v2 { return 2; }
+    if format == CrudeMatchFormat.Format3v3 { return 3; }
+    if format == CrudeMatchFormat.Format4v4 { return 4; }
+    trap("unknown match format", 1);
+    return 0;
+}
+
+fn crude_match_format_players(format: CrudeMatchFormat): i32 {
+    return crude_match_format_teams(format) * crude_match_format_team_size(format);
+}
+
+fn crude_match_format_name(format: CrudeMatchFormat): u8* {
+    if format == CrudeMatchFormat.Format1v1 { return "1v1"; }
+    if format == CrudeMatchFormat.Format2v2 { return "2v2"; }
+    if format == CrudeMatchFormat.Format3v3 { return "3v3"; }
+    if format == CrudeMatchFormat.Format1v1v1 { return "1v1v1"; }
+    if format == CrudeMatchFormat.Practice { return "Practice"; }
+    if format == CrudeMatchFormat.Format4v4 { return "4v4"; }
+    trap("unknown match format name", 1);
+    return "";
+}
+
+fn crude_match_format_first_match_id(format: CrudeMatchFormat): i32 {
+    if format == CrudeMatchFormat.Format1v1 { return 1; }
+    if format == CrudeMatchFormat.Format2v2 { return 3; }
+    if format == CrudeMatchFormat.Format3v3 { return 5; }
+    if format == CrudeMatchFormat.Format1v1v1 { return 7; }
+    if format == CrudeMatchFormat.Practice { return 9; }
+    if format == CrudeMatchFormat.Format4v4 { return 10; }
+    trap("unknown match format", 1);
+    return 0;
+}
+
+fn crude_match_mode_create(format: CrudeMatchFormat, ranked: bool): i32 {
+    var first = crude_match_format_first_match_id(format);
+    if format == CrudeMatchFormat.Practice {
+        if ranked { trap("practice cannot be ranked", 1); }
+        return first;
+    }
+    return first + (ranked ? 0 : 1);
+}
+
+fn crude_match_mode_format(match_mode: i32): CrudeMatchFormat {
+    for (var i: i32 = 0; i < 6; i++) {
+        var format = crude_match_format_at(i);
+        var first = crude_match_format_first_match_id(format);
+        if match_mode == first || (format != CrudeMatchFormat.Practice && match_mode == first + 1) { return format; }
+    }
+    trap("unknown match mode", 1);
+    return CrudeMatchFormat.Format1v1;
+}
+
+fn crude_match_mode_player_count(match_mode: i32): i32 {
+    return match_mode == 0 ? 0 : crude_match_format_players(crude_match_mode_format(match_mode));
+}
+
+fn crude_match_mode_team_count(match_mode: i32): i32 {
+    return crude_match_format_teams(match_mode == 0 ? CrudeMatchFormat.Format1v1 : crude_match_mode_format(match_mode));
+}
+
+fn crude_match_mode_is_ranked(match_mode: i32): bool {
+    if match_mode == 0 { return false; }
+    var format = crude_match_mode_format(match_mode);
+    return format != CrudeMatchFormat.Practice && match_mode == crude_match_format_first_match_id(format);
+}
+
+fn crude_match_mode_protocol_name(match_mode: i32): u8* {
+    if match_mode == crude_match_mode_create(CrudeMatchFormat.Format1v1, true) { return "1v1_ranked"; }
+    if match_mode == crude_match_mode_create(CrudeMatchFormat.Format1v1, false) { return "1v1_unranked"; }
+    if match_mode == crude_match_mode_create(CrudeMatchFormat.Format2v2, true) { return "2v2_ranked"; }
+    if match_mode == crude_match_mode_create(CrudeMatchFormat.Format2v2, false) { return "2v2_unranked"; }
+    if match_mode == crude_match_mode_create(CrudeMatchFormat.Format3v3, true) { return "3v3_ranked"; }
+    if match_mode == crude_match_mode_create(CrudeMatchFormat.Format3v3, false) { return "3v3_unranked"; }
+    if match_mode == crude_match_mode_create(CrudeMatchFormat.Format1v1v1, true) { return "1v1v1_ranked"; }
+    if match_mode == crude_match_mode_create(CrudeMatchFormat.Format1v1v1, false) { return "1v1v1_unranked"; }
+    if match_mode == crude_match_mode_create(CrudeMatchFormat.Practice, false) { return "solo"; }
+    if match_mode == crude_match_mode_create(CrudeMatchFormat.Format4v4, true) { return "4v4_ranked"; }
+    if match_mode == crude_match_mode_create(CrudeMatchFormat.Format4v4, false) { return "4v4_unranked"; }
+    trap("unknown match protocol name", 1);
+    return "";
+}
+
+fn crude_match_mode_try_parse(name: u8*, match_mode: i32*): bool {
+    for (var index: i32 = 0; index < 6; ++index) {
+        var format = crude_match_format_at(index);
+        var ranked_count = format == CrudeMatchFormat.Practice ? 1 : 2;
+        for (var ranked: i32 = 0; ranked < ranked_count; ++ranked) {
+            var candidate = crude_match_mode_create(format, ranked != 0);
+            if strcmp(name, crude_match_mode_protocol_name(candidate)) == 0 {
+                *match_mode = candidate;
+                return true;
+            }
+        }
+    }
+    *match_mode = 0;
+    return false;
+}
+
+fn crude_match_mode_resolve_team(match_mode: i32, player_index: i32, squad_id: i32): i32 {
+    return crude_match_mode_is_ranked(match_mode) ? squad_id : player_index % crude_match_mode_team_count(match_mode);
+}
+
+struct CrudeCustomizations { value: i64; }
+
+var CrudeCustomizationFriendlyFire: i64 = 1;
+var CrudeCustomizationFriendsPassBullets: i64 = 2;
+var CrudeCustomizationSpeedShift: i32 = 2;
+var CrudeCustomizationSpeedMask: i64 = 28;
+var CrudeCustomizationPlayerHealthShift: i32 = 5;
+var CrudeCustomizationPlayerHealthMask: i64 = 480;
+var CrudeCustomizationRoundBits: i32 = 5;
+var CrudeCustomizationEnhancementShift: i32 = 9;
+enum CrudeEnhancement: i32 { Speed, Health, EchoDamage, Weapon, Objective, Count }
+var CrudeCustomizationDrawRoundShift: i32 = 34;
+var CrudeCustomizationDrawRoundBits: i32 = 6;
+var CrudeCustomizationTargetShift: i32 = 40;
+var CrudeCustomizationGeneratorHealthShift: i32 = 55;
+
+fn crude_customizations_get_field(value: CrudeCustomizations, shift: i32, width: i32): i32 {
+    var mask = (convert(u64, 1) << convert(u32, width)) - 1;
+    var extracted = (bits(u64, value.value) >> convert(u32, shift)) & mask;
+    return convert(i32, extracted);
+}
+
+fn crude_customizations_set_field(value: CrudeCustomizations, shift: i32, width: i32, field: i32): CrudeCustomizations {
+    var mask: i64 = (convert(i64, 1) << width) - 1;
+    mask <<= shift;
+    return {value: (value.value & ~mask) | (convert(i64, field) << shift)};
+}
+
+fn crude_customizations_speed_bonus(value: CrudeCustomizations): i32 {
+    return crude_customizations_get_field(value, CrudeCustomizationSpeedShift, 3) * 10;
+}
+
+fn crude_customizations_set_speed_bonus(value: CrudeCustomizations, percent: i32): CrudeCustomizations {
+    return crude_customizations_set_field(value, CrudeCustomizationSpeedShift, 3, percent / 10);
+}
+
+fn crude_customizations_player_health(value: CrudeCustomizations): i32 {
+    return crude_customizations_get_field(value, CrudeCustomizationPlayerHealthShift, 4);
+}
+
+fn crude_customizations_set_player_health(value: CrudeCustomizations, health: i32): CrudeCustomizations {
+    return crude_customizations_set_field(value, CrudeCustomizationPlayerHealthShift, 4, health);
+}
+
+struct CrudeTargetField { shift: i32; width: i32; step: i32; maximum: i32; }
+
+fn crude_target_field(mode: CrudeGameMode): CrudeTargetField {
+    if mode == CrudeGameMode.DeathMatch { return {shift: CrudeCustomizationTargetShift, width: 5, step: 1, maximum: 30}; }
+    if mode == CrudeGameMode.CaptureTheFlag { return {shift: CrudeCustomizationTargetShift + 5, width: 5, step: 1, maximum: 20}; }
+    if mode == CrudeGameMode.KingOfTheHill { return {shift: CrudeCustomizationTargetShift + 10, width: 5, step: 10, maximum: 300}; }
+    if mode == CrudeGameMode.DestroyTheGenerator { return {shift: CrudeCustomizationGeneratorHealthShift, width: 6, step: 10, maximum: 500}; }
+    trap("unknown customization target", 1);
+    return default;
+}
+
+fn crude_customizations_has_target(mode: CrudeGameMode): bool {
+    return mode == CrudeGameMode.DeathMatch || mode == CrudeGameMode.CaptureTheFlag ||
+        mode == CrudeGameMode.KingOfTheHill || mode == CrudeGameMode.DestroyTheGenerator;
+}
+
+fn crude_customizations_target(value: CrudeCustomizations, mode: CrudeGameMode): i32 {
+    var field = crude_target_field(mode);
+    return crude_customizations_get_field(value, field.shift, field.width) * field.step;
+}
+
+fn crude_customizations_set_target(value: CrudeCustomizations, mode: CrudeGameMode, target: i32): CrudeCustomizations {
+    var field = crude_target_field(mode);
+    return crude_customizations_set_field(value, field.shift, field.width, target / field.step);
+}
+
+fn crude_customizations_clear_targets(value: CrudeCustomizations): CrudeCustomizations {
+    return crude_customizations_set_field(value, CrudeCustomizationTargetShift,
+        CrudeCustomizationGeneratorHealthShift + 6 - CrudeCustomizationTargetShift, 0);
+}
+
+fn crude_customizations_first_round(value: CrudeCustomizations, enhancement: CrudeEnhancement): i32 {
+    return crude_customizations_get_field(value, CrudeCustomizationEnhancementShift +
+        bits(i32, enhancement) * CrudeCustomizationRoundBits, CrudeCustomizationRoundBits);
+}
+
+fn crude_customizations_set_first_round(value: CrudeCustomizations, enhancement: CrudeEnhancement, round: i32): CrudeCustomizations {
+    return crude_customizations_set_field(value, CrudeCustomizationEnhancementShift +
+        bits(i32, enhancement) * CrudeCustomizationRoundBits, CrudeCustomizationRoundBits, round);
+}
+
+fn crude_customizations_draw_round(value: CrudeCustomizations): i32 {
+    return crude_customizations_get_field(value, CrudeCustomizationDrawRoundShift, CrudeCustomizationDrawRoundBits);
+}
+
+fn crude_customizations_set_draw_round(value: CrudeCustomizations, round: i32): CrudeCustomizations {
+    return crude_customizations_set_field(value, CrudeCustomizationDrawRoundShift, CrudeCustomizationDrawRoundBits, round);
+}
+
+fn crude_customizations_friendly_fire(value: CrudeCustomizations): bool {
+    return (value.value & CrudeCustomizationFriendlyFire) != 0;
+}
+
+fn crude_customizations_set_friendly_fire(value: CrudeCustomizations, on: bool): CrudeCustomizations {
+    return crude_customizations_set_field(value, 0, 1, on ? 1 : 0);
+}
+
+fn crude_customizations_friends_block_bullets(value: CrudeCustomizations): bool {
+    return crude_customizations_friendly_fire(value) || (value.value & CrudeCustomizationFriendsPassBullets) == 0;
+}
+
+fn crude_customizations_set_friends_block_bullets(value: CrudeCustomizations, block: bool): CrudeCustomizations {
+    return crude_customizations_set_field(value, 1, 1, block ? 0 : 1);
+}
+
+fn crude_customizations_valid_target(value: CrudeCustomizations, mode: CrudeGameMode): bool {
+    return crude_customizations_target(value, mode) <= crude_target_field(mode).maximum;
+}
+
+fn crude_customizations_valid(value: CrudeCustomizations): bool {
+    return (bits(u64, value.value) >> (CrudeCustomizationGeneratorHealthShift + 6)) == 0 &&
+        crude_customizations_speed_bonus(value) <= 50 && crude_customizations_player_health(value) <= 10 &&
+        crude_customizations_draw_round(value) <= 50 &&
+        crude_customizations_valid_target(value, CrudeGameMode.DeathMatch) &&
+        crude_customizations_valid_target(value, CrudeGameMode.CaptureTheFlag) &&
+        crude_customizations_valid_target(value, CrudeGameMode.KingOfTheHill) &&
+        crude_customizations_valid_target(value, CrudeGameMode.DestroyTheGenerator);
+}

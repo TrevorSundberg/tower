@@ -211,7 +211,7 @@ test('shipped producer requires its manifest and consumers verify the advertised
     },{mode,producing,entry,projectFiles});
     expect(result.error).toMatch(expected);
     expect(optionalRequests).toEqual([]);
-    if (mode === 'reject') expect(failedManifest).toHaveLength(1);
+    if (mode === 'reject') await expect.poll(() => failedManifest.length).toBe(1);
     if (!producing && mode === 'reject') {
       expect(result.phases[0]).toMatch(/Optional compiler objects unavailable: .*fetch.*Running full build/i);
       expect(result.phases).toContain('Compiling '+entry+' (1 worker)');

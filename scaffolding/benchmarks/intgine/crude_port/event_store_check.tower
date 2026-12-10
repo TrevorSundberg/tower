@@ -1,0 +1,39 @@
+import tower;
+import abstractions;
+import event_payload;
+import event_store;
+
+fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+var source = crude_entity_id(3, 7);
+var target = crude_entity_id(4, 2);
+var spawn = crude_spawn_id_authored(source);
+var event = event_create(HealthData, 12, EventKind.HealthUpdated, source, 2, {current: 37, maximum: 50},
+    target, spawn, default, CrudeEventDeliveryMode.PredictiveWithResolution);
+require(event.status == CrudeEventStatus.Predicted && event.payload.size == 8, "event creation");
+var store: CrudeEventStore = default;
+crude_event_store_init(&store);
+var read = event;
+require(!crude_event_store_try_get(&store, 0, &read) && read.payload.size == 0, "empty read resets output");
+for (var i: usize = 0; i < 3 * CrudeEventStoreCapacity; ++i) {
+    event.frame = convert(i32, i / CrudeEventStoreCapacity);
+    event.source_ordinal = convert(i32, i);
+    crude_event_store_add(&store, event);
+}
+for (var i: usize = 0; i < CrudeEventStoreCapacity; ++i) {
+    require(crude_event_store_try_get(&store, i, &read) && read.frame == 2 &&
+        read.source_ordinal == convert(i32, 2 * CrudeEventStoreCapacity + i), "lost event order after wrap");
+}
+var first = store.start_index;
+require(!crude_event_store_try_add(&store, event) && store.count == CrudeEventStoreCapacity && store.start_index == first,
+    "same-frame overflow evicted an event");
+require(crude_event_store_try_get(&store, 0, &read) && read.source_ordinal == convert(i32, 2 * CrudeEventStoreCapacity),
+    "same-frame overflow changed oldest event");
+var copied: HealthData = default;
+require(event_try_data(HealthData, &read, &copied) && copied.current == 37 && copied.maximum == 50, "payload read");
+var wrong: GameEndData = {winner: 9, rounds: 7};
+require(!event_try_data(GameEndData, &read, &wrong) && wrong.winner == 0 && wrong.rounds == 0, "equal size type mismatch");
+require(sizeof(WeaponData) == 6 && crude_event_data_equals(event.payload, read.payload), "packed payload");
+read.kind = EventKind.MaxHealthUpdated;
+require(event_try_data(HealthData, &read, &copied), "shared schema");
+crude_event_store_dispose(&store);
+print(CrudeEventStoreCapacity);

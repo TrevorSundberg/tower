@@ -1,0 +1,107 @@
+import tower;
+import .bytes;
+import .vector;
+
+enum TimelineWriteMode: u8 { SameOrThrow = 0, SetLatest = 1 }
+enum TimelineWriteStatus: u8 { Unchanged, Created, Updated, Conflict, OutOfStorage }
+struct TimelineWrite { frame: i32; lane: i32; status: TimelineWriteStatus; }
+
+var TimelineRecordsPerChunk: usize = 1024;
+var TimelineInitialFrames: usize = 64;
+var TimelineMaxSlots: usize = 2147483647;
+
+// Zero in the index denotes a missing observation. The first value has ID 1.
+// Each world owns its timelines. Writers must have exclusive structural access.
+fn Timeline(T: type): type {
+    struct Storage {
+        lanes: usize;
+        ids: vector(i32);
+        chunks: vector(T*);
+        records: usize;
+    }
+    return Storage;
+}
+
+fn timeline_open(T: type, lanes: i32): Timeline(T) {
+    if lanes <= 0 { trap("timeline needs a positive lane count", 1); }
+    return {lanes: convert(usize, lanes), ..default};
+}
+
+fn timeline_close(T: type, timeline: Timeline(T)*): void {
+    for (var i: usize = 0; i < timeline.chunks.length; ++i) { free(timeline.chunks.data[i]); }
+    vector_dispose(&timeline.chunks);
+    vector_dispose(&timeline.ids);
+    *timeline = default;
+}
+
+fn timeline_slot(T: type, timeline: Timeline(T)*, frame: i32, lane: i32): usize {
+    if frame < 0 || lane < 0 || convert(usize, lane) >= timeline.lanes { trap("invalid timeline frame or lane", 1); }
+    var f = convert(usize, frame);
+    if f > (TimelineMaxSlots - convert(usize, lane)) / timeline.lanes { return TimelineMaxSlots; }
+    return f * timeline.lanes + convert(usize, lane);
+}
+
+fn timeline_record(T: type, timeline: Timeline(T)*, id: i32): T* {
+    var offset = convert(usize, id - 1);
+    return &timeline.chunks.data[offset / TimelineRecordsPerChunk][offset % TimelineRecordsPerChunk];
+}
+
+fn timeline_try_read(T: type, timeline: Timeline(T)*, frame: i32, lane: i32, output: T*): bool {
+    var slot = timeline_slot(timeline, frame, lane);
+    if slot >= timeline.ids.length || timeline.ids.data[slot] == 0 { *output = default; return false; }
+    *output = *timeline_record(timeline, timeline.ids.data[slot]);
+    return true;
+}
+
+fn timeline_read(T: type, timeline: Timeline(T)*, frame: i32, lane: i32): T {
+    var value: T;
+    if !timeline_try_read(timeline, frame, lane, &value) { trap("missing timeline observation", 1); }
+    return value;
+}
+
+fn timeline_try_write(T: type, timeline: Timeline(T)*, frame: i32, lane: i32, value: T, mode: TimelineWriteMode): TimelineWrite {
+    var slot = timeline_slot(timeline, frame, lane);
+    var result: TimelineWrite = {frame: frame, lane: lane, status: TimelineWriteStatus.OutOfStorage};
+    if slot >= TimelineMaxSlots { return result; }
+    if slot < timeline.ids.length && timeline.ids.data[slot] != 0 {
+        var current = timeline_record(timeline, timeline.ids.data[slot]);
+        result.status = TimelineWriteStatus.Unchanged;
+        if bytes_compare(bits(u8*, current), sizeof(T), bits(u8*, &value), sizeof(T)) == 0 { return result; }
+        if mode == TimelineWriteMode.SameOrThrow { result.status = TimelineWriteStatus.Conflict; return result; }
+        *current = value;
+        result.status = TimelineWriteStatus.Updated;
+        return result;
+    }
+    if timeline.records >= TimelineMaxSlots { return result; }
+    if slot >= timeline.ids.length {
+        var frames = timeline.ids.length / timeline.lanes;
+        if frames == 0 { frames = TimelineInitialFrames; }
+        while frames <= convert(usize, frame) {
+            if frames > TimelineMaxSlots / 2 { return result; }
+            frames *= 2;
+        }
+        if frames > TimelineMaxSlots / timeline.lanes { return result; }
+        var slots = frames * timeline.lanes;
+        if !vector_reserve(&timeline.ids, slots) { return result; }
+        fill(bits(u8*, timeline.ids.data + timeline.ids.length), 0, (slots - timeline.ids.length) * sizeof(i32));
+        timeline.ids.length = slots;
+    }
+    var offset = timeline.records % TimelineRecordsPerChunk;
+    if offset == 0 {
+        var chunk = alloc(T, TimelineRecordsPerChunk);
+        if chunk == null { return result; }
+        if !vector_push(&timeline.chunks, chunk) { free(chunk); return result; }
+    }
+    timeline.chunks.data[timeline.records / TimelineRecordsPerChunk][offset] = value;
+    timeline.records++;
+    timeline.ids.data[slot] = convert(i32, timeline.records);
+    result.status = TimelineWriteStatus.Created;
+    return result;
+}
+
+fn timeline_write(T: type, timeline: Timeline(T)*, frame: i32, lane: i32, value: T, mode: TimelineWriteMode): TimelineWrite {
+    var result = timeline_try_write(timeline, frame, lane, value, mode);
+    if result.status == TimelineWriteStatus.Conflict { trap("timeline observation conflicts with existing value", 1); }
+    if result.status == TimelineWriteStatus.OutOfStorage { trap("timeline capacity exceeded", 1); }
+    return result;
+}

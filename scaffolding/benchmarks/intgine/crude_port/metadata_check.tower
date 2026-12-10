@@ -1,0 +1,19 @@
+import tower;
+import abstractions;
+import metadata;
+
+fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+
+var all = crude_filter_everything();
+require(CrudeFixedFramesPerSecond == 45 && CrudeMaxPlayers == 8 && CrudeInputByteCount == 7, "simulation limits");
+require(crude_filter_matches(all, CrudeGameMode.None, 0), "empty filter match");
+require(crude_filter_matches(all, CrudeGameMode.DeathMatch, crude_match_mode_create(CrudeMatchFormat.Format3v3, true)), "everything filter");
+var restricted: CrudeFilterDefinition = {
+    game_modes: CrudeGameMode.CaptureTheFlag,
+    match_formats: CrudeMatchFormat.Format2v2,
+};
+var mode = crude_match_mode_create(CrudeMatchFormat.Format2v2, true);
+require(crude_filter_matches(restricted, CrudeGameMode.CaptureTheFlag, mode), "restricted match");
+require(!crude_filter_matches(restricted, CrudeGameMode.DeathMatch, mode), "restricted game mode");
+require(!crude_filter_matches(restricted, CrudeGameMode.CaptureTheFlag, crude_match_mode_create(CrudeMatchFormat.Format3v3, true)), "restricted format");
+print(CrudeMaxRounds);

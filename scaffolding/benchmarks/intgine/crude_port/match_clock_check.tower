@@ -1,0 +1,27 @@
+import tower;
+import gameplay.match_clock;
+import reference_trace;
+
+var trace = reference_trace("INTGINE_MATCH_CLOCK_TRACE");
+var seconds: i32[10] = {0, 1, 2, 7, -1, 47600000, 47721858, -47721859, -2147483648, 2147483647};
+var frames: i32[9] = {0, 1, 44, 45, 46, -1, 100, -2147483648, 2147483647};
+var size = sizeof(decltype(seconds)) / sizeof(i32);
+var checked: i32 = 0;
+for (var state: i32 = -1; state <= 5; ++state) {
+    for (var i: usize = 0; i < size; ++i) {
+        var clock: MatchClock = {phase: bits(MatchPhase, state), round: convert(i32, i) - 3,
+            pre_game_seconds: seconds[i], round_seconds: seconds[(i + 3) % size],
+            between_rounds_seconds: seconds[(i + 7) % size],
+            start_frame: i == 3 ? -2147483648 : (i == 5 ? 2147483647 : 17 - convert(i32, i))};
+        for (var j: usize = 0; j < sizeof(decltype(frames)) / sizeof(i32); ++j) {
+            var in_round = clock_is_in_round(&clock);
+            var round = clock_parameter_round(&clock);
+            var remaining: i32 = 0;
+            var ok = clock_try_remaining_ms(&clock, frames[j], &remaining);
+            observe(&trace, &in_round); observe(&trace, &round); observe(&trace, &ok); observe(&trace, &remaining);
+            ++checked;
+        }
+    }
+}
+if trace.checksum != 2318209403 { trap("standalone match clock mismatch", 1); }
+if !trace.write { print(checked); }
