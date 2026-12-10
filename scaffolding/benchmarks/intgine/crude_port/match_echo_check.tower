@@ -1,0 +1,119 @@
+import tower;
+import gameplay.match_session;
+import gameplay.match_parameters;
+import abstractions;
+import metadata;
+import simulation;
+import inputs;
+import switchable_components;
+import reference_trace;
+import ...host.memory;
+import ...library.entities;
+import ...library.entity_types;
+
+struct EchoCase {
+    mode: i32; rounds: i32; current_round: i32; source_round: i32;
+    pregame: i32; duration: i32; intermission: i32; frame: i32; player: i32; active: i32;
+}
+export fn tower_entity_finalize(kind: usize, component: EntityComponent*, data: u8*): void { trap("unexpected echo fixture finalizer", 1); }
+
+enum EchoProbe: i32 {
+    Interior, BeforeRound, LastTick, EndOfRound, AfterRound,
+    NegativeCurrentRound, CurrentRoundAtCount, EarlyNegativeSource, SourceAtCount, EarlySourceAtCount,
+    DisabledController, PregameOverflow, IntermissionOverflow, DurationOverflow, ZeroDuration, NegativeDuration,
+    UnrecordedRound, NoIntermission, UnrecordedFrame, PregameWrap, LargeSourceIndex, RoundStrideWrap,
+    LaneBelowMatch, LaneAboveMatch, Count
+}
+
+fn query_case(mode: i32, variant: i32, lane: i32): EchoCase {
+    var probe = bits(EchoProbe, variant);
+    var q: EchoCase = {mode: mode, rounds: 4, current_round: 2, source_round: variant % 2,
+        pregame: 1, duration: 1, intermission: 1, active: 1, ..default};
+    var width: i32 = 0;
+    var format: CrudeMatchFormat;
+    if crude_match_mode_try_format(mode, &format) { width = crude_match_format_players(format); }
+    var offset: i32 = lane;
+    if probe == EchoProbe.BeforeRound { offset = -1; }
+    if probe == EchoProbe.LastTick { offset = CrudeFixedFramesPerSecond - 1; }
+    if probe == EchoProbe.EndOfRound { offset = CrudeFixedFramesPerSecond; }
+    if probe == EchoProbe.AfterRound { offset = CrudeFixedFramesPerSecond + 1; }
+    if probe == EchoProbe.NegativeCurrentRound { q.current_round = -1; }
+    if probe == EchoProbe.CurrentRoundAtCount { q.current_round = q.rounds; }
+    if probe == EchoProbe.EarlyNegativeSource { q.source_round = -1; offset = -1; }
+    if probe == EchoProbe.SourceAtCount { q.source_round = q.rounds; }
+    if probe == EchoProbe.EarlySourceAtCount { q.source_round = q.rounds; offset = -1; }
+    if probe == EchoProbe.DisabledController { q.active = 0; }
+    if probe == EchoProbe.PregameOverflow { q.pregame = 2147483647; }
+    if probe == EchoProbe.IntermissionOverflow { q.intermission = -2147483648; }
+    if probe == EchoProbe.DurationOverflow { q.duration = 2147483647; }
+    if probe == EchoProbe.ZeroDuration { q.duration = 0; }
+    if probe == EchoProbe.NegativeDuration { q.duration = -1; }
+    if probe == EchoProbe.UnrecordedRound { q.current_round = 0; q.source_round = 3; }
+    if probe == EchoProbe.NoIntermission { q.intermission = 0; }
+    if probe == EchoProbe.UnrecordedFrame { q.source_round = 0; offset = 10; }
+    if probe == EchoProbe.PregameWrap { q.pregame = 47721858; }
+    if probe == EchoProbe.LargeSourceIndex { q.source_round = 32767; }
+    if probe == EchoProbe.RoundStrideWrap { q.duration = 47721858; }
+    q.frame = q.pregame * CrudeFixedFramesPerSecond + q.current_round * ((q.duration + q.intermission) * CrudeFixedFramesPerSecond) + offset;
+    q.player = CrudeMaxPlayers + q.source_round * width + lane;
+    if probe == EchoProbe.LaneBelowMatch { q.player = CrudeMaxPlayers + q.source_round * width - 1; }
+    if probe == EchoProbe.LaneAboveMatch { q.player = CrudeMaxPlayers + (q.source_round + 1) * width; }
+    return q;
+}
+
+var commands = reference_trace("INTGINE_ECHO_INPUTS");
+var trace = reference_trace("INTGINE_ECHO_TRACE");
+var store = entity_store_create();
+if store == null { trap("cannot create echo fixture store", 1); }
+var matches = register_matches(store);
+var controller = entity_create(store);
+if controller == null { trap("cannot create echo fixture controller", 1); }
+var match_row = try_add_switchable(controller, matches, match_defaults(), true);
+if match_row == null { trap("cannot attach echo fixture controller", 1); }
+var sim: Simulation(i32) = default;
+var history: MatchHistory = default;
+var last_recorded: i32 = 239;
+for (var frame: i32 = 0; frame <= last_recorded; ++frame) {
+    if frame % 11 == 0 { continue; }
+    sim.frame = frame;
+    observe(&commands, &frame);
+    for (var slot: i32 = 0; slot < CrudeMaxPlayers; ++slot) {
+        var input = &sim.inputs.values[slot];
+        var bytes = bits(u8*, input);
+        for (var b: usize = 0; b < sizeof(SimulationInputs); ++b) {
+            bytes[b] = convert(u8, (frame * 19 + slot * 23 + convert(i32, b) * 37) & 255);
+        }
+        observe(&commands, input);
+    }
+    if !record_match_inputs(&sim, matches, &history) { trap("cannot record echo fixture inputs", 1); }
+}
+var end: i32 = -1;
+observe(&commands, &end);
+var count: i32 = 0;
+for (var mode: i32 = 1; mode <= 11; ++mode) {
+    for (var variant: i32 = 0; variant < bits(i32, EchoProbe.Count); ++variant) {
+        for (var slot: i32 = 0; slot < CrudeMaxPlayers; ++slot) {
+            var query = query_case(mode, variant, slot);
+            observe(&commands, &query);
+            sim.start.match_mode = query.mode;
+            sim.frame = query.frame;
+            match_row.settings.rounds = query.rounds;
+            match_row.round = query.current_round;
+            match_row.settings.pregame_seconds = query.pregame;
+            match_row.round_seconds = query.duration;
+            match_row.settings.intermission_seconds = query.intermission;
+            set_component_enabled(controller, matches, query.active != 0);
+            var sample: SimulationInputs = {flags: 79, ..default};
+            var accepted = try_echo_player_input(&sim, matches, &history, query.source_round, query.player, &sample);
+            observe(&trace, &accepted);
+            observe(&trace, &sample);
+            ++count;
+        }
+    }
+}
+close_match_history(&history);
+entity_release(controller);
+release_switchable(&matches);
+if !entity_store_dispose(store) { trap("echo fixture retained a component", 1); }
+if trace.checksum != 4065960814 { trap("echo playback differs from the standalone Release engine", 1); }
+if !commands.write && !trace.write { print(count); }
