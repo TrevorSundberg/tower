@@ -1,0 +1,9 @@
+import tower;
+import library.platform;
+
+fn write_catalog_path(path: u8*): void {
+    var length: usize = 0;
+    while path[length] != 0 { length++; }
+    if platform_write(1, path, length) != convert(i64, length)
+        || platform_write(1, "\n", 1) != 1 { trap("Cannot write package inventory", 0); }
+}

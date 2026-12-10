@@ -1,0 +1,10 @@
+import tower;
+import plain;
+import retained;
+
+extern fn getenv(key: u8*): u8*;
+extern fn exit(code: i32): void;
+
+var tool = getenv("TOWERC") ?? "towerc";
+var source = getenv("TOWER_FIXTURE") ?? "scaffolding/tests/whole_program_bulk_expression_fixture.tower";
+exit(plain_object(tool, source, "plain.o") && retained_object(tool, source, "retained.o") ? 0 : 1);
