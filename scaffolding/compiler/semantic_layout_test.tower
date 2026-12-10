@@ -140,3 +140,14 @@ test() {
     var array: syntax(Expression) = lanes;
     assert(syntax_info(array).extent == 2 && syntax_info(array).source_end > syntax_info(array).source_start);
 }
+
+test() {
+    var first = route_tree(3 -> 7);
+    var second: syntax(RoutingPair) = route_tree(3 -> 7);
+    var pattern: syntax(RoutingPattern) = route_pattern(3 -> 7);
+    var statement: syntax(Statement) = statement_tree(return 42;);
+    assert(queries.forward_route(first) == first && first != second);
+    assert(syntax_info(first).source_end - syntax_info(first).source_start == 6);
+    assert(syntax_info(pattern).source_end - syntax_info(pattern).source_start == 6);
+    assert(syntax_info(statement).source_end - syntax_info(statement).source_start == 10);
+}

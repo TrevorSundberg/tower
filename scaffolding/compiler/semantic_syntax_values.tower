@@ -74,6 +74,67 @@ fn sem_rule_accepts(c: SemanticContext*, revision: FrontendRevision*, requested_
     return false;
 }
 
+// The parse production selects the operand grammar. Its named child is the
+// original parsed entity even when the enclosing expression is a DSL form.
+fn sem_capture_entity(c: SemanticContext*, node: void*, tree: void*, revision: FrontendRevision*,
+    supplied: SyntaxRuleView*, result_type: FoundationType*): void* {
+    var id = entity_id(tree);
+    if id > convert(usize, ~convert(u32, 0)) { sem_fail(c, tree, "Syntax identity exceeds the snapshot limit"); return null; }
+    var result = sem_surface_constant(c, node, result_type, convert(u64, id));
+    if result == null { return null; }
+    var error: WorkBudgetError;
+    var row = bits(CapturedSyntax*, entity_component_data(entity_component_add_result(result, c.program.modules.capture_kind, &error)));
+    if row == null { sem_type_resource(c, node, error); return null; }
+    *row = default;
+    var span = sem_match(tree);
+    row.tree = tree;
+    row.identity = convert(u64, id);
+    row.start = sem_node_offset(c, tree);
+    row.end = row.start + (span == null ? convert(usize, 0) : span.length);
+    var expression_rule = syntax_revision_rule(revision, "TowerExpression", 15);
+    if sem_rule_accepts(c, revision, expression_rule, supplied) || sem_rule_accepts(c, revision, supplied, expression_rule) {
+        if sem_operand_denotes_type(c, tree) {
+            var type = sem_type(c, tree);
+            if !sem_ok(c) || type == null { return null; }
+            row.layout_type = *type;
+            row.expression_type = sem_type_value(c, SType, 0, null);
+        } else {
+            var checked = sem_query_expression(c, tree);
+            if !sem_ok(c) || checked == null { return null; }
+            row.expression_type = sem_get(checked).type;
+            row.layout_type = row.expression_type;
+        }
+        row.typed = true;
+    }
+    return result;
+}
+
+fn sem_explicit_capture(c: SemanticContext*, node: void*, expected_type: FoundationType*): void* {
+    var tree = sem_member(node, "tree");
+    if tree == null { sem_fail(c, node, "Syntax capture requires a named tree operand"); return null; }
+    var revision = sem_syntax_revision(c, node);
+    var name = sem_label(tree);
+    var rule = syntax_revision_rule(revision, name, sem_length(name));
+    if rule == null || sem_match(tree) == null || sem_match(tree).rule == sem_maximum() {
+        sem_fail(c, tree, "The tree operand must be a visible grammar rule");
+        return null;
+    }
+    var type = sem_type_new(c, SSyntax, 0, bits(void*, rule));
+    if type == null { return null; }
+    if expected_type != null && expected_type.scalar == SSyntax && expected_type.pointers == 0 {
+        var requested = bits(SyntaxRuleView*, expected_type.record);
+        if !sem_rule_accepts(c, revision, requested, rule) {
+            sem_fail(c, tree, sem_cat(c, "Expected syntax(", sem_cat(c, requested.name,
+                sem_cat(c, "), got syntax(", sem_cat(c, rule.name, ")")))));
+            return null;
+        }
+        type = expected_type;
+    }
+    var value = sem_capture_entity(c, node, tree, revision, rule, type);
+    if value == null { return null; }
+    return sem_surface_expected(c, value, expected_type);
+}
+
 fn sem_syntax_operand(c: SemanticContext*, node: void*, expected_type: FoundationType*): void* {
     var requested_rule = bits(SyntaxRuleView*, expected_type.record);
     var revision = sem_syntax_revision(c, node);
@@ -103,35 +164,7 @@ fn sem_syntax_operand(c: SemanticContext*, node: void*, expected_type: Foundatio
         var label = sem_label(tree);
         var supplied = syntax_revision_rule(revision, label, sem_length(label));
         if sem_rule_accepts(c, revision, requested_rule, supplied) {
-            var id = entity_id(tree);
-            if id > convert(usize, ~convert(u32, 0)) { sem_fail(c, tree, "Syntax identity exceeds the snapshot limit"); return null; }
-            var result = sem_surface_constant(c, node, expected_type, convert(u64, id));
-            if result == null { return null; }
-            var error: WorkBudgetError;
-            var row = bits(CapturedSyntax*, entity_component_data(entity_component_add_result(result, c.program.modules.capture_kind, &error)));
-            if row == null { sem_type_resource(c, node, error); return null; }
-            *row = default;
-            var span = sem_match(tree);
-            row.tree = tree;
-            row.identity = convert(u64, id);
-            row.start = sem_node_offset(c, tree);
-            row.end = row.start + (span == null ? convert(usize, 0) : span.length);
-            var expression_rule = syntax_revision_rule(revision, "TowerExpression", 15);
-            if sem_rule_accepts(c, revision, expression_rule, supplied) || sem_rule_accepts(c, revision, supplied, expression_rule) {
-                if sem_operand_denotes_type(c, tree) {
-                    var type = sem_type(c, tree);
-                    if !sem_ok(c) || type == null { return null; }
-                    row.layout_type = *type;
-                    row.expression_type = sem_type_value(c, SType, 0, null);
-                } else {
-                    var checked = sem_query_expression(c, tree);
-                    if !sem_ok(c) || checked == null { return null; }
-                    row.expression_type = sem_get(checked).type;
-                    row.layout_type = row.expression_type;
-                }
-                row.typed = true;
-            }
-            return result;
+            return sem_capture_entity(c, node, tree, revision, supplied, expected_type);
         }
         var child = sem_child(tree, 0);
         var parent_span = sem_match(tree);

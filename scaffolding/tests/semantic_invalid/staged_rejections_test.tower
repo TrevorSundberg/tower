@@ -119,6 +119,7 @@ test() {
 
 test() {
     check_fixture_rejection("tests/semantic_invalid/syntax_narrowing.tower", "syntax_narrowing.expected", 75, 2, 62);
+    check_fixture_rejection("tests/semantic_invalid/syntax_capture_rule.tower", "syntax_capture_rule.expected", 181, 4, 56);
 }
 
 test() {

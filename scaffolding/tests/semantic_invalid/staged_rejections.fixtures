@@ -29,3 +29,4 @@ bytesof_missing
 sizeof_missing
 syntax_narrowing
 syntax_unknown_rule
+syntax_capture_rule

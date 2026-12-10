@@ -1,4 +1,5 @@
 import tower;
+import library.reflection;
 
 parse TowerExpression |= 'storage_width' '(' $operand:TowerExpression ')'
     => replace { operand_layout($operand).size };
@@ -18,3 +19,10 @@ parse TowerExpression |= 'cleared' => replace { init_bytes(0) };
 fn forward_expression(tree: syntax(Expression)): syntax(Expression) { return tree; }
 
 parse TowerExpression |= 'painted' => replace { init_bytes(context_of().expected_type, 1) };
+
+parse RoutingPair = $from:Number '->' $to:Number;
+parse RoutingPattern = $from:Number '->' $to:Number;
+parse CoreSyntaxCapture |= 'route_tree' '(' $tree:RoutingPair ')'
+                         | 'route_pattern' '(' $tree:RoutingPattern ')';
+
+fn forward_route(tree: syntax(RoutingPair)): syntax(RoutingPair) { return tree; }

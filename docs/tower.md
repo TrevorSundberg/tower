@@ -207,6 +207,24 @@ handle to an expression slot produces a compile-time diagnostic such as
 a parser diagnostic. Writing `syntax(u32)` in a type annotation looks up
 a grammar rule named `u32`.
 
+An imported module can select a grammar for its own capture expression. The
+parser produces the named `tree` child under that rule and the expression
+returns a handle to that child. For this single-member JSON grammar the
+span covers the twelve source bytes from the opening through the closing
+brace.
+
+```tower
+import library.reflection;
+parse JsonMember = '{' $key:String ':' $value:String '}';
+parse CoreSyntaxCapture |= 'json_tree' '(' $tree:JsonMember ')';
+var doc = json_tree({"a": "foo"});
+```
+
+The same module supplies `statement_tree(return 42;)`, whose type is
+`syntax(Statement)`. Each production selects one rule for its operand.
+See the [compile-time plan](tower-language-plan.md#grammar-directed-capture-and-persistent-data)
+for contextual JSON initializers, generic rule selection and runtime ECS traversal.
+
 The intended compile-time model accepts arbitrary Tower values: structs, buffers,
 containers, trees and parse trees, shared compiler entities/graphs, functions and
 function pointers, as well as types and scalar values. Any of these can be an

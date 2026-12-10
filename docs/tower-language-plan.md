@@ -761,6 +761,75 @@ worker counts and explicit target profiles; verify that changed used inputs or
 function bodies invalidate consumers and unchanged inputs reproduce artifacts.
 These are design and validation goals, not implemented general staging today.
 
+### Grammar-directed capture and persistent data
+
+A module can define a grammar for a value that has no evaluation semantics
+of its own. The enclosing capture occupies an expression slot. Its operand
+can be a statement, a declaration or any visible user-defined nonterminal.
+For example, an imported production can require a `RoutingPair` between
+parentheses and accept `3 -> 7` there. The same tokens by themselves produce
+a parser error in a Tower initializer. Rule selection belongs to the active
+grammar revision at the capture site.
+
+The desired contextual form is `var tree: syntax(JSON) = {"a": "foo"};`.
+The annotation names the start rule. The proposed explicit form
+`syntax(JSON, {"a": "foo"})` supplies that rule even in an inferred local.
+The shorter `syntax({"a": "foo"})` would require an expected syntax type or
+a single rule declared by its enclosing production. Overlapping grammars
+must give a diagnostic requesting a rule name whenever the context leaves
+the choice ambiguous. Adding an unrelated import must preserve an explicit
+choice. These generic spellings and type-directed initializer parsing are
+design goals. Importing `library.reflection` exposes `CoreSyntaxCapture`. A module can
+add a production whose named `tree` child uses its chosen rule. The checker
+returns `syntax(Rule)` for the actual child entity. Two modules can give the
+same token sequence different meanings under different capture introducers. Strings, nested delimiters and comments belong to that
+grammar. Named rule capture needs no globally active Bedrock escape.
+
+A captured value identifies the actual parser entity within its originating
+snapshot. The ECS already maintains the parent, ordered child edges and each
+edge's optional capture name. A JSON member's key and value are examples of
+named edges. At compile time, a library should traverse those same entities
+and query typed compiler components for such facts as a resolved type.
+Use the entity library for generic traversal. Import the relevant compiler
+component interface for semantic facts, tracking the query in the lazy
+dependency graph. Preserve call-site binding, source span and entity identity
+across scopes, aliases and repeated queries.
+
+Runtime traversal requires target-owned data for the reachable entities,
+edges, token bytes and requested components. Define the snapshot root and
+parent visibility explicitly. If parent traversal reaches the file root,
+following its children can make the complete file visible. An immutable
+snapshot can store a variable number of ordered edges per entity. Two
+paths to the same node must resolve to the same identity. A consumer may
+link ordinary ECS readers and the component operations it uses. The current
+compiler can already emit a property lookup into a standalone executable.
+Code that already owns a live entity store can use `library.entities`
+and its `entity_parent`, `entity_child_count`, `entity_child_at` and
+`entity_child_name` operations. Component reads require the corresponding
+component kind and schema. An ordinary module holding just `syntax(Rule)`
+can query `syntax_info`. Obtaining its owning store and entity pointer for
+general traversal, including an embedded runtime snapshot, remains future work.
+
+The same materialization rules should apply when an ordinary Tower program
+runs under `comptime` and returns the root of a large allocation graph. Emit
+reachable initialized objects in target storage and relocate references to
+them. Preserve sharing, cycles, interior offsets and alignment. Diagnose
+expired stack borrows, freed allocations and process-local capabilities at
+the escaping reference. Specify write and ownership semantics for promoted
+storage. An importer should be able to emit a compact JSON index and let
+the original parse tree expire, or return the tree itself for runtime use.
+
+Today a JSON-shaped grammar can lower selected captures to an ordinary
+function. For example, a two-key grammar captured the numbers in
+`comptime(json_config {"h": 5, "w": 42})` and emitted a struct with width
+42 and height 5. Another rule sorted `[42, 5]` into an inline array during
+staging. The strict evaluator supports these by-value results, local
+borrowing, null fields and symbolic function references. Heap allocation
+in strict evaluation and general raw pointer results currently produce
+diagnostics. Stage arithmetic uses the deterministic scalar evaluator under
+both numeric modes. Same-target replay should reproduce the same graph
+for identical inputs. Target-specific layout can differ across targets.
+
 ## Coroutines, threads and job-group completion
 
 The desired surface is one understandable way to wait for work and obtain its

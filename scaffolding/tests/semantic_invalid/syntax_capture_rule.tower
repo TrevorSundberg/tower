@@ -1,0 +1,4 @@
+import tower;
+parse CoreSyntaxCapture = 'statement_tree' '(' $tree:Statement ')';
+parse TowerExpression |= CoreSyntaxCapture;
+fn wrong(): syntax(Expression) { return statement_tree(return 42;); }

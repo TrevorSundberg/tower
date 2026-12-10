@@ -11,6 +11,7 @@ import semantic_modules;
 import semantic_expressions;
 import semantic_work_ids;
 import foundation_tags;
+import lr_types;
 import .library.vector;
 import .library.work_graph;
 import .library.work_budget_types;
@@ -79,6 +80,15 @@ fn sem_source_bind(c: SemanticContext*, node: void*): void {
 
 fn sem_source_scan(c: SemanticContext*, job: SemanticKnownWork*, node: void*, depth: usize): void {
     if node == null || !sem_ok(c) { return; }
+    // A token's label is its spelling. For example, the identifier in
+    // syntax(Statement) names a rule without introducing a statement.
+    var span = sem_match(node);
+    // Synthetic semantic trees may also lack a production. A lexer leaf
+    // carries an assigned token ID, while those entities retain LRTokenEnd.
+    if span != null && span.rule == sem_maximum() && span.id != LRTokenEnd { return; }
+    // The capture's subtree belongs to the parser. Its declarations, writes
+    // and address-taking operations have no effect on this lexical scope.
+    if sem_is(node, "CoreSyntaxCapture") { return; }
     if depth > SourceBindingDepthLimit { job.binding_incomplete = true; return; }
     if sem_is(node, "Statement") {
         node = sem_unwrap(node);

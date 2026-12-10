@@ -120,6 +120,10 @@ from any base commit recorded by a packaging script.
   Give a user module the same capture, type, layout, staging and diagnostic
   facilities as the standard prelude. Exercise a user-defined spelling in a
   fixture, including capture into a local and forwarding an existing value.
+  For a grammar-directed capture, exercise a non-expression rule from an
+  imported module and verify the original entity and operand span. Traverse
+  the owning ECS snapshot through its public components. Record which data
+  and operations survive staging in executable fixtures.
   Preserve target layout, source spans, effects and lazy dependency cycles.
   Follow the [compile-time value goals](docs/tower.md#compile-time-value-goals)
   when migrating the reflection, evaluation and initialization expressions.

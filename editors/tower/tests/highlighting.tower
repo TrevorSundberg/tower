@@ -69,6 +69,8 @@
 //              ^^^^^^^^^^^^^^ support.function.tower
     var captured: syntax(Expression) = lanes;
 //                ^^^^^^ support.function.tower
+    var body = statement_tree(return 42;);
+//             ^^^^^^^^^^^^^^ support.function.tower
     var width_again = syntax_info(captured).size;
 //                    ^^^^^^^^^^^ support.function.tower
     var tag = inspect_operand(lanes).static_type;

@@ -240,7 +240,8 @@ export fn sem_operand(c: SemanticContext*, n: void*, expected_type: FoundationTy
     defer { c.context_type = previous_type; }
     c.value_depth++;
     var result: void* = null;
-    if expected_type != null && expected_type.scalar == SSyntax && expected_type.pointers == 0 {
+    if expected_type != null && expected_type.scalar == SSyntax && expected_type.pointers == 0
+        && !sem_is(sem_surface_unwrap(n), "CoreSyntaxCapture") {
         result = sem_syntax_operand(c, n, expected_type);
     } else { result = sem_operand_impl(c, n, expected_type); }
     c.value_depth--;
@@ -402,6 +403,7 @@ fn sem_operand_impl(c: SemanticContext*, n: void*, expected_type: FoundationType
         return sem_surface_expected(c, n, expected_type);
     }
     if sem_is(n, "TowerTypeProperty") { return sem_type_property(c, n, expected_type); }
+    if sem_is(n, "CoreSyntaxCapture") { return sem_explicit_capture(c, n, expected_type); }
     if sem_is(n, "CoreSyntaxProperty") { return sem_syntax_property(c, n, expected_type); }
     if sem_is(n, "CoreMetadataValue") { return sem_metadata_literal(c, n, expected_type); }
     if sem_is(n, "TowerStorageFill") { return sem_storage_fill(c, n, expected_type); }

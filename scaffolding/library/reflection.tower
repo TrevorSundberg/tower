@@ -17,3 +17,7 @@ fn expression_layout(e: syntax(Expression)): Layout {
 fn expression_type(e: syntax(Expression)): type {
     return syntax_info(e).static_type;
 }
+
+// Extend this production with a named child parsed by any visible rule.
+parse CoreSyntaxCapture = 'statement_tree' '(' $tree:Statement ')';
+parse TowerExpression |= CoreSyntaxCapture;

@@ -215940,3 +215940,38 @@ The authored Metro comparison now calls the same regular ECS update entry on reg
 For 4,092 consecutive two-runner updates on one Ryzen 7 7800X3D core, Tower took a median 770.396 µs (10th–90th percentiles 732.315–905.959) against 1,701.371 µs in .NET 8 Release (1,686.173–1,718.965). Both computed digest 1712475280181601793. Five alternating process pairs ran three warmups and seven measured samples each. The timed workload includes the clock inputs, component access, update, ordered structural effects and result accumulation. Enabling the additional ECS identity check raised the Tower median from 678.785 µs in the earlier paired experiment. This fixture has two competing writers. Whole-match performance remains open.
 
 The preceding preview and packed-library increment published as `c334fc6b43dbf7599ab798b644ebb459e7152f3d`. Its complete local Jenkins recipe took 784 seconds (queue zero) on tree `e9cc1fb8305bf91d15b93226ef3d040a146dbfcf`, base `e90d6ad7e12591ca84c84de3700055bb4e969434`. Site archive SHA-256 was `22fdf8631f8a2b9644e3714e21ff966744d3105353d4b2c8bebdea9b47996e68`. All 65 standalone fixtures also passed and matched on four targets.
+
+### Grammar-directed capture and persistent compile-time values, 2026-12-10
+An imported Tower rule accepted `route_bounds(3 -> 7)` with an independent
+`RoutingPair` operand. The ordinary initializer `3 -> 7` failed at the arrow.
+A call argument production accepting that rule passed its syntax to a typed
+function and preserved the six-byte source span. JSON-shaped grammar rules
+constructed a two-field struct and a sorted inline array at compile time on
+wasm32 and x86-64. The native LLVM initializer stored the computed constants.
+A raw pointer escape and even temporary heap allocation in strict evaluation
+were rejected. A local pointer used entirely within the staged call returned 42.
+The [language plan](tower-language-plan.md#grammar-directed-capture-and-persistent-data)
+records the capture selector, ECS/component library boundary, snapshot reachability
+and general allocation-graph promotion. These are independently testable goals.
+
+The reflection module now accepts a grammar-defined capture expression with
+a named `tree` edge. Two imported rules parsed `3 -> 7` independently. Both
+reported six source bytes and forwarding preserved identity. A captured
+`return 42;` occupied ten bytes and returned a statement handle. Assigning it
+to an expression handle produced a compile-time error at the operand.
+The source binding pass previously interpreted a token spelled `Statement`
+as a production during its immutability proof. It now skips token leaves
+and the contents of explicit capture expressions. The layout companion and
+the diagnostic companions exercise these cases. Two successive Linux x64
+self-host builds produced identical compiler bytes and packaged resources.
+
+On the first full run all 215 Playwright cases passed in 600 seconds. Two
+Node checks exposed a regression in synthetic compiler-world fixtures. The
+scanner had used the missing production index to recognize a token. A
+synthetic declaration can also lack a production index. The repaired scan
+checks for an assigned lexer token ID as well. The standalone Wasm reactor's
+three interpreter and world checks then passed. All original tests remain.
+The threaded determinism case also passed on the rebuilt shared reactor. On
+idle x86-64 core 6, a one-worker wasm32 checked-interpret run of the same
+typed routing-argument fixture took a median 236.73 ms before the change
+and 233.62 ms after it. Seven alternating-order pairs followed warmup.
