@@ -47,6 +47,14 @@ fn crude_component_metadata_invoke(value: CrudeComponentMetadata*, component: vo
     if value.lifecycle != null { value.lifecycle(component, simulation, operation); }
 }
 
+fn try_remap_object_index(source: i16, destinations: i32*, count: usize, mapped: i16*): bool {
+    if source >= 0 && convert(usize, source) < count && destinations[source] >= 0 {
+        *mapped = convert(i16, destinations[source]);
+        return true;
+    }
+    return false;
+}
+
 fn crude_component_metadata_remap(value: CrudeComponentMetadata*, component: u8*, remap: i32*, remap_count: usize): void {
     if value.reference_count == 0 { return; }
     if component == null || remap == null { trap("component remap requires storage", 1); }
@@ -54,8 +62,8 @@ fn crude_component_metadata_remap(value: CrudeComponentMetadata*, component: u8*
         var field = component + convert(usize, value.reference_offsets[i]);
         var source: i16;
         copy(bits(u8*, &source), field, sizeof(i16));
-        if source >= 0 && convert(usize, source) < remap_count && remap[source] >= 0 {
-            var destination = convert(i16, remap[source]);
+        var destination: i16;
+        if try_remap_object_index(source, remap, remap_count, &destination) {
             copy(field, bits(u8*, &destination), sizeof(i16));
         }
     }

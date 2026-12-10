@@ -1,4 +1,5 @@
 import tower;
+import player;
 import .metadata;
 import .entity_store;
 import .switchable_components;
@@ -9,9 +10,8 @@ struct MapSpawnPoint { round_index: i16; player_team_relative_index: i16; }
 struct HealthPack { health_amount: i32; }
 
 var MapOwnershipSlots: i32 = 32;
-var PlayerPrefabSlots: i32 = 2;
-var MaxMapAndPlayerOwners: i32 = CrudeMaxRounds * CrudeMaxPlayers + MapOwnershipSlots;
-var MaxDisabledMapAndPlayerOwners: i32 = (CrudeMaxRounds - 1) * CrudeMaxPlayers + PlayerPrefabSlots + MapOwnershipSlots;
+var MaxMapAndPlayerOwners: i32 = MaxPlayerCharacters + MapOwnershipSlots;
+var MaxDisabledMapAndPlayerOwners: i32 = MaxDisabledPlayerCharacters + MapOwnershipSlots;
 var MapSpawnSlots: i32 = CrudeMaxTeamsPerMap * CrudeMaxPlayersPerTeam;
 var DisabledMapSpawnSlots: i32 = MapSpawnSlots + 1;
 
