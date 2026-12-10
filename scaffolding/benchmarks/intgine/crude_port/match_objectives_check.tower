@@ -1,0 +1,110 @@
+import tower;
+import abstractions;
+import entity_store;
+import event_abi;
+import event_payload;
+import event_store;
+import gameplay.health;
+import gameplay.map_components;
+import gameplay.match_clock;
+import gameplay.match_objectives;
+import gameplay.match_session;
+import reference_trace;
+import simulation;
+import simulation_components;
+import switchable_components;
+import ...host.memory;
+import ...host.work_portable;
+import ...library.entities;
+import ...library.entity_types;
+
+export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected objective finalizer", 1); }
+
+struct ObjectiveCase {
+    flagged: i32; enabled: i32; health_rows: i32; owner_rows: i32;
+    health: i16[3]; team: i16[3];
+}
+
+var cases: ObjectiveCase[13] = {
+    {0, 7, 0, 0, {0, 0, 0}, {1, 1, 1}},
+    {7, 7, 7, 7, {1, 2, 3}, {1, 1, 1}},
+    {7, 7, 7, 7, {0, -1, 0}, {0, 1, 1}},
+    {7, 6, 7, 7, {0, -1, 0}, {0, 1, 1}},
+    {4, 7, 4, 4, {1, 1, -32768}, {0, 1, -1}},
+    {7, 7, 7, 7, {32767, 0, 2}, {-1, 7, 7}},
+    {7, 7, 7, 3, {1, 2, 0}, {5, 5, 5}},
+    {7, 7, 6, 7, {0, 0, 0}, {2, 2, 2}},
+    {7, 7, 1, 1, {0, 0, 0}, {-1, 1, 1}},
+    {7, 7, 3, 3, {1, 1, 0}, {0, 1, 0}},
+    {7, 0, 0, 0, {0, 0, 0}, {0, 0, 0}},
+    {5, 7, 5, 5, {1, 0, 0}, {7, -1, 7}},
+    {7, 7, 7, 0, {3, 2, 1}, {0, 0, 0}}
+};
+var modes: CrudeGameMode[2] = {CrudeGameMode.DestroyTheGenerator, CrudeGameMode.Pylons};
+var input = reference_trace("INTGINE_OBJECTIVE_INPUTS");
+var trace = reference_trace("INTGINE_OBJECTIVE_TRACE");
+var store = entity_store_create();
+var kinds: HealthKinds = {identity: register_component(CrudeEntityHandle, store), health: register_component(Health, store)};
+var owners = register_map_owners(store);
+for (var m: usize = 0; m < sizeof modes / sizeof modes[0]; ++m) {
+    for (var i: usize = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        var spec = &cases[i];
+        var mode = modes[m];
+        if input.write { observe(&input, &mode); observe(&input, spec); continue; }
+        var nodes: Entity*[4] = default;
+        var view: ObjectiveEntities = {nodes: &nodes[0], count: sizeof nodes / sizeof nodes[0], kinds: kinds, owners: owners};
+        var sim: Simulation(i32) = default;
+        simulation_initialize(&sim, view.count);
+        var controller = crude_entity_store_create(&sim.entities);
+        var source = crude_entity_id(convert(i32, controller.index), controller.generation);
+        var session = match_defaults();
+        session.game = mode; session.phase = MatchPhase.InRound; session.round = 0; session.start_frame = 5;
+        for (var j: usize = 0; j < sizeof spec.team / sizeof spec.team[0]; ++j) {
+            var handle = crude_entity_store_create(&sim.entities);
+            var node = entity_create(store);
+            nodes[handle.index] = node;
+            add_sim_component(node, kinds.identity, handle);
+            var mask = 1 << convert(i32, j);
+            if (spec.flagged & mask) != 0 {
+                crude_entity_store_set_flags(&sim.entities, handle, mode == CrudeGameMode.Pylons ? CrudeEntityPylon : CrudeEntityGenerator);
+            }
+            crude_entity_store_set_enabled(&sim.entities, handle, (spec.enabled & mask) != 0);
+            if (spec.health_rows & mask) != 0 { add_sim_component(node, kinds.health, {current: spec.health[j], ..default}); }
+            if (spec.owner_rows & mask) != 0 {
+                var owner = add_switchable(node, owners, default, j != 1);
+                owner.team_index = spec.team[j];
+            }
+        }
+        if i == 2 {
+            var bound = sim_component(nodes[1], kinds.identity);
+            ++bound.generation;
+            if match_try_update_map_objective(&sim, source, &session, view) { trap("accepted stale objective", 1); }
+            --bound.generation;
+            var short_view = view; short_view.count = 1;
+            if match_try_update_map_objective(&sim, source, &session, short_view) || sim.events.count != 0 {
+                trap("short objective view emitted a result", 1);
+            }
+        }
+        for (var tick: i32 = 0; tick < 2; ++tick) {
+            sim.frame = 10 + tick;
+            var before = sim.events.count;
+            var valid = match_try_update_map_objective(&sim, source, &session, view);
+            var count = convert(i32, sim.events.count - before);
+            observe(&trace, &valid); observe(&trace, &session.phase); observe(&trace, &session.start_frame); observe(&trace, &count);
+            for (var k = before; k < sim.events.count; ++k) {
+                var event: CrudeEvent;
+                if !crude_event_store_try_get(&sim.events, k, &event) { trap("missing objective event", 1); }
+                var wire = event_wire(&event); observe(&trace, &wire);
+            }
+        }
+        for (var j: usize = 1; j < view.count; ++j) { entity_release(nodes[j]); }
+        simulation_dispose(&sim);
+    }
+}
+release_switchable(&owners);
+entity_release(kinds.identity.entity); entity_release(kinds.health.entity);
+if !entity_store_dispose(store) { trap("objective fixture retained an entity", 1); }
+if !input.write {
+    if trace.checksum != 99375462 { trap("objective decisions or ordered events differ from standalone", 1); }
+    if !trace.write { print(1); }
+}

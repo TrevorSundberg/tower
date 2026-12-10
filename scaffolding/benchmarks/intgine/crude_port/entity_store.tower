@@ -30,6 +30,8 @@ struct CrudeEntityStore {
     next_siblings: i32*;
     previous_siblings: i32*;
     capacity: usize;
+    // Every slot at or above this bound has never held an entity.
+    allocated_slots: usize;
 }
 
 var CrudeEntityGenerator: u8 = 1;
@@ -40,11 +42,13 @@ var CrudeEntityFlagPickup: u8 = 16;
 var CrudeEntityPylon: u8 = 32;
 var CrudeEntityPickup: u8 = 28;
 var CrudeEntityInvalidIndex: i32 = -1;
+var OneBitPerFlagByte: u64 = 72340172838076673;
 
 fn crude_entity_store_init(value: CrudeEntityStore*, capacity: usize): void {
     if capacity == 0 || capacity > 2147483647 { trap("entity capacity exceeds index range", 1); }
     value.free_slots = alloc(usize, capacity);
     value.free_count = capacity;
+    value.allocated_slots = 0;
     vector_init(&value.destruction_queue);
     value.generations = alloc(i32, capacity);
     value.spawn_ids = alloc(CrudeEntitySpawnId, capacity);
@@ -53,7 +57,8 @@ fn crude_entity_store_init(value: CrudeEntityStore*, capacity: usize): void {
     value.enabled = alloc(bool, capacity);
     value.default_enabled = alloc(bool, capacity);
     value.pending_destroy = alloc(bool, capacity);
-    value.flags = alloc(u8, capacity);
+    var flag_word_bytes = sizeof(u64);
+    value.flags = bits(u8*, alloc(u64, (capacity + flag_word_bytes - 1) / flag_word_bytes));
     value.clone_roots = alloc(i32, capacity);
     value.sources = alloc(i32, capacity);
     value.parents = alloc(i32, capacity);
@@ -111,6 +116,7 @@ fn crude_entity_store_create(value: CrudeEntityStore*): CrudeEntityHandle {
     if value.free_count == 0 { trap("entity store full", 1); }
     value.free_count--;
     var index = value.free_slots[value.free_count];
+    if index >= value.allocated_slots { value.allocated_slots = index + 1; }
     value.alive[index] = true;
     value.enabled[index] = true;
     value.default_enabled[index] = true;
@@ -336,12 +342,18 @@ fn crude_entity_store_clone_subtree(value: CrudeEntityStore*, source: CrudeEntit
 }
 
 fn crude_entity_store_find_next_with_flags(value: CrudeEntityStore*, flags: u8, start: i32): i32 {
-    var index = start;
-    if index < 0 { index = 0; }
-    while convert(usize, index) < value.capacity {
-        var slot = convert(usize, index);
-        if value.alive[slot] && value.enabled[slot] && (value.flags[slot] & flags) != 0 { return index; }
-        index++;
+    var slot = start < 0 ? convert(usize, 0) : convert(usize, start);
+    var width = sizeof(u64);
+    var full_words_end = value.allocated_slots / width * width;
+    var mask = convert(u64, flags) * OneBitPerFlagByte;
+    while slot < value.allocated_slots {
+        // A word with no candidate flag can be skipped on either byte order.
+        if slot % width == 0 && slot < full_words_end && (bits(u64*, value.flags)[slot / width] & mask) == 0 {
+            slot += width;
+            continue;
+        }
+        if (value.flags[slot] & flags) != 0 && value.alive[slot] && value.enabled[slot] { return convert(i32, slot); }
+        ++slot;
     }
     return CrudeEntityInvalidIndex;
 }

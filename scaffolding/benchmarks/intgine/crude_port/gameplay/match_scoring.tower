@@ -55,7 +55,11 @@ fn match_try_finish_scored_round(W: type, sim: Simulation(W)*, source: CrudeEnti
     if session.phase != MatchPhase.InRound || !match_played_to_score(session.game) { return true; }
     var winner: i32;
     if !match_score_winner(&session.scores, &session.settings, session.game, sim.start.match_mode, &winner) { return false; }
-    if winner < 0 { return true; }
+    if winner >= 0 { match_end_with_winner(sim, source, session, winner); }
+    return true;
+}
+
+fn match_end_with_winner(W: type, sim: Simulation(W)*, source: CrudeEntityId, session: MatchSession*, winner: i32): void {
     var none = crude_entity_id(-1, -1);
     var ended: RoundData = {round: session.round};
     simulation_emit(sim, EventKind.RoundEnd, source, none, ended, CrudeEventDeliveryMode.AuthoritativeOnly);
@@ -63,5 +67,4 @@ fn match_try_finish_scored_round(W: type, sim: Simulation(W)*, source: CrudeEnti
     session.start_frame = sim.frame;
     var result: GameEndData = {winner: winner, ..default};
     simulation_emit(sim, EventKind.GameEnd, source, none, result, CrudeEventDeliveryMode.AuthoritativeOnly);
-    return true;
 }

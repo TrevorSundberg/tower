@@ -75,4 +75,36 @@ if crude_entity_store_flush_destroy(&store) != 0 || !crude_entity_store_is_valid
     trap("old queue entry destroyed replacement", 1);
 }
 crude_entity_store_dispose(&store);
+
+// Exercise each offset in a flag word and both ends of a partial final word.
+var handles: CrudeEntityHandle[23];
+var slots = sizeof handles / sizeof handles[0];
+crude_entity_store_init(&store, slots);
+var filters: u8[7] = {0, CrudeEntityGenerator, CrudeEntityHill, CrudeEntityPylon, 3, 16, 255};
+for (var n: usize = 0; n <= slots; ++n) {
+    if n != 0 {
+        var i = n - 1;
+        handles[i] = crude_entity_store_create(&store);
+        var flags: u8 = 0;
+        if i % 7 == 0 { flags = CrudeEntityGenerator | CrudeEntityPylon; }
+        if i == 15 || i == 22 { flags = 18; }
+        crude_entity_store_set_flags(&store, handles[i], flags);
+        if i == 7 { crude_entity_store_set_enabled(&store, handles[i], false); }
+    }
+    for (var q: usize = 0; q < sizeof filters / sizeof filters[0]; ++q) {
+        for (var from: i32 = -1; from <= convert(i32, slots); ++from) {
+            var wanted: i32 = -1;
+            for (var k = from < 0 ? 0 : from; k < convert(i32, n); ++k) {
+                if store.enabled[k] && (store.flags[k] & filters[q]) != 0 { wanted = k; break; }
+            }
+            if crude_entity_store_find_next_with_flags(&store, filters[q], from) != wanted { trap("flag scan boundary", 1); }
+        }
+    }
+}
+crude_entity_store_destroy(&store, handles[22]);
+if crude_entity_store_find_next_with_flags(&store, 16, 16) != -1 { trap("retired flagged tail", 1); }
+var tail = crude_entity_store_create(&store);
+crude_entity_store_set_flags(&store, tail, CrudeEntityHill);
+if crude_entity_store_find_next_with_flags(&store, CrudeEntityHill, 16) != 22 { trap("reused flagged tail", 1); }
+crude_entity_store_dispose(&store);
 print(1);
