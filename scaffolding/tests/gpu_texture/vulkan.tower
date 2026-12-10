@@ -1,0 +1,69 @@
+import tower;
+import selected_provider;
+import library.graphics.gpu;
+import library.graphics.vulkan.gpu_frame as vk;
+import library.graphics.vulkan.presentation_device;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_mapping;
+import library.graphics.vulkan.validation_instance;
+import examples.shader_package.color.offscreen_device;
+
+// The native contract uses the same padded rows and non-zero byte offsets as
+// the browser fixture. Readback validation therefore checks the active pixels
+// as well as the surrounding guards on one completed submission.
+var TextureCopyPitch: u32 = 256;
+var TextureCopySourceOffset: u64 = 16;
+var TextureCopyDestinationOffset: u64 = 12;
+var TextureCopyBytes: usize = convert(usize, TextureCopyPitch) * 2;
+var source: u8[convert(usize, TextureCopySourceOffset) + TextureCopyBytes];
+var expected_bytes: u8[convert(usize, TextureCopyDestinationOffset) + TextureCopyBytes];
+
+var recording: vk.VkGpuFrame*;
+export fn vk_gpu_current_frame(): vk.VkGpuFrame* { return recording; }
+extern fn exit(code: i32): void;
+fn failed(): void { exit(1); }
+
+fn fill_fixture(): void {
+    fill(&source[0], 165, sizeof(decltype(source)));
+    fill(&expected_bytes[0], 90, sizeof(decltype(expected_bytes)));
+    var first: u8[8] = {17, 34, 51, 255, 68, 85, 102, 255};
+    var second: u8[8] = {119, 136, 153, 255, 170, 187, 204, 255};
+    copy(&source[TextureCopySourceOffset], &first[0], sizeof(decltype(first)));
+    copy(&source[TextureCopySourceOffset + convert(u64, TextureCopyPitch)], &second[0], sizeof(decltype(second)));
+    copy(&expected_bytes[TextureCopyDestinationOffset], &first[0], sizeof(decltype(first)));
+    copy(&expected_bytes[TextureCopyDestinationOffset + convert(u64, TextureCopyPitch)], &second[0], sizeof(decltype(second)));
+}
+
+fn record_copy(): void {
+    fill_fixture();
+    var frame = vk.gpu_begin_commands();
+    var texture = vk.gpu_texture(frame, 2, 2, 1, 1, GpuTextureRgba8Unorm,
+        GpuTextureCopySource | GpuTextureCopyDestination);
+    var upload = vk.gpu_buffer(frame, GpuCopySource, sizeof(decltype(source)), bits(void*, &source[0]));
+    var readback = vk.gpu_buffer(frame, GpuCopyDestination | GpuMapRead,
+        sizeof(decltype(expected_bytes)), bits(void*, &expected_bytes[0]));
+    vk.gpu_copy_buffer_to_texture(frame, upload, TextureCopySourceOffset, TextureCopyPitch, texture, 2, 2);
+    vk.gpu_copy_texture_to_buffer(frame, texture, readback, TextureCopyDestinationOffset, TextureCopyPitch, 2, 2);
+    vk.gpu_expect_bytes(frame, readback, TextureCopyDestinationOffset,
+        bits(void*, &expected_bytes[TextureCopyDestinationOffset]), TextureCopyBytes);
+    vk.gpu_submit(frame);
+    puts("texture_copy completion and pixels checked");
+}
+
+fn render(device: PresentDevice*): bool {
+    var frame: vk.VkGpuFrame = {device: device, script: record_copy, frame_failure: failed, ..default};
+    recording = &frame;
+    defer recording = null;
+    return vk.vk_gpu_run_commands(&frame);
+}
+
+fn run(instance: VkInstanceHandle*, index: u32): bool {
+    return with_color_device(instance, index, render);
+}
+
+var messages: u32 = 0;
+var ok = with_validation_instance("Tower texture copy", false, &messages,
+    readback_validation_labels(), convert(u32, 0), run);
+readback_number("validation_warnings_errors", messages);
+exit(ok && messages == 0 ? 0 : 1);
