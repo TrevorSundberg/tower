@@ -34,7 +34,7 @@ fn append(buffer: Bytes*, value: u8): bool {
 // Zero initialization creates an empty buffer; append allocates on first use.
 var buffer: Bytes = default;
 var text: u8* = "Tower";
-for (var i: usize = 0; i < TextLength; i++) {
+for (var i = 0 .. TextLength) {
     if !append(&buffer, text[i]) {
         print("Byte buffer allocation failed");
         break;

@@ -755,16 +755,7 @@ fn sem_type_impl(c: SemanticContext*, n: void*): FoundationType* {
         query = sem_child(query, 0);
     }
     if sem_is(query, "TowerDecltype") {
-        var deferred_fields = c.defer_type_fields;
-        c.defer_type_fields = false;
-        defer { c.defer_type_fields = deferred_fields; }
-        var previous_operand = c.type_query_operand;
-        c.type_query_operand = sem_surface_unwrap(sem_member(query, "value"));
-        defer { c.type_query_operand = previous_operand; }
-        var previous = c.unevaluated;
-        c.unevaluated = true;
-        var expression = sem_operand(c, c.type_query_operand, null);
-        c.unevaluated = previous;
+        var expression = sem_query_expression(c, sem_member(query, "value"));
         if !sem_ok(c) || expression == null {
             return sem_type_new(c, SI32, 0, null);
         }

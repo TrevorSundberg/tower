@@ -1,16 +1,17 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {readFile, readdir} from 'node:fs/promises';
 import {files, runToEnd} from './compiler-fixtures.mjs';
 import {fixtureSource, guestString, openTower, requireStatus, runSelectedTest} from './compiler_test_host.mjs';
 
 const owner = '.tower/compiler/syntax_session_format';
 const inputs = 'compiler/syntax_session_format_inputs/';
 const root = new URL('../../scaffolding/', import.meta.url);
+// Every checked-in formatter oracle is available to the Tower case bodies.
 const oracles = new Map();
-for (const name of ['declarations', 'declarations_foundation', 'comments', 'refusal', 'increment', 'affixes']) {
-  const path = inputs + name + '.expected';
-  oracles.set(path, await readFile(new URL(path, root)));
+for (const name of await readdir(new URL(inputs, root))) {
+  if (!name.endsWith('.expected')) continue;
+  oracles.set(inputs + name, await readFile(new URL(inputs + name, root)));
 }
 
 const encoder = new TextEncoder();

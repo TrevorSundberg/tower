@@ -549,7 +549,7 @@ fn sem_declaration_waiting(c: SemanticContext*, result: SemanticDeclaration*, la
             sem_declaration_scan_push(c, &scan, sem_member(node, "type"), true);
             continue;
         }
-        if sem_is(node, "TowerDecltype") {
+        if sem_is(node, "TowerDecltype") || sem_is(node, "TowerCountof") {
             sem_declaration_scan_push(c, &scan, sem_member(node, "value"), false);
             continue;
         }
@@ -639,7 +639,7 @@ fn sem_declaration_dependencies(c: SemanticContext*, subject: void*, result: Sem
             sem_declaration_scan_push(c, &scan, annotation, true);
             continue;
         }
-        if sem_is(node, "TowerDecltype") {
+        if sem_is(node, "TowerDecltype") || sem_is(node, "TowerCountof") {
             sem_declaration_scan_push(c, &scan, sem_member(node, "value"), false);
             continue;
         }
@@ -945,7 +945,7 @@ fn sem_declaration_syntax_read(c: SemanticContext*, annotation: void*, nodes: ve
             sem_declaration_scan_push(c, &pending, sem_member(node, "type"), true);
             continue;
         }
-        if sem_is(node, "TowerDecltype") {
+        if sem_is(node, "TowerDecltype") || sem_is(node, "TowerCountof") {
             var value = sem_member(node, "value");
             if !sem_declaration_expression(c, value) { return false; }
             sem_declaration_scan_push(c, &pending, value, false);
@@ -1470,7 +1470,7 @@ fn sem_declaration_calls(c: SemanticContext*, result: SemanticDeclaration*): voi
             sem_declaration_call_push(c, &scan, node, true, entry.unevaluated, true, entry.evaluation_depth);
             continue;
         }
-        if sem_is(node, "TowerDecltype") {
+        if sem_is(node, "TowerDecltype") || sem_is(node, "TowerCountof") {
             sem_declaration_call_push(c, &scan, sem_member(node, "value"), false, true, false, entry.evaluation_depth);
             continue;
         }

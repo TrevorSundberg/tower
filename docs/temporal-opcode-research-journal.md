@@ -214732,3 +214732,209 @@ Also used the candidate compiler with its packaged host SDK present to build `sc
 Sealed a local review archive with the package members, a fresh SHA256SUMS, the Debian component versions and package copyright notices. Archive SHA-256 `3dde2d014a0d84e7c5d166170bc3e7861f1df258c697907ea729724b45e66c30`. In a third fresh offline guest, user 1001 extracted the archive, checked the manifest, moved the installation to /work/Relocated Kit and passed all 21 restricted checks. The archive, kernel, boot images, hashes and serial logs are retained in the evidence directory above.
 
 The inherited matrix commit then fast-forwarded main after the tracked pre-push hook passed the same tree/base in 19m22.629s, with 215 Playwright passes, two suite skips and 233 matching deployment assets. Local queue wait was zero. The terminal log is `build/platforms-push.iSvMlO/push.log`.
+
+## Counted range loops and position-based cycle diagnostics
+
+Language role, 2026-12-10. Sources: `todo.txt`, `scaffolding/examples`, the
+`.tower` code in this repository and in Draw, AGENTS.md. A loop audit found
+1,515 three-clause counted loops in `scaffolding` and 374 in Draw's `tower/`,
+most of them `for (var i: usize = 0; i < count; i++)`. The counter is spelled
+three times and the bound's type must be repeated on the counter; a literal
+counter against a `usize` bound fails with `Expected i32, got usize` at the
+bound even though the source never says `i32`.
+
+The previous Language agent (Codex conversation `fef52d21`) left an uncommitted
+range form in this checkout. Its process was still editing the tree at one step
+per minute and had just started a native build when this conversation took
+over, so its app-server (pid 41548) and code-mode host (pid 41670) were paused
+with `SIGSTOP`; `SIGCONT` resumes them. Nothing of its tree was discarded.
+
+**Design.** `for (var i = start .. end) body` and
+`for (var i: T = start .. end) body` are two `replace` rules in
+`scaffolding/tower.tower`. The untyped form expands to
+`for (var i: decltype(start + end) = start; i < end; i += 1) body`, so a literal
+bound follows a typed peer exactly as in a comparison and `0 .. count` counts in
+`usize`. `decltype` evaluates nothing: a probe with a counting bound function
+observed one start evaluation and one end evaluation per test, matching the
+expanded loop. Captured bounds keep their own spans, so a `u32 .. usize`
+mismatch reports `Expected u32, got usize; use an explicit conversion` at the
+end bound (fixture `semantic_invalid/range_bounds`, byte 234, line 10,
+column 23), and pointer or bool bounds report `This operation requires integer
+operands` at the bound. `..` was already the initializer token, and the lexer's
+`FloatNumber` requires digits after the dot, so `0..4` lexes as `0`, `..`, `4`.
+Both the checked-in bootstrap and the rebuilt compiler read this grammar from
+the checkout at run time; the match example printed `10 20 20 30` under both.
+Rejected alternatives: inferring the counter from the start alone (keeps the
+confusing `i32` report), a hidden generic helper (exports a name into every
+module), and a conditional-expression type query (its mismatch message talks
+about branches).
+
+**Adoption.** Examples `match.tower` and `memory.tower` use the range form;
+`memory` still matches `memory.expected`. Compiler, library and tool sources
+stay on the three-clause loop until a bootstrap carrying this grammar is
+published (AGENTS.md, publish before adoption). Draw pins Tower through its
+submodule and an installed `towerc`, so its 374 loops follow a Tower release.
+
+**Diagnostic fix found by the fixtures.** `comptime_cycle.expected` and
+`comptime_defer_cycle.expected` held `Compile-time dependency cycle: 21112 ->
+21112`: the cycle members were printed as `sem_get(subject).start`, a byte
+offset in the program stream that moved by exactly the grammar text added
+here. `sem_position_text` in `semantic_support.tower` now formats a node as
+`line L, column C` within its own file, and both cycle emitters and the
+`Instantiated by ... at line L, column C.` frames use it. The two fixtures and
+their browser twins now expect `line 2, column 26` and `line 4, column 23`; the
+synthetic flow test gives its context a three-line source so `17 -> 41 -> 17`
+becomes `line 2, column 9 -> line 3, column 16 -> line 2, column 9`.
+
+**Coverage.** Parser and checker: `semantic_iteration_test.tower` (literal
+range, empty range, inferred `usize` counter indexing an array, declared `u8`
+counter, start-once/end-per-test counts, `continue`/`break`, nested range
+starting at the enclosing counter). Diagnostics: `fixture_diagnostics`
+(25 fixtures). Formatter: `syntax_session_format_inputs/range_for` with
+untyped, typed and nested loops, idempotent under `--check-format`. Editor:
+`keyword.operator.range.tower` for `..` with a highlighting assertion,
+`npm test` on Node 22.23.5. Specification: `docs/tower.md`, "Match and loops".
+
+**Environment.** This machine lacked the Jenkins image's `gcc-aarch64-linux-gnu`,
+`libc6-dev-arm64-cross`, `spirv-tools`, `spirv-cross`, `jq`, Node 22 and the
+Playwright 1.65.1 system packages; they were installed. Docker is absent, so
+the recipe runs as `bash ./internal.sh` directly. Jenkins builds 407–411
+failed before any stage on a missing `/etc/kinmen-ci/tower.key`; build 406
+(last success) ran 1,037 s.
+
+**Raw CLI linker references and the Windows tooling handoff.** The second
+pre-commit run (tree `64a260e0…`) passed the three core lanes in 87 s and the
+WASI setup, bootstrap comparison, commit hook, language, hosted ELF, IDE
+reactor and WASI test phases, then stopped in two parallel phases.
+`check-linux-linkers.sh` reported new digests for `cli-arm64-raw`,
+`cli-windows-raw.exe` and `cli-x64-raw` while every optimized image and both
+`tower-raw` Mach-O images still matched. `towerc` resolves `import tower` from
+its installed `share/tower/tower.tower`, so the 919 bytes this change adds to
+the grammar (10,085 to 11,004) move the Foundation source offsets that raw
+images embed, as the `19451abd9` and `532837596` refreshes recorded for
+earlier grammar growth. Evidence: a compiler built from unchanged main
+reproduces the pinned `409a0920…` Windows image; this tree's compiler
+produces `3fe4e6d2…`, and the same compiler with main's `tower.tower` swapped
+into its share directory reproduces `409a0920…` again; disassembly of the
+two images differs only in the file name line. The fixture now carries the
+three digests the clean recipe run printed. The Windows tooling handoff
+failed silently because `package-windows-tooling.sh` stops at `command -v gcc`
+under `set -e`; this machine lacked `gcc`, `g++` and `make` from the Jenkins
+image. With them installed the handoff verified locally.
+
+**Fitting the pre-commit recipe into the budget on this machine.** The third
+hook run (tree `ad72ea67…`) passed every phase through site packaging and
+then two Node tests failed while the run reached the 20-minute ceiling (exit
+124). The failures were a fixture inventory gap, `range_for.expected` missing
+from `scaffolding/compiler_project_test_sources.txt` and the IDE formatter
+list in `ide_format_cases.tower`, and `syntax_invalid/while_braces.expected`,
+whose six-token continuation sample moved from `'&&'` to `'not_eq'` with the
+new parser table; `operator_arrow` and `match_default` still match. Phase
+timings against Jenkins build 406: core lanes 88 s vs 72 s, bootstrap
+comparison 34 vs 50, IDE reactor 21 vs 42, site packaging 24 vs 52, but LLVM
+reactors and compiler packaging 584 s vs 13 s and the package handoffs 119 s
+vs 1 s. Jenkins keeps its workspace, so `llvm-tablegen-<revision>` and the
+LLVM WebAssembly cross build are already built and the handoff inputs are
+restored from `~/.cache/tower/platform-handoffs`; the hook built every
+directory from scratch under a fresh temporary path, and the clone and
+submodule fetch took another 60 s. With Jenkins' own 196 s of Node tests and
+642 s of Playwright still ahead, the cold run cannot fit. The hook now keeps a
+locked, stable workspace at `~/.cache/tower/precommit`: the source tree is
+re-cloned from the exact staged tree each run, and only the hook's own build
+directories persist between runs, which is the Jenkins workspace behavior.
+The caller's caches stay unused. The handoff inputs rebuild this time because
+`playground/scripts` is among their inputs and this change edits it.
+Main advanced to `c590d440a` (Library: centralized byte-span comparison)
+while this tree was being qualified. The work was reconciled onto it; the
+link programs import only `tower`, and the rebuilt compiler reproduces the
+pinned `3fe4e6d2…` Windows raw image, so the refreshed digests still hold.
+The iteration companion, the 25 rejection fixtures and both formatter CTest
+selections passed again on the merged tree.
+
+**Warm-up run and the browser suite.** An untimed run of the hook's recipe in
+the new persistent workspace (tree `841251db…`, base `c590d440…`) took 60 s to
+clone and fetch submodules, then passed every phase through site packaging:
+core lanes 88 s, handoffs 119 s, LLVM reactors 579 s while cold. Two stages
+failed. The Node formatting test still missed `range_for.expected` because
+`formatting.test.mjs` named its six oracle files in a hard-coded list; it now
+reads every `.expected` file in the inputs directory, so a new formatter
+fixture cannot be skipped. The formatting and semantic-port Node files then
+passed 17 of 17 against that workspace's reactors. Playwright passed 187, skipped
+2 and failed 28, all WebGPU cases on both profiles with
+`WebGPU adapter unavailable`. The machine has an RTX 4060 Ti with driver
+595.91.07 and an NVIDIA Vulkan manifest, but no Vulkan loader: `libvulkan1`,
+`vulkan-tools` and `libegl1` were missing. After installing them,
+`vulkaninfo --summary` lists the NVIDIA device and the desktop
+`graphics-projects.spec.mjs` passes 13 of 13 in 1.7 minutes, as the playground
+README's headless Linux section describes.
+
+## Fixed-array count queries
+
+Language role, 2026-12-10. The array-count audit found 562 repeated
+`sizeof(decltype(array)) / sizeof(element)` expressions in Tower sources. The
+new `countof(value)` expression reads the outer length of a fixed-size array
+and yields a constant `usize`. Its operand uses the same unevaluated type-query
+path as `decltype`, including field, index, dereference and forward-declaration
+resolution. Pointers are rejected with `countof requires a fixed-size array,
+got u8*; pass the element count with the pointer` so callers carry an explicit
+count when storage has no length.
+
+`TowerCountof` is a parser expression and a valid type-query operand. Semantic
+dependency discovery, syntax preparation and call scanning treat its value like
+a `TowerDecltype` value. `sem_query_expression` now owns the shared
+unevaluated query state used by both constructs. The checker reads the array
+record length, publishes a canonical `usize` constant and emits no runtime
+operation. Nested arrays report their outer dimension, while `grid[0]` reports
+the inner dimension. The specification is in `docs/tower.md`.
+
+Coverage includes the iteration companion's forward array declaration, nested
+array, field, generic pointer dereference and side-effecting call, the range
+formatter fixture, editor highlighting and the pointer diagnostic fixture.
+The browser vertex-color example now uses `countof` for stream and vertex counts. The
+focused native iteration test passed, all 26 fixture diagnostics passed, the
+formatter round trip passed, and the Node 22 editor suite passed. After the
+machine TSan runtime fix, the unmodified thread lane also passed all three
+fixtures in 45 seconds on Linux x86-64 with LLVM 19.
+
+The earlier range-only tree passed the full local recipe on c590d440.
+The pre-push hook rejected it when main advanced to fcaf2c07e. The combined
+tree retains the published platform report from that revision. Its formatter
+oracle is the checked output of the new range and count expression. The Mach-O
+handoff's optimized and independently linked images kept their expected
+hashes. Only the three raw CLI images changed with the installed grammar.
+
+Measured on the idle Ryzen 5 9600X Linux host, with release towerc, the
+bundled grammar and warm filesystem caches. Each fresh process interpreted
+one or 64 consecutive loops over the same seven-byte array. Each body adds
+the counter to a usize sum. The expanded loop uses a typed counter and
+sizeof(decltype(lanes)) / sizeof(u8). The abbreviated loop uses
+`for (var i = 0 .. countof(lanes))`. Checked sums were 21 and 1344.
+After a warmup, five alternating runs gave these medians. CPU is total user
+and system time and RSS is the peak for one process.
+
+| Loops | Jobs | fcaf2c07e expanded, wall/CPU/RSS KiB | Candidate expanded | Candidate abbreviated |
+| --- | --- | --- | --- | --- |
+| 1 | 1 | .11/.11/84352 | .14/.14/86188 | .14/.14/86372 |
+| 1 | 4 | .13/.13/92260 | .17/.18/97748 | .18/.19/95812 |
+| 64 | 1 | .12/.12/85300 | .15/.15/86352 | .15/.15/86488 |
+| 64 | 4 | .14/.14/91996 | .18/.19/95656 | .18/.20/96792 |
+
+A second control used the same candidate binary, one expanded loop and one
+worker. Swapping only its installed tower.tower gave median wall times of
+.11 s with the base grammar, .14 s with range syntax and .14 s with range
+and countof. The extra startup time tracks the range grammar. These are
+fresh CLI invocations, with no timing of a retained editor session or guest
+rendering. The complete recipe exercises rendering on both browser profiles.
+
+The c2746b689 candidate passed native, ASan and direct TSan. Windows tooling
+then invoked the predecessor bootstrap on the native vertex-color main and
+rejected countof(positions) at line 13. Restored the predecessor-compatible
+source for that consumer and kept the two count queries in linked_stages,
+which the released browser compiler loads. The native and browser examples
+share the same stream layout, data and vertex count.
+
+Tree 30a0d574 passed the full local recipe on fcaf2c07e in 913 seconds.
+The two browser profiles passed 215 tests with two configured skips. Local
+deployment verified all 233 assets. The archive SHA-256 was
+fdf1d9e13f7e956fcf1054cf59b9aa687a3c6f3ae3ff45221430eb32e7ad31fe.
+Main advanced to 5ec2b7b28 during the run and the hook withheld the commit.

@@ -278,6 +278,56 @@ bindings. A bound such as `items.length` is re-read on each test; `for` does not
 snapshot a container or introduce an iterator, allocation, implicit copy or move.
 Ordinary pointer validity and container invalidation rules still apply.
 
+A counted range writes the same loop without repeating the counter:
+
+```tower
+var items: i32[5] = {1, 2, 3, 4, 5};
+var count: usize = 5;
+var total: i32 = 0;
+for (var i = 0 .. count) {
+    total += items[i];
+}
+for (var row: u8 = 0 .. 3) {
+    for (var column = row .. 3) { total += 1; }
+}
+```
+
+`for (var i = start .. end) body` is grammar sugar for
+`for (var i: decltype(start + end) = start; i < end; i += 1) body`, and
+`for (var i: T = start .. end) body` for the same loop with the declared type.
+The interval is half-open: it runs for `start`, stops before `end`, and does not
+execute when `end <= start`. `start` runs once and `end` is re-read before every
+test, exactly as in the expanded loop. Both bounds are integers of one type; a
+literal takes the other bound's type, so `0 .. count` counts in `usize` above,
+while `first .. count()` with a `u32` start and a `usize` end reports
+`Expected u32, got usize; use an explicit conversion` at the end bound. A
+non-integer bound reports `This operation requires integer operands`. The
+`decltype` query evaluates nothing. `break`, `continue`, `defer` and nested
+loops behave as in `for`. `..` is the same token as the `..default` initializer
+entry; the formatter prints the header as `for(var i = 0 .. count)`.
+
+`countof(value)` is the element count of a fixed-size array, as a `usize`
+constant:
+
+```tower
+var images: u8*[4];
+var grid: i32[2][3];
+for (var i = 0 .. countof(images)) {
+    images[i] = null;
+}
+print(countof(grid));     // 3 elements of i32[2]
+print(countof(grid[0]));  // 2
+```
+
+Like `decltype`, the operand is checked but never evaluated, so
+`countof(*next())` does not call `next`. The count comes from the operand's
+array type, so it follows a declaration whose length changes and does not
+repeat the element type the way `sizeof(decltype(images)) / sizeof(u8*)` did.
+A pointer does not record how many elements it points to:
+`countof(pointer)` reports `countof requires a fixed-size array, got u8*; pass
+the element count with the pointer`. Canonical Foundation holds the resulting
+integer constant; no operation or runtime call is added.
+
 For lowering uses the same shared Foundation entities as `while`. The usual case
 appends the update after the body. If the body can continue this loop, a generated
 first-entry flag lets the update run at the next loop head, before the next test.

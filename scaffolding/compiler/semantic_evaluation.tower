@@ -473,7 +473,7 @@ fn sem_evaluation_cycle(c: SemanticContext*, id: usize): void {
         var task = work_task(&c.queries, cycle.data[index]);
         text = sem_cat(c, text, index == 0 ? ": " : " -> ");
         if !sem_ok(c) { return; }
-        text = sem_cat(c, text, sem_decimal(c, convert(u64, sem_get(task.subject).start)));
+        text = sem_cat(c, text, sem_position_text(c, task.subject));
         if !sem_ok(c) { return; }
         index++;
     }

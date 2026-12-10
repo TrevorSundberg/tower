@@ -246,13 +246,46 @@ export fn sem_operand(c: SemanticContext*, n: void*, expected_type: FoundationTy
     return result;
 }
 
-// A decltype place borrows its existing type; it does not copy aggregate storage.
+// A type query borrows the existing type of a place without copying its storage.
 // Only the query's complete operand receives this allowance. An aggregate
 // nested inside an operator/call still passes the ordinary value restrictions.
 fn sem_type_place(c: SemanticContext*, node: void*, value: FoundationNode*): bool {
     if !c.unevaluated || c.type_query_operand != node { return false; }
     return value.kind == KOperand || value.kind == KField
         || value.kind == KIndex || value.kind == KLoad;
+}
+
+fn sem_query_expression(c: SemanticContext*, operand: void*): void* {
+    var deferred_fields = c.defer_type_fields;
+    c.defer_type_fields = false;
+    defer { c.defer_type_fields = deferred_fields; }
+    var previous_operand = c.type_query_operand;
+    c.type_query_operand = sem_surface_unwrap(operand);
+    defer { c.type_query_operand = previous_operand; }
+    var previous = c.unevaluated;
+    c.unevaluated = true;
+    defer { c.unevaluated = previous; }
+    return sem_operand(c, c.type_query_operand, null);
+}
+
+fn sem_countof(c: SemanticContext*, n: void*, expected_type: FoundationType*): void* {
+    var operand = sem_member(n, "value");
+    var expression = sem_query_expression(c, operand);
+    if !sem_ok(c) || expression == null { return n; }
+    var type = &sem_get(expression).type;
+    if type.pointers != 0 || type.scalar != SArray {
+        var text = sem_cat(c, "countof requires a fixed-size array, got ", sem_type_name(c, type));
+        if type.pointers != 0 { text = sem_cat(c, text, "; pass the element count with the pointer"); }
+        if sem_ok(c) { sem_fail(c, operand, text); }
+        return n;
+    }
+    var length = sem_get(type.record).length;
+    var value = sem_node_result(c, n, KOperand);
+    if value == null { return null; }
+    value.type = sem_type_value(c, SUSize, 0, null);
+    value.bits = convert(u64, length);
+    value.constant = true;
+    return sem_surface_expected(c, n, expected_type);
 }
 
 fn sem_operand_impl(c: SemanticContext*, n: void*, expected_type: FoundationType*): void* {
@@ -274,6 +307,7 @@ fn sem_operand_impl(c: SemanticContext*, n: void*, expected_type: FoundationType
         return sem_surface_expected(c, n, expected_type);
     }
     if sem_is(n, "TowerComptime") { return sem_comptime(c, n, expected_type); }
+    if sem_is(n, "TowerCountof") { return sem_countof(c, n, expected_type); }
     if sem_is(n, "CoreMetadataValue") { return sem_metadata_literal(c, n, expected_type); }
     if sem_is(n, "TowerDefault") { return sem_default(c, n, expected_type, true); }
     if sem_is(n, "TowerInitializer") { return sem_aggregate_initialization(c, n, expected_type); }

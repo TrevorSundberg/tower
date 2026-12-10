@@ -780,6 +780,31 @@ fn sem_offset(c: SemanticContext*, n: void*): usize {
     return at;
 }
 
+// Position text for diagnostics that name other source nodes, such as the
+// members of a dependency cycle or an instantiation frame. Byte offsets move
+// with every imported grammar edit; the line and column within the node's
+// own file stay readable and stable.
+export fn sem_position_text(c: SemanticContext*, n: void*): u8* {
+    var at: usize = sem_offset(c, n);
+    var line: u64 = 1;
+    var column: u64 = 1;
+    var i = sem_source_base(c, n);
+    while i < at && c.source[i] != 0 {
+        if c.source[i] == 10 {
+            line++;
+            column = 1;
+        } else {
+            column++;
+        }
+        i++;
+    }
+    var text = sem_cat(c, "line ", sem_decimal(c, line));
+    if !sem_ok(c) { return text; }
+    text = sem_cat(c, text, ", column ");
+    if !sem_ok(c) { return text; }
+    return sem_cat(c, text, sem_decimal(c, column));
+}
+
 fn sem_ok(c: SemanticContext*): bool {
     return c.program.resource.error == WorkBudgetError.None && c.program.error.length == 0;
 }
@@ -862,32 +887,12 @@ export fn sem_fail(c: SemanticContext*, n: void*, text: u8*): void {
             break;
         }
         sem_push_checked(c, seen, use);
-        var at: usize = sem_offset(c, use);
-        var line: u64 = 1;
-        var column: u64 = 1;
-        var i = sem_source_base(c, use);
-        loop {
-            if !(i < at && c.source[i] != 0) {
-                break;
-            }
-            if c.source[i] == 10 {
-                line++;
-                column = 1;
-            } else {
-                column++;
-            }
-            i++;
-        }
         var step18 = sem_tokens(c, use);
         var step19 = sem_cat(c, "\nInstantiated by ", step18);
         text = sem_cat(c, text, step19);
-        var step21 = sem_decimal(c, line);
-        var step22 = sem_cat(c, " at line ", step21);
-        text = sem_cat(c, text, step22);
-        var step24 = sem_decimal(c, column);
-        var step25 = sem_cat(c, step24, ".");
-        var step26 = sem_cat(c, ", column ", step25);
-        text = sem_cat(c, text, step26);
+        text = sem_cat(c, text, " at ");
+        text = sem_cat(c, text, sem_position_text(c, use));
+        text = sem_cat(c, text, ".");
         use = sem_instantiation_use(c, use);
     }
     if !sem_ok(c) { return; }

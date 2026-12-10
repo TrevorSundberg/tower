@@ -1,0 +1,1 @@
+countof requires a fixed-size array, got u8*; pass the element count with the pointer

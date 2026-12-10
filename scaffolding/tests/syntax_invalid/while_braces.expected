@@ -1,1 +1,1 @@
-Unexpected 'break'. Expected '-', '*', '+', '|=', '?', '&&', among other valid continuations.
+Unexpected 'break'. Expected '-', '*', '+', '|=', '?', 'not_eq', among other valid continuations.

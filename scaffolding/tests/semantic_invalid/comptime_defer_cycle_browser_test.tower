@@ -4,5 +4,5 @@ test() {
     var error = rejection_message("comptime_defer_cycle.tower");
     defer free(error);
     assert(stage_error_offset() == 135, "Unexpected source byte offset");
-    assert(rejection_equal(error, "Compile-time dependency cycle: 21156 -> 21156"), error);
+    assert(rejection_equal(error, "Compile-time dependency cycle: line 4, column 23 -> line 4, column 23"), error);
 }

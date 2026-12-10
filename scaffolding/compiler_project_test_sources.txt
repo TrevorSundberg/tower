@@ -3,6 +3,7 @@ compiler/syntax_session_format_inputs/comments.expected
 compiler/syntax_session_format_inputs/declarations.expected
 compiler/syntax_session_format_inputs/declarations_foundation.expected
 compiler/syntax_session_format_inputs/increment.expected
+compiler/syntax_session_format_inputs/range_for.expected
 compiler/syntax_session_format_inputs/refusal.expected
 examples/increment.tower
 examples/inference.tower

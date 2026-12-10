@@ -88,7 +88,9 @@ fn flow_trial(workers: usize, mode: FlowCase): u32 {
     var c: SemanticContext = default;
     sem_context_init(&c, &program);
     c.generics = generic_begin(root);
-    c.source = "";
+    // Positions in cycle diagnostics come from this text: offset 17 is line 2,
+    // column 9 and offset 41 is line 3, column 16.
+    c.source = "line one\nline two is here\nline three is longer still\n";
     var budget: WorkBudget = default;
     sem_require(work_budget_init(&budget, workers, FlowGraphBytes, FlowGraphRevision));
     work_dispose(&c.queries);
@@ -97,6 +99,10 @@ fn flow_trial(workers: usize, mode: FlowCase): u32 {
     var second = flow_function(&c, 29, mode == FlowCase.Ordered);
     var input = sem_create(root);
     sem_attach(input, KOperand).start = 41;
+    // Diagnostics read positions from the parser match, as flow_function sets.
+    var input_syntax = bits(ParserMatchData*, compiler_world_component(compiler_node_world(input), input, CompilerParserMatch));
+    sem_require(input_syntax != null);
+    input_syntax.start = 41;
     var producer = work_request(&c.queries, input, convert(u32, SemanticQuery.Evaluation), 0);
     sem_require(producer != 0);
     if mode != FlowCase.Cycle { sem_require(work_seal(&c.queries, producer)); }
@@ -173,7 +179,7 @@ fn flow_trial(workers: usize, mode: FlowCase): u32 {
             flow_check(state == SemanticPumpResult.Waiting && program.error.length == 0,
                 "Ordinary flow suspension does not diagnose a cycle", &failures);
             sem_flows(&c);
-            flow_check(program.error_offset == 17 && sem_equal(program.error.data, "Flow dependency cycle: 17 -> 41 -> 17"),
+            flow_check(program.error_offset == 17 && sem_equal(program.error.data, "Flow dependency cycle: line 2, column 9 -> line 3, column 16 -> line 2, column 9"),
                 "Quiescent late owner selects a deterministic dependency path", &failures);
         } else { if delayed {
             dependencies.length = 0;

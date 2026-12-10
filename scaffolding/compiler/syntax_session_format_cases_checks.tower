@@ -104,4 +104,10 @@ fn check_format_affixes(): void {
     var wanted = case_file("compiler/syntax_session_format_inputs/affixes.expected");
     defer free(wanted.data);
     case_check_twice(input.data, wanted);
+
+    var range = case_file("compiler/syntax_session_format_inputs/range_for.tower");
+    defer free(range.data);
+    var range_wanted = case_file("compiler/syntax_session_format_inputs/range_for.expected");
+    defer free(range_wanted.data);
+    case_check_twice(range.data, range_wanted);
 }

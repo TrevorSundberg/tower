@@ -20,6 +20,11 @@
             total += i;
 //                ^^ keyword.operator.tower
         }
+        for (var i = 0 .. count) {
+//      ^^^ keyword.control.tower
+//                     ^^ keyword.operator.range.tower
+            total += i;
+        }
         return total;
 //      ^^^^^^ keyword.control.tower
     }
@@ -53,6 +58,9 @@
     defer free(empty);
 //  ^^^^^ keyword.control.tower
 //        ^^^^ support.function.tower
+    var lanes: u8[4];
+    var lane_count = countof(lanes);
+//                   ^^^^^^^ support.function.tower
     // "for" and /* text */ stay comments
 //  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.double-slash.tower
     /* begin comment

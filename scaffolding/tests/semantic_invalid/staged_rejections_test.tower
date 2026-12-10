@@ -96,3 +96,11 @@ test() {
 test() {
     check_fixture_rejection("tests/semantic_invalid/declaration_index_type.tower", "declaration_index_type.expected", 79, 4, 27);
 }
+
+test() {
+    check_fixture_rejection("tests/semantic_invalid/range_bounds.tower", "range_bounds.expected", 234, 10, 23);
+}
+
+test() {
+    check_fixture_rejection("tests/semantic_invalid/countof_pointer.tower", "countof_pointer.expected", 115, 5, 15);
+}

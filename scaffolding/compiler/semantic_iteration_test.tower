@@ -13,6 +13,34 @@ fn first_even(items: i32[5]*, visits: usize*): i32 {
     return -1;
 }
 
+// countof reads the array type, so these declarations exercise a forward
+// module reference, a field, a generic instantiation and an unevaluated call.
+var declared_count = countof(later_lanes);
+var later_lanes: u16[7];
+
+struct LaneRecord {
+    lanes: u8[6];
+}
+
+fn lanes_in(T: type, values: T*): usize {
+    return countof(*values);
+}
+
+fn counted_lanes(calls: usize*): u8[6]* {
+    *calls += 1;
+    return null;
+}
+
+fn range_start(checks: usize*): i32 {
+    *checks += 1000;
+    return 0;
+}
+
+fn range_end(checks: usize*): i32 {
+    *checks += 1;
+    return 5;
+}
+
 test() {
     var items: i32[5] = {1, 2, 3, 4, 5};
     var calls: usize = 0;
@@ -29,6 +57,41 @@ test() {
     assert(calls == 2, "Each foreach evaluates its source once");
     assert(digits == 1102130405, "Borrowed writes respect continue and break");
     assert(items[0] == 11, "Assigning the copied item leaves the array unchanged");
+    var range_total: i32 = 0;
+    for (var i = 0 .. 4) { range_total += i; }
+    assert(range_total == 6, "Range for is lower-inclusive and upper-exclusive");
+    var empty_range: i32 = 0;
+    for (var i = 3 .. 3) { empty_range += 1; }
+    assert(empty_range == 0, "An empty range does not execute");
+    var indexed: i32 = 0;
+    var count: usize = 5;
+    for (var i = 1 .. count) { indexed = indexed * 100 + items[i]; }
+    assert(indexed == 2130405, "A literal start takes the typed end's type and indexes the array");
+    var declared: u8 = 0;
+    for (var i: u8 = 250 .. 255) { declared += 1; }
+    assert(declared == 5, "A declared counter type constrains both bounds");
+    var checks: usize = 0;
+    var visited: i32 = 0;
+    for (var i = range_start(&checks) .. range_end(&checks)) {
+        if i == 1 { continue; }
+        if i == 3 { break; }
+        visited = visited * 10 + i;
+    }
+    assert(checks == 1004, "The start runs once and the end is re-read before every test");
+    assert(visited == 2, "Range bodies honor continue and break");
+    var pairs: i32 = 0;
+    for (var row = 0 .. 3) { for (var column = row .. 3) { pairs += 1; } }
+    assert(pairs == 6, "Nested ranges may start from the enclosing counter");
+    var counted: i32 = 0;
+    for (var i = 0 .. countof(items)) { counted += items[i]; }
+    assert(counted == 35 && countof(items) == 5, "countof bounds a range over the whole array");
+    var grid: i32[2][3];
+    assert(countof(grid) == 3 && countof(grid[0]) == 2, "countof reads the outer dimension of a nested array");
+    var record: LaneRecord;
+    var lane_calls: usize = 0;
+    assert(countof(record.lanes) == 6 && countof(*counted_lanes(&lane_calls)) == 6 && lane_calls == 0,
+        "countof reads a field and never evaluates its operand");
+    assert(lanes_in(&grid) == 3 && declared_count == 7, "countof follows generic and forward array types");
     var visits: usize = 0;
     assert(first_even(&items, &visits) == 2, "Return the first even element");
     assert(visits == 2, "Run deferred cleanup for both visited elements");

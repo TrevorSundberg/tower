@@ -35,7 +35,7 @@ fn ide_formatter_suite(path: u8*): bool {
 fn ide_formatter_snapshot(owner: IdeExecution*, modules: void*): bool {
     owner.format_inputs = frontend_modules_create();
     if owner.format_inputs == null { return false; }
-    var paths: u8*[14];
+    var paths: u8*[16];
     paths[0] = "compiler/syntax_session_format_inputs/affixes.expected";
     paths[1] = "compiler/syntax_session_format_inputs/affixes.tower";
     paths[2] = "compiler/syntax_session_format_inputs/comments.expected";
@@ -46,10 +46,12 @@ fn ide_formatter_snapshot(owner: IdeExecution*, modules: void*): bool {
     paths[7] = "compiler/syntax_session_format_inputs/increment.expected";
     paths[8] = "compiler/syntax_session_format_inputs/increment_suffix.tower";
     paths[9] = "compiler/syntax_session_format_inputs/literal.tower";
-    paths[10] = "compiler/syntax_session_format_inputs/refusal.expected";
-    paths[11] = "compiler/syntax_session_format_inputs/refusal.tower";
-    paths[12] = "examples/increment.tower";
-    paths[13] = "tests/increment_builtin.tower";
+    paths[10] = "compiler/syntax_session_format_inputs/range_for.expected";
+    paths[11] = "compiler/syntax_session_format_inputs/range_for.tower";
+    paths[12] = "compiler/syntax_session_format_inputs/refusal.expected";
+    paths[13] = "compiler/syntax_session_format_inputs/refusal.tower";
+    paths[14] = "examples/increment.tower";
+    paths[15] = "tests/increment_builtin.tower";
     for (var i: usize = 0; i < sizeof(decltype(paths)) / sizeof(u8*); i++) {
         var bytes: vector(u8) = default;
         defer vector_dispose(&bytes);

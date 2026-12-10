@@ -1,0 +1,5 @@
+import tower;
+
+// A pointer does not record how many elements it addresses.
+var text: u8* = "lanes";
+print(countof(text));

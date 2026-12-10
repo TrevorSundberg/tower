@@ -1,0 +1,12 @@
+import tower;
+
+// Both bounds of a counted range share the counter's type. The diagnostic
+// names the bound that disagrees, not the generated comparison.
+fn count(): usize {
+    return 4;
+}
+
+var first: u32 = 1;
+for (var i = first .. count()) {
+    print(i);
+}

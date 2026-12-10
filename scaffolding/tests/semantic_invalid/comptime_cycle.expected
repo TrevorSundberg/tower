@@ -1,1 +1,1 @@
-Compile-time dependency cycle: 21112 -> 21112
+Compile-time dependency cycle: line 2, column 26 -> line 2, column 26

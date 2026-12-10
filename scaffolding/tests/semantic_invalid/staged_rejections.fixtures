@@ -22,3 +22,5 @@ comptime_generic_selected
 inference_alias_invalid
 declaration_index_cycle
 declaration_index_type
+range_bounds
+countof_pointer

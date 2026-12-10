@@ -90,6 +90,10 @@ parse CoreType |= TowerDecltype;
 parse TowerExpression |= TowerDecltype;
 parse TowerComptime = 'comptime' '(' $value:TowerExpression ')';
 parse TowerExpression |= TowerComptime;
+// Element count of a fixed-size array as a usize constant. Like decltype, the
+// operand is checked for its type and never evaluated.
+parse TowerCountof = 'countof' '(' $value:TowerExpression ')';
+parse TowerExpression |= TowerCountof;
 // Type positions accept the same operands as calls. Semantic parameter roles
 // decide whether an operand denotes a type or a staged integer value.
 parse CoreTypeArgument = CoreOperand;
@@ -135,3 +139,13 @@ parse Statement = CoreDeclare | CoreBlock | CoreIf | CoreLoop | CoreBreak | Core
                  | CoreReturn | CoreStruct | CoreEnum | CoreExternal | CoreExport
                  | TowerMatch | TowerWhile | TowerFor | TowerForeach | TowerDefer
                  | TowerExpressionStatement | CoreAttributed | TowerTest | TowerConditionalDeclaration;
+// Counted traversal expands to the existing checked for-loop. The half-open
+// interval keeps the familiar lower-inclusive, upper-exclusive convention and
+// follows the expression evaluation rules of that loop: the start runs once and
+// the end is re-read before every test. Without a declared type the counter
+// takes the common type of both bounds, so a literal bound follows a typed
+// peer exactly as it does in a comparison. `decltype` evaluates nothing.
+parse Statement |= 'for' '(' 'var' $name:Identifier '=' $start:TowerExpression '..' $end:TowerExpression ')' $body:CoreBlock
+    => replace { for (var $name: decltype($start + $end) = $start; $name < $end; $name += 1) $body };
+parse Statement |= 'for' '(' 'var' $name:Identifier ':' $type:CoreType '=' $start:TowerExpression '..' $end:TowerExpression ')' $body:CoreBlock
+    => replace { for (var $name: $type = $start; $name < $end; $name += 1) $body };
