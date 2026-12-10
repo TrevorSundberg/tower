@@ -215340,3 +215340,479 @@ Compile and run `scaffolding/benchmarks/intgine/crude_port/match_scoring_check.t
 All 360 operations across 40 scenarios matched, including signed overflow, ties, teams outside the valid range, inactive controllers, disabled and missing owners, repeated captures, and a win observed on the following frame. The original made 108 controller updates, encountered six missing-owner failures, emitted 50 events and ended 18 matches. Both 20,000-byte result streams had SHA-256 `6ed326e8af3d9561f3bede1120bf8235a28bf90d005da66053406c75ce731f34`. The input hash was `bb36ef6c476dabaa1f38247f17f5bf2672c31708348ad9975ce9f7ce54d3f474`. Twenty-five paired fixtures now reach 3,042/8,831 instrumentable C# lines, 1,592/5,183 branch outcomes and 511/1,429 methods. The scoring fixture added 90 lines, 67 branch outcomes and 13 methods to the union. Setup contributes to these totals. They do not measure executable parity for a complete match.
 
 On the same Linux x86-64 Ryzen 7 7800X3D core, five alternating samples of ten fresh native or .NET 8 processes followed a warmup batch for each. Every run compared its result bytes. Ten Tower processes used 0.04 s wall, 0.00–0.02 s user, 0.01–0.03 s system and 3,100–3,300 KiB peak RSS. Ten original processes used 1.13–1.16 s wall, 0.61–0.68 s user, 0.15–0.22 s system and 42,496–42,556 KiB peak RSS. These include fixture setup, startup, trace output and comparison. Scoring alone, complete match time and retained gameplay memory are still unmeasured. The separate hill accrual, pylon/generator victory, timeout and world update paths remain open.
+## Graphics library: GPU timestamp contract, December 10, 2026
+
+Graphics owns the runtime graphics library. The first task is to list what the
+Draw renderer still does in C or directly through a backend, move the next item
+into the common library and test it on every backend this machine can run.
+
+### Draw inventory at `3d34bef8`
+
+`draw.c` (3,211 lines) still records Vulkan directly. The call census by
+function: `vkCmdBindPipeline` 39, `vkCmdWriteTimestamp2` 30, `vkCreateGraphicsPipelines` 22,
+`vkCmdBindDescriptorSets` 22, `vkCmdPushConstants` 20, `vkCmdDispatch` 18,
+`vkCreateComputePipelines` 15, `vkCmdDrawIndexedIndirectCount` 15, `vkCmdBeginRendering`
+and `vkCmdEndRendering` 11 each, `vkCmdCopyBuffer` 10, `vkCmdSetViewport`,
+`vkCmdSetScissor` and `vkCmdBindIndexBuffer` 8 each, `vkCmdCopyImageToBuffer` 6,
+`vkCmdDispatchIndirect` 5, `vkCreateQueryPool` 3, `vkCmdFillBuffer` 3,
+`vkCmdBindVertexBuffers` 3, and one or two uses each of query result reads,
+image and view creation, blits, buffer-to-image copies and samplers. Draw's
+own `tower/` modules already own the device, swapchain and command submission
+(`vulkan_device`, `vulkan_wsi`, `vulkan_commands`), buffer allocation and
+uploads (`buffer_services`, `buffer_upload`), and the profile reader
+(`frame_profile.tower`, which calls `vkGetQueryPoolResults` itself).
+
+| Area | Still direct in Draw | Common library before this change |
+| --- | --- | --- |
+| Devices and queues | Instance, physical selection, device and queue creation in Draw Tower; WebGPU adapter and device in JavaScript | Backend-specific Tower modules only |
+| Swapchains | Acquire, present, recreation and offscreen targets in Draw Tower and C | Vulkan presentation modules, browser frame provider |
+| Buffers | Allocation, uploads, fills, copies and barriers | `GpuBuffer`, copies, ranges and readback on all four providers |
+| Textures | Images, views, samplers, buffer and image copies, blits | Backend-specific helpers only (the parallel texture slice is in progress) |
+| Pipelines | Descriptor layouts and sets, 22 graphics and 15 compute pipelines, push constants | Single-binding buffer pipelines with up to two vertex streams |
+| Render passes | Dynamic rendering with depth and several attachments, viewport and scissor | One cleared color attachment |
+| Compute | Direct and indirect dispatch | Direct dispatch |
+| Draws | Indexed indirect count draws with index buffers | Direct and single indirect draw; indexed-indirect range checks |
+| Readback | Image to buffer copies and mapped completion | Buffer expectations and the vertex count report |
+| Timing queries | Four timestamp pools (53, 66, 5 and 2 queries) written at 30 sites, copied or read back for the frame profile | Nothing on any backend |
+
+Timing queries were selected first: they are absent from every provider, Draw
+uses them at more sites than any other missing operation, and the hardware
+acceptance rules require GPU timestamps beside the pixel check. The slice is
+independent of the concurrent texture slice recorded in
+`docs/graphics-runtime-journal.md`.
+
+### Contract
+
+`library.graphics.gpu` gains `GpuTimestampSet`, `GpuTimestampResolve` (512,
+WebGPU's `QUERY_RESOLVE`), `GpuTimestampResolveAlignment` (256),
+`GpuTimestampBytes` (8), `GpuTimestampNone`, `gpu_timestamps`,
+`gpu_time_next_pass`, `gpu_resolve_timestamps` and `gpu_timestamp_period`.
+`library.graphics.gpu_readback` gains `gpu_report_timestamps`. Timestamps are
+written only at pass boundaries, which is the one placement that Vulkan,
+WebGPU's `timestampWrites`, D3D12's `EndQuery` and Metal's pass sample buffers
+all support. Arming is consumed by the next pass, each index is written at most
+once per frame, resolving an unwritten index is refused (Vulkan would otherwise
+wait forever with `VK_QUERY_RESULT_WAIT_BIT`), and submitting with an unused
+arming is refused. The range rules are plain Tower in
+`library/graphics/timestamp_range.tower` with a three-case unit test.
+
+The Vulkan frame provider creates one query pool per set, resets it on the
+device inside the frame's recording, writes top-of-pipe before `vkCmdBeginRendering`
+or the first compute command and bottom-of-pipe after `vkCmdEndRendering` or the
+compute pass barrier, resolves with `vkCmdCopyQueryPoolResults` and a transfer
+to host barrier, and masks nothing: both tested devices report 64 valid bits.
+The readback reports `timestamp_period_ps` and `timestamp[i]` lines and fails
+on a decreasing sequence. `gpu_present` on an offscreen Vulkan frame now
+completes the frame like `gpu_submit`, so the shared fixture ends with the same
+`gpu_present` call on every provider. The browser provider requests
+`timestamp-query` when the adapter offers it, refuses `gpu_timestamps` by name
+when the device lacks it, turns the arming into the pass descriptor's
+`timestampWrites`, resolves with `resolveQuerySet`, and appends the ticks to the
+frame summary shown in the output pane.
+
+### Evidence
+
+`scaffolding/tests/gpu_timestamps/timed_indirect.tower` is the indirect example
+with both passes timed. `check_vulkan.sh` builds the headless host with the
+bootstrap compiler, emits the three pinned SPIR-V stages from their Tower
+sources with the native compiler (digests `4183cf72…`, `5c50568f…`,
+`cd6708d5…`, matching `examples/native_gpu_indirect/window.tower`) and runs
+with the Khronos validation and synchronization layers.
+
+| Run | Selected device | Driver | Period | Compute pass | Render pass | Capture | Validation |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| hardware | NVIDIA GeForce RTX 4060 Ti, vendor 4318, device 10245, Vulkan 1.4.357, discrete | 620.73.04 | 1 ns | 2,464 ns | 280,448 ns | SHA-256 `e98131bb…`, 1,296,000 bytes | 0 messages |
+| software | llvmpipe (LLVM 15.0.6, 256 bits), CPU | Mesa 22.3.6 | 1 ns | 93,360,617 ns | 50,733,519 ns | same digest | 0 messages |
+
+The checked-in `flat_vertex.spv` under `examples/shader_indirect/shaders` is
+988 bytes and differs from the 956-byte compiler output that the window
+example pins, so the script generates the stages instead of copying files.
+The host machine first needed `libegl1`: without the glvnd EGL dispatcher the
+NVIDIA ICD failed `vk_icdNegotiateLoaderICDInterfaceVersion` with
+`VK_ERROR_INITIALIZATION_FAILED` and only lavapipe enumerated.
+
+The browser check is `playground/tests/browser/gpu-timestamps.spec.mjs`, which
+runs the identical fixture source in the Playground. Its result is recorded in
+the qualification note below. D3D12 and Metal did not run on this Linux host
+and their frame providers do not yet export the timestamp operations; that is
+the next increment, with recording tests against the existing vtable and
+selector doubles.
+
+The browser check passed on the idle machine in 9.2 seconds against the site
+built from this tree. Chromium's WebGPU adapter was the NVIDIA GeForce RTX
+4060 Ti through ANGLE's Vulkan backend (vendor `nvidia`, architecture
+`lovelace`, device `0x2805`, not a fallback adapter) with `timestamp-query`
+available. The four reported nanosecond ticks were 1796878955480508416,
+1796878955480513536, 1796878955480521760 and 1796878955480526848: 5,120 ns for
+the compute pass and 5,088 ns for the render pass at the browser's developer
+timestamp resolution. The graphics examples are not in the public catalog; the
+test installs the archived regression catalog route the way the graphics
+project tests do, and waits for the stock run before replacing the source.
+
+### Qualification and the commit hook's build cache
+
+The first shakedown of this tree with `TOWER_BUILD_JOBS=14` on this machine
+(Intel Xeon E5-2676 v3, 24 threads) took 3,152 seconds. Its native core lanes
+passed in 203 seconds, but the LLVM reactor phase alone took 1,303 seconds
+because the scratch build directories were cold and the WebAssembly LLVM build
+compiles 1,788 objects at ten parallel jobs. Under that load the Node
+determinism test timed out at 120 seconds and 29 browser cases failed on
+their 30-second timers, including this timestamp test, before it had its
+catalog route. Jenkins' successful release checks (`tower-release-check-578b8b4286`,
+1,183 seconds, and main build 406, 1,038 seconds) spend 13 to 44 seconds in
+the same phase because the executor reuses its qualification workspace, and
+most other release-check jobs were aborted at the 20-minute limit.
+
+The tracked pre-commit hook used a fresh temporary directory for every
+qualification, so a cold LLVM build was unavoidable locally. It now keeps one
+stable scratch directory per repository under `~/.cache/tower-precommit`,
+recreates the `source` clone of the exact staged tree on every run, and reuses
+the build directories beside it exactly as Jenkins does. It also fetches the
+pinned submodule commits from the superproject's own module stores when
+present instead of downloading them again. The gate itself is unchanged: the
+full recipe, the exact tree against current main, and the 20-minute budget
+measured from the start of the hook. `tests/test-precommit-gate.py` still
+exercises `checkout_candidate` and the receipt checks.
+
+### D3D12 and Metal timestamp providers, built without device runs
+
+The D3D12 frame provider creates one `D3D12_QUERY_HEAP_TYPE_TIMESTAMP` heap per
+set through `ID3D12Device::CreateQueryHeap` (vtable slot 39, IID
+`0d9658ae-ed45-469e-a61d-970ec583cab4`), records `EndQuery` (slot 53) before a
+pass's first command and after its last, resolves with `ResolveQueryData`
+(slot 54) after transitioning the destination to the copy destination state,
+and reads `ID3D12CommandQueue::GetTimestampFrequency` (slot 16) once for the
+period. `frame_commands_test.tower` drives those slots with doubles on Linux:
+one heap of four, the `EndQuery` sequence 0, 1, 3, 2 across a fully timed, an
+end-only and a begin-only compute pass, a resolve of four ticks at offset 256
+into a copy destination buffer without a barrier, and a period of 0.5 ns at a
+2 GHz frequency. `prepare_indirect.sh` runs it beside the sample asset test,
+and `shared_sample.tower` still compiles for `x86_64-pc-windows-msvc`.
+
+The Metal provider requires `supportsCounterSampling:` at stage boundaries,
+selects the device's `timestamp` counter set, allocates a shared
+`MTLCounterSampleBuffer` per set, and attaches it to the first sample buffer
+attachment of the render pass descriptor (vertex start, fragment end) or of a
+`MTLComputePassDescriptor` (encoder start and end) when a pass is armed. A blit
+encoder resolves the range into the destination buffer, eight bytes per tick,
+and the period is the ratio of the CPU and GPU clock deltas from
+`sampleTimestamps:gpuTimestamp:` between the first set and the query. The
+arming bookkeeping has a Linux test in `frame_encoding_test.tower`, and
+`frame_arm64.tower` cross-compiles to an `arm64-apple-macos11` object with the
+new code. Windows and macOS device execution did not run on this Linux host.
+
+The Windows and Apple handoff packages treat the whole `scaffolding` tree as
+an input, so every graphics change rebuilds them: 229 seconds alone and 900
+seconds beside the cold LLVM build in the warm run. Their cache reused a
+package only when the saved producer commit was an ancestor of the current
+revision, which a qualification candidate committed beside main never is.
+`check-platform-handoffs.sh` now also records a SHA-256 digest of the input
+blobs with each saved package and reuses the package whenever the candidate's
+digest matches, keeping the ancestry rule as the fallback for older archives.
+The digest ignores commits outside the inputs: main `6b18ce88` and `23a86676`
+hash alike, and an excluded path changes the result when it is omitted.
+
+The hook also records each passing local run as
+`tower-presubmit-local/<base>/<tree>.json` beside the Jenkins receipts and
+reuses it only for the identical tree and base, which is what the pre-push
+check asks for immediately after a commit. A different base or tree still
+runs the whole recipe again.
+
+The first hook-qualified run of tree `f8df531e` against main `c590d440` used
+77 seconds for the clone and submodules, 195 seconds for the core lanes, 228
+seconds for the bootstrap comparison, 483 seconds for the handoff rebuild and
+146 seconds for the warm LLVM reactors, then failed at 1,162 seconds when its
+browser server found port 4173 held by the other checkout's Playwright run.
+Runs on one machine must not overlap: both the server port and the CPU are
+shared, and the overlapping runs of both checkouts failed. The browser recipe
+files are pinned by `release-browser-spec.sha256`, so the Playwright
+configuration stays unchanged and qualification waits for a quiet machine
+instead. The handoff cache keeps a digest-keyed copy of each package under
+`by-input` for a week so two checkouts no longer replace each other's packages.
+
+Recreating the qualification clone on every run gave every source a new
+timestamp, so each run rebuilt the native, sanitizer and tool trees from
+scratch: the core lanes took 195 to 216 seconds against 72 on Jenkins build
+406. The hook now reuses its scratch clone the way Jenkins reuses a
+workspace. It checks out the candidate with `-f`, resets, runs
+`git clean -ffdx` in the repository and every submodule, and refuses to run
+if `git status --ignored` still reports anything. Unchanged files keep their
+timestamps, so Ninja rebuilds only what the candidate changed, while build
+outputs inside the checkout are still removed. `tests/test-precommit-gate.py`
+now reuses its checkout for a second tree and checks the tree, a discarded
+local edit, removed untracked and ignored files and an unchanged timestamp.
+With the clean step disabled the same test fails with "The reused
+qualification checkout is not clean."
+
+Measured browser load: Jenkins build 406 ran 217 cases with six workers in
+9.4 minutes from 2,938 seconds of summed test time. The other checkout's
+uncontended run on this machine needed 3,655 seconds of summed test time for
+212 cases. Five in-browser compiler rebuild tests account for 1,128 of those
+seconds (shader emitter 474, converged object set 222, first comment edit
+174, first operation edit 144, rebuild and reset 114).
+
+### Graphics continuation on fcaf2c07e
+
+The inherited hook run on tree `926a0221caaa3569d5a9289e9f77e353f453962d`
+against `c590d440` waited 30 seconds for a quiet machine and stopped at the
+20-minute deadline (exit 124, 1,201 seconds including hook exit). Core took
+81 seconds, bootstrap comparison 125 seconds and site packaging 68 seconds.
+Six Chromium workers and the Node suites shared the 11.52-CPU quota. C source
+and project cases saw “Updating…” at their 10-second deadlines. The first
+mobile operation edit was still compiling at 240 seconds. The log and build
+traces identify the failing stage. This run produced no qualifying archive.
+
+Draw main `9445eb2` retains 30 timestamp writes in `draw.c`. The timestamp
+increment is the primary task. The texture and indexed-draw worktrees have
+separate unpublished changes. Staged timestamp work was reapplied to current
+Tower main and both project-journal additions were kept.
+
+Arming a native timestamp pass now checks slot availability. Each backend
+marks the slot when its encoder accepts the boundary. This closes the gap
+where Vulkan could enqueue a waiting resolve ahead of the timestamp write.
+D3D12 assertions cover unset, begin-only and completed states. Metal asserts
+an armed descriptor has no written indices until encoder creation succeeds.
+The WebGPU bridge tracks the written indices of each query set. All six
+Tower tests in timestamp_range_test, frame_commands_test and frame_encoding_test
+passed with the Linux bootstrap and one worker.
+
+The timed indirect frame checks the guarded count and mapped ticks in separate
+buffers. The Vulkan host hashes the pixels after fence completion. The native
+indirect Makefile builds its three shader stages and validates their SPIR-V.
+With the hardware and software ICDs selected individually, both full 720 × 450
+RGBA8 images matched `e98131bb0d205c7e4b198feca209cb9d8b6aa3ba0f9d40b553dbbcd42b189b9d`.
+Both runs reported three vertices and zero validation warnings or errors.
+The physical RTX 4060 Ti, NVIDIA 620.73.04, reported a 1 ns period and single
+compute/render intervals of 2,208/274,112 ns on the quiet-machine rerun.
+The earlier 2,688/281,728 ns observation overlapped another checkout’s build
+and is excluded from performance comparisons. The CPU reference was llvmpipe,
+Mesa 22.3.6, LLVM 15.0.6.
+
+The desktop shared-canvas test now includes the timestamp fixture. It reuses
+the archived-catalog setup, browser, indirect shaders and presentation trace
+of the existing draw workflow. It retains the previous timestamp-order,
+positive end and unsupported-feature assertions and reads the actual
+presented adapter and two pixels before recording timestamps. The isolated
+hardware run on NVIDIA 0x2805 with Vulkan driver 620.73.04 passed with
+triangle RGBA f59136ff, clear RGBA 112233ff and ordered ticks. Windows
+and macOS runners now include the same Tower entry in the indirect matrix
+and drawable check. The Linux cross-build produced x64 COFF and arm64 Mach-O
+objects. Native Windows and macOS runs are pending.
+
+The pre-commit workspace is locked during checkout, qualification and packaging.
+The signed Jenkins receipt remains the sole persisted shortcut through the hook.
+The complete local run is required for a new tree. Qualification logs, tree IDs
+and timings are retained under the checkout's Git directory in graphics-evidence.
+
+At 08:53 UTC the timed fixture repeated its completed guarded readbacks and
+pixel checks on this Linux host. Vulkan hardware and llvmpipe used separate
+ICDs and output directories. Chromium's presented WebGPU adapter identified
+NVIDIA RTX 4060 Ti (0x2805), Vulkan driver 620.73.04, fallback false.
+The desktop fixture checked the triangle and clear pixels and recorded four
+ordered ticks. These are single-frame observations. The Metal provider now
+matches the framework's exported timestamp counter set, requires a resolve
+destination allocated with the correct usage on this frame, checks the Metal
+counter error sentinel and reports a failed calibration if the clocks do not
+advance. Its contract assertions passed on Linux and its timed drawable guest
+cross-compiled for arm64. A Metal device run requires macOS.
+
+On the owner's disk request, bounded workspace, build and cache inventories
+identified 46 historical Ninja build directories. CMake source paths and
+Ninja output logs established ownership. The cleanup removed 15,323 generated
+intermediates (8,821,268,480 allocated bytes) with no open build roots. Free
+space increased from 121,285,758,976 to 130,177,695,744 bytes. The inventory
+and deletion receipt are in the checkout's graphics-evidence directory. The
+prior qualification's browser traces were moved there before its cache reuse.
+
+### Graphics qualification after the Linux SDK integration
+
+The hook tested tree `b84b1f03fbdffd693abf6212d7c3d04541e6a60a`
+against `fcaf2c07e084bacedd0cd61af26903558a184ed1` with zero queue wait.
+The recipe used LLVM 19, Node 22.23.5, 14 build jobs and six browser workers,
+with affinity restricted to one logical CPU per physical core. Native and
+sanitizer checks passed in 81 s, bootstrap comparison in 125 s, site packaging
+in 69 s and the five platform handoffs in 261 s. All 535 Node cases finished
+in 509 s with 533 passes and two skips. Both shared-canvas profiles passed.
+Playwright recorded 190 passes, two failures and two skips of 217 cases before
+the hook reached its 1,200 s deadline (exit 124, 1,201.043 s including teardown).
+Deployment verification and the final archive were outstanding.
+
+Two browser traces showed the old deadlines expired during ongoing work.
+The C-source case had already produced 42 on Graph and LLVM while Fast still
+showed Updating. The compiler-reset case was compiling a unit while the
+assertion waited for its intentional missing-import error. The assertions
+still require the same observable outcomes, with per-operation budgets of
+60 s and 240 s, respectively. The full qualification retains the 20-minute limit.
+On wide executors the bootstrap comparison now shares the platform lane,
+overlapping the independent site build. The four-slot lane runs its comparison
+and handoffs in sequence. Narrow executors retain their existing order.
+The recipe keeps every comparison, sanitizer, Node, browser and platform case.
+The staged Graphics increment and both journal additions were reconciled onto
+`5ec2b7b28c351a268594e4598cdcfdb93ad532a7`.
+
+Qualification on tree `f1dbff52ca62bb8f4408620cde147f611da37698`
+started at 09:20:47 UTC on base `5ec2b7b28`, queue wait zero. Core passed
+in 94 s. Bootstrap comparison took 130 s in the platform lane, overlapping
+the IDE reactor and link checks. Site packaging passed in 71 s. A second
+qualification launched from the separate texture checkout (hook PID 990774,
+scratch `/tmp/tower-precommit-wsf7hcwk`) and ran 13 native compiler workers
+when the browser suite started. Five browser cases failed, including two
+waiting for initial parsing to complete. Graphics stopped its own failed
+executor at 09:27:49 UTC, exit 143 after 422.678 s. Its browser traces are in
+`.git/graphics-evidence/f1dbff52-browser-traces`. No test or compiler process
+remained in the Graphics qualification workspace. This run cannot qualify a
+commit. Retry is queued behind the independent qualification. Draw main
+`1be8b38` still contains 30 direct timestamp writes in draw.c.
+
+The previous local hook used a separate lock for each clone. The two
+qualifications proved that independent build directories still compete for the
+same browser port and physical GPU. Local hooks from checkouts using this
+change now share a lock in the parent executor cache. The queue timer stops
+when the lock is acquired and the 1,200 s recipe timer starts at that point.
+The Node selected by the hook also leads PATH for npm child processes. The
+other clone's older hook lacks this lock, so its current run must drain first.
+
+On the same host, tree `fb596cf91f8ccbafceb44b5de9876031385a2c0e`
+waited 467.9 s for the executor lock. The hook was observed blocked on the
+held file descriptor before checkout, and started its recipe after release.
+Core passed in 81 s. The recipe received SIGTERM during bootstrap comparison
+and IDE reactor preparation; internal.sh exited 143. Wall time including the
+queue was 574.545 s. The memory cgroup reported zero OOM kills. No source
+identifying the sender of the signal was retained. Neither the browser suite
+nor packaging completed. This produced no qualifying result.
+New upstream `77ca1a6b3` independently introduced a lock at
+`$XDG_CACHE_HOME/tower/precommit/lock`. The reconciled hook now takes that
+same lock while retaining per-clone Ninja caches and exact-tree verification.
+
+### Graphics qualification under the 15-minute local deadline
+
+The owner set a local limit of 900 s from executor acquisition through site
+archive verification, retaining 1,200 s on Jenkins. Graphics stopped the
+old-budget run of ce99a161 on 77ca1a6b3 at 09:49 UTC. It did not qualify.
+The Git hook now times the clean checkout, submodules, complete internal.sh,
+archive creation and archive readback together. It records queue time before
+starting that clock. A Tower console reader flushes elapsed milliseconds
+with each output line so failed and interrupted runs retain their completed
+test checkpoints. The hook prints the log path and the slow-checkpoint follow-up.
+Two hook tests passed, including signed receipts, partial commits, outgoing
+trees and completion through archive readback in the synthetic checkout.
+The reader preserved long UTF-8 text and a last line without a newline, failed
+on /dev/full and retained its last flushed checkpoint after SIGTERM.
+
+In the b84b1f03 qualification the IDE reactor and tests took 51 s, the
+portable reactor 10 s and the threaded reactor 39 s. The hook now gives
+these Ninja builds stable private directories, like the native and LLVM
+builds. The site consumes explicit outputs copied from the completed builds.
+The complete desktop and mobile test inventory stays enabled. The Node
+browser-host fixtures previously awaited a separate filesystem request for
+each of 3,373 Tower sources before each test process could start. Reading the
+same files synchronously in the fixture retained the ordered path, text and
+builtin SHA-256 1211d81370fddbca1468e4b46735f222915938b7a0172d6c307756dfe29ce83e.
+One fresh Node 22 import on this host fell from 661 ms to 306 ms including
+the digest check. This measures fixture startup only.
+
+On the owner's second disk request, df and bounded du located 99.3 GiB in
+/tmp, 15.9 GiB in the workspace and 13.9 GiB under the agent's cache. After
+checking ownership and live processes, Graphics reclaimed 5,665,902,592
+allocated bytes from historical compiler intermediates, identical comparison
+outputs and exact duplicates of locked npm installations. Free space rose
+from 130,461,126,656 to 136,232,173,568 bytes. The paths and verification
+receipt are under .git/graphics-evidence/disk-0949-{roots,receipt}.tsv.
+
+Review of the Windows SDK found that the D3D12 timestamp heap enum is 1
+and its timestamp query enum is 2. The original mock compared the command
+against the provider's own constant. With independent SDK values in the mock,
+the old provider failed at EndQuery. The corrected provider passed and produced
+x64 COFF (SHA-256 79a91b9e9870b384675a688cc7383cbd35418b502e04121c0e3c705d0497ad93).
+Windows device execution is outstanding. The shared range tests now run during
+Windows handoff preparation. The SDK definitions are in Microsoft's
+[D3D12 query types](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_query_type)
+and [heap types](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_query_heap_type).
+Graphics stopped ebd5b7d3 at 172.173 s after discovering the enum error. Queue
+wait was zero. Its partial checkpoint file remains under .git/qualification-timings.
+The browser now consumes the armed descriptor after the encoder returns a pass.
+
+The consolidated WebGPU case detected a guest modified to report three ticks
+while its triangle and clear pixels still rendered. The deployed output contained
+three vertices and three timestamps. Its four-tick assertion failed. The original
+fixture was restored. The failure screenshot, trace and terminal report are in
+.git/graphics-evidence/missing-fourth-timestamp. Release traces keep browser
+events and capture a screenshot on failure, avoiding repeated filmstrip capture
+through every passing test. Jenkins build 418 recorded 667 s of Playwright and
+42 s of deployment verification. On wide executors the latter now runs after
+the Node checks on its private HTTP port while Playwright can finish independently.
+The final build waits for both. Serial executors retain the original order.
+
+Draw main 4fa427b still calls Vulkan directly for device creation in
+tower/vulkan_startup.tower, swapchains in tower/vulkan_wsi.tower and buffers in
+tower/vulkan_buffer_abi.tower. In draw.c there are 30 timestamp writes, two
+host query reads, one GPU query copy, 15 counted indexed draws, 22 graphics
+pipeline creations, 15 compute pipeline creations, 11 render pass starts,
+seven indirect dispatches, six image-to-buffer copies, one image creation,
+two image view creations and two queue submissions. Counted indexed drawing
+is queued behind timestamps in the Graphics worktree.
+
+Graphics tree 2fa61edbcdf76950b6d8911d1ef3abacb080a607 on
+77ca1a6b3d7dc1ac819d93b1f11dcc9ba96e207c failed the local gate at
+896.019 s, with 0.0 s queued. The retained log is
+.git/qualification-timings/77ca1a6b3d7dc1ac819d93b1f11dcc9ba96e207c/2fa61edbcdf76950b6d8911d1ef3abacb080a607-1796897499344375292.tsv.
+Core took 112 s, IDE reactor and tests 19 s, bootstrap comparison 140 s,
+LLVM reactors and compiler packaging 73 s, site packaging 77 s and Windows
+and Apple handoffs 385 s. The first complete builds populated the reusable
+threaded reactor and handoff caches. Playwright started at 399 s. The Node
+suite started at 739 s. The machine reached its 11.52-core quota. The browser
+reported 110 passes, four failures and two skips before termination. Archive
+verification was outstanding. All executor processes exited. The complete
+browser result directory was retained in .git/graphics-evidence.
+
+All four failures passed in isolation against the same packaged site. Desktop
+folder ownership took 15.3 s, custom Foundation restoration 8.5 s, document
+reload 16.7 s and mobile retired readback 18.6 s. The failing full run showed
+the editor still updating after Node started, with no second checkout running.
+The Node suite now runs up to four file processes. The delayed readback case
+waits for its specific GPU error before checking visibility. The mobile cold
+control starts in its fresh test page, eliminating a second editor startup. It
+retains the three backend requests, full 64 × 32 pixel digest and pane checks.
+Desktop still compares against a separate cold context after its retired draw.
+
+Graphics qualification 39807e15a1ccc6e6e34406300e2d95e8d764f535
+on 77ca1a6b3d7dc1ac819d93b1f11dcc9ba96e207c recorded 0.0 s
+queued. Playwright started at 313 s, 85 s earlier than the preceding
+run. Windows and Apple package verification took one second on a warm
+cache, the threaded reactor less than one second, LLVM 18 s and site
+packaging 76 s. The mobile bound-color test finished Base64 execution
+with the expected output on all three engines just after its ten-second
+poll timed out. Its final completion poll now uses the same 45 s budget
+as the pixel check. Asset, pane, cancellation and output checks still run.
+The recipe was stopped at 479.939 s when origin/main advanced. Its
+partial timings and failure attachments are in the local qualification
+and evidence directories. The local main now includes the new native
+WASI Preview 1 command support at b1e14199d.
+
+The isolated shader-emitter browser case passed in 325.36 s. Its four
+editor builds and two independent controls each compiled 25 entries.
+The restored outputs matched the packaging hashes, but the independent
+restore control uses the edited generator. Both controls are retained.
+
+On the 14-slot release executor the core and portable/IDE/threaded
+reactor builds can start together using disjoint Ninja trees. The
+accepted IDE reactor is copied before rebuilding it for release. Its
+original digest and the final native digest are checked before the
+Linux linker handoffs. Host-tool generation still waits for native core.
+Node tests and their children use four CPUs on the parallel release
+path. The five verified platform archive indexes share a complete tar
+via atomic renames under the existing producer lock.
+
+### Graphics follow-up on GPU timestamps and release timings
+
+The December 10 hardware check ran the shared compute and indirect-draw fixture on an NVIDIA GeForce RTX 4060 Ti with driver 620.73.04. Vulkan signaled the fence, produced three vertices, and returned a 1,296,000-byte RGBA8 frame with SHA-256 `e98131bb0d205c7e4b198feca209cb9d8b6aa3ba0f9d40b553dbbcd42b189b9d`. The four ordered timestamps measured 2,240 ns for compute and 275,136 ns for render on that frame. The separate llvmpipe reference matched the frame digest. Chromium selected the NVIDIA Vulkan adapter for WebGPU, returned four ordered timestamps and presented pixels `f59136ff` and `112233ff`. The Linux cross-builds cover Windows x64 and Apple arm64. Native D3D12 and Metal device runs are pending.
+
+At base `76657819d`, the staged tree `eb33d06ee` verified all five Windows and Apple handoffs. The complete run stopped at 896.073 seconds with zero queue wait. Playwright recorded 154 passes and two mobile profile skips. The remaining browser tests, Node tests and final site archive verification had yet to finish. The local receipts retain the full console, per-checkpoint timings and partial results.
+
+The packaged site listed 130 built-in modules. The editor and each worker issuing a cold canonical-source request previously fetched the manifest and the 130 module bodies individually. The Tower packager now also emits `builtin-sources.json` so each consumer can load the full ordered collection in one request. The individual module URLs and name manifest still ship. Deployment verification compares the bundle against all individually decoded sources, including browser UTF-8 BOM handling.
+
+On the RTX 4060 Ti machine the previous candidate's isolated full browser suite passed 215 cases with the two registered mobile skips in 789.228 seconds. Three pairs of fresh Chromium contexts loaded all 130 source modules with identical content and order. The median source load took 144.7 ms across 131 requests for individual files and 8.2 ms for the bundle. The packed asset contained 688,104 bytes. These timings cover source transport only.
+
+On the cold release at base `dac3aa4c5`, the packaged site was ready at 145.725 s. The Node suite waited until 430.159 s for the bootstrap comparison to release its make slot. The run completed all five target handoffs and 172 browser cases before the 896.034 s cutoff. The parallel release now allocates a make slot for each independent release check, caps the comparison at two jobs, and starts the existing semantic-port cases earlier in the Node test file order. The semantic assertions and fixtures are identical.
+
+The first run with the layout bootstrap started Node and Playwright within 2 ms of site completion. Two mobile assertions observed an empty output pane while execution still showed “Updating…”. Their traces contained no browser errors. Both cases passed against that frozen site after waiting for completion before checking the original output, in 50.3 s together. The 217 browser case identities and profiles are unchanged. Two cases that simulate an unavailable adapter now check zero submissions and run independently of the physical GPU lock. Both refusal cases and the locked Pong pixel regression passed in 38.1 s. Each real device case retains the physical-adapter lock, including Pong when selected alone.
