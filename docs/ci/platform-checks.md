@@ -44,8 +44,11 @@ five. The release runs the separate decimal and TextMate gate before packaging. 
 `check-language-ci.sh` launcher is excluded from native package inputs.
 If a recipe starts reading an excluded input, update the path
 selection in `check-platform-handoffs.sh` with that recipe.
-A shallow checkout can fetch up to 64 additional generations once per call
-to establish ancestry. When ancestry is still unknown the script packages
+A shallow checkout can fetch the target commit and up to 64 earlier
+generations into a temporary bare repository. The GitHub fetch requests
+commits and trees. The ancestry and path comparisons use these objects without
+transferring historical compiler binaries or changing the build checkout.
+When ancestry is still unknown the script packages
 the current revision. To produce a handoff for the current commit even
 after an unrelated edit, run the corresponding variant explicitly in the
 prepared release checkout, for example

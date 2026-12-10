@@ -50,9 +50,11 @@ verify() (
 # internal.sh runs the editor gate separately, before native packaging.
 shared_inputs=(scaffolding bootstrap cmake CMakeLists.txt third_party .gitmodules
                playground/scripts internal.sh ':(exclude)playground/scripts/check-language-ci.sh')
-may_deepen=$(git rev-parse --is-shallow-repository)
+shallow=$(git rev-parse --is-shallow-repository)
+history=$PWD
 has_ancestor() {
-    git cat-file -e "$1^{commit}" 2>/dev/null && git merge-base --is-ancestor "$1" "$revision"
+    git -C "$history" cat-file -e "$1^{commit}" 2>/dev/null &&
+        git -C "$history" merge-base --is-ancestor "$1" "$revision"
 }
 
 variants=(windows-tooling metal window bound-vertex display)
@@ -82,14 +84,19 @@ for variant in "${variants[@]}"; do
         previous=$(tar --occurrence=1 -xOf "$saved" "$variant.last")
         [[ $previous =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid producer in $saved" >&2; exit 1; }
         if (( $# == 0 )) && [[ ! -d $root/$revision/$variant && $previous != "$revision" ]]; then
-            # A depth-one checkout cannot establish ancestry across builds.
-            # Fetch recent history once, and build at HEAD if still unproven.
-            if [[ $may_deepen == true ]] && ! has_ancestor "$previous"; then
-                git fetch --no-tags --deepen=64 origin "$revision"
-                may_deepen=false
+            # Comparing input paths needs commits and trees. Deepening the build
+            # checkout also transfers historical binaries and older shallow tips.
+            if [[ $shallow == true && $history == "$PWD" ]] && ! has_ancestor "$previous"; then
+                history=$scratch/history.git
+                git init --quiet --bare "$history"
+                git -C "$history" remote add origin "$(git remote get-url origin)"
+                git -C "$history" -c gc.auto=0 fetch --quiet --no-tags --depth=65 --filter=blob:none origin "$revision"
+                # A producer outside this history requires a fresh package. Keep
+                # cat-file from lazily downloading the missing commit by name.
+                git -C "$history" remote remove origin
             fi
             if has_ancestor "$previous"; then
-                if git diff --quiet --ignore-submodules=none "$previous" "$revision" -- "${inputs[@]}"; then
+                if git -C "$history" diff --quiet --no-renames --ignore-submodules=none "$previous" "$revision" -- "${inputs[@]}"; then
                     producer=$previous
                 else
                     status=$?

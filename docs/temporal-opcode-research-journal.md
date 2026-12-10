@@ -215816,3 +215816,24 @@ The gameplay handler reads the active contact, player, team, weapon and collider
 Compile `scaffolding/benchmarks/intgine/crude_port/item_pickup_check.tower` with the published bootstrap. `INTGINE_ITEM_PICKUP_INPUT=1` emits the 90,112-byte frozen inputs. `INTGINE_ITEM_PICKUP_TRACE=1` emits the complete results. Over 2,048 scenes (4,096 contact applications, 1,622 ordered events), the Tower and original C# streams matched all 483,720 bytes, SHA-256 `f6347084d4f34c893dd075e7794abb7c56017446eeb25652b2d4691a226bfa55`. Native x86-64, ASan/LSan, emulated ARM64 and WASI reproduced the same stream. The original acquisition and gun comparison reached all 51 line points and 50 branch outcomes. Five mutations separately failed the regression for ghost scoring, a full pickup history, weapon spread, which flag was consumed, and the second pickup event. The 44 paired fixtures reached 3,656/8,831 line points, 1,941/5,183 branch outcomes and 601/1,429 instrumentable methods across the original project. This includes fixture setup.
 
 TSan ran the entire matrix three times across disjoint simulation worlds, matching the eight original group CRCs each time with four real callbacks overlapping. The serial allocation probe counted 471 grants inside the 4,096 contacts. Including setup and teardown, tracked memory peaked at 74,704 bytes and returned to zero. On core 6, five alternating process pairs each ran three warmups and seven measured batches of 4,096 calls. Median gross contact time was 135.7 µs for optimized Tower and 297.7 µs for .NET 8 Release with tiering disabled. Measured empty timer pairs took 71.6 µs and 74.4 µs respectively. This measures acquisition on prepared scenes. Full contact discovery, a complete match, temporal corrections, Unity ABI validation and whole-engine performance remain open.
+
+## Verifying native handoff ancestry in a shallow Jenkins checkout
+
+The language migration at `d7ebecaf6` passed the full local recipe and both
+Git hooks in 853 seconds. Jenkins build 456 hit its 20-minute executor limit
+during macOS packaging. It had verified Windows and Metal. The console shows
+the shallow history fetch completing after desktop browser case 106, before
+the Windows producer could start. The local full-history checkout began that
+producer 16 milliseconds after entering platform handoffs.
+
+The handoff selector now fetches the target and up to 64 earlier generations
+into a private bare repository using Git's blob filter. Ancestry and
+path comparison read commit and tree objects. The remote is removed after
+the fetch so a lookup outside the selected history immediately declines reuse.
+A GitHub fetch for the published language revision took 0.36 seconds locally.
+Its 296 KiB pack and index contained 65 commits, 859 trees and zero blobs.
+Against the full checkout, comparisons agreed for a changed compiler module,
+a changed Apple packaging script and two unchanged paths. An older producer
+outside the boundary was unavailable offline. A second object inventory
+matched the first. All five platform packages keep their source, archive and
+member checks, and the complete browser inventory is retained.
