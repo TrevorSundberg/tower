@@ -1,0 +1,165 @@
+import tower;
+import gameplay.match_clock;
+import gameplay.match_parameters;
+import gameplay.match_session;
+import abstractions;
+import inputs;
+import match_start;
+import metadata;
+import reference_trace;
+import switchable_components;
+import simulation;
+import ...library.entities;
+import ...library.entity_types;
+import ...host.memory;
+import ...library.intgine.timeline;
+import ...library.intgine.timeline_owner;
+
+struct FixturePlayer { index: i32; }
+export fn tower_entity_finalize(kind: usize, component: EntityComponent*, data: u8*): void { trap("unexpected session finalizer", 1); }
+
+fn session_observe(trace: ReferenceTrace*, session: MatchSession*): void {
+    observe(trace, &session.player_prefab.entity_index); observe(trace, &session.spawn_prefab.entity_index);
+    observe(trace, &session.phase); observe(trace, &session.round); observe(trace, &session.start_frame);
+    observe(trace, &session.game); observe(trace, &session.round_seconds); observe(trace, &session.current_state);
+    var wire: GameplaySettingsWire;
+    if !settings_write(&session.settings, bits(u8*, &wire), sizeof(GameplaySettingsWire)) { trap("cannot encode session settings", 1); }
+    observe(trace, &wire); observe(trace, &session.scores);
+    var input_open = session.input_key.slot != 0; var positions_open = session.position_key.slot != 0;
+    observe(trace, &input_open); observe(trace, &positions_open);
+}
+fn check_history_lifetime(): void {
+    var history: MatchHistory = default;
+    var key: TimelineKey(SimulationInputs) = default;
+    if !ensure_timeline(&history.inputs, &key, CrudeMaxPlayers) { trap("first input timeline", 1); }
+    var first = owned_timeline(&history.inputs, key);
+    var sample: SimulationInputs = {flags: 37, ..default};
+    timeline_write(first, 42, 3, sample, TimelineWriteMode.SameOrThrow);
+    var additional: TimelineKey(SimulationInputs);
+    for (var i: usize = 0; i < 20; ++i) {
+        additional = default;
+        if !ensure_timeline(&history.inputs, &additional, CrudeMaxPlayers) { trap("additional timeline", 1); }
+    }
+    if first != owned_timeline(&history.inputs, key) || timeline_read(first, 42, 3).flags != 37 { trap("timeline moved or lost inputs", 1); }
+    var other: MatchHistory = default;
+    if ensure_timeline(&other.inputs, &key, CrudeMaxPlayers) || ensure_timeline(&history.inputs, &key, 1) { trap("accepted wrong owner or lane count", 1); }
+    close_match_history(&history);
+    additional = default;
+    if !ensure_timeline(&history.inputs, &additional, CrudeMaxPlayers) || owned_timeline(&history.inputs, key) != null {
+        trap("stale timeline identity", 1);
+    }
+    close_match_history(&history);
+}
+
+check_history_lifetime();
+var trace = reference_trace("INTGINE_SESSION_TRACE");
+var inputs = reference_trace("INTGINE_SESSION_INPUTS");
+var cases: i32 = 384;
+var modes: i32[7] = {0, 2, 4, 8, 16, 32, 64};
+var durations: i32[8] = {-1, 0, 1, 45, 999, MaxGameplaySeconds, MaxGameplaySeconds + 1, 2147483647};
+var mode_count = convert(i32, sizeof(decltype(modes)) / sizeof(i32));
+var duration_count = convert(i32, sizeof(decltype(durations)) / sizeof(i32));
+if inputs.write { observe(&inputs, &cases); }
+var store = entity_store_create();
+if store == null { trap("cannot create match world", 1); }
+var players = register_switchable(FixturePlayer, store, null);
+for (var i: i32 = 0; i < cases; ++i) {
+    var history: MatchHistory = default;
+    var session = match_defaults();
+    if i == 0 { session_observe(&trace, &session); }
+    var start: MatchStart = {match_mode: i % 11 + 1, game_mode: bits(CrudeGameMode, modes[i % mode_count]), seed: i,
+        round_seconds: durations[(i / 3) % duration_count], solo_team_spawn: (i / 4) % 7 - 1, ..default};
+    if (i & 1) != 0 { start.customizations = crude_customizations_set_draw_round(start.customizations, (i / 3) % 48 + 1); }
+    if (i & 2) != 0 { start.customizations = crude_customizations_set_player_health(start.customizations, i % 9 + 1); }
+    if crude_customizations_has_target(start.game_mode) && i % 4 != 0 {
+        start.customizations = crude_customizations_set_target(start.customizations, start.game_mode, i % 5 + 1);
+    }
+    if i % 7 == 0 { session.settings.starting_health = -1; }
+    if i % 13 == 0 { session.settings.rounds = 60; }
+    if i % 11 == 0 { session.settings.pregame_seconds = -1; }
+    if i % 4 != 0 { session.player_prefab.entity_index = 3; }
+    var present: i32 = (i / 4) % 2;
+    var player = entity_create(store);
+    if player == null { trap("cannot create player entity", 1); }
+    if present != 0 {
+        var role: FixturePlayer = {index: 3};
+        if try_add_switchable(player, players, role, i % 3 != 0) == null { trap("cannot attach player", 1); }
+    }
+    if inputs.write {
+        observe(&inputs, &start);
+        var wire: GameplaySettingsWire;
+        settings_write(&session.settings, bits(u8*, &wire), sizeof(GameplaySettingsWire)); observe(&inputs, &wire);
+        observe(&inputs, &session.player_prefab.entity_index); observe(&inputs, &present);
+    }
+    for (var pass: i32 = 0; pass < 2; ++pass) {
+        var old_input = session.input_key; var old_position = session.position_key;
+        var outcome = awaken_match(&session, &history, &start, players);
+        observe(&trace, &outcome);
+        var same_input = old_input.slot == session.input_key.slot; var same_position = old_position.slot == session.position_key.slot;
+        observe(&trace, &same_input); observe(&trace, &same_position);
+        session_observe(&trace, &session);
+    }
+    close_match_history(&history);
+    entity_release(player);
+}
+var matches = register_matches(store);
+var controller = entity_create(store);
+if controller == null { trap("cannot create controller", 1); }
+var state: Simulation(i32) = default;
+state.start = {match_mode: 1, round_seconds: GameplayDefaultRoundSeconds, ..default};
+var history: MatchHistory = default;
+var steps: i32 = 258;
+if inputs.write { observe(&inputs, &steps); }
+for (var step: i32 = 0; step < steps; ++step) {
+    state.frame = step < 3 ? -1 : ((step * 17) % 113);
+    if step == 1 {
+        var initial = match_defaults(); initial.player_prefab.entity_index = 0;
+        var outcome = attach_match(controller, matches, initial, &history, &state.start, players);
+        observe(&trace, &outcome);
+        var attached = enabled_singleton(matches);
+        if attached == null { trap("failed awake lost the attached controller", 1); }
+        session_observe(&trace, attached);
+    }
+    var enabled = step > 1 && step % 7 != 0;
+    if step >= 1 { set_component_enabled(controller, matches, enabled); }
+    var record = step < 3 || step % 3 != 0;
+    for (var lane: i32 = 0; lane < CrudeMaxPlayers; ++lane) {
+        var sample = &state.inputs.values[lane];
+        var bytes = bits(u8*, sample);
+        for (var b: usize = 0; b < sizeof(SimulationInputs); ++b) {
+            bytes[b] = convert(u8, (step * 13 + lane * 17 + convert(i32, b)) & 255);
+        }
+    }
+    if inputs.write {
+        observe(&inputs, &state.frame); observe(&inputs, &enabled); observe(&inputs, &record); observe(&inputs, &state.inputs);
+    }
+    var valid = enabled_singleton(matches) != null; observe(&trace, &valid);
+    if record {
+        var ok = record_match_inputs(&state, matches, &history);
+        observe(&trace, &ok);
+    }
+    for (var lane: i32 = -1; lane <= CrudeMaxPlayers; ++lane) {
+        var sample: SimulationInputs = {flags: 79, ..default};
+        var ok = try_match_player_input(&state, matches, &history, lane, &sample);
+        observe(&trace, &ok); observe(&trace, &sample);
+    }
+}
+entity_release(controller);
+release_switchable(&matches);
+var first_player = entity_create(store);
+var second_player = entity_create(store);
+if first_player == null || second_player == null { trap("cannot create singleton test entities", 1); }
+var first_value: FixturePlayer = {index: 1}; var second_value: FixturePlayer = {index: 2};
+var active = try_add_switchable(first_player, players, first_value, true);
+var inactive = try_add_switchable(second_player, players, second_value, false);
+if active == null || inactive == null || enabled_singleton(players) != active { trap("disabled row entered singleton query", 1); }
+set_component_enabled(second_player, players, true);
+if enabled_singleton(players) != null { trap("two enabled players formed a singleton", 1); }
+entity_release(first_player);
+if enabled_singleton(players) != inactive { trap("lost the remaining enabled row", 1); }
+entity_release(second_player);
+release_switchable(&players);
+close_match_history(&history);
+if !entity_store_dispose(store) { trap("match retained a component", 1); }
+if trace.checksum != 1579177759 { trap("standalone match or per-player input history differs from the reference", 1); }
+if !trace.write && !inputs.write { print(cases * 2 + steps); }

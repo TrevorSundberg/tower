@@ -1,0 +1,273 @@
+import tower;
+import .abstractions;
+import .metadata;
+import .component_metadata;
+import .match_start;
+import .random;
+import match_clock;
+
+var GameplayFormatCount: usize = 6;
+var GameplayAmmoTiers: i32 = 8;
+var MaxGameplaySeconds: i32 = 2147483647 / CrudeFixedFramesPerSecond;
+var GameplayDefaultRoundSeconds: i32 = 45;
+var GameplayDefaultSoloSpawn: i32 = 2;
+struct FormatValues { values: i32[GameplayFormatCount]; }
+struct RoundReduction { minimum: i32; tick: i32; tick_ms: i32; land_ms: i32; }
+struct FormatRoundValues { start: FormatValues; decrement: FormatValues; reduction: RoundReduction; }
+struct TierBonus { per_tier: i32; maximum_tier: i32; }
+struct TierAmmo { values: i32[GameplayAmmoTiers]; }
+struct TierWeapon { prefab: CrudeObjectReference; ammo: TierAmmo; }
+struct SuddenDeathSettings {
+    first_round: i32; first_reduction: i32; speed: TierBonus; health: TierBonus; echo_damage: TierBonus;
+    echo_tick_ms: i32; machine_gun: TierWeapon; shotgun: TierWeapon;
+}
+struct GameplaySettings {
+    rounds: i32; pregame_seconds: i32; intermission_seconds: i32; starting_health: i32;
+    death_match: FormatValues; generator: FormatRoundValues; capture: FormatRoundValues; hill: FormatRoundValues;
+    sudden: SuddenDeathSettings;
+}
+
+// All supported Intgine targets are little-endian. The flat C# record
+// places each eight-word ammo array directly after its two-byte prefab ID.
+struct TierWeaponWire { prefab: u8[sizeof(i16)]; ammo: u8[sizeof(i32) * convert(usize, GameplayAmmoTiers)]; }
+struct GameplaySettingsWire {
+    prefix: u8[(4 + GameplayFormatCount + 3 * (2 * GameplayFormatCount + 4) + 3 + 3 * 2) * sizeof(i32)];
+    machine_gun: TierWeaponWire; shotgun: TierWeaponWire;
+}
+fn write_tier_weapon(wire: TierWeaponWire*, weapon: TierWeapon*): void {
+    copy(&wire.prefab[0], bits(u8*, &weapon.prefab), sizeof(CrudeObjectReference));
+    copy(&wire.ammo[0], bits(u8*, &weapon.ammo), sizeof(TierAmmo));
+}
+fn read_tier_weapon(wire: TierWeaponWire*, weapon: TierWeapon*): void {
+    copy(bits(u8*, &weapon.prefab), &wire.prefab[0], sizeof(CrudeObjectReference));
+    copy(bits(u8*, &weapon.ammo), &wire.ammo[0], sizeof(TierAmmo));
+}
+fn settings_write(settings: GameplaySettings*, data: u8*, length: usize): bool {
+    if data == null || settings == null || length < sizeof(GameplaySettingsWire) { return false; }
+    var wire: GameplaySettingsWire;
+    copy(&wire.prefix[0], bits(u8*, settings), sizeof(decltype(wire.prefix)));
+    write_tier_weapon(&wire.machine_gun, &settings.sudden.machine_gun);
+    write_tier_weapon(&wire.shotgun, &settings.sudden.shotgun);
+    copy(data, bits(u8*, &wire), sizeof(GameplaySettingsWire)); return true;
+}
+fn settings_read(data: u8*, length: usize, settings: GameplaySettings*): bool {
+    if data == null || settings == null || length < sizeof(GameplaySettingsWire) { return false; }
+    var wire = bits(GameplaySettingsWire*, data);
+    var candidate: GameplaySettings = default;
+    copy(bits(u8*, &candidate), &wire.prefix[0], sizeof(decltype(wire.prefix)));
+    read_tier_weapon(&wire.machine_gun, &candidate.sudden.machine_gun);
+    read_tier_weapon(&wire.shotgun, &candidate.sudden.shotgun);
+    *settings = candidate; return true;
+}
+
+fn gameplay_defaults(): GameplaySettings {
+    return {rounds: CrudeMaxRounds, pregame_seconds: 5, intermission_seconds: 8, starting_health: 5,
+        death_match: {values: {4, 8, 10, 12, 6, 4}},
+        generator: {start: {values: {120, 200, 300, 400, 120, 120}}, decrement: {values: {30, 50, 75, 100, 30, 30}},
+            reduction: {minimum: 1, tick: 1, land_ms: 10000, ..default}},
+        capture: {start: {values: {3, 4, 5, 5, 4, 4}}, decrement: {values: {1, 1, 1, 1, 1, 1}},
+            reduction: {minimum: 1, tick: 1, tick_ms: 2000, ..default}},
+        hill: {start: {values: {100, 120, 140, 160, 120, 100}}, decrement: {values: {20, 20, 20, 20, 20, 20}},
+            reduction: {minimum: 1, tick: 4, tick_ms: 1000, ..default}},
+        sudden: {first_round: 12, first_reduction: 20, speed: {per_tier: 10, maximum_tier: 7},
+            health: {per_tier: 1, maximum_tier: 7}, echo_damage: {per_tier: 1, maximum_tier: 4}, echo_tick_ms: 500,
+            machine_gun: {prefab: {entity_index: -1}, ammo: {values: {30,60,120,0,0,0,0,0}}},
+            shotgun: {prefab: {entity_index: -1}, ammo: {values: {3,6,12,0,0,0,0,0}}}}};
+}
+fn gameplay_format_slot(mode: i32): i32 {
+    if mode == 0 { return 5; }
+    var format: CrudeMatchFormat;
+    if !crude_match_mode_try_format(mode, &format) { return -1; }
+    if format == CrudeMatchFormat.Format4v4 { return 3; }
+    if format == CrudeMatchFormat.Format1v1v1 { return 4; }
+    if format == CrudeMatchFormat.Practice { return 5; }
+    return crude_match_format_index(format);
+}
+fn format_in_range(values: FormatValues*, low: i32, high: i32): bool {
+    for (var i: usize = 0; i < GameplayFormatCount; ++i) {
+        if values.values[i] < low || values.values[i] > high { return false; }
+    }
+    return true;
+}
+fn target_values(settings: GameplaySettings*, mode: CrudeGameMode): FormatValues* {
+    if mode == CrudeGameMode.DeathMatch { return &settings.death_match; }
+    if mode == CrudeGameMode.DestroyTheGenerator { return &settings.generator.start; }
+    if mode == CrudeGameMode.CaptureTheFlag { return &settings.capture.start; }
+    if mode == CrudeGameMode.KingOfTheHill { return &settings.hill.start; }
+    return null;
+}
+fn gameplay_target(settings: GameplaySettings*, game: CrudeGameMode, mode: i32, result: i32*): bool {
+    var values = target_values(settings, game);
+    var slot = gameplay_format_slot(mode);
+    if values == null || slot < 0 { return false; }
+    *result = values.values[slot]; return true;
+}
+fn gameplay_set_target(settings: GameplaySettings*, game: CrudeGameMode, target: i32): bool {
+    var values = target_values(settings, game);
+    if values == null { return false; }
+    for (var i: usize = 0; i < GameplayFormatCount; ++i) { values.values[i] = target; }
+    return true;
+}
+fn round_reduced(reduction: RoundReduction*, starting: i32, decrement: i32, reductions: i32): i32 {
+    var n = convert(i64, starting) - convert(i64, decrement) * convert(i64, reductions);
+    return n < convert(i64, reduction.minimum) ? reduction.minimum : reduced_word(n);
+}
+fn reduced_word(value: i64): i32 { return bits(i32, convert(u32, bits(u64, value) & 4294967295)); }
+fn format_reduced(values: FormatRoundValues*, mode: i32, reductions: i32, result: i32*): bool {
+    var slot = gameplay_format_slot(mode);
+    if slot < 0 { return false; }
+    *result = round_reduced(&values.reduction, values.start.values[slot], values.decrement.values[slot], reductions);
+    return true;
+}
+fn gameplay_elapsed_ticks(frames: i32, milliseconds: i32): i64 {
+    return convert(i64, frames) * 1000 / (convert(i64, CrudeFixedFramesPerSecond) * convert(i64, milliseconds));
+}
+fn landed_head_start(curve: RoundReduction*, head_start: i32, frames: i32): i32 {
+    if frames <= 0 { return 0; }
+    var ticks: i64;
+    if curve.land_ms > 0 {
+        var steps = (head_start + curve.tick - 1) / curve.tick;
+        ticks = convert(i64, frames) * 1000 * convert(i64, steps) / (convert(i64, CrudeFixedFramesPerSecond) * convert(i64, curve.land_ms));
+    } else { ticks = gameplay_elapsed_ticks(frames, curve.tick_ms); }
+    var points = ticks * convert(i64, curve.tick);
+    return points < convert(i64, head_start) ? reduced_word(points) : head_start;
+}
+fn landed_echo(sudden: SuddenDeathSettings*, damage: i32, frames: i32): i32 {
+    if frames <= 0 { return 0; }
+    var ticks = gameplay_elapsed_ticks(frames, sudden.echo_tick_ms);
+    return ticks < convert(i64, damage) ? convert(i32, ticks) : damage;
+}
+fn reduction_valid(curve: RoundReduction*): bool {
+    return curve.minimum > 0 && curve.tick > 0 && curve.tick_ms >= 0 && curve.land_ms >= 0 &&
+        (curve.tick_ms != 0 || curve.land_ms != 0);
+}
+fn round_values_valid(values: FormatRoundValues*, maximum: i32): bool {
+    return reduction_valid(&values.reduction) && format_in_range(&values.start, values.reduction.minimum, maximum) &&
+        format_in_range(&values.decrement, 0, 2147483647);
+}
+fn bonus_total(bonus: TierBonus*, tier: i32): i64 { return convert(i64, bonus.per_tier) * convert(i64, tier); }
+fn bonus_valid(bonus: TierBonus*): bool {
+    return bonus.per_tier > 0 && bonus.maximum_tier >= 0 && bonus_total(bonus, bonus.maximum_tier) <= 32767;
+}
+fn tier_ammo(ammo: TierAmmo*, tier: i32): i32 { return tier > 0 && tier <= GameplayAmmoTiers ? ammo.values[tier - 1] : 0; }
+fn ammo_tier_count(ammo: TierAmmo*): i32 {
+    var count: i32 = 0;
+    while count < GameplayAmmoTiers && ammo.values[count] > 0 { ++count; }
+    return count;
+}
+fn ammo_valid(ammo: TierAmmo*): bool {
+    var count = ammo_tier_count(ammo);
+    for (var i: i32 = 0; i < GameplayAmmoTiers; ++i) {
+        var n = ammo.values[i];
+        if n < 0 || n > 32767 || (i >= count && n != 0) { return false; }
+    }
+    return true;
+}
+fn gameplay_valid(settings: GameplaySettings*, max_rounds: i32): bool {
+    var s = &settings.sudden;
+    return settings.rounds > 0 && settings.rounds <= max_rounds &&
+        settings.pregame_seconds >= 0 && settings.pregame_seconds <= MaxGameplaySeconds &&
+        settings.intermission_seconds >= 0 && settings.intermission_seconds <= MaxGameplaySeconds &&
+        settings.starting_health > 0 && settings.starting_health <= 32767 &&
+        format_in_range(&settings.death_match, 1, 2147483647) && round_values_valid(&settings.generator, 32767) &&
+        round_values_valid(&settings.capture, 2147483647) && round_values_valid(&settings.hill, MaxGameplaySeconds) &&
+        s.first_round > 0 && s.first_reduction > 0 && bonus_valid(&s.speed) && bonus_valid(&s.health) &&
+        convert(i64, settings.starting_health) + bonus_total(&s.health, s.health.maximum_tier) <= 32767 &&
+        bonus_valid(&s.echo_damage) && s.echo_tick_ms > 0 && ammo_valid(&s.machine_gun.ammo) && ammo_valid(&s.shotgun.ammo);
+}
+
+fn gameplay_pregame_frames(settings: GameplaySettings*, result: i32*): bool {
+    return gameplay_frames(settings.pregame_seconds, result);
+}
+fn gameplay_intermission_frames(settings: GameplaySettings*, result: i32*): bool {
+    return gameplay_frames(settings.intermission_seconds, result);
+}
+fn gameplay_points_to_win(settings: GameplaySettings*, game: CrudeGameMode, mode: i32, result: i32*): bool {
+    if game == CrudeGameMode.DeathMatch || game == CrudeGameMode.CaptureTheFlag { return gameplay_target(settings, game, mode, result); }
+    var seconds: i32;
+    return gameplay_target(settings, CrudeGameMode.KingOfTheHill, mode, &seconds) && gameplay_frames(seconds, result);
+}
+var MaxDrawRound: i32 = 50;
+var EnhancementOff: i32 = CrudeMaxRounds + 1;
+fn gameplay_max_rounds(players: i32, result: i32*): bool {
+    if players == 0 { return false; }
+    var limit = (CrudeMaxRounds - 1) * CrudeMaxPlayers / players + 1;
+    *result = limit < MaxDrawRound ? limit : MaxDrawRound;
+    return true;
+}
+struct SuddenModifiers { speed_percent: i32; health: i32; echo_damage: i32; objective: i32; weapon: i32; ammo: i32; }
+enum SuddenTrack: i32 { Speed, Health, Echo, MachineGun, Shotgun, Count }
+struct TrackState { first: i32; limit: i32; tier: i32; }
+fn first_enhancement(custom: CrudeCustomizations, feature: CrudeEnhancement, authored: i32): i32 {
+    var n = crude_customizations_first_round(custom, feature);
+    return (n == EnhancementOff ? MaxDrawRound + 1 : (n > 0 ? n : authored)) - 1;
+}
+fn weapon_tier_limit(weapon: TierWeapon*): i32 {
+    return weapon.prefab.entity_index >= 0 ? ammo_tier_count(&weapon.ammo) : 0;
+}
+fn objective_value(settings: GameplaySettings*, game: CrudeGameMode, mode: i32, reductions: i32): i32 {
+    var table: FormatRoundValues* = null;
+    if game == CrudeGameMode.DestroyTheGenerator { table = &settings.generator; }
+    if game == CrudeGameMode.CaptureTheFlag { table = &settings.capture; }
+    if game == CrudeGameMode.KingOfTheHill { table = &settings.hill; }
+    if table == null { return 0; }
+    var result: i32;
+    if !format_reduced(table, mode, reductions, &result) { trap("invalid objective match format", 1); }
+    return result;
+}
+// Settings and match inputs are immutable for the query. Each eligible
+// round consumes one random draw, except rounds spent reducing the objective.
+fn gameplay_sudden(settings: GameplaySettings*, start: MatchStart*, game: CrudeGameMode, round: i32): SuddenModifiers {
+    var result: SuddenModifiers = {weapon: -1, ..default};
+    var s = &settings.sudden;
+    var custom = start.customizations;
+    var weapon_first = first_enhancement(custom, CrudeEnhancement.Weapon, s.first_round);
+    var state: TrackState[convert(i32, SuddenTrack.Count)] = {
+        {first: first_enhancement(custom, CrudeEnhancement.Speed, s.first_round), limit: s.speed.maximum_tier, ..default},
+        {first: first_enhancement(custom, CrudeEnhancement.Health, s.first_round), limit: s.health.maximum_tier, ..default},
+        {first: first_enhancement(custom, CrudeEnhancement.EchoDamage, s.first_round), limit: s.echo_damage.maximum_tier, ..default},
+        {first: weapon_first, limit: weapon_tier_limit(&s.machine_gun), ..default},
+        {first: weapon_first, limit: weapon_tier_limit(&s.shotgun), ..default}
+    };
+    var echo = &state[convert(i32, SuddenTrack.Echo)];
+    var objective_first = first_enhancement(custom, CrudeEnhancement.Objective, s.first_reduction);
+    var first = objective_first;
+    var tracks = convert(i32, SuddenTrack.Count);
+    for (var i: i32 = 0; i < tracks; ++i) { if state[i].first < first { first = state[i].first; } }
+    var rng = crude_random_init(start.seed);
+    var initial = objective_value(settings, game, start.match_mode, 0);
+    var objective = initial;
+    var reductions: i32 = 0;
+    var held = SuddenTrack.Count;
+    for (var r = convert(i64, first); r <= convert(i64, round); ++r) {
+        if r >= convert(i64, objective_first) {
+            var next = objective_value(settings, game, start.match_mode, reductions + 1);
+            if next < objective { ++reductions; objective = next; continue; }
+        }
+        var eligible: i32[convert(i32, SuddenTrack.Count)];
+        var count: i32 = 0;
+        if r >= convert(i64, echo.first) {
+            var health_limit = (settings.starting_health - 1) / s.echo_damage.per_tier;
+            if health_limit < echo.limit { echo.limit = health_limit; }
+        }
+        for (var i: i32 = 0; i < tracks; ++i) {
+            if r >= convert(i64, state[i].first) && state[i].tier < state[i].limit { eligible[count++] = i; }
+        }
+        if count > 0 {
+            var choice = eligible[crude_random_next_index(&rng, count)];
+            ++state[choice].tier;
+            var track = bits(SuddenTrack, choice);
+            if track == SuddenTrack.MachineGun || track == SuddenTrack.Shotgun { held = track; }
+        }
+    }
+    result.speed_percent = reduced_word(bonus_total(&s.speed, state[convert(i32, SuddenTrack.Speed)].tier));
+    result.health = reduced_word(bonus_total(&s.health, state[convert(i32, SuddenTrack.Health)].tier));
+    result.echo_damage = reduced_word(bonus_total(&s.echo_damage, echo.tier));
+    result.objective = initial - objective;
+    if held != SuddenTrack.Count {
+        var weapon = held == SuddenTrack.MachineGun ? &s.machine_gun : &s.shotgun;
+        result.weapon = convert(i32, weapon.prefab.entity_index);
+        result.ammo = tier_ammo(&weapon.ammo, state[convert(i32, held)].tier);
+    }
+    return result;
+}

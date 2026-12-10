@@ -1,0 +1,41 @@
+import tower;
+import timeline;
+import .vector;
+
+// The simulation coordinator owns this collection. Keep its address stable
+// until its last borrowed key is retired. Open and close require exclusive
+// access. Individual timeline addresses survive collection growth.
+fn TimelineOwner(T: type): type {
+    struct Owner { streams: vector(Timeline(T)*); generation: u64; }
+    return Owner;
+}
+fn TimelineKey(T: type): type {
+    struct Key { owner: TimelineOwner(T)*; generation: u64; slot: usize; }
+    return Key;
+}
+fn owned_timeline(T: type, owner: TimelineOwner(T)*, key: TimelineKey(T)): Timeline(T)* {
+    if key.owner != owner || key.generation != owner.generation || key.slot == 0 || key.slot > owner.streams.length { return null; }
+    return owner.streams.data[key.slot - 1];
+}
+fn ensure_timeline(T: type, owner: TimelineOwner(T)*, key: TimelineKey(T)*, lanes: i32): bool {
+    if lanes <= 0 { return false; }
+    if key.slot != 0 {
+        var existing = owned_timeline(owner, *key);
+        return existing != null && existing.lanes == convert(usize, lanes);
+    }
+    var stream = alloc(Timeline(T), 1);
+    if stream == null { return false; }
+    *stream = timeline_open(T, lanes);
+    if !vector_push(&owner.streams, stream) { free(stream); return false; }
+    *key = {owner: owner, generation: owner.generation, slot: owner.streams.length};
+    return true;
+}
+fn close_timelines(T: type, owner: TimelineOwner(T)*): void {
+    for (var i: usize = 0; i < owner.streams.length; ++i) {
+        var stream = owner.streams.data[i];
+        timeline_close(stream);
+        free(stream);
+    }
+    vector_dispose(&owner.streams);
+    ++owner.generation;
+}

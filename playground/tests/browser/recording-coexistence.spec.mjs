@@ -103,9 +103,11 @@ test('editing an imported helper replays only rows that called it', {tag:'@mobil
     if (id === 'execution-output') {
       await expect(pane).toHaveAttribute('title',/^Whole-program temporal/);
       expectGraphWork(JSON.parse(await pane.getAttribute('data-stream')),'fresh');
+      // All three panes can still show the recorded run's stdout during this transition.
+      await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
     }
     await expect(pane).toHaveJSProperty('textContent','10\n21\n9\n9\n');
-    expect(await pane.getAttribute('data-generation')).toBeNull();
+    await expect(pane).not.toHaveAttribute('data-generation', /.*/);
   }
   await expectPlainBackends(page);
   await targets.click();

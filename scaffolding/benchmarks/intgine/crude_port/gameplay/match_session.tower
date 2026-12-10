@@ -1,0 +1,105 @@
+import tower;
+import match_clock;
+import match_parameters;
+import team_scores;
+import .abstractions;
+import .component_metadata;
+import .inputs;
+import .match_start;
+import .metadata;
+import .simulation;
+import .switchable_components;
+import ..fixed_point.fixed_vec2;
+import ....library.entities;
+import ....library.entity_types;
+import ....library.intgine.timeline;
+import ....library.intgine.timeline_owner;
+
+struct MatchHistory { inputs: TimelineOwner(SimulationInputs); positions: TimelineOwner(FixedVec2); }
+struct MatchSession {
+    player_prefab: CrudeObjectReference;
+    spawn_prefab: CrudeObjectReference;
+    phase: MatchPhase;
+    round: i32;
+    start_frame: i32;
+    game: CrudeGameMode;
+    round_seconds: i32;
+    current_state: i32;
+    settings: GameplaySettings;
+    input_key: TimelineKey(SimulationInputs);
+    position_key: TimelineKey(FixedVec2);
+    scores: TeamScores;
+}
+fn match_defaults(): MatchSession {
+    return {player_prefab: {entity_index: -1}, spawn_prefab: {entity_index: -1}, phase: MatchPhase.Connecting,
+        round: -1, round_seconds: GameplayDefaultRoundSeconds, settings: gameplay_defaults(), ..default};
+}
+fn initialize_match_component(value: MatchSession*): void { *value = match_defaults(); }
+fn register_matches(store: EntityStore*): SwitchableKind(MatchSession) {
+    return register_limited_switchable(MatchSession, store, initialize_match_component, 1, 1);
+}
+fn record_match_inputs(W: type, sim: Simulation(W)*, matches: SwitchableKind(MatchSession), history: MatchHistory*): bool {
+    var session = enabled_singleton(matches);
+    if session == null || !ensure_timeline(&history.inputs, &session.input_key, CrudeMaxPlayers) { return false; }
+    if sim.frame < 0 { return false; }
+    var stream = owned_timeline(&history.inputs, session.input_key);
+    for (var lane: i32 = 0; lane < CrudeMaxPlayers; ++lane) {
+        var change = timeline_try_write(stream, sim.frame, lane, sim.inputs.values[lane], TimelineWriteMode.SetLatest);
+        if change.status == TimelineWriteStatus.OutOfStorage { return false; }
+    }
+    return true;
+}
+fn try_match_player_input(W: type, sim: Simulation(W)*, matches: SwitchableKind(MatchSession), history: MatchHistory*,
+    lane: i32, result: SimulationInputs*): bool {
+    if lane < 0 || lane >= CrudeMaxPlayers || sim.frame < 0 { return false; }
+    var session = enabled_singleton(matches);
+    if session == null { return false; }
+    var stream = owned_timeline(&history.inputs, session.input_key);
+    var value: SimulationInputs;
+    if stream == null || !timeline_try_read(stream, sim.frame, lane, &value) { return false; }
+    *result = value;
+    return true;
+}
+fn close_match_history(history: MatchHistory*): void {
+    close_timelines(&history.inputs);
+    close_timelines(&history.positions);
+}
+enum MatchAwakeResult: i32 { Ready, InvalidRoster, InvalidSettings, HistoryUnavailable, MissingPlayer, InvalidDuration, InvalidSoloSpawn, CannotAttach }
+
+fn attach_match(T: type, node: Entity*, matches: SwitchableKind(MatchSession), initial: MatchSession,
+    history: MatchHistory*, start: MatchStart*, players: SwitchableKind(T)): MatchAwakeResult {
+    var row = try_add_switchable(node, matches, initial, true);
+    if row == null { return MatchAwakeResult.CannotAttach; }
+    return awaken_match(row, history, start, players);
+}
+
+// The player count includes disabled components. Startup publishes overrides
+// and opens both timelines before it examines the prefab or match duration.
+fn awaken_match(T: type, session: MatchSession*, history: MatchHistory*, start: MatchStart*, players: SwitchableKind(T)): MatchAwakeResult {
+    var format: CrudeMatchFormat;
+    if start.match_mode == 0 || !crude_match_mode_try_format(start.match_mode, &format) { return MatchAwakeResult.InvalidRoster; }
+    var max_rounds: i32;
+    if !gameplay_max_rounds(crude_match_format_players(format), &max_rounds) { return MatchAwakeResult.InvalidRoster; }
+    var settings = &session.settings;
+    var health = crude_customizations_player_health(start.customizations);
+    if health > 0 { settings.starting_health = health; }
+    var draw = crude_customizations_draw_round(start.customizations);
+    if draw > 0 { settings.rounds = draw < max_rounds ? draw : max_rounds; }
+    if crude_customizations_has_target(start.game_mode) {
+        var target = crude_customizations_target(start.customizations, start.game_mode);
+        if target > 0 { gameplay_set_target(settings, start.game_mode, target); }
+    }
+    if !gameplay_valid(settings, max_rounds) { return MatchAwakeResult.InvalidSettings; }
+    if !ensure_timeline(&history.inputs, &session.input_key, CrudeMaxPlayers) ||
+        !ensure_timeline(&history.positions, &session.position_key, CrudeMaxPlayers) { return MatchAwakeResult.HistoryUnavailable; }
+    if session.player_prefab.entity_index < 0 {
+        return entity_query_count(players.row.entity) == 0 ? MatchAwakeResult.MissingPlayer : MatchAwakeResult.Ready;
+    }
+    session.round_seconds = start.round_seconds;
+    var seconds = convert(i64, settings.pregame_seconds) + convert(i64, settings.rounds) * convert(i64, start.round_seconds) +
+        convert(i64, settings.rounds - 1) * convert(i64, settings.intermission_seconds);
+    if start.round_seconds <= 0 || seconds > convert(i64, MaxGameplaySeconds) { return MatchAwakeResult.InvalidDuration; }
+    if start.solo_team_spawn < 0 || start.solo_team_spawn >= CrudeMaxPlayersPerTeam { return MatchAwakeResult.InvalidSoloSpawn; }
+    session.game = start.game_mode;
+    return MatchAwakeResult.Ready;
+}

@@ -45,6 +45,18 @@ fn release_switchable(T: type, kind: SwitchableKind(T)*): void {
     entity_release(kind.row.entity);
     *kind = default;
 }
+fn enabled_singleton(T: type, kind: SwitchableKind(T)): T* {
+    var result: T* = null;
+    var count = entity_query_count(kind.row.entity);
+    for (var i: usize = 0; i < count; ++i) {
+        var row = bits(SwitchableValue(T)*, entity_component_data(entity_query_at(kind.row.entity, i)));
+        if row.enabled {
+            if result != null { return null; }
+            result = &row.value;
+        }
+    }
+    return result;
+}
 fn try_add_switchable(T: type, node: Entity*, kind: SwitchableKind(T), value: T, enabled: bool): T* {
     if kind.maximum != 0 {
         var count = entity_query_count(kind.row.entity);

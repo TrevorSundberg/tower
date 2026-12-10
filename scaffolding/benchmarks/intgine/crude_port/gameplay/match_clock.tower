@@ -15,6 +15,13 @@ struct MatchClock {
 fn clock_is_in_round(clock: MatchClock*): bool { return clock.phase == MatchPhase.InRound; }
 fn clock_parameter_round(clock: MatchClock*): i32 { return clock.round == -1 ? 0 : clock.round; }
 
+fn gameplay_frames(seconds: i32, result: i32*): bool {
+    var frames = convert(i64, seconds) * convert(i64, CrudeFixedFramesPerSecond);
+    if frames < -2147483648 || frames > 2147483647 { return false; }
+    *result = convert(i32, frames);
+    return true;
+}
+
 fn clock_try_remaining_ms(clock: MatchClock*, frame: i32, remaining: i32*): bool {
     if clock.phase != MatchPhase.PreGame && clock.phase != MatchPhase.InRound &&
         clock.phase != MatchPhase.BetweenRounds { *remaining = 2147483647; return true; }
@@ -22,9 +29,9 @@ fn clock_try_remaining_ms(clock: MatchClock*, frame: i32, remaining: i32*): bool
     if clock.phase == MatchPhase.PreGame { seconds = clock.pre_game_seconds; }
     if clock.phase == MatchPhase.BetweenRounds { seconds = clock.between_rounds_seconds; }
 
-    var frames = convert(i64, seconds) * convert(i64, CrudeFixedFramesPerSecond);
-    if frames < -2147483648 || frames > 2147483647 { return false; }
-    var left = convert(i32, frames) - (frame - clock.start_frame);
+    var frames: i32;
+    if !gameplay_frames(seconds, &frames) { return false; }
+    var left = frames - (frame - clock.start_frame);
     if left < 0 { left = 0; }
     var milliseconds = convert(i64, left) * 1000 / convert(i64, CrudeFixedFramesPerSecond);
     // The original checks the seconds-to-frames product but narrows milliseconds unchecked.
