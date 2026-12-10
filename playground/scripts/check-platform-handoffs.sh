@@ -47,14 +47,11 @@ verify() (
     rm -r members
 )
 
-# internal.sh runs the editor gate separately, before native packaging.
+# Include this script because it selects package revisions and arguments.
 shared_inputs=(scaffolding bootstrap cmake CMakeLists.txt third_party .gitmodules
-               playground/scripts internal.sh ':(exclude)playground/scripts/check-language-ci.sh')
-may_deepen=$(git rev-parse --is-shallow-repository)
-has_ancestor() {
-    git cat-file -e "$1^{commit}" 2>/dev/null && git merge-base --is-ancestor "$1" "$revision"
-}
-
+               ':(exclude)scaffolding/benchmarks'
+               playground/scripts ':(exclude)playground/scripts/check-language-ci.sh')
+empty_tree=$(git hash-object -t tree /dev/null)
 variants=(windows-tooling metal window bound-vertex display)
 if (( $# )); then variants=("$@"); fi
 for variant in "${variants[@]}"; do
@@ -75,28 +72,26 @@ for variant in "${variants[@]}"; do
             read -r _ archive < "$pin"
             inputs+=("$pin" ":(literal)$archive") ;;
     esac
+    # Cache the exact tree entries that can affect this package. This remains
+    # comparable when pre-commit creates a fresh synthetic candidate commit
+    # whose parent differs from the prior candidate only by excluded files.
+    git diff --quiet --ignore-submodules=none "$revision" -- "${inputs[@]}" || {
+        echo "Cannot identify $variant package inputs from a modified checkout" >&2
+        exit 1
+    }
+    input_digest=$(git diff-tree -r --raw -z --no-abbrev --no-renames --ignore-submodules=none \
+        "$empty_tree" "$revision" -- "${inputs[@]}" | sha256sum | awk '{print $1}')
     saved=$cache/$variant.tar
     previous=
-    producer=$revision
+    previous_digest=
     if [[ -f $saved ]]; then
         previous=$(tar --occurrence=1 -xOf "$saved" "$variant.last")
         [[ $previous =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid producer in $saved" >&2; exit 1; }
-        if (( $# == 0 )) && [[ ! -d $root/$revision/$variant && $previous != "$revision" ]]; then
-            # A depth-one checkout cannot establish ancestry across builds.
-            # Fetch recent history once, and build at HEAD if still unproven.
-            if [[ $may_deepen == true ]] && ! has_ancestor "$previous"; then
-                git fetch --no-tags --deepen=64 origin "$revision"
-                may_deepen=false
-            fi
-            if has_ancestor "$previous"; then
-                if git diff --quiet --ignore-submodules=none "$previous" "$revision" -- "${inputs[@]}"; then
-                    producer=$previous
-                else
-                    status=$?
-                    (( status == 1 )) || exit "$status"
-                fi
-            fi
-        fi
+        previous_digest=$(tar --occurrence=1 -xOf "$saved" "$variant.inputs" 2>/dev/null || true)
+    fi
+    producer=$revision
+    if (( $# == 0 )) && [[ ! -d $root/$revision/$variant && $previous_digest == "$input_digest" ]]; then
+        producer=$previous
     fi
 
     dest=$root/$producer/$variant
@@ -134,14 +129,15 @@ for variant in "${variants[@]}"; do
         rm -rf -- "$stage"
     fi
     printf '%s\n' "$producer" > "$scratch/$variant.last"
-    if [[ $producer != "$previous" ]]; then
+    printf '%s\n' "$input_digest" > "$scratch/$variant.inputs"
+    if [[ $producer != "$previous" || $input_digest != "$previous_digest" ]]; then
         # A killed writer leaves at most one partial file. The last successful
         # package stays readable until rename commits its replacement.
         tar_flags=()
         if [[ $variant == metal ]]; then
             tar_flags=(--sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX)
         fi
-        tar "${tar_flags[@]}" -cf "$cache/incoming.tar" -C "$scratch" "$variant.last" -C "$root" "$producer/$variant"
+        tar "${tar_flags[@]}" -cf "$cache/incoming.tar" -C "$scratch" "$variant.last" "$variant.inputs" -C "$root" "$producer/$variant"
         mv -T "$cache/incoming.tar" "$saved"
     fi
     if [[ ! -f $root/$variant.last ]] || ! cmp -s "$scratch/$variant.last" "$root/$variant.last"; then
