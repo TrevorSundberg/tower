@@ -39,6 +39,7 @@ struct DriverOptions {
     jobs: usize;
     unit_retained_bytes: usize;
     unit_retained_policy: bool;
+    cc_explicit: bool;
     optimize: bool;
     interpret: bool;
     library: bool;

@@ -7,11 +7,13 @@ Runs on Debian 12 x86-64 at source revision `23a8667675aa86378095b67ce3bb299f0c4
 | Linux x64 | Relocated development compiler: interpret, object emission, library link, execution, successor rebuild | x86-64, LLVM 19.1.7 installed | Pass |
 | Linux x64 | Standalone compiler, package-only tool path | Strict `verify_compiler` on x86-64 | Fail at `link`: `Cannot find tool: clang`. On the minimal offline Debian guest this archive exits 127 at startup because it requires system LLVM. |
 | Linux x64 | Relocated candidate with packaged LLVM, Clang and host SDK, 21 strict verifier checks | Offline x86-64 QEMU system guest, Debian 12 glibc, unprivileged user | Pass on the candidate described below. Separate development archive tested above. |
+| Linux x64 | Invoke the relocated candidate by absolute path with an empty tool search directory | Offline Debian 12 x64 QEMU guest, UID 1001 | Pass on base `bb1066c48` with bundled Clang discovery. The memory example printed `5, 84, 42`. An explicit `--cc clang` searched the caller's PATH and failed as expected. |
 | Linux ARM64 | Raw and optimized hosted ELF (Tower and LLD); `examples/memory.tower` compiled by the installed x64 compiler | QEMU user 7.2.22, Debian AArch64 sysroot | Pass under emulation; native run not performed |
 | Wasm / WASI | Parser, semantic and graph/fast trials in `check_core wasi` | WASI SDK 34, Node with `scaffolding/tests/host-wasi.mjs` | Pass |
 | Wasm / WASI | Run the CLI's `--target wasm32-wasi` output for `examples/memory.tower` and `examples/templates.tower` as WASI commands | Tower WASI host and Node 22.23.5 Preview 1 | Pass with the command runtime on base `5ec2b7b28`. The earlier development archive failed to instantiate. |
 | Wasm / browser | Full desktop and mobile release suite | Locked Playwright Chromium, RTX 5060 Ti | Pass on tree `2a232032f5a59621501036a27a0bf77a33b343a8` (base `6b18ce88a`): 215 passed, two skipped; all 233 deployed assets verified |
 | Windows x64 | Installed compiler, PE execution and Windows examples | Native Windows | Not run here |
+| Windows x64 | Seven emitted PE executables, including raw and optimized CLI links | Debian 12, Wine 8.0 x64 | Pass on tree `0a68d61df8a113ee3409e98a5896a780d448ac85` (`b1e14199d`). Covers memory, foreign-library linking, browser exports, callbacks and the 64 KiB stack probe. |
 | macOS x64 / arm64 | Installed compiler, Mach-O execution and Cocoa examples | Native Intel / Apple silicon | Not run here |
 
 ## Reproduce the Linux checks
@@ -45,7 +47,7 @@ The driver loads a packaged host SDK from `share/tower/host-sysroot` when the re
 
 For the Debian 12 test package, build the native compiler with `bash playground/scripts/build-native.sh` and copy `build/native/towerc` and its adjacent `share` directory to a fresh prefix. Install Debian Clang 19.1.7 in `tools/clang`. Place `Scrt1.o` and `libc.so.6` from the matching Debian amd64 SDK under `share/tower/host-sysroot/usr/lib/x86_64-linux-gnu/`. These two files cover ordinary source-to-executable linking. Direct object linking also uses `crti.o` and `crtn.o`.
 
-Collect the resolved non-glibc dependencies from `ldd` on the compiler and Clang into the package's `lib` directory, naming each file by its SONAME. With the package as the working directory, set its loader paths using `patchelf --force-rpath --set-rpath '$ORIGIN/lib' towerc` and `patchelf --force-rpath --set-rpath '$ORIGIN/../lib' tools/clang`. Keep the package root and its `tools` directory on the user's PATH. The tested runtime baseline provided the amd64 glibc 2.36 loader, libc, libdl and libm.
+Collect the resolved non-glibc dependencies from `ldd` on the compiler and Clang into the package's `lib` directory, naming each file by its SONAME. With the package as the working directory, set its loader paths using `patchelf --force-rpath --set-rpath '$ORIGIN/lib' towerc` and `patchelf --force-rpath --set-rpath '$ORIGIN/../lib' tools/clang`. For the original candidate, include its `tools` directory in PATH. The updated native Linux driver discovers `tools/clang` relative to the running compiler. An explicit `--cc` selects the named tool. The tested runtime baseline provided the amd64 glibc 2.36 loader, libc, libdl and libm.
 
 Move the package to a path containing spaces in a fresh guest. The guest needs procfs for executable discovery, a writable temporary directory, and GNU env and timeout for the verifier. Run the Linux verifier with the tracked distribution fixtures as an ordinary user:
 

@@ -71,6 +71,7 @@ export fn driver_parse(options: DriverOptions*, argc: usize, argv: u8**, target:
     options.shader_tools = null;
     options.metal_translator = null;
     options.cc = "clang";
+    options.cc_explicit = false;
     options.linker = "";
     options.sysroot = "";
     options.raw = "";
@@ -189,6 +190,7 @@ export fn driver_parse(options: DriverOptions*, argc: usize, argv: u8**, target:
             slot = &options.emit;
         }
         if driver_equal(arg, "--cc") {
+            options.cc_explicit = true;
             slot = &options.cc;
         }
         if driver_equal(arg, "--linker") {
