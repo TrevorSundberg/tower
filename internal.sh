@@ -88,13 +88,16 @@ sdk="${WASI_SDK_PATH:-$HOME/.cache/tower/wasi-sdk/wasi-sdk-34.0-x86_64-linux}"
 llvm_bin="$("${LLVM_CONFIG:-llvm-config-19}" --bindir)"
 llvm_lib="$("${LLVM_CONFIG:-llvm-config-19}" --libdir)"
 bash playground/scripts/setup-wasi.sh
-release_phase_boundary 'bootstrap comparison'
-(cd "$core_state" && sha256sum verify_release | cmp - verify_release.sha256) || {
-  echo 'Release verifier failed its same-build checksum before bootstrap comparison' >&2
-  exit 1
-}
-"$core_state/verify_release" --compare "$bootstrap" "$native/towerc" "$repo/scaffolding" "$native" "$llvm_bin/llvm-nm" "$repo/build/bootstrap-check" --jobs "$budget"
 release_phase_boundary
+check_bootstrap() {
+  release_phase_boundary 'bootstrap comparison'
+  (cd "$core_state" && sha256sum verify_release | cmp - verify_release.sha256) || {
+    echo 'Release verifier failed its same-build checksum before bootstrap comparison' >&2
+    exit 1
+  }
+  "$core_state/verify_release" --compare "$bootstrap" "$native/towerc" "$repo/scaffolding" "$native" "$llvm_bin/llvm-nm" "$repo/build/bootstrap-check" --jobs "$1"
+  release_phase_boundary
+}
 # Site preparation and native platform packaging write to independent build directories.
 prepare_site() {
   release_phase_boundary 'IDE reactor and tests'
@@ -112,16 +115,9 @@ prepare_site() {
   TOWER_WORK_TESTS=ON bash playground/scripts/build-threads.sh
   release_phase_boundary 'LLVM reactors and compiler packaging'
   TOWER_BROWSER_CROSS=ON bash playground/scripts/build-llvm.sh
-  release_phase_boundary 'native and target link checks'
-  (cd build/linking && "$native/tower-driver-tests" --linking "$native/towerc" "$repo/scaffolding" \
-    "$llvm_bin/clang" "$llvm_bin/llvm-ar" "$sdk/bin/wasm-ld" "$repo/build/linking/wasm-fixture.a" "$llvm_lib/libLLVM.so")
+  release_phase_boundary 'site target packs'
   tools="$(bash playground/scripts/build-bootstrap.sh --tools package_targets)"
   "$tools/package_targets" "$repo/build/native/share/tower" "$repo/scaffolding/targets" "$llvm_bin/clang" "$repo/build/targets"
-  mkdir -p build/target-checks
-  (cd build/target-checks && "$native/tower-driver-tests" --target-packs "$native/towerc" "$repo/scaffolding" "$llvm_bin" "$repo/build/targets")
-  (cd build/linking && "$native/tower-driver-tests" --windows-linking "$native/towerc" "$repo/scaffolding" \
-    "$llvm_bin/clang" "$llvm_bin/llvm-ar" "$llvm_bin/lld-link" "${TOWER_KERNEL32:-$repo/build/targets/kernel32.lib}")
-  make -C build/linking -f "$repo/scaffolding/tests/webgpu/linked_entries/Makefile" TOWERC="$native/towerc" check
   release_phase_boundary 'browser installation'
   (cd playground && npx playwright install chromium)
   # The site build and the isolated packaging test run the same host program on
@@ -139,6 +135,9 @@ prepare_site() {
 check_browser_release() {
   release_phase_boundary 'Playwright'
   bash playground/scripts/check-release-browser.sh --reporter=list
+  release_phase_boundary
+}
+check_deployment() {
   release_phase_boundary 'deployment verification'
   npm run test:deployment --prefix playground
   release_phase_boundary
@@ -174,6 +173,14 @@ check_node_exports() {
   local packager
   IFS= read -r packager < "$core_state/asset-packager"
   [[ -x "$packager" ]]
+  release_phase_boundary 'native and target link checks'
+  (cd build/linking && "$native/tower-driver-tests" --linking "$native/towerc" "$repo/scaffolding" \
+    "$llvm_bin/clang" "$llvm_bin/llvm-ar" "$sdk/bin/wasm-ld" "$repo/build/linking/wasm-fixture.a" "$llvm_lib/libLLVM.so")
+  mkdir -p build/target-checks
+  (cd build/target-checks && "$native/tower-driver-tests" --target-packs "$native/towerc" "$repo/scaffolding" "$llvm_bin" "$repo/build/targets")
+  (cd build/linking && "$native/tower-driver-tests" --windows-linking "$native/towerc" "$repo/scaffolding" \
+    "$llvm_bin/clang" "$llvm_bin/llvm-ar" "$llvm_bin/lld-link" "${TOWER_KERNEL32:-$repo/build/targets/kernel32.lib}")
+  make -C build/linking -f "$repo/scaffolding/tests/webgpu/linked_entries/Makefile" TOWERC="$native/towerc" check
   release_phase_boundary 'Node tests'
   if [[ -n ${verification_cpus:-} ]]; then
     TOWER_PLAYGROUND_ASSET_PACKAGER="$packager" TOWER_REQUIRE_THREADS=1 taskset -c "$verification_cpus" npm run test:node --prefix playground
@@ -189,7 +196,7 @@ if (( budget >= 12 )); then
   # Reserve six CPUs for Chromium and one for handoffs on a twelve-slot executor.
   verification_cpus=$(python3 -c 'import os; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:5])))')
   export verification_cpus repo sdk llvm_bin llvm_lib native core_state bootstrap budget
-  export -f prepare_site check_browser_release check_platforms check_node_exports release_phase_boundary release_failure
+  export -f check_bootstrap prepare_site check_browser_release check_deployment check_platforms check_node_exports release_phase_boundary release_failure
   export release_phase phase_started
   # GNU timeout owns a separate process group. Forward a signal addressed to
   # this script as well as one sent to the enclosing Jenkins process group.
@@ -208,21 +215,25 @@ if (( budget >= 12 )); then
   trap 'stop_release 129' HUP
   trap 'stop_release 130' INT
   trap 'stop_release 143' TERM
-  # Site and handoffs are independent. Both site consumers can start as soon
-  # as the site has published its packager. Make waits for all three targets.
+  # The browser suite, Node tests and deployment verifier each read the packaged site.
+  # The verifier can use the next free slot with its own server on an ephemeral port.
   TOWER_BUILD_JOBS=$((budget - 1)) MAKEFLAGS= MFLAGS= MAKELEVEL=0 \
-    timeout --kill-after=5s 0 make -rR -j3 -f - platforms browser node-exports <<'MAKE' &
+    timeout --kill-after=5s 0 make -rR -j3 -f - platforms browser node-exports deployment <<'MAKE' &
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
-.PHONY: site platforms browser node-exports
+.PHONY: comparison site platforms browser node-exports deployment
+comparison:
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" comparison "$$LINENO" "$$BASH_COMMAND"' ERR; check_bootstrap 4
 site:
-	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" site "$$LINENO" "$$BASH_COMMAND"' ERR; prepare_site
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" site "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$$((budget - 5)) prepare_site
 platforms:
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" platforms "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=1 check_platforms
-browser: site
+browser: site comparison
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" browser "$$LINENO" "$$BASH_COMMAND"' ERR; check_browser_release
-node-exports: site
+node-exports: site comparison
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" node "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=5 check_node_exports
+deployment: site comparison
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" deployment "$$LINENO" "$$BASH_COMMAND"' ERR; check_deployment
 MAKE
   release_pid=$!
   if (( release_signal )); then stop_release "$release_signal"; fi
@@ -230,9 +241,11 @@ MAKE
   trap - HUP INT TERM
 else
   export TOWER_BUILD_JOBS="$budget"
+  check_bootstrap "$budget"
   prepare_site
   check_platforms
   check_node_exports
   check_browser_release
+  check_deployment
 fi
 printf 'Linux build and local deployment validation passed. Website: playground/dist/\n'
