@@ -1,0 +1,42 @@
+import tower;
+
+extern fn strlen(text: u8*): usize;
+extern fn write(file: i32, data: u8*, length: usize): i64;
+
+// Build choices belong to the entry module. The Makefile only schedules the
+// compiler, assembler and linker steps described by this value.
+struct BuildProject {
+    application_target: u8*;
+    object_target: u8*;
+    sysroot: u8*;
+    jobs: u8;
+    llvm_bin: u8*;
+    qemu: u8*;
+}
+
+fn compiled_object_project(): BuildProject {
+    return {application_target: "x86_64-pc-linux-gnu", object_target: "aarch64-unknown-linux-gnu",
+        sysroot: "/", jobs: 1, llvm_bin: "/usr/lib/llvm-19/bin", qemu: "qemu-aarch64"};
+}
+
+fn line(name: u8*, value: u8*): void {
+    write(1, name, strlen(name)); write(1, " := ", strlen(" := "));
+    write(1, value, strlen(value)); write(1, "\n", 1);
+}
+
+fn jobs_text(jobs: u8): u8* {
+    if jobs == 1 { return "1"; }
+    if jobs == 2 { return "2"; }
+    return "invalid";
+}
+
+// Emit a small Make include so the existing example driver can consume the
+// typed project value without gaining another source of build choices.
+var project: BuildProject = compiled_object_project();
+var project_jobs: u8 = comptime(1);
+line("APP_TARGET", project.application_target);
+line("OBJECT_TARGET", project.object_target);
+line("SYSROOT", project.sysroot);
+line("JOBS", jobs_text(project_jobs));
+line("LLVM_BIN", project.llvm_bin);
+line("QEMU", project.qemu);
