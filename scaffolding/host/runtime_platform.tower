@@ -108,9 +108,22 @@ fn runtime_platform_return(context: void*, function: void*, value: void*): void 
     LLVMDisposeBuilder(builder);
 }
 
-fn runtime_platform_wasm(context: void*, module: void*): bool {
+fn runtime_wasi_import(context: void*, module: void*, name: u8*, field: u8*, length: u32): bool {
+    var function = LLVMGetNamedFunction(module, name);
+    if function == null || LLVMIsDeclaration(function) == 0 { puts(name); return false; }
+    LLVMAddAttributeAtIndex(function, RuntimeFunctionAttributes, LLVMCreateStringAttribute(context, "wasm-import-module", 18, "wasi_snapshot_preview1", 22));
+    LLVMAddAttributeAtIndex(function, RuntimeFunctionAttributes, LLVMCreateStringAttribute(context, "wasm-import-name", 16, field, length));
+    return true;
+}
+
+fn runtime_platform_wasm(context: void*, module: void*, wasi: bool): bool {
     var output = LLVMGetNamedFunction(module, "tower_print");
-    if output != null {
+    if wasi {
+        if !runtime_wasi_import(context, module, "wasi_fd_read", "fd_read", 7)
+            || !runtime_wasi_import(context, module, "wasi_fd_write", "fd_write", 8)
+            || !runtime_wasi_import(context, module, "wasi_proc_exit", "proc_exit", 9) { return false; }
+    }
+    if !wasi && output != null {
         LLVMAddAttributeAtIndex(output, RuntimeFunctionAttributes, LLVMCreateStringAttribute(context, "wasm-import-module", 18, "tower", 5));
         LLVMAddAttributeAtIndex(output, RuntimeFunctionAttributes, LLVMCreateStringAttribute(context, "wasm-import-name", 16, "print", 5));
     }
@@ -279,8 +292,11 @@ export fn runtime_platform(context: void*, module: void*, profile: u8*): bool {
     if strcmp(profile, "wasm32") == 0 {
         var valid = strcmp(target, "wasm32-unknown-unknown") == 0;
         if valid {
-            return runtime_platform_wasm(context, module);
+            return runtime_platform_wasm(context, module, false);
         }
+    }
+    if strcmp(profile, "wasip1") == 0 && (strcmp(target, "wasm32-unknown-wasi") == 0 || strcmp(target, "wasm32-wasi") == 0) {
+        return runtime_platform_wasm(context, module, true);
     }
     if strcmp(profile, "linux-x64") == 0 {
         var valid = strcmp(target, "x86_64-unknown-linux-gnu") == 0;
