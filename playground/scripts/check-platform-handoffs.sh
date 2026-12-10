@@ -54,6 +54,23 @@ may_deepen=$(git rev-parse --is-shallow-repository)
 has_ancestor() {
     git cat-file -e "$1^{commit}" 2>/dev/null && git merge-base --is-ancestor "$1" "$revision"
 }
+# A package depends only on its inputs. Digest their blobs at a revision so a
+# qualification candidate beside the producer, or a shallow checkout, can reuse
+# a package whose inputs are byte-identical without proving ancestry.
+inputs_digest() {
+    local rev=$1 paths=() excluded=() spec
+    shift
+    for spec in "$@"; do
+        case $spec in
+            ':(exclude)'*) excluded+=("${spec#:(exclude)}") ;;
+            ':(literal)'*) paths+=("${spec#:(literal)}") ;;
+            *) paths+=("$spec") ;;
+        esac
+    done
+    git ls-tree -r --full-tree "$rev" -- "${paths[@]}" | awk -v skip="$(printf '%s\n' "${excluded[@]}")" '
+        BEGIN { n = split(skip, list, "\n"); for (i = 1; i <= n; i++) if (list[i] != "") drop[list[i]] = 1 }
+        { path = $0; sub(/^[^\t]*\t/, "", path); if (!(path in drop)) print }' | sha256sum | cut -c1-64
+}
 
 variants=(windows-tooling metal window bound-vertex display)
 if (( $# )); then variants=("$@"); fi
@@ -77,11 +94,26 @@ for variant in "${variants[@]}"; do
     esac
     saved=$cache/$variant.tar
     previous=
+    saved_digest=
     producer=$revision
+    digest=$(inputs_digest "$revision" "${inputs[@]}")
+    # Concurrent checkouts share this cache. Keep each input digest's package
+    # for a week beside the latest one so they stop replacing each other.
+    keyed=$cache/by-input/$variant-$digest.tar
+    mkdir -p "$cache/by-input"
+    find "$cache/by-input" -name '*.tar' -mtime +7 -delete
+    if [[ -f $keyed && ! -f $saved ]]; then saved=$keyed; fi
+    if [[ -f $keyed ]] && (( $# == 0 )) && [[ ! -d $root/$revision/$variant ]]; then
+        keyed_digest=$(tar --occurrence=1 -xOf "$keyed" "$variant.inputs" 2>/dev/null || true)
+        if [[ $keyed_digest == "$digest" ]]; then saved=$keyed; fi
+    fi
     if [[ -f $saved ]]; then
         previous=$(tar --occurrence=1 -xOf "$saved" "$variant.last")
         [[ $previous =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid producer in $saved" >&2; exit 1; }
-        if (( $# == 0 )) && [[ ! -d $root/$revision/$variant && $previous != "$revision" ]]; then
+        saved_digest=$(tar --occurrence=1 -xOf "$saved" "$variant.inputs" 2>/dev/null || true)
+        if (( $# == 0 )) && [[ ! -d $root/$revision/$variant && $previous != "$revision" && $saved_digest == "$digest" ]]; then
+            producer=$previous
+        elif (( $# == 0 )) && [[ ! -d $root/$revision/$variant && $previous != "$revision" ]]; then
             # A depth-one checkout cannot establish ancestry across builds.
             # Fetch recent history once, and build at HEAD if still unproven.
             if [[ $may_deepen == true ]] && ! has_ancestor "$previous"; then
@@ -134,15 +166,17 @@ for variant in "${variants[@]}"; do
         rm -rf -- "$stage"
     fi
     printf '%s\n' "$producer" > "$scratch/$variant.last"
-    if [[ $producer != "$previous" ]]; then
+    printf '%s\n' "$digest" > "$scratch/$variant.inputs"
+    if [[ $producer != "$previous" || $saved_digest != "$digest" ]]; then
         # A killed writer leaves at most one partial file. The last successful
         # package stays readable until rename commits its replacement.
         tar_flags=()
         if [[ $variant == metal ]]; then
             tar_flags=(--sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX)
         fi
-        tar "${tar_flags[@]}" -cf "$cache/incoming.tar" -C "$scratch" "$variant.last" -C "$root" "$producer/$variant"
-        mv -T "$cache/incoming.tar" "$saved"
+        tar "${tar_flags[@]}" -cf "$cache/incoming.tar" -C "$scratch" "$variant.last" "$variant.inputs" -C "$root" "$producer/$variant"
+        cp "$cache/incoming.tar" "$keyed"
+        mv -T "$cache/incoming.tar" "$cache/$variant.tar"
     fi
     if [[ ! -f $root/$variant.last ]] || ! cmp -s "$scratch/$variant.last" "$root/$variant.last"; then
         mv -T "$scratch/$variant.last" "$root/$variant.last"

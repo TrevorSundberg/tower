@@ -240,6 +240,30 @@ test('edited Tower draws appear on the shared canvas', async ({page}, info) => {
     await execute.click();
     await checkPixels(canvas, points, ['f59136ff','f59136ff']);
   });
+  if (info.project.name === 'desktop') await test.step('resolve GPU pass timestamps on the presented frame', async () => {
+    const fixture = new URL('../../../scaffolding/tests/gpu_timestamps/timed_indirect.tower', import.meta.url);
+    const adapter = await page.evaluate(() => window.presentedAdapter);
+    const source = await readFile(fixture, 'utf8') + '\nrecord_timed_indirect();\n';
+    await changeSource(page, await outputText(page, 'editor'), source);
+    await execute.click();
+    if (!adapter.timestamps) {
+      await expect(page.locator('#project-output')).toContainText('WebGPU device lacks timestamp-query', {timeout:45000});
+      return;
+    }
+    const report = page.locator('#project-output');
+    const summary = /^3 vertices · 720 × 450 · 4 timestamps (\d+) (\d+) (\d+) (\d+) ns$/;
+    await expect(report).toHaveText(summary, {timeout:45000});
+    await checkPixels(canvas, triangle, ['f59136ff', clear]);
+    const presented = await page.evaluate(() => window.presentedAdapter);
+    expect(presented).toMatchObject({isFallbackAdapter:false, timestamps:true});
+    const ticks = (await report.innerText()).match(summary).slice(1);
+    for (let i = 1; i < ticks.length; ++i) {
+      expect(BigInt(ticks[i])).toBeGreaterThanOrEqual(BigInt(ticks[i - 1]));
+    }
+    expect(BigInt(ticks[3])).toBeGreaterThan(0n);
+    await info.attach('timed-frame.json', {contentType:'application/json',
+      body:JSON.stringify({adapter:presented, pixels:['f59136ff',clear], ticks})});
+  });
 });
 
 // SHA-256 of the CPU fixture's complete swapped 64 × 32 RGBA8 frame.
