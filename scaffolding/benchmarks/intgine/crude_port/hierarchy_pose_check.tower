@@ -1,0 +1,89 @@
+import tower;
+import entity_store;
+import gameplay.map_components;
+import gameplay.match_spawn_points;
+import gameplay.match_spawn_pose;
+import match_start;
+import simulation_components;
+import switchable_components;
+import ...library.entities;
+import ...library.entity_types;
+import reference_trace;
+import transform_store;
+import .fixed_point.fixed_q32;
+import ...host.memory;
+import ...host.work_portable;
+
+export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected hierarchy finalizer", 1); }
+
+fn pose_from_raw(x: i64, y: i64, angle: i64): CrudeTransform {
+    return {position: {x: {raw: x}, y: {raw: y}}, rotation: {raw: angle}};
+}
+var angles: i64[13] = {0, 1, -1, 2147483648, 3373259426, 6746518852, 13493037705,
+    -6746518852, 26986075410, 4321098765, -35678901234, FixedQ32Min, FixedQ32Max};
+var coordinates: i64[10] = {0, 1, -1, 2147483648, -2147483648, 4294967297, 123456789012,
+    -98765432109, FixedQ32Min, FixedQ32Max};
+var angle_count = sizeof angles / sizeof angles[0];
+var coordinate_count = sizeof coordinates / sizeof coordinates[0];
+var trace = reference_trace("INTGINE_HIERARCHY_POSE_TRACE");
+var entities: CrudeEntityStore = default;
+var transforms: CrudeTransformStore = default;
+var nodes: CrudeEntityHandle[3];
+var count = sizeof nodes / sizeof nodes[0];
+crude_entity_store_init(&entities, count);
+crude_transform_store_init(&transforms, count);
+for (var i: usize = 0; i < count; ++i) {
+    nodes[i] = crude_entity_store_create(&entities);
+    crude_transform_store_add(&transforms, nodes[i], default);
+    if i > 0 { crude_transform_store_set_parent_preserve_world(&transforms, &entities, nodes[i], nodes[i-1]); }
+}
+var store = entity_store_create();
+var kinds: SpawnPointKinds = {identity: register_component(CrudeEntityHandle, store),
+    points: register_map_spawns(store), owners: register_map_owners(store)};
+var map_nodes: Entity*[2];
+for (var i: usize = 0; i < sizeof map_nodes / sizeof map_nodes[0]; ++i) {
+    map_nodes[i] = entity_create(store);
+    add_sim_component(map_nodes[i], kinds.identity, nodes[i+1]);
+    var point = add_switchable(map_nodes[i], kinds.points, default, true);
+    point.round_index = 0;
+    point.player_team_relative_index = convert(i16, i);
+    add_switchable(map_nodes[i], kinds.owners, default, true).team_index = 0;
+}
+var start: MatchStart = {match_mode: 2, solo_team_spawn: 1, ..default};
+for (var a: usize = 0; a < angle_count; ++a) {
+    for (var v: usize = 0; v < coordinate_count; ++v) {
+        crude_transform_store_set_local(&transforms, nodes[0], pose_from_raw(3, -5, angles[a]));
+        crude_transform_store_set_local(&transforms, nodes[1],
+            pose_from_raw(coordinates[v], coordinates[(v+2)%coordinate_count], angles[(a+2)%angle_count]));
+        crude_transform_store_set_local(&transforms, nodes[2],
+            pose_from_raw(coordinates[(v+3)%coordinate_count], coordinates[(v+5)%coordinate_count], 1));
+        var pose = crude_transform_store_world(&transforms, &entities, nodes[1]);
+        observe(&trace, &pose);
+        pose = crude_transform_store_world(&transforms, &entities, nodes[2]);
+        observe(&trace, &pose);
+        crude_transform_store_set_world(&transforms, &entities, nodes[2],
+            pose_from_raw(coordinates[v], coordinates[(v+4)%coordinate_count], angles[a]));
+        pose = crude_transform_store_get_local(&transforms, nodes[2]);
+        observe(&trace, &pose);
+        crude_transform_store_set_parent_preserve_world(&transforms, &entities, nodes[2], default);
+        pose = crude_transform_store_world(&transforms, &entities, nodes[2]);
+        observe(&trace, &pose);
+        crude_transform_store_set_parent_preserve_world(&transforms, &entities, nodes[2], nodes[1]);
+        pose = crude_transform_store_get_local(&transforms, nodes[2]);
+        observe(&trace, &pose);
+        for (var team: i32 = 0; team < 2; ++team) {
+            var result = match_player_spawn_pose(&entities, &start, kinds, &transforms, team, 0, &pose);
+            observe(&trace, &result);
+            observe(&trace, &pose);
+        }
+    }
+}
+for (var i: usize = 0; i < sizeof map_nodes / sizeof map_nodes[0]; ++i) { entity_release(map_nodes[i]); }
+entity_release(kinds.identity.entity);
+release_switchable(&kinds.points);
+release_switchable(&kinds.owners);
+if !entity_store_dispose(store) { trap("hierarchy lookup retained its world", 1); }
+crude_transform_store_dispose(&transforms);
+crude_entity_store_dispose(&entities);
+if trace.checksum != 4053439452 { trap("hierarchical poses differ from standalone", 1); }
+if !trace.write { print(1); }

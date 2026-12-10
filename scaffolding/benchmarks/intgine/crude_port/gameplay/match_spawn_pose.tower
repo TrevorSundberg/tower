@@ -1,0 +1,19 @@
+import tower;
+import match_spawn_points;
+import .entity_store;
+import .match_start;
+import .transform_store;
+
+// A missing map point spawns the real player at the origin. The caller receives
+// Missing so it can report the map authoring error while continuing the spawn.
+fn match_player_spawn_pose(entities: CrudeEntityStore*, start: MatchStart*, kinds: SpawnPointKinds,
+    transforms: CrudeTransformStore*, team: i32, relative: i32, pose: CrudeTransform*): SpawnLookup {
+    var slot: i32;
+    var found = match_find_player_spawn(entities, start, kinds, team, relative, &slot);
+    if found == SpawnLookup.Missing { *pose = default; }
+    if found != SpawnLookup.Found { return found; }
+    var index = convert(usize, slot);
+    var point: CrudeEntityHandle = {index: index, generation: entities.generations[index]};
+    *pose = crude_transform_store_world(transforms, entities, point);
+    return SpawnLookup.Found;
+}

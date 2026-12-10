@@ -128,8 +128,9 @@ fn crude_transform_store_set_local(value: CrudeTransformStore*, entity: CrudeEnt
 fn crude_transform_rotate(position: FixedVec2, rotation: FixedQ32): FixedVec2 {
     var cosine = intgine_cos(rotation);
     var sine = intgine_sin(rotation);
+    // Negate before multiplying so the signed product rounds in the same direction as the reference.
     return {x: fixed_q32_add(fixed_q32_multiply(position.x, cosine), fixed_q32_multiply(position.y, sine)),
-        y: fixed_q32_subtract(fixed_q32_multiply(position.y, cosine), fixed_q32_multiply(position.x, sine))};
+        y: fixed_q32_add(fixed_q32_multiply(fixed_q32_negate(position.x), sine), fixed_q32_multiply(position.y, cosine))};
 }
 
 fn crude_transform_store_world(value: CrudeTransformStore*, entities: CrudeEntityStore*, entity: CrudeEntityHandle): CrudeTransform {
