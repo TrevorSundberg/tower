@@ -47,9 +47,15 @@ verify() (
     rm -r members
 )
 
-# internal.sh runs the editor gate separately, before native packaging.
+# The checker and internal.sh orchestrate the package stages. Their cache
+# scheduling does not affect packaged handoff inputs. Package-producing scripts
+# remain in the manifest below and invalidate the cache when they change.
 shared_inputs=(scaffolding bootstrap cmake CMakeLists.txt third_party .gitmodules
-               playground/scripts internal.sh ':(exclude)playground/scripts/check-language-ci.sh')
+               ':(exclude)scaffolding/benchmarks'
+               playground/scripts
+               ':(exclude)playground/scripts/check-language-ci.sh'
+               ':(exclude)playground/scripts/check-platform-handoffs.sh'
+               ':(exclude)internal.sh')
 may_deepen=$(git rev-parse --is-shallow-repository)
 has_ancestor() {
     git cat-file -e "$1^{commit}" 2>/dev/null && git merge-base --is-ancestor "$1" "$revision"
