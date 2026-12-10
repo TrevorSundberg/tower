@@ -6,10 +6,11 @@ import {loadLLVM} from '../src/llvm-host.mjs';
 import {sha256} from '../src/fetch-bytes.mjs';
 import {loadTower} from '../src/tower-host.mjs';
 import {scriptImageKey} from '../src/script-image-inputs.mjs';
+import {builtinModulePaths} from './linux-tool.mjs';
 
 const [build, resources, projectDir, ...paths] = process.argv.slice(2);
 if (!paths.length) throw new Error('Expected BUILD RESOURCES PROJECT ENTRY [IMPORT ...]');
-const names = (await readFile(join(resources,'builtin_modules.txt'),'utf8')).trimEnd().split(/\r?\n/);
+const names = builtinModulePaths(resources);
 const builtins = Object.fromEntries(await Promise.all(names.map(async name =>
   [name.slice(0,-6),await readFile(join(resources,name),'utf8')])));
 const files = await Promise.all(paths.map(async path => ({path,text:await readFile(join(projectDir,path),'utf8')})));

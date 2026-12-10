@@ -184,8 +184,8 @@ hosted ELF linker links the compiler against LLVM and the explicit SDK.
 processes. Each compiler runs with one worker. Use `TOWER_BUILD_JOBS=1` for a
 serial build.
 
-The package contains the compiler, the checkout's `scaffolding/builtin_modules.txt`
-members, eight native guest runtime IR files built from the checkout and the pinned
+The package contains the compiler, the resources selected by the checkout's
+`scaffolding/tools/builtin_modules.tower` entry, eight native guest runtime IR files built from the checkout and the pinned
 Wasm runtime. CMake's
 `playground/scripts/build-native.sh` remains the reference that regenerates guest
 IR from source. Compiler ELF comparisons require the same source path, predecessor,
