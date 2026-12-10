@@ -10,9 +10,10 @@ mkdir -p "$stage/project/"{.tower,webgpu}
 cp "$site"/{guarded,selected,word_batch}.tower "$stage/project/webgpu"
 cp "$site/../transforms.tower" "$stage/project/"
 cd "$stage/project"
+"${TOWER_BOOTSTRAP_COMPILER:-$sources/../bootstrap/linux-x64/towerc}" "$sources/tools/builtin_modules.tower" --jobs 1 --interpret > "$stage/builtin_modules.txt"
 while IFS= read -r module; do
     install -D -m 644 "$sources/$module" ".tower/$module"
-done < "$sources/builtin_modules.txt"
+done < "$stage/builtin_modules.txt"
 cat > .tower/project.json <<'JSON'
 {"version":1,"name":"Guarded word transform","runtime":"graphics","active":"webgpu/guarded.tower","order":["webgpu/guarded.tower","transforms.tower","webgpu/selected.tower","webgpu/word_batch.tower"],"shaderPackage":{"profile":"webidl-graphics-imports-v1","imports":[{"source":"webgpu/selected.tower","symbol":"selected_mix","stage":"compute"}]}}
 JSON
