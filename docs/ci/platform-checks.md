@@ -24,13 +24,16 @@ before publishing a restored directory.
 
 The cache lives under `${XDG_CACHE_HOME:-$HOME/.cache}/tower/platform-handoffs/`.
 A directory lock serializes invocations sharing that cache. Each variant owns
-one uncompressed tar containing the original handoff and revision marker.
+one uncompressed tar containing the original handoff, its producer revision
+and the SHA-256 digest of its tracked package inputs.
 An atomic rename replaces it after verification. An interrupted write can
 leave one shared `incoming.tar`, which the next writer overwrites. A checksum
 failure stops the release. To recover, preserve the failing evidence, then
 evict the affected variant's tar and any damaged workspace copy before retry.
 
-Automatic reuse requires a verified ancestor with unchanged producer inputs.
+Automatic reuse across revisions requires a matching input digest. It covers
+the names, modes and Git object IDs of the variant's tracked inputs, including
+submodule pins. This works in shallow checkouts and across staged-tree runs.
 The Windows packager, its workflow, `c-backend-compiler.sh` and
 `scaffolding/tests/d3d12/clear.tower` invalidate Windows tooling.
 An edit to `package-macos.sh` invalidates all four Apple handoffs.
@@ -41,12 +44,12 @@ toolchain and display application come from immutable commits selected by
 the Apple recipe and dispatcher. Changes to the other shared paths, including
 compiler sources, bootstrap resources and shared tool staging, invalidate all
 five. The release runs the separate decimal and TextMate gate before packaging. Its
-`check-language-ci.sh` launcher is excluded from native package inputs.
+`check-language-ci.sh` launcher, release scheduling in `internal.sh` and
+the standalone benchmarks under `scaffolding/benchmarks/` are excluded.
 If a recipe starts reading an excluded input, update the path
 selection in `check-platform-handoffs.sh` with that recipe.
-A shallow checkout can fetch up to 64 additional generations once per call
-to establish ancestry. When ancestry is still unknown the script packages
-the current revision. To produce a handoff for the current commit even
+An older archive without a digest qualifies only for its original revision.
+To produce a handoff for the current commit even
 after an unrelated edit, run the corresponding variant explicitly in the
 prepared release checkout, for example
 `bash playground/scripts/check-platform-handoffs.sh windows-tooling`.
