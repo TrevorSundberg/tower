@@ -20,17 +20,17 @@ Runs on Debian 12 x86-64 at source revision `23a8667675aa86378095b67ce3bb299f0c4
 
 The relocated Linux x64 package from `76657819d549a0897b4129ca5f793ebaa14c8d28` compiled each of these sources from `scaffolding/examples/` with an empty directory as its tool search path. Each Pass records a successful run of the emitted program and an exact stdout match, including the final newline. The values in the second column each occupy one line.
 
-| Example | Expected stdout | Linux x64 | Linux ARM64 (QEMU) | Windows x64 (Wine) | Wasm (Chromium) | Wasm (WASI) | macOS x64 (Darling) | Native macOS x64 | Native macOS ARM64 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| collections | 30, 20, 10, 10, 20, 30 | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
-| execution | 15, 16 | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
-| functions | 720, 721 | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
-| increment | 5, 6, 7, 7, 9 | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
-| inference | 42, true, 43, 42 | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
-| match | 10, 20, 20, 30 | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
-| memory | 5, 84, 42 | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
-| structs | 42, 22, 7 | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
-| templates | 20, 10 | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
+| Example | Expected stdout | Linux x64 | Linux ARM64 (QEMU) | Windows x64 (Wine) | Wasm (Chromium) | Wasm (WASI) | macOS x64 (Darling) | macOS ARM64 (Darling) | Native macOS x64 | Native macOS ARM64 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| collections | 30, 20, 10, 10, 20, 30 | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
+| execution | 15, 16 | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
+| functions | 720, 721 | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
+| increment | 5, 6, 7, 7, 9 | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
+| inference | 42, true, 43, 42 | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
+| match | 10, 20, 20, 30 | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
+| memory | 5, 84, 42 | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
+| structs | 42, 22, 7 | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
+| templates | 20, 10 | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
 
 The package SHA-256 was `fca38f8bcc962d8afc539fb63bdf689a49cd3f36923b60a49d619565cf8303f6`. On Debian 12, invoke its installed `towerc` by absolute path with `env -i PATH=/path/to/empty`, the source, the flags below and `-o OUTPUT`. Sources were copied outside the checkout so the compiler resolved its libraries from the relocated package.
 
@@ -42,6 +42,9 @@ The package SHA-256 was `fca38f8bcc962d8afc539fb63bdf689a49cd3f36923b60a49d61956
 | Wasm (Chromium) | `--target wasm32-unknown-unknown` | Playwright Chromium 159.0.8154.6 loaded each module through `executeWasm` in `playground/src/llvm-host.mjs`. The host returned `done` and the expected output. |
 | Wasm (WASI) | `--target wasm32-wasi` | `node scaffolding/tests/host-wasi.mjs OUTPUT.wasm` with Node 22.23.5. |
 | macOS x64 (Darling) | `--target x86_64-apple-macos11` | UID 1001 ran each Mach-O with `darling shell /Volumes/SystemRoot/fixtures/NAME` in a network-isolated x64 Linux VM with Ubuntu 24.04.5 user space. [Darling v0.1.20260608](https://github.com/darlinghq/darling/releases/tag/v0.1.20260608) |
+| macOS ARM64 (Darling) | `--target arm64-apple-macos11` | The same command ran as UID 1001 in an offline AArch64 VM using QEMU 7.2.22, Linux 6.1.0-58-cloud-arm64 and Ubuntu Base 24.04.5. The ARM64 launcher, server and loader were built from the source matching the universal Darling libraries. [Darling build 47161598289](https://github.com/darlinghq/darling/actions/runs/47161598289) |
+
+For an independent Linux ARM64 control, the same nine ELF files also ran in a fresh full-system QEMU guest with that kernel and Ubuntu user space. Each process exited zero and its stdout matched the expected file.
 
 Jenkins also exercises the `collections` example in its existing `--target-packs` stage. The stage links it against the packaged ARM64 ELF and Windows x64 PE runtimes with LLD, executes it on each available runner and checks all six output lines. An unavailable runner produces an explicit skip.
 
