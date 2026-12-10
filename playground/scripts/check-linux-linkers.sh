@@ -9,12 +9,13 @@ if ! [[ $jobs =~ ^[1-9][0-9]{0,8}$ ]]; then
   exit 2
 fi
 cli=build/native/towerc
-export TOWER_TEST_WASM="$repo/build/browser-wasi/tower.wasm"
 if (( $# == 0 )); then
+  export TOWER_TEST_WASM="$repo/build/browser-wasi/tower.wasm"
   bash playground/scripts/build-native.sh
   bash playground/scripts/setup-wasi.sh
   bash playground/scripts/build-wasm.sh --ide-test-only
 elif [[ $# == 3 && $1 == --accepted && $2 =~ ^[0-9a-f]{64}$ && $3 =~ ^[0-9a-f]{64}$ ]]; then
+  export TOWER_TEST_WASM="${TOWER_TEST_WASM:-$repo/build/browser-wasi/tower.wasm}"
   printf '%s  %s\n' "$2" "$cli" "$3" "$TOWER_TEST_WASM" | sha256sum --strict --check
 else
   echo "Usage: $0 [--accepted NATIVE_SHA256 IDE_REACTOR_SHA256]" >&2

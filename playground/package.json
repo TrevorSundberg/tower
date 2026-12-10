@@ -7,7 +7,7 @@
     "serve": "node scripts/serve.mjs",
     "test": "npm run test:ide && npm run test:node",
     "test:ide": "node scripts/test-ide.mjs",
-    "test:node": "cd .. && node --test playground/tests/*.test.mjs",
+    "test:node": "cd .. && node --test --test-concurrency=4 playground/tests/*.test.mjs",
     "test:roku": "node --test --test-concurrency=1 tests/roku/*.test.mjs",
     "test:browser": "playwright test --shuffle=14063",
     "test:compiler": "node scripts/test-compiler-project.mjs",
