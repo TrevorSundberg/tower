@@ -1,0 +1,94 @@
+import tower;
+import abstractions;
+import circle_scene_fixture;
+import entity_store;
+import event_abi;
+import event_store;
+import gameplay.collision_layers;
+import gameplay.hill_occupancy;
+import gameplay.match_clock;
+import gameplay.match_parameters;
+import gameplay.match_session;
+import hill_scene_fixture;
+import metadata;
+import reference_trace;
+import simulation_components;
+import switchable_components;
+import transform_store;
+import .fixed_point.fixed_q32;
+import ...host.memory;
+import ...library.entities;
+
+var scene: HillScene = default;
+var members: Member[6];
+var count = sizeof members / sizeof members[0];
+open_hill_scene(&scene, count + 3);
+var sim = &scene.circles.sim;
+sim.start.match_mode = 3;
+var controller = add_member(&scene.circles, default);
+var matches = register_matches(scene.circles.store);
+var session = add_switchable(controller.node, matches, default, true);
+session.phase = MatchPhase.InRound;
+session.game = CrudeGameMode.KingOfTheHill;
+session.round = 1;
+session.start_frame = 5;
+gameplay_set_target(&session.settings, session.game, 1000);
+var enabled = register_component(HillPlayer, scene.circles.store);
+var retired = crude_entity_store_create(&sim.entities);
+crude_entity_store_mark_destroy_recursive(&sim.entities, retired);
+var pending_neighbor = crude_entity_store_create(&sim.entities);
+if pending_neighbor.index == retired.index || crude_entity_store_flush_destroy(&sim.entities) != 1 { trap("hill fixture entity retirement", 1); }
+for (var i: usize = 0; i < count; ++i) {
+    members[i] = add_member(&scene.circles, default);
+    var node = members[i].node;
+    add_sim_component(node, enabled, default);
+    add_switchable(node, scene.owners, {player_index: convert(i16, i + 8), team_index: convert(i16, i % 2)}, true);
+    var body = add_switchable(node, scene.kinds.circles.mobile, default, true);
+    body.filter.layer = PlayerTeam0;
+}
+if members[0].id.index != retired.index || members[0].id.generation == retired.generation { trap("hill scorer must reuse the retired slot", 1); }
+var hill = add_member(&scene.circles, default);
+crude_entity_store_set_flags(&sim.entities, hill.id, CrudeEntityHill);
+var obstacle = add_switchable(hill.node, scene.kinds.static_rectangles,
+    {half_width: fixed_q32_from_int(1), half_height: fixed_q32_from_int(1), layer: HillLayer, collides: PlayerTeam0, ..default}, true);
+var source = crude_entity_id(convert(i32, controller.id.index), controller.id.generation);
+var context: i32 = 0;
+var trace = reference_trace("INTGINE_HILL_AWARDS");
+for (var step: i32 = 0; step < 32; ++step) {
+    sim.frame = 10 + step / 2;
+    if step == 1 { entity_component_remove(members[1].node, enabled.entity); }
+    if step == 2 { add_sim_component(members[1].node, enabled, default); }
+    if step == 3 { entity_component_remove(members[0].node, enabled.entity); }
+    if step == 4 { entity_component_remove(members[3].node, enabled.entity); }
+    if step == 5 { add_sim_component(members[3].node, enabled, default); }
+    if step == 6 { add_sim_component(members[0].node, enabled, default); }
+    if step == 7 { set_component_enabled(members[2].node, scene.kinds.circles.mobile, false); }
+    if step == 8 {
+        set_component_enabled(members[2].node, scene.kinds.circles.mobile, true);
+        crude_transform_store_set_local(&sim.world.transforms, members[5].id, {position: {x: fixed_q32_from_int(4), ..default}, ..default});
+    }
+    if step == 9 { crude_transform_store_set_local(&sim.world.transforms, members[5].id, default); }
+    if step == 10 { set_component_enabled(members[3].node, scene.owners, false); }
+    if step == 11 { obstacle.layer = StaticLayer; }
+    if step == 12 { obstacle.layer = HillLayer; gameplay_set_target(&session.settings, session.game, 1); }
+    var before = sim.events.count;
+    if !match_try_update_hill_scoring(sim, source, session, enabled, scene.owners, scene.sweeps, scene.kinds,
+        &sim.world.transforms, &scene.points, &context, null) { trap("hill score update failed", 1); }
+    observe(&trace, &session.scores);
+    observe(&trace, &session.phase);
+    observe(&trace, &session.start_frame);
+    var writes = convert(i32, sim.events.count - before);
+    observe(&trace, &writes);
+    for (var i = before; i < sim.events.count; ++i) {
+        var event: CrudeEvent;
+        if !crude_event_store_try_get(&sim.events, i, &event) { trap("missing hill event", 1); }
+        var wire = event_wire(&event);
+        observe(&trace, &wire);
+    }
+}
+for (var i: usize = 0; i < count; ++i) { entity_release(members[i].node); }
+entity_release(controller.node); entity_release(hill.node);
+entity_release(enabled.entity); release_switchable(&matches);
+close_hill_scene(&scene);
+if trace.checksum != 2799649865 { trap("hill scoreboard, winner or ordered stat events differ from the standalone reference", 1); }
+if !trace.write { print(1); }
