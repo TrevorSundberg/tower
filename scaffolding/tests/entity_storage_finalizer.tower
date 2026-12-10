@@ -8,8 +8,10 @@ var HeldLifecycle: usize = 2;
 var held_finalized: usize = 0;
 var failures: i32 = 0;
 var finalized: usize = 0;
+var compiler_work_active: bool = false;
 
 export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {
+    if compiler_work_active { trap("Unexpected unit lifecycle", 0); }
     if lifecycle == HeldLifecycle {
         assert(entity_component_data(component) == data, "Finalize the component's own payload");
         var held = bits(HeldReferences*, data);

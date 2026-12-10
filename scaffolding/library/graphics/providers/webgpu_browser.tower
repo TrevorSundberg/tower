@@ -188,6 +188,29 @@ export fn gpu_expect_bytes(frame: GpuFrame*, buffer: GpuBuffer*, offset: u64, co
 export fn gpu_report_vertex_count(frame: GpuFrame*, buffer: GpuBuffer*, offset: u64): void {
     browser_frame(frame); browser_report_vertex_count(buffer, offset);
 }
+
+// Timestamp query sets expire with the frame. The browser requires the
+// timestamp-query feature and reports nanosecond ticks.
+extern fn webgpu_device_timestamps(device: BrowserDevice*, count: u32): GpuTimestampSet*;
+extern fn webgpu_time_next_pass(set: GpuTimestampSet*, begin: u32, end: u32): void;
+extern fn webgpu_encoder_resolve_timestamps(encoder: BrowserEncoder*, set: GpuTimestampSet*, first: u32, count: u32,
+    destination: GpuBuffer*, offset: u64): void;
+extern fn webgpu_timestamp_period(device: BrowserDevice*): f64;
+extern fn browser_report_timestamps(buffer: GpuBuffer*, offset: u64, count: u32): void;
+export fn gpu_timestamps(frame: GpuFrame*, count: u32): GpuTimestampSet* {
+    return webgpu_device_timestamps(browser_frame(frame).device, count);
+}
+export fn gpu_time_next_pass(frame: GpuFrame*, set: GpuTimestampSet*, begin: u32, end: u32): void {
+    browser_frame(frame); webgpu_time_next_pass(set, begin, end);
+}
+export fn gpu_resolve_timestamps(frame: GpuFrame*, set: GpuTimestampSet*, first: u32, count: u32,
+    destination: GpuBuffer*, offset: u64): void {
+    webgpu_encoder_resolve_timestamps(browser_native_encoder(frame), set, first, count, destination, offset);
+}
+export fn gpu_timestamp_period(frame: GpuFrame*): f64 { return webgpu_timestamp_period(browser_frame(frame).device); }
+export fn gpu_report_timestamps(frame: GpuFrame*, readback: GpuBuffer*, offset: u64, count: u32): void {
+    browser_frame(frame); browser_report_timestamps(readback, offset, count);
+}
 export fn gpu_present(handle: GpuFrame*): void {
     var f = browser_frame(handle);
     if f.target == null { browser_frame_error("Presentation requires a frame target"); }
