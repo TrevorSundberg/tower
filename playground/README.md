@@ -1123,8 +1123,10 @@ at a time on the executor, and record the build caches used, worker counts and
 pass/fail/skip totals. Use completed stages for elapsed-time comparisons.
 
 The Linux release suite (`TOWER_REQUIRE_BACKENDS=1`) selects four Playwright
-workers with at least 12 CPUs in its affinity mask, 11.5 CPUs of quota and
-16 GiB of memory. The runner checks the visible CPU and memory cgroup limits,
+workers with at least eight CPUs in its affinity mask, 7.5 CPUs of quota and
+16 GiB of memory. With at least eight build jobs, 11.5 CPUs of effective
+capacity and a Node parallelism estimate of at least 12, it selects six
+workers. The runner checks the visible CPU and memory cgroup limits,
 including parents. A smaller executor, an unresolved cgroup or an explicit
 `TOWER_BUILD_JOBS` below four keeps two workers. Development runs also default
 to two. Use `--workers` to reproduce a particular width. These settings control
