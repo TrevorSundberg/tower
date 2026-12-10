@@ -214665,3 +214665,103 @@ the tracked Tower sources have matching hashes for all 30 `.tower` files.
 ### Main reconciliation and qualification note
 
 The target main advanced to `f16fe4c1784b726f6abc53ab919df8dc1428eb1e` during this assignment. The experiment files and receipt entry were reconciled onto that revision at staged tree `6a2d124c8fc70bfbc03799d22b94b6323009789d`. The rerun used LLVM 19.1.7, Node 22.20.0, the pinned LLVM source checkout, and the local linker release repository. Core, temporal, release, linker, portable/threaded/LLVM reactors, packaging, platform handoffs and editor checks passed. Playwright reached 187 passed and 2 skipped in 10.8 minutes, with the same pre-existing mobile graphics and script-compute failures reported by the prior base run. Those failures are retained as the local WSL qualification limitation. Jenkins build 398 remains the verified full-recipe result for base `70a11a459bfa92ae8962f98b4d3ac547bcc3e836`, duration 1,031,878 ms, with LLVM 19.1.7.
+
+## Modules: compiled-object project choice moved to the entry module (2026-12-10)
+
+The Modules assignment started from `23a866767` on `main` after `git pull
+--rebase`. The checkout uses `.githooks` through `core.hooksPath`, with local
+identity `Kinmen Modules <modules@kinmenkill.com>`. The workspace had 298 GB
+free before tool installation. LLVM/Clang/LLD 19, CMake, Ninja, Make and QEMU
+user mode were installed from Debian. No repository-wide cleanup was run.
+
+### Project-choice census
+
+The repository still contains project choices in the root build bridge and in
+many opt-in examples. The root CMake bridge selects `TOWER_TOOLS_ONLY`,
+`TOWER_TOOL`, `TOWER_NATIVE`, `TOWER_SANITIZER`, compiler and semantics worker
+budgets, browser/LLVM/cross/threaded profiles, the bootstrap compiler, LLVM
+source/tablegen paths and build parallelism. The production CMake resource
+selection still reads `scaffolding/builtin_modules.txt`. The shader-package
+CMake project selects `TOWERC`, `APP_TARGET`, `PROVIDER`, `SHADER_TOOLS`,
+`STAGE_SOURCE`, `SHADER_ASSET`, `STAGE_ENTRY`, `WORKGROUP_SIZE`,
+`VULKAN_LOADER`, `APP_SYSROOT`, `SCENE`, `VERTEX_SOURCE`, `FRAGMENT_SOURCE`
+and its provider-specific stage entries and link handoffs.
+
+The Make and shell examples retain their external tool and target inputs. The
+remaining groups are compiler/object examples (`TOWERC`, `TARGET`, `JOBS`,
+`SDK`, sysroot and linker inputs), graphics examples (provider, scene, stage,
+entry, shader tools, SDK and loader), platform examples (Apple/Windows target,
+SDK, sysroot and framework/link inputs), and temporal fixtures (variant,
+profile, target, worker count and device/ICD paths). IDE/browser manifests
+retain package scripts, browser target cases and entry names. These are the
+next migration queue. This census was obtained from the tracked Makefiles,
+CMake files, shell drivers, browser package files and manifests with `rg`; the
+choices are still intentionally present until each example receives an entry
+module.
+
+The first migrated choice is `scaffolding/examples/compiled_object/Makefile`.
+Its application triple, object triple, sysroot, compiler worker count, LLVM
+binary directory and QEMU runner now originate in the typed `project.tower`
+entry. The Makefile only compiles that entry, consumes its generated disposable
+include, and schedules the existing compiler, assembler, linker and check
+steps. The project executable's depfile tracks its full Tower import closure.
+
+### Executable example and edited/clean comparison
+
+Toolchain: checked-in `bootstrap/linux-x64/towerc`, LLVM 19.1.7 in
+`/usr/lib/llvm-19`, `clang-19`, `ld.lld-19`, `llvm-ar-19`, `llvm-objcopy-19`,
+and `qemu-aarch64` on this Linux x86-64 host. Commands were run in separate
+private output directories under `/tmp`.
+
+The clean source (`JOBS=1`) ran:
+
+```
+make -C /tmp/tower-object-check-clean -f scaffolding/examples/compiled_object/Makefile check \
+  TOWERC=$PWD/bootstrap/linux-x64/towerc CC=clang-19 \
+  LLVM_BIN=/usr/lib/llvm-19/bin QEMU=qemu-aarch64
+```
+
+The resulting object, package, archive and stdout hashes were respectively
+`08215faae0a171a8ab358a091a92b0dec3ca4980b01e9463a14e714745670037`,
+`b359b412a0ff54018dfc830d103ddeed52cbb0d8609c4763842fbfbd95ddc9a0`,
+`1b163e65ac7fb32d61af3ed0e2da68ddc578c4dfd520ba6f0c087402ccad13e9`, and
+`c56f22c6fcd8e82f9fefd9a3a35a2fb97fbf029d3c3df39a06e939621d685527`.
+QEMU printed the three expected lines `5`, `26`, and `-7`. A repeated
+invocation with the same arguments reported `Nothing to be done for 'all'`.
+
+For the edited arm, only the entry's worker choice changed from `jobs: 1` to
+`jobs: 2`. The edited check used the same command in
+`/tmp/tower-object-check-edited`, emitted `JOBS := 2`, passed the archive,
+section, stripped-package and QEMU checks, then reported `Nothing to be done`
+on its next invocation. Its transformed object, package and stdout hashes
+matched the clean directory byte-for-byte. The entry was restored to
+`comptime(1)` before any repository staging.
+
+The comparison demonstrates source-owned project configuration and stable
+products across a changed build setting. It does not claim a throughput gain
+from worker width. No temporary output is part of the repository.
+
+### Main reconciliation and full-recipe qualification
+
+`origin/main` advanced to `6b18ce8` after the first candidate. The staged
+changes were rebased onto that revision and initially produced tree
+`439ce099b8759ca2e109a40781768b300405fce0`. Removing the Makefile's external
+sysroot default leaves the generated Tower setting authoritative. The final
+candidate tree remains staged while Jenkins qualification is unavailable.
+
+The isolated local `internal.sh` run used Clang/LLVM/LLD 19, CMake, Ninja,
+Make, QEMU and Node 22. The first run exposed missing unversioned `clang` in
+the clean relocation environment. `/usr/local/bin` links to the versioned
+LLVM 19 tools were installed and the complete recipe was rerun with fresh
+native, tools and host-WASI cache directories. Native and address lanes passed
+within 262 seconds. The TSan lane fails before its tests because this
+container rejects the `personality(ADDR_NO_RANDOMIZE)` syscall. The failure is
+environmental and remains recorded in `/tmp/tower-presubmit-439ce099-r2.log`.
+
+Jenkins build 409 for the reconciled base `6b18ce8` waited on the
+manager-affined label `linux-1-vast-63629315` and was aborted after
+1,625,624 ms without an executor. Candidate build 411 then ran on the
+registered `linux-1-vast-63734501` node but failed during checkout because
+`/etc/kinmen-ci/tower.key` is absent there. No qualifying signed receipt was
+published. The staged changes remain uncommitted pending a successful
+matching Jenkins qualification and signed receipt.
