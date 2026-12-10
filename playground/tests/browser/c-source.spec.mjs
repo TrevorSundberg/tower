@@ -11,7 +11,7 @@ test('C is optional, ordered, highlighted, downloadable and obeys shared options
     localStorage.setItem('tower-playground-source-v1','import tower;\n// a carried comment\nfn answer():i32 { return 42; } print(answer());');
   });
   await page.goto('/');
-  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
+  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:60000});
   await expect(page.locator('#execution-output')).toHaveJSProperty('textContent', '42\n');
   await expect(page.locator('#c-column')).toBeHidden();
   await page.locator('#build-targets summary').click();

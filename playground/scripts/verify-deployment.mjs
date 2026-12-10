@@ -51,7 +51,8 @@ const catalog = JSON.parse(await readFile(new URL('../dist/examples.json', impor
 const bundledIds = [...catalog.map(project => project.id), 'tower:compiler'].sort();
 const builtinNames = JSON.parse(await readFile(new URL('../dist/builtins.json', import.meta.url), 'utf8'));
 const builtins = Object.fromEntries(await Promise.all(builtinNames.map(async name =>
-  [name, await readFile(new URL('../dist/' + name + '.tower', import.meta.url), 'utf8')])));
+  [name, new TextDecoder().decode(await readFile(new URL('../dist/' + name + '.tower', import.meta.url)))])));
+assert.deepEqual(JSON.parse(await readFile(new URL('../dist/builtin-sources.json', import.meta.url))), builtins);
 const registry = JSON.parse(await readFile(new URL('../dist/' + shaderReceiptsPath, import.meta.url)));
 assert.deepEqual(registry.target, shaderTarget);
 assert.equal(registry.compilerAssetSha256, manifest.assets['tower-llvm.wasm.gz']);
