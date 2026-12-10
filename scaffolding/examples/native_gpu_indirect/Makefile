@@ -124,6 +124,15 @@ $(shaders): %.spv: $(indirect)/shaders/%.tower $(SHADER_TOWERC)
 	$(SHADER_TOWERC) $< --jobs 1 --target vulkan1.1 --shader-stage $(stage) --entry $(entry) --depfile $@.d -o $@
 	spirv-val --target-env vulkan1.1 $@
 
+# The headless contract uses the same emitted and validated indirect stages.
+.PHONY: check-timestamps
+check-timestamps: vulkan_offscreen count.spv flat_vertex.spv flat_fragment.spv
+	./vulkan_offscreen
+
+vulkan_offscreen: $(sources)/tests/gpu_timestamps/vulkan_offscreen.tower $(TOWERC) $(VULKAN_LOADER) $(ATOMIC_LIBRARY)
+	$(TOWERC) $< $(native) --providers $(sources)/library/graphics/providers/catalog.tower --api vulkan --link $(VULKAN_LOADER) --link $(ATOMIC_LIBRARY) --depfile $@.d -o $@
+-include vulkan_offscreen.d
+
 compute_failure.o: $(example)/compute_failure.tower $(TOWERC)
 	$(TOWERC) $< $(native) --library --depfile $@.d -o $@
 
