@@ -2,6 +2,7 @@ import tower;
 import .gpu;
 import .gpu_readback;
 import .shader_code;
+import .webgpu.browser_texture;
 
 // The browser retains the WebIDL objects through queue completion. These
 // opaque handles belong to one run and must never be dereferenced by Tower.
@@ -142,6 +143,44 @@ export fn gpu_buffer(frame: GpuFrame*, usage: u32, size: usize, initial: void*):
     var buffer = webgpu_device_buffer(browser_frame(frame).device, usage, size, initial != null);
     if initial != null { webgpu_buffer_write_mapped(buffer, initial, size); webgpu_buffer_unmap(buffer); }
     return buffer;
+}
+fn browser_texture_usage(usage: u32): u32 {
+    var supported = GpuTextureCopySource | GpuTextureCopyDestination | GpuTextureSampled
+        | GpuTextureStorage | GpuTextureRenderAttachment;
+    if usage == 0 || (usage & ~supported) != 0 { return 0; }
+    return usage;
+}
+export fn gpu_texture(frame: GpuFrame*, width: u32, height: u32, layers: u32,
+    mips: u32, format: u32, usage: u32): GpuTexture* {
+    var f = browser_frame(frame);
+    if width == 0 || height == 0 || layers != 1 || mips != 1 || format != GpuTextureRgba8Unorm {
+        browser_frame_error("unsupported WebGPU texture shape or format");
+    }
+    var flags = browser_texture_usage(usage);
+    if flags == 0 { browser_frame_error("unsupported WebGPU texture usage"); }
+    return bits(GpuTexture*, webgpu_device_texture(f.device, width, height, format, flags));
+}
+export fn gpu_copy_buffer_to_texture(frame: GpuFrame*, source: GpuBuffer*, source_offset: u64,
+    bytes_per_row: u32, destination: GpuTexture*, width: u32, height: u32): void {
+    var f = browser_frame(frame);
+    if source == null || destination == null || width == 0 || height == 0
+        || convert(u64, bytes_per_row) < convert(u64, width) * 4
+        || (bytes_per_row & 3) != 0 || (source_offset & 3) != 0 {
+        browser_frame_error("invalid WebGPU buffer-to-texture copy");
+    }
+    webgpu_copy_buffer_to_texture_offset(f.encoder, source, source_offset, bytes_per_row, bits(BrowserTexture*, destination),
+        0, 0, width, height);
+}
+export fn gpu_copy_texture_to_buffer(frame: GpuFrame*, source: GpuTexture*, destination: GpuBuffer*,
+    destination_offset: u64, bytes_per_row: u32, width: u32, height: u32): void {
+    var f = browser_frame(frame);
+    if source == null || destination == null || width == 0 || height == 0
+        || convert(u64, bytes_per_row) < convert(u64, width) * 4
+        || (bytes_per_row & 3) != 0 || (destination_offset & 3) != 0 {
+        browser_frame_error("invalid WebGPU texture-to-buffer copy");
+    }
+    webgpu_copy_texture_to_buffer_offset(f.encoder, bits(BrowserTexture*, source), 0, 0, destination,
+        destination_offset, bytes_per_row, width, height);
 }
 export fn gpu_compute_pipeline(frame: GpuFrame*, shader: GpuShader*, entry: u8*): GpuComputePipeline* {
     return webgpu_device_compute_pipeline(browser_frame(frame).device, null, shader, entry);
