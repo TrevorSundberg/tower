@@ -7,7 +7,7 @@ import .library.bytes_types;
 // Host policies consume explicit inputs. Locating the running executable is an
 // OS service supplied by the caller; argv[0] alone is not a resolved filename.
 // Resource text uses the shared buffer and has a borrowed terminating NUL.
-export fn driver_resource_root(out: ByteBuffer*, executable: u8*): bool {
+export fn driver_install_directory(out: ByteBuffer*, executable: u8*): bool {
     var i: usize = 0;
     var boundary: usize = 0;
     loop {
@@ -28,10 +28,11 @@ export fn driver_resource_root(out: ByteBuffer*, executable: u8*): bool {
         return false;
     }
     out.length = 0;
-    var ok = bytes_append(out, executable, boundary);
-    ok &&= bytes_append(out, "share/tower", 11);
-    ok &&= host_text_terminate(out);
-    return ok;
+    return bytes_append(out, executable, boundary);
+}
+
+export fn driver_resource_root(out: ByteBuffer*, executable: u8*): bool {
+    return driver_install_directory(out, executable) && bytes_append(out, "share/tower", 11) && host_text_terminate(out);
 }
 
 // Diagnostic columns count UTF-8 scalars, retaining the original driver's

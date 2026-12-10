@@ -133,6 +133,18 @@ fn link_memory(context: DriverLinking*): void {
         driver_check(driver_test_directory(sdk) && driver_test_symlink("/usr/lib/x86_64-linux-gnu", lib), "project native SDK");
     }
     defer { if projected { driver_platform_remove(lib); driver_test_remove_directory(sdk); } }
+    var tools = "driver relocated/tools";
+    var bundled_clang = "driver relocated/tools/clang";
+    var create_tools = !driver_platform_exists(tools);
+    if create_tools { driver_check(driver_test_directory(tools), "create relocated tool directory"); }
+    defer { if create_tools { driver_test_remove_directory(tools); } }
+    var project_clang = !driver_platform_exists(bundled_clang);
+    if project_clang {
+        var clang: ByteBuffer = default; defer bytes_dispose(&clang);
+        driver_check(driver_test_posix_tool(&clang, context.clang == null ? "clang" : context.clang)
+            && driver_test_symlink(clang.data, bundled_clang), "project compiler's bundled Clang");
+    }
+    defer { if project_clang { driver_platform_remove(bundled_clang); } }
     var memory = driver_target_output(DriverTargetCase.Memory);
     var compiler = context.compiler;
     compiler.compiler = "./driver relocated/towerc";
@@ -140,8 +152,9 @@ fn link_memory(context: DriverLinking*): void {
     driver_check(driver_text(&path, compiler.grammar) && driver_text(&path, "/examples/memory.tower")
         && host_text_terminate(&path), "memory example path");
     var args: DriverArguments = default; driver_arguments_init(&args); defer driver_arguments_dispose(&args);
+    driver_argument(&args, "", "/usr/bin/env");
+    driver_argument(&args, "", "PATH=/dev/null");
     driver_execution_arguments(&args, &compiler, path.data, null, null, null, "native-memory", true, "memory.d");
-    if context.clang != null { driver_argument(&args, "", "--cc"); driver_argument(&args, "", context.clang); }
     link_checked_command(&args, null);
     driver_test_read("memory.d", "/host-sysroot/", false);
     if projected {
@@ -149,6 +162,10 @@ fn link_memory(context: DriverLinking*): void {
         driver_test_read("memory.d", "/host-sysroot/lib/libc.so.6", false);
     }
     driver_linking_execute("native-memory", memory);
+    driver_argument(&args, "", "--cc"); driver_argument(&args, "", "clang");
+    var override = driver_execution_capture(&args); defer driver_execution_close(&override);
+    driver_check(override.code == DriverExecutionFailure, "explicit bare --cc searches the caller's PATH");
+    driver_test_read("driver stderr.txt", "Cannot find tool: clang", false);
     var result = driver_execution_command(&compiler, path.data, null, "--interpret", null, null, true, null);
     defer driver_execution_close(&result);
     assert(result.code == DriverExecutionSuccess, path.data);
