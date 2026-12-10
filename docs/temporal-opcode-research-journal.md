@@ -215172,3 +215172,117 @@ Platforms, 2026-12-10. The offline Linux x64 package for `76657819d` reproduced 
 The Jenkins target-pack test now reuses its existing ELF and PE runtimes, LLD and execution transports to build the collections example on supported ARM64 Linux and Windows runners. It checks that each runtime can allocate the stack and queue, update their state, return the three elements in opposite orders and finish successfully. A cold private Wine prefix on this Debian machine completed the full five-format pack check, including both new executions, in 3.880 seconds. The existing memory runs and their original filenames are preserved.
 
 For the Intel Mach-O runs, the sealed compiler with an empty tool path emitted the same nine file hashes as the qualified compiler with explicit Clang. The offline QEMU guest used Ubuntu Base 24.04.5 amd64, the Debian 6.1.0-58 cloud kernel, and Darling's official Noble CLI packages from release v0.1.20260608 (zip SHA-256 `27469ef3932da2e91dd7fb34b70e3628a3e54b7af9fb5480051f44af35eca1fd`). The initial guest restored Ubuntu file modes with the host's restrictive umask and could not launch an ordinary user process. Rebuilding with the archive's original permissions fixed the guest setup. UID 1001 invoked all nine actual Mach-O files, checked each exit code and compared stdout against its expected file. The nine hashes from the guest matched the external oracles. Darling shut down and the guest powered off.
+
+### December 10 — Querying the byte offset of a record field
+
+The 29 branches of foundation_node_offset each used a temporary record and
+subtracted its address from a field address. The D3D12 layout fixture also
+spells that subtraction for individual fields. The ordinary Tower grammar
+now declares offsetof(Record, field) with a parse replacement. It takes the
+address of the member of a zero-based record pointer and converts that address
+to usize. Field selection supplies the existing diagnostic for a missing name.
+Both a generic type parameter and a concrete record can supply the first
+operand. Canonical Foundation retains the layout expression, so the same
+Foundation source yields 408 on wasm32 and 816 on x86-64 in the two-field
+target fixture. Optimized x86-64 IR returns the constant directly.
+
+The forward declaration probe previously reported an unknown field in Later.
+Declaration type projection now recognizes the bound identity of the named
+record inside the cast. The existing field-selection query waits for that
+record's layout on the declaration work graph. A forward type alias exposed
+the same failure when its declaration and the record had different identities.
+Projection reads the resolved record after the alias declaration succeeds.
+The alias fixture yields 4 on wasm32 and 8 on x86-64 at both worker widths.
+The fixed-array count query
+also visits its operand during dependency discovery. A forward extent with a
+staged call returned 7 at one and four workers. Feeding the count back into
+the extent diagnosed a dependency cycle at both widths.
+
+The staged layout test covers a first field, target padding, a forward
+declaration, an array bound and a generic field query. All 27 declared
+diagnostic fixtures passed with four workers. Two formatter passes matched
+the committed example, SHA-256 61ba21f9f7211920fea8431fd0d9583548f380536de866aa326db0ace153c0e3.
+Both VS Code grammar fixtures passed on Node 22.23.5. Comparing the original
+and proposed foundation_node_offset at 31 indices gave identical output on
+both target widths, including the two out-of-range indices. Its migration
+follows publication of the successor compiler and grammar.
+
+Five pairs of isolated, fresh Linux x64 compiler invocations measured median
+wall times of 0.14 s with the previous grammar and 0.15 s with the new grammar
+on an unchanged source. Comparing the old and proposed 31-index fixture took
+0.17 s and 0.19 s. The local evidence is in the Language journal under
+field-offset/grammar-timings.tsv and field-offset/offset-timings.tsv.
+
+The preceding countof commit 77ca1a6b3 passed the full local recipe with
+packaging and archive readback in 792.94 s. Jenkins 421 verified the same
+commit with 215 browser cases passing and two configured skips. Executor
+allocation to completion was 18m14s–18m18s, with approximately 26 minutes
+from initial queue entry to allocation. The earlier Pages publication receipt
+matched archived commit 77ca1a6b3 and archive
+f0357297cfb9e65fd8e55704b6f971b056e25f93dbd4029aaad6ee6df00bcf81.
+
+On this host the cold qualification spent 10.6 minutes running two browser
+workers. Node 22 reports 11 available CPUs for the 12-CPU affinity mask and
+11.52 CPU quota. The Playwright integration now reads Linux's affinity mask
+and checks the existing cgroup quota and memory limits separately. This host
+qualifies for four workers. Both browser profiles retain their full inventory.
+
+Cold qualification of staged tree 13c90c570 stopped at the linker handoff.
+Its native, ASan and TSan lanes passed in 100 s. Both Windows and Apple
+package handoffs finished. The preceding reference archive verified against
+the old manifest. A second isolated run of check-macho-linker.sh reproduced
+the seven new raw digests. llvm-objdump showed exactly two changed
+source-position immediates in each raw executable on x86-64 and arm64,
+including both independently linked reference images. Every optimized image
+matched byte for byte. The seven reference hashes record those verified raw
+images. Full local checkpoints for the failed run are under
+field-offset/run-111458/checkpoints.log. The cold sanitizer build was its
+slowest completed stage. No test, platform or assertion was removed.
+
+Main advanced to bb1066c48 during the failed qualification. After integration,
+the new public-pin candidate and its clean successor again matched across the
+full resource tree. The compiler SHA-256 remained
+f90beaf9c0431c15d319b234e3a6caf982299146ddaeb66fb2b8ae2d7a33f855.
+The pin manifest records the integrated base, predecessor, source patch and
+144 hashed distribution members. At 11:20 UTC disk usage measured 29.7%.
+
+On bb1066c48 tree a90644441 passed the pre-commit recipe in 825.666 s and
+the pre-push recipe in 839.869 s including the final upstream check. The
+desktop and mobile suite passed 215 cases with two configured skips and all
+233 deployed assets matched. The pre-push check observed main at 143cb62db
+and withheld the push. The previous result remains associated with bb1066c48.
+
+The complete local build for the first reconciled tree finished in 825.666 s.
+A second base, 143cb62db, passed in 818.563 s with 215 browser passes and
+two declared skips. Main advanced during both push checks. The commit and push
+hooks remain enabled. After integrating the relocated Clang mapping from
+76657819d, two clean compiler generations and their resources matched. The
+updated executable digest is recorded in bootstrap/development.json.
+
+### December 10 — Byte size of an unevaluated expression
+
+The LR closure allocator in scaffolding/compiler/lr_analysis.tower uses
+sizeof(decltype(value.initial_pending)) to measure an inline buffer. The Tower
+parse rule for bytesof(value) expands to that expression. It reuses decltype's
+dependency discovery and sizeof's target layout. In a forward global
+initializer, a pointer field occupied 4 bytes on wasm32 and 8 on x86-64 at
+both one and four workers. A three-element u32 array occupied 12 bytes.
+Taking the size of a dereferenced function result left the call counter at
+zero. The independent field-offset checks, both TextMate fixtures and the
+formatter fixture also passed. Two clean native generations matched.
+Seven raw executable fixtures moved the two trap locations by exactly 181
+source bytes. Independent reference links agreed and all optimized images
+retained their original hashes. The before/after disassembly is in the
+Language journal under field-offset/bytesof. The compiler consumer migration
+follows publication of the new development pin.
+
+The combined language tree d0925a800 passed the complete local recipe in
+857.116 seconds (zero local queue, 215 browser passes, two existing skips).
+A fourth target advance invalidated that result before push. A repository
+may opt in with git config --local tower.reuseLocalQualification true.
+After a full local pass, the hook atomically records its machine, target,
+candidate tree, running hook identity, packaged digest and elapsed time in
+the private Git common directory. Pre-push verifies the running hook, helper
+and compiler against the candidate, reads back the actual archive under the
+workspace lock, then checks the record with Tower. The existing signed Jenkins
+path remains available. With the opt-in disabled, both hooks run as before.

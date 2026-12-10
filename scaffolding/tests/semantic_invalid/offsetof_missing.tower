@@ -1,0 +1,3 @@
+import tower;
+struct Header { tag: u8; }
+print(offsetof(Header, missing));

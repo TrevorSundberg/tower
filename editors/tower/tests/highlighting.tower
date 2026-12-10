@@ -61,6 +61,10 @@
     var lanes: u8[4];
     var lane_count = countof(lanes);
 //                   ^^^^^^^ support.function.tower
+    var size = bytesof(lanes);
+//             ^^^^^^^ support.function.tower
+    var offset = offsetof(Header, payload);
+//               ^^^^^^^^ support.function.tower
     // "for" and /* text */ stay comments
 //  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.double-slash.tower
     /* begin comment

@@ -94,6 +94,10 @@ parse TowerExpression |= TowerComptime;
 // operand is checked for its type and never evaluated.
 parse TowerCountof = 'countof' '(' $value:TowerExpression ')';
 parse TowerExpression |= TowerCountof;
+// Field address on a zero-based record pointer, measured in target bytes.
+// Taking the address reads layout and never loads the field's value.
+parse TowerExpression |= 'offsetof' '(' $record:TowerExpression ',' $field:Identifier ')'
+    => replace { bits(usize, &(bits($record *, convert(usize, 0))).$field) };
 // Type positions accept the same operands as calls. Semantic parameter roles
 // decide whether an operand denotes a type or a staged integer value.
 parse CoreTypeArgument = CoreOperand;
@@ -149,3 +153,7 @@ parse Statement |= 'for' '(' 'var' $name:Identifier '=' $start:TowerExpression '
     => replace { for (var $name: decltype($start + $end) = $start; $name < $end; $name += 1) $body };
 parse Statement |= 'for' '(' 'var' $name:Identifier ':' $type:CoreType '=' $start:TowerExpression '..' $end:TowerExpression ')' $body:CoreBlock
     => replace { for (var $name: $type = $start; $name < $end; $name += 1) $body };
+
+// Storage size of an unevaluated expression on the selected target.
+parse TowerExpression |= 'bytesof' '(' $value:TowerExpression ')'
+    => replace { sizeof(decltype($value)) };

@@ -328,6 +328,35 @@ A pointer does not record how many elements it points to:
 the element count with the pointer`. Canonical Foundation holds the resulting
 integer constant; no operation or runtime call is added.
 
+`bytesof(value)` returns the target storage size of the expression's static
+type as a `usize`. The compiler checks the expression without executing it.
+A fixed array includes all its elements, a record includes its padding, and
+a pointer occupies one target pointer slot.
+
+```tower
+var pixels: u32[3];
+print(countof(pixels)); // 3 elements
+print(bytesof(pixels)); // 12 bytes
+print(bytesof(&pixels[0])); // 4 on wasm32, 8 on x86-64
+```
+
+`offsetof(Record, field)` gives the byte offset of a named field as a `usize`.
+The ordinary record layout query accounts for the target's alignment and padding.
+The record or its type alias can be declared later in the module. The offset
+can be used as an array bound.
+
+```tower
+struct Header {
+    tag: u8;
+    payload: u8*;
+    count: u32;
+}
+
+print(offsetof(Header, tag));     // 0 on both targets
+print(offsetof(Header, payload)); // 4 on wasm32, 8 on x86-64
+var prefix: u8[offsetof(Header, count)];
+```
+
 For lowering uses the same shared Foundation entities as `while`. The usual case
 appends the update after the body. If the body can continue this loop, a generated
 first-entry flag lets the update run at the next loop head, before the next test.

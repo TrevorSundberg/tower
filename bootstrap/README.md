@@ -6,7 +6,15 @@ with the platform `sha256sum` command and returns the compiler path. There is
 no installer, unpacking step, bootstrap cache or Python dependency on this path.
 `TOWER_BOOTSTRAP_COMPILER` remains an explicit development override.
 
-The Linux x64 development compiler was built from
+The current Linux x64 pin includes the range loop, fixed-array `countof`, record-field `offsetof`, and
+expression-size `bytesof` rules. It was built on Debian 12 with LLVM 19.1.7 from
+`dac3aa4c5` and the source patch shipped alongside the manifest. A clean
+successor build produced the same 2,762,560-byte compiler and adjacent resources.
+The executable SHA-256 is
+`d6caa6cb4d54e6e8d0c6490d3bd99db67ff30bd39ac412525203091bf9418ecb`.
+The manifest identifies the predecessor and all 144 distribution members.
+
+An earlier Linux x64 development compiler was built from
 `236d0917dc574e861ae657d18f483d9662b8a92d` on Debian 12 with LLVM 19.1.7.
 It checks source-defined floating arithmetic through declaration aliases and
 reparses the canonical Foundation representation of restricted floating types.

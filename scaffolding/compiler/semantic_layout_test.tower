@@ -13,3 +13,39 @@ fn layout_registry_test(): bool {
 test() {
     assert(layout_registry_test(), "Layout registry lost its result");
 }
+
+var forward_offset = offsetof(OffsetHeader, payload);
+var alias_offset = offsetof(OffsetAlias, payload);
+var OffsetAlias: type = OffsetHeader;
+
+struct OffsetHeader {
+    tag: u8;
+    payload: u8*;
+    count: u32;
+}
+
+fn field_offset_for(T: type): usize {
+    return offsetof(T, count);
+}
+
+test() {
+    var bytes: u8[offsetof(OffsetHeader, count)];
+    assert(offsetof(OffsetHeader, tag) == 0, "First field starts at zero");
+    assert(forward_offset == sizeof(u8*), "Forward field layout includes target alignment");
+    assert(alias_offset == forward_offset, "A forward type alias selects the same record layout");
+    assert(countof(bytes) == sizeof(u8*) * 2, "Field offset sets an array extent");
+    assert(field_offset_for(OffsetHeader) == countof(bytes), "Generic field queries share the concrete layout");
+}
+
+fn counted_pointer(calls: usize*): u32* {
+    *calls += 1;
+    return null;
+}
+
+test() {
+    var calls: usize = 0;
+    var grid: u32[3];
+    assert(bytesof(grid) == 12 && countof(grid) == 3, "A fixed array occupies storage for every element");
+    assert(bytesof(*counted_pointer(&calls)) == 4 && calls == 0, "Size checks the operand without executing it");
+    assert(bytesof(counted_pointer(&calls)) == sizeof(u32*) && calls == 0, "Pointers follow the target width");
+}

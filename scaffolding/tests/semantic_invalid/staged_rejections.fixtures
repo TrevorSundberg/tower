@@ -24,3 +24,4 @@ declaration_index_cycle
 declaration_index_type
 range_bounds
 countof_pointer
+offsetof_missing

@@ -104,3 +104,7 @@ test() {
 test() {
     check_fixture_rejection("tests/semantic_invalid/countof_pointer.tower", "countof_pointer.expected", 115, 5, 15);
 }
+
+test() {
+    check_fixture_rejection("tests/semantic_invalid/offsetof_missing.tower", "offsetof_missing.expected", 47, 3, 7);
+}

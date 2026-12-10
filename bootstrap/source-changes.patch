@@ -1,0 +1,154 @@
+diff --git a/scaffolding/compiler/semantic_declarations.tower b/scaffolding/compiler/semantic_declarations.tower
+index 9aa404dda88f63e054e430535312ac44698e185d..a169f343b50608fcb6dcc81cce0875ade14e4f18 100644
+--- a/scaffolding/compiler/semantic_declarations.tower
++++ b/scaffolding/compiler/semantic_declarations.tower
+@@ -260,6 +260,19 @@ fn sem_declaration_type_projection(c: SemanticContext*, node: void*, depth: usiz
+     var type = sem_constructor_prepared(c, node);
+     if type == null { type = sem_array_type_prepared(c, node); }
+     if type != null { return type; }
++    // A cast to a named record pointer can precede the record definition.
++    // Its field use must wait on the same layout query as a typed variable.
++    if sem_declaration_named_type(node) {
++        var binding = sem_resolve(c, c.types, node, sem_identifier(c, node));
++        if !sem_ok(c) || binding == null { return null; }
++        var nominal = sem_get(binding);
++        if nominal.global {
++            var query = sem_declaration_query(c, binding);
++            if query != 0 && work_task(&c.queries, query).state != WorkState.Succeeded { return null; }
++        }
++        if nominal.type.scalar == SStruct && nominal.type.record != null { return &nominal.type; }
++        return null;
++    }
+     var base = sem_member(node, "base");
+     var pointers: u32 = 1;
+     if base != null {
+diff --git a/scaffolding/compiler/semantic_layout_test.tower b/scaffolding/compiler/semantic_layout_test.tower
+index 2bca96bf170e8e6c77b5ca090bbe8176b9c0944b..d929dfbb2008784380924814075b31bb00b6bb95 100644
+--- a/scaffolding/compiler/semantic_layout_test.tower
++++ b/scaffolding/compiler/semantic_layout_test.tower
+@@ -13,3 +13,39 @@ fn layout_registry_test(): bool {
+ test() {
+     assert(layout_registry_test(), "Layout registry lost its result");
+ }
++
++var forward_offset = offsetof(OffsetHeader, payload);
++var alias_offset = offsetof(OffsetAlias, payload);
++var OffsetAlias: type = OffsetHeader;
++
++struct OffsetHeader {
++    tag: u8;
++    payload: u8*;
++    count: u32;
++}
++
++fn field_offset_for(T: type): usize {
++    return offsetof(T, count);
++}
++
++test() {
++    var bytes: u8[offsetof(OffsetHeader, count)];
++    assert(offsetof(OffsetHeader, tag) == 0, "First field starts at zero");
++    assert(forward_offset == sizeof(u8*), "Forward field layout includes target alignment");
++    assert(alias_offset == forward_offset, "A forward type alias selects the same record layout");
++    assert(countof(bytes) == sizeof(u8*) * 2, "Field offset sets an array extent");
++    assert(field_offset_for(OffsetHeader) == countof(bytes), "Generic field queries share the concrete layout");
++}
++
++fn counted_pointer(calls: usize*): u32* {
++    *calls += 1;
++    return null;
++}
++
++test() {
++    var calls: usize = 0;
++    var grid: u32[3];
++    assert(bytesof(grid) == 12 && countof(grid) == 3, "A fixed array occupies storage for every element");
++    assert(bytesof(*counted_pointer(&calls)) == 4 && calls == 0, "Size checks the operand without executing it");
++    assert(bytesof(counted_pointer(&calls)) == sizeof(u32*) && calls == 0, "Pointers follow the target width");
++}
+diff --git a/scaffolding/compiler/syntax_session_format_inputs/range_for.expected b/scaffolding/compiler/syntax_session_format_inputs/range_for.expected
+index 37ce9cb3edb1ace34672b2b40f87027b7831faaa..89081c141841059df668cdea50578c0b8932977c 100644
+--- a/scaffolding/compiler/syntax_session_format_inputs/range_for.expected
++++ b/scaffolding/compiler/syntax_session_format_inputs/range_for.expected
+@@ -16,3 +16,11 @@ fn sum(count: usize): i32 {
+     }
+     return total;
+ }
++
++fn offset(): usize {
++    return offsetof(Header, payload);
++}
++
++fn bytes(value: u32): usize {
++    return bytesof(value);
++}
+diff --git a/scaffolding/compiler/syntax_session_format_inputs/range_for.tower b/scaffolding/compiler/syntax_session_format_inputs/range_for.tower
+index 2ef36c9fd025884a74df6567a274e3cbef9f792c..c8311a924d6b9e12a4db4070840d27d004607793 100644
+--- a/scaffolding/compiler/syntax_session_format_inputs/range_for.tower
++++ b/scaffolding/compiler/syntax_session_format_inputs/range_for.tower
+@@ -1,2 +1,4 @@
+ import tower;
+ fn sum(count:usize):i32 { var total:i32=0; for(var i=0..4){total+=i;} for (var j: usize = 1 .. count) { for(var k=j..count){total+=1;} } var lanes:u8[3]; for(var l=0..countof(lanes)){total+=1;} return total; }
++fn offset():usize{return offsetof(Header,payload);}
++fn bytes(value:u32):usize{return bytesof( value );}
+diff --git a/scaffolding/tests/semantic_invalid/offsetof_missing.expected b/scaffolding/tests/semantic_invalid/offsetof_missing.expected
+new file mode 100644
+index 0000000000000000000000000000000000000000..c71eca60a743eb8b2362a9949497698aa3678f1a
+--- /dev/null
++++ b/scaffolding/tests/semantic_invalid/offsetof_missing.expected
+@@ -0,0 +1 @@
++Unknown field 'missing' in 'Header'
+\ No newline at end of file
+diff --git a/scaffolding/tests/semantic_invalid/offsetof_missing.tower b/scaffolding/tests/semantic_invalid/offsetof_missing.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..70229784ae60ee059b6fd269d83a4f42027dc4b3
+--- /dev/null
++++ b/scaffolding/tests/semantic_invalid/offsetof_missing.tower
+@@ -0,0 +1,3 @@
++import tower;
++struct Header { tag: u8; }
++print(offsetof(Header, missing));
+diff --git a/scaffolding/tests/semantic_invalid/staged_rejections.fixtures b/scaffolding/tests/semantic_invalid/staged_rejections.fixtures
+index 69cde8f7220f0e01b1d4a924241c88e0c8e7a19f..6819bcaee9f58f8da9c1c93ae09782b562419b82 100644
+--- a/scaffolding/tests/semantic_invalid/staged_rejections.fixtures
++++ b/scaffolding/tests/semantic_invalid/staged_rejections.fixtures
+@@ -24,3 +24,4 @@ declaration_index_cycle
+ declaration_index_type
+ range_bounds
+ countof_pointer
++offsetof_missing
+diff --git a/scaffolding/tests/semantic_invalid/staged_rejections_test.tower b/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
+index aa75ee2686483efb4ee0d78e398e8dedcbb9beb8..a59c8e461f9cc7e9bd6e3f8acb89781db0381212 100644
+--- a/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
++++ b/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
+@@ -104,3 +104,7 @@ test() {
+ test() {
+     check_fixture_rejection("tests/semantic_invalid/countof_pointer.tower", "countof_pointer.expected", 115, 5, 15);
+ }
++
++test() {
++    check_fixture_rejection("tests/semantic_invalid/offsetof_missing.tower", "offsetof_missing.expected", 47, 3, 7);
++}
+diff --git a/scaffolding/tower.tower b/scaffolding/tower.tower
+index 56d7255df1d4db217550f75fb70bdd81358bf079..e2fa3d2e5a107c83d50d99b94d63c0e91b81b49c 100644
+--- a/scaffolding/tower.tower
++++ b/scaffolding/tower.tower
+@@ -94,6 +94,10 @@ parse TowerExpression |= TowerComptime;
+ // operand is checked for its type and never evaluated.
+ parse TowerCountof = 'countof' '(' $value:TowerExpression ')';
+ parse TowerExpression |= TowerCountof;
++// Field address on a zero-based record pointer, measured in target bytes.
++// Taking the address reads layout and never loads the field's value.
++parse TowerExpression |= 'offsetof' '(' $record:TowerExpression ',' $field:Identifier ')'
++    => replace { bits(usize, &(bits($record *, convert(usize, 0))).$field) };
+ // Type positions accept the same operands as calls. Semantic parameter roles
+ // decide whether an operand denotes a type or a staged integer value.
+ parse CoreTypeArgument = CoreOperand;
+@@ -149,3 +153,7 @@ parse Statement |= 'for' '(' 'var' $name:Identifier '=' $start:TowerExpression '
+     => replace { for (var $name: decltype($start + $end) = $start; $name < $end; $name += 1) $body };
+ parse Statement |= 'for' '(' 'var' $name:Identifier ':' $type:CoreType '=' $start:TowerExpression '..' $end:TowerExpression ')' $body:CoreBlock
+     => replace { for (var $name: $type = $start; $name < $end; $name += 1) $body };
++
++// Storage size of an unevaluated expression on the selected target.
++parse TowerExpression |= 'bytesof' '(' $value:TowerExpression ')'
++    => replace { sizeof(decltype($value)) };

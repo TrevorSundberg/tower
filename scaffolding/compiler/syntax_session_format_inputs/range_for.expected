@@ -16,3 +16,11 @@ fn sum(count: usize): i32 {
     }
     return total;
 }
+
+fn offset(): usize {
+    return offsetof(Header, payload);
+}
+
+fn bytes(value: u32): usize {
+    return bytesof(value);
+}

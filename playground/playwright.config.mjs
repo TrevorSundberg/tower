@@ -12,12 +12,21 @@ const ownServer = process.platform === 'linux' && process.env.TOWER_REQUIRE_BACK
 function releaseWorkers() {
   const memoryFloor = 16 * 1024 ** 3;
   if (process.platform !== 'linux' || process.env.TOWER_REQUIRE_BACKENDS !== '1' ||
-      Number(process.env.TOWER_BUILD_JOBS ?? 4) < 4 || availableParallelism() < 12 ||
+      Number(process.env.TOWER_BUILD_JOBS ?? 4) < 4 ||
       Math.min(totalmem(), process.constrainedMemory() || Infinity) < memoryFloor) return 2;
 
   // Account for quotas shared by the runner and its Chromium children. In a
   // container the cgroup mount can start at the process's group itself.
   const read = file => readFileSync(file, 'utf8').trim();
+  // Node rounds a fractional quota down. Check affinity separately so that
+  // a 12-CPU mask with 11.5 CPUs of quota qualifies for four workers.
+  const allowed = read('/proc/self/status').match(/^Cpus_allowed_list:\s*([\d,-]+)$/m);
+  if (!allowed) return 2;
+  const affinity = allowed[1].split(',').reduce((total, range) => {
+    const [first, last = first] = range.split('-').map(Number);
+    return total + last - first + 1;
+  }, 0);
+  if (affinity < 12) return 2;
   const groups = read('/proc/self/cgroup').split('\n').map(line => line.match(/^\d+:([^:]*):(.*)$/));
   const unified = existsSync('/sys/fs/cgroup/cgroup.controllers');
   for (const controller of ['cpu', 'memory']) {
@@ -43,7 +52,7 @@ function releaseWorkers() {
       group = dirname(group);
     }
   }
-  return Number(process.env.TOWER_BUILD_JOBS) >= 8 ? 6 : 4;
+  return Number(process.env.TOWER_BUILD_JOBS) >= 8 && availableParallelism() >= 12 ? 6 : 4;
 }
 
 export default defineConfig({

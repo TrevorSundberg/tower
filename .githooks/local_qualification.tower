@@ -1,0 +1,31 @@
+import tower;
+
+extern fn getchar(): i32;
+
+// Each line must match in full, including its terminator. A truncated record,
+// extra content, or a different input invalidates the local result.
+fn matches_line(wanted: u8*): bool {
+    for (var i: usize = 0; wanted[i] != 0; i++) {
+        if getchar() != convert(i32, wanted[i]) { return false; }
+    }
+    return getchar() == 10;
+}
+
+fn valid_duration(): bool {
+    var duration: usize = 0;
+    var i: usize = 0;
+    loop {
+        var c = getchar();
+        if c == 10 { break; }
+        if c < 48 || c > 57 || i >= 6 { return false; }
+        duration = duration * 10 + convert(usize, c - 48);
+        i++;
+    }
+    return duration > 0 && duration <= 900000;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc == 3 && matches_line(argv[1]) && matches_line(argv[2])
+        && valid_duration() && getchar() == -1 { return 0; }
+    return 1;
+}

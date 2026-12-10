@@ -8,6 +8,18 @@ export fn bytes_init(buffer: ByteBuffer*): void {
     buffer.capacity = 0;
 }
 
+// Compare two explicit byte spans lexicographically. A zero-length span may
+// use a null data pointer. The result is negative, zero, or positive when the
+// left span sorts before, equals, or sorts after the right span.
+export fn bytes_compare(left: u8*, left_length: usize, right: u8*, right_length: usize): i32 {
+    var count = left_length < right_length ? left_length : right_length;
+    for (var index: usize = 0; index < count; index++) {
+        if left[index] < right[index] { return -1; }
+        if left[index] > right[index] { return 1; }
+    }
+    return left_length == right_length ? 0 : (left_length < right_length ? -1 : 1);
+}
+
 export fn bytes_reserve(buffer: ByteBuffer*, needed: usize): bool {
     if needed <= buffer.capacity {
         return true;

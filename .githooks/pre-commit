@@ -96,7 +96,7 @@ def main():
             subprocess.run(["git", "merge-base", "--is-ancestor", base, head], check=True)
             revisions.update(git("rev-list", head, "^" + base).splitlines())
         for tree in sorted({git("rev-parse", oid + "^{tree}") for oid in revisions}):
-            qualify(root, remote, common, base, tree)
+            qualify(root, remote, common, base, tree, pushing=True)
         if upstream() != base or git("ls-remote", "--exit-code", destination, "refs/heads/main").split()[0] != base:
             raise SystemExit("Tower main changed during the push check.")
         return
@@ -112,7 +112,7 @@ def main():
         raise SystemExit("The index or remote main changed. Reconcile and rerun.")
 
 
-def qualify(root, remote, common, base, tree):
+def qualify(root, remote, common, base, tree, pushing=False):
     receipts = common / "tower-presubmit"
     receipt = receipts / base / (tree + ".json")
     if receipt.is_file():
@@ -146,9 +146,39 @@ def qualify(root, remote, common, base, tree):
         fcntl.flock(lock, fcntl.LOCK_EX)
         scratch = workspace
         source = scratch / "source"
+        artifact = scratch / "site.tar.gz"
+        # The full staged tree identifies every recipe input. Also bind this local
+        # result to the executing hook, machine and Git common directory.
+        cache = common / "tower-local-qualification"
+        helper_src = root / ".githooks/local_qualification.tower"
+        enabled = git("config", "--local", "--bool", "--default", "false", "--get",
+                      "tower.reuseLocalQualification") == "true"
+        if enabled:
+            paths = (".githooks/pre-commit", ".githooks/local_qualification.tower", "bootstrap/linux-x64/towerc")
+            blobs = dict((line.split("\t")[1], line.split()[2]) for line in
+                         git("ls-tree", tree, "--", *paths).splitlines())
+            enabled = all(blobs.get(path) == git("hash-object", str(root / path)) for path in paths)
+        if enabled:
+            cache.mkdir(mode=0o700, exist_ok=True)
+            if cache.is_symlink() or cache.stat().st_uid != os.getuid() or cache.stat().st_mode & 0o077:
+                raise SystemExit("The Tower local qualification directory must be private to its owner.")
+            identity = " ".join((Path("/etc/machine-id").read_text().strip(), base, tree, git("hash-object", __file__)))
+            record = cache / "last-pass"
+            if pushing and record.is_file() and artifact.is_file():
+                digest = subprocess.check_output(["sha256sum", artifact], text=True).split()[0]
+                with tempfile.TemporaryDirectory(dir=cache) as temp, record.open("rb") as stream:
+                    obj = Path(temp) / "verify.o"
+                    helper = Path(temp) / "verify"
+                    subprocess.run([root / "bootstrap/linux-x64/towerc", helper_src, "--library", "--emit", "object",
+                                    "--target", "x86_64-pc-linux-gnu", "--jobs", "1", "-o", obj], check=True, env=env)
+                    subprocess.run([llvm / "clang", obj, "-o", helper], check=True, env=env)
+                    verified = subprocess.run([helper, identity, digest], stdin=stream)
+                if verified.returncode == 0:
+                    print(f"Verified previous complete local recipe for {tree}, main {base}, archive {digest}", flush=True)
+                    return
+            record.unlink(missing_ok=True)
         if source.exists():
             shutil.rmtree(source)
-        artifact = scratch / "site.tar.gz"
         if artifact.exists():
             artifact.unlink()
         candidate = checkout_candidate(root, source, git("remote", "get-url", remote), base, tree, env)
@@ -171,7 +201,19 @@ def qualify(root, remote, common, base, tree):
         subprocess.run(["tar", "-czf", env["ARTIFACT"], "-C", dist, "."], check=True)
         if Path(env["ARTIFACT"]).stat().st_size == 0:
             raise SystemExit("Empty site archive.")
-        print(subprocess.check_output(["sha256sum","site.tar.gz"], cwd=scratch, text=True).strip())
+        checksum = subprocess.check_output(["sha256sum","site.tar.gz"], cwd=scratch, text=True).strip()
+        print(checksum)
+        if enabled:
+            elapsed_ms = int((time.monotonic() - started) * 1000) + 1
+            if elapsed_ms > LOCAL_BUDGET_SECONDS * 1000:
+                raise SystemExit("The full Tower recipe exceeded the 15-minute local budget.")
+            with tempfile.NamedTemporaryFile(dir=cache, mode="w", delete=False) as temp:
+                try:
+                    print(identity, checksum.split()[0], elapsed_ms, sep="\n", file=temp)
+                    temp.flush()
+                    os.replace(temp.name, record)
+                finally:
+                    Path(temp.name).unlink(missing_ok=True)
     if time.monotonic() - started > LOCAL_BUDGET_SECONDS:
         raise SystemExit("The full Tower recipe exceeded the 15-minute local budget.")
     print(f"Tower Jenkins recipe passed on tree {tree}, main {base}", flush=True)

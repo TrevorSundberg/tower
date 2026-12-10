@@ -260,6 +260,19 @@ fn sem_declaration_type_projection(c: SemanticContext*, node: void*, depth: usiz
     var type = sem_constructor_prepared(c, node);
     if type == null { type = sem_array_type_prepared(c, node); }
     if type != null { return type; }
+    // A cast to a named record pointer can precede the record definition.
+    // Its field use must wait on the same layout query as a typed variable.
+    if sem_declaration_named_type(node) {
+        var binding = sem_resolve(c, c.types, node, sem_identifier(c, node));
+        if !sem_ok(c) || binding == null { return null; }
+        var nominal = sem_get(binding);
+        if nominal.global {
+            var query = sem_declaration_query(c, binding);
+            if query != 0 && work_task(&c.queries, query).state != WorkState.Succeeded { return null; }
+        }
+        if nominal.type.scalar == SStruct && nominal.type.record != null { return &nominal.type; }
+        return null;
+    }
     var base = sem_member(node, "base");
     var pointers: u32 = 1;
     if base != null {
