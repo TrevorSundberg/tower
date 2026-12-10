@@ -53,7 +53,7 @@ export default defineConfig({
   expect: { timeout: 10000 },
   workers: releaseWorkers(),
   use: { baseURL, trace: process.env.TOWER_REQUIRE_BACKENDS === '1'
-      ? {mode:'retain-on-failure', screenshots:true, snapshots:false}
+      ? {mode:'retain-on-failure', screenshots:false, snapshots:false}
       : 'retain-on-failure', screenshot: 'only-on-failure',
     // Language tests retain their original Wasm-only selection. Detection tests
     // explicitly start with empty storage instead of depending on the test host.
