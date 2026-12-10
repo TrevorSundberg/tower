@@ -1,0 +1,70 @@
+import tower;
+import gameplay.map_components;
+import gameplay.player_owner;
+import physics.colliders;
+import reference_trace;
+import switchable_components;
+import ...library.entities;
+import ...library.entity_types;
+import ...library.platform;
+import ...host.memory;
+import ...host.work_portable;
+
+export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected owner finalizer", 1); }
+
+struct AssignmentTrial { owner: i32; circle: i32; rectangle: i32; sweep: i32; index: i32; }
+struct AssignedState { status: i32; owner: i32; team: i32; circle: ShapeFilter; rectangle: ShapeFilter; sweep: i32[3]; }
+
+fn run_trial(trace: ReferenceTrace*, store: EntityStore*, kinds: PlayerOwnerKinds, trial: AssignmentTrial): void {
+    var node = entity_create(store);
+    defer entity_release(node);
+    var owner: MapOwner* = null;
+    var circle: CircleShape* = null;
+    var rectangle: RectangleShape* = null;
+    var sweep: SweptPointShape* = null;
+    if trial.owner != 0 {
+        owner = add_switchable(node, kinds.owners, default, trial.owner == 2);
+        *owner = {player_index: -17, team_index: 31};
+    }
+    if trial.circle != 0 {
+        circle = add_switchable(node, kinds.circles, default, trial.circle == 2);
+        circle.filter = {layer: 11, collides: 12, contacts: 13, separates: 14};
+    }
+    if trial.rectangle != 0 {
+        rectangle = add_switchable(node, kinds.rectangles, default, trial.rectangle == 2);
+        rectangle.filter = {layer: 21, collides: 22, contacts: 23, separates: 24};
+    }
+    if trial.sweep != 0 {
+        sweep = add_switchable(node, kinds.sweeps, default, trial.sweep == 2);
+        sweep.layer = 31; sweep.collides = 32; sweep.contacts = 33;
+    }
+    var value: AssignedState = {status: convert(i32, assign_player_owner(node, kinds, trial.index)), ..default};
+    if owner != null { value.owner = convert(i32, owner.player_index); value.team = convert(i32, owner.team_index); }
+    if circle != null { value.circle = circle.filter; }
+    if rectangle != null { value.rectangle = rectangle.filter; }
+    if sweep != null { value.sweep[0] = sweep.layer; value.sweep[1] = sweep.collides; value.sweep[2] = sweep.contacts; }
+    observe(trace, &value);
+}
+var trace = reference_trace("INTGINE_OWNER_TRACE");
+var generate = getenv("INTGINE_OWNER_INPUT") != null;
+var store = entity_store_create();
+var kinds: PlayerOwnerKinds = {owners: register_map_owners(store), circles: register_switchable(CircleShape, store, null),
+    rectangles: register_switchable(RectangleShape, store, null), sweeps: register_switchable(SweptPointShape, store, null)};
+var indices: i32[10] = {-2147483648, -32769, -32768, -1, 0, 1, 178, 32767, 32768, 2147483647};
+for (var owner: i32 = 0; owner < 3; ++owner) {
+    for (var shapes: i32 = 0; shapes < 27; ++shapes) {
+        for (var i: usize = 0; i < countof(indices); ++i) {
+            var trial: AssignmentTrial = {owner: owner, circle: shapes % 3, rectangle: (shapes / 3) % 3, sweep: shapes / 9, index: indices[i]};
+            if generate {
+                if platform_write(1, bits(u8*, &trial), sizeof trial) != convert(i64, sizeof trial) { trap("truncated owner trial", 1); }
+            } else { run_trial(&trace, store, kinds, trial); }
+        }
+    }
+}
+release_switchable(&kinds.sweeps);
+release_switchable(&kinds.rectangles);
+release_switchable(&kinds.circles);
+release_switchable(&kinds.owners);
+if !entity_store_dispose(store) { trap("owner fixture leaked its world", 1); }
+if !generate && trace.checksum != 3214443704 { trap("player ownership differs from standalone", 1); }
+if !generate && !trace.write { print(1); }

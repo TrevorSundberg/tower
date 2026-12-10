@@ -1,0 +1,32 @@
+import tower;
+import collision_layers;
+import map_components;
+import .physics.colliders;
+import .switchable_components;
+import ....library.entities;
+import ....library.entity_types;
+
+struct PlayerOwnerKinds {
+    owners: SwitchableKind(MapOwner);
+    circles: SwitchableKind(CircleShape);
+    rectangles: SwitchableKind(RectangleShape);
+    sweeps: SwitchableKind(SweptPointShape);
+}
+enum OwnerAssignment: u8 { Applied, MissingOwner, IndexOutOfRange }
+
+fn assign_player_owner(node: Entity*, kinds: PlayerOwnerKinds, player_index: i32): OwnerAssignment {
+    var component = entity_component_get(node, kinds.owners.row.entity);
+    if component == null { return OwnerAssignment.MissingOwner; }
+    if player_index < -32768 || player_index > 32767 { return OwnerAssignment.IndexOutOfRange; }
+    var row = bits(SwitchableValue(MapOwner)*, entity_component_data(component));
+    row.value.player_index = convert(i16, player_index);
+    var filter: ShapeFilter = {
+        layer: player_layer(player_index, false),
+        collides: AllProjectiles | ItemPickupLayer,
+        contacts: GenericLayer | ItemPickupLayer,
+        separates: StaticLayer | GeneratorLayer
+    };
+    set_shape_filters(enabled_component(node, kinds.circles), enabled_component(node, kinds.rectangles),
+        enabled_component(node, kinds.sweeps), filter);
+    return OwnerAssignment.Applied;
+}

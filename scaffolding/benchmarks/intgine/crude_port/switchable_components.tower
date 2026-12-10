@@ -88,8 +88,13 @@ fn clone_switchable_value(T: type, source: Entity*, destination: Entity*, kind: 
     return true;
 }
 fn component_is_enabled(T: type, node: Entity*, kind: SwitchableKind(T)): bool {
+    return enabled_component(node, kind) != null;
+}
+fn enabled_component(T: type, node: Entity*, kind: SwitchableKind(T)): T* {
     var component = entity_component_get(node, kind.row.entity);
-    return component != null && bits(SwitchableValue(T)*, entity_component_data(component)).enabled;
+    if component == null { return null; }
+    var row = bits(SwitchableValue(T)*, entity_component_data(component));
+    return row.enabled ? &row.value : null;
 }
 enum EnableResult: u8 { Missing, Applied, Capacity }
 fn try_set_component_enabled(T: type, node: Entity*, kind: SwitchableKind(T), enabled: bool): EnableResult {
