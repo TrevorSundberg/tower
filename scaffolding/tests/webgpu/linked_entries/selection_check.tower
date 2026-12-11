@@ -1,0 +1,86 @@
+import tower;
+import ...compiler.host_text;
+import ...host.driver_files;
+import ...host.package_paths_posix as paths;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...tools.tool_process_linux;
+
+extern fn mkdtemp(path: u8*): u8*;
+extern fn strdup(text: u8*): u8*;
+extern fn strlen(text: u8*): usize;
+extern fn puts(text: u8*): i32;
+extern fn getenv(name: u8*): u8*;
+extern fn symlink(target: u8*, path: u8*): i32;
+
+fn assignment(out: ByteBuffer*, name: u8*, value: u8*): bool {
+    return bytes_append(out, name, strlen(name)) && bytes_append(out, value, strlen(value))
+        && host_text_terminate(out);
+}
+
+fn exited(path: u8*, args: u8**, code: i32): bool {
+    var result = tool_process(path, args);
+    return result.kind == ToolProcessKind.Exited && result.exit_code == code;
+}
+
+// The normal check has already built the clean inner project. Compile an
+// outer entry importing it, then switch back in that same output directory.
+fn compare_selection(work: u8*, driver: u8*, rules: u8*, source: u8*, clean: u8*): bool {
+    var inner: ByteBuffer = default; defer bytes_dispose(&inner);
+    var inner_entry: ByteBuffer = default; defer bytes_dispose(&inner_entry);
+    var outer_entry: ByteBuffer = default; defer bytes_dispose(&outer_entry);
+    var program: ByteBuffer = default; defer bytes_dispose(&program);
+    var output: ByteBuffer = default; defer bytes_dispose(&output);
+    var project: ByteBuffer = default; defer bytes_dispose(&project);
+    var outer_arg: ByteBuffer = default; defer bytes_dispose(&outer_arg);
+    var inner_arg: ByteBuffer = default; defer bytes_dispose(&inner_arg);
+    var extra = ";\nexport fn outer_entry_only(): i32 { return 91; }\n";
+    if !paths.tool_path_identity(&inner, source) || !paths.tool_join(&inner_entry, inner.data, "check.tower")
+        || !paths.tool_join(&outer_entry, work, "check.tower") || !bytes_append(&program, "import ", 7)
+        || !host_json_quote(&program, inner_entry.data, inner_entry.length) || !bytes_append(&program, extra, strlen(extra))
+        || !driver_write_file(outer_entry.data, program.data, program.length)
+        || !paths.tool_join(&output, work, "linked_entries.wasm")
+        || !assignment(&project, "webidl_driver=", driver) || !assignment(&outer_arg, "webidl_source=", work)
+        || !assignment(&inner_arg, "webidl_source=", inner.data) { return false; }
+    var make: u8*[12] = {"make", "--no-print-directory", "-C", work, "-f", rules, project.data,
+        outer_arg.data, "linked_entries.wasm", null, null, null};
+    var compare: u8*[5] = {"cmp", "-s", clean, output.data, null};
+    if !exited("/usr/bin/make", &make[0], 0) || !exited("/usr/bin/cmp", &compare[0], 1) { return false; }
+    make[7] = inner_arg.data;
+    make[9] = "-q";
+    if !exited("/usr/bin/make", &make[0], 1) { return false; }
+    make[9] = null;
+    if !exited("/usr/bin/make", &make[0], 0) || !exited("/usr/bin/cmp", &compare[0], 0) { return false; }
+    make[9] = "-q";
+    if !exited("/usr/bin/make", &make[0], 0) { return false; }
+    make[10] = "TOWERC=/usr/bin/false";
+    if !exited("/usr/bin/make", &make[0], 1) { return false; }
+    // Supply the same Make include while withholding the requested grammar.
+    var examples: ByteBuffer = default; defer bytes_dispose(&examples);
+    var include_link: ByteBuffer = default; defer bytes_dispose(&include_link);
+    var root_arg: ByteBuffer = default; defer bytes_dispose(&root_arg);
+    var root = getenv("TOWER_SCAFFOLDING_ROOT");
+    if root == null || !paths.tool_join(&examples, root, "examples") || !paths.tool_join(&include_link, work, "examples")
+        || symlink(examples.data, include_link.data) != 0 || !assignment(&root_arg, "sources=", work) { return false; }
+    make[10] = root_arg.data;
+    if !exited("/usr/bin/make", &make[0], 1) { return false; }
+    make[9] = root_arg.data;
+    make[10] = null;
+    return exited("/usr/bin/make", &make[0], 2) && exited("/usr/bin/cmp", &compare[0], 0);
+}
+
+fn selection_check(driver: u8*, rules: u8*, source: u8*, clean: u8*): i32 {
+    if driver == null || rules == null || source == null || clean == null { return 2; }
+    var work = strdup("/tmp/tower-webidl-selection.XXXXXX");
+    if work == null { return 1; }
+    defer free(work);
+    if mkdtemp(work) == null { return 1; }
+    var passed = compare_selection(work, driver, rules, source, clean);
+    var remove: u8*[5] = {"rm", "-r", "--", work, null};
+    if !exited("/usr/bin/rm", &remove[0], 0) || !passed {
+        puts("WebIDL switch from an importing entry to its dependency failed");
+        return 1;
+    }
+    puts("WebIDL entry switch reproduced the independent clean build");
+    return 0;
+}

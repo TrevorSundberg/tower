@@ -11,10 +11,9 @@ import {liveComputeProject} from '../src/projects.mjs';
 import {exportProject, importProject} from '../src/project-archive.mjs';
 import {sha256} from '../src/fetch-bytes.mjs';
 
-export async function packageShaders(dist, names) {
+export async function packageShaders(dist) {
   globalThis.crypto ??= webcrypto;
-  const builtins = Object.fromEntries(await Promise.all(names.map(async name =>
-    [name, await readFile(join(dist, name + '.tower'), 'utf8')])));
+  const builtins = JSON.parse(await readFile(join(dist, 'builtin-sources.json'), 'utf8'));
   const catalogPath = join(dist, 'examples.json');
   const catalog = JSON.parse(await readFile(catalogPath));
   const archivePath = join(dist, 'archived-examples.json');
