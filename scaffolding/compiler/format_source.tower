@@ -52,6 +52,7 @@ struct FormatToken {
     comment: bool;
     pointer: bool;
     call: bool;
+    ternary: bool; // The ':' of `c ? a : b`, spaced on both sides.
     prefix: bool;
     postfix: bool;
 }
@@ -123,12 +124,22 @@ comment: bool, pointer: bool, call: bool): void {
         t.comment = comment;
         t.pointer = pointer;
         t.call = call;
+        t.ternary = false;
         t.prefix = false;
         t.postfix = false;
         tokens.length = needed;
     } else {
         f.result.failed = true;
     }
+}
+
+// A '(' opens an argument or parameter list when its previous sibling in the
+// same node ends in a word or a closing bracket: `f(x)`, `countof(x)`, `g()(x)`
+// or `for(`. One inside an operand, as in `return (x)` or `a || (b)`, does not.
+fn format_word_end(source: u8*, previous: FormatToken*): bool {
+    var last = source[previous.end - 1];
+    return last == *")" || last == *"]" || last == *"_" || last >= *"0" && last <= *"9"
+        || last >= *"a" && last <= *"z" || last >= *"A" && last <= *"Z";
 }
 
 fn format_tokens(f: FormatEngine*, entity: void*, source: u8*, tokens: work_vector(FormatToken)*,
@@ -143,21 +154,6 @@ pointer: bool, call: bool): void {
     if format_name_is(&`match`.label, "CorePointerArgument") {
         pointer = true;
     }
-    if format_name_is(&`match`.label, "CoreCall") {
-        call = true;
-    }
-    if format_name_is(&`match`.label, "CoreFunction") {
-        call = true;
-    }
-    if format_name_is(&`match`.label, "CoreExternal") {
-        call = true;
-    }
-    if format_name_is(&`match`.label, "CoreExport") {
-        call = true;
-    }
-    if format_name_is(&`match`.label, "CoreType") {
-        call = true;
-    }
     var invalid: usize = 0;
     invalid--;
     // `syntax(Rule, operand)` has no production but holds its tokens and tree.
@@ -170,13 +166,26 @@ pointer: bool, call: bool): void {
     }
     var begin = tokens.length;
     var children = entity_child_count(entity);
+    var question = false;
     var i: usize = 0;
     loop {
         if i == children {
             break;
         }
-        format_tokens(f, entity_child_at(entity, i), source, tokens, pointer, call);
+        var opens = i != 0 && tokens.length > begin && format_word_end(source, &tokens.data[tokens.length - 1]);
+        var before = tokens.length;
+        format_tokens(f, entity_child_at(entity, i), source, tokens, pointer, opens);
+        // A ':' that follows a '?' among the same node's tokens is a ternary's.
+        if tokens.length == before + 1 {
+            var pushed = &tokens.data[before];
+            question ||= format_token_is(source, pushed, "?");
+            pushed.ternary = question && format_token_is(source, pushed, ":");
+        }
         i++;
+    }
+    // `foreach (var &item in items)` borrows each item.
+    if format_name_is(&`match`.label, "TowerIterationBorrow") && tokens.length > begin {
+        tokens.data[begin].prefix = true;
     }
     if children == 2 {
         var minimum = begin + 1;
@@ -412,7 +421,7 @@ comments: FormatComment*, comment_count: usize, ordered: bool): void {
                 if format_token_is(source, entry, ".") {
                     tight = true;
                 }
-                if format_token_is(source, entry, ":") {
+                if format_token_is(source, entry, ":") && !entry.ternary {
                     tight = true;
                 }
                 if format_token_is(source, entry, "[") {
@@ -427,10 +436,12 @@ comments: FormatComment*, comment_count: usize, ordered: bool): void {
                 if format_token_is(source, &previous, ".") {
                     tight = true;
                 }
+                // An argument or parameter list touches what precedes it. After
+                // another word, as in `sizeof(T)`, the source's spacing stays;
+                // after an operator or comma a '(' is always spaced.
                 if format_token_is(source, entry, "(") {
-                    var empty_gap = previous_end == entry.start;
-                    var call = format_or(entry.call, empty_gap);
-                    tight = format_or(tight, call);
+                    var kept = previous_end == entry.start && format_word_end(source, &previous);
+                    tight = format_or(tight, format_or(entry.call, kept));
                 }
                 if format_token_is(source, entry, "*") {
                     tight = format_or(tight, entry.pointer);

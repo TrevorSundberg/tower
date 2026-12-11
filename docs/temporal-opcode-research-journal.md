@@ -217655,3 +217655,36 @@ and inputs all came from the completed core stage. On the parallel Linux
 recipe the comparison now depends on core. A fourth release slot lets two
 comparison workers run beside the other lanes. The platform handoffs remain
 a required goal. The test inventory and artifact checks are unchanged.
+
+### Opening parentheses after operators in the formatter
+
+After the binary operator fix, the formatter still wrote `a || (b)` as
+`a ||(b)` and `return (a + 1)` as `return(a + 1)` in function bodies.
+`CoreCall`, `CoreFunction`, `CoreExternal`, `CoreExport` and `CoreType` nodes
+passed a "call" flag to every descendant, and a flagged `(` was written
+tight. A function's whole body inherited it. A second rule also kept any `(`
+tight when the source had no space before it.
+
+A `(` now opens an argument or parameter list when its previous sibling in
+the same node ends in a word, `)` or `]`, as in `f(x)`, `g()(x)`,
+`countof(x)` and `for(`. A `(` inside an operand, as in `return (x)` or
+`a || (b)`, is not such a list. After another word, such as the prefix
+`sizeof(T)`, the source's spacing stays. After an operator or comma a `(`
+is always spaced. A first version dropped the source-spacing rule entirely
+and changed `sizeof(T)` to `sizeof (T)` in the corpus; the retained rule
+covers that case.
+
+Evidence: of the same 1,264 repository files, 377 change and none fail.
+None of the 1,368 changed lines puts a space between a word and a call's
+`(`. Sampled lines change `&&(`, `||(` and `- (` spacing. The affixes,
+declarations, comments and feature formatter inputs are unchanged. A new
+line in the feature case expects `if b || (a == 1)` and
+`operators(a, &a) - (a)`, which the baseline writes as `||(` and `-(`.
+
+The same comparison exposed two more cases, fixed in this change.
+- The `:` of a ternary was written tight to its left, as in `a ? 1: 0`. Every
+  `:` was, which suits annotations and field values. A `:` that follows a
+  `?` among the same node's tokens is now spaced on both sides.
+- The borrow marker in `foreach (var &item in items)` was written `& item`,
+  because its one-token node was not recognized as a prefix. The feature
+  case expects `var total = a > 1 ? 2 : 3` and `foreach(var &item in items)`.
