@@ -217216,3 +217216,41 @@ previous `SemanticContext` layout; rebuilding it with these sources passed.
 Callgrind counted +0.011% instructions to emit Foundation for the `structs`
 example and +0.003% for the JSON snapshot fixture, compared with the pin at
 `acac95bcd`.
+
+### List handles for repeated captures
+
+A captured repetition such as `$keys:Key*` was diagnosed, because the member
+denoted several items. A throwaway trial build allowed the member to see the
+parser's shape. `{"a" "bb" "ccc"}` has three children: the braces and one node
+named `keys`. That node's three children are the items in order, spanning 14
+bytes. The generated list rule is not materialized, so the items are not nested.
+An empty repetition still produces the named node, with no children.
+
+Each revision now builds a list view `R*` for every rule and token view, after
+`syntax_revision_create` sorts the rules. The view's alternatives field holds the
+element view. `syntax(Key*)` already parsed and reached the checker as the name
+`Key*`. A repeated member is typed by its list view. `list[i]` on a list handle
+becomes an item query with the element type, and an index on any other handle
+reports "Indexing syntax requires a list such as syntax(Keys*); this handle is
+one parsed entity". During `comptime` the interpreter reads the indexed child.
+For run time, the item lookup takes the list's word and the index; its rows are
+the entities reachable through queried members, plus their direct children when
+the program indexes a list. An index past the last item traps with "Syntax list
+index is out of range". A member or index on a handle in a contextual syntax
+slot is now checked as a value, so its specific diagnostic replaces "Expected
+syntax(Key), got CoreLocation".
+
+The repeated-member rejection fixture became valid code. A fixture for indexing
+a single entity replaces it (offset 119, 4:53), keeping the staged-rejection
+suite at 31 tests. A standalone probe printed 3, 12, 99 and 7 for a count, summed
+item widths, the last item's text and a staged sum. Graph and Fast on both
+targets, a Linux executable and a Foundation round trip agreed, and Foundation
+was identical across 1, 2, 4 and 8 workers. The JSON snapshot fixture adds a
+`JsonList` check printing 415014 on Graph and Fast at both pointer widths and
+natively, including an empty list. Its harness step limit rose from 10,000 to
+100,000, because the list loops exceeded the former limit.
+`semantic_layout_test` passed 8 tests. The aggregate suites, `core-static`,
+`tower-format`, `tower-driver-formatting` and the symbol checks pass.
+Building list views with every revision costs 0.18% more instructions to emit
+Foundation for the `structs` example. Peak RSS (92.6 to 93.5 MB) and wall time
+(0.18 s) stayed within run-to-run variation over three alternating runs.

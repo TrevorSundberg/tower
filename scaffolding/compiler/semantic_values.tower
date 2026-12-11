@@ -119,6 +119,7 @@ fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
         var step35 = sem_get(value.left);
         var parent: FoundationType* = sem_type_copy(c, &step35.type);
         if !sem_ok(c) { return default; }
+        if parent.scalar == SSyntax && parent.pointers == 0 { return sem_syntax_item(c, n, value, index); }
         var step37 = parent.pointers != 0;
         value.indirect = step37;
         if parent.pointers != 0 {

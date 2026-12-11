@@ -122,7 +122,7 @@ test() {
     check_fixture_rejection("tests/semantic_invalid/syntax_capture_rule.tower", "syntax_capture_rule.expected", 181, 4, 56);
     check_fixture_rejection("tests/semantic_invalid/syntax_from_integer.tower", "syntax_from_integer.expected", 27, 2, 14);
     check_fixture_rejection("tests/semantic_invalid/syntax_to_integer.tower", "syntax_to_integer.expected", 61, 2, 48);
-    check_fixture_rejection("tests/semantic_invalid/syntax_member_repeat.tower", "syntax_member_repeat.expected", 124, 4, 58);
+    check_fixture_rejection("tests/semantic_invalid/syntax_item_scalar.tower", "syntax_item_scalar.expected", 119, 4, 53);
     check_fixture_rejection("tests/semantic_invalid/syntax_member_conflict.tower", "syntax_member_conflict.expected", 169, 5, 59);
 }
 

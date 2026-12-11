@@ -54,6 +54,7 @@ export fn main(): i32 {
     symbol_admission_cases(BootstrapUnit.Semantics, BootstrapUnit.Host, "frontend_revision_release", "frontend_revision_release_extra");
     symbol_admission_cases(BootstrapUnit.Semantics, BootstrapUnit.Host, "syntax_revision_rule", "syntax_revision_rule_extra");
     symbol_admission_cases(BootstrapUnit.Semantics, BootstrapUnit.Host, "syntax_revision_token_view", "syntax_revision_token_view_extra");
+    symbol_admission_cases(BootstrapUnit.Semantics, BootstrapUnit.Host, "syntax_revision_list_view", "syntax_revision_list_view_extra");
     symbol_admission_cases(BootstrapUnit.Semantics, BootstrapUnit.Host, "compiler_world_type_existing", "compiler_world_type_existing_extra");
     symbol_admission_cases(BootstrapUnit.Interpreter, BootstrapUnit.Host, "entity_query_at", "entity_query_at_extra");
     symbol_admission_cases(BootstrapUnit.Interpreter, BootstrapUnit.Host, "entity_query_count", "entity_query_count_extra");

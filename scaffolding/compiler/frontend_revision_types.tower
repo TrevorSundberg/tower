@@ -19,6 +19,11 @@ struct FrontendRevision {
     // borrows a zero-terminated copy of the token's name.
     token_views: vector(SyntaxRuleView);
     token_names: vector(u8);
+    // `R*` for each rule and token view: the parser node of a repeated
+    // capture, whose ordered children are its items. Its alternatives field
+    // holds the element view and it has no productions.
+    list_views: vector(SyntaxRuleView);
+    list_names: vector(u8);
 }
 
 var FrontendCacheLimit: usize = 64;

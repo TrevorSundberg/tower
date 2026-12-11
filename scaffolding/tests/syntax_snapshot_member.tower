@@ -109,3 +109,24 @@ fn snapshot_checks(): usize {
     if snapshot.key[1] != *"o" || snapshot.text[0] != *"{" || inner.key[1] != *"i" || inner.text[0] != *"4" || inner.child != null { return 0; }
     return comptime(json_snapshot(json_tree({}))) == null ? 7 : 1;
 }
+
+// A repeated capture is a list handle whose items keep their source order.
+parse JsonList = '[' $items:JsonText* ']';
+parse CoreSyntaxCapture |= 'json_list' '(' $tree:JsonList ')';
+
+fn list_lengths(list: syntax(JsonList)): usize {
+    var items: syntax(JsonText*) = list.items;
+    var total: usize = 0;
+    for (var i: usize = 0 .. syntax_info(items).child_count) {
+        total = total * 10 + syntax_info(items[i]).source_end - syntax_info(items[i]).source_start;
+    }
+    return total;
+}
+
+fn staged_list_lengths(): usize { return list_lengths(json_list([1 "xy"])); }
+
+fn list_checks(): usize {
+    var empty = json_list([]);
+    if syntax_info(empty.items).child_count != 0 { return 0; }
+    return list_lengths(json_list(["ab" 7 "cde"])) * 1000 + comptime(staged_list_lengths());
+}

@@ -938,8 +938,14 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
         var located: SyntaxCaptureEntity = default;
         if ix_ok(m) && syntax_capture_locate(n.binding, id, &located) {
             if property == SyntaxProperty.Text { return ix_stage_syntax_text(m, &located, offset); }
+            var index: usize = 0;
+            if property == SyntaxProperty.Child { index = convert(usize, ix_read(m, n.right, offset)); }
             var value: u64 = 0;
-            if syntax_entity_fact(&located, property, n.name.data, &value) { return value; }
+            if ix_ok(m) && syntax_entity_fact(&located, property, n.name.data, index, &value) { return value; }
+            if property == SyntaxProperty.Child && ix_ok(m) {
+                ix_fail(m, "Syntax list index is out of range", offset);
+                return 0;
+            }
             if property == SyntaxProperty.Member {
                 ix_fail_member(m, n.name.data, offset);
                 return 0;

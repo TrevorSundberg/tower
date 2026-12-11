@@ -1,4 +1,0 @@
-import tower;
-parse Key = String;
-parse Keys = '{' $keys:Key* '}';
-fn keys(group: syntax(Keys)): usize { return syntax_info(group.keys).child_count; }

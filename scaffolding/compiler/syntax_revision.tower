@@ -43,6 +43,10 @@ export fn syntax_revision_create(rules: SyntaxRuleView*, count: usize, tokens: v
         }
         copy(&revision.rules.data[at], &item, sizeof(SyntaxRuleView));
     }
+    if !frontend_revision_list_views(revision) {
+        frontend_revision_release(revision);
+        return null;
+    }
     return revision;
 }
 
@@ -58,6 +62,15 @@ export fn syntax_revision_token_view(revision: FrontendRevision*, name: u8*, len
     if revision is null { return null; }
     foreach (var &view in &revision.token_views) {
         if bytes_compare(view.name, view.name_length, name, length) == 0 { return view; }
+    }
+    return null;
+}
+
+// The list view of a rule or token view from the same revision.
+export fn syntax_revision_list_view(revision: FrontendRevision*, element: SyntaxRuleView*): SyntaxRuleView* {
+    if revision is null || element is null { return null; }
+    foreach (var &view in &revision.list_views) {
+        if bits(SyntaxRuleView*, view.alternatives) == element { return view; }
     }
     return null;
 }

@@ -250,8 +250,24 @@ Member results answer `child_count`, `source_start`, `source_end`, `text`
 and their own members, during `comptime` and at run time. Typed projections
 such as `size` belong to the captured operand itself. Productions that name the
 same member must capture the same rule. A production without the member, such
-as `{}` above, traps when the member is read. A member that repeats is rejected;
-its parser entity's children hold the items. A token capture such as
+as `{}` above, traps when the member is read. A repeated capture is one parser
+node whose ordered children are its items. Its member has a list type, such as
+`syntax(JsonText*)`. `syntax_info(list).child_count` counts the items, and
+`list[i]` reads one with the element type. An index past the last item traps.
+
+```tower
+parse JsonList = '[' $items:JsonText* ']';
+fn widths(list: syntax(JsonList)): usize {
+    var items: syntax(JsonText*) = list.items;
+    var total: usize = 0;
+    for (var i: usize = 0 .. syntax_info(items).child_count) {
+        total += syntax_info(items[i]).source_end - syntax_info(items[i]).source_start;
+    }
+    return total;
+}
+```
+
+An empty repetition still has its list node, with no items. A token capture such as
 `$key:String` gives the member the token's type, `syntax(String)`. A token
 handle widens to a rule whose production is that token, such as `JsonText`.
 A staged result can return the text; it relocates like other literal storage.

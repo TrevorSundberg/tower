@@ -37,6 +37,8 @@ export fn frontend_revision_release(revision: FrontendRevision*): void {
     vector_dispose(&revision.tokens);
     vector_dispose(&revision.token_views);
     vector_dispose(&revision.token_names);
+    vector_dispose(&revision.list_views);
+    vector_dispose(&revision.list_names);
     free(revision);
 }
 
@@ -62,6 +64,33 @@ fn frontend_revision_token_views(revision: FrontendRevision*): bool {
         if !bytes_append(&revision.token_names, node.name.data, node.name.length) || !vector_push(&revision.token_names, 0) { return false; }
         revision.token_views.data[revision.token_views.length] = { name: name, name_length: node.name.length, alternatives: null, count: 0 };
         revision.token_views.length++;
+    }
+    return true;
+}
+
+fn frontend_revision_list_view(revision: FrontendRevision*, element: SyntaxRuleView*): bool {
+    var name = revision.list_names.data + revision.list_names.length;
+    if !bytes_append(&revision.list_names, element.name, element.name_length) || !vector_push(&revision.list_names, *"*")
+        || !vector_push(&revision.list_names, 0) { return false; }
+    revision.list_views.data[revision.list_views.length] = {
+        name: name, name_length: element.name_length + 1, alternatives: bits(void**, element), count: 0 };
+    revision.list_views.length++;
+    return true;
+}
+
+// List views point at the rule and token views they name, so build them after
+// the rules reach their final order. Checking workers only borrow them.
+fn frontend_revision_list_views(revision: FrontendRevision*): bool {
+    var bytes: usize = 0;
+    foreach (var &rule in &revision.rules) { bytes += rule.name_length + 2; }
+    foreach (var &view in &revision.token_views) { bytes += view.name_length + 2; }
+    if !vector_reserve(&revision.list_views, revision.rules.length + revision.token_views.length)
+        || !vector_reserve(&revision.list_names, bytes) { return false; }
+    foreach (var &rule in &revision.rules) {
+        if !frontend_revision_list_view(revision, rule) { return false; }
+    }
+    foreach (var &view in &revision.token_views) {
+        if !frontend_revision_list_view(revision, view) { return false; }
     }
     return true;
 }

@@ -405,6 +405,10 @@ fn sem_declaration_location(c: SemanticContext*, node: void*, waiting: usize*, l
     var type = sem_declaration_location(c, base, waiting, layout, depth + 1);
     if type == null { return null; }
     if sem_member(node, "index") != null {
+        if type.pointers == 0 && type.scalar == SSyntax {
+            var element = sem_syntax_list_element(bits(SyntaxRuleView*, type.record));
+            return element == null ? null : sem_type_new(c, SSyntax, 0, bits(void*, element));
+        }
         if type.pointers != 0 {
             var element = sem_type_copy(c, type);
             if !sem_ok(c) { return default; }

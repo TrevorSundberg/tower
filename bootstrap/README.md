@@ -6,13 +6,19 @@ with the platform `sha256sum` command and returns the compiler path. There is
 no installer, unpacking step, bootstrap cache or Python dependency on this path.
 `TOWER_BOOTSTRAP_COMPILER` remains an explicit development override.
 
-The Linux x64 development pin numbers syntax handles from their declaration
+The Linux x64 development pin types a repeated capture such as `$keys:Key*`
+as a list handle `syntax(Key*)`, indexed in source order. Two successive LLVM 19
+builds produced identical distributions, and a clean successor built by the
+packaged pin matched them. The compiler SHA-256 is
+`4e649598f0fb687110b3d1238425df8ed626087b004c3718d6f6b619ec31bfe8`.
+
+The preceding Linux x64 development pin numbers syntax handles from their declaration
 tree, so emitted programs do not depend on the worker count. Handles occupy
 eight bytes. Two successive LLVM 19 builds produced identical distributions,
 and a clean successor built by the packaged pin matched them. The compiler
 SHA-256 is `923a74543fb6520b5edb56cbba62e5519e36e6636be51b0df03e3910df10348e`.
 
-The preceding Linux x64 development pin accepts lexer tokens in syntax types, as in
+An earlier Linux x64 development pin accepts lexer tokens in syntax types, as in
 `syntax(String)`, and types token captures such as `$key:String` by their
 token. Two successive LLVM 19 builds produced identical distributions, and a
 clean successor built by the packaged pin matched them. The compiler SHA-256 is

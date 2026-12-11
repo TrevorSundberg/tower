@@ -821,9 +821,11 @@ lexer token. Each grammar revision builds immutable token views alongside its
 rule views, so checking workers only borrow them. With members, text and
 relocation, a staged function copies a capture into an ordinary graph and
 returns it. The [JSON snapshot fixture](../scaffolding/tests/syntax_snapshot_member.tower)
-keeps nested objects, their edges and token text this way. Proposed next:
-indexed access to ordered children, for repeated captures and productions
-that name no member.
+keeps nested objects, their edges and token text this way. A repeated
+capture's member has a list view `R*`, built with the revision next to the rule
+and token views; indexing it reads items in source order. Proposed next:
+ordered access to children that productions do not name, and narrowing a handle
+to a rule its unit production selects.
 A compiler client that owns a checked program and a
 completed interpreter invocation can borrow the returned parser entity through
 `syntax_result_entity` in `compiler.syntax_reflection`. The caller keeps the
