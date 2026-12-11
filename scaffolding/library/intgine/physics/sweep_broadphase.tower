@@ -1,0 +1,100 @@
+import tower;
+import sweep_query;
+import ...benchmarks.intgine.fixed_point.fixed_q32;
+import ...benchmarks.intgine.fixed_point.fixed_vec2;
+
+// Shape values in dense component order. Candidate indices in a published
+// group refer back to exactly these rows. A circle uses half_size.x as radius.
+struct SweepBody {
+    center: FixedVec2; half_size: FixedVec2; rotation: FixedQ32;
+    entity: i16; layer: i32; collides: i32; contacts: i32;
+}
+struct SweepGroupOwner { storage: u8*; capacity_bytes: usize; row_limit: i32; view: SweepGroup; }
+struct SweepColumnLayout { storage: u8*; bytes: usize; overflow: bool; }
+
+fn sweep_column(T: type, layout: SweepColumnLayout*, count: usize): T* {
+    var offset = layout.bytes;
+    if layout.overflow || count > (~convert(usize, 0) - offset) / sizeof(T) {
+        layout.overflow = true;
+        return null;
+    }
+    layout.bytes += count * sizeof(T);
+    return layout.storage == null ? null : bits(T*, layout.storage + offset);
+}
+
+// Columns are laid out in decreasing alignment, so an odd count needs no
+// inter-column padding. Measuring and binding use the same typed layout.
+fn layout_sweep_group(layout: SweepColumnLayout*, count: usize, rectangles: bool, receives: bool): SweepGroup {
+    var g: SweepGroup = default;
+    g.x = sweep_column(FixedQ32, layout, count);
+    g.y = sweep_column(FixedQ32, layout, count);
+    g.extent = sweep_column(FixedQ32, layout, count);
+    g.min_x = sweep_column(FixedQ32, layout, count);
+    g.max_x = sweep_column(FixedQ32, layout, count);
+    if rectangles {
+        g.half_width = sweep_column(FixedQ32, layout, count);
+        g.half_height = sweep_column(FixedQ32, layout, count);
+        g.rotation = sweep_column(FixedQ32, layout, count);
+    }
+    g.order = sweep_column(i32, layout, count);
+    g.layers = sweep_column(i32, layout, count);
+    g.collides = sweep_column(i32, layout, count);
+    if receives { g.contacts = sweep_column(i32, layout, count); }
+    g.entities = sweep_column(i16, layout, count);
+    return g;
+}
+
+// Rebuild only after all readers of the old view have joined. Failed input
+// or storage reservation leaves the old view intact. Empty groups allocate
+// nothing. Reusing sufficient storage keeps the high-water allocation.
+fn reserve_sweep_group(owner: SweepGroupOwner*, kind: u8, rectangles: bool, receives: bool, count: usize): bool {
+    if count > 2147483647 { return false; }
+    var layout: SweepColumnLayout = default;
+    layout_sweep_group(&layout, count, rectangles, receives);
+    if layout.overflow { return false; }
+    if layout.bytes > owner.capacity_bytes {
+        var replacement = realloc(u8, owner.storage, layout.bytes);
+        if replacement == null { return false; }
+        owner.storage = replacement;
+        owner.capacity_bytes = layout.bytes;
+    }
+    layout = {storage: owner.storage, ..default};
+    owner.view = layout_sweep_group(&layout, count, rectangles, receives);
+    owner.view.kind = kind;
+    owner.row_limit = convert(i32, count);
+    return true;
+}
+
+fn append_sweep_body(owner: SweepGroupOwner*, body: SweepBody): void {
+    var g = &owner.view;
+    var i = g.count;
+    if i >= owner.row_limit { trap("sweep group capacity exceeded", 1); }
+    g.x[i] = body.center.x; g.y[i] = body.center.y;
+    var extent = body.half_size.x.raw;
+    if g.half_width != null {
+        g.half_width[i] = body.half_size.x; g.half_height[i] = body.half_size.y;
+        g.rotation[i] = body.rotation;
+        var height = body.half_size.y.raw;
+        extent = (extent < 0 ? -extent : extent) + (height < 0 ? -height : height);
+    }
+    g.extent[i].raw = extent;
+    var left = body.center.x.raw - extent;
+    g.min_x[i].raw = left;
+    g.max_x[i].raw = body.center.x.raw + extent;
+    g.entities[i] = body.entity;
+    g.layers[i] = body.layer;
+    g.collides[i] = body.collides;
+    if g.contacts != null { g.contacts[i] = body.contacts; }
+    var pos = i;
+    while pos > 0 && g.min_x[g.order[pos - 1]].raw > left {
+        g.order[pos] = g.order[pos - 1];
+        --pos;
+    }
+    g.order[pos] = i;
+    ++g.count;
+}
+
+fn dispose_sweep_group(owner: SweepGroupOwner*): void {
+    free(owner.storage);
+    *owner = default;
+}

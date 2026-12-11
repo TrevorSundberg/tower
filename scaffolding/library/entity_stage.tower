@@ -261,6 +261,10 @@ fn entity_stage_components(node: Entity*, first: usize): void {
         component.type_index = type.instance_count;
         type.instances[type.instance_count] = component;
         type.instance_count++;
+        if type.enabled_prefix {
+            var layout = bits(EntityEnabledLayout*, type.layout);
+            entity_update_enabled_prefix(component, *bits(bool*, component.data + layout.flag_offset));
+        }
         // Preparation already reserved this component's type ownership.
         node.store.component_count++;
     }

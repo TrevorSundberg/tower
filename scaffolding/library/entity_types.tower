@@ -69,6 +69,9 @@ struct EntityLayout {
     data_alignment: usize;
     lifecycle: usize;
 }
+// Only kinds registered with an enabled prefix allocate this extended layout.
+// Payloads stay in their original slots. The type index orders their pointers.
+struct EntityEnabledLayout { layout: EntityLayout; flag_offset: usize; enabled: usize; }
 
 struct Entity {
     store: EntityStore*;
@@ -90,6 +93,7 @@ struct Entity {
     // limit newly allocated private-stage pages only. Published pages keep
     // their capacity and may be reused by the coordinator without relocation.
     stage_page_rows: u8;
+    enabled_prefix: bool;
     layout: EntityLayout*;
     deferred: Entity*;
     // A private new entity, or an existing entity exclusively leased to one

@@ -1,0 +1,187 @@
+import tower;
+import reference_trace;
+import circle_scene_fixture;
+import entity_store;
+import switchable_components;
+import transform_store;
+import physics.sweep_world;
+import physics.swept_system;
+import physics.point_queries;
+import physics.colliders;
+import gameplay.swept_filter;
+import .fixed_point.fixed_q32;
+import ...library.intgine.physics.sweep_broadphase;
+import ...library.intgine.physics.sweep_query;
+import ...library.entities;
+import ...library.entity_types;
+import ...library.entity_stage;
+import ...host.work_portable;
+import ...host.memory;
+
+fn require(value: bool, message: u8*): void { if !value { trap(message, 1); } }
+fn tagged_circle(calls: i32*, node: Entity*, shape: CircleShape*): ShapeFilter {
+    ++*calls;
+    return {layer: 8, separates: 1, ..default};
+}
+fn point_filter(calls: i32*, id: CrudeEntityHandle, point: SweptPointShape*, filter: ShapeFilter*): i32 {
+    ++*calls;
+    *filter = swept_gameplay_policy(point, null, true).filter;
+    return -1;
+}
+fn check_enabled_partition(store: EntityStore*): void {
+    var kind = register_ordered_switchable(i32, store, null);
+    var root = entity_create(store);
+    var a = entity_create(store);
+    var b = entity_create(store);
+    var c = entity_create(store);
+    add_switchable(a, kind, 10, true);
+    add_switchable(b, kind, 20, false);
+    var third = add_switchable(c, kind, 30, true);
+    set_component_enabled(b, kind, true);
+    set_component_enabled(a, kind, false);
+    var stage = entity_stage_open(root);
+    var child = entity_stage_create(stage, root);
+    var fourth = add_switchable(child, kind, 40, true);
+    require(entity_query_count(kind.row.entity) == 3 && entity_stage_publish(stage), "staged prefix publication");
+
+    require(entity_query_enabled_count(kind.row.entity) == 3 && entity_component_owner(entity_query_at(kind.row.entity, 0)) == b &&
+        entity_component_owner(entity_query_at(kind.row.entity, 2)) == child && *fourth == 40, "stage lost the disabled tail");
+    stage = entity_stage_open(root);
+    add_switchable(entity_stage_create(stage, root), kind, 50, true);
+    entity_stage_discard(stage);
+    require(entity_query_enabled_count(kind.row.entity) == 3 && entity_query_count(kind.row.entity) == 4, "discard changed the ordered index");
+    require(entity_component_remove(b, kind.row.entity) && entity_component_remove(a, kind.row.entity),
+        "enabled and disabled removal");
+    require(entity_query_enabled_count(kind.row.entity) == 2 && entity_query_count(kind.row.entity) == 2 &&
+        entity_component_owner(entity_query_at(kind.row.entity, 0)) == child &&
+        enabled_component(child, kind) == fourth && enabled_component(c, kind) == third && *third == 30, "removal moved a live payload");
+    entity_release(a); entity_release(b); entity_release(c); entity_release(root);
+    require(entity_query_enabled_count(kind.row.entity) == 0 && entity_query_count(kind.row.entity) == 0, "destroyed owners stayed enabled");
+    release_switchable(&kind);
+}
+fn check_swept_scene(reordered: bool): void {
+    var scene: CircleScene = default;
+    open_scene(&scene, 32);
+    var kinds: PointColliderKinds = {circles: scene.sim.world.kinds,
+        rectangles: register_switchable(RectangleShape, scene.store, null),
+        static_rectangles: register_switchable(StaticRectangleShape, scene.store, null)};
+    var entities = &scene.sim.entities;
+    var transforms = &scene.sim.world.transforms;
+    var calls: i32 = 0;
+    var world: SweepWorld = default;
+    require(open_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle), "empty broadphase");
+    for (var i: usize = 0; i < countof(world.groups); ++i) {
+        require(world.views[i].count == 0 && world.groups[i].columns.capacity_bytes == 0 &&
+            world.groups[i].receivers.capacity == 0, "empty groups allocated rows");
+    }
+    close_sweep_world(&world);
+    var u = FixedQ32Unit;
+    var bodies: Member[7] = default;
+    for (var i: usize = 0; i < countof(bodies); ++i) { bodies[i] = add_member(&scene, default); }
+    var parent = add_member(&scene, {position: {x: {raw: 8*u}, ..default}, ..default});
+    crude_entity_store_set_parent(entities, bodies[0].id, parent.id);
+    var xs: i32[4] = {-3, -1, -1, -5};
+    for (var i: usize = 0; i < countof(xs); ++i) {
+        var circle = add_switchable(bodies[i].node, kinds.circles.mobile, default, i != 3);
+        *circle = {radius: {raw: u}, filter: {layer: 2, contacts: 1, ..default}, ..default};
+        crude_transform_store_set_local(transforms, bodies[i].id, {position: {x: {raw: convert(i64, xs[i])*u}, ..default}, ..default});
+    }
+    enabled_component(bodies[0].node, kinds.circles.mobile).flags = 1;
+    var wall = add_switchable(bodies[4].node, kinds.circles.obstacle, default, true);
+    *wall = {radius: {raw: u}, layer: 4, collides: 1};
+    crude_entity_store_set_enabled(entities, bodies[4].id, false);
+    var box = add_switchable(bodies[5].node, kinds.rectangles, {half_width: {raw: u}, half_height: {raw: 2*u},
+        filter: {layer: 16, separates: 1, ..default}, ..default}, true);
+    add_switchable(bodies[6].node, kinds.static_rectangles, {half_width: {raw: -2*u}, half_height: {raw: u}, layer: 32, collides: 1, ..default}, true);
+    var point_kind = register_ordered_switchable(SweptPointShape, scene.store, null);
+    var shots: Member[4] = default;
+    var shot_rows: SweptPointShape*[countof(shots)] = default;
+    for (var i: usize = 0; i < countof(shots); ++i) {
+        shots[i] = add_member(&scene, {position: {x: {raw: 4*u}, ..default}, ..default});
+        shot_rows[i] = add_switchable(shots[i].node, point_kind, {previous: {x: {raw: -4*u}, ..default},
+            has_previous: 1, layer: 1, contacts: 16, ignored_entity: -1, ..default}, i != 3);
+    }
+    crude_entity_store_set_parent(entities, shots[1].id, shots[0].id);
+    shot_rows[1].has_previous = 0;
+    shot_rows[1].contacts = 0;
+    if reordered {
+        require(set_component_enabled(shots[0].node, point_kind, false) && set_component_enabled(shots[0].node, point_kind, true),
+            "swept-point enabled order");
+    }
+
+    require(open_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle), "populated broadphase");
+    require(!open_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle), "live columns may not be replaced");
+    require(try_set_component_enabled(shots[0].node, point_kind, false) == EnableResult.Busy &&
+        enabled_component(shots[0].node, point_kind) == shot_rows[0], "pinned order or payload address");
+    var circle_group = &world.views[0];
+    require(calls == 1 && circle_group.count == 3 && world.views[1].count == 0 && world.views[2].count == 1 &&
+        world.views[3].count == 1, "enable, disable and group membership");
+    require(circle_group.order[0] == 1 && circle_group.order[1] == 2 && circle_group.order[2] == 0 &&
+        circle_group.min_x[0].raw == 4*u && circle_group.max_x[0].raw == 6*u && circle_group.layers[0] == 8 &&
+        circle_group.contacts[0] == 1 && circle_group.collides[0] == 1, "stable order, parent transform and filtered circle");
+    require(world.views[3].extent[0].raw == 3*u && world.views[3].contacts == null &&
+        world.views[2].axes == null && world.views[2].rotation[0].raw == 0, "rectangle extent or rotation");
+    var query: SweepSegment = {start: {x: {raw: -4*u}, ..default}, end: {x: {raw: 4*u}, ..default},
+        layer: 1, contacts: 16, entity: -1, ignored_entity: -1, ..default};
+    var hit = select_swept_contact(&query, &world.views[0], convert(i32, countof(world.views)), &calls, null);
+    var receiver = swept_receiver(&world, &hit);
+    require(hit.entity == convert(i32, bodies[5].id.index) && hit.other_contact && hit.point_contact && hit.end.x.raw == -u &&
+        receiver.entity.generation == bodies[5].id.generation && receiver.contacts == &box.hits, "resolved reciprocal box identity");
+    var policies: i32 = 0;
+    var totals: SweepTotals;
+    require(update_world_swept_points(i32, i32, &world, point_kind, kinds.circles.identity, entities, transforms,
+        &policies, point_filter, null, &totals), "could not update swept ECS rows");
+    require(totals.points == 3 && totals.hits == 2 && totals.narrow_tests == 2 && policies == 3 &&
+        box.hits.count == 2 && box.hits.items[0].other == convert(i16, shots[reordered ? 2 : 0].id.index) &&
+        box.hits.items[1].other == convert(i16, shots[reordered ? 0 : 2].id.index), "ordered publication to one receiver");
+    require(shot_rows[0].previous.x.raw == -u && shot_rows[2].previous.x.raw == -u &&
+        shot_rows[1].has_previous == 1 && shot_rows[1].previous.x.raw == 8*u &&
+        crude_transform_store_world(transforms, entities, shots[1].id).position.x.raw == 3*u &&
+        shot_rows[3].previous.x.raw == -4*u, "pre-impact child endpoints, first observations and disabled points");
+    var trace = reference_trace("INTGINE_SWEEP_WORLD_TRACE");
+    for (var i: usize = 0; i < countof(shots); ++i) {
+        var point = shot_rows[i];
+        var values: i64[5] = {point.previous.x.raw, crude_transform_store_world(transforms, entities, shots[i].id).position.x.raw,
+            convert(i64, point.has_previous), convert(i64, point.hit.count), point.hit.contact.normal.x.raw};
+        observe(&trace, &values);
+    }
+    for (var i: usize = 0; i < convert(usize, box.hits.count); ++i) {
+        var rank: i64 = -1;
+        for (var j: usize = 0; j < countof(shots); ++j) {
+            if convert(i16, shots[j].id.index) == box.hits.items[i].other { rank = convert(i64, j); }
+        }
+        var contact: i64[2] = {rank, box.hits.items[i].normal.x.raw};
+        observe(&trace, &contact);
+    }
+    var reference_crc: u32 = 2472020465;
+    if reordered { reference_crc = 742203783; }
+    require(trace.checksum == reference_crc, "standalone swept world trace");
+    var old_storage = world.groups[0].columns.storage;
+    var old_size = world.groups[0].columns.capacity_bytes;
+    require(!reserve_sweep_group(&world.groups[0].columns, 1, false, true, (convert(usize, 2147483647) + 1)) &&
+        world.groups[0].columns.storage == old_storage && world.groups[0].columns.view.count == 3, "oversized reservation changed old group");
+    close_sweep_world(&world);
+    require(world.views[0].count == 0 && world.pin == null, "closed view kept readable rows");
+    set_component_enabled(bodies[3].node, kinds.circles.mobile, true);
+    crude_entity_store_set_enabled(entities, bodies[4].id, true);
+    require(open_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle) &&
+        calls == 2 && world.views[0].count == 4 && world.views[1].count == 1 &&
+        world.groups[0].columns.capacity_bytes == old_size && world.groups[0].columns.storage == old_storage,
+        "reopening failed to reuse reserved storage across membership edits");
+    dispose_sweep_world(&world);
+    check_enabled_partition(scene.store);
+    for (var i: usize = 0; i < countof(shots); ++i) { entity_release(shots[i].node); }
+    release_switchable(&point_kind);
+    for (var i: usize = 0; i < countof(bodies); ++i) { entity_release(bodies[i].node); }
+    entity_release(parent.node);
+    release_switchable(&kinds.rectangles); release_switchable(&kinds.static_rectangles);
+    close_scene(&scene);
+}
+
+if getenv("INTGINE_SWEEP_WORLD_TRACE") != null {
+    check_swept_scene(getenv("INTGINE_SWEEP_WORLD_REORDER") != null);
+} else {
+    check_swept_scene(false);
+    check_swept_scene(true);
+    print(1);
+}

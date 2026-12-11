@@ -22,6 +22,12 @@ fn SwitchableKind(T: type): type {
 fn register_switchable(T: type, store: EntityStore*, initialize: function(void, T*)): SwitchableKind(T) {
     return {row: register_component(SwitchableValue(T), store), initialize: initialize, ..default};
 }
+fn register_ordered_switchable(T: type, store: EntityStore*, initialize: function(void, T*)): SwitchableKind(T) {
+    var row = entity_create(store);
+    if row == null || !entity_register_enabled(row, sizeof(SwitchableValue(T)), alignof(SwitchableValue(T)),
+        0, offsetof(SwitchableValue(T), enabled)) { trap("cannot register ordered component", 1); }
+    return {row: {entity: row}, initialize: initialize, ..default};
+}
 fn register_limited_switchable(T: type, store: EntityStore*, initialize: function(void, T*),
     maximum: usize, maximum_enabled: usize): SwitchableKind(T) {
     if maximum_enabled == 0 || maximum_enabled > maximum { trap("invalid component limits", 1); }
@@ -55,7 +61,7 @@ fn can_enable_another(T: type, kind: SwitchableKind(T), count: usize): bool {
     return can_enable_layout(kind.row.entity, entity_enable_layout(kind), count);
 }
 
-enum EnableResult: u8 { Missing, Applied, Capacity }
+enum EnableResult: u8 { Missing, Applied, Capacity, Busy }
 fn update_enabled_row(cell: EntityComponent*, layout: EntityEnableLayout, enabled: bool): EnableResult {
     var flag = bits(bool*, entity_component_data(cell) + layout.offset);
     if *flag == enabled { return EnableResult.Applied; }
@@ -63,7 +69,9 @@ fn update_enabled_row(cell: EntityComponent*, layout: EntityEnableLayout, enable
         var kind = entity_component_type(cell);
         if !can_enable_layout(kind, layout, entity_query_count(kind)) { return EnableResult.Capacity; }
     }
-    *flag = enabled;
+    if entity_component_type(cell).enabled_prefix {
+        if !entity_set_component_enabled(cell, enabled) { return EnableResult.Busy; }
+    } else { *flag = enabled; }
     return EnableResult.Applied;
 }
 
@@ -72,13 +80,24 @@ fn update_enabled_row(cell: EntityComponent*, layout: EntityEnableLayout, enable
 fn set_entity_enabled_components(node: Entity*, schema: ComponentKind(EntityEnableLayout), enabled: bool): void {
     if node == null || schema.entity == null || node.store != schema.entity.store { trap("invalid enable schema owner", 1); }
     var count = entity_component_count(node);
+    if node.store.views != 0 || node.stage != null {
+        for (var i: usize = 0; i < count; ++i) {
+            var cell = entity_component_at(node, i);
+            var kind = entity_component_type(cell);
+            if !kind.enabled_prefix || cell.type_index == ~convert(usize, 0) || entity_component_get(kind, schema.entity) == null { continue; }
+            var prefix = bits(EntityEnabledLayout*, kind.layout);
+            if *bits(bool*, cell.data + prefix.flag_offset) != enabled { trap("ordered component rows are borrowed", 1); }
+        }
+    }
     for (var i: usize = 0; i < count; ++i) {
         var cell = entity_component_at(node, i);
         var kind = entity_component_type(cell);
         var metadata = entity_component_get(kind, schema.entity);
         if metadata == null { continue; }
         var layout = *bits(EntityEnableLayout*, entity_component_data(metadata));
-        if update_enabled_row(cell, layout, enabled) == EnableResult.Capacity { trap("enabled component limit reached", 1); }
+        var result = update_enabled_row(cell, layout, enabled);
+        if result == EnableResult.Capacity { trap("enabled component limit reached", 1); }
+        if result == EnableResult.Busy { trap("ordered component rows are borrowed", 1); }
     }
 }
 fn release_switchable(T: type, kind: SwitchableKind(T)*): void {
@@ -102,9 +121,13 @@ fn try_add_switchable(T: type, node: Entity*, kind: SwitchableKind(T), value: T,
         var count = entity_query_count(kind.row.entity);
         if count >= kind.maximum || (enabled && !can_enable_another(kind, count)) { return null; }
     }
-    var initial: SwitchableValue(T) = {value: value, enabled: enabled};
+    var ordered = kind.row.entity.enabled_prefix;
+    var initial: SwitchableValue(T) = {value: value, enabled: enabled && !ordered};
     var row = try_add_sim_component(node, kind.row, initial);
     if row == null { return null; }
+    if ordered && enabled && !entity_set_component_enabled(entity_component_from_data(bits(u8*, row)), true) {
+        trap("cannot publish ordered component", 1);
+    }
     if kind.initialize != null { kind.initialize(&row.value); }
     return &row.value;
 }
