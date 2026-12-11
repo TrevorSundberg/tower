@@ -1,0 +1,126 @@
+import tower;
+import .compiler.host_text;
+import .library.bytes;
+import .library.bytes_types;
+import .host.package_paths_posix as paths;
+import .host.driver_files;
+import .host.driver_tool_path as tool_path;
+import linux_build_commands as commands;
+
+extern fn getenv(name: u8*): u8*;
+extern fn strlen(text: u8*): usize;
+extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn memcmp(left: u8*, right: u8*, length: usize): i32;
+extern fn open(path: u8*, flags: i32, mode: i32): i32;
+extern fn close(fd: i32): i32;
+extern fn write(fd: i32, text: u8*, length: usize): i64;
+
+struct WebidlGuest {
+    directory: u8*;
+    entry: u8*;
+    output: u8*;
+    relocated_guest: u8*;
+    companion: u8*;
+}
+
+fn report(text: u8*): i32 {
+    var length = strlen(text);
+    return write(1, text, length) == convert(i64, length) && write(1, "\n", 1) == 1 ? 0 : 1;
+}
+
+// Prerequisites do not distinguish an entry from its imports or identify
+// which tool and library root the caller selected on the last invocation.
+fn entry_note(note: ByteBuffer*, guest: u8*, companion: u8*, root: u8*, compiler: u8*): bool {
+    var prefix = "\n# WebIDL guest ";
+    var library_root: ByteBuffer = default; defer bytes_dispose(&library_root);
+    var tool: ByteBuffer = default; defer bytes_dispose(&tool);
+    var executable: ByteBuffer = default; defer bytes_dispose(&executable);
+    if !paths.tool_path_identity(&library_root, root) || !tool_path.find_executable(&tool, compiler)
+        || !paths.tool_path_identity(&executable, tool.data) { return false; }
+    return bytes_append(note, prefix, strlen(prefix)) && host_json_quote(note, guest, strlen(guest))
+        && (companion == null || (bytes_push(note, *" ") && host_json_quote(note, companion, strlen(companion))))
+        && bytes_append(note, "\n# WebIDL inputs ", 16) && host_json_quote(note, root, strlen(root))
+        && bytes_push(note, *" ") && host_json_quote(note, library_root.data, library_root.length)
+        && bytes_push(note, *" ") && host_json_quote(note, tool.data, tool.length)
+        && bytes_push(note, *" ") && host_json_quote(note, executable.data, executable.length)
+        && bytes_push(note, *"\n");
+}
+
+fn entry_matches(depfile: u8*, note: ByteBuffer*): bool {
+    var deps: ByteBuffer = default; defer bytes_dispose(&deps);
+    return driver_read_file(depfile, &deps) && deps.length >= note.length
+        && memcmp(deps.data + (deps.length - note.length), note.data, note.length) == 0;
+}
+
+fn record_entry(depfile: u8*, note: ByteBuffer*): bool {
+    var fd = open(depfile, 1025, 0); // O_WRONLY | O_APPEND on the existing compiler output
+    if fd < 0 { return false; }
+    var written = write(fd, note.data, note.length);
+    return close(fd) == 0 && written == convert(i64, note.length);
+}
+
+// An existing supplier checkout can contain just the browser source. In that
+// case import its actual path and the installed companion into one entry.
+fn relocated_wrapper(entry: ByteBuffer*, output: u8*, guest: u8*, companion: u8*): bool {
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    return bytes_append(entry, output, strlen(output)) && bytes_append(entry, ".entry.tower", 12)
+        && host_text_terminate(entry) && bytes_append(&text, "import ", 7)
+        && host_json_quote(&text, guest, strlen(guest)) && bytes_append(&text, ";\nimport ", 9)
+        && host_json_quote(&text, companion, strlen(companion)) && bytes_append(&text, ";\n", 2)
+        && driver_write_file(entry.data, text.data, text.length);
+}
+
+fn build_guest(project: WebidlGuest, relocated: u8*): i32 {
+    var describe = getenv("TOWER_WEBIDL_DESCRIBE");
+    if describe != null && strcmp(describe, "1") == 0 {
+        return report(project.entry);
+    }
+    var root = getenv("TOWER_SCAFFOLDING_ROOT") ?? "scaffolding";
+    var output = getenv("TOWER_WEBIDL_OUTPUT") ?? project.output;
+    var directory: ByteBuffer = default; defer bytes_dispose(&directory);
+    var entry: ByteBuffer = default; defer bytes_dispose(&entry);
+    var foundation: ByteBuffer = default; defer bytes_dispose(&foundation);
+    var providers: ByteBuffer = default; defer bytes_dispose(&providers);
+    var depfile: ByteBuffer = default; defer bytes_dispose(&depfile);
+    if !paths.tool_join(&directory, root, project.directory) { return 1; }
+    var owner: ByteBuffer = default; defer bytes_dispose(&owner);
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    var input: ByteBuffer = default; defer bytes_dispose(&input);
+    var owner_path = getenv("TOWER_WEBIDL_OWNER") ?? directory.data;
+    if !paths.tool_path_identity(&source, relocated ?? getenv("TOWER_WEBIDL_SOURCE") ?? owner_path)
+        || (project.companion != null && !paths.tool_path_identity(&owner, owner_path)) {
+        commands.message("Cannot resolve the WebIDL project or source directory\n");
+        return 1;
+    }
+    var use_wrapper = project.companion != null && strcmp(source.data, owner.data) != 0;
+    if !paths.tool_join(&input, source.data, use_wrapper ? project.relocated_guest : project.entry) { return 1; }
+    if describe != null && strcmp(describe, "input") == 0 { return report(input.data); }
+    var companion: ByteBuffer = default; defer bytes_dispose(&companion);
+    var compiler = getenv("TOWERC") ?? "towerc";
+    var note: ByteBuffer = default; defer bytes_dispose(&note);
+    if !paths.tool_join(&foundation, root, "foundation.tower")
+        || !paths.tool_join(&providers, root, "library/graphics/providers/catalog.tower")
+        || (use_wrapper && !paths.tool_join(&companion, owner.data, project.companion))
+        || !bytes_append(&depfile, output, strlen(output)) || !bytes_append(&depfile, ".d", 3) {
+        commands.message("Cannot allocate WebIDL project paths\n");
+        return 1;
+    }
+    var identified = entry_note(&note, input.data, use_wrapper ? companion.data : null, root, compiler);
+    if describe != null && strcmp(describe, "recorded") == 0 {
+        return report(identified && entry_matches(depfile.data, &note) ? "current" : "changed");
+    }
+    if use_wrapper && !relocated_wrapper(&entry, output, input.data, companion.data) {
+        commands.message("Cannot write the relocated WebIDL entry\n");
+        return 1;
+    }
+    var args: u8*[17] = {"/usr/bin/env", compiler, use_wrapper ? entry.data : input.data, "--jobs", getenv("JOBS") ?? "1",
+        "--foundation", foundation.data, "--target", "wasm32-unknown-unknown",
+        "--webidl", "--providers", providers.data, "--depfile", depfile.data, "-o", output, null};
+    var tail: u8*[1] = {null};
+    var status = commands.run_status(&args[0], &tail[0]);
+    if status == 0 && identified && !record_entry(depfile.data, &note) {
+        commands.message("Cannot record the selected WebIDL guest in its depfile\n");
+        return 1;
+    }
+    return status;
+}

@@ -1,0 +1,7 @@
+import tower;
+import ...tools.webidl_guest_build as webidl;
+
+extern fn exit(status: i32): void;
+
+var guest: webidl.WebidlGuest = {directory: "examples/shader_compute/indexed_frame", entry: "browser.tower", output: "app.wasm", ..default};
+exit(webidl.build_guest(guest, null));

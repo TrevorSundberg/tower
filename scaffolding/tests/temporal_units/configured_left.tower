@@ -1,0 +1,4 @@
+import tower;
+import ..compiler.semantic_module_cases.configured.left;
+
+print(left_answer());
