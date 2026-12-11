@@ -26,3 +26,11 @@ parse CoreSyntaxCapture |= 'route_tree' '(' $tree:RoutingPair ')'
                          | 'route_pattern' '(' $tree:RoutingPattern ')';
 
 fn forward_route(tree: syntax(RoutingPair)): syntax(RoutingPair) { return tree; }
+
+parse JsonMember = '{' $key:String ':' $value:String '}';
+parse DataOrExpression = JsonMember | Expression;
+parse CoreSyntaxCapture |= 'data_tree' '(' $tree:DataOrExpression ')'
+                         | 'syntax' '(' $tree:JsonMember ')'
+                         | 'syntax' '(' 'JsonMember' ',' $tree:JsonMember ')';
+parse CoreTypeName |= 'syntax' => replace { `syntax` };
+parse CoreTypeArgument |= 'JsonMember' => replace { `JsonMember` };

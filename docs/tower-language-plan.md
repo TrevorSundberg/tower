@@ -778,8 +778,9 @@ The shorter `syntax({"a": "foo"})` would require an expected syntax type or
 a single rule declared by its enclosing production. Overlapping grammars
 must give a diagnostic requesting a rule name whenever the context leaves
 the choice ambiguous. Adding an unrelated import must preserve an explicit
-choice. These generic spellings and type-directed initializer parsing are
-design goals. Importing `library.reflection` exposes `CoreSyntaxCapture`. A module can
+choice. Automatic selection of arbitrary visible rules and type-directed initializer
+parsing are design goals. An imported grammar can already declare its own
+`syntax({...})` and `syntax(JsonMember, {...})` productions. Importing `library.reflection` exposes `CoreSyntaxCapture`. A module can
 add a production whose named `tree` child uses its chosen rule. The checker
 returns `syntax(Rule)` for the actual child entity. Two modules can give the
 same token sequence different meanings under different capture introducers. Strings, nested delimiters and comments belong to that

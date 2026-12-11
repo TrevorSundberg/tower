@@ -1,250 +1,167 @@
 diff --git a/scaffolding/compiler/semantic_layout_test.tower b/scaffolding/compiler/semantic_layout_test.tower
-index 3febe962568a0f6680fc3c804ce10c0451e5c244..b6b85b7dbf59564de03b4bc4bd828b01d255709e 100644
+index b6b85b7dbf59564de03b4bc4bd828b01d255709e..548ef81ea06a6c8b0c1a6a71712fc946d9295545 100644
 --- a/scaffolding/compiler/semantic_layout_test.tower
 +++ b/scaffolding/compiler/semantic_layout_test.tower
-@@ -140,3 +140,14 @@ test() {
-     var array: syntax(Expression) = lanes;
-     assert(syntax_info(array).extent == 2 && syntax_info(array).source_end > syntax_info(array).source_start);
+@@ -150,4 +150,13 @@ test() {
+     assert(syntax_info(first).source_end - syntax_info(first).source_start == 6);
+     assert(syntax_info(pattern).source_end - syntax_info(pattern).source_start == 6);
+     assert(syntax_info(statement).source_end - syntax_info(statement).source_start == 10);
++    var short_json = syntax({"a": "foo"});
++    var named_json: syntax(JsonMember) = syntax(JsonMember, {"a": "foo"});
++    assert(syntax_info(short_json).source_end - syntax_info(short_json).source_start == 12);
++    assert(syntax_info(named_json).source_start > syntax_info(short_json).source_end);
++    var member: syntax(DataOrExpression) = data_tree({"a": "foo"});
++    assert(syntax_info(member).source_end - syntax_info(member).source_start == 12);
++    var i: u32 = 0;
++    var expression = data_tree(++i);
++    assert(syntax_info(expression).static_type == u32 && i == 0);
  }
-+
-+test() {
-+    var first = route_tree(3 -> 7);
-+    var second: syntax(RoutingPair) = route_tree(3 -> 7);
-+    var pattern: syntax(RoutingPattern) = route_pattern(3 -> 7);
-+    var statement: syntax(Statement) = statement_tree(return 42;);
-+    assert(queries.forward_route(first) == first && first != second);
-+    assert(syntax_info(first).source_end - syntax_info(first).source_start == 6);
-+    assert(syntax_info(pattern).source_end - syntax_info(pattern).source_start == 6);
-+    assert(syntax_info(statement).source_end - syntax_info(statement).source_start == 10);
-+}
 diff --git a/scaffolding/compiler/semantic_module_cases/layout_queries.tower b/scaffolding/compiler/semantic_module_cases/layout_queries.tower
-index de003d9f941f2fb8a0b6e8dbe62fe21763f1b33e..4ac2aaed5cef0f6ea96758fdbcd9f806bec048a9 100644
+index 4ac2aaed5cef0f6ea96758fdbcd9f806bec048a9..30ab32dd874c8efd8fd76804c71afe09861a4e90 100644
 --- a/scaffolding/compiler/semantic_module_cases/layout_queries.tower
 +++ b/scaffolding/compiler/semantic_module_cases/layout_queries.tower
-@@ -1,4 +1,5 @@
- import tower;
-+import library.reflection;
+@@ -26,3 +26,11 @@ parse CoreSyntaxCapture |= 'route_tree' '(' $tree:RoutingPair ')'
+                          | 'route_pattern' '(' $tree:RoutingPattern ')';
  
- parse TowerExpression |= 'storage_width' '(' $operand:TowerExpression ')'
-     => replace { operand_layout($operand).size };
-@@ -18,3 +19,10 @@ parse TowerExpression |= 'cleared' => replace { init_bytes(0) };
- fn forward_expression(tree: syntax(Expression)): syntax(Expression) { return tree; }
- 
- parse TowerExpression |= 'painted' => replace { init_bytes(context_of().expected_type, 1) };
+ fn forward_route(tree: syntax(RoutingPair)): syntax(RoutingPair) { return tree; }
 +
-+parse RoutingPair = $from:Number '->' $to:Number;
-+parse RoutingPattern = $from:Number '->' $to:Number;
-+parse CoreSyntaxCapture |= 'route_tree' '(' $tree:RoutingPair ')'
-+                         | 'route_pattern' '(' $tree:RoutingPattern ')';
-+
-+fn forward_route(tree: syntax(RoutingPair)): syntax(RoutingPair) { return tree; }
-diff --git a/scaffolding/compiler/semantic_source_bindings.tower b/scaffolding/compiler/semantic_source_bindings.tower
-index 385f5dac451b5a2a1998680c3a8dfaeebf8d10ba..a16312e5a4739f61f23c6d54d5bf89c169e6e23f 100644
---- a/scaffolding/compiler/semantic_source_bindings.tower
-+++ b/scaffolding/compiler/semantic_source_bindings.tower
-@@ -11,6 +11,7 @@ import semantic_modules;
- import semantic_expressions;
- import semantic_work_ids;
- import foundation_tags;
-+import lr_types;
- import .library.vector;
- import .library.work_graph;
- import .library.work_budget_types;
-@@ -79,6 +80,15 @@ fn sem_source_bind(c: SemanticContext*, node: void*): void {
- 
- fn sem_source_scan(c: SemanticContext*, job: SemanticKnownWork*, node: void*, depth: usize): void {
-     if node == null || !sem_ok(c) { return; }
-+    // A token's label is its spelling. For example, the identifier in
-+    // syntax(Statement) names a rule without introducing a statement.
-+    var span = sem_match(node);
-+    // Synthetic semantic trees may also lack a production. A lexer leaf
-+    // carries an assigned token ID, while those entities retain LRTokenEnd.
-+    if span != null && span.rule == sem_maximum() && span.id != LRTokenEnd { return; }
-+    // The capture's subtree belongs to the parser. Its declarations, writes
-+    // and address-taking operations have no effect on this lexical scope.
-+    if sem_is(node, "CoreSyntaxCapture") { return; }
-     if depth > SourceBindingDepthLimit { job.binding_incomplete = true; return; }
-     if sem_is(node, "Statement") {
-         node = sem_unwrap(node);
++parse JsonMember = '{' $key:String ':' $value:String '}';
++parse DataOrExpression = JsonMember | Expression;
++parse CoreSyntaxCapture |= 'data_tree' '(' $tree:DataOrExpression ')'
++                         | 'syntax' '(' $tree:JsonMember ')'
++                         | 'syntax' '(' 'JsonMember' ',' $tree:JsonMember ')';
++parse CoreTypeName |= 'syntax' => replace { `syntax` };
++parse CoreTypeArgument |= 'JsonMember' => replace { `JsonMember` };
 diff --git a/scaffolding/compiler/semantic_syntax_values.tower b/scaffolding/compiler/semantic_syntax_values.tower
-index 09dbd80b29e15263146c8e80afcae6845a1e2891..ac0d481f1fa74e1da6c529c148f558dc7a94bcf2 100644
+index ac0d481f1fa74e1da6c529c148f558dc7a94bcf2..9ea63d3634c6a066bbf4a285978eb598d86e8d4d 100644
 --- a/scaffolding/compiler/semantic_syntax_values.tower
 +++ b/scaffolding/compiler/semantic_syntax_values.tower
-@@ -74,6 +74,67 @@ fn sem_rule_accepts(c: SemanticContext*, revision: FrontendRevision*, requested_
+@@ -74,6 +74,30 @@ fn sem_rule_accepts(c: SemanticContext*, revision: FrontendRevision*, requested_
      return false;
  }
  
-+// The parse production selects the operand grammar. Its named child is the
-+// original parsed entity even when the enclosing expression is a DSL form.
-+fn sem_capture_entity(c: SemanticContext*, node: void*, tree: void*, revision: FrontendRevision*,
-+    supplied: SyntaxRuleView*, result_type: FoundationType*): void* {
-+    var id = entity_id(tree);
-+    if id > convert(usize, ~convert(u32, 0)) { sem_fail(c, tree, "Syntax identity exceeds the snapshot limit"); return null; }
-+    var result = sem_surface_constant(c, node, result_type, convert(u64, id));
-+    if result == null { return null; }
-+    var error: WorkBudgetError;
-+    var row = bits(CapturedSyntax*, entity_component_data(entity_component_add_result(result, c.program.modules.capture_kind, &error)));
-+    if row == null { sem_type_resource(c, node, error); return null; }
-+    *row = default;
-+    var span = sem_match(tree);
-+    row.tree = tree;
-+    row.identity = convert(u64, id);
-+    row.start = sem_node_offset(c, tree);
-+    row.end = row.start + (span == null ? convert(usize, 0) : span.length);
-+    var expression_rule = syntax_revision_rule(revision, "TowerExpression", 15);
-+    if sem_rule_accepts(c, revision, expression_rule, supplied) || sem_rule_accepts(c, revision, supplied, expression_rule) {
-+        if sem_operand_denotes_type(c, tree) {
-+            var type = sem_type(c, tree);
-+            if !sem_ok(c) || type == null { return null; }
-+            row.layout_type = *type;
-+            row.expression_type = sem_type_value(c, SType, 0, null);
-+        } else {
-+            var checked = sem_query_expression(c, tree);
-+            if !sem_ok(c) || checked == null { return null; }
-+            row.expression_type = sem_get(checked).type;
-+            row.layout_type = row.expression_type;
-+        }
-+        row.typed = true;
-+    }
-+    return result;
++fn sem_capture_unit_child(tree: void*): void* {
++    var child = sem_child(tree, 0);
++    var outer = sem_match(tree);
++    var inner = sem_match(child);
++    if inner == null || outer == null || outer.start != inner.start || outer.length != inner.length
++        || sem_match(sem_child(tree, 1)) != null { return null; }
++    return child;
 +}
 +
-+fn sem_explicit_capture(c: SemanticContext*, node: void*, expected_type: FoundationType*): void* {
-+    var tree = sem_member(node, "tree");
-+    if tree == null { sem_fail(c, node, "Syntax capture requires a named tree operand"); return null; }
-+    var revision = sem_syntax_revision(c, node);
-+    var name = sem_label(tree);
-+    var rule = syntax_revision_rule(revision, name, sem_length(name));
-+    if rule == null || sem_match(tree) == null || sem_match(tree).rule == sem_maximum() {
-+        sem_fail(c, tree, "The tree operand must be a visible grammar rule");
-+        return null;
++// A union may contain both expressions and syntax-only branches. Follow the
++// selected unit productions for typing while retaining the original entity.
++fn sem_captured_expression(c: SemanticContext*, revision: FrontendRevision*, tree: void*, rule: SyntaxRuleView*): void* {
++    var expressions = syntax_revision_rule(revision, "TowerExpression", 15);
++    while rule != null {
++        if sem_rule_accepts(c, revision, expressions, rule) { return tree; }
++        if !sem_rule_accepts(c, revision, rule, expressions) { break; }
++        tree = sem_capture_unit_child(tree);
++        if tree == null { break; }
++        var label = sem_label(tree);
++        rule = syntax_revision_rule(revision, label, sem_length(label));
 +    }
-+    var type = sem_type_new(c, SSyntax, 0, bits(void*, rule));
-+    if type == null { return null; }
-+    if expected_type != null && expected_type.scalar == SSyntax && expected_type.pointers == 0 {
-+        var requested = bits(SyntaxRuleView*, expected_type.record);
-+        if !sem_rule_accepts(c, revision, requested, rule) {
-+            sem_fail(c, tree, sem_cat(c, "Expected syntax(", sem_cat(c, requested.name,
-+                sem_cat(c, "), got syntax(", sem_cat(c, rule.name, ")")))));
-+            return null;
-+        }
-+        type = expected_type;
-+    }
-+    var value = sem_capture_entity(c, node, tree, revision, rule, type);
-+    if value == null { return null; }
-+    return sem_surface_expected(c, value, expected_type);
++    return null;
 +}
 +
- fn sem_syntax_operand(c: SemanticContext*, node: void*, expected_type: FoundationType*): void* {
-     var requested_rule = bits(SyntaxRuleView*, expected_type.record);
-     var revision = sem_syntax_revision(c, node);
-@@ -103,35 +164,7 @@ fn sem_syntax_operand(c: SemanticContext*, node: void*, expected_type: Foundatio
-         var label = sem_label(tree);
-         var supplied = syntax_revision_rule(revision, label, sem_length(label));
+ // The parse production selects the operand grammar. Its named child is the
+ // original parsed entity even when the enclosing expression is a DSL form.
+ fn sem_capture_entity(c: SemanticContext*, node: void*, tree: void*, revision: FrontendRevision*,
+@@ -91,15 +115,15 @@ fn sem_capture_entity(c: SemanticContext*, node: void*, tree: void*, revision: F
+     row.identity = convert(u64, id);
+     row.start = sem_node_offset(c, tree);
+     row.end = row.start + (span == null ? convert(usize, 0) : span.length);
+-    var expression_rule = syntax_revision_rule(revision, "TowerExpression", 15);
+-    if sem_rule_accepts(c, revision, expression_rule, supplied) || sem_rule_accepts(c, revision, supplied, expression_rule) {
+-        if sem_operand_denotes_type(c, tree) {
+-            var type = sem_type(c, tree);
++    var expression = sem_captured_expression(c, revision, tree, supplied);
++    if expression != null {
++        if sem_operand_denotes_type(c, expression) {
++            var type = sem_type(c, expression);
+             if !sem_ok(c) || type == null { return null; }
+             row.layout_type = *type;
+             row.expression_type = sem_type_value(c, SType, 0, null);
+         } else {
+-            var checked = sem_query_expression(c, tree);
++            var checked = sem_query_expression(c, expression);
+             if !sem_ok(c) || checked == null { return null; }
+             row.expression_type = sem_get(checked).type;
+             row.layout_type = row.expression_type;
+@@ -166,12 +190,7 @@ fn sem_syntax_operand(c: SemanticContext*, node: void*, expected_type: Foundatio
          if sem_rule_accepts(c, revision, requested_rule, supplied) {
--            var id = entity_id(tree);
--            if id > convert(usize, ~convert(u32, 0)) { sem_fail(c, tree, "Syntax identity exceeds the snapshot limit"); return null; }
--            var result = sem_surface_constant(c, node, expected_type, convert(u64, id));
--            if result == null { return null; }
--            var error: WorkBudgetError;
--            var row = bits(CapturedSyntax*, entity_component_data(entity_component_add_result(result, c.program.modules.capture_kind, &error)));
--            if row == null { sem_type_resource(c, node, error); return null; }
--            *row = default;
--            var span = sem_match(tree);
--            row.tree = tree;
--            row.identity = convert(u64, id);
--            row.start = sem_node_offset(c, tree);
--            row.end = row.start + (span == null ? convert(usize, 0) : span.length);
--            var expression_rule = syntax_revision_rule(revision, "TowerExpression", 15);
--            if sem_rule_accepts(c, revision, expression_rule, supplied) || sem_rule_accepts(c, revision, supplied, expression_rule) {
--                if sem_operand_denotes_type(c, tree) {
--                    var type = sem_type(c, tree);
--                    if !sem_ok(c) || type == null { return null; }
--                    row.layout_type = *type;
--                    row.expression_type = sem_type_value(c, SType, 0, null);
--                } else {
--                    var checked = sem_query_expression(c, tree);
--                    if !sem_ok(c) || checked == null { return null; }
--                    row.expression_type = sem_get(checked).type;
--                    row.layout_type = row.expression_type;
--                }
--                row.typed = true;
--            }
--            return result;
-+            return sem_capture_entity(c, node, tree, revision, supplied, expected_type);
+             return sem_capture_entity(c, node, tree, revision, supplied, expected_type);
          }
-         var child = sem_child(tree, 0);
-         var parent_span = sem_match(tree);
-diff --git a/scaffolding/compiler/semantic_values.tower b/scaffolding/compiler/semantic_values.tower
-index 8662c6a2c1f0999956508723d0fc2c4481fa4e96..2c77622e1c253ac10b4084bdbd2f3099289a7553 100644
---- a/scaffolding/compiler/semantic_values.tower
-+++ b/scaffolding/compiler/semantic_values.tower
-@@ -240,7 +240,8 @@ export fn sem_operand(c: SemanticContext*, n: void*, expected_type: FoundationTy
-     defer { c.context_type = previous_type; }
-     c.value_depth++;
-     var result: void* = null;
--    if expected_type != null && expected_type.scalar == SSyntax && expected_type.pointers == 0 {
-+    if expected_type != null && expected_type.scalar == SSyntax && expected_type.pointers == 0
-+        && !sem_is(sem_surface_unwrap(n), "CoreSyntaxCapture") {
-         result = sem_syntax_operand(c, n, expected_type);
-     } else { result = sem_operand_impl(c, n, expected_type); }
-     c.value_depth--;
-@@ -402,6 +403,7 @@ fn sem_operand_impl(c: SemanticContext*, n: void*, expected_type: FoundationType
-         return sem_surface_expected(c, n, expected_type);
+-        var child = sem_child(tree, 0);
+-        var parent_span = sem_match(tree);
+-        var child_span = sem_match(child);
+-        if child_span == null || parent_span == null || parent_span.start != child_span.start
+-            || parent_span.length != child_span.length || sem_match(sem_child(tree, 1)) != null { break; }
+-        tree = child;
++        tree = sem_capture_unit_child(tree);
      }
-     if sem_is(n, "TowerTypeProperty") { return sem_type_property(c, n, expected_type); }
-+    if sem_is(n, "CoreSyntaxCapture") { return sem_explicit_capture(c, n, expected_type); }
-     if sem_is(n, "CoreSyntaxProperty") { return sem_syntax_property(c, n, expected_type); }
-     if sem_is(n, "CoreMetadataValue") { return sem_metadata_literal(c, n, expected_type); }
-     if sem_is(n, "TowerStorageFill") { return sem_storage_fill(c, n, expected_type); }
-diff --git a/scaffolding/library/reflection.tower b/scaffolding/library/reflection.tower
-index d04d7f9b63160b290062d9c2c1519aa38e22115f..ccb1b0d64c1061f41bc4be2b82b5a2b5c14d6896 100644
---- a/scaffolding/library/reflection.tower
-+++ b/scaffolding/library/reflection.tower
-@@ -17,3 +17,7 @@ fn expression_layout(e: syntax(Expression)): Layout {
- fn expression_type(e: syntax(Expression)): type {
-     return syntax_info(e).static_type;
+     sem_fail(c, node, sem_cat(c, "Expected syntax(", sem_cat(c, requested_rule.name,
+         sem_cat(c, "), got ", sem_label(sem_surface_unwrap(node))))));
+diff --git a/scaffolding/tools/package_playground_assets.tower b/scaffolding/tools/package_playground_assets.tower
+index 8d8b04b57bfd087658634b35ebb8e099c464df68..8cb4c6ff02d80e9a91b91c110493651485d1ce77 100644
+--- a/scaffolding/tools/package_playground_assets.tower
++++ b/scaffolding/tools/package_playground_assets.tower
+@@ -1,4 +1,5 @@
+ import tower;
++import builtin_module_inventory;
+ import tool_files_posix;
+ import tool_files_linux;
+ import tool_streams_posix;
+@@ -32,6 +33,32 @@ fn playground_asset_write(root: u8*, name: u8*, bytes: ByteBuffer*): bool {
+         && driver_write_file(path.data, bytes.data, bytes.length);
  }
+ 
++// Response.text() consumes an initial UTF-8 BOM on each standalone source URL.
++fn playground_source_bom(source: ByteBuffer*): usize {
++    if source.length >= 3 && source.data[0] == 239 && source.data[1] == 187 && source.data[2] == 191 { return 3; }
++    return 0;
++}
 +
-+// Extend this production with a named child parsed by any visible rule.
-+parse CoreSyntaxCapture = 'statement_tree' '(' $tree:Statement ')';
-+parse TowerExpression |= CoreSyntaxCapture;
-diff --git a/scaffolding/tests/semantic_invalid/staged_rejections.fixtures b/scaffolding/tests/semantic_invalid/staged_rejections.fixtures
-index 5a5fcfbfe919e6ad5f81ecb120cc463911380824..5d895e4fa6f815e72d92054d1c8597ac7db1c84f 100644
---- a/scaffolding/tests/semantic_invalid/staged_rejections.fixtures
-+++ b/scaffolding/tests/semantic_invalid/staged_rejections.fixtures
-@@ -29,3 +29,4 @@ bytesof_missing
- sizeof_missing
- syntax_narrowing
- syntax_unknown_rule
-+syntax_capture_rule
-diff --git a/scaffolding/tests/semantic_invalid/staged_rejections_test.tower b/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
-index 81729464b8f0a41edd3dc14b978433bc8176643b..59ac25bc734a01821577ccadd5cc760cb33b119c 100644
---- a/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
-+++ b/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
-@@ -119,6 +119,7 @@ test() {
- 
- test() {
-     check_fixture_rejection("tests/semantic_invalid/syntax_narrowing.tower", "syntax_narrowing.expected", 75, 2, 62);
-+    check_fixture_rejection("tests/semantic_invalid/syntax_capture_rule.tower", "syntax_capture_rule.expected", 181, 4, 56);
- }
- 
- test() {
-diff --git a/scaffolding/tests/semantic_invalid/syntax_capture_rule.expected b/scaffolding/tests/semantic_invalid/syntax_capture_rule.expected
-new file mode 100644
-index 0000000000000000000000000000000000000000..16d51dde39db3a47ead231174a995615f9aaefeb
---- /dev/null
-+++ b/scaffolding/tests/semantic_invalid/syntax_capture_rule.expected
-@@ -0,0 +1 @@
-+Expected syntax(Expression), got syntax(Statement)
-\ No newline at end of file
-diff --git a/scaffolding/tests/semantic_invalid/syntax_capture_rule.tower b/scaffolding/tests/semantic_invalid/syntax_capture_rule.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..5531090f64abfaedf946a341c1c903ae6164c8ed
---- /dev/null
-+++ b/scaffolding/tests/semantic_invalid/syntax_capture_rule.tower
-@@ -0,0 +1,4 @@
-+import tower;
-+parse CoreSyntaxCapture = 'statement_tree' '(' $tree:Statement ')';
-+parse TowerExpression |= CoreSyntaxCapture;
-+fn wrong(): syntax(Expression) { return statement_tree(return 42;); }
++fn playground_builtin_sources(root: u8*, examples: u8*): bool {
++    var inventory: ByteBuffer = default; var modules: vector(u8*) = default;
++    var path: ByteBuffer = default; var source: ByteBuffer = default; var json: ByteBuffer = default;
++    defer bytes_dispose(&inventory); defer vector_dispose(&modules);
++    defer bytes_dispose(&path); defer bytes_dispose(&source); defer bytes_dispose(&json);
++    if !builtin_modules_read(examples, "../builtin_modules.txt", &inventory, &modules)
++        || !playground_asset_text(&json, "{") { return false; }
++    for (var i: usize = 0; i < modules.length; i++) {
++        var name = modules.data[i];
++        if !tool_join(&path, root, name) || !tool_read_file(path.data, PlaygroundAssetLimit, &source)
++            || tower_utf8_validate(source.data, source.length, 1) == 0 { puts(name); return false; }
++        var bom = playground_source_bom(&source);
++        if (i != 0 && !playground_asset_text(&json, ","))
++            || !host_json_quote(&json, name, strlen(name) - strlen(".tower"))
++            || !playground_asset_text(&json, ":")
++            || !host_json_quote(&json, source.data + bom, source.length - bom) { return false; }
++    }
++    return playground_asset_text(&json, "}") && playground_asset_write(root, "builtin-sources.json", &json);
++}
++
+ // One ordered registration supplies both the public source URL and the editor's
+ // project seed. A user's saved project with the same ID keeps its edited files.
+ fn playground_example_header(json: ByteBuffer*, stem: u8*, title: u8*): bool {
+@@ -50,9 +77,7 @@ fn playground_example_file(json: ByteBuffer*, source: u8*, root: u8*, file: u8*)
+         puts("Unreadable example source or invalid Tower UTF-8"); puts(path.data); return false;
+     }
+     if root != null && !playground_asset_write(root, file, &contents) { puts("Cannot copy example"); puts(file); return false; }
+-    // fetch(...).text() consumes an initial UTF-8 BOM on the standalone URL.
+-    var bom: usize = 0;
+-    if contents.length >= 3 && contents.data[0] == 239 && contents.data[1] == 187 && contents.data[2] == 191 { bom = 3; }
++    var bom = playground_source_bom(&contents);
+     var project_path = file;
+     if file[0] == *"." && file[1] == *"." && file[2] == *"/" {
+         for (var i: usize = 0; file[i] != 0; i++) {
+@@ -235,7 +260,7 @@ export fn main(argc: i32, argv: u8**): i32 {
+     if argc != dist_only && argc != with_examples && !first_edit { puts("Usage: package_playground_assets DIST_DIRECTORY [EXAMPLE_SOURCE_DIRECTORY [--first-edit]]"); return convert(i32, PlaygroundAssetExit.Usage); }
+     var root = realpath(argv[1], null); defer free(root);
+     if root == null || !tool_directory(root)
+-        || (argc >= with_examples && !playground_examples(root, argv[2]))
++        || (argc >= with_examples && (!playground_builtin_sources(root, argv[2]) || !playground_examples(root, argv[2])))
+         // Browser consumers load gzip; discard the redundant raw staging copy
+         // only after its complete compressed replacement has been written.
+         || !playground_asset_compress(root, "tower-llvm.wasm", true)

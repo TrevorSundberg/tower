@@ -1,4 +1,5 @@
 import tower;
+import builtin_module_inventory;
 import tool_files_posix;
 import tool_files_linux;
 import tool_streams_posix;
@@ -32,6 +33,32 @@ fn playground_asset_write(root: u8*, name: u8*, bytes: ByteBuffer*): bool {
         && driver_write_file(path.data, bytes.data, bytes.length);
 }
 
+// Response.text() consumes an initial UTF-8 BOM on each standalone source URL.
+fn playground_source_bom(source: ByteBuffer*): usize {
+    if source.length >= 3 && source.data[0] == 239 && source.data[1] == 187 && source.data[2] == 191 { return 3; }
+    return 0;
+}
+
+fn playground_builtin_sources(root: u8*, examples: u8*): bool {
+    var inventory: ByteBuffer = default; var modules: vector(u8*) = default;
+    var path: ByteBuffer = default; var source: ByteBuffer = default; var json: ByteBuffer = default;
+    defer bytes_dispose(&inventory); defer vector_dispose(&modules);
+    defer bytes_dispose(&path); defer bytes_dispose(&source); defer bytes_dispose(&json);
+    if !builtin_modules_read(examples, "../builtin_modules.txt", &inventory, &modules)
+        || !playground_asset_text(&json, "{") { return false; }
+    for (var i: usize = 0; i < modules.length; i++) {
+        var name = modules.data[i];
+        if !tool_join(&path, root, name) || !tool_read_file(path.data, PlaygroundAssetLimit, &source)
+            || tower_utf8_validate(source.data, source.length, 1) == 0 { puts(name); return false; }
+        var bom = playground_source_bom(&source);
+        if (i != 0 && !playground_asset_text(&json, ","))
+            || !host_json_quote(&json, name, strlen(name) - strlen(".tower"))
+            || !playground_asset_text(&json, ":")
+            || !host_json_quote(&json, source.data + bom, source.length - bom) { return false; }
+    }
+    return playground_asset_text(&json, "}") && playground_asset_write(root, "builtin-sources.json", &json);
+}
+
 // One ordered registration supplies both the public source URL and the editor's
 // project seed. A user's saved project with the same ID keeps its edited files.
 fn playground_example_header(json: ByteBuffer*, stem: u8*, title: u8*): bool {
@@ -50,9 +77,7 @@ fn playground_example_file(json: ByteBuffer*, source: u8*, root: u8*, file: u8*)
         puts("Unreadable example source or invalid Tower UTF-8"); puts(path.data); return false;
     }
     if root != null && !playground_asset_write(root, file, &contents) { puts("Cannot copy example"); puts(file); return false; }
-    // fetch(...).text() consumes an initial UTF-8 BOM on the standalone URL.
-    var bom: usize = 0;
-    if contents.length >= 3 && contents.data[0] == 239 && contents.data[1] == 187 && contents.data[2] == 191 { bom = 3; }
+    var bom = playground_source_bom(&contents);
     var project_path = file;
     if file[0] == *"." && file[1] == *"." && file[2] == *"/" {
         for (var i: usize = 0; file[i] != 0; i++) {
@@ -235,7 +260,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     if argc != dist_only && argc != with_examples && !first_edit { puts("Usage: package_playground_assets DIST_DIRECTORY [EXAMPLE_SOURCE_DIRECTORY [--first-edit]]"); return convert(i32, PlaygroundAssetExit.Usage); }
     var root = realpath(argv[1], null); defer free(root);
     if root == null || !tool_directory(root)
-        || (argc >= with_examples && !playground_examples(root, argv[2]))
+        || (argc >= with_examples && (!playground_builtin_sources(root, argv[2]) || !playground_examples(root, argv[2])))
         // Browser consumers load gzip; discard the redundant raw staging copy
         // only after its complete compressed replacement has been written.
         || !playground_asset_compress(root, "tower-llvm.wasm", true)

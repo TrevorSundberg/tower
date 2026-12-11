@@ -220,6 +220,29 @@ parse CoreSyntaxCapture |= 'json_tree' '(' $tree:JsonMember ')';
 var doc = json_tree({"a": "foo"});
 ```
 
+A JSON module can also declare the spelling itself. Both initializers below
+capture the JSON member with its braces and leave the arguments unevaluated.
+
+```tower
+parse CoreSyntaxCapture |= 'syntax' '(' $tree:JsonMember ')'
+                         | 'syntax' '(' 'JsonMember' ',' $tree:JsonMember ')';
+parse CoreTypeName |= 'syntax' => replace { `syntax` };
+parse CoreTypeArgument |= 'JsonMember' => replace { `JsonMember` };
+var a = syntax({"a": "foo"});
+var b: syntax(JsonMember) = syntax(JsonMember, {"a": "foo"});
+```
+
+The last two productions keep the new literal keywords available as names
+in the type annotation. The literal `JsonMember`
+selects that production even if another imported grammar also accepts braces.
+
+A capture rule can offer both a DSL form and an expression. For example,
+`parse DataOrExpression = JsonMember | Expression;` lets the same introducer
+accept either branch. Capturing the JSON member preserves its source span.
+Capturing `++i` through the expression branch also supplies its static type
+and leaves `i` untouched. In both cases the handle identifies the outer
+`DataOrExpression` entity.
+
 The same module supplies `statement_tree(return 42;)`, whose type is
 `syntax(Statement)`. Each production selects one rule for its operand.
 See the [compile-time plan](tower-language-plan.md#grammar-directed-capture-and-persistent-data)

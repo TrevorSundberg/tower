@@ -150,4 +150,13 @@ test() {
     assert(syntax_info(first).source_end - syntax_info(first).source_start == 6);
     assert(syntax_info(pattern).source_end - syntax_info(pattern).source_start == 6);
     assert(syntax_info(statement).source_end - syntax_info(statement).source_start == 10);
+    var short_json = syntax({"a": "foo"});
+    var named_json: syntax(JsonMember) = syntax(JsonMember, {"a": "foo"});
+    assert(syntax_info(short_json).source_end - syntax_info(short_json).source_start == 12);
+    assert(syntax_info(named_json).source_start > syntax_info(short_json).source_end);
+    var member: syntax(DataOrExpression) = data_tree({"a": "foo"});
+    assert(syntax_info(member).source_end - syntax_info(member).source_start == 12);
+    var i: u32 = 0;
+    var expression = data_tree(++i);
+    assert(syntax_info(expression).static_type == u32 && i == 0);
 }

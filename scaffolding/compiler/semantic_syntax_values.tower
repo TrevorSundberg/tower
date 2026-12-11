@@ -74,6 +74,30 @@ fn sem_rule_accepts(c: SemanticContext*, revision: FrontendRevision*, requested_
     return false;
 }
 
+fn sem_capture_unit_child(tree: void*): void* {
+    var child = sem_child(tree, 0);
+    var outer = sem_match(tree);
+    var inner = sem_match(child);
+    if inner == null || outer == null || outer.start != inner.start || outer.length != inner.length
+        || sem_match(sem_child(tree, 1)) != null { return null; }
+    return child;
+}
+
+// A union may contain both expressions and syntax-only branches. Follow the
+// selected unit productions for typing while retaining the original entity.
+fn sem_captured_expression(c: SemanticContext*, revision: FrontendRevision*, tree: void*, rule: SyntaxRuleView*): void* {
+    var expressions = syntax_revision_rule(revision, "TowerExpression", 15);
+    while rule != null {
+        if sem_rule_accepts(c, revision, expressions, rule) { return tree; }
+        if !sem_rule_accepts(c, revision, rule, expressions) { break; }
+        tree = sem_capture_unit_child(tree);
+        if tree == null { break; }
+        var label = sem_label(tree);
+        rule = syntax_revision_rule(revision, label, sem_length(label));
+    }
+    return null;
+}
+
 // The parse production selects the operand grammar. Its named child is the
 // original parsed entity even when the enclosing expression is a DSL form.
 fn sem_capture_entity(c: SemanticContext*, node: void*, tree: void*, revision: FrontendRevision*,
@@ -91,15 +115,15 @@ fn sem_capture_entity(c: SemanticContext*, node: void*, tree: void*, revision: F
     row.identity = convert(u64, id);
     row.start = sem_node_offset(c, tree);
     row.end = row.start + (span == null ? convert(usize, 0) : span.length);
-    var expression_rule = syntax_revision_rule(revision, "TowerExpression", 15);
-    if sem_rule_accepts(c, revision, expression_rule, supplied) || sem_rule_accepts(c, revision, supplied, expression_rule) {
-        if sem_operand_denotes_type(c, tree) {
-            var type = sem_type(c, tree);
+    var expression = sem_captured_expression(c, revision, tree, supplied);
+    if expression != null {
+        if sem_operand_denotes_type(c, expression) {
+            var type = sem_type(c, expression);
             if !sem_ok(c) || type == null { return null; }
             row.layout_type = *type;
             row.expression_type = sem_type_value(c, SType, 0, null);
         } else {
-            var checked = sem_query_expression(c, tree);
+            var checked = sem_query_expression(c, expression);
             if !sem_ok(c) || checked == null { return null; }
             row.expression_type = sem_get(checked).type;
             row.layout_type = row.expression_type;
@@ -166,12 +190,7 @@ fn sem_syntax_operand(c: SemanticContext*, node: void*, expected_type: Foundatio
         if sem_rule_accepts(c, revision, requested_rule, supplied) {
             return sem_capture_entity(c, node, tree, revision, supplied, expected_type);
         }
-        var child = sem_child(tree, 0);
-        var parent_span = sem_match(tree);
-        var child_span = sem_match(child);
-        if child_span == null || parent_span == null || parent_span.start != child_span.start
-            || parent_span.length != child_span.length || sem_match(sem_child(tree, 1)) != null { break; }
-        tree = child;
+        tree = sem_capture_unit_child(tree);
     }
     sem_fail(c, node, sem_cat(c, "Expected syntax(", sem_cat(c, requested_rule.name,
         sem_cat(c, "), got ", sem_label(sem_surface_unwrap(node))))));
