@@ -81,6 +81,10 @@ struct IMContext {
     type_construction: IMTypeConstruction;
     input_storage: work_vector(IMValueStorage);
     capture_reads: work_vector(usize); // Published query IDs read by this invocation.
+    // Syntax identities this invocation located or produced, sorted by identity.
+    // Each entry's value indexes a pair of parser entity and capture row.
+    syntax_index: work_vector(IMEntry);
+    syntax_entities: work_vector(IMEntry);
 }
 
 // Shared query metadata; the evaluator reads readiness, while only the

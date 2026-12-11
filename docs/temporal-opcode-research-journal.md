@@ -217254,3 +217254,32 @@ natively, including an empty list. Its harness step limit rose from 10,000 to
 Building list views with every revision costs 0.18% more instructions to emit
 Foundation for the `structs` example. Peak RSS (92.6 to 93.5 MB) and wall time
 (0.18 s) stayed within run-to-run variation over three alternating runs.
+
+### Staged syntax lookups at list scale
+
+A staged walk over a captured list of 2,000 numbers took 0.50 s and 6.85G
+instructions at `ba865d448`. Each item query found its list node, and each
+property query searched the capture's subtree for the item. That is quadratic
+in the list length. Capturing the same list without reading it cost 5.78G
+instructions, and an empty list 5.74G. The three grammar declarations rebuild
+the Tower LR tables, while parsing adds about 22K instructions per item.
+
+Each invocation now keeps a sorted index from syntax identity to the parser
+entity and its capture row. A located handle and every member or item a query
+produces enter it, so a traversal searches the trees only for handles from
+elsewhere. The same walk now takes 0.47 s and 6.34G instructions; reading the
+items costs 0.48G instead of about 1G.
+
+At 10,000 items the program failed with "Foundation component memory budget
+exceeded" at `bedrock.tower:1:1`. Run-time lookups have one branch per
+reachable entity for each queried property. They are generated whenever a
+function contains the query, even if the program only calls it inside a
+stage. Before generating them, the finish pass now estimates about ten nodes
+per row. If the estimate exceeds the remaining budget, it reports "Run-time
+lookups for 10005 captured parser entities exceed the compiler's node budget"
+at the capture contributing the most rows. No fixture covers this, because a
+capture of this size takes over a second to compile. Compact static data for
+lookups, or generating them only for queries reachable at run time, remains
+open. The JSON probe, the 31 staged-rejection tests, `semantic_layout_test`,
+`core-static`, `aggregate-stages`, `tower-format` and `tower-driver-formatting`
+pass, and the probe's Foundation is identical at one and four workers.

@@ -541,6 +541,42 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vect
     return function;
 }
 
+var SyntaxLookupNodesPerRow: usize = 10;
+
+// Each lookup function spends about ten nodes per row. Diagnose a capture too
+// large for run-time lookups at its first query instead of an unrelated node.
+fn sem_syntax_lookup_budget(c: SemanticContext*, kind: void*, registry: void*, count: usize, entities: vector(void*)*, roots: vector(void*)*): bool {
+    var used: bool[convert(usize, SyntaxProperty.Invalid)] = default;
+    var functions: usize = 0;
+    var first: void* = null;
+    var items = false;
+    for (var i: usize = 0; i < count; i++) {
+        var component = entity_query_at(kind, i);
+        var use = bits(FoundationNode*, entity_component_data(component));
+        if use.kind != KSyntaxProperty || use.binding != registry { continue; }
+        first ??= entity_component_owner(component);
+        // Members count once per use; a name rarely repeats across many sites.
+        if use.op == convert(u32, SyntaxProperty.Member) || !used[use.op] { functions++; }
+        used[use.op] = true;
+        items ||= use.op == convert(u32, SyntaxProperty.Child);
+    }
+    var rows = entities.length * functions;
+    for (var i: usize = 0; items && i < entities.length; i++) { rows += entity_child_count(entities.data[i]); }
+    if first == null || rows <= (c.node_limit - c.count) / SyntaxLookupNodesPerRow { return true; }
+    // Report at the capture contributing the most entities: rows from one
+    // capture are contiguous in discovery order.
+    var largest: CapturedSyntax* = null;
+    var largest_count: usize = 0;
+    var run: usize = 0;
+    for (var i: usize = 0; i < roots.length; i++) {
+        run = i != 0 && roots.data[i] == roots.data[i - 1] ? run + 1 : 1;
+        if run > largest_count { largest_count = run; largest = bits(CapturedSyntax*, roots.data[i]); }
+    }
+    sem_fail(c, largest == null ? first : largest.tree, sem_cat(c, "Run-time lookups for ", sem_cat(c, sem_decimal(c, convert(u64, entities.length)),
+        " captured parser entities exceed the compiler's node budget")));
+    return false;
+}
+
 fn sem_publish_syntax_queries(c: SemanticContext*): void {
     if !sem_ok(c) || c.program.modules == null { return; }
     var registry = c.program.modules.capture_kind;
@@ -568,6 +604,7 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
         var capture = syntax_capture_at(registry, i);
         if !capture.projection { sem_syntax_reach(c, capture, capture.tree, names, items, true, entities, roots); }
     }
+    if !sem_syntax_lookup_budget(c, kind, registry, count, entities, roots) { return; }
     var helpers: void*[convert(usize, SyntaxProperty.Invalid)] = default;
     var member_names = sem_list(c);
     var member_helpers = sem_list(c);

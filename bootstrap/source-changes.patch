@@ -1,568 +1,157 @@
-diff --git a/scaffolding/compiler/frontend_cache.tower b/scaffolding/compiler/frontend_cache.tower
-index 0fcb81960be4405e31eaef88e3aa1a386406db8b..1ad9801f83847ae5f1612c10aac7928041a6ac7f 100644
---- a/scaffolding/compiler/frontend_cache.tower
-+++ b/scaffolding/compiler/frontend_cache.tower
-@@ -37,6 +37,8 @@ export fn frontend_revision_release(revision: FrontendRevision*): void {
-     vector_dispose(&revision.tokens);
-     vector_dispose(&revision.token_views);
-     vector_dispose(&revision.token_names);
-+    vector_dispose(&revision.list_views);
-+    vector_dispose(&revision.list_names);
-     free(revision);
- }
- 
-@@ -66,6 +68,33 @@ fn frontend_revision_token_views(revision: FrontendRevision*): bool {
-     return true;
- }
- 
-+fn frontend_revision_list_view(revision: FrontendRevision*, element: SyntaxRuleView*): bool {
-+    var name = revision.list_names.data + revision.list_names.length;
-+    if !bytes_append(&revision.list_names, element.name, element.name_length) || !vector_push(&revision.list_names, *"*")
-+        || !vector_push(&revision.list_names, 0) { return false; }
-+    revision.list_views.data[revision.list_views.length] = {
-+        name: name, name_length: element.name_length + 1, alternatives: bits(void**, element), count: 0 };
-+    revision.list_views.length++;
-+    return true;
-+}
-+
-+// List views point at the rule and token views they name, so build them after
-+// the rules reach their final order. Checking workers only borrow them.
-+fn frontend_revision_list_views(revision: FrontendRevision*): bool {
-+    var bytes: usize = 0;
-+    foreach (var &rule in &revision.rules) { bytes += rule.name_length + 2; }
-+    foreach (var &view in &revision.token_views) { bytes += view.name_length + 2; }
-+    if !vector_reserve(&revision.list_views, revision.rules.length + revision.token_views.length)
-+        || !vector_reserve(&revision.list_names, bytes) { return false; }
-+    foreach (var &rule in &revision.rules) {
-+        if !frontend_revision_list_view(revision, rule) { return false; }
-+    }
-+    foreach (var &view in &revision.token_views) {
-+        if !frontend_revision_list_view(revision, view) { return false; }
-+    }
-+    return true;
-+}
-+
- fn frontend_revision_nodes(target: vector(void*)*, nodes: void**, count: usize): bool {
-     var needed = target.length + count;
-     if needed < target.length {
-diff --git a/scaffolding/compiler/frontend_revision_types.tower b/scaffolding/compiler/frontend_revision_types.tower
-index 56fb5c3b569ece96495a71701cb658496162b98c..58a1022ad84ea7390d9280d4e406064136888a99 100644
---- a/scaffolding/compiler/frontend_revision_types.tower
-+++ b/scaffolding/compiler/frontend_revision_types.tower
-@@ -19,6 +19,11 @@ struct FrontendRevision {
-     // borrows a zero-terminated copy of the token's name.
-     token_views: vector(SyntaxRuleView);
-     token_names: vector(u8);
-+    // `R*` for each rule and token view: the parser node of a repeated
-+    // capture, whose ordered children are its items. Its alternatives field
-+    // holds the element view and it has no productions.
-+    list_views: vector(SyntaxRuleView);
-+    list_names: vector(u8);
- }
- 
- var FrontendCacheLimit: usize = 64;
 diff --git a/scaffolding/compiler/interpreter.tower b/scaffolding/compiler/interpreter.tower
-index 6938b7f36a0a7db9764fd36aec6990d48bb33d0d..807bbc4312ec33f0bb926f855ec94d99750854e7 100644
+index 807bbc4312ec33f0bb926f855ec94d99750854e7..3a67915202adcf89deb499cccae54ba0ee05e891 100644
 --- a/scaffolding/compiler/interpreter.tower
 +++ b/scaffolding/compiler/interpreter.tower
-@@ -938,8 +938,14 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
-         var located: SyntaxCaptureEntity = default;
-         if ix_ok(m) && syntax_capture_locate(n.binding, id, &located) {
-             if property == SyntaxProperty.Text { return ix_stage_syntax_text(m, &located, offset); }
-+            var index: usize = 0;
-+            if property == SyntaxProperty.Child { index = convert(usize, ix_read(m, n.right, offset)); }
-             var value: u64 = 0;
--            if syntax_entity_fact(&located, property, n.name.data, &value) { return value; }
-+            if ix_ok(m) && syntax_entity_fact(&located, property, n.name.data, index, &value) { return value; }
-+            if property == SyntaxProperty.Child && ix_ok(m) {
-+                ix_fail(m, "Syntax list index is out of range", offset);
-+                return 0;
-+            }
-             if property == SyntaxProperty.Member {
-                 ix_fail_member(m, n.name.data, offset);
-                 return 0;
-diff --git a/scaffolding/compiler/semantic_declarations.tower b/scaffolding/compiler/semantic_declarations.tower
-index 04ed6b89ae5135dda3b98f48b36d2c022d8eb654..8722349ec2e9a003409666dd9fa2776a72bd6f3d 100644
---- a/scaffolding/compiler/semantic_declarations.tower
-+++ b/scaffolding/compiler/semantic_declarations.tower
-@@ -405,6 +405,10 @@ fn sem_declaration_location(c: SemanticContext*, node: void*, waiting: usize*, l
-     var type = sem_declaration_location(c, base, waiting, layout, depth + 1);
-     if type == null { return null; }
-     if sem_member(node, "index") != null {
-+        if type.pointers == 0 && type.scalar == SSyntax {
-+            var element = sem_syntax_list_element(bits(SyntaxRuleView*, type.record));
-+            return element == null ? null : sem_type_new(c, SSyntax, 0, bits(void*, element));
-+        }
-         if type.pointers != 0 {
-             var element = sem_type_copy(c, type);
-             if !sem_ok(c) { return default; }
-diff --git a/scaffolding/compiler/semantic_syntax_values.tower b/scaffolding/compiler/semantic_syntax_values.tower
-index 7a877ac78be88d7bd7c3e14f06178b7491432524..7bd100a9a9f62ffd8bf7cb53313b9f58ff3dd412 100644
---- a/scaffolding/compiler/semantic_syntax_values.tower
-+++ b/scaffolding/compiler/semantic_syntax_values.tower
-@@ -22,12 +22,24 @@ import .library.vector;
- extern fn entity_id(node: void*): usize;
- extern fn syntax_revision_rule(revision: FrontendRevision*, name: u8*, length: usize): SyntaxRuleView*;
- extern fn syntax_revision_token_view(revision: FrontendRevision*, name: u8*, length: usize): SyntaxRuleView*;
-+extern fn syntax_revision_list_view(revision: FrontendRevision*, element: SyntaxRuleView*): SyntaxRuleView*;
- 
--// A syntax type names a grammar rule or a lexer token of the revision.
-+// A syntax type names a grammar rule or a lexer token of the revision, or a
-+// list of either written with `*`: the node of a repeated capture.
- fn sem_syntax_view(revision: FrontendRevision*, name: u8*, length: usize): SyntaxRuleView* {
-+    if length > 1 && name[length - 1] == *"*" {
-+        return syntax_revision_list_view(revision, sem_syntax_view(revision, name, length - 1));
-+    }
-     return syntax_revision_rule(revision, name, length) ?? syntax_revision_token_view(revision, name, length);
+@@ -618,6 +618,35 @@ fn ix_stage_literal(m: IMExecution*, node: void*, text: vector(u8)*, offset: usi
+     return address;
  }
  
-+// A list view keeps its element view in place of productions.
-+fn sem_syntax_list_element(view: SyntaxRuleView*): SyntaxRuleView* {
-+    if view == null || view.count != 0 || view.alternatives == null || view.name_length < 2
-+        || view.name[view.name_length - 1] != *"*" { return null; }
-+    return bits(SyntaxRuleView*, view.alternatives);
++fn ix_syntax_remember(m: IMExecution*, identity: u64, located: SyntaxCaptureEntity*): bool {
++    var found = false;
++    im_map_get(&m.context.syntax_index, identity, &found);
++    if found { return true; }
++    var slot = convert(u64, m.context.syntax_entities.length);
++    var pair: IMEntry = { key: convert(u64, bits(usize, located.entity)), value: convert(u64, bits(usize, located.root)) };
++    var result = work_vector_push_result(&m.context.syntax_entities, m.state.budget, pair);
++    if result != WorkBudgetError.None || !im_map_set(m.state, &m.context.syntax_index, identity, slot) {
++        if m.state.storage_error == WorkBudgetError.None && result != WorkBudgetError.None { m.state.storage_error = result; }
++        ix_fail(m, "Cannot record captured syntax for this evaluation", 0);
++        return false;
++    }
++    return true;
 +}
 +
- // A revision owns the names and all production entities in its rule views.
- // A named rule can be extended in an importing module.
- fn sem_rule_includes(destination: SyntaxRuleView*, source: SyntaxRuleView*): bool {
-@@ -199,6 +211,15 @@ fn sem_syntax_operand(c: SemanticContext*, node: void*, expected_type: Foundatio
-     var layout: void* = null;
-     var declared = sem_declaration_location(c, node, &waiting, &layout, 0);
-     if !sem_ok(c) { return null; }
-+    // A member or item of an existing handle is a value even when the access
-+    // is invalid; checking it reports the specific problem.
-+    var location = sem_surface_unwrap(node);
-+    var base = sem_is(location, "CoreLocation") ? sem_member(location, "base") : null;
-+    if declared == null && base != null && sem_namespace(c, location) == null {
-+        var handle = sem_declaration_location(c, base, &waiting, &layout, 0);
-+        if !sem_ok(c) { return null; }
-+        if handle != null && handle.pointers == 0 && handle.scalar == SSyntax { declared = handle; }
++// Registered captures and every member or item this invocation produced are
++// found directly; only a handle from elsewhere searches the captured trees.
++fn ix_syntax_locate(m: IMExecution*, kind: void*, identity: u64, located: SyntaxCaptureEntity*): bool {
++    var found = false;
++    var slot = im_map_get(&m.context.syntax_index, identity, &found);
++    if found {
++        var pair = m.context.syntax_entities.data[convert(usize, slot)];
++        *located = { entity: bits(void*, convert(usize, pair.key)), root: bits(CapturedSyntax*, convert(usize, pair.value)) };
++        return true;
 +    }
-     if declared != null && declared.pointers == 0 && declared.scalar == SSyntax {
-         var value = sem_operand_impl(c, node, null);
-         if !sem_ok(c) || value == null { return null; }
-@@ -310,10 +331,12 @@ fn sem_syntax_member_rule(c: SemanticContext*, node: void*, rule: SyntaxRuleView
-         return null;
-     }
-     if problem == null && selected.literal { problem = "' captures literal text; capture a grammar rule instead"; }
-+    if problem == null && child == null { problem = sem_cat(c, "' captures unknown syntax ", spelling); }
-+    // A repeated capture is one parser node whose ordered children are its items.
-     if problem == null && selected.repetition != 0 && selected.repetition != *"?" {
--        problem = "' repeats; read its parser entity's ordered children instead";
-+        child = syntax_revision_list_view(sem_syntax_revision(c, node), child);
-+        if child == null { problem = "' repeats an element without a list view"; }
-     }
--    if problem == null && child == null { problem = sem_cat(c, "' captures unknown syntax ", spelling); }
-     if problem != null {
-         if report { sem_fail(c, node, sem_cat(c, "Syntax member '", sem_cat(c, name, problem))); }
-         return null;
-@@ -339,18 +362,76 @@ fn sem_syntax_member(c: SemanticContext*, node: void*, value: FoundationNode*, n
-     return node;
- }
- 
-+// Indexing a list handle reads an item of the repeated capture in source
-+// order; an index past the last item traps.
-+fn sem_syntax_item(c: SemanticContext*, node: void*, value: FoundationNode*, index: void*): void* {
-+    var list = bits(SyntaxRuleView*, sem_get(value.left).type.record);
-+    var element = sem_syntax_list_element(list);
-+    if element == null {
-+        sem_fail(c, node, sem_cat(c, "Indexing syntax requires a list such as syntax(", sem_cat(c, list.name, "*); this handle is one parsed entity")));
-+        return null;
-+    }
-+    value.right = sem_operand(c, index, sem_type_new(c, SUSize, 0, null));
-+    if !sem_ok(c) || value.right == null { return null; }
-+    if !semantic_integer(&sem_get(value.right).type) || semantic_enum(&sem_get(value.right).type) {
-+        sem_fail(c, index, "An index must be an integer");
-+        return null;
-+    }
-+    value.kind = KSyntaxProperty;
-+    value.value = value.left;
-+    value.left = null;
-+    value.indirect = false;
-+    value.op = convert(u32, SyntaxProperty.Child);
-+    value.binding = c.program.modules.capture_kind;
-+    value.type = sem_type_value(c, SSyntax, 0, bits(void*, element));
-+    var error: WorkBudgetError;
-+    var site = bits(CapturedSyntax*, entity_component_data(entity_component_add_result(node, value.binding, &error)));
-+    if site == null { sem_type_resource(c, node, error); return null; }
-+    *site = { tree: node, projection: true, ..default };
-+    return node;
++    if !syntax_capture_locate(kind, identity, located) { return false; }
++    return ix_syntax_remember(m, identity, located);
 +}
 +
- extern fn compiler_world_type_existing(world: void*, kind: u32): void*;
- extern fn entity_component_owner(component: void*): void*;
- 
- // Registered captures and the parser entities their queried members reach.
- // Every lookup serves both, so a member result answers the same properties.
--fn sem_syntax_reach(c: SemanticContext*, root: CapturedSyntax*, entity: void*, names: vector(void*)*,
--    entities: vector(void*)*, roots: vector(void*)*): void {
-+// When the program indexes lists, a capture's or member's direct children are
-+// reachable too: one of them may be the list node holding the items.
-+fn sem_syntax_reach(c: SemanticContext*, root: CapturedSyntax*, entity: void*, names: vector(void*)*, items: bool,
-+    expand: bool, entities: vector(void*)*, roots: vector(void*)*): void {
-     if !sem_push_checked(c, entities, entity) || !sem_push_checked(c, roots, bits(void*, root)) { return; }
-     foreach (var name in names) {
-         var child = entity_child_at(entity, entity_member_index(entity, bits(u8*, name)));
--        if child != null { sem_syntax_reach(c, root, child, names, entities, roots); }
-+        if child != null { sem_syntax_reach(c, root, child, names, items, true, entities, roots); }
-+        if !sem_ok(c) { return; }
-+    }
-+    for (var i: usize = 0; items && expand && i < entity_child_count(entity) && sem_ok(c); i++) {
-+        sem_syntax_reach(c, root, entity_child_at(entity, i), names, items, false, entities, roots);
-+    }
-+}
-+
-+// Item lookups compare the list's identity first, then the index.
-+fn sem_syntax_items(c: SemanticContext*, body: void*, located: SyntaxCaptureEntity*, index: void*, query: FoundationNode*): void {
-+    for (var k: usize = 0; k < entity_child_count(located.entity) && sem_ok(c); k++) {
-+        var item: SyntaxCaptureEntity = { entity: entity_child_at(located.entity, k), root: located.root };
-+        var branch = sem_control_node(c, body, KIf);
-+        var equal = sem_control_node(c, branch, KBinary);
-+        var arm = sem_control_node(c, branch, KBlock);
-+        var returned = sem_control_node(c, arm, KReturn);
-         if !sem_ok(c) { return; }
-+        var comparison = sem_get(equal);
-+        comparison.type = sem_type_value(c, SBool, 0, null);
-+        comparison.op = OEq;
-+        comparison.left = sem_control_read(c, equal, index);
-+        comparison.right = sem_surface_constant(c, equal, &sem_get(index).type, convert(u64, k));
-+        var matched = sem_control_local(c, body, equal);
-+        if matched == null { return; }
-+        sem_get(branch).value = sem_control_read(c, branch, matched);
-+        sem_get(branch).body = arm;
-+        sem_get(returned).value = sem_surface_constant(c, returned, &query.type, syntax_entity_identity(&item));
-+        sem_lift_append(c, arm, returned);
-+        sem_lift_append(c, body, branch);
-     }
- }
- 
-@@ -374,10 +455,18 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vect
-     key.type = sem_type_value(c, SU64, 0, null);
-     if !sem_set_name(c, key, "capture") || !sem_push_checked(c, &declaration.parameters, argument) { return null; }
-     sem_add_local(c, argument);
-+    var property = convert(SyntaxProperty, query.op);
-+    var position: void* = null;
-+    if property == SyntaxProperty.Child {
-+        position = sem_control_node(c, function, KParameter);
-+        if position == null { return null; }
-+        sem_get(position).type = sem_type_value(c, SUSize, 0, null);
-+        if !sem_set_name(c, sem_get(position), "index") || !sem_push_checked(c, &declaration.parameters, position) { return null; }
-+        sem_add_local(c, position);
-+    }
-     var body = sem_control_node(c, function, KBlock);
-     if body == null { return null; }
-     declaration.body = body;
--    var property = convert(SyntaxProperty, query.op);
-     for (var i: usize = 0; i < entities.length && sem_ok(c); i++) {
-         var located: SyntaxCaptureEntity = { entity: entities.data[i], root: bits(CapturedSyntax*, roots.data[i]) };
-         var type: FoundationType* = null;
-@@ -385,20 +474,20 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vect
-         var start: usize = 0;
-         var end: usize = 0;
-         var known = false;
--        if property == SyntaxProperty.Text {
--            known = located.root.source != null && syntax_entity_span(&located, &start, &end);
-+        if property == SyntaxProperty.Text || property == SyntaxProperty.Child {
-+            known = property == SyntaxProperty.Child ? entity_child_count(located.entity) != 0
-+                : located.root.source != null && syntax_entity_span(&located, &start, &end);
-         } else {
-             if located.entity == located.root.tree && property != SyntaxProperty.Member {
-                 known = syntax_capture_fact(located.root, property, &type, &bits_value);
-             } else {
--                known = syntax_entity_fact(&located, property, query.name.data, &bits_value);
-+                known = syntax_entity_fact(&located, property, query.name.data, 0, &bits_value);
+ fn ix_fail_member(m: IMExecution*, name: u8*, offset: usize): void {
+     var text: u8[192] = default;
+     var prefix = "Captured syntax has no member '";
+@@ -936,12 +965,17 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
              }
          }
-         if !known { continue; }
-         var branch = sem_control_node(c, body, KIf);
-         var equal = sem_control_node(c, branch, KBinary);
-         var arm = sem_control_node(c, branch, KBlock);
--        var returned = sem_control_node(c, arm, KReturn);
-         if !sem_ok(c) { return null; }
-         var comparison = sem_get(equal);
-         comparison.type = sem_type_value(c, SBool, 0, null);
-@@ -409,6 +498,15 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vect
-         if matched == null { return null; }
-         sem_get(branch).value = sem_control_read(c, branch, matched);
-         sem_get(branch).body = arm;
-+        if property == SyntaxProperty.Child {
-+            // An index past the last item falls through to the trap.
-+            sem_syntax_items(c, arm, &located, position, query);
-+            if !sem_ok(c) { return null; }
-+            sem_lift_append(c, body, branch);
-+            continue;
-+        }
-+        var returned = sem_control_node(c, arm, KReturn);
-+        if returned == null { return null; }
-         if property == SyntaxProperty.Text {
-             var text = sem_control_node(c, returned, KString);
-             if text == null { return null; }
-@@ -434,6 +532,7 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vect
-     if !sem_ok(c) { return null; }
-     sem_get(message).type = sem_type_value(c, SU8, 1, null);
-     var text = property == SyntaxProperty.Member ? sem_cat(c, "Captured syntax has no member '", sem_cat(c, query.name.data, "'"))
-+        : property == SyntaxProperty.Child ? "Syntax list index is out of range"
-         : "Requested property is unavailable on the captured syntax";
-     if !sem_set_name(c, sem_get(message), text) { return null; }
-     sem_get(failure).left = message;
-@@ -453,10 +552,13 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
-     var entities = sem_list(c);
-     var roots = sem_list(c);
-     if !sem_ok(c) { return; }
+         var located: SyntaxCaptureEntity = default;
+-        if ix_ok(m) && syntax_capture_locate(n.binding, id, &located) {
++        if ix_ok(m) && ix_syntax_locate(m, n.binding, id, &located) {
+             if property == SyntaxProperty.Text { return ix_stage_syntax_text(m, &located, offset); }
+             var index: usize = 0;
+             if property == SyntaxProperty.Child { index = convert(usize, ix_read(m, n.right, offset)); }
+             var value: u64 = 0;
+-            if ix_ok(m) && syntax_entity_fact(&located, property, n.name.data, index, &value) { return value; }
++            if ix_ok(m) && syntax_entity_fact(&located, property, n.name.data, index, &value) {
++                // Remember a member or item, so reading it next needs no search.
++                var child: SyntaxCaptureEntity = { entity: syntax_entity_child(&located, property, n.name.data, index), root: located.root };
++                if child.entity != null && !ix_syntax_remember(m, value, &child) { return 0; }
++                return value;
++            }
+             if property == SyntaxProperty.Child && ix_ok(m) {
+                 ix_fail(m, "Syntax list index is out of range", offset);
+                 return 0;
+@@ -2134,6 +2168,8 @@ export fn interpreter_invocation_dispose(invocation: IMInvocation*): void {
+     work_vector_dispose(&invocation.context.type_construction.error);
+     work_vector_dispose(&invocation.context.input_storage);
+     work_vector_dispose(&invocation.context.capture_reads);
++    work_vector_dispose(&invocation.context.syntax_index);
++    work_vector_dispose(&invocation.context.syntax_entities);
+     *invocation = default;
+ }
+ 
+diff --git a/scaffolding/compiler/interpreter_context_types.tower b/scaffolding/compiler/interpreter_context_types.tower
+index 81aa22ab89f027b7a2eef37607e54c24c92686ff..b0c34675ae04adbc7601e959fe6ad862e48cf12a 100644
+--- a/scaffolding/compiler/interpreter_context_types.tower
++++ b/scaffolding/compiler/interpreter_context_types.tower
+@@ -81,6 +81,10 @@ struct IMContext {
+     type_construction: IMTypeConstruction;
+     input_storage: work_vector(IMValueStorage);
+     capture_reads: work_vector(usize); // Published query IDs read by this invocation.
++    // Syntax identities this invocation located or produced, sorted by identity.
++    // Each entry's value indexes a pair of parser entity and capture row.
++    syntax_index: work_vector(IMEntry);
++    syntax_entities: work_vector(IMEntry);
+ }
+ 
+ // Shared query metadata; the evaluator reads readiness, while only the
+diff --git a/scaffolding/compiler/semantic_syntax_values.tower b/scaffolding/compiler/semantic_syntax_values.tower
+index 7bd100a9a9f62ffd8bf7cb53313b9f58ff3dd412..5c2f44ba238feef08a8e13969765d23dc2c79e37 100644
+--- a/scaffolding/compiler/semantic_syntax_values.tower
++++ b/scaffolding/compiler/semantic_syntax_values.tower
+@@ -541,6 +541,42 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vect
+     return function;
+ }
+ 
++var SyntaxLookupNodesPerRow: usize = 10;
++
++// Each lookup function spends about ten nodes per row. Diagnose a capture too
++// large for run-time lookups at its first query instead of an unrelated node.
++fn sem_syntax_lookup_budget(c: SemanticContext*, kind: void*, registry: void*, count: usize, entities: vector(void*)*, roots: vector(void*)*): bool {
++    var used: bool[convert(usize, SyntaxProperty.Invalid)] = default;
++    var functions: usize = 0;
++    var first: void* = null;
 +    var items = false;
-     for (var i: usize = 0; i < count && sem_ok(c); i++) {
-         var component = entity_query_at(kind, i);
-         var use = bits(FoundationNode*, entity_component_data(component));
--        if use.kind != KSyntaxProperty || use.binding != registry || use.op != convert(u32, SyntaxProperty.Member) { continue; }
++    for (var i: usize = 0; i < count; i++) {
++        var component = entity_query_at(kind, i);
++        var use = bits(FoundationNode*, entity_component_data(component));
 +        if use.kind != KSyntaxProperty || use.binding != registry { continue; }
++        first ??= entity_component_owner(component);
++        // Members count once per use; a name rarely repeats across many sites.
++        if use.op == convert(u32, SyntaxProperty.Member) || !used[use.op] { functions++; }
++        used[use.op] = true;
 +        items ||= use.op == convert(u32, SyntaxProperty.Child);
-+        if use.op != convert(u32, SyntaxProperty.Member) { continue; }
-         var known = false;
-         foreach (var name in names) { known ||= sem_equal(bits(u8*, name), use.name.data); }
-         if !known && !sem_push_checked(c, names, bits(void*, use.name.data)) { return; }
-@@ -464,7 +566,7 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
-     var captures = entity_query_count(registry);
-     for (var i: usize = 0; i < captures && sem_ok(c); i++) {
++    }
++    var rows = entities.length * functions;
++    for (var i: usize = 0; items && i < entities.length; i++) { rows += entity_child_count(entities.data[i]); }
++    if first == null || rows <= (c.node_limit - c.count) / SyntaxLookupNodesPerRow { return true; }
++    // Report at the capture contributing the most entities: rows from one
++    // capture are contiguous in discovery order.
++    var largest: CapturedSyntax* = null;
++    var largest_count: usize = 0;
++    var run: usize = 0;
++    for (var i: usize = 0; i < roots.length; i++) {
++        run = i != 0 && roots.data[i] == roots.data[i - 1] ? run + 1 : 1;
++        if run > largest_count { largest_count = run; largest = bits(CapturedSyntax*, roots.data[i]); }
++    }
++    sem_fail(c, largest == null ? first : largest.tree, sem_cat(c, "Run-time lookups for ", sem_cat(c, sem_decimal(c, convert(u64, entities.length)),
++        " captured parser entities exceed the compiler's node budget")));
++    return false;
++}
++
+ fn sem_publish_syntax_queries(c: SemanticContext*): void {
+     if !sem_ok(c) || c.program.modules == null { return; }
+     var registry = c.program.modules.capture_kind;
+@@ -568,6 +604,7 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
          var capture = syntax_capture_at(registry, i);
--        if !capture.projection { sem_syntax_reach(c, capture, capture.tree, names, entities, roots); }
-+        if !capture.projection { sem_syntax_reach(c, capture, capture.tree, names, items, true, entities, roots); }
+         if !capture.projection { sem_syntax_reach(c, capture, capture.tree, names, items, true, entities, roots); }
      }
++    if !sem_syntax_lookup_budget(c, kind, registry, count, entities, roots) { return; }
      var helpers: void*[convert(usize, SyntaxProperty.Invalid)] = default;
      var member_names = sem_list(c);
-@@ -495,6 +597,10 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
-         sem_get(key).value = use.value;
-         sem_get(key).type = sem_type_value(c, SU64, 0, null);
-         if !sem_push_checked(c, &use.items, key) { return; }
-+        if use.op == convert(u32, SyntaxProperty.Child) {
-+            if !sem_push_checked(c, &use.items, use.right) { return; }
-+            use.right = null;
-+        }
-         use.kind = KCall;
-         use.binding = helper;
-         use.value = null;
-diff --git a/scaffolding/compiler/semantic_values.tower b/scaffolding/compiler/semantic_values.tower
-index 5d29d5a9a4321a8abba2fb405c338543d9a70da2..756223b5c43b1b8aa41e41f5ca30a1979c85fcfe 100644
---- a/scaffolding/compiler/semantic_values.tower
-+++ b/scaffolding/compiler/semantic_values.tower
-@@ -119,6 +119,7 @@ fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
-         var step35 = sem_get(value.left);
-         var parent: FoundationType* = sem_type_copy(c, &step35.type);
-         if !sem_ok(c) { return default; }
-+        if parent.scalar == SSyntax && parent.pointers == 0 { return sem_syntax_item(c, n, value, index); }
-         var step37 = parent.pointers != 0;
-         value.indirect = step37;
-         if parent.pointers != 0 {
+     var member_helpers = sem_list(c);
 diff --git a/scaffolding/compiler/syntax_reflection.tower b/scaffolding/compiler/syntax_reflection.tower
-index 65566d7ab18b8a5b3ef688d651ee672f2d879fa7..2c2cc2d22ab9a986a36fa71d0dba8b3ed9bc09dd 100644
+index 2c2cc2d22ab9a986a36fa71d0dba8b3ed9bc09dd..bb0c8141f0ff4bc36cea4448c307f8c97d8b308b 100644
 --- a/scaffolding/compiler/syntax_reflection.tower
 +++ b/scaffolding/compiler/syntax_reflection.tower
-@@ -18,7 +18,7 @@ extern fn semantic_size(type: FoundationType*): usize;
- extern fn semantic_alignment(type: FoundationType*): usize;
- extern fn sem_get(node: void*): FoundationNode*;
- 
--enum SyntaxProperty: u32 { StaticType, LayoutType, Size, Alignment, IsArray, Extent, SourceStart, SourceEnd, ChildCount, Member, Text, Invalid }
-+enum SyntaxProperty: u32 { StaticType, LayoutType, Size, Alignment, IsArray, Extent, SourceStart, SourceEnd, ChildCount, Member, Text, Child, Invalid }
- 
- struct CapturedSyntax {
-     tree: void*;
-@@ -117,9 +117,10 @@ fn syntax_entity_span(located: SyntaxCaptureEntity*, start: usize*, end: usize*)
+@@ -117,6 +117,13 @@ fn syntax_entity_span(located: SyntaxCaptureEntity*, start: usize*, end: usize*)
      return true;
  }
  
--// Facts of any located entity: its ordered children, a named member and its
--// source span. Typed facts belong to registered captures only.
--fn syntax_entity_fact(located: SyntaxCaptureEntity*, property: SyntaxProperty, name: u8*, bits_value: u64*): bool {
-+// Facts of any located entity: its ordered children, a named member, an item
-+// of a repeated capture and its source span. Typed facts belong to registered
-+// captures only.
-+fn syntax_entity_fact(located: SyntaxCaptureEntity*, property: SyntaxProperty, name: u8*, index: usize, bits_value: u64*): bool {
-     if property == SyntaxProperty.ChildCount { *bits_value = convert(u64, entity_child_count(located.entity)); return true; }
-     if property == SyntaxProperty.Member {
-         var member: SyntaxCaptureEntity = { entity: entity_child_at(located.entity, entity_member_index(located.entity, name)), root: located.root };
-@@ -127,6 +128,12 @@ fn syntax_entity_fact(located: SyntaxCaptureEntity*, property: SyntaxProperty, n
-         *bits_value = syntax_entity_identity(&member);
-         return true;
-     }
-+    if property == SyntaxProperty.Child {
-+        var item: SyntaxCaptureEntity = { entity: entity_child_at(located.entity, index), root: located.root };
-+        if item.entity == null { return false; }
-+        *bits_value = syntax_entity_identity(&item);
-+        return true;
-+    }
-     var start: usize = 0;
-     var end: usize = 0;
-     if !syntax_entity_span(located, &start, &end) { return false; }
-diff --git a/scaffolding/compiler/syntax_revision.tower b/scaffolding/compiler/syntax_revision.tower
-index cef543ac07309d40f0492431f7f600bdac612f6d..235c3ceda774d72452666d622f9bda5780cddb2b 100644
---- a/scaffolding/compiler/syntax_revision.tower
-+++ b/scaffolding/compiler/syntax_revision.tower
-@@ -43,6 +43,10 @@ export fn syntax_revision_create(rules: SyntaxRuleView*, count: usize, tokens: v
-         }
-         copy(&revision.rules.data[at], &item, sizeof(SyntaxRuleView));
-     }
-+    if !frontend_revision_list_views(revision) {
-+        frontend_revision_release(revision);
-+        return null;
-+    }
-     return revision;
- }
- 
-@@ -62,6 +66,15 @@ export fn syntax_revision_token_view(revision: FrontendRevision*, name: u8*, len
-     return null;
- }
- 
-+// The list view of a rule or token view from the same revision.
-+export fn syntax_revision_list_view(revision: FrontendRevision*, element: SyntaxRuleView*): SyntaxRuleView* {
-+    if revision is null || element is null { return null; }
-+    foreach (var &view in &revision.list_views) {
-+        if bits(SyntaxRuleView*, view.alternatives) == element { return view; }
-+    }
++// The parser entity a member or item query reads, below the same capture.
++fn syntax_entity_child(located: SyntaxCaptureEntity*, property: SyntaxProperty, name: u8*, index: usize): void* {
++    if property == SyntaxProperty.Member { return entity_child_at(located.entity, entity_member_index(located.entity, name)); }
++    if property == SyntaxProperty.Child { return entity_child_at(located.entity, index); }
 +    return null;
 +}
 +
- fn syntax_revision_token(tokens: void**, count: usize, name: u8*, length: usize, kind: void*): usize {
-     for(var i: usize = 0; i < count; ++i) {
-         var node = syntax_revision_node(tokens[i], kind);
-diff --git a/scaffolding/tests/bootstrap_symbols_checks.tower b/scaffolding/tests/bootstrap_symbols_checks.tower
-index 7683fa8c747b214e4ffa4e3a782a55924b3ecc1d..478960b1dde4482efab841cb3135df0474905dc4 100644
---- a/scaffolding/tests/bootstrap_symbols_checks.tower
-+++ b/scaffolding/tests/bootstrap_symbols_checks.tower
-@@ -54,6 +54,7 @@ export fn main(): i32 {
-     symbol_admission_cases(BootstrapUnit.Semantics, BootstrapUnit.Host, "frontend_revision_release", "frontend_revision_release_extra");
-     symbol_admission_cases(BootstrapUnit.Semantics, BootstrapUnit.Host, "syntax_revision_rule", "syntax_revision_rule_extra");
-     symbol_admission_cases(BootstrapUnit.Semantics, BootstrapUnit.Host, "syntax_revision_token_view", "syntax_revision_token_view_extra");
-+    symbol_admission_cases(BootstrapUnit.Semantics, BootstrapUnit.Host, "syntax_revision_list_view", "syntax_revision_list_view_extra");
-     symbol_admission_cases(BootstrapUnit.Semantics, BootstrapUnit.Host, "compiler_world_type_existing", "compiler_world_type_existing_extra");
-     symbol_admission_cases(BootstrapUnit.Interpreter, BootstrapUnit.Host, "entity_query_at", "entity_query_at_extra");
-     symbol_admission_cases(BootstrapUnit.Interpreter, BootstrapUnit.Host, "entity_query_count", "entity_query_count_extra");
-diff --git a/scaffolding/tests/execution_syntax_snapshot.tower b/scaffolding/tests/execution_syntax_snapshot.tower
-index 181905fc6782abed6ae1942fd5c462fef2c5e137..a19d63a4c29ee528ff0aadec3d5d9590e2646ba6 100644
---- a/scaffolding/tests/execution_syntax_snapshot.tower
-+++ b/scaffolding/tests/execution_syntax_snapshot.tower
-@@ -73,7 +73,7 @@ fn check_captured_member(session: ExecutionSession*, other: ExecutionSession*):
- }
- 
- fn execution_syntax_snapshot_tests(modules: void*): void {
--    var source = "import tower; import tests.syntax_snapshot_member as json; print(json.member_length()); print(json.member_child_count(1)); print(json.member_child_count(3)); print(comptime(json.member_child_count(1))); print(comptime(json.member_child_count(3))); print(json.staged_list_counts()); print(json.entry_checks()); print(json.member_token_lengths()); print(comptime(json.member_token_lengths())); print(json.snapshot_checks());";
-+    var source = "import tower; import tests.syntax_snapshot_member as json; print(json.member_length()); print(json.member_child_count(1)); print(json.member_child_count(3)); print(comptime(json.member_child_count(1))); print(comptime(json.member_child_count(3))); print(json.staged_list_counts()); print(json.entry_checks()); print(json.member_token_lengths()); print(comptime(json.member_token_lengths())); print(json.snapshot_checks()); print(json.list_checks());";
-     var graph: ExecutionSession = default;
-     var fast: ExecutionSession = default;
-     defer execution_session_close(&graph);
-@@ -83,9 +83,9 @@ fn execution_syntax_snapshot_tests(modules: void*): void {
-     check_captured_member(&graph, &fast);
-     check_captured_member(&fast, &graph);
-     execution_check(execution_session_fast(&fast), "Prepare the Fast syntax consumer");
--    execution_run(&graph, 7, 10000);
--    execution_run(&fast, 7, 10000);
--    var output = "12\n5\n2\n5\n2\n52\n4151\n35\n35\n7\n";
-+    execution_run(&graph, 1000, 100000);
-+    execution_run(&fast, 1000, 100000);
-+    var output = "12\n5\n2\n5\n2\n52\n4151\n35\n35\n7\n415014\n";
-     execution_check(execution_text(&graph.output, output) && execution_text(&fast.output, output),
-         "Graph, Fast, comptime and relocated snapshots read the selected JSON captures, members and text");
- }
-diff --git a/scaffolding/tests/semantic_invalid/staged_rejections.fixtures b/scaffolding/tests/semantic_invalid/staged_rejections.fixtures
-index e857c129129477b895f4e49e3e0f4c4cd8e56ffe..398ac21515eedb9c866ee9fa78e93ceb6565344e 100644
---- a/scaffolding/tests/semantic_invalid/staged_rejections.fixtures
-+++ b/scaffolding/tests/semantic_invalid/staged_rejections.fixtures
-@@ -32,5 +32,5 @@ syntax_unknown_rule
- syntax_capture_rule
- syntax_from_integer
- syntax_to_integer
--syntax_member_repeat
-+syntax_item_scalar
- syntax_member_conflict
-diff --git a/scaffolding/tests/semantic_invalid/staged_rejections_test.tower b/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
-index 8e9871da142a3e0c363507f2d45706a576490212..5863311162a5495f1057c99da550ab7be1666246 100644
---- a/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
-+++ b/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
-@@ -122,7 +122,7 @@ test() {
-     check_fixture_rejection("tests/semantic_invalid/syntax_capture_rule.tower", "syntax_capture_rule.expected", 181, 4, 56);
-     check_fixture_rejection("tests/semantic_invalid/syntax_from_integer.tower", "syntax_from_integer.expected", 27, 2, 14);
-     check_fixture_rejection("tests/semantic_invalid/syntax_to_integer.tower", "syntax_to_integer.expected", 61, 2, 48);
--    check_fixture_rejection("tests/semantic_invalid/syntax_member_repeat.tower", "syntax_member_repeat.expected", 124, 4, 58);
-+    check_fixture_rejection("tests/semantic_invalid/syntax_item_scalar.tower", "syntax_item_scalar.expected", 119, 4, 53);
-     check_fixture_rejection("tests/semantic_invalid/syntax_member_conflict.tower", "syntax_member_conflict.expected", 169, 5, 59);
- }
- 
-diff --git a/scaffolding/tests/semantic_invalid/syntax_item_scalar.expected b/scaffolding/tests/semantic_invalid/syntax_item_scalar.expected
-new file mode 100644
-index 0000000000000000000000000000000000000000..dcab8fd89dcb2c9cbca244c0c3b43c008e26ffff
---- /dev/null
-+++ b/scaffolding/tests/semantic_invalid/syntax_item_scalar.expected
-@@ -0,0 +1 @@
-+Indexing syntax requires a list such as syntax(Keys*); this handle is one parsed entity
-\ No newline at end of file
-diff --git a/scaffolding/tests/semantic_invalid/syntax_item_scalar.tower b/scaffolding/tests/semantic_invalid/syntax_item_scalar.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..b970f7c2144ff22d9b454eedeba67e7b0fac14f3
---- /dev/null
-+++ b/scaffolding/tests/semantic_invalid/syntax_item_scalar.tower
-@@ -0,0 +1,4 @@
-+import tower;
-+parse Key = String;
-+parse Keys = '{' $keys:Key* '}';
-+fn first(group: syntax(Keys)): syntax(Key) { return group[0]; }
-diff --git a/scaffolding/tests/semantic_invalid/syntax_member_repeat.expected b/scaffolding/tests/semantic_invalid/syntax_member_repeat.expected
-deleted file mode 100644
-index 01bb6ab457fe0bb0c9d5d280058103df4cf21dc1..0000000000000000000000000000000000000000
---- a/scaffolding/tests/semantic_invalid/syntax_member_repeat.expected
-+++ /dev/null
-@@ -1 +0,0 @@
--Syntax member 'keys' repeats; read its parser entity's ordered children instead
-\ No newline at end of file
-diff --git a/scaffolding/tests/semantic_invalid/syntax_member_repeat.tower b/scaffolding/tests/semantic_invalid/syntax_member_repeat.tower
-deleted file mode 100644
-index ca6e2f84ba3e8af37100381ddc28da978de46b0a..0000000000000000000000000000000000000000
---- a/scaffolding/tests/semantic_invalid/syntax_member_repeat.tower
-+++ /dev/null
-@@ -1,4 +0,0 @@
--import tower;
--parse Key = String;
--parse Keys = '{' $keys:Key* '}';
--fn keys(group: syntax(Keys)): usize { return syntax_info(group.keys).child_count; }
-diff --git a/scaffolding/tests/syntax_snapshot_member.tower b/scaffolding/tests/syntax_snapshot_member.tower
-index c71ba9ac6bf6fbe4339609d3117d391e9c1ccf16..c050e421526898fc6b12360c73cf5cc894c6e7eb 100644
---- a/scaffolding/tests/syntax_snapshot_member.tower
-+++ b/scaffolding/tests/syntax_snapshot_member.tower
-@@ -109,3 +109,24 @@ fn snapshot_checks(): usize {
-     if snapshot.key[1] != *"o" || snapshot.text[0] != *"{" || inner.key[1] != *"i" || inner.text[0] != *"4" || inner.child != null { return 0; }
-     return comptime(json_snapshot(json_tree({}))) == null ? 7 : 1;
- }
-+
-+// A repeated capture is a list handle whose items keep their source order.
-+parse JsonList = '[' $items:JsonText* ']';
-+parse CoreSyntaxCapture |= 'json_list' '(' $tree:JsonList ')';
-+
-+fn list_lengths(list: syntax(JsonList)): usize {
-+    var items: syntax(JsonText*) = list.items;
-+    var total: usize = 0;
-+    for (var i: usize = 0 .. syntax_info(items).child_count) {
-+        total = total * 10 + syntax_info(items[i]).source_end - syntax_info(items[i]).source_start;
-+    }
-+    return total;
-+}
-+
-+fn staged_list_lengths(): usize { return list_lengths(json_list([1 "xy"])); }
-+
-+fn list_checks(): usize {
-+    var empty = json_list([]);
-+    if syntax_info(empty.items).child_count != 0 { return 0; }
-+    return list_lengths(json_list(["ab" 7 "cde"])) * 1000 + comptime(staged_list_lengths());
-+}
-diff --git a/scaffolding/tools/bootstrap_symbols.tower b/scaffolding/tools/bootstrap_symbols.tower
-index 6dc4e940a7b073838792f721e3ca5363d904fa6d..4ed006328126f62e083f66c89cb73adf79f873b4 100644
---- a/scaffolding/tools/bootstrap_symbols.tower
-+++ b/scaffolding/tools/bootstrap_symbols.tower
-@@ -185,8 +185,8 @@ fn bootstrap_symbol_allowed(unit: BootstrapUnit, windows: bool, wasm: bool, maco
-     if unit == BootstrapUnit.Semantics {
-         // Syntax handles retain the grammar that interpreted the caller's token.
-         if bootstrap_symbol_in("frontend_module_root_grammar frontend_revision_retain frontend_revision_release syntax_revision_rule compiler_world_type_existing", symbol, length) { return true; }
--        // A syntax type can also name a token view built with the revision.
--        if bootstrap_symbol_in("syntax_revision_token_view", symbol, length) { return true; }
-+        // A syntax type can also name a token or list view built with the revision.
-+        if bootstrap_symbol_in("syntax_revision_token_view syntax_revision_list_view", symbol, length) { return true; }
-         // Actual native imports for observation, owned generic leases and the
-         // immutable declaration-stage page registration contract.
-         if bootstrap_symbol_in("compiler_world_grammar entity_component_owner entity_register_stage_result", symbol, length) { return true; }
+ // Facts of any located entity: its ordered children, a named member, an item
+ // of a repeated capture and its source span. Typed facts belong to registered
+ // captures only.

@@ -267,7 +267,15 @@ fn widths(list: syntax(JsonList)): usize {
 }
 ```
 
-An empty repetition still has its list node, with no items. A token capture such as
+An empty repetition still has its list node, with no items.
+
+Run-time reads use generated lookup functions with one row per captured
+entity that the program's queries can reach. A list of 2,000 items compiles.
+A list of 10,000 items exceeds the compiler's node budget, which is reported
+at the capture. During `comptime`, each read of a member or item finds its
+entity directly.
+
+A token capture such as
 `$key:String` gives the member the token's type, `syntax(String)`. A token
 handle widens to a rule whose production is that token, such as `JsonText`.
 A staged result can return the text; it relocates like other literal storage.

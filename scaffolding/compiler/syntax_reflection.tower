@@ -117,6 +117,13 @@ fn syntax_entity_span(located: SyntaxCaptureEntity*, start: usize*, end: usize*)
     return true;
 }
 
+// The parser entity a member or item query reads, below the same capture.
+fn syntax_entity_child(located: SyntaxCaptureEntity*, property: SyntaxProperty, name: u8*, index: usize): void* {
+    if property == SyntaxProperty.Member { return entity_child_at(located.entity, entity_member_index(located.entity, name)); }
+    if property == SyntaxProperty.Child { return entity_child_at(located.entity, index); }
+    return null;
+}
+
 // Facts of any located entity: its ordered children, a named member, an item
 // of a repeated capture and its source span. Typed facts belong to registered
 // captures only.
