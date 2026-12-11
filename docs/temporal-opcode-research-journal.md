@@ -216591,3 +216591,1471 @@ Compile scaffolding/benchmarks/intgine/crude_port/sweep_policy_check.tower. INTG
 The private match adapter applied and checked Tower's policy before every swept query in both 3v3 matches. It resolved 8,695 decisions, of which 171 were flagged, with the same final 319,577,576 state/event bytes as the stock engine. These matches had no pass-through-friends case; the authored comparisons include both settings. On eight warmed, alternating-order samples on CPU 3, the original mask stage took a median 166.171 µs for all 8,695 calls. C# source lookup followed by an isolated native policy call took 178.042 µs. This cost includes crossing the managed/native boundary for each small decision. The optimized exported policy itself contains no calls. The measured fixture does not time a full pure Tower match. Original source reach across 70 paired groups is 4,915/8,831 executable line points, 2,780/5,183 branch outcomes and 765/1,429 methods.
 
 The complete local recipe passed in 770 seconds on the combined query tree `0a12717d896780521286b4d84163345c2a01580f` at base `ab6085fdc896cea85abe4457710ee61c7d7a5c72` (archive `b8d2ce336cfe8f471683fd1afe3d7ac4e86cc422eabfbdaec03555ee5aef7cc5`). Main advanced to 337b1b28f before commit. The hook stopped publication and the full changes were carried forward onto the new base.
+## Modules: compiled-object project choice moved to the entry module (2026-12-10)
+
+The Modules assignment started from `23a866767` on `main` after `git pull
+--rebase`. The checkout uses `.githooks` through `core.hooksPath`, with local
+identity `Kinmen Modules <modules@kinmenkill.com>`. The workspace had 298 GB
+free before tool installation. LLVM/Clang/LLD 19, CMake, Ninja, Make and QEMU
+user mode were installed from Debian. No repository-wide cleanup was run.
+
+### Project-choice census
+
+The repository still contains project choices in the root build bridge and in
+many opt-in examples. The root CMake bridge selects `TOWER_TOOLS_ONLY`,
+`TOWER_TOOL`, `TOWER_NATIVE`, `TOWER_SANITIZER`, compiler and semantics worker
+budgets, browser/LLVM/cross/threaded profiles, the bootstrap compiler, LLVM
+source/tablegen paths and build parallelism. The production CMake resource
+selection still reads `scaffolding/builtin_modules.txt`. The shader-package
+CMake project selects `TOWERC`, `APP_TARGET`, `PROVIDER`, `SHADER_TOOLS`,
+`STAGE_SOURCE`, `SHADER_ASSET`, `STAGE_ENTRY`, `WORKGROUP_SIZE`,
+`VULKAN_LOADER`, `APP_SYSROOT`, `SCENE`, `VERTEX_SOURCE`, `FRAGMENT_SOURCE`
+and its provider-specific stage entries and link handoffs.
+
+The Make and shell examples retain their external tool and target inputs. The
+remaining groups are compiler/object examples (`TOWERC`, `TARGET`, `JOBS`,
+`SDK`, sysroot and linker inputs), graphics examples (provider, scene, stage,
+entry, shader tools, SDK and loader), platform examples (Apple/Windows target,
+SDK, sysroot and framework/link inputs), and temporal fixtures (variant,
+profile, target, worker count and device/ICD paths). IDE/browser manifests
+retain package scripts, browser target cases and entry names. These are the
+next migration queue. This census was obtained from the tracked Makefiles,
+CMake files, shell drivers, browser package files and manifests with `rg`; the
+choices are still intentionally present until each example receives an entry
+module.
+
+The first migrated choice is `scaffolding/examples/compiled_object/Makefile`.
+Its application triple, object triple, sysroot, compiler worker count, LLVM
+binary directory and QEMU runner now originate in the typed `project.tower`
+entry. The Makefile only compiles that entry, consumes its generated disposable
+include, and schedules the existing compiler, assembler, linker and check
+steps. The project executable's depfile tracks its full Tower import closure.
+
+### Executable example and edited/clean comparison
+
+Toolchain: checked-in `bootstrap/linux-x64/towerc`, LLVM 19.1.7 in
+`/usr/lib/llvm-19`, `clang-19`, `ld.lld-19`, `llvm-ar-19`, `llvm-objcopy-19`,
+and `qemu-aarch64` on this Linux x86-64 host. Commands were run in separate
+private output directories under `/tmp`.
+
+The clean source (`JOBS=1`) ran:
+
+```
+make -C /tmp/tower-object-check-clean -f "$PWD/scaffolding/examples/compiled_object/Makefile" check \
+  TOWERC=$PWD/bootstrap/linux-x64/towerc CC=clang-19 \
+  LLVM_BIN=/usr/lib/llvm-19/bin QEMU=qemu-aarch64
+```
+
+The resulting object, package, archive and stdout hashes were respectively
+`08215faae0a171a8ab358a091a92b0dec3ca4980b01e9463a14e714745670037`,
+`b359b412a0ff54018dfc830d103ddeed52cbb0d8609c4763842fbfbd95ddc9a0`,
+`1b163e65ac7fb32d61af3ed0e2da68ddc578c4dfd520ba6f0c087402ccad13e9`, and
+`c56f22c6fcd8e82f9fefd9a3a35a2fb97fbf029d3c3df39a06e939621d685527`.
+QEMU printed the three expected lines `5`, `26`, and `-7`. A repeated
+invocation with the same arguments reported `Nothing to be done for 'all'`.
+
+For the edited arm, only the entry's worker choice changed from `jobs: 1` to
+`jobs: 2`. The edited check used the same command in
+`/tmp/tower-object-check-edited`, emitted `JOBS := 2`, passed the archive,
+section, stripped-package and QEMU checks, then reported `Nothing to be done`
+on its next invocation. Its transformed object, package and stdout hashes
+matched the clean directory byte-for-byte. The entry was restored to
+`jobs: 1` before staging.
+
+The comparison demonstrates source-owned project configuration and stable
+products across a changed build setting. It does not claim a throughput gain
+from worker width. No temporary output is part of the repository.
+
+### Main reconciliation and full-recipe qualification
+
+`origin/main` advanced to `6b18ce8` after the first candidate. The staged
+changes were rebased onto that revision and initially produced tree
+`439ce099b8759ca2e109a40781768b300405fce0`. Removing the Makefile's external
+sysroot default left the generated Tower setting authoritative in that prototype.
+
+The isolated local `internal.sh` run used Clang/LLVM/LLD 19, CMake, Ninja,
+Make, QEMU and Node 22. The first run exposed missing unversioned `clang` in
+the clean relocation environment. `/usr/local/bin` links to the versioned
+LLVM 19 tools were installed and the complete recipe was rerun with fresh
+native, tools and host-WASI cache directories. Native and address lanes passed
+within 262 seconds. The later run with the patched system LLVM 19 runtime
+completed the thread lane in 254 seconds.
+
+Jenkins build 409 for the reconciled base `6b18ce8` waited on the
+manager-affined label `linux-1-vast-63629315` and was aborted after
+1,625,624 ms without an executor. Candidate build 411 then ran on the
+registered `linux-1-vast-63734501` node but failed during checkout because
+the node lacked checkout credentials. Those attempts ended before validation.
+
+### Running the archive entry directly on c590d440a
+
+After fetching and reconciling the shared byte-span change, the Modules worker
+replaced the initial Make-include emitter. That prototype left the previously
+compiled reference object in place after a project edit. The new entry runs
+the selector, assembler, compiler/linker and archive producer. It also serves
+the individual targets of the optional Make driver. Compiling project.tower
+alone and running it with the example directory and compiler paths produces
+the archive. The direct path always executes the four steps. The Make adapter
+continues to honor its existing depfiles. No additional cache was introduced.
+
+The [inventory](project-build-inventory.md) indexes tracked build definitions,
+including extensionless shell drivers, CMake target families, source selectors,
+foreign-tool settings, compiler arguments, editor projects and package manifests.
+The application archive now builds without Make. The reference test still uses
+Make to link the caller and invoke the archive, section and QEMU checks.
+
+In a private copy on this machine, the published compiler built and ran the
+entry with LLVM 19.1.7. The direct path and the Make driver produced identical
+784-byte archives. Providing a missing compiler for the host link returned
+failure and preserved the previously accepted archive. The existing configured
+module example ran in the native development compiler with --interpret and the
+checkout foundation. Both main.tower and reversed.tower printed 7 and 15. The
+two importers bind Setting to 3 and 7 on the same dependency. The build entry
+uses the published generic module_property and stages its worker count with
+property_value. It does not depend on a private compiler accepting newer syntax.
+
+The reproducible timing command was make -C OUT -f FIXTURE/Makefile check, with
+absolute paths for the checked-in towerc and fixture and CC=clang-19. For each
+trial the edited directory already contained a complete one-worker build. Only
+the worker property changed to four. The fresh directory then built exactly
+the same edited source. Edited/fresh seconds were 1.855/1.847, 1.875/1.841 and
+1.847/1.853. The reference object rebuilt on all edits, all nine products
+compared equal with cmp, and make -q all reference returned success afterward.
+Changing helper.scale from three times its argument to four took 0.877 s
+edited and 1.867 s fresh. Both runs changed the archive digest to
+7eca13006b314723e2829679f362ae0bb8e46003274d1a932ae883b60f4f6c22 and QEMU
+printed 5, 33 and -11. These times measure the Make compatibility path.
+
+The host now has the recipe's AArch64 cross compiler and sysroot, SPIR-V tools,
+verified WASI SDK 34 archive, Node 22.23.5, and checked-out pinned LLVM and
+Binaryen submodules. Build and browser qualification is recorded separately
+against the Git tree so the record does not change its own identifier.
+
+### Qualification after the machine runtime update
+
+The owner confirmed the patched system LLVM 19 runtime as the Linux agent
+toolchain. On this machine the tracked hook ran the native, address and thread
+lanes on tree `2958a101d151dd9f7be8cdcd9411a7f9a846222b` in 281, 243 and
+254 seconds respectively. This was an incomplete full run on the previous base.
+The Windows input packager required g++, which was missing. Installed g++ and
+reconciled the staged changes with `fcaf2c07e` before repeating the hook.
+
+The full local gate on tree `20a23aa8d450b2e338bb04903bb84a28e9b58ed1`
+against `fcaf2c07e084bacedd0cd61af26903558a184ed1` started at 08:32:31 UTC
+with zero queue time. The command was `xvfb-run -a -s '-screen 0 1600x1200x24'
+git commit` with the tracked hooks enabled. Native, ASan and TSan passed in
+275, 238 and 249 seconds. Bootstrap comparison took 84 seconds, and all five
+Windows and Apple handoffs completed and verified in 478 seconds. The hook
+spent 126 seconds preparing the clean checkout. The 1,200-second deadline
+expired at action 555 of 1,788 in the LLVM reactor build. The hook exited at
+08:52:38 after cleanup. Playwright, deployment and site archiving were pending.
+The index was retained without a commit. The full log and the base/tree
+record are under `.git/modules-qualification` in this checkout. A separate
+checkout of the same tree is building the pinned LLVM dependencies with the
+same Release settings so the next full run can reuse C/C++ compiler outputs.
+
+The next build choice is the compiled-object example's reference link and
+verification entry. The compatibility Makefile still selects its static
+linker flags, archive inspection tools and QEMU run. A later importer-policy
+fixture should use the existing `shared(Setting)` binding and the ordinary
+semantic capture observer. The current compiler retires that observer's query
+graph after each request. Cross-request reuse needs Temporal's mechanism.
+
+A direct-entry comparison used a private copy of the fixture after the LLVM
+compile processes had exited. For each sample, the checked-in compiler built
+`project.tower -o project-build` and the resulting executable built the
+archive. The helper changed from `value * 3` to `value * 4`. Three trials
+started with a copy of the completed baseline output and three with an empty
+directory. Edited/fresh pairs in seconds were 1.341/1.306, 1.310/1.311 and
+1.314/1.325, with trial order alternated. The baseline archive was 784 bytes
+at SHA-256 `1b163e65ac7fb32d61af3ed0e2da68ddc578c4dfd520ba6f0c087402ccad13e9`.
+The four products (selected object, host wrapper, packager and archive)
+matched byte for byte in every edited/fresh pair. All six archives had the
+same `7eca1300…` digest as the edited Make fixture. The direct path executed
+all four steps on every invocation.
+
+The separate LLVM build linked both reactors. Its first packaging attempt
+read a depfile from the expired checkout, so the packager rejected the missing
+source. Rebuilding the portable reactor in the diagnostic checkout regenerated
+the depfiles. The compiler-project packaging script then completed. This was
+a diagnosis of that checkout and did not qualify the candidate.
+
+The second exact-tree gate used tree `d4bfcce60068b61b347ca10336c21e059fe1184e`
+against `fcaf2c07e084bacedd0cd61af26903558a184ed1`, with the tracked hooks
+and the xvfb display. Native, ASan and TSan passed in 282, 248 and 259
+seconds. Bootstrap comparison took 106 seconds. The IDE, language, linker,
+WASI and target checks passed. All five Windows and Apple handoffs passed in
+166 seconds. Site packaging reached the Playwright asset build, where the
+cached Chromium headless shell exited 127 because `libnspr4.so` was absent.
+No browser assertions or deployment checks ran, so this tree is not qualified.
+Installed Debian's `libnspr4`, `libnss3`, GTK, ATK, GBM, ALSA and related
+Playwright runtime libraries. The cached Chromium binary now starts under
+Xvfb and reports its version. The failed hook log is retained under
+`.git/modules-qualification`.
+
+The reconciled gate on tree `eb5a932ee894760ee76a55e3156a6cdac0636302`
+against `5ec2b7b28c351a268594e4598cdcfdb93ad532a7` started at 09:27:25 UTC
+with zero queue wait. The missing Chromium libraries were installed before
+this run. Native, ASan and TSan passed in 256, 221 and 231 seconds.
+Bootstrap, IDE, language, linker, WASI, target, LLVM and all five platform
+handoffs passed. Site packaging passed. The parallel browser and Node phases
+then contended for this machine's 7.68-CPU cgroup quota. Playwright reported
+eight stalled cases, and the Node compiler-threads case timed out at 120
+seconds. The outer gate ended at 09:47:29 after its browser sibling was
+terminated. No archive, deployment verification or commit was produced.
+This run is retained as a host-capacity failure after the browser dependency
+repair.
+
+While the browser-capacity retry was idle, main advanced to
+`77ca1a6b3d7dc1ac819d93b1f11dcc9ba96e207c`. The staged Modules files were
+stashed, fast-forwarded, and applied without conflict. The inventory base
+marker now names that revision. The range-loop compiler changes are retained
+in the candidate and require a fresh complete gate.
+
+The first stable-workspace gate on tree `5eed8fa71f1c36c16dfaad6f9a63e201858d9403`
+against `77ca1a6b3d7dc1ac819d93b1f11dcc9ba96e207c` started at 09:59:57 UTC.
+Core lanes passed in 271, 231 and 251 seconds. The retained workspace then
+entered its first LLVM cross-reactor build. I stopped it at 10:13:37 after
+123 of 1,788 actions because the 20-minute gate could not finish that cold
+dependency build. The exact candidate workspace and all partial products
+remain under `~/.cache/tower/precommit`.
+
+The same candidate's independent pinned LLVM build completed at 10:34:58 in
+18m11.485s with ten build jobs. It linked `tower-llvm.wasm` and
+`tower-cross.wasm`, generated the compiler project package, and kept the
+Ccache launcher in both CMake rule sets. This is dependency preparation, not
+a qualification result. The next tracked hook will reuse those stable outputs.
+
+Main advanced to `b1e14199d` while the stable LLVM dependency preparation was
+running. The staged Modules files were stashed, fast-forwarded, and applied
+without conflict. The inventory marker now names this base. The fresh gate
+must include the updated WASI driver sources and the retained compiler caches.
+
+The exact-tree gate on candidate `8c3fa333cc79562dfb72b09aa91f41e9f6350064`
+against `b1e14199d987d169c1d8713e9abce4bd84dc1213` started at 10:39:03 UTC
+with zero queue wait. Core native, ASan and TSan checks passed in 268, 230
+and 249 seconds. Bootstrap, IDE, language, hosted ELF, WASI, linker, portable,
+threaded, LLVM and package checks passed. Site packaging and all platform
+handoffs passed. The parallel Playwright and Node phases exceeded the
+twenty-minute gate. Playwright recorded the desktop compiler-project case at
+its four-minute timeout and a mobile graphics reload case at 31.5 seconds,
+while Node tests were still executing. The tracked pre-commit hook terminated
+the recipe at 10:59:04 UTC with timeout exit 124. No commit was created.
+
+The retry candidate `812ac5b914dcacc0af7a3d20897c4428ef0824ee` used the same
+base and passed the full core and packaging phases again. Its browser and Node
+phases ran in parallel with the fixed release recipe and reached the twenty-
+minute timeout at 11:20 UTC. As a host-capacity diagnostic, I ran the same
+candidate's release phase serially with a private `-j1` make wrapper and the
+stable build directories. The desktop compiler browser cases then completed
+in seconds to 1.3 minutes, but mobile graphics cases still stalled or failed
+under the machine's 7.68-CPU cgroup quota. I terminated that diagnostic before
+its full suite and removed its temporary wrapper and log. It is not a Jenkins
+qualification result.
+
+The inventory review found two editor descriptors absent from its first table.
+It now records the VS Code language configuration and TextMate grammar
+alongside the editor package manifest. Evidence, research and fixture JSON
+files were checked and remain test data rather than project selectors.
+
+Main advanced to `143cb62db` while the browser diagnostic was running. The
+staged Modules files were stashed, fast-forwarded, and applied without
+conflict. The upstream release driver now reserves one packaging slot and the
+local pre-commit budget is fifteen minutes. The inventory marker was updated
+to this base. The next qualification must use the current driver and exact
+base. The earlier twenty-minute runs remain recorded as measurements of the
+preceding driver.
+
+Main then advanced to `76657819d` while the staged-tree request was waiting
+behind other Jenkins release jobs. I cancelled the stale queue item, stashed
+the staged Modules files, fast-forwarded, and applied them without conflict.
+The inventory marker now names this base. The temporary Jenkins branch and
+commit for `143cb62d` are retained only for audit until their queue result is
+closed.
+
+Main advanced to `3c73d1d05` while the current-base Jenkins job was running.
+The staged Modules files were reconciled again without conflict. The inventory
+marker now names this base. The staged tree is ready for a fresh temporary
+Jenkins qualification after the active release job completes.
+
+Main advanced again to `678cbe2de911b80722027c0e4bcc08c90c64b239` while the
+staged Modules files were waiting. I preserved the candidate, fast-forwarded
+main, reapplied the five files and updated the inventory marker. The current
+candidate's direct compiled-object smoke and full fixture check passed with
+LLVM 19 and QEMU. Jenkins build 432 for the previous temporary commit was
+aborted in the Node semantic-port phase after 1,446,009 ms. Build 433 is
+running for the new main revision and is not evidence for this candidate.
+The candidate still requires a complete exact-tree recipe before its commit.
+
+Main advanced to `e2dfa82d8cb0ae30cd29e70c4774633d2dc69c69` during the first
+commit-gate base check. The candidate was preserved, main was fast-forwarded,
+and the five files were reapplied. The layout-query changes are now part of
+the candidate's compiler and bootstrap inputs, so its exact-tree full recipe
+must run again.
+
+The first exact-tree local gate on staged tree
+`8dc44391df2c4d92b1c0176450dfda729ade8159` against `e2dfa82d8cb0ae30cd29e70c4774633d2dc69c69`
+started with zero local queue wait and exited at the 900-second budget. Core
+native, ASan and TSan completed in 324 seconds. Bootstrap comparison took 124
+seconds, IDE/reactor tests 45 seconds, language checks 65 seconds, linker
+handoffs 16 seconds, portable and threaded reactors 17 seconds, hosted ELF 11
+seconds, WASI tests 102 seconds and site packaging 37 seconds. Playwright and
+the Windows/Apple handoff lane were still running when the gate terminated.
+No commit was made and the tracked processes were reaped. The warm workspace
+retains the completed build directories for the next exact-tree retry.
+
+Main advanced to `e5defa1326f0cd121d8ee56d87f83afbc439a743` while the first
+retry was being prepared. I preserved the candidate, fast-forwarded main and
+reapplied the five files. The new match-echo fixture and gameplay source are
+now part of the compiler/test inputs. Jenkins build 433 for the preceding
+main revision was aborted after 1,401,756 ms during its release run. The
+candidate needs a fresh exact-tree gate against this base.
+
+The warmed retry on staged tree `bdff547d407f8dd968b98a29674e8acd42da4afd`
+against `e5defa1326f0cd121d8ee56d87f83afbc439a743` again reached the 900-second
+local limit. The core lanes took 330 seconds, bootstrap 115 seconds, IDE and
+language checks 68 seconds, hosted ELF 23 seconds, portable/threaded reactors
+29 seconds, LLVM packaging 46 seconds, native/target links 17 seconds, site
+packaging 37 seconds and WASI tests 92 seconds. Playwright and platform
+handoffs remained in progress when the timeout terminated them. No process
+remained afterward and no commit was made. The host-capacity failures are
+retained separately from a Jenkins result.
+
+Main advanced to `787d0003883f457f65cda63ba00498872501e22a` while the retry
+was being recorded. I preserved the candidate, fast-forwarded main and
+reapplied the five files. The new ARM64 Mach-O evidence is now in the
+compiler/package inputs. The candidate needs a temporary Jenkins qualification
+commit against this current base before the final main commit.
+
+Main advanced to `4503153de806f6ce1e5a8a2321b215a0956f3b04` while Jenkins
+was queueing the retry. I preserved the candidate, fast-forwarded main and
+reapplied the five files. The event-storage and match-scoring inputs from this
+revision are now included. The earlier candidate's Jenkins build 439 is
+retained as an incomplete timeout record. A new exact-tree qualification is
+required against this base.
+
+## Modules: candidate reconciled onto `c56aee768` (2026-12-10)
+
+The upstream main branch advanced from `4503153de` to `c56aee768` while candidate `cef67ab0bf2d424ff45e973f4477eea6a5000c37` waited in Jenkins. I canceled the stale qualification queue item and restored the candidate files onto the new base. The next qualification must use the reconciled tree and current main tip.
+
+## Modules: candidate reconciled onto `7891a426` (2026-12-10)
+
+Upstream main advanced from `c56aee768` to `7891a426` while candidate `297018b2e3cc78274d59a3327201b69f56d2edee` waited behind Jenkins build 443. I canceled the stale qualification queue item and restored the candidate files onto the new base. The next qualification uses this reconciled tree.
+
+## Modules: candidate reconciled onto `63482db` (2026-12-10)
+
+Upstream main advanced from `7891a426` to `63482db0` while candidate `caae2c63a663cf943be7595851061e740b96693b` waited behind Jenkins builds 444 and 445. I canceled the stale qualification queue item and restored the candidate files onto the new base. The next qualification uses this reconciled tree.
+
+### Modules handoff and local qualification on 63482db04
+
+The owner requested a status update and continuation. The archive fixture passed on the current bootstrap, with the reference program printing 5, 26 and -7. The current qualification blocker is the 900-second local deadline. The last two local attempts reached browser and platform validation but did not finish. The revised upstream internal.sh overlaps independent target checks with site verification. The next larger project choice is the native compiler's installed module set, still read by CMake from scaffolding/builtin_modules.txt.
+
+Correction to the queue history above: item 2275 had already become build 442. Jenkins reports ABORTED after 168 seconds. The temporary qualification branches had been pushed without the required hook. All five stale Modules refs were preserved locally and withdrawn from origin with the tracked hook enabled. No main commit was published by Modules.
+
+The active command is the tracked local commit hook under xvfb-run, followed on success by a fetch and exact tree/base check before a normal push. Queue wait is zero. Its console, tested identity and exit status are retained under .git/modules-qualification/<tree>.local.*. The hook owns the isolated precommit workspace. On exit, verify its descendants have stopped and release the Xvfb display. Preserve the console and staged files if qualification fails.
+
+The local run on tree f12f0e3a171b8cdde75f6bd52b553b0fff75f96f stopped during the core lanes after 268 seconds. Its 900-second budget had 757.437 seconds left on entry to internal.sh. I interrupted it based on a mistaken reading of the depfile code: the three-byte copy of ".d" includes the NUL. With MALLOC_PERTURB_=85 the original entry wrote transformed.o.d correctly. The hook, both timeout groups and the display exited. The prior evidence remains under .git/modules-qualification/f12f0e3a171b8cdde75f6bd52b553b0fff75f96f.local.*.
+
+The next run uses the tracked hook and the same bootstrap, stages, jobs and test inventory. A machine-local, read-only Git transport serves only the four checkout submodules at their normal pinned revisions. A trial checkout of the pinned LLVM source took 22.9 seconds using the local repository. The host has eight physical cores, sixteen logical CPUs and a quota of 7.68 CPUs. For the next run the command uses logical CPUs 0 through 7, one per physical core. The temporary loopback git-daemon is owned by the hook wrapper and exits when that command returns. All timings, elapsed duration and the tested tree are recorded in .git/modules-qualification/<tree>.local.*.
+
+Tree 2906307c204cef19e6001377eee18370bf916fdb qualified against base 63482db04 only through the component stages. Overall qualification failed with exit 124 at the 900-second deadline. The local queue wait was zero. Setup consumed 29.3 seconds compared with 142.6 previously. Native, ASan and TSan passed together in 177 seconds. The bootstrap comparison took 100 seconds, LLVM reactor packaging 39 seconds, site packaging 39 seconds, WASI 80 seconds, Node 309 seconds, deployment 71 seconds and all platform handoffs 452 seconds. With two workers, Playwright logged 50 successful cases out of 217 scheduled before timeout. There was no accepted site archive or commit. The display, transport and build descendants exited. The console and exact-tree record are under .git/modules-qualification/2906307c204cef19e6001377eee18370bf916fdb.local.*.
+
+Main advanced to e673f84ad during this run. The incoming changes touched the Intgine Tower benchmark and its journal. All five staged candidate files were restored on that base. The next measurement runs the full frozen browser inventory on the retained package, with four workers on the same eight physical cores, to distinguish scheduling pressure from case runtime. The diagnostic uses the previous package and cannot qualify the new tree.
+
+Four-worker browser diagnostic on the complete package from 2906307c204cef19e6001377eee18370bf916fdb: the release command with --workers=4 --reporter=list ran all 217 scheduled cases, 215 passed and two suite-defined skips, in 750 seconds including startup. Node, build and platform jobs were idle for this diagnostic. The slowest file was the desktop compiler first-edit suite at 7.2 minutes, including the shader emitter edit's clean, restored and retained builds. The retained console and result are .git/modules-qualification/2906307c204cef19e6001377eee18370bf916fdb.browser-four.*. No browser helpers remained. The Intgine objective changes in 07d1fc747 did not alter the files in the build inventory. A separate isolated comparison is measuring the entity storage fixture using smaller page populations while preserving multi-page behavior under both pointer widths.
+
+The entity-storage comparison kept every Graph, Fast, LLVM and Foundation path. The stock matrix took 60.819 seconds alone. Raising the small payload alignment to span three pages with 17 owners and two pages with ten entities per publishing stage took 59.672 seconds. Both passed. The 1.147-second difference does not justify changing the original fixture's coverage or layout. The experimental clone was removed. Per-phase CPU and elapsed evidence is under .git/modules-qualification/storage-{stock,smaller}.log.
+
+The candidate browser runner now selects four workers for a Linux release with at least eight affinity CPUs, 7.5 CPUs of effective quota and 16 GiB memory. The existing six-worker ceiling and low-capacity fallback are retained. The complete isolated four-worker browser run passed. The integrated experiment below uses the standard tracked hook to exercise the runner with Node, packaging and deployment in flight. It changes only browser scheduling. Every test and assertion remains in the inventory.
+
+Tree b44240d8115d30e7c7921cffab0eeea0de07f855 on 07d1fc747 started at 17:00:23 UTC with no queue wait. Setup took 29 seconds, core 173, bootstrap comparison 101, LLVM packaging 33, site packaging 38 and WASI 98. With four browser workers the compiler-reset case reached its invalid second unit but timed out after 30 seconds waiting for a diagnostic behind the first unit. The trace and page snapshot are under .git/modules-qualification/b44240d8-browser-failure/. After that test failed and main advanced I stopped the run at 17:10:59. The recorded exit is 1 and no commit was created. The hook, display, transport and build processes exited.
+
+On 39fdc66da the fixture applies the identical missing import to the first unit in recipe order and also checks that the diagnostic identifies that unit. The preceding positive edit, generation ownership, executable result, hover and reset assertions all remain. The changed case passed in 33.5 seconds in a private checkout against the packaged site, with the normal desktop release command and four workers available. See .git/modules-qualification/compiler-reset-first-unit.log. Its checkout, display and browser processes were removed. The next hook invocation qualifies the entire reconciled tree with the same process and cleanup points described above.
+
+Qualification on 39fdc66da, tree e488f7c0a652c2859b271c8ebabbabc23132e3f4, ran from 17:15:05 to 17:30:05 UTC with zero queue wait. Setup took 28.1 seconds and core took 175 seconds. The LLVM reactors, site packaging and WASI checkpoints took 37, 40 and 85 seconds respectively. Playwright logged 73 passes, one failure and the two suite-defined skips before the 900-second deadline. The revised compiler-reset test passed under load in 1.8 minutes. The mobile archived-script test expected host stdout within ten seconds while compilation was still running. Its failure snapshot recorded the expected host line immediately afterward. The case now first waits for the same Finished status checked by the original test, using the execution suite's existing 30-second startup bound, and then checks the exact host text. The desktop and mobile cases passed together in 19.8 seconds. No tests or assertions were removed. The failure evidence and timings are under .git/modules-qualification/e488f7c0-browser-failure, e488f7c0a652c2859b271c8ebabbabc23132e3f4.local.* and retained-startup-readiness.log. All release and diagnostic processes exited.
+
+The compiled-object entry now also owns the AArch64 reference executable's linker, entry symbol, static flags and order of the three link inputs. TOWER_PROJECT_TARGET=reference runs the complete graph from the same project.tower entry. The compatibility driver's reference recipe delegates to Tower. Failed linking keeps the previous executable and removes the temporary output. With the machine idle, building the entry and running the complete reference target took 2.450 seconds stock. After changing helper.scale from multiplying by 3 to multiplying by 4, the edited run took 2.442 seconds and a fresh output directory took 2.461 seconds. QEMU printed 5,26,-7 before the edit and 5,33,-11 afterward. All seven edited products matched clean output byte for byte. The stock reference executable matched the old raw LLD command and the compatibility Make check. The edited executable digest is 07406f544af17155f476355b0319bb5956d4640c480196d1912e87ef14a0fa83. An invalid target failed before compilation and deliberately hiding guest.o caused a failed link without replacing the executable. The commands and outputs are reproducible from the fixture README and .git/modules-qualification/reference-link.log. The next compiler migration is the 130-entry builtin resource inventory shared by native installation, browser packaging and bootstrap verification.
+
+The local hook for reference-target tree cd1956ea6ddb026f24687e2cd5433f43a419a38f began at 17:32:20 UTC with zero queue wait. Main advanced from 39fdc66da to 330e020cc while the core checks were running. I stopped the obsolete run at 17:34:45 UTC after the address-sanitizer lane finished in 108 seconds. Its console, result and ten-second samples are under .git/modules-qualification/cd1956ea6ddb026f24687e2cd5433f43a419a38f.local.*. The main checkout fast-forwarded with the new spawn-point source, test and journal preserved. The next run uses the same documented hook and collects elapsed stage and browser checkpoints. Monitor until it exits, then close its loopback Git transport and verify all browser and test processes have exited.
+
+On 330e020cc, tree bf5a1d1ee41712b38cffca06c90292bde559043f ran from 17:35:46 to 17:50:46 UTC. Local queue wait was zero. Checkout took 29.3 seconds, native/ASan/TSan 173 seconds, IDE 47, Linux linker handoffs 23, portable reactor 9, threaded reactor 30, LLVM 33, site packaging 38, WASI 100 and native/target links 48. The standard 217-case Playwright command started about 6 minutes 27 seconds into qualification. Both repaired assertions passed under combined load. At exit 124 the runner had reported 74 successful cases, zero failures and two documented skips. Node and platform handoffs were still running, and deployment verification and the final archive were pending. No main commit or pushed revision exists for the candidate. Its full log, exact tree/base identities and ten-second checkpoint series are .git/modules-qualification/bf5a1d1ee41712b38cffca06c90292bde559043f.local.{log,result,checkpoints.tsv}. The hook, Xvfb, Git transport, compiler and browser children exited.
+
+The native compiler from this exact checkout built both configured import orders. Each printed 7,15; changing only the left value from 3 to 5 produced 11,15, and an empty output directory produced identical executable bytes. The direct compiler output is under .git/modules-qualification/bf5a1d1ee41712b38cffca06c90292bde559043f.importers.log. The pending standalone browser measurement uses the retained site and the same four-worker release configuration with all sibling build and packaging stages idle. It runs in the hook's retained source directory under xvfb-run and a 900-second timeout. The wrapper owns the display and all children until the result under .git/modules-qualification/bf5a1d1ee41712b38cffca06c90292bde559043f.browser-only.* has been written. Preserve the stage evidence and unpublished changes.
+
+The complete standalone frozen browser run on bf5a1d1ee41712b38cffca06c90292bde559043f passed on the retained deployment manifest 0c03bc2601618c8d28563ca81706177406be7821cc3a79f0012e6c824ec7245f. From 17:51:17 to 18:03:48 UTC, 215 cases passed and the two expected cases skipped across desktop and mobile. The desktop compiler-first-edit file took 7.3 minutes. The shader emitter case took 5.0 minutes across the clean, restored and retained builds. Console, timing and package identity are under .git/modules-qualification/bf5a1d1ee41712b38cffca06c90292bde559043f.browser-only.*. During these 751 seconds, with sibling build stages idle, this machine consumed 5,497.1 CPU-seconds. The release run allowed about 513 wall seconds after preparing the site. At the 7.68 CPU quota the remaining allocation was about 3,940 CPU-seconds before any concurrent Node or platform work. Browser scheduling alone cannot close the measured gap. The full recipe remains unqualified. The display and browser descendants exited. Main advanced through 7f700ccde to 53a2913b6 during the standalone measurement and reconciliation. I retained the evidence against its tested tree and fast-forwarded with both Intgine spawn-pose and player-lifecycle changes and the upstream journal intact. Inspect the first-edit and platform checkpoints before simplifying fixtures. Share verified setup within the related end-to-end checks while preserving the separate shipped, retained and fresh compiler oracles.
+
+The exact-tree retry for 632ebfee0c62c7db536c8bbcee6396101ae000cc on 53a2913b6 started at 18:04:36 UTC with zero local queue wait. All three native lanes passed in 173 seconds, the LLVM phase in 33 seconds, site packaging in 37, WASI in 108 and native/target linking in 48. Both repaired browser cases passed under combined load. The local deadline returned 124, with 74 browser cases passed, zero failures and the two expected skips. Node and platform handoffs had not finished, and deployment and final archive verification were pending. Checkpoint samples and console are under .git/modules-qualification/632ebfee0c62c7db536c8bbcee6396101ae000cc.local.*. The hook failed and created no commit. The native compiler from this exact tree independently built the archive and reference executable both through project.tower and through the full Make check. Both routes produced identical binaries, and QEMU printed 5,26,-7. The native check command output and hashes are in .git/modules-qualification/632ebfee0c62c7db536c8bbcee6396101ae000cc.reference.log.
+
+The subsequent main at 4cc9646d7 adds Intgine ownership and pickup behavior. The shared journal and these changes are preserved. No build recipe or machine allocation changed. The unpublished candidate is reconciled and remains blocked on the 900-second complete qualification. The previous two integrated runs on successive bases both reached exactly 74 browser passes before timeout. The complete 751-second standalone browser run used 5,497.1 CPU-seconds. Starting it with about 510 seconds of release time left at a 7.68 CPU quota provides under 4,000 CPU-seconds even before charging Node or platform verification. The remaining work is to reduce actual release work or advance site readiness enough to permit the complete suite, then qualify the current exact tree, commit and push. No test was removed. The temporary reference directory, displays, Git mirrors, samplers, compiler and browser processes have exited. The measured checkout and local evidence are retained.
+
+### Modules compiler resource catalog and browser package, 2026-12-10
+
+The compiler resource selection is now an executable Tower entry in
+`scaffolding/tools/builtin_modules.tower`. Evaluating that entry with the pinned
+compiler, `--jobs 1 --interpret`, emitted the former 130 paths in order and
+reproduced the 4,374 bytes of the old list (SHA-256
+`a231391ca9f1ab1bc4aff581b3839171f2d94bf334e61eaca21406c8f3640d41`).
+Native bootstrap, compiler source packages, CMake installation, Pong, WebGPU
+source archives and playground packaging read the checkout being built. The
+packagers can still open a historical checkout with only the text inventory.
+An existing Tower entry with an invalid initializer failed in native, Node and
+shell consumers even with a valid legacy list beside it. Bootstrap copy checks
+passed for an extra nested project resource and all four stale flat members.
+
+In a disposable checkout, adding `library/catalog_check/extra.tower` as member
+131 gave identical generated inventories and identical installed bytes for
+every member on the edited and clean native configurations. The stock configure
+took 944 ms, the edited configure took 583 ms and a new configure took 974 ms.
+The edited and clean catalogs have SHA-256
+`c347fe3d900e3b5bc27c91d5b82e2b06bbdacc98f50c701e347029296878300b`.
+Pong emitted the same catalog and the WebGPU ZIP included the new file.
+The compiler project source collector saw the new file using a packager built
+before the fixture edit. The complete legacy project package succeeded. Using
+objects from the old source root for a full package of the disposable checkout
+correctly rejected their mismatched depfile paths. The exact-tree recipe builds
+the objects at the matching root.
+
+For the editor, the Tower asset packager copies the individual sources, writes
+the public name list and bundles the same text in `builtin-sources.json`.
+The UI and canonical worker can now load all source text with one request.
+The packaging test compared every source and its order against the standalone
+URLs. The three focused Node cases, full site packaging with retained reactor
+inputs, and both navigation/isolation browser cases passed. Alternating fresh
+Chromium contexts for the released site before and after the change gave
+876/884/855 ms and 669/670/647 ms respectively from navigation until Complete.
+The UI's 130 individual Tower URLs fell to zero. No test was removed. Measurements
+used the idle Modules i7-11700KF with Node 22.23.5 and the locked Chromium.
+Detailed logs and hashes are in `.git/modules-qualification/builtin-catalog/`.
+
+A tracked-file inventory audit found one omitted manifest, the ordered 74 paths
+in `scaffolding/compiler_project_test_sources.txt`. The inventory now includes
+it. I stopped the in-flight hook for tree 60dae0979178885eca37c88e658d946b12ed8899
+before committing. It ran 110 seconds, including checkout and part of the
+native/sanitizer builds, with zero queue wait. Partial timings are in
+`.git/modules-qualification/60dae0979178885eca37c88e658d946b12ed8899.local.checkpoints.tsv`.
+
+On main 6c724f522, the hook tested catalog tree
+`6c07a63f3067ee0c3ba1f663c24c3eaa3f21961d` from 18:50:49 to 19:05:49 UTC.
+Local queue wait was zero. The complete native, ASan and TSan lanes passed in
+175 seconds. Bootstrap comparison took 101 seconds, IDE 48, Linux linker
+handoffs 23, portable and threaded reactors 8 and 31, LLVM reactors and
+compiler project packaging 40, site packaging 39, WASI 102 and native/target
+links 46. The Windows tooling and Metal inputs were verified. The hook timed
+out during Node, window packaging and the four-worker browser suite. At the
+deadline 81 browser cases had passed, zero failed, and two documented skips
+were reported. Deployment verification and the final archive were pending.
+The hook returned failure and produced no commit. Console and ten-second
+checkpoint samples are under `.git/modules-qualification/6c07a63f3067ee0c3ba1f663c24c3eaa3f21961d.local.*`.
+
+An isolated resolver experiment sorted registered virtual paths and used binary
+search for uploads and reads. A single native process registered, looked up,
+replaced and checked all 3,493 tracked Tower paths. Median wall time on core 6
+went from 45.96 to 9.63 ms in forward order, 44.68 to 12.73 ms in reverse order
+and 99.41 to 12.01 ms with shuffle seed 7351. For the application comparison
+I rebuilt the parser unit and relinked the portable reactor with the same
+remaining objects, SDK and link arguments in both arms. Running
+`compiler-entity-matrix.test.mjs` and `module-resolution.test.mjs` serially
+on each reactor gave 15 passes each in 68.273 and 67.874 seconds. A single
+pair does not establish a release-level speedup. I excluded the trial from
+the candidate. The fixture, patch and receipts are under
+`.git/modules-qualification/input-lookup/`. The trial processes and checkout
+are closed. The packaged candidate's full standalone Playwright run uses the
+hook's retained source and locked Chromium, with sibling jobs idle. Its wrapper
+owns the display and browser descendants until
+`.git/modules-qualification/6c07a63f3067ee0c3ba1f663c24c3eaa3f21961d.browser-only.result`
+contains the terminal status.
+
+Standalone Playwright on 6c07a63f3 completed from 19:10:39 to 19:22:04 UTC
+with 215 passes, two expected skips and exit 0 on deployment manifest
+`140e93cdc06025bfc7b30da1fc3751b0c13e83bc7cd862a74b71aeee885d6fd9`.
+The 685-second run used 4,984.2 CPU-seconds with the sibling lanes idle.
+The previous standalone run needed 751 seconds and 5,497.1 CPU-seconds.
+The desktop compiler-first-edit file took 6.9 minutes, including 4.8 minutes
+for the shader emitter's clean, edited, restored and retained comparisons.
+The browser and display were reaped.
+
+The native build also consumes the Tower depfile for the catalog, so editing
+only an imported selector triggers installation on an ordinary Ninja target.
+In an isolated checkout, the edited configuration and clean configuration
+installed identical 131-member resource sets (786 and 1,047 ms). A second
+import-only edit was picked up while building the native compiler bytes object.
+A malformed import was rejected, and the last good catalog remained intact.
+Repair reran configuration and the next build had no work. The playground
+packager requires the catalog's output parent directories to be real
+directories. The native compiler project packager accepts an empty bootstrap
+override with the same meaning as the shell launcher. The resulting current
+compiler project and browser source payload matched the verified package
+byte for byte. Results are under `.git/modules-qualification/builtin-catalog/`.
+The current base includes the upstream Intgine ghost changes. Inspect the
+compiler-first-edit and platform checkpoints for shared setup and redundant
+fixtures before reducing any test. Preserve the two pointer widths, target
+reactors, editing transitions and retained failure cases.
+
+The December 10 hook on base 194e95ecf91151b0d57314c14a8f864d6ab76f7d
+tested tree 5eb83d70a3a05d4ed93efeab5d1ee92ad45ac72b from 19:24:13 to
+19:39:13 UTC. Local queue wait was zero. The hook spent 31 seconds preparing
+the checkout, then invoked internal.sh with 869.090 seconds left. All three
+core lanes passed in 175 seconds. Bootstrap comparison took 100 seconds,
+IDE 47, Linux linker handoffs 23, portable reactor 8, threaded reactor 30,
+LLVM reactors and compiler packaging 42, site packaging 38, WASI 108, and
+native and target link checks 46. The hook verified Windows tooling. It
+timed out during Node, Metal handoff and Playwright with 79 browser passes,
+zero reported browser failures and two expected skips. Deployment and final
+archive verification were still pending. The recipe returned 124 and the
+commit failed. No branch was published.
+
+All 234 files listed in the packaged deployment manifest independently
+matched their SHA-256 values. The manifest was byte-identical to the full
+215-pass, two-skip standalone browser run, and the playground sources and
+tests were unchanged between those two trees. The checksums, console, terminal
+status and ten-second samples are in .git/modules-qualification/5eb83d70a3a05d4ed93efeab5d1ee92ad45ac72b.*.
+Starting Chromium around six minutes into a 15-minute run leaves less than
+4,150 CPU-seconds at this machine's 7.68-CPU allocation, before the Node and
+platform lanes. The standalone browser run used 4,984 CPU-seconds. The stock
+graphics file accounted for 531 cumulative case-seconds and first-edit for
+524. Inspect these checkpoints for duplicated compiler setup, simplify fixtures
+and combine related assertions while retaining device-specific behavior,
+separate failure modes, cold builds and retained-oracle comparisons. No test
+was removed. The hook's compiler, browser, display, transport and sampler are
+closed.
+
+Separate diagnostic runs use the same immutable packaged checkout and write
+the Node and export checks, platform handoffs, deployment verification and
+archive readback to .git/modules-qualification/5eb83d70a3a05d4ed93efeab5d1ee92ad45ac72b.postcheck.*.
+The terminal status of each run and closure of its children determine its
+cleanup point. Publication still requires the full hook.
+
+The next compiler integration is to consume the configured import's typed
+properties at the retained request. The existing frontend_module_instance
+keeps configured scopes distinct, and sem_module_record attaches the typed
+binding's supplier to the import target. Use the actual binding and recorded
+source reads to identify affected consumers through Temporal. The acceptance
+fixture should change only the browser importer's policy, compare the retained
+and fresh compile, inspect both importers' read records, and reverse their
+import order. The existing configured_request example only observes the value.
+
+The separate checks started at 19:39:35 UTC on that exact checkout. Node
+completed 535 cases in 197.020 seconds with 533 passes and two skips.
+Browser-exported executables and linked libraries passed. The combined Node
+and export command exited 0 at 19:42:53. Linux package verification finished
+at 19:42:25 for Windows tooling and the Metal, window, bound-vertex and
+display handoffs. Local deployment verified desktop, mobile and native Linux
+browser behavior and served all 234 expected assets. At 19:40:34 the archive
+readback had compared every archived member against the site. The retained
+diagnostic archive was 98,740,458 bytes with SHA-256
+17bfadaf480a069dd14c8ee29410b157e7a4fb567ab979744f8cb3dd56c56677.
+All separate commands exited 0. Their receipts supplement the failed
+900-second qualification. They cannot authorize a commit or push. Preserve
+the exact staged tree with this final journal entry outside the index.
+The temporary 613 MiB Metal checkout and eight interrupted Chromium profile
+and artifact directories were removed after confirming process exit. The
+complete platform packages, diagnostic site archive, deployment report and
+timing receipts are retained. The filesystem has 275 GiB available.
+
+### Editable compiler test source catalog, December 10
+
+On main adaff62df, the remaining text manifest selected 74 companion tests,
+examples and formatter expectations. The executable selection now lives in
+scaffolding/tools/compiler_project_test_sources.tower. It shares the path
+writer with the builtin module entry. The native packager interprets the
+selected checkout's entry with the chosen bootstrap and validates every path
+before packaging. Historical checkouts without that entry keep their original
+text selection. The bootstrap provenance JSON records historical files and
+was preserved.
+
+The stock interpreted output matched the 74 original lines byte for byte
+(SHA-256 3fbc1e7446e4c1a5473c23744095d6f78eae9991e8098e9c0c4fbd0c29bf50a6).
+The 130-line builtin entry retained its original bytes. The historical
+checkout produced the identical complete compiler package with the new
+packager. I built the tool through playground/scripts/build-bootstrap.sh
+--tools package_compiler_project. In a disposable source tree I added
+an imported selector to the test catalog. Its stock implementation did
+nothing. Editing just the selector added tests/modules_catalog_probe.tower.
+The archived source itself ran with the pinned interpreter and printed 75.
+The complete recipe apart from that one source was equal to the stock JSON.
+
+The package command took the disposable source, parser build, LLVM build
+and output directory, with no gzip cache argument. Both trials ran on core
+6 with sibling jobs idle. The import-only edit into an existing output took
+7.986 seconds and a clean package into an empty output took 7.862 seconds.
+All 12 files matched exactly. Reverting the selector restored all 12 stock
+files. A bad Tower function or a path containing a parent traversal failed
+selection without changing the previously published output, even with the
+original text manifest present in the test checkout.
+
+The packager correctly rejected the first fixture, which pointed at a
+different checkout's absolute compiler dependency paths. For the isolated
+comparison I copied the parser and LLVM builds and relocated their depfile
+and Ninja path prefixes without changing object code. The retained native
+packager from before the migration and the new packager then produced
+identical stock packages at those same paths. Two support archive byte counts
+differ between build locations, so only same-location builds were compared
+for byte equality. Independently, the old release checkout and original
+build paths reproduced the full historical package byte for byte. Checks,
+timings, the changed JSON and sha256sum records are under
+.git/modules-qualification/compiler-test-catalog/. I compared the retained
+compressed JSON with the clean package before deleting the 813 MiB disposable
+checkout and builds. The filesystem has 275 GiB free. The overall 15-minute
+release gate is still pending on this tree.
+
+The normal hook tested tree a72b330b7b8cd6da3d8f87927d14f49fd5317905
+on adaff62df from 19:58:33 to 20:06:51 UTC. Queue wait was zero. The
+three native lanes passed in 174 seconds, bootstrap comparison in 100, LLVM
+reactor and compiler packaging in 41, site packaging in 38, WASI in 112
+and native/target links in 46. All 234 packaged assets matched the site
+from the completed 215-pass browser run. The current target advanced to
+9b2c82926 during validation, so I stopped the older-base hook. Its recipe
+exited 143 with 20 browser passes, no browser failures and two expected
+skips. The checkout was fast-forwarded with the local work preserved. The
+partial console, samples and manifest checksums are under
+.git/modules-qualification/a72b330b7b8cd6da3d8f87927d14f49fd5317905.*.
+The temporary browser profiles, display, git transport and sampler are closed.
+
+### Building the retained-unit driver from Tower host imports
+
+The optional Linux x64 target tower-retained-units failed to link on the
+unmodified native configuration. llvm-nm showed that both retained-unit-driver.o
+and retained-unit-platform.o defined temporal_record_region, temporal_record_load,
+temporal_record_store, temporal_record_move and temporal_record_fail.
+The first trial combined both import closures and exposed incompatible native
+clock_gettime declarations across the previously separate units. I discarded
+that trial. The platform's original imports are now a checked-in Tower module.
+The existing temporal-frame-v1 binding makes the driver consume the platform's
+ABI. This preserves the two object names and independent host linkage required
+by scaffolding/tests/temporal_backend/build.sh. A new native Release build with
+LLVM 19, the checked-in bootstrap and the repository's configure-only launcher
+built towerc and tower-retained-units. The platform is the sole owner of all five
+exports. The temporal backend script built the frame-leaf tool and instrumented
+client. That client completed two requests and reproduced the ordinary outputs.
+
+The two new executable entries under scaffolding/tests/temporal_units import
+the existing configured dependency through left and right. Two persistent
+products sessions and fresh direct controls ran on physical core 6, one Tower
+worker per session, without a concurrent build. On an edit only to the left
+Setting from 3 to 5, left printed 11 instead of 7. Its receipt shows one check,
+eight bodies, nine lowers and one emission, taking 461 ms versus 765 ms for the
+fresh request. Right printed 15 throughout. It ran no checks, lowers or emits,
+taking 1.65 ms versus 739 ms fresh. Both fresh requests reproduced the two
+objects and two Foundation outputs from their respective retained request.
+Both requests read shared.tower. Each observed only its own importer. Reversing
+the independent imports preserved stdout 7,15 and restoring the setting
+restored the original products. The receipts demonstrate source-file granularity.
+The same top-level Settings initializer is rejected in library-object mode by
+both the retained client and the ordinary native compiler. Production support
+for whole-program temporal compiler builds and per-option consumption is
+still open. No compiler restriction or test case was removed.
+
+The build logs, rejected library diagnostic, target and ABI evidence, compiled
+client, output hashes and individual receipts are under
+.git/modules-qualification/configured-import-consumption/. The disposable
+56 MiB checkout, tests, FIFOs and compiler processes are closed. The inventory
+also identifies the source, entry, workgroup, resource binding and target
+choices in the existing shader manifests. An independent scan matched all
+314 tracked shell, Make, CMake and selected IDE/project-file paths against its
+links. The timed release qualification on this reconciled candidate follows.
+
+### Selecting the real whole-program opcode backend on an import
+
+The Linux compiler accepts a typed Boolean literal from a configured importer
+when emitting library objects. A scalar integer literal also worked. A type
+alias or function declaration did not supply a value binding. A top-level
+aggregate, including an explicitly staged aggregate result, reached the
+library's executable-statement guard. Passing an enum's named member also
+hit that guard on this compiler. These experiments leave the compiler's
+existing library rules intact.
+
+The executable under scaffolding/tests/native_opcodes/configured imports
+plain and retained. Each module configures the same guest import with its own
+RecordOpcodes Boolean. The guest reads it through the generic property API at
+compile time. Its ordinary branch runs the native compiler with its default
+backend. Its retained branch requests BackendExecutionProfile.TemporalOpcodesV1
+for the same source. An anonymous Linux file descriptor carries the profile
+name across the pinned compiler's file-input ABI. Both the compiler and
+project close their handles after the request. The ordinary build uses no
+profile descriptor. The working directory contains only the requested object
+products and the built project entry.
+
+The checked-in compiler and current native Release compiler both built and
+ran the project on the expression parser fixture. llvm-nm showed tower_main
+in plain.o and tower_native_record_v1 in retained.o. The initial exact-source
+tests exposed two fixture implementation errors. Importing the resource and
+checkout copies of the bytes types caused incompatible external declarations,
+and an attempted bytes_u8 helper did not exist. Using the checkout types and
+host_text_terminate corrected both. The earlier scalar/aggregate controls and
+the bootstrap object digests are retained in .git/modules-qualification/configured-opcode-project/.
+
+The complete tracked pre-commit recipe on tree
+916f8164249ef7ebc51a6f50a835162d6a4d4846 and main
+9b2c8292624238d2ec29e6c67a8bbbda61282de4 began at 20:16:36 UTC and timed
+out at 20:31:36. Queue wait was zero. The native and sanitizer lanes took
+175 seconds, bootstrap comparison 102, LLVM reactors and compiler packaging
+35, site packaging 38 and WASI tests 137. The Windows tooling package verified.
+Playwright had 80 passes, zero failures and two defined skips when the overall
+deadline terminated the release. The site manifest SHA-256 was
+140e93cdc06025bfc7b30da1fc3751b0c13e83bc7cd862a74b71aeee885d6fd9.
+All 234 assets passed checksum verification. Playwright's tested source,
+test suite and configuration match the completed 215-pass standalone run.
+The integrated run did not reach complete Apple packaging and archive
+verification. No commit or push was made. The exact console, ten-second
+checkpoints and result are retained under .git/modules-qualification/916f8164249ef7ebc51a6f50a835162d6a4d4846.local.*.
+Inspect the desktop first-edit and graphics checkpoints first. Share repeated
+compiler setup and simplify fixtures while retaining both device profiles,
+each cold-build oracle and distinct failure cases. No test case was removed.
+The compiler, browser, sampler, display and transport exited. The deadline's
+incomplete Metal packaging directory and Chromium profiles were removed.
+
+With sibling jobs idle and CPU affinity restricted to core 6, rebuilding
+the edited pair of guest objects into existing output took 617 ms. Building
+the same edit into an empty directory took 618 ms. Building the project
+driver itself took 1,156 ms and 839 ms in these two cases. These are single
+observations. Neither mode claims retained compiler speedup. Changing only
+the retained Boolean to false made its object match the ordinary object.
+Reversing imports preserved both stock objects, and undo restored both. A
+wrong integer option produced the ordinary type error, "Expected bool, got
+i32". With the original configuration the two output objects matched, byte
+for byte, the plain and instrumented objects linked and executed by the
+existing native opcode differential harness. The harness passed its edited
+stdin oracle, stale-publication rejection and false-producer controls. The
+profile configures the current backend for supported whole-program guests.
+The compiler itself still needs per-option consumption and temporal support
+for its full closure. Logs, SHA-256, raw checkpoint times and the executed
+repair trace are retained under .git/modules-qualification/configured-opcode-project/.
+
+Main d7ebecaf6 brought a new language bootstrap, changed the release
+scheduler and browser tracing, and added library/reflection.tower to the
+previous text catalog. I merged the README and browser configuration
+changes and inserted reflection in its original position in the executable
+catalog. The compiler caught the now-obsolete 130-element array bound.
+The corrected entry yielded 131 paths in exactly the same order and bytes
+as new main (SHA-256 8635334dd032f5a3c0abb9455f2b36f3b85d6e2d256007cefdc3a310b2d20869).
+The 74 fixture paths also retained their exact bytes. All checked-in
+distribution files matched SHA256SUMS. The new published pin built the
+configured opcode project from its entry alone, then emitted both required
+guest ABI symbols. Receipts are under configured-opcode-project/retarget.*.
+This bootstrap changes site inputs, so the prior site's successful browser
+run cannot qualify the new tree. The full local recipe is required again.
+
+The tracked hook on f973c6c713f6141868cf8a2fd3d60b5f7d90b9b3, base
+d7ebecaf6, ran from 20:34:39 to 20:49:50 UTC including Git startup and
+shutdown. Queue wait was zero. The recipe's 15-minute qualification deadline
+expired. The core lanes passed in 182 seconds. Bootstrap comparison took 94
+seconds, LLVM packaging 42, and site packaging 43. Linux verified all five
+Windows and Apple handoffs, finishing the platform stage in 466 seconds.
+The resulting 235 site assets all passed checksum verification, and all
+74 packaged fixture texts matched their checkout files byte for byte.
+The site manifest digest is 033c390c6dd1f681e3dc987b639268acb63338f583299008579d0184339c1b0c.
+Playwright had 73 passes, no failures and two expected skips at interruption.
+
+The Node packaging fixture failed independently of the timeout. It copied
+the builtin catalog entry but omitted its new catalog_output import. I
+reproduced the missing import with a standalone TAP run. Including that
+specific file in the fixture's checkout restored the original assertions
+on stale backends, asset checksums, CNAME and missing required Chromium.
+The same test passed; no case or assertion was removed. The Node runner
+also marked in-flight test files as interrupted. The optional retained
+driver was rebuilt on the new bootstrap and linked with the instrumented
+client. llvm-nm again showed just the platform object owns the frame ABI.
+Exact console and samples are under .git/modules-qualification/f973c6c713f6141868cf8a2fd3d60b5f7d90b9b3.local.*.
+The fixture failure and repair TAP logs are under configured-opcode-project/.
+
+On the same packaged reactors, the complete standalone llvm-execution.test.mjs
+file passed all 52 tests in 39.6 seconds. Its console is in
+configured-opcode-project/llvm-execution.log. The latest main 7a44d6e67
+changed an Intgine benchmark and the journal. These changes were integrated
+without modifying the packaged compiler or the test fixture fix.
+
+The corrected exact tree e785fdccb3dca28e60fd9b1c45efe80718d0c307 on
+7a44d6e671601c6349bbe7f80409904a7556dbc6 entered the normal commit hook
+at 20:51:21 UTC with zero queue wait. The 900-second recipe deadline
+stopped internal.sh with exit 124 and the wrapper ended at 21:06:22.
+Native, ASan and TSan finished in 183 seconds, bootstrap comparison in 95,
+LLVM packaging in 35 and site packaging in 42. All five platform handoffs
+verified in 488 seconds. The corrected packaging test passed in the full
+Node run. At the deadline Playwright had reported 77 passes, no failures
+and two expected skips. Node execution and deployment verification were
+interrupted. All 235 packaged assets matched the new manifest again.
+The hook made no commit. Full console, timing samples and asset digests
+are under .git/modules-qualification/e785fdccb3dca28e60fd9b1c45efe80718d0c307.local.*
+and the adjacent .site.sha256. I closed the interrupted workers and cleaned
+eight Chrome scratch directories. The deadline leaves independent functional
+verification of the current package and full desktop/mobile suite to finish.
+
+On the frozen e785fdccb3dca28e60fd9b1c45efe80718d0c307 checkout, independent
+verification finished all 535 Node tests (533 passes and two skips) in
+196.96 seconds. Browser-exported executables and linked libraries passed.
+Windows tooling and all four Apple handoffs verified. Local deployment
+passed on desktop, mobile and native Linux. GNU tar read the entire
+98,795,177-byte diagnostic archive back against the site directory. Its
+SHA-256 is 5c5f8e9b7504c70e02f7b73e7b692e7822f2ee77da786390153a1c61e579e701.
+
+With all sibling jobs idle, the full four-worker browser suite on both
+profiles passed 215 cases and skipped its two expected cases between
+21:10:08 and 21:21:14 UTC (666 seconds, 4,800.4 cgroup CPU-seconds).
+The desktop compiler-first-edit file took 7.1 minutes, including 4.9
+minutes for the shader-emitter edit with fresh, shipped and retained
+inputs. The combined run reached Playwright about 400 seconds into
+its 900-second budget. Its remaining CPU allowance was below 3,850
+CPU-seconds even before Node, packaging and deployment. Focus on shared
+compiler setup in first-edit and graphics, simplified representative
+fixtures and related assertions in one workflow. Preserve the distinct
+cold build, invalidation and retained-edit controls and both profiles.
+No tests were removed. The standalone receipts, console, archive and
+deployment report are under .git/modules-qualification/e785fdccb3dca28e60fd9b1c45efe80718d0c307.*.
+All owned compiler, browser and display processes were closed. Two empty
+Chromium directories left by deployment were removed. Disk free was 275 GiB.
+
+During independent validation main advanced to 54a5a954c. That changes
+the actual Jenkins platform handoff history lookup. Integrate the new
+release recipe and run the complete local hook on the new target.
+
+On main 54a5a954c the exact candidate was
+3b9ae2f29ec88960f61f1f3d7d6cf39c14c0a170. The combined hook ran from
+21:22:22 to 21:37:23 UTC, with no queue wait and a 900-second recipe limit.
+Native, ASan, TSan and the packaging fixture passed. All five platform
+handoffs passed in 465 seconds. All 235 assets and the compiler project
+manifest were byte-identical to the package that passed the complete
+215-pass browser suite. Git also verified identical browser sources, tests,
+runner configuration, Node dependency lock, compiler and module examples.
+Playwright again reached 77 passes and two expected skips before exit 124,
+with zero browser failures. Node and deployment were interrupted by the
+deadline. No commit or push was made. The timeout, samples and console are
+under .git/modules-qualification/3b9ae2f29ec88960f61f1f3d7d6cf39c14c0a170.local.*.
+
+Main 3628124ba next changed the platform producer's cache verification.
+It can now reuse a verified handoff across equivalent inputs even when
+the synthetic qualification commit has a different parent. The browser
+C export test also allows more time for its initial status assertion.
+Retest the staged source with those production changes and the normal
+hooks. The functional and timing receipts above remain attributed to
+their original revisions.
+
+All 535 Node tests on 3b9ae2f29ec88960f61f1f3d7d6cf39c14c0a170 finished
+independently in 199.8 seconds, with 533 passes and two expected skips.
+Browser exports, all five platform handoffs, local deployment and archive
+readback passed. The 98,795,138-byte archive had SHA-256
+d28926f4a73b3cdedb0ed2b86bc254491a8966e20758444c60bb83640bd7064f.
+The package's content hashes and Playwright sources were identical to those
+of the complete browser run reported above. In the isolated handoff check
+for 3628124ba the first attempt used the default native cache, which predates
+the current compiler, and the C language_enums reference execution failed.
+The retry uses the native build produced by the tracked hook. Git verified
+identical compiler, bootstrap, scaffolding, CMake and submodule inputs.
+Only packages verified by the repository script enter its normal cache.
+
+The retry built and verified all five platform handoffs from tree
+c95f8af357eeff390b00f82ba7a600e69ef76e96 in 175 seconds, with the native
+and tools build locations used by the hook. The packaging receipt records
+producer 952df45924876e543d1d84ecde93bf65d381536c. The scratch checkout was
+removed. The next full hook run will verify any packages it restores.
+
+The tracked hook on a9a7d3b8a87252365977a477eefe0c4822b7a91a, base
+3628124ba9e750c695f9fb1d3371f1eb2b9b1d94, started at 21:44:37 UTC with
+zero queue wait. Native, ASan and TSan passed in 184 seconds. Bootstrap
+comparison took 94 seconds. The platform script restored all five handoffs
+from 952df45924876e543d1d84ecde93bf65d381536c and verified them in
+2 seconds; the previous integrated platform stage took 465 seconds.
+Site packaging took 42 seconds, native and target link checks 49 seconds
+and deployment verification 84 seconds. All 235 asset hashes matched the
+earlier full browser run. The executable catalog listed 74 fixtures.
+Each fixture's packaged text matched its file in the frozen Git checkout.
+
+The recipe hit its 900-second limit at 21:59:38 UTC. Playwright had 87
+passes, two expected skips and no browser failures. Node was interrupted
+with semantic-port.test.mjs in progress. The hook produced no commit.
+The console, ten-second samples, terminal status and package comparisons
+are under .git/modules-qualification/a9a7d3b8a87252365977a477eefe0c4822b7a91a.*.
+The timed-out processes exited and six owned Chromium directories were
+removed. There were 275 GiB free. The later Intgine main at 3a54b2af3
+changed benchmark sources and the shared journal during this run.
+
+A separate full functional diagnostic uses the same clean tracked files,
+detached HEAD, local compiler caches, locked tools, four browser workers,
+two device profiles and complete internal.sh recipe. The hook workspace
+lock protects the active measurement. Its process is the local command
+session 27945. Cleanup follows the archive comparison and terminal status
+in the candidate's .full-diagnostic.result. This run measures where the
+complete recipe finishes on a previously materialized checkout.
+
+The full functional diagnostic on a9a7d3b8a87252365977a477eefe0c4822b7a91a
+passed all required stages, including archive comparison and checksum, from
+21:59:59 to 22:17:27 UTC. Elapsed time was 1,048 seconds (17 min 28 s) with
+no queue wait. The warm source checkout reduced the core phase from 184 to
+96 seconds. Node passed 533 cases, skipped two expected cases and failed
+none in 591 seconds. Browser exports passed. Playwright passed 215 cases
+and skipped its two expected cases in 831 seconds. The slowest files were
+desktop compiler-first-edit (9.5 minutes), mobile graphics-projects (6.2)
+and desktop compiler-project (5.9). The fresh/shipped/retained shader test
+alone took 6.2 minutes. The 98,795,091-byte site archive passed readback.
+SHA-256: 664520144c76c79fe438ea078711a9319270dac269631689e554a5ba339eee11.
+
+Even this run on an already materialized checkout exceeded the 900-second
+local limit by 148 seconds. The tracked hook on a fresh checkout timed out.
+The Modules increment remains uncommitted and unpublished. CPU and stage
+samples, the console, deployment report and archive are retained with the
+candidate's .full-diagnostic files. All compiler, graphics, Xvfb, Chromium,
+transport and sampler processes exited. The two empty temporary browser
+directories were removed and 275 GiB were free.
+
+The next release-performance work should measure shared compiler setup in
+compiler-first-edit and compiler-project, then simplify the slow graphics
+fixtures and combine related assertions into quick end-to-end checks.
+Keep independent fresh-object oracles, both device profiles and each
+invalidation and rejection case. This run removed no test. For per-setting
+dependency tracking, sem_validate_imports checks that a property exists;
+sem_visible resolves a consumer's actual read through sem_property_binding.
+Keep these separate when connecting the consumer to the existing semantic
+query read set and Temporal invalidation. The first acceptance case should
+change an unused setting inside one importer, then a used one, and verify
+both output bytes and affected stages against fresh builds in both orders.
+
+Concurrent main commits 3a54b2af3 and cdef58088 changed Intgine benchmark
+sources and their journal. These paths are outside the platform handoff's
+source selection. Their trees have no Modules qualification receipt.
+
+### Modules — build the native opcode fixtures from a Tower entry (2026-12-10)
+
+The opcode shell runner selected two sources, two targets, instrumentation,
+link inputs, runtime exports and negative tests. native_opcodes/project.tower
+now builds that project. The run.sh bootstrap retains the CMake interface.
+The full entry and the standalone example call the same plain and retained
+importers. Each passes its own compile-time RecordOpcodes property into the
+guest. The executable execution_profile.tower emits the old profile wire
+format for clients that accept a file. The tracked profile sidecar is gone.
+
+On e90d6ad7e, the previous shell and the new precompiled entry ran with
+LLVM 19 and the same native towerc, pinned to CPU 6 with no other build.
+Both parser and parity passed with identical optimized and ordinary IR,
+objects, executables and selected archive members. Across 50 products, 45
+were byte-identical. Five runtime traces or diagnostics contained process-
+specific values and were checked by their positive or negative test.
+Native elapsed time was 3.555 s in shell and 3.549 s in Tower. Wasm elapsed
+time was 2.968 s and 2.956 s. Host-entry compilation is outside those times.
+An unsupported target exited 2. The launcher worked outside the checkout
+with a space in its output path. An unrelated object in the archive
+extraction directory did not enter the Wasm link.
+
+Changing the Tower link option for initial Wasm memory from 8 MiB to
+16 MiB changed both modules from 128 to 256 pages. With the edited entry
+and the same compiler, rebuilding existing output took 2.962 s and building
+in an empty directory took 2.957 s. Both modules ran and all 25 deterministic
+files matched between the two builds. The driver reruns the fixture commands.
+Reversing the import order preserved both object digests. Changing just the
+retained importer to false reproduced the ordinary object twice with the
+plain digest unchanged. The command logs, hashes, patch, LLVM memory
+readouts and verified edited archive are under
+.git/modules-qualification/opcode-harness-entry/.
+
+The separate desktop shader-emitter browser check completed in 168.277 s.
+Its edited and restored compilers differ in bytes. Each compares all 25 units
+with its own independent cold build. Sharing a fresh result across the two
+would invalidate that comparison. No test was removed. Evidence is under
+.git/modules-qualification/first-edit-shared-setup/.
+
+The tracked pre-commit hook tested eb75097592f0e9aebdea3b34808aeae8bfa3c09e
+on e90d6ad7e with LLVM 19, Node 22.23.5, 14 build jobs and four Playwright
+workers. It started at 22:43:41 UTC with zero queue wait. The three core lanes
+passed in 186 s, language checks in 136 s, bootstrap comparison in 94 s,
+site packaging in 43 s and WASI tests in 57 s. The 235-asset manifest
+matched the earlier verified site. When the 900 s limit expired, Playwright
+had 77 passes, two expected skips and zero failures. Node and the display
+handoff were incomplete. The commit hook exited unsuccessfully. Its terminal
+log, result and ten-second samples are in
+.git/modules-qualification/eb75097592f0e9aebdea3b34808aeae8bfa3c09e.local.*.
+
+A native single-worker experiment used two importers of the same dependency.
+Each supplied its own module_property(Options) with fields value and unused.
+The dependency read value at compile time. On the idle machine, changing
+unused in the left importer kept its object bytes and stdout identical but
+changed its formatted Foundation. That edit took 615.9 ms with a retained
+session and 1017.0 ms fresh. The left request checked seven bodies, lowered
+nine jobs and emitted one object. The independent right request performed
+zero body checks, lowers and emits and took 1.3 ms versus 1008.3 ms fresh.
+Changing value from 3 to 5 changed the left executable output. The right
+continued to print 7. For baseline, unused edit, used edit and undo across
+left, right and both import orders, all 16 retained builds matched fresh
+builds across four products. Both orders produced the same object and stdout.
+The formatter preserved declaration order. The rebuilt native client also
+compiled comptime(property_value(Options, Setting).value) directly. Both
+objects and stdout matched the named selector. See the commands, exact
+source, digests and timings in .git/modules-qualification/per-field-imports/.
+Precision across edits needs distinct Temporal consumers for formatting and
+object emission. Skipping both on an unused-field edit would serve stale text.
+
+On the same detached eb750975 checkout, the complete internal.sh diagnostic
+and archive readback finished at 23:18:06 UTC in 1076 s, with zero queue wait.
+Node passed 533 cases with two skips. Playwright passed 215 with two skips in
+859 s. All platform handoffs, browser exports and deployment checks passed.
+The 98,795,778-byte archive has SHA-256
+e7098217c4a4d1d8e3c2a61d38284240fd035c63da40221f24930916e3a6b44b.
+The full diagnostic used an already materialized checkout and exceeded the
+local cap by 176 s. The slowest browser files were desktop compiler-first-edit
+(10.1 min), mobile graphics-projects (6.4 min) and desktop compiler-project
+(6.2 min). Inspect their checkpoints for repeated setup, simplify the fixtures
+and group related assertions while retaining the independent edited and clean
+compiler oracles, failure conditions and platform coverage.
+
+The Wasm transport previously discarded its record of installed inputs when
+an explicit file exactly repeated a builtin. Selecting another entry then
+uploaded the entire project. The transport now recognizes identical offers
+of the same canonical path and bytes. Conflicts, aliases and removals keep
+their ordered replacement behavior. Project resolution stays in Tower.
+The existing complete-library-replacement Tower case now checks zero new
+uploads on entry selection and last-writer contents on conflicting offers.
+The test passed on the repaired transport and failed at the zero-upload
+assertion on the original transport with the same actual Wasm reactor.
+
+Four alternating trials selected a new entry on the isolated CPU 6 with
+3,532 source files (14,170,669 bytes). With the packaged compiler unchanged,
+the median for the fixture order went from 64.91 ms and 3,537 uploads to
+2.93 ms and zero uploads. With descending path order it went from 59.44 ms
+to 5.76 ms. Every file was read back and compared byte for byte through
+frontend_fixture_read after each change. A separate sorted-input reactor
+reduced median cold fixture installation from 65.34 to 29.90 ms and full
+readback from 75.14 to 15.43 ms. It still reuploaded 3,537 inputs on an
+entry change. The earlier complete resolver test pair showed a 0.4 s
+difference across a 68 s run. The build increment includes the transport
+change. The compiler lookup trial remains a separate measured patch under
+.git/modules-qualification/module-input-lookup/, alongside both reactors,
+the A/B samples, exact link command and regression controls. No test was removed.
+
+Main 1d7bdacd0 includes a new Linux bootstrap and imported grammar capture
+support. After reconciling, every file in its SHA256SUMS verified. The new
+bootstrap built the opcode project from its Tower entry. The Linux launcher
+passed both fixtures. An initial Wasm invocation lacked WASI_LIBC and
+returned the expected error. With WASI SDK 34's wasm32-wasip1/libc.a both
+Wasm executables passed, including the refusal, stale-publication and producer
+controls. The receipts are in opcode-harness-entry/current-pin.*.
+
+The tracked hook on ff42bedcafdf91d0ee60b2d3169dde699100ff15 against
+1d7bdacd0f41e52e969ca9e49bae20bd096130cf ran from 23:20:03 to 23:35:04
+UTC with zero queue wait. The 900-second limit expired during Playwright,
+Node and the display handoff. Playwright had 78 passes and two expected
+skips at the cutoff. The three core lanes passed in 182 s, bootstrap
+comparison in 96 s, site packaging in 43 s, native and target linking in
+40 s and WASI in 72 s. All 235 packaged assets verified. The manifest
+SHA-256 was 489a1de6356a02f04612b23993afcb49c9cece16a83c88860682a247d4d72e3a.
+The hook produced no commit. The console, queue time and ten-second
+checkpoints are under .git/modules-qualification/ff42bed*.local.*.
+
+Six isolated one-worker builds with the published Linux compiler compared
+raw LLVM, optimized LLVM, object bytes and stdout for the two importers of
+Options. Changing only left.unused from 4 to 9 changed one store in the raw
+LLVM. LLVM eliminated that store. The optimized module, object and stdout
+were byte-identical. Changing left.value from 3 to 5 also changed the value
+passed to tower_print in the optimized module. It changed the object and
+runtime output. All four right-hand products were identical on both edits.
+The full commands, hashes and LLVM diffs are in
+.git/modules-qualification/per-field-imports/frontier-1d7bdac/. The existing
+retained unit compares raw LLVM before this elimination. A formatter still
+needs to observe the unused-field edit. This locates the two consumers for
+the next Temporal integration.
+
+The independent four-worker browser diagnostic found a mobile graphics
+failure after the Fast pane spent the full 10-second assertion timeout
+optimizing with LLVM. The Graph pane held the retired request at its
+pending readback and Wasm had already reported the expected byte-256
+mismatch. The captured page had no JavaScript errors. The check now waits
+up to 45 seconds for each backend's exact error, checks its visibility,
+and continues through the project switch and late reply. The stale-frame
+and byte assertions still run. The original trace, screenshot and page
+snapshot are in .git/modules-qualification/ff42bed*.full-diagnostic.mobile-readback-failure/.
+
+The ff42bed diagnostic finished in 1067 s with 214 Playwright passes,
+two documented skips and the single mobile failure above. Node passed
+533 cases with two skips. Windows and Apple package handoffs, browser
+exports and deployment verification all completed. A separate readback
+compared the 98,798,863-byte archive to the deployed directory. Its
+SHA-256 was 9be80771e82f69810715b8a6222d27806bbd6b0c68e137626a98aadfcec2454f.
+This archive is diagnostic evidence from a failed run. With the corrected
+assertion the same test passed on desktop and mobile, 9.3 s each and 20.4 s
+for both using the same packaged site and locked Chromium. The command
+and logs are under .git/modules-qualification/readback-startup/. The two
+browser workers and their X display exited.
+
+On 4964b7179 the normal Wasm launcher also compiled the project entry
+itself on each invocation using the published Linux bootstrap, one idle
+physical core and the same WASI SDK 34 archive. The original entry took
+3.935 s. Changing its initial-memory choice from 8 to 16 MiB took 3.930 s
+with the previous output directory and 3.927 s with an empty one. Each
+run executed both guests and their refusal checks. The edited and clean
+runs produced 25 identical deterministic files and the same 256-page
+initial memory. The original had 128 pages. The launcher timing includes
+bootstrap compilation of project.tower. Commands, digests and memory
+sections are under .git/modules-qualification/opcode-harness-entry/launcher-current-pin/.
+
+### Scoped type lookups during an entry-module rebuild
+
+On the packaged compiler from ff42bed, a separate CPU sample of
+units/compiler_semantics.tower attributed 12.68% of samples to sem_visible
+and its calls, including 6.63% in the resolver itself. The semantic object's
+144 exported functions all had the same local-to-linked index offset.
+The main consumers of sem_visible were body discovery (7.00% of samples),
+enum operands (2.90%) and declaration dependencies (1.04%).
+
+All owners of a type spelling already share one probe sequence in the
+current semantic table. When direct imports have no result, the resolver
+now counts scoped definitions there up to two. With none it checks the
+ownerless primitive. With one it must reach the definition through an open
+import before returning. With multiple definitions it walks all relevant
+paths and retains the ambiguity diagnostic. The table belongs to the
+current compilation. This change introduces no retained build state.
+
+The trial replaced only the wasm32 semantics object in the same linker
+invocation and ran Node 22.23.5 on idle CPU 6 against the original compiler
+project. Four alternating pairs of an initial missing-name-only variant
+reduced median compilation of the semantics unit from 16.578 to 14.735 s.
+In three alternating pairs of the selected implementation, parse/check
+went from 6.817 to 4.651 s and total compilation from 16.494 to 14.470 s.
+The driver includes IR inspection on both arms. Every measured compilation
+produced the same 935,213-byte object, SHA-256
+95692fbf154796e9aa012258ee1b3230af039dd299eceeee419ef94ff490ac91.
+These timings describe one unit. Phase samples, object digests, CPU
+profiles and exact linker commands are in .git/modules-qualification/scoped-type-lookup*/
+and .git/modules-qualification/first-edit-shared-setup/.
+
+Four executable LLVM/Wasm controls agreed byte for byte and printed 37, 4,
+9 and 1 for transitive unique, direct, local and qualified bindings.
+Ambiguous, hidden, absent and invalid qualified types produced matching
+messages, files and offsets in both compilers. The existing resolver test
+now exercises a type reached twice, a newly ambiguous second binding,
+and the same type hidden behind aliases during changes to the same entry.
+
+With the same other portable-reactor objects, all 14 module-resolution
+tests passed. A second reactor that returned the first reachable type even
+when the table contained two declarations failed the extended shared-identity
+case. Changing its second arm back to the same type and hiding both imports
+exercise different paths. The fixture uses an explicitly typed variable for
+its unknown-type diagnostic. In a sizeof-only control the frontend instead
+reported an unknown local. No existing test was removed. The two complete
+reactor link commands and positive and negative logs are under
+.git/modules-qualification/scoped-type-lookup-unique/. After the trials,
+main advanced to 58a86018c through the independent Intgine normalization
+change. The source and resolver changes were reconciled before qualification.
+
+### Configured fields used by both a stage and a runtime call
+
+The standalone Linux x64 experiment kept the staged answer at 3 and
+passed a local copy of the second property field to a separately compiled
+Tower function. Editing that field from 4 to 9 changed the store passed
+to the external call, the optimized LLVM, the object and the second
+stdout line. The independent importer printed 7 on both runs and had
+identical raw LLVM, optimized LLVM, object and stdout. Passing the address
+of the setting itself caused the compiler to reject its staged capture.
+The fixture, commands, digests and optimized diff are under
+.git/modules-qualification/per-field-imports/runtime-consumer/.
+A field-sensitive dependency for code emission must account for that
+runtime use alongside the stage's observed read.
+
+The actual commit hook on cba68c719, based on 58a86018c, reached its 900 s
+limit with 80 browser passes, two scheduled skips and no reported failure.
+The local queue wait was zero. The core lanes took 183 s and the site
+packaging step took 41 s. The deployment manifest covered 235 assets.
+The full console and ten-second checkpoints are in
+.git/modules-qualification/cba68c71924e7d2201556d16233c6190998385c2.local.*.
+Main subsequently advanced to 4dbd01571. Its retained-script regression
+waits for the initial generation and completion before reading stdout,
+covering the local startup change. The incoming check is the one in the
+reconciled tree. The graphics readback check still waits for the specific
+mismatch on each backend.
+
+The complete diagnostic on the same materialized cba68c719 checkout took
+1,066 s with zero queue time. Playwright took 848 s, with 215 passed and
+two skipped. Node took 623 s, with 533 passed and two skipped. All other
+required phases passed, including the Windows and Apple handoffs. The
+readback compared every archived file against the site. The 98,805,905-byte
+archive has SHA-256
+a4958cd1d9ff92ba8c138ab65042b64f88789c96bbe1a6f92a0e8255042bb6b9.
+This elapsed time exceeds the 900 s local budget.
+
+The Node fixture loader repeatedly read the full Tower source collection
+one file at a time through the libuv pool when each test process started.
+The filesystem bridge now collects the same ordered files synchronously
+during module initialization. After one warmup, five alternating pairs on
+idle CPU 6 with Node 22.23.5 measured median import time of 274.114 ms
+before and 75.954 ms after. Both delivered all 3,552 fixture paths and the
+same bytes and builtin bindings, with ordered SHA-256
+f23414cbd220c0c1ff7215242a8e9d6fc33352285db31c194cb4d778d2202390.
+The individual wall, user and system times are in
+.git/modules-qualification/node-module-fixtures/samples.tsv.
+
+On 4ec0b7256 the combined asset package command accepts the published
+bootstrap and stages all 131 source files from their Tower entry. Its
+existing DIST EXAMPLES invocation still reads already staged public
+files. A direct run bundled an edited standalone source with a UTF-8 BOM
+without changing its raw bytes. A malformed UTF-8 edit was rejected.
+Recopying from the Tower entry restored both catalog digests. The upstream
+deployment verifier independently compares the whole decoded map. The
+build and comparison logs are in .git/modules-qualification/asset-reconcile-4ec0b725/.
+
+The shared-dependency experiment puts the staged and ordinary reads inside
+the same configured dependency. Its two importers each supply a typed
+Options record. The left instance reports its runtime value. The right
+instance only reports that value after its own publish flag is enabled.
+Four executable entries cover each importer alone and both import orders.
+Changing the right runtime value from 8 to 9 in its disabled branch changed
+formatted Foundation but preserved its object. The retained client still
+checked eight bodies and emitted that identical object. Enabling the right
+branch printed 9, and left kept its original object and output. A subsequent
+left-only value edit preserved the right products and did zero right checks,
+lowers or emits. All 20 retained builds matched fresh builds for four
+products each. Restoring the settings restored every original product.
+The actual compiler driver, linked guest outputs, traces, per-save times
+and Tower sources are identified in
+.git/modules-qualification/per-field-imports/configured-runtime/. This
+experiment uses the identified retained client and exercises its existing
+reuse behavior.
+
+The WebIDL entry audit found eight sibling-name manifests shared by Make and
+the import resolver audit. Seven select browser.tower and the linked-stage
+check selects check.tower. The inventory also names Windows export lists,
+macOS linker stubs and bundle settings, the Vulkan symbol map, native handoff
+pins, and fixture selections. On 4253895f7 all 331 scanned Make, CMake,
+shell, PowerShell, command, IDE, entry, plist, linker and fixture-list
+definitions have inventory links. All 413 local links resolve in Git.
+
+The local hook on 4ec0b7256 expired at 900 seconds with no queue wait. Native,
+ASan and TSan finished in 182 seconds. Windows and Apple packaging and browser
+tests were still running. All 131 modules staged for this site's builtin
+bundle matched the packaged text. On the same bootstrap, the interactive
+opcode harness benchmark on one idle core took 3.923 seconds for stock, 3.926
+for the edited entry and 3.988 for a clean edited build. All 25 edited products
+matched. The emitted WebAssembly memory changed from 128 to 256 pages.
+
+On 4253895f7 the release now overlaps core checks and reactor preparation for
+a nine-CPU affinity. It also shares existing fixture loading work and handles
+identical virtual module inputs. The staged changes use those upstream
+implementations. The Tower catalog now includes library/decimal_text.tower
+and library/integer_bits.tower. Its 133 paths match the updated source
+manifest in order. The local four-worker browser setting retains the upstream
+worker policy for grants of nine CPUs or more. Timings belong to the stated
+base and tree. The complete logs and checkpoints live under
+.git/modules-qualification/ in this checkout.
+
+Node reports seven available CPUs for this 7.68-CPU allocation with eight
+physical cores. In the complete run on 58a86018c the first 200 sampled seconds
+used 935 CPU seconds, leaving room to overlap reactor and core work. Extend
+the existing capped release schedule to grants of seven and eight CPUs. Its
+build-job limit, stage dependencies, tests and archive verification still
+apply. Measure the real release to determine whether it fits.
+
+The first tracked run on 4253895f7 produced 237 verified site assets. Its
+browser workers appeared 253 seconds into the release, versus 367 seconds
+in the earlier cold run. At the 900-second cutoff, 111 browser cases had
+passed and two had skipped. Windows tooling and Metal verified. Node
+reported 509 passes, two skips and two cancellations. No browser failure was
+reported. The run did not finish. The last complete diagnostic on 951e751e2
+took 1,074 seconds, passed 215 browser and 533 Node cases, and verified the
+98,800,235-byte deployment archive. See the local 5d1e57ad7 and d769d3ba2
+receipts for commands and ten-second samples. The next main change passed
+through only the two upstream documents. The official hook can now verify its
+retained inputs and re-run the full recipe on the reconciled tree.
+
+On the new library base, the isolated native-opcode launcher took 3.927
+seconds stock, 3.940 seconds after increasing its Wasm memory to 256 pages
+and 3.923 seconds from clean output with the edit. All 25 products matched.
+A separate WebIDL prototype using an ordinary sibling import reproduced
+the linked WebGPU test's exact Wasm bytes and passed its four shader checks.
+The current tracked WebIDL selection still uses the manifests in the inventory.
+
+### Opcode entry and configured imports on the scoped-identifier compiler
+
+The tracked local hook ran on tree cb35919846d2e9afa18cc6f23f1f00cd4364100b,
+based on f534a75b8. At 900 seconds, 533 Node checks had passed and two
+had skipped. The five Windows and Apple handoffs passed. Browser checks
+had 159 passes, two skips and zero reported failures. Browser coverage
+and final archive verification were incomplete. Queue wait was zero.
+The log and ten-second checkpoints are under the tree's local receipt in
+.git/modules-qualification/.
+
+With the bootstrap on cc6542411 and one idle core, the Wasm opcode
+launcher took 3.939225 seconds stock. After changing initial memory
+from 128 to 256 pages it took 3.937930 seconds using the previous
+output directory and 3.921425 seconds using an empty directory. All 25
+deterministic products were byte-identical across the two edited runs.
+The linked-entry WebGPU fixture also accepted an ordinary Tower import
+after its sibling was renamed. Its edited and clean builds took 1.608744
+and 1.602480 seconds. Both emitted the same Wasm and the same updated
+dependency paths. Each guest executed the linked-stage assertions.
+
+The full diagnostic began on tree 3078e6d770faab013bd73bf3b4966e61f75a60e1
+with that compiler pin. Its packaged deployment manifest had 237 matching
+asset digests. Each of the 133 standalone module files matched its source
+bytes and its decoded entry in builtin-sources.json. The editable compiler
+project included the exact two Tower resolver sources. The next upstream
+revision, 48575073b, adds native input and interpolation fixtures. Keep the
+qualification and timing receipts associated with the tree each one tested.
+
+The completed cc6542411 diagnostic took 1,198 seconds including packaging
+and archive readback. Playwright ran both device profiles and reported 215
+passes and two skips in 946 seconds. Node reported 533 passes and two skips
+in 747 seconds. Both suites reported zero failures. The five platform
+handoffs took 425 seconds on the new pin. The 98,801,660-byte archive has
+SHA-256 bbc25a4f8176c781dbf87ba59581cfbabb76710fc455dee4f7d1c158f3c9cd76.
+The local limit is 900 seconds. The longest browser file was desktop
+compiler-first-edit at 9.5 cumulative minutes. The desktop and mobile
+graphics files each took 6.1 cumulative minutes. Preserve each generator
+comparison and device path when combining repeated test setup.
+
+The following tracked local run on 48575073b tested tree
+0631bf003791513d16ab7c0015db169ffc1b4a8d with the interpolation and native
+input fixtures. Native and sanitizer lanes passed in 248 seconds and language
+checks passed in 232 seconds. At the local deadline, 114 browser tests had
+passed and two had skipped. Windows tooling and Metal handoffs verified.
+Node, the remaining handoffs and the site archive were incomplete; the
+timer terminated their workers. Queue wait was zero. Main advanced to
+a137011e0 during the run. Upstream Jenkins build 471 separately reached
+its own 20-minute timeout on cc6542411. It had no Modules changes.
+
+A separate proposal replaced the eight WebGPU entry manifests with ordinary
+sibling imports. Each of the eight Make targets produced identical Wasm in
+its original, edited and fresh directories. The provider audit passed and
+rejected both a missing import and a conflicting provider. A relocated
+Pong directory from the previous layout required the new Tower entry to
+build with the proposed adapter. Adding that entry restored exactly the
+original Wasm. The proposal is kept separately pending compatibility for
+existing relocated source directories. Its patch, compiler identity, target
+timings and depfiles are in the webidl-owners-25b96d018 directory under
+.git/modules-qualification/ (the directory name contains the full tree ID).
+
+### Mobile archive migration during qualification
+
+On a137011e0 the opcode project produced 25 identical edited and clean files
+in 3.914765 and 3.919432 seconds, and the session-clock fixture executed.
+Candidate 315fd6327 reproduced all 237 site asset digests from the complete
+3078e6d77 diagnostic. In the full run, mobile archive migration exceeded
+its 30-second test budget. The trace shows both adapter and pixel checks
+passed. The second presentation took roughly 16 seconds. The test reached
+the mixed archive refusal and timed out at the final worker-call assertion.
+The failed, superseded run was stopped at 602 seconds.
+
+Each presentation already allows 45 seconds. The browser test now allows
+120 seconds for both presentations, archive import and export, and the
+refusal checks. Its individual assertions still use their original deadlines.
+Desktop and mobile both passed on the verified site in 16.1 seconds total.
+A private control delayed a real execution-worker.js download by 30.5
+seconds on the ZIP render. The mobile check completed in 38.7 seconds.
+An injected nonzero LLVM worker call failed the final refusal assertion.
+Logs, trace, screenshot and controls are in .git/modules-qualification/
+under 315fd6327 and archive-migration-abb9653d7. No case was removed.
+
+### Modules qualification on the corrected browser archive case
+
+The local pre-commit gate on base d715d77aa tested tree
+62664cc5908a104b89a8c4ec2ebfc28f42a40521. The 900-second deadline expired
+after 112 browser passes. No browser failure had been reported. Windows
+tooling and Metal had verified. The mobile archive migration passed in
+21.7 seconds. The interrupted package workspace occupied 705 MiB and was
+removed after its processes exited.
+
+In the same materialized checkout, the full Linux recipe and archive
+readback finished in 980 seconds with zero queue wait. Playwright passed
+215 tests and Node passed 533, each with two configured skips. Both archive
+migration profiles passed under load. All five platform handoffs and the
+deployment verified. The 98,799,014-byte archive has SHA-256
+c9440550056c7223e43bf16daa4534bff8c2ce5821a177ea5a4bc98ef6fb4ea0.
+The site check verified 237 asset digests and all 133 raw and decoded
+built-in modules. The 15-minute local qualification is still outstanding.
+
+Playwright took 885 seconds and Node took 706 seconds during overlapping
+stages. Across the diagnostic, timed samples account for 7,186.66 CPU
+seconds. The machine's 7.68-CPU allocation supplies at most 6,912 CPU
+seconds in 15 minutes. The longest browser files were first-edit compiler
+builds and graphics projects. Inspect those checkpoints for repeated
+fixture setup. Keep the distinct generator, backend and framebuffer
+checks when combining assertions. The dated stage log, ten-second samples,
+per-process CPU summary, deployment report and archive are retained under
+.git/modules-qualification/62664cc5908a104b89a8c4ec2ebfc28f42a40521.full-diagnostic*.
+The adjacent .local files contain the partial timings from the tracked hook.
+
+On 337b1b28f the merged working tree included main's shared graphics setup
+and captured-syntax change. A fresh LLVM 19 native compiler built through
+CMake returned 12 for the upstream JSON-member example. On the idle
+Modules machine the stock opcode project took 3.966387 seconds. The entry
+edit from 128 to 256 initial Wasm pages took 3.944704 seconds and a clean
+build of that edit took 3.924496 seconds. All 25 deterministic files
+matched. The per-file digests, Wasm memory declarations and native compiler
+digest are in .git/modules-qualification/opcode-harness-entry/launcher-337b1b28f/.
+
+For the separate WebIDL proposal, compiling an ordinary forwarding entry
+beside links to relocated Pong sources produced the same Wasm as compiling
+the original entry directly. Changing the relocated quad limit changed
+both outputs identically. This works with a space in the directory name
+and leaves the old source layout untouched. The depfile names the links.
+An adapter still needs to preserve incremental additions and removals
+and dependencies on the original files. The receipt and four depfiles are
+under webidl-owners-25b96d018*/relocated-overlay/ in the local evidence.
+
+On 337b1b28f the tracked hook ran for 497 seconds before main changed the
+release schedule. The superseded run had passed 40 browser cases, including
+the mobile archive migration in 20.9 seconds. The new compiler project
+contains the exact upstream interpreter and syntax-reflection sources.
+All 237 assets and 133 built-ins verified. The frozen run was interrupted
+before integration. Its timings and manifest digest are in
+.git/modules-qualification/2fbf4995d6f9f08132c2729e641bf53660dd2749.local*.
+For ac1bc88a1 the working tree adopts the separate threaded reactor stage,
+the WASI ordering and the deployment prerequisites. It retains the measured
+seven-CPU threshold for this machine's early reactor start.
+
+A separate Tower driver prototype selects the WebIDL guest, target, provider
+catalog and output in Tower source. Both Pong and the linked-entry project
+build directly with the ordinary bootstrap. Describing each project yields
+its guest filename. For Pong the driver passes the original PONG_SOURCE to
+the compiler. The original and new recipes produced identical Wasm and
+identical dependency lists for the stock, added-import and restored sources.
+Adding a new quad-limit module changed the Wasm and included the original
+module path in the depfile. Restoring the source removed that dependency
+and restored the original bytes. A relocated directory with a space worked
+without installing a new source file there. The compiler rejected a missing
+import and preserved the last good Wasm. The linked-entry Wasm matched the
+previous build byte for byte and executed the original package checks.
+
+The first host link identified a missing host_text import. The first linked
+fixture lacked its guest_text browser binding. An initial missing-file
+control put the import after a statement and hit the import-order error.
+After correcting each fixture the actual missing-file control passed. The
+three Tower sources, diagnostic controls, depfiles, digests and terminal
+receipt are in .git/modules-qualification/webidl-owners-25b96d018*/project-driver/.
+The other six guest projects and the browser provider audit still use the
+earlier forwarding-entry proposal.
+
+### Modules release timing and standalone WebIDL projects
+
+The tracked gate on ac1bc88a1 and tree
+f0d6c8dc5b1cea342296fe672504d6de529622c8 expired at 900 seconds with zero
+queue wait. The new parallel schedule started Playwright at 245 seconds.
+It reached 127 passes and reported no browser failures before interruption.
+The mobile archive check passed in 19.1 seconds. Windows tooling and Metal
+verified. Node, the remaining platform handoffs and archive verification
+were incomplete. All 237 site asset digests and 133 raw and decoded
+built-ins verified. The site manifest SHA-256 was
+66b37a3ffc56590fd83441b76f1b2d1bfebbbd1fc5083128cf101e3c4a05fd07.
+The exact result, ten-second checkpoints and list of complete comparison
+runs are in .git/modules-qualification/f0d6c8dc5b1cea342296fe672504d6de529622c8.local*.
+The release processes exited and 594 MiB of interrupted packaging scratch
+was removed. Main advanced to 3e118b8a8 during the run. The working
+checkout includes its new Intgine sources. Publication is blocked by the
+local 15-minute qualification limit.
+
+On 3e118b8a8 the separate WebIDL proposal compiled all eight original
+Make projects, then removed their eight sidecars in an isolated checkout.
+It compiled each standalone Tower project, edited its guest selection to
+a new forwarding module, and rebuilt that edit into a clean directory.
+For each project the four Wasm products matched byte for byte. The edited
+and clean input lists matched and included the selected forwarding module.
+Array mip included its installed-level source. The linked WebGPU guest
+executed successfully. Across eight projects the original Make invocations
+took 8.340 seconds, the stock Tower invocations 14.623 seconds, the edited
+Tower invocations 15.123 seconds and the clean Tower invocations 15.073
+seconds. Each Tower invocation includes compiling its host project entry.
+
+The first source audit rejected quoted relative imports in the new project
+drivers. The final entries use ordinary dotted imports and passed the full
+provider audit. Removing the declared Pong guest and injecting a duplicate
+provider were independently rejected. The final sources also passed the
+relocated Pong checks, including the changed and removed dependency and
+preservation of the previously successful artifact after an error. The
+applicable patch, runnable example, per-project digests, timings, exact
+depfiles, positive output and negative controls are under
+.git/modules-qualification/webidl-owners-25b96d018*/project-driver/.
+This is a standalone proposal. Integrating its eight legacy Make adapters
+remains separate from the primary opcode project.
