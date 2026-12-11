@@ -217369,3 +217369,11 @@ changed exactly the seven raw digests in
 `playground/tests/fixtures/linker_handoff/macho-linker.sha256`: three CLI
 images and four Mach-O images. The optimized images kept their digests, and
 the raw macOS CLI images still equal the Tower-linked Mach-O raw images.
+
+### GNU archive library cases
+
+The archive owner fixture directly exercises the library's empty envelope,
+indexed member and rejection paths. It checks deterministic output, GNU magic,
+odd-byte padding and output preservation when the size limit rejects a rewrite.
+The existing compiler-support checks remain the integration oracle for archive
+selection and object packaging. No archive implementation changed.

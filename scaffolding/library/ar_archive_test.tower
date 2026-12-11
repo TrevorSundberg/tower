@@ -1,0 +1,48 @@
+import library.testing;
+import ar_archive;
+import bytes;
+import bytes_types;
+
+test() {
+    var archive: ByteBuffer = default;
+    defer bytes_dispose(&archive);
+    assert(ar32_write(null, 0, null, 0, 4096, &archive) == ArResult.Ok, "empty archive succeeds");
+    assert(archive.length == 72, "empty archive has a symbol index envelope");
+    assert(bytes_compare(archive.data, 8, "!<arch>\n", 8) == 0,
+        "empty archive has GNU magic");
+    assert(archive.data[8] == *"/", "empty archive has the symbol member");
+}
+
+test() {
+    var archive: ByteBuffer = default;
+    var repeated: ByteBuffer = default;
+    defer bytes_dispose(&archive);
+    defer bytes_dispose(&repeated);
+    var member: ArMember = {name: "module.o", name_length: 8, data: "odd", length: 3};
+    var symbol: ArSymbol = {name: "entry", length: 5, member: 0};
+    assert(ar32_write(&member, 1, &symbol, 1, 4096, &archive) == ArResult.Ok, "indexed archive succeeds");
+    assert(ar32_write(&member, 1, &symbol, 1, 4096, &repeated) == ArResult.Ok, "repeated archive succeeds");
+    assert(bytes_compare(archive.data, archive.length, repeated.data, repeated.length) == 0,
+        "archive output is deterministic");
+    assert(archive.length > 8 && archive.data[0] == *"!" && archive.data[8] == *"/",
+        "indexed archive starts with its symbol member");
+    assert(archive.data[archive.length - 2] == *"d" && archive.data[archive.length - 1] == *"\n",
+        "odd member data is padded");
+}
+
+test() {
+    var archive: ByteBuffer = default;
+    assert(ar32_write(null, 1, null, 0, 4096, &archive) == ArResult.Input,
+        "missing members are rejected");
+    assert(ar32_write(null, 0, null, 0, 7, &archive) == ArResult.Limit,
+        "an envelope smaller than the magic is rejected");
+    var member: ArMember = {name: "module.o", name_length: 8, data: "ok", length: 2};
+    assert(ar32_write(&member, 1, null, 0, 4096, &archive) == ArResult.Ok,
+        "an unindexed member archive succeeds");
+    var before = archive.data;
+    var length = archive.length;
+    assert(ar32_write(&member, 1, null, 0, length - 1, &archive) == ArResult.Limit,
+        "the size limit is enforced");
+    assert(archive.data == before && archive.length == length, "limit failure preserves output");
+    bytes_dispose(&archive);
+}
