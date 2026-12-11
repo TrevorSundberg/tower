@@ -59,6 +59,7 @@ install(FILES scaffolding/library/bytes_test.tower scaffolding/library/graph_com
   scaffolding/library/entity_stage_ownership_test.tower
   scaffolding/library/stack_test.tower scaffolding/library/queue_test.tower
   scaffolding/library/decimal_text_test.tower
+  scaffolding/library/crc32_test.tower scaffolding/library/zip_archive_crc_test.tower
   scaffolding/library/gzip_test.tower scaffolding/library/gzip_test_data.tower
   DESTINATION scc-suite/share/tower/library ${scc_install})
 install(FILES scaffolding/host/memory.tower scaffolding/host/memory_libc.tower scaffolding/host/memory_types.tower

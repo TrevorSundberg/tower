@@ -237,9 +237,8 @@ For example, the compound-operator suite can skip its 14 passing declarations
 after an unrelated edit. The operator trace suite reads `operators.expected`
 through a guest fixture call, so it reruns and catches edits to either the
 golden file or its sibling program. The entry path also matters. Testing the
-gzip owner in the linked kit runs three gzip declarations and two imported
-byte-buffer declarations. Testing `gzip_test.tower` directly runs the three
-gzip declarations.
+gzip owner in the linked kit includes the imported byte-buffer and CRC tests.
+Testing `gzip_test.tower` directly runs its three gzip declarations.
 
 The directory holds a 32-byte SHA-256 success receipt per canonical entry.
 Its identity includes the running compiler bytes, rule, target and workers,
@@ -685,9 +684,8 @@ comparisons, seeded mixed inputs, truncation/corruption rejection and recovery.
 file (10,000 tiny, 100 small or one large compression), prints input/output bytes,
 retained output capacity and repetition count, then checks buffer disposal.
 
-The gzip owner selects the two imported byte-buffer tests and its three local
-declarations. Direct selection of `gzip_test.tower` runs the latter three. The first
-two check repeated encoding, rejection without changing the output, and input
+The gzip owner selects three imported byte-buffer tests, three CRC tests and
+its three local declarations. The first two gzip declarations check repeated encoding, rejection without changing the output, and input
 that aliases the output. They use the same six fixed inputs and 32 seeded
 inputs as the standalone fixture. The third checks the little-endian CRC-32
 trailer against the independent `123456789` vector. In the optional language

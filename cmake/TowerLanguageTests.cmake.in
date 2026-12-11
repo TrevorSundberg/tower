@@ -82,8 +82,11 @@ if(driver_tests)
     register_language_tests(work-arena-shared tests/work_arena_shared_fixture 8 ${arena_memory})
     register_language_tests(work-arena-shared-direct tests/work_arena_shared_fixture_test 3 ${arena_memory})
   endif()
-  register_language_tests(gzip library/gzip 5 --link "@scc_objects@/tower-compiler-utf8.o"
-    --link "@scc_objects@/libtower-compiler-memory.a")
+  register_language_tests(crc32 library/crc32 3)
+  set(archive_links --link "@scc_objects@/tower-compiler-utf8.o" --link "@scc_objects@/libtower-compiler-memory.a")
+  register_language_tests(zip-crc32 library/zip_archive 1 --test-suffix _crc_test.tower ${archive_links})
+  # Three bytes tests, three CRC tests and three gzip tests.
+  register_language_tests(gzip library/gzip 9 ${archive_links})
 endif()
 
 # Select the ownership companion that registers and verifies held references.

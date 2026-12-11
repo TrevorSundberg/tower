@@ -273,6 +273,15 @@ examples teach grammar declarations. The collections example and
 [Existing fixed-array companion](../scaffolding/compiler/semantic_iteration_test.tower) ·
 [Borrowed iteration contract](borrowed-iteration.md)
 
+### Incremental CRC-32
+
+`library/crc32_test.tower` checks published IEEE vectors, continuation across
+chunk boundaries (including an empty update), and all 256 one-byte messages
+against an independent bit-serial recurrence. The ZIP fixture checks the local
+and central CRC fields of adjacent Deflate and Stored entries against known bytes.
+Jenkins runs both owners at jobs 1 and 4. The optional native kit also registers
+the gzip caller.
+
 ### Gzip encoding and publication
 
 Use `towerc --test scaffolding/library/gzip.tower --test-details` for the

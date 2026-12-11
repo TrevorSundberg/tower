@@ -1,0 +1,89 @@
+import tower;
+import .library.crc32;
+
+// Microbenchmark for library/crc32.tower against the bit-serial loop it
+// replaced. Build and run as an
+// ordinary executable:
+//   towerc scaffolding/benchmarks/crc32_bench.tower --cc clang -o crc32_bench
+//   CRC_VARIANT=library CRC_WORKLOAD=large CRC_ITERATIONS=128 ./crc32_bench
+// CRC_VARIANT selects bits or library. CRC_WORKLOAD selects one (1 byte), small
+// (64 bytes), medium (4 KiB) or large (1 MiB) buffers. Every variant must
+// print the same checksum for one workload and count.
+extern fn getenv(name: u8*): u8*;
+extern fn strcmp(left: u8*, right: u8*): i32;
+
+// The former library implementation: eight dependent steps per byte.
+fn bits_crc32(previous: u32, data: u8*, length: usize): u32 {
+    var polynomial: u32 = 3988292384;
+    var state = ~previous;
+    for (var at: usize = 0; at < length; at++) {
+        state ^= convert(u32, data[at]);
+        for (var bit: u32 = 0; bit < 8; bit++) {
+            state = (state >> 1) ^ ((state & 1) != 0 ? polynomial : 0);
+        }
+    }
+    return ~state;
+}
+
+enum Variant: u32 { Bits, Library, Unknown }
+enum Workload: u32 { One, Small, Medium, Large, Unknown }
+var SmallBytes: usize = 64;
+var MediumBytes: usize = 4096;
+var LargeBytes: usize = 1048576;
+
+fn selected_variant(name: u8*): Variant {
+    if name == null { return Variant.Unknown; }
+    if strcmp(name, "bits") == 0 { return Variant.Bits; }
+    if strcmp(name, "library") == 0 { return Variant.Library; }
+    return Variant.Unknown;
+}
+
+fn selected_workload(name: u8*): Workload {
+    if name == null { return Workload.Unknown; }
+    if strcmp(name, "one") == 0 { return Workload.One; }
+    if strcmp(name, "small") == 0 { return Workload.Small; }
+    if strcmp(name, "medium") == 0 { return Workload.Medium; }
+    if strcmp(name, "large") == 0 { return Workload.Large; }
+    return Workload.Unknown;
+}
+
+fn selected_count(text: u8*): u64 {
+    if text == null { return 0; }
+    var count: u64 = 0;
+    for (var p = text; *p != 0; p++) {
+        if *p < 48 || *p > 57 { return 0; }
+        count = count * 10 + convert(u64, *p - 48);
+    }
+    return count;
+}
+
+fn run(variant: Variant, workload: Workload, iterations: u64): u64 {
+    var length = LargeBytes;
+    if workload == Workload.One { length = 1; }
+    if workload == Workload.Small { length = SmallBytes; }
+    if workload == Workload.Medium { length = MediumBytes; }
+    var buffer = alloc(u8, length);
+    if buffer == null { trap("Cannot allocate the checksum buffer", 0); }
+    defer free(buffer);
+    var state: u64 = 88172645463325252;
+    for (var at: usize = 0; at < length; at++) {
+        state ^= state << 13; state ^= state >> 7; state ^= state << 17;
+        buffer[at] = convert(u8, state & 255);
+    }
+    var checksum: u64 = 0;
+    for (var i: u64 = 0; i < iterations; i++) {
+        // Vary the first byte so every iteration computes a fresh checksum.
+        buffer[0] = convert(u8, i & 255);
+        var crc = variant == Variant.Bits ? bits_crc32(0, buffer, length) : crc32_update(0, buffer, length);
+        checksum = checksum * 31 + convert(u64, crc);
+    }
+    return checksum;
+}
+
+var variant = selected_variant(getenv("CRC_VARIANT"));
+var workload = selected_workload(getenv("CRC_WORKLOAD"));
+var iterations = selected_count(getenv("CRC_ITERATIONS"));
+if variant == Variant.Unknown || workload == Workload.Unknown || iterations == 0 {
+    trap("Set CRC_VARIANT (bits|library), CRC_WORKLOAD (one|small|medium|large) and CRC_ITERATIONS", 0);
+}
+print(run(variant, workload, iterations));

@@ -1,0 +1,43 @@
+import library.testing;
+import crc32;
+
+// Published IEEE CRC-32 check values (zlib agrees on every one).
+test() {
+    assert(crc32_update(0, "", 0) == 0);
+    assert(crc32_update(0, "a", 1) == 3904355907);
+    assert(crc32_update(0, "abc", 3) == 891568578);
+    assert(crc32_update(0, "123456789", 9) == 3421780262, "the standard check value 0xcbf43926");
+    assert(crc32_update(0, "The quick brown fox jumps over the lazy dog", 43) == 1095738169);
+    var all: u8[256];
+    for (var at: usize = 0; at < sizeof(decltype(all)); at++) { all[at] = convert(u8, at); }
+    assert(crc32_update(0, &all[0], sizeof(decltype(all))) == 688229491, "every byte value once");
+}
+
+// Chunked updates continue from the previous result and match one pass.
+test() {
+    var buffer: u8[1024];
+    for (var at: usize = 0; at < sizeof(decltype(buffer)); at++) { buffer[at] = convert(u8, (at * 7 + 3) & 255); }
+    var whole = crc32_update(0, &buffer[0], sizeof(decltype(buffer)));
+    assert(whole == 1564338413);
+    var first: usize = 1000;
+    var prefix = crc32_update(0, &buffer[0], first);
+    assert(prefix == 398207558);
+    assert(crc32_update(prefix, &buffer[first], sizeof(decltype(buffer)) - first) == whole, "a split at 1000 bytes continues the same checksum");
+    var running: u32 = 0;
+    for (var at: usize = 0; at < sizeof(decltype(buffer)); at++) { running = crc32_update(running, &buffer[at], 1); }
+    assert(running == whole, "one byte per update");
+    assert(crc32_update(whole, null, 0) == whole, "an empty chunk changes nothing");
+}
+
+// Compare every one-byte message with an independent bit-at-a-time update.
+test() {
+    var polynomial: u32 = 3988292384;
+    for (var n: u32 = 0; n < 256; n++) {
+        var byte = convert(u8, n);
+        var state = (~convert(u32, 0)) ^ n;
+        for (var bit: u32 = 0; bit < 8; bit++) {
+            state = (state >> 1) ^ ((state & 1) != 0 ? polynomial : 0);
+        }
+        assert(crc32_update(0, &byte, 1) == ~state, "single-byte CRC differs from the IEEE polynomial");
+    }
+}

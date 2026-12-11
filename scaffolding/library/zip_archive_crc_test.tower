@@ -1,0 +1,31 @@
+import library.testing;
+import zip_archive;
+import bytes;
+import bytes_types;
+
+test() {
+    var empty_deflate: u8[2] = {3, 0};
+    var entries: ZipEntry[2];
+    entries[0] = { name: "zero", name_length: 4, compressed: &empty_deflate[0],
+        compressed_length: 2, method: ZipMethod.Deflate, ..default };
+    entries[1] = { name: "a", name_length: 1, content: "123456789", length: 9,
+        method: ZipMethod.Stored, ..default };
+    var archive: ByteBuffer = default;
+    defer bytes_dispose(&archive);
+    assert(zip32_write(&entries[0], 2, 1024, &archive) == ZipResult.Ok);
+
+    // ZIP32 has a 30-byte local header and a 46-byte central header. The
+    // next local record follows the compressed length of the previous entry.
+    var second_local: usize = 30 + 4 + 2;
+    var directory = second_local + 30 + 1 + 9;
+    var second_central = directory + 46 + 4;
+    assert(archive.length == second_central + 46 + 1 + 22);
+    var check_bytes: u8[4] = {38, 57, 244, 203}; // 0xcbf43926, little-endian
+    for (var at: usize = 0; at < sizeof(decltype(check_bytes)); at++) {
+        assert(archive.data[14 + at] == 0 && archive.data[directory + 16 + at] == 0,
+            "Deflated empty content has a zero CRC in both headers");
+        assert(archive.data[second_local + 14 + at] == check_bytes[at]
+            && archive.data[second_central + 16 + at] == check_bytes[at],
+            "The second entry carries its own CRC in both headers");
+    }
+}

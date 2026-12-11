@@ -1,17 +1,22 @@
 import tower;
 
-// IEEE CRC-32, reflected polynomial, with the ZIP/zlib initial/final complement.
-// Pass zero for the first chunk and the preceding result for subsequent chunks.
-// Explicit bytes and fixed-width integer operations make this host independent.
+// IEEE CRC-32 with the ZIP/zlib initial and final complements. Pass zero for
+// the first chunk and the previous return value for each following chunk.
+// An empty update preserves the previous value and accepts a null pointer.
 fn crc32_update(previous: u32, data: u8*, length: usize): u32 {
-    var polynomial: u32 = 3988292384; // reflected IEEE polynomial 0xedb88320
-    var bits_per_byte: u32 = 8;
     var state = ~previous;
     for (var at: usize = 0; at < length; at++) {
-        state ^= convert(u32, data[at]);
-        for (var bit: u32 = 0; bit < bits_per_byte; bit++) {
-            state = (state >> 1) ^ ((state & 1) != 0 ? polynomial : 0);
-        }
+        var byte = state ^ convert(u32, data[at]);
+        // In eight reflected steps of 0xedb88320, only tap 5 feeds back
+        // into this byte. Its low two decisions affect decisions 6 and 7.
+        var feedback = (byte ^ (byte << 6)) & 255;
+        var pair = feedback ^ (feedback << 1);
+        var triple = pair ^ (feedback << 2);
+        // Expand the eight polynomial contributions in parallel. The pairs
+        // shifted by 1 and 16 are disjoint, as are triples shifted by 12 and 22.
+        state = (state >> 8) ^ (feedback >> 2) ^ (feedback << 8)
+            ^ (pair * ((1 << 1) | (1 << 16))) ^ (pair << 19)
+            ^ (triple * ((1 << 12) | (1 << 22)));
     }
     return ~state;
 }

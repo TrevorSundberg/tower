@@ -216749,3 +216749,46 @@ test now reads the checked-in grammar as its independent expected value. It
 still edits the built-in through the browser, switches projects, checks undo
 and verifies the restored source and link after reload. The local packaged
 Bedrock file compared byte-for-byte equal to the source. No assertion was removed.
+
+### Table-free IEEE CRC-32 and ZIP directory checksums
+
+On Linux x64, Library compared the bit-serial CRC on `c500e6a8e` with an
+eight-step expansion of the reflected IEEE polynomial. Only tap 5 can affect
+another decision in the same input byte. The update groups the resulting XORs
+into disjoint shifts using u32 arithmetic. It accepts the same complemented
+previous value and zero-length input as the original. ZIP now copies the four
+CRC bytes from each local record into its central record using the existing
+offset. Gzip, ZIP and Intgine call the same library entry point.
+
+With the pinned bootstrap (`3139f7a93d66`), LLVM 19 and a single i7-12700KF
+core, six alternating process pairs gave the following median elapsed times.
+Build `scaffolding/benchmarks/crc32_bench.tower` with `--cc clang-19`, choose
+`CRC_VARIANT=bits` or `library`, then set the workload and iteration count.
+
+| CRC workload | Iterations | Previous ms | Library ms |
+| --- | ---: | ---: | ---: |
+| one byte | 12,000,000 | 24.2 | 17.8 |
+| 64 bytes | 2,000,000 | 414.2 | 272.5 |
+| 4 KiB | 32,768 | 441.0 | 287.9 |
+| 1 MiB | 128 | 442.1 | 292.1 |
+
+Built `tests/{deflate_checks,deflate_profile,gzip_checks}.tower` in bootstrap
+`--library` mode and linked each with the same guest host object. Generating
+the 161-entry ZIP took 85.0 ms (previously 93.5 ms). Every member extracted
+to its expected bytes and both complete archives had SHA-256
+`e69c5e83922aacdf254b29da9980597a96938625cb9787203e452c9f37c0577d`.
+All 40 gzip streams matched byte for byte. The valid streams decoded to their
+inputs and the rejection fixture exercised damaged streams and recovery.
+Gzipping `compiler/semantic_support.tower` 100 times went from 97.6 to
+91.9 ms; gzipping the bootstrap executable once went from 125.4 to 121.3 ms.
+
+LLVM section and stack records for the isolated update show x64 code shrinking
+from 175 to 115 bytes and AArch64 code from 152 to 88 bytes. Both lose 32 bytes
+of read-only constants and retain zero stack usage. Wasm code shrinks from 202
+to 125 bytes. The new update allocates nothing. All six relocated optional
+kit CRC, ZIP and gzip selections passed at one and four jobs. Jenkins selects
+the CRC and ZIP tests directly. Changing feedback bit 6 to 5 failed the CRC
+owner. Moving the ZIP checksum copy one byte forward failed the two-entry
+ZIP test and made independent extraction reject the first corpus member.
+A seeded corpus of 4,096 chunked updates with arbitrary prior CRCs also
+matched zlib byte for byte on Linux x64, QEMU AArch64 and wasm32 WASI.
