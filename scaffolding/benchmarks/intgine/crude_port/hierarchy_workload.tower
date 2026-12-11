@@ -1,0 +1,37 @@
+import tower;
+import entity_store;
+
+extern fn clock_gettime(clock: i32, time: i64*): i32;
+extern fn getenv(name: u8*): u8*;
+fn nanoseconds(): i64 {
+    var time: i64[2];
+    if clock_gettime(1, &time[0]) != 0 { trap("monotonic timer failed", 1); }
+    return time[0] * 1000000000 + time[1];
+}
+
+var entities: CrudeEntityStore = default;
+var wide = getenv("INTGINE_WIDE_PREFAB") != null;
+var capacity: usize = getenv("INTGINE_LARGE_WORLD") != null ? 32768 : 1984;
+var count: usize = wide ? 257 : 9;
+var rounds: usize = wide ? 2000 : 24000;
+crude_entity_store_init(&entities, capacity);
+defer crude_entity_store_dispose(&entities);
+var ids: CrudeEntityHandle[257];
+for (var i: usize = 0; i < count; ++i) {
+    ids[i] = crude_entity_store_create(&entities);
+    if i > 0 { crude_entity_store_set_parent(&entities, ids[i], ids[(i - 1) / 4]); }
+}
+var begin = nanoseconds();
+var digest: u64 = 0;
+for (var r: usize = 0; r < rounds; ++r) {
+    var clone = crude_entity_store_clone_subtree(&entities, ids[0]);
+    crude_entity_store_mark_destroy_recursive(&entities, clone);
+    if entities.destruction_queue.length != count { trap("wrong subtree size", 1); }
+    for (var i: usize = 0; i < count; ++i) {
+        var h = entities.destruction_queue.data[i];
+        digest = digest * 31 + convert(u64, h.index) + convert(u64, h.generation);
+    }
+    if crude_entity_store_flush_destroy(&entities) != count { trap("wrong retired count", 1); }
+}
+var elapsed = nanoseconds() - begin;
+print(elapsed); print(digest);

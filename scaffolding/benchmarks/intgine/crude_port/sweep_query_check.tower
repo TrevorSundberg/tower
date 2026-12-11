@@ -139,6 +139,5 @@ publish_swept_contact(owner, transforms, moving.id, point, &picked, default);
 require(point.hit.count == 0 && point.hit.contact.normal.x.raw == 0 && point.has_previous == 1 &&
     point.previous.x.raw == 12*u && crude_transform_store_world(transforms, owner, moving.id).position.x.raw == -u &&
     convert(usize, circle.hits.count) == countof(circle.hits.items), "miss must clear point contact, advance history and preserve world transform");
-entity_release(moving.node); entity_release(target.node); entity_release(parent.node);
 release_switchable(&point_kind); close_scene(&scene);
 print(1);

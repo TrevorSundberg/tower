@@ -103,8 +103,6 @@ for (var f: usize = 0; f < countof(flags); ++f) {
         }
     }
 }
-for (var i: usize = 0; i < countof(members); ++i) { entity_release(members[i].node); }
-entity_release(wall.node); entity_release(receiver.node);
 release_switchable(&point_kind); release_switchable(&boxes); release_switchable(&fixture.projectiles); close_scene(&scene);
 if !cases.write {
     if output.checksum != 2742932892 || hits.checksum != 1424016810 { trap("swept gameplay policy differs from standalone Intgine", 1); }

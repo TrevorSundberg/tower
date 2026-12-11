@@ -1,0 +1,53 @@
+import tower;
+import .entity_api;
+import .entity_types;
+import .vector;
+import ..benchmarks.intgine.crude_port.entity_store;
+import ..benchmarks.intgine.crude_port.simulation_components;
+
+// A world owns the node references. Systems borrow nodes until that
+// generation retires. The slot index grows only as identities are bound.
+struct SimulationNodes {
+    identity: ComponentKind(CrudeEntityHandle);
+    slots: vector(Entity*);
+}
+
+fn open_simulation_nodes(store: EntityStore*): SimulationNodes {
+    return {identity: register_component(CrudeEntityHandle, store), ..default};
+}
+
+fn bind_simulation_node(nodes: SimulationNodes*, entities: CrudeEntityStore*, id: CrudeEntityHandle): Entity* {
+    if !crude_entity_store_is_valid(entities, id) { trap("cannot bind stale identity", 1); }
+    if !vector_reserve(&nodes.slots, id.index + 1) { trap("cannot grow simulation node index", 1); }
+    while nodes.slots.length <= id.index { nodes.slots.data[nodes.slots.length++] = null; }
+    if nodes.slots.data[id.index] != null { trap("simulation identity already bound", 1); }
+    var node = entity_create(nodes.identity.entity.store);
+    if node == null { trap("cannot create simulation node", 1); }
+    add_sim_component(node, nodes.identity, id);
+    nodes.slots.data[id.index] = node;
+    return node;
+}
+
+fn simulation_node(nodes: SimulationNodes*, id: CrudeEntityHandle): Entity* {
+    if id.index >= nodes.slots.length { return null; }
+    var node = nodes.slots.data[id.index];
+    if node == null { return null; }
+    var bound = sim_component(node, nodes.identity);
+    return bound.generation == id.generation ? node : null;
+}
+
+fn retire_simulation_node(nodes: SimulationNodes*, id: CrudeEntityHandle): void {
+    var node = simulation_node(nodes, id);
+    if node == null { return; }
+    nodes.slots.data[id.index] = null;
+    entity_release(node);
+}
+
+fn close_simulation_nodes(nodes: SimulationNodes*): void {
+    foreach (var &node in &nodes.slots) {
+        if *node != null { entity_release(*node); }
+    }
+    vector_dispose(&nodes.slots);
+    entity_release(nodes.identity.entity);
+    *nodes = default;
+}

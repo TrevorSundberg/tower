@@ -53,3 +53,19 @@ Match startup applies roster overrides and validates the match duration and spaw
 The same checker exercises the component registration path and its enabled singleton across 258 input steps. It records all eight player lanes, replaces earlier frames and verifies both successful and rejected reads, including reads while the controller is disabled.
 
 Echo playback maps the current frame into the source round and reads the recorded input for the echo's source player. Before and after the source interval, the getter returns a neutral input. The standalone Release engine uses match width to map the echo ID and the allocated eight-lane timeline to bound the read. The echo checker covers 2,112 requests across all 11 match modes, including skipped frames, clock overflow, invalid indices and disabled controllers. Set `INTGINE_ECHO_INPUTS=1` or `INTGINE_ECHO_TRACE=1` to emit the generated requests or the observed results.
+
+A persistent world can set `sim.retire_entity` to release the ECS node, transform and other components owned by each simulation entity. The callback receives the live generation, once per removed leaf, after child retirement and before slot reuse. Use `simulation_destroy` for immediate removal. The regular simulation tick flushes pending removals after the world update, and `simulation_dispose` retires remaining live roots. The coordinator must drain borrowed views and workers before structural removal and keep the hierarchy stable during the callback. The circle world and projectile world register this callback. They own their ECS nodes through `library/intgine/entity_nodes.tower`. A system borrows the value of `simulation_node` until that generation retires. After slot reuse, an old handle returns null and cannot remove its replacement. Worlds with additional row owners release them in the same callback.
+
+## Engine parity audit
+
+The reference revision is pinned above. The archived live-match comparison ran two 2,400-tick games with C# coordinating the match and consuming collision results from Tower. A fresh match in which Tower drives each tick still needs an oracle for states, ordered events, poses, and contacts. The standalone spring DLL and its Unity-style import tests exercise their own ABI.
+
+| Area | Running today | Remaining comparison |
+| --- | --- | --- |
+| Simulation | Generic Tower tick, match/gameplay systems and binary observations for individual modules | Compose the persistent gameplay schedule, native match ABI and recorded-input comparison. |
+| Entities | Stable generations, prefab mappings, hierarchy, registered ECS rows, enabled ordering and leaf retirement | Migrate remaining hand-maintained component stores, then measure dynamic world growth under a real match. |
+| Physics | Fixed-point collision, ordered sweep queries and contact publication run in Tower | Prove worker independence and ordered outputs for production collision. The four-worker spring test covers only springs. |
+| Prediction | Temporal input repair and event delivery run in dedicated fixtures | Repair a persistent match through instrumented operations and check the corrected effects. |
+| Performance | Managed spring and Tower hierarchy workloads have repeatable measurements | Time complete matching C# and Tower games on the same idle host and report peak memory. |
+
+The archived Release coverage run exercised 5,375 of 8,831 sequence points, 2,961 of 5,183 branches and 819 of 1,429 methods. Those counts describe 77 observed groups in the reference. They do not measure the percentage of the engine ported. The original standalone project, assets and recordings stay outside this repository.

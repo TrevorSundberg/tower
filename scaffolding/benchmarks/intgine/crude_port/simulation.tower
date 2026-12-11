@@ -20,6 +20,7 @@ fn Simulation(W: type): type {
         frame: i32;
         start: MatchStart;
         started: bool;
+        retire_entity: function(void, W*, CrudeEntityHandle);
     }
     return State;
 }
@@ -74,10 +75,25 @@ fn simulation_emit(W: type, T: type, sim: Simulation(W)*, kind: EventKind, sourc
 fn simulation_update(W: type, sim: Simulation(W)*, update: function(void, W*, Simulation(W)*)): void {
     simulation_initialize(sim, DefaultSimulationEntityCapacity);
     update(&sim.world, sim);
-    crude_entity_store_flush_destroy(&sim.entities);
+    crude_entity_store_flush_destroy_with(&sim.entities, &sim.world, sim.retire_entity);
+}
+
+fn simulation_destroy(W: type, sim: Simulation(W)*, entity: CrudeEntityHandle): void {
+    crude_entity_store_destroy_with(&sim.entities, entity, &sim.world, sim.retire_entity);
+}
+
+fn retire_simulation_entities(W: type, sim: Simulation(W)*): void {
+    if sim.entities.free_count < sim.entities.capacity {
+        for (var i: usize = 0; i < sim.entities.allocated_slots; ++i) {
+            if sim.entities.alive[i] && sim.entities.parents[i] < 0 {
+                simulation_destroy(sim, {index: i, generation: sim.entities.generations[i]});
+            }
+        }
+    }
 }
 
 fn simulation_dispose(W: type, sim: Simulation(W)*): void {
+    if sim.retire_entity != null { retire_simulation_entities(sim); }
     crude_event_store_dispose(&sim.events);
     crude_entity_store_dispose(&sim.entities);
     *sim = default;

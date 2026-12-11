@@ -1,0 +1,131 @@
+import tower;
+import navigation_fixture;
+import navigation_mesh;
+import asset_bytes;
+import reference_trace;
+import .fixed_point.fixed_q32;
+import .fixed_point.fixed_vec2;
+import ...library.intgine.navigation_bake_visibility;
+import ...library.intgine.navigation_visibility;
+import ...library.vector;
+import ...library.bytes;
+import ...host.work_portable;
+import ...host.memory;
+
+struct BakeShapeBounds { min_x: i64; min_y: i64; max_x: i64; max_y: i64; }
+
+fn grid_sample(state: u32*): i64 {
+    *state = *state * 1664525 + 1013904223;
+    return convert(i64, bits(i32, *state));
+}
+
+fn write_grid_vector(trace: ReferenceTrace*, data: vector(i32)*): void {
+    var count = convert(i32, data.length);
+    observe(trace, &count);
+    for (var i: usize = 0; i < data.length; ++i) { observe(trace, &data.data[i]); }
+}
+
+fn compare_grid(inputs: ReferenceTrace*, output: ReferenceTrace*, width: i32, height: i32,
+    origin: FixedVec2, step: FixedQ32, shapes: MeshSlice(MeshOccluder), boxes: BakeShapeBounds*,
+    grid: NavigationVisibilityGrid*): void {
+    if inputs.write {
+        observe(inputs, &width); observe(inputs, &height); observe(inputs, &origin); observe(inputs, &step);
+        observe(inputs, &shapes.count);
+        for (var i: i32 = 0; i < shapes.count; ++i) { observe(inputs, &boxes[i]); }
+        return;
+    }
+    for (var i: i32 = 0; i < shapes.count; ++i) {
+        shapes.data[i].minimum = {x: route_fixed(boxes[i].min_x), y: route_fixed(boxes[i].min_y)};
+        shapes.data[i].maximum = {x: route_fixed(boxes[i].max_x), y: route_fixed(boxes[i].max_y)};
+    }
+    if !bake_navigation_visibility(shapes, origin, step, width, height, grid) { trap("valid bake inputs refused", 1); }
+    write_grid_vector(output, &grid.offsets);
+    write_grid_vector(output, &grid.indices);
+}
+
+fn check_baked_query(): void {
+    var unit = FixedQ32Unit;
+    var circle: MeshOccluder = {position: {x: route_fixed(2 * unit), y: route_fixed(unit / 2)},
+        minimum: {x: route_fixed(unit + unit / 2), y: route_fixed(0)},
+        maximum: {x: route_fixed(2 * unit + unit / 2), y: route_fixed(unit)},
+        radius: route_fixed(unit / 2), mask: route_int(4), ..default};
+    var polygons: MeshInt[5] = default;
+    var width = convert(i32, countof(polygons) - 1);
+    var payload: AssetPayload = default;
+    defer bytes_dispose(&payload.bytes);
+    if !asset_begin(&payload, sizeof(MeshRoot)) { trap("cannot create navigation mesh", 1); }
+    var empty: MeshRange = {offset: route_int(convert(i32, sizeof(MeshRoot))), ..default};
+    var root: MeshRoot = {version: route_int(MeshVersion), width: route_int(width), height: route_int(1),
+        cell_size: route_fixed(unit), agent_radius: route_fixed(unit / 4), clearance: route_fixed(unit / 8),
+        vertices: empty, polygons: empty, links: empty, bucket_polygons: empty, next_exits: empty, ..default};
+    root.offsets = append_span(&payload, &polygons[0], convert(i32, countof(polygons)));
+    root.occluders = append_span(&payload, &circle, 1);
+    copy(payload.bytes.data, bits(u8*, &root), sizeof(MeshRoot));
+    if !bake_navigation_mesh_visibility(&payload) { trap("visibility grid failed to publish", 1); }
+    var mesh: NavigationMeshView = default;
+    if !mesh_open({data: payload.bytes.data, length: payload.bytes.length, root_size: sizeof(MeshRoot)}, &mesh) {
+        trap("baked grid failed to open", 1);
+    }
+    var a: FixedVec2 = {x: {raw: unit / 4}, y: {raw: unit / 2}};
+    var b: FixedVec2 = {x: {raw: 3 * unit}, y: a.y};
+    if nav_visible(&mesh, a, b, 4) || !nav_visible(&mesh, a, b, 2) ||
+        !nav_visible(&mesh, a, {x: {raw: unit}, y: a.y}, 4) { trap("baked visibility query diverged", 1); }
+    var length = payload.bytes.length;
+    var offsets = mesh_int(&mesh.root.occluder_offsets.offset);
+    mesh.root.occluders.count = route_int(2);
+    if bake_navigation_mesh_visibility(&payload) || payload.bytes.length != length ||
+        mesh_int(&mesh.root.occluder_offsets.offset) != offsets {
+        trap("truncated shape span changed visibility buckets", 1);
+    }
+}
+
+var inputs = reference_trace("INTGINE_BAKE_GRID_INPUTS");
+var output = reference_trace("INTGINE_BAKE_GRID_TRACE");
+var boxes: BakeShapeBounds[MeshMaximumOccluders] = default;
+var shapes: MeshOccluder[MeshMaximumOccluders] = default;
+var view: MeshSlice(MeshOccluder) = {data: &shapes[0], ..default};
+var grid: NavigationVisibilityGrid = default;
+defer dispose_navigation_visibility_grid(&grid);
+var unit: FixedQ32 = {raw: FixedQ32Unit};
+var seed: u32 = 264818;
+for (var i: i32 = 0; i < 64; ++i) {
+    view.count = i;
+    var origin: FixedVec2 = {x: {raw: 3 * grid_sample(&seed)}, y: {raw: 3 * grid_sample(&seed)}};
+    var step: FixedQ32 = {raw: 1 + convert(i64, seed % 2147483647)};
+    for (var j: i32 = 0; j < view.count; ++j) {
+        var x = grid_sample(&seed) * 11;
+        var y = grid_sample(&seed) * 11;
+        boxes[j] = {min_x: x, min_y: y, max_x: x + grid_sample(&seed) * 2, max_y: y + grid_sample(&seed) * 2};
+    }
+    compare_grid(&inputs, &output, 1 + i % 13, 1 + i % 11, origin, step, view, &boxes[0], &grid);
+}
+view.count = convert(i32, countof(shapes));
+for (var i: i32 = 0; i < view.count; ++i) {
+    var x = convert(i64, i % 3) * unit.raw;
+    boxes[i] = {min_x: x, min_y: unit.raw, max_x: x, max_y: unit.raw};
+}
+compare_grid(&inputs, &output, 3, 2, default, unit, view, &boxes[0], &grid);
+view.count = 3;
+boxes[0] = {min_x: FixedQ32Max, min_y: FixedQ32Max, max_x: FixedQ32Max, max_y: FixedQ32Max};
+boxes[1] = {min_x: FixedQ32Min, min_y: FixedQ32Min, max_x: FixedQ32Max, max_y: FixedQ32Max};
+boxes[2] = default;
+compare_grid(&inputs, &output, 5, 3, {x: {raw: FixedQ32Max - 1}, y: {raw: FixedQ32Min}},
+    {raw: FixedQ32Max}, view, &boxes[0], &grid);
+boxes[0] = {min_x: 254 * unit.raw + 1, min_y: 255 * unit.raw - 1, max_x: 255 * unit.raw, max_y: 256 * unit.raw};
+view.count = 1;
+compare_grid(&inputs, &output, 256, 256, default, unit, view, &boxes[0], &grid);
+if !inputs.write {
+    check_baked_query();
+    var offsets = grid.offsets.data;
+    var indices = grid.indices.data;
+    view.count = MeshMaximumOccluders + 1;
+    if bake_navigation_visibility(view, default, unit, 1, 1, &grid) ||
+        bake_navigation_visibility({data: null, count: 1}, default, unit, 1, 1, &grid) ||
+        bake_navigation_visibility(default, default, unit, 2147483647, 2, &grid) ||
+        bake_navigation_visibility(default, default, default, 1, 1, &grid) ||
+        grid.offsets.data != offsets || grid.indices.data != indices {
+        trap("invalid visibility bake replaced an accepted grid", 1);
+    }
+    if output.checksum != 2641455544 { trap("visibility grid differs from standalone Intgine", 1); }
+    if !output.write { print(output.checksum); }
+}

@@ -4,6 +4,7 @@ import simulation_components;
 import switchable_components;
 import transform_store;
 import entity_store;
+import ...library.intgine.entity_nodes;
 import physics.circle_system;
 import physics.colliders;
 import gameplay.collision_layers;
@@ -56,7 +57,19 @@ for (var tick: i32 = 0; tick < 256; ++tick) {
         contacts++;
     }
 }
-entity_release(mobile_node); entity_release(wall_node);
+crude_entity_store_set_parent(&sim.entities, mover, wall_entity.id);
+crude_entity_store_mark_destroy_recursive(&sim.entities, wall_entity.id);
+if entity_query_enabled_count(world.kinds.mobile.row.entity) != 1 { trap("marked collider disappeared early", 1); }
+simulation_update(sim, circle_update);
+if simulation_node(&world.nodes, mover) != null || crude_transform_store_has(&world.transforms, mover) ||
+    entity_query_count(world.kinds.mobile.row.entity) != 0 || entity_query_count(world.kinds.obstacle.row.entity) != 0 {
+    trap("destroyed subtree left circle world rows", 1);
+}
+var replacement = add_member(&scene, default);
+if replacement.id.index != wall_entity.id.index || replacement.id.generation == wall_entity.id.generation ||
+    simulation_node(&world.nodes, wall_entity.id) != null { trap("retired handle resolved after slot reuse", 1); }
+retire_simulation_node(&world.nodes, wall_entity.id);
+if simulation_node(&world.nodes, replacement.id) != replacement.node { trap("stale retirement removed replacement", 1); }
 close_scene(&scene);
 if contacts != 41 || trace.checksum != 2010130557 { trap("ordinary standalone circle world tick mismatch", 1); }
 if !trace.write { print(256); }

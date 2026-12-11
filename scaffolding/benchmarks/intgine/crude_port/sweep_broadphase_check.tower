@@ -187,10 +187,7 @@ fn check_swept_scene(reordered: bool): void {
         "reopening failed to reuse reserved storage across membership edits");
     dispose_sweep_world(&world);
     check_enabled_partition(scene.store);
-    for (var i: usize = 0; i < countof(shots); ++i) { entity_release(shots[i].node); }
     release_switchable(&point_kind);
-    for (var i: usize = 0; i < countof(bodies); ++i) { entity_release(bodies[i].node); }
-    entity_release(parent.node);
     release_switchable(&kinds.rectangles); release_switchable(&kinds.static_rectangles);
     close_scene(&scene);
 }

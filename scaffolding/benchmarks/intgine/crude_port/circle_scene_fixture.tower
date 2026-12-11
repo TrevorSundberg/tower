@@ -6,38 +6,46 @@ import physics.circle_system;
 import physics.colliders;
 import gameplay.collision_layers;
 import entity_store;
+import ...library.intgine.entity_nodes;
 import transform_store;
 import ...library.entities;
 import ...library.entity_types;
 
-struct CircleWorld { kinds: CircleKinds; transforms: CrudeTransformStore; work: CircleWork; }
+struct CircleWorld { nodes: SimulationNodes; kinds: CircleKinds; transforms: CrudeTransformStore; work: CircleWork; }
 struct CircleScene { store: EntityStore*; sim: Simulation(CircleWorld); }
 struct Member { node: Entity*; id: CrudeEntityHandle; }
 
 export fn tower_entity_finalize(kind: usize, component: EntityComponent*, bytes: u8*): void {
     trap("unexpected circle-world finalizer", 1);
 }
+fn retire_circle_member(world: CircleWorld*, id: CrudeEntityHandle): void {
+    crude_transform_store_remove(&world.transforms, id);
+    retire_simulation_node(&world.nodes, id);
+}
 fn open_scene(scene: CircleScene*, capacity: usize): void {
     scene.store = entity_store_create();
     if scene.store == null { trap("cannot open ECS world", 1); }
     simulation_initialize(&scene.sim, capacity);
-    scene.sim.world.kinds = {identity: register_component(CrudeEntityHandle, scene.store),
+    scene.sim.retire_entity = retire_circle_member;
+    scene.sim.world.nodes = open_simulation_nodes(scene.store);
+    scene.sim.world.kinds = {identity: scene.sim.world.nodes.identity,
         mobile: register_ordered_switchable(CircleShape, scene.store, initialize_circle_shape),
         obstacle: register_ordered_switchable(StaticCircleShape, scene.store, initialize_static_circle)};
     crude_transform_store_init(&scene.sim.world.transforms, capacity);
 }
 fn add_member(scene: CircleScene*, transform: CrudeTransform): Member {
-    var member: Member = {node: entity_create(scene.store), id: crude_entity_store_create(&scene.sim.entities)};
-    add_sim_component(member.node, scene.sim.world.kinds.identity, member.id);
+    var id = crude_entity_store_create(&scene.sim.entities);
+    var member: Member = {node: bind_simulation_node(&scene.sim.world.nodes, &scene.sim.entities, id), id: id};
     crude_transform_store_add(&scene.sim.world.transforms, member.id, transform);
     return member;
 }
 fn close_scene(scene: CircleScene*): void {
     var world = &scene.sim.world;
+    retire_simulation_entities(&scene.sim);
     circle_work_dispose(&world.work);
     crude_transform_store_dispose(&world.transforms);
     release_switchable(&world.kinds.mobile); release_switchable(&world.kinds.obstacle);
-    entity_release(world.kinds.identity.entity);
+    close_simulation_nodes(&world.nodes);
     if !entity_store_dispose(scene.store) { trap("circle world retained components", 1); }
     simulation_dispose(&scene.sim);
     *scene = default;

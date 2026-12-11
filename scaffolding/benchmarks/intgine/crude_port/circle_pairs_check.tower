@@ -66,7 +66,6 @@ for (var tick: i32 = 0; tick < 128; ++tick) {
         }
     }
 }
-for (var i: usize = 0; i < sizeof(decltype(members)) / sizeof(Member); ++i) { entity_release(members[i].node); }
 close_scene(&scene);
 if contacts != 359 || trace.checksum != 208578024 { trap("enabled circle contact trace differs from standalone", 1); }
 if !trace.write { print(128); }

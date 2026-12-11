@@ -86,8 +86,6 @@ for (var step: i32 = 0; step < 32; ++step) {
         observe(&trace, &wire);
     }
 }
-for (var i: usize = 0; i < count; ++i) { entity_release(members[i].node); }
-entity_release(controller.node); entity_release(hill.node);
 entity_release(enabled.entity); release_switchable(&matches);
 close_hill_scene(&scene);
 if trace.checksum != 2799649865 { trap("hill scoreboard, winner or ordered stat events differ from the standalone reference", 1); }

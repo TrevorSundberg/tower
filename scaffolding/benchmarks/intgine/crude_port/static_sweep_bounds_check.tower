@@ -92,8 +92,6 @@ fn check_bounds(): void {
         }
     }
     dispose_sweep_world(&world);
-    for (var i: usize = 0; i < countof(walls); ++i) { entity_release(walls[i].node); }
-    entity_release(shot.node); entity_release(box.node); entity_release(circle.node); entity_release(parent.node);
     release_switchable(&swept); release_switchable(&kinds.static_rectangles); release_switchable(&kinds.rectangles);
     close_scene(&scene);
     if inputs.checksum != 3124846407 || trace.checksum != 430747576 { trap("static group diagnostics differ from standalone", 1); }

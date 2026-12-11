@@ -83,6 +83,5 @@ overlap_world_points(scene.kinds, entities, &world.transforms, &points[0], 2, St
 check(!points[0].hit && points[1].hit, "rotated static rectangle must use its local axes");
 check(points[0].position.x.raw == 12 * FixedQ32Unit && points[0].layer == PlayerTeam1,
     "overlap query changed the caller's position or layer");
-entity_release(hill.node); entity_release(parent.node); entity_release(player.node);
 close_hill_scene(&scene);
 print(1);

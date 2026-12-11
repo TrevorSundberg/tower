@@ -76,6 +76,56 @@ if crude_entity_store_flush_destroy(&store) != 0 || !crude_entity_store_is_valid
 }
 crude_entity_store_dispose(&store);
 
+// Start below a live parent. Its other children and unallocated slots must
+// stay unmapped even when the callback looks beyond the live high-water mark.
+fn check_nested_clone(order: i32*, entities: CrudeEntityStore*, map: SubtreeCloneMap): void {
+    if map.count != 4 || map.slots != entities.capacity { trap("nested clone map extent", 1); }
+    for (var j: usize = 0; j < map.count; ++j) {
+        if map.sources[j] != order[j] { trap("nested clone identity order", 1); }
+    }
+    for (var i: usize = 0; i < map.slots; ++i) {
+        var in_source = false;
+        for (var j: usize = 0; j < map.count; ++j) {
+            if i == convert(usize, order[j]) { in_source = true; }
+        }
+        if (map.destination_by_source[i] >= 0) != in_source { trap("nested clone outside mapping", 1); }
+    }
+}
+crude_entity_store_init(&store, 32);
+var family: CrudeEntityHandle[6];
+for (var i: usize = 0; i < countof(family); ++i) { family[i] = crude_entity_store_create(&store); }
+crude_entity_store_set_parent(&store, family[1], family[0]);
+crude_entity_store_set_parent(&store, family[2], family[1]);
+crude_entity_store_set_parent(&store, family[3], family[1]);
+crude_entity_store_set_parent(&store, family[4], family[2]);
+crude_entity_store_set_parent(&store, family[5], family[0]);
+var source_order: i32[4] = {1, 2, 4, 3};
+var nested = crude_entity_store_clone_with(&store, family[1], &source_order[0], check_nested_clone);
+if store.parents[nested.index] >= 0 { trap("nested clone inherited external parent", 1); }
+var direct_clone = crude_entity_store_clone_subtree(&store, family[1]);
+if store.parents[direct_clone.index] >= 0 { trap("hierarchy-only clone inherited external parent", 1); }
+crude_entity_store_mark_destroy_recursive(&store, family[2]);
+crude_entity_store_mark_destroy_recursive(&store, family[1]);
+crude_entity_store_mark_destroy_recursive(&store, family[1]);
+var queued: usize[4] = {2, 4, 1, 3};
+if store.destruction_queue.length != countof(queued) { trap("overlapping destruction roots", 1); }
+for (var i: usize = 0; i < countof(queued); ++i) {
+    if store.destruction_queue.data[i].index != queued[i] { trap("subtree destruction order", 1); }
+}
+struct RetirementOrder { store: CrudeEntityStore*; order: usize[4]; count: usize; }
+fn record_leaf(visited: RetirementOrder*, id: CrudeEntityHandle): void {
+    if !crude_entity_store_is_valid(visited.store, id) || visited.store.first_children[id.index] >= 0 ||
+        visited.count >= countof(visited.order) || visited.order[visited.count] != id.index {
+        trap("entity retirement callback must see the live leaf exactly once", 1);
+    }
+    ++visited.count;
+}
+var visited: RetirementOrder = {store: &store, order: {4, 2, 3, 1}, ..default};
+if crude_entity_store_flush_destroy_with(&store, &visited, record_leaf) != 4 || visited.count != 4 ||
+    !crude_entity_store_is_valid(&store, family[5]) ||
+    !crude_entity_store_is_valid(&store, nested) { trap("subtree retirement escaped root", 1); }
+crude_entity_store_dispose(&store);
+
 // Exercise each offset in a flag word and both ends of a partial final word.
 var handles: CrudeEntityHandle[23];
 var slots = sizeof handles / sizeof handles[0];

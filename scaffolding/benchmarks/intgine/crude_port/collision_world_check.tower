@@ -149,9 +149,7 @@ fn check_scene(): void {
         }
         trace_many(&trace, &circles[0].hits, members[0].id.index);
     }
-    for (var i: usize = 0; i < countof(neighbors); ++i) { entity_release(neighbors[i].node); }
     dispose_sweep_world(&world);
-    for (var i: usize = 0; i < countof(members); ++i) { entity_release(members[i].node); }
     release_switchable(&swept); release_switchable(&kinds.static_rectangles); release_switchable(&kinds.rectangles);
     close_scene(&scene);
 

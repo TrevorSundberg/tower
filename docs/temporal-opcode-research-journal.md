@@ -218018,3 +218018,30 @@ both interpreters at 1 and 4 workers, and their Foundation is identical.
 literal, generic call); the published b8fecfcf1 pin aborts on it.
 Callgrind on `structs` (`--jobs 1 --emit foundation`): 2,574,872,178 before,
 2,575,549,562 after (+0.03%).
+
+### Intgine navigation visibility buckets
+
+The next Intgine slice ports the visibility-bucket stage of the standalone navigation baker. `navigation_bake_visibility.tower` validates the packed shape span and bounded grid, computes overlapping cell ranges with binary searches, counts bucket entries, and fills each bucket in ascending shape order. It publishes a replacement grid only after all allocations and shape reads succeed. The packed-asset wrapper reacquires the mesh root after a reserve can move its byte buffer. Invalid inputs leave an accepted output untouched.
+
+The read-only C# reference is pinned at `5dee413fc366e7fd30d2958c08d57198a05d19e8`. The archived Intgine handoff supplied the oracle for 67 generated grids, including empty and inverted bounds, exact seams, signed limits, 1,024 touching or coincident occluders and the 65,536-cell limit. It recorded 287,500 offset and index bytes with SHA-256 `4175155c5418a0d68c35db248df19b47bf9369ba79cc385800a13fb72773ab4a` and checksum `2641455544`. The new `bake_visibility_check.tower` retains those cases and adds invalid shape, cell, null-storage and truncated-span checks. The local native run produced the same checksum. `INTGINE_BAKE_GRID_INPUTS=1` emits the generated input stream, and `INTGINE_BAKE_GRID_TRACE=1` emits the output stream.
+
+On this machine the checker compiled with the pinned Linux x64 bootstrap in 0.97 s and ran in under 0.01 s with a 1,232 KiB peak RSS. One hundred repeated native runs took 0.60 s with a 3,064 KiB peak process RSS. The output stream matched the archived SHA-256. These measurements include executable startup for each repetition. They do not claim a standalone C# speed comparison on this machine. The archived paired reference measurements reported .NET 8 versus optimized Tower medians of 1.172 ms versus 0.559 ms for 4,096 small bakes, 22.663 ms versus 0.157 ms for 16 sparse 128 by 128 bakes, and 12.444 ms versus 3.646 ms for eight dense 32 by 32 bakes with 256 overlapping shapes. Full navigation baking, the remaining simulation systems, temporal corrections and native ownership remain open.
+
+## 2026-12-11 Intgine world retirement and prefab traversal
+
+The Intgine reference is pinned to `5dee413fc366e7fd30d2958c08d57198a05d19e8`. An audit of Tower at `fb99a38c3` found that the normal tick released a marked entity slot while an ECS collider and its transform still resolved. A one-body reproduction observed an invalid handle, one enabled collider and a live transform after the tick. The world now receives each live leaf before its slot is unlinked. The circle and projectile coordinators remove transforms and release their owned ECS nodes in that callback. Their generation-checked node index grows as slots are bound. The ordinary tick, immediate destruction and world teardown all use this lifecycle. The hierarchy checker covers overlapping queued roots, callback order, nested prefabs, generation reuse and the public clone map's unmapped slots.
+
+Prefab cloning now stores its pending and completed source rows at opposite ends of one live-count allocation. Its mapping callback still receives a world-sized map filled with the missing-slot sentinel. A hierarchy-only clone maps previously allocated source slots. Recursive enable and deferred destroy reuse the sibling and parent links for traversal. On Linux x64, `hierarchy_workload.tower` used one warm-up followed by eight paired alternating samples on CPU 8 of an i7-12700KF. The baseline and candidate checksums matched in every pair. Each small-prefab sample cloned and retired 24,000 nine-member families. Each wide sample used 2,000 families with 257 members.
+
+| Capacity | Prefab | Baseline median | Candidate median |
+| ---: | --- | ---: | ---: |
+| 1,984 | Small | 9.515 ms | 3.297 ms |
+| 32,768 | Small | 142.558 ms | 3.361 ms |
+| 1,984 | Wide | 8.355 ms | 8.287 ms |
+| 32,768 | Wide | 15.999 ms | 8.261 ms |
+
+The initial clone traversal slowed the wide, default-capacity case. The final version brought it within measurement noise. A separate heaptrack run on the small prefab at capacity 32,768 measured peak heap of 2.60 MB and 96,018 allocations before, versus 2.20 MB and 48,018 after. Both processes ended with zero leaked allocations. To reproduce, build `scaffolding/benchmarks/intgine/crude_port/hierarchy_workload.tower` using the checked-in x64 bootstrap with `--target x86_64-pc-linux-gnu --cc clang-19 --jobs 1`. Run the same fixture against each entity-store revision. Set `INTGINE_WIDE_PREFAB=1` for the wide case and `INTGINE_LARGE_WORLD=1` for the larger world.
+
+Seventeen focused executables passed, and 16 binary trace streams matched the preceding local Tower build over 699,956 bytes. These include collision order, both broadphase insertion orders, hierarchy, projectile retirement and hill scoring. The entity-store, circle-world and projectile executables also passed independent LLVM 19 AddressSanitizer and LeakSanitizer checks. The Q16.16 spring fixture matched 966,640 bytes with one and four lanes, with four distinct threads observed concurrently. On the separate Q32.32 managed spring fixture, the .NET 8.0.408 Release harness compared each result over 128 ticks and 11 measured samples after two warm-ups. With tiered compilation disabled, the 16,385-body median was 30.9572 ms in C# and 9.7543 ms in Tower. The hierarchy and spring numbers measure only those workloads.
+
+The port README records the whole-engine audit. The archived C# live-match runs used a managed coordinator. The private original project, DLL and recordings were unavailable on this machine. Full-game equivalence, production collision worker ordering, persistent temporal corrections and faster complete match execution remain open.

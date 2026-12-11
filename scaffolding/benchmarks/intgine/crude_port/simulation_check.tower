@@ -7,7 +7,11 @@ import event_payload;
 import event_abi;
 import reference_trace;
 
-struct ProbeWorld { distance: i32; }
+struct ProbeWorld { distance: i32; retired: i32*; }
+fn record_retirement(world: ProbeWorld*, id: CrudeEntityHandle): void {
+    if id.index != 0 || id.generation != *world.retired + 1 { trap("retired the wrong generation", 1); }
+    ++*world.retired;
+}
 fn advance(world: ProbeWorld*, sim: Simulation(ProbeWorld)*): void {
     var entity = crude_entity_store_create(&sim.entities);
     var id = crude_entity_id(convert(i32, entity.index), entity.generation);
@@ -23,6 +27,9 @@ fn advance(world: ProbeWorld*, sim: Simulation(ProbeWorld)*): void {
 
 var trace = reference_trace("INTGINE_WORLD_TRACE");
 var sim: Simulation(ProbeWorld) = default;
+var retired: i32 = 0;
+sim.world.retired = &retired;
+sim.retire_entity = record_retirement;
 for (var frame: i32 = 0; frame < 1025; ++frame) {
     sim.frame = frame;
     simulation_update(&sim, advance);
@@ -40,6 +47,9 @@ for (var frame: i32 = 0; frame < 1025; ++frame) {
         observe(&trace, &record);
     }
 }
+if retired != 1025 { trap("tick returned before retiring the world's rows", 1); }
+crude_entity_store_create(&sim.entities);
 simulation_dispose(&sim);
+if retired != 1026 { trap("live entity survived world teardown", 1); }
 if trace.checksum != 2342842681 { trap("generic world tick trace differs from standalone runtime", 1); }
 if !trace.write { print(1025); }
