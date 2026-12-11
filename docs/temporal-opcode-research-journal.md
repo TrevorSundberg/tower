@@ -217791,3 +217791,64 @@ and `return (a + 1) * 2`. Sources are not reformatted here.
 The native-opcode differential check now builds `scaffolding/tests/native_opcodes/configured/project.tower` before compiling its fixtures. The entry imports `plain.tower` and `retained.tower`, each configuring the same `guest.tower` dependency with a distinct `RecordOpcodes` module property. `guest.tower` translates the retained property into the existing `tower.temporal.opcodes.v1` profile-file ABI through an inherited Linux memfd. The shell driver supplies only the selected source and target, then links the ordinary and retained objects. It no longer selects `execution.profile` for this fixture. Scalar and frame checks still use their sidecars for their independent direct compiler tests.
 
 On the published bootstrap, the native-opcode run passed both `bulk_expression` and `parity`, including raw and optimized LLVM verification, differential executable traces, swapped-dispatch rejection and unsupported branch/heap rejection. The ordinary object digest was `ec26ebe6b93154acad7964c34890fb3afef2e216133afe12624a0fa6aef577a0`; the retained object digest was `873bf77f448f34048b5e73c935aec67fa6da75417164dffa13921dd85c4a90e3`. Reversing the importer order produced the same two bytes. Evidence is `library-scratch/opcode-handoff-f9a4d1ac7/objects.tsv`.
+
+### Trailing comments stay with top-level statements
+
+The formatter moved `show 42; // inline` to `show 42;`, a blank line, and
+`// inline` above the next declaration. That attached the comment to code it
+did not describe. Each top-level statement is formatted over its own source
+range, and a comment after the statement's end was read as the next
+statement's leading comment. Inside a statement, a comment after a closing
+brace was likewise moved to its own line: `if x { return; } // why` became
+`}` followed by `// why`, which reads as describing the next statement.
+
+Implemented: when only spaces and tabs separate a top-level statement's end
+from the nearest following comment, that comment extends the statement's
+range and is written on its line. Within a statement, a comment on the same
+source line as a closing brace stays after it, as one after a semicolon
+already did. The nearest comment comes from the existing binary search over
+ordered lexer trivia, or one linear pass for caller-supplied order.
+
+Experiments: the first version scanned every comment for each statement,
+counting newlines from the statement's end to each later comment. Formatting
+1,500 declarations, each followed by a comment on the next line, took 91.3G
+instructions against 1.11G before (callgrind). Accepting any comment on the
+same line also took `/* keep too */` from `value /* keep too */ ++;` into
+the preceding `++ /* keep */ value;` on that line; the session formatter's
+increment case caught it. A version that extended over every comment on the
+line was not idempotent: in `x; /* a */ /* b */` the second comment is
+written on its own line, then read as the next statement's leading comment
+and given a blank line on the next pass. Only the nearest comment is taken.
+
+Evidence: Linux x64 trial builds, `--emit source`, valgrind callgrind:
+
+| Input | Before | After |
+| --- | --- | --- |
+| `compiler/semantic_declarations.tower` | 65,981,752,580 | 65,983,365,481 |
+| 1,500 declarations, comment on the next line | 1,105,650,049 | 1,106,388,143 |
+| 1,500 one-line functions with trailing comments | 1,324,149,843 | 1,323,086,617 |
+
+Peak resident memory for the last input is 79 MB on both sides. Of 1,264
+repository files that format, 9 change and none fails. One is the comments
+fixture input; the other 8 each have a one-line `if ... { return; } // note`
+whose note now follows the closing brace. Formatting each result again
+changes nothing, including probes with two comments on one line, a comment
+after a multi-line block comment and comments after braces in function
+bodies. The session formatter's comments case expects `show 42; // inline`
+and `} // after`. The native `declaration_comments` and `comment_ranges`
+inputs expect `} // after` and `} // tail`, and `declaration_comments` also
+expects `var x: i32 = 1; // inline`. Its later source-map entries move back
+one byte. Both inputs gain one span for their final trailing comment, which
+was previously written as a leftover with no source position. Each new span
+maps to the same comment text in the input. `tower-format`,
+`tower-driver-formatting` and its direct 1- and 4-job selections pass.
+`tower-format-owner` passes every assertion. Its summary counts 27 tests
+against an expected 22 because `library/decimal_text_test.tower` is now
+reached through compiler imports added in 4253895f7. That count predates
+this change, and the recipe does not run owner selections. The playground's
+formatter port fixture (`playground/tests/fixtures/formatter_port`) now
+expects ``print(`é space`); // final`` and 15 UTF-8 source mappings instead of
+14; the extra mapping is the final comment, and the test checks its bytes.
+The first full qualification of this tree failed only in that Node test
+(`formatter-port.test.mjs`, "Formatted UTF-8 text") after 770 s; the other
+532 Node tests and 215 Playwright cases passed. The pin is refreshed.

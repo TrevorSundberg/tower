@@ -2,11 +2,9 @@ import foundation;
 // first
 parse Statement |= 'show' $x:CoreOperand ';'
     => replace { print($x); };
-show 42;
+show 42; // inline
 
-// inline
 fn f(): void {
     /* body */
     print(1);
-}
-// after
+} // after

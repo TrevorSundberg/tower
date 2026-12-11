@@ -14,7 +14,7 @@ test() {
     var input_size = backend_length(input);
     var formatted_size = backend_length(formatted);
     var count = formatter_span_count();
-    assert(count == 14, "UTF-8 mapping count");
+    assert(count == 15, "UTF-8 mapping count");
     for (var i: usize = 0; i < count; i++) {
         var begin = formatter_span_field(i, "begin");
         var end = formatter_span_field(i, "end");

@@ -2,5 +2,4 @@ import foundation;
 // π
 var `é space`: i32 = 42;
 
-print(`é space`);
-// final
+print(`é space`); // final
