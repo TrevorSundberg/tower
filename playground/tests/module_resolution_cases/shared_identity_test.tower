@@ -7,4 +7,25 @@ test() {
     execute_file("identity_entry.tower");
     check_output("identity.expected");
     check_dependencies("identity_deps.expected");
+
+    module_put("first.tower", "import data;");
+    module_put("second.tower", "import data;");
+    module_put("data.tower", "import tower; struct Item { value: i32; }");
+    var source = "import tower; import first; import second; var item: Item; print(sizeof(Item));";
+    module_configure("main.tower");
+    module_execute(source, false);
+    field_is("status", "done");
+    field_is("output", "4\n");
+
+    module_put("other.tower", "import tower; struct Item { value: u8; }");
+    module_put("second.tower", "import other;");
+    module_configure("main.tower");
+    module_execute(source, false);
+    check_error("main.tower", "Ambiguous imported type 'Item'");
+
+    module_put("first.tower", "import data as hidden;");
+    module_put("second.tower", "import data as hidden;");
+    module_configure("main.tower");
+    module_execute(source, false);
+    check_error("main.tower", "Unknown type 'Item'");
 }
