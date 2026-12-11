@@ -30,12 +30,17 @@ export function moduleInputs(exports, initial = {}, context = {}, aliases = {}) 
     state = {...state, ...update, builtins:update.replaceBuiltins ? {...update.builtins} : {...state.builtins, ...update.builtins}};
     const files = [...state.files.filter(file => typeof file.text === 'string'), ...Object.entries(state.builtins).filter(([,source]) => typeof source === 'string')
       .map(([name, source]) => ({path:'.tower/' + name + '.tower', text:source}))];
-    // Only these spellings are already distinct canonical byte paths. Leave
-    // aliases, duplicates and removals to Tower's ordered full replacement.
-    const next = new Map(files.map(file => [file.path, file.text]));
-    const distinct = next.size === files.length && files.every(({path}) =>
-      /^[a-zA-Z0-9_. /-]+$/.test(path) && path.split('/').every(part => part && part !== '.' && part !== '..'));
-    const retain = distinct && accepted && [...accepted.keys()].every(path => next.has(path));
+    // Explicit files and builtins may offer the same canonical path and bytes.
+    // A conflicting duplicate or an alias still needs the ordered uploads.
+    const next = new Map();
+    let canonical = true;
+    for (const {path, text} of files) {
+      if (canonical && ((next.has(path) && next.get(path) !== text) ||
+          !/^[a-zA-Z0-9_. /-]+$/.test(path) || !path.split('/').every(part => part && part !== '.' && part !== '..')))
+        canonical = false;
+      next.set(path, text);
+    }
+    const retain = canonical && accepted && [...accepted.keys()].every(path => next.has(path));
     const previous = retain ? accepted : undefined;
     accepted = undefined;
     if (!retain) exports.frontend_modules_clear(environment);
@@ -47,7 +52,7 @@ export function moduleInputs(exports, initial = {}, context = {}, aliases = {}) 
       }));
     }
     setEntry(state.entry);
-    accepted = distinct ? next : undefined;
+    accepted = canonical ? next : undefined;
     applied = true;
   }
   // Like towerc's --providers binding, these paths belong to this host

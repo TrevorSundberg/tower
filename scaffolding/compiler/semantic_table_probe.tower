@@ -60,6 +60,24 @@ fn sem_find_occupied(t: SemanticTable*, text: u8*, entity: void*, first: usize):
     return null;
 }
 
+// All owners of a spelling share one probe sequence. Type resolution only
+// needs to distinguish no scoped declaration, one, and possible ambiguity.
+fn sem_scoped_name_count(t: SemanticTable*, name: u8*): usize {
+    var first = sem_first_probe(t, name, null);
+    if first == 0 { return 0; }
+    var count: usize = 0;
+    var i = first - 1;
+    while t.entries[i] != null {
+        var entry = t.entries[i];
+        if entry.entity != null && entry.value != null && entry.text != null && sem_key_equal(entry.text, name) {
+            count++;
+            if count == 2 { return count; }
+        }
+        i = (i + 1) % t.capacity;
+    }
+    return count;
+}
+
 fn sem_insert(t: SemanticTable*, entry: SemanticEntry*): void {
     var h: usize = bits(usize, entry.entity);
     if entry.text != null {
