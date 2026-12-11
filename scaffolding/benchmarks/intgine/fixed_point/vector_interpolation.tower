@@ -1,0 +1,29 @@
+import tower;
+import fixed_q32;
+import fixed_vec3;
+import vector_geometry;
+import vector_projection;
+import clamp;
+
+fn vec3_unclamped_lerp(start: FixedVec3, end: FixedVec3, fraction: FixedQ32): FixedVec3 {
+    return vec3_point_at(start, vec3_difference(end, start), fraction);
+}
+
+fn vec3_lerp(start: FixedVec3, end: FixedVec3, fraction: FixedQ32): FixedVec3 {
+    return vec3_unclamped_lerp(start, end, fixed_q32_clamp(fraction, default, {raw: FixedQ32Unit}));
+}
+
+fn vec3_speed_lerp(start: FixedVec3, end: FixedVec3, speed: FixedQ32, delta_time: FixedQ32): FixedVec3 {
+    var displacement = vec3_difference(end, start);
+    var step = fixed_q32_multiply(speed, delta_time);
+    if step.raw > vec3_length(displacement).raw { return end; }
+    return vec3_point_at(start, vec3_normalized(displacement), step);
+}
+
+fn vec3_midpoint(a: FixedVec3, b: FixedVec3): FixedVec3 {
+    // The sum saturates before halving. Interpolating at one half can round differently.
+    var half: FixedQ32 = {raw: FixedQ32Unit / 2};
+    return {x: fixed_q32_multiply(fixed_q32_add(a.x, b.x), half),
+        y: fixed_q32_multiply(fixed_q32_add(a.y, b.y), half),
+        z: fixed_q32_multiply(fixed_q32_add(a.z, b.z), half)};
+}

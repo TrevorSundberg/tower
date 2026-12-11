@@ -1,0 +1,25 @@
+import tower;
+import fixed_q32;
+
+// A normal binary32 significand has 23 fraction bits. Scaling it by 2^32
+// leaves a shift of (biased exponent - 118), with ties rounded to even.
+fn fixed_q32_from_input_float(value: f32): FixedQ32 {
+    var word = bits(u32, value);
+    var exponent = (word >> 23) & 255;
+    // Includes signed zero and subnormals. The smallest half-raw-unit is 2^-33.
+    if exponent < 94 { return default; }
+    // .NET 8 x64 returns the signed minimum for overflow, infinities and NaNs.
+    if exponent >= 158 { return {raw: FixedQ32Min}; }
+    var implicit_bit: u32 = 1 << 23;
+    var significand = implicit_bit | (word & (implicit_bit - 1));
+    var magnitude: i64;
+    if exponent >= 118 {
+        magnitude = convert(i64, significand) << convert(i64, exponent - 118);
+    } else {
+        var shift = 118 - exponent;
+        var half: u32 = 1 << (shift - 1);
+        var whole = significand >> shift;
+        magnitude = convert(i64, (significand + (half - 1) + (whole & 1)) >> shift);
+    }
+    return {raw: (word >> 31) == 0 ? magnitude : -magnitude};
+}

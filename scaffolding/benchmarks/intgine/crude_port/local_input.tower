@@ -1,0 +1,36 @@
+import tower;
+import inputs;
+import .fixed_point.float_input;
+
+// The runtime coordinator completes a pending tick before it copies the
+// builder for that frame. Setting the builder does not advance its copy frame.
+struct LocalInputBuilder { value: SimulationInputs; last_copy_frame: i32; }
+
+fn local_input_init(): LocalInputBuilder { return {last_copy_frame: -1, ..default}; }
+
+fn local_input_set_bytes(builder: LocalInputBuilder*, source: u8*, length: usize): bool {
+    if source == null || length < sizeof(SimulationInputs) { return false; }
+    var input = *bits(SimulationInputs*, source);
+    builder.value = input;
+    return true;
+}
+
+fn local_input_copy(builder: LocalInputBuilder*, frame: i32, destination: u8*, capacity: usize): bool {
+    if destination == null || capacity < sizeof(SimulationInputs) { return false; }
+    var input = builder.value;
+    *bits(SimulationInputs*, destination) = input;
+    builder.last_copy_frame = frame;
+    return true;
+}
+
+fn local_input_set_horizontal(builder: LocalInputBuilder*, value: f32): void {
+    builder.value.horizontal = input_pack_axis(fixed_q32_from_input_float(value));
+}
+
+fn local_input_set_vertical(builder: LocalInputBuilder*, value: f32): void {
+    builder.value.vertical = input_pack_axis(fixed_q32_from_input_float(value));
+}
+
+fn local_input_set_aim(builder: LocalInputBuilder*, x: f32, y: f32): void {
+    input_set_aim(&builder.value, {x: fixed_q32_from_input_float(x), y: fixed_q32_from_input_float(y)});
+}

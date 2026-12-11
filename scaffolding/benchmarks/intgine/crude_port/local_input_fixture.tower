@@ -1,0 +1,58 @@
+import tower;
+import inputs;
+import local_input;
+import reference_trace;
+import .fixed_point.float_input;
+
+fn local_input_case(builder: LocalInputBuilder*, frame: i32, x_bits: u32, y_bits: u32, trace: ReferenceTrace*, inputs: bool): void {
+    if inputs {
+        observe(trace, &frame); observe(trace, &x_bits); observe(trace, &y_bits);
+        return;
+    }
+    var x = bits(f32, x_bits);
+    var y = bits(f32, y_bits);
+    var source: u8[sizeof(SimulationInputs) + 2];
+    var result: u8[sizeof(SimulationInputs) + 2];
+    for (var i: usize = 0; i < countof(source); ++i) {
+        source[i] = convert(u8, (convert(usize, frame) + 37 * i) & 255);
+        result[i] = 165;
+    }
+    if !local_input_set_bytes(builder, &source[1], sizeof(source) - 1) { trap("rejected packed input", 1); }
+    var mode = frame % 4;
+    if mode == 0 || mode == 3 { local_input_set_horizontal(builder, x); }
+    if mode == 1 || mode == 3 { local_input_set_vertical(builder, y); }
+    if mode == 2 || mode == 3 { local_input_set_aim(builder, x, y); }
+    if (frame & 1) == 0 { input_set_shooting(&builder.value, (frame & 2) == 0); }
+    // A failed transfer must preserve previously accepted bytes and the copy frame.
+    if local_input_set_bytes(builder, &source[0], sizeof(SimulationInputs) - 1) ||
+        local_input_copy(builder, frame, &result[1], sizeof(SimulationInputs) - 1) { trap("accepted short input span", 1); }
+    observe(trace, &builder.last_copy_frame);
+    if !local_input_copy(builder, frame, &result[1], sizeof(result) - 1) { trap("rejected input copy", 1); }
+    observe(trace, &result); observe(trace, &builder.last_copy_frame);
+    var raw_x = fixed_q32_from_input_float(x);
+    var raw_y = fixed_q32_from_input_float(y);
+    observe(trace, &raw_x); observe(trace, &raw_y);
+}
+
+fn check_local_input(trace: ReferenceTrace*, inputs: bool): void {
+    var builder = local_input_init();
+    if local_input_set_bytes(&builder, null, sizeof(SimulationInputs)) ||
+        local_input_copy(&builder, 0, null, sizeof(SimulationInputs)) { trap("accepted null input span", 1); }
+    var edges: u32[24] = {0, 2147483648, 1, 2147483649, 788529151, 788529152, 788529153,
+        801112064, 2948595712, 807403520, 2954887168, 1065353215, 1065353216, 1065353217,
+        3212836864, 1140850687, 1325400063, 1325400064, 3472883712, 3472883713, 2139095040,
+        4286578688, 2143289346, 4286578689};
+    var frame: i32 = 0;
+    for (var i: usize = 0; i < countof(edges); ++i) {
+        for (var j: usize = 0; j < countof(edges); ++j) {
+            local_input_case(&builder, frame++, edges[i], edges[j], trace, inputs);
+        }
+    }
+    var seed: u32 = 139;
+    for (var i: i32 = 0; i < 4096; ++i) {
+        seed = seed * 1664525 + 1013904223;
+        var x = seed;
+        seed = seed * 1664525 + 1013904223;
+        local_input_case(&builder, frame++, x, seed, trace, inputs);
+    }
+}

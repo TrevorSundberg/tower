@@ -1,9 +1,18 @@
 import tower;
 import inputs;
+import local_input_fixture;
+import reference_trace;
 import .fixed_point.fixed_q32;
 import .fixed_point.fixed_vec2;
 
 fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+
+var bridge_trace = reference_trace("INTGINE_LOCAL_INPUT_TRACE");
+var bridge_inputs = getenv("INTGINE_LOCAL_INPUT_INPUTS") != null;
+if bridge_inputs { bridge_trace.write = true; }
+check_local_input(&bridge_trace, bridge_inputs);
+if !bridge_inputs && bridge_trace.checksum != 1017879754 { trap("local input builder differs from standalone Intgine", 1); }
+if bridge_trace.write { return; }
 
 var inputs: SimulationInputs = default;
 require(sizeof(SimulationInputs) == 7 && alignof(SimulationInputs) == 1, "input replay ABI");

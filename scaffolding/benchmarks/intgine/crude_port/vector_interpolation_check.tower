@@ -1,0 +1,52 @@
+import tower;
+import reference_trace;
+import .fixed_point.fixed_q32;
+import .fixed_point.fixed_vec3;
+import .fixed_point.vector_interpolation;
+
+struct InterpolationInput { start: FixedVec3; end: FixedVec3; fraction: FixedQ32; speed: FixedQ32; delta_time: FixedQ32; }
+
+fn check_interpolation(row: InterpolationInput, trace: ReferenceTrace*, inputs: bool): void {
+    if inputs { observe(trace, &row); return; }
+    var clamped = vec3_lerp(row.start, row.end, row.fraction);
+    var free = vec3_unclamped_lerp(row.start, row.end, row.fraction);
+    var stepped = vec3_speed_lerp(row.start, row.end, row.speed, row.delta_time);
+    var middle = vec3_midpoint(row.start, row.end);
+    observe(trace, &clamped);
+    observe(trace, &free);
+    observe(trace, &stepped);
+    observe(trace, &middle);
+}
+
+var trace = reference_trace("INTGINE_INTERPOLATION_TRACE");
+var inputs = getenv("INTGINE_INTERPOLATION_INPUTS") != null;
+if inputs { trace.write = true; }
+var unit = FixedQ32Unit;
+var edges: i64[13] = {FixedQ32Min, -2 * unit, -unit, -1, 0, 1, unit / 2, unit - 1, unit, unit + 1,
+    2 * unit, FixedQ32Max - 1, FixedQ32Max};
+for (var i: usize = 0; i < countof(edges); ++i) {
+    for (var j: usize = 0; j < countof(edges); ++j) {
+        var a: FixedQ32 = {raw: edges[i]};
+        var b: FixedQ32 = {raw: edges[j]};
+        check_interpolation({start: {x: a, y: b, z: a}, end: {x: b, y: a, z: a},
+            fraction: a, speed: b, delta_time: {raw: unit}}, &trace, inputs);
+    }
+}
+// At exactly five units the normalized (3,4) direction is rounded before scaling.
+for (var offset: i64 = -1; offset <= 1; ++offset) {
+    check_interpolation({end: {x: {raw: 3 * unit}, y: {raw: 4 * unit}, ..default},
+        speed: {raw: 5 * unit + offset}, delta_time: {raw: unit}, ..default}, &trace, inputs);
+}
+var seed: u32 = 29421;
+for (var i: usize = 0; i < 4096; ++i) {
+    var lanes: FixedQ32[9];
+    for (var j: usize = 0; j < countof(lanes); ++j) {
+        seed = seed * 1664525 + 1013904223;
+        lanes[j] = {raw: convert(i64, bits(i32, seed)) * (j < 6 ? 73 : 7)};
+    }
+    check_interpolation({start: {x: lanes[0], y: lanes[1], z: lanes[2]},
+        end: {x: lanes[3], y: lanes[4], z: lanes[5]}, fraction: lanes[6], speed: lanes[7],
+        delta_time: lanes[8]}, &trace, inputs);
+}
+if !inputs && trace.checksum != 2493938854 { trap("3D interpolation differs from standalone Intgine", 1); }
+if !trace.write { print(1); }

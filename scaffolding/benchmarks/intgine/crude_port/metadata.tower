@@ -1,5 +1,6 @@
 import tower;
 import abstractions;
+import inputs;
 
 var CrudeFixedFramesPerSecond: i32 = 45;
 var CrudeTeamMatchTeams: i32 = 2;
@@ -7,7 +8,7 @@ var CrudeMaxPlayersPerTeam: i32 = 4;
 var CrudeMaxTeamsPerMap: i32 = 3;
 var CrudeMaxPlayers: i32 = 8;
 var CrudeMaxRounds: i32 = 30;
-var CrudeInputByteCount: i32 = 7;
+var CrudeInputByteCount: i32 = convert(i32, sizeof(SimulationInputs));
 
 struct CrudeFilterDefinition {
     game_modes: CrudeGameMode;

@@ -1,0 +1,43 @@
+import tower;
+import ..benchmarks.intgine.crude_port.inputs;
+import ..benchmarks.intgine.crude_port.local_input;
+
+// The caller exclusively owns this handle. The seven-byte input format has
+// byte alignment and can be read from or written to a slice of a larger buffer.
+export fn intgine_local_input_open_v1(): LocalInputBuilder* {
+    var owner = alloc(LocalInputBuilder, 1);
+    if owner != null { *owner = local_input_init(); }
+    return owner;
+}
+
+export fn intgine_local_input_close_v1(owner: LocalInputBuilder*): void {
+    if owner != null { free(owner); }
+}
+
+export fn intgine_local_input_size_v1(): u32 { return convert(u32, sizeof(SimulationInputs)); }
+
+export fn intgine_local_input_read_v1(owner: LocalInputBuilder*, source: u8*, length: u32): i32 {
+    return owner != null && local_input_set_bytes(owner, source, convert(usize, length)) ? 1 : 0;
+}
+
+export fn intgine_local_input_copy_v1(owner: LocalInputBuilder*, frame: i32, destination: u8*, capacity: u32): i32 {
+    return owner != null && local_input_copy(owner, frame, destination, convert(usize, capacity)) ? 1 : 0;
+}
+
+export fn intgine_local_input_copy_frame_v1(owner: LocalInputBuilder*): i32 { return owner.last_copy_frame; }
+
+export fn intgine_local_input_shoot_v1(owner: LocalInputBuilder*, active: i32): void {
+    input_set_shooting(&owner.value, active != 0);
+}
+
+export fn intgine_local_input_horizontal_v1(owner: LocalInputBuilder*, axis: f32): void {
+    local_input_set_horizontal(owner, axis);
+}
+
+export fn intgine_local_input_vertical_v1(owner: LocalInputBuilder*, axis: f32): void {
+    local_input_set_vertical(owner, axis);
+}
+
+export fn intgine_local_input_aim_v1(owner: LocalInputBuilder*, x: f32, y: f32): void {
+    local_input_set_aim(owner, x, y);
+}
