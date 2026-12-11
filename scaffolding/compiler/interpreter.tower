@@ -981,7 +981,7 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
                 return value;
             }
             if property == SyntaxProperty.Child && ix_ok(m) {
-                ix_fail(m, "Syntax list index is out of range", offset);
+                ix_fail(m, "Syntax child index is out of range", offset);
                 return 0;
             }
             if property == SyntaxProperty.Member {

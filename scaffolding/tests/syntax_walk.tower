@@ -1,0 +1,26 @@
+import tower;
+import library.reflection;
+
+// A program that walks syntax() handles at run time reaches every descendant
+// of its captures, so this fixture keeps its captures small.
+parse JsonTree = String | Number | JsonObject;
+parse JsonObject = '{' $key:String ':' $value:JsonTree '}' | '{' '}';
+
+// syntax() holds any parser entity. Its ordered children include tokens and
+// unnamed rule children, and its named edges read like members.
+fn tokens(node: syntax()): usize {
+    var count = syntax_info(node).child_count;
+    if count == 0 { return 1; }
+    var total: usize = 0;
+    for (var i: usize = 0 .. count) { total += tokens(node[i]); }
+    return total;
+}
+
+fn walk_checks(): usize {
+    var doc: syntax(JsonObject) = {"a": {"bcd": 7}};
+    var wide: syntax() = doc;
+    var value: syntax() = wide.value;
+    var first: syntax(JsonObject) = wide;
+    var inner = value[0];
+    return tokens(doc) * 100 + (inner is syntax(JsonObject) ? 10 : 0) + (first == doc ? 1 : 0);
+}

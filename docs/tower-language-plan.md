@@ -851,8 +851,17 @@ December 2026: `h is syntax(Rule)` tests whether the unit productions from the
 handle's entity selected a rule, and an expected `syntax(Rule)` narrows the
 handle to that production's entity. Both walk the ECS edge of each unit
 production, using the same rule as a capture. Run-time lookups cover the
-entities the narrowings reach. Proposed next: ordered access to children that
-productions do not name. Narrowing to a token needs the parsed token's kind;
+entities the narrowings reach. Implemented, December 2026: `syntax()` is a
+handle to any parser entity. Every syntax type widens to it, and it narrows
+back with `is` and an expected `syntax(Rule)`. `h[i]` reads the i-th ordered
+ECS child of any handle; children of a handle that is not a list, including
+tokens, are `syntax()`. A named edge read on `syntax()` is `syntax()` too and
+traps when absent. Each grammar revision owns the empty-named view that
+spells the type. A program that indexes non-list handles at run time reaches
+every descendant of its captures in the generated lookups, so deep captures
+exhaust the node budget quickly. Compact lookup data, or lookups only for
+queries reachable at run time, would lift that limit; they are proposed.
+Narrowing to a token needs the parsed token's kind;
 parser entities record only its text, so it is diagnosed for now. A negated
 spelling such as `h is not syntax(Rule)` was measured: every expression
 alternative rebuilds with the Tower grammar on each compile, and the pair

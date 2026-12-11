@@ -24,6 +24,8 @@ struct FrontendRevision {
     // holds the element view and it has no productions.
     list_views: vector(SyntaxRuleView);
     list_names: vector(u8);
+    // `syntax()`, which names no rule. Only this view has an empty name.
+    any_view: SyntaxRuleView;
 }
 
 var FrontendCacheLimit: usize = 64;

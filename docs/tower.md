@@ -289,6 +289,33 @@ fn widths(list: syntax(JsonList)): usize {
 
 An empty repetition still has its list node, with no items.
 
+`syntax()` is a handle to any parser entity. Every syntax type widens to it,
+and `is` and an expected `syntax(Rule)` narrow it back. Indexing any handle
+that is not a list reads its ordered ECS children, including tokens and
+children that no capture names, as `syntax()`. A named edge read on
+`syntax()` is also `syntax()`, and reading one the entity lacks traps. An
+index past the last child traps with `Syntax child index is out of range`.
+
+```tower
+fn tokens(node: syntax()): usize {
+    var count = syntax_info(node).child_count;
+    if count == 0 { return 1; }
+    var total: usize = 0;
+    for (var i: usize = 0 .. count) { total += tokens(node[i]); }
+    return total;
+}
+var doc: syntax(JsonObject) = {"a": {"bcd": 7}};
+var brace = doc[0];                         // the '{' token
+var count = tokens(doc);                    // 9
+var inner = doc.value[0];                   // the nested object's entity
+var object = inner is syntax(JsonObject);   // true
+```
+
+At run time, a program that indexes such handles can reach every descendant
+of its captures, and each needs rows in the generated lookups. Deep captures
+then exceed the compiler's node budget, which is reported at the capture.
+During `comptime`, walks read the parser's ECS directly.
+
 Run-time reads use generated lookup functions with one row per captured
 entity that the program's queries can reach. A list of 2,000 items compiles.
 A list of 10,000 items exceeds the compiler's node budget, which is reported

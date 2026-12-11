@@ -1,0 +1,5 @@
+import tower;
+parse Key = String;
+parse Keys = '{' $keys:Key* '}';
+fn third(group: syntax(Keys)): syntax() { return group[5]; }
+var count = comptime(syntax_info(third(syntax(Keys, {"a"}))).child_count);

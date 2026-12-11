@@ -1,4 +1,4 @@
 import tower;
 parse Key = String;
 parse Keys = '{' $keys:Key* '}';
-fn first(group: syntax(Keys)): syntax(Key) { return group[0]; }
+fn first(group: syntax(Keys)): syntax() { return group[true]; }

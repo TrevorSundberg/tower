@@ -40,6 +40,12 @@ fn sem_syntax_list_element(view: SyntaxRuleView*): SyntaxRuleView* {
     return bits(SyntaxRuleView*, view.alternatives);
 }
 
+// `syntax()` names no rule: a handle to any parser entity. Every syntax type
+// widens to it, and its ordered children and named edges are syntax() too.
+fn sem_syntax_any(view: SyntaxRuleView*): bool { return view != null && view.name_length == 0; }
+
+fn sem_syntax_any_view(c: SemanticContext*, node: void*): SyntaxRuleView* { return &sem_syntax_revision(c, node).any_view; }
+
 // A revision owns the names and all production entities in its rule views.
 // A named rule can be extended in an importing module.
 fn sem_rule_includes(destination: SyntaxRuleView*, source: SyntaxRuleView*): bool {
@@ -62,6 +68,7 @@ fn sem_syntax_type(c: SemanticContext*, node: void*): FoundationType* {
         sem_fail(c, node, "syntax(Rule, operand) is read where a complete operand is expected, such as an initializer, argument, field value or return; capture it into a local first");
         return null;
     }
+    if arguments.length == 0 { return sem_type_new(c, SSyntax, 0, bits(void*, sem_syntax_any_view(c, node))); }
     if arguments.length != 1 { sem_fail(c, node, "syntax requires one grammar rule name"); return null; }
     var category = arguments.data[0];
     var name = sem_identifier(c, category);
@@ -77,7 +84,7 @@ fn sem_syntax_type(c: SemanticContext*, node: void*): FoundationType* {
 // Unit productions admit exactly the child subtree. Punctuation, captures
 // with a repetition, and other siblings require constructing a different tree.
 fn sem_rule_accepts(c: SemanticContext*, revision: FrontendRevision*, requested_rule: SyntaxRuleView*, supplied: SyntaxRuleView*): bool {
-    if sem_rule_includes(requested_rule, supplied) { return true; }
+    if sem_rule_includes(requested_rule, supplied) || sem_syntax_any(requested_rule) { return true; }
     if revision == null || supplied == null || requested_rule == null { return false; }
     var pending = sem_list(c);
     if !sem_push_checked(c, pending, bits(void*, requested_rule)) { return false; }
@@ -121,7 +128,7 @@ fn sem_rule_names(c: SemanticContext*, revision: FrontendRevision*, requested: S
 
 // A token entity records its text but not which token matched it.
 fn sem_syntax_token_target(c: SemanticContext*, node: void*, requested: SyntaxRuleView*): bool {
-    if requested.count != 0 || sem_syntax_list_element(requested) != null { return false; }
+    if requested.count != 0 || sem_syntax_list_element(requested) != null || sem_syntax_any(requested) { return false; }
     sem_fail(c, node, sem_cat(c, "Narrowing to the token ", sem_cat(c, requested.name, sem_cat(c,
         " is not supported yet; give it a rule such as parse ", sem_cat(c, requested.name, sem_cat(c, "Value = ", sem_cat(c, requested.name, ";")))))));
     return true;
@@ -469,7 +476,9 @@ fn sem_syntax_member_rule(c: SemanticContext*, node: void*, rule: SyntaxRuleView
 // Field syntax on a handle reads a named member. The result identifies the
 // child parser entity in the same snapshot.
 fn sem_syntax_member(c: SemanticContext*, node: void*, value: FoundationNode*, name: u8*): void* {
-    var child = sem_syntax_member_rule(c, node, bits(SyntaxRuleView*, sem_get(value.left).type.record), name, true);
+    var rule = bits(SyntaxRuleView*, sem_get(value.left).type.record);
+    // Any entity may have the edge; reading one it lacks traps.
+    var child = sem_syntax_any(rule) ? sem_syntax_any_view(c, node) : sem_syntax_member_rule(c, node, rule, name, true);
     if child == null { return null; }
     value.kind = KSyntaxProperty;
     value.value = value.left;
@@ -488,11 +497,9 @@ fn sem_syntax_member(c: SemanticContext*, node: void*, value: FoundationNode*, n
 // order; an index past the last item traps.
 fn sem_syntax_item(c: SemanticContext*, node: void*, value: FoundationNode*, index: void*): void* {
     var list = bits(SyntaxRuleView*, sem_get(value.left).type.record);
-    var element = sem_syntax_list_element(list);
-    if element == null {
-        sem_fail(c, node, sem_cat(c, "Indexing syntax requires a list such as syntax(", sem_cat(c, list.name, "*); this handle is one parsed entity")));
-        return null;
-    }
+    // A list's items have its element rule. Any other entity's ordered
+    // children, including tokens and unnamed rule children, are syntax().
+    var element = sem_syntax_list_element(list) ?? sem_syntax_any_view(c, node);
     value.right = sem_operand(c, index, sem_type_new(c, SUSize, 0, null));
     if !sem_ok(c) || value.right == null { return null; }
     if !semantic_integer(&sem_get(value.right).type) || semantic_enum(&sem_get(value.right).type) {
@@ -521,18 +528,20 @@ extern fn entity_component_owner(component: void*): void*;
 // When the program indexes lists, a capture's or member's direct children are
 // reachable too: one of them may be the list node holding the items. When it
 // narrows handles, so are the entities their unit productions parsed.
+// A program that indexes handles other than lists walks ordered children,
+// so every descendant is reachable.
 fn sem_syntax_reach(c: SemanticContext*, root: CapturedSyntax*, entity: void*, names: vector(void*)*, items: bool,
-    units: bool, expand: bool, entities: vector(void*)*, roots: vector(void*)*): void {
+    units: bool, walks: bool, expand: bool, entities: vector(void*)*, roots: vector(void*)*): void {
     if !sem_push_checked(c, entities, entity) || !sem_push_checked(c, roots, bits(void*, root)) { return; }
     foreach (var name in names) {
         var child = entity_child_at(entity, entity_member_index(entity, bits(u8*, name)));
-        if child != null { sem_syntax_reach(c, root, child, names, items, units, true, entities, roots); }
+        if child != null { sem_syntax_reach(c, root, child, names, items, units, walks, true, entities, roots); }
         if !sem_ok(c) { return; }
     }
     var unit = units ? syntax_unit_child(entity) : null;
-    if unit != null { sem_syntax_reach(c, root, unit, names, items, units, true, entities, roots); }
+    if unit != null { sem_syntax_reach(c, root, unit, names, items, units, walks, true, entities, roots); }
     for (var i: usize = 0; items && expand && i < entity_child_count(entity) && sem_ok(c); i++) {
-        sem_syntax_reach(c, root, entity_child_at(entity, i), names, items, units, false, entities, roots);
+        sem_syntax_reach(c, root, entity_child_at(entity, i), names, items, units, walks, walks, entities, roots);
     }
 }
 
@@ -670,7 +679,7 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vect
     if !sem_ok(c) { return null; }
     sem_get(message).type = sem_type_value(c, SU8, 1, null);
     var text = property == SyntaxProperty.Member ? sem_cat(c, "Captured syntax has no member '", sem_cat(c, query.name.data, "'"))
-        : property == SyntaxProperty.Child ? "Syntax list index is out of range"
+        : property == SyntaxProperty.Child ? "Syntax child index is out of range"
         : property == SyntaxProperty.Narrow ? sem_cat(c, "Captured syntax is not a syntax(", sem_cat(c, bits(SyntaxRuleView*, query.type.record).name, ")"))
         : "Requested property is unavailable on the captured syntax";
     if !sem_set_name(c, sem_get(message), text) { return null; }
@@ -729,11 +738,14 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
     if !sem_ok(c) { return; }
     var items = false;
     var units = false;
+    var walks = false;
     for (var i: usize = 0; i < count && sem_ok(c); i++) {
         var component = entity_query_at(kind, i);
         var use = bits(FoundationNode*, entity_component_data(component));
         if use.kind != KSyntaxProperty || use.binding != registry { continue; }
         items ||= use.op == convert(u32, SyntaxProperty.Child);
+        walks ||= use.op == convert(u32, SyntaxProperty.Child)
+            && sem_syntax_list_element(bits(SyntaxRuleView*, sem_get(use.value).type.record)) == null;
         units ||= use.op == convert(u32, SyntaxProperty.Narrow) || use.op == convert(u32, SyntaxProperty.Selects);
         if use.op != convert(u32, SyntaxProperty.Member) { continue; }
         var known = false;
@@ -743,7 +755,7 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
     var captures = entity_query_count(registry);
     for (var i: usize = 0; i < captures && sem_ok(c); i++) {
         var capture = syntax_capture_at(registry, i);
-        if !capture.projection { sem_syntax_reach(c, capture, capture.tree, names, items, units, true, entities, roots); }
+        if !capture.projection { sem_syntax_reach(c, capture, capture.tree, names, items, units, walks, true, entities, roots); }
     }
     if !sem_syntax_lookup_budget(c, kind, registry, count, entities, roots) { return; }
     var helpers: void*[convert(usize, SyntaxProperty.Invalid)] = default;

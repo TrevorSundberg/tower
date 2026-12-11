@@ -217568,3 +217568,48 @@ scope. A related issue remains open: a `(` after an operator or keyword is
 written tight, as in `||(seen` or `return(n`. Function and call nodes pass a
 "call" flag to every descendant, and the expected `for(` style in the
 formatter cases depends on it.
+
+### Ordered children and `syntax()` handles
+
+The owner's direction asks for traversal by the entity store's ordered
+containment as well as capture names. Handles could follow named edges and
+index list items, but not reach unnamed children: punctuation, tokens or a
+rule child that no capture names. A child's rule depends on which production
+parsed its parent, so it had no static type.
+
+Implemented: `syntax()` is a handle to any parser entity. It reuses the type
+constructor with no rule, so the grammar did not change.
+- Every syntax type widens to it; `is` and an expected `syntax(Rule)` narrow
+  it back through the existing unit-production walk.
+- `h[i]` on a handle that is not a list reads its i-th ordered ECS child as
+  `syntax()`. List handles keep their element type.
+- A named edge read on `syntax()` is `syntax()`, and reading an absent edge
+  traps.
+- The trap for an index past the last child now says `Syntax child index is
+  out of range`.
+- Each grammar revision owns the view that spells the type, and is the only
+  view with an empty name. A library module cannot initialize a global with
+  a string, so the view is not a global.
+- The former fixture rejecting `group[0]` on a non-list handle now tests a
+  non-integer index. A staged fixture covers the range trap.
+
+Run-time limit: when a program indexes non-list handles, the generated
+lookups reach every descendant of every capture. Each such entity needs rows
+in the child-count, text, span and child lookups. Adding a walk to the JSON
+fixture reached 1,225 entities. Its Tower `Statement` and `Expression`
+captures are deep, and the build exceeded the node budget at one of them.
+The walk checks therefore live in their own small fixture program.
+Compact lookup data, or lookups only for queries a run-time path can reach,
+would lift the limit; both are proposed only. During `comptime`, walks read
+the ECS directly.
+
+Evidence: a walker counting the 9 tokens of `{"a": {"bcd": 7}}` checks four
+things together. It reads the innermost key through `node.key` on
+`syntax()`, narrows `value[0]` to `syntax(JsonObject)`, reads the `{` token
+and compares a narrowed copy with the capture. It printed 9513 at run time
+and in `comptime`, on Graph and Fast at both pointer widths, in a Linux
+executable and through a Foundation round trip. Foundation was identical at
+1, 2, 4 and 8 workers. The fixture's `walk_checks` prints 911911 in a second
+harness program. The spec example prints 9 and true.
+Profile: `structs` rose 0.02% in instructions (3.2975G to 3.2981G), with
+identical Foundation.

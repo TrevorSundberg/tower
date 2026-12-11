@@ -6,7 +6,13 @@ with the platform `sha256sum` command and returns the compiler path. There is
 no installer, unpacking step, bootstrap cache or Python dependency on this path.
 `TOWER_BOOTSTRAP_COMPILER` remains an explicit development override.
 
-The Linux x64 development pin formats binary operators with spaces on both
+The Linux x64 development pin types `syntax()` handles to any parser entity
+and indexes the ordered children of any handle. Two successive LLVM 19 builds
+produced identical distributions, and a clean successor built by the packaged
+pin matched them. The compiler SHA-256 is
+`47fc9878f7e0f9be08f2b51e91bf7723ff62742c155246812776766b7acf7fc2`.
+
+The preceding Linux x64 development pin formats binary operators with spaces on both
 sides and keeps prefix operators against their operands. Two successive LLVM
 19 builds produced identical distributions, and a clean successor built by
 the packaged pin matched them. The compiler SHA-256 is

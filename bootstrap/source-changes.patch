@@ -1,158 +1,322 @@
-diff --git a/scaffolding/compiler/format_source.tower b/scaffolding/compiler/format_source.tower
-index df151e46478f692be014112b2b336ba4cb9fbbf7..c3c1f7d3e539e4daa3db058a9c32250a01496e26 100644
---- a/scaffolding/compiler/format_source.tower
-+++ b/scaffolding/compiler/format_source.tower
-@@ -51,7 +51,6 @@ struct FormatToken {
-     end: usize;
-     comment: bool;
-     pointer: bool;
--    unary: bool;
-     call: bool;
-     prefix: bool;
-     postfix: bool;
-@@ -86,6 +85,14 @@ fn format_symbolic(source: u8*, start: usize, end: usize): bool {
+diff --git a/scaffolding/compiler/frontend_cache.tower b/scaffolding/compiler/frontend_cache.tower
+index 1ad9801f83847ae5f1612c10aac7928041a6ac7f..3e683e7454724de7ab357cf1464e66bceca723b7 100644
+--- a/scaffolding/compiler/frontend_cache.tower
++++ b/scaffolding/compiler/frontend_cache.tower
+@@ -122,6 +122,7 @@ fn frontend_revision_create(rules: SyntaxRuleView*, count: usize, tokens: void**
+     }
+     *revision = default;
+     revision.references = 1;
++    revision.any_view = { name: "", name_length: 0, alternatives: null, count: 0 };
+     // One names buffer and one retained-alternative buffer for the revision.
+     // Rule views borrow these stable allocations; nothing grows after linking.
+     var names: usize = 0;
+diff --git a/scaffolding/compiler/frontend_revision_types.tower b/scaffolding/compiler/frontend_revision_types.tower
+index 58a1022ad84ea7390d9280d4e406064136888a99..ac90c5e9ba938146357ef0210f15476bcb7d9cc1 100644
+--- a/scaffolding/compiler/frontend_revision_types.tower
++++ b/scaffolding/compiler/frontend_revision_types.tower
+@@ -24,6 +24,8 @@ struct FrontendRevision {
+     // holds the element view and it has no productions.
+     list_views: vector(SyntaxRuleView);
+     list_names: vector(u8);
++    // `syntax()`, which names no rule. Only this view has an empty name.
++    any_view: SyntaxRuleView;
+ }
+ 
+ var FrontendCacheLimit: usize = 64;
+diff --git a/scaffolding/compiler/interpreter.tower b/scaffolding/compiler/interpreter.tower
+index 4493be287be5083e072cabd7d4aa79c43066ea4c..32a5e89ddf1250471a5f44ba234ece1bad655bec 100644
+--- a/scaffolding/compiler/interpreter.tower
++++ b/scaffolding/compiler/interpreter.tower
+@@ -981,7 +981,7 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
+                 return value;
+             }
+             if property == SyntaxProperty.Child && ix_ok(m) {
+-                ix_fail(m, "Syntax list index is out of range", offset);
++                ix_fail(m, "Syntax child index is out of range", offset);
+                 return 0;
+             }
+             if property == SyntaxProperty.Member {
+diff --git a/scaffolding/compiler/semantic_declarations.tower b/scaffolding/compiler/semantic_declarations.tower
+index 753d02462cd3f0e2fb2ba3f9786f3fc24f7e7de8..c5aa118ce54f122e0cf92b054c70104442f2de0f 100644
+--- a/scaffolding/compiler/semantic_declarations.tower
++++ b/scaffolding/compiler/semantic_declarations.tower
+@@ -407,8 +407,8 @@ fn sem_declaration_location(c: SemanticContext*, node: void*, waiting: usize*, l
+     if type == null { return null; }
+     if sem_member(node, "index") != null {
+         if type.pointers == 0 && type.scalar == SSyntax {
+-            var element = sem_syntax_list_element(bits(SyntaxRuleView*, type.record));
+-            return element == null ? null : sem_type_new(c, SSyntax, 0, bits(void*, element));
++            var element = sem_syntax_list_element(bits(SyntaxRuleView*, type.record)) ?? sem_syntax_any_view(c, node);
++            return sem_type_new(c, SSyntax, 0, bits(void*, element));
+         }
+         if type.pointers != 0 {
+             var element = sem_type_copy(c, type);
+@@ -422,7 +422,8 @@ fn sem_declaration_location(c: SemanticContext*, node: void*, waiting: usize*, l
+     if type.scalar == SSyntax && type.pointers == 0 {
+         var name = sem_identifier(c, sem_member(node, "field"));
+         if !sem_ok(c) { return default; }
+-        var child = sem_syntax_member_rule(c, node, bits(SyntaxRuleView*, type.record), name, false);
++        var rule = bits(SyntaxRuleView*, type.record);
++        var child = sem_syntax_any(rule) ? sem_syntax_any_view(c, node) : sem_syntax_member_rule(c, node, rule, name, false);
+         return child == null ? null : sem_type_new(c, SSyntax, 0, bits(void*, child));
+     }
+     if type.scalar != SStruct || type.record == null { return null; }
+diff --git a/scaffolding/compiler/semantic_syntax_values.tower b/scaffolding/compiler/semantic_syntax_values.tower
+index e35fec833cb5d223e74e33b03b6bba88fdff2afa..2780117f7a0e2954cce8260032adeac5e744a74e 100644
+--- a/scaffolding/compiler/semantic_syntax_values.tower
++++ b/scaffolding/compiler/semantic_syntax_values.tower
+@@ -40,6 +40,12 @@ fn sem_syntax_list_element(view: SyntaxRuleView*): SyntaxRuleView* {
+     return bits(SyntaxRuleView*, view.alternatives);
+ }
+ 
++// `syntax()` names no rule: a handle to any parser entity. Every syntax type
++// widens to it, and its ordered children and named edges are syntax() too.
++fn sem_syntax_any(view: SyntaxRuleView*): bool { return view != null && view.name_length == 0; }
++
++fn sem_syntax_any_view(c: SemanticContext*, node: void*): SyntaxRuleView* { return &sem_syntax_revision(c, node).any_view; }
++
+ // A revision owns the names and all production entities in its rule views.
+ // A named rule can be extended in an importing module.
+ fn sem_rule_includes(destination: SyntaxRuleView*, source: SyntaxRuleView*): bool {
+@@ -62,6 +68,7 @@ fn sem_syntax_type(c: SemanticContext*, node: void*): FoundationType* {
+         sem_fail(c, node, "syntax(Rule, operand) is read where a complete operand is expected, such as an initializer, argument, field value or return; capture it into a local first");
+         return null;
+     }
++    if arguments.length == 0 { return sem_type_new(c, SSyntax, 0, bits(void*, sem_syntax_any_view(c, node))); }
+     if arguments.length != 1 { sem_fail(c, node, "syntax requires one grammar rule name"); return null; }
+     var category = arguments.data[0];
+     var name = sem_identifier(c, category);
+@@ -77,7 +84,7 @@ fn sem_syntax_type(c: SemanticContext*, node: void*): FoundationType* {
+ // Unit productions admit exactly the child subtree. Punctuation, captures
+ // with a repetition, and other siblings require constructing a different tree.
+ fn sem_rule_accepts(c: SemanticContext*, revision: FrontendRevision*, requested_rule: SyntaxRuleView*, supplied: SyntaxRuleView*): bool {
+-    if sem_rule_includes(requested_rule, supplied) { return true; }
++    if sem_rule_includes(requested_rule, supplied) || sem_syntax_any(requested_rule) { return true; }
+     if revision == null || supplied == null || requested_rule == null { return false; }
+     var pending = sem_list(c);
+     if !sem_push_checked(c, pending, bits(void*, requested_rule)) { return false; }
+@@ -121,7 +128,7 @@ fn sem_rule_names(c: SemanticContext*, revision: FrontendRevision*, requested: S
+ 
+ // A token entity records its text but not which token matched it.
+ fn sem_syntax_token_target(c: SemanticContext*, node: void*, requested: SyntaxRuleView*): bool {
+-    if requested.count != 0 || sem_syntax_list_element(requested) != null { return false; }
++    if requested.count != 0 || sem_syntax_list_element(requested) != null || sem_syntax_any(requested) { return false; }
+     sem_fail(c, node, sem_cat(c, "Narrowing to the token ", sem_cat(c, requested.name, sem_cat(c,
+         " is not supported yet; give it a rule such as parse ", sem_cat(c, requested.name, sem_cat(c, "Value = ", sem_cat(c, requested.name, ";")))))));
+     return true;
+@@ -469,7 +476,9 @@ fn sem_syntax_member_rule(c: SemanticContext*, node: void*, rule: SyntaxRuleView
+ // Field syntax on a handle reads a named member. The result identifies the
+ // child parser entity in the same snapshot.
+ fn sem_syntax_member(c: SemanticContext*, node: void*, value: FoundationNode*, name: u8*): void* {
+-    var child = sem_syntax_member_rule(c, node, bits(SyntaxRuleView*, sem_get(value.left).type.record), name, true);
++    var rule = bits(SyntaxRuleView*, sem_get(value.left).type.record);
++    // Any entity may have the edge; reading one it lacks traps.
++    var child = sem_syntax_any(rule) ? sem_syntax_any_view(c, node) : sem_syntax_member_rule(c, node, rule, name, true);
+     if child == null { return null; }
+     value.kind = KSyntaxProperty;
+     value.value = value.left;
+@@ -488,11 +497,9 @@ fn sem_syntax_member(c: SemanticContext*, node: void*, value: FoundationNode*, n
+ // order; an index past the last item traps.
+ fn sem_syntax_item(c: SemanticContext*, node: void*, value: FoundationNode*, index: void*): void* {
+     var list = bits(SyntaxRuleView*, sem_get(value.left).type.record);
+-    var element = sem_syntax_list_element(list);
+-    if element == null {
+-        sem_fail(c, node, sem_cat(c, "Indexing syntax requires a list such as syntax(", sem_cat(c, list.name, "*); this handle is one parsed entity")));
+-        return null;
+-    }
++    // A list's items have its element rule. Any other entity's ordered
++    // children, including tokens and unnamed rule children, are syntax().
++    var element = sem_syntax_list_element(list) ?? sem_syntax_any_view(c, node);
+     value.right = sem_operand(c, index, sem_type_new(c, SUSize, 0, null));
+     if !sem_ok(c) || value.right == null { return null; }
+     if !semantic_integer(&sem_get(value.right).type) || semantic_enum(&sem_get(value.right).type) {
+@@ -521,18 +528,20 @@ extern fn entity_component_owner(component: void*): void*;
+ // When the program indexes lists, a capture's or member's direct children are
+ // reachable too: one of them may be the list node holding the items. When it
+ // narrows handles, so are the entities their unit productions parsed.
++// A program that indexes handles other than lists walks ordered children,
++// so every descendant is reachable.
+ fn sem_syntax_reach(c: SemanticContext*, root: CapturedSyntax*, entity: void*, names: vector(void*)*, items: bool,
+-    units: bool, expand: bool, entities: vector(void*)*, roots: vector(void*)*): void {
++    units: bool, walks: bool, expand: bool, entities: vector(void*)*, roots: vector(void*)*): void {
+     if !sem_push_checked(c, entities, entity) || !sem_push_checked(c, roots, bits(void*, root)) { return; }
+     foreach (var name in names) {
+         var child = entity_child_at(entity, entity_member_index(entity, bits(u8*, name)));
+-        if child != null { sem_syntax_reach(c, root, child, names, items, units, true, entities, roots); }
++        if child != null { sem_syntax_reach(c, root, child, names, items, units, walks, true, entities, roots); }
+         if !sem_ok(c) { return; }
+     }
+     var unit = units ? syntax_unit_child(entity) : null;
+-    if unit != null { sem_syntax_reach(c, root, unit, names, items, units, true, entities, roots); }
++    if unit != null { sem_syntax_reach(c, root, unit, names, items, units, walks, true, entities, roots); }
+     for (var i: usize = 0; items && expand && i < entity_child_count(entity) && sem_ok(c); i++) {
+-        sem_syntax_reach(c, root, entity_child_at(entity, i), names, items, units, false, entities, roots);
++        sem_syntax_reach(c, root, entity_child_at(entity, i), names, items, units, walks, walks, entities, roots);
      }
  }
  
-+// Adjacent symbols that repeat a character could lex as another token, such
-+// as `--`, `&&` or a grammar's own `~~~~`. Different ones join, as in `*&p`,
-+// and so do dereferences, as in `**p`; formatting re-parses its result.
-+fn format_merges(source: u8*, previous: FormatToken*, entry: FormatToken*): bool {
-+    var last = source[previous.end - 1];
-+    return last == source[entry.start] && last != *"*";
+@@ -670,7 +679,7 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vect
+     if !sem_ok(c) { return null; }
+     sem_get(message).type = sem_type_value(c, SU8, 1, null);
+     var text = property == SyntaxProperty.Member ? sem_cat(c, "Captured syntax has no member '", sem_cat(c, query.name.data, "'"))
+-        : property == SyntaxProperty.Child ? "Syntax list index is out of range"
++        : property == SyntaxProperty.Child ? "Syntax child index is out of range"
+         : property == SyntaxProperty.Narrow ? sem_cat(c, "Captured syntax is not a syntax(", sem_cat(c, bits(SyntaxRuleView*, query.type.record).name, ")"))
+         : "Requested property is unavailable on the captured syntax";
+     if !sem_set_name(c, sem_get(message), text) { return null; }
+@@ -729,11 +738,14 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
+     if !sem_ok(c) { return; }
+     var items = false;
+     var units = false;
++    var walks = false;
+     for (var i: usize = 0; i < count && sem_ok(c); i++) {
+         var component = entity_query_at(kind, i);
+         var use = bits(FoundationNode*, entity_component_data(component));
+         if use.kind != KSyntaxProperty || use.binding != registry { continue; }
+         items ||= use.op == convert(u32, SyntaxProperty.Child);
++        walks ||= use.op == convert(u32, SyntaxProperty.Child)
++            && sem_syntax_list_element(bits(SyntaxRuleView*, sem_get(use.value).type.record)) == null;
+         units ||= use.op == convert(u32, SyntaxProperty.Narrow) || use.op == convert(u32, SyntaxProperty.Selects);
+         if use.op != convert(u32, SyntaxProperty.Member) { continue; }
+         var known = false;
+@@ -743,7 +755,7 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
+     var captures = entity_query_count(registry);
+     for (var i: usize = 0; i < captures && sem_ok(c); i++) {
+         var capture = syntax_capture_at(registry, i);
+-        if !capture.projection { sem_syntax_reach(c, capture, capture.tree, names, items, units, true, entities, roots); }
++        if !capture.projection { sem_syntax_reach(c, capture, capture.tree, names, items, units, walks, true, entities, roots); }
+     }
+     if !sem_syntax_lookup_budget(c, kind, registry, count, entities, roots) { return; }
+     var helpers: void*[convert(usize, SyntaxProperty.Invalid)] = default;
+diff --git a/scaffolding/tests/execution_syntax_snapshot.tower b/scaffolding/tests/execution_syntax_snapshot.tower
+index f6db6915c40e6ed6a2b79d26292c639abc6d3c10..edbb76c82ef30de18e145cb0ed54e34b9acc8383 100644
+--- a/scaffolding/tests/execution_syntax_snapshot.tower
++++ b/scaffolding/tests/execution_syntax_snapshot.tower
+@@ -88,4 +88,18 @@ fn execution_syntax_snapshot_tests(modules: void*): void {
+     var output = "12\n5\n2\n5\n2\n52\n4151\n35\n35\n7\n415014\n5555\n111111\n413413\n";
+     execution_check(execution_text(&graph.output, output) && execution_text(&fast.output, output),
+         "Graph, Fast, comptime and relocated snapshots read and narrow the selected JSON captures, members and text");
++    // A walk over syntax() children is its own program: it reaches every
++    // descendant of the program's captures.
++    var walk_source = "import tower; import tests.syntax_walk as walk; print(walk.walk_checks() * 1000 + comptime(walk.walk_checks()));";
++    var walk_graph: ExecutionSession = default;
++    var walk_fast: ExecutionSession = default;
++    defer execution_session_close(&walk_graph);
++    defer execution_session_close(&walk_fast);
++    execution_compile(&walk_graph, walk_source, 4, modules);
++    execution_compile(&walk_fast, walk_source, 8, modules);
++    execution_check(execution_session_fast(&walk_fast), "Prepare the Fast syntax walk");
++    execution_run(&walk_graph, 1000, 100000);
++    execution_run(&walk_fast, 1000, 100000);
++    execution_check(execution_text(&walk_graph.output, "911911\n") && execution_text(&walk_fast.output, "911911\n"),
++        "Graph, Fast and comptime walks visit ordered syntax() children and named edges");
+ }
+diff --git a/scaffolding/tests/semantic_invalid/staged_rejections.fixtures b/scaffolding/tests/semantic_invalid/staged_rejections.fixtures
+index e0432f4a2bcc6104ec47b75fd4805fb4e028a389..4897f6619c86101c57ea5e2f3a006f0ae9466bbc 100644
+--- a/scaffolding/tests/semantic_invalid/staged_rejections.fixtures
++++ b/scaffolding/tests/semantic_invalid/staged_rejections.fixtures
+@@ -43,3 +43,4 @@ syntax_operand_token
+ syntax_operand_parse
+ syntax_operand_position
+ syntax_declared_parse
++syntax_child_range
+diff --git a/scaffolding/tests/semantic_invalid/staged_rejections_test.tower b/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
+index 07ffdf5d08b943be27902e1fd4647c017c34b344..0582254bcddf14006857b691ec221697df65f1fc 100644
+--- a/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
++++ b/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
+@@ -122,7 +122,7 @@ test() {
+     check_fixture_rejection("tests/semantic_invalid/syntax_capture_rule.tower", "syntax_capture_rule.expected", 181, 4, 56);
+     check_fixture_rejection("tests/semantic_invalid/syntax_from_integer.tower", "syntax_from_integer.expected", 27, 2, 14);
+     check_fixture_rejection("tests/semantic_invalid/syntax_to_integer.tower", "syntax_to_integer.expected", 61, 2, 48);
+-    check_fixture_rejection("tests/semantic_invalid/syntax_item_scalar.tower", "syntax_item_scalar.expected", 119, 4, 53);
++    check_fixture_rejection("tests/semantic_invalid/syntax_item_scalar.tower", "syntax_item_scalar.expected", 122, 4, 56);
+     check_fixture_rejection("tests/semantic_invalid/syntax_member_conflict.tower", "syntax_member_conflict.expected", 169, 5, 59);
+     check_fixture_rejection("tests/semantic_invalid/syntax_test_never.tower", "syntax_test_never.expected", 128, 4, 63);
+     check_fixture_rejection("tests/semantic_invalid/syntax_test_always.tower", "syntax_test_always.expected", 118, 4, 57);
+@@ -133,6 +133,7 @@ test() {
+     check_fixture_rejection("tests/semantic_invalid/syntax_operand_parse.tower", "syntax_operand_parse.expected", 78, 3, 25);
+     check_fixture_rejection("tests/semantic_invalid/syntax_operand_position.tower", "syntax_operand_position.expected", 88, 4, 5);
+     check_fixture_rejection("tests/semantic_invalid/syntax_declared_parse.tower", "syntax_declared_parse.expected", 79, 3, 26);
++    check_fixture_rejection("tests/semantic_invalid/syntax_child_range.tower", "syntax_child_range.expected", 140, 5, 13);
+ }
+ 
+ test() {
+diff --git a/scaffolding/tests/semantic_invalid/syntax_child_range.expected b/scaffolding/tests/semantic_invalid/syntax_child_range.expected
+new file mode 100644
+index 0000000000000000000000000000000000000000..93af93228afa7a776e4ee4e8d75e315e2f87b365
+--- /dev/null
++++ b/scaffolding/tests/semantic_invalid/syntax_child_range.expected
+@@ -0,0 +1 @@
++Syntax child index is out of range
+\ No newline at end of file
+diff --git a/scaffolding/tests/semantic_invalid/syntax_child_range.tower b/scaffolding/tests/semantic_invalid/syntax_child_range.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..83d314c212a4ddabc66bbae38f40ac3a169e9de6
+--- /dev/null
++++ b/scaffolding/tests/semantic_invalid/syntax_child_range.tower
+@@ -0,0 +1,5 @@
++import tower;
++parse Key = String;
++parse Keys = '{' $keys:Key* '}';
++fn third(group: syntax(Keys)): syntax() { return group[5]; }
++var count = comptime(syntax_info(third(syntax(Keys, {"a"}))).child_count);
+diff --git a/scaffolding/tests/semantic_invalid/syntax_item_scalar.expected b/scaffolding/tests/semantic_invalid/syntax_item_scalar.expected
+index dcab8fd89dcb2c9cbca244c0c3b43c008e26ffff..7af2d9ecfe03ad45c935e881f6c024ff1f821a91 100644
+--- a/scaffolding/tests/semantic_invalid/syntax_item_scalar.expected
++++ b/scaffolding/tests/semantic_invalid/syntax_item_scalar.expected
+@@ -1 +1 @@
+-Indexing syntax requires a list such as syntax(Keys*); this handle is one parsed entity
+\ No newline at end of file
++Expected usize, got bool; use an explicit conversion
+\ No newline at end of file
+diff --git a/scaffolding/tests/semantic_invalid/syntax_item_scalar.tower b/scaffolding/tests/semantic_invalid/syntax_item_scalar.tower
+index b970f7c2144ff22d9b454eedeba67e7b0fac14f3..f3d65a458cbf6c008cc1a44bb4c55ccfedc5067a 100644
+--- a/scaffolding/tests/semantic_invalid/syntax_item_scalar.tower
++++ b/scaffolding/tests/semantic_invalid/syntax_item_scalar.tower
+@@ -1,4 +1,4 @@
+ import tower;
+ parse Key = String;
+ parse Keys = '{' $keys:Key* '}';
+-fn first(group: syntax(Keys)): syntax(Key) { return group[0]; }
++fn first(group: syntax(Keys)): syntax() { return group[true]; }
+diff --git a/scaffolding/tests/syntax_snapshot_member.tower b/scaffolding/tests/syntax_snapshot_member.tower
+index 306a49d6fdbca7dcc8d862478c4e49449b4c64c6..1c3a65c20b6fdc2ed4c4b39492bc7aa0e1e31ad9 100644
+--- a/scaffolding/tests/syntax_snapshot_member.tower
++++ b/scaffolding/tests/syntax_snapshot_member.tower
+@@ -155,3 +155,4 @@ fn contextual_checks(): usize {
+     return (syntax_info(key).source_end - syntax_info(key).source_start) * 100 + (same == entry ? 10 : 0)
+         + syntax_info(number).source_end - syntax_info(number).source_start;
+ }
++
+diff --git a/scaffolding/tests/syntax_walk.tower b/scaffolding/tests/syntax_walk.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..97345b80ea09beb91949f4ce19e08b584bffc03f
+--- /dev/null
++++ b/scaffolding/tests/syntax_walk.tower
+@@ -0,0 +1,26 @@
++import tower;
++import library.reflection;
++
++// A program that walks syntax() handles at run time reaches every descendant
++// of its captures, so this fixture keeps its captures small.
++parse JsonTree = String | Number | JsonObject;
++parse JsonObject = '{' $key:String ':' $value:JsonTree '}' | '{' '}';
++
++// syntax() holds any parser entity. Its ordered children include tokens and
++// unnamed rule children, and its named edges read like members.
++fn tokens(node: syntax()): usize {
++    var count = syntax_info(node).child_count;
++    if count == 0 { return 1; }
++    var total: usize = 0;
++    for (var i: usize = 0 .. count) { total += tokens(node[i]); }
++    return total;
 +}
 +
- fn format_operator_leaf(f: FormatEngine*, entity: void*, source: u8*): bool {
-     // Grouped operator alternatives are transparent single-child rules.
-     for(var depth: usize = 0; entity_child_count(entity) == 1 && depth < 128; depth++) {
-@@ -105,7 +112,7 @@ fn format_operator_leaf(f: FormatEngine*, entity: void*, source: u8*): bool {
- }
- 
- fn format_token_push(f: FormatEngine*, tokens: work_vector(FormatToken)*, start: usize, end: usize,
--comment: bool, pointer: bool, unary: bool, call: bool): void {
-+comment: bool, pointer: bool, call: bool): void {
-     var needed = tokens.length + 1;
-     var error = needed == 0 ? WorkBudgetError.Invalid : work_vector_reserve_result(tokens, f.result.budget, needed);
-     format_storage_fail(f.result, error);
-@@ -115,7 +122,6 @@ comment: bool, pointer: bool, unary: bool, call: bool): void {
-         t.end = end;
-         t.comment = comment;
-         t.pointer = pointer;
--        t.unary = unary;
-         t.call = call;
-         t.prefix = false;
-         t.postfix = false;
-@@ -126,7 +132,7 @@ comment: bool, pointer: bool, unary: bool, call: bool): void {
- }
- 
- fn format_tokens(f: FormatEngine*, entity: void*, source: u8*, tokens: work_vector(FormatToken)*,
--pointer: bool, unary: bool, call: bool): void {
-+pointer: bool, call: bool): void {
-     var `match` = format_match(f, entity);
-     if `match` == null {
-         return;
-@@ -137,18 +143,6 @@ pointer: bool, unary: bool, call: bool): void {
-     if format_name_is(&`match`.label, "CorePointerArgument") {
-         pointer = true;
-     }
--    if format_name_is(&`match`.label, "CoreAddress") {
--        unary = true;
--    }
--    if format_name_is(&`match`.label, "CoreLoad") {
--        unary = true;
--    }
--    if format_name_is(&`match`.label, "CoreTarget") {
--        unary = true;
--    }
--    if format_name_is(&`match`.label, "CoreOperand") {
--        unary = true;
--    }
-     if format_name_is(&`match`.label, "CoreCall") {
-         call = true;
-     }
-@@ -170,7 +164,7 @@ pointer: bool, unary: bool, call: bool): void {
-     if `match`.rule == invalid && !format_name_is(&`match`.label, "CoreSyntaxOperand") {
-         var end = `match`.start + `match`.length;
-         if end > `match`.start {
--            format_token_push(f, tokens, `match`.start, end, false, pointer, unary, call);
-+            format_token_push(f, tokens, `match`.start, end, false, pointer, call);
-         }
-         return;
-     }
-@@ -181,7 +175,7 @@ pointer: bool, unary: bool, call: bool): void {
-         if i == children {
-             break;
-         }
--        format_tokens(f, entity_child_at(entity, i), source, tokens, pointer, unary, call);
-+        format_tokens(f, entity_child_at(entity, i), source, tokens, pointer, call);
-         i++;
-     }
-     if children == 2 {
-@@ -308,7 +302,7 @@ fn format_source_statement(f: FormatEngine*, entity: void*, source: u8*, from: u
- comments: FormatComment*, comment_count: usize, ordered: bool): void {
-     var tokens: work_vector(FormatToken);
-     work_vector_init(&tokens);
--    format_tokens(f, entity, source, &tokens, false, false, false);
-+    format_tokens(f, entity, source, &tokens, false, false);
-     var i: usize = 0;
-     if ordered {
-         i = format_comment_bound(comments, comment_count, from);
-@@ -326,7 +320,7 @@ comments: FormatComment*, comment_count: usize, ordered: bool): void {
-         var after = comment.start >= from;
-         var before = comment.end <= end;
-         if format_and(after, before) {
--            format_token_push(f, &tokens, comment.start, comment.end, true, false, false, false);
-+            format_token_push(f, &tokens, comment.start, comment.end, true, false, false);
-         }
-         i++;
-     }
-@@ -448,25 +442,12 @@ comments: FormatComment*, comment_count: usize, ordered: bool): void {
-                 if affix {
-                     var left = format_symbolic(source, previous.start, previous.end);
-                     var right = format_symbolic(source, entry.start, entry.end);
--                    if !format_and(left, right) {
-+                    // A prefix operator touches its operand unless the two
-+                    // symbols would read as one token, as `- -x` or `& &x`.
-+                    if !format_and(left, right) || !format_merges(source, &previous, entry) {
-                         tight = true;
-                     }
-                 }
--                var unary = false;
--                if format_token_is(source, &previous, "*") {
--                    unary = true;
--                }
--                if format_token_is(source, &previous, "&") {
--                    unary = true;
--                }
--                if format_token_is(source, &previous, "-") {
--                    unary = true;
--                }
--                unary = format_and(unary, previous.unary);
--                if previous.pointer {
--                    unary = false;
--                }
--                tight = format_or(tight, unary);
-                 if entry.comment {
-                     tight = false;
-                 }
-diff --git a/scaffolding/compiler/syntax_session_format_inputs/range_for.expected b/scaffolding/compiler/syntax_session_format_inputs/range_for.expected
-index 0be2490780e3ffec2120bbfe531b7b8add871fa0..e9fd5bc17d1010d579741485551751dd67e5fa21 100644
---- a/scaffolding/compiler/syntax_session_format_inputs/range_for.expected
-+++ b/scaffolding/compiler/syntax_session_format_inputs/range_for.expected
-@@ -32,3 +32,7 @@ fn object(value: syntax(JsonTree)): bool {
- fn statement(): syntax(Statement) {
-     return syntax(Statement, return 1;);
- }
-+
-+fn operators(a: i32, p: i32*): i32 {
-+    return a - 1 + *p * 2 - -a + **&p;
++fn walk_checks(): usize {
++    var doc: syntax(JsonObject) = {"a": {"bcd": 7}};
++    var wide: syntax() = doc;
++    var value: syntax() = wide.value;
++    var first: syntax(JsonObject) = wide;
++    var inner = value[0];
++    return tokens(doc) * 100 + (inner is syntax(JsonObject) ? 10 : 0) + (first == doc ? 1 : 0);
 +}
-diff --git a/scaffolding/compiler/syntax_session_format_inputs/range_for.tower b/scaffolding/compiler/syntax_session_format_inputs/range_for.tower
-index 698b08b507a4865f2297eee826c724a902f634ea..d49550696ffcedb27a82205f2234c809f3bed69f 100644
---- a/scaffolding/compiler/syntax_session_format_inputs/range_for.tower
-+++ b/scaffolding/compiler/syntax_session_format_inputs/range_for.tower
-@@ -4,3 +4,4 @@ fn offset():usize{return offsetof(Header,payload);}
- fn bytes(value:u32):usize{return sizeof   value+sizeof * &value;}
- fn object(value:syntax(JsonTree)):bool{return value   is   syntax(JsonObject)&&!(value is syntax(JsonText));}
- fn statement():syntax(Statement){return syntax( Statement,return  1;);}
-+fn operators(a:i32,p:i32*):i32{return a-1+ *p*2 - -a+**&p;}

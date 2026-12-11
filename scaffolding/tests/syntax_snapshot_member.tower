@@ -155,3 +155,4 @@ fn contextual_checks(): usize {
     return (syntax_info(key).source_end - syntax_info(key).source_start) * 100 + (same == entry ? 10 : 0)
         + syntax_info(number).source_end - syntax_info(number).source_start;
 }
+
