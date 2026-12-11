@@ -155,15 +155,19 @@ fn retained_world_float_policy(session: ExecutionSession*, world: void*, modules
     defer bytes_dispose(&types);
     execution_check(driver_request_path(&path, "", root, "types.tower")
         && driver_read_file(path.data, &types), "Read the standard type producer");
-    var prefix = "float_type(32) : ";
-    var declaration = strstr(types.data, prefix);
-    execution_check(declaration != null, "Find the f32 policy in the installed source");
-    var mask = declaration + strlen(prefix);
-    execution_check(strstr(mask, "15;") == mask, "Start with all four f32 arithmetic operations");
+    var constructor = "float_type(32)";
+    var declaration = strstr(types.data, constructor);
+    execution_check(declaration != null, "Find the f32 constructor in the installed source");
+    var restricted: ByteBuffer = default;
+    defer bytes_dispose(&restricted);
+    var suffix = declaration + strlen(constructor);
+    var replacement = "float_type(32, 14)";
+    execution_check(bytes_append(&restricted, types.data, bits(usize, declaration) - bits(usize, types.data))
+        && bytes_append(&restricted, replacement, strlen(replacement))
+        && bytes_append(&restricted, suffix, strlen(suffix) + 1), "Edit just the f32 constructor");
     var consumer = "import tower;var Lane:type=f32;fn add(x:Lane,y:Lane):Lane{return x+y;}print(bits(u32,add(1.5,2.5)));";
     retained_world_expect(session, world, modules, budget, consumer, "1082130432\n", false);
-    mask[1] = *"4";
-    retained_world_source(modules, path.data, types.data);
+    retained_world_source(modules, path.data, restricted.data);
     execution_check(!execution_session_compile(session, consumer, strlen(consumer), 8, modules)
         && execution_text(&session.error, "The floating type policy disallows this arithmetic operation")
         && session.machine.steps == 0 && session.output.length == 0,
@@ -177,7 +181,6 @@ fn retained_world_float_policy(session: ExecutionSession*, world: void*, modules
         && session.error.data != null && strstr(session.error.data, "The floating type policy disallows this arithmetic operation") == session.error.data
         && session.machine.steps == 0 && session.output.length == 0,
         "The unrestricted specialization cannot supply the body of the restricted specialization");
-    mask[1] = *"5";
     retained_world_source(modules, path.data, types.data);
     retained_world_expect(session, world, modules, budget, consumer, "1082130432\n", true);
 }

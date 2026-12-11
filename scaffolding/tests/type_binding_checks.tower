@@ -47,6 +47,8 @@ fn type_binding_tests(modules: void*, root: u8*): void {
     struct_value_reject(modules, "import tower;var A:type=B;var B:type=A;var n:A;", "dependency cycle");
     struct_value_reject(modules, "import tower;var A:type=integer_type(24,1);", "Unsupported primitive numeric width");
     struct_value_reject(modules, "import tower;var A:type=integer_type(32,2);", "Integer signedness");
+    struct_value_reject(modules, "import tower;var A:type=i32 : 3;", "Unexpected ':'");
+    struct_value_reject(modules, "import tower;import library.arithmetic as op;var Step:type=integer_type(32,1,op.Add|op.Subtract);fn bad(x:Step):Step{return x*x;}print(bad(2));", "The integer type policy disallows this arithmetic operation");
     struct_value_reject(modules, "import tower;var A:type=integer_type(32);", "Wrong argument count");
     struct_value_reject(modules, "import tower;var A:type=array_type(i32);", "Wrong argument count");
     struct_value_reject(modules, "import tower;var A:type=array_type(A,1);", "dependency cycle");

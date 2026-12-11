@@ -44,6 +44,8 @@ fn captured_member_result(session: ExecutionSession*, other: ExecutionSession*, 
 fn check_captured_member(session: ExecutionSession*, other: ExecutionSession*): void {
     var root = captured_member_result(session, other, "select_member", 0, 1);
     var alias = captured_member_result(session, other, "select_member", 1, 1);
+    execution_check(root != null && root == captured_member_result(session, other, "staged_member", 0, 0),
+        "A syntax handle materialized by comptime still resolves to the original JSON entity");
     var distinct = captured_member_result(session, other, "select_member", 2, 1);
     execution_check(root != null && root == alias && distinct != null && distinct != root
         && captured_member_result(session, other, "member_length", 0, 0) == null,

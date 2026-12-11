@@ -54,7 +54,7 @@ On Debian 12 x86-64 with LLVM and Clang 19, Bash, curl, CA certificates and
 GNU coreutils, run the immutable installer below. It verifies the 126 members
 of package `3578f53351c5dd2e63f894f7f47e49bf735b1176` built from
 `236d0917dc574e861ae657d18f483d9662b8a92d`. A second run verifies the
-existing installation. See the [floating arithmetic policy](docs/type-values.md#floating-binary-arithmetic-policy)
+existing installation. See the [numeric arithmetic flags](docs/type-values.md#binary-arithmetic-on-numeric-types)
 for an alias consumer and the supported operations.
 
 ```sh

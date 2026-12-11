@@ -814,6 +814,9 @@ completed interpreter invocation can borrow the returned parser entity through
 program and its root alive while walking the tree. Embedding an independently
 traversable snapshot in a standalone target remains future work.
 
+The JSON snapshot fixture compares a directly returned entity with the entity
+returned by `comptime(select_member(1))`. Both handles retain the same identity.
+
 The same materialization rules should apply when an ordinary Tower program
 runs under `comptime` and returns the root of a large allocation graph. Emit
 reachable initialized objects in target storage and relocate references to

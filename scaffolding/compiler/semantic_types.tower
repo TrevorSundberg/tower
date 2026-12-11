@@ -1157,10 +1157,6 @@ fn sem_declaration_type(c: SemanticContext*, n: void*): bool {
         return false;
     }
     var annotation: void* = sem_member(n, alias ? "value" : "type");
-    if !alias && sem_member(n, "binary_arithmetic") != null {
-        sem_fail(c, n, "An arithmetic policy requires a module type declaration");
-        return false;
-    }
     if alias && annotation == null {
         sem_fail(c, n, "A type binding requires an initializer");
         return false;
@@ -1172,18 +1168,6 @@ fn sem_declaration_type(c: SemanticContext*, n: void*): bool {
         c.inferring.length--;
         if !sem_ok(c) { return false; }
         sem_set_type(&value.type, step27);
-        if alias {
-            var policy = sem_member(n, "binary_arithmetic");
-            if policy != null {
-                var floating = semantic_float(&value.type);
-                var integer = semantic_integer(&value.type);
-                if !floating && !integer {
-                    sem_fail(c, policy, "An arithmetic policy requires an integer or floating scalar type");
-                    return false;
-                }
-                sem_apply_binary_policy(c, &value.type, policy, floating);
-            }
-        }
     } else {
         var initial: void* = sem_member(n, "value");
         if initial == null {

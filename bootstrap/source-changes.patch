@@ -1,97 +1,276 @@
-diff --git a/scaffolding/compiler/semantic_body_work.tower b/scaffolding/compiler/semantic_body_work.tower
-index a70fda8b761d4ae34bb8a5e4102dec8882faa2f8..f6e10543c0c3da5a578ac363424324e744bda6e5 100644
---- a/scaffolding/compiler/semantic_body_work.tower
-+++ b/scaffolding/compiler/semantic_body_work.tower
-@@ -944,7 +944,7 @@ fn sem_body_restore(c: SemanticContext*, local: SemanticBodyScope*): void {
- fn sem_body_scope_begin(c: SemanticContext*, ordinal: usize): void {
-     c.control_reserved = c.control_names;
-     c.control_names = null;
--    c.control_prefix = sem_cat(c, "control check ", sem_cat(c, sem_decimal(c, convert(u64, ordinal)), "."));
-+    c.control_prefix = sem_cat(c, "vc", sem_cat(c, sem_decimal(c, convert(u64, ordinal)), "_"));
-     if !sem_ok(c) { return; }
-     c.deferred = null;
-     c.deferring = 0;
-diff --git a/scaffolding/compiler/semantic_control.tower b/scaffolding/compiler/semantic_control.tower
-index f52b7c12449e913a72b34c44a3fc13639603b483..92daf00ece831a217b2be51c3a4ac9379b01ed18 100644
---- a/scaffolding/compiler/semantic_control.tower
-+++ b/scaffolding/compiler/semantic_control.tower
-@@ -100,7 +100,7 @@ fn sem_control_name(c: SemanticContext*): u8* {
-             if !sem_ok(c) { return default; }
-         }
+diff --git a/scaffolding/builtin_modules.txt b/scaffolding/builtin_modules.txt
+index b823a711db4ee9fae16ddb2c6c11eb22c38c2e48..73f1e351d75e83ffcc74d2bcc8fee5b60acf67bb 100644
+--- a/scaffolding/builtin_modules.txt
++++ b/scaffolding/builtin_modules.txt
+@@ -4,6 +4,7 @@ foundation_syntax.tower
+ types.tower
+ tower.tower
+ library/ar_archive.tower
++library/arithmetic.tower
+ library/bytes.tower
+ library/bytes_interface.tower
+ library/bytes_types.tower
+diff --git a/scaffolding/compiler/semantic_declarations.tower b/scaffolding/compiler/semantic_declarations.tower
+index 6689df12f214e9b929088064996730482393d0be..649ed6af35e39b4846d8c3aeb793a848334cfe93 100644
+--- a/scaffolding/compiler/semantic_declarations.tower
++++ b/scaffolding/compiler/semantic_declarations.tower
+@@ -20,6 +20,7 @@ import semantic_expressions;
+ import semantic_evaluation;
+ import semantic_call_inference;
+ import semantic_values;
++import semantic_syntax_values;
+ import semantic_statements;
+ import semantic_body_work;
+ import semantic_generic_body_work;
+@@ -314,6 +315,10 @@ fn sem_declaration_builtin_projection(c: SemanticContext*, node: void*, builtin:
+ fn sem_declaration_location(c: SemanticContext*, node: void*, waiting: usize*, layout: void**, depth: usize): FoundationType* {
+     if node == null || depth > SemanticProjectionDepthLimit { return null; }
+     node = sem_surface_unwrap(node);
++    if sem_is(node, "CoreRequiredValue") {
++        return sem_declaration_location(c, sem_member(node, "value"), waiting, layout, depth + 1);
++    }
++    if sem_is(node, "CoreSyntaxCapture") { return sem_explicit_capture_type(c, node); }
+     if sem_is(node, "TowerExpression") && sem_member(node, "condition") != null {
+         var left = sem_declaration_location(c, sem_member(node, "body"), waiting, layout, depth + 1);
+         if left == null { return null; }
+@@ -1080,9 +1085,6 @@ fn sem_declaration_worker(c: SemanticContext*, result: SemanticDeclaration*): bo
+     c.scope = result.scope;
+     defer { c.scope = previous_scope; }
+     if sem_type_binding(c, subject) {
+-        var policy = sem_member(subject, "binary_arithmetic");
+-        if policy != null && (!sem_type_value_simple(c, policy) && sem_type_value_prepared(c, policy) == null
+-            || !sem_declaration_syntax_read(c, policy, &result.nodes, true, false, &result.needs_evaluation)) { return false; }
+         return sem_declaration_syntax_read(c, sem_member(subject, "value"), &result.nodes, true, true, &result.needs_evaluation);
      }
--    var prefix = c.control_prefix == null ? "control value ": c.control_prefix;
-+    var prefix = c.control_prefix == null ? "vg_": c.control_prefix;
-     var index = c.control_names.count;
-     loop {
-         var name = sem_cat(c, prefix, sem_decimal(c, convert(u64, index)));
-diff --git a/scaffolding/compiler/semantic_evaluation_work.tower b/scaffolding/compiler/semantic_evaluation_work.tower
-index 1ab17d54db42877a418c2b8a78015fa8a7dc03ae..d30a18a734b7a451de415de8375eef37295f12e1 100644
---- a/scaffolding/compiler/semantic_evaluation_work.tower
-+++ b/scaffolding/compiler/semantic_evaluation_work.tower
-@@ -58,8 +58,8 @@ fn semantic_evaluation_prepare_kernel(result: SemanticEvaluationWork*): void {
-     vector_init(&context.token_text);
-     fill(&context.scan, 0, sizeof(stack(void*)));
-     vector_init(&program.error);
--    context.control_prefix = sem_cat(&context, result.cloning ? "control clone " : "control stage ",
--        sem_cat(&context, sem_decimal(&context, convert(u64, result.ordinal)), "."));
-+    context.control_prefix = sem_cat(&context, result.cloning ? "vk" : "vs",
-+        sem_cat(&context, sem_decimal(&context, convert(u64, result.ordinal)), "_"));
-     if sem_ok(&context) {
-     if result.cloning { sem_evaluation_clone_expression(&context, result.evaluation); }
-     else {
-diff --git a/scaffolding/compiler/semantic_execution_work.tower b/scaffolding/compiler/semantic_execution_work.tower
-index 65509ade857a93cc71f53cca01277614108f22d7..cd9807ae5be1fb6bbeebc244547f6a680b8bd397 100644
---- a/scaffolding/compiler/semantic_execution_work.tower
-+++ b/scaffolding/compiler/semantic_execution_work.tower
-@@ -138,7 +138,7 @@ fn semantic_executable_kernel(result: SemanticExecutable*): void {
-     context.preserve_clone_storage = true;
-     context.control_reserved = context.control_names;
-     context.control_names = null;
--    context.control_prefix = "staged function ";
-+    context.control_prefix = "vf_";
-     context.count = 0;
-     context.node_limit -= result.context.count;
-     sem_scratch_private(&context, result.context);
-diff --git a/scaffolding/compiler/semantic_lowering_work.tower b/scaffolding/compiler/semantic_lowering_work.tower
-index 2089e098b9469b0ec474fc7baa4c126e5e630b8c..b657cd76fb091f88fcaed85f258d7634797006d5 100644
---- a/scaffolding/compiler/semantic_lowering_work.tower
-+++ b/scaffolding/compiler/semantic_lowering_work.tower
-@@ -54,8 +54,8 @@ export fn semantic_lowering_kernel(result: SemanticLowering*): void {
-     vector_init(u8, &context.token_text);
-     fill(&context.scan, 0, sizeof(stack(void*)));
-     vector_init(u8, &program.error);
--    context.control_prefix = sem_cat(&context, result.signature ? "aggregate value " : "control value ",
--        sem_cat(&context, sem_decimal(&context, convert(u64, result.ordinal)), "."));
-+    context.control_prefix = sem_cat(&context, result.signature ? "va" : "v",
-+        sem_cat(&context, sem_decimal(&context, convert(u64, result.ordinal)), "_"));
-     if result.signature { sem_aggregate_function(&context, result.subject); }
-     else {
-         sem_lift_block(&context, result.block);
-diff --git a/scaffolding/tests/backend_constant_address_test.tower b/scaffolding/tests/backend_constant_address_test.tower
-index f573efd49ca8f2617768af558f43e576fcffb315..639aecae1540f312a76cfa21de33dc6576f7a0a2 100644
---- a/scaffolding/tests/backend_constant_address_test.tower
-+++ b/scaffolding/tests/backend_constant_address_test.tower
-@@ -30,7 +30,9 @@ fn constant_address_check(width: u32, parses: usize, response: u8*, ir: u8*, fou
-         ? "store i8 19, ptr inttoptr (i32 sub (i32 add (i32 ptrtoint (ptr @tower.global.storage to i32), i32 4), i32 1) to ptr)"
-         : "store i8 19, ptr inttoptr (i64 sub (i64 add (i64 ptrtoint (ptr @tower.global.storage to i64), i64 4), i64 1) to ptr)";
-     assert(ir != null && strstr(ir, store) != null, "Store at the guest-width global address plus four minus one");
--    assert(foundation != null && strstr(foundation, width == 4 ? ": u32 = 3;" : ": u64 = 3;") != null
-+    assert(foundation != null && strstr(foundation, "var v1_0:") != null
-+        && strstr(foundation, "control value ") == null, "Reparsed Foundation uses compact temporary names");
-+    assert(strstr(foundation, width == 4 ? ": u32 = 3;" : ": u64 = 3;") != null
-         && strstr(foundation, ": u8 = 19;") != null, "Foundation retains the last byte displacement and value");
+     if result.array_type {
+diff --git a/scaffolding/compiler/semantic_syntax_values.tower b/scaffolding/compiler/semantic_syntax_values.tower
+index 9ea63d3634c6a066bbf4a285978eb598d86e8d4d..b93ba88583091eeda18d44cd4ac5ad7ea60d0430 100644
+--- a/scaffolding/compiler/semantic_syntax_values.tower
++++ b/scaffolding/compiler/semantic_syntax_values.tower
+@@ -133,7 +133,7 @@ fn sem_capture_entity(c: SemanticContext*, node: void*, tree: void*, revision: F
+     return result;
  }
  
-diff --git a/scaffolding/tests/stress_sources.tower b/scaffolding/tests/stress_sources.tower
-index f3c22f286e678e844be6451c8fed603951c4ca86..a77fc377287ad83d7a5f3d252d7da8f0062db944 100644
---- a/scaffolding/tests/stress_sources.tower
-+++ b/scaffolding/tests/stress_sources.tower
-@@ -87,7 +87,7 @@ fn stress_workers(out: ByteBuffer*): void {
-         stress_name(out, "fn typed", index, "(value:Shared*, extra:u64):decltype(value.value) { return value.value + extra + ");
-         stress_name(out, "", index, "; }\n");
+-fn sem_explicit_capture(c: SemanticContext*, node: void*, expected_type: FoundationType*): void* {
++fn sem_explicit_capture_type(c: SemanticContext*, node: void*): FoundationType* {
+     var tree = sem_member(node, "tree");
+     if tree == null { sem_fail(c, node, "Syntax capture requires a named tree operand"); return null; }
+     var revision = sem_syntax_revision(c, node);
+@@ -143,8 +143,15 @@ fn sem_explicit_capture(c: SemanticContext*, node: void*, expected_type: Foundat
+         sem_fail(c, tree, "The tree operand must be a visible grammar rule");
+         return null;
      }
--    stress_text(out, "var seed: u64 = 0;\nvar `control value 1.0`: u64 = 7;\nvar inferredType: decltype(identity(seed));\nvar total = comptime(identity(");
-+    stress_text(out, "var seed: u64 = 0;\nvar v1_0: u64 = 3; var `v1_1`: u64 = 4;\nvar `control value 1.0`: u64 = v1_0 + `v1_1`;\nvar inferredType: decltype(identity(seed));\nvar total = comptime(identity(");
-     stress_sum(out, "f", "(0)");
-     stress_text(out, "));\nprint(total); print(`control value 1.0`);\nprint(comptime(comptime(10) + comptime(comptime(20) + 12)));\nprint(comptime(false ? comptime(1 / 0) : comptime(42)));\nprint(comptime(false && comptime(1 / 0 == 0)) ? 1 : 0);\nvar typed:Shared; typed.value=1; print(");
-     stress_sum(out, "typed", "(&typed,0)"); stress_text(out, ");\n");
+-    var type = sem_type_new(c, SSyntax, 0, bits(void*, rule));
++    return sem_type_new(c, SSyntax, 0, bits(void*, rule));
++}
++
++fn sem_explicit_capture(c: SemanticContext*, node: void*, expected_type: FoundationType*): void* {
++    var type = sem_explicit_capture_type(c, node);
+     if type == null { return null; }
++    var rule = bits(SyntaxRuleView*, type.record);
++    var tree = sem_member(node, "tree");
++    var revision = sem_syntax_revision(c, node);
+     if expected_type != null && expected_type.scalar == SSyntax && expected_type.pointers == 0 {
+         var requested = bits(SyntaxRuleView*, expected_type.record);
+         if !sem_rule_accepts(c, revision, requested, rule) {
+diff --git a/scaffolding/compiler/semantic_type_values.tower b/scaffolding/compiler/semantic_type_values.tower
+index b7ec78c6cf24b5b846e672a0706ebf0a220cf3c9..76606a14ffe729cd5c3b3d2931314336a4e726df 100644
+--- a/scaffolding/compiler/semantic_type_values.tower
++++ b/scaffolding/compiler/semantic_type_values.tower
+@@ -83,10 +83,6 @@ fn sem_type_value_request(c: SemanticContext*, node: void*, parent: SemanticDecl
+ }
+ 
+ fn sem_type_value_arguments(c: SemanticContext*, result: SemanticDeclaration*): usize {
+-    if sem_type_binding(c, result.subject) {
+-        var policy = sem_member(result.subject, "binary_arithmetic");
+-        if policy != null { return sem_type_value_request(c, policy, result, null); }
+-    }
+     if result.array_type {
+         return result.array_count == null ? 0 : sem_type_value_request(c, result.array_count, result, null);
+     }
+diff --git a/scaffolding/compiler/semantic_types.tower b/scaffolding/compiler/semantic_types.tower
+index 069ca2c32d9f4b6305e131108d65f0f0f6a943bf..9f495bd4693df2087c797da92f1a54e30d77bd50 100644
+--- a/scaffolding/compiler/semantic_types.tower
++++ b/scaffolding/compiler/semantic_types.tower
+@@ -1157,10 +1157,6 @@ fn sem_declaration_type(c: SemanticContext*, n: void*): bool {
+         return false;
+     }
+     var annotation: void* = sem_member(n, alias ? "value" : "type");
+-    if !alias && sem_member(n, "binary_arithmetic") != null {
+-        sem_fail(c, n, "An arithmetic policy requires a module type declaration");
+-        return false;
+-    }
+     if alias && annotation == null {
+         sem_fail(c, n, "A type binding requires an initializer");
+         return false;
+@@ -1172,18 +1168,6 @@ fn sem_declaration_type(c: SemanticContext*, n: void*): bool {
+         c.inferring.length--;
+         if !sem_ok(c) { return false; }
+         sem_set_type(&value.type, step27);
+-        if alias {
+-            var policy = sem_member(n, "binary_arithmetic");
+-            if policy != null {
+-                var floating = semantic_float(&value.type);
+-                var integer = semantic_integer(&value.type);
+-                if !floating && !integer {
+-                    sem_fail(c, policy, "An arithmetic policy requires an integer or floating scalar type");
+-                    return false;
+-                }
+-                sem_apply_binary_policy(c, &value.type, policy, floating);
+-            }
+-        }
+     } else {
+         var initial: void* = sem_member(n, "value");
+         if initial == null {
+diff --git a/scaffolding/library/arithmetic.tower b/scaffolding/library/arithmetic.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..2ffed519abb6eb26b00b1654b87bfa4f4f6d4848
+--- /dev/null
++++ b/scaffolding/library/arithmetic.tower
+@@ -0,0 +1,7 @@
++import types;
++
++// Allowed binary operations for integer_type and float_type.
++var Add: address_type() = 1;
++var Subtract: address_type() = 2;
++var Multiply: address_type() = 4;
++var Divide: address_type() = 8;
+diff --git a/scaffolding/tests/execution_syntax_snapshot.tower b/scaffolding/tests/execution_syntax_snapshot.tower
+index ac785fa3a5b299824bcb980f1ad5e9ffd0c0ec9a..d593048a71aadd92b4d56f265562ddd8b0cb6cd8 100644
+--- a/scaffolding/tests/execution_syntax_snapshot.tower
++++ b/scaffolding/tests/execution_syntax_snapshot.tower
+@@ -44,6 +44,8 @@ fn captured_member_result(session: ExecutionSession*, other: ExecutionSession*,
+ fn check_captured_member(session: ExecutionSession*, other: ExecutionSession*): void {
+     var root = captured_member_result(session, other, "select_member", 0, 1);
+     var alias = captured_member_result(session, other, "select_member", 1, 1);
++    execution_check(root != null && root == captured_member_result(session, other, "staged_member", 0, 0),
++        "A syntax handle materialized by comptime still resolves to the original JSON entity");
+     var distinct = captured_member_result(session, other, "select_member", 2, 1);
+     execution_check(root != null && root == alias && distinct != null && distinct != root
+         && captured_member_result(session, other, "member_length", 0, 0) == null,
+diff --git a/scaffolding/tests/retained_sources_test.tower b/scaffolding/tests/retained_sources_test.tower
+index 1384361db9c0d387815a516d643caae24ed48c5b..31a7e3c57a43e24a0d7662a3953814a840a77e4d 100644
+--- a/scaffolding/tests/retained_sources_test.tower
++++ b/scaffolding/tests/retained_sources_test.tower
+@@ -155,15 +155,19 @@ fn retained_world_float_policy(session: ExecutionSession*, world: void*, modules
+     defer bytes_dispose(&types);
+     execution_check(driver_request_path(&path, "", root, "types.tower")
+         && driver_read_file(path.data, &types), "Read the standard type producer");
+-    var prefix = "float_type(32) : ";
+-    var declaration = strstr(types.data, prefix);
+-    execution_check(declaration != null, "Find the f32 policy in the installed source");
+-    var mask = declaration + strlen(prefix);
+-    execution_check(strstr(mask, "15;") == mask, "Start with all four f32 arithmetic operations");
++    var constructor = "float_type(32)";
++    var declaration = strstr(types.data, constructor);
++    execution_check(declaration != null, "Find the f32 constructor in the installed source");
++    var restricted: ByteBuffer = default;
++    defer bytes_dispose(&restricted);
++    var suffix = declaration + strlen(constructor);
++    var replacement = "float_type(32, 14)";
++    execution_check(bytes_append(&restricted, types.data, bits(usize, declaration) - bits(usize, types.data))
++        && bytes_append(&restricted, replacement, strlen(replacement))
++        && bytes_append(&restricted, suffix, strlen(suffix) + 1), "Edit just the f32 constructor");
+     var consumer = "import tower;var Lane:type=f32;fn add(x:Lane,y:Lane):Lane{return x+y;}print(bits(u32,add(1.5,2.5)));";
+     retained_world_expect(session, world, modules, budget, consumer, "1082130432\n", false);
+-    mask[1] = *"4";
+-    retained_world_source(modules, path.data, types.data);
++    retained_world_source(modules, path.data, restricted.data);
+     execution_check(!execution_session_compile(session, consumer, strlen(consumer), 8, modules)
+         && execution_text(&session.error, "The floating type policy disallows this arithmetic operation")
+         && session.machine.steps == 0 && session.output.length == 0,
+@@ -177,7 +181,6 @@ fn retained_world_float_policy(session: ExecutionSession*, world: void*, modules
+         && session.error.data != null && strstr(session.error.data, "The floating type policy disallows this arithmetic operation") == session.error.data
+         && session.machine.steps == 0 && session.output.length == 0,
+         "The unrestricted specialization cannot supply the body of the restricted specialization");
+-    mask[1] = *"5";
+     retained_world_source(modules, path.data, types.data);
+     retained_world_expect(session, world, modules, budget, consumer, "1082130432\n", true);
+ }
+diff --git a/scaffolding/tests/syntax_snapshot_member.tower b/scaffolding/tests/syntax_snapshot_member.tower
+index 3381dc5b07ba0a10e28b5f8f0520f4d183513912..3df191132447fafa19320974d8edf443ffa464ea 100644
+--- a/scaffolding/tests/syntax_snapshot_member.tower
++++ b/scaffolding/tests/syntax_snapshot_member.tower
+@@ -25,3 +25,5 @@ fn member_length(): usize {
+     var member = select_member(1);
+     return syntax_info(member).source_end - syntax_info(member).source_start;
+ }
++
++fn staged_member(): syntax(JsonMember) { return comptime(select_member(1)); }
+diff --git a/scaffolding/tests/type_binding_checks.tower b/scaffolding/tests/type_binding_checks.tower
+index d1f016077030abb4e625ec743771295f1887cbcb..3fcb2031073542f8fb9e1a2f683412347062c323 100644
+--- a/scaffolding/tests/type_binding_checks.tower
++++ b/scaffolding/tests/type_binding_checks.tower
+@@ -47,6 +47,8 @@ fn type_binding_tests(modules: void*, root: u8*): void {
+     struct_value_reject(modules, "import tower;var A:type=B;var B:type=A;var n:A;", "dependency cycle");
+     struct_value_reject(modules, "import tower;var A:type=integer_type(24,1);", "Unsupported primitive numeric width");
+     struct_value_reject(modules, "import tower;var A:type=integer_type(32,2);", "Integer signedness");
++    struct_value_reject(modules, "import tower;var A:type=i32 : 3;", "Unexpected ':'");
++    struct_value_reject(modules, "import tower;import library.arithmetic as op;var Step:type=integer_type(32,1,op.Add|op.Subtract);fn bad(x:Step):Step{return x*x;}print(bad(2));", "The integer type policy disallows this arithmetic operation");
+     struct_value_reject(modules, "import tower;var A:type=integer_type(32);", "Wrong argument count");
+     struct_value_reject(modules, "import tower;var A:type=array_type(i32);", "Wrong argument count");
+     struct_value_reject(modules, "import tower;var A:type=array_type(A,1);", "dependency cycle");
+diff --git a/scaffolding/tests/type_bindings.tower b/scaffolding/tests/type_bindings.tower
+index 12c4904f4c693e38c08ea26dce8b2d7fa829bd62..46f09be975294cb1988b97488fb1ec4c37c537c1 100644
+--- a/scaffolding/tests/type_bindings.tower
++++ b/scaffolding/tests/type_bindings.tower
+@@ -1,9 +1,12 @@
+ import tower;
++import library.arithmetic as arithmetic;
+ 
+ // Bindings are declarations on the same graph, including forward aliases.
+ var Word: type = Unsigned;
+ var Unsigned: type = integer_type(16, 0);
+ var Real: type = float_type(32);
++var Step: type = integer_type(32, 1, arithmetic.Add | arithmetic.Subtract);
++var Scale: type = float_type(32, arithmetic.Multiply | arithmetic.Divide);
+ var Flag: type = boolean_type();
+ var Nothing: type = empty_type();
+ var Address: type = address_type();
+@@ -33,6 +36,13 @@ fn make_pair(): Pair { return { first: 19, second: 23 }; }
+ 
+ fn verify(): i32 {
+     var failures = 0;
++    var step: Step = 40;
++    step += 3;
++    step -= 1;
++    var scale: Scale = 6.0;
++    scale *= 7.0;
++    scale /= 2.0;
++    if step != 42 || scale != 21.0 || Step == i32 || Scale == f32 { failures++; }
+     if sizeof(EarlyAlias) != 4 { failures++; }
+     if staged_pair.first + staged_pair.second != 42 { failures++; }
+     var value: Word = 65535;
+diff --git a/scaffolding/types.tower b/scaffolding/types.tower
+index 37e4d3b4838987f0d66210c979a74952e7d114db..903a3730b261021456a1817b8cd0b7b5860a5cf4 100644
+--- a/scaffolding/types.tower
++++ b/scaffolding/types.tower
+@@ -5,18 +5,16 @@ import foundation_syntax;
+ fn signed_integer(width: address_type()): type { return integer_type(width, 1); }
+ fn unsigned_integer(width: address_type()): type { return integer_type(width, 0); }
+ 
+-parse CoreDeclare |= 'var' $name:Identifier ':' $type:CoreType '=' $value:CoreValue ':' $binary_arithmetic:CoreOperand ';';
+-
+-var i8: type = signed_integer(8) : 15;
+-var u8: type = unsigned_integer(8) : 15;
+-var i16: type = signed_integer(16) : 15;
+-var u16: type = unsigned_integer(16) : 15;
+-var i32: type = signed_integer(32) : 15;
+-var u32: type = unsigned_integer(32) : 15;
+-var i64: type = signed_integer(64) : 15;
+-var u64: type = unsigned_integer(64) : 15;
+-var f32: type = float_type(32) : 15;
+-var f64: type = float_type(64) : 15;
++var i8: type = signed_integer(8);
++var u8: type = unsigned_integer(8);
++var i16: type = signed_integer(16);
++var u16: type = unsigned_integer(16);
++var i32: type = signed_integer(32);
++var u32: type = unsigned_integer(32);
++var i64: type = signed_integer(64);
++var u64: type = unsigned_integer(64);
++var f32: type = float_type(32);
++var f64: type = float_type(64);
+ var bool: type = boolean_type();
+ var void: type = empty_type();
+ // This representation takes its width from the explicit target description.

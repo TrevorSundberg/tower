@@ -25,3 +25,5 @@ fn member_length(): usize {
     var member = select_member(1);
     return syntax_info(member).source_end - syntax_info(member).source_start;
 }
+
+fn staged_member(): syntax(JsonMember) { return comptime(select_member(1)); }

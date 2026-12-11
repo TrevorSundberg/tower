@@ -24,6 +24,11 @@ test() {
     var kept = select_module(bundled, edit.data, bundled, null, "tower");
     defer free(kept);
     assert(backend_equal(kept, edit.data), "Keep user grammar edits");
+    var old_types = storage_source("types_before_arithmetic_flags");
+    defer free(old_types);
+    var upgraded_types = select_module(bundled, old_types, bundled, null, "types");
+    defer free(upgraded_types);
+    assert(backend_equal(upgraded_types, bundled), "Refresh the stock arithmetic declarations");
     var other = select_module(bundled, old, bundled, null, "my_module");
     defer free(other);
     assert(backend_equal(other, old), "Module identity scopes known releases");

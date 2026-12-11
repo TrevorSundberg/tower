@@ -10,6 +10,7 @@ const legacyDefaults = new Map([
     '37613d0ace1c78af752ad3bd479869e7e31c1892ec218c60505ff637c3b8dd8a',
   ])],
   ['foundation_syntax', new Set(['cf9fcb35085bfc7ae767a40348befeffbfca9fd89920460977586e4bae33f28b'])],
+  ['types', new Set(['cee3b7160ffdaa821478fe776c403aeb66472c567357ecb85acda1a3a575ad30'])],
 ]);
 // Versioned migration of the old bundled lexical preamble, not a Tower parser.
 // Only these known headers and complete one-line legacy declarations qualify.

@@ -246,28 +246,50 @@ export fn entity_register(type: Entity*, size: usize, alignment: usize, lifecycl
 // is read-only; even an empty registered kind cannot change its page policy.
 export fn entity_register_stage_result(type: Entity*, size: usize, alignment: usize,
     lifecycle: usize, stage_rows: u8): WorkBudgetError {
+    return entity_register_layout_result(type, size, alignment, lifecycle, stage_rows, false, 0);
+}
+
+// The caller supplies the byte offset of a bool in the registered payload.
+// New rows start disabled. The coordinator changes published flags through
+// entity_set_component_enabled. Private new rows acquire their order at join.
+export fn entity_register_enabled(type: Entity*, size: usize, alignment: usize,
+    lifecycle: usize, flag_offset: usize): bool {
+    return entity_register_layout_result(type, size, alignment, lifecycle, 0, true, flag_offset) == WorkBudgetError.None;
+}
+
+fn entity_register_layout_result(type: Entity*, size: usize, alignment: usize,
+    lifecycle: usize, stage_rows: u8, ordered: bool, flag_offset: usize): WorkBudgetError {
     if type == null || alignment == 0 || stage_rows == 1
-        || convert(usize, stage_rows) > EntityComponentPageRows { return WorkBudgetError.Invalid; }
+        || convert(usize, stage_rows) > EntityComponentPageRows || (ordered && flag_offset >= size) { return WorkBudgetError.Invalid; }
     if type.stage != null { return WorkBudgetError.Busy; }
     var mask = alignment -1;
-    var bits = alignment &mask;
-    if bits != 0 { return WorkBudgetError.Invalid; }
+    if (alignment & mask) != 0 { return WorkBudgetError.Invalid; }
     if type.registered {
         var same = type.layout.data_size == size;
         same &&= type.layout.data_alignment == alignment;
         same &&= type.layout.lifecycle == lifecycle;
         same &&= type.stage_page_rows == stage_rows;
+        same &&= type.enabled_prefix == ordered;
+        if ordered && same { same = bits(EntityEnabledLayout*, type.layout).flag_offset == flag_offset; }
         return same ? WorkBudgetError.None : WorkBudgetError.Busy;
     }
     if type.store.views != 0 { return WorkBudgetError.Busy; }
     // Raw stable storage avoids recursive component/self-kind registration.
     // On denial neither the kind nor its registration flag is published.
     var error: WorkBudgetError;
-    var layout = entity_owned_allocate_result(EntityLayout, &type.store.buffers, type.store.budget, 1, &error);
+    var layout: EntityLayout*;
+    if ordered {
+        var prefix = entity_owned_allocate_result(EntityEnabledLayout, &type.store.buffers, type.store.budget, 1, &error);
+        if prefix == null { return error; }
+        prefix.flag_offset = flag_offset;
+        prefix.enabled = 0;
+        layout = &prefix.layout;
+    } else { layout = entity_owned_allocate_result(EntityLayout, &type.store.buffers, type.store.budget, 1, &error); }
     if layout == null { return error; }
     *layout = { data_size: size, data_alignment: alignment, lifecycle: lifecycle };
     type.layout = layout;
     type.stage_page_rows = stage_rows;
+    type.enabled_prefix = ordered;
     type.registered = true;
     return WorkBudgetError.None;
 }
@@ -683,6 +705,7 @@ export fn entity_component_add_result(owner: Entity*, type: Entity*, error: Work
     }
     component.type_index = type.instance_count;
     if staged { component.type_index = ~convert(usize, 0); }
+    if type.enabled_prefix { *(bits(bool*, component.data + bits(EntityEnabledLayout*, type.layout).flag_offset)) = false; }
     owner.components[owner.component_count] = component;
     owner.component_count++;
     if !staged {
@@ -695,8 +718,43 @@ export fn entity_component_add_result(owner: Entity*, type: Entity*, error: Work
     return component;
 }
 
+fn entity_swap_instances(first: EntityComponent*, second: EntityComponent*): void {
+    var a = first.type_index;
+    var b = second.type_index;
+    var items = first.type.instances;
+    items[a] = second; items[b] = first;
+    second.type_index = a; first.type_index = b;
+}
+
+fn entity_update_enabled_prefix(component: EntityComponent*, enabled: bool): void {
+    var type = component.type;
+    var prefix = bits(EntityEnabledLayout*, type.layout);
+    if (component.type_index < prefix.enabled) == enabled { return; }
+    if enabled {
+        entity_swap_instances(component, type.instances[prefix.enabled]);
+        ++prefix.enabled;
+    } else {
+        --prefix.enabled;
+        entity_swap_instances(component, type.instances[prefix.enabled]);
+    }
+}
+
+export fn entity_set_component_enabled(component: EntityComponent*, enabled: bool): bool {
+    if component == null || !component.type.enabled_prefix { return false; }
+    var prefix = bits(EntityEnabledLayout*, component.type.layout);
+    var flag = bits(bool*, component.data + prefix.flag_offset);
+    if *flag == enabled { return true; }
+    if component.type_index != ~convert(usize, 0) {
+        if component.owner.stage != null || component.type.store.views != 0 { return false; }
+        entity_update_enabled_prefix(component, enabled);
+    }
+    *flag = enabled;
+    return true;
+}
+
 fn entity_component_dispose(component: EntityComponent*): void {
     var type = component.type;
+    if type.enabled_prefix { entity_update_enabled_prefix(component, false); }
     type.instance_count--;
     var last = type.instances[type.instance_count];
     type.instances[component.type_index] = last;
@@ -761,6 +819,11 @@ export fn entity_component_from_data(data: u8*): EntityComponent* {
 
 export fn entity_query_count(type: Entity*): usize {
     return type.instance_count;
+}
+
+export fn entity_query_enabled_count(type: Entity*): usize {
+    if type == null || !type.enabled_prefix { trap("component kind has no enabled prefix", 1); }
+    return bits(EntityEnabledLayout*, type.layout).enabled;
 }
 
 export fn entity_query_at(type: Entity*, index: usize): EntityComponent* {

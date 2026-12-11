@@ -133,7 +133,7 @@ fn sem_capture_entity(c: SemanticContext*, node: void*, tree: void*, revision: F
     return result;
 }
 
-fn sem_explicit_capture(c: SemanticContext*, node: void*, expected_type: FoundationType*): void* {
+fn sem_explicit_capture_type(c: SemanticContext*, node: void*): FoundationType* {
     var tree = sem_member(node, "tree");
     if tree == null { sem_fail(c, node, "Syntax capture requires a named tree operand"); return null; }
     var revision = sem_syntax_revision(c, node);
@@ -143,8 +143,15 @@ fn sem_explicit_capture(c: SemanticContext*, node: void*, expected_type: Foundat
         sem_fail(c, tree, "The tree operand must be a visible grammar rule");
         return null;
     }
-    var type = sem_type_new(c, SSyntax, 0, bits(void*, rule));
+    return sem_type_new(c, SSyntax, 0, bits(void*, rule));
+}
+
+fn sem_explicit_capture(c: SemanticContext*, node: void*, expected_type: FoundationType*): void* {
+    var type = sem_explicit_capture_type(c, node);
     if type == null { return null; }
+    var rule = bits(SyntaxRuleView*, type.record);
+    var tree = sem_member(node, "tree");
+    var revision = sem_syntax_revision(c, node);
     if expected_type != null && expected_type.scalar == SSyntax && expected_type.pointers == 0 {
         var requested = bits(SyntaxRuleView*, expected_type.record);
         if !sem_rule_accepts(c, revision, requested, rule) {

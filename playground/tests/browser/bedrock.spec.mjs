@@ -72,10 +72,13 @@ test('editing bedrock updates its next declarations and downstream modules while
   const bedrock = await (await request.get('/bedrock.tower')).text();
   const foundation = await (await request.get('/foundation.tower')).text();
   const syntax = await (await request.get('/foundation_syntax.tower')).text();
-  const types = await (await request.get('/types.tower')).text();
+  const types = (await (await request.get('/types.tower')).text()) + '\nparse FixtureNumber = Number;\n';
   await openIncrement(page);
   await setSource(page, 'import foundation;\nprint(7);');
   await expectOutput(page, '7\n');
+  await openFile(page, '.tower/types.tower');
+  await setSource(page, types);
+  await expect(page.locator('#status')).toContainText('Complete');
   await openFile(page, '.tower/bedrock.tower');
   const edited = renameBedrockKeyword(bedrock);
   await setSource(page, edited);
@@ -93,7 +96,7 @@ test('editing bedrock updates its next declarations and downstream modules while
   await setSource(page, adapted);
   // Foundation reaches its types import once its syntax import parses.
   await openFile(page, '.tower/foundation.tower');
-  await expect(page.locator('.tw-inline-error-message')).toContainText(".tower/types.tower: Unexpected 'CoreDeclare'.");
+  await expect(page.locator('.tw-inline-error-message')).toContainText(".tower/types.tower: Unexpected 'FixtureNumber'.");
   await openFile(page, '.tower/types.tower');
   const adaptedTypes = types.replace(/^parse /gm, 'rule ');
   await setSource(page, adaptedTypes);

@@ -6,7 +6,12 @@ with the platform `sha256sum` command and returns the compiler path. There is
 no installer, unpacking step, bootstrap cache or Python dependency on this path.
 `TOWER_BOOTSTRAP_COMPILER` remains an explicit development override.
 
-The current Linux x64 pin runs source-defined layout, staging and initialization
+The Linux x64 development pin supplies constructor-based numeric arithmetic
+flags and `library.arithmetic`. Two successive LLVM 19 builds produced
+identical distributions. The compiler SHA-256 is
+`f000bb5cc110fdad0f4e1ecc8c70a191532fe4635cbb1e5a10819347de5ebdab`.
+
+The earlier Linux x64 pin ran source-defined layout, staging and initialization
 rules and ships the importable `library.reflection` module. Two successive
 Linux x64 builds from `7f700ccde` and the accompanying patch produced identical
 distributions on Debian 12 with LLVM 19.1.7. The 2,763,392-byte compiler has

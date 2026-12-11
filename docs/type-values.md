@@ -150,56 +150,35 @@ and rejected mutable/representation uses. The browser LLVM fixture uses the same
 Tower source. Publication and exact bootstrap validation receipts are recorded
 in the implementation journal; source adoption must wait for the complete pin.
 
-### Floating binary arithmetic policy
+### Binary arithmetic on numeric types
 
-A module type declaration can restrict the four binary arithmetic operations
-on a floating scalar. The final operand is a staged integer. Its low bits
-admit addition (1), subtraction (2), multiplication (4) and division (8).
-Both standard floating declarations select 15 in `types.tower`. For example,
-this declaration leaves subtraction, multiplication and division available.
-
-```tower
-import tower;
-var Product: type = float_type(32) : 14;
-var Sample: type = Product;
-fn scale(x: Sample, y: Sample): Sample { return x * y; }
-```
-
-A transparent alias inherits the resolved policy. Applying another policy
-can narrow it further. Different policies select distinct checked types and
-generic specializations with the same scalar representation and calling
-convention. The default policy and the explicit raw one-argument floating
-representation compare equal. Unoptimized Foundation can reconstruct a
-restricted descriptor as `float_type(32, 14)`. The second argument uses the
-existing numeric argument or staged representation-construction query.
-Checking a supported operation emits the existing Foundation operation.
-The selected target floating-point profile controls its execution.
-
-This increment covers binary and compound addition, subtraction,
-multiplication and division. Comparison, unary and increment operations,
-conversions and literal contextualization still use compiler rules.
-Unconstrained decimal literals still select the raw f64 representation.
-Boolean, enum, pointer, array, record, function and metatype policies remain to
-be migrated.
-
-### Integer binary arithmetic policy
-
-An integer type declaration can use the same staged policy capture to restrict
-addition, subtraction, multiplication and division. The low bits have the same
-meaning as the floating policy. Integer width and signedness remain part of the
-representation, so wrapping, shifts and comparisons retain their existing
-rules.
+The optional last argument to `integer_type(width, signedness, allowed)` and
+`float_type(width, allowed)` selects the binary arithmetic operators a value
+of that type supports. Omitting it enables all four. Import
+`library.arithmetic` to combine its named constant bindings with bitwise OR.
 
 ```tower
 import tower;
-var Difference: type = i32 : 14;
-var Sample: type = Difference;
-fn subtract(x: Sample, y: Sample): Sample { return x - y; }
+import library.arithmetic as op;
+
+var Step: type = integer_type(32, 1, op.Add | op.Subtract);
+var Scale: type = float_type(32, op.Multiply | op.Divide);
+
+fn advance(x: Step, delta: Step): Step { return x + delta; }
+fn scale_by(x: Scale, factor: Scale): Scale { return x * factor; }
 ```
 
-Transparent aliases inherit the resolved policy and can narrow it further.
-An integer representation with an explicit policy reconstructs as
-`integer_type(width, signedness, allowed)`. Raw two-argument integer
-representations remain unchanged. The current policy covers the four arithmetic
-operations. Remainder, bitwise operations, shifts, comparisons, unary
-operations and conversions continue to use their existing compiler rules.
+Each flag controls the binary operator and its compound assignment. Multiplying
+two `Step` values produces a checker diagnostic on the multiplication.
+Transparent aliases inherit the selected operations. Two different selections
+have distinct type identities and generic specializations. Width, storage
+layout and calling convention follow the underlying numeric representation.
+
+The flags have values 1, 2, 4 and 8 for addition, subtraction, multiplication
+and division. An explicit zero disables all four. The checker rejects bits
+outside this set. Remainder, bitwise operators, shifts, comparisons, unary
+operators and conversions follow their existing rules.
+
+To migrate an old declaration such as `var Step: type = i32 : 3;`, use the
+integer constructor shown above. A standard unrestricted type can omit the
+operation argument entirely.

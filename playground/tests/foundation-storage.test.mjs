@@ -7,6 +7,7 @@ import {moduleText, selectedCases} from './module_case_host.mjs';
 const fixtures = new Map([
   ...['foundation', 'bedrock', 'foundation_syntax'].map(name => [name, '../../scaffolding/' + name + '.tower']),
   ['tower_before_reflection', './fixtures/tower_before_reflection.tower'],
+  ['types_before_arithmetic_flags', './fixtures/types_before_arithmetic_flags.tower'],
   ['legacy', './fixtures/foundation_legacy.tower'],
   ...['full_preamble', 'edited_lexer', 'lexical_overrides'].map(name => [name, './foundation_storage_cases/inputs/' + name + '.tower']),
 ].map(([name, path]) => [name, readFileSync(new URL(path, import.meta.url), 'utf8')]));

@@ -83,10 +83,6 @@ fn sem_type_value_request(c: SemanticContext*, node: void*, parent: SemanticDecl
 }
 
 fn sem_type_value_arguments(c: SemanticContext*, result: SemanticDeclaration*): usize {
-    if sem_type_binding(c, result.subject) {
-        var policy = sem_member(result.subject, "binary_arithmetic");
-        if policy != null { return sem_type_value_request(c, policy, result, null); }
-    }
     if result.array_type {
         return result.array_count == null ? 0 : sem_type_value_request(c, result.array_count, result, null);
     }

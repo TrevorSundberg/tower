@@ -20,6 +20,7 @@ import semantic_expressions;
 import semantic_evaluation;
 import semantic_call_inference;
 import semantic_values;
+import semantic_syntax_values;
 import semantic_statements;
 import semantic_body_work;
 import semantic_generic_body_work;
@@ -314,6 +315,10 @@ fn sem_declaration_builtin_projection(c: SemanticContext*, node: void*, builtin:
 fn sem_declaration_location(c: SemanticContext*, node: void*, waiting: usize*, layout: void**, depth: usize): FoundationType* {
     if node == null || depth > SemanticProjectionDepthLimit { return null; }
     node = sem_surface_unwrap(node);
+    if sem_is(node, "CoreRequiredValue") {
+        return sem_declaration_location(c, sem_member(node, "value"), waiting, layout, depth + 1);
+    }
+    if sem_is(node, "CoreSyntaxCapture") { return sem_explicit_capture_type(c, node); }
     if sem_is(node, "TowerExpression") && sem_member(node, "condition") != null {
         var left = sem_declaration_location(c, sem_member(node, "body"), waiting, layout, depth + 1);
         if left == null { return null; }
@@ -1080,9 +1085,6 @@ fn sem_declaration_worker(c: SemanticContext*, result: SemanticDeclaration*): bo
     c.scope = result.scope;
     defer { c.scope = previous_scope; }
     if sem_type_binding(c, subject) {
-        var policy = sem_member(subject, "binary_arithmetic");
-        if policy != null && (!sem_type_value_simple(c, policy) && sem_type_value_prepared(c, policy) == null
-            || !sem_declaration_syntax_read(c, policy, &result.nodes, true, false, &result.needs_evaluation)) { return false; }
         return sem_declaration_syntax_read(c, sem_member(subject, "value"), &result.nodes, true, true, &result.needs_evaluation);
     }
     if result.array_type {

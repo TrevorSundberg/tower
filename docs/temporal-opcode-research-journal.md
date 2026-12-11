@@ -216603,3 +216603,44 @@ Two standalone reference scenes compared point history, current positions, flags
 A separate two-match comparison used original C# entity membership, transforms, masks and publication. Tower rebuilt and stably sorted the groups once per swept update. Across 3,093 updates with 410,628 collider rows, all prepared bounds and permutations matched C#. All 8,695 swept queries, 880 hits, 319,577,576 player-state and ordered-event bytes and 100,800 input bytes matched the stock run. Eight warmed samples per variant ran on one isolated Ryzen 7 7800X3D core, alternating order. Computing rectangle axes when a candidate reaches narrow phase reduced median preparation plus query time from 18.437 ms to 10.478 ms for both complete matches. Preparation fell from 16.643 to 8.276 ms; selection rose from 1.797 to 2.208 ms. Retained column capacity fell from 19,710 to 15,414 bytes. Peak managed-process RSS was 655,408 KiB. These times cover the native comparison stages, including the call boundary. The full Tower match scheduler and unrelated systems remain open.
 
 The preceding swept selection and gameplay policy increment was published as `3e118b8a898567fac5765bd97b74539bf39679db`. The exact local recipe passed in 748 seconds on base `ac1bc88a1514c1de27b8025b0b3325954f2239c9`, tree `dd0043805252e9fb64a1aeadc561b96b8c91191d`, and site archive SHA-256 `34991c5720a9b8b79348cfff49bd7c5563817731c778741e17721a9a2ce9f1a3`. All 76 port checkers passed on native Linux x86-64, ASan/LSan, QEMU ARM64 and WASI.
+### Arithmetic flags on numeric constructors and staged JSON identity
+
+The owner requested removal of the declaration suffix that encoded arithmetic
+operations. The Tower checker already accepts the same mask as the final
+argument to integer_type and float_type. Removed the extra CoreDeclare
+production, its checking path and its declaration dependency queries.
+Unrestricted standard integers and floats use the default constructor policy.
+The importable library.arithmetic module provides four ordinary named
+constant bindings. Their uses participate in the same staged dependencies as
+other constructor arguments.
+
+The type binding fixture combines imported flags, exercises permitted compound
+assignments on both representations and checks type identity. Negative cases
+cover the removed syntax and an integer multiply outside the selected flags.
+The retained-program test edits the floating constructor and checks that
+already compiled aliases and generic specializations are invalidated.
+No browser scenarios or readback assertions were removed.
+
+For the ongoing syntax work the JSON fixture returns a captured member through
+comptime, using a saved struct and a forwarding function. Its compiler client
+resolves the staged result against the owning snapshot and checks pointer
+identity with the original parser entity. The standalone Graph experiment
+returned true for equality and 12 for the source span. This exercises handles
+in a live snapshot. Target-owned heap graph promotion remains open.
+
+The first full qualification exposed a difference between inference and a
+typed return. Returning `comptime(select_member(1))` from a function with a
+syntax return type tried to capture the staging wrapper as JSON. Declaration
+type discovery now follows the staged operand and obtains an explicit
+capture's category from its grammar. This allows the ordinary syntax-value
+forwarding and widening checks to preserve the original entity.
+
+Removing the production shortened the imported types source by 175 bytes.
+For x86-64 and Arm64 macOS and x86-64 Windows, raw LLVM differed only in two
+trap-location operands in the linker fixture library. macOS locations moved
+from 26102 to 25927 and Windows from 25840 to 25665. All seven optimized
+image digests matched. An independent link reproduced all fourteen images
+from the qualification run, including the seven changed raw images, before
+updating the fixture. The browser's Bedrock keyword-edit test now supplies its
+own grammar production in the types document, so it continues to check an
+import error, repair and independent undo histories.
