@@ -21,9 +21,9 @@ if(NOT CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND format_tr
     set(format_file format_suite_test)
     set(format_count 17)
     if(selection STREQUAL "owner")
-      # Owner discovery also includes five work_budget and two temporal_region tests.
+      # Owner discovery adds five work_budget, two temporal_region and five decimal_text tests.
       set(format_file format_suite)
-      set(format_count 24)
+      set(format_count 29)
     endif()
     set(format_entry "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/${format_file}.tower")
     foreach(jobs IN ITEMS 1 4)

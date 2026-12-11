@@ -1,4 +1,5 @@
 // Each Node file opens one reactor, lazily, so an unrelated name needs no Wasm.
+import {backendTextModules} from './backend_text_modules.mjs';
 import {after} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {loadTower} from '../src/tower-host.mjs';
@@ -25,7 +26,7 @@ export function editorSuite(folder, fixtureNames, imports, settle, helpers = [])
     if (!host) {
       for (const file of fixtureNames) fixtures.set(file, await source(root + file));
       const modules = ['bedrock', 'foundation_syntax', 'types', 'foundation', 'tower',
-        'library/testing', 'backend/text', 'library/vector'];
+        'library/testing', ...backendTextModules];
       const builtins = Object.fromEntries(await Promise.all(modules.map(async module =>
         [module, await source('scaffolding/' + module + '.tower')])));
       const bytes = await readFile(process.env.TOWER_TEST_WASM ||

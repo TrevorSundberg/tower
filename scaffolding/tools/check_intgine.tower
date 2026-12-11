@@ -6,9 +6,20 @@ extern fn puts(text: u8*): i32;
 extern fn strcmp(left: u8*, right: u8*): i32;
 extern fn fflush(stream: void*): i32;
 
-// The Jenkins caller supplies a private temporary output path and the same
-// compiler flags used for its other standalone native fixtures.
+// Run each fixture as its own process in the supplied order. Direct callers
+// can also supply a compiler, flags and a private output path.
 export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 1 && strcmp(argv[1], "--run-built") == 0 {
+        if argc < 4 || argc % 2 != 0 { puts("Usage: check_intgine --run-built SOURCE EXECUTABLE ..."); return 2; }
+        for (var i: i32 = 2; i < argc; i += 2) {
+            puts(argv[i]);
+            fflush(null);
+            var execute: u8*[2] = {argv[i + 1], null};
+            var status = tool_process_status(tool_process(argv[i + 1], &execute[0]));
+            if status != 0 { return status; }
+        }
+        return 0;
+    }
     var split: i32 = 3;
     while split < argc && strcmp(argv[split], "--") != 0 { ++split; }
     if split >= argc - 1 { puts("Usage: check_intgine COMPILER OUTPUT [compiler flags] -- SOURCE..."); return 2; }

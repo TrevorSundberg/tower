@@ -1,3 +1,4 @@
+import {backendTextModules} from './backend_text_modules.mjs';
 import {test} from 'node:test';
 import {Worker} from 'node:worker_threads';
 import {readFileSync} from 'node:fs';
@@ -28,7 +29,7 @@ async function selected(name, imports, settle) {
   const entry = 'compiler_threads.tower', suffix = '_' + name + '_test.tower';
   const files = await Promise.all([entry, 'compiler_threads' + suffix].map(async path =>
     ({path, text:await readFile(new URL(path, import.meta.url), 'utf8')})));
-  const modules = ['bedrock','foundation_syntax','types','foundation','tower','library/testing','library/test_data','backend/text','library/vector'];
+  const modules = ['bedrock','foundation_syntax','types','foundation','tower','library/testing','library/test_data',...backendTextModules];
   const builtins = await readModules(modules);
   const image = await readFile(process.env.TOWER_TEST_WASM || 'build/browser-wasi/tower.wasm');
   const checks = await loadTower(image, undefined, builtins.foundation, undefined, builtins.bedrock,
@@ -122,7 +123,8 @@ test('declaration, body checking, lowering and staging are deterministic at 1/2/
     'tests/decltype_expressions','tests/declaration_continuations','tests/declaration_inference',
     'tests/declaration_operands','tests/enum_expressions','tests/default_initialization',
     'tests/named_initialization','tests/struct_values','tests/known_bindings',
-    'tests/utility_checks','library/bytes','library/bytes_interface','library/bytes_types','library/platform','compiler/host_text']);
+    'tests/utility_checks','library/bytes','library/bytes_interface','library/bytes_types','library/platform',
+    'library/decimal_text','compiler/host_text']);
   const files = Object.entries(libraries).map(([name, text]) => ({path:'.tower/' + name + '.tower', text}));
   const sources = new Map();
   const fixturePath = path => {

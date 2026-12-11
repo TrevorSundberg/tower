@@ -1,3 +1,4 @@
+import {backendTextModules} from './backend_text_modules.mjs';
 import {after, test} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {StringStream} from '@codemirror/language';
@@ -10,7 +11,7 @@ const root = new URL('../../', import.meta.url);
 const directory = 'playground/src/output_syntax_cases/';
 const source = path => readFile(new URL(path, root), 'utf8');
 const modules = ['bedrock', 'foundation_syntax', 'types', 'foundation', 'tower',
-  'library/testing', 'backend/text', 'library/vector'];
+  'library/testing', ...backendTextModules];
 const builtins = Object.fromEntries(await Promise.all(modules.map(async name =>
   [name, await source('scaffolding/' + name + '.tower')])));
 let tokens = [];

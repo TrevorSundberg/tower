@@ -13,7 +13,7 @@ native=${TOWER_NATIVE_BUILD:-$HOME/.cache/tower/native}
 cmake --build "$native" --target tower-selected-test-count tower-guest-native-test --parallel "${TOWER_BUILD_JOBS:-4}"
 # Each registration checks the compiler's exact terminal count. Select each
 # name separately so a missing registration fails even when its siblings exist.
-for group in float-text float-text-direct float-text-round-trips float-text-round-trips-direct; do
+for group in decimal-text integer-bits float-text float-text-direct float-text-round-trips float-text-round-trips-direct; do
   for jobs in 1 4; do
     ctest --test-dir "$native" --no-tests=error --output-on-failure -R "^tower-selected-${group}-jobs-${jobs}$"
   done
@@ -43,6 +43,13 @@ printf 'Standalone fixed-point arithmetic, native ABI and state output for %s\n'
   bash "$fixture/check_effect_streams.sh" "$stage/effects" "$stage"
   "$native/towerc" scaffolding/tools/check_intgine.tower "${flags[@]}" --library --emit object -o "$stage/check-intgine.o"
   "$native/towerc" --link-executable "$stage/check-intgine.o" "$native/guest-host-library.o" -o "$stage/check-intgine"
-  "$stage/check-intgine" "$native/towerc" "$stage/intgine-fixture" "${flags[@]}" -- \
-    scaffolding/benchmarks/intgine/crude_port/*_check.tower scaffolding/benchmarks/intgine/fixed_point/check_sqrt.tower
+  fixture_build="$native/intgine-fixtures"
+  mkdir -p "$fixture_build"
+  exec {fixture_lock}<"$fixture_build"
+  flock -x "$fixture_lock"
+  cmake -S scaffolding/benchmarks/intgine -B "$fixture_build" -G Ninja \
+    -DTOWER_FIXTURE_COMPILER:FILEPATH="$native/towerc" \
+    -DTOWER_FIXTURE_CC:FILEPATH="$(command -v "${CLANG:-clang-19}")" \
+    -DTOWER_FIXTURE_SYSROOT:PATH="${TOWER_SYSROOT:-}" -DTOWER_FIXTURE_RUNNER:FILEPATH="$stage/check-intgine"
+  cmake --build "$fixture_build" --target check-intgine --parallel "${TOWER_BUILD_JOBS:-2}"
 )

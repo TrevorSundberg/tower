@@ -1,0 +1,68 @@
+import tower;
+import tool_process_linux;
+
+extern fn chdir(path: u8*): i32;
+extern fn open(path: u8*, flags: i32, mode: i32): i32;
+extern fn close(fd: i32): i32;
+extern fn mkdir(path: u8*, mode: i32): i32;
+extern fn access(path: u8*, mode: i32): i32;
+
+// Run in the private directory containing the fresh checkout. Compare Git's
+// complete compiler input indexes before borrowing timestamps or Ninja objects.
+// Benchmark fixtures are independent of the compiler. Their contents still
+// come from the fresh checkout, and depfiles retain their ordinary semantics.
+fn snapshot(repo: u8*, output: u8*, changes: bool, scratch: u8*): bool {
+    var fd = open(output, 577, 384); // O_WRONLY | O_CREAT | O_TRUNC, 0600
+    if fd < 0 { return false; }
+    defer close(fd);
+    if chdir(repo) != 0 { return false; }
+    defer chdir(scratch);
+    var args: u8*[15] = {"git", "ls-files", "--stage", "--", "bootstrap", "CMakeLists.txt",
+        "cmake", "scaffolding", "third_party", ".gitmodules", "internal.sh", "playground/scripts",
+        ":(exclude)scaffolding/benchmarks", ":(exclude)scaffolding/tools/qualification_inputs.tower", null};
+    if changes {
+        args[1] = "status";
+        args[2] = "--porcelain";
+    }
+    return tool_process_status(tool_process_output("/usr/bin/git", &args[0], fd)) == 0;
+}
+
+fn same_file(left: u8*, right: u8*): bool {
+    var args: u8*[5] = {"cmp", "-s", left, right, null};
+    return tool_process_status(tool_process("/usr/bin/cmp", &args[0])) == 0;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 6 { return 2; }
+    var previous = argv[1];
+    var scratch = argv[2];
+    var rsync = argv[3];
+    // The caller owns the source and target paths and holds the workspace lock.
+    if !snapshot(previous, "previous-index", false, scratch)
+        || !snapshot("checkout", "candidate-index", false, scratch)
+        || !same_file("previous-index", "candidate-index")
+        || !snapshot(previous, "dirty-inputs", true, scratch)
+        || !same_file("dirty-inputs", "/dev/null") { return 0; }
+
+    // Only files in the pristine source list can enter the checkout. Matching
+    // Git names alone do not suffice: rsync checks bytes, modes and symlinks.
+    var sources: u8*[8] = {rsync, "-rlpc", "--exclude=/.git", "--link-dest", previous,
+        "checkout/", "inputs/", null};
+    if tool_process_status(tool_process(rsync, &sources[0])) != 0 { return 1; }
+    if mkdir("inputs/build", 448) != 0 { return 1; }
+    for (var lane: usize = 0; lane < 2; lane++) {
+        var prior = argv[4 + lane];
+        if access(prior, 0) != 0 { continue; }
+        var dependencies: u8*[7] = {"grep", "-rqF", "--include=*.d", "--", "scaffolding/benchmarks/", prior, null};
+        var referenced = tool_process("/usr/bin/grep", &dependencies[0]);
+        if referenced.kind != ToolProcessKind.Exited || referenced.exit_code != 1 { continue; }
+        var destination = lane == 0 ? "inputs/build/browser-wasi/" : "inputs/build/browser-wasi-threads/";
+        // Carry the dependent objects and Ninja's command/dependency records.
+        // Each run configures the build and links its own final Wasm images.
+        var objects: u8*[14] = {rsync, "-rt", "--include=/CMakeFiles/", "--include=/CMakeFiles/d/***",
+            "--include=/*.o", "--include=/*.d", "--include=/*.ll", "--include=/*.tower",
+            "--include=/.ninja_log", "--include=/.ninja_deps", "--exclude=*", prior, destination, null};
+        if tool_process_status(tool_process(rsync, &objects[0])) != 0 { return 1; }
+    }
+    return 0;
+}

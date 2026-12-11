@@ -1,3 +1,4 @@
+import {backendTextModules} from './backend_text_modules.mjs';
 import {readFileSync} from 'node:fs';
 import {after} from 'node:test';
 import {loadTower} from '../src/tower-host.mjs';
@@ -37,7 +38,7 @@ export async function bedrockModuleHost(options) {
 export function selectedCases(directory, imports, settle, support = 'session.tower') {
   const root = new URL(directory + '/', import.meta.url);
   const prefix = 'playground/tests/' + directory + '/';
-  const libraries = Object.fromEntries(['library/testing', 'backend/text', 'library/vector']
+  const libraries = Object.fromEntries(['library/testing', ...backendTextModules]
     .map(name => [name, read(sources, name + '.tower')]));
   let checks;
   after(() => checks?.close());

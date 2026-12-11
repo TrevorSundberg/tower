@@ -1,0 +1,18 @@
+import tower;
+
+// Set the lowest width bits of a u64. Zero selects no bits, and any width
+// of 64 or greater selects the entire word.
+fn low_bits_mask(width: u32): u64 {
+    if width >= 64 { return ~convert(u64, 0); }
+    // The compiler asks for byte widths. Build the whole-byte factor first,
+    // then handle any remaining bits with fixed shifts.
+    var power: u64 = (width & 32) == 0 ? 1 : 4294967296;
+    if (width & 16) != 0 { power <<= 16; }
+    if (width & 8) != 0 { power <<= 8; }
+    if (width & 7) != 0 {
+        if (width & 4) != 0 { power <<= 4; }
+        if (width & 2) != 0 { power <<= 2; }
+        if (width & 1) != 0 { power <<= 1; }
+    }
+    return power - 1;
+}

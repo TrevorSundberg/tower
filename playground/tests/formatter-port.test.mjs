@@ -1,3 +1,4 @@
+import {backendTextModules} from './backend_text_modules.mjs';
 import {after, test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {loadTower, runToEnd} from '../src/tower-host.mjs';
@@ -50,7 +51,7 @@ after(() => { checks.close(); subject.close(); });
 
 function check(name) {
   const suffix = '_' + name + '_test.tower';
-  const files = ['library/testing', 'backend/text', 'library/vector']
+  const files = ['library/testing', ...backendTextModules]
     .map(path => ({path:'.tower/' + path + '.tower', text:read(library, path + '.tower')}));
   for (const path of ['formatter.tower', 'formatter' + suffix]) {
     files.push({path, text:read(cases, path)});

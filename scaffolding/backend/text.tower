@@ -1,5 +1,6 @@
 import tower;
 import .library.vector;
+import .library.decimal_text;
 
 fn backend_length(text: u8*): usize {
     var count: usize = 0;
@@ -72,18 +73,6 @@ fn backend_contains(text: u8*, part: u8*): bool {
 }
 
 fn backend_decimal(out: vector(u8)*, value: u64): bool {
-    var buffer: u8[20];
-    var i = sizeof(decltype(buffer));
-    loop {
-        i--;
-        var remainder = value % 10;
-        var digit = convert(u8, remainder);
-        buffer[i] = digit + 48;
-        value = value / 10;
-        if value == 0 {
-            break;
-        }
-    }
-    var length = sizeof(decltype(buffer)) - i;
-    return backend_text_append(out, &buffer[i], length);
+    var text: DecimalDigits;
+    return backend_text_append(out, &text[0], decimal_unsigned(&text[0], value));
 }

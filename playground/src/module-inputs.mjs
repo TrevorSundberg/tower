@@ -30,12 +30,13 @@ export function moduleInputs(exports, initial = {}, context = {}, aliases = {}) 
     state = {...state, ...update, builtins:update.replaceBuiltins ? {...update.builtins} : {...state.builtins, ...update.builtins}};
     const files = [...state.files.filter(file => typeof file.text === 'string'), ...Object.entries(state.builtins).filter(([,source]) => typeof source === 'string')
       .map(([name, source]) => ({path:'.tower/' + name + '.tower', text:source}))];
-    // Only these spellings are already distinct canonical byte paths. Leave
-    // aliases, duplicates and removals to Tower's ordered full replacement.
+    // A project may list a builtin again with the same canonical path and text.
+    // Aliases, conflicting duplicates and removals require Tower's ordered replacement.
     const next = new Map(files.map(file => [file.path, file.text]));
-    const distinct = next.size === files.length && files.every(({path}) =>
+    const consistent = next.size === files.length || files.every(({path,text}) => next.get(path) === text);
+    const reusable = consistent && files.every(({path}) =>
       /^[a-zA-Z0-9_. /-]+$/.test(path) && path.split('/').every(part => part && part !== '.' && part !== '..'));
-    const retain = distinct && accepted && [...accepted.keys()].every(path => next.has(path));
+    const retain = reusable && accepted && [...accepted.keys()].every(path => next.has(path));
     const previous = retain ? accepted : undefined;
     accepted = undefined;
     if (!retain) exports.frontend_modules_clear(environment);
@@ -47,7 +48,7 @@ export function moduleInputs(exports, initial = {}, context = {}, aliases = {}) 
       }));
     }
     setEntry(state.entry);
-    accepted = distinct ? next : undefined;
+    accepted = reusable ? next : undefined;
     applied = true;
   }
   // Like towerc's --providers binding, these paths belong to this host

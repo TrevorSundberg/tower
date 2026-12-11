@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {readFileSync} from 'node:fs';
 import {loadTower as createTower} from '../src/tower-host.mjs';
-import {builtins, files, generatedSource, loadTowerBytes} from './compiler-fixtures.mjs';
+import {backendTextPaths, builtins, files, generatedSource, loadTowerBytes} from './compiler-fixtures.mjs';
 import {fixtureSource, guestString, openTower, runSelectedTest} from './compiler_test_host.mjs';
 import {compareResults} from '../src/comparison.mjs';
 import {compare_results} from './comparison_host.mjs';
@@ -82,7 +82,7 @@ async function openExampleChecks() {
   };
   const assertionFiles = files.filter(({path}) => path.endsWith('_fast_graph_test.tower') ||
     ['.tower/tests/fast_graph_examples.tower', '.tower/tests/browser_comparison.tower',
-      '.tower/library/testing.tower', '.tower/backend/text.tower', '.tower/library/vector.tower'].includes(path));
+      '.tower/library/testing.tower', ...backendTextPaths].includes(path));
   const host = await createTower(wasm, undefined, builtins.foundation, undefined, builtins.bedrock,
     {tower:builtins.tower, builtins, imports, project:{files:assertionFiles}, threads:{capacity:1}});
   return {host, closeExample};
@@ -172,8 +172,7 @@ test('cancellation slices, cache lifetime, invalid programs and output limits', 
 
 async function openCfgChecks() {
   const assertionFiles = files.filter(({path}) => path.startsWith('.tower/compiler/semantic_statements_cfg_') ||
-    ['.tower/backend/text.tower', '.tower/library/testing.tower', '.tower/library/test_fixtures.tower',
-      '.tower/library/vector.tower'].includes(path));
+    [...backendTextPaths, '.tower/library/testing.tower', '.tower/library/test_fixtures.tower'].includes(path));
   const inputs = new URL('../../scaffolding/tests/semantic_statements_cfg_inputs/', import.meta.url);
   const handles = new Set();
   const encoder = new TextEncoder();

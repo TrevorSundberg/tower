@@ -73,5 +73,5 @@ test('invalid operator operands are rejected before execution', async () => {
     },
     operator_output_length() { return result.output.length; },
   }});
-  runSelectedTest(checks, '.tower/tests/operator_inputs/rejections.tower');
+  runSelectedTest(checks, '.tower/tests/operator_inputs/rejections_test.tower', undefined, {suffix:'_browser_test.tower'});
 });

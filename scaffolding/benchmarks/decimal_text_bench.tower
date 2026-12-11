@@ -1,0 +1,117 @@
+import tower;
+import .library.decimal_text;
+
+// Microbenchmark for library/decimal_text.tower against the three digit-loop
+// shapes it replaced. Build and run as an ordinary executable:
+//   towerc scaffolding/benchmarks/decimal_text_bench.tower --cc clang -o decimal_bench
+//   DECIMAL_FORMATTER=library DECIMAL_WORKLOAD=u64 DECIMAL_ITERATIONS=20000000 ./decimal_bench
+// DECIMAL_FORMATTER selects reverse, backfill, divisor or library.
+// DECIMAL_WORKLOAD selects small (0 to 9999), u32 or u64 values.
+// Every formatter must print the same checksum for one workload and count.
+extern fn getenv(name: u8*): u8*;
+extern fn strcmp(left: u8*, right: u8*): i32;
+
+// Digits reversed into a scratch array, then copied forward (the former
+// host_json_unsigned, embed_runtime_size and interpreter loops).
+fn reverse_decimal(out: u8*, value: u64): usize {
+    var digits: u8[20];
+    var count: usize = 0;
+    loop {
+        digits[count] = convert(u8, value % 10) + 48;
+        count++;
+        value = value / 10;
+        if value == 0 { break; }
+    }
+    var length: usize = 0;
+    while count != 0 { count--; out[length++] = digits[count]; }
+    return length;
+}
+
+// Digits filled from the end of a scratch array, then one copy (the former
+// format_unsigned, sem_decimal and ce_number loops).
+fn backfill_decimal(out: u8*, value: u64): usize {
+    var digits: u8[20];
+    var at: usize = 20;
+    loop {
+        at--;
+        digits[at] = convert(u8, value % 10) + 48;
+        value = value / 10;
+        if value == 0 { break; }
+    }
+    var count = 20 - at;
+    copy(out, &digits[at], count);
+    return count;
+}
+
+// Leading divisor scan, then one division per digit (the former ar_decimal
+// and Draw decimal.tower loops).
+fn divisor_decimal(out: u8*, value: u64): usize {
+    var divisor: u64 = 1;
+    while value / divisor >= 10 { divisor *= 10; }
+    var n: usize = 0;
+    while divisor != 0 {
+        out[n] = convert(u8, 48 + (value / divisor) % 10);
+        n++;
+        divisor /= 10;
+    }
+    return n;
+}
+
+enum Formatter: u32 { Reverse, Backfill, Divisor, Library, Unknown }
+enum Workload: u32 { Small, Word, Long, Unknown }
+
+fn selected_formatter(name: u8*): Formatter {
+    if name == null { return Formatter.Unknown; }
+    if strcmp(name, "reverse") == 0 { return Formatter.Reverse; }
+    if strcmp(name, "backfill") == 0 { return Formatter.Backfill; }
+    if strcmp(name, "divisor") == 0 { return Formatter.Divisor; }
+    if strcmp(name, "library") == 0 { return Formatter.Library; }
+    return Formatter.Unknown;
+}
+
+fn selected_workload(name: u8*): Workload {
+    if name == null { return Workload.Unknown; }
+    if strcmp(name, "small") == 0 { return Workload.Small; }
+    if strcmp(name, "u32") == 0 { return Workload.Word; }
+    if strcmp(name, "u64") == 0 { return Workload.Long; }
+    return Workload.Unknown;
+}
+
+fn selected_count(text: u8*): u64 {
+    if text == null { return 0; }
+    var count: u64 = 0;
+    for (var p = text; *p != 0; p++) {
+        if *p < 48 || *p > 57 { return 0; }
+        count = count * 10 + convert(u64, *p - 48);
+    }
+    return count;
+}
+
+fn run(formatter: Formatter, workload: Workload, iterations: u64): u64 {
+    var out: u8[32];
+    var state: u64 = 88172645463325252;
+    var checksum: u64 = 0;
+    for (var i: u64 = 0; i < iterations; i++) {
+        // xorshift64 keeps the value stream independent of the formatter.
+        state ^= state << 13; state ^= state >> 7; state ^= state << 17;
+        var value = state;
+        if workload == Workload.Small { value = state % 10000; }
+        if workload == Workload.Word { value = state & 4294967295; }
+        var count: usize = 0;
+        if formatter == Formatter.Reverse { count = reverse_decimal(&out[0], value); }
+        if formatter == Formatter.Backfill { count = backfill_decimal(&out[0], value); }
+        if formatter == Formatter.Divisor { count = divisor_decimal(&out[0], value); }
+        if formatter == Formatter.Library { count = decimal_unsigned(&out[0], value); }
+        checksum = checksum * 31 + convert(u64, count);
+        for (var at: usize = 0; at < count; at++) { checksum = checksum * 7 + convert(u64, out[at]); }
+    }
+    return checksum;
+}
+
+var formatter = selected_formatter(getenv("DECIMAL_FORMATTER"));
+var workload = selected_workload(getenv("DECIMAL_WORKLOAD"));
+var iterations = selected_count(getenv("DECIMAL_ITERATIONS"));
+if formatter == Formatter.Unknown || workload == Workload.Unknown || iterations == 0 {
+    trap("Set DECIMAL_FORMATTER (reverse|backfill|divisor|library), DECIMAL_WORKLOAD (small|u32|u64) and DECIMAL_ITERATIONS", 0);
+}
+print(run(formatter, workload, iterations));

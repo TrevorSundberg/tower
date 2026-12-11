@@ -2,6 +2,9 @@ import {test,expect} from './failure-diagnostics.mjs';
 import {readFile} from 'node:fs/promises';
 import {renameBedrockKeyword,savedSource,selectDocument} from './project-helpers.mjs';
 
+// Each case owns its page and installs its own worker and editor fixtures.
+test.describe.configure({mode:'parallel'});
+
 async function source(page,text) {
   const editor=page.getByRole('textbox',{name:'Tower source'});
   await editor.click();await editor.press('ControlOrMeta+a');

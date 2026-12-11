@@ -51,7 +51,7 @@ function check(name, observed = new Map()) {
   try {
     outputs = observed;
     outputs.set('foundation_syntax.tower', fixtureSource('.tower/foundation_syntax.tower'));
-    runSelectedTest(checks, `.tower/tests/forward_browser/${name}.tower`);
+    runSelectedTest(checks, `.tower/tests/forward_browser/${name}.tower`, undefined, {suffix:'_browser_test.tower'});
   } finally {
     for (const open of sessions) tower.destroy(open);
     sessions.clear();

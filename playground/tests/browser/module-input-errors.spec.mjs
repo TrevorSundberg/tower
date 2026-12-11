@@ -2,7 +2,7 @@ import {fileURLToPath} from 'node:url';
 import {test, expect} from './worker-lifecycle.mjs';
 
 const workerGroup = fileURLToPath(new URL('../../src/compiler-worker-group.mjs', import.meta.url));
-const expected = ['42\n', 'Invalid module input: .tower/tower.tower', '42\n',
+const expected = ['42\n', {output:'42\n', retained:true, uploads:0, bytes:0}, 'Invalid module input: .tower/tower.tower', '42\n',
   'Invalid module input: extra.tower', 'Invalid module input: extra.tower'];
 
 async function exerciseModules() {
@@ -15,28 +15,33 @@ async function exerciseModules() {
   const invalid = {path:'extra.tower', text:'\0'};
   const worker = createCompilerWorker('./execution-worker.js', {type:'module'});
   let id = 0;
-  function execute(drive) {
+  function execute(drive, captureInputs = false) {
     return new Promise((resolve, reject) => {
       worker.onerror = event => reject(new Error(event.message));
       worker.onmessage = ({data}) => {
         if (data.id !== id) return;
         if (data.ready) worker.postMessage({command:'execute', id});
         if (data.error) resolve(data.error);
-        if (data.result && data.result.status !== 'executing') resolve(data.result.error || data.result.output);
+        if (data.result && data.result.status !== 'executing') {
+          const output = data.result.error || data.result.output;
+          resolve(captureInputs ? {output, ...data.timings.compilerInputs} : output);
+        }
       };
       worker.postMessage({id:++id, backend:'interpreter', entry:main.path, source:main.text,
         files:[main], drive, builtins, foundation, bedrock});
     });
   }
   try {
-    const warm = await execute([main]);
+    const mirror = {path:'.tower/tower.tower', text:tower};
+    const warm = await execute([main, mirror]);
+    const repeated = await execute([main, mirror], true);
     builtins.tower += '\0';
     const competing = await execute([main, invalid]);
     builtins.tower = tower;
     const recovered = await execute([main]);
     const failedReplacement = await execute([main, invalid]);
     const retry = await execute([main]);
-    return [warm, competing, recovered, failedReplacement, retry];
+    return [warm, repeated, competing, recovered, failedReplacement, retry];
   } finally { worker.terminate(); }
 }
 

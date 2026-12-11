@@ -26,7 +26,9 @@ function releaseWorkers() {
     const [first, last = first] = range.split('-').map(Number);
     return total + last - first + 1;
   }, 0);
-  if (affinity < 12) return 2;
+  let cpuLimit = affinity;
+  let memoryLimit = Math.min(totalmem(), process.constrainedMemory() || Infinity);
+  if (cpuLimit < 9) return 2;
   const groups = read('/proc/self/cgroup').split('\n').map(line => line.match(/^\d+:([^:]*):(.*)$/));
   const unified = existsSync('/sys/fs/cgroup/cgroup.controllers');
   for (const controller of ['cpu', 'memory']) {
@@ -42,15 +44,24 @@ function releaseWorkers() {
         if (existsSync(limit)) {
           const [quota, period] = unified ? read(limit).split(/\s+/) :
             [read(limit), read(join(group, 'cpu.cfs_period_us'))];
-          if (quota !== 'max' && quota !== '-1' && Number(quota) / Number(period) < 11.5) return 2;
+          if (quota !== 'max' && quota !== '-1') cpuLimit = Math.min(cpuLimit, Number(quota) / Number(period));
         }
       } else {
         const limit = join(group, unified ? 'memory.max' : 'memory.limit_in_bytes');
-        if (existsSync(limit) && Number(read(limit)) < memoryFloor) return 2;
+        if (existsSync(limit)) {
+          const value = read(limit);
+          if (value !== 'max') memoryLimit = Math.min(memoryLimit, Number(value));
+          if (memoryLimit < memoryFloor) return 2;
+        }
       }
       if (group === mount) break;
       group = dirname(group);
     }
+  }
+  if (cpuLimit < 9) return 2;
+  if (affinity < 12 || cpuLimit < 11.5) {
+    if (Number(process.env.TOWER_BUILD_JOBS) < 8 || memoryLimit < 2 * memoryFloor) return 3;
+    return memoryLimit >= 40 * 1024 ** 3 ? 5 : 4;
   }
   return Number(process.env.TOWER_BUILD_JOBS) >= 8 && availableParallelism() >= 12 ? 6 : 4;
 }

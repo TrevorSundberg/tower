@@ -3,7 +3,7 @@ import {Text} from '@codemirror/state';
 import {documentLocation, sourceLocation} from '../src/source-location.mjs';
 import {sourceDiagnostic} from '../src/diagnostics.mjs';
 import {byteOffsets} from '../src/offsets.mjs';
-import {files, runToEnd} from './compiler-fixtures.mjs';
+import {backendTestPaths, files, runToEnd} from './compiler-fixtures.mjs';
 import {fixtureSource, guestString, openTower, runSelectedTest} from './compiler_test_host.mjs';
 import {copyText, diagnosticFields, numberField} from './parser_observations.mjs';
 
@@ -50,7 +50,7 @@ const compiler = await openTower({imports:{
 }});
 
 compiler.configureModules({files:files.filter(({path}) => path.startsWith(cases) || path.startsWith(editorCases) ||
-  path === '.tower/backend/text.tower' || path.startsWith('.tower/library/'))});
+  backendTestPaths.has(path))});
 
 function check(name) {
   try { runSelectedTest(compiler, cases + name + '.tower'); }

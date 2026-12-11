@@ -1,3 +1,4 @@
+import {backendTextModules} from './backend_text_modules.mjs';
 import { after, test } from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {loadTower} from '../src/tower-host.mjs';
@@ -36,7 +37,7 @@ const file = async path => ({path, text:await read(path)});
 let host;
 async function openTargetTests() {
   const modules = ['bedrock', 'foundation_syntax', 'types', 'foundation', 'tower',
-    'library/testing', 'backend/text', 'library/vector'];
+    'library/testing', ...backendTextModules];
   const builtins = Object.fromEntries(await Promise.all(modules.map(async name =>
     [name, await read('scaffolding/' + name + '.tower')])));
   const bytes = await readFile(process.env.TOWER_TEST_WASM ||

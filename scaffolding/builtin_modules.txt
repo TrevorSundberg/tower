@@ -11,6 +11,7 @@ library/coff_import_object.tower
 library/compiler_work.tower
 library/compiler_work_types.tower
 library/crc32.tower
+library/decimal_text.tower
 library/deflate.tower
 library/entities.tower
 library/entity_api.tower
@@ -20,6 +21,7 @@ library/entity_types.tower
 library/fixed_vectors.tower
 library/float_bits.tower
 library/float_text.tower
+library/integer_bits.tower
 library/module_properties.tower
 library/float_vectors.tower
 library/frame_clock.tower

@@ -27,6 +27,16 @@ if ! [[ $budget =~ ^[1-9][0-9]{0,8}$ ]]; then
   echo 'TOWER_BUILD_JOBS must be a positive integer' >&2
   exit 2
 fi
+# A capped local executor has separate native and WASI build trees.
+early_reactors=false
+core_jobs=$budget
+if (( budget >= 12 )) && [[ ${1:-} != --core ]]; then
+  host_cpus=$(node -p 'require("node:os").availableParallelism()')
+  if (( host_cpus >= 9 && host_cpus < 12 )); then
+    early_reactors=true
+    core_jobs=$((budget - 4))
+  fi
+fi
 lanes=3
 if (( budget < lanes )); then lanes=$budget; fi
 # A two-slot host starts both sanitizer builds together. At width three all
@@ -35,7 +45,7 @@ order=(native address thread)
 if (( lanes == 2 )); then order=(address thread native); fi
 lane_args=()
 for i in "${!order[@]}"; do
-  jobs=$((budget / lanes + (i < budget % lanes)))
+  jobs=$((core_jobs / lanes + (i < core_jobs % lanes)))
   lane_args+=("${order[i]}" "$jobs")
 done
 printf 'Core build jobs: %s=%s %s=%s %s=%s\n' "${lane_args[@]}"
@@ -57,15 +67,21 @@ fi
 # for the whole process group to stop before enforcing the ten-minute ceiling.
 remaining=$((core_budget - (SECONDS - started)))
 if (( remaining < 1 )); then echo 'Core time budget exhausted during bootstrap verification' >&2; exit 124; fi
-if printf '%s\n' "${lane_args[@]}" | timeout --kill-after=5s "${remaining}s" xargs -n 2 -P "$lanes" bash playground/scripts/check-core-lane.sh; then
-  printf 'Native, ASan and TSan core checks passed in %ds (including builds)\n' "$((SECONDS - started))"
-else
-  result=$?
-  printf 'Core checks failed in %ds (runner exit %d)\n' "$((SECONDS - started))" "$result" >&2
-  exit "$result"
+check_core() {
+  local start=$SECONDS
+  if printf '%s\n' "$@" | timeout --kill-after=5s "${remaining}s" xargs -n 2 -P "$lanes" bash playground/scripts/check-core-lane.sh; then
+    printf 'Native, ASan and TSan core checks passed in %ds (including builds)\n' "$((SECONDS - start))"
+  else
+    local result=$?
+    printf 'Core checks failed in %ds (runner exit %d)\n' "$((SECONDS - start))" "$result" >&2
+    return "$result"
+  fi
+}
+if [[ $early_reactors == false ]]; then
+  check_core "${lane_args[@]}"
+  if [[ ${1:-} == --core ]]; then exit 0; fi
+  unset TOWER_CORE_CTEST_JOBS_FILE
 fi
-if [[ ${1:-} == --core ]]; then exit 0; fi
-unset TOWER_CORE_CTEST_JOBS_FILE
 
 # The native lanes report their joined time above. Keep the rest of the release
 # visible in the Jenkins console even when it runs in a single Pipeline sh step.
@@ -99,15 +115,22 @@ check_bootstrap() {
   release_phase_boundary
 }
 # Site preparation and native platform packaging write to independent build directories.
-prepare_site() {
+check_linkers() {
+  local native_sha reactor_sha
+  native_sha=$(sha256sum "$native/towerc")
+  IFS= read -r reactor_sha < "$core_state/ide.sha256"
+  release_phase_boundary 'linker handoffs'
+  bash playground/scripts/check-linux-linkers.sh --accepted "${native_sha%% *}" "$reactor_sha" "$core_state/ide.wasm"
+  release_phase_boundary
+}
+prepare_reactors() {
   release_phase_boundary 'IDE reactor and tests'
   bash playground/scripts/build-wasm.sh --ide-test-only
-  native_sha=$(sha256sum "$native/towerc")
-  reactor_sha=$(sha256sum build/browser-wasi/tower.wasm)
+  cp build/browser-wasi/tower.wasm "$core_state/ide.wasm"
+  sha256sum "$core_state/ide.wasm" | cut -d' ' -f1 > "$core_state/ide.sha256"
   npm ci --prefix playground
-  TOWER_TEST_WASM="$repo/build/browser-wasi/tower.wasm" npm run test:ide --prefix playground
-  release_phase_boundary 'linker handoffs'
-  bash playground/scripts/check-linux-linkers.sh --accepted "${native_sha%% *}" "${reactor_sha%% *}"
+  TOWER_TEST_WASM="$core_state/ide.wasm" npm run test:ide --prefix playground -- "$core_state/ide.wasm"
+  if [[ $early_reactors == false ]]; then check_linkers; fi
   # The compiler project and the static site both consume build/browser-wasi.
   release_phase_boundary 'portable reactor'
   bash playground/scripts/build-wasm.sh --with-llvm -DTOWER_IDE_TESTS=OFF
@@ -115,6 +138,15 @@ prepare_site() {
   TOWER_WORK_TESTS=ON bash playground/scripts/build-threads.sh
   release_phase_boundary 'LLVM reactors and compiler packaging'
   TOWER_BROWSER_CROSS=ON bash playground/scripts/build-llvm.sh
+  release_phase_boundary
+}
+prepare_site_inputs() {
+  local tools packager
+  if [[ $early_reactors == true ]]; then
+    local -x TOWER_TOOLS_BUILD="${TOWER_TOOLS_BUILD:-$HOME/.cache/tower/tools}-site"
+  else
+    prepare_reactors
+  fi
   release_phase_boundary 'site target packs'
   tools="$(bash playground/scripts/build-bootstrap.sh --tools package_targets)"
   "$tools/package_targets" "$repo/build/native/share/tower" "$repo/scaffolding/targets" "$llvm_bin/clang" "$repo/build/targets"
@@ -122,14 +154,19 @@ prepare_site() {
   (cd playground && npx playwright install chromium)
   # The site build and the isolated packaging test run the same host program on
   # different inputs. Compile that program once for this frozen checkout.
-  release_phase_boundary 'site packaging'
   packager=${TOWER_PLAYGROUND_ASSET_PACKAGER:-}
   if [[ -z $packager ]]; then
     tools="$(bash playground/scripts/build-bootstrap.sh --tools package_playground_assets)"
     packager="$tools/package_playground_assets"
   fi
-  TOWER_PLAYGROUND_ASSET_PACKAGER="$packager" TOWER_REQUIRE_THREADS=1 TOWER_REQUIRE_BACKENDS=1 npm run build --prefix playground
   printf '%s\n' "$packager" > "$core_state/asset-packager"
+  release_phase_boundary
+}
+package_site() {
+  local packager
+  IFS= read -r packager < "$core_state/asset-packager"
+  release_phase_boundary 'site packaging'
+  TOWER_PLAYGROUND_ASSET_PACKAGER="$packager" TOWER_REQUIRE_THREADS=1 TOWER_REQUIRE_BACKENDS=1 npm run build --prefix playground
   release_phase_boundary
 }
 check_browser_release() {
@@ -140,6 +177,16 @@ check_browser_release() {
 check_deployment() {
   release_phase_boundary 'deployment verification'
   npm run test:deployment --prefix playground
+  release_phase_boundary
+  if [[ $early_reactors == true ]]; then check_linkers; fi
+}
+check_wasi() {
+  local tools="${TOWER_TOOLS_BUILD:-$HOME/.cache/tower/tools}/bin"
+  release_phase_boundary 'WASI tests'
+  if [[ $early_reactors == true ]]; then
+    tools="$(TOWER_TOOLS_BUILD="${TOWER_TOOLS_BUILD:-$HOME/.cache/tower/tools}-wasi" bash playground/scripts/build-bootstrap.sh --tools check_core)"
+  fi
+  "$tools/check_core" wasi "$repo" "${TOWER_HOST_WASI_TEST_BUILD:-$HOME/.cache/tower/host-wasi-tests}" "$bootstrap" "$sdk"
   release_phase_boundary
 }
 check_platforms() {
@@ -163,8 +210,7 @@ check_platforms() {
     (cd "$ci_output" && sha256sum --check "$artifact.sha256")
   )
 
-  release_phase_boundary 'WASI tests'
-  "${TOWER_TOOLS_BUILD:-$HOME/.cache/tower/tools}/bin/check_core" wasi "$repo" "${TOWER_HOST_WASI_TEST_BUILD:-$HOME/.cache/tower/host-wasi-tests}" "$bootstrap" "$sdk"
+  if [[ $early_reactors == false ]]; then check_wasi; fi
   release_phase_boundary 'Windows and Apple package handoffs'
   bash playground/scripts/check-platform-handoffs.sh
   release_phase_boundary
@@ -183,7 +229,6 @@ check_node_exports() {
   make -C build/linking -f "$repo/scaffolding/tests/webgpu/linked_entries/Makefile" TOWERC="$native/towerc" check
   release_phase_boundary 'Node tests'
   if [[ -n ${verification_cpus:-} ]]; then
-    # Let Chromium service its timers while the target matrix uses the same CPUs.
     TOWER_PLAYGROUND_ASSET_PACKAGER="$packager" TOWER_REQUIRE_THREADS=1 nice -n 3 taskset -c "$verification_cpus" npm run test:node --prefix playground
   else
     TOWER_PLAYGROUND_ASSET_PACKAGER="$packager" TOWER_REQUIRE_THREADS=1 npm run test:node --prefix playground
@@ -195,9 +240,27 @@ check_node_exports() {
 if (( budget >= 12 )); then
   # Bound Node worker discovery on machines whose CPU quota is smaller than their affinity mask.
   # Leave room for Chromium and both platform packaging workers.
-  verification_cpus=$(python3 -c 'import os; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:5])))')
-  export verification_cpus repo sdk llvm_bin llvm_lib native core_state bootstrap budget
-  export -f check_bootstrap prepare_site check_browser_release check_deployment check_platforms check_node_exports release_phase_boundary release_failure
+  comparison_deps=
+  deployment_deps="site comparison"
+  site_deps=
+  core_dep=
+  node_jobs=5
+  node_deps="site comparison"
+  release_goals=(platforms browser node-exports deployment)
+  browser_dep=comparison
+  if [[ $early_reactors == true ]]; then
+    comparison_deps=platforms
+    site_deps='native-inputs reactors'
+    deployment_deps='site node-exports'
+    core_dep=core
+    node_jobs=4
+    node_deps="site-inputs core"
+    release_goals=(browser node-exports comparison deployment wasi)
+    browser_dep=
+  fi
+  verification_cpus=$(python3 -c 'import os,sys; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:int(sys.argv[1])])))' "$node_jobs")
+  export verification_cpus repo sdk llvm_bin llvm_lib native core_state bootstrap budget early_reactors lanes remaining
+  export -f check_core prepare_reactors check_linkers check_bootstrap prepare_site_inputs package_site check_wasi check_browser_release check_deployment check_platforms check_node_exports release_phase_boundary release_failure
   export release_phase phase_started
   # GNU timeout owns a separate process group. Forward a signal addressed to
   # this script as well as one sent to the enclosing Jenkins process group.
@@ -216,24 +279,34 @@ if (( budget >= 12 )); then
   trap 'stop_release 129' HUP
   trap 'stop_release 130' INT
   trap 'stop_release 143' TERM
-  # The browser suite, Node tests and deployment verifier each read the packaged site.
-  # The verifier can use the next free slot with its own server on an ephemeral port.
+  # Browser and deployment checks read the packaged site. Node builds its own
+  # packaging fixture from the tested native tools and target packs.
   TOWER_BUILD_JOBS=$((budget - 1)) MAKEFLAGS= MFLAGS= MAKELEVEL=0 \
-    timeout --kill-after=5s 0 make -rR -j3 -f - platforms browser node-exports deployment <<'MAKE' &
+    timeout --kill-after=5s 0 make -rR -j3 -f - "${release_goals[@]}" browser_dep="$browser_dep" comparison_deps="$comparison_deps" deployment_deps="$deployment_deps" native_jobs="${lane_args[1]}" core_args="${lane_args[*]}" site_deps="$site_deps" core_dep="$core_dep" node_jobs="$node_jobs" node_deps="$node_deps" <<'MAKE' &
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
-.PHONY: comparison site platforms browser node-exports deployment
-comparison:
+.PHONY: native-inputs core reactors wasi comparison site-inputs site platforms browser node-exports deployment
+native-inputs:
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; bash playground/scripts/check-core-lane.sh native-inputs $(native_jobs)
+core: native-inputs
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; check_core $(core_args)
+reactors:
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" reactors "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_TOOLS_BUILD="$${TOWER_TOOLS_BUILD:-$$HOME/.cache/tower/tools}-reactors" TOWER_BUILD_JOBS=3 prepare_reactors
+wasi:
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" wasi "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=1 check_wasi
+comparison: $(comparison_deps)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" comparison "$$LINENO" "$$BASH_COMMAND"' ERR; check_bootstrap 4
-site:
-	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" site "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$$((budget - 6)) prepare_site
-platforms:
+site-inputs: $(site_deps)
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" site "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$$((budget - 6)) prepare_site_inputs
+site: site-inputs
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" site "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$$((budget - 6)) package_site
+platforms: $(core_dep)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" platforms "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=2 check_platforms
-browser: site comparison
+browser: site $(browser_dep)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" browser "$$LINENO" "$$BASH_COMMAND"' ERR; check_browser_release
-node-exports: site comparison
-	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" node "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=5 check_node_exports
-deployment: site comparison
+node-exports: $(node_deps)
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" node "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$(node_jobs) check_node_exports
+deployment: $(deployment_deps)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" deployment "$$LINENO" "$$BASH_COMMAND"' ERR; check_deployment
 MAKE
   release_pid=$!
@@ -243,7 +316,8 @@ MAKE
 else
   export TOWER_BUILD_JOBS="$budget"
   check_bootstrap "$budget"
-  prepare_site
+  prepare_site_inputs
+  package_site
   check_platforms
   check_node_exports
   check_browser_release

@@ -1,3 +1,4 @@
+import {backendTextModules} from './backend_text_modules.mjs';
 import {after, test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {readFile} from 'node:fs/promises';
@@ -7,7 +8,7 @@ import {requireStatus, runSelectedTest} from './selected_test.mjs';
 
 const fixtures = new URL('fixtures/scanners/', import.meta.url);
 const modules = ['bedrock', 'foundation_syntax', 'types', 'foundation', 'tower',
-  'library/testing', 'library/test_fixtures', 'library/vector', 'backend/text'];
+  'library/testing', 'library/test_fixtures', ...backendTextModules];
 const builtins = Object.fromEntries(await Promise.all(modules.map(async name =>
   [name, await readFile(new URL('../../scaffolding/' + name + '.tower', import.meta.url), 'utf8')])));
 const wasm = await WebAssembly.compile(await readFile(process.env.TOWER_TEST_WASM ||

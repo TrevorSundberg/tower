@@ -216083,3 +216083,302 @@ A private observer captured every actual call over four 2,400-tick matches. Towe
 On one Ryzen 7 7800X3D core, 45 warmed samples per engine ran all 12,516 recorded calls, including resetting each bot's starting state. Median costs were 5.045 ms Tower (10th–90th percentile 5.008–5.106) and 5.579 ms .NET 8 Release with tiering disabled (5.527–5.652). Both returned checksum 15602362389453759514. Full processes, including parsing on stdin and untimed validation, took 0.82–0.83 s in Tower versus 0.26–0.27 s in C#. The Tower evidence reader issued reads per field. Peak RSS was 14,304–14,464 KiB in Tower and 56,424–56,516 KiB in .NET. The updated published bootstrap at `4ec0b7256` emitted byte-identical LLVM for the measured driver.
 
 The preceding nearby-objective tree `71a5eb4f289ed21d4b334b4572efcda004927db9` passed the complete local recipe in 791 seconds on `4dbd01571`, with 215 browser cases passing and two configured skips. Upstream advanced before commit. Its local archive hash was `b15f6d3d2a7138ac488ed0e240fd8068cff42eaa015b05e2817fc3e95da823e8`. The combined tree requires a fresh recipe against the new base.
+## Shared decimal integer text in the library
+
+Date: 2026-12-10. Role: Library.
+
+Unsigned-to-decimal digit loops were written locally in twelve tower modules
+(compiler `format_unsigned`, `host_json_unsigned`, `sem_decimal`, `ce_number`,
+`emission_helper`, the interpreter's `interpreter_format_scalar`; backend
+`backend_decimal`, `embed_runtime_size`, the session fallback JSON offset and
+the COFF archive member size; host `runtime_format_value`; library
+`ar_decimal`), in three graphics modules, in several test fixtures, and in Draw's
+`tower/decimal.tower` with four more inline copies. Three shapes recur: digits
+reversed into a scratch array and copied forward, digits filled from the end of
+a scratch array and copied once, and a leading-divisor scan with one division
+per digit. The two signed sites (interpreter and platform output) also repeated
+the width mask and two's-complement negation.
+
+`scaffolding/library/decimal_text.tower` now owns this: `decimal_unsigned`,
+`decimal_unsigned_padded`, `decimal_signed` and `decimal_integer_bits` (width 1
+through 64, sign from the top bit of the width, bits above the width ignored),
+with `DecimalDigits`/`DecimalText` fixed buffers of 20 and 21 bytes. The writer
+counts digits by comparing against powers of ten, then fills the caller's
+buffer backwards, so there is one division pass and no scratch copy. The
+companion `decimal_text_test.tower` (five tests, registered as
+`tower-selected-decimal-text-jobs-{1,4}` on the native test runtime and
+installed with the SCC suite) covers every digit count from one through
+twenty at both ends of each power of ten, the unsigned maximum, that only the
+reported bytes are written, zero padding, both signed 64-bit extremes and
+masked widths of 1, 8, 16, 32 and 64 bits. Eleven non-graphics Tower callers import the module. The guest platform
+printer is unchanged to preserve pinned release executable bytes; graphics callers (`shader_package.tower`,
+`vulkan/readback_device.tower`, `vulkan/osd_checks/readback_output.tower`) are
+left for Graphics, and Draw's callers wait for a Tower release that contains
+the module and an SDK bump in Draw (its pin `971ddae8` predates it).
+
+Measurement with `scaffolding/benchmarks/decimal_text_bench.tower`, built as
+an ordinary executable with the candidate `towerc --cc clang -o` (LLVM 19.1.7)
+on this idle Linux x64 host (12 cores, 20 hardware threads) using a xorshift64 value
+stream, 20,000,000 values per run, checksum over lengths and bytes identical
+for all formatters, three rounds, wall seconds equal to user seconds:
+
+| workload | reversed scratch | backfilled scratch | leading divisor | `decimal_unsigned` |
+| --- | --- | --- | --- | --- |
+| 0 to 9999 | 0.14, 0.14, 0.14 | 0.17, 0.18, 0.17 | 0.23, 0.23, 0.23 | 0.11, 0.12, 0.11 |
+| 32-bit | 0.29, 0.30, 0.30 | 0.32, 0.32, 0.31 | 0.55, 0.57, 0.56 | 0.24, 0.24, 0.24 |
+| 64-bit | 0.63, 0.63, 0.62 | 0.60, 0.72, 0.59 | 1.67, 1.67, 1.68 | 0.52, 0.53, 0.52 |
+
+Peak RSS was 0.9 to 1.1 MiB for every run; no path allocates. The optimized
+IR of `decimal_unsigned` and `decimal_digit_count` contains no `udiv` or
+`urem`: the never-written module constant `DecimalBase` folds to
+multiply-and-shift. The library routine is 15 to 20 percent faster than the
+fastest replaced shape and about three times faster than the divisor scan used
+by `ar_archive` and Draw. This is a microbenchmark of the formatter alone; the
+moved call sites spend most of their time in their sinks (`format_write`,
+`bytes_append`, `fputc`), so no end-to-end compiler speedup is claimed.
+
+Parser owner discovery follows imports into `decimal_text_test.tower`. The
+initial precommit log showed that every assertion passed but the format owner
+found 29 declarations (expected 24) and the reader found 19 (expected 14),
+at both worker counts. Only the two owner counts changed; direct format and
+reader still expect 17 and 7. From the corrected decimal-only source, configure
+`TOWER_PARSER_ONLY=ON` with Clang 19 and the checked-in Linux x64 bootstrap,
+build `tower-reader-test-services`, then run `ctest -R
+'^tower-(parser-format|reader)-(owner|direct)-jobs-(1|4)$'`: 8/8 passed.
+These focused checks do not qualify the tree for a commit.
+
+
+### Decimal library focused rerun
+
+On this staged decimal-only tree, a fresh LLVM 19 native build configured with `TOWER_NATIVE=ON`, `TOWER_DRIVER_TESTS=ON`, `TOWER_FORMAT_TESTS=ON`, `TOWER_EXECUTION_TESTS=ON`, the checked-in Tower backend include and Clang 19 built `towerc`, driver tests, format tests, execution tests and compiler source scans in 83 Ninja steps. CTest passed the decimal owner at jobs 1 and 4, driver formatting, format, graph temporal, strict-float selectors and compiler source opcodes, 11/11 selected checks. A fresh parser-only build passed parser-format and reader owner/direct selections at jobs 1 and 4, 8/8.
+
+### Decimal formatter on the byte-comparison base and three target ABIs
+
+Reconciled the decimal-only candidate onto `c590d440a`, retaining the four
+upstream `bytes_compare` calls in `syntax_emission.tower`. The parser-format
+and reader owner/direct checks passed 8/8 at jobs 1 and 4. The two decimal
+owner selections, `tower-format` and `tower-driver-formatting` passed 4/4.
+The microbenchmark now uses a leading-dot import: the pinned bootstrap could
+not find the unshipped module by its installed-library name. Its depfile now
+resolves the candidate source, and all four formatters returned identical
+checksums at 100,000 values on each of the three workloads. No new speed claim.
+
+A differential fixture exercised the real decimal writers and platform
+`runtime_format_value`. For each of 573 inputs it checked signed/unsigned
+widths 1–64, signed and padded decimal, five runtime tags, LF termination,
+write sentinels and short-buffer rejection. Inputs included powers of ten,
+sign-bit boundaries, high-bit noise and a fixed xorshift64 stream. Compiled
+with the pinned bootstrap in `--library` mode and the normal POSIX trap
+binding, then executed natively on Linux x64, under QEMU AArch64, and using
+WASI SDK 34 and Node's wasm32 WASI command host. Each process exited 0. Its
+77,355 rows (677,174 bytes) matched Python's integer formatting byte for byte;
+SHA-256 `03134f5c5d91e7056a7db477fec5e5bb5b56fd3d3b6cf395af890fc8072d6e14`.
+These are behavior checks, not emulator performance or full-recipe evidence.
+
+With the current compiler pin, three interleaved rounds of 20 million values
+per workload gave median wall times of 0.11, 0.24 and 0.52 seconds for small,
+32-bit and 64-bit inputs. The fastest former loops took 0.13, 0.29 and 0.59
+seconds. Every formatter produced the same checksums.
+
+On the compiler pin at 330e020cc, the optimized x86-64 library writer
+uses up to eight bytes of stack to save a register. The divisor writer
+also uses eight. The backfill writer has a 40-byte frame. The reverse
+writer keeps its temporary digits below the stack pointer in the System V
+red zone. These figures exclude the output buffer supplied to every
+formatter. LLVM 19 stack-size records and disassembly were checked together.
+
+The interpreter's integer path mixes signed and unsigned values at four
+widths. With the same compiler and 20 million inputs per run,
+`decimal_integer_bits_bench.tower` took 0.300 s median with the library
+and 0.361 s with the previous scratch-and-reverse writer. Seven interleaved
+rounds ran on one performance core. Each returned
+`17234539488261754943`. Both writers used the same constant-time width mask.
+Compile the fixture as an ordinary executable and run it once each with
+`DECIMAL_FORMATTER=interpreter` and `DECIMAL_FORMATTER=library`.
+
+## Low-bit masks for integer widths
+
+On 2026-12-10 Library moved the compiler's semantic mask and Fast interpreter
+tag mask to `library.integer_bits`. Its `low_bits_mask(width)` returns a u64,
+including zero for width zero and all ones for width 64 or larger. Draw's
+`tower/frame_profile.tower` needs the same width rule for GPU timestamps.
+The software float runtime still uses its original width rules. Moving its
+helper changed trap offsets in released guest machine code. The final guest
+objects compared byte for byte across Linux x64, AArch64, Wasm and Windows x64.
+
+Tower lowers variable shifts to a loop. The library uses fixed shifts to build
+the whole-byte portion of the power of two and then the remaining bits. The
+Fast interpreter resolves its four constant widths to immediate masks.
+Neither routine allocates or creates a stack frame in optimized x86-64 code.
+The one- and four-job tests cover every width through 64 and wider inputs
+through UINT32_MAX. Changing the saturation comparison to exclude width 64
+made the regression test fail. A separate 257-width oracle produced identical
+2,056-byte outputs on x64, AArch64 under QEMU and wasm32 under WASI SDK 34.
+
+Build `scaffolding/benchmarks/integer_mask.tower` with the Linux x64 bootstrap
+and `--cc clang-19 -o mask-bench`. Run with `MASK_IMPL=compiler`, `draw` and
+`library`. Set `MASK_WIDE=1` for the second workload. Seven interleaved
+rounds on one idle i7-12700KF performance core used 50 million deterministic
+inputs per run. The medians in seconds were as follows.
+
+| Widths | Former compiler | Draw shift | Library |
+| --- | ---: | ---: | ---: |
+| 8, 16, 32, 64 | 0.452 | 0.429 | 0.410 |
+| 0 through 127 | 0.663 | 0.472 | 0.262 |
+
+Each implementation returned the same checksum within each workload. The
+separate eight-tag Fast interpreter fixture took 0.227 s with the shared
+mask and 0.364 s with the former implementation, also with identical
+checksums. These times cover mask computation and the benchmark loop.
+
+On x64 the production semantic unit's text section shrank by 256 bytes and
+the Fast interpreter unit's by 64 bytes. Their constant data, writable data
+and zero-initialized sections kept their sizes. A separate wasm32 run of the
+same 50-million-input workload under Node 22.23.5 took 0.471 s for scalar
+widths and 0.303 s for mixed widths. The former compiler loop took 0.493 s
+and 0.755 s. Every implementation returned the same checksums and used the
+same 131,072 bytes of linear memory throughout.
+
+On tree `5389338e2bd9fb4c8045be5b32b80c77a80eff9a`, native, ASan, TSan,
+the new one- and four-job selectors, 533 runnable Node tests, platform
+handoffs and deployment verification passed. The 900-second local deadline
+expired after 94 browser passes and two configured skips. The remaining 121
+cases passed separately on the frozen package. The resulting full browser
+inventory and archive readback are diagnostic evidence. The commit still
+requires a complete in-budget qualification on the current target.
+
+### Overlap native validation and WASI reactor builds
+
+The full Linux recipe on the 9.6-CPU Library executor previously started
+Playwright at 315.335 seconds. The IDE, portable, threaded and LLVM reactor
+builds use the pinned bootstrap and independent CMake trees. The release
+schedule for nine through eleven available CPUs gives three build slots to
+these reactors while native, ASan and TSan run. The reactor lane has a separate
+tools directory for its CMake configuration. It keeps the tested IDE image
+and its checksum for the linker handoff before rebuilding the portable image.
+Site packaging still requires both lanes and every release stage must pass.
+Playwright began after 248.165 seconds with three workers. With four workers
+and three CPUs for Node it began after 223.114 seconds, but the shader emitter
+took 294 seconds under contention and the 900-second gate completed only 162
+browser cases. All 533 runnable Node tests passed in 489 seconds. The scheduler
+now uses three browser workers on this allocation and reserves four CPUs for
+Node. Its isolated packaging fixture and native linker tests can start as soon
+as the site inputs are ready. Browser and deployment verification still read
+the published layout. The host WASI tests can start during the core and reactor
+builds using a separate tools directory. No tests were removed.
+
+The Wasm input adapter now retains repeated canonical source paths when all
+copies supply identical text. Inputs with aliases, conflicting copies, removed
+paths or interrupted uploads still use ordered replacement. On the shipped
+reactor, with 3,499 project files and five mirrored builtin sources, 24 entry
+changes formerly made 84,144 uploads (337,088,904 bytes). They now make zero.
+The median of three interleaved runs on one core fell from 879.3 ms to 47.1 ms.
+Wasm linear memory capacity fell by one 64 KiB page. The existing warm-input
+browser case checks this receipt on both portable and threaded reactors before
+exercising invalid input and failure recovery. Both old workers failed the
+receipt check and both updated workers passed. The 22 module-scope checks took
+16.17 and 16.34 seconds respectively in standalone runs.
+
+The desktop shader-emitter test took 131.11 seconds on the previously packaged
+site when run alone. Compiling and linking the two reference generations
+independently, then omitting secondary instantiation of the three identical
+reactors, took 129.86 seconds in the same Chromium and CPU affinity. The
+original fixture and its full verification remain in the suite.
+
+After the language-layout changes in d7ebecaf6, both one- and four-job width
+tests passed with the new pinned compiler. Seven rotated one-core runs of
+50 million inputs again produced identical checksums. Median x64 times were
+0.407 s for the library, 0.450 s for the original compiler loop and 0.427 s
+for the Draw shift on scalar widths. Mixed widths took 0.260, 0.661 and
+0.469 s respectively. On the preceding release attempt the browser waited
+for the bootstrap comparison after site packaging. On the medium executor
+the comparison now follows the platform checks, so Chromium and Node can
+both start from their verified inputs. The upstream Node priority and both
+platform build slots apply to this schedule.
+
+On d7ebecaf6, the three-worker run finished all 533 runnable Node cases in
+370 seconds and all five native platform handoffs in 279 seconds. At the
+900-second cutoff it had finished 150 browser cases and both configured skips.
+The other 65 cases passed in 141.99 seconds on the same package, whose
+95 MiB archive compared against every packaged file. All 215 distinct runnable
+cases passed across the two runs. The combined time exceeded qualification.
+
+Fresh Git checkouts assigned new filesystem timestamps to unchanged compiler
+sources. The local hook can now retain those timestamps after comparing the
+Git compiler-input indexes and the previous worktree. It creates a new checkout
+from the staged files. Rsync checks the bytes, mode and symlink of each file
+before retaining it. Only build intermediates from the two WASI directories
+are eligible, and any recorded benchmark dependency disables this reuse for
+its directory. Every final Wasm image is linked and every suite is run again.
+Checks with altered source blobs, dirty files, untracked source files and a
+benchmark depfile refused reuse. A changed benchmark came from the candidate,
+and an obsolete previous file and linked Wasm image were absent from the new
+checkout. The medium allocation with 32 GiB available can again run four
+Chromium workers alongside the upstream lower-priority Node processes.
+
+The Node compiler fixture now reads sources synchronously during worker
+startup. On 3,508 files, five cold processes per variant averaged 0.221 s with
+asynchronous sequential reads and 0.107 s with synchronous reads. Both
+produced the same path order and SHA-256 across 14,069,251 bytes.
+
+With the retained inputs, native, ASan and TSan passed in 82, 23 and 75
+seconds on 4a66e8683. Node began at 132.5 seconds and Playwright at 155.5
+seconds. All five platform handoffs, deployment, the bootstrap comparison,
+linkers and all 533 runnable Node tests passed. The 900-second deadline
+expired after 200 Playwright passes and the two configured skips. All 15
+remaining cases passed separately in 32.50 seconds, including eight desktop
+hover cases. Those hover cases have independent page fixtures. Giving them
+separate scheduling and running the 15-case group with five workers took
+29.44 seconds with all the same assertions. The medium host allows five
+workers when at least 40 GiB and eight build slots are available.
+
+On the 9.6-CPU executor the five-worker run reached 209 distinct Chromium passes and
+the two configured skips at 900.646 s. The other six passed in 11.51 s on the same
+package. The archive readback produced SHA-256
+`b8b2a3b2e6177457578e13831c5e74bc05e9fb96cbd13b09cf2be878fbf794fc`.
+This attempt timed out during deployment and had yet to run the linker handoffs.
+Playwright began at 148.480 s. Node finished at 679.730 s, platform handoffs at
+700.265 s and bootstrap comparison around 838 s. On this allocation, release
+site inputs can use the finished native compiler while native CTest continues.
+The site tooling has its own CMake directory. Deployment and the IDE linker
+handoffs can start after Node checks while bootstrap comparison completes.
+Both dependencies are explicit release goals. All browser cases are retained.
+
+The integer library increment combines the decimal writers with the width-mask
+API. Both test groups select their complete inventories under jobs 1 and 4.
+With the current layout compiler on an idle physical core, 20 million decimal
+conversions took median 0.119 s for small values, 0.242 s for u32 and 0.518 s
+for u64 (three rotated rounds). The fastest replaced algorithm for each took
+0.139, 0.292 and 0.591 s, respectively. Signed width formatting took 0.301 s
+versus 0.353 s. All output checksums agreed in every workload.
+
+The combined release on 3a54b2af3 entered Playwright at 114.775 s and verified
+the five handoff archives in 9 s. It passed 533 Node tests, bootstrap comparison
+and deployment verification. At 900.508 s it had 196 browser passes and one
+desktop reload timeout; linker handoffs had just started. The failure trace
+showed four real document loads, with the final persistence checks reached at
+30 s. Directly opening the selected example took 11.14 s for desktop and mobile
+in isolation versus 10.96 s originally. Suspending unobserved executions in the
+middle of the test also gave no speedup (10.04 s versus 9.89 s). Both experiments
+were discarded. Injecting a stale project preference on reload failed the
+filename assertion. The full test now allows 45 s for its three distinct reloads.
+The nine-CPU allocation returns to four browser workers. Under five, the
+shader edit took 438 s and Node took 664 s during bootstrap comparison.
+
+Library qualification on the 9.6-CPU Linux runner. The exact four-worker candidate ec8a4c12c finished all non-browser stages by 818.156 s, including 533 Node passes, the five Windows and Apple handoffs, bootstrap comparison, deployment and linker checks. Its 900 s cutoff left 40 browser cases. Those 40 passed on the same frozen site in 66.56 s, bringing the disjoint diagnostic coverage to 215 runnable browser cases plus two configured skips. The diagnostic site archive read back with SHA-256 bc63965cdce7bbe8a2e2abbe159f2729c01aec0443eeed87c80069f4cd54a5d0. Neither run qualifies that tree.
+
+The slowest desktop shader-emitter case reached 366 s under concurrent load. The restored-source reference can use the 25 pristine objects freshly compiled during packaging. Its isolated request context verifies the object order, sizes and SHA-256 digests against the index and the deployment manifest, then independently links all three reactors with the generator under test. The edited reference still compiles all 25 objects from source. All four ordinary UI generations still require zero object hits, fresh entry timings, execution and shader probes. On the same packaged site, one desktop worker took 138.80 s with the new reference versus 167.27 s with both references compiling. Injecting a zero digest for the restored cross reactor failed the independent hash assertion. The high-memory medium allocation returns to five browser workers after the four-worker timing result. No test removed.
+
+The next combined candidate, tree `31f480f854de407fbb76b8f73a377715897b5c14` on `c334fc6b43dbf7599ab798b644ebb459e7152f3d`, passed the complete local Jenkins recipe in 869.028 seconds. The native and sanitizer lanes, bootstrap comparison, all five platform handoffs, 533 Node tests, 215 Playwright tests and deployment and linker checks passed. Node and Playwright each reported two configured skips. The complete site archive compared cleanly with the staged distribution, SHA-256 `a45a250253d17e74a6b90a9401d7211524e72d14715c2a856e96a44a51396ab0`. Main advanced during the run, and the final base check correctly blocked the commit.
+
+With the grammar-capture bootstrap from `1d7bdacd0` (Linux compiler SHA-256 `b55d6ef0810845201d915869bc3332dd3c5452d6eea80bdb04a2baae55a8d50f`), three rotated single-core trials per implementation produced identical checksums within each workload. For 20 million values, median small, u32 and u64 decimal formatting took 0.1172, 0.2400 and 0.5181 seconds versus 0.1375, 0.2928 and 0.5964 for the fastest previous loop. Width-aware signed and unsigned text took 0.2983 versus 0.3540 seconds. For 50 million masks the library took 0.4134 seconds on scalar widths and 0.2634 on mixed widths, versus 0.4556 and 0.6700 for the old compiler loop and 0.4334 and 0.4753 for Draw's shift.
+
+### Library · native fixture build and execution
+
+The Intgine standalone sweep recompiles each executable into the same temporary pathname. On the ten-core Linux affinity used for local qualification, the 66 fixtures on tree `31f480f85` occupied roughly seconds 152–420. The subsequent 70-fixture sweep on `0d192bf49` occupied seconds 146–446. Both trees passed the complete recipe, including all 215 browser cases. The latter became local commit `4d93dd8f4` after a 893.042 s qualification; the normal push raced a concurrent Windows driver change.
+
+The Linux language stage now builds each standalone fixture with its original target and C compiler, records the Tower executable depfile and retains the executable under the native build directory. A change to the set of source paths in the checkout or installed SDK invalidates old import selections. Ninja also checks the command, compiler, C compiler, resolved source files and linker inputs. Compilation removes a per-fixture completion marker before it starts and recreates it on success. Every run invokes the Tower runner on all selected binaries in the original order, preserving separate processes, stdout, stderr and nonzero exits. The original direct compile-and-run CLI remains available.
+
+Using the new `4ec0b7256` bootstrap on two idle performance cores with the pinned Linux toolchain, the 72-case direct sweep took 85.06 seconds. The dependency-tracked two-job cold build and run took 48.25 seconds. The subsequent build and run took 0.13 seconds. The full list and stdout were identical in all three runs, SHA-256 `3b28415c1e5ff979a3f9267494d2d5af0edf041accc9268db44df2682ebc3388`. A separate project in a path containing spaces verified that adding a nearer import changed the observed value, removing it restored the original, editing one imported file rebuilt only its consumer, and an invalid import failed until repaired. Deleting a completion marker also rebuilt only its owner. Changing the C compiler path rebuilt both controls. A fixture made to fail at runtime was caught on a warm run with zero compilations. No fixture or assertion was removed.
+
+The updated bootstrap has SHA-256 `06c3694f03e1a7fa515b83166c78bd8f5299ae657c4ced882c67e8de9ac57f72`. Three rotated isolated single-core trials on each workload retained identical checksums. Small, u32 and u64 decimal formatting took median 0.1173, 0.2400 and 0.5179 s for 20 million values, versus 0.1372, 0.2931 and 0.5944 s for the fastest old loop. Width-aware formatting took 0.2984 versus 0.3538 s. For 50 million masks the scalar and mixed-width medians were 0.4132 and 0.2642 s, versus 0.4555 and 0.6704 s for the old compiler loop.

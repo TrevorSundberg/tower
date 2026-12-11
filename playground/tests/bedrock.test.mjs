@@ -1,3 +1,4 @@
+import {backendTextModules} from './backend_text_modules.mjs';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -123,7 +124,7 @@ async function check(entry) {
     tower:builtins.tower, builtins, imports:observations,
   });
   // The collector starts at the owner and loads its selected companion.
-  const modules = ['library/testing', 'library/vector', 'backend/text',
+  const modules = ['library/testing', ...backendTextModules,
     'compiler/format_diagnostic_cases/session', caseRoot + 'grammar'];
   if (entry !== 'grammar') modules.push(caseRoot + entry);
   if (['lexicon', 'local_override', 'quoted_capture'].includes(entry)) modules.push('library/test_fixtures');

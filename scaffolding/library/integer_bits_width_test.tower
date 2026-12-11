@@ -1,0 +1,13 @@
+import library.testing;
+import integer_bits;
+
+test() {
+    var wanted: u64 = 0;
+    for (var width: u32 = 0; width <= 64; width++) {
+        assert(low_bits_mask(width) == wanted, "exact low bits for every u64 width");
+        wanted = wanted + wanted + 1;
+    }
+    assert(low_bits_mask(65) == wanted);
+    assert(low_bits_mask(128) == wanted);
+    assert(low_bits_mask(4294967295) == wanted);
+}

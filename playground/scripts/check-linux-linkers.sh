@@ -14,10 +14,11 @@ if (( $# == 0 )); then
   bash playground/scripts/build-native.sh
   bash playground/scripts/setup-wasi.sh
   bash playground/scripts/build-wasm.sh --ide-test-only
-elif [[ $# == 3 && $1 == --accepted && $2 =~ ^[0-9a-f]{64}$ && $3 =~ ^[0-9a-f]{64}$ ]]; then
+elif [[ ( $# == 3 || $# == 4 ) && $1 == --accepted && $2 =~ ^[0-9a-f]{64}$ && $3 =~ ^[0-9a-f]{64}$ ]]; then
+  export TOWER_TEST_WASM="${4:-$TOWER_TEST_WASM}"
   printf '%s  %s\n' "$2" "$cli" "$3" "$TOWER_TEST_WASM" | sha256sum --strict --check
 else
-  echo "Usage: $0 [--accepted NATIVE_SHA256 IDE_REACTOR_SHA256]" >&2
+  echo "Usage: $0 [--accepted NATIVE_SHA256 IDE_REACTOR_SHA256 [IDE_REACTOR_PATH]]" >&2
   exit 2
 fi
 

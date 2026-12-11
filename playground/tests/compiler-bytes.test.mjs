@@ -94,6 +94,6 @@ test('the browser compiler owns its source using the compiled Tower buffer expor
 
 test('source resets retain grammar provenance and formatting', () => {
   parser = subject.create(grammar);
-  try { runSelectedTest(runner, cases + 'reset_provenance.tower'); }
+  try { runSelectedTest(runner, cases + 'reset_provenance.tower', undefined, {suffix:'_browser_test.tower'}); }
   finally { subject.destroy(parser); }
 });

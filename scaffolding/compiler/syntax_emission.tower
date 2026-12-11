@@ -13,6 +13,7 @@ import syntax_reader;
 import syntax_types;
 import syntax_validation;
 import .library.vector;
+import .library.decimal_text;
 import .library.work_budget_types;
 
 // Lower shared grammar declarations into ordinary parser entities. These name
@@ -301,29 +302,10 @@ fn emission_helper(value: SyntaxEmission*, prefix: u8*): usize {
     loop {
         var ok = node_text_set(&value.scratch, prefix);
         ok &&= bytes_append(&value.scratch, "(", 1);
-        var digits: u8[32];
-        var count: usize = 0;
+        var text: DecimalDigits;
         var number = value.helper;
         value.helper = number + 1;
-        loop {
-            var digit = number % 10;
-            digit = digit + 48;
-            digits[count] = convert(u8, digit);
-            count++;
-            number = number / 10;
-            var done = number == 0;
-            if done {
-                break;
-            }
-        }
-        loop {
-            var done = count == 0;
-            if done {
-                break;
-            }
-            count--;
-            ok &&= bytes_append(&value.scratch, &digits[count], 1);
-        }
+        ok &&= bytes_append(&value.scratch, &text[0], decimal_unsigned(&text[0], convert(u64, number)));
         ok &&= bytes_append(&value.scratch, ")", 1);
         if !ok {
             value.failed = true;

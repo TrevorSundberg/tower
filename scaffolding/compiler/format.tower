@@ -13,6 +13,7 @@ import regex_lowering;
 import syntax_reader;
 import syntax_types;
 import .library.vector;
+import .library.decimal_text;
 
 // Canonical text and source mapping over the existing shared components.
 // Composed after their definitions; these buffers are output, not another IR.
@@ -365,21 +366,8 @@ fn format_quote(f: FormatEngine*, value: vector(u8)*): void {
 }
 
 export fn format_unsigned(f: FormatEngine*, value: u64): void {
-    var digits: u8[20];
-    var at: usize = 20;
-    loop {
-        var digit = value % 10;
-        digit = digit + 48;
-        at--;
-        digits[at] = convert(u8, digit);
-        value = value / 10;
-        if value == 0 {
-            break;
-        }
-    }
-    var count: usize = 20;
-    count = count - at;
-    format_write(f, &digits[at], count);
+    var text: DecimalDigits;
+    format_write(f, &text[0], decimal_unsigned(&text[0], value));
 }
 
 fn format_column(f: FormatEngine*): usize {

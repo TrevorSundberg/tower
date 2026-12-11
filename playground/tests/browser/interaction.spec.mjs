@@ -112,6 +112,8 @@ test('old semantic errors clear after compilation while a new infinite loop is s
 });
 
 test('reload restores the selected document and its text together',async({page,request},info)=>{
+ // Three real reloads cover the saved edit, selected grammar and restored source.
+ test.setTimeout(45000);
  await openEditor(page);
  const source=await(await request.get('/execution.tower')).text();
  await selectDocument(page, 'execution.tower');

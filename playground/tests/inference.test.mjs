@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
-import {files, runToEnd} from './compiler-fixtures.mjs';
+import {backendTestPaths, files, runToEnd} from './compiler-fixtures.mjs';
 import {fixtureSource, guestString, llvmOutput, openLLVM, openTower, requireStatus, runSelectedTest} from './compiler_test_host.mjs';
 
 const tower = await openTower();
@@ -55,7 +55,7 @@ const checks = await openTower({threads:{capacity:1}, imports:{
 
 // Selection re-registers its project. Only the assertion reactor needs this small import set.
 checks.configureModules({files:files.filter(({path}) => path.startsWith('.tower/compiler/semantic_types_test/') ||
-  path.startsWith('.tower/library/') || path === '.tower/backend/text.tower')});
+  backendTestPaths.has(path))});
 
 function check(suite, values) {
   records = streams = values;

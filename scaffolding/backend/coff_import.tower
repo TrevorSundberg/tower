@@ -3,6 +3,7 @@ import .library.vector;
 import .library.bytes_interface;
 import .library.bytes_types;
 import .library.coff_import_object;
+import .library.decimal_text;
 
 // COFF short-import metadata in a deterministic single-symbol archive. This
 // describes the import: the Tower PE linker builds the thunk and Windows supplies
@@ -19,22 +20,7 @@ fn coff_archive_header(data: u8*, name: u8*, name_size: usize, size: usize): voi
     data[28] = 48;
     data[34] = 48;
     data[40] = 48;
-    var digits: u8[20];
-    var count: usize = 0;
-    loop {
-        var digit = size % 10;
-        digit = digit + 48;
-        digits[count] = convert(u8, digit);
-        count++;
-        size = size / 10;
-        if size == 0 {
-            break;
-        }
-    }
-    for(var i: usize = 48; count != 0; i++) {
-        count--;
-        data[i] = digits[count];
-    }
+    decimal_unsigned(data + 48, convert(u64, size));
     data[58] = 96;
     data[59] = 10;
 }

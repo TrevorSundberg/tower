@@ -240,9 +240,9 @@ test('shader emitter edit requires fresh objects with both shipped and retained 
   const host = await build({stdin:{contents:`
     import * as host from './compiler-runtime.mjs';
     import {executeWasm} from './llvm-host.mjs';
-    import {buildCompiler} from './compiler-build.mjs';
+    import {buildCompiler,linkCompiler} from './compiler-build.mjs';
     import {fetchBytes} from './fetch-bytes.mjs';
-    window.shaderHost = {...host,executeWasm,buildCompiler,fetchBytes};`,
+    window.shaderHost = {...host,executeWasm,buildCompiler,linkCompiler,fetchBytes};`,
     resolveDir:fileURLToPath(new URL('../../src/',import.meta.url))},bundle:true,format:'esm',write:false});
   const downloads = [];
   page.context().on('request', req => { if (req.url().includes(optional)) downloads.push(req.url()); });
@@ -338,6 +338,37 @@ test('shader emitter edit requires fresh objects with both shipped and retained 
     expect(candidate.hashes).toEqual(fresh.hashes);
     expect(candidate.sizes).toEqual(fresh.sizes);
   }
+  async function checkPackagedLinks(candidate) {
+    if (!manifest.assets[indexPath]) return checkFreshLinks(candidate);
+    // The packager already compiled every pristine source with the shipped compiler.
+    // Read its objects independently of the editor and link with the tested generator.
+    const index = await (await request.get('/'+indexPath)).body();
+    expect(createHash('sha256').update(index).digest('hex')).toBe(manifest.assets[indexPath]);
+    const {rows} = JSON.parse(index);
+    expect(rows.map(row => row.name)).toEqual(units.map(unit => unit.object));
+    const objects = await Promise.all(rows.map(async row => {
+      const path = 'compiler/first-edit/'+row.hash+'.o';
+      const bytes = await (await request.get('/'+path)).body();
+      expect(bytes.length).toBe(row.size);
+      expect(createHash('sha256').update(bytes).digest('hex')).toBe(row.hash);
+      expect(row.hash).toBe(manifest.assets[path]);
+      return [row.name,bytes.toString('base64')];
+    }));
+    const reference = await page.evaluate(async objects => {
+      const {files,generator} = window.buildInputs;
+      const {linkCompiler,fetchBytes,loadCompilerWithBuiltins} = window.shaderHost;
+      const recipe = await (await fetch('./compiler/project.json')).json();
+      const compiler = await loadCompilerWithBuiltins(generator ?? fetchBytes('./tower-llvm.wasm.gz'));
+      const inputs = Object.fromEntries(objects.map(([name,text]) => [name,Uint8Array.fromBase64(text)]));
+      const {hashes,sizes,linkStats} = await linkCompiler({compiler,recipe,files,inputs,
+        support:name => fetchBytes('./compiler/'+name)});
+      return {hashes,sizes,links:linkStats.calls};
+    },objects);
+    await info.attach('pristine-object-links',{body:JSON.stringify(reference),contentType:'application/json'});
+    expect(reference.links.sort()).toEqual(['cross','llvm','tower']);
+    expect(candidate.hashes).toEqual(reference.hashes);
+    expect(candidate.sizes).toEqual(reference.sizes);
+  }
   async function ordinaryBuild() {
     await button.click();
     await expect(active).toHaveText('Compiler generation '+(++generation),{timeout:240000});
@@ -366,7 +397,7 @@ test('shader emitter edit requires fresh objects with both shipped and retained 
   await replaceSource(page,edit,original);
   const restored = await ordinaryBuild();
   expect(restored.shaders).toEqual(clean.shaders);
-  await checkFreshLinks(restored);
+  await checkPackagedLinks(restored);
 
   // The restored generator must reproduce itself to offer an actual retained set.
   const repeated = await ordinaryBuild();

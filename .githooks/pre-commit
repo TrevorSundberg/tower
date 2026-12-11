@@ -177,11 +177,30 @@ def qualify(root, remote, common, base, tree, pushing=False):
                     print(f"Verified previous complete local recipe for {tree}, main {base}, archive {digest}", flush=True)
                     return
             record.unlink(missing_ok=True)
-        if source.exists():
-            shutil.rmtree(source)
         if artifact.exists():
             artifact.unlink()
-        candidate = checkout_candidate(root, source, git("remote", "get-url", remote), base, tree, env)
+        with tempfile.TemporaryDirectory(dir=scratch) as directory:
+            staging = Path(directory)
+            fresh = staging / "checkout"
+            candidate = checkout_candidate(root, fresh, git("remote", "get-url", remote), base, tree, env)
+            rsync = shutil.which("rsync", path=env["PATH"])
+            retention_source = fresh / "scaffolding/tools/qualification_inputs.tower"
+            if rsync and retention_source.is_file() and (source / ".git").is_dir():
+                helper = staging / "retain-inputs"
+                subprocess.run([fresh / "bootstrap/linux-x64/towerc", retention_source,
+                                "--library", "--emit", "object", "-o", staging / "inputs.o"], check=True, env=env)
+                subprocess.run([llvm / "clang", staging / "inputs.o", "-o", helper], check=True, env=env)
+                subprocess.run([helper, source, staging, rsync, str(source / "build/browser-wasi") + "/",
+                                str(source / "build/browser-wasi-threads") + "/"], cwd=staging, env=env, check=True)
+                hydrated = staging / "inputs"
+                if hydrated.is_dir():
+                    (fresh / ".git").rename(hydrated / ".git")
+                    git("diff", "--quiet", "HEAD", "--", cwd=hydrated, env=env)
+                    fresh = hydrated
+                    print("Retained verified build inputs for the fresh checkout.", flush=True)
+            if source.exists():
+                shutil.rmtree(source)
+            fresh.rename(source)
         env.update(WORKSPACE=str(scratch), REVISION=candidate, ARTIFACT=str(artifact))
         for key, directory in (("NATIVE_BUILD","native"), ("TOOLS_BUILD","tools"), ("CORE_TEST_BUILD","core"),
                                ("HOST_WASI_TEST_BUILD","host-wasi"), ("LLVM_HOST_BUILD","llvm-host"),

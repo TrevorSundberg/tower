@@ -1,6 +1,7 @@
 import tower;
 import bytes;
 import bytes_types;
+import decimal_text;
 import vector;
 
 // Deterministic GNU ar32 envelope. Inputs borrow caller storage until return;
@@ -29,13 +30,8 @@ fn ar_text_valid(data: u8*, length: usize, member: bool): bool {
 }
 
 fn ar_decimal(out: ByteBuffer*, number: usize): bool {
-    var base: usize = 10; var divisor: usize = 1;
-    while number / divisor >= base { divisor *= base; }
-    loop {
-        if !bytes_push(out, *"0" + convert(u8, (number / divisor) % base)) { return false; }
-        if divisor == 1 { return true; }
-        divisor /= base;
-    }
+    var text: DecimalDigits;
+    return bytes_append(out, &text[0], decimal_unsigned(&text[0], convert(u64, number)));
 }
 
 fn ar_field(out: ByteBuffer*, data: u8*, length: usize, width: usize): bool {

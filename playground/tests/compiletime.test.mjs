@@ -69,7 +69,7 @@ function checkObserved(entry, values, backend) {
  try {
   observations = values;
   selectedBackend = backend && {...backend, consumed:0};
-  runSelectedTest(tower, entry, backend ? compiletimeCheckChunks : undefined, backend ? {files:assertionFiles} : undefined);
+  runSelectedTest(tower, entry, backend ? compiletimeCheckChunks : undefined, {suffix:'_browser_test.tower', ...(backend && {files:assertionFiles})});
   if (backend) assert.equal(selectedBackend.consumed, backend.runs.length, entry);
  } finally {
   observations = undefined;

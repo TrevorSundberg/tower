@@ -3,7 +3,7 @@ import {mkdir, readFile, readdir} from 'node:fs/promises';
 import {writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {builtins, executeWasm, files, loadLLVM} from './compiler-fixtures.mjs';
+import {backendTextPaths, builtins, executeWasm, files, loadLLVM} from './compiler-fixtures.mjs';
 import {loadTower} from '../src/tower-host.mjs';
 import {targets, targetInputs} from '../src/targets.mjs';
 import {copyText, guestString} from './guest_text.mjs';
@@ -42,7 +42,7 @@ const suiteFile = async path => ({path, text:(await read(folder + path)).toStrin
 const shared = await Promise.all(['cross.tower', 'checks_test.tower'].map(suiteFile));
 const libraries = files.filter(({path}) =>
   ['.tower/library/testing.tower', '.tower/library/test_data.tower',
-   '.tower/library/vector.tower', '.tower/backend/text.tower'].includes(path));
+   ...backendTextPaths].includes(path));
 
 // One registration owns its results and the outstanding Wasm execution. Guest
 // handles index this array until the selected test and its last call finish.

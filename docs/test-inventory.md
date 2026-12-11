@@ -161,6 +161,23 @@ codes in `language_collections.tower` with their adjacent assertions.
 The browser suite continues to run the original script, which prints zero
 across its interpreter, Foundation round-trip and LLVM comparisons.
 
+### Decimal text cases
+
+`scaffolding/library/decimal_text_test.tower` checks the shared integer
+formatter in `decimal_text.tower`: every digit count from one through twenty
+including both ends of each power of ten and the unsigned maximum, that only
+the reported bytes are written, zero padding to a minimum width, signed
+values at both 64-bit extremes, and width-masked integers for 1, 8, 16, 32
+and 64 bits with bits above the width ignored. CTest registers the owner as
+`tower-selected-decimal-text-jobs-{1,4}` on the native test runtime. The
+module replaced the local digit loops in `compiler/format.tower`,
+`compiler/host_text.tower`, `compiler/semantic_support.tower`,
+`compiler/c_emitter.tower`, `compiler/syntax_emission.tower`,
+`compiler/interpreter.tower`, `backend/text.tower`, `backend/embed_runtime.tower`,
+`backend/session.tower`, `backend/coff_import.tower`
+and `library/ar_archive.tower`; their existing format, driver, execution and
+linker tests cover the moved call sites.
+
 ### Aggregate initialization
 
 Run `towerc --test scaffolding/compiler/semantic_aggregates.tower --test-details`

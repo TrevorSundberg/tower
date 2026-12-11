@@ -1,6 +1,7 @@
 import tower;
 import .library.bytes_interface;
 import .library.bytes_types;
+import .library.decimal_text;
 
 // IDE JSON is transport text, never a Tower program storage format.
 // ByteBuffer and bytes_* are supplied by the shared byte-buffer library.
@@ -86,36 +87,8 @@ export fn host_json_quote(out: ByteBuffer*, source: u8*, count: usize): bool {
 }
 
 export fn host_json_unsigned(out: ByteBuffer*, value: u64): bool {
-    var digits: u8[20];
-    var count: usize = 0;
-    loop {
-        var digit = value % 10;
-        digit = digit + 48;
-        digits[count] = convert(u8, digit);
-        count++;
-        value = value / 10;
-        var done = value == 0;
-        if done {
-            break;
-        }
-    }
-    var needed = out.length + count;
-    if needed < out.length {
-        return false;
-    }
-    var ok = bytes_reserve(out, needed);
-    if ok {
-        loop {
-            var done = count == 0;
-            if done {
-                break;
-            }
-            count--;
-            out.data[out.length] = digits[count];
-            out.length++;
-        }
-    }
-    return ok;
+    var text: DecimalDigits;
+    return bytes_append(out, &text[0], decimal_unsigned(&text[0], value));
 }
 
 // NUL is a borrowed C ABI view and is excluded from the buffer length.

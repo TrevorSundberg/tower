@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import {readdir, readFile} from 'node:fs/promises';
-import {files, generatedSource} from './compiler-fixtures.mjs';
+import {backendTextPaths, files, generatedSource} from './compiler-fixtures.mjs';
 import {fixtureSource, guestString, openLLVM, openTower, requireStatus, runSelectedTest} from './compiler_test_host.mjs';
 import {copyText} from './guest_text.mjs';
 
@@ -55,8 +55,7 @@ const probe = await openTower({threads:{capacity:1}, imports:{
   },
 }});
 
-const suite = files.filter(({path}) => ['.tower/backend/text.tower', '.tower/library/testing.tower',
-  '.tower/library/vector.tower'].includes(path));
+const suite = files.filter(({path}) => [...backendTextPaths, '.tower/library/testing.tower'].includes(path));
 suite.push({path:'observations.tower', text:await read('observations.tower')});
 async function check(name) {
   const entry = name + '_test.tower';

@@ -1,0 +1,101 @@
+import library.testing;
+import decimal_text;
+
+fn same_text(out: u8*, count: usize, wanted: u8*): bool {
+    for (var at: usize = 0; at < count; at++) {
+        if wanted[at] == 0 || out[at] != wanted[at] { return false; }
+    }
+    return wanted[count] == 0;
+}
+
+fn check_unsigned(value: u64, wanted: u8*): bool {
+    var text: DecimalDigits;
+    return same_text(&text[0], decimal_unsigned(&text[0], value), wanted);
+}
+
+fn check_signed(value: i64, wanted: u8*): bool {
+    var text: DecimalText;
+    return same_text(&text[0], decimal_signed(&text[0], value), wanted);
+}
+
+fn check_bits(raw: u64, width: u32, signed: bool, wanted: u8*): bool {
+    var text: DecimalText;
+    return same_text(&text[0], decimal_integer_bits(&text[0], raw, width, signed), wanted);
+}
+
+// Every digit count from one through twenty, including the unsigned maximum.
+test() {
+    assert(check_unsigned(0, "0"));
+    assert(check_unsigned(7, "7"));
+    assert(check_unsigned(9, "9"));
+    assert(check_unsigned(10, "10"));
+    assert(check_unsigned(99, "99"));
+    assert(check_unsigned(100, "100"));
+    assert(check_unsigned(4096, "4096"));
+    assert(check_unsigned(1048576, "1048576"));
+    assert(check_unsigned(4294967295, "4294967295"));
+    assert(check_unsigned(4294967296, "4294967296"));
+    assert(check_unsigned(9999999999999999999, "9999999999999999999"));
+    assert(check_unsigned(10000000000000000000, "10000000000000000000"));
+    assert(check_unsigned(18446744073709551615, "18446744073709551615"));
+    var limit: u64 = 1;
+    for (var digits: usize = 1; digits <= 19; digits++) {
+        var text: DecimalDigits;
+        assert(decimal_unsigned(&text[0], limit) == digits, "a power of ten starts a new digit count");
+        assert(decimal_unsigned(&text[0], limit - 1) == (digits == 1 ? 1 : digits - 1), "one below a power of ten");
+        limit *= 10;
+    }
+}
+
+// The writer touches only the bytes it reports.
+test() {
+    var text: DecimalDigits;
+    for (var at: usize = 0; at < sizeof(DecimalDigits); at++) { text[at] = 255; }
+    assert(decimal_unsigned(&text[0], 305) == 3);
+    assert(text[0] == 51 && text[1] == 48 && text[2] == 53);
+    assert(text[3] == 255, "no terminator or spill after the digits");
+}
+
+// Zero padding widens short values and leaves wide values alone.
+test() {
+    var text: u8[24];
+    assert(same_text(&text[0], decimal_unsigned_padded(&text[0], 7, 4), "0007"));
+    assert(same_text(&text[0], decimal_unsigned_padded(&text[0], 0, 2), "00"));
+    assert(same_text(&text[0], decimal_unsigned_padded(&text[0], 42, 2), "42"));
+    assert(same_text(&text[0], decimal_unsigned_padded(&text[0], 12345, 4), "12345"));
+    assert(same_text(&text[0], decimal_unsigned_padded(&text[0], 9, 0), "9"));
+    assert(same_text(&text[0], decimal_unsigned_padded(&text[0], 18446744073709551615, 22), "0018446744073709551615"));
+}
+
+// Signed values, including both 64-bit extremes.
+test() {
+    assert(check_signed(0, "0"));
+    assert(check_signed(1, "1"));
+    assert(check_signed(-1, "-1"));
+    assert(check_signed(-10, "-10"));
+    assert(check_signed(2147483647, "2147483647"));
+    assert(check_signed(-2147483648, "-2147483648"));
+    assert(check_signed(9223372036854775807, "9223372036854775807"));
+    assert(check_signed(-9223372036854775807 - 1, "-9223372036854775808"));
+}
+
+// Width-masked integers: the sign comes from the top bit of the width, and
+// bits above the width are ignored.
+test() {
+    assert(check_bits(255, 8, true, "-1"));
+    assert(check_bits(255, 8, false, "255"));
+    assert(check_bits(128, 8, true, "-128"));
+    assert(check_bits(127, 8, true, "127"));
+    assert(check_bits(65535, 16, true, "-1"));
+    assert(check_bits(32768, 16, true, "-32768"));
+    assert(check_bits(4294967295, 32, true, "-1"));
+    assert(check_bits(4294967295, 32, false, "4294967295"));
+    assert(check_bits(2147483648, 32, true, "-2147483648"));
+    assert(check_bits(18446744073709551615, 64, true, "-1"));
+    assert(check_bits(18446744073709551615, 64, false, "18446744073709551615"));
+    assert(check_bits(9223372036854775808, 64, true, "-9223372036854775808"));
+    assert(check_bits(18446744073709551360, 8, false, "0"), "high bits above the width are dropped");
+    assert(check_bits(18446744073709551370, 8, true, "10"));
+    assert(check_bits(1, 1, true, "-1"));
+    assert(check_bits(1, 1, false, "1"));
+}

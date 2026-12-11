@@ -19,6 +19,7 @@ import .library.work_budget_types;
 
 import .library.float_bits;
 import .library.float_text;
+import .library.decimal_text;
 import .library.temporal_region;
 
 extern fn compiler_node_world(node: void*): void*;
@@ -1485,39 +1486,7 @@ export fn interpreter_format_scalar(value: u64, type: FoundationType*, pointer_b
                 length = 5;
             }
         } else {
-            var mask = im_type_mask(type);
-            value = value & mask;
-            if im_type_signed(type) {
-                var high = mask / 2;
-                high++;
-                var sign = value &high;
-                if sign != 0 {
-                    text[0] = 45;
-                    length = 1;
-                    value = 0 - value;
-                    value = value & mask;
-                }
-            }
-            var reversed: u8[24];
-            var count: usize = 0;
-            loop {
-                var digit = value % 10;
-                digit = digit + 48;
-                reversed[count] = im_byte(digit);
-                count++;
-                value = value / 10;
-                if value == 0 {
-                    break;
-                }
-            }
-            loop {
-                if count == 0 {
-                    break;
-                }
-                count--;
-                text[length] = reversed[count];
-                length++;
-            }
+            length = decimal_integer_bits(text, value, semantic_width(type), im_type_signed(type));
         }
     }
     }

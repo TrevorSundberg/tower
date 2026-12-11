@@ -1,0 +1,36 @@
+import tower;
+import .library.integer_bits;
+
+extern fn getenv(name: u8*): u8*;
+extern fn strcmp(left: u8*, right: u8*): i32;
+
+fn compiler_loop(width: u32): u64 {
+    var power: u64 = 1;
+    for (var i: u32 = 0; i < width; i++) { power *= 2; }
+    return power - 1;
+}
+
+fn draw_shift(width: u32): u64 {
+    if width >= 64 { return ~convert(u64, 0); }
+    return (convert(u64, 1) << width) - 1;
+}
+
+// Compile as an ordinary executable. MASK_IMPL selects library, compiler or
+// draw. Set MASK_WIDE to include zero and widths larger than a machine word.
+fn selected_mask(name: u8*): function(u64, u32) {
+    if name == null || strcmp(name, "library") == 0 { return low_bits_mask; }
+    if strcmp(name, "compiler") == 0 { return compiler_loop; }
+    if strcmp(name, "draw") == 0 { return draw_shift; }
+    trap("Unknown MASK_IMPL", 0);
+    return null;
+}
+var mask = selected_mask(getenv("MASK_IMPL"));
+var wide = getenv("MASK_WIDE") != null;
+var state: u32 = 8675309;
+var checksum: u64 = 0;
+for (var at: u32 = 0; at < 50000000; at++) {
+    state ^= state << 13; state ^= state >> 17; state ^= state << 5;
+    var width = wide ? state & 127 : 8 << (state & 3);
+    checksum = checksum * 31 + mask(width);
+}
+print(checksum);

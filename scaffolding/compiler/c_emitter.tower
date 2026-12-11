@@ -5,6 +5,7 @@ import foundation_tags;
 import foundation_types;
 import source_emitter_api;
 import .library.vector;
+import .library.decimal_text;
 
 // C89-style output over the shared Foundation entities. The vectors below are
 // disposable name/storage indexes, not a second semantic representation.
@@ -35,19 +36,8 @@ fn ce_text(c: CEmitter*, text: u8*): void {
 }
 
 fn ce_number(c: CEmitter*, number: u64): void {
-    var digits: u8[20];
-    var at: usize = 20;
-    loop {
-        at--;
-        var c_step1 = number % 10;
-        digits[at] = convert(u8, c_step1) + 48;
-        number = number / 10;
-        if number == 0 {
-            break;
-        }
-    }
-    var c_step3 = 20 -at;
-    sem_require(bytes_append(c.text, &digits[at], c_step3));
+    var text: DecimalDigits;
+    sem_require(bytes_append(c.text, &text[0], decimal_unsigned(&text[0], number)));
 }
 
 fn ce_fail(c: CEmitter*, message: u8*): void {

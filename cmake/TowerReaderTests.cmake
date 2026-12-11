@@ -33,9 +33,9 @@ if(NOT CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND reader_tr
     set(reader_file syntax_reader_test)
     set(reader_count 7)
     if(selection STREQUAL "owner")
-      # Owner discovery also includes five work_budget and two temporal_region tests.
+      # Owner discovery adds five work_budget, two temporal_region and five decimal_text tests.
       set(reader_file syntax_reader)
-      set(reader_count 14)
+      set(reader_count 19)
     endif()
     set(reader_entry "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/${reader_file}.tower")
     foreach(jobs IN ITEMS 1 4)

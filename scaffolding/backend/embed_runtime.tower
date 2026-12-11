@@ -1,4 +1,5 @@
 import tower;
+import .library.decimal_text;
 
 // Translate the former native runtime header generator into Tower. The output
 // is ordinary compilable Tower with exact hex bytes and an explicit length.
@@ -17,19 +18,10 @@ extern fn ferror(file: void*): i32;
 extern fn puts(text: u8*): i32;
 
 fn embed_runtime_size(out: void*, value: usize): bool {
-    var digits: u8[20];
-    var count: usize = 0;
-    loop {
-        digits[count] = convert(u8, value % 10) + 48;
-        count++;
-        value /= 10;
-        if value == 0 {
-            break;
-        }
-    }
-    while count != 0 {
-        count--;
-        if fputc(convert(i32, digits[count]), out) < 0 {
+    var text: DecimalDigits;
+    var count = decimal_unsigned(&text[0], convert(u64, value));
+    for (var at: usize = 0; at < count; at++) {
+        if fputc(convert(i32, text[at]), out) < 0 {
             return false;
         }
     }

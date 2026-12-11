@@ -17,6 +17,7 @@ import .library.work_buffer_types;
 import .library.work_vector;
 import .library.work_budget_types;
 import .library.float_bits;
+import .library.integer_bits;
 
 var FMUInt8: usize = 0;
 var FMUInt32: usize = 1;
@@ -939,11 +940,10 @@ fn fm_offset(f: FMState*, pc: usize): usize {
 }
 
 fn fm_mask(tag: usize): u64 {
-    var width = IntegerLongWidth;
-    if tag == FMUInt8 || tag == FMInt8 { width = IntegerByteWidth; }
-    if tag == FMUInt16 || tag == FMInt16 { width = IntegerShortWidth; }
-    if tag == FMUInt32 || tag == FMInt32 { width = IntegerWordWidth; }
-    return ~convert(u64, 0) >> (IntegerLongWidth - width);
+    if tag == FMUInt8 || tag == FMInt8 { return low_bits_mask(IntegerByteWidth); }
+    if tag == FMUInt16 || tag == FMInt16 { return low_bits_mask(IntegerShortWidth); }
+    if tag == FMUInt32 || tag == FMInt32 { return low_bits_mask(IntegerWordWidth); }
+    return low_bits_mask(IntegerLongWidth);
 }
 
 fn fm_sign(value: u64, tag: usize): i64 {

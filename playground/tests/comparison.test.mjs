@@ -1,3 +1,4 @@
+import {backendTextModules} from './backend_text_modules.mjs';
 import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {loadTower} from '../src/tower-host.mjs';
@@ -9,7 +10,7 @@ test('comparison waits for both terminal results and includes observable traps a
   const entry = 'playground/src/comparison_test.tower';
   const files = [{path:entry, text:await read('../src/comparison_test.tower')}];
   const modules = ['bedrock', 'foundation_syntax', 'types', 'foundation', 'tower',
-    'library/testing', 'backend/text', 'library/vector', 'tests/browser_comparison'];
+    'library/testing', ...backendTextModules, 'tests/browser_comparison'];
   const builtins = Object.fromEntries(await Promise.all(modules.map(async name =>
     [name, await read('../../scaffolding/' + name + '.tower')])));
   const bytes = await readFile(process.env.TOWER_TEST_WASM ||

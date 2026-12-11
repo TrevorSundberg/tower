@@ -1,5 +1,6 @@
 // A selected Tower test can suspend for the real simulator. Device files are
 // copied as counted bytes, including on readback, before the guest resumes.
+import {backendTextModules} from '../backend_text_modules.mjs';
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {readFile, readdir} from 'node:fs/promises';
 import {files} from '../compiler-fixtures.mjs';
@@ -11,7 +12,7 @@ import {runBrightScript} from './harness.mjs';
 const root = new URL('./fixtures/emitter/', import.meta.url);
 const fixtures = new Map(await Promise.all((await readdir(root)).map(async name =>
   [name, await readFile(new URL(name, root), 'utf8')])));
-const suite = files.filter(({path}) => ['backend/text', 'library/testing', 'library/test_fixtures', 'library/vector']
+const suite = files.filter(({path}) => [...backendTextModules, 'library/testing', 'library/test_fixtures']
   .some(name => path === '.tower/' + name + '.tower'));
 for (const [path, text] of fixtures) if (path.endsWith('.tower')) suite.push({path, text});
 

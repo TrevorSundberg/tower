@@ -1,3 +1,4 @@
+import {backendTextModules} from './backend_text_modules.mjs';
 import {after,test} from 'node:test';
 import {copyText, guestString} from './guest_text.mjs';
 import {selectedTestSteps} from './selected_test.mjs';
@@ -167,7 +168,7 @@ const folder = 'playground/tests/fixtures/compiler_workers/';
 async function run(name) {
   if (!host) {
     const builtins = {...grammar};
-    for (const module of ['library/testing','library/test_data','library/vector','backend/text']) {
+    for (const module of ['library/testing','library/test_data',...backendTextModules]) {
       builtins[module] = (await read('scaffolding/' + module + '.tower')).toString();
     }
     const bytes = await readFile(process.env.TOWER_TEST_WASM || new URL('build/browser-wasi/tower.wasm', root));

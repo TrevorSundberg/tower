@@ -7,7 +7,7 @@ import {loadTower, runToEnd} from '../src/tower-host.mjs';
 import {loadLLVM, executeWasm} from '../src/llvm-host.mjs';
 import {selectedTestSteps} from './selected_test.mjs';
 import {hoverAt, hoverIndex} from '../src/language-queries.mjs';
-import {builtins as grammar, files as sources} from './compiler-fixtures.mjs';
+import {backendTestPaths, builtins as grammar, files as sources} from './compiler-fixtures.mjs';
 
 const read = name => readFile(new URL(name, new URL('../../', import.meta.url)));
 const compiler = await loadTower(await read(process.env.TOWER_TEST_WASM || 'build/browser-wasi/tower.wasm'), undefined, grammar.foundation,
@@ -131,8 +131,7 @@ const checks = await openTower({imports:{
 }});
 // Selecting an assertion entry reuploads its configured files. Only the checks
 // and their shared libraries belong to this interpreter's module environment.
-checks.configureModules({files: sources.filter(({path}) =>
-  path.startsWith(scopes + 'browser/') || path.startsWith('.tower/library/') || path === '.tower/backend/text.tower')});
+checks.configureModules({files: sources.filter(({path}) => path.startsWith(scopes + 'browser/') || backendTestPaths.has(path))});
 
 test('canonical module scopes distinguish identical basenames, functions, nominal types and globals', () => {
   runSelectedTest(checks, scopes + 'browser/identity.tower');
