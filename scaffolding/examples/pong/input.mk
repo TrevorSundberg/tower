@@ -57,10 +57,12 @@ PONG_SOURCE ?= $(example)
 project_sources := play.tower play_script.tower live_commands.tower browser_session.tower platform_session.tower game.tower scene.tower frame.tower webgpu.tower webgpu_commands.tower stages.tower shading.tower commands.tower
 providers := $(repo)/scaffolding/library/graphics/providers/catalog.tower
 project_options := --jobs 1 --target wasm32-unknown-unknown --foundation $(repo)/scaffolding/foundation.tower --providers $(providers) --webidl
-resource_files := $(shell cat $(repo)/scaffolding/builtin_modules.txt)
+builtin_entry := $(repo)/scaffolding/tools/builtin_modules.tower
+resource_files = $(shell "$(TOWERC)" "$(builtin_entry)" --jobs 1 --interpret)$(if $(filter 0,$(.SHELLSTATUS)),,$(error Cannot read $(builtin_entry)))
+.SECONDEXPANSION:
 
 .PHONY: gpu
-gpu: play.wasm play.html play_page.mjs graphics-imports.mjs host-bytes.mjs shader-assets.mjs project_files.txt resources/builtin_modules.txt $(addprefix source/,$(project_sources)) $(addprefix resources/,$(resource_files))
+gpu: play.wasm play.html play_page.mjs graphics-imports.mjs host-bytes.mjs shader-assets.mjs project_files.txt resources/builtin_modules.txt $(addprefix source/,$(project_sources)) $$(addprefix resources/,$$(resource_files))
 play.wasm: $(PONG_SOURCE)/play.tower multi3.o $(TOWERC) $(rules)
 	$(TOWERC) $< $(project_options) --link $(abspath multi3.o) --depfile $@.d -o $@
 play_page.mjs: $(example)play_page.tower $(TOWERC) $(rules)
@@ -74,9 +76,9 @@ shader-assets.mjs: $(repo)/playground/src/shader-assets.mjs $(rules)
 	@jq -r --arg target '$@' '$$target + ": " + (.inputs | keys | join(" "))' $@.meta > $@.d
 project_files.txt: $(rules)
 	@printf '%s\n' $(project_sources) > $@
-resources/builtin_modules.txt: $(repo)/scaffolding/builtin_modules.txt $(rules)
+resources/builtin_modules.txt: $(builtin_entry) $(TOWERC) $(rules)
 	@mkdir -p $(@D)
-	@printf '%s\n' $(resource_files) > $@
+	@"$(TOWERC)" "$<" --jobs 1 --interpret --depfile "$@.d" -o "$@" > "$@"
 resources/%: $(repo)/scaffolding/%
 	@mkdir -p $(@D)
 	@cp $< $@
@@ -84,4 +86,4 @@ source/%: $(PONG_SOURCE)/%
 	@mkdir -p $(@D)
 	@cp $< $@
 
--include play.wasm.d play_page.mjs.d shader-assets.mjs.d
+-include play.wasm.d play_page.mjs.d shader-assets.mjs.d resources/builtin_modules.txt.d

@@ -1,21 +1,33 @@
 import {test} from 'node:test';
-import {readFileSync, readdirSync} from 'node:fs';
+import {readFileSync, readdirSync, mkdtempSync, rmSync} from 'node:fs';
 import path from 'node:path';
-import {homedir} from 'node:os';
+import {homedir, tmpdir} from 'node:os';
+import {fileURLToPath} from 'node:url';
+import {bootstrapCompiler, tool, toolPath} from '../scripts/linux-tool.mjs';
 import {refreshCompilerSources} from '../src/projects.mjs';
 import {selectedCases, bedrockModuleHost, moduleText as copyText} from './module_case_host.mjs';
 import {guestString} from './guest_text.mjs';
 
 const scaffolding = new URL('../../scaffolding/', import.meta.url);
 const fixtures = new URL('./fixtures/', import.meta.url);
+function webidlGuest(entry) {
+  const temporary = mkdtempSync(path.join(tmpdir(), 'tower-webidl-project-'));
+  try {
+    const binary = toolPath(path.join(temporary, 'project'));
+    tool(bootstrapCompiler(), [toolPath(fileURLToPath(entry)), '-o', binary]);
+    return tool('/usr/bin/env', ['TOWER_WEBIDL_DESCRIBE=1', binary], {encoding:'utf8'}).trim();
+  } finally { rmSync(temporary, {recursive:true, force:true}); }
+}
+
 function towerFiles(root, dir = '') {
   const files = [];
   for (const entry of readdirSync(new URL(dir, root), {withFileTypes:true})) {
     const name = dir + entry.name;
     if (entry.isDirectory()) files.push(...towerFiles(root, name + '/'));
-    else if (name.endsWith('.tower')) files.push(name);
-    else if (root === scaffolding && entry.name === 'webgpu_browser.entry') {
-      const source = readFileSync(new URL(name, root), 'utf8').trim();
+    else if (name.endsWith('.tower')) {
+      files.push(name);
+      if (root !== scaffolding || entry.name !== 'webidl_project.tower') continue;
+      const source = webidlGuest(new URL(name, root));
       if (!/^[A-Za-z_][A-Za-z0-9_]*\.tower$/.test(source)) {
         throw new Error(name + ' must name one sibling Tower entry');
       }
