@@ -12,7 +12,9 @@ Runs on Debian 12 x86-64 at source revision `23a8667675aa86378095b67ce3bb299f0c4
 | Wasm / WASI | Parser, semantic and graph/fast trials in `check_core wasi` | WASI SDK 34, Node with `scaffolding/tests/host-wasi.mjs` | Pass |
 | Wasm / WASI | Run the CLI's `--target wasm32-wasi` output for `examples/memory.tower` and `examples/templates.tower` as WASI commands | Tower WASI host and Node 22.23.5 Preview 1 | Pass with the command runtime on base `5ec2b7b28`. The earlier development archive failed to instantiate. |
 | Wasm / browser | Full desktop and mobile release suite | Locked Playwright Chromium, RTX 5060 Ti | Pass on tree `2a232032f5a59621501036a27a0bf77a33b343a8` (base `6b18ce88a`): 215 passed, two skipped; all 233 deployed assets verified |
-| Windows x64 | Installed compiler, PE execution and Windows examples | Native Windows | Not run here |
+| Windows x64 | Relocated compiler interprets nine examples, builds their PEs with Windows Clang and executes them | Windows Server 2022 x64 kernel, QEMU TCG | Pass. The standard user ran with only the installed kit on PATH. All 18 outputs matched exactly. [Guest setup](#windows-server-x64-guest) |
+| Windows x64 | Example test companions, test discovery and the packaged driver suite | Same Windows Server guest | Pass. All 34 tests in the 16 companions passed. The discovery entry found both expected tests, and the driver suite exited zero. |
+| Windows x64 | Installed compiler on physical Windows hardware or the documented `windows-2025` runner | Native x64 hardware / Windows Server 2025 | Not run here |
 | Windows x64 | Relocated Windows compiler interprets nine examples, compiles them with Windows Clang and runs each PE | Debian 12, Wine 8.0 x64 | Pass on the [Windows compiler build below](#windows-x64-compiler-under-wine). All 18 outputs matched the example oracles byte for byte. |
 | Windows x64 | Installed compiler runs the example test companions | Debian 12, Wine 8.0 x64 | Pass for 34 tests in the 16 files listed below. An independent Linux x64 compiler returned the same counts. |
 | Windows x64 → Linux ARM64 | Installed Windows compiler builds all nine example ELFs with Windows Clang | Wine 8.0 x64 for compilation, QEMU user 7.2.22 for execution | Pass. All nine ARM64 programs exited zero and matched the example oracles. |
@@ -23,17 +25,17 @@ Runs on Debian 12 x86-64 at source revision `23a8667675aa86378095b67ce3bb299f0c4
 
 The relocated Linux x64 package from `76657819d549a0897b4129ca5f793ebaa14c8d28` compiled each of these sources from `scaffolding/examples/` with an empty directory as its tool search path. Each Pass records a successful run of the emitted program and an exact stdout match, including the final newline. The values in the second column each occupy one line.
 
-| Example | Expected stdout | Linux x64 | Linux ARM64 (QEMU) | Windows x64 (Wine) | Wasm (Chromium) | Wasm (WASI) | macOS x64 (Darling) | macOS ARM64 (Darling) | Native macOS x64 | Native macOS ARM64 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| collections | 30, 20, 10, 10, 20, 30 | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
-| execution | 15, 16 | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
-| functions | 720, 721 | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
-| increment | 5, 6, 7, 7, 9 | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
-| inference | 42, true, 43, 42 | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
-| match | 10, 20, 20, 30 | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
-| memory | 5, 84, 42 | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
-| structs | 42, 22, 7 | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
-| templates | 20, 10 | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
+| Example | Expected stdout | Linux x64 | Linux ARM64 (QEMU) | Windows x64 (Wine) | Windows x64 (Server 2022 guest) | Wasm (Chromium) | Wasm (WASI) | macOS x64 (Darling) | macOS ARM64 (Darling) | Native macOS x64 | Native macOS ARM64 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| collections | 30, 20, 10, 10, 20, 30 | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
+| execution | 15, 16 | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
+| functions | 720, 721 | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
+| increment | 5, 6, 7, 7, 9 | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
+| inference | 42, true, 43, 42 | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
+| match | 10, 20, 20, 30 | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
+| memory | 5, 84, 42 | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
+| structs | 42, 22, 7 | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
+| templates | 20, 10 | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Pass | Not run | Not run |
 
 The package SHA-256 was `fca38f8bcc962d8afc539fb63bdf689a49cd3f36923b60a49d619565cf8303f6`. On Debian 12, invoke its installed `towerc` by absolute path with `env -i PATH=/path/to/empty`, the source, the flags below and `-o OUTPUT`. Sources were copied outside the checkout so the compiler resolved its libraries from the relocated package.
 
@@ -41,7 +43,8 @@ The package SHA-256 was `fca38f8bcc962d8afc539fb63bdf689a49cd3f36923b60a49d61956
 | --- | --- | --- |
 | Linux x64 | Host defaults | Execute the ELF directly. |
 | Linux ARM64 | `--target aarch64-unknown-linux-gnu --sysroot /usr/aarch64-linux-gnu` | `qemu-aarch64 -L /usr/aarch64-linux-gnu OUTPUT` (7.2.22). |
-| Windows x64 | `--target x86_64-pc-windows-msvc` | `wine64 OUTPUT.exe` in a private 64-bit Wine 8.0 prefix. |
+| Windows x64 (Wine) | `--target x86_64-pc-windows-msvc` | `wine64 OUTPUT.exe` in a private 64-bit Wine 8.0 prefix. |
+| Windows x64 (Server 2022 guest) | Same Linux-built PEs as the Wine column | A standard local user executed all nine files directly on Windows Server 2022. |
 | Wasm (Chromium) | `--target wasm32-unknown-unknown` | Playwright Chromium 159.0.8154.6 loaded each module through `executeWasm` in `playground/src/llvm-host.mjs`. The host returned `done` and the expected output. |
 | Wasm (WASI) | `--target wasm32-wasi` | `node scaffolding/tests/host-wasi.mjs OUTPUT.wasm` with Node 22.23.5. |
 | macOS x64 (Darling) | `--target x86_64-apple-macos11` | UID 1001 ran each Mach-O with `darling shell /Volumes/SystemRoot/fixtures/NAME` in a network-isolated x64 Linux VM with Ubuntu 24.04.5 user space. [Darling v0.1.20260608](https://github.com/darlinghq/darling/releases/tag/v0.1.20260608) |
@@ -91,6 +94,24 @@ For the example tests, restore the `scaffolding` directory from `1d7bdacd0`. Fro
 | `shader_compute/grid/cpu_dispatch`, `vulkan_generated_draw/minimize_report`, `vulkan_generated_draw/transition_report`, `vulkan_generated_draw/vsync_report` | 5 |
 
 The three report companions exercise presentation state logic. The seven fast-graph examples use the Playground test host. The array-mip edit program consumes two Vulkan captures. Those eight fixtures have separate runner requirements.
+
+## Windows Server x64 guest
+
+The offline guest used Windows Server 2022 Standard Evaluation (Server Core), build `10.0.20348.587`. QEMU 7.2.22 emulated one Westmere x64 CPU on Debian 12 with 4 GiB of RAM and no network adapter. The installation ISO had SHA-256 `3e4fa6d8507b554856fc9ca6079cc402df11a8b79344871669f0251535255325`. [Microsoft evaluation media](https://www.microsoft.com/en-us/evalcenter/download-windows-server-2022)
+
+All 151 installed files matched the input kit. Windows resolved both `towerc.exe` and `clang.exe` from the user installation. Each of the nine PEs built there was byte-identical to its counterpart built with the same kit under Wine. The distribution fixture produced `42\n` through both execution paths. Two independent object emissions for that fixture also matched, with SHA-256 `3512540c5886edf2277aacf8c3c42458212ee3678fcaa2a574048e2c083cd2d2`. An explicit missing `--cc` returned exit code 1 and named the missing tool.
+
+To repeat the compiler checks, sign in with a standard local account. Copy the Windows compiler kit described above into `%LOCALAPPDATA%\Tower Platform Check\Tower Kit`. Populate the sibling `Tower Project` directory with the contents of `scaffolding/` at `1d7bdacd0`. The memory companion imports `tests/raw_memory_cases/results.tower` from that tree. Start a fresh command prompt and run the following for each example in the table.
+
+```bat
+cd /d "%LOCALAPPDATA%\Tower Platform Check\Tower Project"
+set "PATH=%LOCALAPPDATA%\Tower Platform Check\Tower Kit"
+towerc.exe examples\memory.tower --interpret > memory.interpreted
+towerc.exe examples\memory.tower -o memory.exe
+memory.exe > memory.compiled
+```
+
+Check each exit code and compare the two output files byte for byte with the example's expected lines, including the final LF. Run the 16 companion files with the flags listed in the Wine section. To reproduce the Windows Server column, copy the nine PEs emitted by the Linux package into the guest and check their outputs against the same files.
 
 ## Reproduce the Linux checks
 
