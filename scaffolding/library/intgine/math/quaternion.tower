@@ -1,0 +1,113 @@
+import tower;
+import ...benchmarks.intgine.crude_port.fixed_trig;
+import ...benchmarks.intgine.fixed_point.clamp;
+import ...benchmarks.intgine.fixed_point.fixed_q32;
+import ...benchmarks.intgine.fixed_point.fixed_vec3;
+import ...benchmarks.intgine.fixed_point.interpolation;
+import ...benchmarks.intgine.fixed_point.square_root;
+import ...benchmarks.intgine.fixed_point.vector_geometry;
+import ...benchmarks.intgine.fixed_point.vector_products;
+
+struct FixedQuaternion { x: FixedQ32; y: FixedQ32; z: FixedQ32; w: FixedQ32; }
+var IdentityQuaternion: FixedQuaternion = {w: {raw: FixedQ32Unit}, ..default};
+
+fn quaternion_conjugate(q: FixedQuaternion): FixedQuaternion {
+    return {x: fixed_q32_negate(q.x), y: fixed_q32_negate(q.y), z: fixed_q32_negate(q.z), w: q.w};
+}
+
+fn quaternion_squared_norm(q: FixedQuaternion): FixedQ32 {
+    var vector: FixedVec3 = {x: q.x, y: q.y, z: q.z};
+    return fixed_q32_add(fixed_vec3_squared_magnitude(vector), fixed_q32_multiply(q.w, q.w));
+}
+
+fn quaternion_length(q: FixedQuaternion): FixedQ32 {
+    var norm = quaternion_squared_norm(q);
+    if norm.raw > FixedQ32Unit && norm.raw <= FixedQ32Unit + GeometryEpsilonRaw { return {raw: FixedQ32Unit}; }
+    return fixed_q32_sqrt(norm);
+}
+
+fn quaternion_normalized(q: FixedQuaternion): FixedQuaternion {
+    var length = quaternion_length(q);
+    if length.raw == 0 { return IdentityQuaternion; }
+    if length.raw == FixedQ32Unit { return q; }
+    return {x: fixed_q32_divide(q.x, length), y: fixed_q32_divide(q.y, length),
+        z: fixed_q32_divide(q.z, length), w: fixed_q32_divide(q.w, length)};
+}
+
+fn quaternion_is_normalized(q: FixedQuaternion): bool {
+    var raw = quaternion_length(q).raw;
+    return raw >= FixedQ32Unit - GeometryEpsilonRaw && raw <= FixedQ32Unit + GeometryEpsilonRaw;
+}
+
+fn quaternion_lerp(a: FixedQuaternion, b: FixedQuaternion, weight: FixedQ32): FixedQuaternion {
+    var blend: FixedQuaternion = {x: fixed_q32_interpolate(a.x, b.x, weight),
+        y: fixed_q32_interpolate(a.y, b.y, weight), z: fixed_q32_interpolate(a.z, b.z, weight),
+        w: fixed_q32_interpolate(a.w, b.w, weight)};
+    return quaternion_normalized(blend);
+}
+
+fn quaternion_inverse(q: FixedQuaternion): FixedQuaternion {
+    var norm = quaternion_squared_norm(q);
+    if norm.raw == 0 { return q; }
+    var inv = fixed_q32_divide({raw: FixedQ32Unit}, norm);
+    var negative = fixed_q32_negate(inv);
+    return {x: fixed_q32_multiply(q.x, negative), y: fixed_q32_multiply(q.y, negative),
+        z: fixed_q32_multiply(q.z, negative), w: fixed_q32_multiply(q.w, inv)};
+}
+
+fn quaternion_dot(a: FixedQuaternion, b: FixedQuaternion): FixedQ32 {
+    var sum = fixed_q32_add(fixed_q32_multiply(a.w, b.w), fixed_q32_multiply(a.x, b.x));
+    sum = fixed_q32_add(sum, fixed_q32_multiply(a.y, b.y));
+    return fixed_q32_add(sum, fixed_q32_multiply(a.z, b.z));
+}
+
+// A Q32.32 sum can saturate before the next term. Keep each component's operation order.
+fn quaternion_product(a: FixedQuaternion, b: FixedQuaternion): FixedQuaternion {
+    var x = fixed_q32_add(fixed_q32_multiply(a.w, b.x), fixed_q32_multiply(a.x, b.w));
+    x = fixed_q32_add(x, fixed_q32_multiply(a.y, b.z));
+    var y = fixed_q32_subtract(fixed_q32_multiply(a.w, b.y), fixed_q32_multiply(a.x, b.z));
+    y = fixed_q32_add(y, fixed_q32_multiply(a.y, b.w));
+    var z = fixed_q32_add(fixed_q32_multiply(a.w, b.z), fixed_q32_multiply(a.x, b.y));
+    z = fixed_q32_subtract(z, fixed_q32_multiply(a.y, b.x));
+    var w = fixed_q32_subtract(fixed_q32_multiply(a.w, b.w), fixed_q32_multiply(a.x, b.x));
+    w = fixed_q32_subtract(w, fixed_q32_multiply(a.y, b.y));
+    return {x: fixed_q32_subtract(x, fixed_q32_multiply(a.z, b.y)),
+        y: fixed_q32_add(y, fixed_q32_multiply(a.z, b.x)), z: fixed_q32_add(z, fixed_q32_multiply(a.z, b.w)),
+        w: fixed_q32_subtract(w, fixed_q32_multiply(a.z, b.z))};
+}
+
+fn quaternion_rotate_direction(q: FixedQuaternion, direction: FixedVec3): FixedVec3 {
+    var rotation = quaternion_normalized(q);
+    var point: FixedQuaternion = {x: direction.x, y: direction.y, z: direction.z, ..default};
+    var rotated = quaternion_product(quaternion_product(rotation, point), quaternion_inverse(rotation));
+    return vec3_normalized({x: rotated.x, y: rotated.y, z: rotated.z});
+}
+
+fn quaternion_arc_dot(a: FixedQuaternion, b: FixedQuaternion): FixedQ32 {
+    var sum = fixed_q32_add(fixed_q32_multiply(a.x, b.x), fixed_q32_multiply(a.y, b.y));
+    sum = fixed_q32_add(sum, fixed_q32_multiply(a.z, b.z));
+    return fixed_q32_add(sum, fixed_q32_multiply(a.w, b.w));
+}
+
+fn quaternion_weighted_lane(a: FixedQ32, b: FixedQ32, wa: FixedQ32, wb: FixedQ32): FixedQ32 {
+    return fixed_q32_add(fixed_q32_multiply(a, wa), fixed_q32_multiply(b, wb));
+}
+
+fn quaternion_slerp(a: FixedQuaternion, b: FixedQuaternion, t: FixedQ32): FixedQuaternion {
+    t = fixed_q32_clamp(t, default, {raw: FixedQ32Unit});
+    var cosine = quaternion_arc_dot(a, b);
+    if cosine.raw < 0 {
+        b = {x: fixed_q32_negate(b.x), y: fixed_q32_negate(b.y), z: fixed_q32_negate(b.z), w: fixed_q32_negate(b.w)};
+        cosine = fixed_q32_negate(cosine);
+    }
+    var wa: FixedQ32 = {raw: FixedQ32Unit - t.raw};
+    var wb = t;
+    if cosine.raw <= FixedQ32Unit - 1 {
+        var sine = fixed_q32_sqrt(fixed_q32_subtract(fixed_q32_from_int(1), fixed_q32_multiply(cosine, cosine)));
+        var angle = intgine_atan2(sine, cosine);
+        wa = fixed_q32_divide(intgine_sin(fixed_q32_multiply(wa, angle)), sine);
+        wb = fixed_q32_divide(intgine_sin(fixed_q32_multiply(wb, angle)), sine);
+    }
+    return {x: quaternion_weighted_lane(a.x, b.x, wa, wb), y: quaternion_weighted_lane(a.y, b.y, wa, wb),
+        z: quaternion_weighted_lane(a.z, b.z, wa, wb), w: quaternion_weighted_lane(a.w, b.w, wa, wb)};
+}

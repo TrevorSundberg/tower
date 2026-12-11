@@ -31,7 +31,7 @@ ends[1] = rotation(4294967,0,0,4294965149);
 ends[2] = rotation(-half,half,half,-half);
 var times: i64[7] = {0,1,unit / 4,half,3 * unit / 4,unit - 1,unit};
 var cursor: usize = 0;
-for (var i: usize = 0; i < sizeof(decltype(ends)) / sizeof(FixedRotation); ++i) {
+for (var i: usize = 0; i < countof(ends); ++i) {
     for (var t: usize = 0; t < sizeof(decltype(times)) / sizeof(i64); ++t) {
         var q = animation_rotation(from, ends[i], {raw: times[t]});
         if q.x.raw != reference[cursor] || q.y.raw != reference[cursor + 1] ||
