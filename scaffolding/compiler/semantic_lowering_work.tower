@@ -54,8 +54,8 @@ export fn semantic_lowering_kernel(result: SemanticLowering*): void {
     vector_init(u8, &context.token_text);
     fill(&context.scan, 0, sizeof(stack(void*)));
     vector_init(u8, &program.error);
-    context.control_prefix = sem_cat(&context, result.signature ? "aggregate value " : "control value ",
-        sem_cat(&context, sem_decimal(&context, convert(u64, result.ordinal)), "."));
+    context.control_prefix = sem_cat(&context, result.signature ? "va" : "v",
+        sem_cat(&context, sem_decimal(&context, convert(u64, result.ordinal)), "_"));
     if result.signature { sem_aggregate_function(&context, result.subject); }
     else {
         sem_lift_block(&context, result.block);

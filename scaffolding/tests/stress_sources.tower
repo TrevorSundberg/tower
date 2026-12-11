@@ -87,7 +87,7 @@ fn stress_workers(out: ByteBuffer*): void {
         stress_name(out, "fn typed", index, "(value:Shared*, extra:u64):decltype(value.value) { return value.value + extra + ");
         stress_name(out, "", index, "; }\n");
     }
-    stress_text(out, "var seed: u64 = 0;\nvar `control value 1.0`: u64 = 7;\nvar inferredType: decltype(identity(seed));\nvar total = comptime(identity(");
+    stress_text(out, "var seed: u64 = 0;\nvar v1_0: u64 = 3; var `v1_1`: u64 = 4;\nvar `control value 1.0`: u64 = v1_0 + `v1_1`;\nvar inferredType: decltype(identity(seed));\nvar total = comptime(identity(");
     stress_sum(out, "f", "(0)");
     stress_text(out, "));\nprint(total); print(`control value 1.0`);\nprint(comptime(comptime(10) + comptime(comptime(20) + 12)));\nprint(comptime(false ? comptime(1 / 0) : comptime(42)));\nprint(comptime(false && comptime(1 / 0 == 0)) ? 1 : 0);\nvar typed:Shared; typed.value=1; print(");
     stress_sum(out, "typed", "(&typed,0)"); stress_text(out, ");\n");

@@ -1,4 +1,6 @@
 import session;
+import backend.text;
+import library.vector;
 
 test() {
     var bundled = "new module";
@@ -8,4 +10,21 @@ test() {
     check_selection(bundled, "unknown old module", null, null, "unknown old module");
     check_selection(bundled, "", null, null, "");
     check_selection(bundled, "old\r\nmodule", "old\nmodule", null, bundled);
+
+    // A saved Match project can carry the previous Tower module alongside an
+    // already refreshed baseline. Only the complete stock module can upgrade.
+    var old = storage_source("tower_before_reflection");
+    defer free(old);
+    var upgraded = select_module(bundled, old, bundled, null, "tower");
+    defer free(upgraded);
+    assert(backend_equal(upgraded, bundled), "Refresh stock grammar used by range loops");
+    var edit: vector(u8);
+    defer vector_dispose(&edit);
+    assert(backend_text(&edit, old) && backend_text(&edit, "\nparse MyExpression = 'mine';\n"));
+    var kept = select_module(bundled, edit.data, bundled, null, "tower");
+    defer free(kept);
+    assert(backend_equal(kept, edit.data), "Keep user grammar edits");
+    var other = select_module(bundled, old, bundled, null, "my_module");
+    defer free(other);
+    assert(backend_equal(other, old), "Module identity scopes known releases");
 }

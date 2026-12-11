@@ -138,7 +138,7 @@ fn semantic_executable_kernel(result: SemanticExecutable*): void {
     context.preserve_clone_storage = true;
     context.control_reserved = context.control_names;
     context.control_names = null;
-    context.control_prefix = "staged function ";
+    context.control_prefix = "vf_";
     context.count = 0;
     context.node_limit -= result.context.count;
     sem_scratch_private(&context, result.context);

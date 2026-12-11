@@ -1,0 +1,162 @@
+import foundation;
+
+// This is an ordinary source module supplying Tower's surface language.
+// `import tower;` resolves this file, not the compiler or its Wasm binary.
+// An existing compiler reads these rules while compiling its successor;
+// the successor does not need to run before its own source can be compiled.
+// Calls may omit all `type` parameters when their exact types can be deduced
+// from runtime operands. This reuses ordinary call syntax and shared-node
+// specialization; explicit type arguments remain supported for ambiguity.
+// Ordinary Foundation var declarations carry named values. Mutation/escape
+// analysis and ordinary staged execution infer fixed compile-time bindings;
+// no extra declaration rule, keyword or accessor function is needed.
+
+parse CoreEnumMember |= $name:Identifier;
+
+// Structured surface control flow. Tower semantic lowering attaches only existing
+// Foundation operations to these shared nodes; every body is a lexical block.
+parse TowerMatchLiteral = Number | '-' Number | 'true' | 'false' | CoreLocation;
+parse TowerMatchPatterns = TowerMatchLiteral | TowerMatchPatterns '|' TowerMatchLiteral;
+parse TowerMatchArm = $patterns:TowerMatchPatterns '=>' $body:CoreBlock ','?;
+parse TowerMatchDefault = '_' '=>' $body:CoreBlock ','?;
+parse TowerMatch = 'match' $value:CoreValue '{' $arms:TowerMatchArm* $fallback:TowerMatchDefault '}';
+parse TowerWhile = 'while' $condition:CoreValue $body:CoreBlock;
+parse Statement |= TowerMatch | TowerWhile;
+
+// Higher-level expression grammar; Foundation itself keeps its small operands.
+parse Statement = ';';
+parse TowerExpression = CoreLocation | CoreCall | Number | FloatNumber | String | 'true' | 'false' | 'null'
+                       | '(' $value:TowerComma ')';
+[precedence(150, left)] parse TowerPostfixOperator = '++' | '--';
+[precedence(150, left)] parse TowerExpression |= $left:TowerExpression TowerPostfixOperator;
+[precedence(140, right)] parse TowerPrefixOperator = '+' | '-' | '!' | '~' | '&' | '++' | '--' | 'not' | 'compl' | 'bitand';
+[precedence(140, right)] parse TowerExpression |= TowerPrefixOperator $right:TowerExpression | '*' $right:TowerExpression;
+[precedence(140, right)] parse TowerExpression |= '*';
+[precedence(130, left)] parse TowerExpression |= $left:TowerExpression '*';
+[precedence(130, left)] parse TowerProductOperator = '/' | '%';
+[precedence(130, left)] parse TowerExpression |= $left:TowerExpression '*' $right:TowerExpression
+                        | $left:TowerExpression TowerProductOperator $right:TowerExpression;
+[precedence(120, left)] parse TowerAdditiveOperator = '+' | '-';
+[precedence(120, left)] parse TowerExpression |= $left:TowerExpression TowerAdditiveOperator $right:TowerExpression;
+[precedence(110, left)] parse TowerShiftOperator = '<<' | '>>' | '>>>';
+[precedence(110, left)] parse TowerExpression |= $left:TowerExpression TowerShiftOperator $right:TowerExpression;
+[precedence(100, left)] parse TowerExpression |= $left:TowerExpression '<=>' $right:TowerExpression;
+[precedence(90, left)] parse TowerRelationalOperator = '<' | '<=' | '>' | '>=';
+[precedence(90, left)] parse TowerExpression |= $left:TowerExpression TowerRelationalOperator $right:TowerExpression;
+[precedence(90, left)] parse TowerExpression |= $left:TowerExpression 'is' 'null'
+    => replace { $left == null };
+[precedence(90, left)] parse TowerExpression |= $left:TowerExpression 'is' 'not' 'null'
+    => replace { $left != null };
+[precedence(80, left)] parse TowerEqualityOperator = '==' | '!=' | 'not_eq';
+[precedence(80, left)] parse TowerExpression |= $left:TowerExpression TowerEqualityOperator $right:TowerExpression;
+[precedence(70, left)] parse TowerBitAndOperator = '&' | 'bitand';
+[precedence(70, left)] parse TowerExpression |= $left:TowerExpression TowerBitAndOperator $right:TowerExpression;
+[precedence(60, left)] parse TowerBitXorOperator = '^' | 'xor';
+[precedence(60, left)] parse TowerExpression |= $left:TowerExpression TowerBitXorOperator $right:TowerExpression;
+[precedence(50, left)] parse TowerBitOrOperator = '|' | 'bitor';
+[precedence(50, left)] parse TowerExpression |= $left:TowerExpression TowerBitOrOperator $right:TowerExpression;
+[precedence(40, left)] parse TowerAndOperator = '&&' | 'and';
+[precedence(40, left)] parse TowerExpression |= $left:TowerExpression TowerAndOperator $right:TowerExpression;
+[precedence(30, left)] parse TowerOrOperator = '||' | 'or';
+[precedence(30, left)] parse TowerExpression |= $left:TowerExpression TowerOrOperator $right:TowerExpression;
+[precedence(20, right)] parse TowerExpression |= $left:TowerExpression '??' $right:TowerExpression;
+[precedence(10, right)] parse TowerExpression |= $condition:TowerExpression '?' $body:TowerComma ':' $otherwise:TowerExpression;
+[precedence(10, right)] parse TowerAssignmentOperator = '=' | '+=' | '-=' | '*=' | '/=' | '%=' | '<<=' | '>>=' | '>>>=' | '&=' | '^='
+                               | '|=' | '&&=' | '||=' | '??=' | 'and_eq' | 'xor_eq' | 'or_eq';
+[precedence(10, right)] parse TowerExpression |= $left:TowerExpression TowerAssignmentOperator $right:TowerExpression;
+parse TowerComma = TowerExpression | $left:TowerComma ',' $right:TowerExpression;
+// Invoke computed function values without adding precedence to Foundation.
+parse TowerInvoke = '(' $callee:TowerComma ')' '(' $args:CoreArguments? ')'
+                  | $callee:CoreCall '(' $args:CoreArguments? ')'
+                  | $callee:TowerInvoke '(' $args:CoreArguments? ')';
+parse TowerExpression |= TowerInvoke;
+[precedence(150, left)] parse TowerNullAccess = $base:TowerExpression '?.' $field:Identifier
+                       | $base:TowerExpression '?[' $index:TowerExpression ']';
+[precedence(150, left)] parse TowerNullAccess |= $base:TowerNullAccess '.' $field:Identifier
+                        | $base:TowerNullAccess '[' $index:TowerExpression ']';
+parse TowerExpression |= TowerNullAccess;
+parse CoreLocation |= '(' $base:TowerComma ')' '.' $field:Identifier
+                     | '(' $base:TowerComma ')' '[' $index:TowerExpression ']'
+                     | $base:CoreCall '.' $field:Identifier | $base:CoreCall '[' $index:TowerExpression ']';
+parse CoreLocation |= $base:TowerInvoke '.' $field:Identifier | $base:TowerInvoke '[' $index:TowerExpression ']';
+// Disable the Foundation binary alternative before activating nested operands.
+parse CoreValue = CoreOperand;
+parse CoreCallArgument = CoreOperand;
+parse CoreOperand = TowerExpression;
+// Unevaluated type query. Semantic resolution uses ordinary bindings/types;
+// canonical Foundation spells the resolved type, with no runtime query call.
+parse TowerDecltype = 'decltype' '(' $value:TowerExpression ')';
+parse CoreType |= TowerDecltype;
+parse TowerExpression |= TowerDecltype;
+parse TowerComptime = 'comptime' '(' $value:TowerExpression ')';
+parse TowerExpression |= TowerComptime;
+// Element count of a fixed-size array as a usize constant. Like decltype, the
+// operand is checked for its type and never evaluated.
+parse TowerCountof = 'countof' '(' $value:TowerExpression ')';
+parse TowerExpression |= TowerCountof;
+// Field address on a zero-based record pointer, measured in target bytes.
+// Taking the address reads layout and never loads the field's value.
+parse TowerExpression |= 'offsetof' '(' $record:TowerExpression ',' $field:Identifier ')'
+    => replace { bits(usize, &(bits($record *, convert(usize, 0))).$field) };
+// Type positions accept the same operands as calls. Semantic parameter roles
+// decide whether an operand denotes a type or a staged integer value.
+parse CoreTypeArgument = CoreOperand;
+parse CoreArrayCount = CoreOperand;
+// Contextual zero value. Aggregate defaults initialize their destination in place.
+parse TowerDefault = 'default' | 'default' '(' $type:CoreType ')';
+parse TowerExpression |= TowerDefault;
+// Aggregate construction initializes destination storage, including value temporaries.
+// Bare braces require an entry so an empty statement block stays unambiguous.
+parse TowerInitializerDefault = '..' 'default';
+parse TowerInitializerField = $name:Identifier ':' $value:CoreValue;
+parse TowerInitializerEntry = TowerInitializerField | TowerInitializerDefault;
+parse TowerInitializerEntries = TowerInitializerEntry | TowerInitializerEntries ',' TowerInitializerEntry;
+// Reuse the comma expression prefix shared with a block's first statement.
+// Inside braces its top-level operands are separate positional elements.
+parse TowerInitializerFields = TowerInitializerEntries ','? | $elements:TowerComma ','?;
+// A nonempty block starts with its first statement rather than reducing an
+// empty Statement* before that token. This lets ':' distinguish named fields.
+parse CoreBlock = '{' '}' | '{' Statement Statement* '}';
+parse TowerInitializer = '{' $fields:TowerInitializerFields '}'
+    | 'init' '(' $type:CoreType ')' '{' $fields:TowerInitializerFields '}'
+    | 'init' '(' $type:CoreType ')' '{' '}' @ 160 right;
+parse TowerExpression |= TowerInitializer;
+parse TowerExpressionStatement = $value:TowerComma ';';
+parse TowerDefer = 'defer' $body:TowerExpressionStatement | 'defer' $body:CoreBlock;
+// A scoped initializer, a bool test before each iteration, and an update after
+// the body (including continue). Empty clauses mean no initialization/test/update.
+// Borrowed finite traversal resolves ordinary functions on the nominal owner.
+parse TowerIterationBorrow = '&';
+parse TowerForeach = 'foreach' '(' 'var' $borrow:TowerIterationBorrow? $name:Identifier 'in' $source:CoreValue ')' $body:CoreBlock;
+parse TowerForInitial = CoreDeclare | TowerExpressionStatement | ';';
+parse TowerForCondition = TowerComma?;
+parse TowerForStep = TowerComma?;
+parse TowerFor = 'for' '(' $initial:TowerForInitial $condition:TowerForCondition ';' $step:TowerForStep ')' $body:CoreBlock;
+// Share the call prefix until the following block distinguishes a declaration.
+// The semantic header requires precisely test(). Existing bindings named test
+// still use ordinary identifier and call syntax.
+parse TowerTest = $head:CoreCall $body:CoreBlock;
+// Reuse the ordinary conditional and block grammar. At module scope the
+// selected block contributes declarations to its enclosing module.
+parse TowerConditionalDeclaration = 'comptime' $selection:CoreIf;
+parse Statement = CoreDeclare | CoreBlock | CoreIf | CoreLoop | CoreBreak | CoreContinue | CoreFunction
+                 | CoreReturn | CoreStruct | CoreEnum | CoreExternal | CoreExport
+                 | TowerMatch | TowerWhile | TowerFor | TowerForeach | TowerDefer
+                 | TowerExpressionStatement | CoreAttributed | TowerTest | TowerConditionalDeclaration;
+// Counted traversal expands to the existing checked for-loop. The half-open
+// interval keeps the familiar lower-inclusive, upper-exclusive convention and
+// follows the expression evaluation rules of that loop: the start runs once and
+// the end is re-read before every test. Without a declared type the counter
+// takes the common type of both bounds, so a literal bound follows a typed
+// peer exactly as it does in a comparison. `decltype` evaluates nothing.
+parse Statement |= 'for' '(' 'var' $name:Identifier '=' $start:TowerExpression '..' $end:TowerExpression ')' $body:CoreBlock
+    => replace { for (var $name: decltype($start + $end) = $start; $name < $end; $name += 1) $body };
+parse Statement |= 'for' '(' 'var' $name:Identifier ':' $type:CoreType '=' $start:TowerExpression '..' $end:TowerExpression ')' $body:CoreBlock
+    => replace { for (var $name: $type = $start; $name < $end; $name += 1) $body };
+
+// Storage size of an unevaluated expression on the selected target.
+// Bind at the unary tier. The quoted name calls the Foundation builtin.
+[precedence(140, right)] parse TowerExpression |= 'sizeof' $operand:TowerExpression
+    => replace { `sizeof`($operand) };
+parse TowerExpression |= 'bytesof' '(' $value:TowerExpression ')'
+    => replace { `sizeof`(decltype($value)) };

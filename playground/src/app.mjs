@@ -171,7 +171,7 @@ const diagnosticDelay = new DiagnosticDelay((channel, value) => {
   else { $(channel).textContent = value ?? ''; $(channel).hidden = value === null; }
 });
 const reportProblem = (channel, value) => diagnosticDelay.update(channel, value, documentRevision);
-let foundation = '', bundledFoundation = '', editingModule = '', bedrock = '', bundledBedrock = '', bundledTower = '', bundledBuiltins = {};
+let foundation = '', bundledFoundation = '', editingModule = '', bedrock = '', bundledBedrock = '', bundledBuiltins = {};
 let documentLoadId = 0;
 const replacedStdinExamples = new Set(['example:fare','example:byte_inspector']);
 let editorExtensions, projects = [], project, storage, activePath = '', saveSequence = 0;
@@ -1419,7 +1419,7 @@ async function loadExampleProjects() {
   }));
   const exampleProjects = activeExamples.concat(archivedExamples);
   bundledBuiltins = builtins;
-  bundledBedrock = builtins.bedrock; bundledFoundation = builtins.foundation; bundledTower = builtins.tower;
+  bundledBedrock = builtins.bedrock; bundledFoundation = builtins.foundation;
   for (const {id, files} of exampleProjects) {
     exampleSources.set(id, new Map(files.map(({path, text}) => [path, text])));
     if (files.length === 1) bundledExamples.set(files[0].path, files[0].text);
@@ -1509,7 +1509,7 @@ async function start() {
     if (!localStorage.getItem('tower-project-migrated-v1')) {
       const old = JSON.parse(localStorage.getItem('tower-playground-document-v1') || 'null');
       const text = old?.source ?? localStorage.getItem('tower-playground-source-v1');
-      const savedBedrock = await selectFoundation(bundledBedrock, localStorage.getItem('tower-playground-bedrock-v1'), localStorage.getItem('tower-playground-bedrock-base-v1'));
+      const savedBedrock = await selectFoundation(bundledBedrock, localStorage.getItem('tower-playground-bedrock-v1'), localStorage.getItem('tower-playground-bedrock-base-v1'), {moduleName:'bedrock'});
       const savedFoundation = await selectFoundation(bundledFoundation, localStorage.getItem('tower-playground-foundation-v1'), localStorage.getItem('tower-playground-foundation-base-v1'), {bedrock:savedBedrock});
       if (text !== null || savedBedrock !== bundledBedrock || savedFoundation !== bundledFoundation) {
         const legacy = newProject('Recovered workspace', {bedrock:savedBedrock, foundation:savedFoundation}, [{path:old?.filename || [...bundledExamples].find(([,source]) => source === text)?.[0] || 'scratch.tower', text:text ?? bundledExamples.get('foreach.tower')}]);
@@ -1537,10 +1537,13 @@ async function start() {
         catch (error) { $('project-storage').textContent = 'Not saved: ' + error.message; }
       }
     }
-    p.builtins.bedrock = await selectFoundation(bundledBedrock, p.builtins.bedrock, p.baseline?.bedrock ?? null);
-    p.builtins.foundation = await selectFoundation(bundledFoundation, p.builtins.foundation, p.baseline?.foundation ?? null, {bedrock:p.builtins.bedrock});
-    p.builtins.tower = await selectFoundation(bundledTower, p.builtins.tower ?? null, p.baseline?.tower ?? null);
-    for (const [name, text] of Object.entries(builtins)) p.builtins[name] = await selectFoundation(text, p.builtins[name] ?? null, p.baseline?.[name] ?? null);
+    // Upgrade Bedrock first so Foundation can compare inherited lexer declarations.
+    p.builtins.bedrock = await selectFoundation(bundledBedrock, p.builtins.bedrock, p.baseline?.bedrock ?? null, {moduleName:'bedrock'});
+    for (const [name, text] of Object.entries(builtins)) {
+      if (name === 'bedrock') continue;
+      p.builtins[name] = await selectFoundation(text, p.builtins[name] ?? null, p.baseline?.[name] ?? null,
+        {moduleName:name, bedrock:name === 'foundation' ? p.builtins.bedrock : undefined});
+    }
     p.baseline = {...builtins};
   }
   editorExtensions = [

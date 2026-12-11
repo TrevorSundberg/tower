@@ -58,8 +58,8 @@ fn semantic_evaluation_prepare_kernel(result: SemanticEvaluationWork*): void {
     vector_init(&context.token_text);
     fill(&context.scan, 0, sizeof(stack(void*)));
     vector_init(&program.error);
-    context.control_prefix = sem_cat(&context, result.cloning ? "control clone " : "control stage ",
-        sem_cat(&context, sem_decimal(&context, convert(u64, result.ordinal)), "."));
+    context.control_prefix = sem_cat(&context, result.cloning ? "vk" : "vs",
+        sem_cat(&context, sem_decimal(&context, convert(u64, result.ordinal)), "_"));
     if sem_ok(&context) {
     if result.cloning { sem_evaluation_clone_expression(&context, result.evaluation); }
     else {

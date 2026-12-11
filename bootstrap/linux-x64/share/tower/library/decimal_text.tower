@@ -1,0 +1,66 @@
+import tower;
+
+// Decimal text for integers. Each writer stores the most significant digit
+// first at `out` and returns the number of bytes written. It writes no
+// terminator. A caller that needs a C string appends its own zero byte.
+var DecimalBase: u64 = 10;
+var DecimalZero: u8 = 48;
+var DecimalMinus: u8 = 45;
+// A u64 has at most twenty digits. DecimalText also reserves space for a sign.
+var DecimalDigitCapacity: usize = 20;
+var DecimalTextCapacity: usize = 21;
+var DecimalDigits: type = u8[DecimalDigitCapacity];
+var DecimalText: type = u8[DecimalTextCapacity];
+
+fn decimal_digit_count(value: u64): usize {
+    var count: usize = 1;
+    var limit = DecimalBase;
+    // Stop at the widest power of ten that still fits in 64 bits.
+    while value >= limit {
+        count++;
+        if count == DecimalDigitCapacity { break; }
+        limit *= DecimalBase;
+    }
+    return count;
+}
+
+// `out` must hold the digits of `value`. DecimalDigits fits any u64.
+fn decimal_unsigned(out: u8*, value: u64): usize {
+    var count = decimal_digit_count(value);
+    var at = count;
+    loop {
+        out[--at] = DecimalZero + convert(u8, value % DecimalBase);
+        value /= DecimalBase;
+        if at == 0 { break; }
+    }
+    return count;
+}
+
+// Leading zeros widen the text to at least `minimum` digits. `out` must hold
+// the larger of `minimum` and DecimalDigitCapacity bytes.
+fn decimal_unsigned_padded(out: u8*, value: u64, minimum: usize): usize {
+    var count = decimal_digit_count(value);
+    var zeros: usize = 0;
+    if count < minimum { zeros = minimum - count; }
+    for (var at: usize = 0; at < zeros; at++) { out[at] = DecimalZero; }
+    return zeros + decimal_unsigned(out + zeros, value);
+}
+
+// A negative value starts with a minus sign. `out` must hold DecimalTextCapacity bytes.
+fn decimal_signed(out: u8*, value: i64): usize {
+    var magnitude = bits(u64, value);
+    if value >= 0 { return decimal_unsigned(out, magnitude); }
+    out[0] = DecimalMinus;
+    return 1 + decimal_unsigned(out + 1, 0 - magnitude);
+}
+
+// Format the low `width` bits of `raw` as an integer of that width, where
+// `width` is 1 through 64. A signed value takes its sign from the top bit of
+// the width. `out` must hold DecimalTextCapacity bytes.
+fn decimal_integer_bits(out: u8*, raw: u64, width: u32, signed: bool): usize {
+    var mask = ~convert(u64, 0) >> (64 - width);
+    var value = raw & mask;
+    if !signed || value <= mask >> 1 { return decimal_unsigned(out, value); }
+    out[0] = DecimalMinus;
+    return 1 + decimal_unsigned(out + 1, (0 - value) & mask);
+}

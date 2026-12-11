@@ -4,14 +4,18 @@ import backend.text;
 // Sources and results are owned UTF-8 copies. Null represents a missing
 // storage key. An empty string is a saved document with zero bytes.
 extern fn storage_source(name: u8*): u8*;
-extern fn storage_start(bundled: u8*, saved: u8*, baseline: u8*, bedrock: u8*): void;
+extern fn storage_start(bundled: u8*, saved: u8*, baseline: u8*, bedrock: u8*, module_name: u8*): void;
 extern fn storage_pending(): bool;
 extern fn storage_result(): u8*;
 
-fn select_foundation(bundled: u8*, saved: u8*, baseline: u8*, bedrock: u8*): u8* {
-    storage_start(bundled, saved, baseline, bedrock);
+fn select_module(bundled: u8*, saved: u8*, baseline: u8*, bedrock: u8*, module_name: u8*): u8* {
+    storage_start(bundled, saved, baseline, bedrock, module_name);
     while storage_pending() {}
     return storage_result();
+}
+
+fn select_foundation(bundled: u8*, saved: u8*, baseline: u8*, bedrock: u8*): u8* {
+    return select_module(bundled, saved, baseline, bedrock, "foundation");
 }
 
 fn check_selection(bundled: u8*, saved: u8*, baseline: u8*, bedrock: u8*, wanted: u8*): void {

@@ -944,7 +944,7 @@ fn sem_body_restore(c: SemanticContext*, local: SemanticBodyScope*): void {
 fn sem_body_scope_begin(c: SemanticContext*, ordinal: usize): void {
     c.control_reserved = c.control_names;
     c.control_names = null;
-    c.control_prefix = sem_cat(c, "control check ", sem_cat(c, sem_decimal(c, convert(u64, ordinal)), "."));
+    c.control_prefix = sem_cat(c, "vc", sem_cat(c, sem_decimal(c, convert(u64, ordinal)), "_"));
     if !sem_ok(c) { return; }
     c.deferred = null;
     c.deferring = 0;

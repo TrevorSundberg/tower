@@ -1,7 +1,16 @@
 const normalized = source => source.replaceAll('\r', '');
 // Exact content identity of the bundled module before struct support. Older
 // playground versions saved even unmodified defaults without a baseline key.
-const legacyDefaults = new Set(['3c33bbb4e094c4982f21e9c8d33af988c4b130be4deee75b67958153aa956e33']);
+const legacyDefaults = new Map([
+  ['foundation', new Set(['3c33bbb4e094c4982f21e9c8d33af988c4b130be4deee75b67958153aa956e33'])],
+  // The stock range-loop releases used the compiler's former decltype production.
+  ['tower', new Set([
+    '7ae39acffdb4227bd908302e567e42713d48bbcdf03beed588d0ff7ffe5a9e28',
+    '51876098a0813018afd35844a0a06a4320ea3c8f9ab64ffe34b367cf89f426d5',
+    '37613d0ace1c78af752ad3bd479869e7e31c1892ec218c60505ff637c3b8dd8a',
+  ])],
+  ['foundation_syntax', new Set(['cf9fcb35085bfc7ae767a40348befeffbfca9fd89920460977586e4bae33f28b'])],
+]);
 // Versioned migration of the old bundled lexical preamble, not a Tower parser.
 // Only these known headers and complete one-line legacy declarations qualify.
 // Unknown syntax stops the preamble scan; custom declarations are kept verbatim.
@@ -49,15 +58,16 @@ function upgradeLegacyFoundation(bundled, saved, bedrock) {
   return currentHeader + '\n' + kept.join('\n') + '\n' + body;
 }
 
-export async function selectFoundation(bundled, saved, baseline, { bedrock } = {}) {
+export async function selectFoundation(bundled, saved, baseline, { bedrock, moduleName = 'foundation' } = {}) {
   if (saved === null) return bundled;
   if (normalized(saved) === normalized(bundled) || (baseline !== null && normalized(saved) === normalized(baseline))) return bundled;
   // Recognized old defaults still upgrade if an older UI already overwrote the
   // baseline key while preserving the old document.
-  if (globalThis.crypto?.subtle) {
+  const known = legacyDefaults.get(moduleName);
+  if (known && globalThis.crypto?.subtle) {
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(normalized(saved)));
     const hash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
-    if (legacyDefaults.has(hash)) return bundled;
+    if (known.has(hash)) return bundled;
   }
   return upgradeLegacyFoundation(bundled, saved, bedrock);
 }

@@ -100,7 +100,7 @@ fn sem_control_name(c: SemanticContext*): u8* {
             if !sem_ok(c) { return default; }
         }
     }
-    var prefix = c.control_prefix == null ? "control value ": c.control_prefix;
+    var prefix = c.control_prefix == null ? "vg_": c.control_prefix;
     var index = c.control_names.count;
     loop {
         var name = sem_cat(c, prefix, sem_decimal(c, convert(u64, index)));

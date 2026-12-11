@@ -30,7 +30,9 @@ fn constant_address_check(width: u32, parses: usize, response: u8*, ir: u8*, fou
         ? "store i8 19, ptr inttoptr (i32 sub (i32 add (i32 ptrtoint (ptr @tower.global.storage to i32), i32 4), i32 1) to ptr)"
         : "store i8 19, ptr inttoptr (i64 sub (i64 add (i64 ptrtoint (ptr @tower.global.storage to i64), i64 4), i64 1) to ptr)";
     assert(ir != null && strstr(ir, store) != null, "Store at the guest-width global address plus four minus one");
-    assert(foundation != null && strstr(foundation, width == 4 ? ": u32 = 3;" : ": u64 = 3;") != null
+    assert(foundation != null && strstr(foundation, "var v1_0:") != null
+        && strstr(foundation, "control value ") == null, "Reparsed Foundation uses compact temporary names");
+    assert(strstr(foundation, width == 4 ? ": u32 = 3;" : ": u64 = 3;") != null
         && strstr(foundation, ": u8 = 19;") != null, "Foundation retains the last byte displacement and value");
 }
 
