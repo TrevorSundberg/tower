@@ -1,3 +1,4 @@
+import {fixtureModules} from './backend_text_modules.mjs';
 import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {TowerWASI, WASIExit} from '../src/wasi-host.mjs';
@@ -10,7 +11,7 @@ const directory = 'playground/src/';
 const read = path => readFile(new URL(path, root));
 const source = async path => ({path, text:(await read(path)).toString('utf8')});
 const modules = ['bedrock', 'foundation_syntax', 'types', 'foundation', 'tower',
-  'library/testing', 'library/test_fixtures'];
+  ...fixtureModules];
 const builtins = Object.fromEntries(await Promise.all(modules.map(async name =>
   [name, (await source('scaffolding/' + name + '.tower')).text])));
 const compiler = await WebAssembly.compile(await readFile(process.env.TOWER_TEST_WASM ||

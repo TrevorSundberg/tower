@@ -1,4 +1,4 @@
-import {backendTextModules} from './backend_text_modules.mjs';
+import {backendTextModules, fixtureModules} from './backend_text_modules.mjs';
 import {test} from 'node:test';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {loadTower} from '../src/tower-host.mjs';
@@ -122,7 +122,7 @@ async function runPlatformChecks(entry, programs, {expected, independent, canoni
       return pointer;
     },
   };
-  const modules = ['library/testing', 'library/test_fixtures', ...backendTextModules];
+  const modules = [...fixtureModules, ...backendTextModules];
   const files = await Promise.all(modules.map(async name => ({
     path:'.tower/' + name + '.tower', text:await source('scaffolding/' + name),
   })));

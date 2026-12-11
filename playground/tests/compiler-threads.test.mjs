@@ -1,4 +1,4 @@
-import {backendTextModules} from './backend_text_modules.mjs';
+import {backendTextModules, testDataModules} from './backend_text_modules.mjs';
 import {test} from 'node:test';
 import {Worker} from 'node:worker_threads';
 import {readFileSync} from 'node:fs';
@@ -29,7 +29,7 @@ async function selected(name, imports, settle) {
   const entry = 'compiler_threads.tower', suffix = '_' + name + '_test.tower';
   const files = await Promise.all([entry, 'compiler_threads' + suffix].map(async path =>
     ({path, text:await readFile(new URL(path, import.meta.url), 'utf8')})));
-  const modules = ['bedrock','foundation_syntax','types','foundation','tower','library/testing','library/test_data',...backendTextModules];
+  const modules = ['bedrock','foundation_syntax','types','foundation','tower',...testDataModules,...backendTextModules];
   const builtins = await readModules(modules);
   const image = await readFile(process.env.TOWER_TEST_WASM || 'build/browser-wasi/tower.wasm');
   const checks = await loadTower(image, undefined, builtins.foundation, undefined, builtins.bedrock,

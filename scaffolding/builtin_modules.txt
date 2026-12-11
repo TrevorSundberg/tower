@@ -5,6 +5,7 @@ types.tower
 tower.tower
 library/ar_archive.tower
 library/arithmetic.tower
+library/byte_span.tower
 library/bytes.tower
 library/bytes_interface.tower
 library/bytes_types.tower

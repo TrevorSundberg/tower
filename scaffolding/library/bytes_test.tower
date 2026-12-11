@@ -1,5 +1,6 @@
 import library.testing;
 import bytes;
+import byte_span;
 import bytes_types;
 
 test() {
@@ -9,6 +10,8 @@ test() {
     assert(bytes_compare(&right[0], 3, &left[0], 3) > 0, "Byte spans reverse their order");
     assert(bytes_compare(&left[0], 3, &left[0], 3) == 0, "Equal byte spans compare equal");
     assert(bytes_compare(&left[0], 2, &left[0], 3) < 0, "A matching prefix sorts before its extension");
+    assert(bytes_equal(null, null, 0) && bytes_equal(&left[0], &right[0], 2), "Equality reads only the supplied count");
+    assert(!bytes_equal(&left[0], &right[0], 3), "Equality includes the final byte");
     assert(bytes_compare(null, 0, null, 0) == 0, "Empty null spans compare equal");
     assert(bytes_compare(null, 0, &left[0], 1) < 0, "An empty span sorts before a nonempty span");
 }

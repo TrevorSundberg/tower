@@ -127,7 +127,7 @@ async function check(entry) {
   const modules = ['library/testing', ...backendTextModules,
     'compiler/format_diagnostic_cases/session', caseRoot + 'grammar'];
   if (entry !== 'grammar') modules.push(caseRoot + entry);
-  if (['lexicon', 'local_override', 'quoted_capture'].includes(entry)) modules.push('library/test_fixtures');
+  if (['lexicon', 'local_override', 'quoted_capture'].includes(entry)) modules.push('library/test_fixtures', 'library/byte_span');
   if (['local_override', 'quoted_capture'].includes(entry)) modules.push(caseRoot + 'round_trip');
   const companion = caseRoot + entry + '_test';
   const files = [...modules, companion].map(name => ({path:'.tower/' + name + '.tower', text:source(name + '.tower')}));

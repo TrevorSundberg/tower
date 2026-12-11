@@ -1,4 +1,4 @@
-import {backendTextModules} from './backend_text_modules.mjs';
+import {backendTextModules, fixtureModules, testDataModules} from './backend_text_modules.mjs';
 // Existing host tests supply explicit source capabilities to the Tower loader.
 // These wrappers only transport files; imports are parsed/resolved by Tower.
 import {readFile} from 'node:fs/promises';
@@ -21,7 +21,9 @@ function sources(directory = '') {
 }
 export const files = sources();
 export const backendTextPaths = backendTextModules.map(name => `.tower/${name}.tower`);
-export const backendTestPaths = new Set([...backendTextPaths, '.tower/library/testing.tower', '.tower/library/test_fixtures.tower']);
+export const fixtureLibraryPaths = fixtureModules.map(name => `.tower/${name}.tower`);
+export const testDataPaths = testDataModules.map(name => `.tower/${name}.tower`);
+export const backendTestPaths = new Set([...backendTextPaths, ...fixtureLibraryPaths]);
 Object.assign(builtins, Object.fromEntries(files.filter(file => /^\.tower\/(?:[^/]+|types\/[^/]+)\.tower$/.test(file.path)).map(file => [file.path.slice('.tower/'.length, -'.tower'.length), file.text])));
 export async function loadTower(bytes, log, bootstrap, foundation, bedrock = builtins.bedrock, options = {}) {
   if (process.env.TOWER_TEST_WASM) bytes = await readFile(process.env.TOWER_TEST_WASM);

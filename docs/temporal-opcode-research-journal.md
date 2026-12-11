@@ -217512,3 +217512,26 @@ instructions; a `parse` declaration costs about 0.9G because it rebuilds the
 module grammar.
 Formatting is idempotent. A captured `Statement` initializer puts the
 declaration's own `;` on its own line.
+
+### Borrowed byte equality in fixtures and Intgine
+
+The fixture and SHA-256 test helpers now share the allocation-free
+`library.byte_span` implementation with the Intgine event store. The first
+attempt imported the whole byte-buffer implementation. Its allocator symbol
+`tower_reallocate` prevented the native SHA-256 test guest from linking.
+The new helper depends only on the language prelude. The fixture grants in
+the browser include its source. The event store compares the size tag and
+the full 16-byte array. The event test changes each independently.
+
+On Linux x64 at base 6362996a1 the native SHA-256 owner passed ten cases
+each at one and four jobs with its ordinary test runtime. The three direct
+byte-buffer cases passed, and the Intgine event-store executable matched
+the prior stdout. A paired x64 program compared ten million 16-byte spans
+and half a million 4096-byte spans with alternating equal and single-byte
+different inputs and an unaligned right pointer. The baseline and shared
+helpers produced byte-identical executables with Clang 19 and the checked-in
+compiler. Both printed 5000000 and 250000. Five runs per variant on CPU 2
+took 0.26 seconds each. All comparisons used caller-owned storage.
+A focused Node run of the Bedrock whitespace case rejected the fixture at
+byte 41 until its explicit source list included the new library module.
+With the grant restored, the same case passed against the packaged Wasm compiler.

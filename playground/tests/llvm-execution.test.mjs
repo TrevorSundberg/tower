@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {backendTextPaths, builtins, files, loadTower, loadTowerBytes, generatedSource, loadLLVM, executeWasm} from './compiler-fixtures.mjs';
+import {backendTestPaths, builtins, files, loadTower, loadTowerBytes, generatedSource, loadLLVM, executeWasm} from './compiler-fixtures.mjs';
 import {loadTower as createTower} from '../src/tower-host.mjs';
 import {platformImports} from '../src/platform.mjs';
 import {copyText, guestString} from './guest_text.mjs';
@@ -164,8 +164,7 @@ function* pipeline(row, source, sample, phase, save) {
 
 let sample, assertionHost;
 async function openAssertions() {
-  const inputs = files.filter(({path}) => ['.tower/library/testing.tower', '.tower/library/test_fixtures.tower',
-    ...backendTextPaths].includes(path));
+  const inputs = files.filter(({path}) => backendTestPaths.has(path));
   for (const path of ['observations.tower', 'pipeline_test.tower', 'wasm_result_test.tower'])
     inputs.push({path, text:(await read(fixtures + path)).toString()});
 

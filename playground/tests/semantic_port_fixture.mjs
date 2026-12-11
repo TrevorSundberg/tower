@@ -2,7 +2,7 @@ import {after, test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {readFile, writeFile, mkdir} from 'node:fs/promises';
 import {loadTower as createTower} from '../src/tower-host.mjs';
-import {backendTextPaths, builtins, executeWasm, files} from './compiler-fixtures.mjs';
+import {backendTestPaths, builtins, executeWasm, files} from './compiler-fixtures.mjs';
 import {fixtureSource, guestString, openLLVM, openTower, requireStatus, runSelectedTest} from './compiler_test_host.mjs';
 
 const root = '.tower/tests/';
@@ -60,8 +60,7 @@ const imports = {
 };
 
 const assertionFiles = files.filter(({path}) => (path.startsWith(cases) && path.endsWith('_test.tower')) ||
-  [cases + 'results.tower', '.tower/library/testing.tower', '.tower/library/test_fixtures.tower',
-   ...backendTextPaths].includes(path));
+  path === cases + 'results.tower' || backendTestPaths.has(path));
 const checks = await createTower(await readFile(process.env.TOWER_TEST_WASM ||
   new URL('../../build/browser-wasi/tower.wasm', import.meta.url)), undefined, builtins.foundation,
   undefined, builtins.bedrock, {tower:builtins.tower, builtins, imports, threads:{capacity:1}, project:{files:assertionFiles}});

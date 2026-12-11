@@ -11,6 +11,11 @@ var spawn = crude_spawn_id_authored(source);
 var event = event_create(HealthData, 12, EventKind.HealthUpdated, source, 2, {current: 37, maximum: 50},
     target, spawn, default, CrudeEventDeliveryMode.PredictiveWithResolution);
 require(event.status == CrudeEventStatus.Predicted && event.payload.size == 8, "event creation");
+var changed = event.payload;
+changed.bytes[CrudeEventPayloadCapacity - 1] ^= 1;
+require(!crude_event_data_equals(event.payload, changed), "event identity includes the entire payload storage");
+changed = event.payload; changed.size--;
+require(!crude_event_data_equals(event.payload, changed), "event identity includes its size");
 var store: CrudeEventStore = default;
 crude_event_store_init(&store);
 var read = event;

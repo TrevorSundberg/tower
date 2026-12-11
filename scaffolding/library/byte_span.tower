@@ -1,0 +1,9 @@
+import tower;
+
+// Compare exactly count bytes. For count zero either pointer may be null.
+fn bytes_equal(left: u8*, right: u8*, count: usize): bool {
+    for (var index: usize = 0; index < count; ++index) {
+        if left[index] != right[index] { return false; }
+    }
+    return true;
+}

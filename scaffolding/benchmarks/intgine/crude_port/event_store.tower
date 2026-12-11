@@ -1,6 +1,7 @@
 import tower;
 import abstractions;
 import event_payload;
+import ...library.byte_span;
 
 // IntgineEventData is a fixed 16-byte payload with an explicit size. The
 // event id owns the payload schema, so callers cannot reinterpret a payload
@@ -48,11 +49,7 @@ struct CrudeEventStore {
 }
 
 fn crude_event_data_equals(left: CrudeEventData, right: CrudeEventData): bool {
-    if left.size != right.size { return false; }
-    for (var i: usize = 0; i < CrudeEventPayloadCapacity; ++i) {
-        if left.bytes[i] != right.bytes[i] { return false; }
-    }
-    return true;
+    return left.size == right.size && bytes_equal(&left.bytes[0], &right.bytes[0], CrudeEventPayloadCapacity);
 }
 
 fn crude_event_store_init(value: CrudeEventStore*): void {

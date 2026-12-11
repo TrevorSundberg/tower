@@ -197,6 +197,10 @@ module replaced the local digit loops in `compiler/format.tower`,
 and `library/ar_archive.tower`; their existing format, driver, execution and
 linker tests cover the moved call sites.
 
+### Shared byte-equality helpers
+
+Import `library.byte_span` to call `bytes_equal(left, right, count)` on borrowed bytes. The count may be zero with null pointers. The SHA-256 and fixture helpers use this operation. Intgine event identity checks the size tag and all 16 payload bytes, including bytes beyond the tagged size.
+
 ### Aggregate initialization
 
 Run `towerc --test scaffolding/compiler/semantic_aggregates.tower --test-details`

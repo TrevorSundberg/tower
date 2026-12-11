@@ -1,12 +1,8 @@
 import tower;
+import byte_span;
 
 fn test_bytes_equal(left: u8*, right: u8*, count: usize): bool {
-    for (var index: usize = 0; index < count; ++index) {
-        if left[index] != right[index] {
-            return false;
-        }
-    }
-    return true;
+    return bytes_equal(left, right, count);
 }
 
 fn test_xorshift32(state: u32*): u32 {

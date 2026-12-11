@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile, readdir} from 'node:fs/promises';
-import {files, runToEnd} from './compiler-fixtures.mjs';
+import {files, fixtureLibraryPaths, runToEnd} from './compiler-fixtures.mjs';
 import {fixtureSource, guestString, openTower, requireStatus, runSelectedTest} from './compiler_test_host.mjs';
 
 const owner = '.tower/compiler/syntax_session_format';
@@ -57,7 +57,7 @@ const checks = await openTower({imports:{
 // second copy of the production parser inside the assertion interpreter.
 const cases = owner + '_cases';
 checks.configureModules({files:files.filter(({path}) => path.startsWith(cases) ||
-  path === '.tower/library/testing.tower' || path === '.tower/library/test_fixtures.tower')});
+  fixtureLibraryPaths.includes(path))});
 function check(name) {
   runSelectedTest(checks, cases + '.tower', undefined, {suffix:'_' + name + '_test.tower'});
 }
