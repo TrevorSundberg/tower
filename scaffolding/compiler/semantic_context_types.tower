@@ -90,12 +90,13 @@ var EditorTypeOrValue: u32 = 6;
 // Default resource policy for attached semantic payloads, not a language/node
 // index limit or a bound on the entire process heap. Callers may supply another
 // explicit budget through semantic_compile_budget.
-// The compiler semantic provider needs 391866 newly attached 344-byte payloads
-// (128.56 MiB), including joined aggregate/expression lowering. Allow 160 MiB
-// with bounded headroom; this is not an up-front allocation. Hosts with tighter
-// policies still use semantic_compile_budget explicitly. Physical world/storage
-// grants and generic expansion quotas remain separate limits.
-var SemanticComponentBudgetBytes: usize = 167772160;
+// The compiler semantic provider needed 391866 newly attached 344-byte payloads
+// (128.56 MiB) in November 2026 and now reaches the former 160 MiB allowance.
+// Allow 192 MiB with bounded headroom; this is not an up-front allocation, and
+// the provider's peak RSS is unchanged. Hosts with tighter policies still use
+// semantic_compile_budget explicitly. Physical world/storage grants and generic
+// expansion quotas remain separate limits.
+var SemanticComponentBudgetBytes: usize = 201326592;
 
 // Optional editor observation of ordinary resolution. The hole is identified by
 // source coordinates, never by a reserved identifier or an independent AST.

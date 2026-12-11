@@ -217688,3 +217688,24 @@ The same comparison exposed two more cases, fixed in this change.
 - The borrow marker in `foreach (var &item in items)` was written `& item`,
   because its one-token node was not recognized as a prefix. The feature
   case expects `var total = a > 1 ? 2 : 3` and `foreach(var &item in items)`.
+
+### Semantic component budget for the compiler's own semantics unit
+
+While adding table-driven run-time syntax lookups, the trial build stopped
+with `Semantic memory budget exceeded` in `compiler/units/semantics.tower`,
+at locations unrelated to the change. Each part of the new code compiled on
+its own, and the unit failed only once all were reachable. The unit at `main`
+compiles in 9.99 s with 876 MB peak RSS under the 160 MiB
+`SemanticComponentBudgetBytes`. Under a 192 MiB budget, the unit with the new
+lookup code compiles in 9.97 s with 877 MB peak RSS, and so does
+`semantics_checks.tower` (880 MB). The provider has outgrown the counted
+payload allowance again, without using more memory than before. The
+November change (a0e0cdcd1) raised the same default from 128 MiB to 160 MiB
+for the same reason.
+
+Implemented: the default becomes 192 MiB, documented as bounded headroom,
+not an up-front allocation. A development pin can only raise its own
+allowance for the next build, so this change is published alone. The lookup
+code then builds with the refreshed pin. Hosts with tighter policies still
+pass `semantic_compile_budget`. Generic expansion quotas and physical world
+grants are unchanged.
