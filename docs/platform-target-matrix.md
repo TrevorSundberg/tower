@@ -14,6 +14,8 @@ Runs on Debian 12 x86-64 at source revision `23a8667675aa86378095b67ce3bb299f0c4
 | Wasm / browser | Full desktop and mobile release suite | Locked Playwright Chromium, RTX 5060 Ti | Pass on tree `2a232032f5a59621501036a27a0bf77a33b343a8` (base `6b18ce88a`): 215 passed, two skipped; all 233 deployed assets verified |
 | Windows x64 | Installed compiler, PE execution and Windows examples | Native Windows | Not run here |
 | Windows x64 | Relocated Windows compiler interprets nine examples, compiles them with Windows Clang and runs each PE | Debian 12, Wine 8.0 x64 | Pass on the [Windows compiler build below](#windows-x64-compiler-under-wine). All 18 outputs matched the example oracles byte for byte. |
+| Windows x64 | Installed compiler runs the example test companions | Debian 12, Wine 8.0 x64 | Pass for 34 tests in the 16 files listed below. An independent Linux x64 compiler returned the same counts. |
+| Windows x64 → Linux ARM64 | Installed Windows compiler builds all nine example ELFs with Windows Clang | Wine 8.0 x64 for compilation, QEMU user 7.2.22 for execution | Pass. All nine ARM64 programs exited zero and matched the example oracles. |
 | Windows x64 | Seven emitted PE executables, including raw and optimized CLI links | Debian 12, Wine 8.0 x64 | Pass on tree `0a68d61df8a113ee3409e98a5896a780d448ac85` (`b1e14199d`). Covers memory, foreign-library linking, browser exports, callbacks and the 64 KiB stack probe. |
 | macOS x64 / arm64 | Installed compiler, Mach-O execution and Cocoa examples | Native Intel / Apple silicon | Not run here |
 
@@ -62,7 +64,7 @@ The fixture exercises archive linking, a callback, a 64 KiB stack allocation and
 
 ## Windows x64 compiler under Wine
 
-The Linux bootstrap on base `1d7bdacd0` emitted the Windows compiler objects for `x86_64-pc-windows-msvc`. The LLVM backend used the target lists from the Windows LLVM 19.1.7 SDK. They match the AArch64, ARM and X86 initializers exported by its `LLVM-C.dll`. Using Debian's target lists with that DLL left 89 unresolved initializers. This Windows package covers the x64 example column above. Other output targets require separate execution checks. [LLVM 19.1.7 SDKs](https://github.com/llvm/llvm-project/releases/tag/llvmorg-19.1.7)
+The Linux bootstrap on base `1d7bdacd0` emitted the Windows compiler objects for `x86_64-pc-windows-msvc`. The LLVM backend used the target lists from the Windows LLVM 19.1.7 SDK. They match the AArch64, ARM and X86 initializers exported by its `LLVM-C.dll`. Using Debian's target lists with that DLL left 89 unresolved initializers. The installed Windows package produced runnable Windows x64 and Linux ARM64 examples. [LLVM 19.1.7 SDKs](https://github.com/llvm/llvm-project/releases/tag/llvmorg-19.1.7)
 
 Generate the native build with `playground/scripts/build-native.sh --configure-only -DTOWER_UTILITIES_TARGET=x86_64-pc-windows-msvc`. Build the object inputs listed by `ninja -t query towerc`, the compiler memory archive and the Windows x64 runtime resource in that build directory. Run the build's `tower-foreign --llvm-targets /path/to/windows-sdk/include/llvm/Config tower_backend_native_targets.tower` there and rebuild `tower-backend-native.o`. Link the objects and archive with LLD 19, the Windows `LLVM-C.lib`, `kernel32.lib`, `msvcrt.lib`, `ucrt.lib`, `vcruntime.lib` and `oldnames.lib`. Use `/subsystem:console /entry:mainCRTStartup /export:work_windows_entry /export:backend_windows_entry`. The two exports allow the compiler to start its worker threads with the default job count.
 
@@ -75,6 +77,20 @@ memory.exe > compiled.out
 ```
 
 The test installation and project both used paths containing spaces. The independent `scaffolding/tests/distribution_program.tower` fixture produced exactly `34 32 0A` through both paths. The tested compiler's SHA-256 was `70fa6ff8b8d52bce7105482d7f5d2db79967e3a5173cc37513e0d94295104d8c`.
+
+For the ARM64 run, restore that Windows installation into a fresh prefix and put its directory on the Windows tool path. Copy Debian's AArch64 `Scrt1.o`, `crti.o`, `crtn.o` and `libc.so.6` from `/usr/aarch64-linux-gnu/lib` into `C:\SDK\lib`. From the example project run `towerc.exe memory.tower --target aarch64-unknown-linux-gnu --sysroot C:\SDK -o memory-aarch64`. On the Linux runner give the ELF execute permission and run `qemu-aarch64 -L /usr/aarch64-linux-gnu ./memory-aarch64`. Repeat for each example in the table above. All nine ELF headers identified AArch64.
+
+For the example tests, restore the `scaffolding` directory from `1d7bdacd0`. From that directory run `towerc.exe --test examples/PATH_test.tower --test-details` for each path below. Files in the final row also need `--foundation foundation.tower` to resolve the source tree's graphics library.
+
+| Companion paths relative to `examples/`, omitting `_test.tower` | Passing tests |
+| --- | ---: |
+| `increment`, `memory`, `tests/score` | 3 |
+| `mandelbrot/fractal`, `mandelbrot/layout` | 3 |
+| `pong/game`, `pong/platform_session`, `pong/scene` | 14 |
+| `shader_compute/atlas_mip/reduction`, `shader_compute/seed_propagation/propagate`, `shader_compute/temporal_halo/history/acceptance`, `shader_package/color/columns` | 9 |
+| `shader_compute/grid/cpu_dispatch`, `vulkan_generated_draw/minimize_report`, `vulkan_generated_draw/transition_report`, `vulkan_generated_draw/vsync_report` | 5 |
+
+The three report companions exercise presentation state logic. The seven fast-graph examples use the Playground test host. The array-mip edit program consumes two Vulkan captures. Those eight fixtures have separate runner requirements.
 
 ## Reproduce the Linux checks
 
