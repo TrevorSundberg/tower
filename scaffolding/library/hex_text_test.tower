@@ -1,0 +1,58 @@
+import library.testing;
+import hex_text;
+
+fn same_text(out: u8*, count: usize, wanted: u8*): bool {
+    for (var at: usize = 0; at < count; at++) {
+        if wanted[at] == 0 || out[at] != wanted[at] { return false; }
+    }
+    return wanted[count] == 0;
+}
+
+fn check_fixed(value: u64, digits: usize, wanted: u8*): bool {
+    var text: HexDigits;
+    return same_text(&text[0], hex_unsigned(&text[0], value, digits), wanted);
+}
+
+// Fixed widths keep leading zeros and drop bits above the requested digits.
+test() {
+    assert(check_fixed(0, 1, "0"));
+    assert(check_fixed(10, 1, "a"));
+    assert(check_fixed(255, 2, "ff"));
+    assert(check_fixed(255, 4, "00ff"));
+    assert(check_fixed(48879, 4, "beef"));
+    assert(check_fixed(3735928559, 8, "deadbeef"));
+    assert(check_fixed(3735928559, 16, "00000000deadbeef"));
+    assert(check_fixed(18446744073709551615, 16, "ffffffffffffffff"));
+    assert(check_fixed(1311768467463790320, 16, "123456789abcdef0"));
+    assert(check_fixed(1311768467463790320, 4, "def0"), "bits above the width are dropped");
+    assert(check_fixed(4096, 3, "000"));
+}
+
+// The writer touches only the bytes it reports.
+test() {
+    var text: HexDigits;
+    for (var at: usize = 0; at < sizeof(HexDigits); at++) { text[at] = 255; }
+    assert(hex_unsigned(&text[0], 2748, 3) == 3);
+    assert(text[0] == 97 && text[1] == 98 && text[2] == 99);
+    assert(text[3] == 255, "no terminator or spill after the digits");
+}
+
+// Byte strings spell each byte with two digits in order.
+test() {
+    var bytes: u8[6] = {0, 1, 15, 16, 171, 255};
+    var text: u8[12];
+    assert(same_text(&text[0], hex_bytes(&text[0], &bytes[0], sizeof(decltype(bytes))), "00010f10abff"));
+    assert(hex_bytes(&text[0], &bytes[0], 0) == 0, "an empty string writes nothing");
+    assert(same_text(&text[0], hex_bytes(&text[0], &bytes[5], 1), "ff"));
+    var input: u8[256];
+    var guarded: u8[514];
+    fill(&guarded[0], 255, sizeof(decltype(guarded)));
+    for (var at: usize = 0; at < sizeof(decltype(input)); at++) { input[at] = convert(u8, at); }
+    assert(hex_bytes(&guarded[1], &input[0], sizeof(decltype(input))) == 512);
+    for (var at: usize = 0; at < sizeof(decltype(input)); at++) {
+        var high = at / 16; var low = at % 16;
+        assert(guarded[1 + at * 2] == convert(u8, high + (high < 10 ? 48 : 87)));
+        assert(guarded[2 + at * 2] == convert(u8, low + (low < 10 ? 48 : 87)));
+    }
+    assert(guarded[0] == 255 && guarded[513] == 255, "hex conversion stops at both output boundaries");
+}

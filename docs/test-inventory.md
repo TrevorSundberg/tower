@@ -161,6 +161,10 @@ codes in `language_collections.tower` with their adjacent assertions.
 The browser suite continues to run the original script, which prints zero
 across its interpreter, Foundation round-trip and LLVM comparisons.
 
+### Hexadecimal text cases
+
+The three `library/hex_text_test.tower` cases check low-bit truncation, fixed-width zero padding, output length and guard bytes, empty input and all 256 possible input bytes. Each API writes lowercase ASCII into caller-owned storage. The SHA-256 wrapper adds the trailing NUL required by its callers. Jenkins runs the three formatter cases with the seven SHA-256 cases through the SHA-256 owner registration at one and four jobs.
+
 ### Decimal text cases
 
 `scaffolding/library/decimal_text_test.tower` checks the shared integer

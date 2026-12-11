@@ -3,6 +3,7 @@ import foundation_types;
 import foundation_tags;
 import source_emitter_api;
 import .library.vector;
+import .library.hex_text;
 import c_emitter;
 import roku_runtime;
 
@@ -71,21 +72,10 @@ fn re_signed(r: RokuEmitter*, t: FoundationType*): void {
 }
 
 fn re_hex(r: RokuEmitter*, bits: u64): void {
-    var digits: u8[16];
-    var at: usize = 16;
-    var alphabet = "0123456789abcdef";
-    loop {
-        at--;
-        var c_step1 = bits % 16;
-        var digit = convert(usize, c_step1);
-        digits[at] = alphabet[digit];
-        bits = bits / 16;
-        if at == 0 {
-            break;
-        }
-    }
+    var text: HexDigits;
+    var count = hex_unsigned(&text[0], bits, sizeof(HexDigits));
     re_text(r, "&h");
-    sem_require(bytes_append(r.common.text, &digits[0], 16));
+    sem_require(bytes_append(r.common.text, &text[0], count));
     re_text(r, "&");
 }
 

@@ -1,0 +1,37 @@
+import tower;
+
+// Lowercase hexadecimal text for integers and byte strings. Each writer stores
+// the most significant digit first at `out` and returns the number of bytes
+// written. It writes no terminator and no `0x` prefix.
+var HexBits: u32 = 4;
+var HexNibbleMask: u64 = 15;
+// A 64-bit value has sixteen hexadecimal digits.
+var HexDigitCapacity: usize = 16;
+var HexDigits: type = u8[HexDigitCapacity];
+
+fn hex_digit(nibble: u64): u8 {
+    var digits = "0123456789abcdef";
+    return digits[convert(usize, nibble & HexNibbleMask)];
+}
+
+// Exactly `digits` characters for the low `digits * 4` bits of `value`, with
+// leading zeros. `digits` is 1 through HexDigitCapacity; `out` must hold
+// `digits` bytes.
+fn hex_unsigned(out: u8*, value: u64, digits: usize): usize {
+    var at = digits;
+    while at != 0 {
+        out[at - 1] = hex_digit(value);
+        value >>= HexBits;
+        at--;
+    }
+    return digits;
+}
+
+// Two characters per byte in order. The input and `count * 2` output bytes must not overlap.
+fn hex_bytes(out: u8*, data: u8*, count: usize): usize {
+    for (var at: usize = 0; at < count; at++) {
+        out[at * 2] = hex_digit(convert(u64, data[at] >> HexBits));
+        out[at * 2 + 1] = hex_digit(convert(u64, data[at]));
+    }
+    return count * 2;
+}

@@ -20,6 +20,7 @@ import .library.work_budget_types;
 import .library.float_bits;
 import .library.float_text;
 import .library.decimal_text;
+import .library.hex_text;
 import .library.temporal_region;
 
 extern fn compiler_node_world(node: void*): void*;
@@ -212,17 +213,6 @@ fn im_byte(value: u64): u8 {
 // per-statement results and scheduling indexes, never a second program model.
 fn im_key(node: void*): u64 {
     return convert(u64, bits(usize, node));
-}
-
-fn im_power(n: usize): u64 {
-    var result: u64 = 1;
-    loop {
-        if n == 0 {
-            return result;
-        }
-        result = result * 2;
-        n--;
-    }
 }
 
 fn im_sign(value: u64, type: FoundationType*): i64 {
@@ -1501,20 +1491,7 @@ export fn interpreter_format_scalar(value: u64, type: FoundationType*, pointer_b
     if type.pointers != 0 {
         text[0] = 48;
         text[1] = 120;
-        length = 2;
-        var digits = pointer_bytes * 2;
-        var hex = "0123456789abcdef";
-        loop {
-            if digits == 0 {
-                break;
-            }
-            digits--;
-            var exponent = digits *4;
-            var digit = value / im_power(exponent);
-            digit = digit & 15;
-            text[length] = hex[convert(usize, digit)];
-            length++;
-        }
+        length = 2 + hex_unsigned(text + 2, value, pointer_bytes * 2);
     } else {
         if semantic_float(type) {
             length = float_text(value, semantic_width(type), &text[0]);

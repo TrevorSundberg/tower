@@ -3,6 +3,7 @@ import tower;
 import bindings;
 import text;
 import .library.vector;
+import .library.hex_text;
 
 // Object inspection is separate from semantics. Bytes here are platform output.
 struct BackendLabel {
@@ -225,17 +226,10 @@ fn backend_section_text(d: BackendDecoder*, kind: u32, index: u64): bool {
 }
 
 fn backend_hex(out: vector(u8)*, value: u64, digits: usize): void {
-    var buffer: u8[18];
-    var i = digits;
-    var alphabet: u8* = "0123456789abcdef";
-    for(; i != 0; i--) {
-        var remainder = value % 16;
-        var digit = convert(usize, remainder);
-        buffer[i] = alphabet[digit];
-        value = value / 16;
-    }
+    var text: HexDigits;
+    hex_unsigned(&text[0], value, digits);
     backend_text(out, "0x");
-    backend_text_append(out, &buffer[1], digits);
+    backend_text_append(out, &text[0], digits);
 }
 
 fn backend_instructions(d: BackendDecoder*, data: u8*, length: usize, base: u64): void {

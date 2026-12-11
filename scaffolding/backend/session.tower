@@ -14,6 +14,7 @@ import .compiler.foundation_types;
 import .compiler.execution_profiles;
 import .library.vector;
 import .library.decimal_text;
+import .library.hex_text;
 import .library.work_budget_types;
 
 // Backend service over validated Foundation entities. Source parsing and worker/
@@ -41,7 +42,6 @@ extern fn semantic_format_type(type: FoundationType*, output: vector(u8)*): void
 fn backend_json(out: vector(u8)*, text: u8*, length: usize): bool {
     if !backend_text(out, "\"") { return false; }
     var i: usize = 0;
-    var digits: u8* = "0123456789abcdef";
     for(; i != length; i++) {
         var byte = text[i];
         var escape = byte == 34;
@@ -52,10 +52,9 @@ fn backend_json(out: vector(u8)*, text: u8*, length: usize): bool {
             if !backend_text(out, "\\") || !backend_text_append(out, &text[i], 1) { return false; }
         } else {
             if byte < 32 {
-                if !backend_text(out, "\\u00") { return false; }
-                var high = convert(usize, byte) / 16;
-                var low = convert(usize, byte) % 16;
-                if !backend_text_append(out, &digits[high], 1) || !backend_text_append(out, &digits[low], 1) { return false; }
+                var pair: u8[2];
+                hex_unsigned(&pair[0], convert(u64, byte), sizeof(decltype(pair)));
+                if !backend_text(out, "\\u00") || !backend_text_append(out, &pair[0], sizeof(decltype(pair))) { return false; }
             } else {
                 if !backend_text_append(out, &text[i], 1) { return false; }
             }

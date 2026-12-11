@@ -2,6 +2,7 @@ import tower;
 import .library.bytes_interface;
 import .library.bytes_types;
 import .library.decimal_text;
+import .library.hex_text;
 
 // IDE JSON is transport text, never a Tower program storage format.
 // ByteBuffer and bytes_* are supplied by the shared byte-buffer library.
@@ -45,7 +46,6 @@ export fn host_json_quote(out: ByteBuffer*, source: u8*, count: usize): bool {
     var at = out.length;
     out.data[at] = 34;
     at++;
-    var hex: u8* = "0123456789abcdef";
     for(var i: usize = 0; i != count; i++) {
         var c = source[i];
         var quote = c == 34;
@@ -69,12 +69,7 @@ export fn host_json_quote(out: ByteBuffer*, source: u8*, count: usize): bool {
                 at++;
                 out.data[at] = 48;
                 at++;
-                var high = c / 16;
-                var low = c % 16;
-                out.data[at] = hex[high];
-                at++;
-                out.data[at] = hex[low];
-                at++;
+                at += hex_unsigned(&out.data[at], convert(u64, c), 2);
             } else {
                 out.data[at] = c;
                 at++;

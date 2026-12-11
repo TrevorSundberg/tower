@@ -27,6 +27,7 @@ library/module_properties.tower
 library/float_vectors.tower
 library/frame_clock.tower
 library/graph_components.tower
+library/hex_text.tower
 library/graph_components_interface.tower
 library/graph_components_types.tower
 library/graphics/array_image.tower

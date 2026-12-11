@@ -1,0 +1,129 @@
+import tower;
+import .library.hex_text;
+
+// Microbenchmark for library/hex_text.tower against the loop shapes it
+// replaced. Build and run as an ordinary executable:
+//   towerc scaffolding/benchmarks/hex_text_bench.tower --cc clang -o hex_bench
+//   HEX_FORMATTER=library HEX_WORKLOAD=u64 HEX_ITERATIONS=20000000 ./hex_bench
+// HEX_FORMATTER selects divide (division by 16 per digit), power (quotient by
+// a recomputed power of two per digit), shift or library for fixed-width
+// digits, or pairs_old and pairs_library for eight-byte strings.
+// HEX_WORKLOAD selects u32 (eight digits) or u64 (sixteen digits) values.
+// Every fixed-width formatter must print the same checksum for one workload
+// and count, as must the two byte-pair formatters.
+extern fn getenv(name: u8*): u8*;
+extern fn strcmp(left: u8*, right: u8*): i32;
+
+// Division by sixteen per digit (the former backend_hex, re_hex and
+// platform output loops).
+fn divide_hex(out: u8*, value: u64, digits: usize): usize {
+    var alphabet: u8* = "0123456789abcdef";
+    var i = digits;
+    for (; i != 0; i--) {
+        out[i - 1] = alphabet[convert(usize, value % 16)];
+        value = value / 16;
+    }
+    return digits;
+}
+
+fn power(exponent: usize): u64 {
+    var result: u64 = 1;
+    for (var i: usize = 0; i < exponent; i++) { result *= 2; }
+    return result;
+}
+
+// Quotient by a recomputed power of two per digit (the former interpreter loop).
+fn power_hex(out: u8*, value: u64, digits: usize): usize {
+    var hex = "0123456789abcdef";
+    var length: usize = 0;
+    var remaining = digits;
+    loop {
+        if remaining == 0 { break; }
+        remaining--;
+        var digit = (value / power(remaining * 4)) & 15;
+        out[length] = hex[convert(usize, digit)];
+        length++;
+    }
+    return length;
+}
+
+// Shift and mask per digit (the former readback trace loop).
+fn shift_hex(out: u8*, value: u64, digits: usize): usize {
+    var alphabet: u8* = "0123456789abcdef";
+    var length: usize = 0;
+    for (var n = digits; n != 0; n--) {
+        out[length++] = alphabet[convert(usize, (value >> ((n - 1) * 4)) & 15)];
+    }
+    return length;
+}
+
+// Two table lookups per byte (the former sha256_hex and readback loops).
+fn pairs_old(out: u8*, data: u8*, count: usize): usize {
+    var digits = "0123456789abcdef";
+    for (var at: usize = 0; at < count; at++) {
+        out[at * 2] = digits[convert(usize, data[at] >> 4)];
+        out[at * 2 + 1] = digits[convert(usize, data[at] & 15)];
+    }
+    return count * 2;
+}
+
+enum Formatter: u32 { Divide, Power, Shift, Library, PairsOld, PairsLibrary, Unknown }
+enum Workload: u32 { Word, Long, Unknown }
+
+fn selected_formatter(name: u8*): Formatter {
+    if name == null { return Formatter.Unknown; }
+    if strcmp(name, "divide") == 0 { return Formatter.Divide; }
+    if strcmp(name, "power") == 0 { return Formatter.Power; }
+    if strcmp(name, "shift") == 0 { return Formatter.Shift; }
+    if strcmp(name, "library") == 0 { return Formatter.Library; }
+    if strcmp(name, "pairs_old") == 0 { return Formatter.PairsOld; }
+    if strcmp(name, "pairs_library") == 0 { return Formatter.PairsLibrary; }
+    return Formatter.Unknown;
+}
+
+fn selected_workload(name: u8*): Workload {
+    if name == null { return Workload.Unknown; }
+    if strcmp(name, "u32") == 0 { return Workload.Word; }
+    if strcmp(name, "u64") == 0 { return Workload.Long; }
+    return Workload.Unknown;
+}
+
+fn selected_count(text: u8*): u64 {
+    if text == null { return 0; }
+    var count: u64 = 0;
+    for (var p = text; *p != 0; p++) {
+        if *p < 48 || *p > 57 { return 0; }
+        count = count * 10 + convert(u64, *p - 48);
+    }
+    return count;
+}
+
+fn run(formatter: Formatter, workload: Workload, iterations: u64): u64 {
+    var out: u8[32];
+    var state: u64 = 88172645463325252;
+    var checksum: u64 = 0;
+    var digits: usize = workload == Workload.Word ? 8 : 16;
+    for (var i: u64 = 0; i < iterations; i++) {
+        state ^= state << 13; state ^= state >> 7; state ^= state << 17;
+        var value = state;
+        if workload == Workload.Word { value = state & 4294967295; }
+        var count: usize = 0;
+        if formatter == Formatter.Divide { count = divide_hex(&out[0], value, digits); }
+        if formatter == Formatter.Power { count = power_hex(&out[0], value, digits); }
+        if formatter == Formatter.Shift { count = shift_hex(&out[0], value, digits); }
+        if formatter == Formatter.Library { count = hex_unsigned(&out[0], value, digits); }
+        if formatter == Formatter.PairsOld { count = pairs_old(&out[0], bits(u8*, &value), digits / 2); }
+        if formatter == Formatter.PairsLibrary { count = hex_bytes(&out[0], bits(u8*, &value), digits / 2); }
+        checksum = checksum * 31 + convert(u64, count);
+        for (var at: usize = 0; at < count; at++) { checksum = checksum * 7 + convert(u64, out[at]); }
+    }
+    return checksum;
+}
+
+var formatter = selected_formatter(getenv("HEX_FORMATTER"));
+var workload = selected_workload(getenv("HEX_WORKLOAD"));
+var iterations = selected_count(getenv("HEX_ITERATIONS"));
+if formatter == Formatter.Unknown || workload == Workload.Unknown || iterations == 0 {
+    trap("Set HEX_FORMATTER (divide|power|shift|library|pairs_old|pairs_library), HEX_WORKLOAD (u32|u64) and HEX_ITERATIONS", 0);
+}
+print(run(formatter, workload, iterations));

@@ -1,15 +1,20 @@
 import tower;
 import .library.decimal_text;
+import .library.hex_text;
 
 // Translate the former native runtime header generator into Tower. The output
 // is ordinary compilable Tower with exact hex bytes and an explicit length.
 extern fn fopen(path: u8*, mode: u8*): void*;
 
+extern fn setbuf(stream: void*, buffer: u8*): void;
+
 extern fn fclose(file: void*): i32;
 
-extern fn fgetc(file: void*): i32;
+extern fn fread(data: u8*, size: usize, count: usize, file: void*): usize;
 
-extern fn fputc(byte: i32, file: void*): i32;
+extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
+
+extern fn feof(file: void*): i32;
 
 extern fn fputs(text: u8*, file: void*): i32;
 
@@ -20,12 +25,22 @@ extern fn puts(text: u8*): i32;
 fn embed_runtime_size(out: void*, value: usize): bool {
     var text: DecimalDigits;
     var count = decimal_unsigned(&text[0], convert(u64, value));
-    for (var at: usize = 0; at < count; at++) {
-        if fputc(convert(i32, text[at]), out) < 0 {
-            return false;
-        }
+    return fwrite(&text[0], 1, count, out) == count;
+}
+
+var EmbedChunkBytes: usize = 1024;
+
+fn embed_runtime_data(input: void*, output: void*, count: usize*): bool {
+    var bytes: u8[EmbedChunkBytes];
+    var text: u8[EmbedChunkBytes * 2];
+    loop {
+        var n = fread(&bytes[0], 1, sizeof(decltype(bytes)), input);
+        if ferror(input) != 0 || n > ~convert(usize, 0) - *count { return false; }
+        if n == 0 { return feof(input) != 0; }
+        var written = hex_bytes(&text[0], &bytes[0], n);
+        if fwrite(&text[0], 1, written, output) != written { return false; }
+        *count += n;
     }
-    return true;
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
@@ -38,6 +53,8 @@ export fn main(argc: i32, argv: u8**): i32 {
         puts("Cannot open runtime object");
         return 1;
     }
+    // fread copies each whole chunk directly into our input array.
+    setbuf(input, null);
     var output = fopen(argv[2], "wb");
     if output == null {
         fclose(input);
@@ -46,21 +63,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     var ok = fputs("import tower;\n// Generated from the selected Tower runtime target object.\nexport fn backend_worker_runtime_hex(): u8* { return \"", output) >= 0;
     var count: usize = 0;
-    var hex: u8* = "0123456789abcdef";
-    while ok {
-        var byte = fgetc(input);
-        if byte < 0 {
-            break;
-        }
-        ok = fputc(convert(i32, hex[convert(usize, byte) / 16]), output) >= 0;
-        ok &&= fputc(convert(i32, hex[convert(usize, byte) % 16]), output) >= 0;
-        if count == ~convert(usize, 0) {
-            ok = false;
-            break;
-        }
-        count++;
-    }
-    ok &&= ferror(input) == 0;
+    ok &&= embed_runtime_data(input, output, &count);
     ok &&= fputs("\"; }\nexport fn backend_worker_runtime_size(): usize { return ", output) >= 0;
     ok &&= embed_runtime_size(output, count);
     ok &&= fputs("; }\n", output) >= 0;
