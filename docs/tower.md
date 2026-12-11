@@ -231,6 +231,30 @@ brace. An empty-object production consisting of two braces has two children.
 A staged function or a running program can query a handle it received as an
 argument. Standalone programs use a generated lookup for this scalar property.
 
+A capture name in the grammar is also a member of the handle. `h.key` follows
+the ECS edge named `key` to the child parser entity and has the type of the
+rule that the productions capture there. `syntax_info(h).text` returns the
+source text of any handle as a zero-terminated `u8*`.
+
+```tower
+parse JsonText = String | Number;
+parse JsonEntry = '{' $key:JsonText ':' $value:JsonText '}' | '{' '}';
+parse CoreSyntaxCapture |= 'entry_tree' '(' $tree:JsonEntry ')';
+fn value_text(entry: syntax(JsonEntry)): u8* { return syntax_info(entry.value).text; }
+var text = value_text(entry_tree({"w": 42})); // "42"
+var entry = entry_tree({"ab": 1});
+var key: syntax(JsonText) = entry.key;
+```
+
+Member results answer `child_count`, `source_start`, `source_end`, `text`
+and their own members, during `comptime` and at run time. Typed projections
+such as `size` belong to the captured operand itself. Productions that name the
+same member must capture the same rule. A production without the member, such
+as `{}` above, traps when the member is read. A member that repeats is rejected;
+its parser entity's children hold the items. A token capture such as
+`$key:String` needs a rule around the token, here `JsonText`. A staged result
+can return the text; it relocates like other literal storage.
+
 A JSON module can also declare the spelling itself. Both initializers below
 capture the JSON member with its braces and leave the arguments unevaluated.
 

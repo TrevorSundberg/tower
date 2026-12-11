@@ -54,3 +54,24 @@ fn staged_list_counts(): usize {
     if list.tree != select_member(1) || list.next.next != null { return 0; }
     return syntax_info(list.tree).child_count * 10 + syntax_info(list.next.tree).child_count;
 }
+
+// Rules around tokens give members a syntax type. Their parser entities answer
+// child counts, spans and text at compile time and at run time.
+parse JsonText = String | Number;
+parse JsonEntry = '{' $key:JsonText ':' $value:JsonText '}' | '{' '}';
+parse CoreSyntaxCapture |= 'entry_tree' '(' $tree:JsonEntry ')';
+
+fn entry_lengths(entry: syntax(JsonEntry)): usize {
+    var key: syntax(JsonText) = entry.key;
+    return (syntax_info(key).source_end - syntax_info(key).source_start) * 10 + syntax_info(entry.value).child_count;
+}
+
+fn entry_text(entry: syntax(JsonEntry)): u8* { return syntax_info(entry.value).text; }
+
+fn entry_checks(): usize {
+    var entry = entry_tree({"ab": 42});
+    var text = entry_text(entry);
+    var staged = comptime(entry_text(entry_tree({"x": "seven"})));
+    if text[0] != 52 || text[1] != 50 || text[2] != 0 || staged[1] != 115 { return 0; }
+    return entry_lengths(entry) * 100 + comptime(entry_lengths(entry_tree({"key": 1})));
+}

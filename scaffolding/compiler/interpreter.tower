@@ -618,6 +618,38 @@ fn ix_stage_literal(m: IMExecution*, node: void*, text: vector(u8)*, offset: usi
     return address;
 }
 
+fn ix_fail_member(m: IMExecution*, name: u8*, offset: usize): void {
+    var text: u8[192] = default;
+    var prefix = "Captured syntax has no member '";
+    var length: usize = 0;
+    while prefix[length] != 0 {
+        text[length] = prefix[length];
+        length++;
+    }
+    for (var i: usize = 0; name[i] != 0 && length < countof(text) - 2; i++) {
+        text[length] = name[i];
+        length++;
+    }
+    text[length] = *"'";
+    ix_fail(m, &text[0], offset);
+}
+
+// A staged read of captured source text borrows the snapshot's bytes as a
+// read-only literal of this invocation, cached per parser entity.
+fn ix_stage_syntax_text(m: IMExecution*, located: SyntaxCaptureEntity*, offset: usize): u64 {
+    var start: usize = 0;
+    var end: usize = 0;
+    if !ix_strict(m) || located.root.source == null || !syntax_entity_span(located, &start, &end) {
+        ix_fail(m, "Captured syntax text is unavailable", offset);
+        return 0;
+    }
+    var found = false;
+    var cached = im_strings_get(m.state, im_key(located.entity), &found);
+    if found { return cached; }
+    var text: vector(u8) = { data: located.root.source + start, length: end - start, ..default };
+    return ix_stage_literal(m, located.entity, &text, offset);
+}
+
 fn ix_read(m: IMExecution*, node: void*, offset: usize): u64 {
     var found = false;
     var cached: u64 = 0;
@@ -894,12 +926,23 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
     }
     if n.kind == KSyntaxProperty {
         var id = ix_read(m, n.value, offset);
+        var property = convert(SyntaxProperty, n.op);
         var capture = syntax_capture_find(n.binding, id);
-        if capture != null {
+        if capture != null && property != SyntaxProperty.Member && property != SyntaxProperty.Text {
             var type: FoundationType*;
             var value: u64 = 0;
-            if syntax_capture_fact(capture, convert(SyntaxProperty, n.op), &type, &value) {
+            if syntax_capture_fact(capture, property, &type, &value) {
                 return type == null ? value : ix_type_reference(m, type, offset);
+            }
+        }
+        var located: SyntaxCaptureEntity = default;
+        if ix_ok(m) && syntax_capture_locate(n.binding, id, &located) {
+            if property == SyntaxProperty.Text { return ix_stage_syntax_text(m, &located, offset); }
+            var value: u64 = 0;
+            if syntax_entity_fact(&located, property, n.name.data, &value) { return value; }
+            if property == SyntaxProperty.Member {
+                ix_fail_member(m, n.name.data, offset);
+                return 0;
             }
         }
         ix_fail(m, "Requested property is unavailable on the captured syntax", offset);

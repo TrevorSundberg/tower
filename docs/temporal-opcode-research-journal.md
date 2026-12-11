@@ -217085,3 +217085,58 @@ fixed compiler prints 0 on Graph and Fast for wasm32 and x86-64 and as a Linux
 executable. The aggregate suites and the `core-static` execution suite pass.
 Callgrind counted +0.002% instructions for the `structs` example and -0.003%
 for the aggregate fixture.
+
+### Named members and source text on captured syntax
+
+The owner asked for syntax traversal through the entity store's ordered
+containment and capture names. At `6ec8a5a9a` an ordinary module holding
+`syntax(Rule)` could read only typed projections, spans and `child_count`.
+Compiler clients could borrow the parser entity, but ordinary modules could
+not reach a child.
+
+Implementation. Field syntax on a handle reads a member. The checker scans
+the rule's productions for the capture name and requires every production
+that declares it to capture the same rule. It types the access
+`syntax(Child)` and records a property site. A production without the member
+leaves it absent, and reading it traps with "Captured syntax has no member
+'key'". The member result is the child's parser entity id in the same snapshot.
+During `comptime` the interpreter finds the entity among the registered captures
+or below one of them, follows `entity_member_index` and reads spans from the
+parser match relative to the capture. `syntax_info(h).text` stages the
+snapshot's source bytes as a read-only literal for the invocation. For run
+time, the finish pass collects the member names the program reads and walks from
+every capture along those edges. It then emits one lookup per property and per
+member name over that set, returning string literals for `text`. Capture rows
+now borrow the compilation's source text. The interpreter unit admits
+`entity_child_at`, `entity_member_index`, `entity_id` and `sem_match`, and the
+symbol admission tests cover them and the staged-storage reads from the
+previous entry.
+
+Experiments. A contextual initializer `var v: syntax(JsonValue) = member.value;`
+was first captured as source text, giving "Expected syntax(JsonValue), got
+CoreLocation". The declaration-location query now types members, so the
+initializer reads the existing handle. Token captures such as `$key:String`
+have no rule view, and `syntax(String)` is unknown today. The checker
+therefore suggests a wrapping rule. The member names its two rules when
+productions disagree. Tower's own expression grammar works too: for
+`var sum: syntax(TowerExpression) = a + b * 3;`, `sum.left` has text `a` and
+`sum.right` spans `b * 3`.
+
+Validation. The JSON snapshot fixture adds `JsonText` and `JsonEntry`. It checks
+text bytes, a staged text pointer relocated into the program, member spans and
+child counts. Graph and Fast at both pointer widths print 4151, and the WASI
+lane runs the same check through `execution_core`. A standalone example printed
+34 97 2 7 122 1 under Graph and Fast on wasm32 and x86-64, as a Linux executable
+and after a Foundation round trip. The staged-rejection suite adds a token
+capture (offset 215, 5:60) and conflicting rules (169, 5:59). All 31 of its
+tests passed. The aggregate suites and `core-static` pass. Foundation for the
+example differs across 1, 2, 4 and 8 workers only in parser entity ids. The
+published compiler shows the same variation for the existing snapshot
+fixture; byte-identical syntax identities across worker counts remain open.
+Callgrind counted -0.003% and +0.004% instructions for the `structs` example
+and the aggregate fixture against `6ec8a5a9a`.
+
+Next steps: token-typed handles built immutably with each grammar revision
+(body workers cannot intern views), indexed ordered children, an index from
+entity id to parser entity for large trees (lookups currently search capture
+subtrees), and a library that copies a snapshot into a relocatable graph.

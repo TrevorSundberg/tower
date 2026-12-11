@@ -810,6 +810,16 @@ and its `entity_parent`, `entity_child_count`, `entity_child_at` and
 component kind and schema. An ordinary module holding `syntax(Rule)` can
 read the direct ECS child count with `syntax_info(node).child_count`, including
 inside `comptime`. The generated target lookup stores the count for each capture.
+Implemented, December 2026: the module can also follow a named ECS edge with
+`node.key`, typed by the rule its productions capture there, and read any
+handle's source text with `syntax_info(node).text`. During `comptime` the
+interpreter finds the member through `entity_member_index` on the parser
+entity below a registered capture. For run time the compiler generates one
+lookup per property and member name. Its rows are the captures and the entities
+that the program's member names reach from them. Proposed next: token-typed
+handles such as `syntax(String)`, built with each grammar revision, and
+indexed access to ordered children. A staged function could then copy a
+traversable snapshot into an ordinary graph and return it for relocation.
 A compiler client that owns a checked program and a
 completed interpreter invocation can borrow the returned parser entity through
 `syntax_result_entity` in `compiler.syntax_reflection`. The caller keeps the

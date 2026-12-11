@@ -189,6 +189,7 @@ fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
     var step66 = sem_identifier(c, step65);
     if !sem_ok(c) { return default; }
     if !sem_set_name(c, value, step66) { return default; }
+    if parent.scalar == SSyntax && parent.pointers == 0 { return sem_syntax_member(c, n, value, step66); }
     var step67 = parent.pointers == 1;
     value.indirect = step67;
     if parent.scalar != SStruct || parent.pointers > 1 {

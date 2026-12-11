@@ -115,6 +115,7 @@ fn sem_capture_entity(c: SemanticContext*, node: void*, tree: void*, revision: F
     row.identity = convert(u64, id);
     row.start = sem_node_offset(c, tree);
     row.end = row.start + (span == null ? convert(usize, 0) : span.length);
+    row.source = c.source;
     var expression = sem_captured_expression(c, revision, tree, supplied);
     if expression != null {
         if sem_operand_denotes_type(c, expression) {
@@ -214,6 +215,7 @@ fn sem_syntax_property_name(name: u8*): SyntaxProperty {
     if sem_equal(name, "source_start") { return SyntaxProperty.SourceStart; }
     if sem_equal(name, "source_end") { return SyntaxProperty.SourceEnd; }
     if sem_equal(name, "child_count") { return SyntaxProperty.ChildCount; }
+    if sem_equal(name, "text") { return SyntaxProperty.Text; }
     return SyntaxProperty.Invalid;
 }
 
@@ -234,6 +236,7 @@ fn sem_syntax_property(c: SemanticContext*, node: void*, expected_type: Foundati
     if result == null { return null; }
     var type_result = property == SyntaxProperty.StaticType || property == SyntaxProperty.LayoutType;
     result.type = sem_type_value(c, type_result ? SType : (property == SyntaxProperty.IsArray ? SBool : SUSize), 0, null);
+    if property == SyntaxProperty.Text { result.type = sem_type_value(c, SU8, 1, null); }
     result.value = value;
     result.op = convert(u32, property);
     result.binding = c.program.modules.capture_kind;
@@ -244,13 +247,94 @@ fn sem_syntax_property(c: SemanticContext*, node: void*, expected_type: Foundati
     return sem_surface_expected(c, node, expected_type);
 }
 
+fn sem_syntax_text_equal(text: vector(u8)*, name: u8*): bool {
+    var length = sem_length(name);
+    if text.length != length { return false; }
+    for (var i: usize = 0; i < length; i++) {
+        if text.data[i] != name[i] { return false; }
+    }
+    return true;
+}
+
+// A named capture of a rule. Every production that declares it must select the
+// same rule; a production without it leaves the member absent, and reading it
+// then traps. Diagnose only when the access itself is being checked.
+fn sem_syntax_member_rule(c: SemanticContext*, node: void*, rule: SyntaxRuleView*, name: u8*, report: bool): SyntaxRuleView* {
+    var selected: SyntaxNode* = null;
+    var problem: u8* = null;
+    for (var i: usize = 0; i < rule.count && problem == null; i++) {
+        var sequence = bits(SyntaxNode*, compiler_node_get(rule.alternatives[i], CompilerSyntax));
+        if sequence == null { continue; }
+        foreach (var item in &sequence.items) {
+            var term = bits(SyntaxNode*, compiler_node_get(item, CompilerSyntax));
+            if term == null || !sem_syntax_text_equal(&term.capture, name) { continue; }
+            if selected != null && (selected.literal || term.literal || term.text.length != selected.text.length
+                || !sem_syntax_text_equal(&term.text, sem_text(c, selected.text.data, selected.text.length))) {
+                problem = sem_cat(c, "' captures ", sem_cat(c, sem_text(c, selected.text.data, selected.text.length),
+                    sem_cat(c, " and ", sem_cat(c, sem_text(c, term.text.data, term.text.length),
+                    sem_cat(c, " in different productions of '", sem_cat(c, rule.name, "'"))))));
+            }
+            selected = term;
+        }
+    }
+    var spelling = selected == null ? null : sem_text(c, selected.text.data, selected.text.length);
+    if !sem_ok(c) { return null; }
+    var child = spelling == null ? null : syntax_revision_rule(sem_syntax_revision(c, node), spelling, sem_length(spelling));
+    if problem == null && selected == null {
+        if report { sem_fail(c, node, sem_cat(c, "Syntax rule '", sem_cat(c, rule.name, sem_cat(c, "' has no member '", sem_cat(c, name, "'"))))); }
+        return null;
+    }
+    if problem == null && selected.literal { problem = "' captures literal text; capture a grammar rule instead"; }
+    if problem == null && selected.repetition != 0 && selected.repetition != *"?" {
+        problem = "' repeats; read its parser entity's ordered children instead";
+    }
+    if problem == null && child == null {
+        problem = sem_cat(c, "' captures the token ", sem_cat(c, spelling, sem_cat(c, "; capture a rule such as `parse Item = ", sem_cat(c, spelling, ";`"))));
+    }
+    if problem != null {
+        if report { sem_fail(c, node, sem_cat(c, "Syntax member '", sem_cat(c, name, problem))); }
+        return null;
+    }
+    return child;
+}
+
+// Field syntax on a handle reads a named member. The result identifies the
+// child parser entity in the same snapshot.
+fn sem_syntax_member(c: SemanticContext*, node: void*, value: FoundationNode*, name: u8*): void* {
+    var child = sem_syntax_member_rule(c, node, bits(SyntaxRuleView*, sem_get(value.left).type.record), name, true);
+    if child == null { return null; }
+    value.kind = KSyntaxProperty;
+    value.value = value.left;
+    value.left = null;
+    value.op = convert(u32, SyntaxProperty.Member);
+    value.binding = c.program.modules.capture_kind;
+    value.type = sem_type_value(c, SSyntax, 0, bits(void*, child));
+    var error: WorkBudgetError;
+    var site = bits(CapturedSyntax*, entity_component_data(entity_component_add_result(node, value.binding, &error)));
+    if site == null { sem_type_resource(c, node, error); return null; }
+    *site = { tree: node, projection: true, ..default };
+    return node;
+}
+
 extern fn compiler_world_type_existing(world: void*, kind: u32): void*;
 extern fn entity_component_owner(component: void*): void*;
+
+// Registered captures and the parser entities their queried members reach.
+// Every lookup serves both, so a member result answers the same properties.
+fn sem_syntax_reach(c: SemanticContext*, root: CapturedSyntax*, entity: void*, names: vector(void*)*,
+    entities: vector(void*)*, roots: vector(void*)*): void {
+    if !sem_push_checked(c, entities, entity) || !sem_push_checked(c, roots, bits(void*, root)) { return; }
+    foreach (var name in names) {
+        var child = entity_child_at(entity, entity_member_index(entity, bits(u8*, name)));
+        if child != null { sem_syntax_reach(c, root, child, names, entities, roots); }
+        if !sem_ok(c) { return; }
+    }
+}
 
 // At the successful compilation join all capture sites and target layouts
 // have published. Materialize each requested projection once as an ordinary
 // function, so native, packaged and source targets share its semantics.
-fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*): void* {
+fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vector(void*)*, roots: vector(void*)*): void* {
     var function = sem_control_node(c, c.program.root, KFunction);
     if function == null { return null; }
     var declaration = sem_get(function);
@@ -270,11 +354,24 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*): void* {
     var body = sem_control_node(c, function, KBlock);
     if body == null { return null; }
     declaration.body = body;
-    for (var i: usize = 0; i < entity_query_count(query.binding) && sem_ok(c); i++) {
-        var capture = syntax_capture_at(query.binding, i);
-        var type: FoundationType*;
+    var property = convert(SyntaxProperty, query.op);
+    for (var i: usize = 0; i < entities.length && sem_ok(c); i++) {
+        var located: SyntaxCaptureEntity = { entity: entities.data[i], root: bits(CapturedSyntax*, roots.data[i]) };
+        var type: FoundationType* = null;
         var bits_value: u64 = 0;
-        if !syntax_capture_fact(capture, convert(SyntaxProperty, query.op), &type, &bits_value) { continue; }
+        var start: usize = 0;
+        var end: usize = 0;
+        var known = false;
+        if property == SyntaxProperty.Text {
+            known = located.root.source != null && syntax_entity_span(&located, &start, &end);
+        } else {
+            if located.entity == located.root.tree && property != SyntaxProperty.Member {
+                known = syntax_capture_fact(located.root, property, &type, &bits_value);
+            } else {
+                known = syntax_entity_fact(&located, property, query.name.data, &bits_value);
+            }
+        }
+        if !known { continue; }
         var branch = sem_control_node(c, body, KIf);
         var equal = sem_control_node(c, branch, KBinary);
         var arm = sem_control_node(c, branch, KBlock);
@@ -284,19 +381,27 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*): void* {
         comparison.type = sem_type_value(c, SBool, 0, null);
         comparison.op = OEq;
         comparison.left = sem_control_read(c, equal, argument);
-        comparison.right = sem_surface_constant(c, equal, &key.type, capture.identity);
+        comparison.right = sem_surface_constant(c, equal, &key.type, convert(u64, entity_id(located.entity)));
         var matched = sem_control_local(c, body, equal);
         if matched == null { return null; }
         sem_get(branch).value = sem_control_read(c, branch, matched);
         sem_get(branch).body = arm;
-        if type == null {
-            sem_get(returned).value = sem_surface_constant(c, returned, &query.type, bits_value);
+        if property == SyntaxProperty.Text {
+            var text = sem_control_node(c, returned, KString);
+            if text == null { return null; }
+            sem_get(text).type = query.type;
+            if !sem_set_name(c, sem_get(text), sem_text(c, located.root.source + start, end - start)) { return null; }
+            sem_get(returned).value = text;
         } else {
-            var ref = sem_control_node(c, returned, KTypeReference);
-            if ref == null { return null; }
-            sem_get(ref).element = *type;
-            sem_get(ref).type = query.type;
-            sem_get(returned).value = ref;
+            if type == null {
+                sem_get(returned).value = sem_surface_constant(c, returned, &query.type, bits_value);
+            } else {
+                var ref = sem_control_node(c, returned, KTypeReference);
+                if ref == null { return null; }
+                sem_get(ref).element = *type;
+                sem_get(ref).type = query.type;
+                sem_get(returned).value = ref;
+            }
         }
         sem_lift_append(c, arm, returned);
         sem_lift_append(c, body, branch);
@@ -305,7 +410,9 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*): void* {
     var message = sem_control_node(c, failure, KString);
     if !sem_ok(c) { return null; }
     sem_get(message).type = sem_type_value(c, SU8, 1, null);
-    if !sem_set_name(c, sem_get(message), "Requested property is unavailable on the captured syntax") { return null; }
+    var text = property == SyntaxProperty.Member ? sem_cat(c, "Captured syntax has no member '", sem_cat(c, query.name.data, "'"))
+        : "Requested property is unavailable on the captured syntax";
+    if !sem_set_name(c, sem_get(message), text) { return null; }
     sem_get(failure).left = message;
     sem_get(failure).right = sem_surface_constant(c, failure, sem_type_new(c, SU32, 0, null), convert(u64, query.start));
     sem_lift_append(c, body, failure);
@@ -318,17 +425,47 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
     if entity_query_count(registry) == 0 { return; }
     var kind = compiler_world_type_existing(compiler_node_world(c.program.root), CompilerFoundation);
     var count = entity_query_count(kind);
+    // Member names read anywhere decide which parser entities the lookups cover.
+    var names = sem_list(c);
+    var entities = sem_list(c);
+    var roots = sem_list(c);
+    if !sem_ok(c) { return; }
+    for (var i: usize = 0; i < count && sem_ok(c); i++) {
+        var component = entity_query_at(kind, i);
+        var use = bits(FoundationNode*, entity_component_data(component));
+        if use.kind != KSyntaxProperty || use.binding != registry || use.op != convert(u32, SyntaxProperty.Member) { continue; }
+        var known = false;
+        foreach (var name in names) { known ||= sem_equal(bits(u8*, name), use.name.data); }
+        if !known && !sem_push_checked(c, names, bits(void*, use.name.data)) { return; }
+    }
+    var captures = entity_query_count(registry);
+    for (var i: usize = 0; i < captures && sem_ok(c); i++) {
+        var capture = syntax_capture_at(registry, i);
+        if !capture.projection { sem_syntax_reach(c, capture, capture.tree, names, entities, roots); }
+    }
     var helpers: void*[convert(usize, SyntaxProperty.Invalid)] = default;
+    var member_names = sem_list(c);
+    var member_helpers = sem_list(c);
+    if !sem_ok(c) { return; }
     for (var i: usize = 0; i < count && sem_ok(c); i++) {
         var component = entity_query_at(kind, i);
         var use = bits(FoundationNode*, entity_component_data(component));
         if use.kind != KSyntaxProperty || use.binding != registry { continue; }
         var node = entity_component_owner(component);
         var helper = helpers[use.op];
+        var member = use.op == convert(u32, SyntaxProperty.Member);
+        if member {
+            helper = null;
+            for (var j: usize = 0; j < member_names.length; j++) {
+                if sem_equal(bits(u8*, member_names.data[j]), use.name.data) { helper = member_helpers.data[j]; }
+            }
+        }
         if helper == null {
-            helper = sem_syntax_lookup(c, use);
+            helper = sem_syntax_lookup(c, use, entities, roots);
             if helper == null { return; }
-            helpers[use.op] = helper;
+            if member {
+                if !sem_push_checked(c, member_names, bits(void*, use.name.data)) || !sem_push_checked(c, member_helpers, helper) { return; }
+            } else { helpers[use.op] = helper; }
         }
         var key = sem_control_node(c, node, KBits);
         if key == null { return; }

@@ -3,17 +3,22 @@ import foundation_tags;
 import foundation_types;
 import semantic_program_types;
 import interpreter_context_types;
+import parser_types;
 import .library.entity_types;
 
 extern fn entity_query_count(kind: void*): usize;
 extern fn entity_query_at(kind: void*, index: usize): void*;
 extern fn entity_component_data(component: void*): void*;
 extern fn entity_child_count(entity: void*): usize;
+extern fn entity_child_at(entity: void*, index: usize): void*;
+extern fn entity_member_index(entity: void*, name: u8*): usize;
+extern fn entity_id(entity: void*): usize;
+extern fn sem_match(node: void*): ParserMatchData*;
 extern fn semantic_size(type: FoundationType*): usize;
 extern fn semantic_alignment(type: FoundationType*): usize;
 extern fn sem_get(node: void*): FoundationNode*;
 
-enum SyntaxProperty: u32 { StaticType, LayoutType, Size, Alignment, IsArray, Extent, SourceStart, SourceEnd, ChildCount, Invalid }
+enum SyntaxProperty: u32 { StaticType, LayoutType, Size, Alignment, IsArray, Extent, SourceStart, SourceEnd, ChildCount, Member, Text, Invalid }
 
 struct CapturedSyntax {
     tree: void*;
@@ -24,7 +29,11 @@ struct CapturedSyntax {
     typed: bool;
     expression_type: FoundationType;
     layout_type: FoundationType;
+    source: u8*; // The snapshot's source text; [start, end) is this capture.
 }
+
+// A parser entity of a captured tree and the registered capture holding it.
+struct SyntaxCaptureEntity { entity: void*; root: CapturedSyntax*; }
 
 // The snapshot owns each row and its syntax entity. Executors intern a type
 // in their own type table after this target-independent lookup.
@@ -57,6 +66,65 @@ fn syntax_capture_fact(capture: CapturedSyntax*, property: SyntaxProperty, type:
     var array = layout.pointers == 0 && layout.scalar == SArray;
     if property == SyntaxProperty.IsArray { *bits_value = convert(u64, array); return true; }
     if property == SyntaxProperty.Extent && array { *bits_value = convert(u64, sem_get(layout.record).length); return true; }
+    return false;
+}
+
+fn syntax_capture_descendant(tree: void*, identity: u64): void* {
+    var count = entity_child_count(tree);
+    for (var i: usize = 0; i < count; i++) {
+        var child = entity_child_at(tree, i);
+        if child == null { continue; }
+        if convert(u64, entity_id(child)) == identity { return child; }
+        var found = syntax_capture_descendant(child, identity);
+        if found != null { return found; }
+    }
+    return null;
+}
+
+// A member result is a parser entity below a registered capture in the same
+// snapshot. Captured trees are immutable while the program is compiled.
+fn syntax_capture_locate(kind: void*, identity: u64, located: SyntaxCaptureEntity*): bool {
+    *located = default;
+    if kind == null { return false; }
+    var count = entity_query_count(kind);
+    for (var i: usize = 0; i < count; i++) {
+        var capture = syntax_capture_at(kind, i);
+        if !capture.projection && capture.identity == identity { *located = { entity: capture.tree, root: capture }; return true; }
+    }
+    for (var i: usize = 0; i < count; i++) {
+        var capture = syntax_capture_at(kind, i);
+        if capture.projection { continue; }
+        var entity = syntax_capture_descendant(capture.tree, identity);
+        if entity != null { *located = { entity: entity, root: capture }; return true; }
+    }
+    return false;
+}
+
+// Offsets are relative to the capture's file, as for the capture itself.
+fn syntax_entity_span(located: SyntaxCaptureEntity*, start: usize*, end: usize*): bool {
+    var outer = sem_match(located.root.tree);
+    var inner = sem_match(located.entity);
+    if outer == null || inner == null || inner.start < outer.start { return false; }
+    *start = located.root.start + (inner.start - outer.start);
+    *end = *start + inner.length;
+    return true;
+}
+
+// Facts of any located entity: its ordered children, a named member and its
+// source span. Typed facts belong to registered captures only.
+fn syntax_entity_fact(located: SyntaxCaptureEntity*, property: SyntaxProperty, name: u8*, bits_value: u64*): bool {
+    if property == SyntaxProperty.ChildCount { *bits_value = convert(u64, entity_child_count(located.entity)); return true; }
+    if property == SyntaxProperty.Member {
+        var child = entity_child_at(located.entity, entity_member_index(located.entity, name));
+        if child == null { return false; }
+        *bits_value = convert(u64, entity_id(child));
+        return true;
+    }
+    var start: usize = 0;
+    var end: usize = 0;
+    if !syntax_entity_span(located, &start, &end) { return false; }
+    if property == SyntaxProperty.SourceStart { *bits_value = convert(u64, start); return true; }
+    if property == SyntaxProperty.SourceEnd { *bits_value = convert(u64, end); return true; }
     return false;
 }
 

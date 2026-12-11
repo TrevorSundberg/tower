@@ -414,6 +414,12 @@ fn sem_declaration_location(c: SemanticContext*, node: void*, waiting: usize*, l
         if type.scalar == SArray { return &sem_get(type.record).element; }
         return null;
     }
+    if type.scalar == SSyntax && type.pointers == 0 {
+        var name = sem_identifier(c, sem_member(node, "field"));
+        if !sem_ok(c) { return default; }
+        var child = sem_syntax_member_rule(c, node, bits(SyntaxRuleView*, type.record), name, false);
+        return child == null ? null : sem_type_new(c, SSyntax, 0, bits(void*, child));
+    }
     if type.scalar != SStruct || type.record == null { return null; }
     // Field offsets consume the entire containing layout, including by-value
     // records beyond the selected field. Never cache their unfinished headers.

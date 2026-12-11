@@ -1,0 +1,5 @@
+import tower;
+parse Key = String;
+parse Value = Number;
+parse Entry = '{' $item:Key '}' | '[' $item:Value ']';
+fn item(entry: syntax(Entry)): usize { return syntax_info(entry.item).child_count; }
