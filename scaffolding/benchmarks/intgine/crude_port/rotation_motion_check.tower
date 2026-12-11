@@ -1,0 +1,57 @@
+import tower;
+import reference_trace;
+import fixed_trig;
+import .fixed_point.fixed_q32;
+import .fixed_point.fixed_vec3;
+import ...library.intgine.math.quaternion;
+import ...library.intgine.math.rotation_motion;
+import ...host.work_portable;
+import ...host.memory;
+
+struct MotionInput { axis: FixedVec3; direction: FixedVec3; angle: FixedQ32; previous: FixedQ32; dt: FixedQ32; }
+
+fn motion_sample(state: u32*): i64 {
+    *state = *state * 1664525 + 1013904223;
+    return convert(i64, bits(i32, *state));
+}
+
+fn check_motion(input: MotionInput, inputs: ReferenceTrace*, output: ReferenceTrace*): void {
+    if inputs.write { observe(inputs, &input); return; }
+    var current = quaternion_from_axis_angle(input.axis, input.angle);
+    var previous = quaternion_from_axis_angle(input.direction, input.previous);
+    var direction = quaternion_from_direction(input.direction);
+    var logarithm = quaternion_log(current);
+    var velocity = quaternion_angular_velocity(current, previous, input.dt);
+    var rotated = quaternion_rotated(previous, input.axis.x, input.axis.y, &input.axis);
+    var rotated_up = quaternion_rotated(previous, input.axis.x, input.axis.y, null);
+    var arc = intgine_acos(input.direction.z);
+    observe(output, &current); observe(output, &previous); observe(output, &direction);
+    observe(output, &logarithm); observe(output, &velocity); observe(output, &rotated); observe(output, &rotated_up);
+    observe(output, &arc);
+}
+
+var inputs = reference_trace("INTGINE_MOTION_INPUTS");
+var output = reference_trace("INTGINE_MOTION_TRACE");
+if getenv("INTGINE_MOTION_INVALID_ANGLE") != null { print(quaternion_from_axis_angle(default, {raw: FixedPiRaw + 1}).w.raw); }
+if getenv("INTGINE_MOTION_INVALID_DIRECTION") != null {
+    print(quaternion_from_direction({x: {raw: FixedQ32Unit}, z: {raw: -FixedQ32Unit - 1}, ..default}).w.raw);
+}
+var axes: FixedVec3[7] = {default, {x: {raw: FixedQ32Unit}, ..default}, {y: {raw: -FixedQ32Unit}, ..default},
+    {z: {raw: FixedQ32Unit}, ..default}, {z: {raw: -FixedQ32Unit}, ..default},
+    {x: {raw: 4095}, y: {raw: 4096}, ..default}, {x: {raw: FixedQ32Unit + 1}, ..default}};
+var angles: i64[7] = {-FixedPiRaw, -FixedHalfPiRaw, -1, 0, 1, FixedHalfPiRaw, FixedPiRaw};
+for (var i: usize = 0; i < countof(axes); ++i) {
+    for (var j: usize = 0; j < countof(angles); ++j) {
+        check_motion({axis: axes[i], direction: axes[j % countof(axes)], angle: {raw: angles[j]},
+            previous: {raw: angles[i % countof(angles)]}, dt: {raw: angles[j]}}, &inputs, &output);
+    }
+}
+var seed: u32 = 184913;
+for (var i: i32 = 0; i < 512; ++i) {
+    var axis: FixedVec3 = {x: {raw: 11 * motion_sample(&seed)}, y: {raw: 11 * motion_sample(&seed)}, z: {raw: 11 * motion_sample(&seed)}};
+    var direction: FixedVec3 = {x: {raw: motion_sample(&seed)}, y: {raw: motion_sample(&seed)}, z: {raw: 2 * motion_sample(&seed)}};
+    check_motion({axis: axis, direction: direction, angle: {raw: 6 * motion_sample(&seed)},
+        previous: {raw: 6 * motion_sample(&seed)}, dt: {raw: motion_sample(&seed)}}, &inputs, &output);
+}
+if !inputs.write && output.checksum != 1207888264 { trap("rotation motion differs from standalone Intgine", 1); }
+if !inputs.write && !output.write { print(output.checksum); }

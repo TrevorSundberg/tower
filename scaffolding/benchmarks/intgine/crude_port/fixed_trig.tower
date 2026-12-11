@@ -1,5 +1,6 @@
 import tower;
 import .fixed_point.fixed_q32;
+import .fixed_point.square_root;
 
 // Raw Q32.32 constants from the pinned FixedMathSharp implementation.
 var FixedPiRaw: i64 = 13493037705;
@@ -69,4 +70,14 @@ fn intgine_atan2(y: FixedQ32, x: FixedQ32): FixedQ32 {
     var angle = intgine_atan(fixed_q32_divide(y, x));
     if x.raw < 0 { return fixed_q32_add(angle, {raw: y.raw >= 0 ? FixedPiRaw : -FixedPiRaw}); }
     return angle;
+}
+
+fn intgine_acos(x: FixedQ32): FixedQ32 {
+    if x.raw < -FixedQ32Unit || x.raw > FixedQ32Unit { trap("fixed acos input outside unit interval", 1); }
+    if x.raw == FixedQ32Unit { return default; }
+    if x.raw == -FixedQ32Unit { return {raw: FixedPiRaw}; }
+    if x.raw == 0 { return {raw: FixedHalfPiRaw}; }
+    var square = fixed_q32_multiply(x, x);
+    var sine = fixed_q32_sqrt(fixed_q32_subtract({raw: FixedQ32Unit}, square));
+    return intgine_atan2(sine, x);
 }

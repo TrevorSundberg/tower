@@ -13,6 +13,24 @@ fn rotation_sample(state: u32*): FixedQ32 {
 fn sampled_quaternion(state: u32*): FixedQuaternion {
     return {x: rotation_sample(state), y: rotation_sample(state), z: rotation_sample(state), w: rotation_sample(state)};
 }
+fn compare_value(output: ReferenceTrace*, a: FixedQuaternion, b: FixedQuaternion): void {
+    var equal = quaternion_equal(a, b);
+    var hash = quaternion_hash(a);
+    var sum = quaternion_add(a, b);
+    var scaled = quaternion_scale(a, b.w);
+    observe(output, &equal); observe(output, &hash); observe(output, &sum); observe(output, &scaled);
+    if b.w.raw != 0 {
+        var divided = quaternion_divide(a, b.w);
+        observe(output, &divided);
+    }
+    var lanes = convert(i32, sizeof(FixedQuaternion) / sizeof(FixedQ32));
+    for (var lane: i32 = 0; lane < lanes; ++lane) {
+        var target = quaternion_lane(&a, lane);
+        observe(output, target);
+        *target = *quaternion_lane(&b, lanes - 1 - lane);
+        observe(output, &a);
+    }
+}
 fn compare_pair(inputs: ReferenceTrace*, output: ReferenceTrace*, a: FixedQuaternion, b: FixedQuaternion): void {
     if inputs.write { observe(inputs, &a); observe(inputs, &b); return; }
     var length = quaternion_length(a);
@@ -28,10 +46,21 @@ fn compare_pair(inputs: ReferenceTrace*, output: ReferenceTrace*, a: FixedQuater
     observe(output, &inverse); observe(output, &dot); observe(output, &product); observe(output, &direction);
     var arc = quaternion_slerp(a, b, b.w);
     observe(output, &is_unit); observe(output, &blend); observe(output, &arc);
+    compare_value(output, a, b);
 }
 
 var inputs = reference_trace("INTGINE_QUATERNION_INPUTS");
 var output = reference_trace("INTGINE_QUATERNION_TRACE");
+var invalid: FixedQuaternion = default;
+if getenv("INTGINE_QUATERNION_LOW_INDEX") != null { print(quaternion_lane(&invalid, -1).raw); }
+if getenv("INTGINE_QUATERNION_HIGH_INDEX") != null { *quaternion_lane(&invalid, 4) = {raw: 1}; }
+if getenv("INTGINE_QUATERNION_ZERO_DIVISOR") != null { print(quaternion_divide(IdentityQuaternion, default).w.raw); }
+if !inputs.write {
+    var layout: i32[5] = {convert(i32, sizeof(FixedQuaternion)), convert(i32, offsetof(FixedQuaternion, x)),
+        convert(i32, offsetof(FixedQuaternion, y)), convert(i32, offsetof(FixedQuaternion, z)),
+        convert(i32, offsetof(FixedQuaternion, w))};
+    observe(&output, &layout); observe(&output, &ZeroQuaternion); observe(&output, &IdentityQuaternion);
+}
 var unit: FixedQ32 = {raw: FixedQ32Unit};
 var negative: FixedQ32 = {raw: -FixedQ32Unit};
 var boundary: FixedQuaternion[10] = {default, IdentityQuaternion,
@@ -49,5 +78,5 @@ for (var i: i32 = 0; i < 512; ++i) {
     var b = sampled_quaternion(&seed);
     compare_pair(&inputs, &output, a, b);
 }
-if !inputs.write && output.checksum != 2831121011 { trap("fixed quaternion results differ from standalone Intgine", 1); }
+if !inputs.write && output.checksum != 784580917 { trap("fixed quaternion results differ from standalone Intgine", 1); }
 if !inputs.write && !output.write { print(output.checksum); }

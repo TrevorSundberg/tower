@@ -10,6 +10,46 @@ import ...benchmarks.intgine.fixed_point.vector_products;
 
 struct FixedQuaternion { x: FixedQ32; y: FixedQ32; z: FixedQ32; w: FixedQ32; }
 var IdentityQuaternion: FixedQuaternion = {w: {raw: FixedQ32Unit}, ..default};
+var ZeroQuaternion: FixedQuaternion = default;
+
+fn quaternion_lane(q: FixedQuaternion*, index: i32): FixedQ32* {
+    if index == 0 { return &q.x; }
+    if index == 1 { return &q.y; }
+    if index == 2 { return &q.z; }
+    if index == 3 { return &q.w; }
+    trap("invalid fixed quaternion index", 1);
+    return null;
+}
+
+fn quaternion_equal(a: FixedQuaternion, b: FixedQuaternion): bool {
+    return a.x.raw == b.x.raw && a.y.raw == b.y.raw && a.z.raw == b.z.raw && a.w.raw == b.w.raw;
+}
+
+fn quaternion_lane_hash(lane: FixedQ32): i32 {
+    var raw = bits(u64, lane.raw);
+    return bits(i32, convert(u32, (raw ^ (raw >> 32)) & 4294967295));
+}
+
+fn quaternion_hash(q: FixedQuaternion): i32 {
+    return quaternion_lane_hash(q.x) ^ (quaternion_lane_hash(q.y) << 2) ^
+        (quaternion_lane_hash(q.z) >> 2) ^ quaternion_lane_hash(q.w);
+}
+
+fn quaternion_add(a: FixedQuaternion, b: FixedQuaternion): FixedQuaternion {
+    return {x: fixed_q32_add(a.x, b.x), y: fixed_q32_add(a.y, b.y),
+        z: fixed_q32_add(a.z, b.z), w: fixed_q32_add(a.w, b.w)};
+}
+
+fn quaternion_scale(q: FixedQuaternion, scale: FixedQ32): FixedQuaternion {
+    return {x: fixed_q32_multiply(q.x, scale), y: fixed_q32_multiply(q.y, scale),
+        z: fixed_q32_multiply(q.z, scale), w: fixed_q32_multiply(q.w, scale)};
+}
+
+// Both scalar division overloads in the standalone API divide each lane by the scalar.
+fn quaternion_divide(q: FixedQuaternion, divisor: FixedQ32): FixedQuaternion {
+    return {x: fixed_q32_divide(q.x, divisor), y: fixed_q32_divide(q.y, divisor),
+        z: fixed_q32_divide(q.z, divisor), w: fixed_q32_divide(q.w, divisor)};
+}
 
 fn quaternion_conjugate(q: FixedQuaternion): FixedQuaternion {
     return {x: fixed_q32_negate(q.x), y: fixed_q32_negate(q.y), z: fixed_q32_negate(q.z), w: q.w};
@@ -30,8 +70,7 @@ fn quaternion_normalized(q: FixedQuaternion): FixedQuaternion {
     var length = quaternion_length(q);
     if length.raw == 0 { return IdentityQuaternion; }
     if length.raw == FixedQ32Unit { return q; }
-    return {x: fixed_q32_divide(q.x, length), y: fixed_q32_divide(q.y, length),
-        z: fixed_q32_divide(q.z, length), w: fixed_q32_divide(q.w, length)};
+    return quaternion_divide(q, length);
 }
 
 fn quaternion_is_normalized(q: FixedQuaternion): bool {

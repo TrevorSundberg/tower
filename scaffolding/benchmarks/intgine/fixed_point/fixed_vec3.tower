@@ -2,3 +2,14 @@ import tower;
 import fixed_q32;
 
 struct FixedVec3 { x: FixedQ32; y: FixedQ32; z: FixedQ32; }
+
+fn fixed_vec3_scale(v: FixedVec3, factor: FixedQ32): FixedVec3 {
+    return {x: fixed_q32_multiply(v.x, factor), y: fixed_q32_multiply(v.y, factor),
+        z: fixed_q32_multiply(v.z, factor)};
+}
+
+fn fixed_vec3_divide(v: FixedVec3, divisor: FixedQ32): FixedVec3 {
+    if divisor.raw == 0 { return default; }
+    return {x: fixed_q32_divide(v.x, divisor), y: fixed_q32_divide(v.y, divisor),
+        z: fixed_q32_divide(v.z, divisor)};
+}

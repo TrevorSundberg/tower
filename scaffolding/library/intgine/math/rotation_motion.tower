@@ -1,0 +1,44 @@
+import tower;
+import quaternion;
+import ...benchmarks.intgine.crude_port.fixed_trig;
+import ...benchmarks.intgine.fixed_point.fixed_q32;
+import ...benchmarks.intgine.fixed_point.fixed_vec3;
+import ...benchmarks.intgine.fixed_point.vector_geometry;
+import ...benchmarks.intgine.fixed_point.vector_products;
+
+fn quaternion_from_axis_angle(axis: FixedVec3, radians: FixedQ32): FixedQuaternion {
+    if !vec3_is_normalized(axis) { axis = vec3_normalized(axis); }
+    if radians.raw < -FixedPiRaw || radians.raw > FixedPiRaw { trap("axis angle outside signed pi", 1); }
+    var half = fixed_q32_divide(radians, fixed_q32_from_int(2));
+    var v = fixed_vec3_scale(axis, intgine_sin(half));
+    return {x: v.x, y: v.y, z: v.z, w: intgine_cos(half)};
+}
+
+fn quaternion_rotated(q: FixedQuaternion, sine: FixedQ32, cosine: FixedQ32, axis: FixedVec3*): FixedQuaternion {
+    var direction: FixedVec3 = {y: {raw: FixedQ32Unit}, ..default};
+    if axis != null { direction = *axis; }
+    return quaternion_product(quaternion_from_axis_angle(direction, intgine_atan2(sine, cosine)), q);
+}
+
+fn quaternion_from_direction(direction: FixedVec3): FixedQuaternion {
+    var forward: FixedVec3 = {z: {raw: FixedQ32Unit}, ..default};
+    var axis = fixed_vec3_cross(forward, direction);
+    var length = vec3_length(axis);
+    if length.raw == 0 { return IdentityQuaternion; }
+    axis = vec3_normalized(fixed_vec3_divide(axis, length));
+    return quaternion_from_axis_angle(axis, intgine_acos(fixed_vec3_dot(forward, direction)));
+}
+
+fn quaternion_log(q: FixedQuaternion): FixedVec3 {
+    var normal = quaternion_normalized(q);
+    var v: FixedVec3 = {x: normal.x, y: normal.y, z: normal.z};
+    var length = vec3_length(v);
+    if length.raw < GeometryEpsilonRaw { return default; }
+    var angle = fixed_q32_multiply(fixed_q32_from_int(2), intgine_acos(normal.w));
+    return fixed_vec3_scale(fixed_vec3_divide(v, length), angle);
+}
+
+fn quaternion_angular_velocity(current: FixedQuaternion, previous: FixedQuaternion, delta_time: FixedQ32): FixedVec3 {
+    var delta = quaternion_product(current, quaternion_inverse(previous));
+    return fixed_vec3_divide(quaternion_log(delta), delta_time);
+}
