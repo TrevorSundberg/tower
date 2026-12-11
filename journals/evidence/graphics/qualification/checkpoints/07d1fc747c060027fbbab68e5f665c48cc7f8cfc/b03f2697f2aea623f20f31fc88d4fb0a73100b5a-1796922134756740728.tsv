@@ -1,0 +1,118 @@
+0	Checkout of b03f2697f2aea623f20f31fc88d4fb0a73100b5a on 07d1fc747c060027fbbab68e5f665c48cc7f8cfc, queue wait 0.0s
+3646	Starting native, ASan and TSan core checks
+3768	Core build jobs: native=5 address=5 thread=4
+3837	-- Could NOT find LibEdit (missing: LibEdit_INCLUDE_DIRS LibEdit_LIBRARIES) 
+3837	-- Could NOT find LibEdit (missing: LibEdit_INCLUDE_DIRS LibEdit_LIBRARIES) 
+3837	-- Could NOT find LibEdit (missing: LibEdit_INCLUDE_DIRS LibEdit_LIBRARIES) 
+3845	-- Could NOT find ZLIB (missing: ZLIB_LIBRARY ZLIB_INCLUDE_DIR) 
+3845	-- Could NOT find ZLIB (missing: ZLIB_LIBRARY ZLIB_INCLUDE_DIR) 
+3845	-- Could NOT find ZLIB (missing: ZLIB_LIBRARY ZLIB_INCLUDE_DIR) 
+3848	-- Could NOT find zstd (missing: zstd_LIBRARY zstd_INCLUDE_DIR) 
+3848	-- Could NOT find zstd (missing: zstd_LIBRARY zstd_INCLUDE_DIR) 
+3848	-- Could NOT find zstd (missing: zstd_LIBRARY zstd_INCLUDE_DIR) 
+3868	-- Could NOT find CURL (missing: CURL_LIBRARY CURL_INCLUDE_DIR) 
+3868	-- Could NOT find CURL (missing: CURL_LIBRARY CURL_INCLUDE_DIR) 
+3868	-- Could NOT find CURL (missing: CURL_LIBRARY CURL_INCLUDE_DIR) 
+3986	-- TSan fixture link driver: /usr/lib/llvm-19/bin/clang (19.1.7)
+4038	-- Configuring done
+4070	-- Configuring done
+4075	-- Configuring done
+4170	-- Generating done
+4175	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+4208	ninja: no work to do.
+4252	ninja: no work to do.
+4266	Internal ctest changing into directory: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+4267	Test project /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+4291	    Start 222: tower-driver-formatting
+4359	-- Generating done
+4365	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native-address
+4376	-- Generating done
+4382	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native-thread
+4408	ninja: no work to do.
+4429	ninja: no work to do.
+4432	Linux 5.15.0-204-generic x86_64
+4434	TSan stack limit (KiB): 8192; virtual memory limit (KiB): unlimited
+4435	NoNewPrivs:	0
+4435	Seccomp:	2
+4435	Seccomp_filters:	1
+4435	/proc/sys/kernel/randomize_va_space=2
+4450	Work graph: reversed dependency completions retain deterministic continuation order.
+4457	7c029506d77f6033c8aba534f9d812f41df04dd3d2ed40fcabb8139b96424629  /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native-thread/tower-work-tests
+4459	  Type:                              DYN (Position-Independent Executable file)
+4459	    Build ID: a850f0fac15442353165c432ce0eec058440b191
+4467	0
+4482	57b7091c6e07687d5cc6552ecc63d70e14544a2615ff0f6c345a6babd76cc3e5  /usr/lib/llvm-19/lib/clang/19/lib/linux/libclang_rt.tsan-x86_64.a
+4632	Work graph: reversed dependency completions retain deterministic continuation order.
+4654	0
+10505	1/8 Test #222: tower-driver-formatting ................   Passed    6.21 sec
+10505	    Start 226: tower-format
+10899	2/8 Test #226: tower-format ...........................   Passed    0.39 sec
+10900	    Start 230: tower-strict-float-selector-encode
+11758	3/8 Test #230: tower-strict-float-selector-encode .....   Passed    0.86 sec
+11758	    Start 231: tower-strict-float-selector-graph
+12462	4/8 Test #231: tower-strict-float-selector-graph ......   Passed    0.70 sec
+12462	    Start 232: tower-strict-float-selector-fast
+13283	5/8 Test #232: tower-strict-float-selector-fast .......   Passed    0.82 sec
+13283	    Start 233: tower-strict-float-selector-fast-raw
+14180	6/8 Test #233: tower-strict-float-selector-fast-raw ...   Passed    0.90 sec
+14180	    Start 234: tower-strict-float-selector-reload
+14481	7/8 Test #234: tower-strict-float-selector-reload .....   Passed    0.30 sec
+14482	    Start 279: tower-graph-temporal
+15697	8/8 Test #279: tower-graph-temporal ...................   Passed    1.22 sec
+15698	
+15698	100% tests passed, 0 tests failed out of 8
+15698	
+15698	Label Time Summary:
+15698	focused     =   4.79 sec*proc (6 tests)
+15698	native      =   4.79 sec*proc (6 tests)
+15698	temporal    =   1.22 sec*proc (1 test)
+15698	
+15698	Total Test time (real) =  11.43 sec
+15711	Internal ctest changing into directory: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+15712	Test project /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+15729	    Start 280: tower-temporal-opcodes
+22253	1/6 Test #280: tower-temporal-opcodes ......................   Passed    6.52 sec
+22253	    Start 281: tower-temporal-heap-opcodes
+23495	2/6 Test #281: tower-temporal-heap-opcodes .................   Passed    1.24 sec
+23496	    Start 283: tower-temporal-heap-fast
+24729	3/6 Test #283: tower-temporal-heap-fast ....................   Passed    1.23 sec
+24729	    Start 284: tower-temporal-heap-fast-retirement
+25894	4/6 Test #284: tower-temporal-heap-fast-retirement .........   Passed    1.16 sec
+25894	    Start 285: tower-temporal-heap-checkpoint
+27181	5/6 Test #285: tower-temporal-heap-checkpoint ..............   Passed    1.29 sec
+27181	    Start 286: tower-temporal-heap-checkpoint-retirement
+28177	6/6 Test #286: tower-temporal-heap-checkpoint-retirement ...   Passed    1.00 sec
+28178	
+28178	100% tests passed, 0 tests failed out of 6
+28178	
+28178	Label Time Summary:
+28178	focused     =  12.45 sec*proc (6 tests)
+28178	native      =  12.45 sec*proc (6 tests)
+28178	temporal    =  12.45 sec*proc (6 tests)
+28178	
+28178	Total Test time (real) =  12.47 sec
+28193	Internal ctest changing into directory: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+28193	Test project /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+28212	    Start 235: tower-compiler-source-opcodes
+34197	1/1 Test #235: tower-compiler-source-opcodes ....   Passed    5.98 sec
+34198	
+34198	100% tests passed, 0 tests failed out of 1
+34198	
+34198	Label Time Summary:
+34198	focused     =   5.98 sec*proc (1 test)
+34198	native      =   5.98 sec*proc (1 test)
+34198	temporal    =   5.98 sec*proc (1 test)
+34198	
+34198	Total Test time (real) =   6.00 sec
+34203	sha256sum: verify_release.sha256: No such file or directory
+34204	Core lane native exited 1 in 30s
+49434	/tests/semantic_invalid/inference_alias_invalid.tower
+49434	/tests/semantic_invalid/alias_condition_scalar.tower
+49434	Alias inference/condition: exact messages, source positions and terminal failures without partial programs passed at 32/64 bits and workers 1/4.
+49492	Core lane address exited 0 in 46s
+157241	/tests/semantic_invalid/inference_alias_invalid.tower
+157241	/tests/semantic_invalid/alias_condition_scalar.tower
+157241	Alias inference/condition: exact messages, source positions and terminal failures without partial programs passed at 32/64 bits and workers 1/4.
+157288	Core lane thread exited 0 in 154s
+157289	Core checks failed in -898276s (runner exit 123)
+157309	Executor finished

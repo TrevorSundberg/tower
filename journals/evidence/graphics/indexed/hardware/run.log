@@ -1,0 +1,29 @@
+Vulkan selected physical device
+NVIDIA GeForce RTX 4060 Ti
+discrete GPU (hardware)
+physical_device_index=0
+api_version=4211045
+vendor_id=4318
+device_id=10245
+driver_version=2601664768
+device_uuid=b19c442c295158d9dda54afd59491e5c
+driver_id=4
+NVIDIA
+620.73.04
+graphics_queue_family=0
+queue_index=0
+vertex.spv
+5bcb21a74b862fe326274d4e22037deb10767225887ad22cae506354981adef7
+flat_fragment.spv
+cd6708d5765719ac37ee7e2b838c243b1fc0ac23f5c6f453481e686059b6e447
+color submitted
+color fence signaled
+direct_frame=1
+vertex.spv
+5bcb21a74b862fe326274d4e22037deb10767225887ad22cae506354981adef7
+flat_fragment.spv
+cd6708d5765719ac37ee7e2b838c243b1fc0ac23f5c6f453481e686059b6e447
+color submitted
+color fence signaled
+indirect_frame=1
+validation_warnings_errors=0

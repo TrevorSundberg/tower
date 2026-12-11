@@ -1,0 +1,10 @@
+== index range ==
+/home/agent/projects/tower-graphics-next/scaffolding/library/graphics/index_range_test.tower:5:1: test passed
+/home/agent/projects/tower-graphics-next/scaffolding/library/graphics/index_range_test.tower:16:1: test passed
+2 tests passed for /home/agent/projects/tower-graphics-next/scaffolding/library/graphics/index_range_test.tower
+== d3d12 frame commands ==
+/home/agent/projects/tower-graphics-next/scaffolding/library/graphics/d3d12/frame_commands_test.tower:157:54: Unknown local 'D3D12PixelStage'
+== metal frame encoding ==
+/home/agent/projects/tower-graphics-next/scaffolding/library/graphics/metal/frame_encoding_test.tower:8:1: test passed
+/home/agent/projects/tower-graphics-next/scaffolding/library/graphics/metal/frame_encoding_test.tower:34:1: test passed
+2 tests passed for /home/agent/projects/tower-graphics-next/scaffolding/library/graphics/metal/frame_encoding_test.tower

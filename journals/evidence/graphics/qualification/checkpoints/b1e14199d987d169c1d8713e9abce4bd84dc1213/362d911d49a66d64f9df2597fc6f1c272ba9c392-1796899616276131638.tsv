@@ -1,0 +1,803 @@
+0	Checkout of 362d911d49a66d64f9df2597fc6f1c272ba9c392 on b1e14199d987d169c1d8713e9abce4bd84dc1213, queue wait 0.0s
+3790	Starting native, ASan and TSan core checks
+3910	Starting release phase: WASI setup
+3924	WASI_SDK_PATH=/home/agent/.cache/tower/wasi-sdk/wasi-sdk-34.0-x86_64-linux
+3924	Release phase completed in 0s: WASI setup
+3950	Starting release phase: IDE reactor and tests
+3950	Core build jobs: native=4 address=3 thread=3
+4017	-- Could NOT find LibEdit (missing: LibEdit_INCLUDE_DIRS LibEdit_LIBRARIES) 
+4020	-- Could NOT find LibEdit (missing: LibEdit_INCLUDE_DIRS LibEdit_LIBRARIES) 
+4020	-- Could NOT find LibEdit (missing: LibEdit_INCLUDE_DIRS LibEdit_LIBRARIES) 
+4024	-- Could NOT find ZLIB (missing: ZLIB_LIBRARY ZLIB_INCLUDE_DIR) 
+4027	-- Could NOT find zstd (missing: zstd_LIBRARY zstd_INCLUDE_DIR) 
+4028	-- Could NOT find ZLIB (missing: ZLIB_LIBRARY ZLIB_INCLUDE_DIR) 
+4029	-- Could NOT find ZLIB (missing: ZLIB_LIBRARY ZLIB_INCLUDE_DIR) 
+4031	-- Could NOT find zstd (missing: zstd_LIBRARY zstd_INCLUDE_DIR) 
+4032	-- Could NOT find zstd (missing: zstd_LIBRARY zstd_INCLUDE_DIR) 
+4043	-- Could NOT find CURL (missing: CURL_LIBRARY CURL_INCLUDE_DIR) 
+4049	-- Could NOT find CURL (missing: CURL_LIBRARY CURL_INCLUDE_DIR) 
+4049	-- Could NOT find CURL (missing: CURL_LIBRARY CURL_INCLUDE_DIR) 
+4102	-- Configuring done
+4118	-- Generating done
+4122	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/browser-wasi
+4159	-- TSan fixture link driver: /usr/lib/llvm-19/bin/clang (19.1.7)
+4209	-- Configuring done
+4244	-- Configuring done
+4244	-- Configuring done
+4330	-- Generating done
+4335	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+4530	-- Generating done
+4537	-- Generating done
+4537	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native-address
+4544	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native-thread
+4853	[1/10] Generating runtime-bind.o, runtime_bind
+5082	[1/37] Generating runtime-bind.o, runtime_bind
+5345	[1/54] Generating runtime-bind.o, runtime_bind
+5345	[1/54] Generating runtime-bind.o, runtime_bind
+5489	[2/10] Generating runtime-allocate-unbound.ll, runtime-allocate.ll, runtime-allocate.o
+5718	[2/37] Generating runtime-allocate-unbound.ll, runtime-allocate.ll, runtime-allocate.o
+5720	[3/37] Generating backend_registry_runtime-unbound.ll, backend_registry_runtime.ll, backend_registry_runtime.o
+5739	[4/37] Generating runtime-legacy-storage-unbound.ll, runtime-legacy-storage.ll, runtime-legacy-storage.o
+6121	[3/10] Generating runtime-trap-unbound.ll, runtime-trap.ll, runtime-trap.o
+6155	[4/10] Linking C static library libtower-compiler-memory.a
+6281	[5/37] Generating runtime-trap-unbound.ll, runtime-trap.ll, runtime-trap.o
+6293	[5/10] Generating guest-host-library-unbound.ll, guest-host-library.ll
+6328	[6/37] Linking C static library libtower-compiler-memory.a
+6759	[2/54] Generating guest-host-library-unbound.ll, guest-host-library.ll
+6760	[2/54] Generating guest-host-library-unbound.ll, guest-host-library.ll
+6828	[6/10] Generating guest-host-library.o
+7104	[7/37] Generating guest-host-library-unbound.ll, guest-host-library.ll
+7141	[8/37] Generating guest-wasm32-unbound.ll, guest-wasm32.ll
+7153	[9/37] Generating share/tower/runtime-wasm32.ll
+7269	[10/37] Generating guest-wasip1-unbound.ll, guest-wasip1.ll
+7287	[3/54] Generating guest-host-library.o
+7287	[11/37] Generating share/tower/runtime-wasip1.ll
+7324	[3/54] Generating guest-host-library.o
+7650	[12/37] Generating guest-host-library.o
+7764	[13/37] Generating guest-linux-x64-unbound.ll, guest-linux-x64.ll
+7781	[14/37] Generating share/tower/runtime-linux-x64.ll
+8235	[4/54] Generating instrument_llvm.o, bin/instrument_llvm
+8264	[4/54] Generating instrument_llvm.o, bin/instrument_llvm
+8371	[5/54] Generating tower_work_host-thread.ll, tower_work_host.o
+8371	20
+8371	Instrumented function definitions:
+8371	
+8384	[5/54] Generating tower_work_host-address.ll, tower_work_host.o
+8384	20
+8384	Instrumented function definitions:
+8384	
+8558	[15/37] Generating guest-linux-arm64-unbound.ll, guest-linux-arm64.ll
+8572	[16/37] Generating share/tower/runtime-linux-arm64.ll
+8650	[6/54] Generating tower-compiler-host-thread.ll, tower-compiler-host.o
+8650	48
+8650	Instrumented function definitions:
+8650	
+8753	[17/37] Generating guest-host-linux-x64-unbound.ll, guest-host-linux-x64.ll
+8766	[18/37] Generating share/tower/runtime-host-linux-x64.ll
+8922	[6/54] Generating runtime-allocate-original.ll, runtime-allocate-bound.ll
+8968	[7/54] Generating runtime-allocate-original.ll, runtime-allocate-bound.ll
+8978	[7/54] Generating runtime-allocate-address.ll, runtime-allocate.o
+8978	3
+8978	Instrumented function definitions:
+8978	
+9027	[8/54] Generating runtime-allocate-thread.ll, runtime-allocate.o
+9027	3
+9027	Instrumented function definitions:
+9027	
+9154	[19/37] Generating guest-host-linux-arm64-unbound.ll, guest-host-linux-arm64.ll
+9224	[20/37] Generating share/tower/runtime-host-linux-arm64.ll
+9362	[8/54] Generating tower-compiler-host-address.ll, tower-compiler-host.o
+9362	48
+9362	Instrumented function definitions:
+9362	
+9460	[9/54] Generating runtime-trap-original.ll, runtime-trap-bound.ll
+9472	[9/54] Generating runtime-trap-original.ll, runtime-trap-bound.ll
+9639	[10/54] Generating tower-compiler-parser-format-thread.ll, tower-compiler-parser-format.o
+9639	81
+9639	Instrumented function definitions:
+9639	
+9672	[11/54] Generating runtime-trap-thread.ll, runtime-trap.o
+9672	14
+9672	Instrumented function definitions:
+9672	
+9719	[12/54] Linking C static library libtower-compiler-memory.a
+9945	[13/54] Generating tower-compiler-template-build-thread.ll, tower-compiler-template-build.o
+9945	36
+9945	Instrumented function definitions:
+9945	
+10048	[14/54] Generating tower-compiler-syntax-host-thread.ll, tower-compiler-syntax-host.o
+10048	14
+10048	Instrumented function definitions:
+10048	
+10077	[21/37] Generating guest-windows-x64-unbound.ll, guest-windows-x64.ll
+10078	[15/54] Generating tower-compiler-parser-integration-thread.ll, tower-compiler-parser-integration.o
+10078	51
+10078	Instrumented function definitions:
+10078	
+10090	[22/37] Generating share/tower/runtime-windows-x64.ll
+10139	[10/54] Generating runtime-trap-address.ll, runtime-trap.o
+10139	14
+10139	Instrumented function definitions:
+10139	
+10147	[23/37] Generating guest-windows-arm64-unbound.ll, guest-windows-arm64.ll
+10159	[24/37] Generating share/tower/runtime-windows-arm64.ll
+10181	[11/54] Linking C static library libtower-compiler-memory.a
+10218	[16/54] Generating tower-shared-graph-components-thread.ll, tower-shared-graph-components.o
+10218	12
+10218	Instrumented function definitions:
+10218	
+10614	[25/37] Generating guest-macos-x64-unbound.ll, guest-macos-x64.ll
+10628	[26/37] Generating share/tower/runtime-macos-x64.ll
+10677	[17/54] Generating tower-compiler-frontend-units-thread.ll, tower-compiler-frontend-units.o
+10677	64
+10677	Instrumented function definitions:
+10677	
+11058	[27/37] Generating tower-foreign.o, tower-foreign
+11060	[28/37] Generating tower_backend_native_targets.tower
+11416	[29/37] Generating guest-macos-arm64-unbound.ll, guest-macos-arm64.ll
+11431	[30/37] Generating share/tower/runtime-macos-arm64.ll
+11514	[12/54] Generating tower-compiler-parser-format-address.ll, tower-compiler-parser-format.o
+11514	81
+11514	Instrumented function definitions:
+11514	
+12237	[13/54] Generating tower-compiler-template-build-address.ll, tower-compiler-template-build.o
+12237	36
+12237	Instrumented function definitions:
+12237	
+12263	[14/54] Generating tower-compiler-parser-integration-address.ll, tower-compiler-parser-integration.o
+12263	51
+12263	Instrumented function definitions:
+12263	
+12402	[15/54] Generating tower-compiler-syntax-host-address.ll, tower-compiler-syntax-host.o
+12402	14
+12402	Instrumented function definitions:
+12402	
+12700	[18/54] Generating tower-compiler-query-checks-thread.ll, tower-compiler-query-checks.o
+12700	144
+12700	Instrumented function definitions:
+12700	
+12948	[16/54] Generating tower-shared-graph-components-address.ll, tower-shared-graph-components.o
+12948	12
+12948	Instrumented function definitions:
+12948	
+14599	[17/54] Generating tower-compiler-frontend-units-address.ll, tower-compiler-frontend-units.o
+14599	64
+14599	Instrumented function definitions:
+14599	
+15222	[19/54] Generating tower-compiler-entities-thread.ll, tower-compiler-entities.o
+15223	485
+15223	Instrumented function definitions:
+15223	
+15397	[20/54] Generating tower-shared-lifecycle-thread.ll, tower-shared-lifecycle.o
+15397	11
+15397	Instrumented function definitions:
+15397	
+15466	[21/54] Generating tower-compiler-legacy-thread.ll, tower-compiler-legacy.o
+15466	4
+15466	Instrumented function definitions:
+15466	
+15548	[22/54] Generating tower-compiler-utf8-thread.ll, tower-compiler-utf8.o
+15548	3
+15548	Instrumented function definitions:
+15548	
+15636	[23/54] Generating tower-compiler-bytes-thread.ll, tower-compiler-bytes.o
+15636	7
+15636	Instrumented function definitions:
+15636	
+17383	[7/10] Generating link_wasi.o, link_wasi
+18000	[8/10] Generating runtime-legacy-storage-unbound.ll, runtime-legacy-storage.ll, runtime-legacy-storage.o
+18587	[31/37] Generating script-session-unbound.ll, script-session.ll, script-session.o
+18641	[32/37] Linking C static library share/tower/script-linux-x64.a
+19829	[33/37] Generating tower-backend-native.o
+20412	[18/54] Generating tower-compiler-query-checks-address.ll, tower-compiler-query-checks.o
+20412	144
+20412	Instrumented function definitions:
+20412	
+20436	[24/54] Generating tower-backend-linker-thread.ll, tower-backend-linker.o
+20436	499
+20436	Instrumented function definitions:
+20436	
+22286	[34/37] Generating script-native-session-unbound.ll, script-native-session.ll, script-native-session.o
+22337	[35/37] Linking C static library share/tower/script-native-linux-x64.a
+23340	[25/54] Generating tower-backend-macho-thread.ll, tower-backend-macho.o
+23340	286
+23340	Instrumented function definitions:
+23340	
+23378	[26/54] Generating tower-compiler-parser-nodes-thread.ll, tower-compiler-parser-nodes.o
+23378	1656
+23378	Instrumented function definitions:
+23378	
+25675	[27/54] Generating tower-backend-cli-linker-thread.ll, tower-backend-cli-linker.o
+25675	265
+25675	Instrumented function definitions:
+25675	
+26271	[28/54] Generating runtime-legacy-storage-original.ll, runtime-legacy-storage-bound.ll
+26330	[29/54] Generating runtime-legacy-storage-thread.ll, runtime-legacy-storage.o
+26330	2
+26330	Instrumented function definitions:
+26330	
+26637	[30/54] Generating tower-backend-hosted-elf-thread.ll, tower-backend-hosted-elf.o
+26637	301
+26637	Instrumented function definitions:
+26637	
+26800	[31/54] Generating tower-compiler-semantics-thread.ll, tower-compiler-semantics.o
+26800	1133
+26800	Instrumented function definitions:
+26800	
+26910	[32/54] Generating backend_registry_runtime-original.ll, backend_registry_runtime-bound.ll
+26966	[33/54] Generating backend_registry_runtime-thread.ll, backend_registry_runtime.o
+26967	1
+26967	Instrumented function definitions:
+26967	
+27550	[34/54] Generating tests_work_pool-thread.ll, tests_work_pool.o
+27550	84
+27550	Instrumented function definitions:
+27550	
+27659	[35/54] Generating host_work_linux-thread.ll, host_work_linux.o
+27659	16
+27659	Instrumented function definitions:
+27659	
+27723	[36/54] Generating host_work_dispatch-thread.ll, host_work_dispatch.o
+27723	4
+27723	Instrumented function definitions:
+27723	
+28222	[37/54] Generating guest-work-tests-unbound.ll, guest-work-tests.ll
+28732	[38/54] Generating guest-work-tests-thread.ll, guest-work-tests.o
+28732	42
+28732	Instrumented function definitions:
+28732	
+28937	[39/54] Linking C executable tower-work-tests
+29297	[40/54] Generating tower-entity-page-reuse-tests-thread.ll, tower-entity-page-reuse-tests.o
+29297	213
+29297	Instrumented function definitions:
+29297	
+29465	[41/54] Linking C executable tower-entity-page-reuse-tests
+29956	[42/54] Generating tower-foreign.o, tower-foreign
+29959	[43/54] Generating tower_backend_native_targets.tower
+30398	[44/54] Generating semantic-lifecycle_frontier-checks-thread.ll, semantic-lifecycle_frontier-checks.o
+30398	97
+30398	Instrumented function definitions:
+30398	
+30776	[19/54] Generating tower-compiler-entities-address.ll, tower-compiler-entities.o
+30776	485
+30776	Instrumented function definitions:
+30776	
+30975	[20/54] Generating tower-shared-lifecycle-address.ll, tower-shared-lifecycle.o
+30975	11
+30975	Instrumented function definitions:
+30975	
+31054	[21/54] Generating tower-compiler-legacy-address.ll, tower-compiler-legacy.o
+31054	4
+31054	Instrumented function definitions:
+31054	
+31209	[22/54] Generating tower-compiler-utf8-address.ll, tower-compiler-utf8.o
+31209	3
+31209	Instrumented function definitions:
+31209	
+31364	[23/54] Generating tower-compiler-bytes-address.ll, tower-compiler-bytes.o
+31364	7
+31364	Instrumented function definitions:
+31364	
+31635	[9/10] Generating tower-compiler-ide.o
+31664	[10/10] Linking CXX executable tower.wasm
+31674	[45/54] Generating tower-compiler-evaluation-thread.ll, tower-compiler-evaluation.o
+31674	303
+31674	Instrumented function definitions:
+31674	
+33274	[46/54] Generating semantic-receipt-checks-original.ll, semantic-receipt-checks-bound.ll
+33377	[36/37] Generating tower-driver.o
+33451	[37/37] Linking CXX executable towerc
+33510	[47/54] Generating semantic-receipt-checks-thread.ll, semantic-receipt-checks.o
+33510	31
+33510	Instrumented function definitions:
+33510	
+33531	[1/20] Linking C executable tower-selected-test-count
+33558	[2/20] Linking C executable tower-temporal-source-sites
+34175	[3/20] Generating runtime-instrumented-unbound.ll, runtime-instrumented.ll, runtime-instrumented.o
+34273	[4/20] Generating format-instrumented-unbound.ll, format-instrumented.ll, format-instrumented.o
+35024	[5/20] Generating guest-native-test-unbound.ll, guest-native-test.ll
+35043	npm warn deprecated source-map-url@0.4.1: See https://github.com/lydell/source-map-url#deprecated
+35073	npm warn deprecated urix@0.1.0: Please see https://github.com/lydell/urix#deprecated
+35076	npm warn deprecated lodash.isequal@4.5.0: This package is deprecated. Use require('node:util').isDeepStrictEqual instead.
+35102	npm warn deprecated resolve-url@0.2.1: https://github.com/lydell/resolve-url#deprecated
+35165	npm warn deprecated source-map-resolve@0.5.3: See https://github.com/lydell/source-map-resolve#deprecated
+35623	[48/54] Generating semantic-failure_order-checks-original.ll, semantic-failure_order-checks-bound.ll
+35663	[6/20] Generating guest-native-test.o
+36240	[49/54] Generating semantic-failure_order-checks-thread.ll, semantic-failure_order-checks.o
+36241	57
+36241	Instrumented function definitions:
+36241	
+37067	
+37067	added 403 packages, and audited 404 packages in 5s
+37067	
+37067	83 packages are looking for funding
+37067	  run `npm fund` for details
+37165	[7/20] Generating guest-native-test-libc-unbound.ll, guest-native-test-libc.ll
+37184	
+37184	32 vulnerabilities (31 high, 1 critical)
+37184	
+37184	To address all issues, run:
+37184	  npm audit fix
+37184	
+37184	Run `npm audit` for details.
+37379	
+37379	> test:ide
+37379	> node scripts/test-ide.mjs
+37379	
+37739	[8/20] Generating guest-native-test-libc.o
+38004	completion: builtin and type definitions
+38227	completion: recovered scopes and forward globals
+38308	completion: typed member declarations
+38374	completion: nominal enums
+38796	[50/54] Generating lr-work-main-original.ll, lr-work-main-bound.ll
+39451	[9/20] Generating execution-platform.o
+39588	[10/20] Generating driver-request-platform.o
+39802	completion: imported declarations and argument roles
+40100	[11/20] Linking CXX shared library libtower-execution-services.so
+40227	[12/20] Linking CXX shared library libtower-driver-request-services.so
+40284	[51/54] Generating tower-backend-native-original.ll
+40530	[13/20] Generating tower-format-tests.o
+40612	[14/20] Linking CXX executable tower-format-tests
+42742	completion: imported generic registry
+42862	[52/54] Generating lr-work-main-thread.ll, lr-work-main.o
+42862	299
+42862	Instrumented function definitions:
+42862	
+43700	completion: LR lookahead inside calls
+43776	completion: expected types and declaration holes
+43963	completion: inferred and nested field receivers
+44050	completion: Tower control flow and lexical scopes
+44636	completion: for header visibility and expected types
+45112	[15/20] Generating compiler-source-scans.o
+45177	[53/54] Generating tower-backend-native-thread.ll, tower-backend-native.o
+45177	492
+45177	Instrumented function definitions:
+45177	
+45182	[16/20] Linking CXX executable tower-compiler-source-scans
+45698	completion: Foundation control operations
+45818	completion: shadowing, address and pointer load
+45876	completion: builtin argument roles
+45998	completion: incremental grammar and lexer declarations
+46008	[17/20] Generating tower-driver-tests.o
+46032	[18/20] Linking C executable tower-driver-tests
+46157	completion: suffix recovery and nested unfinished blocks
+46240	completion: unfinished signatures and loop context
+46627	completion: opaque tokens and presentation styles
+46736	completion: grammar references and UTF-8 byte positions
+46811	completion: temporary query lifetimes and invalid UTF-8 boundaries
+46999	[54/54] Linking CXX executable tower-lr-work-tests
+47003	Linux 5.15.0-204-generic x86_64
+47005	TSan stack limit (KiB): 8192; virtual memory limit (KiB): unlimited
+47006	NoNewPrivs:	0
+47007	Seccomp:	2
+47007	Seccomp_filters:	1
+47007	/proc/sys/kernel/randomize_va_space=2
+47021	8b88a5dc067d23de1d2921b7244290c44c21d8cea5e9f0c13e203092ea89fe97  /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native-thread/tower-work-tests
+47024	  Type:                              DYN (Position-Independent Executable file)
+47024	    Build ID: be7559ec9fda08abda0a570a57daa10fb652bb93
+47050	57b7091c6e07687d5cc6552ecc63d70e14544a2615ff0f6c345a6babd76cc3e5  /usr/lib/llvm-19/lib/clang/19/lib/linux/libclang_rt.tsan-x86_64.a
+47194	Work graph: reversed dependency completions retain deterministic continuation order.
+47221	0
+47433	hover: lexical shadowing, parameters and inferred locals
+47572	hover: canonical functions and return descriptions
+47583	hover: resolved type arguments before and after errors
+48099	hover: builtin, pointer and imported type-use metadata
+48191	hover: source punctuation shares checked entity ownership
+48211	hover: renamed keyword and delimiter syntax
+48249	hover: control flow has descriptions without invented types
+48257	hover: uninstantiated symbolic signatures and parameters
+48264	hover: specializations preserve symbolic definition identity
+48272	hover: type function source bindings and dependent docs
+48281	hover: dependent annotations, shadowing and explicit widths
+48312	hover: renamed generic declaration captures
+48322	hover: distinct concrete type-function layouts
+48332	hover: template field paths, operators and indexed elements
+48437	hover: forward symbolic constructors and inferred locals
+48449	hover: ambiguous shapes and invalid concrete operations stay unresolved
+48478	hover: imported template fields and target layouts
+48558	hover: pointer stores retain element types and reject array dereference
+48566	hover: checked members, pointers and nominal layouts
+48573	hover: imported bindings keep declaration ownership
+48652	hover: imported field follows edits through two type aliases
+49232	hover: dotted imports retain distinct segment entities
+49311	hover: enum declarations and accesses
+49317	hover: explicit target widths and invalid input
+49329	hover: partial diagnostics and changed types
+49348	hover: grammar baselines retain entity metadata
+49355	hover: increment grammar references and replacement roles
+49380	hover: token metadata, exclusions, repetitions and alternatives
+49391	hover: grammar revision snapshots and pending references
+49400	hover: nested replacement roles, captures and lifetime
+49725	hover: complete Bedrock, Foundation wrapper and grammar files
+49858	hover: imports are module descriptions
+49865	hover: syntax-only captures follow actual rules across overrides
+50105	hover: imported grammar terminal captures and selected alternatives
+50120	hover: shared replacement categories and delayed activation
+50159	hover: generated function, declaration and return roles
+50171	hover: repeated inspection releases temporary entities
+50653	hover: attached local and imported documentation
+50740	hover: Templates docs and symbolic metadata survive errors
+51105	hover: failed named layouts remain unavailable
+52606	Tower IDE fixtures passed
+52632	Release phase completed in 48s: IDE reactor and tests
+52632	Starting release phase: portable reactor
+52777	-- Configuring done
+52794	-- Generating done
+52799	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/browser-wasi
+56411	[24/54] Generating tower-backend-linker-address.ll, tower-backend-linker.o
+56411	499
+56411	Instrumented function definitions:
+56411	
+61230	[19/20] Generating tower-execution-tests.o
+61299	[20/20] Linking CXX executable tower-execution-tests
+61315	Internal ctest changing into directory: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+61315	Test project /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+61333	    Start 222: tower-driver-formatting
+63482	[1/4] Generating tower-compiler-ide.o
+63513	[2/4] Linking CXX executable tower.wasm
+63565	[25/54] Generating tower-compiler-parser-nodes-address.ll, tower-compiler-parser-nodes.o
+63565	1656
+63565	Instrumented function definitions:
+63565	
+64055	[3/4] Generating tower-script-ide.o
+64086	[4/4] Linking CXX executable script_runtime.wasm
+64605	Release phase completed in 12s: portable reactor
+64605	Starting release phase: threaded reactor
+64753	-- Configuring done
+64768	-- Generating done
+64772	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/browser-wasi-threads
+65529	[1/10] Generating runtime-bind.o, runtime_bind
+66189	[2/10] Generating runtime-allocate-unbound.ll, runtime-allocate.ll, runtime-allocate.o
+66579	1/8 Test #222: tower-driver-formatting ................   Passed    5.25 sec
+66579	    Start 226: tower-format
+66804	[3/10] Generating runtime-trap-unbound.ll, runtime-trap.ll, runtime-trap.o
+66835	[4/10] Linking C static library libtower-compiler-memory.a
+66935	[5/10] Generating guest-host-library-unbound.ll, guest-host-library.ll
+66949	2/8 Test #226: tower-format ...........................   Passed    0.37 sec
+66950	    Start 230: tower-strict-float-selector-encode
+67471	[6/10] Generating guest-host-library.o
+67663	3/8 Test #230: tower-strict-float-selector-encode .....   Passed    0.71 sec
+67663	    Start 231: tower-strict-float-selector-graph
+68210	4/8 Test #231: tower-strict-float-selector-graph ......   Passed    0.55 sec
+68210	    Start 232: tower-strict-float-selector-fast
+68915	5/8 Test #232: tower-strict-float-selector-fast .......   Passed    0.70 sec
+68916	    Start 233: tower-strict-float-selector-fast-raw
+69664	6/8 Test #233: tower-strict-float-selector-fast-raw ...   Passed    0.75 sec
+69664	    Start 234: tower-strict-float-selector-reload
+69892	[26/54] Generating tower-compiler-semantics-address.ll, tower-compiler-semantics.o
+69892	1133
+69892	Instrumented function definitions:
+69892	
+69988	7/8 Test #234: tower-strict-float-selector-reload .....   Passed    0.32 sec
+69988	    Start 279: tower-graph-temporal
+70970	8/8 Test #279: tower-graph-temporal ...................   Passed    0.98 sec
+70971	
+70971	100% tests passed, 0 tests failed out of 8
+70971	
+70971	Label Time Summary:
+70971	focused     =   4.02 sec*proc (6 tests)
+70971	native      =   4.02 sec*proc (6 tests)
+70971	temporal    =   0.98 sec*proc (1 test)
+70971	
+70971	Total Test time (real) =   9.66 sec
+70984	Internal ctest changing into directory: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+70984	Test project /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+70999	[27/54] Generating tower-backend-macho-address.ll, tower-backend-macho.o
+70999	286
+70999	Instrumented function definitions:
+70999	
+71000	    Start 280: tower-temporal-opcodes
+71582	[28/54] Generating runtime-legacy-storage-original.ll, runtime-legacy-storage-bound.ll
+71644	[29/54] Generating runtime-legacy-storage-address.ll, runtime-legacy-storage.o
+71644	2
+71644	Instrumented function definitions:
+71644	
+72248	[30/54] Generating backend_registry_runtime-original.ll, backend_registry_runtime-bound.ll
+72305	[31/54] Generating backend_registry_runtime-address.ll, backend_registry_runtime.o
+72306	1
+72306	Instrumented function definitions:
+72306	
+74382	[32/54] Generating tower-backend-cli-linker-address.ll, tower-backend-cli-linker.o
+74382	265
+74382	Instrumented function definitions:
+74382	
+75560	[33/54] Generating tower-foreign.o, tower-foreign
+75561	[34/54] Generating tower_backend_native_targets.tower
+75767	[35/54] Generating guest-work-tests-unbound.ll, guest-work-tests.ll
+77504	[7/10] Generating link_wasi.o, link_wasi
+77511	[8/10] Linking C executable tower-work-tests.wasm
+77752	1/6 Test #280: tower-temporal-opcodes ......................   Passed    6.75 sec
+77752	    Start 281: tower-temporal-heap-opcodes
+77862	[36/54] Generating guest-work-tests-address.ll, guest-work-tests.o
+77862	42
+77862	Instrumented function definitions:
+77862	
+78094	[9/10] Generating runtime-legacy-storage-unbound.ll, runtime-legacy-storage.ll, runtime-legacy-storage.o
+78122	[10/10] Linking CXX executable tower.wasm
+78130	Release phase completed in 14s: threaded reactor
+78716	2/6 Test #281: tower-temporal-heap-opcodes .................   Passed    0.96 sec
+78716	    Start 283: tower-temporal-heap-fast
+79690	3/6 Test #283: tower-temporal-heap-fast ....................   Passed    0.97 sec
+79690	    Start 284: tower-temporal-heap-fast-retirement
+79780	[37/54] Generating tests_work_pool-address.ll, tests_work_pool.o
+79780	84
+79780	Instrumented function definitions:
+79780	
+79906	[38/54] Generating host_work_linux-address.ll, host_work_linux.o
+79906	16
+79906	Instrumented function definitions:
+79906	
+79988	[39/54] Generating host_work_dispatch-address.ll, host_work_dispatch.o
+79988	4
+79988	Instrumented function definitions:
+79988	
+80153	[40/54] Linking C executable tower-work-tests
+80545	4/6 Test #284: tower-temporal-heap-fast-retirement .........   Passed    0.85 sec
+80545	    Start 285: tower-temporal-heap-checkpoint
+81577	5/6 Test #285: tower-temporal-heap-checkpoint ..............   Passed    1.03 sec
+81577	    Start 286: tower-temporal-heap-checkpoint-retirement
+82323	6/6 Test #286: tower-temporal-heap-checkpoint-retirement ...   Passed    0.75 sec
+82323	
+82323	100% tests passed, 0 tests failed out of 6
+82323	
+82323	Label Time Summary:
+82323	focused     =  11.32 sec*proc (6 tests)
+82323	native      =  11.32 sec*proc (6 tests)
+82323	temporal    =  11.32 sec*proc (6 tests)
+82323	
+82323	Total Test time (real) =  11.34 sec
+82336	Internal ctest changing into directory: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+82336	Test project /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+82352	    Start 235: tower-compiler-source-opcodes
+85178	[41/54] Generating tower-backend-native-original.ll
+85704	[42/54] Generating tower-backend-hosted-elf-address.ll, tower-backend-hosted-elf.o
+85704	301
+85704	Instrumented function definitions:
+85704	
+86927	[43/54] Generating tower-entity-page-reuse-tests-address.ll, tower-entity-page-reuse-tests.o
+86927	213
+86927	Instrumented function definitions:
+86927	
+87114	[44/54] Linking C executable tower-entity-page-reuse-tests
+87483	1/1 Test #235: tower-compiler-source-opcodes ....   Passed    5.13 sec
+87484	
+87484	100% tests passed, 0 tests failed out of 1
+87484	
+87484	Label Time Summary:
+87484	focused     =   5.13 sec*proc (1 test)
+87484	native      =   5.13 sec*proc (1 test)
+87484	temporal    =   5.13 sec*proc (1 test)
+87484	
+87484	Total Test time (real) =   5.15 sec
+87561	-- Configuring done
+87565	-- Generating done
+87569	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools
+88309	[1/5] Generating runtime-bind.o, runtime_bind
+89652	[2/5] Generating guest-host-library-unbound.ll, guest-host-library.ll
+89923	[45/54] Generating semantic-lifecycle_frontier-checks-address.ll, semantic-lifecycle_frontier-checks.o
+89923	97
+89923	Instrumented function definitions:
+89923	
+90206	[3/5] Generating guest-host-library.o
+91215	[4/5] Generating build_tools.o, build_tools
+93407	[5/5] cd /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools && /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/build_tools /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/bootstrap/linux-x64/towerc /home/agent/.cache/tower-precommit/53368c29db9c98b4/source /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/bin /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/guest-host-library.o 1 verify_release
+93407	/home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/bin/verify_release
+97604	[46/54] Generating lr-work-main-original.ll, lr-work-main-bound.ll
+99195	[47/54] Generating tower-compiler-evaluation-address.ll, tower-compiler-evaluation.o
+99195	303
+99195	Instrumented function definitions:
+99195	
+100730	[48/54] Generating semantic-receipt-checks-original.ll, semantic-receipt-checks-bound.ll
+101423	[49/54] Generating semantic-receipt-checks-address.ll, semantic-receipt-checks.o
+101423	31
+101423	Instrumented function definitions:
+101423	
+101801	[50/54] Generating tower-backend-native-address.ll, tower-backend-native.o
+101801	492
+101801	Instrumented function definitions:
+101801	
+103317	[51/54] Generating semantic-failure_order-checks-original.ll, semantic-failure_order-checks-bound.ll
+104859	[52/54] Generating semantic-failure_order-checks-address.ll, semantic-failure_order-checks.o
+104859	57
+104859	Instrumented function definitions:
+104859	
+107155	[53/54] Generating lr-work-main-address.ll, lr-work-main.o
+107155	299
+107155	Instrumented function definitions:
+107155	
+108586	[54/54] Linking CXX executable tower-lr-work-tests
+108638	Work graph: reversed dependency completions retain deterministic continuation order.
+108655	0
+114408	help
+114408	version
+114408	invalid_option
+114408	missing_source
+114408	diagnostic
+114408	interpret
+114408	foreign_interpret
+114408	foreign_fast
+114408	compile_0
+114408	compile_1
+114408	compile_2
+114408	library
+114408	foreign_library
+114408	link
+114408	linked_execution
+114408	foreign_link
+114408	foreign_execution
+114408	compile_executable
+114408	execution_0
+114408	execution_1
+114408	execution_2
+114408	/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/distribution/relocation.85wY3M/development
+114408	Compiler host checks passed; see checks.txt and command logs.
+114408	help
+114408	version
+114408	invalid_option
+114409	missing_source
+114409	diagnostic
+114409	interpret
+114409	foreign_interpret
+114409	foreign_fast
+114409	compile_0
+114409	compile_1
+114409	compile_2
+114409	library
+114409	foreign_library
+114409	link
+114409	/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/distribution/relocation.85wY3M/restricted
+114409	Expected missing Clang confirmed; restricted release verification has NOT passed.
+114484	-- Configuring done
+114487	-- Generating done
+114491	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools
+115564	[1/1] cd /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools && /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/build_tools /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/bootstrap/linux-x64/towerc /home/agent/.cache/tower-precommit/53368c29db9c98b4/source /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/bin /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/guest-host-library.o 1 check_core
+115564	/home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/bin/check_core
+115686	-- Configuring done
+115721	-- Generating done
+115726	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/core
+116480	[1/19] Generating runtime-bind.o, runtime_bind
+117142	[2/19] Generating runtime-instrumented-unbound.ll, runtime-instrumented.ll, runtime-instrumented.o
+117683	[3/19] Generating runtime-trap-unbound.ll, runtime-trap.ll, runtime-trap.o
+117734	[4/19] Linking C static library libtower-compiler-memory.a
+117783	[5/19] Generating bytes-test-abi-unbound.ll, bytes-test-abi.ll, bytes-test-abi.o
+117870	[6/19] Generating guest-host-library-unbound.ll, guest-host-library.ll
+117935	[7/19] Generating guest-native-test-unbound.ll, guest-native-test.ll
+118343	[8/19] Generating runtime-legacy-storage-unbound.ll, runtime-legacy-storage.ll, runtime-legacy-storage.o
+118377	[9/19] Linking CXX executable tower-parser-tests
+118403	[10/19] Generating guest-host-library.o
+118404	[11/19] Linking C static library libtower-regex-test-services.a
+118426	[12/19] Linking C executable tower-selected-test-count
+118486	[13/19] Generating guest-native-test.o
+118508	[14/19] Linking CXX executable tower-entity-tests
+118508	[15/19] Linking CXX executable tower-lexer-tests
+118508	[16/19] Linking CXX executable tower-utf8-tests
+118560	[17/19] Linking C shared library libtower-reader-test-services.so
+119734	[18/19] Generating tower-bytes-tests-unbound.ll, tower-bytes-tests.ll, tower-bytes-tests.o
+119762	[19/19] Linking CXX executable tower-bytes-tests
+119764	Native CTest slots:
+119764	4
+119779	Internal ctest changing into directory: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/core
+119779	Test project /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/core
+119786	      Start 35: tower-structure-reuse-owner-jobs-1
+119787	      Start 78: tower-lr-analysis-owner-jobs-1
+119789	      Start 25: tower-parser-format-owner-jobs-1
+119791	      Start 27: tower-parser-format-direct-jobs-1
+122908	 1/79 Test #27: tower-parser-format-direct-jobs-1 .......................   Passed    3.12 sec
+122909	      Start 49: tower-validation-owner-jobs-1
+123336	 2/79 Test #25: tower-parser-format-owner-jobs-1 ........................   Passed    3.55 sec
+123336	      Start 38: tower-reader-owner-jobs-1
+124388	 3/79 Test #78: tower-lr-analysis-owner-jobs-1 ..........................   Passed    4.60 sec
+124388	      Start 51: tower-validation-direct-jobs-1
+124871	 4/79 Test #35: tower-structure-reuse-owner-jobs-1 ......................   Passed    5.08 sec
+124871	      Start 61: tower-selected-regex-jobs-1
+125409	 5/79 Test #49: tower-validation-owner-jobs-1 ...........................   Passed    2.50 sec
+125409	      Start 63: tower-selected-regex_test-jobs-1
+125580	 6/79 Test #38: tower-reader-owner-jobs-1 ...............................   Passed    2.24 sec
+125580	      Start 21: tower-selected-entity_store-native-jobs-1
+126594	 7/79 Test #51: tower-validation-direct-jobs-1 ..........................   Passed    2.21 sec
+126594	      Start 16: tower-selected-lexer_table-jobs-1
+127104	 8/79 Test #61: tower-selected-regex-jobs-1 .............................   Passed    2.23 sec
+127105	      Start 23: tower-selected-entity_store_native_test-native-jobs-1
+127400	 9/79 Test #21: tower-selected-entity_store-native-jobs-1 ...............   Passed    1.82 sec
+127400	      Start 71: tower-lr-grammar-owner-jobs-1
+127406	10/79 Test #63: tower-selected-regex_test-jobs-1 ........................   Passed    2.00 sec
+127406	      Start 56: tower-selected-syntax_emission_test-jobs-1
+128496	11/79 Test #16: tower-selected-lexer_table-jobs-1 .......................   Passed    1.90 sec
+128496	      Start 44: tower-live-replacements-owner-jobs-1
+128971	12/79 Test #23: tower-selected-entity_store_native_test-native-jobs-1 ...   Passed    1.87 sec
+128972	      Start 40: tower-reader-direct-jobs-1
+129181	13/79 Test #56: tower-selected-syntax_emission_test-jobs-1 ..............   Passed    1.78 sec
+129182	      Start 54: tower-selected-syntax_emission-jobs-1
+129193	14/79 Test #71: tower-lr-grammar-owner-jobs-1 ...........................   Passed    1.79 sec
+129193	      Start 18: tower-selected-lexer_table_test-jobs-1
+130283	15/79 Test #44: tower-live-replacements-owner-jobs-1 ....................   Passed    1.79 sec
+130284	      Start 46: tower-live-replacements-direct-jobs-1
+130751	16/79 Test #40: tower-reader-direct-jobs-1 ..............................   Passed    1.78 sec
+130752	      Start 73: tower-lr-grammar-direct-jobs-1
+130848	17/79 Test #18: tower-selected-lexer_table_test-jobs-1 ..................   Passed    1.65 sec
+130849	      Start 68: tower-lexicon-direct-jobs-1
+131000	18/79 Test #54: tower-selected-syntax_emission-jobs-1 ...................   Passed    1.82 sec
+131000	      Start 66: tower-lexicon-owner-jobs-1
+131781	19/79 Test #46: tower-live-replacements-direct-jobs-1 ...................   Passed    1.50 sec
+131781	      Start 76: tower-lr-analysis-direct-tree-jobs-1
+132061	20/79 Test #68: tower-lexicon-direct-jobs-1 .............................   Passed    1.21 sec
+132062	      Start  7: tower-utility-utf8_boundary-jobs-1
+132156	21/79 Test #66: tower-lexicon-owner-jobs-1 ..............................   Passed    1.16 sec
+132157	      Start 32: tower-syntax-nodes-direct-jobs-1
+132278	22/79 Test #73: tower-lr-grammar-direct-jobs-1 ..........................   Passed    1.53 sec
+132278	      Start  3: tower-utility-utf8-jobs-1
+132802	23/79 Test #76: tower-lr-analysis-direct-tree-jobs-1 ....................   Passed    1.02 sec
+132803	      Start 30: tower-syntax-nodes-owner-jobs-1
+133037	24/79 Test  #7: tower-utility-utf8_boundary-jobs-1 ......................   Passed    0.98 sec
+133038	      Start  5: tower-utility-utf8_test-jobs-1
+133156	25/79 Test #32: tower-syntax-nodes-direct-jobs-1 ........................   Passed    1.00 sec
+133156	      Start 13: tower-utility-bytes_test-jobs-1
+133202	26/79 Test  #3: tower-utility-utf8-jobs-1 ...............................   Passed    0.92 sec
+133202	      Start 11: tower-utility-bytes-jobs-1
+133738	27/79 Test #30: tower-syntax-nodes-owner-jobs-1 .........................   Passed    0.94 sec
+133739	      Start  9: tower-utility-utf8_boundary_test-jobs-1
+133971	28/79 Test  #5: tower-utility-utf8_test-jobs-1 ..........................   Passed    0.93 sec
+133993	29/79 Test #11: tower-utility-bytes-jobs-1 ..............................   Passed    0.79 sec
+134014	30/79 Test #13: tower-utility-bytes_test-jobs-1 .........................   Passed    0.86 sec
+134506	31/79 Test  #9: tower-utility-utf8_boundary_test-jobs-1 .................   Passed    0.77 sec
+134506	      Start 36: tower-structure-reuse-owner-jobs-4
+139102	32/79 Test #36: tower-structure-reuse-owner-jobs-4 ......................   Passed    4.60 sec
+139102	      Start 79: tower-lr-analysis-owner-jobs-4
+141609	/tests/semantic_invalid/inference_alias_invalid.tower
+141609	/tests/semantic_invalid/alias_condition_scalar.tower
+141609	Alias inference/condition: exact messages, source positions and terminal failures without partial programs passed at 32/64 bits and workers 1/4.
+141663	Core lane address exited 0 in 137s
+143634	33/79 Test #79: tower-lr-analysis-owner-jobs-4 ..........................   Passed    4.53 sec
+143635	      Start 37: tower-structure-reuse-direct-jobs-4
+147623	34/79 Test #37: tower-structure-reuse-direct-jobs-4 .....................   Passed    3.99 sec
+147623	      Start 58: tower-parser-tests
+151406	35/79 Test #58: tower-parser-tests ......................................   Passed    3.78 sec
+151407	      Start 26: tower-parser-format-owner-jobs-4
+154872	36/79 Test #26: tower-parser-format-owner-jobs-4 ........................   Passed    3.46 sec
+154872	      Start 28: tower-parser-format-direct-jobs-4
+157970	37/79 Test #28: tower-parser-format-direct-jobs-4 .......................   Passed    3.10 sec
+157971	      Start 50: tower-validation-owner-jobs-4
+160498	38/79 Test #50: tower-validation-owner-jobs-4 ...........................   Passed    2.53 sec
+160498	      Start 62: tower-selected-regex-jobs-4
+160668	/tests/semantic_invalid/inference_alias_invalid.tower
+160668	/tests/semantic_invalid/alias_condition_scalar.tower
+160668	Alias inference/condition: exact messages, source positions and terminal failures without partial programs passed at 32/64 bits and workers 1/4.
+160704	Core lane thread exited 0 in 156s
+162616	39/79 Test #62: tower-selected-regex-jobs-4 .............................   Passed    2.12 sec
+162616	      Start 39: tower-reader-owner-jobs-4
+164729	40/79 Test #39: tower-reader-owner-jobs-4 ...............................   Passed    2.11 sec
+164729	      Start 52: tower-validation-direct-jobs-4
+166856	41/79 Test #52: tower-validation-direct-jobs-4 ..........................   Passed    2.13 sec
+166857	      Start 64: tower-selected-regex_test-jobs-4
+168811	42/79 Test #64: tower-selected-regex_test-jobs-4 ........................   Passed    1.95 sec
+168812	      Start 17: tower-selected-lexer_table-jobs-4
+170639	43/79 Test #17: tower-selected-lexer_table-jobs-4 .......................   Passed    1.83 sec
+170640	      Start 55: tower-selected-syntax_emission-jobs-4
+172730	44/79 Test #55: tower-selected-syntax_emission-jobs-4 ...................   Passed    2.09 sec
+172731	      Start 57: tower-selected-syntax_emission_test-jobs-4
+174557	45/79 Test #57: tower-selected-syntax_emission_test-jobs-4 ..............   Passed    1.83 sec
+174557	      Start 24: tower-selected-entity_store_native_test-native-jobs-4
+176455	46/79 Test #24: tower-selected-entity_store_native_test-native-jobs-4 ...   Passed    1.90 sec
+176455	      Start 22: tower-selected-entity_store-native-jobs-4
+178363	47/79 Test #22: tower-selected-entity_store-native-jobs-4 ...............   Passed    1.91 sec
+178363	      Start 45: tower-live-replacements-owner-jobs-4
+180185	48/79 Test #45: tower-live-replacements-owner-jobs-4 ....................   Passed    1.82 sec
+180186	      Start 72: tower-lr-grammar-owner-jobs-4
+182046	49/79 Test #72: tower-lr-grammar-owner-jobs-4 ...........................   Passed    1.86 sec
+182046	      Start 41: tower-reader-direct-jobs-4
+183897	50/79 Test #41: tower-reader-direct-jobs-4 ..............................   Passed    1.85 sec
+183898	      Start 19: tower-selected-lexer_table_test-jobs-4
+185623	51/79 Test #19: tower-selected-lexer_table_test-jobs-4 ..................   Passed    1.72 sec
+185623	      Start 74: tower-lr-grammar-direct-jobs-4
+187246	52/79 Test #74: tower-lr-grammar-direct-jobs-4 ..........................   Passed    1.62 sec
+187246	      Start 47: tower-live-replacements-direct-jobs-4
+188814	53/79 Test #47: tower-live-replacements-direct-jobs-4 ...................   Passed    1.57 sec
+188814	      Start 69: tower-lexicon-direct-jobs-4
+190080	54/79 Test #69: tower-lexicon-direct-jobs-4 .............................   Passed    1.27 sec
+190081	      Start 67: tower-lexicon-owner-jobs-4
+191358	55/79 Test #67: tower-lexicon-owner-jobs-4 ..............................   Passed    1.28 sec
+191358	      Start 77: tower-lr-analysis-direct-tree-jobs-4
+192490	56/79 Test #77: tower-lr-analysis-direct-tree-jobs-4 ....................   Passed    1.13 sec
+192490	      Start  8: tower-utility-utf8_boundary-jobs-4
+193619	57/79 Test  #8: tower-utility-utf8_boundary-jobs-4 ......................   Passed    1.13 sec
+193619	      Start 33: tower-syntax-nodes-direct-jobs-4

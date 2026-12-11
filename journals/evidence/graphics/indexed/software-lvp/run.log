@@ -1,0 +1,29 @@
+Vulkan selected physical device
+llvmpipe (LLVM 15.0.6, 256 bits)
+CPU (software)
+physical_device_index=0
+api_version=4206822
+vendor_id=65541
+device_id=0
+driver_version=1
+device_uuid=6d65736132322e332e36000000000000
+driver_id=13
+llvmpipe
+Mesa 22.3.6 (LLVM 15.0.6)
+graphics_queue_family=0
+queue_index=0
+vertex.spv
+5bcb21a74b862fe326274d4e22037deb10767225887ad22cae506354981adef7
+flat_fragment.spv
+cd6708d5765719ac37ee7e2b838c243b1fc0ac23f5c6f453481e686059b6e447
+color submitted
+color fence signaled
+direct_frame=1
+vertex.spv
+5bcb21a74b862fe326274d4e22037deb10767225887ad22cae506354981adef7
+flat_fragment.spv
+cd6708d5765719ac37ee7e2b838c243b1fc0ac23f5c6f453481e686059b6e447
+color submitted
+color fence signaled
+indirect_frame=1
+validation_warnings_errors=0

@@ -1,0 +1,41 @@
+make: Entering directory '/tmp/graphics-timestamp-d3c/software'
+/home/agent/projects/tower-graphics/bootstrap/linux-x64/towerc /home/agent/projects/tower-graphics/scaffolding/tests/gpu_timestamps/vulkan_offscreen.tower --target x86_64-unknown-linux-gnu --jobs 1 --bedrock /home/agent/projects/tower-graphics/scaffolding/bedrock.tower --foundation /home/agent/projects/tower-graphics/scaffolding/foundation.tower --providers /home/agent/projects/tower-graphics/scaffolding/library/graphics/providers/catalog.tower --api vulkan --link /usr/lib/x86_64-linux-gnu/libvulkan.so.1 --link /usr/lib/x86_64-linux-gnu/libatomic.so.1 --depfile vulkan_offscreen.d -o vulkan_offscreen
+/home/agent/.cache/tower/precommit/source/build/native/towerc /home/agent/projects/tower-graphics/scaffolding/examples/shader_indirect/shaders/count.tower --jobs 1 --target vulkan1.1 --shader-stage compute --entry vertex_count --depfile count.spv.d -o count.spv
+spirv-val --target-env vulkan1.1 count.spv
+/home/agent/.cache/tower/precommit/source/build/native/towerc /home/agent/projects/tower-graphics/scaffolding/examples/shader_indirect/shaders/flat_vertex.tower --jobs 1 --target vulkan1.1 --shader-stage vertex --entry vertex --depfile flat_vertex.spv.d -o flat_vertex.spv
+spirv-val --target-env vulkan1.1 flat_vertex.spv
+/home/agent/.cache/tower/precommit/source/build/native/towerc /home/agent/projects/tower-graphics/scaffolding/examples/shader_indirect/shaders/flat_fragment.tower --jobs 1 --target vulkan1.1 --shader-stage fragment --entry pixel --depfile flat_fragment.spv.d -o flat_fragment.spv
+spirv-val --target-env vulkan1.1 flat_fragment.spv
+./vulkan_offscreen
+Vulkan selected physical device
+llvmpipe (LLVM 15.0.6, 256 bits)
+CPU (software)
+physical_device_index=0
+api_version=4206822
+vendor_id=65541
+device_id=0
+driver_version=1
+device_uuid=6d65736132322e332e36000000000000
+driver_id=13
+llvmpipe
+Mesa 22.3.6 (LLVM 15.0.6)
+graphics_queue_family=0
+queue_index=0
+count.spv
+4183cf7286a62dcdebe29cc7d556d99d657b82c782806f1db306212c15a2ebf7
+flat_vertex.spv
+5c50568faf0bffbb73041fa643396efa7c6cf8a508d7aa7bb52ca7f4c7064fa9
+flat_fragment.spv
+cd6708d5765719ac37ee7e2b838c243b1fc0ac23f5c6f453481e686059b6e447
+color submitted
+color fence signaled
+vertex_count=3
+timestamp_period_ps=1000
+timestamp[0]=923382658537688
+timestamp[1]=923382659627924
+timestamp[2]=923382659713342
+timestamp[3]=923382667361459
+capture_bytes=1296000
+e98131bb0d205c7e4b198feca209cb9d8b6aa3ba0f9d40b553dbbcd42b189b9d
+validation_warnings_errors=0
+make: Leaving directory '/tmp/graphics-timestamp-d3c/software'

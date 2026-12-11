@@ -1,0 +1,1330 @@
+0	Checkout of a2fb6161a9922ab16e20abf7d56523fc4e7cb967 on bb1066c48495c9639fb30e657e964d4d3c43a341, queue wait 0.0s
+4616	Starting native, ASan and TSan core checks
+4737	Starting release phase: WASI setup
+4751	WASI_SDK_PATH=/home/agent/.cache/tower/wasi-sdk/wasi-sdk-34.0-x86_64-linux
+4751	Release phase completed in 0s: WASI setup
+4778	Starting release phase: IDE reactor and tests
+4779	Core build jobs: native=4 address=3 thread=3
+4858	-- Could NOT find LibEdit (missing: LibEdit_INCLUDE_DIRS LibEdit_LIBRARIES) 
+4858	-- Could NOT find LibEdit (missing: LibEdit_INCLUDE_DIRS LibEdit_LIBRARIES) 
+4858	-- Could NOT find LibEdit (missing: LibEdit_INCLUDE_DIRS LibEdit_LIBRARIES) 
+4866	-- Could NOT find ZLIB (missing: ZLIB_LIBRARY ZLIB_INCLUDE_DIR) 
+4866	-- Could NOT find ZLIB (missing: ZLIB_LIBRARY ZLIB_INCLUDE_DIR) 
+4866	-- Could NOT find ZLIB (missing: ZLIB_LIBRARY ZLIB_INCLUDE_DIR) 
+4869	-- Could NOT find zstd (missing: zstd_LIBRARY zstd_INCLUDE_DIR) 
+4869	-- Could NOT find zstd (missing: zstd_LIBRARY zstd_INCLUDE_DIR) 
+4869	-- Could NOT find zstd (missing: zstd_LIBRARY zstd_INCLUDE_DIR) 
+4887	-- Could NOT find CURL (missing: CURL_LIBRARY CURL_INCLUDE_DIR) 
+4887	-- Could NOT find CURL (missing: CURL_LIBRARY CURL_INCLUDE_DIR) 
+4887	-- Could NOT find CURL (missing: CURL_LIBRARY CURL_INCLUDE_DIR) 
+5039	-- Configuring done
+5047	-- TSan fixture link driver: /usr/lib/llvm-19/bin/clang (19.1.7)
+5061	-- Generating done
+5066	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/browser-wasi
+5105	-- Configuring done
+5133	-- Configuring done
+5133	-- Configuring done
+5238	-- Generating done
+5243	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+5279	ninja: no work to do.
+5325	ninja: no work to do.
+5353	Internal ctest changing into directory: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+5358	Test project /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+5377	    Start 222: tower-driver-formatting
+5425	-- Generating done
+5432	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native-address
+5443	-- Generating done
+5452	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native-thread
+5479	ninja: no work to do.
+5507	ninja: no work to do.
+5511	Linux 5.15.0-204-generic x86_64
+5513	TSan stack limit (KiB): 8192; virtual memory limit (KiB): unlimited
+5514	NoNewPrivs:	0
+5514	Seccomp:	2
+5514	Seccomp_filters:	1
+5514	/proc/sys/kernel/randomize_va_space=2
+5526	8b88a5dc067d23de1d2921b7244290c44c21d8cea5e9f0c13e203092ea89fe97  /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native-thread/tower-work-tests
+5528	Work graph: reversed dependency completions retain deterministic continuation order.
+5531	  Type:                              DYN (Position-Independent Executable file)
+5531	    Build ID: be7559ec9fda08abda0a570a57daa10fb652bb93
+5550	0
+5558	57b7091c6e07687d5cc6552ecc63d70e14544a2615ff0f6c345a6babd76cc3e5  /usr/lib/llvm-19/lib/clang/19/lib/linux/libclang_rt.tsan-x86_64.a
+5701	Work graph: reversed dependency completions retain deterministic continuation order.
+5725	0
+10693	1/8 Test #222: tower-driver-formatting ................   Passed    5.32 sec
+10693	    Start 226: tower-format
+11094	2/8 Test #226: tower-format ...........................   Passed    0.40 sec
+11094	    Start 230: tower-strict-float-selector-encode
+11831	3/8 Test #230: tower-strict-float-selector-encode .....   Passed    0.74 sec
+11831	    Start 231: tower-strict-float-selector-graph
+12403	4/8 Test #231: tower-strict-float-selector-graph ......   Passed    0.57 sec
+12403	    Start 232: tower-strict-float-selector-fast
+13121	5/8 Test #232: tower-strict-float-selector-fast .......   Passed    0.72 sec
+13121	    Start 233: tower-strict-float-selector-fast-raw
+13884	6/8 Test #233: tower-strict-float-selector-fast-raw ...   Passed    0.76 sec
+13884	    Start 234: tower-strict-float-selector-reload
+14195	7/8 Test #234: tower-strict-float-selector-reload .....   Passed    0.31 sec
+14195	    Start 279: tower-graph-temporal
+15187	8/8 Test #279: tower-graph-temporal ...................   Passed    0.99 sec
+15188	
+15188	100% tests passed, 0 tests failed out of 8
+15188	
+15188	Label Time Summary:
+15188	focused     =   4.09 sec*proc (6 tests)
+15188	native      =   4.09 sec*proc (6 tests)
+15188	temporal    =   0.99 sec*proc (1 test)
+15188	
+15188	Total Test time (real) =   9.83 sec
+15206	Internal ctest changing into directory: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+15206	Test project /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+15224	    Start 280: tower-temporal-opcodes
+19129	[1/2] Generating tower-compiler-ide.o
+19187	[2/2] Linking CXX executable tower.wasm
+21145	npm warn deprecated urix@0.1.0: Please see https://github.com/lydell/urix#deprecated
+21267	npm warn deprecated source-map-url@0.4.1: See https://github.com/lydell/source-map-url#deprecated
+21268	npm warn deprecated source-map-resolve@0.5.3: See https://github.com/lydell/source-map-resolve#deprecated
+21330	npm warn deprecated resolve-url@0.2.1: https://github.com/lydell/resolve-url#deprecated
+21556	npm warn deprecated lodash.isequal@4.5.0: This package is deprecated. Use require('node:util').isDeepStrictEqual instead.
+22207	1/6 Test #280: tower-temporal-opcodes ......................   Passed    6.98 sec
+22207	    Start 281: tower-temporal-heap-opcodes
+23261	2/6 Test #281: tower-temporal-heap-opcodes .................   Passed    1.05 sec
+23261	    Start 283: tower-temporal-heap-fast
+24308	3/6 Test #283: tower-temporal-heap-fast ....................   Passed    1.05 sec
+24308	    Start 284: tower-temporal-heap-fast-retirement
+25263	4/6 Test #284: tower-temporal-heap-fast-retirement .........   Passed    0.96 sec
+25264	    Start 285: tower-temporal-heap-checkpoint
+26076	
+26076	added 403 packages, and audited 404 packages in 7s
+26076	
+26076	83 packages are looking for funding
+26076	  run `npm fund` for details
+26237	
+26237	32 vulnerabilities (31 high, 1 critical)
+26237	
+26237	To address all issues, run:
+26237	  npm audit fix
+26237	
+26237	Run `npm audit` for details.
+26349	5/6 Test #285: tower-temporal-heap-checkpoint ..............   Passed    1.09 sec
+26349	    Start 286: tower-temporal-heap-checkpoint-retirement
+26428	
+26428	> test:ide
+26428	> node scripts/test-ide.mjs
+26428	
+27139	6/6 Test #286: tower-temporal-heap-checkpoint-retirement ...   Passed    0.79 sec
+27140	
+27140	100% tests passed, 0 tests failed out of 6
+27140	
+27140	Label Time Summary:
+27140	focused     =  11.91 sec*proc (6 tests)
+27140	native      =  11.91 sec*proc (6 tests)
+27140	temporal    =  11.91 sec*proc (6 tests)
+27140	
+27140	Total Test time (real) =  11.93 sec
+27153	Internal ctest changing into directory: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+27153	Test project /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+27171	    Start 235: tower-compiler-source-opcodes
+27402	completion: builtin and type definitions
+27629	completion: recovered scopes and forward globals
+27722	completion: typed member declarations
+27784	completion: nominal enums
+29182	completion: imported declarations and argument roles
+31956	completion: imported generic registry
+32041	1/1 Test #235: tower-compiler-source-opcodes ....   Passed    4.87 sec
+32042	
+32042	100% tests passed, 0 tests failed out of 1
+32042	
+32042	Label Time Summary:
+32042	focused     =   4.87 sec*proc (1 test)
+32042	native      =   4.87 sec*proc (1 test)
+32042	temporal    =   4.87 sec*proc (1 test)
+32042	
+32042	Total Test time (real) =   4.89 sec
+32132	-- Configuring done
+32137	-- Generating done
+32141	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools
+32898	completion: LR lookahead inside calls
+32972	completion: expected types and declaration holes
+33153	completion: inferred and nested field receivers
+33235	completion: Tower control flow and lexical scopes
+33805	completion: for header visibility and expected types
+34432	[1/1] cd /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools && /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/build_tools /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/bootstrap/linux-x64/towerc /home/agent/.cache/tower-precommit/53368c29db9c98b4/source /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/bin /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/guest-host-library.o 1 verify_release
+34432	/home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/bin/verify_release
+34859	completion: Foundation control operations
+34975	completion: shadowing, address and pointer load
+35033	completion: builtin argument roles
+35155	completion: incremental grammar and lexer declarations
+35315	completion: suffix recovery and nested unfinished blocks
+35396	completion: unfinished signatures and loop context
+35779	completion: opaque tokens and presentation styles
+35882	completion: grammar references and UTF-8 byte positions
+35955	completion: temporary query lifetimes and invalid UTF-8 boundaries
+36555	hover: lexical shadowing, parameters and inferred locals
+36696	hover: canonical functions and return descriptions
+36707	hover: resolved type arguments before and after errors
+37229	hover: builtin, pointer and imported type-use metadata
+37321	hover: source punctuation shares checked entity ownership
+37341	hover: renamed keyword and delimiter syntax
+37379	hover: control flow has descriptions without invented types
+37387	hover: uninstantiated symbolic signatures and parameters
+37394	hover: specializations preserve symbolic definition identity
+37401	hover: type function source bindings and dependent docs
+37408	hover: dependent annotations, shadowing and explicit widths
+37437	hover: renamed generic declaration captures
+37447	hover: distinct concrete type-function layouts
+37456	hover: template field paths, operators and indexed elements
+37564	hover: forward symbolic constructors and inferred locals
+37574	hover: ambiguous shapes and invalid concrete operations stay unresolved
+37601	hover: imported template fields and target layouts
+37683	hover: pointer stores retain element types and reject array dereference
+37692	hover: checked members, pointers and nominal layouts
+37699	hover: imported bindings keep declaration ownership
+37778	hover: imported field follows edits through two type aliases
+38372	hover: dotted imports retain distinct segment entities
+38453	hover: enum declarations and accesses
+38459	hover: explicit target widths and invalid input
+38473	hover: partial diagnostics and changed types
+38494	hover: grammar baselines retain entity metadata
+38500	hover: increment grammar references and replacement roles
+38525	hover: token metadata, exclusions, repetitions and alternatives
+38537	hover: grammar revision snapshots and pending references
+38546	hover: nested replacement roles, captures and lifetime
+38634	/tests/semantic_invalid/inference_alias_invalid.tower
+38634	/tests/semantic_invalid/alias_condition_scalar.tower
+38634	Alias inference/condition: exact messages, source positions and terminal failures without partial programs passed at 32/64 bits and workers 1/4.
+38692	Core lane address exited 0 in 34s
+38862	hover: complete Bedrock, Foundation wrapper and grammar files
+38990	hover: imports are module descriptions
+38996	hover: syntax-only captures follow actual rules across overrides
+39229	hover: imported grammar terminal captures and selected alternatives
+39243	hover: shared replacement categories and delayed activation
+39280	hover: generated function, declaration and return roles
+39292	hover: repeated inspection releases temporary entities
+39746	hover: attached local and imported documentation
+39831	hover: Templates docs and symbolic metadata survive errors
+40185	hover: failed named layouts remain unavailable
+41651	Tower IDE fixtures passed
+41682	Release phase completed in 37s: IDE reactor and tests
+41682	Starting release phase: portable reactor
+41827	-- Configuring done
+41842	-- Generating done
+41846	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/browser-wasi
+52843	[1/4] Generating tower-compiler-ide.o
+52870	[2/4] Linking CXX executable tower.wasm
+53241	[3/4] Generating tower-script-ide.o
+53272	[4/4] Linking CXX executable script_runtime.wasm
+53972	Release phase completed in 12s: portable reactor
+53972	Starting release phase: threaded reactor
+54123	-- Configuring done
+54138	-- Generating done
+54143	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/browser-wasi-threads
+54168	ninja: no work to do.
+54177	Release phase completed in 1s: threaded reactor
+56255	help
+56255	version
+56255	invalid_option
+56255	missing_source
+56255	diagnostic
+56255	interpret
+56255	foreign_interpret
+56255	foreign_fast
+56255	compile_0
+56255	compile_1
+56255	compile_2
+56255	library
+56255	foreign_library
+56255	link
+56255	linked_execution
+56255	foreign_link
+56255	foreign_execution
+56255	compile_executable
+56255	execution_0
+56255	execution_1
+56255	execution_2
+56255	/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/distribution/relocation.T1fUz6/development
+56255	Compiler host checks passed; see checks.txt and command logs.
+56255	help
+56255	version
+56255	invalid_option
+56256	missing_source
+56256	diagnostic
+56256	interpret
+56256	foreign_interpret
+56256	foreign_fast
+56256	compile_0
+56256	compile_1
+56256	compile_2
+56256	library
+56256	foreign_library
+56256	link
+56256	/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/distribution/relocation.T1fUz6/restricted
+56256	Expected missing Clang confirmed; restricted release verification has NOT passed.
+56328	-- Configuring done
+56331	-- Generating done
+56335	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools
+57426	[1/1] cd /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools && /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/build_tools /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/bootstrap/linux-x64/towerc /home/agent/.cache/tower-precommit/53368c29db9c98b4/source /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/bin /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/guest-host-library.o 1 check_core
+57427	/home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/bin/check_core
+57560	-- Configuring done
+57604	-- Generating done
+57610	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/core
+57648	ninja: no work to do.
+57650	Native CTest slots:
+57650	7
+57665	Internal ctest changing into directory: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/core
+57665	Test project /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/core
+57671	      Start 35: tower-structure-reuse-owner-jobs-1
+57673	      Start 36: tower-structure-reuse-owner-jobs-4
+57674	      Start 78: tower-lr-analysis-owner-jobs-1
+57676	      Start 25: tower-parser-format-owner-jobs-1
+61271	 1/79 Test #25: tower-parser-format-owner-jobs-1 ........................   Passed    3.60 sec
+61272	      Start 27: tower-parser-format-direct-jobs-1
+62427	 2/79 Test #78: tower-lr-analysis-owner-jobs-1 ..........................   Passed    4.75 sec
+62427	      Start 49: tower-validation-owner-jobs-1
+62611	 3/79 Test #36: tower-structure-reuse-owner-jobs-4 ......................   Passed    4.94 sec
+62611	      Start 79: tower-lr-analysis-owner-jobs-4
+62763	 4/79 Test #35: tower-structure-reuse-owner-jobs-1 ......................   Passed    5.09 sec
+62763	      Start 38: tower-reader-owner-jobs-1
+64366	 5/79 Test #27: tower-parser-format-direct-jobs-1 .......................   Passed    3.09 sec
+64366	      Start 51: tower-validation-direct-jobs-1
+64962	 6/79 Test #49: tower-validation-owner-jobs-1 ...........................   Passed    2.53 sec
+64963	      Start 61: tower-selected-regex-jobs-1
+65064	 7/79 Test #38: tower-reader-owner-jobs-1 ...............................   Passed    2.30 sec
+65065	      Start 63: tower-selected-regex_test-jobs-1
+66567	 8/79 Test #51: tower-validation-direct-jobs-1 ..........................   Passed    2.20 sec
+66567	      Start 21: tower-selected-entity_store-native-jobs-1
+67175	 9/79 Test #63: tower-selected-regex_test-jobs-1 ........................   Passed    2.11 sec
+67176	      Start 16: tower-selected-lexer_table-jobs-1
+67191	10/79 Test #61: tower-selected-regex-jobs-1 .............................   Passed    2.23 sec
+67191	      Start 23: tower-selected-entity_store_native_test-native-jobs-1
+67425	11/79 Test #79: tower-lr-analysis-owner-jobs-4 ..........................   Passed    4.81 sec
+67425	      Start 37: tower-structure-reuse-direct-jobs-4
+68494	12/79 Test #21: tower-selected-entity_store-native-jobs-1 ...............   Passed    1.93 sec
+68494	      Start 71: tower-lr-grammar-owner-jobs-1
+69202	13/79 Test #16: tower-selected-lexer_table-jobs-1 .......................   Passed    2.03 sec
+69202	      Start 56: tower-selected-syntax_emission_test-jobs-1
+69342	14/79 Test #23: tower-selected-entity_store_native_test-native-jobs-1 ...   Passed    2.15 sec
+69343	      Start 44: tower-live-replacements-owner-jobs-1
+70293	15/79 Test #71: tower-lr-grammar-owner-jobs-1 ...........................   Passed    1.80 sec
+70294	      Start 40: tower-reader-direct-jobs-1
+70960	16/79 Test #56: tower-selected-syntax_emission_test-jobs-1 ..............   Passed    1.76 sec
+70961	      Start 54: tower-selected-syntax_emission-jobs-1
+71056	17/79 Test #44: tower-live-replacements-owner-jobs-1 ....................   Passed    1.71 sec
+71057	      Start 18: tower-selected-lexer_table_test-jobs-1
+71929	18/79 Test #37: tower-structure-reuse-direct-jobs-4 .....................   Passed    4.50 sec
+71930	      Start 26: tower-parser-format-owner-jobs-4
+72017	19/79 Test #40: tower-reader-direct-jobs-1 ..............................   Passed    1.72 sec
+72017	      Start 46: tower-live-replacements-direct-jobs-1
+72656	20/79 Test #18: tower-selected-lexer_table_test-jobs-1 ..................   Passed    1.60 sec
+72657	      Start 73: tower-lr-grammar-direct-jobs-1
+72746	21/79 Test #54: tower-selected-syntax_emission-jobs-1 ...................   Passed    1.79 sec
+72747	      Start 68: tower-lexicon-direct-jobs-1
+73470	22/79 Test #46: tower-live-replacements-direct-jobs-1 ...................   Passed    1.45 sec
+73470	      Start 66: tower-lexicon-owner-jobs-1
+73910	23/79 Test #68: tower-lexicon-direct-jobs-1 .............................   Passed    1.16 sec
+73911	      Start 76: tower-lr-analysis-direct-tree-jobs-1
+74142	24/79 Test #73: tower-lr-grammar-direct-jobs-1 ..........................   Passed    1.48 sec
+74142	      Start  7: tower-utility-utf8_boundary-jobs-1
+74596	25/79 Test #66: tower-lexicon-owner-jobs-1 ..............................   Passed    1.13 sec
+74597	      Start 32: tower-syntax-nodes-direct-jobs-1
+74919	26/79 Test #76: tower-lr-analysis-direct-tree-jobs-1 ....................   Passed    1.01 sec
+74919	      Start  3: tower-utility-utf8-jobs-1
+75114	27/79 Test  #7: tower-utility-utf8_boundary-jobs-1 ......................   Passed    0.97 sec
+75114	      Start 30: tower-syntax-nodes-owner-jobs-1
+75508	28/79 Test #32: tower-syntax-nodes-direct-jobs-1 ........................   Passed    0.91 sec
+75509	      Start  5: tower-utility-utf8_test-jobs-1
+75573	29/79 Test #26: tower-parser-format-owner-jobs-4 ........................   Passed    3.64 sec
+75573	      Start 28: tower-parser-format-direct-jobs-4
+75805	30/79 Test  #3: tower-utility-utf8-jobs-1 ...............................   Passed    0.89 sec
+75805	      Start 13: tower-utility-bytes_test-jobs-1
+76064	31/79 Test #30: tower-syntax-nodes-owner-jobs-1 .........................   Passed    0.95 sec
+76064	      Start 11: tower-utility-bytes-jobs-1
+76414	32/79 Test  #5: tower-utility-utf8_test-jobs-1 ..........................   Passed    0.91 sec
+76415	      Start  9: tower-utility-utf8_boundary_test-jobs-1
+76618	33/79 Test #13: tower-utility-bytes_test-jobs-1 .........................   Passed    0.81 sec
+76840	34/79 Test #11: tower-utility-bytes-jobs-1 ..............................   Passed    0.78 sec
+77175	35/79 Test  #9: tower-utility-utf8_boundary_test-jobs-1 .................   Passed    0.76 sec
+78770	36/79 Test #28: tower-parser-format-direct-jobs-4 .......................   Passed    3.20 sec
+78770	      Start 58: tower-parser-tests
+82907	37/79 Test #58: tower-parser-tests ......................................   Passed    4.14 sec
+82908	      Start 50: tower-validation-owner-jobs-4
+85451	38/79 Test #50: tower-validation-owner-jobs-4 ...........................   Passed    2.54 sec
+85451	      Start 62: tower-selected-regex-jobs-4
+87794	39/79 Test #62: tower-selected-regex-jobs-4 .............................   Passed    2.34 sec
+87795	      Start 39: tower-reader-owner-jobs-4
+90041	40/79 Test #39: tower-reader-owner-jobs-4 ...............................   Passed    2.25 sec
+90042	      Start 52: tower-validation-direct-jobs-4
+92331	41/79 Test #52: tower-validation-direct-jobs-4 ..........................   Passed    2.29 sec
+92332	      Start 64: tower-selected-regex_test-jobs-4
+94409	42/79 Test #64: tower-selected-regex_test-jobs-4 ........................   Passed    2.08 sec
+94410	      Start 17: tower-selected-lexer_table-jobs-4
+96324	43/79 Test #17: tower-selected-lexer_table-jobs-4 .......................   Passed    1.91 sec
+96325	      Start 55: tower-selected-syntax_emission-jobs-4
+98267	44/79 Test #55: tower-selected-syntax_emission-jobs-4 ...................   Passed    1.94 sec
+98268	      Start 57: tower-selected-syntax_emission_test-jobs-4
+100163	45/79 Test #57: tower-selected-syntax_emission_test-jobs-4 ..............   Passed    1.90 sec
+100164	      Start 24: tower-selected-entity_store_native_test-native-jobs-4
+102050	46/79 Test #24: tower-selected-entity_store_native_test-native-jobs-4 ...   Passed    1.89 sec
+102051	      Start 22: tower-selected-entity_store-native-jobs-4
+103981	47/79 Test #22: tower-selected-entity_store-native-jobs-4 ...............   Passed    1.93 sec
+103981	      Start 45: tower-live-replacements-owner-jobs-4
+105819	48/79 Test #45: tower-live-replacements-owner-jobs-4 ....................   Passed    1.84 sec
+105820	      Start 72: tower-lr-grammar-owner-jobs-4
+107652	49/79 Test #72: tower-lr-grammar-owner-jobs-4 ...........................   Passed    1.83 sec
+107652	      Start 41: tower-reader-direct-jobs-4
+109488	50/79 Test #41: tower-reader-direct-jobs-4 ..............................   Passed    1.84 sec
+109488	      Start 19: tower-selected-lexer_table_test-jobs-4
+111189	51/79 Test #19: tower-selected-lexer_table_test-jobs-4 ..................   Passed    1.70 sec
+111189	      Start 74: tower-lr-grammar-direct-jobs-4
+112763	52/79 Test #74: tower-lr-grammar-direct-jobs-4 ..........................   Passed    1.57 sec
+112763	      Start 47: tower-live-replacements-direct-jobs-4
+114350	53/79 Test #47: tower-live-replacements-direct-jobs-4 ...................   Passed    1.59 sec
+114350	      Start 69: tower-lexicon-direct-jobs-4
+115619	54/79 Test #69: tower-lexicon-direct-jobs-4 .............................   Passed    1.27 sec
+115619	      Start 67: tower-lexicon-owner-jobs-4
+116871	55/79 Test #67: tower-lexicon-owner-jobs-4 ..............................   Passed    1.25 sec
+116871	      Start 77: tower-lr-analysis-direct-tree-jobs-4
+118008	56/79 Test #77: tower-lr-analysis-direct-tree-jobs-4 ....................   Passed    1.14 sec
+118008	      Start  8: tower-utility-utf8_boundary-jobs-4
+119150	57/79 Test  #8: tower-utility-utf8_boundary-jobs-4 ......................   Passed    1.14 sec
+119150	      Start 33: tower-syntax-nodes-direct-jobs-4
+120066	/tests/semantic_invalid/inference_alias_invalid.tower
+120066	/tests/semantic_invalid/alias_condition_scalar.tower
+120066	Alias inference/condition: exact messages, source positions and terminal failures without partial programs passed at 32/64 bits and workers 1/4.
+120110	Core lane thread exited 0 in 115s
+120199	58/79 Test #33: tower-syntax-nodes-direct-jobs-4 ........................   Passed    1.05 sec
+120200	      Start 31: tower-syntax-nodes-owner-jobs-4
+121256	59/79 Test #31: tower-syntax-nodes-owner-jobs-4 .........................   Passed    1.06 sec
+121257	      Start  6: tower-utility-utf8_test-jobs-4
+122278	60/79 Test  #6: tower-utility-utf8_test-jobs-4 ..........................   Passed    1.02 sec
+122278	      Start  4: tower-utility-utf8-jobs-4
+123275	61/79 Test  #4: tower-utility-utf8-jobs-4 ...............................   Passed    1.00 sec
+123275	      Start 10: tower-utility-utf8_boundary_test-jobs-4
+124176	62/79 Test #10: tower-utility-utf8_boundary_test-jobs-4 .................   Passed    0.90 sec
+124176	      Start 12: tower-utility-bytes-jobs-4
+125057	63/79 Test #12: tower-utility-bytes-jobs-4 ..............................   Passed    0.88 sec
+125057	      Start 14: tower-utility-bytes_test-jobs-4
+125938	64/79 Test #14: tower-utility-bytes_test-jobs-4 .........................   Passed    0.88 sec
+125939	      Start 53: tower-emission-tests
+126886	65/79 Test #53: tower-emission-tests ....................................   Passed    0.95 sec
+126886	      Start 42: tower-live-syntax
+127653	66/79 Test #42: tower-live-syntax .......................................   Passed    0.77 sec
+127654	      Start 75: tower-lr-analysis
+128211	67/79 Test #75: tower-lr-analysis .......................................   Passed    0.56 sec
+128212	      Start 48: tower-validation
+128589	68/79 Test #48: tower-validation ........................................   Passed    0.38 sec
+128589	      Start 34: tower-reader
+128850	69/79 Test #34: tower-reader ............................................   Passed    0.26 sec
+128850	      Start  1: tower-utf8-tests
+129048	70/79 Test  #1: tower-utf8-tests ........................................   Passed    0.20 sec
+129048	      Start 43: tower-live-replacements
+129209	71/79 Test #43: tower-live-replacements .................................   Passed    0.16 sec
+129209	      Start 59: tower-foreach-example
+129358	72/79 Test #59: tower-foreach-example ...................................   Passed    0.15 sec
+129358	      Start 60: tower-regex
+129405	73/79 Test #60: tower-regex .............................................   Passed    0.05 sec
+129405	      Start 15: tower-lexer-tests
+129435	74/79 Test #15: tower-lexer-tests .......................................   Passed    0.03 sec
+129435	      Start  2: tower-bytes-tests
+129456	75/79 Test  #2: tower-bytes-tests .......................................   Passed    0.02 sec
+129456	      Start 70: tower-lr-grammar
+129472	76/79 Test #70: tower-lr-grammar ........................................   Passed    0.02 sec
+129472	      Start 65: tower-lexicon
+129481	77/79 Test #65: tower-lexicon ...........................................   Passed    0.01 sec
+129481	      Start 29: tower-syntax-nodes-tests
+129484	78/79 Test #29: tower-syntax-nodes-tests ................................   Passed    0.00 sec
+129485	      Start 20: tower-entity-tests
+129487	79/79 Test #20: tower-entity-tests ......................................   Passed    0.00 sec
+129489	
+129489	100% tests passed, 0 tests failed out of 79
+129489	
+129489	Label Time Summary:
+129489	focused    = 269.61 sec*proc (55 tests)
+129489	native     = 269.61 sec*proc (55 tests)
+129489	
+129489	Total Test time (real) =  71.82 sec
+129492	Core lane native exited 0 in 125s
+129495	Native, ASan and TSan core checks passed in 125s (including builds)
+129499	Starting release phase: LLVM reactors and compiler packaging
+129500	Starting release phase: bootstrap comparison
+129506	/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/bootstrap-check/comparison.I8thjG
+130357	-- Configuring done
+130360	-- Generating done
+130364	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools
+130935	utf8-x86_64-pc-linux-gnu
+130935	utf8-wasm32-unknown-unknown
+130974	utf8-x86_64-pc-windows-msvc
+130974	utf8-aarch64-apple-darwin
+131543	[1/1] cd /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools && /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/build_tools /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/bootstrap/linux-x64/towerc /home/agent/.cache/tower-precommit/53368c29db9c98b4/source /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/bin /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/guest-host-library.o 1 prepare_llvm
+131543	/home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/bin/prepare_llvm
+131649	ninja: no work to do.
+131803	-- Could NOT find Backtrace (missing: Backtrace_LIBRARY Backtrace_INCLUDE_DIR) 
+131820	-- LLVM host triple: wasm32-unknown-wasi
+131820	-- Native target architecture is WebAssembly
+131820	-- Threads disabled.
+131820	-- Doxygen disabled.
+131825	-- Ninja version: 1.11.1
+131827	-- Could NOT find OCaml (missing: OCAMLFIND OCAML_VERSION OCAML_STDLIB_PATH) 
+131829	-- Could NOT find OCaml (missing: OCAMLFIND OCAML_VERSION OCAML_STDLIB_PATH) 
+131829	-- OCaml bindings disabled.
+131830	-- LLVM default target triple: wasm32-unknown-wasi
+131859	-- Setting native build dir to /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/llvm-wasi/third_party/llvm-project/llvm/NATIVE
+132153	bytes-x86_64-pc-linux-gnu
+132153	bytes-wasm32-unknown-unknown
+132175	bytes-x86_64-pc-windows-msvc
+132195	bytes-aarch64-apple-darwin
+132309	-- Targeting WebAssembly
+132331	-- Targeting X86
+132360	-- Targeting AArch64
+132538	-- BugpointPasses ignored -- Loadable modules not supported on this platform.
+133020	-- Configuring done
+134179	-- Generating done
+134200	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/llvm-wasi
+135242	[1/18] Generating runtime-bind.o, runtime_bind
+135886	[2/18] Generating runtime-allocate-unbound.ll, runtime-allocate.ll, runtime-allocate.o
+136462	[3/18] Generating runtime-trap-unbound.ll, runtime-trap.ll, runtime-trap.o
+136495	[4/18] Linking C static library libtower-compiler-memory.a
+136632	[5/18] Generating guest-host-library-unbound.ll, guest-host-library.ll
+136663	[6/18] Generating guest-wasm32-unbound.ll, guest-wasm32.ll
+137179	[7/18] Generating guest-host-library.o
+137282	[8/18] Generating guest-wasm32.o
+141222	entities-x86_64-pc-linux-gnu
+141222	entities-wasm32-unknown-unknown
+141223	entities-x86_64-pc-windows-msvc
+141313	entities-aarch64-apple-darwin
+147069	[9/18] Generating link_wasi.o, link_wasi
+147096	[10/18] Generating tower-embed-runtime
+147098	[11/18] Generating tower_runtime.tower
+147665	[12/18] Generating backend_registry_runtime-unbound.ll, backend_registry_runtime.ll, backend_registry_runtime.o
+147665	[13/18] Generating runtime-legacy-storage-unbound.ll, runtime-legacy-storage.ll, runtime-legacy-storage.o
+150365	[14/18] Generating tower-foreign.o, tower-foreign
+150368	[15/18] Generating tower_backend_wasi_common_expanded.tower, tower_backend_wasi_common_expanded.tower.wrap.rsp
+160422	[16/18] Generating tower-backend-wasi-common.o
+161232	[17/18] Linking CXX executable tower-llvm.wasm
+161356	[18/18] Linking CXX executable tower-cross.wasm
+161604	-- Configuring done
+161607	-- Generating done
+161611	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools
+169435	[1/1] cd /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools && /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/build_tools /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/bootstrap/linux-x64/towerc /home/agent/.cache/tower-precommit/53368c29db9c98b4/source /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/bin /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/guest-host-library.o 1 package_compiler_project
+169435	/home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/bin/package_compiler_project
+169618	424178
+169618	20
+170999	85742076
+170999	22
+172738	114757688
+172738	22
+172767	tower
+172767	Support bytes and Tower units:
+172767	llvm
+172767	Support bytes and Tower units:
+172767	cross
+172767	Support bytes and Tower units:
+174783	Release phase completed in 45s: LLVM reactors and compiler packaging
+174783	Starting release phase: native and target link checks
+174784	Linking case: native archive and exported callback
+184470	Linking case: /tests/storage.tower
+188917	parser-nodes-x86_64-pc-linux-gnu
+188917	parser-nodes-wasm32-unknown-unknown
+188957	parser-nodes-x86_64-pc-windows-msvc
+188957	parser-nodes-aarch64-apple-darwin
+188957	host-x86_64-pc-linux-gnu
+189715	Linking case: /tests/platform.tower
+191711	host-wasm32-unknown-unknown
+191790	Linking case: /tests/forward.tower
+191874	host-x86_64-pc-windows-msvc
+192157	host-aarch64-apple-darwin
+192173	host-x86_64-apple-macos11
+193073	Native/archive/runtime/interpreter and native-to-Wasm linking passed
+193159	-- Configuring done
+193163	-- Generating done
+193167	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools
+195058	[1/1] cd /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools && /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/build_tools /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/bootstrap/linux-x64/towerc /home/agent/.cache/tower-precommit/53368c29db9c98b4/source /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/bin /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/guest-host-library.o 1 package_targets
+195058	/home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/bin/package_targets
+197727	x86_64-unknown-linux-gnu
+197727	aarch64-unknown-linux-gnu
+197727	x86_64-pc-windows-msvc
+197727	x86_64-apple-macos11
+197727	arm64-apple-macos11
+197727	Built five runtime objects and minimal Windows/macOS import descriptions
+197732	Target pack: x86_64-unknown-linux-gnu
+198504	Target pack: aarch64-unknown-linux-gnu
+199263	Target pack: x86_64-pc-windows-msvc
+200016	Target pack: x86_64-apple-macos11
+200753	Target pack: arm64-apple-macos11
+201501	SKIP Windows execution: requires WSL interop or Wine: x86_64-pc-windows-msvc.exe
+201533	ARM64 Linux target pack passed under QEMU
+201533	All five target packs link; x64 Linux executes. macOS execution requires a Mac.
+204913	SKIP Windows execution: requires WSL interop or Wine: tower-linking.exe
+204913	SKIP Windows execution: requires WSL interop or Wine: tower-memory.exe
+204913	Windows PE compilation/linking passed
+204923	make: Entering directory '/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linking'
+204923	/home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native/towerc /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/scaffolding/tests/webgpu/linked_entries/check.tower --jobs 1 --foundation /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/scaffolding/foundation.tower --target wasm32-unknown-unknown \
+204923	    --webidl --providers /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/scaffolding/library/graphics/providers/catalog.tower --depfile linked_entries.wasm.d -o linked_entries.wasm
+205452	interpreter-x86_64-pc-linux-gnu
+205452	interpreter-wasm32-unknown-unknown
+205760	interpreter-x86_64-pc-windows-msvc
+205760	interpreter-aarch64-apple-darwin
+207582	node /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/scaffolding/tests/webgpu/linked_entries/run.mjs linked_entries.wasm
+207640	Linked WebGPU package entries passed
+207645	make: Leaving directory '/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linking'
+207646	Release phase completed in 33s: native and target link checks
+207646	Starting release phase: browser installation
+208845	Release phase completed in 1s: browser installation
+208845	Starting release phase: site packaging
+208925	-- Configuring done
+208928	-- Generating done
+208933	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools
+210961	[1/1] cd /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools && /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/build_tools /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/bootstrap/linux-x64/towerc /home/agent/.cache/tower-precommit/53368c29db9c98b4/source /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/bin /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/guest-host-library.o 1 package_playground_assets
+210961	/home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/bin/package_playground_assets
+211128	
+211128	> build
+211128	> node scripts/build.mjs
+211128	
+220197	Tower prepared the first-edit compiler digests
+268077	semantics-x86_64-pc-linux-gnu
+268077	semantics-wasm32-unknown-unknown
+268374	semantics-x86_64-pc-windows-msvc
+268374	semantics-aarch64-apple-darwin
+268572	Cannot read grammar module: /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/bootstrap-check/comparison.I8thjG/does_not_exist.tower
+268574	Bootstrap object/IR agreement, symbol policy and explicit grammar inputs passed
+268575	Release phase completed in 139s: bootstrap comparison
+268578	Starting release phase: linker handoffs
+268631	build/native/towerc: OK
+268648	/tmp/tmp.LOduYctvvQ/ide.wasm: OK
+268815	Debian clang version 19.1.7 (3~deb12u1)
+268815	Target: x86_64-pc-linux-gnu
+268815	Thread model: posix
+268815	InstalledDir: /usr/lib/llvm-19/bin
+268846	Debian clang version 19.1.7 (3~deb12u1)
+268846	Target: x86_64-pc-linux-gnu
+268846	Thread model: posix
+268846	InstalledDir: /usr/lib/llvm-19/bin
+268865	Debian LLVM version 19.1.7
+268865	  Optimized build.
+268883	Debian LLD 19.1.7
+268908	Debian LLVM version 19.1.7
+268908	  Optimized build.
+268936	+ cmake -S . -B /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host -G Ninja -DTOWER_TOOLS_ONLY=ON -DTOWER_BOOTSTRAP_COMPILER=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/bootstrap/linux-x64/towerc -DCMAKE_C_COMPILER=/usr/lib/llvm-19/bin/clang -DCMAKE_CXX_COMPILER=/usr/lib/llvm-19/bin/clang++ -DTOWER_RUNTIME_HOST_CC=/usr/lib/llvm-19/bin/clang
+269102	-- The C compiler identification is Clang 19.1.7
+269255	-- The CXX compiler identification is Clang 19.1.7
+269299	-- Detecting C compiler ABI info
+269432	-- Detecting C compiler ABI info - done
+269451	-- Check for working C compiler: /usr/lib/llvm-19/bin/clang - skipped
+269452	-- Detecting C compile features
+269453	-- Detecting C compile features - done
+269464	-- Detecting CXX compiler ABI info
+269665	-- Detecting CXX compiler ABI info - done
+269685	-- Check for working CXX compiler: /usr/lib/llvm-19/bin/clang++ - skipped
+269686	-- Detecting CXX compile features
+269687	-- Detecting CXX compile features - done
+269733	-- Configuring done
+269740	-- Generating done
+269746	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host
+269753	+ cmake --build /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host --target tower-guest-host-library --parallel 1
+270475	[1/3] Generating runtime-bind.o, runtime_bind
+271843	[2/3] Generating guest-host-library-unbound.ll, guest-host-library.ll
+272397	[3/3] Generating guest-host-library.o
+272399	+ driver=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/driver
+272399	+ /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/bootstrap/linux-x64/towerc scaffolding/tests/macho_link_driver.tower --library -o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/driver.o
+276355	{"key":"6d81ed09041011b977a8357104186f971f385c7aa12ba4458b50859963aa36ce","hashes":{"tower":"76c435fc73b0ad60747f53901abae0a5e80d3a06c2a37aaf120bd900fb14c564","llvm":"af332e6633c7ba898703ffc60e05c1034d16c4469e92e6719c75f99750915d5b","cross":"3c170007326b412cf4710ab46edfe8e22d98eeea791b7cbba1c13d40727f1427"},"units":25,"bytes":3887050,"objects":[{"name":"compiler-ide.o","size":278770,"hash":"7817599da63c406822e429e9233aa19a7024aa69d8cf1f6d113059b9a809b5dc"},{"name":"compiler-interpreter.o","size":176592,"hash":"8ba03e02d098c30347067c9a939d73530602a857ccde020358da9b794df36970"},{"name":"compiler-parser-nodes.o","size":854236,"hash":"5b4a59e45a187bbccd4add90d9850de2a38fa20af9cb7069b9d68e664c488489"},{"name":"syntax-live-cases.o","size":62855,"hash":"f6698740762c1dae67c38a9ac9719b3656c2b34e3f4ae84485885dd43e9b80f7"},{"name":"compiler-parser-format.o","size":386902,"hash":"3e6e82b1b688af056c2d1638903eab599b264136e5b96b7b4d852361eac792c5"},{"name":"compiler-parser-integration.o","size":19522,"hash":"0639eeaa1d521eaf99f94ff0956cfe906f978d9b9c8aa130ec54bf1585e8c3b2"},{"name":"compiler-parser-fixtures.o","size":21898,"hash":"84e8094ff009e6f4617d0ad51229bc270c8eca44ad65b067981fd9eef8a97ba0"},{"name":"compiler-template-build.o","size":13264,"hash":"75b362005836cf4999106287feba874ce919ccf0202a46504cf02b75caa65229"},{"name":"compiler-syntax-host.o","size":4253,"hash":"c49f45179434e3b82dec9a7981182a8e7bb6165f3a3a3c8ee615878cf662cfce"},{"name":"shared-graph-components.o","size":4350,"hash":"a96eccbbf0290b57c1b3c079d9e7158f466206d30b727606adf164d011aad70d"},{"name":"compiler-semantics.o","size":910869,"hash":"a910ce2471219f979a966b4c288c3e9628b64818b5de5c0ed1d9936ece00fb30"},{"name":"compiler-frontend-units.o","size":22833,"hash":"33c9473412a7b61df352be21d9e9a3f180272bd5313fcb9924d893d0ee486964"},{"name":"compiler-query-checks.o","size":123514,"hash":"bd5a005fe64da667b0570f602b75f663077c83984a412795cadcdb8ef1627b61"},{"name":"compiler-entities.o","size":116277,"hash":"5ddb1227f8e7fae729a5ea43663351b927ac58a5fa613600473c1e0a3672ef46"},{"name":"shared-lifecycle.o","size":11397,"hash":"e0fe60f0b9a6ecac16324611e6c6f163b433ea1c1c77e24121b4165e7d42c1f6"},{"name":"compiler-legacy.o","size":866,"hash":"5b26db70fc71f871632438ad0f9839942f5dcdff5aaf0d73f402fb976163cd5d"},{"name":"compiler-utf8.o","size":1213,"hash":"ff6c78a51adc3e418ac9911153f5ce21675a08b8365219afc3e8eba27c9a3a00"},{"name":"compiler-bytes.o","size":1535,"hash":"bdf3784963ca234b01bfbb38063bfff272a51d1f0c4842e5db887df961bda7b8"},{"name":"compiler-host.o","size":7576,"hash":"ff6771ee695fe03b71021ade8f5bc1dfad7a449d4f24e3edf8983fdb7dcb9176"},{"name":"tower_work_host.o","size":1605,"hash":"c6662b00c134e09a9e31c6f9643cbc2afe673dc19b0697d430468cd7e163ca81"},{"name":"compiler-evaluation.o","size":110186,"hash":"240460d21816f06076d3dbb7d5a25b426c074b5ebeaa53e16ba58960b992ef50"},{"name":"backend-wasm.o","size":1382,"hash":"d27ce6e9c1f19b9f89ee85bca5bfe238e0851c11ac3b61fdc60ebed3db58ad55"},{"name":"backend-wasi-common.o","size":403226,"hash":"31e3ce4771e5d0bcadc8eafc94b631b1322500c8ba662fb650460d3c413c7b4f"},{"name":"backend-linker.o","size":166730,"hash":"a118a435d61b6203f177b525bb33da245457a1ebc53bae608981e4670a369a7e"},{"name":"backend-native.o","size":185199,"hash":"8544a3b354fdcf6a4e49c02c9140a6d8979c5964205dc9ea66d7ccb0d5838c62"}]}
+278662	+ /usr/lib/llvm-19/bin/clang /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/driver.o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/guest-host-library.o -pthread -ldl -Wl,--export-dynamic -o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/driver
+278722	+ /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/driver /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/imports.tbd --imports
+278724	+ for cpu in x64 arm64
+278724	+ arch=x86_64
+278724	+ format='Mach-O 64-bit x86-64'
+278724	+ [[ x64 == arm64 ]]
+278724	+ triple=x86_64-apple-macos11
+278724	+ runtime=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/runtime-x64.o
+278724	+ /usr/lib/llvm-19/bin/clang --target=x86_64-apple-macos11 -O2 -ffreestanding -fno-builtin -fno-stack-protector -mllvm -disable-loop-idiom-all -c bootstrap/linux-x64/share/tower/runtime-macos-x64.ll -o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/runtime-x64.o
+278776	warning: overriding the module target triple with x86_64-apple-macosx11.0.0 [-Woverride-module]
+279265	1 warning generated.
+279270	+ for mode in raw optimized
+279270	+ flags=()
+279270	+ [[ raw == raw ]]
+279270	+ flags+=(--no-optimize)
+279270	+ case_dir=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/x64-raw
+279270	+ dest=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-x64-raw
+279270	+ mkdir /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/x64-raw /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-x64-raw
+279273	+ /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/bootstrap/linux-x64/towerc scaffolding/tests/macho_link_program.tower --emit object --target x86_64-apple-macos11 --no-optimize -o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/x64-raw/program.o
+279784	+ /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/bootstrap/linux-x64/towerc scaffolding/tests/macho_link_library.tower --library --target x86_64-apple-macos11 --no-optimize -o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/x64-raw/library.o
+280282	+ /usr/lib/llvm-19/bin/llvm-ar --format=darwin rcs /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/x64-raw/library.a /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/x64-raw/library.o
+280303	+ inputs=("$case_dir/program.o" "$runtime" "$case_dir/library.a" scaffolding/targets/libSystem.tbd "$host/imports.tbd")
+280303	+ sha256sum /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/x64-raw/program.o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/runtime-x64.o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/x64-raw/library.a scaffolding/targets/libSystem.tbd /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/imports.tbd
+280303	+ sed 's|  .*/host/|  host/|'
+280306	+ tee /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/x64-raw/tower.log
+280306	+ /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/driver /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-x64-raw/tower-raw x64 4 --checks /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/x64-raw/program.o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/runtime-x64.o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/x64-raw/library.a scaffolding/targets/libSystem.tbd /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/imports.tbd
+280312	3
+280312	3
+280312	Mach-O archives, workers, overlap, cancellation, signatures and failures passed
+280312	Tower Mach-O image linked
+280312	+ grep -Fx 'Mach-O archives, workers, overlap, cancellation, signatures and failures passed' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/x64-raw/tower.log
+280314	Mach-O archives, workers, overlap, cancellation, signatures and failures passed
+280314	+ /usr/lib/llvm-19/bin/ld64.lld -arch x86_64 -platform_version macos 11.0 11.0 -e _main /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/x64-raw/program.o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/runtime-x64.o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/x64-raw/library.a scaffolding/targets/libSystem.tbd /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/imports.tbd -o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-x64-raw/reference-raw
+280334	+ check_image /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-x64-raw/tower-raw 'Mach-O 64-bit x86-64'
+280334	+ local file=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-x64-raw/tower-raw 'format=Mach-O 64-bit x86-64'
+280335	+++ dirname /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-x64-raw/tower-raw
+280337	++ basename /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-x64-raw
+280338	+ local headers=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/macho-x64-raw-tower-raw.headers
+280338	+ /usr/lib/llvm-19/bin/llvm-readobj --file-headers /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-x64-raw/tower-raw
+280357	+ grep -Fx 'Format: Mach-O 64-bit x86-64' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/macho-x64-raw-tower-raw.headers
+280359	Format: Mach-O 64-bit x86-64
+280360	+ [[ Mach-O 64-bit x86-64 == COFF-* ]]
+280360	+ grep -F 'FileType: Executable' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/macho-x64-raw-tower-raw.headers
+280361	  FileType: Executable (0x2)
+280361	+ check_image /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-x64-raw/reference-raw 'Mach-O 64-bit x86-64'
+280361	+ local file=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-x64-raw/reference-raw 'format=Mach-O 64-bit x86-64'
+280362	+++ dirname /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-x64-raw/reference-raw
+280363	++ basename /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-x64-raw
+280365	+ local headers=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/macho-x64-raw-reference-raw.headers
+280365	+ /usr/lib/llvm-19/bin/llvm-readobj --file-headers /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-x64-raw/reference-raw
+280383	+ grep -Fx 'Format: Mach-O 64-bit x86-64' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/macho-x64-raw-reference-raw.headers
+280385	Format: Mach-O 64-bit x86-64
+280385	+ [[ Mach-O 64-bit x86-64 == COFF-* ]]
+280385	+ grep -F 'FileType: Executable' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/macho-x64-raw-reference-raw.headers
+280386	  FileType: Executable (0x2)
+280386	+ [[ --use-built-cli == --smoke ]]
+280386	+ for mode in raw optimized
+280386	+ flags=()
+280386	+ [[ optimized == raw ]]
+280387	+ case_dir=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/x64-optimized
+280387	+ dest=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-x64-optimized
+280387	+ mkdir /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/x64-optimized /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-x64-optimized
+280388	+ /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/bootstrap/linux-x64/towerc scaffolding/tests/macho_link_program.tower --emit object --target x86_64-apple-macos11 -o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/x64-optimized/program.o
+280935	+ /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/bootstrap/linux-x64/towerc scaffolding/tests/macho_link_library.tower --library --target x86_64-apple-macos11 -o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/x64-optimized/library.o
+281464	+ /usr/lib/llvm-19/bin/llvm-ar --format=darwin rcs /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/x64-optimized/library.a /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/x64-optimized/library.o
+281484	+ inputs=("$case_dir/program.o" "$runtime" "$case_dir/library.a" scaffolding/targets/libSystem.tbd "$host/imports.tbd")
+281485	+ sha256sum /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/x64-optimized/program.o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/runtime-x64.o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/x64-optimized/library.a scaffolding/targets/libSystem.tbd /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/imports.tbd
+281485	+ sed 's|  .*/host/|  host/|'
+281488	+ /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/driver /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-x64-optimized/tower-optimized x64 4 --checks /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/x64-optimized/program.o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/runtime-x64.o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/x64-optimized/library.a scaffolding/targets/libSystem.tbd /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/imports.tbd
+281488	+ tee /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/x64-optimized/tower.log
+281493	3
+281493	3
+281493	Mach-O archives, workers, overlap, cancellation, signatures and failures passed
+281493	Tower Mach-O image linked
+281494	+ grep -Fx 'Mach-O archives, workers, overlap, cancellation, signatures and failures passed' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/x64-optimized/tower.log
+281495	Mach-O archives, workers, overlap, cancellation, signatures and failures passed
+281495	+ /usr/lib/llvm-19/bin/ld64.lld -arch x86_64 -platform_version macos 11.0 11.0 -e _main /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/x64-optimized/program.o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/runtime-x64.o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/x64-optimized/library.a scaffolding/targets/libSystem.tbd /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/imports.tbd -o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-x64-optimized/reference-optimized
+281518	+ check_image /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-x64-optimized/tower-optimized 'Mach-O 64-bit x86-64'
+281518	+ local file=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-x64-optimized/tower-optimized 'format=Mach-O 64-bit x86-64'
+281519	+++ dirname /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-x64-optimized/tower-optimized
+281520	++ basename /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-x64-optimized
+281522	+ local headers=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/macho-x64-optimized-tower-optimized.headers
+281522	+ /usr/lib/llvm-19/bin/llvm-readobj --file-headers /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-x64-optimized/tower-optimized
+281543	+ grep -Fx 'Format: Mach-O 64-bit x86-64' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/macho-x64-optimized-tower-optimized.headers
+281544	Format: Mach-O 64-bit x86-64
+281545	+ [[ Mach-O 64-bit x86-64 == COFF-* ]]
+281545	+ grep -F 'FileType: Executable' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/macho-x64-optimized-tower-optimized.headers
+281546	  FileType: Executable (0x2)
+281546	+ check_image /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-x64-optimized/reference-optimized 'Mach-O 64-bit x86-64'
+281546	+ local file=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-x64-optimized/reference-optimized 'format=Mach-O 64-bit x86-64'
+281547	+++ dirname /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-x64-optimized/reference-optimized
+281548	++ basename /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-x64-optimized
+281550	+ local headers=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/macho-x64-optimized-reference-optimized.headers
+281550	+ /usr/lib/llvm-19/bin/llvm-readobj --file-headers /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-x64-optimized/reference-optimized
+281567	+ grep -Fx 'Format: Mach-O 64-bit x86-64' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/macho-x64-optimized-reference-optimized.headers
+281568	Format: Mach-O 64-bit x86-64
+281569	+ [[ Mach-O 64-bit x86-64 == COFF-* ]]
+281569	+ grep -F 'FileType: Executable' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/macho-x64-optimized-reference-optimized.headers
+281570	  FileType: Executable (0x2)
+281570	+ [[ --use-built-cli == --smoke ]]
+281570	+ for cpu in x64 arm64
+281570	+ arch=x86_64
+281570	+ format='Mach-O 64-bit x86-64'
+281570	+ [[ arm64 == arm64 ]]
+281570	+ arch=arm64
+281570	+ format='Mach-O arm64'
+281570	+ triple=arm64-apple-macos11
+281570	+ runtime=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/runtime-arm64.o
+281570	+ /usr/lib/llvm-19/bin/clang --target=arm64-apple-macos11 -O2 -ffreestanding -fno-builtin -fno-stack-protector -mllvm -disable-loop-idiom-all -c bootstrap/linux-x64/share/tower/runtime-macos-arm64.ll -o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/runtime-arm64.o
+281620	warning: overriding the module target triple with arm64-apple-macosx11.0.0 [-Woverride-module]
+282026	1 warning generated.
+282031	+ for mode in raw optimized
+282031	+ flags=()
+282031	+ [[ raw == raw ]]
+282031	+ flags+=(--no-optimize)
+282031	+ case_dir=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/arm64-raw
+282031	+ dest=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-arm64-raw
+282031	+ mkdir /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/arm64-raw /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-arm64-raw
+282033	+ /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/bootstrap/linux-x64/towerc scaffolding/tests/macho_link_program.tower --emit object --target arm64-apple-macos11 --no-optimize -o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/arm64-raw/program.o
+282541	+ /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/bootstrap/linux-x64/towerc scaffolding/tests/macho_link_library.tower --library --target arm64-apple-macos11 --no-optimize -o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/arm64-raw/library.o
+283057	+ /usr/lib/llvm-19/bin/llvm-ar --format=darwin rcs /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/arm64-raw/library.a /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/arm64-raw/library.o
+283077	+ inputs=("$case_dir/program.o" "$runtime" "$case_dir/library.a" scaffolding/targets/libSystem.tbd "$host/imports.tbd")
+283078	+ sed 's|  .*/host/|  host/|'
+283078	+ sha256sum /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/arm64-raw/program.o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/runtime-arm64.o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/arm64-raw/library.a scaffolding/targets/libSystem.tbd /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/imports.tbd
+283080	+ /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/driver /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-arm64-raw/tower-raw arm64 4 --checks /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/arm64-raw/program.o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/runtime-arm64.o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/arm64-raw/library.a scaffolding/targets/libSystem.tbd /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/imports.tbd
+283081	+ tee /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/arm64-raw/tower.log
+283088	3
+283088	3
+283088	Mach-O archives, workers, overlap, cancellation, signatures and failures passed
+283088	Tower Mach-O image linked
+283088	+ grep -Fx 'Mach-O archives, workers, overlap, cancellation, signatures and failures passed' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/arm64-raw/tower.log
+283089	Mach-O archives, workers, overlap, cancellation, signatures and failures passed
+283090	+ /usr/lib/llvm-19/bin/ld64.lld -arch arm64 -platform_version macos 11.0 11.0 -e _main /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/arm64-raw/program.o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/runtime-arm64.o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/arm64-raw/library.a scaffolding/targets/libSystem.tbd /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/imports.tbd -o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-arm64-raw/reference-raw
+283110	+ check_image /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-arm64-raw/tower-raw 'Mach-O arm64'
+283110	+ local file=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-arm64-raw/tower-raw 'format=Mach-O arm64'
+283111	+++ dirname /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-arm64-raw/tower-raw
+283112	++ basename /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-arm64-raw
+283114	+ local headers=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/macho-arm64-raw-tower-raw.headers
+283114	+ /usr/lib/llvm-19/bin/llvm-readobj --file-headers /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-arm64-raw/tower-raw
+283134	+ grep -Fx 'Format: Mach-O arm64' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/macho-arm64-raw-tower-raw.headers
+283135	Format: Mach-O arm64
+283135	+ [[ Mach-O arm64 == COFF-* ]]
+283135	+ grep -F 'FileType: Executable' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/macho-arm64-raw-tower-raw.headers
+283137	  FileType: Executable (0x2)
+283137	+ check_image /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-arm64-raw/reference-raw 'Mach-O arm64'
+283137	+ local file=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-arm64-raw/reference-raw 'format=Mach-O arm64'
+283138	+++ dirname /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-arm64-raw/reference-raw
+283140	++ basename /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-arm64-raw
+283141	+ local headers=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/macho-arm64-raw-reference-raw.headers
+283141	+ /usr/lib/llvm-19/bin/llvm-readobj --file-headers /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-arm64-raw/reference-raw
+283158	+ grep -Fx 'Format: Mach-O arm64' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/macho-arm64-raw-reference-raw.headers
+283160	Format: Mach-O arm64
+283160	+ [[ Mach-O arm64 == COFF-* ]]
+283160	+ grep -F 'FileType: Executable' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/macho-arm64-raw-reference-raw.headers
+283162	  FileType: Executable (0x2)
+283162	+ [[ --use-built-cli == --smoke ]]
+283162	+ for mode in raw optimized
+283162	+ flags=()
+283162	+ [[ optimized == raw ]]
+283162	+ case_dir=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/arm64-optimized
+283162	+ dest=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-arm64-optimized
+283162	+ mkdir /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/arm64-optimized /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-arm64-optimized
+283164	+ /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/bootstrap/linux-x64/towerc scaffolding/tests/macho_link_program.tower --emit object --target arm64-apple-macos11 -o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/arm64-optimized/program.o
+283682	+ /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/bootstrap/linux-x64/towerc scaffolding/tests/macho_link_library.tower --library --target arm64-apple-macos11 -o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/arm64-optimized/library.o
+284199	+ /usr/lib/llvm-19/bin/llvm-ar --format=darwin rcs /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/arm64-optimized/library.a /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/arm64-optimized/library.o
+284216	+ inputs=("$case_dir/program.o" "$runtime" "$case_dir/library.a" scaffolding/targets/libSystem.tbd "$host/imports.tbd")
+284216	+ sha256sum /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/arm64-optimized/program.o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/runtime-arm64.o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/arm64-optimized/library.a scaffolding/targets/libSystem.tbd /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/imports.tbd
+284216	+ sed 's|  .*/host/|  host/|'
+284220	+ tee /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/arm64-optimized/tower.log
+284220	+ /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/driver /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-arm64-optimized/tower-optimized arm64 4 --checks /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/arm64-optimized/program.o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/runtime-arm64.o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/arm64-optimized/library.a scaffolding/targets/libSystem.tbd /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/imports.tbd
+284228	3
+284228	3
+284228	Mach-O archives, workers, overlap, cancellation, signatures and failures passed
+284228	Tower Mach-O image linked
+284228	+ grep -Fx 'Mach-O archives, workers, overlap, cancellation, signatures and failures passed' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/arm64-optimized/tower.log
+284229	Mach-O archives, workers, overlap, cancellation, signatures and failures passed
+284229	+ /usr/lib/llvm-19/bin/ld64.lld -arch arm64 -platform_version macos 11.0 11.0 -e _main /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/arm64-optimized/program.o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/runtime-arm64.o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/arm64-optimized/library.a scaffolding/targets/libSystem.tbd /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/imports.tbd -o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-arm64-optimized/reference-optimized
+284251	+ check_image /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-arm64-optimized/tower-optimized 'Mach-O arm64'
+284251	+ local file=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-arm64-optimized/tower-optimized 'format=Mach-O arm64'
+284252	+++ dirname /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-arm64-optimized/tower-optimized
+284253	++ basename /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-arm64-optimized
+284254	+ local headers=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/macho-arm64-optimized-tower-optimized.headers
+284254	+ /usr/lib/llvm-19/bin/llvm-readobj --file-headers /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-arm64-optimized/tower-optimized
+284271	+ grep -Fx 'Format: Mach-O arm64' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/macho-arm64-optimized-tower-optimized.headers
+284272	Format: Mach-O arm64
+284272	+ [[ Mach-O arm64 == COFF-* ]]
+284272	+ grep -F 'FileType: Executable' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/macho-arm64-optimized-tower-optimized.headers
+284274	  FileType: Executable (0x2)
+284274	+ check_image /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-arm64-optimized/reference-optimized 'Mach-O arm64'
+284274	+ local file=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-arm64-optimized/reference-optimized 'format=Mach-O arm64'
+284275	+++ dirname /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-arm64-optimized/reference-optimized
+284276	++ basename /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-arm64-optimized
+284277	+ local headers=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/macho-arm64-optimized-reference-optimized.headers
+284277	+ /usr/lib/llvm-19/bin/llvm-readobj --file-headers /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/macho-arm64-optimized/reference-optimized
+284294	+ grep -Fx 'Format: Mach-O arm64' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/macho-arm64-optimized-reference-optimized.headers
+284295	Format: Mach-O arm64
+284295	+ [[ Mach-O arm64 == COFF-* ]]
+284295	+ grep -F 'FileType: Executable' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/macho-arm64-optimized-reference-optimized.headers
+284296	  FileType: Executable (0x2)
+284296	+ [[ --use-built-cli == --smoke ]]
+284297	+ [[ --use-built-cli != --use-built-cli ]]
+284297	+ cli=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/native/towerc
+284297	+ sha256sum build/native/towerc
+284314	+ dest=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables
+284314	+ mkdir /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables
+284316	+ for mode in raw optimized
+284316	+ flags=()
+284316	+ [[ raw == raw ]]
+284316	+ flags+=(--no-optimize)
+284316	+ for cpu in x64 arm64 windows
+284316	+ target=x86_64-apple-macos11
+284316	+ fixture=macho
+284316	+ format='Mach-O 64-bit x86-64'
+284316	+ link=(--link "$host/imports.tbd")
+284316	+ name=cli-x64-raw
+284316	+ case $cpu in
+284316	+ /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/native/towerc scaffolding/tests/macho_link_program.tower --unit scaffolding/tests/macho_link_library.tower --target x86_64-apple-macos11 --no-optimize --cc /usr/lib/llvm-19/bin/clang --link /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/imports.tbd -o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-x64-raw
+286309	+ check_image /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-x64-raw 'Mach-O 64-bit x86-64'
+286309	+ local file=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-x64-raw 'format=Mach-O 64-bit x86-64'
+286309	Tower packaged deterministic gzip assets and SHA-256 manifest
+286310	+++ dirname /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-x64-raw
+286312	++ basename /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables
+286312	Static playground built: /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/playground/dist (LLVM module included)
+286314	+ local headers=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/cli-executables-cli-x64-raw.headers
+286314	+ /usr/lib/llvm-19/bin/llvm-readobj --file-headers /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-x64-raw
+286335	+ grep -Fx 'Format: Mach-O 64-bit x86-64' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/cli-executables-cli-x64-raw.headers
+286337	Format: Mach-O 64-bit x86-64
+286337	+ [[ Mach-O 64-bit x86-64 == COFF-* ]]
+286337	+ grep -F 'FileType: Executable' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/cli-executables-cli-x64-raw.headers
+286339	  FileType: Executable (0x2)
+286339	+ for cpu in x64 arm64 windows
+286339	+ target=x86_64-apple-macos11
+286339	+ fixture=macho
+286339	+ format='Mach-O 64-bit x86-64'
+286339	+ link=(--link "$host/imports.tbd")
+286339	+ name=cli-arm64-raw
+286339	+ case $cpu in
+286339	+ target=arm64-apple-macos11
+286339	+ format='Mach-O arm64'
+286339	+ /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/native/towerc scaffolding/tests/macho_link_program.tower --unit scaffolding/tests/macho_link_library.tower --target arm64-apple-macos11 --no-optimize --cc /usr/lib/llvm-19/bin/clang --link /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/imports.tbd -o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-arm64-raw
+286363	Release phase completed in 78s: site packaging
+286365	Starting release phase: Playwright
+288182	
+288182	Running 217 tests using 6 workers, shuffle seed 14063
+288182	
+288303	+ check_image /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-arm64-raw 'Mach-O arm64'
+288303	+ local file=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-arm64-raw 'format=Mach-O arm64'
+288304	+++ dirname /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-arm64-raw
+288305	++ basename /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables
+288306	+ local headers=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/cli-executables-cli-arm64-raw.headers
+288306	+ /usr/lib/llvm-19/bin/llvm-readobj --file-headers /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-arm64-raw
+288328	+ grep -Fx 'Format: Mach-O arm64' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/cli-executables-cli-arm64-raw.headers
+288329	Format: Mach-O arm64
+288330	+ [[ Mach-O arm64 == COFF-* ]]
+288330	+ grep -F 'FileType: Executable' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/cli-executables-cli-arm64-raw.headers
+288331	  FileType: Executable (0x2)
+288331	+ for cpu in x64 arm64 windows
+288331	+ target=x86_64-apple-macos11
+288331	+ fixture=macho
+288331	+ format='Mach-O 64-bit x86-64'
+288331	+ link=(--link "$host/imports.tbd")
+288331	+ name=cli-windows-raw
+288331	+ case $cpu in
+288331	+ target=x86_64-pc-windows-msvc
+288331	+ fixture=pe
+288331	+ format=COFF-x86-64
+288331	+ link=()
+288331	+ name+=.exe
+288331	+ /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/native/towerc scaffolding/tests/pe_link_program.tower --unit scaffolding/tests/pe_link_library.tower --target x86_64-pc-windows-msvc --no-optimize --cc /usr/lib/llvm-19/bin/clang -o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-windows-raw.exe
+288716	(node:1230938) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+288716	(Use `node --trace-warnings ...` to show where the warning was created)
+288717	(node:1230939) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+288717	(Use `node --trace-warnings ...` to show where the warning was created)
+288740	(node:1230940) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+288740	(Use `node --trace-warnings ...` to show where the warning was created)
+288757	(node:1230946) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+288757	(Use `node --trace-warnings ...` to show where the warning was created)
+288767	(node:1230958) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+288767	(Use `node --trace-warnings ...` to show where the warning was created)
+288773	(node:1230948) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+288773	(Use `node --trace-warnings ...` to show where the warning was created)
+292372	+ check_image /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-windows-raw.exe COFF-x86-64
+292372	+ local file=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-windows-raw.exe format=COFF-x86-64
+292374	+++ dirname /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-windows-raw.exe
+292376	++ basename /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables
+292378	+ local headers=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/cli-executables-cli-windows-raw.exe.headers
+292378	+ /usr/lib/llvm-19/bin/llvm-readobj --file-headers /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-windows-raw.exe
+292456	+ grep -Fx 'Format: COFF-x86-64' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/cli-executables-cli-windows-raw.exe.headers
+292459	Format: COFF-x86-64
+292459	+ [[ COFF-x86-64 == COFF-* ]]
+292459	+ grep -F IMAGE_FILE_EXECUTABLE_IMAGE /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/cli-executables-cli-windows-raw.exe.headers
+292462	    IMAGE_FILE_EXECUTABLE_IMAGE (0x2)
+292462	+ for mode in raw optimized
+292462	+ flags=()
+292462	+ [[ optimized == raw ]]
+292462	+ for cpu in x64 arm64 windows
+292462	+ target=x86_64-apple-macos11
+292462	+ fixture=macho
+292462	+ format='Mach-O 64-bit x86-64'
+292462	+ link=(--link "$host/imports.tbd")
+292462	+ name=cli-x64-optimized
+292462	+ case $cpu in
+292462	+ /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/native/towerc scaffolding/tests/macho_link_program.tower --unit scaffolding/tests/macho_link_library.tower --target x86_64-apple-macos11 --cc /usr/lib/llvm-19/bin/clang --link /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/imports.tbd -o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-x64-optimized
+299052	+ check_image /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-x64-optimized 'Mach-O 64-bit x86-64'
+299052	+ local file=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-x64-optimized 'format=Mach-O 64-bit x86-64'
+299054	+++ dirname /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-x64-optimized
+299056	++ basename /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables
+299057	+ local headers=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/cli-executables-cli-x64-optimized.headers
+299057	+ /usr/lib/llvm-19/bin/llvm-readobj --file-headers /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-x64-optimized
+299083	+ grep -Fx 'Format: Mach-O 64-bit x86-64' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/cli-executables-cli-x64-optimized.headers
+299085	Format: Mach-O 64-bit x86-64
+299085	+ [[ Mach-O 64-bit x86-64 == COFF-* ]]
+299085	+ grep -F 'FileType: Executable' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/cli-executables-cli-x64-optimized.headers
+299087	  FileType: Executable (0x2)
+299088	+ for cpu in x64 arm64 windows
+299088	+ target=x86_64-apple-macos11
+299088	+ fixture=macho
+299088	+ format='Mach-O 64-bit x86-64'
+299088	+ link=(--link "$host/imports.tbd")
+299088	+ name=cli-arm64-optimized
+299088	+ case $cpu in
+299088	+ target=arm64-apple-macos11
+299088	+ format='Mach-O arm64'
+299088	+ /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/native/towerc scaffolding/tests/macho_link_program.tower --unit scaffolding/tests/macho_link_library.tower --target arm64-apple-macos11 --cc /usr/lib/llvm-19/bin/clang --link /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/imports.tbd -o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-arm64-optimized
+300460	  ✓    2 [desktop] › tests/browser/target-defaults.spec.mjs:5:1 › fresh Mac hints select its platform plus Wasm and preserve subsequent native choices @desktop-only (11.5s)
+303945	+ check_image /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-arm64-optimized 'Mach-O arm64'
+303946	+ local file=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-arm64-optimized 'format=Mach-O arm64'
+303947	+++ dirname /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-arm64-optimized
+303948	++ basename /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables
+303950	+ local headers=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/cli-executables-cli-arm64-optimized.headers
+303950	+ /usr/lib/llvm-19/bin/llvm-readobj --file-headers /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-arm64-optimized
+303976	+ grep -Fx 'Format: Mach-O arm64' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/cli-executables-cli-arm64-optimized.headers
+303977	Format: Mach-O arm64
+303977	+ [[ Mach-O arm64 == COFF-* ]]
+303977	+ grep -F 'FileType: Executable' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/cli-executables-cli-arm64-optimized.headers
+303979	  FileType: Executable (0x2)
+303979	+ for cpu in x64 arm64 windows
+303979	+ target=x86_64-apple-macos11
+303979	+ fixture=macho
+303979	+ format='Mach-O 64-bit x86-64'
+303979	+ link=(--link "$host/imports.tbd")
+303980	+ name=cli-windows-optimized
+303980	+ case $cpu in
+303980	+ target=x86_64-pc-windows-msvc
+303980	+ fixture=pe
+303980	+ format=COFF-x86-64
+303980	+ link=()
+303980	+ name+=.exe
+303980	+ /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/native/towerc scaffolding/tests/pe_link_program.tower --unit scaffolding/tests/pe_link_library.tower --target x86_64-pc-windows-msvc --cc /usr/lib/llvm-19/bin/clang -o /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-windows-optimized.exe
+305048	  ✓    3 [mobile] › tests/browser/structs.spec.mjs:10:1 › struct milestone executes automatically in both workers and round-trips visibly (16.1s)
+308455	+ check_image /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-windows-optimized.exe COFF-x86-64
+308455	+ local file=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-windows-optimized.exe format=COFF-x86-64
+308461	+++ dirname /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-windows-optimized.exe
+308464	++ basename /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables
+308466	+ local headers=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/cli-executables-cli-windows-optimized.exe.headers
+308466	+ /usr/lib/llvm-19/bin/llvm-readobj --file-headers /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/cli-executables/cli-windows-optimized.exe
+308532	+ grep -Fx 'Format: COFF-x86-64' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/cli-executables-cli-windows-optimized.exe.headers
+308535	Format: COFF-x86-64
+308535	+ [[ COFF-x86-64 == COFF-* ]]
+308535	+ grep -F IMAGE_FILE_EXECUTABLE_IMAGE /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/host/cli-executables-cli-windows-optimized.exe.headers
+308537	    IMAGE_FILE_EXECUTABLE_IMAGE (0x2)
+308538	+ archive macho-linker
+308538	+ cp /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/inputs.sha256 /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images/inputs.sha256
+308542	+ cd /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images
+308542	+ find . -type f '!' -name SHA256SUMS -print0
+308542	+ sort -z
+308543	+ xargs -0 sha256sum
+308553	  ✓    7 [desktop] › tests/browser/target-defaults.spec.mjs:66:1 › a single selected native profile fetches no sibling platform runtimes @desktop-only (8.1s)
+308553	+ sha256sum --check SHA256SUMS
+308555	./cli-executables/cli-arm64-optimized: OK
+308555	./cli-executables/cli-arm64-raw: OK
+308555	./cli-executables/cli-windows-optimized.exe: OK
+308555	./cli-executables/cli-windows-raw.exe: OK
+308556	./cli-executables/cli-x64-optimized: OK
+308556	./cli-executables/cli-x64-raw: OK
+308556	./inputs.sha256: OK
+308557	./macho-arm64-optimized/reference-optimized: OK
+308557	./macho-arm64-optimized/tower-optimized: OK
+308558	./macho-arm64-raw/reference-raw: OK
+308558	./macho-arm64-raw/tower-raw: OK
+308559	./macho-x64-optimized/reference-optimized: OK
+308559	./macho-x64-optimized/tower-optimized: OK
+308559	./macho-x64-raw/reference-raw: OK
+308559	./macho-x64-raw/tower-raw: OK
+308559	./source-revision: OK
+308560	+ tar --sort=name --mtime=@0 --owner=0 --group=0 -czf /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/macho-linker.tar.gz.tmp -C /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/images .
+308633	+ mv /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/macho-linker.tar.gz.tmp /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/macho-linker/macho-linker.tar.gz
+308966	+ cross=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/build/browser-wasi-llvm/tower-cross.wasm
+308966	+ gzip -dc /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/build/tower-cross.wasm.gz
+309837	+ cd /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/build
+309838	+ sha256sum tower-cross.wasm.gz browser-wasi-llvm/tower-cross.wasm targets/aarch64-unknown-linux-gnu-runtime.o targets/arm64-apple-macos11-runtime.o targets/kernel32.lib targets/libSystem.tbd targets/x86_64-apple-macos11-runtime.o targets/x86_64-pc-windows-msvc-runtime.o targets/x86_64-unknown-linux-gnu-runtime.o
+310541	++ sha256sum
+310560	+ reactor_sha='4bd72b10204b3691c4fed36eae24bb7819d9e4f2bb9102204814c4b6e2ae1a98  -'
+310560	+ printf '%s  tower.wasm\n' 4bd72b10204b3691c4fed36eae24bb7819d9e4f2bb9102204814c4b6e2ae1a98
+310560	+ node --version
+310565	v22.23.5
+310567	+ env -u TOWER_TEST_LLVM_WASM node --test --test-reporter=tap playground/tests/cross-compilation.test.mjs
+310567	+ tee /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/published.tap
+310672	TAP version 13
+313583	  ✓    1 [mobile] › tests/browser/stdout-edits.spec.mjs:77:3 › bundled automatic stdin edits retain only changed Graph stdout bytes @mobile-only (24.6s)
+315337	(node:1232566) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+315337	(Use `node --trace-warnings ...` to show where the warning was created)
+320450	  ✓    9 [desktop] › tests/browser/output-highlighting.spec.mjs:7:1 › source and Tower output use identical classes and colors for foundation tokens (11.8s)
+321255	  ✓   10 [desktop] › tests/browser/graph_opcode_worker.spec.mjs:10:3 › Graph worker inspects only displayed opcode results, guest bytes 4 @desktop-only (4.9s)
+321877	  ✓   11 [desktop] › tests/browser/output-highlighting.spec.mjs:50:1 › multi-megabyte output virtualizes, stays read-only, and highlights after scrolling (1.4s)
+323165	(node:1232945) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+323165	(Use `node --trace-warnings ...` to show where the warning was created)
+324747	  ✓    8 [mobile] › tests/browser/structs.spec.mjs:55:1 › an untouched saved baseline upgrades while a customized foundation stays in use @mobile-only (19.7s)
+324933	  ✓   12 [desktop] › tests/browser/graph_opcode_worker.spec.mjs:10:3 › Graph worker inspects only displayed opcode results, guest bytes 8 @desktop-only (3.6s)
+325866	  ✓    5 [desktop] › tests/browser/compiler-project.spec.mjs:22:1 › browse compiler sources and tests, cancel a build and restore a saved edit (36.8s)
+325987	  ✓    6 [mobile] › tests/browser/compiler-project.spec.mjs:22:1 › browse compiler sources and tests, cancel a build and restore a saved edit (36.9s)
+326564	  -   17 [mobile] › tests/browser/compiler-project.spec.mjs:92:1 › browser rebuild activates edited compiler behavior and reset recovers the original
+326962	  -   18 [mobile] › tests/browser/compiler-project.spec.mjs:199:1 › editable compiler reuses a converged object set and rejects a new shadowing import
+332858	# Subtest: browser cross compiler: WebAssembly
+332860	ok 1 - browser cross compiler: WebAssembly
+332860	  ---
+332860	  duration_ms: 19903.105377
+332860	  type: 'test'
+332860	  ...
+334182	# Subtest: browser cross compiler: Windows x64
+334182	ok 2 - browser cross compiler: Windows x64
+334182	  ---
+334182	  duration_ms: 1327.627081
+334182	  type: 'test'
+334182	  ...
+335334	# Subtest: browser cross compiler: Linux x64
+335335	ok 3 - browser cross compiler: Linux x64
+335335	  ---
+335335	  duration_ms: 1152.544909
+335335	  type: 'test'
+335335	  ...
+336388	# Subtest: browser cross compiler: Linux ARM64
+336388	ok 4 - browser cross compiler: Linux ARM64
+336388	  ---
+336388	  duration_ms: 1053.559779
+336388	  type: 'test'
+336388	  ...
+337256	# Subtest: browser cross compiler: macOS x64
+337256	ok 5 - browser cross compiler: macOS x64
+337256	  ---
+337256	  duration_ms: 867.686071
+337256	  type: 'test'
+337256	  ...
+337439	  ✓   19 [mobile] › tests/browser/error-bubble.spec.mjs:4:1 › error bubble connects to the marked text at both corners, across wide and wrapped tokens (10.4s)
+338257	# Subtest: browser cross compiler: macOS ARM64
+338257	ok 6 - browser cross compiler: macOS ARM64
+338257	  ---
+338257	  duration_ms: 1000.095579
+338257	  type: 'test'
+338257	  ...
+338833	(node:1233482) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+338833	(Use `node --trace-warnings ...` to show where the warning was created)
+338946	# Subtest: native linker errors are recoverable and unknown targets are diagnosed
+338946	ok 7 - native linker errors are recoverable and unknown targets are diagnosed
+338946	  ---
+338946	  duration_ms: 687.584102
+338946	  type: 'test'
+338946	  ...
+339149	1..7
+339151	# tests 7
+339151	# suites 0
+339151	# pass 7
+339152	# fail 0
+339154	# cancelled 0
+339154	# skipped 0
+339154	# todo 0
+339160	# duration_ms 28504.172454
+339174	+ for summary in 'tests 7' 'pass 7' 'fail 0' 'cancelled 0' 'skipped 0' 'todo 0'
+339174	+ grep -Fx '# tests 7' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/published.tap
+339182	# tests 7
+339183	+ for summary in 'tests 7' 'pass 7' 'fail 0' 'cancelled 0' 'skipped 0' 'todo 0'
+339183	+ grep -Fx '# pass 7' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/published.tap
+339232	# pass 7
+339232	+ for summary in 'tests 7' 'pass 7' 'fail 0' 'cancelled 0' 'skipped 0' 'todo 0'
+339232	+ grep -Fx '# fail 0' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/published.tap
+339235	# fail 0
+339235	+ for summary in 'tests 7' 'pass 7' 'fail 0' 'cancelled 0' 'skipped 0' 'todo 0'
+339235	+ grep -Fx '# cancelled 0' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/published.tap
+339237	# cancelled 0
+339238	+ for summary in 'tests 7' 'pass 7' 'fail 0' 'cancelled 0' 'skipped 0' 'todo 0'
+339238	+ grep -Fx '# skipped 0' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/published.tap
+339245	# skipped 0
+339247	+ for summary in 'tests 7' 'pass 7' 'fail 0' 'cancelled 0' 'skipped 0' 'todo 0'
+339247	+ grep -Fx '# todo 0' /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/published.tap
+339251	# todo 0
+339253	+ images=/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/build/cross
+339253	+ for name in wasm.wasm windows.exe linux.elf linux-arm.elf mac.macho mac-arm.macho
+339253	+ for prefix in '' library-
+339253	+ [[ ! -s /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/build/cross/wasm.wasm ]]
+339253	+ for prefix in '' library-
+339253	+ [[ ! -s /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/build/cross/library-wasm.wasm ]]
+339253	+ for name in wasm.wasm windows.exe linux.elf linux-arm.elf mac.macho mac-arm.macho
+339253	+ for prefix in '' library-
+339253	+ [[ ! -s /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/build/cross/windows.exe ]]
+339253	+ for prefix in '' library-
+339253	+ [[ ! -s /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/build/cross/library-windows.exe ]]
+339253	+ for name in wasm.wasm windows.exe linux.elf linux-arm.elf mac.macho mac-arm.macho
+339253	+ for prefix in '' library-
+339253	+ [[ ! -s /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/build/cross/linux.elf ]]
+339253	+ for prefix in '' library-
+339253	+ [[ ! -s /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/build/cross/library-linux.elf ]]
+339253	+ for name in wasm.wasm windows.exe linux.elf linux-arm.elf mac.macho mac-arm.macho
+339253	+ for prefix in '' library-
+339253	+ [[ ! -s /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/build/cross/linux-arm.elf ]]
+339253	+ for prefix in '' library-
+339253	+ [[ ! -s /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/build/cross/library-linux-arm.elf ]]
+339253	+ for name in wasm.wasm windows.exe linux.elf linux-arm.elf mac.macho mac-arm.macho
+339253	+ for prefix in '' library-
+339253	+ [[ ! -s /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/build/cross/mac.macho ]]
+339253	+ for prefix in '' library-
+339253	+ [[ ! -s /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/build/cross/library-mac.macho ]]
+339253	+ for name in wasm.wasm windows.exe linux.elf linux-arm.elf mac.macho mac-arm.macho
+339253	+ for prefix in '' library-
+339253	+ [[ ! -s /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/build/cross/mac-arm.macho ]]
+339253	+ for prefix in '' library-
+339253	+ [[ ! -s /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/build/cross/library-mac-arm.macho ]]
+339253	+ git rev-parse HEAD
+339257	+ echo f7545d65b019fdbb1e42d28da5b013f1abaceae8
+339257	+ cp /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/release-inputs.sha256 /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/test-reactor.sha256 /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/build/cross/
+339266	+ cd /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/build/cross
+339266	+ sha256sum library-wasm.wasm wasm.wasm library-windows.exe windows.exe library-linux-arm.elf library-linux.elf linux-arm.elf linux.elf library-mac-arm.macho library-mac.macho mac-arm.macho mac.macho release-revision source-revision release-inputs.sha256 test-reactor.sha256
+339279	+ sha256sum --check SHA256SUMS
+339334	library-wasm.wasm: OK
+339334	wasm.wasm: OK
+339334	library-windows.exe: OK
+339334	windows.exe: OK
+339335	library-linux-arm.elf: OK
+339335	library-linux.elf: OK
+339335	linux-arm.elf: OK
+339335	linux.elf: OK
+339336	library-mac-arm.macho: OK
+339336	library-mac.macho: OK
+339337	mac-arm.macho: OK
+339337	mac.macho: OK
+339337	release-revision: OK
+339337	source-revision: OK
+339337	release-inputs.sha256: OK
+339337	test-reactor.sha256: OK
+339338	+ tar --sort=name --mtime=@0 --owner=0 --group=0 -czf /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/published-target-executables.tar.gz.tmp -C /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/build/cross .
+339360	+ mv /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/published-target-executables.tar.gz.tmp /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/.stage.cn0FJiVC/published-target-executables/published-target-executables.tar.gz
+339465	./cli-executables/cli-arm64-optimized: OK
+339465	./cli-executables/cli-arm64-raw: OK
+339466	./cli-executables/cli-windows-optimized.exe: OK
+339466	./cli-executables/cli-windows-raw.exe: OK
+339466	./cli-executables/cli-x64-optimized: OK
+339467	./cli-executables/cli-x64-raw: OK
+339467	./inputs.sha256: OK
+339467	./macho-arm64-optimized/reference-optimized: OK
+339468	./macho-arm64-optimized/tower-optimized: OK
+339469	./macho-arm64-raw/reference-raw: OK
+339469	./macho-arm64-raw/tower-raw: OK
+339469	./macho-x64-optimized/reference-optimized: OK
+339470	./macho-x64-optimized/tower-optimized: OK
+339470	./macho-x64-raw/reference-raw: OK
+339471	./macho-x64-raw/tower-raw: OK
+339471	./source-revision: OK
+339476	./cli-executables/cli-arm64-optimized: OK
+339476	./cli-executables/cli-arm64-raw: OK
+339477	./cli-executables/cli-windows-optimized.exe: OK
+339477	./cli-executables/cli-windows-raw.exe: OK
+339477	./cli-executables/cli-x64-optimized: OK
+339477	./cli-executables/cli-x64-raw: OK
+339478	./macho-arm64-optimized/reference-optimized: OK
+339478	./macho-arm64-optimized/tower-optimized: OK
+339479	./macho-arm64-raw/reference-raw: OK
+339479	./macho-arm64-raw/tower-raw: OK
+339480	./macho-x64-optimized/reference-optimized: OK
+339480	./macho-x64-optimized/tower-optimized: OK
+339480	./macho-x64-raw/reference-raw: OK
+339481	./macho-x64-raw/tower-raw: OK
+339561	library-wasm.wasm: OK
+339561	wasm.wasm: OK
+339562	library-windows.exe: OK
+339562	windows.exe: OK
+339562	library-linux-arm.elf: OK
+339562	library-linux.elf: OK
+339563	linux-arm.elf: OK
+339563	linux.elf: OK
+339563	library-mac-arm.macho: OK
+339564	library-mac.macho: OK
+339564	mac-arm.macho: OK
+339564	mac.macho: OK
+339565	release-revision: OK
+339565	source-revision: OK
+339565	release-inputs.sha256: OK
+339565	test-reactor.sha256: OK
+339567	library-wasm.wasm: OK
+339567	wasm.wasm: OK
+339567	library-windows.exe: OK
+339568	windows.exe: OK
+339568	library-linux-arm.elf: OK
+339568	library-linux.elf: OK
+339568	linux-arm.elf: OK
+339568	linux.elf: OK
+339569	library-mac-arm.macho: OK
+339569	library-mac.macho: OK
+339569	mac-arm.macho: OK
+339569	mac.macho: OK
+339582	Linux linker handoff verified at /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/linux-linker/810a0de9ed0fd44e6bb83581ec23d33a4d35ffb4
+339646	Release phase completed in 71s: linker handoffs
+339646	Starting release phase: commit hook checks
+340106	  ✓   15 [desktop] › tests/browser/compiler-threads.spec.mjs:3:1 › the static playground establishes isolation and loads the threaded compiler (15.1s)
+340488	Tower browser failure {"test":"the stock bound-color draw keeps its selected result panes through refusal and cancel","project":"mobile","errors":[],"display":{"path":"/","status":"Complete · 3 grammar revisions · 4500.0 ms","executionStatus":"Failed · target build failed","inputBytes":0,"panes":[{"id":"execution-output","outputPrefix":"","outputLength":0},{"id":"fast-output","outputPrefix":"","outputLength":0},{"id":"llvm-output","outputPrefix":"","outputLength":0}]}}
+341048	  ✘    4 [mobile] › tests/browser/graphics-projects.spec.mjs:96:1 › the stock bound-color draw keeps its selected result panes through refusal and cancel @mobile-only (51.6s)
+342247	(node:1233817) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+342247	(Use `node --trace-warnings ...` to show where the warning was created)
+343484	  ✓   13 [mobile] › tests/browser/base64-late-reply.spec.mjs:89:47 › standard late Graph reply after a Base64 deletion @mobile-only (19.8s)
+347333	  ✓   21 [desktop] › tests/browser/compiler-threads.spec.mjs:32:1 › blocking isolation retains the portable compiler @desktop-only (7.1s)
+349071	(node:1234710) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+349071	(Use `node --trace-warnings ...` to show where the warning was created)
+358344	  ✓   23 [mobile] › tests/browser/nested-source-trace.spec.mjs:8:1 › Graph distinguishes entered blocks from reached expressions in each invocation @mobile-only (14.8s)
+358980	  ✓   14 [mobile] › tests/browser/retained-execution.spec.mjs:14:1 › byte edits report actual callback entries and fresh runs (34.2s)
+360433	..
+360433	----------------------------------------------------------------------
+360433	Ran 2 tests in 20.652s
+360433	
+360433	OK
+360457	Release phase completed in 21s: commit hook checks
+360457	Starting release phase: language checks
+360469	Decimal and TextMate checks for 810a0de9ed0fd44e6bb83581ec23d33a4d35ffb4
+360554	ninja: no work to do.
+360581	Internal ctest changing into directory: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+360581	Test project /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+360644	    Start 25: tower-selected-float-text-jobs-1
+362438	  ✓   22 [mobile] › tests/browser/graphics-projects.spec.mjs:179:1 › perspective project reports adapter refusal after compilation @mobile-only (19.5s)
+364052	  ✓   24 [mobile] › tests/browser/playground.spec.mjs:90:1 › whole-document tree selects roots, nested nodes and replacements (14.4s)
+365362	1/1 Test #25: tower-selected-float-text-jobs-1 ...   Passed    4.72 sec
+365362	
+365362	100% tests passed, 0 tests failed out of 1
+365362	
+365362	Label Time Summary:
+365362	focused    =   4.72 sec*proc (1 test)
+365362	native     =   4.72 sec*proc (1 test)
+365363	
+365363	Total Test time (real) =   4.78 sec
+365444	Internal ctest changing into directory: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+365444	Test project /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+365476	    Start 26: tower-selected-float-text-jobs-4
+372383	1/1 Test #26: tower-selected-float-text-jobs-4 ...   Passed    6.90 sec
+372383	
+372383	100% tests passed, 0 tests failed out of 1
+372383	
+372383	Label Time Summary:
+372383	focused    =   6.90 sec*proc (1 test)
+372383	native     =   6.90 sec*proc (1 test)
+372383	
+372383	Total Test time (real) =   6.94 sec
+372450	Internal ctest changing into directory: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+372450	Test project /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+372480	    Start 27: tower-selected-float-text-direct-jobs-1
+372761	  ✓   28 [mobile] › tests/browser/playground.spec.mjs:156:1 › live edit installs new keywords; comments and quoted strings keep their classification @mobile-only (8.7s)
+376169	1/1 Test #27: tower-selected-float-text-direct-jobs-1 ...   Passed    3.68 sec
+376169	
+376169	100% tests passed, 0 tests failed out of 1
+376169	
+376169	Label Time Summary:
+376169	focused    =   3.68 sec*proc (1 test)
+376169	native     =   3.68 sec*proc (1 test)
+376169	
+376169	Total Test time (real) =   3.72 sec
+376244	Internal ctest changing into directory: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+376244	Test project /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+376273	    Start 28: tower-selected-float-text-direct-jobs-4
+381632	1/1 Test #28: tower-selected-float-text-direct-jobs-4 ...   Passed    5.36 sec
+381639	
+381639	100% tests passed, 0 tests failed out of 1
+381639	
+381639	Label Time Summary:
+381639	focused    =   5.36 sec*proc (1 test)
+381639	native     =   5.36 sec*proc (1 test)
+381639	
+381639	Total Test time (real) =   5.39 sec
+381653	Internal ctest changing into directory: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+381654	Test project /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+381683	    Start 29: tower-selected-float-text-round-trips-jobs-1
+383342	  ✓   29 [mobile] › tests/browser/playground.spec.mjs:173:1 › inline errors mark the source and preserve the saved document (10.5s)
+385934	  ✓   26 [mobile] › tests/browser/retained-execution.spec.mjs:46:1 › import edits update the retained compiler and restart stdout at guest entry @mobile-only (26.8s)
+386571	1/1 Test #29: tower-selected-float-text-round-trips-jobs-1 ...   Passed    4.88 sec
+386571	
+386571	100% tests passed, 0 tests failed out of 1
+386571	
+386571	Label Time Summary:
+386571	focused    =   4.88 sec*proc (1 test)
+386571	native     =   4.88 sec*proc (1 test)
+386571	
+386571	Total Test time (real) =   4.91 sec
+386638	Internal ctest changing into directory: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+386638	Test project /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+386669	    Start 30: tower-selected-float-text-round-trips-jobs-4
+392886	1/1 Test #30: tower-selected-float-text-round-trips-jobs-4 ...   Passed    6.22 sec
+392887	
+392887	100% tests passed, 0 tests failed out of 1
+392887	
+392887	Label Time Summary:
+392887	focused    =   6.22 sec*proc (1 test)
+392887	native     =   6.22 sec*proc (1 test)
+392887	
+392887	Total Test time (real) =   6.25 sec
+392947	Internal ctest changing into directory: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+392947	Test project /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+392972	    Start 31: tower-selected-float-text-round-trips-direct-jobs-1
+393036	Executor finished

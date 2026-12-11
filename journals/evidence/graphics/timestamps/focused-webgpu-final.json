@@ -1,0 +1,281 @@
+{
+  "config": {
+    "argv": [
+      "/home/agent/.local/share/kinmen/toolchains/node-v22.24.0-linux-x64/bin/node",
+      "/home/agent/projects/tower-graphics/playground/node_modules/.bin/playwright",
+      "test",
+      "--shuffle=14063",
+      "--project",
+      "desktop",
+      "-g",
+      "edited Tower draws appear on the shared canvas",
+      "--workers",
+      "1",
+      "--reporter=json"
+    ],
+    "configFile": "/home/agent/projects/tower-graphics/playground/playwright.config.mjs",
+    "rootDir": "/home/agent/projects/tower-graphics/playground/tests/browser",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": "/home/agent/projects/tower-graphics/playground/scripts/serve.mjs",
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1,
+      "shuffleSeed": "14063"
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/home/agent/projects/tower-graphics/build/playground-browser-tests",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1,
+          "shuffleSeed": "14063"
+        },
+        "id": "desktop",
+        "name": "desktop",
+        "testDir": "/home/agent/projects/tower-graphics/playground/tests/browser",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 30000
+      },
+      {
+        "outputDir": "/home/agent/projects/tower-graphics/build/playground-browser-tests",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1,
+          "shuffleSeed": "14063"
+        },
+        "id": "mobile",
+        "name": "mobile",
+        "testDir": "/home/agent/projects/tower-graphics/playground/tests/browser",
+        "testIgnore": [
+          "**/bedrock.spec.mjs",
+          "**/module-input-errors.spec.mjs",
+          "**/templates.spec.mjs",
+          "**/temporal_receipt.spec.mjs",
+          "**/test-project.spec.mjs"
+        ],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "filteredProjects": [
+      {
+        "grep": {},
+        "grepInvert": {},
+        "outputDir": "/home/agent/projects/tower-graphics/build/playground-browser-tests",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1,
+          "shuffleSeed": "14063"
+        },
+        "name": "desktop",
+        "testDir": "/home/agent/projects/tower-graphics/playground/tests/browser",
+        "snapshotDir": "/home/agent/projects/tower-graphics/playground/tests/browser",
+        "testIgnore": [],
+        "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
+        "timeout": 30000,
+        "use": {
+          "baseURL": "http://127.0.0.1:4173",
+          "trace": {
+            "mode": "retain-on-failure",
+            "screenshots": true,
+            "snapshots": false
+          },
+          "screenshot": "only-on-failure",
+          "storageState": {
+            "cookies": [],
+            "origins": [
+              {
+                "origin": "http://127.0.0.1:4173",
+                "localStorage": [
+                  {
+                    "name": "tower-build-targets-v3",
+                    "value": "{\"wasm\":true,\"x86\":false,\"arm\":false}"
+                  }
+                ]
+              }
+            ]
+          },
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.8154.6 Safari/537.36",
+          "viewport": {
+            "width": 1440,
+            "height": 1000
+          },
+          "screen": {
+            "width": 1920,
+            "height": 1080
+          },
+          "deviceScaleFactor": 1,
+          "isMobile": false,
+          "hasTouch": false,
+          "defaultBrowserType": "chromium"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": "desktop"
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "json"
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "default",
+    "updateSourceMethod": "patch",
+    "version": "1.65.1",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "graphics-projects.spec.mjs",
+      "file": "graphics-projects.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "edited Tower draws appear on the shared canvas",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "presented-adapter",
+                  "description": "{\"vendor\":\"nvidia\",\"architecture\":\"lovelace\",\"device\":\"0x2805\",\"description\":\"NVIDIA GeForce RTX 4060 Ti\",\"backend\":\"vulkan\",\"driver\":\"NVIDIA: 620.73.04 620.73.4.0\",\"isFallbackAdapter\":false,\"timestamps\":true}"
+                },
+                {
+                  "type": "presented-adapter",
+                  "description": "{\"vendor\":\"nvidia\",\"architecture\":\"lovelace\",\"device\":\"0x2805\",\"description\":\"NVIDIA GeForce RTX 4060 Ti\",\"backend\":\"vulkan\",\"driver\":\"NVIDIA: 620.73.04 620.73.4.0\",\"isFallbackAdapter\":false,\"timestamps\":true}"
+                },
+                {
+                  "type": "presented-adapter",
+                  "description": "{\"vendor\":\"nvidia\",\"architecture\":\"lovelace\",\"device\":\"0x2805\",\"description\":\"NVIDIA GeForce RTX 4060 Ti\",\"backend\":\"vulkan\",\"driver\":\"NVIDIA: 620.73.04 620.73.4.0\",\"isFallbackAdapter\":false,\"timestamps\":true}"
+                },
+                {
+                  "type": "presented-adapter",
+                  "description": "{\"vendor\":\"nvidia\",\"architecture\":\"lovelace\",\"device\":\"0x2805\",\"description\":\"NVIDIA GeForce RTX 4060 Ti\",\"backend\":\"vulkan\",\"driver\":\"NVIDIA: 620.73.04 620.73.4.0\",\"isFallbackAdapter\":false,\"timestamps\":true}"
+                },
+                {
+                  "type": "presented-adapter",
+                  "description": "{\"vendor\":\"nvidia\",\"architecture\":\"lovelace\",\"device\":\"0x2805\",\"description\":\"NVIDIA GeForce RTX 4060 Ti\",\"backend\":\"vulkan\",\"driver\":\"NVIDIA: 620.73.04 620.73.4.0\",\"isFallbackAdapter\":false,\"timestamps\":true}"
+                },
+                {
+                  "type": "presented-adapter",
+                  "description": "{\"vendor\":\"nvidia\",\"architecture\":\"lovelace\",\"device\":\"0x2805\",\"description\":\"NVIDIA GeForce RTX 4060 Ti\",\"backend\":\"vulkan\",\"driver\":\"NVIDIA: 620.73.04 620.73.4.0\",\"isFallbackAdapter\":false,\"timestamps\":true}"
+                },
+                {
+                  "type": "presented-adapter",
+                  "description": "{\"vendor\":\"nvidia\",\"architecture\":\"lovelace\",\"device\":\"0x2805\",\"description\":\"NVIDIA GeForce RTX 4060 Ti\",\"backend\":\"vulkan\",\"driver\":\"NVIDIA: 620.73.04 620.73.4.0\",\"isFallbackAdapter\":false,\"timestamps\":true}"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "desktop",
+              "projectName": "desktop",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 29129,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "clear the draw and reject the missing indirect usage",
+                      "duration": 5020
+                    },
+                    {
+                      "title": "a borrowed WebIDL render pass clips the shared Tower draw",
+                      "duration": 7956
+                    },
+                    {
+                      "title": "resolve GPU pass timestamps on the presented frame",
+                      "duration": 2967
+                    }
+                  ],
+                  "startTime": "2026-12-10T08:53:49.541Z",
+                  "annotations": [
+                    {
+                      "type": "presented-adapter",
+                      "description": "{\"vendor\":\"nvidia\",\"architecture\":\"lovelace\",\"device\":\"0x2805\",\"description\":\"NVIDIA GeForce RTX 4060 Ti\",\"backend\":\"vulkan\",\"driver\":\"NVIDIA: 620.73.04 620.73.4.0\",\"isFallbackAdapter\":false,\"timestamps\":true}"
+                    },
+                    {
+                      "type": "presented-adapter",
+                      "description": "{\"vendor\":\"nvidia\",\"architecture\":\"lovelace\",\"device\":\"0x2805\",\"description\":\"NVIDIA GeForce RTX 4060 Ti\",\"backend\":\"vulkan\",\"driver\":\"NVIDIA: 620.73.04 620.73.4.0\",\"isFallbackAdapter\":false,\"timestamps\":true}"
+                    },
+                    {
+                      "type": "presented-adapter",
+                      "description": "{\"vendor\":\"nvidia\",\"architecture\":\"lovelace\",\"device\":\"0x2805\",\"description\":\"NVIDIA GeForce RTX 4060 Ti\",\"backend\":\"vulkan\",\"driver\":\"NVIDIA: 620.73.04 620.73.4.0\",\"isFallbackAdapter\":false,\"timestamps\":true}"
+                    },
+                    {
+                      "type": "presented-adapter",
+                      "description": "{\"vendor\":\"nvidia\",\"architecture\":\"lovelace\",\"device\":\"0x2805\",\"description\":\"NVIDIA GeForce RTX 4060 Ti\",\"backend\":\"vulkan\",\"driver\":\"NVIDIA: 620.73.04 620.73.4.0\",\"isFallbackAdapter\":false,\"timestamps\":true}"
+                    },
+                    {
+                      "type": "presented-adapter",
+                      "description": "{\"vendor\":\"nvidia\",\"architecture\":\"lovelace\",\"device\":\"0x2805\",\"description\":\"NVIDIA GeForce RTX 4060 Ti\",\"backend\":\"vulkan\",\"driver\":\"NVIDIA: 620.73.04 620.73.4.0\",\"isFallbackAdapter\":false,\"timestamps\":true}"
+                    },
+                    {
+                      "type": "presented-adapter",
+                      "description": "{\"vendor\":\"nvidia\",\"architecture\":\"lovelace\",\"device\":\"0x2805\",\"description\":\"NVIDIA GeForce RTX 4060 Ti\",\"backend\":\"vulkan\",\"driver\":\"NVIDIA: 620.73.04 620.73.4.0\",\"isFallbackAdapter\":false,\"timestamps\":true}"
+                    },
+                    {
+                      "type": "presented-adapter",
+                      "description": "{\"vendor\":\"nvidia\",\"architecture\":\"lovelace\",\"device\":\"0x2805\",\"description\":\"NVIDIA GeForce RTX 4060 Ti\",\"backend\":\"vulkan\",\"driver\":\"NVIDIA: 620.73.04 620.73.4.0\",\"isFallbackAdapter\":false,\"timestamps\":true}"
+                    }
+                  ],
+                  "attachments": [
+                    {
+                      "name": "timed-frame.json",
+                      "contentType": "application/json",
+                      "body": "eyJhZGFwdGVyIjp7InZlbmRvciI6Im52aWRpYSIsImFyY2hpdGVjdHVyZSI6ImxvdmVsYWNlIiwiZGV2aWNlIjoiMHgyODA1IiwiZGVzY3JpcHRpb24iOiJOVklESUEgR2VGb3JjZSBSVFggNDA2MCBUaSIsImJhY2tlbmQiOiJ2dWxrYW4iLCJkcml2ZXIiOiJOVklESUE6IDYyMC43My4wNCA2MjAuNzMuNC4wIiwiaXNGYWxsYmFja0FkYXB0ZXIiOmZhbHNlLCJ0aW1lc3RhbXBzIjp0cnVlfSwicGl4ZWxzIjpbImY1OTEzNmZmIiwiMTEyMjMzZmYiXSwidGlja3MiOlsiMTc5Njg5Mjg2MjI1MDk4MTM3NiIsIjE3OTY4OTI4NjIyNTA5ODU0NzIiLCIxNzk2ODkyODYyMjUwOTk0NDAwIiwiMTc5Njg5Mjg2MjI1MDk5OTgwOCJdfQ=="
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "b3549d80ba3a0d0fd72f-002379b6e56861c6a113",
+          "file": "graphics-projects.spec.mjs",
+          "line": 190,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-10T08:53:47.616Z",
+    "duration": 31294.494000000002,
+    "expected": 1,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}

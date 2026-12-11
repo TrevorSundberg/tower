@@ -1,0 +1,40 @@
+make: Entering directory '/tmp/graphics-timestamp-d3c/hardware'
+/home/agent/.cache/tower/precommit/source/build/native/towerc /home/agent/projects/tower-graphics/scaffolding/examples/shader_indirect/shaders/count.tower --jobs 1 --target vulkan1.1 --shader-stage compute --entry vertex_count --depfile count.spv.d -o count.spv
+spirv-val --target-env vulkan1.1 count.spv
+/home/agent/.cache/tower/precommit/source/build/native/towerc /home/agent/projects/tower-graphics/scaffolding/examples/shader_indirect/shaders/flat_vertex.tower --jobs 1 --target vulkan1.1 --shader-stage vertex --entry vertex --depfile flat_vertex.spv.d -o flat_vertex.spv
+spirv-val --target-env vulkan1.1 flat_vertex.spv
+/home/agent/.cache/tower/precommit/source/build/native/towerc /home/agent/projects/tower-graphics/scaffolding/examples/shader_indirect/shaders/flat_fragment.tower --jobs 1 --target vulkan1.1 --shader-stage fragment --entry pixel --depfile flat_fragment.spv.d -o flat_fragment.spv
+spirv-val --target-env vulkan1.1 flat_fragment.spv
+./vulkan_offscreen
+Vulkan selected physical device
+NVIDIA GeForce RTX 4060 Ti
+discrete GPU (hardware)
+physical_device_index=0
+api_version=4211045
+vendor_id=4318
+device_id=10245
+driver_version=2601664768
+device_uuid=b19c442c295158d9dda54afd59491e5c
+driver_id=4
+NVIDIA
+620.73.04
+graphics_queue_family=0
+queue_index=0
+count.spv
+4183cf7286a62dcdebe29cc7d556d99d657b82c782806f1db306212c15a2ebf7
+flat_vertex.spv
+5c50568faf0bffbb73041fa643396efa7c6cf8a508d7aa7bb52ca7f4c7064fa9
+flat_fragment.spv
+cd6708d5765719ac37ee7e2b838c243b1fc0ac23f5c6f453481e686059b6e447
+color submitted
+color fence signaled
+vertex_count=3
+timestamp_period_ps=1000
+timestamp[0]=1796947069566472000
+timestamp[1]=1796947069566474240
+timestamp[2]=1796947069566476704
+timestamp[3]=1796947069566758912
+capture_bytes=1296000
+e98131bb0d205c7e4b198feca209cb9d8b6aa3ba0f9d40b553dbbcd42b189b9d
+validation_warnings_errors=0
+make: Leaving directory '/tmp/graphics-timestamp-d3c/hardware'

@@ -1,0 +1,443 @@
+0	Checkout of ebd5b7d3bd331932f42a0a95cd505bdde7ec1a5c on 77ca1a6b3d7dc1ac819d93b1f11dcc9ba96e207c, queue wait 0.0s
+3118	Starting native, ASan and TSan core checks
+3236	Core build jobs: native=5 address=5 thread=4
+3303	-- Could NOT find LibEdit (missing: LibEdit_INCLUDE_DIRS LibEdit_LIBRARIES) 
+3303	-- Could NOT find LibEdit (missing: LibEdit_INCLUDE_DIRS LibEdit_LIBRARIES) 
+3306	-- Could NOT find LibEdit (missing: LibEdit_INCLUDE_DIRS LibEdit_LIBRARIES) 
+3310	-- Could NOT find ZLIB (missing: ZLIB_LIBRARY ZLIB_INCLUDE_DIR) 
+3311	-- Could NOT find ZLIB (missing: ZLIB_LIBRARY ZLIB_INCLUDE_DIR) 
+3313	-- Could NOT find zstd (missing: zstd_LIBRARY zstd_INCLUDE_DIR) 
+3314	-- Could NOT find ZLIB (missing: ZLIB_LIBRARY ZLIB_INCLUDE_DIR) 
+3314	-- Could NOT find zstd (missing: zstd_LIBRARY zstd_INCLUDE_DIR) 
+3317	-- Could NOT find zstd (missing: zstd_LIBRARY zstd_INCLUDE_DIR) 
+3329	-- Could NOT find CURL (missing: CURL_LIBRARY CURL_INCLUDE_DIR) 
+3332	-- Could NOT find CURL (missing: CURL_LIBRARY CURL_INCLUDE_DIR) 
+3335	-- Could NOT find CURL (missing: CURL_LIBRARY CURL_INCLUDE_DIR) 
+3448	-- TSan fixture link driver: /usr/lib/llvm-19/bin/clang (19.1.7)
+3499	-- Configuring done
+3533	-- Configuring done
+3541	-- Configuring done
+3632	-- Generating done
+3639	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+3675	ninja: no work to do.
+3722	ninja: no work to do.
+3735	Internal ctest changing into directory: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+3735	Test project /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+3753	    Start 222: tower-driver-formatting
+3813	-- Generating done
+3818	-- Generating done
+3821	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native-thread
+3824	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native-address
+3866	ninja: no work to do.
+3868	ninja: no work to do.
+3871	Linux 5.15.0-204-generic x86_64
+3872	TSan stack limit (KiB): 8192; virtual memory limit (KiB): unlimited
+3873	NoNewPrivs:	0
+3873	Seccomp:	2
+3873	Seccomp_filters:	1
+3873	/proc/sys/kernel/randomize_va_space=2
+3886	8b88a5dc067d23de1d2921b7244290c44c21d8cea5e9f0c13e203092ea89fe97  /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native-thread/tower-work-tests
+3889	  Type:                              DYN (Position-Independent Executable file)
+3889	    Build ID: be7559ec9fda08abda0a570a57daa10fb652bb93
+3912	57b7091c6e07687d5cc6552ecc63d70e14544a2615ff0f6c345a6babd76cc3e5  /usr/lib/llvm-19/lib/clang/19/lib/linux/libclang_rt.tsan-x86_64.a
+3912	Work graph: reversed dependency completions retain deterministic continuation order.
+3930	0
+4061	Work graph: reversed dependency completions retain deterministic continuation order.
+4080	0
+8855	1/8 Test #222: tower-driver-formatting ................   Passed    5.10 sec
+8856	    Start 226: tower-format
+9248	2/8 Test #226: tower-format ...........................   Passed    0.39 sec
+9248	    Start 230: tower-strict-float-selector-encode
+9950	3/8 Test #230: tower-strict-float-selector-encode .....   Passed    0.70 sec
+9950	    Start 231: tower-strict-float-selector-graph
+10527	4/8 Test #231: tower-strict-float-selector-graph ......   Passed    0.58 sec
+10527	    Start 232: tower-strict-float-selector-fast
+11233	5/8 Test #232: tower-strict-float-selector-fast .......   Passed    0.71 sec
+11233	    Start 233: tower-strict-float-selector-fast-raw
+11970	6/8 Test #233: tower-strict-float-selector-fast-raw ...   Passed    0.74 sec
+11970	    Start 234: tower-strict-float-selector-reload
+12257	7/8 Test #234: tower-strict-float-selector-reload .....   Passed    0.29 sec
+12258	    Start 279: tower-graph-temporal
+13214	8/8 Test #279: tower-graph-temporal ...................   Passed    0.96 sec
+13215	
+13215	100% tests passed, 0 tests failed out of 8
+13215	
+13215	Label Time Summary:
+13215	focused     =   3.96 sec*proc (6 tests)
+13215	native      =   3.96 sec*proc (6 tests)
+13215	temporal    =   0.96 sec*proc (1 test)
+13215	
+13215	Total Test time (real) =   9.48 sec
+13230	Internal ctest changing into directory: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+13230	Test project /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+13255	    Start 280: tower-temporal-opcodes
+19601	1/6 Test #280: tower-temporal-opcodes ......................   Passed    6.35 sec
+19601	    Start 281: tower-temporal-heap-opcodes
+20571	2/6 Test #281: tower-temporal-heap-opcodes .................   Passed    0.97 sec
+20571	    Start 283: tower-temporal-heap-fast
+21549	3/6 Test #283: tower-temporal-heap-fast ....................   Passed    0.98 sec
+21550	    Start 284: tower-temporal-heap-fast-retirement
+22452	4/6 Test #284: tower-temporal-heap-fast-retirement .........   Passed    0.90 sec
+22452	    Start 285: tower-temporal-heap-checkpoint
+23497	5/6 Test #285: tower-temporal-heap-checkpoint ..............   Passed    1.04 sec
+23497	    Start 286: tower-temporal-heap-checkpoint-retirement
+24275	6/6 Test #286: tower-temporal-heap-checkpoint-retirement ...   Passed    0.78 sec
+24276	
+24276	100% tests passed, 0 tests failed out of 6
+24276	
+24276	Label Time Summary:
+24276	focused     =  11.02 sec*proc (6 tests)
+24276	native      =  11.02 sec*proc (6 tests)
+24276	temporal    =  11.02 sec*proc (6 tests)
+24276	
+24276	Total Test time (real) =  11.05 sec
+24290	Internal ctest changing into directory: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+24291	Test project /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/native
+24308	    Start 235: tower-compiler-source-opcodes
+28987	1/1 Test #235: tower-compiler-source-opcodes ....   Passed    4.68 sec
+28988	
+28989	100% tests passed, 0 tests failed out of 1
+28989	
+28989	Label Time Summary:
+28989	focused     =   4.68 sec*proc (1 test)
+28989	native      =   4.68 sec*proc (1 test)
+28989	temporal    =   4.68 sec*proc (1 test)
+28989	
+28989	Total Test time (real) =   4.70 sec
+29068	-- Configuring done
+29072	-- Generating done
+29076	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools
+31253	[1/1] cd /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools && /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/build_tools /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/bootstrap/linux-x64/towerc /home/agent/.cache/tower-precommit/53368c29db9c98b4/source /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/bin /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/guest-host-library.o 1 verify_release
+31253	/home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/bin/verify_release
+36304	/tests/semantic_invalid/inference_alias_invalid.tower
+36304	/tests/semantic_invalid/alias_condition_scalar.tower
+36304	Alias inference/condition: exact messages, source positions and terminal failures without partial programs passed at 32/64 bits and workers 1/4.
+36352	Core lane address exited 0 in 33s
+51647	help
+51647	version
+51647	invalid_option
+51647	missing_source
+51647	diagnostic
+51647	interpret
+51647	foreign_interpret
+51647	foreign_fast
+51647	compile_0
+51647	compile_1
+51647	compile_2
+51647	library
+51647	foreign_library
+51647	link
+51647	linked_execution
+51647	foreign_link
+51647	foreign_execution
+51647	compile_executable
+51647	execution_0
+51647	execution_1
+51647	execution_2
+51647	/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/distribution/relocation.aU4b9u/development
+51647	Compiler host checks passed; see checks.txt and command logs.
+51647	help
+51647	version
+51647	invalid_option
+51647	missing_source
+51647	diagnostic
+51647	interpret
+51647	foreign_interpret
+51647	foreign_fast
+51647	compile_0
+51647	compile_1
+51647	compile_2
+51647	library
+51647	foreign_library
+51647	link
+51647	/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/distribution/relocation.aU4b9u/restricted
+51647	Expected missing Clang confirmed; restricted release verification has NOT passed.
+51718	-- Configuring done
+51721	-- Generating done
+51725	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools
+52738	[1/1] cd /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools && /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/build_tools /home/agent/.cache/tower-precommit/53368c29db9c98b4/source/bootstrap/linux-x64/towerc /home/agent/.cache/tower-precommit/53368c29db9c98b4/source /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/bin /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/guest-host-library.o 1 check_core
+52738	/home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/tools/bin/check_core
+52851	-- Configuring done
+52886	-- Generating done
+52891	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/core
+52920	ninja: no work to do.
+52922	Native CTest slots:
+52922	10
+52935	Internal ctest changing into directory: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/core
+52936	Test project /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/core
+52941	      Start 35: tower-structure-reuse-owner-jobs-1
+52942	      Start 36: tower-structure-reuse-owner-jobs-4
+52943	      Start 79: tower-lr-analysis-owner-jobs-4
+52944	      Start 78: tower-lr-analysis-owner-jobs-1
+57657	 1/79 Test #78: tower-lr-analysis-owner-jobs-1 ..........................   Passed    4.71 sec
+57658	      Start 25: tower-parser-format-owner-jobs-1
+57692	 2/79 Test #79: tower-lr-analysis-owner-jobs-4 ..........................   Passed    4.75 sec
+57692	      Start 37: tower-structure-reuse-direct-jobs-4
+57702	 3/79 Test #36: tower-structure-reuse-owner-jobs-4 ......................   Passed    4.76 sec
+57702	      Start 26: tower-parser-format-owner-jobs-4
+57968	 4/79 Test #35: tower-structure-reuse-owner-jobs-1 ......................   Passed    5.03 sec
+57968	      Start 27: tower-parser-format-direct-jobs-1
+61090	 5/79 Test #27: tower-parser-format-direct-jobs-1 .......................   Passed    3.12 sec
+61091	      Start 49: tower-validation-owner-jobs-1
+61237	 6/79 Test #25: tower-parser-format-owner-jobs-1 ........................   Passed    3.58 sec
+61238	      Start 38: tower-reader-owner-jobs-1
+61396	 7/79 Test #26: tower-parser-format-owner-jobs-4 ........................   Passed    3.69 sec
+61397	      Start 28: tower-parser-format-direct-jobs-4
+62085	 8/79 Test #37: tower-structure-reuse-direct-jobs-4 .....................   Passed    4.39 sec
+62085	      Start 50: tower-validation-owner-jobs-4
+63478	 9/79 Test #38: tower-reader-owner-jobs-1 ...............................   Passed    2.24 sec
+63478	      Start 51: tower-validation-direct-jobs-1
+63602	10/79 Test #49: tower-validation-owner-jobs-1 ...........................   Passed    2.51 sec
+63603	      Start 61: tower-selected-regex-jobs-1
+64645	11/79 Test #50: tower-validation-owner-jobs-4 ...........................   Passed    2.56 sec
+64645	      Start 62: tower-selected-regex-jobs-4
+64701	12/79 Test #28: tower-parser-format-direct-jobs-4 .......................   Passed    3.30 sec
+64701	      Start 52: tower-validation-direct-jobs-4
+65722	13/79 Test #51: tower-validation-direct-jobs-1 ..........................   Passed    2.24 sec
+65722	      Start 63: tower-selected-regex_test-jobs-1
+65870	14/79 Test #61: tower-selected-regex-jobs-1 .............................   Passed    2.27 sec
+65870	      Start 21: tower-selected-entity_store-native-jobs-1
+66984	15/79 Test #62: tower-selected-regex-jobs-4 .............................   Passed    2.34 sec
+66984	      Start 39: tower-reader-owner-jobs-4
+67029	16/79 Test #52: tower-validation-direct-jobs-4 ..........................   Passed    2.33 sec
+67030	      Start 64: tower-selected-regex_test-jobs-4
+67728	17/79 Test #63: tower-selected-regex_test-jobs-1 ........................   Passed    2.01 sec
+67729	      Start 16: tower-selected-lexer_table-jobs-1
+67750	18/79 Test #21: tower-selected-entity_store-native-jobs-1 ...............   Passed    1.88 sec
+67750	      Start 23: tower-selected-entity_store_native_test-native-jobs-1
+69184	19/79 Test #64: tower-selected-regex_test-jobs-4 ........................   Passed    2.15 sec
+69185	      Start 17: tower-selected-lexer_table-jobs-4
+69355	20/79 Test #39: tower-reader-owner-jobs-4 ...............................   Passed    2.37 sec
+69356	      Start 55: tower-selected-syntax_emission-jobs-4
+69604	21/79 Test #23: tower-selected-entity_store_native_test-native-jobs-1 ...   Passed    1.85 sec
+69604	      Start 71: tower-lr-grammar-owner-jobs-1
+69609	22/79 Test #16: tower-selected-lexer_table-jobs-1 .......................   Passed    1.88 sec
+69609	      Start 56: tower-selected-syntax_emission_test-jobs-1
+71202	23/79 Test #17: tower-selected-lexer_table-jobs-4 .......................   Passed    2.02 sec
+71202	      Start 57: tower-selected-syntax_emission_test-jobs-4
+71355	24/79 Test #55: tower-selected-syntax_emission-jobs-4 ...................   Passed    2.00 sec
+71355	      Start 24: tower-selected-entity_store_native_test-native-jobs-4
+71362	25/79 Test #71: tower-lr-grammar-owner-jobs-1 ...........................   Passed    1.76 sec
+71362	      Start 44: tower-live-replacements-owner-jobs-1
+71412	26/79 Test #56: tower-selected-syntax_emission_test-jobs-1 ..............   Passed    1.80 sec
+71413	      Start 40: tower-reader-direct-jobs-1
+73137	27/79 Test #44: tower-live-replacements-owner-jobs-1 ....................   Passed    1.77 sec
+73137	      Start 54: tower-selected-syntax_emission-jobs-1
+73180	28/79 Test #40: tower-reader-direct-jobs-1 ..............................   Passed    1.77 sec
+73180	      Start 18: tower-selected-lexer_table_test-jobs-1
+73224	29/79 Test #57: tower-selected-syntax_emission_test-jobs-4 ..............   Passed    2.02 sec
+73224	      Start 22: tower-selected-entity_store-native-jobs-4
+73380	30/79 Test #24: tower-selected-entity_store_native_test-native-jobs-4 ...   Passed    2.02 sec
+73380	      Start 45: tower-live-replacements-owner-jobs-4
+74836	31/79 Test #18: tower-selected-lexer_table_test-jobs-1 ..................   Passed    1.65 sec
+74836	      Start 46: tower-live-replacements-direct-jobs-1
+75004	32/79 Test #54: tower-selected-syntax_emission-jobs-1 ...................   Passed    1.87 sec
+75005	      Start 73: tower-lr-grammar-direct-jobs-1
+75188	33/79 Test #22: tower-selected-entity_store-native-jobs-4 ...............   Passed    1.96 sec
+75189	      Start 72: tower-lr-grammar-owner-jobs-4
+75280	34/79 Test #45: tower-live-replacements-owner-jobs-4 ....................   Passed    1.90 sec
+75281	      Start 41: tower-reader-direct-jobs-4
+76366	35/79 Test #46: tower-live-replacements-direct-jobs-1 ...................   Passed    1.53 sec
+76367	      Start 68: tower-lexicon-direct-jobs-1
+76482	36/79 Test #73: tower-lr-grammar-direct-jobs-1 ..........................   Passed    1.48 sec
+76483	      Start 66: tower-lexicon-owner-jobs-1
+77161	37/79 Test #72: tower-lr-grammar-owner-jobs-4 ...........................   Passed    1.97 sec
+77161	      Start 19: tower-selected-lexer_table_test-jobs-4
+77224	38/79 Test #41: tower-reader-direct-jobs-4 ..............................   Passed    1.94 sec
+77225	      Start 74: tower-lr-grammar-direct-jobs-4
+77551	39/79 Test #68: tower-lexicon-direct-jobs-1 .............................   Passed    1.18 sec
+77551	      Start 76: tower-lr-analysis-direct-tree-jobs-1
+77662	40/79 Test #66: tower-lexicon-owner-jobs-1 ..............................   Passed    1.18 sec
+77663	      Start  7: tower-utility-utf8_boundary-jobs-1
+78566	41/79 Test #76: tower-lr-analysis-direct-tree-jobs-1 ....................   Passed    1.01 sec
+78566	      Start 32: tower-syntax-nodes-direct-jobs-1
+78627	42/79 Test  #7: tower-utility-utf8_boundary-jobs-1 ......................   Passed    0.96 sec
+78627	      Start  3: tower-utility-utf8-jobs-1
+78919	43/79 Test #74: tower-lr-grammar-direct-jobs-4 ..........................   Passed    1.69 sec
+78920	      Start 47: tower-live-replacements-direct-jobs-4
+78944	44/79 Test #19: tower-selected-lexer_table_test-jobs-4 ..................   Passed    1.78 sec
+78944	      Start 69: tower-lexicon-direct-jobs-4
+79539	45/79 Test #32: tower-syntax-nodes-direct-jobs-1 ........................   Passed    0.97 sec
+79540	      Start 30: tower-syntax-nodes-owner-jobs-1
+79542	46/79 Test  #3: tower-utility-utf8-jobs-1 ...............................   Passed    0.91 sec
+79542	      Start  5: tower-utility-utf8_test-jobs-1
+80284	47/79 Test #69: tower-lexicon-direct-jobs-4 .............................   Passed    1.34 sec
+80284	      Start 67: tower-lexicon-owner-jobs-4
+80452	48/79 Test  #5: tower-utility-utf8_test-jobs-1 ..........................   Passed    0.91 sec
+80453	      Start 13: tower-utility-bytes_test-jobs-1
+80492	49/79 Test #30: tower-syntax-nodes-owner-jobs-1 .........................   Passed    0.95 sec
+80493	      Start 11: tower-utility-bytes-jobs-1
+80569	50/79 Test #47: tower-live-replacements-direct-jobs-4 ...................   Passed    1.65 sec
+80570	      Start 77: tower-lr-analysis-direct-tree-jobs-4
+81285	51/79 Test #13: tower-utility-bytes_test-jobs-1 .........................   Passed    0.83 sec
+81286	      Start  9: tower-utility-utf8_boundary_test-jobs-1
+81287	52/79 Test #11: tower-utility-bytes-jobs-1 ..............................   Passed    0.79 sec
+81670	53/79 Test #67: tower-lexicon-owner-jobs-4 ..............................   Passed    1.39 sec
+81671	      Start  8: tower-utility-utf8_boundary-jobs-4
+81720	54/79 Test #77: tower-lr-analysis-direct-tree-jobs-4 ....................   Passed    1.15 sec
+81720	      Start 33: tower-syntax-nodes-direct-jobs-4
+82047	55/79 Test  #9: tower-utility-utf8_boundary_test-jobs-1 .................   Passed    0.76 sec
+82801	56/79 Test  #8: tower-utility-utf8_boundary-jobs-4 ......................   Passed    1.13 sec
+82801	      Start 31: tower-syntax-nodes-owner-jobs-4
+82807	57/79 Test #33: tower-syntax-nodes-direct-jobs-4 ........................   Passed    1.09 sec
+82808	      Start  6: tower-utility-utf8_test-jobs-4
+83894	58/79 Test  #6: tower-utility-utf8_test-jobs-4 ..........................   Passed    1.09 sec
+83895	      Start  4: tower-utility-utf8-jobs-4
+83934	59/79 Test #31: tower-syntax-nodes-owner-jobs-4 .........................   Passed    1.13 sec
+83935	      Start 10: tower-utility-utf8_boundary_test-jobs-4
+84887	60/79 Test #10: tower-utility-utf8_boundary_test-jobs-4 .................   Passed    0.95 sec
+84888	      Start 12: tower-utility-bytes-jobs-4
+84989	61/79 Test  #4: tower-utility-utf8-jobs-4 ...............................   Passed    1.09 sec
+84990	      Start 14: tower-utility-bytes_test-jobs-4
+85886	62/79 Test #12: tower-utility-bytes-jobs-4 ..............................   Passed    1.00 sec
+85952	63/79 Test #14: tower-utility-bytes_test-jobs-4 .........................   Passed    0.96 sec
+85952	      Start 58: tower-parser-tests
+90355	64/79 Test #58: tower-parser-tests ......................................   Passed    4.40 sec
+90356	      Start 53: tower-emission-tests
+91321	65/79 Test #53: tower-emission-tests ....................................   Passed    0.96 sec
+91321	      Start 42: tower-live-syntax
+92105	66/79 Test #42: tower-live-syntax .......................................   Passed    0.78 sec
+92106	      Start 75: tower-lr-analysis
+92697	67/79 Test #75: tower-lr-analysis .......................................   Passed    0.59 sec
+92698	      Start 48: tower-validation
+93118	68/79 Test #48: tower-validation ........................................   Passed    0.42 sec
+93119	      Start 34: tower-reader
+93363	69/79 Test #34: tower-reader ............................................   Passed    0.24 sec
+93364	      Start  1: tower-utf8-tests
+93567	70/79 Test  #1: tower-utf8-tests ........................................   Passed    0.20 sec
+93568	      Start 43: tower-live-replacements
+93734	71/79 Test #43: tower-live-replacements .................................   Passed    0.17 sec
+93734	      Start 59: tower-foreach-example
+93891	72/79 Test #59: tower-foreach-example ...................................   Passed    0.16 sec
+93891	      Start 60: tower-regex
+93936	73/79 Test #60: tower-regex .............................................   Passed    0.05 sec
+93937	      Start 15: tower-lexer-tests
+93962	74/79 Test #15: tower-lexer-tests .......................................   Passed    0.02 sec
+93962	      Start  2: tower-bytes-tests
+93978	75/79 Test  #2: tower-bytes-tests .......................................   Passed    0.02 sec
+93978	      Start 70: tower-lr-grammar
+93994	76/79 Test #70: tower-lr-grammar ........................................   Passed    0.02 sec
+93994	      Start 65: tower-lexicon
+94002	77/79 Test #65: tower-lexicon ...........................................   Passed    0.01 sec
+94002	      Start 29: tower-syntax-nodes-tests
+94005	78/79 Test #29: tower-syntax-nodes-tests ................................   Passed    0.00 sec
+94005	      Start 20: tower-entity-tests
+94008	79/79 Test #20: tower-entity-tests ......................................   Passed    0.00 sec
+94009	
+94009	100% tests passed, 0 tests failed out of 79
+94009	
+94009	Label Time Summary:
+94009	focused    = 275.60 sec*proc (55 tests)
+94009	native     = 275.60 sec*proc (55 tests)
+94009	
+94009	Total Test time (real) =  41.07 sec
+94013	Core lane native exited 0 in 91s
+115345	/tests/semantic_invalid/inference_alias_invalid.tower
+115345	/tests/semantic_invalid/alias_condition_scalar.tower
+115345	Alias inference/condition: exact messages, source positions and terminal failures without partial programs passed at 32/64 bits and workers 1/4.
+115387	Core lane thread exited 0 in 112s
+115388	Native, ASan and TSan core checks passed in 112s (including builds)
+115388	Starting release phase: WASI setup
+115405	WASI_SDK_PATH=/home/agent/.cache/tower/wasi-sdk/wasi-sdk-34.0-x86_64-linux
+115405	Release phase completed in 0s: WASI setup
+115432	Starting release phase: IDE reactor and tests
+115432	Starting release phase: bootstrap comparison
+115437	/home/agent/.cache/tower-precommit/53368c29db9c98b4/source/build/bootstrap-check/comparison.jhXfmp
+115512	-- The C compiler identification is Clang 23.1.0
+115554	-- The CXX compiler identification is Clang 23.1.0
+115564	-- Detecting C compiler ABI info
+115705	-- Detecting C compiler ABI info - done
+115713	-- Check for working C compiler: /home/agent/.cache/tower/wasi-sdk/wasi-sdk-34.0-x86_64-linux/share/cmake/../..//bin/clang - skipped
+115713	-- Detecting C compile features
+115714	-- Detecting C compile features - done
+115720	-- Detecting CXX compiler ABI info
+115874	-- Detecting CXX compiler ABI info - done
+115883	-- Check for working CXX compiler: /home/agent/.cache/tower/wasi-sdk/wasi-sdk-34.0-x86_64-linux/share/cmake/../..//bin/clang++ - skipped
+115884	-- Detecting CXX compile features
+115884	-- Detecting CXX compile features - done
+116019	-- Configuring done
+116035	-- Generating done
+116042	-- Build files have been written to: /home/agent/.cache/tower-precommit/53368c29db9c98b4/builds/browser-wasi
+116637	utf8-x86_64-pc-linux-gnu
+116649	utf8-wasm32-unknown-unknown
+116694	utf8-x86_64-pc-windows-msvc
+116694	utf8-aarch64-apple-darwin
+116804	[1/29] Generating runtime-bind.o, runtime_bind
+117471	[2/29] Generating runtime-allocate-unbound.ll, runtime-allocate.ll, runtime-allocate.o
+117655	[3/29] Generating tower_work_host.o
+117816	[4/29] Generating tower-compiler-host.o
+117889	bytes-x86_64-pc-linux-gnu
+117899	bytes-wasm32-unknown-unknown
+117975	bytes-x86_64-pc-windows-msvc
+117985	bytes-aarch64-apple-darwin
+118066	[5/29] Generating runtime-trap-unbound.ll, runtime-trap.ll, runtime-trap.o
+118093	[6/29] Linking C static library libtower-compiler-memory.a
+118262	[7/29] Generating guest-host-library-unbound.ll, guest-host-library.ll
+118821	[8/29] Generating guest-host-library.o
+127007	entities-x86_64-pc-linux-gnu
+127007	entities-wasm32-unknown-unknown
+127059	entities-x86_64-pc-windows-msvc
+127062	entities-aarch64-apple-darwin
+128794	[9/29] Generating link_wasi.o, link_wasi
+130068	[10/29] Generating tower-compiler-syntax-host.o
+130111	[11/29] Generating tower-shared-graph-components.o
+130249	[12/29] Generating tower-compiler-parser-fixtures.o
+130289	[13/29] Generating tower-compiler-template-build.o
+131205	[14/29] Generating tower-compiler-parser-integration.o
+131931	[15/29] Generating tower-syntax-live-cases.o
+132034	[16/29] Generating tower-shared-lifecycle.o
+132574	[17/29] Generating tower-compiler-legacy.o
+132883	[18/29] Generating runtime-legacy-storage-unbound.ll, runtime-legacy-storage.ll, runtime-legacy-storage.o
+132945	[19/29] Generating tower-compiler-frontend-units.o
+133338	[20/29] Generating tower-compiler-utf8.o
+133532	[21/29] Generating tower-compiler-bytes.o
+135172	[22/29] Generating tower-compiler-entities.o
+135261	[23/29] Generating tower-compiler-query-checks.o
+136434	[24/29] Generating tower-compiler-interpreter.o
+137934	[25/29] Generating tower-compiler-parser-format.o
+144329	[26/29] Generating tower-compiler-ide.o
+151382	[27/29] Generating tower-compiler-parser-nodes.o
+158320	[28/29] Generating tower-compiler-semantics.o
+158353	[29/29] Linking CXX executable tower.wasm
+160557	npm warn deprecated source-map-url@0.4.1: See https://github.com/lydell/source-map-url#deprecated
+160584	npm warn deprecated urix@0.1.0: Please see https://github.com/lydell/urix#deprecated
+160586	npm warn deprecated lodash.isequal@4.5.0: This package is deprecated. Use require('node:util').isDeepStrictEqual instead.
+160614	npm warn deprecated resolve-url@0.2.1: https://github.com/lydell/resolve-url#deprecated
+160669	npm warn deprecated source-map-resolve@0.5.3: See https://github.com/lydell/source-map-resolve#deprecated
+162361	
+162361	added 403 packages, and audited 404 packages in 4s
+162361	
+162361	83 packages are looking for funding
+162361	  run `npm fund` for details
+162493	
+162493	32 vulnerabilities (31 high, 1 critical)
+162493	
+162493	To address all issues, run:
+162493	  npm audit fix
+162493	
+162493	Run `npm audit` for details.
+162703	
+162703	> test:ide
+162703	> node scripts/test-ide.mjs
+162703	
+163321	completion: builtin and type definitions
+163540	completion: recovered scopes and forward globals
+163601	completion: typed member declarations
+163662	completion: nominal enums
+165047	completion: imported declarations and argument roles
+167781	completion: imported generic registry
+168738	completion: LR lookahead inside calls
+168809	completion: expected types and declaration holes
+168990	completion: inferred and nested field receivers
+169073	completion: Tower control flow and lexical scopes
+169660	completion: for header visibility and expected types
+170725	completion: Foundation control operations
+170842	completion: shadowing, address and pointer load
+170900	completion: builtin argument roles
+171020	completion: incremental grammar and lexer declarations
+171177	completion: suffix recovery and nested unfinished blocks
+171258	completion: unfinished signatures and loop context
+171644	completion: opaque tokens and presentation styles
+171747	completion: grammar references and UTF-8 byte positions
+171821	completion: temporary query lifetimes and invalid UTF-8 boundaries
+172173	Executor finished

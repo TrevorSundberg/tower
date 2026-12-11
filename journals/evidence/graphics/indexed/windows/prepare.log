@@ -1,0 +1,30 @@
+make: Entering directory '/home/agent/projects/tower-graphics/.git/graphics-evidence/indexed-windows-handoff'
+/home/agent/projects/tower-graphics-next/scaffolding/../bootstrap/linux-x64/towerc /home/agent/projects/tower-graphics-next/scaffolding/examples/playground_vertex_color/main.tower --jobs 1 --foundation /home/agent/projects/tower-graphics-next/scaffolding/foundation.tower --target x86_64-pc-windows-msvc --emit object --depfile original.obj.d -o original.obj
+grep -Fxq 'var swap_colors = false;' /home/agent/projects/tower-graphics-next/scaffolding/examples/playground_vertex_color/main.tower
+sed 's/^var swap_colors = false;/var swap_colors = true;/' /home/agent/projects/tower-graphics-next/scaffolding/examples/playground_vertex_color/main.tower > swapped.tower
+/home/agent/projects/tower-graphics-next/scaffolding/../bootstrap/linux-x64/towerc swapped.tower --jobs 1 --foundation /home/agent/projects/tower-graphics-next/scaffolding/foundation.tower --target x86_64-pc-windows-msvc --emit object --depfile swapped.obj.d -o swapped.obj
+sed 's/^var swap_colors = true;/var swap_colors = false;/' swapped.tower > restored.tower
+/home/agent/projects/tower-graphics-next/scaffolding/../bootstrap/linux-x64/towerc restored.tower --jobs 1 --foundation /home/agent/projects/tower-graphics-next/scaffolding/foundation.tower --target x86_64-pc-windows-msvc --emit object --depfile restored.obj.d -o restored.obj
+/home/agent/projects/tower-graphics-next/scaffolding/../bootstrap/linux-x64/towerc /home/agent/projects/tower-graphics-next/scaffolding/tests/gpu_indexed/direct_scene.tower --jobs 1 --foundation /home/agent/projects/tower-graphics-next/scaffolding/foundation.tower --target x86_64-pc-windows-msvc --emit object --depfile indexed-direct.obj.d -o indexed-direct.obj
+/home/agent/projects/tower-graphics-next/scaffolding/../bootstrap/linux-x64/towerc /home/agent/projects/tower-graphics-next/scaffolding/tests/gpu_indexed/indirect_scene.tower --jobs 1 --foundation /home/agent/projects/tower-graphics-next/scaffolding/foundation.tower --target x86_64-pc-windows-msvc --emit object --depfile indexed-indirect.obj.d -o indexed-indirect.obj
+/home/agent/projects/tower-graphics-next/scaffolding/../bootstrap/linux-x64/towerc /home/agent/projects/tower-graphics-next/scaffolding/examples/shader_vertex_color/vertex.tower --jobs 1 --foundation /home/agent/projects/tower-graphics-next/scaffolding/foundation.tower --target vulkan1.1 --shader-stage vertex --entry vertex --depfile bound_vertex.spv.d -o bound_vertex.spv
+spirv-val --target-env vulkan1.1 bound_vertex.spv
+spirv-cross bound_vertex.spv --hlsl --shader-model 50 --flip-vert-y --output bound_vertex.hlsl
+/home/agent/projects/tower-graphics-next/scaffolding/../bootstrap/linux-x64/towerc /home/agent/projects/tower-graphics-next/scaffolding/examples/shader_indirect/shaders/flat_fragment.tower --jobs 1 --foundation /home/agent/projects/tower-graphics-next/scaffolding/foundation.tower --target vulkan1.1 --shader-stage fragment --entry pixel --depfile flat_fragment.spv.d -o flat_fragment.spv
+spirv-val --target-env vulkan1.1 flat_fragment.spv
+spirv-cross flat_fragment.spv --hlsl --shader-model 50  --output flat_fragment.hlsl
+/home/agent/projects/tower-graphics-next/scaffolding/../bootstrap/linux-x64/towerc /home/agent/projects/tower-graphics-next/scaffolding/examples/shader_vertex_color/webgpu/fixture.tower --jobs 1 --foundation /home/agent/projects/tower-graphics-next/scaffolding/foundation.tower --library --depfile fixture.o.d -o fixture.o
+cc  -Wl,--dependency-file=fixture.d fixture.o -o fixture
+mkdir -p oracles
+cd oracles && ../fixture
+Wrote both vertex streams and both 64x32 CPU images
+cmp oracles/positions.bin /home/agent/projects/tower-graphics-next/scaffolding/examples/shader_vertex_color/webgpu/positions.bin
+cmp oracles/colors.bin /home/agent/projects/tower-graphics-next/scaffolding/examples/shader_vertex_color/webgpu/colors.bin
+cmp /home/agent/projects/tower-graphics-next/scaffolding/examples/playground_vertex_color/main.tower restored.tower
+cmp original.obj restored.obj
+sha256sum -c /home/agent/projects/tower-graphics-next/scaffolding/tests/d3d12//vertex.sha256
+bound_vertex.spv: OK
+flat_fragment.spv: OK
+oracles/original.rgba: OK
+oracles/swapped.rgba: OK
+make: Leaving directory '/home/agent/projects/tower-graphics/.git/graphics-evidence/indexed-windows-handoff'

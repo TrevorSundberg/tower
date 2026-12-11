@@ -1,0 +1,2098 @@
+{
+  "report": {
+    "runs": [
+      {
+        "base": 0,
+        "mode": "direct",
+        "completed": true,
+        "pixels": [
+          255,
+          0,
+          0,
+          255,
+          0,
+          255,
+          0,
+          255,
+          0,
+          0,
+          255,
+          255
+        ],
+        "records": [
+          3,
+          1,
+          0,
+          0,
+          0,
+          3,
+          1,
+          3,
+          -3,
+          0
+        ],
+        "argumentBytes": [
+          3,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          3,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          3,
+          0,
+          0,
+          0,
+          253,
+          255,
+          255,
+          255,
+          0,
+          0,
+          0,
+          0
+        ],
+        "log": [
+          {
+            "name": "beginRenderPass",
+            "receiver": 3,
+            "pass": 4,
+            "view": 5,
+            "load": "clear"
+          },
+          {
+            "name": "end",
+            "receiver": 4
+          },
+          {
+            "name": "createBindGroup",
+            "receiver": 1,
+            "group": 6,
+            "entries": [
+              [
+                30,
+                7
+              ],
+              [
+                298,
+                8
+              ],
+              [
+                806,
+                9
+              ]
+            ]
+          },
+          {
+            "name": "createBindGroup",
+            "receiver": 1,
+            "group": 10,
+            "entries": [
+              [
+                4,
+                11
+              ]
+            ]
+          },
+          {
+            "name": "beginRenderPass",
+            "receiver": 3,
+            "pass": 12,
+            "view": 5,
+            "load": "load"
+          },
+          {
+            "name": "setPipeline",
+            "receiver": 12,
+            "pipeline": 13
+          },
+          {
+            "name": "setBindGroup",
+            "receiver": 12,
+            "index": 0,
+            "group": 6
+          },
+          {
+            "name": "setBindGroup",
+            "receiver": 12,
+            "index": 1,
+            "group": 10
+          },
+          {
+            "name": "setIndexBuffer",
+            "receiver": 12,
+            "buffer": 14,
+            "format": "uint16",
+            "offset": 4,
+            "size": 12
+          },
+          {
+            "name": "drawIndexedIndirect",
+            "receiver": 12,
+            "buffer": 15,
+            "offset": 0
+          },
+          {
+            "name": "drawIndexedIndirect",
+            "receiver": 12,
+            "buffer": 15,
+            "offset": 20
+          },
+          {
+            "name": "end",
+            "receiver": 12
+          },
+          {
+            "name": "copyTextureToBuffer",
+            "receiver": 3,
+            "texture": 16,
+            "to": 17
+          },
+          {
+            "name": "copyBufferToBuffer",
+            "receiver": 3,
+            "buffer": 15,
+            "offset": 0,
+            "to": 17,
+            "size": 40
+          },
+          {
+            "name": "finish",
+            "receiver": 3,
+            "command": 18
+          },
+          {
+            "name": "submit",
+            "receiver": 19,
+            "commands": [
+              18
+            ]
+          },
+          {
+            "name": "completed",
+            "receiver": 19
+          }
+        ]
+      },
+      {
+        "base": 0,
+        "mode": "guest",
+        "completed": true,
+        "pixels": [
+          255,
+          0,
+          0,
+          255,
+          0,
+          255,
+          0,
+          255,
+          0,
+          0,
+          255,
+          255
+        ],
+        "records": [
+          3,
+          1,
+          0,
+          0,
+          0,
+          3,
+          1,
+          3,
+          -3,
+          0
+        ],
+        "argumentBytes": [
+          3,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          3,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          3,
+          0,
+          0,
+          0,
+          253,
+          255,
+          255,
+          255,
+          0,
+          0,
+          0,
+          0
+        ],
+        "log": [
+          {
+            "name": "beginRenderPass",
+            "receiver": 21,
+            "pass": 22,
+            "view": 23,
+            "load": "clear"
+          },
+          {
+            "name": "end",
+            "receiver": 22
+          },
+          {
+            "name": "createShaderModule",
+            "receiver": 1,
+            "module": 24
+          },
+          {
+            "name": "createRenderPipeline",
+            "receiver": 1,
+            "pipeline": 25,
+            "vertex": 24,
+            "fragment": 20,
+            "vertexEntry": "vs",
+            "fragmentEntry": "fragment_main",
+            "vertexHash": "d3fe0818d735e6eaa5a061f49210079b0d878117793dbab7614099d831dae84c",
+            "fragmentHash": "d1aa04b73fef836a45b371af07b394b5e95306620c491ffcfd297eb9a1fa9810"
+          },
+          {
+            "name": "createBindGroup",
+            "receiver": 1,
+            "group": 26,
+            "entries": [
+              [
+                30,
+                27
+              ],
+              [
+                298,
+                8
+              ],
+              [
+                806,
+                9
+              ]
+            ]
+          },
+          {
+            "name": "createBindGroup",
+            "receiver": 1,
+            "group": 28,
+            "entries": [
+              [
+                4,
+                11
+              ]
+            ]
+          },
+          {
+            "name": "beginRenderPass",
+            "receiver": 21,
+            "pass": 29,
+            "view": 23,
+            "load": "load"
+          },
+          {
+            "name": "setPipeline",
+            "receiver": 29,
+            "pipeline": 25
+          },
+          {
+            "name": "setBindGroup",
+            "receiver": 29,
+            "index": 0,
+            "group": 26
+          },
+          {
+            "name": "setBindGroup",
+            "receiver": 29,
+            "index": 1,
+            "group": 28
+          },
+          {
+            "name": "setIndexBuffer",
+            "receiver": 29,
+            "buffer": 14,
+            "format": "uint16",
+            "offset": 4,
+            "size": 12
+          },
+          {
+            "name": "drawIndexedIndirect",
+            "receiver": 29,
+            "buffer": 15,
+            "offset": 0
+          },
+          {
+            "name": "drawIndexedIndirect",
+            "receiver": 29,
+            "buffer": 15,
+            "offset": 20
+          },
+          {
+            "name": "end",
+            "receiver": 29
+          },
+          {
+            "name": "copyTextureToBuffer",
+            "receiver": 21,
+            "texture": 30,
+            "to": 31
+          },
+          {
+            "name": "copyBufferToBuffer",
+            "receiver": 21,
+            "buffer": 15,
+            "offset": 0,
+            "to": 31,
+            "size": 40
+          },
+          {
+            "name": "finish",
+            "receiver": 21,
+            "command": 32
+          },
+          {
+            "name": "submit",
+            "receiver": 19,
+            "commands": [
+              32
+            ]
+          },
+          {
+            "name": "completed",
+            "receiver": 19
+          },
+          {
+            "name": "destroy",
+            "receiver": 27
+          }
+        ]
+      },
+      {
+        "base": 0,
+        "mode": "wrong",
+        "completed": true,
+        "pixels": [
+          255,
+          0,
+          0,
+          255,
+          255,
+          0,
+          0,
+          255,
+          0,
+          0,
+          255,
+          255
+        ],
+        "records": [
+          3,
+          1,
+          0,
+          0,
+          0,
+          3,
+          1,
+          3,
+          -3,
+          0
+        ],
+        "argumentBytes": [
+          3,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          3,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          3,
+          0,
+          0,
+          0,
+          253,
+          255,
+          255,
+          255,
+          0,
+          0,
+          0,
+          0
+        ],
+        "log": [
+          {
+            "name": "beginRenderPass",
+            "receiver": 34,
+            "pass": 35,
+            "view": 36,
+            "load": "clear"
+          },
+          {
+            "name": "end",
+            "receiver": 35
+          },
+          {
+            "name": "createShaderModule",
+            "receiver": 1,
+            "module": 37
+          },
+          {
+            "name": "createRenderPipeline",
+            "receiver": 1,
+            "pipeline": 38,
+            "vertex": 37,
+            "fragment": 33,
+            "vertexEntry": "vs",
+            "fragmentEntry": "fragment_main",
+            "vertexHash": "d3fe0818d735e6eaa5a061f49210079b0d878117793dbab7614099d831dae84c",
+            "fragmentHash": "d1aa04b73fef836a45b371af07b394b5e95306620c491ffcfd297eb9a1fa9810"
+          },
+          {
+            "name": "createBindGroup",
+            "receiver": 1,
+            "group": 39,
+            "entries": [
+              [
+                30,
+                40
+              ],
+              [
+                298,
+                8
+              ],
+              [
+                806,
+                9
+              ]
+            ]
+          },
+          {
+            "name": "createBindGroup",
+            "receiver": 1,
+            "group": 41,
+            "entries": [
+              [
+                4,
+                11
+              ]
+            ]
+          },
+          {
+            "name": "beginRenderPass",
+            "receiver": 34,
+            "pass": 42,
+            "view": 36,
+            "load": "load"
+          },
+          {
+            "name": "setPipeline",
+            "receiver": 42,
+            "pipeline": 38
+          },
+          {
+            "name": "setBindGroup",
+            "receiver": 42,
+            "index": 0,
+            "group": 39
+          },
+          {
+            "name": "setBindGroup",
+            "receiver": 42,
+            "index": 1,
+            "group": 41
+          },
+          {
+            "name": "setIndexBuffer",
+            "receiver": 42,
+            "buffer": 14,
+            "format": "uint16",
+            "offset": 4,
+            "size": 12
+          },
+          {
+            "name": "drawIndexedIndirect",
+            "receiver": 42,
+            "buffer": 15,
+            "offset": 0
+          },
+          {
+            "name": "drawIndexedIndirect",
+            "receiver": 42,
+            "buffer": 15,
+            "offset": 0
+          },
+          {
+            "name": "end",
+            "receiver": 42
+          },
+          {
+            "name": "copyTextureToBuffer",
+            "receiver": 34,
+            "texture": 43,
+            "to": 44
+          },
+          {
+            "name": "copyBufferToBuffer",
+            "receiver": 34,
+            "buffer": 15,
+            "offset": 0,
+            "to": 44,
+            "size": 40
+          },
+          {
+            "name": "finish",
+            "receiver": 34,
+            "command": 45
+          },
+          {
+            "name": "submit",
+            "receiver": 19,
+            "commands": [
+              45
+            ]
+          },
+          {
+            "name": "completed",
+            "receiver": 19
+          },
+          {
+            "name": "destroy",
+            "receiver": 40
+          }
+        ]
+      },
+      {
+        "base": 0,
+        "mode": "directHigh",
+        "completed": true,
+        "pixels": [
+          0,
+          255,
+          0,
+          255,
+          0,
+          255,
+          0,
+          255,
+          0,
+          0,
+          255,
+          255
+        ],
+        "records": [
+          3,
+          1,
+          0,
+          65536,
+          0,
+          3,
+          1,
+          3,
+          -3,
+          0
+        ],
+        "argumentBytes": [
+          3,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          3,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          3,
+          0,
+          0,
+          0,
+          253,
+          255,
+          255,
+          255,
+          0,
+          0,
+          0,
+          0
+        ],
+        "log": [
+          {
+            "name": "beginRenderPass",
+            "receiver": 47,
+            "pass": 48,
+            "view": 49,
+            "load": "clear"
+          },
+          {
+            "name": "end",
+            "receiver": 48
+          },
+          {
+            "name": "createBindGroup",
+            "receiver": 1,
+            "group": 50,
+            "entries": [
+              [
+                30,
+                51
+              ],
+              [
+                298,
+                8
+              ],
+              [
+                806,
+                9
+              ]
+            ]
+          },
+          {
+            "name": "createBindGroup",
+            "receiver": 1,
+            "group": 52,
+            "entries": [
+              [
+                4,
+                11
+              ]
+            ]
+          },
+          {
+            "name": "beginRenderPass",
+            "receiver": 47,
+            "pass": 53,
+            "view": 49,
+            "load": "load"
+          },
+          {
+            "name": "setPipeline",
+            "receiver": 53,
+            "pipeline": 13
+          },
+          {
+            "name": "setBindGroup",
+            "receiver": 53,
+            "index": 0,
+            "group": 50
+          },
+          {
+            "name": "setBindGroup",
+            "receiver": 53,
+            "index": 1,
+            "group": 52
+          },
+          {
+            "name": "setIndexBuffer",
+            "receiver": 53,
+            "buffer": 14,
+            "format": "uint16",
+            "offset": 4,
+            "size": 12
+          },
+          {
+            "name": "drawIndexedIndirect",
+            "receiver": 53,
+            "buffer": 15,
+            "offset": 0
+          },
+          {
+            "name": "drawIndexedIndirect",
+            "receiver": 53,
+            "buffer": 15,
+            "offset": 20
+          },
+          {
+            "name": "end",
+            "receiver": 53
+          },
+          {
+            "name": "copyTextureToBuffer",
+            "receiver": 47,
+            "texture": 54,
+            "to": 55
+          },
+          {
+            "name": "copyBufferToBuffer",
+            "receiver": 47,
+            "buffer": 15,
+            "offset": 0,
+            "to": 55,
+            "size": 40
+          },
+          {
+            "name": "finish",
+            "receiver": 47,
+            "command": 56
+          },
+          {
+            "name": "submit",
+            "receiver": 19,
+            "commands": [
+              56
+            ]
+          },
+          {
+            "name": "completed",
+            "receiver": 19
+          }
+        ]
+      },
+      {
+        "base": 0,
+        "mode": "guestHigh",
+        "completed": true,
+        "pixels": [
+          0,
+          255,
+          0,
+          255,
+          0,
+          255,
+          0,
+          255,
+          0,
+          0,
+          255,
+          255
+        ],
+        "records": [
+          3,
+          1,
+          0,
+          65536,
+          0,
+          3,
+          1,
+          3,
+          -3,
+          0
+        ],
+        "argumentBytes": [
+          3,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          3,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          3,
+          0,
+          0,
+          0,
+          253,
+          255,
+          255,
+          255,
+          0,
+          0,
+          0,
+          0
+        ],
+        "log": [
+          {
+            "name": "beginRenderPass",
+            "receiver": 58,
+            "pass": 59,
+            "view": 60,
+            "load": "clear"
+          },
+          {
+            "name": "end",
+            "receiver": 59
+          },
+          {
+            "name": "createShaderModule",
+            "receiver": 1,
+            "module": 61
+          },
+          {
+            "name": "createRenderPipeline",
+            "receiver": 1,
+            "pipeline": 62,
+            "vertex": 61,
+            "fragment": 57,
+            "vertexEntry": "vs",
+            "fragmentEntry": "fragment_main",
+            "vertexHash": "d3fe0818d735e6eaa5a061f49210079b0d878117793dbab7614099d831dae84c",
+            "fragmentHash": "d1aa04b73fef836a45b371af07b394b5e95306620c491ffcfd297eb9a1fa9810"
+          },
+          {
+            "name": "createBindGroup",
+            "receiver": 1,
+            "group": 63,
+            "entries": [
+              [
+                30,
+                64
+              ],
+              [
+                298,
+                8
+              ],
+              [
+                806,
+                9
+              ]
+            ]
+          },
+          {
+            "name": "createBindGroup",
+            "receiver": 1,
+            "group": 65,
+            "entries": [
+              [
+                4,
+                11
+              ]
+            ]
+          },
+          {
+            "name": "beginRenderPass",
+            "receiver": 58,
+            "pass": 66,
+            "view": 60,
+            "load": "load"
+          },
+          {
+            "name": "setPipeline",
+            "receiver": 66,
+            "pipeline": 62
+          },
+          {
+            "name": "setBindGroup",
+            "receiver": 66,
+            "index": 0,
+            "group": 63
+          },
+          {
+            "name": "setBindGroup",
+            "receiver": 66,
+            "index": 1,
+            "group": 65
+          },
+          {
+            "name": "setIndexBuffer",
+            "receiver": 66,
+            "buffer": 14,
+            "format": "uint16",
+            "offset": 4,
+            "size": 12
+          },
+          {
+            "name": "drawIndexedIndirect",
+            "receiver": 66,
+            "buffer": 15,
+            "offset": 0
+          },
+          {
+            "name": "drawIndexedIndirect",
+            "receiver": 66,
+            "buffer": 15,
+            "offset": 20
+          },
+          {
+            "name": "end",
+            "receiver": 66
+          },
+          {
+            "name": "copyTextureToBuffer",
+            "receiver": 58,
+            "texture": 67,
+            "to": 68
+          },
+          {
+            "name": "copyBufferToBuffer",
+            "receiver": 58,
+            "buffer": 15,
+            "offset": 0,
+            "to": 68,
+            "size": 40
+          },
+          {
+            "name": "finish",
+            "receiver": 58,
+            "command": 69
+          },
+          {
+            "name": "submit",
+            "receiver": 19,
+            "commands": [
+              69
+            ]
+          },
+          {
+            "name": "completed",
+            "receiver": 19
+          },
+          {
+            "name": "destroy",
+            "receiver": 64
+          }
+        ]
+      },
+      {
+        "base": 126641344,
+        "mode": "direct",
+        "completed": true,
+        "pixels": [
+          255,
+          0,
+          0,
+          255,
+          0,
+          255,
+          0,
+          255,
+          0,
+          0,
+          255,
+          255
+        ],
+        "records": [
+          3,
+          1,
+          0,
+          0,
+          0,
+          3,
+          1,
+          3,
+          -3,
+          0
+        ],
+        "argumentBytes": [
+          3,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          3,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          3,
+          0,
+          0,
+          0,
+          253,
+          255,
+          255,
+          255,
+          0,
+          0,
+          0,
+          0
+        ],
+        "log": [
+          {
+            "name": "beginRenderPass",
+            "receiver": 71,
+            "pass": 72,
+            "view": 73,
+            "load": "clear"
+          },
+          {
+            "name": "end",
+            "receiver": 72
+          },
+          {
+            "name": "createBindGroup",
+            "receiver": 1,
+            "group": 74,
+            "entries": [
+              [
+                30,
+                75
+              ],
+              [
+                298,
+                8
+              ],
+              [
+                806,
+                9
+              ]
+            ]
+          },
+          {
+            "name": "createBindGroup",
+            "receiver": 1,
+            "group": 76,
+            "entries": [
+              [
+                4,
+                11
+              ]
+            ]
+          },
+          {
+            "name": "beginRenderPass",
+            "receiver": 71,
+            "pass": 77,
+            "view": 73,
+            "load": "load"
+          },
+          {
+            "name": "setPipeline",
+            "receiver": 77,
+            "pipeline": 13
+          },
+          {
+            "name": "setBindGroup",
+            "receiver": 77,
+            "index": 0,
+            "group": 74
+          },
+          {
+            "name": "setBindGroup",
+            "receiver": 77,
+            "index": 1,
+            "group": 76
+          },
+          {
+            "name": "setIndexBuffer",
+            "receiver": 77,
+            "buffer": 78,
+            "format": "uint16",
+            "offset": 4,
+            "size": 12
+          },
+          {
+            "name": "drawIndexedIndirect",
+            "receiver": 77,
+            "buffer": 79,
+            "offset": 126641344
+          },
+          {
+            "name": "drawIndexedIndirect",
+            "receiver": 77,
+            "buffer": 79,
+            "offset": 126641364
+          },
+          {
+            "name": "end",
+            "receiver": 77
+          },
+          {
+            "name": "copyTextureToBuffer",
+            "receiver": 71,
+            "texture": 80,
+            "to": 81
+          },
+          {
+            "name": "copyBufferToBuffer",
+            "receiver": 71,
+            "buffer": 79,
+            "offset": 126641344,
+            "to": 81,
+            "size": 40
+          },
+          {
+            "name": "finish",
+            "receiver": 71,
+            "command": 82
+          },
+          {
+            "name": "submit",
+            "receiver": 19,
+            "commands": [
+              82
+            ]
+          },
+          {
+            "name": "completed",
+            "receiver": 19
+          }
+        ]
+      },
+      {
+        "base": 126641344,
+        "mode": "guest",
+        "completed": true,
+        "pixels": [
+          255,
+          0,
+          0,
+          255,
+          0,
+          255,
+          0,
+          255,
+          0,
+          0,
+          255,
+          255
+        ],
+        "records": [
+          3,
+          1,
+          0,
+          0,
+          0,
+          3,
+          1,
+          3,
+          -3,
+          0
+        ],
+        "argumentBytes": [
+          3,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          3,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          3,
+          0,
+          0,
+          0,
+          253,
+          255,
+          255,
+          255,
+          0,
+          0,
+          0,
+          0
+        ],
+        "log": [
+          {
+            "name": "beginRenderPass",
+            "receiver": 84,
+            "pass": 85,
+            "view": 86,
+            "load": "clear"
+          },
+          {
+            "name": "end",
+            "receiver": 85
+          },
+          {
+            "name": "createShaderModule",
+            "receiver": 1,
+            "module": 87
+          },
+          {
+            "name": "createRenderPipeline",
+            "receiver": 1,
+            "pipeline": 88,
+            "vertex": 87,
+            "fragment": 83,
+            "vertexEntry": "vs",
+            "fragmentEntry": "fragment_main",
+            "vertexHash": "d3fe0818d735e6eaa5a061f49210079b0d878117793dbab7614099d831dae84c",
+            "fragmentHash": "d1aa04b73fef836a45b371af07b394b5e95306620c491ffcfd297eb9a1fa9810"
+          },
+          {
+            "name": "createBindGroup",
+            "receiver": 1,
+            "group": 89,
+            "entries": [
+              [
+                30,
+                90
+              ],
+              [
+                298,
+                8
+              ],
+              [
+                806,
+                9
+              ]
+            ]
+          },
+          {
+            "name": "createBindGroup",
+            "receiver": 1,
+            "group": 91,
+            "entries": [
+              [
+                4,
+                11
+              ]
+            ]
+          },
+          {
+            "name": "beginRenderPass",
+            "receiver": 84,
+            "pass": 92,
+            "view": 86,
+            "load": "load"
+          },
+          {
+            "name": "setPipeline",
+            "receiver": 92,
+            "pipeline": 88
+          },
+          {
+            "name": "setBindGroup",
+            "receiver": 92,
+            "index": 0,
+            "group": 89
+          },
+          {
+            "name": "setBindGroup",
+            "receiver": 92,
+            "index": 1,
+            "group": 91
+          },
+          {
+            "name": "setIndexBuffer",
+            "receiver": 92,
+            "buffer": 78,
+            "format": "uint16",
+            "offset": 4,
+            "size": 12
+          },
+          {
+            "name": "drawIndexedIndirect",
+            "receiver": 92,
+            "buffer": 79,
+            "offset": 126641344
+          },
+          {
+            "name": "drawIndexedIndirect",
+            "receiver": 92,
+            "buffer": 79,
+            "offset": 126641364
+          },
+          {
+            "name": "end",
+            "receiver": 92
+          },
+          {
+            "name": "copyTextureToBuffer",
+            "receiver": 84,
+            "texture": 93,
+            "to": 94
+          },
+          {
+            "name": "copyBufferToBuffer",
+            "receiver": 84,
+            "buffer": 79,
+            "offset": 126641344,
+            "to": 94,
+            "size": 40
+          },
+          {
+            "name": "finish",
+            "receiver": 84,
+            "command": 95
+          },
+          {
+            "name": "submit",
+            "receiver": 19,
+            "commands": [
+              95
+            ]
+          },
+          {
+            "name": "completed",
+            "receiver": 19
+          },
+          {
+            "name": "destroy",
+            "receiver": 90
+          }
+        ]
+      },
+      {
+        "base": 126641344,
+        "mode": "wrong",
+        "completed": true,
+        "pixels": [
+          255,
+          0,
+          0,
+          255,
+          255,
+          0,
+          0,
+          255,
+          0,
+          0,
+          255,
+          255
+        ],
+        "records": [
+          3,
+          1,
+          0,
+          0,
+          0,
+          3,
+          1,
+          3,
+          -3,
+          0
+        ],
+        "argumentBytes": [
+          3,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          3,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          3,
+          0,
+          0,
+          0,
+          253,
+          255,
+          255,
+          255,
+          0,
+          0,
+          0,
+          0
+        ],
+        "log": [
+          {
+            "name": "beginRenderPass",
+            "receiver": 97,
+            "pass": 98,
+            "view": 99,
+            "load": "clear"
+          },
+          {
+            "name": "end",
+            "receiver": 98
+          },
+          {
+            "name": "createShaderModule",
+            "receiver": 1,
+            "module": 100
+          },
+          {
+            "name": "createRenderPipeline",
+            "receiver": 1,
+            "pipeline": 101,
+            "vertex": 100,
+            "fragment": 96,
+            "vertexEntry": "vs",
+            "fragmentEntry": "fragment_main",
+            "vertexHash": "d3fe0818d735e6eaa5a061f49210079b0d878117793dbab7614099d831dae84c",
+            "fragmentHash": "d1aa04b73fef836a45b371af07b394b5e95306620c491ffcfd297eb9a1fa9810"
+          },
+          {
+            "name": "createBindGroup",
+            "receiver": 1,
+            "group": 102,
+            "entries": [
+              [
+                30,
+                103
+              ],
+              [
+                298,
+                8
+              ],
+              [
+                806,
+                9
+              ]
+            ]
+          },
+          {
+            "name": "createBindGroup",
+            "receiver": 1,
+            "group": 104,
+            "entries": [
+              [
+                4,
+                11
+              ]
+            ]
+          },
+          {
+            "name": "beginRenderPass",
+            "receiver": 97,
+            "pass": 105,
+            "view": 99,
+            "load": "load"
+          },
+          {
+            "name": "setPipeline",
+            "receiver": 105,
+            "pipeline": 101
+          },
+          {
+            "name": "setBindGroup",
+            "receiver": 105,
+            "index": 0,
+            "group": 102
+          },
+          {
+            "name": "setBindGroup",
+            "receiver": 105,
+            "index": 1,
+            "group": 104
+          },
+          {
+            "name": "setIndexBuffer",
+            "receiver": 105,
+            "buffer": 78,
+            "format": "uint16",
+            "offset": 4,
+            "size": 12
+          },
+          {
+            "name": "drawIndexedIndirect",
+            "receiver": 105,
+            "buffer": 79,
+            "offset": 126641344
+          },
+          {
+            "name": "drawIndexedIndirect",
+            "receiver": 105,
+            "buffer": 79,
+            "offset": 126641344
+          },
+          {
+            "name": "end",
+            "receiver": 105
+          },
+          {
+            "name": "copyTextureToBuffer",
+            "receiver": 97,
+            "texture": 106,
+            "to": 107
+          },
+          {
+            "name": "copyBufferToBuffer",
+            "receiver": 97,
+            "buffer": 79,
+            "offset": 126641344,
+            "to": 107,
+            "size": 40
+          },
+          {
+            "name": "finish",
+            "receiver": 97,
+            "command": 108
+          },
+          {
+            "name": "submit",
+            "receiver": 19,
+            "commands": [
+              108
+            ]
+          },
+          {
+            "name": "completed",
+            "receiver": 19
+          },
+          {
+            "name": "destroy",
+            "receiver": 103
+          }
+        ]
+      },
+      {
+        "base": 126641344,
+        "mode": "directHigh",
+        "completed": true,
+        "pixels": [
+          0,
+          255,
+          0,
+          255,
+          0,
+          255,
+          0,
+          255,
+          0,
+          0,
+          255,
+          255
+        ],
+        "records": [
+          3,
+          1,
+          0,
+          65536,
+          0,
+          3,
+          1,
+          3,
+          -3,
+          0
+        ],
+        "argumentBytes": [
+          3,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          3,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          3,
+          0,
+          0,
+          0,
+          253,
+          255,
+          255,
+          255,
+          0,
+          0,
+          0,
+          0
+        ],
+        "log": [
+          {
+            "name": "beginRenderPass",
+            "receiver": 110,
+            "pass": 111,
+            "view": 112,
+            "load": "clear"
+          },
+          {
+            "name": "end",
+            "receiver": 111
+          },
+          {
+            "name": "createBindGroup",
+            "receiver": 1,
+            "group": 113,
+            "entries": [
+              [
+                30,
+                114
+              ],
+              [
+                298,
+                8
+              ],
+              [
+                806,
+                9
+              ]
+            ]
+          },
+          {
+            "name": "createBindGroup",
+            "receiver": 1,
+            "group": 115,
+            "entries": [
+              [
+                4,
+                11
+              ]
+            ]
+          },
+          {
+            "name": "beginRenderPass",
+            "receiver": 110,
+            "pass": 116,
+            "view": 112,
+            "load": "load"
+          },
+          {
+            "name": "setPipeline",
+            "receiver": 116,
+            "pipeline": 13
+          },
+          {
+            "name": "setBindGroup",
+            "receiver": 116,
+            "index": 0,
+            "group": 113
+          },
+          {
+            "name": "setBindGroup",
+            "receiver": 116,
+            "index": 1,
+            "group": 115
+          },
+          {
+            "name": "setIndexBuffer",
+            "receiver": 116,
+            "buffer": 78,
+            "format": "uint16",
+            "offset": 4,
+            "size": 12
+          },
+          {
+            "name": "drawIndexedIndirect",
+            "receiver": 116,
+            "buffer": 79,
+            "offset": 126641344
+          },
+          {
+            "name": "drawIndexedIndirect",
+            "receiver": 116,
+            "buffer": 79,
+            "offset": 126641364
+          },
+          {
+            "name": "end",
+            "receiver": 116
+          },
+          {
+            "name": "copyTextureToBuffer",
+            "receiver": 110,
+            "texture": 117,
+            "to": 118
+          },
+          {
+            "name": "copyBufferToBuffer",
+            "receiver": 110,
+            "buffer": 79,
+            "offset": 126641344,
+            "to": 118,
+            "size": 40
+          },
+          {
+            "name": "finish",
+            "receiver": 110,
+            "command": 119
+          },
+          {
+            "name": "submit",
+            "receiver": 19,
+            "commands": [
+              119
+            ]
+          },
+          {
+            "name": "completed",
+            "receiver": 19
+          }
+        ]
+      },
+      {
+        "base": 126641344,
+        "mode": "guestHigh",
+        "completed": true,
+        "pixels": [
+          0,
+          255,
+          0,
+          255,
+          0,
+          255,
+          0,
+          255,
+          0,
+          0,
+          255,
+          255
+        ],
+        "records": [
+          3,
+          1,
+          0,
+          65536,
+          0,
+          3,
+          1,
+          3,
+          -3,
+          0
+        ],
+        "argumentBytes": [
+          3,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          3,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          3,
+          0,
+          0,
+          0,
+          253,
+          255,
+          255,
+          255,
+          0,
+          0,
+          0,
+          0
+        ],
+        "log": [
+          {
+            "name": "beginRenderPass",
+            "receiver": 121,
+            "pass": 122,
+            "view": 123,
+            "load": "clear"
+          },
+          {
+            "name": "end",
+            "receiver": 122
+          },
+          {
+            "name": "createShaderModule",
+            "receiver": 1,
+            "module": 124
+          },
+          {
+            "name": "createRenderPipeline",
+            "receiver": 1,
+            "pipeline": 125,
+            "vertex": 124,
+            "fragment": 120,
+            "vertexEntry": "vs",
+            "fragmentEntry": "fragment_main",
+            "vertexHash": "d3fe0818d735e6eaa5a061f49210079b0d878117793dbab7614099d831dae84c",
+            "fragmentHash": "d1aa04b73fef836a45b371af07b394b5e95306620c491ffcfd297eb9a1fa9810"
+          },
+          {
+            "name": "createBindGroup",
+            "receiver": 1,
+            "group": 126,
+            "entries": [
+              [
+                30,
+                127
+              ],
+              [
+                298,
+                8
+              ],
+              [
+                806,
+                9
+              ]
+            ]
+          },
+          {
+            "name": "createBindGroup",
+            "receiver": 1,
+            "group": 128,
+            "entries": [
+              [
+                4,
+                11
+              ]
+            ]
+          },
+          {
+            "name": "beginRenderPass",
+            "receiver": 121,
+            "pass": 129,
+            "view": 123,
+            "load": "load"
+          },
+          {
+            "name": "setPipeline",
+            "receiver": 129,
+            "pipeline": 125
+          },
+          {
+            "name": "setBindGroup",
+            "receiver": 129,
+            "index": 0,
+            "group": 126
+          },
+          {
+            "name": "setBindGroup",
+            "receiver": 129,
+            "index": 1,
+            "group": 128
+          },
+          {
+            "name": "setIndexBuffer",
+            "receiver": 129,
+            "buffer": 78,
+            "format": "uint16",
+            "offset": 4,
+            "size": 12
+          },
+          {
+            "name": "drawIndexedIndirect",
+            "receiver": 129,
+            "buffer": 79,
+            "offset": 126641344
+          },
+          {
+            "name": "drawIndexedIndirect",
+            "receiver": 129,
+            "buffer": 79,
+            "offset": 126641364
+          },
+          {
+            "name": "end",
+            "receiver": 129
+          },
+          {
+            "name": "copyTextureToBuffer",
+            "receiver": 121,
+            "texture": 130,
+            "to": 131
+          },
+          {
+            "name": "copyBufferToBuffer",
+            "receiver": 121,
+            "buffer": 79,
+            "offset": 126641344,
+            "to": 131,
+            "size": 40
+          },
+          {
+            "name": "finish",
+            "receiver": 121,
+            "command": 132
+          },
+          {
+            "name": "submit",
+            "receiver": 19,
+            "commands": [
+              132
+            ]
+          },
+          {
+            "name": "completed",
+            "receiver": 19
+          },
+          {
+            "name": "destroy",
+            "receiver": 127
+          }
+        ]
+      }
+    ],
+    "mismatch": "The fragment input at location 0 doesn't have a corresponding vertex output.\n    at ValidateInterStageMatching (../../third_party/dawn/src/dawn/native/RenderPipeline.cpp:803)\n",
+    "abandonment": {
+      "diagnostic": "WebGPU session is closed",
+      "log": [
+        {
+          "name": "beginRenderPass",
+          "receiver": 133,
+          "pass": 134,
+          "view": 135,
+          "load": "load"
+        },
+        {
+          "name": "end",
+          "receiver": 134
+        },
+        {
+          "name": "destroy",
+          "receiver": 136
+        }
+      ]
+    },
+    "maxBufferSize": 268435456,
+    "adapter": {
+      "vendor": "nvidia",
+      "architecture": "lovelace",
+      "device": "0x2805",
+      "description": "NVIDIA GeForce RTX 4060 Ti",
+      "isFallbackAdapter": false,
+      "backend": "vulkan",
+      "driver": "NVIDIA: 620.73.04 620.73.4.0"
+    }
+  },
+  "errors": []
+}

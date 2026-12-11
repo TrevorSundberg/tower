@@ -1,0 +1,19 @@
+9e8b13bf85a431afb68930734cda90ae44a3ee41 On main: graphics full timestamp candidate before focused extraction
+15914d65eabfc84d85969b91d67f0de6414d344b On main: graphics timestamp candidate before 63482db integration
+1e44c3cedd22a17f57c93901a5dc09b86682a70e On main: Graphics timestamps, shared compiler checks and cold shader control on 4503153de806f6ce1e5a8a2321b215a0956f3b04
+2730b990121f43c71fa36bdf22ddab0e8f1205ea On main: Graphics timestamp candidate and browser completion before 4503153de806f6ce1e5a8a2321b215a0956f3b04
+3f8920df3d45c2cda782f81838b9969e74f33c18 On main: Graphics 3603e661 before the sizeof bootstrap and release scheduling changes
+eed12865d002f0945bcec50a3b9e4882a5176982 On main: Graphics 84c1e82a before integrating the scoring update
+2131812be0a71b92afefb736f52c372a1d01c4c3 On main: Graphics 2b390cfb before the ARM64 example evidence update
+22b6c0b39066919ccff45719b96a965665265630 On main: Graphics 8e346cc5 and the two retained-script reload checks
+d1d034930382a6f5f8e5784d0906d80177962248 On main: Graphics 62b484e9 before integrating the layout compiler changes
+532edf53f2ffe3f8f557e9785641ddf40473aae7 On main: Graphics 423f8d6b before integrating the layout bootstrap
+e306fba60bfb3738379ba553c276c1714a7aa404 On main: Graphics 70d4b090 before integrating latest main
+94594d32300d36ada04e9b5c1b4a947503a5416c On main: Graphics eb33d06e before integrating match startup
+b29d38289897a28c81d1682da52c084fc8aa2ded On main: Graphics timestamp work on 143cb62d before compiler linker integration
+3d4d885a36e15c5237c75cff9523f46a118e7f99 On main: Graphics timestamps on bb1066c4 before new main
+9c46ec908723c2967e7f22708db87aaa12fecf98 On main: Graphics GPU timestamps staged on b1e14199 before bb1066c4 integration
+adc9ac6d28a58e45157d37e6788790bbefef90b6 On main: Graphics 39807e15 before integrating WASI command support
+6bd48bda8d707bf6105b22c442e6f964f076d3db On main: Graphics timing candidate fb596cf9 on 5ec2b7b28
+38143ec21f143db96169d0c0b552c0a86aa4162e On main: Graphics timestamp candidate b84b1f03 on fcaf2c07e before Linux SDK integration
+1713d100c154a9378c74dacfac2a92eae040b32e On main: Graphics timestamps before fcaf2c07e reconciliation

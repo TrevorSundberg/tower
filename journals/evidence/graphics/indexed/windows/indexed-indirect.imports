@@ -1,0 +1,13 @@
+         U gpu_begin_frame
+         U gpu_begin_render
+         U gpu_buffer
+         U gpu_copy_buffer
+         U gpu_draw_indexed_indirect
+         U gpu_end_render
+         U gpu_expect_bytes
+         U gpu_present
+         U gpu_render_pipeline
+         U gpu_set_index_buffer
+         U gpu_set_render_pipeline
+         U gpu_set_vertex_buffer
+         U gpu_shader

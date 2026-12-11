@@ -1,0 +1,16 @@
+
+File: /home/agent/projects/tower-graphics/.git/graphics-evidence/indexed-windows-handoff/indexed-direct.obj
+Format: COFF-x86-64
+Arch: x86_64
+AddressSize: 64bit
+ImageFileHeader {
+  Machine: IMAGE_FILE_MACHINE_AMD64 (0x8664)
+  SectionCount: 12
+  TimeDateStamp: 1970-01-01 00:00:00 (0x0)
+  PointerToSymbolTable: 0x617
+  SymbolCount: 50
+  StringTableSize: 554
+  OptionalHeaderSize: 0
+  Characteristics [ (0x0)
+  ]
+}

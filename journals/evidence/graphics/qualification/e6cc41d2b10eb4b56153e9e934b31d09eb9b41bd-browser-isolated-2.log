@@ -1,0 +1,169 @@
+
+Running 218 tests using 6 workers, shuffle seed 14063
+
+(node:2510350) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:2510358) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:2510352) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:2510364) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:2510351) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:2510370) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓    1 [desktop] › tests/browser/target-defaults.spec.mjs:5:1 › fresh Mac hints select its platform plus Wasm and preserve subsequent native choices @desktop-only (8.7s)
+  ✓    6 [mobile] › tests/browser/structs.spec.mjs:10:1 › struct milestone executes automatically in both workers and round-trips visibly (13.8s)
+  ✓    7 [desktop] › tests/browser/target-defaults.spec.mjs:66:1 › a single selected native profile fetches no sibling platform runtimes @desktop-only (6.6s)
+  ✓    4 [mobile] › tests/browser/stdout-edits.spec.mjs:77:3 › bundled automatic stdin edits retain only changed Graph stdout bytes @mobile-only (19.5s)
+(node:2511562) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓    9 [desktop] › tests/browser/output-highlighting.spec.mjs:7:1 › source and Tower output use identical classes and colors for foundation tokens (8.0s)
+  ✓   11 [desktop] › tests/browser/output-highlighting.spec.mjs:50:1 › multi-megabyte output virtualizes, stays read-only, and highlights after scrolling (1.1s)
+(node:2511860) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   10 [desktop] › tests/browser/graph_opcode_worker.spec.mjs:10:3 › Graph worker inspects only displayed opcode results, guest bytes 4 @desktop-only (4.6s)
+  ✓    8 [mobile] › tests/browser/structs.spec.mjs:55:1 › an untouched saved baseline upgrades while a customized foundation stays in use @mobile-only (16.5s)
+  ✓   13 [desktop] › tests/browser/graph_opcode_worker.spec.mjs:10:3 › Graph worker inspects only displayed opcode results, guest bytes 8 @desktop-only (3.6s)
+  ✓    3 [desktop] › tests/browser/compiler-project.spec.mjs:22:1 › browse compiler sources and tests, cancel a build and restore a saved edit (33.0s)
+  ✓    2 [mobile] › tests/browser/compiler-project.spec.mjs:22:1 › browse compiler sources and tests, cancel a build and restore a saved edit (33.2s)
+  -   17 [mobile] › tests/browser/compiler-project.spec.mjs:92:1 › browser rebuild activates edited compiler behavior and reset recovers the original
+  -   18 [mobile] › tests/browser/compiler-project.spec.mjs:199:1 › editable compiler reuses a converged object set and rejects a new shadowing import
+Tower browser failure {"test":"the stock bound-color draw keeps its selected result panes through refusal and cancel","project":"mobile","errors":[],"display":{"path":"/","status":"Complete · 3 grammar revisions · 4791.1 ms","executionStatus":"Updating…","inputBytes":0,"panes":[{"id":"execution-output","outputPrefix":"","outputLength":0},{"id":"fast-output","outputPrefix":"","outputLength":0},{"id":"llvm-output","outputPrefix":"","outputLength":0}]}}
+  ✘    5 [mobile] › tests/browser/graphics-projects.spec.mjs:96:1 › the stock bound-color draw keeps its selected result panes through refusal and cancel @mobile-only (38.3s)
+(node:2512459) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   19 [mobile] › tests/browser/error-bubble.spec.mjs:4:1 › error bubble connects to the marked text at both corners, across wide and wrapped tokens (8.1s)
+  ✓   15 [desktop] › tests/browser/compiler-threads.spec.mjs:3:1 › the static playground establishes isolation and loads the threaded compiler (11.9s)
+(node:2512607) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   12 [mobile] › tests/browser/base64-late-reply.spec.mjs:89:47 › standard late Graph reply after a Base64 deletion @mobile-only (17.4s)
+  ✓   21 [desktop] › tests/browser/compiler-threads.spec.mjs:32:1 › blocking isolation retains the portable compiler @desktop-only (6.9s)
+(node:2512918) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   23 [mobile] › tests/browser/nested-source-trace.spec.mjs:8:1 › Graph distinguishes entered blocks from reached expressions in each invocation @mobile-only (10.1s)
+  ✓   20 [mobile] › tests/browser/graphics-projects.spec.mjs:179:1 › perspective project reports adapter refusal after compilation @mobile-only (15.8s)
+  ✓   14 [mobile] › tests/browser/retained-execution.spec.mjs:14:1 › byte edits report actual callback entries and fresh runs (28.0s)
+  ✓   24 [mobile] › tests/browser/playground.spec.mjs:90:1 › whole-document tree selects roots, nested nodes and replacements (11.9s)
+  ✓   28 [mobile] › tests/browser/playground.spec.mjs:156:1 › live edit installs new keywords; comments and quoted strings keep their classification @mobile-only (7.5s)
+Tower browser failure {"test":"import edits update the retained compiler and restart stdout at guest entry","project":"mobile","errors":[],"display":{"path":"/","status":"Complete · 2 grammar revisions · 3391.1 ms","executionStatus":"Updating…","inputBytes":0,"panes":[{"id":"execution-output","outputPrefix":"17\n7\n","outputLength":5},{"id":"fast-output","outputPrefix":"","outputLength":0},{"id":"llvm-output","outputPrefix":"17\n7\n","outputLength":5}]}}
+  ✘   27 [mobile] › tests/browser/retained-execution.spec.mjs:46:1 › import edits update the retained compiler and restart stdout at guest entry @mobile-only (15.5s)
+(node:2513519) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   29 [mobile] › tests/browser/playground.spec.mjs:173:1 › inline errors mark the source and preserve the saved document (8.6s)
+  ✓   31 [mobile] › tests/browser/playground.spec.mjs:235:1 › inline Unicode and end-of-input locations stay visible until fresh diagnostics arrive (8.7s)
+  ✓   32 [mobile] › tests/browser/playground.spec.mjs:269:1 › the error shortcut reveals errors outside the editor viewport (5.9s)
+  ✓   33 [mobile] › tests/browser/playground.spec.mjs:314:1 › edits during a slow response coalesce and cannot display an obsolete parse @mobile-only (5.0s)
+  ✓   34 [mobile] › tests/browser/playground.spec.mjs:340:1 › editable token rules update parsing, highlighting and the grammar inspector (6.4s)
+  ✓   30 [mobile] › tests/browser/retained-execution.spec.mjs:134:1 › checked script generations publish after VFS edits and preserve ordinary host effects (41.4s)
+  ✓   35 [mobile] › tests/browser/source-trace.spec.mjs:49:3 › bundled Graph highlights reached Base64 arms in the ordinary editor @mobile-only (20.3s)
+  ✓   26 [mobile] › tests/browser/graphics-projects.spec.mjs:190:1 › edited Tower draws appear on the shared canvas (1.2m)
+  ✓   37 [mobile] › tests/browser/source-trace.spec.mjs:262:3 › standard Base64 links separated stdout changes to their executed writes @mobile-only (10.9s)
+  ✓   36 [mobile] › tests/browser/retained-execution.spec.mjs:245:1 › ordinary script calls publish ordered stdout per engine @mobile-only (20.3s)
+(node:2514545) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:2514552) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   39 [desktop] › tests/browser/stdout-edits.spec.mjs:77:3 › standard automatic stdin edits retain only changed Graph stdout bytes @desktop-only (9.9s)
+  ✓   40 [desktop] › tests/browser/ui_stability.spec.mjs:7:44 › a numeric edit keeps the editor and output viewport stable (10.5s)
+  ✓   42 [desktop] › tests/browser/ui_stability.spec.mjs:7:44 › a numeric recompile keeps the editor and output viewport stable (7.9s)
+(node:2515074) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   38 [mobile] › tests/browser/graphics-projects.spec.mjs:248:1 › bound vertex colors executes imported stages on the editor canvas (31.2s)
+  ✓   41 [desktop] › tests/browser/stdout-edits.spec.mjs:194:1 › Graph shows disjoint removals at their previous display coordinates @desktop-only (10.1s)
+  ✓   44 [mobile] › tests/browser/hover.spec.mjs:96:1 › Variable and grammar hovers fit the viewport (6.8s)
+  ✓   45 [desktop] › tests/browser/stdout-edits.spec.mjs:296:1 › legacy stream-key requests render their single acknowledged removal @desktop-only (10.4s)
+  ✓   46 [mobile] › tests/browser/hover.spec.mjs:231:1 › Cached hovers in the bundled Templates document @mobile-only (12.6s)
+  ✓   43 [mobile] › tests/browser/graphics-projects.spec.mjs:392:1 › perspective edit reproduces the reference frames on the editor canvas (20.2s)
+  ✓   47 [desktop] › tests/browser/c-source.spec.mjs:5:1 › C is optional, ordered, highlighted, downloadable and obeys shared options @desktop-only (17.2s)
+  ✓   48 [mobile] › tests/browser/hover.spec.mjs:315:1 › Cached grammar, operations and captures across editor edits @mobile-only (10.2s)
+  ✓   50 [desktop] › tests/browser/c-source.spec.mjs:59:1 › increment comments survive C downloads and remain visible when scrolled into view (9.6s)
+  ✓   51 [mobile] › tests/browser/hover.spec.mjs:425:1 › saved foreach copies lose the retired explanation while preserving edits @mobile-only (8.7s)
+(node:2516098) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Tower browser failure {"test":"browser rebuild activates edited compiler behavior and reset recovers the original","project":"desktop","errors":[],"display":{"path":"/","status":"Stopped · 0 grammar revisions · 10003.5 ms","executionStatus":"Ready","inputBytes":0,"panes":[{"id":"execution-output","outputPrefix":"","outputLength":0},{"id":"fast-output","outputPrefix":"","outputLength":0},{"id":"llvm-output","outputPrefix":"","outputLength":0}]}}
+  ✓   52 [mobile] › tests/browser/hover.spec.mjs:500:1 › hover preview follows the pointer, pins on dwell, and permits interaction inside its dismissal margin (7.9s)
+  ✘   16 [desktop] › tests/browser/compiler-project.spec.mjs:92:1 › browser rebuild activates edited compiler behavior and reset recovers the original (2.9m)
+(node:2516456) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   54 [mobile] › tests/browser/hover.spec.mjs:539:1 › above and below bubbles keep at least two pixels of grace around the pointer (9.4s)
+  ✓   53 [mobile] › tests/browser/projects.spec.mjs:49:38 › Base64 edits publish the recorded stdout changes · optimization true @mobile-only (18.7s)
+  ✓   56 [mobile] › tests/browser/hover.spec.mjs:562:1 › another symbol inside the margin dims the border and replaces the pinned tooltip after continuous dwell @mobile-only (5.6s)
+  ✓   58 [mobile] › tests/browser/hover.spec.mjs:612:1 › scrolling or editing closes a pinned panel and discards its dwell timer @mobile-only (8.2s)
+  ✓   57 [mobile] › tests/browser/projects.spec.mjs:146:1 › sparse writes retain their order and skip the untaken arm @mobile-only (11.5s)
+(node:2516877) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   60 [desktop] › tests/browser/script-module-imports.spec.mjs:8:3 › one standard analysis worker follows resolved script edges across project edits @desktop-only (6.4s)
+  ✓   59 [mobile] › tests/browser/projects.spec.mjs:184:1 › reopen migrates only the original Base64 source pair @mobile-only (23.5s)
+  ✓   49 [mobile] › tests/browser/graphics-projects.spec.mjs:549:1 › switching directly between fare and perspective drains the previous project @mobile-only (1.4m)
+  ✓   62 [mobile] › tests/browser/projects.spec.mjs:268:1 › temporal repair follows a relocated output pointer @mobile-only (10.4s)
+  ✓   61 [desktop] › tests/browser/script-module-imports.spec.mjs:69:3 › the editor marks both ordinary script closures before startup and across selection and edits @desktop-only (30.7s)
+(node:2517567) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   64 [mobile] › tests/browser/projects.spec.mjs:286:1 › a returning fare workspace opens Base64 and keeps the old edit recoverable (12.9s)
+  ✓   65 [mobile] › tests/browser/ui_stability.spec.mjs:7:44 › a numeric edit keeps the editor and output viewport stable (13.5s)
+Tower browser failure {"test":"reload migrates stock shaders and keeps an edited archive available for export","project":"mobile","errors":[],"display":{"path":"/","status":"WebGPU stage declarations","executionStatus":"Finished · backends match","inputBytes":11,"panes":[{"id":"execution-output","outputPrefix":"","outputLength":0},{"id":"fast-output","outputPrefix":"","outputLength":0},{"id":"llvm-output","outputPrefix":"","outputLength":0}]}}
+  ✘   63 [mobile] › tests/browser/graphics-projects.spec.mjs:686:1 › reload migrates stock shaders and keeps an edited archive available for export (31.5s)
+(node:2518164) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   67 [mobile] › tests/browser/ui_stability.spec.mjs:7:44 › a numeric recompile keeps the editor and output viewport stable (15.3s)
+(node:2518292) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   66 [mobile] › tests/browser/projects.spec.mjs:326:1 › projects own folders, built-ins, undo, links and execution state (26.8s)
+  ✓   69 [desktop] › tests/browser/diagnostic-delay.spec.mjs:25:1 › new parse errors wait ten seconds from the last edit while analysis continues @desktop-only (4.3s)
+  ✓   71 [desktop] › tests/browser/diagnostic-delay.spec.mjs:41:1 › moving the caret or clicking away reveals errors without waiting for idle (8.9s)
+  ✓   70 [mobile] › tests/browser/projects.spec.mjs:420:1 › switching projects cancels an infinite loop and discards stale output @mobile-only (12.6s)
+  ✓   72 [desktop] › tests/browser/diagnostic-delay.spec.mjs:68:1 › corrected input and document switches discard pending diagnostics (7.4s)
+(node:2518917) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   25 [mobile] › tests/browser/compiler-first-edit.spec.mjs:27:3 › first compiler operation edit matches a full build without shipped objects @mobile-only (4.5m)
+  ✓   68 [mobile] › tests/browser/graphics-projects.spec.mjs:798:1 › an ordinary saved graphics program executes in Graph, Fast and Wasm (26.4s)
+  ✓   75 [mobile] › tests/browser/target-defaults.spec.mjs:30:1 › unknown browser falls back to Windows x64 and unavailable mobile ABI uses WebAssembly @mobile-only (7.0s)
+  ✓   77 [mobile] › tests/browser/target-defaults.spec.mjs:48:1 › pre-update saved selections cannot override Windows plus Wasm defaults @mobile-only (6.2s)
+(node:2519410) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   74 [mobile] › tests/browser/execution.spec.mjs:41:1 › grammar and semicolon diagnostics recover into a working increment program (17.2s)
+  ✓   73 [mobile] › tests/browser/projects.spec.mjs:434:1 › file moves, rename and delete persist, and invalid paths keep the project intact @mobile-only (27.1s)
+  ✓   80 [mobile] › tests/browser/projects.spec.mjs:495:1 › storage errors are visible and project download remains available @mobile-only (3.9s)
+(node:2519819) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   79 [mobile] › tests/browser/execution.spec.mjs:92:1 › infinite execution stays responsive, cancels, and rejects results after edits (8.4s)
+  ✓   81 [desktop] › tests/browser/module-input-errors.spec.mjs:45:3 › warm Execute preserves the first module error and retries failed replacements (tower.wasm) (1.8s)
+  ✓   83 [desktop] › tests/browser/module-input-errors.spec.mjs:45:3 › warm Execute preserves the first module error and retries failed replacements (tower-threads.wasm) (2.4s)
+  ✓   76 [mobile] › tests/browser/graphics-projects.spec.mjs:857:1 › frozen WebGPU modules survive ZIP Open and both workers recompile stale or forged output (30.2s)
+  ✓   82 [mobile] › tests/browser/execution.spec.mjs:114:1 › compile and runtime errors appear inline and clear after editing @mobile-only (5.1s)
+  ✓   22 [desktop] › tests/browser/compiler-first-edit.spec.mjs:27:3 › first compiler comment edit matches a full build without shipped objects @desktop-only (5.2m)
+  ✓   78 [desktop] › tests/browser/projects.spec.mjs:49:38 › Base64 edits publish the recorded stdout changes · optimization false @desktop-only (22.5s)
+  ✓   87 [desktop] › tests/browser/compiler-first-edit.spec.mjs:161:1 › shipped producer requires its manifest and consumers verify the advertised generator @desktop-only (4.0s)
+  ✓   86 [mobile] › tests/browser/execution.spec.mjs:158:1 › automatic execution waits for valid edits, cancels loops and recovers from a runtime trap (14.0s)
+  ✓   88 [desktop] › tests/browser/projects.spec.mjs:110:1 › downloaded Base64 artifacts run on the ordinary host ABI @desktop-only (10.2s)
+  ✓   84 [desktop] › tests/browser/base64-late-reply.spec.mjs:89:47 › bundled late Graph reply after a Base64 deletion @desktop-only (20.3s)
+  ✓   90 [mobile] › tests/browser/execution.spec.mjs:198:1 › auto execution can be disabled, persisted and enabled again @mobile-only (11.1s)
+  ✓   91 [desktop] › tests/browser/projects.spec.mjs:213:1 › temporal input observes ordinary reads and keeps stderr outside the stdout snapshot @desktop-only (15.2s)
+Tower browser failure {"test":"typing resets the quiet period and keeps errors until the replacement result","project":"desktop","errors":[],"display":{"path":"/","status":"Complete · 1 grammar revisions · 3208.9 ms","executionStatus":"Failed · backends match","inputBytes":0,"panes":[{"id":"execution-output","outputPrefix":"","outputLength":0},{"id":"fast-output","outputPrefix":"","outputLength":0},{"id":"llvm-output","outputPrefix":"","outputLength":0}]}}
+  ✘   92 [desktop] › tests/browser/interaction.spec.mjs:55:1 › typing resets the quiet period and keeps errors until the replacement result (14.9s)
+(node:2521122) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   85 [mobile] › tests/browser/graphics-projects.spec.mjs:984:1 › Guarded word transform executes its checked import and reopens its saved packet @mobile-only (41.9s)
+  ✓   93 [mobile] › tests/browser/execution.spec.mjs:218:1 › workspace fits the viewport with output, instructions and errors (19.0s)
+  ✓   94 [desktop] › tests/browser/projects.spec.mjs:286:1 › a returning fare workspace opens Base64 and keeps the old edit recoverable (14.3s)
+  ✓   95 [desktop] › tests/browser/interaction.spec.mjs:89:1 › old semantic errors clear after compilation while a new infinite loop is still running @desktop-only (18.0s)
+  ✓   97 [mobile] › tests/browser/execution.spec.mjs:264:1 › factorial runs off-thread, supports independent targets and reuses idle workers across edits (21.8s)
+  ✓   98 [desktop] › tests/browser/projects.spec.mjs:326:1 › projects own folders, built-ins, undo, links and execution state (23.5s)
+  ✓  100 [mobile] › tests/browser/execution.spec.mjs:418:1 › LLVM loading can be cancelled without obsolete results replacing a new run @mobile-only (14.1s)
+  ✓   96 [mobile] › tests/browser/graphics-projects.spec.mjs:1072:1 › a retired compute readback error leaves the current Bound results intact (40.8s)
+Tower browser failure {"test":"reload restores the selected document and its text together","project":"desktop","errors":[{"ms":27484,"kind":"requestfailed","detail":"GET /tower-llvm.wasm.gz net::ERR_ABORTED"},{"ms":27484,"kind":"requestfailed","detail":"GET /tower-threads.wasm net::ERR_ABORTED"}],"display":{"path":"/","status":"Tower is parsing…","executionStatus":"Updating…","inputBytes":0,"panes":[{"id":"execution-output","outputPrefix":"","outputLength":0},{"id":"fast-output","outputPrefix":"","outputLength":0},{"id":"llvm-output","outputPrefix":"","outputLength":0}]}}
+  ✓  101 [desktop] › tests/browser/projects.spec.mjs:406:1 › whole project ZIP imports large files and exports every file and link input @desktop-only (14.9s)
+  ✘   99 [desktop] › tests/browser/interaction.spec.mjs:114:1 › reload restores the selected document and its text together (30.8s)
+(node:2522369) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  102 [mobile] › tests/browser/execution.spec.mjs:469:1 › saved disabled Wasm is reenabled and warmed even for syntax-only source @mobile-only (11.5s)
+  ✓  104 [desktop] › tests/browser/projects.spec.mjs:427:1 › errors in another project file are named without marking the active source @desktop-only (11.3s)
+  ✓  107 [desktop] › tests/browser/projects.spec.mjs:484:1 › pending link-file reads cannot leak into a different project @desktop-only (4.9s)
+  ✓  105 [desktop] › tests/browser/interaction.spec.mjs:160:1 › timings follow pipeline order and label current-run cached loads; controls share gaps (16.4s)
+  ✓  109 [desktop] › tests/browser/error-bubble.spec.mjs:4:1 › error bubble connects to the marked text at both corners, across wide and wrapped tokens (10.8s)
+(node:2523116) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  108 [desktop] › tests/browser/projects.spec.mjs:510:1 › duplicate dotted imports execute once and track dependency edits from an import-only entry @module-resolution (15.5s)
+  ✓  103 [mobile] › tests/browser/graphics-projects.spec.mjs:1134:1 › a retired Bound frame cannot replace the edited draw in the same project (34.8s)
