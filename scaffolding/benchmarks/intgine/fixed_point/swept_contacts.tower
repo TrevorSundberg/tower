@@ -1,0 +1,50 @@
+import tower;
+import fixed_q32;
+import fixed_vec2;
+import square_root;
+
+struct SweepHit { fraction: FixedQ32; normal: FixedVec2; }
+struct ClipInterval { entry: FixedQ32; exit: FixedQ32; }
+
+fn fixed_sweep_circle(offset: FixedVec2, direction: FixedVec2, length: FixedQ32, radius: FixedQ32, hit: SweepHit*): bool {
+    *hit = {fraction: {raw: 0}, normal: {x: {raw: FixedQ32Unit}, y: {raw: 0}}};
+    var radius_squared = fixed_q32_multiply(radius, radius);
+    var start_squared = fixed_vec2_dot(offset, offset);
+    if start_squared.raw <= radius_squared.raw {
+        if start_squared.raw != 0 { hit.normal = fixed_vec2_divide(offset, fixed_q32_sqrt(start_squared)); }
+        return true;
+    }
+    if length.raw == 0 { return false; }
+    var projection = fixed_q32_negate(fixed_vec2_dot(offset, direction));
+    if projection.raw < 0 || fixed_q32_subtract(projection, radius).raw > length.raw { return false; }
+    var perpendicular = fixed_vec2_cross(offset, direction);
+    var discriminant = fixed_q32_subtract(radius_squared, fixed_q32_multiply(perpendicular, perpendicular));
+    if discriminant.raw < 0 { return false; }
+    var distance = fixed_q32_subtract(projection, fixed_q32_sqrt(discriminant));
+    if distance.raw < 0 || distance.raw > length.raw { return false; }
+    hit.fraction = fixed_q32_divide(distance, length);
+    if radius.raw == 0 {
+        hit.normal = fixed_vec2_scale(direction, {raw: -FixedQ32Unit});
+    } else {
+        hit.normal = fixed_vec2_divide(fixed_vec2_add(offset, fixed_vec2_scale(direction, distance)), radius);
+    }
+    return true;
+}
+
+fn fixed_clip_axis(start: FixedQ32, delta: FixedQ32, extent: FixedQ32, interval: ClipInterval*, normal: FixedQ32*): bool {
+    normal.raw = 0;
+    var lower = fixed_q32_negate(extent);
+    if delta.raw == 0 { return start.raw >= lower.raw && start.raw <= extent.raw; }
+    var near = fixed_q32_divide(fixed_q32_subtract(lower, start), delta);
+    var far = fixed_q32_divide(fixed_q32_subtract(extent, start), delta);
+    var sign = -FixedQ32Unit;
+    if near.raw > far.raw {
+        var swap = near;
+        near = far;
+        far = swap;
+        sign = FixedQ32Unit;
+    }
+    if near.raw >= interval.entry.raw { interval.entry = near; normal.raw = sign; }
+    if far.raw < interval.exit.raw { interval.exit = far; }
+    return interval.entry.raw <= interval.exit.raw;
+}

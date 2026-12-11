@@ -1,0 +1,38 @@
+import tower;
+import projectile;
+import collision_layers;
+import .physics.colliders;
+import .entity_store;
+
+struct SweepGameplayPolicy { filter: ShapeFilter; passes_friends: bool; shooter: i32; }
+
+// Look up component presence, including disabled projectile payloads. The
+// first attached component owns the source even if its player is unassigned.
+fn sweep_projectile_source(C: type, entities: CrudeEntityStore*, entity: CrudeEntityHandle,
+    context: C*, lookup: function(Projectile*, C*, CrudeEntityHandle)): Projectile* {
+    var current = entity;
+    for (var depth: usize = 0; current.generation != 0; ++depth) {
+        if depth >= entities.capacity || !crude_entity_store_is_valid(entities, current) { trap("invalid projectile hierarchy", 1); }
+        var source = lookup(context, current);
+        if source != null { return source; }
+        current = crude_entity_store_parent(entities, current);
+    }
+    return null;
+}
+
+fn swept_gameplay_policy(point: SweptPointShape*, source: Projectile*, friends_block: bool): SweepGameplayPolicy {
+    var policy: SweepGameplayPolicy = {shooter: -1, ..default};
+    if source != null {
+        policy.passes_friends = !friends_block;
+        policy.shooter = convert(i32, source.source_player);
+    }
+    if point.flags == 0 {
+        policy.filter = {layer: point.layer, contacts: point.contacts, collides: point.collides | point.contacts, ..default};
+        return policy;
+    }
+    if source != null {
+        var contacts = projectile_collides_with(true) | StaticLayer | GeneratorLayer;
+        policy.filter = {layer: projectile_layer(policy.shooter, true), contacts: contacts, collides: contacts, ..default};
+    }
+    return policy;
+}

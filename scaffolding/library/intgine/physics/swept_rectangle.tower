@@ -1,0 +1,23 @@
+import tower;
+import circle_rectangle;
+import ...benchmarks.intgine.fixed_point.fixed_q32;
+import ...benchmarks.intgine.fixed_point.fixed_vec2;
+import ...benchmarks.intgine.fixed_point.swept_contacts;
+
+// The caller computes axes once for this rectangle's orientation. The sweep
+// returns its latest entry fraction even when clipping rejects the segment.
+fn swept_rectangle_contact(box: OrientedRectangle*, start: FixedVec2, delta: FixedVec2, hit: SweepHit*): bool {
+    var offset: FixedVec2 = {x: {raw: start.x.raw - box.center.x.raw}, y: {raw: start.y.raw - box.center.y.raw}};
+    var interval: ClipInterval = {exit: {raw: FixedQ32Unit}, ..default};
+    var nx: FixedQ32;
+    var ny: FixedQ32;
+    var intersects = fixed_clip_axis(fixed_vec2_dot(offset, box.axes.x), fixed_vec2_dot(delta, box.axes.x),
+        box.half_width, &interval, &nx) && fixed_clip_axis(fixed_vec2_dot(offset, box.axes.y),
+        fixed_vec2_dot(delta, box.axes.y), box.half_height, &interval, &ny);
+    *hit = {fraction: interval.entry, ..default};
+    if !intersects { return false; }
+    if ny.raw != 0 { nx.raw = 0; }
+    if nx.raw == 0 && ny.raw == 0 { nx.raw = FixedQ32Unit; }
+    hit.normal = fixed_vec2_add(fixed_vec2_scale(box.axes.x, nx), fixed_vec2_scale(box.axes.y, ny));
+    return true;
+}

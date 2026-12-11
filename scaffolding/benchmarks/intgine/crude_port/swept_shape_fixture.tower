@@ -1,0 +1,72 @@
+import tower;
+import reference_trace;
+import fixed_trig;
+import .fixed_point.fixed_q32;
+import .fixed_point.fixed_vec2;
+import .fixed_point.square_root;
+import .fixed_point.swept_contacts;
+import ...library.intgine.physics.circle_rectangle;
+import ...library.intgine.physics.swept_rectangle;
+import ...library.intgine.physics.swept_rectangle_abi;
+
+fn record_sweep(trace: ReferenceTrace*, intersected: bool, hit: SweepHit*): void {
+    observe(trace, &intersected); observe(trace, &hit.fraction.raw);
+    observe(trace, &hit.normal.x.raw); observe(trace, &hit.normal.y.raw);
+}
+
+fn sweep_case(trace: ReferenceTrace*, inputs: bool, box: OrientedRectangle*, rotation: i64,
+        start: FixedVec2, delta: FixedVec2): void {
+    if inputs {
+        observe(trace, &start.x.raw); observe(trace, &start.y.raw); observe(trace, &delta.x.raw); observe(trace, &delta.y.raw);
+        observe(trace, &box.center.x.raw); observe(trace, &box.center.y.raw);
+        observe(trace, &box.half_width.raw); observe(trace, &box.half_height.raw); observe(trace, &rotation);
+        return;
+    }
+    var hit: SweepHit;
+    var intersects = swept_rectangle_contact(box, start, delta, &hit);
+    record_sweep(trace, intersects, &hit);
+    var offset: FixedVec2 = {x: {raw: start.x.raw - box.center.x.raw}, y: {raw: start.y.raw - box.center.y.raw}};
+    var abi: SweptImpactV1;
+    var flag = intgine_swept_rectangle_v1(offset.x.raw, offset.y.raw, delta.x.raw, delta.y.raw,
+        box.half_width.raw, box.half_height.raw, box.axes.x.x.raw, box.axes.y.x.raw, &abi, convert(u32, sizeof(abi)));
+    if flag != (intersects ? 1 : 0) || abi.fraction != hit.fraction.raw || abi.normal_x != hit.normal.x.raw ||
+        abi.normal_y != hit.normal.y.raw { trap("swept rectangle ABI differs", 1); }
+    var length = fixed_q32_sqrt(fixed_vec2_dot(delta, delta));
+    var direction: FixedVec2 = default;
+    if length.raw != 0 { direction = fixed_vec2_divide(delta, length); }
+    intersects = fixed_sweep_circle(offset, direction, length, box.half_width, &hit);
+    record_sweep(trace, intersects, &hit);
+}
+
+fn check_swept_shapes(trace: ReferenceTrace*, inputs: bool): void {
+    var guard: i64[4] = {11, 22, 33, 44};
+    var out = bits(SweptImpactV1*, &guard[0]);
+    var bytes = convert(u32, sizeof(SweptImpactV1));
+    if bytes != 24 || intgine_swept_rectangle_v1(0,0,0,0,0,0,0,0,null,bytes) != -1 ||
+        intgine_swept_rectangle_v1(0,0,0,0,0,0,0,0,out,bytes-1) != -1 ||
+        intgine_swept_rectangle_v1(0,0,0,0,0,0,0,0,bits(SweptImpactV1*, bits(u8*, out)+1),bytes) != -1 ||
+        guard[0] != 11 || guard[1] != 22 || guard[2] != 33 || guard[3] != 44 { trap("swept rectangle ABI bounds", 1); }
+    var u = FixedQ32Unit;
+    var starts: i64[9] = {-3*u, -u-1, -u, -u+1, 0, u-1, u, u+1, 3*u};
+    var motions: FixedVec2[9] = {default, {x: {raw: 2*u}, ..default}, {x: {raw: -2*u}, ..default},
+        {y: {raw: 2*u}, ..default}, {y: {raw: -2*u}, ..default}, {x: {raw: 4*u}, y: {raw: 4*u}},
+        {x: {raw: -4*u}, y: {raw: 4*u}}, {x: {raw: 32768*u}, y: {raw: -3*u}},
+        {x: {raw: 1}, y: {raw: -1}}};
+    var angles: i64[7] = {0, FixedQuarterPiRaw, -FixedHalfPiRaw, FixedPiRaw, 1, 8637731, -930770949};
+    var sizes: FixedVec2[3] = {default, {x: {raw: u}, y: {raw: u}}, {x: {raw: 2*u}, y: {raw: u/2}}};
+    for (var a: usize = 0; a < countof(angles); ++a) {
+        var box: OrientedRectangle = {center: {x: {raw: 11*u+37}, y: {raw: -5*u-11}},
+            axes: rectangle_axes({raw: angles[a]}), ..default};
+        for (var s: usize = 0; s < countof(sizes); ++s) {
+            box.half_width = sizes[s].x; box.half_height = sizes[s].y;
+            for (var x: usize = 0; x < countof(starts); ++x) {
+                for (var y: usize = 0; y < countof(starts); ++y) {
+                    var start: FixedVec2 = {x: {raw: box.center.x.raw + starts[x]}, y: {raw: box.center.y.raw + starts[y]}};
+                    for (var m: usize = 0; m < countof(motions); ++m) {
+                        sweep_case(trace, inputs, &box, angles[a], start, motions[m]);
+                    }
+                }
+            }
+        }
+    }
+}

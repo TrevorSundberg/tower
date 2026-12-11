@@ -1,0 +1,36 @@
+import tower;
+import colliders;
+import .entity_store;
+import .transform_store;
+import ..fixed_point.fixed_q32;
+import ....library.intgine.inline_list;
+import ....library.intgine.physics.sweep_query;
+
+struct SweepReceiver { entity: CrudeEntityHandle; contacts: InlineList(ColliderContact, 6)*; }
+
+// The coordinator publishes in swept-point order while its shape views and
+// generation handles are live. Multiple points may write the same contact list.
+fn publish_swept_contact(entities: CrudeEntityStore*, transforms: CrudeTransformStore*, owner: CrudeEntityHandle,
+    point: SweptPointShape*, selected: SweepSelection*, target: SweepReceiver): void {
+    if !crude_entity_store_is_valid(entities, owner) { trap("stale swept point", 1); }
+    if selected.group >= 0 && (!crude_entity_store_is_valid(entities, target.entity) ||
+        convert(i32, target.entity.index) != selected.entity || (selected.other_contact && target.contacts == null)) {
+        trap("invalid swept contact receiver", 1);
+    }
+    point.hit = default;
+    if selected.group >= 0 {
+        if selected.point_contact {
+            swept_contact_add(&point.hit, {other: convert(i16, selected.entity), shape: convert(ShapeKind, selected.kind),
+                normal: selected.impact.normal, ..default});
+        }
+        if selected.other_contact {
+            var contact: ColliderContact = {other: convert(i16, owner.index), shape: ShapeKind.SweptPoint,
+                normal: {x: fixed_q32_negate(selected.impact.normal.x), y: fixed_q32_negate(selected.impact.normal.y)}, ..default};
+            inline_list_push(target.contacts, contact);
+        }
+        var world = crude_transform_store_world(transforms, entities, owner);
+        world.position = selected.end;
+        crude_transform_store_set_world(transforms, entities, owner, world);
+    }
+    point.previous = selected.end;
+}

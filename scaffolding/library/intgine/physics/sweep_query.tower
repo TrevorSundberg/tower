@@ -1,0 +1,96 @@
+import tower;
+import circle_rectangle;
+import swept_rectangle;
+import ...benchmarks.intgine.fixed_point.fixed_q32;
+import ...benchmarks.intgine.fixed_point.fixed_vec2;
+import ...benchmarks.intgine.fixed_point.square_root;
+import ...benchmarks.intgine.fixed_point.swept_contacts;
+
+struct SweepRotation { cosine: FixedQ32; sine: FixedQ32; initialized: bool; }
+
+// A borrowed broadphase group. Every column covers count dense slots and
+// order lists those slots by increasing left bound. Circle groups omit the
+// rectangle columns. Static groups omit the receive-contact mask.
+struct SweepGroup {
+    count: i32; kind: u8; entities: i16*; order: i32*;
+    x: FixedQ32*; y: FixedQ32*; extent: FixedQ32*; min_x: FixedQ32*; max_x: FixedQ32*;
+    half_width: FixedQ32*; half_height: FixedQ32*; rotation: FixedQ32*; axes: SweepRotation*;
+    layers: i32*; collides: i32*; contacts: i32*;
+}
+
+struct SweepSegment {
+    start: FixedVec2; end: FixedVec2;
+    entity: i32; ignored_entity: i32; layer: i32; collides: i32; contacts: i32;
+}
+
+struct SweepSelection {
+    group: i32; dense: i32; entity: i32; kind: u8;
+    point_contact: bool; other_contact: bool;
+    pairs: i32; narrow_tests: i32;
+    impact: SweepHit; end: FixedVec2;
+}
+
+// The coordinator owns all column storage until readers finish. The query
+// can share even a cold cache across workers: it computes missing axes
+// privately and leaves their publication to the coordinator.
+fn select_swept_contact(C: type, segment: SweepSegment*, groups: SweepGroup*, count: i32,
+    context: C*, reject_entity: function(bool, C*, i32)): SweepSelection {
+    var result: SweepSelection = {group: -1, dense: -1, entity: -1, end: segment.end,
+        impact: {fraction: {raw: FixedQ32Unit}, ..default}, ..default};
+    var delta = fixed_vec2_subtract(segment.end, segment.start);
+    var min_x = segment.start.x.raw < segment.end.x.raw ? segment.start.x.raw : segment.end.x.raw;
+    var max_x = segment.start.x.raw > segment.end.x.raw ? segment.start.x.raw : segment.end.x.raw;
+    var min_y = segment.start.y.raw < segment.end.y.raw ? segment.start.y.raw : segment.end.y.raw;
+    var max_y = segment.start.y.raw > segment.end.y.raw ? segment.start.y.raw : segment.end.y.raw;
+    var layers = segment.collides | segment.contacts;
+    var length: FixedQ32;
+    var direction: FixedVec2 = default;
+    var measured = false;
+    for (var g: i32 = 0; g < count; ++g) {
+        var group = &groups[g];
+        for (var i: i32 = 0; i < group.count; ++i) {
+            var j = group.order[i];
+            if j < 0 || j >= group.count { trap("invalid swept broadphase order", 1); }
+            if group.min_x[j].raw > max_x { break; }
+            var extent = group.extent[j];
+            if group.max_x[j].raw < min_x || group.y[j].raw + extent.raw < min_y ||
+                group.y[j].raw - extent.raw > max_y { continue; }
+            ++result.pairs;
+            var entity = convert(i32, group.entities[j]);
+            if entity == segment.entity || entity == segment.ignored_entity || (layers & group.layers[j]) == 0 ||
+                (group.collides[j] & segment.layer) == 0 || (reject_entity != null && reject_entity(context, entity)) { continue; }
+            ++result.narrow_tests;
+            var center: FixedVec2 = {x: group.x[j], y: group.y[j]};
+            var hit: SweepHit;
+            var intersects: bool;
+            if group.half_width == null {
+                if !measured {
+                    length = fixed_q32_sqrt(fixed_vec2_dot(delta, delta));
+                    if length.raw != 0 { direction = fixed_vec2_divide(delta, length); }
+                    measured = true;
+                }
+                intersects = fixed_sweep_circle(fixed_vec2_subtract(segment.start, center), direction, length, extent, &hit);
+            } else {
+                var box: OrientedRectangle = {center: center, half_width: group.half_width[j], half_height: group.half_height[j],
+                    ..default};
+                if group.axes != null && group.axes[j].initialized {
+                    box.axes = rectangle_axes_from_trig(group.axes[j].cosine, group.axes[j].sine);
+                } else {
+                    box.axes = rectangle_axes(group.rotation[j]);
+                }
+                intersects = swept_rectangle_contact(&box, segment.start, delta, &hit);
+            }
+            if !intersects || hit.fraction.raw > result.impact.fraction.raw { continue; }
+            if result.group >= 0 && hit.fraction.raw == result.impact.fraction.raw && entity >= result.entity { continue; }
+            result.group = g;
+            result.dense = j;
+            result.entity = entity;
+            result.kind = group.kind;
+            result.impact = hit;
+            result.point_contact = (segment.contacts & group.layers[j]) != 0;
+            result.other_contact = group.contacts != null && (group.contacts[j] & segment.layer) != 0;
+        }
+    }
+    if result.group >= 0 { result.end = fixed_vec2_add(segment.start, fixed_vec2_scale(delta, result.impact.fraction)); }
+    return result;
+}

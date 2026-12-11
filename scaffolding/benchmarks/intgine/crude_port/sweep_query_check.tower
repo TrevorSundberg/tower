@@ -1,0 +1,144 @@
+import tower;
+import fixed_trig;
+import reference_trace;
+import physics.swept_system;
+import physics.colliders;
+import circle_scene_fixture;
+import entity_store;
+import transform_store;
+import switchable_components;
+import ...library.entities;
+import ...library.entity_types;
+import ...host.memory;
+import ...host.work_portable;
+import .fixed_point.fixed_q32;
+import ...library.intgine.physics.sweep_query;
+
+struct RejectedEntity { entity: i32; calls: i32; }
+fn skip_entity(context: RejectedEntity*, entity: i32): bool {
+    ++context.calls;
+    return entity == context.entity;
+}
+fn require(condition: bool, message: u8*): void { if !condition { trap(message, 1); } }
+
+var u = FixedQ32Unit;
+var ids: i16[3] = {4, 12, 30};
+var order: i32[3] = {1, 0, 2};
+var centers: FixedQ32[3] = {default, default, {raw: 20*u}};
+var zeros: FixedQ32[3] = default;
+var radii: FixedQ32[3] = {{raw: u}, {raw: u}, {raw: u}};
+var low: FixedQ32[3] = {{raw: -u}, {raw: -u}, {raw: 19*u}};
+var high: FixedQ32[3] = {{raw: u}, {raw: u}, {raw: 21*u}};
+var layers: i32[3] = {2, 2, 2};
+var accepts: i32[3] = {1, 1, 1};
+var kind_circle: u8 = 1;
+var kind_box: u8 = 4;
+var groups: SweepGroup[2] = default;
+groups[0] = {count: convert(i32, countof(ids)), kind: kind_circle, entities: &ids[0], order: &order[0],
+    x: &centers[0], y: &zeros[0], extent: &radii[0], min_x: &low[0], max_x: &high[0],
+    layers: &layers[0], collides: &accepts[0], contacts: &accepts[0], ..default};
+var box_id: i16 = 3;
+var first: i32 = 0;
+var angle: FixedQ32 = default;
+var cache: SweepRotation = {cosine: {raw: u}, initialized: true, ..default};
+groups[1] = {count: 1, kind: kind_box, entities: &box_id, order: &first, x: &zeros[0], y: &zeros[0],
+    extent: &radii[0], min_x: &low[0], max_x: &high[0], half_width: &radii[0], half_height: &radii[0],
+    rotation: &angle, axes: &cache, layers: &layers[0], collides: &accepts[0], ..default};
+var query: SweepSegment = {start: {x: {raw: -3*u}, ..default}, end: {x: {raw: u}, ..default},
+    layer: 1, contacts: 2, entity: 99, ignored_entity: -1, ..default};
+var policy: RejectedEntity = {entity: -1, ..default};
+var picked = select_swept_contact(&query, &groups[0], convert(i32, countof(groups)), &policy, skip_entity);
+require(picked.group == 1 && picked.dense == 0 && picked.entity == 3 && picked.kind == kind_box &&
+    picked.end.x.raw == -u && picked.impact.fraction.raw == u/2 && picked.impact.normal.x.raw == -u &&
+    picked.point_contact && !picked.other_contact && picked.pairs == 3 && picked.narrow_tests == 3 && policy.calls == 3,
+    "nearest cross-group tie or directional static contact");
+box_id = 4;
+picked = select_swept_contact(&query, &groups[0], 2, &policy, skip_entity);
+require(picked.group == 0 && picked.entity == 4 && picked.dense == 0 && picked.other_contact,
+    "first group must win equal fraction and entity");
+query.ignored_entity = 4;
+query.entity = 12;
+picked = select_swept_contact(&query, &groups[0], 2, &policy, skip_entity);
+require(picked.group == -1 && picked.pairs == 3 && picked.narrow_tests == 0 && picked.end.x.raw == u,
+    "self and ignored entities must preserve the original end");
+query.entity = 99;
+policy.entity = 12;
+picked = select_swept_contact(&query, &groups[0], 2, &policy, skip_entity);
+require(picked.group == -1 && picked.narrow_tests == 0, "caller exclusion must precede narrow phase");
+query.ignored_entity = -1;
+policy.entity = -1;
+query.contacts = 0;
+query.collides = 2;
+picked = select_swept_contact(&query, &groups[0], 1, &policy, skip_entity);
+require(picked.entity == 4 && !picked.point_contact && picked.other_contact, "asymmetric contact notification");
+query.layer = 16;
+picked = select_swept_contact(&query, &groups[0], 2, &policy, skip_entity);
+require(picked.narrow_tests == 0 && picked.group == -1, "candidate collision mask");
+query.layer = 1;
+query.start.y.raw = 2*u;
+query.end.y.raw = 2*u;
+picked = select_swept_contact(&query, &groups[0], 2, &policy, skip_entity);
+require(picked.pairs == 0, "vertical broadphase rejection");
+query.start = default;
+query.end = default;
+angle.raw = FixedHalfPiRaw;
+cache = {sine: {raw: u}, initialized: true, ..default};
+picked = select_swept_contact(&query, &groups[1], 1, &policy, skip_entity);
+require(picked.entity == 4 && picked.impact.fraction.raw == 0 && picked.impact.normal.y.raw == -u,
+    "cached rotated initial overlap");
+groups[1].axes = null;
+picked = select_swept_contact(&query, &groups[1], 1, &policy, skip_entity);
+require(picked.entity == 4 && picked.impact.normal.y.raw == -u, "cold rectangle axes");
+if getenv("INTGINE_SWEEP_INVALID_ORDER") != null {
+    order[0] = groups[0].count;
+    select_swept_contact(&query, &groups[0], 1, &policy, skip_entity);
+}
+
+// Publish a real query through the simulation's hierarchy and ECS components.
+var scene: CircleScene = default;
+open_scene(&scene, 16);
+var parent = add_member(&scene, {position: {x: {raw: 7*u}, ..default}, ..default});
+var moving = add_member(&scene, {position: {x: {raw: -6*u}, ..default}, rotation: {raw: 27}});
+var target = add_member(&scene, default);
+var owner = &scene.sim.entities;
+var transforms = &scene.sim.world.transforms;
+crude_entity_store_set_parent(owner, moving.id, parent.id);
+var point_kind = register_switchable(SweptPointShape, scene.store, null);
+var point = add_switchable(moving.node, point_kind, {previous: {x: {raw: -3*u}, ..default}, has_previous: 1, ..default}, true);
+var circle = add_switchable(target.node, scene.sim.world.kinds.mobile, default, true);
+ids[0] = convert(i16, target.id.index);
+first = 0;
+groups[0].count = 1;
+groups[0].order = &first;
+query = {start: point.previous, end: crude_transform_store_world(transforms, owner, moving.id).position,
+    entity: convert(i32, moving.id.index), layer: 1, contacts: 2, ignored_entity: -1, ..default};
+picked = select_swept_contact(&query, &groups[0], 1, &policy, skip_entity);
+var receiver: SweepReceiver = {entity: target.id, contacts: &circle.hits};
+if getenv("INTGINE_SWEEP_STALE_TARGET") != null {
+    ++receiver.entity.generation;
+    publish_swept_contact(owner, transforms, moving.id, point, &picked, receiver);
+}
+publish_swept_contact(owner, transforms, moving.id, point, &picked, receiver);
+var pose = crude_transform_store_world(transforms, owner, moving.id);
+require(point.hit.count == 1 && point.hit.contact.other == ids[0] && point.hit.contact.shape == ShapeKind.Circle &&
+    point.hit.contact.normal.x.raw == -u && point.previous.x.raw == -u && pose.position.x.raw == -u &&
+    pose.rotation.raw == 27 && circle.hits.count == 1 && circle.hits.items[0].shape == ShapeKind.SweptPoint &&
+    circle.hits.items[0].other == convert(i16, moving.id.index) && circle.hits.items[0].normal.x.raw == u,
+    "published impact, reciprocal normal or child world transform");
+for (var i: usize = 1; i < countof(circle.hits.items); ++i) {
+    publish_swept_contact(owner, transforms, moving.id, point, &picked, receiver);
+}
+circle.hits.items[0].other = -7;
+publish_swept_contact(owner, transforms, moving.id, point, &picked, receiver);
+require(convert(usize, circle.hits.count) == countof(circle.hits.items) && circle.hits.items[0].other == -7,
+    "a full receiver must preserve its first contacts");
+query.layer = 16;
+query.end.x.raw = 12*u;
+picked = select_swept_contact(&query, &groups[0], 1, &policy, skip_entity);
+publish_swept_contact(owner, transforms, moving.id, point, &picked, default);
+require(point.hit.count == 0 && point.hit.contact.normal.x.raw == 0 && point.has_previous == 1 &&
+    point.previous.x.raw == 12*u && crude_transform_store_world(transforms, owner, moving.id).position.x.raw == -u &&
+    convert(usize, circle.hits.count) == countof(circle.hits.items), "miss must clear point contact, advance history and preserve world transform");
+entity_release(moving.node); entity_release(target.node); entity_release(parent.node);
+release_switchable(&point_kind); close_scene(&scene);
+print(1);

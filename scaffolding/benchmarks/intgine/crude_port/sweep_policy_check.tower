@@ -1,0 +1,112 @@
+import tower;
+import simulation_components;
+import switchable_components;
+import reference_trace;
+import circle_scene_fixture;
+import entity_store;
+import gameplay.projectile;
+import gameplay.swept_filter;
+import physics.colliders;
+import physics.swept_system;
+import transform_store;
+import ...library.intgine.physics.sweep_query;
+import .fixed_point.fixed_q32;
+import ...library.entities;
+import ...library.entity_types;
+import ...host.memory;
+import ...host.work_portable;
+
+struct SourceFixture { nodes: Entity*[4]; projectiles: SwitchableKind(Projectile); }
+fn fixture_projectile(fixture: SourceFixture*, handle: CrudeEntityHandle): Projectile* {
+    if handle.index >= countof(fixture.nodes) { trap("sweep source outside fixture", 1); }
+    var cell = entity_component_get(fixture.nodes[handle.index], fixture.projectiles.row.entity);
+    if cell == null { return null; }
+    return &bits(SwitchableValue(Projectile)*, entity_component_data(cell)).value;
+}
+
+var scene: CircleScene = default;
+open_scene(&scene, 16);
+var fixture: SourceFixture = {projectiles: register_projectiles(scene.store), ..default};
+var members: Member[countof(fixture.nodes)];
+for (var i: usize = 0; i < countof(members); ++i) {
+    members[i] = add_member(&scene, default);
+    fixture.nodes[members[i].id.index] = members[i].node;
+}
+var entities = &scene.sim.entities;
+crude_entity_store_set_parent(entities, members[2].id, members[1].id);
+crude_entity_store_set_parent(entities, members[3].id, members[2].id);
+var parent = add_switchable(members[1].node, fixture.projectiles, default, true);
+var child = add_switchable(members[3].node, fixture.projectiles, default, false);
+var cases = reference_trace("INTGINE_SWEEP_POLICY_INPUTS");
+var output = reference_trace("INTGINE_SWEEP_POLICY_TRACE");
+var hits = reference_trace("INTGINE_SWEEP_POLICY_HITS");
+var receiver = add_member(&scene, default);
+var wall = add_member(&scene, default);
+var boxes = register_switchable(RectangleShape, scene.store, null);
+var rect = add_switchable(receiver.node, boxes, {half_width: {raw: FixedQ32Unit}, half_height: {raw: FixedQ32Unit},
+    filter: {layer: 3, collides: -1, contacts: -1, ..default}, ..default}, true);
+var point_kind = register_switchable(SweptPointShape, scene.store, null);
+for (var i: usize = 0; i < countof(members); ++i) { add_switchable(members[i].node, point_kind, default, true); }
+var target_id = convert(i16, receiver.id.index);
+var dense: i32 = 0;
+var zero: FixedQ32 = default;
+var extent: FixedQ32 = {raw: rect.half_width.raw + rect.half_height.raw};
+var left = fixed_q32_negate(extent);
+var group: SweepGroup = {kind: convert(u8, ShapeKind.Rectangle), count: 1, order: &dense, entities: &target_id,
+    x: &zero, y: &zero, min_x: &left, max_x: &extent, extent: &extent,
+    half_width: &rect.half_width, half_height: &rect.half_height, rotation: &rect.rotation,
+    layers: &rect.filter.layer, collides: &rect.filter.collides, contacts: &rect.filter.contacts, ..default};
+var wall_id = convert(i16, wall.id.index);
+var groups: SweepGroup[2] = {group, group};
+groups[1].entities = &wall_id;
+groups[1].kind = convert(u8, ShapeKind.StaticRectangle);
+groups[1].contacts = null;
+var owners: i16[3] = {-1, 0, 1};
+var flags: i32[3] = {0, 1, 8};
+for (var f: usize = 0; f < countof(flags); ++f) {
+    for (var i: usize = 0; i < countof(members); ++i) {
+        for (var s: usize = 0; s < countof(owners); ++s) {
+            parent.source_player = owners[s];
+            child.source_player = owners[(s + 1) % countof(owners)];
+            var source = sweep_projectile_source(entities, members[i].id, &fixture, fixture_projectile);
+            var wanted = i == 0 ? null : (i == 3 ? child : parent);
+            if source != wanted { trap("wrong projectile ancestor", 1); }
+            for (var b: i32 = 0; b < 2; ++b) {
+                var index = convert(i32, i);
+                var lane = convert(i32, owners[s]);
+                var other_lane = convert(i32, child.source_player);
+                if cases.write {
+                    observe(&cases, &flags[f]); observe(&cases, &index); observe(&cases, &lane);
+                    observe(&cases, &other_lane); observe(&cases, &b); continue;
+                }
+                var point = enabled_component(members[i].node, point_kind);
+                *point = {layer: 64, collides: 128, contacts: 1, flags: flags[f], ..default};
+                var policy = swept_gameplay_policy(point, source, b != 0);
+                var shooter = policy.passes_friends ? policy.shooter : -1;
+                observe(&output, &policy.filter.layer); observe(&output, &policy.filter.collides);
+                observe(&output, &policy.filter.contacts); observe(&output, &policy.passes_friends); observe(&output, &shooter);
+                var transforms = &scene.sim.world.transforms;
+                var owner = members[i].id;
+                var endpoint: CrudeTransform = {position: {x: {raw: FixedQ32Unit}, ..default}, ..default};
+                crude_transform_store_set_world(transforms, entities, owner, endpoint);
+                capture_sweep(point, {x: {raw: -3*FixedQ32Unit}, ..default});
+                var segment: SweepSegment = {start: point.previous, end: endpoint.position, entity: convert(i32, owner.index),
+                    ignored_entity: -1, contacts: policy.filter.contacts, collides: policy.filter.collides, layer: policy.filter.layer};
+                var selected = select_swept_contact(u8, &segment, &groups[0], convert(i32, countof(groups)), null, null);
+                if selected.group > 0 { trap("later tied wall replaced first rectangle", 1); }
+                rect.hits = default;
+                publish_swept_contact(entities, transforms, owner, point, &selected, {entity: receiver.id, contacts: &rect.hits});
+                var point_count = convert(i32, point.hit.count);
+                var box_count = convert(i32, rect.hits.count);
+                observe(&hits, &point_count); observe(&hits, &box_count); observe(&hits, &point.previous.x.raw);
+            }
+        }
+    }
+}
+for (var i: usize = 0; i < countof(members); ++i) { entity_release(members[i].node); }
+entity_release(wall.node); entity_release(receiver.node);
+release_switchable(&point_kind); release_switchable(&boxes); release_switchable(&fixture.projectiles); close_scene(&scene);
+if !cases.write {
+    if output.checksum != 2742932892 || hits.checksum != 1424016810 { trap("swept gameplay policy differs from standalone Intgine", 1); }
+    if !output.write && !hits.write { print(output.checksum); }
+}

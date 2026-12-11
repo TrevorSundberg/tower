@@ -5,6 +5,14 @@ import ...library.intgine.physics.circle_rectangle_abi;
 import .fixed_point.fixed_q32;
 import .fixed_point.fixed_vec2;
 import fixed_trig;
+import swept_shape_fixture;
+
+var sweep_trace = reference_trace("INTGINE_SWEPT_SHAPE_TRACE");
+var sweep_inputs = getenv("INTGINE_SWEPT_SHAPE_INPUTS") != null;
+if sweep_inputs { sweep_trace.write = true; }
+check_swept_shapes(&sweep_trace, sweep_inputs);
+if !sweep_inputs && sweep_trace.checksum != 3617962378 { trap("swept shape contacts differ from standalone Intgine", 1); }
+if sweep_trace.write { return; }
 
 var coordinates: i64[9] = {-3*FixedQ32Unit, -2*FixedQ32Unit, -FixedQ32Unit,
     -1, 0, 1, FixedQ32Unit, 2*FixedQ32Unit, 3*FixedQ32Unit};

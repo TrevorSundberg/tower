@@ -1,0 +1,21 @@
+import tower;
+import circle_rectangle;
+import swept_rectangle;
+import ...benchmarks.intgine.fixed_point.swept_contacts;
+
+struct SweptImpactV1 { fraction: i64; normal_x: i64; normal_y: i64; }
+
+// Signed Q32.32 offset from the rectangle center, segment displacement,
+// half extents and the caller's cached cosine/sine. A miss can advance the
+// entry fraction while returning a zero normal. Invalid storage returns -1.
+export fn intgine_swept_rectangle_v1(x: i64, y: i64, dx: i64, dy: i64,
+    width: i64, height: i64, cosine: i64, sine: i64, output: SweptImpactV1*, capacity_bytes: u32): i32 {
+    if output == null || bits(usize, output) % alignof(SweptImpactV1) != 0 ||
+        convert(usize, capacity_bytes) < sizeof(SweptImpactV1) { return -1; }
+    var box: OrientedRectangle = {half_width: {raw: width}, half_height: {raw: height},
+        axes: rectangle_axes_from_trig({raw: cosine}, {raw: sine}), ..default};
+    var hit: SweepHit;
+    var intersects = swept_rectangle_contact(&box, {x: {raw: x}, y: {raw: y}}, {x: {raw: dx}, y: {raw: dy}}, &hit);
+    *output = {fraction: hit.fraction.raw, normal_x: hit.normal.x.raw, normal_y: hit.normal.y.raw};
+    return intersects ? 1 : 0;
+}

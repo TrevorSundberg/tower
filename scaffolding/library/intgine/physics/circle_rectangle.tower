@@ -9,10 +9,13 @@ struct RectangleAxes { x: FixedVec2; y: FixedVec2; }
 struct OrientedRectangle { center: FixedVec2; half_width: FixedQ32; half_height: FixedQ32; axes: RectangleAxes; }
 struct RectangleContact { normal: FixedVec2; overlap: FixedQ32; }
 
+fn rectangle_axes_from_trig(cosine: FixedQ32, sine: FixedQ32): RectangleAxes {
+    return {x: {x: cosine, y: fixed_q32_negate(sine)}, y: {x: sine, y: cosine}};
+}
+
 fn rectangle_axes(rotation: FixedQ32): RectangleAxes {
     var sine = intgine_sin(rotation);
-    var cosine = intgine_cos(rotation);
-    return {x: {x: cosine, y: fixed_q32_negate(sine)}, y: {x: sine, y: cosine}};
+    return rectangle_axes_from_trig(intgine_cos(rotation), sine);
 }
 
 fn circle_rectangle_contact(box: OrientedRectangle*, center: FixedVec2, radius: FixedQ32,
