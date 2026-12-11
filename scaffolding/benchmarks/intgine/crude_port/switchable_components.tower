@@ -169,6 +169,12 @@ fn clone_switchable_subtree(T: type, C: type, entities: CrudeEntityStore*, map: 
 fn component_is_enabled(T: type, node: Entity*, kind: SwitchableKind(T)): bool {
     return enabled_component(node, kind) != null;
 }
+fn attached_component(T: type, node: Entity*, kind: SwitchableKind(T)): T* {
+    if node == null || kind.row.entity == null { return null; }
+    var cell = entity_component_get(node, kind.row.entity);
+    if cell == null { return null; }
+    return &bits(SwitchableValue(T)*, entity_component_data(cell)).value;
+}
 fn enabled_component(T: type, node: Entity*, kind: SwitchableKind(T)): T* {
     var component = entity_component_get(node, kind.row.entity);
     if component == null { return null; }

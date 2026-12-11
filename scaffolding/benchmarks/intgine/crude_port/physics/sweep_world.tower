@@ -13,14 +13,20 @@ import ....library.entity_types;
 import ....library.vector;
 import ....library.intgine.physics.sweep_query;
 import ....library.intgine.physics.sweep_broadphase;
+import ....library.intgine.physics.collision_bounds;
 
-struct SweepWorldGroup { columns: SweepGroupOwner; receivers: vector(SweepReceiver); }
+var CollisionGroupCount: usize = 4;
+
+struct SweepWorldGroup { columns: SweepGroupOwner; receivers: vector(SweepReceiver); bounds: CollisionBounds; response: vector(i32); }
 struct SweepPointInput { owner: CrudeEntityHandle; point: SweptPointShape*; end: FixedVec2; }
 struct SweepWorld {
-    groups: SweepWorldGroup[4]; views: SweepGroup[4]; pin: EntityView*;
+    groups: SweepWorldGroup[CollisionGroupCount]; views: SweepGroup[CollisionGroupCount]; pin: EntityView*;
     points: vector(SweepPointInput);
 }
-struct SweepTotals { points: usize; pairs: usize; narrow_tests: usize; hits: usize; }
+struct SweepTotals {
+    points: usize; pairs: usize; narrow_tests: usize; hits: usize;
+    static_circles: usize; static_rectangles: usize;
+}
 
 // The coordinator freezes identities, transforms, collider payloads and filters
 // during preparation. Workers only read views. Receiver pointers are private
@@ -28,18 +34,23 @@ struct SweepTotals { points: usize; pairs: usize; narrow_tests: usize; hits: usi
 fn gather_sweep_group(T: type, C: type, group: SweepWorldGroup*, kind: SwitchableKind(T), tag: ShapeKind,
     describe: function(PointShape, T*), identity: ComponentKind(CrudeEntityHandle),
     entities: CrudeEntityStore*, transforms: CrudeTransformStore*, context: C*,
-    resolve: function(ShapeFilter, C*, Entity*, CircleShape*)): bool {
+    resolve: function(ShapeFilter, C*, Entity*, CircleShape*), collect_response: bool): bool {
     var n = entity_query_count(kind.row.entity);
     var rectangle = T == RectangleShape || T == StaticRectangleShape;
     var moving = T == RectangleShape || T == CircleShape;
     group.receivers.length = 0;
+    group.bounds = default;
+    group.response.length = 0;
+    var response = collect_response && T != StaticCircleShape;
+    if response && !vector_reserve(&group.response, n) { return false; }
     if !reserve_sweep_group(&group.columns, convert(u8, tag), rectangle, moving, n) ||
         !vector_reserve(&group.receivers, n) { return false; }
     for (var i: usize = 0; i < n; ++i) {
         var cell = entity_query_at(kind.row.entity, i);
+        var node = entity_component_owner(cell);
+        if node.stage != null { return false; }
         var row = bits(SwitchableValue(T)*, entity_component_data(cell));
         if !row.enabled { continue; }
-        var node = entity_component_owner(cell);
         var id = *sim_component(node, identity);
         if !crude_entity_store_is_valid(entities, id) { trap("stale swept collider", 1); }
         if !crude_entity_store_is_enabled(entities, id) { continue; }
@@ -56,6 +67,19 @@ fn gather_sweep_group(T: type, C: type, group: SweepWorldGroup*, kind: Switchabl
         append_sweep_body(&group.columns, {center: pose.position, half_size: shape.half_size,
             rotation: fixed_q32_add(pose.rotation, shape.rotation), entity: short_id, layer: filter.layer,
             collides: filter.collides | contacts, contacts: contacts});
+        if T != RectangleShape {
+            var dense = group.columns.view.count - 1;
+            var extent = group.columns.view.extent[dense].raw;
+            include_collision_bounds(&group.bounds, {min_x: group.columns.view.min_x[dense].raw,
+                max_x: group.columns.view.max_x[dense].raw, min_y: pose.position.y.raw - extent,
+                max_y: pose.position.y.raw + extent, populated: true});
+        }
+        if response {
+            var flags = filter.separates;
+            if T == RectangleShape { flags = bits(RectangleShape*, &row.value).flags; }
+            if T == StaticRectangleShape { flags = bits(StaticRectangleShape*, &row.value).flags; }
+            group.response.data[group.response.length++] = flags;
+        }
         var receiver: SweepReceiver = {entity: id, ..default};
         if T == CircleShape { receiver.contacts = &bits(CircleShape*, &row.value).hits; }
         if T == RectangleShape { receiver.contacts = &bits(RectangleShape*, &row.value).hits; }
@@ -73,13 +97,14 @@ fn close_sweep_world(world: SweepWorld*): void {
     for (var i: usize = 0; i < countof(world.groups); ++i) {
         world.views[i] = default;
         world.groups[i].receivers.length = 0;
+        world.groups[i].response.length = 0;
     }
     world.points.length = 0;
 }
 
-fn open_sweep_world(C: type, world: SweepWorld*, kinds: PointColliderKinds,
+fn prepare_sweep_world(C: type, world: SweepWorld*, kinds: PointColliderKinds,
     entities: CrudeEntityStore*, transforms: CrudeTransformStore*, context: C*,
-    resolve: function(ShapeFilter, C*, Entity*, CircleShape*)): bool {
+    resolve: function(ShapeFilter, C*, Entity*, CircleShape*), collect_response: bool): bool {
     var identity = kinds.circles.identity;
     if world.pin != null || identity.entity == null { return false; }
     var store = identity.entity.store;
@@ -89,15 +114,21 @@ fn open_sweep_world(C: type, world: SweepWorld*, kinds: PointColliderKinds,
         kinds.static_rectangles.row.entity == null || kinds.static_rectangles.row.entity.store != store { return false; }
     world.pin = entity_view_open(identity.entity);
     if world.pin == null { return false; }
-    if !gather_sweep_group(&world.groups[0], kinds.circles.mobile, ShapeKind.Circle, query_circle, identity, entities, transforms, context, resolve) ||
-        !gather_sweep_group(&world.groups[1], kinds.circles.obstacle, ShapeKind.StaticCircle, query_static_circle, identity, entities, transforms, context, resolve) ||
-        !gather_sweep_group(&world.groups[2], kinds.rectangles, ShapeKind.Rectangle, query_rectangle, identity, entities, transforms, context, resolve) ||
-        !gather_sweep_group(&world.groups[3], kinds.static_rectangles, ShapeKind.StaticRectangle, query_static_rectangle, identity, entities, transforms, context, resolve) {
+    if !gather_sweep_group(&world.groups[0], kinds.circles.mobile, ShapeKind.Circle, query_circle, identity, entities, transforms, context, resolve, collect_response) ||
+        !gather_sweep_group(&world.groups[1], kinds.circles.obstacle, ShapeKind.StaticCircle, query_static_circle, identity, entities, transforms, context, resolve, collect_response) ||
+        !gather_sweep_group(&world.groups[2], kinds.rectangles, ShapeKind.Rectangle, query_rectangle, identity, entities, transforms, context, resolve, collect_response) ||
+        !gather_sweep_group(&world.groups[3], kinds.static_rectangles, ShapeKind.StaticRectangle, query_static_rectangle, identity, entities, transforms, context, resolve, collect_response) {
         close_sweep_world(world);
         return false;
     }
     for (var i: usize = 0; i < countof(world.groups); ++i) { world.views[i] = world.groups[i].columns.view; }
     return true;
+}
+
+fn open_sweep_world(C: type, world: SweepWorld*, kinds: PointColliderKinds,
+    entities: CrudeEntityStore*, transforms: CrudeTransformStore*, context: C*,
+    resolve: function(ShapeFilter, C*, Entity*, CircleShape*)): bool {
+    return prepare_sweep_world(world, kinds, entities, transforms, context, resolve, false);
 }
 
 fn swept_receiver(world: SweepWorld*, selected: SweepSelection*): SweepReceiver {
@@ -121,6 +152,7 @@ fn update_world_swept_points(P: type, C: type, world: SweepWorld*, kind: Switcha
     var n = entity_query_enabled_count(kind.row.entity);
     if !vector_reserve(&world.points, n) { return false; }
     world.points.length = 0;
+    var paths = world.groups[0].bounds;
     for (var i: usize = 0; i < n; ++i) {
         var cell = entity_query_at(kind.row.entity, i);
         var row = bits(SwitchableValue(SweptPointShape)*, entity_component_data(cell));
@@ -129,10 +161,20 @@ fn update_world_swept_points(P: type, C: type, world: SweepWorld*, kind: Switcha
         if !crude_entity_store_is_enabled(entities, id) { continue; }
         var end = crude_transform_store_world(transforms, entities, id).position;
         if row.value.has_previous == 0 { capture_sweep(&row.value, end); }
+        include_collision_bounds(&paths, collision_path_bounds(row.value.previous, end));
         world.points.data[world.points.length] = {owner: id, point: &row.value, end: end};
         ++world.points.length;
     }
     *totals = {points: world.points.length, ..default};
+    var groups: SweepGroup[countof(world.views)];
+    for (var i: usize = 0; i < countof(groups); ++i) {
+        groups[i] = world.views[i];
+        var shape = convert(ShapeKind, groups[i].kind);
+        if (shape == ShapeKind.StaticCircle || shape == ShapeKind.StaticRectangle) &&
+            !collision_group_overlaps(paths, world.groups[i].bounds) { groups[i].count = 0; }
+        if shape == ShapeKind.StaticCircle { totals.static_circles = convert(usize, groups[i].count); }
+        if shape == ShapeKind.StaticRectangle { totals.static_rectangles = convert(usize, groups[i].count); }
+    }
     for (var i: usize = 0; i < world.points.length; ++i) {
         var input = &world.points.data[i];
         input.point.hit = default;
@@ -141,7 +183,7 @@ fn update_world_swept_points(P: type, C: type, world: SweepWorld*, kind: Switcha
         var segment: SweepSegment = {start: input.point.previous, end: input.end,
             entity: convert(i32, input.owner.index), ignored_entity: convert(i32, input.point.ignored_entity),
             layer: filter.layer, collides: filter.collides | filter.contacts, contacts: filter.contacts};
-        var hit = select_swept_contact(&segment, &world.views[0], convert(i32, countof(world.views)), &eligibility, reject);
+        var hit = select_swept_contact(&segment, &groups[0], convert(i32, countof(groups)), &eligibility, reject);
         totals.pairs += convert(usize, hit.pairs);
         totals.narrow_tests += convert(usize, hit.narrow_tests);
         if hit.group >= 0 { ++totals.hits; }
@@ -156,6 +198,7 @@ fn dispose_sweep_world(world: SweepWorld*): void {
     for (var i: usize = 0; i < countof(world.groups); ++i) {
         dispose_sweep_group(&world.groups[i].columns);
         vector_dispose(&world.groups[i].receivers);
+        vector_dispose(&world.groups[i].response);
     }
     vector_dispose(&world.points);
 }

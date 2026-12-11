@@ -1,0 +1,61 @@
+import tower;
+import circle_scene_fixture;
+import entity_store;
+import ...library.intgine.gameplay.ghost_circle_filter;
+import gameplay.map_components;
+import gameplay.player;
+import gameplay.projectile;
+import physics.colliders;
+import reference_trace;
+import switchable_components;
+import ...library.entities;
+import ...library.entity_types;
+import ...host.work_portable;
+import ...host.memory;
+
+struct FilterHierarchy { nodes: Entity*[3]; }
+fn filter_node(hierarchy: FilterHierarchy*, handle: CrudeEntityHandle): Entity* {
+    return hierarchy.nodes[handle.index];
+}
+
+var trace = reference_trace("INTGINE_GHOST_CIRCLE_TRACE");
+var flags: i32[3] = {0, 1, 8};
+var lanes: i16[3] = {-1, 0, 1};
+for (var layout: i32 = 0; layout < (1 << (3 * countof(lanes))); ++layout) {
+    var scene: CircleScene = default;
+    open_scene(&scene, countof(lanes));
+    var kinds: GhostCircleKinds = {players: register_players(scene.store), owners: register_map_owners(scene.store),
+        projectiles: register_projectiles(scene.store)};
+    var hierarchy: FilterHierarchy = default;
+    var members: Member[countof(hierarchy.nodes)];
+    for (var i: usize = 0; i < countof(members); ++i) {
+        members[i] = add_member(&scene, default);
+        var member = members[i];
+        hierarchy.nodes[member.id.index] = member.node;
+        if i > 0 { crude_entity_store_set_parent(&scene.sim.entities, member.id, members[i - 1].id); }
+        var presence = layout >> convert(i32, 3 * i);
+        if (presence & 1) != 0 { add_switchable(member.node, kinds.players, default, i == 0); }
+        if (presence & 2) != 0 {
+            var owner = add_switchable(member.node, kinds.owners, default, i == 1);
+            owner.player_index = lanes[i];
+        }
+        if (presence & 4) != 0 {
+            var projectile = add_switchable(member.node, kinds.projectiles, default, i == 2);
+            projectile.source_player = lanes[(i + 1) % countof(lanes)];
+        }
+    }
+    var query_kinds = kinds;
+    if layout == 0 { query_kinds = default; }
+    for (var i: usize = 0; i < countof(members); ++i) {
+        for (var f: usize = 0; f < countof(flags); ++f) {
+            var circle: CircleShape = {flags: flags[f], filter: {layer: 3, collides: 5, contacts: 7, separates: 11}, ..default};
+            var filter = gameplay_circle_filter(&scene.sim.entities, members[i].id, &circle, query_kinds, &hierarchy, filter_node);
+            observe(&trace, &filter);
+        }
+    }
+    for (var i: usize = 0; i < countof(members); ++i) { entity_release(members[i].node); }
+    release_switchable(&kinds.projectiles); release_switchable(&kinds.owners); release_switchable(&kinds.players);
+    close_scene(&scene);
+}
+if trace.checksum != 3216390052 { trap("ghost circle filters differ from standalone Intgine", 1); }
+if !trace.write { print(trace.checksum); }

@@ -28,6 +28,23 @@ fn point_filter(calls: i32*, id: CrudeEntityHandle, point: SweptPointShape*, fil
     *filter = swept_gameplay_policy(point, null, true).filter;
     return -1;
 }
+fn check_column_reuse(): void {
+    var owner: SweepGroupOwner = default;
+    var tag = convert(u8, ShapeKind.Rectangle);
+    require(reserve_sweep_group(&owner, tag, true, true, 3), "first column layout");
+    append_sweep_body(&owner, default);
+    var positions = owner.view.x;
+    var borrowed: SweepRotation = default;
+    owner.view.axes = &borrowed;
+    require(reserve_sweep_group(&owner, tag, true, true, 3) && owner.view.count == 0 &&
+        owner.view.axes == null && owner.view.x == positions, "compatible layout retained old observations");
+    require(reserve_sweep_group(&owner, tag, false, true, 3) && owner.view.half_width == null && owner.view.contacts != null,
+        "changing shape width reused the old layout");
+    require(reserve_sweep_group(&owner, tag, false, false, 3) && owner.view.contacts == null,
+        "removing contact columns reused the old layout");
+    dispose_sweep_group(&owner);
+}
+
 fn check_enabled_partition(store: EntityStore*): void {
     var kind = register_ordered_switchable(i32, store, null);
     var root = entity_create(store);
@@ -181,6 +198,7 @@ fn check_swept_scene(reordered: bool): void {
 if getenv("INTGINE_SWEEP_WORLD_TRACE") != null {
     check_swept_scene(getenv("INTGINE_SWEEP_WORLD_REORDER") != null);
 } else {
+    check_column_reuse();
     check_swept_scene(false);
     check_swept_scene(true);
     print(1);

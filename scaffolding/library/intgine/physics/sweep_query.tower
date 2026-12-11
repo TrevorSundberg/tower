@@ -1,6 +1,7 @@
 import tower;
 import circle_rectangle;
 import swept_rectangle;
+import collision_bounds;
 import ...benchmarks.intgine.fixed_point.fixed_q32;
 import ...benchmarks.intgine.fixed_point.fixed_vec2;
 import ...benchmarks.intgine.fixed_point.square_root;
@@ -38,10 +39,7 @@ fn select_swept_contact(C: type, segment: SweepSegment*, groups: SweepGroup*, co
     var result: SweepSelection = {group: -1, dense: -1, entity: -1, end: segment.end,
         impact: {fraction: {raw: FixedQ32Unit}, ..default}, ..default};
     var delta = fixed_vec2_subtract(segment.end, segment.start);
-    var min_x = segment.start.x.raw < segment.end.x.raw ? segment.start.x.raw : segment.end.x.raw;
-    var max_x = segment.start.x.raw > segment.end.x.raw ? segment.start.x.raw : segment.end.x.raw;
-    var min_y = segment.start.y.raw < segment.end.y.raw ? segment.start.y.raw : segment.end.y.raw;
-    var max_y = segment.start.y.raw > segment.end.y.raw ? segment.start.y.raw : segment.end.y.raw;
+    var bounds = collision_path_bounds(segment.start, segment.end);
     var layers = segment.collides | segment.contacts;
     var length: FixedQ32;
     var direction: FixedVec2 = default;
@@ -51,10 +49,10 @@ fn select_swept_contact(C: type, segment: SweepSegment*, groups: SweepGroup*, co
         for (var i: i32 = 0; i < group.count; ++i) {
             var j = group.order[i];
             if j < 0 || j >= group.count { trap("invalid swept broadphase order", 1); }
-            if group.min_x[j].raw > max_x { break; }
+            if group.min_x[j].raw > bounds.max_x { break; }
             var extent = group.extent[j];
-            if group.max_x[j].raw < min_x || group.y[j].raw + extent.raw < min_y ||
-                group.y[j].raw - extent.raw > max_y { continue; }
+            if group.max_x[j].raw < bounds.min_x || group.y[j].raw + extent.raw < bounds.min_y ||
+                group.y[j].raw - extent.raw > bounds.max_y { continue; }
             ++result.pairs;
             var entity = convert(i32, group.entities[j]);
             if entity == segment.entity || entity == segment.ignored_entity || (layers & group.layers[j]) == 0 ||

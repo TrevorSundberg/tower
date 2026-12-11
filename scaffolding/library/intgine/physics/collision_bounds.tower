@@ -1,0 +1,30 @@
+import tower;
+import ...benchmarks.intgine.fixed_point.fixed_vec2;
+
+struct CollisionBounds {
+    min_x: i64; max_x: i64;
+    min_y: i64; max_y: i64;
+    populated: bool;
+}
+
+fn include_collision_bounds(bounds: CollisionBounds*, next: CollisionBounds): void {
+    if !next.populated { return; }
+    if !bounds.populated { *bounds = next; return; }
+    if next.min_x < bounds.min_x { bounds.min_x = next.min_x; }
+    if next.max_x > bounds.max_x { bounds.max_x = next.max_x; }
+    if next.min_y < bounds.min_y { bounds.min_y = next.min_y; }
+    if next.max_y > bounds.max_y { bounds.max_y = next.max_y; }
+}
+
+fn collision_path_bounds(start: FixedVec2, end: FixedVec2): CollisionBounds {
+    return {min_x: start.x.raw < end.x.raw ? start.x.raw : end.x.raw,
+        max_x: start.x.raw > end.x.raw ? start.x.raw : end.x.raw,
+        min_y: start.y.raw < end.y.raw ? start.y.raw : end.y.raw,
+        max_y: start.y.raw > end.y.raw ? start.y.raw : end.y.raw, populated: true};
+}
+
+fn collision_group_overlaps(moving: CollisionBounds, fixed_group: CollisionBounds): bool {
+    return moving.populated && fixed_group.populated &&
+        moving.min_x <= fixed_group.max_x && moving.max_x >= fixed_group.min_x &&
+        moving.min_y <= fixed_group.max_y && moving.max_y >= fixed_group.min_y;
+}

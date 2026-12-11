@@ -1,0 +1,102 @@
+import tower;
+import circle_scene_fixture;
+import reference_trace;
+import physics.colliders;
+import physics.sweep_world;
+import physics.point_queries;
+import switchable_components;
+import entity_store;
+import transform_store;
+import .fixed_point.fixed_q32;
+import .fixed_point.fixed_vec2;
+import ...library.entities;
+import ...host.work_portable;
+import ...host.memory;
+
+struct MotionCase { flags: i32; cx: i32; cy: i32; sx: i32; sy: i32; ex: i32; ey: i32; has_previous: i32; }
+fn position(x: i32, y: i32): FixedVec2 {
+    return {x: fixed_q32_from_int(x), y: fixed_q32_from_int(y)};
+}
+fn no_contact(context: i32*, owner: CrudeEntityHandle, point: SweptPointShape*, filter: ShapeFilter*): i32 {
+    *filter = default;
+    return 0;
+}
+fn check_bounds(): void {
+    var scene: CircleScene = default;
+    open_scene(&scene, 16);
+    var kinds: PointColliderKinds = {circles: scene.sim.world.kinds,
+        rectangles: register_switchable(RectangleShape, scene.store, null),
+        static_rectangles: register_switchable(StaticRectangleShape, scene.store, null)};
+    var swept = register_ordered_switchable(SweptPointShape, scene.store, null);
+    var transforms = &scene.sim.world.transforms;
+    var entities = &scene.sim.entities;
+    var parent = add_member(&scene, default);
+    var circle = add_member(&scene, default);
+    var box = add_member(&scene, default);
+    var shot = add_member(&scene, default);
+    var unit = fixed_q32_from_int(1);
+    *add_switchable(circle.node, kinds.circles.mobile, default, true) = {radius: unit, ..default};
+    add_switchable(box.node, kinds.rectangles, {half_width: fixed_q32_from_int(20), half_height: unit, ..default}, true);
+    var point = add_switchable(shot.node, swept, default, true);
+    var xs: i32[4] = {-8, 8, -4, 6};
+    var walls: Member[countof(xs)] = default;
+    for (var i: usize = 0; i < countof(walls); ++i) {
+        walls[i] = add_member(&scene, {position: position(xs[i], i < 2 ? 0 : 4), ..default});
+        crude_entity_store_set_parent(entities, walls[i].id, parent.id);
+        if i < 2 {
+            *add_switchable(walls[i].node, kinds.circles.obstacle, default, true) = {radius: unit, ..default};
+        } else {
+            add_switchable(walls[i].node, kinds.static_rectangles, {half_width: fixed_q32_from_int(-2), half_height: unit, ..default}, true);
+        }
+    }
+    // Mobile mask (circle, box, point), circle xy, previous xy, current xy and history flag.
+    var moves: MotionCase[12] = {
+        {0,0,0,0,0,0,0,0}, {2,0,0,0,0,0,0,0}, {1,-10,0,0,0,0,0,0}, {1,-10,3,0,0,0,0,0},
+        {4,0,0,-20,0,20,0,1}, {4,0,0,20,4,-20,4,1}, {4,0,0,0,0,0,0,1}, {4,0,0,-20,0,20,0,0},
+        {5,30,10,-8,-11,-8,-11,1}, {6,0,0,-8,0,-8,0,1}, {7,0,0,3,7,3,7,1}, {4,0,0,3,8,3,8,1}
+    };
+    var offsets: i32[2][4] = {{0,0},{11,0},{0,-3},{-9,6}};
+    var inputs = reference_trace("INTGINE_STATIC_BOUNDS_INPUTS");
+    var trace = reference_trace("INTGINE_STATIC_BOUNDS_TRACE");
+    var world: SweepWorld = default;
+    var context: i32 = 0;
+    for (var t: usize = 0; t < countof(offsets); ++t) {
+        crude_transform_store_set_local(transforms, parent.id, {position: position(offsets[t][0], offsets[t][1]), ..default});
+        for (var m: usize = 0; m < countof(moves); ++m) {
+            var move = &moves[m];
+            set_component_enabled(circle.node, kinds.circles.mobile, (move.flags & 1) != 0);
+            set_component_enabled(box.node, kinds.rectangles, (move.flags & 2) != 0);
+            set_component_enabled(shot.node, swept, (move.flags & 4) != 0);
+            crude_transform_store_set_local(transforms, circle.id, {position: position(move.cx, move.cy), ..default});
+            crude_transform_store_set_local(transforms, shot.id, {position: position(move.ex, move.ey), ..default});
+            for (var flags: i32 = 0; flags < (1 << convert(i32, countof(walls))); ++flags) {
+                for (var i: usize = 0; i < countof(walls); ++i) {
+                    var enabled = (flags & (1 << convert(i32, i))) != 0;
+                    if i < 2 { set_component_enabled(walls[i].node, kinds.circles.obstacle, enabled); }
+                    else { set_component_enabled(walls[i].node, kinds.static_rectangles, enabled); }
+                }
+                point.previous = position(move.sx, move.sy);
+                point.has_previous = convert(i16, move.has_previous);
+                observe(&inputs, move);
+                observe(&inputs, &offsets[t]);
+                observe(&inputs, &flags);
+                var totals: SweepTotals;
+                if !open_sweep_world(i32, &world, kinds, entities, transforms, &context, null) ||
+                    !update_world_swept_points(i32, i32, &world, swept, kinds.circles.identity, entities, transforms,
+                        &context, no_contact, null, &totals) { trap("cannot prepare static groups", 1); }
+                var observation: i64[6] = {convert(i64, totals.static_circles), convert(i64, totals.static_rectangles),
+                    convert(i64, totals.points), convert(i64, totals.pairs), convert(i64, totals.narrow_tests), convert(i64, totals.hits)};
+                observe(&trace, &observation);
+                close_sweep_world(&world);
+            }
+        }
+    }
+    dispose_sweep_world(&world);
+    for (var i: usize = 0; i < countof(walls); ++i) { entity_release(walls[i].node); }
+    entity_release(shot.node); entity_release(box.node); entity_release(circle.node); entity_release(parent.node);
+    release_switchable(&swept); release_switchable(&kinds.static_rectangles); release_switchable(&kinds.rectangles);
+    close_scene(&scene);
+    if inputs.checksum != 3124846407 || trace.checksum != 430747576 { trap("static group diagnostics differ from standalone", 1); }
+    if !inputs.write && !trace.write { print(1); }
+}
+check_bounds();

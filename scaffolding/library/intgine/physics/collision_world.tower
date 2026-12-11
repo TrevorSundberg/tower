@@ -1,0 +1,117 @@
+import tower;
+import ...benchmarks.intgine.crude_port.physics.sweep_world;
+import ...benchmarks.intgine.crude_port.physics.point_queries;
+import ...benchmarks.intgine.crude_port.physics.colliders;
+import ...benchmarks.intgine.crude_port.switchable_components;
+import ...benchmarks.intgine.crude_port.entity_store;
+import ...benchmarks.intgine.crude_port.transform_store;
+import ...benchmarks.intgine.fixed_point.fixed_q32;
+import ...benchmarks.intgine.fixed_point.fixed_vec2;
+import ...benchmarks.intgine.fixed_point.circle_contact;
+import ..entities;
+import ..entity_types;
+import ..vector;
+import .inline_list;
+import sweep_query;
+import circle_rectangle;
+
+struct CollisionPairTotals { pairs: usize; narrow_tests: usize; hits: usize; }
+struct CollisionStepTotals {
+    swept: SweepTotals; shape_counts: i32[CollisionGroupCount]; pairs: CollisionPairTotals[CollisionGroupCount]; static_rectangle_separations: usize;
+}
+var RectangleDoor: i32 = 1;
+
+fn discrete_contact(group: SweepGroup*, right: i32, circle: FixedCircle, door: bool, hit: FixedContact*): bool {
+    var center: FixedVec2 = {x: group.x[right], y: group.y[right]};
+    if group.half_width == null {
+        return fixed_circle_contact(circle, {center: center, radius: group.extent[right]}, hit);
+    }
+    var box: OrientedRectangle = {center: center, half_width: group.half_width[right], half_height: group.half_height[right],
+        axes: rectangle_axes(group.rotation[right])};
+    var contact: RectangleContact;
+    if !circle_rectangle_contact(&box, circle.center, circle.radius, door, &contact) { return false; }
+    *hit = {normal: contact.normal, depth: contact.overlap};
+    return true;
+}
+
+// The coordinator preserves the dynamic circle's sorted walk while a push can
+// move its center across subsequent candidates. Other rows keep their prepared poses.
+fn discrete_circle_groups(world: SweepWorld*, entities: CrudeEntityStore*, transforms: CrudeTransformStore*, totals: CollisionStepTotals*): void {
+    var circles = &world.views[0];
+    for (var oi: i32 = 0; oi < circles.count; ++oi) {
+        var left = circles.order[oi];
+        var moving: FixedCircle = {center: {x: circles.x[left], y: circles.y[left]}, radius: circles.extent[left]};
+        var me = &world.groups[0].receivers.data[left];
+        var layer = circles.layers[left];
+        for (var g: usize = 0; g < countof(world.views); ++g) {
+            var group = &world.views[g];
+            var kind = convert(ShapeKind, group.kind);
+            var count = group.count;
+            if kind == ShapeKind.StaticCircle { count = convert(i32, totals.swept.static_circles); }
+            if kind == ShapeKind.StaticRectangle { count = convert(i32, totals.swept.static_rectangles); }
+            for (var oj: i32 = kind == ShapeKind.Circle ? oi + 1 : 0; oj < count; ++oj) {
+                var right = group.order[oj];
+                if group.min_x[right].raw > moving.center.x.raw + moving.radius.raw { break; }
+                if kind != ShapeKind.Circle && group.max_x[right].raw < moving.center.x.raw - moving.radius.raw { continue; }
+                ++totals.pairs[g].pairs;
+                if (circles.collides[left] & group.layers[right]) == 0 || (group.collides[right] & layer) == 0 { continue; }
+                var reach = moving.radius.raw + group.extent[right].raw;
+                if point_abs_raw(moving.center.x.raw - group.x[right].raw) > reach ||
+                    point_abs_raw(moving.center.y.raw - group.y[right].raw) > reach { continue; }
+                ++totals.pairs[g].narrow_tests;
+                var door = group.half_width != null && (world.groups[g].response.data[right] & RectangleDoor) != 0;
+                var hit: FixedContact;
+                if !discrete_contact(group, right, moving, door, &hit) { continue; }
+                ++totals.pairs[g].hits;
+                if (circles.contacts[left] & group.layers[right]) != 0 {
+                    var contact: ColliderContact = {other: group.entities[right], shape: kind, normal: hit.normal, overlap: hit.depth};
+                    inline_list_push(me.contacts, contact);
+                }
+                if group.contacts != null && (group.contacts[right] & layer) != 0 {
+                    var normal: FixedVec2 = {x: fixed_q32_negate(hit.normal.x), y: fixed_q32_negate(hit.normal.y)};
+                    var reciprocal: ColliderContact =
+                        {other: circles.entities[left], shape: ShapeKind.Circle, normal: normal, overlap: hit.depth};
+                    inline_list_push(world.groups[g].receivers.data[right].contacts, reciprocal);
+                }
+                if (kind == ShapeKind.StaticCircle || kind == ShapeKind.StaticRectangle || door) &&
+                    (world.groups[0].response.data[left] & group.layers[right]) != 0 {
+                    var pose = crude_transform_store_world(transforms, entities, me.entity);
+                    pose.position = fixed_vec2_add(pose.position, fixed_vec2_scale(hit.normal, hit.depth));
+                    crude_transform_store_set_world(transforms, entities, me.entity, pose);
+                    moving.center = crude_transform_store_world(transforms, entities, me.entity).position;
+                    circles.x[left] = moving.center.x; circles.y[left] = moving.center.y;
+                    if kind == ShapeKind.StaticRectangle { ++totals.static_rectangle_separations; }
+                }
+            }
+        }
+    }
+}
+
+// Use ordered switchable kinds to follow the standalone component arrays across
+// structural edits. Allocation is finished before a contact or transform is changed.
+fn update_collision_world(P: type, C: type, world: SweepWorld*, kinds: PointColliderKinds, points: SwitchableKind(SweptPointShape),
+    entities: CrudeEntityStore*, transforms: CrudeTransformStore*, context: C*,
+    resolve: function(ShapeFilter, C*, Entity*, CircleShape*), policy: function(P, C*, CrudeEntityHandle, SweptPointShape*, ShapeFilter*),
+    reject: function(bool, P*, i32), totals: CollisionStepTotals*): bool {
+    if points.row.entity == null || kinds.circles.identity.entity == null || points.row.entity.store != kinds.circles.identity.entity.store ||
+        !points.row.entity.enabled_prefix || points.row.entity.store.views != 0 || policy == null { return false; }
+    if !prepare_sweep_world(world, kinds, entities, transforms, context, resolve, true) { return false; }
+    defer close_sweep_world(world);
+    var enabled_points = entity_query_enabled_count(points.row.entity);
+    if !vector_reserve(&world.points, enabled_points) { return false; }
+    for (var i: usize = 0; i < enabled_points; ++i) {
+        if entity_component_owner(entity_query_at(points.row.entity, i)).stage != null { return false; }
+    }
+    *totals = default;
+    for (var g: usize = 0; g < countof(world.groups); ++g) {
+        totals.shape_counts[g] = world.views[g].count;
+        if world.views[g].contacts == null { continue; }
+        var receivers = &world.groups[g].receivers;
+        for (var i: usize = 0; i < receivers.length; ++i) { receivers.data[i].contacts.count = 0; }
+    }
+    if !update_world_swept_points(world, points, kinds.circles.identity, entities, transforms, context, policy, reject, &totals.swept) {
+        trap("swept update lost its prepared collision world", 1);
+    }
+    discrete_circle_groups(world, entities, transforms, totals);
+    return true;
+}

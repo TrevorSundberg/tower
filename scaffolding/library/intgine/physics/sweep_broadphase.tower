@@ -49,6 +49,14 @@ fn layout_sweep_group(layout: SweepColumnLayout*, count: usize, rectangles: bool
 // nothing. Reusing sufficient storage keeps the high-water allocation.
 fn reserve_sweep_group(owner: SweepGroupOwner*, kind: u8, rectangles: bool, receives: bool, count: usize): bool {
     if count > 2147483647 { return false; }
+    // Keeping the same column shape preserves every address in the slab.
+    // Queries borrow rows only until the coordinator starts the next frame.
+    if count > 0 && convert(usize, owner.row_limit) == count && owner.view.kind == kind &&
+        (owner.view.half_width != null) == rectangles && (owner.view.contacts != null) == receives {
+        owner.view.count = 0;
+        owner.view.axes = null;
+        return true;
+    }
     var layout: SweepColumnLayout = default;
     layout_sweep_group(&layout, count, rectangles, receives);
     if layout.overflow { return false; }

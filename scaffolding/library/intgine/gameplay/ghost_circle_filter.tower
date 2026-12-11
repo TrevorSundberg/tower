@@ -1,0 +1,49 @@
+import tower;
+import ...benchmarks.intgine.crude_port.gameplay.collision_layers;
+import ...benchmarks.intgine.crude_port.gameplay.map_components;
+import ...benchmarks.intgine.crude_port.gameplay.player;
+import ...benchmarks.intgine.crude_port.gameplay.projectile;
+import ...benchmarks.intgine.crude_port.entity_store;
+import ...benchmarks.intgine.crude_port.physics.colliders;
+import ...benchmarks.intgine.crude_port.switchable_components;
+import ..entity_types;
+
+struct GhostCircleKinds {
+    players: SwitchableKind(Player);
+    owners: SwitchableKind(MapOwner);
+    projectiles: SwitchableKind(Projectile);
+}
+
+// The caller keeps the hierarchy and component membership stable throughout the read.
+fn gameplay_circle_filter(C: type, entities: CrudeEntityStore*, entity: CrudeEntityHandle, circle: CircleShape*,
+    kinds: GhostCircleKinds, context: C*, resolve: function(Entity*, C*, CrudeEntityHandle)): ShapeFilter {
+    if circle.flags == 0 { return circle.filter; }
+    var has_projectile = false;
+    var shooter: i32 = -1;
+    var current = entity;
+    for (var depth: usize = 0; current.generation != 0; ++depth) {
+        if depth >= entities.capacity || !crude_entity_store_is_valid(entities, current) { trap("invalid ghost circle hierarchy", 1); }
+        var node = resolve(context, current);
+        if attached_component(node, kinds.players) != null {
+            var owner = attached_component(node, kinds.owners);
+            if owner != null {
+                return {layer: player_layer(convert(i32, owner.player_index), true),
+                    collides: GhostProjectileTeam0 | GhostProjectileTeam1 | UnownedGhostProjectile | ItemPickupLayer,
+                    contacts: ItemPickupLayer, separates: StaticLayer | GeneratorLayer};
+            }
+        }
+        if !has_projectile {
+            var source = attached_component(node, kinds.projectiles);
+            if source != null {
+                shooter = convert(i32, source.source_player);
+                has_projectile = true;
+            }
+        }
+        current = crude_entity_store_parent(entities, current);
+    }
+    if has_projectile {
+        return {layer: projectile_layer(shooter, true), contacts: projectile_collides_with(true),
+            separates: StaticLayer | GeneratorLayer, ..default};
+    }
+    return default;
+}

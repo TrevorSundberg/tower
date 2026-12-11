@@ -1,0 +1,161 @@
+import tower;
+import circle_scene_fixture;
+import reference_trace;
+import physics.colliders;
+import physics.sweep_world;
+import physics.point_queries;
+import ...library.intgine.physics.collision_world;
+import switchable_components;
+import entity_store;
+import transform_store;
+import .fixed_point.fixed_q32;
+import .fixed_point.fixed_vec2;
+import ...library.entities;
+import ...library.entity_stage;
+import ...library.intgine.inline_list;
+import ...host.work_portable;
+import ...host.memory;
+
+fn checked_policy(context: i32*, owner: CrudeEntityHandle, point: SweptPointShape*, filter: ShapeFilter*): i32 {
+    *filter = {layer: point.layer, contacts: point.contacts, collides: point.collides, ..default};
+    return 0;
+}
+fn xy(x: i32, y: i32): FixedVec2 { return {x: fixed_q32_from_int(x), y: fixed_q32_from_int(y)}; }
+fn trace_contact(trace: ReferenceTrace*, record: ColliderContact, base: usize): void {
+    var row: i64[5] = {convert(i64, record.other) - convert(i64, base), convert(i64, record.shape),
+        record.normal.x.raw, record.normal.y.raw, record.overlap.raw};
+    observe(trace, &row);
+}
+fn trace_many(trace: ReferenceTrace*, contacts: InlineList(ColliderContact, 6)*, base: usize): void {
+    var count = convert(i64, contacts.count);
+    observe(trace, &count);
+    for (var i: i32 = 0; i < convert(i32, contacts.count); ++i) { trace_contact(trace, contacts.items[i], base); }
+}
+fn check_scene(): void {
+    var scene: CircleScene = default;
+    open_scene(&scene, 32);
+    var kinds: PointColliderKinds = {circles: scene.sim.world.kinds,
+        rectangles: register_ordered_switchable(RectangleShape, scene.store, null),
+        static_rectangles: register_ordered_switchable(StaticRectangleShape, scene.store, null)};
+    var swept = register_ordered_switchable(SweptPointShape, scene.store, null);
+    var world: SweepWorld = default;
+    var context: i32 = 0;
+    var transforms = &scene.sim.world.transforms;
+    var entities = &scene.sim.entities;
+    var xs: i32[8] = {0,0,2,-1,1,1,0,0};
+    var members: Member[countof(xs)] = default;
+    for (var i: usize = 0; i < countof(xs); ++i) { members[i] = add_member(&scene, default); }
+    var circles: CircleShape*[2];
+    for (var i: usize = 0; i < countof(circles); ++i) {
+        circles[i] = add_switchable(members[i+1].node, kinds.circles.mobile, default, true);
+        *circles[i] = {radius: fixed_q32_from_int(2), ..default};
+    }
+    var wall = add_switchable(members[3].node, kinds.circles.obstacle, default, true);
+    *wall = {radius: fixed_q32_from_int(1), layer: 4, collides: 1};
+    var door = add_switchable(members[4].node, kinds.rectangles, {half_width: fixed_q32_from_int(1),
+        half_height: fixed_q32_from_int(3), filter: {layer: 8, contacts: 3, ..default}, ..default}, true);
+    var fixed_box = add_switchable(members[5].node, kinds.static_rectangles, {half_width: fixed_q32_from_int(3),
+        half_height: fixed_q32_from_int(1), layer: 16, collides: 1, ..default}, true);
+    var point = add_switchable(members[6].node, swept, {layer: 2, contacts: 8, ignored_entity: -1, ..default}, true);
+    crude_entity_store_set_parent(entities, members[1].id, members[0].id);
+    crude_entity_store_set_parent(entities, members[5].id, members[7].id);
+    // A held reader or earlier write lease must leave both output and world live.
+    var refused: CollisionStepTotals = {static_rectangle_separations: 73, ..default};
+    var view = entity_view_open(members[0].node);
+    if view == null || update_collision_world(i32, i32, &world, kinds, swept, entities, transforms, &context, null, checked_policy, null, &refused) {
+        trap("collision update raced a reader", 1);
+    }
+    entity_view_close(view);
+    var leased: Member[2] = {members[1], members[6]};
+    for (var i: usize = 0; i < countof(leased); ++i) {
+        var stage = entity_stage_open(members[0].node);
+        if !entity_stage_lease(stage, leased[i].node) ||
+            update_collision_world(i32, i32, &world, kinds, swept, entities, transforms, &context, null, checked_policy, null, &refused) ||
+            world.pin != null || refused.static_rectangle_separations != 73 || point.has_previous != 0 { trap("collision write lease admission", 1); }
+        entity_stage_discard(stage);
+    }
+    var trace = reference_trace("INTGINE_COLLISION_WORLD_TRACE");
+    for (var flags: i32 = 0; flags < 128; ++flags) {
+        for (var i: usize = 0; i < countof(members); ++i) {
+            crude_transform_store_set_local(transforms, members[i].id, {position: xy(xs[i], i == 5 ? 1 : 0), ..default});
+        }
+        if (flags & 64) != 0 {
+            crude_transform_store_set_local(transforms, members[0].id, {position: xy(-1, 0), rotation: {raw: 1200000000}});
+            crude_transform_store_set_local(transforms, members[7].id, {position: xy(1, -1), rotation: {raw: -1400000000}});
+        }
+        for (var i: usize = 0; i < countof(circles); ++i) {
+            circles[i].filter = {layer: 1, collides: 31, contacts: (flags & 8) != 0 ? 0 : 31,
+                separates: (flags & 1) != 0 ? 28 : 0};
+        }
+        door.flags = (flags >> 1) & 1;
+        fixed_box.flags = (flags >> 2) & 1;
+        set_component_enabled(members[3].node, kinds.circles.obstacle, (flags & 16) == 0);
+        set_component_enabled(members[6].node, swept, (flags & 32) == 0);
+        point.previous = xy(-6, 0); point.has_previous = 1;
+        for (var tick: i32 = 0; tick < 2; ++tick) {
+            var totals: CollisionStepTotals;
+            if !update_collision_world(i32, i32, &world, kinds, swept, entities, transforms, &context, null, checked_policy, null, &totals) {
+                trap("collision update refused prepared scene", 1);
+            }
+            observe(&trace, &totals.shape_counts);
+            var first: i64[7] = {convert(i64, totals.swept.static_circles), convert(i64, totals.swept.static_rectangles),
+                convert(i64, totals.swept.points), convert(i64, totals.swept.pairs), convert(i64, totals.swept.narrow_tests),
+                convert(i64, totals.swept.hits), convert(i64, totals.static_rectangle_separations)};
+            observe(&trace, &first);
+            for (var i: usize = 0; i < countof(totals.pairs); ++i) {
+                var counts: i64[3] = {convert(i64, totals.pairs[i].pairs), convert(i64, totals.pairs[i].narrow_tests),
+                    convert(i64, totals.pairs[i].hits)};
+                observe(&trace, &counts);
+            }
+            for (var i: usize = 0; i < countof(members); ++i) {
+                var local = crude_transform_store_get_local(transforms, members[i].id);
+                var pose = crude_transform_store_world(transforms, entities, members[i].id);
+                observe(&trace, &local.position); observe(&trace, &pose.position);
+            }
+            for (var i: usize = 0; i < countof(circles); ++i) { trace_many(&trace, &circles[i].hits, members[0].id.index); }
+            trace_many(&trace, &door.hits, members[0].id.index);
+            if (flags & 32) == 0 {
+                observe(&trace, &point.previous);
+                var hits = convert(i64, point.hit.count); observe(&trace, &hits);
+                if hits != 0 { trace_contact(&trace, point.hit.contact, members[0].id.index); }
+            }
+        }
+    }
+    // Nine equal minima saturate a six-contact receiver. Re-enabling its first
+    // neighbor changes which prefix survives even though no shape moved.
+    set_component_enabled(members[2].node, kinds.circles.mobile, false);
+    set_component_enabled(members[3].node, kinds.circles.obstacle, false);
+    set_component_enabled(members[4].node, kinds.rectangles, false);
+    set_component_enabled(members[5].node, kinds.static_rectangles, false);
+    set_component_enabled(members[6].node, swept, false);
+    crude_transform_store_set_local(transforms, members[0].id, default);
+    crude_transform_store_set_local(transforms, members[1].id, default);
+    circles[0].filter = {layer: 1, contacts: 4, ..default};
+    var neighbors: Member[9] = default;
+    for (var i: usize = 0; i < countof(neighbors); ++i) {
+        neighbors[i] = add_member(&scene, default);
+        *add_switchable(neighbors[i].node, kinds.circles.obstacle, default, true) =
+            {radius: fixed_q32_from_int(1), layer: 4, collides: 1};
+    }
+    for (var i: i32 = 0; i < 2; ++i) {
+        if i == 1 {
+            set_component_enabled(neighbors[0].node, kinds.circles.obstacle, false);
+            set_component_enabled(neighbors[0].node, kinds.circles.obstacle, true);
+        }
+        var totals: CollisionStepTotals;
+        if !update_collision_world(i32, i32, &world, kinds, swept, entities, transforms, &context, null, checked_policy, null, &totals) ||
+            totals.pairs[1].hits != countof(neighbors) || circles[0].hits.count != convert(i16, countof(circles[0].hits.items)) {
+            trap("collision contact capacity or order", 1);
+        }
+        trace_many(&trace, &circles[0].hits, members[0].id.index);
+    }
+    for (var i: usize = 0; i < countof(neighbors); ++i) { entity_release(neighbors[i].node); }
+    dispose_sweep_world(&world);
+    for (var i: usize = 0; i < countof(members); ++i) { entity_release(members[i].node); }
+    release_switchable(&swept); release_switchable(&kinds.static_rectangles); release_switchable(&kinds.rectangles);
+    close_scene(&scene);
+
+    if trace.checksum != 2878103507 { trap("collision world differs from standalone", 1); }
+    if !trace.write { print(1); }
+}
+check_scene();

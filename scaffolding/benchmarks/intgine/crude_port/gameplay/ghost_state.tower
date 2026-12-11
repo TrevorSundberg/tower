@@ -10,10 +10,7 @@ var GhostColliderBit: i32 = 1;
 
 // Ghost state is stored on collider payloads, including disabled rows.
 fn ghost_collider(T: type, node: Entity*, kind: SwitchableKind(T)): T* {
-    if node == null || kind.row.entity == null { return null; }
-    var cell = entity_component_get(node, kind.row.entity);
-    if cell == null { return null; }
-    return &bits(SwitchableValue(T)*, entity_component_data(cell)).value;
+    return attached_component(node, kind);
 }
 
 fn has_ghost_flags(T: type, collider: T*): bool {

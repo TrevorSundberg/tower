@@ -22,8 +22,8 @@ fn open_scene(scene: CircleScene*, capacity: usize): void {
     if scene.store == null { trap("cannot open ECS world", 1); }
     simulation_initialize(&scene.sim, capacity);
     scene.sim.world.kinds = {identity: register_component(CrudeEntityHandle, scene.store),
-        mobile: register_switchable(CircleShape, scene.store, initialize_circle_shape),
-        obstacle: register_switchable(StaticCircleShape, scene.store, initialize_static_circle)};
+        mobile: register_ordered_switchable(CircleShape, scene.store, initialize_circle_shape),
+        obstacle: register_ordered_switchable(StaticCircleShape, scene.store, initialize_static_circle)};
     crude_transform_store_init(&scene.sim.world.transforms, capacity);
 }
 fn add_member(scene: CircleScene*, transform: CrudeTransform): Member {
