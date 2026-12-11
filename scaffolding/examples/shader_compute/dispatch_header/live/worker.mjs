@@ -11,9 +11,9 @@ async function open() {
     return response.text();
   };
   const library = '../../../../';
-  const paths = (await text(library + 'builtin_modules.txt')).trim().split(/\s+/);
-  const builtins = Object.fromEntries(await Promise.all(paths.map(async path =>
-    [path.slice(0,-6), await text(library + path)])));
+  const names = JSON.parse(await text('../../../../../playground/dist/builtins.json'));
+  const builtins = Object.fromEntries(await Promise.all(names.map(async name =>
+    [name, await text(library + name + '.tower')])));
   const entry = 'live/app.tower', selector = 'live/select.tower';
   const files = await Promise.all([entry, selector, 'cases.tower', 'packet.tower', 'controls.tower']
     .map(async path => ({path, text:await text('../' + path)})));
