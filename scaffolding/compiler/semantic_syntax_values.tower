@@ -104,13 +104,32 @@ fn sem_captured_expression(c: SemanticContext*, revision: FrontendRevision*, tre
     return null;
 }
 
+var SyntaxIdentityTreeSpan: u64 = 4294967296;
+
+// A handle's word is its tree's ordinal in the high half and the entity's
+// offset from the tree root in the low half, so worker scheduling cannot change
+// emitted programs. Trees outside the compiled roots use the store's own id.
+fn sem_syntax_identity(c: SemanticContext*, tree: void*, identity: u64*): bool {
+    var top = tree;
+    while sem_parent(top) != null && sem_parent(top) != c.program.root { top = sem_parent(top); }
+    var anchor = sem_find(c.syntax_anchors, null, top);
+    if anchor == null {
+        *identity = convert(u64, entity_id(tree));
+        return *identity < SyntaxIdentityTreeSpan;
+    }
+    var offset = convert(u64, entity_id(tree)) - convert(u64, entity_id(anchor.value)) + SyntaxIdentityTreeSpan / 2;
+    if offset >= SyntaxIdentityTreeSpan { return false; }
+    *identity = (convert(u64, anchor.number) + 1) * SyntaxIdentityTreeSpan + offset;
+    return true;
+}
+
 // The parse production selects the operand grammar. Its named child is the
 // original parsed entity even when the enclosing expression is a DSL form.
 fn sem_capture_entity(c: SemanticContext*, node: void*, tree: void*, revision: FrontendRevision*,
     supplied: SyntaxRuleView*, result_type: FoundationType*): void* {
-    var id = entity_id(tree);
-    if id > convert(usize, ~convert(u32, 0)) { sem_fail(c, tree, "Syntax identity exceeds the snapshot limit"); return null; }
-    var result = sem_surface_constant(c, node, result_type, convert(u64, id));
+    var id: u64 = 0;
+    if !sem_syntax_identity(c, tree, &id) { sem_fail(c, tree, "Syntax identity exceeds the snapshot limit"); return null; }
+    var result = sem_surface_constant(c, node, result_type, id);
     if result == null { return null; }
     var error: WorkBudgetError;
     var row = bits(CapturedSyntax*, entity_component_data(entity_component_add_result(result, c.program.modules.capture_kind, &error)));
@@ -118,7 +137,7 @@ fn sem_capture_entity(c: SemanticContext*, node: void*, tree: void*, revision: F
     *row = default;
     var span = sem_match(tree);
     row.tree = tree;
-    row.identity = convert(u64, id);
+    row.identity = id;
     row.start = sem_node_offset(c, tree);
     row.end = row.start + (span == null ? convert(usize, 0) : span.length);
     row.source = c.source;
@@ -352,7 +371,7 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vect
     var argument = sem_control_node(c, function, KParameter);
     if argument == null { return null; }
     var key = sem_get(argument);
-    key.type = sem_type_value(c, SU32, 0, null);
+    key.type = sem_type_value(c, SU64, 0, null);
     if !sem_set_name(c, key, "capture") || !sem_push_checked(c, &declaration.parameters, argument) { return null; }
     sem_add_local(c, argument);
     var body = sem_control_node(c, function, KBlock);
@@ -385,7 +404,7 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vect
         comparison.type = sem_type_value(c, SBool, 0, null);
         comparison.op = OEq;
         comparison.left = sem_control_read(c, equal, argument);
-        comparison.right = sem_surface_constant(c, equal, &key.type, convert(u64, entity_id(located.entity)));
+        comparison.right = sem_surface_constant(c, equal, &key.type, syntax_entity_identity(&located));
         var matched = sem_control_local(c, body, equal);
         if matched == null { return null; }
         sem_get(branch).value = sem_control_read(c, branch, matched);
@@ -474,7 +493,7 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
         var key = sem_control_node(c, node, KBits);
         if key == null { return; }
         sem_get(key).value = use.value;
-        sem_get(key).type = sem_type_value(c, SU32, 0, null);
+        sem_get(key).type = sem_type_value(c, SU64, 0, null);
         if !sem_push_checked(c, &use.items, key) { return; }
         use.kind = KCall;
         use.binding = helper;

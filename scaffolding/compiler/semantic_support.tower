@@ -244,7 +244,8 @@ export fn semantic_size(t: FoundationType*): usize {
     if t.scalar == SI16 || t.scalar == SU16 {
         return convert(usize, IntegerShortWidth / IntegerByteWidth);
     }
-    if t.scalar == SI64 || t.scalar == SU64 || t.scalar == SF64 {
+    // A syntax handle's word holds its tree ordinal and its offset in that tree.
+    if t.scalar == SI64 || t.scalar == SU64 || t.scalar == SF64 || t.scalar == SSyntax {
         return 8;
     }
     return 4;

@@ -289,7 +289,7 @@ fn format_type(f: FormatEngine*, t: FoundationType*): void {
         // A compiled program carries snapshot-local syntax identities as words.
         // Reflection is serialized through the same checked helper functions.
         var word = *t;
-        word.scalar = SU32;
+        word.scalar = SU64;
         word.record = null;
         format_type(f, &word);
         return;

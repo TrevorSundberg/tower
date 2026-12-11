@@ -69,6 +69,8 @@ export fn sem_context_init(c: SemanticContext*, program: SemanticProgram*): void
     var step9 = sem_table(c);
     if !sem_ok(c) { return; }
     c.source_bases = step9;
+    c.syntax_anchors = sem_table(c);
+    if !sem_ok(c) { return; }
     c.output_names = sem_table(c);
     if !sem_ok(c) { return; }
     var step10 = sem_table(c);
@@ -203,6 +205,15 @@ export fn semantic_compile_budget(program: SemanticProgram*, roots: void**, base
         var step4 = sem_state(c, c.source_bases, roots[i]);
         if step4 == null { return; }
         step4.number = bases[i];
+    }
+    // Parallel parser and grammar work between declarations shifts the store's
+    // entity ids, but each declaration's tree is parsed sequentially. Syntax
+    // identities count from their tree's root, numbered in compilation order.
+    for(var i: usize = 0; i < count && sem_ok(c); i++) {
+        var entry = sem_state(c, c.syntax_anchors, roots[i]);
+        if entry == null { return; }
+        entry.value = roots[i];
+        entry.number = i;
     }
     sem_observe(c, GrammarPhase.SemanticRun, true, 0, 0);
     sem_run(c);

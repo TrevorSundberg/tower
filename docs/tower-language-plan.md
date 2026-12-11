@@ -839,8 +839,11 @@ entities. The checker diagnoses explicit representation casts in both directions
 A two-capture fixture produced identical Foundation text on wasm32 and x86-64
 at each of 1, 2, 4 and 8 workers under deterministic numeric semantics. Changing
 the worker count changed the emitted numeric entity IDs. The observed equality
-and source spans agreed. Byte-identical artifacts across worker counts remain an
-open requirement for snapshots embedded in target storage.
+and source spans agreed. Since December 2026 a handle's 64-bit word holds its
+declaration tree's compilation ordinal and the entity's offset from that tree's
+root. Each tree parses sequentially, while grammar builds and module parses
+between trees create a worker-dependent number of entities. Emitted Foundation
+is now byte-identical across worker counts.
 
 The same materialization rules should apply when an ordinary Tower program
 runs under `comptime` and returns the root of a large allocation graph. Emit

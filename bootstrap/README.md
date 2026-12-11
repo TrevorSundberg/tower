@@ -6,13 +6,19 @@ with the platform `sha256sum` command and returns the compiler path. There is
 no installer, unpacking step, bootstrap cache or Python dependency on this path.
 `TOWER_BOOTSTRAP_COMPILER` remains an explicit development override.
 
-The Linux x64 development pin accepts lexer tokens in syntax types, as in
+The Linux x64 development pin numbers syntax handles from their declaration
+tree, so emitted programs do not depend on the worker count. Handles occupy
+eight bytes. Two successive LLVM 19 builds produced identical distributions,
+and a clean successor built by the packaged pin matched them. The compiler
+SHA-256 is `923a74543fb6520b5edb56cbba62e5519e36e6636be51b0df03e3910df10348e`.
+
+The preceding Linux x64 development pin accepts lexer tokens in syntax types, as in
 `syntax(String)`, and types token captures such as `$key:String` by their
 token. Two successive LLVM 19 builds produced identical distributions, and a
 clean successor built by the packaged pin matched them. The compiler SHA-256 is
 `cf8f3506c8500123b03ca251288c02bd220990a6fd57674e721a75dd5f418aa1`.
 
-The preceding Linux x64 development pin reads named members and source text on captured
+An earlier Linux x64 development pin reads named members and source text on captured
 syntax, as in `entry.key` and `syntax_info(entry.key).text`, during compile-time
 evaluation and through generated run-time lookups. Two successive LLVM 19 builds
 produced identical distributions, and a clean successor built by the packaged

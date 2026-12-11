@@ -217182,3 +217182,37 @@ fixture's checksum 7. The `core-static` execution suite, which the recipe's WASI
 lane also runs, checks it. The snapshot has no link back to the compiler's
 parser entities; ordered-child access remains open for repeated captures.
 This entry changes only tests and documentation, so the compiler pin is unchanged.
+
+### Worker-count-independent syntax identities
+
+A syntax handle's word was the parser entity's id in the shared store.
+Foundation for the JSON snapshot fixture differed between 1, 2, 4 and 8
+workers, but only in those words. Offsets between captures in one module were
+identical at every worker count, while gaps between modules varied (46,673 to
+47,237 for one three-module program). A capture after a mid-module `parse`
+declaration also moved: LR state construction creates one job entity per
+available worker in the same store, and module parses run in parallel before
+semantics. A single declaration's tree is parsed sequentially.
+
+`semantic_compile_budget` now records each compiled tree root with its
+compilation ordinal. A capture's identity is (ordinal + 1) * 2^32 plus its
+offset from the tree root, biased by 2^31. Trees outside the compiled roots keep
+the raw entity id below 2^32. A member derives its identity from its capture
+row and the two entity ids, so the comptime interpreter, the generated run-time
+lookups and member results agree. Syntax handles therefore occupy eight bytes,
+and Foundation spells them `u64`. The compiler-client test now checks that the
+returned word maps through the capture registry to the original entity, instead
+of equalling the raw entity id.
+
+The three-module program, a module with a grammar declaration between two
+capture sites, and the JSON snapshot fixture each emitted one Foundation hash
+across 1, 2, 4 and 8 workers. The snapshot probe printed the same values on
+Graph and Fast at both pointer widths, as a Linux executable and after a
+Foundation round trip. The member and Tower-expression probes and the 31
+staged-rejection tests are unchanged. `semantic_layout_test` passed 8 tests.
+`core-static`, `aggregate-stages`, `tower-format` and `tower-driver-formatting`
+pass. One `tower-format` failure came from a test binary still built against the
+previous `SemanticContext` layout; rebuilding it with these sources passed.
+Callgrind counted +0.011% instructions to emit Foundation for the `structs`
+example and +0.003% for the JSON snapshot fixture, compared with the pin at
+`acac95bcd`.

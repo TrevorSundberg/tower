@@ -69,13 +69,20 @@ fn syntax_capture_fact(capture: CapturedSyntax*, property: SyntaxProperty, type:
     return false;
 }
 
-fn syntax_capture_descendant(tree: void*, identity: u64): void* {
+// Entities of one capture's module keep their parse-order offsets, so a member's
+// identity follows from the capture's identity and the two entity ids.
+fn syntax_entity_identity(located: SyntaxCaptureEntity*): u64 {
+    return located.root.identity + convert(u64, entity_id(located.entity)) - convert(u64, entity_id(located.root.tree));
+}
+
+fn syntax_capture_descendant(root: CapturedSyntax*, tree: void*, identity: u64): void* {
     var count = entity_child_count(tree);
     for (var i: usize = 0; i < count; i++) {
         var child = entity_child_at(tree, i);
         if child == null { continue; }
-        if convert(u64, entity_id(child)) == identity { return child; }
-        var found = syntax_capture_descendant(child, identity);
+        var located: SyntaxCaptureEntity = { entity: child, root: root };
+        if syntax_entity_identity(&located) == identity { return child; }
+        var found = syntax_capture_descendant(root, child, identity);
         if found != null { return found; }
     }
     return null;
@@ -94,7 +101,7 @@ fn syntax_capture_locate(kind: void*, identity: u64, located: SyntaxCaptureEntit
     for (var i: usize = 0; i < count; i++) {
         var capture = syntax_capture_at(kind, i);
         if capture.projection { continue; }
-        var entity = syntax_capture_descendant(capture.tree, identity);
+        var entity = syntax_capture_descendant(capture, capture.tree, identity);
         if entity != null { *located = { entity: entity, root: capture }; return true; }
     }
     return false;
@@ -115,9 +122,9 @@ fn syntax_entity_span(located: SyntaxCaptureEntity*, start: usize*, end: usize*)
 fn syntax_entity_fact(located: SyntaxCaptureEntity*, property: SyntaxProperty, name: u8*, bits_value: u64*): bool {
     if property == SyntaxProperty.ChildCount { *bits_value = convert(u64, entity_child_count(located.entity)); return true; }
     if property == SyntaxProperty.Member {
-        var child = entity_child_at(located.entity, entity_member_index(located.entity, name));
-        if child == null { return false; }
-        *bits_value = convert(u64, entity_id(child));
+        var member: SyntaxCaptureEntity = { entity: entity_child_at(located.entity, entity_member_index(located.entity, name)), root: located.root };
+        if member.entity == null { return false; }
+        *bits_value = syntax_entity_identity(&member);
         return true;
     }
     var start: usize = 0;

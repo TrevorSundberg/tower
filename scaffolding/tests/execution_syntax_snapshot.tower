@@ -34,9 +34,12 @@ fn captured_member_result(session: ExecutionSession*, other: ExecutionSession*, 
     while !invocation.state.done && !invocation.state.failed { interpreter_invocation_step(&invocation, 32); }
     execution_check(!invocation.state.failed && invocation.context.returned, "Return the selected value during strict evaluation");
     execution_check(syntax_result_entity(&other.program, &invocation) == null, "The returned identity belongs to this program");
+    // The word holds the tree's ordinal and an offset; the registry maps it back.
     var result = bits(void*, syntax_result_entity(&session.program, &invocation));
     if result != null {
-        execution_check(convert(u64, entity_id(result)) == invocation.context.result, "Keep the original parser entity identity");
+        var capture = syntax_capture_find(session.program.modules.capture_kind, invocation.context.result);
+        execution_check(capture != null && capture.tree == result && invocation.context.result >= 4294967296,
+            "Keep the original parser entity behind a tree-relative identity");
     }
     return result;
 }
