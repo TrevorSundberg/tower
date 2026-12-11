@@ -216722,3 +216722,30 @@ Eight warm paired samples on one idle Ryzen 7 7800X3D core put 39,168 value oper
 The union of 76 paired fixture groups now reaches 5,346 of 8,831 executable original line points, 2,947 of 5,183 branch outcomes and 815 of 1,429 methods. Original fixture setup contributes to those totals. The stand-alone source includes 16 other production files with no Release sequence points. The new fixtures add evidence for layout and initial values independently of those counters. Euler conversions, degree-based angle APIs and full quaternion point transforms remain open.
 
 The previous increment published as `8714185db3a25aeb602e2606e7b4d62394eb1a01` after the full local Jenkins recipe against base `a139da0ed201003ded82a67b1c7cc7c19683b41f` passed in 733 seconds, with zero queue wait. The qualified tree was `44d63f15e8823450b1b2e172d55c145e2c1b23e2` and its archive SHA-256 was `56a91cb6f5f0d23325736085404bb7c2f81a087679fe268e8dfef7b69a6d0885`. All 81 focused fixtures passed in all four environments.
+### Comparing captured nodes across staged records
+
+A record held two syntax(JsonMember) fields initialized from one capture.
+After staging, both fields compared equal to a function returning the same
+node. A separate capture of identical text compared unequal. Graph, Fast and a
+standalone Linux executable agreed. The compiler fixture also resolves a handle
+returned through a staged record to the original entity and walks its named edges.
+
+The checker previously reported a conversion *from* a number when the user
+tried to extract a number from a node. The diagnostic for extracting a
+representation now points to equality. The diagnostic for casting to a syntax
+type points to grammar capture. Two fixtures check the precise source locations.
+
+With deterministic numeric semantics, the Foundation text for this fixture
+matched across wasm32 and x86-64 at each of 1, 2, 4 and 8 workers. Repeated
+runs at 1, 4 and 8 workers matched the first run with that worker count.
+Comparing the one- and two-worker outputs changed only the two underlying
+entity IDs in constants and comparisons. The snapshot's store assigns those
+IDs. Programs can compare syntax handles directly. Portable snapshot emission
+still needs a representation that preserves sharing and target-owned lifetime.
+
+Jenkins #478 completed the project execution assertion, then the browser test's
+separate HTTP fixture request for `/bedrock.tower` failed with ECONNRESET. The
+test now reads the checked-in grammar as its independent expected value. It
+still edits the built-in through the browser, switches projects, checks undo
+and verifies the restored source and link after reload. The local packaged
+Bedrock file compared byte-for-byte equal to the source. No assertion was removed.

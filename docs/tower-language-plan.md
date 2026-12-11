@@ -814,8 +814,17 @@ completed interpreter invocation can borrow the returned parser entity through
 program and its root alive while walking the tree. Embedding an independently
 traversable snapshot in a standalone target remains future work.
 
-The JSON snapshot fixture compares a directly returned entity with the entity
-returned by `comptime(select_member(1))`. Both handles retain the same identity.
+The JSON snapshot fixture compares a directly returned entity with the handles
+returned by `comptime(select_member(1))` and by reading a field of a staged
+record. All three resolve to the same parser entity. Within one snapshot, use
+`==` to compare handles. Capturing identical text at two sites yields distinct
+entities. The checker diagnoses explicit representation casts in both directions.
+
+A two-capture fixture produced identical Foundation text on wasm32 and x86-64
+at each of 1, 2, 4 and 8 workers under deterministic numeric semantics. Changing
+the worker count changed the emitted numeric entity IDs. The observed equality
+and source spans agreed. Byte-identical artifacts across worker counts remain an
+open requirement for snapshots embedded in target storage.
 
 The same materialization rules should apply when an ordinary Tower program
 runs under `comptime` and returns the root of a large allocation graph. Emit

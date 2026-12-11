@@ -30,3 +30,5 @@ sizeof_missing
 syntax_narrowing
 syntax_unknown_rule
 syntax_capture_rule
+syntax_from_integer
+syntax_to_integer

@@ -880,8 +880,12 @@ fn sem_builtin(c: SemanticContext*, n: void*, kind: u32, args: vector(void*)*): 
                     }
                     var step62 = sem_get(value.value);
                     var source: FoundationType* = &step62.type;
-                    if value.type.pointers == 0 && value.type.scalar == SSyntax || source.pointers == 0 && source.scalar == SSyntax {
-                        sem_fail(c, n, "Syntax values cannot be constructed or reinterpreted from numeric representations");
+                    if value.type.pointers == 0 && value.type.scalar == SSyntax {
+                        sem_fail(c, n, "Cannot cast to a syntax type. Capture source using the requested grammar rule or pass a compatible syntax value.");
+                        return n;
+                    }
+                    if source.pointers == 0 && source.scalar == SSyntax {
+                        sem_fail(c, n, "Cannot cast a syntax value to its representation. Compare captured nodes with ==.");
                         return n;
                     }
                     if value.type.pointers == 0 && value.type.scalar == SType || source.pointers == 0 && source.scalar == SType {

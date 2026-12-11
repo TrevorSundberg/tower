@@ -1,107 +1,102 @@
-diff --git a/scaffolding/compiler/semantic_evaluation.tower b/scaffolding/compiler/semantic_evaluation.tower
-index e10960f6d567ee85a242debaeec9c3a0549a6f26..5bb2496f159602e6592be95469aad896fea1c934 100644
---- a/scaffolding/compiler/semantic_evaluation.tower
-+++ b/scaffolding/compiler/semantic_evaluation.tower
-@@ -338,8 +338,8 @@ fn sem_evaluation_expression_impl(c: SemanticContext*, n: void*, expression: voi
-         value.value = literal;
-     }
-     if c.unevaluated { return n; }
--    if input.type.pointers != 0 || input.type.scalar == SVoid {
--        sem_fail(c, n, "Compile-time results require a relocatable value, not a raw pointer or void");
-+    if input.type.pointers == 0 && input.type.scalar == SVoid {
-+        sem_fail(c, n, "Compile-time evaluation requires a result value; the expression returns void");
-         return n;
-     }
-     var result = sem_evaluation_state(c, n);
-@@ -589,8 +589,8 @@ fn sem_evaluation_pump_inputs(c: SemanticContext*, demand_roots: bool): Semantic
-                     if !sem_ok(c) { sem_evaluation_stop(c, result); index++; continue; }
-                     if result.aggregate { sem_evaluation_aggregate_publish(c, result); }
-                     else {
--                        sem_evaluation_value(result.subject, invocation, invocation.context.result);
--                        sem_evaluation_value(result.literal, invocation, invocation.context.result);
-+                        sem_evaluation_value(c, result, result.subject, invocation.context.result);
-+                        sem_evaluation_value(c, result, result.literal, invocation.context.result);
+diff --git a/scaffolding/compiler/semantic_values.tower b/scaffolding/compiler/semantic_values.tower
+index 2c77622e1c253ac10b4084bdbd2f3099289a7553..29f0e078a090d1b73cfe89cf049a71470e548137 100644
+--- a/scaffolding/compiler/semantic_values.tower
++++ b/scaffolding/compiler/semantic_values.tower
+@@ -880,8 +880,12 @@ fn sem_builtin(c: SemanticContext*, n: void*, kind: u32, args: vector(void*)*):
                      }
-                     var success = true;
-                     if invocation.state.failed || invocation.state.storage_error != WorkBudgetError.None {
-@@ -661,9 +661,14 @@ fn sem_evaluation_finish(c: SemanticContext*): void {
- 
- // Function results relocate through their bound Foundation declaration. The
- // interpreter's private numeric reference never becomes a serialized constant.
--fn sem_evaluation_value(node: void*, invocation: IMInvocation*, bits_value: u64): void {
--    if invocation.state.failed { return; }
-+fn sem_evaluation_value(c: SemanticContext*, result: SemanticEvaluation*, node: void*, bits_value: u64): void {
-+    var invocation = &result.invocation;
-+    if !sem_ok(c) || invocation.state.failed { return; }
-     var value = sem_get(node);
-+    if value.type.pointers != 0 && bits_value != 0 {
-+        sem_fail(c, result.subject, "Compile-time result contains a non-relocatable raw pointer");
-+        return;
-+    }
-     value.bits = bits_value;
-     if value.type.scalar == SType && value.type.pointers == 0 {
-         if !interpreter_type_result(invocation, bits_value, &value.element, value.start) { return; }
-diff --git a/scaffolding/compiler/semantic_evaluation_aggregates.tower b/scaffolding/compiler/semantic_evaluation_aggregates.tower
-index 8f4755935c1a40b35d5c3641eec86f8081e63f73..702f9a75d86ff506b93b049e6350f8bdb3ffc0e4 100644
---- a/scaffolding/compiler/semantic_evaluation_aggregates.tower
-+++ b/scaffolding/compiler/semantic_evaluation_aggregates.tower
-@@ -104,11 +104,8 @@ fn sem_evaluation_aggregate_publish(c: SemanticContext*, result: SemanticEvaluat
-         var value = sem_get(leaf.subject);
-         var bits_value = ix_load(&execution, invocation.context.result + convert(u64, leaf.byte_offset), &value.type, value.start);
-         if invocation.state.failed { sem_evaluation_failed(c, result); return; }
--        if value.type.pointers != 0 && bits_value != 0 {
--            sem_fail(c, result.subject, "Compile-time aggregate contains a non-relocatable raw pointer");
--            return;
--        }
--        sem_evaluation_value(leaf.subject, invocation, bits_value);
-+        sem_evaluation_value(c, result, leaf.subject, bits_value);
-+        if !sem_ok(c) { return; }
-         if invocation.state.failed { sem_evaluation_failed(c, result); return; }
-     }
+                     var step62 = sem_get(value.value);
+                     var source: FoundationType* = &step62.type;
+-                    if value.type.pointers == 0 && value.type.scalar == SSyntax || source.pointers == 0 && source.scalar == SSyntax {
+-                        sem_fail(c, n, "Syntax values cannot be constructed or reinterpreted from numeric representations");
++                    if value.type.pointers == 0 && value.type.scalar == SSyntax {
++                        sem_fail(c, n, "Cannot cast to a syntax type. Capture source using the requested grammar rule or pass a compatible syntax value.");
++                        return n;
++                    }
++                    if source.pointers == 0 && source.scalar == SSyntax {
++                        sem_fail(c, n, "Cannot cast a syntax value to its representation. Compare captured nodes with ==.");
+                         return n;
+                     }
+                     if value.type.pointers == 0 && value.type.scalar == SType || source.pointers == 0 && source.scalar == SType {
+diff --git a/scaffolding/tests/execution_syntax_snapshot.tower b/scaffolding/tests/execution_syntax_snapshot.tower
+index d593048a71aadd92b4d56f265562ddd8b0cb6cd8..784f138257b408ad1e0f679e6a5992b0da3e97dd 100644
+--- a/scaffolding/tests/execution_syntax_snapshot.tower
++++ b/scaffolding/tests/execution_syntax_snapshot.tower
+@@ -46,6 +46,8 @@ fn check_captured_member(session: ExecutionSession*, other: ExecutionSession*):
+     var alias = captured_member_result(session, other, "select_member", 1, 1);
+     execution_check(root != null && root == captured_member_result(session, other, "staged_member", 0, 0),
+         "A syntax handle materialized by comptime still resolves to the original JSON entity");
++    execution_check(root == captured_member_result(session, other, "staged_field", 0, 0),
++        "A syntax field returned in a staged record resolves to the original JSON entity");
+     var distinct = captured_member_result(session, other, "select_member", 2, 1);
+     execution_check(root != null && root == alias && distinct != null && distinct != root
+         && captured_member_result(session, other, "member_length", 0, 0) == null,
+diff --git a/scaffolding/tests/semantic_invalid/staged_rejections.fixtures b/scaffolding/tests/semantic_invalid/staged_rejections.fixtures
+index 5d895e4fa6f815e72d92054d1c8597ac7db1c84f..e92b0d20218a72bf54b21aa8390b74804e74b648 100644
+--- a/scaffolding/tests/semantic_invalid/staged_rejections.fixtures
++++ b/scaffolding/tests/semantic_invalid/staged_rejections.fixtures
+@@ -30,3 +30,5 @@ sizeof_missing
+ syntax_narrowing
+ syntax_unknown_rule
+ syntax_capture_rule
++syntax_from_integer
++syntax_to_integer
+diff --git a/scaffolding/tests/semantic_invalid/staged_rejections_test.tower b/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
+index 59ac25bc734a01821577ccadd5cc760cb33b119c..a4923c479834c7812d2cf30265aa689f6e0a6692 100644
+--- a/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
++++ b/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
+@@ -120,6 +120,8 @@ test() {
+ test() {
+     check_fixture_rejection("tests/semantic_invalid/syntax_narrowing.tower", "syntax_narrowing.expected", 75, 2, 62);
+     check_fixture_rejection("tests/semantic_invalid/syntax_capture_rule.tower", "syntax_capture_rule.expected", 181, 4, 56);
++    check_fixture_rejection("tests/semantic_invalid/syntax_from_integer.tower", "syntax_from_integer.expected", 27, 2, 14);
++    check_fixture_rejection("tests/semantic_invalid/syntax_to_integer.tower", "syntax_to_integer.expected", 61, 2, 48);
  }
-diff --git a/scaffolding/tests/aggregate_rejections/pointer_result.tower b/scaffolding/tests/aggregate_rejections/pointer_result.tower
+ 
+ test() {
+diff --git a/scaffolding/tests/semantic_invalid/syntax_from_integer.expected b/scaffolding/tests/semantic_invalid/syntax_from_integer.expected
 new file mode 100644
-index 0000000000000000000000000000000000000000..e910389b379ec83fb96113f79dc9a272710cc15d
+index 0000000000000000000000000000000000000000..cc066465db4d9851624893fb3a9cc1c2ee41af8a
 --- /dev/null
-+++ b/scaffolding/tests/aggregate_rejections/pointer_result.tower
-@@ -0,0 +1,7 @@
++++ b/scaffolding/tests/semantic_invalid/syntax_from_integer.expected
+@@ -0,0 +1 @@
++Cannot cast to a syntax type. Capture source using the requested grammar rule or pass a compatible syntax value.
+\ No newline at end of file
+diff --git a/scaffolding/tests/semantic_invalid/syntax_from_integer.tower b/scaffolding/tests/semantic_invalid/syntax_from_integer.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..93604855f32d2424a043cceb0dae953a509a1bcf
+--- /dev/null
++++ b/scaffolding/tests/semantic_invalid/syntax_from_integer.tower
+@@ -0,0 +1,2 @@
 +import tower;
++var forged = bits(syntax(Expression), 42);
+diff --git a/scaffolding/tests/semantic_invalid/syntax_to_integer.expected b/scaffolding/tests/semantic_invalid/syntax_to_integer.expected
+new file mode 100644
+index 0000000000000000000000000000000000000000..6efd73f25a69dfe418817a32c8f5f3952ef1c0ed
+--- /dev/null
++++ b/scaffolding/tests/semantic_invalid/syntax_to_integer.expected
+@@ -0,0 +1 @@
++Cannot cast a syntax value to its representation. Compare captured nodes with ==.
+\ No newline at end of file
+diff --git a/scaffolding/tests/semantic_invalid/syntax_to_integer.tower b/scaffolding/tests/semantic_invalid/syntax_to_integer.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..91bd805b22f88aeea6e0eb74c95e717b591f3a3a
+--- /dev/null
++++ b/scaffolding/tests/semantic_invalid/syntax_to_integer.tower
+@@ -0,0 +1,2 @@
++import tower;
++fn raw(node: syntax(Expression)): u32 { return bits(u32, node); }
+diff --git a/scaffolding/tests/syntax_snapshot_member.tower b/scaffolding/tests/syntax_snapshot_member.tower
+index 3df191132447fafa19320974d8edf443ffa464ea..de0fe90956a70f6e01fd902170bb5147c37a55e0 100644
+--- a/scaffolding/tests/syntax_snapshot_member.tower
++++ b/scaffolding/tests/syntax_snapshot_member.tower
+@@ -27,3 +27,10 @@ fn member_length(): usize {
+ }
+ 
+ fn staged_member(): syntax(JsonMember) { return comptime(select_member(1)); }
 +
-+fn pointer(): i32* {
-+    var value = 42;
-+    return &value;
++fn save_member(): SavedMember { return { tree: select_member(1) }; }
++
++fn staged_field(): syntax(JsonMember) {
++    var saved = comptime(save_member());
++    return saved.tree;
 +}
-+var address = comptime(pointer());
-diff --git a/scaffolding/tests/comptime_aggregate_checks_test.tower b/scaffolding/tests/comptime_aggregate_checks_test.tower
-index bb8a3f189d1de47941609c33f1d7938d90390594..c5bfaf5d2234917c295f64552b7a0757a4e42882 100644
---- a/scaffolding/tests/comptime_aggregate_checks_test.tower
-+++ b/scaffolding/tests/comptime_aggregate_checks_test.tower
-@@ -52,6 +52,7 @@ fn aggregate_reject_uninitialized(modules: void*, root: u8*): void {
- 
- fn aggregate_reject_raw_pointer(modules: void*, root: u8*): void {
-     execution_reject_file(modules, root, "/tests/aggregate_rejections/raw_pointer.tower", "non-relocatable raw pointer");
-+    execution_reject_file(modules, root, "/tests/aggregate_rejections/pointer_result.tower", "non-relocatable raw pointer");
- }
- 
- fn aggregate_reject_output(modules: void*, root: u8*): void {
-diff --git a/scaffolding/tests/comptime_aggregates.tower b/scaffolding/tests/comptime_aggregates.tower
-index a7324b9821153e988dd9a2e38a57a94da92b692b..06d9e7a0abc5d041b02cdd8bd941e3b76661fc52 100644
---- a/scaffolding/tests/comptime_aggregates.tower
-+++ b/scaffolding/tests/comptime_aggregates.tower
-@@ -25,6 +25,7 @@ fn nested(): Pair {
-     var value = comptime(metadata(21));
-     return { x: value.callback(value.pair.x), y: value.pair.y };
- }
-+fn empty_pointer(value: Metadata): i32* { return value.optional; }
- fn cleaned(): i32 {
-     var value: i32 = 0;
-     defer {
-@@ -35,6 +36,8 @@ fn cleaned(): i32 {
- }
- var failures: i32 = 0;
- var data = comptime(metadata(21));
-+var end: i32* = comptime(empty_pointer(metadata(21)));
-+if end != null || comptime(empty_pointer(metadata(7))) != end { failures++; }
- if data.pair.x != 21 || bits(u32, data.pair.y) != 2147483648 { failures++; }
- if data.values[0] != -32768 || data.values[1] != 17 || data.values[2] != 32767 { failures++; }
- if data.callback(data.pair.x) != 42 || data.optional != null || data.mode != Mode.On { failures++; }

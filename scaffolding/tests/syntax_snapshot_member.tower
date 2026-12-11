@@ -27,3 +27,10 @@ fn member_length(): usize {
 }
 
 fn staged_member(): syntax(JsonMember) { return comptime(select_member(1)); }
+
+fn save_member(): SavedMember { return { tree: select_member(1) }; }
+
+fn staged_field(): syntax(JsonMember) {
+    var saved = comptime(save_member());
+    return saved.tree;
+}

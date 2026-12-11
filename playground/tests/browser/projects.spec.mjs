@@ -364,7 +364,7 @@ test('projects own folders, built-ins, undo, links and execution state',async({p
   await expectSavedFiles(page, math.path, [main, math]);
   await executeProject(page, '42\n');
 
-  const bedrock = await (await request.get('/bedrock.tower')).text();
+  const bedrock = await readFile(new URL('../../../scaffolding/bedrock.tower', import.meta.url), 'utf8');
   const customBedrock = '// Ocean built-in\n' + bedrock;
   await edit(page, math.text.replace('42', '43'));
   await page.locator('[data-path=".tower/bedrock.tower"]').click();
