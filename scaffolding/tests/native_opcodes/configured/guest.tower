@@ -1,0 +1,48 @@
+import library.module_properties;
+import "../../../library/bytes.tower";
+import "../../../library/bytes_types.tower";
+import "../../../library/vector.tower";
+import "../../../tools/tool_process_linux.tower";
+import "../../../backend/codegen_types.tower" as backend;
+import "../../../compiler/host_text.tower";
+import "../../../tools/linux_build_commands.tower" as commands;
+
+extern fn memfd_create(name: u8*, flags: u32): i32;
+extern fn close(fd: i32): i32;
+extern fn write(fd: i32, data: u8*, size: usize): i64;
+extern fn strlen(text: u8*): usize;
+extern fn perror(label: u8*): void;
+
+fn profile_name(): u8* {
+    var record = comptime(property_value(bool, init(module_property(bool)) { value: RecordOpcodes }));
+    return record ? backend.backend_execution_profile_name(backend.BackendExecutionProfile.TemporalOpcodesV1) : null;
+}
+
+fn build(tool: u8*, source: u8*, target: u8*, out: u8*, options: u8**, log: i32): i32 {
+    var prefix: u8*[12] = {"/usr/bin/env", tool, source, "--target", target, "--jobs", "1",
+        "--emit", "object", "-o", out, null};
+    var args: vector(u8*) = default;
+    defer vector_dispose(&args);
+    if !commands.arguments(&args, &prefix[0]) || !commands.arguments(&args, options) { return -1; }
+    var fd: i32 = -1;
+    defer { if fd >= 0 { close(fd); } }
+    var path: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    // The pinned compiler accepts a file descriptor through its profile-file ABI.
+    // The child inherits this anonymous Linux file only until the compile returns.
+    var name = profile_name();
+    if name != null {
+        fd = memfd_create("tower-guest-profile", 0);
+        if fd < 0 { perror("memfd_create"); return -1; }
+        var size = strlen(name);
+        if write(fd, name, size) != convert(i64, size) || write(fd, "\n", 1) != 1 {
+            perror("write execution profile");
+            return -1;
+        }
+        if !bytes_append(&path, "/proc/self/fd/", strlen("/proc/self/fd/"))
+            || !host_json_unsigned(&path, convert(u64, fd)) || !host_text_terminate(&path)
+            || !tool_process_argument(&args, "--execution-profile") || !tool_process_argument(&args, path.data) { return -1; }
+    }
+    if !tool_process_argument(&args, null) { return -1; }
+    return tool_process_status(tool_process_streams(prefix[0], args.data, log, log));
+}
