@@ -1,0 +1,79 @@
+import tower;
+import bot;
+import bot_objectives;
+import bot_targets;
+import player;
+import player_equipment;
+import projectile;
+import .abstractions;
+import .entity_store;
+import .navigation_mesh;
+import .simulation_components;
+import .switchable_components;
+import .transform_store;
+import ..fixed_point.extrema;
+import ..fixed_point.fixed_q32;
+import ..fixed_point.fixed_vec2;
+import ..fixed_point.square_root;
+import ....library.entities;
+import ....library.intgine.navigation_path;
+
+struct BotAimKinds {
+    targets: BotTargetKinds;
+    players: SwitchableKind(Player);
+    weapons: SwitchableKind(Weapon);
+    projectiles: SwitchableKind(Projectile);
+}
+
+// Shooting and prefab fields in the original simulation look up the current occupant by slot.
+// The retained observation, in contrast, uses the complete target identity.
+fn bot_aim_handle(entities: CrudeEntityStore*, slot: i16): CrudeEntityHandle {
+    var i = convert(usize, slot);
+    if i >= entities.capacity { trap("bot aim reference outside world", 1); }
+    return {index: i, generation: entities.generations[i]};
+}
+
+fn bot_lead_target(C: type, bot: Bot*, entities: CrudeEntityStore*, transforms: CrudeTransformStore*, context: C*,
+    resolve: function(Entity*, C*, CrudeEntityHandle), kinds: BotAimKinds, mesh: NavigationMeshView*, viewer: Entity*,
+    position: FixedVec2, aim: FixedVec2, frame: i32, delta: FixedQ32): FixedVec2 {
+    var target = bot.shooting_target;
+    var player: Player* = null;
+    var handle: CrudeEntityHandle = default;
+    if target.index >= 0 {
+        handle = bot_aim_handle(entities, target.index);
+        if crude_entity_store_is_valid(entities, handle) { player = enabled_component(resolve(context, handle), kinds.players); }
+    }
+    if player == null {
+        bot.lead_target = crude_entity_id(-1, -1);
+        return aim;
+    }
+    var point = crude_transform_store_get_local(transforms, handle).position;
+    var velocity: FixedVec2 = default;
+    if crude_entity_id_equals(bot.lead_target, target) && bot.lead_frame == frame - 1 {
+        velocity = fixed_vec2_divide(fixed_vec2_subtract(point, bot.lead_position), delta);
+    }
+    bot.lead_target = target;
+    bot.lead_position = point;
+    bot.lead_frame = frame;
+    var square_speed = nav_distance_squared(default, velocity);
+    if square_speed.raw == 0 { return aim; }
+    var top = fixed_q32_max(player.speed, player.sprint_speed);
+    var tolerance = fixed_q32_divide_integer(fixed_q32_from_int(121), 100);
+    if square_speed.raw > fixed_q32_multiply(fixed_q32_multiply(top, top), tolerance).raw { return aim; }
+
+    var weapon_slot = sim_component(viewer, kinds.players.row).value.current_weapon.entity_index;
+    if weapon_slot < 0 { return aim; }
+    var weapon = sim_component(resolve(context, bot_aim_handle(entities, weapon_slot)), kinds.weapons.row);
+    var prefab_slot = weapon.value.projectile.entity_index;
+    if prefab_slot < 0 { return aim; }
+    var prefab = sim_component(resolve(context, bot_aim_handle(entities, prefab_slot)), kinds.projectiles.row);
+    var speed = prefab.value.speed;
+    if speed.raw <= 0 { return aim; }
+    var prediction = aim;
+    for (var pass: i32 = 0; pass < 2; ++pass) {
+        var length = fixed_q32_sqrt(nav_distance_squared(default, prediction));
+        var time = fixed_q32_min(fixed_q32_from_int(1), fixed_q32_divide(length, speed));
+        prediction = fixed_vec2_add(aim, fixed_vec2_scale(velocity, time));
+    }
+    return bot_can_see(mesh, viewer, position, fixed_vec2_add(position, prediction), kinds.targets) ? prediction : aim;
+}

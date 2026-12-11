@@ -1,0 +1,93 @@
+import tower;
+import gameplay.bot;
+import gameplay.bot_walls;
+import bot_controller;
+import entity_store;
+import match_start;
+import physics.colliders;
+import physics.point_queries;
+import reference_trace;
+import simulation_components;
+import switchable_components;
+import .fixed_point.fixed_q32;
+import .fixed_point.fixed_vec2;
+import ...library.entities;
+import ...library.intgine.inline_list;
+import ...host.memory;
+import ...host.work_portable;
+
+export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected wall fixture finalizer", 1); }
+struct WallScene { nodes: Entity*[5]; }
+fn wall_node(scene: WallScene*, handle: CrudeEntityHandle): Entity* { return scene.nodes[handle.index]; }
+fn wall_vector(trace: ReferenceTrace*, v: FixedVec2): void { observe(trace, &v.x.raw); observe(trace, &v.y.raw); }
+var commands = reference_trace("INTGINE_WALL_INPUTS");
+var trace = reference_trace("INTGINE_WALL_TRACE");
+var q = FixedQ32Unit;
+var directions: FixedVec2[6] = {
+    {x: {raw: -q}, ..default}, {y: {raw: -q}, ..default}, {x: {raw: q}, y: {raw: -q / 2}},
+    {x: {raw: -q}, y: {raw: q / 16}}, {x: {raw: -q}, y: {raw: -q / 4}}, default
+};
+var scenes: i32 = 32; var steps: i32 = 96;
+if commands.write { observe(&commands, &scenes); observe(&commands, &steps); }
+for (var sample: i32 = 0; sample < scenes; ++sample) {
+    var scene: WallScene = default;
+    var world: CrudeEntityStore = default;
+    crude_entity_store_init(&world, countof(scene.nodes));
+    defer crude_entity_store_dispose(&world);
+    var ecs = entity_store_create();
+    var kinds: PointColliderKinds = default;
+    kinds.circles.mobile = register_switchable(CircleShape, ecs, null);
+    kinds.circles.obstacle = register_switchable(StaticCircleShape, ecs, null);
+    kinds.static_rectangles = register_switchable(StaticRectangleShape, ecs, null);
+    for (var i: usize = 0; i < countof(scene.nodes); ++i) {
+        ensure_sim_entity(&world, convert(i32,i), -1, -1, true);
+        scene.nodes[i] = entity_create(ecs);
+    }
+    var actor = add_switchable(scene.nodes[0], kinds.circles.mobile, default, (sample & 16) == 0);
+    add_switchable(scene.nodes[1], kinds.circles.obstacle, {layer: 2, ..default}, (sample & 1) == 0);
+    add_switchable(scene.nodes[2], kinds.static_rectangles, {layer: 4, ..default}, (sample & 2) == 0);
+    add_switchable(scene.nodes[3], kinds.circles.obstacle, {layer: 2, ..default}, (sample & 4) == 0);
+    add_switchable(scene.nodes[3], kinds.static_rectangles, {layer: 8, ..default}, (sample & 8) == 0);
+    var bot = make_bot({index: sample + 1, character: sample % 3, responsiveness: (sample % 5) * 25,
+        randomness: 100 - (sample % 4) * 25}, 3, 91857);
+    for (var tick: i32 = 0; tick < steps; ++tick) {
+        actor.hits = default;
+        actor.filter.separates = tick % 8 == 7 ? 0 : (tick % 4 == 0 ? 2 : 14);
+        var phase = tick / 6;
+        var count = tick % 7;
+        for (var i: i32 = 0; i < count; ++i) {
+            var slot = (i + phase) % 4 + 1;
+            var shape = slot == 1 || (slot == 3 && (tick & 1) == 0) ? ShapeKind.StaticCircle : ShapeKind.StaticRectangle;
+            if i == 3 { shape = ShapeKind.Circle; slot = -4; }
+            if i == 4 { shape = ShapeKind.SweptPoint; slot = -2; }
+            var normal: FixedVec2 = phase % 2 == 0 ? {x: {raw: q}, ..default} : {y: {raw: q}, ..default};
+            if i == 2 { normal = {x: {raw: -q / 2}, y: {raw: q / 4}}; }
+            if phase % 3 == 2 { normal.x.raw = -normal.x.raw; normal.y.raw = -normal.y.raw; }
+            var contact: ColliderContact = {other: convert(i16, slot), shape: shape, normal: normal, ..default};
+            if !inline_list_push(&actor.hits, contact) {
+                trap("test contact capacity",1);
+            }
+        }
+        var direction = directions[(phase + sample) % convert(i32,countof(directions))];
+        var dt: FixedQ32 = {raw: tick % 5 == 0 ? 0 : (tick % 5 == 4 ? q / 2 : q / 16)};
+        if commands.write {
+            observe(&commands, &actor.filter.separates); observe(&commands, &actor.hits.count);
+            for (var i: i32 = 0; i < count; ++i) {
+                var hit = &actor.hits.items[i]; observe(&commands, &hit.other); observe(&commands, &hit.shape); wall_vector(&commands, hit.normal);
+            }
+            wall_vector(&commands, direction); observe(&commands, &dt.raw);
+        }
+        var walls = bot_wall_normal(&world, scene.nodes[0], kinds, &scene, wall_node);
+        var result = bot_react_to_walls(&bot, direction, walls, dt);
+        wall_vector(&trace, walls); wall_vector(&trace, result); wall_vector(&trace, bot.wall_direction);
+        observe(&trace, &bot.wall_reaction_remaining.raw);
+        var probe = bot.controller;
+        var next = bot_next_unit(&probe);
+        observe(&trace, &next.raw);
+    }
+    for (var i: usize = 0; i < countof(scene.nodes); ++i) { entity_release(scene.nodes[i]); }
+    release_switchable(&kinds.circles.mobile); release_switchable(&kinds.circles.obstacle); release_switchable(&kinds.static_rectangles);
+    if !entity_store_dispose(ecs) { trap("wall fixture retained components",1); }
+}
+if trace.checksum != 3461935062 { trap("wall contacts and bot reactions differ from standalone Intgine", 1); }
+if !commands.write && !trace.write { print(scenes * steps); }

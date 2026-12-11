@@ -15,6 +15,10 @@ fn fixed_vec2_scale(value: FixedVec2, factor: FixedQ32): FixedVec2 {
     return {x: fixed_q32_multiply(value.x, factor), y: fixed_q32_multiply(value.y, factor)};
 }
 
+fn fixed_vec2_divide(value: FixedVec2, divisor: FixedQ32): FixedVec2 {
+    return {x: fixed_q32_divide(value.x, divisor), y: fixed_q32_divide(value.y, divisor)};
+}
+
 fn fixed_vec2_dot(left: FixedVec2, right: FixedVec2): FixedQ32 {
     return fixed_q32_add(fixed_q32_multiply(left.x, right.x), fixed_q32_multiply(left.y, right.y));
 }

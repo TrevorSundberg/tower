@@ -1,0 +1,78 @@
+import tower;
+import bot;
+import .bot_controller;
+import .entity_store;
+import .physics.colliders;
+import .physics.point_queries;
+import .simulation_components;
+import .switchable_components;
+import ..fixed_point.extrema;
+import ..fixed_point.fixed_q32;
+import ..fixed_point.fixed_vec2;
+import ..fixed_point.rounding;
+import ..fixed_point.square_root;
+import ....library.entities;
+import ....library.intgine.inline_list;
+
+fn bot_wall_normal(C: type, world: CrudeEntityStore*, actor: Entity*, kinds: PointColliderKinds,
+    context: C*, resolve: function(Entity*, C*, CrudeEntityHandle)): FixedVec2 {
+    var circle = &sim_component(actor, kinds.circles.mobile.row).value;
+    var normal: FixedVec2 = default;
+    for (var i: i32 = 0; i < convert(i32, circle.hits.count); ++i) {
+        var hit = inline_list_get(ColliderContact, decltype(circle.hits), &circle.hits, i);
+        if hit.shape != ShapeKind.StaticCircle && hit.shape != ShapeKind.StaticRectangle { continue; }
+        var slot = convert(usize, hit.other);
+        if slot >= world.capacity { trap("bot wall contact outside world", 1); }
+        var handle: CrudeEntityHandle = {index: slot, generation: world.generations[slot]};
+        if !crude_entity_store_is_valid(world, handle) { continue; }
+        var node = resolve(context, handle);
+        var layer: i32;
+        if hit.shape == ShapeKind.StaticCircle {
+            var obstacle = enabled_component(node, kinds.circles.obstacle);
+            if obstacle == null { continue; }
+            layer = obstacle.layer;
+        } else {
+            var obstacle = enabled_component(node, kinds.static_rectangles);
+            if obstacle == null { continue; }
+            layer = obstacle.layer;
+        }
+        if (layer & circle.filter.separates) != 0 { normal = fixed_vec2_add(normal, hit.normal); }
+    }
+    return normal;
+}
+
+fn bot_react_to_walls(bot: Bot*, direction: FixedVec2, walls: FixedVec2, delta: FixedQ32): FixedVec2 {
+    var one: FixedQ32 = {raw: FixedQ32Unit};
+    var half: FixedQ32 = {raw: FixedQ32Unit / 2};
+    var push: FixedQ32 = {raw: FixedQ32Unit / 4};
+    bot.wall_reaction_remaining = fixed_q32_max(default, fixed_q32_subtract(bot.wall_reaction_remaining, delta));
+    var held = bot.wall_reaction_remaining.raw > 0;
+    var squared = fixed_vec2_dot(walls, walls);
+    var heading = held ? bot.wall_direction : direction;
+    if squared.raw > 0 && fixed_vec2_dot(heading, walls).raw < 0 {
+        var normal = fixed_vec2_divide(walls, fixed_q32_sqrt(squared));
+        if held {
+            var correction = fixed_q32_subtract(push, fixed_vec2_dot(heading, normal));
+            bot.wall_direction = fixed_vec2_add(heading, fixed_vec2_scale(normal, correction));
+        } else {
+            var tangent: FixedVec2 = {x: fixed_q32_negate(normal.y), y: normal.x};
+            var along = fixed_vec2_dot(direction, tangent);
+            var imprecision = fixed_q32_subtract(one, bot.controller.responsiveness);
+            var variation = fixed_q32_multiply(bot.controller.randomness, imprecision);
+            var side = along.raw < 0 ? fixed_q32_negate(one) : one;
+            var choice = bot_next_unit(&bot.controller);
+            var threshold = fixed_q32_abs(along).raw < fixed_q32_divide_integer(one, 10).raw ? half : fixed_q32_half_even(variation);
+            if variation.raw > 0 && choice.raw < threshold.raw { side = fixed_q32_negate(side); }
+            var outward = fixed_q32_add(push, fixed_q32_multiply(bot_next_unit(&bot.controller), variation));
+            bot.wall_direction = fixed_vec2_add(fixed_vec2_scale(tangent, side), fixed_vec2_scale(normal, outward));
+        }
+        var length = fixed_q32_sqrt(fixed_vec2_dot(bot.wall_direction, bot.wall_direction));
+        bot.wall_direction = fixed_vec2_divide(bot.wall_direction, length);
+        if !held {
+            var noise = fixed_q32_subtract(bot_next_unit(&bot.controller), half);
+            var duration = fixed_q32_add(half, fixed_q32_multiply(noise, bot.controller.randomness));
+            bot.wall_reaction_remaining = fixed_q32_add(half, fixed_q32_multiply(fixed_q32_subtract(one, bot.controller.responsiveness), duration));
+        }
+    }
+    return bot.wall_reaction_remaining.raw > 0 ? bot.wall_direction : direction;
+}

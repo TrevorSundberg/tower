@@ -51,8 +51,7 @@ fn bot_follow_path(bot: Bot*, mesh: NavigationMeshView*, position: FixedVec2, de
         if arrived { ++path.index; continue; }
         var direction = fixed_vec2_subtract(corner.position, position);
         if distance.raw <= FixedQ32Unit { return direction; }
-        var length = fixed_q32_sqrt(distance);
-        return {x: fixed_q32_divide(direction.x, length), y: fixed_q32_divide(direction.y, length)};
+        return fixed_vec2_divide(direction, fixed_q32_sqrt(distance));
     }
     return default;
 }

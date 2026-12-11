@@ -1,0 +1,56 @@
+import tower;
+import bot;
+import bot_objectives;
+import bot_targets;
+import player;
+import .abstractions;
+import .entity_store;
+import .navigation_mesh;
+import .simulation_components;
+import .switchable_components;
+import .transform_store;
+import ..fixed_point.fixed_q32;
+import ..fixed_point.fixed_vec2;
+import ....library.entities;
+import ....library.intgine.navigation_path;
+
+fn bot_nearby_enemy(C: type, bot: Bot*, entities: CrudeEntityStore*, transforms: CrudeTransformStore*, context: C*,
+    resolve: function(Entity*, C*, CrudeEntityHandle), kinds: BotTargetKinds, players: SwitchableKind(Player),
+    identities: ComponentKind(CrudeEntityHandle), mesh: NavigationMeshView*, viewer: Entity*, team: i32,
+    position: FixedVec2, range: FixedQ32): CrudeEntityId {
+    var selected = crude_entity_id(-1, -1);
+    var limit = fixed_q32_multiply(range, range);
+    var prior = bot.nearby_target;
+    if bot_target_alive(entities, prior, context, resolve, kinds) {
+        var handle: CrudeEntityHandle = {index: convert(usize, prior.index), generation: prior.generation};
+        var owner = sim_component(resolve(context, handle), kinds.owners.row);
+        if convert(i32, owner.value.team_index) != team {
+            var point = crude_transform_store_get_local(transforms, handle).position;
+            var distance = nav_distance_squared(position, point);
+            if distance.raw <= limit.raw && bot_can_see(mesh, viewer, position, point, kinds) {
+                selected = prior;
+                var minimum_ratio = fixed_q32_divide_integer(fixed_q32_from_int(16), 25);
+                var fraction = fixed_q32_subtract(fixed_q32_from_int(1), minimum_ratio);
+                var ratio = fixed_q32_add(minimum_ratio, fixed_q32_multiply(fraction, bot.controller.responsiveness));
+                limit = fixed_q32_multiply(distance, ratio);
+            }
+        }
+    }
+    var count = entity_query_count(players.row.entity);
+    for (var i: usize = 0; i < count; ++i) {
+        var cell = entity_query_at(players.row.entity, i);
+        if !bits(SwitchableValue(Player)*, entity_component_data(cell)).enabled { continue; }
+        var node = entity_component_owner(cell);
+        var handle = *sim_component(node, identities);
+        var slot = convert(i32, handle.index);
+        if slot == convert(i32, selected.index) || !bot_is_enemy(node, team, kinds) { continue; }
+        var point = crude_transform_store_get_local(transforms, handle).position;
+        var distance = nav_distance_squared(position, point);
+        if distance.raw > limit.raw || (distance.raw == limit.raw && selected.index >= 0 && slot >= convert(i32, selected.index)) { continue; }
+        if bot_can_see(mesh, viewer, position, point, kinds) {
+            selected = crude_entity_id(slot, handle.generation);
+            limit = distance;
+        }
+    }
+    return selected;
+}

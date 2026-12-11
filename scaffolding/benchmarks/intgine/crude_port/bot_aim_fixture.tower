@@ -1,0 +1,89 @@
+import tower;
+import abstractions;
+import entity_store;
+import gameplay.bot;
+import gameplay.bot_aim;
+import gameplay.health;
+import gameplay.map_components;
+import gameplay.player;
+import gameplay.player_equipment;
+import gameplay.projectile;
+import navigation_mesh;
+import physics.colliders;
+import reference_trace;
+import simulation_components;
+import switchable_components;
+import transform_store;
+import .fixed_point.fixed_q32;
+import .fixed_point.fixed_vec2;
+import ...library.entities;
+
+struct AimScene { nodes: Entity*[4]; }
+fn aim_node(scene: AimScene*, handle: CrudeEntityHandle): Entity* { return scene.nodes[handle.index]; }
+fn observe_aim_vector(trace: ReferenceTrace*, value: FixedVec2): void {
+    observe(trace, &value.x.raw); observe(trace, &value.y.raw);
+}
+
+fn exercise_bot_aim(mesh: NavigationMeshView*, trace: ReferenceTrace*, inputs: ReferenceTrace*): void {
+    var scene: AimScene = default;
+    var entities: CrudeEntityStore = default; crude_entity_store_init(&entities, countof(scene.nodes));
+    defer crude_entity_store_dispose(&entities);
+    var transforms: CrudeTransformStore = default; crude_transform_store_init(&transforms, entities.capacity);
+    defer crude_transform_store_dispose(&transforms);
+    var ecs = entity_store_create();
+    var kinds: BotAimKinds = {players: register_players(ecs), weapons: register_weapons(ecs), projectiles: register_projectiles(ecs),
+        targets: {health: register_component(Health, ecs), owners: register_map_owners(ecs),
+            ghosts: {circles: register_switchable(CircleShape, ecs, null), points: register_switchable(SweptPointShape, ecs, null)}}};
+    for (var i: usize = 0; i < countof(scene.nodes); ++i) {
+        var handle = ensure_sim_entity(&entities, convert(i32, i), -1, -1, true);
+        scene.nodes[i] = entity_create(ecs);
+        crude_transform_store_add(&transforms, handle, default);
+    }
+    var shooter = add_player(scene.nodes[0], kinds.players, default, true);
+    var target = add_player(scene.nodes[1], kinds.players, default, true);
+    var weapon = add_switchable(scene.nodes[2], kinds.weapons, default, false);
+    var shot = add_switchable(scene.nodes[3], kinds.projectiles, default, false);
+    var owner = add_switchable(scene.nodes[0], kinds.targets.owners, default, true);
+    var collider = add_switchable(scene.nodes[0], kinds.targets.ghosts.circles, default, true);
+    var target_handle: CrudeEntityHandle = {index: 1, generation: entities.generations[1]};
+    for (var scene_index: i32 = 0; scene_index < 32; ++scene_index) {
+        var bot: Bot = {lead_target: crude_entity_id(-1,-1), ..default};
+        var point: FixedVec2 = default;
+        var frame: i32 = 0;
+        for (var tick: i32 = 0; tick < 48; ++tick) {
+            frame += tick % 13 == 0 ? 2 : 1;
+            var enabled = tick % 11 != 0;
+            set_component_enabled(scene.nodes[1], kinds.players, enabled);
+            var slot = tick % 17 == 0 ? -1 : 1;
+            var generation = (tick / 9 + scene_index) % 3 + 1;
+            bot.shooting_target = crude_entity_id(slot, generation);
+            var delta: FixedQ32 = {raw: FixedQ32Unit / convert(i64, 1 + scene_index % 4)};
+            point.x.raw += tick % 7 == 0 ? 7 * FixedQ32Unit : delta.raw / 2 - convert(i64,tick & 1);
+            point.y.raw -= tick % 5 == 0 ? delta.raw / 2 : 0;
+            crude_transform_store_set_local(&transforms, target_handle, {position: point, ..default});
+            target.speed = fixed_q32_from_int(scene_index % 4); target.sprint_speed = fixed_q32_from_int((scene_index + 1) % 4);
+            shooter.current_weapon.entity_index = tick % 6 == 0 ? -1 : 2;
+            weapon.projectile.entity_index = tick % 8 == 0 ? -1 : 3;
+            shot.speed = fixed_q32_from_int((tick + scene_index) % 7 - 1);
+            owner.player_index = convert(i16, scene_index % 3 - 1); collider.flags = (scene_index & 4) == 0 ? 0 : 1;
+            var sight: NavigationMeshView* = (scene_index & 1) == 0 ? null : mesh;
+            var origin: FixedVec2 = {x: fixed_q32_from_int(-2), ..default};
+            var aim: FixedVec2 = {x: {raw: convert(i64,tick % 6 - 2) * (FixedQ32Unit / 2)}, y: {raw: point.y.raw % FixedQ32Unit}};
+            observe(inputs, &frame); observe(inputs, &enabled); observe(inputs, &bot.shooting_target.index);
+            observe(inputs, &generation); observe(inputs, &delta.raw); observe_aim_vector(inputs, point);
+            observe(inputs, &target.speed.raw); observe(inputs, &target.sprint_speed.raw);
+            observe(inputs, &shooter.current_weapon.entity_index); observe(inputs, &weapon.projectile.entity_index);
+            observe(inputs, &shot.speed.raw); observe(inputs, &owner.player_index); observe(inputs, &collider.flags);
+            var navigation = sight != null; observe(inputs, &navigation);
+            observe_aim_vector(inputs, origin); observe_aim_vector(inputs, aim);
+            var direction = bot_lead_target(&bot, &entities, &transforms, &scene, aim_node, kinds, sight, scene.nodes[0], origin, aim, frame, delta);
+            observe_aim_vector(trace, direction); observe(trace, &bot.lead_target.index); observe(trace, &bot.lead_target.generation);
+            observe_aim_vector(trace, bot.lead_position); observe(trace, &bot.lead_frame);
+        }
+    }
+    for (var i: usize = 0; i < countof(scene.nodes); ++i) { entity_release(scene.nodes[i]); }
+    release_switchable(&kinds.targets.ghosts.circles); release_switchable(&kinds.targets.ghosts.points);
+    release_switchable(&kinds.targets.owners); entity_release(kinds.targets.health.entity); release_switchable(&kinds.projectiles);
+    release_switchable(&kinds.weapons); release_switchable(&kinds.players);
+    if !entity_store_dispose(ecs) { trap("bot aim world retained", 1); }
+}
