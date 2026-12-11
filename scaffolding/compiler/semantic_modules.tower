@@ -7,6 +7,7 @@ import frontend_compilation;
 import semantic_context;
 import semantic_definitions;
 import semantic_support;
+import semantic_table_probe;
 import semantic_known_bindings;
 import semantic_evaluation;
 
@@ -410,6 +411,8 @@ fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: v
     if found == null && table == c.types {
         // Type-only prelude modules compose through ordinary unaliased imports.
         // Each scope's own binding wins; visited scopes bound cyclic imports.
+        var declarations = sem_scoped_name_count(table, name);
+        if declarations == 0 { return sem_owned(table, null, name); }
         var pending_values: vector(void*) = default;
         var seen_values: vector(void*) = default;
         defer vector_dispose(&pending_values);
@@ -427,6 +430,7 @@ fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: v
             if !sem_push_checked(c, seen, scope) { return default; }
             var candidate = sem_owned(table, scope, name);
             if candidate != null {
+                if declarations == 1 { return candidate; }
                 if found != null && found != candidate {
                     sem_fail(c, node, sem_cat(c, "Ambiguous imported type '", sem_cat(c, name, "'; use an import alias")));
                     return null;
