@@ -8,11 +8,12 @@ import .library.entity_types;
 extern fn entity_query_count(kind: void*): usize;
 extern fn entity_query_at(kind: void*, index: usize): void*;
 extern fn entity_component_data(component: void*): void*;
+extern fn entity_child_count(entity: void*): usize;
 extern fn semantic_size(type: FoundationType*): usize;
 extern fn semantic_alignment(type: FoundationType*): usize;
 extern fn sem_get(node: void*): FoundationNode*;
 
-enum SyntaxProperty: u32 { StaticType, LayoutType, Size, Alignment, IsArray, Extent, SourceStart, SourceEnd, Invalid }
+enum SyntaxProperty: u32 { StaticType, LayoutType, Size, Alignment, IsArray, Extent, SourceStart, SourceEnd, ChildCount, Invalid }
 
 struct CapturedSyntax {
     tree: void*;
@@ -44,6 +45,7 @@ fn syntax_capture_find(kind: void*, identity: u64): CapturedSyntax* {
 fn syntax_capture_fact(capture: CapturedSyntax*, property: SyntaxProperty, type: FoundationType**, bits_value: u64*): bool {
     *type = null;
     if capture.projection { return false; }
+    if property == SyntaxProperty.ChildCount { *bits_value = convert(u64, entity_child_count(capture.tree)); return true; }
     if property == SyntaxProperty.SourceStart { *bits_value = convert(u64, capture.start); return true; }
     if property == SyntaxProperty.SourceEnd { *bits_value = convert(u64, capture.end); return true; }
     if !capture.typed { return false; }

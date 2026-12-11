@@ -219,7 +219,15 @@ import library.reflection;
 parse JsonMember = '{' $key:String ':' $value:String '}';
 parse CoreSyntaxCapture |= 'json_tree' '(' $tree:JsonMember ')';
 var doc = json_tree({"a": "foo"});
+var edges = syntax_info(doc).child_count; // 5
 ```
+
+`child_count` returns a `usize` for any captured grammar rule. It counts the
+parser entity's direct ECS edges in its owning snapshot. In this grammar
+the five children are the opening brace, key, colon, value and closing
+brace. An empty-object production consisting of two braces has two children.
+A staged function or a running program can query a handle it received as an
+argument. Standalone programs use a generated lookup for this scalar property.
 
 A JSON module can also declare the spelling itself. Both initializers below
 capture the JSON member with its braces and leave the arguments unevaluated.

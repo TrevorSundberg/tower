@@ -808,7 +808,9 @@ Code that already owns a live entity store can use `library.entities`
 and its `entity_parent`, `entity_child_count`, `entity_child_at` and
 `entity_child_name` operations. Component reads require the corresponding
 component kind and schema. An ordinary module holding `syntax(Rule)` can
-query `syntax_info`. A compiler client that owns a checked program and a
+read the direct ECS child count with `syntax_info(node).child_count`, including
+inside `comptime`. The generated target lookup stores the count for each capture.
+A compiler client that owns a checked program and a
 completed interpreter invocation can borrow the returned parser entity through
 `syntax_result_entity` in `compiler.syntax_reflection`. The caller keeps the
 program and its root alive while walking the tree. Embedding an independently

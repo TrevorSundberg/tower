@@ -77,8 +77,8 @@ fn bootstrap_symbol_allowed(unit: BootstrapUnit, windows: bool, wasm: bool, maco
         if bootstrap_symbol_in("work_signal_open work_thread_available work_thread_open compiler_node_get compiler_node_world compiler_world_worker_limit", symbol, length) { return true; }
     }
     if unit == BootstrapUnit.Interpreter {
-        // Staged reflection reads the capture registry retained by this compilation.
-        if bootstrap_symbol_in("entity_query_at entity_query_count", symbol, length) { return true; }
+        // Staged reflection reads the capture registry and its parser entities.
+        if bootstrap_symbol_in("entity_query_at entity_query_count entity_child_count", symbol, length) { return true; }
         // The mutually exclusive interpreter/evaluation entries own Publish;
         // semantic lookups and the shared arena retain their existing owners.
         if bootstrap_symbol_in("sem_context_snapshot sem_entry_arena sem_evaluation_get sem_find sem_known_binding sem_query_input_checked work_arena_dispose", symbol, length) { return true; }

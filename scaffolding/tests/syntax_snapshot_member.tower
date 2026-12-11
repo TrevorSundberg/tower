@@ -1,7 +1,7 @@
 import tower;
 import library.reflection;
 
-parse JsonMember = '{' $key:String ':' $value:String '}';
+parse JsonMember = '{' $key:String ':' $value:String '}' | '{' '}';
 parse CoreSyntaxCapture |= 'member_tree' '(' $tree:JsonMember ')';
 
 parse CoreDeclare |= 'var' $name:Identifier ':' $category:CoreType '=' $tree:JsonMember ';'
@@ -18,6 +18,7 @@ fn select_member(path: u32): syntax(JsonMember) {
         var saved: SavedMember = { tree: first };
         return forward_member(saved.tree);
     }
+    if path == 3 { return member_tree({}); }
     return member_tree({"a": "foo"});
 }
 
@@ -25,6 +26,8 @@ fn member_length(): usize {
     var member = select_member(1);
     return syntax_info(member).source_end - syntax_info(member).source_start;
 }
+
+fn member_child_count(path: u32): usize { return syntax_info(select_member(path)).child_count; }
 
 fn staged_member(): syntax(JsonMember) { return comptime(select_member(1)); }
 

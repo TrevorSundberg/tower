@@ -213,6 +213,7 @@ fn sem_syntax_property_name(name: u8*): SyntaxProperty {
     if sem_equal(name, "extent") { return SyntaxProperty.Extent; }
     if sem_equal(name, "source_start") { return SyntaxProperty.SourceStart; }
     if sem_equal(name, "source_end") { return SyntaxProperty.SourceEnd; }
+    if sem_equal(name, "child_count") { return SyntaxProperty.ChildCount; }
     return SyntaxProperty.Invalid;
 }
 
@@ -317,7 +318,7 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
     if entity_query_count(registry) == 0 { return; }
     var kind = compiler_world_type_existing(compiler_node_world(c.program.root), CompilerFoundation);
     var count = entity_query_count(kind);
-    var helpers: void*[8] = default;
+    var helpers: void*[convert(usize, SyntaxProperty.Invalid)] = default;
     for (var i: usize = 0; i < count && sem_ok(c); i++) {
         var component = entity_query_at(kind, i);
         var use = bits(FoundationNode*, entity_component_data(component));

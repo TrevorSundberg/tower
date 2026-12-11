@@ -216792,3 +216792,44 @@ owner. Moving the ZIP checksum copy one byte forward failed the two-entry
 ZIP test and made independent extraction reject the first corpus member.
 A seeded corpus of 4,096 chunked updates with arbitrary prior CRCs also
 matched zlib byte for byte on Linux x64, QEMU AArch64 and wasm32 WASI.
+
+### Reading the parser ECS child count from an imported module
+
+The JSON snapshot fixture already resolved returned handles inside a compiler
+client. An ordinary Tower function can now also read
+`syntax_info(tree).child_count` as a `usize`. The checker and staged interpreter
+use the existing syntax-property path. The scalar comes from
+`entity_child_count` on the captured parser entity, including unnamed edges.
+The target lookup shares one helper for all uses of this property.
+
+On Linux x64 with LLVM 19, Graph and Fast on wasm32 and an x86-64 executable
+printed the five direct children of `{"a": "foo"}` and the two direct children
+of `{}`. Both counts also agreed inside `comptime`. Formatting the imported
+Tower module expanded the first object's source span from 12 to 26 bytes and
+preserved both counts. A scalar operand produced the existing diagnostic
+`Syntax reflection requires a syntax handle`. The extended compiler-client
+fixture also checks the counts on the entities returned in its own snapshot.
+
+A Wasm library exported a function taking the runtime selector, built with
+`towerc --target wasm32-unknown-unknown --library --emit object` and linked
+with `wasm-ld-19 --no-entry --export=count_children`. The module imported
+nothing. Calling it with 3, 1, 3 and 2 returned 2, 5, 2 and 5 respectively.
+This emits scalar facts. Access to child handles and capture names in a
+standalone target still requires a representation for the owning snapshot.
+
+Two successive Linux bootstrap builds from be4a656fb and the accompanying
+source patch compared equal. The development manifest records the updated
+compiler, resources and predecessor. The grammar already parses property names
+as identifiers. Formatting, highlighting and error locations use that path.
+
+The full local run caught an undeclared interpreter-unit dependency on
+`entity_child_count` on all four comparison targets. The verifier now admits
+that exact ECS symbol for the interpreter. A focused rerun accepted all four
+undefined-symbol inventories and rejected `entity_child_count_extra`.
+The previous tree passed 215 Playwright cases with two configured skips.
+Its slowest stage was Playwright (561 s), followed by Node tests (404 s).
+The JSON checks share the existing graph and Fast sessions.
+
+On an idle local machine, compiling and interpreting the same existing JSON
+span query took a median 0.43 s with the predecessor and 0.42 s with the
+successor across six alternating warm runs each. Both printed 12 and 2.

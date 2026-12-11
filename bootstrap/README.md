@@ -6,11 +6,11 @@ with the platform `sha256sum` command and returns the compiler path. There is
 no installer, unpacking step, bootstrap cache or Python dependency on this path.
 `TOWER_BOOTSTRAP_COMPILER` remains an explicit development override.
 
-The Linux x64 development pin supports typed null pointers returned by staged
-functions, constructor-based numeric arithmetic flags and directional diagnostics
-for syntax handle casts. Two successive LLVM 19 builds produced identical
-distributions. The compiler SHA-256 is
-`d97429c2f7b256add01172f00ed8ae9a28e6f276c55c2e4b5b5f9959bba05965`.
+The Linux x64 development pin supports `syntax_info(node).child_count` in
+staged and runtime code. It retains typed null pointer results, constructor-based
+numeric arithmetic flags and directional diagnostics for syntax handle casts.
+Two successive LLVM 19 builds produced identical distributions. The compiler
+SHA-256 is `485441cbc94ff29be2024313558b372ea40b9f767601e6813797c552946c3e2c`.
 
 The earlier Linux x64 pin ran source-defined layout, staging and initialization
 rules and ships the importable `library.reflection` module. Two successive

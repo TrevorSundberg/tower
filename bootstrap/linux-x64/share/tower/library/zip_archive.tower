@@ -73,6 +73,7 @@ fn zip_same_name(left: ZipEntry*, right: ZipEntry*): bool {
 // inputs may borrow its old contents because publication is the final operation.
 fn zip32_write(entries: ZipEntry*, count: usize, limit: usize, out: ByteBuffer*): ZipResult {
     var local_header: usize = 30;
+    var local_crc_offset: usize = 14;
     var central_header: usize = 46;
     var end_header: usize = 22;
     var max_field = convert(usize, ZipShortMax);
@@ -127,7 +128,9 @@ fn zip32_write(entries: ZipEntry*, count: usize, limit: usize, out: ByteBuffer*)
         ok &&= zip_u32(&archive, convert(u32, ZipSignature.Central)) && zip_u16(&archive, entry.made_by)
             && zip_u16(&archive, extract_version) && zip_u16(&archive, entry.flags)
             && zip_u16(&archive, convert(u32, entry.method)) && zip_u16(&archive, entry.dos_time)
-            && zip_u16(&archive, entry.dos_date) && zip_u32(&archive, crc32_update(0, entry.content, entry.length))
+            && zip_u16(&archive, entry.dos_date)
+            // The local record already contains this CRC in ZIP byte order.
+            && bytes_append(&archive, archive.data + offset + local_crc_offset, sizeof(u32))
             && zip_u32(&archive, convert(u32, encoded_length)) && zip_u32(&archive, convert(u32, entry.length))
             && zip_u16(&archive, convert(u32, entry.name_length)) && zip_u16(&archive, 0)
             && zip_u16(&archive, 0) && zip_u16(&archive, 0) && zip_u16(&archive, 0)
