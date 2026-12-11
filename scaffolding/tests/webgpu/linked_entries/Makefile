@@ -11,3 +11,4 @@ include $(sources)/examples/shader_compute/webidl_guest.mk
 .PHONY: check
 check: $(webidl_guest)
 	node $(dir $(rules))run.mjs $<
+	$(webidl_env) TOWER_WEBIDL_DESCRIBE=check-selection TOWER_WEBIDL_TEST_RULES="$(rules)" TOWER_WEBIDL_TEST_DRIVER="$(abspath $(webidl_driver))" TOWERC="$(abspath $(TOWERC))" TOWER_WEBIDL_OUTPUT="$(abspath $(webidl_guest))" "$(abspath $(webidl_driver))"
