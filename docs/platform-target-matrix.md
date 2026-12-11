@@ -5,7 +5,8 @@ Runs on Debian 12 x86-64 at source revision `23a8667675aa86378095b67ce3bb299f0c4
 | Target | Check | Runner | Result |
 | --- | --- | --- | --- |
 | Linux x64 | Relocated development compiler: interpret, object emission, library link, execution, successor rebuild | x86-64, LLVM 19.1.7 installed | Pass |
-| Linux x64 | Standalone compiler, package-only tool path | Strict `verify_compiler` on x86-64 | Fail at `link`: `Cannot find tool: clang`. On the minimal offline Debian guest this archive exits 127 at startup because it requires system LLVM. |
+| Linux x64 | Development archive on the package-only tool path | Strict `verify_compiler` on x86-64 | Fail at `link`: `Cannot find tool: clang`. On the minimal offline Debian guest this archive exits 127 at startup because it requires system LLVM. |
+| Linux x64 | `package_bootstrap --offline-debian12`, including direct object linking | Offline Debian 12 x64 QEMU system guest, UID 1001 | Pass. All 205 payload checksums and 24 compiler checks passed after relocation. Removing `crti.o` made the direct link fail. [Reproduction](#offline-linux-x64-compiler-candidate) |
 | Linux x64 | Relocated candidate with packaged LLVM, Clang and host SDK, 21 strict verifier checks | Offline x86-64 QEMU system guest, Debian 12 glibc, unprivileged user | Pass on the candidate described below. Separate development archive tested above. |
 | Linux x64 | Invoke the relocated candidate by absolute path with an empty tool search directory | Offline Debian 12 x64 QEMU guest, UID 1001 | Pass on base `bb1066c48` with bundled Clang discovery. The memory example printed `5, 84, 42`. An explicit `--cc clang` searched the caller's PATH and failed as expected. |
 | Linux ARM64 | Raw and optimized hosted ELF (Tower and LLD); `examples/memory.tower` compiled by the installed x64 compiler | QEMU user 7.2.22, Debian AArch64 sysroot | Pass under emulation; native run not performed |
@@ -139,6 +140,24 @@ diff -u scaffolding/examples/memory.expected "$root/memory.stdout"
 ```
 
 ## Offline Linux x64 compiler candidate
+
+On Debian 12 amd64, install Clang 19, the LLVM 19 development packages, libc6-dev and patchelf. From the repository root, build an offline package into a new directory and run its acceptance checks:
+
+```sh
+bash playground/scripts/build-native.sh
+tools=$(bash playground/scripts/build-bootstrap.sh --tools package_bootstrap)
+package="$PWD/build/offline-debian12"
+"$tools/package_bootstrap" --offline-debian12 "$PWD/build/native/towerc" \
+  "$PWD/bootstrap/linux-x64/towerc" "$PWD" "$package" 'bash playground/scripts/build-native.sh'
+(cd "$package/linux-x64" && sha256sum --check --quiet SHA256SUMS)
+tools=$(bash playground/scripts/build-bootstrap.sh --tools verify_compiler)
+"$tools/verify_compiler" "$package/linux-x64/towerc" "$PWD/scaffolding/tests" \
+  "$PWD/build/offline-debian12-check" offline_debian12
+```
+
+The packager follows the ELF dependencies of Tower and Clang, copies the Debian package notices and records the installed versions. The host SDK includes the startup objects for both source compilation and `--link-executable`. The guest provides the x86-64 glibc loader, libc, libdl and libm. The Jenkins native lane exercises this profile on compatible Debian executors and reports it as unrun on other build hosts.
+
+On December 11, two builds using the native compiler from `9b30164a7` produced the same archive with SHA-256 `33fb571b79b97e5a4e4b0674c645450a8bca81162dabcbdada0f8973ecc8db41`. UID 1001 verified the archive and its members, moved the compiler to a path with spaces and compiled the memory example with an empty tool path. The native executable matched the expected output. The direct object link printed `42`. Removing the packaged `crti.o` produced the missing-SDK-input diagnostic and no executable.
 
 The driver loads a packaged host SDK from `share/tower/host-sysroot` when the requested triple equals the compiler's GNU/Linux host triple. An explicit `--sysroot` takes precedence. The development package omits this directory and uses the system SDK.
 

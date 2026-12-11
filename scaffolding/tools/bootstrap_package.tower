@@ -59,6 +59,9 @@ fn bootstrap_files_dispose(files: vector(BootstrapFile*)*): void {
 }
 
 fn bootstrap_file_add(files: vector(BootstrapFile*)*, name: u8*, path: u8*, total: usize*): bool {
+    foreach (var existing in files) {
+        if strcmp(existing.name.data, name) == 0 { puts("Duplicate bootstrap member:"); puts(name); return false; }
+    }
     var file = alloc(BootstrapFile, 1);
     if file == null { return false; }
     *file = default;
@@ -92,6 +95,7 @@ fn bootstrap_collect(input: BootstrapInputs*, files: vector(BootstrapFile*)*): b
         || !tool_tree_files(parent.data, "share", 0, &names) { return false; }
     tool_paths_sort(&names);
     var total: usize = 0;
+    foreach (var file in files) { total += file.data.length; }
     if !tool_join(&path, input.repository, "third_party/llvm-project/llvm/LICENSE.TXT")
         || !bootstrap_file_add(files, "LLVM-LICENSE.txt", path.data, &total) { return false; }
     foreach (var name in &names) {
@@ -343,7 +347,8 @@ fn bootstrap_publish(input: BootstrapInputs*, files: vector(BootstrapFile*)*, ma
     defer { if !published { bootstrap_stage_dispose(stage.data, files); } }
     if !tool_join(&root, stage.data, "linux-x64") { return false; }
     foreach (var file in files) {
-        var mode = strcmp(file.name.data, "towerc") == 0 ? BootstrapExecutableMode : BootstrapRegularMode;
+        var executable = strcmp(file.name.data, "towerc") == 0 || strcmp(file.name.data, "tools/clang") == 0;
+        var mode = executable ? BootstrapExecutableMode : BootstrapRegularMode;
         var state: Sha256 = default; sha256_init(&state);
         if !sha256_update(&state, file.data.data, file.data.length) { return false; }
         var digest = sha256_finish(&state); var hex: u8[65]; sha256_hex(&digest, &hex[0]);
@@ -360,14 +365,19 @@ fn bootstrap_publish(input: BootstrapInputs*, files: vector(BootstrapFile*)*, ma
     return published;
 }
 
+fn bootstrap_finish(input: BootstrapInputs*, files: vector(BootstrapFile*)*): bool {
+    var manifest: ByteBuffer = default; var patch: ByteBuffer = default;
+    defer bytes_dispose(&manifest); defer bytes_dispose(&patch);
+    if !bootstrap_git(input, "patch", &patch) { puts("Cannot capture compiler source changes."); return false; }
+    if !bootstrap_manifest(input, files, &patch, &manifest) { puts("Cannot capture compiler provenance."); return false; }
+    if !bootstrap_publish(input, files, &manifest, &patch) { puts("Cannot publish complete bootstrap directory."); return false; }
+    return true;
+}
+
 fn bootstrap_package(input: BootstrapInputs*): bool {
     var files: vector(BootstrapFile*) = default;
-    var manifest: ByteBuffer = default; var patch: ByteBuffer = default;
-    defer bootstrap_files_dispose(&files); defer bytes_dispose(&manifest); defer bytes_dispose(&patch);
+    defer bootstrap_files_dispose(&files);
     if tool_file_kind(input.output, false) != ToolFileKind.Missing { puts("Bootstrap output already exists."); return false; }
     if !bootstrap_collect(input, &files) { puts("Cannot collect compiler resources."); return false; }
-    if !bootstrap_git(input, "patch", &patch) { puts("Cannot capture compiler source changes."); return false; }
-    if !bootstrap_manifest(input, &files, &patch, &manifest) { puts("Cannot capture compiler provenance."); return false; }
-    if !bootstrap_publish(input, &files, &manifest, &patch) { puts("Cannot publish complete bootstrap directory."); return false; }
-    return true;
+    return bootstrap_finish(input, &files);
 }
