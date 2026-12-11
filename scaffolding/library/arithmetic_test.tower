@@ -1,0 +1,22 @@
+import library.testing;
+import arithmetic as operations;
+
+var Count: type = integer_type(16, 0, operations.Add | operations.Multiply);
+var Ratio: type = float_type(32, operations.Subtract | operations.Divide);
+
+test() {
+    assert(operations.Add == 1, "addition mask");
+    assert(operations.Subtract == 2, "subtraction mask");
+    assert(operations.Multiply == 4, "multiplication mask");
+    assert(operations.Divide == 8, "division mask");
+
+    var count: Count = 3;
+    count += 2;
+    count *= 7;
+    assert(count == 35, "integer addition and multiplication");
+
+    var ratio: Ratio = 10.0;
+    ratio -= 1.0;
+    ratio /= 2.0;
+    assert(ratio == 4.5, "floating subtraction and division");
+}

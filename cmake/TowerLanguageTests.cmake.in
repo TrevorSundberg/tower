@@ -60,6 +60,7 @@ if(driver_tests)
   endif()
   # Default owner discovery also reaches the three hex_text declarations.
   register_language_tests(sha256 library/sha256 10)
+  register_language_tests(arithmetic library/arithmetic 1)
   register_language_tests(hex-text library/hex_text 3)
   register_language_tests(decimal-text library/decimal_text 5)
   register_language_tests(temporal-region library/temporal_region 2)

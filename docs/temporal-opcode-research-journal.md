@@ -217283,3 +217283,13 @@ lookups, or generating them only for queries reachable at run time, remains
 open. The JSON probe, the 31 staged-rejection tests, `semantic_layout_test`,
 `core-static`, `aggregate-stages`, `tower-format` and `tower-driver-formatting`
 pass, and the probe's Foundation is identical at one and four workers.
+
+### Arithmetic policy masks in the language stage
+
+The arithmetic owner fixture pins the public bit values and uses complementary
+operator sets on an unsigned 16-bit integer and a 32-bit float. The Jenkins
+language stage selects the owner with one and four compiler jobs. With native
+compiler 6ec8a5a9 both runs passed. Setting Multiply to the Divide bit in an
+isolated copy caused the compiler to reject the integer multiplication in the
+fixture. One declaration covers the individual masks and their composition
+without separate aggregate-mask assertions. No production source changed.

@@ -161,6 +161,13 @@ codes in `language_collections.tower` with their adjacent assertions.
 The browser suite continues to run the original script, which prints zero
 across its interpreter, Foundation round-trip and LLVM comparisons.
 
+### Arithmetic policy cases
+
+`scaffolding/library/arithmetic_test.tower` checks the four public operation
+masks and uses them to construct a 16-bit unsigned type with addition and
+multiplication and a 32-bit float with subtraction and division. The Jenkins
+language stage runs the case with one and four compiler jobs.
+
 ### Hexadecimal text cases
 
 The three `library/hex_text_test.tower` cases check low-bit truncation, fixed-width zero padding, output length and guard bytes, empty input and all 256 possible input bytes. Each API writes lowercase ASCII into caller-owned storage. The SHA-256 wrapper adds the trailing NUL required by its callers. Jenkins runs the three formatter cases with the seven SHA-256 cases through the SHA-256 owner registration at one and four jobs.
