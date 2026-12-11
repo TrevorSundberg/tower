@@ -110,6 +110,51 @@ and replace `main.tower` with the scissor example. Changing the width from
 portable draw operate on the pass returned by `gpu_begin_render`.
 [Scissor example](../../examples/playground_webgpu/scissor.tower)
 
+## GPU timestamps
+
+`gpu_timestamps(frame, count)` creates a frame-owned set of `count` 64-bit
+timestamps. `gpu_time_next_pass(frame, set, begin, end)` arms the next render
+or compute pass begun on that frame: the pass start writes index `begin` and
+the pass end writes index `end`. `GpuTimestampNone` leaves one boundary
+unrecorded, the two indices differ, and each index is written at most once per
+frame. An armed frame must begin a pass before it submits or presents.
+`gpu_resolve_timestamps(frame, set, first, count, destination, offset)` copies
+the written ticks into a buffer created with `GpuTimestampResolve` at an offset
+that is a multiple of `GpuTimestampResolveAlignment`, eight little-endian bytes
+each, ordered after the passes that wrote them. Resolving an index that no pass
+wrote is a contract violation. `gpu_timestamp_period(frame)` returns the
+nanoseconds per tick. For readback, copy the resolved range into a
+`GpuCopyDestination | GpuMapRead` buffer and register
+`gpu_report_timestamps(frame, readback, offset, count)`. After completion the
+host reports every tick and the period and fails the frame when a later
+timestamp precedes an earlier one. The shared rules live in
+[timestamp_range.tower](timestamp_range.tower).
+
+| Provider | Set and writes | Resolve and period |
+| --- | --- | --- |
+| Vulkan | `VK_QUERY_TYPE_TIMESTAMP` pool reset on the device at creation. Begin writes `vkCmdWriteTimestamp` at top of pipe before the pass and end writes at bottom of pipe after it. Requires `timestampComputeAndGraphics`. | `vkCmdCopyQueryPoolResults` with 64-bit results and wait, followed by a transfer and host barrier. `VkPhysicalDeviceLimits.timestampPeriod`. |
+| Browser WebGPU | `createQuerySet({type:'timestamp'})` with the `timestamp-query` device feature, or a refusal naming the missing feature. The arming becomes the pass descriptor's `timestampWrites`. | `resolveQuerySet` into a `QUERY_RESOLVE` buffer. Ticks are nanoseconds, so the period is one. |
+| D3D12 (Windows x64) | `CreateQueryHeap` of type TIMESTAMP per set. Begin and end record `EndQuery` around the pass's commands. | `ResolveQueryData` into a buffer in the copy destination state; `GetTimestampFrequency` supplies the period. |
+| Metal (Apple arm64) | `newCounterSampleBufferWithDescriptor:` on the device's `timestamp` counter set, requiring stage boundary sampling. The pass descriptor's first sample buffer attachment samples the armed boundaries. | A blit `resolveCounters:inRange:destinationBuffer:destinationOffset:`; the period comes from `sampleTimestamps:gpuTimestamp:` at the first set and at the query. |
+
+The [timed indirect fixture](../../tests/gpu_timestamps/timed_indirect.tower)
+times the shared indirect example's compute and render passes, resolves four
+ticks, copies them beside the indirect packet and reports them together with
+the vertex count and pixel capture. [check_vulkan.sh](../../tests/gpu_timestamps/check_vulkan.sh)
+runs it headless on each requested Vulkan ICD with the Khronos validation and
+synchronization layers and compares the capture with the CPU fixture. The
+[browser test](../../../playground/tests/browser/gpu-timestamps.spec.mjs) runs
+the identical source in the Playground and checks the reported ticks. On
+December 10, 2026 the RTX 4060 Ti (driver 620.73.04) and lavapipe (Mesa
+22.3.6) both passed with zero validation messages, and Chromium's WebGPU
+adapter on the same GPU reported ordered nanosecond ticks; see the
+[test notes](../../tests/gpu_timestamps/README.md). The D3D12 provider's
+[vtable double test](d3d12/frame_commands_test.tower) checks the query heap,
+`EndQuery` sequence, `ResolveQueryData` arguments and the period, and the
+Metal [arming test](metal/frame_encoding_test.tower) checks the boundary
+bookkeeping. Neither Windows nor macOS device execution of timestamps has run
+yet; the Windows tooling and Metal handoffs compile both providers.
+
 ## Remaining backend work
 
 The three editable Playground projects import `library.graphics.gpu`. Tower
