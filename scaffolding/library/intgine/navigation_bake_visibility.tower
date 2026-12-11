@@ -1,0 +1,125 @@
+import tower;
+import navigation_projection;
+import navigation_bundle;
+import ..benchmarks.intgine.crude_port.asset_bytes;
+import ..benchmarks.intgine.crude_port.navigation_mesh;
+import ..benchmarks.intgine.fixed_point.fixed_q32;
+import ..benchmarks.intgine.fixed_point.fixed_vec2;
+import .vector;
+import .bytes;
+
+var NavigationMaximumBakeCells: i32 = 65536;
+struct NavigationVisibilityGrid { offsets: vector(i32); indices: vector(i32); }
+struct NavigationCellRange { begin: i32; end: i32; }
+struct NavigationCellBox { x: NavigationCellRange; y: NavigationCellRange; }
+
+fn dispose_navigation_visibility_grid(grid: NavigationVisibilityGrid*): void {
+    vector_dispose(&grid.offsets);
+    vector_dispose(&grid.indices);
+}
+
+// Cell arithmetic can saturate before the origin is added. Search the same
+// endpoints that the standalone baker uses, including both sides of a seam.
+fn nav_bake_cell_edge(origin: FixedQ32, size: FixedQ32, index: i32, upper: bool): i64 {
+    var low = fixed_q32_add(origin, fixed_q32_multiply(fixed_q32_from_int(index), size));
+    return upper ? fixed_q32_add(low, size).raw : low.raw;
+}
+
+fn nav_bake_edge_limit(origin: FixedQ32, size: FixedQ32, count: i32, bound: i64, upper: bool): i32 {
+    var low: i32 = 0;
+    var high = count;
+    while low < high {
+        var mid = low + (high - low) / 2;
+        var edge = nav_bake_cell_edge(origin, size, mid, upper);
+        if upper ? edge < bound : edge <= bound { low = mid + 1; }
+        else { high = mid; }
+    }
+    return low;
+}
+
+fn nav_bake_range(origin: FixedQ32, size: FixedQ32, count: i32, minimum: i64, maximum: i64): NavigationCellRange {
+    return {begin: nav_bake_edge_limit(origin, size, count, minimum, true),
+        end: nav_bake_edge_limit(origin, size, count, maximum, false)};
+}
+
+fn bake_navigation_visibility(shapes: MeshSlice(MeshOccluder), origin: FixedVec2, cell_size: FixedQ32,
+    width: i32, height: i32, output: NavigationVisibilityGrid*): bool {
+    if output == null || width < 1 || height < 1 || width > NavigationMaximumBakeCells / height ||
+        cell_size.raw <= 0 || shapes.count < 0 || shapes.count > MeshMaximumOccluders ||
+        (shapes.count > 0 && shapes.data == null) { return false; }
+    var boxes: vector(NavigationCellBox) = default;
+    defer vector_dispose(&boxes);
+    var built: NavigationVisibilityGrid = default;
+    defer dispose_navigation_visibility_grid(&built);
+    var cells = convert(usize, width * height);
+    if !vector_reserve(&boxes, convert(usize, shapes.count)) || !vector_reserve(&built.offsets, cells + 1) { return false; }
+    built.offsets.length = cells + 1;
+    for (var i: usize = 0; i < cells; ++i) { built.offsets.data[i] = 0; }
+    for (var i: i32 = 0; i < shapes.count; ++i) {
+        var shape = &shapes.data[i];
+        var low = nav_point(&shape.minimum);
+        var high = nav_point(&shape.maximum);
+        var box: NavigationCellBox = {x: nav_bake_range(origin.x, cell_size, width, low.x.raw, high.x.raw),
+            y: nav_bake_range(origin.y, cell_size, height, low.y.raw, high.y.raw)};
+        boxes.data[i] = box;
+        ++boxes.length;
+        for (var y = box.y.begin; y < box.y.end; ++y) {
+            for (var x = box.x.begin; x < box.x.end; ++x) { ++built.offsets.data[y * width + x]; }
+        }
+    }
+    var total: i32 = 0;
+    for (var i: usize = 0; i < cells; ++i) {
+        total += built.offsets.data[i];
+        built.offsets.data[i] = total;
+    }
+    built.offsets.data[cells] = total;
+    if !vector_reserve(&built.indices, convert(usize, total)) { return false; }
+    built.indices.length = convert(usize, total);
+    // Filling each bucket backwards converts its end offset to its start.
+    // Descending source IDs leave ascending IDs in the finished bucket.
+    for (var i = shapes.count - 1; i >= 0; --i) {
+        var box = boxes.data[i];
+        for (var y = box.y.begin; y < box.y.end; ++y) {
+            for (var x = box.x.begin; x < box.x.end; ++x) {
+                var cursor = &built.offsets.data[y * width + x];
+                --*cursor;
+                built.indices.data[*cursor] = i;
+            }
+        }
+    }
+    vector_move(&output.offsets, &built.offsets);
+    vector_move(&output.indices, &built.indices);
+    return true;
+}
+
+fn append_baked_words(payload: AssetPayload*, words: vector(i32)*, range: MeshRange*): void {
+    put_navigation_word(&range.offset.bytes[0], convert(u32, payload.bytes.length));
+    put_navigation_word(&range.count.bytes[0], convert(u32, words.length));
+    for (var i: usize = 0; i < words.length; ++i) {
+        put_navigation_word(payload.bytes.data + payload.bytes.length, bits(u32, words.data[i]));
+        payload.bytes.length += sizeof(MeshInt);
+    }
+}
+
+fn bake_navigation_mesh_visibility(payload: AssetPayload*): bool {
+    if payload == null || payload.root_size != sizeof(MeshRoot) || payload.bytes.data == null ||
+        payload.bytes.length < payload.root_size || payload.bytes.length > 2147483647 { return false; }
+    var root = bits(MeshRoot*, payload.bytes.data);
+    var asset: AssetBytesView = {data: payload.bytes.data, length: payload.bytes.length, root_size: payload.root_size};
+    var shapes: MeshSlice(MeshOccluder);
+    if mesh_int(&root.version) != MeshVersion || !mesh_slice(MeshOccluder, asset, &root.occluders, &shapes) { return false; }
+    var grid: NavigationVisibilityGrid = default;
+    defer dispose_navigation_visibility_grid(&grid);
+    if !bake_navigation_visibility(shapes, nav_point(&root.minimum), {raw: mesh_fixed(&root.cell_size)},
+        mesh_int(&root.width), mesh_int(&root.height), &grid) { return false; }
+    var available = (2147483647 - payload.bytes.length) / sizeof(MeshInt);
+    if grid.offsets.length > available || grid.indices.length > available - grid.offsets.length { return false; }
+    var size = (grid.offsets.length + grid.indices.length) * sizeof(MeshInt);
+    if !bytes_reserve(&payload.bytes, payload.bytes.length + size) { return false; }
+    // Reserving both arrays can move the root and its occluders. All shape
+    // reads have finished, and the new root address is used for publication.
+    root = bits(MeshRoot*, payload.bytes.data);
+    append_baked_words(payload, &grid.offsets, &root.occluder_offsets);
+    append_baked_words(payload, &grid.indices, &root.occluder_indices);
+    return true;
+}

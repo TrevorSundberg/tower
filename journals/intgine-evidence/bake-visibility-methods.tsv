@@ -1,0 +1,3 @@
+System.Void Intgine.Core.NavigationBaker::BakeVisibilityGrid(Intgine.Core.NavigationBaker/Source,FixedMathSharp.Vector2d,FixedMathSharp.Fixed64,System.Int32,System.Int32,System.Int32[]&,System.Int32[]&)	13	14	13	14
+System.Void Intgine.Core.NavigationBaker/Point::.ctor(System.Double,System.Double)	1	0	1	0
+System.Void Intgine.Core.NavigationBaker/Source::.ctor()	7	0	7	0

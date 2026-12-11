@@ -1,0 +1,69 @@
+import tower;
+import .vector;
+
+// Authored navigation polygons use binary64 during the offline bake.
+// Runtime geometry and route queries use signed Q32.32.
+struct NavBakePoint { x: f64; y: f64; }
+var NavBakeEpsilon: f64 = 0.000001;
+
+fn nav_bake_cross(a: NavBakePoint, b: NavBakePoint, p: NavBakePoint): f64 {
+    return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+}
+
+fn nav_bake_area(points: NavBakePoint*, count: usize): f64 {
+    var area: f64 = 0;
+    for (var i: usize = 0; i < count; ++i) {
+        var a = points[i]; var b = points[(i + 1) % count];
+        area += a.x * b.y - a.y * b.x;
+    }
+    return area / 2.0;
+}
+
+fn nav_bake_close(a: NavBakePoint, b: NavBakePoint): bool {
+    var x = a.x - b.x; var y = a.y - b.y;
+    return (x < 0.0 ? -x : x) + (y < 0.0 ? -y : y) < NavBakeEpsilon;
+}
+
+fn nav_bake_clip(points: NavBakePoint*, count: usize, a: NavBakePoint, b: NavBakePoint, inside: bool,
+    output: vector(NavBakePoint)*): bool {
+    if output == null || (points == null && count != 0) || count > (~convert(usize, 0) / sizeof(NavBakePoint)) / 2 { return false; }
+    var result: vector(NavBakePoint) = default;
+    defer vector_dispose(&result);
+    if !vector_reserve(&result, count * 2) { return false; }
+    if count != 0 {
+        var previous = points[count - 1];
+        var sign: f64 = inside ? 1.0 : -1.0;
+        var previous_side = nav_bake_cross(a, b, previous) * sign;
+        for (var i: usize = 0; i < count; ++i) {
+            var current = points[i];
+            var side = nav_bake_cross(a, b, current) * sign;
+            if (side >= 0.0) != (previous_side >= 0.0) {
+                var t = previous_side / (previous_side - side);
+                result.data[result.length] = {x: previous.x + (current.x - previous.x) * t,
+                    y: previous.y + (current.y - previous.y) * t};
+                ++result.length;
+            }
+            if side >= 0.0 { result.data[result.length] = current; ++result.length; }
+            previous = current;
+            previous_side = side;
+        }
+    }
+    if result.length > 1 {
+        // Compare with the next surviving vertex in circular order. Walking
+        // backwards preserves the same representative when close points form a chain.
+        var next = result.data[0];
+        var begin = result.length;
+        for (var i = result.length; i > 0; --i) {
+            var point = result.data[i - 1];
+            if nav_bake_close(point, next) && (i > 1 || begin < result.length) { continue; }
+            result.data[--begin] = point;
+            next = point;
+        }
+        if begin > 0 {
+            result.length -= begin;
+            for (var i: usize = 0; i < result.length; ++i) { result.data[i] = result.data[begin + i]; }
+        }
+    }
+    vector_move(output, &result);
+    return true;
+}
