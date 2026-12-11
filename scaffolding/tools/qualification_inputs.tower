@@ -7,29 +7,25 @@ extern fn close(fd: i32): i32;
 extern fn mkdir(path: u8*, mode: i32): i32;
 extern fn access(path: u8*, mode: i32): i32;
 
-// Run in the private directory containing the fresh checkout. Compare Git's
-// complete compiler input indexes before borrowing timestamps or Ninja objects.
-// Benchmark fixtures are independent of the compiler. Their contents still
-// come from the fresh checkout, and depfiles retain their ordinary semantics.
-fn snapshot(repo: u8*, output: u8*, changes: bool, scratch: u8*): bool {
+// Run in the private directory containing the fresh checkout.
+fn snapshot(repo: u8*, output: u8*, args: u8**, scratch: u8*): bool {
     var fd = open(output, 577, 384); // O_WRONLY | O_CREAT | O_TRUNC, 0600
     if fd < 0 { return false; }
     defer close(fd);
     if chdir(repo) != 0 { return false; }
     defer chdir(scratch);
-    var args: u8*[15] = {"git", "ls-files", "--stage", "--", "bootstrap", "CMakeLists.txt",
-        "cmake", "scaffolding", "third_party", ".gitmodules", "internal.sh", "playground/scripts",
-        ":(exclude)scaffolding/benchmarks", ":(exclude)scaffolding/tools/qualification_inputs.tower", null};
-    if changes {
-        args[1] = "status";
-        args[2] = "--porcelain";
-    }
-    return tool_process_status(tool_process_output("/usr/bin/git", &args[0], fd)) == 0;
+    return tool_process_status(tool_process_output("/usr/bin/git", args, fd)) == 0;
 }
 
 fn same_file(left: u8*, right: u8*): bool {
     var args: u8*[5] = {"cmp", "-s", left, right, null};
     return tool_process_status(tool_process("/usr/bin/cmp", &args[0])) == 0;
+}
+
+fn same_snapshot(previous: u8*, scratch: u8*, args: u8**): bool {
+    return snapshot(previous, "previous-index", args, scratch)
+        && snapshot("checkout", "candidate-index", args, scratch)
+        && same_file("previous-index", "candidate-index");
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
@@ -38,10 +34,24 @@ export fn main(argc: i32, argv: u8**): i32 {
     var scratch = argv[2];
     var rsync = argv[3];
     // The caller owns the source and target paths and holds the workspace lock.
-    if !snapshot(previous, "previous-index", false, scratch)
-        || !snapshot("checkout", "candidate-index", false, scratch)
-        || !same_file("previous-index", "candidate-index")
-        || !snapshot(previous, "dirty-inputs", true, scratch)
+    var inputs: u8*[16] = {"git", "ls-files", "--stage", "--", "bootstrap", "CMakeLists.txt",
+        "cmake", "scaffolding", "third_party", ".gitmodules", "internal.sh", "playground/scripts",
+        ":(exclude)scaffolding/benchmarks", ":(exclude)scaffolding/tools/qualification_inputs.tower",
+        ":(exclude,glob)scaffolding/library/intgine/**/*.tower", null};
+    if !same_snapshot(previous, scratch, &inputs[0]) { return 0; }
+    // With identical module names there can be no new nearer import. Borrow
+    // timestamps only for byte-identical sources, and reject symlinks and
+    // unmerged entries even when their names match in both checkouts.
+    var names: u8*[6] = {"git", "ls-files", "--format=%(objectmode) %(stage) %(path)", "--",
+        ":(glob)scaffolding/library/intgine/**/*.tower", null};
+    if !same_snapshot(previous, scratch, &names[0]) { return 0; }
+    var irregular: u8*[6] = {"grep", "-qvE", "^100(644|755) 0 ", "--", "previous-index", null};
+    var modes = tool_process("/usr/bin/grep", &irregular[0]);
+    if modes.kind != ToolProcessKind.Exited || modes.exit_code != 1 { return 0; }
+    inputs[1] = "status";
+    inputs[2] = "--porcelain";
+    inputs[14] = null; // Include the port sources when checking the previous worktree.
+    if !snapshot(previous, "dirty-inputs", &inputs[0], scratch)
         || !same_file("dirty-inputs", "/dev/null") { return 0; }
 
     // Only files in the pristine source list can enter the checkout. Matching
@@ -53,7 +63,9 @@ export fn main(argc: i32, argv: u8**): i32 {
     for (var lane: usize = 0; lane < 2; lane++) {
         var prior = argv[4 + lane];
         if access(prior, 0) != 0 { continue; }
-        var dependencies: u8*[7] = {"grep", "-rqF", "--include=*.d", "--", "scaffolding/benchmarks/", prior, null};
+        // Ninja can absorb a depfile into its binary dependency log.
+        var dependencies: u8*[11] = {"grep", "-raqF", "--include=*.d", "--include=.ninja_deps",
+            "-e", "scaffolding/benchmarks/", "-e", "intgine/", "--", prior, null};
         var referenced = tool_process("/usr/bin/grep", &dependencies[0]);
         if referenced.kind != ToolProcessKind.Exited || referenced.exit_code != 1 { continue; }
         var destination = lane == 0 ? "inputs/build/browser-wasi/" : "inputs/build/browser-wasi-threads/";

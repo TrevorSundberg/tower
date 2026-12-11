@@ -27,12 +27,12 @@ if ! [[ $budget =~ ^[1-9][0-9]{0,8}$ ]]; then
   echo 'TOWER_BUILD_JOBS must be a positive integer' >&2
   exit 2
 fi
-# A capped local executor has separate native and WASI build trees.
+# The native and reactor builds use separate CMake trees and can overlap.
 early_reactors=false
 core_jobs=$budget
 if (( budget >= 12 )) && [[ ${1:-} != --core ]]; then
   host_cpus=$(node -p 'require("node:os").availableParallelism()')
-  if (( host_cpus >= 9 && host_cpus < 12 )); then
+  if (( host_cpus >= 9 )); then
     early_reactors=true
     core_jobs=$((budget - 4))
   fi
@@ -123,6 +123,11 @@ check_linkers() {
   bash playground/scripts/check-linux-linkers.sh --accepted "${native_sha%% *}" "$reactor_sha" "$core_state/ide.wasm"
   release_phase_boundary
 }
+prepare_threaded_reactor() {
+  release_phase_boundary 'threaded reactor'
+  TOWER_WORK_TESTS=ON bash playground/scripts/build-threads.sh
+  release_phase_boundary
+}
 prepare_reactors() {
   release_phase_boundary 'IDE reactor and tests'
   bash playground/scripts/build-wasm.sh --ide-test-only
@@ -134,8 +139,7 @@ prepare_reactors() {
   # The compiler project and the static site both consume build/browser-wasi.
   release_phase_boundary 'portable reactor'
   bash playground/scripts/build-wasm.sh --with-llvm -DTOWER_IDE_TESTS=OFF
-  release_phase_boundary 'threaded reactor'
-  TOWER_WORK_TESTS=ON bash playground/scripts/build-threads.sh
+  if [[ $early_reactors == false ]]; then prepare_threaded_reactor; fi
   release_phase_boundary 'LLVM reactors and compiler packaging'
   TOWER_BROWSER_CROSS=ON bash playground/scripts/build-llvm.sh
   release_phase_boundary
@@ -250,8 +254,8 @@ if (( budget >= 12 )); then
   browser_dep=comparison
   if [[ $early_reactors == true ]]; then
     comparison_deps=platforms
-    site_deps='native-inputs reactors'
-    deployment_deps='site node-exports'
+    site_deps='native-inputs reactors threaded'
+    deployment_deps='site core'
     core_dep=core
     node_jobs=4
     node_deps="site-inputs core"
@@ -260,7 +264,7 @@ if (( budget >= 12 )); then
   fi
   verification_cpus=$(python3 -c 'import os,sys; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:int(sys.argv[1])])))' "$node_jobs")
   export verification_cpus repo sdk llvm_bin llvm_lib native core_state bootstrap budget early_reactors lanes remaining
-  export -f check_core prepare_reactors check_linkers check_bootstrap prepare_site_inputs package_site check_wasi check_browser_release check_deployment check_platforms check_node_exports release_phase_boundary release_failure
+  export -f check_core prepare_reactors prepare_threaded_reactor check_linkers check_bootstrap prepare_site_inputs package_site check_wasi check_browser_release check_deployment check_platforms check_node_exports release_phase_boundary release_failure
   export release_phase phase_started
   # GNU timeout owns a separate process group. Forward a signal addressed to
   # this script as well as one sent to the enclosing Jenkins process group.
@@ -285,14 +289,16 @@ if (( budget >= 12 )); then
     timeout --kill-after=5s 0 make -rR -j3 -f - "${release_goals[@]}" browser_dep="$browser_dep" comparison_deps="$comparison_deps" deployment_deps="$deployment_deps" native_jobs="${lane_args[1]}" core_args="${lane_args[*]}" site_deps="$site_deps" core_dep="$core_dep" node_jobs="$node_jobs" node_deps="$node_deps" <<'MAKE' &
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
-.PHONY: native-inputs core reactors wasi comparison site-inputs site platforms browser node-exports deployment
+.PHONY: native-inputs core reactors threaded wasi comparison site-inputs site platforms browser node-exports deployment
 native-inputs:
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; bash playground/scripts/check-core-lane.sh native-inputs $(native_jobs)
 core: native-inputs
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; check_core $(core_args)
 reactors:
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" reactors "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_TOOLS_BUILD="$${TOWER_TOOLS_BUILD:-$$HOME/.cache/tower/tools}-reactors" TOWER_BUILD_JOBS=3 prepare_reactors
-wasi:
+threaded:
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" threaded "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=2 prepare_threaded_reactor
+wasi: threaded
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" wasi "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=1 check_wasi
 comparison: $(comparison_deps)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" comparison "$$LINENO" "$$BASH_COMMAND"' ERR; check_bootstrap 4
