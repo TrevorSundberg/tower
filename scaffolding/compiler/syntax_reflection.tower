@@ -18,7 +18,8 @@ extern fn semantic_size(type: FoundationType*): usize;
 extern fn semantic_alignment(type: FoundationType*): usize;
 extern fn sem_get(node: void*): FoundationNode*;
 
-enum SyntaxProperty: u32 { StaticType, LayoutType, Size, Alignment, IsArray, Extent, SourceStart, SourceEnd, ChildCount, Member, Text, Child, Invalid }
+enum SyntaxProperty: u32 { StaticType, LayoutType, Size, Alignment, IsArray, Extent, SourceStart, SourceEnd, ChildCount, Member, Text, Child,
+    Narrow, Selects, Invalid }
 
 struct CapturedSyntax {
     tree: void*;
@@ -117,10 +118,48 @@ fn syntax_entity_span(located: SyntaxCaptureEntity*, start: usize*, end: usize*)
     return true;
 }
 
-// The parser entity a member or item query reads, below the same capture.
+// A unit production's entity has one child spanning the same source.
+fn syntax_unit_child(tree: void*): void* {
+    if tree == null || entity_child_count(tree) == 0 { return null; }
+    var child = entity_child_at(tree, 0);
+    var outer = sem_match(tree);
+    var inner = sem_match(child);
+    if inner == null || outer == null || outer.start != inner.start || outer.length != inner.length
+        || entity_child_count(tree) > 1 && sem_match(entity_child_at(tree, 1)) != null { return null; }
+    return child;
+}
+
+// Narrowing lists the requested rule and every rule its unit productions
+// reach, separated by spaces.
+fn syntax_rule_listed(names: u8*, label: u8*): bool {
+    if names == null || label == null { return false; }
+    var i: usize = 0;
+    while names[i] != 0 {
+        var j: usize = 0;
+        while label[j] != 0 && names[i + j] == label[j] { j++; }
+        if label[j] == 0 && (names[i + j] == 0 || names[i + j] == *" ") { return true; }
+        while names[i] != 0 && names[i] != *" " { i++; }
+        if names[i] == *" " { i++; }
+    }
+    return false;
+}
+
+// The first entity along the unit productions from this one whose rule the
+// requested rule accepts: the entity a capture with that rule selects. A token
+// is labelled with its text and has no production, so it never matches.
+fn syntax_entity_narrow(entity: void*, names: u8*): void* {
+    for (var current = entity; current != null; current = syntax_unit_child(current)) {
+        var parsed = sem_match(current);
+        if parsed != null && parsed.rule != ~convert(usize, 0) && syntax_rule_listed(names, parsed.label.data) { return current; }
+    }
+    return null;
+}
+
+// The parser entity a member, item or narrowing query reads, below the same capture.
 fn syntax_entity_child(located: SyntaxCaptureEntity*, property: SyntaxProperty, name: u8*, index: usize): void* {
     if property == SyntaxProperty.Member { return entity_child_at(located.entity, entity_member_index(located.entity, name)); }
     if property == SyntaxProperty.Child { return entity_child_at(located.entity, index); }
+    if property == SyntaxProperty.Narrow { return syntax_entity_narrow(located.entity, name); }
     return null;
 }
 
@@ -139,6 +178,13 @@ fn syntax_entity_fact(located: SyntaxCaptureEntity*, property: SyntaxProperty, n
         var item: SyntaxCaptureEntity = { entity: entity_child_at(located.entity, index), root: located.root };
         if item.entity == null { return false; }
         *bits_value = syntax_entity_identity(&item);
+        return true;
+    }
+    if property == SyntaxProperty.Selects { *bits_value = convert(u64, syntax_entity_narrow(located.entity, name) != null); return true; }
+    if property == SyntaxProperty.Narrow {
+        var narrowed: SyntaxCaptureEntity = { entity: syntax_entity_narrow(located.entity, name), root: located.root };
+        if narrowed.entity == null { return false; }
+        *bits_value = syntax_entity_identity(&narrowed);
         return true;
     }
     var start: usize = 0;

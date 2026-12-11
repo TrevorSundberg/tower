@@ -217293,3 +217293,79 @@ compiler 6ec8a5a9 both runs passed. Setting Multiply to the Divide bit in an
 isolated copy caused the compiler to reject the integer multiplication in the
 fixture. One declaration covers the individual masks and their composition
 without separate aggregate-mask assertions. No production source changed.
+### Narrowing syntax handles through unit productions
+
+The runtime JSON snapshot fixture worked around a missing feature. Its grammar
+named the object alternative, `JsonTree = String | Number | $nested:JsonObject`.
+Its walker then tested `text[0] == '{'` before reading `value.nested`. A module
+that only imports a grammar cannot add such names, so it had no way to ask
+which alternative the parser selected.
+
+Implemented: `h is syntax(Rule)` returns whether the unit productions from the
+handle's parser entity selected `Rule`. An expected `syntax(Rule)` narrows a
+handle. This applies to locals, arguments, returns and fields. The narrowed
+handle identifies the entity of that production, which is the entity a capture
+with the same rule selects. It follows each unit production's single ECS
+edge, the same walk the capture path uses (`syntax_unit_child`, moved to
+`syntax_reflection`). The checker lists the requested rule and every rule its
+unit productions reach. An entity matches when its own rule is in that list,
+so narrowing to an intermediate rule finds a deeper entity. A widened handle
+narrows back to itself. Narrowing a handle that parsed another alternative
+traps with `Captured syntax is not a syntax(Rule)`. During `comptime` the
+interpreter walks the entity and indexes the result like a member. For run
+time the compiler generates one lookup per requested rule list. When the
+program narrows, the lookups also reach the entities that the unit productions
+of reachable entities parsed. The test's lookup returns true only for listed
+rows and false otherwise.
+
+Diagnostics: an always-true test (`Every syntax(JsonObject) is a
+syntax(JsonTree); the test is always true`), a never-true test (`A
+syntax(Entry) is never a syntax(Key); no unit production selects it`), a
+non-syntax operand and an unknown rule. Narrowing to a token is also
+diagnosed. Token entities are labelled with their source text, such as `42`.
+The token's kind exists only as a grammar-specific terminal id, so narrowing
+to `syntax(String)` reports `Narrowing to the token String is not supported
+yet` and suggests a rule such as `parse StringValue = String;`. Token entities
+never match a rule name, even when their text equals one. Recording the token
+kind on parser entities is a proposal and is not implemented.
+
+Grammar cost decided the spelling. Every Tower expression alternative is
+rebuilt into the LR tables on each compile. Callgrind instructions for
+`structs.tower --emit foundation` on the baseline were 3.265G. The variants
+measured, by swapping only the installed `tower.tower`, were:
+- a labelled `CoreSyntaxTest` nonterminal with a `CoreType` operand and an
+  `is not` replacement: 4.279G (+31%);
+- the same with a one-identifier operand: 4.129G;
+- a keyword core form plus a replacement: 4.118G;
+- a labelled nonterminal with both forms and no replacement: 3.363G (+3.0%);
+- a direct `TowerExpression` alternative with both forms: 3.315G (+1.5%);
+- the direct positive alternative alone: 3.290G (+0.79%).
+
+Replacements that use a production from the same module cost most of the
+difference; a comment-only change cost nothing. The shipped production is
+`$tested:TowerExpression 'is' $kind:Identifier '(' $rule:Identifier ')'` at
+precedence 90. A `CoreType` operand conflicts on `*` with multiplication.
+Negation is spelled `!(h is syntax(Rule))`.
+
+Evidence on the trial compiler: a probe covering intermediate rules, widened
+handles, narrowed arguments and returns, and members of narrowed handles
+printed 532101 at run time and in `comptime`. That held on Graph and Fast at
+both pointer widths, in a Linux executable and through a Foundation round
+trip. Foundation was identical at 1, 2, 4 and 8 workers. The JSON snapshot
+fixture now uses `value is syntax(JsonObject)` with no `$nested` name.
+`narrowing_checks` prints 5555 at run time and in `comptime`; the harness
+expects it after 415014. Four rejection fixtures cover never, always, token
+and a staged mismatch; the suite's 31 tests pass. The staged mismatch reports at
+the `comptime` site, like a staged missing-member trap. A Linux executable
+printed the run-time mismatch trap. The formatter feature case and the editor
+highlighting test gained an `is syntax(...)` line.
+Profile against `1fa3dc3fb`: `structs` +0.79% instructions, with wall time
+(0.21 s) and peak RSS (111-117 MB) within run-to-run variation over three
+alternating runs. The 2,000-item staged list benchmark rose 9.21G to 9.29G
+(+0.9%), because it declares three grammars.
+The longer `tower.tower` shifts Foundation source offsets embedded in
+unoptimized images, as with `19451abd9`. A local `check-macho-linker.sh` run
+changed exactly the seven raw digests in
+`playground/tests/fixtures/linker_handoff/macho-linker.sha256`: three CLI
+images and four Mach-O images. The optimized images kept their digests, and
+the raw macOS CLI images still equal the Tower-linked Mach-O raw images.

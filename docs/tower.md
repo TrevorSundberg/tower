@@ -280,22 +280,47 @@ A token capture such as
 handle widens to a rule whose production is that token, such as `JsonText`.
 A staged result can return the text; it relocates like other literal storage.
 
+A handle narrows to a rule that its rule's unit productions select.
+`h is syntax(Rule)` is true when the parser selected that rule for the
+handle's entity, directly or through other unit productions. Assigning,
+passing or returning the handle where `syntax(Rule)` is expected narrows it.
+The narrowed handle identifies the parser entity of that production, the
+entity a capture with that rule would select. Narrowing a handle that parsed
+another alternative traps with `Captured syntax is not a syntax(Rule)`.
+Narrowing a widened handle gives back the same entity.
+
+```tower
+parse JsonTree = String | Number | JsonObject;
+parse JsonObject = '{' $key:String ':' $value:JsonTree '}' | '{' '}';
+fn inner_key(object: syntax(JsonObject)): u8* {
+    var value = object.value;                      // syntax(JsonTree)
+    if !(value is syntax(JsonObject)) { return null; }
+    var inner: syntax(JsonObject) = value;         // the nested object
+    return syntax_info(inner.key).text;
+}
+```
+
+The rule must be reachable through unit productions. A test that can only be
+true or only be false is a compile-time error, such as `Every syntax(JsonObject)
+is a syntax(JsonTree); the test is always true`. A parsed token
+records its text but not which token matched, so narrowing to a token such as
+`syntax(String)` is diagnosed. Give the token a rule, such as
+`parse JsonString = String;`, and narrow to that rule. Write a negated test as
+`!(h is syntax(Rule))`.
+
 A runtime snapshot of captured syntax is an ordinary graph that a stage builds
 and returns. This one copies nested JSON objects into linked nodes. The program
 keeps the nodes, the edges between them and the token text after the stage.
 
 ```tower
-parse JsonTree = String | Number | $nested:JsonObject;
-parse JsonObject = '{' $key:String ':' $value:JsonTree '}' | '{' '}';
 parse CoreSyntaxCapture |= 'json_tree' '(' $tree:JsonObject ')';
 struct JsonNode { key: u8*; text: u8*; child: JsonNode*; }
 fn json_snapshot(object: syntax(JsonObject)): JsonNode* {
     if syntax_info(object).child_count == 2 { return null; }
     var node = alloc(JsonNode, 1);
     var value = object.value;
-    var text = syntax_info(value).text;
-    node[0] = { key: syntax_info(object.key).text, text: text, child: null };
-    if text[0] == *"{" { node[0].child = json_snapshot(value.nested); }
+    node[0] = { key: syntax_info(object.key).text, text: syntax_info(value).text, child: null };
+    if value is syntax(JsonObject) { node[0].child = json_snapshot(value); }
     return node;
 }
 var snapshot = comptime(json_snapshot(json_tree({"outer": {"inner": 42}})));

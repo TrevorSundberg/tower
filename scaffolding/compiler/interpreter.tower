@@ -647,19 +647,23 @@ fn ix_syntax_locate(m: IMExecution*, kind: void*, identity: u64, located: Syntax
     return ix_syntax_remember(m, identity, located);
 }
 
-fn ix_fail_member(m: IMExecution*, name: u8*, offset: usize): void {
+// Failure text naming a member, or the rule a narrowing requested: the first
+// of the rule names it lists.
+fn ix_fail_named(m: IMExecution*, prefix: u8*, name: u8*, suffix: u8*, offset: usize): void {
     var text: u8[192] = default;
-    var prefix = "Captured syntax has no member '";
     var length: usize = 0;
-    while prefix[length] != 0 {
-        text[length] = prefix[length];
+    for (var i: usize = 0; prefix[i] != 0; i++) {
+        text[length] = prefix[i];
         length++;
     }
-    for (var i: usize = 0; name[i] != 0 && length < countof(text) - 2; i++) {
+    for (var i: usize = 0; name[i] != 0 && name[i] != *" " && length < countof(text) - 4; i++) {
         text[length] = name[i];
         length++;
     }
-    text[length] = *"'";
+    for (var i: usize = 0; suffix[i] != 0; i++) {
+        text[length] = suffix[i];
+        length++;
+    }
     ix_fail(m, &text[0], offset);
 }
 
@@ -981,7 +985,11 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
                 return 0;
             }
             if property == SyntaxProperty.Member {
-                ix_fail_member(m, n.name.data, offset);
+                ix_fail_named(m, "Captured syntax has no member '", n.name.data, "'", offset);
+                return 0;
+            }
+            if property == SyntaxProperty.Narrow && ix_ok(m) {
+                ix_fail_named(m, "Captured syntax is not a syntax(", n.name.data, ")", offset);
                 return 0;
             }
         }

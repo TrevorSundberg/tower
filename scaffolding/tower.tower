@@ -50,6 +50,9 @@ parse TowerExpression = CoreLocation | CoreCall | Number | FloatNumber | String 
     => replace { $left == null };
 [precedence(90, left)] parse TowerExpression |= $left:TowerExpression 'is' 'not' 'null'
     => replace { $left != null };
+// A syntax handle is a narrower rule when its unit productions selected it.
+// Naming one rule keeps this alternative from reopening the type grammar.
+[precedence(90, left)] parse TowerExpression |= $tested:TowerExpression 'is' $kind:Identifier '(' $rule:Identifier ')';
 [precedence(80, left)] parse TowerEqualityOperator = '==' | '!=' | 'not_eq';
 [precedence(80, left)] parse TowerExpression |= $left:TowerExpression TowerEqualityOperator $right:TowerExpression;
 [precedence(70, left)] parse TowerBitAndOperator = '&' | 'bitand';

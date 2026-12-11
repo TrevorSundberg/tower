@@ -86,7 +86,7 @@ fn member_token_lengths(): usize {
 
 // A runtime snapshot is an ordinary graph that a stage builds from captured
 // syntax. Relocation keeps its nodes, edges and token text in the program.
-parse JsonTree = String | Number | $nested:JsonObject;
+parse JsonTree = String | Number | JsonObject;
 parse JsonObject = '{' $key:String ':' $value:JsonTree '}' | '{' '}';
 parse CoreSyntaxCapture |= 'json_tree' '(' $tree:JsonObject ')';
 
@@ -96,13 +96,25 @@ fn json_snapshot(object: syntax(JsonObject)): JsonNode* {
     if syntax_info(object).child_count == 2 { return null; }
     var node = alloc(JsonNode, 1);
     var value = object.value;
-    var text = syntax_info(value).text;
-    node[0] = { key: syntax_info(object.key).text, text: text, child: null };
-    if text[0] == *"{" { node[0].child = json_snapshot(value.nested); }
+    node[0] = { key: syntax_info(object.key).text, text: syntax_info(value).text, child: null };
+    if value is syntax(JsonObject) { node[0].child = json_snapshot(value); }
     return node;
 }
 
 var snapshot = comptime(json_snapshot(json_tree({"outer": {"inner": 42}})));
+
+// A handle narrows to a rule that its unit productions selected. The result
+// is the entity that production parsed; widening keeps the entity.
+fn as_object(value: syntax(JsonTree)): syntax(JsonObject) { return value; }
+
+fn narrowing_checks(): usize {
+    var doc = json_tree({"a": {"bcd": 1}});
+    var wide: syntax(JsonTree) = doc;
+    var inner = as_object(doc.value);
+    var key = inner.key;
+    if !(doc.value is syntax(JsonObject)) || inner.value is syntax(JsonObject) || as_object(wide) != doc { return 0; }
+    return (syntax_info(key).source_end - syntax_info(key).source_start) * 10 + syntax_info(inner).child_count;
+}
 
 fn snapshot_checks(): usize {
     var inner = snapshot.child;

@@ -823,9 +823,18 @@ relocation, a staged function copies a capture into an ordinary graph and
 returns it. The [JSON snapshot fixture](../scaffolding/tests/syntax_snapshot_member.tower)
 keeps nested objects, their edges and token text this way. A repeated
 capture's member has a list view `R*`, built with the revision next to the rule
-and token views; indexing it reads items in source order. Proposed next:
-ordered access to children that productions do not name, and narrowing a handle
-to a rule its unit production selects.
+and token views; indexing it reads items in source order. Implemented,
+December 2026: `h is syntax(Rule)` tests whether the unit productions from the
+handle's entity selected a rule, and an expected `syntax(Rule)` narrows the
+handle to that production's entity. Both walk the ECS edge of each unit
+production, using the same rule as a capture. Run-time lookups cover the
+entities the narrowings reach. Proposed next: ordered access to children that
+productions do not name. Narrowing to a token needs the parsed token's kind;
+parser entities record only its text, so it is diagnosed for now. A negated
+spelling such as `h is not syntax(Rule)` was measured: every expression
+alternative rebuilds with the Tower grammar on each compile, and the pair
+cost 1.5% of the `structs` example's instructions against 0.8% for the
+positive test alone.
 A compiler client that owns a checked program and a
 completed interpreter invocation can borrow the returned parser entity through
 `syntax_result_entity` in `compiler.syntax_reflection`. The caller keeps the

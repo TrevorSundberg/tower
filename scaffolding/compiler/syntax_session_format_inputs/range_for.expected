@@ -24,3 +24,7 @@ fn offset(): usize {
 fn bytes(value: u32): usize {
     return sizeof value + sizeof *&value;
 }
+
+fn object(value: syntax(JsonTree)): bool {
+    return value is syntax(JsonObject) && !(value is syntax(JsonText));
+}

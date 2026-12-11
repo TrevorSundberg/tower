@@ -9,6 +9,7 @@ import semantic_support;
 import semantic_types;
 import semantic_layout;
 import semantic_values;
+import semantic_syntax_values;
 import .library.work_budget_types;
 
 // Transient surface classifications on the same entities. These are eliminated
@@ -654,6 +655,7 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
     if group != null {
         return sem_operand(c, group, expected_type);
     }
+    if sem_member(n, "tested") != null { return sem_syntax_test(c, n, expected_type); }
     var left = sem_member(n, "left");
     var right = sem_member(n, "right");
     var condition = sem_member(n, "condition");

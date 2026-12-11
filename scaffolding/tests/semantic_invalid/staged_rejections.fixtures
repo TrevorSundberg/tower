@@ -34,3 +34,7 @@ syntax_from_integer
 syntax_to_integer
 syntax_item_scalar
 syntax_member_conflict
+syntax_test_never
+syntax_test_always
+syntax_narrow_token
+syntax_narrow_mismatch

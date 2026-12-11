@@ -1,0 +1,4 @@
+import tower;
+parse Key = String;
+parse Entry = '{' $key:Key '}';
+fn keyed(entry: syntax(Entry)): bool { return entry is syntax(Key); }

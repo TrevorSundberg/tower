@@ -1,0 +1,7 @@
+import tower;
+parse Text = String;
+parse Value = Text | Number;
+parse CoreSyntaxCapture = 'value_tree' '(' $tree:Value ')';
+parse TowerExpression |= CoreSyntaxCapture;
+fn text(value: syntax(Value)): syntax(Text) { return value; }
+var count = comptime(syntax_info(text(value_tree(7))).child_count);
