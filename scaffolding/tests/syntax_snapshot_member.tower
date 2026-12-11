@@ -4,9 +4,6 @@ import library.reflection;
 parse JsonMember = '{' $key:String ':' $value:String '}' | '{' '}';
 parse CoreSyntaxCapture |= 'member_tree' '(' $tree:JsonMember ')';
 
-parse CoreDeclare |= 'var' $name:Identifier ':' $category:CoreType '=' $tree:JsonMember ';'
-                    => replace { var $name: $category = member_tree($tree); };
-
 struct SavedMember { tree: syntax(JsonMember); }
 
 fn forward_member(tree: syntax(JsonMember)): syntax(JsonMember) { return tree; }
@@ -146,4 +143,15 @@ fn tower_operands(): usize {
     var statement = syntax(Statement, return (1 + 2) * 3;);
     var grouped = syntax(Expression, (1 + 2) * 3);
     return syntax_info(statement).child_count * 100 + syntax_info(grouped).source_end - syntax_info(grouped).source_start;
+}
+
+// A declared syntax type reads its initializer with that rule. Other
+// initializers, such as existing handles, are ordinary values.
+fn contextual_checks(): usize {
+    var entry: syntax(JsonEntry) = {"ab": 12};
+    var key: syntax(JsonText) = entry.key;
+    var same: syntax(JsonEntry) = entry;
+    var number: syntax(JsonText) = 345;
+    return (syntax_info(key).source_end - syntax_info(key).source_start) * 100 + (same == entry ? 10 : 0)
+        + syntax_info(number).source_end - syntax_info(number).source_start;
 }

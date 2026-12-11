@@ -787,9 +787,18 @@ general expressions, so a call there is diagnosed instead of parsed. Placing
 the alternative on `TowerExpression` measured 1.24% more compile
 instructions for the `structs` example, against 0.24% on `CoreOperand`.
 
-Still proposed: the contextual form `var tree: syntax(JSON) = {"a": "foo"};`,
-where the annotation names the start rule. Today a module gets it by
-extending `CoreDeclare` with a replacement. The shorter `syntax({"a": "foo"})`
+Implemented, December 2026: the contextual form
+`var tree: syntax(JSON) = {"a": "foo"};`, where the annotation names the
+start rule. The session keeps the last eight tokens it read. After
+`var name : syntax ( Rule ) =` it reads the initializer speculatively with
+the same rule-rooted table. Text that does not start as the rule, or rule
+text not followed by `;`, rewinds and reads as an ordinary initializer, so
+existing handles still assign. Rules related to
+`TowerExpression` through unit productions keep the expression parse. This
+replaces the JSON fixture's `CoreDeclare` replacement, which cost 2.0G
+instructions to compile, and adds no measurable cost to the `structs`
+example. Still proposed: field values, arguments and returns, whose
+expected rule is not written next to the operand. The shorter `syntax({"a": "foo"})`
 would require an expected syntax type or a single rule declared by its
 enclosing production. Overlapping grammars must give a diagnostic requesting
 a rule name whenever the context leaves the choice ambiguous. Adding an

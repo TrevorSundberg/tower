@@ -217465,3 +217465,50 @@ ID for that name, and hiding the option then dropped "Expected end of input"
 from the template's diagnostic. The filter now applies only when the grammar
 has the token. The expression-semicolon, empty, duplicate and unclosed
 replacement inputs produce their expected messages again.
+
+### Contextual syntax declarations: `var name: syntax(Rule) = operand;`
+
+The JSON fixture still extended `CoreDeclare` with a replacement so that
+`var first: syntax(JsonMember) = {"a": "foo"};` would parse. The plan listed
+this contextual spelling as proposed.
+
+Implemented: the session keeps its last eight tokens in a ring. After
+`var name : syntax ( Rule ) =`, where the parser can read a complete operand,
+it reads the initializer with the same cached rule-rooted table as
+`syntax(Rule, operand)`. The read is speculative, because the same spelling
+assigns existing handles: `var key: syntax(JsonText) = entry.key;` and
+narrowing `var inner: syntax(JsonObject) = value;`.
+- Text whose first token the rule rejects rewinds the session and reads as
+  an ordinary initializer.
+- Rule text not followed by `;` also rewinds, as in `s.k` when the rule
+  accepts a name. A first version reported `Expected ';'` for longer rule
+  text. `semantic_layout_test` then failed on
+  `var statement: syntax(Statement) = statement_tree(return 42;);`, because
+  `Statement` read the call and its `;` as an expression statement.
+- Text that starts as the rule and then breaks reports `Unexpected Number in
+  this syntax(Pair) initializer`.
+- Rules related to `TowerExpression` through unit productions keep the
+  expression parse, so `var e: syntax(Expression) = 1 + 2;` and
+  `var b: syntax(TowerExpression) = ++i;` build no tables. `i` stays 0.
+
+The grammar did not change. Proposed only: field values, arguments and
+returns, where the expected rule is not written next to the operand.
+
+Evidence: the JSON fixture no longer declares the `CoreDeclare` replacement.
+A new `contextual_checks` mixes a captured entry, a member handle, a copied
+handle and a captured number. It prints 413413 at run time and in
+`comptime`, on Graph and Fast at both pointer widths, in a Linux executable
+and through a Foundation round trip. Foundation was identical at 1, 2, 4
+and 8 workers. A probe printed 3, 1, 5, 0 and 2 for a nested object, a
+statement, an expression span, an unevaluated `++i` and a staged depth, and
+4133 for handle initializers. A rejection fixture covers the parse error;
+the suite's 31 tests pass.
+Profile: `structs` instructions did not change (3.2975G against 3.2976G;
+Foundation identical). Compiling the fixture with its replacement took
+16.84G on the baseline. Without it, using the contextual form, it took
+14.80G, and 14.82G with the new checks. The replacement rebuilt the grammar
+and expanded a template. A small rule-rooted table costs about 1M
+instructions; a `parse` declaration costs about 0.9G because it rebuilds the
+module grammar.
+Formatting is idempotent. A captured `Statement` initializer puts the
+declaration's own `;` on its own line.

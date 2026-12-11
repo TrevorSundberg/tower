@@ -48,6 +48,9 @@ struct SyntaxSessionExpansionStats {
     copied_nodes: usize;
 }
 
+// A token the session read or is about to read, by its source range.
+struct SyntaxRecentToken { id: u32; start: usize; end: usize; }
+
 // A table rooted at one rule of a grammar version, for operands that select it.
 struct SyntaxOperandTable { base: SyntaxVersion*; name: vector(u8); version: SyntaxVersion*; }
 
@@ -84,6 +87,10 @@ struct SyntaxSession {
     operand_offset: usize;
     // This construct built a table for an operand's rule; it is parsed again.
     operand_built: bool;
+    // The construct parser's last tokens, for `var name: syntax(Rule) = operand;`.
+    recent: SyntaxRecentToken[8];
+    recent_next: usize;
+    recent_count: usize;
 }
 
 // Parser stream userdata borrows this frame and its typed capture rows.

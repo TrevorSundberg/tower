@@ -132,6 +132,7 @@ test() {
     check_fixture_rejection("tests/semantic_invalid/syntax_operand_token.tower", "syntax_operand_token.expected", 22, 2, 9);
     check_fixture_rejection("tests/semantic_invalid/syntax_operand_parse.tower", "syntax_operand_parse.expected", 78, 3, 25);
     check_fixture_rejection("tests/semantic_invalid/syntax_operand_position.tower", "syntax_operand_position.expected", 88, 4, 5);
+    check_fixture_rejection("tests/semantic_invalid/syntax_declared_parse.tower", "syntax_declared_parse.expected", 79, 3, 26);
 }
 
 test() {

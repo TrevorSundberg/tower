@@ -107,9 +107,12 @@ id: u32*, start: usize*, length: usize*): void* {
 export fn syntax_parser_read(stream: ParserStream*, userdata: void*, id: u32*, start: usize*, length: usize*): void* {
     var value = *bits(SyntaxSession **, userdata);
     if syntax_session_operand_ready(value) { return syntax_session_operand(stream, value, id, start, length); }
+    if syntax_session_declared_ready(value) { return syntax_session_declared(stream, value, id, start, length); }
     var input: SyntaxScanInput;
     syntax_session_scan_input(value, value.cursor, &value.highlights, null, &input);
-    return syntax_session_read(stream, value, &input, id, start, length);
+    var node = syntax_session_read(stream, value, &input, id, start, length);
+    syntax_session_remember(value, *id, *start, *start + *length);
+    return node;
 }
 
 extern fn compiler_node_world(node: void*): void*;
@@ -129,9 +132,6 @@ extern fn syntax_version_lexicon_result(value: SyntaxVersion*, error: WorkBudget
 extern fn parser_table_open_result(root: void*, kinds: FrontendKinds*, userdata: void*, presentation: ParserPresentation,
     mode: u32, error: WorkBudgetError*): ParserHostTable*;
 extern fn parser_table_finish_buffer_result(table: ParserHostTable*, error: WorkBuffer*, specialize: bool, resource_error: WorkBudgetError*): ParserHostTable*;
-
-// One token of `syntax(Rule, operand)`, found before the session reads it.
-struct SyntaxOperandToken { id: u32; start: usize; end: usize; }
 
 fn syntax_session_spells(value: SyntaxSession*, start: usize, end: usize, text: u8*): bool {
     var length = syntax_text_length(text);
@@ -153,7 +153,7 @@ fn syntax_session_operand_ready(value: SyntaxSession*): bool {
         if !syntax_session_spells(value, at, at + 6, "syntax")
             || at + 6 < value.source_length && syntax_session_identifier_byte(value.source[at + 6]) { return false; }
     }
-    var tokens: SyntaxOperandToken[4];
+    var tokens: SyntaxRecentToken[4];
     if !syntax_session_operand_tokens(value, &tokens[0]) { return false; }
     var emission = bits(SyntaxEmission*, value.pins.version.emission);
     var identifier = syntax_emission_terminal(emission, "Identifier");
@@ -177,7 +177,7 @@ fn syntax_session_operand_position(value: SyntaxSession*, offset: usize): void {
 }
 
 // Peek the call's first four tokens without reading them or recording highlights.
-fn syntax_session_operand_tokens(value: SyntaxSession*, tokens: SyntaxOperandToken*): bool {
+fn syntax_session_operand_tokens(value: SyntaxSession*, tokens: SyntaxRecentToken*): bool {
     var scratch: SyntaxHighlights = default;
     defer syntax_highlights_dispose(&scratch);
     var position = value.cursor;
@@ -249,6 +249,25 @@ fn syntax_session_operand_fail(stream: ParserStream*, value: SyntaxSession*, off
     return null;
 }
 
+fn syntax_session_rewind(value: SyntaxSession*, position: usize): void {
+    value.cursor = position;
+    while value.highlights.items.length != 0 && value.highlights.items.data[value.highlights.items.length - 1].start >= position {
+        value.highlights.items.length--;
+    }
+}
+
+// Whether the next token, without reading it, spells `text`.
+fn syntax_session_followed_by(value: SyntaxSession*, text: u8*): bool {
+    var scratch: SyntaxHighlights = default;
+    defer syntax_highlights_dispose(&scratch);
+    var position = value.cursor;
+    syntax_session_skip(value, &position, &scratch);
+    var input: SyntaxScanInput;
+    syntax_session_scan_input(value, position, null, null, &input);
+    var id: u32 = 0;
+    return syntax_scan_peek(&input, &id) && syntax_session_spells(value, position, input.cursor, text);
+}
+
 fn syntax_session_label_is(node: void*, name: u8*): bool {
     var data = bits(ParserMatchData*, compiler_node_get(node, CompilerParserMatch));
     return data != null && data.label.data != null && syntax_text_length(data.label.data) == syntax_text_length(name)
@@ -257,7 +276,11 @@ fn syntax_session_label_is(node: void*, name: u8*): bool {
 
 // Parse the operand as the longest prefix of the remaining source that the
 // rule's table accepts, with that table's state deciding contextual tokens.
-fn syntax_session_operand_tree(stream: ParserStream*, value: SyntaxSession*, name: vector(u8)*, offset: usize): void* {
+// A speculative read declines without a diagnostic when the text does not
+// parse as the rule, and leaves the session where it started.
+fn syntax_session_operand_tree(stream: ParserStream*, value: SyntaxSession*, name: vector(u8)*, offset: usize,
+    speculative: bool, declined: bool*): void* {
+    *declined = false;
     var outer = value.pins.version;
     if syntax_revision_rule(outer.grammar, name.data, name.length) == null {
         var message: vector(u8);
@@ -307,15 +330,23 @@ fn syntax_session_operand_tree(stream: ParserStream*, value: SyntaxSession*, nam
         value.pins.version = outer;
         var failure = parser_recognizer_resource_error(recognizer);
         if failure != WorkBudgetError.None { parser_stream_resource_fail(stream, failure); return null; }
+        // Text that is not the rule at all, such as an existing handle, is
+        // declined; text that starts as the rule and then breaks is an error.
+        if speculative && !value.operand_built && !lr_parser_shifted(recognizer.control) {
+            syntax_session_rewind(value, start);
+            *declined = true;
+            return null;
+        }
         var message: vector(u8);
         vector_init(&message);
         defer vector_dispose(&message);
         var reason = parser_recognizer_get_error(bits(void*, recognizer));
         var length = syntax_text_length(reason);
         if length != 0 && reason[length - 1] == *"." { length--; }
-        var middle = " in the operand of syntax(";
+        var middle = speculative ? " in this syntax(" : " in the operand of syntax(";
+        var after = speculative ? ") initializer" : ", ...)";
         var known = bytes_assign_text(&message, reason, length) && bytes_append(&message, middle, syntax_text_length(middle))
-            && bytes_append(&message, name.data, name.length) && bytes_append(&message, ", ...)", 7);
+            && bytes_append(&message, name.data, name.length) && bytes_append(&message, after, syntax_text_length(after) + 1);
         return syntax_session_operand_fail(stream, value, recognizer.read_start, known ? message.data : reason);
     }
     value.recognizer = enclosing;
@@ -363,7 +394,8 @@ fn syntax_session_operand(stream: ParserStream*, value: SyntaxSession*, id: u32*
         }
     }
     name.length--;
-    parts[4] = syntax_session_operand_tree(stream, value, &name, begin);
+    var declined = false;
+    parts[4] = syntax_session_operand_tree(stream, value, &name, begin, false, &declined);
     if parts[4] == null { return null; }
     var close_id: u32 = 0;
     var close_start: usize = 0;
@@ -375,6 +407,79 @@ fn syntax_session_operand(stream: ParserStream*, value: SyntaxSession*, id: u32*
     if !syntax_session_spells(value, close_start, close_start + close_length, ")") {
         return syntax_session_operand_fail(stream, value, close_start, "Expected ')' after the operand of syntax(Rule, operand)");
     }
+    var names: u8*[6] = default;
+    names[2] = "rule";
+    names[4] = "tree";
+    return syntax_session_operand_node(stream, value, &parts[0], &names[0], countof(parts), begin, close_start + close_length, id, start, length);
+}
+
+// `var name: syntax(Rule) = operand;` names its rule before the operand.
+// The session keeps the last eight tokens it read, in a ring.
+fn syntax_session_remember(value: SyntaxSession*, id: u32, start: usize, end: usize): void {
+    value.recent[value.recent_next] = { id: id, start: start, end: end };
+    value.recent_next = (value.recent_next + 1) % countof(value.recent);
+    if value.recent_count < countof(value.recent) { value.recent_count++; }
+}
+
+// The k-th most recent token, counting from one.
+fn syntax_session_recent(value: SyntaxSession*, k: usize): SyntaxRecentToken* {
+    return &value.recent[(value.recent_next + countof(value.recent) - k) % countof(value.recent)];
+}
+
+// A Tower expression already parses as these rules, through unit productions
+// in either direction, so `var e: syntax(Expression) = i++;` keeps its
+// ordinary initializer and needs no table rooted at the rule.
+fn syntax_session_unit_reaches(grammar: FrontendRevision*, from: u8*, from_length: usize, to: u8*, to_length: usize): bool {
+    var pending: vector(void*);
+    vector_init(&pending);
+    defer vector_dispose(&pending);
+    var first = syntax_revision_rule(grammar, from, from_length);
+    if first == null || !vector_push(&pending, bits(void*, first)) { return false; }
+    for (var i: usize = 0; i < pending.length; i++) {
+        var rule = bits(SyntaxRuleView*, pending.data[i]);
+        if rule.name_length == to_length && bytes_compare(rule.name, to_length, to, to_length) == 0 { return true; }
+        for (var j: usize = 0; j < rule.count; j++) {
+            var sequence = bits(SyntaxNode*, compiler_node_get(rule.alternatives[j], CompilerSyntax));
+            if sequence == null || sequence.items.length != 1 { continue; }
+            var term = bits(SyntaxNode*, compiler_node_get(sequence.items.data[0], CompilerSyntax));
+            if term == null || term.literal || term.repetition != 0 { continue; }
+            var child = syntax_revision_rule(grammar, term.text.data, term.text.length);
+            var known = child == null;
+            for (var k: usize = 0; !known && k < pending.length; k++) { known = pending.data[k] == bits(void*, child); }
+            if !known && !vector_push(&pending, bits(void*, child)) { return false; }
+        }
+    }
+    return false;
+}
+
+// After `var name : syntax ( Rule ) =`, read the initializer with Rule unless
+// a Tower expression already parses as it.
+fn syntax_session_declared_ready(value: SyntaxSession*): bool {
+    if value.recent_count < 8 || value.recognizer == null || value.pins.version == null || value.declaration { return false; }
+    var emission = bits(SyntaxEmission*, value.pins.version.emission);
+    var identifier = syntax_emission_terminal(emission, "Identifier");
+    var rule = syntax_session_recent(value, 3);
+    if !syntax_session_spells(value, syntax_session_recent(value, 1).start, syntax_session_recent(value, 1).end, "=")
+        || !syntax_session_spells(value, syntax_session_recent(value, 2).start, syntax_session_recent(value, 2).end, ")")
+        || rule.id != identifier && rule.id != convert(u32, SyntaxTokenId.Name)
+        || !syntax_session_spells(value, syntax_session_recent(value, 4).start, syntax_session_recent(value, 4).end, "(")
+        || !syntax_session_spells(value, syntax_session_recent(value, 5).start, syntax_session_recent(value, 5).end, "syntax")
+        || !syntax_session_spells(value, syntax_session_recent(value, 6).start, syntax_session_recent(value, 6).end, ":")
+        || !syntax_session_spells(value, syntax_session_recent(value, 8).start, syntax_session_recent(value, 8).end, "var") { return false; }
+    var operand = syntax_emission_terminal(emission, "SyntaxOperand");
+    if operand == convert(u32, SyntaxTokenId.End) || !parser_recognizer_accepts(bits(ParserRequest*, value.recognizer), operand) { return false; }
+    var name = &value.source[rule.start];
+    var length = rule.end - rule.start;
+    var grammar = value.pins.version.grammar;
+    return syntax_revision_rule(grammar, name, length) != null
+        && !syntax_session_unit_reaches(grammar, name, length, "TowerExpression", 15)
+        && !syntax_session_unit_reaches(grammar, "TowerExpression", 15, name, length);
+}
+
+// A CoreSyntaxOperand node spanning [begin, end): one SyntaxOperand token
+// that holds the given parts in order, each under its name or unnamed.
+fn syntax_session_operand_node(stream: ParserStream*, value: SyntaxSession*, parts: void**, names: u8**, count: usize,
+    begin: usize, end: usize, id: u32*, start: usize*, length: usize*): void* {
     var error = WorkBudgetError.None;
     var node = entity_create_related_result(value.pins.version.rules, &error);
     if node == null { parser_stream_resource_fail(stream, error); return null; }
@@ -383,19 +488,57 @@ fn syntax_session_operand(stream: ParserStream*, value: SyntaxSession*, id: u32*
     node_payload_init(CompilerParserMatch, bits(void*, data));
     data.id = syntax_emission_terminal(bits(SyntaxEmission*, value.pins.version.emission), "SyntaxOperand");
     data.start = begin;
-    data.length = close_start + close_length - begin;
-    var names: u8*[6] = default;
-    names[2] = "rule";
-    names[4] = "tree";
+    data.length = end - begin;
     error = node_match_set_label_result(data, "CoreSyntaxOperand");
-    for (var k: usize = 0; k < countof(parts) && error == WorkBudgetError.None; k++) {
+    for (var k: usize = 0; k < count && error == WorkBudgetError.None; k++) {
         error = entity_attach_result(parts[k], node, names[k]);
     }
     if error != WorkBudgetError.None { entity_release(node); parser_stream_resource_fail(stream, error); return null; }
     *id = data.id;
     *start = data.start;
     *length = data.length;
+    syntax_session_remember(value, data.id, data.start, data.start + data.length);
     return node;
+}
+
+// The initializer of `var name: syntax(Rule) = operand;` read with Rule.
+fn syntax_session_declared(stream: ParserStream*, value: SyntaxSession*, id: u32*, start: usize*, length: usize*): void* {
+    *id = convert(u32, SyntaxTokenId.End);
+    var rule = syntax_session_recent(value, 3);
+    var name: vector(u8);
+    vector_init(&name);
+    defer vector_dispose(&name);
+    if !syntax_identifier_decode(&value.source[rule.start], rule.end - rule.start, &name) || !vector_push(&name, 0) {
+        parser_stream_resource_fail(stream, WorkBudgetError.Memory);
+        return null;
+    }
+    name.length--;
+    var parts: void*[1] = default;
+    defer { if parts[0] != null { entity_release(parts[0]); } }
+    var begin = value.cursor;
+    var declined = false;
+    parts[0] = syntax_session_operand_tree(stream, value, &name, rule.start, true, &declined);
+    // Text that is not the rule, such as an existing handle, or rule text
+    // not followed by the declaration's `;`, is an ordinary initializer. A
+    // statement rule would otherwise take `f(x);` and leave no terminator.
+    if parts[0] != null && !syntax_session_followed_by(value, ";") {
+        entity_release(parts[0]);
+        parts[0] = null;
+        syntax_session_rewind(value, begin);
+        declined = true;
+    }
+    if declined {
+        var input: SyntaxScanInput;
+        syntax_session_scan_input(value, value.cursor, &value.highlights, null, &input);
+        var node = syntax_session_read(stream, value, &input, id, start, length);
+        syntax_session_remember(value, *id, *start, *start + *length);
+        return node;
+    }
+    if parts[0] == null { return null; }
+    var span = bits(ParserMatchData*, compiler_node_get(parts[0], CompilerParserMatch));
+    var names: u8*[1] = default;
+    names[0] = "tree";
+    return syntax_session_operand_node(stream, value, &parts[0], &names[0], 1, span.start, span.start + span.length, id, start, length);
 }
 
 export fn syntax_parser_template_read(stream: ParserStream*, userdata: void*, id: u32*, start: usize*, length: usize*): void* {

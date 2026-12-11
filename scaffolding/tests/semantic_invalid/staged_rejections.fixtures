@@ -42,3 +42,4 @@ syntax_operand_rule
 syntax_operand_token
 syntax_operand_parse
 syntax_operand_position
+syntax_declared_parse

@@ -315,6 +315,7 @@ fn syntax_session_next(value: SyntaxSession*, declarations: ParserStructureCache
     var start = value.cursor;
     value.operand_error = false;
     value.operand_built = false;
+    value.recent_count = 0;
     var root: void* = null;
     defer { if root is not null { entity_release(root); } }
     loop {
@@ -348,6 +349,7 @@ fn syntax_session_next(value: SyntaxSession*, declarations: ParserStructureCache
         if root is null && value.operand_built && value.resource_error == WorkBudgetError.None {
             value.operand_built = false;
             value.operand_error = false;
+            value.recent_count = 0;
             value.cursor = start;
             while value.highlights.items.length != 0 && value.highlights.items.data[value.highlights.items.length - 1].start >= start {
                 value.highlights.items.length--;

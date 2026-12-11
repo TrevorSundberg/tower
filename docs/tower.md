@@ -358,13 +358,19 @@ Capturing `++i` through the expression branch also supplies its static type
 and leaves `i` untouched. In both cases the handle identifies the outer
 `DataOrExpression` entity.
 
-A module can also extend `CoreDeclare` with a `JsonMember` initializer and
-use a replacement to keep the annotation and capture the parsed member.
-The [JSON fixture](../scaffolding/tests/syntax_snapshot_member.tower) uses
-`var first: syntax(JsonMember) = {"a": "foo"};` this way. The grammar
-chooses the JSON production and the checker verifies the declared type.
-Overlapping unprefixed productions from two DSLs can cause a grammar conflict.
-A rule-specific introducer disambiguates them before type checking.
+A declaration with a syntax type reads its initializer with that rule, so
+`var first: syntax(JsonMember) = {"a": "foo"};` captures the JSON member.
+An initializer that does not start as the rule, such as an existing handle
+in `var key: syntax(JsonText) = entry.key;`, is an ordinary value. So is rule
+text not followed by the declaration's `;`: a `Statement` rule would read
+`f(x);` and leave no terminator, so `var s: syntax(Statement) = f(x);` calls
+`f`, while `var s: syntax(Statement) = return 42;;` captures. Rules that a
+Tower expression already parses as, such as `Expression`, keep the ordinary
+initializer, so `var e: syntax(Expression) = i++;` reads as before. Text that
+starts as the rule and then breaks reports the rule's error, such as
+`Unexpected Number in this syntax(Pair) initializer`. When the rule accepts
+a lone name, `var m: syntax(Name) = n;` captures the name `n`; write
+`var m = n;` or `(n)` to copy an existing handle.
 
 The same module supplies `statement_tree(return 42;)`, whose type is
 `syntax(Statement)`. Each production selects one rule for its operand.
