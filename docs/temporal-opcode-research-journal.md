@@ -216939,3 +216939,33 @@ The embedder reads 1,024 bytes into caller storage and writes up to 2,048 hex by
 Compared the complete generated source with an independent hex and decimal oracle on 22 inputs, including empty input, the actual object and both sides of chunk boundaries. Missing arguments, missing input, invalid output, a directory read, a failing write and a failing buffered close returned errors. A separate fixture compared 4,096 pairs of fixed-width integers and byte spans across native x64, AArch64 via QEMU and Wasm under WASI. All three matched the 75,768-byte oracle, SHA-256 `edadb54b57938a0866a1a045089dca015bb9eda91c5703a46df2933897032ad3`. For the native owner checks, run `ctest -R 'tower-selected-(hex-text|sha256)-jobs-(1|4)$'` in the configured native build.
 
 After updating to the bootstrap at `0b722fa56`, the same 4,096 rows again matched on Linux x64, Linux ARM64 under QEMU and Wasm under WASI. The old compact loops and shared writers still compiled to identical x64 text. The 64-bit power loop and shared writer took 950.395 and 269.616 ms. The runtime embedder took 0.3742 and 0.3268 ms before and after the change on the actual object, and 14.2793 and 5.8196 ms on 4 MiB. Heap peaks remained 9,136 and 5,040 bytes.
+### Allocation-backed computation inside an explicit stage
+
+At revision `0b722fa56`, an imported helper building two linked nodes failed
+at `alloc` even when the caller returned only their sum. The strict Foundation
+interpreter now uses its ordinary first-fit allocator for an invocation-local
+heap. Its guest addresses remain distinct from local frames and immutable string
+literals. The owning invocation budgets the backing bytes, exact extents and
+per-byte initialization state. Reallocation moves this state with the bytes.
+Free removes the extent and allows its space to be used again.
+
+The fixture in `scaffolding/tests/comptime_aggregates.tower` builds two separate
+allocations with a shared child and a cycle, checks pointer identity, and returns
+an inline summary. Its buffer case checks growth, shrinkage, allocation failure,
+literal copying and cleanup. Diagnostics cover uninitialized, freed and
+out-of-bounds storage. A nonzero pointer returned directly, or inside an
+aggregate, still requires symbolic relocation into target storage.
+
+An imported graph helper using a two-element allocation returned 42 on Graph
+and Fast with native and deterministic numeric modes on wasm32 and x86-64.
+A Linux executable printed 42. A linked Wasm function returned 42 with zero
+imports. Optimized LLVM for both targets returned the integer constant.
+The formatted aggregate fixture reparsed and ran with zero failures. The
+negative probes also distinguished double free, an interior realloc pointer,
+reuse of uninitialized storage and a trap message copied into the heap.
+
+Two ten-job Linux x64 builds with LLVM 19.1.7 produced identical distributions.
+Six alternating warm `--interpret-fast` runs of the unchanged predecessor's
+aggregate fixture took a median 0.25 seconds on each compiler. Local
+qualification records are under the directory named by
+`~/.local/state/tower-language/language-defined/current-staged-heap`.

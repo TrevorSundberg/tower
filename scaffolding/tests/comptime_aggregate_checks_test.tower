@@ -59,7 +59,19 @@ fn aggregate_reject_raw_pointer(modules: void*, root: u8*): void {
         "Compile-time evaluation cannot modify a string literal");
     struct_value_reject(modules, "import tower; fn f(p: u8*, other: u8*): u8 { return p[2]; } var n = comptime(f(\"A\", \"B\"));",
         "Compile-time access is outside a string literal or live local storage");
-    struct_value_reject(modules, "import tower; var p = comptime(alloc(u8, 1));", "alloc cannot create heap storage");
+    struct_value_reject(modules, "import tower; var p = comptime(alloc(u8, 1));", "non-relocatable raw pointer");
+}
+
+fn aggregate_reject_heap_access(modules: void*, root: u8*): void {
+    struct_value_reject(modules, "import tower; fn f(): u8 { var p = alloc(u8, 2); p[0] = 4; p = realloc(u8, p, 64); return p[1]; } var n = comptime(f());",
+        "uninitialized heap storage");
+    struct_value_reject(modules, "import tower; fn f(): u8 { var p = alloc(u8, 2); fill(p, 0, 3); return p[0]; } var n = comptime(f());",
+        "outside a live heap allocation");
+    struct_value_reject(modules, "import tower; fn f(): u8 { var p = alloc(u8, 2); p[0] = 3; free(p); return p[0]; } var n = comptime(f());",
+        "outside a live heap allocation");
+    struct_value_reject(modules, "import tower; fn f(): u8 { var p = alloc(u8, 2); p[1] = 3; p = realloc(u8, p, 1); p = realloc(u8, p, 2); return p[1]; } var n = comptime(f());",
+        "uninitialized heap storage");
+    struct_value_reject(modules, "import tower; fn f(): i32 { free(\"hello\"); return 3; } var n = comptime(f());", "Invalid allocation passed to free");
 }
 
 fn aggregate_reject_output(modules: void*, root: u8*): void {
@@ -78,6 +90,7 @@ fn aggregate_reject_forged_callback(modules: void*, root: u8*): void {
 
 test() { execution_source_case(aggregate_capture_values); }
 test() { execution_source_case(staged_aggregate_values); }
+test() { execution_source_case(aggregate_reject_heap_access); }
 test() { execution_source_case(aggregate_reject_uninitialized); }
 test() { execution_source_case(aggregate_reject_raw_pointer); }
 test() { execution_source_case(aggregate_reject_output); }

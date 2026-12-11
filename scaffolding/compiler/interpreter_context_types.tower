@@ -53,8 +53,11 @@ struct IMContext {
     strict: bool;
     fuel: u64;
     initialized: work_vector(u8);
-    // Strict literal addresses start at InterpreterStackBytes. Their bytes
-    // survive frame pops and use the state's allocation map for exact extents.
+    // Strict heap bytes start at InterpreterStackBytes. Their logical extents
+    // exclude allocator padding. String literals occupy a separate address range.
+    heap_bytes: work_vector(u8);
+    heap_initialized: work_vector(u8);
+    heap_extents: work_vector(IMEntry);
     literal_bytes: work_vector(u8);
     dependency_kind: void*;
     value_inputs: void*;

@@ -32,6 +32,31 @@ fn nested(): Pair {
     return { x: value.callback(value.pair.x), y: value.pair.y };
 }
 fn empty_pointer(value: Metadata): i32* { return value.optional; }
+struct Node { value: i32; left: Node*; right: Node*; }
+fn tree_summary(): Pair {
+    var root = alloc(Node, 1);
+    var child = alloc(Node, 1);
+    if root == null || child == null { trap("Could not allocate nodes", 0); }
+    defer free(root);
+    defer free(child);
+    root[0] = { value: 2, left: child, right: child };
+    child[0] = { value: 40, left: root, right: null };
+    if root.left != root.right || root.left.left != root { trap("Broken graph edge", 0); }
+    return { x: root.value + root.left.value, y: 2.0 };
+}
+fn resize_buffer(): i32 {
+    var buffer = realloc(u8, null, 2);
+    copy(buffer, "7", 2);
+    buffer = realloc(u8, buffer, 64);
+    var smaller = realloc(u8, buffer, 1);
+    if smaller != buffer || realloc(u8, smaller, 268435457) != null { return 0; }
+    buffer = realloc(u8, smaller, 2);
+    fill(buffer + 1, 5, 1);
+    var sum = convert(i32, buffer[0]) + convert(i32, buffer[1]);
+    if realloc(u8, buffer, 0) != null { return 0; }
+    free(null);
+    return sum;
+}
 fn cleaned(): i32 {
     var value: i32 = 0;
     defer {
@@ -50,4 +75,6 @@ if data.callback(data.pair.x) != 42 || data.optional != null || data.mode != Mod
 var next = comptime(nested());
 if next.x != 42 || bits(u32, next.y) != 2147483648 { failures++; }
 if cleaned() != 0 { failures++; }
+var tree = comptime(tree_summary());
+if tree.x != 42 || tree.y != 2.0 || comptime(resize_buffer()) != 60 { failures++; }
 print(failures);

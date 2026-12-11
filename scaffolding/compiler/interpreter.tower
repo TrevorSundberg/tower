@@ -28,7 +28,6 @@ extern fn compiler_world_work_budget(world: void*): WorkBudget*;
 
 var InterpreterFinishValuePhase: usize = 4;
 var InterpreterFinishAddressPhase: usize = 5;
-var InterpreterHeapBytes: usize = 268435456;
 
 fn ix_ok(m: IMExecution*): bool {
     var ok = !m.state.failed;
@@ -150,11 +149,8 @@ fn ix_strict_node(m: IMExecution*, n: FoundationNode*, offset: usize): bool {
     // Ordinary lowering captures places with local addresses, including scalar
     // compound assignments. Strict stack addresses use the same target-byte
     // representation and initialization checks; they never expose host memory.
-    if n.kind == KAllocate || n.kind == KReallocate || n.kind == KFree {
-        var message = n.kind == KAllocate ? "alloc cannot create heap storage during compile-time evaluation"
-            : (n.kind == KReallocate ? "realloc cannot resize heap storage during compile-time evaluation"
-                : "free cannot release heap storage during compile-time evaluation");
-        ix_fail(m, message, offset);
+    if m.context.require_relocatable && (n.kind == KAllocate || n.kind == KReallocate || n.kind == KFree) {
+        ix_fail(m, "Automatic compile-time values cannot depend on heap allocation", offset);
         return false;
     }
     var global = n.global;
@@ -229,10 +225,12 @@ fn im_sign_mask(value: u64, mask: u64): i64 {
     return bits(i64, value);
 }
 
-fn ix_literal_remaining(m: IMExecution*, address: u64): usize {
-    var relative = address - convert(u64, InterpreterStackBytes);
-    if relative >= convert(u64, m.context.literal_bytes.length) { return 0; }
-    var ranges = &m.state.allocations;
+fn ix_stage_remaining(m: IMExecution*, address: u64): usize {
+    var ranges = &m.context.heap_extents;
+    if address >= convert(u64, InterpreterHeapBytes) {
+        if address - convert(u64, InterpreterHeapBytes) >= convert(u64, m.context.literal_bytes.length) { return 0; }
+        ranges = &m.state.allocations;
+    }
     var after = im_map_lower(ranges, address + 1);
     if after == 0 { return 0; }
     var range = &ranges.data[after - 1];
@@ -242,12 +240,15 @@ fn ix_literal_remaining(m: IMExecution*, address: u64): usize {
 
 export fn ix_bytes(m: IMExecution*, address: u64, count: usize, offset: usize): u8* {
     if ix_strict(m) && address >= convert(u64, InterpreterStackBytes) {
-        var available = ix_literal_remaining(m, address);
+        var available = ix_stage_remaining(m, address);
+        var literal = address >= convert(u64, InterpreterHeapBytes);
         if available == 0 || count > available {
-            ix_fail(m, "Compile-time access is outside a string literal or live local storage", offset);
+            ix_fail(m, literal ? "Compile-time access is outside a string literal or live local storage"
+                : "Compile-time access is outside a live heap allocation", offset);
             return null;
         }
-        return m.context.literal_bytes.data + (convert(usize, address) - InterpreterStackBytes);
+        if literal { return m.context.literal_bytes.data + (convert(usize, address) - InterpreterHeapBytes); }
+        return m.context.heap_bytes.data + (convert(usize, address) - InterpreterStackBytes);
     }
     var size = convert(u64, im_memory_size(m.state));
     if address > size {
@@ -403,7 +404,24 @@ fn ix_write_bytes(m: IMExecution*, address: u64, value: u64, size: usize, offset
 }
 
 export fn ix_allocate(m: IMExecution*, count: usize): u64 {
-    return ix_allocate_block(m, count, null, true);
+    if !ix_strict(m) { return ix_allocate_block(m, count, null, true); }
+    if count >= InterpreterHeapBytes { return 0; }
+    // Reserve a guard byte so a one-past pointer cannot address a neighbor.
+    var at = ix_allocate_block(m, count + 1, null, false);
+    if at == 0 { return 0; }
+    var end = m.state.heap - InterpreterStackBytes;
+    var bytes = &m.context.heap_bytes;
+    var initialized = &m.context.heap_initialized;
+    if !im_storage_result(m.state, work_vector_reserve_result(bytes, m.state.budget, end))
+        || !im_storage_result(m.state, work_vector_reserve_result(initialized, m.state.budget, end))
+        || !im_map_set(m.state, &m.context.heap_extents, at, convert(u64, count)) {
+        ix_fail(m, "Cannot allocate compile-time heap storage", 0);
+        return 0;
+    }
+    bytes.length = end;
+    initialized.length = end;
+    fill(initialized.data + (convert(usize, at) - InterpreterStackBytes), 0, count);
+    return at;
 }
 
 // Repairs need the same first-fit choice, coalesced free intervals and heap limit
@@ -479,6 +497,10 @@ fn ix_deallocate_at(m: IMExecution*, at: u64, offset: usize): void {
         return;
     }
     var found = false;
+    if ix_strict(m) {
+        im_map_take(&m.context.heap_extents, at, &found);
+        if !found { ix_fail(m, "Invalid allocation passed to free", offset); return; }
+    }
     var count = im_allocations_take(m.state, at, &found);
     if !found {
         ix_fail(m, "Invalid allocation passed to free", offset);
@@ -530,8 +552,20 @@ fn ix_reallocate_at(m: IMExecution*, at: u64, count: usize, offset: usize): u64 
         ix_fail(m, "Invalid allocation passed to realloc", offset);
         return 0;
     }
-    if convert(u64, count) <= previous {
-        return at;
+    if ix_strict(m) {
+        var capacity = previous;
+        previous = im_map_get(&m.context.heap_extents, at, &found);
+        if !found { ix_fail(m, "Invalid allocation passed to realloc", offset); return 0; }
+        if convert(u64, count) < capacity {
+            if convert(u64, count) > previous {
+                var start = convert(usize, at + previous) - InterpreterStackBytes;
+                fill(m.context.heap_initialized.data + start, 0, count - convert(usize, previous));
+            }
+            im_map_set(m.state, &m.context.heap_extents, at, convert(u64, count));
+            return at;
+        }
+    } else {
+        if convert(u64, count) <= previous { return at; }
     }
     var result = ix_allocate(m, count);
     if result == 0 {
@@ -540,6 +574,13 @@ fn ix_reallocate_at(m: IMExecution*, at: u64, count: usize, offset: usize): u64 
     var memory = im_memory(m.state);
     var to = convert(usize, result);
     var from = convert(usize, at);
+    if ix_strict(m) {
+        memory = m.context.heap_bytes.data;
+        to -= InterpreterStackBytes;
+        from -= InterpreterStackBytes;
+        var initialized = m.context.heap_initialized.data;
+        copy(initialized + to, initialized + from, convert(usize, previous));
+    }
     if m.state.opcodes != null { opcode_move(m.state.opcodes, null, to, from, convert(usize, previous), 0, 0); }
     copy(&memory[to], &memory[from], convert(usize, previous));
     ix_deallocate_at(m, at, offset);
@@ -548,8 +589,8 @@ fn ix_reallocate_at(m: IMExecution*, at: u64, count: usize, offset: usize): u64 
 
 fn ix_stage_literal(m: IMExecution*, node: void*, text: vector(u8)*, offset: usize): u64 {
     var pool = &m.context.literal_bytes;
-    var at = InterpreterStackBytes + pool.length;
-    if InterpreterHeapBytes - at < 2 || text.length > InterpreterHeapBytes - at - 2 {
+    var at = InterpreterHeapBytes + pool.length;
+    if InterpreterHeapBytes - pool.length < 2 || text.length > InterpreterHeapBytes - pool.length - 2 {
         ix_fail(m, "Compile-time string literals exceed interpreter storage", offset);
         return 0;
     }
@@ -1910,7 +1951,7 @@ fn ix_raise(m: IMExecution*, message: u64, offset: u64): void {
         return;
     }
     var available = ix_strict(m) && message >= convert(u64, InterpreterStackBytes)
-        ? ix_literal_remaining(m, message) : im_memory_size(m.state) - convert(usize, message);
+        ? ix_stage_remaining(m, message) : im_memory_size(m.state) - convert(usize, message);
     var i: usize = 0;
     loop {
         var end = i == available;
@@ -1936,26 +1977,24 @@ fn ix_copy_values(m: IMExecution*, dest: u64, source: u64, size: u64, copying: b
         return;
     }
     var count = convert(usize, size);
-    // Strict stages may copy/fill their own live local storage. Validate the
-    // complete source before marking any destination byte initialized.
-    if copying && !ix_initialized(m, source, count, false, offset) { return; }
-    if !ix_initialized(m, dest, count, true, offset) { return; }
+    // Check both ranges and the entire source before marking the destination.
+    if ix_strict(m) && count == 0 { return; }
     var p = ix_bytes(m, dest, count, offset);
     var q: u8* = null;
     if copying {
         q = ix_bytes(m, source, count, offset);
     }
-    if ix_ok(m) {
-        if m.state.temporal != null && !temporal_record(m.state.temporal,
-            copying ? TemporalAccess.Copy : TemporalAccess.Fill, dest, p, source, q, source, count) {
-            ix_fail(m, "Temporal region event buffer exhausted", offset);
-            return;
-        }
-        if q != null {
-            copy(p, q, count);
-        } else {
-            fill(p, im_byte(source), count);
-        }
+    if !ix_ok(m) || copying && !ix_initialized(m, source, count, false, offset)
+        || !ix_initialized(m, dest, count, true, offset) { return; }
+    if m.state.temporal != null && !temporal_record(m.state.temporal,
+        copying ? TemporalAccess.Copy : TemporalAccess.Fill, dest, p, source, q, source, count) {
+        ix_fail(m, "Temporal region event buffer exhausted", offset);
+        return;
+    }
+    if q != null {
+        copy(p, q, count);
+    } else {
+        fill(p, im_byte(source), count);
     }
 }
 
@@ -2023,6 +2062,9 @@ export fn interpreter_invocation_dispose(invocation: IMInvocation*): void {
     work_vector_dispose(&invocation.context.error);
     work_vector_dispose(&invocation.context.output);
     work_vector_dispose(&invocation.context.initialized);
+    work_vector_dispose(&invocation.context.heap_bytes);
+    work_vector_dispose(&invocation.context.heap_initialized);
+    work_vector_dispose(&invocation.context.heap_extents);
     work_vector_dispose(&invocation.context.literal_bytes);
     work_vector_dispose(&invocation.context.type_construction.error);
     work_vector_dispose(&invocation.context.input_storage);

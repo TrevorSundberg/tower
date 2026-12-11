@@ -70,6 +70,7 @@ fn im_align(n: usize): usize {
 
 var InterpreterCallDepth: usize = 128;
 var InterpreterStackBytes: usize = 4194304;
+var InterpreterHeapBytes: usize = 268435456;
 
 // Shared by Tower execution sessions and engines; Tower owns all arrays.
 struct IMState {

@@ -129,10 +129,10 @@ include numbers, booleans, typed null pointers, noncapturing function references
 and fixed-layout aggregates. A function returning `i32*` can return null across
 this boundary. Returning the address of a local produces a compile-time diagnostic. Evaluation may suspend on a
 pending staged value; nested values are demanded only when execution reaches them.
-It does not run module initialization. Runtime captures, global storage, heap
-allocation, output and foreign calls are rejected by the current strict execution
-policy. Local storage and loops work, with initialization/lifetime checks and an
-execution budget.
+An explicit stage can use loops, local storage and private heap allocations.
+The evaluator checks heap access bounds and initialization and enforces an
+execution budget. It diagnoses runtime captures, global storage, output and
+foreign calls.
 
 Canonical Foundation contains the checked types, evaluated scalar constants and
 bound function references;
@@ -301,6 +301,26 @@ var seven = comptime(decimal_digit("7"));
 Use `copy` into a local buffer when staged code needs to change those bytes.
 Returning the literal pointer itself still produces a non-relocatable pointer
 diagnostic. Heap-backed results also require target-owned storage.
+
+Inside an explicit stage, ordinary `alloc`, `realloc` and `free` operate on
+the invocation's heap. A helper can build a graph, follow its shared or cyclic
+edges and return a scalar or inline record. For example, this stage grows a
+buffer containing a digit and returns its numeric value.
+
+```tower
+fn digit_from_buffer(): u32 {
+    var p = alloc(u8, 2);
+    copy(p, "7", 2);
+    p = realloc(u8, p, 64);
+    defer free(p);
+    return decimal_digit(p);
+}
+var digit = comptime(digit_from_buffer());
+```
+
+New allocation bytes require initialization before a read. Growing a buffer
+preserves the initialization state of the retained bytes. Returning a live
+allocation's pointer still produces a diagnostic at the stage expression.
 
 The intended compile-time model accepts arbitrary Tower values: structs, buffers,
 containers, trees and parse trees, shared compiler entities/graphs, functions and

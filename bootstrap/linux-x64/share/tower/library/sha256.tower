@@ -1,4 +1,5 @@
 import tower;
+import hex_text;
 
 // FIPS 180-4 SHA-256 over explicit bytes. Fixed-width wrapping arithmetic,
 // no host ABI, allocation, native crypto library or implicit file capability.
@@ -151,12 +152,5 @@ fn sha256_finish(state: Sha256*): Sha256Digest {
 
 // Caller supplies 65 bytes: lowercase hex plus NUL.
 fn sha256_hex(digest: Sha256Digest*, out: u8*): void {
-    var digits = "0123456789abcdef";
-    var nibble_mask: u8 = 15;
-    var hex_per_byte: usize = 2;
-    for (var at: usize = 0; at < Sha256DigestBytes; at++) {
-        out[at * hex_per_byte] = digits[digest.bytes[at] >> Sha256HexBits];
-        out[at * hex_per_byte + 1] = digits[digest.bytes[at] & nibble_mask];
-    }
-    out[Sha256DigestBytes * hex_per_byte] = 0;
+    out[hex_bytes(out, &digest.bytes[0], Sha256DigestBytes)] = 0;
 }

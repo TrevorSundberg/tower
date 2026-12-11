@@ -1,296 +1,356 @@
 diff --git a/scaffolding/compiler/interpreter.tower b/scaffolding/compiler/interpreter.tower
-index 6ca9477ffe5ba6d274a1d1ff52aa113b94507d15..0d4b06cc6422488dc2f537d204d4b698f4d73e92 100644
+index 8f2e1873a38c00b29e9f44aaa39bd56f3db97f46..f6a8520a22fd22d7fd66ac243ecba336f271ebbd 100644
 --- a/scaffolding/compiler/interpreter.tower
 +++ b/scaffolding/compiler/interpreter.tower
-@@ -149,10 +149,11 @@ fn ix_strict_node(m: IMExecution*, n: FoundationNode*, offset: usize): bool {
+@@ -28,7 +28,6 @@ extern fn compiler_world_work_budget(world: void*): WorkBudget*;
+ 
+ var InterpreterFinishValuePhase: usize = 4;
+ var InterpreterFinishAddressPhase: usize = 5;
+-var InterpreterHeapBytes: usize = 268435456;
+ 
+ fn ix_ok(m: IMExecution*): bool {
+     var ok = !m.state.failed;
+@@ -150,11 +149,8 @@ fn ix_strict_node(m: IMExecution*, n: FoundationNode*, offset: usize): bool {
      // Ordinary lowering captures places with local addresses, including scalar
      // compound assignments. Strict stack addresses use the same target-byte
      // representation and initialization checks; they never expose host memory.
--    var unsupported = n.kind == KString;
--    unsupported ||= n.kind == KAllocate || n.kind == KReallocate || n.kind == KFree;
--    if unsupported {
--        ix_fail(m, "This operation needs a compile-time storage or value capability", offset);
-+    if n.kind == KAllocate || n.kind == KReallocate || n.kind == KFree {
-+        var message = n.kind == KAllocate ? "alloc cannot create heap storage during compile-time evaluation"
-+            : (n.kind == KReallocate ? "realloc cannot resize heap storage during compile-time evaluation"
-+                : "free cannot release heap storage during compile-time evaluation");
-+        ix_fail(m, message, offset);
+-    if n.kind == KAllocate || n.kind == KReallocate || n.kind == KFree {
+-        var message = n.kind == KAllocate ? "alloc cannot create heap storage during compile-time evaluation"
+-            : (n.kind == KReallocate ? "realloc cannot resize heap storage during compile-time evaluation"
+-                : "free cannot release heap storage during compile-time evaluation");
+-        ix_fail(m, message, offset);
++    if m.context.require_relocatable && (n.kind == KAllocate || n.kind == KReallocate || n.kind == KFree) {
++        ix_fail(m, "Automatic compile-time values cannot depend on heap allocation", offset);
          return false;
      }
      var global = n.global;
-@@ -238,7 +239,26 @@ fn im_sign_mask(value: u64, mask: u64): i64 {
+@@ -229,10 +225,12 @@ fn im_sign_mask(value: u64, mask: u64): i64 {
      return bits(i64, value);
  }
  
-+fn ix_literal_remaining(m: IMExecution*, address: u64): usize {
-+    var relative = address - convert(u64, InterpreterStackBytes);
-+    if relative >= convert(u64, m.context.literal_bytes.length) { return 0; }
-+    var ranges = &m.state.allocations;
-+    var after = im_map_lower(ranges, address + 1);
-+    if after == 0 { return 0; }
-+    var range = &ranges.data[after - 1];
-+    var end = range.key + range.value;
-+    return address < end ? convert(usize, end - address) : 0;
-+}
-+
- export fn ix_bytes(m: IMExecution*, address: u64, count: usize, offset: usize): u8* {
-+    if ix_strict(m) && address >= convert(u64, InterpreterStackBytes) {
-+        var available = ix_literal_remaining(m, address);
-+        if available == 0 || count > available {
-+            ix_fail(m, "Compile-time access is outside a string literal or live local storage", offset);
-+            return null;
-+        }
-+        return m.context.literal_bytes.data + (convert(usize, address) - InterpreterStackBytes);
+-fn ix_literal_remaining(m: IMExecution*, address: u64): usize {
+-    var relative = address - convert(u64, InterpreterStackBytes);
+-    if relative >= convert(u64, m.context.literal_bytes.length) { return 0; }
+-    var ranges = &m.state.allocations;
++fn ix_stage_remaining(m: IMExecution*, address: u64): usize {
++    var ranges = &m.context.heap_extents;
++    if address >= convert(u64, InterpreterHeapBytes) {
++        if address - convert(u64, InterpreterHeapBytes) >= convert(u64, m.context.literal_bytes.length) { return 0; }
++        ranges = &m.state.allocations;
 +    }
+     var after = im_map_lower(ranges, address + 1);
+     if after == 0 { return 0; }
+     var range = &ranges.data[after - 1];
+@@ -242,12 +240,15 @@ fn ix_literal_remaining(m: IMExecution*, address: u64): usize {
+ 
+ export fn ix_bytes(m: IMExecution*, address: u64, count: usize, offset: usize): u8* {
+     if ix_strict(m) && address >= convert(u64, InterpreterStackBytes) {
+-        var available = ix_literal_remaining(m, address);
++        var available = ix_stage_remaining(m, address);
++        var literal = address >= convert(u64, InterpreterHeapBytes);
+         if available == 0 || count > available {
+-            ix_fail(m, "Compile-time access is outside a string literal or live local storage", offset);
++            ix_fail(m, literal ? "Compile-time access is outside a string literal or live local storage"
++                : "Compile-time access is outside a live heap allocation", offset);
+             return null;
+         }
+-        return m.context.literal_bytes.data + (convert(usize, address) - InterpreterStackBytes);
++        if literal { return m.context.literal_bytes.data + (convert(usize, address) - InterpreterHeapBytes); }
++        return m.context.heap_bytes.data + (convert(usize, address) - InterpreterStackBytes);
+     }
      var size = convert(u64, im_memory_size(m.state));
      if address > size {
-         ix_fail(m, "Address outside interpreter memory", offset);
-@@ -536,6 +556,28 @@ fn ix_reallocate_at(m: IMExecution*, at: u64, count: usize, offset: usize): u64
-     return result;
+@@ -403,7 +404,24 @@ fn ix_write_bytes(m: IMExecution*, address: u64, value: u64, size: usize, offset
  }
  
-+fn ix_stage_literal(m: IMExecution*, node: void*, text: vector(u8)*, offset: usize): u64 {
-+    var pool = &m.context.literal_bytes;
-+    var at = InterpreterStackBytes + pool.length;
-+    if InterpreterHeapBytes - at < 2 || text.length > InterpreterHeapBytes - at - 2 {
-+        ix_fail(m, "Compile-time string literals exceed interpreter storage", offset);
+ export fn ix_allocate(m: IMExecution*, count: usize): u64 {
+-    return ix_allocate_block(m, count, null, true);
++    if !ix_strict(m) { return ix_allocate_block(m, count, null, true); }
++    if count >= InterpreterHeapBytes { return 0; }
++    // Reserve a guard byte so a one-past pointer cannot address a neighbor.
++    var at = ix_allocate_block(m, count + 1, null, false);
++    if at == 0 { return 0; }
++    var end = m.state.heap - InterpreterStackBytes;
++    var bytes = &m.context.heap_bytes;
++    var initialized = &m.context.heap_initialized;
++    if !im_storage_result(m.state, work_vector_reserve_result(bytes, m.state.budget, end))
++        || !im_storage_result(m.state, work_vector_reserve_result(initialized, m.state.budget, end))
++        || !im_map_set(m.state, &m.context.heap_extents, at, convert(u64, count)) {
++        ix_fail(m, "Cannot allocate compile-time heap storage", 0);
 +        return 0;
 +    }
-+    var size = text.length + 1;
-+    var address = convert(u64, at);
-+    // Leave the one-past address outside both neighboring literals.
-+    if !im_storage_result(m.state, work_vector_reserve_result(pool, m.state.budget, pool.length + size + 1))
-+        || !im_allocations_set(m.state, address, convert(u64, size))
-+        || !im_strings_set(m.state, im_key(node), address) {
-+        ix_fail(m, "Cannot allocate compile-time string literal storage", offset);
-+        return 0;
-+    }
-+    if text.length != 0 { copy(pool.data + pool.length, text.data, text.length); }
-+    pool.data[pool.length + text.length] = 0;
-+    pool.length += size + 1;
-+    return address;
-+}
-+
- fn ix_read(m: IMExecution*, node: void*, offset: usize): u64 {
-     var found = false;
-     var cached: u64 = 0;
-@@ -574,6 +616,7 @@ fn ix_read_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset: us
-         if found {
-             return cached;
-         }
-+        if ix_strict(m) { return ix_stage_literal(m, node, &n.name, offset); }
-         if m.state.trace != null { im_trace_event(m.state, node, IMTraceEvent.TraceValue); }
-         var count = n.name.length + 1;
-         var at = ix_allocate_block(m, count, node, true);
-@@ -1889,12 +1932,8 @@ fn ix_raise(m: IMExecution*, message: u64, offset: u64): void {
-     if failed {
++    bytes.length = end;
++    initialized.length = end;
++    fill(initialized.data + (convert(usize, at) - InterpreterStackBytes), 0, count);
++    return at;
+ }
+ 
+ // Repairs need the same first-fit choice, coalesced free intervals and heap limit
+@@ -479,6 +497,10 @@ fn ix_deallocate_at(m: IMExecution*, at: u64, offset: usize): void {
          return;
      }
--    var empty_message = bytes[0] == 0;
--    if empty_message {
--        ix_fail(m, "Tower trap", at);
--        return;
--    }
--    var available = im_memory_size(m.state) - convert(usize, message);
-+    var available = ix_strict(m) && message >= convert(u64, InterpreterStackBytes)
-+        ? ix_literal_remaining(m, message) : im_memory_size(m.state) - convert(usize, message);
+     var found = false;
++    if ix_strict(m) {
++        im_map_take(&m.context.heap_extents, at, &found);
++        if !found { ix_fail(m, "Invalid allocation passed to free", offset); return; }
++    }
+     var count = im_allocations_take(m.state, at, &found);
+     if !found {
+         ix_fail(m, "Invalid allocation passed to free", offset);
+@@ -530,8 +552,20 @@ fn ix_reallocate_at(m: IMExecution*, at: u64, count: usize, offset: usize): u64
+         ix_fail(m, "Invalid allocation passed to realloc", offset);
+         return 0;
+     }
+-    if convert(u64, count) <= previous {
+-        return at;
++    if ix_strict(m) {
++        var capacity = previous;
++        previous = im_map_get(&m.context.heap_extents, at, &found);
++        if !found { ix_fail(m, "Invalid allocation passed to realloc", offset); return 0; }
++        if convert(u64, count) < capacity {
++            if convert(u64, count) > previous {
++                var start = convert(usize, at + previous) - InterpreterStackBytes;
++                fill(m.context.heap_initialized.data + start, 0, count - convert(usize, previous));
++            }
++            im_map_set(m.state, &m.context.heap_extents, at, convert(u64, count));
++            return at;
++        }
++    } else {
++        if convert(u64, count) <= previous { return at; }
+     }
+     var result = ix_allocate(m, count);
+     if result == 0 {
+@@ -540,6 +574,13 @@ fn ix_reallocate_at(m: IMExecution*, at: u64, count: usize, offset: usize): u64
+     var memory = im_memory(m.state);
+     var to = convert(usize, result);
+     var from = convert(usize, at);
++    if ix_strict(m) {
++        memory = m.context.heap_bytes.data;
++        to -= InterpreterStackBytes;
++        from -= InterpreterStackBytes;
++        var initialized = m.context.heap_initialized.data;
++        copy(initialized + to, initialized + from, convert(usize, previous));
++    }
+     if m.state.opcodes != null { opcode_move(m.state.opcodes, null, to, from, convert(usize, previous), 0, 0); }
+     copy(&memory[to], &memory[from], convert(usize, previous));
+     ix_deallocate_at(m, at, offset);
+@@ -548,8 +589,8 @@ fn ix_reallocate_at(m: IMExecution*, at: u64, count: usize, offset: usize): u64
+ 
+ fn ix_stage_literal(m: IMExecution*, node: void*, text: vector(u8)*, offset: usize): u64 {
+     var pool = &m.context.literal_bytes;
+-    var at = InterpreterStackBytes + pool.length;
+-    if InterpreterHeapBytes - at < 2 || text.length > InterpreterHeapBytes - at - 2 {
++    var at = InterpreterHeapBytes + pool.length;
++    if InterpreterHeapBytes - pool.length < 2 || text.length > InterpreterHeapBytes - pool.length - 2 {
+         ix_fail(m, "Compile-time string literals exceed interpreter storage", offset);
+         return 0;
+     }
+@@ -1910,7 +1951,7 @@ fn ix_raise(m: IMExecution*, message: u64, offset: u64): void {
+         return;
+     }
+     var available = ix_strict(m) && message >= convert(u64, InterpreterStackBytes)
+-        ? ix_literal_remaining(m, message) : im_memory_size(m.state) - convert(usize, message);
++        ? ix_stage_remaining(m, message) : im_memory_size(m.state) - convert(usize, message);
      var i: usize = 0;
      loop {
          var end = i == available;
-@@ -1902,9 +1941,10 @@ fn ix_raise(m: IMExecution*, message: u64, offset: u64): void {
-             ix_fail(m, "Unterminated trap message", at);
-             return;
-         }
-+        if ix_strict(m) && !ix_initialized(m, message + convert(u64, i), 1, false, at) { return; }
-         end = bytes[i] == 0;
-         if end {
--            ix_fail(m, bytes, at);
-+            ix_fail(m, i == 0 ? "Tower trap" : bytes, at);
-             return;
-         }
-         i++;
-@@ -2006,6 +2046,7 @@ export fn interpreter_invocation_dispose(invocation: IMInvocation*): void {
+@@ -1936,26 +1977,24 @@ fn ix_copy_values(m: IMExecution*, dest: u64, source: u64, size: u64, copying: b
+         return;
+     }
+     var count = convert(usize, size);
+-    // Strict stages may copy/fill their own live local storage. Validate the
+-    // complete source before marking any destination byte initialized.
+-    if copying && !ix_initialized(m, source, count, false, offset) { return; }
+-    if !ix_initialized(m, dest, count, true, offset) { return; }
++    // Check both ranges and the entire source before marking the destination.
++    if ix_strict(m) && count == 0 { return; }
+     var p = ix_bytes(m, dest, count, offset);
+     var q: u8* = null;
+     if copying {
+         q = ix_bytes(m, source, count, offset);
+     }
+-    if ix_ok(m) {
+-        if m.state.temporal != null && !temporal_record(m.state.temporal,
+-            copying ? TemporalAccess.Copy : TemporalAccess.Fill, dest, p, source, q, source, count) {
+-            ix_fail(m, "Temporal region event buffer exhausted", offset);
+-            return;
+-        }
+-        if q != null {
+-            copy(p, q, count);
+-        } else {
+-            fill(p, im_byte(source), count);
+-        }
++    if !ix_ok(m) || copying && !ix_initialized(m, source, count, false, offset)
++        || !ix_initialized(m, dest, count, true, offset) { return; }
++    if m.state.temporal != null && !temporal_record(m.state.temporal,
++        copying ? TemporalAccess.Copy : TemporalAccess.Fill, dest, p, source, q, source, count) {
++        ix_fail(m, "Temporal region event buffer exhausted", offset);
++        return;
++    }
++    if q != null {
++        copy(p, q, count);
++    } else {
++        fill(p, im_byte(source), count);
+     }
+ }
+ 
+@@ -2023,6 +2062,9 @@ export fn interpreter_invocation_dispose(invocation: IMInvocation*): void {
      work_vector_dispose(&invocation.context.error);
      work_vector_dispose(&invocation.context.output);
      work_vector_dispose(&invocation.context.initialized);
-+    work_vector_dispose(&invocation.context.literal_bytes);
++    work_vector_dispose(&invocation.context.heap_bytes);
++    work_vector_dispose(&invocation.context.heap_initialized);
++    work_vector_dispose(&invocation.context.heap_extents);
+     work_vector_dispose(&invocation.context.literal_bytes);
      work_vector_dispose(&invocation.context.type_construction.error);
      work_vector_dispose(&invocation.context.input_storage);
-     work_vector_dispose(&invocation.context.capture_reads);
 diff --git a/scaffolding/compiler/interpreter_context.tower b/scaffolding/compiler/interpreter_context.tower
-index a596e389162b0d6271c17d9a6f7794f01a29ea4e..15ea3c9cbdce5967f2729df4adb6aa1c73d993f3 100644
+index 15ea3c9cbdce5967f2729df4adb6aa1c73d993f3..49697ad127ea57814542681dd11b260e70b3f7ab 100644
 --- a/scaffolding/compiler/interpreter_context.tower
 +++ b/scaffolding/compiler/interpreter_context.tower
-@@ -36,6 +36,14 @@ fn ix_initialized(m: IMExecution*, address: u64, size: usize, writing: bool, off
+@@ -36,8 +36,8 @@ fn ix_initialized(m: IMExecution*, address: u64, size: usize, writing: bool, off
      if !ix_strict(m) {
          return true;
      }
-+    if address >= convert(u64, InterpreterStackBytes) {
-+        if writing && size != 0 && address - convert(u64, InterpreterStackBytes) < convert(u64, m.context.literal_bytes.length) {
-+            ix_fail(m, "Compile-time evaluation cannot modify a string literal", offset);
-+            return false;
-+        }
-+        // ix_bytes validates the entire literal range before accessing its data.
-+        return true;
-+    }
+-    if address >= convert(u64, InterpreterStackBytes) {
+-        if writing && size != 0 && address - convert(u64, InterpreterStackBytes) < convert(u64, m.context.literal_bytes.length) {
++    if address >= convert(u64, InterpreterHeapBytes) {
++        if writing && size != 0 {
+             ix_fail(m, "Compile-time evaluation cannot modify a string literal", offset);
+             return false;
+         }
+@@ -45,12 +45,17 @@ fn ix_initialized(m: IMExecution*, address: u64, size: usize, writing: bool, off
+         return true;
+     }
      var bytes = &m.context.initialized;
++    var heap = address >= convert(u64, InterpreterStackBytes);
++    if heap {
++        bytes = &m.context.heap_initialized;
++        address -= convert(u64, InterpreterStackBytes);
++    }
      var limit = convert(u64, bytes.length);
      if address > limit || convert(u64, size) > limit - address {
+         ix_fail(m, "Strict evaluation access is outside live local storage", offset);
+         return false;
+     }
+-    if writing && size != 0 {
++    if !heap && writing && size != 0 {
+         var end = address + convert(u64, size);
+         foreach(var &input in &m.context.input_storage) {
+             if address < convert(u64, input.address + input.bytes)
+@@ -67,7 +72,8 @@ fn ix_initialized(m: IMExecution*, address: u64, size: usize, writing: bool, off
+             bytes.data[first + i] = 1;
+         } else {
+             if bytes.data[first + i] == 0 {
+-                ix_fail(m, "Strict evaluation reads an uninitialized local", offset);
++                ix_fail(m, heap ? "Compile-time evaluation reads uninitialized heap storage"
++                    : "Strict evaluation reads an uninitialized local", offset);
+                 return false;
+             }
+         }
 diff --git a/scaffolding/compiler/interpreter_context_types.tower b/scaffolding/compiler/interpreter_context_types.tower
-index 42b510840991707a466962d08690ee9843d6e30f..c70de4e9db7cbbf82eb6cf4ea3c4f528b147654c 100644
+index c70de4e9db7cbbf82eb6cf4ea3c4f528b147654c..197bea06b9580429f5b6398dbe361458f18876b7 100644
 --- a/scaffolding/compiler/interpreter_context_types.tower
 +++ b/scaffolding/compiler/interpreter_context_types.tower
-@@ -53,6 +53,9 @@ struct IMContext {
+@@ -53,8 +53,11 @@ struct IMContext {
      strict: bool;
      fuel: u64;
      initialized: work_vector(u8);
-+    // Strict literal addresses start at InterpreterStackBytes. Their bytes
-+    // survive frame pops and use the state's allocation map for exact extents.
-+    literal_bytes: work_vector(u8);
+-    // Strict literal addresses start at InterpreterStackBytes. Their bytes
+-    // survive frame pops and use the state's allocation map for exact extents.
++    // Strict heap bytes start at InterpreterStackBytes. Their logical extents
++    // exclude allocator padding. String literals occupy a separate address range.
++    heap_bytes: work_vector(u8);
++    heap_initialized: work_vector(u8);
++    heap_extents: work_vector(IMEntry);
+     literal_bytes: work_vector(u8);
      dependency_kind: void*;
      value_inputs: void*;
-     require_relocatable: bool;
-diff --git a/scaffolding/compiler/semantic_body_work.tower b/scaffolding/compiler/semantic_body_work.tower
-index f6e10543c0c3da5a578ac363424324e744bda6e5..51d82e6aa2297ca1ca4a9fbe833313f36822e259 100644
---- a/scaffolding/compiler/semantic_body_work.tower
-+++ b/scaffolding/compiler/semantic_body_work.tower
-@@ -403,6 +403,11 @@ fn sem_body_tree(c: SemanticContext*, source: void*, nodes: vector(void*)*, name
-             if !sem_ok(c) { return default; }
-             var builtin = semantic_builtin_kind(text);
-             if builtin == 0 && !sem_type_representation_name(text) {
-+                // A type annotation can demand this body while its ordinary
-+                // callee's parameter types are still being checked.
-+                var callee = sem_resolve(c, c.functions, name, text);
-+                var signature = sem_declaration_query(c, callee);
-+                if signature != 0 && work_task(&c.queries, signature).state != WorkState.Succeeded { return false; }
-                 if sem_resolve(c, c.templates, name, text) != null
-                 || sem_resolve(c, c.type_functions, name, text) != null {
-                     return false;
+diff --git a/scaffolding/compiler/interpreter_types.tower b/scaffolding/compiler/interpreter_types.tower
+index ba9d73715749b6d9948ea935ab5b65bf0b84f7e6..647779c9d0a982ac837dc534df3a5d08f23ce58b 100644
+--- a/scaffolding/compiler/interpreter_types.tower
++++ b/scaffolding/compiler/interpreter_types.tower
+@@ -70,6 +70,7 @@ fn im_align(n: usize): usize {
+ 
+ var InterpreterCallDepth: usize = 128;
+ var InterpreterStackBytes: usize = 4194304;
++var InterpreterHeapBytes: usize = 268435456;
+ 
+ // Shared by Tower execution sessions and engines; Tower owns all arrays.
+ struct IMState {
 diff --git a/scaffolding/tests/comptime_aggregate_checks_test.tower b/scaffolding/tests/comptime_aggregate_checks_test.tower
-index c5bfaf5d2234917c295f64552b7a0757a4e42882..2b2a01c61879578ed2a42085d67301482889bed1 100644
+index 2b2a01c61879578ed2a42085d67301482889bed1..cb9c092bc11355e51639d239866b126db55dd772 100644
 --- a/scaffolding/tests/comptime_aggregate_checks_test.tower
 +++ b/scaffolding/tests/comptime_aggregate_checks_test.tower
-@@ -4,6 +4,7 @@ import frontend_units;
- import execution_support;
- import execution_core;
- import execution_source_case;
-+import struct_value_checks;
- import .compiler.execution_session;
- import .library.vector;
- 
-@@ -53,10 +54,18 @@ fn aggregate_reject_uninitialized(modules: void*, root: u8*): void {
- fn aggregate_reject_raw_pointer(modules: void*, root: u8*): void {
-     execution_reject_file(modules, root, "/tests/aggregate_rejections/raw_pointer.tower", "non-relocatable raw pointer");
-     execution_reject_file(modules, root, "/tests/aggregate_rejections/pointer_result.tower", "non-relocatable raw pointer");
-+    struct_value_reject(modules, "import tower; var p = comptime(\"text\");", "non-relocatable raw pointer");
-+    struct_value_reject(modules, "import tower; fn f(p: u8*): u8 { fill(p, 0, 1); return p[0]; } var n = comptime(f(\"A\"));",
-+        "Compile-time evaluation cannot modify a string literal");
-+    struct_value_reject(modules, "import tower; fn f(p: u8*, other: u8*): u8 { return p[2]; } var n = comptime(f(\"A\", \"B\"));",
-+        "Compile-time access is outside a string literal or live local storage");
-+    struct_value_reject(modules, "import tower; var p = comptime(alloc(u8, 1));", "alloc cannot create heap storage");
+@@ -59,7 +59,19 @@ fn aggregate_reject_raw_pointer(modules: void*, root: u8*): void {
+         "Compile-time evaluation cannot modify a string literal");
+     struct_value_reject(modules, "import tower; fn f(p: u8*, other: u8*): u8 { return p[2]; } var n = comptime(f(\"A\", \"B\"));",
+         "Compile-time access is outside a string literal or live local storage");
+-    struct_value_reject(modules, "import tower; var p = comptime(alloc(u8, 1));", "alloc cannot create heap storage");
++    struct_value_reject(modules, "import tower; var p = comptime(alloc(u8, 1));", "non-relocatable raw pointer");
++}
++
++fn aggregate_reject_heap_access(modules: void*, root: u8*): void {
++    struct_value_reject(modules, "import tower; fn f(): u8 { var p = alloc(u8, 2); p[0] = 4; p = realloc(u8, p, 64); return p[1]; } var n = comptime(f());",
++        "uninitialized heap storage");
++    struct_value_reject(modules, "import tower; fn f(): u8 { var p = alloc(u8, 2); fill(p, 0, 3); return p[0]; } var n = comptime(f());",
++        "outside a live heap allocation");
++    struct_value_reject(modules, "import tower; fn f(): u8 { var p = alloc(u8, 2); p[0] = 3; free(p); return p[0]; } var n = comptime(f());",
++        "outside a live heap allocation");
++    struct_value_reject(modules, "import tower; fn f(): u8 { var p = alloc(u8, 2); p[1] = 3; p = realloc(u8, p, 1); p = realloc(u8, p, 2); return p[1]; } var n = comptime(f());",
++        "uninitialized heap storage");
++    struct_value_reject(modules, "import tower; fn f(): i32 { free(\"hello\"); return 3; } var n = comptime(f());", "Invalid allocation passed to free");
  }
  
  fn aggregate_reject_output(modules: void*, root: u8*): void {
-     execution_reject_file(modules, root, "/tests/aggregate_rejections/output.tower", "output");
-+    struct_value_reject(modules, "import tower; fn check(message: u8*): i32 { trap(message + 1, 0); return 0; } var n = comptime(check(\":expected an integer\"));",
-+        "expected an integer");
- }
+@@ -78,6 +90,7 @@ fn aggregate_reject_forged_callback(modules: void*, root: u8*): void {
  
- fn aggregate_reject_dependency_cycle(modules: void*, root: u8*): void {
+ test() { execution_source_case(aggregate_capture_values); }
+ test() { execution_source_case(staged_aggregate_values); }
++test() { execution_source_case(aggregate_reject_heap_access); }
+ test() { execution_source_case(aggregate_reject_uninitialized); }
+ test() { execution_source_case(aggregate_reject_raw_pointer); }
+ test() { execution_source_case(aggregate_reject_output); }
 diff --git a/scaffolding/tests/comptime_aggregates.tower b/scaffolding/tests/comptime_aggregates.tower
-index 06d9e7a0abc5d041b02cdd8bd941e3b76661fc52..9b9d1a359f7f027368b12a2418fa6fbc844ea0dd 100644
+index 9b9d1a359f7f027368b12a2418fa6fbc844ea0dd..ae8074741fc0f2968ebcee8f97c94e20e9648332 100644
 --- a/scaffolding/tests/comptime_aggregates.tower
 +++ b/scaffolding/tests/comptime_aggregates.tower
-@@ -11,6 +11,12 @@ struct Metadata {
+@@ -32,6 +32,31 @@ fn nested(): Pair {
+     return { x: value.callback(value.pair.x), y: value.pair.y };
  }
- 
- fn twice(value: i32): i32 { return value * 2; }
-+fn decimal_pair(text: u8*): i32 {
-+    var digits: u8[3];
-+    copy(&digits[0], text, 3);
-+    if digits[2] != 0 { trap("Expected two decimal digits", 0); }
-+    return (convert(i32, digits[0]) - 48) * 10 + convert(i32, digits[1]) - 48;
+ fn empty_pointer(value: Metadata): i32* { return value.optional; }
++struct Node { value: i32; left: Node*; right: Node*; }
++fn tree_summary(): Pair {
++    var root = alloc(Node, 1);
++    var child = alloc(Node, 1);
++    if root == null || child == null { trap("Could not allocate nodes", 0); }
++    defer free(root);
++    defer free(child);
++    root[0] = { value: 2, left: child, right: child };
++    child[0] = { value: 40, left: root, right: null };
++    if root.left != root.right || root.left.left != root { trap("Broken graph edge", 0); }
++    return { x: root.value + root.left.value, y: 2.0 };
 +}
- fn metadata(value: i32): Metadata {
-     var result: Metadata = default;
-     result.pair = { x: value, y: -0.0 };
-@@ -35,7 +41,7 @@ fn cleaned(): i32 {
-     return value;
- }
- var failures: i32 = 0;
--var data = comptime(metadata(21));
-+var data = comptime(metadata(decimal_pair("#21" + 1)));
- var end: i32* = comptime(empty_pointer(metadata(21)));
- if end != null || comptime(empty_pointer(metadata(7))) != end { failures++; }
- if data.pair.x != 21 || bits(u32, data.pair.y) != 2147483648 { failures++; }
-diff --git a/scaffolding/tests/nominal_wrapper_checks.tower b/scaffolding/tests/nominal_wrapper_checks.tower
-index a76e372021a1b5cb136970d4b5b712b668862cc0..710729d84761ba76a87b5d63153fc3d3a19e9717 100644
---- a/scaffolding/tests/nominal_wrapper_checks.tower
-+++ b/scaffolding/tests/nominal_wrapper_checks.tower
-@@ -15,7 +15,7 @@ fn nominal_wrapper_errors(root: u8*): void {
-     messages[0] = "binding is mutable, escaped or lacks an initializer";
-     messages[1] = "Expected buffer(i32, 2)*, got buffer(i32, 3)*";
-     messages[2] = "before its initialization";
--    messages[3] = "needs a compile-time storage or value capability";
-+    messages[3] = "Ordinary type-producing effect must execute";
-     nominal_wrapper_failures(root, &paths[0], &messages[0], sizeof(decltype(paths)) / sizeof(u8*));
-     puts("Nominal wrappers: 16 runtime, identity, initializer-order and effect failures passed.");
- }
-diff --git a/scaffolding/tests/numeric_wrapper_checks.tower b/scaffolding/tests/numeric_wrapper_checks.tower
-index 2773469c2679e5faa76b56bc4efbac5a85339bab..096b1ffec8efc3b224eb1703349673f20294edbe 100644
---- a/scaffolding/tests/numeric_wrapper_checks.tower
-+++ b/scaffolding/tests/numeric_wrapper_checks.tower
-@@ -16,7 +16,7 @@ fn numeric_wrapper_errors(root: u8*): void {
-     messages[1] = messages[0];
-     messages[2] = "Expected buffer(i32, 2)*, got buffer(i32, 3)*";
-     messages[3] = "before its initialization";
--    messages[4] = "needs a compile-time storage or value capability";
-+    messages[4] = "Ordinary effect must execute";
-     messages[5] = messages[0];
-     messages[6] = "dependency cycle";
-     nominal_wrapper_failures(root, &paths[0], &messages[0], sizeof(decltype(paths)) / sizeof(u8*));
-diff --git a/scaffolding/tests/numeric_wrapper_known.tower b/scaffolding/tests/numeric_wrapper_known.tower
-index 3b4627024d452256a64def261ae7330b42c10598..412db8a648dbfd396a0eba0220eecfc72d9e7ce6 100644
---- a/scaffolding/tests/numeric_wrapper_known.tower
-+++ b/scaffolding/tests/numeric_wrapper_known.tower
-@@ -12,6 +12,8 @@ fn extent(): usize {
-     return second;
- }
- var a: types.buffer(i32, 2);
-+var narrow: numeric.checked_width(16) = 42;
-+check(sizeof(decltype(narrow)) == 2 && narrow == 42);
- var b: types.buffer(i32, 3);
- var direct: numeric.direct(2)* = &a;
- var forwarded: numeric.forwarded(extent())* = &a;
-diff --git a/scaffolding/tests/numeric_wrapper_module.tower b/scaffolding/tests/numeric_wrapper_module.tower
-index 970dc6151c419e3ba980425e36c6f3954308e338..e2056b6064cf7516d55244548ce037035d981df8 100644
---- a/scaffolding/tests/numeric_wrapper_module.tower
-+++ b/scaffolding/tests/numeric_wrapper_module.tower
-@@ -2,6 +2,13 @@ import tower;
- import nominal_wrapper_module as types;
- 
- var Extent: type = usize;
-+fn require_width(label: u8*): void {
-+    if label[0] != 119 { trap("Expected a width", 0); }
++fn resize_buffer(): i32 {
++    var buffer = realloc(u8, null, 2);
++    copy(buffer, "7", 2);
++    buffer = realloc(u8, buffer, 64);
++    var smaller = realloc(u8, buffer, 1);
++    if smaller != buffer || realloc(u8, smaller, 268435457) != null { return 0; }
++    buffer = realloc(u8, smaller, 2);
++    fill(buffer + 1, 5, 1);
++    var sum = convert(i32, buffer[0]) + convert(i32, buffer[1]);
++    if realloc(u8, buffer, 0) != null { return 0; }
++    free(null);
++    return sum;
 +}
-+fn checked_width(width: usize): type {
-+    require_width("width");
-+    return integer_type(width, 1);
-+}
- fn direct(count: Extent): type { return types.buffer(i32, count); }
- fn forwarded(count: Extent): type { return direct(count); }
- fn nested(count: Extent): type { return forwarded(count + 1); }
-diff --git a/scaffolding/tests/semantic_invalid/numeric_wrapper_effect.tower b/scaffolding/tests/semantic_invalid/numeric_wrapper_effect.tower
-index 4a62a9ebc2e6e054f9d2b7c8484a95d1d20d73d6..a5633389ea582e29a009cf4b64c956f17c439acb 100644
---- a/scaffolding/tests/semantic_invalid/numeric_wrapper_effect.tower
-+++ b/scaffolding/tests/semantic_invalid/numeric_wrapper_effect.tower
-@@ -1,7 +1,8 @@
- import tower;
- import .nominal_wrapper_module as types;
-+fn reject(message: u8*): void { trap(message + 1, 0); }
- fn effect(count: usize): type {
--    trap("Ordinary effect must execute", 0);
-+    reject(":Ordinary effect must execute");
-     return types.buffer(i32, 2);
- }
- var value: effect(2);
+ fn cleaned(): i32 {
+     var value: i32 = 0;
+     defer {
+@@ -50,4 +75,6 @@ if data.callback(data.pair.x) != 42 || data.optional != null || data.mode != Mod
+ var next = comptime(nested());
+ if next.x != 42 || bits(u32, next.y) != 2147483648 { failures++; }
+ if cleaned() != 0 { failures++; }
++var tree = comptime(tree_summary());
++if tree.x != 42 || tree.y != 2.0 || comptime(resize_buffer()) != 60 { failures++; }
+ print(failures);
