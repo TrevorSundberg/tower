@@ -12,6 +12,8 @@ fn extent(): usize {
     return second;
 }
 var a: types.buffer(i32, 2);
+var narrow: numeric.checked_width(16) = 42;
+check(sizeof(decltype(narrow)) == 2 && narrow == 42);
 var b: types.buffer(i32, 3);
 var direct: numeric.direct(2)* = &a;
 var forwarded: numeric.forwarded(extent())* = &a;

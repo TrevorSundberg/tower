@@ -2,6 +2,13 @@ import tower;
 import nominal_wrapper_module as types;
 
 var Extent: type = usize;
+fn require_width(label: u8*): void {
+    if label[0] != 119 { trap("Expected a width", 0); }
+}
+fn checked_width(width: usize): type {
+    require_width("width");
+    return integer_type(width, 1);
+}
 fn direct(count: Extent): type { return types.buffer(i32, count); }
 fn forwarded(count: Extent): type { return direct(count); }
 fn nested(count: Extent): type { return forwarded(count + 1); }

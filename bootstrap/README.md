@@ -6,7 +6,13 @@ with the platform `sha256sum` command and returns the compiler path. There is
 no installer, unpacking step, bootstrap cache or Python dependency on this path.
 `TOWER_BOOTSTRAP_COMPILER` remains an explicit development override.
 
-The Linux x64 development pin supports `syntax_info(node).child_count` in
+The Linux x64 development pin reads string literals during compile-time
+evaluation and preserves messages supplied to `trap`. A type-producing
+function can call a helper whose parameter types are still being resolved.
+Two successive LLVM 19 builds produced identical distributions. The compiler
+SHA-256 is `cde821702e991ab4861091090373037ea64bb98836437dc1e29d3acbcf73a756`.
+
+The previous Linux x64 pin supports `syntax_info(node).child_count` in
 staged and runtime code. It retains typed null pointer results, constructor-based
 numeric arithmetic flags and directional diagnostics for syntax handle casts.
 Two successive LLVM 19 builds produced identical distributions. The compiler

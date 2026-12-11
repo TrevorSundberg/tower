@@ -1,140 +1,296 @@
-diff --git a/scaffolding/compiler/semantic_syntax_values.tower b/scaffolding/compiler/semantic_syntax_values.tower
-index b93ba88583091eeda18d44cd4ac5ad7ea60d0430..d1f077902e0a57ff5cde864a7728758e5c87bf47 100644
---- a/scaffolding/compiler/semantic_syntax_values.tower
-+++ b/scaffolding/compiler/semantic_syntax_values.tower
-@@ -213,6 +213,7 @@ fn sem_syntax_property_name(name: u8*): SyntaxProperty {
-     if sem_equal(name, "extent") { return SyntaxProperty.Extent; }
-     if sem_equal(name, "source_start") { return SyntaxProperty.SourceStart; }
-     if sem_equal(name, "source_end") { return SyntaxProperty.SourceEnd; }
-+    if sem_equal(name, "child_count") { return SyntaxProperty.ChildCount; }
-     return SyntaxProperty.Invalid;
- }
- 
-@@ -317,7 +318,7 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
-     if entity_query_count(registry) == 0 { return; }
-     var kind = compiler_world_type_existing(compiler_node_world(c.program.root), CompilerFoundation);
-     var count = entity_query_count(kind);
--    var helpers: void*[8] = default;
-+    var helpers: void*[convert(usize, SyntaxProperty.Invalid)] = default;
-     for (var i: usize = 0; i < count && sem_ok(c); i++) {
-         var component = entity_query_at(kind, i);
-         var use = bits(FoundationNode*, entity_component_data(component));
-diff --git a/scaffolding/compiler/syntax_reflection.tower b/scaffolding/compiler/syntax_reflection.tower
-index 42cabe576571897ab104bd3a6d70e6448062eae9..2db1acb34216bcab051c40cd70da754e821ea1f3 100644
---- a/scaffolding/compiler/syntax_reflection.tower
-+++ b/scaffolding/compiler/syntax_reflection.tower
-@@ -8,11 +8,12 @@ import .library.entity_types;
- extern fn entity_query_count(kind: void*): usize;
- extern fn entity_query_at(kind: void*, index: usize): void*;
- extern fn entity_component_data(component: void*): void*;
-+extern fn entity_child_count(entity: void*): usize;
- extern fn semantic_size(type: FoundationType*): usize;
- extern fn semantic_alignment(type: FoundationType*): usize;
- extern fn sem_get(node: void*): FoundationNode*;
- 
--enum SyntaxProperty: u32 { StaticType, LayoutType, Size, Alignment, IsArray, Extent, SourceStart, SourceEnd, Invalid }
-+enum SyntaxProperty: u32 { StaticType, LayoutType, Size, Alignment, IsArray, Extent, SourceStart, SourceEnd, ChildCount, Invalid }
- 
- struct CapturedSyntax {
-     tree: void*;
-@@ -44,6 +45,7 @@ fn syntax_capture_find(kind: void*, identity: u64): CapturedSyntax* {
- fn syntax_capture_fact(capture: CapturedSyntax*, property: SyntaxProperty, type: FoundationType**, bits_value: u64*): bool {
-     *type = null;
-     if capture.projection { return false; }
-+    if property == SyntaxProperty.ChildCount { *bits_value = convert(u64, entity_child_count(capture.tree)); return true; }
-     if property == SyntaxProperty.SourceStart { *bits_value = convert(u64, capture.start); return true; }
-     if property == SyntaxProperty.SourceEnd { *bits_value = convert(u64, capture.end); return true; }
-     if !capture.typed { return false; }
-diff --git a/scaffolding/tests/bootstrap_symbols_checks.tower b/scaffolding/tests/bootstrap_symbols_checks.tower
-index 7dcb0ef612c7cf29b4b568410a2e883a4484e637..90d46bac3a1c3bfaa4e79770af9b361f0c2c4cc3 100644
---- a/scaffolding/tests/bootstrap_symbols_checks.tower
-+++ b/scaffolding/tests/bootstrap_symbols_checks.tower
-@@ -56,6 +56,7 @@ export fn main(): i32 {
-     symbol_admission_cases(BootstrapUnit.Semantics, BootstrapUnit.Host, "compiler_world_type_existing", "compiler_world_type_existing_extra");
-     symbol_admission_cases(BootstrapUnit.Interpreter, BootstrapUnit.Host, "entity_query_at", "entity_query_at_extra");
-     symbol_admission_cases(BootstrapUnit.Interpreter, BootstrapUnit.Host, "entity_query_count", "entity_query_count_extra");
-+    symbol_admission_cases(BootstrapUnit.Interpreter, BootstrapUnit.Utf8, "entity_child_count", "entity_child_count_extra");
-     symbol_admission_cases(BootstrapUnit.ParserNodes, BootstrapUnit.Semantics, "graph_components_result", "graph_components_result_extra");
-     symbol_admission_cases(BootstrapUnit.ParserNodes, BootstrapUnit.Semantics, "graph_components_dispose", "graph_components_dispose_extra");
-     symbol_admission_cases(BootstrapUnit.ParserNodes, BootstrapUnit.GraphComponents, "fflush", "fflush_extra");
-diff --git a/scaffolding/tests/execution_syntax_snapshot.tower b/scaffolding/tests/execution_syntax_snapshot.tower
-index 784f138257b408ad1e0f679e6a5992b0da3e97dd..fbf7c93a9759de1c999bc5b31bf5e173819c2697 100644
---- a/scaffolding/tests/execution_syntax_snapshot.tower
-+++ b/scaffolding/tests/execution_syntax_snapshot.tower
-@@ -49,9 +49,12 @@ fn check_captured_member(session: ExecutionSession*, other: ExecutionSession*):
-     execution_check(root == captured_member_result(session, other, "staged_field", 0, 0),
-         "A syntax field returned in a staged record resolves to the original JSON entity");
-     var distinct = captured_member_result(session, other, "select_member", 2, 1);
-+    var empty = captured_member_result(session, other, "select_member", 3, 1);
-     execution_check(root != null && root == alias && distinct != null && distinct != root
-         && captured_member_result(session, other, "member_length", 0, 0) == null,
-         "Copied and forwarded handles preserve identity, and ordinary integers are never syntax");
-+    execution_check(empty != null && entity_child_count(root) == 5 && entity_child_count(empty) == 2,
-+        "The JSON object's direct edges include its punctuation and its named members");
-     var key_index = entity_member_index(root, "key");
-     var value_index = entity_member_index(root, "value");
-     var key = entity_child_at(root, key_index);
-@@ -67,7 +70,7 @@ fn check_captured_member(session: ExecutionSession*, other: ExecutionSession*):
- }
- 
- fn execution_syntax_snapshot_tests(modules: void*): void {
--    var source = "import tower; import tests.syntax_snapshot_member as json; print(json.member_length());";
-+    var source = "import tower; import tests.syntax_snapshot_member as json; print(json.member_length()); print(json.member_child_count(1)); print(json.member_child_count(3)); print(comptime(json.member_child_count(1))); print(comptime(json.member_child_count(3)));";
-     var graph: ExecutionSession = default;
-     var fast: ExecutionSession = default;
-     defer execution_session_close(&graph);
-@@ -79,6 +82,7 @@ fn execution_syntax_snapshot_tests(modules: void*): void {
-     execution_check(execution_session_fast(&fast), "Prepare the Fast syntax consumer");
-     execution_run(&graph, 7, 10000);
-     execution_run(&fast, 7, 10000);
--    execution_check(execution_text(&graph.output, "12\n") && execution_text(&fast.output, "12\n"),
--        "Graph and Fast read the same selected JSON source range");
-+    var output = "12\n5\n2\n5\n2\n";
-+    execution_check(execution_text(&graph.output, output) && execution_text(&fast.output, output),
-+        "Graph, Fast and comptime read the selected JSON captures and retain their ECS child counts");
- }
-diff --git a/scaffolding/tests/syntax_snapshot_member.tower b/scaffolding/tests/syntax_snapshot_member.tower
-index de0fe90956a70f6e01fd902170bb5147c37a55e0..7dc9c500ba8fef78fe9d7605919983be3ec93b04 100644
---- a/scaffolding/tests/syntax_snapshot_member.tower
-+++ b/scaffolding/tests/syntax_snapshot_member.tower
-@@ -1,7 +1,7 @@
- import tower;
- import library.reflection;
- 
--parse JsonMember = '{' $key:String ':' $value:String '}';
-+parse JsonMember = '{' $key:String ':' $value:String '}' | '{' '}';
- parse CoreSyntaxCapture |= 'member_tree' '(' $tree:JsonMember ')';
- 
- parse CoreDeclare |= 'var' $name:Identifier ':' $category:CoreType '=' $tree:JsonMember ';'
-@@ -18,6 +18,7 @@ fn select_member(path: u32): syntax(JsonMember) {
-         var saved: SavedMember = { tree: first };
-         return forward_member(saved.tree);
+diff --git a/scaffolding/compiler/interpreter.tower b/scaffolding/compiler/interpreter.tower
+index 6ca9477ffe5ba6d274a1d1ff52aa113b94507d15..0d4b06cc6422488dc2f537d204d4b698f4d73e92 100644
+--- a/scaffolding/compiler/interpreter.tower
++++ b/scaffolding/compiler/interpreter.tower
+@@ -149,10 +149,11 @@ fn ix_strict_node(m: IMExecution*, n: FoundationNode*, offset: usize): bool {
+     // Ordinary lowering captures places with local addresses, including scalar
+     // compound assignments. Strict stack addresses use the same target-byte
+     // representation and initialization checks; they never expose host memory.
+-    var unsupported = n.kind == KString;
+-    unsupported ||= n.kind == KAllocate || n.kind == KReallocate || n.kind == KFree;
+-    if unsupported {
+-        ix_fail(m, "This operation needs a compile-time storage or value capability", offset);
++    if n.kind == KAllocate || n.kind == KReallocate || n.kind == KFree {
++        var message = n.kind == KAllocate ? "alloc cannot create heap storage during compile-time evaluation"
++            : (n.kind == KReallocate ? "realloc cannot resize heap storage during compile-time evaluation"
++                : "free cannot release heap storage during compile-time evaluation");
++        ix_fail(m, message, offset);
+         return false;
      }
-+    if path == 3 { return member_tree({}); }
-     return member_tree({"a": "foo"});
+     var global = n.global;
+@@ -238,7 +239,26 @@ fn im_sign_mask(value: u64, mask: u64): i64 {
+     return bits(i64, value);
  }
  
-@@ -26,6 +27,8 @@ fn member_length(): usize {
-     return syntax_info(member).source_end - syntax_info(member).source_start;
- }
- 
-+fn member_child_count(path: u32): usize { return syntax_info(select_member(path)).child_count; }
++fn ix_literal_remaining(m: IMExecution*, address: u64): usize {
++    var relative = address - convert(u64, InterpreterStackBytes);
++    if relative >= convert(u64, m.context.literal_bytes.length) { return 0; }
++    var ranges = &m.state.allocations;
++    var after = im_map_lower(ranges, address + 1);
++    if after == 0 { return 0; }
++    var range = &ranges.data[after - 1];
++    var end = range.key + range.value;
++    return address < end ? convert(usize, end - address) : 0;
++}
 +
- fn staged_member(): syntax(JsonMember) { return comptime(select_member(1)); }
+ export fn ix_bytes(m: IMExecution*, address: u64, count: usize, offset: usize): u8* {
++    if ix_strict(m) && address >= convert(u64, InterpreterStackBytes) {
++        var available = ix_literal_remaining(m, address);
++        if available == 0 || count > available {
++            ix_fail(m, "Compile-time access is outside a string literal or live local storage", offset);
++            return null;
++        }
++        return m.context.literal_bytes.data + (convert(usize, address) - InterpreterStackBytes);
++    }
+     var size = convert(u64, im_memory_size(m.state));
+     if address > size {
+         ix_fail(m, "Address outside interpreter memory", offset);
+@@ -536,6 +556,28 @@ fn ix_reallocate_at(m: IMExecution*, at: u64, count: usize, offset: usize): u64
+     return result;
+ }
  
- fn save_member(): SavedMember { return { tree: select_member(1) }; }
-diff --git a/scaffolding/tools/bootstrap_symbols.tower b/scaffolding/tools/bootstrap_symbols.tower
-index 426454517c39d70ff9aaa9721c1313b2c6e572f1..3e4ea49d6789ec87965301bcb371da1d023d6275 100644
---- a/scaffolding/tools/bootstrap_symbols.tower
-+++ b/scaffolding/tools/bootstrap_symbols.tower
-@@ -77,8 +77,8 @@ fn bootstrap_symbol_allowed(unit: BootstrapUnit, windows: bool, wasm: bool, maco
-         if bootstrap_symbol_in("work_signal_open work_thread_available work_thread_open compiler_node_get compiler_node_world compiler_world_worker_limit", symbol, length) { return true; }
++fn ix_stage_literal(m: IMExecution*, node: void*, text: vector(u8)*, offset: usize): u64 {
++    var pool = &m.context.literal_bytes;
++    var at = InterpreterStackBytes + pool.length;
++    if InterpreterHeapBytes - at < 2 || text.length > InterpreterHeapBytes - at - 2 {
++        ix_fail(m, "Compile-time string literals exceed interpreter storage", offset);
++        return 0;
++    }
++    var size = text.length + 1;
++    var address = convert(u64, at);
++    // Leave the one-past address outside both neighboring literals.
++    if !im_storage_result(m.state, work_vector_reserve_result(pool, m.state.budget, pool.length + size + 1))
++        || !im_allocations_set(m.state, address, convert(u64, size))
++        || !im_strings_set(m.state, im_key(node), address) {
++        ix_fail(m, "Cannot allocate compile-time string literal storage", offset);
++        return 0;
++    }
++    if text.length != 0 { copy(pool.data + pool.length, text.data, text.length); }
++    pool.data[pool.length + text.length] = 0;
++    pool.length += size + 1;
++    return address;
++}
++
+ fn ix_read(m: IMExecution*, node: void*, offset: usize): u64 {
+     var found = false;
+     var cached: u64 = 0;
+@@ -574,6 +616,7 @@ fn ix_read_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset: us
+         if found {
+             return cached;
+         }
++        if ix_strict(m) { return ix_stage_literal(m, node, &n.name, offset); }
+         if m.state.trace != null { im_trace_event(m.state, node, IMTraceEvent.TraceValue); }
+         var count = n.name.length + 1;
+         var at = ix_allocate_block(m, count, node, true);
+@@ -1889,12 +1932,8 @@ fn ix_raise(m: IMExecution*, message: u64, offset: u64): void {
+     if failed {
+         return;
      }
-     if unit == BootstrapUnit.Interpreter {
--        // Staged reflection reads the capture registry retained by this compilation.
--        if bootstrap_symbol_in("entity_query_at entity_query_count", symbol, length) { return true; }
-+        // Staged reflection reads the capture registry and its parser entities.
-+        if bootstrap_symbol_in("entity_query_at entity_query_count entity_child_count", symbol, length) { return true; }
-         // The mutually exclusive interpreter/evaluation entries own Publish;
-         // semantic lookups and the shared arena retain their existing owners.
-         if bootstrap_symbol_in("sem_context_snapshot sem_entry_arena sem_evaluation_get sem_find sem_known_binding sem_query_input_checked work_arena_dispose", symbol, length) { return true; }
+-    var empty_message = bytes[0] == 0;
+-    if empty_message {
+-        ix_fail(m, "Tower trap", at);
+-        return;
+-    }
+-    var available = im_memory_size(m.state) - convert(usize, message);
++    var available = ix_strict(m) && message >= convert(u64, InterpreterStackBytes)
++        ? ix_literal_remaining(m, message) : im_memory_size(m.state) - convert(usize, message);
+     var i: usize = 0;
+     loop {
+         var end = i == available;
+@@ -1902,9 +1941,10 @@ fn ix_raise(m: IMExecution*, message: u64, offset: u64): void {
+             ix_fail(m, "Unterminated trap message", at);
+             return;
+         }
++        if ix_strict(m) && !ix_initialized(m, message + convert(u64, i), 1, false, at) { return; }
+         end = bytes[i] == 0;
+         if end {
+-            ix_fail(m, bytes, at);
++            ix_fail(m, i == 0 ? "Tower trap" : bytes, at);
+             return;
+         }
+         i++;
+@@ -2006,6 +2046,7 @@ export fn interpreter_invocation_dispose(invocation: IMInvocation*): void {
+     work_vector_dispose(&invocation.context.error);
+     work_vector_dispose(&invocation.context.output);
+     work_vector_dispose(&invocation.context.initialized);
++    work_vector_dispose(&invocation.context.literal_bytes);
+     work_vector_dispose(&invocation.context.type_construction.error);
+     work_vector_dispose(&invocation.context.input_storage);
+     work_vector_dispose(&invocation.context.capture_reads);
+diff --git a/scaffolding/compiler/interpreter_context.tower b/scaffolding/compiler/interpreter_context.tower
+index a596e389162b0d6271c17d9a6f7794f01a29ea4e..15ea3c9cbdce5967f2729df4adb6aa1c73d993f3 100644
+--- a/scaffolding/compiler/interpreter_context.tower
++++ b/scaffolding/compiler/interpreter_context.tower
+@@ -36,6 +36,14 @@ fn ix_initialized(m: IMExecution*, address: u64, size: usize, writing: bool, off
+     if !ix_strict(m) {
+         return true;
+     }
++    if address >= convert(u64, InterpreterStackBytes) {
++        if writing && size != 0 && address - convert(u64, InterpreterStackBytes) < convert(u64, m.context.literal_bytes.length) {
++            ix_fail(m, "Compile-time evaluation cannot modify a string literal", offset);
++            return false;
++        }
++        // ix_bytes validates the entire literal range before accessing its data.
++        return true;
++    }
+     var bytes = &m.context.initialized;
+     var limit = convert(u64, bytes.length);
+     if address > limit || convert(u64, size) > limit - address {
+diff --git a/scaffolding/compiler/interpreter_context_types.tower b/scaffolding/compiler/interpreter_context_types.tower
+index 42b510840991707a466962d08690ee9843d6e30f..c70de4e9db7cbbf82eb6cf4ea3c4f528b147654c 100644
+--- a/scaffolding/compiler/interpreter_context_types.tower
++++ b/scaffolding/compiler/interpreter_context_types.tower
+@@ -53,6 +53,9 @@ struct IMContext {
+     strict: bool;
+     fuel: u64;
+     initialized: work_vector(u8);
++    // Strict literal addresses start at InterpreterStackBytes. Their bytes
++    // survive frame pops and use the state's allocation map for exact extents.
++    literal_bytes: work_vector(u8);
+     dependency_kind: void*;
+     value_inputs: void*;
+     require_relocatable: bool;
+diff --git a/scaffolding/compiler/semantic_body_work.tower b/scaffolding/compiler/semantic_body_work.tower
+index f6e10543c0c3da5a578ac363424324e744bda6e5..51d82e6aa2297ca1ca4a9fbe833313f36822e259 100644
+--- a/scaffolding/compiler/semantic_body_work.tower
++++ b/scaffolding/compiler/semantic_body_work.tower
+@@ -403,6 +403,11 @@ fn sem_body_tree(c: SemanticContext*, source: void*, nodes: vector(void*)*, name
+             if !sem_ok(c) { return default; }
+             var builtin = semantic_builtin_kind(text);
+             if builtin == 0 && !sem_type_representation_name(text) {
++                // A type annotation can demand this body while its ordinary
++                // callee's parameter types are still being checked.
++                var callee = sem_resolve(c, c.functions, name, text);
++                var signature = sem_declaration_query(c, callee);
++                if signature != 0 && work_task(&c.queries, signature).state != WorkState.Succeeded { return false; }
+                 if sem_resolve(c, c.templates, name, text) != null
+                 || sem_resolve(c, c.type_functions, name, text) != null {
+                     return false;
+diff --git a/scaffolding/tests/comptime_aggregate_checks_test.tower b/scaffolding/tests/comptime_aggregate_checks_test.tower
+index c5bfaf5d2234917c295f64552b7a0757a4e42882..2b2a01c61879578ed2a42085d67301482889bed1 100644
+--- a/scaffolding/tests/comptime_aggregate_checks_test.tower
++++ b/scaffolding/tests/comptime_aggregate_checks_test.tower
+@@ -4,6 +4,7 @@ import frontend_units;
+ import execution_support;
+ import execution_core;
+ import execution_source_case;
++import struct_value_checks;
+ import .compiler.execution_session;
+ import .library.vector;
+ 
+@@ -53,10 +54,18 @@ fn aggregate_reject_uninitialized(modules: void*, root: u8*): void {
+ fn aggregate_reject_raw_pointer(modules: void*, root: u8*): void {
+     execution_reject_file(modules, root, "/tests/aggregate_rejections/raw_pointer.tower", "non-relocatable raw pointer");
+     execution_reject_file(modules, root, "/tests/aggregate_rejections/pointer_result.tower", "non-relocatable raw pointer");
++    struct_value_reject(modules, "import tower; var p = comptime(\"text\");", "non-relocatable raw pointer");
++    struct_value_reject(modules, "import tower; fn f(p: u8*): u8 { fill(p, 0, 1); return p[0]; } var n = comptime(f(\"A\"));",
++        "Compile-time evaluation cannot modify a string literal");
++    struct_value_reject(modules, "import tower; fn f(p: u8*, other: u8*): u8 { return p[2]; } var n = comptime(f(\"A\", \"B\"));",
++        "Compile-time access is outside a string literal or live local storage");
++    struct_value_reject(modules, "import tower; var p = comptime(alloc(u8, 1));", "alloc cannot create heap storage");
+ }
+ 
+ fn aggregate_reject_output(modules: void*, root: u8*): void {
+     execution_reject_file(modules, root, "/tests/aggregate_rejections/output.tower", "output");
++    struct_value_reject(modules, "import tower; fn check(message: u8*): i32 { trap(message + 1, 0); return 0; } var n = comptime(check(\":expected an integer\"));",
++        "expected an integer");
+ }
+ 
+ fn aggregate_reject_dependency_cycle(modules: void*, root: u8*): void {
+diff --git a/scaffolding/tests/comptime_aggregates.tower b/scaffolding/tests/comptime_aggregates.tower
+index 06d9e7a0abc5d041b02cdd8bd941e3b76661fc52..9b9d1a359f7f027368b12a2418fa6fbc844ea0dd 100644
+--- a/scaffolding/tests/comptime_aggregates.tower
++++ b/scaffolding/tests/comptime_aggregates.tower
+@@ -11,6 +11,12 @@ struct Metadata {
+ }
+ 
+ fn twice(value: i32): i32 { return value * 2; }
++fn decimal_pair(text: u8*): i32 {
++    var digits: u8[3];
++    copy(&digits[0], text, 3);
++    if digits[2] != 0 { trap("Expected two decimal digits", 0); }
++    return (convert(i32, digits[0]) - 48) * 10 + convert(i32, digits[1]) - 48;
++}
+ fn metadata(value: i32): Metadata {
+     var result: Metadata = default;
+     result.pair = { x: value, y: -0.0 };
+@@ -35,7 +41,7 @@ fn cleaned(): i32 {
+     return value;
+ }
+ var failures: i32 = 0;
+-var data = comptime(metadata(21));
++var data = comptime(metadata(decimal_pair("#21" + 1)));
+ var end: i32* = comptime(empty_pointer(metadata(21)));
+ if end != null || comptime(empty_pointer(metadata(7))) != end { failures++; }
+ if data.pair.x != 21 || bits(u32, data.pair.y) != 2147483648 { failures++; }
+diff --git a/scaffolding/tests/nominal_wrapper_checks.tower b/scaffolding/tests/nominal_wrapper_checks.tower
+index a76e372021a1b5cb136970d4b5b712b668862cc0..710729d84761ba76a87b5d63153fc3d3a19e9717 100644
+--- a/scaffolding/tests/nominal_wrapper_checks.tower
++++ b/scaffolding/tests/nominal_wrapper_checks.tower
+@@ -15,7 +15,7 @@ fn nominal_wrapper_errors(root: u8*): void {
+     messages[0] = "binding is mutable, escaped or lacks an initializer";
+     messages[1] = "Expected buffer(i32, 2)*, got buffer(i32, 3)*";
+     messages[2] = "before its initialization";
+-    messages[3] = "needs a compile-time storage or value capability";
++    messages[3] = "Ordinary type-producing effect must execute";
+     nominal_wrapper_failures(root, &paths[0], &messages[0], sizeof(decltype(paths)) / sizeof(u8*));
+     puts("Nominal wrappers: 16 runtime, identity, initializer-order and effect failures passed.");
+ }
+diff --git a/scaffolding/tests/numeric_wrapper_checks.tower b/scaffolding/tests/numeric_wrapper_checks.tower
+index 2773469c2679e5faa76b56bc4efbac5a85339bab..096b1ffec8efc3b224eb1703349673f20294edbe 100644
+--- a/scaffolding/tests/numeric_wrapper_checks.tower
++++ b/scaffolding/tests/numeric_wrapper_checks.tower
+@@ -16,7 +16,7 @@ fn numeric_wrapper_errors(root: u8*): void {
+     messages[1] = messages[0];
+     messages[2] = "Expected buffer(i32, 2)*, got buffer(i32, 3)*";
+     messages[3] = "before its initialization";
+-    messages[4] = "needs a compile-time storage or value capability";
++    messages[4] = "Ordinary effect must execute";
+     messages[5] = messages[0];
+     messages[6] = "dependency cycle";
+     nominal_wrapper_failures(root, &paths[0], &messages[0], sizeof(decltype(paths)) / sizeof(u8*));
+diff --git a/scaffolding/tests/numeric_wrapper_known.tower b/scaffolding/tests/numeric_wrapper_known.tower
+index 3b4627024d452256a64def261ae7330b42c10598..412db8a648dbfd396a0eba0220eecfc72d9e7ce6 100644
+--- a/scaffolding/tests/numeric_wrapper_known.tower
++++ b/scaffolding/tests/numeric_wrapper_known.tower
+@@ -12,6 +12,8 @@ fn extent(): usize {
+     return second;
+ }
+ var a: types.buffer(i32, 2);
++var narrow: numeric.checked_width(16) = 42;
++check(sizeof(decltype(narrow)) == 2 && narrow == 42);
+ var b: types.buffer(i32, 3);
+ var direct: numeric.direct(2)* = &a;
+ var forwarded: numeric.forwarded(extent())* = &a;
+diff --git a/scaffolding/tests/numeric_wrapper_module.tower b/scaffolding/tests/numeric_wrapper_module.tower
+index 970dc6151c419e3ba980425e36c6f3954308e338..e2056b6064cf7516d55244548ce037035d981df8 100644
+--- a/scaffolding/tests/numeric_wrapper_module.tower
++++ b/scaffolding/tests/numeric_wrapper_module.tower
+@@ -2,6 +2,13 @@ import tower;
+ import nominal_wrapper_module as types;
+ 
+ var Extent: type = usize;
++fn require_width(label: u8*): void {
++    if label[0] != 119 { trap("Expected a width", 0); }
++}
++fn checked_width(width: usize): type {
++    require_width("width");
++    return integer_type(width, 1);
++}
+ fn direct(count: Extent): type { return types.buffer(i32, count); }
+ fn forwarded(count: Extent): type { return direct(count); }
+ fn nested(count: Extent): type { return forwarded(count + 1); }
+diff --git a/scaffolding/tests/semantic_invalid/numeric_wrapper_effect.tower b/scaffolding/tests/semantic_invalid/numeric_wrapper_effect.tower
+index 4a62a9ebc2e6e054f9d2b7c8484a95d1d20d73d6..a5633389ea582e29a009cf4b64c956f17c439acb 100644
+--- a/scaffolding/tests/semantic_invalid/numeric_wrapper_effect.tower
++++ b/scaffolding/tests/semantic_invalid/numeric_wrapper_effect.tower
+@@ -1,7 +1,8 @@
+ import tower;
+ import .nominal_wrapper_module as types;
++fn reject(message: u8*): void { trap(message + 1, 0); }
+ fn effect(count: usize): type {
+-    trap("Ordinary effect must execute", 0);
++    reject(":Ordinary effect must execute");
+     return types.buffer(i32, 2);
+ }
+ var value: effect(2);

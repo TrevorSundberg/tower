@@ -403,6 +403,11 @@ fn sem_body_tree(c: SemanticContext*, source: void*, nodes: vector(void*)*, name
             if !sem_ok(c) { return default; }
             var builtin = semantic_builtin_kind(text);
             if builtin == 0 && !sem_type_representation_name(text) {
+                // A type annotation can demand this body while its ordinary
+                // callee's parameter types are still being checked.
+                var callee = sem_resolve(c, c.functions, name, text);
+                var signature = sem_declaration_query(c, callee);
+                if signature != 0 && work_task(&c.queries, signature).state != WorkState.Succeeded { return false; }
                 if sem_resolve(c, c.templates, name, text) != null
                 || sem_resolve(c, c.type_functions, name, text) != null {
                     return false;

@@ -843,7 +843,9 @@ function. For example, a two-key grammar captured the numbers in
 42 and height 5. Another rule sorted `[42, 5]` into an inline array during
 staging. The strict evaluator supports these by-value results, local
 borrowing, typed null pointers and symbolic function references. Null pointers
-can be returned directly or inside records. Heap allocation
+can be returned directly or inside records. A stage can read literal strings,
+copy their bytes into local storage and report an evaluated message with
+`trap`. Its literal pointers are valid for the duration of the invocation. Heap allocation
 in strict evaluation and nonzero raw pointer results currently produce
 diagnostics. Stage arithmetic uses the deterministic scalar evaluator under
 both numeric modes. Same-target replay should reproduce the same graph

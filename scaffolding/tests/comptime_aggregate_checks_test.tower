@@ -4,6 +4,7 @@ import frontend_units;
 import execution_support;
 import execution_core;
 import execution_source_case;
+import struct_value_checks;
 import .compiler.execution_session;
 import .library.vector;
 
@@ -53,10 +54,18 @@ fn aggregate_reject_uninitialized(modules: void*, root: u8*): void {
 fn aggregate_reject_raw_pointer(modules: void*, root: u8*): void {
     execution_reject_file(modules, root, "/tests/aggregate_rejections/raw_pointer.tower", "non-relocatable raw pointer");
     execution_reject_file(modules, root, "/tests/aggregate_rejections/pointer_result.tower", "non-relocatable raw pointer");
+    struct_value_reject(modules, "import tower; var p = comptime(\"text\");", "non-relocatable raw pointer");
+    struct_value_reject(modules, "import tower; fn f(p: u8*): u8 { fill(p, 0, 1); return p[0]; } var n = comptime(f(\"A\"));",
+        "Compile-time evaluation cannot modify a string literal");
+    struct_value_reject(modules, "import tower; fn f(p: u8*, other: u8*): u8 { return p[2]; } var n = comptime(f(\"A\", \"B\"));",
+        "Compile-time access is outside a string literal or live local storage");
+    struct_value_reject(modules, "import tower; var p = comptime(alloc(u8, 1));", "alloc cannot create heap storage");
 }
 
 fn aggregate_reject_output(modules: void*, root: u8*): void {
     execution_reject_file(modules, root, "/tests/aggregate_rejections/output.tower", "output");
+    struct_value_reject(modules, "import tower; fn check(message: u8*): i32 { trap(message + 1, 0); return 0; } var n = comptime(check(\":expected an integer\"));",
+        "expected an integer");
 }
 
 fn aggregate_reject_dependency_cycle(modules: void*, root: u8*): void {

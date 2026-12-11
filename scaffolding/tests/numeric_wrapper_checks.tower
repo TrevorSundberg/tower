@@ -16,7 +16,7 @@ fn numeric_wrapper_errors(root: u8*): void {
     messages[1] = messages[0];
     messages[2] = "Expected buffer(i32, 2)*, got buffer(i32, 3)*";
     messages[3] = "before its initialization";
-    messages[4] = "needs a compile-time storage or value capability";
+    messages[4] = "Ordinary effect must execute";
     messages[5] = messages[0];
     messages[6] = "dependency cycle";
     nominal_wrapper_failures(root, &paths[0], &messages[0], sizeof(decltype(paths)) / sizeof(u8*));

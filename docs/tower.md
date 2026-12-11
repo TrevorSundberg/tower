@@ -284,6 +284,24 @@ handle. The [imported JSON grammar](../scaffolding/tests/syntax_snapshot_member.
 and [compiler client](../scaffolding/tests/execution_syntax_snapshot.tower)
 exercise this interface on four- and eight-byte target pointer widths.
 
+A staged function can read a string literal through an ordinary `u8*`
+parameter. The bytes, including the terminating zero, remain readable across
+nested calls in the same evaluation. A validation function can pass all or
+part of that string to `trap` to report an error at the `comptime` call.
+
+```tower
+fn decimal_digit(text: u8*): u32 {
+    var c = text[0];
+    if c < 48 || c > 57 { trap("Expected a decimal digit", 0); }
+    return convert(u32, c) - 48;
+}
+var seven = comptime(decimal_digit("7"));
+```
+
+Use `copy` into a local buffer when staged code needs to change those bytes.
+Returning the literal pointer itself still produces a non-relocatable pointer
+diagnostic. Heap-backed results also require target-owned storage.
+
 The intended compile-time model accepts arbitrary Tower values: structs, buffers,
 containers, trees and parse trees, shared compiler entities/graphs, functions and
 function pointers, as well as types and scalar values. Any of these can be an

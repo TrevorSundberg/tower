@@ -149,10 +149,11 @@ fn ix_strict_node(m: IMExecution*, n: FoundationNode*, offset: usize): bool {
     // Ordinary lowering captures places with local addresses, including scalar
     // compound assignments. Strict stack addresses use the same target-byte
     // representation and initialization checks; they never expose host memory.
-    var unsupported = n.kind == KString;
-    unsupported ||= n.kind == KAllocate || n.kind == KReallocate || n.kind == KFree;
-    if unsupported {
-        ix_fail(m, "This operation needs a compile-time storage or value capability", offset);
+    if n.kind == KAllocate || n.kind == KReallocate || n.kind == KFree {
+        var message = n.kind == KAllocate ? "alloc cannot create heap storage during compile-time evaluation"
+            : (n.kind == KReallocate ? "realloc cannot resize heap storage during compile-time evaluation"
+                : "free cannot release heap storage during compile-time evaluation");
+        ix_fail(m, message, offset);
         return false;
     }
     var global = n.global;
@@ -238,7 +239,26 @@ fn im_sign_mask(value: u64, mask: u64): i64 {
     return bits(i64, value);
 }
 
+fn ix_literal_remaining(m: IMExecution*, address: u64): usize {
+    var relative = address - convert(u64, InterpreterStackBytes);
+    if relative >= convert(u64, m.context.literal_bytes.length) { return 0; }
+    var ranges = &m.state.allocations;
+    var after = im_map_lower(ranges, address + 1);
+    if after == 0 { return 0; }
+    var range = &ranges.data[after - 1];
+    var end = range.key + range.value;
+    return address < end ? convert(usize, end - address) : 0;
+}
+
 export fn ix_bytes(m: IMExecution*, address: u64, count: usize, offset: usize): u8* {
+    if ix_strict(m) && address >= convert(u64, InterpreterStackBytes) {
+        var available = ix_literal_remaining(m, address);
+        if available == 0 || count > available {
+            ix_fail(m, "Compile-time access is outside a string literal or live local storage", offset);
+            return null;
+        }
+        return m.context.literal_bytes.data + (convert(usize, address) - InterpreterStackBytes);
+    }
     var size = convert(u64, im_memory_size(m.state));
     if address > size {
         ix_fail(m, "Address outside interpreter memory", offset);
@@ -536,6 +556,28 @@ fn ix_reallocate_at(m: IMExecution*, at: u64, count: usize, offset: usize): u64 
     return result;
 }
 
+fn ix_stage_literal(m: IMExecution*, node: void*, text: vector(u8)*, offset: usize): u64 {
+    var pool = &m.context.literal_bytes;
+    var at = InterpreterStackBytes + pool.length;
+    if InterpreterHeapBytes - at < 2 || text.length > InterpreterHeapBytes - at - 2 {
+        ix_fail(m, "Compile-time string literals exceed interpreter storage", offset);
+        return 0;
+    }
+    var size = text.length + 1;
+    var address = convert(u64, at);
+    // Leave the one-past address outside both neighboring literals.
+    if !im_storage_result(m.state, work_vector_reserve_result(pool, m.state.budget, pool.length + size + 1))
+        || !im_allocations_set(m.state, address, convert(u64, size))
+        || !im_strings_set(m.state, im_key(node), address) {
+        ix_fail(m, "Cannot allocate compile-time string literal storage", offset);
+        return 0;
+    }
+    if text.length != 0 { copy(pool.data + pool.length, text.data, text.length); }
+    pool.data[pool.length + text.length] = 0;
+    pool.length += size + 1;
+    return address;
+}
+
 fn ix_read(m: IMExecution*, node: void*, offset: usize): u64 {
     var found = false;
     var cached: u64 = 0;
@@ -574,6 +616,7 @@ fn ix_read_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset: us
         if found {
             return cached;
         }
+        if ix_strict(m) { return ix_stage_literal(m, node, &n.name, offset); }
         if m.state.trace != null { im_trace_event(m.state, node, IMTraceEvent.TraceValue); }
         var count = n.name.length + 1;
         var at = ix_allocate_block(m, count, node, true);
@@ -1889,12 +1932,8 @@ fn ix_raise(m: IMExecution*, message: u64, offset: u64): void {
     if failed {
         return;
     }
-    var empty_message = bytes[0] == 0;
-    if empty_message {
-        ix_fail(m, "Tower trap", at);
-        return;
-    }
-    var available = im_memory_size(m.state) - convert(usize, message);
+    var available = ix_strict(m) && message >= convert(u64, InterpreterStackBytes)
+        ? ix_literal_remaining(m, message) : im_memory_size(m.state) - convert(usize, message);
     var i: usize = 0;
     loop {
         var end = i == available;
@@ -1902,9 +1941,10 @@ fn ix_raise(m: IMExecution*, message: u64, offset: u64): void {
             ix_fail(m, "Unterminated trap message", at);
             return;
         }
+        if ix_strict(m) && !ix_initialized(m, message + convert(u64, i), 1, false, at) { return; }
         end = bytes[i] == 0;
         if end {
-            ix_fail(m, bytes, at);
+            ix_fail(m, i == 0 ? "Tower trap" : bytes, at);
             return;
         }
         i++;
@@ -2006,6 +2046,7 @@ export fn interpreter_invocation_dispose(invocation: IMInvocation*): void {
     work_vector_dispose(&invocation.context.error);
     work_vector_dispose(&invocation.context.output);
     work_vector_dispose(&invocation.context.initialized);
+    work_vector_dispose(&invocation.context.literal_bytes);
     work_vector_dispose(&invocation.context.type_construction.error);
     work_vector_dispose(&invocation.context.input_storage);
     work_vector_dispose(&invocation.context.capture_reads);

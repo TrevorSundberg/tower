@@ -36,6 +36,14 @@ fn ix_initialized(m: IMExecution*, address: u64, size: usize, writing: bool, off
     if !ix_strict(m) {
         return true;
     }
+    if address >= convert(u64, InterpreterStackBytes) {
+        if writing && size != 0 && address - convert(u64, InterpreterStackBytes) < convert(u64, m.context.literal_bytes.length) {
+            ix_fail(m, "Compile-time evaluation cannot modify a string literal", offset);
+            return false;
+        }
+        // ix_bytes validates the entire literal range before accessing its data.
+        return true;
+    }
     var bytes = &m.context.initialized;
     var limit = convert(u64, bytes.length);
     if address > limit || convert(u64, size) > limit - address {

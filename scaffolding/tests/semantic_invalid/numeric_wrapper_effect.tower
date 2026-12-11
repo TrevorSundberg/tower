@@ -1,7 +1,8 @@
 import tower;
 import .nominal_wrapper_module as types;
+fn reject(message: u8*): void { trap(message + 1, 0); }
 fn effect(count: usize): type {
-    trap("Ordinary effect must execute", 0);
+    reject(":Ordinary effect must execute");
     return types.buffer(i32, 2);
 }
 var value: effect(2);

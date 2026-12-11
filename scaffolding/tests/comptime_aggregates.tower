@@ -11,6 +11,12 @@ struct Metadata {
 }
 
 fn twice(value: i32): i32 { return value * 2; }
+fn decimal_pair(text: u8*): i32 {
+    var digits: u8[3];
+    copy(&digits[0], text, 3);
+    if digits[2] != 0 { trap("Expected two decimal digits", 0); }
+    return (convert(i32, digits[0]) - 48) * 10 + convert(i32, digits[1]) - 48;
+}
 fn metadata(value: i32): Metadata {
     var result: Metadata = default;
     result.pair = { x: value, y: -0.0 };
@@ -35,7 +41,7 @@ fn cleaned(): i32 {
     return value;
 }
 var failures: i32 = 0;
-var data = comptime(metadata(21));
+var data = comptime(metadata(decimal_pair("#21" + 1)));
 var end: i32* = comptime(empty_pointer(metadata(21)));
 if end != null || comptime(empty_pointer(metadata(7))) != end { failures++; }
 if data.pair.x != 21 || bits(u32, data.pair.y) != 2147483648 { failures++; }

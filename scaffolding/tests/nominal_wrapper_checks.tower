@@ -15,7 +15,7 @@ fn nominal_wrapper_errors(root: u8*): void {
     messages[0] = "binding is mutable, escaped or lacks an initializer";
     messages[1] = "Expected buffer(i32, 2)*, got buffer(i32, 3)*";
     messages[2] = "before its initialization";
-    messages[3] = "needs a compile-time storage or value capability";
+    messages[3] = "Ordinary type-producing effect must execute";
     nominal_wrapper_failures(root, &paths[0], &messages[0], sizeof(decltype(paths)) / sizeof(u8*));
     puts("Nominal wrappers: 16 runtime, identity, initializer-order and effect failures passed.");
 }

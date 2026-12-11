@@ -216867,3 +216867,61 @@ packaging test caught a missing host-tool binding in its isolated copy.
 The original fixture reproduced Node's `ERR_MODULE_NOT_FOUND` for
 `scripts/linux-tool.mjs`. Adding that dependency to its file list passed
 the same deployment test with Node 22.23.5 and the release asset packager.
+
+## String literals and user diagnostics during staged evaluation
+
+On 976c9ca50, returning the root of a two-node allocation with shared and
+cyclic links from `comptime` produced the same storage-capability diagnostic
+as passing `"expected an integer"` to a validation function. The strict
+interpreter rejected the string operand before it reached the trap. This
+also hid the messages in the existing nominal and numeric type-wrapper tests.
+
+The evaluator now keeps a read-only literal pool for each invocation. Its
+allocation map records each literal's extent including its terminating zero.
+An inaccessible byte between literals keeps a one-past read from reaching
+the next literal. A pointer can be passed to another function, indexed, or
+used as a copy source. Copying bytes into local storage lets the program
+construct ordinary by-value results. A non-null raw pointer still fails at
+the stage boundary. The graph fixture reaches a specific diagnostic for
+`alloc`. Staged allocation and relocation of graph edges remain open.
+
+Graph and Fast printed 7 and 42 on wasm32 and Linux x86-64 for a parameter
+read and a two-byte copy. A native executable printed the same values.
+The formatter output reparsed and ran. On each target a suffix pointer passed
+to a helper produced the caller's message at the staging expression. An empty
+message reported `Tower trap`. Attempts to write a literal, read a one-past
+address or return the literal's raw address each produced a distinct error.
+The aggregate fixture reads two digits and their terminator in the existing
+target/worker matrix. It still reports zero failures. Both targets' optimized
+LLVM for the documented single-digit conversion returned the constant 7.
+
+Two successive Linux x64 builds with LLVM 19.1.7 and ten jobs produced
+identical distributions. Six alternating warm `--interpret-fast` runs of
+the predecessor's unchanged aggregate fixture took a median 0.25 s on both
+compilers on the idle Language machine. All runs reported zero failures.
+
+An additional imported JSON grammar accepted two string keys and two numeric
+values. Its staged helper accepted either order of "w" and "h", validated
+both keys, and returned a two-field record. Graph and Fast on both widths and
+a Linux x64 executable printed 42 and 5. The optimized wasm32 and x64 libraries
+contained only the two constant-return functions. A duplicate "h" produced the
+helper's diagnostic at the staging expression.
+
+The first local qualification stopped at 652 s when a separate focused probe
+found a pre-existing checker issue. Inside a type-producing function demanded
+by a type annotation, a call to an ordinary helper taking a byte pointer rejected
+a string argument with "Expected i32, got u8*". The predecessor produced the
+same error, including with a separately imported helper. A direct trap in the
+type producer and a helper called from an explicit scalar stage both reached
+the interpreter. The interrupted run's longest completed phase was the 241 s platform
+package handoff. The longest completed browser case was the 52.7 s compiler
+rebuild and reset. All browser cases remain in the recipe.
+
+The early body check had read the helper's parameter before its declaration
+query published the signature. For an ordinary call with a pending signature,
+body checking now yields to the existing expression query that depends on that
+declaration. A separately built compiler accepted a validated 16-bit integer
+type and preserved the helper's trap message on wasm32 and x86-64 with one
+and four workers. The second local run stopped at 217 s to include the repair.
+The numeric wrapper fixtures exercise both outcomes. The scalar-stage fixture
+also checks that the message survives forwarding and pointer arithmetic.
