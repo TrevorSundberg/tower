@@ -1,0 +1,8 @@
+import tower;
+import ...tools.webidl_guest_build as webidl;
+
+extern fn exit(status: i32): void;
+
+var guest: webidl.WebidlGuest = {directory: "examples/shader_compute/array_mip", entry: "installed_guest.tower", output: "mip.wasm",
+    relocated_guest: "browser.tower", companion: "installed_level.tower"};
+exit(webidl.build_guest(guest, null));
