@@ -179,10 +179,13 @@ test('browser rebuild activates edited compiler behavior and reset recovers the 
   await page.locator('#auto-rebuild-compiler').uncheck();
   expect((await savedProject(page)).files.find(f=>f.path==='compiler/semantic_values.tower').text).toContain('Workbench says');
   await page.locator('details[data-path="units"] > summary').click();
-  await page.locator('button[data-path="units/compiler_interpreter.tower"]').click();
+  // The driver publishes errors in unit order. Fail the first unit so an
+  // unrelated predecessor cannot delay the check that generation 1 survives.
+  await page.locator(`button[data-path="${recipe.units[0].entry}"]`).click();
   await edit(page,'import missing_compiler_source;');
   await page.locator('#rebuild-compiler').click();
   await expect(page.locator('#compiler-build-status')).toContainText('Build failed:',{timeout:30000});
+  await expect(page.locator('#compiler-build-status')).toContainText(recipe.units[0].entry);
   await expect(page.locator('#active-compiler')).toHaveText('Compiler generation 1');
   await page.locator('#reset-compiler').click();
   await expect(page.locator('#active-compiler')).toHaveText('Original compiler');
