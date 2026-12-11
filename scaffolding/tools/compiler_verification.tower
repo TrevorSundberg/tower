@@ -12,7 +12,7 @@ import .host.driver_files;
 
 // Linux x64 development tooling. GNU env/timeout are existing platform process
 // capabilities, outside the compiler's restricted PATH. No shell is invoked.
-enum VerificationMode: i32 { Restricted, Development, ExpectMissingClang }
+enum VerificationMode: i32 { Restricted, Development, ExpectMissingClang, OfflineDebian12 }
 enum VerificationExit: i32 { Success = 0, Failure = 1, Usage = 2 }
 struct VerificationTime { seconds: i64; nanoseconds: i64; }
 struct Verification {
@@ -167,6 +167,11 @@ fn verification_checks(v: Verification*, mode: VerificationMode): bool {
     var baseline: ByteBuffer = default; var digest: ByteBuffer = default; var object: ByteBuffer = default;
     var name: ByteBuffer = default;
     defer bytes_dispose(&baseline); defer bytes_dispose(&digest); defer bytes_dispose(&object); defer bytes_dispose(&name);
+    if mode == VerificationMode.OfflineDebian12 {
+        if !verification_run(v, "native_main", null, "native_main.tower", "--library", "-o", "native.o", null, success, null, null)
+            || !verification_run(v, "direct_link", null, "--link-executable", "native.o", "-o", "direct", null, success, null, null)
+            || !verification_run(v, "direct_execution", "./direct", null, null, null, null, null, success, "42\n", null) { return false; }
+    }
     for (var at: usize = 0; at < VerificationRepeatCount; at++) {
         name.length = 0;
         if !verification_text(&name, "compile_") || !host_json_unsigned(&name, convert(u64, at))
@@ -243,6 +248,7 @@ fn verification_execute(compiler_input: u8*, fixture_input: u8*, output: u8*, mo
         && verification_copy(fixtures, directory, "distribution_foreign.tower", "foreign")
         && verification_copy(fixtures, directory, "distribution_foreign_library.tower", "foreign_library")
         && verification_copy(fixtures, directory, "backend_foreign_calls.tower", "foreign_calls")
+        && (mode != VerificationMode.OfflineDebian12 || verification_copy(fixtures, directory, "distribution_native_main.tower", "native_main"))
         && verification_checks(&v, mode);
     if !ok { verification_record(&v, "result", "FAILED"); }
     ok = verification_save(&v) && ok;
@@ -282,14 +288,16 @@ fn verification_main(argc: i32, argv: u8**): i32 {
         return verification_development_package(argv[2], argv[3], argv[4]);
     }
     if argc != required_count && argc != optional_count {
-        puts("Usage: verify_compiler COMPILER FIXTURE_DIRECTORY NEW_OUTPUT_DIRECTORY [restricted|development|expect_missing_clang]");
+        puts("Usage: verify_compiler COMPILER FIXTURE_DIRECTORY NEW_OUTPUT_DIRECTORY [restricted|development|expect_missing_clang|offline_debian12]");
         return usage;
     }
     var mode = VerificationMode.Restricted;
     if argc == optional_count {
+        if strcmp(argv[4], "restricted") == 0 { return verification_execute(argv[1], argv[2], argv[3], mode); }
+        if strcmp(argv[4], "offline_debian12") == 0 { mode = VerificationMode.OfflineDebian12; }
         if strcmp(argv[4], "development") == 0 { mode = VerificationMode.Development; }
-        else { if strcmp(argv[4], "expect_missing_clang") == 0 { mode = VerificationMode.ExpectMissingClang; }
-        else { if strcmp(argv[4], "restricted") != 0 { return usage; } } }
+        if strcmp(argv[4], "expect_missing_clang") == 0 { mode = VerificationMode.ExpectMissingClang; }
+        if mode == VerificationMode.Restricted { return usage; }
     }
     return verification_execute(argv[1], argv[2], argv[3], mode);
 }

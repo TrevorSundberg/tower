@@ -1,0 +1,161 @@
+import tower;
+import bootstrap_package;
+import tool_files_posix;
+import tool_files_linux;
+import tool_capture_linux;
+import tool_process_linux;
+import tool_streams_posix;
+import .compiler.host_text;
+import .host.driver_files;
+import .library.bytes;
+import .library.bytes_types;
+import .library.vector;
+
+fn debian_keep_once(names: vector(u8*)*, name: u8*): bool {
+    foreach (var present in names) { if strcmp(present, name) == 0 { return true; } }
+    return tool_path_keep(names, name);
+}
+
+fn debian_dependencies(patchelf: u8*, path: u8*, libraries: vector(u8*)*): bool {
+    var args: u8*[4] = {patchelf, "--print-needed", path, null};
+    var output: ByteBuffer = default; defer bytes_dispose(&output);
+    if tool_capture(args[0], &args[0], 65536, &output) != 0 { puts(path); return false; }
+    var start: usize = 0;
+    while start < output.length {
+        var end = start;
+        while end < output.length && output.data[end] != *"\n" { end++; }
+        if start == end || end == output.length { return false; }
+        var name = output.data + start;
+        output.data[end] = 0;
+        // A DT_NEEDED path containing a slash bypasses the package's RPATH.
+        for (var i = start; i < end; i++) { if output.data[i] == *"/" { puts(name); return false; } }
+        if strcmp(name, "ld-linux-x86-64.so.2") != 0 && strcmp(name, "libc.so.6") != 0
+            && strcmp(name, "libdl.so.2") != 0 && strcmp(name, "libm.so.6") != 0
+            && !debian_keep_once(libraries, name) { return false; }
+        start = end + 1;
+    }
+    return true;
+}
+
+fn debian_package_owner(path: u8*, packages: vector(u8*)*): bool {
+    var resolved = realpath(path, null);
+    if resolved == null { puts(path); return false; }
+    defer free(resolved);
+    // Bookworm's database can record either /lib or /usr/lib. Match both and
+    // require the answer to name this exact file, with a single package owner.
+    var pattern: ByteBuffer = default; defer bytes_dispose(&pattern);
+    var merged = strncmp(resolved, "/usr/lib/", 9) == 0;
+    if merged && (!bootstrap_text(&pattern, "*") || !bootstrap_text(&pattern, resolved + 4)
+        || !host_text_terminate(&pattern)) { return false; }
+    var args: u8*[4] = {"/usr/bin/dpkg-query", "--search", merged ? pattern.data : resolved, null};
+    var answer: ByteBuffer = default; defer bytes_dispose(&answer);
+    if tool_capture(args[0], &args[0], 65536, &answer) != 0 { puts(resolved); return false; }
+    for (var i: usize = 0; i + 1 < answer.length; i++) {
+        if answer.data[i] == *":" && answer.data[i + 1] == *" " {
+            var suffix = i + 2;
+            var required_path = resolved;
+            if merged && answer.length - suffix >= 5 && strncmp(answer.data + suffix, "/lib/", 5) == 0 { required_path += 4; }
+            var length = strlen(required_path);
+            if i == 0 || suffix + length + 1 != answer.length
+                || strncmp(answer.data + suffix, required_path, length) != 0 { return false; }
+            answer.data[i] = 0;
+            return debian_keep_once(packages, answer.data);
+        }
+    }
+    return false;
+}
+
+fn debian_notices(files: vector(BootstrapFile*)*, packages: vector(u8*)*, temp: u8*, total: usize*): bool {
+    var args: vector(u8*) = default; defer vector_dispose(&args);
+    var record: ByteBuffer = default; var name: ByteBuffer = default; var path: ByteBuffer = default;
+    defer bytes_dispose(&record); defer bytes_dispose(&name); defer bytes_dispose(&path);
+    var query = "/usr/bin/dpkg-query";
+    if !tool_process_argument(&args, query) || !tool_process_argument(&args, "--show")
+        || !tool_process_argument(&args, "--showformat=${binary:Package}\t${Version}\n") { return false; }
+    if !debian_keep_once(packages, "base-files") { return false; } // Supplies common-licenses.
+    tool_paths_sort(packages);
+    foreach (var package in packages) {
+        if !tool_process_argument(&args, package) { return false; }
+        var length: usize = 0;
+        while package[length] != 0 && package[length] != *":" { length++; }
+        if !bytes_assign_text(&name, package, length)
+            || !tool_join(&path, "/usr/share/doc", name.data) || !tool_join(&path, path.data, "copyright")
+            || !bootstrap_text(&name, ".copyright") || !host_text_terminate(&name)
+            || !tool_join(&name, "share/licenses", name.data)
+            || !bootstrap_file_add(files, name.data, path.data, total) { return false; }
+    }
+    if !tool_process_argument(&args, null) || tool_capture(query, args.data, 65536, &record) != 0
+        || !driver_write_file(temp, record.data, record.length)
+        || !bootstrap_file_add(files, "debian-packages.tsv", temp, total) { return false; }
+    var common: vector(u8*) = default; defer tool_paths_dispose(&common);
+    if !tool_tree_files("/usr/share", "common-licenses", 0, &common) { return false; }
+    tool_paths_sort(&common);
+    foreach (var member in &common) {
+        if !tool_join(&name, "share", member) || !tool_join(&path, "/usr/share", member)
+            || !bootstrap_file_add(files, name.data, path.data, total) { return false; }
+    }
+    return true;
+}
+
+fn debian_relocate(patchelf: u8*, file: BootstrapFile*, rpath: u8*, temp: u8*, limit: usize): bool {
+    // Tower emits PT_INTERP without requiring a named .interp section.
+    var loader: u8*[4] = {"/lib64/ld-linux-x86-64.so.2", "--verify", temp, null};
+    var args: u8*[6] = {patchelf, "--force-rpath", "--set-rpath", rpath, temp, null};
+    return driver_write_file(temp, file.data.data, file.data.length)
+        && tool_process_status(tool_process(args[0], &args[0])) == 0
+        && tool_process_status(tool_process(loader[0], &loader[0])) == 0
+        && tool_read_file(temp, limit, &file.data);
+}
+
+fn debian12_build_host(supported: bool*): bool {
+    var host: ByteBuffer = default; var llvm: ByteBuffer = default;
+    defer bytes_dispose(&host); defer bytes_dispose(&llvm);
+    var profile = "linux-x64-debian12-llvm19";
+    if !bootstrap_host_profile(&host, &llvm) { return false; }
+    *supported = host.length == strlen(profile) && strncmp(host.data, profile, host.length) == 0;
+    return true;
+}
+
+fn bootstrap_package_debian12(input: BootstrapInputs*, patchelf: u8*): bool {
+    var libraries_directory = "/usr/lib/x86_64-linux-gnu";
+    var clang = "/usr/lib/llvm-19/bin/clang";
+    if tool_file_kind(input.output, false) != ToolFileKind.Missing { puts("Bootstrap output already exists."); return false; }
+    var supported = false;
+    if !debian12_build_host(&supported) || !supported { puts("Requires Debian 12 amd64 and LLVM 19."); return false; }
+    var directory: ByteBuffer = default; var temp: ByteBuffer = default;
+    defer bytes_dispose(&directory); defer bytes_dispose(&temp);
+    if !tool_join(&directory, "/tmp", "tower_debian_XXXXXX") || mkdtemp(directory.data) == null { return false; }
+    defer rmdir(directory.data);
+    if !tool_join(&temp, directory.data, "input") { return false; }
+    defer remove(temp.data);
+    var files: vector(BootstrapFile*) = default; defer bootstrap_files_dispose(&files);
+    var libraries: vector(u8*) = default; var packages: vector(u8*) = default;
+    defer tool_paths_dispose(&libraries); defer tool_paths_dispose(&packages);
+    var total: usize = 0;
+    if !debian_dependencies(patchelf, input.compiler, &libraries) || !debian_dependencies(patchelf, clang, &libraries)
+        || !debian_package_owner(clang, &packages)
+        || !bootstrap_file_add(&files, "tools/clang", clang, &total)
+        || !debian_relocate(patchelf, files.data[0], "$ORIGIN/../lib", temp.data, BootstrapInputLimit) { return false; }
+    total = files.data[0].data.length;
+    var path: ByteBuffer = default; var name: ByteBuffer = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&name);
+    // Traversal appends unseen DT_NEEDED names to the same work list.
+    for (var i: usize = 0; i < libraries.length; i++) {
+        var library = libraries.data[i];
+        if !tool_join(&path, libraries_directory, library) || !tool_join(&name, "lib", library)
+            || !debian_dependencies(patchelf, path.data, &libraries) || !debian_package_owner(path.data, &packages)
+            || !bootstrap_file_add(&files, name.data, path.data, &total) { return false; }
+    }
+    var sdk: u8*[4] = {"Scrt1.o", "crti.o", "crtn.o", "libc.so.6"};
+    foreach (var member in &sdk) {
+        if !tool_join(&path, libraries_directory, member)
+            || !tool_join(&name, "share/tower/host-sysroot/usr/lib/x86_64-linux-gnu", member)
+            || !debian_package_owner(path.data, &packages)
+            || !bootstrap_file_add(&files, name.data, path.data, &total) { return false; }
+    }
+    if !debian_notices(&files, &packages, temp.data, &total) || !bootstrap_collect(input, &files) { return false; }
+    var compiler = files.data[files.length - 1];
+    var remaining = BootstrapInputLimit;
+    foreach (var file in &files) { if file != compiler { remaining -= file.data.length; } }
+    return debian_relocate(patchelf, compiler, "$ORIGIN/lib", temp.data, remaining) && bootstrap_finish(input, &files);
+}

@@ -55,6 +55,7 @@ if [[ $mode == native || $mode == native-inputs ]]; then
     install -m 700 -- "$executable" "$TOWER_RELEASE_CHECK_DIR/$verifier"
     executable="$TOWER_RELEASE_CHECK_DIR/$verifier"
     (cd "$TOWER_RELEASE_CHECK_DIR" && sha256sum "$verifier" > verify_release.sha256)
+    "$executable" --offline-debian12 "$repo" "$repo/build/native/towerc" "$repo/build/distribution"
   fi
   "$executable" --development-package "$repo/build/native/towerc" "$repo/scaffolding/tests" "$repo/build/distribution"
   core_tools="$(bash playground/scripts/build-bootstrap.sh --tools check_core)"

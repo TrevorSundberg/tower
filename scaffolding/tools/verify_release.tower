@@ -1,9 +1,54 @@
 import tower;
 import compiler_verification;
 import bootstrap_comparison;
+import bootstrap_package;
+import bootstrap_debian12;
 import tool_files_posix;
+import tool_files_linux;
+import tool_process_linux;
+import .library.bytes;
+import .library.bytes_types;
+
+// Jenkins' Bookworm executor can use the build tool without installing a
+// system package. The downloaded .deb is verified before it is extracted.
+fn release_debian_patchelf(reports: u8*, tool: ByteBuffer*): bool {
+    var installed = "/usr/bin/patchelf";
+    if tool_file_kind(installed, true) == ToolFileKind.Regular { return bytes_assign_text(tool, installed, strlen(installed)); }
+    var archive: ByteBuffer = default; var digest: ByteBuffer = default;
+    defer bytes_dispose(&archive); defer bytes_dispose(&digest);
+    if !tool_join(&archive, reports, "patchelf.deb") || !tool_join(tool, reports, "usr/bin/patchelf") { return false; }
+    var url = "https://deb.debian.org/debian/pool/main/p/patchelf/patchelf_0.14.3-1+b1_amd64.deb";
+    var fetch: u8*[10] = {"/usr/bin/curl", "-fsSL", "--retry", "2", "--max-time", "20", "-o", archive.data, url, null};
+    var extract: u8*[5] = {"/usr/bin/dpkg-deb", "--extract", archive.data, reports, null};
+    return tool_process_status(tool_process(fetch[0], &fetch[0])) == 0 && verification_hash(archive.data, &digest)
+        && strcmp(digest.data, "0364b90e81faabbb9569076063952c7bcbf07f83d954a2f2602a163d65be60e6") == 0
+        && tool_process_status(tool_process(extract[0], &extract[0])) == 0;
+}
+
+fn release_offline_debian12(repository: u8*, native: u8*, directory: u8*): i32 {
+    var supported = false;
+    if !debian12_build_host(&supported) { return 1; }
+    if !supported {
+        puts("Offline Debian 12 compiler package: not run on this build host."); return 0;
+    }
+    var reports: ByteBuffer = default; var package: ByteBuffer = default; var tool: ByteBuffer = default;
+    var predecessor: ByteBuffer = default; var compiler: ByteBuffer = default;
+    var fixtures: ByteBuffer = default; var strict: ByteBuffer = default;
+    defer bytes_dispose(&reports); defer bytes_dispose(&package); defer bytes_dispose(&tool);
+    defer bytes_dispose(&predecessor); defer bytes_dispose(&compiler); defer bytes_dispose(&fixtures); defer bytes_dispose(&strict);
+    if !tool_join(&reports, directory, "offline.XXXXXX") || !tool_output_parents(reports.data) || mkdtemp(reports.data) == null { return 1; }
+    puts("Debian offline package and verification logs:"); puts(reports.data);
+    if !release_debian_patchelf(reports.data, &tool) || !tool_join(&package, reports.data, "Tower Package")
+        || !tool_join(&predecessor, repository, "bootstrap/linux-x64/towerc") || !tool_join(&fixtures, repository, "scaffolding/tests")
+        || !tool_join(&compiler, package.data, "linux-x64/towerc") || !tool_join(&strict, reports.data, "strict") { return 1; }
+    var input: BootstrapInputs = {compiler: native, predecessor: predecessor.data, repository: repository, output: package.data,
+        command: "bash playground/scripts/build-native.sh", git: "/usr/bin/git", ldd: "/usr/bin/ldd"};
+    if !bootstrap_package_debian12(&input, tool.data) { return 1; }
+    return verification_execute(compiler.data, fixtures.data, strict.data, VerificationMode.OfflineDebian12);
+}
 
 export fn main(argc: i32, argv: u8**): i32 {
+    if argc == 5 && strcmp(argv[1], "--offline-debian12") == 0 { return release_offline_debian12(argv[2], argv[3], argv[4]); }
     if argc > 1 && strcmp(argv[1], "--compare") == 0 { return bootstrap_comparison_main(argc, argv); }
     return verification_main(argc, argv);
 }
