@@ -424,6 +424,12 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
       get(encoder).copyBufferToTexture({buffer:get(buffer),bytesPerRow},{texture:get(texture),origin:{x,y}},{width,height})),
     webgpu_copy_texture_to_buffer:raw((encoder,texture,x,y,buffer,bytesPerRow,width,height) =>
       get(encoder).copyTextureToBuffer({texture:get(texture),origin:{x,y}},{buffer:get(buffer),bytesPerRow},{width,height})),
+    webgpu_copy_buffer_to_texture_offset:raw((encoder,buffer,bufferOffset,bytesPerRow,texture,x,y,width,height) =>
+      get(encoder).copyBufferToTexture({buffer:get(buffer),offset:integer(bufferOffset),bytesPerRow},
+        {texture:get(texture),origin:{x,y}},{width,height})),
+    webgpu_copy_texture_to_buffer_offset:raw((encoder,texture,x,y,buffer,bufferOffset,bytesPerRow,width,height) =>
+      get(encoder).copyTextureToBuffer({texture:get(texture),origin:{x,y}},
+        {buffer:get(buffer),offset:integer(bufferOffset),bytesPerRow},{width,height})),
     webgpu_encoder_copy_buffer:raw((id,src,from,dst,to,size) => get(id).copyBufferToBuffer(get(src),integer(from),get(dst),integer(to),integer(size))),
     webgpu_encoder_copy_texture:raw((id,src,dst,width,height) => get(id).copyTextureToTexture({texture:get(src)},{texture:get(dst)},{width,height})),
     webgpu_encoder_render:raw((id,view,load,store,rgb) => handle(beginPass(get(id),get(view),load,store,rgb))),

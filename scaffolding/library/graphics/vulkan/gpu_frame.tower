@@ -20,6 +20,8 @@ import swapchain;
 import command_end;
 import frame_submit;
 import readback_completion;
+import upload_types;
+import synchronization2_abi;
 
 // One native entry can represent one of several stages/entries in a project asset.
 enum VkGpuVarying: u32 { None, FlatWord, SmoothFloat, FlatRgb }
@@ -36,6 +38,10 @@ struct VkGpuEntry {
 struct VkGpuAsset { name: u8*; entries: VkGpuEntry*; count: usize; }
 struct VkGpuShaderOwner { entry: VkGpuEntry; asset: VkGpuAsset; next: VkGpuShaderOwner*; }
 struct VkGpuBufferOwner { allocation: BoundBuffer; size: u64; usage: u32; next: VkGpuBufferOwner*; }
+struct VkGpuTextureOwner {
+    image: ReadbackImage; width: u32; height: u32; layers: u32; mips: u32;
+    format: u32; usage: u32; layout: u32; next: VkGpuTextureOwner*;
+}
 struct VkGpuPipelineOwner {
     native: CountedPipelines; compute: VkGpuEntry*; vertex: VkGpuEntry*; fragment: VkGpuEntry*;
     first_element_end: u32[FrameMaxStreams]; next: VkGpuPipelineOwner*;
@@ -51,7 +57,8 @@ struct VkGpuFrame {
     memory: ReadbackDevice; limits: VkPhysicalDeviceLimits; compute: VkGpuPipelineOwner*; raster: VkGpuPipelineOwner*;
     assets: VkGpuAsset*; asset_count: usize;
     shaders: VkGpuShaderOwner*;
-    buffers: VkGpuBufferOwner*; pipelines: VkGpuPipelineOwner*; sets: VkGpuSetOwner*;
+    buffers: VkGpuBufferOwner*; textures: VkGpuTextureOwner*;
+    pipelines: VkGpuPipelineOwner*; sets: VkGpuSetOwner*;
     // Non-owning hints into this frame's live buffer list. A pipeline change can
     // change the required range even when the same slot and handle are rebound.
     vertex_buffers: VkGpuBufferOwner*[FrameMaxStreams];
@@ -93,6 +100,10 @@ fn vk_gpu_release(f: VkGpuFrame*): void {
     while f.buffers != null {
         var node = f.buffers; f.buffers = node.next;
         vk_release_bound_buffer(device, &node.allocation); free(node);
+    }
+    while f.textures != null {
+        var node = f.textures; f.textures = node.next;
+        vk_release_readback_image(&node.image); free(node);
     }
     vk_release_bound_buffer(device, &f.capture);
     vk_release_readback_image(&f.owned_color);
@@ -443,6 +454,116 @@ export fn gpu_buffer(frame: GpuFrame*, usage: u32, size: usize, initial: void*):
         {create: "create frame buffer", bind: "bind frame buffer"}), "allocate Vulkan frame buffer");
     if initial != null { vk_gpu_require(vk_gpu_upload(f, &b.allocation, initial, size), "initialize Vulkan frame buffer"); }
     return vk_gpu_buffer(b.allocation.handle);
+}
+
+fn vk_gpu_texture_usage(usage: u32): u32 {
+    var supported = GpuTextureCopySource | GpuTextureCopyDestination | GpuTextureSampled
+        | GpuTextureStorage | GpuTextureRenderAttachment;
+    if usage == 0 || (usage & ~supported) != 0 { return 0; }
+    var result: u32 = 0;
+    if (usage & GpuTextureCopySource) != 0 { result |= VkTransferSrcUsage; }
+    if (usage & GpuTextureCopyDestination) != 0 { result |= VkTransferDstUsage; }
+    if (usage & GpuTextureSampled) != 0 { result |= 4; }
+    if (usage & GpuTextureStorage) != 0 { result |= 8; }
+    if (usage & GpuTextureRenderAttachment) != 0 { result |= VkColorAttachmentUsage; }
+    return result;
+}
+
+export fn gpu_texture(frame: GpuFrame*, width: u32, height: u32, layers: u32,
+    mips: u32, format: u32, usage: u32): GpuTexture* {
+    var f = vk_gpu_frame(frame, VkGpuPhase.Encoding);
+    vk_gpu_require(width != 0 && height != 0 && layers == 1 && mips == 1
+        && format == GpuTextureRgba8Unorm, "unsupported Vulkan texture shape or format");
+    var native_usage = vk_gpu_texture_usage(usage);
+    vk_gpu_require(native_usage != 0, "unsupported Vulkan texture usage");
+    // ReadbackImage owns a view for every frame texture. Vulkan requires an
+    // image view to have at least one view-compatible usage bit, so retain a
+    // sampled capability even for a copy-only texture. The common usage still
+    // controls the operations the guest may record.
+    native_usage |= 4;
+    var owner = alloc(VkGpuTextureOwner, 1);
+    vk_gpu_require(owner != null, "allocate Vulkan texture owner");
+    *owner = {width: width, height: height, layers: layers, mips: mips,
+        format: format, usage: usage, next: f.textures, ..default};
+    var extent: VkExtent3D = {width: width, height: height, depth: 1};
+    vk_gpu_require(vk_acquire_image_levels(&f.memory, extent, VkImage2D, VkView2D,
+        VkRgba8Unorm, native_usage, 0, mips, layers, &owner.image), "allocate Vulkan texture");
+    owner.layout = 0;
+    f.textures = owner;
+    return bits(GpuTexture*, &owner.image);
+}
+
+fn vk_gpu_find_texture(f: VkGpuFrame*, texture: GpuTexture*): VkGpuTextureOwner* {
+    var wanted = bits(ReadbackImage*, texture);
+    var t = f.textures;
+    while t != null && &t.image != wanted { t = t.next; }
+    return t;
+}
+
+fn vk_gpu_texture_extent(t: VkGpuTextureOwner*, bytes_per_row: u32, width: u32, height: u32): u64 {
+    vk_gpu_require(t != null && width != 0 && height != 0 && width <= t.width && height <= t.height
+        && convert(u64, bytes_per_row) >= convert(u64, width) * 4 && (bytes_per_row & 3) == 0,
+        "invalid Vulkan texture copy extent or pitch");
+    var rows = convert(u64, height - 1);
+    var pitch = convert(u64, bytes_per_row);
+    var active = convert(u64, width) * 4;
+    vk_gpu_require(rows == 0 || pitch <= ~convert(u64, 0) / rows, "Vulkan texture copy pitch overflows");
+    var total = pitch * rows;
+    vk_gpu_require(active <= ~convert(u64, 0) - total, "Vulkan texture copy extent overflows");
+    return total + active;
+}
+
+fn vk_gpu_texture_barrier(f: VkGpuFrame*, t: VkGpuTextureOwner*, old_layout: u32,
+    new_layout: u32, before: u32, after: u32, source_access: u32, destination_access: u32): void {
+    var barrier: VkImageMemoryBarrier = {sType: VkImageBarrierTag, image: t.image.image,
+        subresourceRange: t.image.range, srcQueueFamilyIndex: VkNoFamily, dstQueueFamilyIndex: VkNoFamily,
+        oldLayout: old_layout, newLayout: new_layout, srcAccessMask: source_access,
+        dstAccessMask: destination_access, ..default};
+    vkCmdPipelineBarrier(f.device.primary.command, before, after, 0, 0, null, 0, null, 1, &barrier);
+    t.layout = new_layout;
+}
+
+export fn gpu_copy_buffer_to_texture(frame: GpuFrame*, source: GpuBuffer*, source_offset: u64,
+    bytes_per_row: u32, destination: GpuTexture*, width: u32, height: u32): void {
+    var f = vk_gpu_frame(frame, VkGpuPhase.Encoding);
+    var t = vk_gpu_find_texture(f, destination);
+    var bytes = vk_gpu_texture_extent(t, bytes_per_row, width, height);
+    var source_owner = vk_gpu_buffer_range(f, source, GpuCopySource, source_offset, bytes);
+    vk_gpu_require((t.usage & GpuTextureCopyDestination) != 0, "Vulkan texture lacks copy-destination usage");
+    if t.layout != VkTransferDstOptimal {
+        var before = t.layout == 0 ? VkStageTop : VkStageTransfer;
+        var access = t.layout == 0 ? 0 : VkTransferRead;
+        vk_gpu_texture_barrier(f, t, t.layout, VkTransferDstOptimal, before, VkStageTransfer,
+            access, VkTransferWrite);
+    }
+    var region: VkBufferImageCopy = {bufferOffset: source_offset, bufferRowLength: bytes_per_row / 4,
+        bufferImageHeight: height, imageSubresource: {aspectMask: VkColorAspect, layerCount: 1, ..default},
+        imageExtent: {width: width, height: height, depth: 1}, ..default};
+    vkCmdCopyBufferToImage(f.device.primary.command, source_owner.allocation.handle, t.image.image,
+        VkTransferDstOptimal, 1, &region);
+}
+
+export fn gpu_copy_texture_to_buffer(frame: GpuFrame*, source: GpuTexture*, destination: GpuBuffer*,
+    destination_offset: u64, bytes_per_row: u32, width: u32, height: u32): void {
+    var f = vk_gpu_frame(frame, VkGpuPhase.Encoding);
+    var t = vk_gpu_find_texture(f, source);
+    var bytes = vk_gpu_texture_extent(t, bytes_per_row, width, height);
+    var destination_owner = vk_gpu_buffer_range(f, destination, GpuCopyDestination, destination_offset, bytes);
+    vk_gpu_require((t.usage & GpuTextureCopySource) != 0, "Vulkan texture lacks copy-source usage");
+    if t.layout != VkCopyLayout {
+        var before = t.layout == 0 ? VkStageTop : VkStageTransfer;
+        var access = t.layout == 0 ? 0 : VkTransferWrite;
+        vk_gpu_texture_barrier(f, t, t.layout, VkCopyLayout, before, VkStageTransfer,
+            access, VkTransferRead);
+    }
+    var region: VkBufferImageCopy = {bufferOffset: destination_offset, bufferRowLength: bytes_per_row / 4,
+        bufferImageHeight: height, imageSubresource: {aspectMask: VkColorAspect, layerCount: 1, ..default},
+        imageExtent: {width: width, height: height, depth: 1}, ..default};
+    vkCmdCopyImageToBuffer(f.device.primary.command, t.image.image, VkCopyLayout,
+        destination_owner.allocation.handle, 1, &region);
+    counted_buffer_barrier(f.device.primary.command, destination_owner.allocation.handle,
+        VkStageTransfer, (destination_owner.usage & GpuMapRead) != 0 ? VkStageHost : VkStageTransfer,
+        VkTransferWrite, (destination_owner.usage & GpuMapRead) != 0 ? VkHostRead : VkTransferRead);
 }
 
 fn vk_gpu_find_buffer(f: VkGpuFrame*, buffer: GpuBuffer*): VkGpuBufferOwner* {
