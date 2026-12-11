@@ -4,3 +4,4 @@ fn offset():usize{return offsetof(Header,payload);}
 fn bytes(value:u32):usize{return sizeof   value+sizeof * &value;}
 fn object(value:syntax(JsonTree)):bool{return value   is   syntax(JsonObject)&&!(value is syntax(JsonText));}
 fn statement():syntax(Statement){return syntax( Statement,return  1;);}
+fn operators(a:i32,p:i32*):i32{return a-1+ *p*2 - -a+**&p;}

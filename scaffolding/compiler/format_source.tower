@@ -51,7 +51,6 @@ struct FormatToken {
     end: usize;
     comment: bool;
     pointer: bool;
-    unary: bool;
     call: bool;
     prefix: bool;
     postfix: bool;
@@ -86,6 +85,14 @@ fn format_symbolic(source: u8*, start: usize, end: usize): bool {
     }
 }
 
+// Adjacent symbols that repeat a character could lex as another token, such
+// as `--`, `&&` or a grammar's own `~~~~`. Different ones join, as in `*&p`,
+// and so do dereferences, as in `**p`; formatting re-parses its result.
+fn format_merges(source: u8*, previous: FormatToken*, entry: FormatToken*): bool {
+    var last = source[previous.end - 1];
+    return last == source[entry.start] && last != *"*";
+}
+
 fn format_operator_leaf(f: FormatEngine*, entity: void*, source: u8*): bool {
     // Grouped operator alternatives are transparent single-child rules.
     for(var depth: usize = 0; entity_child_count(entity) == 1 && depth < 128; depth++) {
@@ -105,7 +112,7 @@ fn format_operator_leaf(f: FormatEngine*, entity: void*, source: u8*): bool {
 }
 
 fn format_token_push(f: FormatEngine*, tokens: work_vector(FormatToken)*, start: usize, end: usize,
-comment: bool, pointer: bool, unary: bool, call: bool): void {
+comment: bool, pointer: bool, call: bool): void {
     var needed = tokens.length + 1;
     var error = needed == 0 ? WorkBudgetError.Invalid : work_vector_reserve_result(tokens, f.result.budget, needed);
     format_storage_fail(f.result, error);
@@ -115,7 +122,6 @@ comment: bool, pointer: bool, unary: bool, call: bool): void {
         t.end = end;
         t.comment = comment;
         t.pointer = pointer;
-        t.unary = unary;
         t.call = call;
         t.prefix = false;
         t.postfix = false;
@@ -126,7 +132,7 @@ comment: bool, pointer: bool, unary: bool, call: bool): void {
 }
 
 fn format_tokens(f: FormatEngine*, entity: void*, source: u8*, tokens: work_vector(FormatToken)*,
-pointer: bool, unary: bool, call: bool): void {
+pointer: bool, call: bool): void {
     var `match` = format_match(f, entity);
     if `match` == null {
         return;
@@ -136,18 +142,6 @@ pointer: bool, unary: bool, call: bool): void {
     }
     if format_name_is(&`match`.label, "CorePointerArgument") {
         pointer = true;
-    }
-    if format_name_is(&`match`.label, "CoreAddress") {
-        unary = true;
-    }
-    if format_name_is(&`match`.label, "CoreLoad") {
-        unary = true;
-    }
-    if format_name_is(&`match`.label, "CoreTarget") {
-        unary = true;
-    }
-    if format_name_is(&`match`.label, "CoreOperand") {
-        unary = true;
     }
     if format_name_is(&`match`.label, "CoreCall") {
         call = true;
@@ -170,7 +164,7 @@ pointer: bool, unary: bool, call: bool): void {
     if `match`.rule == invalid && !format_name_is(&`match`.label, "CoreSyntaxOperand") {
         var end = `match`.start + `match`.length;
         if end > `match`.start {
-            format_token_push(f, tokens, `match`.start, end, false, pointer, unary, call);
+            format_token_push(f, tokens, `match`.start, end, false, pointer, call);
         }
         return;
     }
@@ -181,7 +175,7 @@ pointer: bool, unary: bool, call: bool): void {
         if i == children {
             break;
         }
-        format_tokens(f, entity_child_at(entity, i), source, tokens, pointer, unary, call);
+        format_tokens(f, entity_child_at(entity, i), source, tokens, pointer, call);
         i++;
     }
     if children == 2 {
@@ -308,7 +302,7 @@ fn format_source_statement(f: FormatEngine*, entity: void*, source: u8*, from: u
 comments: FormatComment*, comment_count: usize, ordered: bool): void {
     var tokens: work_vector(FormatToken);
     work_vector_init(&tokens);
-    format_tokens(f, entity, source, &tokens, false, false, false);
+    format_tokens(f, entity, source, &tokens, false, false);
     var i: usize = 0;
     if ordered {
         i = format_comment_bound(comments, comment_count, from);
@@ -326,7 +320,7 @@ comments: FormatComment*, comment_count: usize, ordered: bool): void {
         var after = comment.start >= from;
         var before = comment.end <= end;
         if format_and(after, before) {
-            format_token_push(f, &tokens, comment.start, comment.end, true, false, false, false);
+            format_token_push(f, &tokens, comment.start, comment.end, true, false, false);
         }
         i++;
     }
@@ -448,25 +442,12 @@ comments: FormatComment*, comment_count: usize, ordered: bool): void {
                 if affix {
                     var left = format_symbolic(source, previous.start, previous.end);
                     var right = format_symbolic(source, entry.start, entry.end);
-                    if !format_and(left, right) {
+                    // A prefix operator touches its operand unless the two
+                    // symbols would read as one token, as `- -x` or `& &x`.
+                    if !format_and(left, right) || !format_merges(source, &previous, entry) {
                         tight = true;
                     }
                 }
-                var unary = false;
-                if format_token_is(source, &previous, "*") {
-                    unary = true;
-                }
-                if format_token_is(source, &previous, "&") {
-                    unary = true;
-                }
-                if format_token_is(source, &previous, "-") {
-                    unary = true;
-                }
-                unary = format_and(unary, previous.unary);
-                if previous.pointer {
-                    unary = false;
-                }
-                tight = format_or(tight, unary);
                 if entry.comment {
                     tight = false;
                 }

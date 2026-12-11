@@ -32,3 +32,7 @@ fn object(value: syntax(JsonTree)): bool {
 fn statement(): syntax(Statement) {
     return syntax(Statement, return 1;);
 }
+
+fn operators(a: i32, p: i32*): i32 {
+    return a - 1 + *p * 2 - -a + **&p;
+}

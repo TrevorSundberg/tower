@@ -217535,3 +217535,36 @@ took 0.26 seconds each. All comparisons used caller-owned storage.
 A focused Node run of the Bedrock whitespace case rejected the fixture at
 byte 41 until its explicit source list included the new library module.
 With the grant restored, the same case passed against the packaged Wasm compiler.
+### Binary operator spacing in the formatter
+
+While checking capture formatting, the formatter printed `print(a - a)` as
+`print(a -a)` and `(1 + 2) * 3` as `(1 + 2) *3`. Every token inside a node
+labelled `CoreOperand`, `CoreAddress`, `CoreLoad` or `CoreTarget` inherited a
+"unary" flag, and a `-`, `*` or `&` carrying it was written against the next
+token. Foundation's `CoreOperand` covers only `-5` and names. Tower redefines
+`CoreOperand` as a whole `TowerExpression`, so binary operators inherited
+the flag too.
+
+The formatter already detects a prefix operator structurally: a node with
+two children whose first is an operator leaf. The context flag is removed.
+Between a prefix operator and a symbolic operand, the formatter now keeps
+a space only when the touching characters repeat and could lex as another
+token: `- -a`, `& &x` or the affixes fixture's `~~ ~~x`. Different symbols
+join, as in `*&p`, and so do dereferences, as in `**p`. The formatter's
+re-parse comparison still refuses output that changes the tree.
+
+Evidence: 1,264 repository `.tower` files that format on the baseline were
+compared. 523 changed and none failed. None of the 2,950 changed lines adds a
+space after a prefix operator; sampled lines change `n -1` to `n - 1`, `*2`
+to `* 2` and `-bits(...)` to `- bits(...)`. The affixes fixture,
+`examples/increment.tower` and the other formatter inputs are unchanged.
+A new line in the formatter feature case expects
+`a - 1 + *p * 2 - -a + **&p`. The baseline formatter refuses that input,
+because writing `- -a` as `--a` would change its parse.
+`tower-format`, `tower-driver-formatting`, `semantic_layout_test` and
+`core-static` pass. Compiler sources still contain the old spacing, such as
+`high -low`; they are not rewritten here, since mechanical sweeps are out of
+scope. A related issue remains open: a `(` after an operator or keyword is
+written tight, as in `||(seen` or `return(n`. Function and call nodes pass a
+"call" flag to every descendant, and the expected `for(` style in the
+formatter cases depends on it.
