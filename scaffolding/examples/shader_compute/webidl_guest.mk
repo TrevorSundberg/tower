@@ -1,22 +1,34 @@
-# The caller sets webidl_guest (output), rules (owning Makefile), example
-# (possibly a relocated source tree) and sources (scaffolding root).
+# The project executable selects the guest, target, providers and flags.
 webidl_rule := $(lastword $(MAKEFILE_LIST))
-webidl_binding := $(dir $(rules))webgpu_browser.entry
-webidl_entry := $(strip $(file <$(webidl_binding)))
-ifneq ($(words $(webidl_entry)),1)
-$(error $(webidl_binding) must name one sibling Tower entry)
-endif
-ifneq ($(webidl_entry),$(notdir $(filter %.tower,$(webidl_entry))))
-$(error $(webidl_binding) must name one sibling Tower entry)
+webidl_project := $(dir $(rules))webidl_project.tower
+webidl_driver := $(webidl_guest).project
+TOWER_BOOTSTRAP_COMPILER ?= $(TOWERC)
+webidl_source ?= $(example)
+webidl_env = TOWER_WEBIDL_OWNER="$(dir $(rules))" TOWER_WEBIDL_SOURCE="$(webidl_source)" TOWER_SCAFFOLDING_ROOT="$(sources)"
+
+$(webidl_guest): $(webidl_driver) $(TOWERC) $(rules) $(webidl_rule)
+	$(webidl_env) TOWERC="$(TOWERC)" JOBS="$(JOBS)" TOWER_WEBIDL_OUTPUT="$@" "$(abspath $(webidl_driver))"
+
+$(webidl_driver): $(webidl_project) $(TOWER_BOOTSTRAP_COMPILER)
+	"$(TOWER_BOOTSTRAP_COMPILER)" "$<" --depfile "$@.d" -o "$@"
+
+-include $(webidl_driver).d
+
+# The compiler records absolute paths, including a caller's relocated source.
+# A previous output may be newer than everything in the requested directory.
+ifneq ($(and $(wildcard $(webidl_guest)),$(wildcard $(webidl_driver))),)
+webidl_input := $(shell $(webidl_env) TOWER_WEBIDL_DESCRIBE=input "$(abspath $(webidl_driver))")
+webidl_empty :=
+webidl_space := $(webidl_empty) $(webidl_empty)
+webidl_escape = $(subst $(webidl_space),\$(webidl_space),$(1))
+webidl_deps := $(file <$(webidl_guest).d)
+ifeq ($(and $(webidl_input),$(findstring $(call webidl_escape,$(webidl_input)) ,$(webidl_deps) )),)
+.PHONY: webidl_source_changed
+$(webidl_guest): webidl_source_changed
 endif
 
-webidl_root ?= $(example)$(webidl_entry)
-$(webidl_guest): $(webidl_root) $(example)$(webidl_entry) $(TOWERC) $(rules) $(webidl_binding) $(webidl_rule)
-	$(TOWERC) $< --jobs $(JOBS) --foundation $(sources)/foundation.tower --target wasm32-unknown-unknown \
-	    --webidl --providers $(sources)/library/graphics/providers/catalog.tower --depfile $@.d -o $@
-
-# A retained depfile can still name the previous entry. Give recorded local
-# sources empty Make rules so a removed one triggers a fresh dependency scan.
-# The configured entry itself remains a required input.
-webidl_local_sources := $(filter $(abspath $(example))/%.tower,$(file <$(webidl_guest).d))
-$(filter-out $(abspath $(example)$(webidl_entry)),$(webidl_local_sources)):
+# Keep removed source files from an earlier compiler depfile eligible for a
+# fresh dependency scan. Preserve Make's escaped spaces while filtering paths.
+webidl_encoded := $(subst \$(webidl_space),\:,$(webidl_deps))
+$(subst \:,\$(webidl_space),$(sort $(filter %.tower,$(webidl_encoded)))):
+endif

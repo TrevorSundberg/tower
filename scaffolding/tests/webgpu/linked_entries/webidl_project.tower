@@ -1,0 +1,7 @@
+import tower;
+import ...tools.webidl_guest_build as webidl;
+
+extern fn exit(status: i32): void;
+
+var guest: webidl.WebidlGuest = {directory: "tests/webgpu/linked_entries", entry: "check.tower", output: "linked_entries.wasm", ..default};
+exit(webidl.build_guest(guest, null));

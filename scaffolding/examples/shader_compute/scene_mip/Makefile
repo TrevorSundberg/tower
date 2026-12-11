@@ -7,14 +7,6 @@ webidl_guest := scene_mip.wasm
 include $(dir $(rules))../webidl_guest.mk
 -include scene_mip.wasm.d
 
-# A relocated entry may predate the product built from a different tree.
-ifneq ($(wildcard $(webidl_guest)),)
-ifeq ($(filter $(abspath $(example)$(webidl_entry)),$(file <$(webidl_guest).d)),)
-.PHONY: scene_mip_entry_changed
-$(webidl_guest): scene_mip_entry_changed
-endif
-endif
-
 DESTDIR ?= install
 host := $(dir $(rules))
 provider_host := $(host)../../../../playground/src
