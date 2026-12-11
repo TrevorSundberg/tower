@@ -816,10 +816,11 @@ handle's source text with `syntax_info(node).text`. During `comptime` the
 interpreter finds the member through `entity_member_index` on the parser
 entity below a registered capture. For run time the compiler generates one
 lookup per property and member name. Its rows are the captures and the entities
-that the program's member names reach from them. Proposed next: token-typed
-handles such as `syntax(String)`, built with each grammar revision, and
-indexed access to ordered children. A staged function could then copy a
-traversable snapshot into an ordinary graph and return it for relocation.
+that the program's member names reach from them. `syntax(String)` names a
+lexer token. Each grammar revision builds immutable token views alongside its
+rule views, so checking workers only borrow them. Proposed next: indexed
+access to ordered children. A staged function could then copy a traversable
+snapshot into an ordinary graph and return it for relocation.
 A compiler client that owns a checked program and a
 completed interpreter invocation can borrow the returned parser entity through
 `syntax_result_entity` in `compiler.syntax_reflection`. The caller keeps the

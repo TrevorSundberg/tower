@@ -1,5 +1,0 @@
-import tower;
-parse Member = '{' $key:String '}';
-parse CoreSyntaxCapture = 'member_tree' '(' $tree:Member ')';
-parse TowerExpression |= CoreSyntaxCapture;
-fn key(member: syntax(Member)): usize { return syntax_info(member.key).child_count; }

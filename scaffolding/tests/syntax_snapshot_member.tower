@@ -75,3 +75,11 @@ fn entry_checks(): usize {
     if text[0] != 52 || text[1] != 50 || text[2] != 0 || staged[1] != 115 { return 0; }
     return entry_lengths(entry) * 100 + comptime(entry_lengths(entry_tree({"key": 1})));
 }
+
+// A token capture types its member by the token.
+fn member_token_lengths(): usize {
+    var member = select_member(1);
+    var key: syntax(String) = member.key;
+    var value = member.value;
+    return (syntax_info(key).source_end - syntax_info(key).source_start) * 10 + syntax_info(value).source_end - syntax_info(value).source_start;
+}

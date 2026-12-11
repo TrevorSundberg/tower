@@ -54,6 +54,14 @@ export fn syntax_revision_rule(revision: FrontendRevision*, name: u8*, length: u
     return index == lr_none() ? null: &revision.rules.data[index];
 }
 
+export fn syntax_revision_token_view(revision: FrontendRevision*, name: u8*, length: usize): SyntaxRuleView* {
+    if revision is null { return null; }
+    foreach (var &view in &revision.token_views) {
+        if bytes_compare(view.name, view.name_length, name, length) == 0 { return view; }
+    }
+    return null;
+}
+
 fn syntax_revision_token(tokens: void**, count: usize, name: u8*, length: usize, kind: void*): usize {
     for(var i: usize = 0; i < count; ++i) {
         var node = syntax_revision_node(tokens[i], kind);

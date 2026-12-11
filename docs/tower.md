@@ -252,8 +252,9 @@ such as `size` belong to the captured operand itself. Productions that name the
 same member must capture the same rule. A production without the member, such
 as `{}` above, traps when the member is read. A member that repeats is rejected;
 its parser entity's children hold the items. A token capture such as
-`$key:String` needs a rule around the token, here `JsonText`. A staged result
-can return the text; it relocates like other literal storage.
+`$key:String` gives the member the token's type, `syntax(String)`. A token
+handle widens to a rule whose production is that token, such as `JsonText`.
+A staged result can return the text; it relocates like other literal storage.
 
 A JSON module can also declare the spelling itself. Both initializers below
 capture the JSON member with its braces and leave the arguments unevaluated.

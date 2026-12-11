@@ -217140,3 +217140,29 @@ Next steps: token-typed handles built immutably with each grammar revision
 (body workers cannot intern views), indexed ordered children, an index from
 entity id to parser entity for large trees (lookups currently search capture
 subtrees), and a library that copies a snapshot into a relocatable graph.
+
+### Token-typed syntax handles
+
+At `cc3ab08b9`, a member captured as `$key:String` was rejected, because
+`syntax(String)` was unknown: tokens have no rule view. Users had to wrap the
+token in a rule. Checking runs on body and declaration workers, so it cannot
+intern new views. `frontend_revision_create` now builds a token view, with
+no productions, for each token of the revision. Each view borrows a
+zero-terminated copy of the token's name in revision storage. Every revision,
+including overlays, is created through that function and released with its
+views. `syntax_revision_token_view` looks one up. A syntax type, a member's
+capture and the unit productions consulted for widening resolve a rule first,
+then a token. A token handle therefore widens to `parse JsonText = String | Number;`,
+as a rule handle widens through single-rule alternatives.
+
+The original two-string JSON grammar now gives `member.key` the type
+`syntax(String)`. The snapshot fixture reads key and value spans of 3 and 5
+bytes directly and inside a stage, printing 35 and 35 on Graph and Fast at both
+pointer widths. A standalone probe printed 5, 4, 97 and 4 for a token parameter,
+a member read, text and a staged length. The token rejection fixture became valid
+code. It was replaced by a fixture for a repeated member (offset 124, 4:58),
+which keeps the staged-rejection count at 31. The member, conflict and unknown
+member diagnostics remain covered. Symbol admission covers
+`syntax_revision_token_view` for the semantics unit. The aggregate suites,
+`core-static` and the symbol checks pass. Capturing a bare token directly, as in
+`var t: syntax(String) = "abc";`, is not supported yet.

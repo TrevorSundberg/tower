@@ -15,6 +15,10 @@ struct FrontendRevision {
     names: vector(u8);
     alternatives: vector(void*);
     tokens: vector(void*);
+    // A syntax handle can name a token. Its view has no productions and
+    // borrows a zero-terminated copy of the token's name.
+    token_views: vector(SyntaxRuleView);
+    token_names: vector(u8);
 }
 
 var FrontendCacheLimit: usize = 64;

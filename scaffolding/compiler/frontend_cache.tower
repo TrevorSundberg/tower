@@ -8,7 +8,10 @@ import syntax_nodes;
 import syntax_reader;
 import syntax_types;
 import syntax_validation;
+import component_kinds;
 import .library.vector;
+
+extern fn compiler_node_get(node: void*, kind: u32): void*;
 
 // Immutable revision snapshots retain shared grammar entities. Cache slots are
 // disposable host handles; no parser semantics or source is encoded in them.
@@ -32,6 +35,8 @@ export fn frontend_revision_release(revision: FrontendRevision*): void {
     vector_dispose(&revision.names);
     vector_dispose(&revision.alternatives);
     vector_dispose(&revision.tokens);
+    vector_dispose(&revision.token_views);
+    vector_dispose(&revision.token_names);
     free(revision);
 }
 
@@ -40,6 +45,25 @@ export fn frontend_revision_retain(revision: FrontendRevision*): FrontendRevisio
         ++revision.references;
     }
     return revision;
+}
+
+// Token views are built with the revision, so checking workers only borrow them.
+fn frontend_revision_token_views(revision: FrontendRevision*): bool {
+    var bytes: usize = 0;
+    foreach (var declaration in &revision.tokens) {
+        var node = bits(SyntaxNode*, compiler_node_get(declaration, CompilerSyntax));
+        if node != null { bytes += node.name.length + 1; }
+    }
+    if !vector_reserve(&revision.token_views, revision.tokens.length) || !vector_reserve(&revision.token_names, bytes) { return false; }
+    foreach (var declaration in &revision.tokens) {
+        var node = bits(SyntaxNode*, compiler_node_get(declaration, CompilerSyntax));
+        if node == null || node.name.length == 0 { continue; }
+        var name = revision.token_names.data + revision.token_names.length;
+        if !bytes_append(&revision.token_names, node.name.data, node.name.length) || !vector_push(&revision.token_names, 0) { return false; }
+        revision.token_views.data[revision.token_views.length] = { name: name, name_length: node.name.length, alternatives: null, count: 0 };
+        revision.token_views.length++;
+    }
+    return true;
 }
 
 fn frontend_revision_nodes(target: vector(void*)*, nodes: void**, count: usize): bool {
@@ -120,6 +144,7 @@ fn frontend_revision_create(rules: SyntaxRuleView*, count: usize, tokens: void**
         i++;
     }
     ok &&= frontend_revision_nodes(&revision.tokens, tokens, token_count);
+    ok &&= frontend_revision_token_views(revision);
     if ok {
         return revision;
     }

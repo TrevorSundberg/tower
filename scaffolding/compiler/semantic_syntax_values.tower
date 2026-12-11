@@ -21,6 +21,12 @@ import .library.vector;
 
 extern fn entity_id(node: void*): usize;
 extern fn syntax_revision_rule(revision: FrontendRevision*, name: u8*, length: usize): SyntaxRuleView*;
+extern fn syntax_revision_token_view(revision: FrontendRevision*, name: u8*, length: usize): SyntaxRuleView*;
+
+// A syntax type names a grammar rule or a lexer token of the revision.
+fn sem_syntax_view(revision: FrontendRevision*, name: u8*, length: usize): SyntaxRuleView* {
+    return syntax_revision_rule(revision, name, length) ?? syntax_revision_token_view(revision, name, length);
+}
 
 // A revision owns the names and all production entities in its rule views.
 // A named rule can be extended in an importing module.
@@ -44,7 +50,7 @@ fn sem_syntax_type(c: SemanticContext*, node: void*): FoundationType* {
     var category = arguments.data[0];
     var name = sem_identifier(c, category);
     if !sem_ok(c) { return null; }
-    var rule = syntax_revision_rule(sem_syntax_revision(c, node), name, sem_length(name));
+    var rule = sem_syntax_view(sem_syntax_revision(c, node), name, sem_length(name));
     if rule == null {
         sem_fail(c, category, sem_cat(c, "Unknown syntax rule '", sem_cat(c, name, "'")));
         return null;
@@ -67,7 +73,7 @@ fn sem_rule_accepts(c: SemanticContext*, revision: FrontendRevision*, requested_
             var term = bits(SyntaxNode*, compiler_node_get(sequence.items.data[0], CompilerSyntax));
             if term.literal || term.repetition != 0 { continue; }
             var child = syntax_revision_rule(revision, term.text.data, term.text.length);
-            if sem_rule_includes(child, supplied) { return true; }
+            if sem_rule_includes(child ?? syntax_revision_token_view(revision, term.text.data, term.text.length), supplied) { return true; }
             if child != null && !sem_has(pending, bits(void*, child)) && !sem_push_checked(c, pending, bits(void*, child)) { return false; }
         }
     }
@@ -279,7 +285,7 @@ fn sem_syntax_member_rule(c: SemanticContext*, node: void*, rule: SyntaxRuleView
     }
     var spelling = selected == null ? null : sem_text(c, selected.text.data, selected.text.length);
     if !sem_ok(c) { return null; }
-    var child = spelling == null ? null : syntax_revision_rule(sem_syntax_revision(c, node), spelling, sem_length(spelling));
+    var child = spelling == null ? null : sem_syntax_view(sem_syntax_revision(c, node), spelling, sem_length(spelling));
     if problem == null && selected == null {
         if report { sem_fail(c, node, sem_cat(c, "Syntax rule '", sem_cat(c, rule.name, sem_cat(c, "' has no member '", sem_cat(c, name, "'"))))); }
         return null;
@@ -288,9 +294,7 @@ fn sem_syntax_member_rule(c: SemanticContext*, node: void*, rule: SyntaxRuleView
     if problem == null && selected.repetition != 0 && selected.repetition != *"?" {
         problem = "' repeats; read its parser entity's ordered children instead";
     }
-    if problem == null && child == null {
-        problem = sem_cat(c, "' captures the token ", sem_cat(c, spelling, sem_cat(c, "; capture a rule such as `parse Item = ", sem_cat(c, spelling, ";`"))));
-    }
+    if problem == null && child == null { problem = sem_cat(c, "' captures unknown syntax ", spelling); }
     if problem != null {
         if report { sem_fail(c, node, sem_cat(c, "Syntax member '", sem_cat(c, name, problem))); }
         return null;

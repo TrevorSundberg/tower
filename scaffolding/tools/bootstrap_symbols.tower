@@ -185,6 +185,8 @@ fn bootstrap_symbol_allowed(unit: BootstrapUnit, windows: bool, wasm: bool, maco
     if unit == BootstrapUnit.Semantics {
         // Syntax handles retain the grammar that interpreted the caller's token.
         if bootstrap_symbol_in("frontend_module_root_grammar frontend_revision_retain frontend_revision_release syntax_revision_rule compiler_world_type_existing", symbol, length) { return true; }
+        // A syntax type can also name a token view built with the revision.
+        if bootstrap_symbol_in("syntax_revision_token_view", symbol, length) { return true; }
         // Actual native imports for observation, owned generic leases and the
         // immutable declaration-stage page registration contract.
         if bootstrap_symbol_in("compiler_world_grammar entity_component_owner entity_register_stage_result", symbol, length) { return true; }
