@@ -241,6 +241,10 @@ re-exports and declaration-level incremental dependency queries are later work.
 Grammar replacements retain their existing substitution rules; this binding
 milestone does not add hygienic macro bindings.
 
+## Building a WebIDL example
+
+Each WebIDL project has a sibling `webidl_project.tower` that selects its guest and output. Compile that entry with a Linux host compiler and run it from the repository root. Set `TOWERC` to the guest compiler and `TOWER_WEBIDL_OUTPUT` to override the default output path. The linked WebGPU fixture has a complete build-and-run example in the [project build inventory](project-build-inventory.md).
+
 ## Playground
 
 The first Tower file is the project entry. Other files are available to imports;

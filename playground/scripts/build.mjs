@@ -3,16 +3,11 @@ import { createHash } from 'node:crypto';
 import { mkdir, copyFile, readFile, writeFile, readdir, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { toolPath, tool } from './linux-tool.mjs';
 import { targets, targetInputs } from '../src/targets.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const dist = path.join(root, 'dist');
 const fullDeployment = process.env.TOWER_REQUIRE_BACKENDS === '1';
-// The published tool bootstrap runs on Linux. Windows Node keeps its native
-// esbuild binding and transports tool invocations through the existing WSL host.
-const windows = process.platform === 'win32';
-const toolPath = value => windows ? execFileSync('wsl.exe', ['--exec', 'wslpath', '-a', value], {encoding:'utf8'}).trim() : value;
-const tool = (command, args, options) => windows ? execFileSync('wsl.exe', ['--exec', command, ...args], options) : execFileSync(command, args, options);
 const packager = process.env.TOWER_PLAYGROUND_ASSET_PACKAGER || path.posix.join(tool('bash',
   [toolPath(path.join(root, 'scripts/build-bootstrap.sh')), '--tools', 'package_playground_assets'],
   {encoding:'utf8', stdio:['ignore','pipe','inherit']}).trim(), 'package_playground_assets');

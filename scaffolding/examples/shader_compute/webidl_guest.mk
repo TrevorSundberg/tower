@@ -1,22 +1,49 @@
-# The caller sets webidl_guest (output), rules (owning Makefile), example
-# (possibly a relocated source tree) and sources (scaffolding root).
+# The project executable selects the guest, target, providers and flags.
 webidl_rule := $(lastword $(MAKEFILE_LIST))
-webidl_binding := $(dir $(rules))webgpu_browser.entry
-webidl_entry := $(strip $(file <$(webidl_binding)))
-ifneq ($(words $(webidl_entry)),1)
-$(error $(webidl_binding) must name one sibling Tower entry)
+webidl_project := $(dir $(rules))webidl_project.tower
+webidl_driver := $(webidl_guest).project
+TOWER_BOOTSTRAP_COMPILER ?= $(TOWERC)
+webidl_source ?= $(example)
+# Resolve bare tool names in the same PATH used for execution. Explicit paths
+# retain their spelling so retargeting a symlink invalidates a previous build.
+webidl_tool = $(if $(findstring /,$(1)),$(1),$(or $(shell command -v "$(1)"),$(1)))
+webidl_compiler := $(call webidl_tool,$(TOWERC))
+webidl_bootstrap := $(call webidl_tool,$(TOWER_BOOTSTRAP_COMPILER))
+webidl_empty :=
+webidl_space := $(webidl_empty) $(webidl_empty)
+webidl_escape = $(subst $(webidl_space),\$(webidl_space),$(1))
+# The native driver can itself outlive a change of project or host compiler.
+webidl_hash := \#
+webidl_host_selection := $(webidl_hash) WebIDL host "$(realpath $(webidl_project))" "$(shell realpath -e -- "$(webidl_bootstrap)")"
+webidl_env = TOWERC="$(webidl_compiler)" TOWER_WEBIDL_OWNER="$(dir $(rules))" TOWER_WEBIDL_SOURCE="$(webidl_source)" TOWER_SCAFFOLDING_ROOT="$(sources)"
+
+$(webidl_guest): $(webidl_driver) $(call webidl_escape,$(webidl_compiler)) $(rules) $(webidl_rule)
+	$(webidl_env) TOWER_WEBIDL_DESCRIBE= JOBS="$(JOBS)" TOWER_WEBIDL_OUTPUT="$@" "$(abspath $(webidl_driver))"
+
+$(webidl_driver): $(webidl_project) $(call webidl_escape,$(webidl_bootstrap))
+	"$(webidl_bootstrap)" "$<" --depfile "$@.d" -o "$@"
+	@printf '%s\n' '$(webidl_host_selection)' >> "$@.d"
+
+-include $(webidl_driver).d
+ifneq ($(wildcard $(webidl_driver)),)
+ifeq ($(findstring $(webidl_host_selection),$(file <$(webidl_driver).d)),)
+.PHONY: webidl_driver_changed
+$(webidl_driver): webidl_driver_changed
 endif
-ifneq ($(webidl_entry),$(notdir $(filter %.tower,$(webidl_entry))))
-$(error $(webidl_binding) must name one sibling Tower entry)
 endif
 
-webidl_root ?= $(example)$(webidl_entry)
-$(webidl_guest): $(webidl_root) $(example)$(webidl_entry) $(TOWERC) $(rules) $(webidl_binding) $(webidl_rule)
-	$(TOWERC) $< --jobs $(JOBS) --foundation $(sources)/foundation.tower --target wasm32-unknown-unknown \
-	    --webidl --providers $(sources)/library/graphics/providers/catalog.tower --depfile $@.d -o $@
+# The previous build may have imported the new guest as a dependency.
+# Ask the project which input it compiled as the entry.
+webidl_deps := $(file <$(webidl_guest).d)
+ifneq ($(and $(wildcard $(webidl_guest)),$(wildcard $(webidl_driver))),)
+webidl_selection := $(shell $(webidl_env) TOWER_WEBIDL_OUTPUT="$(webidl_guest)" TOWER_WEBIDL_DESCRIBE=recorded "$(abspath $(webidl_driver))")
+ifneq ($(webidl_selection),current)
+.PHONY: webidl_source_changed
+$(webidl_guest): webidl_source_changed
+endif
+endif
 
-# A retained depfile can still name the previous entry. Give recorded local
-# sources empty Make rules so a removed one triggers a fresh dependency scan.
-# The configured entry itself remains a required input.
-webidl_local_sources := $(filter $(abspath $(example))/%.tower,$(file <$(webidl_guest).d))
-$(filter-out $(abspath $(example)$(webidl_entry)),$(webidl_local_sources)):
+# Keep removed source files from an earlier compiler depfile eligible for a
+# fresh dependency scan. Preserve Make's escaped spaces while filtering paths.
+webidl_encoded := $(subst \$(webidl_space),\:,$(webidl_deps) $(file <$(webidl_driver).d))
+$(subst \:,\$(webidl_space),$(sort $(filter %.tower,$(webidl_encoded)))):

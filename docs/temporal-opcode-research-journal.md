@@ -216833,3 +216833,37 @@ The JSON checks share the existing graph and Fast sessions.
 On an idle local machine, compiling and interpreting the same existing JSON
 span query took a median 0.43 s with the predecessor and 0.42 s with the
 successor across six alternating warm runs each. Both printed 12 and 2.
+
+## WebIDL project entries and reuse of an existing output directory
+
+On `be4a656fb`, the linked WebGPU Make fixture returned success from
+`make -q` after selecting either `TOWERC=/usr/bin/false` or a scaffolding
+root without Foundation. An empty output directory returned 1 in both
+cases. The prior compiler depfile listed the old inputs but could not tell
+Make which compiler, SDK or top-level entry the caller selected next.
+
+Recovered the eight WebIDL project entries from the Modules handoff
+`f7ecaf271`. Each entry imports the shared Tower build function. Its Make
+adapter resolves bare compiler names on PATH, tracks the native bootstrap
+separately and consults the guest selection recorded in the previous
+depfile. The provider audit executes the project's description mode.
+The build-choice inventory records the remaining native and manifest inputs.
+
+On the Library Linux x64 host with the pinned compiler, a fresh build of
+each of the eight guests matched the previous Make recipe byte for byte.
+Appending an exported integer function to each guest changed its Wasm.
+Each edited output matched an independent clean build. In a sequential
+pass the eight edits took 7.514 s in total and eight independent clean
+builds took 13.360 s, including compilation of the host project on clean
+builds. Each unchanged query succeeded. The linked fixture exercised
+switching from a forwarding entry to its own dependency. Retargeting the
+guest compiler, native bootstrap or scaffolding root symlink required a
+new build. A false compiler or missing grammar failed, and restoring all
+three selections reproduced the original Wasm. A bare compiler name also
+passed the linked Node check and the selection test.
+
+After reconciliation with the parser bootstrap at `89793faa3`, the
+packaging test caught a missing host-tool binding in its isolated copy.
+The original fixture reproduced Node's `ERR_MODULE_NOT_FOUND` for
+`scripts/linux-tool.mjs`. Adding that dependency to its file list passed
+the same deployment test with Node 22.23.5 and the release asset packager.
