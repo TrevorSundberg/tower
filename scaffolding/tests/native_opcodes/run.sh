@@ -16,6 +16,11 @@ case "$target" in
 esac
 flags=(--target "$target" --emit object --jobs 1 --foundation scaffolding/foundation.tower)
 runtime="$(dirname "$tc")/share/tower/runtime-$suffix.ll"
+configured="$work/configured-project"
+# The entry owns the ordinary and retained profile choices. Keep this shell
+# script responsible for target assembly and differential linking only.
+# This driver is a native host executable even when the fixture target is wasm.
+"$tc" "$f/configured/project.tower" --target x86_64-pc-linux-gnu --cc clang -o "$configured"
 "$tc" "$f/check.tower" "${flags[@]}" --optimized-ir "$work/check.ll" -o "$work/check.o"
 exports=tower_allocate,tower_reallocate,tower_deallocate,platform_write,tower_trap
 if [[ $suffix = wasm32 ]]; then exports+=,malloc,realloc,free; fi
@@ -30,8 +35,14 @@ fi
 for fixture in bulk_expression parity; do
     base="$work/$fixture"
     source="scaffolding/tests/whole_program_${fixture}_fixture.tower"
-    "$tc" "$source" "${flags[@]}" --optimized-ir "$base.plain.ll" -o "$base.plain.o"
-    "$tc" "$source" "${flags[@]}" --execution-profile "$f/execution.profile" --raw-ir "$base.raw.ll" --optimized-ir "$base.cells.ll" -o "$base.o"
+    configured_work="$work/configured-$fixture"
+    mkdir -p "$configured_work"
+    (cd "$configured_work" && TOWERC="$tc" TOWER_FIXTURE="$root/$source" TOWER_OPCODE_TARGET="$target" "$configured")
+    mv "$configured_work/plain.o" "$base.plain.o"
+    mv "$configured_work/plain.ll" "$base.plain.ll"
+    mv "$configured_work/retained.o" "$base.o"
+    mv "$configured_work/retained.raw.ll" "$base.raw.ll"
+    mv "$configured_work/retained.cells.ll" "$base.cells.ll"
     opt -passes=verify -disable-output "$base.cells.ll"
     if [[ $fixture = bulk_expression ]]; then args=(parser 41 83 1); else args=(parity 12 14 1); fi
     if [[ $suffix = linux-x64 ]]; then
@@ -57,8 +68,10 @@ if [[ $suffix = linux-x64 ]]; then
     fi
     grep -q 'Expected changed site to dispatch' "$work/wrong-dispatch.log"
     for name in branch_arms heap_move; do
-        if "$tc" "scaffolding/tests/whole_program_${name}_fixture.tower" "${flags[@]}" \
-            --execution-profile "$f/execution.profile" -o "$work/$name.o" > "$work/$name.log" 2>&1; then
+        negative_work="$work/configured-$name"
+        mkdir -p "$negative_work"
+        if (cd "$negative_work" && TOWERC="$tc" TOWER_FIXTURE="$root/scaffolding/tests/whole_program_${name}_fixture.tower" \
+            TOWER_OPCODE_TARGET="$target" "$configured") > "$work/$name.log" 2>&1; then
             echo "Unexpected admission of $name" >&2; exit 1
         fi
         grep -Eq 'Unsupported optimized temporal instruction|Native temporal conditional requires' "$work/$name.log"

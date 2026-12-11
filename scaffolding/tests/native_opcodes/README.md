@@ -22,6 +22,14 @@ bash scaffolding/tests/native_opcodes/run.sh build/opcode-compiler/towerc build/
 Each fixture produces plain and instrumented LLVM, both guest objects, a
 Linux executable and an occurrence trace. To inspect a single module use
 
+The native check itself builds `configured/project.tower`. Its `plain.tower`
+and `retained.tower` imports configure the same `guest.tower` dependency with
+different `RecordOpcodes` module properties. The entry reads
+`TOWER_FIXTURE` and emits both objects, raw LLVM and optimized LLVM. Reversing
+the two imports produces the same object bytes. The retained profile is
+therefore selected by Tower source while the standalone compiler invocation
+below remains useful for inspecting the profile-file ABI.
+
 ```sh
 build/opcode-compiler/towerc scaffolding/tests/whole_program_bulk_expression_fixture.tower \
   --target x86_64-pc-linux-gnu --emit object \

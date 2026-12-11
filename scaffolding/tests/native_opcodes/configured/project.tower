@@ -1,0 +1,18 @@
+import tower;
+import plain;
+import retained;
+
+extern fn getenv(key: u8*): u8*;
+extern fn exit(code: i32): void;
+
+fn build(): bool {
+    var tool = getenv("TOWERC") ?? "towerc";
+    var source = getenv("TOWER_FIXTURE") ?? "scaffolding/tests/whole_program_bulk_expression_fixture.tower";
+    var target = getenv("TOWER_OPCODE_TARGET") ?? "x86_64-pc-linux-gnu";
+    var plain_options: u8*[3] = {"--optimized-ir", "plain.ll", null};
+    var retained_options: u8*[5] = {"--raw-ir", "retained.raw.ll", "--optimized-ir", "retained.cells.ll", null};
+    return plain_object(tool, source, target, "plain.o", &plain_options[0])
+        && retained_object(tool, source, target, "retained.o", &retained_options[0], -1) == 0;
+}
+
+exit(build() ? 0 : 1);

@@ -217786,3 +217786,8 @@ All 3,761 changed lines involve one of those keywords; none separates a call
 from its `(`. `examples/increment.tower` and the literal formatter input stay
 unchanged. The feature case now expects `for (`, `foreach (var &item in items)`
 and `return (a + 1) * 2`. Sources are not reformatted here.
+### Native opcode profile selection in Tower source
+
+The native-opcode differential check now builds `scaffolding/tests/native_opcodes/configured/project.tower` before compiling its fixtures. The entry imports `plain.tower` and `retained.tower`, each configuring the same `guest.tower` dependency with a distinct `RecordOpcodes` module property. `guest.tower` translates the retained property into the existing `tower.temporal.opcodes.v1` profile-file ABI through an inherited Linux memfd. The shell driver supplies only the selected source and target, then links the ordinary and retained objects. It no longer selects `execution.profile` for this fixture. Scalar and frame checks still use their sidecars for their independent direct compiler tests.
+
+On the published bootstrap, the native-opcode run passed both `bulk_expression` and `parity`, including raw and optimized LLVM verification, differential executable traces, swapped-dispatch rejection and unsupported branch/heap rejection. The ordinary object digest was `ec26ebe6b93154acad7964c34890fb3afef2e216133afe12624a0fa6aef577a0`; the retained object digest was `873bf77f448f34048b5e73c935aec67fa6da75417164dffa13921dd85c4a90e3`. Reversing the importer order produced the same two bytes. Evidence is `library-scratch/opcode-handoff-f9a4d1ac7/objects.tsv`.
