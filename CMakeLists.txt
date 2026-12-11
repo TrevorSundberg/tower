@@ -81,6 +81,22 @@ endif()
 
 option(TOWER_NATIVE "Build Tower's native compiler/linker driver against an installed LLVM" OFF)
 if(TOWER_NATIVE)
+  set(builtin_entry "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tools/builtin_modules.tower")
+  set(builtin_inventory "${CMAKE_CURRENT_BINARY_DIR}/builtin_modules.txt")
+  set(builtin_command "${TOWER_BOOTSTRAP_COMPILER}" "${builtin_entry}" --jobs 1 --interpret
+    -o "${builtin_inventory}" --depfile "${builtin_inventory}.d")
+  execute_process(COMMAND ${builtin_command} OUTPUT_VARIABLE builtin_paths COMMAND_ERROR_IS_FATAL ANY)
+  file(WRITE "${builtin_inventory}" "${builtin_paths}")
+  # A new import can change which resources configure_file must install. Let the
+  # generator read Tower's depfile before deciding whether to rerun CMake.
+  add_custom_command(OUTPUT "${builtin_inventory}"
+    COMMAND ${builtin_command} > "${builtin_inventory}.tmp"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${builtin_inventory}.tmp" "${builtin_inventory}"
+    COMMAND "${CMAKE_COMMAND}" -E rm -f "${builtin_inventory}.tmp"
+    DEPENDS "${builtin_entry}" "${TOWER_BOOTSTRAP_COMPILER}"
+    DEPFILE "${builtin_inventory}.d" VERBATIM)
+  add_custom_target(tower-builtin-catalog DEPENDS "${builtin_inventory}")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${builtin_inventory}")
   find_package(LLVM REQUIRED CONFIG)
   if(TOWER_SANITIZER AND NOT LLVM_PACKAGE_VERSION MATCHES "^19\\.")
     message(FATAL_ERROR "Tower sanitizer mode requires LLVM 19; configured package is ${LLVM_PACKAGE_VERSION}")
@@ -88,8 +104,6 @@ if(TOWER_NATIVE)
   # Relocatable resources include the generated Tower runtime target artifacts.
   file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/share/tower")
   # Production resource ownership is independent of the caller's test file rule.
-  set(builtin_inventory "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/builtin_modules.txt")
-  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${builtin_inventory}")
   file(STRINGS "${builtin_inventory}" builtin_modules)
   foreach(resource IN LISTS builtin_modules)
     configure_file("scaffolding/${resource}" "share/tower/${resource}" COPYONLY)

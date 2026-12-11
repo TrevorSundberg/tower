@@ -28,7 +28,7 @@ function releaseWorkers() {
   }, 0);
   let cpuLimit = affinity;
   let memoryLimit = Math.min(totalmem(), process.constrainedMemory() || Infinity);
-  if (cpuLimit < 9) return 2;
+  if (affinity < 8) return 2;
   const groups = read('/proc/self/cgroup').split('\n').map(line => line.match(/^\d+:([^:]*):(.*)$/));
   const unified = existsSync('/sys/fs/cgroup/cgroup.controllers');
   for (const controller of ['cpu', 'memory']) {
@@ -58,7 +58,10 @@ function releaseWorkers() {
       group = dirname(group);
     }
   }
-  if (cpuLimit < 9) return 2;
+  // A fractional eight-core grant runs the measured four-worker release
+  // suite. Keep the lower worker count for smaller grants and memory limits.
+  if (cpuLimit < 9) return cpuLimit >= 7.5 && memoryLimit >= 2 * memoryFloor &&
+    Number(process.env.TOWER_BUILD_JOBS) >= 8 ? 4 : 2;
   if (affinity < 12 || cpuLimit < 11.5) {
     if (Number(process.env.TOWER_BUILD_JOBS) < 8 || memoryLimit < 2 * memoryFloor) return 3;
     return memoryLimit >= 40 * 1024 ** 3 ? 5 : 4;
