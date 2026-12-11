@@ -127,7 +127,9 @@ Block locals retain their ordinary lexical scope.
 `comptime` runs the Foundation interpreter with explicit target data. Results can
 include numbers, booleans, typed null pointers, noncapturing function references
 and fixed-layout aggregates. A function returning `i32*` can return null across
-this boundary. Returning the address of a local produces a compile-time diagnostic. Evaluation may suspend on a
+this boundary. An address of heap storage or of a string literal relocates that
+storage into the program, as described under [compile-time value goals](#compile-time-value-goals).
+Returning the address of a local produces a compile-time diagnostic. Evaluation may suspend on a
 pending staged value; nested values are demanded only when execution reaches them.
 An explicit stage can use loops, local storage and private heap allocations.
 The evaluator checks heap access bounds and initialization and enforces an
@@ -299,8 +301,7 @@ var seven = comptime(decimal_digit("7"));
 ```
 
 Use `copy` into a local buffer when staged code needs to change those bytes.
-Returning the literal pointer itself still produces a non-relocatable pointer
-diagnostic. Heap-backed results also require target-owned storage.
+A literal address in the result relocates the literal's bytes, as described below.
 
 Inside an explicit stage, ordinary `alloc`, `realloc` and `free` operate on
 the invocation's heap. A helper can build a graph, follow its shared or cyclic
@@ -319,8 +320,44 @@ var digit = comptime(digit_from_buffer());
 ```
 
 New allocation bytes require initialization before a read. Growing a buffer
-preserves the initialization state of the retained bytes. Returning a live
-allocation's pointer still produces a diagnostic at the stage expression.
+preserves the initialization state of the retained bytes.
+
+A stage can also return an address. Each live allocation or string literal
+that the result reaches through typed pointer fields becomes program storage
+with the allocation's element type and length. Its initialized bytes are
+copied there. Every address keeps its allocation and byte offset, including
+interior and one-past addresses, so shared edges and cycles survive.
+
+```tower
+struct Node { value: i32; left: Node*; right: Node*; }
+fn graph(): Node* {
+    var a = alloc(Node, 2);
+    var b = alloc(Node, 1);
+    a[0] = { value: 9, left: null, right: null };
+    a[1] = { value: 2, left: b, right: b };
+    b[0] = { value: 31, left: &a[1], right: &a[0] };
+    return &a[1];
+}
+var root = comptime(graph());
+```
+
+Here `root.left == root.right`, `root.left.left == root` and
+`root.left.right + 1 == root`. The storage lives for the whole program and
+the program may write to it. Do not pass it to `free` or `realloc`.
+A `comptime` inside a function body yields the same storage on every call.
+Function values and captured syntax handles inside the storage keep their
+bindings.
+
+The stage expression reports an address that cannot be relocated. That
+includes a local of the finished evaluation, freed storage, an address
+stored in non-pointer data, pointer bytes not written as an address, an
+address inside a scalar or padding, and storage whose address the stage
+converted to an integer. Another stage cannot read relocated storage yet.
+
+Relocated storage shares the 4 MiB module storage limit, and one allocation
+can hold at most 1,048,576 elements. Each initialized scalar becomes one
+store in the generated Foundation. A 64 KiB byte buffer compiles; 128 KiB
+exceeds the compiler's current node budget.
 
 The intended compile-time model accepts arbitrary Tower values: structs, buffers,
 containers, trees and parse trees, shared compiler entities/graphs, functions and

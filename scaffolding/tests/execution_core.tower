@@ -233,6 +233,24 @@ fn execution_structure_binding_tests(modules: void*): void {
     execution_check(changed && execution_structure(original.program.root, reconstructed.program.root), "binding restoration recovers exact correspondence");
 }
 
+// Storage reached from staged results: shared and cyclic edges, literals,
+// callbacks and interior addresses on both engines and pointer widths.
+fn execution_staged_storage_tests(modules: void*): void {
+    var source = "import tower; import tests.comptime_storage;";
+    var graph: ExecutionSession = default;
+    var fast: ExecutionSession = default;
+    defer execution_session_close(&graph);
+    defer execution_session_close(&fast);
+    execution_compile(&graph, source, 4, modules);
+    execution_compile(&fast, source, 8, modules);
+    execution_check(execution_session_start(&graph) && execution_session_fast(&fast), "Staged storage engines start");
+    execution_run(&graph, 1000, 100000);
+    execution_run(&fast, 1000, 100000);
+    execution_check(execution_text(&graph.output, "0\n") && execution_text(&fast.output, "0\n"),
+        "Graph and Fast keep relocated staged storage identities");
+    execution_roundtrip(&graph, modules, false);
+}
+
 fn execution_roundtrip(original: ExecutionSession*, modules: void*, structural: bool): void {
     var text: FormatResult;
     var again: FormatResult;
@@ -485,6 +503,7 @@ fn execution_core_tests(modules: void*): void {
     execution_generic_tests(modules);
     execution_target_tests(modules);
     execution_syntax_snapshot_tests(modules);
+    execution_staged_storage_tests(modules);
     puts("Quoted identifier round trip");
     execution_compile(&session, "import tower; fn `add-one`(`odd name`: i32): i32 { var `var`: i32 = `odd name` + 1; return `var`; } var `x-y`: i32 = `add-one`(41); print(`x-y`);", 4, modules);
     execution_run(&session, 7, 10000);

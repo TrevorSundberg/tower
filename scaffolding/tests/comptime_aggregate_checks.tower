@@ -9,10 +9,13 @@ fn aggregate_capture_tests(modules: void*, root: u8*): void {
 
 fn comptime_aggregate_tests(modules: void*, root: u8*): void {
     staged_aggregate_values(modules, root);
+    staged_storage_values(modules, root);
+    aggregate_reject_heap_access(modules, root);
+    aggregate_reject_relocation(modules, root);
     aggregate_reject_uninitialized(modules, root);
     aggregate_reject_raw_pointer(modules, root);
     aggregate_reject_output(modules, root);
     aggregate_reject_dependency_cycle(modules, root);
     aggregate_reject_forged_callback(modules, root);
-    puts("Staged aggregates: nested fields, arrays, exact bits, typed callbacks, Foundation and workers pass.");
+    puts("Staged aggregates: nested fields, arrays, exact bits, typed callbacks, relocated storage, Foundation and workers pass.");
 }

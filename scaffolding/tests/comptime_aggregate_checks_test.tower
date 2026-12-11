@@ -51,15 +51,38 @@ fn aggregate_reject_uninitialized(modules: void*, root: u8*): void {
     execution_reject_file(modules, root, "/tests/aggregate_rejections/uninitialized.tower", "uninitialized");
 }
 
+fn staged_storage_values(modules: void*, root: u8*): void {
+    comptime_aggregate_source_tests(modules, root, "/tests/comptime_storage.tower");
+}
+
 fn aggregate_reject_raw_pointer(modules: void*, root: u8*): void {
-    execution_reject_file(modules, root, "/tests/aggregate_rejections/raw_pointer.tower", "non-relocatable raw pointer");
-    execution_reject_file(modules, root, "/tests/aggregate_rejections/pointer_result.tower", "non-relocatable raw pointer");
-    struct_value_reject(modules, "import tower; var p = comptime(\"text\");", "non-relocatable raw pointer");
+    execution_reject_file(modules, root, "/tests/aggregate_rejections/raw_pointer.tower", "local storage of the finished evaluation");
+    execution_reject_file(modules, root, "/tests/aggregate_rejections/pointer_result.tower", "local storage of the finished evaluation");
     struct_value_reject(modules, "import tower; fn f(p: u8*): u8 { fill(p, 0, 1); return p[0]; } var n = comptime(f(\"A\"));",
         "Compile-time evaluation cannot modify a string literal");
     struct_value_reject(modules, "import tower; fn f(p: u8*, other: u8*): u8 { return p[2]; } var n = comptime(f(\"A\", \"B\"));",
         "Compile-time access is outside a string literal or live local storage");
-    struct_value_reject(modules, "import tower; var p = comptime(alloc(u8, 1));", "non-relocatable raw pointer");
+}
+
+fn aggregate_reject_relocation(modules: void*, root: u8*): void {
+    struct_value_reject(modules, "import tower; fn f(): u8* { var p = alloc(u8, 4); free(p); return p; } var p = comptime(f());",
+        "freed or unallocated heap storage");
+    struct_value_reject(modules, "import tower; fn f(): u8* { var p = alloc(u8, 4); p[0] = convert(u8, bits(usize, p) & 1); return p; } var p = comptime(f());",
+        "converted an address to an integer");
+    struct_value_reject(modules, "import tower; fn f(): u8* { var p = alloc(u8, 16); *bits(u8**, p) = p; return p; } var p = comptime(f());",
+        "address in non-pointer data");
+    struct_value_reject(modules, "import tower; fn f(): u8** { var p = alloc(u8*, 1); fill(p, 1, sizeof(u8*)); return p; } var p = comptime(f());",
+        "not stored as an address");
+    struct_value_reject(modules, "import tower; fn f(): u8* { var p = alloc(i32, 1); p[0] = 5; return bits(u8*, p) + 1; } var p = comptime(f());",
+        "inside a scalar of relocated storage");
+    struct_value_reject(modules, "import tower; struct S { a: u8; b: i32; } fn f(): u8* { var p = alloc(S, 1); p[0] = { a: 1, b: 2 }; return bits(u8*, p) + 1; } var p = comptime(f());",
+        "padding in relocated storage");
+    struct_value_reject(modules, "import tower; fn f(): u8* { return alloc(u8, 1048577); } var p = comptime(f());",
+        "more than 1,048,576 elements");
+    struct_value_reject(modules, "import tower; fn f(): u64* { return alloc(u64, 524288); } var p = comptime(f());",
+        "exceeds the 4 MiB module storage limit");
+    struct_value_reject(modules, "import tower; fn f(): i32* { var p = alloc(i32, 1); p[0] = 4; return p; } var p = comptime(f()); fn g(q: i32*): i32 { return *q; } var n = comptime(g(p));",
+        "storage relocated by another stage");
 }
 
 fn aggregate_reject_heap_access(modules: void*, root: u8*): void {
@@ -90,6 +113,8 @@ fn aggregate_reject_forged_callback(modules: void*, root: u8*): void {
 
 test() { execution_source_case(aggregate_capture_values); }
 test() { execution_source_case(staged_aggregate_values); }
+test() { execution_source_case(staged_storage_values); }
+test() { execution_source_case(aggregate_reject_relocation); }
 test() { execution_source_case(aggregate_reject_heap_access); }
 test() { execution_source_case(aggregate_reject_uninitialized); }
 test() { execution_source_case(aggregate_reject_raw_pointer); }

@@ -7,6 +7,18 @@ import .library.vector;
 import .library.work_graph;
 import .library.work_budget_types;
 
+// A module declaration generated for an explicit stage's result. An object
+// receives one live allocation or string literal; a reference holds one
+// published address so every consumer reads an ordinary operand.
+struct SemanticStagedStorage {
+    declaration: void*;
+    value: void*; // Object initializer, or the reference's address expression.
+    address: u64; // First evaluator byte of an object.
+    bytes: u64;
+    object: bool;
+    built: bool;
+}
+
 struct SemanticEvaluation {
     kernel: CompilerKernel;
     ticket: WorkTicket;
@@ -31,4 +43,6 @@ struct SemanticEvaluation {
     leaves: vector(IMValueProjection);
     aggregate_type: FoundationType;
     aggregate: bool;
+    // Discovery order from the result's leaves, before invocation disposal.
+    storage: vector(SemanticStagedStorage);
 }

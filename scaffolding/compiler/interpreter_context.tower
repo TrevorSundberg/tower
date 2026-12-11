@@ -32,6 +32,25 @@ fn ix_initialize_frame(m: IMExecution*, base: usize, size: usize): bool {
     return true;
 }
 
+// Strict byte states. A reference byte belongs to an address, function value
+// or type value written by a typed store; copies keep the state, data stores
+// replace it. Staged relocation uses it to find every stored address.
+var IMByteData: u8 = 1;
+var IMByteReference: u8 = 2;
+
+// Borrow the strict states of a live local or heap range. Literals have none.
+export fn ix_state_bytes(m: IMExecution*, address: u64, size: usize): u8* {
+    if !ix_strict(m) || address >= convert(u64, InterpreterHeapBytes) { return null; }
+    var bytes = &m.context.initialized;
+    if address >= convert(u64, InterpreterStackBytes) {
+        bytes = &m.context.heap_initialized;
+        address -= convert(u64, InterpreterStackBytes);
+    }
+    var limit = convert(u64, bytes.length);
+    if address > limit || convert(u64, size) > limit - address { return null; }
+    return bytes.data + convert(usize, address);
+}
+
 fn ix_initialized(m: IMExecution*, address: u64, size: usize, writing: bool, offset: usize): bool {
     if !ix_strict(m) {
         return true;
@@ -69,7 +88,7 @@ fn ix_initialized(m: IMExecution*, address: u64, size: usize, writing: bool, off
     var i: usize = 0;
     while i < size {
         if writing {
-            bytes.data[first + i] = 1;
+            bytes.data[first + i] = IMByteData;
         } else {
             if bytes.data[first + i] == 0 {
                 ix_fail(m, heap ? "Compile-time evaluation reads uninitialized heap storage"

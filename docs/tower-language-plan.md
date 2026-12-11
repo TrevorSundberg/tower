@@ -847,11 +847,43 @@ can be returned directly or inside records. A stage can read literal strings,
 copy their bytes into local storage and report an evaluated message with
 `trap`. Explicit stages can allocate, resize and free temporary storage. A graph
 with two shared child edges and a back edge can produce an inline summary.
-Literal and heap addresses have invocation lifetime. Publishing a nonzero raw
-pointer still requires a target relocation and currently produces a diagnostic.
 Stage arithmetic uses the deterministic scalar evaluator under
 both numeric modes. Same-target replay should reproduce the same graph
 for identical inputs. Target-specific layout can differ across targets.
+
+Implemented relocation, December 2026: an explicit stage's result can hold
+addresses of its heap allocations and string literals. Publication follows
+typed pointer fields from the result and records each reached allocation once.
+Each becomes a generated module array of the allocation's element type and
+length, placed after the leading functions and types and before every module
+statement. Each initialized leaf gets one store through an element and field
+place, such as `vt_1[0].left = &vt_2[0];`. Uninitialized bytes stay
+uninitialized. An address becomes an element and field projection of that
+array, reinterpreted with `bits` only when the pointer type differs. Each result
+leaf reads a generated pointer declaration, so its consumers keep a single
+ordinary operand. The interpreter marks the bytes of every typed address store,
+and copies keep the mark. Function references and syntax handles in the storage
+relocate as ordinary leaves. The [storage fixture](../scaffolding/tests/comptime_storage.tower)
+and the [JSON snapshot fixture](../scaffolding/tests/syntax_snapshot_member.tower)
+cover shared edges, a cycle, interior and one-past addresses, a reallocated
+buffer, literals, callbacks and captured members.
+
+Diagnosed at the stage expression: a local of the finished evaluation, freed
+storage, an address in non-pointer data, a pointer field with bytes that were
+not stored as an address, an address inside a scalar or padding, and storage
+after the stage converted an address to an integer. Optional known-value
+inference keeps the non-relocatable pointer diagnostic. Relocated storage is
+static and writable; the program must not free it. A later stage cannot yet
+read a relocated result; the diagnostic names the captured binding. The 4 MiB
+module storage limit and the 1,048,576-element array limit apply at the stage
+expression. One store per scalar admits a 64 KiB byte buffer; 128 KiB
+exceeds the compiler's node budget.
+
+Future graph materialization: static target data instead of startup stores,
+compact byte runs, read-only or explicitly owned promoted storage, relocation
+for library objects (which reject top-level variables today), addresses
+reached only through integers or untyped bytes, process-local capabilities,
+and embedded ECS snapshots with traversable entities and components.
 
 ## Coroutines, threads and job-group completion
 

@@ -1,0 +1,63 @@
+import tower;
+
+// Storage reached from an explicit stage's result becomes program storage.
+// Shared edges, cycles, interior addresses and literals keep their identity.
+struct Node { value: i32; left: Node*; right: Node*; }
+enum Mode: u8 { Idle, Busy }
+struct Named { name: u8*; next: Named*; apply: function(i32, i32); mode: Mode; }
+struct Window { first: u8*; end: u8*; }
+
+fn graph(): Node* {
+    var a = alloc(Node, 2);
+    var b = alloc(Node, 1);
+    a[0] = { value: 9, left: null, right: null };
+    a[1] = { value: 2, left: b, right: b };
+    b[0] = { value: 31, left: &a[1], right: &a[0] };
+    return &a[1];
+}
+fn twice(value: i32): i32 { return value * 2; }
+fn names(): Named {
+    var tail = alloc(Named, 1);
+    tail[0] = { name: "tail", next: null, apply: twice, mode: Mode.Busy };
+    return { name: "head", next: tail, apply: null, mode: Mode.Idle };
+}
+fn window(): Window {
+    var text = alloc(u8, 2);
+    copy(text, "7", 2);
+    text = realloc(u8, text, 8);
+    fill(text + 2, 5, 6);
+    return { first: text, end: text + 8 };
+}
+fn total(): i32* {
+    var p = alloc(Node, 1);
+    p[0] = { value: 40, left: null, right: null };
+    return &p[0].value;
+}
+// Each evaluation of this body reads the same storage from one stage.
+fn shared(): Node* { return comptime(graph()); }
+// Cleanup copies on each exit path read the stage's storage too.
+fn deferred(early: bool): i32 {
+    var result = 0;
+    {
+        defer { var p = comptime(total()); result = *p; }
+        if early { return result; }
+    }
+    return result;
+}
+
+var failures = 0;
+var root = comptime(graph());
+if root.left != root.right || root.left.left != root || root.left.right + 1 != root { failures++; }
+if root.value + root.left.value + root.left.right.value != 42 || root.left.right.left != null { failures++; }
+if shared() != shared() || shared() == root { failures++; }
+root.left.value += 1;
+if root.left.left.left.value != 32 || shared().left.value != 31 { failures++; }
+var named = comptime(names());
+if named.name[0] != 104 || named.name[4] != 0 || named.apply != null { failures++; }
+if named.next.name[3] != 108 || named.next.next != null || named.next.apply(21) != 42 || named.next.mode != Mode.Busy { failures++; }
+var window_value = comptime(window());
+if window_value.first + 8 != window_value.end || window_value.first[0] != 55 { failures++; }
+if window_value.first[1] != 0 || window_value.first[7] != 5 { failures++; }
+var value = comptime(total());
+if *value != 40 || bits(Node*, value).value != 40 || deferred(false) != 40 || deferred(true) != 0 { failures++; }
+print(failures);

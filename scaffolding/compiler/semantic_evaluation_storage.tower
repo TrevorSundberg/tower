@@ -1,0 +1,431 @@
+import tower;
+import semantic_context_types;
+import semantic_evaluation_types;
+import foundation_tags;
+import foundation_types;
+import semantic_context;
+import semantic_control;
+import semantic_types;
+import semantic_support;
+import semantic_expressions;
+import semantic_layout;
+import semantic_evaluation;
+import interpreter_types;
+import interpreter_context_types;
+import .library.vector;
+import .library.work_vector_types;
+import .library.work_budget_types;
+
+extern fn ix_bytes(m: IMExecution*, address: u64, count: usize, offset: usize): u8*;
+extern fn ix_state_bytes(m: IMExecution*, address: u64, size: usize): u8*;
+
+// Matches the interpreter's byte state for an address written by a typed store.
+var StagedReferenceByte: u8 = 2;
+
+fn sem_staged_execution(result: SemanticEvaluation*): IMExecution {
+    return { state: &result.invocation.state, context: &result.invocation.context };
+}
+
+// Find the live extent that contains an address or ends exactly at it.
+// Strict extents are sorted by start and separated by a guard byte.
+fn sem_staged_extent(map: work_vector(IMEntry)*, address: u64, extent: IMEntry*): bool {
+    var low: usize = 0;
+    var high = map.length;
+    while low < high {
+        var middle = low + (high - low) / 2;
+        if map.data[middle].key <= address { low = middle + 1; } else { high = middle; }
+    }
+    if low == 0 { return false; }
+    *extent = map.data[low - 1];
+    return address - extent.key <= extent.value;
+}
+
+// Each live allocation or literal reached from the result becomes one object,
+// whatever path first reaches it. Returns its storage index plus one.
+fn sem_staged_object(c: SemanticContext*, result: SemanticEvaluation*, address: u64): usize {
+    if !sem_ok(c) { return 0; }
+    var literal = address >= convert(u64, InterpreterHeapBytes);
+    if address < convert(u64, InterpreterStackBytes) {
+        sem_fail(c, result.subject, "Compile-time result refers to local storage of the finished evaluation");
+        return 0;
+    }
+    var extent: IMEntry = default;
+    var found = literal ? sem_staged_extent(&result.invocation.state.allocations, address, &extent)
+        : sem_staged_extent(&result.invocation.context.heap_extents, address, &extent);
+    if !found || literal != (extent.key >= convert(u64, InterpreterHeapBytes)) {
+        sem_fail(c, result.subject, "Compile-time result refers to freed or unallocated heap storage");
+        return 0;
+    }
+    for (var i: usize = 0; i < result.storage.length; i++) {
+        if result.storage.data[i].object && result.storage.data[i].address == extent.key { return i + 1; }
+    }
+    if result.invocation.context.address_exposed {
+        sem_fail(c, result.subject, "Compile-time storage cannot be relocated after the evaluation converted an address to an integer");
+        return 0;
+    }
+    var element = sem_type_value(c, SU8, 0, null);
+    if !literal {
+        var allocation: IMEntry = default;
+        sem_require(sem_staged_extent(&result.invocation.context.heap_types, extent.key, &allocation) && allocation.key == extent.key);
+        element = sem_get(bits(void*, convert(usize, allocation.value))).element;
+    }
+    var count = extent.value / convert(u64, semantic_size(&element));
+    if count > FoundationArrayLengthLimit {
+        sem_fail(c, result.subject, "Compile-time storage with more than 1,048,576 elements cannot be relocated");
+        return 0;
+    }
+    // A zero-length allocation still has an address and no readable element.
+    var array = sem_array_intern(c, &element, count == 0 ? 1 : convert(usize, count), result.subject);
+    if array == null { return 0; }
+    var declaration = sem_control_node(c, result.subject, KDeclare);
+    if declaration == null { return 0; }
+    var global = sem_get(declaration);
+    global.global = true;
+    global.type = *array;
+    var entry: SemanticStagedStorage = { declaration: declaration, address: extent.key, bytes: extent.value, object: true, ..default };
+    if !vector_push(&result.storage, entry) { sem_type_resource(c, result.subject, WorkBudgetError.Memory); return 0; }
+    return result.storage.length;
+}
+
+// Whether a chain of first elements and fields at offset zero has this type.
+fn sem_staged_prefix(type: FoundationType*, target: FoundationType*): bool {
+    if semantic_type_equal(type, target) { return true; }
+    if type.pointers != 0 || (type.scalar != SArray && type.scalar != SStruct) { return false; }
+    var record = sem_get(type.record);
+    if type.scalar == SArray { return sem_staged_prefix(&record.element, target); }
+    if record.items.length == 0 { return false; }
+    var first = sem_get(record.items.data[0]);
+    return first.byte_offset == 0 && sem_staged_prefix(&first.type, target);
+}
+
+// Spell a relocated address as the element and field projections a program
+// would write, then reinterpret it only when the pointer has another type.
+fn sem_staged_address(c: SemanticContext*, result: SemanticEvaluation*, parent: void*, index: usize, address: u64, pointer: FoundationType*): void* {
+    var object = result.storage.data[index];
+    var offset = address - object.address;
+    var place = sem_control_read(c, parent, object.declaration);
+    if place == null { return null; }
+    var target = *pointer;
+    target.pointers--;
+    var first = true;
+    loop {
+        var type = sem_get(place).type;
+        if type.pointers != 0 || (type.scalar != SArray && type.scalar != SStruct) { break; }
+        if offset == 0 && !first && !sem_staged_prefix(&type, &target) { break; }
+        if offset == 0 && semantic_type_equal(&type, &target) { break; }
+        var record = sem_get(type.record);
+        var step = sem_control_node(c, parent, type.scalar == SArray ? KIndex : KField);
+        if step == null { return null; }
+        var projection = sem_get(step);
+        projection.left = place;
+        if type.scalar == SArray {
+            var stride = convert(u64, semantic_size(&record.element));
+            var element = offset / stride;
+            // The top-level array admits the one-past address of its storage.
+            if element > convert(u64, record.length) || element == convert(u64, record.length) && (!first || offset % stride != 0) {
+                sem_fail(c, result.subject, "Compile-time result refers outside relocated storage");
+                return null;
+            }
+            projection.right = sem_surface_constant(c, step, sem_type_new(c, SUSize, 0, null), element);
+            if projection.right == null { return null; }
+            sem_set_type(&projection.type, &record.element);
+            offset -= element * stride;
+            place = step;
+            if element == convert(u64, record.length) { break; }
+        } else {
+            var field: void* = null;
+            foreach (var item in &record.items) {
+                if convert(u64, sem_get(item).byte_offset) <= offset { field = item; }
+            }
+            if field == null || offset - convert(u64, sem_get(field).byte_offset) >= convert(u64, semantic_size(&sem_get(field).type)) {
+                sem_fail(c, result.subject, "Compile-time result refers to padding in relocated storage");
+                return null;
+            }
+            var member = sem_get(field);
+            projection.binding = field;
+            projection.byte_offset = member.byte_offset;
+            if !sem_set_name(c, projection, sem_name(member)) { return null; }
+            sem_set_type(&projection.type, &member.type);
+            offset -= convert(u64, member.byte_offset);
+            place = step;
+        }
+        first = false;
+    }
+    if offset != 0 {
+        sem_fail(c, result.subject, "Compile-time result refers inside a scalar of relocated storage");
+        return null;
+    }
+    var reference = sem_control_node(c, parent, KAddress);
+    if reference == null { return null; }
+    var value = sem_get(reference);
+    value.value = place;
+    sem_set_type(&value.type, &sem_get(place).type);
+    value.type.pointers++;
+    if semantic_type_equal(&value.type, pointer) { return reference; }
+    var cast = sem_control_node(c, parent, KBits);
+    if cast == null { return null; }
+    sem_get(cast).value = reference;
+    sem_set_type(&sem_get(cast).type, pointer);
+    return cast;
+}
+
+// Little-endian target bytes. Uninitialized bytes of a partly written
+// scalar are zero, so the emitted value never depends on evaluator reuse.
+fn sem_staged_bits(data: u8*, state: u8*, size: usize): u64 {
+    var value: u64 = 0;
+    for (var i = size; i != 0; i--) {
+        value <<= 8;
+        if state == null || state[i - 1] != 0 { value |= convert(u64, data[i - 1]); }
+    }
+    return value;
+}
+
+// Literal bytes are always initialized; they have no per-byte state.
+fn sem_staged_initialized(result: SemanticEvaluation*, address: u64, size: usize): bool {
+    var execution = sem_staged_execution(result);
+    var state = ix_state_bytes(&execution, address, size);
+    if state == null { return true; }
+    for (var i: usize = 0; i < size; i++) {
+        if state[i] != 0 { return true; }
+    }
+    return false;
+}
+
+// Build the ordinary initializer for an initialized object range. Leaves
+// without any initialized byte get no store, matching a fresh allocation.
+fn sem_staged_initializer(c: SemanticContext*, result: SemanticEvaluation*, parent: void*, type: FoundationType*, address: u64): void* {
+    if !sem_ok(c) { return null; }
+    var execution = sem_staged_execution(result);
+    var size = semantic_size(type);
+    var data = ix_bytes(&execution, address, size, 0);
+    var state = ix_state_bytes(&execution, address, size);
+    sem_require(data != null && !result.invocation.state.failed);
+    var references: usize = 0;
+    for (var i: usize = 0; state != null && i < size; i++) {
+        if state[i] == StagedReferenceByte { references++; }
+    }
+    if type.pointers == 0 && (type.scalar == SStruct || type.scalar == SArray) {
+        var node = sem_control_node(c, parent, SurfaceInitializer);
+        if node == null { return null; }
+        var value = sem_get(node);
+        value.type = *type;
+        var record = sem_get(type.record);
+        var count = type.scalar == SArray ? record.length : record.items.length;
+        for (var index: usize = 0; index < count && sem_ok(c); index++) {
+            var field = type.scalar == SArray ? null : record.items.data[index];
+            var element = field == null ? &record.element : &sem_get(field).type;
+            var at = address + convert(u64, field == null ? index * semantic_size(element) : sem_get(field).byte_offset);
+            if !sem_staged_initialized(result, at, semantic_size(element)) { continue; }
+            var entry = sem_control_node(c, node, KAssign);
+            if entry == null { return null; }
+            var child = sem_staged_initializer(c, result, entry, element, at);
+            if child == null { return null; }
+            var assignment = sem_get(entry);
+            assignment.type = *element;
+            assignment.binding = field;
+            assignment.index = index;
+            assignment.value = child;
+            if field != null && !sem_set_name(c, assignment, sem_name(sem_get(field))) { return null; }
+            if !sem_push_checked(c, &value.items, entry) { return null; }
+        }
+        return sem_ok(c) ? node : null;
+    }
+    var bits_value = sem_staged_bits(data, state, size);
+    var reference = type.pointers != 0 || type.scalar == SFunction || type.scalar == SType;
+    if !reference {
+        if references != 0 {
+            sem_fail(c, result.subject, "Compile-time storage holds an address in non-pointer data; relocation requires typed pointer fields");
+            return null;
+        }
+        return sem_surface_constant(c, parent, type, bits_value);
+    }
+    if bits_value != 0 && references != size {
+        sem_fail(c, result.subject, "Compile-time pointer storage holds bytes that were not stored as an address");
+        return null;
+    }
+    if type.pointers != 0 && bits_value != 0 {
+        var index = sem_staged_object(c, result, bits_value);
+        return index == 0 ? null : sem_staged_address(c, result, parent, index - 1, bits_value, type);
+    }
+    var leaf = sem_surface_constant(c, parent, type, 0);
+    if leaf != null { sem_evaluation_value(c, result, leaf, bits_value); }
+    return sem_ok(c) ? leaf : null;
+}
+
+// Objects reached while initializing others join this evaluation in
+// discovery order, so shared and cyclic edges name one declaration each.
+fn sem_staged_build(c: SemanticContext*, result: SemanticEvaluation*): void {
+    for (var i: usize = 0; i < result.storage.length && sem_ok(c); i++) {
+        var entry = result.storage.data[i];
+        if !entry.object || entry.built { continue; }
+        result.storage.data[i].built = true;
+        var type = sem_get(entry.declaration).type;
+        var record = sem_get(type.record);
+        var element = record.element;
+        var stride = convert(u64, semantic_size(&element));
+        var node = sem_control_node(c, entry.declaration, SurfaceInitializer);
+        if node == null { return; }
+        sem_get(node).type = type;
+        for (var index: usize = 0; convert(u64, index) * stride < entry.bytes && sem_ok(c); index++) {
+            var at = entry.address + convert(u64, index) * stride;
+            if !sem_staged_initialized(result, at, semantic_size(&element)) { continue; }
+            var item = sem_control_node(c, node, KAssign);
+            if item == null { return; }
+            var child = sem_staged_initializer(c, result, item, &element, at);
+            if child == null { return; }
+            var assignment = sem_get(item);
+            assignment.type = element;
+            assignment.index = index;
+            assignment.value = child;
+            if !sem_push_checked(c, &sem_get(node).items, item) { return; }
+        }
+        result.storage.data[i].value = node;
+    }
+}
+
+// Publish a nonzero address from an explicit stage before its invocation is
+// disposed. The leaf becomes a read of a generated pointer declaration, a
+// single ordinary operand wherever the consumer already placed the value.
+fn sem_staged_reference(c: SemanticContext*, result: SemanticEvaluation*, node: void*, address: u64): void {
+    var index = sem_staged_object(c, result, address);
+    if index == 0 { return; }
+    var declaration = sem_control_node(c, result.subject, KDeclare);
+    if declaration == null { return; }
+    var value = sem_get(node);
+    var global = sem_get(declaration);
+    global.global = true;
+    global.type = value.type;
+    var expression = sem_staged_address(c, result, declaration, index - 1, address, &value.type);
+    if expression == null { return; }
+    var entry: SemanticStagedStorage = { declaration: declaration, value: expression, built: true, ..default };
+    if !vector_push(&result.storage, entry) { sem_type_resource(c, result.subject, WorkBudgetError.Memory); return; }
+    value.kind = KOperand;
+    value.constant = false;
+    value.bits = 0;
+    value.binding = declaration;
+    sem_staged_build(c, result);
+}
+
+// A capture evaluation's synthetic subject reports at its captured binding.
+fn sem_staged_source(node: void*): void* {
+    var at = node;
+    while at != null && sem_match(at) == null { at = sem_parent(at); }
+    return at ?? node;
+}
+
+// A generated declaration belongs to the explicit stage that relocated it.
+fn sem_staged_declaration(c: SemanticContext*, node: void*): bool {
+    var result = sem_evaluation_get(c, sem_parent(node));
+    if result == null { return false; }
+    foreach (var &entry in &result.storage) {
+        if entry.declaration == node { return true; }
+    }
+    return false;
+}
+
+// Module storage shares the root frame's limit. Report it at the stage.
+fn sem_staged_declare(c: SemanticContext*, subject: void*, declaration: void*): void {
+    var global = sem_get(declaration);
+    if global.type.pointers == 0 && global.type.scalar == SArray { sem_layout(c, global.type.record); }
+    if !sem_ok(c) { return; }
+    var frame = sem_get(c.program.root).frame_size;
+    var alignment = semantic_alignment(&global.type);
+    if (frame + alignment - 1) / alignment * alignment + semantic_size(&global.type) > SemanticLocalStorageLimit {
+        sem_fail(c, subject, "Relocated compile-time storage exceeds the 4 MiB module storage limit");
+        return;
+    }
+    if !sem_set_name(c, global, sem_control_name(c)) { return; }
+    sem_add_local(c, declaration);
+    if !sem_ok(c) { return; }
+    sem_push_checked(c, &sem_get(c.program.root).items, declaration);
+}
+
+// Each initialized leaf entry becomes a store through a fresh chain of element
+// and field places on the module array. Such places need no temporaries.
+fn sem_staged_stores(c: SemanticContext*, declaration: void*, path: vector(void*)*, initializer: void*): void {
+    foreach (var entry in &sem_get(initializer).items) {
+        if !sem_ok(c) || !sem_push_checked(c, path, entry) { return; }
+        var assignment = sem_get(entry);
+        if sem_get(assignment.value).kind == SurfaceInitializer {
+            sem_staged_stores(c, declaration, path, assignment.value);
+        } else {
+            var place = sem_control_read(c, entry, declaration);
+            foreach (var step in path) {
+                var outer = sem_get(place).type.scalar == SArray;
+                var projection = sem_control_node(c, entry, outer ? KIndex : KField);
+                if projection == null { return; }
+                var location = sem_get(projection);
+                var source = sem_get(step);
+                location.left = place;
+                if outer {
+                    location.right = sem_surface_constant(c, projection, sem_type_new(c, SUSize, 0, null), convert(u64, source.index));
+                    if location.right == null { return; }
+                } else {
+                    location.binding = source.binding;
+                    location.byte_offset = sem_get(source.binding).byte_offset;
+                    if !sem_set_name(c, location, sem_name(sem_get(source.binding))) { return; }
+                }
+                sem_set_type(&location.type, &source.type);
+                place = projection;
+            }
+            assignment.target = place;
+            assignment.binding = null;
+            if !sem_set_name(c, assignment, "") { return; }
+            sem_set_type(&assignment.type, sem_type_new(c, SVoid, 0, null));
+            if !sem_push_checked(c, &sem_get(c.program.root).items, entry) { return; }
+        }
+        path.length--;
+    }
+}
+
+// Generated storage and its initialization precede every module statement.
+// Evaluations publish in job order and objects in discovery order, so names
+// and layout do not depend on worker scheduling.
+fn sem_staged_storage_publish(c: SemanticContext*): void {
+    if !sem_ok(c) { return; }
+    var root = c.program.root;
+    var begin = sem_get(root).items.length;
+    var previous = c.current;
+    var prefix = c.control_prefix;
+    c.current = root;
+    c.control_prefix = "vt_";
+    defer { c.current = previous; c.control_prefix = prefix; }
+    foreach (var job in &c.evaluation_jobs) {
+        var result = bits(SemanticEvaluation*, job);
+        if result.storage.length == 0 || !result.ready.ready || result.ready.failed { continue; }
+        foreach (var &entry in &result.storage) {
+            if entry.object { sem_staged_declare(c, result.subject, entry.declaration); }
+        }
+        var path = sem_list(c);
+        if !sem_ok(c) { return; }
+        foreach (var &entry in &result.storage) {
+            if entry.object && entry.value != null { sem_staged_stores(c, entry.declaration, path, entry.value); }
+        }
+        foreach (var &entry in &result.storage) {
+            if !sem_ok(c) { return; }
+            if entry.object { continue; }
+            sem_get(entry.declaration).value = entry.value;
+            sem_staged_declare(c, result.subject, entry.declaration);
+        }
+    }
+    if !sem_ok(c) { return; }
+    // Follow the leading functions and type declarations, whose names the
+    // generated declarations can then use, and precede everything else.
+    var items = &sem_get(root).items;
+    var count = items.length - begin;
+    var first: usize = 0;
+    while first < begin && (sem_get(items.data[first]).kind == KFunction || sem_get(items.data[first]).kind == KType) { first++; }
+    if count == 0 || first == begin { return; }
+    var moved = sem_list(c);
+    if !sem_ok(c) { return; }
+    for (var i = begin; i < items.length; i++) {
+        if !sem_push_checked(c, moved, items.data[i]) { return; }
+    }
+    for (var i = begin; i != first; i--) { items.data[i + count - 1] = items.data[i - 1]; }
+    for (var i: usize = 0; i < count; i++) { items.data[first + i] = moved.data[i]; }
+    // Explicit Foundation labels record their position in this block.
+    for (var i: usize = 0; i < items.length; i++) {
+        var label = sem_get(items.data[i]);
+        if label != null && label.kind == KLabel && label.body == root { label.index = i; }
+    }
+}

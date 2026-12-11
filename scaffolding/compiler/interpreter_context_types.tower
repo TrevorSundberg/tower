@@ -58,7 +58,13 @@ struct IMContext {
     heap_bytes: work_vector(u8);
     heap_initialized: work_vector(u8);
     heap_extents: work_vector(IMEntry);
+    // Each live allocation's start maps to its alloc or realloc node, whose
+    // element type describes the storage a staged result can relocate.
+    heap_types: work_vector(IMEntry);
     literal_bytes: work_vector(u8);
+    // An explicit stage converted an address to an integer. Relocating its
+    // storage could leave that integer describing the evaluator's layout.
+    address_exposed: bool;
     dependency_kind: void*;
     value_inputs: void*;
     require_relocatable: bool;

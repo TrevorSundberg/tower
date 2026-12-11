@@ -126,6 +126,9 @@ fn ix_strict_node(m: IMExecution*, n: FoundationNode*, offset: usize): bool {
             ix_fail(m, "Compile-time function values require relocatable typed references, not representation casts", offset);
             return false;
         }
+        // An explicit stage may inspect an address numerically, but the integer
+        // would no longer describe storage relocated into the target.
+        m.context.address_exposed ||= source.type.pointers != 0 && n.type.pointers == 0 && n.type.scalar != SBool;
     }
     // Optional source folding must not substitute an interpreter stack address
     // or an address comparison for a result obtained in another execution.
@@ -353,7 +356,12 @@ fn ix_load_bytes(m: IMExecution*, address: u64, size: usize, offset: usize): u64
 }
 
 export fn ix_write(m: IMExecution*, address: u64, value: u64, type: FoundationType*, offset: usize): void {
-    ix_write_size(m, address, value, im_type_size(type), offset);
+    var size = im_type_size(type);
+    ix_write_size(m, address, value, size, offset);
+    if ix_strict(m) && (type.pointers != 0 || type.scalar == SFunction || type.scalar == SType) && ix_ok(m) {
+        var state = ix_state_bytes(m, address, size);
+        if state != null { fill(state, IMByteReference, size); }
+    }
 }
 
 fn ix_write_size(m: IMExecution*, address: u64, value: u64, size: usize, offset: usize): void {
@@ -500,6 +508,7 @@ fn ix_deallocate_at(m: IMExecution*, at: u64, offset: usize): void {
     if ix_strict(m) {
         im_map_take(&m.context.heap_extents, at, &found);
         if !found { ix_fail(m, "Invalid allocation passed to free", offset); return; }
+        im_map_take(&m.context.heap_types, at, &found);
     }
     var count = im_allocations_take(m.state, at, &found);
     if !found {
@@ -951,10 +960,13 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
             return 0;
         }
         count = count * size;
-        if n.kind == KAllocate {
-            return ix_allocate(m, convert(usize, count));
+        var at = n.kind == KAllocate ? ix_allocate(m, convert(usize, count))
+            : ix_reallocate_at(m, p, convert(usize, count), offset);
+        if at != 0 && ix_strict(m) && ix_ok(m) && !im_map_set(m.state, &m.context.heap_types, at, im_key(node)) {
+            ix_fail(m, "Cannot record compile-time heap storage", offset);
+            return 0;
         }
-        return ix_reallocate_at(m, p, convert(usize, count), offset);
+        return at;
     }
     var input_node = n.value;
     if n.kind == KBinary {
@@ -1993,6 +2005,9 @@ fn ix_copy_values(m: IMExecution*, dest: u64, source: u64, size: u64, copying: b
     }
     if q != null {
         copy(p, q, count);
+        var to = ix_state_bytes(m, dest, count);
+        var from = ix_state_bytes(m, source, count);
+        if to != null && from != null { copy(to, from, count); }
     } else {
         fill(p, im_byte(source), count);
     }
@@ -2065,6 +2080,7 @@ export fn interpreter_invocation_dispose(invocation: IMInvocation*): void {
     work_vector_dispose(&invocation.context.heap_bytes);
     work_vector_dispose(&invocation.context.heap_initialized);
     work_vector_dispose(&invocation.context.heap_extents);
+    work_vector_dispose(&invocation.context.heap_types);
     work_vector_dispose(&invocation.context.literal_bytes);
     work_vector_dispose(&invocation.context.type_construction.error);
     work_vector_dispose(&invocation.context.input_storage);

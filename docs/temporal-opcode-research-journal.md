@@ -216969,3 +216969,94 @@ Six alternating warm `--interpret-fast` runs of the unchanged predecessor's
 aggregate fixture took a median 0.25 seconds on each compiler. Local
 qualification records are under the directory named by
 `~/.local/state/tower-language/language-defined/current-staged-heap`.
+
+### Relocating staged heap graphs into program storage
+
+Language role, 2026-12-11. Claude Code took over the role from the Codex
+agent at 09:25 UTC. That agent's turn had been interrupted; its background
+commit of `15f987a3b` finished qualification and pushed on its own. Its app
+server and code-mode host are paused with SIGSTOP and no longer touch the
+checkout.
+
+At `15f987a3b` an explicit stage could build a graph in its private heap but
+could only return a summary of it. Any nonzero address in the result failed
+with "non-relocatable raw pointer". The owner asked for allocation-backed
+values to cross the stage with their identity and relationships, and for the
+cases that cannot cross to be diagnosed.
+
+Implementation. The strict interpreter now records the alloc or realloc node
+of each live allocation, which gives its element type. Each byte of an
+initialized local or heap range records whether a typed store of an address,
+function value or type value wrote it, and `copy` carries that state with the
+bytes. A representation cast from an address to an integer marks the
+invocation. When a published leaf is a nonzero address, the coordinator walks
+the reachable allocations and string literals through the typed pointer fields
+of each allocation's element type, before the invocation is disposed. Each
+extent becomes one generated module array of its element type and length.
+Initialized leaves become stores through element and field places, for example
+`vt_110[1].left = &vt_111[0];`. Every result leaf becomes a read of a
+generated pointer declaration such as `var vt_112: Node* = &vt_110[1];`, so the
+consumer, aliases in deferred cleanup and known-value publication all keep a
+single ordinary operand. A finish pass after the shader globals names the
+declarations in evaluation order and inserts them after the leading functions
+and types. Function references and captured syntax handles in the storage use
+the existing leaf conversions.
+
+Experiments. The first version lowered each object through the aggregate
+initializer path. It produced six temporaries per scalar. A 16 KiB buffer took
+767 ms and 263 MB, and 64 KiB exceeded the node budget at `bedrock.tower:1:1`.
+Direct place stores, which the parser, Graph, Fast and a native executable
+all accepted in a hand-written Foundation probe, took 324 ms and 161 MB for
+16 KiB. A 64 KiB buffer then compiled in 1.77 s, and 128 KiB failed at the
+stage expression. Placing the generated block at the very front of the module
+hid the primitive type aliases from the formatter, which then printed
+`integer_type(32, 1)*`. The 4 MiB check first ran before the new array had a
+layout, and reported at the generated declaration. A later stage that read a
+relocated result was reported at line 1, column 1. Each of these was fixed and
+now has a test. A deferred cleanup copy of a staged address kept `null` until
+the alias propagation recognized the generated declaration.
+
+Validation. `scaffolding/tests/comptime_storage.tower` checks shared edges,
+a back edge, an interior and a one-past address, a reallocated buffer, string
+literals, a callback, an enum field, a stage inside a function body called
+twice, and a stage inside a deferred block. The aggregate suite runs it on
+Graph and Fast at 4- and 8-byte pointers, through the Foundation round trip
+and at 1, 2, 4 and 8 workers. `tower-comptime-aggregate-direct-jobs-{1,4}`
+reported 10 tests passed. `execution_core` imports the fixture, so the WASI
+lane of the recipe also runs it. The JSON snapshot fixture keeps two captured
+members in a staged heap list and reads child counts 5 and 2 on both engines.
+The same storage fixture printed 0 under `--interpret` and `--interpret-fast`
+on wasm32 and x86-64 and as a Linux x64 executable. The emitted Foundation was
+byte-identical at 1, 2, 4 and 8 workers and reformatted identically after
+reparsing. Rejections cover freed storage, an address converted to an integer,
+an address in byte storage, forged pointer bytes, addresses inside a scalar
+and in padding, the element and 4 MiB limits, a later stage reading relocated
+storage, and the existing local-address cases. Disabling object reuse made the
+fixture exhaust the node budget. Disabling the byte marks made it report forged
+pointer bytes.
+
+Measurements. Host: AMD Ryzen 5 9600X, Linux 6.8, LLVM 19.1.7, pinned to one
+CPU, `--jobs 1`, 15 alternating warm runs per compiler. Medians for the
+predecessor and candidate were 224.2 and 225.9 ms for the unchanged `structs`
+example, 229.3 and 231.0 ms for the aggregate fixture, and 304.4 and 307.2 ms
+for a staged loop of 20,000 linked allocations. Callgrind counted 0.12%,
+0.10% and 0.58% more instructions for the three inputs. Two intermediate
+builds measured +2.7% and +0.9% for the same work, so the wall-clock deltas
+are within code-layout variation. Peak RSS for the staged loop was 95.1 and
+97.4 MB.
+
+Pin. Two successive ten-job builds from the checked-in pin produced identical
+distributions. A clean successor built by the packaged pin matched them, and a
+relocated copy of the pin ran the storage fixture. Compiler SHA-256
+`ffbdb214a53833a16b247a9c9556bd338e556279e3a791a5708d9afd3982db57`.
+
+Limitations and next steps. One store per scalar keeps relocated buffers to
+about 64 KiB. Static target data and compact byte runs would remove that limit.
+Library objects reject the generated module statements. A later stage cannot
+read relocated storage yet. Promoted storage is writable and must not be freed.
+Pre-existing problems found while testing: a staged function returning `void*`
+whose body touches a struct aborts in `sem_layout` on a worker (the same body
+returning `u8*` works); every `*-owner` native test selection fails to link with
+a duplicate `platform_read`, and these selections are not part of the recipe.
+Probes, timing data and build logs are in
+`~/.local/state/tower-language/language-defined/staged-relocation-25hNFAzT`.

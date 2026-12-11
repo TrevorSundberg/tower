@@ -21,6 +21,7 @@ import semantic_phase_work;
 import semantic_query_pipeline;
 import semantic_layout;
 import semantic_evaluation;
+import semantic_evaluation_storage;
 import semantic_flow;
 import semantic_declarations;
 import semantic_generic_body_work;
@@ -218,6 +219,7 @@ export fn semantic_compile_budget(program: SemanticProgram*, roots: void**, base
     sem_attributes_publish(c);
     sem_known_publish(c);
     sem_direct_shader_globals(c);
+    sem_staged_storage_publish(c);
     sem_module_initializers(c);
     sem_flows(c);
     sem_publish_syntax_queries(c);

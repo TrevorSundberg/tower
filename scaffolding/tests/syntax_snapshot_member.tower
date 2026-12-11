@@ -37,3 +37,20 @@ fn staged_field(): syntax(JsonMember) {
     var saved = comptime(save_member());
     return saved.tree;
 }
+
+// Captured members kept in staged heap storage retain their parser entities.
+struct MemberList { tree: syntax(JsonMember); next: MemberList*; }
+
+fn member_list(): MemberList* {
+    var empty = alloc(MemberList, 1);
+    empty[0] = { tree: member_tree({}), next: null };
+    var full = alloc(MemberList, 1);
+    full[0] = { tree: select_member(1), next: empty };
+    return full;
+}
+
+fn staged_list_counts(): usize {
+    var list = comptime(member_list());
+    if list.tree != select_member(1) || list.next.next != null { return 0; }
+    return syntax_info(list.tree).child_count * 10 + syntax_info(list.next.tree).child_count;
+}
