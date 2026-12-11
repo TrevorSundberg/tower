@@ -216644,3 +216644,19 @@ from the qualification run, including the seven changed raw images, before
 updating the fixture. The browser's Bedrock keyword-edit test now supplies its
 own grammar production in the types document, so it continues to check an
 import error, repair and independent undo histories.
+
+### Null pointers returned across a compile-time boundary
+
+A staged function returning a record could already produce a null pointer in a
+field. Returning the same field directly as an `i32*` failed before the evaluator
+ran the function. The evaluator now checks the returned pointer value, using
+the same rule for an aggregate field and a scalar result. A typed null becomes
+a target constant. A nonzero raw address produces a diagnostic at the staged
+expression. Symbolic function references retain their own relocation path.
+
+The aggregate fixture exercises both forms of the same `Metadata.optional`
+field. Separate rejection fixtures return a local address directly and inside
+a record. A local branch-selection probe produced null under both Graph and Fast
+on wasm32 and x86-64. Taking its other branch produced the raw-pointer diagnostic.
+The successful value also survived a Foundation text round-trip and standalone
+native execution. Heap-backed graph relocation remains open.

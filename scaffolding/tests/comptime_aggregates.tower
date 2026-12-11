@@ -25,6 +25,7 @@ fn nested(): Pair {
     var value = comptime(metadata(21));
     return { x: value.callback(value.pair.x), y: value.pair.y };
 }
+fn empty_pointer(value: Metadata): i32* { return value.optional; }
 fn cleaned(): i32 {
     var value: i32 = 0;
     defer {
@@ -35,6 +36,8 @@ fn cleaned(): i32 {
 }
 var failures: i32 = 0;
 var data = comptime(metadata(21));
+var end: i32* = comptime(empty_pointer(metadata(21)));
+if end != null || comptime(empty_pointer(metadata(7))) != end { failures++; }
 if data.pair.x != 21 || bits(u32, data.pair.y) != 2147483648 { failures++; }
 if data.values[0] != -32768 || data.values[1] != 17 || data.values[2] != 32767 { failures++; }
 if data.callback(data.pair.x) != 42 || data.optional != null || data.mode != Mode.On { failures++; }

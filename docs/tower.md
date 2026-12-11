@@ -124,14 +124,15 @@ references. Signature parameter names shadow module names; return annotations ca
 inspect parameter types and fields. Cycles are reported as dependency paths.
 Block locals retain their ordinary lexical scope.
 
-`comptime` currently produces numeric, bool or noncapturing function values by invoking the ordinary
-Foundation interpreter with explicit target data. Evaluation may suspend on a
+`comptime` runs the Foundation interpreter with explicit target data. Results can
+include numbers, booleans, typed null pointers, noncapturing function references
+and fixed-layout aggregates. A function returning `i32*` can return null across
+this boundary. Returning the address of a local produces a compile-time diagnostic. Evaluation may suspend on a
 pending staged value; nested values are demanded only when execution reaches them.
 It does not run module initialization. Runtime captures, global storage, heap
 allocation, output and foreign calls are rejected by the current strict execution
 policy. Local storage and loops work, with initialization/lifetime checks and an
-execution budget. This bounded scalar implementation precedes the general value
-and capability model below.
+execution budget.
 
 Canonical Foundation contains the checked types, evaluated scalar constants and
 bound function references;

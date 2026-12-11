@@ -1,0 +1,7 @@
+import tower;
+
+fn pointer(): i32* {
+    var value = 42;
+    return &value;
+}
+var address = comptime(pointer());

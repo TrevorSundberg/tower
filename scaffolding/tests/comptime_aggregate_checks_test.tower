@@ -52,6 +52,7 @@ fn aggregate_reject_uninitialized(modules: void*, root: u8*): void {
 
 fn aggregate_reject_raw_pointer(modules: void*, root: u8*): void {
     execution_reject_file(modules, root, "/tests/aggregate_rejections/raw_pointer.tower", "non-relocatable raw pointer");
+    execution_reject_file(modules, root, "/tests/aggregate_rejections/pointer_result.tower", "non-relocatable raw pointer");
 }
 
 fn aggregate_reject_output(modules: void*, root: u8*): void {
