@@ -217996,3 +217996,25 @@ control companion test pass. Callgrind (`--jobs 1 --emit foundation`):
 three full qualifications took 648 s, 772 s and 775 s of the 877 s recipe
 limit; the slowest phases were bootstrap comparison (257-263 s), language
 checks (202-206 s) and the Windows and Apple package handoffs.
+
+### Type-constructing statements in else-if branches
+
+Found while adopting `else if` in staged storage code: a declaration whose
+type the coordinator constructs, such as `var items: i32[3]` or a struct
+literal, inside an `else if` branch aborted the compiler (SIGABRT in
+`sem_array_intern`, at every worker count). The body worker treats a block
+child as a statement only when it is a `Statement` node; the else-if
+branch's child is its bare `CoreIf`, so the worker checked the whole chain
+in one step, skipped the boundaries recorded for coordinator work and
+interned a type on a worker. Loops, scalar declarations and plain `if`
+were unaffected, which is why the first fixtures passed.
+
+Fixed: `sem_body_run` takes a `CoreIf` child as the statement. A program
+with a struct literal, an array and foreach, a generic call, defer, match,
+a function value, `sizeof`/`countof`, `comptime` and a nested chain in its
+branches prints the same values as its `else { if ... }` equivalent under
+both interpreters at 1 and 4 workers, and their Foundation is identical.
+`semantic_control_test` adds those cases (array with foreach, struct
+literal, generic call); the published b8fecfcf1 pin aborts on it.
+Callgrind on `structs` (`--jobs 1 --emit foundation`): 2,574,872,178 before,
+2,575,549,562 after (+0.03%).

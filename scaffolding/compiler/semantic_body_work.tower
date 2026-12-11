@@ -870,7 +870,8 @@ fn sem_body_run(c: SemanticContext*, result: SemanticBodyWork*): void {
             }
             return;
         }
-        var node = sem_is(source, "Statement") ? sem_unwrap(source): null;
+        // An else-if block's only child is its conditional, not a Statement.
+        var node = sem_is(source, "Statement") ? sem_unwrap(source): sem_is(source, "CoreIf") ? source : null;
         if node == result.prepared_statement && node != null {
             // The operand query owns type construction. This worker owns the
             // statement, lexical flow and any deferred exits around that value.
