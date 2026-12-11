@@ -32,7 +32,7 @@ early_reactors=false
 core_jobs=$budget
 if (( budget >= 12 )) && [[ ${1:-} != --core ]]; then
   host_cpus=$(node -p 'require("node:os").availableParallelism()')
-  if (( host_cpus >= 9 && host_cpus < 12 )); then
+  if (( host_cpus >= 7 && host_cpus < 12 )); then
     early_reactors=true
     core_jobs=$((budget - 4))
   fi
