@@ -12,6 +12,8 @@ import syntax_version_cache;
 import .library.vector;
 import .library.work_budget_types;
 
+extern fn syntax_session_operands_dispose(value: SyntaxSession*): void;
+
 extern fn compiler_buffer_free(memory: void*): void;
 extern fn compiler_world_work_budget(world: void*): WorkBudget*;
 
@@ -72,6 +74,7 @@ export fn syntax_destroy(opaque: void*): void {
     // Completion data is gone before the version/table it borrows can disappear.
     lr_completion_destroy(bits(LRCompletion*, value.completion));
     compiler_buffer_free(bits(void*, value.completion_suffix));
+    syntax_session_operands_dispose(value);
     syntax_version_cache_dispose(&value.cache);
     syntax_session_inputs_dispose(&value.inputs);
     syntax_session_pins_dispose(&value.pins);

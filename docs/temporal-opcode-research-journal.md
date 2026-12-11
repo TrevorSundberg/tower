@@ -217377,3 +217377,91 @@ indexed member and rejection paths. It checks deterministic output, GNU magic,
 odd-byte padding and output preservation when the size limit rejects a rewrite.
 The existing compiler-support checks remain the integration oracle for archive
 selection and object packaging. No archive implementation changed.
+### Reading an operand with any rule: `syntax(Rule, operand)`
+
+Every module that captured its own grammar declared a production for it, such
+as `parse CoreSyntaxCapture |= 'json_tree' '(' $tree:JsonObject ')'`. The JSON
+fixture, the documentation and the owner's direction all needed this.
+Following the owner's suggestion, `syntax(JsonObject, {"a": 1})` now reads
+its operand with any visible rule and returns a handle to that parser entity.
+Tower's `Statement` and `Expression` work, as do imported rules.
+
+Implemented: an LR table has one start symbol. The only existing way to start
+at another rule was the replacement path, which builds a table for that
+rule. The session now recognizes the call in its token stream. Where the
+construct parser can read a complete operand, it peeks at the source. If the
+text spells `syntax ( Name ,`, it parses the operand with a table rooted at
+`Name`. That table is seeded from the module's grammar version, inherits its
+productions and terminal IDs, and is cached per version and rule for the
+session. A prefix read on a whole-input table ends at the first token
+without an action, so the operand is the longest text the rule accepts
+before `)`. Prefix recognizers now accept whole-input tables; an
+expression-rooted construct table had shift/reduce conflicts on operators.
+The session reads `)` and returns one `SyntaxOperand` token: a
+`CoreSyntaxOperand` node holding the call's tokens and the operand's tree
+as its `tree` member. The checker captures that entity like any other
+capture. Source bindings skip it, and inferred declarations take its type
+from the rule.
+
+The grammar gains one contextual token and one alternative. Callgrind on
+`structs.tower --emit foundation`, relative to 3.290G:
+- no grammar change: 3.291G (the per-read peek costs almost nothing);
+- the token alone: 3.299G;
+- an alternative on `CoreCallArgument`: 3.306G;
+- an alternative on `TowerExpression`: 3.331G (+1.24%);
+- an alternative on `CoreOperand`: 3.298G (+0.24%).
+
+The `CoreOperand` placement accepts initializers, arguments, field values and
+returns. The right side of an assignment and the operands of other operators
+read general expressions. A call there reports `syntax(Rule, operand) is read
+where a complete operand is expected...`. Other diagnostics cover an unknown
+rule, a token such as `String` (with a suggested one-token rule), an operand
+that does not parse (`Unexpected Number in the operand of syntax(Pair,
+...)`) and a missing `)`. `SyntaxOperand` is removed from parser
+expectation lists.
+
+Building a table during a construct's parse allocated LR work entities
+between that construct's nodes. Handle identities are entity offsets from the
+construct's root, and the job count follows the worker count. Foundation
+therefore differed across 1, 2, 4 and 8 workers: four different outputs.
+A construct whose parse builds an operand table is now parsed again after
+the table is cached. Foundation was then identical at 1, 2, 4 and 8
+workers.
+
+The formatter treated the production-less node as one opaque token. It now
+lays out the call's tokens. Its verification compares nodes with children
+structurally instead of by source text.
+
+Evidence on the trial compiler: the examples printed 2, 1, 2, 1, 11 on Graph
+and Fast at both pointer widths, in a Linux executable and through a
+Foundation round trip. These covered an inferred local, a widened initializer,
+a Tower statement, a parenthesized expression, an argument and a staged
+capture. The JSON fixture now uses `syntax(JsonObject, ...)` and
+`syntax(JsonList, ...)` in place of two declared productions. The
+`member_tree` and `entry_tree` productions remain to cover module-declared
+captures. A new `tower_operands` check prints 111111 at run time and in
+`comptime`. Four rejection fixtures cover an unknown rule, a token, a parse
+error and the assignment position. Changing one expected message made the
+suite fail. The formatter feature case and the highlighting test each gained
+a line. Formatting is idempotent; JSON braces lay out as blocks, as they do
+for declared capture productions.
+Found while checking: the formatter prints `a - a` as `a -a` and moves a
+trailing comment to the next line. Both happen on the baseline compiler too
+and are not changed here.
+Profile: the JSON fixture compiled with 18.90G instructions using its two
+declared productions on the baseline. Using `syntax(Rule, operand)` it took
+16.57G (12% fewer), because each declared production rebuilt the whole
+grammar while JSON-rooted tables are small. The new `tower_operands` check
+adds 3.6G: tables rooted at `Statement` and `Expression` each cost about as
+much as rebuilding the expression grammar, once per session and rule. The
+`structs` example rose 0.24% (3.290G to 3.298G), with wall time and peak RSS
+within run-to-run variation.
+The longer `tower.tower` again changed exactly the seven raw image digests in
+`playground/tests/fixtures/linker_handoff/macho-linker.sha256`. The optimized
+images kept their digests.
+The first full-recipe run failed two Node replacement tests. A grammar
+without `SyntaxOperand` (a replacement template's) returns the end-of-input
+ID for that name, and hiding the option then dropped "Expected end of input"
+from the template's diagnostic. The filter now applies only when the grammar
+has the token. The expression-semicolon, empty, duplicate and unclosed
+replacement inputs produce their expected messages again.

@@ -88,7 +88,6 @@ fn member_token_lengths(): usize {
 // syntax. Relocation keeps its nodes, edges and token text in the program.
 parse JsonTree = String | Number | JsonObject;
 parse JsonObject = '{' $key:String ':' $value:JsonTree '}' | '{' '}';
-parse CoreSyntaxCapture |= 'json_tree' '(' $tree:JsonObject ')';
 
 struct JsonNode { key: u8*; text: u8*; child: JsonNode*; }
 
@@ -101,14 +100,14 @@ fn json_snapshot(object: syntax(JsonObject)): JsonNode* {
     return node;
 }
 
-var snapshot = comptime(json_snapshot(json_tree({"outer": {"inner": 42}})));
+var snapshot = comptime(json_snapshot(syntax(JsonObject, {"outer": {"inner": 42}})));
 
 // A handle narrows to a rule that its unit productions selected. The result
 // is the entity that production parsed; widening keeps the entity.
 fn as_object(value: syntax(JsonTree)): syntax(JsonObject) { return value; }
 
 fn narrowing_checks(): usize {
-    var doc = json_tree({"a": {"bcd": 1}});
+    var doc = syntax(JsonObject, {"a": {"bcd": 1}});
     var wide: syntax(JsonTree) = doc;
     var inner = as_object(doc.value);
     var key = inner.key;
@@ -119,12 +118,11 @@ fn narrowing_checks(): usize {
 fn snapshot_checks(): usize {
     var inner = snapshot.child;
     if snapshot.key[1] != *"o" || snapshot.text[0] != *"{" || inner.key[1] != *"i" || inner.text[0] != *"4" || inner.child != null { return 0; }
-    return comptime(json_snapshot(json_tree({}))) == null ? 7 : 1;
+    return comptime(json_snapshot(syntax(JsonObject, {}))) == null ? 7 : 1;
 }
 
 // A repeated capture is a list handle whose items keep their source order.
 parse JsonList = '[' $items:JsonText* ']';
-parse CoreSyntaxCapture |= 'json_list' '(' $tree:JsonList ')';
 
 fn list_lengths(list: syntax(JsonList)): usize {
     var items: syntax(JsonText*) = list.items;
@@ -135,10 +133,17 @@ fn list_lengths(list: syntax(JsonList)): usize {
     return total;
 }
 
-fn staged_list_lengths(): usize { return list_lengths(json_list([1 "xy"])); }
+fn staged_list_lengths(): usize { return list_lengths(syntax(JsonList, [1 "xy"])); }
 
 fn list_checks(): usize {
-    var empty = json_list([]);
+    var empty = syntax(JsonList, []);
     if syntax_info(empty.items).child_count != 0 { return 0; }
-    return list_lengths(json_list(["ab" 7 "cde"])) * 1000 + comptime(staged_list_lengths());
+    return list_lengths(syntax(JsonList, ["ab" 7 "cde"])) * 1000 + comptime(staged_list_lengths());
+}
+
+// syntax(Rule, operand) reads its operand with any visible rule, Tower's included.
+fn tower_operands(): usize {
+    var statement = syntax(Statement, return (1 + 2) * 3;);
+    var grouped = syntax(Expression, (1 + 2) * 3);
+    return syntax_info(statement).child_count * 100 + syntax_info(grouped).source_end - syntax_info(grouped).source_start;
 }

@@ -319,6 +319,7 @@ fn sem_declaration_location(c: SemanticContext*, node: void*, waiting: usize*, l
         return sem_declaration_location(c, sem_member(node, "value"), waiting, layout, depth + 1);
     }
     if sem_is(node, "CoreSyntaxCapture") { return sem_explicit_capture_type(c, node); }
+    if sem_is(node, "CoreSyntaxOperand") { return sem_syntax_operand_type(c, node); }
     if sem_is(node, "TowerExpression") && sem_member(node, "condition") != null {
         var left = sem_declaration_location(c, sem_member(node, "body"), waiting, layout, depth + 1);
         if left == null { return null; }

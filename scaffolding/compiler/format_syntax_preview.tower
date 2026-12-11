@@ -188,7 +188,9 @@ source_b: u8*, size_b: usize, syntax: void*, kind: void*, pending: work_vector(F
     if !same {
         return false;
     }
-    if x.rule == ParserNoIndex() {
+    // A token compares its text. A node without a production that has children,
+    // such as `syntax(Rule, operand)`, compares them instead.
+    if x.rule == ParserNoIndex() && count == 0 {
         var invalid = x.start > size_a;
         if invalid {
             return false;

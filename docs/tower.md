@@ -210,18 +210,39 @@ handle to an expression slot produces a compile-time diagnostic such as
 a parser diagnostic. Writing `syntax(u32)` in a type annotation looks up
 a grammar rule named `u32`.
 
-An imported module can select a grammar for its own capture expression. The
-parser produces the named `tree` child under that rule and the expression
-returns a handle to that child. For this single-member JSON grammar the
-span covers the twelve source bytes from the opening through the closing
-brace.
+`syntax(Rule, operand)` parses its operand with any grammar rule visible in
+the module and returns a handle to that parser entity. The rule can be one
+of Tower's own, such as `Statement` or `Expression`, or one that the module
+or an import declares. For this single-member JSON grammar the span covers
+the twelve source bytes from the opening through the closing brace.
 
 ```tower
 import library.reflection;
 parse JsonMember = '{' $key:String ':' $value:String '}';
-parse CoreSyntaxCapture |= 'json_tree' '(' $tree:JsonMember ')';
-var doc = json_tree({"a": "foo"});
+var doc = syntax(JsonMember, {"a": "foo"});
 var edges = syntax_info(doc).child_count; // 5
+var body = syntax(Statement, return 42;);
+var grouped = syntax(Expression, (1 + 2) * 3);
+```
+
+The operand is the longest text that the rule accepts before the closing
+parenthesis. Its parse uses a table rooted at the rule, which inherits the
+module grammar's productions and tokens, so the text reads as it would where
+the rule is expected. The call is accepted where a complete operand is
+expected: an initializer, an argument, a field value or a return value. In
+other positions, such as the right side of an assignment, it is diagnosed;
+capture into a local first. A rule that does not exist, a token such as
+`String`, and an operand that does not parse are reported at the call. Each
+handle type and operand is checked like any other capture, and the formatter
+lays out the operand's tokens.
+
+A module can also declare its own capture spelling. The parser produces the
+named `tree` child under the selected rule and the expression returns a
+handle to that child.
+
+```tower
+parse CoreSyntaxCapture |= 'json_tree' '(' $tree:JsonMember ')';
+var same_shape = json_tree({"a": "foo"});
 ```
 
 `child_count` returns a `usize` for any captured grammar rule. It counts the
@@ -239,10 +260,9 @@ source text of any handle as a zero-terminated `u8*`.
 ```tower
 parse JsonText = String | Number;
 parse JsonEntry = '{' $key:JsonText ':' $value:JsonText '}' | '{' '}';
-parse CoreSyntaxCapture |= 'entry_tree' '(' $tree:JsonEntry ')';
 fn value_text(entry: syntax(JsonEntry)): u8* { return syntax_info(entry.value).text; }
-var text = value_text(entry_tree({"w": 42})); // "42"
-var entry = entry_tree({"ab": 1});
+var text = value_text(syntax(JsonEntry, {"w": 42})); // "42"
+var entry = syntax(JsonEntry, {"ab": 1});
 var key: syntax(JsonText) = entry.key;
 ```
 
@@ -313,7 +333,6 @@ and returns. This one copies nested JSON objects into linked nodes. The program
 keeps the nodes, the edges between them and the token text after the stage.
 
 ```tower
-parse CoreSyntaxCapture |= 'json_tree' '(' $tree:JsonObject ')';
 struct JsonNode { key: u8*; text: u8*; child: JsonNode*; }
 fn json_snapshot(object: syntax(JsonObject)): JsonNode* {
     if syntax_info(object).child_count == 2 { return null; }
@@ -323,27 +342,14 @@ fn json_snapshot(object: syntax(JsonObject)): JsonNode* {
     if value is syntax(JsonObject) { node[0].child = json_snapshot(value); }
     return node;
 }
-var snapshot = comptime(json_snapshot(json_tree({"outer": {"inner": 42}})));
+var snapshot = comptime(json_snapshot(syntax(JsonObject, {"outer": {"inner": 42}})));
 ```
 
 The snapshot holds only what the stage copied; it has no link back to the
 compiler's parser entities.
 
-A JSON module can also declare the spelling itself. Both initializers below
-capture the JSON member with its braces and leave the arguments unevaluated.
-
-```tower
-parse CoreSyntaxCapture |= 'syntax' '(' $tree:JsonMember ')'
-                         | 'syntax' '(' 'JsonMember' ',' $tree:JsonMember ')';
-parse CoreTypeName |= 'syntax' => replace { `syntax` };
-parse CoreTypeArgument |= 'JsonMember' => replace { `JsonMember` };
-var a = syntax({"a": "foo"});
-var b: syntax(JsonMember) = syntax(JsonMember, {"a": "foo"});
-```
-
-The last two productions keep the new literal keywords available as names
-in the type annotation. The literal `JsonMember`
-selects that production even if another imported grammar also accepts braces.
+`syntax(JsonMember, {"a": "foo"})` names its rule, so it selects the JSON
+grammar even if another imported grammar also accepts braces.
 
 A capture rule can offer both a DSL form and an expression. For example,
 `parse DataOrExpression = JsonMember | Expression;` lets the same introducer
@@ -363,7 +369,7 @@ A rule-specific introducer disambiguates them before type checking.
 The same module supplies `statement_tree(return 42;)`, whose type is
 `syntax(Statement)`. Each production selects one rule for its operand.
 See the [compile-time plan](tower-language-plan.md#grammar-directed-capture-and-persistent-data)
-for contextual JSON initializers, generic rule selection and runtime ECS traversal.
+for contextual JSON initializers and runtime ECS traversal.
 
 A Tower tool that compiled a program can inspect a syntax value returned by
 an ordinary function in that program. Pass the same checked program and its

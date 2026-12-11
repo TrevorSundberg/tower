@@ -76,6 +76,8 @@
     var narrowed = captured is syntax(Expression);
 //                          ^^ keyword.operator.word.tower
 //                             ^^^^^^ support.function.tower
+    var parsed = syntax(Expression, lanes);
+//               ^^^^^^ support.function.tower
     var tag = inspect_operand(lanes).static_type;
 //            ^^^^^^^^^^^^^^^ support.function.tower
     var seed = init_bytes(u16, 1);

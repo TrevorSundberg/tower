@@ -1,0 +1,4 @@
+import tower;
+parse Pair = '<' Number ',' Number '>';
+var p = syntax(Pair, <1, 2>);
+p = syntax(Pair, <3, 4>);

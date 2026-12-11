@@ -312,12 +312,9 @@ fn parser_recognizer_create_mode_result(table: ParserHostTable*, stream: ParserS
     if !valid {
         return null;
     }
-    if prefix {
-        valid = table.mode == convert(u32, ParserReadMode.Constructs);
-        if !valid {
-            return null;
-        }
-    }
+    // A prefix read stops at the first token without an action once the input
+    // can end there. A construct table also ends before the next construct; a
+    // whole-input table, such as one rooted at an operand's rule, only there.
     var specialize = table.trace == false;
     var request = parser_request_create_result(bits(LRRuntime*, table.runtime), bits(void*, table), stream, prefix, specialize, error);
     missing = request == null;

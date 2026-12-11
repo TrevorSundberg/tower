@@ -11,6 +11,7 @@ import parser_diagnostic_types;
 import parser_state;
 import syntax_emission;
 import syntax_emission_lexical;
+import syntax_emission_types;
 import syntax_revision;
 import syntax_reader;
 import syntax_session_types;
@@ -69,11 +70,24 @@ export fn syntax_session_diagnostic_buffer_result(value: SyntaxSession*, recogni
     defer frontend_revision_release(definitions);
     if definitions == null { return error; }
     var emission = bits(SyntaxEmission*, value.pins.version.emission);
+    // The session supplies SyntaxOperand for `syntax(Rule, operand)`; source
+    // text never spells it, so it is not a continuation to suggest. Rotate it
+    // past the listed options, which the diagnostic still owns and disposes.
+    var operand = syntax_emission_terminal(emission, "SyntaxOperand");
+    var listed = diagnostic.options.length;
+    // A grammar without the token reports End, which is a real option.
+    for (var i: usize = 0; operand != convert(u32, SyntaxTokenId.End) && i < listed; ) {
+        if diagnostic.options.data[i].id != operand { i++; continue; }
+        var hidden = diagnostic.options.data[i];
+        for (var j = i; j + 1 < diagnostic.options.length; j++) { diagnostic.options.data[j] = diagnostic.options.data[j + 1]; }
+        diagnostic.options.data[diagnostic.options.length - 1] = hidden;
+        listed--;
+    }
     var input: SyntaxDiagnosticInput = {
         source: value.source, size: value.source_length, cursor: value.cursor,
         offset: diagnostic.offset, insertion_offset: diagnostic.insertion_offset,
         original: parser_recognizer_get_error(bits(void*, recognizer)),
-        options: diagnostic.options.data, count: diagnostic.options.length,
+        options: diagnostic.options.data, count: listed,
         literals: syntax_emission_literal_ids(emission), literal_count: syntax_emission_literal_count(emission),
         productions: syntax_emission_productions(emission), production_count: syntax_emission_production_count(emission),
         repairs: repairs, complete: diagnostic.complete, at_start: diagnostic.at_start,

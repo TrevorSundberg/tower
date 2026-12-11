@@ -28,3 +28,7 @@ fn bytes(value: u32): usize {
 fn object(value: syntax(JsonTree)): bool {
     return value is syntax(JsonObject) && !(value is syntax(JsonText));
 }
+
+fn statement(): syntax(Statement) {
+    return syntax(Statement, return 1;);
+}

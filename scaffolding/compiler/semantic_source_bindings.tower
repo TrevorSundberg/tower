@@ -88,7 +88,7 @@ fn sem_source_scan(c: SemanticContext*, job: SemanticKnownWork*, node: void*, de
     if span != null && span.rule == sem_maximum() && span.id != LRTokenEnd { return; }
     // The capture's subtree belongs to the parser. Its declarations, writes
     // and address-taking operations have no effect on this lexical scope.
-    if sem_is(node, "CoreSyntaxCapture") { return; }
+    if sem_is(node, "CoreSyntaxCapture") || sem_is(node, "CoreSyntaxOperand") { return; }
     if depth > SourceBindingDepthLimit { job.binding_incomplete = true; return; }
     if sem_is(node, "Statement") {
         node = sem_unwrap(node);

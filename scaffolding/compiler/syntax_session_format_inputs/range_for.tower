@@ -3,3 +3,4 @@ fn sum(count:usize):i32 { var total:i32=0; for(var i=0..4){total+=i;} for (var j
 fn offset():usize{return offsetof(Header,payload);}
 fn bytes(value:u32):usize{return sizeof   value+sizeof * &value;}
 fn object(value:syntax(JsonTree)):bool{return value   is   syntax(JsonObject)&&!(value is syntax(JsonText));}
+fn statement():syntax(Statement){return syntax( Statement,return  1;);}

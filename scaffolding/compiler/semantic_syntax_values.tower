@@ -58,6 +58,10 @@ fn sem_rule_includes(destination: SyntaxRuleView*, source: SyntaxRuleView*): boo
 fn sem_syntax_type(c: SemanticContext*, node: void*): FoundationType* {
     var arguments = sem_collect(c, sem_member(node, "args"), sem_is(node, "CoreCall") ? "CoreCallArgument" : "CoreTypeArgument");
     if !sem_ok(c) { return null; }
+    if arguments.length == 2 && sem_is(node, "CoreCall") {
+        sem_fail(c, node, "syntax(Rule, operand) is read where a complete operand is expected, such as an initializer, argument, field value or return; capture it into a local first");
+        return null;
+    }
     if arguments.length != 1 { sem_fail(c, node, "syntax requires one grammar rule name"); return null; }
     var category = arguments.data[0];
     var name = sem_identifier(c, category);
@@ -245,6 +249,40 @@ fn sem_capture_entity(c: SemanticContext*, node: void*, tree: void*, revision: F
         row.typed = true;
     }
     return result;
+}
+
+// `syntax(Rule, operand)`: the session parsed the operand with Rule. Its tree
+// is the `tree` member; the call's own tokens are the node's other children.
+fn sem_syntax_operand_tree(node: void*): void* {
+    node = sem_surface_unwrap(node);
+    return sem_is(node, "CoreSyntaxOperand") ? sem_member(node, "tree") : null;
+}
+
+fn sem_syntax_operand_type(c: SemanticContext*, node: void*): FoundationType* {
+    var tree = sem_member(node, "tree");
+    var label = sem_label(tree);
+    var rule = tree == null ? null : syntax_revision_rule(sem_syntax_revision(c, node), label, sem_length(label));
+    if rule == null { sem_fail(c, node, "The operand must be a visible grammar rule"); return null; }
+    return sem_type_new(c, SSyntax, 0, bits(void*, rule));
+}
+
+fn sem_syntax_operand_capture(c: SemanticContext*, node: void*, tree: void*, expected_type: FoundationType*): void* {
+    var revision = sem_syntax_revision(c, node);
+    var type = sem_syntax_operand_type(c, node);
+    if !sem_ok(c) || type == null { return null; }
+    var rule = bits(SyntaxRuleView*, type.record);
+    if expected_type != null && expected_type.scalar == SSyntax && expected_type.pointers == 0 {
+        var requested = bits(SyntaxRuleView*, expected_type.record);
+        if !sem_rule_accepts(c, revision, requested, rule) {
+            sem_fail(c, tree, sem_cat(c, "Expected syntax(", sem_cat(c, requested.name,
+                sem_cat(c, "), got syntax(", sem_cat(c, rule.name, ")")))));
+            return null;
+        }
+        type = expected_type;
+    }
+    var value = sem_capture_entity(c, sem_surface_unwrap(node), tree, revision, rule, type);
+    if value == null { return null; }
+    return sem_surface_expected(c, value, expected_type);
 }
 
 fn sem_explicit_capture_type(c: SemanticContext*, node: void*): FoundationType* {

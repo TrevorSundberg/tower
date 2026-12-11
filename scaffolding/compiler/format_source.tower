@@ -166,7 +166,8 @@ pointer: bool, unary: bool, call: bool): void {
     }
     var invalid: usize = 0;
     invalid--;
-    if `match`.rule == invalid {
+    // `syntax(Rule, operand)` has no production but holds its tokens and tree.
+    if `match`.rule == invalid && !format_name_is(&`match`.label, "CoreSyntaxOperand") {
         var end = `match`.start + `match`.length;
         if end > `match`.start {
             format_token_push(f, tokens, `match`.start, end, false, pointer, unary, call);

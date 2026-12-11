@@ -1,0 +1,1 @@
+syntax(Rule, operand) is read where a complete operand is expected, such as an initializer, argument, field value or return; capture it into a local first

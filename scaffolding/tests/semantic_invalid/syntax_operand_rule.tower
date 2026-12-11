@@ -1,0 +1,2 @@
+import tower;
+var x = syntax(Missing, {});

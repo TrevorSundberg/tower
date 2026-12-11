@@ -73,7 +73,7 @@ fn check_captured_member(session: ExecutionSession*, other: ExecutionSession*): 
 }
 
 fn execution_syntax_snapshot_tests(modules: void*): void {
-    var source = "import tower; import tests.syntax_snapshot_member as json; print(json.member_length()); print(json.member_child_count(1)); print(json.member_child_count(3)); print(comptime(json.member_child_count(1))); print(comptime(json.member_child_count(3))); print(json.staged_list_counts()); print(json.entry_checks()); print(json.member_token_lengths()); print(comptime(json.member_token_lengths())); print(json.snapshot_checks()); print(json.list_checks()); print(json.narrowing_checks() * 100 + comptime(json.narrowing_checks()));";
+    var source = "import tower; import tests.syntax_snapshot_member as json; print(json.member_length()); print(json.member_child_count(1)); print(json.member_child_count(3)); print(comptime(json.member_child_count(1))); print(comptime(json.member_child_count(3))); print(json.staged_list_counts()); print(json.entry_checks()); print(json.member_token_lengths()); print(comptime(json.member_token_lengths())); print(json.snapshot_checks()); print(json.list_checks()); print(json.narrowing_checks() * 100 + comptime(json.narrowing_checks())); print(json.tower_operands() * 1000 + comptime(json.tower_operands()));";
     var graph: ExecutionSession = default;
     var fast: ExecutionSession = default;
     defer execution_session_close(&graph);
@@ -85,7 +85,7 @@ fn execution_syntax_snapshot_tests(modules: void*): void {
     execution_check(execution_session_fast(&fast), "Prepare the Fast syntax consumer");
     execution_run(&graph, 1000, 100000);
     execution_run(&fast, 1000, 100000);
-    var output = "12\n5\n2\n5\n2\n52\n4151\n35\n35\n7\n415014\n5555\n";
+    var output = "12\n5\n2\n5\n2\n52\n4151\n35\n35\n7\n415014\n5555\n111111\n";
     execution_check(execution_text(&graph.output, output) && execution_text(&fast.output, output),
         "Graph, Fast, comptime and relocated snapshots read and narrow the selected JSON captures, members and text");
 }

@@ -89,6 +89,11 @@ parse CoreLocation |= $base:TowerInvoke '.' $field:Identifier | $base:TowerInvok
 parse CoreValue = CoreOperand;
 parse CoreCallArgument = CoreOperand;
 parse CoreOperand = TowerExpression;
+// syntax(Rule, operand) reads its operand with Rule. The session parses the
+// call with a table rooted at Rule and supplies it as one SyntaxOperand token,
+// accepted where a complete operand is expected.
+[contextual] token SyntaxOperand = /\x00/;
+parse CoreOperand |= SyntaxOperand;
 parse Expression = TowerExpression;
 // A syntax handle uses the ordinary type-constructor grammar with a rule name.
 [contextual][keyword] token ExpectedTypeProperty = /expected_type/;

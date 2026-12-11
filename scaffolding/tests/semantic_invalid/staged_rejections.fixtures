@@ -38,3 +38,7 @@ syntax_test_never
 syntax_test_always
 syntax_narrow_token
 syntax_narrow_mismatch
+syntax_operand_rule
+syntax_operand_token
+syntax_operand_parse
+syntax_operand_position

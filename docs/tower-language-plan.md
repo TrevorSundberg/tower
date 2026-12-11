@@ -771,16 +771,30 @@ parentheses and accept `3 -> 7` there. The same tokens by themselves produce
 a parser error in a Tower initializer. Rule selection belongs to the active
 grammar revision at the capture site.
 
-The desired contextual form is `var tree: syntax(JSON) = {"a": "foo"};`.
-The annotation names the start rule. The proposed explicit form
-`syntax(JSON, {"a": "foo"})` supplies that rule even in an inferred local.
-The shorter `syntax({"a": "foo"})` would require an expected syntax type or
-a single rule declared by its enclosing production. Overlapping grammars
-must give a diagnostic requesting a rule name whenever the context leaves
-the choice ambiguous. Adding an unrelated import must preserve an explicit
-choice. Automatic selection of arbitrary visible rules and type-directed initializer
-parsing are design goals. An imported grammar can already declare its own
-`syntax({...})` and `syntax(JsonMember, {...})` productions. Importing `library.reflection` exposes `CoreSyntaxCapture`. A module can
+Implemented, December 2026: the explicit form `syntax(JSON, {"a": "foo"})`
+parses its operand with any visible rule, including Tower's `Statement` and
+`Expression`, and works in an inferred local. When the construct parser can
+read a complete operand and the source spells `syntax ( Name ,`, the session
+parses the operand with a table rooted at that rule. The table inherits the
+module grammar's productions and terminal IDs and is cached per grammar
+version and rule. The call becomes one `SyntaxOperand` token holding its own
+tokens and the operand's tree, so the grammar adds one alternative,
+`CoreOperand |= SyntaxOperand`. A construct whose parse builds such a table
+is parsed again once the table is cached. Otherwise the table's work entities
+would sit among the tree's entities and make handle identities depend on the
+worker count. The right side of an assignment and nested operators read
+general expressions, so a call there is diagnosed instead of parsed. Placing
+the alternative on `TowerExpression` measured 1.24% more compile
+instructions for the `structs` example, against 0.24% on `CoreOperand`.
+
+Still proposed: the contextual form `var tree: syntax(JSON) = {"a": "foo"};`,
+where the annotation names the start rule. Today a module gets it by
+extending `CoreDeclare` with a replacement. The shorter `syntax({"a": "foo"})`
+would require an expected syntax type or a single rule declared by its
+enclosing production. Overlapping grammars must give a diagnostic requesting
+a rule name whenever the context leaves the choice ambiguous. Adding an
+unrelated import must preserve an explicit choice. An imported grammar can
+still declare its own capture productions, such as `json_tree({...})`. Importing `library.reflection` exposes `CoreSyntaxCapture`. A module can
 add a production whose named `tree` child uses its chosen rule. The checker
 returns `syntax(Rule)` for the actual child entity. Two modules can give the
 same token sequence different meanings under different capture introducers. Strings, nested delimiters and comments belong to that

@@ -48,6 +48,9 @@ struct SyntaxSessionExpansionStats {
     copied_nodes: usize;
 }
 
+// A table rooted at one rule of a grammar version, for operands that select it.
+struct SyntaxOperandTable { base: SyntaxVersion*; name: vector(u8); version: SyntaxVersion*; }
+
 struct SyntaxSession {
     storage: WorkBuffer;
     inputs: SyntaxSessionInputs;
@@ -75,6 +78,12 @@ struct SyntaxSession {
     error_offset: usize;
     error_insertion: bool;
     highlights: SyntaxHighlights;
+    operands: vector(SyntaxOperandTable);
+    // The session already holds a complete operand diagnostic at this offset.
+    operand_error: bool;
+    operand_offset: usize;
+    // This construct built a table for an operand's rule; it is parsed again.
+    operand_built: bool;
 }
 
 // Parser stream userdata borrows this frame and its typed capture rows.

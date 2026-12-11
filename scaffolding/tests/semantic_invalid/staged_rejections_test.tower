@@ -128,6 +128,10 @@ test() {
     check_fixture_rejection("tests/semantic_invalid/syntax_test_always.tower", "syntax_test_always.expected", 118, 4, 57);
     check_fixture_rejection("tests/semantic_invalid/syntax_narrow_token.tower", "syntax_narrow_token.expected", 100, 3, 56);
     check_fixture_rejection("tests/semantic_invalid/syntax_narrow_mismatch.tower", "syntax_narrow_mismatch.expected", 242, 7, 13);
+    check_fixture_rejection("tests/semantic_invalid/syntax_operand_rule.tower", "syntax_operand_rule.expected", 22, 2, 9);
+    check_fixture_rejection("tests/semantic_invalid/syntax_operand_token.tower", "syntax_operand_token.expected", 22, 2, 9);
+    check_fixture_rejection("tests/semantic_invalid/syntax_operand_parse.tower", "syntax_operand_parse.expected", 78, 3, 25);
+    check_fixture_rejection("tests/semantic_invalid/syntax_operand_position.tower", "syntax_operand_position.expected", 88, 4, 5);
 }
 
 test() {

@@ -313,9 +313,11 @@ fn syntax_session_next(value: SyntaxSession*, declarations: ParserStructureCache
         return syntax_session_fail_static(value, value.building_bedrock ? "Bedrock may contain only token, skip and parse declarations" : "Foundation may contain only token, skip and parse declarations");
     }
     var start = value.cursor;
+    value.operand_error = false;
+    value.operand_built = false;
     var root: void* = null;
     defer { if root is not null { entity_release(root); } }
-    {
+    loop {
         var stream = parser_stream_create(sizeof(SyntaxSession*), ParserInputService.Syntax);
         if stream is null {
             value.resource_error = WorkBudgetError.Memory;
@@ -340,9 +342,26 @@ fn syntax_session_next(value: SyntaxSession*, declarations: ParserStructureCache
         }
         value.recognizer = null;
         value.resource_error = parser_recognizer_resource_error(recognizer);
+        // Building a table for an operand's rule allocated entities among this
+        // construct's nodes. Parse the construct again with the table cached,
+        // so handle identities do not depend on how many workers built it.
+        if root is null && value.operand_built && value.resource_error == WorkBudgetError.None {
+            value.operand_built = false;
+            value.operand_error = false;
+            value.cursor = start;
+            while value.highlights.items.length != 0 && value.highlights.items.data[value.highlights.items.length - 1].start >= start {
+                value.highlights.items.length--;
+            }
+            continue;
+        }
         if value.resource_error != WorkBudgetError.None {
             value.error_offset = start;
             return syntax_session_fail_static(value, "Unable to allocate parser tree within its memory budget");
+        }
+        if root is null && value.operand_error {
+            value.operand_error = false;
+            value.error_offset = value.operand_offset;
+            return null;
         }
         if root is null {
             if value.completing {
@@ -374,6 +393,7 @@ fn syntax_session_next(value: SyntaxSession*, declarations: ParserStructureCache
             value.highlights.items.length--;
         }
         value.error_offset = value.cursor;
+        break;
     }
     // Request and lookahead are destroyed before installing a grammar revision.
     var construct = entity_child_at(root, 0);
