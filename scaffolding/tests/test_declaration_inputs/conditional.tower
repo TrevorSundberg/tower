@@ -1,6 +1,10 @@
 import tower;
 
-comptime if (sizeof(decltype(null)) == 8) {
+// Eight-byte targets select the else-if branch; four-byte targets the else.
+comptime if (sizeof(decltype(null)) == 2) {
+    fn selected(): i32 { return 2; }
+    test() { print(doubled() + 3); }
+} else if (sizeof(decltype(null)) == 8) {
     fn selected(): i32 { return 8; }
     test() { print(doubled() + 1); }
 } else {

@@ -25,6 +25,13 @@
 //                     ^^ keyword.operator.range.tower
             total += i;
         }
+        if total > 9 {
+            total = 9;
+        } else if total < 0 {
+//        ^^^^ keyword.control.tower
+//             ^^ keyword.control.tower
+            total = 0;
+        }
         return total;
 //      ^^^^^^ keyword.control.tower
     }

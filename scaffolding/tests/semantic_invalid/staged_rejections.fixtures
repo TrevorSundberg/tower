@@ -23,6 +23,7 @@ inference_alias_invalid
 declaration_index_cycle
 declaration_index_type
 range_bounds
+else_if_condition
 countof_pointer
 offsetof_missing
 bytesof_missing

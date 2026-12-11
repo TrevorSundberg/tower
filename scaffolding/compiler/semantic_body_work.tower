@@ -479,6 +479,11 @@ fn sem_body_sources(c: SemanticContext*, result: SemanticBodyWork*): void {
     while pending.length != 0 && sem_ok(c) {
         var source = pending.data[--pending.length];
         var node = sem_is(source, "Statement") ? sem_unwrap(source): source;
+        // An else-if branch holds one conditional, checked like a statement.
+        if sem_is(node, "TowerElseIf") {
+            if !sem_push_checked(c, &pending, sem_member(node, "statement")) { return; }
+            continue;
+        }
         if sem_is(node, "CoreBlock") {
             // Enter lexical blocks in their existing source/checking order.
             for(var i = sem_child_count(node); i != 0;) {
@@ -529,7 +534,7 @@ fn sem_body_sources(c: SemanticContext*, result: SemanticBodyWork*): void {
             // Header construction precedes either branch, but does not check
             // their statements. Resume those bodies through the same frames.
             if sem_is(node, "CoreIf") && sem_member(node, "condition") != null && sem_is(sem_member(node, "body"), "CoreBlock")
-            &&(sem_member(node, "otherwise") == null || sem_is(sem_member(node, "otherwise"), "CoreBlock")) {
+            && sem_else_block(sem_member(node, "otherwise")) {
                 if !sem_body_tree(c, sem_member(node, "condition"), &scan, names) {
                     sem_body_boundary(c, result, source, true);
                 }
@@ -737,11 +742,16 @@ fn sem_body_close_block(c: SemanticContext*, result: SemanticBodyWork*): void {
     sem_block_accept(c, sem_body_cursor(result), subject, sem_statement_complete(c, subject, flow));
 }
 
+// An if's else branch is absent, a block, or an else-if block of one conditional.
+fn sem_else_block(otherwise: void*): bool {
+    return otherwise == null || sem_is(otherwise, "CoreBlock") || sem_is(otherwise, "TowerElseIf");
+}
+
 fn sem_body_enter(c: SemanticContext*, result: SemanticBodyWork*, node: void*, prepared: SemanticLoopCursor*): bool {
     var cursor = sem_body_cursor(result);
     var lexical = node != null && sem_is(node, "CoreBlock");
     var branch = node != null && sem_is(node, "CoreIf") && sem_member(node, "condition") != null && sem_is(sem_member(node, "body"), "CoreBlock")
-    &&(sem_member(node, "otherwise") == null || sem_is(sem_member(node, "otherwise"), "CoreBlock"));
+    && sem_else_block(sem_member(node, "otherwise"));
     var looping = node != null && sem_is(node, "CoreLoop") && sem_is(sem_member(node, "body"), "CoreBlock");
     var while_loop = node != null && sem_is(node, "TowerWhile") && sem_is(sem_member(node, "body"), "CoreBlock");
     var for_loop = node != null && sem_is(node, "TowerFor") && sem_is(sem_member(node, "body"), "CoreBlock");

@@ -369,7 +369,8 @@ fn sem_block_begin(c: SemanticContext*, n: void*, depth: u32, cursor: SemanticBl
     cursor.depth = depth;
     cursor.flow = FlowNext;
     cursor.deferred = c.deferred;
-    if n == null || !sem_is(n, "CoreBlock") {
+    // An else-if branch is a block holding one conditional.
+    if n == null || !sem_is(n, "CoreBlock") && !sem_is(n, "TowerElseIf") {
         sem_fail(c, n, "Expected a CoreBlock tree");
         return false;
     }
@@ -401,7 +402,7 @@ fn sem_block_accept(c: SemanticContext*, cursor: SemanticBlockCursor*, at: void*
 fn sem_block_step(c: SemanticContext*, cursor: SemanticBlockCursor*): void {
     var at = sem_child(cursor.subject, cursor.next);
     cursor.next++;
-    if sem_is(at, "Statement") {
+    if sem_is(at, "Statement") || sem_is(at, "CoreIf") {
         at = sem_unwrap(at);
         var label_call = sem_control_call(c, at, "label");
         if label_call != null {
@@ -938,19 +939,25 @@ fn sem_select_module_items(c: SemanticContext*): void {
             continue;
         }
         var branch = sem_member(node, "selection");
-        if !sem_shape(c, branch, "condition") || !sem_shape(c, branch, "body") { return; }
-        var condition = sem_member(branch, "condition");
-        sem_required_operand(c, branch, condition, null);
-        if !sem_ok(c) { return; }
-        var value = sem_get(branch);
-        var boolean = sem_type_value(c, SBool, 0, null);
-        if !semantic_type_equal(&value.type, &boolean) {
-            sem_fail(c, condition, "Declaration condition must produce a known bool");
-            return;
+        var group: void* = null;
+        // An `else if` selects again from the next conditional of the chain.
+        loop {
+            if !sem_shape(c, branch, "condition") || !sem_shape(c, branch, "body") { return; }
+            var condition = sem_member(branch, "condition");
+            sem_required_operand(c, branch, condition, null);
+            if !sem_ok(c) { return; }
+            var value = sem_get(branch);
+            var boolean = sem_type_value(c, SBool, 0, null);
+            if !semantic_type_equal(&value.type, &boolean) {
+                sem_fail(c, condition, "Declaration condition must produce a known bool");
+                return;
+            }
+            sem_evaluations(c);
+            if !sem_ok(c) { return; }
+            group = sem_member(branch, value.bits != 0 ? "body" : "otherwise");
+            if group == null || !sem_is(group, "TowerElseIf") { break; }
+            branch = sem_member(group, "statement");
         }
-        sem_evaluations(c);
-        if !sem_ok(c) { return; }
-        var group = sem_member(branch, value.bits != 0 ? "body" : "otherwise");
         if group == null { continue; }
         for(var j: usize = 0; j < sem_child_count(group); j++) {
             var member = sem_child(group, j);

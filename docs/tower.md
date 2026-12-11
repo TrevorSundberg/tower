@@ -69,7 +69,8 @@ the invocation's `u32` byte offset in the compilation's module source map.
 
 In a compiler built with this feature, `comptime if` evaluates a boolean
 expression and contributes the selected block's declarations to the enclosing
-module in source order. The `else` block is optional.
+module in source order. The `else` block is optional, and `else if` selects
+from the next condition when the earlier ones are false.
 
 ```tower
 import tower;
@@ -606,6 +607,29 @@ discriminants. Tower adds omitted discriminants above that spelling. Explicit
 conversion can produce an unnamed discriminant, so a final match fallback is
 still required. Forward discriminant expressions, flags and closed-enum
 exhaustiveness are not implemented. Editor completion offers enum types and members.
+
+## Conditionals
+
+`if` tests a `bool` condition and runs its block; an optional `else` block runs
+otherwise. `else if` continues with another condition, any number of times.
+
+```tower
+fn grade(score: i32): u8* {
+    if score >= 90 {
+        return "A";
+    } else if score >= 80 {
+        return "B";
+    } else {
+        return "F";
+    }
+}
+```
+
+An `else if` branch is a block whose only statement is the next conditional,
+so it has the same scoping, flow and lowering as `else { if ... }`; Foundation
+output writes that nested form. Every branch still requires braces. Each
+condition is evaluated only when the earlier ones were false, and a function
+whose every branch returns, including a final `else`, needs no later `return`.
 
 ## Match and loops
 

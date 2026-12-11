@@ -102,6 +102,10 @@ test() {
 }
 
 test() {
+    check_fixture_rejection("tests/semantic_invalid/else_if_condition.tower", "else_if_condition.expected", 213, 8, 15);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/countof_pointer.tower", "countof_pointer.expected", 115, 5, 15);
 }
 

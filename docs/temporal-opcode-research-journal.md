@@ -217924,3 +217924,56 @@ native build is rebuilt from HEAD (`tower-retained-sources-*-jobs-*`, the
 Next, from the owner (2026-12-11): add `else if`. Tower writes
 `else { if ... }` today; `} else if` is a parse error ("Missing '{' before
 'if'").
+
+### else if
+
+Owner request, 2026-12-11: add `else if`. Tower required
+`else { if ... }`, and `} else if` failed with "Missing '{' before 'if'";
+compiler sources nest those blocks throughout.
+
+Implemented: `tower.tower` adds `parse TowerElseIf = $statement:CoreIf;` and
+`parse CoreIf |= 'if' $condition:CoreOperand $body:CoreBlock 'else'
+$otherwise:TowerElseIf;`. The else branch is an entity of its own whose only
+child is the next conditional. The block checker and the body worker accept
+it as a block of one statement, so the lowered `KIf` keeps a `KBlock` else
+branch and every backend, Foundation output (`else { if ... }`), flow and
+defer pass is unchanged. Conditional module declarations select again from
+an `else if` branch, so `comptime if ... else if ... else` chains work.
+
+Experiments: a replacement
+`parse CoreIf |= ... 'else' $next:CoreIf => replace { if ... else { $next } }`
+raised the `structs` example from 2,560,863,260 to 3,051,135,250 instructions
+(+19%), and `compiler/format_source.tower` by 22%: its template needs a
+CoreIf template table on every compile. The same replacement as a Statement
+alternative cost +23% once placed after the Statement redefinition (placed
+before it, the redefinition discarded it and its template failed). Making the
+captured CoreIf itself the `otherwise` member would reach `sem_block`, which
+walks a CoreBlock's statements, and backends that lower the else branch as a
+block, so the grammar adds the one-child branch entity instead.
+
+Evidence (Linux x64 trial build, `--jobs 1 --emit foundation`, callgrind):
+`structs` 2,560,863,260 -> 2,575,119,026 (+0.56%); `format_source.tower`
+43,301,288,046 -> 43,333,881,073 (+0.08%). Wall time (3 runs) 0.21 s and
+2.52-2.55 s, peak RSS 110-113 MB and 676-682 MB on both sides. A four-way
+chain runs under both interpreters and after a Foundation round trip; its
+Foundation is identical at 1, 2, 4 and 8 workers. The formatter writes
+`} else if a < 0 {` and formats its output unchanged; the `range_for`
+formatter input gains a chain with uneven spacing and every other line of
+its expected output is unchanged. `semantic_control_test` (companion test at
+1 and 4 workers) checks evaluation order, the final else, continue and break,
+scoping, a function whose branches all return, and a width-selected comptime
+chain; returning 63 from the selected branch fails it. A non-bool else-if
+condition is diagnosed at that condition (rejection fixture, line 8, column
+15). The editor grammar test highlights `else` and `if` as control keywords.
+`comptime if` chains report a non-declaration in a selected else-if block as
+before. The `test-declarations` execution suite, which also runs the
+conditional declaration fixture now written as a chain, fails at "compile
+each declared rejection" on HEAD as well; the recipe does not run it.
+
+The grammar shifts source offsets embedded in raw Mach-O, Windows and CLI
+images, so `check-macho-linker.sh` was rerun with the new pin and the seven
+raw digests in `macho-linker.sha256` refreshed; the optimized ones are
+unchanged.
+
+Next: once a pin with `else if` is published, use it where compiler code
+nests `else { if ... }`, starting with code this role touched.
