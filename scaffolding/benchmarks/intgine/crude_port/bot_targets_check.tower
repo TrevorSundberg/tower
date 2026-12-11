@@ -1,5 +1,11 @@
 import tower;
 import gameplay.bot_targets;
+import gameplay.bot_objectives;
+import asset_bytes;
+import navigation_fixture;
+import navigation_mesh;
+import ...library.bytes;
+import ...library.platform;
 import gameplay.health;
 import gameplay.ghost_state;
 import gameplay.map_components;
@@ -19,6 +25,43 @@ import ...library.entities;
 export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected target finalizer", 1); }
 struct TargetScene { nodes: Entity*[6]; }
 fn target_node(scene: TargetScene*, handle: CrudeEntityHandle): Entity* { return scene.nodes[handle.index]; }
+fn bot_sight_mesh(payload: AssetPayload*): void {
+    var one = route_fixed(FixedQ32Unit);
+    var root: MeshRoot = {version: route_int(MeshVersion), width: route_int(1), height: route_int(1),
+        minimum: {x: route_fixed(-8 * FixedQ32Unit), y: route_fixed(-8 * FixedQ32Unit)},
+        cell_size: route_fixed(16 * FixedQ32Unit), clearance: one, agent_radius: one, ..default};
+    var shapes: MeshOccluder[2] = default;
+    shapes[0] = {minimum: {x: route_fixed(-FixedQ32Unit / 4), y: route_fixed(-2 * FixedQ32Unit)},
+        maximum: {x: route_fixed(FixedQ32Unit / 4), y: route_fixed(2 * FixedQ32Unit)},
+        half_width: route_fixed(FixedQ32Unit / 4), half_height: route_fixed(2 * FixedQ32Unit),
+        cosine: one, mask: route_int(16), ..default};
+    var two = route_fixed(2 * FixedQ32Unit);
+    shapes[1] = {position: {x: one, y: one}, maximum: {x: two, y: two},
+        radius: route_fixed(FixedQ32Unit / 2), mask: route_int(32 | 64), ..default};
+    var offsets: MeshInt[2] = default;
+    var ids: MeshInt[2] = {route_int(0), route_int(1)};
+    if !asset_begin(payload, sizeof(MeshRoot)) { trap("cannot build bot query mesh", 1); }
+    var empty: MeshRange = {offset: route_int(convert(i32, sizeof(MeshRoot))), ..default};
+    root.vertices = empty; root.polygons = empty; root.links = empty; root.next_exits = empty; root.bucket_polygons = empty;
+    root.offsets = append_span(payload, &offsets[0], convert(i32, countof(offsets)));
+    offsets[1] = route_int(convert(i32, countof(ids)));
+    root.occluder_offsets = append_span(payload, &offsets[0], convert(i32, countof(offsets)));
+    root.occluder_indices = append_span(payload, &ids[0], convert(i32, countof(ids)));
+    root.occluders = append_span(payload, &shapes[0], convert(i32, countof(shapes)));
+    copy(payload.bytes.data, bits(u8*, &root), sizeof(MeshRoot));
+}
+var objective_trace = reference_trace("INTGINE_NEARBY_OBJECTIVES_TRACE");
+var payload: AssetPayload = default;
+bot_sight_mesh(&payload);
+defer bytes_dispose(&payload.bytes);
+if getenv("INTGINE_OBJECTIVE_MESH") != null {
+    if platform_write(1, payload.bytes.data, payload.bytes.length) != convert(i64, payload.bytes.length) { trap("incomplete mesh write", 1); }
+    return;
+}
+var sight: NavigationMeshView = default;
+if !mesh_open({data: payload.bytes.data, length: payload.bytes.length, root_size: sizeof(MeshRoot)}, &sight) {
+    trap("invalid bot query mesh", 1);
+}
 
 var trace = reference_trace("INTGINE_BOT_TARGETS_TRACE");
 for (var sample: i32 = 0; sample < 32; ++sample) {
@@ -44,6 +87,7 @@ for (var sample: i32 = 0; sample < 32; ++sample) {
         var node = entity_create(ecs); scene.nodes[i] = node;
         var owner = add_switchable(node, kinds.owners, default, true);
         owner.team_index = convert(i16, lane % 3 - 1);
+        owner.player_index = convert(i16, lane % 3 - 1);
         set_component_enabled(node, kinds.owners, (lane + sample) % 5 != 0);
         if lane % 3 != 0 { add_sim_component(node, kinds.health, {current: convert(i16, (lane + sample) % 3 - 1), ..default}); }
         if lane % 2 == 0 {
@@ -82,6 +126,16 @@ for (var sample: i32 = 0; sample < 32; ++sample) {
             var position: FixedVec2 = {x: fixed_q32_from_int(pos), y: {raw: (sample & 16) == 0 ? 0 : FixedQ32Unit / 2}};
             var target = bot_default_target(&entities, &transforms, &scene, target_node, kinds, team, position);
             observe(&trace, &target.index); observe(&trace, &target.generation);
+            var viewer = scene.nodes[convert(usize, (sample + pos + 2) % convert(i32, countof(scene.nodes)))];
+            var mesh: NavigationMeshView* = (sample & 2) == 0 ? null : &sight;
+            var seen = bot_can_see(mesh, viewer, position, default, kinds);
+            observe(&objective_trace, &seen);
+            var ranges: i64[6] = {0, FixedQ32Unit - 1, FixedQ32Unit, FixedQ32Unit + 1, -2 * FixedQ32Unit, FixedQ32Max};
+            for (var r: usize = 0; r < countof(ranges); ++r) {
+                var candidate = bot_nearby_objective(&entities, &transforms, &scene, target_node, kinds, mesh, viewer,
+                    team, position, {raw: ranges[r]});
+                observe(&objective_trace, &candidate.index); observe(&objective_trace, &candidate.generation);
+            }
         }
     }
     for (var i: usize = 0; i < countof(scene.nodes); ++i) { entity_release(scene.nodes[i]); }
@@ -91,4 +145,5 @@ for (var sample: i32 = 0; sample < 32; ++sample) {
     crude_transform_store_dispose(&transforms); crude_entity_store_dispose(&entities);
 }
 if trace.checksum != 3803569214 { trap("bot target queries differ from the standalone reference", 1); }
-if !trace.write { print(1); }
+if objective_trace.checksum != 2471074635 { trap("nearby objective queries differ from the standalone reference", 1); }
+if !trace.write && !objective_trace.write { print(1); }

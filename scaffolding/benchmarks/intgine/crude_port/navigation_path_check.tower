@@ -1,4 +1,7 @@
 import tower;
+import gameplay.bot;
+import gameplay.bot_navigation;
+import abstractions;
 import navigation_fixture;
 import navigation_mesh;
 import ...library.intgine.navigation_path;
@@ -12,6 +15,11 @@ import ...library.bytes;
 import ...library.bytes_types;
 import ...library.platform;
 import ...library.crc32;
+import ...library.entities;
+import ...host.memory;
+import ...host.work_portable;
+
+export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected navigation fixture finalizer", 1); }
 
 var PathRooms: i32 = 9;
 var MaxPathRooms: i32 = 17;
@@ -84,6 +92,55 @@ fn send_path(data: u8*, length: usize): void {
 }
 fn send_vec(p: FixedVec2*): void { send_path(bits(u8*, &p.x.raw), sizeof(i64)); send_path(bits(u8*, &p.y.raw), sizeof(i64)); }
 fn record_vec(t: ReferenceTrace*, p: FixedVec2*): void { observe(t, &p.x.raw); observe(t, &p.y.raw); }
+fn record_path(trace: ReferenceTrace*, path: NavPath*): void {
+    record_vec(trace, &path.destination); observe(trace, &path.portal_cost.raw);
+    observe(trace, &path.count); observe(trace, &path.index); observe(trace, &path.target);
+    observe(trace, &path.source); observe(trace, &path.status);
+    for (var k: usize = 0; k < countof(path.corners); ++k) {
+        record_vec(trace, &path.corners[k].position); observe(trace, &path.corners[k].portal_link);
+    }
+}
+fn follow_fixture(layout: i32, view: NavigationMeshView*, payload: AssetPayload*, trace: ReferenceTrace*, inputs: bool): void {
+    if layout != 0 && layout != 1 && layout != 2 && layout != 9 && layout != 10 && layout != 14 { return; }
+    var q = FixedQ32Unit;
+    var steps: i32 = 64;
+    var runs: i32 = 3;
+    if inputs {
+        var n = convert(i32, payload.bytes.length);
+        send_path(bits(u8*, &n), sizeof(n)); send_path(payload.bytes.data, payload.bytes.length);
+        send_path(bits(u8*, &runs), sizeof(runs)); send_path(bits(u8*, &steps), sizeof(steps));
+    }
+    for (var run: i32 = 0; run < runs; ++run) {
+        var bot: Bot = {wall_reaction_remaining: {raw: q}, ..default};
+        if run == 2 { bot.path.status = NavPathStatus.Complete; }
+        if inputs { send_path(bits(u8*, &bot.path.status), sizeof(bot.path.status)); }
+        for (var tick: i32 = 0; tick < steps; ++tick) {
+            var phase = tick / 16;
+            var pos: FixedVec2 = {x: {raw: q / 2}, y: {raw: q / 2}};
+            if run != 0 || phase >= 2 { pos.x.raw += convert(i64, tick / (run + 1) % 12) * q / 2; }
+            if phase == 3 { pos.y.raw += convert(i64, tick % 3 - 1) * q / 8; }
+            var dest: FixedVec2 = {x: {raw: q / 2 + convert(i64, phase == 0 ? 1 : (phase == 1 ? 2 : 8)) * q}, y: {raw: q / 2}};
+            var offset: FixedVec2 = {y: {raw: convert(i64, run) * q / 16}, ..default};
+            var delta: FixedQ32 = {raw: run == 0 ? q / 8 : (run == 1 ? q / 4 : (tick % 4 == 0 ? 0 : q / 2))};
+            bot.target = crude_entity_id(run + 1, phase / 2);
+            if run == 2 && tick == 0 { bot.target = default; dest = pos; }
+            bot.portal_cost = {raw: phase == 3 ? 12 * q : 0};
+            if inputs {
+                send_vec(&pos); send_vec(&dest); send_vec(&offset);
+                send_path(bits(u8*, &delta.raw), sizeof(delta.raw));
+                send_path(bits(u8*, &bot.target.index), sizeof(bot.target.index));
+                send_path(bits(u8*, &bot.target.generation), sizeof(bot.target.generation));
+                send_path(bits(u8*, &bot.portal_cost.raw), sizeof(bot.portal_cost.raw));
+            }
+            var direction = bot_follow_path(&bot, view, pos, dest, offset, delta);
+            record_vec(trace, &direction); observe(trace, &bot.navigation_plans);
+            observe(trace, &bot.path_target.index); observe(trace, &bot.path_target.generation);
+            record_vec(trace, &bot.navigation_position);
+            observe(trace, &bot.navigation_refresh_remaining.raw); observe(trace, &bot.navigation_stuck_remaining.raw);
+            observe(trace, &bot.wall_reaction_remaining.raw); record_path(trace, &bot.path);
+        }
+    }
+}
 fn open_path_handle(payload: AssetPayload*): IntgineNavHandle* {
     var encoded: ByteBuffer = default;
     var schema = navigation_asset_schema();
@@ -120,6 +177,8 @@ var layouts: i32 = 15;
 var inputs = getenv("INTGINE_PATH_INPUTS") != null;
 var trace = reference_trace("INTGINE_PATH_TRACE");
 var wire = reference_trace("INTGINE_PATH_ABI_TRACE");
+var follow = reference_trace("INTGINE_BOT_FOLLOW_TRACE");
+var follow_inputs = getenv("INTGINE_BOT_FOLLOW_INPUTS") != null;
 var settings = navigation_default_settings();
 observe(&trace, &settings.agent_radius_raw); observe(&trace, &settings.clearance_raw);
 observe(&trace, &settings.cell_size_raw); observe(&trace, &settings.portal_cost_raw); observe(&trace, &NavDefaultPortalCostRaw);
@@ -130,7 +189,7 @@ var points: FixedVec2[6] = {
     {x: {raw:-q}, y: {raw:2 * q}}, {x: {raw:9 * q}, y: {raw:q}}, {x: {raw:q}, y: {raw:q}},
     {x: {raw:3 * q + q / 2}, y: {raw:q / 4}}
 };
-var positions = convert(i32, sizeof(decltype(points)) / sizeof(FixedVec2));
+var positions = convert(i32, countof(points));
 for (var layout: i32 = 0; layout < layouts; ++layout) {
     var payload: AssetPayload = default;
     path_fixture(layout, &payload);
@@ -138,6 +197,7 @@ for (var layout: i32 = 0; layout < layouts; ++layout) {
     defer intgine_navigation_close_v1(handle);
     var view: NavigationMeshView = default;
     if !mesh_open({data: payload.bytes.data, length: payload.bytes.length, root_size: sizeof(MeshRoot)}, &view) { trap("invalid path fixture", 1); }
+    follow_fixture(layout, &view, &payload, &follow, follow_inputs);
     if layout >= 13 { points[1].x.raw = convert(i64, view.polygons.count) * q - q / 2; }
     if inputs {
         var length = convert(i32, payload.bytes.length); var cases = positions * positions * 4;
@@ -155,12 +215,7 @@ for (var layout: i32 = 0; layout < layouts; ++layout) {
                 check_wire(handle, points[i], points[j], cost, offset, ok, &wire);
                 observe(&trace, &ok);
                 if !ok { if result.index != -1234 { trap("rejected path changed caller output", 1); } continue; }
-                record_vec(&trace, &result.destination); observe(&trace, &result.portal_cost.raw);
-                observe(&trace, &result.count); observe(&trace, &result.index); observe(&trace, &result.target);
-                observe(&trace, &result.source); observe(&trace, &result.status);
-                for (var k: usize = 0; k < NavCornerCapacity; ++k) {
-                    record_vec(&trace, &result.corners[k].position); observe(&trace, &result.corners[k].portal_link);
-                }
+                record_path(&trace, &result);
             }
         }
     }
@@ -168,4 +223,5 @@ for (var layout: i32 = 0; layout < layouts; ++layout) {
 }
 if trace.checksum != 1467896665 { trap("navigation paths differ from standalone Intgine", 1); }
 if wire.checksum != 3788754596 { trap("packed path differs from managed P/Invoke comparison", 1); }
-if !inputs && !trace.write && !wire.write { print(layouts * positions * positions * 4); }
+if follow.checksum != 654938726 { trap("bot steering differs from standalone Intgine", 1); }
+if !inputs && !trace.write && !wire.write && !follow_inputs && !follow.write { print(layouts * positions * positions * 4); }

@@ -1,0 +1,58 @@
+import tower;
+import bot;
+import .abstractions;
+import .navigation_mesh;
+import ..fixed_point.extrema;
+import ..fixed_point.fixed_q32;
+import ..fixed_point.fixed_vec2;
+import ..fixed_point.square_root;
+import ....library.intgine.navigation_path;
+import ....library.intgine.navigation_projection;
+
+var BotCornerArrivalSquared: i64 = FixedQ32Unit / 64;
+var BotPortalArrivalSquared: i64 = FixedQ32Unit / 4;
+var BotNavigationRefresh: i64 = FixedQ32Unit / 2;
+var BotStuckTime: i64 = FixedQ32Unit;
+var BotTargetMovementSquared: i64 = FixedQ32Unit;
+
+fn bot_follow_path(bot: Bot*, mesh: NavigationMeshView*, position: FixedVec2, destination: FixedVec2,
+    offset: FixedVec2, delta: FixedQ32): FixedVec2 {
+    var path = &bot.path;
+    bot.navigation_refresh_remaining = fixed_q32_max(default, fixed_q32_subtract(bot.navigation_refresh_remaining, delta));
+    var minimum_progress = fixed_q32_divide_integer({raw: FixedQ32Unit}, 10000);
+    if nav_distance_squared(position, bot.navigation_position).raw < minimum_progress.raw {
+        bot.navigation_stuck_remaining = fixed_q32_add(bot.navigation_stuck_remaining, delta);
+    } else {
+        bot.navigation_stuck_remaining = default;
+    }
+    bot.navigation_position = position;
+    var changed = !crude_entity_id_equals(bot.path_target, bot.target) || path.portal_cost.raw != bot.portal_cost.raw;
+    var moved = nav_distance_squared(destination, path.destination).raw > BotTargetMovementSquared;
+    var exhausted = path.index >= path.count && (path.status == NavPathStatus.Incomplete ||
+        (path.count > 0 && nav_distance_squared(position, path.corners[path.count - 1].position).raw > BotPortalArrivalSquared));
+    var stuck = path.index < path.count && bot.navigation_stuck_remaining.raw >= BotStuckTime;
+    if changed || (bot.navigation_refresh_remaining.raw == 0 && (moved || exhausted || stuck)) {
+        if !navigation_find_path(mesh, position, destination, bot.portal_cost, offset, path) { trap("bot path query failed", 1); }
+        bot.path_target = bot.target;
+        bot.navigation_refresh_remaining = {raw: BotNavigationRefresh};
+        bot.navigation_stuck_remaining = default;
+        bot.wall_reaction_remaining = default;
+        ++bot.navigation_plans;
+    }
+    while path.index < path.count {
+        var corner = path.corners[path.index];
+        var distance = nav_distance_squared(position, corner.position);
+        var arrived = distance.raw < BotCornerArrivalSquared;
+        if corner.portal_link != 0 {
+            var link = corner.portal_link - 1;
+            if link < 0 || link >= mesh.links.count { trap("invalid bot portal corner", 1); }
+            arrived = nav_distance_squared(position, nav_point(&mesh.links.data[link].exit_point)).raw < BotPortalArrivalSquared;
+        }
+        if arrived { ++path.index; continue; }
+        var direction = fixed_vec2_subtract(corner.position, position);
+        if distance.raw <= FixedQ32Unit { return direction; }
+        var length = fixed_q32_sqrt(distance);
+        return {x: fixed_q32_divide(direction.x, length), y: fixed_q32_divide(direction.y, length)};
+    }
+    return default;
+}

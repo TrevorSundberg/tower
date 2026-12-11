@@ -1,0 +1,42 @@
+import tower;
+import bot_targets;
+import collision_layers;
+import ghost_state;
+import map_components;
+import .abstractions;
+import .entity_store;
+import .simulation_components;
+import .transform_store;
+import ..fixed_point.fixed_q32;
+import ..fixed_point.fixed_vec2;
+import .navigation_mesh;
+import ....library.entities;
+import ....library.intgine.navigation_path;
+import ....library.intgine.navigation_visibility;
+
+fn bot_can_see(mesh: NavigationMeshView*, viewer: Entity*, position: FixedVec2, point: FixedVec2, kinds: BotTargetKinds): bool {
+    if mesh == null || entity_is_ghost(viewer, kinds.ghosts) { return true; }
+    var owner = sim_component(viewer, kinds.owners.row);
+    var layer = projectile_layer(convert(i32, owner.value.player_index), false);
+    return nav_visible(mesh, position, point, layer);
+}
+
+fn bot_nearby_objective(C: type, entities: CrudeEntityStore*, transforms: CrudeTransformStore*, context: C*,
+    resolve: function(Entity*, C*, CrudeEntityHandle), kinds: BotTargetKinds, mesh: NavigationMeshView*,
+    viewer: Entity*, team: i32, position: FixedVec2, range: FixedQ32): CrudeEntityId {
+    var result = crude_entity_id(-1, -1);
+    var nearest = fixed_q32_multiply(range, range).raw;
+    var flags = CrudeEntityGenerator | CrudeEntityPylon;
+    for (var slot = crude_entity_store_find_next_with_flags(entities, flags, 0); slot >= 0;
+        slot = crude_entity_store_find_next_with_flags(entities, flags, slot + 1)) {
+        var candidate: CrudeEntityHandle = {index: convert(usize, slot), generation: entities.generations[slot]};
+        if !bot_is_enemy(resolve(context, candidate), team, kinds) { continue; }
+        var point = crude_transform_store_world(transforms, entities, candidate).position;
+        var distance = nav_distance_squared(position, point).raw;
+        if distance <= nearest && bot_can_see(mesh, viewer, position, point, kinds) {
+            nearest = distance;
+            result = crude_entity_id(slot, candidate.generation);
+        }
+    }
+    return result;
+}
