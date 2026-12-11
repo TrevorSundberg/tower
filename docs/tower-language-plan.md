@@ -938,11 +938,31 @@ storage, an address in non-pointer data, a pointer field with bytes that were
 not stored as an address, an address inside a scalar or padding, and storage
 after the stage converted an address to an integer. Optional known-value
 inference keeps the non-relocatable pointer diagnostic. Relocated storage is
-static and writable; the program must not free it. A later stage cannot yet
-read a relocated result; the diagnostic names the captured binding. The 4 MiB
-module storage limit and the 1,048,576-element array limit apply at the stage
-expression. One store per scalar admits a 64 KiB byte buffer; 128 KiB
-exceeds the compiler's node budget.
+static and writable; the program must not free it. The 4 MiB module storage
+limit and the 1,048,576-element array limit apply at the stage expression.
+One store per scalar admits a 64 KiB byte buffer; 128 KiB exceeds the
+compiler's node budget.
+
+Implemented, December 2026: a later required stage reads relocated storage.
+When an object's stage publishes, its generated declaration receives an
+ECS component with the object's initial target bytes and slots for the
+addresses, function values and type values stored in them; uninitialized
+bytes and slot bytes are zero. A pointer declaration's component names its
+object and byte offset. The first read of a pointer declaration copies that
+object and everything its slots reach into the reading invocation's
+read-only literal range, then writes the slots in that invocation's terms.
+The copies carry byte states, so a stored address survives `copy`. When a
+result reaches a copy, relocation names the original declaration and adds no
+storage. Writes, `free`, `realloc` and out-of-range access in a copy are
+diagnosed at the operation. Optional known-value inference never copies,
+because run-time code can change the storage first. Captures keep their
+lexical immutability proof: a binding with a statement that writes through
+it, such as `p[0] = 7`, cannot be captured even when `p` is a pointer.
+Generated objects precede every generated store and pointer declaration, so
+a body's stage can address storage of a module stage declared after it. The
+[staged reads fixture](../scaffolding/tests/comptime_storage_stages.tower)
+covers chained stages, cycles, interior addresses, a copied record, string
+literals, callbacks and run-time writes after the stages.
 
 Future graph materialization: static target data instead of startup stores,
 compact byte runs, read-only or explicitly owned promoted storage, relocation

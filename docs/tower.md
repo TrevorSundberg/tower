@@ -491,7 +491,37 @@ The stage expression reports an address that cannot be relocated. That
 includes a local of the finished evaluation, freed storage, an address
 stored in non-pointer data, pointer bytes not written as an address, an
 address inside a scalar or padding, and storage whose address the stage
-converted to an integer. Another stage cannot read relocated storage yet.
+converted to an integer.
+
+A later stage can read relocated storage. It sees the storage's initial
+contents, because every stage runs before any run-time code. Addresses
+and function values stored in the storage keep their meaning, so the stage
+can follow the same edges and cycles. An address that the
+stage returns or stores refers to the original storage, not a copy.
+
+```tower
+fn walk(n: Node*): i32 {
+    var total = 0;
+    var at = n;
+    for (var i = 0; i < 3; i++) {
+        total += at.value;
+        at = at.left;
+    }
+    return total;
+}
+fn same(n: Node*): Node* { return n; }
+var walked = comptime(walk(root));
+var again = comptime(same(root.left));
+```
+
+Here `walked == 35` and `again == root.left`. The stage cannot write, `free`
+or `realloc` that storage, or access bytes outside it. Like any captured
+binding, `root` must have no statement that writes through it, such as
+`root.left.value = 5`; write through a copy of the pointer instead.
+Automatic constant inference never reads relocated storage, since run-time
+code can change it first. The [staged reads fixture](../scaffolding/tests/comptime_storage_stages.tower)
+covers chained stages, interior addresses, copied records, string literals
+and function values.
 
 Relocated storage shares the 4 MiB module storage limit, and one allocation
 can hold at most 1,048,576 elements. Each initialized scalar becomes one

@@ -40,6 +40,18 @@ fn sem_staged_extent(map: work_vector(IMEntry)*, address: u64, extent: IMEntry*)
     return address - extent.key <= extent.value;
 }
 
+// The copy of another stage's object that starts at an address, if any.
+fn sem_staged_copy(result: SemanticEvaluation*, address: u64): IMStagedCopy* {
+    var copies = &result.invocation.context.staged;
+    var low: usize = 0;
+    var high = copies.length;
+    while low < high {
+        var middle = low + (high - low) / 2;
+        if copies.data[middle].address < address { low = middle + 1; } else { high = middle; }
+    }
+    return low < copies.length && copies.data[low].address == address ? &copies.data[low] : null;
+}
+
 // Each live allocation or literal reached from the result becomes one object,
 // whatever path first reaches it. Returns its storage index plus one.
 fn sem_staged_object(c: SemanticContext*, result: SemanticEvaluation*, address: u64): usize {
@@ -62,6 +74,14 @@ fn sem_staged_object(c: SemanticContext*, result: SemanticEvaluation*, address: 
     if result.invocation.context.address_exposed {
         sem_fail(c, result.subject, "Compile-time storage cannot be relocated after the evaluation converted an address to an integer");
         return 0;
+    }
+    // A copy of an earlier stage's storage keeps that stage's declaration.
+    var copied = literal ? sem_staged_copy(result, extent.key) : null;
+    if copied != null {
+        var imported: SemanticStagedStorage = { declaration: copied.declaration, address: extent.key, bytes: extent.value,
+            object: true, built: true, imported: true, ..default };
+        if !vector_push(&result.storage, imported) { sem_type_resource(c, result.subject, WorkBudgetError.Memory); return 0; }
+        return result.storage.length;
     }
     var element = sem_type_value(c, SU8, 0, null);
     if !literal {
@@ -191,9 +211,17 @@ fn sem_staged_initialized(result: SemanticEvaluation*, address: u64, size: usize
     return false;
 }
 
+// Record a reference stored in object `origin` for later stages' copies.
+fn sem_staged_slot(c: SemanticContext*, result: SemanticEvaluation*, origin: usize, address: u64, size: usize, slot: IMStagedSlot): bool {
+    slot.offset = convert(usize, address - result.storage.data[origin].address);
+    slot.size = size;
+    if !vector_push(&result.storage.data[origin].slots, slot) { sem_type_resource(c, result.subject, WorkBudgetError.Memory); return false; }
+    return true;
+}
+
 // Build the ordinary initializer for an initialized object range. Leaves
 // without any initialized byte get no store, matching a fresh allocation.
-fn sem_staged_initializer(c: SemanticContext*, result: SemanticEvaluation*, parent: void*, type: FoundationType*, address: u64): void* {
+fn sem_staged_initializer(c: SemanticContext*, result: SemanticEvaluation*, parent: void*, type: FoundationType*, address: u64, origin: usize): void* {
     if !sem_ok(c) { return null; }
     var execution = sem_staged_execution(result);
     var size = semantic_size(type);
@@ -218,7 +246,7 @@ fn sem_staged_initializer(c: SemanticContext*, result: SemanticEvaluation*, pare
             if !sem_staged_initialized(result, at, semantic_size(element)) { continue; }
             var entry = sem_control_node(c, node, KAssign);
             if entry == null { return null; }
-            var child = sem_staged_initializer(c, result, entry, element, at);
+            var child = sem_staged_initializer(c, result, entry, element, at, origin);
             if child == null { return null; }
             var assignment = sem_get(entry);
             assignment.type = *element;
@@ -245,11 +273,39 @@ fn sem_staged_initializer(c: SemanticContext*, result: SemanticEvaluation*, pare
     }
     if type.pointers != 0 && bits_value != 0 {
         var index = sem_staged_object(c, result, bits_value);
-        return index == 0 ? null : sem_staged_address(c, result, parent, index - 1, bits_value, type);
+        if index == 0 { return null; }
+        var object = result.storage.data[index - 1];
+        var slot: IMStagedSlot = { target: object.declaration, target_offset: bits_value - object.address, ..default };
+        if !sem_staged_slot(c, result, origin, address, size, slot) { return null; }
+        return sem_staged_address(c, result, parent, index - 1, bits_value, type);
     }
     var leaf = sem_surface_constant(c, parent, type, 0);
     if leaf != null { sem_evaluation_value(c, result, leaf, bits_value); }
-    return sem_ok(c) ? leaf : null;
+    if !sem_ok(c) { return null; }
+    var value = sem_get(leaf);
+    if value.kind == KFunctionReference || value.kind == KTypeReference {
+        var slot: IMStagedSlot = { function: value.kind == KFunctionReference ? value.binding : null, type: value.element, ..default };
+        if !sem_staged_slot(c, result, origin, address, size, slot) { return null; }
+    }
+    return leaf;
+}
+
+// The bytes a later stage copies. Uninitialized bytes and stored references
+// are zero, so the copy never describes this evaluator's layout.
+fn sem_staged_snapshot(c: SemanticContext*, result: SemanticEvaluation*, index: usize): void {
+    var entry = &result.storage.data[index];
+    var size = convert(usize, entry.bytes);
+    if size == 0 { return; }
+    var execution = sem_staged_execution(result);
+    var data = ix_bytes(&execution, entry.address, size, 0);
+    var state = ix_state_bytes(&execution, entry.address, size);
+    sem_require(data != null && !result.invocation.state.failed);
+    if !vector_reserve(&entry.data, size) { sem_type_resource(c, result.subject, WorkBudgetError.Memory); return; }
+    for (var i: usize = 0; i < size; i++) {
+        entry.data.data[i] = state == null || state[i] != 0 ? data[i] : 0;
+    }
+    entry.data.length = size;
+    foreach (var &slot in &entry.slots) { fill(entry.data.data + slot.offset, 0, slot.size); }
 }
 
 // Objects reached while initializing others join this evaluation in
@@ -271,7 +327,7 @@ fn sem_staged_build(c: SemanticContext*, result: SemanticEvaluation*): void {
             if !sem_staged_initialized(result, at, semantic_size(&element)) { continue; }
             var item = sem_control_node(c, node, KAssign);
             if item == null { return; }
-            var child = sem_staged_initializer(c, result, item, &element, at);
+            var child = sem_staged_initializer(c, result, item, &element, at, i);
             if child == null { return; }
             var assignment = sem_get(item);
             assignment.type = element;
@@ -280,6 +336,7 @@ fn sem_staged_build(c: SemanticContext*, result: SemanticEvaluation*): void {
             if !sem_push_checked(c, &sem_get(node).items, item) { return; }
         }
         result.storage.data[i].value = node;
+        sem_staged_snapshot(c, result, i);
     }
 }
 
@@ -297,7 +354,9 @@ fn sem_staged_reference(c: SemanticContext*, result: SemanticEvaluation*, node: 
     global.type = value.type;
     var expression = sem_staged_address(c, result, declaration, index - 1, address, &value.type);
     if expression == null { return; }
-    var entry: SemanticStagedStorage = { declaration: declaration, value: expression, built: true, ..default };
+    var object = result.storage.data[index - 1];
+    var entry: SemanticStagedStorage = { declaration: declaration, value: expression, built: true,
+        target: object.declaration, offset: address - object.address, ..default };
     if !vector_push(&result.storage, entry) { sem_type_resource(c, result.subject, WorkBudgetError.Memory); return; }
     value.kind = KOperand;
     value.constant = false;
@@ -306,11 +365,19 @@ fn sem_staged_reference(c: SemanticContext*, result: SemanticEvaluation*, node: 
     sem_staged_build(c, result);
 }
 
-// A capture evaluation's synthetic subject reports at its captured binding.
-fn sem_staged_source(node: void*): void* {
-    var at = node;
-    while at != null && sem_match(at) == null { at = sem_parent(at); }
-    return at ?? node;
+// Publish each generated declaration's relocated contents once the stage's
+// storage stops growing. Later stages copy objects from these components;
+// an imported object keeps the one its own stage published.
+fn sem_staged_publish(c: SemanticContext*, result: SemanticEvaluation*): void {
+    foreach (var &entry in &result.storage) {
+        if !sem_ok(c) { return; }
+        if entry.imported { continue; }
+        var error: WorkBudgetError;
+        var storage = bits(IMStagedStorage*, entity_component_data(entity_component_add_result(entry.declaration, c.evaluation_staged, &error)));
+        if storage == null { sem_type_resource(c, result.subject, error); return; }
+        *storage = { target: entry.target, offset: entry.offset, data: entry.data.data, bytes: entry.data.length,
+            slots: entry.slots.data, slot_count: entry.slots.length };
+    }
 }
 
 // A generated declaration belongs to the explicit stage that relocated it.
@@ -390,17 +457,27 @@ fn sem_staged_storage_publish(c: SemanticContext*): void {
     c.current = root;
     c.control_prefix = "vt_";
     defer { c.current = previous; c.control_prefix = prefix; }
+    // A later stage's references and stores can address an earlier stage's
+    // objects, whatever the job order, so every object precedes them.
     foreach (var job in &c.evaluation_jobs) {
         var result = bits(SemanticEvaluation*, job);
         if result.storage.length == 0 || !result.ready.ready || result.ready.failed { continue; }
         foreach (var &entry in &result.storage) {
-            if entry.object { sem_staged_declare(c, result.subject, entry.declaration); }
+            if entry.object && !entry.imported { sem_staged_declare(c, result.subject, entry.declaration); }
         }
-        var path = sem_list(c);
-        if !sem_ok(c) { return; }
+    }
+    var path = sem_list(c);
+    if !sem_ok(c) { return; }
+    foreach (var job in &c.evaluation_jobs) {
+        var result = bits(SemanticEvaluation*, job);
+        if result.storage.length == 0 || !result.ready.ready || result.ready.failed { continue; }
         foreach (var &entry in &result.storage) {
             if entry.object && entry.value != null { sem_staged_stores(c, entry.declaration, path, entry.value); }
         }
+    }
+    foreach (var job in &c.evaluation_jobs) {
+        var result = bits(SemanticEvaluation*, job);
+        if result.storage.length == 0 || !result.ready.ready || result.ready.failed { continue; }
         foreach (var &entry in &result.storage) {
             if !sem_ok(c) { return; }
             if entry.object { continue; }

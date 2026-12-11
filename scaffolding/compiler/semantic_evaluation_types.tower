@@ -9,7 +9,8 @@ import .library.work_budget_types;
 
 // A module declaration generated for an explicit stage's result. An object
 // receives one live allocation or string literal; a reference holds one
-// published address so every consumer reads an ordinary operand.
+// published address so every consumer reads an ordinary operand. An imported
+// object is another stage's declaration, read here through a private copy.
 struct SemanticStagedStorage {
     declaration: void*;
     value: void*; // Object initializer, or the reference's address expression.
@@ -17,6 +18,13 @@ struct SemanticStagedStorage {
     bytes: u64;
     object: bool;
     built: bool;
+    imported: bool;
+    // An object's initial target bytes and the references stored in them,
+    // which later stages copy. A reference names its object and byte offset.
+    data: vector(u8);
+    slots: vector(IMStagedSlot);
+    target: void*;
+    offset: u64;
 }
 
 struct SemanticEvaluation {

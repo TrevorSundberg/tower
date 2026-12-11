@@ -1,168 +1,805 @@
-diff --git a/scaffolding/compiler/format_source.tower b/scaffolding/compiler/format_source.tower
-index b40377ed7074355e346540fb796ecd668d070ecb..a481a13ccc1d585cfa82d358851ae92fbc435c30 100644
---- a/scaffolding/compiler/format_source.tower
-+++ b/scaffolding/compiler/format_source.tower
-@@ -46,6 +46,20 @@ fn format_comment_bound(comments: FormatComment*, count: usize, start: usize): u
+diff --git a/scaffolding/compiler/interpreter.tower b/scaffolding/compiler/interpreter.tower
+index 32a5e89ddf1250471a5f44ba234ece1bad655bec..5c4f31c0a309f8c9a427908535deeb02c6e1eb44 100644
+--- a/scaffolding/compiler/interpreter.tower
++++ b/scaffolding/compiler/interpreter.tower
+@@ -92,7 +92,7 @@ fn ix_pending(m: IMExecution*, node: void*): bool {
+     var input = ix_value_input(m, n, false);
+     if !ix_ok(m) { return false; }
+     if input == null && m.context.type_arguments && n.kind == KOperand && n.binding != null
+-        && !n.constant && !ix_local_binding(m, n.binding) {
++        && !n.constant && !ix_local_binding(m, n.binding) && ix_staged(m, n.binding) == null {
+         m.context.waiting = n.binding;
+         m.context.waiting_binding = true;
+         return true;
+@@ -162,6 +162,7 @@ fn ix_strict_node(m: IMExecution*, n: FoundationNode*, offset: usize): bool {
      }
+     if global {
+         if ix_value_input(m, n, false) != null { return true; }
++        if n.kind == KOperand && ix_staged(m, n.binding) != null { return true; }
+         if m.state.frames.length != 0 && im_frame(m.state).function == m.context.root {
+             ix_fail(m, "Compile-time expression cannot capture runtime storage; pass explicit compile-time arguments", offset);
+         } else {
+@@ -241,13 +242,18 @@ fn ix_stage_remaining(m: IMExecution*, address: u64): usize {
+     return address < end ? convert(usize, end - address) : 0;
  }
  
-+// The nearest comment starting at or after `start`, or `count` when none does.
-+fn format_comment_next(comments: FormatComment*, count: usize, start: usize, ordered: bool): usize {
-+    if ordered {
-+        return format_comment_bound(comments, count, start);
-+    }
-+    var next = count;
-+    for (var k: usize = 0; k < count; k++) {
-+        if comments[k].start >= start && (next == count || comments[k].start < comments[next].start) {
-+            next = k;
-+        }
-+    }
-+    return next;
++fn ix_stage_range_fail(m: IMExecution*, address: u64, literal: bool, offset: usize): void {
++    ix_fail(m, !literal ? "Compile-time access is outside a live heap allocation"
++        : ix_staged_at(m, address) ? "Compile-time access is outside storage relocated by another stage"
++        : "Compile-time access is outside a string literal or live local storage", offset);
 +}
 +
- struct FormatToken {
-     start: usize;
-     end: usize;
-@@ -306,6 +320,16 @@ fn format_lines(source: u8*, start: usize, end: usize): usize {
-     }
- }
- 
-+// Whether only spaces and tabs separate `start` from `end` on one line.
-+fn format_inline_gap(source: u8*, start: usize, end: usize): bool {
-+    for (var k = start; k < end; k++) {
-+        if source[k] != 32 && source[k] != 9 {
-+            return false;
+ export fn ix_bytes(m: IMExecution*, address: u64, count: usize, offset: usize): u8* {
+     if ix_strict(m) && address >= convert(u64, InterpreterStackBytes) {
+         var available = ix_stage_remaining(m, address);
+         var literal = address >= convert(u64, InterpreterHeapBytes);
+         if available == 0 || count > available {
+-            ix_fail(m, literal ? "Compile-time access is outside a string literal or live local storage"
+-                : "Compile-time access is outside a live heap allocation", offset);
++            ix_stage_range_fail(m, address, literal, offset);
+             return null;
+         }
+         if literal { return m.context.literal_bytes.data + (convert(usize, address) - InterpreterHeapBytes); }
+@@ -507,7 +513,11 @@ fn ix_deallocate_at(m: IMExecution*, at: u64, offset: usize): void {
+     var found = false;
+     if ix_strict(m) {
+         im_map_take(&m.context.heap_extents, at, &found);
+-        if !found { ix_fail(m, "Invalid allocation passed to free", offset); return; }
++        if !found {
++            ix_fail(m, ix_staged_at(m, at) ? "Compile-time evaluation cannot free storage relocated by another stage"
++                : "Invalid allocation passed to free", offset);
++            return;
 +        }
+         im_map_take(&m.context.heap_types, at, &found);
+     }
+     var count = im_allocations_take(m.state, at, &found);
+@@ -564,7 +574,11 @@ fn ix_reallocate_at(m: IMExecution*, at: u64, count: usize, offset: usize): u64
+     if ix_strict(m) {
+         var capacity = previous;
+         previous = im_map_get(&m.context.heap_extents, at, &found);
+-        if !found { ix_fail(m, "Invalid allocation passed to realloc", offset); return 0; }
++        if !found {
++            ix_fail(m, ix_staged_at(m, at) ? "Compile-time evaluation cannot reallocate storage relocated by another stage"
++                : "Invalid allocation passed to realloc", offset);
++            return 0;
++        }
+         if convert(u64, count) < capacity {
+             if convert(u64, count) > previous {
+                 var start = convert(usize, at + previous) - InterpreterStackBytes;
+@@ -605,8 +619,10 @@ fn ix_stage_literal(m: IMExecution*, node: void*, text: vector(u8)*, offset: usi
+     }
+     var size = text.length + 1;
+     var address = convert(u64, at);
++    var states = &m.context.literal_states;
+     // Leave the one-past address outside both neighboring literals.
+     if !im_storage_result(m.state, work_vector_reserve_result(pool, m.state.budget, pool.length + size + 1))
++        || states.length != 0 && !im_storage_result(m.state, work_vector_reserve_result(states, m.state.budget, pool.length + size + 1))
+         || !im_allocations_set(m.state, address, convert(u64, size))
+         || !im_strings_set(m.state, im_key(node), address) {
+         ix_fail(m, "Cannot allocate compile-time string literal storage", offset);
+@@ -615,9 +631,123 @@ fn ix_stage_literal(m: IMExecution*, node: void*, text: vector(u8)*, offset: usi
+     if text.length != 0 { copy(pool.data + pool.length, text.data, text.length); }
+     pool.data[pool.length + text.length] = 0;
+     pool.length += size + 1;
++    if states.length != 0 {
++        fill(states.data + states.length, IMByteData, pool.length - states.length);
++        states.length = pool.length;
 +    }
++    return address;
++}
++
++// Required stages read an earlier stage's generated declarations. Automatic
++// inference never does, because run-time code can change that storage first.
++fn ix_staged(m: IMExecution*, binding: void*): IMStagedStorage* {
++    if binding == null || !ix_strict(m) || !m.context.type_arguments || m.context.staged_kind == null { return null; }
++    return bits(IMStagedStorage*, entity_component_data(entity_component_get(binding, m.context.staged_kind)));
++}
++
++// Append one object's initial bytes to the literal range, after the guard
++// byte of the previous literal. Its slots are written once every reached
++// object has an address.
++fn ix_staged_append(m: IMExecution*, declaration: void*, storage: IMStagedStorage*, offset: usize): bool {
++    var pool = &m.context.literal_bytes;
++    var states = &m.context.literal_states;
++    if InterpreterHeapBytes - pool.length < 2 || storage.bytes > InterpreterHeapBytes - pool.length - 2 {
++        ix_fail(m, "Storage relocated by earlier stages exceeds compile-time literal storage", offset);
++        return false;
++    }
++    var needed = pool.length + storage.bytes + 1;
++    var address = convert(u64, InterpreterHeapBytes + pool.length);
++    var copied: IMStagedCopy = { declaration: declaration, address: address, bytes: convert(u64, storage.bytes) };
++    if !im_storage_result(m.state, work_vector_reserve_result(pool, m.state.budget, needed))
++        || !im_storage_result(m.state, work_vector_reserve_result(states, m.state.budget, needed))
++        || !im_storage_result(m.state, work_vector_push_result(&m.context.staged, m.state.budget, copied))
++        || !im_map_set(m.state, &m.context.staged_index, im_key(declaration), address)
++        || !im_allocations_set(m.state, address, convert(u64, storage.bytes)) {
++        ix_fail(m, "Cannot copy storage relocated by another stage", offset);
++        return false;
++    }
++    // String literals copied before the first relocated object are data.
++    if states.length < pool.length { fill(states.data + states.length, IMByteData, pool.length - states.length); }
++    if storage.bytes != 0 { copy(pool.data + pool.length, storage.data, storage.bytes); }
++    pool.data[pool.length + storage.bytes] = 0;
++    fill(states.data + pool.length, IMByteData, storage.bytes + 1);
++    pool.length = needed;
++    states.length = needed;
 +    return true;
 +}
 +
- fn format_token_is(source: u8*, entry: FormatToken*, text: u8*): bool {
-     var length = entry.end -entry.start;
-     return format_equal(&source[entry.start], length, text);
-@@ -384,6 +408,11 @@ comments: FormatComment*, comment_count: usize, ordered: bool): void {
-                 if format_token_is(source, entry, ")") {
-                     after_close = false;
-                 }
-+                // Like one after a semicolon, a comment on a closing brace's
-+                // line stays on it.
-+                if entry.comment && lines == 0 {
-+                    after_close = false;
-+                }
-                 break_line = format_or(previous.comment, semicolon);
-                 break_line = format_or(break_line, last_open);
-                 break_line = format_or(break_line, close);
-@@ -565,6 +594,12 @@ comments: FormatComment*, comment_count: usize, syntax: void*, foundation: void*
-             format_grammar(f, grammar);
-         }
-         else {
-+            // A comment starting on a statement's last line stays on it,
-+            // describing that statement rather than the next one.
-+            var k = format_comment_next(comments, comment_count, end, ordered);
-+            if k != comment_count && format_inline_gap(source, end, comments[k].start) {
-+                end = comments[k].end;
++fn ix_staged_object(m: IMExecution*, declaration: void*, offset: usize): IMStagedStorage* {
++    var storage = ix_staged(m, declaration);
++    if storage == null && ix_ok(m) {
++        ix_fail(m, "Compile-time expression reads generated storage that has no relocated contents", offset);
++    }
++    return storage;
++}
++
++// The private storage of a generated pointer declaration's value: the
++// address of its object's copy plus the declaration's byte offset.
++fn ix_staged_pointer(m: IMExecution*, declaration: void*, offset: usize): u64 {
++    var found = false;
++    var address = im_map_get(&m.context.staged_index, im_key(declaration), &found);
++    if found { return address; }
++    var staged = ix_staged(m, declaration);
++    var copied = ix_staged_copy(m, staged.target, offset);
++    if copied == 0 { return 0; }
++    var value = copied + staged.offset;
++    var size = ix_pointer_bytes(m);
++    var bytes: u8[8];
++    for (var b: usize = 0; b < size; b++) { bytes[b] = im_byte(value >> convert(u64, b * 8)); }
++    var slot: IMStagedStorage = { data: &bytes[0], bytes: size, ..default };
++    if !ix_staged_append(m, declaration, &slot, offset) { return 0; }
++    address = im_map_get(&m.context.staged_index, im_key(declaration), &found);
++    fill(m.context.literal_states.data + (convert(usize, address) - InterpreterHeapBytes), IMByteReference, size);
+     return address;
+ }
+ 
++// Copy a relocated object and everything its slots reach, then write this
++// invocation's addresses, function values and type values into the copies.
++fn ix_staged_copy(m: IMExecution*, declaration: void*, offset: usize): u64 {
++    var found = false;
++    var address = im_map_get(&m.context.staged_index, im_key(declaration), &found);
++    if found { return address; }
++    var first = m.context.staged.length;
++    var storage = ix_staged_object(m, declaration, offset);
++    if storage == null || !ix_staged_append(m, declaration, storage, offset) { return 0; }
++    for (var i = first; i < m.context.staged.length; i++) {
++        var object = ix_staged_object(m, m.context.staged.data[i].declaration, offset);
++        if object == null { return 0; }
++        for (var k: usize = 0; k < object.slot_count; k++) {
++            var target = object.slots[k].target;
++            if target == null { continue; }
++            im_map_get(&m.context.staged_index, im_key(target), &found);
++            if found { continue; }
++            var reached = ix_staged_object(m, target, offset);
++            if reached == null || !ix_staged_append(m, target, reached, offset) { return 0; }
++        }
++    }
++    for (var i = first; i < m.context.staged.length; i++) {
++        var copied = m.context.staged.data[i];
++        var object = ix_staged(m, copied.declaration);
++        var base = convert(usize, copied.address) - InterpreterHeapBytes;
++        for (var k: usize = 0; k < object.slot_count; k++) {
++            var slot = &object.slots[k];
++            var value: u64 = 0;
++            if slot.target != null {
++                value = im_map_get(&m.context.staged_index, im_key(slot.target), &found) + slot.target_offset;
++            } else {
++                value = slot.function != null ? im_function_reference(m.state, slot.function) : ix_type_reference(m, &slot.type, offset);
++                if value == 0 && ix_ok(m) { ix_fail(m, "Cannot allocate interpreter function storage", offset); }
 +            }
-             format_source_statement(f, root, source, previous_end, end, comments, comment_count, ordered);
++            if !ix_ok(m) { return 0; }
++            for (var b: usize = 0; b < slot.size; b++) {
++                m.context.literal_bytes.data[base + slot.offset + b] = im_byte(value >> convert(u64, b * 8));
++            }
++            fill(m.context.literal_states.data + base + slot.offset, IMByteReference, slot.size);
++        }
++    }
++    return im_map_get(&m.context.staged_index, im_key(declaration), &found);
++}
++
+ fn ix_syntax_remember(m: IMExecution*, identity: u64, located: SyntaxCaptureEntity*): bool {
+     var found = false;
+     im_map_get(&m.context.syntax_index, identity, &found);
+@@ -829,14 +959,16 @@ fn ix_input_storage(m: IMExecution*, n: FoundationNode*, producer: void*, offset
+             return 0;
          }
-         previous_end = end;
-diff --git a/scaffolding/compiler/syntax_session_format_inputs/comments.expected b/scaffolding/compiler/syntax_session_format_inputs/comments.expected
-index d73cfb08d6435f3677b49816876bb97ab882bc59..18ee3fdd97e9025272d91578174bb5ff31d917b1 100644
---- a/scaffolding/compiler/syntax_session_format_inputs/comments.expected
-+++ b/scaffolding/compiler/syntax_session_format_inputs/comments.expected
-@@ -2,11 +2,9 @@ import foundation;
- // first
- parse Statement |= 'show' $x:CoreOperand ';'
-     => replace { print($x); };
--show 42;
-+show 42; // inline
+         var value = im_cached_node(m.state, leaf.subject);
+-        if !(value.kind == KOperand && value.constant)
++        // A relocated address reads an earlier stage's storage through a copy.
++        var staged = value.kind == KOperand && ix_staged(m, value.binding) != null;
++        if !(value.kind == KOperand && value.constant) && !staged
+             && value.kind != KTypeReference && value.kind != KFunctionReference {
+             ix_fail(m, "Compile-time input projection is not a published scalar value", offset);
+             return 0;
+         }
+         var bits_value = ix_read(m, leaf.subject, offset);
+         if !ix_ok(m) { return 0; }
+-        if leaf.type.pointers != 0 && bits_value != 0 {
++        if leaf.type.pointers != 0 && bits_value != 0 && !staged {
+             ix_fail(m, "Compile-time aggregate input contains a non-relocatable pointer", offset);
+             return 0;
+         }
+@@ -910,6 +1042,10 @@ fn ix_place_address(m: IMExecution*, n: FoundationNode*, offset: usize): u64 {
+     var base: u64 = 16;
+     if !binding.global {
+         base = convert(u64, im_base(m.state));
++    } else {
++        // A required stage reaches a global only through a generated pointer
++        // declaration, whose value lives beside the copies it addresses.
++        if bound && ix_strict(m) && ix_staged(m, n.binding) != null { return ix_staged_pointer(m, n.binding, offset); }
+     }
+     return base + convert(u64, binding.byte_offset);
+ }
+@@ -2178,6 +2314,9 @@ export fn interpreter_invocation_dispose(invocation: IMInvocation*): void {
+     work_vector_dispose(&invocation.context.capture_reads);
+     work_vector_dispose(&invocation.context.syntax_index);
+     work_vector_dispose(&invocation.context.syntax_entities);
++    work_vector_dispose(&invocation.context.staged);
++    work_vector_dispose(&invocation.context.staged_index);
++    work_vector_dispose(&invocation.context.literal_states);
+     *invocation = default;
+ }
  
--// inline
- fn f(): void {
-     /* body */
-     print(1);
--}
--// after
-+} // after
-diff --git a/scaffolding/tests/format_inputs/comment_ranges.expected b/scaffolding/tests/format_inputs/comment_ranges.expected
-index 8a93998926b1b1843903743cad804740c1131ece..f1be05a1b9f2229fa4e636e9ecf16213a10550f7 100644
---- a/scaffolding/tests/format_inputs/comment_ranges.expected
-+++ b/scaffolding/tests/format_inputs/comment_ranges.expected
-@@ -4,5 +4,4 @@ import foundation;
- fn f(): void {
-     /* body */
-     print(1); /* after */
--}
--// tail
-+} // tail
-diff --git a/scaffolding/tests/format_inputs/comment_ranges.spans b/scaffolding/tests/format_inputs/comment_ranges.spans
-index e4b944f6add2b8cbefb06a78c3aab8331150aa78..7637999f8f729c04e4e080e7956984205ce12f69 100644
---- a/scaffolding/tests/format_inputs/comment_ranges.spans
-+++ b/scaffolding/tests/format_inputs/comment_ranges.spans
-@@ -15,3 +15,4 @@
- 72 73 62
- 74 85 64
- 86 87 76
-+88 95 78
-diff --git a/scaffolding/tests/format_inputs/declaration_comments.expected b/scaffolding/tests/format_inputs/declaration_comments.expected
-index 09cc12b4b236eccadbe5711058c41e37eb565a20..76c55e50bc4ffa2a3e9aa79741037ebcc57a01cc 100644
---- a/scaffolding/tests/format_inputs/declaration_comments.expected
-+++ b/scaffolding/tests/format_inputs/declaration_comments.expected
-@@ -1,11 +1,8 @@
- import foundation;
- // before
--var x: i32 = 1;
--
--// inline
-+var x: i32 = 1; // inline
+diff --git a/scaffolding/compiler/interpreter_context.tower b/scaffolding/compiler/interpreter_context.tower
+index ec71386ce735a1609b4521035c2aa0361596b4e0..c1aa7c8b22a1f3703b49571f44adac4c17f02666 100644
+--- a/scaffolding/compiler/interpreter_context.tower
++++ b/scaffolding/compiler/interpreter_context.tower
+@@ -40,7 +40,14 @@ var IMByteReference: u8 = 2;
  
- /* block */
- fn f(a: i32*): i32 {
-     return *a;
--}
--// after
-+} // after
-diff --git a/scaffolding/tests/format_inputs/declaration_comments.spans b/scaffolding/tests/format_inputs/declaration_comments.spans
-index c9368225f591af7b644c8693a89f61a41660ba82..bca7b259ce700b0c9717a77bb416d6ed41406f81 100644
---- a/scaffolding/tests/format_inputs/declaration_comments.spans
-+++ b/scaffolding/tests/format_inputs/declaration_comments.spans
-@@ -7,21 +7,22 @@
- 40 41 38
- 42 43 39
- 43 44 40
--46 55 42
--57 68 53
--69 71 65
--72 73 68
--73 74 69
--74 75 70
--75 76 71
--77 80 72
--80 81 75
--81 82 76
--82 83 77
--84 87 78
--88 89 81
--94 100 82
--101 102 89
--102 103 90
--103 104 91
--105 106 92
-+45 54 42
-+56 67 53
-+68 70 65
-+71 72 68
-+72 73 69
-+73 74 70
-+74 75 71
-+76 79 72
-+79 80 75
-+80 81 76
-+81 82 77
-+83 86 78
-+87 88 81
-+93 99 82
-+100 101 89
-+101 102 90
-+102 103 91
-+104 105 92
-+106 114 94
+ // Borrow the strict states of a live local or heap range. Literals have none.
+ export fn ix_state_bytes(m: IMExecution*, address: u64, size: usize): u8* {
+-    if !ix_strict(m) || address >= convert(u64, InterpreterHeapBytes) { return null; }
++    if !ix_strict(m) { return null; }
++    // Literal states exist only once a stage copies relocated storage.
++    if address >= convert(u64, InterpreterHeapBytes) {
++        var states = &m.context.literal_states;
++        var at = address - convert(u64, InterpreterHeapBytes);
++        if at > convert(u64, states.length) || convert(u64, size) > convert(u64, states.length) - at { return null; }
++        return states.data + convert(usize, at);
++    }
+     var bytes = &m.context.initialized;
+     if address >= convert(u64, InterpreterStackBytes) {
+         bytes = &m.context.heap_initialized;
+@@ -51,13 +58,31 @@ export fn ix_state_bytes(m: IMExecution*, address: u64, size: usize): u8* {
+     return bytes.data + convert(usize, address);
+ }
+ 
++// Whether an address lies in, or just past, a copy of relocated storage.
++fn ix_staged_at(m: IMExecution*, address: u64): bool {
++    var low: usize = 0;
++    var high = m.context.staged.length;
++    while low < high {
++        var middle = low + (high - low) / 2;
++        if m.context.staged.data[middle].address <= address { low = middle + 1; } else { high = middle; }
++    }
++    if low == 0 { return false; }
++    var copied = &m.context.staged.data[low - 1];
++    return address - copied.address <= copied.bytes;
++}
++
++fn ix_literal_write_fail(m: IMExecution*, address: u64, offset: usize): void {
++    ix_fail(m, ix_staged_at(m, address) ? "Compile-time evaluation cannot modify storage relocated by another stage"
++        : "Compile-time evaluation cannot modify a string literal", offset);
++}
++
+ fn ix_initialized(m: IMExecution*, address: u64, size: usize, writing: bool, offset: usize): bool {
+     if !ix_strict(m) {
+         return true;
+     }
+     if address >= convert(u64, InterpreterHeapBytes) {
+         if writing && size != 0 {
+-            ix_fail(m, "Compile-time evaluation cannot modify a string literal", offset);
++            ix_literal_write_fail(m, address, offset);
+             return false;
+         }
+         // ix_bytes validates the entire literal range before accessing its data.
+diff --git a/scaffolding/compiler/interpreter_context_types.tower b/scaffolding/compiler/interpreter_context_types.tower
+index b0c34675ae04adbc7601e959fe6ad862e48cf12a..0abb4798216bc023b0ae5b8bc6f446e5d7025cd8 100644
+--- a/scaffolding/compiler/interpreter_context_types.tower
++++ b/scaffolding/compiler/interpreter_context_types.tower
+@@ -40,6 +40,35 @@ struct IMValueProjection {
+ // They survive nested calls and statement-cache resets, never another invocation.
+ struct IMValueStorage { producer: void*; address: usize; bytes: usize; frame: usize; }
+ 
++// One address, function value or type value stored in relocated storage. A
++// pointer names the generated declaration it addresses; the other kinds name
++// the function or type the stage stored there.
++struct IMStagedSlot {
++    offset: usize;
++    size: usize;
++    target: void*;
++    target_offset: u64;
++    function: void*;
++    type: FoundationType;
++}
++
++// Published on a generated declaration of an explicit stage. A pointer
++// declaration names the object it addresses. An object declaration carries
++// its initial target bytes, with zeros where the slots store references.
++// The owning evaluation retains these arrays until compilation ends.
++struct IMStagedStorage {
++    target: void*;
++    offset: u64;
++    data: u8*;
++    bytes: usize;
++    slots: IMStagedSlot*;
++    slot_count: usize;
++}
++
++// A later stage's private copy of one relocated object, in its read-only
++// literal range.
++struct IMStagedCopy { declaration: void*; address: u64; bytes: u64; }
++
+ // An invocation context belongs to its evaluation request, which may be a
+ // shared compiler entity. No ambient world, host address table or TLS lookup is
+ // needed. Host clients share these Tower layouts and rebuild with the engines.
+@@ -85,6 +114,13 @@ struct IMContext {
+     // Each entry's value indexes a pair of parser entity and capture row.
+     syntax_index: work_vector(IMEntry);
+     syntax_entities: work_vector(IMEntry);
++    // Required stages read storage relocated by earlier stages through copies,
++    // in address order. The index maps each copied declaration to its address.
++    // Literal states exist once a copy does; string literal bytes are data.
++    staged_kind: void*;
++    staged: work_vector(IMStagedCopy);
++    staged_index: work_vector(IMEntry);
++    literal_states: work_vector(u8);
+ }
+ 
+ // Shared query metadata; the evaluator reads readiness, while only the
+diff --git a/scaffolding/compiler/semantic_context_types.tower b/scaffolding/compiler/semantic_context_types.tower
+index fd7da19bb948c92f34d90aabea30fe41175d65cf..fbe40cef741c147b9765f70320548342bac89c40 100644
+--- a/scaffolding/compiler/semantic_context_types.tower
++++ b/scaffolding/compiler/semantic_context_types.tower
+@@ -218,6 +218,7 @@ struct SemanticContext {
+     query_reads: vector(usize)*;
+     evaluation_results: void*;
+     evaluation_ready: void*;
++    evaluation_staged: void*;
+     evaluation_jobs: vector(void*);
+     evaluation_preparations: void*;
+     evaluation_clones: void*;
+diff --git a/scaffolding/compiler/semantic_evaluation.tower b/scaffolding/compiler/semantic_evaluation.tower
+index 1ac054cbc0690c8511c58b4d74f8569aacd7cbc0..9f3e3924041449078344ec6b6165063898abaa7c 100644
+--- a/scaffolding/compiler/semantic_evaluation.tower
++++ b/scaffolding/compiler/semantic_evaluation.tower
+@@ -209,8 +209,16 @@ fn sem_evaluation_begin_at(c: SemanticContext*, subject: void*): void {
+         sem_type_resource(c, subject, error);
+         return;
+     }
++    var staged = sem_kind_result(c.program.root, sizeof(IMStagedStorage), alignof(IMStagedStorage), &error);
++    if staged == null {
++        sem_require(entity_attach_result(results, null, null) == WorkBudgetError.None);
++        sem_require(entity_attach_result(ready, null, null) == WorkBudgetError.None);
++        sem_type_resource(c, subject, error);
++        return;
++    }
+     c.evaluation_results = results;
+     c.evaluation_ready = ready;
++    c.evaluation_staged = staged;
+ }
+ 
+ // These output nodes are coordinator-owned. Worker stage creation stays with
+@@ -441,6 +449,7 @@ export fn sem_evaluation_start(c: SemanticContext*, result: SemanticEvaluation*,
+     interpreter_invocation_init(&result.invocation, result.function, convert(usize, c.program.pointer_bytes), null, 0, true, EvaluationFuel);
+     result.invocation.context.dependency_kind = c.evaluation_ready;
+     result.invocation.context.value_inputs = c.value_inputs;
++    result.invocation.context.staged_kind = c.evaluation_staged;
+     result.invocation.context.require_relocatable = require_relocatable;
+     result.invocation.context.type_arguments = !result.inferred;
+     result.invocation.context.capture_order = result.capture_order;
+@@ -611,6 +620,7 @@ fn sem_evaluation_pump_inputs(c: SemanticContext*, demand_roots: bool): Semantic
+                             target.constant = original.constant;
+                         }
+                     }
++                    if success && sem_ok(c) && !invocation.state.failed { sem_staged_publish(c, result); }
+                     result.ready.failed = invocation.state.failed || !success || !sem_ok(c);
+                     result.ready.ready = true;
+                     sem_require(work_finish(&c.queries, &result.ticket, sem_ok(c) && success));
+@@ -625,9 +635,6 @@ fn sem_evaluation_pump_inputs(c: SemanticContext*, demand_roots: bool): Semantic
+                         } else { sem_require(work_suspend(&c.queries, &result.ticket, dependency)); }
+                     } else {
+                         if waiting != null {
+-                            if invocation.context.waiting_binding && sem_staged_declaration(c, waiting) {
+-                                sem_fail(c, sem_staged_source(result.subject), "Compile-time expression cannot read storage relocated by another stage; pass the values it needs");
+-                            }
+                             var dependency = !sem_ok(c) ? 0 : invocation.context.waiting_function ? sem_executable_request(c, waiting)
+                                 : invocation.context.waiting_binding ? sem_capture_request(c, waiting)
+                                 : work_request(&c.queries, waiting, EvaluationQuery, 0);
+@@ -709,6 +716,10 @@ fn sem_evaluation_dispose_jobs(jobs: vector(void*)*): void {
+         var result = bits(SemanticEvaluation*, jobs.data[index]);
+         vector_dispose(&result.aliases);
+         vector_dispose(&result.leaves);
++        foreach(var &entry in &result.storage) {
++            vector_dispose(&entry.data);
++            vector_dispose(&entry.slots);
++        }
+         vector_dispose(&result.storage);
+         vector_dispose(&result.error);
+         index++;
+diff --git a/scaffolding/compiler/semantic_evaluation_storage.tower b/scaffolding/compiler/semantic_evaluation_storage.tower
+index 9ada61e4dd81b75460e106c75e2ece5887ad7d9f..7449fb68089bba38b5b80658c0a9a4995ebc6bf0 100644
+--- a/scaffolding/compiler/semantic_evaluation_storage.tower
++++ b/scaffolding/compiler/semantic_evaluation_storage.tower
+@@ -40,6 +40,18 @@ fn sem_staged_extent(map: work_vector(IMEntry)*, address: u64, extent: IMEntry*)
+     return address - extent.key <= extent.value;
+ }
+ 
++// The copy of another stage's object that starts at an address, if any.
++fn sem_staged_copy(result: SemanticEvaluation*, address: u64): IMStagedCopy* {
++    var copies = &result.invocation.context.staged;
++    var low: usize = 0;
++    var high = copies.length;
++    while low < high {
++        var middle = low + (high - low) / 2;
++        if copies.data[middle].address < address { low = middle + 1; } else { high = middle; }
++    }
++    return low < copies.length && copies.data[low].address == address ? &copies.data[low] : null;
++}
++
+ // Each live allocation or literal reached from the result becomes one object,
+ // whatever path first reaches it. Returns its storage index plus one.
+ fn sem_staged_object(c: SemanticContext*, result: SemanticEvaluation*, address: u64): usize {
+@@ -63,6 +75,14 @@ fn sem_staged_object(c: SemanticContext*, result: SemanticEvaluation*, address:
+         sem_fail(c, result.subject, "Compile-time storage cannot be relocated after the evaluation converted an address to an integer");
+         return 0;
+     }
++    // A copy of an earlier stage's storage keeps that stage's declaration.
++    var copied = literal ? sem_staged_copy(result, extent.key) : null;
++    if copied != null {
++        var imported: SemanticStagedStorage = { declaration: copied.declaration, address: extent.key, bytes: extent.value,
++            object: true, built: true, imported: true, ..default };
++        if !vector_push(&result.storage, imported) { sem_type_resource(c, result.subject, WorkBudgetError.Memory); return 0; }
++        return result.storage.length;
++    }
+     var element = sem_type_value(c, SU8, 0, null);
+     if !literal {
+         var allocation: IMEntry = default;
+@@ -191,9 +211,17 @@ fn sem_staged_initialized(result: SemanticEvaluation*, address: u64, size: usize
+     return false;
+ }
+ 
++// Record a reference stored in object `origin` for later stages' copies.
++fn sem_staged_slot(c: SemanticContext*, result: SemanticEvaluation*, origin: usize, address: u64, size: usize, slot: IMStagedSlot): bool {
++    slot.offset = convert(usize, address - result.storage.data[origin].address);
++    slot.size = size;
++    if !vector_push(&result.storage.data[origin].slots, slot) { sem_type_resource(c, result.subject, WorkBudgetError.Memory); return false; }
++    return true;
++}
++
+ // Build the ordinary initializer for an initialized object range. Leaves
+ // without any initialized byte get no store, matching a fresh allocation.
+-fn sem_staged_initializer(c: SemanticContext*, result: SemanticEvaluation*, parent: void*, type: FoundationType*, address: u64): void* {
++fn sem_staged_initializer(c: SemanticContext*, result: SemanticEvaluation*, parent: void*, type: FoundationType*, address: u64, origin: usize): void* {
+     if !sem_ok(c) { return null; }
+     var execution = sem_staged_execution(result);
+     var size = semantic_size(type);
+@@ -218,7 +246,7 @@ fn sem_staged_initializer(c: SemanticContext*, result: SemanticEvaluation*, pare
+             if !sem_staged_initialized(result, at, semantic_size(element)) { continue; }
+             var entry = sem_control_node(c, node, KAssign);
+             if entry == null { return null; }
+-            var child = sem_staged_initializer(c, result, entry, element, at);
++            var child = sem_staged_initializer(c, result, entry, element, at, origin);
+             if child == null { return null; }
+             var assignment = sem_get(entry);
+             assignment.type = *element;
+@@ -245,11 +273,39 @@ fn sem_staged_initializer(c: SemanticContext*, result: SemanticEvaluation*, pare
+     }
+     if type.pointers != 0 && bits_value != 0 {
+         var index = sem_staged_object(c, result, bits_value);
+-        return index == 0 ? null : sem_staged_address(c, result, parent, index - 1, bits_value, type);
++        if index == 0 { return null; }
++        var object = result.storage.data[index - 1];
++        var slot: IMStagedSlot = { target: object.declaration, target_offset: bits_value - object.address, ..default };
++        if !sem_staged_slot(c, result, origin, address, size, slot) { return null; }
++        return sem_staged_address(c, result, parent, index - 1, bits_value, type);
+     }
+     var leaf = sem_surface_constant(c, parent, type, 0);
+     if leaf != null { sem_evaluation_value(c, result, leaf, bits_value); }
+-    return sem_ok(c) ? leaf : null;
++    if !sem_ok(c) { return null; }
++    var value = sem_get(leaf);
++    if value.kind == KFunctionReference || value.kind == KTypeReference {
++        var slot: IMStagedSlot = { function: value.kind == KFunctionReference ? value.binding : null, type: value.element, ..default };
++        if !sem_staged_slot(c, result, origin, address, size, slot) { return null; }
++    }
++    return leaf;
++}
++
++// The bytes a later stage copies. Uninitialized bytes and stored references
++// are zero, so the copy never describes this evaluator's layout.
++fn sem_staged_snapshot(c: SemanticContext*, result: SemanticEvaluation*, index: usize): void {
++    var entry = &result.storage.data[index];
++    var size = convert(usize, entry.bytes);
++    if size == 0 { return; }
++    var execution = sem_staged_execution(result);
++    var data = ix_bytes(&execution, entry.address, size, 0);
++    var state = ix_state_bytes(&execution, entry.address, size);
++    sem_require(data != null && !result.invocation.state.failed);
++    if !vector_reserve(&entry.data, size) { sem_type_resource(c, result.subject, WorkBudgetError.Memory); return; }
++    for (var i: usize = 0; i < size; i++) {
++        entry.data.data[i] = state == null || state[i] != 0 ? data[i] : 0;
++    }
++    entry.data.length = size;
++    foreach (var &slot in &entry.slots) { fill(entry.data.data + slot.offset, 0, slot.size); }
+ }
+ 
+ // Objects reached while initializing others join this evaluation in
+@@ -271,7 +327,7 @@ fn sem_staged_build(c: SemanticContext*, result: SemanticEvaluation*): void {
+             if !sem_staged_initialized(result, at, semantic_size(&element)) { continue; }
+             var item = sem_control_node(c, node, KAssign);
+             if item == null { return; }
+-            var child = sem_staged_initializer(c, result, item, &element, at);
++            var child = sem_staged_initializer(c, result, item, &element, at, i);
+             if child == null { return; }
+             var assignment = sem_get(item);
+             assignment.type = element;
+@@ -280,6 +336,7 @@ fn sem_staged_build(c: SemanticContext*, result: SemanticEvaluation*): void {
+             if !sem_push_checked(c, &sem_get(node).items, item) { return; }
+         }
+         result.storage.data[i].value = node;
++        sem_staged_snapshot(c, result, i);
+     }
+ }
+ 
+@@ -297,7 +354,9 @@ fn sem_staged_reference(c: SemanticContext*, result: SemanticEvaluation*, node:
+     global.type = value.type;
+     var expression = sem_staged_address(c, result, declaration, index - 1, address, &value.type);
+     if expression == null { return; }
+-    var entry: SemanticStagedStorage = { declaration: declaration, value: expression, built: true, ..default };
++    var object = result.storage.data[index - 1];
++    var entry: SemanticStagedStorage = { declaration: declaration, value: expression, built: true,
++        target: object.declaration, offset: address - object.address, ..default };
+     if !vector_push(&result.storage, entry) { sem_type_resource(c, result.subject, WorkBudgetError.Memory); return; }
+     value.kind = KOperand;
+     value.constant = false;
+@@ -306,11 +365,19 @@ fn sem_staged_reference(c: SemanticContext*, result: SemanticEvaluation*, node:
+     sem_staged_build(c, result);
+ }
+ 
+-// A capture evaluation's synthetic subject reports at its captured binding.
+-fn sem_staged_source(node: void*): void* {
+-    var at = node;
+-    while at != null && sem_match(at) == null { at = sem_parent(at); }
+-    return at ?? node;
++// Publish each generated declaration's relocated contents once the stage's
++// storage stops growing. Later stages copy objects from these components;
++// an imported object keeps the one its own stage published.
++fn sem_staged_publish(c: SemanticContext*, result: SemanticEvaluation*): void {
++    foreach (var &entry in &result.storage) {
++        if !sem_ok(c) { return; }
++        if entry.imported { continue; }
++        var error: WorkBudgetError;
++        var storage = bits(IMStagedStorage*, entity_component_data(entity_component_add_result(entry.declaration, c.evaluation_staged, &error)));
++        if storage == null { sem_type_resource(c, result.subject, error); return; }
++        *storage = { target: entry.target, offset: entry.offset, data: entry.data.data, bytes: entry.data.length,
++            slots: entry.slots.data, slot_count: entry.slots.length };
++    }
+ }
+ 
+ // A generated declaration belongs to the explicit stage that relocated it.
+@@ -390,17 +457,27 @@ fn sem_staged_storage_publish(c: SemanticContext*): void {
+     c.current = root;
+     c.control_prefix = "vt_";
+     defer { c.current = previous; c.control_prefix = prefix; }
++    // A later stage's references and stores can address an earlier stage's
++    // objects, whatever the job order, so every object precedes them.
+     foreach (var job in &c.evaluation_jobs) {
+         var result = bits(SemanticEvaluation*, job);
+         if result.storage.length == 0 || !result.ready.ready || result.ready.failed { continue; }
+         foreach (var &entry in &result.storage) {
+-            if entry.object { sem_staged_declare(c, result.subject, entry.declaration); }
++            if entry.object && !entry.imported { sem_staged_declare(c, result.subject, entry.declaration); }
+         }
+-        var path = sem_list(c);
+-        if !sem_ok(c) { return; }
++    }
++    var path = sem_list(c);
++    if !sem_ok(c) { return; }
++    foreach (var job in &c.evaluation_jobs) {
++        var result = bits(SemanticEvaluation*, job);
++        if result.storage.length == 0 || !result.ready.ready || result.ready.failed { continue; }
+         foreach (var &entry in &result.storage) {
+             if entry.object && entry.value != null { sem_staged_stores(c, entry.declaration, path, entry.value); }
+         }
++    }
++    foreach (var job in &c.evaluation_jobs) {
++        var result = bits(SemanticEvaluation*, job);
++        if result.storage.length == 0 || !result.ready.ready || result.ready.failed { continue; }
+         foreach (var &entry in &result.storage) {
+             if !sem_ok(c) { return; }
+             if entry.object { continue; }
+diff --git a/scaffolding/compiler/semantic_evaluation_types.tower b/scaffolding/compiler/semantic_evaluation_types.tower
+index 9791c94dd78f2e3ca423ddf0cc2b4158f569a150..7eb584465fb4b7416b2b1731c7a9f82a805105ab 100644
+--- a/scaffolding/compiler/semantic_evaluation_types.tower
++++ b/scaffolding/compiler/semantic_evaluation_types.tower
+@@ -9,7 +9,8 @@ import .library.work_budget_types;
+ 
+ // A module declaration generated for an explicit stage's result. An object
+ // receives one live allocation or string literal; a reference holds one
+-// published address so every consumer reads an ordinary operand.
++// published address so every consumer reads an ordinary operand. An imported
++// object is another stage's declaration, read here through a private copy.
+ struct SemanticStagedStorage {
+     declaration: void*;
+     value: void*; // Object initializer, or the reference's address expression.
+@@ -17,6 +18,13 @@ struct SemanticStagedStorage {
+     bytes: u64;
+     object: bool;
+     built: bool;
++    imported: bool;
++    // An object's initial target bytes and the references stored in them,
++    // which later stages copy. A reference names its object and byte offset.
++    data: vector(u8);
++    slots: vector(IMStagedSlot);
++    target: void*;
++    offset: u64;
+ }
+ 
+ struct SemanticEvaluation {
+diff --git a/scaffolding/tests/comptime_aggregate_checks_test.tower b/scaffolding/tests/comptime_aggregate_checks_test.tower
+index a7bdb9a9a13c286793e331db85d4e72cdcab5566..e350572e11df2d6f472ff7ad7bec49f00361c2a5 100644
+--- a/scaffolding/tests/comptime_aggregate_checks_test.tower
++++ b/scaffolding/tests/comptime_aggregate_checks_test.tower
+@@ -53,6 +53,7 @@ fn aggregate_reject_uninitialized(modules: void*, root: u8*): void {
+ 
+ fn staged_storage_values(modules: void*, root: u8*): void {
+     comptime_aggregate_source_tests(modules, root, "/tests/comptime_storage.tower");
++    comptime_aggregate_source_tests(modules, root, "/tests/comptime_storage_stages.tower");
+ }
+ 
+ fn aggregate_reject_raw_pointer(modules: void*, root: u8*): void {
+@@ -81,8 +82,15 @@ fn aggregate_reject_relocation(modules: void*, root: u8*): void {
+         "more than 1,048,576 elements");
+     struct_value_reject(modules, "import tower; fn f(): u64* { return alloc(u64, 524288); } var p = comptime(f());",
+         "exceeds the 4 MiB module storage limit");
+-    struct_value_reject(modules, "import tower; fn f(): i32* { var p = alloc(i32, 1); p[0] = 4; return p; } var p = comptime(f()); fn g(q: i32*): i32 { return *q; } var n = comptime(g(p));",
+-        "storage relocated by another stage");
++    // A later stage reads relocated storage but cannot change or release it.
++    struct_value_reject(modules, "import tower; fn f(): i32* { var p = alloc(i32, 1); p[0] = 4; return p; } var p = comptime(f()); fn g(q: i32*): i32 { q[0] = 5; return 0; } var n = comptime(g(p));",
++        "cannot modify storage relocated by another stage");
++    struct_value_reject(modules, "import tower; fn f(): i32* { var p = alloc(i32, 1); p[0] = 4; return p; } var p = comptime(f()); fn g(q: i32*): i32 { return q[1]; } var n = comptime(g(p));",
++        "outside storage relocated by another stage");
++    struct_value_reject(modules, "import tower; fn f(): i32* { var p = alloc(i32, 1); p[0] = 4; return p; } var p = comptime(f()); fn g(q: i32*): i32 { free(q); return 0; } var n = comptime(g(p));",
++        "cannot free storage relocated by another stage");
++    struct_value_reject(modules, "import tower; fn f(): i32* { var p = alloc(i32, 1); p[0] = 4; return p; } var p = comptime(f()); fn g(q: i32*): i32 { var r = realloc(i32, q, 2); return *r; } var n = comptime(g(p));",
++        "cannot reallocate storage relocated by another stage");
+ }
+ 
+ fn aggregate_reject_heap_access(modules: void*, root: u8*): void {
+diff --git a/scaffolding/tests/comptime_storage_stages.tower b/scaffolding/tests/comptime_storage_stages.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..418c4bad553d2713a4db290e8da04179b32bdaa2
+--- /dev/null
++++ b/scaffolding/tests/comptime_storage_stages.tower
+@@ -0,0 +1,85 @@
++import tower;
++
++// A later stage reads storage that an earlier stage relocated. It sees the
++// initial contents through a read-only copy, and every address it returns or
++// stores refers to the original storage.
++struct Node { value: i32; left: Node*; right: Node*; }
++struct Named { name: u8*; next: Named*; apply: function(i32, i32); }
++
++fn squares(n: usize): u32* {
++    var p = alloc(u32, n);
++    for (var i: usize = 0; i < n; i++) { p[i] = convert(u32, i * i); }
++    return p;
++}
++fn sum(p: u32*, n: usize): u32 {
++    var total: u32 = 0;
++    for (var i: usize = 0; i < n; i++) { total += p[i]; }
++    return total;
++}
++fn graph(): Node* {
++    var a = alloc(Node, 2);
++    var b = alloc(Node, 1);
++    a[0] = { value: 9, left: null, right: null };
++    a[1] = { value: 2, left: b, right: b };
++    b[0] = { value: 31, left: &a[1], right: &a[0] };
++    return &a[1];
++}
++// Three steps along left links, through a cycle.
++fn walk(n: Node*): i32 {
++    var total = 0;
++    var at = n;
++    for (var i = 0; i < 3; i++) {
++        total += at.value;
++        at = at.left;
++    }
++    return total;
++}
++fn same(n: Node*): Node* { return n; }
++fn wrap(n: Node*): Node* {
++    var w = alloc(Node, 1);
++    w[0] = { value: 1, left: n, right: n.left };
++    return w;
++}
++fn clone(n: Node*): Node* {
++    var c = alloc(Node, 1);
++    copy(c, n, sizeof(Node));
++    return c;
++}
++fn twice(value: i32): i32 { return value * 2; }
++fn names(): Named {
++    var tail = alloc(Named, 1);
++    tail[0] = { name: "tail", next: null, apply: twice };
++    return { name: "head", next: tail, apply: null };
++}
++fn call(named: Named): i32 { return named.next.apply(convert(i32, named.name[0])); }
++// This body's stage reads a module binding declared after it.
++fn early_sum(): u32 { return comptime(sum(late_table, 4)); }
++fn early_pointer(): u32* { return comptime(late_table + 1); }
++
++var table = comptime(squares(16));
++var total = comptime(sum(table, 16));
++var root = comptime(graph());
++var walked = comptime(walk(root));
++var again = comptime(same(root));
++var inner = comptime(same(root.left));
++var wrapped = comptime(wrap(root));
++var cloned = comptime(clone(root.left));
++var chained = comptime(walk(wrapped));
++var named = comptime(names());
++var called = comptime(call(named));
++var late_table = comptime(squares(4));
++
++var failures = 0;
++if total != 1240 || walked != 35 || chained != 34 || called != 208 { failures++; }
++if again != root || inner != root.left { failures++; }
++if wrapped.left != root || wrapped.right != root.left || wrapped.value != 1 { failures++; }
++if cloned == root.left || cloned.left != root || cloned.right != root.left.right || cloned.value != 31 { failures++; }
++if early_sum() != 14 || early_pointer() != late_table + 1 || *early_pointer() != 1 { failures++; }
++// Run-time writes follow every stage and are not folded away. A stage reads
++// only bindings that no statement writes through, so these use copies.
++var writable = table;
++writable[0] = 7;
++var left = root.left;
++left.value = 5;
++if table[0] != 7 || walk(root) != 9 || total != 1240 || walked != 35 { failures++; }
++print(failures);
+diff --git a/scaffolding/tests/execution_core.tower b/scaffolding/tests/execution_core.tower
+index 8e2a2d2876ae3ae92f42813b28cedff4eb6cbc61..040742170bdc90d0c0830cc267e036ba728bcbb5 100644
+--- a/scaffolding/tests/execution_core.tower
++++ b/scaffolding/tests/execution_core.tower
+@@ -234,21 +234,25 @@ fn execution_structure_binding_tests(modules: void*): void {
+ }
+ 
+ // Storage reached from staged results: shared and cyclic edges, literals,
+-// callbacks and interior addresses on both engines and pointer widths.
++// callbacks and interior addresses on both engines and pointer widths. Later
++// stages read that storage and keep its identity.
+ fn execution_staged_storage_tests(modules: void*): void {
+-    var source = "import tower; import tests.comptime_storage;";
+-    var graph: ExecutionSession = default;
+-    var fast: ExecutionSession = default;
+-    defer execution_session_close(&graph);
+-    defer execution_session_close(&fast);
+-    execution_compile(&graph, source, 4, modules);
+-    execution_compile(&fast, source, 8, modules);
+-    execution_check(execution_session_start(&graph) && execution_session_fast(&fast), "Staged storage engines start");
+-    execution_run(&graph, 1000, 100000);
+-    execution_run(&fast, 1000, 100000);
+-    execution_check(execution_text(&graph.output, "0\n") && execution_text(&fast.output, "0\n"),
+-        "Graph and Fast keep relocated staged storage identities");
+-    execution_roundtrip(&graph, modules, false);
++    var sources: u8*[2] = { "import tower; import tests.comptime_storage;", "import tower; import tests.comptime_storage_stages;" };
++    for (var i: usize = 0; i < countof(sources); i++) {
++        var source = sources[i];
++        var graph: ExecutionSession = default;
++        var fast: ExecutionSession = default;
++        defer execution_session_close(&graph);
++        defer execution_session_close(&fast);
++        execution_compile(&graph, source, 4, modules);
++        execution_compile(&fast, source, 8, modules);
++        execution_check(execution_session_start(&graph) && execution_session_fast(&fast), "Staged storage engines start");
++        execution_run(&graph, 1000, 100000);
++        execution_run(&fast, 1000, 100000);
++        execution_check(execution_text(&graph.output, "0\n") && execution_text(&fast.output, "0\n"),
++            "Graph and Fast keep relocated staged storage identities");
++        execution_roundtrip(&graph, modules, false);
++    }
+ }
+ 
+ fn execution_roundtrip(original: ExecutionSession*, modules: void*, structural: bool): void {

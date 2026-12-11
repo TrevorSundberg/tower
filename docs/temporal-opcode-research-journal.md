@@ -217852,3 +217852,75 @@ expects ``print(`é space`); // final`` and 15 UTF-8 source mappings instead of
 The first full qualification of this tree failed only in that Node test
 (`formatter-port.test.mjs`, "Formatted UTF-8 text") after 770 s; the other
 532 Node tests and 215 Playwright cases passed. The pin is refreshed.
+
+### Later stages read relocated storage
+
+Owner direction, 2026-12-11: let a later `comptime` read storage an earlier
+stage relocated, and diagnose what still cannot cross stages. Before this
+change `var total = comptime(sum(table, 16))` after
+`var table = comptime(squares(16))` failed with "Compile-time expression
+cannot read storage relocated by another stage", reported at the producer's
+line, because the capture of `table` evaluates its initializer and that read
+the generated pointer declaration.
+
+Implemented: when a stage publishes, each generated declaration receives an
+`IMStagedStorage` component (a new kind created with the evaluation kinds).
+An object carries its initial target bytes and `IMStagedSlot`s for the
+addresses, function values and type values stored in them; uninitialized
+bytes and slot bytes are zero. A pointer declaration names its object and
+byte offset. In a required stage (`type_arguments`), reading a global place
+that has this component copies the object and everything its slots reach
+into the invocation's literal range, writes the slots in this invocation's
+terms, and returns the pointer's value from a private slot beside the copies.
+Copies are read-only literals with byte states, so a stored address keeps
+its reference state through `copy`. When a result reaches a copy,
+`sem_staged_object` names the original declaration and adds no storage.
+Generated objects now precede all stores and pointer declarations, so a body
+stage may address a later module stage's storage. Optional inference never
+copies: run-time code can change the storage before the read. Writes, `free`,
+`realloc` and out-of-range access in a copy have their own diagnostics.
+
+Experiments: the first version checked for a staged binding in the
+interpreter's operand read path, a component lookup on every operand read;
+a stage looping over 64 KiB spent 33M more instructions there. The check now
+sits in the global place path, which a required stage reaches only for a
+generated declaration. A run-time `--interpret` loop measured 0.9% more
+instructions, but HEAD with one unused `u64` field added to
+`SemanticEvaluation` reproduced the same count (5,307,235,719 against
+5,258,303,387), as did HEAD with only the new interpreter types, so that
+difference is layout. Several early 64 KiB measurements were invalid: a
+65,536-iteration fill loop exhausts the 1,000,000-step stage fuel on HEAD too.
+A capture still rejects a binding that a statement writes through, such as
+`table[0] = 7`, because the lexical proof precedes types; the fixture writes
+through a copied pointer.
+
+Evidence (Linux x64 trial builds, `--jobs 1 --emit foundation`, callgrind):
+
+| Input | HEAD | After |
+| --- | --- | --- |
+| `examples/structs.tower` | 2,560,990,831 | 2,561,517,809 |
+| `tests/comptime_storage.tower` | 2,605,244,565 | 2,605,522,668 |
+| 32 KiB relocated buffer | 4,765,022,935 | 4,786,370,641 |
+| same, HEAD with one padding field | 4,776,693,428 | |
+
+Wall time (three runs) and peak RSS are unchanged for these inputs
+(0.21-0.31 s, 109-116 MB). A later stage summing that 32 KiB buffer takes
+6.47G instructions, 0.44 s and 193 MB; 2,000 separately allocated list nodes
+read by a later stage take 2.98G against 2.89G for relocation alone. The
+[staged reads fixture](../scaffolding/tests/comptime_storage_stages.tower)
+prints 0 under `--interpret`, `--interpret-fast`, the wasm32 width and a
+native executable. Its Foundation is identical at 1, 2, 4 and 8 workers and
+re-emits identically. `core-static` (Graph and Fast at 4 and 8 bytes plus a
+Foundation round trip) and `aggregate-stages` (both widths, workers 1-8) run
+it; mutating one expectation fails both, and disabling the identity mapping
+makes the fixture fail to compile. Four new rejections replace the old one.
+`tower-comptime-aggregate-direct-jobs-1/4` and
+`tower-staged-capture-identity` pass. Of the 242 focused native tests in the
+local build, the failures are owner selections, tests whose targets or
+`ld.lld` this partial build lacks, and six that fail the same way when the
+native build is rebuilt from HEAD (`tower-retained-sources-*-jobs-*`, the
+`staged_capture_identity` selections and `tower-compiler-source-opcodes`).
+
+Next, from the owner (2026-12-11): add `else if`. Tower writes
+`else { if ... }` today; `} else if` is a parse error ("Missing '{' before
+'if'").

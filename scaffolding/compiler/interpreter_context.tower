@@ -40,7 +40,14 @@ var IMByteReference: u8 = 2;
 
 // Borrow the strict states of a live local or heap range. Literals have none.
 export fn ix_state_bytes(m: IMExecution*, address: u64, size: usize): u8* {
-    if !ix_strict(m) || address >= convert(u64, InterpreterHeapBytes) { return null; }
+    if !ix_strict(m) { return null; }
+    // Literal states exist only once a stage copies relocated storage.
+    if address >= convert(u64, InterpreterHeapBytes) {
+        var states = &m.context.literal_states;
+        var at = address - convert(u64, InterpreterHeapBytes);
+        if at > convert(u64, states.length) || convert(u64, size) > convert(u64, states.length) - at { return null; }
+        return states.data + convert(usize, at);
+    }
     var bytes = &m.context.initialized;
     if address >= convert(u64, InterpreterStackBytes) {
         bytes = &m.context.heap_initialized;
@@ -51,13 +58,31 @@ export fn ix_state_bytes(m: IMExecution*, address: u64, size: usize): u8* {
     return bytes.data + convert(usize, address);
 }
 
+// Whether an address lies in, or just past, a copy of relocated storage.
+fn ix_staged_at(m: IMExecution*, address: u64): bool {
+    var low: usize = 0;
+    var high = m.context.staged.length;
+    while low < high {
+        var middle = low + (high - low) / 2;
+        if m.context.staged.data[middle].address <= address { low = middle + 1; } else { high = middle; }
+    }
+    if low == 0 { return false; }
+    var copied = &m.context.staged.data[low - 1];
+    return address - copied.address <= copied.bytes;
+}
+
+fn ix_literal_write_fail(m: IMExecution*, address: u64, offset: usize): void {
+    ix_fail(m, ix_staged_at(m, address) ? "Compile-time evaluation cannot modify storage relocated by another stage"
+        : "Compile-time evaluation cannot modify a string literal", offset);
+}
+
 fn ix_initialized(m: IMExecution*, address: u64, size: usize, writing: bool, offset: usize): bool {
     if !ix_strict(m) {
         return true;
     }
     if address >= convert(u64, InterpreterHeapBytes) {
         if writing && size != 0 {
-            ix_fail(m, "Compile-time evaluation cannot modify a string literal", offset);
+            ix_literal_write_fail(m, address, offset);
             return false;
         }
         // ix_bytes validates the entire literal range before accessing its data.

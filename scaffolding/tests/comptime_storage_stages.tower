@@ -1,0 +1,85 @@
+import tower;
+
+// A later stage reads storage that an earlier stage relocated. It sees the
+// initial contents through a read-only copy, and every address it returns or
+// stores refers to the original storage.
+struct Node { value: i32; left: Node*; right: Node*; }
+struct Named { name: u8*; next: Named*; apply: function(i32, i32); }
+
+fn squares(n: usize): u32* {
+    var p = alloc(u32, n);
+    for (var i: usize = 0; i < n; i++) { p[i] = convert(u32, i * i); }
+    return p;
+}
+fn sum(p: u32*, n: usize): u32 {
+    var total: u32 = 0;
+    for (var i: usize = 0; i < n; i++) { total += p[i]; }
+    return total;
+}
+fn graph(): Node* {
+    var a = alloc(Node, 2);
+    var b = alloc(Node, 1);
+    a[0] = { value: 9, left: null, right: null };
+    a[1] = { value: 2, left: b, right: b };
+    b[0] = { value: 31, left: &a[1], right: &a[0] };
+    return &a[1];
+}
+// Three steps along left links, through a cycle.
+fn walk(n: Node*): i32 {
+    var total = 0;
+    var at = n;
+    for (var i = 0; i < 3; i++) {
+        total += at.value;
+        at = at.left;
+    }
+    return total;
+}
+fn same(n: Node*): Node* { return n; }
+fn wrap(n: Node*): Node* {
+    var w = alloc(Node, 1);
+    w[0] = { value: 1, left: n, right: n.left };
+    return w;
+}
+fn clone(n: Node*): Node* {
+    var c = alloc(Node, 1);
+    copy(c, n, sizeof(Node));
+    return c;
+}
+fn twice(value: i32): i32 { return value * 2; }
+fn names(): Named {
+    var tail = alloc(Named, 1);
+    tail[0] = { name: "tail", next: null, apply: twice };
+    return { name: "head", next: tail, apply: null };
+}
+fn call(named: Named): i32 { return named.next.apply(convert(i32, named.name[0])); }
+// This body's stage reads a module binding declared after it.
+fn early_sum(): u32 { return comptime(sum(late_table, 4)); }
+fn early_pointer(): u32* { return comptime(late_table + 1); }
+
+var table = comptime(squares(16));
+var total = comptime(sum(table, 16));
+var root = comptime(graph());
+var walked = comptime(walk(root));
+var again = comptime(same(root));
+var inner = comptime(same(root.left));
+var wrapped = comptime(wrap(root));
+var cloned = comptime(clone(root.left));
+var chained = comptime(walk(wrapped));
+var named = comptime(names());
+var called = comptime(call(named));
+var late_table = comptime(squares(4));
+
+var failures = 0;
+if total != 1240 || walked != 35 || chained != 34 || called != 208 { failures++; }
+if again != root || inner != root.left { failures++; }
+if wrapped.left != root || wrapped.right != root.left || wrapped.value != 1 { failures++; }
+if cloned == root.left || cloned.left != root || cloned.right != root.left.right || cloned.value != 31 { failures++; }
+if early_sum() != 14 || early_pointer() != late_table + 1 || *early_pointer() != 1 { failures++; }
+// Run-time writes follow every stage and are not folded away. A stage reads
+// only bindings that no statement writes through, so these use copies.
+var writable = table;
+writable[0] = 7;
+var left = root.left;
+left.value = 5;
+if table[0] != 7 || walk(root) != 9 || total != 1240 || walked != 35 { failures++; }
+print(failures);

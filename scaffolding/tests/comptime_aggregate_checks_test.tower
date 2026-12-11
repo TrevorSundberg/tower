@@ -53,6 +53,7 @@ fn aggregate_reject_uninitialized(modules: void*, root: u8*): void {
 
 fn staged_storage_values(modules: void*, root: u8*): void {
     comptime_aggregate_source_tests(modules, root, "/tests/comptime_storage.tower");
+    comptime_aggregate_source_tests(modules, root, "/tests/comptime_storage_stages.tower");
 }
 
 fn aggregate_reject_raw_pointer(modules: void*, root: u8*): void {
@@ -81,8 +82,15 @@ fn aggregate_reject_relocation(modules: void*, root: u8*): void {
         "more than 1,048,576 elements");
     struct_value_reject(modules, "import tower; fn f(): u64* { return alloc(u64, 524288); } var p = comptime(f());",
         "exceeds the 4 MiB module storage limit");
-    struct_value_reject(modules, "import tower; fn f(): i32* { var p = alloc(i32, 1); p[0] = 4; return p; } var p = comptime(f()); fn g(q: i32*): i32 { return *q; } var n = comptime(g(p));",
-        "storage relocated by another stage");
+    // A later stage reads relocated storage but cannot change or release it.
+    struct_value_reject(modules, "import tower; fn f(): i32* { var p = alloc(i32, 1); p[0] = 4; return p; } var p = comptime(f()); fn g(q: i32*): i32 { q[0] = 5; return 0; } var n = comptime(g(p));",
+        "cannot modify storage relocated by another stage");
+    struct_value_reject(modules, "import tower; fn f(): i32* { var p = alloc(i32, 1); p[0] = 4; return p; } var p = comptime(f()); fn g(q: i32*): i32 { return q[1]; } var n = comptime(g(p));",
+        "outside storage relocated by another stage");
+    struct_value_reject(modules, "import tower; fn f(): i32* { var p = alloc(i32, 1); p[0] = 4; return p; } var p = comptime(f()); fn g(q: i32*): i32 { free(q); return 0; } var n = comptime(g(p));",
+        "cannot free storage relocated by another stage");
+    struct_value_reject(modules, "import tower; fn f(): i32* { var p = alloc(i32, 1); p[0] = 4; return p; } var p = comptime(f()); fn g(q: i32*): i32 { var r = realloc(i32, q, 2); return *r; } var n = comptime(g(p));",
+        "cannot reallocate storage relocated by another stage");
 }
 
 fn aggregate_reject_heap_access(modules: void*, root: u8*): void {

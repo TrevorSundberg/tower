@@ -40,6 +40,35 @@ struct IMValueProjection {
 // They survive nested calls and statement-cache resets, never another invocation.
 struct IMValueStorage { producer: void*; address: usize; bytes: usize; frame: usize; }
 
+// One address, function value or type value stored in relocated storage. A
+// pointer names the generated declaration it addresses; the other kinds name
+// the function or type the stage stored there.
+struct IMStagedSlot {
+    offset: usize;
+    size: usize;
+    target: void*;
+    target_offset: u64;
+    function: void*;
+    type: FoundationType;
+}
+
+// Published on a generated declaration of an explicit stage. A pointer
+// declaration names the object it addresses. An object declaration carries
+// its initial target bytes, with zeros where the slots store references.
+// The owning evaluation retains these arrays until compilation ends.
+struct IMStagedStorage {
+    target: void*;
+    offset: u64;
+    data: u8*;
+    bytes: usize;
+    slots: IMStagedSlot*;
+    slot_count: usize;
+}
+
+// A later stage's private copy of one relocated object, in its read-only
+// literal range.
+struct IMStagedCopy { declaration: void*; address: u64; bytes: u64; }
+
 // An invocation context belongs to its evaluation request, which may be a
 // shared compiler entity. No ambient world, host address table or TLS lookup is
 // needed. Host clients share these Tower layouts and rebuild with the engines.
@@ -85,6 +114,13 @@ struct IMContext {
     // Each entry's value indexes a pair of parser entity and capture row.
     syntax_index: work_vector(IMEntry);
     syntax_entities: work_vector(IMEntry);
+    // Required stages read storage relocated by earlier stages through copies,
+    // in address order. The index maps each copied declaration to its address.
+    // Literal states exist once a copy does; string literal bytes are data.
+    staged_kind: void*;
+    staged: work_vector(IMStagedCopy);
+    staged_index: work_vector(IMEntry);
+    literal_states: work_vector(u8);
 }
 
 // Shared query metadata; the evaluator reads readiness, while only the

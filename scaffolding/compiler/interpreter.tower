@@ -92,7 +92,7 @@ fn ix_pending(m: IMExecution*, node: void*): bool {
     var input = ix_value_input(m, n, false);
     if !ix_ok(m) { return false; }
     if input == null && m.context.type_arguments && n.kind == KOperand && n.binding != null
-        && !n.constant && !ix_local_binding(m, n.binding) {
+        && !n.constant && !ix_local_binding(m, n.binding) && ix_staged(m, n.binding) == null {
         m.context.waiting = n.binding;
         m.context.waiting_binding = true;
         return true;
@@ -162,6 +162,7 @@ fn ix_strict_node(m: IMExecution*, n: FoundationNode*, offset: usize): bool {
     }
     if global {
         if ix_value_input(m, n, false) != null { return true; }
+        if n.kind == KOperand && ix_staged(m, n.binding) != null { return true; }
         if m.state.frames.length != 0 && im_frame(m.state).function == m.context.root {
             ix_fail(m, "Compile-time expression cannot capture runtime storage; pass explicit compile-time arguments", offset);
         } else {
@@ -241,13 +242,18 @@ fn ix_stage_remaining(m: IMExecution*, address: u64): usize {
     return address < end ? convert(usize, end - address) : 0;
 }
 
+fn ix_stage_range_fail(m: IMExecution*, address: u64, literal: bool, offset: usize): void {
+    ix_fail(m, !literal ? "Compile-time access is outside a live heap allocation"
+        : ix_staged_at(m, address) ? "Compile-time access is outside storage relocated by another stage"
+        : "Compile-time access is outside a string literal or live local storage", offset);
+}
+
 export fn ix_bytes(m: IMExecution*, address: u64, count: usize, offset: usize): u8* {
     if ix_strict(m) && address >= convert(u64, InterpreterStackBytes) {
         var available = ix_stage_remaining(m, address);
         var literal = address >= convert(u64, InterpreterHeapBytes);
         if available == 0 || count > available {
-            ix_fail(m, literal ? "Compile-time access is outside a string literal or live local storage"
-                : "Compile-time access is outside a live heap allocation", offset);
+            ix_stage_range_fail(m, address, literal, offset);
             return null;
         }
         if literal { return m.context.literal_bytes.data + (convert(usize, address) - InterpreterHeapBytes); }
@@ -507,7 +513,11 @@ fn ix_deallocate_at(m: IMExecution*, at: u64, offset: usize): void {
     var found = false;
     if ix_strict(m) {
         im_map_take(&m.context.heap_extents, at, &found);
-        if !found { ix_fail(m, "Invalid allocation passed to free", offset); return; }
+        if !found {
+            ix_fail(m, ix_staged_at(m, at) ? "Compile-time evaluation cannot free storage relocated by another stage"
+                : "Invalid allocation passed to free", offset);
+            return;
+        }
         im_map_take(&m.context.heap_types, at, &found);
     }
     var count = im_allocations_take(m.state, at, &found);
@@ -564,7 +574,11 @@ fn ix_reallocate_at(m: IMExecution*, at: u64, count: usize, offset: usize): u64 
     if ix_strict(m) {
         var capacity = previous;
         previous = im_map_get(&m.context.heap_extents, at, &found);
-        if !found { ix_fail(m, "Invalid allocation passed to realloc", offset); return 0; }
+        if !found {
+            ix_fail(m, ix_staged_at(m, at) ? "Compile-time evaluation cannot reallocate storage relocated by another stage"
+                : "Invalid allocation passed to realloc", offset);
+            return 0;
+        }
         if convert(u64, count) < capacity {
             if convert(u64, count) > previous {
                 var start = convert(usize, at + previous) - InterpreterStackBytes;
@@ -605,8 +619,10 @@ fn ix_stage_literal(m: IMExecution*, node: void*, text: vector(u8)*, offset: usi
     }
     var size = text.length + 1;
     var address = convert(u64, at);
+    var states = &m.context.literal_states;
     // Leave the one-past address outside both neighboring literals.
     if !im_storage_result(m.state, work_vector_reserve_result(pool, m.state.budget, pool.length + size + 1))
+        || states.length != 0 && !im_storage_result(m.state, work_vector_reserve_result(states, m.state.budget, pool.length + size + 1))
         || !im_allocations_set(m.state, address, convert(u64, size))
         || !im_strings_set(m.state, im_key(node), address) {
         ix_fail(m, "Cannot allocate compile-time string literal storage", offset);
@@ -615,7 +631,121 @@ fn ix_stage_literal(m: IMExecution*, node: void*, text: vector(u8)*, offset: usi
     if text.length != 0 { copy(pool.data + pool.length, text.data, text.length); }
     pool.data[pool.length + text.length] = 0;
     pool.length += size + 1;
+    if states.length != 0 {
+        fill(states.data + states.length, IMByteData, pool.length - states.length);
+        states.length = pool.length;
+    }
     return address;
+}
+
+// Required stages read an earlier stage's generated declarations. Automatic
+// inference never does, because run-time code can change that storage first.
+fn ix_staged(m: IMExecution*, binding: void*): IMStagedStorage* {
+    if binding == null || !ix_strict(m) || !m.context.type_arguments || m.context.staged_kind == null { return null; }
+    return bits(IMStagedStorage*, entity_component_data(entity_component_get(binding, m.context.staged_kind)));
+}
+
+// Append one object's initial bytes to the literal range, after the guard
+// byte of the previous literal. Its slots are written once every reached
+// object has an address.
+fn ix_staged_append(m: IMExecution*, declaration: void*, storage: IMStagedStorage*, offset: usize): bool {
+    var pool = &m.context.literal_bytes;
+    var states = &m.context.literal_states;
+    if InterpreterHeapBytes - pool.length < 2 || storage.bytes > InterpreterHeapBytes - pool.length - 2 {
+        ix_fail(m, "Storage relocated by earlier stages exceeds compile-time literal storage", offset);
+        return false;
+    }
+    var needed = pool.length + storage.bytes + 1;
+    var address = convert(u64, InterpreterHeapBytes + pool.length);
+    var copied: IMStagedCopy = { declaration: declaration, address: address, bytes: convert(u64, storage.bytes) };
+    if !im_storage_result(m.state, work_vector_reserve_result(pool, m.state.budget, needed))
+        || !im_storage_result(m.state, work_vector_reserve_result(states, m.state.budget, needed))
+        || !im_storage_result(m.state, work_vector_push_result(&m.context.staged, m.state.budget, copied))
+        || !im_map_set(m.state, &m.context.staged_index, im_key(declaration), address)
+        || !im_allocations_set(m.state, address, convert(u64, storage.bytes)) {
+        ix_fail(m, "Cannot copy storage relocated by another stage", offset);
+        return false;
+    }
+    // String literals copied before the first relocated object are data.
+    if states.length < pool.length { fill(states.data + states.length, IMByteData, pool.length - states.length); }
+    if storage.bytes != 0 { copy(pool.data + pool.length, storage.data, storage.bytes); }
+    pool.data[pool.length + storage.bytes] = 0;
+    fill(states.data + pool.length, IMByteData, storage.bytes + 1);
+    pool.length = needed;
+    states.length = needed;
+    return true;
+}
+
+fn ix_staged_object(m: IMExecution*, declaration: void*, offset: usize): IMStagedStorage* {
+    var storage = ix_staged(m, declaration);
+    if storage == null && ix_ok(m) {
+        ix_fail(m, "Compile-time expression reads generated storage that has no relocated contents", offset);
+    }
+    return storage;
+}
+
+// The private storage of a generated pointer declaration's value: the
+// address of its object's copy plus the declaration's byte offset.
+fn ix_staged_pointer(m: IMExecution*, declaration: void*, offset: usize): u64 {
+    var found = false;
+    var address = im_map_get(&m.context.staged_index, im_key(declaration), &found);
+    if found { return address; }
+    var staged = ix_staged(m, declaration);
+    var copied = ix_staged_copy(m, staged.target, offset);
+    if copied == 0 { return 0; }
+    var value = copied + staged.offset;
+    var size = ix_pointer_bytes(m);
+    var bytes: u8[8];
+    for (var b: usize = 0; b < size; b++) { bytes[b] = im_byte(value >> convert(u64, b * 8)); }
+    var slot: IMStagedStorage = { data: &bytes[0], bytes: size, ..default };
+    if !ix_staged_append(m, declaration, &slot, offset) { return 0; }
+    address = im_map_get(&m.context.staged_index, im_key(declaration), &found);
+    fill(m.context.literal_states.data + (convert(usize, address) - InterpreterHeapBytes), IMByteReference, size);
+    return address;
+}
+
+// Copy a relocated object and everything its slots reach, then write this
+// invocation's addresses, function values and type values into the copies.
+fn ix_staged_copy(m: IMExecution*, declaration: void*, offset: usize): u64 {
+    var found = false;
+    var address = im_map_get(&m.context.staged_index, im_key(declaration), &found);
+    if found { return address; }
+    var first = m.context.staged.length;
+    var storage = ix_staged_object(m, declaration, offset);
+    if storage == null || !ix_staged_append(m, declaration, storage, offset) { return 0; }
+    for (var i = first; i < m.context.staged.length; i++) {
+        var object = ix_staged_object(m, m.context.staged.data[i].declaration, offset);
+        if object == null { return 0; }
+        for (var k: usize = 0; k < object.slot_count; k++) {
+            var target = object.slots[k].target;
+            if target == null { continue; }
+            im_map_get(&m.context.staged_index, im_key(target), &found);
+            if found { continue; }
+            var reached = ix_staged_object(m, target, offset);
+            if reached == null || !ix_staged_append(m, target, reached, offset) { return 0; }
+        }
+    }
+    for (var i = first; i < m.context.staged.length; i++) {
+        var copied = m.context.staged.data[i];
+        var object = ix_staged(m, copied.declaration);
+        var base = convert(usize, copied.address) - InterpreterHeapBytes;
+        for (var k: usize = 0; k < object.slot_count; k++) {
+            var slot = &object.slots[k];
+            var value: u64 = 0;
+            if slot.target != null {
+                value = im_map_get(&m.context.staged_index, im_key(slot.target), &found) + slot.target_offset;
+            } else {
+                value = slot.function != null ? im_function_reference(m.state, slot.function) : ix_type_reference(m, &slot.type, offset);
+                if value == 0 && ix_ok(m) { ix_fail(m, "Cannot allocate interpreter function storage", offset); }
+            }
+            if !ix_ok(m) { return 0; }
+            for (var b: usize = 0; b < slot.size; b++) {
+                m.context.literal_bytes.data[base + slot.offset + b] = im_byte(value >> convert(u64, b * 8));
+            }
+            fill(m.context.literal_states.data + base + slot.offset, IMByteReference, slot.size);
+        }
+    }
+    return im_map_get(&m.context.staged_index, im_key(declaration), &found);
 }
 
 fn ix_syntax_remember(m: IMExecution*, identity: u64, located: SyntaxCaptureEntity*): bool {
@@ -829,14 +959,16 @@ fn ix_input_storage(m: IMExecution*, n: FoundationNode*, producer: void*, offset
             return 0;
         }
         var value = im_cached_node(m.state, leaf.subject);
-        if !(value.kind == KOperand && value.constant)
+        // A relocated address reads an earlier stage's storage through a copy.
+        var staged = value.kind == KOperand && ix_staged(m, value.binding) != null;
+        if !(value.kind == KOperand && value.constant) && !staged
             && value.kind != KTypeReference && value.kind != KFunctionReference {
             ix_fail(m, "Compile-time input projection is not a published scalar value", offset);
             return 0;
         }
         var bits_value = ix_read(m, leaf.subject, offset);
         if !ix_ok(m) { return 0; }
-        if leaf.type.pointers != 0 && bits_value != 0 {
+        if leaf.type.pointers != 0 && bits_value != 0 && !staged {
             ix_fail(m, "Compile-time aggregate input contains a non-relocatable pointer", offset);
             return 0;
         }
@@ -910,6 +1042,10 @@ fn ix_place_address(m: IMExecution*, n: FoundationNode*, offset: usize): u64 {
     var base: u64 = 16;
     if !binding.global {
         base = convert(u64, im_base(m.state));
+    } else {
+        // A required stage reaches a global only through a generated pointer
+        // declaration, whose value lives beside the copies it addresses.
+        if bound && ix_strict(m) && ix_staged(m, n.binding) != null { return ix_staged_pointer(m, n.binding, offset); }
     }
     return base + convert(u64, binding.byte_offset);
 }
@@ -2178,6 +2314,9 @@ export fn interpreter_invocation_dispose(invocation: IMInvocation*): void {
     work_vector_dispose(&invocation.context.capture_reads);
     work_vector_dispose(&invocation.context.syntax_index);
     work_vector_dispose(&invocation.context.syntax_entities);
+    work_vector_dispose(&invocation.context.staged);
+    work_vector_dispose(&invocation.context.staged_index);
+    work_vector_dispose(&invocation.context.literal_states);
     *invocation = default;
 }
 
