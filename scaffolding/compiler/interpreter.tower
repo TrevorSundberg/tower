@@ -734,9 +734,11 @@ fn ix_staged_copy(m: IMExecution*, declaration: void*, offset: usize): u64 {
             var value: u64 = 0;
             if slot.target != null {
                 value = im_map_get(&m.context.staged_index, im_key(slot.target), &found) + slot.target_offset;
+            } else if slot.function != null {
+                value = im_function_reference(m.state, slot.function);
+                if value == 0 { ix_fail(m, "Cannot allocate interpreter function storage", offset); }
             } else {
-                value = slot.function != null ? im_function_reference(m.state, slot.function) : ix_type_reference(m, &slot.type, offset);
-                if value == 0 && ix_ok(m) { ix_fail(m, "Cannot allocate interpreter function storage", offset); }
+                value = ix_type_reference(m, &slot.type, offset);
             }
             if !ix_ok(m) { return 0; }
             for (var b: usize = 0; b < slot.size; b++) {

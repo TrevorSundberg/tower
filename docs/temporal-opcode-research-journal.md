@@ -217977,3 +217977,22 @@ unchanged.
 
 Next: once a pin with `else if` is published, use it where compiler code
 nests `else { if ... }`, starting with code this role touched.
+
+### else if in the statement checker
+
+With `else if` in the published pin (b8fecfcf1), the statement checker's
+kind dispatch, which nested ten `else { if ... }` levels, is one chain, as
+are the body worker's frame completion and the staged slot writer. Of about
+473 `} else { if` sites in 225 tower files, only this Language-owned code
+changes now; there is no repository-wide rewrite.
+
+Evidence: the pin and a trial compiler built from these sources emit
+identical Foundation for `structs`, `match`, `memory`, both staged storage
+fixtures, the control companion test, a four-way chain and
+`compiler/format_source.tower` (4 workers). The 32 rejection fixtures and the
+control companion test pass. Callgrind (`--jobs 1 --emit foundation`):
+`structs` 2,575,137,316 -> 2,575,319,331; compiling
+`compiler/semantic_statements.tower` 62,562,048,342 -> 62,558,072,512. The last
+three full qualifications took 648 s, 772 s and 775 s of the 877 s recipe
+limit; the slowest phases were bootstrap comparison (257-263 s), language
+checks (202-206 s) and the Windows and Apple package handoffs.

@@ -1,285 +1,184 @@
+diff --git a/scaffolding/compiler/interpreter.tower b/scaffolding/compiler/interpreter.tower
+index 5c4f31c0a309f8c9a427908535deeb02c6e1eb44..84df0ab07f12ec8e7a091bc0fa91f07bd66c523c 100644
+--- a/scaffolding/compiler/interpreter.tower
++++ b/scaffolding/compiler/interpreter.tower
+@@ -734,9 +734,11 @@ fn ix_staged_copy(m: IMExecution*, declaration: void*, offset: usize): u64 {
+             var value: u64 = 0;
+             if slot.target != null {
+                 value = im_map_get(&m.context.staged_index, im_key(slot.target), &found) + slot.target_offset;
++            } else if slot.function != null {
++                value = im_function_reference(m.state, slot.function);
++                if value == 0 { ix_fail(m, "Cannot allocate interpreter function storage", offset); }
+             } else {
+-                value = slot.function != null ? im_function_reference(m.state, slot.function) : ix_type_reference(m, &slot.type, offset);
+-                if value == 0 && ix_ok(m) { ix_fail(m, "Cannot allocate interpreter function storage", offset); }
++                value = ix_type_reference(m, &slot.type, offset);
+             }
+             if !ix_ok(m) { return 0; }
+             for (var b: usize = 0; b < slot.size; b++) {
 diff --git a/scaffolding/compiler/semantic_body_work.tower b/scaffolding/compiler/semantic_body_work.tower
-index 78f39489588aab9c89c6178a06781f5705616558..e8dea79210eae03d3e393241be23eb551b5f9f1e 100644
+index e8dea79210eae03d3e393241be23eb551b5f9f1e..2e5c42dff8a95fd7a3773b8920f751fcb1be7354 100644
 --- a/scaffolding/compiler/semantic_body_work.tower
 +++ b/scaffolding/compiler/semantic_body_work.tower
-@@ -479,6 +479,11 @@ fn sem_body_sources(c: SemanticContext*, result: SemanticBodyWork*): void {
-     while pending.length != 0 && sem_ok(c) {
-         var source = pending.data[--pending.length];
-         var node = sem_is(source, "Statement") ? sem_unwrap(source): source;
-+        // An else-if branch holds one conditional, checked like a statement.
-+        if sem_is(node, "TowerElseIf") {
-+            if !sem_push_checked(c, &pending, sem_member(node, "statement")) { return; }
-+            continue;
-+        }
-         if sem_is(node, "CoreBlock") {
-             // Enter lexical blocks in their existing source/checking order.
-             for(var i = sem_child_count(node); i != 0;) {
-@@ -529,7 +534,7 @@ fn sem_body_sources(c: SemanticContext*, result: SemanticBodyWork*): void {
-             // Header construction precedes either branch, but does not check
-             // their statements. Resume those bodies through the same frames.
-             if sem_is(node, "CoreIf") && sem_member(node, "condition") != null && sem_is(sem_member(node, "body"), "CoreBlock")
--            &&(sem_member(node, "otherwise") == null || sem_is(sem_member(node, "otherwise"), "CoreBlock")) {
-+            && sem_else_block(sem_member(node, "otherwise")) {
-                 if !sem_body_tree(c, sem_member(node, "condition"), &scan, names) {
-                     sem_body_boundary(c, result, source, true);
-                 }
-@@ -737,11 +742,16 @@ fn sem_body_close_block(c: SemanticContext*, result: SemanticBodyWork*): void {
+@@ -718,25 +718,17 @@ fn sem_body_close_block(c: SemanticContext*, result: SemanticBodyWork*): void {
+             return;
+         }
+         flow = sem_if_finish(c, subject, flow, FlowNext);
+-    } else {
+-        if frame.kind == SemanticBodyBlockKind.IfElse {
+-            flow = sem_if_finish(c, subject, frame.flow, flow);
+-        } else {
+-            if frame.kind == SemanticBodyBlockKind.Loop {
+-                c.loops--;
+-                flow = sem_loop_finish(flow);
+-            } else {
+-                if frame.kind == SemanticBodyBlockKind.While {
+-                    c.loops--;
+-                    flow = sem_control_while_finish(c, subject, &frame.loop_state, flow);
+-                } else {
+-                    if frame.kind == SemanticBodyBlockKind.For {
+-                        c.loops--;
+-                        flow = sem_control_for_finish(c, subject, &frame.loop_state, flow);
+-                    }
+-                }
+-            }
+-        }
++    } else if frame.kind == SemanticBodyBlockKind.IfElse {
++        flow = sem_if_finish(c, subject, frame.flow, flow);
++    } else if frame.kind == SemanticBodyBlockKind.Loop {
++        c.loops--;
++        flow = sem_loop_finish(flow);
++    } else if frame.kind == SemanticBodyBlockKind.While {
++        c.loops--;
++        flow = sem_control_while_finish(c, subject, &frame.loop_state, flow);
++    } else if frame.kind == SemanticBodyBlockKind.For {
++        c.loops--;
++        flow = sem_control_for_finish(c, subject, &frame.loop_state, flow);
+     }
+     result.blocks.length--;
      sem_block_accept(c, sem_body_cursor(result), subject, sem_statement_complete(c, subject, flow));
- }
- 
-+// An if's else branch is absent, a block, or an else-if block of one conditional.
-+fn sem_else_block(otherwise: void*): bool {
-+    return otherwise == null || sem_is(otherwise, "CoreBlock") || sem_is(otherwise, "TowerElseIf");
-+}
-+
- fn sem_body_enter(c: SemanticContext*, result: SemanticBodyWork*, node: void*, prepared: SemanticLoopCursor*): bool {
-     var cursor = sem_body_cursor(result);
-     var lexical = node != null && sem_is(node, "CoreBlock");
-     var branch = node != null && sem_is(node, "CoreIf") && sem_member(node, "condition") != null && sem_is(sem_member(node, "body"), "CoreBlock")
--    &&(sem_member(node, "otherwise") == null || sem_is(sem_member(node, "otherwise"), "CoreBlock"));
-+    && sem_else_block(sem_member(node, "otherwise"));
-     var looping = node != null && sem_is(node, "CoreLoop") && sem_is(sem_member(node, "body"), "CoreBlock");
-     var while_loop = node != null && sem_is(node, "TowerWhile") && sem_is(sem_member(node, "body"), "CoreBlock");
-     var for_loop = node != null && sem_is(node, "TowerFor") && sem_is(sem_member(node, "body"), "CoreBlock");
-diff --git a/scaffolding/compiler/semantic_control_test.tower b/scaffolding/compiler/semantic_control_test.tower
-index 31a49a675326d9cf3e2956628064bbb4fd6066d6..2ae12305fda5d0b2825394c8b9af444abb3fd6ab 100644
---- a/scaffolding/compiler/semantic_control_test.tower
-+++ b/scaffolding/compiler/semantic_control_test.tower
-@@ -1,6 +1,34 @@
- import library.testing;
- import .tests.for_loops as loops;
- 
-+fn noted(checks: i32*, result: bool): bool {
-+    *checks += 1;
-+    return result;
-+}
-+
-+// Module declarations select through the chain by target width: four-byte
-+// targets take the first branch, eight-byte targets the else-if branch.
-+comptime if sizeof(decltype(null)) == 4 {
-+    fn address_bits(): usize { return 32; }
-+} else if sizeof(decltype(null)) == 8 {
-+    fn address_bits(): usize { return 64; }
-+} else {
-+    fn address_bits(): usize { return 0; }
-+}
-+
-+// Every branch returns, so the chain needs no later return.
-+fn grade(score: i32, checks: i32*): i32 {
-+    if noted(checks, score >= 90) {
-+        return 4;
-+    } else if noted(checks, score >= 80) {
-+        return 3;
-+    } else if noted(checks, score >= 70) {
-+        return 2;
-+    } else {
-+        return 0;
-+    }
-+}
-+
- test() {
-     loops.starts = 0;
-     loops.checks = 0;
-@@ -21,3 +49,26 @@ test() {
-     assert(loops.early() == 42, "Return skips the update");
-     assert(loops.unconditional() == 17, "Empty clauses permit an unconditional return");
- }
-+
-+test() {
-+    var checks = 0;
-+    assert(grade(95, &checks) == 4 && checks == 1, "The first true condition selects its branch");
-+    checks = 0;
-+    assert(grade(75, &checks) == 2 && checks == 3, "Later conditions run in order");
-+    checks = 0;
-+    assert(grade(10, &checks) == 0 && checks == 3, "The final else runs after every condition fails");
-+    var hits = 0;
-+    for (var i = 0 .. 6) {
-+        if i == 1 { continue; } else if i == 4 { break; } else if i % 2 == 0 { hits += 10; } else { hits += 1; }
-+    }
-+    assert(hits == 21, "Else-if branches carry continue and break");
-+    var scoped = 0;
-+    if scoped > 0 {
-+        scoped = 1;
-+    } else if scoped == 0 {
-+        var scoped = 5;
-+        assert(scoped == 5, "An else-if body declares its own locals");
-+    }
-+    assert(scoped == 0, "An else-if body has its own scope");
-+    assert(address_bits() == sizeof(decltype(null)) * 8, "An else-if chain selects module declarations");
-+}
 diff --git a/scaffolding/compiler/semantic_statements.tower b/scaffolding/compiler/semantic_statements.tower
-index 392fc33c6338693816bd15946dad02ef031d6a43..0027d9a2a620b6e204905f40dfa043b5bd06f528 100644
+index 0027d9a2a620b6e204905f40dfa043b5bd06f528..958e87c9456a34049c79c06402dd03564dde6d20 100644
 --- a/scaffolding/compiler/semantic_statements.tower
 +++ b/scaffolding/compiler/semantic_statements.tower
-@@ -369,7 +369,8 @@ fn sem_block_begin(c: SemanticContext*, n: void*, depth: u32, cursor: SemanticBl
-     cursor.depth = depth;
-     cursor.flow = FlowNext;
-     cursor.deferred = c.deferred;
--    if n == null || !sem_is(n, "CoreBlock") {
-+    // An else-if branch is a block holding one conditional.
-+    if n == null || !sem_is(n, "CoreBlock") && !sem_is(n, "TowerElseIf") {
-         sem_fail(c, n, "Expected a CoreBlock tree");
-         return false;
-     }
-@@ -401,7 +402,7 @@ fn sem_block_accept(c: SemanticContext*, cursor: SemanticBlockCursor*, at: void*
- fn sem_block_step(c: SemanticContext*, cursor: SemanticBlockCursor*): void {
-     var at = sem_child(cursor.subject, cursor.next);
-     cursor.next++;
--    if sem_is(at, "Statement") {
-+    if sem_is(at, "Statement") || sem_is(at, "CoreIf") {
-         at = sem_unwrap(at);
-         var label_call = sem_control_call(c, at, "label");
-         if label_call != null {
-@@ -938,19 +939,25 @@ fn sem_select_module_items(c: SemanticContext*): void {
-             continue;
+@@ -709,73 +709,55 @@ fn sem_statement_impl(c: SemanticContext*, n: void*, depth: u32): u32 {
          }
-         var branch = sem_member(node, "selection");
--        if !sem_shape(c, branch, "condition") || !sem_shape(c, branch, "body") { return; }
--        var condition = sem_member(branch, "condition");
--        sem_required_operand(c, branch, condition, null);
--        if !sem_ok(c) { return; }
--        var value = sem_get(branch);
--        var boolean = sem_type_value(c, SBool, 0, null);
--        if !semantic_type_equal(&value.type, &boolean) {
--            sem_fail(c, condition, "Declaration condition must produce a known bool");
--            return;
-+        var group: void* = null;
-+        // An `else if` selects again from the next conditional of the chain.
-+        loop {
-+            if !sem_shape(c, branch, "condition") || !sem_shape(c, branch, "body") { return; }
-+            var condition = sem_member(branch, "condition");
-+            sem_required_operand(c, branch, condition, null);
-+            if !sem_ok(c) { return; }
-+            var value = sem_get(branch);
-+            var boolean = sem_type_value(c, SBool, 0, null);
-+            if !semantic_type_equal(&value.type, &boolean) {
-+                sem_fail(c, condition, "Declaration condition must produce a known bool");
-+                return;
-+            }
-+            sem_evaluations(c);
-+            if !sem_ok(c) { return; }
-+            group = sem_member(branch, value.bits != 0 ? "body" : "otherwise");
-+            if group == null || !sem_is(group, "TowerElseIf") { break; }
-+            branch = sem_member(group, "statement");
+         if !sem_declaration_type(c, n) { return FlowNext; }
+         sem_declaration_finish(c, n);
+-    } else {
+-        if sem_equal(kind, "CoreAssign") {
+-            if sem_assignment_target(c, n) != null && sem_ok(c) { return sem_assignment_value(c, n, null); }
++    } else if sem_equal(kind, "CoreAssign") {
++        if sem_assignment_target(c, n) != null && sem_ok(c) { return sem_assignment_value(c, n, null); }
++        return FlowNext;
++    } else if sem_equal(kind, "CoreCallStatement") {
++        return sem_call_statement(c, n, null);
++    } else if sem_equal(kind, "CoreReturn") {
++        return sem_return_statement(c, n, null);
++    } else if sem_function_syntax(n) {
++        sem_fail(c, n, "Functions must be declared at top level");
++    } else if sem_equal(kind, "CoreStruct") {
++        sem_fail(c, n, "Struct types must be declared at top level");
++    } else if sem_equal(kind, "CoreBlock") {
++        return sem_block(c, n, depth);
++    } else if sem_equal(kind, "CoreIf") {
++        if !sem_if_begin(c, n) {
+             return FlowNext;
+-        } else {
+-            if sem_equal(kind, "CoreCallStatement") {
+-                return sem_call_statement(c, n, null);
+-            } else {
+-                if sem_equal(kind, "CoreReturn") {
+-                    return sem_return_statement(c, n, null);
+-                } else {
+-                    if sem_function_syntax(n) {
+-                        sem_fail(c, n, "Functions must be declared at top level");
+-                    } else {
+-                        if sem_equal(kind, "CoreStruct") {
+-                            sem_fail(c, n, "Struct types must be declared at top level");
+-                        } else {
+-                            if sem_equal(kind, "CoreBlock") {
+-                                return sem_block(c, n, depth);
+-                            } else {
+-                                if sem_equal(kind, "CoreIf") {
+-                                    if !sem_if_begin(c, n) {
+-                                        return FlowNext;
+-                                    }
+-                                    var value = sem_get(n);
+-                                    var yes = sem_block(c, value.body, depth);
+-                                    var no = FlowNext;
+-                                    if value.otherwise != null {
+-                                        no = sem_block(c, value.otherwise, depth);
+-                                    }
+-                                    return sem_if_finish(c, n, yes, no);
+-                                } else {
+-                                    if sem_equal(kind, "CoreLoop") {
+-                                        var value: FoundationNode* = sem_node_result(c, n, KLoop);
+-                                        if value == null { return default; }
+-                                        var step99 = sem_member(n, "body");
+-                                        value.body = step99;
+-                                        c.loops++;
+-                                        var flow: u32 = sem_block(c, value.body, depth);
+-                                        c.loops--;
+-                                        return sem_loop_finish(flow);
+-                                    } else {
+-                                        if sem_equal(kind, "CoreBreak") || sem_equal(kind, "CoreContinue") {
+-                                            var op: u32 = 16;
+-                                            var result: u32 = 4;
+-                                            if sem_equal(kind, "CoreBreak") {
+-                                                op = 15;
+-                                                result = 2;
+-                                            }
+-                                            if sem_node_result(c, n, op) == null { return default; }
+-                                            if c.loops == 0 {
+-                                                sem_fail(c, n, sem_cat(c, kind, " requires an enclosing loop"));
+-                                            }
+-                                            return result;
+-                                        } else {
+-                                            var step112 = sem_cat(c, "No execution semantics for '", kind);
+-                                            if !sem_ok(c) { return default; }
+-                                            sem_fail(c, n, sem_cat(c, step112, "'; replace it with a foundation operation"));
+-                                        }
+-                                    }
+-                                }
+-                            }
+-                        }
+-                    }
+-                }
+-            }
          }
--        sem_evaluations(c);
--        if !sem_ok(c) { return; }
--        var group = sem_member(branch, value.bits != 0 ? "body" : "otherwise");
-         if group == null { continue; }
-         for(var j: usize = 0; j < sem_child_count(group); j++) {
-             var member = sem_child(group, j);
-diff --git a/scaffolding/compiler/syntax_session_format_inputs/range_for.expected b/scaffolding/compiler/syntax_session_format_inputs/range_for.expected
-index ffd0fd6c2abed3029ffa7f265ce0be65c01a81d1..07d86afca99dcea1ddc89618f1d2eec3b8948a63 100644
---- a/scaffolding/compiler/syntax_session_format_inputs/range_for.expected
-+++ b/scaffolding/compiler/syntax_session_format_inputs/range_for.expected
-@@ -51,3 +51,15 @@ fn choose(a: i32, items: i32[2]): i32 {
-     }
-     return total;
- }
-+
-+fn chain(a: i32): i32 {
-+    if a > 1 {
-+        return 1;
-+    } else if a < 0 {
-+        return 2;
-+    } else if a == 0 {
-+        return 3;
++        var value = sem_get(n);
++        var yes = sem_block(c, value.body, depth);
++        var no = FlowNext;
++        if value.otherwise != null {
++            no = sem_block(c, value.otherwise, depth);
++        }
++        return sem_if_finish(c, n, yes, no);
++    } else if sem_equal(kind, "CoreLoop") {
++        var value: FoundationNode* = sem_node_result(c, n, KLoop);
++        if value == null { return default; }
++        var step99 = sem_member(n, "body");
++        value.body = step99;
++        c.loops++;
++        var flow: u32 = sem_block(c, value.body, depth);
++        c.loops--;
++        return sem_loop_finish(flow);
++    } else if sem_equal(kind, "CoreBreak") || sem_equal(kind, "CoreContinue") {
++        var op: u32 = 16;
++        var result: u32 = 4;
++        if sem_equal(kind, "CoreBreak") {
++            op = 15;
++            result = 2;
++        }
++        if sem_node_result(c, n, op) == null { return default; }
++        if c.loops == 0 {
++            sem_fail(c, n, sem_cat(c, kind, " requires an enclosing loop"));
++        }
++        return result;
 +    } else {
-+        return 4;
-+    }
-+}
-diff --git a/scaffolding/compiler/syntax_session_format_inputs/range_for.tower b/scaffolding/compiler/syntax_session_format_inputs/range_for.tower
-index 15c15b68ed2579617aef596f4346ea4b6284e58a..b71c25bc190fdd545537dba694ee08ee0f4bedb0 100644
---- a/scaffolding/compiler/syntax_session_format_inputs/range_for.tower
-+++ b/scaffolding/compiler/syntax_session_format_inputs/range_for.tower
-@@ -7,3 +7,4 @@ fn statement():syntax(Statement){return syntax( Statement,return  1;);}
- fn operators(a:i32,p:i32*):i32{return a-1+ *p*2 - -a+**&p;}
- fn parens(a:i32,b:bool):i32{if b||(a==1){return(a+1)*2;}return operators (a,&a)-(a);}
- fn choose(a:i32,items:i32[2]):i32{var total=a>1?2:3;foreach(var & item in items){total+=item;}return total;}
-+fn chain(a:i32):i32{if a>1{return 1;}else if a<0{return 2;}else   if a==0 {return 3;}else{return 4;}}
-diff --git a/scaffolding/tests/semantic_invalid/else_if_condition.expected b/scaffolding/tests/semantic_invalid/else_if_condition.expected
-new file mode 100644
-index 0000000000000000000000000000000000000000..0f346d1f3d05922eaa156a4b1fb1de2b9a252e53
---- /dev/null
-+++ b/scaffolding/tests/semantic_invalid/else_if_condition.expected
-@@ -0,0 +1 @@
-+Expected bool, got i32; use an explicit conversion
-\ No newline at end of file
-diff --git a/scaffolding/tests/semantic_invalid/else_if_condition.tower b/scaffolding/tests/semantic_invalid/else_if_condition.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..7969bdabe83e06b4bf6c508ed566104355e02bbd
---- /dev/null
-+++ b/scaffolding/tests/semantic_invalid/else_if_condition.tower
-@@ -0,0 +1,13 @@
-+import tower;
-+
-+// An else-if condition is checked like the first one, and the diagnostic
-+// names it rather than the else block that holds it.
-+fn sign(x: i32): i32 {
-+    if x > 0 {
-+        return 1;
-+    } else if x {
-+        return -1;
-+    }
-+    return 0;
-+}
-+print(sign(2));
-diff --git a/scaffolding/tests/semantic_invalid/staged_rejections.fixtures b/scaffolding/tests/semantic_invalid/staged_rejections.fixtures
-index 4897f6619c86101c57ea5e2f3a006f0ae9466bbc..1e0b4a17b82b9821c5a298da42839f0d091c35fa 100644
---- a/scaffolding/tests/semantic_invalid/staged_rejections.fixtures
-+++ b/scaffolding/tests/semantic_invalid/staged_rejections.fixtures
-@@ -23,6 +23,7 @@ inference_alias_invalid
- declaration_index_cycle
- declaration_index_type
- range_bounds
-+else_if_condition
- countof_pointer
- offsetof_missing
- bytesof_missing
-diff --git a/scaffolding/tests/semantic_invalid/staged_rejections_test.tower b/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
-index 0582254bcddf14006857b691ec221697df65f1fc..d3d4616df73cc68e681a9887ffa4394d3ce3572d 100644
---- a/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
-+++ b/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
-@@ -101,6 +101,10 @@ test() {
-     check_fixture_rejection("tests/semantic_invalid/range_bounds.tower", "range_bounds.expected", 234, 10, 23);
++        var step112 = sem_cat(c, "No execution semantics for '", kind);
++        if !sem_ok(c) { return default; }
++        sem_fail(c, n, sem_cat(c, step112, "'; replace it with a foundation operation"));
+     }
+     return 1;
  }
- 
-+test() {
-+    check_fixture_rejection("tests/semantic_invalid/else_if_condition.tower", "else_if_condition.expected", 213, 8, 15);
-+}
-+
- test() {
-     check_fixture_rejection("tests/semantic_invalid/countof_pointer.tower", "countof_pointer.expected", 115, 5, 15);
- }
-diff --git a/scaffolding/tests/test_declaration_inputs/conditional.tower b/scaffolding/tests/test_declaration_inputs/conditional.tower
-index 646d2f16d0240e965d6cc6dd883eba0f600b7860..0795ce3be56fb64951e3d97e576acf47d5028b48 100644
---- a/scaffolding/tests/test_declaration_inputs/conditional.tower
-+++ b/scaffolding/tests/test_declaration_inputs/conditional.tower
-@@ -1,6 +1,10 @@
- import tower;
- 
--comptime if (sizeof(decltype(null)) == 8) {
-+// Eight-byte targets select the else-if branch; four-byte targets the else.
-+comptime if (sizeof(decltype(null)) == 2) {
-+    fn selected(): i32 { return 2; }
-+    test() { print(doubled() + 3); }
-+} else if (sizeof(decltype(null)) == 8) {
-     fn selected(): i32 { return 8; }
-     test() { print(doubled() + 1); }
- } else {
-diff --git a/scaffolding/tower.tower b/scaffolding/tower.tower
-index f8a25dfc678176b51a6a1e1f1bd4c29355c3b836..41aad5daae3d0c362a50a41c87ade4f77ba34ff0 100644
---- a/scaffolding/tower.tower
-+++ b/scaffolding/tower.tower
-@@ -173,6 +173,11 @@ parse TowerTest = $head:CoreCall $body:CoreBlock;
- parse TowerExpression |= 'bytesof' '(' $value:TowerExpression ')'
-     => replace { type_layout(decltype($value)).size };
- 
-+// `else if` continues a conditional with another conditional. Its else
-+// branch is a block whose only statement is that conditional, so checking,
-+// flow and lowering see ordinary nested conditionals.
-+parse TowerElseIf = $statement:CoreIf;
-+parse CoreIf |= 'if' $condition:CoreOperand $body:CoreBlock 'else' $otherwise:TowerElseIf;
- // Reuse the ordinary conditional and block grammar. At module scope the
- // selected block contributes declarations to its enclosing module.
- parse TowerConditionalDeclaration = 'comptime' $selection:CoreIf;

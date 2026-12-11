@@ -718,25 +718,17 @@ fn sem_body_close_block(c: SemanticContext*, result: SemanticBodyWork*): void {
             return;
         }
         flow = sem_if_finish(c, subject, flow, FlowNext);
-    } else {
-        if frame.kind == SemanticBodyBlockKind.IfElse {
-            flow = sem_if_finish(c, subject, frame.flow, flow);
-        } else {
-            if frame.kind == SemanticBodyBlockKind.Loop {
-                c.loops--;
-                flow = sem_loop_finish(flow);
-            } else {
-                if frame.kind == SemanticBodyBlockKind.While {
-                    c.loops--;
-                    flow = sem_control_while_finish(c, subject, &frame.loop_state, flow);
-                } else {
-                    if frame.kind == SemanticBodyBlockKind.For {
-                        c.loops--;
-                        flow = sem_control_for_finish(c, subject, &frame.loop_state, flow);
-                    }
-                }
-            }
-        }
+    } else if frame.kind == SemanticBodyBlockKind.IfElse {
+        flow = sem_if_finish(c, subject, frame.flow, flow);
+    } else if frame.kind == SemanticBodyBlockKind.Loop {
+        c.loops--;
+        flow = sem_loop_finish(flow);
+    } else if frame.kind == SemanticBodyBlockKind.While {
+        c.loops--;
+        flow = sem_control_while_finish(c, subject, &frame.loop_state, flow);
+    } else if frame.kind == SemanticBodyBlockKind.For {
+        c.loops--;
+        flow = sem_control_for_finish(c, subject, &frame.loop_state, flow);
     }
     result.blocks.length--;
     sem_block_accept(c, sem_body_cursor(result), subject, sem_statement_complete(c, subject, flow));

@@ -709,73 +709,55 @@ fn sem_statement_impl(c: SemanticContext*, n: void*, depth: u32): u32 {
         }
         if !sem_declaration_type(c, n) { return FlowNext; }
         sem_declaration_finish(c, n);
-    } else {
-        if sem_equal(kind, "CoreAssign") {
-            if sem_assignment_target(c, n) != null && sem_ok(c) { return sem_assignment_value(c, n, null); }
+    } else if sem_equal(kind, "CoreAssign") {
+        if sem_assignment_target(c, n) != null && sem_ok(c) { return sem_assignment_value(c, n, null); }
+        return FlowNext;
+    } else if sem_equal(kind, "CoreCallStatement") {
+        return sem_call_statement(c, n, null);
+    } else if sem_equal(kind, "CoreReturn") {
+        return sem_return_statement(c, n, null);
+    } else if sem_function_syntax(n) {
+        sem_fail(c, n, "Functions must be declared at top level");
+    } else if sem_equal(kind, "CoreStruct") {
+        sem_fail(c, n, "Struct types must be declared at top level");
+    } else if sem_equal(kind, "CoreBlock") {
+        return sem_block(c, n, depth);
+    } else if sem_equal(kind, "CoreIf") {
+        if !sem_if_begin(c, n) {
             return FlowNext;
-        } else {
-            if sem_equal(kind, "CoreCallStatement") {
-                return sem_call_statement(c, n, null);
-            } else {
-                if sem_equal(kind, "CoreReturn") {
-                    return sem_return_statement(c, n, null);
-                } else {
-                    if sem_function_syntax(n) {
-                        sem_fail(c, n, "Functions must be declared at top level");
-                    } else {
-                        if sem_equal(kind, "CoreStruct") {
-                            sem_fail(c, n, "Struct types must be declared at top level");
-                        } else {
-                            if sem_equal(kind, "CoreBlock") {
-                                return sem_block(c, n, depth);
-                            } else {
-                                if sem_equal(kind, "CoreIf") {
-                                    if !sem_if_begin(c, n) {
-                                        return FlowNext;
-                                    }
-                                    var value = sem_get(n);
-                                    var yes = sem_block(c, value.body, depth);
-                                    var no = FlowNext;
-                                    if value.otherwise != null {
-                                        no = sem_block(c, value.otherwise, depth);
-                                    }
-                                    return sem_if_finish(c, n, yes, no);
-                                } else {
-                                    if sem_equal(kind, "CoreLoop") {
-                                        var value: FoundationNode* = sem_node_result(c, n, KLoop);
-                                        if value == null { return default; }
-                                        var step99 = sem_member(n, "body");
-                                        value.body = step99;
-                                        c.loops++;
-                                        var flow: u32 = sem_block(c, value.body, depth);
-                                        c.loops--;
-                                        return sem_loop_finish(flow);
-                                    } else {
-                                        if sem_equal(kind, "CoreBreak") || sem_equal(kind, "CoreContinue") {
-                                            var op: u32 = 16;
-                                            var result: u32 = 4;
-                                            if sem_equal(kind, "CoreBreak") {
-                                                op = 15;
-                                                result = 2;
-                                            }
-                                            if sem_node_result(c, n, op) == null { return default; }
-                                            if c.loops == 0 {
-                                                sem_fail(c, n, sem_cat(c, kind, " requires an enclosing loop"));
-                                            }
-                                            return result;
-                                        } else {
-                                            var step112 = sem_cat(c, "No execution semantics for '", kind);
-                                            if !sem_ok(c) { return default; }
-                                            sem_fail(c, n, sem_cat(c, step112, "'; replace it with a foundation operation"));
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
         }
+        var value = sem_get(n);
+        var yes = sem_block(c, value.body, depth);
+        var no = FlowNext;
+        if value.otherwise != null {
+            no = sem_block(c, value.otherwise, depth);
+        }
+        return sem_if_finish(c, n, yes, no);
+    } else if sem_equal(kind, "CoreLoop") {
+        var value: FoundationNode* = sem_node_result(c, n, KLoop);
+        if value == null { return default; }
+        var step99 = sem_member(n, "body");
+        value.body = step99;
+        c.loops++;
+        var flow: u32 = sem_block(c, value.body, depth);
+        c.loops--;
+        return sem_loop_finish(flow);
+    } else if sem_equal(kind, "CoreBreak") || sem_equal(kind, "CoreContinue") {
+        var op: u32 = 16;
+        var result: u32 = 4;
+        if sem_equal(kind, "CoreBreak") {
+            op = 15;
+            result = 2;
+        }
+        if sem_node_result(c, n, op) == null { return default; }
+        if c.loops == 0 {
+            sem_fail(c, n, sem_cat(c, kind, " requires an enclosing loop"));
+        }
+        return result;
+    } else {
+        var step112 = sem_cat(c, "No execution semantics for '", kind);
+        if !sem_ok(c) { return default; }
+        sem_fail(c, n, sem_cat(c, step112, "'; replace it with a foundation operation"));
     }
     return 1;
 }
