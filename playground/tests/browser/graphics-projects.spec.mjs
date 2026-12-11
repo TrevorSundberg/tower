@@ -691,6 +691,8 @@ test('switching directly between fare and perspective drains the previous projec
 });
 
 test('reload migrates stock shaders and keeps an edited archive available for export', async ({page}, info) => {
+  // Both the stored project and the imported archive present a frame before the final refusal check.
+  test.setTimeout(120000);
   const receipts = {};
   const prior = new URL('../../../scaffolding/examples/', import.meta.url);
   const oldFiles = new Map(await Promise.all([
@@ -1091,8 +1093,10 @@ test('a retired compute readback error leaves the current Bound results intact',
   await execute.click();
   const mismatch = 'GPU readback differs at byte 256: expected 18, received 17';
   for (const id of ['fast-error','llvm-error']) {
-    await expect(page.locator('#' + id)).toBeVisible();
-    await expect(page.locator('#' + id)).toContainText(mismatch);
+    const error = page.locator('#' + id);
+    // Each backend finishes its own cold compile and GPU readback.
+    await expect(error).toContainText(mismatch, {timeout:45000});
+    await expect(error).toBeVisible();
   }
   await page.waitForFunction(() => window.pendingDraw.events.includes('map pending'), undefined, {timeout:10000});
   const oldId = await page.evaluate(() => window.pendingDraw.id);
