@@ -1,0 +1,127 @@
+import tower;
+import ...library.intgine.clock_sync;
+import reference_trace;
+
+enum ClockAction: u8 { Reset, Request, Response, Schedule, Start, Frame }
+struct ClockStep {
+    action: ClockAction; now_ms: i64; running: bool; initialized: bool;
+    reply: ClockReply; server_start: i64;
+}
+struct ClockFixture { clock: SyncClock; trace: ReferenceTrace; inputs: bool; }
+
+fn clock_step(f: ClockFixture*, step: ClockStep): void {
+    var clock = &f.clock;
+    var trace = &f.trace;
+    var request: ClockRequest = {id: -1, sent_ms: ClockUnsetMs, expired_id: -1};
+    var frame: i32 = -1;
+    var known = false;
+    var status = ClockStatus.Idle;
+    if step.action == ClockAction.Reset { sync_clock_reset(clock); }
+    if step.action == ClockAction.Request { request = sync_clock_request(clock, step.now_ms, step.initialized, step.running); }
+    if step.action == ClockAction.Response { status = sync_clock_response(clock, step.reply, step.now_ms, step.running); }
+    if step.action == ClockAction.Schedule { status = sync_clock_schedule(clock, step.server_start, step.running); }
+    if step.action == ClockAction.Start { status = sync_clock_start(clock, step.now_ms, step.running); }
+    if step.action == ClockAction.Frame { known = sync_clock_server_frame(clock, step.server_start, step.now_ms, &frame); }
+    if f.inputs {
+        observe(trace, &step.action); observe(trace, &step.now_ms); observe(trace, &step.running);
+        observe(trace, &step.initialized); observe(trace, &step.reply.id); observe(trace, &step.reply.client_sent_ms);
+        observe(trace, &step.reply.server_received_ms); observe(trace, &step.reply.server_sent_ms); observe(trace, &step.server_start);
+        return;
+    }
+    observe(trace, &status); observe(trace, &request.id); observe(trace, &request.sent_ms); observe(trace, &request.expired_id);
+    observe(trace, &known); observe(trace, &frame); observe(trace, &clock.next_id); observe(trace, &clock.pending_id);
+    observe(trace, &clock.sent_ms); observe(trace, &clock.expires_ms); observe(trace, &clock.next_request_ms);
+    observe(trace, &clock.samples); observe(trace, &clock.ready); observe(trace, &clock.best_rtt_ms);
+    observe(trace, &clock.offset_ms); observe(trace, &clock.start_pending); observe(trace, &clock.server_start_ms);
+    observe(trace, &clock.local_start_ms);
+}
+
+fn clock_session(f: ClockFixture*, run: i32): void {
+    var base: i64 = 10000 + convert(i64, run) * 8000;
+    var id = 1 + run * 4;
+    clock_step(f, {action: ClockAction.Reset, ..default});
+    clock_step(f, {action: ClockAction.Frame, server_start: base, ..default});
+    clock_step(f, {action: ClockAction.Start, running: true, ..default});
+    clock_step(f, {action: ClockAction.Schedule, ..default});
+    clock_step(f, {action: ClockAction.Schedule, running: true, server_start: base, ..default});
+    clock_step(f, {action: ClockAction.Schedule, server_start: base, ..default});
+    clock_step(f, {action: ClockAction.Schedule, server_start: base, ..default});
+    clock_step(f, {action: ClockAction.Start, running: true, ..default});
+    clock_step(f, {action: ClockAction.Start, now_ms: base + 750, ..default});
+    clock_step(f, {action: ClockAction.Start, now_ms: base + 751, ..default});
+    clock_step(f, {action: ClockAction.Request, now_ms: base, ..default});
+    var ask: ClockStep = {action: ClockAction.Request, initialized: true, running: true, now_ms: base, ..default};
+    clock_step(f, ask); ask.running = false; clock_step(f, ask);
+    ask.now_ms += 1000; clock_step(f, ask);
+    ++ask.now_ms; clock_step(f, ask);
+    var sent = ask.now_ms;
+    var latency: i64 = 4 + convert(i64, run % 11);
+    var offset: i64 = convert(i64, run % 9) - 4;
+    var reply: ClockStep = {action: ClockAction.Response, now_ms: sent + latency,
+        reply: {id: id, client_sent_ms: sent, server_received_ms: sent + offset,
+            server_sent_ms: sent + offset + 1}, ..default};
+    clock_step(f, reply);
+    reply.reply.id += 2; clock_step(f, reply);
+    reply.reply.id = 0; reply.running = true; clock_step(f, reply);
+    reply.running = false; clock_step(f, reply);
+    reply.reply.id = id + 1;
+    var invalid = reply;
+    invalid.reply.client_sent_ms = 0; clock_step(f, invalid);
+    invalid = reply; invalid.reply.server_received_ms = 0; clock_step(f, invalid);
+    invalid = reply; invalid.reply.server_sent_ms = 0; clock_step(f, invalid);
+    invalid = reply; invalid.reply.server_sent_ms = invalid.reply.server_received_ms - 1; clock_step(f, invalid);
+    invalid = reply; ++invalid.reply.client_sent_ms; clock_step(f, invalid);
+    invalid = reply; invalid.now_ms = sent - 1; clock_step(f, invalid);
+    var start = sent + 3000;
+    clock_step(f, {action: ClockAction.Schedule, server_start: start, ..default});
+    clock_step(f, reply); clock_step(f, reply);
+    ask.now_ms = sent + 124; clock_step(f, ask);
+    ++ask.now_ms; clock_step(f, ask);
+    ++reply.reply.id;
+    reply.reply.client_sent_ms = ask.now_ms;
+    reply.now_ms = ask.now_ms + latency;
+    clock_step(f, reply);
+    ask.now_ms += 126; clock_step(f, ask);
+    ++reply.reply.id;
+    reply.reply.client_sent_ms = ask.now_ms;
+    reply.now_ms = ask.now_ms + 1;
+    reply.reply.server_received_ms = ask.now_ms + offset;
+    reply.reply.server_sent_ms = ask.now_ms + offset;
+    clock_step(f, reply);
+    clock_step(f, {action: ClockAction.Frame, server_start: 0, ..default});
+    for (var delta: i32 = -6; delta <= 27; ++delta) {
+        var now = start + convert(i64, delta);
+        clock_step(f, {action: ClockAction.Frame, now_ms: now, server_start: start, ..default});
+        clock_step(f, {action: ClockAction.Start, now_ms: now, ..default});
+    }
+    clock_step(f, {action: ClockAction.Schedule, server_start: start, ..default});
+    clock_step(f, {action: ClockAction.Frame, now_ms: start + 96000000000, server_start: start, ..default});
+}
+
+var fixture: ClockFixture = {clock: sync_clock_open(), trace: reference_trace("INTGINE_CLOCK_SYNC_TRACE"),
+    inputs: getenv("INTGINE_CLOCK_SYNC_INPUTS") != null};
+if fixture.inputs { fixture.trace.write = true; }
+for (var run: i32 = 0; run < 99; ++run) { clock_session(&fixture, run); }
+clock_step(&fixture, {action: ClockAction.Reset, ..default});
+var outstanding: ClockStep = {action: ClockAction.Request, initialized: true, now_ms: 2000, ..default};
+var prior = fixture.clock.next_id;
+clock_step(&fixture, outstanding);
+clock_step(&fixture, {action: ClockAction.Reset, ..default});
+var delayed: ClockStep = {action: ClockAction.Response, now_ms: 2011,
+    reply: {id: prior, client_sent_ms: 2000, server_received_ms: 2011, server_sent_ms: 2012}, ..default};
+clock_step(&fixture, delayed);
+clock_step(&fixture, outstanding);
+clock_step(&fixture, delayed);
+++delayed.reply.id;
+delayed.reply.server_received_ms = ClockMaxMs - 1;
+delayed.reply.server_sent_ms = ClockMaxMs;
+clock_step(&fixture, delayed);
+clock_step(&fixture, {action: ClockAction.Frame, server_start: 1, now_ms: 3000, ..default});
+var edge = sync_clock_open();
+edge.next_id = 2147483647;
+var wrap = sync_clock_request(&edge, 1, true, false);
+sync_clock_reset(&edge);
+if wrap.id != 2147483647 || sync_clock_request(&edge, 1, true, false).id != 1 { trap("request id wrap", 1); }
+if sync_clock_timestamp_ms(123456789, 10000000) != 12345 { trap("performance counter conversion", 1); }
+if !fixture.inputs && fixture.trace.checksum != 2180029416 { trap("clock sync differs from standalone Intgine", 1); }
+if !fixture.trace.write { print(fixture.trace.checksum); }

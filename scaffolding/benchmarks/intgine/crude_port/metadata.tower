@@ -1,8 +1,9 @@
 import tower;
 import abstractions;
 import inputs;
+import ...library.intgine.simulation_limits;
 
-var CrudeFixedFramesPerSecond: i32 = 45;
+var CrudeFixedFramesPerSecond: i32 = IntgineFixedFramesPerSecond;
 var CrudeTeamMatchTeams: i32 = 2;
 var CrudeMaxPlayersPerTeam: i32 = 4;
 var CrudeMaxTeamsPerMap: i32 = 3;

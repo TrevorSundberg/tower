@@ -1,0 +1,3 @@
+import tower;
+
+var IntgineFixedFramesPerSecond: i32 = 45;

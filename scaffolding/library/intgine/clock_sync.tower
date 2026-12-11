@@ -1,0 +1,160 @@
+import tower;
+import simulation_limits;
+
+var ClockRequestIntervalMs: i64 = 125;
+var ClockRequestTimeoutMs: i64 = 1000;
+var ClockStartGraceMs: i64 = 750;
+var ClockUnsetMs: i64 = -9223372036854775808;
+var ClockMaxMs: i64 = 9223372036854775807;
+var ClockMillisecondsPerSecond: i64 = 1000;
+
+// The session coordinator supplies monotonic observations and consumes notices.
+// Each clock has one writer. Other sessions can advance independently.
+struct SyncClock {
+    next_id: i32;
+    pending_id: i32;
+    sent_ms: i64;
+    expires_ms: i64;
+    next_request_ms: i64;
+    samples: i32;
+    ready: bool;
+    best_rtt_ms: i64;
+    offset_ms: f64;
+    start_pending: bool;
+    server_start_ms: i64;
+    local_start_ms: i64;
+}
+
+enum ClockStatus: u8 {
+    Idle, Scheduled, Started, StartedWithoutSync, StaleResponse, Accepted, Sampled,
+    AlreadyRunning, DuplicateStart, InvalidStart, MissingStart, InvalidId,
+    FutureResponse, InvalidTimestamp, ServerTimeReversed, SendTimeMismatch, NegativeRtt
+}
+
+struct ClockRequest { id: i32; sent_ms: i64; expired_id: i32; }
+struct ClockReply { id: i32; client_sent_ms: i64; server_received_ms: i64; server_sent_ms: i64; }
+
+fn sync_clock_open(): SyncClock {
+    return { next_id: 1, pending_id: -1, sent_ms: ClockUnsetMs, expires_ms: ClockUnsetMs,
+        best_rtt_ms: ClockMaxMs, server_start_ms: ClockUnsetMs, local_start_ms: ClockUnsetMs, ..default };
+}
+
+fn sync_clock_reset(clock: SyncClock*): void {
+    var next = clock.next_id;
+    *clock = sync_clock_open();
+    clock.next_id = next;
+}
+
+// Convert the supplied platform counter the same way as Stopwatch. The caller
+// supplies its positive frequency, including on platforms with non-nanosecond ticks.
+fn sync_clock_timestamp_ms(counter: i64, frequency: i64): i64 {
+    if frequency <= 0 { trap("clock frequency must be positive", 1); }
+    var ms = convert(f64, counter) * convert(f64, ClockMillisecondsPerSecond) / convert(f64, frequency);
+    if ms >= 9223372036854775808.0 || ms < -9223372036854775808.0 { return ClockUnsetMs; }
+    return convert(i64, ms);
+}
+
+fn sync_clock_local_start(clock: SyncClock*, server_ms: i64): i64 {
+    if !clock.ready { trap("clock mapping requires a synchronized sample", 1); }
+    var offset = clock.offset_ms;
+    var rounded = ClockUnsetMs;
+    if offset < 9223372036854775808.0 && offset >= -9223372036854775808.0 {
+        rounded = convert(i64, offset);
+        var fraction = offset - convert(f64, rounded);
+        var odd = (rounded & 1) != 0;
+        if fraction > 0.5 || (fraction == 0.5 && odd) { ++rounded; }
+        if fraction < -0.5 || (fraction == -0.5 && odd) { --rounded; }
+    }
+    return server_ms - rounded;
+}
+
+fn sync_clock_schedule(clock: SyncClock*, server_ms: i64, running: bool): ClockStatus {
+    if running { return ClockStatus.AlreadyRunning; }
+    if clock.start_pending { return ClockStatus.DuplicateStart; }
+    if server_ms <= 0 { return ClockStatus.InvalidStart; }
+    clock.start_pending = true;
+    clock.server_start_ms = server_ms;
+    clock.local_start_ms = clock.ready ? sync_clock_local_start(clock, server_ms) : ClockUnsetMs;
+    return ClockStatus.Scheduled;
+}
+
+fn sync_clock_start(clock: SyncClock*, now_ms: i64, running: bool): ClockStatus {
+    if !clock.start_pending { return ClockStatus.Idle; }
+    if running { return ClockStatus.AlreadyRunning; }
+    if clock.server_start_ms == ClockUnsetMs { return ClockStatus.MissingStart; }
+    if clock.ready {
+        clock.local_start_ms = sync_clock_local_start(clock, clock.server_start_ms);
+        if clock.local_start_ms == ClockUnsetMs || now_ms < clock.local_start_ms { return ClockStatus.Idle; }
+    } else {
+        if now_ms <= clock.server_start_ms + ClockStartGraceMs { return ClockStatus.Idle; }
+    }
+    clock.start_pending = false;
+    clock.server_start_ms = ClockUnsetMs;
+    clock.local_start_ms = ClockUnsetMs;
+    return clock.ready ? ClockStatus.Started : ClockStatus.StartedWithoutSync;
+}
+
+fn sync_clock_request(clock: SyncClock*, now_ms: i64, initialized: bool, running: bool): ClockRequest {
+    var request: ClockRequest = {id: -1, sent_ms: ClockUnsetMs, expired_id: -1};
+    if !initialized || running { return request; }
+    if clock.pending_id >= 0 {
+        if now_ms <= clock.expires_ms { return request; }
+        request.expired_id = clock.pending_id;
+        clock.pending_id = -1;
+        clock.sent_ms = ClockUnsetMs;
+        clock.expires_ms = ClockUnsetMs;
+    }
+    if now_ms < clock.next_request_ms { return request; }
+    request.id = clock.next_id;
+    request.sent_ms = now_ms;
+    ++clock.next_id;
+    if clock.next_id <= 0 { clock.next_id = 1; }
+    clock.pending_id = request.id;
+    clock.sent_ms = now_ms;
+    clock.expires_ms = now_ms + ClockRequestTimeoutMs;
+    clock.next_request_ms = now_ms + ClockRequestIntervalMs;
+    return request;
+}
+
+fn sync_clock_response(clock: SyncClock*, reply: ClockReply, now_ms: i64, running: bool): ClockStatus {
+    if running { return ClockStatus.Idle; }
+    if reply.id <= 0 { return ClockStatus.InvalidId; }
+    if clock.pending_id < 0 || reply.id < clock.pending_id { return ClockStatus.StaleResponse; }
+    if reply.id > clock.pending_id { return ClockStatus.FutureResponse; }
+    if reply.client_sent_ms <= 0 || reply.server_received_ms <= 0 || reply.server_sent_ms <= 0 {
+        return ClockStatus.InvalidTimestamp;
+    }
+    if reply.server_sent_ms < reply.server_received_ms { return ClockStatus.ServerTimeReversed; }
+    if reply.client_sent_ms != clock.sent_ms { return ClockStatus.SendTimeMismatch; }
+    var rtt = now_ms - reply.client_sent_ms;
+    if rtt < 0 { return ClockStatus.NegativeRtt; }
+
+    clock.pending_id = -1;
+    clock.sent_ms = ClockUnsetMs;
+    clock.expires_ms = ClockUnsetMs;
+    var improved = !clock.ready || rtt < clock.best_rtt_ms;
+    clock.ready = true;
+    if improved {
+        // The wire protocol sums each pair of i64 timestamps before widening.
+        var server_mid = convert(f64, reply.server_received_ms + reply.server_sent_ms) * 0.5;
+        var local_mid = convert(f64, reply.client_sent_ms + now_ms) * 0.5;
+        clock.offset_ms = server_mid - local_mid;
+        clock.best_rtt_ms = rtt;
+        if clock.start_pending && clock.server_start_ms != ClockUnsetMs {
+            clock.local_start_ms = sync_clock_local_start(clock, clock.server_start_ms);
+        }
+    }
+    ++clock.samples;
+    return improved ? ClockStatus.Accepted : ClockStatus.Sampled;
+}
+
+fn sync_clock_server_frame(clock: SyncClock*, server_start_ms: i64, now_ms: i64, frame: i32*): bool {
+    *frame = -1;
+    if !clock.ready || server_start_ms <= 0 { return false; }
+    var elapsed = now_ms - sync_clock_local_start(clock, server_start_ms);
+    if elapsed >= 0 {
+        var index = elapsed * convert(i64, IntgineFixedFramesPerSecond) / ClockMillisecondsPerSecond;
+        *frame = bits(i32, convert(u32, bits(u64, index) & 4294967295));
+    }
+    return true;
+}
