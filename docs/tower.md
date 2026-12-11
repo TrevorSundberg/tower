@@ -256,6 +256,30 @@ its parser entity's children hold the items. A token capture such as
 handle widens to a rule whose production is that token, such as `JsonText`.
 A staged result can return the text; it relocates like other literal storage.
 
+A runtime snapshot of captured syntax is an ordinary graph that a stage builds
+and returns. This one copies nested JSON objects into linked nodes. The program
+keeps the nodes, the edges between them and the token text after the stage.
+
+```tower
+parse JsonTree = String | Number | $nested:JsonObject;
+parse JsonObject = '{' $key:String ':' $value:JsonTree '}' | '{' '}';
+parse CoreSyntaxCapture |= 'json_tree' '(' $tree:JsonObject ')';
+struct JsonNode { key: u8*; text: u8*; child: JsonNode*; }
+fn json_snapshot(object: syntax(JsonObject)): JsonNode* {
+    if syntax_info(object).child_count == 2 { return null; }
+    var node = alloc(JsonNode, 1);
+    var value = object.value;
+    var text = syntax_info(value).text;
+    node[0] = { key: syntax_info(object.key).text, text: text, child: null };
+    if text[0] == *"{" { node[0].child = json_snapshot(value.nested); }
+    return node;
+}
+var snapshot = comptime(json_snapshot(json_tree({"outer": {"inner": 42}})));
+```
+
+The snapshot holds only what the stage copied; it has no link back to the
+compiler's parser entities.
+
 A JSON module can also declare the spelling itself. Both initializers below
 capture the JSON member with its braces and leave the arguments unevaluated.
 

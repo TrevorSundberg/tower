@@ -217166,3 +217166,19 @@ member diagnostics remain covered. Symbol admission covers
 `syntax_revision_token_view` for the semantics unit. The aggregate suites,
 `core-static` and the symbol checks pass. Capturing a bare token directly, as in
 `var t: syntax(String) = "abc";`, is not supported yet.
+
+### A runtime syntax snapshot as relocated storage
+
+The owner asked to treat runtime syntax snapshots as a case of general
+target-owned graph materialization. With named members, token handles, `text` and
+relocation published (`acac95bcd`), ordinary Tower code can build one. A stage
+walks a capture and copies the parts it needs into linked nodes, and its result
+relocates into program storage. The JSON snapshot fixture names the nested
+object branch `$nested:JsonObject`, so a typed member reaches it. It copies
+`{"outer": {"inner": 42}}` into two `JsonNode`s whose key and value text point
+into relocated literal arrays. The empty object returns null. With the published
+pin, Graph and Fast at both pointer widths and a Linux executable printed the
+fixture's checksum 7. The `core-static` execution suite, which the recipe's WASI
+lane also runs, checks it. The snapshot has no link back to the compiler's
+parser entities; ordered-child access remains open for repeated captures.
+This entry changes only tests and documentation, so the compiler pin is unchanged.
