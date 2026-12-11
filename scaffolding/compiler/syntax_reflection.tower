@@ -1,6 +1,9 @@
 import tower;
 import foundation_tags;
 import foundation_types;
+import semantic_program_types;
+import interpreter_context_types;
+import .library.entity_types;
 
 extern fn entity_query_count(kind: void*): usize;
 extern fn entity_query_at(kind: void*, index: usize): void*;
@@ -28,6 +31,16 @@ fn syntax_capture_at(kind: void*, index: usize): CapturedSyntax* {
     return bits(CapturedSyntax*, entity_component_data(entity_query_at(kind, index)));
 }
 
+fn syntax_capture_find(kind: void*, identity: u64): CapturedSyntax* {
+    if kind == null { return null; }
+    var count = entity_query_count(kind);
+    for (var i: usize = 0; i < count; i++) {
+        var capture = syntax_capture_at(kind, i);
+        if !capture.projection && capture.identity == identity { return capture; }
+    }
+    return null;
+}
+
 fn syntax_capture_fact(capture: CapturedSyntax*, property: SyntaxProperty, type: FoundationType**, bits_value: u64*): bool {
     *type = null;
     if capture.projection { return false; }
@@ -43,4 +56,18 @@ fn syntax_capture_fact(capture: CapturedSyntax*, property: SyntaxProperty, type:
     if property == SyntaxProperty.IsArray { *bits_value = convert(u64, array); return true; }
     if property == SyntaxProperty.Extent && array { *bits_value = convert(u64, sem_get(layout.record).length); return true; }
     return false;
+}
+
+// A completed Tower invocation retains its checked function. Match it against
+// the owning program before resolving the returned snapshot-relative identity.
+// The entity borrows that program's parser tree and outlives invocation scratch.
+fn syntax_result_entity(program: SemanticProgram*, invocation: IMInvocation*): Entity* {
+    if program == null || program.modules == null || invocation == null || !invocation.state.done
+        || invocation.state.failed || !invocation.context.returned { return null; }
+    var function = sem_get(invocation.context.root);
+    if function == null || function.index >= program.functions.length
+        || program.functions.data[function.index] != invocation.context.root
+        || function.type.scalar != SSyntax || function.type.pointers != 0 { return null; }
+    var capture = syntax_capture_find(program.modules.capture_kind, invocation.context.result);
+    return capture == null ? null : bits(Entity*, capture.tree);
 }

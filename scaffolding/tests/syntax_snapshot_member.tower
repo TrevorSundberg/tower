@@ -1,0 +1,27 @@
+import tower;
+import library.reflection;
+
+parse JsonMember = '{' $key:String ':' $value:String '}';
+parse CoreSyntaxCapture |= 'member_tree' '(' $tree:JsonMember ')';
+
+parse CoreDeclare |= 'var' $name:Identifier ':' $category:CoreType '=' $tree:JsonMember ';'
+                    => replace { var $name: $category = member_tree($tree); };
+
+struct SavedMember { tree: syntax(JsonMember); }
+
+fn forward_member(tree: syntax(JsonMember)): syntax(JsonMember) { return tree; }
+
+fn select_member(path: u32): syntax(JsonMember) {
+    var first: syntax(JsonMember) = {"a": "foo"};
+    if path == 0 { return first; }
+    if path == 1 {
+        var saved: SavedMember = { tree: first };
+        return forward_member(saved.tree);
+    }
+    return member_tree({"a": "foo"});
+}
+
+fn member_length(): usize {
+    var member = select_member(1);
+    return syntax_info(member).source_end - syntax_info(member).source_start;
+}

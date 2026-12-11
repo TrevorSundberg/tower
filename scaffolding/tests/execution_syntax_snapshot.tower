@@ -1,0 +1,80 @@
+import tower;
+import .compiler.syntax_reflection;
+import .compiler.interpreter_context_types;
+import .compiler.execution_session;
+import .compiler.parser_types;
+import execution_support;
+
+extern fn entity_member_index(entity: void*, name: u8*): usize;
+extern fn entity_child_at(entity: void*, index: usize): void*;
+extern fn entity_child_count(entity: void*): usize;
+extern fn entity_child_name(entity: void*, index: usize): u8*;
+extern fn entity_parent(entity: void*): void*;
+extern fn entity_id(entity: void*): usize;
+extern fn sem_match(entity: void*): ParserMatchData*;
+extern fn strcmp(left: u8*, right: u8*): i32;
+
+extern fn interpreter_invocation_init(invocation: IMInvocation*, function: void*, width: usize,
+    arguments: u64*, count: usize, strict: bool, fuel: u64): bool;
+extern fn interpreter_invocation_step(invocation: IMInvocation*, budget: usize): void;
+extern fn interpreter_invocation_dispose(invocation: IMInvocation*): void;
+
+fn captured_member_result(session: ExecutionSession*, other: ExecutionSession*, name: u8*, path: u64, count: usize): void* {
+    var function: void* = null;
+    foreach (var item in &session.program.functions) {
+        var spelling = &sem_get(item).name;
+        if execution_bytes_equal(spelling.data, spelling.length, name, strlen(name)) { function = item; break; }
+    }
+    execution_check(function != null, "Locate the checked source function");
+    var invocation: IMInvocation = default;
+    defer interpreter_invocation_dispose(&invocation);
+    execution_check(interpreter_invocation_init(&invocation, function, convert(usize, session.program.pointer_bytes),
+        &path, count, true, 10000), "Start a strict evaluation in the program's snapshot");
+    execution_check(syntax_result_entity(&session.program, &invocation) == null, "An unfinished invocation has no tree result");
+    while !invocation.state.done && !invocation.state.failed { interpreter_invocation_step(&invocation, 32); }
+    execution_check(!invocation.state.failed && invocation.context.returned, "Return the selected value during strict evaluation");
+    execution_check(syntax_result_entity(&other.program, &invocation) == null, "The returned identity belongs to this program");
+    var result = bits(void*, syntax_result_entity(&session.program, &invocation));
+    if result != null {
+        execution_check(convert(u64, entity_id(result)) == invocation.context.result, "Keep the original parser entity identity");
+    }
+    return result;
+}
+
+fn check_captured_member(session: ExecutionSession*, other: ExecutionSession*): void {
+    var root = captured_member_result(session, other, "select_member", 0, 1);
+    var alias = captured_member_result(session, other, "select_member", 1, 1);
+    var distinct = captured_member_result(session, other, "select_member", 2, 1);
+    execution_check(root != null && root == alias && distinct != null && distinct != root
+        && captured_member_result(session, other, "member_length", 0, 0) == null,
+        "Copied and forwarded handles preserve identity, and ordinary integers are never syntax");
+    var key_index = entity_member_index(root, "key");
+    var value_index = entity_member_index(root, "value");
+    var key = entity_child_at(root, key_index);
+    var value = entity_child_at(root, value_index);
+    execution_check(key_index < value_index && value_index < entity_child_count(root) && key != null && value != null
+        && entity_parent(key) == root && entity_parent(value) == root
+        && strcmp(entity_child_name(root, key_index), "key") == 0 && strcmp(entity_child_name(root, value_index), "value") == 0,
+        "Walk the parser's ordered named ECS edges after invocation disposal");
+    var span = sem_match(root);
+    execution_check(span != null && span.length == 12 && sem_match(key).length == 3 && sem_match(value).length == 5
+        && sem_match(value).start > sem_match(key).start && sem_match(distinct).start > span.start,
+        "Read parser match components from the same ECS entities");
+}
+
+fn execution_syntax_snapshot_tests(modules: void*): void {
+    var source = "import tower; import tests.syntax_snapshot_member as json; print(json.member_length());";
+    var graph: ExecutionSession = default;
+    var fast: ExecutionSession = default;
+    defer execution_session_close(&graph);
+    defer execution_session_close(&fast);
+    execution_compile(&graph, source, 4, modules);
+    execution_compile(&fast, source, 8, modules);
+    check_captured_member(&graph, &fast);
+    check_captured_member(&fast, &graph);
+    execution_check(execution_session_fast(&fast), "Prepare the Fast syntax consumer");
+    execution_run(&graph, 7, 10000);
+    execution_run(&fast, 7, 10000);
+    execution_check(execution_text(&graph.output, "12\n") && execution_text(&fast.output, "12\n"),
+        "Graph and Fast read the same selected JSON source range");
+}

@@ -807,9 +807,12 @@ compiler can already emit a property lookup into a standalone executable.
 Code that already owns a live entity store can use `library.entities`
 and its `entity_parent`, `entity_child_count`, `entity_child_at` and
 `entity_child_name` operations. Component reads require the corresponding
-component kind and schema. An ordinary module holding just `syntax(Rule)`
-can query `syntax_info`. Obtaining its owning store and entity pointer for
-general traversal, including an embedded runtime snapshot, remains future work.
+component kind and schema. An ordinary module holding `syntax(Rule)` can
+query `syntax_info`. A compiler client that owns a checked program and a
+completed interpreter invocation can borrow the returned parser entity through
+`syntax_result_entity` in `compiler.syntax_reflection`. The caller keeps the
+program and its root alive while walking the tree. Embedding an independently
+traversable snapshot in a standalone target remains future work.
 
 The same materialization rules should apply when an ordinary Tower program
 runs under `comptime` and returns the root of a large allocation graph. Emit

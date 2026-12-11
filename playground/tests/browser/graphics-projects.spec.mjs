@@ -36,6 +36,22 @@ test.beforeEach(async ({page}) => {
 
 async function select(page, id) {
   await page.locator('#project-kind').selectOption('example:' + id);
+  await expectSelected(page, id);
+}
+
+async function openManualExample(page, id) {
+  const preference = await page.addInitScript(example => {
+    localStorage.setItem('tower-project-selected-v1', 'example:' + example);
+    localStorage.setItem('tower-auto-execute-v1', 'false');
+  }, id);
+  await page.goto('/');
+  await preference.dispose();
+  await expect(page.locator('#project-kind')).toHaveValue('example:' + id);
+  await expect(page.locator('#auto-execute')).not.toBeChecked();
+  await expectSelected(page, id);
+}
+
+async function expectSelected(page, id) {
   await expect(page.locator('#filename')).toHaveText(id === 'gpu_vertex_color' ? 'playground_vertex_color/webgpu.tower' : 'main.tower');
   await expect.poll(() => outputText(page, 'editor')).toContain(
     {gpu_indirect:'draw_triangle', gpu_vertex_color:'swap_colors', gpu_perspective:'vertex_one_red'}[id]);
@@ -95,10 +111,7 @@ async function checkPixels(canvas, points, colors, path) {
 
 test('the stock bound-color draw keeps its selected result panes through refusal and cancel', {tag:'@mobile-only'}, async ({page}, info) => {
   test.setTimeout(120000);
-  await page.goto('/');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#auto-execute').uncheck();
-  await select(page, 'gpu_vertex_color');
+  await openManualExample(page, 'gpu_vertex_color');
   await page.locator('#build-targets summary').click();
   await page.locator('#target-linux').check();
   for (const key of ['interpreter','fast','wasm','linux']) await expect(page.locator('#target-'+key)).toBeChecked();
@@ -178,10 +191,7 @@ test('graphics projects diagnose an unavailable WebGPU adapter in the playground
 
 test('perspective project reports adapter refusal after compilation', {tag:'@mobile-only'}, async ({page}) => {
   await page.addInitScript(() => { window.testAdapter = 'refused'; });
-  await page.goto('/');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#auto-execute').uncheck();
-  await select(page, 'gpu_perspective');
+  await openManualExample(page, 'gpu_perspective');
   await page.locator('#execute').click();
   await expect(page.locator('#project-output')).toHaveText('WebGPU adapter unavailable');
   await expect(page.locator('#execution-status')).toHaveText(/^Failed(?: · target build failed)?$/);
@@ -189,13 +199,10 @@ test('perspective project reports adapter refusal after compilation', {tag:'@mob
 
 test('edited Tower draws appear on the shared canvas', async ({page}, info) => {
   test.setTimeout(240000);
-  await page.goto('/');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#auto-execute').uncheck();
+  await openManualExample(page, 'gpu_indirect');
   const canvas = page.locator('#graphics-canvas');
   const execute = page.locator('#execute');
   const clear = '112233ff';
-  await select(page, 'gpu_indirect');
   async function draw(vertices, points, colors) {
     await execute.click();
     // The canvas can present before the other backends finish this edit.
@@ -690,10 +697,7 @@ test('reload migrates stock shaders and keeps an edited archive available for ex
     ['gpu_indirect','playground_indirect'], ['gpu_vertex_color','playground_vertex_color'],
   ].map(async ([id, dir]) => ['example:' + id, await Promise.all(['main.tower', 'draw.wgsl'].map(async path =>
     ({path, text:await readFile(new URL(dir + '/' + path, prior), 'utf8')})))])));
-  await page.goto('/');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#auto-execute').uncheck();
-  await select(page, 'gpu_indirect');
+  await openManualExample(page, 'gpu_indirect');
   const ordinaryId = 'example:gpu_perspective';
   oldFiles.set(ordinaryId, await Promise.all(['main.tower','vertex.wgsl','fragment.wgsl'].map(async path =>
     ({path, text:await readFile(new URL('shader_vertex_color/webgpu/perspective/' + path, prior), 'utf8')}))));
@@ -812,10 +816,7 @@ test('an ordinary saved graphics program executes in Graph, Fast and Wasm', asyn
       }
     };
   });
-  await page.goto('/');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#auto-execute').uncheck();
-  await select(page, 'gpu_indirect');
+  await openManualExample(page, 'gpu_indirect');
   const project = await savedProject(page);
   project.id = crypto.randomUUID();
   project.name = 'Indirect comparison';
@@ -857,10 +858,7 @@ test('an ordinary saved graphics program executes in Graph, Fast and Wasm', asyn
 test('frozen WebGPU modules survive ZIP Open and both workers recompile stale or forged output', async ({page}, info) => {
   test.setTimeout(150000);
   const receipts = {};
-  await page.goto('/');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#auto-execute').uncheck();
-  await select(page, 'gpu_perspective');
+  await openManualExample(page, 'gpu_perspective');
   const reference = await readFile(new URL('../fixtures/perspective/perspective.rgba',import.meta.url));
   const canvas = page.locator('#graphics-canvas');
   async function run(label, expected) {
@@ -938,10 +936,7 @@ async function observeFrameWorker(page, dedicated = false) {
 
 async function openFrameFixture(page, dedicated = false) {
   await observeFrameWorker(page, dedicated);
-  await page.goto('/');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#auto-execute').uncheck();
-  await select(page,'gpu_indirect');
+  await openManualExample(page, 'gpu_indirect');
   if (dedicated) {
     await page.locator('#build-targets summary').click();
     for (const id of ['interpreter','fast','wasm']) await page.locator('#target-' + id).uncheck();

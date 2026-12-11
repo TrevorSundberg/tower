@@ -10,6 +10,7 @@ import .compiler.execution_package;
 import .compiler.execution_session;
 import execution_support;
 import execution_core_cases;
+import execution_syntax_snapshot;
 import .compiler.foundation_tags;
 import .library.vector;
 import .library.work_budget_types;
@@ -483,6 +484,7 @@ fn execution_core_tests(modules: void*): void {
     }
     execution_generic_tests(modules);
     execution_target_tests(modules);
+    execution_syntax_snapshot_tests(modules);
     puts("Quoted identifier round trip");
     execution_compile(&session, "import tower; fn `add-one`(`odd name`: i32): i32 { var `var`: i32 = `odd name` + 1; return `var`; } var `x-y`: i32 = `add-one`(41); print(`x-y`);", 4, modules);
     execution_run(&session, 7, 10000);

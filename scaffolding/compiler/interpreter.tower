@@ -811,15 +811,13 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
     }
     if n.kind == KSyntaxProperty {
         var id = ix_read(m, n.value, offset);
-        for (var i: usize = 0; i < entity_query_count(n.binding); i++) {
-            var capture = syntax_capture_at(n.binding, i);
-            if capture.identity != id { continue; }
+        var capture = syntax_capture_find(n.binding, id);
+        if capture != null {
             var type: FoundationType*;
             var value: u64 = 0;
             if syntax_capture_fact(capture, convert(SyntaxProperty, n.op), &type, &value) {
                 return type == null ? value : ix_type_reference(m, type, offset);
             }
-            break;
         }
         ix_fail(m, "Requested property is unavailable on the captured syntax", offset);
         return 0;

@@ -216476,3 +216476,66 @@ The published network-clock tree passed the local Jenkins recipe in 772 seconds 
 On the same isolated Ryzen 7 7800X3D core, the initial Tower batch of 65,536 counter-to-frame queries took a median 3,406.887 µs against C#'s 512.385 µs. Disassembly showed the strict timestamp conversion and ties-to-even offset rounding in the query loop. Computing the rounded offset only when accepting a better sample reduced the Tower median to 979.004 µs. For |counter| ≤ floor(2^52/1000) the scaled integer is exactly representable and binary64 division cannot cross an integer boundary. Using exact integer division in that domain reduced the median to 311.100 µs versus C#'s 486.096 µs in the same run. Larger counters retain the original binary64 path. Each engine ran 105 warmed samples with the same array of 10 MHz counter readings and byte-checked results. The fixture now compares 4,418 counter/frequency pairs including the domain boundary, nondecimal clocks, negative readings, out-of-range casts and large denominators with the actual managed conversion. All 35,344 bytes agreed (SHA-256 `4f63c1a7b2b120f35ee7accc6d760237edd43ebec381861d47c008ca7446b6cf`). These times apply only to the measured clock range.
 
 For the repaired filters, 35 warmed samples of 65,536 already-supported queries gave 318.253 µs in Tower versus 383.404 µs in prior Tower and 2,417.753 µs in C#. Reserved Tag queries gave 314.105 µs in Tower and 2,520.015 µs in C#. All timed intervals allocated zero managed bytes. The fixture exercised the standalone filter directly.
+### Language · borrowing a syntax result in its checked program
+
+The Match storage migration and scoped Foundation identifiers reached main in
+`cc6542411`. Tree `3dc8f533bd17e3260080e3142257ab557b716d7b` on
+`f534a75b8ce94c52e88265ab443f8ca1d76b5c6b` passed the full local Jenkins
+recipe and push checks in 768 seconds. The 215 browser cases passed with two
+configured skips. The packaged site archive verified against SHA-256
+`5bd2e5111db99aab13db23aa4f563a073288a7fa40628489efa8a4d10dc9ba96`.
+Opening a saved Match project with both historical grammar modules and a
+user edit produced 10, 20, 20, 30, 42 on Graph, Fast and Wasm. Lowering skipped
+both reserved local names and emitted `v1_2`.
+
+A first experiment declared an external function taking `syntax(JsonMember)`.
+The checker diagnosed the existing foreign ABI restriction. The supported
+compiler interface uses an ordinary Tower function evaluated by the interpreter.
+`syntax_result_entity(program, invocation)` checks completion, the function's
+identity in that program and its return type, then borrows the original parser
+entity from the program's capture component. The staged property reader uses
+the same registry lookup. Closing the invocation releases its scratch. The
+program and its root continue to own the syntax.
+
+The imported two-token-value JSON fixture selects the same capture directly
+and through a field and function, or a second capture with identical text.
+Strict invocations for 32-bit and 64-bit targets recovered one entity for the
+first two paths and a distinct entity for the third. The client read the
+ordered named edges, actual parent pointers and parser match components for
+the two string spans after disposing each invocation. An unfinished invocation,
+a completed integer result and a different live program yielded null. Ordinary
+Graph and Fast execution each reported a 12-byte member. Standalone runtime
+snapshots and general heap graph materialization remain design goals.
+
+The first full recipe failed at the WASI execution fixture at 106 seconds.
+Its runner mounted the grammar files but supplied an empty library search
+path. The imported JSON module could resolve its own source and then failed
+to import Tower. The runner now supplies the mounted root to the ordinary
+module resolver, matching the native fixture. All existing checks are retained.
+
+A declaration replacement in the imported fixture selects the JsonMember rule
+for a braced initializer and forwards its original annotation and captured
+operand. A scratch module accepted the matching annotation, diagnosed
+`Expected u32, got syntax(JsonMember)` for an incompatible one and exposed
+a grammar conflict when another module claimed the same unprefixed shape.
+Generic expected-type selection across overlapping DSLs remains open.
+
+Jenkins 471 allocated an executor in 25 ms and reached its 20-minute limit
+immediately after desktop graphics test 213. Test 215 was interrupted during
+cancellation. No archive was produced. The mobile fare/perspective switch took
+57.8 s. The mobile and desktop edited-draw cases took 47.0 s and 43.5 s.
+Seven graphics fixture entry points compiled an unrelated startup project
+before opening the example they exercise. These cases now launch with the
+requested project selected and manual execution enabled, then dispose of the
+startup override so subsequent reloads retain the user's selection. Every
+pixel, readback, worker, editor transition and error assertion remains in its
+original device profile. No test was removed.
+
+The complete local recipe passed on tree `14978f14ebb1dc25b96a691f781647501198cd40`
+at base `a137011e0` in 761 seconds, including the WASI snapshot fixture and
+215 Playwright passes with two configured skips. Site archive SHA-256 was
+`0201254f644f040c91eac01642720a711791493a7cb61c94e5ae22a883bcd5d8`.
+The hook withheld the commit because main advanced during that run. On this
+machine the edited-draw cases took 25.3 s on mobile and 22.3 s on desktop,
+compared with 25.3 and 22.8 s in the preceding local Match qualification.
+These full-suite observations show similar times under concurrent load.

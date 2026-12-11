@@ -243,10 +243,37 @@ Capturing `++i` through the expression branch also supplies its static type
 and leaves `i` untouched. In both cases the handle identifies the outer
 `DataOrExpression` entity.
 
+A module can also extend `CoreDeclare` with a `JsonMember` initializer and
+use a replacement to keep the annotation and capture the parsed member.
+The [JSON fixture](../scaffolding/tests/syntax_snapshot_member.tower) uses
+`var first: syntax(JsonMember) = {"a": "foo"};` this way. The grammar
+chooses the JSON production and the checker verifies the declared type.
+Overlapping unprefixed productions from two DSLs can cause a grammar conflict.
+A rule-specific introducer disambiguates them before type checking.
+
 The same module supplies `statement_tree(return 42;)`, whose type is
 `syntax(Statement)`. Each production selects one rule for its operand.
 See the [compile-time plan](tower-language-plan.md#grammar-directed-capture-and-persistent-data)
 for contextual JSON initializers, generic rule selection and runtime ECS traversal.
+
+A Tower tool that compiled a program can inspect a syntax value returned by
+an ordinary function in that program. Pass the same checked program and its
+completed interpreter invocation to `syntax_result_entity` from
+`compiler.syntax_reflection`. It returns a borrowed `Entity*`. The call
+returns null for a different program, an unfinished or failed invocation,
+or a result whose type or identity does not denote captured syntax.
+
+For example, a JSON rule can name its two children `key` and `value`.
+Look up `"value"` with `entity_member_index` and pass the index to
+`entity_child_at`. The result is the parser entity for the value.
+`entity_parent` leads back to the JSON member. Each entity's `children`
+field points to ordered `EntityChild` records, and `child_count` gives the
+number of live edges. A client can read parser match components for the
+original source spans. The checked program and its owning tree must remain
+live for these reads. Invocation scratch can be released after resolving the
+handle. The [imported JSON grammar](../scaffolding/tests/syntax_snapshot_member.tower)
+and [compiler client](../scaffolding/tests/execution_syntax_snapshot.tower)
+exercise this interface on four- and eight-byte target pointer widths.
 
 The intended compile-time model accepts arbitrary Tower values: structs, buffers,
 containers, trees and parse trees, shared compiler entities/graphs, functions and
