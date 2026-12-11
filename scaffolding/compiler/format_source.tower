@@ -134,10 +134,14 @@ comment: bool, pointer: bool, call: bool): void {
 }
 
 // A '(' opens an argument or parameter list when its previous sibling in the
-// same node ends in a word or a closing bracket: `f(x)`, `countof(x)`, `g()(x)`
-// or `for(`. One inside an operand, as in `return (x)` or `a || (b)`, does not.
+// same node ends in a word or a closing bracket: `f(x)`, `countof(x)` or
+// `g()(x)`. One inside an operand, as in `a || (b)`, does not, and control
+// keywords keep their space: `for (`, `foreach (`, `return (x)`.
 fn format_word_end(source: u8*, previous: FormatToken*): bool {
     var last = source[previous.end - 1];
+    if format_token_is(source, previous, "for") || format_token_is(source, previous, "foreach")
+        || format_token_is(source, previous, "while") || format_token_is(source, previous, "if")
+        || format_token_is(source, previous, "match") || format_token_is(source, previous, "return") { return false; }
     return last == *")" || last == *"]" || last == *"_" || last >= *"0" && last <= *"9"
         || last >= *"a" && last <= *"z" || last >= *"A" && last <= *"Z";
 }

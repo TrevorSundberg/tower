@@ -217768,3 +217768,21 @@ harness fail in `core-static`; the restored reader passes. `core-static`,
 `aggregate-stages`, the comptime aggregate suites, `tower-format`,
 `tower-driver-formatting`, `semantic_layout_test` and the 31 rejection tests
 pass.
+
+### Control keywords keep their space before parentheses
+
+The formatter wrote `for (var i = 0 .. n)` and `foreach (var &item in items)`
+as `for(` and `foreach(`. The structural parenthesis rule treated any word
+before a `(` as a call. The language specification writes `for (`, and so do
+3,085 tower lines and every Draw loop, against 2,382 tower lines with `for(`.
+
+Implemented: a `(` after `for`, `foreach`, `while`, `if`, `match` or `return`
+is spaced, as after an operator. Calls and function-like keywords keep
+touching their parenthesis, as in `countof(x)`, `sizeof(T)` and
+`syntax_info(h)`.
+
+Evidence: of 1,264 repository files that format, 610 change and none fail.
+All 3,761 changed lines involve one of those keywords; none separates a call
+from its `(`. `examples/increment.tower` and the literal formatter input stay
+unchanged. The feature case now expects `for (`, `foreach (var &item in items)`
+and `return (a + 1) * 2`. Sources are not reformatted here.
