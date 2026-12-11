@@ -33,6 +33,14 @@ fn total(): i32* {
     p[0] = { value: 40, left: null, right: null };
     return &p[0].value;
 }
+// Probe appears only in this body, which a void result checks early.
+struct Probe { a: i32; b: i32; }
+fn probe(): void* {
+    var p = alloc(Probe, 1);
+    p.a = 5;
+    p.b = 37;
+    return bits(void*, p);
+}
 // Each evaluation of this body reads the same storage from one stage.
 fn shared(): Node* { return comptime(graph()); }
 // Cleanup copies on each exit path read the stage's storage too.
@@ -60,4 +68,6 @@ if window_value.first + 8 != window_value.end || window_value.first[0] != 55 { f
 if window_value.first[1] != 0 || window_value.first[7] != 5 { failures++; }
 var value = comptime(total());
 if *value != 40 || bits(Node*, value).value != 40 || deferred(false) != 40 || deferred(true) != 0 { failures++; }
+var probed = bits(Probe*, comptime(probe()));
+if probed.a + probed.b != 42 { failures++; }
 print(failures);

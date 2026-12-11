@@ -381,7 +381,9 @@ fn sem_body_tree(c: SemanticContext*, source: void*, nodes: vector(void*)*, name
                 // A worker consumes completed identities; the lexical query
                 // continuation requests any missing producer before checking.
                 if type.global && (query == 0 || work_task(&c.queries, query).state != WorkState.Succeeded) { return false; }
-                if sem_is(node, "CoreType") && semantic_aggregate(&type.type) {
+                // A type argument such as alloc(N, 1) is a location, and a
+                // later field access through the result needs N's layout too.
+                if semantic_aggregate(&type.type) {
                     query = work_find(&c.queries, type.type.record, convert(u32, SemanticQuery.Layout), 0);
                     if query == 0 || work_task(&c.queries, query).state != WorkState.Succeeded { return false; }
                 }

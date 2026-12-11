@@ -217060,3 +217060,28 @@ returning `u8*` works); every `*-owner` native test selection fails to link with
 a duplicate `platform_read`, and these selections are not part of the recipe.
 Probes, timing data and build logs are in
 `~/.local/state/tower-language/language-defined/staged-relocation-25hNFAzT`.
+
+### Layouts for types named only as arguments in early-checked helpers
+
+The relocation entry above recorded an abort. Reduced, it reads:
+`struct N { a: i32; b: i32; } fn f(): void* { var p = alloc(N, 1); p.a = 5; return null; } var q = comptime(f());`.
+The same program aborted on `15f987a3b`. Returning `bool` aborted too, while
+`i32` and `u8*` returns, an explicit `: void*` annotation, a struct local, and a
+runtime call all compiled. A temporary print before the `sem_layout` worker
+assertion showed a body worker for `f` asking for the layout of `N` with no
+layout query registered. Typing `q` resolves `f`'s signature through the
+prelude's `bool` or `void` alias. That can run ready queries during
+declaration typing, before the module layout frontier, and check `f`'s body
+early. `sem_body_tree` keeps a statement on the coordinator when it names an
+aggregate whose layout is unpublished, but it only checked `CoreType` nodes.
+In `alloc(N, 1)` the type is a `CoreLocation`, so the statement went to a
+worker and the later field store needed the layout there.
+
+The scan now applies the layout check to any non-value name that resolves to
+an aggregate type. The coordinator continuation then lays the type out before
+the statement runs. `comptime_storage.tower` gains this shape with a `void*`
+result that relocates the struct: the previous candidate aborts on it, and the
+fixed compiler prints 0 on Graph and Fast for wasm32 and x86-64 and as a Linux
+executable. The aggregate suites and the `core-static` execution suite pass.
+Callgrind counted +0.002% instructions for the `structs` example and -0.003%
+for the aggregate fixture.

@@ -6,13 +6,20 @@ with the platform `sha256sum` command and returns the compiler path. There is
 no installer, unpacking step, bootstrap cache or Python dependency on this path.
 `TOWER_BOOTSTRAP_COMPILER` remains an explicit development override.
 
-The Linux x64 development pin relocates heap allocations and string literals
+The Linux x64 development pin lays out a struct named only as an argument,
+such as `alloc(N, 1)`, before a helper body checked during declaration typing
+reads its fields. Two successive LLVM 19 builds produced identical
+distributions, and a clean successor built by the packaged pin matched them.
+The compiler SHA-256 is
+`0a502678f0004f1a6c5708ba72c1ded0d9bc2e5f713ceef0ad9c6d93248cefde`.
+
+The preceding Linux x64 development pin relocates heap allocations and string literals
 reached from an explicit compile-time result into generated program storage.
 Two successive LLVM 19 builds produced identical distributions, and a clean
 successor built by the packaged pin matched them. The compiler SHA-256 is
 `ffbdb214a53833a16b247a9c9556bd338e556279e3a791a5708d9afd3982db57`.
 
-The preceding Linux x64 development pin supports temporary heap allocations inside
+An earlier Linux x64 development pin supports temporary heap allocations inside
 explicit compile-time evaluation. Two successive LLVM 19 builds produced
 identical distributions. The compiler SHA-256 is
 `058893f4a2c9f28cde16cbe37113e12d2b533961b5fa34616fe3fe5e237380b6`.
