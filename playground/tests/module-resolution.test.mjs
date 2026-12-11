@@ -24,6 +24,7 @@ const check = selectedCases('module_resolution_cases', {
   },
   module_put: (ctx, path, text) => { files.set(guestString(ctx, path), guestString(ctx, text)); },
   module_remove: (ctx, path) => { files.delete(guestString(ctx, path)); },
+  module_uploads: () => host.inputReceipt().uploads,
   module_configure(ctx, entry) {
     host.configureModules({entry:guestString(ctx, entry), library:'.',
       files:Array.from(files, ([path, text]) => file(path, text))});
