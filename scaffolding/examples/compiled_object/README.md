@@ -9,16 +9,29 @@ count. The caller can read the range until process exit. The packager passes
 it directly to the indexed GNU archive writer and writes the result to
 `ARCHIVE`. Only the output path is required at runtime.
 
-Build the development driver from the repository root. Run the fixture in a
-fresh output directory with LLVM 19, LLD and QEMU user-mode installed.
+The executable Tower entry selects the inputs, host and object targets, compiler
+options, archive member and static link. It finds the ARM64 runtime in the
+selected compiler's distribution. With LLVM 19, LLD and QEMU user-mode
+installed, run the following from the repository root.
 
 ```sh
-repo=$PWD
-bash playground/scripts/build_linux_x64.sh "$repo/build/object-sdk"
-mkdir "$repo/build/object-check"
-cd "$repo/build/object-check"
-make -f "$repo/scaffolding/examples/compiled_object/Makefile" check \
-  TOWERC="$repo/build/object-sdk/towerc" CC=clang-19
+export TOWERC="$PWD/bootstrap/linux-x64/towerc"
+export TOWER_PROJECT_DIR="$PWD/scaffolding/examples/compiled_object"
+out=$(mktemp -d)
+"$TOWERC" "$TOWER_PROJECT_DIR/project.tower" --cc clang-19 -o "$out/project-build"
+(cd "$out" && TOWER_PROJECT_TARGET=reference ./project-build && qemu-aarch64 ./reference)
+```
+
+The reference prints 5, 26 and -7 on separate lines. Running `./project-build`
+with its default settings builds `libtransformed.a`. Each direct invocation
+runs the steps for that target in a private output directory. Set
+`TOWER_GUEST_RUNTIME` to exercise a specific runtime IR file.
+
+The optional Make adapter provides the existing incremental targets and the
+archive and executable checks. From the same shell, run
+
+```sh
+make -C "$out" -f "$TOWER_PROJECT_DIR/Makefile" check TOWERC="$TOWERC" CC=clang-19
 ```
 
 The build issues this request. The application triple and the object triple

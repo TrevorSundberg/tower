@@ -1,0 +1,57 @@
+import tower;
+import .library.bytes_interface;
+import .library.bytes_types;
+
+extern fn access(path: u8*, mode: i32): i32;
+extern fn getenv(name: u8*): u8*;
+extern fn strlen(text: u8*): usize;
+extern fn host_text_terminate(out: ByteBuffer*): bool;
+
+fn find_executable(out: ByteBuffer*, name: u8*): bool {
+    var i: usize = 0;
+    for(; name[i] != 0; i++) {
+        if name[i] == 47 {
+            var ok = bytes_append(out, name, strlen(name));
+            ok &&= host_text_terminate(out);
+            ok &&= access(out.data, 1) == 0;
+            return ok;
+        }
+    }
+    var path = getenv("PATH");
+    if path == null {
+        return false;
+    }
+    var begin: usize = 0;
+    i = 0;
+    loop {
+        var c = path[i];
+        var boundary = c == 58;
+        var end = c == 0;
+        if end {
+            boundary = true;
+        }
+        if boundary {
+            out.length = 0;
+            var count = i -begin;
+            var segment = path + begin;
+            var ok = bytes_append(out, segment, count);
+            if count != 0 {
+                ok &&= bytes_push(out, *"/");
+            }
+            ok &&= bytes_append(out, name, strlen(name));
+            ok &&= host_text_terminate(out);
+            if !ok {
+                return false;
+            }
+            if access(out.data, 1) == 0 {
+                return true;
+            }
+            if end {
+                return false;
+            }
+            begin = i + 1;
+        }
+        i++;
+    }
+    return false;
+}

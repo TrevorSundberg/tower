@@ -217613,3 +217613,45 @@ executable and through a Foundation round trip. Foundation was identical at
 harness program. The spec example prints 9 and true.
 Profile: `structs` rose 0.02% in instructions (3.2975G to 3.2981G), with
 identical Foundation.
+### Compiled-object example builds from its Tower entry
+
+On main `f08950716`, the Make recipe selected the exported function, object
+and application targets, host wrapper, archive member, guest runtime and
+static link. The new [entry](../scaffolding/examples/compiled_object/project.tower)
+runs those operations directly. The cross-target reference uses the runtime
+from the same installation as the selected Tower compiler. The POSIX driver
+and example share executable lookup. The optional Make adapter uses the
+compiler and linker depfiles and a symlink to the selected runtime. Both
+a touched runtime and a selection change to an older file must rebuild the
+guest object and reference. Standalone invocation currently runs the steps
+for the selected target on every call. Temporal reuse of these build
+operations is still open.
+
+On Linux x64, the archive, selected object and static executable matched
+the original Make recipe byte for byte. The QEMU reference printed 5, 26
+and -7. Changing the imported multiplier from 3 to 4 rebuilt the selected
+object, embedding object, host packager, archive and static reference.
+The optional adapter's edited build and a fresh standalone build matched
+all seven artifacts, and both printed 5, 33 and -11. Single elapsed
+observations were 1.05 s for the edited Make check and 1.43 s for the fresh
+build. The former included the archive and QEMU checks. Touching just the
+explicit embedding object rebuilt the packager, archive and reference.
+Each subsequent invocation for the reference ran zero compilation or
+link steps. A missing runtime returned failure. A compiler symlink in a
+PATH directory containing a space also produced the baseline artifacts.
+
+Reproduce the direct and Make invocations using the
+[example instructions](../scaffolding/examples/compiled_object/README.md).
+For the edit comparison, use a private source copy and the same compiler for
+both builds, change `helper.scale`, and compare the two object files for
+the reference and runtime, the selected and embedding objects, packager,
+archive and final executable. The Linux Jenkins language check runs the
+existing extraction, stripped-packager and QEMU assertions with the entry.
+
+The first cold qualification on base `86603e079` took 900 s and timed out.
+The platform package handoffs finished at 867 s. Bootstrap comparison
+waited for those handoffs even though its executable, successor compiler
+and inputs all came from the completed core stage. On the parallel Linux
+recipe the comparison now depends on core. A fourth release slot lets two
+comparison workers run beside the other lanes. The platform handoffs remain
+a required goal. The test inventory and artifact checks are unchanged.

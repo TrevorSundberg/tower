@@ -244,6 +244,8 @@ check_node_exports() {
 if (( budget >= 12 )); then
   # Bound Node worker discovery on machines whose CPU quota is smaller than their affinity mask.
   # Leave room for Chromium and both platform packaging workers.
+  release_slots=3
+  comparison_jobs=4
   comparison_deps=
   deployment_deps="site comparison"
   site_deps=
@@ -253,13 +255,17 @@ if (( budget >= 12 )); then
   release_goals=(platforms browser node-exports deployment)
   browser_dep=comparison
   if [[ $early_reactors == true ]]; then
-    comparison_deps=platforms
+    # The verifier and native compiler come from core. Platform archives are
+    # independent, so allow a two-worker comparison alongside their packaging.
+    release_slots=4
+    comparison_jobs=2
+    comparison_deps=core
     site_deps='native-inputs reactors threaded'
     deployment_deps='site core'
     core_dep=core
     node_jobs=4
     node_deps="site-inputs core"
-    release_goals=(browser node-exports comparison deployment wasi)
+    release_goals=(browser node-exports platforms comparison deployment wasi)
     browser_dep=
   fi
   verification_cpus=$(python3 -c 'import os,sys; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:int(sys.argv[1])])))' "$node_jobs")
@@ -286,7 +292,7 @@ if (( budget >= 12 )); then
   # Browser and deployment checks read the packaged site. Node builds its own
   # packaging fixture from the tested native tools and target packs.
   TOWER_BUILD_JOBS=$((budget - 1)) MAKEFLAGS= MFLAGS= MAKELEVEL=0 \
-    timeout --kill-after=5s 0 make -rR -j3 -f - "${release_goals[@]}" browser_dep="$browser_dep" comparison_deps="$comparison_deps" deployment_deps="$deployment_deps" native_jobs="${lane_args[1]}" core_args="${lane_args[*]}" site_deps="$site_deps" core_dep="$core_dep" node_jobs="$node_jobs" node_deps="$node_deps" <<'MAKE' &
+    timeout --kill-after=5s 0 make -rR -j"$release_slots" -f - "${release_goals[@]}" comparison_jobs="$comparison_jobs" browser_dep="$browser_dep" comparison_deps="$comparison_deps" deployment_deps="$deployment_deps" native_jobs="${lane_args[1]}" core_args="${lane_args[*]}" site_deps="$site_deps" core_dep="$core_dep" node_jobs="$node_jobs" node_deps="$node_deps" <<'MAKE' &
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 .PHONY: native-inputs core reactors threaded wasi comparison site-inputs site platforms browser node-exports deployment
@@ -301,7 +307,7 @@ threaded:
 wasi: threaded
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" wasi "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=1 check_wasi
 comparison: $(comparison_deps)
-	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" comparison "$$LINENO" "$$BASH_COMMAND"' ERR; check_bootstrap 4
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" comparison "$$LINENO" "$$BASH_COMMAND"' ERR; check_bootstrap $(comparison_jobs)
 site-inputs: $(site_deps)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" site "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$$((budget - 6)) prepare_site_inputs
 site: site-inputs

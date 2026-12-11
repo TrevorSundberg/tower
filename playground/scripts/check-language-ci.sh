@@ -34,6 +34,9 @@ printf 'Standalone fixed-point arithmetic, native ABI and state output for %s\n'
 (
   stage=$(mktemp -d)
   trap 'rm -r -- "$stage"' EXIT
+  mkdir "$stage/compiled-object"
+  make -C "$stage/compiled-object" -f "$repo/scaffolding/examples/compiled_object/Makefile" check \
+    TOWERC="$native/towerc" CC="${CLANG:-clang-19}"
   TOWERC="$native/towerc" bash scaffolding/benchmarks/intgine/standalone/check.sh "$stage/native" --native
   printf 'Prediction oracle stdout and stderr for %s\n' "$revision"
   fixture=scaffolding/benchmarks/intgine/prediction
