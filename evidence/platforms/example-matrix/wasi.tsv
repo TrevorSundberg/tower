@@ -1,0 +1,9 @@
+collections	wasi	pass
+execution	wasi	pass
+functions	wasi	pass
+increment	wasi	pass
+inference	wasi	pass
+match	wasi	pass
+memory	wasi	pass
+structs	wasi	pass
+templates	wasi	pass

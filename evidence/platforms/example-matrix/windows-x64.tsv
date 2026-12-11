@@ -1,0 +1,9 @@
+collections	windows-x64	pass
+execution	windows-x64	pass
+functions	windows-x64	pass
+increment	windows-x64	pass
+inference	windows-x64	pass
+match	windows-x64	pass
+memory	windows-x64	pass
+structs	windows-x64	pass
+templates	windows-x64	pass

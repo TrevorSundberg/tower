@@ -1,0 +1,51 @@
+
+
+BusyBox v1.35.0 (Debian 1:1.35.0-4+deb12u1+b1) built-in shell (ash)
+Enter 'help' for a list of built-in commands.
+
+/bin/sh: can't access tty; job control turned off
+/ # [6nexport PATH=/bin:/usr/bin
+/ # busybox mount -t proc proc /proc
+/ # busybox mount -t devtmpfs devtmpfs /dev
+/ # busybox mkdir -p /etc
+/ # printf 'tester:x:1001:1001:Platforms:/work:/bin/sh\n' >/etc/passwd
+/ # printf 'tester:x:1001:\n' >/etc/group
+/ # busybox chown 1001:1001 /work
+/ # busybox chmod 1777 /tmp
+/ # cd /work
+/work # busybox su tester -s /bin/sh -c 'set -e
+> busybox id
+> cd /payload
+> busybox sha256sum -cs candidate.sha256
+> cd /work
+> busybox tar xzf /payload/candidate.tar.gz
+> busybox mv linux-x64 "Tower Installed"
+> cd "Tower Installed"
+> busybox sha256sum -cs SHA256SUMS
+> cd /work
+> busybox mkdir empty
+> for name in collections execution functions increment inference match memory s
+tructs templates; do
+>   /usr/bin/env -i PATH=/work/empty "/work/Tower Installed/towerc" "/fixtures/$
+name.tower" --interpret > "$name.interpreted"
+>   busybox cmp "$name.interpreted" "/fixtures/$name.expected"
+>   /usr/bin/env -i PATH=/work/empty "/work/Tower Installed/towerc" "/fixtures/$
+name.tower" -o "$name.elf"
+>   "./$name.elf" > "$name.native"
+>   busybox cmp "$name.native" "/fixtures/$name.expected"
+>   echo "MATCH $name"
+> done'
+uid=1001(tester) gid=1001(tester) groups=1001(tester)
+MATCH collections
+MATCH execution
+MATCH functions
+MATCH increment
+MATCH inference
+MATCH match
+MATCH memory
+MATCH structs
+MATCH templates
+/work # echo GUEST_STATUS=$?
+GUEST_STATUS=0
+/work # busybox poweroff -f
+[  102.819386] reboot: Power down

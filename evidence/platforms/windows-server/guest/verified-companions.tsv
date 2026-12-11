@@ -1,0 +1,17 @@
+id	companion	passed
+test-1	examples/increment_test.tower	1
+test-2	examples/memory_test.tower	1
+test-3	examples/tests/score_test.tower	1
+test-4	examples/mandelbrot/fractal_test.tower	1
+test-5	examples/mandelbrot/layout_test.tower	2
+test-6	examples/pong/game_test.tower	6
+test-7	examples/pong/platform_session_test.tower	5
+test-8	examples/pong/scene_test.tower	3
+test-9	examples/shader_compute/atlas_mip/reduction_test.tower	2
+test-10	examples/shader_compute/seed_propagation/propagate_test.tower	3
+test-11	examples/shader_compute/temporal_halo/history/acceptance_test.tower	3
+test-12	examples/shader_package/color/columns_test.tower	1
+test-13	examples/shader_compute/grid/cpu_dispatch_test.tower	1
+test-14	examples/vulkan_generated_draw/minimize_report_test.tower	1
+test-15	examples/vulkan_generated_draw/transition_report_test.tower	1
+test-16	examples/vulkan_generated_draw/vsync_report_test.tower	2

@@ -1,0 +1,156 @@
+
+
+BusyBox v1.35.0 (Debian 1:1.35.0-4+deb12u1+b1) built-in shell (ash)
+Enter 'help' for a list of built-in commands.
+
+/bin/sh: can't access tty; job control turned off
+/ # [6nexport PATH=/bin:/usr/bin
+/ # busybox mount -t proc proc /proc
+/ # busybox mount -t devtmpfs devtmpfs /dev
+/ # busybox mkdir -p /etc
+/ # printf 'tester:x:1001:1001:Platforms:/work:/bin/sh\n' >/etc/passwd
+/ # printf 'tester:x:1001:\n' >/etc/group
+/ # busybox chown 1001:1001 /work
+/ # busybox chmod 1777 /tmp
+/ # cd /work
+/work # busybox su tester -s /bin/sh -c 'set -e;
+> busybox id;
+> cd /payload;
+> busybox sha256sum -cs candidate.sha256;
+> cd /work;
+> busybox tar xzf /payload/candidate.tar.gz;
+> busybox mv linux-x64 "Tower Installed";
+> cd "Tower Installed";
+> busybox sha256sum -cs SHA256SUMS;
+> echo ALL_MEMBERS_VERIFIED;
+> cd /work;
+> busybox mkdir empty;
+> /usr/bin/env -i PATH=/work/empty "/work/Tower Installed/towerc" /fixtures/memo
+ry.tower -o memory;
+> ./memory > actual;
+> busybox cmp actual /fixtures/memory.expected;
+> echo MEMORY_PASS;
+> /usr/bin/verify_compiler "/work/Tower Installed/towerc" /fixtures /work/strict
+ offline_debian12;
+> busybox cat strict/checks.txt;
+> busybox mv "/work/Tower Installed/share/tower/host-sysroot/usr/lib/x86_64-linu
+x-gnu/crti.o" /work/retained-crti.o;
+> if /usr/bin/env -i PATH=/work/empty "/work/Tower Installed/towerc" --link-exec
+utable /work/strict/native.o -o /work/unexpected 2> /work/missing.err;
+> then exit 1;
+> fi;
+> test ! -e /work/unexpected;
+> busybox cat /work/missing.err;
+> busybox grep -q crti.o /work/missing.err;
+> echo MISSING_CRTI_CONTROL_PASS'
+uid=1001(tester) gid=1001(tester) groups=1001(tester)
+ALL_MEMBERS_VERIFIED
+MEMORY_PASS
+help
+version
+invalid_option
+missing_source
+diagnostic
+interpret
+foreign_interpret
+foreign_fast
+native_main
+direct_link
+direct_execution
+compile_0
+compile_1
+compile_2
+library
+foreign_library
+link
+linked_execution
+foreign_link
+foreign_execution
+compile_executable
+execution_0
+execution_1
+execution_2
+/work/strict
+Compiler host checks passed; see checks.txt and command logs.
+compiler_sha256	4f94d00fc459270ff8196ee557af7475dbd898845b8f5a22bd0ddf7829e9f74f
+profile	Linux x64; clean child environment; GNU env/timeout; not OS isolation
+help	pass
+exit	0	process_kind	0	errno	0	milliseconds	223
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/work/strict"	"PATH=/work/Tower Installed:/work/Tower Installed/tools"	"/work/Tower Installed/towerc"	"--help"
+version	pass
+exit	0	process_kind	0	errno	0	milliseconds	222
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/work/strict"	"PATH=/work/Tower Installed:/work/Tower Installed/tools"	"/work/Tower Installed/towerc"	"--version"
+invalid_option	pass
+exit	1	process_kind	0	errno	0	milliseconds	225
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/work/strict"	"PATH=/work/Tower Installed:/work/Tower Installed/tools"	"/work/Tower Installed/towerc"	"--not-an-option"
+missing_source	pass
+exit	1	process_kind	0	errno	0	milliseconds	225
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/work/strict"	"PATH=/work/Tower Installed:/work/Tower Installed/tools"	"/work/Tower Installed/towerc"	"missing.tower"
+diagnostic	pass
+exit	1	process_kind	0	errno	0	milliseconds	2726
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/work/strict"	"PATH=/work/Tower Installed:/work/Tower Installed/tools"	"/work/Tower Installed/towerc"	"invalid.tower"	"--interpret"
+interpret	pass
+exit	0	process_kind	0	errno	0	milliseconds	2290
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/work/strict"	"PATH=/work/Tower Installed:/work/Tower Installed/tools"	"/work/Tower Installed/towerc"	"program.tower"	"--interpret"
+foreign_interpret	pass
+exit	0	process_kind	0	errno	0	milliseconds	5575
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/work/strict"	"PATH=/work/Tower Installed:/work/Tower Installed/tools"	"/work/Tower Installed/towerc"	"foreign.tower"	"--interpret"
+foreign_fast	pass
+exit	0	process_kind	0	errno	0	milliseconds	6040
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/work/strict"	"PATH=/work/Tower Installed:/work/Tower Installed/tools"	"/work/Tower Installed/towerc"	"foreign.tower"	"--interpret-fast"
+native_main	pass
+exit	0	process_kind	0	errno	0	milliseconds	2983
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/work/strict"	"PATH=/work/Tower Installed:/work/Tower Installed/tools"	"/work/Tower Installed/towerc"	"native_main.tower"	"--library"	"-o"	"native.o"
+direct_link	pass
+exit	0	process_kind	0	errno	0	milliseconds	248
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/work/strict"	"PATH=/work/Tower Installed:/work/Tower Installed/tools"	"/work/Tower Installed/towerc"	"--link-executable"	"native.o"	"-o"	"direct"
+direct_execution	pass
+exit	0	process_kind	0	errno	0	milliseconds	45
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/work/strict"	"PATH=/work/Tower Installed:/work/Tower Installed/tools"	"./direct"
+compile_0	pass
+exit	0	process_kind	0	errno	0	milliseconds	3040
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/work/strict"	"PATH=/work/Tower Installed:/work/Tower Installed/tools"	"/work/Tower Installed/towerc"	"program.tower"	"--emit"	"object"	"-o"	"program.o"
+compile_1	pass
+exit	0	process_kind	0	errno	0	milliseconds	2968
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/work/strict"	"PATH=/work/Tower Installed:/work/Tower Installed/tools"	"/work/Tower Installed/towerc"	"program.tower"	"--emit"	"object"	"-o"	"program.o"
+compile_2	pass
+exit	0	process_kind	0	errno	0	milliseconds	2977
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/work/strict"	"PATH=/work/Tower Installed:/work/Tower Installed/tools"	"/work/Tower Installed/towerc"	"program.tower"	"--emit"	"object"	"-o"	"program.o"
+object_sha256	19417cf7bee2e8a66de355fa9be9659b6b92db376a936da14d87c09f825c7ce0
+library	pass
+exit	0	process_kind	0	errno	0	milliseconds	2832
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/work/strict"	"PATH=/work/Tower Installed:/work/Tower Installed/tools"	"/work/Tower Installed/towerc"	"library.tower"	"--library"	"-o"	"library.o"
+foreign_library	pass
+exit	0	process_kind	0	errno	0	milliseconds	6773
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/work/strict"	"PATH=/work/Tower Installed:/work/Tower Installed/tools"	"/work/Tower Installed/towerc"	"foreign_library.tower"	"--library"	"-o"	"foreign.o"
+link	pass
+exit	0	process_kind	0	errno	0	milliseconds	6888
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/work/strict"	"PATH=/work/Tower Installed:/work/Tower Installed/tools"	"/work/Tower Installed/towerc"	"link.tower"	"--link"	"library.o"	"-o"	"linked"
+linked_execution	pass
+exit	0	process_kind	0	errno	0	milliseconds	43
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/work/strict"	"PATH=/work/Tower Installed:/work/Tower Installed/tools"	"./linked"
+foreign_link	pass
+exit	0	process_kind	0	errno	0	milliseconds	7053
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/work/strict"	"PATH=/work/Tower Installed:/work/Tower Installed/tools"	"/work/Tower Installed/towerc"	"foreign_calls.tower"	"--link"	"foreign.o"	"-o"	"foreign"
+foreign_execution	pass
+exit	0	process_kind	0	errno	0	milliseconds	45
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/work/strict"	"PATH=/work/Tower Installed:/work/Tower Installed/tools"	"./foreign"
+compile_executable	pass
+exit	0	process_kind	0	errno	0	milliseconds	7377
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/work/strict"	"PATH=/work/Tower Installed:/work/Tower Installed/tools"	"/work/Tower Installed/towerc"	"program.tower"	"-o"	"program"
+execution_0	pass
+exit	0	process_kind	0	errno	0	milliseconds	48
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/work/strict"	"PATH=/work/Tower Installed:/work/Tower Installed/tools"	"./program"
+execution_1	pass
+exit	0	process_kind	0	errno	0	milliseconds	48
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/work/strict"	"PATH=/work/Tower Installed:/work/Tower Installed/tools"	"./program"
+execution_2	pass
+exit	0	process_kind	0	errno	0	milliseconds	47
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/work/strict"	"PATH=/work/Tower Installed:/work/Tower Installed/tools"	"./program"
+result	restricted host checks passed; dependency closure still requires OS isolation
+Cannot find Linux target SDK input: crti.o
+MISSING_CRTI_CONTROL_PASS
+/work # echo GUEST_STATUS=$?
+GUEST_STATUS=0
+/work # busybox poweroff -f
+[   85.957072] reboot: Power down

@@ -1,0 +1,20 @@
+532	Playwright
+363	Node tests
+358	Windows and Apple package handoffs
+73	language checks
+63	bootstrap comparison
+59	deployment verification
+39	WASI tests
+38	IDE reactor and tests
+37	native and target link checks
+30	site packaging
+30	LLVM reactors and compiler packaging
+20	threaded reactor
+18	linker handoffs
+8	hosted ELF
+5	portable reactor
+2	commit hook checks
+2	browser installation
+1	site target packs
+0	browser exports
+0	WASI setup

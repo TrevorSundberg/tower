@@ -1,0 +1,9 @@
+collections	linux-arm64	pass
+execution	linux-arm64	pass
+functions	linux-arm64	pass
+increment	linux-arm64	pass
+inference	linux-arm64	pass
+match	linux-arm64	pass
+memory	linux-arm64	pass
+structs	linux-arm64	pass
+templates	linux-arm64	pass

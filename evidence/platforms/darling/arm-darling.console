@@ -1,0 +1,53 @@
+bash: cannot set terminal process group (-1): Inappropriate ioctl for device
+bash: no job control in this shell
+[?2004hroot@(none):/# export PATH=/usr/sbin:/usr/bin:/sbin:/bin TERM=dumb
+[?2004lroot@(none):/# <sysfs sysfs /sys && mount -t devtmpfs devtmpfs /dev
+root@(none):/# <tmpfs tmpfs /tmp; chmod 1777 /tmp /dev/shm /var/tmp
+root@(none):/# <dules-guest/*.ko; do /bin/busybox insmod "$k"; done
+root@(none):/# chmod 666 /dev/fuse
+root@(none):/# useradd -m -u 1001 tester
+root@(none):/# runuser -u tester -- id
+runuser: failed to execute id: Permission denied
+root@(none):/# 
+root@(none):/# uname -rm
+6.1.0-58-cloud-arm64 aarch64
+root@(none):/# ldd /usr/bin/darlingserver
+	linux-vdso.so.1 (0x0000ffff8ad7d000)
+	libcrypto.so.3 => /lib/aarch64-linux-gnu/libcrypto.so.3 (0x0000ffff8a6c0000)
+	libxml2.so.2 => /lib/aarch64-linux-gnu/libxml2.so.2 (0x0000ffff8a500000)
+	libstdc++.so.6 => /lib/aarch64-linux-gnu/libstdc++.so.6 (0x0000ffff8a270000)
+	libm.so.6 => /lib/aarch64-linux-gnu/libm.so.6 (0x0000ffff8a1c0000)
+	libgcc_s.so.1 => /lib/aarch64-linux-gnu/libgcc_s.so.1 (0x0000ffff8a180000)
+	libc.so.6 => /lib/aarch64-linux-gnu/libc.so.6 (0x0000ffff89fc0000)
+	/lib/ld-linux-aarch64.so.1 (0x0000ffff8ad40000)
+	libicuuc.so.72 => /lib/aarch64-linux-gnu/libicuuc.so.72 (0x0000ffff89da0000)
+	libz.so.1 => /lib/aarch64-linux-gnu/libz.so.1 (0x0000ffff89d60000)
+	liblzma.so.5 => /lib/aarch64-linux-gnu/liblzma.so.5 (0x0000ffff89d10000)
+	libicudata.so.72 => /lib/aarch64-linux-gnu/libicudata.so.72 (0x0000ffff87f20000)
+root@(none):/# <IAL_RC=$?; cat /tmp/memory.out; cat /tmp/memory.err
+ARM_DARLING_TRIAL_RC=1
+runuser: failed to execute env: Permission denied
+root@(none):/# <ing/binfmt /usr/share/mime /usr/share/mime/packages
+root@(none):/# runuser -u tester -- id
+uid=1001(tester) gid=1001(tester) groups=1001(tester)
+root@(none):/# <IAL_RC=$?; cat /tmp/memory.out; cat /tmp/memory.err
+ARM_DARLING_TRIAL_RC=0
+5
+84
+42
+Setting up a new Darling prefix at /home/tester/.darling
+root@(none):/# </$name.err"; od -An -tx1 "/tmp/$name.out"; fi; done
+ARM_DARLING_PASS collections 0 cb50130a5c510fe44b0b95d992641aec39e75f69155918b456cf8300290a9546
+ARM_DARLING_PASS execution 0 811f028995732fa3f5dba276665c4cfa31dec59ede818029762e91900a8e47a7
+ARM_DARLING_PASS functions 0 40f8e13e896c4a2671981eb128075cfe8b01bc1059dc53e77783631295b8afc5
+ARM_DARLING_PASS increment 0 abbdd74b0ee31a13459e8bc106ab7730a32e83996f860827c4b21befb9d69a68
+ARM_DARLING_PASS inference 0 f9fcd0afc71ad77680a6a0ccb1e54643a7b9ca3cdd2770140ba721f78731f002
+ARM_DARLING_PASS match 0 82c83a8aac43e0148da25a8a1944e6085ab993f5d4f4fc2e0d80477eb4b52f94
+ARM_DARLING_PASS memory 0 2f7dbc765ca0008c5729579ec1c3b8ec913764ab0c4673a9153d48f04f4e9bc4
+ARM_DARLING_PASS structs 0 dc28460f34c8369d588a3e3b8e737e2688174c3aed1ee85f06fb1fb4641bd754
+ARM_DARLING_PASS templates 0 07810d98aa996457c2f89c4ab8125fe8e367b137eb3d0fe81d3eb4062d42c2c6
+root@(none):/# </usr/bin/darling shutdown; echo DARLING_SHUTDOWN=$?
+DARLING_SHUTDOWN=0
+root@(none):/# sync
+root@(none):/# /bin/busybox poweroff -f
+[  128.752798] reboot: Power down

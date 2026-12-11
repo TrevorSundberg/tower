@@ -1,0 +1,109 @@
+
+
+BusyBox v1.35.0 (Debian 1:1.35.0-4+deb12u1+b1) built-in shell (ash)
+Enter 'help' for a list of built-in commands.
+
+/bin/sh: can't access tty; job control turned off
+/ # [6nexport PATH=/bin:/usr/bin
+/ # busybox mount -t proc proc /proc
+/ # busybox mount -t devtmpfs devtmpfs /dev
+/ # busybox mkdir -p /etc
+/ # printf 'tester:x:1001:1001:Platforms:/work:/bin/sh\n' >/etc/passwd
+/ # printf 'tester:x:1001:\n' >/etc/group
+/ # busybox chown 1001:1001 /work
+/ # busybox chmod 1777 /tmp
+/ # cd /work
+/work # busybox su tester -s /bin/sh -c 'set -e
+> busybox id
+> cd /payload
+> busybox sha256sum -cs candidate.sha256
+> cd /work
+> busybox tar xzf /payload/candidate.tar.gz
+> busybox mv linux-x64 "Tower Installed"
+> cd "Tower Installed"
+> busybox sha256sum -cs SHA256SUMS
+> cd /work
+> busybox tar xzf /payload/project.tar.gz
+> busybox mkdir empty
+> cd scaffolding
+> while read id source count; do
+>   case "$id" in id) continue;; test-13|test-14|test-15|test-16) set -- --found
+ation foundation.tower;; *) set --;; esac
+>   /usr/bin/env -i PATH=/work/empty "/work/Tower Installed/towerc" --test "$sou
+rce" --test-details "$@" > /work/result 2>&1 || { busybox cat /work/result; exit
+ 1; }
+>   busybox cat /work/result
+>   busybox grep -Eq "^$count tests? passed for " /work/result
+>   echo "COMPANION $id $count"
+> done < /payload/expected.tsv'
+uid=1001(tester) gid=1001(tester) groups=1001(tester)
+/work/scaffolding/examples/increment_test.tower:9:1: test passed
+1 test passed for /work/scaffolding/examples/increment_test.tower
+COMPANION test-1 1
+/work/scaffolding/examples/memory_test.tower:4:1: test passed
+1 test passed for /work/scaffolding/examples/memory_test.tower
+COMPANION test-2 1
+/work/scaffolding/examples/tests/score_test.tower:8:1: test passed
+1 test passed for /work/scaffolding/examples/tests/score_test.tower
+COMPANION test-3 1
+/work/scaffolding/examples/mandelbrot/fractal_test.tower:6:1: test passed
+1 test passed for /work/scaffolding/examples/mandelbrot/fractal_test.tower
+COMPANION test-4 1
+/work/scaffolding/examples/mandelbrot/layout_test.tower:9:1: test passed
+/work/scaffolding/examples/mandelbrot/layout_test.tower:36:1: test passed
+2 tests passed for /work/scaffolding/examples/mandelbrot/layout_test.tower
+COMPANION test-5 2
+/work/scaffolding/examples/pong/game_test.tower:6:1: test passed
+/work/scaffolding/examples/pong/game_test.tower:17:1: test passed
+/work/scaffolding/examples/pong/game_test.tower:33:1: test passed
+/work/scaffolding/examples/pong/game_test.tower:46:1: test passed
+/work/scaffolding/examples/pong/game_test.tower:52:1: test passed
+/work/scaffolding/examples/pong/game_test.tower:65:1: test passed
+6 tests passed for /work/scaffolding/examples/pong/game_test.tower
+COMPANION test-6 6
+/work/scaffolding/examples/pong/platform_session_test.tower:9:1: test passed
+/work/scaffolding/examples/pong/platform_session_test.tower:30:1: test passed
+/work/scaffolding/examples/pong/platform_session_test.tower:63:1: test passed
+/work/scaffolding/examples/pong/platform_session_test.tower:76:1: test passed
+/work/scaffolding/examples/pong/platform_session_test.tower:88:1: test passed
+5 tests passed for /work/scaffolding/examples/pong/platform_session_test.tower
+COMPANION test-7 5
+/work/scaffolding/examples/pong/scene_test.tower:11:1: test passed
+/work/scaffolding/examples/pong/scene_test.tower:31:1: test passed
+/work/scaffolding/examples/pong/scene_test.tower:51:1: test passed
+3 tests passed for /work/scaffolding/examples/pong/scene_test.tower
+COMPANION test-8 3
+/work/scaffolding/examples/shader_compute/atlas_mip/reduction_test.tower:8:1: test passed
+/work/scaffolding/examples/shader_compute/atlas_mip/reduction_test.tower:27:1: test passed
+2 tests passed for /work/scaffolding/examples/shader_compute/atlas_mip/reduction_test.tower
+COMPANION test-9 2
+/work/scaffolding/examples/shader_compute/seed_propagation/propagate_test.tower:5:1: test passed
+/work/scaffolding/examples/shader_compute/seed_propagation/propagate_test.tower:19:1: test passed
+/work/scaffolding/examples/shader_compute/seed_propagation/propagate_test.tower:49:1: test passed
+3 tests passed for /work/scaffolding/examples/shader_compute/seed_propagation/propagate_test.tower
+COMPANION test-10 3
+/work/scaffolding/examples/shader_compute/temporal_halo/history/acceptance_test.tower:12:1: test passed
+/work/scaffolding/examples/shader_compute/temporal_halo/history/acceptance_test.tower:20:1: test passed
+/work/scaffolding/examples/shader_compute/temporal_halo/history/acceptance_test.tower:74:1: test passed
+3 tests passed for /work/scaffolding/examples/shader_compute/temporal_halo/history/acceptance_test.tower
+COMPANION test-11 3
+/work/scaffolding/examples/shader_package/color/columns_test.tower:6:1: test passed
+1 test passed for /work/scaffolding/examples/shader_package/color/columns_test.tower
+COMPANION test-12 1
+/work/scaffolding/examples/shader_compute/grid/cpu_dispatch_test.tower:66:1: test passed
+1 test passed for /work/scaffolding/examples/shader_compute/grid/cpu_dispatch_test.tower
+COMPANION test-13 1
+/work/scaffolding/examples/vulkan_generated_draw/minimize_report_test.tower:6:1: test passed
+1 test passed for /work/scaffolding/examples/vulkan_generated_draw/minimize_report_test.tower
+COMPANION test-14 1
+/work/scaffolding/examples/vulkan_generated_draw/transition_report_test.tower:4:1: test passed
+1 test passed for /work/scaffolding/examples/vulkan_generated_draw/transition_report_test.tower
+COMPANION test-15 1
+/work/scaffolding/examples/vulkan_generated_draw/vsync_report_test.tower:7:1: test passed
+/work/scaffolding/examples/vulkan_generated_draw/vsync_report_test.tower:19:1: test passed
+2 tests passed for /work/scaffolding/examples/vulkan_generated_draw/vsync_report_test.tower
+COMPANION test-16 2
+/work # echo GUEST_STATUS=$?
+GUEST_STATUS=0
+/work # busybox poweroff -f
+[  111.377518] reboot: Power down

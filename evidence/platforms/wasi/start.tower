@@ -1,0 +1,3 @@
+import tower;
+extern fn guest_program_main(): void;
+export fn __main_void(): i32 { guest_program_main(); return 0; }

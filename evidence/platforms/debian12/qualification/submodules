@@ -1,0 +1,4 @@
+ 480f5ba352a9f89afe72779c81f8a16fd3c8ba4a third_party/binaryen (heads/pinned)
+ e05365077e13a1d86ffe77acfb1a835b7aa78422 third_party/binaryen/test/spec/testsuite (heads/pinned)
+ e2239ee6043f73722e7aa812a459f54a28552929 third_party/binaryen/third_party/googletest (heads/pinned)
+ 1e57ee22ca274b663eeb279fd86e7010a8441c99 third_party/llvm-project (heads/pinned)

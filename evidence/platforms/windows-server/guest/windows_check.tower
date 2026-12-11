@@ -1,0 +1,73 @@
+import tower;
+extern fn system(command: u8*): i32;
+extern fn _chdir(directory: u8*): i32;
+extern fn _putenv(entry: u8*): i32;
+extern fn _itoa(value: i32, text: u8*, radix: i32): u8*;
+extern fn _write(descriptor: i32, buffer: u8*, size: u32): i32;
+extern fn strlen(text: u8*): usize;
+fn write_text(text: u8*): void {
+    _write(1, text, convert(u32, strlen(text)));
+}
+fn run(label: u8*, command: u8*): void {
+    var status = system(command);
+    var text: u8[32];
+    write_text(label);
+    write_text(" ");
+    write_text(_itoa(status, &text[0], 10));
+    write_text("\n");
+}
+export fn main(argc: i32, argv: u8**): i32 {
+    run("version", "ver >C:\\TowerMedia\\results\\version.out 2>C:\\TowerMedia\\results\\version.err");
+    run("identity", "whoami >C:\\TowerMedia\\results\\identity.out 2>C:\\TowerMedia\\results\\identity.err");
+    run("kernel", "reg query \"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\" /v BuildLabEx >C:\\TowerMedia\\results\\kernel.out 2>C:\\TowerMedia\\results\\kernel.err");
+    run("edition", "reg query \"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\" /v EditionID >C:\\TowerMedia\\results\\edition.out 2>C:\\TowerMedia\\results\\edition.err");
+    run("kit", "xcopy \"C:\\TowerMedia\\kit\" \"C:\\Tower Kit\" /e /i /q /y >C:\\TowerMedia\\results\\kit.out 2>C:\\TowerMedia\\results\\kit.err");
+    run("project", "xcopy \"C:\\TowerMedia\\project\" \"C:\\Tower Project\" /e /i /q /y >C:\\TowerMedia\\results\\project.out 2>C:\\TowerMedia\\results\\project.err");
+    if _chdir("C:\\Tower Project") != 0 || _putenv("PATH=C:\\Tower Kit;C:\\Windows\\System32;C:\\Windows") != 0 { return 1; }
+    run("compiler-version", "towerc.exe --version >C:\\TowerMedia\\results\\compiler-version.out 2>C:\\TowerMedia\\results\\compiler-version.err");
+    run("collections-interpret", "towerc.exe examples\\collections.tower --interpret >C:\\TowerMedia\\results\\collections-interpret.out 2>C:\\TowerMedia\\results\\collections-interpret.err");
+    run("collections-build", "towerc.exe examples\\collections.tower -o collections.exe >C:\\TowerMedia\\results\\collections-build.out 2>C:\\TowerMedia\\results\\collections-build.err");
+    run("collections-run", "collections.exe >C:\\TowerMedia\\results\\collections-run.out 2>C:\\TowerMedia\\results\\collections-run.err");
+    run("execution-interpret", "towerc.exe examples\\execution.tower --interpret >C:\\TowerMedia\\results\\execution-interpret.out 2>C:\\TowerMedia\\results\\execution-interpret.err");
+    run("execution-build", "towerc.exe examples\\execution.tower -o execution.exe >C:\\TowerMedia\\results\\execution-build.out 2>C:\\TowerMedia\\results\\execution-build.err");
+    run("execution-run", "execution.exe >C:\\TowerMedia\\results\\execution-run.out 2>C:\\TowerMedia\\results\\execution-run.err");
+    run("functions-interpret", "towerc.exe examples\\functions.tower --interpret >C:\\TowerMedia\\results\\functions-interpret.out 2>C:\\TowerMedia\\results\\functions-interpret.err");
+    run("functions-build", "towerc.exe examples\\functions.tower -o functions.exe >C:\\TowerMedia\\results\\functions-build.out 2>C:\\TowerMedia\\results\\functions-build.err");
+    run("functions-run", "functions.exe >C:\\TowerMedia\\results\\functions-run.out 2>C:\\TowerMedia\\results\\functions-run.err");
+    run("increment-interpret", "towerc.exe examples\\increment.tower --interpret >C:\\TowerMedia\\results\\increment-interpret.out 2>C:\\TowerMedia\\results\\increment-interpret.err");
+    run("increment-build", "towerc.exe examples\\increment.tower -o increment.exe >C:\\TowerMedia\\results\\increment-build.out 2>C:\\TowerMedia\\results\\increment-build.err");
+    run("increment-run", "increment.exe >C:\\TowerMedia\\results\\increment-run.out 2>C:\\TowerMedia\\results\\increment-run.err");
+    run("inference-interpret", "towerc.exe examples\\inference.tower --interpret >C:\\TowerMedia\\results\\inference-interpret.out 2>C:\\TowerMedia\\results\\inference-interpret.err");
+    run("inference-build", "towerc.exe examples\\inference.tower -o inference.exe >C:\\TowerMedia\\results\\inference-build.out 2>C:\\TowerMedia\\results\\inference-build.err");
+    run("inference-run", "inference.exe >C:\\TowerMedia\\results\\inference-run.out 2>C:\\TowerMedia\\results\\inference-run.err");
+    run("match-interpret", "towerc.exe examples\\match.tower --interpret >C:\\TowerMedia\\results\\match-interpret.out 2>C:\\TowerMedia\\results\\match-interpret.err");
+    run("match-build", "towerc.exe examples\\match.tower -o match.exe >C:\\TowerMedia\\results\\match-build.out 2>C:\\TowerMedia\\results\\match-build.err");
+    run("match-run", "match.exe >C:\\TowerMedia\\results\\match-run.out 2>C:\\TowerMedia\\results\\match-run.err");
+    run("memory-interpret", "towerc.exe examples\\memory.tower --interpret >C:\\TowerMedia\\results\\memory-interpret.out 2>C:\\TowerMedia\\results\\memory-interpret.err");
+    run("memory-build", "towerc.exe examples\\memory.tower -o memory.exe >C:\\TowerMedia\\results\\memory-build.out 2>C:\\TowerMedia\\results\\memory-build.err");
+    run("memory-run", "memory.exe >C:\\TowerMedia\\results\\memory-run.out 2>C:\\TowerMedia\\results\\memory-run.err");
+    run("structs-interpret", "towerc.exe examples\\structs.tower --interpret >C:\\TowerMedia\\results\\structs-interpret.out 2>C:\\TowerMedia\\results\\structs-interpret.err");
+    run("structs-build", "towerc.exe examples\\structs.tower -o structs.exe >C:\\TowerMedia\\results\\structs-build.out 2>C:\\TowerMedia\\results\\structs-build.err");
+    run("structs-run", "structs.exe >C:\\TowerMedia\\results\\structs-run.out 2>C:\\TowerMedia\\results\\structs-run.err");
+    run("templates-interpret", "towerc.exe examples\\templates.tower --interpret >C:\\TowerMedia\\results\\templates-interpret.out 2>C:\\TowerMedia\\results\\templates-interpret.err");
+    run("templates-build", "towerc.exe examples\\templates.tower -o templates.exe >C:\\TowerMedia\\results\\templates-build.out 2>C:\\TowerMedia\\results\\templates-build.err");
+    run("templates-run", "templates.exe >C:\\TowerMedia\\results\\templates-run.out 2>C:\\TowerMedia\\results\\templates-run.err");
+    run("test-1", "towerc.exe --test examples/increment_test.tower --test-details >C:\\TowerMedia\\results\\test-1.out 2>C:\\TowerMedia\\results\\test-1.err");
+    run("test-2", "towerc.exe --test examples/memory_test.tower --test-details >C:\\TowerMedia\\results\\test-2.out 2>C:\\TowerMedia\\results\\test-2.err");
+    run("test-3", "towerc.exe --test examples/tests/score_test.tower --test-details >C:\\TowerMedia\\results\\test-3.out 2>C:\\TowerMedia\\results\\test-3.err");
+    run("test-4", "towerc.exe --test examples/mandelbrot/fractal_test.tower --test-details >C:\\TowerMedia\\results\\test-4.out 2>C:\\TowerMedia\\results\\test-4.err");
+    run("test-5", "towerc.exe --test examples/mandelbrot/layout_test.tower --test-details >C:\\TowerMedia\\results\\test-5.out 2>C:\\TowerMedia\\results\\test-5.err");
+    run("test-6", "towerc.exe --test examples/pong/game_test.tower --test-details >C:\\TowerMedia\\results\\test-6.out 2>C:\\TowerMedia\\results\\test-6.err");
+    run("test-7", "towerc.exe --test examples/pong/platform_session_test.tower --test-details >C:\\TowerMedia\\results\\test-7.out 2>C:\\TowerMedia\\results\\test-7.err");
+    run("test-8", "towerc.exe --test examples/pong/scene_test.tower --test-details >C:\\TowerMedia\\results\\test-8.out 2>C:\\TowerMedia\\results\\test-8.err");
+    run("test-9", "towerc.exe --test examples/shader_compute/atlas_mip/reduction_test.tower --test-details >C:\\TowerMedia\\results\\test-9.out 2>C:\\TowerMedia\\results\\test-9.err");
+    run("test-10", "towerc.exe --test examples/shader_compute/seed_propagation/propagate_test.tower --test-details >C:\\TowerMedia\\results\\test-10.out 2>C:\\TowerMedia\\results\\test-10.err");
+    run("test-11", "towerc.exe --test examples/shader_compute/temporal_halo/history/acceptance_test.tower --test-details >C:\\TowerMedia\\results\\test-11.out 2>C:\\TowerMedia\\results\\test-11.err");
+    run("test-12", "towerc.exe --test examples/shader_package/color/columns_test.tower --test-details >C:\\TowerMedia\\results\\test-12.out 2>C:\\TowerMedia\\results\\test-12.err");
+    run("test-13", "towerc.exe --test examples/shader_compute/grid/cpu_dispatch_test.tower --test-details --foundation foundation.tower >C:\\TowerMedia\\results\\test-13.out 2>C:\\TowerMedia\\results\\test-13.err");
+    run("test-14", "towerc.exe --test examples/vulkan_generated_draw/minimize_report_test.tower --test-details --foundation foundation.tower >C:\\TowerMedia\\results\\test-14.out 2>C:\\TowerMedia\\results\\test-14.err");
+    run("test-15", "towerc.exe --test examples/vulkan_generated_draw/transition_report_test.tower --test-details --foundation foundation.tower >C:\\TowerMedia\\results\\test-15.out 2>C:\\TowerMedia\\results\\test-15.err");
+    run("test-16", "towerc.exe --test examples/vulkan_generated_draw/vsync_report_test.tower --test-details --foundation foundation.tower >C:\\TowerMedia\\results\\test-16.out 2>C:\\TowerMedia\\results\\test-16.err");
+    run("driver", "C:\\TowerMedia\\driver.exe >C:\\TowerMedia\\results\\driver.out 2>C:\\TowerMedia\\results\\driver.err");
+    return system("echo finished >C:\\TowerMedia\\results\\done.txt");
+}

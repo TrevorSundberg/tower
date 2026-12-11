@@ -1,0 +1,12 @@
+x64	reference	raw	pass	3	42
+x64	tower	raw	pass	3	42
+x64	cli	raw	pass	3	42
+x64	reference	optimized	pass	3	42
+x64	tower	optimized	pass	3	42
+x64	cli	optimized	pass	3	42
+arm64	reference	raw	pass	3	42
+arm64	tower	raw	pass	3	42
+arm64	cli	raw	pass	3	42
+arm64	reference	optimized	pass	3	42
+arm64	tower	optimized	pass	3	42
+arm64	cli	optimized	pass	3	42

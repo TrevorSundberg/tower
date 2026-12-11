@@ -1,0 +1,9 @@
+collections	arm64,wasi	pass
+execution	arm64,wasi	pass
+functions	arm64,wasi	pass
+increment	arm64,wasi	pass
+inference	arm64,wasi	pass
+match	arm64,wasi	pass
+memory	arm64,wasi	pass
+structs	arm64,wasi	pass
+templates	arm64,wasi	pass

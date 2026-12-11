@@ -1,0 +1,43 @@
+import tower;
+extern fn system(command: u8*): i32;
+extern fn _open(path: u8*, flags: i32, mode: i32): i32;
+extern fn _dup2(from: i32, to: i32): i32;
+extern fn _close(fd: i32): i32;
+extern fn _chdir(directory: u8*): i32;
+extern fn getenv(name: u8*): u8*;
+extern fn _fullpath(buffer: u8*, path: u8*, length: usize): u8*;
+extern fn _putenv_s(name: u8*, value: u8*): i32;
+extern fn _itoa(value: i32, text: u8*, radix: i32): u8*;
+extern fn _write(descriptor: i32, buffer: u8*, size: u32): i32;
+extern fn strlen(text: u8*): usize;
+fn write_text(text: u8*): void {
+    _write(1, text, convert(u32, strlen(text)));
+}
+fn run(label: u8*, command: u8*): void {
+    var status = system(command);
+    var text: u8[32];
+    write_text(label);
+    write_text(" ");
+    write_text(_itoa(status, &text[0], 10));
+    write_text("\n");
+}
+export fn main(argc: i32, argv: u8**): i32 {
+    var status_file = _open("C:\\TowerMedia\\user\\supplement.txt", 33537, 384);
+    if status_file < 0 { return 2; }
+    if _dup2(status_file, 1) < 0 { return 3; }
+    _close(status_file);
+    var profile = getenv("LOCALAPPDATA");
+    if profile == null || _chdir(profile) != 0 || _chdir("Tower Platform Check") != 0 { return 1; }
+    run("copy-helper", "xcopy \"E:\\tests\" \"Tower Project\\tests\" /i /e /q /y >C:\\TowerMedia\\user\\copy-helper.out 2>C:\\TowerMedia\\user\\copy-helper.err");
+    run("seal-kit", "xcopy \"Tower Kit\" C:\\TowerMedia\\installed /i /e /q /y >C:\\TowerMedia\\user\\seal-kit.out 2>C:\\TowerMedia\\user\\seal-kit.err");
+    run("collect-pe", "copy \"Tower Project\\*.exe\" C:\\TowerMedia\\user\\ /y >C:\\TowerMedia\\user\\collect-pe.out 2>C:\\TowerMedia\\user\\collect-pe.err");
+    var kit: u8[4096];
+    if _fullpath(&kit[0], "Tower Kit", 4096) == null || _putenv_s("PATH", &kit[0]) != 0 || _chdir("Tower Project") != 0 { return 1; }
+    run("memory-companion", "towerc.exe --test examples/memory_test.tower --test-details >C:\\TowerMedia\\user\\memory-companion.out 2>C:\\TowerMedia\\user\\memory-companion.err");
+    run("discovery", "towerc.exe --test examples/tests/main.tower --test-details >C:\\TowerMedia\\user\\discovery.out 2>C:\\TowerMedia\\user\\discovery.err");
+    run("clang-resolved", "%SystemRoot%\\System32\\where.exe clang.exe >C:\\TowerMedia\\user\\clang-resolved.out 2>C:\\TowerMedia\\user\\clang-resolved.err");
+    run("emit-first", "towerc.exe C:\\TowerMedia\\dist.tower --emit object -o C:\\TowerMedia\\user\\first.obj >C:\\TowerMedia\\user\\emit-first.out 2>C:\\TowerMedia\\user\\emit-first.err");
+    run("emit-repeat", "towerc.exe C:\\TowerMedia\\dist.tower --emit object -o C:\\TowerMedia\\user\\repeat.obj >C:\\TowerMedia\\user\\emit-repeat.out 2>C:\\TowerMedia\\user\\emit-repeat.err");
+    run("missing-clang", "towerc.exe C:\\TowerMedia\\dist.tower --cc tower-deliberately-missing-clang -o missing.exe >C:\\TowerMedia\\user\\missing-clang.out 2>C:\\TowerMedia\\user\\missing-clang.err");
+    return system("echo finished >C:\\TowerMedia\\user\\followup-done.txt");
+}

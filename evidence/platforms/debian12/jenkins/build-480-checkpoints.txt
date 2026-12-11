@@ -1,0 +1,26 @@
+Release phase completed in 0s: WASI setup
+Release phase completed in 57s: threaded reactor
+Release phase completed in 11s: WASI tests
+Release phase completed in 72s: IDE reactor and tests
+Release phase completed in 9s: portable reactor
+Release phase completed in 15s: LLVM reactors and compiler packaging
+Release phase completed in 3s: site target packs
+Release phase completed in 3s: browser installation
+Release phase completed in 60s: site packaging
+Release phase completed in 7s: commit hook checks
+Release phase completed in 44s: native and target link checks
+ℹ Verified 198 emitted asset hashes and CNAME
+ℹ Verified 20 catalog examples
+ℹ Verified 186 emitted asset hashes and CNAME
+Release phase completed in 267s: language checks
+Release phase completed in 24s: hosted ELF
+Release phase completed in 609s: Node tests
+Release phase completed in 0s: browser exports
+All 238 deployed assets match the local build.
+  215 passed (12.1m)
+Release phase completed in 726s: Playwright
+Release phase completed in 403s: Windows and Apple package handoffs
+Release phase completed in 50s: deployment verification
+Release phase completed in 30s: linker handoffs
+Release phase completed in 102s: bootstrap comparison
+Finished: SUCCESS

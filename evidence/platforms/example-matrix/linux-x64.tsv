@@ -1,0 +1,9 @@
+collections	linux-x64	pass
+execution	linux-x64	pass
+functions	linux-x64	pass
+increment	linux-x64	pass
+inference	linux-x64	pass
+match	linux-x64	pass
+memory	linux-x64	pass
+structs	linux-x64	pass
+templates	linux-x64	pass

@@ -1,0 +1,24 @@
+examples/execution_fast_graph_test.tower	1	1		
+examples/functions_fast_graph_test.tower	1	1		
+examples/increment_fast_graph_test.tower	1	1		
+examples/increment_test.tower	0	0	1	1
+examples/inference_fast_graph_test.tower	1	1		
+examples/mandelbrot/fractal_test.tower	0	0	1	1
+examples/mandelbrot/layout_test.tower	0	0	2	2
+examples/memory_fast_graph_test.tower	1	1		
+examples/memory_test.tower	0	0	1	1
+examples/pong/game_test.tower	0	0	6	6
+examples/pong/platform_session_test.tower	0	0	5	5
+examples/pong/scene_test.tower	0	0	3	3
+examples/shader_compute/array_mip/edit_test.tower	1	1		
+examples/shader_compute/atlas_mip/reduction_test.tower	0	0	2	2
+examples/shader_compute/grid/cpu_dispatch_test.tower	1	1		
+examples/shader_compute/seed_propagation/propagate_test.tower	0	0	3	3
+examples/shader_compute/temporal_halo/history/acceptance_test.tower	0	0	3	3
+examples/shader_package/color/columns_test.tower	0	0	1	1
+examples/structs_fast_graph_test.tower	1	1		
+examples/templates_fast_graph_test.tower	1	1		
+examples/tests/score_test.tower	0	0	1	1
+examples/vulkan_generated_draw/minimize_report_test.tower	1	1		
+examples/vulkan_generated_draw/transition_report_test.tower	1	1		
+examples/vulkan_generated_draw/vsync_report_test.tower	1	1		
