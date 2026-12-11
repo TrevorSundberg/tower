@@ -6,7 +6,13 @@ with the platform `sha256sum` command and returns the compiler path. There is
 no installer, unpacking step, bootstrap cache or Python dependency on this path.
 `TOWER_BOOTSTRAP_COMPILER` remains an explicit development override.
 
-The Linux x64 development pin allows 192 MiB of semantic component payloads,
+The Linux x64 development pin answers run-time syntax queries with 256 or more
+rows from sorted tables in string literals instead of one branch per row.
+Two successive LLVM 19 builds produced identical distributions, and a clean
+successor built by the packaged pin matched them. The compiler SHA-256 is
+`3a9d3a0d09f56de1d9d8873141f1e0a93a03090521575c2501e6f75a441df447`.
+
+The preceding Linux x64 development pin allows 192 MiB of semantic component payloads,
 so it can compile a semantics unit that outgrew the former 160 MiB default.
 Two successive LLVM 19 builds produced identical distributions, and a clean
 successor built by the packaged pin matched them. The compiler SHA-256 is

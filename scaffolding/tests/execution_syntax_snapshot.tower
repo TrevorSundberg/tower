@@ -90,7 +90,7 @@ fn execution_syntax_snapshot_tests(modules: void*): void {
         "Graph, Fast, comptime and relocated snapshots read and narrow the selected JSON captures, members and text");
     // A walk over syntax() children is its own program: it reaches every
     // descendant of the program's captures.
-    var walk_source = "import tower; import tests.syntax_walk as walk; print(walk.walk_checks() * 1000 + comptime(walk.walk_checks()));";
+    var walk_source = "import tower; import tests.syntax_walk as walk; print(walk.walk_checks() * 1000 + comptime(walk.walk_checks())); print(walk.deep_checks() * 10000 + comptime(walk.deep_checks())); print(walk.list_checks()); print(comptime(walk.list_checks()));";
     var walk_graph: ExecutionSession = default;
     var walk_fast: ExecutionSession = default;
     defer execution_session_close(&walk_graph);
@@ -98,8 +98,8 @@ fn execution_syntax_snapshot_tests(modules: void*): void {
     execution_compile(&walk_graph, walk_source, 4, modules);
     execution_compile(&walk_fast, walk_source, 8, modules);
     execution_check(execution_session_fast(&walk_fast), "Prepare the Fast syntax walk");
-    execution_run(&walk_graph, 1000, 100000);
-    execution_run(&walk_fast, 1000, 100000);
-    execution_check(execution_text(&walk_graph.output, "911911\n") && execution_text(&walk_fast.output, "911911\n"),
-        "Graph, Fast and comptime walks visit ordered syntax() children and named edges");
+    execution_run(&walk_graph, 1000, 2000000);
+    execution_run(&walk_fast, 1000, 2000000);
+    execution_check(execution_text(&walk_graph.output, "911911\n33053305\n260003\n260003\n") && execution_text(&walk_fast.output, "911911\n33053305\n260003\n260003\n"),
+        "Graph, Fast and comptime walks visit ordered syntax() children and named edges, also through lookup tables");
 }

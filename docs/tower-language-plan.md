@@ -858,9 +858,14 @@ ECS child of any handle; children of a handle that is not a list, including
 tokens, are `syntax()`. A named edge read on `syntax()` is `syntax()` too and
 traps when absent. Each grammar revision owns the empty-named view that
 spells the type. A program that indexes non-list handles at run time reaches
-every descendant of its captures in the generated lookups, so deep captures
-exhaust the node budget quickly. Compact lookup data, or lookups only for
-queries reachable at run time, would lift that limit; they are proposed.
+every descendant of its captures in the generated lookups. Implemented,
+December 2026: a lookup with at least 256 rows reads a sorted table of
+fixed-width hexadecimal records in one string literal by binary search,
+through one generated digit reader per program, so its node count no longer
+grows with the rows. Text lookups keep branches, because each answer must
+be its own zero-terminated literal and string literals cannot hold a NUL.
+Lookups only for queries reachable at run time, and static target data for
+relocated storage, remain proposed.
 Narrowing to a token needs the parsed token's kind;
 parser entities record only its text, so it is diagnosed for now. A negated
 spelling such as `h is not syntax(Rule)` was measured: every expression

@@ -312,15 +312,17 @@ var object = inner is syntax(JsonObject);   // true
 ```
 
 At run time, a program that indexes such handles can reach every descendant
-of its captures, and each needs rows in the generated lookups. Deep captures
-then exceed the compiler's node budget, which is reported at the capture.
-During `comptime`, walks read the parser's ECS directly.
+of its captures, and each needs rows in the generated lookups. During
+`comptime`, walks read the parser's ECS directly.
 
 Run-time reads use generated lookup functions with one row per captured
-entity that the program's queries can reach. A list of 2,000 items compiles.
-A list of 10,000 items exceeds the compiler's node budget, which is reported
-at the capture. During `comptime`, each read of a member or item finds its
-entity directly.
+entity that the program's queries can reach. A lookup with at least 256 rows
+reads a sorted table, stored as hexadecimal records in one string literal,
+by binary search, so a list of 10,000 items compiles and walks at run time.
+Text lookups keep one branch per row, because each answer is its own
+zero-terminated literal; a capture whose text lookups exceed the compiler's
+node budget is reported at the capture. During `comptime`, each read of a
+member or item finds its entity directly.
 
 A token capture such as
 `$key:String` gives the member the token's type, `syntax(String)`. A token

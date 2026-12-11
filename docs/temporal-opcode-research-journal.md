@@ -217709,3 +217709,62 @@ allowance for the next build, so this change is published alone. The lookup
 code then builds with the refreshed pin. Hosts with tighter policies still
 pass `semantic_compile_budget`. Generic expansion quotas and physical world
 grants are unchanged.
+### Run-time syntax lookups from sorted tables
+
+Run-time reads of syntax handles call generated lookup functions. Each had
+one branch per reachable parser entity, about ten Foundation nodes per row.
+A walk over `syntax()` children reaches every descendant of every capture.
+So did the 10,000-item list benchmark, which reads its list only in
+`comptime`: lookups are generated for every query in the program. Both
+exceeded the node budget. The plan listed compact lookup data as future
+graph materialization.
+
+Implemented: a lookup with at least 256 rows becomes a sorted table. Its
+records are fixed-width lowercase hexadecimal in one string literal. Each
+holds an identity, an item index for children, and a value unless the
+record only marks a selected rule. Identities and values are stored
+relative to the table's smallest, in as many digits as their range needs. A
+generated binary search reads them through one generated digit reader per
+program, so the node count no longer grows with the rows. Text lookups keep
+the branch form: each answer is its own zero-terminated literal, and a
+string literal cannot hold a NUL to pack them. So do the typed properties
+of registered captures. The node-budget estimate counts table lookups at a
+fixed size.
+
+The threshold started at 32 rows. The JSON fixture's harness then exceeded
+its 100,000-step interpreter limit, because a probe decoded 16 digits at
+about a dozen steps each. Short branch chains are cheaper to execute, so
+tables now start at 256 rows and decode only the digits a table needs. Small
+programs keep their Foundation. The walk fixture's 260-item list gives every
+lookup of its program more than 256 rows; that program's harness limit is
+2,000,000 steps.
+
+The complete change did not fit the former 160 MiB semantic component
+budget of the compiler's semantics unit. Each part compiled alone, but not
+all of them reachable at once. The budget was raised and published first
+(914a5783b), and this change builds on that pin.
+
+A first build of a deeper walk reported 240,352 reachable entities. The
+reach followed member, unit-production and child edges without remembering
+visited entities, so nested objects were entered along every combination of
+paths. Each entity now enters once. A later path that expands children
+where the first did not continues from the same entity.
+
+Evidence: the walk fixture's new `deep_checks` walks an eight-level object,
+and `list_checks` reads the last of 260 items. With the list present, both
+read tables. They print 33053305, and 260003 in each stage, on Graph and
+Fast at both pointer widths and in a Linux executable. A program
+combining it with the JSON fixture's Tower captures has 2,726 reachable
+entities. It now compiles and prints 27 tokens in all three forms; the
+baseline reports the node budget. The 10,000-item list benchmark compiles,
+and a run-time walk over all its items prints 18961 natively and in Fast,
+matching `comptime`. Foundation was identical at 1, 2, 4 and 8 workers and
+round-trips.
+Profile: the 2,000-item list benchmark fell from 9.31G to 8.91G
+instructions. The JSON fixture fell from 18.14G to 18.11G, because repeated
+entities no longer add rows. `structs` has no captures and is unchanged.
+Changing the digit reader's letter adjustment from 39 to 40 made the walk
+harness fail in `core-static`; the restored reader passes. `core-static`,
+`aggregate-stages`, the comptime aggregate suites, `tower-format`,
+`tower-driver-formatting`, `semantic_layout_test` and the 31 rejection tests
+pass.
