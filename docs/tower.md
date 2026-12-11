@@ -330,6 +330,9 @@ integer constant; no operation or runtime call is added.
 
 `sizeof(T)` gives the target storage size of a type in bytes, as a `usize`.
 `sizeof(expression)` gives the same result for the expression's static type.
+A unary expression can omit the parentheses. In `sizeof *p * 2`, the first
+`*` dereferences `p` and the second multiplies the resulting size by two.
+Postfix indexing and field access bind inside the size query.
 The expression is checked and remains unevaluated, including calls, increments
 and dereferences. A fixed array includes all its elements, a record includes
 padding, and a pointer occupies one target pointer slot. An ordinary local
@@ -342,7 +345,7 @@ var pixels: u32[3];
 var i: usize = 0;
 print(countof(pixels));       // 3 elements
 print(sizeof(pixels));        // 12 bytes
-print(sizeof(pixels[i++]));   // 4 bytes, i stays zero
+print(sizeof pixels[i++]);    // 4 bytes, i stays zero
 print(sizeof(&pixels[0]));    // 4 on wasm32, 8 on x86-64
 ```
 

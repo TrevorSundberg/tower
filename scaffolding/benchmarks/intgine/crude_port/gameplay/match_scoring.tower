@@ -33,13 +33,18 @@ fn match_try_add_flag_score(W: type, sim: Simulation(W)*, matches: SwitchableKin
     var cell = entity_component_get(player, owners.row.entity);
     if cell == null { return false; }
     var owner = bits(SwitchableValue(MapOwner)*, entity_component_data(cell));
-    var player_index = convert(i32, owner.value.player_index);
+    return match_try_emit_player_stat(sim, identities, player, session.round, owner.value.player_index, EventKind.CapturedFlag);
+}
+
+fn match_try_emit_player_stat(W: type, sim: Simulation(W)*, identities: ComponentKind(CrudeEntityHandle),
+    player: Entity*, round: i32, owner_player_index: i16, kind: EventKind): bool {
     var identity = entity_component_get(player, identities.entity);
     if identity == null { return false; }
     var handle = *bits(CrudeEntityHandle*, entity_component_data(identity));
     if !crude_entity_store_is_valid(&sim.entities, handle) { return false; }
-    var data: PlayerStatData = {round: session.round, player: player_index, source_player: roster_source_player(&sim.start, player_index)};
-    simulation_emit(sim, EventKind.CapturedFlag, crude_entity_id(convert(i32, handle.index), handle.generation),
+    var player_index = convert(i32, owner_player_index);
+    var data: PlayerStatData = {round: round, player: player_index, source_player: roster_source_player(&sim.start, player_index)};
+    simulation_emit(sim, kind, crude_entity_id(convert(i32, handle.index), handle.generation),
         crude_entity_id(-1, -1), data, CrudeEventDeliveryMode.AuthoritativeOnly);
     return true;
 }
@@ -50,7 +55,11 @@ fn match_try_finish_scored_round(W: type, sim: Simulation(W)*, source: CrudeEnti
     if session.phase != MatchPhase.InRound || !match_played_to_score(session.game) { return true; }
     var winner: i32;
     if !match_score_winner(&session.scores, &session.settings, session.game, sim.start.match_mode, &winner) { return false; }
-    if winner < 0 { return true; }
+    if winner >= 0 { match_end_with_winner(sim, source, session, winner); }
+    return true;
+}
+
+fn match_end_with_winner(W: type, sim: Simulation(W)*, source: CrudeEntityId, session: MatchSession*, winner: i32): void {
     var none = crude_entity_id(-1, -1);
     var ended: RoundData = {round: session.round};
     simulation_emit(sim, EventKind.RoundEnd, source, none, ended, CrudeEventDeliveryMode.AuthoritativeOnly);
@@ -58,5 +67,4 @@ fn match_try_finish_scored_round(W: type, sim: Simulation(W)*, source: CrudeEnti
     session.start_frame = sim.frame;
     var result: GameEndData = {winner: winner, ..default};
     simulation_emit(sim, EventKind.GameEnd, source, none, result, CrudeEventDeliveryMode.AuthoritativeOnly);
-    return true;
 }

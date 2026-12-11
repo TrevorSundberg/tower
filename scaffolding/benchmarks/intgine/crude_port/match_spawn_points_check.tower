@@ -1,0 +1,80 @@
+import tower;
+import entity_store;
+import gameplay.map_components;
+import gameplay.match_spawn_points;
+import match_start;
+import reference_trace;
+import simulation_components;
+import switchable_components;
+import ...host.memory;
+import ...host.work_portable;
+import ...library.entities;
+import ...library.entity_types;
+
+export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected spawn finalizer", 1); }
+
+var trace = reference_trace("INTGINE_SPAWN_TRACE");
+var modes: i32[8] = {1, 2, 3, 4, 5, 6, 8, 9};
+var order: usize[8] = {5, 3, 1, 7, 2, 6, 4, 0};
+for (var m: usize = 0; m < sizeof modes / sizeof modes[0]; ++m) {
+    for (var scene: i32 = 0; scene < 9; ++scene) {
+        var start: MatchStart = {match_mode: modes[m], solo_team_spawn: scene == 3 ? 4 : 2, ..default};
+        for (var i: usize = 0; i < sizeof start.squads.values / sizeof start.squads.values[0]; ++i) {
+            start.squads.values[i] = scene == 4 ? 0 : convert(i32, i % 2);
+            if scene == 7 && i == 1 { start.squads.values[i] = -1; }
+            if scene == 8 && i == 0 { start.squads.values[i] = 8; }
+        }
+        var store = entity_store_create();
+        var kinds: SpawnPointKinds = {identity: register_component(CrudeEntityHandle, store),
+            points: register_map_spawns(store), owners: register_map_owners(store)};
+        var entities: CrudeEntityStore = default;
+        var nodes: Entity*[8] = default;
+        var count = sizeof nodes / sizeof nodes[0];
+        crude_entity_store_init(&entities, count);
+        for (var i: usize = 0; i < count; ++i) {
+            nodes[i] = entity_create(store);
+            add_sim_component(nodes[i], kinds.identity, crude_entity_store_create(&entities));
+        }
+        for (var j: usize = 0; j < sizeof order / sizeof order[0]; ++j) {
+            var i = order[j];
+            var point = add_switchable(nodes[i], kinds.points, default, true);
+            point.round_index = i == 7 ? 1 : 0;
+            point.player_team_relative_index = convert(i16, i % 3);
+            if scene != 5 || i != 0 {
+                var owner = add_switchable(nodes[i], kinds.owners, default, true);
+                owner.team_index = convert(i16, i % 2);
+            }
+        }
+        if scene == 1 { set_component_enabled(nodes[2], kinds.points, false); }
+        if scene == 2 { set_component_enabled(nodes[2], kinds.owners, false); }
+        if scene == 6 {
+            crude_entity_store_set_enabled(&entities, *sim_component(nodes[6], kinds.identity), false);
+            set_component_enabled(nodes[6], kinds.points, false);
+            set_component_enabled(nodes[6], kinds.owners, false);
+        }
+        for (var team: i32 = -1; team <= 3; ++team) {
+            for (var relative: i32 = -1; relative <= 4; ++relative) {
+                var slot: i32;
+                var result = match_find_player_spawn(&entities, &start, kinds, team, relative, &slot);
+                observe(&trace, &result);
+                observe(&trace, &slot);
+            }
+        }
+        if m == 0 && scene == 0 {
+            var slot: i32;
+            var identity = sim_component(nodes[2], kinds.identity);
+            ++identity.generation;
+            if match_find_player_spawn(&entities, &start, kinds, 0, 2, &slot) != SpawnLookup.Invalid {
+                trap("selected a stale spawn point", 1);
+            }
+        }
+        for (var i: usize = 0; i < count; ++i) { entity_release(nodes[i]); }
+        entity_release(kinds.identity.entity);
+        release_switchable(&kinds.points);
+        release_switchable(&kinds.owners);
+        if !entity_store_dispose(store) { trap("spawn lookup retained its world", 1); }
+        crude_entity_store_dispose(&entities);
+    }
+}
+if trace.checksum != 4145970614 { trap("spawn selection differs from standalone", 1); }
+if !trace.write { print(1); }

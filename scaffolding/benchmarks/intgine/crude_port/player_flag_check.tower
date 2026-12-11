@@ -1,0 +1,77 @@
+import tower;
+import gameplay.player;
+import gameplay.player_flag;
+import gameplay.player_wire;
+import gameplay.match_clock;
+import gameplay.match_session;
+import entity_store;
+import event_abi;
+import event_store;
+import inputs;
+import simulation;
+import switchable_components;
+import transform_store;
+import reference_trace;
+import ...host.memory;
+import ...host.work_portable;
+import ...library.entity_types;
+import ...library.entities;
+
+export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected flag finalizer", 1); }
+struct FlagTrial { frame: i32; active: i32; carrying: i32; shooting: i32; counter: i32; saved_gun: i32; ammo: i32; }
+var trace = reference_trace("INTGINE_FLAG_TRIGGER_TRACE");
+var generate = getenv("INTGINE_FLAG_TRIGGER_INPUT") != null;
+var sim: Simulation(i32) = default;
+simulation_initialize(&sim, DefaultSimulationEntityCapacity);
+var game = crude_entity_store_create(&sim.entities);
+var holder = crude_entity_store_create(&sim.entities);
+var flag = crude_entity_store_create(&sim.entities);
+var saved = crude_entity_store_create(&sim.entities);
+var store = entity_store_create(); var matches = register_matches(store); var node = entity_create(store);
+var session = add_switchable(node, matches, default, true); var history: MatchHistory = default;
+var transforms: CrudeTransformStore; crude_transform_store_init(&transforms, sim.entities.capacity);
+crude_transform_store_add(&transforms, holder, default);
+var counters: i32[8] = {0, 1, 20, 21, 22, 253, 254, 255};
+var weapons: i32[3] = {convert(i32, saved.index), -1, 32767};
+var ammos: i32[4] = {-32768, -1, 17, 32767};
+var index: usize = 0;
+for (var c: usize = 0; c < countof(counters); ++c) {
+    for (var mode: usize = 0; mode < 8; ++mode) {
+        for (var gear: usize = 0; gear < countof(weapons); ++gear) {
+            var trial: FlagTrial = {frame: convert(i32, index / 6 + 1), active: convert(i32, mode & 1),
+                carrying: convert(i32, (mode >> 1) & 1), shooting: convert(i32, mode >> 2), counter: counters[c],
+                saved_gun: weapons[gear], ammo: ammos[index % countof(ammos)]};
+            ++index;
+            if generate { trace.write = true; observe(&trace, &trial); continue; }
+            sim.frame = trial.frame;
+            var player: Player = default; initialize_player(&player);
+            player.current_weapon.entity_index = convert(i16, flag.index);
+            player.default_weapon.entity_index = convert(i16, saved.index);
+            player.weapon_before_flag.entity_index = convert(i16, trial.saved_gun);
+            player.ammo_before_flag = convert(i16, trial.ammo); player.remaining_ammo = -47;
+            player.flag_drop_frames = convert(u8, trial.counter); player.next_shoot_frame = 2147483647;
+            var input: SimulationInputs = default; input_set_shooting(&input, trial.shooting != 0);
+            sim.inputs.values[0] = input;
+            session.phase = trial.active != 0 ? MatchPhase.InRound : MatchPhase.BetweenRounds;
+            crude_entity_store_set_flags(&sim.entities, flag, trial.carrying != 0 ? CrudeEntityFlagPickup : 0);
+            if !record_match_inputs(&sim, matches, &history) { trap("failed to record flag input", 1); }
+            var first = sim.events.count;
+            var control: PlayerControlFrame;
+            var outcome = move_player_and_update_flag(&sim, matches, &history, &transforms, holder, &player, 0, &control);
+            if control.frame.carrying_flag != (trial.carrying != 0) { trap("lost start-of-frame flag ownership", 1); }
+            var wire = player_to_wire(&player); var added = convert(i32, sim.events.count - first);
+            observe(&trace, &outcome); observe(&trace, &wire); observe(&trace, &added);
+            for (var i = first; i < sim.events.count; ++i) {
+                var event: CrudeEvent;
+                if !crude_event_store_try_get(&sim.events, i, &event) { trap("missing flag event", 1); }
+                var output = event_wire(&event); observe(&trace, &output);
+            }
+        }
+    }
+}
+simulation_dispose(&sim);
+crude_transform_store_dispose(&transforms); close_match_history(&history);
+entity_release(node); release_switchable(&matches);
+if !entity_store_dispose(store) { trap("flag input world retained", 1); }
+if !generate && trace.checksum != 482910433 { trap("flag trigger differs from standalone", 1); }
+if !generate && !trace.write { print(1); }

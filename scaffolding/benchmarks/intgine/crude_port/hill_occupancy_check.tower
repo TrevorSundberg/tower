@@ -1,0 +1,88 @@
+import tower;
+import circle_scene_fixture;
+import entity_store;
+import fixed_trig;
+import hill_scene_fixture;
+import transform_store;
+import switchable_components;
+import gameplay.collision_layers;
+import gameplay.map_components;
+import physics.colliders;
+import physics.point_queries;
+import .fixed_point.fixed_q32;
+import .fixed_point.fixed_vec2;
+import ...library.entities;
+import ...library.entity_types;
+import ...host.memory;
+
+fn check(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+fn ghost_filter(calls: i32*, node: Entity*, shape: CircleShape*): ShapeFilter {
+    ++*calls;
+    return {layer: GhostPlayerTeam0, contacts: PlayerTeam1, ..default};
+}
+fn pose(x: i32, y: i32): CrudeTransform { return {position: {x: fixed_q32_from_int(x), y: fixed_q32_from_int(y)}, ..default}; }
+
+var scene: HillScene = default;
+open_hill_scene(&scene, 12);
+var world = &scene.circles.sim.world;
+var entities = &scene.circles.sim.entities;
+var calls: i32 = 0;
+var parent = add_member(&scene.circles, pose(8, 0));
+var hill = add_member(&scene.circles, pose(2, 0));
+crude_entity_store_set_parent(entities, hill.id, parent.id);
+crude_entity_store_set_flags(entities, parent.id, CrudeEntityHill);
+add_switchable(hill.node, scene.kinds.rectangles,
+    {half_width: fixed_q32_from_int(2), half_height: fixed_q32_from_int(1),
+     filter: {layer: HillLayer, separates: PlayerTeam0, ..default}, ..default}, true);
+var player = add_member(&scene.circles, pose(12, 0));
+add_switchable(player.node, scene.players, default, true);
+add_switchable(player.node, scene.owners, {team_index: 3, ..default}, false);
+var circle = add_switchable(player.node, scene.kinds.circles.mobile, default, true);
+circle.filter.layer = PlayerTeam0;
+var scores = query_scene_hill(&scene, &calls, ghost_filter);
+check(scores.points[3] == 1 && calls == 0, "first hill query must include the child rectangle boundary and a disabled owner");
+var retained = scene.points.data;
+crude_entity_store_set_enabled(entities, parent.id, false);
+scores = query_scene_hill(&scene, &calls, ghost_filter);
+check(scores.points[3] == 0, "disabled tagged ancestor must not match");
+crude_entity_store_set_enabled(entities, parent.id, true);
+var sweep = add_switchable(player.node, scene.sweeps, {flags: 1, ..default}, false);
+scores = query_scene_hill(&scene, &calls, ghost_filter);
+check(scores.points[3] == 0, "disabled swept-point flags still suppress a ghost");
+sweep.flags = 0;
+set_component_enabled(player.node, scene.kinds.circles.mobile, false);
+scores = query_scene_hill(&scene, &calls, ghost_filter);
+check(scores.points[3] == 0, "disabled player circle must not probe the hill");
+set_component_enabled(player.node, scene.kinds.circles.mobile, true);
+set_component_enabled(player.node, scene.players, false);
+scores = query_scene_hill(&scene, &calls, ghost_filter);
+check(scores.points[3] == 0, "disabled player must not probe the hill");
+set_component_enabled(player.node, scene.players, true);
+set_component_enabled(hill.node, scene.kinds.rectangles, false);
+var wall = add_switchable(hill.node, scene.kinds.circles.obstacle, default, true);
+*wall = {layer: HillLayer, collides: PlayerTeam0, radius: fixed_q32_from_int(2)};
+scores = query_scene_hill(&scene, &calls, ghost_filter);
+check(scores.points[3] == 1 && retained == scene.points.data, "static circle hit and warm scratch reuse");
+circle.flags = 1;
+scores = query_scene_hill(&scene, &calls, ghost_filter);
+check(scores.points[3] == 0 && calls == 1, "flagged circle uses the resolver and ghost player is excluded");
+var points: PointQuery[2] = {{position: pose(12,0).position, layer: PlayerTeam1, ..default},
+    {position: pose(20,0).position, layer: PlayerTeam1, hit: true}};
+overlap_world_points(scene.kinds, entities, &world.transforms, &points[0], 2, GhostPlayerTeam0, 0, &calls, ghost_filter);
+check(points[0].hit && !points[1].hit && calls == 2, "effective ghost contact mask and hit reset");
+overlap_world_points(scene.kinds, entities, &world.transforms, &points[0], 2, 0, 0, &calls, ghost_filter);
+check(!points[0].hit && !points[1].hit && calls == 2, "empty target clears hits before consulting colliders");
+var obstacle = add_switchable(hill.node, scene.kinds.static_rectangles,
+    {half_width: fixed_q32_from_int(2), half_height: fixed_q32_from_int(1), layer: StaticLayer, collides: PlayerTeam1, ..default}, true);
+overlap_world_points(scene.kinds, entities, &world.transforms, &points[0], 2, StaticLayer, CrudeEntityHill, &calls, ghost_filter);
+check(points[0].hit && !points[1].hit, "static rectangle boundary or layer filter");
+obstacle.half_width = fixed_q32_from_int(3);
+obstacle.rotation = {raw: FixedHalfPiRaw};
+points[1].position = pose(10, 2).position;
+overlap_world_points(scene.kinds, entities, &world.transforms, &points[0], 2, StaticLayer, CrudeEntityHill, &calls, ghost_filter);
+check(!points[0].hit && points[1].hit, "rotated static rectangle must use its local axes");
+check(points[0].position.x.raw == 12 * FixedQ32Unit && points[0].layer == PlayerTeam1,
+    "overlap query changed the caller's position or layer");
+entity_release(hill.node); entity_release(parent.node); entity_release(player.node);
+close_hill_scene(&scene);
+print(1);

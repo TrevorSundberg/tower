@@ -1,0 +1,60 @@
+import tower;
+import map_components;
+import match_roster;
+import .abstractions;
+import .entity_store;
+import .match_start;
+import .simulation_components;
+import .switchable_components;
+import ....library.entity_api;
+import ....library.entities;
+import ....library.entity_types;
+
+enum SpawnLookup: u8 { Missing, Found, Invalid }
+var PlayerSpawnRound: i16 = 0;
+
+struct SpawnPointKinds {
+    identity: ComponentKind(CrudeEntityHandle);
+    points: SwitchableKind(MapSpawnPoint);
+    owners: SwitchableKind(MapOwner);
+}
+
+fn match_find_spawn_point(entities: CrudeEntityStore*, kinds: SpawnPointKinds, team: i32,
+    relative: i32, slot: i32*): SpawnLookup {
+    *slot = -1;
+    var count = entity_query_count(kinds.points.row.entity);
+    for (var i: usize = 0; i < count; ++i) {
+        var cell = entity_query_at(kinds.points.row.entity, i);
+        var point = bits(SwitchableValue(MapSpawnPoint)*, entity_component_data(cell));
+        if !point.enabled || point.value.round_index != PlayerSpawnRound ||
+            convert(i32, point.value.player_team_relative_index) != relative { continue; }
+        var node = entity_component_owner(cell);
+        var owner = entity_component_get(node, kinds.owners.row.entity);
+        if owner == null { return SpawnLookup.Invalid; }
+        var ownership = bits(SwitchableValue(MapOwner)*, entity_component_data(owner));
+        if convert(i32, ownership.value.team_index) != team { continue; }
+        var identity = entity_component_get(node, kinds.identity.entity);
+        if identity == null { return SpawnLookup.Invalid; }
+        var handle = bits(CrudeEntityHandle*, entity_component_data(identity));
+        if !crude_entity_store_is_valid(entities, *handle) { return SpawnLookup.Invalid; }
+        var index = convert(i32, handle.index);
+        if *slot < 0 || index < *slot { *slot = index; }
+    }
+    return *slot < 0 ? SpawnLookup.Missing : SpawnLookup.Found;
+}
+
+fn match_find_player_spawn(entities: CrudeEntityStore*, start: MatchStart*, kinds: SpawnPointKinds,
+    team: i32, relative: i32, slot: i32*): SpawnLookup {
+    *slot = -1;
+    var team_size = 0;
+    var players = crude_match_mode_player_count(start.match_mode);
+    for (var i: i32 = 0; i < players; ++i) {
+        var assigned = roster_team(start, i);
+        if assigned == team { ++team_size; }
+    }
+    if team_size == 1 {
+        var preferred = match_find_spawn_point(entities, kinds, team, start.solo_team_spawn, slot);
+        if preferred != SpawnLookup.Missing || relative == start.solo_team_spawn { return preferred; }
+    }
+    return match_find_spawn_point(entities, kinds, team, relative, slot);
+}

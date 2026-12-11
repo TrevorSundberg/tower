@@ -1,0 +1,70 @@
+import tower;
+import .abstractions;
+import .component_metadata;
+import .entity_store;
+import .metadata;
+import .switchable_components;
+import ..fixed_point.fixed_q32;
+import ....library.entity_types;
+
+var PlayerPickupSlots: usize = 8;
+var PlayerPrefabSlots: i32 = 2;
+var MaxPlayerCharacters: i32 = CrudeMaxRounds * CrudeMaxPlayers;
+var MaxDisabledPlayerCharacters: i32 = (CrudeMaxRounds - 1) * CrudeMaxPlayers + PlayerPrefabSlots;
+
+struct Player {
+    speed: FixedQ32;
+    sprint_speed: FixedQ32;
+    flag_speed: FixedQ32;
+    default_weapon: CrudeObjectReference;
+    team_relative_index: i16;
+    current_weapon: CrudeObjectReference;
+    next_shoot_frame: i32;
+    remaining_ammo: i32;
+    echo_source_round: i16;
+    can_teleport: u8;
+    pickup_indices: i16[PlayerPickupSlots];
+    pickup_count: i16;
+    flag_drop_frames: u8;
+    weapon_before_flag: CrudeObjectReference;
+    ammo_before_flag: i16;
+    riding_platform: CrudeEntityId;
+    platform_padding: i16;
+}
+
+fn player_is_echo(player: Player*): bool { return player.echo_source_round != -1; }
+
+fn initialize_player(player: Player*): void {
+    player.speed = fixed_q32_from_int(2);
+    player.sprint_speed = fixed_q32_from_int(3);
+    player.default_weapon.entity_index = -1;
+    player.current_weapon.entity_index = -1;
+    player.next_shoot_frame = 0;
+    player.team_relative_index = -1;
+    player.echo_source_round = -1;
+    player.remaining_ammo = -1;
+    player.can_teleport = 1;
+    player.pickup_count = 0;
+    player.riding_platform = crude_entity_id(-1, -1);
+}
+
+fn awaken_player(player: Player*): void {
+    player.current_weapon = player.default_weapon;
+    player.pickup_indices = default;
+}
+
+fn register_players(store: EntityStore*): SwitchableKind(Player) {
+    return register_limited_switchable(Player, store, initialize_player,
+        convert(usize, MaxPlayerCharacters + MaxDisabledPlayerCharacters), convert(usize, MaxPlayerCharacters));
+}
+
+fn add_player(node: Entity*, kind: SwitchableKind(Player), initial: Player, enabled: bool): Player* {
+    var member = add_switchable(node, kind, initial, enabled);
+    awaken_player(member);
+    return member;
+}
+
+fn awaken_player_clone(player: Player*, map: SubtreeCloneMap): void {
+    try_remap_object_index(player.default_weapon.entity_index, map.destination_by_source, map.slots, &player.default_weapon.entity_index);
+    awaken_player(player);
+}

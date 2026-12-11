@@ -1,0 +1,96 @@
+import tower;
+import abstractions;
+import entity_store;
+import event_abi;
+import event_store;
+import gameplay.health;
+import gameplay.map_components;
+import gameplay.match_clock;
+import gameplay.match_objectives;
+import gameplay.match_preparation;
+import gameplay.match_session;
+import reference_trace;
+import simulation;
+import simulation_components;
+import switchable_components;
+import ...host.memory;
+import ...host.work_portable;
+import ...library.entities;
+import ...library.entity_types;
+
+export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected preparation finalizer", 1); }
+struct PlayerMember { active: u8; }
+var trace = reference_trace("INTGINE_PREPARATION_TRACE");
+for (var scene: i32 = 0; scene < 11; ++scene) {
+    var store = entity_store_create();
+    var nodes: Entity*[7] = default;
+    var kinds: HealthKinds = {identity: register_component(CrudeEntityHandle, store), health: register_component(Health, store)};
+    var owners = register_map_owners(store);
+    var players = register_component(PlayerMember, store);
+    var view: ObjectiveEntities = {nodes: &nodes[0], count: sizeof nodes / sizeof nodes[0], kinds: kinds, owners: owners};
+    var sim: Simulation(i32) = default;
+    simulation_initialize(&sim, view.count);
+    sim.start.match_mode = 1 + scene % 8;
+    var controller = crude_entity_store_create(&sim.entities);
+    var source = crude_entity_id(convert(i32, controller.index), controller.generation);
+    var session = match_defaults();
+    session.game = CrudeGameMode.Pylons;
+    if scene == 10 { session.settings.starting_health = 40000; }
+    for (var slot: usize = 1; slot < view.count; ++slot) {
+        var i = convert(i32, slot - 1);
+        var h = crude_entity_store_create(&sim.entities);
+        var node = entity_create(store); nodes[slot] = node;
+        add_sim_component(node, kinds.identity, h);
+        if scene != 8 || i != 1 {
+            add_sim_component(node, kinds.health, {current: convert(i16, i - 2), maximum: convert(i16, 7 + i)});
+        }
+        if scene != 9 || i != 2 {
+            var owner = add_switchable(node, owners, default, i != 5);
+            owner.team_index = convert(i16, i % 3);
+        }
+        if i < 3 { add_sim_component(node, players, default); }
+        var flags: u8 = 0;
+        if i == 1 || i == 3 || i == 4 { flags |= CrudeEntityGenerator; }
+        if i == 2 || i == 4 || i == 5 { flags |= CrudeEntityPylon; }
+        crude_entity_store_set_flags(&sim.entities, h, flags);
+        if i == 4 && (scene & 1) != 0 { crude_entity_store_set_enabled(&sim.entities, h, false); }
+    }
+    if (scene & 2) != 0 {
+        entity_component_remove(nodes[1], players.entity);
+        add_sim_component(nodes[1], players, default);
+    }
+    if (scene & 4) != 0 { entity_component_remove(nodes[3], players.entity); }
+    for (var step: i32 = 0; step < 3; ++step) {
+        sim.frame = 10 + step;
+        var before = sim.events.count;
+        var valid: bool;
+        if step == 0 {
+            valid = match_try_enter_pregame(&sim, source, &session, players, view);
+        } else {
+            if step == 2 { sim_component(nodes[6], owners.row).value.team_index = 7; }
+            valid = match_try_prepare_objectives(&sim, &session.settings, view, true);
+        }
+        observe(&trace, &valid);
+        observe(&trace, &session.phase); observe(&trace, &session.round); observe(&trace, &session.start_frame);
+        for (var slot: usize = 1; slot < view.count; ++slot) {
+            if scene != 8 || slot != 2 {
+                var hp = sim_component(nodes[slot], kinds.health);
+                observe(&trace, &hp.current); observe(&trace, &hp.maximum);
+            }
+            if scene != 9 || slot != 3 { observe(&trace, &sim_component(nodes[slot], owners.row).value.team_index); }
+        }
+        var count = convert(i32, sim.events.count - before); observe(&trace, &count);
+        for (var i = before; i < sim.events.count; ++i) {
+            var event: CrudeEvent;
+            if !crude_event_store_try_get(&sim.events, i, &event) { trap("missing preparation event", 1); }
+            var wire = event_wire(&event); observe(&trace, &wire);
+        }
+    }
+    for (var slot: usize = 1; slot < view.count; ++slot) { entity_release(nodes[slot]); }
+    entity_release(players.entity); entity_release(kinds.identity.entity); entity_release(kinds.health.entity);
+    release_switchable(&owners);
+    if !entity_store_dispose(store) { trap("preparation retained a node", 1); }
+    simulation_dispose(&sim);
+}
+if trace.checksum != 1161316006 { trap("match preparation state, failure prefix or ordered events differ from standalone", 1); }
+if !trace.write { print(1); }

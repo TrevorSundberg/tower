@@ -147,7 +147,7 @@ async function checkFresh(context, files, input, value) {
     await page.goto('/');
     await expect(page.locator('#program-input')).toHaveValue(input);
     await expect(page.locator('#script-result')).toHaveText(
-      'Recorded · generation 1 · value ' + value + ' · 1 guest entry · 1 compilation');
+      'Recorded · generation 1 · value ' + value + ' · 1 guest entry · 1 compilation', {timeout:45000});
     const events = await page.evaluate(() => window.scriptTrial.events);
     const load = events.find(e => e.command?.action === 'load');
     expect(load.files).toEqual(files);

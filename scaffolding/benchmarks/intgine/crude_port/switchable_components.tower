@@ -2,6 +2,7 @@ import tower;
 import ...library.entity_api;
 import ...library.entity_types;
 import ...library.entities;
+import entity_store;
 import simulation_components;
 
 // An enabled flag belongs only to types whose schema requests this capability.
@@ -73,9 +74,27 @@ fn add_switchable(T: type, node: Entity*, kind: SwitchableKind(T), value: T, ena
     if payload == null { trap("duplicate component or component limit reached", 1); }
     return payload;
 }
+
+// For independently copyable payloads. The clone callback remaps the destination
+// and runs its awake operation once, after it joins the destination world.
+fn clone_switchable_value(T: type, source: Entity*, destination: Entity*, kind: SwitchableKind(T),
+    enabled: bool, map: SubtreeCloneMap, finish: function(void, T*, SubtreeCloneMap)): bool {
+    var component = entity_component_get(source, kind.row.entity);
+    if component == null { return false; }
+    var value = bits(SwitchableValue(T)*, entity_component_data(component)).value;
+    kind.initialize = null;
+    var cloned = add_switchable(destination, kind, value, enabled);
+    finish(cloned, map);
+    return true;
+}
 fn component_is_enabled(T: type, node: Entity*, kind: SwitchableKind(T)): bool {
+    return enabled_component(node, kind) != null;
+}
+fn enabled_component(T: type, node: Entity*, kind: SwitchableKind(T)): T* {
     var component = entity_component_get(node, kind.row.entity);
-    return component != null && bits(SwitchableValue(T)*, entity_component_data(component)).enabled;
+    if component == null { return null; }
+    var row = bits(SwitchableValue(T)*, entity_component_data(component));
+    return row.enabled ? &row.value : null;
 }
 enum EnableResult: u8 { Missing, Applied, Capacity }
 fn try_set_component_enabled(T: type, node: Entity*, kind: SwitchableKind(T), enabled: bool): EnableResult {

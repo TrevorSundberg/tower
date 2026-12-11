@@ -1,0 +1,88 @@
+import tower;
+import entity_store;
+import gameplay.player;
+import gameplay.player_wire;
+import reference_trace;
+import simulation_components;
+import switchable_components;
+import ...library.entities;
+import ...library.entity_types;
+import ...library.platform;
+import ...host.memory;
+import ...host.work_portable;
+
+export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void {
+    trap("unexpected player component finalizer", 1);
+}
+
+fn observe_player(trace: ReferenceTrace*, player: Player*): void {
+    var packed = player_to_wire(player);
+    observe(trace, &packed);
+    var echo = player_is_echo(player);
+    observe(trace, &echo);
+}
+
+var trace = reference_trace("INTGINE_PLAYER_TRACE");
+var emit_inputs = getenv("INTGINE_PLAYER_INPUT") != null;
+var store = entity_store_create();
+var node = entity_create(store);
+var destination = entity_create(store);
+var kind = register_players(store);
+var weapon_indices: i16[7] = {-2, -1, 0, 1, 2, 3, 32767};
+var destinations: i32[4] = {2, 3, -1, 3};
+var map: SubtreeCloneMap = {destination_by_source: &destinations[0], slots: sizeof destinations / sizeof destinations[0], ..default};
+var seed: u32 = 12345678;
+for (var i: i32 = 0; i < 512; ++i) {
+    var wire: PlayerWire;
+    var bytes = bits(u8*, &wire);
+    for (var j: usize = 0; j < sizeof wire; ++j) {
+        seed = seed * 1664525 + 1013904223;
+        bytes[j] = i == 0 ? 0 : (i == 1 ? 255 : convert(u8, seed >> 24));
+    }
+    if i > 1 {
+        var weapon = weapon_indices[convert(usize, i) % (sizeof weapon_indices / sizeof weapon_indices[0])];
+        copy(&wire.default_weapon[0], bits(u8*, &weapon), sizeof weapon);
+        var saved = convert(i16, i % 2);
+        copy(&wire.weapon_before_flag[0], bits(u8*, &saved), sizeof saved);
+    }
+    if emit_inputs {
+        if platform_write(1, bytes, sizeof wire) != convert(i64, sizeof wire) { trap("incomplete player input", 1); }
+        continue;
+    }
+    var authored = player_from_wire(&wire);
+    observe_player(&trace, &authored);
+    var enabled = (i % 2) == 0;
+    var member = add_switchable(node, kind, authored, enabled);
+    observe_player(&trace, member);
+    member.default_weapon = authored.default_weapon;
+    member.echo_source_round = authored.echo_source_round;
+    awaken_player(member);
+    observe_player(&trace, member);
+    var awakened = authored;
+    awaken_player(&awakened);
+    observe_player(&trace, &awakened);
+    if component_is_enabled(node, kind) != enabled || !entity_component_remove(node, kind.row.entity) {
+        trap("player lifecycle changed component membership", 1);
+    }
+    member = add_player(node, kind, authored, enabled);
+    observe_player(&trace, member);
+    *member = authored;
+    var destination_enabled = (i % 4) < 2;
+    if !clone_switchable_value(node, destination, kind, destination_enabled, map, awaken_player_clone) {
+        trap("missing clone source", 1);
+    }
+    observe_player(&trace, &sim_component(destination, kind.row).value);
+    observe_player(&trace, &sim_component(node, kind.row).value);
+    var clone_enabled = component_is_enabled(destination, kind);
+    observe(&trace, &clone_enabled);
+    if !entity_component_remove(node, kind.row.entity) || !entity_component_remove(destination, kind.row.entity) ||
+        clone_switchable_value(node, destination, kind, destination_enabled, map, awaken_player_clone) {
+        trap("removed player was still clonable", 1);
+    }
+}
+entity_release(node);
+entity_release(destination);
+release_switchable(&kind);
+if !entity_store_dispose(store) { trap("player lifecycle retained its world", 1); }
+if !emit_inputs && trace.checksum != 2376421604 { trap("player lifecycle differs from standalone", 1); }
+if !emit_inputs && !trace.write { print(1); }

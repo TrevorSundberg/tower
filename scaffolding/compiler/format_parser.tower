@@ -268,7 +268,7 @@ export fn parser_table_utf8_id_to_string_result(userdata: void*, id: u32, error:
     var scratch: u8[6];
     var result: FormatResult = default;
     result.text.data = &scratch[0];
-    result.text.capacity = sizeof(decltype(scratch));
+    result.text.capacity = sizeof(scratch);
     if !format_parser_scalar(&result, id) {
         return null;
     }

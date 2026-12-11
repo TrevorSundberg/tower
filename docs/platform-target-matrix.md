@@ -48,6 +48,17 @@ For an independent Linux ARM64 control, the same nine ELF files also ran in a fr
 
 Jenkins also exercises the `collections` example in its existing `--target-packs` stage. The stage links it against the packaged ARM64 ELF and Windows x64 PE runtimes with LLD, executes it on each available runner and checks all six output lines. An unavailable runner produces an explicit skip.
 
+## Mach-O linker execution
+
+The Linux handoff built from tree `c382986c91ee541823ae994bce934d5745556d04` also ran under the corresponding x64 and ARM64 Darling guests. The runner verified the archive and its member manifest, then executed each image as an ordinary user. Every cell below includes separate raw and optimized executables.
+
+| Mach-O target | LLD reference | Tower linker | Compiler CLI |
+| --- | --- | --- | --- |
+| x86-64 | Both passed | Both passed | Both passed |
+| ARM64 | Both passed | Both passed | Both passed |
+
+The fixture exercises archive linking, a callback, a 64 KiB stack allocation and stack unwinding. All 12 programs exited zero and printed three lines, `3`, `Tower Mach-O execution passed` and `42`. The native macOS installation rows above still require Apple hosts.
+
 ## Reproduce the Linux checks
 
 The development archive `build/agent-bootstrap-linux-x64.tar.gz` has SHA-256 `61c961fa66b8fe3c786b8001c4b11c5212109f18e805cf7584c0b5a7a34b138c`. All 143 entries in `linux-x64/SHA256SUMS` verified after installation in `/tmp/Tower Installed x64`. The installed `towerc` and its clean successor both hash to `14439874be8faf81531bee40d35e558cb5e34c04ffe4bd455ef4d505b19d0c46`. This executable needs system `libLLVM.so.19.1`.

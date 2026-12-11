@@ -1,0 +1,69 @@
+import tower;
+import player;
+import .abstractions;
+import .component_metadata;
+import .entity_store;
+import .event_payload;
+import .event_store;
+import .simulation;
+import .simulation_components;
+import .switchable_components;
+import ....library.entities;
+import ....library.entity_types;
+
+struct Weapon {
+    projectile: CrudeObjectReference;
+    cooldown_frames: i16;
+    maximum_ammo: i32;
+    projectiles_per_shot: i16;
+    spread_degrees: i16;
+}
+var MaxActiveWeapons: usize = 16;
+fn initialize_weapon(weapon: Weapon*): void {
+    *weapon = {projectile: {entity_index: -1}, cooldown_frames: 19, maximum_ammo: -1, projectiles_per_shot: 1, ..default};
+}
+fn register_weapons(store: EntityStore*): SwitchableKind(Weapon) {
+    return register_limited_switchable(Weapon, store, initialize_weapon, 2 * MaxActiveWeapons, MaxActiveWeapons);
+}
+
+enum EquipResult: u8 { Equipped, MissingWeapon, InvalidEntity, InvalidReference }
+
+fn equip_weapon_with_ammo(W: type, sim: Simulation(W)*, player_index: i32, player: Player*,
+    weapon_index: i32, ammo: i32): EquipResult {
+    if weapon_index < -32768 || weapon_index > 32767 { return EquipResult.InvalidReference; }
+    player.current_weapon.entity_index = convert(i16, weapon_index);
+    player.remaining_ammo = ammo;
+    if weapon_index < 0 || convert(usize, weapon_index) >= sim.entities.capacity ||
+        player_index < 0 || player_index > 32767 || convert(usize, player_index) >= sim.entities.capacity {
+        return EquipResult.InvalidEntity;
+    }
+    var weapon = crude_entity_id(weapon_index, sim.entities.generations[weapon_index]);
+    var source = crude_entity_id(player_index, sim.entities.generations[player_index]);
+    var pickup: WeaponData;
+    copy(&pickup.index[0], bits(u8*, &weapon.index), sizeof weapon.index);
+    copy(&pickup.generation[0], bits(u8*, &weapon.generation), sizeof weapon.generation);
+    simulation_emit(sim, EventKind.PickupWeapon, source, weapon, pickup, CrudeEventDeliveryMode.PredictiveWithRejection);
+    var updated: AmmoData = {remaining: ammo};
+    simulation_emit(sim, EventKind.AmmoUpdated, source, crude_entity_id(-1, -1), updated, CrudeEventDeliveryMode.PredictiveWithRejection);
+    return EquipResult.Equipped;
+}
+
+// Original gameplay narrows stored ammo to a signed word, keeping its low bits.
+fn weapon_ammo_word(ammo: i32): i16 {
+    return bits(i16, convert(u16, bits(u32, ammo) & 65535));
+}
+
+fn equip_player_weapon(W: type, sim: Simulation(W)*, player_index: i32, player: Player*,
+    weapon_node: Entity*, identity: ComponentKind(CrudeEntityHandle), weapons: SwitchableKind(Weapon)): EquipResult {
+    var component = entity_component_get(weapon_node, weapons.row.entity);
+    if component == null { return EquipResult.MissingWeapon; }
+    var handle = *sim_component(weapon_node, identity);
+    if !crude_entity_store_is_valid(&sim.entities, handle) { return EquipResult.InvalidEntity; }
+    var weapon = &bits(SwitchableValue(Weapon)*, entity_component_data(component)).value;
+    if crude_entity_store_has_flags(&sim.entities, handle, CrudeEntityFlagPickup) {
+        player.weapon_before_flag = player.current_weapon;
+        player.ammo_before_flag = weapon_ammo_word(player.remaining_ammo);
+    }
+    return equip_weapon_with_ammo(sim, player_index, player, convert(i32, handle.index),
+        convert(i32, weapon_ammo_word(weapon.maximum_ammo)));
+}

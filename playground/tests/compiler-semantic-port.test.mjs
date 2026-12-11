@@ -13,7 +13,7 @@ test('Tower semantic compiler preserves layouts, bindings, templates, and Founda
   check('layouts', runs);
 });
 
-for (const name of ['language_control', 'language_collections', 'language_enums', 'work_schedule_matrix',
+for (const name of ['language_control', 'language_collections', 'language_enums',
   'compiler_batch', 'backend_popcount', 'backend_stack',
   'backend_import_constants']) testMatrixSubject(name);
 

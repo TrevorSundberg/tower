@@ -11,6 +11,7 @@ const ownServer = process.platform === 'linux' && process.env.TOWER_REQUIRE_BACK
 
 function releaseWorkers() {
   const memoryFloor = 16 * 1024 ** 3;
+  const reservedBrowserCpus = Number(process.env.TOWER_BROWSER_CPU_COUNT ?? 0);
   if (process.platform !== 'linux' || process.env.TOWER_REQUIRE_BACKENDS !== '1' ||
       Number(process.env.TOWER_BUILD_JOBS ?? 4) < 4 ||
       Math.min(totalmem(), process.constrainedMemory() || Infinity) < memoryFloor) return 2;
@@ -26,7 +27,7 @@ function releaseWorkers() {
     const [first, last = first] = range.split('-').map(Number);
     return total + last - first + 1;
   }, 0);
-  if (affinity < 12) return 2;
+  if (affinity < 12 && reservedBrowserCpus < 6) return 2;
   const groups = read('/proc/self/cgroup').split('\n').map(line => line.match(/^\d+:([^:]*):(.*)$/));
   const unified = existsSync('/sys/fs/cgroup/cgroup.controllers');
   for (const controller of ['cpu', 'memory']) {
@@ -52,7 +53,10 @@ function releaseWorkers() {
       group = dirname(group);
     }
   }
-  return Number(process.env.TOWER_BUILD_JOBS) >= 8 && availableParallelism() >= 12 ? 6 : 4;
+  // Jenkins' release recipe uses four Playwright workers. The reserved CPU
+  // width only prevents the affinity guard from falling to the two-worker
+  // fallback when Node owns the other slice.
+  return 4;
 }
 
 export default defineConfig({

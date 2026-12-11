@@ -1,0 +1,91 @@
+import tower;
+import entity_store;
+import event_abi;
+import event_store;
+import gameplay.player;
+import gameplay.player_wire;
+import gameplay.player_equipment;
+import reference_trace;
+import simulation;
+import simulation_components;
+import switchable_components;
+import ...library.entities;
+import ...library.entity_types;
+import ...library.platform;
+import ...host.memory;
+import ...host.work_portable;
+
+export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected equipment finalizer", 1); }
+
+struct EquipmentRequest { lookup: i32; source: i32; target: i32; }
+struct EquipmentTrial { request: EquipmentRequest; ammo: i32; carried: i32; frame: i32; }
+var trace = reference_trace("INTGINE_EQUIP_TRACE");
+var generate = getenv("INTGINE_EQUIP_INPUT") != null;
+var store = entity_store_create();
+var identity = register_component(CrudeEntityHandle, store);
+var weapons = register_weapons(store);
+var sim: Simulation(i32) = default;
+simulation_initialize(&sim, DefaultSimulationEntityCapacity);
+var holder = crude_entity_store_create(&sim.entities);
+var nodes: Entity*[3];
+for (var i: usize = 0; i < countof(nodes); ++i) {
+    var handle = crude_entity_store_create(&sim.entities);
+    nodes[i] = entity_create(store);
+    add_sim_component(nodes[i], identity, handle);
+    if i < 2 { add_switchable(nodes[i], weapons, default, i == 0); }
+    if i == 1 { crude_entity_store_set_flags(&sim.entities, handle, CrudeEntityFlagPickup); }
+}
+var state: Player = default;
+initialize_player(&state);
+var source = convert(i32, holder.index);
+var gun = convert(i32, sim_component(nodes[0], identity).index);
+var flag = convert(i32, sim_component(nodes[1], identity).index);
+var missing = convert(i32, sim_component(nodes[2], identity).index);
+var requests: EquipmentRequest[14] = {
+    {1, source, gun}, {1, source, flag}, {1, source, missing}, {0, source, missing},
+    {0, source, -32769}, {0, source, -1}, {0, -1, gun}, {1, -1, flag},
+    {0, source, 20}, {0, source, gun}, {0, source, 32767}, {0, source, 32768},
+    {0, source, -32768}, {0, convert(i32, sim.entities.capacity), flag}
+};
+var values: i32[11] = {0, -1, 1, 32767, 32768, -32768, -32769, 65535, 65536, -2147483648, 2147483647};
+var value_count = countof(values);
+for (var step: usize = 0; step < value_count; ++step) {
+    for (var action: usize = 0; action < countof(requests); ++action) {
+        var request = requests[action];
+        var trial: EquipmentTrial = {request: request, ammo: values[step], carried: values[(step + 1) % value_count],
+            frame: convert(i32, step / 2)};
+        if generate {
+            if platform_write(1, bits(u8*, &trial), sizeof trial) != convert(i64, sizeof trial) { trap("truncated equipment request", 1); }
+            continue;
+        }
+        sim.frame = trial.frame;
+        state.remaining_ammo = trial.carried;
+        var first = sim.events.count;
+        var result: EquipResult;
+        if request.lookup != 0 {
+            var node = nodes[request.target - gun];
+            if request.target != missing { sim_component(node, weapons.row).value.maximum_ammo = trial.ammo; }
+            result = equip_player_weapon(&sim, request.source, &state, node, identity, weapons);
+        } else {
+            result = equip_weapon_with_ammo(&sim, request.source, &state, request.target, trial.ammo);
+        }
+        observe(&trace, &result);
+        var packed = player_to_wire(&state);
+        observe(&trace, &packed);
+        var added = convert(i32, sim.events.count - first);
+        observe(&trace, &added);
+        for (var i = first; i < sim.events.count; ++i) {
+            var event: CrudeEvent;
+            if !crude_event_store_try_get(&sim.events, i, &event) { trap("missing equipment event", 1); }
+            var wire = event_wire(&event);
+            observe(&trace, &wire);
+        }
+    }
+}
+for (var i: usize = 0; i < countof(nodes); ++i) { entity_release(nodes[i]); }
+entity_release(identity.entity);
+release_switchable(&weapons);
+if !entity_store_dispose(store) { trap("equipment world retained", 1); }
+simulation_dispose(&sim);
+if !generate && trace.checksum != 1643302495 { trap("player equipment differs from standalone", 1); }
+if !generate && !trace.write { print(1); }

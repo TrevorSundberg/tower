@@ -1,0 +1,62 @@
+import tower;
+import player;
+
+// Packed player records in authored prefabs and the native bridge use little-endian fields.
+struct PlayerWire {
+    speed: u8[sizeof(i64)];
+    sprint_speed: u8[sizeof(i64)];
+    flag_speed: u8[sizeof(i64)];
+    default_weapon: u8[sizeof(i16)];
+    team_relative_index: u8[sizeof(i16)];
+    current_weapon: u8[sizeof(i16)];
+    next_shoot_frame: u8[sizeof(i32)];
+    remaining_ammo: u8[sizeof(i32)];
+    echo_source_round: u8[sizeof(i16)];
+    can_teleport: u8[sizeof(u8)];
+    pickup_indices: u8[sizeof(i16) * PlayerPickupSlots];
+    pickup_count: u8[sizeof(i16)];
+    flag_drop_frames: u8[sizeof(u8)];
+    weapon_before_flag: u8[sizeof(i16)];
+    ammo_before_flag: u8[sizeof(i16)];
+    riding_platform_index: u8[sizeof(i16)];
+    riding_platform_generation: u8[sizeof(i32)];
+    platform_padding: u8[sizeof(i16)];
+}
+
+fn transfer_player_field(T: type, value: T*, bytes: u8*, writing: bool): void {
+    if writing { copy(bytes, bits(u8*, value), sizeof(T)); }
+    else { copy(bits(u8*, value), bytes, sizeof(T)); }
+}
+
+fn transfer_player_record(player: Player*, wire: PlayerWire*, writing: bool): void {
+    transfer_player_field(&player.speed.raw, &wire.speed[0], writing);
+    transfer_player_field(&player.sprint_speed.raw, &wire.sprint_speed[0], writing);
+    transfer_player_field(&player.flag_speed.raw, &wire.flag_speed[0], writing);
+    transfer_player_field(&player.default_weapon.entity_index, &wire.default_weapon[0], writing);
+    transfer_player_field(&player.team_relative_index, &wire.team_relative_index[0], writing);
+    transfer_player_field(&player.current_weapon.entity_index, &wire.current_weapon[0], writing);
+    transfer_player_field(&player.next_shoot_frame, &wire.next_shoot_frame[0], writing);
+    transfer_player_field(&player.remaining_ammo, &wire.remaining_ammo[0], writing);
+    transfer_player_field(&player.echo_source_round, &wire.echo_source_round[0], writing);
+    transfer_player_field(&player.can_teleport, &wire.can_teleport[0], writing);
+    transfer_player_field(&player.pickup_indices, &wire.pickup_indices[0], writing);
+    transfer_player_field(&player.pickup_count, &wire.pickup_count[0], writing);
+    transfer_player_field(&player.flag_drop_frames, &wire.flag_drop_frames[0], writing);
+    transfer_player_field(&player.weapon_before_flag.entity_index, &wire.weapon_before_flag[0], writing);
+    transfer_player_field(&player.ammo_before_flag, &wire.ammo_before_flag[0], writing);
+    transfer_player_field(&player.riding_platform.index, &wire.riding_platform_index[0], writing);
+    transfer_player_field(&player.riding_platform.generation, &wire.riding_platform_generation[0], writing);
+    transfer_player_field(&player.platform_padding, &wire.platform_padding[0], writing);
+}
+
+fn player_from_wire(wire: PlayerWire*): Player {
+    var result: Player = default;
+    transfer_player_record(&result, wire, false);
+    return result;
+}
+
+fn player_to_wire(player: Player*): PlayerWire {
+    var result: PlayerWire;
+    transfer_player_record(player, &result, true);
+    return result;
+}

@@ -1,0 +1,56 @@
+import tower;
+import health;
+import map_components;
+import match_clock;
+import match_objectives;
+import match_parameters;
+import match_session;
+import .abstractions;
+import .entity_store;
+import .event_payload;
+import .event_store;
+import .simulation;
+import .simulation_components;
+import .switchable_components;
+import ....library.entities;
+import ....library.entity_types;
+
+fn match_try_prepare_objectives(W: type, sim: Simulation(W)*, settings: GameplaySettings*, view: ObjectiveEntities,
+    refill_generators: bool): bool {
+    var starting: i32;
+    if !gameplay_target(settings, CrudeGameMode.DestroyTheGenerator, sim.start.match_mode, &starting) { return false; }
+    for (var slot = crude_entity_store_find_next_with_flags(&sim.entities, CrudeEntityGenerator, 0); slot >= 0;
+        slot = crude_entity_store_find_next_with_flags(&sim.entities, CrudeEntityGenerator, slot + 1)) {
+        var node = objective_bound_node(&sim.entities, view, convert(usize, slot));
+        if node == null || entity_component_get(node, view.kinds.health.entity) == null { return false; }
+        if !health_try_set(sim, view.kinds, node, EventKind.MaxHealthUpdated, starting) { return false; }
+        if refill_generators && !health_try_set(sim, view.kinds, node, EventKind.HealthUpdated, starting) { return false; }
+    }
+    for (var slot = crude_entity_store_find_next_with_flags(&sim.entities, CrudeEntityPylon, 0); slot >= 0;
+        slot = crude_entity_store_find_next_with_flags(&sim.entities, CrudeEntityPylon, slot + 1)) {
+        var node = objective_bound_node(&sim.entities, view, convert(usize, slot));
+        if node == null { return false; }
+        var owner = entity_component_get(node, view.owners.row.entity);
+        if owner == null { return false; }
+        bits(SwitchableValue(MapOwner)*, entity_component_data(owner)).value.team_index = -1;
+    }
+    return true;
+}
+
+fn match_try_enter_pregame(W: type, Player: type, sim: Simulation(W)*, source: CrudeEntityId,
+    session: MatchSession*, enabled_players: ComponentKind(Player), view: ObjectiveEntities): bool {
+    session.phase = MatchPhase.PreGame;
+    session.round = -1;
+    session.start_frame = sim.frame;
+    var start: GameStartData = {rounds: session.settings.rounds};
+    simulation_emit(sim, EventKind.GameStart, source, crude_entity_id(-1, -1), start, CrudeEventDeliveryMode.AuthoritativeOnly);
+    var count = entity_query_count(enabled_players.entity);
+    for (var i: usize = 0; i < count; ++i) {
+        var player = entity_component_owner(entity_query_at(enabled_players.entity, i));
+        var identity = entity_component_get(player, view.kinds.identity.entity);
+        if identity == null || !crude_entity_store_is_valid(&sim.entities, *bits(CrudeEntityHandle*, entity_component_data(identity))) ||
+            entity_component_get(player, view.kinds.health.entity) == null { return false; }
+        if !health_try_set(sim, view.kinds, player, EventKind.MaxHealthUpdated, session.settings.starting_health) { return false; }
+    }
+    return match_try_prepare_objectives(sim, &session.settings, view, false);
+}

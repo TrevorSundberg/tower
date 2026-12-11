@@ -1,4 +1,4 @@
 import tower;
 fn sum(count:usize):i32 { var total:i32=0; for(var i=0..4){total+=i;} for (var j: usize = 1 .. count) { for(var k=j..count){total+=1;} } var lanes:u8[3]; for(var l=0..countof(lanes)){total+=1;} return total; }
 fn offset():usize{return offsetof(Header,payload);}
-fn bytes(value:u32):usize{return sizeof( value );}
+fn bytes(value:u32):usize{return sizeof   value+sizeof * &value;}

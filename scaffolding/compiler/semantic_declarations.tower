@@ -2354,7 +2354,6 @@ fn sem_declaration_report(c: SemanticContext*, node: void*): void {
     var chain: u8* = "";
     var constructor = false;
     for(var i: usize = 0; i < cycle.length; i++) {
-        if i != 0 { chain = sem_cat(c, chain, " -> "); }
         var task = work_task(&c.queries, cycle.data[i]);
         var subject = task.subject;
         if task.query == TypeConstructionQuery {
@@ -2367,6 +2366,8 @@ fn sem_declaration_report(c: SemanticContext*, node: void*): void {
         var value = sem_get(subject);
         var name = value != null ? sem_name(value) : sem_identifier(c, sem_member(subject, "name") ?? subject);
         if !sem_ok(c) { return; }
+        if name[0] == 0 { continue; }
+        if chain[0] != 0 { chain = sem_cat(c, chain, " -> "); }
         chain = sem_cat(c, chain, name);
         if !sem_ok(c) { return; }
     }

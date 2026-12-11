@@ -143,6 +143,7 @@ package_target_inputs() {
 prepare_native_inputs() {
   release_phase_boundary 'native compiler and resources'
   bash playground/scripts/build-native.sh -DTOWER_DRIVER_TESTS=ON -DTOWER_FORMAT_TESTS=ON -DTOWER_EXECUTION_TESTS=ON
+  cmake --build "$native" --target tower-driver-tests --parallel "$TOWER_BUILD_JOBS"
   package_target_inputs
   release_phase_boundary
 }
@@ -165,7 +166,11 @@ prepare_site() {
 }
 check_browser_release() {
   release_phase_boundary 'Playwright'
-  bash playground/scripts/check-release-browser.sh --reporter=list
+  if [[ -n ${browser_cpus:-} ]]; then
+    taskset -c "$browser_cpus" bash playground/scripts/check-release-browser.sh --reporter=list
+  else
+    bash playground/scripts/check-release-browser.sh --reporter=list
+  fi
   release_phase_boundary
 }
 check_deployment() {
@@ -222,9 +227,9 @@ check_node() {
   [[ -x "$packager" ]]
   release_phase_boundary 'Node tests'
   if [[ -n ${verification_cpus:-} ]]; then
-    TOWER_PLAYGROUND_ASSET_PACKAGER="$packager" TOWER_REQUIRE_THREADS=1 taskset -c "$verification_cpus" npm run test:node --prefix playground
+    TOWER_PLAYGROUND_ASSET_PACKAGER="$packager" TOWER_REQUIRE_THREADS=1 taskset -c "$verification_cpus" nice -n 10 npm run test:node --prefix playground
   else
-    TOWER_PLAYGROUND_ASSET_PACKAGER="$packager" TOWER_REQUIRE_THREADS=1 npm run test:node --prefix playground
+    TOWER_PLAYGROUND_ASSET_PACKAGER="$packager" TOWER_REQUIRE_THREADS=1 nice -n 10 npm run test:node --prefix playground
   fi
   release_phase_boundary
 }
@@ -235,9 +240,9 @@ check_browser_exports() {
 }
 if (( budget >= 12 )); then
   # Bound Node worker discovery on machines whose CPU quota is smaller than their affinity mask.
-  # Reserve six CPUs for Chromium and one for handoffs on a twelve-slot executor.
-  verification_cpus=$(python3 -c 'import os; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:5])))')
-  export verification_cpus repo sdk llvm_bin llvm_lib native core_state bootstrap budget started core_budget
+  # Reserve four CPUs for Node's four test processes and leave eight for Chromium.
+  read -r verification_cpus browser_cpus browser_cpu_count < <(python3 -c 'import os; cpus=sorted(os.sched_getaffinity(0)); browser=cpus[4:]; print(",".join(map(str, cpus[:4])), ",".join(map(str, browser)), len(browser))')
+  export verification_cpus browser_cpus browser_cpu_count repo sdk llvm_bin llvm_lib native core_state bootstrap budget started core_budget
   export -f core_clock run_core package_target_inputs prepare_native_inputs prepare_reactors check_bootstrap_comparison prepare_site check_browser_release check_deployment check_platforms check_handoffs check_node check_browser_exports release_phase_boundary release_failure
   export release_phase phase_started
   # GNU timeout owns a separate process group. Forward a signal addressed to
@@ -279,7 +284,8 @@ comparison: native-inputs
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" comparison "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=2 check_bootstrap_comparison
 platforms: core reactors
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" platforms "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=1 check_platforms
-handoffs: core
+# The Windows package invokes the prepared driver to generate its C cases.
+handoffs: native-inputs
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" handoffs "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=2 check_handoffs
 browser: site
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" browser "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$$((budget - 4)) check_browser_release

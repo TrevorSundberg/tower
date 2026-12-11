@@ -1,0 +1,59 @@
+import tower;
+import health;
+import map_components;
+import match_clock;
+import match_scoring;
+import match_session;
+import .abstractions;
+import .entity_store;
+import .simulation;
+import .simulation_components;
+import .switchable_components;
+import ....library.entity_api;
+import ....library.entity_types;
+
+// The caller keeps the slot-to-node view and its ECS owners live through this
+// update. Check the binding before reading payloads from a reused slot.
+struct ObjectiveEntities {
+    nodes: Entity**;
+    count: usize;
+    kinds: HealthKinds;
+    owners: SwitchableKind(MapOwner);
+}
+
+fn objective_bound_node(store: CrudeEntityStore*, view: ObjectiveEntities, index: usize): Entity* {
+    if index >= store.capacity || index >= view.count || view.nodes == null || view.nodes[index] == null { return null; }
+    var node = view.nodes[index];
+    var identity = entity_component_get(node, view.kinds.identity.entity);
+    if identity == null { return null; }
+    var bound = bits(CrudeEntityHandle*, entity_component_data(identity));
+    if bound.index != index || !crude_entity_store_is_valid(store, *bound) { return null; }
+    return node;
+}
+
+fn match_try_update_map_objective(W: type, sim: Simulation(W)*, source: CrudeEntityId,
+    session: MatchSession*, view: ObjectiveEntities): bool {
+    if session.phase != MatchPhase.InRound { return true; }
+    var generators = session.game == CrudeGameMode.DestroyTheGenerator;
+    if !generators && session.game != CrudeGameMode.Pylons { return true; }
+    var flag = generators ? CrudeEntityGenerator : CrudeEntityPylon;
+    var winner: i32 = -1;
+    for (var slot = crude_entity_store_find_next_with_flags(&sim.entities, flag, 0); slot >= 0;
+        slot = crude_entity_store_find_next_with_flags(&sim.entities, flag, slot + 1)) {
+        var node = objective_bound_node(&sim.entities, view, convert(usize, slot));
+        if node == null { return false; }
+        if generators {
+            var health = entity_component_get(node, view.kinds.health.entity);
+            if health == null { return false; }
+            if bits(Health*, entity_component_data(health)).current > 0 { continue; }
+        }
+        var owner = entity_component_get(node, view.owners.row.entity);
+        if owner == null { return false; }
+        var team = convert(i32, bits(SwitchableValue(MapOwner)*, entity_component_data(owner)).value.team_index);
+        if generators { winner = team == 0 ? 1 : 0; break; }
+        if team < 0 || (winner >= 0 && team != winner) { return true; }
+        winner = team;
+    }
+    if winner >= 0 { match_end_with_winner(sim, source, session, winner); }
+    return true;
+}
