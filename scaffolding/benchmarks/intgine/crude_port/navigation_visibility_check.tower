@@ -1,0 +1,115 @@
+import tower;
+import asset_bytes;
+import navigation_fixture;
+import navigation_mesh;
+import reference_trace;
+import .fixed_point.fixed_q32;
+import .fixed_point.fixed_vec2;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.intgine.navigation_abi;
+import ...library.intgine.navigation_visibility;
+import ...library.platform;
+
+fn visibility_point(x: i32, y: i32): MeshPoint {
+    return {x: route_fixed(fixed_q32_from_int(x).raw), y: route_fixed(fixed_q32_from_int(y).raw)};
+}
+fn visibility_scene(payload: AssetPayload*): void {
+    var root: MeshRoot = default;
+    root.version = route_int(MeshVersion); root.width = route_int(3); root.height = route_int(2);
+    root.minimum = visibility_point(-3, -2);
+    root.cell_size = route_fixed(2 * FixedQ32Unit); root.agent_radius = route_fixed(FixedQ32Unit);
+    root.clearance = root.agent_radius;
+    var shapes: MeshOccluder[MeshMaximumOccluders] = default;
+    var last = countof(shapes) - 1;
+    shapes[0] = {position: visibility_point(-1, 0), minimum: visibility_point(-2, -1),
+        maximum: visibility_point(0, 1), radius: route_fixed(FixedQ32Unit), mask: route_int(1), ..default};
+    shapes[63] = {minimum: visibility_point(-1, -2), maximum: visibility_point(1, 2),
+        half_width: route_fixed(FixedQ32Unit), half_height: route_fixed(FixedQ32Unit / 4),
+        cosine: route_fixed(FixedQ32Unit), mask: route_int(2), ..default};
+    shapes[64] = {position: visibility_point(0, 1), minimum: visibility_point(-1, 0), maximum: visibility_point(1, 2),
+        half_width: route_fixed(FixedQ32Unit), half_height: route_fixed(FixedQ32Unit / 2),
+        sine: route_fixed(FixedQ32Unit * 4 / 5), cosine: route_fixed(FixedQ32Unit * 3 / 5), mask: route_int(4), ..default};
+    shapes[last] = {position: visibility_point(2, 1), minimum: visibility_point(1, 0), maximum: visibility_point(3, 2),
+        radius: route_fixed(FixedQ32Unit / 2), mask: route_int(-2147483648), ..default};
+
+    var offsets: MeshInt[7] = default;
+    var per_cell: i32[5] = {0, 63, 63, 64, convert(i32, last)};
+    var indices: MeshInt[(countof(offsets) - 1) * countof(per_cell)] = default;
+    if !asset_begin(payload, sizeof(MeshRoot)) { trap("cannot construct visibility mesh", 1); }
+    var empty: MeshRange = {offset: route_int(convert(i32, sizeof(MeshRoot))), ..default};
+    root.vertices = empty; root.polygons = empty; root.links = empty; root.bucket_polygons = empty; root.next_exits = empty;
+    root.offsets = append_span(payload, &offsets[0], convert(i32, countof(offsets)));
+    for (var i: usize = 0; i < countof(offsets); ++i) { offsets[i] = route_int(convert(i32, i * countof(per_cell))); }
+    for (var i: usize = 0; i < countof(indices); ++i) { indices[i] = route_int(per_cell[i % countof(per_cell)]); }
+    // One sparse cell deliberately omits the circle. Its index and the full scan have distinct observable results.
+    indices[4 * countof(per_cell)] = route_int(1);
+    root.occluders = append_span(payload, &shapes[0], convert(i32, countof(shapes)));
+    root.occluder_offsets = append_span(payload, &offsets[0], convert(i32, countof(offsets)));
+    root.occluder_indices = append_span(payload, &indices[0], convert(i32, countof(indices)));
+    copy(payload.bytes.data, bits(u8*, &root), sizeof(MeshRoot));
+}
+fn visibility_write(data: u8*, length: usize): void {
+    if platform_write(1, data, length) != convert(i64, length) { trap("incomplete visibility fixture", 1); }
+}
+var payload: AssetPayload = default;
+visibility_scene(&payload);
+defer bytes_dispose(&payload.bytes);
+var mesh: NavigationMeshView = default;
+if !mesh_open({data: payload.bytes.data, length: payload.bytes.length, root_size: sizeof(MeshRoot)}, &mesh) {
+    trap("visibility fixture rejected", 1);
+}
+if getenv("INTGINE_VISIBILITY_BAD_COUNT") != null {
+    ++mesh.occluders.count;
+    print(nav_visible(&mesh, default, default, -1));
+    return;
+}
+var encoded: ByteBuffer = default;
+var schema = navigation_asset_schema();
+var handle: IntgineNavHandle* = null;
+if !asset_encode(&payload, payload.bytes.data, &schema, &encoded) { trap("cannot encode visibility fixture", 1); }
+var opened = intgine_navigation_open_v1(encoded.data, convert(u32, encoded.length), &handle);
+bytes_dispose(&encoded);
+if opened != 1 || handle == null { trap("visibility ABI rejected a valid asset", 1); }
+defer intgine_navigation_close_v1(handle);
+if intgine_navigation_visible_v1(null, 0, 0, 0, 0, 0) != -1 { trap("missing mesh handle accepted", 1); }
+var points: FixedVec2[21] = default;
+var unit = FixedQ32Unit;
+var coordinates: i32[32] = {-4, -3, -3, -2, -2, 0, -1, 1, -1, -1, -1, 0, 0, 0, 0, -2,
+    0, 2, 1, 1, 2, 1, 2, 0, 3, 0, 3, 2, 1, -1, 4, 3};
+for (var i: usize = 0; i < countof(coordinates) / 2; ++i) {
+    points[i] = {x: fixed_q32_from_int(coordinates[2*i]), y: fixed_q32_from_int(coordinates[2*i+1])};
+}
+points[16] = {x: {raw: -unit}, y: {raw: unit + 1}};
+points[17] = {x: {raw: 2 * unit}, y: {raw: unit / 2}};
+points[18] = {x: {raw: 2 * unit - 1}, y: {raw: unit / 2 - 1}};
+points[19] = {x: {raw: 3 * unit - 1}, y: {raw: 2 * unit - 1}};
+points[20] = {x: {raw: FixedQ32Min}, y: {raw: FixedQ32Max}};
+var masks: i32[7] = {0, 1, 2, 4, -2147483648, 7, -1};
+var inputs = getenv("INTGINE_VISIBILITY_INPUTS") != null;
+var trace = reference_trace("INTGINE_VISIBILITY_TRACE");
+if inputs {
+    var size = convert(i32, payload.bytes.length);
+    visibility_write(bits(u8*, &size), sizeof(i32)); visibility_write(payload.bytes.data, payload.bytes.length);
+    var count = convert(i32, countof(points) * countof(points) * countof(masks));
+    visibility_write(bits(u8*, &count), sizeof(i32));
+}
+for (var a: usize = 0; a < countof(points); ++a) {
+    for (var b: usize = 0; b < countof(points); ++b) {
+        for (var m: usize = 0; m < countof(masks); ++m) {
+            if inputs {
+                visibility_write(bits(u8*, &points[a]), sizeof(FixedVec2)); visibility_write(bits(u8*, &points[b]), sizeof(FixedVec2));
+                visibility_write(bits(u8*, &masks[m]), sizeof(i32));
+            } else {
+                var indexed = nav_visible(&mesh, points[a], points[b], masks[m]);
+                var linear = nav_visible_linear(&mesh, points[a], points[b], masks[m]);
+                var foreign = intgine_navigation_visible_v1(handle, points[a].x.raw, points[a].y.raw,
+                    points[b].x.raw, points[b].y.raw, masks[m]);
+                if foreign != (indexed ? 1 : 0) { trap("native ABI visibility differs", 1); }
+                observe(&trace, &indexed); observe(&trace, &linear);
+            }
+        }
+    }
+}
+if !inputs && trace.checksum != 1108411052 { trap("visibility differs from standalone navigation", 1); }
+if !inputs && !trace.write { print(1); }

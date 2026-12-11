@@ -1,0 +1,94 @@
+import tower;
+import gameplay.bot_targets;
+import gameplay.health;
+import gameplay.ghost_state;
+import gameplay.map_components;
+import abstractions;
+import entity_store;
+import physics.colliders;
+import reference_trace;
+import simulation_components;
+import switchable_components;
+import transform_store;
+import .fixed_point.fixed_q32;
+import .fixed_point.fixed_vec2;
+import ...host.memory;
+import ...host.work_portable;
+import ...library.entities;
+
+export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected target finalizer", 1); }
+struct TargetScene { nodes: Entity*[6]; }
+fn target_node(scene: TargetScene*, handle: CrudeEntityHandle): Entity* { return scene.nodes[handle.index]; }
+
+var trace = reference_trace("INTGINE_BOT_TARGETS_TRACE");
+for (var sample: i32 = 0; sample < 32; ++sample) {
+    var scene: TargetScene = default;
+    var ecs = entity_store_create();
+    var kinds: BotTargetKinds = {health: register_component(Health, ecs), owners: register_map_owners(ecs),
+        ghosts: {circles: register_switchable(CircleShape, ecs, null), points: register_switchable(SweptPointShape, ecs, null)}};
+    var entities: CrudeEntityStore = default;
+    var transforms: CrudeTransformStore = default;
+    crude_entity_store_init(&entities, countof(scene.nodes) + 1);
+    crude_transform_store_init(&transforms, entities.capacity);
+    if sample == 0 && getenv("INTGINE_TARGET_BAD_INDEX") != null {
+        print(bot_target_alive(&entities, crude_entity_id(convert(i32, entities.capacity), 1), &scene, target_node, kinds));
+        return;
+    }
+    if sample == 0 && getenv("INTGINE_TARGET_MISSING_OWNER") != null {
+        print(bot_is_enemy(entity_create(ecs), 0, kinds));
+        return;
+    }
+    for (var i: usize = 0; i < countof(scene.nodes); ++i) {
+        var lane = convert(i32, i);
+        var handle = ensure_sim_entity(&entities, lane, -1, -1, true);
+        var node = entity_create(ecs); scene.nodes[i] = node;
+        var owner = add_switchable(node, kinds.owners, default, true);
+        owner.team_index = convert(i16, lane % 3 - 1);
+        set_component_enabled(node, kinds.owners, (lane + sample) % 5 != 0);
+        if lane % 3 != 0 { add_sim_component(node, kinds.health, {current: convert(i16, (lane + sample) % 3 - 1), ..default}); }
+        if lane % 2 == 0 {
+            var circle = add_switchable(node, kinds.ghosts.circles, default, (lane + sample) % 3 != 0);
+            circle.flags = (lane + sample) % 4 == 0 ? 2 : 0;
+        } else {
+            var point = add_switchable(node, kinds.ghosts.points, default, (lane + sample) % 3 == 0);
+            point.flags = (lane + sample) % 4 == 0 ? 1 : 0;
+        }
+        var flags = lane % 2 == 0 ? CrudeEntityGenerator : CrudeEntityPylon;
+        if (sample & 1) != 0 && lane >= 4 { flags = CrudeEntityHill; }
+        crude_entity_store_set_flags(&entities, handle, flags);
+        var position: FixedVec2 = {x: fixed_q32_from_int(lane % 3 - 1), y: fixed_q32_from_int(lane / 3 - 1)};
+        crude_transform_store_add(&transforms, handle, {position: position, ..default});
+    }
+    if (sample & 8) != 0 {
+        crude_entity_store_set_parent(&entities, {index: 0, generation: entities.generations[0]},
+            {index: 5, generation: entities.generations[5]});
+    }
+    for (var i: usize = 0; i < countof(scene.nodes); ++i) {
+        var enabled = !((i == 3 && (sample & 2) != 0) || (i == 4 && (sample & 4) != 0));
+        crude_entity_store_set_enabled(&entities, {index: i, generation: entities.generations[i]}, enabled);
+    }
+    for (var i: i32 = -1; i <= convert(i32, countof(scene.nodes)); ++i) {
+        for (var generation: i32 = 1; generation <= 2; ++generation) {
+            var alive = bot_target_alive(&entities, crude_entity_id(i, generation), &scene, target_node, kinds);
+            observe(&trace, &alive);
+        }
+    }
+    for (var team: i32 = -1; team <= 1; ++team) {
+        for (var i: usize = 0; i < countof(scene.nodes); ++i) {
+            var enemy = bot_is_enemy(scene.nodes[i], team, kinds);
+            observe(&trace, &enemy);
+        }
+        for (var pos: i32 = -2; pos <= 2; ++pos) {
+            var position: FixedVec2 = {x: fixed_q32_from_int(pos), y: {raw: (sample & 16) == 0 ? 0 : FixedQ32Unit / 2}};
+            var target = bot_default_target(&entities, &transforms, &scene, target_node, kinds, team, position);
+            observe(&trace, &target.index); observe(&trace, &target.generation);
+        }
+    }
+    for (var i: usize = 0; i < countof(scene.nodes); ++i) { entity_release(scene.nodes[i]); }
+    release_switchable(&kinds.ghosts.circles); release_switchable(&kinds.ghosts.points);
+    release_switchable(&kinds.owners); entity_release(kinds.health.entity);
+    if !entity_store_dispose(ecs) { trap("target world retained", 1); }
+    crude_transform_store_dispose(&transforms); crude_entity_store_dispose(&entities);
+}
+if trace.checksum != 3803569214 { trap("bot target queries differ from the standalone reference", 1); }
+if !trace.write { print(1); }

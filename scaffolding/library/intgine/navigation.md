@@ -13,10 +13,14 @@ typedef struct IntgineNavHandle IntgineNavHandle;
 int32_t intgine_navigation_open_v1(const uint8_t *asset, uint32_t size, IntgineNavHandle **out);
 int32_t intgine_navigation_find_v1(IntgineNavHandle *handle, int64_t sx, int64_t sy,
     int64_t dx, int64_t dy, int64_t portal_cost, int64_t ox, int64_t oy, uint8_t *out, uint32_t capacity);
+int32_t intgine_navigation_visible_v1(IntgineNavHandle *handle, int64_t sx, int64_t sy,
+    int64_t dx, int64_t dy, int32_t layers);
 void intgine_navigation_close_v1(IntgineNavHandle *handle);
 ```
 
 Initialize the handle slot to null. Open copies the encoded bytes, checks the schema and payload digest, then validates the navigation arrays. It returns 1 on success. The caller can immediately release the original bytes. Find returns 1 for a completed query, including a valid incomplete or nearest-reachable path. A zero return preserves the caller's output. Supply at least 162 writable bytes. Multiple callers can read a live handle using independent output buffers. Join them before closing the handle once.
+
+Visibility returns 1 for a clear segment, 0 for an obstruction on a selected layer and -1 for a null handle. It reads the same mesh as pathfinding and keeps the visited set private to the call.
 
 | Byte offset | Packed little-endian value |
 | ---: | --- |
@@ -36,7 +40,7 @@ bootstrap/linux-x64/towerc scaffolding/library/intgine/navigation_abi.tower \
   --library --emit llvm-optimized --target x86_64-unknown-linux-gnu --cc clang-19 --jobs 1 -o "$out/navigation.ll"
 llvm-link "$out/navigation.ll" bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o "$out/linked.bc"
 opt -passes='internalize,globaldce,default<O2>' \
-  -internalize-public-api-list=intgine_navigation_open_v1,intgine_navigation_find_v1,intgine_navigation_close_v1 \
+  -internalize-public-api-list=intgine_navigation_open_v1,intgine_navigation_find_v1,intgine_navigation_visible_v1,intgine_navigation_close_v1 \
   "$out/linked.bc" -o "$out/public.bc"
 llc -relocation-model=pic -filetype=obj "$out/public.bc" -o "$out/navigation.o"
 clang-19 -shared -Wl,-z,defs -Wl,-soname,libintgine_navigation.so.1 \
@@ -50,6 +54,7 @@ The normal Jenkins native language stage compiles and runs the projection, routi
 | --- | --- | --- |
 | `navigation_projection_check.tower` | `INTGINE_PROJECTION_INPUTS` | `INTGINE_PROJECTION_TRACE` |
 | `navigation_routes_check.tower` | `INTGINE_ROUTE_INPUTS` | `INTGINE_ROUTE_TRACE` |
+| `navigation_visibility_check.tower` | `INTGINE_VISIBILITY_INPUTS` | `INTGINE_VISIBILITY_TRACE` |
 | `navigation_path_check.tower` | `INTGINE_PATH_INPUTS` | `INTGINE_PATH_TRACE` for fields, `INTGINE_PATH_ABI_TRACE` for packed native results |
 
 Set one stream variable per invocation. Each fixture also checks the checksum of the matching output from the pinned C# reference. The mesh inputs, costs and points are generated. A complete running match, level baking, gameplay scheduling and Unity Editor integration are separate verification tasks.

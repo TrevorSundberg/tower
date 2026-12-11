@@ -140,12 +140,14 @@ test('checked script generations publish after VFS edits and preserve ordinary h
   const host = page.locator('#execution-output'), guest = page.locator('#script-result');
   const input = page.locator('#program-input');
   await expect(input).toHaveValue('P0');
+  // Import restores stdin before the cold compiler and all selected backends finish.
+  // Wait for this archive's recorded guest before inspecting its committed stdout.
+  await expect(guest).toHaveText('Recorded · generation 1 · value 21 · 1 guest entry · 1 compilation', {timeout:30000});
+  await expect(page.locator('#execution-status')).toContainText('Finished', {timeout:30000});
   await expect(host).toHaveText('Host started\n');
-  await expect(page.locator('#execution-status')).toContainText('Finished');
   // Hold the actual committed text node. Replacing stdout with identical text
   // following a second ordinary host invocation must fail this check.
   await host.evaluate(el => {window.committedHostLine = el.firstChild;});
-  await expect(guest).toHaveText('Recorded · generation 1 · value 21 · 1 guest entry · 1 compilation');
   await input.fill('P1');
   await expect(guest).toHaveText('Input repair · generation 1 · value 21 · 0 guest entries · 1 compilation');
   await input.fill('Q1');

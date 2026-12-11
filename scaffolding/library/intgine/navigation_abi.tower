@@ -1,6 +1,7 @@
 import tower;
 import navigation_bundle;
 import navigation_path;
+import navigation_visibility;
 import .sha256;
 import ..benchmarks.intgine.crude_port.asset_bytes;
 import ..benchmarks.intgine.crude_port.navigation_mesh;
@@ -72,4 +73,11 @@ export fn intgine_navigation_find_v1(owner: IntgineNavHandle*, sx: i64, sy: i64,
     var status = bits(u16, bits(i16, path.status));
     wire.status[0] = convert(u8, status & 255); wire.status[1] = convert(u8, status >> 8);
     return 1;
+}
+
+// Shares the immutable mesh handle with pathfinding. The result is -1 for
+// a missing handle, 0 for an obstructed segment and 1 for a clear segment.
+export fn intgine_navigation_visible_v1(owner: IntgineNavHandle*, sx: i64, sy: i64, dx: i64, dy: i64, layers: i32): i32 {
+    if owner == null { return -1; }
+    return nav_visible(&owner.view, {x: {raw: sx}, y: {raw: sy}}, {x: {raw: dx}, y: {raw: dy}}, layers) ? 1 : 0;
 }

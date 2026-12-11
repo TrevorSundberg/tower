@@ -1,0 +1,106 @@
+import tower;
+import navigation_projection;
+import ..benchmarks.intgine.crude_port.navigation_mesh;
+import ..benchmarks.intgine.fixed_point.clamp;
+import ..benchmarks.intgine.fixed_point.extrema;
+import ..benchmarks.intgine.fixed_point.fixed_q32;
+import ..benchmarks.intgine.fixed_point.fixed_vec2;
+
+struct NavClipInterval { first: FixedQ32; last: FixedQ32; }
+
+fn nav_clip_axis(start: FixedQ32, end: FixedQ32, half_size: FixedQ32, interval: NavClipInterval*): bool {
+    var delta = fixed_q32_subtract(end, start);
+    var low = fixed_q32_negate(half_size);
+    if delta.raw == 0 { return start.raw >= low.raw && start.raw <= half_size.raw; }
+    var entry = fixed_q32_divide(fixed_q32_subtract(low, start), delta);
+    var exit = fixed_q32_divide(fixed_q32_subtract(half_size, start), delta);
+    interval.first = fixed_q32_max(interval.first, fixed_q32_min(entry, exit));
+    interval.last = fixed_q32_min(interval.last, fixed_q32_max(entry, exit));
+    return interval.first.raw <= interval.last.raw;
+}
+
+fn nav_occluder_local(offset: FixedVec2, cosine: FixedQ32, sine: FixedQ32): FixedVec2 {
+    return {x: fixed_q32_subtract(fixed_q32_multiply(offset.x, cosine), fixed_q32_multiply(offset.y, sine)),
+        y: fixed_q32_add(fixed_q32_multiply(offset.x, sine), fixed_q32_multiply(offset.y, cosine))};
+}
+
+fn nav_occluder_intersects(shape: MeshOccluder*, start: FixedVec2, end: FixedVec2): bool {
+    var low = nav_point(&shape.minimum);
+    var high = nav_point(&shape.maximum);
+    if fixed_q32_max(start.x, end.x).raw < low.x.raw || fixed_q32_min(start.x, end.x).raw > high.x.raw ||
+        fixed_q32_max(start.y, end.y).raw < low.y.raw || fixed_q32_min(start.y, end.y).raw > high.y.raw { return false; }
+    var center = nav_point(&shape.position);
+    var a = fixed_vec2_subtract(start, center);
+    var b = fixed_vec2_subtract(end, center);
+    var radius: FixedQ32 = {raw: mesh_fixed(&shape.radius)};
+    if radius.raw > 0 {
+        var edge = fixed_vec2_subtract(b, a);
+        var length_squared = fixed_vec2_dot(edge, edge);
+        var t: FixedQ32 = default;
+        if length_squared.raw > 0 {
+            t = fixed_q32_clamp(fixed_q32_divide(fixed_q32_negate(fixed_vec2_dot(a, edge)), length_squared),
+                default, {raw: FixedQ32Unit});
+        }
+        var closest = fixed_vec2_add(a, fixed_vec2_scale(edge, t));
+        return fixed_vec2_dot(closest, closest).raw <= fixed_q32_multiply(radius, radius).raw;
+    }
+    var cosine: FixedQ32 = {raw: mesh_fixed(&shape.cosine)};
+    var sine: FixedQ32 = {raw: mesh_fixed(&shape.sine)};
+    a = nav_occluder_local(a, cosine, sine);
+    b = nav_occluder_local(b, cosine, sine);
+    var clip: NavClipInterval = {last: {raw: FixedQ32Unit}, ..default};
+    return nav_clip_axis(a.x, b.x, {raw: mesh_fixed(&shape.half_width)}, &clip) &&
+        nav_clip_axis(a.y, b.y, {raw: mesh_fixed(&shape.half_height)}, &clip);
+}
+
+fn nav_visible_linear(view: NavigationMeshView*, start: FixedVec2, end: FixedVec2, layers: i32): bool {
+    for (var i: i32 = 0; i < view.occluders.count; ++i) {
+        var shape = &view.occluders.data[i];
+        if (mesh_int(&shape.mask) & layers) != 0 && nav_occluder_intersects(shape, start, end) { return false; }
+    }
+    return true;
+}
+
+var NavVisibilityWordBits: usize = 8 * sizeof(u64);
+struct NavGridPoint { x: i32; y: i32; }
+
+fn nav_visibility_cell(position: FixedVec2, minimum: FixedVec2, size: FixedQ32): NavGridPoint {
+    var offset = fixed_vec2_subtract(position, minimum);
+    return {x: convert(i32, fixed_q32_signed_high_word(fixed_q32_divide(offset.x, size).raw)),
+        y: convert(i32, fixed_q32_signed_high_word(fixed_q32_divide(offset.y, size).raw))};
+}
+
+// The mesh owner validates bucket offsets and indices before granting this read view.
+fn nav_visible(view: NavigationMeshView*, start: FixedVec2, end: FixedVec2, layers: i32): bool {
+    if view.occluders.count > MeshMaximumOccluders { trap("navigation occluder capacity exceeded", 1); }
+    var root = view.root;
+    var minimum = nav_point(&root.minimum);
+    var size: FixedQ32 = {raw: mesh_fixed(&root.cell_size)};
+    var a = nav_visibility_cell(start, minimum, size);
+    var b = nav_visibility_cell(end, minimum, size);
+    var width = mesh_int(&root.width);
+    var height = mesh_int(&root.height);
+    if a.x < 0 || b.x < 0 || a.y < 0 || b.y < 0 || a.x >= width || b.x >= width || a.y >= height || b.y >= height {
+        return nav_visible_linear(view, start, end, layers);
+    }
+    if a.x > b.x { var previous = a.x; a.x = b.x; b.x = previous; }
+    if a.y > b.y { var previous = a.y; a.y = b.y; b.y = previous; }
+
+    var seen: u64[(convert(usize, MeshMaximumOccluders) + NavVisibilityWordBits - 1) / NavVisibilityWordBits] = default;
+    for (var y = a.y; y <= b.y; ++y) {
+        for (var x = a.x; x <= b.x; ++x) {
+            var cell = y * width + x;
+            var limit = mesh_int(&view.occluder_offsets.data[cell + 1]);
+            for (var j = mesh_int(&view.occluder_offsets.data[cell]); j < limit; ++j) {
+                var id = convert(usize, mesh_int(&view.occluder_indices.data[j]));
+                var word = &seen[id / NavVisibilityWordBits];
+                var bit = convert(u64, 1) << convert(u64, id % NavVisibilityWordBits);
+                if (*word & bit) != 0 { continue; }
+                *word |= bit;
+                var shape = &view.occluders.data[id];
+                if (mesh_int(&shape.mask) & layers) != 0 && nav_occluder_intersects(shape, start, end) { return false; }
+            }
+        }
+    }
+    return true;
+}

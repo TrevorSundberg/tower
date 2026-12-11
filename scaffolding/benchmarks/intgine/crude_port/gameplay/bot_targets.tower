@@ -1,0 +1,61 @@
+import tower;
+import ghost_state;
+import health;
+import map_components;
+import .abstractions;
+import .entity_store;
+import .simulation_components;
+import .switchable_components;
+import .transform_store;
+import ..fixed_point.fixed_q32;
+import ..fixed_point.fixed_vec2;
+import ....library.entities;
+import ....library.intgine.navigation_path;
+
+struct BotTargetKinds {
+    health: ComponentKind(Health);
+    owners: SwitchableKind(MapOwner);
+    ghosts: GhostColliders;
+}
+
+fn bot_target_survives(node: Entity*, kinds: BotTargetKinds): bool {
+    var cell = entity_component_get(node, kinds.health.entity);
+    if cell != null && bits(Health*, entity_component_data(cell)).current <= 0 { return false; }
+    return !entity_is_ghost(node, kinds.ghosts);
+}
+
+fn bot_target_alive(C: type, entities: CrudeEntityStore*, id: CrudeEntityId, context: C*,
+    resolve: function(Entity*, C*, CrudeEntityHandle), kinds: BotTargetKinds): bool {
+    if id.index < 0 { return false; }
+    var index = convert(usize, id.index);
+    if index >= entities.capacity { trap("bot target index out of range", 1); }
+    var handle: CrudeEntityHandle = {index: index, generation: id.generation};
+    if !crude_entity_store_is_valid(entities, handle) || !entities.enabled[index] { return false; }
+    return bot_target_survives(resolve(context, handle), kinds);
+}
+
+fn bot_is_enemy(node: Entity*, team: i32, kinds: BotTargetKinds): bool {
+    var owner = sim_component(node, kinds.owners.row);
+    return convert(i32, owner.value.team_index) != team && bot_target_survives(node, kinds);
+}
+
+fn bot_default_target(C: type, entities: CrudeEntityStore*, transforms: CrudeTransformStore*, context: C*,
+    resolve: function(Entity*, C*, CrudeEntityHandle), kinds: BotTargetKinds, team: i32, position: FixedVec2): CrudeEntityId {
+    var hill = crude_entity_store_find_next_with_flags(entities, CrudeEntityHill, 0);
+    if hill >= 0 { return crude_entity_id(hill, entities.generations[hill]); }
+    var best = crude_entity_id(-1, -1);
+    var nearest = FixedQ32Max;
+    var objectives = CrudeEntityGenerator | CrudeEntityPylon;
+    for (var slot = crude_entity_store_find_next_with_flags(entities, objectives, 0); slot >= 0;
+        slot = crude_entity_store_find_next_with_flags(entities, objectives, slot + 1)) {
+        var handle: CrudeEntityHandle = {index: convert(usize, slot), generation: entities.generations[slot]};
+        if !bot_is_enemy(resolve(context, handle), team, kinds) { continue; }
+        var pose = crude_transform_store_world(transforms, entities, handle);
+        var distance = nav_distance_squared(position, pose.position).raw;
+        if distance < nearest {
+            nearest = distance;
+            best = crude_entity_id(slot, handle.generation);
+        }
+    }
+    return best;
+}
