@@ -369,9 +369,13 @@ The development run permits installed tools. The restricted run searches only
 the package root and its `tools` directory; the development package must fail at
 linking with `Cannot find tool: clang`. The explicit `expect_missing_clang` mode
 requires all earlier checks to pass and this specific link failure; ordinary
-restricted mode rejects the package. Restricted release verification itself is
-**not passed**. Retire the expected failure when the Tower target runtime and
-bundled linker are integrated.
+restricted mode rejects that development package.
+
+On Debian 12 amd64 with LLVM 19, the native Jenkins lane also builds an offline
+package and runs the strict checks plus direct object linking against its host
+SDK. The build report under `build/distribution/offline.*/` includes the exact
+package inventory and each command's output, status and elapsed time. The guest
+run and the standalone packaging command are in the [platform matrix](platform-target-matrix.md#offline-linux-x64-compiler-candidate).
 
 Run a future candidate through the strict verifier directly:
 

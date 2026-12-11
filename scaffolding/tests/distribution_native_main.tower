@@ -1,0 +1,7 @@
+import tower;
+
+extern fn puts(text: u8*): i32;
+
+export fn main(): i32 {
+    return puts("42") < 0 ? 1 : 0;
+}
