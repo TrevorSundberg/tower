@@ -1,0 +1,189 @@
+import tower;
+import configured.plain;
+import configured.retained;
+import "../../library/bytes.tower";
+import "../../library/bytes_types.tower";
+import "../../library/vector.tower";
+import "../../compiler/host_text.tower";
+import "../../tools/tool_files_posix.tower";
+import "../../tools/tool_process_linux.tower";
+import "../../tools/linux_build_commands.tower" as commands;
+
+extern fn getenv(name: u8*): u8*;
+extern fn exit(status: i32): void;
+extern fn realpath(path: u8*, resolved: u8*): u8*;
+extern fn strdup(text: u8*): u8*;
+extern fn dirname(path: u8*): u8*;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fclose(file: void*): i32;
+extern fn fileno(file: void*): i32;
+extern fn dirfd(directory: void*): i32;
+extern fn flock(fd: i32, operation: i32): i32;
+extern fn perror(name: u8*): void;
+extern fn mkstemp(pattern: u8*): i32;
+extern fn unlink(path: u8*): i32;
+
+struct OpcodeProject {
+    compiler: u8*;
+    directory: u8*;
+    target: u8*;
+    wasm: bool;
+    paths: vector(u8*);
+}
+
+// Arguments to the synchronous compiler and linker borrow these paths until the build ends.
+fn path(p: OpcodeProject*, directory: u8*, name: u8*, suffix: u8*): u8* {
+    var text: ByteBuffer = default;
+    if !tool_join(&text, directory, name) || !bytes_append(&text, suffix, strlen(suffix))
+        || !host_text_terminate(&text) || !vector_push(&p.paths, text.data) {
+        commands.message("Cannot allocate opcode project path\n");
+        exit(1);
+    }
+    return text.data;
+}
+
+fn output(p: OpcodeProject*, name: u8*, suffix: u8*): u8* { return path(p, p.directory, name, suffix); }
+
+fn run(words: u8**): bool {
+    var end: u8*[1] = {null};
+    return commands.run(words, &end[0]);
+}
+
+fn check_runtime(p: OpcodeProject*): bool {
+    var flags: u8*[5] = {"--foundation", "scaffolding/foundation.tower", "--optimized-ir", output(p, "check", ".ll"), null};
+    if !plain_object(p.compiler, "scaffolding/tests/native_opcodes/check.tower", p.target, output(p, "check", ".o"), &flags[0]) { return false; }
+    var copy = strdup(p.compiler);
+    if copy == null { return false; }
+    defer free(copy);
+    var runtime = path(p, dirname(copy), "share/tower/runtime-", p.wasm ? "wasm32.ll" : "linux-x64.ll");
+    var exports = p.wasm ? "-internalize-public-api-list=tower_allocate,tower_reallocate,tower_deallocate,platform_write,tower_trap,malloc,realloc,free"
+        : "-internalize-public-api-list=tower_allocate,tower_reallocate,tower_deallocate,platform_write,tower_trap";
+    var bitcode = output(p, "runtime", ".bc");
+    var optimize: u8*[8] = {"/usr/bin/env", "opt", "-passes=internalize,globaldce,default<O2>", exports, runtime, "-o", bitcode, null};
+    var emit: u8*[8] = {"/usr/bin/env", "llc", "-filetype=obj", "-relocation-model=pic", bitcode, "-o", output(p, "runtime", ".o"), null};
+    return run(&optimize[0]) && run(&emit[0]);
+}
+
+// Keep the extraction and the linker on the same explicit ordered members.
+// Files already in the output directory cannot add a new link input.
+var libc_members: u8*[7] = {"atoi.c.obj", "memcmp.c.obj", "memcpy.c.obj", "memmove.c.obj", "memset.c.obj", "strcmp.c.obj", "strlen.c.obj"};
+
+fn run_with_libc(p: OpcodeProject*, args: u8**, directory: u8*): bool {
+    var members: u8*[8] = default;
+    var i: usize = 0;
+    foreach (var member in &libc_members) {
+        members[i] = directory == null ? member : path(p, directory, member, "");
+        i++;
+    }
+    return commands.run(args, &members[0]);
+}
+
+fn wasm_libc(p: OpcodeProject*, directory: u8*): bool {
+    var libc = getenv("WASI_LIBC");
+    if libc == null || libc[0] == 0 { commands.message("Set WASI_LIBC to the target libc.a\n"); return false; }
+    if !tool_output_parents(path(p, directory, libc_members[0], "")) { return false; }
+    var extract: u8*[7] = {"/usr/bin/env", "llvm-ar", "x", "--output", directory, libc, null};
+    return run_with_libc(p, &extract[0], null);
+}
+
+fn link_fixture(p: OpcodeProject*, name: u8*, libc_dir: u8*): bool {
+    var plain = output(p, name, ".plain.o");
+    var oracle = output(p, name, ".fresh.o");
+    var guest = output(p, name, ".o");
+    var check = output(p, "check", ".o");
+    var runtime = output(p, "runtime", ".o");
+    if !p.wasm {
+        var rename: u8*[13] = {"/usr/bin/env", "llvm-objcopy", "--redefine-sym", "tower_main=fresh_root", "--redefine-sym", "platform_read=fresh_read",
+            "--redefine-sym", "platform_write=fresh_write", "--redefine-sym", "tower_print=fresh_print", plain, oracle, null};
+        var sysroot = getenv("TOWER_SYSROOT");
+        var link: u8*[14] = {p.compiler, "--sysroot", sysroot != null && sysroot[0] != 0 ? sysroot : "/", "--link-executable", check,
+            "--link", guest, "--link", oracle, "--link", runtime, "-o", output(p, name, ""), null};
+        return run(&rename[0]) && run(&link[0]);
+    }
+    // LLVM objcopy cannot rename Wasm symbols. Rebind the ordinary oracle's
+    // four ABI names before object emission, preserving the original module.
+    var scratch = output(p, name, ".XXXXXX");
+    var fd = mkstemp(scratch);
+    if fd < 0 { perror(scratch); return false; }
+    defer unlink(scratch);
+    var rename: u8*[12] = {"/usr/bin/env", "sed", "-e", "s/@tower_main(/@fresh_root(/g", "-e", "s/@platform_read(/@fresh_read(/g",
+        "-e", "s/@platform_write(/@fresh_write(/g", "-e", "s/@tower_print(/@fresh_print(/g", output(p, name, ".plain.ll"), null};
+    var status = tool_process_status(tool_process_output(rename[0], &rename[0], fd));
+    if close(fd) != 0 || status != 0 { return false; }
+    var emit: u8*[7] = {"/usr/bin/env", "llc", "-filetype=obj", "-o", oracle, scratch, null};
+    if !run(&emit[0]) { return false; }
+    var link: u8*[14] = {"/usr/bin/env", "wasm-ld", "--no-entry", "--initial-memory=8388608", "--export=main", "--export=malloc", "--allow-undefined",
+        check, guest, oracle, runtime, "-o", output(p, name, ".wasm"), null};
+    return run_with_libc(p, &link[0], libc_dir);
+}
+
+fn captured(args: u8**, report: u8*, errors: bool): i32 {
+    var file = fopen(report, "wb");
+    if file == null { perror(report); return -1; }
+    var fd = fileno(file);
+    var status = fd < 0 ? -1 : tool_process_status(tool_process_streams(args[0], args, fd, errors ? fd : -1));
+    if fclose(file) != 0 { return -1; }
+    return status;
+}
+
+fn fixture(p: OpcodeProject*, name: u8*, source: u8*, mode: u8*, add: u8*, subtract: u8*, libc_dir: u8*): bool {
+    var ir = output(p, name, ".cells.ll");
+    var ordinary: u8*[5] = {"--foundation", "scaffolding/foundation.tower", "--optimized-ir", output(p, name, ".plain.ll"), null};
+    var recorded: u8*[7] = {"--foundation", "scaffolding/foundation.tower", "--raw-ir", output(p, name, ".raw.ll"), "--optimized-ir", ir, null};
+    if !plain_object(p.compiler, source, p.target, output(p, name, ".plain.o"), &ordinary[0])
+        || retained_object(p.compiler, source, p.target, output(p, name, ".o"), &recorded[0], -1) != 0 { return false; }
+    var verify: u8*[6] = {"/usr/bin/env", "opt", "-passes=verify", "-disable-output", ir, null};
+    if !run(&verify[0]) || !link_fixture(p, name, libc_dir) { return false; }
+    var trace = output(p, name, ".trace");
+    var native: u8*[6] = {output(p, name, ""), mode, add, subtract, "1", null};
+    var wasm: u8*[9] = {"/usr/bin/env", "node", "scaffolding/tests/native_opcodes/wasm_host.mjs", output(p, name, ".wasm"), mode, add, subtract, "1", null};
+    var summary: u8*[6] = {"/usr/bin/env", "tail", "-n", "1", trace, null};
+    return captured(p.wasm ? &wasm[0] : &native[0], trace, false) == 0 && run(&summary[0]);
+}
+
+fn rejected(p: OpcodeProject*, name: u8*, source: u8*): bool {
+    var report = output(p, name, ".log");
+    var file = fopen(report, "wb");
+    if file == null { perror(report); return false; }
+    var fd = fileno(file);
+    var flags: u8*[3] = {"--foundation", "scaffolding/foundation.tower", null};
+    var status = fd < 0 ? -1 : retained_object(p.compiler, source, p.target, output(p, name, ".o"), &flags[0], fd);
+    if fclose(file) != 0 || status <= 0 { commands.message("Missing expected opcode compiler rejection\n"); return false; }
+    var diagnostic: u8*[6] = {"/usr/bin/env", "grep", "-Eq", "Unsupported optimized temporal instruction|Native temporal conditional requires", report, null};
+    return run(&diagnostic[0]);
+}
+
+fn build(): bool {
+    var compiler = getenv("TOWERC") ?? "bootstrap/linux-x64/towerc";
+    var resolved = realpath(compiler, null);
+    if resolved == null { perror(compiler); return false; }
+    defer free(resolved);
+    var p: OpcodeProject = {compiler: resolved, directory: getenv("TOWER_OPCODE_OUTPUT") ?? "build/opcode-check",
+        target: getenv("TOWER_OPCODE_TARGET") ?? "x86_64-pc-linux-gnu", ..default};
+    defer { foreach (var name in &p.paths) { free(name); } vector_dispose(&p.paths); }
+    if p.target[0] == 0 { p.target = "x86_64-pc-linux-gnu"; }
+    p.wasm = strcmp(p.target, "wasm32-unknown-unknown") == 0;
+    if !p.wasm && strcmp(p.target, "x86_64-pc-linux-gnu") != 0 {
+        commands.message("Unsupported opcode check target: "); commands.message(p.target); commands.message("\n"); exit(2);
+    }
+    if !tool_output_parents(output(&p, "check", ".o")) { return false; }
+    var directory = opendir(p.directory);
+    if directory == null { perror(p.directory); return false; }
+    defer closedir(directory);
+    var exclusive: i32 = 2;
+    if flock(dirfd(directory), exclusive) != 0 { perror(p.directory); return false; }
+    if !check_runtime(&p) { return false; }
+    var libc_dir = output(&p, "libc", "");
+    if p.wasm && !wasm_libc(&p, libc_dir) { return false; }
+    if !fixture(&p, "bulk_expression", "scaffolding/tests/whole_program_bulk_expression_fixture.tower", "parser", "41", "83", libc_dir)
+        || !fixture(&p, "parity", "scaffolding/tests/whole_program_parity_fixture.tower", "parity", "12", "14", libc_dir) { return false; }
+    if p.wasm { return true; }
+    var wrong: u8*[6] = {output(&p, "bulk_expression", ""), "parser", "83", "41", "1", null};
+    var report = output(&p, "wrong-dispatch", ".log");
+    var diagnostic: u8*[6] = {"/usr/bin/env", "grep", "-q", "Expected changed site to dispatch", report, null};
+    return captured(&wrong[0], report, true) > 0 && run(&diagnostic[0])
+        && rejected(&p, "branch_arms", "scaffolding/tests/whole_program_branch_arms_fixture.tower")
+        && rejected(&p, "heap_move", "scaffolding/tests/whole_program_heap_move_fixture.tower");
+}
+
+if !build() { commands.message("Opcode project build failed\n"); exit(1); }

@@ -3,16 +3,11 @@ import { createHash } from 'node:crypto';
 import { mkdir, copyFile, readFile, writeFile, readdir, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { bootstrapCompiler, tool, toolPath } from './linux-tool.mjs';
 import { targets, targetInputs } from '../src/targets.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const dist = path.join(root, 'dist');
 const fullDeployment = process.env.TOWER_REQUIRE_BACKENDS === '1';
-// The published tool bootstrap runs on Linux. Windows Node keeps its native
-// esbuild binding and transports tool invocations through the existing WSL host.
-const windows = process.platform === 'win32';
-const toolPath = value => windows ? execFileSync('wsl.exe', ['--exec', 'wslpath', '-a', value], {encoding:'utf8'}).trim() : value;
-const tool = (command, args, options) => windows ? execFileSync('wsl.exe', ['--exec', command, ...args], options) : execFileSync(command, args, options);
 const packager = process.env.TOWER_PLAYGROUND_ASSET_PACKAGER || path.posix.join(tool('bash',
   [toolPath(path.join(root, 'scripts/build-bootstrap.sh')), '--tools', 'package_playground_assets'],
   {encoding:'utf8', stdio:['ignore','pipe','inherit']}).trim(), 'package_playground_assets');
@@ -44,14 +39,7 @@ try {
 } catch (error) { if (error.code !== 'ENOENT') throw error; }
 if (process.env.TOWER_REQUIRE_THREADS === '1' && !threads)
   throw new Error('Threaded deployment requires build-threads.sh.');
-const builtinModules = (await readFile(path.join(root, '../scaffolding/builtin_modules.txt'), 'utf8'))
-  .trimEnd().split(/\r?\n/).map(file => file.slice(0, -path.extname(file).length));
-for (const name of builtinModules) {
-  const destination = path.join(dist, name + '.tower');
-  await mkdir(path.dirname(destination), {recursive:true});
-  await copyFile(path.join(root, '../scaffolding', name + '.tower'), destination);
-}
-await writeFile(path.join(dist, 'builtins.json'), JSON.stringify(builtinModules));
+tool(packager, [toolPath(dist), '--builtins', toolPath(path.join(root, '../scaffolding')), bootstrapCompiler()], {stdio:'inherit'});
 let llvm = false;
 try {
   await copyFile(path.join(root, '../build/browser-wasi-llvm/tower-llvm.wasm'), path.join(dist, 'tower-llvm.wasm'));
@@ -134,7 +122,7 @@ if (fullDeployment) {
   const {collectFirstEdit} = await import('./package-first-edit.mjs');
   await collectFirstEdit();
   const {packageShaders} = await import('./package-shaders.mjs');
-  await packageShaders(dist, builtinModules);
+  await packageShaders(dist);
   tool(packager, [toolPath(dist)], {stdio:'inherit'});
 }
 console.log(`Static playground built: ${dist} (LLVM module ${llvm ? 'included' : 'not built'})`);
