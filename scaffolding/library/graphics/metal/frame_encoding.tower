@@ -5,6 +5,8 @@ import raw_device;
 import gpu_commands_arm64;
 import frame_objects;
 import .timestamp_range;
+import .index_range;
+import .indexed_indirect;
 
 extern fn strcmp(left: u8*, right: u8*): i32;
 
@@ -28,6 +30,7 @@ export fn gpu_begin_render(handle: GpuFrame*, clear_rgb: u32): GpuRenderPass* {
     var encoder = send(frame.command, sel_registerName("renderCommandEncoderWithDescriptor:"), desc);
     if encoder == null { return null; }
     frame.render.commands.encoder = bits(MTLRenderCommandEncoder*, objc_retain(bits(void*, encoder)));
+    frame.render.index_buffer = null;
     return metal_gpu_render_pass(&frame.render.commands);
 }
 
@@ -62,6 +65,45 @@ export fn gpu_bind_render_buffer(pass: GpuRenderPass*, pipeline: GpuRenderPipeli
     var native = metal_native_buffer(buffer);
     send(scope.commands.encoder, scope.set_vertex, native, convert(usize, offset), convert(usize, MetalVertexSlots + binding));
     send(scope.commands.encoder, scope.set_fragment, native, convert(usize, offset), convert(usize, binding));
+}
+
+// MTLIndexType: UInt16 is 0 and UInt32 is 1.
+export fn gpu_set_index_buffer(pass: GpuRenderPass*, buffer: GpuBuffer*, format: u32, offset: u64): void {
+    var scope = bits(MetalRenderScope*, pass);
+    metal_require(scope != null && scope.commands.encoder != null && buffer != null, "Metal index buffer needs an open render pass");
+    var length = convert(u64, metal_get(usize, MTLBuffer, metal_native_buffer(buffer), "length"));
+    metal_require(index_binding_fits(length, format, offset), "Metal index buffer format or offset");
+    scope.index_buffer = metal_native_buffer(buffer);
+    scope.index_type = format == GpuIndexUint16 ? 0 : 1;
+    scope.index_bytes = convert(usize, index_format_bytes(format));
+    scope.index_offset = convert(usize, offset);
+}
+
+var DrawIndexedMessage: type = function(void, MTLRenderCommandEncoder*, ObjcSelector*, usize, usize, usize,
+    MTLBuffer*, usize, usize, i64, usize);
+var DrawIndexedIndirectMessage: type = function(void, MTLRenderCommandEncoder*, ObjcSelector*, usize, usize,
+    MTLBuffer*, usize, MTLBuffer*, usize);
+// The direct draw has no first-index argument; it becomes a byte offset.
+// NSInteger is 64 bits on Apple arm64, the only Metal target here.
+export fn gpu_draw_indexed(pass: GpuRenderPass*, indices: u32, instances: u32, first_index: u32,
+        base_vertex: i32, first_instance: u32): void {
+    var scope = bits(MetalRenderScope*, pass);
+    metal_require(scope != null && scope.index_buffer != null, "Metal indexed draw requires an index buffer");
+    var send = bits(DrawIndexedMessage, objc_msgSend);
+    send(scope.commands.encoder, sel_registerName("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:baseVertex:baseInstance:"),
+        scope.commands.primitive_type, convert(usize, indices), scope.index_type, scope.index_buffer,
+        scope.index_offset + convert(usize, first_index) * scope.index_bytes, convert(usize, instances),
+        convert(i64, base_vertex), convert(usize, first_instance));
+}
+// MTLDrawIndexedPrimitivesIndirectArguments has the IndexedIndirectArguments layout.
+export fn gpu_draw_indexed_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset: u64): void {
+    var scope = bits(MetalRenderScope*, pass);
+    metal_require(scope != null && scope.index_buffer != null && buffer != null && offset % 4 == 0
+        && metal_range(buffer, offset, convert(u64, sizeof(IndexedIndirectArguments))), "Metal indexed indirect draw needs an index buffer and record");
+    var send = bits(DrawIndexedIndirectMessage, objc_msgSend);
+    send(scope.commands.encoder, sel_registerName("drawIndexedPrimitives:indexType:indexBuffer:indexBufferOffset:indirectBuffer:indirectBufferOffset:"),
+        scope.commands.primitive_type, scope.index_type, scope.index_buffer, scope.index_offset,
+        metal_native_buffer(buffer), convert(usize, offset));
 }
 
 export fn gpu_end_render(pass: GpuRenderPass*): void {

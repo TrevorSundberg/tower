@@ -105,6 +105,8 @@ struct MetalRenderScope {
     set_pipeline: ObjcSelector*;
     set_vertex: ObjcSelector*;
     set_fragment: ObjcSelector*;
+    // Metal passes the index buffer with each draw. The binding lasts for the pass.
+    index_buffer: MTLBuffer*; index_type: usize; index_bytes: usize; index_offset: usize;
 }
 // Static package metadata from the inspected compute stage. The batch borrows
 // these strings and owns the verified library, pipelines and storage buffers.
@@ -257,6 +259,7 @@ fn metal_frame(device: MTLDevice*, target: MTLTexture*, drawable: MTLDrawable*, 
     frame.render.set_fragment = sel_registerName("setFragmentBuffer:offset:atIndex:");
     frame.compute.frame = frame;
     frame.compute.commands.selector = frame.commands.dispatch;
+    frame.compute.commands.indirect_selector = frame.commands.dispatch_indirect;
     frame.compute.set_pipeline = sel_registerName("setComputePipelineState:");
     frame.compute.set_buffer = sel_registerName("setBuffer:offset:atIndex:");
     return bits(GpuFrame*, frame);

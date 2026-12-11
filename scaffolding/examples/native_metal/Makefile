@@ -8,7 +8,7 @@ tc := $(kit)/towerc
 runtime := $(kit)/share/tower/runtime-macos-arm64.ll
 triple := arm64-apple-macos11
 flags := --target $(triple) --jobs 1 --bedrock $(sources)/bedrock.tower --foundation $(sources)/foundation.tower
-scenes := indirect vertex_color perspective
+scenes := indirect vertex_color perspective indexed_direct indexed_indirect
 objects := $(addsuffix .o,$(scenes)) pixels.o runtime.o indirect.asan.ll runtime.asan.ll
 apps := $(addsuffix .window,$(scenes))
 sdkroot ?= $(shell xcrun --sdk macosx --show-sdk-path)
@@ -29,6 +29,11 @@ app_vertex_color := $(sources)/examples/playground_vertex_color/main.tower
 vertex_color.ll: $(app_vertex_color)
 app_perspective := $(sources)/examples/shader_vertex_color/webgpu/perspective/main.tower
 perspective.ll: $(app_perspective)
+# The indexed contract fixture draws the bound-color frame through an index buffer.
+app_indexed_direct := $(sources)/tests/gpu_indexed/direct_scene.tower
+indexed_direct.ll: $(app_indexed_direct) $(sources)/tests/gpu_indexed/indexed_colors.tower
+app_indexed_indirect := $(sources)/tests/gpu_indexed/indirect_scene.tower
+indexed_indirect.ll: $(app_indexed_indirect) $(sources)/tests/gpu_indexed/indexed_colors.tower
 $(addsuffix .ll,$(scenes)): %.ll: $(tc)
 	$(tc) $(app_$*) $(flags) --emit llvm-optimized --depfile $@.d -o $@
 

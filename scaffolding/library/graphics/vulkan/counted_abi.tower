@@ -319,6 +319,7 @@ extern fn vkCmdBindVertexBuffers(commandBuffer: VkCommandBufferHandle*, firstBin
 extern fn vkCmdDraw(commandBuffer: VkCommandBufferHandle*, vertexCount: u32, instanceCount: u32, firstVertex: u32, firstInstance: u32): void;
 extern fn vkCmdDrawIndirect(commandBuffer: VkCommandBufferHandle*, buffer: VkBufferHandle*, offset: u64, drawCount: u32, stride: u32): void;
 extern fn vkCmdDispatch(commandBuffer: VkCommandBufferHandle*, groupCountX: u32, groupCountY: u32, groupCountZ: u32): void;
+extern fn vkCmdDispatchIndirect(commandBuffer: VkCommandBufferHandle*, buffer: VkBufferHandle*, offset: u64): void;
 extern fn vkCmdCopyBuffer(commandBuffer: VkCommandBufferHandle*, srcBuffer: VkBufferHandle*, dstBuffer: VkBufferHandle*, regionCount: u32, pRegions: VkBufferCopy*): void;
 extern fn vkCmdUpdateBuffer(commandBuffer: VkCommandBufferHandle*, dstBuffer: VkBufferHandle*, dstOffset: u64, dataSize: u64, pData: void*): void;
 extern fn vkCmdPushConstants(commandBuffer: VkCommandBufferHandle*, layout: VkPipelineLayoutHandle*, stageFlags: u32, offset: u32, size: u32, pValues: void*): void;

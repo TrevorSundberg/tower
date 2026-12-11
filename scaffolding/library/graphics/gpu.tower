@@ -1,5 +1,7 @@
 import tower;
 import draw_arguments;
+import indexed_indirect;
+import compute_indirect;
 
 // Borrowed from the selected backend. The recording scope and the resources
 // it references must stay live through the backend's required completion point.
@@ -16,6 +18,8 @@ extern fn gpu_draw(pass: GpuRenderPass*, vertices: u32, instances: u32,
 extern fn gpu_draw_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset: u64): void;
 // x, y and z count workgroups. Their local size comes from the bound pipeline.
 extern fn gpu_dispatch(pass: GpuComputePass*, x: u32, y: u32, z: u32): void;
+// offset is in bytes, is four-byte aligned, and identifies one DispatchArguments record.
+extern fn gpu_dispatch_indirect(pass: GpuComputePass*, buffer: GpuBuffer*, offset: u64): void;
 
 // One presentation frame. All handles returned here are borrowed from the
 // frame owner. The backend retains them through queue completion and releases
@@ -41,6 +45,8 @@ var GpuBgra8UnormSrgb: u32 = 3;
 var GpuMapRead: u32 = 1;
 var GpuCopySource: u32 = 4;
 var GpuCopyDestination: u32 = 8;
+// Index buffer usage. Matches WebGPU's INDEX buffer usage.
+var GpuIndex: u32 = 16;
 var GpuVertex: u32 = 32;
 var GpuUniform: u32 = 64;
 var GpuStorage: u32 = 128;
@@ -72,6 +78,20 @@ extern fn gpu_set_vertex_buffer(pass: GpuRenderPass*, slot: u32, buffer: GpuBuff
 extern fn gpu_bind_render_buffer(pass: GpuRenderPass*, pipeline: GpuRenderPipeline*, group: u32,
     binding: u32, buffer: GpuBuffer*, offset: u64, size: u64): void;
 extern fn gpu_end_render(pass: GpuRenderPass*): void;
+
+// Indexed drawing. Index formats are 16- or 32-bit unsigned little-endian.
+var GpuIndexUint16: u32 = 1;
+var GpuIndexUint32: u32 = 2;
+// Bind an index buffer created with GpuIndex for the rest of the render pass.
+// offset is in bytes and a multiple of the index size.
+extern fn gpu_set_index_buffer(pass: GpuRenderPass*, buffer: GpuBuffer*, format: u32, offset: u64): void;
+// Draw indices [first_index, first_index + indices) of the bound index buffer.
+// base_vertex is added to every index before vertex fetch.
+extern fn gpu_draw_indexed(pass: GpuRenderPass*, indices: u32, instances: u32, first_index: u32,
+    base_vertex: i32, first_instance: u32): void;
+// offset is in bytes, a multiple of four, and identifies one IndexedIndirectArguments
+// record. Its first_instance is zero unless the device supports indirect first instance.
+extern fn gpu_draw_indexed_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset: u64): void;
 extern fn gpu_begin_compute(frame: GpuFrame*): GpuComputePass*;
 extern fn gpu_set_compute_pipeline(pass: GpuComputePass*, pipeline: GpuComputePipeline*): void;
 extern fn gpu_bind_compute_buffer(pass: GpuComputePass*, pipeline: GpuComputePipeline*, group: u32,

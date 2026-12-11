@@ -1,6 +1,8 @@
 import tower;
 import .gpu;
 import counted_abi;
+import indexed_abi;
+import .indexed_indirect;
 
 // Borrow an already-recording Vulkan command buffer. Render commands require
 // an active render pass or dynamic rendering instance. Dispatch is outside it.
@@ -33,4 +35,19 @@ export fn gpu_draw_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset: u6
 
 export fn gpu_dispatch(pass: GpuComputePass*, x: u32, y: u32, z: u32): void {
     vkCmdDispatch(vk_compute_command_buffer(pass), x, y, z);
+}
+
+export fn gpu_dispatch_indirect(pass: GpuComputePass*, buffer: GpuBuffer*, offset: u64): void {
+    vkCmdDispatchIndirect(vk_compute_command_buffer(pass), vk_native_buffer(buffer), offset);
+}
+
+// The caller has bound an index buffer in this recording scope.
+export fn gpu_draw_indexed(pass: GpuRenderPass*, indices: u32, instances: u32, first_index: u32,
+    base_vertex: i32, first_instance: u32): void {
+    vkCmdDrawIndexed(vk_render_command_buffer(pass), indices, instances, first_index, base_vertex, first_instance);
+}
+
+export fn gpu_draw_indexed_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset: u64): void {
+    vkCmdDrawIndexedIndirect(vk_render_command_buffer(pass), vk_native_buffer(buffer),
+        offset, 1, convert(u32, sizeof(IndexedIndirectArguments)));
 }

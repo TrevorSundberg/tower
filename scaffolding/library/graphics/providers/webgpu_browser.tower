@@ -42,6 +42,10 @@ extern fn webgpu_recording_render(scope: BrowserRecording*, load: BrowserLoad, s
 extern fn webgpu_render_index_buffer(pass: GpuRenderPass*, buffer: GpuBuffer*, format: BrowserIndexFormat,
     offset_bytes: u64, size_bytes: u64): void;
 extern fn webgpu_render_draw_indexed_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset_bytes: u64): void;
+// The binding covers the buffer from offset to its end.
+extern fn webgpu_render_index_from(pass: GpuRenderPass*, buffer: GpuBuffer*, format: BrowserIndexFormat, offset_bytes: u64): void;
+extern fn webgpu_render_draw_indexed(pass: GpuRenderPass*, indices: u32, instances: u32, first_index: u32,
+    base_vertex: i32, first_instance: u32): void;
 var BrowserCopySource: u32 = 1;
 var BrowserCopyDestination: u32 = 2;
 var BrowserRenderAttachment: u32 = 16;
@@ -96,6 +100,7 @@ extern fn webgpu_compute_group(pass: GpuComputePass*, index: u32, group: Browser
 extern fn webgpu_render_draw(pass: GpuRenderPass*, vertices: u32, instances: u32, first: u32, base: u32): void;
 extern fn webgpu_render_draw_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset: u64): void;
 extern fn webgpu_compute_dispatch(pass: GpuComputePass*, x: u32, y: u32, z: u32): void;
+extern fn webgpu_compute_dispatch_indirect(pass: GpuComputePass*, buffer: GpuBuffer*, offset: u64): void;
 extern fn webgpu_render_end(pass: GpuRenderPass*): void;
 extern fn webgpu_compute_end(pass: GpuComputePass*): void;
 extern fn webgpu_encoder_finish(encoder: BrowserEncoder*): BrowserCommands*;
@@ -174,10 +179,25 @@ export fn gpu_bind_render_buffer(pass: GpuRenderPass*, pipeline: GpuRenderPipeli
     webgpu_render_group(pass, group, webgpu_device_group(browser_device(), layout, binding, buffer, offset, size));
 }
 export fn gpu_dispatch(pass: GpuComputePass*, x: u32, y: u32, z: u32): void { webgpu_compute_dispatch(pass, x, y, z); }
+export fn gpu_dispatch_indirect(pass: GpuComputePass*, buffer: GpuBuffer*, offset: u64): void {
+    webgpu_compute_dispatch_indirect(pass, buffer, offset);
+}
 export fn gpu_draw(pass: GpuRenderPass*, vertices: u32, instances: u32, first: u32, base: u32): void {
     webgpu_render_draw(pass, vertices, instances, first, base);
 }
 export fn gpu_draw_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset: u64): void { webgpu_render_draw_indirect(pass, buffer, offset); }
+// WebGPU validates the format, alignment and range when the pass is submitted.
+export fn gpu_set_index_buffer(pass: GpuRenderPass*, buffer: GpuBuffer*, format: u32, offset: u64): void {
+    if format != GpuIndexUint16 && format != GpuIndexUint32 { browser_frame_error("Unsupported WebGPU index format"); }
+    webgpu_render_index_from(pass, buffer, format == GpuIndexUint16 ? BrowserIndexFormat.Uint16 : BrowserIndexFormat.Uint32, offset);
+}
+export fn gpu_draw_indexed(pass: GpuRenderPass*, indices: u32, instances: u32, first_index: u32,
+    base_vertex: i32, first_instance: u32): void {
+    webgpu_render_draw_indexed(pass, indices, instances, first_index, base_vertex, first_instance);
+}
+export fn gpu_draw_indexed_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset: u64): void {
+    webgpu_render_draw_indexed_indirect(pass, buffer, offset);
+}
 export fn gpu_end_compute(pass: GpuComputePass*): void { webgpu_compute_end(pass); }
 export fn gpu_end_render(pass: GpuRenderPass*): void { webgpu_render_end(pass); }
 // WebGPU establishes the storage-to-indirect dependency between passes.

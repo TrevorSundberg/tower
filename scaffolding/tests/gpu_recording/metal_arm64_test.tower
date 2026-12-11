@@ -9,7 +9,7 @@ var native_buffer: MTLBuffer;
 
 test() {
     var render: MetalRenderCommands = {encoder: &render_encoder, selectors: null, primitive_type: 3};
-    var compute: MetalComputeCommands = {encoder: &compute_encoder, selector: null,
+    var compute: MetalComputeCommands = {encoder: &compute_encoder, selector: null, indirect_selector: null,
         threads_per_threadgroup: {width: 4, height: 2, depth: 1}};
     assert(metal_render_encoder(metal_gpu_render_pass(&render)) == &render_encoder);
     assert(metal_compute_encoder(metal_gpu_compute_pass(&compute)) == &compute_encoder);

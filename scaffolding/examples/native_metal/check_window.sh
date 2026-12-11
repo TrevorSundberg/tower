@@ -32,13 +32,16 @@ run_window() {
     if (( result != 0 )); then window_status=$result; fi
     [[ -s "$out/$name.rgba" ]] || { echo "Missing $name drawable capture" >&2; return 1; }
 }
-for scene in indirect sdk_control vertex_color perspective; do
+for scene in indirect sdk_control vertex_color perspective indexed_direct indexed_indirect; do
     run_window "$scene" "$libs/window"
     if [[ $scene == indirect ]]; then
         grep -A1 -x 'Metal vertex count' "$out/$scene.log" | grep -qx '3'
         (cd "$out" && echo 'e98131bb0d205c7e4b198feca209cb9d8b6aa3ba0f9d40b553dbbcd42b189b9d  indirect.rgba' | shasum -a 256 -c -)
     elif [[ $scene == sdk_control ]]; then
         (cd "$out" && echo 'f486795f658381f4cbe7b399ba9592b5a3a953a4c56619b5b5948ea422e44f90  sdk_control.rgba' | shasum -a 256 -c -)
+    elif [[ $scene == indexed_* ]]; then
+        # Both indexed frames must equal the stock bound-color frame.
+        "$out/check_pixels" vertex_color < "$out/$scene.rgba" | tee -a "$out/$scene.log"
     else
         "$out/check_pixels" "$scene" < "$out/$scene.rgba" | tee -a "$out/$scene.log"
     fi

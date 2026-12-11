@@ -12,6 +12,9 @@ import frame_binding;
 import memory_shader;
 import .word_grid;
 import .timestamp_range;
+import .index_range;
+import .indexed_indirect;
+import .compute_indirect;
 
 // A statically selected host supplies one owned device and compatible root,
 // immutable shader assets, and a synchronous consumer for completed RGBA8.
@@ -56,12 +59,19 @@ struct D3D12Frame {
     // armed describes the pass gpu_time_next_pass requested. pass_timing holds its end index until the pass ends.
     timestamps: FrameTimestamps*; armed: FrameTimestamps*; armed_begin: u32; armed_end: u32;
     pass_timing: FrameTimestamps*; pass_end: u32; frequency: u64;
+    // DRAW_INDEXED signature, created on the first indexed indirect draw.
+    indexed_signature: ID3D12CommandSignature*; dispatch_signature: ID3D12CommandSignature*; index_bound: bool;
     // Optional synchronous inspection of a completed expectation's mapped range.
     observe: function(void, u8*, usize); trace: bool;
 }
 var D3D12HeapUpload: u32 = 2;
 var D3D12GenericRead: u32 = 2755;
 var D3D12VertexOrConstant: u32 = 1;
+var D3D12IndexBufferState: u32 = 2;
+var D3D12R16Uint: u32 = 57;
+var D3D12R32Uint: u32 = 42;
+var D3D12DrawIndexedArgument: u32 = 1;
+var D3D12DispatchArgument: u32 = 2;
 var D3D12AllowUav: u32 = 4;
 
 fn frame_require(condition: bool, message: u8*): void {
@@ -327,7 +337,19 @@ export fn gpu_begin_render(frame: GpuFrame*, rgb: u32): GpuRenderPass* {
 export fn gpu_end_render(pass: GpuRenderPass*): void {
     var f = bits(D3D12Frame*, pass);
     frame_pass_ended(f);
-    f.active_pipeline = null;
+    f.active_pipeline = null; f.index_bound = false;
+}
+export fn gpu_set_index_buffer(pass: GpuRenderPass*, buffer: GpuBuffer*, format: u32, offset: u64): void {
+    var f = bits(D3D12Frame*, pass); var b = bits(FrameBuffer*, buffer);
+    frame_buffer_access(f, b, GpuIndex, 0, 0);
+    var bytes = convert(u64, b.size);
+    frame_require(index_binding_fits(bytes, format, offset) && bytes - offset <= convert(u64, ~convert(u32, 0)),
+        "D3D12 index buffer format, offset or size");
+    frame_state(f, b, D3D12IndexBufferState);
+    var view: D3D12IndexBufferView = {address: b.resource.lpVtbl.GetGPUVirtualAddress(b.resource) + offset,
+        size: convert(u32, bytes - offset), format: format == GpuIndexUint16 ? D3D12R16Uint : D3D12R32Uint};
+    f.list.lpVtbl.IASetIndexBuffer(f.list, &view);
+    f.index_bound = true;
 }
 export fn gpu_set_compute_pipeline(pass: GpuComputePass*, pipeline: GpuComputePipeline*): void {
     var f = bits(D3D12Frame*, pass);
@@ -407,6 +429,29 @@ export fn gpu_dispatch(pass: GpuComputePass*, x: u32, y: u32, z: u32): void {
     if f.trace { puts("Dispatch x, y, z"); print(x); print(y); print(z); }
     d3d12_dispatch(f.list, x, y, z);
 }
+export fn gpu_dispatch_indirect(pass: GpuComputePass*, buffer: GpuBuffer*, offset: u64): void {
+    var f = bits(D3D12Frame*, pass); var b = bits(FrameBuffer*, buffer);
+    var p = f.active_pipeline;
+    frame_require(p != null && p.stage == D3D12ComputeStage && (p.binding.stage == 0 || f.bound_uav != null),
+        "D3D12 indirect dispatch missing pipeline or UAV");
+    frame_buffer_access(f, b, GpuIndirect, offset, 12);
+    frame_require(compute_indirect_fits(convert(u64, b.size), offset), "D3D12 indirect dispatch record range or alignment");
+    if f.bound_uav != null {
+        if f.bound_uav.uav_write {
+            var UavBarrier: u32 = 2;
+            var barrier: D3D12ResourceBarrier = {kind: UavBarrier, transition: {resource: f.bound_uav.resource, ..default}, ..default};
+            f.list.lpVtbl.ResourceBarrier(f.list, 1, &barrier);
+        }
+        f.bound_uav.uav_write = true;
+    }
+    if f.dispatch_signature == null {
+        var dispatch: D3D12IndirectArgument = {kind: D3D12DispatchArgument, ..default};
+        var signature: D3D12SignatureDesc = {stride: 12, count: 1, arguments: &dispatch, ..default};
+        frame_hr(d3d12_create_command_signature(f.device, &signature, null, &f.dispatch_signature), "CreateCommandSignature(DISPATCH)");
+    }
+    frame_state(f, b, D3D12IndirectArgumentState | D3D12CopySource);
+    d3d12_execute_indirect(f.list, f.dispatch_signature, 1, b.resource, offset, null, 0);
+}
 export fn gpu_compute_to_indirect(frame: GpuFrame*, buffer: GpuBuffer*): void {
     var f = bits(D3D12Frame*, frame); var b = bits(FrameBuffer*, buffer);
     frame_buffer_access(f, b, GpuStorage, 0, 0);
@@ -470,6 +515,43 @@ export fn gpu_draw_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset: u6
         frame_bind_vertex_info(f, info);
     }
     d3d12_execute_indirect(f.list, f.signature, 1, b.resource, offset, null, 0);
+}
+// SPIRV-Cross reads the base vertex and first instance from the vertex-info
+// cbuffer, because SV_VertexID excludes BaseVertexLocation for indexed draws.
+export fn gpu_draw_indexed(pass: GpuRenderPass*, indices: u32, instances: u32, first_index: u32,
+        base_vertex: i32, first_instance: u32): void {
+    var f = bits(D3D12Frame*, pass);
+    frame_require_draw(f);
+    frame_require(f.index_bound, "D3D12 indexed draw requires an index buffer");
+    if f.active_pipeline.vertex_info.stage != 0 {
+        var address = frame_direct_base_address(f, {bits(u32, base_vertex), first_instance});
+        f.list.lpVtbl.SetGraphicsRootConstantBufferView(f.list, f.active_pipeline.vertex_info.root_slot, address);
+    }
+    f.list.lpVtbl.DrawIndexedInstanced(f.list, indices, instances, first_index, base_vertex, first_instance);
+}
+export fn gpu_draw_indexed_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset: u64): void {
+    var f = bits(D3D12Frame*, pass); var b = bits(FrameBuffer*, buffer);
+    frame_require_draw(f);
+    frame_require(f.index_bound, "D3D12 indexed draw requires an index buffer");
+    frame_buffer_access(f, b, GpuIndirect, 0, 0);
+    frame_require(indexed_indirect_fits(convert(u64, b.size), offset), "D3D12 indexed indirect record range or alignment");
+    if f.indexed_signature == null {
+        var draw: D3D12IndirectArgument = {kind: D3D12DrawIndexedArgument, ..default};
+        var sig: D3D12SignatureDesc = {stride: convert(u32, sizeof(IndexedIndirectArguments)), count: 1, arguments: &draw, ..default};
+        frame_hr(d3d12_create_command_signature(f.device, &sig, null, &f.indexed_signature), "CreateCommandSignature(DRAW_INDEXED)");
+    }
+    frame_state(f, b, D3D12IndirectArgumentState | D3D12CopySource);
+    if f.active_pipeline.vertex_info.stage != 0 {
+        if f.indirect_vertex_info == null {
+            f.indirect_vertex_info = bits(FrameBuffer*, gpu_buffer(bits(GpuFrame*, f), GpuUniform, sizeof(DrawBase), null));
+        }
+        var info = f.indirect_vertex_info;
+        frame_state(f, info, D3D12CopyDest);
+        var base_offset = offset + convert(u64, sizeof(IndexedIndirectArguments) - sizeof(DrawBase));
+        f.list.lpVtbl.CopyBufferRegion(f.list, info.resource, 0, b.resource, base_offset, convert(u64, sizeof(DrawBase)));
+        frame_bind_vertex_info(f, info);
+    }
+    d3d12_execute_indirect(f.list, f.indexed_signature, 1, b.resource, offset, null, 0);
 }
 export fn gpu_copy_buffer(frame: GpuFrame*, source: GpuBuffer*, src_at: u64, destination: GpuBuffer*, dst_at: u64, size: u64): void {
     var f = bits(D3D12Frame*, frame); var src = bits(FrameBuffer*, source); var dst = bits(FrameBuffer*, destination);
@@ -590,7 +672,7 @@ fn frame_release(f: D3D12Frame*): void {
         var p = f.pipelines; f.pipelines = p.next;
         d3d12_release(&p.state); free(p.strides); free(p);
     }
-    d3d12_release(&f.signature); d3d12_release(&f.root); d3d12_release(&f.heap); d3d12_release(&f.target);
+    d3d12_release(&f.signature); d3d12_release(&f.indexed_signature); d3d12_release(&f.dispatch_signature); d3d12_release(&f.root); d3d12_release(&f.heap); d3d12_release(&f.target);
     d3d12_release(&f.list); d3d12_release(&f.allocator); d3d12_release(&f.fence); d3d12_release(&f.queue);
     d3d12_release(&f.device); free(f);
 }

@@ -17,7 +17,7 @@ var D3D12CopyDest: u32 = 1024;
 var D3D12CopySource: u32 = 2048;
 var D3D12InvalidArgument: i32 = -2147024809;
 var D3D12TimestampHeap: u32 = 1;
-var D3D12TimestampQuery: u32 = 1;
+var D3D12TimestampQuery: u32 = 2;
 
 // Supply a live device (or adapter) and an initialized empty output slot.
 // Input descriptors, nested arrays and shader bytecode are synchronous borrows.
@@ -39,12 +39,12 @@ fn d3d12_create_list(device: ID3D12Device*, kind: u32, allocator: ID3D12CommandA
 fn d3d12_create_resource(device: ID3D12Device*, heap: u32, desc: D3D12ResourceDesc*, state: u32, out: ID3D12Resource**): i32 {
     if out == null || *out != null { return D3D12InvalidArgument; }
     var iid: IID = {1768178366, 42798, 16473, {188, 121, 91, 92, 152, 4, 15, 173}};
-    var props: D3D12HeapProperties = {kind: heap, creation_mask: 1, visible_mask: 1, ..default};
+    var props: D3D12HeapProperties = {kind: heap, cpu_page: 0, pool: 0, creation_mask: 1, visible_mask: 1};
     return device.lpVtbl.CreateCommittedResource(device, &props, 0, desc, state, null, &iid, bits(void**, out));
 }
 fn d3d12_create_buffer(device: ID3D12Device*, heap: u32, bytes: u64, flags: u32, state: u32, out: ID3D12Resource**): i32 {
-    var desc: D3D12ResourceDesc = {dimension: D3D12BufferDimension, width: bytes, height: 1, depth_or_layers: 1,
-        mips: 1, sample: {Count: 1, ..default}, layout: D3D12RowMajor, flags: flags, ..default};
+    var desc: D3D12ResourceDesc = {dimension: D3D12BufferDimension, alignment: 0, width: bytes, height: 1,
+        depth_or_layers: 1, mips: 1, format: 0, sample: {Count: 1, Quality: 0}, layout: D3D12RowMajor, flags: flags};
     return d3d12_create_resource(device, heap, &desc, state, out);
 }
 fn d3d12_create_fence(device: ID3D12Device*, initial: u64, out: ID3D12Fence**): i32 {
@@ -88,12 +88,29 @@ fn d3d12_rgba8_triangle_pipeline(root: ID3D12RootSignature*, vs: D3D12_SHADER_BY
     var BlendOne: u32 = 2; var BlendZero: u32 = 1; var BlendAdd: u32 = 1; var WriteRgba: u8 = 15;
     var StencilKeep: u32 = 1; var CompareAlways: u32 = 8;
     var face: D3D12_DEPTH_STENCILOP_DESC = {StencilKeep, StencilKeep, StencilKeep, CompareAlways};
-    var rp: D3D12_GRAPHICS_PIPELINE_STATE_DESC = {pRootSignature: root, VS: vs, PS: ps,
-        SampleMask: 4294967295, RasterizerState: {FillMode: SolidFill, CullMode: CullNone, DepthClipEnable: 1, ..default},
-        DepthStencilState: {DepthFunc: CompareAlways, StencilReadMask: 255, StencilWriteMask: 255, FrontFace: face, BackFace: face, ..default},
-        PrimitiveTopologyType: TriangleType, NumRenderTargets: 1, SampleDesc: {Count: 1, ..default}, ..default};
+    var raster: D3D12_RASTERIZER_DESC = {FillMode: SolidFill, CullMode: CullNone, FrontCounterClockwise: 0,
+        DepthBias: 0, DepthBiasClamp: 0, SlopeScaledDepthBias: 0, DepthClipEnable: 1,
+        MultisampleEnable: 0, AntialiasedLineEnable: 0, ForcedSampleCount: 0, ConservativeRaster: 0};
+    var depth: D3D12_DEPTH_STENCIL_DESC = {DepthEnable: 0, DepthWriteMask: 0, DepthFunc: CompareAlways,
+        StencilEnable: 0, StencilReadMask: 255, StencilWriteMask: 255, FrontFace: face, BackFace: face};
+    var blend_target: D3D12_RENDER_TARGET_BLEND_DESC = {BlendEnable: 0, LogicOpEnable: 0, SrcBlend: 0,
+        DestBlend: 0, BlendOp: 0, SrcBlendAlpha: 0, DestBlendAlpha: 0, BlendOpAlpha: 0, LogicOp: 0, RenderTargetWriteMask: WriteRgba};
+    var blend: D3D12_BLEND_DESC;
+    blend.AlphaToCoverageEnable = 0; blend.IndependentBlendEnable = 0;
+    blend.RenderTarget[0] = blend_target;
+    var empty_code: D3D12_SHADER_BYTECODE = {pShaderBytecode: null, BytecodeLength: 0};
+    var stream: D3D12_STREAM_OUTPUT_DESC = {pSODeclaration: null, NumEntries: 0, pBufferStrides: null, NumStrides: 0, RasterizedStream: 0};
+    var input: D3D12_INPUT_LAYOUT_DESC = {pInputElementDescs: null, NumElements: 0};
+    var sample: DXGI_SAMPLE_DESC = {Count: 1, Quality: 0};
+    var cached: D3D12_CACHED_PIPELINE_STATE = {pCachedBlob: null, CachedBlobSizeInBytes: 0};
+    var rp: D3D12_GRAPHICS_PIPELINE_STATE_DESC;
+    rp.pRootSignature = root; rp.VS = vs; rp.PS = ps; rp.DS = empty_code; rp.HS = empty_code; rp.GS = empty_code;
+    rp.StreamOutput = stream; rp.BlendState = blend; rp.SampleMask = 4294967295; rp.RasterizerState = raster;
+    rp.DepthStencilState = depth; rp.InputLayout = input; rp.IBStripCutValue = 0; rp.PrimitiveTopologyType = TriangleType;
+    rp.NumRenderTargets = 1; rp.DSVFormat = 0; rp.SampleDesc = sample; rp.NodeMask = 0; rp.CachedPSO = cached; rp.Flags = 0;
     rp.RTVFormats[0] = D3D12Rgba8Unorm;
-    rp.BlendState.RenderTarget[0] = {SrcBlend: BlendOne, DestBlend: BlendZero, BlendOp: BlendAdd,
-        SrcBlendAlpha: BlendOne, DestBlendAlpha: BlendZero, BlendOpAlpha: BlendAdd, RenderTargetWriteMask: WriteRgba, ..default};
+    rp.BlendState.RenderTarget[0] = {BlendEnable: 0, LogicOpEnable: 0, SrcBlend: BlendOne, DestBlend: BlendZero,
+        BlendOp: BlendAdd, SrcBlendAlpha: BlendOne, DestBlendAlpha: BlendZero, BlendOpAlpha: BlendAdd,
+        LogicOp: 0, RenderTargetWriteMask: WriteRgba};
     return rp;
 }

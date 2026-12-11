@@ -22,6 +22,8 @@ import frame_submit;
 import readback_completion;
 import timestamp_abi;
 import .timestamp_range;
+import indexed_abi as indexed;
+import .index_range;
 
 // One native entry can represent one of several stages/entries in a project asset.
 enum VkGpuVarying: u32 { None, FlatWord, SmoothFloat, FlatRgb }
@@ -445,10 +447,11 @@ fn vk_gpu_upload(f: VkGpuFrame*, b: BoundBuffer*, data: void*, size: usize): boo
 export fn gpu_buffer(frame: GpuFrame*, usage: u32, size: usize, initial: void*): GpuBuffer* {
     var f = vk_gpu_frame(frame, VkGpuPhase.Encoding);
     var supported = GpuStorage | GpuIndirect | GpuCopySource | GpuCopyDestination | GpuMapRead | GpuVertex | GpuUniform
-        | GpuTimestampResolve;
+        | GpuTimestampResolve | GpuIndex;
     vk_gpu_require((usage & ~supported) == 0 && size != 0, "unsupported native buffer usage or extent");
     var flags: u32 = 0;
     if (usage & GpuVertex) != 0 { flags |= FrameVertexUsage; }
+    if (usage & GpuIndex) != 0 { flags |= indexed.VkIndexBufferUsage; }
     if (usage & GpuUniform) != 0 { flags |= FrameUniformUsage; }
     if (usage & GpuStorage) != 0 { flags |= FrameStorageUsage; }
     if (usage & GpuIndirect) != 0 { flags |= FrameIndirectUsage; }
@@ -596,7 +599,7 @@ export fn gpu_bind_compute_buffer(pass: GpuComputePass*, pipeline: GpuComputePip
     vk_gpu_require(size != 0 && size <= convert(u64, f.limits.maxStorageBufferRange)
         && offset % f.limits.minStorageBufferOffsetAlignment == 0, "unsupported compute storage binding or range");
     var b = vk_gpu_buffer_range(f, buffer, GpuStorage, offset, size);
-    f.compute_consumer_usage |= b.usage & (GpuVertex | GpuUniform | GpuCopySource);
+    f.compute_consumer_usage |= b.usage & (GpuVertex | GpuIndex | GpuUniform | GpuCopySource);
     vk_gpu_bind_set(f, vk_compute_command_buffer(pass), VkComputeBindPoint, &p.native, VkDescriptorStorageBuffer, group, binding, b, offset, size);
 }
 
@@ -676,6 +679,16 @@ export fn gpu_bind_render_buffer(pass: GpuRenderPass*, pipeline: GpuRenderPipeli
     vk_gpu_bind_set(f, vk_render_command_buffer(pass), VkGraphicsBindPoint, &p.native, FrameUniformDescriptor,
         0, p.fragment.native_binding, b, offset, size);
 }
+// The binding lasts until the pass ends. Draws read indices from offset onward.
+export fn gpu_set_index_buffer(pass: GpuRenderPass*, buffer: GpuBuffer*, format: u32, offset: u64): void {
+    var f = vk_gpu_render_frame(pass);
+    var b = vk_gpu_find_buffer(f, buffer);
+    vk_gpu_require(b != null && (b.usage & GpuIndex) != 0 && index_binding_fits(b.size, format, offset),
+        "Vulkan index buffer lacks GpuIndex usage, or its format or offset is invalid");
+    vkCmdBindIndexBuffer(vk_render_command_buffer(pass), b.allocation.handle, offset,
+        format == GpuIndexUint16 ? indexed.VkIndexTypeUint16 : indexed.VkIndexTypeUint32);
+}
+
 export fn gpu_end_render(pass: GpuRenderPass*): void {
     var f = vk_gpu_current_frame();
     vk_gpu_require(f.phase == VkGpuPhase.Render && f.device.primary.command == vk_render_command_buffer(pass), "invalid render pass end");
@@ -710,6 +723,7 @@ struct VkGpuAccess { stages: u32; access: u32; }
 fn vk_gpu_graphics_reads(usage: u32): VkGpuAccess {
     var dst: VkGpuAccess = default;
     if (usage & GpuVertex) != 0 { dst.stages |= VkStageVertexInput; dst.access |= FrameVertexRead; }
+    if (usage & GpuIndex) != 0 { dst.stages |= VkStageVertexInput; dst.access |= indexed.VkIndexRead; }
     if (usage & GpuUniform) != 0 { dst.stages |= FrameStageFragment; dst.access |= FrameUniformRead; }
     return dst;
 }

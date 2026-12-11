@@ -7,6 +7,10 @@ export fn record_workgroups(pass: GpuComputePass*, x: u32, y: u32, z: u32): void
     gpu_dispatch(pass, x, y, z);
 }
 
+export fn record_indirect_workgroups(pass: GpuComputePass*, buffer: GpuBuffer*, offset: u64): void {
+    gpu_dispatch_indirect(pass, buffer, offset);
+}
+
 export fn record_draws(pass: GpuRenderPass*, buffer: GpuBuffer*, offset: u64, args: DrawArguments*): void {
     gpu_draw(pass, args.vertices, args.instances, args.first_vertex, args.first_instance);
     gpu_draw_indirect(pass, buffer, offset);

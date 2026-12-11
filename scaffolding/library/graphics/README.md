@@ -5,19 +5,21 @@ one provider. Its entry module imports both the application and that provider,
 so the compiler can see their bodies together. Selection belongs to the build:
 a Windows program can select Vulkan even when D3D12 is also installed.
 
-The first shared operations record a draw, one indirect draw or a compute
-dispatch. Passes have distinct types. The caller borrows a pass after setting
-up its pipeline and bindings. An indirect draw consumes one four-word
-`DrawArguments` at a byte offset. A compute dispatch counts workgroups.
+The first shared operations record a draw, one indirect draw, a compute
+dispatch or an indirect compute dispatch. Passes have distinct types. The
+caller borrows a pass after setting up its pipeline and bindings. An indirect
+draw consumes one four-word `DrawArguments` at a byte offset. An indirect
+compute dispatch consumes one three-word `DispatchArguments` record at a byte
+offset. A compute dispatch counts workgroups.
 Resource ownership, transitions and queue completion stay with the caller
 that owns the recording scope. The command layer does not allocate an
 encoder, inspect GPU data or submit a second command buffer.
 
 | Provider | Recording call | Native interop |
 | --- | --- | --- |
-| Vulkan | `vkCmdDraw`, `vkCmdDrawIndirect`, `vkCmdDispatch` | Borrow the recording command buffer and indirect buffer using the typed helpers in [gpu_commands.tower](vulkan/gpu_commands.tower). Native commands can continue on the same command buffer. |
-| WebGPU C ABI | `wgpuRenderPassEncoderDraw`, `wgpuRenderPassEncoderDrawIndirect`, `wgpuComputePassEncoderDispatchWorkgroups` | Borrow the render-pass encoder, compute-pass encoder and buffer already owned by the host. The [raw imports](webgpu/raw_commands.tower) use the [webgpu.h declarations](https://github.com/webgpu-native/webgpu-headers/blob/a1dc77409bb2b8bd80540cbf4b8db219e123e909/webgpu.h). |
-| D3D12 (Windows x64) | `DrawInstanced`, `ExecuteIndirect`, `Dispatch` | The [COM provider](d3d12/gpu_commands.tower) borrows the command list, resource and a device-owned DRAW command signature. |
+| Vulkan | `vkCmdDraw`, `vkCmdDrawIndirect`, `vkCmdDispatch`, `vkCmdDispatchIndirect` | Borrow the recording command buffer and indirect buffer using the typed helpers in [gpu_commands.tower](vulkan/gpu_commands.tower). Native commands can continue on the same command buffer. |
+| WebGPU C ABI | `wgpuRenderPassEncoderDraw`, `wgpuRenderPassEncoderDrawIndirect`, `wgpuComputePassEncoderDispatchWorkgroups`, `wgpuComputePassEncoderDispatchWorkgroupsIndirect` | Borrow the render-pass encoder, compute-pass encoder and buffer already owned by the host. The [raw imports](webgpu/raw_commands.tower) use the [webgpu.h declarations](https://github.com/webgpu-native/webgpu-headers/blob/a1dc77409bb2b8bd80540cbf4b8db219e123e909/webgpu.h). |
+| D3D12 (Windows x64) | `DrawInstanced`, `ExecuteIndirect`, `Dispatch` and a dispatch command signature | The [COM provider](d3d12/gpu_commands.tower) borrows the command list, resource and device-owned DRAW or DISPATCH command signature. |
 | Metal (Apple arm64) | Direct and indirect `drawPrimitives`, `dispatchThreadgroups` | The [Objective-C provider](metal/gpu_commands_arm64.tower) borrows the corresponding encoder and uses cached selectors, the selected primitive topology and the bound kernel’s local size. |
 
 For Vulkan-specific commands inside a shared pass, import the Vulkan provider
@@ -109,6 +111,44 @@ and replace `main.tower` with the scissor example. Changing the width from
 16 to 32 makes pixel (24,8) orange. Both the raw scissor call and the
 portable draw operate on the pass returned by `gpu_begin_render`.
 [Scissor example](../../examples/playground_webgpu/scissor.tower)
+
+## Indexed drawing
+
+Create the index buffer with `GpuIndex`. A buffer filled by `gpu_copy_buffer`
+also needs `GpuCopyDestination`. In a render pass, `gpu_set_index_buffer`
+selects the buffer, its unsigned 16-bit or 32-bit index format, and a byte
+offset aligned to the index width. Keep the binding and draw in the same pass.
+
+`gpu_draw_indexed` starts at `first_index` elements from the binding offset.
+Each index plus the signed `base_vertex` selects a vertex. The requested
+index range must fit the bound buffer. `gpu_draw_indexed_indirect` obtains
+the same arguments from one 20-byte `IndexedIndirectArguments` record in a
+`GpuIndirect` buffer at a four-byte-aligned offset. Use zero for
+`first_instance` on devices without indirect first-instance support.
+
+The shared fixture draws the same six vertices using a 16-bit direct binding
+and a 32-bit indirect binding. Both start at nonzero binding and index
+offsets. The indirect path selects the second command and reads both records
+back after the draw. Each resulting frame is compared with the bound-color
+reference. [Indexed draw fixture](../../tests/gpu_indexed/indexed_colors.tower)
+
+## Compute-indirect dispatch
+
+`DispatchArguments` contains three little-endian `u32` workgroup counts and
+occupies 12 bytes. `gpu_dispatch_indirect` requires a `GpuIndirect` buffer and
+a four-byte-aligned offset whose complete record fits in that buffer. A
+compute producer must call `gpu_compute_to_indirect` before consuming its
+record. Vulkan and D3D12 record an explicit visibility transition or barrier,
+while WebGPU orders the storage write and indirect read at the pass boundary.
+
+D3D12 creates a per-frame `DISPATCH` command signature with a 12-byte stride.
+WebGPU forwards the same buffer and byte offset to
+`dispatchWorkgroupsIndirect`; Metal uses
+`dispatchThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerThreadgroup:`.
+The shared recording fixtures check the native call and the host contracts
+check alignment, range and command-signature arguments. The browser contract
+checks that a resident buffer handle and its nonzero record offset reach the
+WebGPU encoder unchanged.
 
 ## GPU timestamps
 

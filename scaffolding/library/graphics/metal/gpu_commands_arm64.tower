@@ -6,6 +6,8 @@ import raw_commands;
 // Intel macOS needs a different aggregate calling convention for this method.
 var DispatchThreadgroupsMessage: type =
     function(void, MTLComputeCommandEncoder*, ObjcSelector*, MTLSize, MTLSize);
+var DispatchThreadgroupsIndirectMessage: type =
+    function(void, MTLComputeCommandEncoder*, ObjcSelector*, MTLBuffer*, usize, MTLSize);
 
 struct MetalRenderCommands {
     encoder: MTLRenderCommandEncoder*;
@@ -15,6 +17,7 @@ struct MetalRenderCommands {
 struct MetalComputeCommands {
     encoder: MTLComputeCommandEncoder*;
     selector: ObjcSelector*;
+    indirect_selector: ObjcSelector*;
     threads_per_threadgroup: MTLSize;
 }
 
@@ -55,4 +58,11 @@ export fn gpu_dispatch(pass: GpuComputePass*, x: u32, y: u32, z: u32): void {
     var groups: MTLSize = {width: convert(usize, x), height: convert(usize, y), depth: convert(usize, z)};
     var send = bits(DispatchThreadgroupsMessage, objc_msgSend);
     send(commands.encoder, commands.selector, groups, commands.threads_per_threadgroup);
+}
+
+export fn gpu_dispatch_indirect(pass: GpuComputePass*, buffer: GpuBuffer*, offset: u64): void {
+    var commands = bits(MetalComputeCommands*, pass);
+    var send = bits(DispatchThreadgroupsIndirectMessage, objc_msgSend);
+    send(commands.encoder, commands.indirect_selector, metal_native_buffer(buffer), convert(usize, offset),
+        commands.threads_per_threadgroup);
 }

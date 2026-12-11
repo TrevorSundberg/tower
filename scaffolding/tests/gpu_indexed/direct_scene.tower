@@ -1,0 +1,5 @@
+import tower;
+import indexed_colors;
+
+// Window scene for the Metal host: the direct indexed frame.
+record_indexed_colors(false);

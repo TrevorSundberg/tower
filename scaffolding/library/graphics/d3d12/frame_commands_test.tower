@@ -5,6 +5,7 @@ import library.graphics.d3d12.descriptors;
 import library.graphics.d3d12.raw_device;
 import library.graphics.d3d12.raw_commands;
 import library.graphics.d3d12.device;
+import library.graphics.d3d12.frame_binding;
 import library.graphics.d3d12.frame_commands;
 
 // Host doubles for the Windows runtime and host callbacks the frame provider imports.
@@ -94,4 +95,122 @@ test() {
     assert(resolved == 1 && destination.state == D3D12CopyDest);
     for (var i: u32 = 0; i < 4; i++) { assert(f.timestamps.written[i] == 1); }
     device.lpVtbl = null; queue.lpVtbl = null; list.lpVtbl = null;
+}
+
+// Indexed draws: the index buffer view, DrawIndexedInstanced and a DRAW_INDEXED
+// signature over a 20-byte record, with the buffers moved to their read states.
+var indices: ID3D12Resource;
+var records: ID3D12Resource;
+var signature: ID3D12CommandSignature;
+var dispatch_signature: ID3D12CommandSignature;
+var indexed_calls: u32 = 0;
+var transitions: u32 = 0;
+
+fn address(self: ID3D12Resource*): u64 {
+    assert(self == &indices);
+    return 65536;
+}
+fn barrier(self: ID3D12GraphicsCommandList*, count: u32, barriers: D3D12ResourceBarrier*): void {
+    assert(self == &list && count == 1);
+    var t = barriers.transition;
+    if transitions == 0 { assert(t.resource == &indices && t.before == D3D12CopyDest && t.after == D3D12IndexBufferState); }
+    if transitions == 1 { assert(t.resource == &records && t.before == D3D12CopyDest && t.after == (D3D12IndirectArgumentState | D3D12CopySource)); }
+    assert(transitions < 2);
+    transitions += 1;
+}
+fn set_index_buffer(self: ID3D12GraphicsCommandList*, view: D3D12IndexBufferView*): void {
+    assert(self == &list && indexed_calls == 0);
+    assert(view.address == 65536 + 4 && view.size == 12 && view.format == D3D12R16Uint);
+    indexed_calls += 1;
+}
+fn draw_indexed(self: ID3D12GraphicsCommandList*, count: u32, instances: u32, first: u32, base: i32, instance: u32): void {
+    assert(self == &list && indexed_calls == 1);
+    assert(count == 6 && instances == 1 && first == 2 && base == -2 && instance == 0);
+    indexed_calls += 1;
+}
+fn create_signature(self: ID3D12Device*, desc: D3D12SignatureDesc*, root: ID3D12RootSignature*, iid: IID*, output: void**): i32 {
+    assert(self == &device && root == null && desc.count == 1);
+    if desc.stride == 20 {
+        assert(desc.arguments.kind == D3D12DrawIndexedArgument);
+        *output = bits(void*, &signature);
+    } else {
+        assert(desc.stride == 12 && desc.arguments.kind == D3D12DispatchArgument);
+        *output = bits(void*, &dispatch_signature);
+    }
+    return 0;
+}
+fn execute_indexed(self: ID3D12GraphicsCommandList*, command: ID3D12CommandSignature*, count: u32,
+        source: ID3D12Resource*, offset: u64, counts: ID3D12Resource*, count_offset: u64): void {
+    assert(self == &list && indexed_calls == 2);
+    assert(command == &signature && count == 1 && source == &records && offset == 20 && counts == null && count_offset == 0);
+    indexed_calls += 1;
+}
+
+test() {
+    var device_slots: function(void)[42] = default;
+    device_slots[41] = bits(function(void), create_signature);
+    device.lpVtbl = bits(ID3D12DeviceVtbl*, &device_slots[0]);
+    var list_slots: function(void)[60] = default;
+    list_slots[D3D12DrawIndexedInstancedSlot] = bits(function(void), draw_indexed);
+    list_slots[D3D12IASetIndexBufferSlot] = bits(function(void), set_index_buffer);
+    list_slots[D3D12ExecuteIndirectSlot] = bits(function(void), execute_indexed);
+    list_slots[26] = bits(function(void), barrier);
+    list.lpVtbl = bits(ID3D12GraphicsCommandListVtbl*, &list_slots[0]);
+    var resource_slots: function(void)[12] = default;
+    resource_slots[11] = bits(function(void), address);
+    indices.lpVtbl = bits(ID3D12ResourceVtbl*, &resource_slots[0]);
+
+    var f: D3D12Frame = {device: &device, list: &list, ..default};
+    var pipeline: FramePipeline = {frame: &f, stage: D3D12PixelStage, ..default};
+    f.active_pipeline = &pipeline;
+    var index: FrameBuffer = {frame: &f, resource: &indices, usage: GpuIndex | GpuCopyDestination, state: D3D12CopyDest, size: 16, ..default};
+    var indirect: FrameBuffer = {frame: &f, resource: &records, usage: GpuIndirect, state: D3D12CopyDest, size: 40, ..default};
+    var pass = bits(GpuRenderPass*, &f);
+    gpu_set_index_buffer(pass, bits(GpuBuffer*, &index), GpuIndexUint16, 4);
+    assert(f.index_bound && index.state == D3D12IndexBufferState);
+    gpu_draw_indexed(pass, 6, 1, 2, -2, 0);
+    gpu_draw_indexed_indirect(pass, bits(GpuBuffer*, &indirect), 20);
+    assert(indexed_calls == 3 && transitions == 2 && f.indexed_signature == &signature);
+    gpu_end_render(pass);
+    assert(!f.index_bound && f.active_pipeline == null);
+    device.lpVtbl = null; list.lpVtbl = null; indices.lpVtbl = null;
+}
+
+// DISPATCH ExecuteIndirect uses the three-u32 workgroup record and transitions
+// the producer's storage buffer into the indirect argument state.
+var dispatch_transitions: u32 = 0;
+var dispatch_calls: u32 = 0;
+var dispatch_records: ID3D12Resource;
+
+fn dispatch_barrier(self: ID3D12GraphicsCommandList*, count: u32, barriers: D3D12ResourceBarrier*): void {
+    assert(self == &list && count == 1 && dispatch_transitions == 0);
+    assert(barriers.transition.resource == &dispatch_records && barriers.transition.before == D3D12CopyDest
+        && barriers.transition.after == (D3D12IndirectArgumentState | D3D12CopySource));
+    dispatch_transitions += 1;
+}
+fn execute_dispatch(self: ID3D12GraphicsCommandList*, command: ID3D12CommandSignature*, count: u32,
+        source: ID3D12Resource*, offset: u64, counts: ID3D12Resource*, count_offset: u64): void {
+    assert(self == &list && command == &dispatch_signature && count == 1 && source == &dispatch_records
+        && offset == 4 && counts == null && count_offset == 0);
+    dispatch_calls += 1;
+}
+
+test() {
+    var device_slots: function(void)[42] = default;
+    device_slots[41] = bits(function(void), create_signature);
+    device.lpVtbl = bits(ID3D12DeviceVtbl*, &device_slots[0]);
+    var list_slots: function(void)[60] = default;
+    list_slots[D3D12ExecuteIndirectSlot] = bits(function(void), execute_dispatch);
+    list_slots[26] = bits(function(void), dispatch_barrier);
+    list.lpVtbl = bits(ID3D12GraphicsCommandListVtbl*, &list_slots[0]);
+
+    var f: D3D12Frame = {device: &device, list: &list, ..default};
+    var pipeline: FramePipeline = {frame: &f, stage: D3D12ComputeStage, ..default};
+    f.active_pipeline = &pipeline;
+    var records: FrameBuffer = {frame: &f, resource: &dispatch_records, usage: GpuIndirect,
+        state: D3D12CopyDest, size: 20, ..default};
+    gpu_dispatch_indirect(bits(GpuComputePass*, &f), bits(GpuBuffer*, &records), 4);
+    assert(dispatch_transitions == 1 && dispatch_calls == 1 && f.dispatch_signature == &dispatch_signature);
+    assert(records.state == (D3D12IndirectArgumentState | D3D12CopySource));
+    device.lpVtbl = null; list.lpVtbl = null;
 }

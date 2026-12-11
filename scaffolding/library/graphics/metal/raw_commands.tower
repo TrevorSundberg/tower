@@ -19,10 +19,12 @@ struct MetalCommandSelectors {
     draw: ObjcSelector*;
     draw_indirect: ObjcSelector*;
     dispatch: ObjcSelector*;
+    dispatch_indirect: ObjcSelector*;
 }
 
 fn metal_command_selectors(): MetalCommandSelectors {
     return {draw: sel_registerName("drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:"),
         draw_indirect: sel_registerName("drawPrimitives:indirectBuffer:indirectBufferOffset:"),
-        dispatch: sel_registerName("dispatchThreadgroups:threadsPerThreadgroup:")};
+        dispatch: sel_registerName("dispatchThreadgroups:threadsPerThreadgroup:"),
+        dispatch_indirect: sel_registerName("dispatchThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerThreadgroup:")};
 }

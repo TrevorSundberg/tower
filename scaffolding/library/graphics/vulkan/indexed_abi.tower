@@ -1,0 +1,13 @@
+import tower;
+import readback_abi;
+
+// Vulkan 1.0 indexed draws. The bound index buffer and its type come from
+// vkCmdBindIndexBuffer; an indirect record has the VkDrawIndexedIndirectCommand layout.
+var VkIndexBufferUsage: u32 = 64;
+var VkIndexRead: u32 = 2;
+var VkIndexTypeUint16: u32 = 0;
+var VkIndexTypeUint32: u32 = 1;
+extern fn vkCmdDrawIndexed(commandBuffer: VkCommandBufferHandle*, indexCount: u32, instanceCount: u32,
+    firstIndex: u32, vertexOffset: i32, firstInstance: u32): void;
+extern fn vkCmdDrawIndexedIndirect(commandBuffer: VkCommandBufferHandle*, buffer: VkBufferHandle*, offset: u64,
+    drawCount: u32, stride: u32): void;

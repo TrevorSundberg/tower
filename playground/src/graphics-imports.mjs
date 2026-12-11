@@ -531,7 +531,15 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
     webgpu_render_index_buffer:raw((pass,id,format,offset,size) => renderPass(pass).setIndexBuffer(
       commandBuffer(id),translate(['uint16','uint32'],format),integer(offset),integer(size))),
     webgpu_render_draw_indexed_indirect:raw((pass,id,offset) => renderPass(pass).drawIndexedIndirect(commandBuffer(id),integer(offset))),
+    webgpu_render_index_from:raw((pass,id,format,offset) => renderPass(pass).setIndexBuffer(
+      commandBuffer(id),translate(['uint16','uint32'],format),integer(offset))),
+    // Wasm passes u32 arguments as signed i32; base_vertex is a genuine i32.
+    webgpu_render_draw_indexed:raw((pass,n,instances,first,base,firstInstance) => {
+      renderPass(pass).drawIndexed(n >>> 0,instances >>> 0,first >>> 0,base,firstInstance >>> 0);
+      current.count = n >>> 0;
+    }),
     webgpu_compute_dispatch:raw((pass,x,y,z) => computePass(pass).dispatchWorkgroups(x,y,z)),
+    webgpu_compute_dispatch_indirect:raw((pass,buffer,offset) => computePass(pass).dispatchWorkgroupsIndirect(get(buffer),integer(offset))),
     webgpu_render_draw:raw((pass,n,instances,first,base) => { renderPass(pass).draw(n,instances,first,base); current.count = n >>> 0; }),
     webgpu_render_draw_indirect:raw((pass,buffer,offset) => renderPass(pass).drawIndirect(get(buffer),integer(offset))),
     webgpu_compute_end:raw(id => {

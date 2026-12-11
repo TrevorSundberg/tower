@@ -24,7 +24,7 @@ if (!(Select-String -Quiet -Path flat_fragment.asm -Pattern '^dcl_input_ps const
 }
 
 . "$PSScriptRoot/link_samples.ps1"
-$names = 'original','swapped','restored'
+$names = 'original','swapped','restored','indexed-direct','indexed-indirect'
 Link-Samples $names '../provider.obj' '../d3d12_runtime.obj' $Linker
 
 New-Item -ItemType Directory -Force captures | Out-Null

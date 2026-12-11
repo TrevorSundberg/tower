@@ -84,6 +84,39 @@ for (const width of [4, 8]) {
   });
 }
 
+test('compute indirect dispatch forwards the checked record offset to WebGPU', async t => {
+  const calls = [];
+  const compute = {dispatchWorkgroupsIndirect(buffer, offset) { calls.push({buffer,offset}); }, end() {}};
+  const encoder = {beginComputePass:() => compute, finish:() => ({})};
+  const buffer = {destroy() {}};
+  const device = {
+    lost:new Promise(() => {}), queue:{submit() {}, onSubmittedWorkDone:async () => {}},
+    pushErrorScope() {}, popErrorScope:async () => null,
+    createCommandEncoder:() => encoder,
+    createBuffer:() => buffer,
+    destroy() {},
+  };
+  const adapter = {features:new Set(), requestDevice:async () => device};
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', {configurable:true, value:{gpu:{requestAdapter:async () => adapter}}});
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'navigator', previous);
+    else delete globalThis.navigator;
+  });
+  const graphics = await openGraphics([]);
+  const api = graphics.imports;
+  const dev = api.browser_device.wasm();
+  const command = api.webgpu_device_encoder.wasm(dev);
+  const pass = api.webgpu_encoder_compute.wasm(command);
+  const indirect = api.webgpu_device_buffer.wasm(dev, 256, 20, false);
+  api.webgpu_compute_dispatch_indirect.wasm(pass, indirect, 4);
+  api.webgpu_compute_end.wasm(pass);
+  api.webgpu_queue_submit.wasm(api.webgpu_device_queue.wasm(dev), api.webgpu_encoder_finish.wasm(command));
+  api.browser_capture.wasm();
+  assert.deepEqual(calls, [{buffer,offset:4}]);
+  await graphics.finish(false);
+});
+
 test('frame-owned storage textures retire after submission or on abandoned frame cleanup', async t => {
   const completed = Promise.withResolvers();
   const storage = [];

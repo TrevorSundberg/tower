@@ -9,12 +9,18 @@ struct D3D12RenderCommands {
     list: ID3D12GraphicsCommandList*;
     draw_signature: ID3D12CommandSignature*;
 }
+// The compute scope owns the device-created DISPATCH signature for its list.
+// Keep it separate from the render scope so both scopes retain the same list ABI.
+struct D3D12ComputeCommands {
+    list: ID3D12GraphicsCommandList*;
+    dispatch_signature: ID3D12CommandSignature*;
+}
 fn d3d12_gpu_render_pass(commands: D3D12RenderCommands*): GpuRenderPass* {
     return bits(GpuRenderPass*, commands);
 }
 
-fn d3d12_gpu_compute_pass(list: ID3D12GraphicsCommandList*): GpuComputePass* {
-    return bits(GpuComputePass*, list);
+fn d3d12_gpu_compute_pass(commands: D3D12ComputeCommands*): GpuComputePass* {
+    return bits(GpuComputePass*, commands);
 }
 
 fn d3d12_gpu_buffer(buffer: ID3D12Resource*): GpuBuffer* {
@@ -23,7 +29,9 @@ fn d3d12_gpu_buffer(buffer: ID3D12Resource*): GpuBuffer* {
 
 // These accessors borrow the original backend objects for native commands.
 fn d3d12_render_command_list(pass: GpuRenderPass*): ID3D12GraphicsCommandList* { return bits(D3D12RenderCommands*, pass).list; }
-fn d3d12_compute_command_list(pass: GpuComputePass*): ID3D12GraphicsCommandList* { return bits(ID3D12GraphicsCommandList*, pass); }
+fn d3d12_compute_command_list(pass: GpuComputePass*): ID3D12GraphicsCommandList* {
+    return bits(D3D12ComputeCommands*, pass).list;
+}
 fn d3d12_native_resource(buffer: GpuBuffer*): ID3D12Resource* { return bits(ID3D12Resource*, buffer); }
 
 export fn gpu_draw(pass: GpuRenderPass*, vertices: u32, instances: u32,
@@ -39,6 +47,12 @@ export fn gpu_draw_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset: u6
 
 export fn gpu_dispatch(pass: GpuComputePass*, x: u32, y: u32, z: u32): void {
     d3d12_dispatch(d3d12_compute_command_list(pass), x, y, z);
+}
+
+export fn gpu_dispatch_indirect(pass: GpuComputePass*, buffer: GpuBuffer*, offset: u64): void {
+    var list = d3d12_compute_command_list(pass);
+    d3d12_execute_indirect(list, bits(D3D12ComputeCommands*, pass).dispatch_signature, 1,
+        d3d12_native_resource(buffer), offset, null, 0);
 }
 
 // The host supplies one recording list for the frame and keeps both pipeline
