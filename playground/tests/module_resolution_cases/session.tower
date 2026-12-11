@@ -10,6 +10,8 @@ extern fn module_put(path: u8*, text: u8*): void;
 
 extern fn module_remove(path: u8*): void;
 
+extern fn module_uploads(): usize;
+
 extern fn module_root_files(): void;
 
 extern fn module_configure(entry: u8*): void;

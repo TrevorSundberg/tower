@@ -19,14 +19,22 @@ bash playground/scripts/build_linux_x64.sh build/opcode-compiler
 bash scaffolding/tests/native_opcodes/run.sh build/opcode-compiler/towerc build/opcode-check
 ```
 
-Each fixture produces plain and instrumented LLVM, both guest objects, a
-Linux executable and an occurrence trace. To inspect a single module use
+The [project entry](project.tower) owns the target, fixture sources, ordinary
+and retained compiler requests, runtime, link inputs and differential checks.
+The shell launcher compiles this entry on Linux. To run the entry directly from
+the repository root, use the same compiler that supplies the guest runtime.
 
 ```sh
-build/opcode-compiler/towerc scaffolding/tests/whole_program_bulk_expression_fixture.tower \
-  --target x86_64-pc-linux-gnu --emit object \
-  --execution-profile scaffolding/tests/native_opcodes/execution.profile \
-  --optimized-ir build/opcode-check/expression.ll -o build/opcode-check/expression.o
+bootstrap/linux-x64/towerc scaffolding/tests/native_opcodes/project.tower -o build/opcode-project
+TOWERC=build/opcode-compiler/towerc TOWER_OPCODE_OUTPUT=build/opcode-check build/opcode-project
+```
+
+Each fixture produces plain
+and instrumented LLVM, both guest objects, an executable and an occurrence
+trace. To inspect the selected optimized module and replay its check, run
+
+```sh
+opt-19 -passes=verify -disable-output build/opcode-check/bulk_expression.cells.ll
 build/opcode-check/bulk_expression parser 41 83 1
 ```
 
@@ -56,6 +64,30 @@ decisions that require a different trace reject the candidate. Fresh execution
 provides an independent output check for every accepted edit. The two
 fixtures cover stdout. More general effects, source reconstruction across
 optimization and branch retirement need separate qualification.
+
+## Importer-selected Linux objects
+
+The [project entry](configured/project.tower) builds the expression fixture
+twice. The plain and retained importers configure the same guest module with
+`import guest(RecordOpcodes) as compiler;`. Each importer supplies its own
+Boolean. The dependency reads the typed property at compile time. The plain
+object exports `tower_main` and the retained object exports
+`tower_native_record_v1`. Its profile reaches the compiler through an anonymous
+Linux file descriptor. The checkout needs no profile file for this build.
+
+From the repository root with the native `towerc` on PATH, run
+
+```sh
+root=$PWD
+out=$(mktemp -d)
+towerc scaffolding/tests/native_opcodes/configured/project.tower --cc clang-19 -o "$out/project"
+(cd "$out" && TOWER_FIXTURE="$root/scaffolding/tests/whole_program_bulk_expression_fixture.tower" ./project)
+llvm-nm-19 --defined-only "$out/plain.o" "$out/retained.o"
+```
+
+Setting only the retained importer's `RecordOpcodes` to `false` produces
+two identical ordinary objects. Changing the order of the two imports in
+the project entry preserves both outputs.
 
 ## Wasm32 cross-target check
 

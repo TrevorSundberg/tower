@@ -1,7 +1,7 @@
 rules := $(abspath $(lastword $(MAKEFILE_LIST)))
 src := $(abspath $(dir $(rules))../..)
 PONG_SOURCE ?= $(dir $(rules))
-example := $(abspath $(PONG_SOURCE))/
+webidl_source := $(PONG_SOURCE)
 TOWERC ?= $(CURDIR)/tower-linux-x64/towerc
 SYSROOT ?= /
 SDK ?= /usr

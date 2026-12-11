@@ -183,8 +183,11 @@ fn bootstrap_verify_copy(modules: vector(u8*)*, files: vector(BootstrapFile*)*, 
 fn bootstrap_source_hashes(input: BootstrapInputs*, files: vector(BootstrapFile*)*, out: ByteBuffer*): bool {
     var inventory: ByteBuffer = default; var modules: vector(u8*) = default;
     defer bytes_dispose(&inventory); defer vector_dispose(&modules);
-    var inventory_name = "scaffolding/builtin_modules.txt";
-    if !builtin_modules_read(input.repository, inventory_name, &inventory, &modules) { puts("Invalid builtin module inventory"); return false; }
+    var directory: ByteBuffer = default; defer bytes_dispose(&directory);
+    var inventory_name: ByteBuffer = default; defer bytes_dispose(&inventory_name);
+    if !tool_join(&directory, input.repository, "scaffolding") { return false; }
+    var member = builtin_modules_read(directory.data, input.predecessor ?? input.compiler, &inventory, &modules);
+    if member == null || !tool_join(&inventory_name, "scaffolding", member) { puts("Invalid builtin module inventory"); return false; }
     var names: ByteBuffer = default; var path: ByteBuffer = default; var source: ByteBuffer = default;
     defer bytes_dispose(&names); defer bytes_dispose(&path); defer bytes_dispose(&source);
     if !bootstrap_git(input, "inputs", &names) || names.length == 0 || names.data[names.length - 1] != 0
@@ -197,7 +200,7 @@ fn bootstrap_source_hashes(input: BootstrapInputs*, files: vector(BootstrapFile*
         if end == start || !tool_join(&path, input.repository, names.data + start)
             || !tool_read_file(path.data, BootstrapInputLimit, &source)
             || !bootstrap_verify_copy(&modules, files, names.data + start, &source) { return false; }
-        if strcmp(names.data + start, inventory_name) == 0 { tracked_inventory = true; }
+        if strcmp(names.data + start, inventory_name.data) == 0 { tracked_inventory = true; }
         if start != 0 && !bootstrap_text(out, ",") { return false; }
         if !bootstrap_string(out, names.data + start, end - start) || !bootstrap_text(out, ":")
             || !bootstrap_hash(out, source.data, source.length) { return false; }
