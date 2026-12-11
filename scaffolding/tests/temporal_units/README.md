@@ -19,6 +19,10 @@ printf bb | "$TOWER_NATIVE_BUILD/tower-retained-units" retained \
     "$TOWER_NATIVE_BUILD/share/tower" "$PWD/entry.tower" "$PWD/neighbor.tower" "$PWD/out"
 ```
 
+The retained driver and the instrumented integer client use the Linux imports
+in [platform_linux_x64.tower](platform_linux_x64.tower). That object supplies
+the five temporal frame ABI functions to both clients.
+
 For an editing client, keep stdin and stdout open. Freeze the input files,
 send the single byte `b`, and read lines up to `reply=...`. Inspect the
 `ok` field before using the files. Then edit the project and send another
@@ -555,3 +559,27 @@ with `TOWER_SIGNATURE_EDITS=callback`. Run direct then retained in the same
 fresh directory. The equal-length operand switch changes stdout from 15 to
 25. Exposing both declarations rejects the call. Hiding the first module
 selects the second callback and prints 35. Undo restores the original products.
+
+## Configured imports across edits
+
+[configured_left.tower](configured_left.tower) and
+[configured_right.tower](configured_right.tower) build the same dependency
+through different importers. In a disposable checkout, give each entry its
+own `products` session and output directory. For the library argument, use
+`scaffolding/compiler/semantic_module_cases/configured_request/stock/shared.tower`.
+Use the checkout's absolute `scaffolding` path as the resource root. Set
+`TOWER_UNIT_JOBS=1 TOWER_UNIT_TRACE=1` and send one `b` to each session.
+
+The entries initially print 7 and 15. Change only the left importer's
+`Setting.value` from 3 to 5. Build right first, then left. The right trace
+should show zero body checks, lowers and emits. The left should print 11.
+For each importer, a `direct` run on the edited source should reproduce
+`entry.o`, `entry.foundation`, `neighbor.o` and `neighbor.foundation` exactly.
+Restoring the setting should restore all four files. The combined
+[main](../../compiler/semantic_module_cases/configured/main.tower) and
+[reversed](../../compiler/semantic_module_cases/configured/reversed.tower)
+entries both print 7 then 15 on the original source.
+
+The trace records each module file that a request reads. These examples use
+executable entries because the native library backend rejects the top-level
+aggregate initializer for `Setting` in a library object.

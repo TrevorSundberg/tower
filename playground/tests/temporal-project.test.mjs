@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 import {createReadStream} from 'node:fs';
 import {readFile} from 'node:fs/promises';
 import {Readable} from 'node:stream';
+import {fileURLToPath} from 'node:url';
+import {builtinModulePaths} from '../scripts/linux-tool.mjs';
 import {createTemporalProjectHost} from '../src/temporal-project.mjs';
 import {lowerTemporalProject, openTemporalGuest, temporalProjectMessages} from '../src/temporal-project-worker.mjs';
 
 const root = new URL('../../scaffolding/', import.meta.url);
 const read = path => readFile(new URL(path, root), 'utf8');
-const paths = (await read('builtin_modules.txt')).trimEnd().split(/\r?\n/);
+const paths = builtinModulePaths(fileURLToPath(root));
 const builtins = Object.fromEntries(await Promise.all(paths.map(async path => [path.slice(0,-6), await read(path)])));
 const reactor = process.env.TOWER_TEST_LLVM_WASM || new URL('../../build/browser-wasi-llvm/tower-llvm.wasm', import.meta.url);
 let stream = Readable.toWeb(createReadStream(reactor));

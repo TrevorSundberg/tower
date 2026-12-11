@@ -2,12 +2,14 @@
 import assert from 'node:assert/strict';
 import {readFile, writeFile} from 'node:fs/promises';
 import {resolve, basename} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {builtinModulePaths} from '../../../../playground/scripts/linux-tool.mjs';
 import {chromium} from '../../../../playground/node_modules/playwright/index.mjs';
 const [reactors, cases, resources] = process.argv.slice(2);
 if (!resources) throw Error('usage: node browser.mjs REACTOR_DIR CASE_DIR INSTALLED_RESOURCE_ROOT');
 const text = path => readFile(path, 'utf8');
 const builtins = Object.fromEntries(await Promise.all(
-  (await text(new URL('../../../builtin_modules.txt', import.meta.url))).trim().split('\n').map(async path =>
+  builtinModulePaths(fileURLToPath(new URL('../../../', import.meta.url))).map(async path =>
     [path.slice(0, -6), await text(resolve(resources, path))])));
 const shaderDir = new URL('../shaders/', import.meta.url);
 const browser = await chromium.launch({executablePath:process.env.CHROMIUM, args:[
