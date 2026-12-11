@@ -2414,8 +2414,9 @@ their count expectations under `share/tower/library`. It installs the shared
 `share/tower/tests`, and the five native link inputs under `providers`. The
 wrong companion imports the shared fixed cases. The frontend standalone
 calls both families through the positive companion. The ordinary native and
-browser compilers select their modules from `scaffolding/builtin_modules.txt`.
-Add production modules there when introducing them. A helper used only by
+browser compilers select their modules from `scaffolding/tools/builtin_modules.tower`.
+Run `bootstrap/linux-x64/towerc scaffolding/tools/builtin_modules.tower --jobs 1 --interpret`
+from the repository root to print the ordered paths. Add production modules to that entry. A helper used only by
 companions belongs to the optional installation even if its name matches
 the ordinary source suffix.
 The legacy graph-components registration remains active.

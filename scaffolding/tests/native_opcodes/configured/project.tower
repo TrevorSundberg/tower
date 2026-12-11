@@ -1,0 +1,13 @@
+import tower;
+import plain;
+import retained;
+
+extern fn getenv(key: u8*): u8*;
+extern fn exit(code: i32): void;
+
+var tool = getenv("TOWERC") ?? "towerc";
+var source = getenv("TOWER_FIXTURE") ?? "scaffolding/tests/whole_program_bulk_expression_fixture.tower";
+var target = "x86_64-pc-linux-gnu";
+var options: u8*[1] = {null};
+exit(plain_object(tool, source, target, "plain.o", &options[0])
+    && retained_object(tool, source, target, "retained.o", &options[0], -1) == 0 ? 0 : 1);
