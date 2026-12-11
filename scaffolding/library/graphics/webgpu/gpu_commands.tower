@@ -43,6 +43,10 @@ export fn gpu_dispatch(pass: GpuComputePass*, x: u32, y: u32, z: u32): void {
     wgpuComputePassEncoderDispatchWorkgroups(wgpu_compute_encoder(pass), x, y, z);
 }
 
+export fn gpu_dispatch_indirect(pass: GpuComputePass*, buffer: GpuBuffer*, offset: u64): void {
+    wgpuComputePassEncoderDispatchWorkgroupsIndirect(wgpu_compute_encoder(pass), wgpu_native_buffer(buffer), offset);
+}
+
 export fn gpu_set_vertex_buffer(pass: GpuRenderPass*, slot: u32, buffer: GpuBuffer*): void {
     wgpuRenderPassEncoderSetVertexBuffer(wgpu_render_encoder(pass), slot, wgpu_native_buffer(buffer), 0, WGPU_WHOLE_SIZE);
 }
@@ -62,4 +66,18 @@ export fn gpu_end_render(pass: GpuRenderPass*): void {
 
 export fn gpu_end_compute(pass: GpuComputePass*): void {
     wgpuComputePassEncoderEnd(wgpu_compute_encoder(pass));
+}
+
+// The common index formats use webgpu.h's WGPUIndexFormat values.
+export fn gpu_set_index_buffer(pass: GpuRenderPass*, buffer: GpuBuffer*, format: u32, offset: u64): void {
+    wgpuRenderPassEncoderSetIndexBuffer(wgpu_render_encoder(pass), wgpu_native_buffer(buffer), format, offset, WGPU_WHOLE_SIZE);
+}
+
+export fn gpu_draw_indexed(pass: GpuRenderPass*, indices: u32, instances: u32, first_index: u32,
+    base_vertex: i32, first_instance: u32): void {
+    wgpuRenderPassEncoderDrawIndexed(wgpu_render_encoder(pass), indices, instances, first_index, base_vertex, first_instance);
+}
+
+export fn gpu_draw_indexed_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset: u64): void {
+    wgpuRenderPassEncoderDrawIndexedIndirect(wgpu_render_encoder(pass), wgpu_native_buffer(buffer), offset);
 }

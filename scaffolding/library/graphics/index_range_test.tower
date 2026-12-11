@@ -1,0 +1,27 @@
+import library.testing;
+import index_range;
+import gpu;
+
+test() {
+    assert(index_format_bytes(GpuIndexUint16) == 2 && index_format_bytes(GpuIndexUint32) == 4);
+    assert(index_format_bytes(0) == 0 && index_format_bytes(3) == 0);
+    assert(index_binding_fits(12, GpuIndexUint16, 0));
+    assert(index_binding_fits(12, GpuIndexUint16, 10));
+    assert(!index_binding_fits(12, GpuIndexUint16, 12));
+    assert(!index_binding_fits(12, GpuIndexUint16, 3));
+    assert(!index_binding_fits(12, GpuIndexUint32, 2));
+    assert(!index_binding_fits(12, 7, 0));
+}
+
+test() {
+    // Six u16 indices after a two-index prefix.
+    assert(indexed_draw_fits(16, GpuIndexUint16, 0, 2, 6));
+    assert(indexed_draw_fits(16, GpuIndexUint16, 4, 0, 6));
+    assert(!indexed_draw_fits(16, GpuIndexUint16, 4, 1, 6));
+    assert(!indexed_draw_fits(16, GpuIndexUint32, 0, 2, 3));
+    assert(indexed_draw_fits(16, GpuIndexUint32, 0, 1, 3));
+    // The end is computed in 64 bits, so a wrapping 32-bit sum is refused.
+    var maximum = ~convert(u32, 0);
+    assert(!indexed_draw_fits(16, GpuIndexUint16, 0, maximum, 2));
+    assert(!indexed_draw_fits(16, GpuIndexUint32, 0, 2, maximum));
+}

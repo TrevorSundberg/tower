@@ -11,9 +11,9 @@ fn d3d12_submit_and_wait(device: ID3D12Device*, queue: ID3D12CommandQueue*, list
         fence: ID3D12Fence*, value: u64): D3D12SubmissionResult {
     var removed_value = ~convert(u64, 0);
     var invalid_argument: i32 = -2147024809;
-    if value == 0 || value == removed_value { return {status: invalid_argument, ..default}; }
+    if value == 0 || value == removed_value { return {status: invalid_argument, submitted: false, retired: false, completed: 0}; }
     var status = list.lpVtbl.Close(list);
-    if status < 0 { return {status: status, ..default}; }
+    if status < 0 { return {status: status, submitted: false, retired: false, completed: 0}; }
     var command = bits(ID3D12CommandList*, list);
     queue.lpVtbl.ExecuteCommandLists(queue, 1, &command);
     status = queue.lpVtbl.Signal(queue, fence, value);

@@ -8,7 +8,7 @@ flags := --jobs 1 --foundation $(sources)/foundation.tower
 windows := $(flags) --target x86_64-pc-windows-msvc
 .DELETE_ON_ERROR:
 .PHONY: prepare
-prepare: original.obj swapped.obj restored.obj bound_vertex.hlsl flat_fragment.hlsl fixture
+prepare: original.obj swapped.obj restored.obj indexed-direct.obj indexed-indirect.obj bound_vertex.hlsl flat_fragment.hlsl fixture
 	mkdir -p oracles
 	cd oracles && ../fixture
 	cmp oracles/positions.bin $(color)/webgpu/positions.bin
@@ -29,6 +29,9 @@ restored.obj: restored.tower
 original.obj swapped.obj restored.obj: $(tc) $(recipe)
 	$(tc) $(if $(filter original.obj,$@),$(app),$(@:.obj=.tower)) $(windows) --emit object --depfile $@.d -o $@
 
+indexed-%.obj: $(sources)/tests/gpu_indexed/%_scene.tower $(tc) $(recipe)
+	$(tc) $< $(windows) --emit object --depfile $@.d -o $@
+
 bound_vertex.spv: $(color)/vertex.tower $(tc) $(recipe)
 	$(tc) $< $(flags) --target vulkan1.1 --shader-stage vertex --entry vertex --depfile $@.d -o $@
 flat_fragment.spv: $(sources)/examples/shader_indirect/shaders/flat_fragment.tower $(tc) $(recipe)
@@ -44,4 +47,4 @@ fixture.o: $(color)/webgpu/fixture.tower $(tc) $(recipe)
 fixture: fixture.o $(recipe)
 	$(CC) $(LDFLAGS) -Wl,--dependency-file=$@.d $< -o $@
 
--include original.obj.d swapped.obj.d restored.obj.d bound_vertex.spv.d flat_fragment.spv.d fixture.o.d fixture.d
+-include original.obj.d swapped.obj.d restored.obj.d indexed-direct.obj.d indexed-indirect.obj.d bound_vertex.spv.d flat_fragment.spv.d fixture.o.d fixture.d

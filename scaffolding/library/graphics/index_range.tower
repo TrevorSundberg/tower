@@ -1,0 +1,24 @@
+import tower;
+import gpu;
+
+// Index buffer rules shared by the explicit providers. WebGPU validates the
+// same rules in the browser, so a frame accepted by one provider is accepted
+// by all of them.
+fn index_format_bytes(format: u32): u64 {
+    if format == GpuIndexUint16 { return 2; }
+    if format == GpuIndexUint32 { return 4; }
+    return 0;
+}
+
+fn index_binding_fits(buffer_bytes: u64, format: u32, offset: u64): bool {
+    var bytes = index_format_bytes(format);
+    return bytes != 0 && offset % bytes == 0 && offset < buffer_bytes;
+}
+
+// A direct indexed draw reads only indices inside the bound range.
+fn indexed_draw_fits(buffer_bytes: u64, format: u32, offset: u64, first_index: u32, indices: u32): bool {
+    if !index_binding_fits(buffer_bytes, format, offset) { return false; }
+    var bytes = index_format_bytes(format);
+    var end = (convert(u64, first_index) + convert(u64, indices)) * bytes;
+    return end <= buffer_bytes - offset;
+}

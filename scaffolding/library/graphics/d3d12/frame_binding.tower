@@ -12,9 +12,9 @@ fn frame_accepts_binding(layout: FrameBinding, stage: u32, group: u32, binding: 
     if layout.stage != stage || group != layout.group || binding != layout.binding { return false; }
     if stage == D3D12ComputeStage {
         var RawUavAlignment: u64 = 16;
-        var word = convert(u64, sizeof(u32));
+        var word: u64 = 4;
         return offset % RawUavAlignment == 0 && size != 0 && size % word == 0 && size / word <= convert(u64, ~convert(u32, 0));
     }
     var CbvAlignment: u64 = 256;
-    return stage == D3D12PixelStage && offset % CbvAlignment == 0 && size == convert(u64, sizeof(u32));
+    return stage == D3D12PixelStage && offset % CbvAlignment == 0 && size == 4;
 }

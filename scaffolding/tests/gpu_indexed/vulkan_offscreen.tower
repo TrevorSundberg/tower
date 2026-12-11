@@ -1,0 +1,79 @@
+import tower;
+import selected_provider as selected;
+import indexed_colors;
+import library.graphics.gpu;
+import library.graphics.vulkan.gpu_frame as vk;
+import library.graphics.vulkan.gpu_commands;
+import library.graphics.vulkan.counted_pipeline;
+import library.graphics.vulkan.counted_device;
+import library.graphics.vulkan.primary_command;
+import library.graphics.vulkan.presentation_device;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.validation_instance;
+import host.driver_files;
+import library.bytes;
+
+// Headless Vulkan host for the indexed bound-color fixture. It records the
+// direct and the indirect frame in turn and saves each capture.
+extern fn exit(code: i32): void;
+var recording: vk.VkGpuFrame*;
+var indirect = false;
+export fn vk_gpu_current_frame(): vk.VkGpuFrame* { return recording; }
+fn failed(): void { exit(1); }
+
+fn save(extent: VkExtent2D, format: u32, bytes: u8*): bool {
+    if format != VkRgba8Unorm || extent.width != canvas_width || extent.height != canvas_height {
+        return vk_failure("unexpected indexed frame capture format or extent");
+    }
+    var size = convert(usize, extent.width) * convert(usize, extent.height) * sizeof(u32);
+    return driver_write_file(indirect ? "indirect.rgba" : "direct.rgba", bytes, size);
+}
+
+fn draw(): void { record_indexed_colors(indirect); }
+
+fn render(device: PresentDevice*): bool {
+    // The pinned stages of the native bound-color window example.
+    var entries: vk.VkGpuEntry[2] = {
+        {name: "bound_vertex", stage: VkVertexShader, file: "vertex.spv", bytes: 856,
+            sha256: "5bcb21a74b862fe326274d4e22037deb10767225887ad22cae506354981adef7",
+            varying: vk.VkGpuVarying.FlatWord, stream_count: 2, formats: {GpuSint16x2, GpuUint32}, ..default},
+        {name: "flat_fragment", stage: VkFragmentShader, file: "flat_fragment.spv", bytes: 472,
+            sha256: "cd6708d5765719ac37ee7e2b838c243b1fc0ac23f5c6f453481e686059b6e447", varying: vk.VkGpuVarying.FlatWord, ..default}};
+    var assets: vk.VkGpuAsset[1] = {{name: "draw", entries: &entries[0], count: sizeof(decltype(entries)) / sizeof(vk.VkGpuEntry)}};
+    for (var pass: u32 = 0; pass < 2; pass++) {
+        indirect = pass == 1;
+        var frame: vk.VkGpuFrame = {device: device, offscreen: true, assets: &assets[0],
+            asset_count: sizeof(decltype(assets)) / sizeof(vk.VkGpuAsset), script: draw, frame_failure: failed, pixels: save, ..default};
+        recording = &frame;
+        var ok = vk.vk_gpu_run_commands(&frame);
+        recording = null;
+        if !ok { return false; }
+        readback_number(indirect ? "indirect_frame" : "direct_frame", 1);
+    }
+    return true;
+}
+
+fn run(instance: VkInstanceHandle*, index: u32): bool {
+    var physical: VkPhysicalDeviceHandle*;
+    var props: VkPhysicalDeviceProperties;
+    if !readback_select_physical(instance, index, &props, &physical) { return false; }
+    var dynamic: VkPhysicalDeviceDynamicRenderingFeatures = {sType: VkDynamicRenderingTag, ..default};
+    var features: VkPhysicalDeviceFeatures2 = {sType: VkFeatures2Tag, pNext: bits(void*, &dynamic), ..default};
+    vkGetPhysicalDeviceFeatures2(physical, &features);
+    if dynamic.dynamicRendering == 0 { return vk_failure("device requires dynamic rendering"); }
+    var memory: ReadbackDevice = default;
+    if !readback_create_device(physical, VkGraphicsQueue, "no graphics queue", &dynamic, &memory) { return false; }
+    var device: PresentDevice = {physical: physical, device: memory.device, graphics: memory.queue,
+        graphics_flags: VkGraphicsQueue, graphics_family: memory.family, ..default};
+    defer present_close_device(&device);
+    var reset_command_buffer: u32 = 2;
+    if !vk_acquire_primary(device.device, memory.family, reset_command_buffer,
+        {create: "create indexed frame pool", allocate: "allocate indexed frame commands"}, &device.primary) { return false; }
+    return render(&device);
+}
+
+var messages: u32 = 0;
+var ok = with_validation_instance("Tower indexed colors", false, &messages, readback_validation_labels(), convert(u32, 0), run);
+readback_number("validation_warnings_errors", messages);
+exit(ok && messages == 0 ? 0 : 1);

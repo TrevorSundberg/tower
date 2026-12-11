@@ -9,16 +9,18 @@ struct IndexedIndirectArguments {
     base_vertex: i32;
     first_instance: u32;
 }
+var IndexedIndirectWordBytes: u64 = 4;
+var IndexedIndirectArgumentsBytes: u64 = 20;
 
 fn indexed_indirect_fits(buffer_bytes: u64, offset_bytes: u64): bool {
-    return offset_bytes % convert(u64, sizeof(u32)) == 0
+    return offset_bytes % IndexedIndirectWordBytes == 0
         && offset_bytes <= buffer_bytes
-        && convert(u64, sizeof(IndexedIndirectArguments)) <= buffer_bytes - offset_bytes;
+        && IndexedIndirectArgumentsBytes <= buffer_bytes - offset_bytes;
 }
 
 // The count may be in the same allocation as the commands, or a separate one.
 fn indexed_indirect_count_fits(buffer_bytes: u64, count_offset: u64): bool {
-    var word_bytes = convert(u64, sizeof(u32));
+    var word_bytes = IndexedIndirectWordBytes;
     return count_offset % word_bytes == 0 && count_offset <= buffer_bytes
         && word_bytes <= buffer_bytes - count_offset;
 }
@@ -30,18 +32,18 @@ struct IndexedIndirectRange {
 }
 
 fn indexed_indirect_commands_fit(buffer_bytes: u64, range: IndexedIndirectRange): bool {
-    if range.stride < convert(u32, sizeof(IndexedIndirectArguments))
-        || range.stride % convert(u32, sizeof(u32)) != 0 {
+    if convert(u64, range.stride) < IndexedIndirectArgumentsBytes
+        || convert(u64, range.stride) % IndexedIndirectWordBytes != 0 {
         return false;
     }
     if range.max_draws == 0 {
         return range.command_offset <= buffer_bytes
-            && range.command_offset % convert(u64, sizeof(u32)) == 0;
+            && range.command_offset % IndexedIndirectWordBytes == 0;
     }
     if !indexed_indirect_fits(buffer_bytes, range.command_offset) {
         return false;
     }
     // Both factors are at most 32 bits. Compare in the space left after record zero.
     var last_delta = convert(u64, range.max_draws - 1) * convert(u64, range.stride);
-    return last_delta <= buffer_bytes - range.command_offset - convert(u64, sizeof(IndexedIndirectArguments));
+    return last_delta <= buffer_bytes - range.command_offset - IndexedIndirectArgumentsBytes;
 }

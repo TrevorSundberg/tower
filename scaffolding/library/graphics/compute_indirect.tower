@@ -1,0 +1,13 @@
+import tower;
+
+// One compute-indirect record consumed by Vulkan, WebGPU, D3D12 and Metal.
+// The producer may be a compute shader. The record contains workgroup counts.
+struct DispatchArguments { groups_x: u32; groups_y: u32; groups_z: u32; }
+var DispatchArgumentsBytes: u64 = 12;
+
+fn compute_indirect_fits(buffer_bytes: u64, offset_bytes: u64): bool {
+    var alignment: u64 = 4;
+    return offset_bytes % alignment == 0
+        && offset_bytes <= buffer_bytes
+        && DispatchArgumentsBytes <= buffer_bytes - offset_bytes;
+}

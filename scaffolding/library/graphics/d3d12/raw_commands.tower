@@ -26,7 +26,7 @@ struct ID3D12GraphicsCommandListVtbl {
     Reset: function(i32, ID3D12GraphicsCommandList*, ID3D12CommandAllocator*, ID3D12PipelineState*);
     clear_state: usize;
     DrawInstanced: DrawInstancedMethod;
-    draw_indexed: usize;
+    DrawIndexedInstanced: DrawIndexedInstancedMethod;
     Dispatch: DispatchMethod;
     CopyBufferRegion: function(void, ID3D12GraphicsCommandList*, ID3D12Resource*, u64, ID3D12Resource*, u64, u64);
     CopyTextureRegion: function(void, ID3D12GraphicsCommandList*, D3D12CopyLocation*, u32, u32, u32, D3D12CopyLocation*, D3D12Box*);
@@ -49,7 +49,7 @@ struct ID3D12GraphicsCommandListVtbl {
     SetGraphicsRootShaderResourceView: function(void, ID3D12GraphicsCommandList*, u32, u64);
     SetComputeRootUnorderedAccessView: function(void, ID3D12GraphicsCommandList*, u32, u64);
     SetGraphicsRootUnorderedAccessView: function(void, ID3D12GraphicsCommandList*, u32, u64);
-    index_buffer: usize;
+    IASetIndexBuffer: function(void, ID3D12GraphicsCommandList*, D3D12IndexBufferView*);
     IASetVertexBuffers: function(void, ID3D12GraphicsCommandList*, u32, u32, D3D12VertexBufferView*);
     stream_targets: usize;
     OMSetRenderTargets: function(void, ID3D12GraphicsCommandList*, u32, D3D12CpuDescriptor*, i32, D3D12CpuDescriptor*);
@@ -75,6 +75,7 @@ fn d3d12_execute_indirect(list: ID3D12GraphicsCommandList*, signature: ID3D12Com
     list.lpVtbl.ExecuteIndirect(list, signature, count, arguments, offset, counts, count_offset);
 }
 var DrawInstancedMethod: type = function(void, ID3D12GraphicsCommandList*, u32, u32, u32, u32);
+var DrawIndexedInstancedMethod: type = function(void, ID3D12GraphicsCommandList*, u32, u32, u32, i32, u32);
 var DispatchMethod: type = function(void, ID3D12GraphicsCommandList*, u32, u32, u32);
 var ExecuteIndirectMethod: type = function(void, ID3D12GraphicsCommandList*, ID3D12CommandSignature*,
     u32, ID3D12Resource*, u64, ID3D12Resource*, u64);
@@ -91,13 +92,15 @@ fn d3d12_resolve_query_data(list: ID3D12GraphicsCommandList*, heap: ID3D12QueryH
 }
 
 var D3D12DrawInstancedSlot: usize = 12;
+var D3D12DrawIndexedInstancedSlot: usize = 13;
+var D3D12IASetIndexBufferSlot: usize = 43;
 var D3D12DispatchSlot: usize = 14;
 var D3D12EndQuerySlot: usize = 53;
 var D3D12ResolveQueryDataSlot: usize = 54;
 var D3D12ExecuteIndirectSlot: usize = 59;
 fn d3d12_transition(list: ID3D12GraphicsCommandList*, resource: ID3D12Resource*, before: u32, after: u32): void {
-    var barrier: D3D12ResourceBarrier = {transition: {resource: resource, subresource: D3D12AllSubresources,
-        before: before, after: after}, ..default};
+    var transition: D3D12Transition = {resource: resource, subresource: D3D12AllSubresources, before: before, after: after};
+    var barrier: D3D12ResourceBarrier = {kind: 0, flags: 0, transition: transition};
     list.lpVtbl.ResourceBarrier(list, 1, &barrier);
 }
 

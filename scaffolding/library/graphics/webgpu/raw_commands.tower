@@ -15,3 +15,13 @@ extern fn wgpuRenderPassEncoderDrawIndirect(renderPassEncoder: WGPURenderPassEnc
     indirectBuffer: WGPUBuffer, indirectOffset: u64): void;
 extern fn wgpuComputePassEncoderDispatchWorkgroups(computePassEncoder: WGPUComputePassEncoder,
     workgroupCountX: u32, workgroupCountY: u32, workgroupCountZ: u32): void;
+extern fn wgpuComputePassEncoderDispatchWorkgroupsIndirect(computePassEncoder: WGPUComputePassEncoder,
+    indirectBuffer: WGPUBuffer, indirectOffset: u64): void;
+
+// WGPUIndexFormat: Uint16 is 1 and Uint32 is 2. WGPU_WHOLE_SIZE binds to the end.
+extern fn wgpuRenderPassEncoderSetIndexBuffer(renderPassEncoder: WGPURenderPassEncoder, buffer: WGPUBuffer,
+    format: u32, offset: u64, size: u64): void;
+extern fn wgpuRenderPassEncoderDrawIndexed(renderPassEncoder: WGPURenderPassEncoder, indexCount: u32,
+    instanceCount: u32, firstIndex: u32, baseVertex: i32, firstInstance: u32): void;
+extern fn wgpuRenderPassEncoderDrawIndexedIndirect(renderPassEncoder: WGPURenderPassEncoder,
+    indirectBuffer: WGPUBuffer, indirectOffset: u64): void;

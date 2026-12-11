@@ -1,0 +1,18 @@
+import library.testing;
+import compute_indirect;
+
+test() {
+    assert(DispatchArgumentsBytes == 12);
+    assert(compute_indirect_fits(12, 0));
+    assert(compute_indirect_fits(20, 8));
+    assert(!compute_indirect_fits(12, 4));
+    assert(!compute_indirect_fits(12, 2));
+    assert(!compute_indirect_fits(11, 0));
+}
+
+test() {
+    var maximum = ~convert(u64, 0);
+    assert(compute_indirect_fits(maximum, maximum - 15));
+    assert(!compute_indirect_fits(maximum, maximum - 11));
+    assert(!compute_indirect_fits(maximum, maximum - 15 + 1));
+}
