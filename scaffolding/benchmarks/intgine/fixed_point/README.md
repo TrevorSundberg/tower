@@ -46,7 +46,8 @@ After setting the compiler variables and output directory from the native instru
 ```sh
 "${tc[@]}" "$d/coordinate_repair.tower" --emit object -o "$out/repair.o"
 "${tc[@]}" "$d/coordinates.tower" --emit object -o "$out/plain.o"
-"${tc[@]}" "$d/coordinates.tower" --emit object --execution-profile "$s/tests/native_opcodes/execution.profile" \
+"${tc[@]}" "$s/tests/native_opcodes/execution_profile.tower" --interpret > "$out/opcodes.profile"
+"${tc[@]}" "$d/coordinates.tower" --emit object --execution-profile "$out/opcodes.profile" \
     --optimized-ir "$out/cells.ll" -o "$out/cells.o"
 llvm-objcopy-19 --redefine-sym tower_main=fresh_root --redefine-sym platform_read=fresh_read \
     --redefine-sym platform_write=fresh_write --redefine-sym tower_print=fresh_print "$out/plain.o" "$out/oracle.o"
