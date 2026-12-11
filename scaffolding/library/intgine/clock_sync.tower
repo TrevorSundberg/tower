@@ -7,6 +7,7 @@ var ClockStartGraceMs: i64 = 750;
 var ClockUnsetMs: i64 = -9223372036854775808;
 var ClockMaxMs: i64 = 9223372036854775807;
 var ClockMillisecondsPerSecond: i64 = 1000;
+var ClockExactCounterLimit: i64 = 4503599627370496 / ClockMillisecondsPerSecond;
 
 // The session coordinator supplies monotonic observations and consumes notices.
 // Each clock has one writer. Other sessions can advance independently.
@@ -20,6 +21,7 @@ struct SyncClock {
     ready: bool;
     best_rtt_ms: i64;
     offset_ms: f64;
+    rounded_offset_ms: i64;
     start_pending: bool;
     server_start_ms: i64;
     local_start_ms: i64;
@@ -49,14 +51,18 @@ fn sync_clock_reset(clock: SyncClock*): void {
 // supplies its positive frequency, including on platforms with non-nanosecond ticks.
 fn sync_clock_timestamp_ms(counter: i64, frequency: i64): i64 {
     if frequency <= 0 { trap("clock frequency must be positive", 1); }
+    // With |scaled| <= 2^52 the binary64 numerator is exact. The division
+    // error is smaller than 1/frequency, the minimum distance of a noninteger
+    // result from an integer. A denominator above 2^53 gives magnitude < 1.
+    if counter >= -ClockExactCounterLimit && counter <= ClockExactCounterLimit {
+        return counter * ClockMillisecondsPerSecond / frequency;
+    }
     var ms = convert(f64, counter) * convert(f64, ClockMillisecondsPerSecond) / convert(f64, frequency);
     if ms >= 9223372036854775808.0 || ms < -9223372036854775808.0 { return ClockUnsetMs; }
     return convert(i64, ms);
 }
 
-fn sync_clock_local_start(clock: SyncClock*, server_ms: i64): i64 {
-    if !clock.ready { trap("clock mapping requires a synchronized sample", 1); }
-    var offset = clock.offset_ms;
+fn sync_clock_round_offset(offset: f64): i64 {
     var rounded = ClockUnsetMs;
     if offset < 9223372036854775808.0 && offset >= -9223372036854775808.0 {
         rounded = convert(i64, offset);
@@ -65,7 +71,12 @@ fn sync_clock_local_start(clock: SyncClock*, server_ms: i64): i64 {
         if fraction > 0.5 || (fraction == 0.5 && odd) { ++rounded; }
         if fraction < -0.5 || (fraction == -0.5 && odd) { --rounded; }
     }
-    return server_ms - rounded;
+    return rounded;
+}
+
+fn sync_clock_local_start(clock: SyncClock*, server_ms: i64): i64 {
+    if !clock.ready { trap("clock mapping requires a synchronized sample", 1); }
+    return server_ms - clock.rounded_offset_ms;
 }
 
 fn sync_clock_schedule(clock: SyncClock*, server_ms: i64, running: bool): ClockStatus {
@@ -139,6 +150,7 @@ fn sync_clock_response(clock: SyncClock*, reply: ClockReply, now_ms: i64, runnin
         var server_mid = convert(f64, reply.server_received_ms + reply.server_sent_ms) * 0.5;
         var local_mid = convert(f64, reply.client_sent_ms + now_ms) * 0.5;
         clock.offset_ms = server_mid - local_mid;
+        clock.rounded_offset_ms = sync_clock_round_offset(clock.offset_ms);
         clock.best_rtt_ms = rtt;
         if clock.start_pending && clock.server_start_ms != ClockUnsetMs {
             clock.local_start_ms = sync_clock_local_start(clock, clock.server_start_ms);

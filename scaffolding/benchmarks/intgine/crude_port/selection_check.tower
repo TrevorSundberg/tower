@@ -2,8 +2,59 @@ import tower;
 import abstractions;
 import selection;
 import metadata;
+import reference_trace;
 
 fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+
+fn observe_mode(trace: ReferenceTrace*, mode: CrudeGameMode): void { observe(trace, &mode); }
+fn observe_count(trace: ReferenceTrace*, value: i32): void { observe(trace, &value); }
+fn observe_flag(trace: ReferenceTrace*, value: bool): void { observe(trace, &value); }
+
+fn check_level(trace: ReferenceTrace*, inputs: bool, match_id: i32, mask: i32, formats: i32, roll: i32): void {
+    var level: CrudeLevelModes = {
+        filter: {game_modes: bits(CrudeGameMode, mask), match_formats: bits(CrudeMatchFormat, formats)},
+        default_game_mode: crude_game_mode_from_id(mask % 7),
+        practice_game_mode: crude_game_mode_from_id((mask / 7) % 7),
+    };
+    if inputs {
+        observe_count(trace, match_id); observe_count(trace, mask); observe_count(trace, formats);
+        observe_mode(trace, level.default_game_mode); observe_mode(trace, level.practice_game_mode);
+        observe_count(trace, roll);
+        return;
+    }
+    observe_mode(trace, crude_select_game_mode(match_id, level));
+    observe_flag(trace, crude_match_mode_selects_game_mode(match_id));
+    observe_flag(trace, crude_level_can_seat_match_mode(match_id, level));
+    observe_flag(trace, crude_level_is_playable(match_id, level));
+    var legal = crude_count_level_game_modes(match_id, level);
+    var rollable = crude_count_rollable_game_modes(match_id, level);
+    observe_count(trace, legal); observe_count(trace, rollable);
+    for (var pick: i32 = 0; pick < legal; ++pick) { observe_mode(trace, crude_level_game_mode_at(match_id, level, pick)); }
+    for (var pick: i32 = 0; pick < rollable; ++pick) { observe_mode(trace, crude_rollable_game_mode_at(match_id, level, pick)); }
+    observe_mode(trace, crude_select_game_mode_for_level(match_id, level, roll));
+    for (var id: i32 = 0; id <= 6; ++id) {
+        var mode = crude_game_mode_from_id(id);
+        observe_flag(trace, crude_game_mode_is_selectable(mode));
+        observe_flag(trace, crude_is_rollable_game_mode(mode));
+        observe_flag(trace, crude_level_supports_game_mode(mode, level));
+        observe_flag(trace, crude_match_mode_supports_game_mode(match_id, mode));
+        observe_flag(trace, crude_mode_can_play_level(match_id, mode, level));
+        observe_flag(trace, crude_filter_matches(level.filter, mode, match_id));
+        observe_flag(trace, crude_filter_matches(level.filter, mode, 0));
+    }
+}
+
+var level_trace = reference_trace("INTGINE_LEVEL_SELECTION_TRACE");
+var level_inputs = getenv("INTGINE_LEVEL_SELECTION_INPUTS") != null;
+if level_inputs { level_trace.write = true; }
+for (var match_id: i32 = 1; match_id <= 11; ++match_id) {
+    for (var mask: i32 = 0; mask < 128; ++mask) {
+        check_level(&level_trace, level_inputs, match_id, mask, (mask * 37 + match_id) & 63,
+            (mask * 8191 + match_id) ^ 2147483647);
+    }
+}
+if !level_inputs { require(level_trace.checksum == 3782644313, "level selection differs from standalone Intgine"); }
+if level_trace.write { return; }
 
 var all: CrudeLevelModes = {
     filter: crude_filter_everything(),
@@ -12,6 +63,15 @@ var all: CrudeLevelModes = {
 };
 var ranked = crude_match_mode_create(CrudeMatchFormat.Format3v3, true);
 var practice = crude_match_mode_create(CrudeMatchFormat.Practice, false);
+if getenv("INTGINE_FILTER_COMPOSITE") != null {
+    var composite = bits(CrudeGameMode, convert(i32, CrudeGameMode.Tag) | convert(i32, CrudeGameMode.DeathMatch));
+    crude_filter_matches(all.filter, composite, 0);
+    trap("composite filter query accepted", 2);
+}
+if getenv("INTGINE_ROLL_BAD_INDEX") != null {
+    crude_rollable_game_mode_at(ranked, all, -1);
+    trap("negative rollable index accepted", 2);
+}
 require(crude_select_game_mode(ranked, all) == CrudeGameMode.DeathMatch, "default mode");
 require(crude_select_game_mode(practice, all) == CrudeGameMode.Pylons, "practice mode");
 require(crude_count_level_game_modes(ranked, all) == 5, "all mode count");

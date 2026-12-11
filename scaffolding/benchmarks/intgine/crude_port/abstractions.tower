@@ -96,9 +96,14 @@ fn crude_game_mode_is_selectable(mode: CrudeGameMode): bool {
     return false;
 }
 
+// Tag remains a valid serialized single mode even though hosts cannot select it.
+fn crude_game_mode_is_single(mode: CrudeGameMode): bool {
+    return mode == CrudeGameMode.Tag || crude_game_mode_is_selectable(mode);
+}
+
 fn crude_game_mode_to_id(mode: CrudeGameMode): i32 {
     if mode == CrudeGameMode.None { return 0; }
-    if !crude_game_mode_is_selectable(mode) && mode != CrudeGameMode.Tag { trap("unknown game mode", 1); }
+    if !crude_game_mode_is_single(mode) { trap("unknown game mode", 1); }
     var bits = convert(i32, mode);
     var result: i32 = 0;
     for (; bits > 1; bits >>= 1) { result++; }

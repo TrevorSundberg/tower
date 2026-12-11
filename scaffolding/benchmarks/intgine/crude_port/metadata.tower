@@ -21,7 +21,7 @@ fn crude_filter_everything(): CrudeFilterDefinition {
 }
 
 fn crude_filter_matches(value: CrudeFilterDefinition, mode: CrudeGameMode, match_mode: i32): bool {
-    if mode != CrudeGameMode.None && !crude_game_mode_is_selectable(mode) { trap("filter requires one game mode", 1); }
+    if mode != CrudeGameMode.None && !crude_game_mode_is_single(mode) { trap("filter requires one game mode", 1); }
     var format = match_mode == 0 ? bits(CrudeMatchFormat, 0) : crude_match_mode_format(match_mode);
     return (mode == CrudeGameMode.None || (convert(i32, value.game_modes) & convert(i32, mode)) != 0)
         && (match_mode == 0 || (convert(i32, value.match_formats) & convert(i32, format)) != 0);
