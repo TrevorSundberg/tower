@@ -1,0 +1,4 @@
+import tower;
+import right;
+
+report_right();

@@ -1,0 +1,5 @@
+import tower;
+import left;
+
+print(left_answer());
+print(observed_option());

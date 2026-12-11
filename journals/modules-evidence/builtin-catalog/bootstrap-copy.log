@@ -1,0 +1,8 @@
+Bootstrap copy is outside the builtin inventory:
+share/tower/library/retired_builtin.tower
+Bootstrap copy is outside the builtin inventory:
+share/tower/library/graph_components_test.tower
+Bootstrap copy is outside the builtin inventory:
+share/tower/library/graph_components_wrong.tower
+Bootstrap copy is outside the builtin inventory:
+share/tower/library/graph_components_expectations.tower

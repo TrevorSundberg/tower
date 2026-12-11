@@ -1,0 +1,7 @@
+make_query_exit=0
+focused_exit=2
+focused_exit=0
+force_current_exit=2
+legacy_depfile_query=1
+legacy_repaired_query=0
+legacy_wasm_sha256=fef91a3e52a09ec444d06763b4af72231813c9dba83129946b655f7c4530d225

@@ -1,0 +1,65 @@
+set -euo pipefail
+repo=$PWD
+ev="$repo/.git/modules-qualification/webidl-entry-identity"
+mkdir -p "$ev"
+q=$(mktemp -d /tmp/modules-webidl-entry-identity.XXXXXXXX)
+trap 'rc=$?; cd "$repo"; find "$q" -depth -delete; printf "exit=%s\nend=%s\n" "$rc" "$(date -u +%FT%TZ)" >>"$ev/result"' EXIT
+tc="$repo/bootstrap/linux-x64/towerc"
+printf 'base=%s\nbootstrap=%s\nstart=%s\n' "$(git rev-parse HEAD)" "$(sha256sum "$tc" | cut -d' ' -f1)" "$(date -u +%FT%TZ)" >"$ev/result"
+"$tc" scaffolding/tools/builtin_modules.tower --interpret >"$ev/builtins.txt"
+git show HEAD:scaffolding/builtin_modules.txt | cmp - "$ev/builtins.txt"
+test "$(wc -l <"$ev/builtins.txt")" -eq 134
+mkdir -p "$q/stock" "$q/candidate"
+git archive HEAD scaffolding | tar -x -C "$q/stock"
+cp -a --reflink=auto scaffolding "$q/candidate/"
+ln -s "$repo/playground" "$q/candidate/playground"
+export WEBIDL_PAIR="$q" WEBIDL_EVIDENCE="$ev" TOWERC="$tc"
+python3 - <<'PY'
+import hashlib,os,subprocess,time
+from pathlib import Path
+q=Path(os.environ['WEBIDL_PAIR']);ev=Path(os.environ['WEBIDL_EVIDENCE']); tc=os.environ['TOWERC']
+cases=[('examples/pong','browser.wasm'),('examples/shader_compute/allocation','allocation.wasm'),('examples/shader_compute/array_mip','mip.wasm'),('examples/shader_compute/indexed_frame','app.wasm'),('examples/shader_compute/scene_mip','scene_mip.wasm'),('examples/shader_compute/storage_pair','particle.wasm'),('examples/shader_compute/temporal_halo/scene_planes','scene.wasm'),('tests/webgpu/linked_entries','linked_entries.wasm')]
+with (ev/'products.tsv').open('w',1) as rows:
+ print('project\tphase\tmilliseconds\tsha256',file=rows)
+ for i,(p,product) in enumerate(cases):
+  loc=Path(p); name=loc.name; expected=None
+  def make(which,label,fresh=False,query=False):
+   src=q/which/'scaffolding'/loc
+   out=q/(label if fresh else which+'-out')/loc
+   out.mkdir(exist_ok=True,parents=True); wasm=out/product
+   target=str(wasm) if name=='pong' else product
+   cmd=['make','--no-print-directory','-C',str(out),'-f',str(src/'Makefile'),'TOWERC='+tc,'TOWER_BOOTSTRAP_COMPILER='+tc,'TARGET=wasm32-unknown-unknown',*(['-q'] if query else []),target]
+   before=time.monotonic_ns()
+   with (ev/(name+'.'+label+'.log')).open('w') as log:subprocess.run(cmd,stdout=log,stderr=subprocess.STDOUT,check=True)
+   ms=round((time.monotonic_ns()-before)/1e6);digest=hashlib.sha256(wasm.read_bytes()).hexdigest()
+   print(name,label,ms,digest,sep='\t',file=rows);return digest
+  old=make('stock','original')
+  assert old==make('candidate','stock'),name
+  assert old==make('candidate','unchanged',query=True),name
+  entry=q/'candidate/scaffolding'/loc/('check.tower' if name=='linked_entries' else 'browser.tower')
+  raw=entry.read_bytes()
+  try:
+   entry.write_bytes(raw+('\nexport fn fixture_guest_revision(): u32 { return '+str(201+i)+'; }\n').encode())
+   edited=make('candidate','edited')
+   assert old!=edited and edited==make('candidate','clean',fresh=True),name
+   assert edited==make('candidate','edit-unchanged',query=True),name
+  finally:entry.write_bytes(raw)
+PY
+src="$q/candidate/scaffolding/tests/webgpu/linked_entries"
+out="$q/candidate-out/tests/webgpu/linked_entries"
+app=(make --no-print-directory -C "$out" -f "$src/Makefile" TOWERC="$tc" TOWER_BOOTSTRAP_COMPILER="$tc")
+sed -i '/^import tower;/a import scratch_marker;' "$src/webidl_project.tower"
+printf 'import tower;\n' >"$src/scratch_marker.tower"
+"${app[@]}" check >"$ev/host-add.log"
+grep -Fq '/scratch_marker.tower' "$out/linked_entries.wasm.project.d"
+sed -i '/^import scratch_marker;/d' "$src/webidl_project.tower"
+rm "$src/scratch_marker.tower"
+"${app[@]}" check >"$ev/host-remove.log"
+if grep -Fq scratch_marker "$out/linked_entries.wasm.project.d"; then exit 1; fi
+"${app[@]}" -q linked_entries.wasm
+rm "$out/linked_entries.wasm.project.d"
+"${app[@]}" check >"$ev/host-rediscover.log"
+test -s "$out/linked_entries.wasm.project.d"
+"${app[@]}" -q linked_entries.wasm
+printf '%s\n' '134 catalog entries reproduced; all eight stock, edited and clean guest pairs, unchanged queries and host dependency repairs passed.'
+

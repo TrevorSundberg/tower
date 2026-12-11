@@ -1,0 +1,62 @@
+utc	cpu_usec	throttled_usec	live_chromium	browser_pass	browser_fail	checkpoint
+2026-12-11T05:25:45Z	256993298966	14372179731	0	0	0	
+2026-12-11T05:25:55Z	257016619118	14372179731	0	0	0	
+2026-12-11T05:26:05Z	257031783856	14372242707	0	0	0	
+2026-12-11T05:26:15Z	257082271414	14372264891	0	0	0	Starting release phase: threaded reactor
+2026-12-11T05:26:25Z	257157953262	14375223192	0	0	0	Starting release phase: threaded reactor
+2026-12-11T05:26:35Z	257234709688	14377844211	0	0	0	Starting release phase: threaded reactor
+2026-12-11T05:26:45Z	257288332424	14378449914	0	0	0	Starting release phase: threaded reactor
+2026-12-11T05:26:55Z	257349285457	14389796082	0	0	0	Starting release phase: threaded reactor
+2026-12-11T05:27:05Z	257426093972	14393176559	0	0	0	Starting release phase: WASI tests
+2026-12-11T05:27:15Z	257503039868	14406922831	0	0	0	Starting release phase: WASI tests
+2026-12-11T05:27:25Z	257579501369	14410292282	0	0	0	Starting release phase: portable reactor
+2026-12-11T05:27:35Z	257656573709	14413414587	0	0	0	7/8 Test #238: tower-strict-float-selector-reload .....   Passed    0.22 sec
+2026-12-11T05:27:46Z	257733726099	14416321669	0	0	0	1/6 Test #284: tower-temporal-opcodes ......................   Passed    8.14 sec
+2026-12-11T05:27:56Z	257810812834	14419405384	0	0	0	6/6 Test #290: tower-temporal-heap-checkpoint-retirement ...   Passed    0.96 sec
+2026-12-11T05:28:06Z	257887901796	14422705266	0	0	0	1/1 Test #239: tower-compiler-source-opcodes ....   Passed    6.89 sec
+2026-12-11T05:28:16Z	257964970140	14426015365	0	0	0	1/1 Test #239: tower-compiler-source-opcodes ....   Passed    6.89 sec
+2026-12-11T05:28:26Z	258040796670	14428426069	0	0	0	1/1 Test #239: tower-compiler-source-opcodes ....   Passed    6.89 sec
+2026-12-11T05:28:36Z	258113053613	14428427651	0	0	0	Starting release phase: site target packs
+2026-12-11T05:28:46Z	258179743465	14428444920	0	0	0	Starting release phase: site packaging
+2026-12-11T05:28:56Z	258255713395	14435330995	6	0	0	Starting release phase: site packaging
+2026-12-11T05:29:06Z	258332896465	14438984315	6	0	0	Starting release phase: site packaging
+2026-12-11T05:29:16Z	258410053082	14442353828	6	0	0	Starting release phase: site packaging
+2026-12-11T05:29:26Z	258487123779	14452061062	6	0	0	Starting release phase: site packaging
+2026-12-11T05:29:36Z	258543966517	14452298628	6	0	0	 1/79 Test #36: tower-structure-reuse-owner-jobs-4 ......................   Passed    4.44 sec
+2026-12-11T05:29:46Z	258611080069	14452857652	28	0	0	13/79 Test #46: tower-live-replacements-direct-jobs-1 ...................   Passed    2.56 sec
+2026-12-11T05:29:56Z	258688195047	14456437551	28	2	0	25/79 Test #32: tower-syntax-nodes-direct-jobs-1 ........................   Passed    2.72 sec
+2026-12-11T05:30:06Z	258765408345	14459132485	28	5	0	32/79 Test #11: tower-utility-bytes-jobs-1 ..............................   Passed    2.32 sec
+2026-12-11T05:30:16Z	258841693006	14462519887	27	7	0	33/79 Test #37: tower-structure-reuse-direct-jobs-4 .....................   Passed   10.19 sec
+2026-12-11T05:30:26Z	258918814304	14465688137	27	10	0	34/79 Test #79: tower-lr-analysis-owner-jobs-4 ..........................   Passed   12.63 sec
+2026-12-11T05:30:36Z	258995824050	14467921697	27	15	0	35/79 Test #26: tower-parser-format-owner-jobs-4 ........................   Passed    7.74 sec
+2026-12-11T05:30:46Z	259072198937	14470806202	28	17	0	37/79 Test #50: tower-validation-owner-jobs-4 ...........................   Passed    6.41 sec
+2026-12-11T05:30:56Z	259144954910	14471852864	28	20	0	39/79 Test #52: tower-validation-direct-jobs-4 ..........................   Passed    3.40 sec
+2026-12-11T05:31:06Z	259220019801	14473172850	28	23	0	42/79 Test #47: tower-live-replacements-direct-jobs-4 ...................   Passed    3.39 sec
+2026-12-11T05:31:16Z	259297140645	14477060822	28	24	0	43/79 Test #72: tower-lr-grammar-owner-jobs-4 ...........................   Passed    6.43 sec
+2026-12-11T05:31:26Z	259374257408	14480391117	28	26	0	45/79 Test #17: tower-selected-lexer_table-jobs-4 .......................   Passed    6.53 sec
+2026-12-11T05:31:36Z	259450765461	14483092442	28	28	0	47/79 Test #62: tower-selected-regex-jobs-4 .............................   Passed    4.62 sec
+2026-12-11T05:31:46Z	259527782448	14486052258	28	31	0	50/79 Test #67: tower-lexicon-owner-jobs-4 ..............................   Passed    3.65 sec
+2026-12-11T05:31:56Z	259602834437	14488000403	27	34	0	53/79 Test #58: tower-parser-tests ......................................   Passed    2.66 sec
+2026-12-11T05:32:06Z	259679565003	14490279762	27	37	0	56/79 Test #69: tower-lexicon-direct-jobs-4 .............................   Passed    3.61 sec
+2026-12-11T05:32:17Z	259756717235	14494005483	28	37	0	58/79 Test #33: tower-syntax-nodes-direct-jobs-4 ........................   Passed    4.19 sec
+2026-12-11T05:32:27Z	259832718628	14496930816	28	38	0	62/79 Test #12: tower-utility-bytes-jobs-4 ..............................   Passed    2.16 sec
+2026-12-11T05:32:37Z	259909733197	14500546236	27	39	0	Starting release phase: commit hook checks
+2026-12-11T05:32:47Z	259986818155	14503768159	28	39	0	1/1 Test #28: tower-selected-integer-bits-jobs-4 ...   Passed    2.63 sec
+2026-12-11T05:32:57Z	260063370217	14507209930	28	40	0	1/1 Test #32: tower-selected-float-text-direct-jobs-4 ...   Passed    3.03 sec
+2026-12-11T05:33:07Z	260140472627	14510943969	28	40	0	1/1 Test #35: tower-selected-float-text-round-trips-direct-jobs-1 ...   Passed    2.57 sec
+2026-12-11T05:33:17Z	260217537601	14514288136	28	41	0	1/1 Test #36: tower-selected-float-text-round-trips-direct-jobs-4 ...   Passed    3.72 sec
+2026-12-11T05:33:27Z	260294518045	14522146409	28	41	0	1/1 Test #36: tower-selected-float-text-round-trips-direct-jobs-4 ...   Passed    3.72 sec
+2026-12-11T05:33:37Z	260371636167	14526058685	28	43	0	Starting release phase: Node tests
+2026-12-11T05:33:47Z	260448757641	14529235129	28	44	0	Starting release phase: Node tests
+2026-12-11T05:33:57Z	260525939349	14532857486	28	44	0	Starting release phase: Node tests
+2026-12-11T05:34:07Z	260603057654	14536045526	28	44	0	Starting release phase: Node tests
+2026-12-11T05:34:17Z	260680220093	14540099975	30	45	0	Starting release phase: Node tests
+2026-12-11T05:34:27Z	260757307828	14543366774	30	45	0	Starting release phase: Node tests
+2026-12-11T05:34:37Z	260834406208	14546735043	28	46	0	Starting release phase: Node tests
+2026-12-11T05:34:47Z	260910459416	14549073285	28	47	0	Starting release phase: Node tests
+2026-12-11T05:34:57Z	260987523475	14552189975	24	50	0	Starting release phase: Node tests
+2026-12-11T05:35:07Z	261064666829	14555459634	28	52	0	Starting release phase: Node tests
+2026-12-11T05:35:17Z	261141784230	14559030187	28	55	0	Starting release phase: Node tests
+2026-12-11T05:35:27Z	261218888932	14562230546	28	58	0	Starting release phase: Node tests
+2026-12-11T05:35:37Z	261296017556	14565543863	28	60	0	Starting release phase: Node tests
+2026-12-11T05:35:47Z	261373018015	14569960762	28	61	0	Starting release phase: Node tests

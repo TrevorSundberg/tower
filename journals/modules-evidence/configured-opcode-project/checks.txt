@@ -1,0 +1,5 @@
+stock and reversed objects identical
+retained-only edit and fresh rebuild identical
+unchanged importer and restored outputs identical
+wrong type rejected
+both restored objects match the native repair oracle objects byte for byte

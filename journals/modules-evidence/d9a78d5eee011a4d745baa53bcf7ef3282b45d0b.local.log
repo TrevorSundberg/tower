@@ -1,0 +1,2637 @@
+Running full Tower Jenkins recipe on tree d9a78d5eee011a4d745baa53bcf7ef3282b45d0b, main a4b30d201c33c416cdaaebebe839a2cd791d2eb2
+Submodule 'third_party/binaryen' (https://github.com/WebAssembly/binaryen.git) registered for path 'third_party/binaryen'
+Submodule 'third_party/llvm-project' (https://github.com/llvm/llvm-project.git) registered for path 'third_party/llvm-project'
+submodule 'third_party/binaryen' cannot add alternate: reference repository '/home/agent/projects/tower/.git/modules/third_party/binaryen/' is shallow
+Cloning into '/home/agent/.cache/tower/precommit/source/third_party/binaryen'...
+submodule 'third_party/llvm-project' cannot add alternate: reference repository '/home/agent/projects/tower/.git/modules/third_party/llvm-project/' is shallow
+Cloning into '/home/agent/.cache/tower/precommit/source/third_party/llvm-project'...
+Submodule 'test/spec/testsuite' (https://github.com/WebAssembly/testsuite.git) registered for path 'third_party/binaryen/test/spec/testsuite'
+Submodule 'third_party/googletest' (https://github.com/google/googletest.git) registered for path 'third_party/binaryen/third_party/googletest'
+Cloning into '/home/agent/.cache/tower/precommit/source/third_party/binaryen/test/spec/testsuite'...
+Cloning into '/home/agent/.cache/tower/precommit/source/third_party/binaryen/third_party/googletest'...
+Starting native, ASan and TSan core checks
+Core build jobs: native=4 address=3 thread=3
+Starting release phase: WASI setup
+WASI_SDK_PATH=/home/agent/.cache/tower/wasi-sdk/wasi-sdk-34.0-x86_64-linux
+Release phase completed in 0s: WASI setup
+Starting release phase: IDE reactor and tests
+Starting release phase: threaded reactor
+-- The C compiler identification is Clang 23.1.0
+-- The C compiler identification is Clang 23.1.0
+-- The CXX compiler identification is Clang 23.1.0
+-- The CXX compiler identification is Clang 23.1.0
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /home/agent/.cache/tower/wasi-sdk/wasi-sdk-34.0-x86_64-linux/share/cmake/../..//bin/clang - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Check for working C compiler: /home/agent/.cache/tower/wasi-sdk/wasi-sdk-34.0-x86_64-linux/bin/clang - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /home/agent/.cache/tower/wasi-sdk/wasi-sdk-34.0-x86_64-linux/share/cmake/../..//bin/clang++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /home/agent/.cache/tower/wasi-sdk/wasi-sdk-34.0-x86_64-linux/bin/clang++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /home/agent/.cache/tower/precommit/source/build/browser-wasi
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /home/agent/.cache/tower/precommit/source/build/browser-wasi-threads
+-- Could NOT find LibEdit (missing: LibEdit_INCLUDE_DIRS LibEdit_LIBRARIES) 
+-- Could NOT find ZLIB (missing: ZLIB_LIBRARY ZLIB_INCLUDE_DIR) 
+-- Could NOT find zstd (missing: zstd_LIBRARY zstd_INCLUDE_DIR) 
+-- Could NOT find CURL (missing: CURL_LIBRARY CURL_INCLUDE_DIR) 
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /home/agent/.cache/tower/precommit/builds/native
+[1/29] Generating runtime-bind.o, runtime_bind
+[1/32] Generating runtime-bind.o, runtime_bind
+[1/2] Generating builtin_modules.txt
+[2/29] Generating runtime-allocate-unbound.ll, runtime-allocate.ll, runtime-allocate.o
+[2/32] Generating runtime-allocate-unbound.ll, runtime-allocate.ll, runtime-allocate.o
+[3/29] Generating tower-compiler-host.o
+[1/59] Generating runtime-bind.o, runtime_bind
+[4/29] Generating runtime-trap-unbound.ll, runtime-trap.ll, runtime-trap.o
+[3/32] Generating runtime-trap-unbound.ll, runtime-trap.ll, runtime-trap.o
+[5/29] Generating tower_work_host.o
+[6/29] Linking C static library libtower-compiler-memory.a
+[4/32] Generating tower-compiler-host.o
+[2/59] Generating runtime-allocate-unbound.ll, runtime-allocate.ll, runtime-allocate.o
+[3/59] Generating tower_work_host.o
+[5/32] Generating tower_work_host.o
+[6/32] Linking C static library libtower-compiler-memory.a
+[4/59] Generating runtime-trap-unbound.ll, runtime-trap.ll, runtime-trap.o
+[7/29] Generating guest-host-library-unbound.ll, guest-host-library.ll
+[8/29] Generating guest-host-library.o
+[7/32] Generating guest-host-library-unbound.ll, guest-host-library.ll
+[5/59] Generating tower-compiler-host.o
+[6/59] Linking C static library libtower-compiler-memory.a
+[8/32] Generating guest-host-library.o
+[7/59] Generating tower-compiler-parser-integration.o
+[8/59] Generating tower-compiler-parser-format.o
+[9/59] Generating tower-compiler-template-build.o
+[10/59] Generating tower-compiler-syntax-host.o
+[11/59] Generating tower-shared-graph-components.o
+[12/59] Generating tower-compiler-frontend-units.o
+[13/59] Generating tower-shader-emission.o
+[14/59] Generating tower-shared-lifecycle.o
+[15/59] Generating tower-compiler-legacy.o
+[16/59] Generating runtime-legacy-storage-unbound.ll, runtime-legacy-storage.ll, runtime-legacy-storage.o
+[17/59] Generating tower-compiler-entities.o
+[18/59] Generating tower-compiler-utf8.o
+[19/59] Generating tower-compiler-bytes.o
+[9/29] Generating link_wasi.o, link_wasi
+[20/59] Generating backend_registry_runtime-unbound.ll, backend_registry_runtime.ll, backend_registry_runtime.o
+[9/32] Generating link_wasi.o, link_wasi
+[10/32] Generating tower-lr-budget-checks.o
+[10/29] Generating tower-compiler-interpreter.o
+[21/59] Generating tower-compiler-interpreter.o
+[11/32] Generating tower-compiler-interpreter.o
+[11/29] Generating tower-syntax-live-cases.o
+[12/32] Generating tower-compiler-ide.o
+[22/59] Generating tower-compiler-parser-nodes.o
+[23/59] Generating tower-backend-linker.o
+[12/29] Generating tower-compiler-ide.o
+[24/59] Generating tower-backend-macho.o
+[13/32] Generating tower-syntax-live-cases.o
+[25/59] Generating guest-host-library-unbound.ll, guest-host-library.ll
+[26/59] Generating guest-host-library.o
+[13/29] Generating tower-compiler-parser-integration.o
+[14/29] Generating tower-compiler-parser-format.o
+[27/59] Generating tower-backend-cli-linker.o
+[15/29] Generating tower-compiler-parser-fixtures.o
+[28/59] Generating tower-backend-hosted-elf.o
+[29/59] Generating tower-foreign.o, tower-foreign
+[30/59] Generating tower_backend_native_targets.tower
+[16/29] Generating tower-compiler-syntax-host.o
+[17/29] Generating tower-compiler-template-build.o
+[31/59] Generating guest-wasm32-unbound.ll, guest-wasm32.ll
+[32/59] Generating share/tower/runtime-wasm32.ll
+[33/59] Generating guest-wasip1-unbound.ll, guest-wasip1.ll
+[34/59] Generating share/tower/runtime-wasip1.ll
+[18/29] Generating tower-shared-graph-components.o
+[35/59] Generating guest-linux-x64-unbound.ll, guest-linux-x64.ll
+[36/59] Generating share/tower/runtime-linux-x64.ll
+[19/29] Generating tower-compiler-parser-nodes.o
+[37/59] Generating guest-linux-arm64-unbound.ll, guest-linux-arm64.ll
+[38/59] Generating share/tower/runtime-linux-arm64.ll
+[14/32] Generating tower-compiler-parser-format.o
+[39/59] Generating guest-host-linux-x64-unbound.ll, guest-host-linux-x64.ll
+[40/59] Generating share/tower/runtime-host-linux-x64.ll
+[41/59] Generating guest-host-linux-arm64-unbound.ll, guest-host-linux-arm64.ll
+[42/59] Generating share/tower/runtime-host-linux-arm64.ll
+[15/32] Generating tower-compiler-parser-integration.o
+[20/29] Generating tower-compiler-frontend-units.o
+[43/59] Generating guest-windows-x64-unbound.ll, guest-windows-x64.ll
+[44/59] Generating share/tower/runtime-windows-x64.ll
+[16/32] Generating tower-compiler-parser-fixtures.o
+[45/59] Generating tower-compiler-semantics.o
+[46/59] Generating guest-windows-arm64-unbound.ll, guest-windows-arm64.ll
+[47/59] Generating share/tower/runtime-windows-arm64.ll
+[48/59] Generating guest-macos-x64-unbound.ll, guest-macos-x64.ll
+[49/59] Generating share/tower/runtime-macos-x64.ll
+[17/32] Generating tower-compiler-template-build.o
+[21/29] Generating tower-compiler-query-checks.o
+[50/59] Generating guest-macos-arm64-unbound.ll, guest-macos-arm64.ll
+[51/59] Generating share/tower/runtime-macos-arm64.ll
+[52/59] Generating temporal-frame.o
+[18/32] Generating tower-compiler-syntax-host.o
+[22/29] Generating tower-shared-lifecycle.o
+[23/29] Generating tower-compiler-legacy.o
+[24/29] Generating tower-compiler-entities.o
+[53/59] Generating tower-backend-native.o
+[19/32] Generating tower-shared-graph-components.o
+[25/29] Generating runtime-legacy-storage-unbound.ll, runtime-legacy-storage.ll, runtime-legacy-storage.o
+[26/29] Generating tower-compiler-utf8.o
+[27/29] Generating tower-compiler-bytes.o
+[54/59] Generating script-session-unbound.ll, script-session.ll, script-session.o
+[55/59] Linking C static library share/tower/script-linux-x64.a
+[20/32] Generating tower-compiler-parser-nodes.o
+[21/32] Generating tower-compiler-frontend-units.o
+[56/59] Generating script-native-session-unbound.ll, script-native-session.ll, script-native-session.o
+[57/59] Linking C static library share/tower/script-native-linux-x64.a
+[22/32] Generating tower-compiler-query-checks.o
+[23/32] Generating tower-compiler-entities.o
+[24/32] Generating tower-shared-lifecycle.o
+[25/32] Generating tower-compiler-legacy.o
+[26/32] Generating runtime-legacy-storage-unbound.ll, runtime-legacy-storage.ll, runtime-legacy-storage.o
+[27/32] Generating tower-compiler-utf8.o
+[28/29] Generating tower-compiler-semantics.o
+[29/29] Linking CXX executable tower.wasm
+[28/32] Generating tower-compiler-bytes.o
+npm warn deprecated source-map-url@0.4.1: See https://github.com/lydell/source-map-url#deprecated
+npm warn deprecated urix@0.1.0: Please see https://github.com/lydell/urix#deprecated
+npm warn deprecated lodash.isequal@4.5.0: This package is deprecated. Use require('node:util').isDeepStrictEqual instead.
+npm warn deprecated resolve-url@0.2.1: https://github.com/lydell/resolve-url#deprecated
+npm warn deprecated source-map-resolve@0.5.3: See https://github.com/lydell/source-map-resolve#deprecated
+[58/59] Generating tower-driver.o
+[59/59] Linking CXX executable towerc
+Core lane native-inputs exited 0 in 43s
+[29/32] Generating tower-work-tests.o
+[30/32] Linking C executable tower-work-tests.wasm
+
+added 403 packages, and audited 404 packages in 2s
+
+83 packages are looking for funding
+  run `npm fund` for details
+[1/26] Generating tower_work_serial.o
+-- Could NOT find LibEdit (missing: LibEdit_INCLUDE_DIRS LibEdit_LIBRARIES) 
+-- Could NOT find ZLIB (missing: ZLIB_LIBRARY ZLIB_INCLUDE_DIR) 
+-- Could NOT find zstd (missing: zstd_LIBRARY zstd_INCLUDE_DIR) 
+-- Could NOT find LibEdit (missing: LibEdit_INCLUDE_DIRS LibEdit_LIBRARIES) 
+-- Could NOT find ZLIB (missing: ZLIB_LIBRARY ZLIB_INCLUDE_DIR) 
+-- Could NOT find zstd (missing: zstd_LIBRARY zstd_INCLUDE_DIR) 
+-- Could NOT find CURL (missing: CURL_LIBRARY CURL_INCLUDE_DIR) 
+
+32 vulnerabilities (31 high, 1 critical)
+
+To address all issues, run:
+  npm audit fix
+
+Run `npm audit` for details.
+npm warn install-scripts 2 packages have install scripts not yet covered by allowScripts:
+npm warn install-scripts   esbuild@0.25.12 (postinstall: node install.js)
+npm warn install-scripts   restana@5.2.0 (postinstall: node ./libs/tasks/postinstall.js)
+npm warn install-scripts
+npm warn install-scripts Run `npm install-scripts ls` to review, or `npm install-scripts approve <pkg>` to allow.
+-- Could NOT find CURL (missing: CURL_LIBRARY CURL_INCLUDE_DIR) 
+[2/26] Generating runtime-instrumented-unbound.ll, runtime-instrumented.ll, runtime-instrumented.o
+-- TSan fixture link driver: /usr/lib/llvm-19/bin/clang (19.1.7)
+-- Configuring done
+-- Configuring done
+
+> test:ide
+> node scripts/test-ide.mjs /tmp/tmp.gFikkmgjrs/ide.wasm
+
+[3/26] Generating tower-selected-test-count.o
+[4/26] Linking C executable tower-selected-test-count
+-- Generating done
+-- Generating done
+-- Build files have been written to: /home/agent/.cache/tower/precommit/builds/native-thread
+-- Build files have been written to: /home/agent/.cache/tower/precommit/builds/native-address
+[5/26] Generating guest-native-test-unbound.ll, guest-native-test.ll
+[6/26] Generating temporal-source-sites.o
+completion: builtin and type definitions
+[7/26] Linking C executable tower-temporal-source-sites
+[8/26] Generating format-instrumented-unbound.ll, format-instrumented.ll, format-instrumented.o
+completion: recovered scopes and forward globals
+[1/2] Generating builtin_modules.txt
+[9/26] Generating guest-native-test.o
+[1/2] Generating builtin_modules.txt
+completion: typed member declarations
+completion: nominal enums
+[1/80] Generating runtime-bind.o, runtime_bind
+[1/80] Generating runtime-bind.o, runtime_bind
+completion: imported declarations and argument roles
+[2/80] Generating guest-host-library-unbound.ll, guest-host-library.ll
+[2/80] Generating guest-host-library-unbound.ll, guest-host-library.ll
+[31/32] Generating tower-compiler-semantics.o
+[32/32] Linking CXX executable tower.wasm
+Release phase completed in 47s: threaded reactor
+Starting release phase: WASI tests
+[3/80] Generating guest-host-library.o
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /home/agent/.cache/tower/precommit/builds/tools-wasi
+[3/80] Generating guest-host-library.o
+[1/5] Generating runtime-bind.o, runtime_bind
+[4/80] Generating instrument_llvm.o, bin/instrument_llvm
+[4/80] Generating instrument_llvm.o, bin/instrument_llvm
+[5/80] Generating runtime-allocate-original.ll, runtime-allocate-bound.ll
+[6/80] Generating runtime-allocate-address.ll, runtime-allocate.o
+3
+Instrumented function definitions:
+
+[5/80] Generating runtime-trap-original.ll, runtime-trap-bound.ll
+[6/80] Generating runtime-allocate-original.ll, runtime-allocate-bound.ll
+[7/80] Generating runtime-allocate-thread.ll, runtime-allocate.o
+3
+Instrumented function definitions:
+
+[8/80] Generating runtime-trap-thread.ll, runtime-trap.o
+14
+Instrumented function definitions:
+
+[7/80] Generating runtime-trap-original.ll, runtime-trap-bound.ll
+[10/26] Generating execution-platform.o
+[2/5] Generating guest-host-library-unbound.ll, guest-host-library.ll
+[11/26] Generating tower-compiler-evaluation.o
+[12/26] Linking CXX shared library libtower-execution-services.so
+[8/80] Generating runtime-trap-address.ll, runtime-trap.o
+14
+Instrumented function definitions:
+
+[3/5] Generating guest-host-library.o
+[9/80] Generating tower_work_host-original.ll
+[10/80] Generating tower_work_host-address.ll, tower_work_host.o
+20
+Instrumented function definitions:
+
+[11/80] Generating tower-compiler-host-original.ll
+[9/80] Generating tower-compiler-host-original.ll
+[10/80] Generating tower_work_host-original.ll
+[13/26] Generating tower-format-tests.o
+[14/26] Linking CXX executable tower-format-tests
+[4/5] Generating build_tools.o, build_tools
+[11/80] Generating tower_work_host-thread.ll, tower_work_host.o
+20
+Instrumented function definitions:
+
+completion: imported generic registry
+[12/80] Generating tower-compiler-host-thread.ll, tower-compiler-host.o
+51
+Instrumented function definitions:
+
+[13/80] Linking C static library libtower-compiler-memory.a
+[15/26] Generating guest-native-test-libc-unbound.ll, guest-native-test-libc.ll
+[12/80] Generating tower-compiler-host-address.ll, tower-compiler-host.o
+51
+Instrumented function definitions:
+
+[13/80] Linking C static library libtower-compiler-memory.a
+[16/26] Generating guest-native-test-libc.o
+[5/5] cd /home/agent/.cache/tower/precommit/builds/tools-wasi && /home/agent/.cache/tower/precommit/builds/tools-wasi/build_tools /home/agent/.cache/tower/precommit/source/bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source /home/agent/.cache/tower/precommit/builds/tools-wasi/bin /home/agent/.cache/tower/precommit/builds/tools-wasi/guest-host-library.o 1 check_core
+/home/agent/.cache/tower/precommit/builds/tools-wasi/bin/check_core
+[17/26] Generating driver-request-platform.o
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /home/agent/.cache/tower/precommit/builds/host-wasi
+[18/26] Linking CXX shared library libtower-driver-request-services.so
+[14/80] Generating tower-compiler-parser-integration-original.ll
+[14/80] Generating tower-compiler-parser-integration-original.ll
+[1/46] Generating runtime-bind.o, runtime_bind
+[19/26] Generating driver-posix-capture.o
+[15/80] Generating tower-compiler-parser-integration-thread.ll, tower-compiler-parser-integration.o
+51
+Instrumented function definitions:
+
+[15/80] Generating tower-compiler-parser-format-original.ll
+[16/80] Generating tower-compiler-parser-format-original.ll
+[2/46] Generating runtime-instrumented-unbound.ll, runtime-instrumented.ll, runtime-instrumented.o
+warning: overriding the module target triple with wasm32-unknown-wasip1 [-Woverride-module]
+1 warning generated.
+completion: LR lookahead inside calls
+completion: expected types and declaration holes
+completion: inferred and nested field receivers
+[17/80] Generating tower-compiler-parser-format-thread.ll, tower-compiler-parser-format.o
+81
+Instrumented function definitions:
+
+completion: Tower control flow and lexical scopes
+[16/80] Generating tower-compiler-parser-integration-address.ll, tower-compiler-parser-integration.o
+51
+Instrumented function definitions:
+
+[3/46] Generating runtime-trap-unbound.ll, runtime-trap.ll, runtime-trap.o
+warning: overriding the module target triple with wasm32-unknown-wasip1 [-Woverride-module]
+1 warning generated.
+[20/26] Generating tower-driver-standalone.o
+[18/80] Generating tower-compiler-template-build-original.ll
+[19/80] Generating tower-compiler-template-build-thread.ll, tower-compiler-template-build.o
+36
+Instrumented function definitions:
+
+[17/80] Generating tower-compiler-parser-format-address.ll, tower-compiler-parser-format.o
+81
+Instrumented function definitions:
+
+[20/80] Generating tower-compiler-syntax-host-original.ll
+[21/80] Generating tower-compiler-syntax-host-thread.ll, tower-compiler-syntax-host.o
+14
+Instrumented function definitions:
+
+completion: for header visibility and expected types
+[22/80] Generating tower-shared-graph-components-original.ll
+[23/80] Generating tower-shared-graph-components-thread.ll, tower-shared-graph-components.o
+12
+Instrumented function definitions:
+
+[18/80] Generating tower-compiler-template-build-original.ll
+[21/26] Generating compiler-source-scans.o
+[19/80] Generating tower-compiler-syntax-host-original.ll
+[22/26] Linking CXX executable tower-compiler-source-scans
+[20/80] Generating tower-compiler-template-build-address.ll, tower-compiler-template-build.o
+36
+Instrumented function definitions:
+
+[21/80] Generating tower-compiler-syntax-host-address.ll, tower-compiler-syntax-host.o
+14
+Instrumented function definitions:
+
+completion: Foundation control operations
+[4/46] Generating tower-compiler-host.o
+completion: shadowing, address and pointer load
+completion: builtin argument roles
+[22/80] Generating tower-shared-graph-components-original.ll
+[5/46] Generating tower_work_host.o
+completion: incremental grammar and lexer declarations
+[6/46] Linking C static library libtower-compiler-memory.a
+[24/80] Generating tower-compiler-frontend-units-original.ll
+completion: suffix recovery and nested unfinished blocks
+[23/80] Generating tower-shared-graph-components-address.ll, tower-shared-graph-components.o
+12
+Instrumented function definitions:
+
+completion: unfinished signatures and loop context
+[25/80] Generating tower-compiler-frontend-units-thread.ll, tower-compiler-frontend-units.o
+64
+Instrumented function definitions:
+
+completion: opaque tokens and presentation styles
+completion: grammar references and UTF-8 byte positions
+[7/46] Generating guest-host-library-unbound.ll, guest-host-library.ll
+completion: temporary query lifetimes and invalid UTF-8 boundaries
+[8/46] Generating guest-host-library.o
+hover: lexical shadowing, parameters and inferred locals
+hover: canonical functions and return descriptions
+hover: resolved type arguments before and after errors
+[24/80] Generating tower-compiler-frontend-units-original.ll
+hover: builtin, pointer and imported type-use metadata
+hover: source punctuation shares checked entity ownership
+hover: renamed keyword and delimiter syntax
+hover: control flow has descriptions without invented types
+hover: uninstantiated symbolic signatures and parameters
+hover: specializations preserve symbolic definition identity
+hover: type function source bindings and dependent docs
+hover: dependent annotations, shadowing and explicit widths
+hover: renamed generic declaration captures
+hover: distinct concrete type-function layouts
+hover: template field paths, operators and indexed elements
+[23/26] Generating tower-driver-tests.o
+[24/26] Linking C executable tower-driver-tests
+hover: forward symbolic constructors and inferred locals
+hover: ambiguous shapes and invalid concrete operations stay unresolved
+hover: imported template fields and target layouts
+hover: pointer stores retain element types and reject array dereference
+hover: checked members, pointers and nominal layouts
+hover: imported bindings keep declaration ownership
+hover: imported field follows edits through two type aliases
+[25/80] Generating tower-compiler-frontend-units-address.ll, tower-compiler-frontend-units.o
+64
+Instrumented function definitions:
+
+hover: dotted imports retain distinct segment entities
+hover: enum declarations and accesses
+hover: explicit target widths and invalid input
+hover: partial diagnostics and changed types
+hover: grammar baselines retain entity metadata
+hover: increment grammar references and replacement roles
+hover: token metadata, exclusions, repetitions and alternatives
+hover: grammar revision snapshots and pending references
+hover: nested replacement roles, captures and lifetime
+[26/80] Generating tower-compiler-query-checks-original.ll
+hover: complete Bedrock, Foundation wrapper and grammar files
+hover: imports are module descriptions
+hover: syntax-only captures follow actual rules across overrides
+hover: imported grammar terminal captures and selected alternatives
+hover: shared replacement categories and delayed activation
+hover: generated function, declaration and return roles
+hover: repeated inspection releases temporary entities
+hover: attached local and imported documentation
+hover: Templates docs and symbolic metadata survive errors
+[27/80] Generating tower-compiler-query-checks-thread.ll, tower-compiler-query-checks.o
+144
+Instrumented function definitions:
+
+hover: failed named layouts remain unavailable
+Tower IDE fixtures passed
+Release phase completed in 66s: IDE reactor and tests
+Starting release phase: portable reactor
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /home/agent/.cache/tower/precommit/source/build/browser-wasi
+[26/80] Generating tower-compiler-query-checks-original.ll
+[1/6] Generating stream_history.wasm
+[28/80] Generating tower-compiler-entities-original.ll
+[9/46] Generating link_wasi.o, link_wasi
+[29/80] Generating tower-compiler-entities-thread.ll, tower-compiler-entities.o
+493
+Instrumented function definitions:
+
+[2/6] Generating script_watch.wasm
+[30/80] Generating tower-shared-lifecycle-original.ll
+[31/80] Generating tower-shared-lifecycle-thread.ll, tower-shared-lifecycle.o
+11
+Instrumented function definitions:
+
+[25/26] Generating tower-execution-tests.o
+[27/80] Generating tower-compiler-query-checks-address.ll, tower-compiler-query-checks.o
+144
+Instrumented function definitions:
+
+[26/26] Linking CXX executable tower-execution-tests
+Internal ctest changing into directory: /home/agent/.cache/tower/precommit/builds/native
+Test project /home/agent/.cache/tower/precommit/builds/native
+    Start 226: tower-driver-formatting
+[32/80] Generating tower-compiler-legacy-original.ll
+[33/80] Generating tower-compiler-legacy-thread.ll, tower-compiler-legacy.o
+4
+Instrumented function definitions:
+
+[28/80] Generating tower-compiler-parser-nodes-original.ll
+[34/80] Generating runtime-legacy-storage-original.ll, runtime-legacy-storage-bound.ll
+[10/46] Generating parser-main.o
+[35/80] Generating runtime-legacy-storage-thread.ll, runtime-legacy-storage.o
+2
+Instrumented function definitions:
+
+[36/80] Generating tower-compiler-utf8-original.ll
+[37/80] Generating tower-compiler-utf8-thread.ll, tower-compiler-utf8.o
+3
+Instrumented function definitions:
+
+[38/80] Generating tower-compiler-bytes-original.ll
+[39/80] Generating tower-compiler-bytes-thread.ll, tower-compiler-bytes.o
+7
+Instrumented function definitions:
+
+[11/46] Generating tower-storage-cases.o
+[40/80] Generating backend_registry_runtime-original.ll, backend_registry_runtime-bound.ll
+[41/80] Generating tower-compiler-parser-nodes-original.ll
+[42/80] Generating backend_registry_runtime-thread.ll, backend_registry_runtime.o
+1
+Instrumented function definitions:
+
+[29/80] Generating tower-compiler-entities-original.ll
+[3/6] Generating tower-compiler-ide.o
+[4/6] Linking CXX executable tower.wasm
+[5/6] Generating tower-script-ide.o
+[6/6] Linking CXX executable script_runtime.wasm
+[12/46] Generating format-cases.o
+Release phase completed in 12s: portable reactor
+Starting release phase: LLVM reactors and compiler packaging
+1/8 Test #226: tower-driver-formatting ................   Passed    6.12 sec
+    Start 230: tower-format
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /home/agent/.cache/tower/precommit/builds/tools-reactors
+2/8 Test #230: tower-format ...........................   Passed    0.36 sec
+    Start 234: tower-strict-float-selector-encode
+[1/5] Generating runtime-bind.o, runtime_bind
+3/8 Test #234: tower-strict-float-selector-encode .....   Passed    0.58 sec
+    Start 235: tower-strict-float-selector-graph
+4/8 Test #235: tower-strict-float-selector-graph ......   Passed    0.44 sec
+    Start 236: tower-strict-float-selector-fast
+[13/46] Generating tower-syntax-nodes-cases.o
+5/8 Test #236: tower-strict-float-selector-fast .......   Passed    0.53 sec
+    Start 237: tower-strict-float-selector-fast-raw
+[2/5] Generating guest-host-library-unbound.ll, guest-host-library.ll
+[3/5] Generating guest-host-library.o
+6/8 Test #237: tower-strict-float-selector-fast-raw ...   Passed    1.02 sec
+    Start 238: tower-strict-float-selector-reload
+7/8 Test #238: tower-strict-float-selector-reload .....   Passed    0.21 sec
+    Start 283: tower-graph-temporal
+[4/5] Generating build_tools.o, build_tools
+[14/46] Generating tower-reader-cases.o
+[43/80] Generating tower-compiler-semantics-original.ll
+[44/80] Generating tower-backend-linker-original.ll
+8/8 Test #283: tower-graph-temporal ...................   Passed    1.18 sec
+
+100% tests passed, 0 tests failed out of 8
+
+Label Time Summary:
+focused     =   3.97 sec*proc (6 tests)
+native      =   3.97 sec*proc (6 tests)
+temporal    =   1.18 sec*proc (1 test)
+
+Total Test time (real) =  10.46 sec
+Internal ctest changing into directory: /home/agent/.cache/tower/precommit/builds/native
+Test project /home/agent/.cache/tower/precommit/builds/native
+    Start 284: tower-temporal-opcodes
+[5/5] cd /home/agent/.cache/tower/precommit/builds/tools-reactors && /home/agent/.cache/tower/precommit/builds/tools-reactors/build_tools /home/agent/.cache/tower/precommit/source/bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source /home/agent/.cache/tower/precommit/builds/tools-reactors/bin /home/agent/.cache/tower/precommit/builds/tools-reactors/guest-host-library.o 1 prepare_llvm
+/home/agent/.cache/tower/precommit/builds/tools-reactors/bin/prepare_llvm
+ninja: no work to do.
+-- Could NOT find Backtrace (missing: Backtrace_LIBRARY Backtrace_INCLUDE_DIR) 
+-- LLVM host triple: wasm32-unknown-wasi
+-- Native target architecture is WebAssembly
+-- Threads disabled.
+-- Doxygen disabled.
+-- Ninja version: 1.11.1
+-- Could NOT find OCaml (missing: OCAMLFIND OCAML_VERSION OCAML_STDLIB_PATH) 
+-- Could NOT find OCaml (missing: OCAMLFIND OCAML_VERSION OCAML_STDLIB_PATH) 
+-- OCaml bindings disabled.
+-- LLVM default target triple: wasm32-unknown-wasi
+-- Setting native build dir to /home/agent/.cache/tower/precommit/builds/llvm-wasi/third_party/llvm-project/llvm/NATIVE
+-- Targeting WebAssembly
+-- Targeting X86
+-- Targeting AArch64
+[30/80] Generating tower-compiler-entities-address.ll, tower-compiler-entities.o
+493
+Instrumented function definitions:
+
+-- BugpointPasses ignored -- Loadable modules not supported on this platform.
+-- Configuring done
+[31/80] Generating tower-compiler-semantics-original.ll
+[32/80] Generating tower-shared-lifecycle-original.ll
+[33/80] Generating tower-shared-lifecycle-address.ll, tower-shared-lifecycle.o
+11
+Instrumented function definitions:
+
+[15/46] Generating tower-validation-cases.o
+[34/80] Generating tower-compiler-legacy-original.ll
+-- Generating done
+-- Build files have been written to: /home/agent/.cache/tower/precommit/builds/llvm-wasi
+[35/80] Generating tower-compiler-legacy-address.ll, tower-compiler-legacy.o
+4
+Instrumented function definitions:
+
+[45/80] Generating tower-compiler-parser-nodes-thread.ll, tower-compiler-parser-nodes.o
+1668
+Instrumented function definitions:
+
+[46/80] Generating tower-backend-linker-thread.ll, tower-backend-linker.o
+499
+Instrumented function definitions:
+
+[36/80] Generating runtime-legacy-storage-original.ll, runtime-legacy-storage-bound.ll
+[37/80] Generating runtime-legacy-storage-address.ll, runtime-legacy-storage.o
+2
+Instrumented function definitions:
+
+[1/41] Generating runtime-bind.o, runtime_bind
+[38/80] Generating tower-compiler-utf8-original.ll
+[39/80] Generating tower-compiler-utf8-address.ll, tower-compiler-utf8.o
+3
+Instrumented function definitions:
+
+[16/46] Generating tower-regex-suite.o
+[2/41] Generating runtime-allocate-unbound.ll, runtime-allocate.ll, runtime-allocate.o
+[3/41] Generating runtime-trap-unbound.ll, runtime-trap.ll, runtime-trap.o
+[40/80] Generating tower-compiler-bytes-original.ll
+[4/41] Generating tower-compiler-host.o
+[41/80] Generating tower-compiler-bytes-address.ll, tower-compiler-bytes.o
+7
+Instrumented function definitions:
+
+[42/80] Generating backend_registry_runtime-original.ll, backend_registry_runtime-bound.ll
+[43/80] Generating backend_registry_runtime-address.ll, backend_registry_runtime.o
+1
+Instrumented function definitions:
+
+[5/41] Generating tower_work_host.o
+[6/41] Linking C static library libtower-compiler-memory.a
+[7/41] Generating guest-wasm32-unbound.ll, guest-wasm32.ll
+[8/41] Generating guest-host-library-unbound.ll, guest-host-library.ll
+[9/41] Generating guest-wasm32.o
+[17/46] Generating tower-lexicon-suite.o
+[10/41] Generating guest-host-library.o
+[47/80] Generating tower-backend-macho-original.ll
+[48/80] Generating tower-backend-cli-linker-original.ll
+[18/46] Generating tower-lr-grammar-suite.o
+1/6 Test #284: tower-temporal-opcodes ......................   Passed    9.43 sec
+    Start 285: tower-temporal-heap-opcodes
+[49/80] Generating tower-backend-cli-linker-thread.ll, tower-backend-cli-linker.o
+267
+Instrumented function definitions:
+
+[50/80] Generating tower-backend-macho-thread.ll, tower-backend-macho.o
+286
+Instrumented function definitions:
+
+2/6 Test #285: tower-temporal-heap-opcodes .................   Passed    1.52 sec
+    Start 287: tower-temporal-heap-fast
+[51/80] Generating tower-foreign.o, tower-foreign
+[52/80] Generating tower_backend_native_targets.tower
+[44/80] Generating tower-backend-linker-original.ll
+3/6 Test #287: tower-temporal-heap-fast ....................   Passed    1.50 sec
+    Start 288: tower-temporal-heap-fast-retirement
+[53/80] Generating tower-compiler-semantics-thread.ll, tower-compiler-semantics.o
+1162
+Instrumented function definitions:
+
+4/6 Test #288: tower-temporal-heap-fast-retirement .........   Passed    0.98 sec
+    Start 289: tower-temporal-heap-checkpoint
+[19/46] Generating tower-lr-analysis-suite.o
+[54/80] Generating guest-work-tests-unbound.ll, guest-work-tests.ll
+[55/80] Generating guest-work-tests-thread.ll, guest-work-tests.o
+42
+Instrumented function definitions:
+
+[11/41] Generating link_wasi.o, link_wasi
+5/6 Test #289: tower-temporal-heap-checkpoint ..............   Passed    1.59 sec
+    Start 290: tower-temporal-heap-checkpoint-retirement
+[56/80] Generating tower-backend-hosted-elf-original.ll
+6/6 Test #290: tower-temporal-heap-checkpoint-retirement ...   Passed    1.39 sec
+
+100% tests passed, 0 tests failed out of 6
+
+Label Time Summary:
+focused     =  16.42 sec*proc (6 tests)
+native      =  16.42 sec*proc (6 tests)
+temporal    =  16.42 sec*proc (6 tests)
+
+Total Test time (real) =  16.44 sec
+Internal ctest changing into directory: /home/agent/.cache/tower/precommit/builds/native
+Test project /home/agent/.cache/tower/precommit/builds/native
+    Start 239: tower-compiler-source-opcodes
+[57/80] Generating tests_work_pool-original.ll
+[58/80] Generating tests_work_pool-thread.ll, tests_work_pool.o
+84
+Instrumented function definitions:
+
+[59/80] Generating host_work_linux-original.ll
+[60/80] Generating host_work_linux-thread.ll, host_work_linux.o
+16
+Instrumented function definitions:
+
+[61/80] Generating tower-backend-hosted-elf-thread.ll, tower-backend-hosted-elf.o
+301
+Instrumented function definitions:
+
+[12/41] Generating tower-syntax-live-cases.o
+[62/80] Generating host_work_dispatch-original.ll
+[63/80] Generating host_work_dispatch-thread.ll, host_work_dispatch.o
+4
+Instrumented function definitions:
+
+[64/80] Linking C executable tower-work-tests
+[13/41] Generating tower-compiler-parser-integration.o
+[65/80] Generating tower-backend-native-original.ll
+[14/41] Generating tower-compiler-parser-fixtures.o
+[66/80] Generating tower-entity-page-reuse-tests-original.ll
+[15/41] Generating tower-compiler-template-build.o
+[16/41] Generating tower-compiler-parser-format.o
+1/1 Test #239: tower-compiler-source-opcodes ....   Passed    6.44 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Label Time Summary:
+focused     =   6.44 sec*proc (1 test)
+native      =   6.44 sec*proc (1 test)
+temporal    =   6.44 sec*proc (1 test)
+
+Total Test time (real) =   6.45 sec
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /home/agent/.cache/tower/precommit/builds/tools
+[67/80] Generating tower-entity-page-reuse-tests-thread.ll, tower-entity-page-reuse-tests.o
+221
+Instrumented function definitions:
+
+[68/80] Linking C executable tower-entity-page-reuse-tests
+[17/41] Generating tower-compiler-syntax-host.o
+[1/5] Generating runtime-bind.o, runtime_bind
+[69/80] Generating tower-compiler-evaluation-original.ll
+[18/41] Generating tower-shared-graph-components.o
+[70/80] Generating tower-backend-native-thread.ll, tower-backend-native.o
+494
+Instrumented function definitions:
+
+[2/5] Generating guest-host-library-unbound.ll, guest-host-library.ll
+[3/5] Generating guest-host-library.o
+[19/41] Generating tower-compiler-frontend-units.o
+[71/80] Generating semantic-receipt-checks-original.ll, semantic-receipt-checks-bound.ll
+[72/80] Generating semantic-receipt-checks-thread.ll, semantic-receipt-checks.o
+31
+Instrumented function definitions:
+
+[73/80] Generating tower-compiler-evaluation-thread.ll, tower-compiler-evaluation.o
+309
+Instrumented function definitions:
+
+[4/5] Generating build_tools.o, build_tools
+[74/80] Generating semantic-failure_order-checks-original.ll, semantic-failure_order-checks-bound.ll
+[75/80] Generating semantic-failure_order-checks-thread.ll, semantic-failure_order-checks.o
+57
+Instrumented function definitions:
+
+[5/5] cd /home/agent/.cache/tower/precommit/builds/tools && /home/agent/.cache/tower/precommit/builds/tools/build_tools /home/agent/.cache/tower/precommit/source/bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source /home/agent/.cache/tower/precommit/builds/tools/bin /home/agent/.cache/tower/precommit/builds/tools/guest-host-library.o 1 verify_release
+/home/agent/.cache/tower/precommit/builds/tools/bin/verify_release
+[20/41] Generating tower-compiler-query-checks.o
+[76/80] Generating semantic-lifecycle_frontier-checks-original.ll
+[77/80] Generating semantic-lifecycle_frontier-checks-thread.ll, semantic-lifecycle_frontier-checks.o
+97
+Instrumented function definitions:
+
+[45/80] Generating tower-backend-linker-address.ll, tower-backend-linker.o
+499
+Instrumented function definitions:
+
+[78/80] Generating lr-work-main-original.ll, lr-work-main-bound.ll
+[46/80] Generating tower-compiler-parser-nodes-address.ll, tower-compiler-parser-nodes.o
+1668
+Instrumented function definitions:
+
+[21/41] Generating tower-compiler-parser-nodes.o
+[20/46] Generating tower-compiler-parser-nodes.o
+[22/41] Generating tower-shared-lifecycle.o
+[23/41] Generating tower-compiler-entities.o
+[79/80] Generating lr-work-main-thread.ll, lr-work-main.o
+299
+Instrumented function definitions:
+
+[24/41] Generating tower-compiler-legacy.o
+[25/41] Generating tower-compiler-utf8.o
+[26/41] Generating runtime-legacy-storage-unbound.ll, runtime-legacy-storage.ll, runtime-legacy-storage.o
+[21/46] Generating tower-compiler-parser-format.o
+[27/41] Generating tower-compiler-bytes.o
+[80/80] Linking CXX executable tower-lr-work-tests
+Linux 7.0.0-42-generic x86_64
+TSan stack limit (KiB): 8192; virtual memory limit (KiB): unlimited
+NoNewPrivs:	0
+Seccomp:	2
+Seccomp_filters:	1
+/proc/sys/kernel/randomize_va_space=2
+f4dbabbb078963155e131768f7720e5cb61f15b6c4c6bd770f0d4b95a5b3cf57  /home/agent/.cache/tower/precommit/builds/native-thread/tower-work-tests
+  Type:                              DYN (Position-Independent Executable file)
+    Build ID: 160041e041ce55d3d46d773c153f5ace6cb5092f
+57b7091c6e07687d5cc6552ecc63d70e14544a2615ff0f6c345a6babd76cc3e5  /usr/lib/llvm-19/lib/clang/19/lib/linux/libclang_rt.tsan-x86_64.a
+Work graph: reversed dependency completions retain deterministic continuation order.
+0
+[28/41] Generating tower-backend-wasm.o
+[47/80] Generating tower-backend-cli-linker-original.ll
+[22/46] Generating tower-compiler-parser-integration.o
+[48/80] Generating tower-backend-macho-original.ll
+[29/41] Generating backend_registry_runtime-unbound.ll, backend_registry_runtime.ll, backend_registry_runtime.o
+[23/46] Generating tower-compiler-template-build.o
+[24/46] Generating tower-compiler-syntax-host.o
+[25/46] Generating tower-shared-graph-components.o
+[30/41] Generating tower-compiler-evaluation.o
+[31/41] Generating tower-foreign.o, tower-foreign
+[32/41] Generating tower_backend_wasi_common_expanded.tower, tower_backend_wasi_common_expanded.tower.wrap.rsp
+[26/46] Generating tower-frontend-world-tests.o
+[33/41] Generating tower-embed-runtime.o
+[34/41] Generating tower-embed-runtime
+[35/41] Generating tower_runtime.tower
+[36/41] Generating tower-backend-linker.o
+[49/80] Generating tower-backend-cli-linker-address.ll, tower-backend-cli-linker.o
+267
+Instrumented function definitions:
+
+[27/46] Generating tower-emission-oracle.o
+[28/46] Generating tower-emission-cases.o
+[50/80] Generating tower-compiler-semantics-address.ll, tower-compiler-semantics.o
+1162
+Instrumented function definitions:
+
+[37/41] Generating tower-compiler-semantics.o
+[51/80] Generating tower-backend-macho-address.ll, tower-backend-macho.o
+286
+Instrumented function definitions:
+
+[52/80] Generating tower-foreign.o, tower-foreign
+[53/80] Generating tower_backend_native_targets.tower
+[54/80] Generating guest-work-tests-unbound.ll, guest-work-tests.ll
+[55/80] Generating tower-backend-hosted-elf-original.ll
+[56/80] Generating guest-work-tests-address.ll, guest-work-tests.o
+42
+Instrumented function definitions:
+
+[38/41] Generating tower-backend-wasi-common.o
+[39/41] Generating tower-backend-native.o
+[40/41] Linking CXX executable tower-llvm.wasm
+[57/80] Generating tests_work_pool-original.ll
+[41/41] Linking CXX executable tower-cross.wasm
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /home/agent/.cache/tower/precommit/builds/tools-reactors
+[58/80] Generating tests_work_pool-address.ll, tests_work_pool.o
+84
+Instrumented function definitions:
+
+[59/80] Generating host_work_linux-original.ll
+[60/80] Generating host_work_linux-address.ll, host_work_linux.o
+16
+Instrumented function definitions:
+
+Debian offline package and verification logs:
+/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x
+help
+version
+invalid_option
+missing_source
+diagnostic
+interpret
+foreign_interpret
+foreign_fast
+native_main
+direct_link
+direct_execution
+compile_0
+compile_1
+compile_2
+library
+foreign_library
+link
+linked_execution
+foreign_link
+foreign_execution
+compile_executable
+execution_0
+execution_1
+execution_2
+/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/strict
+Compiler host checks passed; see checks.txt and command logs.
+[61/80] Generating host_work_dispatch-original.ll
+[62/80] Generating host_work_dispatch-address.ll, host_work_dispatch.o
+4
+Instrumented function definitions:
+
+[63/80] Linking C executable tower-work-tests
+[64/80] Generating tower-backend-native-original.ll
+[65/80] Generating tower-entity-page-reuse-tests-original.ll
+[1/1] cd /home/agent/.cache/tower/precommit/builds/tools-reactors && /home/agent/.cache/tower/precommit/builds/tools-reactors/build_tools /home/agent/.cache/tower/precommit/source/bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source /home/agent/.cache/tower/precommit/builds/tools-reactors/bin /home/agent/.cache/tower/precommit/builds/tools-reactors/guest-host-library.o 1 package_compiler_project
+/home/agent/.cache/tower/precommit/builds/tools-reactors/bin/package_compiler_project
+424178
+20
+[66/80] Generating tower-backend-hosted-elf-address.ll, tower-backend-hosted-elf.o
+301
+Instrumented function definitions:
+
+85742076
+22
+114757688
+22
+tower
+Support bytes and Tower units:
+llvm
+Support bytes and Tower units:
+cross
+Support bytes and Tower units:
+[67/80] Generating tower-entity-page-reuse-tests-address.ll, tower-entity-page-reuse-tests.o
+221
+Instrumented function definitions:
+
+[68/80] Linking C executable tower-entity-page-reuse-tests
+Release phase completed in 67s: LLVM reactors and compiler packaging
+Starting release phase: site target packs
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /home/agent/.cache/tower/precommit/builds/tools-site
+[69/80] Generating tower-compiler-evaluation-original.ll
+[1/5] Generating runtime-bind.o, runtime_bind
+[2/5] Generating guest-host-library-unbound.ll, guest-host-library.ll
+[3/5] Generating guest-host-library.o
+[4/5] Generating build_tools.o, build_tools
+[29/46] Generating tower-compiler-semantics.o
+[70/80] Generating tower-backend-native-address.ll, tower-backend-native.o
+494
+Instrumented function definitions:
+
+[30/46] Generating tower-compiler-frontend-units.o
+[5/5] cd /home/agent/.cache/tower/precommit/builds/tools-site && /home/agent/.cache/tower/precommit/builds/tools-site/build_tools /home/agent/.cache/tower/precommit/source/bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source /home/agent/.cache/tower/precommit/builds/tools-site/bin /home/agent/.cache/tower/precommit/builds/tools-site/guest-host-library.o 1 package_targets
+/home/agent/.cache/tower/precommit/builds/tools-site/bin/package_targets
+[71/80] Generating semantic-receipt-checks-original.ll, semantic-receipt-checks-bound.ll
+[72/80] Generating semantic-receipt-checks-address.ll, semantic-receipt-checks.o
+31
+Instrumented function definitions:
+
+[73/80] Generating lr-work-main-original.ll, lr-work-main-bound.ll
+x86_64-unknown-linux-gnu
+aarch64-unknown-linux-gnu
+x86_64-pc-windows-msvc
+x86_64-apple-macos11
+arm64-apple-macos11
+Built five runtime objects and minimal Windows/macOS import descriptions
+Release phase completed in 6s: site target packs
+Starting release phase: browser installation
+[74/80] Generating semantic-failure_order-checks-original.ll, semantic-failure_order-checks-bound.ll
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /home/agent/.cache/tower/precommit/builds/tools-site
+[75/80] Generating semantic-failure_order-checks-address.ll, semantic-failure_order-checks.o
+57
+Instrumented function definitions:
+
+[31/46] Generating tower-compiler-query-checks.o
+[1/1] cd /home/agent/.cache/tower/precommit/builds/tools-site && /home/agent/.cache/tower/precommit/builds/tools-site/build_tools /home/agent/.cache/tower/precommit/source/bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source /home/agent/.cache/tower/precommit/builds/tools-site/bin /home/agent/.cache/tower/precommit/builds/tools-site/guest-host-library.o 1 package_playground_assets
+/home/agent/.cache/tower/precommit/builds/tools-site/bin/package_playground_assets
+Release phase completed in 2s: browser installation
+Starting release phase: site packaging
+
+> build
+> node scripts/build.mjs
+
+[76/80] Generating tower-compiler-evaluation-address.ll, tower-compiler-evaluation.o
+309
+Instrumented function definitions:
+
+[77/80] Generating semantic-lifecycle_frontier-checks-original.ll
+[32/46] Generating tower-compiler-entities.o
+help
+version
+invalid_option
+missing_source
+diagnostic
+interpret
+foreign_interpret
+foreign_fast
+compile_0
+compile_1
+compile_2
+library
+foreign_library
+link
+linked_execution
+foreign_link
+foreign_execution
+compile_executable
+execution_0
+execution_1
+execution_2
+/home/agent/.cache/tower/precommit/source/build/distribution/relocation.GT1a6Q/development
+Compiler host checks passed; see checks.txt and command logs.
+help
+version
+invalid_option
+missing_source
+diagnostic
+interpret
+foreign_interpret
+foreign_fast
+compile_0
+compile_1
+compile_2
+library
+foreign_library
+link
+/home/agent/.cache/tower/precommit/source/build/distribution/relocation.GT1a6Q/restricted
+Expected missing Clang confirmed; restricted release verification has NOT passed.
+-- Configuring done
+-- Generating done
+[78/80] Generating lr-work-main-address.ll, lr-work-main.o
+299
+Instrumented function definitions:
+
+-- Build files have been written to: /home/agent/.cache/tower/precommit/builds/tools
+[33/46] Generating tower-shared-lifecycle.o
+[79/80] Generating semantic-lifecycle_frontier-checks-address.ll, semantic-lifecycle_frontier-checks.o
+97
+Instrumented function definitions:
+
+[34/46] Generating tower-compiler-legacy.o
+[1/1] cd /home/agent/.cache/tower/precommit/builds/tools && /home/agent/.cache/tower/precommit/builds/tools/build_tools /home/agent/.cache/tower/precommit/source/bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source /home/agent/.cache/tower/precommit/builds/tools/bin /home/agent/.cache/tower/precommit/builds/tools/guest-host-library.o 1 check_core
+/home/agent/.cache/tower/precommit/builds/tools/bin/check_core
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /home/agent/.cache/tower/precommit/builds/core
+[35/46] Generating runtime-legacy-storage-unbound.ll, runtime-legacy-storage.ll, runtime-legacy-storage.o
+warning: overriding the module target triple with wasm32-unknown-wasip1 [-Woverride-module]
+1 warning generated.
+[1/58] Generating runtime-bind.o, runtime_bind
+[80/80] Linking CXX executable tower-lr-work-tests
+Work graph: reversed dependency completions retain deterministic continuation order.
+0
+[36/46] Generating tower-shared-runtime-tests.o
+[2/58] Generating runtime-instrumented-unbound.ll, runtime-instrumented.ll, runtime-instrumented.o
+[3/58] Generating tower_work_host.o
+[4/58] Generating runtime-trap-unbound.ll, runtime-trap.ll, runtime-trap.o
+[37/46] Generating tower-compiler-utf8.o
+[5/58] Generating tower-compiler-utf8.o
+[6/58] Generating tower-compiler-bytes.o
+[38/46] Generating tower-compiler-bytes.o
+[7/58] Generating tower-compiler-host.o
+[8/58] Linking C static library libtower-compiler-memory.a
+[9/58] Generating guest-native-test-unbound.ll, guest-native-test.ll
+[39/46] Generating tower_work_serial.o
+[10/58] Generating tower-selected-test-count.o
+[11/58] Generating guest-host-library-unbound.ll, guest-host-library.ll
+[12/58] Generating tower-storage-cases.o
+[13/58] Generating tower-syntax-nodes-cases.o
+[14/58] Generating parser-main.o
+[15/58] Generating format-cases.o
+[40/46] Generating tower-syntax-live-cases.o
+[16/58] Generating tower-reader-cases.o
+[41/46] Generating tower-compiler-parser-fixtures.o
+Tower prepared the first-edit compiler digests
+[17/58] Generating tower-regex-suite.o
+[18/58] Generating tower-validation-cases.o
+[19/58] Generating tower-lexicon-suite.o
+[20/58] Generating tower-lr-grammar-suite.o
+[21/58] Generating tower-compiler-parser-format.o
+[22/58] Generating tower-compiler-template-build.o
+[23/58] Generating tower-compiler-parser-integration.o
+[24/58] Generating tower-compiler-syntax-host.o
+[25/58] Generating tower-shared-graph-components.o
+[42/46] Generating tower-compiler-evaluation.o
+[43/46] Linking CXX executable tower-parser-tests
+[26/58] Generating tower-emission-oracle.o
+[27/58] Generating tower-lr-analysis-suite.o
+[28/58] Generating tower-emission-cases.o
+[29/58] Generating tower-frontend-world-tests.o
+[30/58] Generating tower-compiler-frontend-units.o
+[44/46] Generating tower-execution-wasi-tests.o
+[31/58] Generating tower-compiler-query-checks.o
+[32/58] Generating tower-shared-lifecycle.o
+[33/58] Generating tower-compiler-legacy.o
+[34/58] Generating runtime-legacy-storage-unbound.ll, runtime-legacy-storage.ll, runtime-legacy-storage.o
+[35/58] Generating tower-compiler-entities.o
+[36/58] Generating tower_work_serial.o
+[37/58] Generating tower-shared-runtime-tests.o
+[45/46] Generating tower-compiler-interpreter.o
+[46/46] Linking CXX executable tower-interpreter-tests
+[38/58] Generating tower-compiler-parser-fixtures.o
+[39/58] Generating tower-syntax-live-cases.o
+[40/58] Generating guest-native-test.o
+[41/58] Generating guest-host-library.o
+[42/58] Linking C executable tower-selected-test-count
+[43/58] Generating tower-utf8-tests.o
+[44/58] Generating tower-compiler-evaluation.o
+[45/58] Generating utf8-test-map.o
+[46/58] Linking CXX executable tower-utf8-tests
+[47/58] Generating bytes-test-abi-unbound.ll, bytes-test-abi.ll, bytes-test-abi.o
+trace warm allocations=0 removed=1
+trace baseline_slots=11245
+trace exhausted_slots=1853 cause=3
+trace denied_attempts=1
+STEP: shift(2, 'a') at byte 0
+[48/58] Generating tower-bytes-tests-unbound.ll, tower-bytes-tests.ll, tower-bytes-tests.o
+[49/58] Linking CXX executable tower-bytes-tests
+[50/58] Generating tower-compiler-parser-nodes.o
+STEP: reduce(1, Traced = 'a' •) at byte 1
+Tower parser integration checks passed
+Grammar attributes: lexical effects, precedence, associativity, diagnostics and shared-node round trips pass.
+Live syntax checks passed (declarations, captures, revisions, boundaries, conflicts, ownership, grammar cache, lexical rules).
+Formatter: exact legacy text/spans, Foundation round trips, generated names and failure cleanup passed.
+Tower compiler storage: snapshots, payloads, aliases, deep clones and failure cleanup passed.
+Tower regex: 300 generated patterns, 500 arbitrary byte patterns, edge cases and allocation failures passed.
+Tower contextual lexer: 165 inputs, all byte offsets, six parser contexts, declaration modes and allocation failures passed.
+Syntax nodes: layout, independent equality, retained ownership and allocation failures passed.
+Syntax reader: 1000 byte fixtures, exact independent Tower reference trees/errors, malformed spans and allocation failures passed.
+[51/58] Generating tower-lexer-tests.o
+[52/58] Linking CXX executable tower-lexer-tests
+suffix index charged_bytes=292
+item graph ledger_live=8692 peak=1048576
+Syntax validation: exact independent Tower diagnostics/pending terms, 1500 captures, 600 dependency graphs and allocation failures passed.
+LR grammar: ordered snapshots, 150 random grammars, source lifetime and allocation failures passed.
+LR tree: ordinary/specialized assembly, preserved payloads and ownership transfer failures passed.
+LR failures: analysis/control/probe allocation sweeps and 512-symbol kernel resize passed.
+LR precedence: left/right/nonassociative, unequal powers, ineligible ranges and exact conflict priority passed.
+LR comparison: closure, states, runtime actions, control/probes and 150 randomized grammar/propagation trials passed.
+Shared entity worlds passed
+Shared entity provenance passed
+Shared entity metadata passed
+Tower and parser tests passed.
+[53/58] Generating tower-entity-tests.o
+[54/58] Linking CXX executable tower-entity-tests
+import tower; print(1); print(true); print(false);
+import tower; var p: u8* = "Tower"; print(p[0]); print(p[4]); print(p[5]); var q = p; var same = p == q; print(same); var empty: u8* = ""; print(empty[0]);
+import tower; var p = alloc(u8, 16); p[0] = 1; p[1] = 2; p[2] = 3; var q = p + 1; copy(q, p, 3); print(p[3]); q = p + 2; var negative: i32 = -1; print(q[negative]); p = realloc(u8, p, 0); print(p);
+import tower; var x: i32 = f(7); print(x); fn f(n: i32): i32 { var b = n <= 1; if b { return 1; } var p = n - 1; p = f(p); p = p * n; return p; }
+import tower; var n: i32 = 0; fn next(): i32 { n = n + 1; return n; } fn add(a: i32, b: i32): i32 { var result = a + b; return result; } print(add(next(), add(next(), next()))); print(n);
+import tower; var a: i32[3]; var index: i32 = 0; fn change(): i32 { index = 1; return 42; } a[index] = change(); print(a[0]); print(a[1]);
+import tower; var n: i32 = 0; loop { n = n + 1; var omitted = n < 3; if omitted { continue; } loop { print(n); break; } var stop = n == 5; if stop { break; } }
+import tower; struct Pair { a: u8; b: i32; p: void*; } var pair: Pair; print(sizeof(Pair)); print(alignof(Pair)); print(sizeof(usize)); var p = &pair.b; *p = 42; print(pair.b); print(bits(usize, p)); print(p);
+import tower; var a: i32[4]; a[2] = 31; var p = &a[2]; p = p - 1; p = p + 1; print(*p); var raw = bits(usize, p); var q = bits(i32*, raw); print(*q);
+import tower; var p = alloc(u8, 1); fill(p, 9, 1); p = realloc(u8, p, 80); print(p[0]); var q = alloc(u8, 80); copy(q, p, 80); print(q[0]); free(p); free(q); var r = alloc(u8, 96); print(r); free(r);
+import tower; extern fn increment(p: i32*): i32; extern fn relocate(): i32; var a: i32 = 40; var sum = increment(&a) + increment(&a); print(sum); print(a); print(relocate());
+import tower; extern fn failure(): i32; print(failure());
+import tower; var x: u32 = 4294967295; x = x + 1; print(x); var y: i32 = -2147483648; y = y - 1; print(y); var z: u64 = 18446744073709551615; z = z + 1; print(z); var high: u64 = 9223372036854775808; print(bits(i64, high));
+import tower; var x: i64 = -9223372036854775808; var y: i64 = -1; var r = x / y; print(r);
+import tower; var x: i32 = -2147483648; var r = x % -1; print(r);
+import tower; var x: u32 = 1; var r = x / 0; print(r);
+import tower; var x: i32 = -1; print(convert(u32, x));
+import tower; var x: u64 = 18446744073709551615; print(convert(i64, x));
+import tower; var x: i64 = -9223372036854775808; print(convert(i64, x)); print(convert(bool, x));
+import tower; fn recurse(): void { recurse(); } recurse();
+import tower; var p = bits(u8*, convert(usize, 268435456)); print(*p);
+import tower; free(bits(u8*, convert(usize, 17)));
+import tower; var p = realloc(u8, bits(u8*, convert(usize, 17)), 32);
+import tower; var count: usize = 0; count = count - 1; var p = alloc(u64, count); print(p);
+import tower; loop { print(1234567890); }
+import tower; loop { continue; }
+import tower; print(1); print(true); print(false);
+import tower; var p: u8* = "Tower"; print(p[0]); print(p[4]); print(p[5]); var q = p; var same = p == q; print(same); var empty: u8* = ""; print(empty[0]);
+import tower; var p = alloc(u8, 16); p[0] = 1; p[1] = 2; p[2] = 3; var q = p + 1; copy(q, p, 3); print(p[3]); q = p + 2; var negative: i32 = -1; print(q[negative]); p = realloc(u8, p, 0); print(p);
+import tower; var x: i32 = f(7); print(x); fn f(n: i32): i32 { var b = n <= 1; if b { return 1; } var p = n - 1; p = f(p); p = p * n; return p; }
+import tower; var n: i32 = 0; fn next(): i32 { n = n + 1; return n; } fn add(a: i32, b: i32): i32 { var result = a + b; return result; } print(add(next(), add(next(), next()))); print(n);
+import tower; var a: i32[3]; var index: i32 = 0; fn change(): i32 { index = 1; return 42; } a[index] = change(); print(a[0]); print(a[1]);
+import tower; var n: i32 = 0; loop { n = n + 1; var omitted = n < 3; if omitted { continue; } loop { print(n); break; } var stop = n == 5; if stop { break; } }
+import tower; struct Pair { a: u8; b: i32; p: void*; } var pair: Pair; print(sizeof(Pair)); print(alignof(Pair)); print(sizeof(usize)); var p = &pair.b; *p = 42; print(pair.b); print(bits(usize, p)); print(p);
+import tower; var a: i32[4]; a[2] = 31; var p = &a[2]; p = p - 1; p = p + 1; print(*p); var raw = bits(usize, p); var q = bits(i32*, raw); print(*q);
+import tower; var p = alloc(u8, 1); fill(p, 9, 1); p = realloc(u8, p, 80); print(p[0]); var q = alloc(u8, 80); copy(q, p, 80); print(q[0]); free(p); free(q); var r = alloc(u8, 96); print(r); free(r);
+import tower; extern fn increment(p: i32*): i32; extern fn relocate(): i32; var a: i32 = 40; var sum = increment(&a) + increment(&a); print(sum); print(a); print(relocate());
+import tower; extern fn failure(): i32; print(failure());
+import tower; var x: u32 = 4294967295; x = x + 1; print(x); var y: i32 = -2147483648; y = y - 1; print(y); var z: u64 = 18446744073709551615; z = z + 1; print(z); var high: u64 = 9223372036854775808; print(bits(i64, high));
+import tower; var x: i64 = -9223372036854775808; var y: i64 = -1; var r = x / y; print(r);
+import tower; var x: i32 = -2147483648; var r = x % -1; print(r);
+import tower; var x: u32 = 1; var r = x / 0; print(r);
+import tower; var x: i32 = -1; print(convert(u32, x));
+import tower; var x: u64 = 18446744073709551615; print(convert(i64, x));
+import tower; var x: i64 = -9223372036854775808; print(convert(i64, x)); print(convert(bool, x));
+import tower; fn recurse(): void { recurse(); } recurse();
+import tower; var p = bits(u8*, convert(usize, 268435456)); print(*p);
+import tower; free(bits(u8*, convert(usize, 17)));
+import tower; var p = realloc(u8, bits(u8*, convert(usize, 17)), 32);
+import tower; var count: usize = 0; count = count - 1; var p = alloc(u64, count); print(p);
+import tower; loop { print(1234567890); }
+import tower; loop { continue; }
+156 graph/fast execution trials passed
+Allocation ordering, coalescing, realloc failure
+Canonical .towerbc reconstruction
+Expected negative oracle diagnostic for a different same-spelling binding:
+binding target correspondence differs kinds 5/5 indexes 0/0 names /
+import tower; print(1);
+import tower; var a: i32; var b: i32; a = 1; b = a + 2; print(b);
+import tower; var a: i32; var p: i32*; var q: i32*; p = &a; q = p; *q = 42; print(a);
+import tower; var a: i32; var b: u32; a = b;
+import tower; var a: i32; var stop: bool; a = 0; loop { a = a + 1; stop = a == 4; if stop { break; } } print(a);
+import tower; loop {}
+import tower; loop { print(1); break; loop { print(99); break; } print(2); } print(3);
+import tower; var x: i32; x = f(6); print(x); fn f(n: i32): i32 { var b: bool; b = n <= 1; if b { return 1; } var p: i32; p = n - 1; p = f(p); p = p * n; return p; }
+import tower; fn f(b: bool): i32 { if b { return 1; } }
+import tower; fn f(n: i32): void {} f(true);
+import tower; fn call(value: i32): i32 { return value; } var call: i32 = call(4); print(call);
+import foundation; fn next(p: i32*): i32 { var old: i32 = *p; *p = old + 1; return old; } parse CoreCall |= $target:CoreLocation '++' => replace { next(&$target) }; var a: i32 = 1; a++; print(a++); print(a);
+import tower; fn field(): i32 { return state.value; } fn index(): i32 { return values[1]; } var state: Later; state.value = 42; var values: i32[2]; values[1] = 73; var a: i32 = field(); var b: i32 = index(); print(a); print(b); struct Later { value: i32; }
+import tower; var i32: i32 = 4; { var i32: i32 = 9; print(i32); } print(i32);
+import tower; later = 40; var early = later + 2; var later = seed(); var p = &early; print(*p); print(later); fn seed(): i32 { var result = 7; return result; }
+import tower; print(99); var a = b; var b = a;
+import tower; var x: Unknown;
+import tower; struct Pair { x: i32; y: i32; } var p: Pair; p.x = 20; p.y = 22; var ref: Pair* = &p; add(ref); print(p.x); fn add(p: Pair*): void { p.x = p.x + p.y; }
+import tower; struct Inner { flag: bool; value: i32; } struct Outer { lead: bool; nested: Inner; tail: bool; link: Outer*; }
+import tower; var a: i32[3]; a[1] = 42; var p: i32* = &a[1]; var raw_address: usize = bits(usize, p); var q: i32* = bits(i32*, raw_address); *q = 7; print(a[1]); var b: u8* = alloc(u8, 4); fill(b, 9, 4); b = realloc(u8, b, 32); print(b[3]); free(b);
+import tower; struct A { a: A; }
+import foundation; parse CoreIf = 'broken'; broken
+Explicit target round trips
+Quoted identifier round trip
+Foreign declaration round trip
+Semantic oracle fixtures passed at both target widths
+Tower execution, Foundation round trips and package contracts passed
+Release phase completed in 150s: WASI tests
+[55/58] Generating tower-compiler-semantics.o
+[56/58] Linking CXX executable tower-parser-tests
+[57/58] Linking C static library libtower-regex-test-services.a
+[58/58] Linking C shared library libtower-reader-test-services.so
+Native CTest slots:
+4
+Internal ctest changing into directory: /home/agent/.cache/tower/precommit/builds/core
+Test project /home/agent/.cache/tower/precommit/builds/core
+      Start 36: tower-structure-reuse-owner-jobs-4
+/tests/semantic_invalid/inference_alias_invalid.tower
+/tests/semantic_invalid/alias_condition_scalar.tower
+Alias inference/condition: exact messages, source positions and terminal failures without partial programs passed at 32/64 bits and workers 1/4.
+Core lane address exited 0 in 160s
+ 1/79 Test #36: tower-structure-reuse-owner-jobs-4 ......................   Passed    4.34 sec
+      Start 35: tower-structure-reuse-owner-jobs-1
+      Start 78: tower-lr-analysis-owner-jobs-1
+      Start 25: tower-parser-format-owner-jobs-1
+      Start 27: tower-parser-format-direct-jobs-1
+{"key":"e8e44a7574a918ce29dfb8bf61bf4c3abcbc9b5e5b44f78a2f7f52e2a9d4cac3","hashes":{"tower":"6ba9c5c9c85e9dd1790a925056436449ca9c3e79b290e157ce184d6b73637be3","llvm":"b161429316c24cb40649e07158bdf1bd64907df1e4b32c1e94c376a8fcb6a042","cross":"ce05edf089b328d3677f45a98a435143531548734e248e1bb7ef61d492691dad"},"units":25,"bytes":3908973,"objects":[{"name":"compiler-ide.o","size":278510,"hash":"b5428405e939c7a8448adff8aad0547128d5c4d92723697b0ba4f2f3fdd840b5"},{"name":"compiler-interpreter.o","size":178337,"hash":"28dedb6207b6ed11a38f07222aee0cb98d3f35fe52a8d33868f09b5d11aba422"},{"name":"compiler-parser-nodes.o","size":855384,"hash":"4fa7c16638cbee26422ed155bf7178ac66d0c040b1b28b6b7c64888874afdd82"},{"name":"syntax-live-cases.o","size":62846,"hash":"8621f616b358d99b8d9f4d366f0df8d793d295ddf3cc9de23c2823c1854c15eb"},{"name":"compiler-parser-format.o","size":386638,"hash":"aea533654ad2a15a63ab04d513fec14dc49cd8e836d1031725465d34c4c1a53a"},{"name":"compiler-parser-integration.o","size":19514,"hash":"c5556b465397b8aad7f6bc12d3d33fa0c261388a946f310e134f61f9216fd7a7"},{"name":"compiler-parser-fixtures.o","size":21898,"hash":"84e8094ff009e6f4617d0ad51229bc270c8eca44ad65b067981fd9eef8a97ba0"},{"name":"compiler-template-build.o","size":13395,"hash":"9d114ed04f12aa3664c6c5a92967ae24fa767cfd1381b53d1a34885e1262e6cb"},{"name":"compiler-syntax-host.o","size":4245,"hash":"be91786949b4512635c81bdf3cd15e4a2ee4babeb2eba3084d71b7d95e56648e"},{"name":"shared-graph-components.o","size":4342,"hash":"9805960cd5ed9e0f7b131b737093db3ce1e2e852cd564cb7e7d751f7fec1c28f"},{"name":"compiler-semantics.o","size":933831,"hash":"6b153c27495eff82e8cdc9e16ede8778d1c0526fe82b1dde92d012b3df5185ca"},{"name":"compiler-frontend-units.o","size":22817,"hash":"fd8877e1afbd7cd337fedbf3151e155a73c4b3d73fe236aa8258ae968a887e92"},{"name":"compiler-query-checks.o","size":123052,"hash":"d6546024fc9c5a35cc5b38ffcd05536eee7e7473444fbe4ac5eff552881e7fdc"},{"name":"compiler-entities.o","size":117377,"hash":"a53bd6a573ac0cd8d1b0bf3c514fbe9e006a5474ce917fdaff04e87f14505ba0"},{"name":"shared-lifecycle.o","size":11397,"hash":"e0fe60f0b9a6ecac16324611e6c6f163b433ea1c1c77e24121b4165e7d42c1f6"},{"name":"compiler-legacy.o","size":866,"hash":"5b26db70fc71f871632438ad0f9839942f5dcdff5aaf0d73f402fb976163cd5d"},{"name":"compiler-utf8.o","size":1213,"hash":"ff6c78a51adc3e418ac9911153f5ce21675a08b8365219afc3e8eba27c9a3a00"},{"name":"compiler-bytes.o","size":1535,"hash":"bdf3784963ca234b01bfbb38063bfff272a51d1f0c4842e5db887df961bda7b8"},{"name":"compiler-host.o","size":6991,"hash":"9937e9bc24a3627ed91b53d32cc4d1a52b4268eb4acbaff715ff6353d50753eb"},{"name":"tower_work_host.o","size":1605,"hash":"c6662b00c134e09a9e31c6f9643cbc2afe673dc19b0697d430468cd7e163ca81"},{"name":"compiler-evaluation.o","size":111709,"hash":"b73cb8bd0c68e12b75c94d34c833d15563108fa1358a07c80d030cef4a782f5f"},{"name":"backend-wasm.o","size":1370,"hash":"a91fe9e2f44d6c39687cb21a3f759db397ce74b835117f845432c72a6a63eba4"},{"name":"backend-wasi-common.o","size":399021,"hash":"8367360879d9f88034eb34d41faf88fc5b9acef3e4537e6dcbe7a04502eb9d1c"},{"name":"backend-linker.o","size":166586,"hash":"75e78aa09e61f2c03b0d5423e8e11fdf3f10c2e4dc962ca8bdd92dda6378ea93"},{"name":"backend-native.o","size":184494,"hash":"0cf2500b74ae32a4f105b52cf20b05a19ee1bb21289a237c92e8c6d8eab21a00"}]}
+ 2/79 Test #27: tower-parser-format-direct-jobs-1 .......................   Passed    3.39 sec
+      Start 38: tower-reader-owner-jobs-1
+ 3/79 Test #25: tower-parser-format-owner-jobs-1 ........................   Passed    3.88 sec
+      Start 49: tower-validation-owner-jobs-1
+ 4/79 Test #78: tower-lr-analysis-owner-jobs-1 ..........................   Passed    4.31 sec
+      Start 51: tower-validation-direct-jobs-1
+ 5/79 Test #35: tower-structure-reuse-owner-jobs-1 ......................   Passed    4.90 sec
+      Start 40: tower-reader-direct-jobs-1
+ 6/79 Test #38: tower-reader-owner-jobs-1 ...............................   Passed    2.61 sec
+      Start 44: tower-live-replacements-owner-jobs-1
+ 7/79 Test #49: tower-validation-owner-jobs-1 ...........................   Passed    2.42 sec
+      Start 71: tower-lr-grammar-owner-jobs-1
+ 8/79 Test #51: tower-validation-direct-jobs-1 ..........................   Passed    2.23 sec
+      Start 61: tower-selected-regex-jobs-1
+ 9/79 Test #40: tower-reader-direct-jobs-1 ..............................   Passed    2.11 sec
+      Start 16: tower-selected-lexer_table-jobs-1
+10/79 Test #44: tower-live-replacements-owner-jobs-1 ....................   Passed    2.15 sec
+      Start 46: tower-live-replacements-direct-jobs-1
+11/79 Test #71: tower-lr-grammar-owner-jobs-1 ...........................   Passed    2.06 sec
+      Start 73: tower-lr-grammar-direct-jobs-1
+12/79 Test #61: tower-selected-regex-jobs-1 .............................   Passed    1.99 sec
+      Start 21: tower-selected-entity_store-native-jobs-1
+Tower packaged deterministic gzip assets and SHA-256 manifest
+Static playground built: /home/agent/.cache/tower/precommit/source/playground/dist (LLVM module included)
+Release phase completed in 60s: site packaging
+Starting release phase: Playwright
+13/79 Test #16: tower-selected-lexer_table-jobs-1 .......................   Passed    1.91 sec
+      Start 23: tower-selected-entity_store_native_test-native-jobs-1
+
+Running 217 tests using 4 workers, shuffle seed 14063
+
+(node:1366079) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:1366080) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:1366092) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:1366091) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+14/79 Test #46: tower-live-replacements-direct-jobs-1 ...................   Passed    2.25 sec
+      Start 63: tower-selected-regex_test-jobs-1
+15/79 Test #73: tower-lr-grammar-direct-jobs-1 ..........................   Passed    2.22 sec
+      Start 18: tower-selected-lexer_table_test-jobs-1
+16/79 Test #21: tower-selected-entity_store-native-jobs-1 ...............   Passed    2.25 sec
+      Start 56: tower-selected-syntax_emission_test-jobs-1
+17/79 Test #23: tower-selected-entity_store_native_test-native-jobs-1 ...   Passed    2.52 sec
+      Start 54: tower-selected-syntax_emission-jobs-1
+18/79 Test #56: tower-selected-syntax_emission_test-jobs-1 ..............   Passed    4.13 sec
+      Start 76: tower-lr-analysis-direct-tree-jobs-1
+19/79 Test #63: tower-selected-regex_test-jobs-1 ........................   Passed    4.69 sec
+      Start 66: tower-lexicon-owner-jobs-1
+20/79 Test #18: tower-selected-lexer_table_test-jobs-1 ..................   Passed    4.63 sec
+      Start 68: tower-lexicon-direct-jobs-1
+21/79 Test #54: tower-selected-syntax_emission-jobs-1 ...................   Passed    4.28 sec
+      Start 32: tower-syntax-nodes-direct-jobs-1
+  ✓    1 [mobile] › tests/browser/hover.spec.mjs:542:1 › above and below bubbles keep at least two pixels of grace around the pointer (7.6s)
+22/79 Test #76: tower-lr-analysis-direct-tree-jobs-1 ....................   Passed    2.86 sec
+      Start 30: tower-syntax-nodes-owner-jobs-1
+23/79 Test #66: tower-lexicon-owner-jobs-1 ..............................   Passed    2.78 sec
+      Start  7: tower-utility-utf8_boundary-jobs-1
+24/79 Test #68: tower-lexicon-direct-jobs-1 .............................   Passed    2.68 sec
+      Start  3: tower-utility-utf8-jobs-1
+25/79 Test #32: tower-syntax-nodes-direct-jobs-1 ........................   Passed    2.21 sec
+      Start  5: tower-utility-utf8_test-jobs-1
+(node:1366815) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓    3 [mobile] › tests/browser/hover.spec.mjs:318:1 › Cached grammar, operations and captures across editor edits @mobile-only (8.2s)
+(node:1366922) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+26/79 Test  #3: tower-utility-utf8-jobs-1 ...............................   Passed    1.80 sec
+      Start  9: tower-utility-utf8_boundary_test-jobs-1
+27/79 Test  #5: tower-utility-utf8_test-jobs-1 ..........................   Passed    1.78 sec
+      Start 13: tower-utility-bytes_test-jobs-1
+28/79 Test  #7: tower-utility-utf8_boundary-jobs-1 ......................   Passed    1.89 sec
+      Start 11: tower-utility-bytes-jobs-1
+29/79 Test #30: tower-syntax-nodes-owner-jobs-1 .........................   Passed    2.27 sec
+30/79 Test  #9: tower-utility-utf8_boundary_test-jobs-1 .................   Passed    2.41 sec
+31/79 Test #13: tower-utility-bytes_test-jobs-1 .........................   Passed    2.38 sec
+32/79 Test #11: tower-utility-bytes-jobs-1 ..............................   Passed    2.64 sec
+      Start 37: tower-structure-reuse-direct-jobs-4
+  ✓    5 [desktop] › tests/browser/target-defaults.spec.mjs:5:1 › fresh Mac hints select its platform plus Wasm and preserve subsequent native choices @desktop-only (5.1s)
+  ✓    4 [mobile] › tests/browser/stdout-edits.spec.mjs:77:3 › bundled automatic stdin edits retain only changed Graph stdout bytes @mobile-only (14.8s)
+  ✓    7 [desktop] › tests/browser/target-defaults.spec.mjs:66:1 › a single selected native profile fetches no sibling platform runtimes @desktop-only (4.1s)
+(node:1367390) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+33/79 Test #37: tower-structure-reuse-direct-jobs-4 .....................   Passed   10.75 sec
+      Start 79: tower-lr-analysis-owner-jobs-4
+  ✓    9 [mobile] › tests/browser/structs.spec.mjs:10:1 › struct milestone executes automatically in both workers and round-trips visibly (7.4s)
+  ✓    6 [desktop] › tests/browser/compiler-project.spec.mjs:22:1 › browse compiler sources and tests, cancel a build and restore a saved edit (22.4s)
+34/79 Test #79: tower-lr-analysis-owner-jobs-4 ..........................   Passed   11.49 sec
+      Start 26: tower-parser-format-owner-jobs-4
+  ✓    8 [mobile] › tests/browser/compiler-project.spec.mjs:22:1 › browse compiler sources and tests, cancel a build and restore a saved edit (21.8s)
+  -   12 [mobile] › tests/browser/compiler-project.spec.mjs:92:1 › browser rebuild activates edited compiler behavior and reset recovers the original
+  -   13 [mobile] › tests/browser/compiler-project.spec.mjs:202:1 › editable compiler reuses a converged object set and rejects a new shadowing import
+(node:1368009) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   10 [mobile] › tests/browser/structs.spec.mjs:55:1 › an untouched saved baseline upgrades while a customized foundation stays in use @mobile-only (12.5s)
+  ✓    2 [mobile] › tests/browser/graphics-projects.spec.mjs:112:1 › the stock bound-color draw keeps its selected result panes through refusal and cancel @mobile-only (38.6s)
+(node:1368114) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   16 [desktop] › tests/browser/graph_opcode_worker.spec.mjs:10:3 › Graph worker inspects only displayed opcode results, guest bytes 4 @desktop-only (2.5s)
+  ✓   14 [desktop] › tests/browser/output-highlighting.spec.mjs:7:1 › source and Tower output use identical classes and colors for foundation tokens (5.0s)
+35/79 Test #26: tower-parser-format-owner-jobs-4 ........................   Passed    8.80 sec
+      Start 28: tower-parser-format-direct-jobs-4
+  ✓   17 [desktop] › tests/browser/graph_opcode_worker.spec.mjs:10:3 › Graph worker inspects only displayed opcode results, guest bytes 8 @desktop-only (2.0s)
+(node:1368428) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   18 [desktop] › tests/browser/output-highlighting.spec.mjs:50:1 › multi-megabyte output virtualizes, stays read-only, and highlights after scrolling (1.0s)
+(node:1368557) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   15 [mobile] › tests/browser/graphics-projects.spec.mjs:192:1 › perspective project reports adapter refusal after compilation @mobile-only (6.4s)
+/tests/semantic_invalid/inference_alias_invalid.tower
+/tests/semantic_invalid/alias_condition_scalar.tower
+Alias inference/condition: exact messages, source positions and terminal failures without partial programs passed at 32/64 bits and workers 1/4.
+Core lane thread exited 0 in 219s
+36/79 Test #28: tower-parser-format-direct-jobs-4 .......................   Passed    7.50 sec
+      Start 50: tower-validation-owner-jobs-4
+  ✓   19 [mobile] › tests/browser/base64-late-reply.spec.mjs:89:47 › standard late Graph reply after a Base64 deletion @mobile-only (10.4s)
+(node:1368876) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+37/79 Test #50: tower-validation-owner-jobs-4 ...........................   Passed    5.92 sec
+      Start 39: tower-reader-owner-jobs-4
+  ✓   20 [mobile] › tests/browser/retained-execution.spec.mjs:14:1 › byte edits report actual callback entries and fresh runs (14.3s)
+  ✓   22 [desktop] › tests/browser/compiler-threads.spec.mjs:3:1 › the static playground establishes isolation and loads the threaded compiler (7.5s)
+38/79 Test #39: tower-reader-owner-jobs-4 ...............................   Passed    6.31 sec
+      Start 45: tower-live-replacements-owner-jobs-4
+39/79 Test #45: tower-live-replacements-owner-jobs-4 ....................   Passed    3.17 sec
+      Start 52: tower-validation-direct-jobs-4
+  ✓   24 [desktop] › tests/browser/compiler-threads.spec.mjs:32:1 › blocking isolation retains the portable compiler @desktop-only (4.1s)
+  ✓   23 [mobile] › tests/browser/retained-execution.spec.mjs:46:1 › import edits update the retained compiler and restart stdout at guest entry @mobile-only (8.0s)
+(node:1369333) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+40/79 Test #52: tower-validation-direct-jobs-4 ..........................   Passed    4.20 sec
+      Start 41: tower-reader-direct-jobs-4
+  ✓   26 [mobile] › tests/browser/error-bubble.spec.mjs:4:1 › error bubble connects to the marked text at both corners, across wide and wrapped tokens (3.9s)
+  ✓   21 [mobile] › tests/browser/graphics-projects.spec.mjs:200:1 › edited Tower draws appear on the shared canvas (28.8s)
+41/79 Test #41: tower-reader-direct-jobs-4 ..............................   Passed    3.55 sec
+      Start 72: tower-lr-grammar-owner-jobs-4
+  ✓   27 [mobile] › tests/browser/hover.spec.mjs:503:1 › hover preview follows the pointer, pins on dwell, and permits interaction inside its dismissal margin (3.0s)
+(node:1369742) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+42/79 Test #72: tower-lr-grammar-owner-jobs-4 ...........................   Passed    3.77 sec
+      Start 74: tower-lr-grammar-direct-jobs-4
+43/79 Test #74: tower-lr-grammar-direct-jobs-4 ..........................   Passed    5.82 sec
+      Start 47: tower-live-replacements-direct-jobs-4
+  ✓   25 [mobile] › tests/browser/retained-execution.spec.mjs:134:1 › checked script generations publish after VFS edits and preserve ordinary host effects (18.8s)
+44/79 Test #47: tower-live-replacements-direct-jobs-4 ...................   Passed    6.62 sec
+      Start 17: tower-selected-lexer_table-jobs-4
+45/79 Test #17: tower-selected-lexer_table-jobs-4 .......................   Passed    6.92 sec
+      Start 24: tower-selected-entity_store_native_test-native-jobs-4
+  ✓   11 [desktop] › tests/browser/compiler-project.spec.mjs:92:1 › browser rebuild activates edited compiler behavior and reset recovers the original (1.1m)
+  ✓   28 [mobile] › tests/browser/graphics-projects.spec.mjs:255:1 › bound vertex colors executes imported stages on the editor canvas (25.0s)
+46/79 Test #24: tower-selected-entity_store_native_test-native-jobs-4 ...   Passed    4.73 sec
+      Start 62: tower-selected-regex-jobs-4
+  ✓   30 [mobile] › tests/browser/retained-execution.spec.mjs:245:1 › ordinary script calls publish ordered stdout per engine @mobile-only (16.3s)
+(node:1370380) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+47/79 Test #62: tower-selected-regex-jobs-4 .............................   Passed    4.88 sec
+      Start 57: tower-selected-syntax_emission_test-jobs-4
+  ✓   33 [desktop] › tests/browser/hover.spec.mjs:503:1 › hover preview follows the pointer, pins on dwell, and permits interaction inside its dismissal margin (4.7s)
+(node:1370617) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+48/79 Test #57: tower-selected-syntax_emission_test-jobs-4 ..............   Passed    4.64 sec
+      Start 55: tower-selected-syntax_emission-jobs-4
+  ✓   32 [mobile] › tests/browser/graphics-projects.spec.mjs:399:1 › perspective edit reproduces the reference frames on the editor canvas (14.3s)
+  ✓   34 [mobile] › tests/browser/nested-source-trace.spec.mjs:8:1 › Graph distinguishes entered blocks from reached expressions in each invocation @mobile-only (5.8s)
+49/79 Test #55: tower-selected-syntax_emission-jobs-4 ...................   Passed    4.53 sec
+      Start 22: tower-selected-entity_store-native-jobs-4
+  ✓   36 [mobile] › tests/browser/playground.spec.mjs:90:1 › whole-document tree selects roots, nested nodes and replacements (5.3s)
+50/79 Test #22: tower-selected-entity_store-native-jobs-4 ...............   Passed    4.07 sec
+      Start 67: tower-lexicon-owner-jobs-4
+  ✓   37 [mobile] › tests/browser/playground.spec.mjs:156:1 › live edit installs new keywords; comments and quoted strings keep their classification @mobile-only (2.1s)
+51/79 Test #67: tower-lexicon-owner-jobs-4 ..............................   Passed    2.68 sec
+      Start 77: tower-lr-analysis-direct-tree-jobs-4
+  ✓   38 [mobile] › tests/browser/playground.spec.mjs:173:1 › inline errors mark the source and preserve the saved document (3.8s)
+52/79 Test #77: tower-lr-analysis-direct-tree-jobs-4 ....................   Passed    3.81 sec
+      Start 19: tower-selected-lexer_table_test-jobs-4
+53/79 Test #19: tower-selected-lexer_table_test-jobs-4 ..................   Passed    3.19 sec
+      Start 69: tower-lexicon-direct-jobs-4
+  ✓   39 [mobile] › tests/browser/playground.spec.mjs:235:1 › inline Unicode and end-of-input locations stay visible until fresh diagnostics arrive (5.7s)
+54/79 Test #69: tower-lexicon-direct-jobs-4 .............................   Passed    2.32 sec
+      Start 58: tower-parser-tests
+  ✓   40 [mobile] › tests/browser/playground.spec.mjs:269:1 › the error shortcut reveals errors outside the editor viewport (2.4s)
+55/79 Test #58: tower-parser-tests ......................................   Passed    3.63 sec
+      Start 64: tower-selected-regex_test-jobs-4
+  ✓   41 [mobile] › tests/browser/playground.spec.mjs:314:1 › edits during a slow response coalesce and cannot display an obsolete parse @mobile-only (3.1s)
+56/79 Test #64: tower-selected-regex_test-jobs-4 ........................   Passed    3.45 sec
+      Start 33: tower-syntax-nodes-direct-jobs-4
+  ✓   42 [mobile] › tests/browser/playground.spec.mjs:340:1 › editable token rules update parsing, highlighting and the grammar inspector (3.9s)
+57/79 Test #33: tower-syntax-nodes-direct-jobs-4 ........................   Passed    3.35 sec
+      Start 31: tower-syntax-nodes-owner-jobs-4
+58/79 Test #31: tower-syntax-nodes-owner-jobs-4 .........................   Passed    3.46 sec
+      Start  8: tower-utility-utf8_boundary-jobs-4
+59/79 Test  #8: tower-utility-utf8_boundary-jobs-4 ......................   Passed    3.11 sec
+      Start 10: tower-utility-utf8_boundary_test-jobs-4
+60/79 Test #10: tower-utility-utf8_boundary_test-jobs-4 .................   Passed    2.72 sec
+      Start  6: tower-utility-utf8_test-jobs-4
+  ✓   35 [mobile] › tests/browser/graphics-projects.spec.mjs:556:1 › switching directly between fare and perspective drains the previous project @mobile-only (40.0s)
+61/79 Test  #6: tower-utility-utf8_test-jobs-4 ..........................   Passed    2.31 sec
+      Start 12: tower-utility-bytes-jobs-4
+62/79 Test #12: tower-utility-bytes-jobs-4 ..............................   Passed    2.43 sec
+      Start  4: tower-utility-utf8-jobs-4
+63/79 Test  #4: tower-utility-utf8-jobs-4 ...............................   Passed    2.35 sec
+      Start 14: tower-utility-bytes_test-jobs-4
+64/79 Test #14: tower-utility-bytes_test-jobs-4 .........................   Passed    2.97 sec
+      Start 53: tower-emission-tests
+65/79 Test #53: tower-emission-tests ....................................   Passed    0.65 sec
+      Start 42: tower-live-syntax
+66/79 Test #42: tower-live-syntax .......................................   Passed    1.08 sec
+      Start 75: tower-lr-analysis
+67/79 Test #75: tower-lr-analysis .......................................   Passed    0.57 sec
+      Start 48: tower-validation
+68/79 Test #48: tower-validation ........................................   Passed    0.51 sec
+      Start 34: tower-reader
+69/79 Test #34: tower-reader ............................................   Passed    0.40 sec
+      Start  1: tower-utf8-tests
+70/79 Test  #1: tower-utf8-tests ........................................   Passed    0.21 sec
+      Start 43: tower-live-replacements
+71/79 Test #43: tower-live-replacements .................................   Passed    0.13 sec
+      Start 59: tower-foreach-example
+72/79 Test #59: tower-foreach-example ...................................   Passed    0.15 sec
+      Start 60: tower-regex
+73/79 Test #60: tower-regex .............................................   Passed    0.03 sec
+      Start 15: tower-lexer-tests
+74/79 Test #15: tower-lexer-tests .......................................   Passed    0.02 sec
+      Start  2: tower-bytes-tests
+75/79 Test  #2: tower-bytes-tests .......................................   Passed    0.02 sec
+      Start 70: tower-lr-grammar
+76/79 Test #70: tower-lr-grammar ........................................   Passed    0.01 sec
+      Start 65: tower-lexicon
+77/79 Test #65: tower-lexicon ...........................................   Passed    0.01 sec
+      Start 29: tower-syntax-nodes-tests
+78/79 Test #29: tower-syntax-nodes-tests ................................   Passed    0.01 sec
+      Start 20: tower-entity-tests
+79/79 Test #20: tower-entity-tests ......................................   Passed    0.00 sec
+
+100% tests passed, 0 tests failed out of 79
+
+Label Time Summary:
+focused    = 598.13 sec*proc (55 tests)
+native     = 598.13 sec*proc (55 tests)
+
+Total Test time (real) = 180.05 sec
+Core lane native exited 0 in 337s
+Native, ASan and TSan core checks passed in 337s (including builds)
+Starting release phase: native and target link checks
+Starting release phase: commit hook checks
+Linking case: native archive and exported callback
+..
+----------------------------------------------------------------------
+Ran 2 tests in 5.181s
+
+OK
+Release phase completed in 6s: commit hook checks
+Starting release phase: language checks
+Decimal and TextMate checks for 02bc7053c76b241e15aad89ab9176f5cbe3a2fe4
+ninja: no work to do.
+Internal ctest changing into directory: /home/agent/.cache/tower/precommit/builds/native
+Test project /home/agent/.cache/tower/precommit/builds/native
+    Start 21: tower-selected-decimal-text-jobs-1
+  ✓   44 [mobile] › tests/browser/graphics-projects.spec.mjs:693:1 › reload migrates stock shaders and keeps an edited archive available for export (18.7s)
+1/1 Test #21: tower-selected-decimal-text-jobs-1 ...   Passed    1.64 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Label Time Summary:
+focused    =   1.64 sec*proc (1 test)
+native     =   1.64 sec*proc (1 test)
+
+Total Test time (real) =   1.65 sec
+Internal ctest changing into directory: /home/agent/.cache/tower/precommit/builds/native
+Test project /home/agent/.cache/tower/precommit/builds/native
+    Start 22: tower-selected-decimal-text-jobs-4
+1/1 Test #22: tower-selected-decimal-text-jobs-4 ...   Passed    2.96 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Label Time Summary:
+focused    =   2.96 sec*proc (1 test)
+native     =   2.96 sec*proc (1 test)
+
+Total Test time (real) =   2.97 sec
+Internal ctest changing into directory: /home/agent/.cache/tower/precommit/builds/native
+Test project /home/agent/.cache/tower/precommit/builds/native
+    Start 27: tower-selected-integer-bits-jobs-1
+1/1 Test #27: tower-selected-integer-bits-jobs-1 ...   Passed    1.20 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Label Time Summary:
+focused    =   1.20 sec*proc (1 test)
+native     =   1.20 sec*proc (1 test)
+
+Total Test time (real) =   1.22 sec
+Internal ctest changing into directory: /home/agent/.cache/tower/precommit/builds/native
+Test project /home/agent/.cache/tower/precommit/builds/native
+    Start 28: tower-selected-integer-bits-jobs-4
+1/1 Test #28: tower-selected-integer-bits-jobs-4 ...   Passed    2.66 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Label Time Summary:
+focused    =   2.66 sec*proc (1 test)
+native     =   2.66 sec*proc (1 test)
+
+Total Test time (real) =   2.67 sec
+Internal ctest changing into directory: /home/agent/.cache/tower/precommit/builds/native
+Test project /home/agent/.cache/tower/precommit/builds/native
+    Start 29: tower-selected-float-text-jobs-1
+Linking case: /tests/storage.tower
+1/1 Test #29: tower-selected-float-text-jobs-1 ...   Passed    2.38 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Label Time Summary:
+focused    =   2.38 sec*proc (1 test)
+native     =   2.38 sec*proc (1 test)
+
+Total Test time (real) =   2.40 sec
+Internal ctest changing into directory: /home/agent/.cache/tower/precommit/builds/native
+Test project /home/agent/.cache/tower/precommit/builds/native
+    Start 30: tower-selected-float-text-jobs-4
+1/1 Test #30: tower-selected-float-text-jobs-4 ...   Passed    2.92 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Label Time Summary:
+focused    =   2.92 sec*proc (1 test)
+native     =   2.92 sec*proc (1 test)
+
+Total Test time (real) =   2.93 sec
+Internal ctest changing into directory: /home/agent/.cache/tower/precommit/builds/native
+Test project /home/agent/.cache/tower/precommit/builds/native
+    Start 31: tower-selected-float-text-direct-jobs-1
+  ✓   45 [mobile] › tests/browser/graphics-projects.spec.mjs:804:1 › an ordinary saved graphics program executes in Graph, Fast and Wasm (15.1s)
+1/1 Test #31: tower-selected-float-text-direct-jobs-1 ...   Passed    2.20 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Label Time Summary:
+focused    =   2.20 sec*proc (1 test)
+native     =   2.20 sec*proc (1 test)
+
+Total Test time (real) =   2.22 sec
+Internal ctest changing into directory: /home/agent/.cache/tower/precommit/builds/native
+Test project /home/agent/.cache/tower/precommit/builds/native
+    Start 32: tower-selected-float-text-direct-jobs-4
+Linking case: /tests/platform.tower
+1/1 Test #32: tower-selected-float-text-direct-jobs-4 ...   Passed    2.70 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Label Time Summary:
+focused    =   2.70 sec*proc (1 test)
+native     =   2.70 sec*proc (1 test)
+
+Total Test time (real) =   2.71 sec
+Internal ctest changing into directory: /home/agent/.cache/tower/precommit/builds/native
+Test project /home/agent/.cache/tower/precommit/builds/native
+    Start 33: tower-selected-float-text-round-trips-jobs-1
+1/1 Test #33: tower-selected-float-text-round-trips-jobs-1 ...   Passed    1.93 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Label Time Summary:
+focused    =   1.93 sec*proc (1 test)
+native     =   1.93 sec*proc (1 test)
+
+Total Test time (real) =   1.95 sec
+Internal ctest changing into directory: /home/agent/.cache/tower/precommit/builds/native
+Test project /home/agent/.cache/tower/precommit/builds/native
+    Start 34: tower-selected-float-text-round-trips-jobs-4
+Linking case: /tests/forward.tower
+Native/archive/runtime/interpreter and native-to-Wasm linking passed
+Target pack: x86_64-unknown-linux-gnu
+1/1 Test #34: tower-selected-float-text-round-trips-jobs-4 ...   Passed    3.71 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Label Time Summary:
+focused    =   3.71 sec*proc (1 test)
+native     =   3.71 sec*proc (1 test)
+
+Total Test time (real) =   3.73 sec
+Internal ctest changing into directory: /home/agent/.cache/tower/precommit/builds/native
+Test project /home/agent/.cache/tower/precommit/builds/native
+    Start 35: tower-selected-float-text-round-trips-direct-jobs-1
+Target pack: aarch64-unknown-linux-gnu
+Target pack: x86_64-pc-windows-msvc
+1/1 Test #35: tower-selected-float-text-round-trips-direct-jobs-1 ...   Passed    2.75 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Label Time Summary:
+focused    =   2.75 sec*proc (1 test)
+native     =   2.75 sec*proc (1 test)
+
+Total Test time (real) =   2.77 sec
+Internal ctest changing into directory: /home/agent/.cache/tower/precommit/builds/native
+Test project /home/agent/.cache/tower/precommit/builds/native
+    Start 36: tower-selected-float-text-round-trips-direct-jobs-4
+Target pack: x86_64-apple-macos11
+Target pack: arm64-apple-macos11
+SKIP Windows execution: requires WSL interop or Wine: x86_64-pc-windows-msvc.exe
+SKIP Windows collections: requires WSL interop or Wine
+Target pack: aarch64-unknown-linux-gnu
+1/1 Test #36: tower-selected-float-text-round-trips-direct-jobs-4 ...   Passed    3.89 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Label Time Summary:
+focused    =   3.89 sec*proc (1 test)
+native     =   3.89 sec*proc (1 test)
+
+Total Test time (real) =   3.92 sec
+TextMate grammar tests on Node v22.23.5
+ARM64 Linux target pack passed under QEMU: memory and collections
+All five target packs link; x64 Linux executes. macOS execution requires a Mac.
+npm warn deprecated inflight@1.0.6: This module is not supported, and leaks memory. Do not use it. Check out lru-cache if you want a good and tested way to coalesce async requests by a key value, which is much more comprehensive and powerful.
+npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+
+added 24 packages, and audited 25 packages in 888ms
+
+1 package is looking for funding
+  run `npm fund` for details
+
+2 moderate severity vulnerabilities
+
+Some issues need review, and may require choosing
+a different dependency.
+
+Run `npm audit` for details.
+
+> tower-language@0.1.0 test
+> vscode-tmgrammar-test "tests/*.tower"
+
+✓ tests/grammar.tower run successfuly.
+✓ tests/highlighting.tower run successfuly.
+Standalone fixed-point arithmetic, native ABI and state output for 02bc7053c76b241e15aad89ab9176f5cbe3a2fe4
+SKIP Windows execution: requires WSL interop or Wine: tower-linking.exe
+SKIP Windows execution: requires WSL interop or Wine: tower-memory.exe
+Windows PE compilation/linking passed
+make: Entering directory '/home/agent/.cache/tower/precommit/source/build/linking'
+"/home/agent/.cache/tower/precommit/source/bootstrap/linux-x64/towerc" "/home/agent/.cache/tower/precommit/source/scaffolding/tests/webgpu/linked_entries/webidl_project.tower" --depfile "linked_entries.wasm.project.d" -o "linked_entries.wasm.project"
+  ✓   46 [mobile] › tests/browser/graphics-projects.spec.mjs:860:1 › frozen WebGPU modules survive ZIP Open and both workers recompile stale or forged output (22.4s)
+TOWER_WEBIDL_OWNER="/home/agent/.cache/tower/precommit/source/scaffolding/tests/webgpu/linked_entries/" TOWER_WEBIDL_SOURCE="/home/agent/.cache/tower/precommit/source/scaffolding/tests/webgpu/linked_entries/" TOWER_SCAFFOLDING_ROOT="/home/agent/.cache/tower/precommit/source/scaffolding" TOWER_WEBIDL_DESCRIBE= TOWERC="/home/agent/.cache/tower/precommit/builds/native/towerc" JOBS="1" TOWER_WEBIDL_OUTPUT="linked_entries.wasm" "/home/agent/.cache/tower/precommit/source/build/linking/linked_entries.wasm.project"
+tower.math: OK
+clamped.out: OK
+Prediction oracle stdout and stderr for 02bc7053c76b241e15aad89ab9176f5cbe3a2fe4
+node /home/agent/.cache/tower/precommit/source/scaffolding/tests/webgpu/linked_entries/run.mjs linked_entries.wasm
+Linked WebGPU package entries passed
+make: Leaving directory '/home/agent/.cache/tower/precommit/source/build/linking'
+Release phase completed in 48s: native and target link checks
+Starting release phase: Node tests
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures
+[0/2] Re-checking globbed directories...
+
+> test:node
+> cd .. && node --test playground/tests/*.test.mjs
+
+﹣ backend source requests retain their explicit ECS world (455.114946ms) # Build with TOWER_BACKEND_TESTS=ON to run Tower backend fixtures
+[1/79] Generating allocator_check, allocator_check.ready
+[2/79] Generating abstractions_check, abstractions_check.ready
+[3/79] Generating animation_asset_check, animation_asset_check.ready
+[4/79] Generating animation_curve_check, animation_curve_check.ready
+  ✓   29 [desktop] › tests/browser/compiler-first-edit.spec.mjs:27:3 › first compiler comment edit matches a full build without shipped objects @desktop-only (2.5m)
+[5/79] Generating animation_property_check, animation_property_check.ready
+  ✓   48 [desktop] › tests/browser/compiler-first-edit.spec.mjs:161:1 › shipped producer requires its manifest and consumers verify the advertised generator @desktop-only (2.8s)
+✔ foundation inherits bedrock without redeclaring any of its definitions (3397.519262ms)
+✔ shared bedrock whitespace, comments and identifiers affect declarations and ordinary code (1409.000706ms)
+✔ shared grammar rules can be referenced, extended and replaced without a reserved prefix (869.907637ms)
+✔ local overrides preserve inherited bindings in other sessions and canonical grammar names round trip (1021.085887ms)
+✔ quoted capture names use shared Identifier decoding and survive template formatting (2166.793803ms)
+✔ bedrock extends the immutable native seed and round trips through the common formatter (154.781733ms)
+✔ foundation declaration formatting preserves grammar and is stable (860.362497ms)
+✔ formatting retains declaration order, replace versus extend, holes and comments (122.235933ms)
+✔ bedrock keyword edits affect following declarations, foundation and source without mutating the seed (929.600216ms)
+✔ bedrock name tokens affect its following grammar names and downstream source (487.683667ms)
+✔ every file installs token, trivia and declaration-reader edits at the same boundary (31.403023ms)
+✔ bedrock installation is atomic, validates semantic captures and is idempotent (64.495103ms)
+✔ import grammar edits must preserve path segments, prefixes and declaration names (34.519254ms)
+✔ parent import grammar cannot drop the parent/segments roles (18.40974ms)
+[6/79] Generating animation_playback_check, animation_playback_check.ready
+[7/79] Generating animation_rotation_check, animation_rotation_check.ready
+[8/79] Generating animation_sampling_check, animation_sampling_check.ready
+✔ deployment bundles remove stale backends, require complete packs and checksum all assets (16781.99863ms)
+ℹ Verified 198 emitted asset hashes and CNAME
+ℹ Verified 20 catalog examples
+ℹ Rejected missing required threads
+ℹ Rejected missing declared compiler support archive
+ℹ Rejected missing required compiler project
+ℹ Rejected incomplete target inputs with a present cross compiler
+ℹ Verified 186 emitted asset hashes and CNAME
+ℹ Optional capabilities absent; stale assets removed
+ℹ Rejected missing required backends
+﹣ Tower package preparation owns independent verified execution sessions (1.353282ms) # Build with TOWER_IDE_PACKAGE_TESTS=ON to export ide_package_tests
+✔ prepared and loaded package handles retain their own diagnostic source map (3261.666386ms)
+✔ .towerbc v1 round trip, target layout and deterministic cache 4 (1344.67452ms)
+✔ .towerbc v1 round trip, target layout and deterministic cache 8 (1440.036086ms)
+✔ untrusted packages validate bounds, versions, checksums and actual code before executing (1162.880635ms)
+✔ canonical packages preserve checked handles across custom grammar installation (1855.844914ms)
+✔ C consumes the same entities, preserves comments, strips on request and releases storage (3805.393878ms)
+[9/79] Generating asset_bytes_check, asset_bytes_check.ready
+✔ LLVM optimization carries comments through compilable foundation and C (2572.640991ms)
+[10/79] Generating animation_runner_check, animation_runner_check.ready
+✔ increment replacements preserve every example comment in raw and optimized C (1606.961286ms)
+✔ foreign C++ names diagnose instead of producing invalid C (771.025703ms)
+[11/79] Generating authored_slots_check, authored_slots_check.ready
+[12/79] Generating bot_axis_check, bot_axis_check.ready
+✔ C ABI signatures retain signed parameters and return types (879.134209ms)
+  ✓   47 [mobile] › tests/browser/graphics-projects.spec.mjs:981:1 › Guarded word transform executes its checked import and reopens its saved packet @mobile-only (29.2s)
+[13/79] Generating bot_controller_check, bot_controller_check.ready
+✔ bulk comment indexing keeps declaration associations and canonical order (3316.220703ms)
+✔ comparison waits for both terminal results and includes observable traps and truncation (3514.983505ms)
+[14/79] Generating bot_setup_check, bot_setup_check.ready
+✔ compiler byte buffers share target layouts and interpreter/LLVM semantics (10076.550059ms)
+✔ the browser compiler owns its source using the compiled Tower buffer exports (67.4894ms)
+✔ source resets retain grammar provenance and formatting (3421.666896ms)
+[15/79] Generating bot_targets_check, bot_targets_check.ready
+[16/79] Generating check_sqrt, check_sqrt.ready
+[17/79] Generating bot_walls_check, bot_walls_check.ready
+[18/79] Generating circle_pairs_check, circle_pairs_check.ready
+[19/79] Generating circle_world_check, circle_world_check.ready
+✔ the shared entity library runs under both interpreter layouts and LLVM (29732.040264ms)
+[20/79] Generating clock_sync_check, clock_sync_check.ready
+[21/79] Generating collider_check, collider_check.ready
+[22/79] Generating containers_check, containers_check.ready
+[23/79] Generating component_metadata_check, component_metadata_check.ready
+  ✓   50 [mobile] › tests/browser/graphics-projects.spec.mjs:1069:1 › a retired compute readback error leaves the current Bound results intact (28.7s)
+[24/79] Generating entity_origins_check, entity_origins_check.ready
+[25/79] Generating entity_enable_check, entity_enable_check.ready
+[26/79] Generating entity_store_check, entity_store_check.ready
+[27/79] Generating event_dispatch_check, event_dispatch_check.ready
+[28/79] Generating event_store_check, event_store_check.ready
+[29/79] Generating ghost_state_check, ghost_state_check.ready
+[30/79] Generating health_check, health_check.ready
+[31/79] Generating hierarchy_pose_check, hierarchy_pose_check.ready
+  ✓   51 [mobile] › tests/browser/graphics-projects.spec.mjs:1133:1 › a retired Bound frame cannot replace the edited draw in the same project (22.2s)
+[32/79] Generating hill_occupancy_check, hill_occupancy_check.ready
+  ✓   43 [mobile] › tests/browser/compiler-first-edit.spec.mjs:27:3 › first compiler operation edit matches a full build without shipped objects @mobile-only (2.6m)
+[33/79] Generating inputs_check, inputs_check.ready
+[34/79] Generating hill_scoring_check, hill_scoring_check.ready
+[35/79] Generating map_components_check, map_components_check.ready
+[36/79] Generating item_pickup_check, item_pickup_check.ready
+[37/79] Generating match_clock_check, match_clock_check.ready
+  ✓   31 [desktop] › tests/browser/compiler-project.spec.mjs:202:1 › editable compiler reuses a converged object set and rejects a new shadowing import (3.5m)
+[38/79] Generating match_echo_check, match_echo_check.ready
+  ✓   53 [mobile] › tests/browser/source-trace.spec.mjs:49:3 › bundled Graph highlights reached Base64 arms in the ordinary editor @mobile-only (14.6s)
+[39/79] Generating match_objectives_check, match_objectives_check.ready
+  ✓   52 [mobile] › tests/browser/graphics-projects.spec.mjs:1257:3 › frame readbacks · execution backends (22.9s)
+[40/79] Generating match_parameters_check, match_parameters_check.ready
+[41/79] Generating match_roster_check, match_roster_check.ready
+  ✓   54 [desktop] › tests/browser/stdout-edits.spec.mjs:77:3 › standard automatic stdin edits retain only changed Graph stdout bytes @desktop-only (8.2s)
+  ✓   55 [mobile] › tests/browser/source-trace.spec.mjs:262:3 › standard Base64 links separated stdout changes to their executed writes @mobile-only (9.1s)
+(node:1377826) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[42/79] Generating match_preparation_check, match_preparation_check.ready
+[43/79] Generating match_scoring_check, match_scoring_check.ready
+  ✓   56 [mobile] › tests/browser/graphics-projects.spec.mjs:1257:3 › frame readbacks · dedicated graphics (12.2s)
+[44/79] Generating match_session_check, match_session_check.ready
+  ✓   57 [desktop] › tests/browser/stdout-edits.spec.mjs:194:1 › Graph shows disjoint removals at their previous display coordinates @desktop-only (12.5s)
+  ✓   58 [desktop] › tests/browser/ui_stability.spec.mjs:7:44 › a numeric edit keeps the editor and output viewport stable (10.4s)
+[45/79] Generating match_spawn_points_check, match_spawn_points_check.ready
+[46/79] Generating match_start_check, match_start_check.ready
+[47/79] Generating metadata_check, metadata_check.ready
+  ✓   59 [mobile] › tests/browser/graphics-projects.spec.mjs:1309:1 › cancelling a two-frame Execute drains its worker and discards the last bitmap (9.1s)
+(node:1378425) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[48/79] Generating navigation_bundle_check, navigation_bundle_check.ready
+[49/79] Generating navigation_mesh_check, navigation_mesh_check.ready
+  ✓   60 [desktop] › tests/browser/stdout-edits.spec.mjs:296:1 › legacy stream-key requests render their single acknowledged removal @desktop-only (9.6s)
+(node:1378701) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   61 [desktop] › tests/browser/ui_stability.spec.mjs:7:44 › a numeric recompile keeps the editor and output viewport stable (10.0s)
+[50/79] Generating navigation_projection_check, navigation_projection_check.ready
+[51/79] Generating navigation_routes_check, navigation_routes_check.ready
+[52/79] Generating navigation_path_check, navigation_path_check.ready
+  ✓   63 [mobile] › tests/browser/hover.spec.mjs:99:1 › Variable and grammar hovers fit the viewport (6.0s)
+(node:1379007) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[53/79] Generating navigation_visibility_check, navigation_visibility_check.ready
+  ✓   64 [desktop] › tests/browser/hover.spec.mjs:473:1 › a slow background inspection yields the worker when typing needs completion @desktop-only (10.7s)
+(node:1379230) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[54/79] Generating platform_motion_check, platform_motion_check.ready
+[55/79] Generating platform_support_check, platform_support_check.ready
+  ✓   65 [desktop] › tests/browser/c-source.spec.mjs:5:1 › C is optional, ordered, highlighted, downloadable and obeys shared options @desktop-only (14.3s)
+[56/79] Generating player_equipment_check, player_equipment_check.ready
+[57/79] Generating player_contacts_check, player_contacts_check.ready
+  ✓   66 [mobile] › tests/browser/projects.spec.mjs:49:38 › Base64 edits publish the recorded stdout changes · optimization true @mobile-only (14.3s)
+  ✓   67 [desktop] › tests/browser/c-source.spec.mjs:59:1 › increment comments survive C downloads and remain visible when scrolled into view (6.9s)
+[58/79] Generating player_lifecycle_check, player_lifecycle_check.ready
+  ✓   69 [desktop] › tests/browser/script-module-imports.spec.mjs:8:3 › one standard analysis worker follows resolved script edges across project edits @desktop-only (2.5s)
+[59/79] Generating player_flag_check, player_flag_check.ready
+  ✓   68 [mobile] › tests/browser/projects.spec.mjs:146:1 › sparse writes retain their order and skip the untaken arm @mobile-only (8.3s)
+[60/79] Generating player_motion_check, player_motion_check.ready
+[61/79] Generating player_owner_check, player_owner_check.ready
+[62/79] Generating player_pickup_data_check, player_pickup_data_check.ready
+[63/79] Generating portal_check, portal_check.ready
+  ✓   62 [desktop] › tests/browser/archived-graphics.mjs:11:1 › Pong retains its checked script and recompiles its ordinary fragment @desktop-only (50.9s)
+[64/79] Generating portal_prefab_check, portal_prefab_check.ready
+[65/79] Generating random_check, random_check.ready
+  ✓   71 [mobile] › tests/browser/projects.spec.mjs:184:1 › reopen migrates only the original Base64 source pair @mobile-only (13.9s)
+[66/79] Generating projectile_check, projectile_check.ready
+  ✓   70 [desktop] › tests/browser/script-module-imports.spec.mjs:69:3 › the editor marks both ordinary script closures before startup and across selection and edits @desktop-only (19.0s)
+[67/79] Generating rectangle_contact_check, rectangle_contact_check.ready
+[68/79] Generating selection_check, selection_check.ready
+[69/79] Generating simulation_check, simulation_check.ready
+[70/79] Generating spawn_identity_check, spawn_identity_check.ready
+  ✓   73 [mobile] › tests/browser/projects.spec.mjs:268:1 › temporal repair follows a relocated output pointer @mobile-only (9.0s)
+  ✓   74 [desktop] › tests/browser/hover.spec.mjs:436:1 › late document replies cannot show a tooltip from the previous source @desktop-only (8.5s)
+(node:1380874) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   76 [mobile] › tests/browser/hover.spec.mjs:565:1 › another symbol inside the margin dims the border and replaces the pinned tooltip after continuous dwell @mobile-only (5.4s)
+[71/79] Generating sweep_policy_check, sweep_policy_check.ready
+  ✓   75 [mobile] › tests/browser/projects.spec.mjs:286:1 › a returning fare workspace opens Base64 and keeps the old edit recoverable (10.0s)
+[72/79] Generating sweep_broadphase_check, sweep_broadphase_check.ready
+[73/79] Generating timeline_check, timeline_check.ready
+[74/79] Generating sweep_query_check, sweep_query_check.ready
+[75/79] Generating transform_store_check, transform_store_check.ready
+  ✓   77 [mobile] › tests/browser/ui_stability.spec.mjs:7:44 › a numeric edit keeps the editor and output viewport stable (9.5s)
+[76/79] Generating vector_interpolation_check, vector_interpolation_check.ready
+[77/79] Generating vector_normalization_check, vector_normalization_check.ready
+[78/79] Generating vector_projection_check, vector_projection_check.ready
+[79/79] cd /home/agent/.cache/tower/precommit/source && /tmp/tmp.Dqh2wZw71P/check-intgine --run-built scaffolding/benchmarks/intgine/crude_port/abstractions_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/abstractions_check scaffolding/benchmarks/intgine/crude_port/allocator_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/allocator_check scaffolding/benchmarks/intgine/crude_port/animation_asset_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/animation_asset_check scaffolding/benchmarks/intgine/crude_port/animation_curve_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/animation_curve_check scaffolding/benchmarks/intgine/crude_port/animation_playback_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/animation_playback_check scaffolding/benchmarks/intgine/crude_port/animation_property_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/animation_property_check scaffolding/benchmarks/intgine/crude_port/animation_rotation_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/animation_rotation_check scaffolding/benchmarks/intgine/crude_port/animation_runner_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/animation_runner_check scaffolding/benchmarks/intgine/crude_port/animation_sampling_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/animation_sampling_check scaffolding/benchmarks/intgine/crude_port/asset_bytes_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/asset_bytes_check scaffolding/benchmarks/intgine/crude_port/authored_slots_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/authored_slots_check scaffolding/benchmarks/intgine/crude_port/bot_axis_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/bot_axis_check scaffolding/benchmarks/intgine/crude_port/bot_controller_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/bot_controller_check scaffolding/benchmarks/intgine/crude_port/bot_setup_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/bot_setup_check scaffolding/benchmarks/intgine/crude_port/bot_targets_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/bot_targets_check scaffolding/benchmarks/intgine/crude_port/bot_walls_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/bot_walls_check scaffolding/benchmarks/intgine/crude_port/circle_pairs_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/circle_pairs_check scaffolding/benchmarks/intgine/crude_port/circle_world_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/circle_world_check scaffolding/benchmarks/intgine/crude_port/clock_sync_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/clock_sync_check scaffolding/benchmarks/intgine/crude_port/collider_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/collider_check scaffolding/benchmarks/intgine/crude_port/component_metadata_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/component_metadata_check scaffolding/benchmarks/intgine/crude_port/containers_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/containers_check scaffolding/benchmarks/intgine/crude_port/entity_enable_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/entity_enable_check scaffolding/benchmarks/intgine/crude_port/entity_origins_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/entity_origins_check scaffolding/benchmarks/intgine/crude_port/entity_store_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/entity_store_check scaffolding/benchmarks/intgine/crude_port/event_dispatch_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/event_dispatch_check scaffolding/benchmarks/intgine/crude_port/event_store_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/event_store_check scaffolding/benchmarks/intgine/crude_port/ghost_state_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/ghost_state_check scaffolding/benchmarks/intgine/crude_port/health_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/health_check scaffolding/benchmarks/intgine/crude_port/hierarchy_pose_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/hierarchy_pose_check scaffolding/benchmarks/intgine/crude_port/hill_occupancy_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/hill_occupancy_check scaffolding/benchmarks/intgine/crude_port/hill_scoring_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/hill_scoring_check scaffolding/benchmarks/intgine/crude_port/inputs_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/inputs_check scaffolding/benchmarks/intgine/crude_port/item_pickup_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/item_pickup_check scaffolding/benchmarks/intgine/crude_port/map_components_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/map_components_check scaffolding/benchmarks/intgine/crude_port/match_clock_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/match_clock_check scaffolding/benchmarks/intgine/crude_port/match_echo_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/match_echo_check scaffolding/benchmarks/intgine/crude_port/match_objectives_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/match_objectives_check scaffolding/benchmarks/intgine/crude_port/match_parameters_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/match_parameters_check scaffolding/benchmarks/intgine/crude_port/match_preparation_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/match_preparation_check scaffolding/benchmarks/intgine/crude_port/match_roster_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/match_roster_check scaffolding/benchmarks/intgine/crude_port/match_scoring_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/match_scoring_check scaffolding/benchmarks/intgine/crude_port/match_session_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/match_session_check scaffolding/benchmarks/intgine/crude_port/match_spawn_points_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/match_spawn_points_check scaffolding/benchmarks/intgine/crude_port/match_start_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/match_start_check scaffolding/benchmarks/intgine/crude_port/metadata_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/metadata_check scaffolding/benchmarks/intgine/crude_port/navigation_bundle_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/navigation_bundle_check scaffolding/benchmarks/intgine/crude_port/navigation_mesh_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/navigation_mesh_check scaffolding/benchmarks/intgine/crude_port/navigation_path_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/navigation_path_check scaffolding/benchmarks/intgine/crude_port/navigation_projection_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/navigation_projection_check scaffolding/benchmarks/intgine/crude_port/navigation_routes_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/navigation_routes_check scaffolding/benchmarks/intgine/crude_port/navigation_visibility_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/navigation_visibility_check scaffolding/benchmarks/intgine/crude_port/platform_motion_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/platform_motion_check scaffolding/benchmarks/intgine/crude_port/platform_support_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/platform_support_check scaffolding/benchmarks/intgine/crude_port/player_contacts_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/player_contacts_check scaffolding/benchmarks/intgine/crude_port/player_equipment_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/player_equipment_check scaffolding/benchmarks/intgine/crude_port/player_flag_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/player_flag_check scaffolding/benchmarks/intgine/crude_port/player_lifecycle_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/player_lifecycle_check scaffolding/benchmarks/intgine/crude_port/player_motion_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/player_motion_check scaffolding/benchmarks/intgine/crude_port/player_owner_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/player_owner_check scaffolding/benchmarks/intgine/crude_port/player_pickup_data_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/player_pickup_data_check scaffolding/benchmarks/intgine/crude_port/portal_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/portal_check scaffolding/benchmarks/intgine/crude_port/portal_prefab_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/portal_prefab_check scaffolding/benchmarks/intgine/crude_port/projectile_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/projectile_check scaffolding/benchmarks/intgine/crude_port/random_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/random_check scaffolding/benchmarks/intgine/crude_port/rectangle_contact_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/rectangle_contact_check scaffolding/benchmarks/intgine/crude_port/selection_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/selection_check scaffolding/benchmarks/intgine/crude_port/simulation_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/simulation_check scaffolding/benchmarks/intgine/crude_port/spawn_identity_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/spawn_identity_check scaffolding/benchmarks/intgine/crude_port/sweep_broadphase_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/sweep_broadphase_check scaffolding/benchmarks/intgine/crude_port/sweep_policy_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/sweep_policy_check scaffolding/benchmarks/intgine/crude_port/sweep_query_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/sweep_query_check scaffolding/benchmarks/intgine/crude_port/timeline_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/timeline_check scaffolding/benchmarks/intgine/crude_port/transform_store_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/transform_store_check scaffolding/benchmarks/intgine/crude_port/vector_interpolation_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/vector_interpolation_check scaffolding/benchmarks/intgine/crude_port/vector_normalization_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/vector_normalization_check scaffolding/benchmarks/intgine/crude_port/vector_projection_check.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/vector_projection_check scaffolding/benchmarks/intgine/fixed_point/check_sqrt.tower /home/agent/.cache/tower/precommit/builds/native/intgine-fixtures/check_sqrt
+scaffolding/benchmarks/intgine/crude_port/abstractions_check.tower
+6
+scaffolding/benchmarks/intgine/crude_port/allocator_check.tower
+4
+scaffolding/benchmarks/intgine/crude_port/animation_asset_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/animation_curve_check.tower
+39
+scaffolding/benchmarks/intgine/crude_port/animation_playback_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/animation_property_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/animation_rotation_check.tower
+112
+scaffolding/benchmarks/intgine/crude_port/animation_runner_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/animation_sampling_check.tower
+72
+scaffolding/benchmarks/intgine/crude_port/asset_bytes_check.tower
+83
+scaffolding/benchmarks/intgine/crude_port/authored_slots_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/bot_axis_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/bot_controller_check.tower
+1280
+scaffolding/benchmarks/intgine/crude_port/bot_setup_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/bot_targets_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/bot_walls_check.tower
+3072
+scaffolding/benchmarks/intgine/crude_port/circle_pairs_check.tower
+128
+scaffolding/benchmarks/intgine/crude_port/circle_world_check.tower
+256
+scaffolding/benchmarks/intgine/crude_port/clock_sync_check.tower
+2180029416
+scaffolding/benchmarks/intgine/crude_port/collider_check.tower
+5
+scaffolding/benchmarks/intgine/crude_port/component_metadata_check.tower
+2
+scaffolding/benchmarks/intgine/crude_port/containers_check.tower
+9
+scaffolding/benchmarks/intgine/crude_port/entity_enable_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/entity_origins_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/entity_store_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/event_dispatch_check.tower
+6
+scaffolding/benchmarks/intgine/crude_port/event_store_check.tower
+2048
+scaffolding/benchmarks/intgine/crude_port/ghost_state_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/health_check.tower
+18
+scaffolding/benchmarks/intgine/crude_port/hierarchy_pose_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/hill_occupancy_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/hill_scoring_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/inputs_check.tower
+7
+scaffolding/benchmarks/intgine/crude_port/item_pickup_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/map_components_check.tower
+8
+scaffolding/benchmarks/intgine/crude_port/match_clock_check.tower
+630
+scaffolding/benchmarks/intgine/crude_port/match_echo_check.tower
+2112
+scaffolding/benchmarks/intgine/crude_port/match_objectives_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/match_parameters_check.tower
+2705
+scaffolding/benchmarks/intgine/crude_port/match_preparation_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/match_roster_check.tower
+33
+scaffolding/benchmarks/intgine/crude_port/match_scoring_check.tower
+360
+scaffolding/benchmarks/intgine/crude_port/match_session_check.tower
+1026
+scaffolding/benchmarks/intgine/crude_port/match_spawn_points_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/match_start_check.tower
+192
+scaffolding/benchmarks/intgine/crude_port/metadata_check.tower
+30
+scaffolding/benchmarks/intgine/crude_port/navigation_bundle_check.tower
+30
+scaffolding/benchmarks/intgine/crude_port/navigation_mesh_check.tower
+39
+scaffolding/benchmarks/intgine/crude_port/navigation_path_check.tower
+2160
+scaffolding/benchmarks/intgine/crude_port/navigation_projection_check.tower
+484
+scaffolding/benchmarks/intgine/crude_port/navigation_routes_check.tower
+26
+scaffolding/benchmarks/intgine/crude_port/navigation_visibility_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/platform_motion_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/platform_support_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/player_contacts_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/player_equipment_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/player_flag_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/player_lifecycle_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/player_motion_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/player_owner_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/player_pickup_data_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/portal_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/portal_prefab_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/projectile_check.tower
+162
+scaffolding/benchmarks/intgine/crude_port/random_check.tower
+6
+scaffolding/benchmarks/intgine/crude_port/rectangle_contact_check.tower
+4860
+scaffolding/benchmarks/intgine/crude_port/selection_check.tower
+4
+scaffolding/benchmarks/intgine/crude_port/simulation_check.tower
+1025
+scaffolding/benchmarks/intgine/crude_port/spawn_identity_check.tower
+6
+scaffolding/benchmarks/intgine/crude_port/sweep_broadphase_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/sweep_policy_check.tower
+2742932892
+scaffolding/benchmarks/intgine/crude_port/sweep_query_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/timeline_check.tower
+1025
+scaffolding/benchmarks/intgine/crude_port/transform_store_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/vector_interpolation_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/vector_normalization_check.tower
+1
+scaffolding/benchmarks/intgine/crude_port/vector_projection_check.tower
+1
+scaffolding/benchmarks/intgine/fixed_point/check_sqrt.tower
+Release phase completed in 248s: language checks
+Starting release phase: hosted ELF
+  ✓   72 [desktop] › tests/browser/graphics-projects.spec.mjs:176:1 › graphics projects diagnose an unavailable WebGPU adapter in the playground @desktop-only (33.8s)
+  ✓   79 [mobile] › tests/browser/ui_stability.spec.mjs:7:44 › a numeric recompile keeps the editor and output viewport stable (9.6s)
+(node:1381864) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   78 [mobile] › tests/browser/projects.spec.mjs:326:1 › projects own folders, built-ins, undo, links and execution state (19.0s)
+  ✓   81 [desktop] › tests/browser/diagnostic-delay.spec.mjs:25:1 › new parse errors wait ten seconds from the last edit while analysis continues @desktop-only (3.3s)
+  ✓   82 [mobile] › tests/browser/projects.spec.mjs:420:1 › switching projects cancels an infinite loop and discards stale output @mobile-only (7.8s)
+  ✓   83 [desktop] › tests/browser/diagnostic-delay.spec.mjs:41:1 › moving the caret or clicking away reveals errors without waiting for idle (5.7s)
+6
+4
+Hosted ELF ownership, determinism and malformed-input checks passed
+Tower hosted ELF image linked
+6
+4
+Hosted ELF ownership, determinism and malformed-input checks passed
+Tower hosted ELF image linked
+  ✓   85 [desktop] › tests/browser/diagnostic-delay.spec.mjs:68:1 › corrected input and document switches discard pending diagnostics (6.4s)
+(node:1382544) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+6
+4
+Hosted ELF ownership, determinism and malformed-input checks passed
+Tower hosted ELF image linked
+6
+4
+Hosted ELF ownership, determinism and malformed-input checks passed
+Tower hosted ELF image linked
+Native hosted ELF execution on x64 at 02bc7053c76b241e15aad89ab9176f5cbe3a2fe4
+Executing tower-raw
+Tower hosted libc, unwind and dynamic export passed
+Tower hosted fini order passed
+Executing tower-optimized
+Tower hosted libc, unwind and dynamic export passed
+Tower hosted fini order passed
+Executing reference-raw
+Tower hosted libc, unwind and dynamic export passed
+Tower hosted fini order passed
+Executing reference-optimized
+Tower hosted libc, unwind and dynamic export passed
+Tower hosted fini order passed
+hosted-elf-02bc7053c76b241e15aad89ab9176f5cbe3a2fe4.tar.gz: OK
+Release phase completed in 24s: hosted ELF
+Starting release phase: Windows and Apple package handoffs
+Preparing windows-tooling inputs at 02bc7053c76b241e15aad89ab9176f5cbe3a2fe4
+✔ world views defer reclamation and registries reclaim program-owned types (186223.360904ms)
+✔ the browser compiler exposes its real Tower entity store and component query index (601.911261ms)
+  ✓   86 [mobile] › tests/browser/execution.spec.mjs:41:1 › grammar and semicolon diagnostics recover into a working increment program (13.2s)
+  ✓   84 [mobile] › tests/browser/projects.spec.mjs:434:1 › file moves, rename and delete persist, and invalid paths keep the project intact @mobile-only (20.5s)
+  ✓   80 [desktop] › tests/browser/graphics-projects.spec.mjs:200:1 › edited Tower draws appear on the shared canvas (36.8s)
+  ✓   88 [mobile] › tests/browser/projects.spec.mjs:495:1 › storage errors are visible and project download remains available @mobile-only (3.0s)
+  ✓   87 [mobile] › tests/browser/execution.spec.mjs:92:1 › infinite execution stays responsive, cancels, and rejects results after edits (7.3s)
+  ✓   90 [mobile] › tests/browser/target-defaults.spec.mjs:30:1 › unknown browser falls back to Windows x64 and unavailable mobile ABI uses WebAssembly @mobile-only (5.4s)
+  ✓   91 [mobile] › tests/browser/execution.spec.mjs:114:1 › compile and runtime errors appear inline and clear after editing @mobile-only (6.2s)
+  ✓   92 [mobile] › tests/browser/target-defaults.spec.mjs:48:1 › pre-update saved selections cannot override Windows plus Wasm defaults @mobile-only (5.4s)
+(node:1383831) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+entity_storage_matrix: compile 32-bit graph
+entity_storage_matrix: execute 32-bit graph
+entity_storage_matrix: format 32-bit graph
+entity_storage_matrix: canonical reparse 32-bit
+entity_storage_matrix: canonical execute 32-bit
+entity_storage_matrix: compile 32-bit fast
+entity_storage_matrix: execute 32-bit fast
+entity_storage_matrix: format 32-bit fast
+entity_storage_matrix: identical 32-bit Foundation checked by graph replay
+entity_storage_matrix: LLVM Foundation 32-bit optimize=false
+entity_storage_matrix: LLVM Foundation reparse 32-bit optimize=false
+entity_storage_matrix: LLVM Foundation Fast select 32-bit optimize=false
+entity_storage_matrix: LLVM Foundation execute 32-bit optimize=false
+entity_storage_matrix: LLVM Foundation 32-bit optimize=true
+entity_storage_matrix: LLVM Foundation reparse 32-bit optimize=true
+entity_storage_matrix: LLVM Foundation Fast select 32-bit optimize=true
+entity_storage_matrix: LLVM Foundation execute 32-bit optimize=true
+entity_storage_matrix: compile 64-bit graph
+entity_storage_matrix: execute 64-bit graph
+entity_storage_matrix: format 64-bit graph
+entity_storage_matrix: canonical reparse 64-bit
+entity_storage_matrix: canonical execute 64-bit
+entity_storage_matrix: compile 64-bit fast
+entity_storage_matrix: execute 64-bit fast
+entity_storage_matrix: format 64-bit fast
+entity_storage_matrix: identical 64-bit Foundation checked by graph replay
+entity_storage_matrix: LLVM Foundation 64-bit optimize=false
+entity_storage_matrix: LLVM Foundation reparse 64-bit optimize=false
+  ✓   93 [mobile] › tests/browser/execution.spec.mjs:158:1 › automatic execution waits for valid edits, cancels loops and recovers from a runtime trap (13.1s)
+  ✓   95 [mobile] › tests/browser/execution.spec.mjs:198:1 › auto execution can be disabled, persisted and enabled again @mobile-only (7.8s)
+  ✓   94 [desktop] › tests/browser/projects.spec.mjs:49:38 › Base64 edits publish the recorded stdout changes · optimization false @desktop-only (22.4s)
+  ✓   97 [desktop] › tests/browser/projects.spec.mjs:110:1 › downloaded Base64 artifacts run on the ordinary host ABI @desktop-only (8.2s)
+  ✓   96 [mobile] › tests/browser/execution.spec.mjs:218:1 › workspace fits the viewport with output, instructions and errors (12.8s)
+entity_storage_matrix: LLVM Foundation Fast select 64-bit optimize=false
+entity_storage_matrix: LLVM Foundation execute 64-bit optimize=false
+entity_storage_matrix: LLVM Foundation 64-bit optimize=true
+  ✓   98 [desktop] › tests/browser/projects.spec.mjs:213:1 › temporal input observes ordinary reads and keeps stderr outside the stdout snapshot @desktop-only (9.7s)
+  ✓   99 [mobile] › tests/browser/execution.spec.mjs:264:1 › factorial runs off-thread, supports independent targets and reuses idle workers across edits (16.6s)
+  ✓  100 [desktop] › tests/browser/projects.spec.mjs:286:1 › a returning fare workspace opens Base64 and keeps the old edit recoverable (9.8s)
+entity_storage_matrix: LLVM Foundation reparse 64-bit optimize=true
+  ✓  101 [mobile] › tests/browser/execution.spec.mjs:418:1 › LLVM loading can be cancelled without obsolete results replacing a new run @mobile-only (7.7s)
+entity_storage_matrix: LLVM Foundation Fast select 64-bit optimize=true
+entity_storage_matrix: LLVM Foundation execute 64-bit optimize=true
+entity_storage_matrix: LLVM executable source
+  ✓  103 [mobile] › tests/browser/execution.spec.mjs:469:1 › saved disabled Wasm is reenabled and warmed even for syntax-only source @mobile-only (4.9s)
+(node:1385697) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  104 [desktop] › tests/browser/module-input-errors.spec.mjs:50:3 › warm Execute preserves the first module error and retries failed replacements (tower.wasm) (1.8s)
+entity_storage_matrix: LLVM executable run source
+entity_storage_matrix: LLVM executable canonical
+  ✓  105 [desktop] › tests/browser/module-input-errors.spec.mjs:50:3 › warm Execute preserves the first module error and retries failed replacements (tower-threads.wasm) (2.9s)
+  ✓  102 [desktop] › tests/browser/projects.spec.mjs:326:1 › projects own folders, built-ins, undo, links and execution state (17.3s)
+entity_storage_matrix: LLVM executable run canonical
+  ✓  107 [desktop] › tests/browser/projects.spec.mjs:406:1 › whole project ZIP imports large files and exports every file and link input @desktop-only (7.2s)
+  ✓  108 [desktop] › tests/browser/projects.spec.mjs:427:1 › errors in another project file are named without marking the active source @desktop-only (6.0s)
+entity_storage_matrix: complete
+✔ Tower entity_storage_matrix agrees across graph, fast, LLVM and Foundation text (308231.080132ms)
+  ✓  106 [desktop] › tests/browser/base64-late-reply.spec.mjs:89:47 › bundled late Graph reply after a Base64 deletion @desktop-only (16.1s)
+✔ the Tower pool overlaps four distinct Wasm threads and reuses their jobs (6368.038886ms)
+✔ a joined pthread returns its physical slot before the next four-lane pool (2781.717716ms)
+✔ a worker trap interrupts a blocked coordinator through shared failure state (2622.109284ms)
+✔ declaration, body checking, lowering and staging are deterministic at 1/2/4/8 workers (77249.21386ms)
+✔ the browser compiler links the Tower codec, with Unicode and malformed-input agreement (3584.277216ms)
+✔ the compiler can recompile its own codec into standalone Wasm without runtime imports (1952.373292ms)
+✔ the same Tower utility executes in the interpreter and LLVM, including canonical round trips (3806.798816ms)
+✔ real compiler workers preserve Tower fixture objects and publication order (11670.985292ms)
+✔ generic inference is isolated per ECS world and deterministic across compiler workers (5991.346966ms)
+✔ compiler cancellation terminates children and cannot publish partial artifacts (2519.732117ms)
+✔ inferred staged dependencies are isolated across compiler worlds (4486.755977ms)
+✔ parallel diagnostics select source order and publish no failed build objects (1816.803312ms)
+✔ an earlier Tower failure cancels a worker whose later receipt never arrives (1903.303315ms)
+✔ the dense Tower batch kernel vectorizes on native targets without changing baseline Wasm (3910.899244ms)
+✔ borrowed iteration remains deterministic across independently owned compiler worlds (5677.712859ms)
+✔ first-edit objects use full backing buffers and may exactly fill the transfer budget (1.335894ms)
+✔ signature-only generic queries do not clone unused body descendants (portable) (5891.796999ms)
+✔ signature-only generic queries do not clone unused body descendants (LLVM) (3505.961311ms)
+✔ demanded generic body copies retain the node budget and reject execution (portable) (2325.16358ms)
+✔ demanded generic body copies retain the node budget and reject execution (LLVM) (1880.696024ms)
+✔ decltype preserves types and behavior through Foundation and interpreters (portable) (1698.975084ms)
+✔ decltype preserves types and behavior through Foundation and LLVM (LLVM) (1915.868485ms)
+✔ decltype_expressions preserves types and behavior through Foundation and interpreters (portable) (1777.784736ms)
+✔ decltype_expressions preserves types and behavior through Foundation and LLVM (LLVM) (2027.135586ms)
+✔ declaration_continuations preserves types and behavior through Foundation and interpreters (portable) (1589.036185ms)
+✔ declaration_continuations preserves types and behavior through Foundation and LLVM (LLVM) (1803.643659ms)
+✔ declaration_inference preserves types and behavior through Foundation and interpreters (portable) (1931.361304ms)
+✔ declaration_inference preserves types and behavior through Foundation and LLVM (LLVM) (2206.900811ms)
+✔ declaration_operands preserves types and behavior through Foundation and interpreters (portable) (1058.348522ms)
+✔ declaration_operands preserves types and behavior through Foundation and LLVM (LLVM) (1150.185322ms)
+✔ enum_expressions preserves types and behavior through Foundation and interpreters (portable) (1221.834669ms)
+✔ enum_expressions preserves types and behavior through Foundation and LLVM (LLVM) (2239.145844ms)
+✔ decltype_headers preserves types and behavior through Foundation and interpreters (portable) (1438.550472ms)
+✔ decltype_headers preserves types and behavior through Foundation and LLVM (LLVM) (1306.024762ms)
+✔ decltype_layout preserves types and behavior through Foundation and interpreters (portable) (1421.866812ms)
+✔ decltype_layout preserves types and behavior through Foundation and LLVM (LLVM) (1477.354165ms)
+✔ decltype_generic_headers preserves types and behavior through Foundation and interpreters (portable) (1879.224644ms)
+✔ decltype_generic_headers preserves types and behavior through Foundation and LLVM (LLVM) (1668.641532ms)
+✔ decltype_type_fields preserves types and behavior through Foundation and interpreters (portable) (1321.425936ms)
+✔ decltype_type_fields preserves types and behavior through Foundation and LLVM (LLVM) (1559.850121ms)
+✔ decltype_aggregate preserves types and behavior through Foundation and interpreters (portable) (1518.116733ms)
+✔ decltype_aggregate preserves types and behavior through Foundation and LLVM (LLVM) (1030.999678ms)
+✔ decltype_lazy_body preserves types and behavior through Foundation and interpreters (portable) (1086.125296ms)
+✔ decltype_lazy_body preserves types and behavior through Foundation and LLVM (LLVM) (1130.34713ms)
+✔ body_continuation preserves types and behavior through Foundation and interpreters (portable) (1614.072561ms)
+✔ body_continuation preserves types and behavior through Foundation and LLVM (LLVM) (3680.462861ms)
+✔ comptime preserves types and behavior through Foundation and interpreters (portable) (750.179604ms)
+✔ comptime preserves types and behavior through Foundation and LLVM (LLVM) (903.896158ms)
+✔ comptime_flow preserves types and behavior through Foundation and interpreters (portable) (845.066182ms)
+✔ comptime_flow preserves types and behavior through Foundation and LLVM (LLVM) (1461.836592ms)
+✔ comptime_capture_values preserves types and behavior through Foundation and interpreters (portable) (1425.013007ms)
+✔ comptime_capture_values preserves types and behavior through Foundation and LLVM (LLVM) (1152.34146ms)
+✔ decltype_cycle reports its stage dependency or execution error (portable) (2145.050682ms)
+✔ decltype_cycle reports its stage dependency or execution error (LLVM) (491.779288ms)
+✔ decltype_header_cycle reports its stage dependency or execution error (portable) (288.325211ms)
+✔ decltype_header_cycle reports its stage dependency or execution error (LLVM) (382.619838ms)
+✔ decltype_parameter_cycle reports its stage dependency or execution error (portable) (394.341246ms)
+✔ decltype_parameter_cycle reports its stage dependency or execution error (LLVM) (558.516664ms)
+✔ decltype_parameter_field_cycle reports its stage dependency or execution error (portable) (410.661961ms)
+✔ decltype_parameter_field_cycle reports its stage dependency or execution error (LLVM) (492.112219ms)
+✔ decltype_field_cycle reports its stage dependency or execution error (portable) (520.213989ms)
+✔ decltype_field_cycle reports its stage dependency or execution error (LLVM) (645.056619ms)
+✔ decltype_generic_header_cycle reports its stage dependency or execution error (portable) (608.252828ms)
+✔ decltype_generic_header_cycle reports its stage dependency or execution error (LLVM) (1117.666065ms)
+✔ decltype_layout_cycle reports its stage dependency or execution error (portable) (706.880913ms)
+✔ decltype_layout_cycle reports its stage dependency or execution error (LLVM) (1083.502946ms)
+✔ decltype_type_field_cycle reports its stage dependency or execution error (portable) (576.17798ms)
+✔ decltype_type_field_cycle reports its stage dependency or execution error (LLVM) (257.796414ms)
+✔ decltype_aggregate_operator reports its stage dependency or execution error (portable) (590.379894ms)
+✔ decltype_aggregate_operator reports its stage dependency or execution error (LLVM) (514.964175ms)
+✔ aggregate_inferred_copy reports its stage dependency or execution error (portable) (716.290659ms)
+✔ aggregate_inferred_copy reports its stage dependency or execution error (LLVM) (743.479813ms)
+✔ decltype_body_runtime reports its stage dependency or execution error (portable) (313.938664ms)
+✔ decltype_body_runtime reports its stage dependency or execution error (LLVM) (246.571274ms)
+✔ decltype_body_comptime reports its stage dependency or execution error (portable) (525.766106ms)
+✔ decltype_body_comptime reports its stage dependency or execution error (LLVM) (793.565608ms)
+✔ decltype_unknown reports its stage dependency or execution error (portable) (582.522603ms)
+✔ decltype_unknown reports its stage dependency or execution error (LLVM) (542.033305ms)
+✔ comptime_cycle reports its stage dependency or execution error (portable) (824.860072ms)
+✔ comptime_cycle reports its stage dependency or execution error (LLVM) (619.893378ms)
+✔ comptime_defer_cycle reports its stage dependency or execution error (portable) (519.316594ms)
+✔ comptime_defer_cycle reports its stage dependency or execution error (LLVM) (510.289058ms)
+✔ comptime_return reports its stage dependency or execution error (portable) (393.548125ms)
+✔ comptime_return reports its stage dependency or execution error (LLVM) (885.411935ms)
+✔ comptime_output reports its stage dependency or execution error (portable) (1032.824159ms)
+✔ comptime_output reports its stage dependency or execution error (LLVM) (795.831194ms)
+✔ comptime_uninitialized reports its stage dependency or execution error (portable) (869.139364ms)
+✔ comptime_uninitialized reports its stage dependency or execution error (LLVM) (706.526798ms)
+✔ comptime_dead_pointer reports its stage dependency or execution error (portable) (749.108361ms)
+✔ comptime_dead_pointer reports its stage dependency or execution error (LLVM) (563.444619ms)
+✔ comptime_fuel reports its stage dependency or execution error (portable) (1139.489658ms)
+✔ comptime_fuel reports its stage dependency or execution error (LLVM) (872.919065ms)
+✔ comptime_generic_selected reports its stage dependency or execution error (portable) (680.963504ms)
+✔ comptime_generic_selected reports its stage dependency or execution error (LLVM) (469.988661ms)
+✔ inference_alias_invalid reports its stage dependency or execution error (portable) (544.847113ms)
+✔ inference_alias_invalid reports its stage dependency or execution error (LLVM) (558.690657ms)
+✔ declaration_index_cycle reports its stage dependency or execution error (portable) (676.22499ms)
+✔ declaration_index_cycle reports its stage dependency or execution error (LLVM) (535.90508ms)
+✔ declaration_index_type reports its stage dependency or execution error (portable) (787.332816ms)
+✔ declaration_index_type reports its stage dependency or execution error (LLVM) (623.963774ms)
+✔ forward declaration queries resolve long annotated and inferred chains without recursive inference (portable) (4260.272095ms)
+✔ inferred generic call arguments retain forward declaration dependencies and cycle diagnostics (portable) (1885.434719ms)
+✔ parameterized fields await long forward type chains without recursive checking (portable) (989.44519ms)
+✔ parameterized fields await long forward type chains without recursive checking (LLVM) (55.823287ms)
+✔ an exact prediction shares a ready or in-flight Tower response without another request (2620.704844ms)
+✔ source, cursor, file, grammar and imported source edits all invalidate predictions (469.301509ms)
+✔ predictions are bounded to one query and an intervening edit cancels it (416.777611ms)
+✔ speculation cannot coalesce away a foreground query queued during startup (535.488976ms)
+✔ browser cross compiler: WebAssembly (5171.563492ms)
+✔ browser cross compiler: Windows x64 (1802.115619ms)
+✔ browser cross compiler: Linux x64 (1314.827111ms)
+✔ browser cross compiler: Linux ARM64 (1829.675219ms)
+✔ browser cross compiler: macOS x64 (1039.355822ms)
+✔ browser cross compiler: macOS ARM64 (1451.077194ms)
+✔ native linker errors are recoverable and unknown targets are diagnosed (914.081927ms)
+✔ pattern syntax is an overridable contextual token, including within Bedrock itself (4708.14035ms)
+✔ recursive templates use ordinary rules and token sets, preserving strings and trivia (2155.506089ms)
+✔ generic contextual tokens stay inactive elsewhere and survive formatting (1662.508109ms)
+✔ default uses exact contextual and explicit scalar types (3368.914242ms)
+✔ aggregate defaults initialize complete target storage including padding and nested arrays (635.747483ms)
+✔ reset evaluates a destination once and preserves surrounding effects and deferred cleanup (290.110925ms)
+✔ generic inference and ordinary compile-time execution share default semantics (817.944883ms)
+✔ default values support ordinary struct copies and staged scalar results (312.790071ms)
+✔ default diagnoses missing types and incompatible conversions (158.114695ms)
+✔ formatting preserves default syntax and Foundation keeps its ordinary identifier (654.836032ms)
+✔ defer preserves scope, exit order, return snapshots and captured bindings through Foundation (4177.267141ms)
+✔ defer agrees with raw and optimized LLVM/Wasm (4799.312306ms)
+✔ defer rejects escaping cleanup control flow and unavailable lexical bindings (994.59833ms)
+✔ traps stop execution without unwinding and deferred traps preserve definite termination (621.694442ms)
+✔ Foundation retains defer as an ordinary identifier (365.912652ms)
+✔ defer completion retains source bindings and cleanup control-flow scope (8207.279658ms)
+✔ typing resets the ten-second deadline and releases only the newest revision (4338.405036ms)
+✔ cursor departure releases pending errors and future replies for the same revision (834.890233ms)
+✔ successful results clear errors immediately and cancel their deferred replacement (516.250625ms)
+✔ switching documents discards pending errors and idle timers (878.413449ms)
+✔ missing delimiters are inferred from the active grammar and point at the insertion gap (2176.839801ms)
+✔ an omitted declaration separator reports both type and initializer alternatives (930.491444ms)
+✔ line breaks suggest a unique construct boundary without claiming other repairs are impossible (1084.835548ms)
+✔ user grammar literals, including keywords, participate without compiler annotations (1448.683488ms)
+✔ ambiguous or unsuccessful repairs report valid alternatives without claiming a fix (1207.782181ms)
+✔ conflicts describe both choices, rule definitions and source locations (1261.448754ms)
+✔ cached grammar diagnostics use current source locations after comments move rules (633.197024ms)
+✔ contextual lexer rules use the speculative parser state without altering the source (701.889337ms)
+✔ large expected sets and deep invalid input fall back without a definite repair or parser internals (960.024737ms)
+✔ statement boundaries never cite an unstarted call or other possible next rule (923.02071ms)
+✔ cursor and diagnostic locations share filenames and Unicode scalar columns (570.368151ms)
+✔ expanded trees lower to typed operations and execute the actual example (4898.574107ms)
+✔ integer semantics are explicit: wrapping, signedness, conversions and traps (1245.269445ms)
+✔ type errors anywhere prevent all execution, including unreachable code (1020.135244ms)
+✔ typed pointers preserve raw aliasing and indirection (813.676463ms)
+✔ nested structured control flow, scope, and resumable loops (698.245038ms)
+✔ output is bounded, drained once, and machines release their parse trees (462.106532ms)
+✔ replacement diagnostics retain invocation coordinates, including UTF-8 (715.726731ms)
+✔ editing the executable example reuses every compiled grammar revision (842.229195ms)
+▶ edited semantic rules fail with diagnostics instead of invalid node access
+  ✔ parse CoreIf = 'broken'; broken (640.755208ms)
+  ✔ parse CoreAssign = 'broken'; broken (403.730895ms)
+  ✔ parse CoreCallStatement = 'broken'; broken (817.988811ms)
+  ✔ parse CoreAddress = 'broken'; var p: i32* = broken; (800.147588ms)
+  ✔ parse CoreLoad = 'broken'; var a: i32 = broken; (757.053786ms)
+  ✔ parse CoreCall = 'broken'; var a: i32 = broken; (277.057711ms)
+  ✔ parse CoreFunction = 'broken'; broken (512.818851ms)
+✔ edited semantic rules fail with diagnostics instead of invalid node access (4212.537787ms)
+✔ fast and graph: execution (5653.244903ms)
+✔ fast and graph: functions (912.717175ms)
+✔ fast and graph: increment (815.24197ms)
+✔ fast and graph: inference (1091.455673ms)
+✔ fast and graph: templates (786.871197ms)
+✔ fast and graph: structs (991.030308ms)
+✔ fast and graph: memory (1202.913439ms)
+✔ all integer operations, widths, signed comparisons, conversions and traps (954.562137ms)
+✔ effects, aliasing, negative indices, copies, strings and empty modules (157.121029ms)
+✔ wide operands do not impose byte-sized program limits (1859.186444ms)
+✔ cancellation slices, cache lifetime, invalid programs and output limits (2874.056689ms)
+✔ foundation CFG labels, forward edges and parallel-copy loops round trip (2405.031578ms)
+✔ CFG validation and explicit traps use the shared semantic path (1049.146277ms)
+✔ live fixture grants retain their compiled source and registered oracle across uploads (8946.821984ms)
+interpreters: 4 Tower tests passed
+✔ counted-loop interpreter, diagnostic, grammar and format cases (3672.307136ms)
+llvm: 1 Tower tests passed
+✔ counted-loop LLVM/Wasm cases (4532.464879ms)
+✔ foreach copies scalar values, borrows aggregates and evaluates its source once (4528.46583ms)
+✔ foreach preserves ring FIFO order and aliases inherit nominal iteration (2599.594636ms)
+✔ nominal protocols in one module clean up exactly once on break return and nesting (699.429147ms)
+✔ foreach inside for and deferred blocks keeps continue targets and cleanup order (1027.240692ms)
+✔ foreach diagnoses unsupported sources invalid protocols and escaping names (135.89661ms)
+✔ foreach formatting is stable and Foundation retains ordinary identifiers (1630.897035ms)
+✔ the shared iteration worker fixture retains its runtime behavior (2645.999233ms)
+✔ Tests discovers the borrowed foreach companion from the worker unit (2100.606383ms)
+  ✓  109 [desktop] › tests/browser/projects.spec.mjs:484:1 › pending link-file reads cannot leak into a different project @desktop-only (3.0s)
+✔ formatter preserves exact UTF-8 source token mappings through comments and blank lines (3182.500318ms)
+✔ formatter round trips signed minima, unsigned maxima, pointer/array types and builtins (1241.833051ms)
+✔ deterministic spacing trials preserve source and foundation round trips (7665.22254ms)
+✔ source and foundation formatting share declaration spacing and indentation (3943.086646ms)
+✔ comments, strings and replacement invocations retain their original meaning (929.54565ms)
+✔ formatting refuses a layout that changes custom lexical meaning (637.405876ms)
+✔ custom prefix and postfix operators attach to their operand, including increment (1185.154794ms)
+✔ affix spacing follows rule shape, keeps infix spacing and separates adjacent operators (1077.015782ms)
+✔ forward rule and token dependencies resolve before root activation (3567.470326ms)
+✔ incomplete active grammars fail at activation; unresolved module references fail at EOF (756.89708ms)
+✔ forward rules follow declaration grammar changes without prescanning or changing pinned sessions (990.574527ms)
+✔ module functions, types and variables resolve forward, preserving initialization order and local scopes (2743.706123ms)
+✔ the old lexer shown in the editor upgrades even when a newer baseline was already saved (3244.644422ms)
+✔ upgrading an old full Foundation removes inherited defaults and preserves custom grammar (636.728853ms)
+✔ custom lexical edits survive upgrading the legacy lexer-only module (635.303736ms)
+✔ bundled updates replace untouched defaults and preserve edited or unrecognized modules (849.204083ms)
+  ✓  110 [desktop] › tests/browser/interaction.spec.mjs:55:1 › typing resets the quiet period and keeps errors until the replacement result (11.0s)
+  ✓  111 [desktop] › tests/browser/projects.spec.mjs:510:1 › duplicate dotted imports execute once and track dependency edits from an import-only entry @module-resolution (10.6s)
+  ✓   89 [desktop] › tests/browser/graphics-projects.spec.mjs:255:1 › bound vertex colors executes imported stages on the editor canvas (1.8m)
+✔ generic calls infer collection element types and reuse explicit specializations (11460.445303ms)
+✔ typed peers constrain literals in either position without narrowing signed minima or u64 (1064.759315ms)
+  ✓  113 [desktop] › tests/browser/projects.spec.mjs:545:1 › module aliases isolate names and dependency edits update both backends @module-resolution (11.1s)
+  ✓  112 [desktop] › tests/browser/interaction.spec.mjs:89:1 › old semantic errors clear after compilation while a new infinite loop is still running @desktop-only (11.9s)
+✔ deduction preserves argument effect order and exact pointer/array nominal constraints (826.955913ms)
+✔ nested specializations and straight-return aliases preserve nominal type identity (1686.721367ms)
+✔ unresolved or conflicting deductions diagnose and explicit calls remain supported (917.118537ms)
+✔ inferred calls retain deterministic specializations and typed completion (1519.38013ms)
+  ✓  115 [desktop] › tests/browser/projects.spec.mjs:568:1 › the picker retires the stock Tests fixture and keeps a saved edit @desktop-only (5.3s)
+(node:1387780) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ the shared inferred worker fixture preserves its scalar kernel behavior (1140.83825ms)
+✔ prepared Graph opcode pages retain display ownership at guest width 4 (1946.421875ms)
+✔ Graph pages order an inserted copy and write at guest width 4 (1716.976783ms)
+✔ Graph preserves later loop writes across insertion and undo at guest width 4 (1960.788054ms)
+ℹ {"pointerBytes":4,"ticket":1,"input":"Bxy","guest":288,"oracle":[{"stream":1,"offset":0,"length":1,"bytes":"78","ordinal":1},{"stream":1,"offset":1,"length":1,"bytes":"79","ordinal":2}],"candidate":[{"stream":1,"offset":0,"length":1,"bytes":"78","ordinal":1,"call":160,"write":161,"predecessor":20,"dispatched":[]},{"stream":1,"offset":1,"length":1,"bytes":"79","ordinal":2,"call":246,"write":247,"predecessor":161,"dispatched":[]}],"accepted":[{"stream":1,"offset":0,"length":1,"bytes":"78","ordinal":1,"call":160,"write":161,"predecessor":20,"dispatched":[]},{"stream":1,"offset":1,"length":1,"bytes":"79","ordinal":2,"call":246,"write":247,"predecessor":161,"dispatched":[]}]}
+ℹ {"pointerBytes":4,"ticket":2,"input":"axy","guest":26,"oracle":[{"stream":1,"offset":0,"length":1,"bytes":"61","ordinal":1},{"stream":1,"offset":1,"length":1,"bytes":"78","ordinal":2},{"stream":1,"offset":2,"length":1,"bytes":"79","ordinal":3}],"candidate":[{"stream":1,"offset":0,"length":1,"bytes":"61","ordinal":1,"call":315,"write":316,"predecessor":20,"dispatched":[315,316]},{"stream":1,"offset":1,"length":1,"bytes":"78","ordinal":2,"call":160,"write":161,"predecessor":316,"dispatched":[]},{"stream":1,"offset":2,"length":1,"bytes":"79","ordinal":3,"call":246,"write":247,"predecessor":161,"dispatched":[]}],"accepted":[{"stream":1,"offset":0,"length":1,"bytes":"61","ordinal":1,"call":315,"write":316,"predecessor":20,"dispatched":[315,316]},{"stream":1,"offset":1,"length":1,"bytes":"78","ordinal":2,"call":160,"write":161,"predecessor":316,"dispatched":[]},{"stream":1,"offset":2,"length":1,"bytes":"79","ordinal":3,"call":246,"write":247,"predecessor":161,"dispatched":[]}]}
+ℹ {"pointerBytes":4,"ticket":3,"input":"Bxy","guest":7,"oracle":[{"stream":1,"offset":0,"length":1,"bytes":"78","ordinal":1},{"stream":1,"offset":1,"length":1,"bytes":"79","ordinal":2}],"candidate":[{"stream":1,"offset":0,"length":1,"bytes":"78","ordinal":1,"call":160,"write":161,"predecessor":20,"dispatched":[]},{"stream":1,"offset":1,"length":1,"bytes":"79","ordinal":2,"call":246,"write":247,"predecessor":161,"dispatched":[]}],"accepted":[{"stream":1,"offset":0,"length":1,"bytes":"78","ordinal":1,"call":160,"write":161,"predecessor":20,"dispatched":[]},{"stream":1,"offset":1,"length":1,"bytes":"79","ordinal":2,"call":246,"write":247,"predecessor":161,"dispatched":[]}]}
+✔ prepared Graph opcode pages retain display ownership at guest width 8 (2245.298197ms)
+✔ Graph pages order an inserted copy and write at guest width 8 (1993.887889ms)
+✔ Graph preserves later loop writes across insertion and undo at guest width 8 (2263.377346ms)
+ℹ {"pointerBytes":8,"ticket":1,"input":"Bxy","guest":288,"oracle":[{"stream":1,"offset":0,"length":1,"bytes":"78","ordinal":1},{"stream":1,"offset":1,"length":1,"bytes":"79","ordinal":2}],"candidate":[{"stream":1,"offset":0,"length":1,"bytes":"78","ordinal":1,"call":160,"write":161,"predecessor":20,"dispatched":[]},{"stream":1,"offset":1,"length":1,"bytes":"79","ordinal":2,"call":246,"write":247,"predecessor":161,"dispatched":[]}],"accepted":[{"stream":1,"offset":0,"length":1,"bytes":"78","ordinal":1,"call":160,"write":161,"predecessor":20,"dispatched":[]},{"stream":1,"offset":1,"length":1,"bytes":"79","ordinal":2,"call":246,"write":247,"predecessor":161,"dispatched":[]}]}
+ℹ {"pointerBytes":8,"ticket":2,"input":"axy","guest":26,"oracle":[{"stream":1,"offset":0,"length":1,"bytes":"61","ordinal":1},{"stream":1,"offset":1,"length":1,"bytes":"78","ordinal":2},{"stream":1,"offset":2,"length":1,"bytes":"79","ordinal":3}],"candidate":[{"stream":1,"offset":0,"length":1,"bytes":"61","ordinal":1,"call":315,"write":316,"predecessor":20,"dispatched":[315,316]},{"stream":1,"offset":1,"length":1,"bytes":"78","ordinal":2,"call":160,"write":161,"predecessor":316,"dispatched":[]},{"stream":1,"offset":2,"length":1,"bytes":"79","ordinal":3,"call":246,"write":247,"predecessor":161,"dispatched":[]}],"accepted":[{"stream":1,"offset":0,"length":1,"bytes":"61","ordinal":1,"call":315,"write":316,"predecessor":20,"dispatched":[315,316]},{"stream":1,"offset":1,"length":1,"bytes":"78","ordinal":2,"call":160,"write":161,"predecessor":316,"dispatched":[]},{"stream":1,"offset":2,"length":1,"bytes":"79","ordinal":3,"call":246,"write":247,"predecessor":161,"dispatched":[]}]}
+ℹ {"pointerBytes":8,"ticket":3,"input":"Bxy","guest":7,"oracle":[{"stream":1,"offset":0,"length":1,"bytes":"78","ordinal":1},{"stream":1,"offset":1,"length":1,"bytes":"79","ordinal":2}],"candidate":[{"stream":1,"offset":0,"length":1,"bytes":"78","ordinal":1,"call":160,"write":161,"predecessor":20,"dispatched":[]},{"stream":1,"offset":1,"length":1,"bytes":"79","ordinal":2,"call":246,"write":247,"predecessor":161,"dispatched":[]}],"accepted":[{"stream":1,"offset":0,"length":1,"bytes":"78","ordinal":1,"call":160,"write":161,"predecessor":20,"dispatched":[]},{"stream":1,"offset":1,"length":1,"bytes":"79","ordinal":2,"call":246,"write":247,"predecessor":161,"dispatched":[]}]}
+✔ invalid document requests become host exceptions (3123.741542ms)
+✔ Unicode ranges use UTF-8 transport and UTF-16 editor offsets; comments stay empty (987.303755ms)
+✔ presentation hides bare syntax tokens and converts declaration offsets after Unicode (1041.699048ms)
+✔ the presentation index selects the smallest containing range and respects token edges (802.190329ms)
+✔ document cache shares work and rejects replies from old inputs (713.698218ms)
+✔ a canceled document request can be retried for the same snapshot (835.92604ms)
+✔ increment example uses ordinary places and standalone calls (767.561895ms)
+✔ the same increment rules compose in operands, calls, returns, conditions and indices (1075.105182ms)
+✔ nested operands preserve left-to-right values and capture the assignment target first (121.901165ms)
+✔ address operands share checking and lowering for user and builtin calls (136.562792ms)
+✔ increment and nested calls retain static errors before execution (1536.98289ms)
+✔ an infinite nested call stays resumable with one-step budgets (8.024627ms)
+✔ initializer inference supports literals, calls, comparisons and raw locations (6540.160702ms)
+✔ typed operands constrain literal peers without silently widening typed values (1103.530056ms)
+✔ module inference follows forward dependencies without changing effect order or storage order (1151.335503ms)
+✔ inference works through replacements and preserves local lexical scope (1364.774621ms)
+✔ inferred address and storage widths follow the selected target (553.07864ms)
+✔ unresolved inference, incompatible types and literal range errors prevent every effect (1646.15327ms)
+✔ source formatting preserves inference while canonical output spells the checked types (1065.120464ms)
+✔ Tower invocation contexts isolate values, strict storage, effects and fuel (2554.497121ms)
+✔ shared semantic/interpreter kernels follow independent compiler worlds (526.282427ms)
+✔ worker entity staging preserves pinned indexes and publishes stable canonical nodes (256.736502ms)
+✔ foreground completion runs before queued document preparation on the same worker (4250.704935ms)
+✔ a long document inspection yields its worker to foreground completion (1013.807154ms)
+✔ an invalidated document stops its synchronous work before the next snapshot (1028.387421ms)
+✔ LLVM matches interpreter: type objects (8177.578277ms)
+✔ LLVM matches interpreter: computed type arguments (3649.510419ms)
+  ✓  116 [desktop] › tests/browser/interaction.spec.mjs:114:1 › reload restores the selected document and its text together (22.7s)
+✔ LLVM matches interpreter: function values (4072.576392ms)
+✔ LLVM matches interpreter: integer negation (1496.021949ms)
+  ✓  117 [mobile] › tests/browser/foundation.spec.mjs:27:1 › editing the shared foundation changes parsing, highlights and both runners, and persists (21.1s)
+(node:1388994) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  118 [desktop] › tests/browser/interaction.spec.mjs:162:1 › timings follow pipeline order and label current-run cached loads; controls share gaps (8.0s)
+(node:1389318) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ LLVM matches interpreter: floating values (5758.161176ms)
+  ✓  119 [desktop] › tests/browser/error-bubble.spec.mjs:4:1 › error bubble connects to the marked text at both corners, across wide and wrapped tokens (5.1s)
+  ✓  114 [desktop] › tests/browser/graphics-projects.spec.mjs:399:1 › perspective edit reproduces the reference frames on the editor canvas (42.9s)
+  ✓  120 [mobile] › tests/browser/output-highlighting.spec.mjs:7:1 › source and Tower output use identical classes and colors for foundation tokens (5.4s)
+  ✓  123 [mobile] › tests/browser/output-highlighting.spec.mjs:50:1 › multi-megabyte output virtualizes, stays read-only, and highlights after scrolling (772ms)
+  ✓   49 [desktop] › tests/browser/compiler-first-edit.spec.mjs:228:1 › shader emitter edit requires fresh objects with both shipped and retained reads @desktop-only (6.5m)
+(node:1389949) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ LLVM matches interpreter: narrow integers (6239.378757ms)
+✔ LLVM matches interpreter: narrow floating conversions (2576.095058ms)
+  ✓  121 [desktop] › tests/browser/foundation-upgrade.spec.mjs:60:1 › migration preserves an unrecognized customized Foundation across reload @desktop-only (8.9s)
+✔ LLVM matches interpreter: narrow output (1871.857376ms)
+C output passed: language_enums_raw
+C output passed: language_enums_optimized
+C output passed: backend_import_constants_raw
+C output passed: backend_import_constants_optimized
+C output passed: backend_void_returns_direct_raw
+C output passed: backend_void_returns_direct_optimized
+C output passed: backend_unsigned_overflow_raw
+C output passed: backend_unsigned_overflow_optimized
+C output passed: execution_raw
+C output passed: execution_optimized
+C output passed: functions_raw
+C output passed: functions_optimized
+C output passed: structs_raw
+C output passed: structs_optimized
+C output passed: memory_raw
+C output passed: memory_optimized
+C output passed: inference_raw
+C output passed: inference_optimized
+C output passed: templates_raw
+C output passed: templates_optimized
+C output passed: collections_raw
+C output passed: collections_optimized
+C output passed: integers_raw
+C output passed: integers_optimized
+C output passed: conversion_raw
+C output passed: conversion_optimized
+C output passed: order_raw
+C output passed: order_optimized
+C output passed: alias_raw
+C output passed: alias_optimized
+C output passed: comments_raw
+C output passed: comments_optimized
+C output passed: labels_raw
+C output passed: labels_optimized
+C output passed: pointers_raw
+C output passed: pointers_optimized
+C output passed: constant_control_raw
+C output passed: constant_control_optimized
+C output passed: long_string_raw
+C output passed: long_string_optimized
+C output passed: signed_rounding_raw
+C output passed: signed_rounding_optimized
+C output passed: signed_abi_raw
+C output passed: signed_abi_optimized
+C output passed: comment_preprocessing_raw
+C output passed: comment_preprocessing_optimized
+C output passed: trap_zero_raw
+C output passed: trap_zero_optimized
+C output passed: trap_overflow_raw
+C output passed: trap_overflow_optimized
+C output passed: trap_overflow64_raw
+C output passed: trap_overflow64_optimized
+C output passed: trap_range_raw
+C output passed: trap_range_optimized
+C output passed: trap_range64_raw
+C output passed: trap_range64_optimized
+448
+warning: overriding the module target triple with x86_64-pc-windows-msvc19.33.0 [-Woverride-module]
+1 warning generated.
+warning: overriding the module target triple with x86_64-pc-windows-msvc19.33.0 [-Woverride-module]
+1 warning generated.
+1 test passed for /home/agent/.cache/tower/precommit/source/scaffolding/tests/d3d12/sample_assets_test.tower
+make: Entering directory '/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/windows-tooling/cases/oracles'
+/home/agent/.cache/tower/precommit/source/bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source/scaffolding/examples/shader_indirect/fixture.tower --target x86_64-unknown-linux-gnu --jobs 1 --bedrock /home/agent/.cache/tower/precommit/source/scaffolding/bedrock.tower --foundation /home/agent/.cache/tower/precommit/source/scaffolding/foundation.tower --library --depfile reference.o.d -o reference.o
+/home/agent/.cache/tower/precommit/source/bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source/scaffolding/examples/shader_indirect/shaders/draw_color.tower --target x86_64-unknown-linux-gnu --jobs 1 --bedrock /home/agent/.cache/tower/precommit/source/scaffolding/bedrock.tower --foundation /home/agent/.cache/tower/precommit/source/scaffolding/foundation.tower --library --depfile color.o.d -o color.o
+opt -passes=internalize,globaldce -internalize-public-api-list=tower_allocate,tower_deallocate,tower_reallocate,tower_trap,tower_print,tower_strict_float_binary,tower_strict_float_from_integer,tower_strict_float_to_integer /home/agent/.cache/tower/precommit/source/bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o runtime.bc
+llc -relocation-model=pic -function-sections -data-sections -filetype=obj runtime.bc -o runtime.o
+cc -Wl,--gc-sections,--dependency-file=reference.d reference.o color.o runtime.o /usr/lib/x86_64-linux-gnu/libatomic.so.1 -o reference
+make: Leaving directory '/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/windows-tooling/cases/oracles'
+make: Entering directory '/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/windows-tooling/cases/vertex'
+/home/agent/.cache/tower/precommit/source/scaffolding/../bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source/scaffolding/examples/playground_vertex_color/main.tower --jobs 1 --foundation /home/agent/.cache/tower/precommit/source/scaffolding/foundation.tower --target x86_64-pc-windows-msvc --emit object --depfile original.obj.d -o original.obj
+grep -Fxq 'var swap_colors = false;' /home/agent/.cache/tower/precommit/source/scaffolding/examples/playground_vertex_color/main.tower
+sed 's/^var swap_colors = false;/var swap_colors = true;/' /home/agent/.cache/tower/precommit/source/scaffolding/examples/playground_vertex_color/main.tower > swapped.tower
+/home/agent/.cache/tower/precommit/source/scaffolding/../bootstrap/linux-x64/towerc swapped.tower --jobs 1 --foundation /home/agent/.cache/tower/precommit/source/scaffolding/foundation.tower --target x86_64-pc-windows-msvc --emit object --depfile swapped.obj.d -o swapped.obj
+sed 's/^var swap_colors = true;/var swap_colors = false;/' swapped.tower > restored.tower
+/home/agent/.cache/tower/precommit/source/scaffolding/../bootstrap/linux-x64/towerc restored.tower --jobs 1 --foundation /home/agent/.cache/tower/precommit/source/scaffolding/foundation.tower --target x86_64-pc-windows-msvc --emit object --depfile restored.obj.d -o restored.obj
+/home/agent/.cache/tower/precommit/source/scaffolding/../bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source/scaffolding/examples/shader_vertex_color/vertex.tower --jobs 1 --foundation /home/agent/.cache/tower/precommit/source/scaffolding/foundation.tower --target vulkan1.1 --shader-stage vertex --entry vertex --depfile bound_vertex.spv.d -o bound_vertex.spv
+spirv-val --target-env vulkan1.1 bound_vertex.spv
+spirv-cross bound_vertex.spv --hlsl --shader-model 50 --flip-vert-y --output bound_vertex.hlsl
+/home/agent/.cache/tower/precommit/source/scaffolding/../bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source/scaffolding/examples/shader_indirect/shaders/flat_fragment.tower --jobs 1 --foundation /home/agent/.cache/tower/precommit/source/scaffolding/foundation.tower --target vulkan1.1 --shader-stage fragment --entry pixel --depfile flat_fragment.spv.d -o flat_fragment.spv
+spirv-val --target-env vulkan1.1 flat_fragment.spv
+spirv-cross flat_fragment.spv --hlsl --shader-model 50  --output flat_fragment.hlsl
+/home/agent/.cache/tower/precommit/source/scaffolding/../bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source/scaffolding/examples/shader_vertex_color/webgpu/fixture.tower --jobs 1 --foundation /home/agent/.cache/tower/precommit/source/scaffolding/foundation.tower --library --depfile fixture.o.d -o fixture.o
+cc  -Wl,--dependency-file=fixture.d fixture.o -o fixture
+mkdir -p oracles
+cd oracles && ../fixture
+Wrote both vertex streams and both 64x32 CPU images
+cmp oracles/positions.bin /home/agent/.cache/tower/precommit/source/scaffolding/examples/shader_vertex_color/webgpu/positions.bin
+cmp oracles/colors.bin /home/agent/.cache/tower/precommit/source/scaffolding/examples/shader_vertex_color/webgpu/colors.bin
+cmp /home/agent/.cache/tower/precommit/source/scaffolding/examples/playground_vertex_color/main.tower restored.tower
+cmp original.obj restored.obj
+sha256sum -c /home/agent/.cache/tower/precommit/source/scaffolding/tests/d3d12//vertex.sha256
+bound_vertex.spv: OK
+flat_fragment.spv: OK
+oracles/original.rgba: OK
+oracles/swapped.rgba: OK
+make: Leaving directory '/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/windows-tooling/cases/vertex'
+dxc.tar.gz: OK
+Validation succeeded.Validation succeeded.Validation succeeded.Validation succeeded.; _4                                    UAV    byte         r/w      U0     u23,space3     1
+Validation succeeded.; _4                                    UAV    byte         r/w      U0      u7,space1     1
+make: Entering directory '/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/windows-tooling/cases/perspective'
+/home/agent/.cache/tower/precommit/source/scaffolding/../bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source/scaffolding/examples/shader_vertex_color/smooth_vertex.tower --jobs 1 --foundation /home/agent/.cache/tower/precommit/source/scaffolding/foundation.tower --target vulkan1.1 --shader-stage vertex --entry perspective --depfile vertex.spv.d -o vertex.spv
+/home/agent/.cache/tower/precommit/source/scaffolding/../bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source/scaffolding/examples/shader_vertex_color/smooth_fragment.tower --jobs 1 --foundation /home/agent/.cache/tower/precommit/source/scaffolding/foundation.tower --target vulkan1.1 --shader-stage fragment --entry pixel --depfile fragment.spv.d -o fragment.spv
+mkdir -p three_quarter
+/home/agent/.cache/tower/precommit/source/scaffolding/../bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source/scaffolding/examples/shader_vertex_color/webgpu/perspective/main.tower --jobs 1 --foundation /home/agent/.cache/tower/precommit/source/scaffolding/foundation.tower --target x86_64-pc-windows-msvc --emit object --depfile perspective.obj.d -o perspective.obj
+/home/agent/.cache/tower/precommit/source/scaffolding/../bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source/scaffolding/tests/d3d12/perspective_memory.tower --jobs 1 --foundation /home/agent/.cache/tower/precommit/source/scaffolding/foundation.tower --target x86_64-pc-windows-msvc --library --depfile memory_provider.obj.d -o memory_provider.obj
+✔ LLVM matches interpreter: floating output (2112.271806ms)
+/home/agent/.cache/tower/precommit/source/scaffolding/../bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source/scaffolding/tests/d3d12/perspective_sample.tower --jobs 1 --foundation /home/agent/.cache/tower/precommit/source/scaffolding/foundation.tower --target x86_64-pc-windows-msvc --library --depfile perspective_provider.obj.d -o perspective_provider.obj
+original 3275a075-210e-482c-b4d9-4876be45fb0b 1 Compute revision 1 · 4608 mapped bytes
+original 0de2670c4ec9d3ff8a01b5a1d6830690139d96eb32a27118be243b1e54a99ac9
+div32 3275a075-210e-482c-b4d9-4876be45fb0b 2 Compute revision 2 · 4608 mapped bytes
+div32 f460741ebf6f327c7ac34850ba481a11bb32d83ce672b5937147a20932818267
+div9 3275a075-210e-482c-b4d9-4876be45fb0b 3 Compute revision 3 · 4608 mapped bytes
+div9 48821ef817888447399ab2ba4f069c830ae0f42dc514eac7a4e546455f9c2431
+stale-pending 3275a075-210e-482c-b4d9-4876be45fb0b undefined 
+malformed 3275a075-210e-482c-b4d9-4876be45fb0b 3 Unexpected ')'. Expected Identifier, Number, '&', '{', '(', '-', among other valid continuations.
+Execute again to dispatch accepted revision 3.
+after-malformed 3275a075-210e-482c-b4d9-4876be45fb0b 3 Compute revision 3 · 4608 mapped bytes · using last accepted pipeline
+after-malformed 48821ef817888447399ab2ba4f069c830ae0f42dc514eac7a4e546455f9c2431
+device-refused 3275a075-210e-482c-b4d9-4876be45fb0b 3 Error while parsing WGSL: :1:1 error: unexpected token
+invalid_wgsl
+^^^^^^^^^^^^
+
+
+ - While calling [Device].CreateShaderModule([ShaderModuleDescriptor]).
+
+Execute again to dispatch accepted revision 3.
+after-device-refusal 3275a075-210e-482c-b4d9-4876be45fb0b 3 Compute revision 3 · 4608 mapped bytes · using last accepted pipeline
+after-device-refusal 48821ef817888447399ab2ba4f069c830ae0f42dc514eac7a4e546455f9c2431
+llvm-objcopy-19 --redefine-sym tower_main=native_gpu_script perspective.obj perspective_window.obj
+/home/agent/.cache/tower/precommit/source/scaffolding/../bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source/scaffolding/tests/d3d12/perspective_window.tower --jobs 1 --foundation /home/agent/.cache/tower/precommit/source/scaffolding/foundation.tower --target x86_64-pc-windows-msvc --emit object --depfile window_provider.obj.d -o window_provider.obj
+restored 3275a075-210e-482c-b4d9-4876be45fb0b 7 Compute revision 7 · 4608 mapped bytes
+restored 0de2670c4ec9d3ff8a01b5a1d6830690139d96eb32a27118be243b1e54a99ac9
+/home/agent/.cache/tower/precommit/source/scaffolding/../bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source/scaffolding/tests/d3d12/perspective_desktop.tower --jobs 1 --foundation /home/agent/.cache/tower/precommit/source/scaffolding/foundation.tower --target x86_64-pc-windows-msvc --library --depfile perspective_desktop.obj.d -o perspective_desktop.obj
+switch-pending 3275a075-210e-482c-b4d9-4876be45fb0b undefined 
+switch 3275a075-210e-482c-b4d9-4876be45fb0b undefined 
+✔ LLVM matches interpreter: named field initialization (5453.827208ms)
+spirv-val --target-env vulkan1.1 vertex.spv
+spirv-cross vertex.spv --hlsl --shader-model 50 --flip-vert-y --output vertex.hlsl
+spirv-val --target-env vulkan1.1 fragment.spv
+spirv-cross fragment.spv --hlsl --shader-model 50  --output fragment.hlsl
+/home/agent/.cache/tower/precommit/source/scaffolding/../bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source/scaffolding/examples/shader_vertex_color/literal_factors.tower --jobs 1 --foundation /home/agent/.cache/tower/precommit/source/scaffolding/foundation.tower --target vulkan1.1 --shader-stage fragment --entry three_quarters --depfile three_quarter/fragment.spv.d -o three_quarter/fragment.spv
+  ✓  122 [desktop] › tests/browser/graphics-projects.spec.mjs:693:1 › reload migrates stock shaders and keeps an edited archive available for export (18.3s)
+  ✓  124 [desktop] › tests/browser/completion.spec.mjs:55:1 › keyboard completion for typing, call arguments and inferred members @desktop-only (14.0s)
+llvm-objcopy-19 --redefine-sym gpu_render_pipeline=perspective_pipeline perspective.obj perspective_memory.obj
+spirv-val --target-env vulkan1.1 three_quarter/fragment.spv
+spirv-cross three_quarter/fragment.spv --hlsl --shader-model 50  --output three_quarter/fragment.hlsl
+reopened 27b870d0-a08f-4c6b-938f-9380f3ca4b80 1 Compute revision 1 · 4608 mapped bytes
+reopened 48821ef817888447399ab2ba4f069c830ae0f42dc514eac7a4e546455f9c2431
+sha256sum -c /home/agent/.cache/tower/precommit/source/scaffolding/tests/d3d12/perspective.sha256
+vertex.spv: OK
+fragment.spv: OK
+three_quarter/fragment.spv: OK
+make: Leaving directory '/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/windows-tooling/cases/perspective'
+saved-close 27b870d0-a08f-4c6b-938f-9380f3ca4b80 undefined 
+Verified windows-tooling inputs at /home/agent/.cache/tower/precommit/source/build/platform-handoffs/02bc7053c76b241e15aad89ab9176f5cbe3a2fe4/windows-tooling
+Preparing metal inputs at 02bc7053c76b241e15aad89ab9176f5cbe3a2fe4
+zip-reopened b66a880e-8860-4f8f-a70b-1e53d764be3a 1 Compute revision 1 · 4608 mapped bytes
+zip-reopened 48821ef817888447399ab2ba4f069c830ae0f42dc514eac7a4e546455f9c2431
+zip-close b66a880e-8860-4f8f-a70b-1e53d764be3a undefined 
+/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/bootstrap/linux-x64/towerc: OK
+libspirv-cross-c-shared0_2021.01.15+1.3.239.0-1_amd64.deb: OK
+make: Entering directory '/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/build/metal-package.shaders'
+/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/scaffolding/../bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/scaffolding/examples/shader_indirect/shaders/count.tower --jobs 1 --target vulkan1.1 --shader-stage compute --entry vertex_count --depfile vertex_count.spv.d -o vertex_count.spv
+/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/scaffolding/../bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/scaffolding/examples/native_metal/translate.tower --library --jobs 1 --bedrock /home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/scaffolding/bedrock.tower --foundation /home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/scaffolding/foundation.tower --depfile translate.o.d -o translate.o
+opt -passes=internalize,globaldce -internalize-public-api-list=tower_reallocate,tower_deallocate /home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/scaffolding/../bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o translate_runtime.bc
+llc -relocation-model=pic -filetype=obj translate_runtime.bc -o translate_runtime.o
+/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/scaffolding/../bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/scaffolding/examples/shader_indirect/shaders/flat_vertex.tower --jobs 1 --target vulkan1.1 --shader-stage vertex --entry vertex --depfile flat_vertex.spv.d -o flat_vertex.spv
+/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/scaffolding/../bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/scaffolding/examples/shader_indirect/shaders/flat_fragment.tower --jobs 1 --target vulkan1.1 --shader-stage fragment --entry pixel --depfile flat_fragment.spv.d -o flat_fragment.spv
+/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/scaffolding/../bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/scaffolding/examples/shader_indirect/shaders/triangle.tower --jobs 1 --target vulkan1.1 --shader-stage vertex --entry vertex --depfile uniform_vertex.spv.d -o uniform_vertex.spv
+/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/scaffolding/../bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/scaffolding/examples/shader_indirect/shaders/draw_color.tower --jobs 1 --target vulkan1.1 --shader-stage fragment --entry pixel --depfile uniform_fragment.spv.d -o uniform_fragment.spv
+/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/scaffolding/../bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/scaffolding/examples/shader_vertex_color/vertex.tower --jobs 1 --target vulkan1.1 --shader-stage vertex --entry vertex --depfile bound_vertex.spv.d -o bound_vertex.spv
+both-original-choice c807a815-0fdc-439a-b351-8858e436036a 1 Compute revision 1 · 4608 mapped bytes
+both-original-choice 48821ef817888447399ab2ba4f069c830ae0f42dc514eac7a4e546455f9c2431
+/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/scaffolding/../bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/scaffolding/examples/shader_vertex_color/smooth_vertex.tower --jobs 1 --target vulkan1.1 --shader-stage vertex --entry perspective --depfile perspective_vertex.spv.d -o perspective_vertex.spv
+/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/scaffolding/../bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/scaffolding/examples/shader_vertex_color/smooth_fragment.tower --jobs 1 --target vulkan1.1 --shader-stage fragment --entry pixel --depfile smooth_fragment.spv.d -o smooth_fragment.spv
+  ✓  126 [desktop] › tests/browser/foundation.spec.mjs:27:1 › editing the shared foundation changes parsing, highlights and both runners, and persists (18.9s)
+mkdir -p three_quarter
+/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/scaffolding/../bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/scaffolding/examples/shader_vertex_color/literal_factors.tower --jobs 1 --target vulkan1.1 --shader-stage fragment --entry three_quarters --depfile three_quarter_fragment.spv.d -o three_quarter_fragment.spv
+/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/scaffolding/../bootstrap/linux-x64/towerc /home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/scaffolding/tests/metal_frame/package_depfile.tower --jobs 1 --library --foundation /home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/scaffolding/foundation.tower --depfile package_depfile.o.d -o package_depfile.o
+printf '%s  %s\n' '9ae0f964e6670dfef0d7166481cf741793294bea0f416e25d6dfb018fd007e10' '/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/cross/usr/lib/x86_64-linux-gnu/libspirv-cross-c-shared.so.0' | sha256sum -c -
+/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/cross/usr/lib/x86_64-linux-gnu/libspirv-cross-c-shared.so.0: OK
+/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/scaffolding/../bootstrap/linux-x64/towerc --jobs 1 --link-executable translate.o translate_runtime.o /home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/cross/usr/lib/x86_64-linux-gnu/libspirv-cross-c-shared.so.0 --sysroot / -o translate
+LD_LIBRARY_PATH="/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/cross/usr/lib/x86_64-linux-gnu:$LD_LIBRARY_PATH" ./translate vertex_count.spv compute vertex_count vertex_count.msl 
+LD_LIBRARY_PATH="/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/cross/usr/lib/x86_64-linux-gnu:$LD_LIBRARY_PATH" ./translate flat_vertex.spv vertex flat_vertex flat_vertex.msl 
+LD_LIBRARY_PATH="/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/cross/usr/lib/x86_64-linux-gnu:$LD_LIBRARY_PATH" ./translate flat_fragment.spv fragment flat_fragment flat_fragment.msl 
+LD_LIBRARY_PATH="/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/cross/usr/lib/x86_64-linux-gnu:$LD_LIBRARY_PATH" ./translate uniform_vertex.spv vertex uniform_vertex uniform_vertex.msl 
+LD_LIBRARY_PATH="/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/cross/usr/lib/x86_64-linux-gnu:$LD_LIBRARY_PATH" ./translate uniform_fragment.spv fragment uniform_fragment uniform_fragment.msl 1
+LD_LIBRARY_PATH="/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/cross/usr/lib/x86_64-linux-gnu:$LD_LIBRARY_PATH" ./translate bound_vertex.spv vertex bound_vertex bound_vertex.msl 
+LD_LIBRARY_PATH="/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/cross/usr/lib/x86_64-linux-gnu:$LD_LIBRARY_PATH" ./translate perspective_vertex.spv vertex main vertex.metal 
+LD_LIBRARY_PATH="/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/cross/usr/lib/x86_64-linux-gnu:$LD_LIBRARY_PATH" ./translate smooth_fragment.spv fragment main fragment.metal 
+cp vertex.metal three_quarter/vertex.metal
+LD_LIBRARY_PATH="/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/cross/usr/lib/x86_64-linux-gnu:$LD_LIBRARY_PATH" ./translate three_quarter_fragment.spv fragment main three_quarter/fragment.metal 
+cat vertex_count.msl flat_vertex.msl flat_fragment.msl uniform_vertex.msl uniform_fragment.msl bound_vertex.msl > draw.metal.tmp && mv draw.metal.tmp draw.metal
+/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/scaffolding/../bootstrap/linux-x64/towerc --jobs 1 --link-executable package_depfile.o translate_runtime.o --sysroot / -o package_depfile
+make: Leaving directory '/home/agent/.cache/tower/precommit/source/build/platform-handoffs/.package.6ybtPwa1/metal/application/build/metal-package.shaders'
+relocated c807a815-0fdc-439a-b351-8858e436036a 1 Compute revision 1 · 4608 mapped bytes
+relocated f460741ebf6f327c7ac34850ba481a11bb32d83ce672b5937147a20932818267
+missing-declaration c807a815-0fdc-439a-b351-8858e436036a 1 Missing indexed compute producer 'relocated_words' in variants/relocated.tower
+Execute again to dispatch accepted revision 1.
+missing-last-good c807a815-0fdc-439a-b351-8858e436036a 1 Compute revision 1 · 4608 mapped bytes · using last accepted pipeline
+missing-last-good f460741ebf6f327c7ac34850ba481a11bb32d83ce672b5937147a20932818267
+repaired c807a815-0fdc-439a-b351-8858e436036a 3 Compute revision 3 · 4608 mapped bytes
+repaired 48821ef817888447399ab2ba4f069c830ae0f42dc514eac7a4e546455f9c2431
+  ✓  128 [desktop] › tests/browser/completion.spec.mjs:98:1 › locals, types and members complete on unfinished code, including a touch selection (12.0s)
+renamed-close c807a815-0fdc-439a-b351-8858e436036a undefined 
+  ✓  127 [desktop] › tests/browser/graphics-projects.spec.mjs:804:1 › an ordinary saved graphics program executes in Graph, Fast and Wasm (14.5s)
+  ✓  129 [desktop] › tests/browser/foundation.spec.mjs:99:1 › a backend mismatch is reported automatically and does not survive an edit @desktop-only (5.5s)
+(node:1391331) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ LLVM matches interpreter: resumable control bodies (16844.998335ms)
+renamed-reopened 419e976e-aa13-4ca6-80a2-e97657c5323d 1 Compute revision 1 · 4608 mapped bytes
+renamed-reopened 48821ef817888447399ab2ba4f069c830ae0f42dc514eac7a4e546455f9c2431
+incompatible-stage 419e976e-aa13-4ca6-80a2-e97657c5323d undefined Expected function(void, u32*), got function(f32, f32*); use an explicit conversion
+  ✓  125 [desktop] › tests/browser/script-compute.spec.mjs:100:1 › ordinary Execute replaces an editable compute import on its live Wasm device (32.4s)
+(node:1391578) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  130 [desktop] › tests/browser/completion.spec.mjs:162:1 › dot uses an exact prepared compiler answer, including changed types and a Unicode prefix @desktop-only (9.8s)
+  ✓  132 [mobile] › tests/browser/roku.spec.mjs:5:1 › Roku downloads optimized BrightScript, preserves comments and clears stale results @mobile-only (7.8s)
+(node:1391821) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+expected.bin: OK
+  ✓  134 [desktop] › tests/browser/completion.spec.mjs:202:1 › a slow first worker load does not let speculation discard the visible completion request (5.1s)
+(node:1392040) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ LLVM matches interpreter: struct values (13144.229892ms)
+make: *** [/tmp/GmUHWfWK:25: node-exports] Terminated
+make: *** [/tmp/GmUHWfWK:21: platforms] Terminated
+make: *** [/tmp/GmUHWfWK:23: browser] Terminated
+Traceback (most recent call last):
+  File "/home/agent/projects/tower/.githooks/pre-commit", line 242, in <module>
+    main()
+  File "/home/agent/projects/tower/.githooks/pre-commit", line 110, in main
+    qualify(root, remote, common, base, tree)
+  File "/home/agent/projects/tower/.githooks/pre-commit", line 215, in qualify
+    subprocess.run(["timeout", "--kill-after=5s", f"{remaining:.3f}s", "bash", "internal.sh"],
+  File "/usr/lib/python3.11/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['timeout', '--kill-after=5s', '871.610s', 'bash', 'internal.sh']' returned non-zero exit status 124.

@@ -1,0 +1,5 @@
+generation	lanes	observed_span_s	worker_seconds	ideal_span_lower_bound_s
+generation-1	4	23.735	79.881	19.970
+generation-2	4	23.110	77.294	19.323
+generation-3	4	23.060	77.162	19.291
+generation-4	4	22.576	75.195	18.799

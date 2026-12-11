@@ -1,0 +1,8 @@
+import tower;
+
+struct FieldOptions {
+    first: i32;
+    second: i32;
+    select_second: bool;
+}
+

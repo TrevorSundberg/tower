@@ -1,0 +1,6 @@
+Traceback (most recent call last):
+  File "<stdin>", line 20, in <module>
+  File "<stdin>", line 16, in make
+  File "/usr/lib/python3.11/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['make', '--no-print-directory', '-C', '/tmp/modules-webidl-entry-identity.naXETh1u/candidate-out/tests/webgpu/linked_entries', '-f', '/tmp/modules-webidl-entry-identity.naXETh1u/candidate/scaffolding/tests/webgpu/linked_entries/Makefile', 'TOWERC=/home/agent/projects/tower/bootstrap/linux-x64/towerc', 'TOWER_BOOTSTRAP_COMPILER=/home/agent/projects/tower/bootstrap/linux-x64/towerc', 'TARGET=wasm32-unknown-unknown', 'linked_entries.wasm']' returned non-zero exit status 2.

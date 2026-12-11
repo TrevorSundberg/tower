@@ -1,0 +1,6 @@
+import tower;
+import right;
+import left;
+print(left_value());
+print(right_value());
+

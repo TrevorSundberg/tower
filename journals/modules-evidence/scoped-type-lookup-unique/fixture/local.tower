@@ -1,0 +1,1 @@
+import tower; import first; import second; struct Collision { data: u8[9]; } print(sizeof(Collision));

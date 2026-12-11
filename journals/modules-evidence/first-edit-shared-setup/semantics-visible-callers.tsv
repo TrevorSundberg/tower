@@ -1,0 +1,5 @@
+subtree_pct	self_pct	callers
+12.68	6.63	tower.fn.sem_resolve_binding, tower.fn.sem_resolve
+0.00	0.00	tower.fn.sem_resolve, tower.fn.sem_value_binding_named
+0.00	0.00	tower.fn.sem_resolve, tower.fn.sem_enum_operand
+0.00	0.00	tower.fn.sem_resolve, tower.fn.sem_source_write

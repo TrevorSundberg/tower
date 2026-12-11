@@ -1,0 +1,32 @@
+set -euo pipefail
+repo=$PWD
+ev="$repo/.git/modules-qualification/scoped-type-lookup-unique"
+mkdir -p "$ev"
+src="$HOME/.cache/tower/precommit/source"
+b="$HOME/.cache/tower/precommit/builds/llvm-wasi"
+exec 9>"$HOME/.cache/tower/precommit/lock"; flock 9
+test "$(git -C "$src" rev-parse 'HEAD^{tree}')" = ff42bedcafdf91d0ee60b2d3169dde699100ff15
+git diff -- scaffolding/compiler/semantic_table_probe.tower scaffolding/compiler/semantic_modules.tower >"$ev/lookup.patch"
+printf 'start=%s\nbase=%s\nbaseline_tree=%s\n' "$(date -u +%FT%TZ)" "$(git rev-parse HEAD)" "$(git -C "$src" rev-parse 'HEAD^{tree}')" >"$ev/result"
+trap 'rc=$?; printf "exit=%s\nend=%s\n" "$rc" "$(date -u +%FT%TZ)" >>"$ev/result"' EXIT
+"$repo/bootstrap/linux-x64/towerc" "$repo/scaffolding/compiler/units/semantics_checks.tower" --jobs 1 --library --target wasm32-unknown-unknown --bedrock "$repo/scaffolding/bedrock.tower" --foundation "$repo/scaffolding/foundation.tower" -o "$ev/semantics.o" --depfile "$ev/semantics.d" >"$ev/compile.log" 2>&1
+cd "$b"
+ninja -t commands tower-browser-llvm | tail -1 >"$ev/reference-link.txt"
+python3 - "$ev" <<'PY'
+import shlex,subprocess,sys
+from pathlib import Path
+ev=Path(sys.argv[1])
+args=shlex.split((ev/'reference-link.txt').read_text())
+assert args[:2]==[':', '&&'] and args[-2:]==['&&',':']
+args=args[2:-2]
+assert args.count('tower-compiler-semantics.o')==1 and args.count('-o')==1
+args[args.index('tower-compiler-semantics.o')]=str(ev/'semantics.o')
+args[args.index('-o')+1]=str(ev/'candidate.wasm')
+(ev/'candidate-link.txt').write_text(shlex.join(args)+'\n')
+with (ev/'link.log').open('w') as out: subprocess.run(args,stdout=out,stderr=subprocess.STDOUT,check=True)
+PY
+sha256sum "$ev/candidate.wasm" "$b/tower-llvm.wasm" "$ev/semantics.o" "$b/tower-compiler-semantics.o" >"$ev/hashes"
+cd "$src"
+export TOWER_PROFILE_CASE=compiler_semantics TOWER_PROFILE_WARMUPS=1 TOWER_PROFILE_PAIRS=3 TOWER_PROFILE_REPEATS=1
+taskset -c 6 /opt/node-v22.23.5-linux-x64/bin/node playground/scripts/profile-compiler.mjs "$ev/candidate.wasm" "$ev/comparison.json" "$b/tower-llvm.wasm" >"$ev/comparison.log" 2>&1
+cat "$ev/comparison.log"

@@ -1,0 +1,81 @@
+--- a/scaffolding/compiler/semantic_table_probe.tower
++++ b/scaffolding/compiler/semantic_table_probe.tower
+@@ -62,9 +62,7 @@
+ 
+ // All owners of a spelling share one probe sequence. Type resolution only
+ // needs to distinguish no scoped declaration, one, and possible ambiguity.
+-fn sem_scoped_name_count(t: SemanticTable*, name: u8*): usize {
+-    var first = sem_first_probe(t, name, null);
+-    if first == 0 { return 0; }
++fn sem_scoped_name_count(t: SemanticTable*, name: u8*, first: usize): usize {
+     var count: usize = 0;
+     var i = first - 1;
+     while t.entries[i] != null {
+--- a/scaffolding/compiler/semantic_modules.tower
++++ b/scaffolding/compiler/semantic_modules.tower
+@@ -377,8 +377,17 @@
+     return null;
+ }
+ 
++fn sem_probed_value(table: SemanticTable*, owner: void*, name: u8*, first: usize): void* {
++    var entry = sem_find_occupied(table, name, owner, first);
++    return entry == null ? null : entry.value;
++}
++
+ fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: void*, name: u8*): void* {
+-    var found = sem_owned(table, owner, name);
++    // The spelling selects a single probe sequence for every owner. No table
++    // insertion occurs while this synchronous lookup walks open imports.
++    var first = sem_first_probe(table, name, null);
++    if first == 0 { return null; }
++    var found = sem_probed_value(table, owner, name, first);
+     if found != null {
+         return found;
+     }
+@@ -392,12 +401,18 @@
+             return sem_property_binding(c, property);
+         }
+     }
++    var declarations: usize = 0;
++    if table == c.types {
++        declarations = sem_scoped_name_count(table, name, first);
++        if declarations == 0 { return sem_probed_value(table, null, name, first); }
++    }
+     var count = sem_child_count(owner);
+     for(var i: usize = 0; i < count; i++) {
+         var target = sem_open_target(c, owner, i, name);
+         if target != null {
+-            var candidate = sem_owned(table, target, name);
++            var candidate = sem_probed_value(table, target, name, first);
+             if candidate != null {
++                if declarations == 1 { return candidate; }
+                 var different = found != null;
+                 different &&= found != candidate;
+                 if different {
+@@ -411,8 +426,6 @@
+     if found == null && table == c.types {
+         // Type-only prelude modules compose through ordinary unaliased imports.
+         // Each scope's own binding wins; visited scopes bound cyclic imports.
+-        var declarations = sem_scoped_name_count(table, name);
+-        if declarations == 0 { return sem_owned(table, null, name); }
+         var pending_values: vector(void*) = default;
+         var seen_values: vector(void*) = default;
+         defer vector_dispose(&pending_values);
+@@ -428,7 +441,7 @@
+             var scope = pending.data[pending.length];
+             if sem_has(seen, scope) { continue; }
+             if !sem_push_checked(c, seen, scope) { return default; }
+-            var candidate = sem_owned(table, scope, name);
++            var candidate = sem_probed_value(table, scope, name, first);
+             if candidate != null {
+                 if declarations == 1 { return candidate; }
+                 if found != null && found != candidate {
+@@ -448,7 +461,7 @@
+         // Only the reflected Foundation primitive types are ownerless.
+         var types = table == c.types;
+         if types {
+-            found = sem_owned(table, null, name);
++            found = sem_probed_value(table, null, name, first);
+         }
+     }
+     return found;

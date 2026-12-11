@@ -1,0 +1,6 @@
+retained-unit-driver.o:                  U temporal_record_region
+retained-unit-platform.o: 0000000000006fd0 T temporal_record_fail
+retained-unit-platform.o: 0000000000005ea0 T temporal_record_load
+retained-unit-platform.o: 0000000000006910 T temporal_record_move
+retained-unit-platform.o: 0000000000005bc0 T temporal_record_region
+retained-unit-platform.o: 0000000000006560 T temporal_record_store

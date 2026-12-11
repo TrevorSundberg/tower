@@ -1,0 +1,64 @@
+set -euo pipefail
+repo=$PWD
+ev="$repo/.git/modules-qualification/per-field-imports/address-identity"
+tree=0d7e60ae85a3f66acec08062f06dd6f71b5c0d99
+q="$repo/.git/modules-qualification/$tree.local"
+rg -q '^end=' "$q.result"
+src="$HOME/.cache/tower/precommit/source"
+test "$(git -C "$src" rev-parse 'HEAD^{tree}')" = "$tree"
+native="$HOME/.cache/tower/precommit/builds/native"
+exec 9>"$HOME/.cache/tower/precommit/lock"; flock 9
+cmake --build "$native" --parallel 4 --target tower-retained-units >"$ev/build.log" 2>&1
+work=$(mktemp -d /tmp/modules-property-alias.XXXXXXXX)
+trap 'rc=$?; cd "$repo"; find "$work" -depth -delete; printf "exit=%s\nend=%s\n" "$rc" "$(date -u +%FT%TZ)" >>"$ev/result"' EXIT
+printf 'base=%s\ntree=%s\nstart=%s\n' "$(git -C "$src" rev-parse HEAD^)" "$tree" "$(date -u +%FT%TZ)" >"$ev/result"
+sha256sum "$native/tower-retained-units" "$ev"/*.tower >"$ev/inputs.sha256"
+cp "$ev"/*.tower "$work/"
+clang-19 -O2 -c "$src/bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll" -o "$work/host.o" >"$ev/runtime.log" 2>&1
+export FIELD_ALIAS_WORK="$work" FIELD_ALIAS_EVIDENCE="$ev" FIELD_ALIAS_NATIVE="$native"
+taskset -c 6 python3 - <<'PY'
+import os,re,subprocess,hashlib
+from pathlib import Path
+w=Path(os.environ['FIELD_ALIAS_WORK']);e=Path(os.environ['FIELD_ALIAS_EVIDENCE']);native=Path(os.environ['FIELD_ALIAS_NATIVE']);tc=native/'tower-retained-units'
+env={**os.environ,'TOWER_UNIT_TRACE':'1','TOWER_UNIT_JOBS':'1'}
+products=['entry.o','neighbor.o','entry.foundation','neighbor.foundation']
+left=(e/'left.tower').read_text();right=(e/'right.tower').read_text()
+def args(mode,src,out):return [tc,mode,native/'share/tower',w/(src+'.tower'),w/'observer.tower',out]
+by={}
+with (e/'checks.tsv').open('w',1) as log:
+ print('order\tsave\tretained_ns\tfresh_ns\tentry_object_sha256\tstdout',file=log)
+ for order in ('forward','reverse'):
+  (w/'left.tower').write_text(left);(w/'right.tower').write_text(right)
+  kept=w/(order+'-kept');fresh=w/(order+'-fresh');kept.mkdir();fresh.mkdir()
+  with (e/(order+'.stderr')).open('w') as errs, subprocess.Popen(args('retained',order,kept),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=errs,env=env,text=True,bufsize=1) as live:
+   try:
+    for seq,(label,l,r,expected) in enumerate([
+      ('original',left,right,'107\n207\n'),
+      ('left_alias',left.replace('select_second: false','select_second: true'),right,'207\n207\n'),
+      ('right_read',left.replace('select_second: false','select_second: true'),right.replace('second: 7','second: 9'),'207\n209\n'),
+      ('restored',left,right,'107\n207\n')],1):
+     (w/'left.tower').write_text(l);(w/'right.tower').write_text(r)
+     live.stdin.write('b');live.stdin.flush();trace=[]
+     for line in live.stdout:
+      trace.append(line)
+      if line.startswith('reply='):break
+     retained=''.join(trace);(e/(order+'.'+label+'.retained')).write_text(retained)
+     result=subprocess.run(args('direct',order,fresh),input='b',env=env,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,check=True)
+     (e/(order+'.'+label+'.fresh')).write_text(result.stdout)
+     def reply(s,n):
+      m=re.search(r'^reply='+str(n)+r' ok=1 ns=(\d+)',s,re.M)
+      assert m,(order,label,s[-460:]);return m[1]
+     kt=reply(retained,seq);ft=reply(result.stdout,1)
+     for file in products:assert (kept/file).read_bytes()==(fresh/file).read_bytes(),(order,label,file)
+     subprocess.run(['clang-19',str(kept/'entry.o'),str(kept/'neighbor.o'),str(w/'host.o'),'-lm','-o',str(w/'guest')],check=True)
+     output=subprocess.check_output([w/'guest'],text=True)
+     assert output==expected,(order,label,output)
+     digest=hashlib.sha256((kept/'entry.o').read_bytes()).hexdigest()
+     if order=='forward':by[label]=digest
+     else:assert digest==by[label],(order,label,digest,by[label])
+     print(order,label,kt,ft,digest,output.strip().replace('\n',','),file=log,sep='\t')
+   finally:live.stdin.close();live.wait(timeout=20)
+   assert live.returncode==0
+ assert by['original']==by['restored'] and by['original']!=by['left_alias'] and by['left_alias']!=by['right_read']
+PY
+cat "$ev/checks.tsv"

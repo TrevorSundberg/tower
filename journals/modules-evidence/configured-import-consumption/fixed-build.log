@@ -1,0 +1,61 @@
+[1/2] Generating builtin_modules.txt
+[1/61] Generating runtime-bind.o, runtime_bind
+[2/61] Generating runtime-allocate-unbound.ll, runtime-allocate.ll, runtime-allocate.o
+[3/61] Generating tower_work_host.o
+[4/61] Generating runtime-trap-unbound.ll, runtime-trap.ll, runtime-trap.o
+[5/61] Generating tower-compiler-parser-integration.o
+[6/61] Generating tower-compiler-host.o
+[7/61] Linking C static library libtower-compiler-memory.a
+[8/61] Generating tower-compiler-template-build.o
+[9/61] Generating tower-shared-graph-components.o
+[10/61] Generating tower-compiler-parser-format.o
+[11/61] Generating tower-compiler-syntax-host.o
+[12/61] Generating tower-compiler-legacy.o
+[13/61] Generating tower-shared-lifecycle.o
+[14/61] Generating runtime-legacy-storage-unbound.ll, runtime-legacy-storage.ll, runtime-legacy-storage.o
+[15/61] Generating tower-compiler-utf8.o
+[16/61] Generating tower-compiler-frontend-units.o
+[17/61] Generating tower-compiler-bytes.o
+[18/61] Generating backend_registry_runtime-unbound.ll, backend_registry_runtime.ll, backend_registry_runtime.o
+[19/61] Generating tower-compiler-entities.o
+[20/61] Generating tower-shader-emission.o
+[21/61] Generating tower-compiler-interpreter.o
+[22/61] Generating tower-backend-macho.o
+[23/61] Generating guest-host-library-unbound.ll, guest-host-library.ll
+[24/61] Generating tower-backend-cli-linker.o
+[25/61] Generating guest-wasm32-unbound.ll, guest-wasm32.ll
+[26/61] Generating share/tower/runtime-wasm32.ll
+[27/61] Generating guest-host-library.o
+[28/61] Generating tower-backend-linker.o
+[29/61] Generating guest-wasip1-unbound.ll, guest-wasip1.ll
+[30/61] Generating share/tower/runtime-wasip1.ll
+[31/61] Generating guest-linux-x64-unbound.ll, guest-linux-x64.ll
+[32/61] Generating share/tower/runtime-linux-x64.ll
+[33/61] Generating guest-linux-arm64-unbound.ll, guest-linux-arm64.ll
+[34/61] Generating share/tower/runtime-linux-arm64.ll
+[35/61] Generating guest-host-linux-arm64-unbound.ll, guest-host-linux-arm64.ll
+[36/61] Generating share/tower/runtime-host-linux-arm64.ll
+[37/61] Generating guest-host-linux-x64-unbound.ll, guest-host-linux-x64.ll
+[38/61] Generating share/tower/runtime-host-linux-x64.ll
+[39/61] Generating tower-foreign.o, tower-foreign
+[40/61] Generating tower_backend_native_targets.tower
+[41/61] Generating tower-backend-hosted-elf.o
+[42/61] Generating guest-windows-x64-unbound.ll, guest-windows-x64.ll
+[43/61] Generating share/tower/runtime-windows-x64.ll
+[44/61] Generating guest-windows-arm64-unbound.ll, guest-windows-arm64.ll
+[45/61] Generating share/tower/runtime-windows-arm64.ll
+[46/61] Generating guest-macos-x64-unbound.ll, guest-macos-x64.ll
+[47/61] Generating share/tower/runtime-macos-x64.ll
+[48/61] Generating guest-macos-arm64-unbound.ll, guest-macos-arm64.ll
+[49/61] Generating share/tower/runtime-macos-arm64.ll
+[50/61] Generating temporal-frame.o
+[51/61] Generating retained-unit-driver.o
+FAILED: retained-unit-driver.o /home/agent/projects/.modules-consumption.oPy6hp4C/native/retained-unit-driver.o 
+cd /home/agent/projects/.modules-consumption.oPy6hp4C/native && /home/agent/projects/tower/bootstrap/linux-x64/towerc /home/agent/projects/tower/scaffolding/tests/temporal_units/driver_linux_x64.tower --jobs 1 --library --target x86_64-pc-linux-gnu --bedrock /home/agent/projects/tower/scaffolding/bedrock.tower --foundation /home/agent/projects/tower/scaffolding/foundation.tower -o /home/agent/projects/.modules-consumption.oPy6hp4C/native/retained-unit-driver.o --depfile /home/agent/projects/.modules-consumption.oPy6hp4C/native/retained-unit-driver.o.d && /usr/bin/cmake -E cmake_transform_depfile Ninja gccdepfile /home/agent/projects/tower /home/agent/projects/tower /home/agent/projects/.modules-consumption.oPy6hp4C/native /home/agent/projects/.modules-consumption.oPy6hp4C/native /home/agent/projects/.modules-consumption.oPy6hp4C/native/retained-unit-driver.o.d /home/agent/projects/.modules-consumption.oPy6hp4C/native/CMakeFiles/d/63a5d3acf1e180a0b72546383f7f9efcf91af34b41b0e94d92a586aa431d6aa8.d
+/home/agent/projects/tower/scaffolding/tests/temporal_units/support.tower:25:1: Incompatible declarations of foreign symbol 'clock_gettime'
+[52/61] Generating tower-compiler-parser-nodes.o
+[53/61] Generating tower-backend-native.o
+[54/61] Generating script-session-unbound.ll, script-session.ll, script-session.o
+[55/61] Generating script-native-session-unbound.ll, script-native-session.ll, script-native-session.o
+[56/61] Generating tower-compiler-semantics.o
+ninja: build stopped: subcommand failed.

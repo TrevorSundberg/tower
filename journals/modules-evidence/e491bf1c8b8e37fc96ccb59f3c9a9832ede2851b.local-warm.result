@@ -1,0 +1,11 @@
+base=a4b30d201c33c416cdaaebebe839a2cd791d2eb2
+tree=e491bf1c8b8e37fc96ccb59f3c9a9832ede2851b
+queue_ms=0
+start=2026-12-11T05:07:56Z
+cpu_start_us=250480158702
+transport_pid=1392312
+command=normal git commit with tracked pre-commit, editor archive readback, normal git push with tracked pre-push, internal.sh, LLVM 19, Node 22 editor/browser, 14 jobs
+exit=1
+end=2026-12-11T05:22:57Z
+elapsed_seconds=901
+cpu_end_us=256898412387

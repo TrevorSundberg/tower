@@ -1,0 +1,8 @@
+type	type/entry.tower:2:15: No property binding in importer named Setting
+scalar	accepted
+callable	callable/entry.tower:2:15: No property binding in importer named Setting
+constant	constant/entry.tower:5:1: Library source cannot contain top-level executable statements
+forced	/home/agent/.cache/tower/precommit/source/build/native/share/tower/bedrock.tower:1:1: Library source cannot contain top-level executable statements
+numeric	numeric/entry.tower:4:28: Enum values require a named member or an explicit conversion
+underlying	accepted
+bool	accepted

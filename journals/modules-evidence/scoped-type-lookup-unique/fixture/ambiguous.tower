@@ -1,0 +1,1 @@
+import tower; import first; import second; var a: Collision; print(sizeof(Collision));

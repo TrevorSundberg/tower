@@ -1,0 +1,25 @@
+TAP version 13
+# Subtest: deployment bundles remove stale backends, require complete packs and checksum all assets
+ok 1 - deployment bundles remove stale backends, require complete packs and checksum all assets
+  ---
+  duration_ms: 13159.007297
+  type: 'test'
+  ...
+# Verified 195 emitted asset hashes and CNAME
+# Verified 20 catalog examples
+# Rejected missing required threads
+# Rejected missing declared compiler support archive
+# Rejected missing required compiler project
+# Rejected incomplete target inputs with a present cross compiler
+# Verified 183 emitted asset hashes and CNAME
+# Optional capabilities absent; stale assets removed
+# Rejected missing required backends
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 13258.999058

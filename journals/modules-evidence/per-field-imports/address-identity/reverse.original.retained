@@ -1,0 +1,35 @@
+setup_ns=33786
+unit=0 path=/tmp/modules-property-alias.xsZaj0s2/reverse.tower source_identity=1 live=1
+unit=0 content_revision=1 content_hits=0 repair_formats=0
+unit=0 formats=1 backend_lowers=1 equal_ir=0 writes=2 product_bytes=0
+unit=0 local_reused=0 local_rechecked=0
+unit=0 probe=/tmp/modules-property-alias.xsZaj0s2/foundation_syntax.tower status=0 identity=0 size=0
+unit=0 probe=/home/agent/.cache/tower/precommit/builds/native/share/tower/foundation_syntax.tower status=1 identity=2 size=6124
+unit=0 probe=/home/agent/.cache/tower/precommit/builds/native/share/tower/bedrock.tower status=1 identity=3 size=4646
+unit=0 probe=/tmp/modules-property-alias.xsZaj0s2/types.tower status=0 identity=0 size=0
+unit=0 probe=/home/agent/.cache/tower/precommit/builds/native/share/tower/types.tower status=1 identity=4 size=882
+unit=0 probe=/tmp/modules-property-alias.xsZaj0s2/tower.tower status=0 identity=0 size=0
+unit=0 probe=/home/agent/.cache/tower/precommit/builds/native/share/tower/tower.tower status=1 identity=5 size=13740
+unit=0 probe=/home/agent/.cache/tower/precommit/builds/native/share/tower/foundation.tower status=1 identity=6 size=163
+unit=0 probe=/tmp/modules-property-alias.xsZaj0s2/right.tower status=1 identity=7 size=242
+unit=0 probe=/tmp/modules-property-alias.xsZaj0s2/library/module_properties.tower status=0 identity=0 size=0
+unit=0 probe=/home/agent/.cache/tower/precommit/builds/native/share/tower/library/module_properties.tower status=1 identity=8 size=565
+unit=0 probe=/home/agent/.cache/tower/precommit/builds/native/share/tower/library/tower.tower status=0 identity=0 size=0
+unit=0 probe=/tmp/modules-property-alias.xsZaj0s2/options.tower status=1 identity=9 size=98
+unit=0 probe=/tmp/modules-property-alias.xsZaj0s2/shared.tower status=1 identity=10 size=384
+unit=0 probe=/tmp/modules-property-alias.xsZaj0s2/left.tower status=1 identity=11 size=242
+unit=0 checks=1 bodies=11 lowers=9 emits=1 builds=1
+unit=1 path=/tmp/modules-property-alias.xsZaj0s2/observer.tower source_identity=1 live=1
+unit=1 content_revision=1 content_hits=0 repair_formats=0
+unit=1 formats=1 backend_lowers=1 equal_ir=0 writes=2 product_bytes=0
+unit=1 local_reused=0 local_rechecked=1
+unit=1 probe=/tmp/modules-property-alias.xsZaj0s2/foundation_syntax.tower status=0 identity=0 size=0
+unit=1 probe=/home/agent/.cache/tower/precommit/builds/native/share/tower/foundation_syntax.tower status=1 identity=2 size=6124
+unit=1 probe=/home/agent/.cache/tower/precommit/builds/native/share/tower/bedrock.tower status=1 identity=3 size=4646
+unit=1 probe=/tmp/modules-property-alias.xsZaj0s2/types.tower status=0 identity=0 size=0
+unit=1 probe=/home/agent/.cache/tower/precommit/builds/native/share/tower/types.tower status=1 identity=4 size=882
+unit=1 probe=/tmp/modules-property-alias.xsZaj0s2/tower.tower status=0 identity=0 size=0
+unit=1 probe=/home/agent/.cache/tower/precommit/builds/native/share/tower/tower.tower status=1 identity=5 size=13740
+unit=1 probe=/home/agent/.cache/tower/precommit/builds/native/share/tower/foundation.tower status=1 identity=6 size=163
+unit=1 checks=1 bodies=3 lowers=4 emits=1 builds=1
+reply=1 ok=1 ns=1049942916 charged=16656512 histories=6210154

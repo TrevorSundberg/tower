@@ -1,0 +1,64 @@
+set -euo pipefail
+ev="$PWD/.git/modules-qualification/scoped-type-lookup-unique"
+dir="$ev/fixture"
+mkdir -p "$dir"
+cat >"$dir/left.tower" <<'EOF'
+import tower;
+struct Available { value: i32; }
+struct Collision { value: i32; }
+EOF
+cat >"$dir/right.tower" <<'EOF'
+import tower;
+struct Collision { value: u8; }
+struct Hidden { value: u8; }
+EOF
+printf '%s\n' 'import left;' >"$dir/first.tower"
+printf '%s\n' 'import right;' >"$dir/second.tower"
+printf '%s\n' 'import first;' >"$dir/chain.tower"
+printf '%s\n' 'import right as private_types;' >"$dir/closed.tower"
+printf '%s\n' 'import tower; import chain; import closed; var a: Available = {value: 37}; print(a.value);' >"$dir/unique.tower"
+printf '%s\n' 'import tower; import first; import second; var a: Collision; print(sizeof(Collision));' >"$dir/ambiguous.tower"
+printf '%s\n' 'import tower; import chain; import closed; var a: Hidden; print(sizeof(Hidden));' >"$dir/hidden.tower"
+printf '%s\n' 'import tower; import chain; var a: Absent; print(sizeof(Absent));' >"$dir/missing.tower"
+printf '%s\n' 'import tower; import left; import second; print(sizeof(Collision));' >"$dir/direct.tower"
+printf '%s\n' 'import tower; import first; import second; struct Collision { data: u8[9]; } print(sizeof(Collision));' >"$dir/local.tower"
+printf '%s\n' 'import tower; import closed as box; print(sizeof(box.Hidden));' >"$dir/qualified.tower"
+printf '%s\n' 'import tower; import right as types; print(sizeof(types.Hidden));' >"$dir/alias.tower"
+sha256sum "$dir"/*.tower >"$ev/fixture.sha256"
+while ! test -f "$ev/comparison.log"; do sleep 2; done
+exec 9>"$HOME/.cache/tower/precommit/lock"; flock 9
+src="$HOME/.cache/tower/precommit/source"
+cd "$src"
+taskset -c 6 /opt/node-v22.23.5-linux-x64/bin/node --input-type=module - "$ev" <<'JS' >"$ev/controls.log" 2>&1
+import {readFileSync,readdirSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {join} from 'node:path';
+import assert from 'node:assert/strict';
+import {loadLLVM,executeWasm} from './playground/src/llvm-host.mjs';
+const ev=process.argv[2], fixtures=join(ev,'fixture');
+const builtins=JSON.parse(readFileSync('playground/dist/builtin-sources.json'));
+const files=readdirSync(fixtures).map(path=>({path,text:readFileSync(join(fixtures,path),'utf8')}));
+const names={unique:'37\n',direct:'4\n',local:'9\n',alias:'1\n',ambiguous:/Ambiguous imported type/,hidden:/Hidden/,missing:/Absent/,qualified:/Hidden/};
+const reference={};
+for (const [mode,path] of [['previous','build/browser-wasi-llvm/tower-llvm.wasm'],['candidate',join(ev,'candidate.wasm')]]) {
+ const compiler=await loadLLVM(readFileSync(path),undefined,builtins.foundation,undefined,builtins.bedrock,{tower:builtins.tower,builtins});
+ try {
+  for(const [name,expected] of Object.entries(names)){
+   const entry=name+'.tower', source=files.find(f=>f.path===entry).text;
+   compiler.configureModules({entry,files,builtins});
+   const result=compiler.compile(source,{inspect:false});
+   let receipt;
+   if(result.status==='compiled'){
+    const ran=await executeWasm(result);
+    assert.equal(ran.status,'done',ran.error);
+    receipt={stdout:ran.output,wasm:createHash('sha256').update(result.wasm).digest('hex')};
+   }else receipt={file:result.errorFile,offset:result.errorOffset,error:result.error};
+   console.log(mode,name,JSON.stringify(receipt));
+   if(typeof expected==='string')assert.equal(receipt.stdout,expected);
+   else assert.match(receipt.error,expected);
+   if(mode==='candidate')assert.deepEqual(receipt,reference[name]); else reference[name]=receipt;
+  }
+ }finally{compiler.close?.();}
+}
+JS
+cat "$ev/controls.log"

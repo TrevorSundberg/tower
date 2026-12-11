@@ -1,0 +1,8 @@
+import library.module_properties;
+import forwarding(Setting) as producer;
+import "./forwarding.tower"(Setting) as again;
+
+var Setting: module_property(i32) = { value: 3 };
+
+fn left_answer(): i32 { return producer.answer(); }
+fn same_instance(): bool { return &producer.answer == &again.answer; }

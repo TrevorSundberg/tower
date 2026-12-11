@@ -1,0 +1,2 @@
+/home/agent/projects/tower/bootstrap/linux-x64/towerc /tmp/modules-webidl-entry-identity.naXETh1u/stock/scaffolding/tests/webgpu/linked_entries/check.tower --jobs 1 --foundation /tmp/modules-webidl-entry-identity.naXETh1u/stock/scaffolding/foundation.tower --target wasm32-unknown-unknown \
+    --webidl --providers /tmp/modules-webidl-entry-identity.naXETh1u/stock/scaffolding/library/graphics/providers/catalog.tower --depfile linked_entries.wasm.d -o linked_entries.wasm

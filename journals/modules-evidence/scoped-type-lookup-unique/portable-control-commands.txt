@@ -1,0 +1,41 @@
+set -euo pipefail
+repo=$PWD
+ev="$repo/.git/modules-qualification/scoped-type-lookup-unique"
+src="$HOME/.cache/tower/precommit/source"
+while ! test -f "$ev/comparison.json"; do sleep 3; done
+exec 9>"$HOME/.cache/tower/precommit/lock"; flock 9
+w=$(mktemp -d /tmp/modules-type-control.XXXXXXXX)
+trap 'cd /tmp; find "$w" -depth -delete' EXIT
+git archive "$(git write-tree)" scaffolding | tar -x -C "$w"
+cp scaffolding/compiler/semantic_modules.tower scaffolding/compiler/semantic_table_probe.tower "$w/scaffolding/compiler/"
+sed -i 's/if declarations == 1 { return candidate; }/if declarations > 0 { return candidate; }/' "$w/scaffolding/compiler/semantic_modules.tower"
+rg -q 'if declarations > 0' "$w/scaffolding/compiler/semantic_modules.tower"
+"$repo/bootstrap/linux-x64/towerc" "$w/scaffolding/compiler/units/semantics_checks.tower" --jobs 1 --library --target wasm32-unknown-unknown --bedrock "$w/scaffolding/bedrock.tower" --foundation "$w/scaffolding/foundation.tower" -o "$w/mutant.o" >"$ev/mutant-compile.log" 2>&1
+cd "$src/build/browser-wasi"
+cmp tower-compiler-semantics.o "$HOME/.cache/tower/precommit/builds/llvm-wasi/tower-compiler-semantics.o"
+ninja -t commands tower.wasm | tail -1 >"$ev/portable-link.txt"
+python3 - "$ev" "$w" <<'PY'
+import shlex,subprocess,sys
+from pathlib import Path
+ev,w=map(Path,sys.argv[1:])
+args=shlex.split((ev/'portable-link.txt').read_text())
+assert args[:2]==[':', '&&'] and args[-2:]==['&&', ':']
+args=args[2:-2]
+idx=args.index('tower-compiler-semantics.o')
+for tag,obj in [('candidate',ev/'semantics.o'),('mutant',w/'mutant.o')]:
+ args[idx]=str(obj)
+ args[args.index('-o')+1]=str(w/(tag+'.wasm'))
+ with (ev/(tag+'-portable-link.log')).open('w') as log:subprocess.run(args,check=True,stderr=log,stdout=log)
+PY
+cd "$repo"
+export PATH="/opt/node-v22.23.5-linux-x64/bin:$PATH"
+export TOWER_TEST_WASM="$w/candidate.wasm"
+taskset -c 6 node --test playground/tests/module-resolution.test.mjs >"$ev/portable-controls.log" 2>&1
+export TOWER_TEST_WASM="$w/mutant.wasm"
+rc=0
+taskset -c 6 node --test --test-name-pattern='dotted and quoted paths share module identity' playground/tests/module-resolution.test.mjs >"$ev/portable-mutant.log" 2>&1 || rc=$?
+test "$rc" = 1
+rg -q 'dotted and quoted paths share module identity' "$ev/portable-mutant.log"
+rg -q 'fail 1' "$ev/portable-mutant.log"
+rg -n 'fail|pass|assert|status|Ambiguous' "$ev/portable-mutant.log" | head -12
+rg -n 'pass|fail|skip' "$ev/portable-controls.log" | tail -4

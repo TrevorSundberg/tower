@@ -1,0 +1,30 @@
+Starting release phase: WASI setup
+Release phase completed in 0s: WASI setup
+Starting release phase: IDE reactor and tests
+Starting release phase: threaded reactor
+Core lane native-inputs exited 0 in 43s
+Release phase completed in 52s: threaded reactor
+Starting release phase: WASI tests
+Release phase completed in 71s: IDE reactor and tests
+Starting release phase: portable reactor
+Release phase completed in 11s: portable reactor
+Starting release phase: LLVM reactors and compiler packaging
+Release phase completed in 66s: LLVM reactors and compiler packaging
+Starting release phase: site target packs
+Release phase completed in 5s: site target packs
+Starting release phase: browser installation
+Release phase completed in 2s: browser installation
+Starting release phase: site packaging
+Release phase completed in 152s: WASI tests
+Core lane address exited 0 in 164s
+Release phase completed in 61s: site packaging
+Starting release phase: Playwright
+Core lane thread exited 0 in 226s
+Core lane native exited 0 in 342s
+Native, ASan and TSan core checks passed in 342s (including builds)
+Starting release phase: native and target link checks
+Starting release phase: commit hook checks
+Release phase completed in 5s: commit hook checks
+Starting release phase: language checks
+Release phase completed in 59s: native and target link checks
+Starting release phase: Node tests

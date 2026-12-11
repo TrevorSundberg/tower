@@ -1,0 +1,40 @@
+set -eu
+q=$(cat .git/modules-qualification/current-webidl-adapter-tmp)
+export WEBIDL_FIXTURE="$q"
+python3 - <<'PY'
+import hashlib,os,shutil,subprocess,time
+from pathlib import Path
+repo=Path.cwd(); q=Path(os.environ['WEBIDL_FIXTURE'])
+e=repo/'.git/modules-qualification/webidl-make-adapters';e.mkdir(exist_ok=True)
+baseline=next(repo.glob('.git/modules-qualification/webidl-owners-25*/project-driver/all-eight/builds.tsv')).read_text().splitlines()
+hashes={r.split()[0]:r.split()[3] for r in baseline if '\toriginal\t' in r}
+tc=Path.home()/'.cache/tower/precommit/builds/native/towerc'
+projects=[('pong','examples/pong','browser.wasm'),('allocation','examples/shader_compute/allocation','allocation.wasm'),('array_mip','examples/shader_compute/array_mip','mip.wasm'),('indexed_frame','examples/shader_compute/indexed_frame','app.wasm'),('scene_mip','examples/shader_compute/scene_mip','scene_mip.wasm'),('storage_pair','examples/shader_compute/storage_pair','particle.wasm'),('temporal_halo-scene_planes','examples/shader_compute/temporal_halo/scene_planes','scene.wasm'),('linked','tests/webgpu/linked_entries','linked_entries.wasm')]
+textroot=q/'suppliers';shutil.copytree(repo/'scaffolding/examples',textroot/'examples',dirs_exist_ok=True);shutil.copytree(repo/'scaffolding/tests/webgpu/linked_entries',textroot/'tests/webgpu/linked_entries',dirs_exist_ok=True)
+timings=e/'phases.tsv'
+with timings.open('w',1) as rows:
+ print('project\tphase\twall_ms\twasm_sha256',file=rows)
+ for i,(name,loc,product) in enumerate(projects):
+  supplier=textroot/loc
+  build=q/'matrix'/name;fresh=q/'clean'/name
+  build.mkdir(parents=True,exist_ok=True);fresh.mkdir(parents=True,exist_ok=True)
+  entry=supplier/('check.tower' if name=='linked' else 'browser.tower')
+  def run(out,phase,flags=()):
+   goal=str(out/product) if name=='pong' else product
+   args=['make','--no-print-directory','-C',str(out),'-f',str(repo/'scaffolding'/loc/'Makefile'),('PONG_SOURCE=' if name=='pong' else 'example=')+str(supplier)+'/', 'TOWERC='+str(tc),'sources='+str(repo/'scaffolding'),'TARGET=wasm32-unknown-unknown',*flags,goal]
+   start=time.monotonic()
+   with (e/(name+'.'+phase+'.log')).open('w') as log:subprocess.run(args,stdout=log,stderr=subprocess.STDOUT,check=True)
+   digest=hashlib.sha256((out/product).read_bytes()).hexdigest()
+   print(name,phase,round(1000*(time.monotonic()-start)),digest,sep='\t',file=rows)
+   return digest
+  orig=entry.read_bytes()
+  try:
+   stock=run(build,'stock');assert stock==hashes[name],(name,stock,hashes[name])
+   run(build,'unchanged',['-q'])
+   entry.write_bytes(orig+('\nexport fn fixture_guest_revision(): u32 { return '+str(i+101)+'; }\n').encode())
+   changed=run(build,'edited'); assert stock!=changed,name
+   assert changed==run(fresh,'clean'),name
+   run(build,'after-edit',['-q'])
+  finally:entry.write_bytes(orig)
+print('Verified all 8 stock/edited/clean/unchanged projects.')
+PY

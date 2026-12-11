@@ -1,0 +1,1 @@
+import tower; import chain; import closed; var a: Available = {value: 37}; print(a.value);

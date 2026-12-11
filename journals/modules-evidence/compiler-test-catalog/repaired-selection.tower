@@ -1,0 +1,2 @@
+import tower;
+fn write_extra_fixture(): void {}

@@ -1,0 +1,149 @@
+reported_seconds	completed_browser_case
+402.000	[desktop] › tests/browser/compiler-first-edit.spec.mjs:228:1 › shader emitter edit requires fresh objects with both shipped and retained reads @desktop-only
+234.000	[desktop] › tests/browser/compiler-project.spec.mjs:202:1 › editable compiler reuses a converged object set and rejects a new shadowing import
+174.000	[desktop] › tests/browser/compiler-first-edit.spec.mjs:27:3 › first compiler comment edit matches a full build without shipped objects @desktop-only
+168.000	[mobile] › tests/browser/compiler-first-edit.spec.mjs:27:3 › first compiler operation edit matches a full build without shipped objects @mobile-only
+114.000	[desktop] › tests/browser/graphics-projects.spec.mjs:255:1 › bound vertex colors executes imported stages on the editor canvas
+72.000	[desktop] › tests/browser/compiler-project.spec.mjs:92:1 › browser rebuild activates edited compiler behavior and reset recovers the original
+51.700	[mobile] › tests/browser/graphics-projects.spec.mjs:556:1 › switching directly between fare and perspective drains the previous project @mobile-only
+49.400	[desktop] › tests/browser/graphics-projects.spec.mjs:399:1 › perspective edit reproduces the reference frames on the editor canvas
+47.900	[desktop] › tests/browser/graphics-projects.spec.mjs:200:1 › edited Tower draws appear on the shared canvas
+46.800	[desktop] › tests/browser/archived-graphics.mjs:11:1 › Pong retains its checked script and recompiles its ordinary fragment @desktop-only
+36.000	[desktop] › tests/browser/repair-source-trace.spec.mjs:10:1 › a retained script shows Graph operations from the current input repair @desktop-only
+35.800	[desktop] › tests/browser/script-compute.spec.mjs:100:1 › ordinary Execute replaces an editable compute import on its live Wasm device
+32.700	[desktop] › tests/browser/graphics-projects.spec.mjs:176:1 › graphics projects diagnose an unavailable WebGPU adapter in the playground @desktop-only
+30.400	[mobile] › tests/browser/graphics-projects.spec.mjs:200:1 › edited Tower draws appear on the shared canvas
+30.400	[mobile] › tests/browser/graphics-projects.spec.mjs:112:1 › the stock bound-color draw keeps its selected result panes through refusal and cancel @mobile-only
+29.700	[mobile] › tests/browser/graphics-projects.spec.mjs:981:1 › Guarded word transform executes its checked import and reopens its saved packet @mobile-only
+28.800	[desktop] › tests/browser/graphics-projects.spec.mjs:860:1 › frozen WebGPU modules survive ZIP Open and both workers recompile stale or forged output
+27.400	[mobile] › tests/browser/graphics-projects.spec.mjs:1069:1 › a retired compute readback error leaves the current Bound results intact
+27.000	[desktop] › tests/browser/interaction.spec.mjs:114:1 › reload restores the selected document and its text together
+26.200	[mobile] › tests/browser/graphics-projects.spec.mjs:255:1 › bound vertex colors executes imported stages on the editor canvas
+24.800	[desktop] › tests/browser/graphics-projects.spec.mjs:1069:1 › a retired compute readback error leaves the current Bound results intact
+24.300	[mobile] › tests/browser/projects.spec.mjs:326:1 › projects own folders, built-ins, undo, links and execution state
+23.800	[desktop] › tests/browser/projects.spec.mjs:49:38 › Base64 edits publish the recorded stdout changes · optimization false @desktop-only
+23.600	[mobile] › tests/browser/script-module-imports.spec.mjs:69:3 › the editor marks both legacy script closures before startup and across selection and edits @mobile-only
+23.600	[mobile] › tests/browser/graphics-projects.spec.mjs:860:1 › frozen WebGPU modules survive ZIP Open and both workers recompile stale or forged output
+23.500	[desktop] › tests/browser/foundation.spec.mjs:27:1 › editing the shared foundation changes parsing, highlights and both runners, and persists
+22.200	[mobile] › tests/browser/foundation.spec.mjs:27:1 › editing the shared foundation changes parsing, highlights and both runners, and persists
+22.000	[mobile] › tests/browser/graphics-projects.spec.mjs:1133:1 › a retired Bound frame cannot replace the edited draw in the same project
+21.600	[mobile] › tests/browser/projects.spec.mjs:434:1 › file moves, rename and delete persist, and invalid paths keep the project intact @mobile-only
+21.100	[mobile] › tests/browser/graphics-projects.spec.mjs:1257:3 › frame readbacks · execution backends
+20.900	[mobile] › tests/browser/retained-execution.spec.mjs:134:1 › checked script generations publish after VFS edits and preserve ordinary host effects
+20.400	[mobile] › tests/browser/script-module-imports.spec.mjs:163:1 › unchanged saved example upgrades and an edited stdin project survives reopening @mobile-only
+20.200	[mobile] › tests/browser/graphics-projects.spec.mjs:693:1 › reload migrates stock shaders and keeps an edited archive available for export
+20.100	[desktop] › tests/browser/base64-late-reply.spec.mjs:89:47 › bundled late Graph reply after a Base64 deletion @desktop-only
+20.000	[desktop] › tests/browser/compiler-project.spec.mjs:22:1 › browse compiler sources and tests, cancel a build and restore a saved edit
+19.800	[desktop] › tests/browser/script-module-imports.spec.mjs:69:3 › the editor marks both ordinary script closures before startup and across selection and edits @desktop-only
+19.600	[desktop] › tests/browser/graphics-projects.spec.mjs:693:1 › reload migrates stock shaders and keeps an edited archive available for export
+18.300	[mobile] › tests/browser/compiler-project.spec.mjs:22:1 › browse compiler sources and tests, cancel a build and restore a saved edit
+17.900	[mobile] › tests/browser/retained-execution.spec.mjs:245:1 › ordinary script calls publish ordered stdout per engine @mobile-only
+17.900	[desktop] › tests/browser/projects.spec.mjs:326:1 › projects own folders, built-ins, undo, links and execution state
+17.500	[desktop] › tests/browser/graphics-projects.spec.mjs:804:1 › an ordinary saved graphics program executes in Graph, Fast and Wasm
+17.200	[mobile] › tests/browser/graphics-projects.spec.mjs:399:1 › perspective edit reproduces the reference frames on the editor canvas
+16.000	[mobile] › tests/browser/graphics-projects.spec.mjs:804:1 › an ordinary saved graphics program executes in Graph, Fast and Wasm
+15.800	[mobile] › tests/browser/execution.spec.mjs:264:1 › factorial runs off-thread, supports independent targets and reuses idle workers across edits
+15.700	[desktop] › tests/browser/completion.spec.mjs:55:1 › keyboard completion for typing, call arguments and inferred members @desktop-only
+15.600	[mobile] › tests/browser/retained-execution.spec.mjs:14:1 › byte edits report actual callback entries and fresh runs
+15.600	[mobile] › tests/browser/projects.spec.mjs:184:1 › reopen migrates only the original Base64 source pair @mobile-only
+14.700	[mobile] › tests/browser/source-trace.spec.mjs:49:3 › bundled Graph highlights reached Base64 arms in the ordinary editor @mobile-only
+13.700	[mobile] › tests/browser/execution.spec.mjs:41:1 › grammar and semicolon diagnostics recover into a working increment program
+13.700	[desktop] › tests/browser/interaction.spec.mjs:89:1 › old semantic errors clear after compilation while a new infinite loop is still running @desktop-only
+13.500	[desktop] › tests/browser/checked_graph_editor.spec.mjs:163:1 › blank editor repairs only the affected bulk expression subtree @desktop-only
+13.100	[desktop] › tests/browser/completion.spec.mjs:98:1 › locals, types and members complete on unfinished code, including a touch selection
+13.000	[mobile] › tests/browser/projects.spec.mjs:49:38 › Base64 edits publish the recorded stdout changes · optimization true @mobile-only
+12.600	[mobile] › tests/browser/execution.spec.mjs:218:1 › workspace fits the viewport with output, instructions and errors
+12.500	[desktop] › tests/browser/checked_graph_editor.spec.mjs:468:1 › blank editor checked Base64 @desktop-only
+12.300	[mobile] › tests/browser/execution.spec.mjs:158:1 › automatic execution waits for valid edits, cancels loops and recovers from a runtime trap
+12.200	[mobile] › tests/browser/projects.spec.mjs:286:1 › a returning fare workspace opens Base64 and keeps the old edit recoverable
+11.700	[desktop] › tests/browser/projects.spec.mjs:545:1 › module aliases isolate names and dependency edits update both backends @module-resolution
+11.600	[desktop] › tests/browser/projects.spec.mjs:510:1 › duplicate dotted imports execute once and track dependency edits from an import-only entry @module-resolution
+11.600	[desktop] › tests/browser/interaction.spec.mjs:55:1 › typing resets the quiet period and keeps errors until the replacement result
+11.500	[mobile] › tests/browser/ui_stability.spec.mjs:7:44 › a numeric edit keeps the editor and output viewport stable
+11.500	[desktop] › tests/browser/projects.spec.mjs:406:1 › whole project ZIP imports large files and exports every file and link input @desktop-only
+11.200	[desktop] › tests/browser/foundation-upgrade.spec.mjs:60:1 › migration preserves an unrecognized customized Foundation across reload @desktop-only
+11.100	[desktop] › tests/browser/stdout-edits.spec.mjs:194:1 › Graph shows disjoint removals at their previous display coordinates @desktop-only
+10.800	[mobile] › tests/browser/foundation-upgrade.spec.mjs:18:1 › the screenshot-era saved Foundation upgrades in the editor, persists and executes @mobile-only
+10.800	[desktop] › tests/browser/c-source.spec.mjs:5:1 › C is optional, ordered, highlighted, downloadable and obeys shared options @desktop-only
+10.400	[desktop] › tests/browser/structs.spec.mjs:10:1 › struct milestone executes automatically in both workers and round-trips visibly
+10.200	[mobile] › tests/browser/structs.spec.mjs:55:1 › an untouched saved baseline upgrades while a customized foundation stays in use @mobile-only
+10.200	[mobile] › tests/browser/stdout-edits.spec.mjs:77:3 › bundled automatic stdin edits retain only changed Graph stdout bytes @mobile-only
+10.100	[mobile] › tests/browser/graphics-projects.spec.mjs:1257:3 › frame readbacks · dedicated graphics
+9.900	[desktop] › tests/browser/completion.spec.mjs:162:1 › dot uses an exact prepared compiler answer, including changed types and a Unicode prefix @desktop-only
+9.800	[desktop] › tests/browser/ui_stability.spec.mjs:7:44 › a numeric edit keeps the editor and output viewport stable
+9.700	[mobile] › tests/browser/ui_stability.spec.mjs:7:44 › a numeric recompile keeps the editor and output viewport stable
+9.700	[mobile] › tests/browser/base64-late-reply.spec.mjs:89:47 › standard late Graph reply after a Base64 deletion @mobile-only
+9.400	[desktop] › tests/browser/interaction.spec.mjs:162:1 › timings follow pipeline order and label current-run cached loads; controls share gaps
+9.400	[desktop] › tests/browser/hover.spec.mjs:473:1 › a slow background inspection yields the worker when typing needs completion @desktop-only
+9.300	[mobile] › tests/browser/projects.spec.mjs:420:1 › switching projects cancels an infinite loop and discards stale output @mobile-only
+9.300	[desktop] › tests/browser/projects.spec.mjs:213:1 › temporal input observes ordinary reads and keeps stderr outside the stdout snapshot @desktop-only
+9.200	[mobile] › tests/browser/retained-execution.spec.mjs:46:1 › import edits update the retained compiler and restart stdout at guest entry @mobile-only
+9.200	[mobile] › tests/browser/export.spec.mjs:14:1 › target selection controls compilation and equal columns without stopping the interpreter
+9.200	[desktop] › tests/browser/checked_graph_editor.spec.mjs:249:4 › blank editor checked parity @desktop-only
+9.100	[desktop] › tests/browser/checked_graph_editor.spec.mjs:249:4 › blank editor checked ROT13 @desktop-only
+8.900	[mobile] › tests/browser/roku.spec.mjs:5:1 › Roku downloads optimized BrightScript, preserves comments and clears stale results @mobile-only
+8.800	[mobile] › tests/browser/execution.spec.mjs:198:1 › auto execution can be disabled, persisted and enabled again @mobile-only
+8.700	[desktop] › tests/browser/checked_graph_editor.spec.mjs:249:4 › blank editor checked renamed Base64 helper @desktop-only
+8.500	[desktop] › tests/browser/diagnostic-delay.spec.mjs:41:1 › moving the caret or clicking away reveals errors without waiting for idle
+8.400	[desktop] › tests/browser/projects.spec.mjs:286:1 › a returning fare workspace opens Base64 and keeps the old edit recoverable
+8.300	[mobile] › tests/browser/projects.spec.mjs:268:1 › temporal repair follows a relocated output pointer @mobile-only
+8.300	[mobile] › tests/browser/graphics-projects.spec.mjs:1309:1 › cancelling a two-frame Execute drains its worker and discards the last bitmap
+8.300	[desktop] › tests/browser/stdout-edits.spec.mjs:296:1 › legacy stream-key requests render their single acknowledged removal @desktop-only
+8.300	[desktop] › tests/browser/compiler-threads.spec.mjs:3:1 › the static playground establishes isolation and loads the threaded compiler
+8.200	[desktop] › tests/browser/ui_stability.spec.mjs:7:44 › a numeric recompile keeps the editor and output viewport stable
+8.100	[desktop] › tests/browser/checked_graph_editor.spec.mjs:249:4 › blank editor checked write extents @desktop-only
+8.000	[desktop] › tests/browser/stdout-edits.spec.mjs:77:3 › standard automatic stdin edits retain only changed Graph stdout bytes @desktop-only
+7.900	[desktop] › tests/browser/projects.spec.mjs:110:1 › downloaded Base64 artifacts run on the ordinary host ABI @desktop-only
+7.800	[desktop] › tests/browser/source-trace.spec.mjs:262:3 › bundled Base64 links separated stdout changes to their executed writes @desktop-only
+7.700	[mobile] › tests/browser/execution.spec.mjs:418:1 › LLVM loading can be cancelled without obsolete results replacing a new run @mobile-only
+7.500	[mobile] › tests/browser/execution.spec.mjs:92:1 › infinite execution stays responsive, cancels, and rejects results after edits
+7.300	[mobile] › tests/browser/source-trace.spec.mjs:262:3 › standard Base64 links separated stdout changes to their executed writes @mobile-only
+7.100	[desktop] › tests/browser/diagnostic-delay.spec.mjs:68:1 › corrected input and document switches discard pending diagnostics
+7.000	[mobile] › tests/browser/projects.spec.mjs:146:1 › sparse writes retain their order and skip the untaken arm @mobile-only
+6.900	[mobile] › tests/browser/nested-source-trace.spec.mjs:8:1 › Graph distinguishes entered blocks from reached expressions in each invocation @mobile-only
+6.800	[desktop] › tests/browser/completion.spec.mjs:202:1 › a slow first worker load does not let speculation discard the visible completion request
+6.700	[mobile] › tests/browser/structs.spec.mjs:10:1 › struct milestone executes automatically in both workers and round-trips visibly
+6.600	[mobile] › tests/browser/execution.spec.mjs:114:1 › compile and runtime errors appear inline and clear after editing @mobile-only
+6.500	[desktop] › tests/browser/projects.spec.mjs:427:1 › errors in another project file are named without marking the active source @desktop-only
+6.500	[desktop] › tests/browser/hover.spec.mjs:436:1 › late document replies cannot show a tooltip from the previous source @desktop-only
+6.400	[mobile] › tests/browser/playground.spec.mjs:90:1 › whole-document tree selects roots, nested nodes and replacements
+6.400	[mobile] › tests/browser/hover.spec.mjs:542:1 › above and below bubbles keep at least two pixels of grace around the pointer
+6.200	[mobile] › tests/browser/output-highlighting.spec.mjs:7:1 › source and Tower output use identical classes and colors for foundation tokens
+6.100	[mobile] › tests/browser/playground.spec.mjs:235:1 › inline Unicode and end-of-input locations stay visible until fresh diagnostics arrive
+5.900	[mobile] › tests/browser/graphics-projects.spec.mjs:192:1 › perspective project reports adapter refusal after compilation @mobile-only
+5.900	[desktop] › tests/browser/foundation.spec.mjs:99:1 › a backend mismatch is reported automatically and does not survive an edit @desktop-only
+5.700	[mobile] › tests/browser/hover.spec.mjs:99:1 › Variable and grammar hovers fit the viewport
+5.700	[mobile] › tests/browser/hover.spec.mjs:318:1 › Cached grammar, operations and captures across editor edits @mobile-only
+5.700	[desktop] › tests/browser/c-source.spec.mjs:59:1 › increment comments survive C downloads and remain visible when scrolled into view
+5.600	[mobile] › tests/browser/target-defaults.spec.mjs:48:1 › pre-update saved selections cannot override Windows plus Wasm defaults @mobile-only
+5.500	[mobile] › tests/browser/target-defaults.spec.mjs:30:1 › unknown browser falls back to Windows x64 and unavailable mobile ABI uses WebAssembly @mobile-only
+5.400	[desktop] › tests/browser/projects.spec.mjs:568:1 › the picker retires the stock Tests fixture and keeps a saved edit @desktop-only
+5.200	[mobile] › tests/browser/hover.spec.mjs:565:1 › another symbol inside the margin dims the border and replaces the pinned tooltip after continuous dwell @mobile-only
+5.200	[desktop] › tests/browser/hover.spec.mjs:597:1 › changing symbols restarts dwell and blank space or Escape dismisses the preview @desktop-only
+5.100	[desktop] › tests/browser/error-bubble.spec.mjs:4:1 › error bubble connects to the marked text at both corners, across wide and wrapped tokens
+5.000	[mobile] › tests/browser/playground.spec.mjs:173:1 › inline errors mark the source and preserve the saved document
+5.000	[desktop] › tests/browser/output-highlighting.spec.mjs:7:1 › source and Tower output use identical classes and colors for foundation tokens
+4.900	[desktop] › tests/browser/hover.spec.mjs:503:1 › hover preview follows the pointer, pins on dwell, and permits interaction inside its dismissal margin
+4.900	[desktop] › tests/browser/compiler-threads.spec.mjs:32:1 › blocking isolation retains the portable compiler @desktop-only
+4.600	[mobile] › tests/browser/execution.spec.mjs:469:1 › saved disabled Wasm is reenabled and warmed even for syntax-only source @mobile-only
+4.500	[desktop] › tests/browser/diagnostic-delay.spec.mjs:25:1 › new parse errors wait ten seconds from the last edit while analysis continues @desktop-only
+4.400	[mobile] › tests/browser/playground.spec.mjs:340:1 › editable token rules update parsing, highlighting and the grammar inspector
+4.400	[mobile] › tests/browser/error-bubble.spec.mjs:4:1 › error bubble connects to the marked text at both corners, across wide and wrapped tokens
+4.400	[desktop] › tests/browser/target-defaults.spec.mjs:5:1 › fresh Mac hints select its platform plus Wasm and preserve subsequent native choices @desktop-only
+3.900	[mobile] › tests/browser/hover.spec.mjs:503:1 › hover preview follows the pointer, pins on dwell, and permits interaction inside its dismissal margin
+3.900	[desktop] › tests/browser/target-defaults.spec.mjs:66:1 › a single selected native profile fetches no sibling platform runtimes @desktop-only
+3.800	[mobile] › tests/browser/playground.spec.mjs:314:1 › edits during a slow response coalesce and cannot display an obsolete parse @mobile-only
+3.600	[mobile] › tests/browser/projects.spec.mjs:495:1 › storage errors are visible and project download remains available @mobile-only
+3.300	[mobile] › tests/browser/playground.spec.mjs:156:1 › live edit installs new keywords; comments and quoted strings keep their classification @mobile-only
+3.300	[desktop] › tests/browser/compiler-first-edit.spec.mjs:161:1 › shipped producer requires its manifest and consumers verify the advertised generator @desktop-only
+3.100	[mobile] › tests/browser/script-module-imports.spec.mjs:8:3 › one bundled analysis worker follows resolved script edges across project edits @mobile-only
+3.100	[mobile] › tests/browser/playground.spec.mjs:269:1 › the error shortcut reveals errors outside the editor viewport
+2.900	[desktop] › tests/browser/projects.spec.mjs:484:1 › pending link-file reads cannot leak into a different project @desktop-only
+2.600	[desktop] › tests/browser/script-module-imports.spec.mjs:8:3 › one standard analysis worker follows resolved script edges across project edits @desktop-only
+2.600	[desktop] › tests/browser/module-input-errors.spec.mjs:50:3 › warm Execute preserves the first module error and retries failed replacements (tower-threads.wasm)
+1.900	[desktop] › tests/browser/graph_opcode_worker.spec.mjs:10:3 › Graph worker inspects only displayed opcode results, guest bytes 4 @desktop-only
+1.700	[desktop] › tests/browser/module-input-errors.spec.mjs:50:3 › warm Execute preserves the first module error and retries failed replacements (tower.wasm)
+1.500	[desktop] › tests/browser/graph_opcode_worker.spec.mjs:10:3 › Graph worker inspects only displayed opcode results, guest bytes 8 @desktop-only
+1.100	[mobile] › tests/browser/output-highlighting.spec.mjs:50:1 › multi-megabyte output virtualizes, stays read-only, and highlights after scrolling
+0.968	[desktop] › tests/browser/output-highlighting.spec.mjs:50:1 › multi-megabyte output virtualizes, stays read-only, and highlights after scrolling
+0.859	[desktop] › tests/browser/isolation-navigation.spec.mjs:3:1 › the first same-tab navigation survives isolation worker activation

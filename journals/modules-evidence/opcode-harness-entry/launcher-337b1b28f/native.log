@@ -1,0 +1,86 @@
+-- The C compiler identification is Clang 19.1.7
+-- The CXX compiler identification is Clang 19.1.7
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/lib/llvm-19/bin/clang - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/lib/llvm-19/bin/clang++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Performing Test HAVE_FFI_CALL
+-- Performing Test HAVE_FFI_CALL - Success
+-- Found FFI: /usr/lib/x86_64-linux-gnu/libffi.so  
+-- Could NOT find LibEdit (missing: LibEdit_INCLUDE_DIRS LibEdit_LIBRARIES) 
+-- Could NOT find ZLIB (missing: ZLIB_LIBRARY ZLIB_INCLUDE_DIR) 
+-- Could NOT find zstd (missing: zstd_LIBRARY zstd_INCLUDE_DIR) 
+-- Found LibXml2: /usr/lib/x86_64-linux-gnu/libxml2.so (found version "2.9.14") 
+-- Could NOT find CURL (missing: CURL_LIBRARY CURL_INCLUDE_DIR) 
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE  
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /tmp/modules-entry-current.pCoAy5He/native
+[1/2] Generating builtin_modules.txt
+[1/59] Generating runtime-bind.o, runtime_bind
+[2/59] Generating runtime-allocate-unbound.ll, runtime-allocate.ll, runtime-allocate.o
+[3/59] Generating tower_work_host.o
+[4/59] Generating runtime-trap-unbound.ll, runtime-trap.ll, runtime-trap.o
+[5/59] Generating tower-compiler-template-build.o
+[6/59] Generating tower-compiler-parser-integration.o
+[7/59] Generating tower-compiler-syntax-host.o
+[8/59] Generating tower-shared-graph-components.o
+[9/59] Generating tower-compiler-host.o
+[10/59] Linking C static library libtower-compiler-memory.a
+[11/59] Generating tower-compiler-parser-format.o
+[12/59] Generating tower-shared-lifecycle.o
+[13/59] Generating tower-compiler-legacy.o
+[14/59] Generating runtime-legacy-storage-unbound.ll, runtime-legacy-storage.ll, runtime-legacy-storage.o
+[15/59] Generating tower-compiler-utf8.o
+[16/59] Generating tower-compiler-frontend-units.o
+[17/59] Generating tower-compiler-bytes.o
+[18/59] Generating backend_registry_runtime-unbound.ll, backend_registry_runtime.ll, backend_registry_runtime.o
+[19/59] Generating tower-compiler-entities.o
+[20/59] Generating guest-host-library-unbound.ll, guest-host-library.ll
+[21/59] Generating tower-backend-cli-linker.o
+[22/59] Generating guest-host-library.o
+[23/59] Generating tower-backend-macho.o
+[24/59] Generating tower-compiler-interpreter.o
+[25/59] Generating guest-wasm32-unbound.ll, guest-wasm32.ll
+[26/59] Generating share/tower/runtime-wasm32.ll
+[27/59] Generating tower-backend-hosted-elf.o
+[28/59] Generating guest-wasip1-unbound.ll, guest-wasip1.ll
+[29/59] Generating share/tower/runtime-wasip1.ll
+[30/59] Generating guest-linux-arm64-unbound.ll, guest-linux-arm64.ll
+[31/59] Generating guest-linux-x64-unbound.ll, guest-linux-x64.ll
+[32/59] Generating share/tower/runtime-linux-arm64.ll
+[33/59] Generating share/tower/runtime-linux-x64.ll
+[34/59] Generating tower-backend-linker.o
+[35/59] Generating tower-foreign.o, tower-foreign
+[36/59] Generating tower_backend_native_targets.tower
+[37/59] Generating guest-host-linux-x64-unbound.ll, guest-host-linux-x64.ll
+[38/59] Generating share/tower/runtime-host-linux-x64.ll
+[39/59] Generating guest-host-linux-arm64-unbound.ll, guest-host-linux-arm64.ll
+[40/59] Generating share/tower/runtime-host-linux-arm64.ll
+[41/59] Generating guest-windows-arm64-unbound.ll, guest-windows-arm64.ll
+[42/59] Generating share/tower/runtime-windows-arm64.ll
+[43/59] Generating guest-windows-x64-unbound.ll, guest-windows-x64.ll
+[44/59] Generating share/tower/runtime-windows-x64.ll
+[45/59] Generating guest-macos-x64-unbound.ll, guest-macos-x64.ll
+[46/59] Generating share/tower/runtime-macos-x64.ll
+[47/59] Generating guest-macos-arm64-unbound.ll, guest-macos-arm64.ll
+[48/59] Generating share/tower/runtime-macos-arm64.ll
+[49/59] Generating temporal-frame.o
+[50/59] Generating tower-backend-native.o
+[51/59] Generating script-session-unbound.ll, script-session.ll, script-session.o
+[52/59] Generating tower-compiler-parser-nodes.o
+[53/59] Generating script-native-session-unbound.ll, script-native-session.ll, script-native-session.o
+[54/59] Linking C static library share/tower/script-native-linux-x64.a
+[55/59] Generating tower-compiler-semantics.o
+[56/59] Linking C static library share/tower/script-linux-x64.a
+[57/59] Generating tower-shader-emission.o
+[58/59] Generating tower-driver.o
+[59/59] Linking CXX executable towerc

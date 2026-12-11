@@ -1,0 +1,82 @@
+{
+  "node": "v22.23.5",
+  "cpu": "11th Gen Intel(R) Core(TM) i7-11700KF @ 3.60GHz",
+  "paths": {
+    "current": "/home/agent/.cache/tower/precommit/builds/llvm-wasi/tower-llvm.wasm"
+  },
+  "hashes": {
+    "current": "e120f5fa4eeb3444d1700a4903f36d76047a0871036362e742b90fd596437c91"
+  },
+  "assets": "/home/agent/.cache/tower/precommit/source/playground/dist",
+  "recipeHash": "9d1154ea68649f982b2438344c107e1f76dcbb640dd18911d1c5a8f38d8c7fd4",
+  "warmups": 1,
+  "pairs": 2,
+  "repeats": 1,
+  "profileOnly": false,
+  "workloads": [
+    "units/compiler_semantics.tower"
+  ],
+  "startupMs": {
+    "current": 344.39267700000005
+  },
+  "cases": {
+    "units/compiler_semantics.tower": {
+      "sourceHash": "9878e0e39868d52dd0ede8b9735540c06c0bc381fa7935fc074ddf6c608d3d81",
+      "objectHash": "95692fbf154796e9aa012258ee1b3230af039dd299eceeee419ef94ff490ac91",
+      "objectBytes": 935213,
+      "timings": {
+        "current": {
+          "total": {
+            "median": 16651.725267499998,
+            "p95": 16814.739456,
+            "samples": [
+              16814.739456,
+              16488.711079
+            ]
+          },
+          "parse": {
+            "median": 6837.6455000000005,
+            "p95": 6886.926,
+            "samples": [
+              6886.926,
+              6788.365
+            ]
+          },
+          "before": {
+            "median": 764.684,
+            "p95": 765.468,
+            "samples": [
+              763.9,
+              765.468
+            ]
+          },
+          "after": {
+            "median": 5733.226000000001,
+            "p95": 5780.157,
+            "samples": [
+              5780.157,
+              5686.295
+            ]
+          },
+          "emit": {
+            "median": 3076.9925,
+            "p95": 3145.602,
+            "samples": [
+              3145.602,
+              3008.383
+            ]
+          },
+          "disassembly": {
+            "median": 22.754,
+            "p95": 23.024,
+            "samples": [
+              23.024,
+              22.484
+            ]
+          }
+        }
+      }
+    }
+  },
+  "method": "Alternating pairs, fresh compilation with warm grammar caches; configuration excluded, parse through object emission and output transport included. Sampling follows timing."
+}

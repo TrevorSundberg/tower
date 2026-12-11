@@ -1,0 +1,10 @@
+kind=full functional diagnostic in the previously materialized exact checkout
+base=d715d77aab90ef1eb910e31cf62a46076b01a5f4
+tree=62664cc5908a104b89a8c4ec2ebfc28f42a40521
+revision=fd541a3d9dcd678001715d134e0f045f28faf7ed
+start=2026-12-11T03:14:05Z
+queue_ms=0
+command=taskset -c 0-7 xvfb-run -a bash internal.sh, verified archive
+exit=0
+end=2026-12-11T03:30:25Z
+elapsed_seconds=980

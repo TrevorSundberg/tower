@@ -1,0 +1,6 @@
+import library.module_properties;
+import options;
+import shared(Setting) as guest;
+
+var Setting: module_property(Options) = { value: { value: 3, unused: 4 } };
+fn left_answer(): i32 { return guest.answer(); }

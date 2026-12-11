@@ -1,0 +1,5 @@
+same-path stock old/new packages: identical
+missing entry: historical checkout reproduced
+import-only edit: one new source, same ABI and link recipe
+bad selector or path: rejected, previous package verified
+repaired selector: original package restored

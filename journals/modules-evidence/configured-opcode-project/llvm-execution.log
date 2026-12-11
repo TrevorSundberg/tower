@@ -1,0 +1,322 @@
+TAP version 13
+# Subtest: LLVM matches interpreter: type objects
+ok 1 - LLVM matches interpreter: type objects
+  ---
+  duration_ms: 1838.076165
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: computed type arguments
+ok 2 - LLVM matches interpreter: computed type arguments
+  ---
+  duration_ms: 1164.23941
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: function values
+ok 3 - LLVM matches interpreter: function values
+  ---
+  duration_ms: 1083.151553
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: integer negation
+ok 4 - LLVM matches interpreter: integer negation
+  ---
+  duration_ms: 537.569905
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: floating values
+ok 5 - LLVM matches interpreter: floating values
+  ---
+  duration_ms: 1962.907919
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: narrow integers
+ok 6 - LLVM matches interpreter: narrow integers
+  ---
+  duration_ms: 2193.52035
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: narrow floating conversions
+ok 7 - LLVM matches interpreter: narrow floating conversions
+  ---
+  duration_ms: 698.111605
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: narrow output
+ok 8 - LLVM matches interpreter: narrow output
+  ---
+  duration_ms: 557.164179
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: floating output
+ok 9 - LLVM matches interpreter: floating output
+  ---
+  duration_ms: 461.475382
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: named field initialization
+ok 10 - LLVM matches interpreter: named field initialization
+  ---
+  duration_ms: 1315.653579
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: resumable control bodies
+ok 11 - LLVM matches interpreter: resumable control bodies
+  ---
+  duration_ms: 4304.059519
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: struct values
+ok 12 - LLVM matches interpreter: struct values
+  ---
+  duration_ms: 4289.16577
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: known bindings
+ok 13 - LLVM matches interpreter: known bindings
+  ---
+  duration_ms: 656.769061
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: absolute i32
+ok 14 - LLVM matches interpreter: absolute i32
+  ---
+  duration_ms: 704.579539
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: unsigned saturating add i32
+ok 15 - LLVM matches interpreter: unsigned saturating add i32
+  ---
+  duration_ms: 657.350239
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: unsigned saturating subtract i32
+ok 16 - LLVM matches interpreter: unsigned saturating subtract i32
+  ---
+  duration_ms: 642.350284
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: signed saturating add i32
+ok 17 - LLVM matches interpreter: signed saturating add i32
+  ---
+  duration_ms: 676.54592
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: signed saturating subtract i32
+ok 18 - LLVM matches interpreter: signed saturating subtract i32
+  ---
+  duration_ms: 670.44081
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: absolute i64
+ok 19 - LLVM matches interpreter: absolute i64
+  ---
+  duration_ms: 649.440704
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: unsigned saturating add i64
+ok 20 - LLVM matches interpreter: unsigned saturating add i64
+  ---
+  duration_ms: 635.212675
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: unsigned saturating subtract i64
+ok 21 - LLVM matches interpreter: unsigned saturating subtract i64
+  ---
+  duration_ms: 638.236466
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: signed saturating add i64
+ok 22 - LLVM matches interpreter: signed saturating add i64
+  ---
+  duration_ms: 659.979547
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: signed saturating subtract i64
+ok 23 - LLVM matches interpreter: signed saturating subtract i64
+  ---
+  duration_ms: 739.961873
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: more than 256 functions
+ok 24 - LLVM matches interpreter: more than 256 functions
+  ---
+  duration_ms: 626.203431
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: quoted names preserve bindings
+ok 25 - LLVM matches interpreter: quoted names preserve bindings
+  ---
+  duration_ms: 429.63039
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: escaped quoted names
+ok 26 - LLVM matches interpreter: escaped quoted names
+  ---
+  duration_ms: 412.228559
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: string literal loads
+ok 27 - LLVM matches interpreter: string literal loads
+  ---
+  duration_ms: 455.120294
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: forward calls and recursion
+ok 28 - LLVM matches interpreter: forward calls and recursion
+  ---
+  duration_ms: 445.943201
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: replacements and loops
+ok 29 - LLVM matches interpreter: replacements and loops
+  ---
+  duration_ms: 495.433439
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: prefix and postfix increment replacements
+ok 30 - LLVM matches interpreter: prefix and postfix increment replacements
+  ---
+  duration_ms: 450.381432
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: mutual recursion
+ok 31 - LLVM matches interpreter: mutual recursion
+  ---
+  duration_ms: 434.368304
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: unsigned result and wrapping
+ok 32 - LLVM matches interpreter: unsigned result and wrapping
+  ---
+  duration_ms: 418.18794
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: live caller pointer return
+ok 33 - LLVM matches interpreter: live caller pointer return
+  ---
+  duration_ms: 419.324173
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: capture call destination before effects
+ok 34 - LLVM matches interpreter: capture call destination before effects
+  ---
+  duration_ms: 445.52007
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: division zero
+ok 35 - LLVM matches interpreter: division zero
+  ---
+  duration_ms: 424.099004
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: division overflow
+ok 36 - LLVM matches interpreter: division overflow
+  ---
+  duration_ms: 416.505094
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: remainder overflow
+ok 37 - LLVM matches interpreter: remainder overflow
+  ---
+  duration_ms: 414.404745
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: checked conversion
+ok 38 - LLVM matches interpreter: checked conversion
+  ---
+  duration_ms: 421.982818
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: reinterpretation and signed arithmetic
+ok 39 - LLVM matches interpreter: reinterpretation and signed arithmetic
+  ---
+  duration_ms: 424.230034
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: continue and break
+ok 40 - LLVM matches interpreter: continue and break
+  ---
+  duration_ms: 423.879482
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: break skips unentered sibling loops
+ok 41 - LLVM matches interpreter: break skips unentered sibling loops
+  ---
+  duration_ms: 413.256833
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: continue skips unentered sibling loops
+ok 42 - LLVM matches interpreter: continue skips unentered sibling loops
+  ---
+  duration_ms: 416.765632
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: initializers, type names and shadowing
+ok 43 - LLVM matches interpreter: initializers, type names and shadowing
+  ---
+  duration_ms: 417.655028
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: bare calls and call as an ordinary name
+ok 44 - LLVM matches interpreter: bare calls and call as an ordinary name
+  ---
+  duration_ms: 412.789846
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: replacement trap source mapping
+ok 45 - LLVM matches interpreter: replacement trap source mapping
+  ---
+  duration_ms: 422.923413
+  type: 'test'
+  ...
+# Subtest: LLVM matches interpreter: bounded output
+ok 46 - LLVM matches interpreter: bounded output
+  ---
+  duration_ms: 507.041672
+  type: 'test'
+  ...
+# Subtest: increment helper calls inline with a runtime pointer argument
+ok 47 - increment helper calls inline with a runtime pointer argument
+  ---
+  duration_ms: 16.034735
+  type: 'test'
+  ...
+# Subtest: functions are fully checked before effects
+ok 48 - functions are fully checked before effects
+  ---
+  duration_ms: 17.826917
+  type: 'test'
+  ...
+# Subtest: LLVM checks canonical foundation source before running passes
+ok 49 - LLVM checks canonical foundation source before running passes
+  ---
+  duration_ms: 19.870992
+  type: 'test'
+  ...
+# Subtest: scalar idioms exercise LLVM intrinsic legalization with runtime inputs
+ok 50 - scalar idioms exercise LLVM intrinsic legalization with runtime inputs
+  ---
+  duration_ms: 92.943894
+  type: 'test'
+  ...
+# Subtest: LLVM bytecode preserves imported effects and original module diagnostics
+ok 51 - LLVM bytecode preserves imported effects and original module diagnostics
+  ---
+  duration_ms: 103.830325
+  type: 'test'
+  ...
+# Subtest: LLVM bytecode preserves host signatures, nominal pointer types and public names
+ok 52 - LLVM bytecode preserves host signatures, nominal pointer types and public names
+  ---
+  duration_ms: 676.005193
+  type: 'test'
+  ...
+1..52
+# tests 52
+# suites 0
+# pass 52
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 39578.763949

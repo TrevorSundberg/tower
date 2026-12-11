@@ -1,0 +1,97 @@
+setup_ns=28805
+unit=0 path=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/tests/temporal_units/configured_right.tower source_identity=1 live=1
+unit=0 content_revision=1 content_hits=0 repair_formats=0
+unit=0 formats=1 backend_lowers=1 equal_ir=0 writes=2 product_bytes=9627
+unit=0 local_reused=0 local_rechecked=0
+unit=0 probe=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/tests/temporal_units/foundation_syntax.tower status=0 identity=0 size=0
+unit=0 probe=/home/agent/projects/tower/scaffolding/foundation_syntax.tower status=1 identity=2 size=5117
+unit=0 probe=/home/agent/projects/tower/scaffolding/bedrock.tower status=1 identity=3 size=4646
+unit=0 probe=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/tests/temporal_units/types.tower status=0 identity=0 size=0
+unit=0 probe=/home/agent/projects/tower/scaffolding/types.tower status=1 identity=4 size=1057
+unit=0 probe=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/tests/temporal_units/tower.tower status=0 identity=0 size=0
+unit=0 probe=/home/agent/projects/tower/scaffolding/tower.tower status=1 identity=5 size=11933
+unit=0 probe=/home/agent/projects/tower/scaffolding/foundation.tower status=1 identity=6 size=163
+unit=0 probe=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/compiler/semantic_module_cases/configured/right.tower status=1 identity=7 size=175
+unit=0 probe=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/compiler/semantic_module_cases/configured/library/module_properties.tower status=0 identity=0 size=0
+unit=0 probe=/home/agent/projects/tower/scaffolding/library/module_properties.tower status=1 identity=8 size=565
+unit=0 probe=/home/agent/projects/tower/scaffolding/library/tower.tower status=0 identity=0 size=0
+unit=0 probe=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/compiler/semantic_module_cases/configured/shared.tower status=1 identity=9 size=115
+unit=0 checks=1 bodies=6 lowers=7 emits=1 builds=1
+unit=1 path=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/compiler/semantic_module_cases/configured_request/stock/shared.tower source_identity=1 live=1
+unit=1 content_revision=1 content_hits=0 repair_formats=0
+unit=1 formats=1 backend_lowers=1 equal_ir=0 writes=2 product_bytes=2595
+unit=1 local_reused=0 local_rechecked=1
+unit=1 probe=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/compiler/semantic_module_cases/configured_request/stock/foundation_syntax.tower status=0 identity=0 size=0
+unit=1 probe=/home/agent/projects/tower/scaffolding/foundation_syntax.tower status=1 identity=2 size=5117
+unit=1 probe=/home/agent/projects/tower/scaffolding/bedrock.tower status=1 identity=3 size=4646
+unit=1 probe=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/compiler/semantic_module_cases/configured_request/stock/types.tower status=0 identity=0 size=0
+unit=1 probe=/home/agent/projects/tower/scaffolding/types.tower status=1 identity=4 size=1057
+unit=1 probe=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/compiler/semantic_module_cases/configured_request/stock/tower.tower status=0 identity=0 size=0
+unit=1 probe=/home/agent/projects/tower/scaffolding/tower.tower status=1 identity=5 size=11933
+unit=1 probe=/home/agent/projects/tower/scaffolding/foundation.tower status=1 identity=6 size=163
+unit=1 checks=1 bodies=3 lowers=4 emits=1 builds=1
+reply=1 ok=1 ns=1171297846 charged=10253442 histories=6050010
+unit=0 path=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/tests/temporal_units/configured_right.tower source_identity=1 live=1
+unit=0 content_revision=1 content_hits=1 repair_formats=0
+unit=0 formats=0 backend_lowers=0 equal_ir=0 writes=2 product_bytes=9627
+unit=0 local_reused=0 local_rechecked=0
+unit=0 probe=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/tests/temporal_units/foundation_syntax.tower status=0 identity=0 size=0
+unit=0 probe=/home/agent/projects/tower/scaffolding/foundation_syntax.tower status=1 identity=2 size=5117
+unit=0 probe=/home/agent/projects/tower/scaffolding/bedrock.tower status=1 identity=3 size=4646
+unit=0 probe=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/tests/temporal_units/types.tower status=0 identity=0 size=0
+unit=0 probe=/home/agent/projects/tower/scaffolding/types.tower status=1 identity=4 size=1057
+unit=0 probe=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/tests/temporal_units/tower.tower status=0 identity=0 size=0
+unit=0 probe=/home/agent/projects/tower/scaffolding/tower.tower status=1 identity=5 size=11933
+unit=0 probe=/home/agent/projects/tower/scaffolding/foundation.tower status=1 identity=6 size=163
+unit=0 probe=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/compiler/semantic_module_cases/configured/right.tower status=1 identity=7 size=175
+unit=0 probe=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/compiler/semantic_module_cases/configured/library/module_properties.tower status=0 identity=0 size=0
+unit=0 probe=/home/agent/projects/tower/scaffolding/library/module_properties.tower status=1 identity=8 size=565
+unit=0 probe=/home/agent/projects/tower/scaffolding/library/tower.tower status=0 identity=0 size=0
+unit=0 probe=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/compiler/semantic_module_cases/configured/shared.tower status=1 identity=9 size=115
+unit=0 checks=0 bodies=0 lowers=0 emits=0 builds=1
+unit=1 path=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/compiler/semantic_module_cases/configured_request/stock/shared.tower source_identity=1 live=1
+unit=1 content_revision=1 content_hits=1 repair_formats=0
+unit=1 formats=0 backend_lowers=0 equal_ir=0 writes=2 product_bytes=2595
+unit=1 local_reused=1 local_rechecked=0
+unit=1 probe=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/compiler/semantic_module_cases/configured_request/stock/foundation_syntax.tower status=0 identity=0 size=0
+unit=1 probe=/home/agent/projects/tower/scaffolding/foundation_syntax.tower status=1 identity=2 size=5117
+unit=1 probe=/home/agent/projects/tower/scaffolding/bedrock.tower status=1 identity=3 size=4646
+unit=1 probe=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/compiler/semantic_module_cases/configured_request/stock/types.tower status=0 identity=0 size=0
+unit=1 probe=/home/agent/projects/tower/scaffolding/types.tower status=1 identity=4 size=1057
+unit=1 probe=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/compiler/semantic_module_cases/configured_request/stock/tower.tower status=0 identity=0 size=0
+unit=1 probe=/home/agent/projects/tower/scaffolding/tower.tower status=1 identity=5 size=11933
+unit=1 probe=/home/agent/projects/tower/scaffolding/foundation.tower status=1 identity=6 size=163
+unit=1 checks=0 bodies=0 lowers=0 emits=0 builds=1
+reply=2 ok=1 ns=1653356 charged=10253442 histories=6050010
+unit=0 path=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/tests/temporal_units/configured_right.tower source_identity=1 live=1
+unit=0 content_revision=1 content_hits=1 repair_formats=0
+unit=0 formats=0 backend_lowers=0 equal_ir=0 writes=2 product_bytes=9627
+unit=0 local_reused=0 local_rechecked=0
+unit=0 probe=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/tests/temporal_units/foundation_syntax.tower status=0 identity=0 size=0
+unit=0 probe=/home/agent/projects/tower/scaffolding/foundation_syntax.tower status=1 identity=2 size=5117
+unit=0 probe=/home/agent/projects/tower/scaffolding/bedrock.tower status=1 identity=3 size=4646
+unit=0 probe=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/tests/temporal_units/types.tower status=0 identity=0 size=0
+unit=0 probe=/home/agent/projects/tower/scaffolding/types.tower status=1 identity=4 size=1057
+unit=0 probe=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/tests/temporal_units/tower.tower status=0 identity=0 size=0
+unit=0 probe=/home/agent/projects/tower/scaffolding/tower.tower status=1 identity=5 size=11933
+unit=0 probe=/home/agent/projects/tower/scaffolding/foundation.tower status=1 identity=6 size=163
+unit=0 probe=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/compiler/semantic_module_cases/configured/right.tower status=1 identity=7 size=175
+unit=0 probe=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/compiler/semantic_module_cases/configured/library/module_properties.tower status=0 identity=0 size=0
+unit=0 probe=/home/agent/projects/tower/scaffolding/library/module_properties.tower status=1 identity=8 size=565
+unit=0 probe=/home/agent/projects/tower/scaffolding/library/tower.tower status=0 identity=0 size=0
+unit=0 probe=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/compiler/semantic_module_cases/configured/shared.tower status=1 identity=9 size=115
+unit=0 checks=0 bodies=0 lowers=0 emits=0 builds=1
+unit=1 path=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/compiler/semantic_module_cases/configured_request/stock/shared.tower source_identity=1 live=1
+unit=1 content_revision=1 content_hits=1 repair_formats=0
+unit=1 formats=0 backend_lowers=0 equal_ir=0 writes=2 product_bytes=2595
+unit=1 local_reused=1 local_rechecked=0
+unit=1 probe=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/compiler/semantic_module_cases/configured_request/stock/foundation_syntax.tower status=0 identity=0 size=0
+unit=1 probe=/home/agent/projects/tower/scaffolding/foundation_syntax.tower status=1 identity=2 size=5117
+unit=1 probe=/home/agent/projects/tower/scaffolding/bedrock.tower status=1 identity=3 size=4646
+unit=1 probe=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/compiler/semantic_module_cases/configured_request/stock/types.tower status=0 identity=0 size=0
+unit=1 probe=/home/agent/projects/tower/scaffolding/types.tower status=1 identity=4 size=1057
+unit=1 probe=/home/agent/projects/.modules-consumption.oPy6hp4C/checked/scaffolding/compiler/semantic_module_cases/configured_request/stock/tower.tower status=0 identity=0 size=0
+unit=1 probe=/home/agent/projects/tower/scaffolding/tower.tower status=1 identity=5 size=11933
+unit=1 probe=/home/agent/projects/tower/scaffolding/foundation.tower status=1 identity=6 size=163
+unit=1 checks=0 bodies=0 lowers=0 emits=0 builds=1
+reply=3 ok=1 ns=990997 charged=10253442 histories=6050010

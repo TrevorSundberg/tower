@@ -1,0 +1,6 @@
+extern fn read_module_option(field: i32*): i32;
+
+fn observed_option(): i32 {
+    var copy = Setting.value.unused;
+    return read_module_option(&copy);
+}

@@ -1,0 +1,43 @@
+Native, ASan and TSan core checks passed in 112s (including builds)
+Starting release phase: WASI setup
+Release phase completed in 0s: WASI setup
+Starting release phase: commit hook checks
+Starting release phase: IDE reactor and tests
+Starting release phase: bootstrap comparison
+Release phase completed in 6s: commit hook checks
+Starting release phase: language checks
+Release phase completed in 51s: IDE reactor and tests
+Starting release phase: linker handoffs
+Release phase completed in 32s: linker handoffs
+Starting release phase: portable reactor
+Release phase completed in 10s: portable reactor
+Starting release phase: threaded reactor
+Release phase completed in 109s: bootstrap comparison
+Release phase completed in 32s: threaded reactor
+Starting release phase: LLVM reactors and compiler packaging
+Release phase completed in 14s: LLVM reactors and compiler packaging
+Starting release phase: site target packs
+Release phase completed in 3s: site target packs
+Starting release phase: browser installation
+Release phase completed in 1s: browser installation
+Starting release phase: site packaging
+Release phase completed in 159s: language checks
+Starting release phase: hosted ELF
+Release phase completed in 14s: hosted ELF
+Starting release phase: WASI tests
+Release phase completed in 8s: WASI tests
+Starting release phase: Windows and Apple package handoffs
+Release phase completed in 56s: site packaging
+Starting release phase: Playwright
+Starting release phase: native and target link checks
+Release phase completed in 55s: native and target link checks
+Starting release phase: Node tests
+Release phase completed in 535s: Node tests
+Starting release phase: browser exports
+Release phase completed in 0s: browser exports
+Starting release phase: deployment verification
+Release phase completed in 100s: deployment verification
+  215 passed (13.4m)
+Release phase completed in 806s: Playwright
+Timeout has been exceeded
+Finished: ABORTED

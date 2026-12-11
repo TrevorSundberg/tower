@@ -1,0 +1,5 @@
+pending=after cba68c71924e7d2201556d16233c6190998385c2 finishes on the idle machine
+start=2026-12-11T00:21:36Z
+pin=864e3a8e8d5f09f5103544c1bceee135965052ef
+exit=1
+reason=compiler rejected staging a binding whose address escaped

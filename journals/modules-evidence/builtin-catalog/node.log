@@ -1,0 +1,37 @@
+TAP version 13
+# Subtest: deployment bundles remove stale backends, require complete packs and checksum all assets
+ok 1 - deployment bundles remove stale backends, require complete packs and checksum all assets
+  ---
+  duration_ms: 4606.198864
+  type: 'test'
+  ...
+# Verified 193 emitted asset hashes and CNAME
+# Verified 20 catalog examples
+# Rejected missing required threads
+# Rejected missing declared compiler support archive
+# Rejected missing required compiler project
+# Rejected incomplete target inputs with a present cross compiler
+# Verified 181 emitted asset hashes and CNAME
+# Optional capabilities absent; stale assets removed
+# Rejected missing required backends
+# Subtest: compile, input, and disposal preserve source and stdin revision boundaries
+ok 2 - compile, input, and disposal preserve source and stdin revision boundaries
+  ---
+  duration_ms: 2544.531811
+  type: 'test'
+  ...
+# Subtest: browser lowerer links the editable byte inspector and retains counted UTF-8 input
+ok 3 - browser lowerer links the editable byte inspector and retains counted UTF-8 input
+  ---
+  duration_ms: 1803.890301
+  type: 'test'
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 3
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4871.787965

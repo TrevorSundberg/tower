@@ -1,0 +1,8 @@
+import tower;
+
+// Link separately so the consumer has to preserve pointer identity at the ABI.
+export fn observed_field(first: i32*, selected: i32*): i32 {
+    if first == selected { return 100 + *selected; }
+    return 200 + *selected;
+}
+

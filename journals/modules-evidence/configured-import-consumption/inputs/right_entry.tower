@@ -1,0 +1,2 @@
+import right;
+export fn observed_right(): i32 { return right_answer(); }

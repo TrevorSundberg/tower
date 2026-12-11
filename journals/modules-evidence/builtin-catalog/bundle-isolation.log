@@ -1,0 +1,11 @@
+
+Running 2 tests using 2 workers
+
+(node:260336) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:260337) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  1 [desktop] › tests/browser/isolation-navigation.spec.mjs:3:1 › the first same-tab navigation survives isolation worker activation (316ms)
+  ✓  2 [mobile] › tests/browser/isolation-navigation.spec.mjs:3:1 › the first same-tab navigation survives isolation worker activation (358ms)
+
+  2 passed (740ms)

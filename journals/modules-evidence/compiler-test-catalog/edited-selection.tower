@@ -1,0 +1,3 @@
+import tower;
+import catalog_output;
+fn write_extra_fixture(): void { write_catalog_path("tests/modules_catalog_probe.tower"); }

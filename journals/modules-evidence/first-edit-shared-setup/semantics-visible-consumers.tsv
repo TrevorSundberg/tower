@@ -1,0 +1,11 @@
+subtree_percent	first_non_resolver_caller
+7.00	tower.fn.sem_body_tree
+2.90	tower.fn.sem_enum_operand
+1.04	tower.fn.sem_declaration_waiting
+0.67	tower.fn.sem_type
+0.64	work_kernel_execute
+0.38	tower.fn.sem_value_binding_named
+0.05	tower.fn.sem_declaration_location
+0.01	tower.fn.sem_declaration_type_projection
+0.00	tower.fn.sem_lookup
+0.00	tower.fn.sem_source_write

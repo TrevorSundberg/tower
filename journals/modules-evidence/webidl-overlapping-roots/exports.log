@@ -1,0 +1,4 @@
+[
+  { name: 'inner_project_entry', kind: 'function' },
+  { name: 'outer_project_entry', kind: 'function' }
+]

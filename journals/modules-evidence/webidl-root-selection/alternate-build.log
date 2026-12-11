@@ -1,0 +1,2 @@
+Cannot read grammar module: /tmp/modules-webidl-root.wuD3jtQH/root/foundation.tower
+/usr/bin/env /home/agent/.cache/tower/precommit/builds/native/towerc /home/agent/.cache/tower/precommit/source/scaffolding/tests/webgpu/linked_entries/check.tower --jobs 1 --foundation /tmp/modules-webidl-root.wuD3jtQH/root/foundation.tower --target wasm32-unknown-unknown --webidl --providers /tmp/modules-webidl-root.wuD3jtQH/root/library/graphics/providers/catalog.tower --depfile /tmp/modules-webidl-root.wuD3jtQH/fresh/check.wasm.d -o /tmp/modules-webidl-root.wuD3jtQH/fresh/check.wasm 

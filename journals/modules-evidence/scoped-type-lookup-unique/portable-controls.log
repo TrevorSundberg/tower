@@ -1,0 +1,94 @@
+TAP version 13
+# Subtest: reused host replaces a complete project library without retaining removed capabilities
+ok 1 - reused host replaces a complete project library without retaining removed capabilities
+  ---
+  duration_ms: 1245.641366
+  type: 'test'
+  ...
+# Subtest: cold wrapper imports use the project files and restore the active entry after a failed install
+ok 2 - cold wrapper imports use the project files and restore the active entry after a failed install
+  ---
+  duration_ms: 329.487906
+  type: 'test'
+  ...
+# Subtest: Tower, Foundation and Bedrock work under ordinary renamed paths
+ok 3 - Tower, Foundation and Bedrock work under ordinary renamed paths
+  ---
+  duration_ms: 648.381113
+  type: 'test'
+  ...
+# Subtest: tower uses ordinary nearest-file lookup and invalidates cached resolutions after edits
+ok 4 - tower uses ordinary nearest-file lookup and invalidates cached resolutions after edits
+  ---
+  duration_ms: 1268.080758
+  type: 'test'
+  ...
+# Subtest: tower has no privileged fallback or exemption from import cycles
+ok 5 - tower has no privileged fallback or exemption from import cycles
+  ---
+  duration_ms: 244.666971
+  type: 'test'
+  ...
+# Subtest: dotted and quoted paths share module identity, effects and imported bindings
+ok 6 - dotted and quoted paths share module identity, effects and imported bindings
+  ---
+  duration_ms: 708.175192
+  type: 'test'
+  ...
+# Subtest: relative strings are anchored to their importer and normalize either separator
+ok 7 - relative strings are anchored to their importer and normalize either separator
+  ---
+  duration_ms: 555.632136
+  type: 'test'
+  ...
+# Subtest: import formatting preserves dotted segments and literal dots, with canonical slash paths
+ok 8 - import formatting preserves dotted segments and literal dots, with canonical slash paths
+  ---
+  duration_ms: 618.730296
+  type: 'test'
+  ...
+# Subtest: dotted imports reject empty segments and report errors from the selected file
+ok 9 - dotted imports reject empty segments and report errors from the selected file
+  ---
+  duration_ms: 559.251767
+  type: 'test'
+  ...
+# Subtest: saved Bedrock grammars with direct identifier imports remain usable
+ok 10 - saved Bedrock grammars with direct identifier imports remain usable
+  ---
+  duration_ms: 255.27359
+  type: 'test'
+  ...
+# Subtest: each leading dot moves up one directory, including aliases and cached grammars
+ok 11 - each leading dot moves up one directory, including aliases and cached grammars
+  ---
+  duration_ms: 561.351268
+  type: 'test'
+  ...
+# Subtest: leading-dot imports never fall back to library paths
+ok 12 - leading-dot imports never fall back to library paths
+  ---
+  duration_ms: 254.294473
+  type: 'test'
+  ...
+# Subtest: quoted imports use the exact complete filename and case, including arbitrary user names
+ok 13 - quoted imports use the exact complete filename and case, including arbitrary user names
+  ---
+  duration_ms: 636.811319
+  type: 'test'
+  ...
+# Subtest: parent import terms, comments and aliases survive repeated formatting
+ok 14 - parent import terms, comments and aliases survive repeated formatting
+  ---
+  duration_ms: 597.911939
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 8826.244022

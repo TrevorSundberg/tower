@@ -1,0 +1,12 @@
+import tower;
+extern fn observed_left(): i32;
+extern fn observed_right(): i32;
+extern fn atoi(text: u8*): i32;
+extern fn puts(text: u8*): i32;
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 { return 2; }
+    if observed_left() != atoi(argv[1]) || observed_right() != atoi(argv[2]) { return 1; }
+    puts("Both configured imports returned their expected values.");
+    return 0;
+}

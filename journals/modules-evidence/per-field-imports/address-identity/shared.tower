@@ -1,0 +1,14 @@
+import library.module_properties;
+import options;
+
+extern fn observed_field(first: i32*, selected: i32*): i32;
+
+fn report(): i32 {
+    var local = property_value(FieldOptions, Setting);
+    var selected = &local.first;
+    if comptime(property_value(FieldOptions, Setting).select_second) {
+        selected = &local.second;
+    }
+    return observed_field(&local.first, selected);
+}
+

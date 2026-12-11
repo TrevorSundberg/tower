@@ -1,0 +1,35 @@
+Starting release phase: WASI setup
+Release phase completed in 0s: WASI setup
+Starting release phase: IDE reactor and tests
+Starting release phase: threaded reactor
+Core lane native-inputs exited 0 in 43s
+Release phase completed in 47s: threaded reactor
+Starting release phase: WASI tests
+Release phase completed in 66s: IDE reactor and tests
+Starting release phase: portable reactor
+Release phase completed in 12s: portable reactor
+Starting release phase: LLVM reactors and compiler packaging
+Release phase completed in 67s: LLVM reactors and compiler packaging
+Starting release phase: site target packs
+Release phase completed in 6s: site target packs
+Starting release phase: browser installation
+Release phase completed in 2s: browser installation
+Starting release phase: site packaging
+Release phase completed in 150s: WASI tests
+Core lane address exited 0 in 160s
+Release phase completed in 60s: site packaging
+Starting release phase: Playwright
+Core lane thread exited 0 in 219s
+Core lane native exited 0 in 337s
+Native, ASan and TSan core checks passed in 337s (including builds)
+Starting release phase: native and target link checks
+Starting release phase: commit hook checks
+Release phase completed in 6s: commit hook checks
+Starting release phase: language checks
+Release phase completed in 48s: native and target link checks
+Starting release phase: Node tests
+Release phase completed in 248s: language checks
+Starting release phase: hosted ELF
+Release phase completed in 24s: hosted ELF
+Starting release phase: Windows and Apple package handoffs
+Verified windows-tooling inputs at /home/agent/.cache/tower/precommit/source/build/platform-handoffs/02bc7053c76b241e15aad89ab9176f5cbe3a2fe4/windows-tooling

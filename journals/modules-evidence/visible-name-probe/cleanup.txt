@@ -1,0 +1,1 @@
+The two reproducible probe binaries matched probe-products.sha256 before cleanup. The source patch, compiler and link commands, three-pair measurements and sampled profile remain here.

@@ -1,0 +1,10 @@
+base=4964b71799c3cff2a5ac16e806db25dde80e5bc4
+source_tree=31e66b541044f712cd585e8071244bd5f7ff3d69
+command=taskset -c 6 bash scaffolding/tests/native_opcodes/run.sh BOOTSTRAP OUTPUT wasm32-unknown-unknown
+start=2026-12-10T23:53:47Z
+original	3935270 us
+edited	3929628 us
+clean	3926945 us
+identical_products=25
+end=2026-12-10T23:53:59Z
+exit=0

@@ -1,0 +1,428 @@
+oracle revision=0 wall_ns=2129 cpu_ns=1861 bytes=3
+cold_wall_ns=98587 cpu_ns=97342 guest=64 recorder_rows=65 retained=38608 edges=115
+row=1 kind=21 detail=0 control=0 previous_effect=0 allocation=0 extent=0 value=11
+row=2 kind=14 detail=95284112468648 control=0 previous_effect=0 allocation=0 extent=0 value=11
+row=3 kind=14 detail=95284112468407 control=0 previous_effect=0 allocation=0 extent=0 value=28
+row=4 kind=14 detail=95284112468659 control=0 previous_effect=0 allocation=0 extent=0 value=2
+row=5 kind=14 detail=95284112468664 control=0 previous_effect=0 allocation=0 extent=0 value=4
+row=6 kind=14 detail=95284112468668 control=0 previous_effect=0 allocation=0 extent=0 value=2
+row=7 kind=14 detail=95284112468435 control=0 previous_effect=0 allocation=0 extent=0 value=28
+row=8 kind=14 detail=95284112468463 control=0 previous_effect=0 allocation=0 extent=0 value=25
+row=9 kind=0 detail=0 control=0 previous_effect=0 allocation=0 extent=0 value=0
+row=10 kind=0 detail=0 control=0 previous_effect=0 allocation=0 extent=0 value=95284112468648
+row=11 kind=0 detail=0 control=0 previous_effect=0 allocation=0 extent=0 value=11
+row=12 kind=2 detail=1 control=0 previous_effect=0 allocation=2 extent=11 value=11
+edge consumer=12 operand=0 producer=9 lane=8
+edge consumer=12 operand=1 producer=10 lane=8
+edge consumer=12 operand=2 producer=11 lane=8
+edge consumer=12 operand=3 producer=1 lane=8
+row=13 kind=1 detail=0 control=0 previous_effect=0 allocation=2 extent=0 value=40
+input_row=13 read=12 allocation_offset=0
+row=14 kind=1 detail=1 control=0 previous_effect=0 allocation=2 extent=1 value=50
+input_row=14 read=12 allocation_offset=1
+row=15 kind=1 detail=2 control=0 previous_effect=0 allocation=2 extent=2 value=43
+input_row=15 read=12 allocation_offset=2
+row=16 kind=1 detail=3 control=0 previous_effect=0 allocation=2 extent=3 value=51
+input_row=16 read=12 allocation_offset=3
+row=17 kind=1 detail=4 control=0 previous_effect=0 allocation=2 extent=4 value=41
+input_row=17 read=12 allocation_offset=4
+row=18 kind=1 detail=5 control=0 previous_effect=0 allocation=2 extent=5 value=42
+input_row=18 read=12 allocation_offset=5
+row=19 kind=1 detail=6 control=0 previous_effect=0 allocation=2 extent=6 value=40
+input_row=19 read=12 allocation_offset=6
+row=20 kind=1 detail=7 control=0 previous_effect=0 allocation=2 extent=7 value=55
+input_row=20 read=12 allocation_offset=7
+row=21 kind=1 detail=8 control=0 previous_effect=0 allocation=2 extent=8 value=45
+input_row=21 read=12 allocation_offset=8
+row=22 kind=1 detail=9 control=0 previous_effect=0 allocation=2 extent=9 value=52
+input_row=22 read=12 allocation_offset=9
+row=23 kind=1 detail=10 control=0 previous_effect=0 allocation=2 extent=10 value=41
+input_row=23 read=12 allocation_offset=10
+row=24 kind=0 detail=0 control=0 previous_effect=0 allocation=0 extent=0 value=11
+row=25 kind=22 detail=2 control=0 previous_effect=0 allocation=0 extent=1 value=1
+edge consumer=25 operand=0 producer=12 lane=8
+edge consumer=25 operand=1 producer=24 lane=8
+row=26 kind=9 detail=3 control=0 previous_effect=0 allocation=0 extent=0 value=1
+edge consumer=26 operand=0 producer=25 lane=8
+row=27 kind=0 detail=0 control=26 previous_effect=0 allocation=0 extent=0 value=95284112468648
+row=28 kind=4 detail=6 control=26 previous_effect=0 allocation=2 extent=1 value=40
+edge consumer=28 operand=0 producer=27 lane=8
+edge consumer=28 operand=1 producer=13 lane=8
+row=29 kind=0 detail=0 control=26 previous_effect=0 allocation=0 extent=0 value=40
+row=30 kind=22 detail=7 control=26 previous_effect=0 allocation=0 extent=1 value=1
+edge consumer=30 operand=0 producer=28 lane=8
+edge consumer=30 operand=1 producer=29 lane=8
+row=31 kind=9 detail=8 control=26 previous_effect=0 allocation=0 extent=0 value=1
+edge consumer=31 operand=0 producer=30 lane=8
+row=32 kind=0 detail=0 control=31 previous_effect=0 allocation=0 extent=0 value=95284112468649
+row=33 kind=4 detail=11 control=31 previous_effect=0 allocation=2 extent=1 value=50
+edge consumer=33 operand=0 producer=32 lane=8
+edge consumer=33 operand=1 producer=14 lane=8
+row=34 kind=0 detail=0 control=31 previous_effect=0 allocation=0 extent=0 value=198
+row=35 kind=22 detail=12 control=31 previous_effect=0 allocation=0 extent=8 value=248
+edge consumer=35 operand=0 producer=33 lane=8
+edge consumer=35 operand=1 producer=34 lane=8
+row=36 kind=0 detail=0 control=31 previous_effect=0 allocation=0 extent=0 value=246
+row=37 kind=22 detail=13 control=31 previous_effect=0 allocation=0 extent=1 value=0
+edge consumer=37 operand=0 producer=35 lane=8
+edge consumer=37 operand=1 producer=36 lane=8
+row=38 kind=9 detail=14 control=31 previous_effect=0 allocation=0 extent=0 value=0
+edge consumer=38 operand=0 producer=37 lane=8
+row=39 kind=0 detail=0 control=38 previous_effect=0 allocation=0 extent=0 value=95284112468650
+row=40 kind=4 detail=17 control=38 previous_effect=0 allocation=2 extent=1 value=43
+edge consumer=40 operand=0 producer=39 lane=8
+edge consumer=40 operand=1 producer=15 lane=8
+row=41 kind=0 detail=0 control=38 previous_effect=0 allocation=0 extent=0 value=43
+row=42 kind=22 detail=18 control=38 previous_effect=0 allocation=0 extent=1 value=1
+edge consumer=42 operand=0 producer=40 lane=8
+edge consumer=42 operand=1 producer=41 lane=8
+row=43 kind=9 detail=19 control=38 previous_effect=0 allocation=0 extent=0 value=1
+edge consumer=43 operand=0 producer=42 lane=8
+row=44 kind=0 detail=0 control=43 previous_effect=0 allocation=0 extent=0 value=95284112468651
+row=45 kind=4 detail=22 control=43 previous_effect=0 allocation=2 extent=1 value=51
+edge consumer=45 operand=0 producer=44 lane=8
+edge consumer=45 operand=1 producer=16 lane=8
+row=46 kind=0 detail=0 control=43 previous_effect=0 allocation=0 extent=0 value=198
+row=47 kind=22 detail=23 control=43 previous_effect=0 allocation=0 extent=8 value=249
+edge consumer=47 operand=0 producer=45 lane=8
+edge consumer=47 operand=1 producer=46 lane=8
+row=48 kind=0 detail=0 control=43 previous_effect=0 allocation=0 extent=0 value=246
+row=49 kind=22 detail=24 control=43 previous_effect=0 allocation=0 extent=1 value=0
+edge consumer=49 operand=0 producer=47 lane=8
+edge consumer=49 operand=1 producer=48 lane=8
+row=50 kind=9 detail=25 control=43 previous_effect=0 allocation=0 extent=0 value=0
+edge consumer=50 operand=0 producer=49 lane=8
+row=51 kind=0 detail=0 control=50 previous_effect=0 allocation=0 extent=0 value=95284112468652
+row=52 kind=4 detail=28 control=50 previous_effect=0 allocation=2 extent=1 value=41
+edge consumer=52 operand=0 producer=51 lane=8
+edge consumer=52 operand=1 producer=17 lane=8
+row=53 kind=0 detail=0 control=50 previous_effect=0 allocation=0 extent=0 value=41
+row=54 kind=22 detail=29 control=50 previous_effect=0 allocation=0 extent=1 value=1
+edge consumer=54 operand=0 producer=52 lane=8
+edge consumer=54 operand=1 producer=53 lane=8
+row=55 kind=9 detail=30 control=50 previous_effect=0 allocation=0 extent=0 value=1
+edge consumer=55 operand=0 producer=54 lane=8
+row=56 kind=0 detail=0 control=55 previous_effect=0 allocation=0 extent=0 value=208
+row=57 kind=22 detail=33 control=55 previous_effect=0 allocation=0 extent=8 value=3
+edge consumer=57 operand=0 producer=45 lane=8
+edge consumer=57 operand=1 producer=56 lane=8
+row=58 kind=0 detail=0 control=55 previous_effect=0 allocation=0 extent=0 value=208
+row=59 kind=22 detail=34 control=55 previous_effect=0 allocation=0 extent=8 value=2
+edge consumer=59 operand=0 producer=33 lane=8
+edge consumer=59 operand=1 producer=58 lane=8
+row=60 kind=0 detail=0 control=55 previous_effect=0 allocation=0 extent=0 value=95284112468659
+row=61 kind=5 detail=35 control=55 previous_effect=0 allocation=4 extent=1 value=2
+edge consumer=61 operand=0 producer=59 lane=8
+edge consumer=61 operand=1 producer=60 lane=8
+row=62 kind=0 detail=0 control=55 previous_effect=0 allocation=0 extent=0 value=95284112468660
+row=63 kind=5 detail=36 control=55 previous_effect=0 allocation=4 extent=1 value=3
+edge consumer=63 operand=0 producer=57 lane=8
+edge consumer=63 operand=1 producer=62 lane=8
+row=64 kind=0 detail=0 control=55 previous_effect=0 allocation=0 extent=0 value=95284112468660
+row=65 kind=4 detail=37 control=55 previous_effect=0 allocation=4 extent=1 value=3
+edge consumer=65 operand=0 producer=64 lane=8
+edge consumer=65 operand=1 producer=63 lane=0
+row=66 kind=0 detail=0 control=55 previous_effect=0 allocation=0 extent=0 value=95284112468659
+row=67 kind=4 detail=38 control=55 previous_effect=0 allocation=4 extent=1 value=2
+edge consumer=67 operand=0 producer=66 lane=8
+edge consumer=67 operand=1 producer=61 lane=0
+row=68 kind=22 detail=39 control=55 previous_effect=0 allocation=0 extent=32 value=2
+edge consumer=68 operand=0 producer=67 lane=8
+row=69 kind=22 detail=40 control=55 previous_effect=0 allocation=0 extent=32 value=3
+edge consumer=69 operand=0 producer=65 lane=8
+row=70 kind=22 detail=41 control=55 previous_effect=0 allocation=0 extent=32 value=5
+edge consumer=70 operand=0 producer=68 lane=8
+edge consumer=70 operand=1 producer=69 lane=8
+row=71 kind=0 detail=0 control=55 previous_effect=0 allocation=0 extent=0 value=95284112468664
+row=72 kind=5 detail=42 control=55 previous_effect=0 allocation=5 extent=4 value=5
+edge consumer=72 operand=0 producer=70 lane=8
+edge consumer=72 operand=1 producer=71 lane=8
+row=73 kind=0 detail=0 control=55 previous_effect=0 allocation=0 extent=0 value=95284112468653
+row=74 kind=4 detail=43 control=55 previous_effect=0 allocation=2 extent=1 value=42
+edge consumer=74 operand=0 producer=73 lane=8
+edge consumer=74 operand=1 producer=18 lane=8
+row=75 kind=0 detail=0 control=55 previous_effect=0 allocation=0 extent=0 value=42
+row=76 kind=22 detail=44 control=55 previous_effect=0 allocation=0 extent=1 value=1
+edge consumer=76 operand=0 producer=74 lane=8
+edge consumer=76 operand=1 producer=75 lane=8
+row=77 kind=9 detail=45 control=55 previous_effect=0 allocation=0 extent=0 value=1
+edge consumer=77 operand=0 producer=76 lane=8
+row=78 kind=0 detail=0 control=77 previous_effect=0 allocation=0 extent=0 value=95284112468654
+row=79 kind=4 detail=48 control=77 previous_effect=0 allocation=2 extent=1 value=40
+edge consumer=79 operand=0 producer=78 lane=8
+edge consumer=79 operand=1 producer=19 lane=8
+row=80 kind=0 detail=0 control=77 previous_effect=0 allocation=0 extent=0 value=40
+row=81 kind=22 detail=49 control=77 previous_effect=0 allocation=0 extent=1 value=1
+edge consumer=81 operand=0 producer=79 lane=8
+edge consumer=81 operand=1 producer=80 lane=8
+row=82 kind=9 detail=50 control=77 previous_effect=0 allocation=0 extent=0 value=1
+edge consumer=82 operand=0 producer=81 lane=8
+row=83 kind=0 detail=0 control=82 previous_effect=0 allocation=0 extent=0 value=95284112468655
+row=84 kind=4 detail=53 control=82 previous_effect=0 allocation=2 extent=1 value=55
+edge consumer=84 operand=0 producer=83 lane=8
+edge consumer=84 operand=1 producer=20 lane=8
+row=85 kind=0 detail=0 control=82 previous_effect=0 allocation=0 extent=0 value=198
+row=86 kind=22 detail=54 control=82 previous_effect=0 allocation=0 extent=8 value=253
+edge consumer=86 operand=0 producer=84 lane=8
+edge consumer=86 operand=1 producer=85 lane=8
+row=87 kind=0 detail=0 control=82 previous_effect=0 allocation=0 extent=0 value=246
+row=88 kind=22 detail=55 control=82 previous_effect=0 allocation=0 extent=1 value=0
+edge consumer=88 operand=0 producer=86 lane=8
+edge consumer=88 operand=1 producer=87 lane=8
+row=89 kind=9 detail=56 control=82 previous_effect=0 allocation=0 extent=0 value=0
+edge consumer=89 operand=0 producer=88 lane=8
+row=90 kind=0 detail=0 control=89 previous_effect=0 allocation=0 extent=0 value=95284112468656
+row=91 kind=4 detail=59 control=89 previous_effect=0 allocation=2 extent=1 value=45
+edge consumer=91 operand=0 producer=90 lane=8
+edge consumer=91 operand=1 producer=21 lane=8
+row=92 kind=0 detail=0 control=89 previous_effect=0 allocation=0 extent=0 value=45
+row=93 kind=22 detail=60 control=89 previous_effect=0 allocation=0 extent=1 value=1
+edge consumer=93 operand=0 producer=91 lane=8
+edge consumer=93 operand=1 producer=92 lane=8
+row=94 kind=9 detail=61 control=89 previous_effect=0 allocation=0 extent=0 value=1
+edge consumer=94 operand=0 producer=93 lane=8
+row=95 kind=0 detail=0 control=94 previous_effect=0 allocation=0 extent=0 value=95284112468657
+row=96 kind=4 detail=64 control=94 previous_effect=0 allocation=2 extent=1 value=52
+edge consumer=96 operand=0 producer=95 lane=8
+edge consumer=96 operand=1 producer=22 lane=8
+row=97 kind=0 detail=0 control=94 previous_effect=0 allocation=0 extent=0 value=198
+row=98 kind=22 detail=65 control=94 previous_effect=0 allocation=0 extent=8 value=250
+edge consumer=98 operand=0 producer=96 lane=8
+edge consumer=98 operand=1 producer=97 lane=8
+row=99 kind=0 detail=0 control=94 previous_effect=0 allocation=0 extent=0 value=246
+row=100 kind=22 detail=66 control=94 previous_effect=0 allocation=0 extent=1 value=0
+edge consumer=100 operand=0 producer=98 lane=8
+edge consumer=100 operand=1 producer=99 lane=8
+row=101 kind=9 detail=67 control=94 previous_effect=0 allocation=0 extent=0 value=0
+edge consumer=101 operand=0 producer=100 lane=8
+row=102 kind=0 detail=0 control=101 previous_effect=0 allocation=0 extent=0 value=95284112468658
+row=103 kind=4 detail=70 control=101 previous_effect=0 allocation=2 extent=1 value=41
+edge consumer=103 operand=0 producer=102 lane=8
+edge consumer=103 operand=1 producer=23 lane=8
+row=104 kind=0 detail=0 control=101 previous_effect=0 allocation=0 extent=0 value=41
+row=105 kind=22 detail=71 control=101 previous_effect=0 allocation=0 extent=1 value=1
+edge consumer=105 operand=0 producer=103 lane=8
+edge consumer=105 operand=1 producer=104 lane=8
+row=106 kind=9 detail=72 control=101 previous_effect=0 allocation=0 extent=0 value=1
+edge consumer=106 operand=0 producer=105 lane=8
+row=107 kind=0 detail=0 control=106 previous_effect=0 allocation=0 extent=0 value=208
+row=108 kind=22 detail=75 control=106 previous_effect=0 allocation=0 extent=8 value=4
+edge consumer=108 operand=0 producer=96 lane=8
+edge consumer=108 operand=1 producer=107 lane=8
+row=109 kind=0 detail=0 control=106 previous_effect=0 allocation=0 extent=0 value=208
+row=110 kind=22 detail=76 control=106 previous_effect=0 allocation=0 extent=8 value=7
+edge consumer=110 operand=0 producer=84 lane=8
+edge consumer=110 operand=1 producer=109 lane=8
+row=111 kind=0 detail=0 control=106 previous_effect=0 allocation=0 extent=0 value=95284112468668
+row=112 kind=5 detail=77 control=106 previous_effect=0 allocation=6 extent=1 value=7
+edge consumer=112 operand=0 producer=110 lane=8
+edge consumer=112 operand=1 producer=111 lane=8
+row=113 kind=0 detail=0 control=106 previous_effect=0 allocation=0 extent=0 value=95284112468669
+row=114 kind=5 detail=78 control=106 previous_effect=0 allocation=6 extent=1 value=4
+edge consumer=114 operand=0 producer=108 lane=8
+edge consumer=114 operand=1 producer=113 lane=8
+row=115 kind=0 detail=0 control=106 previous_effect=0 allocation=0 extent=0 value=95284112468669
+row=116 kind=4 detail=79 control=106 previous_effect=0 allocation=6 extent=1 value=4
+edge consumer=116 operand=0 producer=115 lane=8
+edge consumer=116 operand=1 producer=114 lane=0
+row=117 kind=0 detail=0 control=106 previous_effect=0 allocation=0 extent=0 value=95284112468668
+row=118 kind=4 detail=80 control=106 previous_effect=0 allocation=6 extent=1 value=7
+edge consumer=118 operand=0 producer=117 lane=8
+edge consumer=118 operand=1 producer=112 lane=0
+row=119 kind=22 detail=81 control=106 previous_effect=0 allocation=0 extent=32 value=7
+edge consumer=119 operand=0 producer=118 lane=8
+row=120 kind=22 detail=82 control=106 previous_effect=0 allocation=0 extent=32 value=4
+edge consumer=120 operand=0 producer=116 lane=8
+row=121 kind=22 detail=83 control=106 previous_effect=0 allocation=0 extent=32 value=3
+edge consumer=121 operand=0 producer=119 lane=8
+edge consumer=121 operand=1 producer=120 lane=8
+row=122 kind=0 detail=0 control=106 previous_effect=0 allocation=0 extent=0 value=95284112468664
+row=123 kind=4 detail=84 control=106 previous_effect=0 allocation=5 extent=4 value=5
+edge consumer=123 operand=0 producer=122 lane=8
+edge consumer=123 operand=1 producer=72 lane=0
+edge consumer=123 operand=2 producer=72 lane=1
+edge consumer=123 operand=3 producer=72 lane=2
+edge consumer=123 operand=4 producer=72 lane=3
+row=124 kind=22 detail=85 control=106 previous_effect=0 allocation=0 extent=32 value=15
+edge consumer=124 operand=0 producer=121 lane=8
+edge consumer=124 operand=1 producer=123 lane=8
+row=125 kind=22 detail=86 control=106 previous_effect=0 allocation=0 extent=64 value=15
+edge consumer=125 operand=0 producer=124 lane=8
+row=126 kind=0 detail=0 control=106 previous_effect=0 allocation=0 extent=0 value=0
+row=127 kind=0 detail=0 control=106 previous_effect=0 allocation=0 extent=0 value=8
+row=128 kind=10 detail=87 control=106 previous_effect=12 allocation=0 extent=0 value=0
+edge consumer=128 operand=0 producer=126 lane=8
+edge consumer=128 operand=1 producer=125 lane=8
+edge consumer=128 operand=2 producer=127 lane=8
+row=129 kind=13 detail=88 control=106 previous_effect=0 allocation=0 extent=0 value=0
+oracle revision=1 wall_ns=548 cpu_ns=306 bytes=3
+mark revision=1 row=128 stream=1 old=0 old_length=2 new=0 new_length=2
+revision=1 wall_ns=15409 cpu_ns=15026 guest=13 edges=16 validated=11 changed_memory=3 retained=38608
+dispatch revision=1 row=45 site=22 value=56
+dispatch revision=1 row=47 site=23 value=254
+dispatch revision=1 row=49 site=24 value=0
+dispatch revision=1 row=57 site=33 value=8
+dispatch revision=1 row=63 site=36 value=8
+dispatch revision=1 row=65 site=37 value=8
+dispatch revision=1 row=69 site=40 value=8
+dispatch revision=1 row=70 site=41 value=10
+dispatch revision=1 row=72 site=42 value=10
+dispatch revision=1 row=123 site=84 value=10
+dispatch revision=1 row=124 site=85 value=30
+dispatch revision=1 row=125 site=86 value=30
+dispatch revision=1 row=128 site=87 value=0
+oracle revision=2 wall_ns=420 cpu_ns=220 bytes=3
+revision=2 wall_ns=612 cpu_ns=377 guest=0 edges=0 validated=11 changed_memory=0 retained=38608
+oracle revision=3 wall_ns=424 cpu_ns=222 bytes=3
+mark revision=3 row=128 stream=1 old=0 old_length=2 new=0 new_length=2
+revision=3 wall_ns=12858 cpu_ns=12616 guest=13 edges=16 validated=11 changed_memory=3 retained=38608
+dispatch revision=3 row=45 site=22 value=51
+dispatch revision=3 row=47 site=23 value=249
+dispatch revision=3 row=49 site=24 value=0
+dispatch revision=3 row=57 site=33 value=3
+dispatch revision=3 row=63 site=36 value=3
+dispatch revision=3 row=65 site=37 value=3
+dispatch revision=3 row=69 site=40 value=3
+dispatch revision=3 row=70 site=41 value=5
+dispatch revision=3 row=72 site=42 value=5
+dispatch revision=3 row=123 site=84 value=5
+dispatch revision=3 row=124 site=85 value=15
+dispatch revision=3 row=125 site=86 value=15
+dispatch revision=3 row=128 site=87 value=0
+oracle revision=4 wall_ns=425 cpu_ns=223 bytes=3
+mark revision=4 row=128 stream=1 old=0 old_length=1 new=0 new_length=1
+revision=4 wall_ns=12714 cpu_ns=12456 guest=11 edges=11 validated=11 changed_memory=2 retained=38608
+dispatch revision=4 row=84 site=53 value=57
+dispatch revision=4 row=86 site=54 value=255
+dispatch revision=4 row=88 site=55 value=0
+dispatch revision=4 row=110 site=76 value=9
+dispatch revision=4 row=112 site=77 value=9
+dispatch revision=4 row=118 site=80 value=9
+dispatch revision=4 row=119 site=81 value=9
+dispatch revision=4 row=121 site=83 value=5
+dispatch revision=4 row=124 site=85 value=25
+dispatch revision=4 row=125 site=86 value=25
+dispatch revision=4 row=128 site=87 value=0
+oracle revision=5 wall_ns=433 cpu_ns=232 bytes=3
+mark revision=5 row=128 stream=1 old=0 old_length=1 new=0 new_length=1
+revision=5 wall_ns=13757 cpu_ns=13458 guest=11 edges=11 validated=11 changed_memory=2 retained=38608
+dispatch revision=5 row=84 site=53 value=55
+dispatch revision=5 row=86 site=54 value=253
+dispatch revision=5 row=88 site=55 value=0
+dispatch revision=5 row=110 site=76 value=7
+dispatch revision=5 row=112 site=77 value=7
+dispatch revision=5 row=118 site=80 value=7
+dispatch revision=5 row=119 site=81 value=7
+dispatch revision=5 row=121 site=83 value=3
+dispatch revision=5 row=124 site=85 value=15
+dispatch revision=5 row=125 site=86 value=15
+dispatch revision=5 row=128 site=87 value=0
+oracle revision=6 wall_ns=435 cpu_ns=233 bytes=3
+mark revision=6 row=128 stream=1 old=0 old_length=2 new=0 new_length=2
+revision=6 wall_ns=21953 cpu_ns=21688 guest=35 edges=41 validated=11 changed_memory=9 retained=38608
+dispatch revision=6 row=33 site=11 value=56
+dispatch revision=6 row=35 site=12 value=254
+dispatch revision=6 row=37 site=13 value=0
+dispatch revision=6 row=45 site=22 value=57
+dispatch revision=6 row=47 site=23 value=255
+dispatch revision=6 row=49 site=24 value=0
+dispatch revision=6 row=57 site=33 value=9
+dispatch revision=6 row=59 site=34 value=8
+dispatch revision=6 row=61 site=35 value=8
+dispatch revision=6 row=63 site=36 value=9
+dispatch revision=6 row=65 site=37 value=9
+dispatch revision=6 row=67 site=38 value=8
+dispatch revision=6 row=68 site=39 value=8
+dispatch revision=6 row=69 site=40 value=9
+dispatch revision=6 row=70 site=41 value=17
+dispatch revision=6 row=72 site=42 value=17
+dispatch revision=6 row=84 site=53 value=54
+dispatch revision=6 row=86 site=54 value=252
+dispatch revision=6 row=88 site=55 value=0
+dispatch revision=6 row=96 site=64 value=50
+dispatch revision=6 row=98 site=65 value=248
+dispatch revision=6 row=100 site=66 value=0
+dispatch revision=6 row=108 site=75 value=2
+dispatch revision=6 row=110 site=76 value=6
+dispatch revision=6 row=112 site=77 value=6
+dispatch revision=6 row=114 site=78 value=2
+dispatch revision=6 row=116 site=79 value=2
+dispatch revision=6 row=118 site=80 value=6
+dispatch revision=6 row=119 site=81 value=6
+dispatch revision=6 row=120 site=82 value=2
+dispatch revision=6 row=121 site=83 value=4
+dispatch revision=6 row=123 site=84 value=17
+dispatch revision=6 row=124 site=85 value=68
+dispatch revision=6 row=125 site=86 value=68
+dispatch revision=6 row=128 site=87 value=0
+oracle revision=7 wall_ns=448 cpu_ns=244 bytes=3
+mark revision=7 row=128 stream=1 old=0 old_length=2 new=0 new_length=2
+revision=7 wall_ns=17836 cpu_ns=17567 guest=35 edges=41 validated=11 changed_memory=9 retained=38608
+dispatch revision=7 row=33 site=11 value=50
+dispatch revision=7 row=35 site=12 value=248
+dispatch revision=7 row=37 site=13 value=0
+dispatch revision=7 row=45 site=22 value=51
+dispatch revision=7 row=47 site=23 value=249
+dispatch revision=7 row=49 site=24 value=0
+dispatch revision=7 row=57 site=33 value=3
+dispatch revision=7 row=59 site=34 value=2
+dispatch revision=7 row=61 site=35 value=2
+dispatch revision=7 row=63 site=36 value=3
+dispatch revision=7 row=65 site=37 value=3
+dispatch revision=7 row=67 site=38 value=2
+dispatch revision=7 row=68 site=39 value=2
+dispatch revision=7 row=69 site=40 value=3
+dispatch revision=7 row=70 site=41 value=5
+dispatch revision=7 row=72 site=42 value=5
+dispatch revision=7 row=84 site=53 value=55
+dispatch revision=7 row=86 site=54 value=253
+dispatch revision=7 row=88 site=55 value=0
+dispatch revision=7 row=96 site=64 value=52
+dispatch revision=7 row=98 site=65 value=250
+dispatch revision=7 row=100 site=66 value=0
+dispatch revision=7 row=108 site=75 value=4
+dispatch revision=7 row=110 site=76 value=7
+dispatch revision=7 row=112 site=77 value=7
+dispatch revision=7 row=114 site=78 value=4
+dispatch revision=7 row=116 site=79 value=4
+dispatch revision=7 row=118 site=80 value=7
+dispatch revision=7 row=119 site=81 value=7
+dispatch revision=7 row=120 site=82 value=4
+dispatch revision=7 row=121 site=83 value=3
+dispatch revision=7 row=123 site=84 value=5
+dispatch revision=7 row=124 site=85 value=15
+dispatch revision=7 row=125 site=86 value=15
+dispatch revision=7 row=128 site=87 value=0
+oracle revision=9 wall_ns=437 cpu_ns=234 bytes=2
+mark revision=9 row=128 stream=1 old=0 old_length=2 new=0 new_length=2
+mark revision=9 row=128 stream=1 old=2 old_length=1 new=2 new_length=0
+revision=9 wall_ns=11329 cpu_ns=11086 guest=11 edges=11 validated=11 changed_memory=2 retained=38608
+dispatch revision=9 row=84 site=53 value=53
+dispatch revision=9 row=86 site=54 value=251
+dispatch revision=9 row=88 site=55 value=0
+dispatch revision=9 row=110 site=76 value=5
+dispatch revision=9 row=112 site=77 value=5
+dispatch revision=9 row=118 site=80 value=5
+dispatch revision=9 row=119 site=81 value=5
+dispatch revision=9 row=121 site=83 value=1
+dispatch revision=9 row=124 site=85 value=5
+dispatch revision=9 row=125 site=86 value=5
+dispatch revision=9 row=128 site=87 value=0
+oracle revision=10 wall_ns=429 cpu_ns=226 bytes=3
+mark revision=10 row=128 stream=1 old=0 old_length=2 new=0 new_length=2
+mark revision=10 row=128 stream=1 old=2 old_length=0 new=2 new_length=1
+revision=10 wall_ns=14366 cpu_ns=14122 guest=11 edges=11 validated=11 changed_memory=2 retained=38608
+dispatch revision=10 row=84 site=53 value=55
+dispatch revision=10 row=86 site=54 value=253
+dispatch revision=10 row=88 site=55 value=0
+dispatch revision=10 row=110 site=76 value=7
+dispatch revision=10 row=112 site=77 value=7
+dispatch revision=10 row=118 site=80 value=7
+dispatch revision=10 row=119 site=81 value=7
+dispatch revision=10 row=121 site=83 value=3
+dispatch revision=10 row=124 site=85 value=15
+dispatch revision=10 row=125 site=86 value=15
+dispatch revision=10 row=128 site=87 value=0
+oracle revision=8 wall_ns=436 cpu_ns=239 bytes=3
+revision=8 wall_ns=587 cpu_ns=336 guest=0 edges=0 validated=11 changed_memory=0 retained=38608
+rejected branch, stale publication and false producer controls passed

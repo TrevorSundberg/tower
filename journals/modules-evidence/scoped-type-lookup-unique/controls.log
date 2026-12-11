@@ -1,0 +1,16 @@
+previous unique {"stdout":"37\n","wasm":"0fac17aa4cfb3cd718f9a22327c72f513151b645c917058e334428931394115e"}
+previous direct {"stdout":"4\n","wasm":"6b8aabc6c9d14c799b6f09c1be20e4f36de74d4576d15e7d21ae236cab3cd25a"}
+previous local {"stdout":"9\n","wasm":"53db45bc9efc57e45a1455e64e781b1c0fedef61ec21e03c039fff1e99b78849"}
+previous alias {"stdout":"1\n","wasm":"0da2989fa88ace4c8d60d43a88e9c5d708ae8fd78383f1400d08115aff4de7e7"}
+previous ambiguous {"file":"ambiguous.tower","offset":50,"error":"Ambiguous imported type 'Collision'; use an import alias"}
+previous hidden {"file":"hidden.tower","offset":50,"error":"Unknown type 'Hidden'"}
+previous missing {"file":"missing.tower","offset":35,"error":"Unknown type 'Absent'"}
+previous qualified {"file":"qualified.tower","offset":49,"error":"Unknown module variable 'Hidden'"}
+candidate unique {"stdout":"37\n","wasm":"0fac17aa4cfb3cd718f9a22327c72f513151b645c917058e334428931394115e"}
+candidate direct {"stdout":"4\n","wasm":"6b8aabc6c9d14c799b6f09c1be20e4f36de74d4576d15e7d21ae236cab3cd25a"}
+candidate local {"stdout":"9\n","wasm":"53db45bc9efc57e45a1455e64e781b1c0fedef61ec21e03c039fff1e99b78849"}
+candidate alias {"stdout":"1\n","wasm":"0da2989fa88ace4c8d60d43a88e9c5d708ae8fd78383f1400d08115aff4de7e7"}
+candidate ambiguous {"file":"ambiguous.tower","offset":50,"error":"Ambiguous imported type 'Collision'; use an import alias"}
+candidate hidden {"file":"hidden.tower","offset":50,"error":"Unknown type 'Hidden'"}
+candidate missing {"file":"missing.tower","offset":35,"error":"Unknown type 'Absent'"}
+candidate qualified {"file":"qualified.tower","offset":49,"error":"Unknown module variable 'Hidden'"}

@@ -1,0 +1,2 @@
+/home/agent/projects/tower/bootstrap/linux-x64/towerc /tmp/modules-webidl-entry-identity.naXETh1u/stock/scaffolding/examples/shader_compute/scene_mip/browser.tower --jobs 1 --foundation /tmp/modules-webidl-entry-identity.naXETh1u/stock/scaffolding/foundation.tower --target wasm32-unknown-unknown \
+    --webidl --providers /tmp/modules-webidl-entry-identity.naXETh1u/stock/scaffolding/library/graphics/providers/catalog.tower --depfile scene_mip.wasm.d -o scene_mip.wasm

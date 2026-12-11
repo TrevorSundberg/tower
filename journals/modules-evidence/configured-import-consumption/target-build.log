@@ -1,0 +1,7 @@
+[1/3] Generating retained-unit-driver.o
+[2/3] Generating retained-unit-platform.o
+[3/3] Linking CXX executable tower-retained-units
+FAILED: tower-retained-units 
+: && "/home/agent/.cache/tower/precommit/source/bootstrap/linux-x64/towerc" --jobs 1 --link-executable -Wl,--export-dynamic-symbol=work_thread_entry -Wl,--export-dynamic-symbol=backend_register_targets -Wl,--export-dynamic-symbol=backend_thread_entry retained-unit-driver.o retained-unit-platform.o tower-compiler-parser-nodes.o tower-compiler-parser-format.o tower-compiler-parser-integration.o tower-compiler-template-build.o tower-compiler-syntax-host.o tower-shared-graph-components.o tower-compiler-semantics.o tower-compiler-frontend-units.o tower-compiler-entities.o tower-shared-lifecycle.o tower-compiler-legacy.o runtime-legacy-storage.o tower-compiler-utf8.o tower-compiler-bytes.o tower-compiler-interpreter.o tower-backend-native.o backend_registry_runtime.o tower-backend-linker.o tower-backend-macho.o tower-backend-cli-linker.o tower-backend-hosted-elf.o -o tower-retained-units  -Wl,-rpath,/usr/lib/llvm-19/lib  libtower-compiler-memory.a  /usr/lib/llvm-19/lib/libLLVM.so.1  -ldl && :
+Link failed: duplicate ELF symbol: temporal_record_region
+ninja: build stopped: subcommand failed.

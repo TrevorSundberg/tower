@@ -1,0 +1,91 @@
+utc	cpu_usec	throttled_usec	live_chromium	browser_pass	browser_fail	checkpoint
+2026-12-11T04:52:32Z	243862968252	13808062178	0	0	0	
+2026-12-11T04:52:42Z	243887086833	13808062178	0	0	0	
+2026-12-11T04:52:52Z	243901400445	13808062178	0	0	0	
+2026-12-11T04:53:03Z	243949957040	13808118437	0	0	0	Starting release phase: threaded reactor
+2026-12-11T04:53:13Z	244025104405	13810923224	0	0	0	Starting release phase: threaded reactor
+2026-12-11T04:53:23Z	244102151155	13814127488	0	0	0	Starting release phase: threaded reactor
+2026-12-11T04:53:33Z	244157103131	13814629594	0	0	0	Starting release phase: threaded reactor
+2026-12-11T04:53:43Z	244214572790	13815957720	0	0	0	Starting release phase: WASI tests
+2026-12-11T04:53:53Z	244291654863	13819266326	0	0	0	Starting release phase: WASI tests
+2026-12-11T04:54:03Z	244367963981	13822063182	0	0	0	Starting release phase: portable reactor
+2026-12-11T04:54:13Z	244444978382	13825061987	0	0	0	Starting release phase: portable reactor
+2026-12-11T04:54:23Z	244522050000	13827954970	0	0	0	8/8 Test #283: tower-graph-temporal ...................   Passed    1.18 sec
+2026-12-11T04:54:33Z	244599206350	13830936909	0	0	0	5/6 Test #289: tower-temporal-heap-checkpoint ..............   Passed    1.59 sec
+2026-12-11T04:54:43Z	244676311708	13834161920	0	0	0	1/1 Test #239: tower-compiler-source-opcodes ....   Passed    6.44 sec
+2026-12-11T04:54:53Z	244753472712	13837398434	0	0	0	1/1 Test #239: tower-compiler-source-opcodes ....   Passed    6.44 sec
+2026-12-11T04:55:03Z	244830572952	13840566689	0	0	0	1/1 Test #239: tower-compiler-source-opcodes ....   Passed    6.44 sec
+2026-12-11T04:55:13Z	244905273476	13842432679	0	0	0	1/1 Test #239: tower-compiler-source-opcodes ....   Passed    6.44 sec
+2026-12-11T04:55:23Z	244978021141	13844418486	0	0	0	Starting release phase: site target packs
+2026-12-11T04:55:33Z	245044621697	13844975685	0	0	0	Starting release phase: site packaging
+2026-12-11T04:55:43Z	245121805946	13848453405	6	0	0	Starting release phase: site packaging
+2026-12-11T04:55:53Z	245198792533	13852070577	6	0	0	Starting release phase: site packaging
+2026-12-11T04:56:03Z	245275894623	13855542910	6	0	0	Starting release phase: site packaging
+2026-12-11T04:56:13Z	245352649494	13858856986	6	0	0	Release phase completed in 150s: WASI tests
+2026-12-11T04:56:23Z	245406462968	13859140756	0	0	0	 2/79 Test #27: tower-parser-format-direct-jobs-1 .......................   Passed    3.39 sec
+2026-12-11T04:56:33Z	245475769241	13860616730	28	0	0	17/79 Test #23: tower-selected-entity_store_native_test-native-jobs-1 ...   Passed    2.52 sec
+2026-12-11T04:56:43Z	245552886264	13864852789	27	3	0	32/79 Test #11: tower-utility-bytes-jobs-1 ..............................   Passed    2.64 sec
+2026-12-11T04:56:53Z	245630004231	13867715494	28	5	0	33/79 Test #37: tower-structure-reuse-direct-jobs-4 .....................   Passed   10.75 sec
+2026-12-11T04:57:03Z	245707111711	13870859191	29	7	0	33/79 Test #37: tower-structure-reuse-direct-jobs-4 .....................   Passed   10.75 sec
+2026-12-11T04:57:13Z	245784183688	13873659687	20	13	0	35/79 Test #26: tower-parser-format-owner-jobs-4 ........................   Passed    8.80 sec
+2026-12-11T04:57:24Z	245861205147	13876720602	27	15	0	36/79 Test #28: tower-parser-format-direct-jobs-4 .......................   Passed    7.50 sec
+2026-12-11T04:57:34Z	245937017321	13879140796	27	18	0	38/79 Test #39: tower-reader-owner-jobs-4 ...............................   Passed    6.31 sec
+2026-12-11T04:57:44Z	246010274691	13880158740	28	21	0	40/79 Test #52: tower-validation-direct-jobs-4 ..........................   Passed    4.20 sec
+2026-12-11T04:57:54Z	246085803410	13882383630	28	23	0	43/79 Test #74: tower-lr-grammar-direct-jobs-4 ..........................   Passed    5.82 sec
+2026-12-11T04:58:04Z	246162901746	13886167790	28	24	0	44/79 Test #47: tower-live-replacements-direct-jobs-4 ...................   Passed    6.62 sec
+2026-12-11T04:58:14Z	246239983794	13889300059	28	27	0	46/79 Test #24: tower-selected-entity_store_native_test-native-jobs-4 ...   Passed    4.73 sec
+2026-12-11T04:58:24Z	246317052870	13893375345	28	29	0	48/79 Test #57: tower-selected-syntax_emission_test-jobs-4 ..............   Passed    4.64 sec
+2026-12-11T04:58:34Z	246393967270	13895921112	28	32	0	51/79 Test #67: tower-lexicon-owner-jobs-4 ..............................   Passed    2.68 sec
+2026-12-11T04:58:44Z	246469119397	13897639194	27	35	0	54/79 Test #69: tower-lexicon-direct-jobs-4 .............................   Passed    2.32 sec
+2026-12-11T04:58:54Z	246545884597	13900117286	28	37	0	57/79 Test #33: tower-syntax-nodes-direct-jobs-4 ........................   Passed    3.35 sec
+2026-12-11T04:59:04Z	246621863647	13902702092	28	38	0	60/79 Test #10: tower-utility-utf8_boundary_test-jobs-4 .................   Passed    2.72 sec
+2026-12-11T04:59:14Z	246698949158	13906187861	28	38	0	67/79 Test #75: tower-lr-analysis .......................................   Passed    0.57 sec
+2026-12-11T04:59:24Z	246775937717	13909202121	28	39	0	1/1 Test #21: tower-selected-decimal-text-jobs-1 ...   Passed    1.64 sec
+2026-12-11T04:59:34Z	246853016536	13912561105	28	39	0	1/1 Test #29: tower-selected-float-text-jobs-1 ...   Passed    2.38 sec
+2026-12-11T04:59:44Z	246930157674	13916076059	28	40	0	1/1 Test #33: tower-selected-float-text-round-trips-jobs-1 ...   Passed    1.93 sec
+2026-12-11T04:59:54Z	247006947338	13919472438	28	40	0	1/1 Test #36: tower-selected-float-text-round-trips-direct-jobs-4 ...   Passed    3.89 sec
+2026-12-11T05:00:04Z	247084034120	13922643597	28	41	0	Starting release phase: Node tests
+2026-12-11T05:00:14Z	247161173542	13925919518	27	42	0	Starting release phase: Node tests
+2026-12-11T05:00:24Z	247238309295	13929260432	28	43	0	Starting release phase: Node tests
+2026-12-11T05:00:34Z	247315468627	13933009846	28	44	0	Starting release phase: Node tests
+2026-12-11T05:00:44Z	247392548007	13936742471	28	44	0	Starting release phase: Node tests
+2026-12-11T05:00:54Z	247469669702	13940414030	28	44	0	Starting release phase: Node tests
+2026-12-11T05:01:04Z	247546766814	13944059112	30	45	0	Starting release phase: Node tests
+2026-12-11T05:01:14Z	247623875498	13947525581	30	45	0	Starting release phase: Node tests
+2026-12-11T05:01:24Z	247700989861	13951339475	26	47	0	Starting release phase: Node tests
+2026-12-11T05:01:34Z	247778092203	13957485051	28	47	0	Starting release phase: Node tests
+2026-12-11T05:01:45Z	247855294092	13960940910	26	50	0	Starting release phase: Node tests
+2026-12-11T05:01:55Z	247932434824	13964817105	27	53	0	Starting release phase: Node tests
+2026-12-11T05:02:05Z	248009530822	13968519748	24	56	0	Starting release phase: Node tests
+2026-12-11T05:02:15Z	248086431376	13972220914	28	58	0	Starting release phase: Node tests
+2026-12-11T05:02:25Z	248163197391	13975920038	28	60	0	Starting release phase: Node tests
+2026-12-11T05:02:35Z	248240358462	13979198439	28	61	0	Starting release phase: Node tests
+2026-12-11T05:02:45Z	248317351483	13982526325	28	65	0	Starting release phase: Node tests
+2026-12-11T05:02:55Z	248394441102	13985401059	28	65	0	Starting release phase: Node tests
+2026-12-11T05:03:05Z	248471543916	13989592627	28	68	0	Starting release phase: Node tests
+2026-12-11T05:03:15Z	248548628331	13993590601	27	71	0	Starting release phase: Node tests
+2026-12-11T05:03:25Z	248625715253	13996819700	28	73	0	Starting release phase: Node tests
+2026-12-11T05:03:35Z	248702819322	14003607146	27	75	0	Starting release phase: hosted ELF
+2026-12-11T05:03:45Z	248779919752	14006802062	28	79	0	Starting release phase: hosted ELF
+2026-12-11T05:03:55Z	248856965965	14009573694	28	80	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:04:05Z	248933730128	14011664037	28	82	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:04:15Z	249010526268	14014573916	28	86	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:04:25Z	249086981319	14017060320	28	88	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:04:35Z	249164174985	14020960316	28	89	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:04:45Z	249240771697	14024128122	28	91	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:04:55Z	249317900775	14027471579	28	93	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:05:05Z	249395015505	14030814639	28	94	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:05:15Z	249472134197	14033992252	28	96	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:05:25Z	249549259802	14036924182	27	99	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:05:35Z	249626341164	14039951898	28	102	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:05:45Z	249703420733	14043334529	28	105	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:05:56Z	249780536308	14046653931	26	107	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:06:06Z	249857634450	14050465440	28	110	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:06:16Z	249934791092	14054206113	28	111	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:06:26Z	250011890789	14057828431	28	111	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:06:36Z	250088977064	14061101920	28	113	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:06:46Z	250166044901	14063746532	28	119	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:06:56Z	250243134814	14066680624	28	120	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:07:06Z	250320307246	14069593903	28	122	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:07:16Z	250397320744	14073132381	28	126	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:07:26Z	250474435884	14075477172	27	130	0	Starting release phase: Windows and Apple package handoffs

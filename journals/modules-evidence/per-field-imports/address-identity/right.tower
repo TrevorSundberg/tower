@@ -1,0 +1,7 @@
+import library.module_properties;
+import options;
+import shared(Setting) as configured;
+
+var Setting: module_property(FieldOptions) = {value: {first: 7, second: 7, select_second: true}};
+fn right_value(): i32 { return configured.report(); }
+

@@ -1,0 +1,16 @@
+/home/agent/projects/tower/.git/modules-qualification/configured-import-consumption/right.direct.trace:unit=0 checks=1 bodies=6 lowers=7 emits=1 builds=1
+/home/agent/projects/tower/.git/modules-qualification/configured-import-consumption/right.direct.trace:reply=1 ok=1 ns=739023106 charged=0 histories=0
+/home/agent/projects/tower/.git/modules-qualification/configured-import-consumption/left.direct.trace:unit=0 checks=1 bodies=8 lowers=9 emits=1 builds=1
+/home/agent/projects/tower/.git/modules-qualification/configured-import-consumption/left.direct.trace:reply=1 ok=1 ns=765053031 charged=0 histories=0
+/home/agent/projects/tower/.git/modules-qualification/configured-import-consumption/right.program.trace:unit=0 checks=1 bodies=6 lowers=7 emits=1 builds=1
+/home/agent/projects/tower/.git/modules-qualification/configured-import-consumption/right.program.trace:reply=1 ok=1 ns=1171297846 charged=10253442 histories=6050010
+/home/agent/projects/tower/.git/modules-qualification/configured-import-consumption/right.program.trace:unit=0 checks=0 bodies=0 lowers=0 emits=0 builds=1
+/home/agent/projects/tower/.git/modules-qualification/configured-import-consumption/right.program.trace:reply=2 ok=1 ns=1653356 charged=10253442 histories=6050010
+/home/agent/projects/tower/.git/modules-qualification/configured-import-consumption/right.program.trace:unit=0 checks=0 bodies=0 lowers=0 emits=0 builds=1
+/home/agent/projects/tower/.git/modules-qualification/configured-import-consumption/right.program.trace:reply=3 ok=1 ns=990997 charged=10253442 histories=6050010
+/home/agent/projects/tower/.git/modules-qualification/configured-import-consumption/left.program.trace:unit=0 checks=1 bodies=8 lowers=9 emits=1 builds=1
+/home/agent/projects/tower/.git/modules-qualification/configured-import-consumption/left.program.trace:reply=1 ok=1 ns=1320545006 charged=10329414 histories=6082301
+/home/agent/projects/tower/.git/modules-qualification/configured-import-consumption/left.program.trace:unit=0 checks=1 bodies=8 lowers=9 emits=1 builds=2
+/home/agent/projects/tower/.git/modules-qualification/configured-import-consumption/left.program.trace:reply=2 ok=1 ns=461477522 charged=10329414 histories=6082301
+/home/agent/projects/tower/.git/modules-qualification/configured-import-consumption/left.program.trace:unit=0 checks=1 bodies=8 lowers=9 emits=1 builds=3
+/home/agent/projects/tower/.git/modules-qualification/configured-import-consumption/left.program.trace:reply=3 ok=1 ns=448102059 charged=10329414 histories=6082301

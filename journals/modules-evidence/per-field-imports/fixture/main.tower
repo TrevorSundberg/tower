@@ -1,0 +1,6 @@
+import tower;
+import left;
+import right;
+
+print(left_answer());
+print(right_answer());

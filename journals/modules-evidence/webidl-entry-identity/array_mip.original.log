@@ -1,0 +1,5 @@
+mkdir -p .mip
+printf '%s\n' 'import "/tmp/modules-webidl-entry-identity.naXETh1u/stock/scaffolding/examples/shader_compute/array_mip/browser.tower";' 'import "/tmp/modules-webidl-entry-identity.naXETh1u/stock/scaffolding/examples/shader_compute/array_mip/installed_level.tower";' > .mip/installed.tower.tmp
+mv .mip/installed.tower.tmp .mip/installed.tower
+/home/agent/projects/tower/bootstrap/linux-x64/towerc .mip/installed.tower --jobs 1 --foundation /tmp/modules-webidl-entry-identity.naXETh1u/stock/scaffolding/foundation.tower --target wasm32-unknown-unknown \
+    --webidl --providers /tmp/modules-webidl-entry-identity.naXETh1u/stock/scaffolding/library/graphics/providers/catalog.tower --depfile mip.wasm.d -o mip.wasm

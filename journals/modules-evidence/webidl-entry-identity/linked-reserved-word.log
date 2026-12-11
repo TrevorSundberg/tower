@@ -1,0 +1,3 @@
+"/home/agent/projects/tower/bootstrap/linux-x64/towerc" "/tmp/modules-webidl-entry-identity.naXETh1u/candidate/scaffolding/tests/webgpu/linked_entries/webidl_project.tower" --depfile "linked_entries.wasm.project.d" -o "linked_entries.wasm.project"
+/tmp/modules-webidl-entry-identity.naXETh1u/candidate/scaffolding/tests/webgpu/linked_entries/selection_check.tower:19:34: /tmp/modules-webidl-entry-identity.naXETh1u/candidate/scaffolding/tests/webgpu/linked_entries/selection_check.tower: Unexpected 'expected'. Expected Identifier.
+make: *** [/tmp/modules-webidl-entry-identity.naXETh1u/candidate/scaffolding/examples/shader_compute/webidl_guest.mk:13: linked_entries.wasm.project] Error 1

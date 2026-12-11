@@ -1,0 +1,21 @@
+-- The C compiler identification is Clang 19.1.7
+-- The CXX compiler identification is Clang 19.1.7
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/lib/llvm-19/bin/clang - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/lib/llvm-19/bin/clang++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /home/agent/projects/.modules-compiler-fixtures.m5USyyry/tools
+[1/5] Generating runtime-bind.o, runtime_bind
+[2/5] Generating guest-host-library-unbound.ll, guest-host-library.ll
+[3/5] Generating guest-host-library.o
+[4/5] Generating build_tools.o, build_tools
+[5/5] cd /home/agent/projects/.modules-compiler-fixtures.m5USyyry/tools && /home/agent/projects/.modules-compiler-fixtures.m5USyyry/tools/build_tools /home/agent/projects/tower/bootstrap/linux-x64/towerc /home/agent/projects/tower /home/agent/projects/.modules-compiler-fixtures.m5USyyry/tools/bin /home/agent/projects/.modules-compiler-fixtures.m5USyyry/tools/guest-host-library.o 1 package_compiler_project
+/home/agent/projects/.modules-compiler-fixtures.m5USyyry/tools/bin/package_compiler_project

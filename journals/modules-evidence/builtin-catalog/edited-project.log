@@ -1,0 +1,12 @@
+0
+0
+0
+tower
+Unmapped required compiler project dependency:
+/home/agent/.cache/tower/precommit/source/scaffolding/bedrock.tower
+Cannot collect Tower unit source/dependencies:
+/home/agent/.cache/tower/precommit/source/build/browser-wasi/tower-compiler-ide.o
+Cannot collect compiler link inputs:
+/home/agent/.cache/tower/wasi-sdk/wasi-sdk-34.0-x86_64-linux/bin/../share/wasi-sysroot/lib/wasm32-wasip1/crt1-reactor.o
+Compiler project packaging failed. Staged outputs, if present, remain at:
+/home/agent/projects/.modules-catalog.H3jIkJ/edited-package/.compiler_project_CexqIc

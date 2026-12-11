@@ -1,0 +1,44 @@
+set -euo pipefail
+repo=$PWD
+ev="$repo/.git/modules-qualification/ecs-fixture-13f7da566"
+mkdir -p "$ev"
+w=$(mktemp -d /tmp/modules-matrix.XXXXXXXX)
+trap 'rc=$?; cd "$repo"; find "$w" -depth -delete; printf "exit=%s\nend=%s\n" "$rc" "$(date -u +%FT%TZ)" >>"$ev/result"' EXIT
+printf 'tree=%s\nbase=%s\nstart=%s\n' "$(git write-tree)" "$(git rev-parse HEAD)" "$(date -u +%FT%TZ)" >"$ev/result"
+cp -a --reflink=auto scaffolding "$w/"
+export MATRIX_SRC="$w" MATRIX_EVIDENCE="$ev"
+python3 - <<'PY'
+import os,re,difflib
+from pathlib import Path
+w=Path(os.environ['MATRIX_SRC']);e=Path(os.environ['MATRIX_EVIDENCE'])
+patch=[]
+for base in ['entity_pages','entity_tables']:
+ p=Path('scaffolding/tests')/(base+'.tower');orig=p.read_text();s=orig
+ if base=='entity_pages':
+  sizes={150:132,200:176,80:65,79:64,161:131,160:130,441:372}
+  for a,b in sizes.items():s=re.sub(r'(?<!\w)'+str(a)+r'(?!\w)',str(b),s)
+  needle='    var leased=entity_component_add(existing,type);'
+  s=s.replace(needle,'    check(a[0].page!=a[64].page && b[0].page!=b[64].page);\n'+needle)
+  s=s.replace('    var owners:Entity*[132];','    // Include two full 64-row pages and a partial third page.\n    var owners:Entity*[132];')
+ else:
+  s=s.replace('[100]','[56]').replace('<100;','<56;').replace('==50','==28').replace('==72','==50')
+  s=s.replace('    var owners:Entity*[56];','    // Both matching signatures span a seven-row range and its tail.\n    var owners:Entity*[56];')
+ assert s!=orig
+ (w/p).write_text(s)
+ patch.extend(difflib.unified_diff(orig.splitlines(True),s.splitlines(True),'a/'+str(p),'b/'+str(p)))
+(e/'candidate.patch').write_text(''.join(patch))
+PY
+tc="$repo/bootstrap/linux-x64/towerc"
+cp scaffolding/tests/entity_storage_matrix.expected "$ev/expected" 2>/dev/null || printf '0\n0\n0\n' >"$ev/expected"
+for variant in original candidate candidate original original candidate; do
+ dir="$repo/scaffolding"; if test "$variant" = candidate; then dir="$w/scaffolding"; fi
+ before=$(date +%s%N)
+ taskset -c 6 "$tc" "$dir/tests/entity_storage_matrix.tower" --jobs 1 --foundation "$dir/foundation.tower" --interpret >"$ev/$variant.out" 2>"$ev/$variant.err"
+ cmp "$ev/expected" "$ev/$variant.out"
+ printf '%s\t%s\n' "$variant" "$((($(date +%s%N)-before)/1000000))" >>"$ev/times.tsv"
+done
+sed -i 's/finalized-initial_finalized==372/finalized-initial_finalized==373/' "$w/scaffolding/tests/entity_pages.tower"
+sed -i 's/entity_table_query_count(query)==23/entity_table_query_count(query)==24/g' "$w/scaffolding/tests/entity_tables.tower"
+taskset -c 6 "$tc" "$w/scaffolding/tests/entity_storage_matrix.tower" --jobs 1 --foundation "$w/scaffolding/foundation.tower" --interpret >"$ev/mutated.out" 2>"$ev/mutated.err"
+printf '1\n2\n0\n' | cmp - "$ev/mutated.out"
+cat "$ev/times.tsv"

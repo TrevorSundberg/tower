@@ -1,0 +1,2 @@
+/home/agent/projects/tower/bootstrap/linux-x64/towerc /tmp/modules-webidl-entry-identity.naXETh1u/stock/scaffolding/examples/shader_compute/indexed_frame/browser.tower --jobs 1 --foundation /tmp/modules-webidl-entry-identity.naXETh1u/stock/scaffolding/foundation.tower --target wasm32-unknown-unknown \
+    --webidl --providers /tmp/modules-webidl-entry-identity.naXETh1u/stock/scaffolding/library/graphics/providers/catalog.tower --depfile app.wasm.d -o app.wasm

@@ -1,0 +1,7 @@
+import library.module_properties;
+import options;
+
+fn selected(settings: Options): i32 { return settings.value; }
+fn answer(): i32 {
+    return comptime(property_value(Options, Setting).value);
+}

@@ -1,0 +1,6 @@
+import library.module_properties;
+import options;
+import shared(Setting) as guest;
+
+var Setting: module_property(Options) = { value: { staged: 3, runtime: 4, publish: true } };
+fn report_left(): void { guest.report(); }

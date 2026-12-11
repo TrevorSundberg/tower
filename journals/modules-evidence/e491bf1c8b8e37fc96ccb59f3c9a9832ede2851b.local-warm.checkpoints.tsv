@@ -1,0 +1,90 @@
+utc	cpu_usec	throttled_usec	live_chromium	browser_pass	browser_fail	checkpoint
+2026-12-11T05:08:04Z	250487731515	14075597549	0	0	0	
+2026-12-11T05:08:14Z	250512346505	14075597549	0	0	0	
+2026-12-11T05:08:24Z	250526336724	14075597549	0	0	0	
+2026-12-11T05:08:34Z	250551853883	14075597549	0	0	0	Starting release phase: threaded reactor
+2026-12-11T05:08:44Z	250605110316	14075597549	0	0	0	5/6 Test #289: tower-temporal-heap-checkpoint ..............   Passed    0.68 sec
+2026-12-11T05:08:54Z	250650949113	14075597549	0	0	0	1/1 Test #239: tower-compiler-source-opcodes ....   Passed    3.17 sec
+2026-12-11T05:09:04Z	250690305550	14075597549	0	0	0	Starting release phase: portable reactor
+2026-12-11T05:09:14Z	250732036002	14076233474	0	0	0	Starting release phase: LLVM reactors and compiler packaging
+2026-12-11T05:09:24Z	250780899896	14076233474	0	0	0	 3/79 Test #35: tower-structure-reuse-owner-jobs-1 ......................   Passed    5.08 sec
+2026-12-11T05:09:34Z	250842336691	14076233474	0	0	0	21/79 Test #18: tower-selected-lexer_table_test-jobs-1 ..................   Passed    1.64 sec
+2026-12-11T05:09:44Z	250911113118	14076905764	6	0	0	36/79 Test #28: tower-parser-format-direct-jobs-4 .......................   Passed    4.99 sec
+2026-12-11T05:09:55Z	250974380398	14076905764	6	0	0	39/79 Test #52: tower-validation-direct-jobs-4 ..........................   Passed    2.52 sec
+2026-12-11T05:10:05Z	251021730042	14076905764	6	0	0	44/79 Test #17: tower-selected-lexer_table-jobs-4 .......................   Passed    1.71 sec
+2026-12-11T05:10:15Z	251058619282	14076909208	28	0	0	Starting release phase: Playwright
+2026-12-11T05:10:25Z	251131691932	14078340828	28	3	0	54/79 Test #58: tower-parser-tests ......................................   Passed    3.35 sec
+2026-12-11T05:10:35Z	251208653602	14079741664	28	5	0	57/79 Test #33: tower-syntax-nodes-direct-jobs-4 ........................   Passed    2.92 sec
+2026-12-11T05:10:45Z	251285731163	14082480514	28	9	0	60/79 Test #10: tower-utility-utf8_boundary_test-jobs-4 .................   Passed    2.10 sec
+2026-12-11T05:10:55Z	251362336399	14084538914	27	15	0	69/79 Test #34: tower-reader ............................................   Passed    0.27 sec
+2026-12-11T05:11:05Z	251439427101	14087554057	28	16	0	1/1 Test #21: tower-selected-decimal-text-jobs-1 ...   Passed    1.94 sec
+2026-12-11T05:11:15Z	251515535197	14089792017	21	19	0	1/1 Test #31: tower-selected-float-text-direct-jobs-1 ...   Passed    1.71 sec
+2026-12-11T05:11:25Z	251592245661	14091270374	28	23	0	1/1 Test #36: tower-selected-float-text-round-trips-direct-jobs-4 ...   Passed    2.35 sec
+2026-12-11T05:11:35Z	251668667371	14094162551	28	23	0	1/1 Test #36: tower-selected-float-text-round-trips-direct-jobs-4 ...   Passed    2.35 sec
+2026-12-11T05:11:45Z	251745762705	14097502458	28	24	0	Starting release phase: Node tests
+2026-12-11T05:11:55Z	251822877061	14100870646	28	26	0	Starting release phase: Node tests
+2026-12-11T05:12:05Z	251899963786	14104066093	28	29	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:12:15Z	251977043477	14107952217	28	30	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:12:25Z	252054166742	14111073452	28	33	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:12:35Z	252131245713	14113917396	28	35	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:12:45Z	252208328418	14116982036	28	37	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:12:55Z	252285425501	14120466637	28	37	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:13:05Z	252362506287	14123481226	28	38	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:13:15Z	252438884447	14128981608	28	38	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:13:25Z	252515664142	14133903173	28	39	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:13:35Z	252592734054	14136945646	28	40	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:13:45Z	252669812767	14140348702	28	40	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:13:55Z	252746746371	14143684009	28	40	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:14:05Z	252823872096	14146763330	28	41	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:14:15Z	252900962684	14150037452	28	41	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:14:25Z	252978003684	14153242789	28	43	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:14:36Z	253055136373	14157066120	28	44	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:14:46Z	253132206689	14160666390	28	44	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:14:56Z	253209344938	14164115242	30	45	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:15:06Z	253286219056	14167195071	30	45	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:15:16Z	253363317978	14170478581	28	46	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:15:26Z	253440386639	14173628491	28	46	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:15:36Z	253516670283	14175946287	28	47	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:15:46Z	253593779821	14182952230	26	50	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:15:56Z	253670663657	14185834795	27	54	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:16:06Z	253747745707	14188923447	28	56	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:16:16Z	253824883022	14192337326	27	59	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:16:26Z	253901863556	14195277172	28	60	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:16:36Z	253978984388	14200506859	28	63	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:16:46Z	254056050043	14203576513	28	66	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:16:56Z	254132677881	14206309098	28	67	0	Starting release phase: Windows and Apple package handoffs
+2026-12-11T05:17:06Z	254209768297	14209811745	35	69	0	Starting release phase: deployment verification
+2026-12-11T05:17:16Z	254286583343	14212867383	37	72	0	Starting release phase: deployment verification
+2026-12-11T05:17:26Z	254363693379	14216080812	37	74	0	Starting release phase: deployment verification
+2026-12-11T05:17:36Z	254440875889	14227477075	37	76	0	Starting release phase: deployment verification
+2026-12-11T05:17:46Z	254517965616	14240260972	37	78	0	Starting release phase: deployment verification
+2026-12-11T05:17:56Z	254595119330	14243442753	37	80	0	Starting release phase: deployment verification
+2026-12-11T05:18:06Z	254672206328	14246643237	37	82	0	Starting release phase: deployment verification
+2026-12-11T05:18:16Z	254749255503	14249587579	37	84	0	Starting release phase: deployment verification
+2026-12-11T05:18:26Z	254826312831	14255530801	35	87	0	Starting release phase: deployment verification
+2026-12-11T05:18:36Z	254903294181	14258894468	28	89	0	Starting release phase: linker handoffs
+2026-12-11T05:18:47Z	254980472870	14265643507	28	90	0	Starting release phase: linker handoffs
+2026-12-11T05:18:57Z	255057587933	14268766771	28	92	0	Starting release phase: linker handoffs
+2026-12-11T05:19:07Z	255134676896	14274478025	28	93	0	Starting release phase: linker handoffs
+2026-12-11T05:19:17Z	255211803129	14278047648	26	95	0	Starting release phase: linker handoffs
+2026-12-11T05:19:27Z	255288859438	14280200254	27	100	0	Starting release phase: linker handoffs
+2026-12-11T05:19:37Z	255365999302	14283564527	28	100	0	Starting release phase: bootstrap comparison
+2026-12-11T05:19:47Z	255443083260	14307679377	27	102	0	Starting release phase: bootstrap comparison
+2026-12-11T05:19:57Z	255520225856	14311203476	28	104	0	Starting release phase: bootstrap comparison
+2026-12-11T05:20:07Z	255597358034	14315863524	28	107	0	Starting release phase: bootstrap comparison
+2026-12-11T05:20:17Z	255674468189	14319392917	28	109	0	Starting release phase: bootstrap comparison
+2026-12-11T05:20:27Z	255751620215	14322726131	28	110	0	Starting release phase: bootstrap comparison
+2026-12-11T05:20:37Z	255828713882	14329954207	28	111	0	Starting release phase: bootstrap comparison
+2026-12-11T05:20:47Z	255905830842	14333415315	28	112	0	Starting release phase: bootstrap comparison
+2026-12-11T05:20:57Z	255982937143	14336388559	28	116	0	Starting release phase: bootstrap comparison
+2026-12-11T05:21:07Z	256059531341	14339126713	26	121	0	Starting release phase: bootstrap comparison
+2026-12-11T05:21:17Z	256136634406	14342306988	28	121	0	Starting release phase: bootstrap comparison
+2026-12-11T05:21:27Z	256213672164	14345302620	28	123	0	Starting release phase: bootstrap comparison
+2026-12-11T05:21:37Z	256290617776	14348283563	28	127	0	Starting release phase: bootstrap comparison
+2026-12-11T05:21:47Z	256367700624	14351832494	28	129	0	Starting release phase: bootstrap comparison
+2026-12-11T05:21:57Z	256444067974	14357970452	29	134	0	Starting release phase: bootstrap comparison
+2026-12-11T05:22:07Z	256521181604	14360832915	28	135	0	Starting release phase: bootstrap comparison
+2026-12-11T05:22:17Z	256598269280	14363917054	27	138	0	Starting release phase: bootstrap comparison
+2026-12-11T05:22:27Z	256675151028	14366623277	28	140	0	Starting release phase: bootstrap comparison
+2026-12-11T05:22:37Z	256752210426	14369434204	28	144	0	Starting release phase: bootstrap comparison
+2026-12-11T05:22:47Z	256827956135	14371304210	30	146	0	Release phase completed in 199s: bootstrap comparison

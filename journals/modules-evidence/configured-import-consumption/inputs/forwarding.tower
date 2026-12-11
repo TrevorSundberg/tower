@@ -1,0 +1,4 @@
+import library.module_properties;
+import shared(Setting) as target;
+
+fn answer(): i32 { return target.answer(); }

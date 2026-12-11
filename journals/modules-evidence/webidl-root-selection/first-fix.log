@@ -1,0 +1,5 @@
+make: Entering directory '/tmp/modules-webidl-compiler.IgsHFj1F'
+"/home/agent/projects/tower/bootstrap/linux-x64/towerc" "/home/agent/projects/tower/scaffolding/tests/webgpu/linked_entries/webidl_project.tower" --depfile "linked_entries.wasm.project.d" -o "linked_entries.wasm.project"
+Link failed: undefined ELF symbol: driver_errno
+make: *** [/home/agent/projects/tower/scaffolding/examples/shader_compute/webidl_guest.mk:13: linked_entries.wasm.project] Error 1
+make: Leaving directory '/tmp/modules-webidl-compiler.IgsHFj1F'

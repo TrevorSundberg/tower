@@ -1,0 +1,8 @@
+import tower;
+
+extern fn read_module_option(field: i32*): i32;
+
+fn report_copy(value: i32): void {
+    var copy = value;
+    print(read_module_option(&copy));
+}

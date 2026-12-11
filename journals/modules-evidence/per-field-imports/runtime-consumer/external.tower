@@ -1,0 +1,5 @@
+import tower;
+
+export fn read_module_option(field: i32*): i32 {
+    return *field;
+}

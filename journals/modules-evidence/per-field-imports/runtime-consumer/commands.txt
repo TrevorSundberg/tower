@@ -1,0 +1,41 @@
+set -euo pipefail
+repo=$PWD
+ev="$repo/.git/modules-qualification/per-field-imports/runtime-consumer"
+tree=cba68c71924e7d2201556d16233c6190998385c2
+hook="$repo/.git/modules-qualification/$tree.local.result"
+printf 'pending=after %s finishes on the idle machine\n' "$tree" >"$ev/result"
+while ! rg -q '^end=' "$hook"; do sleep 5; done
+exec 9>"$HOME/.cache/tower/precommit/lock"; flock 9
+work=$(mktemp -d /tmp/modules-field-escape.XXXXXXXX)
+trap 'cd /tmp; find "$work" -depth -delete' EXIT
+cp -a "$repo/.git/modules-qualification/per-field-imports/fixture" "$work/src"
+cat "$ev/left-addition.tower" >>"$work/src/left.tower"
+cp "$ev/entry.tower" "$work/src/observed.tower"
+pin="$repo/bootstrap/linux-x64/towerc"
+sha256sum "$pin" "$ev"/*.tower >"$ev/inputs.sha256"
+printf 'start=%s\npin=%s\n' "$(date -u +%FT%TZ)" "$(git rev-parse HEAD:bootstrap/linux-x64/towerc)" >>"$ev/result"
+clang-19 -O2 -c "$repo/bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll" -o "$work/host.o" 2>"$ev/runtime.log"
+taskset -c 6 "$pin" "$ev/external.tower" --library --jobs 1 --emit object --target x86_64-pc-linux-gnu -o "$work/read.o" >"$ev/external.log" 2>&1
+for state in stock edited; do
+ expected=4
+ if [[ "$state" == edited ]]; then sed -i 's/unused: 4/unused: 9/' "$work/src/left.tower"; expected=9; fi
+ for entry in observed right_program; do
+  d="$work/$state-$entry"; mkdir "$d"
+  taskset -c 6 "$pin" "$work/src/$entry.tower" --jobs 1 --target x86_64-pc-linux-gnu --emit object --raw-ir "$d/raw.ll" --optimized-ir "$d/opt.ll" --depfile "$d/entry.d" -o "$d/entry.o" >"$ev/$state-$entry.compile" 2>&1
+  clang-19 "$d/entry.o" "$work/read.o" "$work/host.o" -o "$d/run"
+  "$d/run" >"$d/stdout"
+  if [[ "$entry" == observed ]]; then
+    cmp "$d/stdout" <(printf '3\n%s\n' "$expected")
+    rg 'call .*@read_module_option\(' "$d/opt.ll" >"$ev/$state-escape.ll"
+  else cmp "$d/stdout" <(printf '7\n'); fi
+  for p in raw.ll opt.ll entry.o stdout; do
+   printf '%s\t%s\t%s\t%s\n' "$state" "$entry" "$p" "$(sha256sum "$d/$p"|cut -d' ' -f1)" >>"$ev/products.tsv"
+  done
+ done
+done
+for p in raw.ll opt.ll entry.o stdout; do cmp "$work/stock-right_program/$p" "$work/edited-right_program/$p"; done
+rc=0; diff -u --label stock --label edited "$work/stock-observed/opt.ll" "$work/edited-observed/opt.ll" >"$ev/observed-opt.diff" || rc=$?
+test "$rc" = 1
+! cmp -s "$work/stock-observed/entry.o" "$work/edited-observed/entry.o"
+printf 'exit=0\nend=%s\n' "$(date -u +%FT%TZ)" >>"$ev/result"
+cat "$ev/result"; cat "$ev/observed-opt.diff" | head -14

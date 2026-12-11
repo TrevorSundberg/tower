@@ -1,0 +1,10 @@
+import library.module_properties;
+import options;
+import runtime;
+
+fn report(): void {
+    print(comptime(property_value(Options, Setting).staged));
+    if comptime(property_value(Options, Setting).publish) {
+        report_copy(Setting.value.runtime);
+    }
+}

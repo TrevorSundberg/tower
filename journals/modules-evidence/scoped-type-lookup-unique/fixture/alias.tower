@@ -1,0 +1,1 @@
+import tower; import right as types; print(sizeof(types.Hidden));

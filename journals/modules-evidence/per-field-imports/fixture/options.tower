@@ -1,0 +1,5 @@
+import tower;
+struct Options {
+    value: i32;
+    unused: i32;
+}

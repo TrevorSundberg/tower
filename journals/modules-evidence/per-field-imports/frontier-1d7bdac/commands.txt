@@ -1,0 +1,41 @@
+set -euo pipefail
+repo=$PWD
+ev="$repo/.git/modules-qualification/per-field-imports/frontier-1d7bdac"
+mkdir -p "$ev"
+hook="$repo/.git/modules-qualification/ff42bedcafdf91d0ee60b2d3169dde699100ff15.local.result"
+while ! rg -q '^end=' "$hook"; do sleep 5; done
+exec 9>"$HOME/.cache/tower/precommit/lock"
+flock 9
+work=$(mktemp -d /tmp/modules-field-frontier.XXXXXXXX)
+trap 'find "$work" -depth -delete' EXIT
+cp -r "$repo/.git/modules-qualification/per-field-imports/fixture" "$work/src"
+pin="$repo/bootstrap/linux-x64/towerc"
+git show 1d7bdacd0:bootstrap/linux-x64/towerc | sha256sum | cut -d' ' -f1 >"$ev/compiler.digest"
+test "$(sha256sum "$pin" | cut -d' ' -f1)" = "$(cat "$ev/compiler.digest")"
+cp "$work/src/left.tower" "$work/stock.tower"
+clang-19 -O2 -c "$repo/bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll" -o "$work/host.o" 2>"$ev/runtime.log"
+printf 'state\tentry\tproduct\tsha256\n' >"$ev/products.tsv"
+for variant in stock unused used; do
+  case "$variant" in
+    unused) sed 's/unused: 4/unused: 9/' "$work/stock.tower" >"$work/src/left.tower";;
+    used) sed 's/unused: 4/unused: 9/;s/value: 3/value: 5/' "$work/stock.tower" >"$work/src/left.tower";;
+  esac
+  for entry in left_program right_program; do
+    out="$work/$variant-$entry"; mkdir "$out"
+    taskset -c 6 "$pin" "$work/src/$entry.tower" --jobs 1 --target x86_64-pc-linux-gnu --emit object --raw-ir "$out/raw.ll" --optimized-ir "$out/optimized.ll" -o "$out/entry.o" >"$ev/$variant-$entry.compile" 2>&1
+    clang-19 "$out/entry.o" "$work/host.o" -o "$out/guest"
+    "$out/guest" >"$out/guest.stdout"
+    wanted=3; if test "$entry" = right_program; then wanted=7; elif test "$variant" = used; then wanted=5; fi
+    cmp "$out/guest.stdout" <(printf '%d\n' "$wanted")
+    for product in raw.ll optimized.ll entry.o guest.stdout; do
+      printf '%s\t%s\t%s\t%s\n' "$variant" "$entry" "$product" "$(sha256sum "$out/$product" | cut -d' ' -f1)" >>"$ev/products.tsv"
+    done
+  done
+done
+for product in raw.ll optimized.ll; do
+  for variant in unused used; do
+    rc=0; diff -u --label stock --label "$variant" "$work/stock-left_program/$product" "$work/$variant-left_program/$product" >"$ev/$variant-$product.diff" || rc=$?
+    test "$rc" -lt 2
+  done
+done
+cat "$ev/products.tsv"

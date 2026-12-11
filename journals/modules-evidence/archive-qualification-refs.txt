@@ -1,0 +1,5 @@
+000a5aa54fa1b9652519ee206cc5e4f6cc14a6e6 modules-qualification-000a5aa54 Modules staged-tree Jenkins qualification
+297018b2e3cc78274d59a3327201b69f56d2edee modules-qualification-297018b2e3cc Move compiled-object project choices into Tower source
+9e876e450eb8079840426df1651a6c2600036cb7 modules-qualification-9e876e450eb8 Modules staged-tree Jenkins qualification
+caae2c63a663cf943be7595851061e740b96693b modules-qualification-caae2c63a663 Move compiled-object project choices into Tower source
+cef67ab0bf2d424ff45e973f4477eea6a5000c37 modules-qualification-cef67ab0bf2d Modules staged-tree Jenkins qualification

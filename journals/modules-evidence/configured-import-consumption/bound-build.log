@@ -1,0 +1,15 @@
+[0/1] Re-running CMake...
+-- Could NOT find LibEdit (missing: LibEdit_INCLUDE_DIRS LibEdit_LIBRARIES) 
+-- Could NOT find ZLIB (missing: ZLIB_LIBRARY ZLIB_INCLUDE_DIR) 
+-- Could NOT find zstd (missing: zstd_LIBRARY zstd_INCLUDE_DIR) 
+-- Could NOT find CURL (missing: CURL_LIBRARY CURL_INCLUDE_DIR) 
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /home/agent/projects/.modules-consumption.oPy6hp4C/native
+[1/7] Linking C static library share/tower/script-linux-x64.a
+[2/7] Linking C static library share/tower/script-native-linux-x64.a
+[3/7] Generating retained-unit-driver-unbound.ll, retained-unit-driver.ll, retained-unit-driver.o
+[4/7] Generating retained-unit-platform.o
+[5/7] Linking CXX executable tower-retained-units
+[6/7] Generating tower-driver.o
+[7/7] Linking CXX executable towerc

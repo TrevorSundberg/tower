@@ -1,0 +1,4 @@
+/home/agent/projects/.modules-compiler-fixtures.m5USyyry/stock/scaffolding/tools/fixture_selection.tower:2:34: Unknown function 'missing_fixture_binding'
+Invalid compiler project test inventory
+Compiler project packaging failed. Staged outputs, if present, remain at:
+/home/agent/projects/.modules-compiler-fixtures.m5USyyry/output/.compiler_project_vSoUzG

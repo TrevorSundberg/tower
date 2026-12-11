@@ -1,0 +1,147 @@
+{
+  "node": "v22.23.5",
+  "cpu": "11th Gen Intel(R) Core(TM) i7-11700KF @ 3.60GHz",
+  "paths": {
+    "baseline": "/home/agent/.cache/tower/precommit/builds/llvm-wasi/tower-llvm.wasm",
+    "current": "/home/agent/projects/tower/.git/modules-qualification/scoped-type-lookup-unique/candidate.wasm"
+  },
+  "hashes": {
+    "baseline": "e120f5fa4eeb3444d1700a4903f36d76047a0871036362e742b90fd596437c91",
+    "current": "dc139b3b7cae8e8e54e1e3b61ebb0d732f3ee77e61b4a8c9f3f8899cab5071c9"
+  },
+  "assets": "/home/agent/.cache/tower/precommit/source/playground/dist",
+  "recipeHash": "9d1154ea68649f982b2438344c107e1f76dcbb640dd18911d1c5a8f38d8c7fd4",
+  "warmups": 1,
+  "pairs": 3,
+  "repeats": 1,
+  "profileOnly": false,
+  "workloads": [
+    "units/compiler_semantics.tower"
+  ],
+  "startupMs": {
+    "baseline": 346.429614,
+    "current": 347.93362099999996
+  },
+  "cases": {
+    "units/compiler_semantics.tower": {
+      "sourceHash": "9878e0e39868d52dd0ede8b9735540c06c0bc381fa7935fc074ddf6c608d3d81",
+      "objectHash": "95692fbf154796e9aa012258ee1b3230af039dd299eceeee419ef94ff490ac91",
+      "objectBytes": 935213,
+      "timings": {
+        "baseline": {
+          "total": {
+            "median": 16493.90095699999,
+            "p95": 16858.239709,
+            "samples": [
+              16858.239709,
+              16493.90095699999,
+              16451.85132799999
+            ]
+          },
+          "parse": {
+            "median": 6817.343,
+            "p95": 6826.564,
+            "samples": [
+              6813.374,
+              6817.343,
+              6826.564
+            ]
+          },
+          "before": {
+            "median": 768.663,
+            "p95": 771.749,
+            "samples": [
+              771.749,
+              768.663,
+              766.575
+            ]
+          },
+          "after": {
+            "median": 5672.412,
+            "p95": 5833.259,
+            "samples": [
+              5833.259,
+              5672.412,
+              5640.995
+            ]
+          },
+          "emit": {
+            "median": 2995.733,
+            "p95": 3197.633,
+            "samples": [
+              3197.633,
+              2995.733,
+              2968.876
+            ]
+          },
+          "disassembly": {
+            "median": 23.584,
+            "p95": 28.274,
+            "samples": [
+              23.584,
+              22.479,
+              28.274
+            ]
+          }
+        },
+        "current": {
+          "total": {
+            "median": 14469.780891000002,
+            "p95": 14598.556656000008,
+            "samples": [
+              14598.556656000008,
+              14469.780891000002,
+              14305.414002999998
+            ]
+          },
+          "parse": {
+            "median": 4650.62,
+            "p95": 4749.084,
+            "samples": [
+              4650.62,
+              4749.084,
+              4621.579
+            ]
+          },
+          "before": {
+            "median": 770.712,
+            "p95": 797.029,
+            "samples": [
+              770.712,
+              766.125,
+              797.029
+            ]
+          },
+          "after": {
+            "median": 5700.447,
+            "p95": 5796.08,
+            "samples": [
+              5796.08,
+              5700.447,
+              5627.493
+            ]
+          },
+          "emit": {
+            "median": 3013.703,
+            "p95": 3139.562,
+            "samples": [
+              3139.562,
+              3013.703,
+              3011.254
+            ]
+          },
+          "disassembly": {
+            "median": 22.622,
+            "p95": 28.379,
+            "samples": [
+              22.622,
+              22.539,
+              28.379
+            ]
+          }
+        }
+      }
+    }
+  },
+  "method": "Alternating pairs, fresh compilation with warm grammar caches; configuration excluded, parse through object emission and output transport included. Sampling follows timing."
+}

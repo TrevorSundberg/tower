@@ -1,0 +1,11 @@
+base=a4b30d201c33c416cdaaebebe839a2cd791d2eb2
+tree=d9a78d5eee011a4d745baa53bcf7ef3282b45d0b
+queue_ms=0
+start=2026-12-11T04:52:26Z
+cpu_start_us=243855712379
+transport_pid=1354436
+command=taskset -c 0-7 xvfb-run -a .githooks/pre-commit, archive readback and tracked hooks, internal.sh, LLVM 19, Node 22 editor/browser, 14 jobs
+exit=1
+end=2026-12-11T05:07:26Z
+elapsed_seconds=900
+cpu_end_us=250477108328

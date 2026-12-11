@@ -1,0 +1,3 @@
+"/home/agent/.cache/tower/precommit/builds/native/towerc" "/home/agent/projects/tower/scaffolding/tests/webgpu/linked_entries/webidl_project.tower" --depfile "linked_entries.wasm.project.d" -o "linked_entries.wasm.project"
+Link failed: duplicate ELF symbol: main
+make: *** [/home/agent/projects/tower/scaffolding/examples/shader_compute/webidl_guest.mk:13: linked_entries.wasm.project] Error 1

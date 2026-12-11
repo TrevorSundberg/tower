@@ -1,0 +1,4 @@
+Timing units/compiler_semantics.tower
+units/compiler_semantics.tower {"baseline":{"total":14190.384080000003,"parse":4670.346,"before":598.966,"after":5632.415,"emit":3010.05,"disassembly":22.74},"current":{"total":13994.494806000002,"parse":4594.993,"before":597.036,"after":5617.07,"emit":2982.338,"disassembly":22.236}}
+Sampling 1 units/compiler_semantics.tower
+Sampled compile ms 16030.901839000027

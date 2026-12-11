@@ -1,0 +1,48 @@
+Native, ASan and TSan core checks passed in 122s (including builds)
+Starting release phase: WASI setup
+Release phase completed in 0s: WASI setup
+Starting release phase: commit hook checks
+Starting release phase: IDE reactor and tests
+Starting release phase: bootstrap comparison
+Release phase completed in 6s: commit hook checks
+Starting release phase: language checks
+Release phase completed in 50s: IDE reactor and tests
+Starting release phase: linker handoffs
+Release phase completed in 30s: linker handoffs
+Starting release phase: portable reactor
+Release phase completed in 10s: portable reactor
+Starting release phase: threaded reactor
+Release phase completed in 108s: bootstrap comparison
+Release phase completed in 32s: threaded reactor
+Starting release phase: LLVM reactors and compiler packaging
+Release phase completed in 14s: LLVM reactors and compiler packaging
+Starting release phase: site target packs
+Release phase completed in 4s: site target packs
+Starting release phase: browser installation
+Release phase completed in 1s: browser installation
+Starting release phase: site packaging
+Release phase completed in 154s: language checks
+Starting release phase: hosted ELF
+Release phase completed in 14s: hosted ELF
+Starting release phase: WASI tests
+Release phase completed in 8s: WASI tests
+Starting release phase: Windows and Apple package handoffs
+Release phase completed in 57s: site packaging
+Starting release phase: Playwright
+Starting release phase: native and target link checks
+Running 217 tests using 6 workers, shuffle seed 14063
+Release phase completed in 56s: native and target link checks
+Starting release phase: Node tests
+Preparing windows-tooling inputs at eb5744786a08485c1c8df132e1f8d01c21d799d5
+Release phase completed in 557s: Node tests
+Starting release phase: browser exports
+Release phase completed in 0s: browser exports
+Starting release phase: deployment verification
+Release phase completed in 103s: deployment verification
+Verified windows-tooling inputs at /home/build/agent/workspace/tower/source/build/platform-handoffs/eb5744786a08485c1c8df132e1f8d01c21d799d5/windows-tooling
+Preparing metal inputs at eb5744786a08485c1c8df132e1f8d01c21d799d5
+Verified metal inputs at /home/build/agent/workspace/tower/source/build/platform-handoffs/eb5744786a08485c1c8df132e1f8d01c21d799d5/metal
+Preparing window inputs at eb5744786a08485c1c8df132e1f8d01c21d799d5
+Release phase completed in 823s: Playwright
+Sending interrupt signal to process
+Timeout has been exceeded

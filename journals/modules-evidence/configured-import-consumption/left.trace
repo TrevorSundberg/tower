@@ -1,0 +1,5 @@
+full_frontend_peak=26450728
+Cannot lower object: Library source cannot contain top-level executable statements
+content_hits=0 optimizations=0
+builds=1 bodies=9 lowers=10 backend_lowers=1 equal_ir=0 emits=0
+reply=1 ok=0 ns=471929967 charged=5437573 histories=26821 products=0

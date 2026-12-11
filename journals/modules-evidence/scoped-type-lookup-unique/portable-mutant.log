@@ -1,0 +1,36 @@
+TAP version 13
+# Subtest: dotted and quoted paths share module identity, effects and imported bindings
+not ok 1 - dotted and quoted paths share module identity, effects and imported bindings
+  ---
+  duration_ms: 1420.949614
+  type: 'test'
+  location: '/home/agent/projects/tower/playground/tests/module-resolution.test.mjs:83:36'
+  failureType: 'testCodeFailure'
+  error: |-
+    playground/tests/module_resolution_cases/session.tower at byte 1309: status
+    
+    'error' !== 'done'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'done'
+  actual: 'error'
+  operator: 'strictEqual'
+  stack: |-
+    requireStatus (file:///home/agent/projects/tower/playground/tests/selected_test.mjs:4:10)
+    selectedTestSteps (file:///home/agent/projects/tower/playground/tests/selected_test.mjs:18:49)
+    selectedTestSteps.next (<anonymous>)
+    file:///home/agent/projects/tower/playground/tests/module_case_host.mjs:51:16
+    async TestContext.<anonymous> (file:///home/agent/projects/tower/playground/tests/module-resolution.test.mjs:96:9)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1749.919872

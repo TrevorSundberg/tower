@@ -1,0 +1,5 @@
+import library.module_properties;
+
+fn answer(): i32 {
+    return comptime(property_value(i32, Setting) * 2 + 1);
+}

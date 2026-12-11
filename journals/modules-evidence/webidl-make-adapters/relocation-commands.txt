@@ -1,0 +1,37 @@
+set -eu
+q=$(cat .git/modules-qualification/current-webidl-adapter-tmp)
+tc="$HOME/.cache/tower/precommit/builds/native/towerc"
+e="$PWD/.git/modules-qualification/webidl-make-adapters"
+exec >"$e/relocation.log" 2>&1
+mkdir -p "$q/switch2"
+src="$q/another older pong"
+cp -rp "$q/suppliers/examples/pong" "$src"
+args=(make --no-print-directory -C "$q/switch2" -f "$PWD/scaffolding/examples/pong/Makefile" TOWERC="$tc")
+target="$q/switch2/browser.wasm"
+"${args[@]}" "$target"
+cp "$target" "$q/reference-stock"
+printf '\nexport fn switched_directory(): i32 { return 52; }\n' >> "$src/browser.tower"
+touch -d 2020-01-01 "$src"/*.tower
+"${args[@]}" "PONG_SOURCE=$src" "$target"
+if cmp -s "$target" "$q/reference-stock"; then exit 1; fi
+"${args[@]}" "PONG_SOURCE=$src" -q "$target"
+sed -i '1iimport added_module;' "$src/browser.tower"
+printf 'import tower;\nexport fn relocated_extra(): i32 { return 73; }\n' > "$src/added_module.tower"
+"${args[@]}" "PONG_SOURCE=$src" "$target"
+grep -Fq 'older\ pong/added_module.tower' "$target.d"
+cp "$target" "$q/reference-extra"
+cp "$target.d" "$q/reference-extra.d"
+rm "$src/added_module.tower"
+if "${args[@]}" "PONG_SOURCE=$src" "$target"; then exit 1; fi
+cmp "$target" "$q/reference-extra"
+cmp "$target.d" "$q/reference-extra.d"
+sed -i '/^import added_module;$/d' "$src/browser.tower"
+"${args[@]}" "PONG_SOURCE=$src" "$target"
+if grep -Fq added_module "$target.d"; then exit 1; fi
+"${args[@]}" "PONG_SOURCE=$src" -q "$target"
+mv "$src" "$q/retired"
+"${args[@]}" "$target"
+cmp "$target" "$q/reference-stock"
+"${args[@]}" -q "$target"
+printf '%s\n' 'Relocation to an older tree, escaped space, add/remove imports, last-good after failure, return with previous tree deleted and unchanged queries passed.'
+

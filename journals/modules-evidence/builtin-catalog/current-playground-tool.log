@@ -1,0 +1,6 @@
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /home/agent/projects/.modules-deps.7o7zja/tools
+[1/1] cd /home/agent/projects/.modules-deps.7o7zja/tools && /home/agent/projects/.modules-deps.7o7zja/tools/build_tools /home/agent/projects/tower/bootstrap/linux-x64/towerc /home/agent/projects/tower /home/agent/projects/.modules-deps.7o7zja/tools/bin /home/agent/projects/.modules-deps.7o7zja/tools/guest-host-library.o 1 package_playground_assets
+/home/agent/projects/.modules-deps.7o7zja/tools/bin/package_playground_assets
+/home/agent/projects/.modules-deps.7o7zja/tools/bin

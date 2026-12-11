@@ -1,0 +1,5 @@
+extern fn read_module_option(field: i32*): i32;
+
+fn observed_option(): i32 {
+    return read_module_option(&Setting.value.unused);
+}

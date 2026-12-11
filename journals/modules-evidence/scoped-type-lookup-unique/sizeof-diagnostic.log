@@ -1,0 +1,114 @@
+TAP version 13
+# Subtest: reused host replaces a complete project library without retaining removed capabilities
+ok 1 - reused host replaces a complete project library without retaining removed capabilities
+  ---
+  duration_ms: 1265.316055
+  type: 'test'
+  ...
+# Subtest: cold wrapper imports use the project files and restore the active entry after a failed install
+ok 2 - cold wrapper imports use the project files and restore the active entry after a failed install
+  ---
+  duration_ms: 353.659478
+  type: 'test'
+  ...
+# Subtest: Tower, Foundation and Bedrock work under ordinary renamed paths
+ok 3 - Tower, Foundation and Bedrock work under ordinary renamed paths
+  ---
+  duration_ms: 650.525584
+  type: 'test'
+  ...
+# Subtest: tower uses ordinary nearest-file lookup and invalidates cached resolutions after edits
+ok 4 - tower uses ordinary nearest-file lookup and invalidates cached resolutions after edits
+  ---
+  duration_ms: 1259.096419
+  type: 'test'
+  ...
+# Subtest: tower has no privileged fallback or exemption from import cycles
+ok 5 - tower has no privileged fallback or exemption from import cycles
+  ---
+  duration_ms: 245.535896
+  type: 'test'
+  ...
+# Subtest: dotted and quoted paths share module identity, effects and imported bindings
+not ok 6 - dotted and quoted paths share module identity, effects and imported bindings
+  ---
+  duration_ms: 699.469288
+  type: 'test'
+  location: '/home/agent/projects/tower/playground/tests/module-resolution.test.mjs:83:36'
+  failureType: 'testCodeFailure'
+  error: |-
+    playground/tests/module_resolution_cases/session.tower at byte 1704: Unknown local 'Item'
+    
+    'error' !== 'done'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'done'
+  actual: 'error'
+  operator: 'strictEqual'
+  stack: |-
+    requireStatus (file:///home/agent/projects/tower/playground/tests/selected_test.mjs:4:10)
+    selectedTestSteps (file:///home/agent/projects/tower/playground/tests/selected_test.mjs:18:49)
+    selectedTestSteps.next (<anonymous>)
+    file:///home/agent/projects/tower/playground/tests/module_case_host.mjs:51:16
+    TestContext.<anonymous> (file:///home/agent/projects/tower/playground/tests/module-resolution.test.mjs:96:15)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: relative strings are anchored to their importer and normalize either separator
+ok 7 - relative strings are anchored to their importer and normalize either separator
+  ---
+  duration_ms: 570.963401
+  type: 'test'
+  ...
+# Subtest: import formatting preserves dotted segments and literal dots, with canonical slash paths
+ok 8 - import formatting preserves dotted segments and literal dots, with canonical slash paths
+  ---
+  duration_ms: 603.42196
+  type: 'test'
+  ...
+# Subtest: dotted imports reject empty segments and report errors from the selected file
+ok 9 - dotted imports reject empty segments and report errors from the selected file
+  ---
+  duration_ms: 568.322984
+  type: 'test'
+  ...
+# Subtest: saved Bedrock grammars with direct identifier imports remain usable
+ok 10 - saved Bedrock grammars with direct identifier imports remain usable
+  ---
+  duration_ms: 254.271135
+  type: 'test'
+  ...
+# Subtest: each leading dot moves up one directory, including aliases and cached grammars
+ok 11 - each leading dot moves up one directory, including aliases and cached grammars
+  ---
+  duration_ms: 560.996458
+  type: 'test'
+  ...
+# Subtest: leading-dot imports never fall back to library paths
+ok 12 - leading-dot imports never fall back to library paths
+  ---
+  duration_ms: 248.029895
+  type: 'test'
+  ...
+# Subtest: quoted imports use the exact complete filename and case, including arbitrary user names
+ok 13 - quoted imports use the exact complete filename and case, including arbitrary user names
+  ---
+  duration_ms: 605.262124
+  type: 'test'
+  ...
+# Subtest: parent import terms, comments and aliases survive repeated formatting
+ok 14 - parent import terms, comments and aliases survive repeated formatting
+  ---
+  duration_ms: 608.828044
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 13
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 8836.757278

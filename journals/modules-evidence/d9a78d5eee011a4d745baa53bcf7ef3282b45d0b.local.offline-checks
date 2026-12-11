@@ -1,0 +1,76 @@
+compiler_sha256	90a843f10d487bd64ebe50155572c95d94c11863d8b712414f7256cab7f93012
+profile	Linux x64; clean child environment; GNU env/timeout; not OS isolation
+help	pass
+exit	0	process_kind	0	errno	0	milliseconds	14
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/strict"	"PATH=/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64:/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/tools"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/towerc"	"--help"
+version	pass
+exit	0	process_kind	0	errno	0	milliseconds	14
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/strict"	"PATH=/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64:/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/tools"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/towerc"	"--version"
+invalid_option	pass
+exit	1	process_kind	0	errno	0	milliseconds	17
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/strict"	"PATH=/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64:/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/tools"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/towerc"	"--not-an-option"
+missing_source	pass
+exit	1	process_kind	0	errno	0	milliseconds	13
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/strict"	"PATH=/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64:/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/tools"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/towerc"	"missing.tower"
+diagnostic	pass
+exit	1	process_kind	0	errno	0	milliseconds	933
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/strict"	"PATH=/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64:/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/tools"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/towerc"	"invalid.tower"	"--interpret"
+interpret	pass
+exit	0	process_kind	0	errno	0	milliseconds	1130
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/strict"	"PATH=/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64:/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/tools"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/towerc"	"program.tower"	"--interpret"
+foreign_interpret	pass
+exit	0	process_kind	0	errno	0	milliseconds	2897
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/strict"	"PATH=/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64:/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/tools"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/towerc"	"foreign.tower"	"--interpret"
+foreign_fast	pass
+exit	0	process_kind	0	errno	0	milliseconds	3733
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/strict"	"PATH=/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64:/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/tools"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/towerc"	"foreign.tower"	"--interpret-fast"
+native_main	pass
+exit	0	process_kind	0	errno	0	milliseconds	1159
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/strict"	"PATH=/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64:/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/tools"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/towerc"	"native_main.tower"	"--library"	"-o"	"native.o"
+direct_link	pass
+exit	0	process_kind	0	errno	0	milliseconds	16
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/strict"	"PATH=/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64:/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/tools"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/towerc"	"--link-executable"	"native.o"	"-o"	"direct"
+direct_execution	pass
+exit	0	process_kind	0	errno	0	milliseconds	2
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/strict"	"PATH=/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64:/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/tools"	"./direct"
+compile_0	pass
+exit	0	process_kind	0	errno	0	milliseconds	625
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/strict"	"PATH=/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64:/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/tools"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/towerc"	"program.tower"	"--emit"	"object"	"-o"	"program.o"
+compile_1	pass
+exit	0	process_kind	0	errno	0	milliseconds	616
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/strict"	"PATH=/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64:/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/tools"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/towerc"	"program.tower"	"--emit"	"object"	"-o"	"program.o"
+compile_2	pass
+exit	0	process_kind	0	errno	0	milliseconds	616
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/strict"	"PATH=/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64:/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/tools"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/towerc"	"program.tower"	"--emit"	"object"	"-o"	"program.o"
+object_sha256	19417cf7bee2e8a66de355fa9be9659b6b92db376a936da14d87c09f825c7ce0
+library	pass
+exit	0	process_kind	0	errno	0	milliseconds	613
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/strict"	"PATH=/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64:/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/tools"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/towerc"	"library.tower"	"--library"	"-o"	"library.o"
+foreign_library	pass
+exit	0	process_kind	0	errno	0	milliseconds	1783
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/strict"	"PATH=/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64:/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/tools"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/towerc"	"foreign_library.tower"	"--library"	"-o"	"foreign.o"
+link	pass
+exit	0	process_kind	0	errno	0	milliseconds	730
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/strict"	"PATH=/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64:/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/tools"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/towerc"	"link.tower"	"--link"	"library.o"	"-o"	"linked"
+linked_execution	pass
+exit	0	process_kind	0	errno	0	milliseconds	2
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/strict"	"PATH=/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64:/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/tools"	"./linked"
+foreign_link	pass
+exit	0	process_kind	0	errno	0	milliseconds	775
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/strict"	"PATH=/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64:/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/tools"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/towerc"	"foreign_calls.tower"	"--link"	"foreign.o"	"-o"	"foreign"
+foreign_execution	pass
+exit	0	process_kind	0	errno	0	milliseconds	2
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/strict"	"PATH=/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64:/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/tools"	"./foreign"
+compile_executable	pass
+exit	0	process_kind	0	errno	0	milliseconds	826
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/strict"	"PATH=/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64:/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/tools"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/towerc"	"program.tower"	"-o"	"program"
+execution_0	pass
+exit	0	process_kind	0	errno	0	milliseconds	2
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/strict"	"PATH=/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64:/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/tools"	"./program"
+execution_1	pass
+exit	0	process_kind	0	errno	0	milliseconds	2
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/strict"	"PATH=/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64:/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/tools"	"./program"
+execution_2	pass
+exit	0	process_kind	0	errno	0	milliseconds	2
+command	"/usr/bin/timeout"	"--kill-after"	"1s"	"180s"	"/usr/bin/env"	"--ignore-environment"	"--chdir"	"/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/strict"	"PATH=/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64:/home/agent/.cache/tower/precommit/source/build/distribution/offline.U78I9x/Tower Package/linux-x64/tools"	"./program"
+result	restricted host checks passed; dependency closure still requires OS isolation
