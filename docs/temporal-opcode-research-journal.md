@@ -218639,3 +218639,52 @@ module-scope test with a Wasm compiler built from the tree.
 The remaining front-end cost is mostly grammar tables:
 `lr_range_merge_arena_result`, `lexicon_choose` and the LR propagation
 functions together are about 5 billion instructions of the 36.9 billion.
+
+### Syntax lookups only for queries run-time code reaches
+
+Measured on 2026-12-12: a stage can copy a capture into an ordinary
+pointer graph through `syntax()`, `h[i]`, `child_count` and `text`, and
+relocation emits the graph as target storage. That already worked, with no
+compiler change. But the copy function's own queries still produced
+run-time lookups over every captured descendant, although only the stage
+ran them. With 4,000 captured numbers they were 960,396 of the program's
+2,466,802 Foundation bytes.
+
+Implemented: before generating lookups, the checker walks the Foundation
+graph from the program's root items. Ordinary function declarations are
+excluded as roots, but tests and exported or external functions are
+included. The walk follows bindings, operands, bodies, items, locals,
+parameters and attributes, and descends through wrapper root items until
+it finds their nodes. An evaluated stage is a constant with no children,
+so functions that only stages call are not reached. Lookups and their row
+budget cover only reached queries. A query that is not reached calls a
+trap with no rows: `Syntax query has no run-time lookup; only compile-time
+stages reach it`. Unreached queries share one trap per property, or per
+name for named properties, as reached ones share their lookups. Programs
+without captures return before the walk.
+
+Behavior change: a compiler client that invokes, after compilation, a
+function that only stages reach, and that function queries syntax, now
+gets that trap where it used to get a lookup answer. The snapshot
+execution test's invoked functions are all reached or make no queries.
+
+Evidence: [the staged copy fixture](../scaffolding/tests/syntax_snapshot_graph.tower)
+prints `816123`, `true`, `3`, `3` under Graph and Fast. Its program has one
+lookup with rows, the run-time `child_count`, where it had three, and
+14,372 instead of 19,035 Foundation bytes. The snapshot execution test now
+counts the generated lookups. With the previous generator its new check
+fails: `Queries that only a stage reaches keep traps without rows`. With
+4,000 numbers, Foundation is 1,507,196 bytes instead of 2,466,802 and
+peak memory 328 MB instead of 370 MB. Compile instructions are unchanged
+within 0.02%: snapshot programs 10,934,714,022 -> 10,936,413,227, walk
+8,332,689,922 -> 8,333,958,117, copy 8,019,596,096 -> 8,018,256,939 and
+4,000 numbers 7,339,556,525 -> 7,339,214,684. All 30 programs that use
+syntax handles print the same interpreter output. The snapshot and walk
+programs of the execution test print their expected output under both
+interpreters, and `core-static` passes. Compiled alone, the snapshot and
+walk modules have no run-time callers, so their Foundation shrinks from
+107,070 to 23,380 and from 38,118 to 8,952 bytes.
+
+Pre-existing, outside the recipe: native `tower-execution` fails in
+`compile each declared rejection` on 01d1e8414 too. The `*-owner` and
+`staged_capture_identity` selections fail as before.

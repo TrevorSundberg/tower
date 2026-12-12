@@ -4,6 +4,7 @@ import .compiler.interpreter_context_types;
 import .compiler.execution_session;
 import .compiler.parser_types;
 import execution_support;
+import .compiler.foundation_tags;
 
 extern fn entity_member_index(entity: void*, name: u8*): usize;
 extern fn entity_child_at(entity: void*, index: usize): void*;
@@ -72,6 +73,19 @@ fn check_captured_member(session: ExecutionSession*, other: ExecutionSession*): 
         "Read parser match components from the same ECS entities");
 }
 
+// Counts generated syntax lookups that compare identities, and those that only
+// trap because no run-time code reaches their queries.
+fn syntax_lookup_counts(session: ExecutionSession*, rows: usize*, stubs: usize*): void {
+    foreach (var item in &session.program.functions) {
+        var function = sem_get(item);
+        if function.parameters.length == 0 { continue; }
+        var name = &sem_get(function.parameters.data[0]).name;
+        if !execution_bytes_equal(name.data, name.length, "capture", 7) { continue; }
+        var body = sem_get(function.body);
+        if body.items.length == 1 && sem_get(body.items.data[0]).kind == KTrap { *stubs += 1; } else { *rows += 1; }
+    }
+}
+
 fn execution_syntax_snapshot_tests(modules: void*): void {
     var source = "import tower; import tests.syntax_snapshot_member as json; print(json.member_length()); print(json.member_child_count(1)); print(json.member_child_count(3)); print(comptime(json.member_child_count(1))); print(comptime(json.member_child_count(3))); print(json.staged_list_counts()); print(json.entry_checks()); print(json.member_token_lengths()); print(comptime(json.member_token_lengths())); print(json.snapshot_checks()); print(json.list_checks()); print(json.narrowing_checks() * 100 + comptime(json.narrowing_checks())); print(json.tower_operands() * 1000 + comptime(json.tower_operands())); print(json.contextual_checks() * 1000 + comptime(json.contextual_checks())); print(json.token_checks()); print(comptime(json.token_checks()));";
     var graph: ExecutionSession = default;
@@ -102,4 +116,23 @@ fn execution_syntax_snapshot_tests(modules: void*): void {
     execution_run(&walk_fast, 1000, 2000000);
     execution_check(execution_text(&walk_graph.output, "911911\n33053305\n260003\n260003\n") && execution_text(&walk_fast.output, "911911\n33053305\n260003\n260003\n"),
         "Graph, Fast and comptime walks visit ordered syntax() children and named edges, also through lookup tables");
+    // A stage copies a capture into ordinary storage that run-time code walks.
+    // Only stages reach the copy's queries, so only the run-time child count
+    // keeps a lookup with rows.
+    var graph_source = "import tower; import tests.syntax_snapshot_graph as graph; print(graph.graph_checks()); print(graph.identity_checks()); print(graph.root_children()); print(comptime(graph.root_children()));";
+    var copy_graph: ExecutionSession = default;
+    var copy_fast: ExecutionSession = default;
+    defer execution_session_close(&copy_graph);
+    defer execution_session_close(&copy_fast);
+    execution_compile(&copy_graph, graph_source, 4, modules);
+    execution_compile(&copy_fast, graph_source, 8, modules);
+    var rows: usize = 0;
+    var stubs: usize = 0;
+    syntax_lookup_counts(&copy_graph, &rows, &stubs);
+    execution_check(rows == 1 && stubs >= 3, "Queries that only a stage reaches keep traps without rows");
+    execution_check(execution_session_fast(&copy_fast), "Prepare the Fast snapshot copy");
+    execution_run(&copy_graph, 1000, 100000);
+    execution_run(&copy_fast, 1000, 100000);
+    execution_check(execution_text(&copy_graph.output, "816123\ntrue\n3\n3\n") && execution_text(&copy_fast.output, "816123\ntrue\n3\n3\n"),
+        "Graph and Fast walk a staged copy of a capture whose stored handles keep their entities");
 }

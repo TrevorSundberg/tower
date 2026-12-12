@@ -1,0 +1,70 @@
+import tower;
+import library.reflection;
+
+// A stage copies a capture into ordinary storage, and relocation makes the
+// copy the program's run-time snapshot. Only stages call the copy, so its
+// syntax queries need no run-time lookups.
+parse SnapshotValue = String | Number | '[' $items:SnapshotValue* ']';
+parse CoreSyntaxCapture |= 'snapshot_value' '(' $tree:SnapshotValue ')';
+
+// One record per parser entity: token text for a leaf, ordered children otherwise.
+struct SnapshotNode { handle: syntax(); text: u8*; children: SnapshotNode*; count: usize; }
+
+fn snapshot_into(node: SnapshotNode*, h: syntax()): void {
+    var count = syntax_info(h).child_count;
+    node.handle = h;
+    node.count = count;
+    node.text = null;
+    node.children = null;
+    if count == 0 {
+        node.text = syntax_info(h).text;
+        return;
+    }
+    node.children = alloc(SnapshotNode, count);
+    for (var i = 0 .. count) { snapshot_into(&node.children[i], h[i]); }
+}
+
+fn snapshot(h: syntax()): SnapshotNode* {
+    var root = alloc(SnapshotNode, 1);
+    snapshot_into(root, h);
+    return root;
+}
+
+fn leaves(node: SnapshotNode*): usize {
+    if node.count == 0 { return 1; }
+    var total: usize = 0;
+    for (var i = 0 .. node.count) { total += leaves(&node.children[i]); }
+    return total;
+}
+
+fn records(node: SnapshotNode*): usize {
+    var total: usize = 1;
+    for (var i = 0 .. node.count) { total += records(&node.children[i]); }
+    return total;
+}
+
+// Appends the digit of each number leaf, in source order.
+fn digits(node: SnapshotNode*, value: usize*): void {
+    if node.count == 0 {
+        var c = node.text[0];
+        if c >= 48 && c <= 57 { *value = *value * 10 + convert(usize, c - 48); }
+        return;
+    }
+    for (var i = 0 .. node.count) { digits(&node.children[i], value); }
+}
+
+var captured = snapshot_value([1 [2 3] "x"]);
+var tree = comptime(snapshot(captured));
+
+// Eight token leaves in sixteen records, holding the numbers 1, 2 and 3.
+fn graph_checks(): usize {
+    var value: usize = 0;
+    digits(tree, &value);
+    return leaves(tree) * 100000 + records(tree) * 1000 + value;
+}
+
+// Stored handles keep their parser entities.
+fn identity_checks(): bool { return tree.handle == captured && tree.children[0].handle != captured; }
+
+// The one query run-time code makes, so the one lookup with rows.
+fn root_children(): usize { return syntax_info(captured).child_count; }

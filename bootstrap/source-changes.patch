@@ -1,341 +1,318 @@
-diff --git a/scaffolding/compiler/semantic_module_cases/browser/open_imports.tower b/scaffolding/compiler/semantic_module_cases/browser/open_imports.tower
-index ff1af83830934e1ae58f5c343df8ea6df5a62453..789667b7d121e21e29867b100413ec342c26fda5 100644
---- a/scaffolding/compiler/semantic_module_cases/browser/open_imports.tower
-+++ b/scaffolding/compiler/semantic_module_cases/browser/open_imports.tower
-@@ -1,5 +1,19 @@
- import scopes;
- 
-+// Nine modules bind helper and two bind Shape. A lookup reads only the open
-+// imports whose module binds the name, so these check that every supplier
-+// still counts when the owners overflow and when a type comes through a
-+// prelude import.
-+fn use_crowded(): void {
-+    scope_reset();
-+    var paths: u8*[12] = {"n1.tower", "n2.tower", "n3.tower", "n4.tower", "n5.tower", "n6.tower",
-+        "n7.tower", "n8.tower", "n9.tower", "rest.tower", "left.tower", "right.tower"};
-+    var fixtures: u8*[12] = {"crowded/n1.tower", "crowded/n2.tower", "crowded/n3.tower", "crowded/n4.tower",
-+        "crowded/n5.tower", "crowded/n6.tower", "crowded/n7.tower", "crowded/n8.tower", "crowded/n9.tower",
-+        "crowded/rest.tower", "crowded/left.tower", "crowded/right.tower"};
-+    for(var i: usize = 0; i < countof(paths); i++) { scope_file(paths[i], fixtures[i]); }
-+}
-+
- test() {
-     use_twins();
-     assert(scope_rejects("twins/open_ambiguous.tower", "Ambiguous imported name 'helper'; use an import alias",
-@@ -9,4 +23,13 @@ test() {
-         "An aliased import keeps its declarations qualified");
-     assert(scope_rejects("twins/missing_member.tower", "Unknown function 'left.missing'", "main.tower", "left.missing()"),
-         "Missing qualified member");
-+    use_crowded();
-+    assert(scope_rejects("crowded/call_ambiguous.tower", "Ambiguous imported name 'helper'; use an import alias",
-+        "main.tower", "helper()"), "Two open imports supply a name that nine modules bind");
-+    assert(both_outputs("crowded/call_single.tower", "crowded/call_single.expected"),
-+        "One open import supplies a name that nine modules bind");
-+    assert(scope_rejects("crowded/type_ambiguous.tower", "Ambiguous imported type 'Shape'; use an import alias",
-+        "main.tower", "Shape"), "Two prelude imports supply one type name");
-+    assert(both_outputs("crowded/type_single.tower", "crowded/type_single.expected"),
-+        "The only module that binds a type supplies it through a prelude import");
- }
-diff --git a/scaffolding/compiler/semantic_module_cases/crowded/call_ambiguous.tower b/scaffolding/compiler/semantic_module_cases/crowded/call_ambiguous.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..d14120e838feb249fceaf54ac97bc8e249504b14
---- /dev/null
-+++ b/scaffolding/compiler/semantic_module_cases/crowded/call_ambiguous.tower
-@@ -0,0 +1,5 @@
-+import tower;
-+import n1;
-+import n2;
-+import rest;
-+print(helper());
-diff --git a/scaffolding/compiler/semantic_module_cases/crowded/call_single.expected b/scaffolding/compiler/semantic_module_cases/crowded/call_single.expected
-new file mode 100644
-index 0000000000000000000000000000000000000000..d00491fd7e5bb6fa28c517a0bb32b8b506539d4d
---- /dev/null
-+++ b/scaffolding/compiler/semantic_module_cases/crowded/call_single.expected
-@@ -0,0 +1 @@
-+1
-diff --git a/scaffolding/compiler/semantic_module_cases/crowded/call_single.tower b/scaffolding/compiler/semantic_module_cases/crowded/call_single.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..2d1859e8dff32409dffe69608485a5327cebe684
---- /dev/null
-+++ b/scaffolding/compiler/semantic_module_cases/crowded/call_single.tower
-@@ -0,0 +1,4 @@
-+import tower;
-+import n1;
-+import rest;
-+print(helper());
-diff --git a/scaffolding/compiler/semantic_module_cases/crowded/left.tower b/scaffolding/compiler/semantic_module_cases/crowded/left.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..d6792b14ffedcbaf08f689c458580e48918a991f
---- /dev/null
-+++ b/scaffolding/compiler/semantic_module_cases/crowded/left.tower
-@@ -0,0 +1,2 @@
-+// Reaches Shape only through the type prelude of its open import.
-+import n1;
-diff --git a/scaffolding/compiler/semantic_module_cases/crowded/n1.tower b/scaffolding/compiler/semantic_module_cases/crowded/n1.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..2c9faf6409ff8f966d69b6e9b42c3f89a3a244c8
---- /dev/null
-+++ b/scaffolding/compiler/semantic_module_cases/crowded/n1.tower
-@@ -0,0 +1,4 @@
-+import tower;
-+// One of nine modules that bind helper.
-+fn helper(): i32 { return 1; }
-+struct Shape { value: i32; }
-diff --git a/scaffolding/compiler/semantic_module_cases/crowded/n2.tower b/scaffolding/compiler/semantic_module_cases/crowded/n2.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..f9f3a4957bb79f75c0f644890579170f2de2d9c1
---- /dev/null
-+++ b/scaffolding/compiler/semantic_module_cases/crowded/n2.tower
-@@ -0,0 +1,4 @@
-+import tower;
-+// One of nine modules that bind helper.
-+fn helper(): i32 { return 2; }
-+struct Shape { value: i32; }
-diff --git a/scaffolding/compiler/semantic_module_cases/crowded/n3.tower b/scaffolding/compiler/semantic_module_cases/crowded/n3.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..b8dcac6a81d5ac5ee49a0a3f8d697287b638b0e0
---- /dev/null
-+++ b/scaffolding/compiler/semantic_module_cases/crowded/n3.tower
-@@ -0,0 +1,3 @@
-+import tower;
-+// One of nine modules that bind helper.
-+fn helper(): i32 { return 3; }
-diff --git a/scaffolding/compiler/semantic_module_cases/crowded/n4.tower b/scaffolding/compiler/semantic_module_cases/crowded/n4.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..3ece31d36aa2cc59ed52e5576f61c0b29760b35d
---- /dev/null
-+++ b/scaffolding/compiler/semantic_module_cases/crowded/n4.tower
-@@ -0,0 +1,3 @@
-+import tower;
-+// One of nine modules that bind helper.
-+fn helper(): i32 { return 4; }
-diff --git a/scaffolding/compiler/semantic_module_cases/crowded/n5.tower b/scaffolding/compiler/semantic_module_cases/crowded/n5.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..78de2aab0b4bc1d81769754fa8d60c6393f187a8
---- /dev/null
-+++ b/scaffolding/compiler/semantic_module_cases/crowded/n5.tower
-@@ -0,0 +1,3 @@
-+import tower;
-+// One of nine modules that bind helper.
-+fn helper(): i32 { return 5; }
-diff --git a/scaffolding/compiler/semantic_module_cases/crowded/n6.tower b/scaffolding/compiler/semantic_module_cases/crowded/n6.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..cbd1596e90b64577f5d333b382a0408d6120e4cc
---- /dev/null
-+++ b/scaffolding/compiler/semantic_module_cases/crowded/n6.tower
-@@ -0,0 +1,3 @@
-+import tower;
-+// One of nine modules that bind helper.
-+fn helper(): i32 { return 6; }
-diff --git a/scaffolding/compiler/semantic_module_cases/crowded/n7.tower b/scaffolding/compiler/semantic_module_cases/crowded/n7.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..5dc625e97ab8deaf5e49f0c77cfaca9709ed68a1
---- /dev/null
-+++ b/scaffolding/compiler/semantic_module_cases/crowded/n7.tower
-@@ -0,0 +1,3 @@
-+import tower;
-+// One of nine modules that bind helper.
-+fn helper(): i32 { return 7; }
-diff --git a/scaffolding/compiler/semantic_module_cases/crowded/n8.tower b/scaffolding/compiler/semantic_module_cases/crowded/n8.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..59e36abe58d5dd3ac4cf23eda0d2e948b932c820
---- /dev/null
-+++ b/scaffolding/compiler/semantic_module_cases/crowded/n8.tower
-@@ -0,0 +1,3 @@
-+import tower;
-+// One of nine modules that bind helper.
-+fn helper(): i32 { return 8; }
-diff --git a/scaffolding/compiler/semantic_module_cases/crowded/n9.tower b/scaffolding/compiler/semantic_module_cases/crowded/n9.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..45a8ebd814cfc2aaf8796bd356435d0841032f3b
---- /dev/null
-+++ b/scaffolding/compiler/semantic_module_cases/crowded/n9.tower
-@@ -0,0 +1,3 @@
-+import tower;
-+// One of nine modules that bind helper.
-+fn helper(): i32 { return 9; }
-diff --git a/scaffolding/compiler/semantic_module_cases/crowded/rest.tower b/scaffolding/compiler/semantic_module_cases/crowded/rest.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..0143f20a19ea9b42197cffda38c3ceac58e6bc9f
---- /dev/null
-+++ b/scaffolding/compiler/semantic_module_cases/crowded/rest.tower
-@@ -0,0 +1,9 @@
-+// Brings the other seven owners of helper into the program without
-+// supplying the name to its importer.
-+import n3;
-+import n4;
-+import n5;
-+import n6;
-+import n7;
-+import n8;
-+import n9;
-diff --git a/scaffolding/compiler/semantic_module_cases/crowded/right.tower b/scaffolding/compiler/semantic_module_cases/crowded/right.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..0cff60fa907edc806153afbbf29c7ed916f463d3
---- /dev/null
-+++ b/scaffolding/compiler/semantic_module_cases/crowded/right.tower
-@@ -0,0 +1,2 @@
-+// Reaches the other Shape only through its open import.
-+import n2;
-diff --git a/scaffolding/compiler/semantic_module_cases/crowded/type_ambiguous.tower b/scaffolding/compiler/semantic_module_cases/crowded/type_ambiguous.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..25efdc086d3c1daa37e33e8938c2fe619b768bca
---- /dev/null
-+++ b/scaffolding/compiler/semantic_module_cases/crowded/type_ambiguous.tower
-@@ -0,0 +1,5 @@
-+import tower;
-+import left;
-+import right;
-+var shape: Shape = default;
-+print(shape.value);
-diff --git a/scaffolding/compiler/semantic_module_cases/crowded/type_single.expected b/scaffolding/compiler/semantic_module_cases/crowded/type_single.expected
-new file mode 100644
-index 0000000000000000000000000000000000000000..7ed6ff82de6bcc2a78243fc9c54d3ef5ac14da69
---- /dev/null
-+++ b/scaffolding/compiler/semantic_module_cases/crowded/type_single.expected
-@@ -0,0 +1 @@
-+5
-diff --git a/scaffolding/compiler/semantic_module_cases/crowded/type_single.tower b/scaffolding/compiler/semantic_module_cases/crowded/type_single.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..025cf182899f4d23f39c2ca5d6f9523adcc6c839
---- /dev/null
-+++ b/scaffolding/compiler/semantic_module_cases/crowded/type_single.tower
-@@ -0,0 +1,5 @@
-+import tower;
-+import left;
-+var shape: Shape = default;
-+shape.value = 5;
-+print(shape.value);
-diff --git a/scaffolding/compiler/semantic_modules.tower b/scaffolding/compiler/semantic_modules.tower
-index b7c944630d58eeec172a0eb7357b9438c7adf635..849245e02b8af29cd79a0bb8988ce4b1236c0d18 100644
---- a/scaffolding/compiler/semantic_modules.tower
-+++ b/scaffolding/compiler/semantic_modules.tower
-@@ -33,6 +33,16 @@ struct SemanticImportLink {
-     script: bool;
- }
- 
-+// The modules that bind one name in the tables a lookup reads; an import
-+// edge can supply the name only from one of them. A count above the limit
-+// means the list is incomplete and every edge's module is read.
-+var SemanticNameOwnerLimit: usize = 8;
-+
-+struct SemanticNameOwners {
-+    modules: void*[SemanticNameOwnerLimit];
-+    count: usize;
-+}
-+
- struct SemanticImportProperty {
-     supplier: void*; // Scope owned by this program's module registry.
-     name: u8*;       // Decoded identifier on its attached import declaration.
-@@ -376,6 +386,19 @@ fn sem_alias_edge(owner: void*, name: u8*): void* {
-     return null;
- }
- 
-+fn sem_name_owners_add(owners: SemanticNameOwners*, table: SemanticTable*, name: u8*): void {
-+    if owners.count > SemanticNameOwnerLimit { return; }
-+    owners.count += sem_text_owners(table, name, &owners.modules[owners.count], SemanticNameOwnerLimit - owners.count);
-+}
-+
-+fn sem_name_owned_by(owners: SemanticNameOwners*, module: void*): bool {
-+    if owners.count > SemanticNameOwnerLimit { return true; }
-+    for(var i: usize = 0; i < owners.count; i++) {
-+        if owners.modules[i] == module { return true; }
-+    }
-+    return false;
-+}
-+
- fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: void*, name: u8*): void* {
-     var found = sem_owned(table, owner, name);
-     if found != null {
-@@ -391,10 +414,12 @@ fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: v
-             return sem_property_binding(c, property);
-         }
+diff --git a/scaffolding/compiler/semantic_syntax_values.tower b/scaffolding/compiler/semantic_syntax_values.tower
+index 399a472458cd01aeee5b27516d1f74cb19c2d872..8055701942f35d9e5192fc5d9adf03fb1fe2c0fe 100644
+--- a/scaffolding/compiler/semantic_syntax_values.tower
++++ b/scaffolding/compiler/semantic_syntax_values.tower
+@@ -612,7 +612,7 @@ fn sem_syntax_items(c: SemanticContext*, body: void*, located: SyntaxCaptureEnti
+ // At the successful compilation join all capture sites and target layouts
+ // have published. Materialize each requested projection once as an ordinary
+ // function, so native, packaged and source targets share its semantics.
+-fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vector(void*)*, roots: vector(void*)*): void* {
++fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vector(void*)*, roots: vector(void*)*, staged: bool): void* {
+     var function = sem_control_node(c, c.program.root, KFunction);
+     if function == null { return null; }
+     var declaration = sem_get(function);
+@@ -702,7 +702,7 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vect
+         sem_lift_append(c, body, branch);
      }
--    var count = sem_child_count(owner);
-+    var owners: SemanticNameOwners = default;
-+    sem_name_owners_add(&owners, table, name);
-+    var count = owners.count == 0 ? 0 : sem_child_count(owner);
-     for(var i: usize = 0; i < count; i++) {
-         var target = sem_open_target(c, owner, i, name);
--        if target != null {
-+        if target != null && sem_name_owned_by(&owners, target) {
-             var candidate = sem_owned(table, target, name);
-             if candidate != null {
-                 var different = found != null;
-@@ -407,7 +432,7 @@ fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: v
-             }
-         }
-     }
--    if found == null && table == c.types {
-+    if found == null && table == c.types && owners.count != 0 {
-         // Type-only prelude modules compose through ordinary unaliased imports.
-         // Each scope's own binding wins; visited scopes bound cyclic imports.
-         var pending_values: vector(void*) = default;
-@@ -425,13 +450,15 @@ fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: v
-             var scope = pending.data[pending.length];
-             if sem_has(seen, scope) { continue; }
-             if !sem_push_checked(c, seen, scope) { return default; }
--            var candidate = sem_owned(table, scope, name);
-+            var candidate = sem_name_owned_by(&owners, scope) ? sem_owned(table, scope, name) : null;
-             if candidate != null {
-                 if found != null && found != candidate {
-                     sem_fail(c, node, sem_cat(c, "Ambiguous imported type '", sem_cat(c, name, "'; use an import alias")));
-                     return null;
-                 }
-                 found = candidate;
-+                // With one owner no other scope can bind the name.
-+                if owners.count == 1 { break; }
-                 continue;
-             }
-             for(var i: usize = 0; i < sem_child_count(scope); i++) {
-@@ -493,13 +520,17 @@ fn sem_callable_visible(c: SemanticContext*, table: SemanticTable*, node: void*,
-     if present {
-         return sem_owned(table, owner, name);
-     }
-+    var owners: SemanticNameOwners = default;
-+    sem_name_owners_add(&owners, c.functions, name);
-+    sem_name_owners_add(&owners, c.templates, name);
-+    sem_name_owners_add(&owners, c.type_functions, name);
-     var selected: void* = null;
-     var found: void* = null;
-     var i: usize = 0;
--    var count = sem_child_count(owner);
-+    var count = owners.count == 0 ? 0 : sem_child_count(owner);
-     for(; i < count; i++) {
-         var dependency = sem_open_target(c, owner, i, name);
--        if dependency != null {
-+        if dependency != null && sem_name_owned_by(&owners, dependency) {
-             var candidate = sem_callable_owned(c, dependency, name);
-             present = candidate != null;
-             if present {
-diff --git a/scaffolding/compiler/semantic_support.tower b/scaffolding/compiler/semantic_support.tower
-index c1362832acd82784d33302c95eb48b415e076888..31c429fdce1965725c0a508db12bf05fcb049956 100644
---- a/scaffolding/compiler/semantic_support.tower
-+++ b/scaffolding/compiler/semantic_support.tower
-@@ -672,6 +672,25 @@ export fn sem_find(t: SemanticTable*, text: u8*, entity: void*): SemanticEntry*
-     return sem_find_occupied(t, text, entity, first);
+     // Every other entity parsed a different alternative.
+-    if property == SyntaxProperty.Selects {
++    if property == SyntaxProperty.Selects && !staged {
+         var otherwise = sem_control_node(c, body, KReturn);
+         if otherwise == null { return null; }
+         sem_get(otherwise).value = sem_surface_constant(c, otherwise, &query.type, 0);
+@@ -713,7 +713,8 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vect
+     var message = sem_control_node(c, failure, KString);
+     if !sem_ok(c) { return null; }
+     sem_get(message).type = sem_type_value(c, SU8, 1, null);
+-    if !sem_set_name(c, sem_get(message), sem_syntax_lookup_failure(c, query)) { return null; }
++    var text = staged ? "Syntax query has no run-time lookup; only compile-time stages reach it" : sem_syntax_lookup_failure(c, query);
++    if !sem_set_name(c, sem_get(message), text) { return null; }
+     sem_get(failure).left = message;
+     sem_get(failure).right = sem_surface_constant(c, failure, sem_type_new(c, SU32, 0, null), convert(u64, query.start));
+     sem_lift_append(c, body, failure);
+@@ -1085,22 +1086,74 @@ fn sem_syntax_lookup_failure(c: SemanticContext*, query: FoundationNode*): u8* {
+ 
+ // Many rows read a table; few keep the branch form, whose output is unchanged.
+ fn sem_syntax_lookup_build(c: SemanticContext*, query: FoundationNode*, entities: vector(void*)*, roots: vector(void*)*, hex: void**): void* {
+-    if !sem_syntax_table_eligible(convert(SyntaxProperty, query.op)) { return sem_syntax_lookup(c, query, entities, roots); }
++    if !sem_syntax_table_eligible(convert(SyntaxProperty, query.op)) { return sem_syntax_lookup(c, query, entities, roots, false); }
+     var records: vector(SyntaxLookupRecord);
+     vector_init(&records);
+     defer vector_dispose(&records);
+     if !sem_syntax_table_records(c, query, entities, roots, &records) { return null; }
+-    if records.length < SyntaxLookupTableRows { return sem_syntax_lookup(c, query, entities, roots); }
++    if records.length < SyntaxLookupTableRows { return sem_syntax_lookup(c, query, entities, roots, false); }
+     *hex ??= sem_syntax_hex_function(c);
+     if *hex == null { return null; }
+     return sem_syntax_table_lookup(c, query, &records, *hex);
  }
  
-+// Every entry with one spelling starts at the same probe, so one run finds
-+// each entity that binds it. More than limit entities returns limit + 1.
-+export fn sem_text_owners(t: SemanticTable*, text: u8*, owners: void**, limit: usize): usize {
-+    var first = sem_first_probe(t, text, null);
-+    if first == 0 { return 0; }
-+    var count: usize = 0;
-+    var i = first - 1;
-+    while t.entries[i] != null {
-+        var entry = t.entries[i];
-+        if entry.value != null && entry.entity != null && sem_key_equal(entry.text, text) {
-+            if count == limit { return limit + 1; }
-+            owners[count] = entry.entity;
-+            count++;
++// The Foundation nodes that can run after compilation. Every root item is
++// reached except an ordinary function declaration; tests and exported and
++// external functions are reached too. Operands, bodies, calls, function
++// values and declarations reach the rest. A stage leaves only its result in
++// the graph, so a function that only stages call is not reached.
++fn sem_syntax_runtime_nodes(c: SemanticContext*): SemanticTable* {
++    var reached = sem_table(c);
++    var pending = sem_list(c);
++    var wrappers = sem_list(c);
++    if !sem_ok(c) || reached == null { return null; }
++    foreach (var item in &sem_get(c.program.root).items) {
++        if !sem_push_checked(c, wrappers, item) { return null; }
++        while wrappers.length != 0 {
++            wrappers.length--;
++            var node = wrappers.data[wrappers.length];
++            var value = sem_get(node);
++            if value == null {
++                // A wrapper such as an attributed declaration holds its node below.
++                for (var i: usize = sem_child_count(node); i != 0; i--) {
++                    if !sem_push_checked(c, wrappers, sem_child(node, i - 1)) { return null; }
++                }
++                continue;
++            }
++            if value.kind == KFunction && !value.exported && !value.external && !sem_is(node, "TowerTest") { continue; }
++            if !sem_push_checked(c, pending, node) { return null; }
 +        }
-+        i = (i + 1) % t.capacity;
 +    }
-+    return count;
++    while pending.length != 0 {
++        pending.length--;
++        var node = pending.data[pending.length];
++        if sem_find(reached, null, node) != null { continue; }
++        if sem_entry(c, reached, null, node) == null { return null; }
++        var value = sem_get(node);
++        if value == null { continue; }
++        var fields: void*[8] = {value.binding, value.left, value.right, value.third, value.value, value.target,
++            value.body, value.otherwise};
++        foreach (var field in &fields) {
++            if field != null && !sem_push_checked(c, pending, field) { return null; }
++        }
++        foreach (var child in &value.items) { if !sem_push_checked(c, pending, child) { return null; } }
++        foreach (var child in &value.locals) { if !sem_push_checked(c, pending, child) { return null; } }
++        foreach (var child in &value.parameters) { if !sem_push_checked(c, pending, child) { return null; } }
++        foreach (var child in &value.attributes) { if !sem_push_checked(c, pending, child) { return null; } }
++    }
++    return reached;
 +}
 +
- fn sem_entry(c: SemanticContext*, t: SemanticTable*, text: u8*, entity: void*): SemanticEntry* {
-     if !sem_scratch_prepare(c) { return null; }
-     var result: SemanticEntry* = null;
++fn sem_syntax_runtime_use(runtime: SemanticTable*, component: void*): bool {
++    return sem_find(runtime, null, entity_component_owner(component)) != null;
++}
++
+ var SyntaxLookupNodesPerRow: usize = 10;
+ 
+ // Each lookup function spends about ten nodes per row. Diagnose a capture too
+ // large for run-time lookups at its first query instead of an unrelated node.
+-fn sem_syntax_lookup_budget(c: SemanticContext*, kind: void*, registry: void*, count: usize, entities: vector(void*)*, roots: vector(void*)*): bool {
++fn sem_syntax_lookup_budget(c: SemanticContext*, kind: void*, registry: void*, count: usize, entities: vector(void*)*, roots: vector(void*)*,
++    runtime: SemanticTable*): bool {
+     var used: bool[convert(usize, SyntaxProperty.Invalid)] = default;
+     var functions: usize = 0;
+     var tables: usize = 0;
+@@ -1108,7 +1161,7 @@ fn sem_syntax_lookup_budget(c: SemanticContext*, kind: void*, registry: void*, c
+     for (var i: usize = 0; i < count; i++) {
+         var component = entity_query_at(kind, i);
+         var use = bits(FoundationNode*, entity_component_data(component));
+-        if use.kind != KSyntaxProperty || use.binding != registry { continue; }
++        if use.kind != KSyntaxProperty || use.binding != registry || !sem_syntax_runtime_use(runtime, component) { continue; }
+         first ??= entity_component_owner(component);
+         // Named queries count once per use; a name rarely repeats across many
+         // sites. Lookups that can read a table cost at most a threshold's rows.
+@@ -1143,14 +1196,15 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
+     var names = sem_list(c);
+     var entities = sem_list(c);
+     var roots = sem_list(c);
+-    if !sem_ok(c) { return; }
++    var runtime = sem_syntax_runtime_nodes(c);
++    if !sem_ok(c) || runtime == null { return; }
+     var items = false;
+     var units = false;
+     var walks = false;
+     for (var i: usize = 0; i < count && sem_ok(c); i++) {
+         var component = entity_query_at(kind, i);
+         var use = bits(FoundationNode*, entity_component_data(component));
+-        if use.kind != KSyntaxProperty || use.binding != registry { continue; }
++        if use.kind != KSyntaxProperty || use.binding != registry || !sem_syntax_runtime_use(runtime, component) { continue; }
+         items ||= use.op == convert(u32, SyntaxProperty.Child);
+         walks ||= use.op == convert(u32, SyntaxProperty.Child)
+             && sem_syntax_list_element(bits(SyntaxRuleView*, sem_get(use.value).type.record)) == null;
+@@ -1167,32 +1221,40 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
+         var capture = syntax_capture_at(registry, i);
+         if !capture.projection { sem_syntax_reach(c, capture, capture.tree, names, items, units, walks, true, visited, entities, roots); }
+     }
+-    if !sem_syntax_lookup_budget(c, kind, registry, count, entities, roots) { return; }
++    if !sem_syntax_lookup_budget(c, kind, registry, count, entities, roots, runtime) { return; }
+     var helpers: void*[convert(usize, SyntaxProperty.Invalid)] = default;
++    // A query that only stages reach shares a trap with no rows instead.
++    var staged: void*[convert(usize, SyntaxProperty.Invalid)] = default;
++    var unreached = sem_list(c);
+     var hex: void* = null;
+     var named_uses = sem_list(c);
+     var named_helpers = sem_list(c);
++    var staged_uses = sem_list(c);
++    var staged_helpers = sem_list(c);
+     if !sem_ok(c) { return; }
+     for (var i: usize = 0; i < count && sem_ok(c); i++) {
+         var component = entity_query_at(kind, i);
+         var use = bits(FoundationNode*, entity_component_data(component));
+         if use.kind != KSyntaxProperty || use.binding != registry { continue; }
+         var node = entity_component_owner(component);
+-        var helper = helpers[use.op];
++        var reached = sem_syntax_runtime_use(runtime, component);
++        var helper = reached ? helpers[use.op] : staged[use.op];
+         var named = sem_syntax_named(use.op);
++        var uses = reached ? named_uses : staged_uses;
++        var built = reached ? named_helpers : staged_helpers;
+         if named {
+             helper = null;
+-            for (var j: usize = 0; j < named_uses.length; j++) {
+-                var previous = bits(FoundationNode*, named_uses.data[j]);
+-                if previous.op == use.op && sem_equal(previous.name.data, use.name.data) { helper = named_helpers.data[j]; }
++            for (var j: usize = 0; j < uses.length; j++) {
++                var previous = bits(FoundationNode*, uses.data[j]);
++                if previous.op == use.op && sem_equal(previous.name.data, use.name.data) { helper = built.data[j]; }
+             }
+         }
+         if helper == null {
+-            helper = sem_syntax_lookup_build(c, use, entities, roots, &hex);
++            helper = reached ? sem_syntax_lookup_build(c, use, entities, roots, &hex) : sem_syntax_lookup(c, use, unreached, unreached, true);
+             if helper == null { return; }
+             if named {
+-                if !sem_push_checked(c, named_uses, bits(void*, use)) || !sem_push_checked(c, named_helpers, helper) { return; }
+-            } else { helpers[use.op] = helper; }
++                if !sem_push_checked(c, uses, bits(void*, use)) || !sem_push_checked(c, built, helper) { return; }
++            } else if reached { helpers[use.op] = helper; } else { staged[use.op] = helper; }
+         }
+         var key = sem_control_node(c, node, KBits);
+         if key == null { return; }
+diff --git a/scaffolding/tests/execution_syntax_snapshot.tower b/scaffolding/tests/execution_syntax_snapshot.tower
+index b3736a87d9b70fcbae9f703bec13a2b5f0f40b81..71e1fb74d2fad8d87090b1ecb962176c930bda0d 100644
+--- a/scaffolding/tests/execution_syntax_snapshot.tower
++++ b/scaffolding/tests/execution_syntax_snapshot.tower
+@@ -4,6 +4,7 @@ import .compiler.interpreter_context_types;
+ import .compiler.execution_session;
+ import .compiler.parser_types;
+ import execution_support;
++import .compiler.foundation_tags;
+ 
+ extern fn entity_member_index(entity: void*, name: u8*): usize;
+ extern fn entity_child_at(entity: void*, index: usize): void*;
+@@ -72,6 +73,19 @@ fn check_captured_member(session: ExecutionSession*, other: ExecutionSession*):
+         "Read parser match components from the same ECS entities");
+ }
+ 
++// Counts generated syntax lookups that compare identities, and those that only
++// trap because no run-time code reaches their queries.
++fn syntax_lookup_counts(session: ExecutionSession*, rows: usize*, stubs: usize*): void {
++    foreach (var item in &session.program.functions) {
++        var function = sem_get(item);
++        if function.parameters.length == 0 { continue; }
++        var name = &sem_get(function.parameters.data[0]).name;
++        if !execution_bytes_equal(name.data, name.length, "capture", 7) { continue; }
++        var body = sem_get(function.body);
++        if body.items.length == 1 && sem_get(body.items.data[0]).kind == KTrap { *stubs += 1; } else { *rows += 1; }
++    }
++}
++
+ fn execution_syntax_snapshot_tests(modules: void*): void {
+     var source = "import tower; import tests.syntax_snapshot_member as json; print(json.member_length()); print(json.member_child_count(1)); print(json.member_child_count(3)); print(comptime(json.member_child_count(1))); print(comptime(json.member_child_count(3))); print(json.staged_list_counts()); print(json.entry_checks()); print(json.member_token_lengths()); print(comptime(json.member_token_lengths())); print(json.snapshot_checks()); print(json.list_checks()); print(json.narrowing_checks() * 100 + comptime(json.narrowing_checks())); print(json.tower_operands() * 1000 + comptime(json.tower_operands())); print(json.contextual_checks() * 1000 + comptime(json.contextual_checks())); print(json.token_checks()); print(comptime(json.token_checks()));";
+     var graph: ExecutionSession = default;
+@@ -102,4 +116,23 @@ fn execution_syntax_snapshot_tests(modules: void*): void {
+     execution_run(&walk_fast, 1000, 2000000);
+     execution_check(execution_text(&walk_graph.output, "911911\n33053305\n260003\n260003\n") && execution_text(&walk_fast.output, "911911\n33053305\n260003\n260003\n"),
+         "Graph, Fast and comptime walks visit ordered syntax() children and named edges, also through lookup tables");
++    // A stage copies a capture into ordinary storage that run-time code walks.
++    // Only stages reach the copy's queries, so only the run-time child count
++    // keeps a lookup with rows.
++    var graph_source = "import tower; import tests.syntax_snapshot_graph as graph; print(graph.graph_checks()); print(graph.identity_checks()); print(graph.root_children()); print(comptime(graph.root_children()));";
++    var copy_graph: ExecutionSession = default;
++    var copy_fast: ExecutionSession = default;
++    defer execution_session_close(&copy_graph);
++    defer execution_session_close(&copy_fast);
++    execution_compile(&copy_graph, graph_source, 4, modules);
++    execution_compile(&copy_fast, graph_source, 8, modules);
++    var rows: usize = 0;
++    var stubs: usize = 0;
++    syntax_lookup_counts(&copy_graph, &rows, &stubs);
++    execution_check(rows == 1 && stubs >= 3, "Queries that only a stage reaches keep traps without rows");
++    execution_check(execution_session_fast(&copy_fast), "Prepare the Fast snapshot copy");
++    execution_run(&copy_graph, 1000, 100000);
++    execution_run(&copy_fast, 1000, 100000);
++    execution_check(execution_text(&copy_graph.output, "816123\ntrue\n3\n3\n") && execution_text(&copy_fast.output, "816123\ntrue\n3\n3\n"),
++        "Graph and Fast walk a staged copy of a capture whose stored handles keep their entities");
+ }
+diff --git a/scaffolding/tests/syntax_snapshot_graph.tower b/scaffolding/tests/syntax_snapshot_graph.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..39ecd0436d5591be238fa13e30fcb294921f3bab
+--- /dev/null
++++ b/scaffolding/tests/syntax_snapshot_graph.tower
+@@ -0,0 +1,70 @@
++import tower;
++import library.reflection;
++
++// A stage copies a capture into ordinary storage, and relocation makes the
++// copy the program's run-time snapshot. Only stages call the copy, so its
++// syntax queries need no run-time lookups.
++parse SnapshotValue = String | Number | '[' $items:SnapshotValue* ']';
++parse CoreSyntaxCapture |= 'snapshot_value' '(' $tree:SnapshotValue ')';
++
++// One record per parser entity: token text for a leaf, ordered children otherwise.
++struct SnapshotNode { handle: syntax(); text: u8*; children: SnapshotNode*; count: usize; }
++
++fn snapshot_into(node: SnapshotNode*, h: syntax()): void {
++    var count = syntax_info(h).child_count;
++    node.handle = h;
++    node.count = count;
++    node.text = null;
++    node.children = null;
++    if count == 0 {
++        node.text = syntax_info(h).text;
++        return;
++    }
++    node.children = alloc(SnapshotNode, count);
++    for (var i = 0 .. count) { snapshot_into(&node.children[i], h[i]); }
++}
++
++fn snapshot(h: syntax()): SnapshotNode* {
++    var root = alloc(SnapshotNode, 1);
++    snapshot_into(root, h);
++    return root;
++}
++
++fn leaves(node: SnapshotNode*): usize {
++    if node.count == 0 { return 1; }
++    var total: usize = 0;
++    for (var i = 0 .. node.count) { total += leaves(&node.children[i]); }
++    return total;
++}
++
++fn records(node: SnapshotNode*): usize {
++    var total: usize = 1;
++    for (var i = 0 .. node.count) { total += records(&node.children[i]); }
++    return total;
++}
++
++// Appends the digit of each number leaf, in source order.
++fn digits(node: SnapshotNode*, value: usize*): void {
++    if node.count == 0 {
++        var c = node.text[0];
++        if c >= 48 && c <= 57 { *value = *value * 10 + convert(usize, c - 48); }
++        return;
++    }
++    for (var i = 0 .. node.count) { digits(&node.children[i], value); }
++}
++
++var captured = snapshot_value([1 [2 3] "x"]);
++var tree = comptime(snapshot(captured));
++
++// Eight token leaves in sixteen records, holding the numbers 1, 2 and 3.
++fn graph_checks(): usize {
++    var value: usize = 0;
++    digits(tree, &value);
++    return leaves(tree) * 100000 + records(tree) * 1000 + value;
++}
++
++// Stored handles keep their parser entities.
++fn identity_checks(): bool { return tree.handle == captured && tree.children[0].handle != captured; }
++
++// The one query run-time code makes, so the one lookup with rows.
++fn root_children(): usize { return syntax_info(captured).child_count; }

@@ -864,8 +864,14 @@ fixed-width hexadecimal records in one string literal by binary search,
 through one generated digit reader per program, so its node count no longer
 grows with the rows. Text lookups keep branches, because each answer must
 be its own zero-terminated literal and string literals cannot hold a NUL.
-Lookups only for queries reachable at run time, and static target data for
-relocated storage, remain proposed.
+Implemented, December 2026: lookups cover only queries that run-time code can
+reach. Module statements, tests and exported or external functions are the
+roots, and operands, calls, function values and declarations extend them. A
+stage leaves only its result, so a function that only stages call is not
+reached. Its queries keep a shared trap per property, or per name for named
+properties, with no rows: `Syntax query has no run-time lookup; only
+compile-time stages reach it`. Static target data for relocated storage
+remains proposed.
 Implemented, December 2026: a token entity's terminal names its token in the
 grammar that parsed it (Identifier and String are fixed terminals; other
 named tokens follow the revision's declaration order from
@@ -982,6 +988,65 @@ read-only or explicitly owned promoted storage, relocation
 for library objects (which reject top-level variables today), addresses
 reached only through integers or untyped bytes, process-local capabilities,
 and embedded ECS snapshots with traversable entities and components.
+
+#### Run-time syntax snapshots as materialized graphs
+
+Working today (December 2026, no compiler change): a stage can copy a
+capture into an ordinary pointer graph, and relocation makes that graph the
+run-time snapshot. The copy reads the parser entities through the same
+public operations as any staged query: `syntax()`, `h[i]`,
+`syntax_info(h).child_count` and `syntax_info(h).text`.
+
+```tower
+struct SnapshotNode { handle: syntax(); text: u8*; children: SnapshotNode*; count: usize; }
+
+fn snapshot_into(node: SnapshotNode*, h: syntax()): void {
+    var count = syntax_info(h).child_count;
+    node.handle = h;
+    node.count = count;
+    node.text = null;
+    node.children = null;
+    if count == 0 { node.text = syntax_info(h).text; return; }
+    node.children = alloc(SnapshotNode, count);
+    for (var i = 0 .. count) { snapshot_into(&node.children[i], h[i]); }
+}
+
+var captured = snapshot_value([1 [2 3] "x"]);
+var tree = comptime(snapshot(captured)); // snapshot allocates the root and calls snapshot_into
+```
+
+The [staged copy fixture](../scaffolding/tests/syntax_snapshot_graph.tower)
+holds this program. Run-time code walks `tree` as ordinary static storage:
+eight token leaves and sixteen records. A stored handle keeps its parser
+entity, so
+`tree.handle == captured` and `tree.children[1].handle == captured[1]` hold
+at run time, in both interpreters and in a native executable. The
+consumer obtains the snapshot as the stage's result. It is target-owned,
+static storage that lives as long as the program, and the parse tree it
+was copied from can expire after compilation. Only stages call the walker,
+so its queries generate no run-time lookups: the fixture's one lookup with
+rows answers its run-time `child_count`. With 4,000 captured numbers the
+program's Foundation fell from 2,466,802 to 1,507,196 bytes when this
+landed.
+
+Proposed, in order:
+
+1. Expose the two remaining entity facts as staged values:
+   `syntax_info(h).name`, the capture name of `h` under its parent (empty
+   when unnamed), and `syntax_info(h).rule`, the rule that produced it. A
+   generic copy then keeps member names and rules, so run-time code can
+   find `value` or test a rule without a generated lookup.
+2. Provide the copy and its run-time accessors (child, member by name,
+   text, rule) in a library module, so programs obtain a snapshot with
+   `comptime(syntax_snapshot(h))` instead of writing the walker.
+3. Emit relocated storage as static target data instead of startup stores
+   and fills, which a large snapshot needs.
+4. Later, an ECS-shaped layout (entities, ordered edges and component
+   columns) when other graphs, not only syntax, need the same materialized
+   form.
+
+Contextual spellings such as `var tree: SyntaxSnapshot = captured;` are not
+proposed until the explicit stage form has users.
 
 ## Coroutines, threads and job-group completion
 

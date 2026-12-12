@@ -612,7 +612,7 @@ fn sem_syntax_items(c: SemanticContext*, body: void*, located: SyntaxCaptureEnti
 // At the successful compilation join all capture sites and target layouts
 // have published. Materialize each requested projection once as an ordinary
 // function, so native, packaged and source targets share its semantics.
-fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vector(void*)*, roots: vector(void*)*): void* {
+fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vector(void*)*, roots: vector(void*)*, staged: bool): void* {
     var function = sem_control_node(c, c.program.root, KFunction);
     if function == null { return null; }
     var declaration = sem_get(function);
@@ -702,7 +702,7 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vect
         sem_lift_append(c, body, branch);
     }
     // Every other entity parsed a different alternative.
-    if property == SyntaxProperty.Selects {
+    if property == SyntaxProperty.Selects && !staged {
         var otherwise = sem_control_node(c, body, KReturn);
         if otherwise == null { return null; }
         sem_get(otherwise).value = sem_surface_constant(c, otherwise, &query.type, 0);
@@ -713,7 +713,8 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vect
     var message = sem_control_node(c, failure, KString);
     if !sem_ok(c) { return null; }
     sem_get(message).type = sem_type_value(c, SU8, 1, null);
-    if !sem_set_name(c, sem_get(message), sem_syntax_lookup_failure(c, query)) { return null; }
+    var text = staged ? "Syntax query has no run-time lookup; only compile-time stages reach it" : sem_syntax_lookup_failure(c, query);
+    if !sem_set_name(c, sem_get(message), text) { return null; }
     sem_get(failure).left = message;
     sem_get(failure).right = sem_surface_constant(c, failure, sem_type_new(c, SU32, 0, null), convert(u64, query.start));
     sem_lift_append(c, body, failure);
@@ -1085,22 +1086,74 @@ fn sem_syntax_lookup_failure(c: SemanticContext*, query: FoundationNode*): u8* {
 
 // Many rows read a table; few keep the branch form, whose output is unchanged.
 fn sem_syntax_lookup_build(c: SemanticContext*, query: FoundationNode*, entities: vector(void*)*, roots: vector(void*)*, hex: void**): void* {
-    if !sem_syntax_table_eligible(convert(SyntaxProperty, query.op)) { return sem_syntax_lookup(c, query, entities, roots); }
+    if !sem_syntax_table_eligible(convert(SyntaxProperty, query.op)) { return sem_syntax_lookup(c, query, entities, roots, false); }
     var records: vector(SyntaxLookupRecord);
     vector_init(&records);
     defer vector_dispose(&records);
     if !sem_syntax_table_records(c, query, entities, roots, &records) { return null; }
-    if records.length < SyntaxLookupTableRows { return sem_syntax_lookup(c, query, entities, roots); }
+    if records.length < SyntaxLookupTableRows { return sem_syntax_lookup(c, query, entities, roots, false); }
     *hex ??= sem_syntax_hex_function(c);
     if *hex == null { return null; }
     return sem_syntax_table_lookup(c, query, &records, *hex);
+}
+
+// The Foundation nodes that can run after compilation. Every root item is
+// reached except an ordinary function declaration; tests and exported and
+// external functions are reached too. Operands, bodies, calls, function
+// values and declarations reach the rest. A stage leaves only its result in
+// the graph, so a function that only stages call is not reached.
+fn sem_syntax_runtime_nodes(c: SemanticContext*): SemanticTable* {
+    var reached = sem_table(c);
+    var pending = sem_list(c);
+    var wrappers = sem_list(c);
+    if !sem_ok(c) || reached == null { return null; }
+    foreach (var item in &sem_get(c.program.root).items) {
+        if !sem_push_checked(c, wrappers, item) { return null; }
+        while wrappers.length != 0 {
+            wrappers.length--;
+            var node = wrappers.data[wrappers.length];
+            var value = sem_get(node);
+            if value == null {
+                // A wrapper such as an attributed declaration holds its node below.
+                for (var i: usize = sem_child_count(node); i != 0; i--) {
+                    if !sem_push_checked(c, wrappers, sem_child(node, i - 1)) { return null; }
+                }
+                continue;
+            }
+            if value.kind == KFunction && !value.exported && !value.external && !sem_is(node, "TowerTest") { continue; }
+            if !sem_push_checked(c, pending, node) { return null; }
+        }
+    }
+    while pending.length != 0 {
+        pending.length--;
+        var node = pending.data[pending.length];
+        if sem_find(reached, null, node) != null { continue; }
+        if sem_entry(c, reached, null, node) == null { return null; }
+        var value = sem_get(node);
+        if value == null { continue; }
+        var fields: void*[8] = {value.binding, value.left, value.right, value.third, value.value, value.target,
+            value.body, value.otherwise};
+        foreach (var field in &fields) {
+            if field != null && !sem_push_checked(c, pending, field) { return null; }
+        }
+        foreach (var child in &value.items) { if !sem_push_checked(c, pending, child) { return null; } }
+        foreach (var child in &value.locals) { if !sem_push_checked(c, pending, child) { return null; } }
+        foreach (var child in &value.parameters) { if !sem_push_checked(c, pending, child) { return null; } }
+        foreach (var child in &value.attributes) { if !sem_push_checked(c, pending, child) { return null; } }
+    }
+    return reached;
+}
+
+fn sem_syntax_runtime_use(runtime: SemanticTable*, component: void*): bool {
+    return sem_find(runtime, null, entity_component_owner(component)) != null;
 }
 
 var SyntaxLookupNodesPerRow: usize = 10;
 
 // Each lookup function spends about ten nodes per row. Diagnose a capture too
 // large for run-time lookups at its first query instead of an unrelated node.
-fn sem_syntax_lookup_budget(c: SemanticContext*, kind: void*, registry: void*, count: usize, entities: vector(void*)*, roots: vector(void*)*): bool {
+fn sem_syntax_lookup_budget(c: SemanticContext*, kind: void*, registry: void*, count: usize, entities: vector(void*)*, roots: vector(void*)*,
+    runtime: SemanticTable*): bool {
     var used: bool[convert(usize, SyntaxProperty.Invalid)] = default;
     var functions: usize = 0;
     var tables: usize = 0;
@@ -1108,7 +1161,7 @@ fn sem_syntax_lookup_budget(c: SemanticContext*, kind: void*, registry: void*, c
     for (var i: usize = 0; i < count; i++) {
         var component = entity_query_at(kind, i);
         var use = bits(FoundationNode*, entity_component_data(component));
-        if use.kind != KSyntaxProperty || use.binding != registry { continue; }
+        if use.kind != KSyntaxProperty || use.binding != registry || !sem_syntax_runtime_use(runtime, component) { continue; }
         first ??= entity_component_owner(component);
         // Named queries count once per use; a name rarely repeats across many
         // sites. Lookups that can read a table cost at most a threshold's rows.
@@ -1143,14 +1196,15 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
     var names = sem_list(c);
     var entities = sem_list(c);
     var roots = sem_list(c);
-    if !sem_ok(c) { return; }
+    var runtime = sem_syntax_runtime_nodes(c);
+    if !sem_ok(c) || runtime == null { return; }
     var items = false;
     var units = false;
     var walks = false;
     for (var i: usize = 0; i < count && sem_ok(c); i++) {
         var component = entity_query_at(kind, i);
         var use = bits(FoundationNode*, entity_component_data(component));
-        if use.kind != KSyntaxProperty || use.binding != registry { continue; }
+        if use.kind != KSyntaxProperty || use.binding != registry || !sem_syntax_runtime_use(runtime, component) { continue; }
         items ||= use.op == convert(u32, SyntaxProperty.Child);
         walks ||= use.op == convert(u32, SyntaxProperty.Child)
             && sem_syntax_list_element(bits(SyntaxRuleView*, sem_get(use.value).type.record)) == null;
@@ -1167,32 +1221,40 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
         var capture = syntax_capture_at(registry, i);
         if !capture.projection { sem_syntax_reach(c, capture, capture.tree, names, items, units, walks, true, visited, entities, roots); }
     }
-    if !sem_syntax_lookup_budget(c, kind, registry, count, entities, roots) { return; }
+    if !sem_syntax_lookup_budget(c, kind, registry, count, entities, roots, runtime) { return; }
     var helpers: void*[convert(usize, SyntaxProperty.Invalid)] = default;
+    // A query that only stages reach shares a trap with no rows instead.
+    var staged: void*[convert(usize, SyntaxProperty.Invalid)] = default;
+    var unreached = sem_list(c);
     var hex: void* = null;
     var named_uses = sem_list(c);
     var named_helpers = sem_list(c);
+    var staged_uses = sem_list(c);
+    var staged_helpers = sem_list(c);
     if !sem_ok(c) { return; }
     for (var i: usize = 0; i < count && sem_ok(c); i++) {
         var component = entity_query_at(kind, i);
         var use = bits(FoundationNode*, entity_component_data(component));
         if use.kind != KSyntaxProperty || use.binding != registry { continue; }
         var node = entity_component_owner(component);
-        var helper = helpers[use.op];
+        var reached = sem_syntax_runtime_use(runtime, component);
+        var helper = reached ? helpers[use.op] : staged[use.op];
         var named = sem_syntax_named(use.op);
+        var uses = reached ? named_uses : staged_uses;
+        var built = reached ? named_helpers : staged_helpers;
         if named {
             helper = null;
-            for (var j: usize = 0; j < named_uses.length; j++) {
-                var previous = bits(FoundationNode*, named_uses.data[j]);
-                if previous.op == use.op && sem_equal(previous.name.data, use.name.data) { helper = named_helpers.data[j]; }
+            for (var j: usize = 0; j < uses.length; j++) {
+                var previous = bits(FoundationNode*, uses.data[j]);
+                if previous.op == use.op && sem_equal(previous.name.data, use.name.data) { helper = built.data[j]; }
             }
         }
         if helper == null {
-            helper = sem_syntax_lookup_build(c, use, entities, roots, &hex);
+            helper = reached ? sem_syntax_lookup_build(c, use, entities, roots, &hex) : sem_syntax_lookup(c, use, unreached, unreached, true);
             if helper == null { return; }
             if named {
-                if !sem_push_checked(c, named_uses, bits(void*, use)) || !sem_push_checked(c, named_helpers, helper) { return; }
-            } else { helpers[use.op] = helper; }
+                if !sem_push_checked(c, uses, bits(void*, use)) || !sem_push_checked(c, built, helper) { return; }
+            } else if reached { helpers[use.op] = helper; } else { staged[use.op] = helper; }
         }
         var key = sem_control_node(c, node, KBits);
         if key == null { return; }
