@@ -40,6 +40,11 @@ fn block(): syntax(CoreBlock) {
     });
 }
 
+fn contextual(): syntax(Statement) {
+    var s: syntax(Statement) = x = 1;;
+    return s;
+}
+
 fn operators(a: i32, p: i32*): i32 {
     return a - 1 + *p * 2 - -a + **&p;
 }

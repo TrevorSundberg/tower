@@ -1,59 +1,94 @@
 diff --git a/scaffolding/compiler/format_source.tower b/scaffolding/compiler/format_source.tower
-index a481a13ccc1d585cfa82d358851ae92fbc435c30..9709d98bb84425c595c929c808e682c2741d99e3 100644
+index 9709d98bb84425c595c929c808e682c2741d99e3..7300b9372718b19c09bdc7980a2e4e02992939f6 100644
 --- a/scaffolding/compiler/format_source.tower
 +++ b/scaffolding/compiler/format_source.tower
-@@ -365,6 +365,10 @@ comments: FormatComment*, comment_count: usize, ordered: bool): void {
-     var previous: FormatToken = default;
-     var previous_end = from;
-     var parentheses: usize = 0;
-+    // A block opened inside parentheses, as in `syntax(CoreBlock, { ... })`,
-+    // breaks lines after its own statements; its brace restores the count.
-+    var outer: usize[64] = default;
-+    var braces: usize = 0;
-     i = 0;
-     loop {
-         if i == tokens.length {
-@@ -507,6 +511,13 @@ comments: FormatComment*, comment_count: usize, ordered: bool): void {
-         if !entry.comment {
-             if format_token_is(source, entry, "{") {
-                 f.result.depth++;
-+                if braces < countof(outer) { outer[braces] = parentheses; }
-+                braces++;
-+                parentheses = 0;
-+            }
-+            if close && braces != 0 {
-+                braces--;
-+                parentheses = braces < countof(outer) ? outer[braces] : 0;
-             }
-             if format_token_is(source, entry, "(") {
-                 parentheses++;
-diff --git a/scaffolding/compiler/syntax_session_format_inputs/range_for.expected b/scaffolding/compiler/syntax_session_format_inputs/range_for.expected
-index 07d86afca99dcea1ddc89618f1d2eec3b8948a63..0f03ba9da0c2e0643c49d45ee7f36ea42236aec1 100644
---- a/scaffolding/compiler/syntax_session_format_inputs/range_for.expected
-+++ b/scaffolding/compiler/syntax_session_format_inputs/range_for.expected
-@@ -33,6 +33,13 @@ fn statement(): syntax(Statement) {
-     return syntax(Statement, return 1;);
+@@ -9,6 +9,8 @@ import format;
+ import regex_lowering;
+ import .library.vector;
+ 
++extern fn entity_child_name(entity: void*, index: usize): u8*;
++
+ // Temporary token positions/spacing flags derived from parser matches.
+ // Comments come exclusively from the lexer; no second token grammar.
+ // The checked sorted-input fast path replaces rescanning every comment for
+@@ -69,6 +71,9 @@ struct FormatToken {
+     ternary: bool; // The ':' of `c ? a : b`, spaced on both sides.
+     prefix: bool;
+     postfix: bool;
++    // The last token of a captured operand. A `;` that ends a captured
++    // statement, as in `var s: syntax(Statement) = x = 1;;`, keeps its line.
++    captured: bool;
  }
  
-+fn block(): syntax(CoreBlock) {
-+    return syntax(CoreBlock, {
-+        var z: u32 = 3;
-+        print(z);
-+    });
+ fn format_symbolic(source: u8*, start: usize, end: usize): bool {
+@@ -139,6 +144,7 @@ comment: bool, pointer: bool, call: bool): void {
+         t.pointer = pointer;
+         t.call = call;
+         t.ternary = false;
++        t.captured = false;
+         t.prefix = false;
+         t.postfix = false;
+         tokens.length = needed;
+@@ -160,6 +166,14 @@ fn format_word_end(source: u8*, previous: FormatToken*): bool {
+         || last >= *"a" && last <= *"z" || last >= *"A" && last <= *"Z";
+ }
+ 
++fn format_child_named(entity: void*, index: usize, name: u8*): bool {
++    var child = entity_child_name(entity, index);
++    if child == null { return false; }
++    var length: usize = 0;
++    while child[length] != 0 { length++; }
++    return format_equal(child, length, name);
++}
++
+ fn format_tokens(f: FormatEngine*, entity: void*, source: u8*, tokens: work_vector(FormatToken)*,
+ pointer: bool, call: bool): void {
+     var `match` = format_match(f, entity);
+@@ -193,6 +207,10 @@ pointer: bool, call: bool): void {
+         var opens = i != 0 && tokens.length > begin && format_word_end(source, &tokens.data[tokens.length - 1]);
+         var before = tokens.length;
+         format_tokens(f, entity_child_at(entity, i), source, tokens, pointer, opens);
++        if `match`.rule == invalid && tokens.length > before && format_name_is(&`match`.label, "CoreSyntaxOperand")
++            && format_child_named(entity, i, "tree") {
++            tokens.data[tokens.length - 1].captured = true;
++        }
+         // A ':' that follows a '?' among the same node's tokens is a ternary's.
+         if tokens.length == before + 1 {
+             var pushed = &tokens.data[before];
+@@ -391,7 +409,7 @@ comments: FormatComment*, comment_count: usize, ordered: bool): void {
+         if previous.end != previous.start {
+             if !close_empty {
+                 var semicolon = format_token_is(source, &previous, ";");
+-                if parentheses != 0 {
++                if parentheses != 0 || previous.captured {
+                     semicolon = false;
+                 }
+                 if entry.comment {
+diff --git a/scaffolding/compiler/syntax_session_format_inputs/range_for.expected b/scaffolding/compiler/syntax_session_format_inputs/range_for.expected
+index 0f03ba9da0c2e0643c49d45ee7f36ea42236aec1..8d135949e3435cb141bf4df77218e963c18a75d7 100644
+--- a/scaffolding/compiler/syntax_session_format_inputs/range_for.expected
++++ b/scaffolding/compiler/syntax_session_format_inputs/range_for.expected
+@@ -40,6 +40,11 @@ fn block(): syntax(CoreBlock) {
+     });
+ }
+ 
++fn contextual(): syntax(Statement) {
++    var s: syntax(Statement) = x = 1;;
++    return s;
 +}
 +
  fn operators(a: i32, p: i32*): i32 {
      return a - 1 + *p * 2 - -a + **&p;
  }
 diff --git a/scaffolding/compiler/syntax_session_format_inputs/range_for.tower b/scaffolding/compiler/syntax_session_format_inputs/range_for.tower
-index b71c25bc190fdd545537dba694ee08ee0f4bedb0..4ee08139e8dbcfcc1204f063584e9389811e2e71 100644
+index 4ee08139e8dbcfcc1204f063584e9389811e2e71..d2d696f0a3834c0a0788a235ae9832f28f937ead 100644
 --- a/scaffolding/compiler/syntax_session_format_inputs/range_for.tower
 +++ b/scaffolding/compiler/syntax_session_format_inputs/range_for.tower
-@@ -4,6 +4,7 @@ fn offset():usize{return offsetof(Header,payload);}
- fn bytes(value:u32):usize{return sizeof   value+sizeof * &value;}
+@@ -5,6 +5,7 @@ fn bytes(value:u32):usize{return sizeof   value+sizeof * &value;}
  fn object(value:syntax(JsonTree)):bool{return value   is   syntax(JsonObject)&&!(value is syntax(JsonText));}
  fn statement():syntax(Statement){return syntax( Statement,return  1;);}
-+fn block():syntax(CoreBlock){return syntax(CoreBlock,{var z:u32=3;print(z);});}
+ fn block():syntax(CoreBlock){return syntax(CoreBlock,{var z:u32=3;print(z);});}
++fn contextual():syntax(Statement){var s:syntax(Statement)=x=1;;return s;}
  fn operators(a:i32,p:i32*):i32{return a-1+ *p*2 - -a+**&p;}
  fn parens(a:i32,b:bool):i32{if b||(a==1){return(a+1)*2;}return operators (a,&a)-(a);}
  fn choose(a:i32,items:i32[2]):i32{var total=a>1?2:3;foreach(var & item in items){total+=item;}return total;}

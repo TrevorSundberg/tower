@@ -218867,3 +218867,20 @@ On x64 and wasm32 the configured ordinary parser, built with one bulk stdin read
 Five alternating builds per compiler on one Xeon Gold 6130 core used the same parser and target profile. Median instrumented compile wall time changed from 0.56 to 0.55 seconds on x64 and from 0.54 to 0.55 seconds on wasm32. Instrumented objects grew from 16,960 to 17,528 bytes on x64 and 8,531 to 8,933 on wasm32. Independently emitted ordinary objects were byte-identical. CPU time, peak RSS, per-revision guest counts and inputs are in build/fast-output-evidence/compiled-mapping.iHDTsDr6. The initial hand-configured baseline omitted the backend CMake include and failed to link. The successful comparison used cmake/TowerBackend.cmake, the checked-in bootstrap, LLVM 19, Release settings and one compiler worker.
 
 Swapping just the two arithmetic source ranges in the emitted LLVM table made the original Tower test reject both executables at its source-span assertion. The unchanged tables passed on both targets. All four guest objects and the matching test outputs are retained in the local compiled-mapping evidence. The first full qualification was interrupted when upstream changed its deployment verifier. The candidate's source changes were reapplied to the newer base.
+### The terminator after a contextual statement capture
+
+Implemented on 2026-12-12: in `var s: syntax(Statement) = x = 1;;` the
+operand ends with its own `;`, and the formatter used to put the
+declaration's `;` on a line of its own. A `;` normally ends a line outside
+parentheses. The formatter now marks the last token of a captured operand's
+tree and does not break the line after it. The explicit form,
+`syntax(Statement, x = 1;)`, was already inside parentheses.
+
+Evidence: `var s: syntax(Statement) = return 1;; // after` and a contextual
+`syntax(CoreBlock)` block both format idempotently. The previous compiler
+splits the first onto two lines. Formatting all 66 other files that spell
+`syntax(` with both compilers gives identical output. The `range_for`
+session fixture now includes a contextual statement. `tower-format`, both
+`tower-driver-formatting-direct` selections and the three `formatter-port`
+Node tests pass. The owner selections pass all their tests; their stale
+summary counts (22 and 16) fail as before.
