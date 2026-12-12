@@ -458,6 +458,15 @@ fn expansion_rule(state: ExpansionState*, node: void*): SyntaxExpansionRule* {
     return null;
 }
 
+// A syntax(Rule, operand) capture holds the operand's parser entities as
+// data. Its own table numbers their productions, which this module's
+// replacements do not, and a handle identifies the text as written.
+fn expansion_captured(state: ExpansionState*, node: void*): bool {
+    if entity_child_count(node) == 0 { return false; }
+    var data = expansion_match(state, node);
+    return data != null && data.rule == lr_none() && expansion_same("CoreSyntaxOperand", node_text_get(&data.label));
+}
+
 fn expansion_run(state: ExpansionState*): bool {
     var ok = expansion_push_frame(state, state.result.root, 0);
     loop {
@@ -469,7 +478,7 @@ fn expansion_run(state: ExpansionState*): bool {
         }
         var top = state.frames.length -1;
         var frame = &state.frames.data[top];
-        if expansion_normal(state, frame.node) {
+        if expansion_normal(state, frame.node) || expansion_captured(state, frame.node) {
             state.frames.length = top;
             continue;
         }

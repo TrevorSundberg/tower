@@ -165,6 +165,20 @@ fn tower_operands(): usize {
     return syntax_info(statement).child_count * 100 + syntax_info(grouped).source_end - syntax_info(grouped).source_start;
 }
 
+// Declarations, blocks and loop conditions read with a Tower rule keep the
+// text as written: the module's replacements apply to program code, not to a
+// captured operand, whose own table numbers its productions.
+fn declaration_operands(): usize {
+    var inferred = syntax(Statement, var x = 1;);
+    var typed = syntax(CoreDeclare, var y: u32 = 2;);
+    var waiting = syntax(Statement, while ready { });
+    var block = syntax(CoreBlock, { var z: u32 = 3; print(z); });
+    var declared = inferred is syntax(CoreDeclare);
+    return (syntax_info(inferred).source_end - syntax_info(inferred).source_start) * 1000000
+        + syntax_info(typed).child_count * 10000 + (syntax_info(waiting).source_end - syntax_info(waiting).source_start) * 100
+        + syntax_info(block).child_count * 10 + (declared ? 1 : 0);
+}
+
 // A declared syntax type reads its initializer with that rule. Other
 // initializers, such as existing handles, are ordinary values.
 fn contextual_checks(): usize {

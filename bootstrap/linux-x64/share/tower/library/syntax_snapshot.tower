@@ -1,0 +1,68 @@
+import tower;
+
+// A run-time copy of a captured parse tree. A stage builds it with
+// `comptime(syntax_snapshot(h))`, and relocation keeps the result in target
+// storage, so run-time code reads names, rules and token text without the
+// parser or generated lookups. Each record keeps the handle it was copied
+// from; handles compare equal to the program's own captures.
+struct SyntaxSnapshot {
+    handle: syntax();
+    name: u8*;      // capture name on the edge from the parent; "" for none
+    rule: u8*;      // rule or named token that produced it; "" for none
+    text: u8*;      // source text of a token; null for an entity with children
+    start: usize;   // source span, as syntax_info reports it
+    end: usize;
+    children: SyntaxSnapshot*;
+    count: usize;
+}
+
+fn syntax_snapshot_into(node: SyntaxSnapshot*, h: syntax()): void {
+    var count = syntax_info(h).child_count;
+    *node = {
+        handle: h, name: syntax_info(h).name, rule: syntax_info(h).rule, text: null,
+        start: syntax_info(h).source_start, end: syntax_info(h).source_end, children: null, count: count
+    };
+    if count == 0 {
+        node.text = syntax_info(h).text;
+        return;
+    }
+    node.children = alloc(SyntaxSnapshot, count);
+    for (var i = 0 .. count) { syntax_snapshot_into(&node.children[i], h[i]); }
+}
+
+// Copies the entity and every descendant, in source order.
+fn syntax_snapshot(h: syntax()): SyntaxSnapshot* {
+    var root = alloc(SyntaxSnapshot, 1);
+    syntax_snapshot_into(root, h);
+    return root;
+}
+
+fn syntax_snapshot_same(a: u8*, b: u8*): bool {
+    var i: usize = 0;
+    while a[i] != 0 && a[i] == b[i] { i++; }
+    return a[i] == b[i];
+}
+
+// The child on the edge with this capture name, as `h.name` reads it during a
+// stage; null when the record has no such member.
+fn syntax_snapshot_member(node: SyntaxSnapshot*, name: u8*): SyntaxSnapshot* {
+    for (var i = 0 .. node.count) {
+        if syntax_snapshot_same(node.children[i].name, name) { return &node.children[i]; }
+    }
+    return null;
+}
+
+// The first record along the unit productions from this one that the rule or
+// named token produced, as an expected syntax(Rule) narrows a handle; null
+// when none did. A unit production has one child with the same source span.
+fn syntax_snapshot_narrow(node: SyntaxSnapshot*, rule: u8*): SyntaxSnapshot* {
+    var current = node;
+    loop {
+        if syntax_snapshot_same(current.rule, rule) { return current; }
+        if current.count != 1 || current.children[0].start != current.start || current.children[0].end != current.end { return null; }
+        current = &current.children[0];
+    }
+}
+
+// Whether the parser selected the rule for this record, as `h is syntax(Rule)`.
+fn syntax_snapshot_is(node: SyntaxSnapshot*, rule: u8*): bool { return syntax_snapshot_narrow(node, rule) != null; }

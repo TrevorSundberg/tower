@@ -1,316 +1,79 @@
-diff --git a/scaffolding/compiler/interpreter.tower b/scaffolding/compiler/interpreter.tower
-index 378fd77ed4684b7ff869b547d6de8c5515cfbe14..ff562e99ad80d2fdcd18bc356ded7bdbbeb989a5 100644
---- a/scaffolding/compiler/interpreter.tower
-+++ b/scaffolding/compiler/interpreter.tower
-@@ -815,6 +815,24 @@ fn ix_stage_syntax_text(m: IMExecution*, located: SyntaxCaptureEntity*, offset:
-     return ix_stage_literal(m, located.entity, &text, offset);
+diff --git a/scaffolding/compiler/syntax_expansion.tower b/scaffolding/compiler/syntax_expansion.tower
+index 81dad13d7524692db715fd593dec182e9bcf5d5f..002e8cf51d0b4ea3456e02eb21dee11919cb323f 100644
+--- a/scaffolding/compiler/syntax_expansion.tower
++++ b/scaffolding/compiler/syntax_expansion.tower
+@@ -458,6 +458,15 @@ fn expansion_rule(state: ExpansionState*, node: void*): SyntaxExpansionRule* {
+     return null;
  }
  
-+// A capture name or rule is a literal keyed by its own spelling, so equal
-+// labels share one address and never collide with an entity's source text.
-+fn ix_stage_syntax_label(m: IMExecution*, located: SyntaxCaptureEntity*, property: SyntaxProperty, offset: usize): u64 {
-+    var label = syntax_entity_label(located, property);
-+    if !ix_strict(m) || label == null {
-+        ix_fail(m, "Captured syntax label is unavailable", offset);
-+        return 0;
-+    }
-+    var found = false;
-+    var key = bits(void*, label);
-+    var cached = im_strings_get(m.state, im_key(key), &found);
-+    if found { return cached; }
-+    var length: usize = 0;
-+    while label[length] != 0 { length++; }
-+    var text: vector(u8) = { data: label, length: length, ..default };
-+    return ix_stage_literal(m, key, &text, offset);
++// A syntax(Rule, operand) capture holds the operand's parser entities as
++// data. Its own table numbers their productions, which this module's
++// replacements do not, and a handle identifies the text as written.
++fn expansion_captured(state: ExpansionState*, node: void*): bool {
++    if entity_child_count(node) == 0 { return false; }
++    var data = expansion_match(state, node);
++    return data != null && data.rule == lr_none() && expansion_same("CoreSyntaxOperand", node_text_get(&data.label));
 +}
 +
- fn ix_read(m: IMExecution*, node: void*, offset: usize): u64 {
-     var found = false;
-     var cached: u64 = 0;
-@@ -1099,7 +1117,8 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
-         var id = ix_read(m, n.value, offset);
-         var property = convert(SyntaxProperty, n.op);
-         var capture = syntax_capture_find(n.binding, id);
--        if capture != null && property != SyntaxProperty.Member && property != SyntaxProperty.Text {
-+        if capture != null && property != SyntaxProperty.Member && property != SyntaxProperty.Text
-+            && property != SyntaxProperty.Name && property != SyntaxProperty.Rule {
-             var type: FoundationType*;
-             var value: u64 = 0;
-             if syntax_capture_fact(capture, property, &type, &value) {
-@@ -1109,6 +1128,7 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
-         var located: SyntaxCaptureEntity = default;
-         if ix_ok(m) && ix_syntax_locate(m, n.binding, id, &located) {
-             if property == SyntaxProperty.Text { return ix_stage_syntax_text(m, &located, offset); }
-+            if property == SyntaxProperty.Name || property == SyntaxProperty.Rule { return ix_stage_syntax_label(m, &located, property, offset); }
-             var index: usize = 0;
-             if property == SyntaxProperty.Child { index = convert(usize, ix_read(m, n.right, offset)); }
-             var value: u64 = 0;
-diff --git a/scaffolding/compiler/semantic_syntax_values.tower b/scaffolding/compiler/semantic_syntax_values.tower
-index 8055701942f35d9e5192fc5d9adf03fb1fe2c0fe..62b346916cca808fc9bfa8e9723b3b29af563cb3 100644
---- a/scaffolding/compiler/semantic_syntax_values.tower
-+++ b/scaffolding/compiler/semantic_syntax_values.tower
-@@ -417,9 +417,16 @@ fn sem_syntax_property_name(name: u8*): SyntaxProperty {
-     if sem_equal(name, "source_end") { return SyntaxProperty.SourceEnd; }
-     if sem_equal(name, "child_count") { return SyntaxProperty.ChildCount; }
-     if sem_equal(name, "text") { return SyntaxProperty.Text; }
-+    if sem_equal(name, "name") { return SyntaxProperty.Name; }
-+    if sem_equal(name, "rule") { return SyntaxProperty.Rule; }
-     return SyntaxProperty.Invalid;
- }
- 
-+// Properties whose answer is a string: source text, capture name and rule.
-+fn sem_syntax_text_property(property: SyntaxProperty): bool {
-+    return property == SyntaxProperty.Text || property == SyntaxProperty.Name || property == SyntaxProperty.Rule;
-+}
-+
- fn sem_syntax_property(c: SemanticContext*, node: void*, expected_type: FoundationType*): void* {
-     var operand = sem_member(node, "operand");
-     var value = sem_operand(c, operand, null);
-@@ -437,7 +444,7 @@ fn sem_syntax_property(c: SemanticContext*, node: void*, expected_type: Foundati
-     if result == null { return null; }
-     var type_result = property == SyntaxProperty.StaticType || property == SyntaxProperty.LayoutType;
-     result.type = sem_type_value(c, type_result ? SType : (property == SyntaxProperty.IsArray ? SBool : SUSize), 0, null);
--    if property == SyntaxProperty.Text { result.type = sem_type_value(c, SU8, 1, null); }
-+    if sem_syntax_text_property(property) { result.type = sem_type_value(c, SU8, 1, null); }
-     result.value = value;
-     result.op = convert(u32, property);
-     result.binding = c.program.modules.capture_kind;
-@@ -648,7 +655,11 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vect
-         var start: usize = 0;
-         var end: usize = 0;
-         var known = false;
--        if property == SyntaxProperty.Text || property == SyntaxProperty.Child {
-+        var label: u8* = null;
-+        if property == SyntaxProperty.Name || property == SyntaxProperty.Rule {
-+            label = syntax_entity_label(&located, property);
-+            known = label != null;
-+        } else if property == SyntaxProperty.Text || property == SyntaxProperty.Child {
-             known = property == SyntaxProperty.Child ? entity_child_count(located.entity) != 0
-                 : located.root.source != null && syntax_entity_span(&located, &start, &end);
-         } else {
-@@ -681,11 +692,12 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vect
+ fn expansion_run(state: ExpansionState*): bool {
+     var ok = expansion_push_frame(state, state.result.root, 0);
+     loop {
+@@ -469,7 +478,7 @@ fn expansion_run(state: ExpansionState*): bool {
          }
-         var returned = sem_control_node(c, arm, KReturn);
-         if returned == null { return null; }
--        if property == SyntaxProperty.Text {
-+        if sem_syntax_text_property(property) {
-             var text = sem_control_node(c, returned, KString);
-             if text == null { return null; }
-             sem_get(text).type = query.type;
--            if !sem_set_name(c, sem_get(text), sem_text(c, located.root.source + start, end - start)) { return null; }
-+            var spelling = label ?? sem_text(c, located.root.source + start, end - start);
-+            if !sem_set_name(c, sem_get(text), spelling) { return null; }
-             sem_get(returned).value = text;
-         } else {
-             if type == null {
-@@ -739,7 +751,7 @@ fn sem_syntax_hex_digits(span: u64): usize {
- struct SyntaxLookupRecord { key: u64; index: u64; value: u64; }
- 
- fn sem_syntax_table_eligible(property: SyntaxProperty): bool {
--    return property != SyntaxProperty.StaticType && property != SyntaxProperty.LayoutType && property != SyntaxProperty.Text
-+    return property != SyntaxProperty.StaticType && property != SyntaxProperty.LayoutType && !sem_syntax_text_property(property)
-         && property != SyntaxProperty.IsArray;
- }
- 
-diff --git a/scaffolding/compiler/syntax_reflection.tower b/scaffolding/compiler/syntax_reflection.tower
-index 12ee506fb7a57d66cf965fb01a53a6aa8554b479..1c3f40e580a33aaad29d7c186ca4afd9b9234fe3 100644
---- a/scaffolding/compiler/syntax_reflection.tower
-+++ b/scaffolding/compiler/syntax_reflection.tower
-@@ -13,6 +13,8 @@ extern fn entity_component_data(component: void*): void*;
- extern fn entity_child_count(entity: void*): usize;
- extern fn entity_child_at(entity: void*, index: usize): void*;
- extern fn entity_member_index(entity: void*, name: u8*): usize;
-+extern fn entity_parent(entity: void*): void*;
-+extern fn entity_child_name(entity: void*, index: usize): u8*;
- extern fn entity_id(entity: void*): usize;
- extern fn sem_match(node: void*): ParserMatchData*;
- extern fn semantic_size(type: FoundationType*): usize;
-@@ -20,7 +22,7 @@ extern fn semantic_alignment(type: FoundationType*): usize;
- extern fn sem_get(node: void*): FoundationNode*;
- 
- enum SyntaxProperty: u32 { StaticType, LayoutType, Size, Alignment, IsArray, Extent, SourceStart, SourceEnd, ChildCount, Member, Text, Child,
--    Narrow, Selects, Invalid }
-+    Narrow, Selects, Name, Rule, Invalid }
- 
- struct CapturedSyntax {
-     tree: void*;
-@@ -150,15 +152,53 @@ fn syntax_rule_listed(names: u8*, label: u8*): bool {
-     return false;
- }
- 
--// Whether `names` lists the token that matched a token entity. Identifier and
--// String have fixed terminals; other named tokens are numbered from
--// SyntaxTokenId.Token in declaration order. Literal tokens have no name.
--fn syntax_token_listed(root: CapturedSyntax*, id: u32, names: u8*): bool {
--    if id == convert(u32, SyntaxTokenId.Name) { return syntax_rule_listed(names, "Identifier"); }
--    if id == convert(u32, SyntaxTokenId.String) { return syntax_rule_listed(names, "String"); }
-+// The token that matched a token entity. Identifier and String have fixed
-+// terminals; other named tokens are numbered from SyntaxTokenId.Token in
-+// declaration order. A literal token has no name.
-+fn syntax_token_name(root: CapturedSyntax*, id: u32): u8* {
-+    if id == convert(u32, SyntaxTokenId.Name) { return "Identifier"; }
-+    if id == convert(u32, SyntaxTokenId.String) { return "String"; }
-     var base = convert(u32, SyntaxTokenId.Token);
--    if root == null || id < base || convert(usize, id - base) >= root.token_count { return false; }
--    return syntax_rule_listed(names, root.tokens[convert(usize, id - base)]);
-+    if root == null || id < base || convert(usize, id - base) >= root.token_count { return null; }
-+    return root.tokens[convert(usize, id - base)];
-+}
-+
-+// Whether `names` lists the token that matched a token entity.
-+fn syntax_token_listed(root: CapturedSyntax*, id: u32, names: u8*): bool {
-+    return syntax_rule_listed(names, syntax_token_name(root, id));
-+}
-+
-+// A rule the grammar names. The parser's own productions for repetitions and
-+// groups have labels that are not identifiers.
-+fn syntax_named_rule(label: u8*): bool {
-+    if label == null || label[0] == 0 || label[0] >= *"0" && label[0] <= *"9" { return false; }
-+    for (var i: usize = 0; label[i] != 0; i++) {
-+        var c = label[i];
-+        if !(c >= *"a" && c <= *"z" || c >= *"A" && c <= *"Z" || c >= *"0" && c <= *"9" || c == *"_") { return false; }
-+    }
-+    return true;
-+}
-+
-+// The capture name on the edge from an entity's parent, and the rule or named
-+// token that produced the entity. The capture's own root has no name inside
-+// the capture; a literal token and a production the parser generated for a
-+// repetition or group have no rule. All of these are empty. Null means the
-+// entity has no parse record.
-+fn syntax_entity_label(located: SyntaxCaptureEntity*, property: SyntaxProperty): u8* {
-+    if property == SyntaxProperty.Name {
-+        if located.entity == located.root.tree { return ""; }
-+        var parent = entity_parent(located.entity);
-+        var count = parent == null ? 0 : entity_child_count(parent);
-+        for (var i: usize = 0; i < count; i++) {
-+            if entity_child_at(parent, i) == located.entity { return entity_child_name(parent, i) ?? ""; }
-+        }
-+        return "";
-+    }
-+    if property != SyntaxProperty.Rule { return null; }
-+    var parsed = sem_match(located.entity);
-+    if parsed == null { return null; }
-+    if parsed.rule != maxof(usize) { return syntax_named_rule(parsed.label.data) ? parsed.label.data : ""; }
-+    return syntax_token_name(located.root, parsed.id) ?? "";
- }
- 
- // The first entity along the unit productions from this one whose rule or
+         var top = state.frames.length -1;
+         var frame = &state.frames.data[top];
+-        if expansion_normal(state, frame.node) {
++        if expansion_normal(state, frame.node) || expansion_captured(state, frame.node) {
+             state.frames.length = top;
+             continue;
+         }
 diff --git a/scaffolding/tests/execution_syntax_snapshot.tower b/scaffolding/tests/execution_syntax_snapshot.tower
-index 71e1fb74d2fad8d87090b1ecb962176c930bda0d..935fcca7c6f03e235f8b24cb1f217d18d115944c 100644
+index ed3a5cc3dd05f441cd0c6c3d4e79846d96700595..bd3b6b27a2976a3aa7df7b89be96b3734c723a29 100644
 --- a/scaffolding/tests/execution_syntax_snapshot.tower
 +++ b/scaffolding/tests/execution_syntax_snapshot.tower
-@@ -116,10 +116,10 @@ fn execution_syntax_snapshot_tests(modules: void*): void {
-     execution_run(&walk_fast, 1000, 2000000);
-     execution_check(execution_text(&walk_graph.output, "911911\n33053305\n260003\n260003\n") && execution_text(&walk_fast.output, "911911\n33053305\n260003\n260003\n"),
-         "Graph, Fast and comptime walks visit ordered syntax() children and named edges, also through lookup tables");
--    // A stage copies a capture into ordinary storage that run-time code walks.
--    // Only stages reach the copy's queries, so only the run-time child count
--    // keeps a lookup with rows.
--    var graph_source = "import tower; import tests.syntax_snapshot_graph as graph; print(graph.graph_checks()); print(graph.identity_checks()); print(graph.root_children()); print(comptime(graph.root_children()));";
-+    // A stage copies a capture, with capture names and rules, into ordinary
-+    // storage that run-time code walks. Only stages reach the copy's queries,
-+    // so only the run-time child count, rule, item and name keep lookups with rows.
-+    var graph_source = "import tower; import tests.syntax_snapshot_graph as graph; print(graph.graph_checks()); print(graph.identity_checks()); print(graph.root_children()); print(comptime(graph.root_children())); print(graph.label_checks()); print(graph.runtime_labels()); print(comptime(graph.runtime_labels()));";
-     var copy_graph: ExecutionSession = default;
-     var copy_fast: ExecutionSession = default;
-     defer execution_session_close(&copy_graph);
-@@ -129,10 +129,11 @@ fn execution_syntax_snapshot_tests(modules: void*): void {
-     var rows: usize = 0;
-     var stubs: usize = 0;
-     syntax_lookup_counts(&copy_graph, &rows, &stubs);
--    execution_check(rows == 1 && stubs >= 3, "Queries that only a stage reaches keep traps without rows");
-+    execution_check(rows == 4 && stubs >= 5, "Queries that only a stage reaches keep traps without rows");
-     execution_check(execution_session_fast(&copy_fast), "Prepare the Fast snapshot copy");
-     execution_run(&copy_graph, 1000, 100000);
-     execution_run(&copy_fast, 1000, 100000);
--    execution_check(execution_text(&copy_graph.output, "816123\ntrue\n3\n3\n") && execution_text(&copy_fast.output, "816123\ntrue\n3\n3\n"),
--        "Graph and Fast walk a staged copy of a capture whose stored handles keep their entities");
-+    var copied = "816123\ntrue\n3\n3\n6313\ntrue\ntrue\n";
-+    execution_check(execution_text(&copy_graph.output, copied) && execution_text(&copy_fast.output, copied),
-+        "Graph and Fast walk a staged copy of a capture whose stored handles, names and rules keep their entities");
- }
-diff --git a/scaffolding/tests/syntax_snapshot_graph.tower b/scaffolding/tests/syntax_snapshot_graph.tower
-index 39ecd0436d5591be238fa13e30fcb294921f3bab..36a4558180c17cbd67d4a0738fcac1b5a0747ba7 100644
---- a/scaffolding/tests/syntax_snapshot_graph.tower
-+++ b/scaffolding/tests/syntax_snapshot_graph.tower
-@@ -7,12 +7,15 @@ import library.reflection;
- parse SnapshotValue = String | Number | '[' $items:SnapshotValue* ']';
- parse CoreSyntaxCapture |= 'snapshot_value' '(' $tree:SnapshotValue ')';
- 
--// One record per parser entity: token text for a leaf, ordered children otherwise.
--struct SnapshotNode { handle: syntax(); text: u8*; children: SnapshotNode*; count: usize; }
-+// One record per parser entity: its capture name and rule, token text for a
-+// leaf, ordered children otherwise.
-+struct SnapshotNode { handle: syntax(); name: u8*; rule: u8*; text: u8*; children: SnapshotNode*; count: usize; }
- 
- fn snapshot_into(node: SnapshotNode*, h: syntax()): void {
-     var count = syntax_info(h).child_count;
-     node.handle = h;
-+    node.name = syntax_info(h).name;
-+    node.rule = syntax_info(h).rule;
-     node.count = count;
-     node.text = null;
-     node.children = null;
-@@ -53,6 +56,26 @@ fn digits(node: SnapshotNode*, value: usize*): void {
-     for (var i = 0 .. node.count) { digits(&node.children[i], value); }
+@@ -87,7 +87,7 @@ fn syntax_lookup_counts(session: ExecutionSession*, rows: usize*, stubs: usize*)
  }
  
-+fn same(a: u8*, b: u8*): bool {
-+    var i: usize = 0;
-+    while a[i] != 0 && a[i] == b[i] { i++; }
-+    return a[i] == b[i];
-+}
-+
-+// The child stored under a capture name, as `h.name` reads it during a stage.
-+fn member(node: SnapshotNode*, name: u8*): SnapshotNode* {
-+    for (var i = 0 .. node.count) {
-+        if same(node.children[i].name, name) { return &node.children[i]; }
-+    }
-+    return null;
-+}
-+
-+fn rules(node: SnapshotNode*, rule: u8*): usize {
-+    var total: usize = same(node.rule, rule) ? 1 : 0;
-+    for (var i = 0 .. node.count) { total += rules(&node.children[i], rule); }
-+    return total;
-+}
-+
- var captured = snapshot_value([1 [2 3] "x"]);
- var tree = comptime(snapshot(captured));
+ fn execution_syntax_snapshot_tests(modules: void*): void {
+-    var source = "import tower; import tests.syntax_snapshot_member as json; print(json.member_length()); print(json.member_child_count(1)); print(json.member_child_count(3)); print(comptime(json.member_child_count(1))); print(comptime(json.member_child_count(3))); print(json.staged_list_counts()); print(json.entry_checks()); print(json.member_token_lengths()); print(comptime(json.member_token_lengths())); print(json.snapshot_checks()); print(json.list_checks()); print(json.narrowing_checks() * 100 + comptime(json.narrowing_checks())); print(json.tower_operands() * 1000 + comptime(json.tower_operands())); print(json.contextual_checks() * 1000 + comptime(json.contextual_checks())); print(json.token_checks()); print(comptime(json.token_checks()));";
++    var source = "import tower; import tests.syntax_snapshot_member as json; print(json.member_length()); print(json.member_child_count(1)); print(json.member_child_count(3)); print(comptime(json.member_child_count(1))); print(comptime(json.member_child_count(3))); print(json.staged_list_counts()); print(json.entry_checks()); print(json.member_token_lengths()); print(comptime(json.member_token_lengths())); print(json.snapshot_checks()); print(json.list_checks()); print(json.narrowing_checks() * 100 + comptime(json.narrowing_checks())); print(json.tower_operands() * 1000 + comptime(json.tower_operands())); print(json.contextual_checks() * 1000 + comptime(json.contextual_checks())); print(json.token_checks()); print(comptime(json.token_checks())); print(json.declaration_operands()); print(comptime(json.declaration_operands()));";
+     var graph: ExecutionSession = default;
+     var fast: ExecutionSession = default;
+     defer execution_session_close(&graph);
+@@ -99,9 +99,9 @@ fn execution_syntax_snapshot_tests(modules: void*): void {
+     execution_check(execution_session_fast(&fast), "Prepare the Fast syntax consumer");
+     execution_run(&graph, 1000, 100000);
+     execution_run(&fast, 1000, 100000);
+-    var output = "12\n5\n2\n5\n2\n52\n4151\n35\n35\n7\n415014\n5555\n111111\n413413\n1402155\n1402155\n";
++    var output = "12\n5\n2\n5\n2\n52\n4151\n35\n35\n7\n415014\n5555\n111111\n413413\n1402155\n1402155\n10071541\n10071541\n";
+     execution_check(execution_text(&graph.output, output) && execution_text(&fast.output, output),
+-        "Graph, Fast, comptime and relocated snapshots read and narrow the selected JSON captures, members, tokens and text");
++        "Graph, Fast, comptime and relocated snapshots read and narrow the selected JSON captures, members, tokens, text and captured declarations");
+     // A walk over syntax() children is its own program: it reaches every
+     // descendant of the program's captures.
+     var walk_source = "import tower; import tests.syntax_walk as walk; print(walk.walk_checks() * 1000 + comptime(walk.walk_checks())); print(walk.deep_checks() * 10000 + comptime(walk.deep_checks())); print(walk.list_checks()); print(comptime(walk.list_checks()));";
+diff --git a/scaffolding/tests/syntax_snapshot_member.tower b/scaffolding/tests/syntax_snapshot_member.tower
+index d039ad20c09f30946299ab5c8b37b749ae03bd23..ef7619cff6950d5502e6d5b8e50cb4c50672fb18 100644
+--- a/scaffolding/tests/syntax_snapshot_member.tower
++++ b/scaffolding/tests/syntax_snapshot_member.tower
+@@ -165,6 +165,20 @@ fn tower_operands(): usize {
+     return syntax_info(statement).child_count * 100 + syntax_info(grouped).source_end - syntax_info(grouped).source_start;
+ }
  
-@@ -66,5 +89,16 @@ fn graph_checks(): usize {
- // Stored handles keep their parser entities.
- fn identity_checks(): bool { return tree.handle == captured && tree.children[0].handle != captured; }
- 
--// The one query run-time code makes, so the one lookup with rows.
-+// Six values, three numbers and a string; the root has no name in its
-+// capture, and `items` holds the three outer values.
-+fn label_checks(): usize {
-+    var items = member(tree, "items");
-+    var root = same(tree.name, "") && same(tree.rule, "SnapshotValue") && same(tree.children[0].rule, "");
-+    if items == null || !root { return 0; }
-+    return rules(tree, "SnapshotValue") * 1000 + rules(tree, "Number") * 100 + rules(tree, "String") * 10 + items.count;
++// Declarations, blocks and loop conditions read with a Tower rule keep the
++// text as written: the module's replacements apply to program code, not to a
++// captured operand, whose own table numbers its productions.
++fn declaration_operands(): usize {
++    var inferred = syntax(Statement, var x = 1;);
++    var typed = syntax(CoreDeclare, var y: u32 = 2;);
++    var waiting = syntax(Statement, while ready { });
++    var block = syntax(CoreBlock, { var z: u32 = 3; print(z); });
++    var declared = inferred is syntax(CoreDeclare);
++    return (syntax_info(inferred).source_end - syntax_info(inferred).source_start) * 1000000
++        + syntax_info(typed).child_count * 10000 + (syntax_info(waiting).source_end - syntax_info(waiting).source_start) * 100
++        + syntax_info(block).child_count * 10 + (declared ? 1 : 0);
 +}
 +
-+// The queries run-time code makes, so the lookups with rows.
- fn root_children(): usize { return syntax_info(captured).child_count; }
-+
-+fn runtime_labels(): bool { return same(syntax_info(captured).rule, "SnapshotValue") && same(syntax_info(captured[1]).name, "items"); }
-diff --git a/scaffolding/tools/bootstrap_symbols.tower b/scaffolding/tools/bootstrap_symbols.tower
-index 4ed006328126f62e083f66c89cb73adf79f873b4..abe9b65554df4d2d32061260d3cd9759564a03f7 100644
---- a/scaffolding/tools/bootstrap_symbols.tower
-+++ b/scaffolding/tools/bootstrap_symbols.tower
-@@ -78,9 +78,11 @@ fn bootstrap_symbol_allowed(unit: BootstrapUnit, windows: bool, wasm: bool, maco
-     }
-     if unit == BootstrapUnit.Interpreter {
-         // Staged reflection reads the capture registry and its parser entities,
--        // including named members and the spans of their parser matches.
-+        // including named members, the names on their parents' edges and the
-+        // spans of their parser matches.
-         if bootstrap_symbol_in("entity_query_at entity_query_count entity_child_count", symbol, length) { return true; }
-         if bootstrap_symbol_in("entity_child_at entity_member_index entity_id sem_match", symbol, length) { return true; }
-+        if bootstrap_symbol_in("entity_parent entity_child_name", symbol, length) { return true; }
-         // The mutually exclusive interpreter/evaluation entries own Publish;
-         // semantic lookups and the shared arena retain their existing owners.
-         if bootstrap_symbol_in("sem_context_snapshot sem_entry_arena sem_evaluation_get sem_find sem_known_binding sem_query_input_checked work_arena_dispose", symbol, length) { return true; }
+ // A declared syntax type reads its initializer with that rule. Other
+ // initializers, such as existing handles, are ordinary values.
+ fn contextual_checks(): usize {

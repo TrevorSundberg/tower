@@ -218753,3 +218753,40 @@ numbers the stage expression reports `Foundation component memory budget
 exceeded`, because every address in the relocated records (handle, name,
 rule, text and children) becomes its own startup store. The proposed static
 target data for relocated storage removes those stores.
+
+### Captured declarations are not expanded
+
+Found on 2026-12-12 while checking captures of any visible rule: these
+failed with `Replacement for CoreType requires a CoreType destination`,
+reported at the operand's initializer or condition:
+
+- `syntax(Statement, var x = 1;)`, and the same with a declared type;
+- `syntax(CoreDeclare, var y: u32 = 2;)`;
+- a `CoreBlock` that declares a variable;
+- `syntax(Statement, while ready { })`.
+
+Captures of function declarations, `print`, `if`, assignments and the
+range `for` worked. The operand is parsed with a table seeded at the
+requested rule, whose production numbers differ from the module table's.
+The spliced operand tree was then expanded with the module's replacement
+index, so ordinary productions were mistaken for the `decltype` alternative
+of `CoreType`.
+
+Implemented: expansion does not descend into a `CoreSyntaxOperand`. A
+captured operand is syntax data, and its handle identifies the text as
+written, so the module's replacements apply only to program code.
+Captures through module-grammar rules (`parse CoreSyntaxCapture |= ...`) are
+parsed by the module table and expand as before.
+
+Evidence: all four forms above, a contextual `var s: syntax(Statement) =
+var z = 9;;` and `var t = comptime(f(1));` capture with the expected spans.
+`declaration_operands` in the
+[JSON snapshot fixture](../scaffolding/tests/syntax_snapshot_member.tower)
+prints `10071541` at run time and during a stage, and the previous compiler
+rejects it with the replacement error. `core-static` passes the snapshot
+execution test with the two new lines. The other syntax programs print the
+same output with identical Foundation.
+
+Follow-up (formatter): statements inside a captured block stay on one line,
+`syntax(CoreBlock, {\n    var z: u32 = 3; print(z);\n})`. The previous
+compiler formats a captured `if` block the same way.
