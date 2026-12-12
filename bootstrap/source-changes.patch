@@ -1,156 +1,203 @@
-diff --git a/scaffolding/compiler/format_script_program.tower b/scaffolding/compiler/format_script_program.tower
-index 78f7b318d9f3a8a5407e1789534eacd686363775..15663951928c796d79958490b0093e09831465fa 100644
---- a/scaffolding/compiler/format_script_program.tower
-+++ b/scaffolding/compiler/format_script_program.tower
-@@ -89,7 +89,7 @@ fn script_validate(f: FormatEngine*, entity: void*, locals: ScriptLocals): u8* {
-     }
-     if !script_scalar(&n.type) { return "Script replay requires scalar values"; }
-     var children: void*[6] = {n.left, n.right, n.value, n.target, n.body, n.otherwise};
--    for (var i: usize = 0; i < sizeof(decltype(children)) / sizeof(void*); i++) {
-+    for (var i: usize = 0; i < countof(children); i++) {
-         var reason = script_validate(f, children[i], locals); if reason != null { return reason; }
-     }
-     foreach (var item in &n.items) {
-diff --git a/scaffolding/compiler/lr_analysis.tower b/scaffolding/compiler/lr_analysis.tower
-index 95fedeab15a11779ead25d83927f826b98e73626..3f1d61f8badb52aec00ace376ad2f9e4c681a9ae 100644
---- a/scaffolding/compiler/lr_analysis.tower
-+++ b/scaffolding/compiler/lr_analysis.tower
-@@ -972,12 +972,12 @@ export fn lr_items_close(value: LRAnalysis*, items: LRItems*, lookahead: bool):
-             lr_items_initial(&scratch.expanded);
-             scratch.membership.initial = &scratch.initial_membership[0];
-             scratch.membership.slots.data = scratch.membership.initial;
--            scratch.membership.slots.capacity = sizeof(decltype(scratch.initial_membership)) / sizeof(usize);
-+            scratch.membership.slots.capacity = countof(scratch.initial_membership);
-             scratch.expansion.initial = &scratch.initial_expansion[0];
-             scratch.expansion.slots.data = scratch.expansion.initial;
--            scratch.expansion.slots.capacity = sizeof(decltype(scratch.initial_expansion)) / sizeof(usize);
-+            scratch.expansion.slots.capacity = countof(scratch.initial_expansion);
-             scratch.ranges.data = &scratch.initial_ranges[0];
--            scratch.ranges.capacity = sizeof(decltype(scratch.initial_ranges)) / sizeof(SymbolRange);
-+            scratch.ranges.capacity = countof(scratch.initial_ranges);
-         }
-         var ranges = &scratch.ranges;
-         var expanded = &scratch.expanded;
-@@ -1157,9 +1157,9 @@ export fn lr_propagation_create_budget_result(count: usize, budget: WorkBudget*,
-     for(var i: usize = 0; i < count; i++) {
-         var node = &value.nodes[i];
-         node.ranges.data = &node.initial_ranges[0];
--        node.ranges.capacity = sizeof(decltype(node.initial_ranges)) / sizeof(SymbolRange);
-+        node.ranges.capacity = countof(node.initial_ranges);
-         node.edges.data = &node.initial_edges[0];
--        node.edges.capacity = sizeof(decltype(node.initial_edges)) / sizeof(usize);
-+        node.edges.capacity = countof(node.initial_edges);
-     }
-     *error = lr_reserve_result(&value.pending, count, budget);
-     if *error != WorkBudgetError.None {
-diff --git a/scaffolding/compiler/lr_first_work.tower b/scaffolding/compiler/lr_first_work.tower
-index b414713483d8258d83e0b45b8748e322e96df006..c671abb51f1f65ee28e44a7169f7315503bae6c8 100644
---- a/scaffolding/compiler/lr_first_work.tower
-+++ b/scaffolding/compiler/lr_first_work.tower
-@@ -77,7 +77,7 @@ fn lr_analysis_work_result(value: LRAnalysis*, anchor: void*, capacity: usize):
-     var nodes: void*[WorkPoolMaximumCapacity];
-     var jobs: LRFirstTask*[WorkPoolMaximumCapacity];
-     if value == null || anchor == null || capacity == 0
--        || capacity > sizeof(decltype(jobs)) / sizeof(LRFirstTask*)
-+        || capacity > countof(jobs)
-         || value.nonterminal_count > maxof(usize) / sizeof(LRFirstResult)
-         || value.nonterminal_count > maxof(usize) / sizeof(work_vector(usize)) { return WorkBudgetError.Invalid; }
-     var error = WorkBudgetError.None;
-diff --git a/scaffolding/compiler/lr_runtime_work.tower b/scaffolding/compiler/lr_runtime_work.tower
-index e65b2dba4404ba6aca1d00a2ff16b26bdc5ab467..570cfe6bdfe7eb3e3fbd71bf64ab2422f03c08ba 100644
---- a/scaffolding/compiler/lr_runtime_work.tower
-+++ b/scaffolding/compiler/lr_runtime_work.tower
-@@ -92,7 +92,7 @@ export fn lr_runtime_create_work_result(source: LRStates*, anchor: void*, count:
-     *error = WorkBudgetError.Invalid;
-     if source == null || source.analysis == null { return null; }
-     var jobs: LRRuntimeTask*[WorkPoolMaximumCapacity];
--    if count == 0 || count > sizeof(decltype(jobs)) / sizeof(LRRuntimeTask*)
-+    if count == 0 || count > countof(jobs)
-         || count > source.states.length || anchor == null { return null; }
-     var budget = compiler_world_work_budget(compiler_node_world(anchor));
-     var graph: WorkGraph;
-diff --git a/scaffolding/compiler/lr_state_work.tower b/scaffolding/compiler/lr_state_work.tower
-index edb890ed37b9ea383cf0ad76050c3b3bc91d814b..1fc9d5e77d4cd02d7709901a617204bb304a3eac 100644
---- a/scaffolding/compiler/lr_state_work.tower
-+++ b/scaffolding/compiler/lr_state_work.tower
-@@ -77,7 +77,7 @@ export fn lr_states_create_parallel_result(analysis: LRAnalysis*, anchor: void*,
-     defer { if owner != null { entity_release(owner); } }
-     var nodes: void*[WorkPoolMaximumCapacity];
-     var jobs: LRStateTask*[WorkPoolMaximumCapacity];
--    if capacity > sizeof(decltype(jobs)) / sizeof(LRStateTask*) { *error = WorkBudgetError.Invalid; return null; }
-+    if capacity > countof(jobs) { *error = WorkBudgetError.Invalid; return null; }
-     var workers: ParserWorkers = default;
-     defer parser_workers_close(&workers);
-     var graph: WorkGraph;
-diff --git a/scaffolding/compiler/lr_states.tower b/scaffolding/compiler/lr_states.tower
-index 845ac35217bc580eab1efe44bd3160b7228a1d9e..824e8623379e13e40aa54a1d35b43bb25f8e388d 100644
---- a/scaffolding/compiler/lr_states.tower
-+++ b/scaffolding/compiler/lr_states.tower
-@@ -30,11 +30,11 @@ struct LRState {
- fn lr_state_initial(state: LRState*, memory: WorkArena*): void {
-     state.memory = memory;
-     state.symbols.data = &state.initial_symbols[0];
--    state.symbols.capacity = sizeof(decltype(state.initial_symbols)) / sizeof(usize);
-+    state.symbols.capacity = countof(state.initial_symbols);
-     state.edges.data = &state.initial_edges[0];
--    state.edges.capacity = sizeof(decltype(state.initial_edges)) / sizeof(LRTransition);
-+    state.edges.capacity = countof(state.initial_edges);
-     state.actions.data = &state.initial_actions[0];
--    state.actions.capacity = sizeof(decltype(state.initial_actions)) / sizeof(LRAction);
-+    state.actions.capacity = countof(state.initial_actions);
+diff --git a/scaffolding/compiler/semantic_support.tower b/scaffolding/compiler/semantic_support.tower
+index 31c429fdce1965725c0a508db12bf05fcb049956..6df3ec13b7fdf2a04a7ff436f342c1cc7f1843c1 100644
+--- a/scaffolding/compiler/semantic_support.tower
++++ b/scaffolding/compiler/semantic_support.tower
+@@ -610,6 +610,9 @@ fn sem_identifier(c: SemanticContext*, n: void*): u8* {
+     return text;
  }
  
- fn lr_state_vectors_dispose(state: LRState*): void {
-diff --git a/scaffolding/compiler/lr_work.tower b/scaffolding/compiler/lr_work.tower
-index b059a2eb7e2655f97a8bf4147f0475a69268ed1d..00458226879e994479fac2de391e95cbae68c3d6 100644
---- a/scaffolding/compiler/lr_work.tower
-+++ b/scaffolding/compiler/lr_work.tower
-@@ -289,7 +289,7 @@ owner: void*, graph: WorkGraph*, pool: WorkPool*, count: usize, error: WorkBudge
-     *error = WorkBudgetError.Invalid;
-     var jobs: LRLinkTask*[WorkPoolMaximumCapacity];
-     if value == null || cache == null || pool == null || graph == null || count == 0
--        || count > pool.count || count > sizeof(decltype(jobs)) / sizeof(LRLinkTask*)
-+        || count > pool.count || count > countof(jobs)
-         || count > value.states.length || owner == null {
-         return null;
-     }
-@@ -488,7 +488,7 @@ fn lr_propagation_waves_result(value: LRPropagation*, owner: void*, graph: WorkG
-     var jobs: LRPropagationTask*[WorkPoolMaximumCapacity];
-     var initialized: usize = 0;
-     defer { for(var i: usize = 0; i < initialized; i++) { work_arena_dispose(&jobs[i].scratch); } }
--    if pool.count > sizeof(decltype(jobs)) / sizeof(LRPropagationTask*) { return WorkBudgetError.Invalid; }
-+    if pool.count > countof(jobs) { return WorkBudgetError.Invalid; }
-     while value.pending.length != 0 {
-         targets.length = 0;
-         // Keep the original pending queue intact until parallel admission is
-@@ -685,7 +685,7 @@ fn lr_states_lalr_closure_parallel_result(value: LRStates*, constructs: bool, an
-         return lr_states_lalr_result(value, constructs);
-     }
-     var jobs: LRClosureTask*[WorkPoolMaximumCapacity];
--    if capacity > sizeof(decltype(jobs)) / sizeof(LRClosureTask*)
-+    if capacity > countof(jobs)
-         || count > maxof(usize) / sizeof(LRItem) { return WorkBudgetError.Invalid; }
-     var batches = count / LRClosureGrain;
-     if batches == 0 {
-diff --git a/scaffolding/compiler/syntax_emission_lexical.tower b/scaffolding/compiler/syntax_emission_lexical.tower
-index 039b3a9fd6de2d1b3363c3599491a1d8c9cd3949..3376bd36d1801aed28b3c391480e55a359510d53 100644
---- a/scaffolding/compiler/syntax_emission_lexical.tower
-+++ b/scaffolding/compiler/syntax_emission_lexical.tower
-@@ -413,7 +413,7 @@ fn emission_suffix_candidates(value: SyntaxEmission*, words: vector(u8*)*, ids:
-     priorities[6] = "false";
-     priorities[7] = "true";
-     priorities[8] = "null";
--    var priority_count = sizeof(decltype(priorities)) / sizeof(u8*);
-+    var priority_count = countof(priorities);
-     var index: usize = 0;
-     var ok = true;
-     while index < priority_count {
-@@ -473,7 +473,7 @@ export fn syntax_emission_completion_close_result(value: SyntaxEmission*, comple
-         // Preserve the established bounded LR suffix-search policy.
-         var path: usize[SyntaxSuffixCapacity];
-         var size = lr_completion_suffix(completion, ids.data, ids.length, &path[0],
--            sizeof(decltype(path)) / sizeof(usize));
-+            countof(path));
-         *error = lr_completion_resource_error(completion);
-         ok = size != lr_none();
-         if ok {
++// A byte literal's token: b, then a quoted body. No identifier holds a quote.
++fn sem_byte_literal_text(text: u8*): bool { return text[0] == *"b" && text[1] == 39; }
++
+ fn sem_literal(c: SemanticContext*, n: void*): bool {
+     // Rich expressions can start with digits or '-'; that does not make the
+     // whole expression an untyped literal. Only unwrap transparent/group nodes.
+@@ -647,7 +650,7 @@ fn sem_literal(c: SemanticContext*, n: void*): bool {
+     var text = sem_token_text(c, n);
+     if text == null { return false; }
+     var step3 = sem_equal(text, "true") || sem_equal(text, "false") || sem_equal(text, "null") || text[0] == 39 || text[0] == 34 || text[0] == 45 || text[0] >= 48 && text[0] <= 57;
+-    return step3;
++    return step3 || sem_byte_literal_text(text);
+ }
+ 
+ fn sem_unwrap(n: void*): void* {
+diff --git a/scaffolding/compiler/semantic_values.tower b/scaffolding/compiler/semantic_values.tower
+index c294cb8419a485ca20be1d5234dcd14331f331c5..bbc97004dfa6a20dd52b7b0f557f9b133983d3ef 100644
+--- a/scaffolding/compiler/semantic_values.tower
++++ b/scaffolding/compiler/semantic_values.tower
+@@ -455,6 +455,50 @@ fn sem_operand_impl(c: SemanticContext*, n: void*, expected_type: FoundationType
+     return sem_operand_leaf(c, n, expected_type);
+ }
+ 
++// b'x' holds one byte's value: an integer literal whose type is the expected
++// integer type, or u8. Its body uses the string escapes and \0.
++fn sem_byte_literal(c: SemanticContext*, n: void*, text: u8*, value: FoundationNode*, expected_type: FoundationType*): void {
++    var length = sem_length(text);
++    var bytes: usize = 0;
++    var byte: u64 = 0;
++    for (var i: usize = 2; i + 1 < length; i++) {
++        var current = text[i];
++        if current == 92 && i + 2 < length {
++            i++;
++            current = text[i];
++            current = current == *"n" ? 10 : current == *"r" ? 13 : current == *"t" ? 9 : current == *"0" ? 0 : current;
++        }
++        byte = convert(u64, current);
++        bytes++;
++    }
++    if bytes == 0 {
++        sem_fail(c, n, "A byte literal holds one byte; this one is empty");
++        return;
++    }
++    if bytes != 1 {
++        var count = sem_decimal(c, convert(u64, bytes));
++        sem_fail(c, n, sem_cat(c, "A byte literal holds one byte, not ", sem_cat(c, count, "; use a string for longer text")));
++        return;
++    }
++    if expected_type != null { sem_set_type(&value.type, expected_type); }
++    else {
++        var unsigned_byte = sem_type_new(c, SU8, 0, null);
++        if !sem_ok(c) { return; }
++        sem_set_type(&value.type, unsigned_byte);
++    }
++    if value.type.pointers != 0 || !semantic_integer(&value.type) {
++        sem_fail(c, n, sem_cat(c, "A byte literal needs an integer type, not ", sem_type_name(c, &value.type)));
++        return;
++    }
++    var limit = semantic_mask(&value.type);
++    if semantic_signed(&value.type) { limit = limit / 2; }
++    if byte > limit {
++        sem_fail(c, n, sem_cat(c, "Byte literal out of range for ", sem_type_name(c, &value.type)));
++        return;
++    }
++    value.bits = byte;
++}
++
+ fn sem_literal_magnitude(c: SemanticContext*, node: void*, text: u8*): u64 {
+     var number: u64;
+     if !semantic_decimal_magnitude(text, &number) { sem_fail(c, node, "Integer literal out of range"); }
+@@ -597,6 +641,10 @@ fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType
+                     sem_fail(c, n, "null requires a pointer or function type");
+                 }
+             } else {
++                if sem_byte_literal_text(text) {
++                    sem_byte_literal(c, n, text, value, expected_type);
++                    return n;
++                }
+                 if text[0] == 39 || text[0] == 34 {
+                     value.kind = KString;
+                     var step66 = sem_type_new(c, SU8, 1, null);
+diff --git a/scaffolding/tests/byte_literals.expected b/scaffolding/tests/byte_literals.expected
+new file mode 100644
+index 0000000000000000000000000000000000000000..e14de9a81129a0a55fe83c95904d18a4a0ddd7ef
+--- /dev/null
++++ b/scaffolding/tests/byte_literals.expected
+@@ -0,0 +1,12 @@
++97
++true
++39
++92
++0
++66
++true
++126
++true
++42
++25
++113
+diff --git a/scaffolding/tests/byte_literals.tower b/scaffolding/tests/byte_literals.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..eea8a756e8a41d98c4e51f6dba3d45983cc74571
+--- /dev/null
++++ b/scaffolding/tests/byte_literals.tower
+@@ -0,0 +1,29 @@
++import tower;
++
++// A byte literal is an integer literal spelled as one byte: u8 by default,
++// or the integer type its context expects.
++fn digit(c: u8): bool { return c >= b'0' && c <= b'9'; }
++
++fn value(text: u8*): u32 {
++    var total: u32 = 0;
++    for (var i: usize = 0; digit(text[i]); i++) { total = total * 10 + convert(u32, text[i] - b'0'); }
++    return total;
++}
++
++var text = "x42\n";
++var newline = b'\n';
++var wide: u32 = b'A';
++var code: i32 = 104;
++var small: i8 = b'~';
++print(b'a');
++print(newline == text[3]);
++print(b'\'');
++print(b'\\');
++print(b'\0');
++print(wide + 1);
++print(code == b'h');
++print(small);
++print(digit(text[1]) && !digit(text[0]));
++print(value(text + 1));
++print(b'z' - b'a');
++print(b'Q' | 32);
+diff --git a/scaffolding/tests/operator_inputs/byte_literal_empty.tower b/scaffolding/tests/operator_inputs/byte_literal_empty.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..b51a3874e6ac83f141f39341ab5b83c9648d4f03
+--- /dev/null
++++ b/scaffolding/tests/operator_inputs/byte_literal_empty.tower
+@@ -0,0 +1,4 @@
++import tower;
++
++print(123);
++var nothing = b'';
+diff --git a/scaffolding/tests/operator_inputs/byte_literal_float.tower b/scaffolding/tests/operator_inputs/byte_literal_float.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..f725424e747174b736e3f780373d97aaf4939b74
+--- /dev/null
++++ b/scaffolding/tests/operator_inputs/byte_literal_float.tower
+@@ -0,0 +1,4 @@
++import tower;
++
++print(123);
++var ratio: f32 = b'a';
+diff --git a/scaffolding/tests/operator_inputs/byte_literal_long.tower b/scaffolding/tests/operator_inputs/byte_literal_long.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..d363e15884aebf36648a8da2d15f5d1035bcac71
+--- /dev/null
++++ b/scaffolding/tests/operator_inputs/byte_literal_long.tower
+@@ -0,0 +1,4 @@
++import tower;
++
++print(123);
++var letters = b'ab';
+diff --git a/scaffolding/tests/operator_inputs/rejections_test.tower b/scaffolding/tests/operator_inputs/rejections_test.tower
+index 752da208e552745300969659da664b01350e38d9..5206390080e80128bdd16e2f78e5e8642ef74402 100644
+--- a/scaffolding/tests/operator_inputs/rejections_test.tower
++++ b/scaffolding/tests/operator_inputs/rejections_test.tower
+@@ -45,4 +45,10 @@ test() {
+     "A null-conditional scalar result must be consumed with ??; nullable scalar storage is not supported");
+     expect_rejection("operator_inputs/nonpointer_receiver",
+     "Null-conditional access requires a pointer receiver");
++    expect_rejection("operator_inputs/byte_literal_long",
++    "A byte literal holds one byte, not 2; use a string for longer text");
++    expect_rejection("operator_inputs/byte_literal_empty",
++    "A byte literal holds one byte; this one is empty");
++    expect_rejection("operator_inputs/byte_literal_float",
++    "A byte literal needs an integer type, not f32");
+ }
+diff --git a/scaffolding/tower.tower b/scaffolding/tower.tower
+index 543af05b0aac3b3e07b2087e7c9f5d5935af632f..6a1f75394cebec5ee666801ad0af520287a01d0b 100644
+--- a/scaffolding/tower.tower
++++ b/scaffolding/tower.tower
+@@ -30,6 +30,11 @@ parse Statement = ';';
+ parse Attribute = '[' $name:Identifier ']' | '[' $name:Identifier '(' $args:AttributeArguments ')' ']';
+ parse TowerExpression = CoreLocation | CoreCall | Number | FloatNumber | String | 'true' | 'false' | 'null'
+                        | '(' $value:TowerComma ')';
++// A byte literal spells one byte's value, as b'a' or b'\n'. Either quote
++// delimits a string, so the prefix marks the byte; the checker reports text
++// that is not exactly one byte.
++[contextual][number] token ByteLiteral = /b'([^'\\\r\n]|\\[nrt0\\'"])*'/;
++parse TowerExpression |= ByteLiteral;
+ [precedence(150, left)] parse TowerPostfixOperator = '++' | '--';
+ [precedence(150, left)] parse TowerExpression |= $left:TowerExpression TowerPostfixOperator;
+ [precedence(140, right)] parse TowerPrefixOperator = '+' | '-' | '!' | '~' | '&' | '++' | '--' | 'not' | 'compl' | 'bitand';

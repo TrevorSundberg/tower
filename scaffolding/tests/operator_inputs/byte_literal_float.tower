@@ -1,0 +1,4 @@
+import tower;
+
+print(123);
+var ratio: f32 = b'a';

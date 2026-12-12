@@ -455,6 +455,50 @@ fn sem_operand_impl(c: SemanticContext*, n: void*, expected_type: FoundationType
     return sem_operand_leaf(c, n, expected_type);
 }
 
+// b'x' holds one byte's value: an integer literal whose type is the expected
+// integer type, or u8. Its body uses the string escapes and \0.
+fn sem_byte_literal(c: SemanticContext*, n: void*, text: u8*, value: FoundationNode*, expected_type: FoundationType*): void {
+    var length = sem_length(text);
+    var bytes: usize = 0;
+    var byte: u64 = 0;
+    for (var i: usize = 2; i + 1 < length; i++) {
+        var current = text[i];
+        if current == 92 && i + 2 < length {
+            i++;
+            current = text[i];
+            current = current == *"n" ? 10 : current == *"r" ? 13 : current == *"t" ? 9 : current == *"0" ? 0 : current;
+        }
+        byte = convert(u64, current);
+        bytes++;
+    }
+    if bytes == 0 {
+        sem_fail(c, n, "A byte literal holds one byte; this one is empty");
+        return;
+    }
+    if bytes != 1 {
+        var count = sem_decimal(c, convert(u64, bytes));
+        sem_fail(c, n, sem_cat(c, "A byte literal holds one byte, not ", sem_cat(c, count, "; use a string for longer text")));
+        return;
+    }
+    if expected_type != null { sem_set_type(&value.type, expected_type); }
+    else {
+        var unsigned_byte = sem_type_new(c, SU8, 0, null);
+        if !sem_ok(c) { return; }
+        sem_set_type(&value.type, unsigned_byte);
+    }
+    if value.type.pointers != 0 || !semantic_integer(&value.type) {
+        sem_fail(c, n, sem_cat(c, "A byte literal needs an integer type, not ", sem_type_name(c, &value.type)));
+        return;
+    }
+    var limit = semantic_mask(&value.type);
+    if semantic_signed(&value.type) { limit = limit / 2; }
+    if byte > limit {
+        sem_fail(c, n, sem_cat(c, "Byte literal out of range for ", sem_type_name(c, &value.type)));
+        return;
+    }
+    value.bits = byte;
+}
+
 fn sem_literal_magnitude(c: SemanticContext*, node: void*, text: u8*): u64 {
     var number: u64;
     if !semantic_decimal_magnitude(text, &number) { sem_fail(c, node, "Integer literal out of range"); }
@@ -597,6 +641,10 @@ fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType
                     sem_fail(c, n, "null requires a pointer or function type");
                 }
             } else {
+                if sem_byte_literal_text(text) {
+                    sem_byte_literal(c, n, text, value, expected_type);
+                    return n;
+                }
                 if text[0] == 39 || text[0] == 34 {
                     value.kind = KString;
                     var step66 = sem_type_new(c, SU8, 1, null);

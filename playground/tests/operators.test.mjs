@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {fixtureSource, guestString, llvmOutput, openLLVM, openTower, runSelectedTest} from './compiler_test_host.mjs';
-const traces = await Promise.all(['operators', 'null_operators'].map(async fixture => {
+const traces = await Promise.all(['operators', 'null_operators', 'byte_literals'].map(async fixture => {
   const path = new URL('../../scaffolding/tests/' + fixture + '.expected', import.meta.url);
   const expected = (await readFile(path, 'utf8')).replaceAll('\r\n', '\n');
   return {fixture, expected, source:fixtureSource('.tower/tests/' + fixture + '.tower')};

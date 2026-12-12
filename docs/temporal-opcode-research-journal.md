@@ -218922,3 +218922,49 @@ count, the unit's first byte `e` and the name's rule `Identifier`. It
 fails when the expectation is changed. `syntax_info(h).text[0]` does not
 parse, while `(syntax_info(h).text)[0]` does; the plan records the gap
 without proposing a grammar change.
+
+### Byte literals
+
+Measured on 2026-12-12: Tower code spelled a character's byte as
+`*"a"`, a load from a one-character string literal, 580 times in 138
+files. The most frequent were `*"0"` (67), `*"/"` (56), `*"\n"` (54) and
+`*"9"` (37). Elsewhere the code wrote the number itself, as `48` and `57`
+for the digits. Either quote delimits a string in Tower and in Foundation,
+so `'a'` cannot become a character.
+
+Implemented: `b'a'` is a byte literal.
+- `tower.tower` declares `[contextual][number] token ByteLiteral` with the
+  string escapes plus `\0`, and an expression alternative for it.
+- The checker reads it as an integer literal of the byte's value, typed by
+  its context or `u8`. An identifier holds no quote, so a token that
+  starts with `b'` is the literal.
+- Diagnostics: `A byte literal holds one byte, not 2; use a string for
+  longer text` (also for a two-byte UTF-8 character), `A byte literal holds
+  one byte; this one is empty`, and `A byte literal needs an integer type,
+  not f32`.
+- The TextMate grammar scopes it as `constant.character.byte.tower` with its
+  escapes, and the playground styles it as a number.
+
+Cost: the `structs` example went from 2,590,922,626 to 2,619,798,854
+instructions (+1.1%). The token alone accounts for +0.34%, and its
+expression alternative for the rest, because every expression state gains
+a transition. A non-contextual token cost +1.27%. Reusing the Foundation
+`Number` token would cost nothing but would change Foundation's lexical
+grammar. The cost is a fixed part of each compile, about 0.08% of the
+semantics unit.
+
+Evidence: the [byte literal fixture](../scaffolding/tests/byte_literals.tower)
+joins the `operators` Node test. Graph and Fast at both pointer widths, a
+Foundation round trip and LLVM must print its
+[expected output](../scaffolding/tests/byte_literals.expected); a native
+executable prints the same. The three diagnostics are operator rejection
+inputs. Foundation spells the folded number, as `print(convert(u8, 97))`.
+Across 306 existing programs Foundation changes only in shifted
+`tower.tower` offsets and the new grammar comment. The `docs/tower.md`
+example prints 10, 65 and 42, and the editor grammar tests pass. Code
+starts using the literal once a pin carries the grammar.
+
+The first qualification failed only in the linker handoffs, because the
+raw CLI and Mach-O images embed `tower.tower` source offsets. The seven
+`*-raw` digests in `macho-linker.sha256` now hold the values that run
+printed. The optimized digests are unchanged.

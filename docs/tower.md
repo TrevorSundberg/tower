@@ -655,6 +655,33 @@ cannot simply be copied into an executable. The
 describes these goals and their validation. This general capability is not yet
 implemented.
 
+## Byte literals
+
+`b'a'` is the byte value of one character: an integer literal spelled as
+text. Either quote delimits a string in Tower, so the `b` prefix marks a byte.
+The body uses the string escapes `\n`, `\r`, `\t`, `\\`, `\'` and `\"`,
+plus `\0`. A byte literal takes the integer type its context expects, such
+as the other operand of a comparison, and is `u8` otherwise. It folds to
+a constant, so Foundation spells the number.
+
+```tower
+fn digit(c: u8): bool { return c >= b'0' && c <= b'9'; }
+fn value(text: u8*): u32 {
+    var total: u32 = 0;
+    for (var i: usize = 0; digit(text[i]); i++) { total = total * 10 + convert(u32, text[i] - b'0'); }
+    return total;
+}
+var newline = b'\n';      // 10, a u8
+var letter: u32 = b'A';   // 65
+var parsed = value("42"); // 42
+```
+
+The checker rejects a body that is not exactly one byte:
+`A byte literal holds one byte, not 2; use a string for longer text` for
+`b'ab'` or for a two-byte UTF-8 character, and `A byte literal holds one byte;
+this one is empty` for `b''`. A context that is not an integer reports
+`A byte literal needs an integer type, not f32`.
+
 ## Enums
 
 ```tower

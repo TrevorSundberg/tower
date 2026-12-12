@@ -1,0 +1,29 @@
+import tower;
+
+// A byte literal is an integer literal spelled as one byte: u8 by default,
+// or the integer type its context expects.
+fn digit(c: u8): bool { return c >= b'0' && c <= b'9'; }
+
+fn value(text: u8*): u32 {
+    var total: u32 = 0;
+    for (var i: usize = 0; digit(text[i]); i++) { total = total * 10 + convert(u32, text[i] - b'0'); }
+    return total;
+}
+
+var text = "x42\n";
+var newline = b'\n';
+var wide: u32 = b'A';
+var code: i32 = 104;
+var small: i8 = b'~';
+print(b'a');
+print(newline == text[3]);
+print(b'\'');
+print(b'\\');
+print(b'\0');
+print(wide + 1);
+print(code == b'h');
+print(small);
+print(digit(text[1]) && !digit(text[0]));
+print(value(text + 1));
+print(b'z' - b'a');
+print(b'Q' | 32);

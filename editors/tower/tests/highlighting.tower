@@ -70,6 +70,13 @@
 //                   ^^^^^^^ support.function.tower
     var widest = maxof(usize);
 //               ^^^^^ support.function.tower
+    var letter = b'a';
+//               ^^^^ constant.character.byte.tower
+    var line = b'\n';
+//             ^^^^^ constant.character.byte.tower
+//               ^^ constant.character.escape.tower
+    var b = 2;
+//      ^ -constant.character.byte.tower
     var lowest = minof(i32);
 //               ^^^^^ support.function.tower
     var unary = sizeof lanes;

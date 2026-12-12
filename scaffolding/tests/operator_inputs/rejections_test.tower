@@ -45,4 +45,10 @@ test() {
     "A null-conditional scalar result must be consumed with ??; nullable scalar storage is not supported");
     expect_rejection("operator_inputs/nonpointer_receiver",
     "Null-conditional access requires a pointer receiver");
+    expect_rejection("operator_inputs/byte_literal_long",
+    "A byte literal holds one byte, not 2; use a string for longer text");
+    expect_rejection("operator_inputs/byte_literal_empty",
+    "A byte literal holds one byte; this one is empty");
+    expect_rejection("operator_inputs/byte_literal_float",
+    "A byte literal needs an integer type, not f32");
 }

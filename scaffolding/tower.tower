@@ -30,6 +30,11 @@ parse Statement = ';';
 parse Attribute = '[' $name:Identifier ']' | '[' $name:Identifier '(' $args:AttributeArguments ')' ']';
 parse TowerExpression = CoreLocation | CoreCall | Number | FloatNumber | String | 'true' | 'false' | 'null'
                        | '(' $value:TowerComma ')';
+// A byte literal spells one byte's value, as b'a' or b'\n'. Either quote
+// delimits a string, so the prefix marks the byte; the checker reports text
+// that is not exactly one byte.
+[contextual][number] token ByteLiteral = /b'([^'\\\r\n]|\\[nrt0\\'"])*'/;
+parse TowerExpression |= ByteLiteral;
 [precedence(150, left)] parse TowerPostfixOperator = '++' | '--';
 [precedence(150, left)] parse TowerExpression |= $left:TowerExpression TowerPostfixOperator;
 [precedence(140, right)] parse TowerPrefixOperator = '+' | '-' | '!' | '~' | '&' | '++' | '--' | 'not' | 'compl' | 'bitand';

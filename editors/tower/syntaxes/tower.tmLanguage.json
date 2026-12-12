@@ -25,6 +25,10 @@
     "strings": {
       "patterns": [
         {
+          "name": "constant.character.byte.tower", "begin": "\\bb'", "end": "'|$",
+          "patterns": [{ "name": "constant.character.escape.tower", "match": "\\\\." }]
+        },
+        {
           "name": "string.quoted.double.tower", "begin": "\"", "end": "\"|$",
           "patterns": [{ "name": "constant.character.escape.tower", "match": "\\\\." }]
         },
