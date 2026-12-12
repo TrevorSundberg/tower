@@ -59,7 +59,7 @@ async function expectSelected(page, id) {
   await expect(page.locator('#graphics-canvas')).toBeVisible();
 }
 
-async function changeSource(page, before, after) {
+async function editSource(page, before, after) {
   await page.locator('#editor .cm-content').evaluate((element, [before, after]) => {
     const view = element.cmView.rootView.view;
     const from = view.state.doc.toString().indexOf(before);
@@ -67,6 +67,10 @@ async function changeSource(page, before, after) {
     view.focus();
     view.dispatch({changes:{from,to:from+before.length,insert:after},selection:{anchor:from+after.length}});
   }, [before,after]);
+}
+
+async function changeSource(page, before, after) {
+  await editSource(page, before, after);
   await revealDiagnostics(page);
 }
 
@@ -232,7 +236,8 @@ test('edited Tower draws appear on the shared canvas', async ({page}, info) => {
 const swappedBoundDigest = '7f2612ae3fee4edad654a581446daece2988e6a118bf4ee0f1e84016bbf05233';
 
 test('bound vertex colors executes imported stages on the editor canvas', async ({page}, info) => {
-  test.setTimeout(180000);
+  // Desktop also exercises rejection, stage repair and both ZIP import paths.
+  test.setTimeout(info.project.name === 'desktop' ? 240000 : 180000);
   await page.addInitScript(() => {
     localStorage.setItem('tower-project-selected-v1', 'example:gpu_vertex_color');
     localStorage.setItem('tower-auto-execute-v1', 'false');
@@ -297,16 +302,17 @@ test('bound vertex colors executes imported stages on the editor canvas', async 
   }
   for (const id of ['interpreter-column','fast-column','wasm-column'])
     await expect(page.locator('#'+id)).toBeVisible();
-  await changeSource(page, 'swap_colors = false', 'swap_colors = true');
+  // Each edit is followed by Execute or a file change, which reveals diagnostics.
+  await editSource(page, 'swap_colors = false', 'swap_colors = true');
   await draw('swapped', frames.swapped);
   // Both profiles exercise a live source edit and all three presented frames.
   // The desktop session continues through stage replacement, repair and ZIP Open.
   if (info.project.name === 'mobile') return;
-  await changeSource(page, 'swap_colors = true', 'swap_colors = false');
+  await editSource(page, 'swap_colors = true', 'swap_colors = false');
   const fragment = 'playground_vertex_color/my_fragment_shader.tower', vertex = 'playground_vertex_color/my_vertex_shader.tower';
   const expression = '*flat * 2365747 + 5942056';
   await file(fragment).click();
-  await changeSource(page, expression, '16711935');
+  await editSource(page, expression, '16711935');
   await draw('fragment', frames.magenta, 'fragment');
   const download = page.waitForEvent('download');
   await page.locator('#save').click();
@@ -315,22 +321,22 @@ test('bound vertex colors executes imported stages on the editor canvas', async 
   const packed = await importProject(new Blob([await readFile(zip)]));
   expect(packed.files.every(f => f.path.endsWith('.tower'))).toBe(true);
   expect(packed.files.find(f => f.path === fragment).text).toContain('return 16711935;');
-  await changeSource(page, 'return 16711935;', 'return flat;');
+  await editSource(page, 'return 16711935;', 'return flat;');
   await execute.click();
   await expect(page.locator('#project-output')).toContainText('Expected u32', {timeout:45000});
   await expect(page.getByRole('button', {name:/Go to error at .*my_fragment_shader.tower/})).toBeVisible();
   expect(await page.evaluate(() => window.observedSubmits)).toBe(0);
   expect(createHash('sha256').update((await captureFrame(canvas)).data).digest('hex')).toBe(frames.magenta);
-  await changeSource(page, 'return flat;', 'return ' + expression + ';');
+  await editSource(page, 'return flat;', 'return ' + expression + ';');
   await file(vertex).click();
-  await changeSource(page, 'position.x = x;', 'position.x = 0;');
+  await editSource(page, 'position.x = x;', 'position.x = 0;');
   // This submission must install both the repaired fragment and the edited
   // vertex. Restoring just the vertex then verifies the repaired stock pixels.
   await draw('collapsed', frames.clear, 'vertex', 'fragment');
-  await changeSource(page, 'position.x = 0;', 'position.x = x;');
+  await editSource(page, 'position.x = 0;', 'position.x = x;');
   await draw('restored', frames.stock, 'vertex');
   await file(fragment).click();
-  await changeSource(page, 'gpu_fragment(pixel)', 'gpu_vertex(pixel)');
+  await editSource(page, 'gpu_fragment(pixel)', 'gpu_vertex(pixel)');
   await execute.click();
   await expect(page.locator('#project-output')).toContainText('expected vertex index and position output', {timeout:45000});
   expect(await page.evaluate(() => window.observedSubmits)).toBe(0);

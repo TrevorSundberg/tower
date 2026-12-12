@@ -1,0 +1,13 @@
+import tower;
+import library.platform;
+
+fn prediction_read_commands(bytes: u8*, capacity: usize): usize {
+    var count: usize = 0;
+    while count < capacity {
+        var read = platform_read(0, bytes + count, capacity - count);
+        if read < 0 { trap("Cannot read correction stream", 1); }
+        if read == 0 { break; }
+        count += convert(usize, read);
+    }
+    return count;
+}

@@ -139,3 +139,43 @@ after it has been marked for destruction. The next stage reads the joined
 rows and publishes three events. The fixture checks the source's retirement
 before its slot is reused. Set `INTGINE_WORLD_TRACE=1` to emit the same
 254,200-byte trace as the original standalone custom-world fixture.
+
+## Entity slot allocation and prefab cloning
+
+A new world allocates entity slots in ascending order. While free slots
+remain in that order, the store calculates the next slot from the free count.
+An out-of-order return creates a 32-bit slot table. Explicitly reserving
+a slot below the free-stack top also creates an inverse index, so that
+reservation can move the top slot into the hole. Reuse keeps the original
+generation and free-stack rules.
+
+A prefab clone reserves the complete subtree before invoking component
+callbacks. It assigns slots in preorder, so a child's remapped parent and
+inherited enable state are available when its hierarchy link is created.
+Each invocation owns its traversal and remapping allocation through the
+component callback. A callback can clone another subtree while reading
+its own map.
+
+Build `entity_slots_workload.tower` to measure the cost of a world lifecycle.
+Set `SLOTS` to 1984, 32768 or 65536 and `SCENARIO` to 0 for one creation,
+1 for sequential creation and retirement, or 2 for shuffled slot reservations
+followed by reverse reauthoring. The executable prints elapsed nanoseconds
+and a deterministic digest. `hierarchy_workload.tower` measures repeated
+subtree cloning and retirement at 9 or 257 members. Run it with
+`INTGINE_WIDE_PREFAB=1` for 257 members and `INTGINE_LARGE_WORLD=1`
+for 32,768 slots.
+
+Component schemas and payload access are available through the generic
+`library.intgine.components` module. Each `ComponentKind(T)` identifies the
+registration in its owning store. `try_add_sim_component` preserves the
+first payload on a duplicate, and `find_sim_component` returns null for an
+absent owner or component. The enable and hierarchy paths use these accessors
+on the same ECS rows as the existing simulation component API.
+
+The world keeps the default prefab creator's frame and ordinal inline and
+allocates explicit creator sequences on demand. The generation-reuse check
+instantiates a second prefab from a recycled slot in the same frame. At
+65,536 slots the empty store reserved 3,211,448 bytes with the lazy sequence
+table. The preceding compact-slot version reserved 3,735,736 bytes. With a
+creator at the highest slot, both reserved 4,260,024 bytes. These counts
+include the store header and its live requested allocations on Linux x64.

@@ -3,7 +3,7 @@ import ...library.entity_api;
 import ...library.entity_types;
 import ...library.entities;
 import entity_store;
-import simulation_components;
+import ...library.intgine.components;
 
 // An enabled flag belongs only to types whose schema requests this capability.
 // Queries read it in the same payload as the value. Toggling a bit requires
@@ -170,16 +170,13 @@ fn component_is_enabled(T: type, node: Entity*, kind: SwitchableKind(T)): bool {
     return enabled_component(node, kind) != null;
 }
 fn attached_component(T: type, node: Entity*, kind: SwitchableKind(T)): T* {
-    if node == null || kind.row.entity == null { return null; }
-    var cell = entity_component_get(node, kind.row.entity);
-    if cell == null { return null; }
-    return &bits(SwitchableValue(T)*, entity_component_data(cell)).value;
+    var row = find_sim_component(node, kind.row);
+    return row == null ? null : &row.value;
 }
 fn enabled_component(T: type, node: Entity*, kind: SwitchableKind(T)): T* {
-    var component = entity_component_get(node, kind.row.entity);
-    if component == null { return null; }
-    var row = bits(SwitchableValue(T)*, entity_component_data(component));
-    return row.enabled ? &row.value : null;
+    var row = find_sim_component(node, kind.row);
+    if row == null || !row.enabled { return null; }
+    return &row.value;
 }
 fn try_set_component_enabled(T: type, node: Entity*, kind: SwitchableKind(T), enabled: bool): EnableResult {
     var component = entity_component_get(node, kind.row.entity);

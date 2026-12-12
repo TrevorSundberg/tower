@@ -561,38 +561,37 @@ test('shader emitter edit requires fresh objects with both shipped and retained 
   for (const shader of Object.values(edited.shaders))
     expect(shader).toEqual({status:'error',error:'first-edit checked emitter probe',errorOffset:0,errorFile:'branch.tower'});
 
+  async function checkLaterGenerations() {
+    await replaceSource(page,edit,original);
+    const restored = await ordinaryBuild();
+    expect(restored.shaders).toEqual(clean.shaders);
+    // The pristine link control reads this generation. Reproduction can run
+    // concurrently using the same editor workflow and its own compiler instance.
+    const restoredInputs = await page.evaluateHandle(() => window.buildInputs);
+    const [pristine, reproduction] = await Promise.allSettled([
+      checkPackagedLinks(restored, restoredInputs), ordinaryBuild(),
+    ]);
+    await restoredInputs.dispose();
+    if (pristine.status === 'rejected') throw pristine.reason;
+    if (reproduction.status === 'rejected') throw reproduction.reason;
+    const repeated = reproduction.value;
+    expect(repeated.hashes).toEqual(restored.hashes);
+    expect(repeated.sizes).toEqual(restored.sizes);
+    expect(repeated.shaders).toEqual(restored.shaders);
+    expect(repeated.retainedCount).toBe(entries.length);
+    await replaceSource(page,original,edit);
+    await refuseTemporal(entries.length);
+    const fromRetained = await ordinaryBuild();
+    expect(fromRetained.offeredReads).toBe(entries.length);
+    expect(fromRetained.hashes).toEqual(edited.hashes);
+    expect(fromRetained.sizes).toEqual(edited.sizes);
+    expect(fromRetained.shaders).toEqual(edited.shaders);
+  }
+
+  // The clean control owns its generator and its copy of the edited files.
+  // Subsequent editor generations can finish while it builds every object.
   const editedInputs = await page.evaluateHandle(() => window.buildInputs);
-  const [reference,restoration] = await Promise.allSettled([
-    checkFreshLinks(edited,editedInputs),
-    (async () => {
-      await replaceSource(page,edit,original);
-      return ordinaryBuild();
-    })(),
-  ]);
+  const results = await Promise.allSettled([checkFreshLinks(edited,editedInputs), checkLaterGenerations()]);
   await editedInputs.dispose();
-  if (reference.status === 'rejected') throw reference.reason;
-  if (restoration.status === 'rejected') throw restoration.reason;
-  const restored = restoration.value;
-  expect(restored.shaders).toEqual(clean.shaders);
-  // The pristine link control reads this generation. Reproduction can run
-  // concurrently using the same editor workflow and its own compiler instance.
-  const restoredInputs = await page.evaluateHandle(() => window.buildInputs);
-  const [pristine, reproduction] = await Promise.allSettled([
-    checkPackagedLinks(restored, restoredInputs), ordinaryBuild(),
-  ]);
-  await restoredInputs.dispose();
-  if (pristine.status === 'rejected') throw pristine.reason;
-  if (reproduction.status === 'rejected') throw reproduction.reason;
-  const repeated = reproduction.value;
-  expect(repeated.hashes).toEqual(restored.hashes);
-  expect(repeated.sizes).toEqual(restored.sizes);
-  expect(repeated.shaders).toEqual(restored.shaders);
-  expect(repeated.retainedCount).toBe(entries.length);
-  await replaceSource(page,original,edit);
-  await refuseTemporal(entries.length);
-  const fromRetained = await ordinaryBuild();
-  expect(fromRetained.offeredReads).toBe(entries.length);
-  expect(fromRetained.hashes).toEqual(edited.hashes);
-  expect(fromRetained.sizes).toEqual(edited.sizes);
-  expect(fromRetained.shaders).toEqual(edited.shaders);
+  for (const result of results) if (result.status === 'rejected') throw result.reason;
 });

@@ -1,0 +1,21 @@
+import tower;
+import scene_input;
+
+// Linux SOCK_SEQPACKET preserves these write boundaries. Positive short
+// reads are deterministic even when both packets arrive before the reader.
+extern fn socketpair(domain: i32, kind: i32, protocol: i32, sockets: i32*): i32;
+extern fn dup2(old: i32, target: i32): i32;
+extern fn close(fd: i32): i32;
+extern fn write(fd: i32, bytes: u8*, size: usize): i64;
+
+var sockets: i32[2];
+if socketpair(1, 5, 0, &sockets[0]) != 0 || dup2(sockets[0], 0) < 0 { trap("open command stream", 1); }
+if sockets[0] != 0 { close(sockets[0]); }
+if write(sockets[1], "A", 1) != 1 || write(sockets[1], "BCD", 3) != 3
+    || write(sockets[1], "EF", 2) != 2 || close(sockets[1]) != 0 { trap("send command packets", 1); }
+var bytes: u8[5] = {0, 0, 0, 0, 173};
+if prediction_read_commands(&bytes[0], 0) != 0
+    || prediction_read_commands(&bytes[0], 4) != 4 || bytes[0] != 65 || bytes[1] != 66
+    || bytes[2] != 67 || bytes[3] != 68 || bytes[4] != 173 { trap("fragmented command prefix", 1); }
+if prediction_read_commands(&bytes[0], 4) != 2 || bytes[0] != 69 || bytes[1] != 70
+    || bytes[2] != 67 || prediction_read_commands(&bytes[0], 4) != 0 { trap("short final command stream", 1); }

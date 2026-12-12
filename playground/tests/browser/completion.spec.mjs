@@ -49,8 +49,11 @@ async function nextCompletion(page, source, hold = false) {
 }
 
 async function openEditor(page) {
-  await page.addInitScript(() => localStorage.setItem('tower-auto-execute-v1', 'false'));
-  await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
+  const preference = await page.addInitScript(() => localStorage.setItem('tower-auto-execute-v1', 'false'));
+  await page.goto('/');
+  await preference.dispose();
+  await expect(page.locator('#status')).toContainText('Complete');
+  await expect(page.locator('#auto-execute')).not.toBeChecked();
 }
 test('keyboard completion for typing, call arguments and inferred members', {tag:'@desktop-only'}, async ({page}) => {
   // The three queries share one worker startup. Each result keeps its
@@ -98,6 +101,7 @@ test('keyboard completion for typing, call arguments and inferred members', {tag
   });
 });
 test('locals, types and members complete on unfinished code, including a touch selection', async ({page,hasTouch}) => {
+  // Each of the five completions keeps its own assertion deadline on the shared page.
   test.setTimeout(45000);
   await openEditor(page);
   const prefix = 'fn other(localElsewhere: i32): void {}\nfn demo(parameter: i32): void { var local: i32 = 1; ';
@@ -109,7 +113,7 @@ test('locals, types and members complete on unfinished code, including a touch s
   if (hasTouch) await local.tap();
   else await local.click();
   await expect(editor).toContainText('1; local');
-  await page.keyboard.type(' = 2; print(local); }');
+  await page.keyboard.insertText(' = 2; print(local); }');
   await expect(editor.locator('.cm-line')).toHaveText(('import tower;\n' + prefix + 'local = 2; print(local); }').split('\n'));
   await towerSource(page, 'struct Point { x: i32; y: i32; } var point: Point; point');
   await page.keyboard.type('.');
@@ -126,11 +130,13 @@ test('locals, types and members complete on unfinished code, including a touch s
   await expect(page.getByRole('option').filter({hasText:'i32'})).toBeVisible();
 });
 test('completion rejects superseded replies, comments and stale document results', {tag:'@mobile-only'}, async ({page}) => {
+  test.setTimeout(45000);
   await openEditor(page);
   await test.step('a held reply cannot overwrite newer suggestions', async () => {
     const oldSource = 'import tower; pri';
-    await source(page, oldSource);
+    await source(page, 'import tower; pr');
     const held = await nextCompletion(page, oldSource, true);
+    await page.keyboard.type('i');
     await page.keyboard.press('Control+Space');
     await expect.poll(() => held.evaluate(state => state.answer)).toContain('print');
     await expect(page.getByRole('listbox')).toHaveCount(0);

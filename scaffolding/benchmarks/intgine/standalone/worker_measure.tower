@@ -1,0 +1,94 @@
+import tower;
+import worker_scene;
+import trace_io;
+import scene;
+import ...host.memory;
+
+extern fn clock_gettime(clock: i32, stamp: i64*): i32;
+extern fn printf(format: u8*, count: usize, width: usize, sample: i32, elapsed: i64, hash: u64, ranges: usize, peak: usize, parallel_ticks: usize): i32;
+
+fn monotonic_ns(): i64 {
+    var stamp: i64[2];
+    if clock_gettime(1, &stamp[0]) != 0 { trap("monotonic clock failed", 1); }
+    return stamp[0] * 1000000000 + stamp[1];
+}
+
+struct Interval { start: i64; stop: i64; }
+struct Overlap { intervals: Interval[4]; peak: usize; parallel_ticks: usize; }
+
+// One worker writes each interval. The coordinator reads them on the batch's
+// closing notification, after every range has joined.
+fn observe_ranges(context: void*, job: void*, index: usize, lanes: usize, entering: bool): void {
+    var trace = bits(Overlap*, context);
+    if job != null {
+        if entering { trace.intervals[index].start = monotonic_ns(); }
+        else { trace.intervals[index].stop = monotonic_ns(); }
+        return;
+    }
+    if entering { return; }
+    // For the boundary notification, index is the number of submitted jobs.
+    var peak: usize = 1;
+    for (var i: usize = 0; i < index; ++i) {
+        var active: usize = 0;
+        var start = trace.intervals[i].start;
+        for (var j: usize = 0; j < index; ++j) {
+            if trace.intervals[j].start <= start && start < trace.intervals[j].stop { active++; }
+        }
+        if active > peak { peak = active; }
+    }
+    if peak > lanes { trap("worker intervals exceed the lane limit", 1); }
+    if peak > 1 { trace.parallel_ticks++; }
+    if peak > trace.peak { trace.peak = peak; }
+}
+
+var header: u8[3];
+if !record(&header[0], countof(header)) { trap("missing benchmark header", 1); }
+var count = index16(&header[0]);
+if count == 0 || header[2] != 0 { trap("expected a nonempty checksum scene", 1); }
+var commands: Command[128];
+var bytes: u8[4];
+for (var i: usize = 0; i < countof(commands); ++i) {
+    if !record(&bytes[0], countof(bytes)) { trap("expected 128 benchmark commands", 1); }
+    var target = index16(&bytes[0]);
+    if target >= count { trap("unknown benchmark body", 1); }
+    commands[i] = {target: convert(i32, target),
+        x: convert(i32, bits(i8, bytes[2])), y: convert(i32, bits(i8, bytes[3]))};
+}
+if record(&bytes[0], countof(bytes)) { trap("unexpected extra benchmark command", 1); }
+
+var oracle = alloc(Body, count);
+if oracle == null { trap("serial scene allocation failed", 1); }
+defer free(oracle);
+initialize(oracle, count);
+foreach (var &command in &commands) {
+    advance(oracle, count, convert(usize, command.target), command.x, command.y);
+}
+var hash: u64 = 14695981039346656037;
+for (var i: usize = 0; i < count; ++i) {
+    hash = state_vector(hash, oracle[i].position, false);
+    hash = state_vector(hash, oracle[i].velocity, false);
+}
+
+var widths: usize[3] = {1, 2, 4};
+for (var sample: i32 = -2; sample < 11; ++sample) {
+    for (var slot: usize = 0; slot < countof(widths); ++slot) {
+        var index = (convert(usize, sample + 2) + slot) % countof(widths);
+        var width = widths[index];
+        var scene: WorkerScene = default;
+        open_worker_scene(&scene, count, width);
+        var overlap: Overlap = {peak: 1, ..default};
+        if width != 1 {
+            scene.pool.observation = bits(void*, &overlap);
+            scene.pool.observe = observe_ranges;
+        }
+        var start = monotonic_ns();
+        foreach (var &command in &commands) { advance_worker_scene(&scene, *command); }
+        var elapsed = monotonic_ns() - start;
+        if !same_state(&scene, oracle) { trap("timed worker scene differs from serial", 1); }
+        if sample >= 0 {
+            printf("%zu,%zu,%d,%lld,%016llx,%zu,%zu,%zu\n", count, width, sample, elapsed, hash,
+                scene.range_count, overlap.peak, overlap.parallel_ticks);
+        }
+        close_worker_scene(&scene);
+    }
+}

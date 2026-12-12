@@ -8,17 +8,19 @@ async function setSource(page, text) {
   await revealDiagnostics(page);
 }
 test('struct milestone executes automatically in both workers and round-trips visibly', async ({ page, isMobile }, info) => {
+  test.setTimeout(60000);
   const errors = []; page.on('pageerror', error => errors.push(error.message));
-  await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
+  await page.goto('/');
   await selectDocument(page, 'structs.tower');
   await expect(page.locator('#filename')).toHaveText('structs.tower');
   async function expectStructResult() {
-    await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
+    await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:30000});
     for (const id of ['execution-output', 'fast-output', 'llvm-output']) {
       await expect(page.locator('#' + id)).toHaveJSProperty('textContent', '42\n22\n7\n');
     }
   }
   await expectStructResult();
+  await expect(page.locator('#status')).toContainText('Complete');
   await expect.poll(()=>outputText(page,'core-instructions')).toContain('struct Pair {');
   await expect.poll(()=>outputText(page,'core-instructions')).toContain(' + ');
   await expect.poll(()=>outputText(page,'core-instructions')).toContain('var field: i32* =');

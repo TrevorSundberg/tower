@@ -1,0 +1,41 @@
+import tower;
+import scene_body;
+import ...library.crc32;
+
+// CRCs cover every state byte emitted by the standalone C# prediction fixture.
+var lengths: usize[8] = {0, 1, 2, 3, 7, 8, 63, 64};
+var reference_crc: u32[8] = {0, 2753524163, 834455099, 3710049964, 652815257, 91788793, 303816459, 1151449572};
+var commands: u8[InputCapacity];
+for (var tick: usize = 0; tick < InputCapacity; ++tick) {
+    commands[tick] = convert(u8, (128 + 37 * tick) % 256);
+}
+var states: BodyState[InputCapacity * BodyCount + 2];
+var output = &states[1];
+var bytes = bits(u8*, &states[0]);
+var size = sizeof(decltype(states));
+fill(bytes, 173, size);
+var pristine = crc32_update(0, bytes, size);
+if !prediction_scene_write_states(null, 0, null, 0)
+    || prediction_scene_write_states(null, 1, output, BodyCount)
+    || prediction_scene_write_states(&commands[0], 1, null, BodyCount)
+    || prediction_scene_write_states(&commands[0], InputCapacity + 1, output, (InputCapacity + 1) * BodyCount)
+    || prediction_scene_write_states(&commands[0], InputCapacity, output, InputCapacity * BodyCount - 1)
+    || crc32_update(0, bytes, size) != pristine {
+    trap("invalid prediction request changed its destination or returned the wrong status", 1);
+}
+for (var i: usize = 0; i < countof(lengths); ++i) {
+    var length = lengths[i];
+    var count = length * BodyCount;
+    var sentinel: BodyState = {position: -97, velocity: 23};
+    states[0] = sentinel;
+    output[count] = sentinel;
+    if !prediction_scene_write_states(&commands[0], length, output, count)
+        || crc32_update(0, bits(u8*, output), count * sizeof(BodyState)) != reference_crc[i] {
+        trap("buffered prediction differs from managed C# states", 1);
+    }
+    if states[0].position != -97 || states[0].velocity != 23
+        || output[count].position != -97 || output[count].velocity != 23 {
+        trap("buffered prediction crossed the output span", 1);
+    }
+}
+print(countof(lengths));

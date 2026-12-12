@@ -1,0 +1,45 @@
+import tower;
+
+var BodyCount: usize = 17;
+var InputCapacity: usize = 64;
+var MaxSpeed: i32 = 256;
+var ImpulseScale: i32 = 16;
+
+fn clamp_speed(speed: i32): i32 {
+    if speed > MaxSpeed { return MaxSpeed; }
+    if speed < -MaxSpeed { return -MaxSpeed; }
+    return speed;
+}
+
+fn input_velocity(velocity: i32, command: u8): i32 {
+    return clamp_speed(velocity + convert(i32, bits(i8, command)) * ImpulseScale);
+}
+
+fn advance_position(position: i32*, velocity: i32): i32 {
+    *position += velocity;
+    return *position;
+}
+
+fn later_velocity(body: usize): i32 { return convert(i32, body) - 9; }
+
+struct BodyState { position: i32; velocity: i32; }
+
+// Native callers provide distinct command and output arrays. The retained
+// entry uses the same arithmetic and publishes an effect for each body.
+export fn prediction_scene_write_states(input: u8*, length: usize, output: BodyState*, capacity: usize): bool {
+    if length > InputCapacity || length > capacity / BodyCount { return false; }
+    if length != 0 && (input == null || output == null) { return false; }
+    var positions: i32[BodyCount];
+    fill(&positions[0], 0, sizeof(decltype(positions)));
+    var velocity: i32 = 0;
+    for (var tick: usize = 0; tick < length; ++tick) {
+        velocity = input_velocity(velocity, input[tick]);
+        output[0] = {position: advance_position(&positions[0], velocity), velocity: velocity};
+        for (var body: usize = 1; body < BodyCount; ++body) {
+            var speed = later_velocity(body);
+            output[body] = {position: advance_position(&positions[body], speed), velocity: speed};
+        }
+        output += BodyCount;
+    }
+    return true;
+}

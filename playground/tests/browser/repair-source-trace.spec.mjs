@@ -1,6 +1,6 @@
 import {readFile, writeFile} from 'node:fs/promises';
 import {test, expect} from './worker-lifecycle.mjs';
-import {importLegacyScript, selectDocument} from './project-helpers.mjs';
+import {importLegacyScript, savedProject, selectDocument} from './project-helpers.mjs';
 
 const source = await readFile(new URL('../fixtures/repair_trace.tower', import.meta.url), 'utf8');
 const bytes = Buffer.from(source);
@@ -123,8 +123,14 @@ test('a retained script shows Graph operations from the current input repair', {
   await check('replay',0,33,'unchanged Q1');
   const retained = await host.textContent();
   expect(await host.evaluate(el => el.firstChild === window.committedStdout)).toBe(true);
+  await expect.poll(async () => {
+    const project = await savedProject(page);
+    return [project?.active, project?.stdin];
+  }).toEqual([path, 'Q1']);
   await page.reload();
-  // Reload starts a new script worker and records the saved input again.
+  // Reopening the selected guest records its saved input in a new script worker.
+  await expect(page.locator('#filename')).toHaveText(path);
+  await expect(input).toHaveValue('Q1');
   await expect(guest).toContainText('value 33 · 1 guest entry', {timeout:30000});
   await selectDocument(page, 'browser_host.tower');
   await page.locator('#execute').click();

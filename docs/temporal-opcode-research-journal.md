@@ -220891,3 +220891,208 @@ mixed-stream-project-0ae9 and observer-split-streams.log in
 build/typed-repair/rejoin/multiple-write-regions. The next full run retains
 the identical, hook-verified compiler inputs, using the same 14-job recipe,
 six browser workers and sixteen physical cores across both NUMA nodes.
+## Native ECS spring dispatch
+
+The independently authored standalone spring workload has two disjoint ranges
+at 17 bodies. Waking a helper for a one-body tail made the old native pool take
+0.354 ms for 128 ticks against 0.239 ms for managed C#. The fixture now keeps
+each island range and budgets one lane per 2,048 bodies, with the calling thread
+always available. An idle-host sweep first showed two lanes beating one at
+4,097 bodies. The correctness and timing entries share the same ECS scene.
+
+On Linux x64 at base `adf942e9a`, three ordered sweeps of 22 sizes and
+three requested widths produced 2,178 matching hashes. Each native sample
+also checked every body's six state lanes against a serial oracle. The timed
+parallel paths in both languages include callback clocks and overlap accounting.
+All 66 pooled native medians were faster by factors of 1.43 to 14.21. All 66 round medians favored Tower in each of the three sweeps.
+On the preceding bootstrap, the first one-body process pair was slower at all three widths. At 65,535 bodies and width four, native took 15.11 ms and
+the repository's managed fixture took 37.34 ms for 128 ticks. Every native
+sample observed four callbacks overlapping. The standalone Release comparison
+also checked each tick and both sides of each partition. The raw results are
+in `scaffolding/benchmarks/intgine/standalone/evidence/native-ecs-linux-x64/`.
+Full original-match timing and NUnit coverage remain open.
+
+The first local qualification of the spring change reached the 900-second
+limit during the browser suite. The desktop completion trace showed the final
+i32 suggestion in the failure snapshot after five queries shared a 30-second
+fixture. The fixture now inserts the unrelated statement tail in one input
+event and uses the same 45-second overall budget as the adjacent shared-editor
+test. Every query retains its individual assertion deadline and both browser
+profiles still exercise selection. The desktop execution recovery and mobile stock-graphics traces both reached
+their 10-second status deadline while the three backends were still updating
+after cancellation. Both terminal checks now allow the same 30 seconds as
+other full-backend assertions in those tests. The execution recovery also
+checks stdout. All input, cancellation, backend and output assertions run.
+
+
+The desktop struct round-trip fixture spent 6.1 seconds on the initial
+document's grammar, then reached its 10-second backend deadline on the
+selected struct document. The fixture now selects the struct immediately
+and checks grammar completion on that document. It retains the canonical
+round-trip, the compiler pane assertions, pointer diagnostics and repair.
+All 216 browser cases are still selected by the full recipe.
+
+## Standalone entity allocation and subtree cloning
+
+The free stack now represents the initial reverse slot order implicitly.
+Sequential allocations and their LIFO returns avoid a slot table. A
+different return order materializes 32-bit entries because valid slots fit
+in the existing signed index range. Sparse reservation retains the
+reference top-of-stack swap, with its original inverse index. Subtree
+cloning reserves a complete batch in pop order. Its traversal and remap
+share one allocation per invocation, and its preorder links each mapped
+child to an already initialized parent. The component callback can start
+another clone and then read the outer map.
+
+Against pinned C# revision `5dee413fc366e7fd30d2958c08d57198a05d19e8`,
+the 408,665-byte authored-slot result retained SHA-256
+`285ef21d2b73f73d91883e2461801f6ebbfb340516ad32737c54f2fabb81f7ad`.
+On the preceding Linux x64 compiler, checks for authored slots, entity
+origins, clone identities, hierarchy poses and portal prefab references
+also matched the archived observations with ASan and leak detection,
+ARM64 QEMU and WASI SDK 34 under Node. A reentrant callback checked that
+both clone maps and hierarchies were usable through callback return.
+
+Rebuilding the parent and candidate with the Linux bootstrap at
+`adf942e9a` and Clang 19, the candidate was faster in all 13 paired median
+comparisons on physical core 4 (logical CPU 8). Fifteen measured processes
+per side followed two warmups with alternating launch order. The lifecycle
+cases used capacities 1,984, 32,768 and 65,536, each with one creation,
+sequential creation/retirement and shuffled slot reservations. Their
+parent-to-candidate ratios were 1.032 to 1.258. The four 9- and 257-node
+prefab cases were 1.021 to 1.051. All paired digests matched. These compare
+two Tower implementations. The private C# assemblies and NUnit suite were
+unavailable on this host for a same-machine full-engine comparison.
+
+Heaptrack on the preceding bootstrap measured the empty ECS circle-world
+peak at 211.27 kB before and 195.40 kB after for 1,984 slots, and 2.21 MB
+before and 1.95 MB after for 32,768 slots. With 2,048 live entities in
+the latter world the before and after peaks were 2.94 MB and 2.81 MB.
+All four measured configurations closed without a leak.
+
+On main 037d22b1c, which changed implicit enum and integer conversions, the
+new bootstrap generated byte-identical executables for the native spring
+measurement and all four parent/candidate entity benchmarks. The standalone
+.NET 8 Release comparison passed again. Three more sweeps matched 2,178
+state hashes. Tower won all 66 pooled spring medians by 1.402–14.888×. The
+one-body process starting the first sweep lost all three widths, and both
+later sweeps won all 66. With 65,535 bodies and four requested workers, the
+128-tick medians were 15.44 ms in Tower and 37.58 ms in C#. All 13 slot
+and prefab comparisons against the Tower parent also improved on this run.
+
+On base `037d22b1c`, the cold local gate reached its 900-second limit.
+Native, ASan and TSan passed in 455 seconds. The shader browser trace showed
+that the restored generation was ready at 286 seconds, but reproduction
+waited until 343 seconds for the independent edited-source control. The
+fixture now runs that control alongside the later editor generations. It
+still compiles every object, compares every hash and size, and executes each
+candidate. Completion fixtures open with automatic execution disabled and
+install the response observer before typing the final character. The
+viewport fixture waits for the selected program's output. Jenkins builds
+554 and 555 reached the script reload assertion while the editor was still
+starting. It now waits for the saved host's stdout before checking the
+guest entry, as it does on the first load. All browser cases are retained.
+
+The standalone prediction comparison on the same Linux CPU with .NET 9.0.321
+passed 96 process invocations, including the warmups. Median fresh C# took
+0.164 and 1.605 microseconds for the 8- and 64-tick scenes. Fresh Fast took
+281 and 1,473 microseconds. Retained Fast changing edits took 21.35 and
+85.42 microseconds. C# measured forward simulation and output encoding in
+preallocated memory. Fast also owns checked input and effects. The prediction
+timings leave an open performance gap alongside the native spring results.
+
+The native prediction control linked the unchanged 17-body scene with bounded
+in-memory platform reads and writes. Using 128 simulations per sample on CPU
+8, five alternating pairs of processes produced 35 samples for each engine
+and tick count. Every repetition matched the C# reference bytes. At eight
+ticks the native effect-writing scene took 0.668 microseconds by median and
+the repository C# fixture took 0.164. At 64 ticks they took 4.867 and 1.663
+microseconds. C# writes into a caller-provided span. The native scene calls
+the platform writer once per body and tick. The timings include those writes
+and exclude validation. These runs establish a forward-prediction performance
+gap in addition to the recorded interpreter measurements.
+
+### Intgine standalone entities and prediction on d72520b21
+
+The local managed Release fixture matched every spring state hash in 2,178
+paired samples. All 66 pooled medians over 22 body counts and three requested
+widths favored native Tower, from 1.49× to 14.14×. In the first of three
+sweeps the one-body case at widths two and four favored managed C#. Range
+construction preserves each 16-body island and the final partial island.
+The current Tower driver was rebuilt against the updated host runtime.
+
+A lazy creator-sequence table eliminated the empty-world reservation for
+per-slot ordinals. With the new compiler the earlier compact-slot candidate
+alone lost the 32,768-slot shuffled case to its parent (9.44 vs 9.11 ms).
+Combining compact slots and on-demand creator state brought it to 8.22 ms,
+with a contemporaneous 9.87 ms parent. All 13 paired slot and hierarchy
+medians beat the parent. Slot generations, authored order and subtree
+identity remain independently checked, including same-frame creator reuse.
+
+Typed component registration and optional lookup now live in the library.
+Mixed existing and generic access addresses the same payload; duplicate
+insertion preserves the initial value. Native forward prediction also shares
+body arithmetic with the retained stream while keeping its output in caller
+memory. Eight generated input lengths matched managed states at every tick.
+The buffered native path won all eight process medians at each length.
+The separate stream and retained-repair performance gaps remain open.
+See the standalone spring and prediction fixtures for reproduction and raw
+measurements. The private standalone checkout at
+`5dee413fc366e7fd30d2958c08d57198a05d19e8` is unavailable on this machine.
+
+The full temporal opcode test exposed a fixture import failure. Its entry
+name placed the prediction source at the scaffolding root. Using the actual
+scene path restored sibling imports. The complete native opcode test passed,
+as did all 80 Graph/Fast prediction comparisons. All 91 native fixture
+entries, including the new prediction buffer bounds check, also executed
+successfully on AArch64 under QEMU with the matching hosted runtime.
+
+On the previous full Jenkins run the browser suite consumed 13.5 minutes
+with six workers. Three first-edit tests occupied workers for 9.4, 6.4 and
+4.6 minutes. A local full run had five workers, with the same tests taking
+8.6, 6.6 and 4.4 minutes. For a release with at least twelve eligible CPUs,
+9.5 CPUs of quota and 40 GiB of memory, allow six profiles to overlap. The
+existing test registrations, fixture assertions and diagnostic capture still
+apply.
+
+The six-profile experiment on the 9.6-CPU quota failed. CPU pressure
+reached 85% and the browser missed four completion observations while
+the simultaneous compiler builds ran. Pong reached its ordinary fragment
+edit 88 seconds into its two-minute fixture. The native temporal test passed
+in that run. Restored the previous browser worker limit and retained the
+traces for the failed run.
+
+### Fragmented standalone prediction input
+
+On Linux x64, the independently authored managed prediction program read all
+eight commands from a pipe delivered in writes of one and seven bytes. The
+old Tower entry returned after the first byte and produced 136 bytes. The
+new entry stops at EOF or 64 commands. Its 1,088 output bytes matched the
+managed result (SHA-256
+`c021c1b9188c7c27c6e37c86d32633f3bc4ac4ac220024d814c79c0e3c321220`).
+A sequenced-packet fixture enforces the same short-read boundary without
+timing or concurrent writers. It also covers a zero-length request, an input
+at capacity with another packet pending, a short final input and an empty
+stream. All 80 Graph and Fast invocations in the prediction suite passed
+with the new reader on compiler base `0ae9eab8b`. The growth check retained
+the first body write across input insertion and undo.
+
+The full browser run on the same base reached the last ordinary Pong shader
+edit at 76.5 seconds and hit its 120-second cumulative ceiling while the
+compiler was still working. The fixture now opens the intended project
+directly and edits the changed source ranges in the editor. It retains the
+valid script, invalid script, restoration, ordinary recompile, pixel, Stop
+and disposal assertions with their existing individual limits. It allows
+150 seconds for the complete sequence. The focused run with the revised
+setup and edits took 14.2 seconds on the packaged site.
+
+
+The full local release on 0ae9eab8b passed all 92 native Intgine fixtures.
+The browser run finished in 13.2 minutes with 214 passes, one configured skip,
+and one failure. The added post-reload host-output wait was incorrect.
+Opening the saved guest file loads its persisted input in a new script worker.
+The editor schedules the host when its entry is selected. The fixture now
+waits for IndexedDB to contain the selected guest and input before reload,
+checks both after reopening, and checks host stdout after executing the host.
+The recorded input, stale-reply rejection, retained output node, fresh guest
+entry and host execution assertions all remain.

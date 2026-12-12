@@ -80,6 +80,20 @@ crude_entity_store_dispose(&store);
 // stay unmapped even when the callback looks beyond the live high-water mark.
 fn check_nested_clone(order: i32*, entities: CrudeEntityStore*, map: SubtreeCloneMap): void {
     if map.count != 4 || map.slots != entities.capacity { trap("nested clone map extent", 1); }
+    // A component clone can start another clone while it borrows the outer map.
+    var source_leaf = convert(usize, order[2]);
+    var leaf = map.destination_by_source[source_leaf];
+    var outer_parent = map.destination_by_source[convert(usize, order[1])];
+    if leaf < 0 || outer_parent < 0 || entities.parents[convert(usize, leaf)] != outer_parent {
+        trap("component callback observed an incomplete cloned hierarchy", 1);
+    }
+    var leaf_slot = convert(usize, leaf);
+    var copy = crude_entity_store_clone_subtree(entities, {index: leaf_slot, generation: entities.generations[leaf_slot]});
+    if map.destination_by_source[source_leaf] != leaf || map.destination_by_source[leaf_slot] >= 0 ||
+        entities.sources[copy.index] != order[2] || entities.parents[copy.index] >= 0 {
+        trap("reentrant clone corrupted the borrowed identity map", 1);
+    }
+    crude_entity_store_destroy(entities, copy);
     for (var j: usize = 0; j < map.count; ++j) {
         if map.sources[j] != order[j] { trap("nested clone identity order", 1); }
     }

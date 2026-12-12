@@ -294,7 +294,9 @@ if (( budget >= 12 )); then
     # compiler project and threaded reactor.
     site_deps='packages native-inputs'
     deployment_deps='site core'
-    core_dep=core
+    # Platform and Intgine checks use the finished native tools. The sanitizer
+    # and core language suites run in separate build trees.
+    core_dep=native-check
     # Native inputs include the driver that creates the Node link fixtures.
     # None of those fixtures are produced by CTest or the sanitizer lanes.
     node_jobs=6

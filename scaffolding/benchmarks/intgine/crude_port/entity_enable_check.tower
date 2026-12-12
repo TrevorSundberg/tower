@@ -2,6 +2,7 @@ import tower;
 import entity_store;
 import reference_trace;
 import simulation_components;
+import ...library.intgine.components as typed;
 import switchable_components;
 import ...host.memory;
 import ...host.work_portable;
@@ -49,7 +50,13 @@ fn check_enable_scene(scene: u8, trace: ReferenceTrace*, input: bool): void {
         var node = entity_create(store); world.nodes[i] = node;
         if (flags & 2) != 0 { add_switchable(node, first, convert(i16, ix), (flags & 8) != 0); }
         if (flags & 4) != 0 { add_switchable(node, second, convert(i64, ix), (flags & 16) != 0); }
+        if typed.find_sim_component(null, plain) != null || typed.find_sim_component(node, plain) != null {
+            trap("absent simulation component has a payload", 1);
+        }
         held[i] = add_sim_component(node, plain, convert(u32, i));
+        if typed.find_sim_component(node, plain) != held[i] || typed.try_add_sim_component(node, plain, ~convert(u32, 0)) != null {
+            trap("simulation component registration or duplicate handling differs", 1);
+        }
         add_switchable(node, independent, flags, false);
     }
     var commands: EnableCommand[14] = {

@@ -132,6 +132,23 @@ call. The host joins all callbacks before it reads any state. One requested
 worker calls the direct serial path. Fewer islands than requested workers
 reduce the number of ranges. See the [reproduction and raw CSV](evidence/d7fc183c_wsl/README.md).
 
+### Native ECS worker timings
+
+The ECS scenes keep the requested island partitions. The calling thread
+runs every partition for small scenes. At 2,048 bodies per available lane,
+the scene can use another lane, up to the requested width. A one-body tail
+still receives its command and completes its update. The full standalone
+check compares all six state lanes with the serial scene on every tick.
+
+The Linux x64 timing entry and the correctness check both import
+`worker_scene.tower`. The timing entry reads 128 generated commands, checks
+the final state of every sample, and reports the requested width, elapsed
+nanoseconds and final hash. For requested widths two and four, both C# and
+Tower time each range callback and count overlapping intervals. At 65,535
+bodies and width four, every Tower sample observed four overlapping callbacks.
+The median for 128 ticks was 15.11 ms for Tower and 37.34 ms for the managed
+spring fixture. All three sweeps favored Tower at every size and width. [Commands and all 66 configurations](evidence/native-ecs-linux-x64/README.md)
+
 ## Authoritative edit inputs
 
 The validator writes `revisions.txt`, one input basename per accepted-candidate

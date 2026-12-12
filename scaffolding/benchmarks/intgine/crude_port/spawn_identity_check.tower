@@ -1,6 +1,7 @@
 import tower;
 import entity_store;
 import reference_trace;
+import abstractions;
 
 var store: CrudeEntityStore = default;
 crude_entity_store_init(&store, 8);
@@ -27,6 +28,17 @@ for (var step: i32 = 0; step < 6; ++step) {
     }
     crude_entity_store_destroy(&store, clone);
 }
+// Reuse a creator slot in the very same frame. Its first ordinal must be
+// zero even though its previous occupant already instantiated prefabs.
+var previous_generation = creator.generation;
+crude_entity_store_destroy(&store, creator);
+var replacement = crude_entity_store_create(&store);
+if replacement.index != creator.index || replacement.generation == previous_generation {
+    trap("fixture did not reuse the prefab creator", 1);
+}
+var created = clone_prefab(CrudeEntityStore, &store, root, replacement, 1, null, null);
+var expected_spawn = crude_spawn_id_spawn(store.spawn_ids[replacement.index], 1, 0);
+if !crude_spawn_id_equals(store.spawn_ids[created.index], expected_spawn) { trap("reused creator inherited an ordinal", 1); }
 crude_entity_store_dispose(&store);
 if trace.checksum != 4280125649 { trap("prefab identity or ancestry differs from standalone", 1); }
 if !trace.write { print(6); }

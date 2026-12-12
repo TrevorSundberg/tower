@@ -1765,9 +1765,10 @@ fn opcode_test_fast_stream_growth(req: DriverRequest*, width: u32): void {
 fn opcode_test_fast_prediction_growth(req: DriverRequest*): void {
     var path: ByteBuffer = default; var source: ByteBuffer = default;
     defer bytes_dispose(&path); defer bytes_dispose(&source);
-    execution_check(driver_request_path(&path, "", req.root, "benchmarks/intgine/prediction/scene.tower")
+    var entry = "benchmarks/intgine/prediction/scene.tower";
+    execution_check(driver_request_path(&path, "", req.root, entry)
         && driver_read_file(path.data, &source), "read standalone prediction scene");
-    execution_fixture_input(req, "prediction_growth.tower");
+    execution_fixture_input(req, entry);
     var session: ExecutionSession = default; defer execution_session_close(&session);
     execution_compile(&session, source.data, 8, req.modules);
     var request: TemporalOpcodeRequest = default;

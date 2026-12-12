@@ -15,7 +15,9 @@ struct CrudeEntityStore {
     generations: i32*;
     spawn_ids: CrudeEntitySpawnId*;
     spawn_sequences: SpawnSequence*;
-    free_slots: usize*;
+    world_spawn_sequence: SpawnSequence;
+    // Until the stack is reordered, position p names capacity - 1 - p.
+    free_slots: u32*;
     // Created on the first out-of-order reservation. Only free slots have an entry.
     free_positions: i32*;
     free_count: usize;
@@ -33,7 +35,9 @@ struct CrudeEntityStore {
     previous_siblings: i32*;
     capacity: usize;
     // Every slot at or above this bound has never held an entity.
-    allocated_slots: usize;
+    // The configured limit fits a signed 32-bit slot on all targets.
+    allocated_slots: u32;
+    spawn_sequence_capacity: u32;
 }
 
 var CrudeEntityGenerator: u8 = 1;
@@ -48,14 +52,16 @@ var OneBitPerFlagByte: u64 = 72340172838076673;
 
 fn crude_entity_store_init(value: CrudeEntityStore*, capacity: usize): void {
     if capacity == 0 || capacity > 2147483647 { trap("entity capacity exceeds index range", 1); }
-    value.free_slots = alloc(usize, capacity);
+    value.free_slots = null;
     value.free_positions = null;
     value.free_count = capacity;
     value.allocated_slots = 0;
     vector_init(&value.destruction_queue);
     value.generations = alloc(i32, capacity);
     value.spawn_ids = alloc(CrudeEntitySpawnId, capacity);
-    value.spawn_sequences = alloc(SpawnSequence, capacity + 1);
+    value.spawn_sequences = null;
+    value.spawn_sequence_capacity = 0;
+    value.world_spawn_sequence = {frame: -1, ordinal: 0};
     value.alive = alloc(bool, capacity);
     value.enabled = alloc(bool, capacity);
     value.default_enabled = alloc(bool, capacity);
@@ -69,8 +75,7 @@ fn crude_entity_store_init(value: CrudeEntityStore*, capacity: usize): void {
     value.next_siblings = alloc(i32, capacity);
     value.previous_siblings = alloc(i32, capacity);
     value.capacity = capacity;
-    if value.spawn_ids == null || value.spawn_sequences == null { trap("cannot allocate spawn identities", 1); }
-    value.spawn_sequences[capacity] = {frame: -1, ordinal: 0};
+    if value.spawn_ids == null { trap("cannot allocate spawn identities", 1); }
     fill(value.spawn_ids, 0, capacity * sizeof(CrudeEntitySpawnId));
     fill(value.alive, 0, capacity * sizeof(bool));
     fill(value.enabled, 0, capacity * sizeof(bool));
@@ -86,8 +91,6 @@ fn crude_entity_store_init(value: CrudeEntityStore*, capacity: usize): void {
     fill(value.next_siblings, 255, link_bytes);
     fill(value.previous_siblings, 255, link_bytes);
     for (var index: usize = 0; index < capacity; ++index) { value.generations[index] = 1; }
-    for (var index: usize = 0; index < capacity; ++index) { value.spawn_sequences[index] = {frame: -1, ordinal: 0}; }
-    for (var index: usize = 0; index < capacity; ++index) { value.free_slots[index] = capacity - 1 - index; }
 }
 
 fn crude_entity_store_dispose(value: CrudeEntityStore*): void {
@@ -116,21 +119,43 @@ fn crude_entity_store_is_valid(value: CrudeEntityStore*, handle: CrudeEntityHand
         value.generations[handle.index] == handle.generation;
 }
 
+fn free_entity_slot_at(value: CrudeEntityStore*, position: usize): usize {
+    if value.free_slots == null { return value.capacity - 1 - position; }
+    return convert(usize, value.free_slots[position]);
+}
+
+fn materialize_free_entity_slots(value: CrudeEntityStore*): void {
+    value.free_slots = alloc(u32, value.capacity);
+    if value.free_slots == null { trap("cannot allocate free entity slots", 1); }
+    for (var i: usize = 0; i < value.free_count; ++i) {
+        value.free_slots[i] = convert(u32, value.capacity - 1 - i);
+    }
+}
+
+fn return_free_entity_slot(value: CrudeEntityStore*, slot: usize): void {
+    if value.free_slots == null && slot != value.capacity - 1 - value.free_count {
+        materialize_free_entity_slots(value);
+    }
+    if value.free_slots != null { value.free_slots[value.free_count] = convert(u32, slot); }
+    if value.free_positions != null { value.free_positions[slot] = convert(i32, value.free_count); }
+    ++value.free_count;
+}
+
 fn take_free_entity_slot(value: CrudeEntityStore*): usize {
     if value.free_count == 0 { trap("entity store full", 1); }
     value.free_count--;
-    return value.free_slots[value.free_count];
+    return free_entity_slot_at(value, value.free_count);
 }
 
 fn initialize_entity_slot(value: CrudeEntityStore*, index: usize, clone_root: i32, source: i32, default_enabled: bool): CrudeEntityHandle {
-    if index >= value.allocated_slots { value.allocated_slots = index + 1; }
+    if index >= value.allocated_slots { value.allocated_slots = convert(u32, index + 1); }
     value.alive[index] = true;
     value.enabled[index] = true;
     value.default_enabled[index] = default_enabled;
     value.clone_roots[index] = clone_root;
     value.sources[index] = source;
     value.spawn_ids[index] = {high: convert(u64, bits(u32, value.generations[index])), low: convert(u64, index) + 1};
-    value.spawn_sequences[index] = {frame: -1, ordinal: 0};
+    if index < value.spawn_sequence_capacity { value.spawn_sequences[index] = {frame: -1, ordinal: 0}; }
     return {index: index, generation: value.generations[index]};
 }
 
@@ -167,9 +192,10 @@ fn ensure_sim_entity(value: CrudeEntityStore*, index: i32, clone_root: i32, sour
     }
 
     var last = value.free_count - 1;
-    var next = value.free_slots[last];
+    var next = free_entity_slot_at(value, last);
     if slot != next {
         if value.free_positions == null {
+            if value.free_slots == null { materialize_free_entity_slots(value); }
             value.free_positions = alloc(i32, value.capacity);
             if value.free_positions == null { trap("cannot index free entity slots", 1); }
             for (var pos: usize = 0; pos < value.free_count; ++pos) {
@@ -177,7 +203,7 @@ fn ensure_sim_entity(value: CrudeEntityStore*, index: i32, clone_root: i32, sour
             }
         }
         var position = value.free_positions[slot];
-        value.free_slots[convert(usize, position)] = next;
+        value.free_slots[convert(usize, position)] = convert(u32, next);
         value.free_positions[next] = position;
     }
     value.free_count = last;
@@ -225,8 +251,7 @@ fn crude_entity_store_destroy_with(C: type, value: CrudeEntityStore*, handle: Cr
             value.clone_roots[slot] = CrudeEntityInvalidIndex;
             value.sources[slot] = CrudeEntityInvalidIndex;
             value.generations[slot]++;
-            if value.free_positions != null { value.free_positions[slot] = convert(i32, value.free_count); }
-            value.free_slots[value.free_count++] = slot;
+            return_free_entity_slot(value, slot);
             if slot == handle.index { return; }
             slot = convert(usize, parent);
         }
@@ -339,14 +364,37 @@ fn next_subtree_slot(value: CrudeEntityStore*, root: i32, slot: i32, descend: bo
     return CrudeEntityInvalidIndex;
 }
 
+// Only creators need an ordinal. The world has its own sequence when a prefab
+// is instantiated without a creator. A reused slot starts a new sequence.
+fn creator_spawn_sequence(value: CrudeEntityStore*, slot: usize): SpawnSequence* {
+    if slot >= value.spawn_sequence_capacity {
+        var old_count = convert(usize, value.spawn_sequence_capacity);
+        var count = vector_growth(old_count, slot + 1, sizeof(SpawnSequence));
+        if count == 0 { trap("too many prefab creator slots", 1); }
+        if count > value.capacity { count = value.capacity; }
+        var rows = realloc(SpawnSequence, value.spawn_sequences, count);
+        if rows == null { trap("cannot allocate prefab creator sequences", 1); }
+        for (var i = old_count; i < count; ++i) { rows[i] = {frame: -1, ordinal: 0}; }
+        value.spawn_sequences = rows;
+        value.spawn_sequence_capacity = convert(u32, count);
+    }
+    return &value.spawn_sequences[slot];
+}
+
 fn clone_prefab(Context: type, value: CrudeEntityStore*, source: CrudeEntityHandle,
     creator: CrudeEntityHandle, frame: i32,
     context: Context*, clone_components: function(void, Context*, CrudeEntityStore*, SubtreeCloneMap)): CrudeEntityHandle {
     if !crude_entity_store_is_valid(value, source) { trap("stale source handle", 1); }
     var live = crude_entity_store_live_count(value);
-    var sources = alloc(i32, live);
+    // Sources and their remapping share one allocation for this call. A
+    // component callback may look up any slot or initiate a separate clone.
+    var slots = clone_components != null ? value.capacity : convert(usize, value.allocated_slots);
+    var max_entries = ~convert(usize, 0) / sizeof(i32);
+    if slots > max_entries || live > max_entries - slots { trap("subtree identity map too large", 1); }
+    var sources = alloc(i32, live + slots);
     if sources == null { trap("cannot allocate subtree traversal", 1); }
     defer free(sources);
+    var remap = sources + live;
     // Completed rows grow from the front, pending rows from the back.
     // Each live source belongs to at most one set throughout the walk.
     var pending = live - 1;
@@ -362,46 +410,39 @@ fn clone_prefab(Context: type, value: CrudeEntityStore*, source: CrudeEntityHand
         }
     }
     if value.free_count < count { trap("entity store full during clone", 1); }
-    // A component callback may look up any slot, including an unallocated
-    // one. The hierarchy-only path reads just parents mapped in this clone.
-    var slots = clone_components != null ? value.capacity : value.allocated_slots;
-    var remap = alloc(i32, slots);
-    if remap == null { trap("cannot allocate subtree identity map", 1); }
-    defer free(remap);
     if clone_components != null { fill(remap, 255, slots * sizeof(i32)); }
 
-    var creator_slot = value.capacity;
+    var sequence = &value.world_spawn_sequence;
     var creator_id: CrudeEntitySpawnId = {high: 0, low: 1};
     if creator.index != 0 || creator.generation != 0 {
         if !crude_entity_store_is_valid(value, creator) { trap("stale prefab creator", 1); }
-        creator_slot = creator.index;
-        creator_id = value.spawn_ids[creator_slot];
+        sequence = creator_spawn_sequence(value, creator.index);
+        creator_id = value.spawn_ids[creator.index];
     }
-    var sequence = &value.spawn_sequences[creator_slot];
     if sequence.frame != frame { *sequence = {frame: frame, ordinal: 0}; }
     var spawn_id = crude_spawn_id_spawn(creator_id, frame, sequence.ordinal++);
 
     var root: CrudeEntityHandle = default;
+    // The complete subtree fits. Claim its slots in free-stack order before
+    // publishing any component callback.
+    var top = value.free_count;
+    value.free_count -= count;
     for (var i: usize = 0; i < count; ++i) {
         var source_index = sources[i];
         var source_slot = convert(usize, source_index);
         var origin = value.sources[source_slot] == CrudeEntityInvalidIndex ? source_index : value.sources[source_slot];
-        var destination = initialize_entity_slot(value, take_free_entity_slot(value), value.clone_roots[source_slot],
+        var destination = initialize_entity_slot(value, free_entity_slot_at(value, top - 1 - i), value.clone_roots[source_slot],
             origin, value.default_enabled[source_slot]);
         if i == 0 { root = destination; }
         var destination_slot = destination.index;
-        remap[source_slot] = convert(i32, destination.index);
+        var destination_index = convert(i32, destination_slot);
+        remap[source_slot] = destination_index;
         value.spawn_ids[destination_slot] = i == 0 ? spawn_id : crude_spawn_id_child(spawn_id, origin);
         value.flags[destination_slot] = value.flags[source_slot];
-    }
-    for (var i: usize = 0; i < count; ++i) {
-        var source_index = sources[i];
-        var source_slot = convert(usize, source_index);
-        var destination_index = remap[source_slot];
-        var destination_slot = convert(usize, destination_index);
-        var source_parent = value.parents[source_slot];
+        // Traversal visits parents first. Its destination already exists and
+        // has its inherited enable state when this child is linked.
         var destination_parent = CrudeEntityInvalidIndex;
-        if i != 0 { destination_parent = remap[convert(usize, source_parent)]; }
+        if i != 0 { destination_parent = remap[convert(usize, value.parents[source_slot])]; }
         crude_entity_store_set_parent_link(value, destination_index, destination_parent);
         if i == 0 {
             value.enabled[destination_slot] = true;

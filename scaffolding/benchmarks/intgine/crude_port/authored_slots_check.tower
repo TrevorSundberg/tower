@@ -30,7 +30,7 @@ var store: CrudeEntityStore = default;
 crude_entity_store_init(&store, convert(usize, ReferenceSlots));
 var trace = reference_trace("INTGINE_AUTHORED_SLOT_TRACE");
 var parent = ensure_sim_entity(&store, 0, 0, 0, true);
-if store.free_positions != null { trap("sequential authoring allocated a sparse index", 1); }
+if store.free_slots != null || store.free_positions != null { trap("sequential authoring allocated a slot table", 1); }
 var child = ensure_sim_entity(&store, ReferenceSlots - 1, 32768, -32769, false);
 crude_entity_store_set_parent(&store, child, parent);
 crude_entity_store_set_flags(&store, child, CrudeEntityPylon);
@@ -82,5 +82,20 @@ if wide.index != convert(usize, wide_slot) || store.sources[wide.index] != 1 {
 }
 var next = create_sim_entity(&store, 0, 0, true);
 if next.index != 1 { trap("wide sparse reservation changed free order", 1); }
+crude_entity_store_dispose(&store);
+
+// Pop all four slots, then put the last one back. Both transitions can use
+// the initial order. Returning slot zero next requires retaining the swap.
+crude_entity_store_init(&store, 4);
+var small: CrudeEntityHandle[4];
+for (var i: usize = 0; i < countof(small); ++i) { small[i] = crude_entity_store_create(&store); }
+crude_entity_store_destroy(&store, small[3]);
+if store.free_slots != null { trap("reverse retirement allocated a slot table", 1); }
+crude_entity_store_destroy(&store, small[0]);
+if store.free_slots == null || store.free_positions != null { trap("unexpected slot tables after retirement", 1); }
+var reserved = ensure_sim_entity(&store, 3, 3, 3, true);
+var recycled = crude_entity_store_create(&store);
+if reserved.index != 3 || recycled.index != 0 || reserved.generation != 2 || recycled.generation != 2 ||
+    store.free_count != 0 { trap("sparse reservation after unordered retirement", 1); }
 crude_entity_store_dispose(&store);
 if !trace.write { print(1); }

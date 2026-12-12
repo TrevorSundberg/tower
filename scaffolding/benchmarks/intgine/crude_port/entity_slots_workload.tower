@@ -1,0 +1,51 @@
+import tower;
+import entity_store;
+extern fn getenv(key: u8*): u8*;
+extern fn strtoul(text: u8*, end: u8**, base: i32): usize;
+// SCENARIO selects one entity (0), sequential creation and retirement (1),
+// or shuffled authored slots followed by reverse reauthoring (2).
+extern fn clock_gettime(clock: i32, pair: i64*): i32;
+fn nanoseconds(): i64 {
+    var pair: i64[2];
+    if clock_gettime(1, &pair[0]) != 0 { trap("clock failed", 1); }
+    return pair[0] * 1000000000 + pair[1];
+}
+var capacity = getenv("SLOTS");
+var scenario = getenv("SCENARIO");
+if capacity == null || scenario == null { trap("set SLOTS and SCENARIO for this workload", 1); }
+var size = strtoul(capacity, null, 10);
+var mode = strtoul(scenario, null, 10);
+if (size != 1984 && size != 32768 && size != 65536) || mode > 2 { trap("invalid input", 1); }
+var digest: u64 = 0;
+var rounds: usize = 240000 / size + 2;
+var start = nanoseconds();
+for (var j: usize = 0; j < rounds; ++j) {
+    var world: CrudeEntityStore = default;
+    crude_entity_store_init(&world, size);
+    if mode == 0 {
+        var entity = crude_entity_store_create(&world);
+        digest += convert(u64, entity.generation);
+    } else if mode == 1 {
+        for (var i: usize = 0; i < size; ++i) {
+            var entity = crude_entity_store_create(&world);
+            digest += entity.index;
+        }
+        for (var i = size; i > 0; --i) {
+            var slot = i - 1;
+            crude_entity_store_destroy(&world, {index: slot, generation: world.generations[slot]});
+        }
+    } else {
+        for (var i: usize = 0; i < size; ++i) {
+            var slot = (i * 67 + 7) % size;
+            var entity = ensure_sim_entity(&world, convert(i32, slot), -1, convert(i32, i), true);
+            digest += entity.index;
+        }
+        for (var i = size; i > 0; --i) {
+            var entity = ensure_sim_entity(&world, convert(i32, i - 1), 0, 0, false);
+            digest += convert(u64, entity.generation);
+        }
+    }
+    digest += crude_entity_store_live_count(&world);
+    crude_entity_store_dispose(&world);
+}
+print(nanoseconds() - start); print(digest);

@@ -19,7 +19,9 @@ file(GLOB fixtures CONFIGURE_DEPENDS RELATIVE "${repo}" "${CMAKE_CURRENT_SOURCE_
 if(NOT fixtures)
   message(FATAL_ERROR "Missing native Intgine fixtures")
 endif()
-list(APPEND fixtures scaffolding/benchmarks/intgine/fixed_point/check_sqrt.tower)
+list(APPEND fixtures scaffolding/benchmarks/intgine/fixed_point/check_sqrt.tower
+  scaffolding/benchmarks/intgine/prediction/buffer_check.tower
+  scaffolding/benchmarks/intgine/prediction/stream_check.tower)
 foreach(entry IN LISTS fixtures)
   get_filename_component(name "${entry}" NAME_WE)
   set(binary "${CMAKE_CURRENT_BINARY_DIR}/${name}")

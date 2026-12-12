@@ -1,0 +1,73 @@
+import tower;
+import scene_body;
+extern fn getenv(key: u8*): u8*;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fread(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn fclose(file: void*): i32;
+extern fn fgetc(file: void*): i32;
+extern fn ferror(file: void*): i32;
+extern fn memcmp(a: u8*, b: u8*, size: usize): i32;
+extern fn clock_gettime(clock: i32, times: i64*): i32;
+extern fn printf(format: u8*, sample: i32, repetitions: usize, elapsed: i64): i32;
+
+fn read_fixture(path: u8*, destination: u8*, capacity: usize): usize {
+    var file = fopen(path, "rb");
+    if file == null { trap("cannot open prediction fixture", 1); }
+    var used = fread(destination, 1, capacity, file);
+    if fgetc(file) != -1 || ferror(file) != 0 || fclose(file) != 0 { trap("invalid prediction input", 1); }
+    return used;
+}
+fn now(): i64 {
+    var times: i64[2];
+    if clock_gettime(1, &times[0]) != 0 { trap("monotonic clock failed", 1); }
+    return times[0] * 1000000000 + times[1];
+}
+
+fn measure(input_path: u8*, reference_path: u8*): void {
+    if input_path == null || reference_path == null { trap("set PREDICTION_INPUT and PREDICTION_REFERENCE", 1); }
+    var input: u8[InputCapacity];
+    var input_length = read_fixture(input_path, &input[0], countof(input));
+    var states = input_length * BodyCount;
+    var stride = states * sizeof(BodyState);
+    var oracle = alloc(u8, stride + 1);
+    var repeats: usize = 128;
+    var batch = alloc(BodyState, repeats * states + 1);
+    if oracle == null || batch == null { trap("cannot allocate output", 1); }
+    defer free(batch); defer free(oracle);
+    if read_fixture(reference_path, oracle, stride) != stride { trap("short oracle output", 1); }
+    var end = &batch[repeats * states];
+    end.position = -7;
+    end.velocity = 13;
+    if !prediction_scene_write_states(null, 0, null, 0) ||
+        prediction_scene_write_states(&input[0], InputCapacity + 1, batch, repeats * states) ||
+        prediction_scene_write_states(null, 1, batch, BodyCount) ||
+        prediction_scene_write_states(&input[0], 1, null, BodyCount) {
+        trap("prediction buffer validation", 1);
+    }
+    if input_length != 0 {
+        var bytes = bits(u8*, batch);
+        fill(bytes, 173, stride);
+        if prediction_scene_write_states(&input[0], input_length, batch, states - 1) {
+            trap("accepted a short output buffer", 1);
+        }
+        for (var i: usize = 0; i < stride; ++i) {
+            if bytes[i] != 173 { trap("short buffer was modified", 1); }
+        }
+    }
+    for (var sample: i32 = -2; sample < 7; ++sample) {
+        var begin = now();
+        for (var repeat: usize = 0; repeat < repeats; ++repeat) {
+            if !prediction_scene_write_states(&input[0], input_length, &batch[states * repeat], states) {
+                trap("valid prediction output refused", 1);
+            }
+        }
+        var elapsed = now() - begin;
+        for (var repeat: usize = 0; repeat < repeats; ++repeat) {
+            if memcmp(bits(u8*, &batch[states * repeat]), oracle, stride) != 0 { trap("prediction state differs from managed oracle", 1); }
+        }
+        if end.position != -7 || end.velocity != 13 { trap("prediction wrote past output", 1); }
+        if sample >= 0 { printf("%d,%zu,%lld\n", sample, repeats, elapsed); }
+    }
+}
+
+measure(getenv("PREDICTION_INPUT"), getenv("PREDICTION_REFERENCE"));

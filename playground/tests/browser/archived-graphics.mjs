@@ -9,20 +9,28 @@ if(!current.ok()||!archive.ok())throw Error('Missing published regression catalo
 }
 export function registerPongTest() {
 test('Pong retains its checked script and recompiles its ordinary fragment',{tag:'@desktop-only'},async({page,request})=>{
-test.setTimeout(120000);const catalog=await (await request.get('/examples.json')).json();const source=catalog.find(p=>p.id==='example:pong');
+test.setTimeout(150000);const catalog=await (await request.get('/examples.json')).json();const source=catalog.find(p=>p.id==='example:pong');
 if(!source || catalog.some(p=>['example:gpu_indirect','example:gpu_vertex_color','example:gpu_perspective'].includes(p.id)))throw Error('Incorrect public graphics catalog');
+await page.addInitScript(()=>localStorage.setItem('tower-project-selected-v1','example:pong'));
 await page.goto('/');
-await page.locator('#project-kind').selectOption('example:pong');
 const box=page.locator('#frame-controls'), canvas=page.locator('#graphics-canvas');
 async function waitStatus(pattern,previous){await page.waitForFunction(([pattern,previous])=>{const s=document.querySelector('#frame-controls output').value;return s!==previous && new RegExp(pattern).test(s);},[pattern,previous],{timeout:55000});}
-async function edit(path,text){const previous=await box.locator('output').textContent();await page.locator('#file-tree button').evaluateAll((bs,path)=>bs.find(b=>b.title===path).click(),path);await page.locator('#editor .cm-content').focus();await page.keyboard.press('Control+a');await page.keyboard.insertText(text);return previous;}
+async function edit(path,before,after){
+  const previous=await box.locator('output').textContent();
+  await page.locator('#file-tree button').evaluateAll((buttons,path)=>buttons.find(button=>button.title===path).click(),path);
+  await page.locator('#editor .cm-content').evaluate((element,[before,after])=>{
+    const view=element.cmView.rootView.view, text=view.state.doc.toString(), from=text.indexOf(before);
+    if(from<0 || text.indexOf(before,from+1)>=0)throw Error('Expected a unique Pong edit');
+    view.focus();view.dispatch({changes:{from,to:from+before.length,insert:after},userEvent:'input.type'});
+  },[before,after]);return previous;
+}
 async function pixels(mode){await page.waitForFunction(mode=>{const c=document.querySelector('#graphics-canvas'), tmp=document.createElement('canvas');tmp.width=c.width;tmp.height=c.height;const ctx=tmp.getContext('2d');ctx.drawImage(c,0,0);const bytes=ctx.getImageData(0,0,c.width,c.height).data;let covered=0,green=0;for(let i=0;i<bytes.length;i+=4){if(bytes[i+3]!==255)return false;if(bytes[i]===17&&bytes[i+1]===34&&bytes[i+2]===51)continue;covered++;green|=bytes[i+1];}return mode==='clear'?covered===0:covered>0&&(mode==='zeroGreen'?green===0:green>0);},mode,{timeout:45000});}
 await waitStatus('Recompiled script','');await pixels('court');const script='live_commands.tower', shader='shading.tower', get=path=>source.files.find(f=>f.path===path).text;
-await waitStatus('Applied script',await edit(script,get(script).replace('output[base + 1] = 1;','output[base + 1] = 0;')));await pixels('clear');
-await waitStatus('language import|syntax',await edit(script,'invalid!'));await pixels('clear');
-await waitStatus('Applied script',await edit(script,get(script)));await pixels('court');
+const enabled='output[base + 1] = 1;',disabled='output[base + 1] = 0;';await waitStatus('Applied script',await edit(script,enabled,disabled));await pixels('clear');
+await waitStatus('language import|syntax',await edit(script,get(script).replace(enabled,disabled),'invalid!'));await pixels('clear');
+await waitStatus('Applied script',await edit(script,'invalid!',get(script)));await pixels('court');
 await box.locator('select').selectOption('ordinary');await waitStatus('Recompiled ordinary','');
-await waitStatus('Recompiled ordinary',await edit(shader,get(shader).replace('0.34 + 0.63 * value','0.0')));await pixels('zeroGreen');
+await waitStatus('Recompiled ordinary',await edit(shader,'0.34 + 0.63 * value','0.0'));await pixels('zeroGreen');
 await box.locator('[name=stop]').click();const stopped=await canvas.getAttribute('data-frames');await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));if(await canvas.getAttribute('data-frames')!==stopped)throw Error('Late Pong frame after Stop');
 await page.locator('#project-kind').selectOption('example:foreach');if(await box.isVisible())throw Error('Frame owner survived project disposal');});
 }

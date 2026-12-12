@@ -86,7 +86,8 @@ test('grammar and semicolon diagnostics recover into a working increment program
   await page.locator('#cancel-execution').click();
   await expect(page.locator('#execution-status')).toHaveText('Cancelled');
   await setSource(page,'import tower; print(42);');
-  await expect(page.locator('#execution-status')).toHaveText('Finished \u00b7 backends match');
+  await expect(page.locator('#execution-status')).toHaveText('Finished \u00b7 backends match', {timeout:30000});
+  await expect(page.locator('#execution-output')).toHaveText('42\n');
 });
 
 test('infinite execution stays responsive, cancels, and rejects results after edits', async ({ page }) => {

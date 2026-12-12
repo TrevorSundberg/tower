@@ -3,7 +3,7 @@ import .entity_api;
 import .entity_types;
 import .vector;
 import ..benchmarks.intgine.crude_port.entity_store;
-import ..benchmarks.intgine.crude_port.simulation_components;
+import components;
 
 // A world owns the node references. Systems borrow nodes until that
 // generation retires. The slot index grows only as identities are bound.
@@ -46,10 +46,8 @@ fn bind_simulation_node(nodes: SimulationNodes*, entities: CrudeEntityStore*, id
 fn simulation_node(nodes: SimulationNodes*, id: CrudeEntityHandle): Entity* {
     if id.index >= nodes.slots.length { return null; }
     var node = nodes.slots.data[id.index];
-    if node == null { return null; }
-    var cell = entity_component_get(node, nodes.identity.entity);
-    if cell == null { return null; }
-    var bound = bits(CrudeEntityHandle*, entity_component_data(cell));
+    var bound = find_sim_component(node, nodes.identity);
+    if bound == null { return null; }
     return bound.index == id.index && bound.generation == id.generation ? node : null;
 }
 

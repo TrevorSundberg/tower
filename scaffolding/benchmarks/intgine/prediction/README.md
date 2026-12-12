@@ -5,7 +5,12 @@ with eight fractional bits. Each stdin byte supplies one signed impulse for the
 first body. Its velocity clamps at ±256 raw units. Later bodies have fixed,
 independent velocities. Each tick emits every body's little-endian position
 and velocity. The C# oracle starts with fresh state for each revision. The
-fixture uses a single read of up to 64 commands and targets Linux x64.
+fixture reads until EOF or 64 commands, including commands delivered in
+separate writes to stdin. Each body still publishes its own state write so
+the temporal runner can track its occurrence across revisions. The Linux
+stream regression sends separate packets of one, three and two bytes. It
+checks a zero-length request, an exact-capacity read and a short final read
+followed by EOF.
 
 From the repository root with Clang and LLVM 19 in PATH, configure and build
 the native driver and execution test executable:
@@ -100,3 +105,35 @@ published 17 new body writes. Submitting identical input dispatched zero
 guest operations. Undo retired all 17 writes. The repaired output matched
 the fresh C# output on insertion, undo and reinsertion. Both backends passed
 all eight fixture cases in five repetitions.
+
+## Native forward prediction
+
+`scene_body.tower` provides `prediction_scene_write_states` for native callers
+with a reusable output buffer. Supply one signed command byte per tick and
+space for 17 aligned `BodyState` values per tick. Input and output occupy
+disjoint spans. Each output row contains a position and velocity in body order.
+The empty request accepts null spans. An invalid request returns false before
+writing. The stream entry uses the same velocity and position arithmetic and
+records its individual writes for temporal execution.
+
+On Linux x64 at Tower base `d72520b21`, the native buffer and managed C#
+prediction fixture produced identical bytes at 0, 1, 2, 3, 7, 8, 63 and 64
+ticks. Command byte `i` was `(128 + 37 * i) % 256`. The native suite checks
+the managed CRC for each complete output, both guard states, and rejection of
+short, null and oversized requests. At eight ticks the measured median was
+16.69 ns for Tower and 164.43 ns for C#. At 64 ticks it was 141.95 ns and
+1,651.21 ns. These times cover fresh forward simulation into preallocated
+memory. Stream publication and retained input repair have separate measurements.
+
+Both programs ran alone on logical CPU 8 of a Core i7-12700KF. The .NET 9
+Release run disabled tiered compilation. Each of eight fresh processes per
+implementation and length ran two warmups and seven measured batches of 128
+simulations. Length and launch order rotated. Each harness checked every
+output against the managed fixture outside the timer. The raw clocks and
+frequency are in [samples.tsv](evidence/native-buffer-linux-x64/samples.tsv).
+The pooled medians are in [medians.tsv](evidence/native-buffer-linux-x64/medians.tsv).
+
+To compare a generated input and its reference from `Prediction.dll`, build
+`buffer_measure.tower` with the Linux x64 target and Clang 19. Run it with
+`PREDICTION_INPUT` and `PREDICTION_REFERENCE` set to those file paths. Pass the
+same paths to the managed fixture with `--measure INPUT REFERENCE`.
