@@ -217,6 +217,17 @@ check_wasi() {
   "$tools/check_core" wasi "$repo" "${TOWER_HOST_WASI_TEST_BUILD:-$HOME/.cache/tower/host-wasi-tests}" "$bootstrap" "$sdk"
   release_phase_boundary
 }
+check_opcode_targets() {
+  local target configured="$core_state/opcode-fixture-project"
+  release_phase_boundary 'temporal opcode fixture compiler'
+  PATH="$llvm_bin:$PATH" "$native/towerc" scaffolding/tests/native_opcodes/configured/project.tower --target x86_64-pc-linux-gnu --cc clang -o "$configured"
+  for target in x86_64-pc-linux-gnu wasm32-unknown-unknown; do
+    release_phase_boundary "temporal opcode differential tests for $target"
+    PATH="$llvm_bin:$PATH" WASI_LIBC="$sdk/share/wasi-sysroot/lib/wasm32-wasip1/libc.a" \
+      bash scaffolding/tests/native_opcodes/run.sh "$native/towerc" "$repo/build/native-opcodes/$target" "$target" "$configured"
+  done
+  release_phase_boundary
+}
 check_platforms() {
   release_phase_boundary 'commit hook checks'
   python3 tests/test-precommit-gate.py
@@ -279,7 +290,7 @@ if (( budget >= 12 )); then
   comparison_jobs=4
   node_jobs=5
   node_deps="site comparison"
-  release_goals=(platforms browser node-exports deployment)
+  release_goals=(platforms browser node-exports deployment opcode-targets)
   browser_dep=comparison
   if [[ $early_reactors == true ]]; then
     # Leave a release lane for site packaging as soon as its reactors are built.
@@ -301,13 +312,13 @@ if (( budget >= 12 )); then
     # None of those fixtures are produced by CTest or the sanitizer lanes.
     node_jobs=6
     node_deps='site-inputs compiler-project script-image threaded'
-    release_goals=(reactors browser native-language handoffs core comparison node-exports ide-tests platforms deployment wasi)
+    release_goals=(reactors browser native-language handoffs core comparison node-exports ide-tests platforms deployment wasi opcode-targets)
     browser_dep=
   fi
   verification_cpus=$(python3 -c 'import os,sys; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:int(sys.argv[1])])))' "$node_jobs")
   export verification_cpus repo sdk llvm_bin llvm_lib native core_state bootstrap budget early_reactors lanes remaining core_deadline core_budget
   export -f run_core_lane
-  export -f check_core prepare_ide install_playground_packages check_ide prepare_reactors prepare_threaded_reactor check_linkers check_bootstrap prepare_site_inputs package_site check_wasi check_browser_release check_deployment check_platforms check_package_handoffs check_node_exports release_phase_boundary release_failure
+  export -f check_core prepare_ide install_playground_packages check_ide prepare_reactors prepare_threaded_reactor check_linkers check_bootstrap prepare_site_inputs package_site check_wasi check_browser_release check_deployment check_platforms check_opcode_targets check_package_handoffs check_node_exports release_phase_boundary release_failure
   export release_phase phase_started
   # GNU timeout owns a separate process group. Forward a signal addressed to
   # this script as well as one sent to the enclosing Jenkins process group.
@@ -332,7 +343,7 @@ if (( budget >= 12 )); then
     timeout --kill-after=5s 0 make -rR -j"$release_lanes" -f - "${release_goals[@]}" browser_dep="$browser_dep" comparison_deps="$comparison_deps" comparison_jobs="$comparison_jobs" deployment_deps="$deployment_deps" native_jobs="${lane_args[1]}" address_jobs="${lane_args[3]}" thread_jobs="${lane_args[5]}" site_deps="$site_deps" core_dep="$core_dep" node_jobs="$node_jobs" node_deps="$node_deps" <<'MAKE' &
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
-.PHONY: native-inputs native-check native-language address thread core packages ide ide-tests reactors llvm-reactors compiler-project script-image threaded wasi comparison site-inputs site platforms handoffs browser node-exports deployment
+.PHONY: native-inputs native-check native-language address thread core packages ide ide-tests reactors llvm-reactors compiler-project script-image threaded wasi comparison site-inputs site platforms opcode-targets handoffs browser node-exports deployment
 packages:
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; install_playground_packages
 native-inputs:
@@ -369,6 +380,9 @@ site-inputs: $(site_deps)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" site "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$$((budget - 6)) prepare_site_inputs
 site: site-inputs $(if $(strip $(site_deps)),compiler-project script-image threaded)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" site "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$$((budget - 6)) package_site
+# Release the packaged browser suite before starting the independent opcode matrices.
+opcode-targets: $(if $(strip $(site_deps)),site)
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" opcode-targets "$$LINENO" "$$BASH_COMMAND"' ERR; check_opcode_targets
 platforms: $(core_dep)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" platforms "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=2 check_platforms
 # Windows consumes towerc, runtime_bind and the differential driver from the
@@ -392,6 +406,7 @@ else
   prepare_site_inputs
   package_site
   check_platforms
+  check_opcode_targets
   check_node_exports
   check_browser_release
   check_deployment

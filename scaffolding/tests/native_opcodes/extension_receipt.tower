@@ -399,12 +399,57 @@ fn check_jump_arm(owner: NativeGuestSession*): void {
     }
 }
 
+fn check_return(owner: NativeGuestSession*, original: u8*, inactive: u8*, selected: u8*, changed: u8*): void {
+    check(tw_native_record(owner,1,original,strlen(original)),"Cannot record return");
+    compare(owner,original);
+    var initial: NativeGuestWrite;
+    check(tw_native_write(owner,0,&initial) && initial.size == (strlen(original)-1)/2,"Incorrect return width");
+    var writer = initial.occurrence;
+    var width = initial.size;
+    check(tw_native_image(owner,1,2,selected,strlen(selected)),tw_native_problem(owner) ?? "Cannot switch return arm");
+    check(tw_native_discard(owner,2),"Cannot discard switched return arm");
+    compare(owner,original);
+
+    var inputs: u8*[5] = {inactive,selected,changed,changed,original};
+    var base: u32 = 1;
+    var revision: u32 = 3;
+    foreach (var input in &inputs) {
+        check(tw_native_image(owner,base,revision,input,strlen(input)),tw_native_problem(owner) ?? "Cannot repair return");
+        var m: NativeGuestMetrics;
+        check(tw_native_metrics(owner,&m),"Missing return metrics");
+        if revision == 3 || revision == 6 {
+            check(m.changes == 0,"Unchanged return received a mark");
+            if revision == 6 { check(m.executed == 0,"Identical input ran guest code"); }
+        } else {
+            var range = tw_native_change(owner,0);
+            var start = revision == 5 ? width-1 : 0;
+            check(m.changes == 1 && range != null && range.occurrence == writer && range.stream == 1
+                && range.old_start == start && range.new_start == start
+                && range.old_length == width-start && range.new_length == width-start,"Incorrect return write attribution");
+        }
+        check(tw_native_accept(owner,revision),"Cannot publish return");
+        compare(owner,input);
+        printf("return_bytes=%lu revision=%lu dispatched=%lu changes=%lu history_bytes=%lu\n",
+            convert(u64,width),convert(u64,revision),convert(u64,m.executed),convert(u64,m.changes),convert(u64,m.history),0,0,0);
+        base = revision++;
+    }
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
     var owner = tw_native_open();
     check(owner != null,"Cannot allocate host");
     defer tw_native_close(owner);
     defer bytes_dispose(&oracle_stdout);
     defer bytes_dispose(&oracle_stderr);
+    if argc == 2 && strcmp(argv[1],"struct-return") == 0 {
+        check_return(owner,"LabcdefghijklmnopqrstuvwxABCDEFGHIJKLMNOPQRSTUVWX","LabcdefghijklmnopqrstuvwxABCDEFGHIJKLMNiPQRSTUVWX",
+            "RabcdefghijklmnopqrstuvwxABCDEFGHIJKLMNiPQRSTUVWX","RabcdefghijklmnopqrstuvwxABCDEFGHIJKLMNiPQRSTUVWj");
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1],"float-return") == 0 {
+        check_return(owner,"LabcdWXYZ","LabcdWX!Z","RabcdWX!Z","RabcdWX!?");
+        return 0;
+    }
     if argc == 2 && strcmp(argv[1],"jumps") == 0 {
         check_jump_arm(owner);
         printf("jump_arm_revisions=7 identical_guest=0\n",0,0,0,0,0,0,0,0);

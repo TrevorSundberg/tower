@@ -221096,3 +221096,162 @@ waits for IndexedDB to contain the selected guest and input before reload,
 checks both after reopening, and checks host stdout after executing the host.
 The recorded input, stale-reply rejection, retained output node, fresh guest
 entry and host execution assertions all remain.
+
+### Returning a 24-byte value through either branch
+
+Published dd9a1f4aa on base 0ae9eab8b, tree
+0508207b8b0bd0ff38f55f98a5c1c80251d77f42. The exact-tree local recipe
+passed in 831.448 seconds. The commit command took 832.64 seconds and the
+verified push took another 7.89. Playwright reported 216 passes and one
+configured skip. Logs and stage checkpoints are in
+build/typed-repair/rejoin/multiple-write-regions/qualified-0ae9-streams*.
+
+All 13 native opcode differential fixtures passed independently on x86-64
+and Wasm32 for the published source. A separate ordinary program reads a
+flag and two 24-byte structs, returns one by value and writes its bytes.
+The public session and ordinary execution agreed on all seven optimized
+revisions on both targets, including an inactive operand edit, switch, edit,
+identical image and undo. Guest dispatch counts after recording were
+1, 9, 4, 0, 1 and 12. Changed write counts were 0, 1, 1, 0, 0 and 1.
+Retained history used 15,672 bytes on x86-64 and 9,576 on Wasm32.
+LLVM implemented the choice with three scalar selects.
+
+With optimization disabled, both targets rejected the first flag flip in
+tw_native_image. The guard at site 660 left the old arm at 661 for the new
+arm at 908. The retained arm contained 151 lifetime ends before the shared
+load at 1155. An end records its static site in extent and the allocation
+address in detail. The old-arm walk expected detail to identify every site.
+The entry builder can create a death for a new stack birth in that path.
+These deaths consume births that precede the fork. The accepted history
+remained usable after refusal. Fixture, public-entry driver, fresh oracle
+objects, inputs, traces and IR are under build/typed-repair/aggregate-result-dd9a.
+The LLVM 19 simplifycfg sink-common-insts experiment retained 302 ends.
+Unifying normal returns before always-inline produced one shared exit with
+151 ends on each target. The next experiment tests rejoining at this exit
+through the public session and checks each publication against fresh output.
+
+Jenkins 559 passed dd9a1f4aa in 993.575 seconds. Queue item 2695 entered
+the queue 2 ms before build start. Playwright reported 216 passes and one
+configured skip. The publication workflow 49033353680 verified the archive
+against the Jenkins receipt. The revision and SHA in its Pages artifact
+16641349365 matched the live receipt, including archive SHA-256
+5961ac3444b1f793602f3c45bbf3fe8b3ebd3a65c88521523573e89c4375467e.
+The terminal console, workflow log and both receipt images are under
+build/typed-repair/rejoin/multiple-write-regions.
+
+Running LLVM's mergereturn pass on the whole retained module made the
+struct case pass. It also merged unreachable exits in an unrelated parser
+with a single normal return, shifting its tested source sites. Kept its
+original control flow. The Tower instrumentation now walks the reachable
+callees it already plans to inline. A callee with a stack allocation and
+multiple normal returns gets a shared return block. A returned SSA value
+enters a phi with its original LLVM type. Each new incoming branch keeps
+its original return span. Tail calls keep their return shape. The initial
+and repaired executions share the resulting instruction sites.
+
+On the unoptimized struct fixture the inliner emitted one sequence of 151
+stack ends at the join, consuming the original allocation births. The first
+switch prepared successfully with zero new continuation rows. The existing
+recorder had materialized the sibling instructions as dormant occurrences.
+Their dependency checks, activation and convergence still go through the
+normal repair queue. A four-byte floating return produced a phi of LLVM
+type float. On x86-64 and Wasm32 both fixtures matched their independent
+fresh outputs. The permanent checks cover discarding a prepared switch,
+editing an inactive value, switching normal returns, changing one selected
+byte, an identical image and undo. They check both coordinates and the
+identity of the retained write. Linking the regression against the previous
+unoptimized x86-64 guest object reproduced the original refusal.
+
+The frozen struct workload ran 1,024 alternating edits on CPU 2 of the
+Xeon Gold 6130, one worker, LLVM 19, Linux x86-64 or Node 22.23.5 with
+Wasm32. Each invocation includes recording and verifies the expected 24
+bytes after every repair. Each cell below gives wall seconds, CPU seconds
+and peak RSS in KiB. The native measurements at 0.01 seconds are at the
+timer resolution. They establish no latency improvement.
+
+| Target and edit | Previous | Shared return |
+| --- | --- | --- |
+| x86-64 identical | 0.01 / 0.00 / 3024 | 0.01 / 0.00 / 3032 |
+| x86-64 last selected byte | 0.01 / 0.00 / 2960 | 0.01 / 0.00 / 2976 |
+| x86-64 switch and undo | refused first switch | 0.16 / 0.16 / 3052 |
+| Wasm identical | 0.15 / 0.14 / 73464 | 0.16 / 0.15 / 73856 |
+| Wasm last selected byte | 0.53 / 0.52 / 278244 | 0.54 / 0.53 / 283832 |
+| Wasm switch and undo | refused first switch | 0.74 / 0.74 / 280300 |
+
+Identical edits dispatched zero guest operations. Sparse edits dispatched
+25 per revision before and after. Alternating returns dispatched 122 guest
+operations per revision, with 410 recorder inspections and one changed
+write. Initial retained history grew from 301,376 to 313,816 bytes on
+x86-64 and from 180,940 to 189,060 on Wasm32. After 1,024 switches it used
+400,816 and 190,620 bytes respectively, the same figures already observed
+after the first switch and undo. Peak process RSS includes the Node host on
+Wasm. Commands, fixture sources, IR, traces and cost logs are in
+build/typed-repair/aggregate-result-dd9a. The change addresses shared
+normal returns. General aggregate SSA storage and compiler self-application
+remain open.
+
+The complete 15-program matrix passed independently for x86-64 and Wasm32,
+including the float and struct return regressions. A separate loop probe ran
+the struct call twice with distinct flags. On both targets, a flip dispatched
+122 operations in the changed iteration and zero in the other. The two stdout
+writes kept their occurrence IDs across four changes and an identical image.
+Both traces and the source are under each target's scoped-repeat directory
+and in return-verification.md.
+
+The release recipe selected other native CTest names and omitted the compiled
+opcode matrix. Interrupted the first local qualification of tree 36f73b81
+to fix the job selection. Partial timings are in qualification-returns.time
+and qualification-returns-checkpoints.log. The release platform checks now
+run the existing differential driver on Linux x86-64 and Wasm32, with the
+pinned WASI libc and a separate build directory and timer for each target.
+This runs the parser, heap, effects and loop regressions alongside the new
+return cases on every Jenkins release. No tests were removed.
+
+On base d9aa41fa7, tree b38b3e2f9 reached the 15-minute local limit with
+184 browser passes and the Intgine fixture build at 84/93. Both target
+matrices passed (112 s and 100 s). Scheduling them before the independent
+language checks delayed those checks by 212 s. The longest completed
+browser cases were the shader emitter (7.3 min) and the first comment edit
+(5.7 min). The full log and partial stage and test timings are under
+build/typed-repair/aggregate-result-dd9a/qualification-d9aa-returns*.
+
+The revised release recipe schedules the opcode matrix independently once
+its native compiler is ready. Both target runs share one freshly compiled
+host fixture driver. Each still builds its own guest, oracle, runtime and
+test objects and runs all 15 comparisons. The single-lane release path and
+standalone target checks retain the same coverage.
+
+The second cold qualification of the shared driver and independent lane
+(tree 17109b707, base d9aa41fa7) ran both matrices in 51 s each. The
+language, hosted ELF, WASI, Node, package and deployment checks completed.
+Playwright passed 171 cases before the gate expired. The longest cases
+were shader recompilation (7.6 min), first comment edit (5.8 min) and
+first operation edit (3.6 min). Partial timings are in
+qualification-d9aa-returns-r2-checkpoints.log. Inspect these checkpoints
+when consolidating browser setup. Keep the independent compilations that
+check edits against a clean compiler. The matrix now waits for site
+packaging on concurrent runs so it cannot take the slot that launches the
+browser suite. The next full run includes Intgine base 4325b9b3d and
+uses the machine's 32 physical cores within its 15.36-CPU quota. Build
+jobs and the browser worker count follow the standard release recipe.
+
+Cold tree ae2c95576 on 4325b9b3d failed the native core deadline in
+the TSan lane (make exit 124). Other lanes were drained after 13m31s
+with 95 browser passes. See qualification-4325-returns.log, its .time
+file and qualification-4325-returns-checkpoints.log. The retry uses
+the previously passing affinity of 16 physical cores, the same 14-job
+recipe, and the hook's verified inputs from this checkout. The hook
+reruns the tests and validates the final package.
+
+Separately, the Graph compiler scan still refused a NUL at byte 45 in
+the imported UTF-8 validator. Its new guard 4591 consumed producer 4590
+under parent 4144. The function returns from inside its loop on every
+exit, so the current requirement for a second return outside the loop
+skips the checked control graph. A private interpreter that uses the
+graph for functions with a loop return accepted the edit, matched the
+ordinary validator and preserved the previous history on cancellation.
+Its strict scan regression failed on the original interpreter and passed
+on the modified one across retry, undo and identical input. The proposed
+Graph change and its receipts are in graph-loop-exit-probe beside the
+qualification logs. The current release candidate contains the compiled
+return changes only.

@@ -1,0 +1,18 @@
+import tower;
+import library.platform;
+
+struct Packet { first: u64; second: u64; third: u64; }
+
+fn select_packet(flag: u8, left: Packet, right: Packet): Packet {
+    if flag == *"L" { return left; }
+    return right;
+}
+
+var flag: u8;
+var left: Packet = default;
+var right: Packet = default;
+platform_read(0, &flag, 1);
+platform_read(0, bits(u8*,&left), sizeof(Packet));
+platform_read(0, bits(u8*,&right), sizeof(Packet));
+var packet = select_packet(flag,left,right);
+platform_write(1,bits(u8*,&packet),sizeof(Packet));

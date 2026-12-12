@@ -16,11 +16,13 @@ case "$target" in
 esac
 flags=(--target "$target" --emit object --jobs 1 --foundation scaffolding/foundation.tower)
 runtime="$(dirname "$tc")/share/tower/runtime-$suffix.ll"
-configured="$work/configured-project"
+configured=${4:-"$work/configured-project"}
 # The entry owns the ordinary and retained profile choices. Keep this shell
 # script responsible for target assembly and differential linking only.
 # This driver is a native host executable even when the fixture target is wasm.
-"$tc" "$f/configured/project.tower" --target x86_64-pc-linux-gnu --cc clang -o "$configured"
+if [[ $# -lt 4 ]]; then
+    "$tc" "$f/configured/project.tower" --target x86_64-pc-linux-gnu --cc clang -o "$configured"
+fi
 "$tc" "$f/check.tower" "${flags[@]}" --optimized-ir "$work/check.ll" -o "$work/check.o"
 "$tc" "$f/display_receipt.tower" "${flags[@]}" -o "$work/display.o"
 "$tc" "$f/extension_receipt.tower" "${flags[@]}" -o "$work/extension.o"
@@ -36,7 +38,7 @@ if [[ $suffix = wasm32 ]]; then
     members=(atoi.c.obj memcmp.c.obj strcmp.c.obj strlen.c.obj memcpy.c.obj memmove.c.obj memset.c.obj)
     (cd "$work/libc" && llvm-ar x "$archive" "${members[@]}")
 fi
-for fixture in bulk_expression parity branch_arms typed_blocks loop_exit heap_move base64 base64_unoptimized rot13 rolling_hash conditional_copy conditional_read jump_arm; do
+for fixture in bulk_expression parity branch_arms typed_blocks loop_exit heap_move base64 base64_unoptimized rot13 rolling_hash conditional_copy conditional_read jump_arm struct_return float_return; do
     base="$work/$fixture"
     source="scaffolding/tests/whole_program_${fixture}_fixture.tower"
     driver="$work/check.o"
@@ -53,6 +55,8 @@ for fixture in bulk_expression parity branch_arms typed_blocks loop_exit heap_mo
         conditional_copy) args=(interior); driver="$work/extension.o";;
         conditional_read) args=(reads); driver="$work/extension.o";;
         jump_arm) args=(jumps); driver="$work/extension.o"; option=--no-optimize;;
+        struct_return) args=(struct-return); driver="$work/extension.o"; option=--no-optimize;;
+        float_return) args=(float-return); driver="$work/extension.o"; option=--no-optimize;;
         base64) args=(); source=scaffolding/examples/base64/main.tower; driver="$work/display.o";;
         base64_unoptimized) args=(base64-regions catdogx catdigx catdigx catdogx); source=scaffolding/examples/base64/main.tower; option=--no-optimize;;
     esac

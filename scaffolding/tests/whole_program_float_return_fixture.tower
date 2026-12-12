@@ -1,0 +1,16 @@
+import tower;
+import library.platform;
+
+fn choose(flag: u8, left: f32, right: f32): f32 {
+    if flag == *"L" { return left; }
+    return right;
+}
+
+var flag: u8;
+var left: f32;
+var right: f32;
+platform_read(0,&flag,1);
+platform_read(0,bits(u8*,&left),sizeof(f32));
+platform_read(0,bits(u8*,&right),sizeof(f32));
+var result = choose(flag,left,right);
+platform_write(1,bits(u8*,&result),sizeof(f32));
