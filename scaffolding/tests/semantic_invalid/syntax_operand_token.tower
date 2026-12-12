@@ -1,2 +1,2 @@
 import tower;
-var x = syntax(String, "abc");
+var x = syntax(String, 12);

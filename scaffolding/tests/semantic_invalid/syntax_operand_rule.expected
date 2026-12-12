@@ -1,1 +1,1 @@
-syntax(Rule, operand) needs a grammar rule; 'Missing' is not a visible rule
+syntax(Rule, operand) needs a grammar rule or token; 'Missing' is not visible

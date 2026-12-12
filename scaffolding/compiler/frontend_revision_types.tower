@@ -19,6 +19,9 @@ struct FrontendRevision {
     // borrows a zero-terminated copy of the token's name.
     token_views: vector(SyntaxRuleView);
     token_names: vector(u8);
+    // Each token declaration's name in declaration order, the order that
+    // numbers named terminals; null for an unnamed declaration.
+    token_labels: vector(u8*);
     // `R*` for each rule and token view: the parser node of a repeated
     // capture, whose ordered children are its items. Its alternatives field
     // holds the element view and it has no productions.

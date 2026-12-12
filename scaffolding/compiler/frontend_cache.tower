@@ -37,6 +37,7 @@ export fn frontend_revision_release(revision: FrontendRevision*): void {
     vector_dispose(&revision.tokens);
     vector_dispose(&revision.token_views);
     vector_dispose(&revision.token_names);
+    vector_dispose(&revision.token_labels);
     vector_dispose(&revision.list_views);
     vector_dispose(&revision.list_names);
     free(revision);
@@ -56,11 +57,14 @@ fn frontend_revision_token_views(revision: FrontendRevision*): bool {
         var node = bits(SyntaxNode*, compiler_node_get(declaration, CompilerSyntax));
         if node != null { bytes += node.name.length + 1; }
     }
-    if !vector_reserve(&revision.token_views, revision.tokens.length) || !vector_reserve(&revision.token_names, bytes) { return false; }
+    if !vector_reserve(&revision.token_views, revision.tokens.length) || !vector_reserve(&revision.token_names, bytes)
+        || !vector_reserve(&revision.token_labels, revision.tokens.length) { return false; }
     foreach (var declaration in &revision.tokens) {
         var node = bits(SyntaxNode*, compiler_node_get(declaration, CompilerSyntax));
+        revision.token_labels.data[revision.token_labels.length++] = null;
         if node == null || node.name.length == 0 { continue; }
         var name = revision.token_names.data + revision.token_names.length;
+        revision.token_labels.data[revision.token_labels.length - 1] = name;
         if !bytes_append(&revision.token_names, node.name.data, node.name.length) || !vector_push(&revision.token_names, 0) { return false; }
         revision.token_views.data[revision.token_views.length] = { name: name, name_length: node.name.length, alternatives: null, count: 0 };
         revision.token_views.length++;

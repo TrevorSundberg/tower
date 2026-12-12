@@ -138,6 +138,26 @@ fn list_checks(): usize {
     return list_lengths(syntax(JsonList, ["ab" 7 "cde"])) * 1000 + comptime(staged_list_lengths());
 }
 
+// A token handle narrows by the token that matched it, and
+// syntax(Token, operand) reads one token with the module's lexer.
+fn token_kind(text: syntax(JsonText)): usize {
+    if text is syntax(String) {
+        var quoted: syntax(String) = text;
+        return 10 + syntax_info(quoted).source_end - syntax_info(quoted).source_start;
+    }
+    return text is syntax(Number) ? 2 : 0;
+}
+
+fn token_checks(): usize {
+    var list = syntax(JsonList, ["ab" 7 "cde"]);
+    var items: syntax(JsonText*) = list.items;
+    var total: usize = 0;
+    for (var i: usize = 0 .. syntax_info(items).child_count) { total = total * 100 + token_kind(items[i]); }
+    var quoted = syntax(String, "xyz");
+    var wide: syntax(JsonText) = quoted;
+    return total * 10 + token_kind(wide) - 10;
+}
+
 // syntax(Rule, operand) reads its operand with any visible rule, Tower's included.
 fn tower_operands(): usize {
     var statement = syntax(Statement, return (1 + 2) * 3;);

@@ -1,399 +1,448 @@
-diff --git a/scaffolding/backend/import_module.tower b/scaffolding/backend/import_module.tower
-index 5568221588c9d4abbb26e49f8d36dd2170c36671..036c39292ab4deb667a343d502609b02f3bcae09 100644
---- a/scaffolding/backend/import_module.tower
-+++ b/scaffolding/backend/import_module.tower
-@@ -62,6 +62,18 @@ fn bi_initializer(c: BackendImport*, address: void*, initializer: void*, type: v
-     if array {
-         aggregate = true;
+diff --git a/scaffolding/compiler/frontend_cache.tower b/scaffolding/compiler/frontend_cache.tower
+index 3e683e7454724de7ab357cf1464e66bceca723b7..9b6a76a5675bc2552443780e5548965d4b1835d2 100644
+--- a/scaffolding/compiler/frontend_cache.tower
++++ b/scaffolding/compiler/frontend_cache.tower
+@@ -37,6 +37,7 @@ export fn frontend_revision_release(revision: FrontendRevision*): void {
+     vector_dispose(&revision.tokens);
+     vector_dispose(&revision.token_views);
+     vector_dispose(&revision.token_names);
++    vector_dispose(&revision.token_labels);
+     vector_dispose(&revision.list_views);
+     vector_dispose(&revision.list_names);
+     free(revision);
+@@ -56,11 +57,14 @@ fn frontend_revision_token_views(revision: FrontendRevision*): bool {
+         var node = bits(SyntaxNode*, compiler_node_get(declaration, CompilerSyntax));
+         if node != null { bytes += node.name.length + 1; }
      }
-+    // An undefined, poison or zero aggregate is one zero fill however large;
-+    // a store per element exceeds the frontend's budget for large globals.
-+    if aggregate && (LLVMIsUndef(initializer) != 0 || LLVMIsPoison(initializer) != 0 || LLVMIsNull(initializer) != 0) {
-+        var entity = bi_node(c, KFill, SVoid);
-+        var operation = bi_get(c, entity);
-+        if operation == null { return; }
-+        operation.left = address;
-+        operation.right = bi_const(c, SU8, 0);
-+        operation.value = bi_const(c, SUSize, LLVMABISizeOfType(c.backend.layout, type));
-+        bi_append(c, c.block, entity);
-+        return;
-+    }
-     if aggregate {
-         var count: u64 = 0;
-         if array {
-diff --git a/scaffolding/compiler/semantic_evaluation_storage.tower b/scaffolding/compiler/semantic_evaluation_storage.tower
-index 7449fb68089bba38b5b80658c0a9a4995ebc6bf0..2305bac0e470a7ee1cbef301ec21446dd9881acf 100644
---- a/scaffolding/compiler/semantic_evaluation_storage.tower
-+++ b/scaffolding/compiler/semantic_evaluation_storage.tower
-@@ -10,6 +10,8 @@ import semantic_support;
- import semantic_expressions;
- import semantic_layout;
- import semantic_evaluation;
-+import semantic_expression_lowering;
-+import semantic_syntax_values;
- import interpreter_types;
- import interpreter_context_types;
- import .library.vector;
-@@ -22,6 +24,12 @@ extern fn ix_state_bytes(m: IMExecution*, address: u64, size: usize): u8*;
- // Matches the interpreter's byte state for an address written by a typed store.
- var StagedReferenceByte: u8 = 2;
- 
-+// An object of at least this many bytes starts from one encoded literal
-+// instead of one store per initialized scalar.
-+var StagedByteRunMinimum: usize = 256;
-+// Bytes per fill call. Each call's literal spells them in hex.
-+var StagedByteRunChunk: usize = 4096;
-+
- fn sem_staged_execution(result: SemanticEvaluation*): IMExecution {
-     return { state: &result.invocation.state, context: &result.invocation.context };
+-    if !vector_reserve(&revision.token_views, revision.tokens.length) || !vector_reserve(&revision.token_names, bytes) { return false; }
++    if !vector_reserve(&revision.token_views, revision.tokens.length) || !vector_reserve(&revision.token_names, bytes)
++        || !vector_reserve(&revision.token_labels, revision.tokens.length) { return false; }
+     foreach (var declaration in &revision.tokens) {
+         var node = bits(SyntaxNode*, compiler_node_get(declaration, CompilerSyntax));
++        revision.token_labels.data[revision.token_labels.length++] = null;
+         if node == null || node.name.length == 0 { continue; }
+         var name = revision.token_names.data + revision.token_names.length;
++        revision.token_labels.data[revision.token_labels.length - 1] = name;
+         if !bytes_append(&revision.token_names, node.name.data, node.name.length) || !vector_push(&revision.token_names, 0) { return false; }
+         revision.token_views.data[revision.token_views.length] = { name: name, name_length: node.name.length, alternatives: null, count: 0 };
+         revision.token_views.length++;
+diff --git a/scaffolding/compiler/frontend_revision_types.tower b/scaffolding/compiler/frontend_revision_types.tower
+index ac90c5e9ba938146357ef0210f15476bcb7d9cc1..b78280f889d2e2046b63babcf2b358e3684f54d1 100644
+--- a/scaffolding/compiler/frontend_revision_types.tower
++++ b/scaffolding/compiler/frontend_revision_types.tower
+@@ -19,6 +19,9 @@ struct FrontendRevision {
+     // borrows a zero-terminated copy of the token's name.
+     token_views: vector(SyntaxRuleView);
+     token_names: vector(u8);
++    // Each token declaration's name in declaration order, the order that
++    // numbers named terminals; null for an unnamed declaration.
++    token_labels: vector(u8*);
+     // `R*` for each rule and token view: the parser node of a repeated
+     // capture, whose ordered children are its items. Its alternatives field
+     // holds the element view and it has no productions.
+diff --git a/scaffolding/compiler/semantic_syntax_values.tower b/scaffolding/compiler/semantic_syntax_values.tower
+index 0558ee1ca9ad96b36761ad0aa18fb3b79ef9a117..ebdce82a20561df8b00359fa0cc05f9e36219d81 100644
+--- a/scaffolding/compiler/semantic_syntax_values.tower
++++ b/scaffolding/compiler/semantic_syntax_values.tower
+@@ -4,6 +4,7 @@ import foundation_types;
+ import frontend_revision_types;
+ import syntax_types;
+ import syntax_view;
++import syntax_emission_types;
+ import component_kinds;
+ import semantic_context_types;
+ import semantic_context;
+@@ -33,6 +34,25 @@ fn sem_syntax_view(revision: FrontendRevision*, name: u8*, length: usize): Synta
+     return syntax_revision_rule(revision, name, length) ?? syntax_revision_token_view(revision, name, length);
  }
-@@ -211,6 +219,23 @@ fn sem_staged_initialized(result: SemanticEvaluation*, address: u64, size: usize
+ 
++// The view of the token that matched a token entity, found through its
++// terminal: Identifier and String are fixed, other named tokens are numbered
++// from SyntaxTokenId.Token in the revision's declaration order.
++fn sem_syntax_token_entity(revision: FrontendRevision*, tree: void*): SyntaxRuleView* {
++    var parsed = sem_match(tree);
++    if revision == null || parsed == null || parsed.rule != sem_maximum() { return null; }
++    if parsed.id == convert(u32, SyntaxTokenId.Name) { return syntax_revision_token_view(revision, "Identifier", 10); }
++    if parsed.id == convert(u32, SyntaxTokenId.String) { return syntax_revision_token_view(revision, "String", 6); }
++    var base = convert(u32, SyntaxTokenId.Token);
++    if parsed.id < base || convert(usize, parsed.id - base) >= revision.token_labels.length { return null; }
++    var name = revision.token_labels.data[convert(usize, parsed.id - base)];
++    return name == null ? null : syntax_revision_token_view(revision, name, sem_length(name));
++}
++
++// A token view has no productions and is neither a list nor `syntax()`.
++fn sem_syntax_token(view: SyntaxRuleView*): bool {
++    return view != null && view.count == 0 && sem_syntax_list_element(view) == null && !sem_syntax_any(view);
++}
++
+ // A list view keeps its element view in place of productions.
+ fn sem_syntax_list_element(view: SyntaxRuleView*): SyntaxRuleView* {
+     if view == null || view.count != 0 || view.alternatives == null || view.name_length < 2
+@@ -126,14 +146,6 @@ fn sem_rule_names(c: SemanticContext*, revision: FrontendRevision*, requested: S
+     return sem_ok(c) ? names : null;
+ }
+ 
+-// A token entity records its text but not which token matched it.
+-fn sem_syntax_token_target(c: SemanticContext*, node: void*, requested: SyntaxRuleView*): bool {
+-    if requested.count != 0 || sem_syntax_list_element(requested) != null || sem_syntax_any(requested) { return false; }
+-    sem_fail(c, node, sem_cat(c, "Narrowing to the token ", sem_cat(c, requested.name, sem_cat(c,
+-        " is not supported yet; give it a rule such as parse ", sem_cat(c, requested.name, sem_cat(c, "Value = ", sem_cat(c, requested.name, ";")))))));
+-    return true;
+-}
+-
+ // Narrowing and its test read the entity selected along the unit productions
+ // from the handle's entity. The query lists the rule names that select it.
+ fn sem_syntax_narrowing(c: SemanticContext*, revision: FrontendRevision*, entity: void*, value: void*, property: SyntaxProperty,
+@@ -182,7 +194,6 @@ fn sem_syntax_test(c: SemanticContext*, node: void*, expected_type: FoundationTy
+             "; no unit production selects it")))));
+         return null;
+     }
+-    if sem_syntax_token_target(c, rule, requested) { return null; }
+     var result = sem_node_result(c, node, KSyntaxProperty);
+     if result == null || !sem_syntax_narrowing(c, revision, node, value, SyntaxProperty.Selects, requested, sem_type_new(c, SBool, 0, null)) { return null; }
+     return sem_surface_expected(c, node, expected_type);
+@@ -240,7 +251,14 @@ fn sem_capture_entity(c: SemanticContext*, node: void*, tree: void*, revision: F
+     row.start = sem_node_offset(c, tree);
+     row.end = row.start + (span == null ? convert(usize, 0) : span.length);
+     row.source = c.source;
+-    var expression = sem_captured_expression(c, revision, tree, supplied);
++    // Token entities name their token through the grammar that parsed them.
++    if revision != null {
++        row.tokens = revision.token_labels.data;
++        row.token_count = revision.token_labels.length;
++    }
++    // A token capture has text and a span but no expression type; its
++    // identifier, for example, need not name anything.
++    var expression = sem_syntax_token(supplied) ? null : sem_captured_expression(c, revision, tree, supplied);
+     if expression != null {
+         if sem_operand_denotes_type(c, expression) {
+             var type = sem_type(c, expression);
+@@ -265,17 +283,26 @@ fn sem_syntax_operand_tree(node: void*): void* {
+     return sem_is(node, "CoreSyntaxOperand") ? sem_member(node, "tree") : null;
+ }
+ 
++// The operand's type names the rule or token spelled in the call. A declared
++// operand has no spelling of its own; its tree's label names its rule.
+ fn sem_syntax_operand_type(c: SemanticContext*, node: void*): FoundationType* {
+     var tree = sem_member(node, "tree");
+-    var label = sem_label(tree);
+-    var rule = tree == null ? null : syntax_revision_rule(sem_syntax_revision(c, node), label, sem_length(label));
+-    if rule == null { sem_fail(c, node, "The operand must be a visible grammar rule"); return null; }
++    var spelled = sem_member(node, "rule");
++    var name = spelled == null ? sem_label(tree) : sem_identifier(c, spelled);
++    if !sem_ok(c) { return null; }
++    var rule = tree == null ? null : sem_syntax_view(sem_syntax_revision(c, node), name, sem_length(name));
++    if rule == null { sem_fail(c, node, "The operand must be a visible grammar rule or token"); return null; }
+     return sem_type_new(c, SSyntax, 0, bits(void*, rule));
+ }
+ 
+ fn sem_syntax_operand_capture(c: SemanticContext*, node: void*, tree: void*, expected_type: FoundationType*): void* {
+     var revision = sem_syntax_revision(c, node);
+-    var type = sem_syntax_operand_type(c, node);
++    // A declared token operand is labelled with its text; the session read
++    // it as the declared token, so the declaration's type is its type.
++    var parsed = sem_match(tree);
++    var declared_token = sem_member(node, "rule") == null && parsed != null && parsed.rule == sem_maximum()
++        && expected_type != null && expected_type.scalar == SSyntax && expected_type.pointers == 0;
++    var type = declared_token ? expected_type : sem_syntax_operand_type(c, node);
+     if !sem_ok(c) || type == null { return null; }
+     var rule = bits(SyntaxRuleView*, type.record);
+     if expected_type != null && expected_type.scalar == SSyntax && expected_type.pointers == 0 {
+@@ -348,7 +375,6 @@ fn sem_syntax_operand(c: SemanticContext*, node: void*, expected_type: Foundatio
+         // A handle narrows to a rule its unit productions select; reading one
+         // that selected another alternative traps.
+         if !sem_rule_accepts(c, revision, requested_rule, source) && sem_rule_accepts(c, revision, source, requested_rule) {
+-            if sem_syntax_token_target(c, node, requested_rule) { return null; }
+             var narrowed = sem_control_node(c, node, KSyntaxProperty);
+             if narrowed == null || !sem_syntax_narrowing(c, revision, narrowed, value, SyntaxProperty.Narrow, requested_rule, expected_type) { return null; }
+             return narrowed;
+@@ -369,7 +395,7 @@ fn sem_syntax_operand(c: SemanticContext*, node: void*, expected_type: Foundatio
+     var tree = node;
+     while tree != null {
+         var label = sem_label(tree);
+-        var supplied = syntax_revision_rule(revision, label, sem_length(label));
++        var supplied = syntax_revision_rule(revision, label, sem_length(label)) ?? sem_syntax_token_entity(revision, tree);
+         if sem_rule_accepts(c, revision, requested_rule, supplied) {
+             return sem_capture_entity(c, node, tree, revision, supplied, expected_type);
+         }
+diff --git a/scaffolding/compiler/syntax_reflection.tower b/scaffolding/compiler/syntax_reflection.tower
+index 3963fe10a59aa784f87596fc7abf27e4132b6fc5..66c3f865270075f8403b587263b7b0ba73cee0fd 100644
+--- a/scaffolding/compiler/syntax_reflection.tower
++++ b/scaffolding/compiler/syntax_reflection.tower
+@@ -4,6 +4,7 @@ import foundation_types;
+ import semantic_program_types;
+ import interpreter_context_types;
+ import parser_types;
++import syntax_emission_types;
+ import .library.entity_types;
+ 
+ extern fn entity_query_count(kind: void*): usize;
+@@ -31,6 +32,11 @@ struct CapturedSyntax {
+     expression_type: FoundationType;
+     layout_type: FoundationType;
+     source: u8*; // The snapshot's source text; [start, end) is this capture.
++    // The token names of the grammar that parsed the tree, in the order that
++    // numbers their terminals; null for an unnamed token. Borrowed from the
++    // module's revision, so executors need no compiler components.
++    tokens: u8**;
++    token_count: usize;
+ }
+ 
+ // A parser entity of a captured tree and the registered capture holding it.
+@@ -144,13 +150,25 @@ fn syntax_rule_listed(names: u8*, label: u8*): bool {
      return false;
  }
  
-+// Whether a value of this type can hold an address, function or type value.
-+fn sem_staged_references(c: SemanticContext*, type: FoundationType*): bool {
-+    if type.pointers != 0 || type.scalar == SFunction || type.scalar == SType { return true; }
-+    if type.scalar != SArray && type.scalar != SStruct { return false; }
-+    var record = sem_get(type.record);
-+    if type.scalar == SArray { return sem_staged_references(c, &record.element); }
-+    foreach (var item in &record.items) {
-+        if sem_staged_references(c, &sem_get(item).type) { return true; }
-+    }
-+    return false;
+-// The first entity along the unit productions from this one whose rule the
+-// requested rule accepts: the entity a capture with that rule selects. A token
+-// is labelled with its text and has no production, so it never matches.
+-fn syntax_entity_narrow(entity: void*, names: u8*): void* {
++// Whether `names` lists the token that matched a token entity. Identifier and
++// String have fixed terminals; other named tokens are numbered from
++// SyntaxTokenId.Token in declaration order. Literal tokens have no name.
++fn syntax_token_listed(root: CapturedSyntax*, id: u32, names: u8*): bool {
++    if id == convert(u32, SyntaxTokenId.Name) { return syntax_rule_listed(names, "Identifier"); }
++    if id == convert(u32, SyntaxTokenId.String) { return syntax_rule_listed(names, "String"); }
++    var base = convert(u32, SyntaxTokenId.Token);
++    if root == null || id < base || convert(usize, id - base) >= root.token_count { return false; }
++    return syntax_rule_listed(names, root.tokens[convert(usize, id - base)]);
 +}
 +
-+// A large object starts from its byte run; only its references need stores.
-+fn sem_staged_run(entry: SemanticStagedStorage*): bool {
-+    return entry.bytes >= convert(u64, StagedByteRunMinimum);
-+}
-+
- // Record a reference stored in object `origin` for later stages' copies.
- fn sem_staged_slot(c: SemanticContext*, result: SemanticEvaluation*, origin: usize, address: u64, size: usize, slot: IMStagedSlot): bool {
-     slot.offset = convert(usize, address - result.storage.data[origin].address);
-@@ -221,7 +246,7 @@ fn sem_staged_slot(c: SemanticContext*, result: SemanticEvaluation*, origin: usi
- 
- // Build the ordinary initializer for an initialized object range. Leaves
- // without any initialized byte get no store, matching a fresh allocation.
--fn sem_staged_initializer(c: SemanticContext*, result: SemanticEvaluation*, parent: void*, type: FoundationType*, address: u64, origin: usize): void* {
-+fn sem_staged_initializer(c: SemanticContext*, result: SemanticEvaluation*, parent: void*, type: FoundationType*, address: u64, origin: usize, run: bool): void* {
-     if !sem_ok(c) { return null; }
-     var execution = sem_staged_execution(result);
-     var size = semantic_size(type);
-@@ -239,14 +264,17 @@ fn sem_staged_initializer(c: SemanticContext*, result: SemanticEvaluation*, pare
-         value.type = *type;
-         var record = sem_get(type.record);
-         var count = type.scalar == SArray ? record.length : record.items.length;
-+        // Within a byte run, leaves without references need no initializer.
-+        if run && type.scalar == SArray && !sem_staged_references(c, &record.element) { count = 0; }
-         for (var index: usize = 0; index < count && sem_ok(c); index++) {
-             var field = type.scalar == SArray ? null : record.items.data[index];
-             var element = field == null ? &record.element : &sem_get(field).type;
-+            if run && field != null && !sem_staged_references(c, element) { continue; }
-             var at = address + convert(u64, field == null ? index * semantic_size(element) : sem_get(field).byte_offset);
-             if !sem_staged_initialized(result, at, semantic_size(element)) { continue; }
-             var entry = sem_control_node(c, node, KAssign);
-             if entry == null { return null; }
--            var child = sem_staged_initializer(c, result, entry, element, at, origin);
-+            var child = sem_staged_initializer(c, result, entry, element, at, origin, run);
-             if child == null { return null; }
-             var assignment = sem_get(entry);
-             assignment.type = *element;
-@@ -322,12 +350,15 @@ fn sem_staged_build(c: SemanticContext*, result: SemanticEvaluation*): void {
-         var node = sem_control_node(c, entry.declaration, SurfaceInitializer);
-         if node == null { return; }
-         sem_get(node).type = type;
--        for (var index: usize = 0; convert(u64, index) * stride < entry.bytes && sem_ok(c); index++) {
-+        var run = sem_staged_run(&entry);
-+        // A byte run holds every scalar; only references still need stores.
-+        var extent = run && !sem_staged_references(c, &element) ? 0 : entry.bytes;
-+        for (var index: usize = 0; convert(u64, index) * stride < extent && sem_ok(c); index++) {
-             var at = entry.address + convert(u64, index) * stride;
-             if !sem_staged_initialized(result, at, semantic_size(&element)) { continue; }
-             var item = sem_control_node(c, node, KAssign);
-             if item == null { return; }
--            var child = sem_staged_initializer(c, result, item, &element, at, i);
-+            var child = sem_staged_initializer(c, result, item, &element, at, i, run);
-             if child == null { return; }
-             var assignment = sem_get(item);
-             assignment.type = element;
-@@ -409,12 +440,17 @@ fn sem_staged_declare(c: SemanticContext*, subject: void*, declaration: void*):
- 
- // Each initialized leaf entry becomes a store through a fresh chain of element
- // and field places on the module array. Such places need no temporaries.
--fn sem_staged_stores(c: SemanticContext*, declaration: void*, path: vector(void*)*, initializer: void*): void {
-+// After a byte run only addresses, function values and type values remain.
-+fn sem_staged_stores(c: SemanticContext*, declaration: void*, path: vector(void*)*, initializer: void*, references: bool): void {
-     foreach (var entry in &sem_get(initializer).items) {
-         if !sem_ok(c) || !sem_push_checked(c, path, entry) { return; }
-         var assignment = sem_get(entry);
-+        var leaf = assignment.type;
-+        var reference = leaf.pointers != 0 || leaf.scalar == SFunction || leaf.scalar == SType;
-         if sem_get(assignment.value).kind == SurfaceInitializer {
--            sem_staged_stores(c, declaration, path, assignment.value);
-+            sem_staged_stores(c, declaration, path, assignment.value, references);
-+        } else if references && (!reference || sem_get(assignment.value).constant) {
-+            // The run already holds this scalar, or the null reference's zeros.
-         } else {
-             var place = sem_control_read(c, entry, declaration);
-             foreach (var step in path) {
-@@ -445,6 +481,127 @@ fn sem_staged_stores(c: SemanticContext*, declaration: void*, path: vector(void*
++// The first entity along the unit productions from this one whose rule or
++// token the requested rule accepts: the entity a capture with that rule
++// selects. A token is labelled with its text; its terminal names its token.
++fn syntax_entity_narrow(entity: void*, names: u8*, root: CapturedSyntax*): void* {
+     for (var current = entity; current != null; current = syntax_unit_child(current)) {
+         var parsed = sem_match(current);
+-        if parsed != null && parsed.rule != ~convert(usize, 0) && syntax_rule_listed(names, parsed.label.data) { return current; }
++        if parsed == null { continue; }
++        if parsed.rule != ~convert(usize, 0) ? syntax_rule_listed(names, parsed.label.data) : syntax_token_listed(root, parsed.id, names) { return current; }
      }
+     return null;
+ }
+@@ -159,7 +177,7 @@ fn syntax_entity_narrow(entity: void*, names: u8*): void* {
+ fn syntax_entity_child(located: SyntaxCaptureEntity*, property: SyntaxProperty, name: u8*, index: usize): void* {
+     if property == SyntaxProperty.Member { return entity_child_at(located.entity, entity_member_index(located.entity, name)); }
+     if property == SyntaxProperty.Child { return entity_child_at(located.entity, index); }
+-    if property == SyntaxProperty.Narrow { return syntax_entity_narrow(located.entity, name); }
++    if property == SyntaxProperty.Narrow { return syntax_entity_narrow(located.entity, name, located.root); }
+     return null;
  }
  
-+// The value of the hex digit at `text[at]`: '0'..'9' are 48..57 and
-+// 'a'..'f' are 97..102, so the low four bits plus 9 for letters suffice.
-+fn sem_staged_nibble(c: SemanticContext*, block: void*, text: void*, at: void*): void* {
-+    var u32_type = sem_type_value(c, SU32, 0, null);
-+    var place = sem_control_node(c, block, KIndex);
-+    if place == null { return null; }
-+    sem_get(place).left = sem_control_read(c, place, text);
-+    sem_get(place).right = at;
-+    sem_get(place).indirect = true;
-+    sem_set_type(&sem_get(place).type, sem_type_new(c, SU8, 0, null));
-+    var digit = sem_control_local(c, block, sem_syntax_converted(c, block, sem_lift_snapshot(c, block, place), KConvert, &u32_type));
-+    var low = sem_lift_binary(c, block, OAnd, sem_control_read(c, block, digit), sem_surface_constant(c, block, &u32_type, 15), &u32_type);
-+    var letter = sem_lift_binary(c, block, ODiv, sem_control_read(c, block, digit), sem_surface_constant(c, block, &u32_type, 64), &u32_type);
-+    var adjust = sem_lift_binary(c, block, OMul, letter, sem_surface_constant(c, block, &u32_type, 9), &u32_type);
-+    return sem_lift_binary(c, block, OAdd, low, adjust, &u32_type);
-+}
-+
-+// `fill(destination, text, count)` writes count bytes, each spelled by two
-+// lowercase hex digits of the text.
-+fn sem_staged_fill_function(c: SemanticContext*): void* {
-+    var usize_type = sem_type_value(c, SUSize, 0, null);
-+    var u32_type = sem_type_value(c, SU32, 0, null);
-+    var bool_type = sem_type_value(c, SBool, 0, null);
-+    var void_type = sem_type_value(c, SVoid, 0, null);
-+    var names: u8*[3] = { "destination", "text", "count" };
-+    var types: FoundationType[3] = default;
-+    types[0] = sem_type_value(c, SU8, 1, null);
-+    types[1] = types[0];
-+    types[2] = usize_type;
-+    var parameters: void*[3] = default;
-+    var body: void* = null;
-+    var function = sem_syntax_function(c, &void_type, &names[0], &types[0], 3, &parameters[0], &body);
-+    if function == null { return null; }
-+    var saved = c.current;
-+    c.current = function;
-+    defer { c.current = saved; }
-+    for (var i: usize = 0; i < 3; i++) { sem_add_local(c, parameters[i]); }
-+    var position = sem_control_local(c, body, sem_surface_constant(c, body, &usize_type, 0));
-+    var loop_node = sem_control_node(c, body, KLoop);
-+    var inner = sem_control_node(c, loop_node, KBlock);
-+    if !sem_ok(c) || inner == null { return null; }
-+    sem_get(loop_node).body = inner;
-+    sem_lift_append(c, body, loop_node);
-+    var stop = sem_lift_binary(c, inner, OGe, sem_control_read(c, inner, position), sem_control_read(c, inner, parameters[2]), &bool_type);
-+    var leave = sem_control_node(c, inner, KBlock);
-+    if !sem_ok(c) || leave == null { return null; }
-+    sem_lift_append(c, leave, sem_control_node(c, leave, KBreak));
-+    sem_control_branch(c, inner, stop, leave);
-+    var at = sem_control_local(c, inner, sem_lift_binary(c, inner, OMul, sem_control_read(c, inner, position), sem_surface_constant(c, inner, &usize_type, 2), &usize_type));
-+    var high = sem_staged_nibble(c, inner, parameters[1], sem_control_read(c, inner, at));
-+    var next = sem_lift_binary(c, inner, OAdd, sem_control_read(c, inner, at), sem_surface_constant(c, inner, &usize_type, 1), &usize_type);
-+    var low = sem_staged_nibble(c, inner, parameters[1], next);
-+    var scaled = sem_lift_binary(c, inner, OMul, high, sem_surface_constant(c, inner, &u32_type, 16), &u32_type);
-+    var combined = sem_lift_binary(c, inner, OAdd, scaled, low, &u32_type);
-+    var byte = sem_syntax_converted(c, inner, combined, KConvert, sem_type_new(c, SU8, 0, null));
-+    var place = sem_control_node(c, inner, KIndex);
-+    if !sem_ok(c) || place == null { return null; }
-+    sem_get(place).left = sem_control_read(c, place, parameters[0]);
-+    sem_get(place).right = sem_control_read(c, place, position);
-+    sem_get(place).indirect = true;
-+    sem_set_type(&sem_get(place).type, sem_type_new(c, SU8, 0, null));
-+    sem_lift_store(c, inner, place, byte);
-+    var advanced = sem_lift_binary(c, inner, OAdd, sem_control_read(c, inner, position), sem_surface_constant(c, inner, &usize_type, 1), &usize_type);
-+    sem_lift_store(c, inner, sem_control_read(c, inner, position), advanced);
-+    return sem_ok(c) ? function : null;
-+}
-+
-+// Module statements fill an object's bytes from its snapshot, one call per
-+// chunk, so each literal stays well below the array length limit when an
-+// optimizing backend reconstructs it.
-+fn sem_staged_fill(c: SemanticContext*, fill: void*, entry: SemanticStagedStorage*): void {
-+    var root = c.program.root;
-+    var bytes_type = sem_type_value(c, SU8, 1, null);
-+    var usize_type = sem_type_value(c, SUSize, 0, null);
-+    var address = sem_control_node(c, root, KAddress);
-+    if address == null { return; }
-+    sem_get(address).value = sem_control_read(c, address, entry.declaration);
-+    sem_set_type(&sem_get(address).type, &sem_get(entry.declaration).type);
-+    sem_get(address).type.pointers++;
-+    var cast = sem_control_node(c, root, KBits);
-+    if cast == null { return; }
-+    sem_get(cast).value = address;
-+    sem_set_type(&sem_get(cast).type, &bytes_type);
-+    var destination = sem_control_local(c, root, cast);
-+    var text: vector(u8) = default;
-+    defer vector_dispose(&text);
-+    for (var start: usize = 0; start < entry.data.length && sem_ok(c); start += StagedByteRunChunk) {
-+        var count = entry.data.length - start < StagedByteRunChunk ? entry.data.length - start : StagedByteRunChunk;
-+        text.length = 0;
-+        if !vector_reserve(&text, count * 2 + 1) { sem_type_resource(c, root, WorkBudgetError.Memory); return; }
-+        for (var i: usize = 0; i < count; i++) { sem_syntax_hex_append(&text, convert(u64, entry.data.data[start + i]), 2); }
-+        vector_push(&text, 0);
-+        var at = sem_control_read(c, root, destination);
-+        if start != 0 {
-+            var place = sem_control_node(c, root, KIndex);
-+            if place == null { return; }
-+            sem_get(place).left = sem_control_read(c, place, destination);
-+            sem_get(place).right = sem_surface_constant(c, place, &usize_type, convert(u64, start));
-+            sem_get(place).indirect = true;
-+            sem_set_type(&sem_get(place).type, sem_type_new(c, SU8, 0, null));
-+            var offset = sem_control_node(c, root, KAddress);
-+            if offset == null { return; }
-+            sem_get(offset).value = place;
-+            sem_set_type(&sem_get(offset).type, &bytes_type);
-+            at = sem_lift_snapshot(c, root, offset);
+@@ -180,9 +198,9 @@ fn syntax_entity_fact(located: SyntaxCaptureEntity*, property: SyntaxProperty, n
+         *bits_value = syntax_entity_identity(&item);
+         return true;
+     }
+-    if property == SyntaxProperty.Selects { *bits_value = convert(u64, syntax_entity_narrow(located.entity, name) != null); return true; }
++    if property == SyntaxProperty.Selects { *bits_value = convert(u64, syntax_entity_narrow(located.entity, name, located.root) != null); return true; }
+     if property == SyntaxProperty.Narrow {
+-        var narrowed: SyntaxCaptureEntity = { entity: syntax_entity_narrow(located.entity, name), root: located.root };
++        var narrowed: SyntaxCaptureEntity = { entity: syntax_entity_narrow(located.entity, name, located.root), root: located.root };
+         if narrowed.entity == null { return false; }
+         *bits_value = syntax_entity_identity(&narrowed);
+         return true;
+diff --git a/scaffolding/compiler/syntax_session_scan.tower b/scaffolding/compiler/syntax_session_scan.tower
+index ecbc80b4f26350c2e8b4c5a9701ad2497e43c1e0..315592a35fdb17cd1354fba61cf75cf0c6ac5ea4 100644
+--- a/scaffolding/compiler/syntax_session_scan.tower
++++ b/scaffolding/compiler/syntax_session_scan.tower
+@@ -283,21 +283,18 @@ fn syntax_session_operand_tree(stream: ParserStream*, value: SyntaxSession*, nam
+     *declined = false;
+     var outer = value.pins.version;
+     if syntax_revision_rule(outer.grammar, name.data, name.length) == null {
++        // A token operand is the one token the module's lexer reads next.
++        if syntax_revision_token_view(outer.grammar, name.data, name.length) != null {
++            return syntax_session_operand_token(stream, value, name, speculative, declined);
 +        }
-+        var literal = sem_control_node(c, root, KString);
-+        if !sem_ok(c) || literal == null { return; }
-+        sem_get(literal).type = bytes_type;
-+        if !sem_set_name(c, sem_get(literal), text.data) { return; }
-+        var call = sem_control_node(c, root, KCall);
-+        if call == null { return; }
-+        var value = sem_get(call);
-+        value.binding = fill;
-+        sem_set_type(&value.type, sem_type_new(c, SVoid, 0, null));
-+        if !sem_push_checked(c, &value.items, at) || !sem_push_checked(c, &value.items, literal)
-+            || !sem_push_checked(c, &value.items, sem_surface_constant(c, call, &usize_type, convert(u64, count))) { return; }
-+        sem_lift_append(c, root, call);
-+    }
-+}
-+
- // Generated storage and its initialization precede every module statement.
- // Evaluations publish in job order and objects in discovery order, so names
- // and layout do not depend on worker scheduling.
-@@ -468,11 +625,16 @@ fn sem_staged_storage_publish(c: SemanticContext*): void {
+         var message: vector(u8);
+         vector_init(&message);
+         defer vector_dispose(&message);
+-        var prefix = "syntax(Rule, operand) needs a grammar rule; '";
+-        var suffix = "' is not a visible rule";
+-        var known = bytes_assign_text(&message, prefix, syntax_text_length(prefix)) && bytes_append(&message, name.data, name.length);
+-        // A token has no production to root a parser at; a one-token rule does.
+-        if syntax_revision_token_view(outer.grammar, name.data, name.length) != null {
+-            var lexical = "' is a token; give it a rule such as parse ";
+-            known &&= bytes_append(&message, lexical, syntax_text_length(lexical)) && bytes_append(&message, name.data, name.length)
+-                && bytes_append(&message, "Value = ", 8) && bytes_append(&message, name.data, name.length) && bytes_append(&message, ";", 2);
+-        } else {
+-            known &&= bytes_append(&message, suffix, syntax_text_length(suffix) + 1);
+-        }
+-        return syntax_session_operand_fail(stream, value, offset, known ? message.data : "syntax(Rule, operand) needs a visible grammar rule");
++        var prefix = "syntax(Rule, operand) needs a grammar rule or token; '";
++        var suffix = "' is not visible";
++        var known = bytes_assign_text(&message, prefix, syntax_text_length(prefix)) && bytes_append(&message, name.data, name.length)
++            && bytes_append(&message, suffix, syntax_text_length(suffix) + 1);
++        return syntax_session_operand_fail(stream, value, offset, known ? message.data : "syntax(Rule, operand) needs a visible grammar rule or token");
      }
-     var path = sem_list(c);
-     if !sem_ok(c) { return; }
-+    var fill: void* = null;
-     foreach (var job in &c.evaluation_jobs) {
-         var result = bits(SemanticEvaluation*, job);
-         if result.storage.length == 0 || !result.ready.ready || result.ready.failed { continue; }
-         foreach (var &entry in &result.storage) {
--            if entry.object && entry.value != null { sem_staged_stores(c, entry.declaration, path, entry.value); }
-+            if !entry.object || entry.value == null { continue; }
-+            var run = sem_staged_run(entry);
-+            if run && fill == null { fill = sem_staged_fill_function(c); }
-+            if run { sem_staged_fill(c, fill, entry); }
-+            sem_staged_stores(c, entry.declaration, path, entry.value, run);
-         }
-     }
-     foreach (var job in &c.evaluation_jobs) {
-diff --git a/scaffolding/tests/comptime_aggregate_checks_test.tower b/scaffolding/tests/comptime_aggregate_checks_test.tower
-index e350572e11df2d6f472ff7ad7bec49f00361c2a5..6ab123e332cfa0fe413b8f0fe74cf4dc6683ecb3 100644
---- a/scaffolding/tests/comptime_aggregate_checks_test.tower
-+++ b/scaffolding/tests/comptime_aggregate_checks_test.tower
-@@ -26,8 +26,8 @@ fn comptime_aggregate_source_tests(modules: void*, root: u8*, filename: u8*): vo
-         execution_compile(&graph, source.data, width, modules);
-         execution_compile(&fast, source.data, width, modules);
-         execution_check(execution_session_start(&graph) && execution_session_fast(&fast), "Staged aggregate engines start");
--        execution_run(&graph, 1000, 100000);
--        execution_run(&fast, 1000, 100000);
-+        execution_run(&graph, 1000, 2000000);
-+        execution_run(&fast, 1000, 2000000);
-         execution_same(&graph, &fast);
-         execution_check(graph.machine.done && graph.error.length == 0 && execution_text(&graph.output, "0\n"), "Staged aggregate values and relocations");
-         execution_roundtrip(&graph, modules, false);
-@@ -54,6 +54,7 @@ fn aggregate_reject_uninitialized(modules: void*, root: u8*): void {
- fn staged_storage_values(modules: void*, root: u8*): void {
-     comptime_aggregate_source_tests(modules, root, "/tests/comptime_storage.tower");
-     comptime_aggregate_source_tests(modules, root, "/tests/comptime_storage_stages.tower");
-+    comptime_aggregate_source_tests(modules, root, "/tests/comptime_storage_runs.tower");
+     var error = WorkBudgetError.None;
+     var version = syntax_session_operand_version(value, name, &error);
+@@ -369,6 +366,34 @@ fn syntax_session_operand_tree(stream: ParserStream*, value: SyntaxSession*, nam
+     return tree;
  }
  
- fn aggregate_reject_raw_pointer(modules: void*, root: u8*): void {
-diff --git a/scaffolding/tests/comptime_storage_runs.tower b/scaffolding/tests/comptime_storage_runs.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..b46edd072b187c38afccd849a6c09bfd4a82739a
---- /dev/null
-+++ b/scaffolding/tests/comptime_storage_runs.tower
-@@ -0,0 +1,56 @@
-+import tower;
-+
-+// Objects of 256 bytes or more start from hex-encoded byte runs, 4 KiB per
-+// fill call; only their addresses and function values are separate stores.
-+struct Node { value: i32; next: Node*; apply: function(i32, i32); }
-+
-+fn pattern(n: usize): u8* {
-+    var p = alloc(u8, n);
-+    for (var i: usize = 0; i < n; i++) { p[i] = convert(u8, i & 255); }
-+    return p;
-+}
-+fn constant(n: usize, value: u8): u8* {
-+    var p = alloc(u8, n);
-+    fill(p, value, n);
-+    p[n - 1] = 9;
-+    return p;
-+}
-+fn twice(x: i32): i32 { return x * 2; }
-+fn ring(n: i32): Node* {
-+    var nodes = alloc(Node, convert(usize, n));
-+    for (var i: i32 = 0; i < n; i++) {
-+        var at = convert(usize, i);
-+        nodes[at] = { value: i, next: &nodes[convert(usize, (i + 1) % n)], apply: i % 2 == 0 ? twice : null };
++// The next token, when its terminal is the named token's. A speculative read
++// of another token declines; an explicit operand reports it.
++fn syntax_session_operand_token(stream: ParserStream*, value: SyntaxSession*, name: vector(u8)*, speculative: bool, declined: bool*): void* {
++    var wanted = syntax_emission_terminal(bits(SyntaxEmission*, value.pins.version.emission), name.data);
++    var start = value.cursor;
++    var token_id: u32 = 0;
++    var token_start: usize = 0;
++    var token_length: usize = 0;
++    var input: SyntaxScanInput;
++    syntax_session_scan_input(value, value.cursor, &value.highlights, null, &input);
++    var lexed = syntax_session_read(stream, value, &input, &token_id, &token_start, &token_length);
++    if lexed == null { return null; }
++    if token_id == wanted { return lexed; }
++    entity_release(lexed);
++    if speculative {
++        syntax_session_rewind(value, start);
++        *declined = true;
++        return null;
 +    }
-+    return &nodes[1];
-+}
-+fn sum(p: u8*, n: usize): u32 {
-+    var total: u32 = 0;
-+    for (var i: usize = 0; i < n; i++) { total += convert(u32, p[i]); }
-+    return total;
-+}
-+fn small(): i32* {
-+    var p = alloc(i32, 4);
-+    for (var i = 0; i < 4; i++) { p[i] = i * 3; }
-+    return p;
++    var message: vector(u8);
++    vector_init(&message);
++    defer vector_dispose(&message);
++    var known = bytes_assign_text(&message, "Expected a ", 11) && bytes_append(&message, name.data, name.length)
++        && bytes_append(&message, " token in the operand of syntax(", 32) && bytes_append(&message, name.data, name.length)
++        && bytes_append(&message, ", ...)", 7);
++    return syntax_session_operand_fail(stream, value, token_start, known ? message.data : "Expected the named token in the operand");
 +}
 +
-+var bytes = comptime(pattern(1024));
-+var large = comptime(constant(5000, 7));
-+var nodes = comptime(ring(24));
-+var staged_sum = comptime(sum(bytes, 1024));
-+var later = comptime(sum(large, 8));
-+var few = comptime(small());
-+
-+var failures = 0;
-+if bytes[0] != 0 || bytes[255] != 255 || bytes[256] != 0 || bytes[1023] != 255 { failures++; }
-+if large[0] != 7 || large[4095] != 7 || large[4096] != 7 || large[4999] != 9 { failures++; }
-+var total = 0;
-+var at = nodes;
-+for (var i = 0; i < 24; i++) {
-+    total += at.value;
-+    at = at.next;
-+}
-+if total != 276 || at != nodes || nodes.value != 1 || nodes.next.apply(21) != 42 || nodes.apply != null { failures++; }
-+if staged_sum != 130560 || later != 56 || few[3] != 9 { failures++; }
-+print(failures);
-diff --git a/scaffolding/tests/execution_core.tower b/scaffolding/tests/execution_core.tower
-index 040742170bdc90d0c0830cc267e036ba728bcbb5..b3e6e7228538718cf8937c486ef971c30e588f95 100644
---- a/scaffolding/tests/execution_core.tower
-+++ b/scaffolding/tests/execution_core.tower
-@@ -235,9 +235,10 @@ fn execution_structure_binding_tests(modules: void*): void {
+ // The whole call becomes one SyntaxOperand token: a CoreSyntaxOperand node
+ // holding the call's own tokens and, as its `tree` member, the operand's tree.
+ fn syntax_session_operand(stream: ParserStream*, value: SyntaxSession*, id: u32*, start: usize*, length: usize*): void* {
+@@ -443,6 +468,8 @@ fn syntax_session_unit_reaches(grammar: FrontendRevision*, from: u8*, from_lengt
+             if sequence == null || sequence.items.length != 1 { continue; }
+             var term = bits(SyntaxNode*, compiler_node_get(sequence.items.data[0], CompilerSyntax));
+             if term == null || term.literal || term.repetition != 0 { continue; }
++            // A token is reached through a production that is only that token.
++            if term.text.length == to_length && bytes_compare(term.text.data, to_length, to, to_length) == 0 { return true; }
+             var child = syntax_revision_rule(grammar, term.text.data, term.text.length);
+             var known = child == null;
+             for (var k: usize = 0; !known && k < pending.length; k++) { known = pending.data[k] == bits(void*, child); }
+@@ -471,7 +498,7 @@ fn syntax_session_declared_ready(value: SyntaxSession*): bool {
+     var name = &value.source[rule.start];
+     var length = rule.end - rule.start;
+     var grammar = value.pins.version.grammar;
+-    return syntax_revision_rule(grammar, name, length) != null
++    return (syntax_revision_rule(grammar, name, length) != null || syntax_revision_token_view(grammar, name, length) != null)
+         && !syntax_session_unit_reaches(grammar, name, length, "TowerExpression", 15)
+         && !syntax_session_unit_reaches(grammar, "TowerExpression", 15, name, length);
+ }
+diff --git a/scaffolding/tests/execution_syntax_snapshot.tower b/scaffolding/tests/execution_syntax_snapshot.tower
+index bcc447ab541fabd08b81da47e6c2fc00a667794c..b3736a87d9b70fcbae9f703bec13a2b5f0f40b81 100644
+--- a/scaffolding/tests/execution_syntax_snapshot.tower
++++ b/scaffolding/tests/execution_syntax_snapshot.tower
+@@ -73,7 +73,7 @@ fn check_captured_member(session: ExecutionSession*, other: ExecutionSession*):
+ }
  
- // Storage reached from staged results: shared and cyclic edges, literals,
- // callbacks and interior addresses on both engines and pointer widths. Later
--// stages read that storage and keep its identity.
-+// stages read that storage and keep its identity; large objects use byte runs.
- fn execution_staged_storage_tests(modules: void*): void {
--    var sources: u8*[2] = { "import tower; import tests.comptime_storage;", "import tower; import tests.comptime_storage_stages;" };
-+    var sources: u8*[3] = { "import tower; import tests.comptime_storage;", "import tower; import tests.comptime_storage_stages;",
-+        "import tower; import tests.comptime_storage_runs;" };
-     for (var i: usize = 0; i < countof(sources); i++) {
-         var source = sources[i];
-         var graph: ExecutionSession = default;
-@@ -247,8 +248,9 @@ fn execution_staged_storage_tests(modules: void*): void {
-         execution_compile(&graph, source, 4, modules);
-         execution_compile(&fast, source, 8, modules);
-         execution_check(execution_session_start(&graph) && execution_session_fast(&fast), "Staged storage engines start");
--        execution_run(&graph, 1000, 100000);
--        execution_run(&fast, 1000, 100000);
-+        // Byte runs decode at startup, about 20 steps per byte.
-+        execution_run(&graph, 1000, 2000000);
-+        execution_run(&fast, 1000, 2000000);
-         execution_check(execution_text(&graph.output, "0\n") && execution_text(&fast.output, "0\n"),
-             "Graph and Fast keep relocated staged storage identities");
-         execution_roundtrip(&graph, modules, false);
+ fn execution_syntax_snapshot_tests(modules: void*): void {
+-    var source = "import tower; import tests.syntax_snapshot_member as json; print(json.member_length()); print(json.member_child_count(1)); print(json.member_child_count(3)); print(comptime(json.member_child_count(1))); print(comptime(json.member_child_count(3))); print(json.staged_list_counts()); print(json.entry_checks()); print(json.member_token_lengths()); print(comptime(json.member_token_lengths())); print(json.snapshot_checks()); print(json.list_checks()); print(json.narrowing_checks() * 100 + comptime(json.narrowing_checks())); print(json.tower_operands() * 1000 + comptime(json.tower_operands())); print(json.contextual_checks() * 1000 + comptime(json.contextual_checks()));";
++    var source = "import tower; import tests.syntax_snapshot_member as json; print(json.member_length()); print(json.member_child_count(1)); print(json.member_child_count(3)); print(comptime(json.member_child_count(1))); print(comptime(json.member_child_count(3))); print(json.staged_list_counts()); print(json.entry_checks()); print(json.member_token_lengths()); print(comptime(json.member_token_lengths())); print(json.snapshot_checks()); print(json.list_checks()); print(json.narrowing_checks() * 100 + comptime(json.narrowing_checks())); print(json.tower_operands() * 1000 + comptime(json.tower_operands())); print(json.contextual_checks() * 1000 + comptime(json.contextual_checks())); print(json.token_checks()); print(comptime(json.token_checks()));";
+     var graph: ExecutionSession = default;
+     var fast: ExecutionSession = default;
+     defer execution_session_close(&graph);
+@@ -85,9 +85,9 @@ fn execution_syntax_snapshot_tests(modules: void*): void {
+     execution_check(execution_session_fast(&fast), "Prepare the Fast syntax consumer");
+     execution_run(&graph, 1000, 100000);
+     execution_run(&fast, 1000, 100000);
+-    var output = "12\n5\n2\n5\n2\n52\n4151\n35\n35\n7\n415014\n5555\n111111\n413413\n";
++    var output = "12\n5\n2\n5\n2\n52\n4151\n35\n35\n7\n415014\n5555\n111111\n413413\n1402155\n1402155\n";
+     execution_check(execution_text(&graph.output, output) && execution_text(&fast.output, output),
+-        "Graph, Fast, comptime and relocated snapshots read and narrow the selected JSON captures, members and text");
++        "Graph, Fast, comptime and relocated snapshots read and narrow the selected JSON captures, members, tokens and text");
+     // A walk over syntax() children is its own program: it reaches every
+     // descendant of the program's captures.
+     var walk_source = "import tower; import tests.syntax_walk as walk; print(walk.walk_checks() * 1000 + comptime(walk.walk_checks())); print(walk.deep_checks() * 10000 + comptime(walk.deep_checks())); print(walk.list_checks()); print(comptime(walk.list_checks()));";
+diff --git a/scaffolding/tests/semantic_invalid/staged_rejections_test.tower b/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
+index d3d4616df73cc68e681a9887ffa4394d3ce3572d..1f0fbcae596327c62453d0817f96f559cb0552d0 100644
+--- a/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
++++ b/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
+@@ -130,10 +130,10 @@ test() {
+     check_fixture_rejection("tests/semantic_invalid/syntax_member_conflict.tower", "syntax_member_conflict.expected", 169, 5, 59);
+     check_fixture_rejection("tests/semantic_invalid/syntax_test_never.tower", "syntax_test_never.expected", 128, 4, 63);
+     check_fixture_rejection("tests/semantic_invalid/syntax_test_always.tower", "syntax_test_always.expected", 118, 4, 57);
+-    check_fixture_rejection("tests/semantic_invalid/syntax_narrow_token.tower", "syntax_narrow_token.expected", 100, 3, 56);
++    check_fixture_rejection("tests/semantic_invalid/syntax_narrow_token.tower", "syntax_narrow_token.expected", 104, 3, 60);
+     check_fixture_rejection("tests/semantic_invalid/syntax_narrow_mismatch.tower", "syntax_narrow_mismatch.expected", 242, 7, 13);
+     check_fixture_rejection("tests/semantic_invalid/syntax_operand_rule.tower", "syntax_operand_rule.expected", 22, 2, 9);
+-    check_fixture_rejection("tests/semantic_invalid/syntax_operand_token.tower", "syntax_operand_token.expected", 22, 2, 9);
++    check_fixture_rejection("tests/semantic_invalid/syntax_operand_token.tower", "syntax_operand_token.expected", 37, 2, 24);
+     check_fixture_rejection("tests/semantic_invalid/syntax_operand_parse.tower", "syntax_operand_parse.expected", 78, 3, 25);
+     check_fixture_rejection("tests/semantic_invalid/syntax_operand_position.tower", "syntax_operand_position.expected", 88, 4, 5);
+     check_fixture_rejection("tests/semantic_invalid/syntax_declared_parse.tower", "syntax_declared_parse.expected", 79, 3, 26);
+diff --git a/scaffolding/tests/semantic_invalid/syntax_narrow_token.expected b/scaffolding/tests/semantic_invalid/syntax_narrow_token.expected
+index 705aa821e46025b1c4150cb73fa2f32b829602ad..9a2b1a619ce93cbc3b9cecc468eb6ab07e25e243 100644
+--- a/scaffolding/tests/semantic_invalid/syntax_narrow_token.expected
++++ b/scaffolding/tests/semantic_invalid/syntax_narrow_token.expected
+@@ -1 +1 @@
+-Narrowing to the token String is not supported yet; give it a rule such as parse StringValue = String;
+\ No newline at end of file
++Expected syntax(Identifier), got syntax(Value)
+\ No newline at end of file
+diff --git a/scaffolding/tests/semantic_invalid/syntax_narrow_token.tower b/scaffolding/tests/semantic_invalid/syntax_narrow_token.tower
+index dad6d2e1e8767c028650228b8637aeeded9144e9..7d1861eeebac8a10ea5b6499ab96a6c3d7c8f88a 100644
+--- a/scaffolding/tests/semantic_invalid/syntax_narrow_token.tower
++++ b/scaffolding/tests/semantic_invalid/syntax_narrow_token.tower
+@@ -1,3 +1,3 @@
+ import tower;
+ parse Value = String | Number;
+-fn text(value: syntax(Value)): syntax(String) { return value; }
++fn text(value: syntax(Value)): syntax(Identifier) { return value; }
+diff --git a/scaffolding/tests/semantic_invalid/syntax_operand_rule.expected b/scaffolding/tests/semantic_invalid/syntax_operand_rule.expected
+index ee7d2fe73968ff19f1f149aec1dee3489509251d..36ac17b2a1f5c230f7bb26b662a531745149481b 100644
+--- a/scaffolding/tests/semantic_invalid/syntax_operand_rule.expected
++++ b/scaffolding/tests/semantic_invalid/syntax_operand_rule.expected
+@@ -1 +1 @@
+-syntax(Rule, operand) needs a grammar rule; 'Missing' is not a visible rule
+\ No newline at end of file
++syntax(Rule, operand) needs a grammar rule or token; 'Missing' is not visible
+\ No newline at end of file
+diff --git a/scaffolding/tests/semantic_invalid/syntax_operand_token.expected b/scaffolding/tests/semantic_invalid/syntax_operand_token.expected
+index cbaac7e879704cb151e8c48e3ba09d3d90af8e58..c295696bd7230cfcc87ca1a8a210571350f342aa 100644
+--- a/scaffolding/tests/semantic_invalid/syntax_operand_token.expected
++++ b/scaffolding/tests/semantic_invalid/syntax_operand_token.expected
+@@ -1 +1 @@
+-syntax(Rule, operand) needs a grammar rule; 'String' is a token; give it a rule such as parse StringValue = String;
+\ No newline at end of file
++Expected a String token in the operand of syntax(String, ...)
+\ No newline at end of file
+diff --git a/scaffolding/tests/semantic_invalid/syntax_operand_token.tower b/scaffolding/tests/semantic_invalid/syntax_operand_token.tower
+index a533f5a12e9374d8e78e5f1a867c32ab4bba166c..dc7c69be5f60790a3e28b3b4005eaac948f9a698 100644
+--- a/scaffolding/tests/semantic_invalid/syntax_operand_token.tower
++++ b/scaffolding/tests/semantic_invalid/syntax_operand_token.tower
+@@ -1,2 +1,2 @@
+ import tower;
+-var x = syntax(String, "abc");
++var x = syntax(String, 12);
+diff --git a/scaffolding/tests/syntax_snapshot_member.tower b/scaffolding/tests/syntax_snapshot_member.tower
+index 1c3a65c20b6fdc2ed4c4b39492bc7aa0e1e31ad9..d039ad20c09f30946299ab5c8b37b749ae03bd23 100644
+--- a/scaffolding/tests/syntax_snapshot_member.tower
++++ b/scaffolding/tests/syntax_snapshot_member.tower
+@@ -138,6 +138,26 @@ fn list_checks(): usize {
+     return list_lengths(syntax(JsonList, ["ab" 7 "cde"])) * 1000 + comptime(staged_list_lengths());
+ }
+ 
++// A token handle narrows by the token that matched it, and
++// syntax(Token, operand) reads one token with the module's lexer.
++fn token_kind(text: syntax(JsonText)): usize {
++    if text is syntax(String) {
++        var quoted: syntax(String) = text;
++        return 10 + syntax_info(quoted).source_end - syntax_info(quoted).source_start;
++    }
++    return text is syntax(Number) ? 2 : 0;
++}
++
++fn token_checks(): usize {
++    var list = syntax(JsonList, ["ab" 7 "cde"]);
++    var items: syntax(JsonText*) = list.items;
++    var total: usize = 0;
++    for (var i: usize = 0 .. syntax_info(items).child_count) { total = total * 100 + token_kind(items[i]); }
++    var quoted = syntax(String, "xyz");
++    var wide: syntax(JsonText) = quoted;
++    return total * 10 + token_kind(wide) - 10;
++}
++
+ // syntax(Rule, operand) reads its operand with any visible rule, Tower's included.
+ fn tower_operands(): usize {
+     var statement = syntax(Statement, return (1 + 2) * 3;);

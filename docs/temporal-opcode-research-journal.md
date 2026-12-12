@@ -218099,3 +218099,58 @@ Foundation is identical at 1-8 workers and re-emits identically. Writing
 every chunk at offset zero makes it fail. `core-static`, `aggregate-stages`
 and `tower-comptime-aggregate-direct-jobs-1/4` pass; their step limit rose
 from 100,000 to 2,000,000, which only matters for runs that are not done.
+
+### Token kinds for syntax handles
+
+Owner direction, 2026-12-12: complete "a capture selects any visible grammar
+rule" for lexer tokens. Narrowing to `syntax(String)` was diagnosed as
+unsupported because a parsed token records its text, not its token, and
+`syntax(String, "abc")` asked for a one-token rule.
+
+Finding: a token entity's `ParserMatchData.id` is its terminal. The emission
+numbers named tokens from its input token list, which is the revision's
+token declarations in order: Identifier and String are the fixed
+`SyntaxTokenId.Name` and `SyntaxTokenId.String`, the others
+`SyntaxTokenId.Token + index`. So the construct's revision alone names any
+token entity; no emission is needed after parsing.
+
+Implemented:
+- Each capture row borrows its revision's token declarations.
+  `syntax_entity_narrow` checks a token at the end of a unit chain by its
+  terminal, which serves compile-time facts, staged evaluation and generated
+  run-time lookups. The "not supported yet" rejection is gone.
+- `syntax(Token, operand)` reads one token with the module's lexer and
+  requires its terminal; a wrong token is reported at that token.
+- The contextual `var h: syntax(Token) = ...` reads a token that Tower
+  expressions do not reach. The unit-reach walk now also finds a token named
+  by a one-term production, so String, Number and Identifier stay
+  expressions.
+- An implicit capture accepts the token at the end of an expression's unit
+  productions, so `var text: syntax(String) = "plain";` works.
+- Token captures carry no expression type; `syntax(Identifier, word)` need
+  not name anything in scope.
+
+The first full qualification of this change failed in the bootstrap
+comparison: `syntax_reflection` is compiled into the interpreter units, and
+reading token declarations through `compiler_node_get` gave them a runtime
+dependency they must not have ("Unexpected runtime dependency:
+compiler_node_get"). Each revision now also keeps `token_labels`, its token
+names in declaration order (null for an unnamed token), built with its token
+views; capture rows borrow that array, and `llvm-nm` shows no
+`compiler_node_get` in the native or browser interpreter unit.
+
+Evidence: `token_checks` in the JSON snapshot fixture narrows a list of
+String and Number items, widens `syntax(String, "xyz")` to `JsonText` and
+back. It prints 1402155 at run time and in a stage, on Graph and Fast at 4
+and 8 bytes (`core-static`). Probes cover a DSL `Hex` token through the
+declared, explicit and widened forms, Identifier narrowing through Tower's
+expression grammar, and wasm32. Making token matching always false turns
+`token_checks` into an underflowed value. The rejection fixtures
+`syntax_narrow_token` (a token the rule never selects), `syntax_operand_token`
+(a Number where a String token is expected) and `syntax_operand_rule` (new
+wording) replace the former token rejections; the 32 fixture diagnostics,
+`aggregate-stages`, `tower-comptime-aggregate-direct-jobs-1/4`,
+`tower-staged-capture-identity`, `tower-format` and `tower-counted-loops-4`
+pass. Callgrind (`--jobs 1 --emit foundation`): `structs` 2,575,121,850 ->
+2,575,192,075; the HEAD JSON snapshot module 10,841,583,220 ->
+10,841,382,027 with identical output.

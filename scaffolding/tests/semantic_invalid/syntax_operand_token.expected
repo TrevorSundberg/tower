@@ -1,1 +1,1 @@
-syntax(Rule, operand) needs a grammar rule; 'String' is a token; give it a rule such as parse StringValue = String;
+Expected a String token in the operand of syntax(String, ...)

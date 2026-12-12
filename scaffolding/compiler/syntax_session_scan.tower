@@ -283,21 +283,18 @@ fn syntax_session_operand_tree(stream: ParserStream*, value: SyntaxSession*, nam
     *declined = false;
     var outer = value.pins.version;
     if syntax_revision_rule(outer.grammar, name.data, name.length) == null {
+        // A token operand is the one token the module's lexer reads next.
+        if syntax_revision_token_view(outer.grammar, name.data, name.length) != null {
+            return syntax_session_operand_token(stream, value, name, speculative, declined);
+        }
         var message: vector(u8);
         vector_init(&message);
         defer vector_dispose(&message);
-        var prefix = "syntax(Rule, operand) needs a grammar rule; '";
-        var suffix = "' is not a visible rule";
-        var known = bytes_assign_text(&message, prefix, syntax_text_length(prefix)) && bytes_append(&message, name.data, name.length);
-        // A token has no production to root a parser at; a one-token rule does.
-        if syntax_revision_token_view(outer.grammar, name.data, name.length) != null {
-            var lexical = "' is a token; give it a rule such as parse ";
-            known &&= bytes_append(&message, lexical, syntax_text_length(lexical)) && bytes_append(&message, name.data, name.length)
-                && bytes_append(&message, "Value = ", 8) && bytes_append(&message, name.data, name.length) && bytes_append(&message, ";", 2);
-        } else {
-            known &&= bytes_append(&message, suffix, syntax_text_length(suffix) + 1);
-        }
-        return syntax_session_operand_fail(stream, value, offset, known ? message.data : "syntax(Rule, operand) needs a visible grammar rule");
+        var prefix = "syntax(Rule, operand) needs a grammar rule or token; '";
+        var suffix = "' is not visible";
+        var known = bytes_assign_text(&message, prefix, syntax_text_length(prefix)) && bytes_append(&message, name.data, name.length)
+            && bytes_append(&message, suffix, syntax_text_length(suffix) + 1);
+        return syntax_session_operand_fail(stream, value, offset, known ? message.data : "syntax(Rule, operand) needs a visible grammar rule or token");
     }
     var error = WorkBudgetError.None;
     var version = syntax_session_operand_version(value, name, &error);
@@ -367,6 +364,34 @@ fn syntax_session_operand_tree(stream: ParserStream*, value: SyntaxSession*, nam
     var detached = entity_attach_result(tree, null, null);
     if detached != WorkBudgetError.None { entity_release(tree); parser_stream_resource_fail(stream, detached); return null; }
     return tree;
+}
+
+// The next token, when its terminal is the named token's. A speculative read
+// of another token declines; an explicit operand reports it.
+fn syntax_session_operand_token(stream: ParserStream*, value: SyntaxSession*, name: vector(u8)*, speculative: bool, declined: bool*): void* {
+    var wanted = syntax_emission_terminal(bits(SyntaxEmission*, value.pins.version.emission), name.data);
+    var start = value.cursor;
+    var token_id: u32 = 0;
+    var token_start: usize = 0;
+    var token_length: usize = 0;
+    var input: SyntaxScanInput;
+    syntax_session_scan_input(value, value.cursor, &value.highlights, null, &input);
+    var lexed = syntax_session_read(stream, value, &input, &token_id, &token_start, &token_length);
+    if lexed == null { return null; }
+    if token_id == wanted { return lexed; }
+    entity_release(lexed);
+    if speculative {
+        syntax_session_rewind(value, start);
+        *declined = true;
+        return null;
+    }
+    var message: vector(u8);
+    vector_init(&message);
+    defer vector_dispose(&message);
+    var known = bytes_assign_text(&message, "Expected a ", 11) && bytes_append(&message, name.data, name.length)
+        && bytes_append(&message, " token in the operand of syntax(", 32) && bytes_append(&message, name.data, name.length)
+        && bytes_append(&message, ", ...)", 7);
+    return syntax_session_operand_fail(stream, value, token_start, known ? message.data : "Expected the named token in the operand");
 }
 
 // The whole call becomes one SyntaxOperand token: a CoreSyntaxOperand node
@@ -443,6 +468,8 @@ fn syntax_session_unit_reaches(grammar: FrontendRevision*, from: u8*, from_lengt
             if sequence == null || sequence.items.length != 1 { continue; }
             var term = bits(SyntaxNode*, compiler_node_get(sequence.items.data[0], CompilerSyntax));
             if term == null || term.literal || term.repetition != 0 { continue; }
+            // A token is reached through a production that is only that token.
+            if term.text.length == to_length && bytes_compare(term.text.data, to_length, to, to_length) == 0 { return true; }
             var child = syntax_revision_rule(grammar, term.text.data, term.text.length);
             var known = child == null;
             for (var k: usize = 0; !known && k < pending.length; k++) { known = pending.data[k] == bits(void*, child); }
@@ -471,7 +498,7 @@ fn syntax_session_declared_ready(value: SyntaxSession*): bool {
     var name = &value.source[rule.start];
     var length = rule.end - rule.start;
     var grammar = value.pins.version.grammar;
-    return syntax_revision_rule(grammar, name, length) != null
+    return (syntax_revision_rule(grammar, name, length) != null || syntax_revision_token_view(grammar, name, length) != null)
         && !syntax_session_unit_reaches(grammar, name, length, "TowerExpression", 15)
         && !syntax_session_unit_reaches(grammar, "TowerExpression", 15, name, length);
 }

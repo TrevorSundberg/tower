@@ -4,6 +4,7 @@ import foundation_types;
 import semantic_program_types;
 import interpreter_context_types;
 import parser_types;
+import syntax_emission_types;
 import .library.entity_types;
 
 extern fn entity_query_count(kind: void*): usize;
@@ -31,6 +32,11 @@ struct CapturedSyntax {
     expression_type: FoundationType;
     layout_type: FoundationType;
     source: u8*; // The snapshot's source text; [start, end) is this capture.
+    // The token names of the grammar that parsed the tree, in the order that
+    // numbers their terminals; null for an unnamed token. Borrowed from the
+    // module's revision, so executors need no compiler components.
+    tokens: u8**;
+    token_count: usize;
 }
 
 // A parser entity of a captured tree and the registered capture holding it.
@@ -144,13 +150,25 @@ fn syntax_rule_listed(names: u8*, label: u8*): bool {
     return false;
 }
 
-// The first entity along the unit productions from this one whose rule the
-// requested rule accepts: the entity a capture with that rule selects. A token
-// is labelled with its text and has no production, so it never matches.
-fn syntax_entity_narrow(entity: void*, names: u8*): void* {
+// Whether `names` lists the token that matched a token entity. Identifier and
+// String have fixed terminals; other named tokens are numbered from
+// SyntaxTokenId.Token in declaration order. Literal tokens have no name.
+fn syntax_token_listed(root: CapturedSyntax*, id: u32, names: u8*): bool {
+    if id == convert(u32, SyntaxTokenId.Name) { return syntax_rule_listed(names, "Identifier"); }
+    if id == convert(u32, SyntaxTokenId.String) { return syntax_rule_listed(names, "String"); }
+    var base = convert(u32, SyntaxTokenId.Token);
+    if root == null || id < base || convert(usize, id - base) >= root.token_count { return false; }
+    return syntax_rule_listed(names, root.tokens[convert(usize, id - base)]);
+}
+
+// The first entity along the unit productions from this one whose rule or
+// token the requested rule accepts: the entity a capture with that rule
+// selects. A token is labelled with its text; its terminal names its token.
+fn syntax_entity_narrow(entity: void*, names: u8*, root: CapturedSyntax*): void* {
     for (var current = entity; current != null; current = syntax_unit_child(current)) {
         var parsed = sem_match(current);
-        if parsed != null && parsed.rule != ~convert(usize, 0) && syntax_rule_listed(names, parsed.label.data) { return current; }
+        if parsed == null { continue; }
+        if parsed.rule != ~convert(usize, 0) ? syntax_rule_listed(names, parsed.label.data) : syntax_token_listed(root, parsed.id, names) { return current; }
     }
     return null;
 }
@@ -159,7 +177,7 @@ fn syntax_entity_narrow(entity: void*, names: u8*): void* {
 fn syntax_entity_child(located: SyntaxCaptureEntity*, property: SyntaxProperty, name: u8*, index: usize): void* {
     if property == SyntaxProperty.Member { return entity_child_at(located.entity, entity_member_index(located.entity, name)); }
     if property == SyntaxProperty.Child { return entity_child_at(located.entity, index); }
-    if property == SyntaxProperty.Narrow { return syntax_entity_narrow(located.entity, name); }
+    if property == SyntaxProperty.Narrow { return syntax_entity_narrow(located.entity, name, located.root); }
     return null;
 }
 
@@ -180,9 +198,9 @@ fn syntax_entity_fact(located: SyntaxCaptureEntity*, property: SyntaxProperty, n
         *bits_value = syntax_entity_identity(&item);
         return true;
     }
-    if property == SyntaxProperty.Selects { *bits_value = convert(u64, syntax_entity_narrow(located.entity, name) != null); return true; }
+    if property == SyntaxProperty.Selects { *bits_value = convert(u64, syntax_entity_narrow(located.entity, name, located.root) != null); return true; }
     if property == SyntaxProperty.Narrow {
-        var narrowed: SyntaxCaptureEntity = { entity: syntax_entity_narrow(located.entity, name), root: located.root };
+        var narrowed: SyntaxCaptureEntity = { entity: syntax_entity_narrow(located.entity, name, located.root), root: located.root };
         if narrowed.entity == null { return false; }
         *bits_value = syntax_entity_identity(&narrowed);
         return true;

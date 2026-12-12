@@ -232,10 +232,30 @@ module grammar's productions and tokens, so the text reads as it would where
 the rule is expected. The call is accepted where a complete operand is
 expected: an initializer, an argument, a field value or a return value. In
 other positions, such as the right side of an assignment, it is diagnosed;
-capture into a local first. A rule that does not exist, a token such as
-`String`, and an operand that does not parse are reported at the call. Each
-handle type and operand is checked like any other capture, and the formatter
-lays out the operand's tokens.
+capture into a local first. A name that is neither a rule nor a token and an
+operand that does not parse are reported at the call. Each handle type and
+operand is checked like any other capture, and the formatter lays out the
+operand's tokens.
+
+A token can be the operand's rule too. `syntax(String, "abc")`,
+`syntax(Number, 1234)` and `syntax(Identifier, word)` read exactly one token
+with the module's own lexer and return a handle to it, typed by that token;
+another token is reported as `Expected a String token in the operand of
+syntax(String, ...)`. A token capture has text and a source span but no
+expression type, so an identifier need not name anything in scope. A declared
+token handle can also take its initializer directly:
+
+```tower
+token Hex = /#[0-9a-f]+/;
+parse Color = $value:Hex;
+var color: syntax(Hex) = #ff00aa;    // read as the Hex token
+var text: syntax(String) = "plain";  // a Tower string, captured as a token
+```
+
+A token that Tower expressions do not produce, such as `Hex`, is read with the
+token, like a rule outside the expression grammar. `String`, `Number` and
+`Identifier` initializers are read as Tower expressions, and the token at the
+end of their unit productions is captured.
 
 A module can also declare its own capture spelling. The parser produces the
 named `tree` child under the selected rule and the expression returns a
@@ -327,7 +347,8 @@ member or item finds its entity directly.
 
 A token capture such as
 `$key:String` gives the member the token's type, `syntax(String)`. A token
-handle widens to a rule whose production is that token, such as `JsonText`.
+handle widens to a rule whose production is that token, such as `JsonText`,
+and narrows back to the token, below.
 A staged result can return the text; it relocates like other literal storage.
 
 A handle narrows to a rule that its rule's unit productions select.
@@ -352,11 +373,11 @@ fn inner_key(object: syntax(JsonObject)): u8* {
 
 The rule must be reachable through unit productions. A test that can only be
 true or only be false is a compile-time error, such as `Every syntax(JsonObject)
-is a syntax(JsonTree); the test is always true`. A parsed token
-records its text but not which token matched, so narrowing to a token such as
-`syntax(String)` is diagnosed. Give the token a rule, such as
-`parse JsonString = String;`, and narrow to that rule. Write a negated test as
-`!(h is syntax(Rule))`.
+is a syntax(JsonTree); the test is always true`. Tokens narrow the same way:
+a parsed token's terminal names the token that matched it, in the grammar
+that parsed its tree, so `text is syntax(String)` and
+`var quoted: syntax(String) = text;` select the `String` alternative of a
+`JsonText`. Write a negated test as `!(h is syntax(Rule))`.
 
 A runtime snapshot of captured syntax is an ordinary graph that a stage builds
 and returns. This one copies nested JSON objects into linked nodes. The program

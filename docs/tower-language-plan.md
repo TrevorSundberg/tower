@@ -866,8 +866,16 @@ grows with the rows. Text lookups keep branches, because each answer must
 be its own zero-terminated literal and string literals cannot hold a NUL.
 Lookups only for queries reachable at run time, and static target data for
 relocated storage, remain proposed.
-Narrowing to a token needs the parsed token's kind;
-parser entities record only its text, so it is diagnosed for now. A negated
+Implemented, December 2026: a token entity's terminal names its token in the
+grammar that parsed it (Identifier and String are fixed terminals; other
+named tokens follow the revision's declaration order from
+`SyntaxTokenId.Token`). Each capture row borrows that revision's token
+declarations, so narrowing and `is` tests reach tokens in compile-time facts,
+staged evaluation and generated run-time lookups alike. `syntax(Token,
+operand)` reads one token with the module's lexer, a declared
+`var h: syntax(Token) = ...` does the same for tokens outside the expression
+grammar, and an implicit capture accepts the token at the end of a Tower
+expression's unit productions. Token captures carry no expression type. A negated
 spelling such as `h is not syntax(Rule)` was measured: every expression
 alternative rebuilds with the Tower grammar on each compile, and the pair
 cost 1.5% of the `structs` example's instructions against 0.8% for the

@@ -4,6 +4,7 @@ import foundation_types;
 import frontend_revision_types;
 import syntax_types;
 import syntax_view;
+import syntax_emission_types;
 import component_kinds;
 import semantic_context_types;
 import semantic_context;
@@ -31,6 +32,25 @@ fn sem_syntax_view(revision: FrontendRevision*, name: u8*, length: usize): Synta
         return syntax_revision_list_view(revision, sem_syntax_view(revision, name, length - 1));
     }
     return syntax_revision_rule(revision, name, length) ?? syntax_revision_token_view(revision, name, length);
+}
+
+// The view of the token that matched a token entity, found through its
+// terminal: Identifier and String are fixed, other named tokens are numbered
+// from SyntaxTokenId.Token in the revision's declaration order.
+fn sem_syntax_token_entity(revision: FrontendRevision*, tree: void*): SyntaxRuleView* {
+    var parsed = sem_match(tree);
+    if revision == null || parsed == null || parsed.rule != sem_maximum() { return null; }
+    if parsed.id == convert(u32, SyntaxTokenId.Name) { return syntax_revision_token_view(revision, "Identifier", 10); }
+    if parsed.id == convert(u32, SyntaxTokenId.String) { return syntax_revision_token_view(revision, "String", 6); }
+    var base = convert(u32, SyntaxTokenId.Token);
+    if parsed.id < base || convert(usize, parsed.id - base) >= revision.token_labels.length { return null; }
+    var name = revision.token_labels.data[convert(usize, parsed.id - base)];
+    return name == null ? null : syntax_revision_token_view(revision, name, sem_length(name));
+}
+
+// A token view has no productions and is neither a list nor `syntax()`.
+fn sem_syntax_token(view: SyntaxRuleView*): bool {
+    return view != null && view.count == 0 && sem_syntax_list_element(view) == null && !sem_syntax_any(view);
 }
 
 // A list view keeps its element view in place of productions.
@@ -126,14 +146,6 @@ fn sem_rule_names(c: SemanticContext*, revision: FrontendRevision*, requested: S
     return sem_ok(c) ? names : null;
 }
 
-// A token entity records its text but not which token matched it.
-fn sem_syntax_token_target(c: SemanticContext*, node: void*, requested: SyntaxRuleView*): bool {
-    if requested.count != 0 || sem_syntax_list_element(requested) != null || sem_syntax_any(requested) { return false; }
-    sem_fail(c, node, sem_cat(c, "Narrowing to the token ", sem_cat(c, requested.name, sem_cat(c,
-        " is not supported yet; give it a rule such as parse ", sem_cat(c, requested.name, sem_cat(c, "Value = ", sem_cat(c, requested.name, ";")))))));
-    return true;
-}
-
 // Narrowing and its test read the entity selected along the unit productions
 // from the handle's entity. The query lists the rule names that select it.
 fn sem_syntax_narrowing(c: SemanticContext*, revision: FrontendRevision*, entity: void*, value: void*, property: SyntaxProperty,
@@ -182,7 +194,6 @@ fn sem_syntax_test(c: SemanticContext*, node: void*, expected_type: FoundationTy
             "; no unit production selects it")))));
         return null;
     }
-    if sem_syntax_token_target(c, rule, requested) { return null; }
     var result = sem_node_result(c, node, KSyntaxProperty);
     if result == null || !sem_syntax_narrowing(c, revision, node, value, SyntaxProperty.Selects, requested, sem_type_new(c, SBool, 0, null)) { return null; }
     return sem_surface_expected(c, node, expected_type);
@@ -240,7 +251,14 @@ fn sem_capture_entity(c: SemanticContext*, node: void*, tree: void*, revision: F
     row.start = sem_node_offset(c, tree);
     row.end = row.start + (span == null ? convert(usize, 0) : span.length);
     row.source = c.source;
-    var expression = sem_captured_expression(c, revision, tree, supplied);
+    // Token entities name their token through the grammar that parsed them.
+    if revision != null {
+        row.tokens = revision.token_labels.data;
+        row.token_count = revision.token_labels.length;
+    }
+    // A token capture has text and a span but no expression type; its
+    // identifier, for example, need not name anything.
+    var expression = sem_syntax_token(supplied) ? null : sem_captured_expression(c, revision, tree, supplied);
     if expression != null {
         if sem_operand_denotes_type(c, expression) {
             var type = sem_type(c, expression);
@@ -265,17 +283,26 @@ fn sem_syntax_operand_tree(node: void*): void* {
     return sem_is(node, "CoreSyntaxOperand") ? sem_member(node, "tree") : null;
 }
 
+// The operand's type names the rule or token spelled in the call. A declared
+// operand has no spelling of its own; its tree's label names its rule.
 fn sem_syntax_operand_type(c: SemanticContext*, node: void*): FoundationType* {
     var tree = sem_member(node, "tree");
-    var label = sem_label(tree);
-    var rule = tree == null ? null : syntax_revision_rule(sem_syntax_revision(c, node), label, sem_length(label));
-    if rule == null { sem_fail(c, node, "The operand must be a visible grammar rule"); return null; }
+    var spelled = sem_member(node, "rule");
+    var name = spelled == null ? sem_label(tree) : sem_identifier(c, spelled);
+    if !sem_ok(c) { return null; }
+    var rule = tree == null ? null : sem_syntax_view(sem_syntax_revision(c, node), name, sem_length(name));
+    if rule == null { sem_fail(c, node, "The operand must be a visible grammar rule or token"); return null; }
     return sem_type_new(c, SSyntax, 0, bits(void*, rule));
 }
 
 fn sem_syntax_operand_capture(c: SemanticContext*, node: void*, tree: void*, expected_type: FoundationType*): void* {
     var revision = sem_syntax_revision(c, node);
-    var type = sem_syntax_operand_type(c, node);
+    // A declared token operand is labelled with its text; the session read
+    // it as the declared token, so the declaration's type is its type.
+    var parsed = sem_match(tree);
+    var declared_token = sem_member(node, "rule") == null && parsed != null && parsed.rule == sem_maximum()
+        && expected_type != null && expected_type.scalar == SSyntax && expected_type.pointers == 0;
+    var type = declared_token ? expected_type : sem_syntax_operand_type(c, node);
     if !sem_ok(c) || type == null { return null; }
     var rule = bits(SyntaxRuleView*, type.record);
     if expected_type != null && expected_type.scalar == SSyntax && expected_type.pointers == 0 {
@@ -348,7 +375,6 @@ fn sem_syntax_operand(c: SemanticContext*, node: void*, expected_type: Foundatio
         // A handle narrows to a rule its unit productions select; reading one
         // that selected another alternative traps.
         if !sem_rule_accepts(c, revision, requested_rule, source) && sem_rule_accepts(c, revision, source, requested_rule) {
-            if sem_syntax_token_target(c, node, requested_rule) { return null; }
             var narrowed = sem_control_node(c, node, KSyntaxProperty);
             if narrowed == null || !sem_syntax_narrowing(c, revision, narrowed, value, SyntaxProperty.Narrow, requested_rule, expected_type) { return null; }
             return narrowed;
@@ -369,7 +395,7 @@ fn sem_syntax_operand(c: SemanticContext*, node: void*, expected_type: Foundatio
     var tree = node;
     while tree != null {
         var label = sem_label(tree);
-        var supplied = syntax_revision_rule(revision, label, sem_length(label));
+        var supplied = syntax_revision_rule(revision, label, sem_length(label)) ?? sem_syntax_token_entity(revision, tree);
         if sem_rule_accepts(c, revision, requested_rule, supplied) {
             return sem_capture_entity(c, node, tree, revision, supplied, expected_type);
         }
