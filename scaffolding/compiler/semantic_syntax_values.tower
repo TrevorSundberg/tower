@@ -417,7 +417,14 @@ fn sem_syntax_property_name(name: u8*): SyntaxProperty {
     if sem_equal(name, "source_end") { return SyntaxProperty.SourceEnd; }
     if sem_equal(name, "child_count") { return SyntaxProperty.ChildCount; }
     if sem_equal(name, "text") { return SyntaxProperty.Text; }
+    if sem_equal(name, "name") { return SyntaxProperty.Name; }
+    if sem_equal(name, "rule") { return SyntaxProperty.Rule; }
     return SyntaxProperty.Invalid;
+}
+
+// Properties whose answer is a string: source text, capture name and rule.
+fn sem_syntax_text_property(property: SyntaxProperty): bool {
+    return property == SyntaxProperty.Text || property == SyntaxProperty.Name || property == SyntaxProperty.Rule;
 }
 
 fn sem_syntax_property(c: SemanticContext*, node: void*, expected_type: FoundationType*): void* {
@@ -437,7 +444,7 @@ fn sem_syntax_property(c: SemanticContext*, node: void*, expected_type: Foundati
     if result == null { return null; }
     var type_result = property == SyntaxProperty.StaticType || property == SyntaxProperty.LayoutType;
     result.type = sem_type_value(c, type_result ? SType : (property == SyntaxProperty.IsArray ? SBool : SUSize), 0, null);
-    if property == SyntaxProperty.Text { result.type = sem_type_value(c, SU8, 1, null); }
+    if sem_syntax_text_property(property) { result.type = sem_type_value(c, SU8, 1, null); }
     result.value = value;
     result.op = convert(u32, property);
     result.binding = c.program.modules.capture_kind;
@@ -648,7 +655,11 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vect
         var start: usize = 0;
         var end: usize = 0;
         var known = false;
-        if property == SyntaxProperty.Text || property == SyntaxProperty.Child {
+        var label: u8* = null;
+        if property == SyntaxProperty.Name || property == SyntaxProperty.Rule {
+            label = syntax_entity_label(&located, property);
+            known = label != null;
+        } else if property == SyntaxProperty.Text || property == SyntaxProperty.Child {
             known = property == SyntaxProperty.Child ? entity_child_count(located.entity) != 0
                 : located.root.source != null && syntax_entity_span(&located, &start, &end);
         } else {
@@ -681,11 +692,12 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vect
         }
         var returned = sem_control_node(c, arm, KReturn);
         if returned == null { return null; }
-        if property == SyntaxProperty.Text {
+        if sem_syntax_text_property(property) {
             var text = sem_control_node(c, returned, KString);
             if text == null { return null; }
             sem_get(text).type = query.type;
-            if !sem_set_name(c, sem_get(text), sem_text(c, located.root.source + start, end - start)) { return null; }
+            var spelling = label ?? sem_text(c, located.root.source + start, end - start);
+            if !sem_set_name(c, sem_get(text), spelling) { return null; }
             sem_get(returned).value = text;
         } else {
             if type == null {
@@ -739,7 +751,7 @@ fn sem_syntax_hex_digits(span: u64): usize {
 struct SyntaxLookupRecord { key: u64; index: u64; value: u64; }
 
 fn sem_syntax_table_eligible(property: SyntaxProperty): bool {
-    return property != SyntaxProperty.StaticType && property != SyntaxProperty.LayoutType && property != SyntaxProperty.Text
+    return property != SyntaxProperty.StaticType && property != SyntaxProperty.LayoutType && !sem_syntax_text_property(property)
         && property != SyntaxProperty.IsArray;
 }
 

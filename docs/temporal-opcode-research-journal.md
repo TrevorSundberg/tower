@@ -218688,3 +218688,36 @@ walk modules have no run-time callers, so their Foundation shrinks from
 Pre-existing, outside the recipe: native `tower-execution` fails in
 `compile each declared rejection` on 01d1e8414 too. The `*-owner` and
 `staged_capture_identity` selections fail as before.
+
+### Capture names and rules as syntax properties
+
+Implemented on 2026-12-12: `syntax_info(h).name` is the capture name on the
+edge from the entity's parent, and `syntax_info(h).rule` is the rule or
+named token that produced it. Both are zero-terminated text.
+
+- The capture's own root has no name inside the capture.
+- A literal token has no rule, and neither has a production the parser
+  generated for a repetition or group (a label that is not an identifier,
+  such as `capture(21)` for `$items:Value*`).
+- These answers are empty strings. Token names come from the revision's
+  token list through the existing terminal numbering, which
+  `syntax_token_name` now shares with narrowing.
+
+During a stage the interpreter answers from the parser entities. Each label
+is a literal keyed by its own spelling, so equal labels share an address and
+never collide with an entity's text. At run time, a reached query uses a
+branch lookup like `text`. The interpreter unit's allowlist now admits
+`entity_parent` and `entity_child_name`.
+
+Evidence: the [staged copy fixture](../scaffolding/tests/syntax_snapshot_graph.tower)
+copies names and rules. Run-time code finds `items` by name and counts six
+`SnapshotValue`, three `Number` and one `String` records (`6313`). Its
+run-time `rule` and `name` queries agree with their stage answers. Graph,
+Fast and a native executable print the same results. The snapshot
+execution test now expects four lookups with rows (child count, rule, item
+and name) and at least five row-less traps for the copy's stage-only
+queries. A probe checked 15 cases under both interpreters and natively:
+names and rules of a root, a literal token, a list, its items and tokens,
+an object's members, and the same answers through `comptime`. The other 30
+programs that use syntax handles print the same output with identical
+Foundation. The `docs/tower.md` example runs under both interpreters.

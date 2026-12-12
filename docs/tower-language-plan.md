@@ -1029,19 +1029,24 @@ rows answers its run-time `child_count`. With 4,000 captured numbers the
 program's Foundation fell from 2,466,802 to 1,507,196 bytes when this
 landed.
 
+Implemented, December 2026: `syntax_info(h).name` is the capture name on the
+edge from the entity's parent, and `syntax_info(h).rule` is the rule or named
+token that produced it. Both are text, read from the parser entities during a
+stage and through branch lookups at run time. The capture's root has no name
+inside the capture. Literal tokens and the parser's generated productions for
+repetitions and groups, such as `capture(21)` for `$items:Value*`, have no
+rule. The fixture's copy keeps both, so run-time code finds `items` by
+name and counts six `SnapshotValue` records, three `Number` and one `String`
+without a handle.
+
 Proposed, in order:
 
-1. Expose the two remaining entity facts as staged values:
-   `syntax_info(h).name`, the capture name of `h` under its parent (empty
-   when unnamed), and `syntax_info(h).rule`, the rule that produced it. A
-   generic copy then keeps member names and rules, so run-time code can
-   find `value` or test a rule without a generated lookup.
-2. Provide the copy and its run-time accessors (child, member by name,
+1. Provide the copy and its run-time accessors (child, member by name,
    text, rule) in a library module, so programs obtain a snapshot with
    `comptime(syntax_snapshot(h))` instead of writing the walker.
-3. Emit relocated storage as static target data instead of startup stores
+2. Emit relocated storage as static target data instead of startup stores
    and fills, which a large snapshot needs.
-4. Later, an ECS-shaped layout (entities, ordered edges and component
+3. Later, an ECS-shaped layout (entities, ordered edges and component
    columns) when other graphs, not only syntax, need the same materialized
    form.
 

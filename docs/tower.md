@@ -288,8 +288,24 @@ var entry = syntax(JsonEntry, {"ab": 1});
 var key: syntax(JsonText) = entry.key;
 ```
 
-Member results answer `child_count`, `source_start`, `source_end`, `text`
-and their own members, during `comptime` and at run time. Typed projections
+`syntax_info(h).name` returns the capture name on the edge from the entity's
+parent, and `syntax_info(h).rule` returns the rule or named token that
+produced the entity, both as zero-terminated `u8*`. The capture's own root has
+no name inside the capture. A literal token such as `'{'` has no rule, and
+neither has a production the parser generates for a repetition or group. These
+answers are empty strings. A walk over `syntax()` children can copy names and
+rules with the text, so code that reads the copy needs no handle to find a
+member or test a rule.
+
+```tower
+var name = syntax_info(entry.key).name;    // "key"
+var rule = syntax_info(entry.key).rule;    // "JsonText"
+var inner = syntax_info(entry.key[0]).rule; // "String"
+var brace = syntax_info(entry[0]).rule;    // ""
+```
+
+Member results answer `child_count`, `source_start`, `source_end`, `text`,
+`name`, `rule` and their own members, during `comptime` and at run time. Typed projections
 such as `size` belong to the captured operand itself. Productions that name the
 same member must capture the same rule. A production without the member, such
 as `{}` above, traps when the member is read. A repeated capture is one parser
@@ -341,6 +357,10 @@ Run-time reads use generated lookup functions with one row per captured
 entity that the program's queries can reach. A lookup with at least 256 rows
 reads a sorted table, stored as hexadecimal records in one string literal,
 by binary search, so a list of 10,000 items compiles and walks at run time.
+Only queries that run-time code can reach get lookups. A function that only
+`comptime` stages call, such as one that copies a capture into ordinary
+storage, adds no rows; its queries trap if a compiler client runs it after
+compilation.
 Text lookups keep one branch per row, because each answer is its own
 zero-terminated literal; a capture whose text lookups exceed the compiler's
 node budget is reported at the capture. During `comptime`, each read of a

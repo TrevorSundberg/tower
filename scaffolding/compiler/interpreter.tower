@@ -815,6 +815,24 @@ fn ix_stage_syntax_text(m: IMExecution*, located: SyntaxCaptureEntity*, offset: 
     return ix_stage_literal(m, located.entity, &text, offset);
 }
 
+// A capture name or rule is a literal keyed by its own spelling, so equal
+// labels share one address and never collide with an entity's source text.
+fn ix_stage_syntax_label(m: IMExecution*, located: SyntaxCaptureEntity*, property: SyntaxProperty, offset: usize): u64 {
+    var label = syntax_entity_label(located, property);
+    if !ix_strict(m) || label == null {
+        ix_fail(m, "Captured syntax label is unavailable", offset);
+        return 0;
+    }
+    var found = false;
+    var key = bits(void*, label);
+    var cached = im_strings_get(m.state, im_key(key), &found);
+    if found { return cached; }
+    var length: usize = 0;
+    while label[length] != 0 { length++; }
+    var text: vector(u8) = { data: label, length: length, ..default };
+    return ix_stage_literal(m, key, &text, offset);
+}
+
 fn ix_read(m: IMExecution*, node: void*, offset: usize): u64 {
     var found = false;
     var cached: u64 = 0;
@@ -1099,7 +1117,8 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
         var id = ix_read(m, n.value, offset);
         var property = convert(SyntaxProperty, n.op);
         var capture = syntax_capture_find(n.binding, id);
-        if capture != null && property != SyntaxProperty.Member && property != SyntaxProperty.Text {
+        if capture != null && property != SyntaxProperty.Member && property != SyntaxProperty.Text
+            && property != SyntaxProperty.Name && property != SyntaxProperty.Rule {
             var type: FoundationType*;
             var value: u64 = 0;
             if syntax_capture_fact(capture, property, &type, &value) {
@@ -1109,6 +1128,7 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
         var located: SyntaxCaptureEntity = default;
         if ix_ok(m) && ix_syntax_locate(m, n.binding, id, &located) {
             if property == SyntaxProperty.Text { return ix_stage_syntax_text(m, &located, offset); }
+            if property == SyntaxProperty.Name || property == SyntaxProperty.Rule { return ix_stage_syntax_label(m, &located, property, offset); }
             var index: usize = 0;
             if property == SyntaxProperty.Child { index = convert(usize, ix_read(m, n.right, offset)); }
             var value: u64 = 0;

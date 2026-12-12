@@ -116,10 +116,10 @@ fn execution_syntax_snapshot_tests(modules: void*): void {
     execution_run(&walk_fast, 1000, 2000000);
     execution_check(execution_text(&walk_graph.output, "911911\n33053305\n260003\n260003\n") && execution_text(&walk_fast.output, "911911\n33053305\n260003\n260003\n"),
         "Graph, Fast and comptime walks visit ordered syntax() children and named edges, also through lookup tables");
-    // A stage copies a capture into ordinary storage that run-time code walks.
-    // Only stages reach the copy's queries, so only the run-time child count
-    // keeps a lookup with rows.
-    var graph_source = "import tower; import tests.syntax_snapshot_graph as graph; print(graph.graph_checks()); print(graph.identity_checks()); print(graph.root_children()); print(comptime(graph.root_children()));";
+    // A stage copies a capture, with capture names and rules, into ordinary
+    // storage that run-time code walks. Only stages reach the copy's queries,
+    // so only the run-time child count, rule, item and name keep lookups with rows.
+    var graph_source = "import tower; import tests.syntax_snapshot_graph as graph; print(graph.graph_checks()); print(graph.identity_checks()); print(graph.root_children()); print(comptime(graph.root_children())); print(graph.label_checks()); print(graph.runtime_labels()); print(comptime(graph.runtime_labels()));";
     var copy_graph: ExecutionSession = default;
     var copy_fast: ExecutionSession = default;
     defer execution_session_close(&copy_graph);
@@ -129,10 +129,11 @@ fn execution_syntax_snapshot_tests(modules: void*): void {
     var rows: usize = 0;
     var stubs: usize = 0;
     syntax_lookup_counts(&copy_graph, &rows, &stubs);
-    execution_check(rows == 1 && stubs >= 3, "Queries that only a stage reaches keep traps without rows");
+    execution_check(rows == 4 && stubs >= 5, "Queries that only a stage reaches keep traps without rows");
     execution_check(execution_session_fast(&copy_fast), "Prepare the Fast snapshot copy");
     execution_run(&copy_graph, 1000, 100000);
     execution_run(&copy_fast, 1000, 100000);
-    execution_check(execution_text(&copy_graph.output, "816123\ntrue\n3\n3\n") && execution_text(&copy_fast.output, "816123\ntrue\n3\n3\n"),
-        "Graph and Fast walk a staged copy of a capture whose stored handles keep their entities");
+    var copied = "816123\ntrue\n3\n3\n6313\ntrue\ntrue\n";
+    execution_check(execution_text(&copy_graph.output, copied) && execution_text(&copy_fast.output, copied),
+        "Graph and Fast walk a staged copy of a capture whose stored handles, names and rules keep their entities");
 }

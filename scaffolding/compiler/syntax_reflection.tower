@@ -13,6 +13,8 @@ extern fn entity_component_data(component: void*): void*;
 extern fn entity_child_count(entity: void*): usize;
 extern fn entity_child_at(entity: void*, index: usize): void*;
 extern fn entity_member_index(entity: void*, name: u8*): usize;
+extern fn entity_parent(entity: void*): void*;
+extern fn entity_child_name(entity: void*, index: usize): u8*;
 extern fn entity_id(entity: void*): usize;
 extern fn sem_match(node: void*): ParserMatchData*;
 extern fn semantic_size(type: FoundationType*): usize;
@@ -20,7 +22,7 @@ extern fn semantic_alignment(type: FoundationType*): usize;
 extern fn sem_get(node: void*): FoundationNode*;
 
 enum SyntaxProperty: u32 { StaticType, LayoutType, Size, Alignment, IsArray, Extent, SourceStart, SourceEnd, ChildCount, Member, Text, Child,
-    Narrow, Selects, Invalid }
+    Narrow, Selects, Name, Rule, Invalid }
 
 struct CapturedSyntax {
     tree: void*;
@@ -150,15 +152,53 @@ fn syntax_rule_listed(names: u8*, label: u8*): bool {
     return false;
 }
 
-// Whether `names` lists the token that matched a token entity. Identifier and
-// String have fixed terminals; other named tokens are numbered from
-// SyntaxTokenId.Token in declaration order. Literal tokens have no name.
-fn syntax_token_listed(root: CapturedSyntax*, id: u32, names: u8*): bool {
-    if id == convert(u32, SyntaxTokenId.Name) { return syntax_rule_listed(names, "Identifier"); }
-    if id == convert(u32, SyntaxTokenId.String) { return syntax_rule_listed(names, "String"); }
+// The token that matched a token entity. Identifier and String have fixed
+// terminals; other named tokens are numbered from SyntaxTokenId.Token in
+// declaration order. A literal token has no name.
+fn syntax_token_name(root: CapturedSyntax*, id: u32): u8* {
+    if id == convert(u32, SyntaxTokenId.Name) { return "Identifier"; }
+    if id == convert(u32, SyntaxTokenId.String) { return "String"; }
     var base = convert(u32, SyntaxTokenId.Token);
-    if root == null || id < base || convert(usize, id - base) >= root.token_count { return false; }
-    return syntax_rule_listed(names, root.tokens[convert(usize, id - base)]);
+    if root == null || id < base || convert(usize, id - base) >= root.token_count { return null; }
+    return root.tokens[convert(usize, id - base)];
+}
+
+// Whether `names` lists the token that matched a token entity.
+fn syntax_token_listed(root: CapturedSyntax*, id: u32, names: u8*): bool {
+    return syntax_rule_listed(names, syntax_token_name(root, id));
+}
+
+// A rule the grammar names. The parser's own productions for repetitions and
+// groups have labels that are not identifiers.
+fn syntax_named_rule(label: u8*): bool {
+    if label == null || label[0] == 0 || label[0] >= *"0" && label[0] <= *"9" { return false; }
+    for (var i: usize = 0; label[i] != 0; i++) {
+        var c = label[i];
+        if !(c >= *"a" && c <= *"z" || c >= *"A" && c <= *"Z" || c >= *"0" && c <= *"9" || c == *"_") { return false; }
+    }
+    return true;
+}
+
+// The capture name on the edge from an entity's parent, and the rule or named
+// token that produced the entity. The capture's own root has no name inside
+// the capture; a literal token and a production the parser generated for a
+// repetition or group have no rule. All of these are empty. Null means the
+// entity has no parse record.
+fn syntax_entity_label(located: SyntaxCaptureEntity*, property: SyntaxProperty): u8* {
+    if property == SyntaxProperty.Name {
+        if located.entity == located.root.tree { return ""; }
+        var parent = entity_parent(located.entity);
+        var count = parent == null ? 0 : entity_child_count(parent);
+        for (var i: usize = 0; i < count; i++) {
+            if entity_child_at(parent, i) == located.entity { return entity_child_name(parent, i) ?? ""; }
+        }
+        return "";
+    }
+    if property != SyntaxProperty.Rule { return null; }
+    var parsed = sem_match(located.entity);
+    if parsed == null { return null; }
+    if parsed.rule != maxof(usize) { return syntax_named_rule(parsed.label.data) ? parsed.label.data : ""; }
+    return syntax_token_name(located.root, parsed.id) ?? "";
 }
 
 // The first entity along the unit productions from this one whose rule or

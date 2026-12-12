@@ -7,12 +7,15 @@ import library.reflection;
 parse SnapshotValue = String | Number | '[' $items:SnapshotValue* ']';
 parse CoreSyntaxCapture |= 'snapshot_value' '(' $tree:SnapshotValue ')';
 
-// One record per parser entity: token text for a leaf, ordered children otherwise.
-struct SnapshotNode { handle: syntax(); text: u8*; children: SnapshotNode*; count: usize; }
+// One record per parser entity: its capture name and rule, token text for a
+// leaf, ordered children otherwise.
+struct SnapshotNode { handle: syntax(); name: u8*; rule: u8*; text: u8*; children: SnapshotNode*; count: usize; }
 
 fn snapshot_into(node: SnapshotNode*, h: syntax()): void {
     var count = syntax_info(h).child_count;
     node.handle = h;
+    node.name = syntax_info(h).name;
+    node.rule = syntax_info(h).rule;
     node.count = count;
     node.text = null;
     node.children = null;
@@ -53,6 +56,26 @@ fn digits(node: SnapshotNode*, value: usize*): void {
     for (var i = 0 .. node.count) { digits(&node.children[i], value); }
 }
 
+fn same(a: u8*, b: u8*): bool {
+    var i: usize = 0;
+    while a[i] != 0 && a[i] == b[i] { i++; }
+    return a[i] == b[i];
+}
+
+// The child stored under a capture name, as `h.name` reads it during a stage.
+fn member(node: SnapshotNode*, name: u8*): SnapshotNode* {
+    for (var i = 0 .. node.count) {
+        if same(node.children[i].name, name) { return &node.children[i]; }
+    }
+    return null;
+}
+
+fn rules(node: SnapshotNode*, rule: u8*): usize {
+    var total: usize = same(node.rule, rule) ? 1 : 0;
+    for (var i = 0 .. node.count) { total += rules(&node.children[i], rule); }
+    return total;
+}
+
 var captured = snapshot_value([1 [2 3] "x"]);
 var tree = comptime(snapshot(captured));
 
@@ -66,5 +89,16 @@ fn graph_checks(): usize {
 // Stored handles keep their parser entities.
 fn identity_checks(): bool { return tree.handle == captured && tree.children[0].handle != captured; }
 
-// The one query run-time code makes, so the one lookup with rows.
+// Six values, three numbers and a string; the root has no name in its
+// capture, and `items` holds the three outer values.
+fn label_checks(): usize {
+    var items = member(tree, "items");
+    var root = same(tree.name, "") && same(tree.rule, "SnapshotValue") && same(tree.children[0].rule, "");
+    if items == null || !root { return 0; }
+    return rules(tree, "SnapshotValue") * 1000 + rules(tree, "Number") * 100 + rules(tree, "String") * 10 + items.count;
+}
+
+// The queries run-time code makes, so the lookups with rows.
 fn root_children(): usize { return syntax_info(captured).child_count; }
+
+fn runtime_labels(): bool { return same(syntax_info(captured).rule, "SnapshotValue") && same(syntax_info(captured[1]).name, "items"); }
