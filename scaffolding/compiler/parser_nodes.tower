@@ -72,7 +72,7 @@ fn node_text_get(text: vector(u8)*): u8* {
 
 // Counted bytes exclude the terminator. Invalid bounds never become Memory.
 fn node_text_set_result(text: vector(u8)*, source: u8*, count: usize): WorkBudgetError {
-    if text == null || (source == null && count != 0) || count == ~convert(usize, 0) {
+    if text == null || (source == null && count != 0) || count == maxof(usize) {
         return WorkBudgetError.Invalid;
     }
     if !vector_reserve(text, count + 1) { return WorkBudgetError.Memory; }
@@ -161,7 +161,7 @@ export fn node_string_append(value: ParserStringData*, source: u8*, count: usize
 export fn node_string_append_result(value: ParserStringData*, source: u8*, count: usize): WorkBudgetError {
     if value == null || (source == null && count != 0) { return WorkBudgetError.Invalid; }
     var end = value.ids.length + count;
-    if end < value.ids.length || end > ~convert(usize, 0) / sizeof(u32) {
+    if end < value.ids.length || end > maxof(usize) / sizeof(u32) {
         return WorkBudgetError.Invalid;
     }
     if !vector_reserve(&value.ids, end) {

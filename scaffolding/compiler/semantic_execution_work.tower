@@ -92,7 +92,7 @@ fn sem_executable_request(c: SemanticContext*, subject: void*): usize {
     var domain = convert(u64, SemanticWorkDomain.Compiler);
     if !sem_query_check(c, subject,
         work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Body), body.ordinal, 1, WorkAccessMode.Read)
-        && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Layout), 0, ~convert(usize, 0), WorkAccessMode.Read)
+        && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Layout), 0, maxof(usize), WorkAccessMode.Read)
         && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Expression), id, 1, WorkAccessMode.Write)
         && work_seal(&c.queries, id)) { return 0; }
     sem_executables_begin(c);

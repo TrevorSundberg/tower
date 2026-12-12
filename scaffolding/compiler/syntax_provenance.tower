@@ -82,7 +82,7 @@ export fn syntax_trace_create_result(world: CompilerWorld*, invocation: Entity*,
     if missing {
         return null;
     }
-    if span.length > ~convert(usize, 0) - span.start { return null; }
+    if span.length > maxof(usize) - span.start { return null; }
     var owner = entity_create_result(world.store, error);
     missing = owner == null;
     if missing {
@@ -96,7 +96,7 @@ export fn syntax_trace_create_result(world: CompilerWorld*, invocation: Entity*,
     }
     var length: usize = 0;
     for(; rule[length] != 0; length++) {}
-    if length == ~convert(usize, 0) { *error = WorkBudgetError.Invalid; entity_release(owner); return null; }
+    if length == maxof(usize) { *error = WorkBudgetError.Invalid; entity_release(owner); return null; }
     *error = work_vector_reserve_result(&trace.rule, world.work_budget, length + 1);
     if *error != WorkBudgetError.None {
         entity_release(owner);
@@ -194,8 +194,8 @@ export fn syntax_origin_copy_staged_result(world: CompilerWorld*, source: Entity
     if syntax_origin_get(world, destination) != null { return WorkBudgetError.Invalid; }
     var prior = syntax_origin_get(world, source);
     if prior == null { return WorkBudgetError.None; }
-    if prior.splices.length >= ~convert(usize, 0) / sizeof(Entity*)
-        || prior.splices.length > ~convert(usize, 0) / sizeof(SyntaxExpansion*) { return WorkBudgetError.Invalid; }
+    if prior.splices.length >= maxof(usize) / sizeof(Entity*)
+        || prior.splices.length > maxof(usize) / sizeof(SyntaxExpansion*) { return WorkBudgetError.Invalid; }
     var pending: work_vector(SyntaxExpansion*) = default;
     defer work_vector_dispose(&pending);
     var references: work_vector(Entity*) = default;
@@ -256,7 +256,7 @@ export fn syntax_origin_mark_result(world: CompilerWorld*, trace: SyntaxExpansio
     if missing {
         return WorkBudgetError.Invalid;
     }
-    if span.length > ~convert(usize, 0) - span.start { return WorkBudgetError.Invalid; }
+    if span.length > maxof(usize) - span.start { return WorkBudgetError.Invalid; }
     var error = WorkBudgetError.None;
     var origin = bits(SyntaxOrigin*, compiler_world_component_result(world, node, CompilerSyntaxOrigin, &error));
     missing = origin == null;

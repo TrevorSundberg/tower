@@ -380,7 +380,7 @@ fn lr_lalr_prepare_action_growth(value: LRStates*, graph: LRPropagation*): WorkB
             var item = &state.items.values.data[i];
             if item.position != value.analysis.rules[item.rule].count { continue; }
             var count = graph.nodes[state.base + i].ranges.length;
-            if count > ~convert(usize, 0) - needed { return WorkBudgetError.Invalid; }
+            if count > maxof(usize) - needed { return WorkBudgetError.Invalid; }
             needed += count;
         }
         if needed <= state.actions.capacity { continue; }
@@ -435,7 +435,7 @@ fn lr_states_propagation_begin_result(value: LRStates*, constructs: bool, error:
     var count: usize = 0;
     foreach(var state in &value.states) {
         state.base = count;
-        if state.items.values.length > ~convert(usize, 0) - count { return null; }
+        if state.items.values.length > maxof(usize) - count { return null; }
         count += state.items.values.length;
     }
     var graph = lr_propagation_create_budget_result(count, value.analysis.budget, error);
@@ -521,9 +521,9 @@ fn lr_lalr_cache_count(value: LRStates*, error: WorkBudgetError*): usize {
     *error = WorkBudgetError.Invalid;
     if value == null || value.analysis == null || value.analysis.failed || value.states.length == 0
         || value.analysis.rule_count == 0
-        || value.analysis.symbol_count > ~convert(usize, 0) - value.analysis.rule_count { return 0; }
+        || value.analysis.symbol_count > maxof(usize) - value.analysis.rule_count { return 0; }
     var count = value.analysis.symbol_count + value.analysis.rule_count;
-    if count > ~convert(usize, 0) / sizeof(LRKernelClosure*) { return 0; }
+    if count > maxof(usize) / sizeof(LRKernelClosure*) { return 0; }
     *error = WorkBudgetError.None;
     return count;
 }
@@ -575,9 +575,9 @@ fn lr_states_propagation_items_result(value: LRStates*, constructs: bool, budget
     }
     var stride = sizeof(usize) + sizeof(u8);
     var rules = value.analysis.rule_count;
-    if rules > ~convert(usize, 0) / sizeof(usize) { *error = WorkBudgetError.Invalid; return null; }
+    if rules > maxof(usize) / sizeof(usize) { *error = WorkBudgetError.Invalid; return null; }
     var index_bytes = rules * sizeof(usize);
-    if maximum > (~convert(usize, 0) - index_bytes) / stride { *error = WorkBudgetError.Invalid; return null; }
+    if maximum > (maxof(usize) - index_bytes) / stride { *error = WorkBudgetError.Invalid; return null; }
     var scratch: WorkBuffer = default;
     defer work_buffer_dispose(&scratch);
     *error = work_buffer_resize(&scratch, budget, maximum * stride + index_bytes, 0);

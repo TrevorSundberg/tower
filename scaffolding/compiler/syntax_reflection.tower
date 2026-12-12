@@ -168,7 +168,7 @@ fn syntax_entity_narrow(entity: void*, names: u8*, root: CapturedSyntax*): void*
     for (var current = entity; current != null; current = syntax_unit_child(current)) {
         var parsed = sem_match(current);
         if parsed == null { continue; }
-        if parsed.rule != ~convert(usize, 0) ? syntax_rule_listed(names, parsed.label.data) : syntax_token_listed(root, parsed.id, names) { return current; }
+        if parsed.rule != maxof(usize) ? syntax_rule_listed(names, parsed.label.data) : syntax_token_listed(root, parsed.id, names) { return current; }
     }
     return null;
 }

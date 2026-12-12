@@ -218495,3 +218495,64 @@ The failure and successful rerun used the same packaged site and browser fixture
 The previous local qualification of bb41fd9cb on 5b658d9ed reached its 900-second wall limit with 213 completed Playwright passes, one configured mobile skip and one outstanding browser case. Its checkpoint log is build/fast-output-evidence/warm-resize-publication.rgYKCOsk/checkpoints. The changed Fast deletion case passed. No archive was qualified and no commit was created. The six-worker desktop/mobile suite started 181 seconds into the gate, following 78 seconds of site packaging. The shader-emitter browser case passed in 8.6 minutes. The scheduling and entity-storage Node fixtures use independent correctness checks, and the prior chain-size reduction had little effect. The next measurement uses sixteen physical cores distributed across both sockets (0–15) with the same 15.36-CPU quota and six browser workers. It retains all fixtures and runs the exact-tree hook directly through git commit, followed by the tracked pre-push check. Queue wait on this machine is zero.
 
 The Fast output publication candidate passed the full local build and packaging on 5b658d9ed in 14m39s, with 214 browser passes and one configured skip. Main advanced before the hook could commit it. The reconciled candidate on 907e19951 again passed all enabled browser tests and deployment checks, but archive verification crossed the 900-second local limit. The resulting unqualified archive SHA-256 was 4f91c8c115131921f90e78584b64fa861b42f9e013db16296d315e624690b1bd. Playwright took 718 seconds, overlapping 538 seconds of Node tests and 565 seconds of platform handoffs. The slowest aggregate Playwright files were mobile graphics projects (8.3 minutes) and desktop graphics projects (7.8 minutes). Their distinct browser and rendering coverage is retained. Timings and the terminal log are in build/fast-output-evidence/reconciled-fast-publication.JSEoxD9g. Requalification on ed1724b85 uses its new bootstrap and runs on the reserved machine.
+
+### maxof in the checker, parser and formatter
+
+Implemented on 2026-12-12: the Language-owned compiler modules
+(`semantic_*`, `syntax_*`, `format*`, `parser*` and `lr_*`, 44 files) say
+`maxof(T)` where they meant the largest value: 91 `~convert(usize, 0)`, 3
+`u64` and 3 `u32` forms, and the 13 calls of `sem_maximum()`, which is
+removed. The sentinels `lr_none`, `parser_table_none` and `regex_none` keep
+their names and return `maxof(usize)` instead of decrementing a zero. The
+interpreter's `im_host_max` and the 409 remaining `usize` forms in tests,
+libraries, hosts and backends are left to their owners. `semantic_layout_test` still compares
+`maxof` with the bit pattern.
+
+Evidence: the generated compiler code does not change. The interpreter and
+semantics units compiled by the same trial compiler from the old and new
+sources have the same size and undefined symbols, and their disassembly is
+identical once generic instances are sorted by name and the source offsets
+passed to diagnostics are masked, apart from one alignment pad. Foundation
+for 43 sampled tests matches the current pin's apart from install paths.
+
+Cost: compiling the semantics unit (`--jobs 1 --emit foundation`) rose from
+70,788,668,654 to 71,330,278,646 instructions (+0.77%). A probe of 400
+one-line functions measures the general cost of a call with an explicit
+type argument: 3,237,019,730 instructions with a plain call, 3,590,062,361
+with `gmax(usize)` (about 880,000 more per call), 3,594,357,050 with
+`maxof(usize)` and 3,323,595,352 with `~convert(usize, 0)`;
+`type_layout(usize).max` costs as much as a plain call. Parsing is 26
+million of the difference. In the semantics unit the increase is
+in declaration preparation (`sem_declaration_waiting` +579 million
+inclusive), which resolves names again for each prepared call.
+
+Observed while profiling, not changed: `sem_resolve` is 22.9 billion of the
+semantics unit's 70.8 billion instructions by itself and 35 billion
+inclusive. Each name not bound in its own module is looked up in every
+unaliased import of the module, with a component read per import edge.
+
+### Script overlap first receipts in Jenkins 518 and 522
+
+Reported to Language on 2026-12-12 for ed1724b85. Two Jenkins failures
+of the desktop case `overlapping source and stdin edits keep the latest
+script result` left `#script-result` empty when a ten-second wait
+expired. Their page states differ:
+
+- #518 on 50c225d33, in `checkFresh` (expected value 11). The fresh page
+  showed `Complete · 2 grammar revisions · 1725.3 ms`, execution
+  `Finished` and `Host started` in all three output panes, but no script
+  receipt.
+- #522 on ed1724b85, at the first receipt (expected value 21). The page
+  still showed `Tower is parsing…` and `Updating…`, with no output in any
+  pane.
+
+#522 failed while its page was still parsing, so the ten-second wait
+expired before compilation finished. #518 had finished compiling and
+running the host but published no receipt within ten seconds. The
+console does not show whether that receipt was late or missing.
+e90d6ad7e had given a third case in the file 30 seconds for its first
+receipt. 88850a2f3 gives both waits here 30 seconds, and #523 passed on
+it. Jenkins kept no traces for either build. If this case fails again
+with the 30-second waits, compare the page state with these two:
+`Complete` with execution `Finished` and no receipt would point to
+receipt publication rather than load.

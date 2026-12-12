@@ -62,7 +62,7 @@ fn sem_evaluation_clone(c: SemanticContext*, original: void*, clone: void*): voi
     alias.original = original;
     alias.clone = clone;
     var aliases = c.evaluation_aliases == null ? &result.aliases : c.evaluation_aliases;
-    if aliases.length == ~convert(usize, 0) || !vector_reserve(aliases, aliases.length + 1) {
+    if aliases.length == maxof(usize) || !vector_reserve(aliases, aliases.length + 1) {
         sem_scratch_error(c, original, WorkBudgetError.Memory); return;
     }
     var error: WorkBudgetError;
@@ -98,7 +98,7 @@ export fn sem_evaluation_get(c: SemanticContext*, subject: void*): SemanticEvalu
 fn sem_evaluation_fail_counted(c: SemanticContext*, result: SemanticEvaluation*, message: u8*, length: usize, offset: usize): void {
     if result.error.length == 0 {
         result.error_offset = offset;
-        if length == ~convert(usize, 0) || !vector_reserve(&result.error, length + 1) {
+        if length == maxof(usize) || !vector_reserve(&result.error, length + 1) {
             if result.resource_error == WorkBudgetError.None { result.resource_error = WorkBudgetError.Memory; }
             return;
         }
@@ -301,7 +301,7 @@ export fn sem_evaluation_request(c: SemanticContext*, result: SemanticEvaluation
     }
     var domain = convert(u64, SemanticWorkDomain.Compiler);
     if !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Evaluation), id, 1, WorkAccessMode.Write)
-        || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Expression), 0, ~convert(usize, 0), WorkAccessMode.Read)
+        || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Expression), 0, maxof(usize), WorkAccessMode.Read)
         || !work_seal(&c.queries, id) { sem_type_resource(c, result.subject, sem_query_error(c)); }
 }
 

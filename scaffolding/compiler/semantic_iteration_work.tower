@@ -173,7 +173,7 @@ fn sem_iteration_resolutions(c: SemanticContext*, batch: SemanticBodyWork**, cou
         sem_require(id != 0 && work_depend(&c.queries, id, source.query));
         sem_require(work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Iteration), owner.ordinal, 1, WorkAccessMode.Write));
         sem_require(work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Body), owner.ordinal, 1, WorkAccessMode.Write));
-        sem_require(work_access(&c.queries, id, domain, convert(u64, SemanticAccess.TypeIndex), 0, ~convert(usize, 0), WorkAccessMode.Read));
+        sem_require(work_access(&c.queries, id, domain, convert(u64, SemanticAccess.TypeIndex), 0, maxof(usize), WorkAccessMode.Read));
         sem_require(work_seal(&c.queries, id));
         var ticket: WorkTicket;
         sem_require(work_take_task(&c.queries, &ticket, owner.preparation));

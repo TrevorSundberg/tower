@@ -125,7 +125,7 @@ fn emission_lexical_tokens(value: SyntaxEmission*): bool {
         var entry = emission_find_text(value, source.name.data, source.name.length);
         var row: LexiconToken = default;
         row.table = source.compiled ?. table;
-        var ordinal = index &convert(usize, ~convert(u32, 0));
+        var ordinal = index &convert(usize, maxof(u32));
         row.id = convert(u32, ordinal);
         row.id += convert(u32, SyntaxTokenId.Token);
         row.identifier = lr_name_equal(entry.text.data, "Identifier");
@@ -168,7 +168,7 @@ fn emission_index_lexical(value: SyntaxEmission*): bool {
     var ordered: SyntaxEmissionEntry** = null;
     if value.names.length != 0 {
         // Immutable views need only one bounded allocation, with no growth.
-        if value.names.length > ~convert(usize, 0) / sizeof(SyntaxEmissionLiteral) {
+        if value.names.length > maxof(usize) / sizeof(SyntaxEmissionLiteral) {
             value.resource_error = WorkBudgetError.Invalid;
             return false;
         }

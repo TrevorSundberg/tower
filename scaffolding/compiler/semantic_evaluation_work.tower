@@ -126,11 +126,11 @@ export fn sem_evaluation_work_register(c: SemanticContext*, cloning: bool): void
         var domain = convert(u64, SemanticWorkDomain.Compiler);
         if !cloning && !sem_phase_evaluation_depend(c, evaluation, id) { return null; }
         if !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Expression), i, 1, WorkAccessMode.Write)
-            || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Layout), 0, ~convert(usize, 0), WorkAccessMode.Read)
-            || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Evaluation), 0, ~convert(usize, 0), WorkAccessMode.Read)
-            || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.KnownBinding), 0, ~convert(usize, 0), WorkAccessMode.Read)
-            || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Body), 0, ~convert(usize, 0), WorkAccessMode.Read)
-            || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Aggregate), 0, ~convert(usize, 0), WorkAccessMode.Read)
+            || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Layout), 0, maxof(usize), WorkAccessMode.Read)
+            || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Evaluation), 0, maxof(usize), WorkAccessMode.Read)
+            || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.KnownBinding), 0, maxof(usize), WorkAccessMode.Read)
+            || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Body), 0, maxof(usize), WorkAccessMode.Read)
+            || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Aggregate), 0, maxof(usize), WorkAccessMode.Read)
             || !work_seal(&c.queries, id) || (cloning && !work_demand(&c.queries, id)) {
             sem_type_resource(c, subject, sem_query_error(c)); return null;
         }

@@ -16,21 +16,13 @@ fn vector_init(T: type, value: vector(T)*): void {
     *value = default;
 }
 
-fn vector_reserve(T: type, value: vector(T)*, needed: usize): bool {
-    if needed <= value.capacity {
-        return true;
-    }
-    var size = sizeof(T);
-    if size == 0 {
-        return false;
-    }
+fn vector_growth(current: usize, needed: usize, size: usize): usize {
+    if size == 0 { return 0; }
     var maximum: usize = 0;
     maximum--;
     var limit = maximum / size;
-    if needed > limit {
-        return false;
-    }
-    var capacity = value.capacity * 2;
+    if needed > limit { return 0; }
+    var capacity = current * 2;
     if capacity < 8 {
         capacity = 8;
     }
@@ -38,6 +30,13 @@ fn vector_reserve(T: type, value: vector(T)*, needed: usize): bool {
     if capacity < needed || capacity > limit {
         capacity = needed;
     }
+    return capacity;
+}
+
+fn vector_reserve(T: type, value: vector(T)*, needed: usize): bool {
+    if needed <= value.capacity { return true; }
+    var capacity = vector_growth(value.capacity, needed, sizeof(T));
+    if capacity == 0 { return false; }
     var next = realloc(T, value.data, capacity);
     if next == null {
         return false;
@@ -125,3 +124,51 @@ fn vector_iterate_element(T: type, source: vector(T)*, state: vector_iteration(T
 }
 
 fn vector_iterate_end(T: type, source: vector(T)*, state: vector_iteration(T)*): void {}
+
+fn vector_sift_u32(values: u32*, size: usize, start: usize): void {
+    var root = start;
+    loop {
+        var child = root *2;
+        child++;
+        if child >= size {
+            return;
+        }
+        var right = child + 1;
+        if right < size {
+            if values[right] > values[child] {
+                child = right;
+            }
+        }
+        if values[root] >= values[child] {
+            return;
+        }
+        var saved = values[root];
+        values[root] = values[child];
+        values[child] = saved;
+        root = child;
+    }
+}
+
+fn vector_sort_u32(values: u32*, size: usize): void {
+    var start = size / 2;
+    loop {
+        var done = start == 0;
+        if done {
+            break;
+        }
+        start--;
+        vector_sift_u32(values, size, start);
+    }
+    var end = size;
+    loop {
+        var done = end <= 1;
+        if done {
+            return;
+        }
+        end--;
+        var saved = values[0];
+        values[0] = values[end];
+        values[end] = saved;
+        vector_sift_u32(values, end, 0);
+    }
+}

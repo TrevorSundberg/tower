@@ -61,7 +61,7 @@ export fn lr_states_create_parallel(analysis: LRAnalysis*, anchor: void*): LRSta
 export fn lr_states_create_parallel_result(analysis: LRAnalysis*, anchor: void*, error: WorkBudgetError*): LRStates* {
     if error == null { return null; }
     *error = WorkBudgetError.Invalid;
-    if analysis == null || analysis.symbol_count > ~convert(usize, 0) - analysis.rule_count { return null; }
+    if analysis == null || analysis.symbol_count > maxof(usize) - analysis.rule_count { return null; }
     defer lr_analysis_scratch_dispose(analysis);
     if anchor != null && analysis.budget != compiler_world_work_budget(compiler_node_world(anchor)) { return null; }
     var capacity = compiler_worker_capacity(anchor);

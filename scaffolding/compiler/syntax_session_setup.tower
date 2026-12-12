@@ -38,7 +38,7 @@ fn syntax_session_error_assign(value: SyntaxSession*, text: u8*, length: usize):
         if value.error.data != null { value.error.data[0] = 0; }
         return;
     }
-    if length == ~convert(usize, 0) { syntax_session_resource_fail(value, WorkBudgetError.Invalid); return; }
+    if length == maxof(usize) { syntax_session_resource_fail(value, WorkBudgetError.Invalid); return; }
     var offset = bits(usize, text) - bits(usize, value.error.data);
     var inside = offset < value.error.capacity;
     if inside && (offset > value.error.length || length > value.error.length - offset) {

@@ -276,10 +276,10 @@ fn sem_known_jobs_begin(c: SemanticContext*, kind: void*, count: usize, query_ki
         var domain = convert(u64, SemanticWorkDomain.Compiler);
         if !sem_known_query_check(c, result.subject,
             work_access(&c.queries, id, domain, convert(u64, SemanticAccess.KnownAnalysis), result.ordinal, 1, WorkAccessMode.Write)
-            && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Body), 0, ~convert(usize, 0), WorkAccessMode.Read)
-            && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.KnownBinding), 0, ~convert(usize, 0), WorkAccessMode.Read)
-            && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Expression), 0, ~convert(usize, 0), WorkAccessMode.Read)
-            && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Evaluation), 0, ~convert(usize, 0), WorkAccessMode.Read)
+            && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Body), 0, maxof(usize), WorkAccessMode.Read)
+            && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.KnownBinding), 0, maxof(usize), WorkAccessMode.Read)
+            && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Expression), 0, maxof(usize), WorkAccessMode.Read)
+            && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Evaluation), 0, maxof(usize), WorkAccessMode.Read)
             && work_seal(&c.queries, id) && work_demand(&c.queries, id)) { return jobs; }
     }
     return jobs;

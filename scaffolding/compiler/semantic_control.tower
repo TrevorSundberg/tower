@@ -63,7 +63,7 @@ fn sem_control_names_from(c: SemanticContext*, roots: void**, count: usize): voi
             var node = pending.data[pending.length];
             var terminal = sem_match(node);
             var leaf = terminal != null;
-            leaf &&= terminal.rule == sem_maximum();
+            leaf &&= terminal.rule == maxof(usize);
             if leaf {
                 // Token leaves store their spelling, not the label Identifier.
                 // Including other terminals is conservative and also supports

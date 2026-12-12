@@ -75,9 +75,7 @@ fn lr_items_fail(value: LRItems*, error: WorkBudgetError): bool {
 }
 
 fn lr_none(): usize {
-    var value: usize = 0;
-    value--;
-    return value;
+    return maxof(usize);
 }
 
 fn lr_append(T: type, values: vector(T)*, value: T*): bool {
@@ -96,7 +94,7 @@ fn lr_append(T: type, values: vector(T)*, value: T*): bool {
 // Disposable indexes use the same transactional physical owner as other compiler
 // scratch. The borrowed budget is fixed before dispatch; null is standalone only.
 fn lr_reserve_result(T: type, values: work_vector(T)*, count: usize, budget: WorkBudget*): WorkBudgetError {
-    if sizeof(T) == 0 || count > ~convert(usize, 0) / sizeof(T) { return WorkBudgetError.Invalid; }
+    if sizeof(T) == 0 || count > maxof(usize) / sizeof(T) { return WorkBudgetError.Invalid; }
     return work_vector_reserve_result(values, budget, count);
 }
 
@@ -149,13 +147,13 @@ fn lr_reserve_arena_result(T: type, values: work_vector(T)*, count: usize, arena
 // The shared WorkArena still performs allocation, alignment and byte admission.
 fn lr_buffer_arena_reserve(data: u8**, length: usize, old_capacity: usize*, reservation: WorkReservation*,
     count: usize, size: usize, alignment: usize, arena: WorkArena*, owned: bool*): WorkBudgetError {
-    if length > *old_capacity || size == 0 || count > ~convert(usize, 0) / size { return WorkBudgetError.Invalid; }
+    if length > *old_capacity || size == 0 || count > maxof(usize) / size { return WorkBudgetError.Invalid; }
     if count <= *old_capacity { return WorkBudgetError.None; }
     if reservation == null && owned != null { return WorkBudgetError.Invalid; }
     var capacity = *old_capacity * 2;
-    if capacity < *old_capacity || capacity < count || capacity > ~convert(usize, 0) / size { capacity = count; }
+    if capacity < *old_capacity || capacity < count || capacity > maxof(usize) / size { capacity = count; }
     if capacity < WorkBufferInitialElements { capacity = WorkBufferInitialElements; }
-    if capacity > ~convert(usize, 0) / size { capacity = count; }
+    if capacity > maxof(usize) / size { capacity = count; }
     var next: u8* = null;
     var error = work_arena_allocate_result(arena, capacity * size, alignment, &next);
     if error != WorkBudgetError.None { return error; }
@@ -265,7 +263,7 @@ fn lr_range_merge_arena_result(destination: work_vector(SymbolRange)*, source: w
         }
     }
     if added == 0 { return WorkBudgetError.None; }
-    if added > ~convert(usize, 0) - destination.length { return WorkBudgetError.Invalid; }
+    if added > maxof(usize) - destination.length { return WorkBudgetError.Invalid; }
     var count = destination.length + added;
     var error = arena == null ? lr_reserve_initial_result(destination, count, budget, initial) : lr_reserve_arena_result(destination, count, arena, owned);
     if error != WorkBudgetError.None { return error; }
@@ -331,9 +329,9 @@ nonterminal_count: usize, budget: WorkBudget*, error: WorkBudgetError*): LRAnaly
     if error == null { return null; }
     *error = WorkBudgetError.Invalid;
     if (rule_count != 0 && rules == null) || (symbol_count != 0 && symbols == null)
-        || rule_count > ~convert(usize, 0) / sizeof(LRProduction)
-        || symbol_count > ~convert(usize, 0) / sizeof(LRSymbol)
-        || nonterminal_count > ~convert(usize, 0) / sizeof(LRNonterminal) { return null; }
+        || rule_count > maxof(usize) / sizeof(LRProduction)
+        || symbol_count > maxof(usize) / sizeof(LRSymbol)
+        || nonterminal_count > maxof(usize) / sizeof(LRNonterminal) { return null; }
     for(var i: usize = 0; i < rule_count; i++) {
         var rule = &rules[i];
         if rule.owner >= nonterminal_count || rule.begin > symbol_count
@@ -675,11 +673,11 @@ fn lr_suffix_index_result(value: LRAnalysis*, budget: WorkBudget*): WorkBudgetEr
     if value.suffix_ready { return WorkBudgetError.None; }
     var count: usize = 0;
     for(var i: usize = 0; i < value.rule_count; i++) {
-        if value.rules[i].count > ~convert(usize, 0) - count { return WorkBudgetError.Invalid; }
+        if value.rules[i].count > maxof(usize) - count { return WorkBudgetError.Invalid; }
         count += value.rules[i].count;
     }
     if count == 0 { value.suffix_ready = true; return WorkBudgetError.None; }
-    var maximum = ~convert(usize, 0);
+    var maximum = maxof(usize);
     if value.rule_count > (maximum - sizeof(LRSuffixIndex)) / sizeof(usize) { return WorkBudgetError.Invalid; }
     var offset = sizeof(LRSuffixIndex) + value.rule_count * sizeof(usize);
     var alignment = alignof(LRSuffix);
@@ -1136,7 +1134,7 @@ export fn lr_propagation_create_result(count: usize, error: WorkBudgetError*): L
 export fn lr_propagation_create_budget_result(count: usize, budget: WorkBudget*, error: WorkBudgetError*): LRPropagation* {
     if error == null { return null; }
     *error = WorkBudgetError.Invalid;
-    if count > ~convert(usize, 0) / sizeof(LRPropagationNode) { return null; }
+    if count > maxof(usize) / sizeof(LRPropagationNode) { return null; }
     var storage: WorkBuffer = default;
     *error = work_buffer_resize(&storage, budget, sizeof(LRPropagation), 0);
     if *error != WorkBudgetError.None { return null; }
@@ -1261,7 +1259,7 @@ export fn lr_propagation_count(value: LRPropagation*, index: usize): usize {
 export fn lr_propagation_solve_components_result(value: LRPropagation*, budget: WorkBudget*): WorkBudgetError {
     if value == null { return WorkBudgetError.Invalid; }
     if value.pending.length == 0 { return WorkBudgetError.None; }
-    if value.count > ~convert(usize, 0) / sizeof(GraphAdjacency) { return WorkBudgetError.Invalid; }
+    if value.count > maxof(usize) / sizeof(GraphAdjacency) { return WorkBudgetError.Invalid; }
     var adjacency: WorkBuffer = default;
     defer work_buffer_dispose(&adjacency);
     var error = work_buffer_resize(&adjacency, budget, value.count * sizeof(GraphAdjacency), 0);

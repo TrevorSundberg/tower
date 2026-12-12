@@ -619,7 +619,7 @@ fn sem_body_sources_request(c: SemanticContext*, result: SemanticBodyWork*): usi
     var domain = convert(u64, SemanticWorkDomain.Compiler);
     if !sem_work_query(c, result.subject,
         work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Body), result.ordinal, 1, WorkAccessMode.Write)
-        && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.TypeIndex), 0, ~convert(usize, 0), WorkAccessMode.Read)
+        && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.TypeIndex), 0, maxof(usize), WorkAccessMode.Read)
         && work_seal(&c.queries, id)) { return 0; }
     return id;
 }
@@ -972,7 +972,7 @@ fn sem_body_suspend(c: SemanticContext*, result: SemanticBodyWork*): void {
     if !sem_work_query(c, result.subject, id != 0) { return; }
     var domain = convert(u64, SemanticWorkDomain.Compiler);
     if !sem_work_query(c, result.subject, work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Body), result.ordinal, 1, WorkAccessMode.Write)) { return; }
-    if !sem_work_query(c, result.subject, work_access(&c.queries, id, domain, convert(u64, SemanticAccess.TypeIndex), 0, ~convert(usize, 0), WorkAccessMode.Write)) { return; }
+    if !sem_work_query(c, result.subject, work_access(&c.queries, id, domain, convert(u64, SemanticAccess.TypeIndex), 0, maxof(usize), WorkAccessMode.Write)) { return; }
     if !sem_work_query(c, result.subject, work_seal(&c.queries, id)) { return; }
     if !sem_work_query(c, result.subject, work_suspend(&c.queries, &result.ticket, id)) { return; }
     result.preparation = id;
@@ -2248,7 +2248,7 @@ export fn sem_bodies_pump(c: SemanticContext*): SemanticPumpResult {
         progress = true;
     }
     if !sem_ok(c) { return SemanticPumpResult.Failed; }
-    var first_pending = ~convert(usize, 0);
+    var first_pending = maxof(usize);
     var failure: SemanticBodyWork* = null;
     for(var i: usize = 0; i < count; i++) {
         var result = batch[i];
@@ -2277,7 +2277,7 @@ export fn sem_bodies_pump(c: SemanticContext*): SemanticPumpResult {
     }
     if !sem_ok(c) { return SemanticPumpResult.Failed; }
     if progress { return SemanticPumpResult.Progress; }
-    if first_pending != ~convert(usize, 0) { return SemanticPumpResult.Waiting; }
+    if first_pending != maxof(usize) { return SemanticPumpResult.Waiting; }
     // Early type queries can skip ordinary roots and then append an undemanded
     // specialization. Finish the suffix in its established order. Only a
     // exhausted suffix about to complete can need a skipped root.
@@ -2449,8 +2449,8 @@ export fn sem_body_request(c: SemanticContext*, subject: void*): SemanticBodyWor
     var domain = convert(u64, SemanticWorkDomain.Compiler);
     if !sem_work_query(c, subject,
         work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Body), result.ordinal, 1, WorkAccessMode.Write)
-        && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Layout), 0, ~convert(usize, 0), WorkAccessMode.Read)
-        && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.TypeIndex), 0, ~convert(usize, 0), WorkAccessMode.Read)) { return null; }
+        && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Layout), 0, maxof(usize), WorkAccessMode.Read)
+        && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.TypeIndex), 0, maxof(usize), WorkAccessMode.Read)) { return null; }
     if !sem_work_push(c, subject, &state.window, result) { return null; }
     if !sem_work_query(c, subject, work_seal(&c.queries, id) && work_demand(&c.queries, id)) { return null; }
     return result;

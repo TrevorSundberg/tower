@@ -404,7 +404,7 @@ fn sem_operand_impl(c: SemanticContext*, n: void*, expected_type: FoundationType
     if sem_is(n, "TowerSourceOffset") {
         var value = sem_node_result(c, n, KOperand);
         if value == null { return null; }
-        if value.start > convert(usize, ~convert(u32, 0)) {
+        if value.start > convert(usize, maxof(u32)) {
             sem_fail(c, n, "Source offset exceeds the u32 diagnostic range");
             return n;
         }

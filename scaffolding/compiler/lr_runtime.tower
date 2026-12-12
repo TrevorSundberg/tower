@@ -97,7 +97,7 @@ fn lr_action_insert(values: work_vector(LRAction)*, budget: WorkBudget*, value: 
 // can still modify private storage while the state's actions remain borrowed.
 fn lr_row_collect(row: LRRow*, input: work_vector(LRAction)*, error: WorkBudgetError*): bool {
     if input.length == 0 { return true; }
-    if input.length > ~convert(usize, 0) / sizeof(LRAction) { *error = WorkBudgetError.Invalid; return false; }
+    if input.length > maxof(usize) / sizeof(LRAction) { *error = WorkBudgetError.Invalid; return false; }
     for(var i: usize = 1; i < input.length; i++) {
         if !lr_action_less(&input.data[i - 1], &input.data[i]) {
             foreach(var &action in input) {
@@ -369,7 +369,7 @@ fn lr_row_index(row: LRRow*, error: WorkBudgetError*): bool {
             }
         }
     }
-    var maximum = ~convert(usize, 0);
+    var maximum = maxof(usize);
     if singles > maximum / 2 { *error = WorkBudgetError.Invalid; return false; }
     var needed = singles *2;
     var size: usize = 1;
@@ -461,7 +461,7 @@ fn lr_runtime_build(value: LRRuntime*, source: LRStates*, buckets: work_vector(u
     var bytes = count *sizeof(LRRuntimeState);
     fill(value.states.data, 0, bytes);
     value.states.length = count;
-    if count > (~convert(usize, 0) - 1) / 2 { *error = WorkBudgetError.Invalid; return false; }
+    if count > (maxof(usize) - 1) / 2 { *error = WorkBudgetError.Invalid; return false; }
     var bucket_count = count *2;
     bucket_count++;
     *error = work_vector_reserve_result(buckets, value.budget, bucket_count);

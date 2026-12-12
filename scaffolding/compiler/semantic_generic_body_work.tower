@@ -117,8 +117,8 @@ export fn sem_generic_body_request(c: SemanticContext*, subject: void*, predeces
     // Immutable inputs and one private output per instance. Query identity
     // keeps function and type-instance write ranges in the same namespace.
     var domain = convert(u64, SemanticWorkDomain.Compiler);
-    if !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Layout), 0, ~convert(usize, 0), WorkAccessMode.Read)
-        || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.TypeIndex), 0, ~convert(usize, 0), WorkAccessMode.Read)
+    if !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Layout), 0, maxof(usize), WorkAccessMode.Read)
+        || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.TypeIndex), 0, maxof(usize), WorkAccessMode.Read)
         || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.GenericBody), id, 1, WorkAccessMode.Write)
         || !work_seal(&c.queries, id) || !work_demand(&c.queries, id) {
         sem_generic_body_resource(c, subject, sem_query_error(c));

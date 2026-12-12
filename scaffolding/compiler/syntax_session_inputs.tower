@@ -55,7 +55,7 @@ mode: u32, module: FrontendModule*): bool {
 export fn syntax_session_inputs_reset_result(value: SyntaxSessionInputs*, source: u8*, length: usize,
 mode: u32, module: FrontendModule*): WorkBudgetError {
     if value == null || value.world == null || (source == null && length != 0)
-        || length == ~convert(usize, 0) { return WorkBudgetError.Invalid; }
+        || length == maxof(usize) { return WorkBudgetError.Invalid; }
     if module is not null && frontend_module_world(module) != value.world { return WorkBudgetError.Invalid; }
     var environment = bits(ModuleEnvironment*, value.environment);
     var error = frontend_modules_bind_world_result(environment, value.world);

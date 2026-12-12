@@ -35,7 +35,7 @@ fn format_storage_reserve(result: FormatResult*, needed: usize, spans: bool): bo
     var capacity = spans ? result.spans.capacity : result.text.capacity;
     var size = spans ? sizeof(FormatSpan) : sizeof(u8);
     var alignment = spans ? alignof(FormatSpan) : alignof(u8);
-    if needed < length || needed > ~convert(usize, 0) / size {
+    if needed < length || needed > maxof(usize) / size {
         format_storage_fail(result, WorkBudgetError.Invalid); return false;
     }
     if needed <= capacity { return true; }
@@ -58,7 +58,7 @@ fn format_storage_reserve(result: FormatResult*, needed: usize, spans: bool): bo
 }
 fn format_storage_append(result: FormatResult*, bytes: u8*, count: usize): void {
     if result.failed { return; }
-    if count > ~convert(usize, 0) - result.text.length || (count != 0 && bytes == null) {
+    if count > maxof(usize) - result.text.length || (count != 0 && bytes == null) {
         format_storage_fail(result, WorkBudgetError.Invalid); return;
     }
     var length = result.text.length + count;

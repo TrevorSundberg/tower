@@ -560,7 +560,7 @@ fn syntax_reader_attribute_precedence(reader: SyntaxReader*, attribute: SyntaxNo
     var number = syntax_reader_attribute_node(reader, attribute.items.data[0]);
     var direction = syntax_reader_attribute_node(reader, attribute.items.data[1]);
     if number.kind != convert(u32, SyntaxKind.AttributeInteger) { return syntax_reader_fail(reader, "Grammar precedence requires decimal digits"); }
-    var maximum = ~convert(u32, 0);
+    var maximum = maxof(u32);
     foreach(var digit in &number.text) {
         if digit < AttributeDecimalZero || convert(u32, digit - AttributeDecimalZero) >= AttributeDecimalBase {
             return syntax_reader_fail(reader, "Grammar precedence requires decimal digits");

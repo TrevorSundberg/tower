@@ -120,7 +120,7 @@ fn emission_name(value: SyntaxEmission*, text: u8*, length: usize): usize {
     }
     var size = value.buckets.length;
     if value.names.length >= size {
-        if size > (~convert(usize, 0) - SyntaxEmissionInitialBuckets) / 2 {
+        if size > (maxof(usize) - SyntaxEmissionInitialBuckets) / 2 {
             value.resource_error = WorkBudgetError.Invalid;
             value.failed = true;
             return lr_none();

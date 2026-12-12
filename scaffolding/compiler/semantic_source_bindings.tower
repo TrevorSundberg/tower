@@ -85,7 +85,7 @@ fn sem_source_scan(c: SemanticContext*, job: SemanticKnownWork*, node: void*, de
     var span = sem_match(node);
     // Synthetic semantic trees may also lack a production. A lexer leaf
     // carries an assigned token ID, while those entities retain LRTokenEnd.
-    if span != null && span.rule == sem_maximum() && span.id != LRTokenEnd { return; }
+    if span != null && span.rule == maxof(usize) && span.id != LRTokenEnd { return; }
     // The capture's subtree belongs to the parser. Its declarations, writes
     // and address-taking operations have no effect on this lexical scope.
     if sem_is(node, "CoreSyntaxCapture") || sem_is(node, "CoreSyntaxOperand") { return; }

@@ -32,14 +32,14 @@ fn sem_infer_parameter(inference: SemanticCallInference*, annotation: void*): us
         owner = entity_parent(owner);
     }
     if owner != inference.definition {
-        return sem_maximum();
+        return maxof(usize);
     }
     var name = sem_member(annotation, "name");
     if name == null {
         name = annotation;
     }
     if sem_member(name, "field") != null {
-        return sem_maximum();
+        return maxof(usize);
     }
     var spelling = sem_identifier(c, name);
     if !sem_ok(c) { return default; }
@@ -49,7 +49,7 @@ fn sem_infer_parameter(inference: SemanticCallInference*, annotation: void*): us
             return i;
         }
     }
-    return sem_maximum();
+    return maxof(usize);
 }
 
 fn sem_infer_bind(inference: SemanticCallInference*, index: usize, actual: FoundationType*): void {
@@ -232,7 +232,7 @@ fn sem_infer_match(inference: SemanticCallInference*, annotation: void*, actual:
         binding = binding.next;
     }
     var parameter = sem_infer_parameter(inference, annotation);
-    if parameter != sem_maximum() {
+    if parameter != maxof(usize) {
         sem_infer_bind(inference, parameter, actual);
     }
 }
@@ -335,7 +335,7 @@ fn sem_infer_types(c: SemanticContext*, definition: void*, use: void*, values: v
                 continue;
             }
             var parameter = sem_infer_parameter(&inference, annotation);
-            if parameter != sem_maximum() && bindings.data[parameter] == null &&
+            if parameter != maxof(usize) && bindings.data[parameter] == null &&
             !sem_equal(sem_tokens(c, sem_surface_unwrap(argument)), "null") &&
             !sem_is(sem_surface_unwrap(argument), "TowerStorageFill") {
                 var value = sem_operand(c, argument, null);

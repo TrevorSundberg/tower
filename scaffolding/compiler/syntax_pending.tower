@@ -95,7 +95,7 @@ export fn syntax_pending_create_result(rules: SyntaxRuleView*, count: usize, wai
     if total == 0 {
         return true;
     }
-    if total > ~convert(usize, 0) / sizeof(SyntaxRuleView) {
+    if total > maxof(usize) / sizeof(SyntaxRuleView) {
         *error = WorkBudgetError.Invalid;
         return false;
     }

@@ -146,7 +146,7 @@ graph: WorkGraph*, pool: WorkPool*): WorkBudgetError {
     if !work_reset(graph, graph.revision + 1, graph.profile) {
         return lr_work_error(graph);
     }
-    if value.states.length > ~convert(usize, 0) / sizeof(work_vector(LRAction)) { return WorkBudgetError.Invalid; }
+    if value.states.length > maxof(usize) / sizeof(work_vector(LRAction)) { return WorkBudgetError.Invalid; }
     var storage: WorkBuffer = default;
     error = work_buffer_resize(&storage, value.analysis.budget, value.states.length * sizeof(work_vector(LRAction)), 0);
     if error != WorkBudgetError.None { return error; }
@@ -460,8 +460,8 @@ fn lr_incoming_push(row: work_view(usize)*, source: usize, arena: WorkArena*): W
 // wave buffers before the component solver allocates its adjacency and index.
 fn lr_propagation_waves_result(value: LRPropagation*, owner: void*, graph: WorkGraph*, pool: WorkPool*,
     observer: GrammarObserver): WorkBudgetError {
-    if value.count > ~convert(usize, 0) / sizeof(work_view(usize))
-        || value.count > ~convert(usize, 0) / sizeof(work_vector(SymbolRange)) { return WorkBudgetError.Invalid; }
+    if value.count > maxof(usize) / sizeof(work_view(usize))
+        || value.count > maxof(usize) / sizeof(work_vector(SymbolRange)) { return WorkBudgetError.Invalid; }
     var incoming_storage: WorkBuffer = default;
     var result_storage: WorkBuffer = default;
     var changed_storage: WorkBuffer = default;
@@ -686,7 +686,7 @@ fn lr_states_lalr_closure_parallel_result(value: LRStates*, constructs: bool, an
     }
     var jobs: LRClosureTask*[WorkPoolMaximumCapacity];
     if capacity > sizeof(decltype(jobs)) / sizeof(LRClosureTask*)
-        || count > ~convert(usize, 0) / sizeof(LRItem) { return WorkBudgetError.Invalid; }
+        || count > maxof(usize) / sizeof(LRItem) { return WorkBudgetError.Invalid; }
     var batches = count / LRClosureGrain;
     if batches == 0 {
         batches = 1;

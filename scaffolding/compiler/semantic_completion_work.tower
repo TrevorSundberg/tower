@@ -23,7 +23,7 @@ fn sem_work_query(c: SemanticContext*, subject: void*, ok: bool): bool {
 
 fn sem_work_push(T: type, c: SemanticContext*, subject: void*, values: vector(T)*, value: T): bool {
     if !sem_ok(c) { return false; }
-    if values.length == ~convert(usize, 0) { return sem_work_resource(c, subject, WorkBudgetError.Invalid); }
+    if values.length == maxof(usize) { return sem_work_resource(c, subject, WorkBudgetError.Invalid); }
     return vector_push(values, value) || sem_work_resource(c, subject, WorkBudgetError.Memory);
 }
 

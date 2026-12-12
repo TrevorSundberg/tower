@@ -5,7 +5,7 @@ fn semantic_decimal_magnitude(text: u8*, magnitude: u64*): bool {
     var number: u64 = 0;
     for (var i: usize = text[0] == 45 ? 1 : 0; text[i] != 0; i++) {
         var digit = convert(u64, text[i]) - 48;
-        if digit > 9 || number > (~convert(u64, 0) - digit) / 10 {
+        if digit > 9 || number > (maxof(u64) - digit) / 10 {
             *magnitude = number;
             return false;
         }

@@ -264,12 +264,12 @@ var LRStateBucketGrowth: usize = 2;
 var LRStateBucketSeed: usize = 17;
 
 fn lr_states_rehash_result(value: LRStates*): WorkBudgetError {
-    if value.states.length > ~convert(usize, 0) / LRStateBucketGrowth { return WorkBudgetError.Invalid; }
+    if value.states.length > maxof(usize) / LRStateBucketGrowth { return WorkBudgetError.Invalid; }
     var needed = value.states.length * LRStateBucketGrowth;
     if value.buckets.length > needed {
         return WorkBudgetError.None;
     }
-    if value.buckets.length > (~convert(usize, 0) - LRStateBucketSeed) / LRStateBucketGrowth { return WorkBudgetError.Invalid; }
+    if value.buckets.length > (maxof(usize) - LRStateBucketSeed) / LRStateBucketGrowth { return WorkBudgetError.Invalid; }
     needed = value.buckets.length * LRStateBucketGrowth + LRStateBucketSeed;
     var error = lr_reserve_arena_result(&value.buckets, needed, &value.records, null);
     if error != WorkBudgetError.None { return error; }

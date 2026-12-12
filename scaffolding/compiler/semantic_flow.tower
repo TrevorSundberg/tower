@@ -75,7 +75,7 @@ export fn sem_flow_request(c: SemanticContext*, subject: void*, dependencies: ve
     var domain = convert(u64, SemanticWorkDomain.Compiler);
     if !sem_query_check(c, subject,
         work_access(&c.queries, query, domain, convert(u64, SemanticAccess.Flow), c.flow_count, 1, WorkAccessMode.Write)
-        && work_access(&c.queries, query, domain, convert(u64, SemanticAccess.Expression), 0, ~convert(usize, 0), WorkAccessMode.Read)
+        && work_access(&c.queries, query, domain, convert(u64, SemanticAccess.Expression), 0, maxof(usize), WorkAccessMode.Read)
         && work_seal(&c.queries, query)) { return; }
     if c.flow_results == null {
         var error: WorkBudgetError;

@@ -169,7 +169,7 @@ export fn syntax_replacement_attempt_reusing(context: void*, category: u8*, stru
         if structures.world == null { *structures = {world: world, limit: TemplateStructureSlots, ..default}; }
         table.reuse = structures;
     }
-    if table is not null { table.trace = entity_member_index(grammar.kinds.`match`, "parser.trace") != ~convert(usize, 0); }
+    if table is not null { table.trace = entity_member_index(grammar.kinds.`match`, "parser.trace") != maxof(usize); }
     grammar.table = bits(void*, parser_table_finish_buffer_result(table, &diagnostic, true, &resource_error));
     if grammar.table is null {
         if resource_error != WorkBudgetError.None {

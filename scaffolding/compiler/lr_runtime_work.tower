@@ -114,7 +114,7 @@ export fn lr_runtime_create_work_result(source: LRStates*, anchor: void*, count:
     fill(value.states.data, 0, source.states.length * sizeof(LRRuntimeState));
     value.states.length = source.states.length;
     // The result count is frozen before dispatch; this owner never grows.
-    if source.states.length > ~convert(usize, 0) / sizeof(LRRuntimeResult) { *error = WorkBudgetError.Invalid; return null; }
+    if source.states.length > maxof(usize) / sizeof(LRRuntimeResult) { *error = WorkBudgetError.Invalid; return null; }
     var result_bytes = source.states.length * sizeof(LRRuntimeResult);
     var result_storage: WorkBuffer = default;
     defer work_buffer_dispose(&result_storage);
@@ -130,7 +130,7 @@ export fn lr_runtime_create_work_result(source: LRStates*, anchor: void*, count:
     }
     var buckets: work_vector(usize) = default;
     defer work_vector_dispose(&buckets);
-    if source.states.length > (~convert(usize, 0) - 1) / 2 { *error = WorkBudgetError.Invalid; return null; }
+    if source.states.length > (maxof(usize) - 1) / 2 { *error = WorkBudgetError.Invalid; return null; }
     var bucket_count = source.states.length * 2 + 1;
     *error = work_vector_reserve_result(&buckets, budget, bucket_count);
     if *error != WorkBudgetError.None { return null; }

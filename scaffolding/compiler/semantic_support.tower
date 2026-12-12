@@ -296,7 +296,7 @@ export fn sem_allocate(c: SemanticContext*, count: usize): u8* {
 }
 
 fn sem_text(c: SemanticContext*, s: u8*, count: usize): u8* {
-    if count == ~convert(usize, 0) || (count != 0 && s == null) {
+    if count == maxof(usize) || (count != 0 && s == null) {
         sem_scratch_error(c, c.current, WorkBudgetError.Invalid);
         return null;
     }
@@ -312,7 +312,7 @@ fn sem_text(c: SemanticContext*, s: u8*, count: usize): u8* {
 fn sem_cat(c: SemanticContext*, a: u8*, b: u8*): u8* {
     var x: usize = sem_length(a);
     var y: usize = sem_length(b);
-    if y >= ~convert(usize, 0) - x {
+    if y >= maxof(usize) - x {
         sem_scratch_error(c, c.current, WorkBudgetError.Invalid);
         return null;
     }
@@ -454,7 +454,7 @@ fn sem_set_name(c: SemanticContext*, n: FoundationNode*, name: u8*): bool {
 
 export fn sem_push_checked(c: SemanticContext*, v: vector(void*)*, n: void*): bool {
     if !sem_ok(c) { return false; }
-    if v == null || v.length == ~convert(usize, 0) {
+    if v == null || v.length == maxof(usize) {
         sem_scratch_error(c, c.current, WorkBudgetError.Invalid);
         return false;
     }
@@ -566,9 +566,9 @@ fn sem_token_text(c: SemanticContext*, n: void*): u8* {
     while sem_ok(c) && stack_pop(&c.scan, &at) {
         var parsed = sem_match(at);
         var is_token = parsed != null;
-        is_token &&= parsed.rule == sem_maximum();
+        is_token &&= parsed.rule == maxof(usize);
         if is_token {
-            if parsed.label.length >= ~convert(usize, 0) - c.token_text.length {
+            if parsed.label.length >= maxof(usize) - c.token_text.length {
                 sem_scratch_error(c, n, WorkBudgetError.Invalid); return null;
             }
             if !sem_token_reserve(c, n, c.token_text.length + parsed.label.length + 1) { return null; }
@@ -657,11 +657,6 @@ fn sem_unwrap(n: void*): void* {
     return n;
 }
 
-fn sem_maximum(): usize {
-    var n: usize = 0;
-    return n -1;
-}
-
 export fn sem_table(c: SemanticContext*): SemanticTable* {
     var step2 = sem_allocate(c, sizeof(SemanticTable));
     if step2 == null { return null; }
@@ -692,7 +687,7 @@ export fn sem_entry_arena(arena: WorkArena*, table: SemanticTable*, text: u8*, e
     if table == null || output == null { return WorkBudgetError.Invalid; }
     var found = sem_find(table, text, entity);
     if found != null { *output = found; return WorkBudgetError.None; }
-    var maximum = ~convert(usize, 0);
+    var maximum = maxof(usize);
     if table.count >= maximum / 2 { return WorkBudgetError.Invalid; }
     var next = *table;
     if (table.count + 1) * 2 >= table.capacity {

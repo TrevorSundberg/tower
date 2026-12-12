@@ -278,7 +278,7 @@ export fn syntax_replacement_freeze_result(value: SyntaxReplacementOwner*, error
     var total: usize = 0;
     foreach(var & entry in &value.entries) {
         var count =(*entry).captures.length;
-        if count > ~convert(usize, 0) -total {
+        if count > maxof(usize) -total {
             *error = WorkBudgetError.Invalid;
             return false;
         }

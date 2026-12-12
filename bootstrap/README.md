@@ -6,7 +6,14 @@ with the platform `sha256sum` command and returns the compiler path. There is
 no installer, unpacking step, bootstrap cache or Python dependency on this path.
 `TOWER_BOOTSTRAP_COMPILER` remains an explicit development override.
 
-The Linux x64 development pin answers `type_layout(T).max` and `.min` for
+The Linux x64 development pin includes the Fast temporal output tracking
+of 88850a2f3, and its checker, parser and formatter sources say `maxof(T)`
+for the largest integer, which leaves their generated code unchanged. Two
+successive LLVM 19 builds produced identical distributions, and a clean
+successor built by the packaged pin matched them. The compiler SHA-256 is
+`d70c1dfdce4243c8b7dcfe6a7a58c81a31674ae98dcc60fbafefa46c40961d96`.
+
+The preceding Linux x64 development pin answers `type_layout(T).max` and `.min` for
 integer types, which `maxof` and `minof` read. Two successive LLVM 19 builds
 produced identical distributions, and a clean successor built by the
 packaged pin matched them. The compiler SHA-256 is

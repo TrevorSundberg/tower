@@ -820,7 +820,7 @@ fn sem_declaration_leaf(c: SemanticContext*, node: void*): bool {
     var parsed = sem_match(node);
     var literal_shape = sem_is(node, "Number") || sem_is(node, "String")
         || sem_is(node, "CoreOperand") || sem_is(node, "TowerExpression");
-    literal_shape ||= parsed != null && parsed.rule == sem_maximum();
+    literal_shape ||= parsed != null && parsed.rule == maxof(usize);
     return literal_shape && sem_literal(c, node);
 }
 
@@ -1743,7 +1743,7 @@ export fn sem_declaration_add_result(c: SemanticContext*, node: void*): bool {
     // including ordinary expression queries that do not construct a type.
     if !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Declaration), id, 1, WorkAccessMode.Write)
         || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.TypeIndex),
-            0, ~convert(usize, 0), WorkAccessMode.Read) {
+            0, maxof(usize), WorkAccessMode.Read) {
         sem_type_resource(c, node, sem_query_error(c)); return false;
     }
     if result.current != null {
@@ -1759,8 +1759,8 @@ export fn sem_declaration_add_result(c: SemanticContext*, node: void*): bool {
     result.discovery = work_request(&c.queries, node, DeclarationDiscoveryQuery, 0);
     if result.discovery == 0
         || !work_access(&c.queries, result.discovery, domain, convert(u64, SemanticAccess.Discovery), id, 1, WorkAccessMode.Write)
-        || !work_access(&c.queries, result.discovery, domain, convert(u64, SemanticAccess.Expression), 0, ~convert(usize, 0), WorkAccessMode.Read)
-        || !work_access(&c.queries, result.discovery, domain, convert(u64, SemanticAccess.TypeIndex), 0, ~convert(usize, 0), WorkAccessMode.Read)
+        || !work_access(&c.queries, result.discovery, domain, convert(u64, SemanticAccess.Expression), 0, maxof(usize), WorkAccessMode.Read)
+        || !work_access(&c.queries, result.discovery, domain, convert(u64, SemanticAccess.TypeIndex), 0, maxof(usize), WorkAccessMode.Read)
         || !work_seal(&c.queries, result.discovery) || !work_demand(&c.queries, result.discovery) {
         sem_type_resource(c, node, sem_query_error(c)); return false;
     }

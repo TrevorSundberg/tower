@@ -288,7 +288,7 @@ export fn syntax_template_remap_revisions(input: SyntaxTemplateRemap*, source: S
 
 export fn syntax_template_remap_revisions_result(input: SyntaxTemplateRemap*, source: SyntaxEmission*, destination: SyntaxEmission*, error: WorkBudgetError*): bool {
     *error = WorkBudgetError.None;
-    if input.count > ~convert(usize, 0) / sizeof(usize) {
+    if input.count > maxof(usize) / sizeof(usize) {
         *error = WorkBudgetError.Invalid;
         return false;
     }

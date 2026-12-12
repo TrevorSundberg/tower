@@ -204,7 +204,7 @@ fn lr_grammar_name_sift(value: LRGrammar*, order: usize*, count: usize, start: u
 
 fn lr_grammar_order(value: LRGrammar*): bool {
     var count = value.names.length;
-    if count > ~convert(usize, 0) / sizeof(usize) { return false; }
+    if count > maxof(usize) / sizeof(usize) { return false; }
     var storage: WorkBuffer = default;
     defer work_buffer_dispose(&storage);
     if !lr_grammar_ok(value, work_buffer_resize(&storage, value.budget, count * sizeof(usize), 0)) { return false; }
@@ -289,12 +289,12 @@ fn lr_grammar_add_symbol(value: LRGrammar*, symbol: LRSymbol*, node: void*, capt
 
 fn lr_grammar_rules(value: LRGrammar*, root: void*, kind: void*): bool {
     var count = entity_child_count(root);
-    if count > (~convert(usize, 0) - 1) / 2 { return false; }
+    if count > (maxof(usize) - 1) / 2 { return false; }
     // Every source rule contributes exactly one record, plus the augmented
     // start rule. These frozen columns never need vector growth or spare slots.
     var rule_count = count + 1;
-    if rule_count > ~convert(usize, 0) / sizeof(LRProduction)
-        || rule_count > ~convert(usize, 0) / sizeof(LRGrammarRule) { return false; }
+    if rule_count > maxof(usize) / sizeof(LRProduction)
+        || rule_count > maxof(usize) / sizeof(LRGrammarRule) { return false; }
     if !lr_grammar_ok(value, work_buffer_resize(&value.rule_storage, value.budget, rule_count * sizeof(LRProduction), 0))
         || !lr_grammar_ok(value, work_buffer_resize(&value.rule_metadata_storage, value.budget,
             rule_count * sizeof(LRGrammarRule), 0)) { return false; }

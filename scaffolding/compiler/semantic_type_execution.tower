@@ -129,11 +129,11 @@ export fn sem_type_execution_request(c: SemanticContext*, owner: void*, request:
     // Interning is ordered coordinator publication. The invocation result has
     // the same exclusive range as its suspended evaluation, never a worker view.
     if !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.TypeIndex),
-        0, ~convert(usize, 0), WorkAccessMode.Write)
+        0, maxof(usize), WorkAccessMode.Write)
         || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Evaluation),
             receipt.task, 1, WorkAccessMode.Write)
         || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Expression),
-            0, ~convert(usize, 0), WorkAccessMode.Read)
+            0, maxof(usize), WorkAccessMode.Read)
         || !work_seal(&c.queries, id) {
         sem_type_execution_resource(c, request.subject, sem_query_error(c));
         return 0;
@@ -234,8 +234,8 @@ export fn sem_type_execution_pump(c: SemanticContext*): SemanticPumpResult {
                 else {
                     state.type = { scalar: scalar, pointer_bytes: c.program.pointer_bytes, ..default };
                     var policy = floating && sem_get(state.subject).right != null ? request.second
-                        : integer && sem_get(state.subject).third != null ? request.third : ~convert(u64, 0);
-                    if policy != ~convert(u64, 0) {
+                        : integer && sem_get(state.subject).third != null ? request.third : maxof(u64);
+                    if policy != maxof(u64) {
                         if policy > convert(u64, BinaryArithmeticMask) {
                             sem_type_execution_error(c, request,
                                 floating ? "Unsupported floating arithmetic policy bits" : "Unsupported integer arithmetic policy bits");

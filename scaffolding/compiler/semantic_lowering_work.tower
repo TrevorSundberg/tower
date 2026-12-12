@@ -177,7 +177,7 @@ fn sem_lower_register_first(c: SemanticContext*, signature: bool, first: usize*)
         if !sem_query_check(c, subject,
             work_access(&c.queries, id, domain, convert(u64, signature ? SemanticAccess.Aggregate : SemanticAccess.Lowering), i, 1, WorkAccessMode.Write)
             && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Body), i, 1, WorkAccessMode.Write)
-            && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Layout), 0, ~convert(usize, 0), WorkAccessMode.Read)) { return null; }
+            && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Layout), 0, maxof(usize), WorkAccessMode.Read)) { return null; }
         if !signature && !sem_query_check(c, subject,
             work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Aggregate), i, 1, WorkAccessMode.Read)) { return null; }
         var error: WorkBudgetError = WorkBudgetError.None;

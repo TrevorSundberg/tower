@@ -17,7 +17,7 @@ import .library.work_budget_types;
 
 extern fn ix_load(m: IMExecution*, address: u64, type: FoundationType*, offset: usize): u64;
 
-var EvaluationRootProjection: usize = ~convert(usize, 0);
+var EvaluationRootProjection: usize = maxof(usize);
 
 // A pending aggregate is a tree of ordinary field initializers. Only scalar
 // leaves are shared between consuming lowering jobs and the staged producer;

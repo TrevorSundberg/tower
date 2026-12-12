@@ -28,6 +28,8 @@ fn work_buffer_dispose(buffer: WorkBuffer*): void {
 // No pointer or receipt escapes; failure preserves all four owner fields.
 fn work_buffer_vector_reserve(data: u8**, length: usize, capacity: usize*, reservation: WorkReservation*,
     budget: WorkBudget*, needed: usize, size: usize, alignment: usize): WorkBudgetError {
+    if length > *capacity || (*data != null && reservation.owner != budget) { return WorkBudgetError.Invalid; }
+    if needed <= *capacity { return WorkBudgetError.None; }
     var buffer = init(WorkBuffer) {data: *data, capacity: *capacity * size, reservation: *reservation};
     var result = work_buffer_grow_elements(&buffer, budget, length, *capacity, needed, size, alignment);
     if result != WorkBudgetError.None { return result; }

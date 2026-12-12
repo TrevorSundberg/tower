@@ -62,9 +62,7 @@ struct RegexLowering {
 }
 
 fn regex_none(): usize {
-    var value: usize = 0;
-    value--;
-    return value;
+    return maxof(usize);
 }
 
 fn regex_match(context: RegexLowering*, node: void*): ParserMatchData* {

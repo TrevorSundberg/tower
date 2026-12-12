@@ -33,9 +33,7 @@ extern fn parser_range_get_type(): void*;
 extern fn parser_match_get_type(): void*;
 
 fn parser_table_none(): usize {
-    var result: usize = 0;
-    result--;
-    return result;
+    return maxof(usize);
 }
 
 fn parser_table_clear_runtime(table: ParserHostTable*): void {
@@ -129,7 +127,7 @@ fn parser_table_contexts(table: ParserHostTable*, analysis: void*, states: void*
     // Frozen LR items each produce one context. Charge their exact common
     // lifetime once, before filling any row or publishing the table.
     var total: usize = 0;
-    var limit = ~convert(usize, 0) / sizeof(FrontendContextPosition);
+    var limit = maxof(usize) / sizeof(FrontendContextPosition);
     for(var i: usize = 0; i < count; i++) {
         var size = lr_items_count(lr_states_items(states, i));
         if size > limit - total { table.resource_error = WorkBudgetError.Invalid; return false; }
