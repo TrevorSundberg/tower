@@ -212,7 +212,13 @@ fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
         var step82 = sem_name(value);
         var step84 = sem_cat(c, sem_cat(c, "Unknown field '", step82), "' in '");
         if !sem_ok(c) { return default; }
-        var step87 = sem_cat(c, sem_name(sem_get(parent.record)), "'");
+        var suggestion = sem_suggestion_begin(step82);
+        foreach(var field in fields) {
+            var spelling = sem_name(sem_get(field));
+            var distance = sem_suggestion_closer(&suggestion, spelling);
+            if distance <= suggestion.limit { sem_suggestion_take(&suggestion, spelling, distance); }
+        }
+        var step87 = sem_cat(c, sem_name(sem_get(parent.record)), sem_cat(c, "'", sem_suggestion_text(c, &suggestion)));
         if !sem_ok(c) { return default; }
         sem_fail(c, n, sem_cat(c, step84, step87));
         return n;
@@ -1198,7 +1204,7 @@ fn sem_call(c: SemanticContext*, n: void*): void* {
     if value.binding == null {
         var step51 = sem_cat(c, "Unknown function '", name);
         if !sem_ok(c) { return default; }
-        var step52 = sem_cat(c, step51, "'");
+        var step52 = sem_cat(c, step51, sem_cat(c, "'", sem_suggest_callable(c, step3, name)));
         if !sem_ok(c) { return default; }
         sem_fail(c, n, step52);
         return n;

@@ -1,2235 +1,292 @@
-diff --git a/scaffolding/compiler/format_dependent.tower b/scaffolding/compiler/format_dependent.tower
-index f59cdf1191a4c26a757d004065690ec3cd4a4a7f..eb71038d4523a5e7719f31da8a5f24dbc560c061 100644
---- a/scaffolding/compiler/format_dependent.tower
-+++ b/scaffolding/compiler/format_dependent.tower
-@@ -44,7 +44,7 @@ fn format_dependent_tokens(f: FormatEngine*, entity: void*, text: FormatResult*,
-             return;
-         }
-     }
--    for(var i: usize = 0; i < entity_child_count(entity); i++) {
-+    for (var i = 0 .. entity_child_count(entity)) {
-         format_dependent_tokens(f, entity_child_at(entity, i), text, next);
-     }
- }
-@@ -75,7 +75,7 @@ fn format_dependent_list(f: FormatEngine*, entity: void*, label: u8*, separator:
-         *count = *count + 1;
-         return;
-     }
--    for(var i: usize = 0; i < entity_child_count(entity); i++) {
-+    for (var i = 0 .. entity_child_count(entity)) {
-         format_dependent_list(f, entity_child_at(entity, i), label, separator, count, next);
-     }
- }
-@@ -230,7 +230,7 @@ fn format_dependent(f: FormatEngine*, entity: void*, depth: usize): void {
-             return;
-         }
-     }
--    for(var i: usize = 0; i < entity_child_count(entity); i++) {
-+    for (var i = 0 .. entity_child_count(entity)) {
-         format_dependent(f, entity_child_at(entity, i), next);
-     }
- }
-diff --git a/scaffolding/compiler/format_diagnostic.tower b/scaffolding/compiler/format_diagnostic.tower
-index 508095b87c1ee6986f9340635c1cf683fdc9df81..b7f41266f5eb2c18f26e2bc4ca13b3dbd6d5968e 100644
---- a/scaffolding/compiler/format_diagnostic.tower
-+++ b/scaffolding/compiler/format_diagnostic.tower
-@@ -64,7 +64,7 @@ fn format_diagnostic_actual(f: FormatEngine*, input: SyntaxDiagnosticInput*): vo
- }
- 
- fn format_diagnostic_literal(input: SyntaxDiagnosticInput*, id: u32): bool {
--    for(var i: usize = 0; i < input.literal_count; i++) {
-+    for (var i = 0 .. input.literal_count) {
-         if input.literals[i] == id {
-             return true;
-         }
-@@ -136,7 +136,7 @@ fn format_diagnostic_context(input: SyntaxDiagnosticInput*, output: SyntaxDiagno
-         }
-         if include {
-             var option = &input.options[i];
--            for(var j: usize = 0; j < option.count; j++) {
-+            for (var j = 0 .. option.count) {
-                 var index = option.contexts[j].production;
-                 var row = format_diagnostic_production(input, index);
-                 if row != null {
-diff --git a/scaffolding/compiler/format_foundation.tower b/scaffolding/compiler/format_foundation.tower
-index 0a9704f680c7df480d795437a942d08af0a73b5f..a05da5d3bfca781833ab93cab9b6219657fe983e 100644
---- a/scaffolding/compiler/format_foundation.tower
-+++ b/scaffolding/compiler/format_foundation.tower
-@@ -247,7 +247,7 @@ fn format_semantic_name(f: FormatEngine*, entity: void*, fallback: vector(u8)*):
-                 if !original.failed {
-                     original.text.length = syntax_identifier_decode_in_place(original.text.data, original.text.length);
-                     var same = original.text.length < fallback.length;
--                    for(var i: usize = 0; i < original.text.length; i++) {
-+                    for (var i = 0 .. original.text.length) {
-                         same &&= original.text.data[i] == fallback.data[i];
-                     }
-                     same &&= fallback.data[original.text.length] == 64;
-@@ -273,7 +273,7 @@ fn format_semantic_name(f: FormatEngine*, entity: void*, fallback: vector(u8)*):
- fn format_type_binding(f: FormatEngine*, t: FoundationType*): FoundationNode* {
-     if f.source_names || f.type_scope == null || t.record != null { return null; }
-     var program = format_foundation(f, f.type_scope);
--    for(var i: usize = 0; i < f.type_prefix; i++) {
-+    for (var i = 0 .. f.type_prefix) {
-         var declaration = format_foundation(f, program.items.data[i]);
-         if declaration.kind == KType && declaration.global && declaration.type.record == null
-             && declaration.type.pointers == 0 && declaration.type.scalar == t.scalar
-@@ -458,7 +458,7 @@ fn format_expression_body(f: FormatEngine*, entity: void*): void {
-         format_text(f, "init(");
-         format_type(f, &n.type);
-         format_text(f, ", { ");
--        for(var index: usize = 0; index < n.items.length; index++) {
-+        for (var index = 0 .. n.items.length) {
-             if index != 0 { format_text(f, ", "); }
-             var field = format_foundation(f, n.items.data[index]);
-             if n.type.scalar == SArray { format_unsigned(f, convert(u64, field.index)); }
-@@ -771,14 +771,14 @@ fn format_statement_body(f: FormatEngine*, entity: void*): void {
-         }
-         format_text(f, ";");
-         if f.stage_count != 0 && n.attributes.length != 0 {
--            for (var i: usize = 0; i < f.stage_count; i++) {
-+            for (var i = 0 .. f.stage_count) {
-                 var stage = &f.stage_literals[i];
-                 if stage.declaration != entity { continue; }
-                 format_text(f, "\n"); format_identifier(f, &n.name); format_text(f, ".data = ");
-                 format_escape(f, stage.text, stage.length, 39); format_text(f, ";\n");
-                 format_identifier(f, &n.name); format_text(f, ".size = ");
-                 format_unsigned(f, convert(u64, stage.length)); format_text(f, ";");
--                for (var j: usize = 0; j < stage.header_size; j++) {
-+                for (var j = 0 .. stage.header_size) {
-                     format_text(f, "\n"); format_identifier(f, &n.name); format_text(f, ".header[");
-                     format_unsigned(f, convert(u64, j)); format_text(f, "] = ");
-                     format_unsigned(f, convert(u64, stage.header[j])); format_text(f, ";");
-@@ -853,7 +853,7 @@ fn format_statement_body(f: FormatEngine*, entity: void*): void {
-     }
-     if format_is_Function(n) {
-         if n.external && n.attributes.length != 0 {
--            for (var i: usize = 0; i < f.stage_count; i++) {
-+            for (var i = 0 .. f.stage_count) {
-                 var stage = &f.stage_literals[i];
-                 if stage.declaration != entity { continue; }
-                 // The target supplied the implementation of this checked byte
-diff --git a/scaffolding/compiler/format_grammar.tower b/scaffolding/compiler/format_grammar.tower
-index b1895d9ff0480126ac92158eff632bc2f9230b06..b234400dc8bb5539128a269ca643e5602092d954 100644
---- a/scaffolding/compiler/format_grammar.tower
-+++ b/scaffolding/compiler/format_grammar.tower
-@@ -13,7 +13,7 @@ fn format_grammar_attribute(f: FormatEngine*, attribute: SyntaxNode*): void {
-     format_identifier(f, &attribute.name);
-     if attribute.items.length != 0 {
-         format_text(f, "(");
--        for(var index: usize = 0; index < attribute.items.length; index++) {
-+        for (var index = 0 .. attribute.items.length) {
-             if index != 0 { format_text(f, ", "); }
-             var value = format_syntax(f, attribute.items.data[index]);
-             if value.kind == convert(u32, SyntaxKind.AttributeString) { format_quote(f, &value.text); }
-diff --git a/scaffolding/compiler/format_script_program.tower b/scaffolding/compiler/format_script_program.tower
-index 15663951928c796d79958490b0093e09831465fa..8172bcdd272a06dd7c859a23cc5eb44b83523962 100644
---- a/scaffolding/compiler/format_script_program.tower
-+++ b/scaffolding/compiler/format_script_program.tower
-@@ -89,7 +89,7 @@ fn script_validate(f: FormatEngine*, entity: void*, locals: ScriptLocals): u8* {
-     }
-     if !script_scalar(&n.type) { return "Script replay requires scalar values"; }
-     var children: void*[6] = {n.left, n.right, n.value, n.target, n.body, n.otherwise};
--    for (var i: usize = 0; i < countof(children); i++) {
-+    for (var i = 0 .. countof(children)) {
-         var reason = script_validate(f, children[i], locals); if reason != null { return reason; }
-     }
-     foreach (var item in &n.items) {
-@@ -121,7 +121,7 @@ export fn format_script_program(out: FormatResult*, root: void*): u8* {
-     // A type alias can keep its canonical spelling while changing width.
-     // Include all type definitions and foreign declarations in every identity.
-     var ambient: Sha256; sha256_init(&ambient);
--    for (var i: usize = 0; i < program.items.length; i++) {
-+    for (var i = 0 .. program.items.length) {
-         var item = program.items.data[i]; var n = format_foundation(&f, item);
-         if n.kind != KType && !(n.kind == KFunction && (n.external || n.type.scalar == SType)) { continue; }
-         var definition: FormatResult = default; format_storage_child(&definition, out);
-@@ -132,7 +132,7 @@ export fn format_script_program(out: FormatResult*, root: void*): u8* {
-             out.failed = true; return "Cannot register script type and ABI inputs";
-         }
-     }
--    for (var i: usize = 0; i < program.items.length; i++) {
-+    for (var i = 0 .. program.items.length) {
-         var item = program.items.data[i];
-         var n = format_foundation(&f, item);
-         f.type_prefix = i;
-@@ -174,7 +174,7 @@ export fn format_script_program(out: FormatResult*, root: void*): u8* {
-         }
-         i = end - 1;
-     }
--    for (var i: usize = 0; i < program.items.length; i++) {
-+    for (var i = 0 .. program.items.length) {
-         var item = program.items.data[i]; var n = format_foundation(&f, item);
-         if n.kind == KType || n.kind == KFunction { continue; }
-         f.type_prefix = i;
-diff --git a/scaffolding/compiler/format_source.tower b/scaffolding/compiler/format_source.tower
-index acea46296d5646c45f516caa38fa4c71ebd78eb9..f68ecc95c72acd296fbc1776692cdf8ae7fe0513 100644
---- a/scaffolding/compiler/format_source.tower
-+++ b/scaffolding/compiler/format_source.tower
-@@ -54,7 +54,7 @@ fn format_comment_next(comments: FormatComment*, count: usize, start: usize, ord
-         return format_comment_bound(comments, count, start);
-     }
-     var next = count;
--    for (var k: usize = 0; k < count; k++) {
-+    for (var k = 0 .. count) {
-         if comments[k].start >= start && (next == count || comments[k].start < comments[next].start) {
-             next = k;
-         }
-diff --git a/scaffolding/compiler/format_stream.tower b/scaffolding/compiler/format_stream.tower
-index 2282968a695a61515fbbeda5c94882e29077108b..0a3e18e7a74b8b92e0b19ade0f6232fafa05c9ce 100644
---- a/scaffolding/compiler/format_stream.tower
-+++ b/scaffolding/compiler/format_stream.tower
-@@ -118,7 +118,7 @@ fn stream_reserved(f: FormatEngine*, entity: void*): bool {
-     var length: usize = 0;
-     while prefix[length] != 0 { length++; }
-     if n.name.length < length { return false; }
--    for (var i: usize = 0; i < length; i++) { if n.name.data[i] != prefix[i] { return false; } }
-+    for (var i = 0 .. length) { if n.name.data[i] != prefix[i] { return false; } }
-     return true;
- }
- 
-diff --git a/scaffolding/compiler/format_syntax_preview.tower b/scaffolding/compiler/format_syntax_preview.tower
-index 14a4df34e8d799af225df912202c5e673a056a20..ec1a7238556b25e07bdc79f38283b7d212a06556 100644
---- a/scaffolding/compiler/format_syntax_preview.tower
-+++ b/scaffolding/compiler/format_syntax_preview.tower
-@@ -148,7 +148,7 @@ fn format_preview_bytes(left: u8*, left_size: usize, right: u8*, right_size: usi
-     if !same {
-         return false;
-     }
--    for(var i: usize = 0; i < left_size; i++) {
-+    for (var i = 0 .. left_size) {
-         same = left[i] == right[i];
-         if !same {
-             return false;
-diff --git a/scaffolding/compiler/lr_analysis.tower b/scaffolding/compiler/lr_analysis.tower
-index 3f1d61f8badb52aec00ace376ad2f9e4c681a9ae..cb11c97af0b71c18a408999a4038ce9759caf22d 100644
---- a/scaffolding/compiler/lr_analysis.tower
-+++ b/scaffolding/compiler/lr_analysis.tower
-@@ -332,7 +332,7 @@ nonterminal_count: usize, budget: WorkBudget*, error: WorkBudgetError*): LRAnaly
-         || rule_count > maxof(usize) / sizeof(LRProduction)
-         || symbol_count > maxof(usize) / sizeof(LRSymbol)
-         || nonterminal_count > maxof(usize) / sizeof(LRNonterminal) { return null; }
--    for(var i: usize = 0; i < rule_count; i++) {
-+    for (var i = 0 .. rule_count) {
-         var rule = &rules[i];
-         if rule.owner >= nonterminal_count || rule.begin > symbol_count
-             || rule.count > symbol_count - rule.begin { return null; }
-@@ -672,7 +672,7 @@ fn lr_suffix_range_result(index: LRSuffixIndex*, budget: WorkBudget*, begin: usi
- fn lr_suffix_index_result(value: LRAnalysis*, budget: WorkBudget*): WorkBudgetError {
-     if value.suffix_ready { return WorkBudgetError.None; }
-     var count: usize = 0;
--    for(var i: usize = 0; i < value.rule_count; i++) {
-+    for (var i = 0 .. value.rule_count) {
-         if value.rules[i].count > maxof(usize) - count { return WorkBudgetError.Invalid; }
-         count += value.rules[i].count;
-     }
-@@ -697,10 +697,10 @@ fn lr_suffix_index_result(value: LRAnalysis*, budget: WorkBudget*): WorkBudgetEr
-     defer lr_suffix_index_dispose(unpublished);
-     fill(index.entries, 0, count * sizeof(LRSuffix));
-     var base: usize = 0;
--    for(var i: usize = 0; i < value.rule_count; i++) {
-+    for (var i = 0 .. value.rule_count) {
-         var rule = &value.rules[i];
-         index.bases[i] = base;
--        for(var at: usize = 0; at < rule.count; at++) {
-+        for (var at = 0 .. rule.count) {
-             // Closure only requests the suffix following a nonterminal.
-             if value.symbols[rule.begin + at].nonterminal == lr_none() { continue; }
-             var suffix = &index.entries[base + at];
-@@ -1154,7 +1154,7 @@ export fn lr_propagation_create_budget_result(count: usize, budget: WorkBudget*,
-     value.count = count;
-     var bytes = sizeof(LRPropagationNode) *count;
-     fill(value.nodes, 0, bytes);
--    for(var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         var node = &value.nodes[i];
-         node.ranges.data = &node.initial_ranges[0];
-         node.ranges.capacity = countof(node.initial_ranges);
-@@ -1265,7 +1265,7 @@ export fn lr_propagation_solve_components_result(value: LRPropagation*, budget:
-     var error = work_buffer_resize(&adjacency, budget, value.count * sizeof(GraphAdjacency), 0);
-     if error != WorkBudgetError.None { return error; }
-     var spans = bits(GraphAdjacency*, adjacency.data);
--    for(var i: usize = 0; i < value.count; i++) {
-+    for (var i = 0 .. value.count) {
-         spans[i] = { data: value.nodes[i].edges.data, count: value.nodes[i].edges.length };
-     }
-     var index: GraphComponents = default;
-@@ -1300,7 +1300,7 @@ export fn lr_propagation_solve_components_result(value: LRPropagation*, budget:
-             if error != WorkBudgetError.None { return error; }
-         }
-     }
--    for(var i: usize = 0; i < value.count; i++) { value.nodes[i].queued = false; }
-+    for (var i = 0 .. value.count) { value.nodes[i].queued = false; }
-     value.pending.length = 0;
-     return WorkBudgetError.None;
- }
-diff --git a/scaffolding/compiler/lr_first_work.tower b/scaffolding/compiler/lr_first_work.tower
-index c671abb51f1f65ee28e44a7169f7315503bae6c8..6d63bd31ece935e5d373a7373931d2c77ddbf0ac 100644
---- a/scaffolding/compiler/lr_first_work.tower
-+++ b/scaffolding/compiler/lr_first_work.tower
-@@ -98,7 +98,7 @@ fn lr_analysis_work_result(value: LRAnalysis*, anchor: void*, capacity: usize):
-     fill(results, 0, value.nonterminal_count * sizeof(LRFirstResult));
-     fill(dependents, 0, value.nonterminal_count * sizeof(work_vector(usize)));
-     defer {
--        for(var i: usize = 0; i < value.nonterminal_count; i++) {
-+        for (var i = 0 .. value.nonterminal_count) {
-             work_vector_dispose(&results[i].ranges);
-             work_vector_dispose(&dependents[i]);
-         }
-@@ -106,9 +106,9 @@ fn lr_analysis_work_result(value: LRAnalysis*, anchor: void*, capacity: usize):
-     // Any reference can become relevant when an earlier prefix becomes nullable.
-     // Invalid references are diagnosed only if reached, just as in the serial
-     // algorithm; an unreachable tail must not change analysis behavior.
--    for(var i: usize = 0; i < value.rule_count; i++) {
-+    for (var i = 0 .. value.rule_count) {
-         var rule = &value.rules[i];
--        for(var j: usize = 0; j < rule.count; j++) {
-+        for (var j = 0 .. rule.count) {
-             var referenced = value.symbols[rule.begin + j].nonterminal;
-             if referenced < value.nonterminal_count {
-                 error = lr_push_result(&dependents[referenced], rule.owner, value.budget);
-@@ -121,7 +121,7 @@ fn lr_analysis_work_result(value: LRAnalysis*, anchor: void*, capacity: usize):
-     work_vector_init(&frontier);
-     work_vector_init(&next);
-     defer { work_vector_dispose(&frontier); work_vector_dispose(&next); }
--    for(var i: usize = 0; i < value.nonterminal_count; i++) {
-+    for (var i = 0 .. value.nonterminal_count) {
-         error = lr_push_result(&frontier, i, value.budget);
-         if error != WorkBudgetError.None { return error; }
-     }
-@@ -129,7 +129,7 @@ fn lr_analysis_work_result(value: LRAnalysis*, anchor: void*, capacity: usize):
-     if kind == null { return error; }
-     var registered = entity_register_stage_result(kind, sizeof(LRFirstTask), alignof(LRFirstTask), 0, 0);
-     if registered != WorkBudgetError.None { return registered; }
--    for(var i: usize = 0; i < capacity; i++) {
-+    for (var i = 0 .. capacity) {
-         nodes[i] = lr_work_node_result(owner, &error);
-         if nodes[i] == null { return error; }
-         var job = bits(LRFirstTask*, entity_component_data(entity_component_add_result(nodes[i], kind, &error)));
-@@ -164,7 +164,7 @@ fn lr_analysis_work_result(value: LRAnalysis*, anchor: void*, capacity: usize):
-         if count > pool.count { count = pool.count; }
-         if !work_reset(&graph, graph.revision + 1, graph.profile) { return lr_work_error(&graph); }
-         var position: usize = 0;
--        for(var i: usize = 0; i < count; i++) {
-+        for (var i = 0 .. count) {
-             var job = jobs[i];
-             job.frontier = frontier.data;
-             job.begin = position;
-@@ -185,13 +185,13 @@ fn lr_analysis_work_result(value: LRAnalysis*, anchor: void*, capacity: usize):
-         entity_view_close(view);
-         if error != WorkBudgetError.None { return error; }
-         var ok = true;
--        for(var i: usize = 0; i < count; i++) {
-+        for (var i = 0 .. count) {
-             if !work_finish(&graph, &jobs[i].ticket, jobs[i].resource_error == WorkBudgetError.None) { ok = false; }
-         }
-         if !ok { return lr_work_error(&graph); }
-         // Every worker has drained. Select the first cause in frontier order,
-         // never by completion order or a shared allocator diagnostic.
--        for(var i: usize = 0; i < count; i++) {
-+        for (var i = 0 .. count) {
-             if jobs[i].resource_error != WorkBudgetError.None { return jobs[i].resource_error; }
-         }
-         next.length = 0;
-diff --git a/scaffolding/compiler/lr_grammar.tower b/scaffolding/compiler/lr_grammar.tower
-index 052fe0e2c8bbbe2cacad0b8c9465aab944f24018..c41a8b26f62f7a7f0382213ed986033ea5c9f212 100644
---- a/scaffolding/compiler/lr_grammar.tower
-+++ b/scaffolding/compiler/lr_grammar.tower
-@@ -538,7 +538,7 @@ export fn lr_grammar_resolve(value: LRGrammar*, index: usize, id: u32): bool {
- 
- // First unresolved name, or lr_none(). Share this check across table owners.
- export fn lr_grammar_pending(value: LRGrammar*): usize {
--    for(var index: usize = 0; index < value.unresolved.length; index++) {
-+    for (var index = 0 .. value.unresolved.length) {
-         var symbol = value.unresolved.data[index].symbol;
-         if value.symbols.data[symbol].first == LRTokenEnd {
-             return index;
-diff --git a/scaffolding/compiler/lr_lalr.tower b/scaffolding/compiler/lr_lalr.tower
-index 2b3f79fa7680704305df90b1a8ee6d2a2c20fb2a..954c4787f1fb1ee6692d0dbacb8f5f745e14fa7f 100644
---- a/scaffolding/compiler/lr_lalr.tower
-+++ b/scaffolding/compiler/lr_lalr.tower
-@@ -308,7 +308,7 @@ links: work_vector(LRPropagationLink)*): WorkBudgetError {
-     var state = value.states.data[state_index];
-     var output: LRLinkOutput = default;
-     output.links = links;
--    for(var i: usize = 0; i < state.items.values.length; i++) {
-+    for (var i = 0 .. state.items.values.length) {
-         var item = &state.items.values.data[i];
-         if !lr_kernel(value.analysis, item) {
-             continue;
-@@ -346,7 +346,7 @@ actions: work_vector(LRAction)*, scratch: WorkArena*): WorkBudgetError {
-             if error != WorkBudgetError.None { return error; }
-         }
-     }
--    for(var index: usize = 0; index < state.items.values.length; index++) {
-+    for (var index = 0 .. state.items.values.length) {
-         var item = &state.items.values.data[index];
-         if item.position == value.analysis.rules[item.rule].count {
-             var ranges = &graph.nodes[state.base + index].ranges;
-@@ -376,7 +376,7 @@ fn lr_lalr_prepare_action_growth(value: LRStates*, graph: LRPropagation*): WorkB
-         foreach(var &edge in &state.edges) {
-             if value.analysis.symbols[edge.symbol].nonterminal == lr_none() { needed++; }
-         }
--        for(var i: usize = 0; i < state.items.values.length; i++) {
-+        for (var i = 0 .. state.items.values.length) {
-             var item = &state.items.values.data[i];
-             if item.position != value.analysis.rules[item.rule].count { continue; }
-             var count = graph.nodes[state.base + i].ranges.length;
-@@ -403,7 +403,7 @@ fn lr_lalr_actions_result(value: LRStates*, graph: LRPropagation*): WorkBudgetEr
-         var error = lr_lalr_prepare_action_growth(value, graph);
-         if error != WorkBudgetError.None { return error; }
-     }
--    for(var i: usize = 0; i < value.states.length; i++) {
-+    for (var i = 0 .. value.states.length) {
-         var error = lr_lalr_state_actions_result(value, graph, i, &value.states.data[i].actions);
-         if error != WorkBudgetError.None { return error; }
-     }
-@@ -585,7 +585,7 @@ fn lr_states_propagation_items_result(value: LRStates*, constructs: bool, budget
-     var pending = bits(usize*, scratch.data);
-     var predictions = pending + maximum;
-     var active = bits(u8*, predictions + rules);
--    for(var state_index: usize = 0; state_index < value.states.length; state_index++) {
-+    for (var state_index = 0 .. value.states.length) {
-         var state = value.states.data[state_index];
-         fill(active, 0, state.items.values.length * sizeof(u8));
-         // Each frozen LR(0) state contains at most one dot-zero item for a
-@@ -593,12 +593,12 @@ fn lr_states_propagation_items_result(value: LRStates*, constructs: bool, budget
-         // prediction visits need no repeated binary search or retained pointers.
-         fill(predictions, ~convert(u8, 0), index_bytes);
-         var queued: usize = 0;
--        for(var i: usize = 0; i < state.items.values.length; i++) {
-+        for (var i = 0 .. state.items.values.length) {
-             var item = &state.items.values.data[i];
-             if item.position == 0 { predictions[item.rule] = i; }
-             if lr_kernel(value.analysis, &state.items.values.data[i]) { active[i] = 1; pending[queued++] = i; }
-         }
--        for(var at: usize = 0; at < queued; at++) {
-+        for (var at = 0 .. queued) {
-             var index = pending[at];
-             var item = state.items.values.data[index];
-             var source = state.base + index;
-@@ -660,7 +660,7 @@ fn lr_states_propagation_items_result(value: LRStates*, constructs: bool, budget
-                 }
-             }
-             var targets = grouped ? 1 : productions.length;
--            for(var target: usize = 0; target < targets; target++) {
-+            for (var target = 0 .. targets) {
-                 var production = productions.data[target];
-                 var local = predictions[production];
-                 if local == lr_none() { *error = WorkBudgetError.Invalid; return null; }
-@@ -669,7 +669,7 @@ fn lr_states_propagation_items_result(value: LRStates*, constructs: bool, budget
-                     *error = lr_propagation_edge_result(graph, source, destination);
-                     if *error != WorkBudgetError.None { return null; }
-                 }
--                for(var i: usize = 0; i < suffix.count; i++) {
-+                for (var i = 0 .. suffix.count) {
-                     var range = &value.analysis.suffix.ranges.data[suffix.begin + i];
-                     *error = range.first == LRTokenPropagation ? lr_propagation_edge_result(graph, source, destination)
-                         : lr_propagation_seed_result(graph, destination, range.first, range.last);
-@@ -697,7 +697,7 @@ fn lr_states_lalr_owned_result(value: LRStates*, constructs: bool, budget: WorkB
-         var cache = bits(LRKernelClosure**, storage.data);
-         fill(cache, 0, count * sizeof(LRKernelClosure*));
-         error = lr_states_lalr_cached_result(value, constructs, cache, count);
--        for(var i: usize = 0; i < count; i++) { lr_kernel_closure_destroy(cache[i]); }
-+        for (var i = 0 .. count) { lr_kernel_closure_destroy(cache[i]); }
-         return error;
-     }
-     var graph = lr_states_propagation_items_result(value, constructs, budget, &error);
-diff --git a/scaffolding/compiler/lr_runtime_work.tower b/scaffolding/compiler/lr_runtime_work.tower
-index 570cfe6bdfe7eb3e3fbd71bf64ab2422f03c08ba..3277ced8ddf332e8206d455b8c440c72e880a452 100644
---- a/scaffolding/compiler/lr_runtime_work.tower
-+++ b/scaffolding/compiler/lr_runtime_work.tower
-@@ -123,7 +123,7 @@ export fn lr_runtime_create_work_result(source: LRStates*, anchor: void*, count:
-     var results = bits(LRRuntimeResult*, result_storage.data);
-     fill(results, 0, result_bytes);
-     defer {
--        for(var i: usize = 0; i < source.states.length; i++) {
-+        for (var i = 0 .. source.states.length) {
-             if results[i].row != null { lr_row_destroy(results[i].row); }
-             work_vector_dispose(&results[i].state.gotos);
-         }
-@@ -149,7 +149,7 @@ export fn lr_runtime_create_work_result(source: LRStates*, anchor: void*, count:
-     defer parser_workers_close(&workers);
-     if count > workers.pool.count { count = workers.pool.count; }
-     var position: usize = 0;
--    for(var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         var node = lr_work_node_result(owner, error);
-         if node == null { return null; }
-         var job = bits(LRRuntimeTask*, entity_component_data(entity_component_add_result(node, kind, error)));
-@@ -182,13 +182,13 @@ export fn lr_runtime_create_work_result(source: LRStates*, anchor: void*, count:
-     entity_view_close(view);
-     if *error != WorkBudgetError.None { return null; }
-     var ok = true;
--    for(var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         if !work_finish(&graph, &jobs[i].ticket, jobs[i].success) { ok = false; }
-     }
-     if !ok { *error = graph.resource_error != WorkBudgetError.None ? graph.resource_error : WorkBudgetError.Invalid; return null; }
-     // Consume each result in serial order. A later allocation failure cannot
-     // replace an earlier grammar conflict; no partially built table escapes.
--    for(var i: usize = 0; i < source.states.length; i++) {
-+    for (var i = 0 .. source.states.length) {
-         var result = &results[i];
-         if !result.success {
-             *error = result.resource_error != WorkBudgetError.None ? result.resource_error : WorkBudgetError.Invalid;
-diff --git a/scaffolding/compiler/lr_state_work.tower b/scaffolding/compiler/lr_state_work.tower
-index 1fc9d5e77d4cd02d7709901a617204bb304a3eac..084926e8fa7bc990149745479c42deed5d6ba7e0 100644
---- a/scaffolding/compiler/lr_state_work.tower
-+++ b/scaffolding/compiler/lr_state_work.tower
-@@ -88,7 +88,7 @@ export fn lr_states_create_parallel_result(analysis: LRAnalysis*, anchor: void*,
-     var results: work_vector(LRItems*);
-     work_vector_init(LRItems*, &results);
-     defer {
--        for(var i: usize = 0; i < results.length; i++) { lr_items_destroy(results.data[i]); }
-+        for (var i = 0 .. results.length) { lr_items_destroy(results.data[i]); }
-         work_vector_dispose(LRItems*, &results);
-     }
-     var ok = true;
-@@ -143,7 +143,7 @@ export fn lr_states_create_parallel_result(analysis: LRAnalysis*, anchor: void*,
-             if kind == null { return null; }
-             *error = entity_register_stage_result(kind, sizeof(LRStateTask), alignof(LRStateTask), 0, 0);
-             if *error != WorkBudgetError.None { return null; }
--            for(var i: usize = 0; i < capacity; i++) {
-+            for (var i = 0 .. capacity) {
-                 nodes[i] = lr_work_node_result(owner, error);
-                 if nodes[i] == null { return null; }
-                 jobs[i] = bits(LRStateTask*, entity_component_data(entity_component_add_result(nodes[i], kind, error)));
-@@ -187,14 +187,14 @@ export fn lr_states_create_parallel_result(analysis: LRAnalysis*, anchor: void*,
-         *error = compiler_kernel_dispatch_admitted_result(pool, &jobs[0], count, admission.extra);
-         entity_view_close(view);
-         if *error != WorkBudgetError.None { return null; }
--        for(var i: usize = 0; i < count; i++) {
-+        for (var i = 0 .. count) {
-             if !work_finish(&graph, &jobs[i].ticket, jobs[i].resource_error == WorkBudgetError.None) { ok = false; }
-         }
-         if !ok { *error = lr_work_error(&graph); return null; }
--        for(var i: usize = 0; i < count; i++) {
-+        for (var i = 0 .. count) {
-             if jobs[i].resource_error != WorkBudgetError.None { *error = jobs[i].resource_error; return null; }
-         }
--        for(var i: usize = 0; i < results.length; i++) {
-+        for (var i = 0 .. results.length) {
-             var items = results.data[i];
-             results.data[i] = null;
-             if !ok { lr_items_destroy(items); continue; }
-diff --git a/scaffolding/compiler/lr_states.tower b/scaffolding/compiler/lr_states.tower
-index 824e8623379e13e40aa54a1d35b43bb25f8e388d..54950c302ffa978b207ef42b28e4b2667ae8eea9 100644
---- a/scaffolding/compiler/lr_states.tower
-+++ b/scaffolding/compiler/lr_states.tower
-@@ -83,7 +83,7 @@ fn lr_shift_index_result(index: LRShiftIndex*, analysis: LRAnalysis*, state: LRS
-     if error != WorkBudgetError.None { return error; }
-     index.heads.length = state.symbols.length;
-     index.next.length = state.items.values.length;
--    for(var i: usize = 0; i < index.heads.length; i++) { index.heads.data[i] = lr_none(); }
-+    for (var i = 0 .. index.heads.length) { index.heads.data[i] = lr_none(); }
-     // Prepending in reverse preserves the exact original sorted item order.
-     for(var i = state.items.values.length; i != 0; i--) {
-         var item = &state.items.values.data[i - 1];
-diff --git a/scaffolding/compiler/lr_work.tower b/scaffolding/compiler/lr_work.tower
-index 00458226879e994479fac2de391e95cbae68c3d6..53fe95a9f39dbb1141f25a2a74d430f8887d38da 100644
---- a/scaffolding/compiler/lr_work.tower
-+++ b/scaffolding/compiler/lr_work.tower
-@@ -159,9 +159,9 @@ graph: WorkGraph*, pool: WorkPool*): WorkBudgetError {
-     if registered != WorkBudgetError.None { return registered; }
-     var jobs: LRActionTask*[WorkPoolMaximumCapacity];
-     var initialized: usize = 0;
--    defer { for(var i: usize = 0; i < initialized; i++) { work_arena_dispose(&jobs[i].scratch); } }
-+    defer { for (var i = 0 .. initialized) { work_arena_dispose(&jobs[i].scratch); } }
-     var position: usize = 0;
--    for(var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         var node = lr_work_node_result(owner, &error);
-         if node == null {
-             return error;
-@@ -204,7 +204,7 @@ graph: WorkGraph*, pool: WorkPool*): WorkBudgetError {
-     entity_view_close(view);
-     if error != WorkBudgetError.None { return error; }
-     var ok = true;
--    for(var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         if !work_finish(graph, &jobs[i].ticket, jobs[i].resource_error == WorkBudgetError.None) {
-             ok = false;
-         }
-@@ -212,7 +212,7 @@ graph: WorkGraph*, pool: WorkPool*): WorkBudgetError {
-     if !ok {
-         return lr_work_error(graph);
-     }
--    for(var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         if jobs[i].resource_error != WorkBudgetError.None { return jobs[i].resource_error; }
-     }
-     // Keep old and new physical owners charged through joined publication.
-@@ -221,10 +221,10 @@ graph: WorkGraph*, pool: WorkPool*): WorkBudgetError {
-     var replacement: WorkArena = default;
-     if !work_arena_init(&replacement, value.analysis.budget, value.records.chunk_bytes) { return WorkBudgetError.Invalid; }
-     defer work_arena_dispose(&replacement);
--    for(var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         if !work_arena_append(&replacement, &jobs[i].scratch) { return WorkBudgetError.Invalid; }
-     }
--    for(var i: usize = 0; i < value.states.length; i++) {
-+    for (var i = 0 .. value.states.length) {
-         var state = value.states.data[i];
-         var actions = &state.actions;
-         if state.actions_owned { work_vector_dispose(actions); }
-@@ -312,12 +312,12 @@ owner: void*, graph: WorkGraph*, pool: WorkPool*, count: usize, error: WorkBudge
-     if *error != WorkBudgetError.None { return null; }
-     var initialized: usize = 0;
-     defer {
--        for(var i: usize = 0; i < initialized; i++) {
-+        for (var i = 0 .. initialized) {
-             work_vector_dispose(&jobs[i].links);
-         }
-     }
-     var position: usize = 0;
--    for(var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         var node = lr_work_node_result(owner, error);
-         if node == null {
-             return null;
-@@ -356,7 +356,7 @@ owner: void*, graph: WorkGraph*, pool: WorkPool*, count: usize, error: WorkBudge
-     entity_view_close(view);
-     if *error != WorkBudgetError.None { return null; }
-     var ok = true;
--    for(var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         if !work_finish(graph, &jobs[i].ticket, jobs[i].resource_error == WorkBudgetError.None) {
-             ok = false;
-         }
-@@ -365,10 +365,10 @@ owner: void*, graph: WorkGraph*, pool: WorkPool*, count: usize, error: WorkBudge
-         *error = lr_work_error(graph);
-         return null;
-     }
--    for(var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         if jobs[i].resource_error != WorkBudgetError.None { *error = jobs[i].resource_error; return null; }
-     }
--    for(var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         foreach(var & link in &jobs[i].links) {
-             *error = lr_lalr_apply_result(result, link);
-             if *error != WorkBudgetError.None { return null; }
-@@ -487,7 +487,7 @@ fn lr_propagation_waves_result(value: LRPropagation*, owner: void*, graph: WorkG
-     var nodes: void*[WorkPoolMaximumCapacity];
-     var jobs: LRPropagationTask*[WorkPoolMaximumCapacity];
-     var initialized: usize = 0;
--    defer { for(var i: usize = 0; i < initialized; i++) { work_arena_dispose(&jobs[i].scratch); } }
-+    defer { for (var i = 0 .. initialized) { work_arena_dispose(&jobs[i].scratch); } }
-     if pool.count > countof(jobs) { return WorkBudgetError.Invalid; }
-     while value.pending.length != 0 {
-         targets.length = 0;
-@@ -524,7 +524,7 @@ fn lr_propagation_waves_result(value: LRPropagation*, owner: void*, graph: WorkG
-             if kind == null { return error; }
-             var registered = entity_register_stage_result(kind, sizeof(LRPropagationTask), alignof(LRPropagationTask), 0, 0);
-             if registered != WorkBudgetError.None { return registered; }
--            for(var i: usize = 0; i < pool.count; i++) {
-+            for (var i = 0 .. pool.count) {
-                 nodes[i] = lr_work_node_result(owner, &error);
-                 if nodes[i] == null {
-                     return error;
-@@ -550,7 +550,7 @@ fn lr_propagation_waves_result(value: LRPropagation*, owner: void*, graph: WorkG
-             return lr_work_error(graph);
-         }
-         var position: usize = 0;
--        for(var i: usize = 0; i < count; i++) {
-+        for (var i = 0 .. count) {
-             var job = jobs[i];
-             job.targets = targets.data;
-             job.begin = position;
-@@ -579,7 +579,7 @@ fn lr_propagation_waves_result(value: LRPropagation*, owner: void*, graph: WorkG
-         entity_view_close(view);
-         if error != WorkBudgetError.None { return error; }
-         var ok = true;
--        for(var i: usize = 0; i < count; i++) {
-+        for (var i = 0 .. count) {
-             if !work_finish(graph, &jobs[i].ticket, jobs[i].resource_error == WorkBudgetError.None) {
-                 ok = false;
-             }
-@@ -587,12 +587,12 @@ fn lr_propagation_waves_result(value: LRPropagation*, owner: void*, graph: WorkG
-         if !ok {
-             return lr_work_error(graph);
-         }
--        for(var i: usize = 0; i < count; i++) {
-+        for (var i = 0 .. count) {
-             if jobs[i].resource_error != WorkBudgetError.None { return jobs[i].resource_error; }
-         }
-         // All private writers have joined. Transfer charged chunks before
-         // publishing any borrowed result; no worker mutates the graph arena.
--        for(var i: usize = 0; i < count; i++) {
-+        for (var i = 0 .. count) {
-             if !work_arena_append(&value.scratch, &jobs[i].scratch) { return WorkBudgetError.Invalid; }
-         }
-         foreach(var index in &value.pending) {
-@@ -715,7 +715,7 @@ fn lr_states_lalr_closure_parallel_result(value: LRStates*, constructs: bool, an
-     fill(cache, 0, count *sizeof(LRKernelClosure*));
-     fill(needed, 0, count);
-     defer {
--        for(var i: usize = 0; i < count; i++) { lr_kernel_closure_destroy(cache[i]); }
-+        for (var i = 0 .. count) { lr_kernel_closure_destroy(cache[i]); }
-     }
-     var owner = entity_create_related_result(anchor, &error);
-     if owner == null { return error; }
-@@ -745,7 +745,7 @@ fn lr_states_lalr_closure_parallel_result(value: LRStates*, constructs: bool, an
-         }
-     }
-     var position: usize = 0;
--    for(var i: usize = 0; i < batches; i++) {
-+    for (var i = 0 .. batches) {
-         var node = lr_work_node_result(owner, &error);
-         if node == null { return error; }
-         var result = bits(LRClosureTask*, entity_component_data(entity_component_add_result(node, kind, &error)));
-diff --git a/scaffolding/compiler/parser_structure.tower b/scaffolding/compiler/parser_structure.tower
-index 5fa9fb10ebc1993b66c4360fb19ccadcf55dd5ea..93ded8c52aea33d898a294cc3c5dd40685015b5e 100644
---- a/scaffolding/compiler/parser_structure.tower
-+++ b/scaffolding/compiler/parser_structure.tower
-@@ -51,16 +51,16 @@ fn parser_structure_same(left: void*, right: void*): bool {
-         || names != lr_grammar_name_count(right) { return false; }
-     var a = lr_grammar_rule_data(left);
-     var b = lr_grammar_rule_data(right);
--    for(var i: usize = 0; i < rules; i++) {
-+    for (var i = 0 .. rules) {
-         if a[i].owner != b[i].owner || a[i].begin != b[i].begin || a[i].count != b[i].count
-             || a[i].precedence != b[i].precedence || a[i].associativity != b[i].associativity { return false; }
-     }
-     var x = lr_grammar_symbol_data(left);
-     var y = lr_grammar_symbol_data(right);
--    for(var i: usize = 0; i < symbols; i++) {
-+    for (var i = 0 .. symbols) {
-         if x[i].nonterminal != y[i].nonterminal || x[i].first != y[i].first || x[i].last != y[i].last { return false; }
-     }
--    for(var i: usize = 0; i < names; i++) {
-+    for (var i = 0 .. names) {
-         if lr_grammar_name_order(left, i) != lr_grammar_name_order(right, i) { return false; }
-         var first = lr_grammar_name(left, i);
-         var second = lr_grammar_name(right, i);
-diff --git a/scaffolding/compiler/parser_table.tower b/scaffolding/compiler/parser_table.tower
-index c34bffe0875479b23466d55e446268a347e027f5..1a665d3a42eb1c0645c316803176df0a36762ee6 100644
---- a/scaffolding/compiler/parser_table.tower
-+++ b/scaffolding/compiler/parser_table.tower
-@@ -128,7 +128,7 @@ fn parser_table_contexts(table: ParserHostTable*, analysis: void*, states: void*
-     // lifetime once, before filling any row or publishing the table.
-     var total: usize = 0;
-     var limit = maxof(usize) / sizeof(FrontendContextPosition);
--    for(var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         var size = lr_items_count(lr_states_items(states, i));
-         if size > limit - total { table.resource_error = WorkBudgetError.Invalid; return false; }
-         total += size;
-@@ -222,7 +222,7 @@ export fn parser_table_build(table: ParserHostTable*, specialize: bool): bool {
-         return false;
-     }
-     var names = lr_grammar_name_count(grammar);
--    for(var index: usize = 0; index < names; index++) {
-+    for (var index = 0 .. names) {
-         lr_analysis_order(analysis, index, lr_grammar_name_order(grammar, index));
-     }
-     table.resource_error = lr_analysis_compute_parallel_result(analysis, table.match_kind);
-@@ -314,7 +314,7 @@ export fn parser_table_non_terminal_resolve_reference(userdata: void*, name: u8*
-     var table = bits(ParserHostTable*, userdata);
-     parser_table_require(table);
-     var count = lr_grammar_name_count(table.grammar);
--    for(var index: usize = 0; index < count; index++) {
-+    for (var index = 0 .. count) {
-         var candidate = lr_grammar_name(table.grammar, index);
-         for(var position: usize = 0; !(candidate[position] != name[position]); position++) {
-             if candidate[position] == 0 {
-diff --git a/scaffolding/compiler/semantic_aggregates.tower b/scaffolding/compiler/semantic_aggregates.tower
-index 9d62a98b60f9c3f657914c04e6874c925db4a6f6..cd0494579371fb5d26686e2aaebcadb656cd3693 100644
---- a/scaffolding/compiler/semantic_aggregates.tower
-+++ b/scaffolding/compiler/semantic_aggregates.tower
-@@ -97,7 +97,7 @@ fn sem_aggregate_function(c: SemanticContext*, subject: void*): void {
-     if !sem_ok(c) { return; }
-     var prelude = sem_control_node(c, subject, KBlock);
-     if prelude == null { return; }
--    for(var j: usize = 0; j < function.parameters.length; j++) {
-+    for (var j = 0 .. function.parameters.length) {
-         var original = function.parameters.data[j];
-         var parameter = sem_get(original);
-         if !semantic_aggregate(&parameter.type) { continue; }
-diff --git a/scaffolding/compiler/semantic_aggregates_test.tower b/scaffolding/compiler/semantic_aggregates_test.tower
-index bd76eff983f85e84f6ce6ee4fa53681d373ce1d4..bfd86ec3c1f6a42394c191ee0085805746adee2a 100644
---- a/scaffolding/compiler/semantic_aggregates_test.tower
-+++ b/scaffolding/compiler/semantic_aggregates_test.tower
-@@ -64,7 +64,7 @@ test() {
-     assert(slots[1].tag == 13 && slots[1].value == 70013 && slots[1].valid, "Aliased reads see earlier stores");
-     var left = bits(u8*, &slots[0]);
-     var right = bits(u8*, &slots[2]);
--    for(var i: usize = 0; i < sizeof(Sample); i++) {
-+    for (var i = 0 .. sizeof(Sample)) {
-         assert(left[i] == 165 && right[i] == 165, "Reset stays within the destination");
-     }
- }
-diff --git a/scaffolding/compiler/semantic_body_work.tower b/scaffolding/compiler/semantic_body_work.tower
-index db88dd6b541bf3429981e24b34ac0f4bc8bd9758..272b64a4e0ea67c6e1cc89971748a8077420c53a 100644
---- a/scaffolding/compiler/semantic_body_work.tower
-+++ b/scaffolding/compiler/semantic_body_work.tower
-@@ -333,7 +333,7 @@ fn sem_body_type_structure(c: SemanticContext*, n: void*, names: SemanticTable*)
-     var pending = sem_list(c);
-     if !sem_ok(c) { return default; }
-     if !sem_push_checked(c, pending, n) { return default; }
--    for(var i: usize = 0; i < pending.length; i++) {
-+    for (var i = 0 .. pending.length) {
-         var node = pending.data[i];
-         if sem_body_type_name(c, node, names) { return true; }
-         // This walk is only for a type-role operand. Ordinary callable type
-@@ -343,7 +343,7 @@ fn sem_body_type_structure(c: SemanticContext*, n: void*, names: SemanticTable*)
-         if sem_member(node, "index") != null || sem_member(node, "count") != null {
-             return true;
-         }
--        for(var j: usize = 0; j < sem_child_count(node); j++) {
-+        for (var j = 0 .. sem_child_count(node)) {
-             if !sem_push_checked(c, pending, sem_child(node, j)) { return default; }
-         }
-     }
-@@ -424,7 +424,7 @@ fn sem_body_tree(c: SemanticContext*, source: void*, nodes: vector(void*)*, name
-                 }
-             }
-         }
--        for(var j: usize = 0; j < sem_child_count(node); j++) {
-+        for (var j = 0 .. sem_child_count(node)) {
-             if !sem_work_push(c, c.current, nodes, sem_child(node, j)) { return false; }
-         }
-     }
-@@ -472,7 +472,7 @@ fn sem_body_sources(c: SemanticContext*, result: SemanticBodyWork*): void {
-         if sem_is(node, "CoreDeclare") || sem_is(node, "CoreParameter") {
-             sem_put(c, names, sem_identifier(c, sem_member(node, "name")), node);
-         }
--        for(var j: usize = 0; j < sem_child_count(node); j++) { sem_push_checked(c, &pending, sem_child(node, j)); }
-+        for (var j = 0 .. sem_child_count(node)) { sem_push_checked(c, &pending, sem_child(node, j)); }
-     }
-     pending.length = 0;
-     if !sem_push_checked(c, &pending, body) { return; }
-@@ -577,7 +577,7 @@ fn sem_body_sources(c: SemanticContext*, result: SemanticBodyWork*): void {
-     if !sem_push_checked(c, &result.nodes, body) { return; }
-     for(var i: usize = 1; i < result.nodes.length; i++) {
-         var node = result.nodes.data[i];
--        for(var j: usize = 0; j < sem_child_count(node); j++) {
-+        for (var j = 0 .. sem_child_count(node)) {
-             if !sem_push_checked(c, &result.nodes, sem_child(node, j)) { return; }
-         }
-     }
-@@ -629,7 +629,7 @@ export fn sem_body_sources_execute(c: SemanticContext*, batch: SemanticBodyWork*
-     var ready: work_vector(SemanticBodyWork*) = default;
-     var budget = compiler_world_work_budget(compiler_node_world(c.program.root));
-     defer {
--        for(var job_index: usize = 0; job_index < ready.length; job_index++) { var result = ready.data[job_index]; result.context = null; }
-+        for (var job_index = 0 .. ready.length) { var result = ready.data[job_index]; result.context = null; }
-         if c.program.resource.error != WorkBudgetError.None { work_cancel(&c.queries); }
-         work_vector_dispose(&ready);
-     }
-@@ -651,7 +651,7 @@ export fn sem_body_sources_execute(c: SemanticContext*, batch: SemanticBodyWork*
-     var error: WorkBudgetError;
-     var view = entity_view_open_result(c.program.root, &error);
-     if view == null { sem_work_resource(c, ready.data[0].subject, error); return 0; }
--    for(var job_index: usize = 0; job_index < ready.length; job_index++) { var result = ready.data[job_index]; result.context = &context; }
-+    for (var job_index = 0 .. ready.length) { var result = ready.data[job_index]; result.context = &context; }
-     var receipt: WorkReservation = default;
-     var extra: usize = 0;
-     error = sem_workers_admit_result(c, ready.length, &receipt, &extra);
-@@ -663,7 +663,7 @@ export fn sem_body_sources_execute(c: SemanticContext*, batch: SemanticBodyWork*
-     // its input lifetime and invalidates the whole wave on dispatch failure.
-     if !sem_stage_wave(c, ready.data, ready.length, view, error, ready.data[0].subject, sem_body_stage_cancel) { return 0; }
-     var failing = false;
--    for(var job_index: usize = 0; job_index < ready.length; job_index++) { var result = ready.data[job_index];
-+    for (var job_index = 0 .. ready.length) { var result = ready.data[job_index];
-         if result.resource.error != WorkBudgetError.None {
-             sem_restore_resource(c, result.resource.error, &result.error, result.resource.offset);
-             return 0;
-@@ -673,7 +673,7 @@ export fn sem_body_sources_execute(c: SemanticContext*, batch: SemanticBodyWork*
-         failing ||= result.done;
-     }
-     if !sem_completion_reserve(c, ready.data, ready.length, failing) { return 0; }
--    for(var job_index: usize = 0; job_index < ready.length; job_index++) { var result = ready.data[job_index];
-+    for (var job_index = 0 .. ready.length) { var result = ready.data[job_index];
-         if !sem_work_finish(c, result.subject, &result.ticket, !result.done) { return 0; }
-         result.ticket = default;
-         result.kernel.kind = CompilerKernelKind.Body;
-@@ -1774,7 +1774,7 @@ fn semantic_body_kernel(result: SemanticBodyWork*): void {
-     result.surface = context.surface_expressions;
-     result.has_defer = context.has_defer;
-     if result.done && context.defer_order != null {
--        for(var i: usize = 0; i < context.defer_order.length; i++) {
-+        for (var i = 0 .. context.defer_order.length) {
-             sem_push_checked(&context, &result.captures, context.defer_order.data[i]);
-         }
-     }
-@@ -1927,7 +1927,7 @@ fn sem_body_publish(c: SemanticContext*, result: SemanticBodyWork*): void {
-             sem_push_checked(c, c.defer_order, captured);
-         }
-     }
--    for(var j: usize = 0; j < result.evaluations.length; j++) {
-+    for (var j = 0 .. result.evaluations.length) {
-         var evaluation = bits(SemanticEvaluation*, result.evaluations.data[j]);
-         sem_push_checked(c, &c.evaluation_jobs, bits(void*, evaluation));
-         if sem_ok(c) { sem_evaluation_request(c, evaluation); }
-@@ -1986,10 +1986,10 @@ fn sem_body_lease(c: SemanticContext*, result: SemanticBodyWork*, pending: work_
-     for(var index = result.cursor.next; index < end; index++) {
-         if !sem_work_resource(c, result.subject, work_vector_push_result(pending, budget, sem_child(result.cursor.subject, index))) { return false; }
-     }
--    for(var index: usize = 0; index < pending.length; index++) {
-+    for (var index = 0 .. pending.length) {
-         var node = pending.data[index];
-         if !sem_work_resource(c, result.subject, entity_stage_lease_result(result.stage, node)) { return false; }
--        for(var child: usize = 0; child < sem_child_count(node); child++) {
-+        for (var child = 0 .. sem_child_count(node)) {
-             if !sem_work_resource(c, result.subject, work_vector_push_result(pending, budget, sem_child(node, child))) { return false; }
-         }
-     }
-@@ -2007,14 +2007,14 @@ fn sem_body_wave(c: SemanticContext*, batch: SemanticBodyWork**, count: usize, f
-     var budget = compiler_world_work_budget(compiler_node_world(c.program.root));
-     defer {
-         var staged = false;
--        for(var job_index: usize = 0; job_index < running.length; job_index++) { var result = running.data[job_index]; staged ||= result.stage != null; }
-+        for (var job_index = 0 .. running.length) { var result = running.data[job_index]; staged ||= result.stage != null; }
-         if staged {
-             sem_stage_wave(c, running.data, running.length, null,
-                 c.program.resource.error == WorkBudgetError.None ? sem_query_error(c) : c.program.resource.error,
-                 running.data[0].subject, sem_body_stage_cancel);
-         }
-         if c.program.resource.error != WorkBudgetError.None { work_cancel(&c.queries); }
--        for(var job_index: usize = 0; job_index < running.length; job_index++) { var result = running.data[job_index]; result.context = null; }
-+        for (var job_index = 0 .. running.length) { var result = running.data[job_index]; result.context = null; }
-         work_vector_dispose(&running);
-         work_vector_dispose(&lease_nodes);
-     }
-@@ -2048,7 +2048,7 @@ fn sem_body_wave(c: SemanticContext*, batch: SemanticBodyWork**, count: usize, f
-     var error: WorkBudgetError;
-     var view = entity_view_open_result(c.program.root, &error);
-     if view == null { sem_work_resource(c, running.data[0].subject, error); return 0; }
--    for(var job_index: usize = 0; job_index < running.length; job_index++) { var result = running.data[job_index]; result.context = &context; }
-+    for (var job_index = 0 .. running.length) { var result = running.data[job_index]; result.context = &context; }
-     var receipt: WorkReservation = default;
-     var extra: usize = 0;
-     var dispatched = sem_workers_admit_result(c, active, &receipt, &extra);
-@@ -2059,7 +2059,7 @@ fn sem_body_wave(c: SemanticContext*, batch: SemanticBodyWork**, count: usize, f
-     if !sem_stage_wave(c, running.data, active, view, dispatched, running.data[0].subject, sem_body_stage_cancel) { return 0; }
-     var failing = false;
-     var joined_count = c.count;
--    for(var job_index: usize = 0; job_index < running.length; job_index++) { var result = running.data[job_index];
-+    for (var job_index = 0 .. running.length) { var result = running.data[job_index];
-         if result.resource.error != WorkBudgetError.None {
-             sem_restore_resource(c, result.resource.error, &result.error, result.resource.offset);
-             return 0;
-@@ -2072,12 +2072,12 @@ fn sem_body_wave(c: SemanticContext*, batch: SemanticBodyWork**, count: usize, f
-         failing ||= result.error.length != 0;
-     }
-     if !sem_completion_reserve(c, running.data, active, failing) { return 0; }
--    for(var i: usize = 0; i < active; i++) { sem_body_publish(c, running.data[i]); }
-+    for (var i = 0 .. active) { sem_body_publish(c, running.data[i]); }
-     if !sem_ok(c) { return 0; }
-     failing = false;
--    for(var job_index: usize = 0; job_index < running.length; job_index++) { var result = running.data[job_index]; failing ||= result.error.length != 0; }
-+    for (var job_index = 0 .. running.length) { var result = running.data[job_index]; failing ||= result.error.length != 0; }
-     if !sem_completion_reserve(c, running.data, active, failing) { return 0; }
--    for(var job_index: usize = 0; job_index < running.length; job_index++) { var result = running.data[job_index];
-+    for (var job_index = 0 .. running.length) { var result = running.data[job_index];
-         if result.done && !sem_work_finish(c, result.subject, &result.ticket, result.error.length == 0) { return 0; }
-     }
-     return active;
-@@ -2217,7 +2217,7 @@ export fn sem_bodies_pump(c: SemanticContext*): SemanticPumpResult {
-     if !sem_ok(c) || !work_ok(&c.queries) { return SemanticPumpResult.Failed; }
-     // Release every worker claim before any coordinator continuation publishes
-     // types or registers new producers. Waiting bodies retain their ECS cursor.
--    for(var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         var result = batch[i];
-         if result.ticket.task == 0 { continue; }
-         progress = true;
-@@ -2227,7 +2227,7 @@ export fn sem_bodies_pump(c: SemanticContext*): SemanticPumpResult {
-     }
-     var preparing: vector(SemanticBodyWork*) = default;
-     defer vector_dispose(&preparing);
--    for(var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         var result = batch[i];
-         if result.done || result.preparation == 0 { continue; }
-         var status = work_task(&c.queries, result.preparation).state;
-@@ -2250,7 +2250,7 @@ export fn sem_bodies_pump(c: SemanticContext*): SemanticPumpResult {
-     if !sem_ok(c) { return SemanticPumpResult.Failed; }
-     var first_pending = maxof(usize);
-     var failure: SemanticBodyWork* = null;
--    for(var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         var result = batch[i];
-         if !result.done && result.preparation != 0 {
-             if result.preparation_phase == SemanticBodyPreparation.Fallback
-diff --git a/scaffolding/compiler/semantic_call_inference.tower b/scaffolding/compiler/semantic_call_inference.tower
-index a15f4c12e52b9a74515be1d01e684ef7cb602a04..49bce75a79bb57c69764132e4e1cc54d6b370254 100644
---- a/scaffolding/compiler/semantic_call_inference.tower
-+++ b/scaffolding/compiler/semantic_call_inference.tower
-@@ -43,7 +43,7 @@ fn sem_infer_parameter(inference: SemanticCallInference*, annotation: void*): us
-     }
-     var spelling = sem_identifier(c, name);
-     if !sem_ok(c) { return default; }
--    for(var i: usize = 0; i < inference.parameters.length; i++) {
-+    for (var i = 0 .. inference.parameters.length) {
-         if generic_type_parameter(c.generics, inference.definition, i) &&
-         sem_equal(spelling, sem_identifier(c, sem_member(inference.parameters.data[i], "name"))) {
-             return i;
-@@ -185,7 +185,7 @@ fn sem_infer_match(inference: SemanticCallInference*, annotation: void*, actual:
-         // type programs or by parsing specialization display names.
-         if !sem_is(returned, "CoreStruct") {
-             var bindings: GenericBinding* = null;
--            for(var i: usize = 0; i < parameters.length; i++) {
-+            for (var i = 0 .. parameters.length) {
-                 var binding = bits(GenericBinding*, sem_allocate(c, sizeof(GenericBinding)));
-                 if !sem_ok(c) { return; }
-                 binding.parameter = parameters.data[i];
-@@ -209,7 +209,7 @@ fn sem_infer_match(inference: SemanticCallInference*, annotation: void*, actual:
-         if arguments.length != generic_argument_count(c.generics, instance) {
-             return;
-         }
--        for(var i: usize = 0; i < arguments.length; i++) {
-+        for (var i = 0 .. arguments.length) {
-             var value = generic_argument(c.generics, instance, i);
-             if !sem_get(value).constant {
-                 sem_infer_match(inference, arguments.data[i], &sem_get(value).type, substitutions, depth + 1);
-@@ -254,7 +254,7 @@ fn sem_infer_begin(c: SemanticContext*, definition: void*, use: void*, intern: b
-     if !sem_ok(c) { return default; }
-     var bindings = sem_list(c);
-     if !sem_ok(c) { return default; }
--    for(var i: usize = 0; i < parameters.length; i++) {
-+    for (var i = 0 .. parameters.length) {
-         if !sem_push_checked(c, bindings, null) { return default; }
-     }
-     return init(SemanticCallInference) {
-diff --git a/scaffolding/compiler/semantic_capture_work.tower b/scaffolding/compiler/semantic_capture_work.tower
-index 659de0b84b4aecdeb77a58136aaf16d22a70eeeb..b784e8c5d8ad53d75549c3f3487b4db264e404ec 100644
---- a/scaffolding/compiler/semantic_capture_work.tower
-+++ b/scaffolding/compiler/semantic_capture_work.tower
-@@ -389,7 +389,7 @@ fn sem_captures_finalize(c: SemanticContext*): void {
- 
- fn sem_captures_dispose(c: SemanticContext*): void {
-     if c.capture_inputs == null { return; }
--    for(var i: usize = 0; i < entity_query_count(c.capture_inputs); i++) {
-+    for (var i = 0 .. entity_query_count(c.capture_inputs)) {
-         var result = bits(SemanticCapture*, entity_component_data(entity_query_at(c.capture_inputs, i)));
-         vector_dispose(&result.error);
-     }
-diff --git a/scaffolding/compiler/semantic_completion_work.tower b/scaffolding/compiler/semantic_completion_work.tower
-index d21e4aa3ea8e55bf0d15d65764c5d2c11c219795..a4e1b5665dece150dc0acddf2f3493977d1dc70a 100644
---- a/scaffolding/compiler/semantic_completion_work.tower
-+++ b/scaffolding/compiler/semantic_completion_work.tower
-@@ -57,7 +57,7 @@ fn sem_work_take_query(c: SemanticContext*, ticket: WorkTicket*, query: u32): bo
- // a late ready-index allocation must not leave a successful prefix behind.
- fn sem_completion_reserve(T: type, c: SemanticContext*, jobs: T**, count: usize, failing: bool): bool {
-     var needed = c.queries.ready.length;
--    for(var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         var result = jobs[i];
-         if !sem_completion_ticket(c, result.subject, &result.ticket, &needed) { return false; }
-     }
-diff --git a/scaffolding/compiler/semantic_constructor_work.tower b/scaffolding/compiler/semantic_constructor_work.tower
-index 6b8051a0516ae46a4ed9546e4ab0d759bb98254a..3fbd190bce301713d62247c4ab3d361c7a7acba6 100644
---- a/scaffolding/compiler/semantic_constructor_work.tower
-+++ b/scaffolding/compiler/semantic_constructor_work.tower
-@@ -126,7 +126,7 @@ fn sem_constructor_state(c: SemanticContext*, node: void*): SemanticConstructor*
- 
- fn sem_constructor_dispose(c: SemanticContext*): void {
-     if c.type_constructors == null { return; }
--    for(var i: usize = 0; i < entity_query_count(c.type_constructors); i++) {
-+    for (var i = 0 .. entity_query_count(c.type_constructors)) {
-         var result = bits(SemanticConstructor*, entity_component_data(entity_query_at(c.type_constructors, i)));
-         *result = default;
-     }
-@@ -205,7 +205,7 @@ fn sem_constructor_wrapper_definition(c: SemanticContext*, definition: void*): v
-         var parameters = sem_collect(c, sem_member(definition, "params"), "CoreParameter");
-         if !sem_ok(c) { return null; }
-         var numeric = false;
--        for(var i: usize = 0; i < parameters.length; i++) {
-+        for (var i = 0 .. parameters.length) {
-             var parameter = parameters.data[i];
-             // A formal callee is a value binding, not the same-named module fn.
-             var parameter_name = sem_identifier(c, sem_member(parameter, "name"));
-@@ -217,7 +217,7 @@ fn sem_constructor_wrapper_definition(c: SemanticContext*, definition: void*): v
-             // This bounded path admits source-bound scalar parameter types.
-             // Dependent/structural parameter signatures keep ordinary execution.
-             if sem_resolve(c, c.types, annotation, type_name) == null { return null; }
--            for(var j: usize = 0; j < parameters.length; j++) {
-+            for (var j = 0 .. parameters.length) {
-                 var parameter_name = sem_identifier(c, sem_member(parameters.data[j], "name"));
-                 if !sem_ok(c) { return null; }
-                 if generic_type_parameter(c.generics, definition, j)
-@@ -266,7 +266,7 @@ fn sem_constructor_roots(c: SemanticContext*, result: SemanticDeclaration*, scan
-     if work.phase == SemanticConstructorPhase.Parameters {
-         var parameters = sem_collect(c, sem_member(work.definition, "params"), "CoreParameter");
-         if !sem_ok(c) { return; }
--        for(var i: usize = 0; i < parameters.length; i++) {
-+        for (var i = 0 .. parameters.length) {
-             if !generic_type_parameter(c.generics, work.definition, i) {
-                 sem_declaration_scan_push(c, scan, sem_member(parameters.data[i], "type"), true);
-             }
-@@ -292,7 +292,7 @@ fn sem_constructor_roots(c: SemanticContext*, result: SemanticDeclaration*, scan
-     if definition == null || args.length != generic_parameter_count(c.generics, definition) { return; }
-     var parameters = sem_collect(c, sem_member(definition, "params"), "CoreParameter");
-     if !sem_ok(c) { return; }
--    for(var i: usize = 0; i < args.length; i++) {
-+    for (var i = 0 .. args.length) {
-         var type = generic_type_parameter(c.generics, definition, i);
-         if !type { sem_declaration_scan_push(c, scan, sem_member(parameters.data[i], "type"), true); }
-         if type { sem_declaration_scan_push(c, scan, args.data[i], true); }
-@@ -335,7 +335,7 @@ fn sem_constructor_step(c: SemanticContext*, result: SemanticDeclaration*): bool
-         var parameters = sem_collect(c, sem_member(work.definition, "params"), "CoreParameter");
-         if !sem_ok(c) { return false; }
-         work.phase = SemanticConstructorPhase.Call;
--        for(var i: usize = 0; i < parameters.length; i++) {
-+        for (var i = 0 .. parameters.length) {
-             if generic_type_parameter(c.generics, work.definition, i) { continue; }
-             var type = sem_type(c, sem_member(parameters.data[i], "type"));
-             if !sem_ok(c) { return false; }
-diff --git a/scaffolding/compiler/semantic_context.tower b/scaffolding/compiler/semantic_context.tower
-index c54d41edc6bad759907e46f8a74151892312cdc8..abf38924afc4ae9ae1fb22a4b8f1a1b03a7c5b12 100644
---- a/scaffolding/compiler/semantic_context.tower
-+++ b/scaffolding/compiler/semantic_context.tower
-@@ -247,7 +247,7 @@ fn sem_stage_wave(T: type, c: SemanticContext*, jobs: T**, count: usize, view: v
-         entity_stage_hold_result, entity_stage_publish_result, entity_stage_discard, entity_view_close, cancel);
-     if error == WorkBudgetError.None { return true; }
-     if cause == WorkBudgetError.None {
--        for(var i: usize = 0; i < count; i++) {
-+        for (var i = 0 .. count) {
-             var result = jobs[i];
-             if result.resource.error != WorkBudgetError.None {
-                 sem_restore_resource(c, result.resource.error, &result.error, result.resource.offset);
-diff --git a/scaffolding/compiler/semantic_control.tower b/scaffolding/compiler/semantic_control.tower
-index 8e7b3dc52110cef397e27d76d49a6ae51d5f8fe5..a94fcb6234b0d144390a89545ef887b4f7f5952c 100644
---- a/scaffolding/compiler/semantic_control.tower
-+++ b/scaffolding/compiler/semantic_control.tower
-@@ -51,7 +51,7 @@ fn sem_control_names_from(c: SemanticContext*, roots: void**, count: usize): voi
-         if !sem_ok(c) { return; }
-         var pending = sem_list(c);
-         if !sem_ok(c) { return; }
--        for(var i: usize = 0; i < count; i++) {
-+        for (var i = 0 .. count) {
-             if !sem_push_checked(c, pending, roots[i]) { return; }
-         }
-         loop {
-@@ -257,7 +257,7 @@ fn sem_control_match_arm(c: SemanticContext*, state: SemanticMatchCursor*): bool
-         if !sem_ok(c) { return false; }
-     }
-     var condition: void* = null;
--    for(var j: usize = 0; j < choices.length; j++) {
-+    for (var j = 0 .. choices.length) {
-         var syntax = choices.data[j];
-         if sem_child_count(syntax) == 1 {
-             syntax = sem_child(syntax, 0);
-diff --git a/scaffolding/compiler/semantic_declarations.tower b/scaffolding/compiler/semantic_declarations.tower
-index 32cbb86c2b793d8dd68e3199151e31f0b50b0e56..02722f34299d6b9b94ccf66eeb97666ee9216eed 100644
---- a/scaffolding/compiler/semantic_declarations.tower
-+++ b/scaffolding/compiler/semantic_declarations.tower
-@@ -222,7 +222,7 @@ fn sem_declaration_layout_waiting_except(c: SemanticContext*, record: void*, pro
-     var pending = sem_list(c);
-     if !sem_ok(c) { return default; }
-     if !sem_push_checked(c, pending, record) { return default; }
--    for(var i: usize = 0; i < pending.length; i++) {
-+    for (var i = 0 .. pending.length) {
-         var node = pending.data[i];
-         var query = sem_declaration_query(c, node);
-         if query != 0 && query != producer && work_task(&c.queries, query).state != WorkState.Succeeded { return query; }
-@@ -884,7 +884,7 @@ fn sem_declaration_expression(c: SemanticContext*, root: void*): bool {
-     var pending = sem_list(c);
-     if !sem_ok(c) { return default; }
-     if !sem_push_checked(c, pending, root) { return default; }
--    for(var i: usize = 0; i < pending.length; i++) {
-+    for (var i = 0 .. pending.length) {
-         var node = sem_surface_unwrap(pending.data[i]);
-         if sem_declaration_leaf(c, node) { continue; }
-         if sem_is(node, "TowerInitializer") {
-@@ -921,7 +921,7 @@ fn sem_declaration_expression(c: SemanticContext*, root: void*): bool {
-             var args = prepared != null ? prepared.values
-                 : sem_collect(c, sem_member(node, "args"), "CoreCallArgument");
-             if !sem_ok(c) { return false; }
--            for(var argument: usize = 0; argument < args.length; argument++) {
-+            for (var argument = 0 .. args.length) {
-                 if !semantic_builtin_type_argument(builtin, argument) { sem_push_checked(c, pending, args.data[argument]); }
-             }
-             continue;
-@@ -967,14 +967,14 @@ fn sem_declaration_syntax_read(c: SemanticContext*, annotation: void*, nodes: ve
-     var pending: vector(DeclarationScan) = default;
-     defer vector_dispose(&pending);
-     sem_declaration_scan_push(c, &pending, annotation, type);
--    for(var i: usize = 0; i < pending.length; i++) {
-+    for (var i = 0 .. pending.length) {
-         var node = pending.data[i].node;
-         var type = pending.data[i].type;
-         if type && (sem_array_type_prepared(c, node) != null || sem_constructor_prepared(c, node) != null) { continue; }
-         if type && sem_type_query_syntax(c, node) { return false; }
-         evaluates ||= sem_is(node, "CoreRequiredValue");
-         if !type && sem_is(node, "CoreArrayCount") {
--            for(var j: usize = 0; j < sem_child_count(node); j++) {
-+            for (var j = 0 .. sem_child_count(node)) {
-                 sem_declaration_scan_push(c, &pending, sem_child(node, j), false);
-             }
-             continue;
-@@ -1065,7 +1065,7 @@ fn sem_declaration_syntax_read(c: SemanticContext*, annotation: void*, nodes: ve
-             var args = prepared != null ? prepared.values
-                 : sem_collect(c, sem_member(node, "args"), "CoreCallArgument");
-             if !sem_ok(c) { return false; }
--            for(var argument: usize = 0; argument < args.length; argument++) {
-+            for (var argument = 0 .. args.length) {
-                 sem_declaration_scan_push(c, &pending, args.data[argument], semantic_builtin_type_argument(builtin, argument));
-             }
-             continue;
-@@ -1073,7 +1073,7 @@ fn sem_declaration_syntax_read(c: SemanticContext*, annotation: void*, nodes: ve
-         if sem_is(node, "CoreArrayCount") || sem_member(node, "args") != null
-             || sem_member(node, "count") != null { return false; }
-         if type && sem_member(node, "index") != null { return false; }
--        for(var j: usize = 0; j < sem_child_count(node); j++) {
-+        for (var j = 0 .. sem_child_count(node)) {
-             sem_declaration_scan_push(c, &pending, sem_child(node, j), type);
-         }
-     }
-@@ -1154,7 +1154,7 @@ fn sem_declaration_inference_begin(c: SemanticContext*, result: SemanticDeclarat
-     if !sem_ok(c) { return default; }
-     if args.length == count { return false; }
-     var runtime: usize = 0;
--    for(var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         if !generic_type_parameter(c.generics, definition, i) { runtime++; }
-     }
-     if args.length != runtime { return false; }
-@@ -1378,7 +1378,7 @@ fn sem_declaration_failure(c: SemanticContext*, id: usize): bool {
-     defer vector_dispose(&pending);
-     var owner = work_task(&c.queries, id).subject;
-     if !sem_work_push(c, owner, &pending, id) { work_cancel(&c.queries); return true; }
--    for(var i: usize = 0; i < pending.length; i++) {
-+    for (var i = 0 .. pending.length) {
-         var task = work_task(&c.queries, pending.data[i]);
-         if task.state != WorkState.Failed { continue; }
-         var result = bits(SemanticDeclaration*, entity_component_data(entity_component_get(task.subject, c.declaration_state)));
-@@ -1423,7 +1423,7 @@ fn sem_declaration_stage_cancel(result: SemanticDeclaration*): void {
- 
- fn sem_declaration_dispose(c: SemanticContext*): void {
-     if c.prepared_calls != null {
--        for(var i: usize = 0; i < entity_query_count(c.prepared_calls); i++) {
-+        for (var i = 0 .. entity_query_count(c.prepared_calls)) {
-             var prepared = bits(SemanticPreparedCall*, entity_component_data(entity_query_at(c.prepared_calls, i)));
-             prepared.values = null;
-             prepared.instance = null;
-@@ -1775,11 +1775,11 @@ export fn sem_declaration_add_result(c: SemanticContext*, node: void*): bool {
- fn sem_declaration_dispatch(c: SemanticContext*, batch: SemanticDeclaration**, count: usize, receipt: WorkReservation*): WorkBudgetError {
-     var context: SemanticContext;
-     sem_context_snapshot(&context, c);
--    for(var i: usize = 0; i < count; i++) { batch[i].context = &context; }
-+    for (var i = 0 .. count) { batch[i].context = &context; }
-     var extra: usize = 0;
-     var error = sem_workers_admit_result(c, count, receipt, &extra);
-     if error == WorkBudgetError.None { error = compiler_kernel_dispatch_admitted_result(&c.workers, batch, count, extra); }
--    for(var i: usize = 0; i < count; i++) { batch[i].context = null; }
-+    for (var i = 0 .. count) { batch[i].context = null; }
-     return error;
- }
- 
-@@ -1788,7 +1788,7 @@ export fn sem_declaration_discover(c: SemanticContext*): void {
-     var batch: work_vector(SemanticDeclaration*) = default;
-     var budget = compiler_world_work_budget(compiler_node_world(c.program.root));
-     defer {
--        for(var job_index: usize = 0; job_index < batch.length; job_index++) { var result = batch.data[job_index]; result.context = null; }
-+        for (var job_index = 0 .. batch.length) { var result = batch.data[job_index]; result.context = null; }
-         if c.program.resource.error != WorkBudgetError.None { work_cancel(&c.queries); }
-         work_vector_dispose(&batch);
-     }
-@@ -1819,7 +1819,7 @@ export fn sem_declaration_discover(c: SemanticContext*): void {
-         var dispatched = sem_declaration_dispatch(c, batch.data, batch.length, &receipt);
-         if !sem_stage_wave(c, batch.data, batch.length, view, dispatched, batch.data[0].subject, sem_declaration_stage_cancel) { return; }
-         var failing = false;
--        for(var job_index: usize = 0; job_index < batch.length; job_index++) { var result = batch.data[job_index];
-+        for (var job_index = 0 .. batch.length) { var result = batch.data[job_index];
-             if result.resource.error != WorkBudgetError.None {
-                 sem_restore_resource(c, result.resource.error, &result.error, result.resource.offset);
-                 return;
-@@ -1850,11 +1850,11 @@ export fn sem_declaration_discover(c: SemanticContext*): void {
-             failing ||= !success;
-         }
-         if !sem_completion_reserve(c, batch.data, batch.length, failing) { return; }
--        for(var job_index: usize = 0; job_index < batch.length; job_index++) { var result = batch.data[job_index];
-+        for (var job_index = 0 .. batch.length) { var result = batch.data[job_index];
-             if !sem_work_finish(c, result.subject, &result.ticket, result.error.length == 0) { return; }
-         }
-         if !c.declaration_isolated {
--            for(var job_index: usize = 0; job_index < batch.length; job_index++) { var result = batch.data[job_index]; if sem_declaration_restore_error(c, result) { return; } }
-+            for (var job_index = 0 .. batch.length) { var result = batch.data[job_index]; if sem_declaration_restore_error(c, result) { return; } }
-         }
-         if !sem_ok(c) { return; }
-     }
-@@ -2095,13 +2095,13 @@ export fn sem_declarations_pump(c: SemanticContext*): SemanticPumpResult {
-     var budget = compiler_world_work_budget(compiler_node_world(c.program.root));
-     defer {
-         var staged = false;
--        for(var job_index: usize = 0; job_index < batch.length; job_index++) { var result = batch.data[job_index]; staged ||= result.stage != null; }
-+        for (var job_index = 0 .. batch.length) { var result = batch.data[job_index]; staged ||= result.stage != null; }
-         if staged {
-             sem_stage_wave(c, batch.data, batch.length, null,
-                 c.program.resource.error == WorkBudgetError.None ? sem_query_error(c) : c.program.resource.error,
-                 batch.data[0].subject, sem_declaration_stage_cancel);
-         }
--        for(var job_index: usize = 0; job_index < batch.length; job_index++) { var result = batch.data[job_index]; result.context = null; }
-+        for (var job_index = 0 .. batch.length) { var result = batch.data[job_index]; result.context = null; }
-         if c.program.resource.error != WorkBudgetError.None { work_cancel(&c.queries); }
-         work_vector_dispose(&batch);
-     }
-@@ -2156,7 +2156,7 @@ export fn sem_declarations_pump(c: SemanticContext*): SemanticPumpResult {
-         var dispatched = sem_declaration_dispatch(c, batch.data, count, &receipt);
-         if !sem_stage_wave(c, batch.data, count, view, dispatched, batch.data[0].subject, sem_declaration_stage_cancel) { return SemanticPumpResult.Failed; }
-         var failing = false;
--        for(var job_index: usize = 0; job_index < batch.length; job_index++) { var result = batch.data[job_index];
-+        for (var job_index = 0 .. batch.length) { var result = batch.data[job_index];
-             if result.resource.error != WorkBudgetError.None {
-                 sem_restore_resource(c, result.resource.error, &result.error, result.resource.offset);
-                 return SemanticPumpResult.Failed;
-@@ -2346,9 +2346,9 @@ export fn sem_declarations_pump(c: SemanticContext*): SemanticPumpResult {
-             index++;
-         }
-         failing = false;
--        for(var job_index: usize = 0; job_index < finishing.length; job_index++) { var result = finishing.data[job_index]; failing ||= result.error.length != 0; }
-+        for (var job_index = 0 .. finishing.length) { var result = finishing.data[job_index]; failing ||= result.error.length != 0; }
-         if !sem_completion_reserve(c, finishing.data, finishing.length, failing) { return SemanticPumpResult.Failed; }
--        for(var job_index: usize = 0; job_index < finishing.length; job_index++) { var result = finishing.data[job_index];
-+        for (var job_index = 0 .. finishing.length) { var result = finishing.data[job_index];
-             if !sem_work_finish(c, result.subject, &result.ticket, result.error.length == 0) { return SemanticPumpResult.Failed; }
-         }
-         // Every declaration relinquishes its claims before this wave. Layout
-@@ -2392,7 +2392,7 @@ fn sem_declaration_report(c: SemanticContext*, node: void*): void {
-     }
-     var chain: u8* = "";
-     var constructor = false;
--    for(var i: usize = 0; i < cycle.length; i++) {
-+    for (var i = 0 .. cycle.length) {
-         var task = work_task(&c.queries, cycle.data[i]);
-         var subject = task.subject;
-         if task.query == TypeConstructionQuery {
-diff --git a/scaffolding/compiler/semantic_evaluation.tower b/scaffolding/compiler/semantic_evaluation.tower
-index 23e5c30297304e4c78f4ac2b38a267cffc23cc09..abfa36a23fa161633a10223fc561f81a08a4ecdc 100644
---- a/scaffolding/compiler/semantic_evaluation.tower
-+++ b/scaffolding/compiler/semantic_evaluation.tower
-@@ -554,7 +554,7 @@ fn sem_evaluation_pump_inputs(c: SemanticContext*, demand_roots: bool): Semantic
-         }
-         if !sem_ok(c) || !work_ok(&c.queries) {
-             entity_view_close(view);
--            for(var i: usize = 0; i < count; i++) { sem_evaluation_stop(c, batch.data[i]); }
-+            for (var i = 0 .. count) { sem_evaluation_stop(c, batch.data[i]); }
-             return SemanticPumpResult.Failed;
-         }
-         if count == 0 {
-@@ -563,7 +563,7 @@ fn sem_evaluation_pump_inputs(c: SemanticContext*, demand_roots: bool): Semantic
-         }
-         // Reserve a bounded ready frontier, then refill each completed slot.
-         // No results become visible until all readers in this window join.
--        for(var i: usize = 0; i < count; i++) { sem_require(batch.data[i].started); }
-+        for (var i = 0 .. count) { sem_require(batch.data[i].started); }
-         var receipt: WorkReservation;
-         var extra = sem_workers_admit(c, count, &receipt);
-         defer sem_workers_release(c, &receipt);
-diff --git a/scaffolding/compiler/semantic_evaluation_storage.tower b/scaffolding/compiler/semantic_evaluation_storage.tower
-index c57ef4635480bcb7acd6f77ee816ace0ada7acbe..ca5d98e9da82e290146984c677c274baf4d85e54 100644
---- a/scaffolding/compiler/semantic_evaluation_storage.tower
-+++ b/scaffolding/compiler/semantic_evaluation_storage.tower
-@@ -86,7 +86,7 @@ fn sem_staged_object(c: SemanticContext*, result: SemanticEvaluation*, address:
-         sem_fail(c, result.subject, "Compile-time result refers to freed or unallocated heap storage");
-         return 0;
-     }
--    for (var i: usize = 0; i < result.storage.length; i++) {
-+    for (var i = 0 .. result.storage.length) {
-         if result.storage.data[i].object && result.storage.data[i].address == extent.key { return i + 1; }
-     }
-     if result.invocation.context.address_exposed {
-@@ -223,7 +223,7 @@ fn sem_staged_initialized(result: SemanticEvaluation*, address: u64, size: usize
-     var execution = sem_staged_execution(result);
-     var state = ix_state_bytes(&execution, address, size);
-     if state == null { return true; }
--    for (var i: usize = 0; i < size; i++) {
-+    for (var i = 0 .. size) {
-         if state[i] != 0 { return true; }
-     }
-     return false;
-@@ -339,7 +339,7 @@ fn sem_staged_snapshot(c: SemanticContext*, result: SemanticEvaluation*, index:
-     var state = ix_state_bytes(&execution, entry.address, size);
-     sem_require(data != null && !result.invocation.state.failed);
-     if !vector_reserve(&entry.data, size) { sem_type_resource(c, result.subject, WorkBudgetError.Memory); return; }
--    for (var i: usize = 0; i < size; i++) {
-+    for (var i = 0 .. size) {
-         entry.data.data[i] = state == null || state[i] != 0 ? data[i] : 0;
-     }
-     entry.data.length = size;
-@@ -527,7 +527,7 @@ fn sem_staged_fill_function(c: SemanticContext*): void* {
-     var saved = c.current;
-     c.current = function;
-     defer { c.current = saved; }
--    for (var i: usize = 0; i < 3; i++) { sem_add_local(c, parameters[i]); }
-+    for (var i: usize = 0 .. 3) { sem_add_local(c, parameters[i]); }
-     var position = sem_control_local(c, body, sem_surface_constant(c, body, &usize_type, 0));
-     var loop_node = sem_control_node(c, body, KLoop);
-     var inner = sem_control_node(c, loop_node, KBlock);
-@@ -581,7 +581,7 @@ fn sem_staged_fill(c: SemanticContext*, fill: void*, entry: SemanticStagedStorag
-         var count = entry.data.length - start < StagedByteRunChunk ? entry.data.length - start : StagedByteRunChunk;
-         text.length = 0;
-         if !vector_reserve(&text, count * 2 + 1) { sem_type_resource(c, root, WorkBudgetError.Memory); return; }
--        for (var i: usize = 0; i < count; i++) { sem_syntax_hex_append(&text, convert(u64, entry.data.data[start + i]), 2); }
-+        for (var i = 0 .. count) { sem_syntax_hex_append(&text, convert(u64, entry.data.data[start + i]), 2); }
-         vector_push(&text, 0);
-         var at = sem_control_read(c, root, destination);
-         if start != 0 {
-@@ -671,9 +671,9 @@ fn sem_staged_storage_publish(c: SemanticContext*): void {
-         if !sem_push_checked(c, moved, items.data[i]) { return; }
-     }
-     for (var i = begin; i != first; i--) { items.data[i + count - 1] = items.data[i - 1]; }
--    for (var i: usize = 0; i < count; i++) { items.data[first + i] = moved.data[i]; }
-+    for (var i = 0 .. count) { items.data[first + i] = moved.data[i]; }
-     // Explicit Foundation labels record their position in this block.
--    for (var i: usize = 0; i < items.length; i++) {
-+    for (var i = 0 .. items.length) {
-         var label = sem_get(items.data[i]);
-         if label != null && label.kind == KLabel && label.body == root { label.index = i; }
-     }
-diff --git a/scaffolding/compiler/semantic_evaluation_work.tower b/scaffolding/compiler/semantic_evaluation_work.tower
-index e1ba6144440da8ffe04084fb79a4bec082bac275..9b23d0bd528ac6df2d57382dbbb5a18423f95181 100644
---- a/scaffolding/compiler/semantic_evaluation_work.tower
-+++ b/scaffolding/compiler/semantic_evaluation_work.tower
-@@ -181,7 +181,7 @@ fn sem_evaluation_work_all(c: SemanticContext*, cloning: bool): void {
-             // exhausts its arena/buffer budget. Reserve the short fixed receipt
-             // and its immediate coordinator destination before dispatch.
-             sem_require(vector_reserve(&c.program.error, EvaluationResourceDiagnosticBytes));
--            for(var i: usize = 0; i < count; i++) {
-+            for (var i = 0 .. count) {
-                 sem_require(vector_reserve(&batch.data[i].evaluation.error, EvaluationResourceDiagnosticBytes));
-             }
-         }
-@@ -189,7 +189,7 @@ fn sem_evaluation_work_all(c: SemanticContext*, cloning: bool): void {
-         sem_require(view != null);
-         var context: SemanticContext;
-         sem_context_snapshot(&context, c);
--        for(var i: usize = 0; i < count; i++) { batch.data[i].context = &context; }
-+        for (var i = 0 .. count) { batch.data[i].context = &context; }
-         var receipt: WorkReservation;
-         var extra: usize = 0;
-         var dispatched = sem_workers_admit_result(c, count, &receipt, &extra);
-@@ -198,7 +198,7 @@ fn sem_evaluation_work_all(c: SemanticContext*, cloning: bool): void {
-             dispatched = compiler_kernel_dispatch_admitted_result(&c.workers, batch.data, count, extra);
-         }
-         if !sem_stage_wave(c, batch.data, count, view, dispatched, batch.data[0].evaluation.subject, null) { return; }
--        for(var i: usize = 0; i < count; i++) {
-+        for (var i = 0 .. count) {
-             var result = batch.data[i];
-             sem_query_observe(c, &result.ticket, &result.query_reads);
-             sem_evaluation_aliases(c, &result.aliases);
-diff --git a/scaffolding/compiler/semantic_execution_work.tower b/scaffolding/compiler/semantic_execution_work.tower
-index ff4eb47029af3db1efd0c708c9e64a2a562eb013..e502a9c040b3aa6f6b4ba2e7c72739fe6d36a587 100644
---- a/scaffolding/compiler/semantic_execution_work.tower
-+++ b/scaffolding/compiler/semantic_execution_work.tower
-@@ -326,7 +326,7 @@ fn sem_executable_failure(c: SemanticContext*, subject: void*): bool {
- 
- fn sem_executables_dispose(c: SemanticContext*): void {
-     if c.executable_functions == null { return; }
--    for(var i: usize = 0; i < entity_query_count(c.executable_functions); i++) {
-+    for (var i = 0 .. entity_query_count(c.executable_functions)) {
-         var result = bits(SemanticExecutable*, entity_component_data(entity_query_at(c.executable_functions, i)));
-         vector_dispose(&result.error);
-         vector_dispose(&result.query_reads);
-diff --git a/scaffolding/compiler/semantic_expressions_test.tower b/scaffolding/compiler/semantic_expressions_test.tower
-index 1560aabeee4f6849f5eb2ed647103e0e6d4b8712..5d980d6a0371ad4af66dad466e9bfdc49509971c 100644
---- a/scaffolding/compiler/semantic_expressions_test.tower
-+++ b/scaffolding/compiler/semantic_expressions_test.tower
-@@ -27,12 +27,12 @@ test() {
- }
- 
- test() {
--    for (var i: usize = 0; i < sizeof(aggregate.Outer); i++) {
-+    for (var i = 0 .. sizeof(aggregate.Outer)) {
-         assert(aggregate.bytes[i] == 0);
-     }
-     fill(&aggregate.value, 255, sizeof(aggregate.Outer));
-     aggregate.value = default;
--    for (var i: usize = 0; i < sizeof(aggregate.Outer); i++) {
-+    for (var i = 0 .. sizeof(aggregate.Outer)) {
-         assert(aggregate.bytes[i] == 0);
-     }
-     assert(aggregate.value.pointer == null);
-diff --git a/scaffolding/compiler/semantic_flow.tower b/scaffolding/compiler/semantic_flow.tower
-index 737a373a65d9443c76c867a489259672fe95b851..25ba36314b9deabf1a9fb020db56ec2b6a25523f 100644
---- a/scaffolding/compiler/semantic_flow.tower
-+++ b/scaffolding/compiler/semantic_flow.tower
-@@ -108,7 +108,7 @@ fn sem_flow_node(result: SemanticFlow*, node: void*, depth: usize): u32 {
-     if value.kind == KBlock || value.kind == KProgram {
-         var flow = FlowNext;
-         var labeled = false;
--        for(var i: usize = 0; i < value.items.length; i++) {
-+        for (var i = 0 .. value.items.length) {
-             var item = value.items.data[i];
-             var child = sem_get(item);
-             if child != null && child.kind == KLabel {
-@@ -175,7 +175,7 @@ export fn sem_flows_pump(c: SemanticContext*): SemanticPumpResult {
-     // rebuilding a two-term archetype plan adds no information to this pass.
-     sem_require(c.flow_results != null && entity_query_count(c.flow_results) == c.flow_count);
-     var owner = bits(SemanticFlow*, entity_component_data(entity_query_at(c.flow_results, 0))).subject;
--    for(var index: usize = 0; index < c.flow_count; index++) {
-+    for (var index = 0 .. c.flow_count) {
-         var result = bits(SemanticFlow*, entity_component_data(entity_query_at(c.flow_results, index)));
-         if result.ordinal == 0 { owner = result.subject; break; }
-     }
-@@ -198,14 +198,14 @@ export fn sem_flows_pump(c: SemanticContext*): SemanticPumpResult {
-     if error != WorkBudgetError.None { sem_flow_resource(c, owner, error); return SemanticPumpResult.Failed; }
-     jobs.length = c.flow_count;
-     fill(jobs.data, 0, jobs.length * sizeof(SemanticFlow*));
--    for(var index: usize = 0; index < c.flow_count; index++) {
-+    for (var index = 0 .. c.flow_count) {
-         var result = bits(SemanticFlow*, entity_component_data(entity_query_at(c.flow_results, index)));
-         sem_require(result.ordinal < jobs.length && jobs.data[result.ordinal] == null);
-         jobs.data[result.ordinal] = result;
-     }
-     // Archetype/row order is an execution detail. Demand, admission and errors
-     // retain the source ordinal recorded when each dependency query was created.
--    for(var i: usize = 0; i < c.flow_count; i++) {
-+    for (var i = 0 .. c.flow_count) {
-         var result = jobs.data[i];
-         if !sem_query_check(c, result.subject, work_demand(&c.queries, work_find(&c.queries, result.subject, FlowQuery, 0))) {
-             return SemanticPumpResult.Failed;
-@@ -283,7 +283,7 @@ export fn sem_flows(c: SemanticContext*): void {
-         var message: u8* = "Flow is waiting for an unfinished compiler query";
-         if found {
-             message = "Flow dependency cycle";
--            for(var i: usize = 0; i < cycle.length; i++) {
-+            for (var i = 0 .. cycle.length) {
-                 message = sem_cat(c, message, i == 0 ? ": " : " -> ");
-                 if !sem_ok(c) { return; }
-                 message = sem_cat(c, message, sem_position_text(c, work_task(&c.queries, cycle.data[i]).subject));
-diff --git a/scaffolding/compiler/semantic_generic_body_work.tower b/scaffolding/compiler/semantic_generic_body_work.tower
-index 683fae48934eeac1358146744125022a233adeb0..0f1db43c839e6662e65b24bf2227d2c03b60124a 100644
---- a/scaffolding/compiler/semantic_generic_body_work.tower
-+++ b/scaffolding/compiler/semantic_generic_body_work.tower
-@@ -97,7 +97,7 @@ fn sem_generic_body_work(c: SemanticContext*, subject: void*): SemanticGenericBo
- 
- fn sem_generic_body_dispose(c: SemanticContext*): void {
-     if c.generic_copies == null { return; }
--    for(var i: usize = 0; i < entity_query_count(c.generic_copies); i++) {
-+    for (var i = 0 .. entity_query_count(c.generic_copies)) {
-         var result = bits(SemanticGenericBodyWork*, entity_component_data(entity_query_at(c.generic_copies, i)));
-         sem_require(result.request.stage == null);
-         *result = default;
-diff --git a/scaffolding/compiler/semantic_generic_info.tower b/scaffolding/compiler/semantic_generic_info.tower
-index 91d6e115a47a868ca4bec0b8c4d99b64317e9deb..f2c1c4c2aa2d364e58d59defdc3984e358b6af5f 100644
---- a/scaffolding/compiler/semantic_generic_info.tower
-+++ b/scaffolding/compiler/semantic_generic_info.tower
-@@ -138,7 +138,7 @@ fn generic_info_dependent(node: void*, component: void*, depth: usize): bool {
-             return true;
-         }
-     }
--    for(var i: usize = 0; i < sem_child_count(node); i++) {
-+    for (var i = 0 .. sem_child_count(node)) {
-         if generic_info_dependent(sem_child(node, i), component, next) {
-             return true;
-         }
-@@ -190,7 +190,7 @@ fn generic_type_inputs(a: GenericAnalysis*, node: void*, depth: usize): bool {
-         sem_declaration_report(a.context, node);
-         return sem_ok(a.context);
-     }
--    for(var i: usize = 0; i < sem_child_count(node); i++) {
-+    for (var i = 0 .. sem_child_count(node)) {
-         if !generic_type_inputs(a, sem_child(node, i), depth + 1) { return false; }
-     }
-     return true;
-diff --git a/scaffolding/compiler/semantic_generic_values.tower b/scaffolding/compiler/semantic_generic_values.tower
-index c151da818deeb6808735b420e40bfc8e81c12e03..6082d95ee4268502323b02af773cea6670f3402d 100644
---- a/scaffolding/compiler/semantic_generic_values.tower
-+++ b/scaffolding/compiler/semantic_generic_values.tower
-@@ -169,7 +169,7 @@ fn generic_view_dependent(a: GenericAnalysis*, node: void*, bindings: GenericBin
-             return true;
-         }
-     }
--    for(var i: usize = 0; i < sem_child_count(node); i++) {
-+    for (var i = 0 .. sem_child_count(node)) {
-         if generic_view_dependent(a, sem_child(node, i), bindings, next) {
-             return true;
-         }
-@@ -325,7 +325,7 @@ fn generic_record(a: GenericAnalysis*, source: GenericInfo*, depth: usize): Gene
-             return null;
-         }
-         var bindings: GenericBinding* = null;
--        for(var i: usize = 0; i < parameters.length; i++) {
-+        for (var i = 0 .. parameters.length) {
-             var binding = bits(GenericBinding*, sem_allocate(a.context, sizeof(GenericBinding)));
-             if !sem_ok(a.context) { return default; }
-             binding.parameter = parameters.data[i];
-@@ -701,7 +701,7 @@ fn generic_format_substitutions(a: GenericAnalysis*, node: void*, bindings: Gene
-         return result;
-     }
-     var result: FormatSubstitution* = null;
--    for(var i: usize = 0; i < sem_child_count(node); i++) {
-+    for (var i = 0 .. sem_child_count(node)) {
-         var child = generic_format_substitutions(a, sem_child(node, i), bindings, next);
-         if child != null {
-             var last = child;
-diff --git a/scaffolding/compiler/semantic_iteration.tower b/scaffolding/compiler/semantic_iteration.tower
-index bb1ddff10e4ba375a749373220521ffb84a4431c..7c307df62146dbf19a64bbfce7d45366f0fc343b 100644
---- a/scaffolding/compiler/semantic_iteration.tower
-+++ b/scaffolding/compiler/semantic_iteration.tower
-@@ -85,7 +85,7 @@ fn sem_iteration_resolve(c: SemanticContext*, module: void*, name: u8*, use: voi
-     if definition != null {
-         var count = generic_parameter_count(c.generics, definition);
-         var runtime: usize = 0;
--        for(var i: usize = 0; i < count; i++) {
-+        for (var i = 0 .. count) {
-             if !generic_type_parameter(c.generics, definition, i) {
-                 runtime++;
-             }
-@@ -138,7 +138,7 @@ fn sem_iteration_call(c: SemanticContext*, parent: void*, function: void*, sourc
-     sem_set_type(&value.type, &signature.type);
-     if !sem_push_checked(c, &value.items, sem_control_read(c, result, source)) { return default; }
-     if !sem_push_checked(c, &value.items, sem_iteration_address(c, result, state)) { return default; }
--    for(var i: usize = 0; i < IterationParameterCount; i++) {
-+    for (var i = 0 .. IterationParameterCount) {
-         if !semantic_type_equal(&sem_get(value.items.data[i]).type, &sem_get(signature.parameters.data[i]).type) {
-             sem_fail(c, parent, "Iteration protocol source/state parameter types must agree exactly");
-         }
-diff --git a/scaffolding/compiler/semantic_iteration_work.tower b/scaffolding/compiler/semantic_iteration_work.tower
-index 8502afaec95e2f6527081037f894c67d65db3d24..0a90b4d0421a106eebbd584f3c94a2842b91db06 100644
---- a/scaffolding/compiler/semantic_iteration_work.tower
-+++ b/scaffolding/compiler/semantic_iteration_work.tower
-@@ -51,7 +51,7 @@ fn sem_iteration_resolution_check(c: SemanticContext*, result: SemanticIteration
-     if result.definition != null {
-         var count = generic_parameter_count(c.generics, result.definition);
-         var runtime: usize = 0;
--        for(var i: usize = 0; i < count; i++) {
-+        for (var i = 0 .. count) {
-             if !generic_type_parameter(c.generics, result.definition, i) { runtime++; }
-         }
-         if runtime != IterationParameterCount {
-diff --git a/scaffolding/compiler/semantic_known_bindings.tower b/scaffolding/compiler/semantic_known_bindings.tower
-index ff7d96cdaa94e263c9acbfe97a87414440a79bda..624d4f9acd01790add5ce354425fe7219fbda444 100644
---- a/scaffolding/compiler/semantic_known_bindings.tower
-+++ b/scaffolding/compiler/semantic_known_bindings.tower
-@@ -122,7 +122,7 @@ fn sem_known_surface(node: void*): bool {
- fn sem_known_inputs(c: SemanticContext*, expression: void*, pending: vector(void*)*): bool {
-     pending.length = 0;
-     if !sem_push_checked(c, pending, expression) { return default; }
--    for(var index: usize = 0; index < pending.length; index++) {
-+    for (var index = 0 .. pending.length) {
-         var node = pending.data[index];
-         if node == null { continue; }
-         var value = sem_get(node);
-@@ -157,13 +157,13 @@ export fn sem_known_infer(c: SemanticContext*): void {
-     var nodes = sem_list(c);
-     if !sem_ok(c) { return; }
-     var root = sem_get(c.program.root);
--    for(var index: usize = 0; index < root.items.length; index++) {
-+    for (var index = 0 .. root.items.length) {
-         sem_known_register(c, root.items.data[index], null, index);
-         if !sem_ok(c) { return; }
-     }
-     var kind = sem_known_kind(c);
-     var count: usize = 0;
--    for(var index: usize = 0; index < c.program.functions.length; index++) {
-+    for (var index = 0 .. c.program.functions.length) {
-         var function = c.program.functions.data[index];
-         var block = index == 0 ? function : sem_get(function).body;
-         if block != null { sem_known_job(c, kind, function, block, index == 0 ? null : function, count++, SemanticKnownAction.Scan); }
-@@ -196,7 +196,7 @@ export fn sem_known_infer(c: SemanticContext*): void {
-     var scan_kind = kind;
-     kind = sem_known_kind(c);
-     count = 0;
--    for(var index: usize = 0; index < root.items.length; index++) {
-+    for (var index = 0 .. root.items.length) {
-         var subject = root.items.data[index];
-         var value = sem_get(subject);
-         if value == null || value.kind == KFunction || value.kind == KType || value.kind == KLabel { continue; }
-@@ -271,7 +271,7 @@ export fn sem_known_publish(c: SemanticContext*): void {
-     if !sem_ok(c) { return; }
-     var kind = sem_known_kind(c);
-     var count: usize = 0;
--    for(var index: usize = 0; index < c.program.functions.length; index++) {
-+    for (var index = 0 .. c.program.functions.length) {
-         var function = c.program.functions.data[index];
-         var block = index == 0 ? function : sem_get(function).body;
-         if block != null { sem_known_job(c, kind, function, block, function, count++, SemanticKnownAction.Publish); }
-diff --git a/scaffolding/compiler/semantic_known_work.tower b/scaffolding/compiler/semantic_known_work.tower
-index 2c14da4b1ca7dcdbd4e9e2f14edae8dd7b9ea356..5befa855f1042cf18490635e2b047b88ef8c7ade 100644
---- a/scaffolding/compiler/semantic_known_work.tower
-+++ b/scaffolding/compiler/semantic_known_work.tower
-@@ -193,7 +193,7 @@ fn sem_known_storage_publish(result: SemanticKnownWork*): void {
-             value.locals = update.locals;
-             update.locals = default;
-             if value.kind == KProgram || value.kind == KFunction {
--                for(var at: usize = 0; at < value.locals.length; at++) { sem_get(value.locals.data[at]).index = at; }
-+                for (var at = 0 .. value.locals.length) { sem_get(value.locals.data[at]).index = at; }
-             }
-         }
-     }
-@@ -246,7 +246,7 @@ fn sem_known_jobs_begin(c: SemanticContext*, kind: void*, count: usize, query_ki
-     fill(jobs.data, 0, count * sizeof(SemanticKnownWork*));
-     // The coordinator already owns the kind's exact component index. Avoid a
-     // redundant table plan just to copy those same stable payload pointers.
--    for(var index: usize = 0; index < count; index++) {
-+    for (var index = 0 .. count) {
-         var result = bits(SemanticKnownWork*, entity_component_data(entity_query_at(kind, index)));
-         if result == null || result.ordinal >= count || jobs.data[result.ordinal] != null {
-             sem_known_admission_error(c, c.program.root, WorkBudgetError.Invalid); return jobs;
-diff --git a/scaffolding/compiler/semantic_layout.tower b/scaffolding/compiler/semantic_layout.tower
-index 524a22d6842b896b3492eb10737d6ed1e7ef148c..0d67bfbea8b61a09fc12491cb857ec52a9f19ff2 100644
---- a/scaffolding/compiler/semantic_layout.tower
-+++ b/scaffolding/compiler/semantic_layout.tower
-@@ -198,7 +198,7 @@ export fn sem_layout_execute(c: SemanticContext*): usize {
-             var type = sem_get(result.subject);
-             type.size = result.size;
-             type.alignment = result.alignment;
--            for(var field: usize = 0; field < result.offsets.length; field++) {
-+            for (var field = 0 .. result.offsets.length) {
-                 sem_get(type.items.data[field]).byte_offset = result.offsets.data[field];
-             }
-         } else {
-diff --git a/scaffolding/compiler/semantic_lifecycle.tower b/scaffolding/compiler/semantic_lifecycle.tower
-index cd84cf72855e5b200ef83e690a239afd62404602..acbe5fd5f43d5f773f14b02872d0874aeed7bb4b 100644
---- a/scaffolding/compiler/semantic_lifecycle.tower
-+++ b/scaffolding/compiler/semantic_lifecycle.tower
-@@ -201,7 +201,7 @@ export fn semantic_compile_budget(program: SemanticProgram*, roots: void**, base
-         sem_resource_record(program, resource_error, 0);
-         return;
-     }
--    for(var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         var step4 = sem_state(c, c.source_bases, roots[i]);
-         if step4 == null { return; }
-         step4.number = bases[i];
-diff --git a/scaffolding/compiler/semantic_lowering_work.tower b/scaffolding/compiler/semantic_lowering_work.tower
-index 6f5bf424d8441e55e98f2836feaec13501579c1e..5d685bb149ae20aa19684709c18b8a779fae8227 100644
---- a/scaffolding/compiler/semantic_lowering_work.tower
-+++ b/scaffolding/compiler/semantic_lowering_work.tower
-@@ -332,7 +332,7 @@ fn sem_lower_frontier(c: SemanticContext*, signature: bool, mixed: bool): Semant
-         if view == null { sem_lower_resource(c, batch.data[0].subject, view_error); return SemanticPumpResult.Failed; }
-         var context: SemanticContext;
-         sem_context_snapshot(&context, c);
--        for(var i: usize = 0; i < count; i++) { batch.data[i].context = &context; }
-+        for (var i = 0 .. count) { batch.data[i].context = &context; }
-         var receipt: WorkReservation;
-         var extra: usize = 0;
-         var error = sem_workers_admit_result(c, count, &receipt, &extra);
-@@ -392,7 +392,7 @@ fn sem_lower_frontier(c: SemanticContext*, signature: bool, mixed: bool): Semant
- 
- fn sem_lower_dispose_kind(kind: void*): void {
-     if kind == null { return; }
--    for(var i: usize = 0; i < entity_query_count(kind); i++) {
-+    for (var i = 0 .. entity_query_count(kind)) {
-         var result = bits(SemanticLowering*, entity_component_data(entity_query_at(kind, i)));
-         sem_require(result.stage == null);
-         result.context = null;
 diff --git a/scaffolding/compiler/semantic_modules.tower b/scaffolding/compiler/semantic_modules.tower
-index 849245e02b8af29cd79a0bb8988ce4b1236c0d18..3eff7a1d7a62256fa843fcd4b5f9b3d85fd8baf3 100644
+index 3eff7a1d7a62256fa843fcd4b5f9b3d85fd8baf3..564b71a3933ad29ed3ba62b11d2ab73574037f0b 100644
 --- a/scaffolding/compiler/semantic_modules.tower
 +++ b/scaffolding/compiler/semantic_modules.tower
-@@ -197,7 +197,7 @@ export fn sem_module_record(program: SemanticProgram*, module: void*, base: usiz
-     if scope == null { return false; }
-     var registry = program.modules;
-     var count = frontend_module_roots(module);
--    for(var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         var root = frontend_module_tree(module, i);
-         if !sem_module_link(program, root, registry.owner_kind, scope, base) { return false; }
-         var revision = frontend_module_root_grammar(module, i);
-@@ -212,7 +212,7 @@ export fn sem_module_record(program: SemanticProgram*, module: void*, base: usiz
-         }
-     }
-     count = frontend_module_import_count(module);
--    for(var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         var declaration = frontend_module_import_at(module, i);
-         // Recovered snapshots retain their actual source entities and spans.
-         if entity_component_get(declaration, registry.import_kind) != null { continue; }
-@@ -254,7 +254,7 @@ export fn sem_module_record(program: SemanticProgram*, module: void*, base: usiz
- fn sem_module_graph(program: SemanticProgram*, module: void*, base: usize): bool {
-     if !sem_module_record(program, module, base) { return false; }
-     var count = frontend_module_count(module);
--    for(var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         var dependency = frontend_module_at(module, i);
-         if !sem_module_record(program, dependency, dependency == module ? base : 0) { return false; }
-     }
-@@ -293,7 +293,7 @@ fn sem_test_role(c: SemanticContext*, node: void*): ModuleTestRole {
- fn sem_module_path(c: SemanticContext*, module: void*): u8* {
-     var scopes = c.program.modules.scopes;
-     var count = sem_child_count(scopes);
--    for(var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         if sem_child(scopes, i) == module {
-             return entity_child_name(scopes, i);
-         }
-@@ -393,7 +393,7 @@ fn sem_name_owners_add(owners: SemanticNameOwners*, table: SemanticTable*, name:
- 
- fn sem_name_owned_by(owners: SemanticNameOwners*, module: void*): bool {
-     if owners.count > SemanticNameOwnerLimit { return true; }
--    for(var i: usize = 0; i < owners.count; i++) {
-+    for (var i = 0 .. owners.count) {
-         if owners.modules[i] == module { return true; }
-     }
-     return false;
-@@ -417,7 +417,7 @@ fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: v
-     var owners: SemanticNameOwners = default;
-     sem_name_owners_add(&owners, table, name);
-     var count = owners.count == 0 ? 0 : sem_child_count(owner);
--    for(var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         var target = sem_open_target(c, owner, i, name);
-         if target != null && sem_name_owned_by(&owners, target) {
-             var candidate = sem_owned(table, target, name);
-@@ -441,7 +441,7 @@ fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: v
-         defer vector_dispose(&seen_values);
-         var pending = &pending_values;
-         var seen = &seen_values;
--        for(var i: usize = 0; i < count; i++) {
-+        for (var i = 0 .. count) {
-             var target = sem_open_target(c, owner, i, null);
-             if target != null { sem_push_checked(c, pending, target); }
-         }
-@@ -461,7 +461,7 @@ fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: v
-                 if owners.count == 1 { break; }
-                 continue;
-             }
--            for(var i: usize = 0; i < sem_child_count(scope); i++) {
-+            for (var i = 0 .. sem_child_count(scope)) {
-                 var target = sem_open_target(c, scope, i, null);
-                 if target != null { sem_push_checked(c, pending, target); }
-             }
-@@ -732,10 +732,10 @@ fn sem_validate_aliases(c: SemanticContext*): void {
-     }
-     var root = sem_get(c.program.root);
-     var count = sem_child_count(registry.scopes);
--    for(var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         var scope = sem_child(registry.scopes, i);
-         var imports = sem_child_count(scope);
--        for(var edge: usize = 0; edge < imports; edge++) {
-+        for (var edge = 0 .. imports) {
-             var alias = sem_import_alias(scope, edge);
-             if alias[0] != 0 {
-                 var conflict = semantic_builtin_kind(alias) != 0;
-@@ -763,7 +763,7 @@ fn sem_validate_aliases(c: SemanticContext*): void {
- fn sem_validate_imports(c: SemanticContext*): void {
-     var registry = c.program.modules;
-     if !sem_ok(c) || registry == null || (!registry.has_selections && registry.property_kind == null) { return; }
--    for (var i: usize = 0; i < sem_child_count(registry.scopes); i++) {
-+    for (var i = 0 .. sem_child_count(registry.scopes)) {
-         var scope = sem_child(registry.scopes, i);
-         if registry.property_kind != null {
-             var property = bits(SemanticImportProperty*, entity_component_data(entity_component_get(scope, registry.property_kind)));
-@@ -779,7 +779,7 @@ fn sem_validate_imports(c: SemanticContext*): void {
-             }
-         }
-         if !registry.has_selections { continue; }
--        for (var j: usize = 0; j < sem_child_count(scope); j++) {
-+        for (var j = 0 .. sem_child_count(scope)) {
-             var tree = sem_child(scope, j);
-             var link = sem_import_link(c, tree);
-             if link == null || link.selection == null { continue; }
-diff --git a/scaffolding/compiler/semantic_shader_call.tower b/scaffolding/compiler/semantic_shader_call.tower
-index 2ebf6c60d79ee12a89b04955b78d5e71f0aea90e..07690984ed5954ddee334cd741097e22d4e2dfed 100644
---- a/scaffolding/compiler/semantic_shader_call.tower
-+++ b/scaffolding/compiler/semantic_shader_call.tower
-@@ -89,7 +89,7 @@ fn sem_direct_shader_globals(c: SemanticContext*): void {
-     var products = sem_table(c);
-     var globals = sem_list(c);
-     if !sem_ok(c) { return; }
--    for (var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         var request = bits(SemanticShaderUse*, entity_component_data(entity_query_at(c.shader.uses, i)));
-         var ref = sem_get(request.source);
-         if ref.kind == KOperand {
-@@ -137,5 +137,5 @@ fn sem_direct_shader_globals(c: SemanticContext*): void {
-     // statements, including a draw issued at module scope.
-     count = globals.length;
-     for (var i = root.items.length - count; i != 0; i--) { root.items.data[i + count - 1] = root.items.data[i - 1]; }
--    for (var i: usize = 0; i < count; i++) { root.items.data[i] = globals.data[i]; }
-+    for (var i = 0 .. count) { root.items.data[i] = globals.data[i]; }
- }
-diff --git a/scaffolding/compiler/semantic_source_bindings.tower b/scaffolding/compiler/semantic_source_bindings.tower
-index 0935ff4879c2abf93b311de71d28f79d9e521d8b..6a26589dccd8dda0a8c0d5184b08dd1b1bc0b6ba 100644
---- a/scaffolding/compiler/semantic_source_bindings.tower
-+++ b/scaffolding/compiler/semantic_source_bindings.tower
-@@ -64,7 +64,7 @@ fn sem_source_write(c: SemanticContext*, job: SemanticKnownWork*, place: void*):
-     if declaration != null { sem_push_checked(c, &job.mutations, declaration); return; }
-     // Composite places can select a binding or expose it through an address.
-     // Conservatively retain every possible written/escaped declaration.
--    for(var i: usize = 0; i < sem_child_count(place); i++) {
-+    for (var i = 0 .. sem_child_count(place)) {
-         sem_source_write(c, job, sem_child(place, i));
-     }
- }
-@@ -124,7 +124,7 @@ fn sem_source_scan(c: SemanticContext*, job: SemanticKnownWork*, node: void*, de
-                 sem_source_scan(c, job, sem_member(node, "step"), depth + 1);
-                 sem_source_scan(c, job, sem_member(node, "body"), depth + 1);
-             } else {
--                for(var i: usize = 0; i < sem_child_count(node); i++) {
-+                for (var i = 0 .. sem_child_count(node)) {
-                     sem_source_scan(c, job, sem_child(node, i), depth + 1);
-                 }
-             }
-@@ -356,7 +356,7 @@ export fn sem_source_bindings_pump(c: SemanticContext*): SemanticPumpResult {
-     if !sem_ok(c) || !work_ok(&c.queries) { return SemanticPumpResult.Failed; }
-     if c.source_binding_pipeline == null { return SemanticPumpResult.Complete; }
-     var waiting = false;
--    for(var index: usize = 0; index < entity_query_count(c.source_binding_pipeline); index++) {
-+    for (var index = 0 .. entity_query_count(c.source_binding_pipeline)) {
-         var pipeline = bits(SemanticSourceBindingPipeline*, entity_component_data(entity_query_at(c.source_binding_pipeline, index)));
-         if pipeline.query == 0 || pipeline.published || !work_task(&c.queries, pipeline.query).demanded { continue; }
-         var state = sem_known_jobs_pump(c, &pipeline.jobs, SemanticQuery.SourceBindings, &pipeline.first);
-@@ -384,7 +384,7 @@ export fn sem_source_bindings_pump(c: SemanticContext*): SemanticPumpResult {
- 
- fn sem_source_bindings_dispose(c: SemanticContext*): void {
-     if c.source_binding_pipeline == null { return; }
--    for(var index: usize = 0; index < entity_query_count(c.source_binding_pipeline); index++) {
-+    for (var index = 0 .. entity_query_count(c.source_binding_pipeline)) {
-         var pipeline = bits(SemanticSourceBindingPipeline*, entity_component_data(entity_query_at(c.source_binding_pipeline, index)));
-         sem_known_jobs_dispose(&pipeline.jobs);
-         vector_dispose(&pipeline.source_roots);
-diff --git a/scaffolding/compiler/semantic_statements.tower b/scaffolding/compiler/semantic_statements.tower
-index 958e87c9456a34049c79c06402dd03564dde6d20..2f224a005450286d1e9650305498dac6aff854ad 100644
---- a/scaffolding/compiler/semantic_statements.tower
-+++ b/scaffolding/compiler/semantic_statements.tower
-@@ -247,7 +247,7 @@ fn sem_order_name(c: SemanticContext*, node: void*, value: FoundationNode*): u8*
+@@ -374,6 +374,150 @@ fn sem_open_target(c: SemanticContext*, owner: void*, index: usize, name: u8*):
+     return link.module;
  }
  
- fn sem_scope_locals(c: SemanticContext*, scope: SemanticScope*, locals: vector(void*)*): void {
--    for (var i: usize = 0; i < scope.names.capacity; i++) {
-+    for (var i = 0 .. scope.names.capacity) {
-         var entry = scope.names.entries[i];
-         if entry != null && entry.value != null {
-             if !sem_push_checked(c, locals, entry.value) { return; }
-@@ -914,7 +914,7 @@ fn sem_select_module_items(c: SemanticContext*): void {
- 
-     var selected: vector(void*) = default;
-     defer vector_dispose(&selected);
--    for(var i: usize = 0; i < items.length; i++) {
-+    for (var i = 0 .. items.length) {
-         var node = items.data[i];
-         if i < first || !sem_is(node, "TowerConditionalDeclaration") {
-             if !sem_push_checked(c, &selected, node) { return; }
-@@ -941,7 +941,7 @@ fn sem_select_module_items(c: SemanticContext*): void {
-             branch = sem_member(group, "statement");
-         }
-         if group == null { continue; }
--        for(var j: usize = 0; j < sem_child_count(group); j++) {
-+        for (var j = 0 .. sem_child_count(group)) {
-             var member = sem_child(group, j);
-             if sem_is(member, "{") || sem_is(member, "}") { continue; }
-             var declaration = sem_unwrap(member);
-@@ -1104,7 +1104,7 @@ fn sem_run(c: SemanticContext*): void {
-         // An implicit declaration has no source header. Its call inherits the
-         // declaration's source anchor and the same private function binding.
-         var declarations = statements.length;
--        for(var index: usize = 0; index < declarations; index++) {
-+        for (var index = 0 .. declarations) {
-             var node = statements.data[index];
-             if !sem_is(node, "TowerTest") { continue; }
-             var head = sem_member(node, "head");
-diff --git a/scaffolding/compiler/semantic_support.tower b/scaffolding/compiler/semantic_support.tower
-index 180b07c6f022f0d7368ed1a63d1f874ac0b87d32..2b85ec0d7e6f3fbd0ab447eb298c2ef7d1f788af 100644
---- a/scaffolding/compiler/semantic_support.tower
-+++ b/scaffolding/compiler/semantic_support.tower
-@@ -152,7 +152,7 @@ export fn semantic_type_equal(a: FoundationType*, b: FoundationType*): bool {
-         var left = sem_get(a.record);
-         var right = sem_get(b.record);
-         if !semantic_type_equal(&left.element, &right.element) || left.parameters.length != right.parameters.length { return false; }
--        for(var i: usize = 0; i < left.parameters.length; i++) {
-+        for (var i = 0 .. left.parameters.length) {
-             if !semantic_type_equal(&sem_get(left.parameters.data[i]).type, &sem_get(right.parameters.data[i]).type) { return false; }
-         }
-     }
-@@ -721,7 +721,7 @@ export fn sem_entry_arena(arena: WorkArena*, table: SemanticTable*, text: u8*, e
-         if error != WorkBudgetError.None { return error; }
-         next.entries = bits(SemanticEntry**, memory);
-         fill(next.entries, 0, next.capacity * sizeof(SemanticEntry*));
--        for(var i: usize = 0; i < table.capacity; i++) {
++// A misspelled name's suggestion: the visible name with the fewest edits,
++// where swapping adjacent characters is one edit. At most two edits, and no
++// more than a third of the name's length, so short names get none. Ties keep
++// the alphabetically first spelling.
++struct SemanticSuggestion { name: u8*; length: usize; limit: usize; text: u8*; distance: usize; }
++
++var SemanticSuggestionLength: usize = 64;
++
++fn sem_suggestion_begin(name: u8*): SemanticSuggestion {
++    var length = sem_length(name);
++    var limit = length / 3;
++    if limit > 2 { limit = 2; }
++    if length > SemanticSuggestionLength { limit = 0; }
++    return { name: name, length: length, limit: limit, text: null, distance: 0 };
++}
++
++fn sem_spelling_distance(a: u8*, a_length: usize, b: u8*, limit: usize): usize {
++    var b_length = sem_length(b);
++    if b_length > SemanticSuggestionLength || (a_length > b_length ? a_length - b_length : b_length - a_length) > limit { return limit + 1; }
++    // Three rows of the distance table, the last two for transpositions.
++    var rows: usize[195] = default;
++    var width: usize = 65;
++    for (var j = 0 .. b_length + 1) { rows[width + j] = j; }
++    for (var i: usize = 1; i <= a_length; i++) {
++        var current = (i + 1) % 3 * width;
++        var previous = i % 3 * width;
++        var before = (i + 2) % 3 * width;
++        rows[current] = i;
++        var best = i;
++        for (var j: usize = 1; j <= b_length; j++) {
++            var cost: usize = a[i - 1] == b[j - 1] ? 0 : 1;
++            var value = rows[previous + j - 1] + cost;
++            if rows[previous + j] + 1 < value { value = rows[previous + j] + 1; }
++            if rows[current + j - 1] + 1 < value { value = rows[current + j - 1] + 1; }
++            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] && rows[before + j - 2] + 1 < value {
++                value = rows[before + j - 2] + 1;
++            }
++            rows[current + j] = value;
++            if value < best { best = value; }
++        }
++        if best > limit { return limit + 1; }
++    }
++    return rows[(a_length + 1) % 3 * width + b_length];
++}
++
++fn sem_spelling_before(a: u8*, b: u8*): bool {
++    var i: usize = 0;
++    while a[i] != 0 && a[i] == b[i] { i++; }
++    return a[i] < b[i];
++}
++
++// Whether the candidate would improve the suggestion, before any visibility check.
++fn sem_suggestion_closer(s: SemanticSuggestion*, candidate: u8*): usize {
++    if s.limit == 0 || candidate == null || sem_equal(candidate, s.name) { return s.limit + 1; }
++    var distance = sem_spelling_distance(s.name, s.length, candidate, s.limit);
++    if distance > s.limit || s.text != null && (distance > s.distance || distance == s.distance && !sem_spelling_before(candidate, s.text)) {
++        return s.limit + 1;
++    }
++    return distance;
++}
++
++fn sem_suggestion_take(s: SemanticSuggestion*, candidate: u8*, distance: usize): void {
++    s.text = candidate;
++    s.distance = distance;
++}
++
++// A module the owner opens directly or through the type preludes of its
++// unaliased imports. The walk reads only import edges, so it reports nothing.
++fn sem_suggestion_reaches(c: SemanticContext*, owner: void*, module: void*, transitive: bool): bool {
++    if module == owner { return true; }
++    var pending = sem_list(c);
++    var seen = sem_list(c);
++    if !sem_ok(c) || !sem_push_checked(c, pending, owner) { return false; }
++    while pending.length != 0 {
++        pending.length--;
++        var scope = pending.data[pending.length];
++        if sem_has(seen, scope) { continue; }
++        if !sem_push_checked(c, seen, scope) { return false; }
++        for (var i = 0 .. sem_child_count(scope)) {
++            var target = sem_open_target(c, scope, i, null);
++            if target == module { return true; }
++            if transitive && target != null && !sem_push_checked(c, pending, target) { return false; }
++        }
++        if !transitive { return false; }
++    }
++    return false;
++}
++
++// Visible table entries: the owner's own, ownerless primitives and those of
++// open imports, and for types those reached through import preludes.
++fn sem_suggest_table(c: SemanticContext*, s: SemanticSuggestion*, table: SemanticTable*, owner: void*, transitive: bool): void {
++    if table == null || s.limit == 0 { return; }
++    for (var i = 0 .. table.capacity) {
++        var entry = table.entries[i];
++        if entry == null || entry.value == null || entry.text == null { continue; }
++        var distance = sem_suggestion_closer(s, entry.text);
++        if distance > s.limit { continue; }
++        if entry.entity == null || sem_suggestion_reaches(c, owner, entry.entity, transitive) { sem_suggestion_take(s, entry.text, distance); }
++        if !sem_ok(c) { return; }
++    }
++}
++
++// Names in lexical scopes have no owner entity.
++fn sem_suggest_scopes(c: SemanticContext*, s: SemanticSuggestion*): void {
++    for (var scope = c.scope; scope != null; scope = scope.parent) {
++        var table = scope.names;
++        if table == null { continue; }
 +        for (var i = 0 .. table.capacity) {
-             if table.entries[i] != null { sem_insert(&next, table.entries[i]); }
-         }
-     }
-diff --git a/scaffolding/compiler/semantic_syntax_values.tower b/scaffolding/compiler/semantic_syntax_values.tower
-index e40dae3756966ef4babfa92d1241936d01f6df49..8d1aedcd94b9aa660e0be35e779d91839b566e97 100644
---- a/scaffolding/compiler/semantic_syntax_values.tower
-+++ b/scaffolding/compiler/semantic_syntax_values.tower
-@@ -71,9 +71,9 @@ fn sem_syntax_any_view(c: SemanticContext*, node: void*): SyntaxRuleView* { retu
- fn sem_rule_includes(destination: SyntaxRuleView*, source: SyntaxRuleView*): bool {
-     if destination == source { return true; }
-     if destination == null || source == null || !sem_equal(destination.name, source.name) { return false; }
--    for (var i: usize = 0; i < source.count; i++) {
-+    for (var i = 0 .. source.count) {
-         var found = false;
--        for (var j: usize = 0; j < destination.count; j++) {
-+        for (var j = 0 .. destination.count) {
-             if source.alternatives[i] == destination.alternatives[j] { found = true; break; }
-         }
-         if !found { return false; }
-@@ -108,9 +108,9 @@ fn sem_rule_accepts(c: SemanticContext*, revision: FrontendRevision*, requested_
-     if revision == null || supplied == null || requested_rule == null { return false; }
-     var pending = sem_list(c);
-     if !sem_push_checked(c, pending, bits(void*, requested_rule)) { return false; }
--    for (var i: usize = 0; i < pending.length; i++) {
-+    for (var i = 0 .. pending.length) {
-         var rule = bits(SyntaxRuleView*, pending.data[i]);
--        for (var j: usize = 0; j < rule.count; j++) {
-+        for (var j = 0 .. rule.count) {
-             var sequence = bits(SyntaxNode*, compiler_node_get(rule.alternatives[j], CompilerSyntax));
-             if sequence == null || sequence.items.length != 1 { continue; }
-             var term = bits(SyntaxNode*, compiler_node_get(sequence.items.data[0], CompilerSyntax));
-@@ -130,9 +130,9 @@ fn sem_rule_names(c: SemanticContext*, revision: FrontendRevision*, requested: S
-     var pending = sem_list(c);
-     if !sem_push_checked(c, pending, bits(void*, requested)) { return null; }
-     var names = requested.name;
--    for (var i: usize = 0; i < pending.length; i++) {
-+    for (var i = 0 .. pending.length) {
-         var rule = bits(SyntaxRuleView*, pending.data[i]);
--        for (var j: usize = 0; j < rule.count; j++) {
-+        for (var j = 0 .. rule.count) {
-             var sequence = bits(SyntaxNode*, compiler_node_get(rule.alternatives[j], CompilerSyntax));
-             if sequence == null || sequence.items.length != 1 { continue; }
-             var term = bits(SyntaxNode*, compiler_node_get(sequence.items.data[0], CompilerSyntax));
-@@ -458,7 +458,7 @@ fn sem_syntax_property(c: SemanticContext*, node: void*, expected_type: Foundati
- fn sem_syntax_text_equal(text: vector(u8)*, name: u8*): bool {
-     var length = sem_length(name);
-     if text.length != length { return false; }
--    for (var i: usize = 0; i < length; i++) {
-+    for (var i = 0 .. length) {
-         if text.data[i] != name[i] { return false; }
-     }
-     return true;
-@@ -785,7 +785,7 @@ fn sem_syntax_records_sort(records: vector(SyntaxLookupRecord)*): void {
-         sem_syntax_records_sift(records.data, 0, end - 1);
-     }
-     var kept: usize = 0;
--    for (var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         if kept != 0 && records.data[kept - 1].key == records.data[i].key && records.data[kept - 1].index == records.data[i].index { continue; }
-         records.data[kept] = records.data[i];
-         kept++;
-@@ -797,11 +797,11 @@ fn sem_syntax_records_sort(records: vector(SyntaxLookupRecord)*): void {
- fn sem_syntax_table_records(c: SemanticContext*, query: FoundationNode*, entities: vector(void*)*, roots: vector(void*)*,
-     records: vector(SyntaxLookupRecord)*): bool {
-     var property = convert(SyntaxProperty, query.op);
--    for (var i: usize = 0; i < entities.length; i++) {
-+    for (var i = 0 .. entities.length) {
-         var located: SyntaxCaptureEntity = { entity: entities.data[i], root: bits(CapturedSyntax*, roots.data[i]) };
-         var identity = syntax_entity_identity(&located);
-         if property == SyntaxProperty.Child {
--            for (var k: usize = 0; k < entity_child_count(located.entity); k++) {
-+            for (var k = 0 .. entity_child_count(located.entity)) {
-                 var item: SyntaxCaptureEntity = { entity: entity_child_at(located.entity, k), root: located.root };
-                 var record: SyntaxLookupRecord = { key: identity, index: convert(u64, k), value: syntax_entity_identity(&item) };
-                 if !vector_push(records, record) { sem_scratch_error(c, c.current, WorkBudgetError.Memory); return false; }
-@@ -843,7 +843,7 @@ fn sem_syntax_function(c: SemanticContext*, result: FoundationType*, names: u8**
-     declaration.type = *result;
-     declaration.index = c.program.functions.length;
-     if !sem_push_checked(c, &c.program.functions, function) || !sem_push_checked(c, &sem_get(c.program.root).items, function) { return null; }
--    for (var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         var parameter = sem_control_node(c, function, KParameter);
-         if parameter == null { return null; }
-         sem_get(parameter).type = types[i];
-@@ -862,7 +862,7 @@ fn sem_syntax_call(c: SemanticContext*, block: void*, function: void*, arguments
-     var value = sem_get(call);
-     value.binding = function;
-     sem_set_type(&value.type, type);
--    for (var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         if !sem_push_checked(c, &value.items, arguments[i]) { return null; }
-     }
-     return sem_lift_snapshot(c, block, call);
-@@ -908,7 +908,7 @@ fn sem_syntax_hex_function(c: SemanticContext*): void* {
-     var saved = c.current;
-     c.current = function;
-     defer { c.current = saved; }
--    for (var i: usize = 0; i < 3; i++) { sem_add_local(c, parameters[i]); }
-+    for (var i: usize = 0 .. 3) { sem_add_local(c, parameters[i]); }
-     var result = sem_control_local(c, body, sem_surface_constant(c, body, &u64_type, 0));
-     var position = sem_control_local(c, body, sem_surface_constant(c, body, &usize_type, 0));
-     var loop_node = sem_control_node(c, body, KLoop);
-@@ -1170,7 +1170,7 @@ fn sem_syntax_lookup_budget(c: SemanticContext*, kind: void*, registry: void*, c
-     var functions: usize = 0;
-     var tables: usize = 0;
-     var first: void* = null;
--    for (var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         var component = entity_query_at(kind, i);
-         var use = bits(FoundationNode*, entity_component_data(component));
-         if use.kind != KSyntaxProperty || use.binding != registry || !sem_syntax_runtime_use(runtime, component) { continue; }
-@@ -1189,7 +1189,7 @@ fn sem_syntax_lookup_budget(c: SemanticContext*, kind: void*, registry: void*, c
-     var largest: CapturedSyntax* = null;
-     var largest_count: usize = 0;
-     var run: usize = 0;
--    for (var i: usize = 0; i < roots.length; i++) {
-+    for (var i = 0 .. roots.length) {
-         run = i != 0 && roots.data[i] == roots.data[i - 1] ? run + 1 : 1;
-         if run > largest_count { largest_count = run; largest = bits(CapturedSyntax*, roots.data[i]); }
-     }
-@@ -1256,7 +1256,7 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
-         var built = reached ? named_helpers : staged_helpers;
-         if named {
-             helper = null;
--            for (var j: usize = 0; j < uses.length; j++) {
-+            for (var j = 0 .. uses.length) {
-                 var previous = bits(FoundationNode*, uses.data[j]);
-                 if previous.op == use.op && sem_equal(previous.name.data, use.name.data) { helper = built.data[j]; }
-             }
-diff --git a/scaffolding/compiler/semantic_type_values.tower b/scaffolding/compiler/semantic_type_values.tower
-index 76606a14ffe729cd5c3b3d2931314336a4e726df..bc18c44a922e409e9ddd2af36213eeee130d3e69 100644
---- a/scaffolding/compiler/semantic_type_values.tower
-+++ b/scaffolding/compiler/semantic_type_values.tower
-@@ -109,7 +109,7 @@ fn sem_type_value_arguments(c: SemanticContext*, result: SemanticDeclaration*):
-     if arguments.length != generic_parameter_count(c.generics, definition) { return 0; }
-     var parameters = sem_collect(c, sem_member(definition, "params"), "CoreParameter");
-     if !sem_ok(c) { return default; }
--    for(var i: usize = 0; i < arguments.length; i++) {
-+    for (var i = 0 .. arguments.length) {
-         if generic_type_parameter(c.generics, definition, i) { continue; }
-         var expected_type = sem_type(c, sem_member(parameters.data[i], "type"));
-         if !sem_ok(c) { return 0; }
++            var entry = table.entries[i];
++            if entry == null || entry.value == null || entry.text == null { continue; }
++            var distance = sem_suggestion_closer(s, entry.text);
++            if distance <= s.limit { sem_suggestion_take(s, entry.text, distance); }
++        }
++    }
++}
++
++fn sem_suggestion_text(c: SemanticContext*, s: SemanticSuggestion*): u8* {
++    if s.text == null { return ""; }
++    return sem_cat(c, "; did you mean '", sem_cat(c, s.text, "'?"));
++}
++
++// The suggestion for an unknown function, local or type at this name node.
++fn sem_suggest_callable(c: SemanticContext*, node: void*, name: u8*): u8* {
++    var s = sem_suggestion_begin(name);
++    var owner = sem_owner(c, node);
++    sem_suggest_table(c, &s, c.functions, owner, false);
++    sem_suggest_table(c, &s, c.templates, owner, false);
++    sem_suggest_table(c, &s, c.type_functions, owner, false);
++    return sem_suggestion_text(c, &s);
++}
++
++fn sem_suggest_value(c: SemanticContext*, node: void*, name: u8*): u8* {
++    var s = sem_suggestion_begin(name);
++    sem_suggest_scopes(c, &s);
++    sem_suggest_table(c, &s, c.globals, sem_owner(c, node), false);
++    return sem_suggestion_text(c, &s);
++}
++
++fn sem_suggest_type(c: SemanticContext*, node: void*, name: u8*): u8* {
++    var s = sem_suggestion_begin(name);
++    sem_suggest_table(c, &s, c.types, sem_owner(c, node), true);
++    return sem_suggestion_text(c, &s);
++}
++
+ fn sem_alias_edge(owner: void*, name: u8*): void* {
+     var i: usize = 0;
+     var count = sem_child_count(owner);
 diff --git a/scaffolding/compiler/semantic_types.tower b/scaffolding/compiler/semantic_types.tower
-index 9f495bd4693df2087c797da92f1a54e30d77bd50..acd5839a8b6d4c861375d1c345e4deaa9744e642 100644
+index acd5839a8b6d4c861375d1c345e4deaa9744e642..b35a9e49a72eaaa3dfd38ad211b3e062fdb670da 100644
 --- a/scaffolding/compiler/semantic_types.tower
 +++ b/scaffolding/compiler/semantic_types.tower
-@@ -482,7 +482,7 @@ fn sem_constructor_arguments(c: SemanticContext*, n: void*, definition: void*):
-     var step22 = sem_member(definition, "params");
-     var parameters: vector(void*)* = sem_collect(c, step22, "CoreParameter");
+@@ -738,7 +738,8 @@ fn sem_array_intern(c: SemanticContext*, element: FoundationType*, length: usize
+ fn sem_resolved_type(c: SemanticContext*, use: void*, declaration: void*, spelling: u8*): FoundationType* {
+     if !sem_ok(c) { return null; }
+     if declaration == null {
+-        sem_fail(c, use, sem_cat(c, "Unknown type '", sem_cat(c, spelling, "'")));
++        var suggestion = sem_member(sem_name_node(use), "field") == null ? sem_suggest_type(c, use, spelling) : "";
++        sem_fail(c, use, sem_cat(c, "Unknown type '", sem_cat(c, spelling, sem_cat(c, "'", suggestion))));
+         return null;
+     }
+     if !sem_declaration_type(c, declaration) { return null; }
+@@ -1107,7 +1108,7 @@ fn sem_lookup(c: SemanticContext*, n: void*): void* {
+     }
+     var step10 = sem_cat(c, "Unknown local '", name);
      if !sem_ok(c) { return default; }
--    for(var i: usize = 0; i < args.length; i++) {
-+    for (var i = 0 .. args.length) {
-         if generic_type_parameter(c.generics, definition, i) {
-             var step27 = sem_type(c, args.data[i]);
-             var argument = sem_type_entity(c, step27, args.data[i]);
-@@ -1040,7 +1040,7 @@ fn sem_function_type(c: SemanticContext*, owner: void*, result: FoundationType*,
-         || !semantic_type_equal(&signature.element, result)
-         || signature.parameters.length != parameters.length { continue; }
-         var same = true;
--        for(var i: usize = 0; i < parameters.length; i++) {
-+        for (var i = 0 .. parameters.length) {
-             same &&= semantic_type_equal(&sem_get(signature.parameters.data[i]).type, &sem_get(parameters.data[i]).type);
-         }
-         if same { return &signature.type; }
+-    sem_fail(c, n, sem_cat(c, step10, "'"));
++    sem_fail(c, n, sem_cat(c, step10, sem_cat(c, "'", sem_suggest_value(c, n, name))));
+     return null;
+ }
+ 
 diff --git a/scaffolding/compiler/semantic_values.tower b/scaffolding/compiler/semantic_values.tower
-index 0fa7bfef2e6eeefc98e1c4d5d02c5951f1f72890..ab84e8df49b81ea18417df8e8ff1e76b5138c60f 100644
+index ab84e8df49b81ea18417df8e8ff1e76b5138c60f..4478e9a1a0ea720ccb6582f7deabea6ff1690a06 100644
 --- a/scaffolding/compiler/semantic_values.tower
 +++ b/scaffolding/compiler/semantic_values.tower
-@@ -1007,7 +1007,7 @@ fn sem_prepared_call(c: SemanticContext*, node: void*): SemanticPreparedCall* {
- fn sem_call_arguments(c: SemanticContext*, definition: void*, use: void*, args: vector(void*)*, values: vector(void*)*): vector(void*)* {
-     var count = generic_parameter_count(c.generics, definition);
-     var runtime: usize = 0;
--    for(var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         if !generic_type_parameter(c.generics, definition, i) { runtime++; }
-     }
-     var arguments = sem_list(c);
-diff --git a/scaffolding/compiler/syntax_provenance.tower b/scaffolding/compiler/syntax_provenance.tower
-index 8e4df581c025c2eff81447e22903984ccb1cddcd..0b47ddd5f63053be76168d6efab1346b47787586 100644
---- a/scaffolding/compiler/syntax_provenance.tower
-+++ b/scaffolding/compiler/syntax_provenance.tower
-@@ -157,7 +157,7 @@ fn syntax_origin_copy_owned_result(world: CompilerWorld*, source: Entity*, desti
-         work_vector_dispose(&pending);
-         return error;
-     }
--    for(var index: usize = 0; index < prior.splices.length; index++) {
-+    for (var index = 0 .. prior.splices.length) {
-         var trace = prior.splices.data[index];
-         syntax_trace_retain(trace);
-         pending.data[index] = trace;
-@@ -207,7 +207,7 @@ export fn syntax_origin_copy_staged_result(world: CompilerWorld*, source: Entity
-     var target = bits(SyntaxOrigin*, compiler_world_component_result(world, destination, CompilerSyntaxOrigin, &error));
-     if target == null { return error; }
-     references.data[0] = prior.expansion == null ? null : provenance_owner(prior.expansion);
--    for(var i: usize = 0; i < prior.splices.length; i++) {
-+    for (var i = 0 .. prior.splices.length) {
-         var trace = prior.splices.data[i];
-         pending.data[i] = trace;
-         references.data[i + 1] = trace == null ? null : provenance_owner(trace);
-diff --git a/scaffolding/compiler/syntax_reflection.tower b/scaffolding/compiler/syntax_reflection.tower
-index 6082903c7ca2beb97c206e672ad4b6b1792b633b..4f92a9c2f40f316b2e114651492b52034cfa9820 100644
---- a/scaffolding/compiler/syntax_reflection.tower
-+++ b/scaffolding/compiler/syntax_reflection.tower
-@@ -53,7 +53,7 @@ fn syntax_capture_at(kind: void*, index: usize): CapturedSyntax* {
- fn syntax_capture_find(kind: void*, identity: u64): CapturedSyntax* {
-     if kind == null { return null; }
-     var count = entity_query_count(kind);
--    for (var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         var capture = syntax_capture_at(kind, i);
-         if !capture.projection && capture.identity == identity { return capture; }
-     }
-@@ -86,7 +86,7 @@ fn syntax_entity_identity(located: SyntaxCaptureEntity*): u64 {
- 
- fn syntax_capture_descendant(root: CapturedSyntax*, tree: void*, identity: u64): void* {
-     var count = entity_child_count(tree);
--    for (var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         var child = entity_child_at(tree, i);
-         if child == null { continue; }
-         var located: SyntaxCaptureEntity = { entity: child, root: root };
-@@ -103,11 +103,11 @@ fn syntax_capture_locate(kind: void*, identity: u64, located: SyntaxCaptureEntit
-     *located = default;
-     if kind == null { return false; }
-     var count = entity_query_count(kind);
--    for (var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         var capture = syntax_capture_at(kind, i);
-         if !capture.projection && capture.identity == identity { *located = { entity: capture.tree, root: capture }; return true; }
-     }
--    for (var i: usize = 0; i < count; i++) {
-+    for (var i = 0 .. count) {
-         var capture = syntax_capture_at(kind, i);
-         if capture.projection { continue; }
-         var entity = syntax_capture_descendant(capture, capture.tree, identity);
-@@ -189,7 +189,7 @@ fn syntax_entity_label(located: SyntaxCaptureEntity*, property: SyntaxProperty):
-         if located.entity == located.root.tree { return ""; }
-         var parent = entity_parent(located.entity);
-         var count = parent == null ? 0 : entity_child_count(parent);
--        for (var i: usize = 0; i < count; i++) {
-+        for (var i = 0 .. count) {
-             if entity_child_at(parent, i) == located.entity { return entity_child_name(parent, i) ?? ""; }
-         }
-         return "";
-diff --git a/scaffolding/compiler/syntax_session_scan.tower b/scaffolding/compiler/syntax_session_scan.tower
-index 80f9078a7a189698a5b9d7ba1252704d4c691df4..b6e46a8c8f67415bf566f3e3803e67388887dd56 100644
---- a/scaffolding/compiler/syntax_session_scan.tower
-+++ b/scaffolding/compiler/syntax_session_scan.tower
-@@ -181,7 +181,7 @@ fn syntax_session_operand_tokens(value: SyntaxSession*, tokens: SyntaxRecentToke
-     var scratch: SyntaxHighlights = default;
-     defer syntax_highlights_dispose(&scratch);
-     var position = value.cursor;
--    for (var k: usize = 0; k < 4; k++) {
-+    for (var k: usize = 0 .. 4) {
-         syntax_session_skip(value, &position, &scratch);
-         var input: SyntaxScanInput;
-         syntax_session_scan_input(value, position, null, null, &input);
-@@ -399,12 +399,12 @@ fn syntax_session_operand_token(stream: ParserStream*, value: SyntaxSession*, na
- fn syntax_session_operand(stream: ParserStream*, value: SyntaxSession*, id: u32*, start: usize*, length: usize*): void* {
-     *id = convert(u32, SyntaxTokenId.End);
-     var parts: void*[6] = default;
--    defer { for (var k: usize = 0; k < countof(parts); k++) { if parts[k] != null { entity_release(parts[k]); } } }
-+    defer { for (var k = 0 .. countof(parts)) { if parts[k] != null { entity_release(parts[k]); } } }
-     var begin: usize = 0;
-     var name: vector(u8);
-     vector_init(&name);
-     defer vector_dispose(&name);
--    for (var k: usize = 0; k < 4; k++) {
-+    for (var k: usize = 0 .. 4) {
-         var token_id: u32 = 0;
-         var token_start: usize = 0;
-         var token_length: usize = 0;
-@@ -460,10 +460,10 @@ fn syntax_session_unit_reaches(grammar: FrontendRevision*, from: u8*, from_lengt
-     defer vector_dispose(&pending);
-     var first = syntax_revision_rule(grammar, from, from_length);
-     if first == null || !vector_push(&pending, bits(void*, first)) { return false; }
--    for (var i: usize = 0; i < pending.length; i++) {
-+    for (var i = 0 .. pending.length) {
-         var rule = bits(SyntaxRuleView*, pending.data[i]);
-         if rule.name_length == to_length && bytes_compare(rule.name, to_length, to, to_length) == 0 { return true; }
--        for (var j: usize = 0; j < rule.count; j++) {
-+        for (var j = 0 .. rule.count) {
-             var sequence = bits(SyntaxNode*, compiler_node_get(rule.alternatives[j], CompilerSyntax));
-             if sequence == null || sequence.items.length != 1 { continue; }
-             var term = bits(SyntaxNode*, compiler_node_get(sequence.items.data[0], CompilerSyntax));
-diff --git a/scaffolding/compiler/syntax_validation.tower b/scaffolding/compiler/syntax_validation.tower
-index 7d963afe396658b5d66dc2c8e3bb633a7f531408..4b938d5e6cde51dd5a9213068cefba802c18dcf1 100644
---- a/scaffolding/compiler/syntax_validation.tower
-+++ b/scaffolding/compiler/syntax_validation.tower
-@@ -309,7 +309,7 @@ fn syntax_validation_imports(value: SyntaxValidation*): bool {
-             return false;
-         }
-         var rule = &value.rules[index];
--        for(var alternative: usize = 0; alternative < rule.count; alternative++) {
-+        for (var alternative = 0 .. rule.count) {
-             var sequence = syntax_validation_node(value, rule.alternatives[alternative]);
-             var item: usize = 0;
-             var aliased = false;
+@@ -212,7 +212,13 @@ fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
+         var step82 = sem_name(value);
+         var step84 = sem_cat(c, sem_cat(c, "Unknown field '", step82), "' in '");
+         if !sem_ok(c) { return default; }
+-        var step87 = sem_cat(c, sem_name(sem_get(parent.record)), "'");
++        var suggestion = sem_suggestion_begin(step82);
++        foreach(var field in fields) {
++            var spelling = sem_name(sem_get(field));
++            var distance = sem_suggestion_closer(&suggestion, spelling);
++            if distance <= suggestion.limit { sem_suggestion_take(&suggestion, spelling, distance); }
++        }
++        var step87 = sem_cat(c, sem_name(sem_get(parent.record)), sem_cat(c, "'", sem_suggestion_text(c, &suggestion)));
+         if !sem_ok(c) { return default; }
+         sem_fail(c, n, sem_cat(c, step84, step87));
+         return n;
+@@ -1198,7 +1204,7 @@ fn sem_call(c: SemanticContext*, n: void*): void* {
+     if value.binding == null {
+         var step51 = sem_cat(c, "Unknown function '", name);
+         if !sem_ok(c) { return default; }
+-        var step52 = sem_cat(c, step51, "'");
++        var step52 = sem_cat(c, step51, sem_cat(c, "'", sem_suggest_callable(c, step3, name)));
+         if !sem_ok(c) { return default; }
+         sem_fail(c, n, step52);
+         return n;
+diff --git a/scaffolding/tests/semantic_invalid/suggest_field.expected b/scaffolding/tests/semantic_invalid/suggest_field.expected
+new file mode 100644
+index 0000000000000000000000000000000000000000..f3349d06a09961e3289f873d333ffee611271e3b
+--- /dev/null
++++ b/scaffolding/tests/semantic_invalid/suggest_field.expected
+@@ -0,0 +1 @@
++Unknown field 'hieght' in 'Box'; did you mean 'height'?
+\ No newline at end of file
+diff --git a/scaffolding/tests/semantic_invalid/suggest_field.tower b/scaffolding/tests/semantic_invalid/suggest_field.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..db3e8c18daec95b9c2633efe3e4c458d1aa2548d
+--- /dev/null
++++ b/scaffolding/tests/semantic_invalid/suggest_field.tower
+@@ -0,0 +1,5 @@
++import tower;
++
++struct Box { width: i32; height: i32; }
++var box: Box = { width: 1, height: 2 };
++print(box.hieght);
+diff --git a/scaffolding/tests/semantic_invalid/suggest_function.expected b/scaffolding/tests/semantic_invalid/suggest_function.expected
+new file mode 100644
+index 0000000000000000000000000000000000000000..c84507152f1077db7c4a4b462c16f52b05ca87c8
+--- /dev/null
++++ b/scaffolding/tests/semantic_invalid/suggest_function.expected
+@@ -0,0 +1 @@
++Unknown function 'compute_totl'; did you mean 'compute_total'?
+\ No newline at end of file
+diff --git a/scaffolding/tests/semantic_invalid/suggest_function.tower b/scaffolding/tests/semantic_invalid/suggest_function.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d5b27d537164381f5dbe050b222fc9f9ba7e593
+--- /dev/null
++++ b/scaffolding/tests/semantic_invalid/suggest_function.tower
+@@ -0,0 +1,4 @@
++import tower;
++
++fn compute_total(n: i32): i32 { return n * 2; }
++print(compute_totl(3));
+diff --git a/scaffolding/tests/semantic_invalid/suggest_local.expected b/scaffolding/tests/semantic_invalid/suggest_local.expected
+new file mode 100644
+index 0000000000000000000000000000000000000000..a324d673abaaaf8b758d0b85a829c01d0368ecdf
+--- /dev/null
++++ b/scaffolding/tests/semantic_invalid/suggest_local.expected
+@@ -0,0 +1 @@
++Unknown local 'countr'; did you mean 'counter'?
+\ No newline at end of file
+diff --git a/scaffolding/tests/semantic_invalid/suggest_local.tower b/scaffolding/tests/semantic_invalid/suggest_local.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..647a0028eaf80fb2fe39590e5992b23b33595ec8
+--- /dev/null
++++ b/scaffolding/tests/semantic_invalid/suggest_local.tower
+@@ -0,0 +1,4 @@
++import tower;
++
++var counter: i32 = 4;
++print(countr + 1);
+diff --git a/scaffolding/tests/semantic_invalid/suggest_type.expected b/scaffolding/tests/semantic_invalid/suggest_type.expected
+new file mode 100644
+index 0000000000000000000000000000000000000000..0c9ccfdc4cda76f0e9fec18b2800a5f3e6dbed33
+--- /dev/null
++++ b/scaffolding/tests/semantic_invalid/suggest_type.expected
+@@ -0,0 +1 @@
++Unknown type 'usise'; did you mean 'usize'?
+\ No newline at end of file
+diff --git a/scaffolding/tests/semantic_invalid/suggest_type.tower b/scaffolding/tests/semantic_invalid/suggest_type.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..a2878c839ba51dd6f04aeb16dec2afd6a19979a1
+--- /dev/null
++++ b/scaffolding/tests/semantic_invalid/suggest_type.tower
+@@ -0,0 +1,4 @@
++import tower;
++
++// usize reaches this module through the tower and foundation preludes.
++var count: usise = 3;
+diff --git a/scaffolding/tests/semantic_port_cases/diagnostics_test.tower b/scaffolding/tests/semantic_port_cases/diagnostics_test.tower
+index f285f53b9881751cf8b71dd5bbf4e0350718177d..0fa2bd43639465428a635a3e27651ad172a4de07 100644
+--- a/scaffolding/tests/semantic_port_cases/diagnostics_test.tower
++++ b/scaffolding/tests/semantic_port_cases/diagnostics_test.tower
+@@ -20,4 +20,8 @@ test() {
+     expect_invalid("enum_operation", 61, true);
+     expect_invalid("enum_address", 53, true);
+     expect_invalid("enum_index", 77, true);
++    expect_invalid("suggest_function", 69, true);
++    expect_invalid("suggest_local", 43, true);
++    expect_invalid("suggest_type", 98, true);
++    expect_invalid("suggest_field", 101, true);
+ }

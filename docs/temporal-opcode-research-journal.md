@@ -219046,3 +219046,37 @@ rewrote compound conditions, and those units failed to compile with
 `Expected bool, got usize`, so the excluded forms are checked. Compiling
 the semantics unit went from 37,439,480,109 to 37,387,212,457 instructions
 (-0.14%), and `parser_work` from 37,488,000,338 to 37,433,765,701 (-0.14%).
+
+### Suggestions for unknown names
+
+Implemented on 2026-12-12: the unknown function, local, type and field
+diagnostics name the closest visible spelling when it is likely a typo.
+The checker compares the name with candidates by edit distance, where
+swapping adjacent characters is one edit. It accepts at most two edits and
+no more than a third of the name's length, so short names such as `q` or
+`ac` get no suggestion. Ties go to the alphabetically first spelling.
+
+Candidates:
+- functions, templates and type functions of the module and its open
+  imports;
+- locals in scope and visible module variables;
+- types of the module, its imports and their transitive preludes, and
+  ownerless primitives;
+- a record's fields.
+
+Visibility is checked by reading import edges only, so a near miss in two
+imports cannot raise an ambiguity error while a diagnostic is being built.
+Qualified type names get no suggestion.
+
+Evidence: four new rejection fixtures run in the diagnostics port test at
+both pointer widths and with LLVM:
+- `suggest_function`: `compute_totl` suggests `compute_total`;
+- `suggest_local`: `countr` suggests `counter`;
+- `suggest_type`: `usise` suggests `usize`, through the tower and foundation
+  preludes;
+- `suggest_field`: `hieght` suggests `height`.
+
+`valeu` suggests `value` and `maxo` suggests `maxof`. No existing rejection
+fixture's message changes. The other 41 assertions of unknown names match
+substrings or name nothing close. The `semantics`, `core-static`,
+`forward-references` and `editor` execution suites pass.

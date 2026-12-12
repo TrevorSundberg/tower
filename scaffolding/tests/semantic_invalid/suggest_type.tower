@@ -1,0 +1,4 @@
+import tower;
+
+// usize reaches this module through the tower and foundation preludes.
+var count: usise = 3;

@@ -20,4 +20,8 @@ test() {
     expect_invalid("enum_operation", 61, true);
     expect_invalid("enum_address", 53, true);
     expect_invalid("enum_index", 77, true);
+    expect_invalid("suggest_function", 69, true);
+    expect_invalid("suggest_local", 43, true);
+    expect_invalid("suggest_type", 98, true);
+    expect_invalid("suggest_field", 101, true);
 }

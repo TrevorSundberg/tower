@@ -1,0 +1,4 @@
+import tower;
+
+fn compute_total(n: i32): i32 { return n * 2; }
+print(compute_totl(3));

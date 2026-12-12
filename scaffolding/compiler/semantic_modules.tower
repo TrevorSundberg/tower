@@ -374,6 +374,150 @@ fn sem_open_target(c: SemanticContext*, owner: void*, index: usize, name: u8*): 
     return link.module;
 }
 
+// A misspelled name's suggestion: the visible name with the fewest edits,
+// where swapping adjacent characters is one edit. At most two edits, and no
+// more than a third of the name's length, so short names get none. Ties keep
+// the alphabetically first spelling.
+struct SemanticSuggestion { name: u8*; length: usize; limit: usize; text: u8*; distance: usize; }
+
+var SemanticSuggestionLength: usize = 64;
+
+fn sem_suggestion_begin(name: u8*): SemanticSuggestion {
+    var length = sem_length(name);
+    var limit = length / 3;
+    if limit > 2 { limit = 2; }
+    if length > SemanticSuggestionLength { limit = 0; }
+    return { name: name, length: length, limit: limit, text: null, distance: 0 };
+}
+
+fn sem_spelling_distance(a: u8*, a_length: usize, b: u8*, limit: usize): usize {
+    var b_length = sem_length(b);
+    if b_length > SemanticSuggestionLength || (a_length > b_length ? a_length - b_length : b_length - a_length) > limit { return limit + 1; }
+    // Three rows of the distance table, the last two for transpositions.
+    var rows: usize[195] = default;
+    var width: usize = 65;
+    for (var j = 0 .. b_length + 1) { rows[width + j] = j; }
+    for (var i: usize = 1; i <= a_length; i++) {
+        var current = (i + 1) % 3 * width;
+        var previous = i % 3 * width;
+        var before = (i + 2) % 3 * width;
+        rows[current] = i;
+        var best = i;
+        for (var j: usize = 1; j <= b_length; j++) {
+            var cost: usize = a[i - 1] == b[j - 1] ? 0 : 1;
+            var value = rows[previous + j - 1] + cost;
+            if rows[previous + j] + 1 < value { value = rows[previous + j] + 1; }
+            if rows[current + j - 1] + 1 < value { value = rows[current + j - 1] + 1; }
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] && rows[before + j - 2] + 1 < value {
+                value = rows[before + j - 2] + 1;
+            }
+            rows[current + j] = value;
+            if value < best { best = value; }
+        }
+        if best > limit { return limit + 1; }
+    }
+    return rows[(a_length + 1) % 3 * width + b_length];
+}
+
+fn sem_spelling_before(a: u8*, b: u8*): bool {
+    var i: usize = 0;
+    while a[i] != 0 && a[i] == b[i] { i++; }
+    return a[i] < b[i];
+}
+
+// Whether the candidate would improve the suggestion, before any visibility check.
+fn sem_suggestion_closer(s: SemanticSuggestion*, candidate: u8*): usize {
+    if s.limit == 0 || candidate == null || sem_equal(candidate, s.name) { return s.limit + 1; }
+    var distance = sem_spelling_distance(s.name, s.length, candidate, s.limit);
+    if distance > s.limit || s.text != null && (distance > s.distance || distance == s.distance && !sem_spelling_before(candidate, s.text)) {
+        return s.limit + 1;
+    }
+    return distance;
+}
+
+fn sem_suggestion_take(s: SemanticSuggestion*, candidate: u8*, distance: usize): void {
+    s.text = candidate;
+    s.distance = distance;
+}
+
+// A module the owner opens directly or through the type preludes of its
+// unaliased imports. The walk reads only import edges, so it reports nothing.
+fn sem_suggestion_reaches(c: SemanticContext*, owner: void*, module: void*, transitive: bool): bool {
+    if module == owner { return true; }
+    var pending = sem_list(c);
+    var seen = sem_list(c);
+    if !sem_ok(c) || !sem_push_checked(c, pending, owner) { return false; }
+    while pending.length != 0 {
+        pending.length--;
+        var scope = pending.data[pending.length];
+        if sem_has(seen, scope) { continue; }
+        if !sem_push_checked(c, seen, scope) { return false; }
+        for (var i = 0 .. sem_child_count(scope)) {
+            var target = sem_open_target(c, scope, i, null);
+            if target == module { return true; }
+            if transitive && target != null && !sem_push_checked(c, pending, target) { return false; }
+        }
+        if !transitive { return false; }
+    }
+    return false;
+}
+
+// Visible table entries: the owner's own, ownerless primitives and those of
+// open imports, and for types those reached through import preludes.
+fn sem_suggest_table(c: SemanticContext*, s: SemanticSuggestion*, table: SemanticTable*, owner: void*, transitive: bool): void {
+    if table == null || s.limit == 0 { return; }
+    for (var i = 0 .. table.capacity) {
+        var entry = table.entries[i];
+        if entry == null || entry.value == null || entry.text == null { continue; }
+        var distance = sem_suggestion_closer(s, entry.text);
+        if distance > s.limit { continue; }
+        if entry.entity == null || sem_suggestion_reaches(c, owner, entry.entity, transitive) { sem_suggestion_take(s, entry.text, distance); }
+        if !sem_ok(c) { return; }
+    }
+}
+
+// Names in lexical scopes have no owner entity.
+fn sem_suggest_scopes(c: SemanticContext*, s: SemanticSuggestion*): void {
+    for (var scope = c.scope; scope != null; scope = scope.parent) {
+        var table = scope.names;
+        if table == null { continue; }
+        for (var i = 0 .. table.capacity) {
+            var entry = table.entries[i];
+            if entry == null || entry.value == null || entry.text == null { continue; }
+            var distance = sem_suggestion_closer(s, entry.text);
+            if distance <= s.limit { sem_suggestion_take(s, entry.text, distance); }
+        }
+    }
+}
+
+fn sem_suggestion_text(c: SemanticContext*, s: SemanticSuggestion*): u8* {
+    if s.text == null { return ""; }
+    return sem_cat(c, "; did you mean '", sem_cat(c, s.text, "'?"));
+}
+
+// The suggestion for an unknown function, local or type at this name node.
+fn sem_suggest_callable(c: SemanticContext*, node: void*, name: u8*): u8* {
+    var s = sem_suggestion_begin(name);
+    var owner = sem_owner(c, node);
+    sem_suggest_table(c, &s, c.functions, owner, false);
+    sem_suggest_table(c, &s, c.templates, owner, false);
+    sem_suggest_table(c, &s, c.type_functions, owner, false);
+    return sem_suggestion_text(c, &s);
+}
+
+fn sem_suggest_value(c: SemanticContext*, node: void*, name: u8*): u8* {
+    var s = sem_suggestion_begin(name);
+    sem_suggest_scopes(c, &s);
+    sem_suggest_table(c, &s, c.globals, sem_owner(c, node), false);
+    return sem_suggestion_text(c, &s);
+}
+
+fn sem_suggest_type(c: SemanticContext*, node: void*, name: u8*): u8* {
+    var s = sem_suggestion_begin(name);
+    sem_suggest_table(c, &s, c.types, sem_owner(c, node), true);
+    return sem_suggestion_text(c, &s);
+}
+
 fn sem_alias_edge(owner: void*, name: u8*): void* {
     var i: usize = 0;
     var count = sem_child_count(owner);

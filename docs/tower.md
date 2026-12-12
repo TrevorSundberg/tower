@@ -686,6 +686,23 @@ The checker rejects a body that is not exactly one byte:
 this one is empty` for `b''`. A context that is not an integer reports
 `A byte literal needs an integer type, not f32`.
 
+## Unknown names
+
+A name that resolves to nothing is reported with the closest visible
+spelling, when one is close enough to be a likely typo. Visible means a
+local in scope, a declaration of this module or of an unaliased import,
+or for types one reached through the import preludes. The suggestion is at
+most two edits away and differs in no more than a third of the name, where
+swapping two adjacent characters is one edit, so short names get none. Ties
+go to the alphabetically first spelling.
+
+```text
+Unknown function 'compute_totl'; did you mean 'compute_total'?
+Unknown local 'countr'; did you mean 'counter'?
+Unknown type 'usise'; did you mean 'usize'?
+Unknown field 'hieght' in 'Box'; did you mean 'height'?
+```
+
 ## Enums
 
 ```tower

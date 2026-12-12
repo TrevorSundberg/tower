@@ -738,7 +738,8 @@ fn sem_array_intern(c: SemanticContext*, element: FoundationType*, length: usize
 fn sem_resolved_type(c: SemanticContext*, use: void*, declaration: void*, spelling: u8*): FoundationType* {
     if !sem_ok(c) { return null; }
     if declaration == null {
-        sem_fail(c, use, sem_cat(c, "Unknown type '", sem_cat(c, spelling, "'")));
+        var suggestion = sem_member(sem_name_node(use), "field") == null ? sem_suggest_type(c, use, spelling) : "";
+        sem_fail(c, use, sem_cat(c, "Unknown type '", sem_cat(c, spelling, sem_cat(c, "'", suggestion))));
         return null;
     }
     if !sem_declaration_type(c, declaration) { return null; }
@@ -1107,7 +1108,7 @@ fn sem_lookup(c: SemanticContext*, n: void*): void* {
     }
     var step10 = sem_cat(c, "Unknown local '", name);
     if !sem_ok(c) { return default; }
-    sem_fail(c, n, sem_cat(c, step10, "'"));
+    sem_fail(c, n, sem_cat(c, step10, sem_cat(c, "'", sem_suggest_value(c, n, name))));
     return null;
 }
 
