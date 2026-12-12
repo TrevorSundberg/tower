@@ -1,79 +1,59 @@
-diff --git a/scaffolding/compiler/syntax_expansion.tower b/scaffolding/compiler/syntax_expansion.tower
-index 81dad13d7524692db715fd593dec182e9bcf5d5f..002e8cf51d0b4ea3456e02eb21dee11919cb323f 100644
---- a/scaffolding/compiler/syntax_expansion.tower
-+++ b/scaffolding/compiler/syntax_expansion.tower
-@@ -458,6 +458,15 @@ fn expansion_rule(state: ExpansionState*, node: void*): SyntaxExpansionRule* {
-     return null;
- }
- 
-+// A syntax(Rule, operand) capture holds the operand's parser entities as
-+// data. Its own table numbers their productions, which this module's
-+// replacements do not, and a handle identifies the text as written.
-+fn expansion_captured(state: ExpansionState*, node: void*): bool {
-+    if entity_child_count(node) == 0 { return false; }
-+    var data = expansion_match(state, node);
-+    return data != null && data.rule == lr_none() && expansion_same("CoreSyntaxOperand", node_text_get(&data.label));
-+}
-+
- fn expansion_run(state: ExpansionState*): bool {
-     var ok = expansion_push_frame(state, state.result.root, 0);
+diff --git a/scaffolding/compiler/format_source.tower b/scaffolding/compiler/format_source.tower
+index a481a13ccc1d585cfa82d358851ae92fbc435c30..9709d98bb84425c595c929c808e682c2741d99e3 100644
+--- a/scaffolding/compiler/format_source.tower
++++ b/scaffolding/compiler/format_source.tower
+@@ -365,6 +365,10 @@ comments: FormatComment*, comment_count: usize, ordered: bool): void {
+     var previous: FormatToken = default;
+     var previous_end = from;
+     var parentheses: usize = 0;
++    // A block opened inside parentheses, as in `syntax(CoreBlock, { ... })`,
++    // breaks lines after its own statements; its brace restores the count.
++    var outer: usize[64] = default;
++    var braces: usize = 0;
+     i = 0;
      loop {
-@@ -469,7 +478,7 @@ fn expansion_run(state: ExpansionState*): bool {
-         }
-         var top = state.frames.length -1;
-         var frame = &state.frames.data[top];
--        if expansion_normal(state, frame.node) {
-+        if expansion_normal(state, frame.node) || expansion_captured(state, frame.node) {
-             state.frames.length = top;
-             continue;
-         }
-diff --git a/scaffolding/tests/execution_syntax_snapshot.tower b/scaffolding/tests/execution_syntax_snapshot.tower
-index ed3a5cc3dd05f441cd0c6c3d4e79846d96700595..bd3b6b27a2976a3aa7df7b89be96b3734c723a29 100644
---- a/scaffolding/tests/execution_syntax_snapshot.tower
-+++ b/scaffolding/tests/execution_syntax_snapshot.tower
-@@ -87,7 +87,7 @@ fn syntax_lookup_counts(session: ExecutionSession*, rows: usize*, stubs: usize*)
+         if i == tokens.length {
+@@ -507,6 +511,13 @@ comments: FormatComment*, comment_count: usize, ordered: bool): void {
+         if !entry.comment {
+             if format_token_is(source, entry, "{") {
+                 f.result.depth++;
++                if braces < countof(outer) { outer[braces] = parentheses; }
++                braces++;
++                parentheses = 0;
++            }
++            if close && braces != 0 {
++                braces--;
++                parentheses = braces < countof(outer) ? outer[braces] : 0;
+             }
+             if format_token_is(source, entry, "(") {
+                 parentheses++;
+diff --git a/scaffolding/compiler/syntax_session_format_inputs/range_for.expected b/scaffolding/compiler/syntax_session_format_inputs/range_for.expected
+index 07d86afca99dcea1ddc89618f1d2eec3b8948a63..0f03ba9da0c2e0643c49d45ee7f36ea42236aec1 100644
+--- a/scaffolding/compiler/syntax_session_format_inputs/range_for.expected
++++ b/scaffolding/compiler/syntax_session_format_inputs/range_for.expected
+@@ -33,6 +33,13 @@ fn statement(): syntax(Statement) {
+     return syntax(Statement, return 1;);
  }
  
- fn execution_syntax_snapshot_tests(modules: void*): void {
--    var source = "import tower; import tests.syntax_snapshot_member as json; print(json.member_length()); print(json.member_child_count(1)); print(json.member_child_count(3)); print(comptime(json.member_child_count(1))); print(comptime(json.member_child_count(3))); print(json.staged_list_counts()); print(json.entry_checks()); print(json.member_token_lengths()); print(comptime(json.member_token_lengths())); print(json.snapshot_checks()); print(json.list_checks()); print(json.narrowing_checks() * 100 + comptime(json.narrowing_checks())); print(json.tower_operands() * 1000 + comptime(json.tower_operands())); print(json.contextual_checks() * 1000 + comptime(json.contextual_checks())); print(json.token_checks()); print(comptime(json.token_checks()));";
-+    var source = "import tower; import tests.syntax_snapshot_member as json; print(json.member_length()); print(json.member_child_count(1)); print(json.member_child_count(3)); print(comptime(json.member_child_count(1))); print(comptime(json.member_child_count(3))); print(json.staged_list_counts()); print(json.entry_checks()); print(json.member_token_lengths()); print(comptime(json.member_token_lengths())); print(json.snapshot_checks()); print(json.list_checks()); print(json.narrowing_checks() * 100 + comptime(json.narrowing_checks())); print(json.tower_operands() * 1000 + comptime(json.tower_operands())); print(json.contextual_checks() * 1000 + comptime(json.contextual_checks())); print(json.token_checks()); print(comptime(json.token_checks())); print(json.declaration_operands()); print(comptime(json.declaration_operands()));";
-     var graph: ExecutionSession = default;
-     var fast: ExecutionSession = default;
-     defer execution_session_close(&graph);
-@@ -99,9 +99,9 @@ fn execution_syntax_snapshot_tests(modules: void*): void {
-     execution_check(execution_session_fast(&fast), "Prepare the Fast syntax consumer");
-     execution_run(&graph, 1000, 100000);
-     execution_run(&fast, 1000, 100000);
--    var output = "12\n5\n2\n5\n2\n52\n4151\n35\n35\n7\n415014\n5555\n111111\n413413\n1402155\n1402155\n";
-+    var output = "12\n5\n2\n5\n2\n52\n4151\n35\n35\n7\n415014\n5555\n111111\n413413\n1402155\n1402155\n10071541\n10071541\n";
-     execution_check(execution_text(&graph.output, output) && execution_text(&fast.output, output),
--        "Graph, Fast, comptime and relocated snapshots read and narrow the selected JSON captures, members, tokens and text");
-+        "Graph, Fast, comptime and relocated snapshots read and narrow the selected JSON captures, members, tokens, text and captured declarations");
-     // A walk over syntax() children is its own program: it reaches every
-     // descendant of the program's captures.
-     var walk_source = "import tower; import tests.syntax_walk as walk; print(walk.walk_checks() * 1000 + comptime(walk.walk_checks())); print(walk.deep_checks() * 10000 + comptime(walk.deep_checks())); print(walk.list_checks()); print(comptime(walk.list_checks()));";
-diff --git a/scaffolding/tests/syntax_snapshot_member.tower b/scaffolding/tests/syntax_snapshot_member.tower
-index d039ad20c09f30946299ab5c8b37b749ae03bd23..ef7619cff6950d5502e6d5b8e50cb4c50672fb18 100644
---- a/scaffolding/tests/syntax_snapshot_member.tower
-+++ b/scaffolding/tests/syntax_snapshot_member.tower
-@@ -165,6 +165,20 @@ fn tower_operands(): usize {
-     return syntax_info(statement).child_count * 100 + syntax_info(grouped).source_end - syntax_info(grouped).source_start;
- }
- 
-+// Declarations, blocks and loop conditions read with a Tower rule keep the
-+// text as written: the module's replacements apply to program code, not to a
-+// captured operand, whose own table numbers its productions.
-+fn declaration_operands(): usize {
-+    var inferred = syntax(Statement, var x = 1;);
-+    var typed = syntax(CoreDeclare, var y: u32 = 2;);
-+    var waiting = syntax(Statement, while ready { });
-+    var block = syntax(CoreBlock, { var z: u32 = 3; print(z); });
-+    var declared = inferred is syntax(CoreDeclare);
-+    return (syntax_info(inferred).source_end - syntax_info(inferred).source_start) * 1000000
-+        + syntax_info(typed).child_count * 10000 + (syntax_info(waiting).source_end - syntax_info(waiting).source_start) * 100
-+        + syntax_info(block).child_count * 10 + (declared ? 1 : 0);
++fn block(): syntax(CoreBlock) {
++    return syntax(CoreBlock, {
++        var z: u32 = 3;
++        print(z);
++    });
 +}
 +
- // A declared syntax type reads its initializer with that rule. Other
- // initializers, such as existing handles, are ordinary values.
- fn contextual_checks(): usize {
+ fn operators(a: i32, p: i32*): i32 {
+     return a - 1 + *p * 2 - -a + **&p;
+ }
+diff --git a/scaffolding/compiler/syntax_session_format_inputs/range_for.tower b/scaffolding/compiler/syntax_session_format_inputs/range_for.tower
+index b71c25bc190fdd545537dba694ee08ee0f4bedb0..4ee08139e8dbcfcc1204f063584e9389811e2e71 100644
+--- a/scaffolding/compiler/syntax_session_format_inputs/range_for.tower
++++ b/scaffolding/compiler/syntax_session_format_inputs/range_for.tower
+@@ -4,6 +4,7 @@ fn offset():usize{return offsetof(Header,payload);}
+ fn bytes(value:u32):usize{return sizeof   value+sizeof * &value;}
+ fn object(value:syntax(JsonTree)):bool{return value   is   syntax(JsonObject)&&!(value is syntax(JsonText));}
+ fn statement():syntax(Statement){return syntax( Statement,return  1;);}
++fn block():syntax(CoreBlock){return syntax(CoreBlock,{var z:u32=3;print(z);});}
+ fn operators(a:i32,p:i32*):i32{return a-1+ *p*2 - -a+**&p;}
+ fn parens(a:i32,b:bool):i32{if b||(a==1){return(a+1)*2;}return operators (a,&a)-(a);}
+ fn choose(a:i32,items:i32[2]):i32{var total=a>1?2:3;foreach(var & item in items){total+=item;}return total;}

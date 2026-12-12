@@ -33,6 +33,13 @@ fn statement(): syntax(Statement) {
     return syntax(Statement, return 1;);
 }
 
+fn block(): syntax(CoreBlock) {
+    return syntax(CoreBlock, {
+        var z: u32 = 3;
+        print(z);
+    });
+}
+
 fn operators(a: i32, p: i32*): i32 {
     return a - 1 + *p * 2 - -a + **&p;
 }

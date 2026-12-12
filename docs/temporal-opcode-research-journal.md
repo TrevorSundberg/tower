@@ -218805,3 +218805,23 @@ The next qualification stopped after 47 completed browser cases when main advanc
 On base 5097ad7cb, the cold qualification reached 183 browser passes before the 900-second limit. The slowest browser case was the shader emitter edit at 8.4 minutes. Node tests took 544 s, Windows and Apple packaging took 561 s, and bootstrap comparison took 457 s. The terminal log and elapsed stage and test times are under source-projection.j7frWupy/reconciled.lWXGaWzM. No test or assertion was removed. In the next run on the same staged tree both platform packages were verified in 7 s and WASI tests finished in 29 s. Main advanced to 0dcfe917a during the browser stage, after 61 passes. That run was stopped before commit. Both hook logs, the previous candidate patch and the replacement base are retained under source-projection.j7frWupy/reconciled.RuvWebSH. All Fast source-mapping code and browser assertions were matched byte for byte against the preceding tree after integration.
 
 The qualification of 996ab4436 on 0dcfe917a stopped after 72 browser passes when main advanced to 01d1e8414, including a new Linux bootstrap. The partial console, candidate patch and checkpoints are in source-projection.j7frWupy/reconciled.PRg0H2NJ. The original-source mapping and browser check files matched the preceding candidate byte for byte after integrating the new base.
+
+### Statements of a block inside parentheses
+
+Implemented on 2026-12-12: the formatter breaks lines after the statements
+of a block opened inside parentheses, such as `syntax(CoreBlock, { ... })`
+or `syntax(Statement, if x { ... })`. These statements used to stay on one
+line, because a `;` inside parentheses is a `for` header's separator. Each
+`{` now saves the parenthesis count and starts a new one, and its `}`
+restores it.
+
+Evidence: I formatted all 4,031 tracked `.tower` files outside
+`tests/format_inputs` with the previous pin and the new compiler. 3,274
+format, and only `tests/syntax_snapshot_member.tower` changes, where
+`var z: u32 = 3; print(z);` in a captured block becomes two lines. The
+output is idempotent. The `range_for` session fixture now includes a
+captured block. `tower-format` and both `tower-driver-formatting-direct`
+selections pass. `tower-format-owner` passes all 27 of its tests, and
+`tower-driver-formatting-owner` all 24; their expected summary counts (22
+and 16) were already stale. The three `formatter-port` Node tests pass with
+a Wasm compiler built from the tree.

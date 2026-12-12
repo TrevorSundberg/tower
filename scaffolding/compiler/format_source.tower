@@ -365,6 +365,10 @@ comments: FormatComment*, comment_count: usize, ordered: bool): void {
     var previous: FormatToken = default;
     var previous_end = from;
     var parentheses: usize = 0;
+    // A block opened inside parentheses, as in `syntax(CoreBlock, { ... })`,
+    // breaks lines after its own statements; its brace restores the count.
+    var outer: usize[64] = default;
+    var braces: usize = 0;
     i = 0;
     loop {
         if i == tokens.length {
@@ -507,6 +511,13 @@ comments: FormatComment*, comment_count: usize, ordered: bool): void {
         if !entry.comment {
             if format_token_is(source, entry, "{") {
                 f.result.depth++;
+                if braces < countof(outer) { outer[braces] = parentheses; }
+                braces++;
+                parentheses = 0;
+            }
+            if close && braces != 0 {
+                braces--;
+                parentheses = braces < countof(outer) ? outer[braces] : 0;
             }
             if format_token_is(source, entry, "(") {
                 parentheses++;
