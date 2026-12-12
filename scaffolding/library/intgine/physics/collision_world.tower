@@ -41,6 +41,8 @@ fn discrete_circle_groups(world: SweepWorld*, entities: CrudeEntityStore*, trans
     for (var oi: i32 = 0; oi < circles.count; ++oi) {
         var left = circles.order[oi];
         var moving: FixedCircle = {center: {x: circles.x[left], y: circles.y[left]}, radius: circles.extent[left]};
+        var min_x = moving.center.x.raw - moving.radius.raw;
+        var max_x = moving.center.x.raw + moving.radius.raw;
         var me = &world.groups[0].receivers.data[left];
         var layer = circles.layers[left];
         for (var g: usize = 0; g < countof(world.views); ++g) {
@@ -51,8 +53,8 @@ fn discrete_circle_groups(world: SweepWorld*, entities: CrudeEntityStore*, trans
             if kind == ShapeKind.StaticRectangle { count = convert(i32, totals.swept.static_rectangles); }
             for (var oj: i32 = kind == ShapeKind.Circle ? oi + 1 : 0; oj < count; ++oj) {
                 var right = group.order[oj];
-                if group.min_x[right].raw > moving.center.x.raw + moving.radius.raw { break; }
-                if kind != ShapeKind.Circle && group.max_x[right].raw < moving.center.x.raw - moving.radius.raw { continue; }
+                if group.min_x[right].raw > max_x { break; }
+                if kind != ShapeKind.Circle && group.max_x[right].raw < min_x { continue; }
                 ++totals.pairs[g].pairs;
                 if (circles.collides[left] & group.layers[right]) == 0 || (group.collides[right] & layer) == 0 { continue; }
                 var reach = moving.radius.raw + group.extent[right].raw;
@@ -79,6 +81,8 @@ fn discrete_circle_groups(world: SweepWorld*, entities: CrudeEntityStore*, trans
                     pose.position = fixed_vec2_add(pose.position, fixed_vec2_scale(hit.normal, hit.depth));
                     crude_transform_store_set_world(transforms, entities, me.entity, pose);
                     moving.center = crude_transform_store_world(transforms, entities, me.entity).position;
+                    min_x = moving.center.x.raw - moving.radius.raw;
+                    max_x = moving.center.x.raw + moving.radius.raw;
                     circles.x[left] = moving.center.x; circles.y[left] = moving.center.y;
                     if kind == ShapeKind.StaticRectangle { ++totals.static_rectangle_separations; }
                 }

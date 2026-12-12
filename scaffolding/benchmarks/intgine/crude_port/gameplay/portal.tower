@@ -58,7 +58,7 @@ fn try_portal_teleport(W: type, C: type, sim: Simulation(W)*, transforms: CrudeT
     if index == -1 { return TeleportResult.Inactive; }
     if index < 0 || convert(usize, index) >= sim.entities.capacity { return TeleportResult.InvalidReference; }
     var destination: CrudeEntityHandle = {index: convert(usize, index), generation: sim.entities.generations[index]};
-    if crude_transform_store_has(transforms, destination) && transforms.enabled[transforms.sparse[index]] {
+    if crude_transform_store_enabled(transforms, destination) {
         var dest_pose = crude_transform_store_world(transforms, &sim.entities, destination);
         crude_transform_store_set_world(transforms, &sim.entities, actor, dest_pose);
     }

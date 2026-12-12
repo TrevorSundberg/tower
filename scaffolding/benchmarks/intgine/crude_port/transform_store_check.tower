@@ -49,4 +49,62 @@ var replacement = crude_entity_store_create(&entities);
 require(replacement.index == leaf.index && !crude_transform_store_has(&transforms, stale), "generation guard");
 crude_transform_store_dispose(&transforms);
 crude_entity_store_dispose(&entities);
+// A map can reserve more entity slots than it ever gives transforms.
+var growing: CrudeTransformStore = default;
+crude_transform_store_init(&growing, 23);
+require(growing.slot_capacity == 0 && growing.dense_capacity == 0, "reserved world allocated transform rows");
+var generation: i32[23] = default;
+var present: bool[23] = default;
+var enabled: bool[23] = default;
+var x: i64[23] = default;
+// The first high-slot insertion must preserve an existing disabled row.
+x[0] = -500;
+present[0] = true;
+generation[0] = 7;
+var existing: CrudeEntityHandle = {index: 0, generation: generation[0]};
+crude_transform_store_add(&growing, existing, {position: {x: {raw: x[0]}, ..default}, ..default});
+crude_transform_store_set_enabled(&growing, existing, false);
+require(growing.slot_capacity < 23, "first low slot allocated the entire index");
+for (var step: usize = 0; step < 23 * 8; ++step) {
+    var slot = (step * 13 + 22) % 23;
+    var id: CrudeEntityHandle = {index: slot, generation: generation[slot]};
+    var operation = (step / 23 + slot) % 4;
+    if !present[slot] {
+        x[slot] = convert(i64, step);
+        crude_transform_store_add(&growing, id, {position: {x: {raw: x[slot]}, ..default}, ..default});
+        present[slot] = true;
+        enabled[slot] = true;
+    } else if operation == 0 {
+        crude_transform_store_remove(&growing, id);
+        present[slot] = false;
+        enabled[slot] = false;
+        generation[slot]++;
+    } else if operation == 1 {
+        x[slot] = -convert(i64, step);
+        crude_transform_store_set_local(&growing, id, {position: {x: {raw: x[slot]}, ..default}, ..default});
+    } else {
+        enabled[slot] = operation == 3;
+        crude_transform_store_set_enabled(&growing, id, enabled[slot]);
+    }
+    if step == 0 {
+        require(growing.slot_capacity == 23 && growing.dense_capacity < 23, "one high slot allocated a full dense store");
+    }
+    var live: usize = 0;
+    var active: usize = 0;
+    for (var i: usize = 0; i < 23; ++i) {
+        var handle: CrudeEntityHandle = {index: i, generation: generation[i]};
+        require(crude_transform_store_has(&growing, handle) == present[i], "wrong generation membership");
+        require(crude_transform_store_enabled(&growing, handle) == enabled[i], "wrong enabled membership");
+        if present[i] {
+            ++live;
+            require(crude_transform_store_get_local(&growing, handle).position.x.raw == x[i], "dense swap lost pose");
+        }
+        if enabled[i] { ++active; }
+        handle.generation--;
+        require(!crude_transform_store_has(&growing, handle), "stale handle reached a replacement");
+    }
+    require(growing.count_including_disabled == live && growing.count == active, "wrong dense partition counts");
+}
+require(growing.dense_capacity == 23, "last growth exceeded world limit");
+crude_transform_store_dispose(&growing);
 print(1);

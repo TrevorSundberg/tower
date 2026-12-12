@@ -11,7 +11,7 @@ The reference is the standalone C# solution at revision `5dee413fc366e7fd30d2958
 | `allocator`, `containers`, `entity_store` | Arena and bounded-array operations, generation-checked entity handles, parent and sibling links, subtree clone, enable restoration and deferred destruction. The entity store uses a fixed capacity and one writer. |
 | `animation_curve`, `animation_sampling`, `animation_rotation`, `fixed_trig` | Fixed-point curve baking, step and frame lookup, clamp/loop/ping-pong time, integer and vector interpolation, angle and quaternion interpolation. |
 | `asset_bytes` | Standalone immutable-asset envelope, SHA-256 validation, root bytes and checked relative array ranges. The caller supplies the expected schema fingerprint. |
-| `transform_store`, `component_metadata` | Local and world transforms, dense enabled rows, optional lifecycle callbacks and component reference remapping after subtree identity allocation. |
+| `transform_store`, `component_metadata` | Local and world transforms, optional lifecycle callbacks and component reference remapping after subtree identity allocation. Transform rows grow with component count. The generation-checked index grows separately with the highest transformed slot. Enabled rows form the dense prefix. |
 | `event_payload`, `event_store`, `event_dispatch`, `event_abi` | Built-in typed payloads, bounded event retention, ordered prediction and authority delivery, and the packed 76-byte bridge output on little-endian Linux x64. |
 
 ## Run the checks

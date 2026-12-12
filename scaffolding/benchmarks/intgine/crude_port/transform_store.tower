@@ -4,18 +4,17 @@ import fixed_trig;
 import .fixed_point.fixed_q32;
 import .fixed_point.fixed_vec2;
 
-// A component-capacity store for the runtime Transform component. The sparse
-// entity-to-component map remains stable while enabled rows are packed at the
-// front of the dense arrays. Only this component opts into this capability.
+// Enabled transforms occupy the dense prefix. A sparse row records its current
+// owner's generation and dense index plus one. Zero marks an unused slot.
 struct CrudeTransform { position: FixedVec2; rotation: FixedQ32; }
 
+struct TransformSlot { dense_plus_one: i32; generation: i32; }
 struct CrudeTransformStore {
     values: CrudeTransform*;
     entities: i32*;
-    sparse: i32*;
-    present: bool*;
-    generations: i32*;
-    enabled: bool*;
+    slots: TransformSlot*;
+    slot_capacity: usize;
+    dense_capacity: usize;
     capacity: usize;
     count: usize;
     count_including_disabled: usize;
@@ -23,37 +22,30 @@ struct CrudeTransformStore {
 
 fn crude_transform_store_init(value: CrudeTransformStore*, capacity: usize): void {
     if capacity == 0 || capacity > 2147483647 { trap("transform capacity exceeds index range", 1); }
-    value.values = alloc(CrudeTransform, capacity);
-    value.entities = alloc(i32, capacity);
-    value.sparse = alloc(i32, capacity);
-    value.present = alloc(bool, capacity);
-    value.generations = alloc(i32, capacity);
-    value.enabled = alloc(bool, capacity);
-    value.capacity = capacity;
-    value.count = 0;
-    value.count_including_disabled = 0;
-    for (var i: usize = 0; i < capacity; ++i) {
-        value.entities[i] = -1;
-        value.sparse[i] = -1;
-        value.present[i] = false;
-        value.generations[i] = 0;
-        value.enabled[i] = false;
-    }
+    *value = {capacity: capacity, ..default};
 }
 
 fn crude_transform_store_dispose(value: CrudeTransformStore*): void {
-    if value.values != null { free(value.values); }
-    if value.entities != null { free(value.entities); }
-    if value.sparse != null { free(value.sparse); }
-    if value.present != null { free(value.present); }
-    if value.generations != null { free(value.generations); }
-    if value.enabled != null { free(value.enabled); }
+    free(value.values);
+    free(value.entities);
+    free(value.slots);
     *value = default;
 }
 
+fn transform_next_capacity(current: usize, needed: usize, limit: usize): usize {
+    var next = current == 0 ? convert(usize, 8) : current * 2;
+    if next < needed { next = needed; }
+    return next > limit ? limit : next;
+}
+
 fn crude_transform_store_has(value: CrudeTransformStore*, entity: CrudeEntityHandle): bool {
-    return entity.index < value.capacity && value.present[entity.index] &&
-        value.generations[entity.index] == entity.generation;
+    if entity.index >= value.slot_capacity { return false; }
+    var slot = &value.slots[entity.index];
+    return slot.dense_plus_one != 0 && slot.generation == entity.generation;
+}
+
+fn crude_transform_store_enabled(value: CrudeTransformStore*, entity: CrudeEntityHandle): bool {
+    return crude_transform_store_has(value, entity) && convert(usize, value.slots[entity.index].dense_plus_one) <= value.count;
 }
 
 fn crude_transform_store_swap(value: CrudeTransformStore*, left: usize, right: usize): void {
@@ -65,66 +57,91 @@ fn crude_transform_store_swap(value: CrudeTransformStore*, left: usize, right: u
     var right_entity = value.entities[right];
     value.entities[left] = right_entity;
     value.entities[right] = left_entity;
-    value.sparse[convert(usize, left_entity)] = convert(i32, right);
-    value.sparse[convert(usize, right_entity)] = convert(i32, left);
-    var enabled = value.enabled[left];
-    value.enabled[left] = value.enabled[right];
-    value.enabled[right] = enabled;
+    value.slots[convert(usize, left_entity)].dense_plus_one = convert(i32, right + 1);
+    value.slots[convert(usize, right_entity)].dense_plus_one = convert(i32, left + 1);
+}
+
+// Fill a hole in the dense rows and update the index of the surviving owner.
+fn move_transform_row(value: CrudeTransformStore*, from: usize, to: usize): void {
+    if from == to { return; }
+    var owner = value.entities[from];
+    value.values[to] = value.values[from];
+    value.entities[to] = owner;
+    value.slots[convert(usize, owner)].dense_plus_one = convert(i32, to + 1);
+}
+
+fn grow_transform_store(value: CrudeTransformStore*, index: usize, dense: usize): void {
+    if index >= value.capacity { trap("transform entity out of range", 1); }
+    if index >= value.slot_capacity {
+        var cap = transform_next_capacity(value.slot_capacity, index + 1, value.capacity);
+        var slots = realloc(TransformSlot, value.slots, cap);
+        if slots == null { trap("cannot allocate transform slots", 1); }
+        for (var i = value.slot_capacity; i < cap; ++i) { slots[i] = default; }
+        value.slots = slots;
+        value.slot_capacity = cap;
+    }
+    if dense == value.dense_capacity && value.slots[index].dense_plus_one == 0 {
+        var cap = transform_next_capacity(value.dense_capacity, dense + 1, value.capacity);
+        var values = realloc(CrudeTransform, value.values, cap);
+        if values == null { trap("cannot allocate dense transforms", 1); }
+        value.values = values;
+        var owners = realloc(i32, value.entities, cap);
+        if owners == null { trap("cannot allocate transform owners", 1); }
+        value.entities = owners;
+        value.dense_capacity = cap;
+    }
 }
 
 fn crude_transform_store_add(value: CrudeTransformStore*, entity: CrudeEntityHandle, transform: CrudeTransform): void {
-    if entity.index >= value.capacity { trap("transform entity out of range", 1); }
     var index = entity.index;
-    if value.present[index] { trap("duplicate transform component", 1); }
-    if value.count_including_disabled == value.capacity { trap("transform component capacity exceeded", 1); }
-    var dense = value.count_including_disabled++;
-    value.values[dense] = transform;
-    value.entities[dense] = convert(i32, index);
-    value.sparse[index] = convert(i32, dense);
-    value.present[index] = true;
-    value.generations[index] = entity.generation;
-    value.enabled[dense] = true;
-    value.count++;
-    crude_transform_store_swap(value, dense, value.count - 1);
+    var dense = value.count_including_disabled;
+    if index >= value.slot_capacity || dense == value.dense_capacity {
+        grow_transform_store(value, index, dense);
+    }
+    if value.slots[index].dense_plus_one != 0 { trap("duplicate transform component", 1); }
+    var active = value.count;
+    move_transform_row(value, active, dense);
+    value.values[active] = transform;
+    value.entities[active] = convert(i32, index);
+    value.slots[index] = {dense_plus_one: convert(i32, active + 1), generation: entity.generation};
+    ++value.count_including_disabled;
+    ++value.count;
 }
 
 fn crude_transform_store_remove(value: CrudeTransformStore*, entity: CrudeEntityHandle): void {
     if !crude_transform_store_has(value, entity) { return; }
-    var dense = convert(usize, value.sparse[entity.index]);
-    var last = value.count_including_disabled - 1;
-    if value.enabled[dense] { value.count--; crude_transform_store_swap(value, dense, value.count); dense = value.count; }
-    crude_transform_store_swap(value, dense, last);
-    value.entities[last] = -1;
-    value.sparse[entity.index] = -1;
-    value.present[entity.index] = false;
-    value.generations[entity.index] = 0;
-    value.enabled[last] = false;
-    value.count_including_disabled--;
+    var dense = convert(usize, value.slots[entity.index].dense_plus_one - 1);
+    if dense < value.count {
+        --value.count;
+        move_transform_row(value, value.count, dense);
+        dense = value.count;
+    }
+    --value.count_including_disabled;
+    move_transform_row(value, value.count_including_disabled, dense);
+    value.slots[entity.index] = default;
 }
 
 fn crude_transform_store_set_enabled(value: CrudeTransformStore*, entity: CrudeEntityHandle, enabled: bool): void {
     if !crude_transform_store_has(value, entity) { return; }
-    var dense = convert(usize, value.sparse[entity.index]);
-    if value.enabled[dense] == enabled { return; }
+    var dense = convert(usize, value.slots[entity.index].dense_plus_one - 1);
+    if (dense < value.count) == enabled { return; }
     if enabled {
-        if value.count == value.capacity { trap("enabled transform capacity exceeded", 1); }
         crude_transform_store_swap(value, dense, value.count);
-        value.count++;
+        ++value.count;
     } else {
-        value.count--;
+        --value.count;
         crude_transform_store_swap(value, dense, value.count);
     }
-    value.enabled[convert(usize, value.sparse[entity.index])] = enabled;
 }
 
 fn crude_transform_store_get_local(value: CrudeTransformStore*, entity: CrudeEntityHandle): CrudeTransform {
     if !crude_transform_store_has(value, entity) { trap("entity has no transform", 1); }
-    return value.values[convert(usize, value.sparse[entity.index])];
+    return value.values[convert(usize, value.slots[entity.index].dense_plus_one - 1)];
 }
 
 fn crude_transform_store_set_local(value: CrudeTransformStore*, entity: CrudeEntityHandle, transform: CrudeTransform): void {
     if !crude_transform_store_has(value, entity) { trap("entity has no transform", 1); }
-    value.values[convert(usize, value.sparse[entity.index])] = transform;
+    value.values[convert(usize, value.slots[entity.index].dense_plus_one - 1)] = transform;
 }
 
 fn crude_transform_rotate(position: FixedVec2, rotation: FixedQ32): FixedVec2 {
@@ -135,10 +152,9 @@ fn crude_transform_rotate(position: FixedVec2, rotation: FixedQ32): FixedVec2 {
         y: fixed_q32_add(fixed_q32_multiply(fixed_q32_negate(position.x), sine), fixed_q32_multiply(position.y, cosine))};
 }
 
-fn crude_transform_store_world(value: CrudeTransformStore*, entities: CrudeEntityStore*, entity: CrudeEntityHandle): CrudeTransform {
-    if !crude_transform_store_has(value, entity) { trap("entity has no transform", 1); }
-    var result = crude_transform_store_get_local(value, entity);
-    var parent = crude_entity_store_parent(entities, entity);
+fn apply_parent_transforms(value: CrudeTransformStore*, entities: CrudeEntityStore*, parent: CrudeEntityHandle,
+    local: CrudeTransform): CrudeTransform {
+    var result = local;
     var guard: usize = 0;
     while parent.index != 0 || parent.generation != 0 {
         if guard++ >= entities.capacity { trap("transform hierarchy cycle", 1); }
@@ -149,6 +165,13 @@ fn crude_transform_store_world(value: CrudeTransformStore*, entities: CrudeEntit
         parent = crude_entity_store_parent(entities, parent);
     }
     return result;
+}
+
+fn crude_transform_store_world(value: CrudeTransformStore*, entities: CrudeEntityStore*, entity: CrudeEntityHandle): CrudeTransform {
+    var local = crude_transform_store_get_local(value, entity);
+    var parent = crude_entity_store_parent(entities, entity);
+    if parent.index == 0 && parent.generation == 0 { return local; }
+    return apply_parent_transforms(value, entities, parent, local);
 }
 
 fn crude_transform_store_set_world(value: CrudeTransformStore*, entities: CrudeEntityStore*, entity: CrudeEntityHandle, world: CrudeTransform): void {

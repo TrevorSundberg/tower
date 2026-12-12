@@ -149,6 +149,30 @@ fn check_scene(): void {
         }
         trace_many(&trace, &circles[0].hits, members[0].id.index);
     }
+    // The first wall pushes the circle into a second collider outside its original X interval.
+    for (var i: usize = 2; i < countof(neighbors); ++i) {
+        set_component_enabled(neighbors[i].node, kinds.circles.obstacle, false);
+    }
+    circles[0].filter = {layer: 1, contacts: 12, separates: 4, ..default};
+    crude_transform_store_set_local(transforms, neighbors[0].id, {position: xy(-1, 0), ..default});
+    crude_transform_store_set_local(transforms, neighbors[1].id, {position: xy(4, 0), ..default});
+    var pushed: CollisionStepTotals;
+    if !update_collision_world(i32, i32, &world, kinds, swept, entities, transforms, &context, null, checked_policy, null, &pushed) ||
+        circles[0].hits.count != 2 || circles[0].hits.items[1].other != convert(i16, neighbors[1].id.index) {
+        trap("rightward separation missed the next wall", 1);
+    }
+    set_component_enabled(neighbors[1].node, kinds.circles.obstacle, false);
+    crude_transform_store_set_local(transforms, members[1].id, default);
+    crude_transform_store_set_local(transforms, neighbors[0].id, {position: xy(1, 0), ..default});
+    circles[0].radius = fixed_q32_from_int(3);
+    *door = {half_width: fixed_q32_from_int(1), half_height: fixed_q32_from_int(1),
+        filter: {layer: 8, contacts: 1, ..default}, ..default};
+    set_component_enabled(members[4].node, kinds.rectangles, true);
+    crude_transform_store_set_local(transforms, members[4].id, {position: xy(-6, 0), ..default});
+    if !update_collision_world(i32, i32, &world, kinds, swept, entities, transforms, &context, null, checked_policy, null, &pushed) ||
+        circles[0].hits.count != 2 || circles[0].hits.items[1].other != convert(i16, members[4].id.index) {
+        trap("leftward separation missed the next rectangle", 1);
+    }
     dispose_sweep_world(&world);
     release_switchable(&swept); release_switchable(&kinds.static_rectangles); release_switchable(&kinds.rectangles);
     close_scene(&scene);

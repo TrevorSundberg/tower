@@ -71,23 +71,23 @@ fn crude_entity_store_init(value: CrudeEntityStore*, capacity: usize): void {
     value.capacity = capacity;
     if value.spawn_ids == null || value.spawn_sequences == null { trap("cannot allocate spawn identities", 1); }
     value.spawn_sequences[capacity] = {frame: -1, ordinal: 0};
-    for (var index: usize = 0; index < capacity; ++index) {
-        value.generations[index] = 1;
-        value.spawn_ids[index] = default;
-        value.spawn_sequences[index] = {frame: -1, ordinal: 0};
-        value.free_slots[index] = capacity - 1 - index;
-        value.alive[index] = false;
-        value.enabled[index] = false;
-        value.default_enabled[index] = false;
-        value.pending_destroy[index] = false;
-        value.flags[index] = 0;
-        value.clone_roots[index] = CrudeEntityInvalidIndex;
-        value.sources[index] = CrudeEntityInvalidIndex;
-        value.parents[index] = CrudeEntityInvalidIndex;
-        value.first_children[index] = CrudeEntityInvalidIndex;
-        value.next_siblings[index] = CrudeEntityInvalidIndex;
-        value.previous_siblings[index] = CrudeEntityInvalidIndex;
-    }
+    fill(value.spawn_ids, 0, capacity * sizeof(CrudeEntitySpawnId));
+    fill(value.alive, 0, capacity * sizeof(bool));
+    fill(value.enabled, 0, capacity * sizeof(bool));
+    fill(value.default_enabled, 0, capacity * sizeof(bool));
+    fill(value.pending_destroy, 0, capacity * sizeof(bool));
+    fill(value.flags, 0, capacity);
+    // Unused links and prefab indices all start at the signed -1 sentinel.
+    var link_bytes = capacity * sizeof(i32);
+    fill(value.clone_roots, 255, link_bytes);
+    fill(value.sources, 255, link_bytes);
+    fill(value.parents, 255, link_bytes);
+    fill(value.first_children, 255, link_bytes);
+    fill(value.next_siblings, 255, link_bytes);
+    fill(value.previous_siblings, 255, link_bytes);
+    for (var index: usize = 0; index < capacity; ++index) { value.generations[index] = 1; }
+    for (var index: usize = 0; index < capacity; ++index) { value.spawn_sequences[index] = {frame: -1, ordinal: 0}; }
+    for (var index: usize = 0; index < capacity; ++index) { value.free_slots[index] = capacity - 1 - index; }
 }
 
 fn crude_entity_store_dispose(value: CrudeEntityStore*): void {
