@@ -1,1039 +1,341 @@
-diff --git a/scaffolding/compiler/format_storage.tower b/scaffolding/compiler/format_storage.tower
-index 50830a595e636cd9b2baf9af6d52b85f481cbeab..95ebda703acefc59b23111f7fbe940c6910103c9 100644
---- a/scaffolding/compiler/format_storage.tower
-+++ b/scaffolding/compiler/format_storage.tower
-@@ -35,7 +35,7 @@ fn format_storage_reserve(result: FormatResult*, needed: usize, spans: bool): bo
-     var capacity = spans ? result.spans.capacity : result.text.capacity;
-     var size = spans ? sizeof(FormatSpan) : sizeof(u8);
-     var alignment = spans ? alignof(FormatSpan) : alignof(u8);
--    if needed < length || needed > ~convert(usize, 0) / size {
-+    if needed < length || needed > maxof(usize) / size {
-         format_storage_fail(result, WorkBudgetError.Invalid); return false;
-     }
-     if needed <= capacity { return true; }
-@@ -58,7 +58,7 @@ fn format_storage_reserve(result: FormatResult*, needed: usize, spans: bool): bo
+diff --git a/scaffolding/compiler/semantic_module_cases/browser/open_imports.tower b/scaffolding/compiler/semantic_module_cases/browser/open_imports.tower
+index ff1af83830934e1ae58f5c343df8ea6df5a62453..789667b7d121e21e29867b100413ec342c26fda5 100644
+--- a/scaffolding/compiler/semantic_module_cases/browser/open_imports.tower
++++ b/scaffolding/compiler/semantic_module_cases/browser/open_imports.tower
+@@ -1,5 +1,19 @@
+ import scopes;
+ 
++// Nine modules bind helper and two bind Shape. A lookup reads only the open
++// imports whose module binds the name, so these check that every supplier
++// still counts when the owners overflow and when a type comes through a
++// prelude import.
++fn use_crowded(): void {
++    scope_reset();
++    var paths: u8*[12] = {"n1.tower", "n2.tower", "n3.tower", "n4.tower", "n5.tower", "n6.tower",
++        "n7.tower", "n8.tower", "n9.tower", "rest.tower", "left.tower", "right.tower"};
++    var fixtures: u8*[12] = {"crowded/n1.tower", "crowded/n2.tower", "crowded/n3.tower", "crowded/n4.tower",
++        "crowded/n5.tower", "crowded/n6.tower", "crowded/n7.tower", "crowded/n8.tower", "crowded/n9.tower",
++        "crowded/rest.tower", "crowded/left.tower", "crowded/right.tower"};
++    for(var i: usize = 0; i < countof(paths); i++) { scope_file(paths[i], fixtures[i]); }
++}
++
+ test() {
+     use_twins();
+     assert(scope_rejects("twins/open_ambiguous.tower", "Ambiguous imported name 'helper'; use an import alias",
+@@ -9,4 +23,13 @@ test() {
+         "An aliased import keeps its declarations qualified");
+     assert(scope_rejects("twins/missing_member.tower", "Unknown function 'left.missing'", "main.tower", "left.missing()"),
+         "Missing qualified member");
++    use_crowded();
++    assert(scope_rejects("crowded/call_ambiguous.tower", "Ambiguous imported name 'helper'; use an import alias",
++        "main.tower", "helper()"), "Two open imports supply a name that nine modules bind");
++    assert(both_outputs("crowded/call_single.tower", "crowded/call_single.expected"),
++        "One open import supplies a name that nine modules bind");
++    assert(scope_rejects("crowded/type_ambiguous.tower", "Ambiguous imported type 'Shape'; use an import alias",
++        "main.tower", "Shape"), "Two prelude imports supply one type name");
++    assert(both_outputs("crowded/type_single.tower", "crowded/type_single.expected"),
++        "The only module that binds a type supplies it through a prelude import");
  }
- fn format_storage_append(result: FormatResult*, bytes: u8*, count: usize): void {
-     if result.failed { return; }
--    if count > ~convert(usize, 0) - result.text.length || (count != 0 && bytes == null) {
-+    if count > maxof(usize) - result.text.length || (count != 0 && bytes == null) {
-         format_storage_fail(result, WorkBudgetError.Invalid); return;
-     }
-     var length = result.text.length + count;
-diff --git a/scaffolding/compiler/lr_analysis.tower b/scaffolding/compiler/lr_analysis.tower
-index 53c6f27c5164281ea50f0f1949ea028ca84ecc65..95fedeab15a11779ead25d83927f826b98e73626 100644
---- a/scaffolding/compiler/lr_analysis.tower
-+++ b/scaffolding/compiler/lr_analysis.tower
-@@ -75,9 +75,7 @@ fn lr_items_fail(value: LRItems*, error: WorkBudgetError): bool {
- }
- 
- fn lr_none(): usize {
--    var value: usize = 0;
--    value--;
--    return value;
-+    return maxof(usize);
- }
- 
- fn lr_append(T: type, values: vector(T)*, value: T*): bool {
-@@ -96,7 +94,7 @@ fn lr_append(T: type, values: vector(T)*, value: T*): bool {
- // Disposable indexes use the same transactional physical owner as other compiler
- // scratch. The borrowed budget is fixed before dispatch; null is standalone only.
- fn lr_reserve_result(T: type, values: work_vector(T)*, count: usize, budget: WorkBudget*): WorkBudgetError {
--    if sizeof(T) == 0 || count > ~convert(usize, 0) / sizeof(T) { return WorkBudgetError.Invalid; }
-+    if sizeof(T) == 0 || count > maxof(usize) / sizeof(T) { return WorkBudgetError.Invalid; }
-     return work_vector_reserve_result(values, budget, count);
- }
- 
-@@ -149,13 +147,13 @@ fn lr_reserve_arena_result(T: type, values: work_vector(T)*, count: usize, arena
- // The shared WorkArena still performs allocation, alignment and byte admission.
- fn lr_buffer_arena_reserve(data: u8**, length: usize, old_capacity: usize*, reservation: WorkReservation*,
-     count: usize, size: usize, alignment: usize, arena: WorkArena*, owned: bool*): WorkBudgetError {
--    if length > *old_capacity || size == 0 || count > ~convert(usize, 0) / size { return WorkBudgetError.Invalid; }
-+    if length > *old_capacity || size == 0 || count > maxof(usize) / size { return WorkBudgetError.Invalid; }
-     if count <= *old_capacity { return WorkBudgetError.None; }
-     if reservation == null && owned != null { return WorkBudgetError.Invalid; }
-     var capacity = *old_capacity * 2;
--    if capacity < *old_capacity || capacity < count || capacity > ~convert(usize, 0) / size { capacity = count; }
-+    if capacity < *old_capacity || capacity < count || capacity > maxof(usize) / size { capacity = count; }
-     if capacity < WorkBufferInitialElements { capacity = WorkBufferInitialElements; }
--    if capacity > ~convert(usize, 0) / size { capacity = count; }
-+    if capacity > maxof(usize) / size { capacity = count; }
-     var next: u8* = null;
-     var error = work_arena_allocate_result(arena, capacity * size, alignment, &next);
-     if error != WorkBudgetError.None { return error; }
-@@ -265,7 +263,7 @@ fn lr_range_merge_arena_result(destination: work_vector(SymbolRange)*, source: w
-         }
-     }
-     if added == 0 { return WorkBudgetError.None; }
--    if added > ~convert(usize, 0) - destination.length { return WorkBudgetError.Invalid; }
-+    if added > maxof(usize) - destination.length { return WorkBudgetError.Invalid; }
-     var count = destination.length + added;
-     var error = arena == null ? lr_reserve_initial_result(destination, count, budget, initial) : lr_reserve_arena_result(destination, count, arena, owned);
-     if error != WorkBudgetError.None { return error; }
-@@ -331,9 +329,9 @@ nonterminal_count: usize, budget: WorkBudget*, error: WorkBudgetError*): LRAnaly
-     if error == null { return null; }
-     *error = WorkBudgetError.Invalid;
-     if (rule_count != 0 && rules == null) || (symbol_count != 0 && symbols == null)
--        || rule_count > ~convert(usize, 0) / sizeof(LRProduction)
--        || symbol_count > ~convert(usize, 0) / sizeof(LRSymbol)
--        || nonterminal_count > ~convert(usize, 0) / sizeof(LRNonterminal) { return null; }
-+        || rule_count > maxof(usize) / sizeof(LRProduction)
-+        || symbol_count > maxof(usize) / sizeof(LRSymbol)
-+        || nonterminal_count > maxof(usize) / sizeof(LRNonterminal) { return null; }
-     for(var i: usize = 0; i < rule_count; i++) {
-         var rule = &rules[i];
-         if rule.owner >= nonterminal_count || rule.begin > symbol_count
-@@ -675,11 +673,11 @@ fn lr_suffix_index_result(value: LRAnalysis*, budget: WorkBudget*): WorkBudgetEr
-     if value.suffix_ready { return WorkBudgetError.None; }
-     var count: usize = 0;
-     for(var i: usize = 0; i < value.rule_count; i++) {
--        if value.rules[i].count > ~convert(usize, 0) - count { return WorkBudgetError.Invalid; }
-+        if value.rules[i].count > maxof(usize) - count { return WorkBudgetError.Invalid; }
-         count += value.rules[i].count;
-     }
-     if count == 0 { value.suffix_ready = true; return WorkBudgetError.None; }
--    var maximum = ~convert(usize, 0);
-+    var maximum = maxof(usize);
-     if value.rule_count > (maximum - sizeof(LRSuffixIndex)) / sizeof(usize) { return WorkBudgetError.Invalid; }
-     var offset = sizeof(LRSuffixIndex) + value.rule_count * sizeof(usize);
-     var alignment = alignof(LRSuffix);
-@@ -1136,7 +1134,7 @@ export fn lr_propagation_create_result(count: usize, error: WorkBudgetError*): L
- export fn lr_propagation_create_budget_result(count: usize, budget: WorkBudget*, error: WorkBudgetError*): LRPropagation* {
-     if error == null { return null; }
-     *error = WorkBudgetError.Invalid;
--    if count > ~convert(usize, 0) / sizeof(LRPropagationNode) { return null; }
-+    if count > maxof(usize) / sizeof(LRPropagationNode) { return null; }
-     var storage: WorkBuffer = default;
-     *error = work_buffer_resize(&storage, budget, sizeof(LRPropagation), 0);
-     if *error != WorkBudgetError.None { return null; }
-@@ -1261,7 +1259,7 @@ export fn lr_propagation_count(value: LRPropagation*, index: usize): usize {
- export fn lr_propagation_solve_components_result(value: LRPropagation*, budget: WorkBudget*): WorkBudgetError {
-     if value == null { return WorkBudgetError.Invalid; }
-     if value.pending.length == 0 { return WorkBudgetError.None; }
--    if value.count > ~convert(usize, 0) / sizeof(GraphAdjacency) { return WorkBudgetError.Invalid; }
-+    if value.count > maxof(usize) / sizeof(GraphAdjacency) { return WorkBudgetError.Invalid; }
-     var adjacency: WorkBuffer = default;
-     defer work_buffer_dispose(&adjacency);
-     var error = work_buffer_resize(&adjacency, budget, value.count * sizeof(GraphAdjacency), 0);
-diff --git a/scaffolding/compiler/lr_first_work.tower b/scaffolding/compiler/lr_first_work.tower
-index 8427ff1016f2b009b8fa827c56065cb93f2c5d4a..b414713483d8258d83e0b45b8748e322e96df006 100644
---- a/scaffolding/compiler/lr_first_work.tower
-+++ b/scaffolding/compiler/lr_first_work.tower
-@@ -78,8 +78,8 @@ fn lr_analysis_work_result(value: LRAnalysis*, anchor: void*, capacity: usize):
-     var jobs: LRFirstTask*[WorkPoolMaximumCapacity];
-     if value == null || anchor == null || capacity == 0
-         || capacity > sizeof(decltype(jobs)) / sizeof(LRFirstTask*)
--        || value.nonterminal_count > ~convert(usize, 0) / sizeof(LRFirstResult)
--        || value.nonterminal_count > ~convert(usize, 0) / sizeof(work_vector(usize)) { return WorkBudgetError.Invalid; }
-+        || value.nonterminal_count > maxof(usize) / sizeof(LRFirstResult)
-+        || value.nonterminal_count > maxof(usize) / sizeof(work_vector(usize)) { return WorkBudgetError.Invalid; }
-     var error = WorkBudgetError.None;
-     var owner = entity_create_related_result(anchor, &error);
-     if owner == null { return error; }
-diff --git a/scaffolding/compiler/lr_grammar.tower b/scaffolding/compiler/lr_grammar.tower
-index 2ec3f1792cac566c34b1ca96f7f928f2fea28a11..052fe0e2c8bbbe2cacad0b8c9465aab944f24018 100644
---- a/scaffolding/compiler/lr_grammar.tower
-+++ b/scaffolding/compiler/lr_grammar.tower
-@@ -204,7 +204,7 @@ fn lr_grammar_name_sift(value: LRGrammar*, order: usize*, count: usize, start: u
- 
- fn lr_grammar_order(value: LRGrammar*): bool {
-     var count = value.names.length;
--    if count > ~convert(usize, 0) / sizeof(usize) { return false; }
-+    if count > maxof(usize) / sizeof(usize) { return false; }
-     var storage: WorkBuffer = default;
-     defer work_buffer_dispose(&storage);
-     if !lr_grammar_ok(value, work_buffer_resize(&storage, value.budget, count * sizeof(usize), 0)) { return false; }
-@@ -289,12 +289,12 @@ fn lr_grammar_add_symbol(value: LRGrammar*, symbol: LRSymbol*, node: void*, capt
- 
- fn lr_grammar_rules(value: LRGrammar*, root: void*, kind: void*): bool {
-     var count = entity_child_count(root);
--    if count > (~convert(usize, 0) - 1) / 2 { return false; }
-+    if count > (maxof(usize) - 1) / 2 { return false; }
-     // Every source rule contributes exactly one record, plus the augmented
-     // start rule. These frozen columns never need vector growth or spare slots.
-     var rule_count = count + 1;
--    if rule_count > ~convert(usize, 0) / sizeof(LRProduction)
--        || rule_count > ~convert(usize, 0) / sizeof(LRGrammarRule) { return false; }
-+    if rule_count > maxof(usize) / sizeof(LRProduction)
-+        || rule_count > maxof(usize) / sizeof(LRGrammarRule) { return false; }
-     if !lr_grammar_ok(value, work_buffer_resize(&value.rule_storage, value.budget, rule_count * sizeof(LRProduction), 0))
-         || !lr_grammar_ok(value, work_buffer_resize(&value.rule_metadata_storage, value.budget,
-             rule_count * sizeof(LRGrammarRule), 0)) { return false; }
-diff --git a/scaffolding/compiler/lr_lalr.tower b/scaffolding/compiler/lr_lalr.tower
-index a93806e9e76dc598d0f0f8461ea3dab8c293e323..2b3f79fa7680704305df90b1a8ee6d2a2c20fb2a 100644
---- a/scaffolding/compiler/lr_lalr.tower
-+++ b/scaffolding/compiler/lr_lalr.tower
-@@ -380,7 +380,7 @@ fn lr_lalr_prepare_action_growth(value: LRStates*, graph: LRPropagation*): WorkB
-             var item = &state.items.values.data[i];
-             if item.position != value.analysis.rules[item.rule].count { continue; }
-             var count = graph.nodes[state.base + i].ranges.length;
--            if count > ~convert(usize, 0) - needed { return WorkBudgetError.Invalid; }
-+            if count > maxof(usize) - needed { return WorkBudgetError.Invalid; }
-             needed += count;
-         }
-         if needed <= state.actions.capacity { continue; }
-@@ -435,7 +435,7 @@ fn lr_states_propagation_begin_result(value: LRStates*, constructs: bool, error:
-     var count: usize = 0;
-     foreach(var state in &value.states) {
-         state.base = count;
--        if state.items.values.length > ~convert(usize, 0) - count { return null; }
-+        if state.items.values.length > maxof(usize) - count { return null; }
-         count += state.items.values.length;
-     }
-     var graph = lr_propagation_create_budget_result(count, value.analysis.budget, error);
-@@ -521,9 +521,9 @@ fn lr_lalr_cache_count(value: LRStates*, error: WorkBudgetError*): usize {
-     *error = WorkBudgetError.Invalid;
-     if value == null || value.analysis == null || value.analysis.failed || value.states.length == 0
-         || value.analysis.rule_count == 0
--        || value.analysis.symbol_count > ~convert(usize, 0) - value.analysis.rule_count { return 0; }
-+        || value.analysis.symbol_count > maxof(usize) - value.analysis.rule_count { return 0; }
-     var count = value.analysis.symbol_count + value.analysis.rule_count;
--    if count > ~convert(usize, 0) / sizeof(LRKernelClosure*) { return 0; }
-+    if count > maxof(usize) / sizeof(LRKernelClosure*) { return 0; }
-     *error = WorkBudgetError.None;
-     return count;
- }
-@@ -575,9 +575,9 @@ fn lr_states_propagation_items_result(value: LRStates*, constructs: bool, budget
-     }
-     var stride = sizeof(usize) + sizeof(u8);
-     var rules = value.analysis.rule_count;
--    if rules > ~convert(usize, 0) / sizeof(usize) { *error = WorkBudgetError.Invalid; return null; }
-+    if rules > maxof(usize) / sizeof(usize) { *error = WorkBudgetError.Invalid; return null; }
-     var index_bytes = rules * sizeof(usize);
--    if maximum > (~convert(usize, 0) - index_bytes) / stride { *error = WorkBudgetError.Invalid; return null; }
-+    if maximum > (maxof(usize) - index_bytes) / stride { *error = WorkBudgetError.Invalid; return null; }
-     var scratch: WorkBuffer = default;
-     defer work_buffer_dispose(&scratch);
-     *error = work_buffer_resize(&scratch, budget, maximum * stride + index_bytes, 0);
-diff --git a/scaffolding/compiler/lr_runtime.tower b/scaffolding/compiler/lr_runtime.tower
-index 7bb732d171178d1b5addcfe3fefa41a97c0bf193..bd1cd2b15e935f5d9d6ff365add4bd4403bb23e0 100644
---- a/scaffolding/compiler/lr_runtime.tower
-+++ b/scaffolding/compiler/lr_runtime.tower
-@@ -97,7 +97,7 @@ fn lr_action_insert(values: work_vector(LRAction)*, budget: WorkBudget*, value:
- // can still modify private storage while the state's actions remain borrowed.
- fn lr_row_collect(row: LRRow*, input: work_vector(LRAction)*, error: WorkBudgetError*): bool {
-     if input.length == 0 { return true; }
--    if input.length > ~convert(usize, 0) / sizeof(LRAction) { *error = WorkBudgetError.Invalid; return false; }
-+    if input.length > maxof(usize) / sizeof(LRAction) { *error = WorkBudgetError.Invalid; return false; }
-     for(var i: usize = 1; i < input.length; i++) {
-         if !lr_action_less(&input.data[i - 1], &input.data[i]) {
-             foreach(var &action in input) {
-@@ -369,7 +369,7 @@ fn lr_row_index(row: LRRow*, error: WorkBudgetError*): bool {
-             }
-         }
-     }
--    var maximum = ~convert(usize, 0);
-+    var maximum = maxof(usize);
-     if singles > maximum / 2 { *error = WorkBudgetError.Invalid; return false; }
-     var needed = singles *2;
-     var size: usize = 1;
-@@ -461,7 +461,7 @@ fn lr_runtime_build(value: LRRuntime*, source: LRStates*, buckets: work_vector(u
-     var bytes = count *sizeof(LRRuntimeState);
-     fill(value.states.data, 0, bytes);
-     value.states.length = count;
--    if count > (~convert(usize, 0) - 1) / 2 { *error = WorkBudgetError.Invalid; return false; }
-+    if count > (maxof(usize) - 1) / 2 { *error = WorkBudgetError.Invalid; return false; }
-     var bucket_count = count *2;
-     bucket_count++;
-     *error = work_vector_reserve_result(buckets, value.budget, bucket_count);
-diff --git a/scaffolding/compiler/lr_runtime_work.tower b/scaffolding/compiler/lr_runtime_work.tower
-index 591a6a522f7fb2ff7f5595de7f838f6a596744f2..e65b2dba4404ba6aca1d00a2ff16b26bdc5ab467 100644
---- a/scaffolding/compiler/lr_runtime_work.tower
-+++ b/scaffolding/compiler/lr_runtime_work.tower
-@@ -114,7 +114,7 @@ export fn lr_runtime_create_work_result(source: LRStates*, anchor: void*, count:
-     fill(value.states.data, 0, source.states.length * sizeof(LRRuntimeState));
-     value.states.length = source.states.length;
-     // The result count is frozen before dispatch; this owner never grows.
--    if source.states.length > ~convert(usize, 0) / sizeof(LRRuntimeResult) { *error = WorkBudgetError.Invalid; return null; }
-+    if source.states.length > maxof(usize) / sizeof(LRRuntimeResult) { *error = WorkBudgetError.Invalid; return null; }
-     var result_bytes = source.states.length * sizeof(LRRuntimeResult);
-     var result_storage: WorkBuffer = default;
-     defer work_buffer_dispose(&result_storage);
-@@ -130,7 +130,7 @@ export fn lr_runtime_create_work_result(source: LRStates*, anchor: void*, count:
-     }
-     var buckets: work_vector(usize) = default;
-     defer work_vector_dispose(&buckets);
--    if source.states.length > (~convert(usize, 0) - 1) / 2 { *error = WorkBudgetError.Invalid; return null; }
-+    if source.states.length > (maxof(usize) - 1) / 2 { *error = WorkBudgetError.Invalid; return null; }
-     var bucket_count = source.states.length * 2 + 1;
-     *error = work_vector_reserve_result(&buckets, budget, bucket_count);
-     if *error != WorkBudgetError.None { return null; }
-diff --git a/scaffolding/compiler/lr_state_work.tower b/scaffolding/compiler/lr_state_work.tower
-index 61d331642813f787c895562ce697c180b59c98b9..edb890ed37b9ea383cf0ad76050c3b3bc91d814b 100644
---- a/scaffolding/compiler/lr_state_work.tower
-+++ b/scaffolding/compiler/lr_state_work.tower
-@@ -61,7 +61,7 @@ export fn lr_states_create_parallel(analysis: LRAnalysis*, anchor: void*): LRSta
- export fn lr_states_create_parallel_result(analysis: LRAnalysis*, anchor: void*, error: WorkBudgetError*): LRStates* {
-     if error == null { return null; }
-     *error = WorkBudgetError.Invalid;
--    if analysis == null || analysis.symbol_count > ~convert(usize, 0) - analysis.rule_count { return null; }
-+    if analysis == null || analysis.symbol_count > maxof(usize) - analysis.rule_count { return null; }
-     defer lr_analysis_scratch_dispose(analysis);
-     if anchor != null && analysis.budget != compiler_world_work_budget(compiler_node_world(anchor)) { return null; }
-     var capacity = compiler_worker_capacity(anchor);
-diff --git a/scaffolding/compiler/lr_states.tower b/scaffolding/compiler/lr_states.tower
-index ee86996ca1fa47f483341c6d5a5fb59c2d99f148..845ac35217bc580eab1efe44bd3160b7228a1d9e 100644
---- a/scaffolding/compiler/lr_states.tower
-+++ b/scaffolding/compiler/lr_states.tower
-@@ -264,12 +264,12 @@ var LRStateBucketGrowth: usize = 2;
- var LRStateBucketSeed: usize = 17;
- 
- fn lr_states_rehash_result(value: LRStates*): WorkBudgetError {
--    if value.states.length > ~convert(usize, 0) / LRStateBucketGrowth { return WorkBudgetError.Invalid; }
-+    if value.states.length > maxof(usize) / LRStateBucketGrowth { return WorkBudgetError.Invalid; }
-     var needed = value.states.length * LRStateBucketGrowth;
-     if value.buckets.length > needed {
-         return WorkBudgetError.None;
-     }
--    if value.buckets.length > (~convert(usize, 0) - LRStateBucketSeed) / LRStateBucketGrowth { return WorkBudgetError.Invalid; }
-+    if value.buckets.length > (maxof(usize) - LRStateBucketSeed) / LRStateBucketGrowth { return WorkBudgetError.Invalid; }
-     needed = value.buckets.length * LRStateBucketGrowth + LRStateBucketSeed;
-     var error = lr_reserve_arena_result(&value.buckets, needed, &value.records, null);
-     if error != WorkBudgetError.None { return error; }
-diff --git a/scaffolding/compiler/lr_work.tower b/scaffolding/compiler/lr_work.tower
-index ed2224c0518ab37f9b6bcec08e74b4e08747cdad..b059a2eb7e2655f97a8bf4147f0475a69268ed1d 100644
---- a/scaffolding/compiler/lr_work.tower
-+++ b/scaffolding/compiler/lr_work.tower
-@@ -146,7 +146,7 @@ graph: WorkGraph*, pool: WorkPool*): WorkBudgetError {
-     if !work_reset(graph, graph.revision + 1, graph.profile) {
-         return lr_work_error(graph);
-     }
--    if value.states.length > ~convert(usize, 0) / sizeof(work_vector(LRAction)) { return WorkBudgetError.Invalid; }
-+    if value.states.length > maxof(usize) / sizeof(work_vector(LRAction)) { return WorkBudgetError.Invalid; }
-     var storage: WorkBuffer = default;
-     error = work_buffer_resize(&storage, value.analysis.budget, value.states.length * sizeof(work_vector(LRAction)), 0);
-     if error != WorkBudgetError.None { return error; }
-@@ -460,8 +460,8 @@ fn lr_incoming_push(row: work_view(usize)*, source: usize, arena: WorkArena*): W
- // wave buffers before the component solver allocates its adjacency and index.
- fn lr_propagation_waves_result(value: LRPropagation*, owner: void*, graph: WorkGraph*, pool: WorkPool*,
-     observer: GrammarObserver): WorkBudgetError {
--    if value.count > ~convert(usize, 0) / sizeof(work_view(usize))
--        || value.count > ~convert(usize, 0) / sizeof(work_vector(SymbolRange)) { return WorkBudgetError.Invalid; }
-+    if value.count > maxof(usize) / sizeof(work_view(usize))
-+        || value.count > maxof(usize) / sizeof(work_vector(SymbolRange)) { return WorkBudgetError.Invalid; }
-     var incoming_storage: WorkBuffer = default;
-     var result_storage: WorkBuffer = default;
-     var changed_storage: WorkBuffer = default;
-@@ -686,7 +686,7 @@ fn lr_states_lalr_closure_parallel_result(value: LRStates*, constructs: bool, an
-     }
-     var jobs: LRClosureTask*[WorkPoolMaximumCapacity];
-     if capacity > sizeof(decltype(jobs)) / sizeof(LRClosureTask*)
--        || count > ~convert(usize, 0) / sizeof(LRItem) { return WorkBudgetError.Invalid; }
-+        || count > maxof(usize) / sizeof(LRItem) { return WorkBudgetError.Invalid; }
-     var batches = count / LRClosureGrain;
-     if batches == 0 {
-         batches = 1;
-diff --git a/scaffolding/compiler/parser_nodes.tower b/scaffolding/compiler/parser_nodes.tower
-index 5a32de82e168cb8051a5c92cbd8d8449990bb5f7..6c3c1ca4344c639c0318c71dd6d8c7944f52027b 100644
---- a/scaffolding/compiler/parser_nodes.tower
-+++ b/scaffolding/compiler/parser_nodes.tower
-@@ -72,7 +72,7 @@ fn node_text_get(text: vector(u8)*): u8* {
- 
- // Counted bytes exclude the terminator. Invalid bounds never become Memory.
- fn node_text_set_result(text: vector(u8)*, source: u8*, count: usize): WorkBudgetError {
--    if text == null || (source == null && count != 0) || count == ~convert(usize, 0) {
-+    if text == null || (source == null && count != 0) || count == maxof(usize) {
-         return WorkBudgetError.Invalid;
-     }
-     if !vector_reserve(text, count + 1) { return WorkBudgetError.Memory; }
-@@ -161,7 +161,7 @@ export fn node_string_append(value: ParserStringData*, source: u8*, count: usize
- export fn node_string_append_result(value: ParserStringData*, source: u8*, count: usize): WorkBudgetError {
-     if value == null || (source == null && count != 0) { return WorkBudgetError.Invalid; }
-     var end = value.ids.length + count;
--    if end < value.ids.length || end > ~convert(usize, 0) / sizeof(u32) {
-+    if end < value.ids.length || end > maxof(usize) / sizeof(u32) {
-         return WorkBudgetError.Invalid;
-     }
-     if !vector_reserve(&value.ids, end) {
-diff --git a/scaffolding/compiler/parser_table.tower b/scaffolding/compiler/parser_table.tower
-index a0142d115e394316f4f11cae44d63a156140cc9b..c34bffe0875479b23466d55e446268a347e027f5 100644
---- a/scaffolding/compiler/parser_table.tower
-+++ b/scaffolding/compiler/parser_table.tower
-@@ -33,9 +33,7 @@ extern fn parser_range_get_type(): void*;
- extern fn parser_match_get_type(): void*;
- 
- fn parser_table_none(): usize {
--    var result: usize = 0;
--    result--;
--    return result;
-+    return maxof(usize);
+diff --git a/scaffolding/compiler/semantic_module_cases/crowded/call_ambiguous.tower b/scaffolding/compiler/semantic_module_cases/crowded/call_ambiguous.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..d14120e838feb249fceaf54ac97bc8e249504b14
+--- /dev/null
++++ b/scaffolding/compiler/semantic_module_cases/crowded/call_ambiguous.tower
+@@ -0,0 +1,5 @@
++import tower;
++import n1;
++import n2;
++import rest;
++print(helper());
+diff --git a/scaffolding/compiler/semantic_module_cases/crowded/call_single.expected b/scaffolding/compiler/semantic_module_cases/crowded/call_single.expected
+new file mode 100644
+index 0000000000000000000000000000000000000000..d00491fd7e5bb6fa28c517a0bb32b8b506539d4d
+--- /dev/null
++++ b/scaffolding/compiler/semantic_module_cases/crowded/call_single.expected
+@@ -0,0 +1 @@
++1
+diff --git a/scaffolding/compiler/semantic_module_cases/crowded/call_single.tower b/scaffolding/compiler/semantic_module_cases/crowded/call_single.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..2d1859e8dff32409dffe69608485a5327cebe684
+--- /dev/null
++++ b/scaffolding/compiler/semantic_module_cases/crowded/call_single.tower
+@@ -0,0 +1,4 @@
++import tower;
++import n1;
++import rest;
++print(helper());
+diff --git a/scaffolding/compiler/semantic_module_cases/crowded/left.tower b/scaffolding/compiler/semantic_module_cases/crowded/left.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..d6792b14ffedcbaf08f689c458580e48918a991f
+--- /dev/null
++++ b/scaffolding/compiler/semantic_module_cases/crowded/left.tower
+@@ -0,0 +1,2 @@
++// Reaches Shape only through the type prelude of its open import.
++import n1;
+diff --git a/scaffolding/compiler/semantic_module_cases/crowded/n1.tower b/scaffolding/compiler/semantic_module_cases/crowded/n1.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..2c9faf6409ff8f966d69b6e9b42c3f89a3a244c8
+--- /dev/null
++++ b/scaffolding/compiler/semantic_module_cases/crowded/n1.tower
+@@ -0,0 +1,4 @@
++import tower;
++// One of nine modules that bind helper.
++fn helper(): i32 { return 1; }
++struct Shape { value: i32; }
+diff --git a/scaffolding/compiler/semantic_module_cases/crowded/n2.tower b/scaffolding/compiler/semantic_module_cases/crowded/n2.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..f9f3a4957bb79f75c0f644890579170f2de2d9c1
+--- /dev/null
++++ b/scaffolding/compiler/semantic_module_cases/crowded/n2.tower
+@@ -0,0 +1,4 @@
++import tower;
++// One of nine modules that bind helper.
++fn helper(): i32 { return 2; }
++struct Shape { value: i32; }
+diff --git a/scaffolding/compiler/semantic_module_cases/crowded/n3.tower b/scaffolding/compiler/semantic_module_cases/crowded/n3.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..b8dcac6a81d5ac5ee49a0a3f8d697287b638b0e0
+--- /dev/null
++++ b/scaffolding/compiler/semantic_module_cases/crowded/n3.tower
+@@ -0,0 +1,3 @@
++import tower;
++// One of nine modules that bind helper.
++fn helper(): i32 { return 3; }
+diff --git a/scaffolding/compiler/semantic_module_cases/crowded/n4.tower b/scaffolding/compiler/semantic_module_cases/crowded/n4.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..3ece31d36aa2cc59ed52e5576f61c0b29760b35d
+--- /dev/null
++++ b/scaffolding/compiler/semantic_module_cases/crowded/n4.tower
+@@ -0,0 +1,3 @@
++import tower;
++// One of nine modules that bind helper.
++fn helper(): i32 { return 4; }
+diff --git a/scaffolding/compiler/semantic_module_cases/crowded/n5.tower b/scaffolding/compiler/semantic_module_cases/crowded/n5.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..78de2aab0b4bc1d81769754fa8d60c6393f187a8
+--- /dev/null
++++ b/scaffolding/compiler/semantic_module_cases/crowded/n5.tower
+@@ -0,0 +1,3 @@
++import tower;
++// One of nine modules that bind helper.
++fn helper(): i32 { return 5; }
+diff --git a/scaffolding/compiler/semantic_module_cases/crowded/n6.tower b/scaffolding/compiler/semantic_module_cases/crowded/n6.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..cbd1596e90b64577f5d333b382a0408d6120e4cc
+--- /dev/null
++++ b/scaffolding/compiler/semantic_module_cases/crowded/n6.tower
+@@ -0,0 +1,3 @@
++import tower;
++// One of nine modules that bind helper.
++fn helper(): i32 { return 6; }
+diff --git a/scaffolding/compiler/semantic_module_cases/crowded/n7.tower b/scaffolding/compiler/semantic_module_cases/crowded/n7.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..5dc625e97ab8deaf5e49f0c77cfaca9709ed68a1
+--- /dev/null
++++ b/scaffolding/compiler/semantic_module_cases/crowded/n7.tower
+@@ -0,0 +1,3 @@
++import tower;
++// One of nine modules that bind helper.
++fn helper(): i32 { return 7; }
+diff --git a/scaffolding/compiler/semantic_module_cases/crowded/n8.tower b/scaffolding/compiler/semantic_module_cases/crowded/n8.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..59e36abe58d5dd3ac4cf23eda0d2e948b932c820
+--- /dev/null
++++ b/scaffolding/compiler/semantic_module_cases/crowded/n8.tower
+@@ -0,0 +1,3 @@
++import tower;
++// One of nine modules that bind helper.
++fn helper(): i32 { return 8; }
+diff --git a/scaffolding/compiler/semantic_module_cases/crowded/n9.tower b/scaffolding/compiler/semantic_module_cases/crowded/n9.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..45a8ebd814cfc2aaf8796bd356435d0841032f3b
+--- /dev/null
++++ b/scaffolding/compiler/semantic_module_cases/crowded/n9.tower
+@@ -0,0 +1,3 @@
++import tower;
++// One of nine modules that bind helper.
++fn helper(): i32 { return 9; }
+diff --git a/scaffolding/compiler/semantic_module_cases/crowded/rest.tower b/scaffolding/compiler/semantic_module_cases/crowded/rest.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..0143f20a19ea9b42197cffda38c3ceac58e6bc9f
+--- /dev/null
++++ b/scaffolding/compiler/semantic_module_cases/crowded/rest.tower
+@@ -0,0 +1,9 @@
++// Brings the other seven owners of helper into the program without
++// supplying the name to its importer.
++import n3;
++import n4;
++import n5;
++import n6;
++import n7;
++import n8;
++import n9;
+diff --git a/scaffolding/compiler/semantic_module_cases/crowded/right.tower b/scaffolding/compiler/semantic_module_cases/crowded/right.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..0cff60fa907edc806153afbbf29c7ed916f463d3
+--- /dev/null
++++ b/scaffolding/compiler/semantic_module_cases/crowded/right.tower
+@@ -0,0 +1,2 @@
++// Reaches the other Shape only through its open import.
++import n2;
+diff --git a/scaffolding/compiler/semantic_module_cases/crowded/type_ambiguous.tower b/scaffolding/compiler/semantic_module_cases/crowded/type_ambiguous.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..25efdc086d3c1daa37e33e8938c2fe619b768bca
+--- /dev/null
++++ b/scaffolding/compiler/semantic_module_cases/crowded/type_ambiguous.tower
+@@ -0,0 +1,5 @@
++import tower;
++import left;
++import right;
++var shape: Shape = default;
++print(shape.value);
+diff --git a/scaffolding/compiler/semantic_module_cases/crowded/type_single.expected b/scaffolding/compiler/semantic_module_cases/crowded/type_single.expected
+new file mode 100644
+index 0000000000000000000000000000000000000000..7ed6ff82de6bcc2a78243fc9c54d3ef5ac14da69
+--- /dev/null
++++ b/scaffolding/compiler/semantic_module_cases/crowded/type_single.expected
+@@ -0,0 +1 @@
++5
+diff --git a/scaffolding/compiler/semantic_module_cases/crowded/type_single.tower b/scaffolding/compiler/semantic_module_cases/crowded/type_single.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..025cf182899f4d23f39c2ca5d6f9523adcc6c839
+--- /dev/null
++++ b/scaffolding/compiler/semantic_module_cases/crowded/type_single.tower
+@@ -0,0 +1,5 @@
++import tower;
++import left;
++var shape: Shape = default;
++shape.value = 5;
++print(shape.value);
+diff --git a/scaffolding/compiler/semantic_modules.tower b/scaffolding/compiler/semantic_modules.tower
+index b7c944630d58eeec172a0eb7357b9438c7adf635..849245e02b8af29cd79a0bb8988ce4b1236c0d18 100644
+--- a/scaffolding/compiler/semantic_modules.tower
++++ b/scaffolding/compiler/semantic_modules.tower
+@@ -33,6 +33,16 @@ struct SemanticImportLink {
+     script: bool;
  }
  
- fn parser_table_clear_runtime(table: ParserHostTable*): void {
-@@ -129,7 +127,7 @@ fn parser_table_contexts(table: ParserHostTable*, analysis: void*, states: void*
-     // Frozen LR items each produce one context. Charge their exact common
-     // lifetime once, before filling any row or publishing the table.
-     var total: usize = 0;
--    var limit = ~convert(usize, 0) / sizeof(FrontendContextPosition);
-+    var limit = maxof(usize) / sizeof(FrontendContextPosition);
-     for(var i: usize = 0; i < count; i++) {
-         var size = lr_items_count(lr_states_items(states, i));
-         if size > limit - total { table.resource_error = WorkBudgetError.Invalid; return false; }
-diff --git a/scaffolding/compiler/regex_lowering.tower b/scaffolding/compiler/regex_lowering.tower
-index 9f08ea73bd310be2b345977dabfe8946ebfa490d..fa17a8bc6a72770af65e34d05bc19831a2cd22f9 100644
---- a/scaffolding/compiler/regex_lowering.tower
-+++ b/scaffolding/compiler/regex_lowering.tower
-@@ -62,9 +62,7 @@ struct RegexLowering {
- }
- 
- fn regex_none(): usize {
--    var value: usize = 0;
--    value--;
--    return value;
-+    return maxof(usize);
- }
- 
- fn regex_match(context: RegexLowering*, node: void*): ParserMatchData* {
-diff --git a/scaffolding/compiler/semantic_body_work.tower b/scaffolding/compiler/semantic_body_work.tower
-index 7651a97994fa2bb1fec1a9b4eeb6de46f7e13f58..db88dd6b541bf3429981e24b34ac0f4bc8bd9758 100644
---- a/scaffolding/compiler/semantic_body_work.tower
-+++ b/scaffolding/compiler/semantic_body_work.tower
-@@ -619,7 +619,7 @@ fn sem_body_sources_request(c: SemanticContext*, result: SemanticBodyWork*): usi
-     var domain = convert(u64, SemanticWorkDomain.Compiler);
-     if !sem_work_query(c, result.subject,
-         work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Body), result.ordinal, 1, WorkAccessMode.Write)
--        && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.TypeIndex), 0, ~convert(usize, 0), WorkAccessMode.Read)
-+        && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.TypeIndex), 0, maxof(usize), WorkAccessMode.Read)
-         && work_seal(&c.queries, id)) { return 0; }
-     return id;
- }
-@@ -972,7 +972,7 @@ fn sem_body_suspend(c: SemanticContext*, result: SemanticBodyWork*): void {
-     if !sem_work_query(c, result.subject, id != 0) { return; }
-     var domain = convert(u64, SemanticWorkDomain.Compiler);
-     if !sem_work_query(c, result.subject, work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Body), result.ordinal, 1, WorkAccessMode.Write)) { return; }
--    if !sem_work_query(c, result.subject, work_access(&c.queries, id, domain, convert(u64, SemanticAccess.TypeIndex), 0, ~convert(usize, 0), WorkAccessMode.Write)) { return; }
-+    if !sem_work_query(c, result.subject, work_access(&c.queries, id, domain, convert(u64, SemanticAccess.TypeIndex), 0, maxof(usize), WorkAccessMode.Write)) { return; }
-     if !sem_work_query(c, result.subject, work_seal(&c.queries, id)) { return; }
-     if !sem_work_query(c, result.subject, work_suspend(&c.queries, &result.ticket, id)) { return; }
-     result.preparation = id;
-@@ -2248,7 +2248,7 @@ export fn sem_bodies_pump(c: SemanticContext*): SemanticPumpResult {
-         progress = true;
-     }
-     if !sem_ok(c) { return SemanticPumpResult.Failed; }
--    var first_pending = ~convert(usize, 0);
-+    var first_pending = maxof(usize);
-     var failure: SemanticBodyWork* = null;
-     for(var i: usize = 0; i < count; i++) {
-         var result = batch[i];
-@@ -2277,7 +2277,7 @@ export fn sem_bodies_pump(c: SemanticContext*): SemanticPumpResult {
-     }
-     if !sem_ok(c) { return SemanticPumpResult.Failed; }
-     if progress { return SemanticPumpResult.Progress; }
--    if first_pending != ~convert(usize, 0) { return SemanticPumpResult.Waiting; }
-+    if first_pending != maxof(usize) { return SemanticPumpResult.Waiting; }
-     // Early type queries can skip ordinary roots and then append an undemanded
-     // specialization. Finish the suffix in its established order. Only a
-     // exhausted suffix about to complete can need a skipped root.
-@@ -2449,8 +2449,8 @@ export fn sem_body_request(c: SemanticContext*, subject: void*): SemanticBodyWor
-     var domain = convert(u64, SemanticWorkDomain.Compiler);
-     if !sem_work_query(c, subject,
-         work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Body), result.ordinal, 1, WorkAccessMode.Write)
--        && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Layout), 0, ~convert(usize, 0), WorkAccessMode.Read)
--        && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.TypeIndex), 0, ~convert(usize, 0), WorkAccessMode.Read)) { return null; }
-+        && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Layout), 0, maxof(usize), WorkAccessMode.Read)
-+        && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.TypeIndex), 0, maxof(usize), WorkAccessMode.Read)) { return null; }
-     if !sem_work_push(c, subject, &state.window, result) { return null; }
-     if !sem_work_query(c, subject, work_seal(&c.queries, id) && work_demand(&c.queries, id)) { return null; }
-     return result;
-diff --git a/scaffolding/compiler/semantic_call_inference.tower b/scaffolding/compiler/semantic_call_inference.tower
-index 17810739b5747ab0b937c81b163ba3c71922fb72..7547068fae1aa3a4c1f1033f96b2d2efceedbf59 100644
---- a/scaffolding/compiler/semantic_call_inference.tower
-+++ b/scaffolding/compiler/semantic_call_inference.tower
-@@ -32,14 +32,14 @@ fn sem_infer_parameter(inference: SemanticCallInference*, annotation: void*): us
-         owner = entity_parent(owner);
-     }
-     if owner != inference.definition {
--        return sem_maximum();
-+        return maxof(usize);
-     }
-     var name = sem_member(annotation, "name");
-     if name == null {
-         name = annotation;
-     }
-     if sem_member(name, "field") != null {
--        return sem_maximum();
-+        return maxof(usize);
-     }
-     var spelling = sem_identifier(c, name);
-     if !sem_ok(c) { return default; }
-@@ -49,7 +49,7 @@ fn sem_infer_parameter(inference: SemanticCallInference*, annotation: void*): us
-             return i;
-         }
-     }
--    return sem_maximum();
-+    return maxof(usize);
- }
- 
- fn sem_infer_bind(inference: SemanticCallInference*, index: usize, actual: FoundationType*): void {
-@@ -232,7 +232,7 @@ fn sem_infer_match(inference: SemanticCallInference*, annotation: void*, actual:
-         binding = binding.next;
-     }
-     var parameter = sem_infer_parameter(inference, annotation);
--    if parameter != sem_maximum() {
-+    if parameter != maxof(usize) {
-         sem_infer_bind(inference, parameter, actual);
-     }
- }
-@@ -335,7 +335,7 @@ fn sem_infer_types(c: SemanticContext*, definition: void*, use: void*, values: v
-                 continue;
-             }
-             var parameter = sem_infer_parameter(&inference, annotation);
--            if parameter != sem_maximum() && bindings.data[parameter] == null &&
-+            if parameter != maxof(usize) && bindings.data[parameter] == null &&
-             !sem_equal(sem_tokens(c, sem_surface_unwrap(argument)), "null") &&
-             !sem_is(sem_surface_unwrap(argument), "TowerStorageFill") {
-                 var value = sem_operand(c, argument, null);
-diff --git a/scaffolding/compiler/semantic_completion_work.tower b/scaffolding/compiler/semantic_completion_work.tower
-index 566977dc427a2168293c3019749ef234a0fef4f4..d21e4aa3ea8e55bf0d15d65764c5d2c11c219795 100644
---- a/scaffolding/compiler/semantic_completion_work.tower
-+++ b/scaffolding/compiler/semantic_completion_work.tower
-@@ -23,7 +23,7 @@ fn sem_work_query(c: SemanticContext*, subject: void*, ok: bool): bool {
- 
- fn sem_work_push(T: type, c: SemanticContext*, subject: void*, values: vector(T)*, value: T): bool {
-     if !sem_ok(c) { return false; }
--    if values.length == ~convert(usize, 0) { return sem_work_resource(c, subject, WorkBudgetError.Invalid); }
-+    if values.length == maxof(usize) { return sem_work_resource(c, subject, WorkBudgetError.Invalid); }
-     return vector_push(values, value) || sem_work_resource(c, subject, WorkBudgetError.Memory);
- }
- 
-diff --git a/scaffolding/compiler/semantic_control.tower b/scaffolding/compiler/semantic_control.tower
-index 92daf00ece831a217b2be51c3a4ac9379b01ed18..8e7b3dc52110cef397e27d76d49a6ae51d5f8fe5 100644
---- a/scaffolding/compiler/semantic_control.tower
-+++ b/scaffolding/compiler/semantic_control.tower
-@@ -63,7 +63,7 @@ fn sem_control_names_from(c: SemanticContext*, roots: void**, count: usize): voi
-             var node = pending.data[pending.length];
-             var terminal = sem_match(node);
-             var leaf = terminal != null;
--            leaf &&= terminal.rule == sem_maximum();
-+            leaf &&= terminal.rule == maxof(usize);
-             if leaf {
-                 // Token leaves store their spelling, not the label Identifier.
-                 // Including other terminals is conservative and also supports
-diff --git a/scaffolding/compiler/semantic_declarations.tower b/scaffolding/compiler/semantic_declarations.tower
-index c5aa118ce54f122e0cf92b054c70104442f2de0f..4b05166cabfe9cb3df23feed88da391f92994d0a 100644
---- a/scaffolding/compiler/semantic_declarations.tower
-+++ b/scaffolding/compiler/semantic_declarations.tower
-@@ -820,7 +820,7 @@ fn sem_declaration_leaf(c: SemanticContext*, node: void*): bool {
-     var parsed = sem_match(node);
-     var literal_shape = sem_is(node, "Number") || sem_is(node, "String")
-         || sem_is(node, "CoreOperand") || sem_is(node, "TowerExpression");
--    literal_shape ||= parsed != null && parsed.rule == sem_maximum();
-+    literal_shape ||= parsed != null && parsed.rule == maxof(usize);
-     return literal_shape && sem_literal(c, node);
- }
- 
-@@ -1743,7 +1743,7 @@ export fn sem_declaration_add_result(c: SemanticContext*, node: void*): bool {
-     // including ordinary expression queries that do not construct a type.
-     if !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Declaration), id, 1, WorkAccessMode.Write)
-         || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.TypeIndex),
--            0, ~convert(usize, 0), WorkAccessMode.Read) {
-+            0, maxof(usize), WorkAccessMode.Read) {
-         sem_type_resource(c, node, sem_query_error(c)); return false;
-     }
-     if result.current != null {
-@@ -1759,8 +1759,8 @@ export fn sem_declaration_add_result(c: SemanticContext*, node: void*): bool {
-     result.discovery = work_request(&c.queries, node, DeclarationDiscoveryQuery, 0);
-     if result.discovery == 0
-         || !work_access(&c.queries, result.discovery, domain, convert(u64, SemanticAccess.Discovery), id, 1, WorkAccessMode.Write)
--        || !work_access(&c.queries, result.discovery, domain, convert(u64, SemanticAccess.Expression), 0, ~convert(usize, 0), WorkAccessMode.Read)
--        || !work_access(&c.queries, result.discovery, domain, convert(u64, SemanticAccess.TypeIndex), 0, ~convert(usize, 0), WorkAccessMode.Read)
-+        || !work_access(&c.queries, result.discovery, domain, convert(u64, SemanticAccess.Expression), 0, maxof(usize), WorkAccessMode.Read)
-+        || !work_access(&c.queries, result.discovery, domain, convert(u64, SemanticAccess.TypeIndex), 0, maxof(usize), WorkAccessMode.Read)
-         || !work_seal(&c.queries, result.discovery) || !work_demand(&c.queries, result.discovery) {
-         sem_type_resource(c, node, sem_query_error(c)); return false;
-     }
-diff --git a/scaffolding/compiler/semantic_evaluation.tower b/scaffolding/compiler/semantic_evaluation.tower
-index 9f3e3924041449078344ec6b6165063898abaa7c..de62404c9f108cad25b097262bee21d0667f5ab8 100644
---- a/scaffolding/compiler/semantic_evaluation.tower
-+++ b/scaffolding/compiler/semantic_evaluation.tower
-@@ -62,7 +62,7 @@ fn sem_evaluation_clone(c: SemanticContext*, original: void*, clone: void*): voi
-     alias.original = original;
-     alias.clone = clone;
-     var aliases = c.evaluation_aliases == null ? &result.aliases : c.evaluation_aliases;
--    if aliases.length == ~convert(usize, 0) || !vector_reserve(aliases, aliases.length + 1) {
-+    if aliases.length == maxof(usize) || !vector_reserve(aliases, aliases.length + 1) {
-         sem_scratch_error(c, original, WorkBudgetError.Memory); return;
-     }
-     var error: WorkBudgetError;
-@@ -98,7 +98,7 @@ export fn sem_evaluation_get(c: SemanticContext*, subject: void*): SemanticEvalu
- fn sem_evaluation_fail_counted(c: SemanticContext*, result: SemanticEvaluation*, message: u8*, length: usize, offset: usize): void {
-     if result.error.length == 0 {
-         result.error_offset = offset;
--        if length == ~convert(usize, 0) || !vector_reserve(&result.error, length + 1) {
-+        if length == maxof(usize) || !vector_reserve(&result.error, length + 1) {
-             if result.resource_error == WorkBudgetError.None { result.resource_error = WorkBudgetError.Memory; }
-             return;
-         }
-@@ -301,7 +301,7 @@ export fn sem_evaluation_request(c: SemanticContext*, result: SemanticEvaluation
-     }
-     var domain = convert(u64, SemanticWorkDomain.Compiler);
-     if !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Evaluation), id, 1, WorkAccessMode.Write)
--        || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Expression), 0, ~convert(usize, 0), WorkAccessMode.Read)
-+        || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Expression), 0, maxof(usize), WorkAccessMode.Read)
-         || !work_seal(&c.queries, id) { sem_type_resource(c, result.subject, sem_query_error(c)); }
- }
- 
-diff --git a/scaffolding/compiler/semantic_evaluation_aggregates.tower b/scaffolding/compiler/semantic_evaluation_aggregates.tower
-index 702f9a75d86ff506b93b049e6350f8bdb3ffc0e4..a75b9125c8b7588a42337d95a3f962f9a8b59d33 100644
---- a/scaffolding/compiler/semantic_evaluation_aggregates.tower
-+++ b/scaffolding/compiler/semantic_evaluation_aggregates.tower
-@@ -17,7 +17,7 @@ import .library.work_budget_types;
- 
- extern fn ix_load(m: IMExecution*, address: u64, type: FoundationType*, offset: usize): u64;
- 
--var EvaluationRootProjection: usize = ~convert(usize, 0);
-+var EvaluationRootProjection: usize = maxof(usize);
- 
- // A pending aggregate is a tree of ordinary field initializers. Only scalar
- // leaves are shared between consuming lowering jobs and the staged producer;
-diff --git a/scaffolding/compiler/semantic_evaluation_work.tower b/scaffolding/compiler/semantic_evaluation_work.tower
-index d30a18a734b7a451de415de8375eef37295f12e1..e1ba6144440da8ffe04084fb79a4bec082bac275 100644
---- a/scaffolding/compiler/semantic_evaluation_work.tower
-+++ b/scaffolding/compiler/semantic_evaluation_work.tower
-@@ -126,11 +126,11 @@ export fn sem_evaluation_work_register(c: SemanticContext*, cloning: bool): void
-         var domain = convert(u64, SemanticWorkDomain.Compiler);
-         if !cloning && !sem_phase_evaluation_depend(c, evaluation, id) { return null; }
-         if !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Expression), i, 1, WorkAccessMode.Write)
--            || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Layout), 0, ~convert(usize, 0), WorkAccessMode.Read)
--            || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Evaluation), 0, ~convert(usize, 0), WorkAccessMode.Read)
--            || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.KnownBinding), 0, ~convert(usize, 0), WorkAccessMode.Read)
--            || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Body), 0, ~convert(usize, 0), WorkAccessMode.Read)
--            || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Aggregate), 0, ~convert(usize, 0), WorkAccessMode.Read)
-+            || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Layout), 0, maxof(usize), WorkAccessMode.Read)
-+            || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Evaluation), 0, maxof(usize), WorkAccessMode.Read)
-+            || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.KnownBinding), 0, maxof(usize), WorkAccessMode.Read)
-+            || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Body), 0, maxof(usize), WorkAccessMode.Read)
-+            || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Aggregate), 0, maxof(usize), WorkAccessMode.Read)
-             || !work_seal(&c.queries, id) || (cloning && !work_demand(&c.queries, id)) {
-             sem_type_resource(c, subject, sem_query_error(c)); return null;
-         }
-diff --git a/scaffolding/compiler/semantic_execution_work.tower b/scaffolding/compiler/semantic_execution_work.tower
-index cd9807ae5be1fb6bbeebc244547f6a680b8bd397..ff4eb47029af3db1efd0c708c9e64a2a562eb013 100644
---- a/scaffolding/compiler/semantic_execution_work.tower
-+++ b/scaffolding/compiler/semantic_execution_work.tower
-@@ -92,7 +92,7 @@ fn sem_executable_request(c: SemanticContext*, subject: void*): usize {
-     var domain = convert(u64, SemanticWorkDomain.Compiler);
-     if !sem_query_check(c, subject,
-         work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Body), body.ordinal, 1, WorkAccessMode.Read)
--        && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Layout), 0, ~convert(usize, 0), WorkAccessMode.Read)
-+        && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Layout), 0, maxof(usize), WorkAccessMode.Read)
-         && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Expression), id, 1, WorkAccessMode.Write)
-         && work_seal(&c.queries, id)) { return 0; }
-     sem_executables_begin(c);
-diff --git a/scaffolding/compiler/semantic_flow.tower b/scaffolding/compiler/semantic_flow.tower
-index 39dc31f2c6507043bc60f9c1c8d2e7beda8de28c..737a373a65d9443c76c867a489259672fe95b851 100644
---- a/scaffolding/compiler/semantic_flow.tower
-+++ b/scaffolding/compiler/semantic_flow.tower
-@@ -75,7 +75,7 @@ export fn sem_flow_request(c: SemanticContext*, subject: void*, dependencies: ve
-     var domain = convert(u64, SemanticWorkDomain.Compiler);
-     if !sem_query_check(c, subject,
-         work_access(&c.queries, query, domain, convert(u64, SemanticAccess.Flow), c.flow_count, 1, WorkAccessMode.Write)
--        && work_access(&c.queries, query, domain, convert(u64, SemanticAccess.Expression), 0, ~convert(usize, 0), WorkAccessMode.Read)
-+        && work_access(&c.queries, query, domain, convert(u64, SemanticAccess.Expression), 0, maxof(usize), WorkAccessMode.Read)
-         && work_seal(&c.queries, query)) { return; }
-     if c.flow_results == null {
-         var error: WorkBudgetError;
-diff --git a/scaffolding/compiler/semantic_generic_body_work.tower b/scaffolding/compiler/semantic_generic_body_work.tower
-index 20c0d63f95bdac1f3246b2a76819e8440e20dafa..683fae48934eeac1358146744125022a233adeb0 100644
---- a/scaffolding/compiler/semantic_generic_body_work.tower
-+++ b/scaffolding/compiler/semantic_generic_body_work.tower
-@@ -117,8 +117,8 @@ export fn sem_generic_body_request(c: SemanticContext*, subject: void*, predeces
-     // Immutable inputs and one private output per instance. Query identity
-     // keeps function and type-instance write ranges in the same namespace.
-     var domain = convert(u64, SemanticWorkDomain.Compiler);
--    if !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Layout), 0, ~convert(usize, 0), WorkAccessMode.Read)
--        || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.TypeIndex), 0, ~convert(usize, 0), WorkAccessMode.Read)
-+    if !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Layout), 0, maxof(usize), WorkAccessMode.Read)
-+        || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.TypeIndex), 0, maxof(usize), WorkAccessMode.Read)
-         || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.GenericBody), id, 1, WorkAccessMode.Write)
-         || !work_seal(&c.queries, id) || !work_demand(&c.queries, id) {
-         sem_generic_body_resource(c, subject, sem_query_error(c));
-diff --git a/scaffolding/compiler/semantic_integer_literal.tower b/scaffolding/compiler/semantic_integer_literal.tower
-index 9cef2f7b993d56ba24c80f391bbb419995d02c27..3338af4e755488b30d2b9309f8844b862368f1b1 100644
---- a/scaffolding/compiler/semantic_integer_literal.tower
-+++ b/scaffolding/compiler/semantic_integer_literal.tower
-@@ -5,7 +5,7 @@ fn semantic_decimal_magnitude(text: u8*, magnitude: u64*): bool {
-     var number: u64 = 0;
-     for (var i: usize = text[0] == 45 ? 1 : 0; text[i] != 0; i++) {
-         var digit = convert(u64, text[i]) - 48;
--        if digit > 9 || number > (~convert(u64, 0) - digit) / 10 {
-+        if digit > 9 || number > (maxof(u64) - digit) / 10 {
-             *magnitude = number;
-             return false;
-         }
-diff --git a/scaffolding/compiler/semantic_iteration_work.tower b/scaffolding/compiler/semantic_iteration_work.tower
-index d6cca9bf50aa4df5bd9b3b725086f2b25f15a86e..8502afaec95e2f6527081037f894c67d65db3d24 100644
---- a/scaffolding/compiler/semantic_iteration_work.tower
-+++ b/scaffolding/compiler/semantic_iteration_work.tower
-@@ -173,7 +173,7 @@ fn sem_iteration_resolutions(c: SemanticContext*, batch: SemanticBodyWork**, cou
-         sem_require(id != 0 && work_depend(&c.queries, id, source.query));
-         sem_require(work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Iteration), owner.ordinal, 1, WorkAccessMode.Write));
-         sem_require(work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Body), owner.ordinal, 1, WorkAccessMode.Write));
--        sem_require(work_access(&c.queries, id, domain, convert(u64, SemanticAccess.TypeIndex), 0, ~convert(usize, 0), WorkAccessMode.Read));
-+        sem_require(work_access(&c.queries, id, domain, convert(u64, SemanticAccess.TypeIndex), 0, maxof(usize), WorkAccessMode.Read));
-         sem_require(work_seal(&c.queries, id));
-         var ticket: WorkTicket;
-         sem_require(work_take_task(&c.queries, &ticket, owner.preparation));
-diff --git a/scaffolding/compiler/semantic_known_work.tower b/scaffolding/compiler/semantic_known_work.tower
-index 02955fa8aacc7f72c16eb289a1ba960dd73f72af..2c14da4b1ca7dcdbd4e9e2f14edae8dd7b9ea356 100644
---- a/scaffolding/compiler/semantic_known_work.tower
-+++ b/scaffolding/compiler/semantic_known_work.tower
-@@ -276,10 +276,10 @@ fn sem_known_jobs_begin(c: SemanticContext*, kind: void*, count: usize, query_ki
-         var domain = convert(u64, SemanticWorkDomain.Compiler);
-         if !sem_known_query_check(c, result.subject,
-             work_access(&c.queries, id, domain, convert(u64, SemanticAccess.KnownAnalysis), result.ordinal, 1, WorkAccessMode.Write)
--            && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Body), 0, ~convert(usize, 0), WorkAccessMode.Read)
--            && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.KnownBinding), 0, ~convert(usize, 0), WorkAccessMode.Read)
--            && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Expression), 0, ~convert(usize, 0), WorkAccessMode.Read)
--            && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Evaluation), 0, ~convert(usize, 0), WorkAccessMode.Read)
-+            && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Body), 0, maxof(usize), WorkAccessMode.Read)
-+            && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.KnownBinding), 0, maxof(usize), WorkAccessMode.Read)
-+            && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Expression), 0, maxof(usize), WorkAccessMode.Read)
-+            && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Evaluation), 0, maxof(usize), WorkAccessMode.Read)
-             && work_seal(&c.queries, id) && work_demand(&c.queries, id)) { return jobs; }
-     }
-     return jobs;
-diff --git a/scaffolding/compiler/semantic_lowering_work.tower b/scaffolding/compiler/semantic_lowering_work.tower
-index b657cd76fb091f88fcaed85f258d7634797006d5..6f5bf424d8441e55e98f2836feaec13501579c1e 100644
---- a/scaffolding/compiler/semantic_lowering_work.tower
-+++ b/scaffolding/compiler/semantic_lowering_work.tower
-@@ -177,7 +177,7 @@ fn sem_lower_register_first(c: SemanticContext*, signature: bool, first: usize*)
-         if !sem_query_check(c, subject,
-             work_access(&c.queries, id, domain, convert(u64, signature ? SemanticAccess.Aggregate : SemanticAccess.Lowering), i, 1, WorkAccessMode.Write)
-             && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Body), i, 1, WorkAccessMode.Write)
--            && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Layout), 0, ~convert(usize, 0), WorkAccessMode.Read)) { return null; }
-+            && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Layout), 0, maxof(usize), WorkAccessMode.Read)) { return null; }
-         if !signature && !sem_query_check(c, subject,
-             work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Aggregate), i, 1, WorkAccessMode.Read)) { return null; }
-         var error: WorkBudgetError = WorkBudgetError.None;
-diff --git a/scaffolding/compiler/semantic_source_bindings.tower b/scaffolding/compiler/semantic_source_bindings.tower
-index 8181b6e29aa9f6899418a3adbab6c76145c7b95a..0935ff4879c2abf93b311de71d28f79d9e521d8b 100644
---- a/scaffolding/compiler/semantic_source_bindings.tower
-+++ b/scaffolding/compiler/semantic_source_bindings.tower
-@@ -85,7 +85,7 @@ fn sem_source_scan(c: SemanticContext*, job: SemanticKnownWork*, node: void*, de
-     var span = sem_match(node);
-     // Synthetic semantic trees may also lack a production. A lexer leaf
-     // carries an assigned token ID, while those entities retain LRTokenEnd.
--    if span != null && span.rule == sem_maximum() && span.id != LRTokenEnd { return; }
-+    if span != null && span.rule == maxof(usize) && span.id != LRTokenEnd { return; }
-     // The capture's subtree belongs to the parser. Its declarations, writes
-     // and address-taking operations have no effect on this lexical scope.
-     if sem_is(node, "CoreSyntaxCapture") || sem_is(node, "CoreSyntaxOperand") { return; }
-diff --git a/scaffolding/compiler/semantic_support.tower b/scaffolding/compiler/semantic_support.tower
-index 5b150ecd366532219bdb9732425c995a2584ab02..c1362832acd82784d33302c95eb48b415e076888 100644
---- a/scaffolding/compiler/semantic_support.tower
-+++ b/scaffolding/compiler/semantic_support.tower
-@@ -296,7 +296,7 @@ export fn sem_allocate(c: SemanticContext*, count: usize): u8* {
- }
- 
- fn sem_text(c: SemanticContext*, s: u8*, count: usize): u8* {
--    if count == ~convert(usize, 0) || (count != 0 && s == null) {
-+    if count == maxof(usize) || (count != 0 && s == null) {
-         sem_scratch_error(c, c.current, WorkBudgetError.Invalid);
-         return null;
-     }
-@@ -312,7 +312,7 @@ fn sem_text(c: SemanticContext*, s: u8*, count: usize): u8* {
- fn sem_cat(c: SemanticContext*, a: u8*, b: u8*): u8* {
-     var x: usize = sem_length(a);
-     var y: usize = sem_length(b);
--    if y >= ~convert(usize, 0) - x {
-+    if y >= maxof(usize) - x {
-         sem_scratch_error(c, c.current, WorkBudgetError.Invalid);
-         return null;
-     }
-@@ -454,7 +454,7 @@ fn sem_set_name(c: SemanticContext*, n: FoundationNode*, name: u8*): bool {
- 
- export fn sem_push_checked(c: SemanticContext*, v: vector(void*)*, n: void*): bool {
-     if !sem_ok(c) { return false; }
--    if v == null || v.length == ~convert(usize, 0) {
-+    if v == null || v.length == maxof(usize) {
-         sem_scratch_error(c, c.current, WorkBudgetError.Invalid);
-         return false;
-     }
-@@ -566,9 +566,9 @@ fn sem_token_text(c: SemanticContext*, n: void*): u8* {
-     while sem_ok(c) && stack_pop(&c.scan, &at) {
-         var parsed = sem_match(at);
-         var is_token = parsed != null;
--        is_token &&= parsed.rule == sem_maximum();
-+        is_token &&= parsed.rule == maxof(usize);
-         if is_token {
--            if parsed.label.length >= ~convert(usize, 0) - c.token_text.length {
-+            if parsed.label.length >= maxof(usize) - c.token_text.length {
-                 sem_scratch_error(c, n, WorkBudgetError.Invalid); return null;
-             }
-             if !sem_token_reserve(c, n, c.token_text.length + parsed.label.length + 1) { return null; }
-@@ -657,11 +657,6 @@ fn sem_unwrap(n: void*): void* {
-     return n;
- }
- 
--fn sem_maximum(): usize {
--    var n: usize = 0;
--    return n -1;
--}
--
- export fn sem_table(c: SemanticContext*): SemanticTable* {
-     var step2 = sem_allocate(c, sizeof(SemanticTable));
-     if step2 == null { return null; }
-@@ -692,7 +687,7 @@ export fn sem_entry_arena(arena: WorkArena*, table: SemanticTable*, text: u8*, e
-     if table == null || output == null { return WorkBudgetError.Invalid; }
-     var found = sem_find(table, text, entity);
-     if found != null { *output = found; return WorkBudgetError.None; }
--    var maximum = ~convert(usize, 0);
-+    var maximum = maxof(usize);
-     if table.count >= maximum / 2 { return WorkBudgetError.Invalid; }
-     var next = *table;
-     if (table.count + 1) * 2 >= table.capacity {
-diff --git a/scaffolding/compiler/semantic_syntax_values.tower b/scaffolding/compiler/semantic_syntax_values.tower
-index ebdce82a20561df8b00359fa0cc05f9e36219d81..399a472458cd01aeee5b27516d1f74cb19c2d872 100644
---- a/scaffolding/compiler/semantic_syntax_values.tower
-+++ b/scaffolding/compiler/semantic_syntax_values.tower
-@@ -39,7 +39,7 @@ fn sem_syntax_view(revision: FrontendRevision*, name: u8*, length: usize): Synta
- // from SyntaxTokenId.Token in the revision's declaration order.
- fn sem_syntax_token_entity(revision: FrontendRevision*, tree: void*): SyntaxRuleView* {
-     var parsed = sem_match(tree);
--    if revision == null || parsed == null || parsed.rule != sem_maximum() { return null; }
-+    if revision == null || parsed == null || parsed.rule != maxof(usize) { return null; }
-     if parsed.id == convert(u32, SyntaxTokenId.Name) { return syntax_revision_token_view(revision, "Identifier", 10); }
-     if parsed.id == convert(u32, SyntaxTokenId.String) { return syntax_revision_token_view(revision, "String", 6); }
-     var base = convert(u32, SyntaxTokenId.Token);
-@@ -300,7 +300,7 @@ fn sem_syntax_operand_capture(c: SemanticContext*, node: void*, tree: void*, exp
-     // A declared token operand is labelled with its text; the session read
-     // it as the declared token, so the declaration's type is its type.
-     var parsed = sem_match(tree);
--    var declared_token = sem_member(node, "rule") == null && parsed != null && parsed.rule == sem_maximum()
-+    var declared_token = sem_member(node, "rule") == null && parsed != null && parsed.rule == maxof(usize)
-         && expected_type != null && expected_type.scalar == SSyntax && expected_type.pointers == 0;
-     var type = declared_token ? expected_type : sem_syntax_operand_type(c, node);
-     if !sem_ok(c) || type == null { return null; }
-@@ -325,7 +325,7 @@ fn sem_explicit_capture_type(c: SemanticContext*, node: void*): FoundationType*
-     var revision = sem_syntax_revision(c, node);
-     var name = sem_label(tree);
-     var rule = syntax_revision_rule(revision, name, sem_length(name));
--    if rule == null || sem_match(tree) == null || sem_match(tree).rule == sem_maximum() {
-+    if rule == null || sem_match(tree) == null || sem_match(tree).rule == maxof(usize) {
-         sem_fail(c, tree, "The tree operand must be a visible grammar rule");
-         return null;
-     }
-diff --git a/scaffolding/compiler/semantic_type_execution.tower b/scaffolding/compiler/semantic_type_execution.tower
-index 53f7c51d490aeab1066745516a435e5bbf114a77..01938e7c5bd1241e968145031b6d4dadfb4d0974 100644
---- a/scaffolding/compiler/semantic_type_execution.tower
-+++ b/scaffolding/compiler/semantic_type_execution.tower
-@@ -129,11 +129,11 @@ export fn sem_type_execution_request(c: SemanticContext*, owner: void*, request:
-     // Interning is ordered coordinator publication. The invocation result has
-     // the same exclusive range as its suspended evaluation, never a worker view.
-     if !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.TypeIndex),
--        0, ~convert(usize, 0), WorkAccessMode.Write)
-+        0, maxof(usize), WorkAccessMode.Write)
-         || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Evaluation),
-             receipt.task, 1, WorkAccessMode.Write)
-         || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Expression),
--            0, ~convert(usize, 0), WorkAccessMode.Read)
-+            0, maxof(usize), WorkAccessMode.Read)
-         || !work_seal(&c.queries, id) {
-         sem_type_execution_resource(c, request.subject, sem_query_error(c));
-         return 0;
-@@ -234,8 +234,8 @@ export fn sem_type_execution_pump(c: SemanticContext*): SemanticPumpResult {
-                 else {
-                     state.type = { scalar: scalar, pointer_bytes: c.program.pointer_bytes, ..default };
-                     var policy = floating && sem_get(state.subject).right != null ? request.second
--                        : integer && sem_get(state.subject).third != null ? request.third : ~convert(u64, 0);
--                    if policy != ~convert(u64, 0) {
-+                        : integer && sem_get(state.subject).third != null ? request.third : maxof(u64);
-+                    if policy != maxof(u64) {
-                         if policy > convert(u64, BinaryArithmeticMask) {
-                             sem_type_execution_error(c, request,
-                                 floating ? "Unsupported floating arithmetic policy bits" : "Unsupported integer arithmetic policy bits");
-diff --git a/scaffolding/compiler/semantic_values.tower b/scaffolding/compiler/semantic_values.tower
-index 3c90e7f58fb62b2fe0db9cfc3bc79f60fe6c1840..c294cb8419a485ca20be1d5234dcd14331f331c5 100644
---- a/scaffolding/compiler/semantic_values.tower
-+++ b/scaffolding/compiler/semantic_values.tower
-@@ -404,7 +404,7 @@ fn sem_operand_impl(c: SemanticContext*, n: void*, expected_type: FoundationType
-     if sem_is(n, "TowerSourceOffset") {
-         var value = sem_node_result(c, n, KOperand);
-         if value == null { return null; }
--        if value.start > convert(usize, ~convert(u32, 0)) {
-+        if value.start > convert(usize, maxof(u32)) {
-             sem_fail(c, n, "Source offset exceeds the u32 diagnostic range");
-             return n;
-         }
-diff --git a/scaffolding/compiler/syntax_emission.tower b/scaffolding/compiler/syntax_emission.tower
-index f247b95726b89aed750ca6b9148407d02eba64fe..653d11fedf935316efd4179f16b7a845d850712b 100644
---- a/scaffolding/compiler/syntax_emission.tower
-+++ b/scaffolding/compiler/syntax_emission.tower
-@@ -120,7 +120,7 @@ fn emission_name(value: SyntaxEmission*, text: u8*, length: usize): usize {
-     }
-     var size = value.buckets.length;
-     if value.names.length >= size {
--        if size > (~convert(usize, 0) - SyntaxEmissionInitialBuckets) / 2 {
-+        if size > (maxof(usize) - SyntaxEmissionInitialBuckets) / 2 {
-             value.resource_error = WorkBudgetError.Invalid;
-             value.failed = true;
-             return lr_none();
-diff --git a/scaffolding/compiler/syntax_emission_lexical.tower b/scaffolding/compiler/syntax_emission_lexical.tower
-index 15c26869fb0c874cb46ffbb943091d0cca22e61f..039b3a9fd6de2d1b3363c3599491a1d8c9cd3949 100644
---- a/scaffolding/compiler/syntax_emission_lexical.tower
-+++ b/scaffolding/compiler/syntax_emission_lexical.tower
-@@ -125,7 +125,7 @@ fn emission_lexical_tokens(value: SyntaxEmission*): bool {
-         var entry = emission_find_text(value, source.name.data, source.name.length);
-         var row: LexiconToken = default;
-         row.table = source.compiled ?. table;
--        var ordinal = index &convert(usize, ~convert(u32, 0));
-+        var ordinal = index &convert(usize, maxof(u32));
-         row.id = convert(u32, ordinal);
-         row.id += convert(u32, SyntaxTokenId.Token);
-         row.identifier = lr_name_equal(entry.text.data, "Identifier");
-@@ -168,7 +168,7 @@ fn emission_index_lexical(value: SyntaxEmission*): bool {
-     var ordered: SyntaxEmissionEntry** = null;
-     if value.names.length != 0 {
-         // Immutable views need only one bounded allocation, with no growth.
--        if value.names.length > ~convert(usize, 0) / sizeof(SyntaxEmissionLiteral) {
-+        if value.names.length > maxof(usize) / sizeof(SyntaxEmissionLiteral) {
-             value.resource_error = WorkBudgetError.Invalid;
-             return false;
-         }
-diff --git a/scaffolding/compiler/syntax_pending.tower b/scaffolding/compiler/syntax_pending.tower
-index 460cbd4dd819d649952a079d96574d2952108bb8..dad8ef85f784bd959486000b2598ae428af4da75 100644
---- a/scaffolding/compiler/syntax_pending.tower
-+++ b/scaffolding/compiler/syntax_pending.tower
-@@ -95,7 +95,7 @@ export fn syntax_pending_create_result(rules: SyntaxRuleView*, count: usize, wai
-     if total == 0 {
-         return true;
-     }
--    if total > ~convert(usize, 0) / sizeof(SyntaxRuleView) {
-+    if total > maxof(usize) / sizeof(SyntaxRuleView) {
-         *error = WorkBudgetError.Invalid;
-         return false;
-     }
-diff --git a/scaffolding/compiler/syntax_provenance.tower b/scaffolding/compiler/syntax_provenance.tower
-index 6d60ced28965d24de95d1d7917b94a2115857b7c..8e4df581c025c2eff81447e22903984ccb1cddcd 100644
---- a/scaffolding/compiler/syntax_provenance.tower
-+++ b/scaffolding/compiler/syntax_provenance.tower
-@@ -82,7 +82,7 @@ export fn syntax_trace_create_result(world: CompilerWorld*, invocation: Entity*,
-     if missing {
-         return null;
-     }
--    if span.length > ~convert(usize, 0) - span.start { return null; }
-+    if span.length > maxof(usize) - span.start { return null; }
-     var owner = entity_create_result(world.store, error);
-     missing = owner == null;
-     if missing {
-@@ -96,7 +96,7 @@ export fn syntax_trace_create_result(world: CompilerWorld*, invocation: Entity*,
-     }
-     var length: usize = 0;
-     for(; rule[length] != 0; length++) {}
--    if length == ~convert(usize, 0) { *error = WorkBudgetError.Invalid; entity_release(owner); return null; }
-+    if length == maxof(usize) { *error = WorkBudgetError.Invalid; entity_release(owner); return null; }
-     *error = work_vector_reserve_result(&trace.rule, world.work_budget, length + 1);
-     if *error != WorkBudgetError.None {
-         entity_release(owner);
-@@ -194,8 +194,8 @@ export fn syntax_origin_copy_staged_result(world: CompilerWorld*, source: Entity
-     if syntax_origin_get(world, destination) != null { return WorkBudgetError.Invalid; }
-     var prior = syntax_origin_get(world, source);
-     if prior == null { return WorkBudgetError.None; }
--    if prior.splices.length >= ~convert(usize, 0) / sizeof(Entity*)
--        || prior.splices.length > ~convert(usize, 0) / sizeof(SyntaxExpansion*) { return WorkBudgetError.Invalid; }
-+    if prior.splices.length >= maxof(usize) / sizeof(Entity*)
-+        || prior.splices.length > maxof(usize) / sizeof(SyntaxExpansion*) { return WorkBudgetError.Invalid; }
-     var pending: work_vector(SyntaxExpansion*) = default;
-     defer work_vector_dispose(&pending);
-     var references: work_vector(Entity*) = default;
-@@ -256,7 +256,7 @@ export fn syntax_origin_mark_result(world: CompilerWorld*, trace: SyntaxExpansio
-     if missing {
-         return WorkBudgetError.Invalid;
-     }
--    if span.length > ~convert(usize, 0) - span.start { return WorkBudgetError.Invalid; }
-+    if span.length > maxof(usize) - span.start { return WorkBudgetError.Invalid; }
-     var error = WorkBudgetError.None;
-     var origin = bits(SyntaxOrigin*, compiler_world_component_result(world, node, CompilerSyntaxOrigin, &error));
-     missing = origin == null;
-diff --git a/scaffolding/compiler/syntax_reader.tower b/scaffolding/compiler/syntax_reader.tower
-index a6a95ac48555064d9e800aecd1ad289bcea075a0..185aafe74bf886e45c27f205d2bdc19911a7f2ff 100644
---- a/scaffolding/compiler/syntax_reader.tower
-+++ b/scaffolding/compiler/syntax_reader.tower
-@@ -560,7 +560,7 @@ fn syntax_reader_attribute_precedence(reader: SyntaxReader*, attribute: SyntaxNo
-     var number = syntax_reader_attribute_node(reader, attribute.items.data[0]);
-     var direction = syntax_reader_attribute_node(reader, attribute.items.data[1]);
-     if number.kind != convert(u32, SyntaxKind.AttributeInteger) { return syntax_reader_fail(reader, "Grammar precedence requires decimal digits"); }
--    var maximum = ~convert(u32, 0);
-+    var maximum = maxof(u32);
-     foreach(var digit in &number.text) {
-         if digit < AttributeDecimalZero || convert(u32, digit - AttributeDecimalZero) >= AttributeDecimalBase {
-             return syntax_reader_fail(reader, "Grammar precedence requires decimal digits");
-diff --git a/scaffolding/compiler/syntax_reflection.tower b/scaffolding/compiler/syntax_reflection.tower
-index 66c3f865270075f8403b587263b7b0ba73cee0fd..12ee506fb7a57d66cf965fb01a53a6aa8554b479 100644
---- a/scaffolding/compiler/syntax_reflection.tower
-+++ b/scaffolding/compiler/syntax_reflection.tower
-@@ -168,7 +168,7 @@ fn syntax_entity_narrow(entity: void*, names: u8*, root: CapturedSyntax*): void*
-     for (var current = entity; current != null; current = syntax_unit_child(current)) {
-         var parsed = sem_match(current);
-         if parsed == null { continue; }
--        if parsed.rule != ~convert(usize, 0) ? syntax_rule_listed(names, parsed.label.data) : syntax_token_listed(root, parsed.id, names) { return current; }
-+        if parsed.rule != maxof(usize) ? syntax_rule_listed(names, parsed.label.data) : syntax_token_listed(root, parsed.id, names) { return current; }
-     }
++// The modules that bind one name in the tables a lookup reads; an import
++// edge can supply the name only from one of them. A count above the limit
++// means the list is incomplete and every edge's module is read.
++var SemanticNameOwnerLimit: usize = 8;
++
++struct SemanticNameOwners {
++    modules: void*[SemanticNameOwnerLimit];
++    count: usize;
++}
++
+ struct SemanticImportProperty {
+     supplier: void*; // Scope owned by this program's module registry.
+     name: u8*;       // Decoded identifier on its attached import declaration.
+@@ -376,6 +386,19 @@ fn sem_alias_edge(owner: void*, name: u8*): void* {
      return null;
  }
-diff --git a/scaffolding/compiler/syntax_replacement_owner.tower b/scaffolding/compiler/syntax_replacement_owner.tower
-index 6ce60882ec5cb10776bedbab4dedcccc5b711828..49b64edf88fb5609f78deaa431ba76f704c11f01 100644
---- a/scaffolding/compiler/syntax_replacement_owner.tower
-+++ b/scaffolding/compiler/syntax_replacement_owner.tower
-@@ -278,7 +278,7 @@ export fn syntax_replacement_freeze_result(value: SyntaxReplacementOwner*, error
-     var total: usize = 0;
-     foreach(var & entry in &value.entries) {
-         var count =(*entry).captures.length;
--        if count > ~convert(usize, 0) -total {
-+        if count > maxof(usize) -total {
-             *error = WorkBudgetError.Invalid;
-             return false;
-         }
-diff --git a/scaffolding/compiler/syntax_session_inputs.tower b/scaffolding/compiler/syntax_session_inputs.tower
-index e4e620f82f9bf4757cb967b344374595f272c63a..218bf381f2bb110477f461a8e16fab8bd7596329 100644
---- a/scaffolding/compiler/syntax_session_inputs.tower
-+++ b/scaffolding/compiler/syntax_session_inputs.tower
-@@ -55,7 +55,7 @@ mode: u32, module: FrontendModule*): bool {
- export fn syntax_session_inputs_reset_result(value: SyntaxSessionInputs*, source: u8*, length: usize,
- mode: u32, module: FrontendModule*): WorkBudgetError {
-     if value == null || value.world == null || (source == null && length != 0)
--        || length == ~convert(usize, 0) { return WorkBudgetError.Invalid; }
-+        || length == maxof(usize) { return WorkBudgetError.Invalid; }
-     if module is not null && frontend_module_world(module) != value.world { return WorkBudgetError.Invalid; }
-     var environment = bits(ModuleEnvironment*, value.environment);
-     var error = frontend_modules_bind_world_result(environment, value.world);
-diff --git a/scaffolding/compiler/syntax_session_setup.tower b/scaffolding/compiler/syntax_session_setup.tower
-index 2f0822135af85b53efa9f4c1cc1551fc2970bd1d..c10d2ea84c6993fe53e4402541d72ee8d6df3d53 100644
---- a/scaffolding/compiler/syntax_session_setup.tower
-+++ b/scaffolding/compiler/syntax_session_setup.tower
-@@ -38,7 +38,7 @@ fn syntax_session_error_assign(value: SyntaxSession*, text: u8*, length: usize):
-         if value.error.data != null { value.error.data[0] = 0; }
-         return;
-     }
--    if length == ~convert(usize, 0) { syntax_session_resource_fail(value, WorkBudgetError.Invalid); return; }
-+    if length == maxof(usize) { syntax_session_resource_fail(value, WorkBudgetError.Invalid); return; }
-     var offset = bits(usize, text) - bits(usize, value.error.data);
-     var inside = offset < value.error.capacity;
-     if inside && (offset > value.error.length || length > value.error.length - offset) {
-diff --git a/scaffolding/compiler/syntax_template.tower b/scaffolding/compiler/syntax_template.tower
-index 5d171334faf77c6120abe3d69a1e130dc023e1e8..2ea173c2e9eb92816fb929d72cbfce46afef9587 100644
---- a/scaffolding/compiler/syntax_template.tower
-+++ b/scaffolding/compiler/syntax_template.tower
-@@ -288,7 +288,7 @@ export fn syntax_template_remap_revisions(input: SyntaxTemplateRemap*, source: S
  
- export fn syntax_template_remap_revisions_result(input: SyntaxTemplateRemap*, source: SyntaxEmission*, destination: SyntaxEmission*, error: WorkBudgetError*): bool {
-     *error = WorkBudgetError.None;
--    if input.count > ~convert(usize, 0) / sizeof(usize) {
-+    if input.count > maxof(usize) / sizeof(usize) {
-         *error = WorkBudgetError.Invalid;
-         return false;
++fn sem_name_owners_add(owners: SemanticNameOwners*, table: SemanticTable*, name: u8*): void {
++    if owners.count > SemanticNameOwnerLimit { return; }
++    owners.count += sem_text_owners(table, name, &owners.modules[owners.count], SemanticNameOwnerLimit - owners.count);
++}
++
++fn sem_name_owned_by(owners: SemanticNameOwners*, module: void*): bool {
++    if owners.count > SemanticNameOwnerLimit { return true; }
++    for(var i: usize = 0; i < owners.count; i++) {
++        if owners.modules[i] == module { return true; }
++    }
++    return false;
++}
++
+ fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: void*, name: u8*): void* {
+     var found = sem_owned(table, owner, name);
+     if found != null {
+@@ -391,10 +414,12 @@ fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: v
+             return sem_property_binding(c, property);
+         }
      }
-diff --git a/scaffolding/compiler/syntax_template_build.tower b/scaffolding/compiler/syntax_template_build.tower
-index 61dced3ab944cf346c7a9ad0dd6a31a7ad962a4d..c32a815ae3a38f207c6ce5ea49ef58446da40a52 100644
---- a/scaffolding/compiler/syntax_template_build.tower
-+++ b/scaffolding/compiler/syntax_template_build.tower
-@@ -169,7 +169,7 @@ export fn syntax_replacement_attempt_reusing(context: void*, category: u8*, stru
-         if structures.world == null { *structures = {world: world, limit: TemplateStructureSlots, ..default}; }
-         table.reuse = structures;
+-    var count = sem_child_count(owner);
++    var owners: SemanticNameOwners = default;
++    sem_name_owners_add(&owners, table, name);
++    var count = owners.count == 0 ? 0 : sem_child_count(owner);
+     for(var i: usize = 0; i < count; i++) {
+         var target = sem_open_target(c, owner, i, name);
+-        if target != null {
++        if target != null && sem_name_owned_by(&owners, target) {
+             var candidate = sem_owned(table, target, name);
+             if candidate != null {
+                 var different = found != null;
+@@ -407,7 +432,7 @@ fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: v
+             }
+         }
      }
--    if table is not null { table.trace = entity_member_index(grammar.kinds.`match`, "parser.trace") != ~convert(usize, 0); }
-+    if table is not null { table.trace = entity_member_index(grammar.kinds.`match`, "parser.trace") != maxof(usize); }
-     grammar.table = bits(void*, parser_table_finish_buffer_result(table, &diagnostic, true, &resource_error));
-     if grammar.table is null {
-         if resource_error != WorkBudgetError.None {
+-    if found == null && table == c.types {
++    if found == null && table == c.types && owners.count != 0 {
+         // Type-only prelude modules compose through ordinary unaliased imports.
+         // Each scope's own binding wins; visited scopes bound cyclic imports.
+         var pending_values: vector(void*) = default;
+@@ -425,13 +450,15 @@ fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: v
+             var scope = pending.data[pending.length];
+             if sem_has(seen, scope) { continue; }
+             if !sem_push_checked(c, seen, scope) { return default; }
+-            var candidate = sem_owned(table, scope, name);
++            var candidate = sem_name_owned_by(&owners, scope) ? sem_owned(table, scope, name) : null;
+             if candidate != null {
+                 if found != null && found != candidate {
+                     sem_fail(c, node, sem_cat(c, "Ambiguous imported type '", sem_cat(c, name, "'; use an import alias")));
+                     return null;
+                 }
+                 found = candidate;
++                // With one owner no other scope can bind the name.
++                if owners.count == 1 { break; }
+                 continue;
+             }
+             for(var i: usize = 0; i < sem_child_count(scope); i++) {
+@@ -493,13 +520,17 @@ fn sem_callable_visible(c: SemanticContext*, table: SemanticTable*, node: void*,
+     if present {
+         return sem_owned(table, owner, name);
+     }
++    var owners: SemanticNameOwners = default;
++    sem_name_owners_add(&owners, c.functions, name);
++    sem_name_owners_add(&owners, c.templates, name);
++    sem_name_owners_add(&owners, c.type_functions, name);
+     var selected: void* = null;
+     var found: void* = null;
+     var i: usize = 0;
+-    var count = sem_child_count(owner);
++    var count = owners.count == 0 ? 0 : sem_child_count(owner);
+     for(; i < count; i++) {
+         var dependency = sem_open_target(c, owner, i, name);
+-        if dependency != null {
++        if dependency != null && sem_name_owned_by(&owners, dependency) {
+             var candidate = sem_callable_owned(c, dependency, name);
+             present = candidate != null;
+             if present {
+diff --git a/scaffolding/compiler/semantic_support.tower b/scaffolding/compiler/semantic_support.tower
+index c1362832acd82784d33302c95eb48b415e076888..31c429fdce1965725c0a508db12bf05fcb049956 100644
+--- a/scaffolding/compiler/semantic_support.tower
++++ b/scaffolding/compiler/semantic_support.tower
+@@ -672,6 +672,25 @@ export fn sem_find(t: SemanticTable*, text: u8*, entity: void*): SemanticEntry*
+     return sem_find_occupied(t, text, entity, first);
+ }
+ 
++// Every entry with one spelling starts at the same probe, so one run finds
++// each entity that binds it. More than limit entities returns limit + 1.
++export fn sem_text_owners(t: SemanticTable*, text: u8*, owners: void**, limit: usize): usize {
++    var first = sem_first_probe(t, text, null);
++    if first == 0 { return 0; }
++    var count: usize = 0;
++    var i = first - 1;
++    while t.entries[i] != null {
++        var entry = t.entries[i];
++        if entry.value != null && entry.entity != null && sem_key_equal(entry.text, text) {
++            if count == limit { return limit + 1; }
++            owners[count] = entry.entity;
++            count++;
++        }
++        i = (i + 1) % t.capacity;
++    }
++    return count;
++}
++
+ fn sem_entry(c: SemanticContext*, t: SemanticTable*, text: u8*, entity: void*): SemanticEntry* {
+     if !sem_scratch_prepare(c) { return null; }
+     var result: SemanticEntry* = null;

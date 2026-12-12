@@ -6,7 +6,14 @@ with the platform `sha256sum` command and returns the compiler path. There is
 no installer, unpacking step, bootstrap cache or Python dependency on this path.
 `TOWER_BOOTSTRAP_COMPILER` remains an explicit development override.
 
-The Linux x64 development pin includes the Fast temporal output tracking
+The Linux x64 development pin resolves a name by reading only the imports
+whose module binds it, which halves the instructions spent compiling the
+semantics unit. Two successive LLVM 19 builds produced identical
+distributions, and a clean successor built by the packaged pin matched
+them. The compiler SHA-256 is
+`6e2e7b1b80680b4d34c9b9187b68cfd7b1f556dbf5f22e25c8428b2dee92f676`.
+
+The preceding Linux x64 development pin includes the Fast temporal output tracking
 of 88850a2f3, and its checker, parser and formatter sources say `maxof(T)`
 for the largest integer, which leaves their generated code unchanged. Two
 successive LLVM 19 builds produced identical distributions, and a clean

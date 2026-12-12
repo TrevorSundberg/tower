@@ -33,6 +33,16 @@ struct SemanticImportLink {
     script: bool;
 }
 
+// The modules that bind one name in the tables a lookup reads; an import
+// edge can supply the name only from one of them. A count above the limit
+// means the list is incomplete and every edge's module is read.
+var SemanticNameOwnerLimit: usize = 8;
+
+struct SemanticNameOwners {
+    modules: void*[SemanticNameOwnerLimit];
+    count: usize;
+}
+
 struct SemanticImportProperty {
     supplier: void*; // Scope owned by this program's module registry.
     name: u8*;       // Decoded identifier on its attached import declaration.
@@ -376,6 +386,19 @@ fn sem_alias_edge(owner: void*, name: u8*): void* {
     return null;
 }
 
+fn sem_name_owners_add(owners: SemanticNameOwners*, table: SemanticTable*, name: u8*): void {
+    if owners.count > SemanticNameOwnerLimit { return; }
+    owners.count += sem_text_owners(table, name, &owners.modules[owners.count], SemanticNameOwnerLimit - owners.count);
+}
+
+fn sem_name_owned_by(owners: SemanticNameOwners*, module: void*): bool {
+    if owners.count > SemanticNameOwnerLimit { return true; }
+    for(var i: usize = 0; i < owners.count; i++) {
+        if owners.modules[i] == module { return true; }
+    }
+    return false;
+}
+
 fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: void*, name: u8*): void* {
     var found = sem_owned(table, owner, name);
     if found != null {
@@ -391,10 +414,12 @@ fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: v
             return sem_property_binding(c, property);
         }
     }
-    var count = sem_child_count(owner);
+    var owners: SemanticNameOwners = default;
+    sem_name_owners_add(&owners, table, name);
+    var count = owners.count == 0 ? 0 : sem_child_count(owner);
     for(var i: usize = 0; i < count; i++) {
         var target = sem_open_target(c, owner, i, name);
-        if target != null {
+        if target != null && sem_name_owned_by(&owners, target) {
             var candidate = sem_owned(table, target, name);
             if candidate != null {
                 var different = found != null;
@@ -407,7 +432,7 @@ fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: v
             }
         }
     }
-    if found == null && table == c.types {
+    if found == null && table == c.types && owners.count != 0 {
         // Type-only prelude modules compose through ordinary unaliased imports.
         // Each scope's own binding wins; visited scopes bound cyclic imports.
         var pending_values: vector(void*) = default;
@@ -425,13 +450,15 @@ fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: v
             var scope = pending.data[pending.length];
             if sem_has(seen, scope) { continue; }
             if !sem_push_checked(c, seen, scope) { return default; }
-            var candidate = sem_owned(table, scope, name);
+            var candidate = sem_name_owned_by(&owners, scope) ? sem_owned(table, scope, name) : null;
             if candidate != null {
                 if found != null && found != candidate {
                     sem_fail(c, node, sem_cat(c, "Ambiguous imported type '", sem_cat(c, name, "'; use an import alias")));
                     return null;
                 }
                 found = candidate;
+                // With one owner no other scope can bind the name.
+                if owners.count == 1 { break; }
                 continue;
             }
             for(var i: usize = 0; i < sem_child_count(scope); i++) {
@@ -493,13 +520,17 @@ fn sem_callable_visible(c: SemanticContext*, table: SemanticTable*, node: void*,
     if present {
         return sem_owned(table, owner, name);
     }
+    var owners: SemanticNameOwners = default;
+    sem_name_owners_add(&owners, c.functions, name);
+    sem_name_owners_add(&owners, c.templates, name);
+    sem_name_owners_add(&owners, c.type_functions, name);
     var selected: void* = null;
     var found: void* = null;
     var i: usize = 0;
-    var count = sem_child_count(owner);
+    var count = owners.count == 0 ? 0 : sem_child_count(owner);
     for(; i < count; i++) {
         var dependency = sem_open_target(c, owner, i, name);
-        if dependency != null {
+        if dependency != null && sem_name_owned_by(&owners, dependency) {
             var candidate = sem_callable_owned(c, dependency, name);
             present = candidate != null;
             if present {

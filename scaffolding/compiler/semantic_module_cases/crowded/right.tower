@@ -1,0 +1,2 @@
+// Reaches the other Shape only through its open import.
+import n2;

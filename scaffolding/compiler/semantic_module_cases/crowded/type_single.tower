@@ -1,0 +1,5 @@
+import tower;
+import left;
+var shape: Shape = default;
+shape.value = 5;
+print(shape.value);

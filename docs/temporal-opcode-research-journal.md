@@ -218587,3 +218587,55 @@ The right-edge prefix search deserves a separate parity label. The pinned C# sou
 The exact-tree gate on base `88850a2f38a9ec9bb04576265f016d209be28bf0` and staged tree `fd87cdbed05553bc488881b133fc8dc145e71af2` reached the 900-second local limit. Native and sanitizer checks, ARM64/QEMU, WASI, package handoffs, Node and 207 of 215 browser cases completed. Browser case 202 was still active when the tracked timeout terminated the release group. The terminal console and checkpoints remain in `library-scratch/intgine-worker-integration-ae5c36d/gate-88850a2f38-032927`. No commit or push was made. A warm rerun was prevented by `origin/main` advancing to `5097ad7cb6a40bad544231fef0f4f692c882e707`, so this candidate must be rebased and fully qualified again.
 
 The rebased exact-tree gate on base `5097ad7cb6a40bad544231fef0f4f692c882e707` and staged tree `62cdd0b4d2cf23caca56e21bd16da566f79de7f9` also reached the 900-second local limit. Native, sanitizer, ARM64/QEMU, WASI, linker and package stages passed. The Node suite was active and 206 of 215 browser cases completed, with the final compiler-project cases still running. The console and checkpoints remain in `library-scratch/intgine-worker-integration-ae5c36d/gate-62cdd0b4-034738`. No commit or push was made. No owned processes remain.
+
+### Name lookups read only the imports that bind the name
+
+Measured on 2026-12-12 while profiling the `maxof` adoption: `sem_resolve`
+was 23.1 of the 71.9 billion instructions spent compiling the semantics
+unit to Foundation (`--jobs 1`), and 35.4 billion inclusive. A name that is
+not bound in its own module was looked up in every unaliased import, with
+one string hash and probe per import and table, three tables for a call.
+A type name such as `usize` then walked every module reachable through
+type preludes, keeping visited modules in a list it searched linearly,
+because `usize` is declared in `types.tower` behind `tower` and
+`foundation`.
+
+Implemented: semantic tables hash a name's spelling only, so every entry
+for one spelling starts at the same probe. `sem_text_owners` collects, in
+one probe run, the modules whose entry for the name has a binding. A
+lookup then reads only import edges that lead to one of them. Without an
+owner it skips the edges and the prelude walk. With one owner the walk
+stops when it reaches that owner. Above eight owners the list is
+incomplete and every edge is read as before. Edge order, selections,
+aliases, local precedence, property imports and both ambiguity
+diagnostics are unchanged. The tables are only read, so concurrent body
+workers keep their existing access.
+
+Evidence: on the same input, the semantics unit fell from 71,858,015,206
+to 36,927,186,215 instructions (-48.6%). `sem_resolve` fell from 35.4
+billion inclusive to 1.26 billion, and the semantic phase from 47.5 to
+12.6 billion. Wall time for that unit is 5.24 -> 3.44 s with one job and
+3.49 -> 3.06 s with twelve, with the same peak memory (0.87 GB). A full
+`build_linux_x64.sh` takes 28.45 -> 26.49 s on average over three runs
+each. The distributions built by the old and new compilers are
+byte-identical, and so is the semantics unit's Foundation. Foundation,
+diagnostics and exit status also match for 200 sampled tests and all 131
+rejection fixtures, as does `--interpret` output for all 93 module-case
+programs. Probes of direct and transitive type ambiguity, shadowing and
+unknown types match too. The `structs` example moved from 2,591,034,993
+to 2,592,173,321 instructions (+0.04%), because its imports are few. The
+companion `semantic_modules` test passes 90 tests at 1 and 4 workers.
+
+New check: `semantic_module_cases/crowded` binds `helper` in nine modules
+and `Shape` in two. The open-imports module test now also expects
+ambiguity when two open imports supply a name with nine owners, and the
+single supplier's value when only one does. It expects `Ambiguous
+imported type 'Shape'` when two prelude imports each reach one, and the
+type when a single prelude import reaches the only owner. With the
+overflow fallback disabled, the first case fails. Stopping at the first
+prelude owner fails the third. Both mutations were checked in the Node
+module-scope test with a Wasm compiler built from the tree.
+
+The remaining front-end cost is mostly grammar tables:
+`lr_range_merge_arena_result`, `lexicon_choose` and the LR propagation
+functions together are about 5 billion instructions of the 36.9 billion.

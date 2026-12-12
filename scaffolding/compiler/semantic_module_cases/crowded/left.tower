@@ -1,0 +1,2 @@
+// Reaches Shape only through the type prelude of its open import.
+import n1;

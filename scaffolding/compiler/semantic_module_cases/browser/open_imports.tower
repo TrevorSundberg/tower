@@ -1,5 +1,19 @@
 import scopes;
 
+// Nine modules bind helper and two bind Shape. A lookup reads only the open
+// imports whose module binds the name, so these check that every supplier
+// still counts when the owners overflow and when a type comes through a
+// prelude import.
+fn use_crowded(): void {
+    scope_reset();
+    var paths: u8*[12] = {"n1.tower", "n2.tower", "n3.tower", "n4.tower", "n5.tower", "n6.tower",
+        "n7.tower", "n8.tower", "n9.tower", "rest.tower", "left.tower", "right.tower"};
+    var fixtures: u8*[12] = {"crowded/n1.tower", "crowded/n2.tower", "crowded/n3.tower", "crowded/n4.tower",
+        "crowded/n5.tower", "crowded/n6.tower", "crowded/n7.tower", "crowded/n8.tower", "crowded/n9.tower",
+        "crowded/rest.tower", "crowded/left.tower", "crowded/right.tower"};
+    for(var i: usize = 0; i < countof(paths); i++) { scope_file(paths[i], fixtures[i]); }
+}
+
 test() {
     use_twins();
     assert(scope_rejects("twins/open_ambiguous.tower", "Ambiguous imported name 'helper'; use an import alias",
@@ -9,4 +23,13 @@ test() {
         "An aliased import keeps its declarations qualified");
     assert(scope_rejects("twins/missing_member.tower", "Unknown function 'left.missing'", "main.tower", "left.missing()"),
         "Missing qualified member");
+    use_crowded();
+    assert(scope_rejects("crowded/call_ambiguous.tower", "Ambiguous imported name 'helper'; use an import alias",
+        "main.tower", "helper()"), "Two open imports supply a name that nine modules bind");
+    assert(both_outputs("crowded/call_single.tower", "crowded/call_single.expected"),
+        "One open import supplies a name that nine modules bind");
+    assert(scope_rejects("crowded/type_ambiguous.tower", "Ambiguous imported type 'Shape'; use an import alias",
+        "main.tower", "Shape"), "Two prelude imports supply one type name");
+    assert(both_outputs("crowded/type_single.tower", "crowded/type_single.expected"),
+        "The only module that binds a type supplies it through a prelude import");
 }

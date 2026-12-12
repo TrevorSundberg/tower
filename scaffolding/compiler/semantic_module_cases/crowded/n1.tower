@@ -1,0 +1,4 @@
+import tower;
+// One of nine modules that bind helper.
+fn helper(): i32 { return 1; }
+struct Shape { value: i32; }

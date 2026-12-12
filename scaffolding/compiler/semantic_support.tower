@@ -672,6 +672,25 @@ export fn sem_find(t: SemanticTable*, text: u8*, entity: void*): SemanticEntry* 
     return sem_find_occupied(t, text, entity, first);
 }
 
+// Every entry with one spelling starts at the same probe, so one run finds
+// each entity that binds it. More than limit entities returns limit + 1.
+export fn sem_text_owners(t: SemanticTable*, text: u8*, owners: void**, limit: usize): usize {
+    var first = sem_first_probe(t, text, null);
+    if first == 0 { return 0; }
+    var count: usize = 0;
+    var i = first - 1;
+    while t.entries[i] != null {
+        var entry = t.entries[i];
+        if entry.value != null && entry.entity != null && sem_key_equal(entry.text, text) {
+            if count == limit { return limit + 1; }
+            owners[count] = entry.entity;
+            count++;
+        }
+        i = (i + 1) % t.capacity;
+    }
+    return count;
+}
+
 fn sem_entry(c: SemanticContext*, t: SemanticTable*, text: u8*, entity: void*): SemanticEntry* {
     if !sem_scratch_prepare(c) { return null; }
     var result: SemanticEntry* = null;

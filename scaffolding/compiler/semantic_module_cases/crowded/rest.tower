@@ -1,0 +1,9 @@
+// Brings the other seven owners of helper into the program without
+// supplying the name to its importer.
+import n3;
+import n4;
+import n5;
+import n6;
+import n7;
+import n8;
+import n9;
