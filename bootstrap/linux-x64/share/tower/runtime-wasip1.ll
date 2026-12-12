@@ -690,7 +690,7 @@ valid:                                            ; preds = %entry
   br label %loop
 
 error:                                            ; preds = %entry
-  call void @tower_trap(ptr @0, i32 33958)
+  call void @tower_trap(ptr @0, i32 34442)
   unreachable
 
 loop:                                             ; preds = %if.end, %valid
@@ -966,7 +966,7 @@ entry:
   %fraction = alloca i64, align 8
   %exponent = alloca i64, align 8
   %result = alloca [24 x i8], align 8
-  %vc39_0 = alloca i8, align 1
+  %vc40_0 = alloca i8, align 1
   %va6_0 = alloca ptr, align 4
   %va6_1 = alloca ptr, align 4
   %v6_0 = alloca ptr, align 4
@@ -1380,7 +1380,7 @@ valid:                                            ; preds = %entry
   br label %loop
 
 error:                                            ; preds = %entry
-  call void @tower_trap(ptr @1, i32 34227)
+  call void @tower_trap(ptr @1, i32 34711)
   unreachable
 
 loop:                                             ; preds = %if.end, %valid
@@ -1542,7 +1542,7 @@ valid4:                                           ; preds = %if.body1
   br i1 %177, label %if.body6, label %if.else7
 
 error5:                                           ; preds = %if.body1
-  call void @tower_trap(ptr @2, i32 34554)
+  call void @tower_trap(ptr @2, i32 35038)
   unreachable
 
 if.body6:                                         ; preds = %valid4
@@ -1904,7 +1904,7 @@ valid17:                                          ; preds = %if.end16
   br label %loop12
 
 error18:                                          ; preds = %if.end16
-  call void @tower_trap(ptr @3, i32 34686)
+  call void @tower_trap(ptr @3, i32 35170)
   unreachable
 
 valid19:                                          ; preds = %loop.end13
@@ -1923,7 +1923,7 @@ valid19:                                          ; preds = %loop.end13
   br label %if.end11
 
 error20:                                          ; preds = %loop.end13
-  call void @tower_trap(ptr @4, i32 34686)
+  call void @tower_trap(ptr @4, i32 35170)
   unreachable
 
 if.body21:                                        ; preds = %if.else10
@@ -2082,8 +2082,8 @@ loop24:                                           ; preds = %if.end28, %if.end23
   %473 = zext i1 %472 to i8
   store i8 %473, ptr %v6_197, align 1
   %474 = load i8, ptr %v6_197, align 1
-  store i8 %474, ptr %vc39_0, align 1
-  %475 = load i8, ptr %vc39_0, align 1
+  store i8 %474, ptr %vc40_0, align 1
+  %475 = load i8, ptr %vc40_0, align 1
   store i8 %475, ptr %v6_198, align 1
   %476 = load i8, ptr %v6_198, align 1
   %477 = icmp ne i8 %476, 0
@@ -2256,7 +2256,7 @@ valid:                                            ; preds = %if.body1
   ret i64 %27
 
 error:                                            ; preds = %if.body1
-  call void @tower_trap(ptr @5, i32 35292)
+  call void @tower_trap(ptr @5, i32 35776)
   unreachable
 
 valid4:                                           ; preds = %if.end3
@@ -2273,7 +2273,7 @@ valid4:                                           ; preds = %if.end3
   br label %loop
 
 error5:                                           ; preds = %if.end3
-  call void @tower_trap(ptr @6, i32 35225)
+  call void @tower_trap(ptr @6, i32 35709)
   unreachable
 
 loop:                                             ; preds = %if.end8, %valid4
@@ -2372,7 +2372,7 @@ valid14:                                          ; preds = %if.end13
   br label %loop9
 
 error15:                                          ; preds = %if.end13
-  call void @tower_trap(ptr @7, i32 35225)
+  call void @tower_trap(ptr @7, i32 35709)
   unreachable
 
 valid16:                                          ; preds = %loop.end10
@@ -2386,7 +2386,7 @@ valid16:                                          ; preds = %loop.end10
   ret i64 %79
 
 error17:                                          ; preds = %loop.end10
-  call void @tower_trap(ptr @8, i32 35225)
+  call void @tower_trap(ptr @8, i32 35709)
   unreachable
 }
 
@@ -2399,8 +2399,8 @@ entry:
   %hidden = alloca i64, align 8
   %normal = alloca i64, align 8
   %minimum = alloca i32, align 4
-  %vc41_0 = alloca i8, align 1
-  %vc41_1 = alloca i8, align 1
+  %vc42_0 = alloca i8, align 1
+  %vc42_1 = alloca i8, align 1
   %significand = alloca i64, align 8
   %remainder = alloca i64, align 8
   %encoded = alloca i64, align 8
@@ -2923,7 +2923,7 @@ valid:                                            ; preds = %if.end
   br label %loop
 
 error:                                            ; preds = %if.end
-  call void @tower_trap(ptr @9, i32 35683)
+  call void @tower_trap(ptr @9, i32 36167)
   unreachable
 
 loop:                                             ; preds = %if.end3, %valid
@@ -3041,8 +3041,8 @@ loop.end12:                                       ; preds = %if.body13
   %190 = zext i1 %189 to i8
   store i8 %190, ptr %v8_101, align 1
   %191 = load i8, ptr %v8_101, align 1
-  store i8 %191, ptr %vc41_0, align 1
-  %192 = load i8, ptr %vc41_0, align 1
+  store i8 %191, ptr %vc42_0, align 1
+  %192 = load i8, ptr %vc42_0, align 1
   store i8 %192, ptr %v8_102, align 1
   %193 = load i8, ptr %v8_102, align 1
   %194 = icmp ne i8 %193, 0
@@ -3144,8 +3144,8 @@ if.else22:                                        ; preds = %loop19
 
 if.end23:                                         ; preds = %if.else22, %if.body21
   %236 = load i8, ptr %v8_112, align 1
-  store i8 %236, ptr %vc41_1, align 1
-  %237 = load i8, ptr %vc41_1, align 1
+  store i8 %236, ptr %vc42_1, align 1
+  %237 = load i8, ptr %vc42_1, align 1
   store i8 %237, ptr %v8_116, align 1
   %238 = load i8, ptr %v8_116, align 1
   %239 = icmp ne i8 %238, 0
@@ -3266,7 +3266,7 @@ valid35:                                          ; preds = %if.body32
   br label %if.end34
 
 error36:                                          ; preds = %if.body32
-  call void @tower_trap(ptr @10, i32 36084)
+  call void @tower_trap(ptr @10, i32 36568)
   unreachable
 
 loop37:                                           ; preds = %valid42, %if.end34
@@ -3314,7 +3314,7 @@ valid42:                                          ; preds = %if.end41
   br label %loop37
 
 error43:                                          ; preds = %if.end41
-  call void @tower_trap(ptr @11, i32 35683)
+  call void @tower_trap(ptr @11, i32 36167)
   unreachable
 
 loop44:                                           ; preds = %if.end48, %loop.end38
@@ -3558,7 +3558,7 @@ valid71:                                          ; preds = %if.end70
   br label %loop66
 
 error72:                                          ; preds = %if.end70
-  call void @tower_trap(ptr @12, i32 36464)
+  call void @tower_trap(ptr @12, i32 36948)
   unreachable
 
 if.body73:                                        ; preds = %if.end65
@@ -3792,7 +3792,7 @@ valid79:                                          ; preds = %if.body76
   br label %loop81
 
 error80:                                          ; preds = %if.body76
-  call void @tower_trap(ptr @13, i32 36644)
+  call void @tower_trap(ptr @13, i32 37128)
   unreachable
 
 loop81:                                           ; preds = %if.end85, %valid79
@@ -6024,7 +6024,7 @@ valid:                                            ; preds = %loop.end44
   br i1 %936, label %if.body48, label %if.else49
 
 error:                                            ; preds = %loop.end44
-  call void @tower_trap(ptr @14, i32 36861)
+  call void @tower_trap(ptr @14, i32 37345)
   unreachable
 
 if.body48:                                        ; preds = %valid
@@ -6390,7 +6390,7 @@ valid:                                            ; preds = %if.end
   br label %loop
 
 error:                                            ; preds = %if.end
-  call void @tower_trap(ptr @15, i32 38279)
+  call void @tower_trap(ptr @15, i32 38763)
   unreachable
 
 loop1:                                            ; preds = %valid6, %loop.end
@@ -6444,7 +6444,7 @@ valid6:                                           ; preds = %if.end5
   br label %loop1
 
 error7:                                           ; preds = %if.end5
-  call void @tower_trap(ptr @16, i32 38279)
+  call void @tower_trap(ptr @16, i32 38763)
   unreachable
 
 loop8:                                            ; preds = %valid13, %loop.end2
@@ -6492,7 +6492,7 @@ valid13:                                          ; preds = %if.end12
   br label %loop8
 
 error14:                                          ; preds = %if.end12
-  call void @tower_trap(ptr @17, i32 38279)
+  call void @tower_trap(ptr @17, i32 38763)
   unreachable
 
 loop15:                                           ; preds = %valid20, %loop.end9
@@ -6548,7 +6548,7 @@ valid20:                                          ; preds = %if.end19
   br label %loop15
 
 error21:                                          ; preds = %if.end19
-  call void @tower_trap(ptr @18, i32 38279)
+  call void @tower_trap(ptr @18, i32 38763)
   unreachable
 
 loop22:                                           ; preds = %if.end26, %loop.end16
@@ -6650,7 +6650,7 @@ valid32:                                          ; preds = %if.end31
   br label %loop27
 
 error33:                                          ; preds = %if.end31
-  call void @tower_trap(ptr @19, i32 38279)
+  call void @tower_trap(ptr @19, i32 38763)
   unreachable
 
 valid34:                                          ; preds = %loop.end28
@@ -6689,7 +6689,7 @@ valid34:                                          ; preds = %loop.end28
   br label %loop36
 
 error35:                                          ; preds = %loop.end28
-  call void @tower_trap(ptr @20, i32 38279)
+  call void @tower_trap(ptr @20, i32 38763)
   unreachable
 
 loop36:                                           ; preds = %if.end40, %valid34
@@ -6792,7 +6792,7 @@ valid46:                                          ; preds = %if.end45
   br label %loop41
 
 error47:                                          ; preds = %if.end45
-  call void @tower_trap(ptr @21, i32 38279)
+  call void @tower_trap(ptr @21, i32 38763)
   unreachable
 
 valid48:                                          ; preds = %loop.end42
@@ -6866,7 +6866,7 @@ valid48:                                          ; preds = %loop.end42
   ret void
 
 error49:                                          ; preds = %loop.end42
-  call void @tower_trap(ptr @22, i32 38279)
+  call void @tower_trap(ptr @22, i32 38763)
   unreachable
 }
 
@@ -8333,7 +8333,7 @@ entry:
   %remainder = alloca i64, align 8
   %quotient = alloca i64, align 8
   %bit = alloca i32, align 4
-  %vc45_0 = alloca i8, align 1
+  %vc46_0 = alloca i8, align 1
   %va12_0 = alloca ptr, align 4
   %v12_0 = alloca ptr, align 4
   %v12_1 = alloca [24 x i8], align 8
@@ -9766,8 +9766,8 @@ loop34:                                           ; preds = %if.end38, %if.end30
   %587 = zext i1 %586 to i8
   store i8 %587, ptr %v12_305, align 1
   %588 = load i8, ptr %v12_305, align 1
-  store i8 %588, ptr %vc45_0, align 1
-  %589 = load i8, ptr %vc45_0, align 1
+  store i8 %588, ptr %vc46_0, align 1
+  %589 = load i8, ptr %vc46_0, align 1
   store i8 %589, ptr %v12_306, align 1
   %590 = load i8, ptr %v12_306, align 1
   %591 = icmp ne i8 %590, 0
@@ -10033,7 +10033,7 @@ valid:                                            ; preds = %loop.end35
   ret i64 %720
 
 error:                                            ; preds = %loop.end35
-  call void @tower_trap(ptr @23, i32 39862)
+  call void @tower_trap(ptr @23, i32 40346)
   unreachable
 }
 
@@ -10810,7 +10810,7 @@ valid:                                            ; preds = %if.body10
   br i1 %329, label %if.body13, label %if.else14
 
 error:                                            ; preds = %if.body10
-  call void @tower_trap(ptr @24, i32 41560)
+  call void @tower_trap(ptr @24, i32 42044)
   unreachable
 
 if.body13:                                        ; preds = %valid
@@ -10864,7 +10864,7 @@ valid19:                                          ; preds = %if.end18
   br i1 %349, label %if.body21, label %if.else22
 
 error20:                                          ; preds = %if.end18
-  call void @tower_trap(ptr @25, i32 41201)
+  call void @tower_trap(ptr @25, i32 41685)
   unreachable
 
 if.body21:                                        ; preds = %valid19
@@ -11199,7 +11199,7 @@ valid:                                            ; preds = %entry
   br i1 %59, label %if.body, label %if.else
 
 error:                                            ; preds = %entry
-  call void @tower_trap(ptr @26, i32 41818)
+  call void @tower_trap(ptr @26, i32 42302)
   unreachable
 
 if.body:                                          ; preds = %valid
@@ -11697,7 +11697,7 @@ valid13:                                          ; preds = %if.body10
   ret i64 %339
 
 error14:                                          ; preds = %if.body10
-  call void @tower_trap(ptr @27, i32 42311)
+  call void @tower_trap(ptr @27, i32 42795)
   unreachable
 
 if.body15:                                        ; preds = %if.end12
@@ -11734,7 +11734,7 @@ valid18:                                          ; preds = %if.body15
   ret i64 %355
 
 error19:                                          ; preds = %if.body15
-  call void @tower_trap(ptr @28, i32 42400)
+  call void @tower_trap(ptr @28, i32 42884)
   unreachable
 
 if.body20:                                        ; preds = %if.end17
@@ -11771,7 +11771,7 @@ valid23:                                          ; preds = %if.body20
   ret i64 %371
 
 error24:                                          ; preds = %if.body20
-  call void @tower_trap(ptr @29, i32 42485)
+  call void @tower_trap(ptr @29, i32 42969)
   unreachable
 
 if.body25:                                        ; preds = %if.end22
@@ -11829,7 +11829,7 @@ valid31:                                          ; preds = %if.end30
   ret i64 %395
 
 error32:                                          ; preds = %if.end30
-  call void @tower_trap(ptr @30, i32 42574)
+  call void @tower_trap(ptr @30, i32 43058)
   unreachable
 
 if.body33:                                        ; preds = %if.end27
@@ -11866,7 +11866,7 @@ valid36:                                          ; preds = %if.body33
   ret i64 %411
 
 error37:                                          ; preds = %if.body33
-  call void @tower_trap(ptr @31, i32 42690)
+  call void @tower_trap(ptr @31, i32 43174)
   unreachable
 
 if.body38:                                        ; preds = %if.end35
@@ -11917,7 +11917,7 @@ valid44:                                          ; preds = %if.end43
   ret i64 %429
 
 error45:                                          ; preds = %if.end43
-  call void @tower_trap(ptr @32, i32 42785)
+  call void @tower_trap(ptr @32, i32 43269)
   unreachable
 }
 
@@ -11973,7 +11973,7 @@ valid:                                            ; preds = %if.body
   br label %if.end
 
 error:                                            ; preds = %if.body
-  call void @tower_trap(ptr @33, i32 42977)
+  call void @tower_trap(ptr @33, i32 43461)
   unreachable
 
 valid1:                                           ; preds = %if.else
@@ -11990,7 +11990,7 @@ valid1:                                           ; preds = %if.else
   br label %loop
 
 error2:                                           ; preds = %if.else
-  call void @tower_trap(ptr @34, i32 42977)
+  call void @tower_trap(ptr @34, i32 43461)
   unreachable
 
 loop:                                             ; preds = %if.end5, %valid1
@@ -12042,7 +12042,7 @@ entry:
   %magnitude = alloca i64, align 8
   %exponent = alloca i32, align 4
   %scan = alloca i64, align 8
-  %vc49_0 = alloca i8, align 1
+  %vc50_0 = alloca i8, align 1
   %precision = alloca i32, align 4
   %extended = alloca i64, align 8
   %v16_0 = alloca ptr, align 4
@@ -12345,7 +12345,7 @@ valid:                                            ; preds = %if.end3
   br label %loop
 
 error:                                            ; preds = %if.end3
-  call void @tower_trap(ptr @35, i32 43157)
+  call void @tower_trap(ptr @35, i32 43641)
   unreachable
 
 if.body4:                                         ; preds = %if.end
@@ -12390,7 +12390,7 @@ valid7:                                           ; preds = %if.body4
   br label %if.end6
 
 error8:                                           ; preds = %if.body4
-  call void @tower_trap(ptr @36, i32 43157)
+  call void @tower_trap(ptr @36, i32 43641)
   unreachable
 
 if.body9:                                         ; preds = %if.end6
@@ -12415,8 +12415,8 @@ loop12:                                           ; preds = %if.end16, %if.end11
   %115 = zext i1 %114 to i8
   store i8 %115, ptr %v16_57, align 1
   %116 = load i8, ptr %v16_57, align 1
-  store i8 %116, ptr %vc49_0, align 1
-  %117 = load i8, ptr %vc49_0, align 1
+  store i8 %116, ptr %vc50_0, align 1
+  %117 = load i8, ptr %vc50_0, align 1
   store i8 %117, ptr %v16_58, align 1
   %118 = load i8, ptr %v16_58, align 1
   %119 = icmp ne i8 %118, 0
@@ -12513,7 +12513,7 @@ valid22:                                          ; preds = %if.end21
   br label %loop17
 
 error23:                                          ; preds = %if.end21
-  call void @tower_trap(ptr @37, i32 43502)
+  call void @tower_trap(ptr @37, i32 43986)
   unreachable
 
 if.body24:                                        ; preds = %loop.end13
@@ -12682,7 +12682,7 @@ valid32:                                          ; preds = %if.end26
   ret i64 %242
 
 error33:                                          ; preds = %if.end26
-  call void @tower_trap(ptr @38, i32 43157)
+  call void @tower_trap(ptr @38, i32 43641)
   unreachable
 }
 
@@ -14199,7 +14199,7 @@ valid:                                            ; preds = %if.body7
   br i1 %186, label %if.body10, label %if.else11
 
 error:                                            ; preds = %if.body7
-  call void @tower_trap(ptr @39, i32 45117)
+  call void @tower_trap(ptr @39, i32 45601)
   unreachable
 
 if.body10:                                        ; preds = %valid
@@ -14240,7 +14240,7 @@ valid13:                                          ; preds = %if.end12
   br i1 %203, label %if.body15, label %if.else16
 
 error14:                                          ; preds = %if.end12
-  call void @tower_trap(ptr @40, i32 45117)
+  call void @tower_trap(ptr @40, i32 45601)
   unreachable
 
 if.body15:                                        ; preds = %valid13
@@ -14363,7 +14363,7 @@ valid26:                                          ; preds = %if.end25
   br label %loop21
 
 error27:                                          ; preds = %if.end25
-  call void @tower_trap(ptr @41, i32 45117)
+  call void @tower_trap(ptr @41, i32 45601)
   unreachable
 
 if.body28:                                        ; preds = %if.end9
@@ -14443,7 +14443,7 @@ valid36:                                          ; preds = %if.end35
   br label %loop31
 
 error37:                                          ; preds = %if.end35
-  call void @tower_trap(ptr @42, i32 44830)
+  call void @tower_trap(ptr @42, i32 45314)
   unreachable
 
 valid38:                                          ; preds = %loop.end32
@@ -14458,7 +14458,7 @@ valid38:                                          ; preds = %loop.end32
   br label %if.end30
 
 error39:                                          ; preds = %loop.end32
-  call void @tower_trap(ptr @43, i32 44830)
+  call void @tower_trap(ptr @43, i32 45314)
   unreachable
 
 if.body40:                                        ; preds = %if.end30
@@ -14571,7 +14571,7 @@ valid55:                                          ; preds = %if.body52
   br label %if.end54
 
 error56:                                          ; preds = %if.body52
-  call void @tower_trap(ptr @44, i32 44830)
+  call void @tower_trap(ptr @44, i32 45314)
   unreachable
 }
 
@@ -14673,7 +14673,7 @@ valid:                                            ; preds = %if.end
   br i1 %33, label %if.body1, label %if.else2
 
 error:                                            ; preds = %if.end
-  call void @tower_trap(ptr @45, i32 46951)
+  call void @tower_trap(ptr @45, i32 47435)
   unreachable
 
 if.body1:                                         ; preds = %valid
@@ -14739,7 +14739,7 @@ valid7:                                           ; preds = %if.end6
   br label %loop
 
 error8:                                           ; preds = %if.end6
-  call void @tower_trap(ptr @46, i32 47082)
+  call void @tower_trap(ptr @46, i32 47566)
   unreachable
 
 valid9:                                           ; preds = %loop.end
@@ -14758,7 +14758,7 @@ valid9:                                           ; preds = %loop.end
   br label %if.end3
 
 error10:                                          ; preds = %loop.end
-  call void @tower_trap(ptr @47, i32 47082)
+  call void @tower_trap(ptr @47, i32 47566)
   unreachable
 }
 
@@ -14770,7 +14770,7 @@ entry:
   %carry = alloca i64, align 8
   %i = alloca i32, align 4
   %product = alloca i64, align 8
-  %vc53_0 = alloca i8, align 1
+  %vc54_0 = alloca i8, align 1
   %v20_0 = alloca i32, align 4
   %v20_1 = alloca i64, align 8
   %v20_2 = alloca i32, align 4
@@ -14848,8 +14848,8 @@ loop:                                             ; preds = %if.end, %entry
   %15 = zext i1 %14 to i8
   store i8 %15, ptr %v20_5, align 1
   %16 = load i8, ptr %v20_5, align 1
-  store i8 %16, ptr %vc53_0, align 1
-  %17 = load i8, ptr %vc53_0, align 1
+  store i8 %16, ptr %vc54_0, align 1
+  %17 = load i8, ptr %vc54_0, align 1
   store i8 %17, ptr %v20_6, align 1
   %18 = load i8, ptr %v20_6, align 1
   %19 = icmp ne i8 %18, 0
@@ -14956,7 +14956,7 @@ valid:                                            ; preds = %if.body
   br label %loop1
 
 error:                                            ; preds = %if.body
-  call void @tower_trap(ptr @48, i32 47323)
+  call void @tower_trap(ptr @48, i32 47807)
   unreachable
 
 loop1:                                            ; preds = %valid6, %valid
@@ -14997,7 +14997,7 @@ valid6:                                           ; preds = %if.end5
   br label %loop1
 
 error7:                                           ; preds = %if.end5
-  call void @tower_trap(ptr @49, i32 47323)
+  call void @tower_trap(ptr @49, i32 47807)
   unreachable
 
 if.body8:                                         ; preds = %loop.end
@@ -15069,7 +15069,7 @@ valid14:                                          ; preds = %if.end13
   br label %if.end10
 
 error15:                                          ; preds = %if.end13
-  call void @tower_trap(ptr @50, i32 47538)
+  call void @tower_trap(ptr @50, i32 48022)
   unreachable
 }
 
@@ -15082,11 +15082,11 @@ entry:
   %carry = alloca i32, align 4
   %i = alloca i32, align 4
   %combined = alloca i64, align 8
-  %vc55_0 = alloca i8, align 1
+  %vc56_0 = alloca i8, align 1
   %index = alloca i32, align 4
-  %vc55_1 = alloca i8, align 1
+  %vc56_1 = alloca i8, align 1
   %i1 = alloca i32, align 4
-  %vc55_2 = alloca i8, align 1
+  %vc56_2 = alloca i8, align 1
   %v22_0 = alloca ptr, align 4
   %v22_1 = alloca i32, align 4
   %v22_2 = alloca i8, align 1
@@ -15248,7 +15248,7 @@ valid:                                            ; preds = %if.end4
   br i1 %27, label %valid5, label %error6
 
 error:                                            ; preds = %if.end4
-  call void @tower_trap(ptr @51, i32 48009)
+  call void @tower_trap(ptr @51, i32 48493)
   unreachable
 
 valid5:                                           ; preds = %valid
@@ -15264,7 +15264,7 @@ valid5:                                           ; preds = %valid
   br i1 %32, label %valid7, label %error8
 
 error6:                                           ; preds = %valid
-  call void @tower_trap(ptr @52, i32 48009)
+  call void @tower_trap(ptr @52, i32 48493)
   unreachable
 
 valid7:                                           ; preds = %valid5
@@ -15298,7 +15298,7 @@ valid7:                                           ; preds = %valid5
   br i1 %50, label %if.body9, label %if.else10
 
 error8:                                           ; preds = %valid5
-  call void @tower_trap(ptr @53, i32 48009)
+  call void @tower_trap(ptr @53, i32 48493)
   unreachable
 
 if.body9:                                         ; preds = %valid7
@@ -15328,8 +15328,8 @@ loop:                                             ; preds = %if.end14, %if.end11
   %59 = zext i1 %58 to i8
   store i8 %59, ptr %v22_23, align 1
   %60 = load i8, ptr %v22_23, align 1
-  store i8 %60, ptr %vc55_0, align 1
-  %61 = load i8, ptr %vc55_0, align 1
+  store i8 %60, ptr %vc56_0, align 1
+  %61 = load i8, ptr %vc56_0, align 1
   store i8 %61, ptr %v22_24, align 1
   %62 = load i8, ptr %v22_24, align 1
   %63 = icmp ne i8 %62, 0
@@ -15470,7 +15470,7 @@ valid20:                                          ; preds = %loop.end16
   br label %loop22
 
 error21:                                          ; preds = %loop.end16
-  call void @tower_trap(ptr @54, i32 48330)
+  call void @tower_trap(ptr @54, i32 48814)
   unreachable
 
 loop22:                                           ; preds = %valid27, %valid20
@@ -15511,7 +15511,7 @@ valid27:                                          ; preds = %if.end26
   br label %loop22
 
 error28:                                          ; preds = %if.end26
-  call void @tower_trap(ptr @55, i32 48330)
+  call void @tower_trap(ptr @55, i32 48814)
   unreachable
 
 valid29:                                          ; preds = %loop.end23
@@ -15523,7 +15523,7 @@ valid29:                                          ; preds = %loop.end23
   br label %if.end14
 
 error30:                                          ; preds = %loop.end23
-  call void @tower_trap(ptr @56, i32 48330)
+  call void @tower_trap(ptr @56, i32 48814)
   unreachable
 
 if.body31:                                        ; preds = %loop.end
@@ -15578,8 +15578,8 @@ loop34:                                           ; preds = %if.end38, %if.end33
   %174 = zext i1 %173 to i8
   store i8 %174, ptr %v22_71, align 1
   %175 = load i8, ptr %v22_71, align 1
-  store i8 %175, ptr %vc55_1, align 1
-  %176 = load i8, ptr %vc55_1, align 1
+  store i8 %175, ptr %vc56_1, align 1
+  %176 = load i8, ptr %vc56_1, align 1
   store i8 %176, ptr %v22_72, align 1
   %177 = load i8, ptr %v22_72, align 1
   %178 = icmp ne i8 %177, 0
@@ -15649,8 +15649,8 @@ loop39:                                           ; preds = %if.end43, %loop.end
   %211 = zext i1 %210 to i8
   store i8 %211, ptr %v22_86, align 1
   %212 = load i8, ptr %v22_86, align 1
-  store i8 %212, ptr %vc55_2, align 1
-  %213 = load i8, ptr %vc55_2, align 1
+  store i8 %212, ptr %vc56_2, align 1
+  %213 = load i8, ptr %vc56_2, align 1
   store i8 %213, ptr %v22_87, align 1
   %214 = load i8, ptr %v22_87, align 1
   %215 = icmp ne i8 %214, 0
@@ -15713,7 +15713,7 @@ entry:
   %value = alloca ptr, align 4
   %carry = alloca i64, align 8
   %i = alloca i32, align 4
-  %vc59_0 = alloca i8, align 1
+  %vc60_0 = alloca i8, align 1
   %number = alloca i64, align 8
   %v26_0 = alloca ptr, align 4
   %v26_1 = alloca i32, align 4
@@ -15787,8 +15787,8 @@ loop:                                             ; preds = %if.end, %entry
   %9 = zext i1 %8 to i8
   store i8 %9, ptr %v26_3, align 1
   %10 = load i8, ptr %v26_3, align 1
-  store i8 %10, ptr %vc59_0, align 1
-  %11 = load i8, ptr %vc59_0, align 1
+  store i8 %10, ptr %vc60_0, align 1
+  %11 = load i8, ptr %vc60_0, align 1
   store i8 %11, ptr %v26_4, align 1
   %12 = load i8, ptr %v26_4, align 1
   %13 = icmp ne i8 %12, 0
@@ -15919,7 +15919,7 @@ valid:                                            ; preds = %loop.end2
   br i1 %76, label %valid6, label %error7
 
 error:                                            ; preds = %loop.end2
-  call void @tower_trap(ptr @57, i32 50012)
+  call void @tower_trap(ptr @57, i32 50496)
   unreachable
 
 valid6:                                           ; preds = %valid
@@ -15941,7 +15941,7 @@ valid6:                                           ; preds = %valid
   br i1 %85, label %valid8, label %error9
 
 error7:                                           ; preds = %valid
-  call void @tower_trap(ptr @58, i32 50012)
+  call void @tower_trap(ptr @58, i32 50496)
   unreachable
 
 valid8:                                           ; preds = %valid6
@@ -15953,7 +15953,7 @@ valid8:                                           ; preds = %valid6
   br label %if.end
 
 error9:                                           ; preds = %valid6
-  call void @tower_trap(ptr @59, i32 50012)
+  call void @tower_trap(ptr @59, i32 50496)
   unreachable
 
 if.body10:                                        ; preds = %loop.end
@@ -16031,7 +16031,7 @@ valid16:                                          ; preds = %if.end15
   ret i8 %125
 
 error17:                                          ; preds = %if.end15
-  call void @tower_trap(ptr @60, i32 49943)
+  call void @tower_trap(ptr @60, i32 50427)
   unreachable
 }
 
@@ -16044,11 +16044,11 @@ entry:
   %negative = alloca i8, align 1
   %end = alloca i32, align 4
   %i = alloca i32, align 4
-  %vc62_0 = alloca i8, align 1
+  %vc63_0 = alloca i8, align 1
   %start = alloca i32, align 4
   %i1 = alloca i32, align 4
   %j = alloca i32, align 4
-  %vc62_1 = alloca i8, align 1
+  %vc63_1 = alloca i8, align 1
   %byte = alloca i8, align 1
   %v29_0 = alloca i8, align 1
   %v29_1 = alloca ptr, align 4
@@ -16299,8 +16299,8 @@ loop:                                             ; preds = %if.end7, %if.end4
   %75 = zext i1 %74 to i8
   store i8 %75, ptr %v29_30, align 1
   %76 = load i8, ptr %v29_30, align 1
-  store i8 %76, ptr %vc62_0, align 1
-  %77 = load i8, ptr %vc62_0, align 1
+  store i8 %76, ptr %vc63_0, align 1
+  %77 = load i8, ptr %vc63_0, align 1
   store i8 %77, ptr %v29_31, align 1
   %78 = load i8, ptr %v29_31, align 1
   %79 = icmp ne i8 %78, 0
@@ -16511,7 +16511,7 @@ valid:                                            ; preds = %loop14
   br i1 %184, label %valid16, label %error17
 
 error:                                            ; preds = %loop14
-  call void @tower_trap(ptr @61, i32 54957)
+  call void @tower_trap(ptr @61, i32 55441)
   unreachable
 
 valid16:                                          ; preds = %valid
@@ -16522,7 +16522,7 @@ valid16:                                          ; preds = %valid
   br i1 %188, label %valid18, label %error19
 
 error17:                                          ; preds = %valid
-  call void @tower_trap(ptr @62, i32 54957)
+  call void @tower_trap(ptr @62, i32 55441)
   unreachable
 
 valid18:                                          ; preds = %valid16
@@ -16536,7 +16536,7 @@ valid18:                                          ; preds = %valid16
   br i1 %194, label %valid20, label %error21
 
 error19:                                          ; preds = %valid16
-  call void @tower_trap(ptr @63, i32 54957)
+  call void @tower_trap(ptr @63, i32 55441)
   unreachable
 
 valid20:                                          ; preds = %valid18
@@ -16561,7 +16561,7 @@ valid20:                                          ; preds = %valid18
   br i1 %206, label %valid22, label %error23
 
 error21:                                          ; preds = %valid18
-  call void @tower_trap(ptr @64, i32 54957)
+  call void @tower_trap(ptr @64, i32 55441)
   unreachable
 
 valid22:                                          ; preds = %valid20
@@ -16572,7 +16572,7 @@ valid22:                                          ; preds = %valid20
   br i1 %209, label %valid24, label %error25
 
 error23:                                          ; preds = %valid20
-  call void @tower_trap(ptr @65, i32 54957)
+  call void @tower_trap(ptr @65, i32 55441)
   unreachable
 
 valid24:                                          ; preds = %valid22
@@ -16583,7 +16583,7 @@ valid24:                                          ; preds = %valid22
   br i1 %213, label %valid26, label %error27
 
 error25:                                          ; preds = %valid22
-  call void @tower_trap(ptr @66, i32 54957)
+  call void @tower_trap(ptr @66, i32 55441)
   unreachable
 
 valid26:                                          ; preds = %valid24
@@ -16603,7 +16603,7 @@ valid26:                                          ; preds = %valid24
   br i1 %222, label %if.body28, label %if.else29
 
 error27:                                          ; preds = %valid24
-  call void @tower_trap(ptr @67, i32 54957)
+  call void @tower_trap(ptr @67, i32 55441)
   unreachable
 
 if.body28:                                        ; preds = %valid26
@@ -16626,8 +16626,8 @@ loop31:                                           ; preds = %if.end35, %loop.end
   %228 = zext i1 %227 to i8
   store i8 %228, ptr %v29_87, align 1
   %229 = load i8, ptr %v29_87, align 1
-  store i8 %229, ptr %vc62_1, align 1
-  %230 = load i8, ptr %vc62_1, align 1
+  store i8 %229, ptr %vc63_1, align 1
+  %230 = load i8, ptr %vc63_1, align 1
   store i8 %230, ptr %v29_88, align 1
   %231 = load i8, ptr %v29_88, align 1
   %232 = icmp ne i8 %231, 0
@@ -16719,12 +16719,12 @@ entry:
   %value = alloca [24 x i8], align 8
   %text = alloca ptr, align 4
   %end = alloca i32, align 4
-  %vc63_0 = alloca i8, align 1
+  %vc64_0 = alloca i8, align 1
   %number = alloca [2052 x i8], align 4
   %binary_power = alloca i32, align 4
   %scale = alloca i32, align 4
   %i = alloca i32, align 4
-  %vc63_1 = alloca i8, align 1
+  %vc64_1 = alloca i8, align 1
   %exact = alloca [1200 x i8], align 1
   %count = alloca i32, align 4
   %exponent = alloca i32, align 4
@@ -16732,14 +16732,14 @@ entry:
   %length = alloca i32, align 4
   %digits = alloca [32 x i8], align 1
   %i1 = alloca i32, align 4
-  %vc63_2 = alloca i8, align 1
+  %vc64_2 = alloca i8, align 1
   %last = alloca i32, align 4
   %up = alloca i8, align 1
   %i2 = alloca i32, align 4
-  %vc63_3 = alloca i8, align 1
+  %vc64_3 = alloca i8, align 1
   %i3 = alloca i32, align 4
-  %vc63_4 = alloca i8, align 1
-  %vc63_5 = alloca i8, align 1
+  %vc64_4 = alloca i8, align 1
+  %vc64_5 = alloca i8, align 1
   %v30_0 = alloca ptr, align 4
   %v30_1 = alloca [24 x i8], align 8
   %v30_2 = alloca i32, align 4
@@ -17361,8 +17361,8 @@ loop:                                             ; preds = %if.end18, %if.end12
   %196 = zext i1 %195 to i8
   store i8 %196, ptr %v30_94, align 1
   %197 = load i8, ptr %v30_94, align 1
-  store i8 %197, ptr %vc63_0, align 1
-  %198 = load i8, ptr %vc63_0, align 1
+  store i8 %197, ptr %vc64_0, align 1
+  %198 = load i8, ptr %vc64_0, align 1
   store i8 %198, ptr %v30_95, align 1
   %199 = load i8, ptr %v30_95, align 1
   %200 = icmp ne i8 %199, 0
@@ -17446,7 +17446,7 @@ valid:                                            ; preds = %if.end9
   br i1 %240, label %if.body19, label %if.else20
 
 error:                                            ; preds = %if.end9
-  call void @tower_trap(ptr @68, i32 55409)
+  call void @tower_trap(ptr @68, i32 55893)
   unreachable
 
 if.body19:                                        ; preds = %valid
@@ -17485,7 +17485,7 @@ valid22:                                          ; preds = %if.body19
   br label %if.end21
 
 error23:                                          ; preds = %if.body19
-  call void @tower_trap(ptr @69, i32 56107)
+  call void @tower_trap(ptr @69, i32 56591)
   unreachable
 
 loop24:                                           ; preds = %if.end28, %if.else20
@@ -17499,8 +17499,8 @@ loop24:                                           ; preds = %if.end28, %if.else2
   %259 = zext i1 %258 to i8
   store i8 %259, ptr %v30_125, align 1
   %260 = load i8, ptr %v30_125, align 1
-  store i8 %260, ptr %vc63_1, align 1
-  %261 = load i8, ptr %vc63_1, align 1
+  store i8 %260, ptr %vc64_1, align 1
+  %261 = load i8, ptr %vc64_1, align 1
   store i8 %261, ptr %v30_126, align 1
   %262 = load i8, ptr %v30_126, align 1
   %263 = icmp ne i8 %262, 0
@@ -17633,7 +17633,7 @@ valid37:                                          ; preds = %if.else35
   br label %if.end36
 
 error38:                                          ; preds = %if.else35
-  call void @tower_trap(ptr @70, i32 55409)
+  call void @tower_trap(ptr @70, i32 55893)
   unreachable
 
 if.body39:                                        ; preds = %if.end36
@@ -17696,8 +17696,8 @@ loop45:                                           ; preds = %if.end49, %if.end44
   %340 = zext i1 %339 to i8
   store i8 %340, ptr %v30_162, align 1
   %341 = load i8, ptr %v30_162, align 1
-  store i8 %341, ptr %vc63_2, align 1
-  %342 = load i8, ptr %vc63_2, align 1
+  store i8 %341, ptr %vc64_2, align 1
+  %342 = load i8, ptr %vc64_2, align 1
   store i8 %342, ptr %v30_163, align 1
   %343 = load i8, ptr %v30_163, align 1
   %344 = icmp ne i8 %343, 0
@@ -17859,8 +17859,8 @@ loop56:                                           ; preds = %if.end60, %if.body5
   %427 = zext i1 %426 to i8
   store i8 %427, ptr %v30_202, align 1
   %428 = load i8, ptr %v30_202, align 1
-  store i8 %428, ptr %vc63_3, align 1
-  %429 = load i8, ptr %vc63_3, align 1
+  store i8 %428, ptr %vc64_3, align 1
+  %429 = load i8, ptr %vc64_3, align 1
   store i8 %429, ptr %v30_203, align 1
   %430 = load i8, ptr %v30_203, align 1
   %431 = icmp ne i8 %430, 0
@@ -17988,8 +17988,8 @@ if.else70:                                        ; preds = %loop67
 
 if.end71:                                         ; preds = %if.else70, %if.body69
   %483 = load i8, ptr %v30_219, align 1
-  store i8 %483, ptr %vc63_4, align 1
-  %484 = load i8, ptr %vc63_4, align 1
+  store i8 %483, ptr %vc64_4, align 1
+  %484 = load i8, ptr %vc64_4, align 1
   store i8 %484, ptr %v30_225, align 1
   %485 = load i8, ptr %v30_225, align 1
   %486 = icmp ne i8 %485, 0
@@ -18129,8 +18129,8 @@ if.else81:                                        ; preds = %loop78
 
 if.end82:                                         ; preds = %if.else81, %if.body80
   %553 = load i8, ptr %v30_246, align 1
-  store i8 %553, ptr %vc63_5, align 1
-  %554 = load i8, ptr %vc63_5, align 1
+  store i8 %553, ptr %vc64_5, align 1
+  %554 = load i8, ptr %vc64_5, align 1
   store i8 %554, ptr %v30_252, align 1
   %555 = load i8, ptr %v30_252, align 1
   %556 = icmp ne i8 %555, 0
@@ -18213,7 +18213,7 @@ valid:                                            ; preds = %entry
   ret void
 
 error:                                            ; preds = %entry
-  call void @tower_trap(ptr @71, i32 58056)
+  call void @tower_trap(ptr @71, i32 58540)
   unreachable
 }
 
@@ -18458,7 +18458,7 @@ valid:                                            ; preds = %if.body
   br i1 %28, label %if.body1, label %if.else2
 
 error:                                            ; preds = %if.body
-  call void @tower_trap(ptr @72, i32 59502)
+  call void @tower_trap(ptr @72, i32 59986)
   unreachable
 
 if.body1:                                         ; preds = %valid
@@ -18749,7 +18749,7 @@ valid:                                            ; preds = %if.body4
   br label %if.end6
 
 error:                                            ; preds = %if.body4
-  call void @tower_trap(ptr @73, i32 60693)
+  call void @tower_trap(ptr @73, i32 61177)
   unreachable
 }
 
@@ -18911,7 +18911,7 @@ valid:                                            ; preds = %if.body7
   br label %if.end9
 
 error:                                            ; preds = %if.body7
-  call void @tower_trap(ptr @74, i32 61004)
+  call void @tower_trap(ptr @74, i32 61488)
   unreachable
 }
 
@@ -18945,7 +18945,7 @@ entry:
   %out = alloca ptr, align 4
   %input = alloca ptr, align 4
   %i = alloca i32, align 4
-  %vc83_0 = alloca i8, align 1
+  %vc84_0 = alloca i8, align 1
   %v50_0 = alloca ptr, align 4
   %v50_1 = alloca ptr, align 4
   %v50_2 = alloca ptr, align 4
@@ -18993,8 +18993,8 @@ loop:                                             ; preds = %if.end, %entry
   %14 = zext i1 %13 to i8
   store i8 %14, ptr %v50_6, align 1
   %15 = load i8, ptr %v50_6, align 1
-  store i8 %15, ptr %vc83_0, align 1
-  %16 = load i8, ptr %vc83_0, align 1
+  store i8 %15, ptr %vc84_0, align 1
+  %16 = load i8, ptr %vc84_0, align 1
   store i8 %16, ptr %v50_7, align 1
   %17 = load i8, ptr %v50_7, align 1
   %18 = icmp ne i8 %17, 0
@@ -19056,7 +19056,7 @@ entry:
   %out = alloca ptr, align 4
   %input = alloca ptr, align 4
   %i = alloca i32, align 4
-  %vc84_0 = alloca i8, align 1
+  %vc85_0 = alloca i8, align 1
   %v51_0 = alloca ptr, align 4
   %v51_1 = alloca ptr, align 4
   %v51_2 = alloca ptr, align 4
@@ -19151,8 +19151,8 @@ loop:                                             ; preds = %if.end3, %if.end
   %34 = zext i1 %33 to i8
   store i8 %34, ptr %v51_15, align 1
   %35 = load i8, ptr %v51_15, align 1
-  store i8 %35, ptr %vc84_0, align 1
-  %36 = load i8, ptr %vc84_0, align 1
+  store i8 %35, ptr %vc85_0, align 1
+  %36 = load i8, ptr %vc85_0, align 1
   store i8 %36, ptr %v51_16, align 1
   %37 = load i8, ptr %v51_16, align 1
   %38 = icmp ne i8 %37, 0
@@ -19215,7 +19215,7 @@ entry:
   %low = alloca i32, align 4
   %byte = alloca i8, align 1
   %i = alloca i32, align 4
-  %vc85_0 = alloca i8, align 1
+  %vc86_0 = alloca i8, align 1
   %v52_0 = alloca ptr, align 4
   %v52_1 = alloca ptr, align 4
   %v52_2 = alloca i32, align 4
@@ -19270,7 +19270,7 @@ valid:                                            ; preds = %entry
   br label %loop
 
 error:                                            ; preds = %entry
-  call void @tower_trap(ptr @75, i32 62349)
+  call void @tower_trap(ptr @75, i32 62833)
   unreachable
 
 loop:                                             ; preds = %if.end, %valid
@@ -19284,8 +19284,8 @@ loop:                                             ; preds = %if.end, %valid
   %23 = zext i1 %22 to i8
   store i8 %23, ptr %v52_9, align 1
   %24 = load i8, ptr %v52_9, align 1
-  store i8 %24, ptr %vc85_0, align 1
-  %25 = load i8, ptr %vc85_0, align 1
+  store i8 %24, ptr %vc86_0, align 1
+  %25 = load i8, ptr %vc86_0, align 1
   store i8 %25, ptr %v52_10, align 1
   %26 = load i8, ptr %v52_10, align 1
   %27 = icmp ne i8 %26, 0
@@ -19491,7 +19491,7 @@ valid:                                            ; preds = %if.end3
   br i1 %57, label %if.body4, label %if.else5
 
 error:                                            ; preds = %if.end3
-  call void @tower_trap(ptr @76, i32 63150)
+  call void @tower_trap(ptr @76, i32 63634)
   unreachable
 
 if.body4:                                         ; preds = %valid
@@ -19722,7 +19722,7 @@ valid:                                            ; preds = %if.body
   br i1 %50, label %if.body3, label %if.else4
 
 error:                                            ; preds = %if.body
-  call void @tower_trap(ptr @77, i32 64187)
+  call void @tower_trap(ptr @77, i32 64671)
   unreachable
 
 if.body3:                                         ; preds = %valid
@@ -19782,7 +19782,7 @@ valid9:                                           ; preds = %if.end8
   br i1 %71, label %if.body11, label %if.else12
 
 error10:                                          ; preds = %if.end8
-  call void @tower_trap(ptr @78, i32 64125)
+  call void @tower_trap(ptr @78, i32 64609)
   unreachable
 
 if.body11:                                        ; preds = %valid9
@@ -21015,7 +21015,7 @@ valid:                                            ; preds = %if.body
   br i1 %36, label %if.body1, label %if.else2
 
 error:                                            ; preds = %if.body
-  call void @tower_trap(ptr @79, i32 67990)
+  call void @tower_trap(ptr @79, i32 68474)
   unreachable
 
 if.body1:                                         ; preds = %valid
@@ -21252,7 +21252,7 @@ valid:                                            ; preds = %if.end
   ret i32 %19
 
 error:                                            ; preds = %if.end
-  call void @tower_trap(ptr @80, i32 69499)
+  call void @tower_trap(ptr @80, i32 69983)
   unreachable
 }
 
@@ -21574,7 +21574,7 @@ valid:                                            ; preds = %if.end9
   br i1 %90, label %valid10, label %error11
 
 error:                                            ; preds = %if.end9
-  call void @tower_trap(ptr @81, i32 69963)
+  call void @tower_trap(ptr @81, i32 70447)
   unreachable
 
 valid10:                                          ; preds = %valid
@@ -21613,7 +21613,7 @@ valid10:                                          ; preds = %valid
   br i1 %110, label %if.body12, label %if.else13
 
 error11:                                          ; preds = %valid
-  call void @tower_trap(ptr @82, i32 69963)
+  call void @tower_trap(ptr @82, i32 70447)
   unreachable
 
 if.body12:                                        ; preds = %valid10
@@ -22170,7 +22170,7 @@ entry:
   %count = alloca i32, align 4
   %digit = alloca i64, align 8
   %done2 = alloca i8, align 1
-  %vc106_0 = alloca i8, align 1
+  %vc107_0 = alloca i8, align 1
   %v73_0 = alloca i32, align 4
   %v73_1 = alloca i32, align 4
   %v73_2 = alloca i8, align 1
@@ -22441,7 +22441,7 @@ valid3:                                           ; preds = %if.body
   br i1 %34, label %if.body4, label %if.else5
 
 error:                                            ; preds = %if.body
-  call void @tower_trap(ptr @83, i32 75658)
+  call void @tower_trap(ptr @83, i32 76142)
   unreachable
 
 if.body4:                                         ; preds = %valid3
@@ -22492,7 +22492,7 @@ valid7:                                           ; preds = %if.end6
   ret i32 %57
 
 error8:                                           ; preds = %if.end6
-  call void @tower_trap(ptr @84, i32 75658)
+  call void @tower_trap(ptr @84, i32 76142)
   unreachable
 
 if.body9:                                         ; preds = %if.end
@@ -22817,7 +22817,7 @@ valid36:                                          ; preds = %if.end35
   br label %loop
 
 error37:                                          ; preds = %if.end35
-  call void @tower_trap(ptr @85, i32 76400)
+  call void @tower_trap(ptr @85, i32 76884)
   unreachable
 
 loop:                                             ; preds = %valid43, %valid36
@@ -22892,7 +22892,7 @@ valid41:                                          ; preds = %if.end40
   br i1 true, label %valid43, label %error44
 
 error42:                                          ; preds = %if.end40
-  call void @tower_trap(ptr @86, i32 76789)
+  call void @tower_trap(ptr @86, i32 77273)
   unreachable
 
 valid43:                                          ; preds = %valid41
@@ -22904,7 +22904,7 @@ valid43:                                          ; preds = %valid41
   br label %loop
 
 error44:                                          ; preds = %valid41
-  call void @tower_trap(ptr @87, i32 76789)
+  call void @tower_trap(ptr @87, i32 77273)
   unreachable
 
 if.body45:                                        ; preds = %if.else28
@@ -22991,7 +22991,7 @@ valid54:                                          ; preds = %if.end53
   br label %loop56
 
 error55:                                          ; preds = %if.end53
-  call void @tower_trap(ptr @88, i32 77066)
+  call void @tower_trap(ptr @88, i32 77550)
   unreachable
 
 loop56:                                           ; preds = %valid61, %valid54
@@ -23056,7 +23056,7 @@ valid61:                                          ; preds = %if.end60
   br label %loop56
 
 error62:                                          ; preds = %if.end60
-  call void @tower_trap(ptr @89, i32 77066)
+  call void @tower_trap(ptr @89, i32 77550)
   unreachable
 
 if.body63:                                        ; preds = %loop.end57
@@ -23198,7 +23198,7 @@ valid80:                                          ; preds = %if.end79
   br label %loop75
 
 error81:                                          ; preds = %if.end79
-  call void @tower_trap(ptr @90, i32 77066)
+  call void @tower_trap(ptr @90, i32 77550)
   unreachable
 
 if.body82:                                        ; preds = %if.end74
@@ -23279,7 +23279,7 @@ valid87:                                          ; preds = %loop85
   br i1 %386, label %valid89, label %error90
 
 error88:                                          ; preds = %loop85
-  call void @tower_trap(ptr @91, i32 77813)
+  call void @tower_trap(ptr @91, i32 78297)
   unreachable
 
 valid89:                                          ; preds = %valid87
@@ -23305,7 +23305,7 @@ valid89:                                          ; preds = %valid87
   br i1 true, label %valid91, label %error92
 
 error90:                                          ; preds = %valid87
-  call void @tower_trap(ptr @92, i32 77813)
+  call void @tower_trap(ptr @92, i32 78297)
   unreachable
 
 valid91:                                          ; preds = %valid89
@@ -23329,7 +23329,7 @@ valid91:                                          ; preds = %valid89
   br i1 %408, label %if.body93, label %if.else94
 
 error92:                                          ; preds = %valid89
-  call void @tower_trap(ptr @93, i32 77813)
+  call void @tower_trap(ptr @93, i32 78297)
   unreachable
 
 if.body93:                                        ; preds = %valid91
@@ -23349,8 +23349,8 @@ loop96:                                           ; preds = %if.end100, %loop.en
   %412 = zext i1 %411 to i8
   store i8 %412, ptr %v73_181, align 1
   %413 = load i8, ptr %v73_181, align 1
-  store i8 %413, ptr %vc106_0, align 1
-  %414 = load i8, ptr %vc106_0, align 1
+  store i8 %413, ptr %vc107_0, align 1
+  %414 = load i8, ptr %vc107_0, align 1
   store i8 %414, ptr %v73_182, align 1
   %415 = load i8, ptr %v73_182, align 1
   %416 = icmp ne i8 %415, 0
@@ -23633,7 +23633,7 @@ valid10:                                          ; preds = %if.end9
   br i1 %75, label %if.body11, label %if.else12
 
 error:                                            ; preds = %if.end9
-  call void @tower_trap(ptr @94, i32 78789)
+  call void @tower_trap(ptr @94, i32 79273)
   unreachable
 
 if.body11:                                        ; preds = %valid10
@@ -23666,7 +23666,7 @@ valid14:                                          ; preds = %if.end13
   br label %loop
 
 error15:                                          ; preds = %if.end13
-  call void @tower_trap(ptr @95, i32 78789)
+  call void @tower_trap(ptr @95, i32 79273)
   unreachable
 }
 
@@ -23766,7 +23766,7 @@ entry:
   %message = alloca ptr, align 4
   %offset = alloca i32, align 4
   %length = alloca i32, align 4
-  %vc110_0 = alloca i8, align 1
+  %vc111_0 = alloca i8, align 1
   %v77_0 = alloca ptr, align 4
   %v77_1 = alloca i32, align 4
   %v77_2 = alloca i8, align 1
@@ -23800,8 +23800,8 @@ loop:                                             ; preds = %if.end, %entry
   %11 = zext i1 %10 to i8
   store i8 %11, ptr %v77_3, align 1
   %12 = load i8, ptr %v77_3, align 1
-  store i8 %12, ptr %vc110_0, align 1
-  %13 = load i8, ptr %vc110_0, align 1
+  store i8 %12, ptr %vc111_0, align 1
+  %13 = load i8, ptr %vc111_0, align 1
   store i8 %13, ptr %v77_4, align 1
   %14 = load i8, ptr %v77_4, align 1
   %15 = icmp ne i8 %14, 0

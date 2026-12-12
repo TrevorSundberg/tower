@@ -225,3 +225,17 @@ parse Statement |= 'for' '(' 'var' $name:Identifier ':' $type:CoreType '=' $star
 // its type's constant.
 fn maxof(T: type): T { return type_layout(T).max; }
 fn minof(T: type): T { return type_layout(T).min; }
+
+// `==` and `!=` between a u8 pointer and a string literal compare the bytes
+// up to the terminating zero through this function. A null pointer equals
+// no string. Like every function of this module, it is emitted only when a
+// program calls it.
+fn text_equal(left: u8*, right: u8*): bool {
+    if left == null || right == null { return false; }
+    var i: usize = 0;
+    while left[i] == right[i] {
+        if left[i] == 0 { return true; }
+        i++;
+    }
+    return false;
+}

@@ -1,439 +1,206 @@
-diff --git a/scaffolding/compiler/semantic_expression_lowering.tower b/scaffolding/compiler/semantic_expression_lowering.tower
-index 6e18d133fdd979fdfd4fb0a48f6561cc99bfab5e..63169fa85cb4a9737db80e56811ffaf7ed9ef3f2 100644
---- a/scaffolding/compiler/semantic_expression_lowering.tower
-+++ b/scaffolding/compiler/semantic_expression_lowering.tower
-@@ -331,6 +331,11 @@ fn sem_lift_guarded_path(c: SemanticContext*, selected: void**, n: void*): void*
+diff --git a/scaffolding/compiler/semantic_attributes.tower b/scaffolding/compiler/semantic_attributes.tower
+index b90e5818319e1fd0b3530df089c7049f7d966957..d8f46282f161fe141613c90a53e52aafb0820d83 100644
+--- a/scaffolding/compiler/semantic_attributes.tower
++++ b/scaffolding/compiler/semantic_attributes.tower
+@@ -169,7 +169,14 @@ fn sem_implicit_marked(c: SemanticContext*, spelling: void*): bool {
  }
  
- fn sem_lift_coalesce(c: SemanticContext*, block: void*, left: void*, right: void*, target: void*): void* {
-+    return sem_lift_coalesce_exit(c, block, left, right, null, target);
+ // Candidates are pairs of a declaration and its marker value.
++// The module that declares maxof supplies Tower's language functions.
++fn sem_language_module(c: SemanticContext*): void* {
++    var owners: void*[2] = default;
++    return sem_text_owners(c.templates, "maxof", &owners[0], countof(owners)) == 1 ? owners[0] : null;
 +}
 +
-+// With an exit, the null branch holds the checked exit instead of a fallback.
-+fn sem_lift_coalesce_exit(c: SemanticContext*, block: void*, left: void*, right: void*, exit: void*, target: void*): void* {
-     if !sem_ok(c) { return default; }
-     var type = &sem_get(left).type;
-     var result = sem_control_local(c, block, sem_surface_constant(c, block, type, 0));
-@@ -364,6 +369,14 @@ fn sem_lift_coalesce(c: SemanticContext*, block: void*, left: void*, right: void
-     if fallback == null { return default; }
-     sem_control_branch(c, block, missing, fallback);
-     if !sem_ok(c) { return default; }
-+    if exit != null {
-+        // The checked exit, including any cleanup before it, lowers like the
-+        // statements of an ordinary block.
-+        if !sem_push_checked(c, &sem_get(fallback).items, exit) { return default; }
-+        sem_lift_block(c, fallback);
-+        if !sem_ok(c) { return default; }
-+        return sem_control_read(c, block, result);
-+    }
-     var second = sem_lift_value(c, fallback, right);
-     if !sem_ok(c) { return default; }
-     sem_lift_store(c, fallback, sem_control_read(c, fallback, result), second);
-@@ -569,7 +582,7 @@ export fn sem_lift_value(c: SemanticContext*, block: void*, n: void*): void* {
-         return sem_lift_result(c, n, sem_lift_coalesce(c, block, n, absent, null));
-     }
-     if value.kind == SurfaceCoalesce {
--        return sem_lift_result(c, n, sem_lift_coalesce(c, block, value.left, value.right, null));
-+        return sem_lift_result(c, n, sem_lift_coalesce_exit(c, block, value.left, value.right, value.third, null));
-     }
-     if value.kind == SurfaceComma {
-         sem_lift_value(c, block, value.left);
+ fn sem_implicit_collect(c: SemanticContext*): void {
++    c.language_module = sem_language_module(c);
+     if c.attribute_sources == null || !sem_ok(c) { return; }
+     c.implicit_marker = sem_implicit_prelude_marker(c);
+     if c.implicit_marker == null { return; }
+@@ -189,6 +196,7 @@ fn sem_implicit_collect(c: SemanticContext*): void {
+ }
+ 
+ fn sem_implicit_candidate(c: SemanticContext*, subject: void*): bool {
++    if c.language_module != null && sem_owner(c, subject) == c.language_module { return true; }
+     if c.implicit_conversions == null { return false; }
+     for (var i: usize = 0; i < c.implicit_conversions.length; i += 2) {
+         if c.implicit_conversions.data[i] == subject { return true; }
+diff --git a/scaffolding/compiler/semantic_body_work.tower b/scaffolding/compiler/semantic_body_work.tower
+index f5999ce859a5f8073770f1d5af6614452cfbfd1b..99f9435d75bb4036c07ea118d48c91d19f23c317 100644
+--- a/scaffolding/compiler/semantic_body_work.tower
++++ b/scaffolding/compiler/semantic_body_work.tower
+@@ -98,8 +98,8 @@ export fn sem_bodies_admitted(c: SemanticContext*): usize {
+ fn sem_body_needed(c: SemanticContext*, subject: void*): bool {
+     if entity_component_get(subject, c.body_demands) != null { return true; }
+     if generic_origin(c.generics, subject) != null { return false; }
+-    // An implicit conversion no call demands is not checked, lowered or
+-    // emitted, so a program carries only the conversions it uses.
++    // An implicit conversion or a function of the Tower language module that
++    // no call demands is not checked, lowered or emitted.
+     if sem_implicit_candidate(c, subject) { return false; }
+     var function = sem_get(subject);
+     if function.external || function.exported || function.type.scalar != SType
+diff --git a/scaffolding/compiler/semantic_context_types.tower b/scaffolding/compiler/semantic_context_types.tower
+index 336f888e34482b990b6138fbfb2427b716c18853..e93b39e1f60b6cd98f39b510ae6547866dc85017 100644
+--- a/scaffolding/compiler/semantic_context_types.tower
++++ b/scaffolding/compiler/semantic_context_types.tower
+@@ -237,5 +237,7 @@ struct SemanticContext {
+     // the type prelude's ImplicitConversion struct that identifies them.
+     implicit_conversions: vector(void*)*;
+     implicit_marker: void*;
++    // The Tower language module, whose functions are emitted only when called.
++    language_module: void*;
+     shader: SemanticShaderProtocol;
+ }
 diff --git a/scaffolding/compiler/semantic_expressions.tower b/scaffolding/compiler/semantic_expressions.tower
-index dfb630a8c6b42ee1a8115a233b9262a0d1be0469..7056d513ba7bb850c4d12ed147e8a08fb99a2adc 100644
+index 7056d513ba7bb850c4d12ed147e8a08fb99a2adc..5f116025eef6e126addd5b8139b11fab54f5f880 100644
 --- a/scaffolding/compiler/semantic_expressions.tower
 +++ b/scaffolding/compiler/semantic_expressions.tower
-@@ -11,6 +11,7 @@ import semantic_layout;
- import semantic_values;
+@@ -12,6 +12,8 @@ import semantic_values;
  import semantic_syntax_values;
  import semantic_attributes;
-+import semantic_statements;
+ import semantic_statements;
++import semantic_modules;
++import semantic_work_ids;
  import .library.work_budget_types;
  
  // Transient surface classifications on the same entities. These are eliminated
-@@ -875,7 +876,7 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
-         }
-         return sem_surface_expected(c, n, expected_type);
-     }
--    var missing = right == null;
-+    var missing = right == null && sem_member(n, "result") == null;
-     if missing {
-         sem_fail(c, n, "A pointer type spelling cannot be used as a value");
-         return n;
-@@ -925,6 +926,28 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
-     }
-     var threeway = sem_equal(operation, "<=>");
-     var code = sem_surface_code(operation);
-+    var returned = sem_member(n, "result");
-+    if !assign && code == SurfaceCoalesce && returned != null {
-+        // `VALUE ?? return RESULT` returns instead of supplying a fallback; the
-+        // expression's type is the left operand's. Only a return is allowed,
-+        // since loops learn of break and continue from statement flow.
-+        var value = sem_node_result(c, n, SurfaceCoalesce);
-+        if value == null { return default; }
-+        value.left = sem_surface_nullable(c, left, expected_type);
-+        if !sem_ok(c) { return n; }
-+        var first = sem_get(value.left);
-+        if !sem_surface_optional(first) && first.type.pointers == 0 && first.type.scalar != SFunction {
-+            sem_fail(c, n, "Null coalescing requires a pointer or null-conditional access");
-+            return n;
-+        }
-+        var flow: u32 = FlowStop;
-+        var keyword: void* = null;
-+        for (var i = 0 .. sem_child_count(n)) { if sem_is(sem_child(n, i), "return") { keyword = sem_child(n, i); } }
-+        value.third = sem_exit(c, n, keyword, returned, &flow);
-+        if !sem_ok(c) { return n; }
-+        sem_set_type(&value.type, &first.type);
-+        return sem_surface_expected(c, n, expected_type);
-+    }
-     if !assign && code == SurfaceCoalesce {
-         var value = sem_node_result(c, n, SurfaceCoalesce);
-         if value == null { return default; }
-diff --git a/scaffolding/compiler/semantic_statements.tower b/scaffolding/compiler/semantic_statements.tower
-index 810d70dc6ef7ded80d7a7d42765b8b8f68fc44e8..dea104d76f6825b84f47498920f348bda0fd50c9 100644
---- a/scaffolding/compiler/semantic_statements.tower
-+++ b/scaffolding/compiler/semantic_statements.tower
-@@ -561,6 +561,114 @@ fn sem_statement_complete(c: SemanticContext*, n: void*, flow: u32): u32 {
-     return flow;
+@@ -440,7 +442,41 @@ fn sem_surface_compound(op: u8*): bool {
+     && !sem_equal(op, "<=") && !sem_equal(op, ">=");
  }
  
-+// The exit an exit statement or `?? return` names: `return VALUE`, `return`,
-+// `break` or `continue`. It is a new node under its owner, checked as the
-+// statement it names, and pending cleanup runs before it leaves.
-+export fn sem_exit(c: SemanticContext*, owner: void*, keyword: void*, returned: void*, flow: u32*): void* {
-+    *flow = FlowStop;
-+    if !sem_ok(c) { return null; }
-+    var leaving = sem_is(keyword, "break");
-+    var kind = sem_is(keyword, "return") ? KReturn : leaving ? KBreak : KContinue;
-+    var exit = sem_control_node(c, owner, kind);
-+    if exit == null { return null; }
-+    var value = sem_get(exit);
-+    if kind == KReturn {
-+        var function = &sem_get(c.current).type;
-+        var void_result = function.pointers == 0 && function.scalar == SVoid;
-+        if returned != null && void_result { sem_fail(c, owner, "A void function cannot return a value"); return null; }
-+        if returned == null && !void_result { sem_fail(c, owner, "A non-void function must return a value"); return null; }
-+        sem_set_type(&value.type, function);
-+        if returned != null {
-+            c.surface_expressions = true;
-+            var source = sem_surface_unwrap(returned);
-+            var initializer = sem_is(source, "TowerInitializer") || sem_is(source, "TowerStorageFill");
-+            value.value = initializer ? sem_initial_value(c, returned, function) : sem_operand(c, returned, function);
-+        }
-+        *flow = FlowReturn;
-+    } else {
-+        if c.loops == 0 {
-+            sem_fail(c, owner, leaving ? "break requires an enclosing loop" : "continue requires an enclosing loop");
-+            return null;
-+        }
-+        *flow = leaving ? FlowBreak : FlowContinue;
-+    }
-+    if !sem_ok(c) { return null; }
-+    *flow = sem_statement_complete(c, exit, *flow);
-+    return exit;
++fn sem_text_literal(c: SemanticContext*, n: void*): bool {
++    return sem_literal(c, n) && sem_tokens(c, sem_surface_unwrap(n))[0] == b'"';
 +}
 +
-+// `EXIT if CONDITION;` and `EXIT unless CONDITION;` are a conditional whose
-+// taken branch holds the exit.
-+fn sem_guarded_exit(c: SemanticContext*, n: void*): u32 {
-+    if sem_is(sem_child(n, 0), "try") { return sem_try(c, n); }
-+    if !sem_shape(c, n, "condition") { return FlowNext; }
-+    var negated = false;
-+    for (var i = 0 .. sem_child_count(n)) {
-+        var child = sem_child(n, i);
-+        negated ||= sem_is(child, "TowerExitGuard") && sem_is(sem_child(child, 0), "unless");
-+    }
-+    var condition = sem_control_expression(c, sem_member(n, "condition"), sem_type_new(c, SBool, 0, null), SemanticExpressionMode.Operand);
-+    if !sem_ok(c) { return FlowNext; }
-+    var value = sem_node_result(c, n, KIf);
-+    if value == null { return FlowStop; }
-+    value.value = condition;
-+    var taken = sem_control_node(c, n, KBlock);
-+    var skipped = sem_control_node(c, n, KBlock);
-+    if taken == null || skipped == null { return FlowStop; }
-+    var flow: u32 = FlowStop;
-+    var exit = sem_exit(c, n, sem_child(n, 0), sem_member(n, "result"), &flow);
-+    if exit == null || !sem_push_checked(c, &sem_get(taken).items, exit) { return FlowStop; }
-+    value.body = negated ? skipped : taken;
-+    value.otherwise = negated ? taken : skipped;
-+    return negated ? sem_if_finish(c, n, FlowNext, flow) : sem_if_finish(c, n, flow, FlowNext);
++// A u8 pointer compared with a string literal compares their bytes through
++// the visible `text_equal`; without one, pointers compare as addresses.
++fn sem_text_comparison(c: SemanticContext*, n: void*, left: void*, right: void*, op: u32): bool {
++    if op != OEq && op != ONe { return false; }
++    var left_text = sem_text_literal(c, left);
++    var right_text = sem_text_literal(c, right);
++    if !left_text && !right_text { return false; }
++    var callee = sem_resolve(c, c.functions, n, "text_equal");
++    if !sem_ok(c) || callee == null { return false; }
++    var text = sem_type_new(c, SU8, 1, null);
++    var first = sem_operand(c, left_text ? right : left, null);
++    if !sem_ok(c) || !semantic_type_equal(&sem_get(first).type, text) { return false; }
++    var second = sem_operand(c, left_text ? left : right, text);
++    var call = sem_control_node(c, n, KCall);
++    var value = sem_node_result(c, n, KBinary);
++    if !sem_ok(c) || call == null || value == null { return false; }
++    var invoked = sem_get(call);
++    invoked.binding = callee;
++    sem_query_input(c, callee, convert(u32, SemanticQuery.Declaration));
++    sem_set_type(&invoked.type, sem_type_new(c, SBool, 0, null));
++    if !sem_push_checked(c, &invoked.items, left_text ? second : first) || !sem_push_checked(c, &invoked.items, left_text ? first : second) { return false; }
++    value.op = op;
++    value.left = call;
++    value.right = sem_control_literal(c, n, 1);
++    sem_set_type(&value.type, sem_type_new(c, SBool, 0, null));
++    return sem_ok(c);
 +}
 +
-+// `try VALUE;` keeps the value in a local and returns it unless it is the
-+// type's zero value, which error enums name None.
-+fn sem_try(c: SemanticContext*, n: void*): u32 {
-+    if !sem_shape(c, n, "value") { return FlowNext; }
-+    var function = &sem_get(c.current).type;
-+    if c.current == c.program.root || function.pointers == 0 && (function.scalar == SVoid || semantic_aggregate(function)) {
-+        sem_fail(c, n, "try requires an enclosing function that returns a scalar error value");
-+        return FlowNext;
-+    }
-+    var result = sem_control_expression(c, sem_member(n, "value"), function, SemanticExpressionMode.Operand);
-+    if !sem_ok(c) { return FlowNext; }
-+    if sem_node_result(c, n, KBlock) == null { return FlowStop; }
-+    var local = sem_control_local(c, n, result);
-+    if local == null { return FlowStop; }
-+    var zero = sem_control_node(c, n, KOperand);
-+    var compare = sem_control_node(c, n, KBinary);
-+    var exit = sem_control_node(c, n, KReturn);
-+    var taken = sem_control_node(c, n, KBlock);
-+    if zero == null || compare == null || exit == null || taken == null { return FlowStop; }
-+    // An enum compares through its representation, so the zero needs no member.
-+    var tested = sem_control_read(c, compare, local);
-+    var representation = *function;
-+    if function.pointers == 0 && semantic_enum(function) {
-+        representation.record = null;
-+        var widened = sem_control_node(c, compare, KConvert);
-+        if widened == null { return FlowStop; }
-+        sem_set_type(&sem_get(widened).type, &representation);
-+        sem_get(widened).value = tested;
-+        tested = widened;
-+    }
-+    sem_set_type(&sem_get(zero).type, &representation);
-+    sem_get(zero).constant = true;
-+    var test = sem_get(compare);
-+    test.op = ONe;
-+    test.left = tested;
-+    test.right = zero;
-+    sem_set_type(&test.type, sem_type_new(c, SBool, 0, null));
-+    sem_get(exit).value = sem_control_read(c, exit, local);
-+    sem_set_type(&sem_get(exit).type, function);
-+    if !sem_ok(c) { return FlowStop; }
-+    var flow = sem_statement_complete(c, exit, FlowReturn);
-+    if !sem_ok(c) || !sem_push_checked(c, &sem_get(taken).items, exit) { return FlowStop; }
-+    sem_control_branch(c, n, compare, taken);
-+    return FlowNext | flow;
-+}
-+
- fn sem_expression_statement(c: SemanticContext*, n: void*, prepared: void*): u32 {
-     c.surface_expressions = true;
-     var value = sem_node_result(c, n, SurfaceDiscard);
-@@ -686,6 +794,9 @@ fn sem_statement_impl(c: SemanticContext*, n: void*, depth: u32): u32 {
-     if sem_is(n, "TowerDefer") {
-         return sem_defer_register(c, n, depth);
+ fn sem_surface_binary(c: SemanticContext*, n: void*, left: void*, right: void*, op: u32, expected_type: FoundationType*): void* {
++    if sem_text_comparison(c, n, left, right, op) { return sem_surface_expected(c, n, expected_type); }
++    if !sem_ok(c) { return n; }
+     var value = sem_node_result(c, n, KBinary);
+     if value == null { return default; }
+     value.op = op;
+diff --git a/scaffolding/compiler/semantic_source_bindings.tower b/scaffolding/compiler/semantic_source_bindings.tower
+index 6a26589dccd8dda0a8c0d5184b08dd1b1bc0b6ba..4c403eef9da7c76b818c2ebd9567a2b3c6971f5a 100644
+--- a/scaffolding/compiler/semantic_source_bindings.tower
++++ b/scaffolding/compiler/semantic_source_bindings.tower
+@@ -104,7 +104,7 @@ fn sem_source_scan(c: SemanticContext*, job: SemanticKnownWork*, node: void*, de
+             && !sem_is(node, "TowerExpressionStatement") && !sem_is(node, "CoreCallStatement")
+             && !sem_is(node, "CoreReturn") && !sem_is(node, "CoreBreak")
+             && !sem_is(node, "CoreContinue") && !sem_is(node, "CoreStruct")
+-            && !sem_is(node, "CoreEnum") {
++            && !sem_is(node, "CoreEnum") && !sem_is(node, "TowerExitStatement") {
+             job.binding_incomplete = true;
+         }
      }
-+    if sem_is(n, "TowerExitStatement") {
-+        return sem_guarded_exit(c, n);
-+    }
-     if sem_is(n, "TowerForeach") {
-         return sem_iteration(c, n, depth);
-     }
-diff --git a/scaffolding/tests/operator_inputs/guard_scalar.tower b/scaffolding/tests/operator_inputs/guard_scalar.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..eb795f72f3e8cac4117649a8f3d59a9eee44f874
---- /dev/null
-+++ b/scaffolding/tests/operator_inputs/guard_scalar.tower
-@@ -0,0 +1,4 @@
-+import tower;
-+
-+print(123);
-+fn f(): i32 { var p = 5 ?? return 0; return p; }
-diff --git a/scaffolding/tests/operator_inputs/rejections_test.tower b/scaffolding/tests/operator_inputs/rejections_test.tower
-index 4e6421999fbd88aa248923231bc1d9fa90c31d42..36aa6cca4140d94f6907404381d151789b48447b 100644
---- a/scaffolding/tests/operator_inputs/rejections_test.tower
-+++ b/scaffolding/tests/operator_inputs/rejections_test.tower
-@@ -51,6 +51,13 @@ test() {
-     "A byte literal holds one byte; this one is empty");
-     expect_rejection("operator_inputs/byte_literal_float",
-     "A byte literal needs an integer type, not f32");
-+    // Guarded exits, try and ?? return keep the rules of the code they spell.
-+    expect_rejection("operator_inputs/guard_scalar",
-+    "Null coalescing requires a pointer or null-conditional access");
-+    expect_rejection("operator_inputs/try_void",
-+    "try requires an enclosing function that returns a scalar error value");
-+    expect_rejection("operator_inputs/unless_integer",
-+    "Expected bool, got i32; use an explicit conversion");
-     // Implicit conversions keep every value; these can lose one.
-     expect_rejection("operator_inputs/implicit_narrow",
-     "Expected u32, got u64; use an explicit conversion");
-diff --git a/scaffolding/tests/operator_inputs/try_void.tower b/scaffolding/tests/operator_inputs/try_void.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..389375943c49acaf965d62d07d355c7356f52025
---- /dev/null
-+++ b/scaffolding/tests/operator_inputs/try_void.tower
-@@ -0,0 +1,6 @@
-+import tower;
-+
-+print(123);
-+enum E: u32 { None, Bad }
-+fn g(): E { return E.Bad; }
-+fn f(): void { try g(); }
-diff --git a/scaffolding/tests/operator_inputs/unless_integer.tower b/scaffolding/tests/operator_inputs/unless_integer.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..8b468b7f9c65b8b5b556f046ee32c009302cf746
---- /dev/null
-+++ b/scaffolding/tests/operator_inputs/unless_integer.tower
-@@ -0,0 +1,4 @@
-+import tower;
-+
-+print(123);
-+fn f(n: i32): i32 { return 1 unless n; return 2; }
-diff --git a/scaffolding/tests/statement_forms.expected b/scaffolding/tests/statement_forms.expected
-new file mode 100644
-index 0000000000000000000000000000000000000000..3b961e1af6e3026cd0857214059fa717c992547a
---- /dev/null
-+++ b/scaffolding/tests/statement_forms.expected
-@@ -0,0 +1,22 @@
-+1
-+0
-+1
-+4
-+-1
-+5
-+5
-+10
-+-1
-+10
-+1
-+20
-+0
-+30
-+31
-+32
-+33
-+2
-+40
-+11
-+40
-+-3
 diff --git a/scaffolding/tests/statement_forms.tower b/scaffolding/tests/statement_forms.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..b7e6e8d7d309669ba12fb235bbcd4600bb60b417
---- /dev/null
+index b7e6e8d7d309669ba12fb235bbcd4600bb60b417..4eb34a176fe2dce4222c3611c3e120d1dcd61dcc 100644
+--- a/scaffolding/tests/statement_forms.tower
 +++ b/scaffolding/tests/statement_forms.tower
-@@ -0,0 +1,94 @@
+@@ -75,7 +75,9 @@ fn pick(value: i32*): Pair {
+     return { a: *found, b: *found + 1 };
+ }
+ 
+-var data: i32[3] = {4, 5, 6};
++// A global that sizes an array stays a known value beside these forms.
++var DataCount: usize = 3;
++var data: i32[DataCount] = {4, 5, 6};
+ print(convert(u32, run(false)));
+ print(convert(u32, run(true)));
+ print(first(&data[0], 3));
+diff --git a/scaffolding/tests/text_equality.expected b/scaffolding/tests/text_equality.expected
+new file mode 100644
+index 0000000000000000000000000000000000000000..0e1cde407c1ff546af4f9700bed1cc43820e5709
+--- /dev/null
++++ b/scaffolding/tests/text_equality.expected
+@@ -0,0 +1,10 @@
++1
++2
++3
++0
++0
++0
++true
++true
++false
++true
+diff --git a/scaffolding/tests/text_equality.tower b/scaffolding/tests/text_equality.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..a4ca1282aed3bbd23d70b75f217330ae929f027c
+--- /dev/null
++++ b/scaffolding/tests/text_equality.tower
+@@ -0,0 +1,25 @@
 +import tower;
 +
-+// try returns a call's error code unless it is the zero value.
-+enum Outcome: u32 { None, Failed }
-+fn step(fail: bool): Outcome { return fail ? Outcome.Failed : Outcome.None; }
-+fn run(fail: bool): Outcome {
-+    try step(false);
-+    try step(fail);
-+    print(1);
-+    return Outcome.None;
++// == and != between a u8 pointer and a string literal compare the bytes up
++// to the terminating zero, on either side. A null pointer equals no string.
++fn kind(name: u8*): i32 {
++    return 1 if name == "convert";
++    return 2 if "bits" == name;
++    return 3 if name == "";
++    return 0;
 +}
 +
-+// Guarded exits name their condition after the exit.
-+fn first(values: i32*, count: usize): i32 {
-+    return -1 if count == 0;
-+    return values[0] unless values == null;
-+    return -2;
-+}
-+
-+fn find(values: i32*, count: usize, wanted: i32): i32* {
-+    for (var i = 0 .. count) {
-+        continue unless values[i] == wanted;
-+        return &values[i];
-+    }
-+    return null;
-+}
-+
-+fn last_below(values: i32*, count: usize, limit: i32): i32 {
-+    var result = -1;
-+    for (var i = 0 .. count) {
-+        break if values[i] >= limit;
-+        result = values[i];
-+    }
-+    return result;
-+}
-+
-+fn quiet(flag: bool): void {
-+    return if flag;
-+    print(5);
-+}
-+
-+// A null left operand of ?? can return instead of supplying a fallback.
-+fn twice(values: i32*, count: usize, wanted: i32): i32 {
-+    var found = find(values, count, wanted) ?? return -1;
-+    return *found * 2;
-+}
-+
-+// Cleanup runs before every exit, in reverse order.
-+fn note(label: i32*): void { print(*label); }
-+fn guarded(fail: bool): Outcome {
-+    var label = 10;
-+    defer note(&label);
-+    try step(fail);
-+    label = 20;
-+    return Outcome.None;
-+}
-+
-+fn looped(): i32 {
-+    var total = 0;
-+    for (var i = 0; i < 4; i++) {
-+        var mark = 30 + i;
-+        defer note(&mark);
-+        continue if i == 1;
-+        break if i == 3;
-+        total += i;
-+    }
-+    return total;
-+}
-+
-+struct Pair { a: i32; b: i32; }
-+fn pick(value: i32*): Pair {
-+    var label = 40;
-+    defer note(&label);
-+    var found = value ?? return { a: -1, b: -2 };
-+    return { a: *found, b: *found + 1 };
-+}
-+
-+var data: i32[3] = {4, 5, 6};
-+print(convert(u32, run(false)));
-+print(convert(u32, run(true)));
-+print(first(&data[0], 3));
-+print(first(&data[0], 0));
-+print(last_below(&data[0], 3, 6));
-+quiet(true);
-+quiet(false);
-+print(twice(&data[0], 3, 5));
-+print(twice(&data[0], 3, 9));
-+print(convert(u32, guarded(true)));
-+print(convert(u32, guarded(false)));
-+print(looped());
-+var kept = pick(&data[1]);
-+print(kept.a + kept.b);
-+var missing = pick(null);
-+print(missing.a + missing.b);
++var buffer: u8[8] = {b'b', b'i', b't', b's', 0, 0, 0, 0};
++print(kind("convert"));
++print(kind(&buffer[0]));
++print(kind(""));
++print(kind("conver"));
++print(kind("converts"));
++print(kind(null));
++var same: u8* = "convert";
++print(same == "convert");
++print(same != "bits");
++print(same != "convert");
++// Two pointers still compare as addresses.
++var copy: u8* = same;
++print(copy == same);
 diff --git a/scaffolding/tower.tower b/scaffolding/tower.tower
-index 255c2a46b13e277fb1c7a581aea5e815607c8953..d54553ea85c36745f63a99543ec266c7c4ffa745 100644
+index d54553ea85c36745f63a99543ec266c7c4ffa745..ccf35458480690d49035e5d5bbccbb6b3785961f 100644
 --- a/scaffolding/tower.tower
 +++ b/scaffolding/tower.tower
-@@ -75,7 +75,9 @@ parse TowerExpression |= 'implicit' => replace { init(ImplicitConversion) { loss
- [precedence(40, left)] parse TowerExpression |= $left:TowerExpression TowerAndOperator $right:TowerExpression;
- [precedence(30, left)] parse TowerOrOperator = '||' | 'or';
- [precedence(30, left)] parse TowerExpression |= $left:TowerExpression TowerOrOperator $right:TowerExpression;
--[precedence(20, right)] parse TowerExpression |= $left:TowerExpression '??' $right:TowerExpression;
-+// `?? return VALUE` returns from the function when the left operand is null.
-+[precedence(20, right)] parse TowerExpression |= $left:TowerExpression '??' $right:TowerExpression
-+                        | $left:TowerExpression '??' 'return' $result:TowerExpression;
- [precedence(10, right)] parse TowerExpression |= $condition:TowerExpression '?' $body:TowerComma ':' $otherwise:TowerExpression;
- [precedence(10, right)] parse TowerAssignmentOperator = '=' | '+=' | '-=' | '*=' | '/=' | '%=' | '<<=' | '>>=' | '>>>=' | '&=' | '^='
-                                | '|=' | '&&=' | '||=' | '??=' | 'and_eq' | 'xor_eq' | 'or_eq';
-@@ -188,6 +190,16 @@ parse TowerExpression |= 'bytesof' '(' $value:TowerExpression ')'
- // flow and lowering see ordinary nested conditionals.
- parse TowerElseIf = $statement:CoreIf;
- parse CoreIf |= 'if' $condition:CoreOperand $body:CoreBlock 'else' $otherwise:TowerElseIf;
-+// Exits name their guard after the exit: `return -1 if count == 0;`,
-+// `continue unless found;`. `try value;` returns a call's error code unless it
-+// is zero. The checker expands these to the conditionals, locals and cleanup
-+// they spell.
-+parse TowerExitGuard = 'if' | 'unless';
-+parse TowerExitStatement = 'return' $result:TowerExpression TowerExitGuard $condition:TowerExpression ';'
-+                         | 'return' TowerExitGuard $condition:TowerExpression ';'
-+                         | 'break' TowerExitGuard $condition:TowerExpression ';'
-+                         | 'continue' TowerExitGuard $condition:TowerExpression ';'
-+                         | 'try' $value:TowerExpression ';';
- // Reuse the ordinary conditional and block grammar. At module scope the
- // selected block contributes declarations to its enclosing module.
- parse TowerConditionalDeclaration = 'comptime' $selection:CoreIf;
-@@ -195,7 +207,8 @@ parse Attribute = '[' $value:CoreMetadataOperand ']';
- parse Statement = CoreDeclare | CoreBlock | CoreIf | CoreLoop | CoreBreak | CoreContinue | CoreFunction
-                  | CoreReturn | CoreStruct | CoreEnum | CoreExternal | CoreExport
-                  | TowerMatch | TowerWhile | TowerFor | TowerForeach | TowerDefer
--                 | TowerExpressionStatement | CoreAttributed | TowerTest | TowerConditionalDeclaration;
-+                 | TowerExpressionStatement | CoreAttributed | TowerTest | TowerConditionalDeclaration
-+                 | TowerExitStatement;
- // Counted traversal expands to the existing checked for-loop. The half-open
- // interval keeps the familiar lower-inclusive, upper-exclusive convention and
- // follows the expression evaluation rules of that loop: the start runs once and
+@@ -225,3 +225,17 @@ parse Statement |= 'for' '(' 'var' $name:Identifier ':' $type:CoreType '=' $star
+ // its type's constant.
+ fn maxof(T: type): T { return type_layout(T).max; }
+ fn minof(T: type): T { return type_layout(T).min; }
++
++// `==` and `!=` between a u8 pointer and a string literal compare the bytes
++// up to the terminating zero through this function. A null pointer equals
++// no string. Like every function of this module, it is emitted only when a
++// program calls it.
++fn text_equal(left: u8*, right: u8*): bool {
++    if left == null || right == null { return false; }
++    var i: usize = 0;
++    while left[i] == right[i] {
++        if left[i] == 0 { return true; }
++        i++;
++    }
++    return false;
++}

@@ -12,6 +12,8 @@ import semantic_values;
 import semantic_syntax_values;
 import semantic_attributes;
 import semantic_statements;
+import semantic_modules;
+import semantic_work_ids;
 import .library.work_budget_types;
 
 // Transient surface classifications on the same entities. These are eliminated
@@ -440,7 +442,41 @@ fn sem_surface_compound(op: u8*): bool {
     && !sem_equal(op, "<=") && !sem_equal(op, ">=");
 }
 
+fn sem_text_literal(c: SemanticContext*, n: void*): bool {
+    return sem_literal(c, n) && sem_tokens(c, sem_surface_unwrap(n))[0] == b'"';
+}
+
+// A u8 pointer compared with a string literal compares their bytes through
+// the visible `text_equal`; without one, pointers compare as addresses.
+fn sem_text_comparison(c: SemanticContext*, n: void*, left: void*, right: void*, op: u32): bool {
+    if op != OEq && op != ONe { return false; }
+    var left_text = sem_text_literal(c, left);
+    var right_text = sem_text_literal(c, right);
+    if !left_text && !right_text { return false; }
+    var callee = sem_resolve(c, c.functions, n, "text_equal");
+    if !sem_ok(c) || callee == null { return false; }
+    var text = sem_type_new(c, SU8, 1, null);
+    var first = sem_operand(c, left_text ? right : left, null);
+    if !sem_ok(c) || !semantic_type_equal(&sem_get(first).type, text) { return false; }
+    var second = sem_operand(c, left_text ? left : right, text);
+    var call = sem_control_node(c, n, KCall);
+    var value = sem_node_result(c, n, KBinary);
+    if !sem_ok(c) || call == null || value == null { return false; }
+    var invoked = sem_get(call);
+    invoked.binding = callee;
+    sem_query_input(c, callee, convert(u32, SemanticQuery.Declaration));
+    sem_set_type(&invoked.type, sem_type_new(c, SBool, 0, null));
+    if !sem_push_checked(c, &invoked.items, left_text ? second : first) || !sem_push_checked(c, &invoked.items, left_text ? first : second) { return false; }
+    value.op = op;
+    value.left = call;
+    value.right = sem_control_literal(c, n, 1);
+    sem_set_type(&value.type, sem_type_new(c, SBool, 0, null));
+    return sem_ok(c);
+}
+
 fn sem_surface_binary(c: SemanticContext*, n: void*, left: void*, right: void*, op: u32, expected_type: FoundationType*): void* {
+    if sem_text_comparison(c, n, left, right, op) { return sem_surface_expected(c, n, expected_type); }
+    if !sem_ok(c) { return n; }
     var value = sem_node_result(c, n, KBinary);
     if value == null { return default; }
     value.op = op;

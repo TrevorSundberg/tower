@@ -6,7 +6,15 @@ with the platform `sha256sum` command and returns the compiler path. There is
 no installer, unpacking step, bootstrap cache or Python dependency on this path.
 `TOWER_BOOTSTRAP_COMPILER` remains an explicit development override.
 
-The Linux x64 development pin adds guarded exits, `try` and `?? return`.
+The Linux x64 development pin compares a `u8*` with a string literal by
+content and emits the Tower language module's functions only when called.
+The second LLVM 19 build's runtime IR differed from the first's only in
+local names, which follow function indices, because the first build's
+compiler still emitted every language function. A clean successor built by
+the packaged second build matched it exactly. The compiler SHA-256 is
+`f60557c1ee8be0b5d8396303f856d911a967837f00eb62bbf07e0a21f60533c5`.
+
+The preceding Linux x64 development pin adds guarded exits, `try` and `?? return`.
 Two successive LLVM 19 builds produced identical distributions, and a clean
 successor built by the packaged pin matched them. The compiler SHA-256 is
 `a4f54b778933502bd50df0ccd2ffdd76a5cc7e8061ed40c2e14a721f74018556`.

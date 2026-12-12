@@ -1,0 +1,25 @@
+import tower;
+
+// == and != between a u8 pointer and a string literal compare the bytes up
+// to the terminating zero, on either side. A null pointer equals no string.
+fn kind(name: u8*): i32 {
+    return 1 if name == "convert";
+    return 2 if "bits" == name;
+    return 3 if name == "";
+    return 0;
+}
+
+var buffer: u8[8] = {b'b', b'i', b't', b's', 0, 0, 0, 0};
+print(kind("convert"));
+print(kind(&buffer[0]));
+print(kind(""));
+print(kind("conver"));
+print(kind("converts"));
+print(kind(null));
+var same: u8* = "convert";
+print(same == "convert");
+print(same != "bits");
+print(same != "convert");
+// Two pointers still compare as addresses.
+var copy: u8* = same;
+print(copy == same);

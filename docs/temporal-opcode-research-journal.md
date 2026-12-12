@@ -219686,3 +219686,39 @@ across Graph and Fast, including all five previously rejected insertions.
 The first Fast insertion reused 21,622 guest operations, dispatched 3,164
 and added 17 writes. Identical input dispatched zero. Undo retired 17 writes.
 This scene uses the repository's C# prediction fixture.
+### Comparing u8 pointers with string literals
+
+Implemented on 2026-12-12. `==` and `!=` between a `u8*` and a string
+literal now compare the bytes up to the terminating zero, through
+`text_equal`. That function is ordinary Tower code at the end of
+`tower.tower`, and the checker finds it by name lookup from the use site.
+Before this change, no Tower source compared a pointer with a literal, so
+the new meaning changes no existing program. The audit counted 3,092 calls
+to string equality helpers such as `sem_equal(name, "convert")`.
+
+Functions owned by the Tower language module (the module that declares
+`maxof`) are now needed only when a call demands them, as the implicit
+conversions already were. So `text_equal` costs a program that does not
+compare strings only its declaration: 2.782G against 2.785G instructions
+for a two-line program.
+
+Fixed with it: b5e3cceed broke compile-time globals in any program that
+contained a guarded exit. The source binding proof marks a statement kind
+it does not know as "binding incomplete". `TowerExitStatement` was not
+on its list, so `var Digits: type = u8[Count]` failed with "binding is
+mutable, escaped or lacks an initializer". That is how `text_equal`, when
+first written with `return false if ...`, broke `library/decimal_text`
+during the compiler build. The exit statement only holds expressions,
+which the scan already walks for writes, so it is now on that list.
+`statement_forms.tower` sizes its array with a global to keep that
+covered, and `text_equal` uses plain `if` statements until the fixed
+compiler is the pin.
+
+Evidence: `tests/text_equality.tower` gives the same output in the
+interpreter, the fast interpreter, a native executable and a Foundation
+round trip. It covers a literal on either side, an empty literal,
+prefixes, a null pointer, `!=`, and two pointers still comparing as
+addresses. The operators Node test runs it at both widths and under LLVM.
+A Foundation-only program keeps comparing pointers as addresses.
+The seven raw linker image digests change with `tower.tower` and are
+refreshed from the qualification run's actual digests.

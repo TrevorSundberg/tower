@@ -104,7 +104,7 @@ fn sem_source_scan(c: SemanticContext*, job: SemanticKnownWork*, node: void*, de
             && !sem_is(node, "TowerExpressionStatement") && !sem_is(node, "CoreCallStatement")
             && !sem_is(node, "CoreReturn") && !sem_is(node, "CoreBreak")
             && !sem_is(node, "CoreContinue") && !sem_is(node, "CoreStruct")
-            && !sem_is(node, "CoreEnum") {
+            && !sem_is(node, "CoreEnum") && !sem_is(node, "TowerExitStatement") {
             job.binding_incomplete = true;
         }
     }

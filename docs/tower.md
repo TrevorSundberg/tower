@@ -1040,6 +1040,26 @@ Source formatting and editor completion retain their source names. No destructor
 inference, ownership transfer rule, new Foundation opcode or backend ABI is added.
 Existing component, frame-size and nesting budgets still apply.
 
+## Comparing with string literals
+
+`==` and `!=` between a `u8*` and a string literal compare the bytes up to
+the terminating zero, with the literal on either side. A null pointer equals
+no string. Two pointers that are not both literals still compare as
+addresses.
+
+```tower
+fn kind(name: u8*): i32 {
+    return 1 if name == "convert";
+    return 2 if "bits" == name;
+    return 0;
+}
+```
+
+The comparison calls `text_equal(left, right)` from `tower.tower`, an
+ordinary Tower function found by the usual name lookup, so a module that
+imports only `foundation` keeps address comparison. Functions of the Tower
+language module are emitted only when a program calls them.
+
 ## Guarded exits, try and `?? return`
 
 ```tower

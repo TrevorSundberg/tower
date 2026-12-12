@@ -169,7 +169,14 @@ fn sem_implicit_marked(c: SemanticContext*, spelling: void*): bool {
 }
 
 // Candidates are pairs of a declaration and its marker value.
+// The module that declares maxof supplies Tower's language functions.
+fn sem_language_module(c: SemanticContext*): void* {
+    var owners: void*[2] = default;
+    return sem_text_owners(c.templates, "maxof", &owners[0], countof(owners)) == 1 ? owners[0] : null;
+}
+
 fn sem_implicit_collect(c: SemanticContext*): void {
+    c.language_module = sem_language_module(c);
     if c.attribute_sources == null || !sem_ok(c) { return; }
     c.implicit_marker = sem_implicit_prelude_marker(c);
     if c.implicit_marker == null { return; }
@@ -189,6 +196,7 @@ fn sem_implicit_collect(c: SemanticContext*): void {
 }
 
 fn sem_implicit_candidate(c: SemanticContext*, subject: void*): bool {
+    if c.language_module != null && sem_owner(c, subject) == c.language_module { return true; }
     if c.implicit_conversions == null { return false; }
     for (var i: usize = 0; i < c.implicit_conversions.length; i += 2) {
         if c.implicit_conversions.data[i] == subject { return true; }

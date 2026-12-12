@@ -237,5 +237,7 @@ struct SemanticContext {
     // the type prelude's ImplicitConversion struct that identifies them.
     implicit_conversions: vector(void*)*;
     implicit_marker: void*;
+    // The Tower language module, whose functions are emitted only when called.
+    language_module: void*;
     shader: SemanticShaderProtocol;
 }
