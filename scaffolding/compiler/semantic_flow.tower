@@ -108,7 +108,7 @@ fn sem_flow_node(result: SemanticFlow*, node: void*, depth: usize): u32 {
     if value.kind == KBlock || value.kind == KProgram {
         var flow = FlowNext;
         var labeled = false;
-        for(var i: usize = 0; i < value.items.length; i++) {
+        for (var i = 0 .. value.items.length) {
             var item = value.items.data[i];
             var child = sem_get(item);
             if child != null && child.kind == KLabel {
@@ -175,7 +175,7 @@ export fn sem_flows_pump(c: SemanticContext*): SemanticPumpResult {
     // rebuilding a two-term archetype plan adds no information to this pass.
     sem_require(c.flow_results != null && entity_query_count(c.flow_results) == c.flow_count);
     var owner = bits(SemanticFlow*, entity_component_data(entity_query_at(c.flow_results, 0))).subject;
-    for(var index: usize = 0; index < c.flow_count; index++) {
+    for (var index = 0 .. c.flow_count) {
         var result = bits(SemanticFlow*, entity_component_data(entity_query_at(c.flow_results, index)));
         if result.ordinal == 0 { owner = result.subject; break; }
     }
@@ -198,14 +198,14 @@ export fn sem_flows_pump(c: SemanticContext*): SemanticPumpResult {
     if error != WorkBudgetError.None { sem_flow_resource(c, owner, error); return SemanticPumpResult.Failed; }
     jobs.length = c.flow_count;
     fill(jobs.data, 0, jobs.length * sizeof(SemanticFlow*));
-    for(var index: usize = 0; index < c.flow_count; index++) {
+    for (var index = 0 .. c.flow_count) {
         var result = bits(SemanticFlow*, entity_component_data(entity_query_at(c.flow_results, index)));
         sem_require(result.ordinal < jobs.length && jobs.data[result.ordinal] == null);
         jobs.data[result.ordinal] = result;
     }
     // Archetype/row order is an execution detail. Demand, admission and errors
     // retain the source ordinal recorded when each dependency query was created.
-    for(var i: usize = 0; i < c.flow_count; i++) {
+    for (var i = 0 .. c.flow_count) {
         var result = jobs.data[i];
         if !sem_query_check(c, result.subject, work_demand(&c.queries, work_find(&c.queries, result.subject, FlowQuery, 0))) {
             return SemanticPumpResult.Failed;
@@ -283,7 +283,7 @@ export fn sem_flows(c: SemanticContext*): void {
         var message: u8* = "Flow is waiting for an unfinished compiler query";
         if found {
             message = "Flow dependency cycle";
-            for(var i: usize = 0; i < cycle.length; i++) {
+            for (var i = 0 .. cycle.length) {
                 message = sem_cat(c, message, i == 0 ? ": " : " -> ");
                 if !sem_ok(c) { return; }
                 message = sem_cat(c, message, sem_position_text(c, work_task(&c.queries, cycle.data[i]).subject));

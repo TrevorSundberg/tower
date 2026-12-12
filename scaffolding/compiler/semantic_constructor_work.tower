@@ -126,7 +126,7 @@ fn sem_constructor_state(c: SemanticContext*, node: void*): SemanticConstructor*
 
 fn sem_constructor_dispose(c: SemanticContext*): void {
     if c.type_constructors == null { return; }
-    for(var i: usize = 0; i < entity_query_count(c.type_constructors); i++) {
+    for (var i = 0 .. entity_query_count(c.type_constructors)) {
         var result = bits(SemanticConstructor*, entity_component_data(entity_query_at(c.type_constructors, i)));
         *result = default;
     }
@@ -205,7 +205,7 @@ fn sem_constructor_wrapper_definition(c: SemanticContext*, definition: void*): v
         var parameters = sem_collect(c, sem_member(definition, "params"), "CoreParameter");
         if !sem_ok(c) { return null; }
         var numeric = false;
-        for(var i: usize = 0; i < parameters.length; i++) {
+        for (var i = 0 .. parameters.length) {
             var parameter = parameters.data[i];
             // A formal callee is a value binding, not the same-named module fn.
             var parameter_name = sem_identifier(c, sem_member(parameter, "name"));
@@ -217,7 +217,7 @@ fn sem_constructor_wrapper_definition(c: SemanticContext*, definition: void*): v
             // This bounded path admits source-bound scalar parameter types.
             // Dependent/structural parameter signatures keep ordinary execution.
             if sem_resolve(c, c.types, annotation, type_name) == null { return null; }
-            for(var j: usize = 0; j < parameters.length; j++) {
+            for (var j = 0 .. parameters.length) {
                 var parameter_name = sem_identifier(c, sem_member(parameters.data[j], "name"));
                 if !sem_ok(c) { return null; }
                 if generic_type_parameter(c.generics, definition, j)
@@ -266,7 +266,7 @@ fn sem_constructor_roots(c: SemanticContext*, result: SemanticDeclaration*, scan
     if work.phase == SemanticConstructorPhase.Parameters {
         var parameters = sem_collect(c, sem_member(work.definition, "params"), "CoreParameter");
         if !sem_ok(c) { return; }
-        for(var i: usize = 0; i < parameters.length; i++) {
+        for (var i = 0 .. parameters.length) {
             if !generic_type_parameter(c.generics, work.definition, i) {
                 sem_declaration_scan_push(c, scan, sem_member(parameters.data[i], "type"), true);
             }
@@ -292,7 +292,7 @@ fn sem_constructor_roots(c: SemanticContext*, result: SemanticDeclaration*, scan
     if definition == null || args.length != generic_parameter_count(c.generics, definition) { return; }
     var parameters = sem_collect(c, sem_member(definition, "params"), "CoreParameter");
     if !sem_ok(c) { return; }
-    for(var i: usize = 0; i < args.length; i++) {
+    for (var i = 0 .. args.length) {
         var type = generic_type_parameter(c.generics, definition, i);
         if !type { sem_declaration_scan_push(c, scan, sem_member(parameters.data[i], "type"), true); }
         if type { sem_declaration_scan_push(c, scan, args.data[i], true); }
@@ -335,7 +335,7 @@ fn sem_constructor_step(c: SemanticContext*, result: SemanticDeclaration*): bool
         var parameters = sem_collect(c, sem_member(work.definition, "params"), "CoreParameter");
         if !sem_ok(c) { return false; }
         work.phase = SemanticConstructorPhase.Call;
-        for(var i: usize = 0; i < parameters.length; i++) {
+        for (var i = 0 .. parameters.length) {
             if generic_type_parameter(c.generics, work.definition, i) { continue; }
             var type = sem_type(c, sem_member(parameters.data[i], "type"));
             if !sem_ok(c) { return false; }

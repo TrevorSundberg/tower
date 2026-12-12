@@ -247,7 +247,7 @@ fn sem_stage_wave(T: type, c: SemanticContext*, jobs: T**, count: usize, view: v
         entity_stage_hold_result, entity_stage_publish_result, entity_stage_discard, entity_view_close, cancel);
     if error == WorkBudgetError.None { return true; }
     if cause == WorkBudgetError.None {
-        for(var i: usize = 0; i < count; i++) {
+        for (var i = 0 .. count) {
             var result = jobs[i];
             if result.resource.error != WorkBudgetError.None {
                 sem_restore_resource(c, result.resource.error, &result.error, result.resource.offset);

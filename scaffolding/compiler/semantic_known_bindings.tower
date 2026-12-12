@@ -122,7 +122,7 @@ fn sem_known_surface(node: void*): bool {
 fn sem_known_inputs(c: SemanticContext*, expression: void*, pending: vector(void*)*): bool {
     pending.length = 0;
     if !sem_push_checked(c, pending, expression) { return default; }
-    for(var index: usize = 0; index < pending.length; index++) {
+    for (var index = 0 .. pending.length) {
         var node = pending.data[index];
         if node == null { continue; }
         var value = sem_get(node);
@@ -157,13 +157,13 @@ export fn sem_known_infer(c: SemanticContext*): void {
     var nodes = sem_list(c);
     if !sem_ok(c) { return; }
     var root = sem_get(c.program.root);
-    for(var index: usize = 0; index < root.items.length; index++) {
+    for (var index = 0 .. root.items.length) {
         sem_known_register(c, root.items.data[index], null, index);
         if !sem_ok(c) { return; }
     }
     var kind = sem_known_kind(c);
     var count: usize = 0;
-    for(var index: usize = 0; index < c.program.functions.length; index++) {
+    for (var index = 0 .. c.program.functions.length) {
         var function = c.program.functions.data[index];
         var block = index == 0 ? function : sem_get(function).body;
         if block != null { sem_known_job(c, kind, function, block, index == 0 ? null : function, count++, SemanticKnownAction.Scan); }
@@ -196,7 +196,7 @@ export fn sem_known_infer(c: SemanticContext*): void {
     var scan_kind = kind;
     kind = sem_known_kind(c);
     count = 0;
-    for(var index: usize = 0; index < root.items.length; index++) {
+    for (var index = 0 .. root.items.length) {
         var subject = root.items.data[index];
         var value = sem_get(subject);
         if value == null || value.kind == KFunction || value.kind == KType || value.kind == KLabel { continue; }
@@ -271,7 +271,7 @@ export fn sem_known_publish(c: SemanticContext*): void {
     if !sem_ok(c) { return; }
     var kind = sem_known_kind(c);
     var count: usize = 0;
-    for(var index: usize = 0; index < c.program.functions.length; index++) {
+    for (var index = 0 .. c.program.functions.length) {
         var function = c.program.functions.data[index];
         var block = index == 0 ? function : sem_get(function).body;
         if block != null { sem_known_job(c, kind, function, block, function, count++, SemanticKnownAction.Publish); }

@@ -247,7 +247,7 @@ fn format_semantic_name(f: FormatEngine*, entity: void*, fallback: vector(u8)*):
                 if !original.failed {
                     original.text.length = syntax_identifier_decode_in_place(original.text.data, original.text.length);
                     var same = original.text.length < fallback.length;
-                    for(var i: usize = 0; i < original.text.length; i++) {
+                    for (var i = 0 .. original.text.length) {
                         same &&= original.text.data[i] == fallback.data[i];
                     }
                     same &&= fallback.data[original.text.length] == 64;
@@ -273,7 +273,7 @@ fn format_semantic_name(f: FormatEngine*, entity: void*, fallback: vector(u8)*):
 fn format_type_binding(f: FormatEngine*, t: FoundationType*): FoundationNode* {
     if f.source_names || f.type_scope == null || t.record != null { return null; }
     var program = format_foundation(f, f.type_scope);
-    for(var i: usize = 0; i < f.type_prefix; i++) {
+    for (var i = 0 .. f.type_prefix) {
         var declaration = format_foundation(f, program.items.data[i]);
         if declaration.kind == KType && declaration.global && declaration.type.record == null
             && declaration.type.pointers == 0 && declaration.type.scalar == t.scalar
@@ -458,7 +458,7 @@ fn format_expression_body(f: FormatEngine*, entity: void*): void {
         format_text(f, "init(");
         format_type(f, &n.type);
         format_text(f, ", { ");
-        for(var index: usize = 0; index < n.items.length; index++) {
+        for (var index = 0 .. n.items.length) {
             if index != 0 { format_text(f, ", "); }
             var field = format_foundation(f, n.items.data[index]);
             if n.type.scalar == SArray { format_unsigned(f, convert(u64, field.index)); }
@@ -771,14 +771,14 @@ fn format_statement_body(f: FormatEngine*, entity: void*): void {
         }
         format_text(f, ";");
         if f.stage_count != 0 && n.attributes.length != 0 {
-            for (var i: usize = 0; i < f.stage_count; i++) {
+            for (var i = 0 .. f.stage_count) {
                 var stage = &f.stage_literals[i];
                 if stage.declaration != entity { continue; }
                 format_text(f, "\n"); format_identifier(f, &n.name); format_text(f, ".data = ");
                 format_escape(f, stage.text, stage.length, 39); format_text(f, ";\n");
                 format_identifier(f, &n.name); format_text(f, ".size = ");
                 format_unsigned(f, convert(u64, stage.length)); format_text(f, ";");
-                for (var j: usize = 0; j < stage.header_size; j++) {
+                for (var j = 0 .. stage.header_size) {
                     format_text(f, "\n"); format_identifier(f, &n.name); format_text(f, ".header[");
                     format_unsigned(f, convert(u64, j)); format_text(f, "] = ");
                     format_unsigned(f, convert(u64, stage.header[j])); format_text(f, ";");
@@ -853,7 +853,7 @@ fn format_statement_body(f: FormatEngine*, entity: void*): void {
     }
     if format_is_Function(n) {
         if n.external && n.attributes.length != 0 {
-            for (var i: usize = 0; i < f.stage_count; i++) {
+            for (var i = 0 .. f.stage_count) {
                 var stage = &f.stage_literals[i];
                 if stage.declaration != entity { continue; }
                 // The target supplied the implementation of this checked byte

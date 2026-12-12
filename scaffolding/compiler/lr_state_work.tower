@@ -88,7 +88,7 @@ export fn lr_states_create_parallel_result(analysis: LRAnalysis*, anchor: void*,
     var results: work_vector(LRItems*);
     work_vector_init(LRItems*, &results);
     defer {
-        for(var i: usize = 0; i < results.length; i++) { lr_items_destroy(results.data[i]); }
+        for (var i = 0 .. results.length) { lr_items_destroy(results.data[i]); }
         work_vector_dispose(LRItems*, &results);
     }
     var ok = true;
@@ -143,7 +143,7 @@ export fn lr_states_create_parallel_result(analysis: LRAnalysis*, anchor: void*,
             if kind == null { return null; }
             *error = entity_register_stage_result(kind, sizeof(LRStateTask), alignof(LRStateTask), 0, 0);
             if *error != WorkBudgetError.None { return null; }
-            for(var i: usize = 0; i < capacity; i++) {
+            for (var i = 0 .. capacity) {
                 nodes[i] = lr_work_node_result(owner, error);
                 if nodes[i] == null { return null; }
                 jobs[i] = bits(LRStateTask*, entity_component_data(entity_component_add_result(nodes[i], kind, error)));
@@ -187,14 +187,14 @@ export fn lr_states_create_parallel_result(analysis: LRAnalysis*, anchor: void*,
         *error = compiler_kernel_dispatch_admitted_result(pool, &jobs[0], count, admission.extra);
         entity_view_close(view);
         if *error != WorkBudgetError.None { return null; }
-        for(var i: usize = 0; i < count; i++) {
+        for (var i = 0 .. count) {
             if !work_finish(&graph, &jobs[i].ticket, jobs[i].resource_error == WorkBudgetError.None) { ok = false; }
         }
         if !ok { *error = lr_work_error(&graph); return null; }
-        for(var i: usize = 0; i < count; i++) {
+        for (var i = 0 .. count) {
             if jobs[i].resource_error != WorkBudgetError.None { *error = jobs[i].resource_error; return null; }
         }
-        for(var i: usize = 0; i < results.length; i++) {
+        for (var i = 0 .. results.length) {
             var items = results.data[i];
             results.data[i] = null;
             if !ok { lr_items_destroy(items); continue; }

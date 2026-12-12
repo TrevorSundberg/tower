@@ -308,7 +308,7 @@ links: work_vector(LRPropagationLink)*): WorkBudgetError {
     var state = value.states.data[state_index];
     var output: LRLinkOutput = default;
     output.links = links;
-    for(var i: usize = 0; i < state.items.values.length; i++) {
+    for (var i = 0 .. state.items.values.length) {
         var item = &state.items.values.data[i];
         if !lr_kernel(value.analysis, item) {
             continue;
@@ -346,7 +346,7 @@ actions: work_vector(LRAction)*, scratch: WorkArena*): WorkBudgetError {
             if error != WorkBudgetError.None { return error; }
         }
     }
-    for(var index: usize = 0; index < state.items.values.length; index++) {
+    for (var index = 0 .. state.items.values.length) {
         var item = &state.items.values.data[index];
         if item.position == value.analysis.rules[item.rule].count {
             var ranges = &graph.nodes[state.base + index].ranges;
@@ -376,7 +376,7 @@ fn lr_lalr_prepare_action_growth(value: LRStates*, graph: LRPropagation*): WorkB
         foreach(var &edge in &state.edges) {
             if value.analysis.symbols[edge.symbol].nonterminal == lr_none() { needed++; }
         }
-        for(var i: usize = 0; i < state.items.values.length; i++) {
+        for (var i = 0 .. state.items.values.length) {
             var item = &state.items.values.data[i];
             if item.position != value.analysis.rules[item.rule].count { continue; }
             var count = graph.nodes[state.base + i].ranges.length;
@@ -403,7 +403,7 @@ fn lr_lalr_actions_result(value: LRStates*, graph: LRPropagation*): WorkBudgetEr
         var error = lr_lalr_prepare_action_growth(value, graph);
         if error != WorkBudgetError.None { return error; }
     }
-    for(var i: usize = 0; i < value.states.length; i++) {
+    for (var i = 0 .. value.states.length) {
         var error = lr_lalr_state_actions_result(value, graph, i, &value.states.data[i].actions);
         if error != WorkBudgetError.None { return error; }
     }
@@ -585,7 +585,7 @@ fn lr_states_propagation_items_result(value: LRStates*, constructs: bool, budget
     var pending = bits(usize*, scratch.data);
     var predictions = pending + maximum;
     var active = bits(u8*, predictions + rules);
-    for(var state_index: usize = 0; state_index < value.states.length; state_index++) {
+    for (var state_index = 0 .. value.states.length) {
         var state = value.states.data[state_index];
         fill(active, 0, state.items.values.length * sizeof(u8));
         // Each frozen LR(0) state contains at most one dot-zero item for a
@@ -593,12 +593,12 @@ fn lr_states_propagation_items_result(value: LRStates*, constructs: bool, budget
         // prediction visits need no repeated binary search or retained pointers.
         fill(predictions, ~convert(u8, 0), index_bytes);
         var queued: usize = 0;
-        for(var i: usize = 0; i < state.items.values.length; i++) {
+        for (var i = 0 .. state.items.values.length) {
             var item = &state.items.values.data[i];
             if item.position == 0 { predictions[item.rule] = i; }
             if lr_kernel(value.analysis, &state.items.values.data[i]) { active[i] = 1; pending[queued++] = i; }
         }
-        for(var at: usize = 0; at < queued; at++) {
+        for (var at = 0 .. queued) {
             var index = pending[at];
             var item = state.items.values.data[index];
             var source = state.base + index;
@@ -660,7 +660,7 @@ fn lr_states_propagation_items_result(value: LRStates*, constructs: bool, budget
                 }
             }
             var targets = grouped ? 1 : productions.length;
-            for(var target: usize = 0; target < targets; target++) {
+            for (var target = 0 .. targets) {
                 var production = productions.data[target];
                 var local = predictions[production];
                 if local == lr_none() { *error = WorkBudgetError.Invalid; return null; }
@@ -669,7 +669,7 @@ fn lr_states_propagation_items_result(value: LRStates*, constructs: bool, budget
                     *error = lr_propagation_edge_result(graph, source, destination);
                     if *error != WorkBudgetError.None { return null; }
                 }
-                for(var i: usize = 0; i < suffix.count; i++) {
+                for (var i = 0 .. suffix.count) {
                     var range = &value.analysis.suffix.ranges.data[suffix.begin + i];
                     *error = range.first == LRTokenPropagation ? lr_propagation_edge_result(graph, source, destination)
                         : lr_propagation_seed_result(graph, destination, range.first, range.last);
@@ -697,7 +697,7 @@ fn lr_states_lalr_owned_result(value: LRStates*, constructs: bool, budget: WorkB
         var cache = bits(LRKernelClosure**, storage.data);
         fill(cache, 0, count * sizeof(LRKernelClosure*));
         error = lr_states_lalr_cached_result(value, constructs, cache, count);
-        for(var i: usize = 0; i < count; i++) { lr_kernel_closure_destroy(cache[i]); }
+        for (var i = 0 .. count) { lr_kernel_closure_destroy(cache[i]); }
         return error;
     }
     var graph = lr_states_propagation_items_result(value, constructs, budget, &error);

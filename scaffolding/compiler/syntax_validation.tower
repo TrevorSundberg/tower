@@ -309,7 +309,7 @@ fn syntax_validation_imports(value: SyntaxValidation*): bool {
             return false;
         }
         var rule = &value.rules[index];
-        for(var alternative: usize = 0; alternative < rule.count; alternative++) {
+        for (var alternative = 0 .. rule.count) {
             var sequence = syntax_validation_node(value, rule.alternatives[alternative]);
             var item: usize = 0;
             var aliased = false;

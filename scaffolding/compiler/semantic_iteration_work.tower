@@ -51,7 +51,7 @@ fn sem_iteration_resolution_check(c: SemanticContext*, result: SemanticIteration
     if result.definition != null {
         var count = generic_parameter_count(c.generics, result.definition);
         var runtime: usize = 0;
-        for(var i: usize = 0; i < count; i++) {
+        for (var i = 0 .. count) {
             if !generic_type_parameter(c.generics, result.definition, i) { runtime++; }
         }
         if runtime != IterationParameterCount {

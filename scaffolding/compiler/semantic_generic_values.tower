@@ -169,7 +169,7 @@ fn generic_view_dependent(a: GenericAnalysis*, node: void*, bindings: GenericBin
             return true;
         }
     }
-    for(var i: usize = 0; i < sem_child_count(node); i++) {
+    for (var i = 0 .. sem_child_count(node)) {
         if generic_view_dependent(a, sem_child(node, i), bindings, next) {
             return true;
         }
@@ -325,7 +325,7 @@ fn generic_record(a: GenericAnalysis*, source: GenericInfo*, depth: usize): Gene
             return null;
         }
         var bindings: GenericBinding* = null;
-        for(var i: usize = 0; i < parameters.length; i++) {
+        for (var i = 0 .. parameters.length) {
             var binding = bits(GenericBinding*, sem_allocate(a.context, sizeof(GenericBinding)));
             if !sem_ok(a.context) { return default; }
             binding.parameter = parameters.data[i];
@@ -701,7 +701,7 @@ fn generic_format_substitutions(a: GenericAnalysis*, node: void*, bindings: Gene
         return result;
     }
     var result: FormatSubstitution* = null;
-    for(var i: usize = 0; i < sem_child_count(node); i++) {
+    for (var i = 0 .. sem_child_count(node)) {
         var child = generic_format_substitutions(a, sem_child(node, i), bindings, next);
         if child != null {
             var last = child;

@@ -198,7 +198,7 @@ export fn sem_layout_execute(c: SemanticContext*): usize {
             var type = sem_get(result.subject);
             type.size = result.size;
             type.alignment = result.alignment;
-            for(var field: usize = 0; field < result.offsets.length; field++) {
+            for (var field = 0 .. result.offsets.length) {
                 sem_get(type.items.data[field]).byte_offset = result.offsets.data[field];
             }
         } else {

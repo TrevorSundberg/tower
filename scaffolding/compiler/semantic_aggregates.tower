@@ -97,7 +97,7 @@ fn sem_aggregate_function(c: SemanticContext*, subject: void*): void {
     if !sem_ok(c) { return; }
     var prelude = sem_control_node(c, subject, KBlock);
     if prelude == null { return; }
-    for(var j: usize = 0; j < function.parameters.length; j++) {
+    for (var j = 0 .. function.parameters.length) {
         var original = function.parameters.data[j];
         var parameter = sem_get(original);
         if !semantic_aggregate(&parameter.type) { continue; }

@@ -51,16 +51,16 @@ fn parser_structure_same(left: void*, right: void*): bool {
         || names != lr_grammar_name_count(right) { return false; }
     var a = lr_grammar_rule_data(left);
     var b = lr_grammar_rule_data(right);
-    for(var i: usize = 0; i < rules; i++) {
+    for (var i = 0 .. rules) {
         if a[i].owner != b[i].owner || a[i].begin != b[i].begin || a[i].count != b[i].count
             || a[i].precedence != b[i].precedence || a[i].associativity != b[i].associativity { return false; }
     }
     var x = lr_grammar_symbol_data(left);
     var y = lr_grammar_symbol_data(right);
-    for(var i: usize = 0; i < symbols; i++) {
+    for (var i = 0 .. symbols) {
         if x[i].nonterminal != y[i].nonterminal || x[i].first != y[i].first || x[i].last != y[i].last { return false; }
     }
-    for(var i: usize = 0; i < names; i++) {
+    for (var i = 0 .. names) {
         if lr_grammar_name_order(left, i) != lr_grammar_name_order(right, i) { return false; }
         var first = lr_grammar_name(left, i);
         var second = lr_grammar_name(right, i);

@@ -89,7 +89,7 @@ fn sem_direct_shader_globals(c: SemanticContext*): void {
     var products = sem_table(c);
     var globals = sem_list(c);
     if !sem_ok(c) { return; }
-    for (var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         var request = bits(SemanticShaderUse*, entity_component_data(entity_query_at(c.shader.uses, i)));
         var ref = sem_get(request.source);
         if ref.kind == KOperand {
@@ -137,5 +137,5 @@ fn sem_direct_shader_globals(c: SemanticContext*): void {
     // statements, including a draw issued at module scope.
     count = globals.length;
     for (var i = root.items.length - count; i != 0; i--) { root.items.data[i + count - 1] = root.items.data[i - 1]; }
-    for (var i: usize = 0; i < count; i++) { root.items.data[i] = globals.data[i]; }
+    for (var i = 0 .. count) { root.items.data[i] = globals.data[i]; }
 }

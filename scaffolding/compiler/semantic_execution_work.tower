@@ -326,7 +326,7 @@ fn sem_executable_failure(c: SemanticContext*, subject: void*): bool {
 
 fn sem_executables_dispose(c: SemanticContext*): void {
     if c.executable_functions == null { return; }
-    for(var i: usize = 0; i < entity_query_count(c.executable_functions); i++) {
+    for (var i = 0 .. entity_query_count(c.executable_functions)) {
         var result = bits(SemanticExecutable*, entity_component_data(entity_query_at(c.executable_functions, i)));
         vector_dispose(&result.error);
         vector_dispose(&result.query_reads);

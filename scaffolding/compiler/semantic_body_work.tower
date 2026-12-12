@@ -333,7 +333,7 @@ fn sem_body_type_structure(c: SemanticContext*, n: void*, names: SemanticTable*)
     var pending = sem_list(c);
     if !sem_ok(c) { return default; }
     if !sem_push_checked(c, pending, n) { return default; }
-    for(var i: usize = 0; i < pending.length; i++) {
+    for (var i = 0 .. pending.length) {
         var node = pending.data[i];
         if sem_body_type_name(c, node, names) { return true; }
         // This walk is only for a type-role operand. Ordinary callable type
@@ -343,7 +343,7 @@ fn sem_body_type_structure(c: SemanticContext*, n: void*, names: SemanticTable*)
         if sem_member(node, "index") != null || sem_member(node, "count") != null {
             return true;
         }
-        for(var j: usize = 0; j < sem_child_count(node); j++) {
+        for (var j = 0 .. sem_child_count(node)) {
             if !sem_push_checked(c, pending, sem_child(node, j)) { return default; }
         }
     }
@@ -424,7 +424,7 @@ fn sem_body_tree(c: SemanticContext*, source: void*, nodes: vector(void*)*, name
                 }
             }
         }
-        for(var j: usize = 0; j < sem_child_count(node); j++) {
+        for (var j = 0 .. sem_child_count(node)) {
             if !sem_work_push(c, c.current, nodes, sem_child(node, j)) { return false; }
         }
     }
@@ -472,7 +472,7 @@ fn sem_body_sources(c: SemanticContext*, result: SemanticBodyWork*): void {
         if sem_is(node, "CoreDeclare") || sem_is(node, "CoreParameter") {
             sem_put(c, names, sem_identifier(c, sem_member(node, "name")), node);
         }
-        for(var j: usize = 0; j < sem_child_count(node); j++) { sem_push_checked(c, &pending, sem_child(node, j)); }
+        for (var j = 0 .. sem_child_count(node)) { sem_push_checked(c, &pending, sem_child(node, j)); }
     }
     pending.length = 0;
     if !sem_push_checked(c, &pending, body) { return; }
@@ -577,7 +577,7 @@ fn sem_body_sources(c: SemanticContext*, result: SemanticBodyWork*): void {
     if !sem_push_checked(c, &result.nodes, body) { return; }
     for(var i: usize = 1; i < result.nodes.length; i++) {
         var node = result.nodes.data[i];
-        for(var j: usize = 0; j < sem_child_count(node); j++) {
+        for (var j = 0 .. sem_child_count(node)) {
             if !sem_push_checked(c, &result.nodes, sem_child(node, j)) { return; }
         }
     }
@@ -629,7 +629,7 @@ export fn sem_body_sources_execute(c: SemanticContext*, batch: SemanticBodyWork*
     var ready: work_vector(SemanticBodyWork*) = default;
     var budget = compiler_world_work_budget(compiler_node_world(c.program.root));
     defer {
-        for(var job_index: usize = 0; job_index < ready.length; job_index++) { var result = ready.data[job_index]; result.context = null; }
+        for (var job_index = 0 .. ready.length) { var result = ready.data[job_index]; result.context = null; }
         if c.program.resource.error != WorkBudgetError.None { work_cancel(&c.queries); }
         work_vector_dispose(&ready);
     }
@@ -651,7 +651,7 @@ export fn sem_body_sources_execute(c: SemanticContext*, batch: SemanticBodyWork*
     var error: WorkBudgetError;
     var view = entity_view_open_result(c.program.root, &error);
     if view == null { sem_work_resource(c, ready.data[0].subject, error); return 0; }
-    for(var job_index: usize = 0; job_index < ready.length; job_index++) { var result = ready.data[job_index]; result.context = &context; }
+    for (var job_index = 0 .. ready.length) { var result = ready.data[job_index]; result.context = &context; }
     var receipt: WorkReservation = default;
     var extra: usize = 0;
     error = sem_workers_admit_result(c, ready.length, &receipt, &extra);
@@ -663,7 +663,7 @@ export fn sem_body_sources_execute(c: SemanticContext*, batch: SemanticBodyWork*
     // its input lifetime and invalidates the whole wave on dispatch failure.
     if !sem_stage_wave(c, ready.data, ready.length, view, error, ready.data[0].subject, sem_body_stage_cancel) { return 0; }
     var failing = false;
-    for(var job_index: usize = 0; job_index < ready.length; job_index++) { var result = ready.data[job_index];
+    for (var job_index = 0 .. ready.length) { var result = ready.data[job_index];
         if result.resource.error != WorkBudgetError.None {
             sem_restore_resource(c, result.resource.error, &result.error, result.resource.offset);
             return 0;
@@ -673,7 +673,7 @@ export fn sem_body_sources_execute(c: SemanticContext*, batch: SemanticBodyWork*
         failing ||= result.done;
     }
     if !sem_completion_reserve(c, ready.data, ready.length, failing) { return 0; }
-    for(var job_index: usize = 0; job_index < ready.length; job_index++) { var result = ready.data[job_index];
+    for (var job_index = 0 .. ready.length) { var result = ready.data[job_index];
         if !sem_work_finish(c, result.subject, &result.ticket, !result.done) { return 0; }
         result.ticket = default;
         result.kernel.kind = CompilerKernelKind.Body;
@@ -1774,7 +1774,7 @@ fn semantic_body_kernel(result: SemanticBodyWork*): void {
     result.surface = context.surface_expressions;
     result.has_defer = context.has_defer;
     if result.done && context.defer_order != null {
-        for(var i: usize = 0; i < context.defer_order.length; i++) {
+        for (var i = 0 .. context.defer_order.length) {
             sem_push_checked(&context, &result.captures, context.defer_order.data[i]);
         }
     }
@@ -1927,7 +1927,7 @@ fn sem_body_publish(c: SemanticContext*, result: SemanticBodyWork*): void {
             sem_push_checked(c, c.defer_order, captured);
         }
     }
-    for(var j: usize = 0; j < result.evaluations.length; j++) {
+    for (var j = 0 .. result.evaluations.length) {
         var evaluation = bits(SemanticEvaluation*, result.evaluations.data[j]);
         sem_push_checked(c, &c.evaluation_jobs, bits(void*, evaluation));
         if sem_ok(c) { sem_evaluation_request(c, evaluation); }
@@ -1986,10 +1986,10 @@ fn sem_body_lease(c: SemanticContext*, result: SemanticBodyWork*, pending: work_
     for(var index = result.cursor.next; index < end; index++) {
         if !sem_work_resource(c, result.subject, work_vector_push_result(pending, budget, sem_child(result.cursor.subject, index))) { return false; }
     }
-    for(var index: usize = 0; index < pending.length; index++) {
+    for (var index = 0 .. pending.length) {
         var node = pending.data[index];
         if !sem_work_resource(c, result.subject, entity_stage_lease_result(result.stage, node)) { return false; }
-        for(var child: usize = 0; child < sem_child_count(node); child++) {
+        for (var child = 0 .. sem_child_count(node)) {
             if !sem_work_resource(c, result.subject, work_vector_push_result(pending, budget, sem_child(node, child))) { return false; }
         }
     }
@@ -2007,14 +2007,14 @@ fn sem_body_wave(c: SemanticContext*, batch: SemanticBodyWork**, count: usize, f
     var budget = compiler_world_work_budget(compiler_node_world(c.program.root));
     defer {
         var staged = false;
-        for(var job_index: usize = 0; job_index < running.length; job_index++) { var result = running.data[job_index]; staged ||= result.stage != null; }
+        for (var job_index = 0 .. running.length) { var result = running.data[job_index]; staged ||= result.stage != null; }
         if staged {
             sem_stage_wave(c, running.data, running.length, null,
                 c.program.resource.error == WorkBudgetError.None ? sem_query_error(c) : c.program.resource.error,
                 running.data[0].subject, sem_body_stage_cancel);
         }
         if c.program.resource.error != WorkBudgetError.None { work_cancel(&c.queries); }
-        for(var job_index: usize = 0; job_index < running.length; job_index++) { var result = running.data[job_index]; result.context = null; }
+        for (var job_index = 0 .. running.length) { var result = running.data[job_index]; result.context = null; }
         work_vector_dispose(&running);
         work_vector_dispose(&lease_nodes);
     }
@@ -2048,7 +2048,7 @@ fn sem_body_wave(c: SemanticContext*, batch: SemanticBodyWork**, count: usize, f
     var error: WorkBudgetError;
     var view = entity_view_open_result(c.program.root, &error);
     if view == null { sem_work_resource(c, running.data[0].subject, error); return 0; }
-    for(var job_index: usize = 0; job_index < running.length; job_index++) { var result = running.data[job_index]; result.context = &context; }
+    for (var job_index = 0 .. running.length) { var result = running.data[job_index]; result.context = &context; }
     var receipt: WorkReservation = default;
     var extra: usize = 0;
     var dispatched = sem_workers_admit_result(c, active, &receipt, &extra);
@@ -2059,7 +2059,7 @@ fn sem_body_wave(c: SemanticContext*, batch: SemanticBodyWork**, count: usize, f
     if !sem_stage_wave(c, running.data, active, view, dispatched, running.data[0].subject, sem_body_stage_cancel) { return 0; }
     var failing = false;
     var joined_count = c.count;
-    for(var job_index: usize = 0; job_index < running.length; job_index++) { var result = running.data[job_index];
+    for (var job_index = 0 .. running.length) { var result = running.data[job_index];
         if result.resource.error != WorkBudgetError.None {
             sem_restore_resource(c, result.resource.error, &result.error, result.resource.offset);
             return 0;
@@ -2072,12 +2072,12 @@ fn sem_body_wave(c: SemanticContext*, batch: SemanticBodyWork**, count: usize, f
         failing ||= result.error.length != 0;
     }
     if !sem_completion_reserve(c, running.data, active, failing) { return 0; }
-    for(var i: usize = 0; i < active; i++) { sem_body_publish(c, running.data[i]); }
+    for (var i = 0 .. active) { sem_body_publish(c, running.data[i]); }
     if !sem_ok(c) { return 0; }
     failing = false;
-    for(var job_index: usize = 0; job_index < running.length; job_index++) { var result = running.data[job_index]; failing ||= result.error.length != 0; }
+    for (var job_index = 0 .. running.length) { var result = running.data[job_index]; failing ||= result.error.length != 0; }
     if !sem_completion_reserve(c, running.data, active, failing) { return 0; }
-    for(var job_index: usize = 0; job_index < running.length; job_index++) { var result = running.data[job_index];
+    for (var job_index = 0 .. running.length) { var result = running.data[job_index];
         if result.done && !sem_work_finish(c, result.subject, &result.ticket, result.error.length == 0) { return 0; }
     }
     return active;
@@ -2217,7 +2217,7 @@ export fn sem_bodies_pump(c: SemanticContext*): SemanticPumpResult {
     if !sem_ok(c) || !work_ok(&c.queries) { return SemanticPumpResult.Failed; }
     // Release every worker claim before any coordinator continuation publishes
     // types or registers new producers. Waiting bodies retain their ECS cursor.
-    for(var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         var result = batch[i];
         if result.ticket.task == 0 { continue; }
         progress = true;
@@ -2227,7 +2227,7 @@ export fn sem_bodies_pump(c: SemanticContext*): SemanticPumpResult {
     }
     var preparing: vector(SemanticBodyWork*) = default;
     defer vector_dispose(&preparing);
-    for(var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         var result = batch[i];
         if result.done || result.preparation == 0 { continue; }
         var status = work_task(&c.queries, result.preparation).state;
@@ -2250,7 +2250,7 @@ export fn sem_bodies_pump(c: SemanticContext*): SemanticPumpResult {
     if !sem_ok(c) { return SemanticPumpResult.Failed; }
     var first_pending = maxof(usize);
     var failure: SemanticBodyWork* = null;
-    for(var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         var result = batch[i];
         if !result.done && result.preparation != 0 {
             if result.preparation_phase == SemanticBodyPreparation.Fallback

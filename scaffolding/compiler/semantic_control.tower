@@ -51,7 +51,7 @@ fn sem_control_names_from(c: SemanticContext*, roots: void**, count: usize): voi
         if !sem_ok(c) { return; }
         var pending = sem_list(c);
         if !sem_ok(c) { return; }
-        for(var i: usize = 0; i < count; i++) {
+        for (var i = 0 .. count) {
             if !sem_push_checked(c, pending, roots[i]) { return; }
         }
         loop {
@@ -257,7 +257,7 @@ fn sem_control_match_arm(c: SemanticContext*, state: SemanticMatchCursor*): bool
         if !sem_ok(c) { return false; }
     }
     var condition: void* = null;
-    for(var j: usize = 0; j < choices.length; j++) {
+    for (var j = 0 .. choices.length) {
         var syntax = choices.data[j];
         if sem_child_count(syntax) == 1 {
             syntax = sem_child(syntax, 0);

@@ -44,7 +44,7 @@ fn format_dependent_tokens(f: FormatEngine*, entity: void*, text: FormatResult*,
             return;
         }
     }
-    for(var i: usize = 0; i < entity_child_count(entity); i++) {
+    for (var i = 0 .. entity_child_count(entity)) {
         format_dependent_tokens(f, entity_child_at(entity, i), text, next);
     }
 }
@@ -75,7 +75,7 @@ fn format_dependent_list(f: FormatEngine*, entity: void*, label: u8*, separator:
         *count = *count + 1;
         return;
     }
-    for(var i: usize = 0; i < entity_child_count(entity); i++) {
+    for (var i = 0 .. entity_child_count(entity)) {
         format_dependent_list(f, entity_child_at(entity, i), label, separator, count, next);
     }
 }
@@ -230,7 +230,7 @@ fn format_dependent(f: FormatEngine*, entity: void*, depth: usize): void {
             return;
         }
     }
-    for(var i: usize = 0; i < entity_child_count(entity); i++) {
+    for (var i = 0 .. entity_child_count(entity)) {
         format_dependent(f, entity_child_at(entity, i), next);
     }
 }

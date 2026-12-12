@@ -97,7 +97,7 @@ fn sem_generic_body_work(c: SemanticContext*, subject: void*): SemanticGenericBo
 
 fn sem_generic_body_dispose(c: SemanticContext*): void {
     if c.generic_copies == null { return; }
-    for(var i: usize = 0; i < entity_query_count(c.generic_copies); i++) {
+    for (var i = 0 .. entity_query_count(c.generic_copies)) {
         var result = bits(SemanticGenericBodyWork*, entity_component_data(entity_query_at(c.generic_copies, i)));
         sem_require(result.request.stage == null);
         *result = default;

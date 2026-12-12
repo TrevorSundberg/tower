@@ -219018,3 +219018,31 @@ joins the compile-time Node test's stage rejections (portable and LLVM,
 both widths) and the native fixture diagnostics. With the check disabled,
 the Node case fails. All 110 programs that use `comptime` compile to the same
 Foundation, diagnostics and exit status.
+
+### Range loops in the checker, parser and formatter
+
+Implemented on 2026-12-12: 239 counted loops in the Language-owned compiler
+files changed from `for (var i: usize = 0; i < n; i++)` to
+`for (var i = 0 .. n)`. Four loops with a literal bound keep their type, as
+in `for (var i: usize = 0 .. 4)`, because `0 .. 4` alone would count in
+`i32`. Any other bound already has to be `usize` for the original comparison
+to type-check, so the counter keeps its type.
+
+Not converted:
+- 48 loops whose condition adds a clause, such as
+  `position < rule.count && nullable`;
+- bounds holding an operator that binds looser than `<`;
+- the test case directories, which may exercise the three-part loop on
+  purpose.
+
+The range form expands to the same three-part loop, re-reading the bound
+before each test.
+
+Evidence: compiled with the current pin from the old and new trees, the
+Foundation of the evaluation, interpreter, template and four parser units
+is byte-identical. The semantics and parser module units differ only in
+generated name numbers and diagnostic offsets. An earlier draft also
+rewrote compound conditions, and those units failed to compile with
+`Expected bool, got usize`, so the excluded forms are checked. Compiling
+the semantics unit went from 37,439,480,109 to 37,387,212,457 instructions
+(-0.14%), and `parser_work` from 37,488,000,338 to 37,433,765,701 (-0.14%).

@@ -138,7 +138,7 @@ fn generic_info_dependent(node: void*, component: void*, depth: usize): bool {
             return true;
         }
     }
-    for(var i: usize = 0; i < sem_child_count(node); i++) {
+    for (var i = 0 .. sem_child_count(node)) {
         if generic_info_dependent(sem_child(node, i), component, next) {
             return true;
         }
@@ -190,7 +190,7 @@ fn generic_type_inputs(a: GenericAnalysis*, node: void*, depth: usize): bool {
         sem_declaration_report(a.context, node);
         return sem_ok(a.context);
     }
-    for(var i: usize = 0; i < sem_child_count(node); i++) {
+    for (var i = 0 .. sem_child_count(node)) {
         if !generic_type_inputs(a, sem_child(node, i), depth + 1) { return false; }
     }
     return true;

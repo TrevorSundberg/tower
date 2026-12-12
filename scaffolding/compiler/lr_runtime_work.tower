@@ -123,7 +123,7 @@ export fn lr_runtime_create_work_result(source: LRStates*, anchor: void*, count:
     var results = bits(LRRuntimeResult*, result_storage.data);
     fill(results, 0, result_bytes);
     defer {
-        for(var i: usize = 0; i < source.states.length; i++) {
+        for (var i = 0 .. source.states.length) {
             if results[i].row != null { lr_row_destroy(results[i].row); }
             work_vector_dispose(&results[i].state.gotos);
         }
@@ -149,7 +149,7 @@ export fn lr_runtime_create_work_result(source: LRStates*, anchor: void*, count:
     defer parser_workers_close(&workers);
     if count > workers.pool.count { count = workers.pool.count; }
     var position: usize = 0;
-    for(var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         var node = lr_work_node_result(owner, error);
         if node == null { return null; }
         var job = bits(LRRuntimeTask*, entity_component_data(entity_component_add_result(node, kind, error)));
@@ -182,13 +182,13 @@ export fn lr_runtime_create_work_result(source: LRStates*, anchor: void*, count:
     entity_view_close(view);
     if *error != WorkBudgetError.None { return null; }
     var ok = true;
-    for(var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         if !work_finish(&graph, &jobs[i].ticket, jobs[i].success) { ok = false; }
     }
     if !ok { *error = graph.resource_error != WorkBudgetError.None ? graph.resource_error : WorkBudgetError.Invalid; return null; }
     // Consume each result in serial order. A later allocation failure cannot
     // replace an earlier grammar conflict; no partially built table escapes.
-    for(var i: usize = 0; i < source.states.length; i++) {
+    for (var i = 0 .. source.states.length) {
         var result = &results[i];
         if !result.success {
             *error = result.resource_error != WorkBudgetError.None ? result.resource_error : WorkBudgetError.Invalid;

@@ -482,7 +482,7 @@ fn sem_constructor_arguments(c: SemanticContext*, n: void*, definition: void*): 
     var step22 = sem_member(definition, "params");
     var parameters: vector(void*)* = sem_collect(c, step22, "CoreParameter");
     if !sem_ok(c) { return default; }
-    for(var i: usize = 0; i < args.length; i++) {
+    for (var i = 0 .. args.length) {
         if generic_type_parameter(c.generics, definition, i) {
             var step27 = sem_type(c, args.data[i]);
             var argument = sem_type_entity(c, step27, args.data[i]);
@@ -1040,7 +1040,7 @@ fn sem_function_type(c: SemanticContext*, owner: void*, result: FoundationType*,
         || !semantic_type_equal(&signature.element, result)
         || signature.parameters.length != parameters.length { continue; }
         var same = true;
-        for(var i: usize = 0; i < parameters.length; i++) {
+        for (var i = 0 .. parameters.length) {
             same &&= semantic_type_equal(&sem_get(signature.parameters.data[i]).type, &sem_get(parameters.data[i]).type);
         }
         if same { return &signature.type; }

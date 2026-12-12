@@ -64,7 +64,7 @@ test() {
     assert(slots[1].tag == 13 && slots[1].value == 70013 && slots[1].valid, "Aliased reads see earlier stores");
     var left = bits(u8*, &slots[0]);
     var right = bits(u8*, &slots[2]);
-    for(var i: usize = 0; i < sizeof(Sample); i++) {
+    for (var i = 0 .. sizeof(Sample)) {
         assert(left[i] == 165 && right[i] == 165, "Reset stays within the destination");
     }
 }

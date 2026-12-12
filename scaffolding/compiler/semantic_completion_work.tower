@@ -57,7 +57,7 @@ fn sem_work_take_query(c: SemanticContext*, ticket: WorkTicket*, query: u32): bo
 // a late ready-index allocation must not leave a successful prefix behind.
 fn sem_completion_reserve(T: type, c: SemanticContext*, jobs: T**, count: usize, failing: bool): bool {
     var needed = c.queries.ready.length;
-    for(var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         var result = jobs[i];
         if !sem_completion_ticket(c, result.subject, &result.ticket, &needed) { return false; }
     }

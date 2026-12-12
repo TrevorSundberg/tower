@@ -64,7 +64,7 @@ fn format_diagnostic_actual(f: FormatEngine*, input: SyntaxDiagnosticInput*): vo
 }
 
 fn format_diagnostic_literal(input: SyntaxDiagnosticInput*, id: u32): bool {
-    for(var i: usize = 0; i < input.literal_count; i++) {
+    for (var i = 0 .. input.literal_count) {
         if input.literals[i] == id {
             return true;
         }
@@ -136,7 +136,7 @@ fn format_diagnostic_context(input: SyntaxDiagnosticInput*, output: SyntaxDiagno
         }
         if include {
             var option = &input.options[i];
-            for(var j: usize = 0; j < option.count; j++) {
+            for (var j = 0 .. option.count) {
                 var index = option.contexts[j].production;
                 var row = format_diagnostic_production(input, index);
                 if row != null {

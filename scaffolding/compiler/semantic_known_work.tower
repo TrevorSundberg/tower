@@ -193,7 +193,7 @@ fn sem_known_storage_publish(result: SemanticKnownWork*): void {
             value.locals = update.locals;
             update.locals = default;
             if value.kind == KProgram || value.kind == KFunction {
-                for(var at: usize = 0; at < value.locals.length; at++) { sem_get(value.locals.data[at]).index = at; }
+                for (var at = 0 .. value.locals.length) { sem_get(value.locals.data[at]).index = at; }
             }
         }
     }
@@ -246,7 +246,7 @@ fn sem_known_jobs_begin(c: SemanticContext*, kind: void*, count: usize, query_ki
     fill(jobs.data, 0, count * sizeof(SemanticKnownWork*));
     // The coordinator already owns the kind's exact component index. Avoid a
     // redundant table plan just to copy those same stable payload pointers.
-    for(var index: usize = 0; index < count; index++) {
+    for (var index = 0 .. count) {
         var result = bits(SemanticKnownWork*, entity_component_data(entity_query_at(kind, index)));
         if result == null || result.ordinal >= count || jobs.data[result.ordinal] != null {
             sem_known_admission_error(c, c.program.root, WorkBudgetError.Invalid); return jobs;

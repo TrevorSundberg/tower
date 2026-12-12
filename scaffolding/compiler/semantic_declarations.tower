@@ -222,7 +222,7 @@ fn sem_declaration_layout_waiting_except(c: SemanticContext*, record: void*, pro
     var pending = sem_list(c);
     if !sem_ok(c) { return default; }
     if !sem_push_checked(c, pending, record) { return default; }
-    for(var i: usize = 0; i < pending.length; i++) {
+    for (var i = 0 .. pending.length) {
         var node = pending.data[i];
         var query = sem_declaration_query(c, node);
         if query != 0 && query != producer && work_task(&c.queries, query).state != WorkState.Succeeded { return query; }
@@ -884,7 +884,7 @@ fn sem_declaration_expression(c: SemanticContext*, root: void*): bool {
     var pending = sem_list(c);
     if !sem_ok(c) { return default; }
     if !sem_push_checked(c, pending, root) { return default; }
-    for(var i: usize = 0; i < pending.length; i++) {
+    for (var i = 0 .. pending.length) {
         var node = sem_surface_unwrap(pending.data[i]);
         if sem_declaration_leaf(c, node) { continue; }
         if sem_is(node, "TowerInitializer") {
@@ -921,7 +921,7 @@ fn sem_declaration_expression(c: SemanticContext*, root: void*): bool {
             var args = prepared != null ? prepared.values
                 : sem_collect(c, sem_member(node, "args"), "CoreCallArgument");
             if !sem_ok(c) { return false; }
-            for(var argument: usize = 0; argument < args.length; argument++) {
+            for (var argument = 0 .. args.length) {
                 if !semantic_builtin_type_argument(builtin, argument) { sem_push_checked(c, pending, args.data[argument]); }
             }
             continue;
@@ -967,14 +967,14 @@ fn sem_declaration_syntax_read(c: SemanticContext*, annotation: void*, nodes: ve
     var pending: vector(DeclarationScan) = default;
     defer vector_dispose(&pending);
     sem_declaration_scan_push(c, &pending, annotation, type);
-    for(var i: usize = 0; i < pending.length; i++) {
+    for (var i = 0 .. pending.length) {
         var node = pending.data[i].node;
         var type = pending.data[i].type;
         if type && (sem_array_type_prepared(c, node) != null || sem_constructor_prepared(c, node) != null) { continue; }
         if type && sem_type_query_syntax(c, node) { return false; }
         evaluates ||= sem_is(node, "CoreRequiredValue");
         if !type && sem_is(node, "CoreArrayCount") {
-            for(var j: usize = 0; j < sem_child_count(node); j++) {
+            for (var j = 0 .. sem_child_count(node)) {
                 sem_declaration_scan_push(c, &pending, sem_child(node, j), false);
             }
             continue;
@@ -1065,7 +1065,7 @@ fn sem_declaration_syntax_read(c: SemanticContext*, annotation: void*, nodes: ve
             var args = prepared != null ? prepared.values
                 : sem_collect(c, sem_member(node, "args"), "CoreCallArgument");
             if !sem_ok(c) { return false; }
-            for(var argument: usize = 0; argument < args.length; argument++) {
+            for (var argument = 0 .. args.length) {
                 sem_declaration_scan_push(c, &pending, args.data[argument], semantic_builtin_type_argument(builtin, argument));
             }
             continue;
@@ -1073,7 +1073,7 @@ fn sem_declaration_syntax_read(c: SemanticContext*, annotation: void*, nodes: ve
         if sem_is(node, "CoreArrayCount") || sem_member(node, "args") != null
             || sem_member(node, "count") != null { return false; }
         if type && sem_member(node, "index") != null { return false; }
-        for(var j: usize = 0; j < sem_child_count(node); j++) {
+        for (var j = 0 .. sem_child_count(node)) {
             sem_declaration_scan_push(c, &pending, sem_child(node, j), type);
         }
     }
@@ -1154,7 +1154,7 @@ fn sem_declaration_inference_begin(c: SemanticContext*, result: SemanticDeclarat
     if !sem_ok(c) { return default; }
     if args.length == count { return false; }
     var runtime: usize = 0;
-    for(var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         if !generic_type_parameter(c.generics, definition, i) { runtime++; }
     }
     if args.length != runtime { return false; }
@@ -1378,7 +1378,7 @@ fn sem_declaration_failure(c: SemanticContext*, id: usize): bool {
     defer vector_dispose(&pending);
     var owner = work_task(&c.queries, id).subject;
     if !sem_work_push(c, owner, &pending, id) { work_cancel(&c.queries); return true; }
-    for(var i: usize = 0; i < pending.length; i++) {
+    for (var i = 0 .. pending.length) {
         var task = work_task(&c.queries, pending.data[i]);
         if task.state != WorkState.Failed { continue; }
         var result = bits(SemanticDeclaration*, entity_component_data(entity_component_get(task.subject, c.declaration_state)));
@@ -1423,7 +1423,7 @@ fn sem_declaration_stage_cancel(result: SemanticDeclaration*): void {
 
 fn sem_declaration_dispose(c: SemanticContext*): void {
     if c.prepared_calls != null {
-        for(var i: usize = 0; i < entity_query_count(c.prepared_calls); i++) {
+        for (var i = 0 .. entity_query_count(c.prepared_calls)) {
             var prepared = bits(SemanticPreparedCall*, entity_component_data(entity_query_at(c.prepared_calls, i)));
             prepared.values = null;
             prepared.instance = null;
@@ -1775,11 +1775,11 @@ export fn sem_declaration_add_result(c: SemanticContext*, node: void*): bool {
 fn sem_declaration_dispatch(c: SemanticContext*, batch: SemanticDeclaration**, count: usize, receipt: WorkReservation*): WorkBudgetError {
     var context: SemanticContext;
     sem_context_snapshot(&context, c);
-    for(var i: usize = 0; i < count; i++) { batch[i].context = &context; }
+    for (var i = 0 .. count) { batch[i].context = &context; }
     var extra: usize = 0;
     var error = sem_workers_admit_result(c, count, receipt, &extra);
     if error == WorkBudgetError.None { error = compiler_kernel_dispatch_admitted_result(&c.workers, batch, count, extra); }
-    for(var i: usize = 0; i < count; i++) { batch[i].context = null; }
+    for (var i = 0 .. count) { batch[i].context = null; }
     return error;
 }
 
@@ -1788,7 +1788,7 @@ export fn sem_declaration_discover(c: SemanticContext*): void {
     var batch: work_vector(SemanticDeclaration*) = default;
     var budget = compiler_world_work_budget(compiler_node_world(c.program.root));
     defer {
-        for(var job_index: usize = 0; job_index < batch.length; job_index++) { var result = batch.data[job_index]; result.context = null; }
+        for (var job_index = 0 .. batch.length) { var result = batch.data[job_index]; result.context = null; }
         if c.program.resource.error != WorkBudgetError.None { work_cancel(&c.queries); }
         work_vector_dispose(&batch);
     }
@@ -1819,7 +1819,7 @@ export fn sem_declaration_discover(c: SemanticContext*): void {
         var dispatched = sem_declaration_dispatch(c, batch.data, batch.length, &receipt);
         if !sem_stage_wave(c, batch.data, batch.length, view, dispatched, batch.data[0].subject, sem_declaration_stage_cancel) { return; }
         var failing = false;
-        for(var job_index: usize = 0; job_index < batch.length; job_index++) { var result = batch.data[job_index];
+        for (var job_index = 0 .. batch.length) { var result = batch.data[job_index];
             if result.resource.error != WorkBudgetError.None {
                 sem_restore_resource(c, result.resource.error, &result.error, result.resource.offset);
                 return;
@@ -1850,11 +1850,11 @@ export fn sem_declaration_discover(c: SemanticContext*): void {
             failing ||= !success;
         }
         if !sem_completion_reserve(c, batch.data, batch.length, failing) { return; }
-        for(var job_index: usize = 0; job_index < batch.length; job_index++) { var result = batch.data[job_index];
+        for (var job_index = 0 .. batch.length) { var result = batch.data[job_index];
             if !sem_work_finish(c, result.subject, &result.ticket, result.error.length == 0) { return; }
         }
         if !c.declaration_isolated {
-            for(var job_index: usize = 0; job_index < batch.length; job_index++) { var result = batch.data[job_index]; if sem_declaration_restore_error(c, result) { return; } }
+            for (var job_index = 0 .. batch.length) { var result = batch.data[job_index]; if sem_declaration_restore_error(c, result) { return; } }
         }
         if !sem_ok(c) { return; }
     }
@@ -2095,13 +2095,13 @@ export fn sem_declarations_pump(c: SemanticContext*): SemanticPumpResult {
     var budget = compiler_world_work_budget(compiler_node_world(c.program.root));
     defer {
         var staged = false;
-        for(var job_index: usize = 0; job_index < batch.length; job_index++) { var result = batch.data[job_index]; staged ||= result.stage != null; }
+        for (var job_index = 0 .. batch.length) { var result = batch.data[job_index]; staged ||= result.stage != null; }
         if staged {
             sem_stage_wave(c, batch.data, batch.length, null,
                 c.program.resource.error == WorkBudgetError.None ? sem_query_error(c) : c.program.resource.error,
                 batch.data[0].subject, sem_declaration_stage_cancel);
         }
-        for(var job_index: usize = 0; job_index < batch.length; job_index++) { var result = batch.data[job_index]; result.context = null; }
+        for (var job_index = 0 .. batch.length) { var result = batch.data[job_index]; result.context = null; }
         if c.program.resource.error != WorkBudgetError.None { work_cancel(&c.queries); }
         work_vector_dispose(&batch);
     }
@@ -2156,7 +2156,7 @@ export fn sem_declarations_pump(c: SemanticContext*): SemanticPumpResult {
         var dispatched = sem_declaration_dispatch(c, batch.data, count, &receipt);
         if !sem_stage_wave(c, batch.data, count, view, dispatched, batch.data[0].subject, sem_declaration_stage_cancel) { return SemanticPumpResult.Failed; }
         var failing = false;
-        for(var job_index: usize = 0; job_index < batch.length; job_index++) { var result = batch.data[job_index];
+        for (var job_index = 0 .. batch.length) { var result = batch.data[job_index];
             if result.resource.error != WorkBudgetError.None {
                 sem_restore_resource(c, result.resource.error, &result.error, result.resource.offset);
                 return SemanticPumpResult.Failed;
@@ -2346,9 +2346,9 @@ export fn sem_declarations_pump(c: SemanticContext*): SemanticPumpResult {
             index++;
         }
         failing = false;
-        for(var job_index: usize = 0; job_index < finishing.length; job_index++) { var result = finishing.data[job_index]; failing ||= result.error.length != 0; }
+        for (var job_index = 0 .. finishing.length) { var result = finishing.data[job_index]; failing ||= result.error.length != 0; }
         if !sem_completion_reserve(c, finishing.data, finishing.length, failing) { return SemanticPumpResult.Failed; }
-        for(var job_index: usize = 0; job_index < finishing.length; job_index++) { var result = finishing.data[job_index];
+        for (var job_index = 0 .. finishing.length) { var result = finishing.data[job_index];
             if !sem_work_finish(c, result.subject, &result.ticket, result.error.length == 0) { return SemanticPumpResult.Failed; }
         }
         // Every declaration relinquishes its claims before this wave. Layout
@@ -2392,7 +2392,7 @@ fn sem_declaration_report(c: SemanticContext*, node: void*): void {
     }
     var chain: u8* = "";
     var constructor = false;
-    for(var i: usize = 0; i < cycle.length; i++) {
+    for (var i = 0 .. cycle.length) {
         var task = work_task(&c.queries, cycle.data[i]);
         var subject = task.subject;
         if task.query == TypeConstructionQuery {

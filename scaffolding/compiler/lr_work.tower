@@ -159,9 +159,9 @@ graph: WorkGraph*, pool: WorkPool*): WorkBudgetError {
     if registered != WorkBudgetError.None { return registered; }
     var jobs: LRActionTask*[WorkPoolMaximumCapacity];
     var initialized: usize = 0;
-    defer { for(var i: usize = 0; i < initialized; i++) { work_arena_dispose(&jobs[i].scratch); } }
+    defer { for (var i = 0 .. initialized) { work_arena_dispose(&jobs[i].scratch); } }
     var position: usize = 0;
-    for(var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         var node = lr_work_node_result(owner, &error);
         if node == null {
             return error;
@@ -204,7 +204,7 @@ graph: WorkGraph*, pool: WorkPool*): WorkBudgetError {
     entity_view_close(view);
     if error != WorkBudgetError.None { return error; }
     var ok = true;
-    for(var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         if !work_finish(graph, &jobs[i].ticket, jobs[i].resource_error == WorkBudgetError.None) {
             ok = false;
         }
@@ -212,7 +212,7 @@ graph: WorkGraph*, pool: WorkPool*): WorkBudgetError {
     if !ok {
         return lr_work_error(graph);
     }
-    for(var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         if jobs[i].resource_error != WorkBudgetError.None { return jobs[i].resource_error; }
     }
     // Keep old and new physical owners charged through joined publication.
@@ -221,10 +221,10 @@ graph: WorkGraph*, pool: WorkPool*): WorkBudgetError {
     var replacement: WorkArena = default;
     if !work_arena_init(&replacement, value.analysis.budget, value.records.chunk_bytes) { return WorkBudgetError.Invalid; }
     defer work_arena_dispose(&replacement);
-    for(var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         if !work_arena_append(&replacement, &jobs[i].scratch) { return WorkBudgetError.Invalid; }
     }
-    for(var i: usize = 0; i < value.states.length; i++) {
+    for (var i = 0 .. value.states.length) {
         var state = value.states.data[i];
         var actions = &state.actions;
         if state.actions_owned { work_vector_dispose(actions); }
@@ -312,12 +312,12 @@ owner: void*, graph: WorkGraph*, pool: WorkPool*, count: usize, error: WorkBudge
     if *error != WorkBudgetError.None { return null; }
     var initialized: usize = 0;
     defer {
-        for(var i: usize = 0; i < initialized; i++) {
+        for (var i = 0 .. initialized) {
             work_vector_dispose(&jobs[i].links);
         }
     }
     var position: usize = 0;
-    for(var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         var node = lr_work_node_result(owner, error);
         if node == null {
             return null;
@@ -356,7 +356,7 @@ owner: void*, graph: WorkGraph*, pool: WorkPool*, count: usize, error: WorkBudge
     entity_view_close(view);
     if *error != WorkBudgetError.None { return null; }
     var ok = true;
-    for(var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         if !work_finish(graph, &jobs[i].ticket, jobs[i].resource_error == WorkBudgetError.None) {
             ok = false;
         }
@@ -365,10 +365,10 @@ owner: void*, graph: WorkGraph*, pool: WorkPool*, count: usize, error: WorkBudge
         *error = lr_work_error(graph);
         return null;
     }
-    for(var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         if jobs[i].resource_error != WorkBudgetError.None { *error = jobs[i].resource_error; return null; }
     }
-    for(var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         foreach(var & link in &jobs[i].links) {
             *error = lr_lalr_apply_result(result, link);
             if *error != WorkBudgetError.None { return null; }
@@ -487,7 +487,7 @@ fn lr_propagation_waves_result(value: LRPropagation*, owner: void*, graph: WorkG
     var nodes: void*[WorkPoolMaximumCapacity];
     var jobs: LRPropagationTask*[WorkPoolMaximumCapacity];
     var initialized: usize = 0;
-    defer { for(var i: usize = 0; i < initialized; i++) { work_arena_dispose(&jobs[i].scratch); } }
+    defer { for (var i = 0 .. initialized) { work_arena_dispose(&jobs[i].scratch); } }
     if pool.count > countof(jobs) { return WorkBudgetError.Invalid; }
     while value.pending.length != 0 {
         targets.length = 0;
@@ -524,7 +524,7 @@ fn lr_propagation_waves_result(value: LRPropagation*, owner: void*, graph: WorkG
             if kind == null { return error; }
             var registered = entity_register_stage_result(kind, sizeof(LRPropagationTask), alignof(LRPropagationTask), 0, 0);
             if registered != WorkBudgetError.None { return registered; }
-            for(var i: usize = 0; i < pool.count; i++) {
+            for (var i = 0 .. pool.count) {
                 nodes[i] = lr_work_node_result(owner, &error);
                 if nodes[i] == null {
                     return error;
@@ -550,7 +550,7 @@ fn lr_propagation_waves_result(value: LRPropagation*, owner: void*, graph: WorkG
             return lr_work_error(graph);
         }
         var position: usize = 0;
-        for(var i: usize = 0; i < count; i++) {
+        for (var i = 0 .. count) {
             var job = jobs[i];
             job.targets = targets.data;
             job.begin = position;
@@ -579,7 +579,7 @@ fn lr_propagation_waves_result(value: LRPropagation*, owner: void*, graph: WorkG
         entity_view_close(view);
         if error != WorkBudgetError.None { return error; }
         var ok = true;
-        for(var i: usize = 0; i < count; i++) {
+        for (var i = 0 .. count) {
             if !work_finish(graph, &jobs[i].ticket, jobs[i].resource_error == WorkBudgetError.None) {
                 ok = false;
             }
@@ -587,12 +587,12 @@ fn lr_propagation_waves_result(value: LRPropagation*, owner: void*, graph: WorkG
         if !ok {
             return lr_work_error(graph);
         }
-        for(var i: usize = 0; i < count; i++) {
+        for (var i = 0 .. count) {
             if jobs[i].resource_error != WorkBudgetError.None { return jobs[i].resource_error; }
         }
         // All private writers have joined. Transfer charged chunks before
         // publishing any borrowed result; no worker mutates the graph arena.
-        for(var i: usize = 0; i < count; i++) {
+        for (var i = 0 .. count) {
             if !work_arena_append(&value.scratch, &jobs[i].scratch) { return WorkBudgetError.Invalid; }
         }
         foreach(var index in &value.pending) {
@@ -715,7 +715,7 @@ fn lr_states_lalr_closure_parallel_result(value: LRStates*, constructs: bool, an
     fill(cache, 0, count *sizeof(LRKernelClosure*));
     fill(needed, 0, count);
     defer {
-        for(var i: usize = 0; i < count; i++) { lr_kernel_closure_destroy(cache[i]); }
+        for (var i = 0 .. count) { lr_kernel_closure_destroy(cache[i]); }
     }
     var owner = entity_create_related_result(anchor, &error);
     if owner == null { return error; }
@@ -745,7 +745,7 @@ fn lr_states_lalr_closure_parallel_result(value: LRStates*, constructs: bool, an
         }
     }
     var position: usize = 0;
-    for(var i: usize = 0; i < batches; i++) {
+    for (var i = 0 .. batches) {
         var node = lr_work_node_result(owner, &error);
         if node == null { return error; }
         var result = bits(LRClosureTask*, entity_component_data(entity_component_add_result(node, kind, &error)));

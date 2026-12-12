@@ -332,7 +332,7 @@ nonterminal_count: usize, budget: WorkBudget*, error: WorkBudgetError*): LRAnaly
         || rule_count > maxof(usize) / sizeof(LRProduction)
         || symbol_count > maxof(usize) / sizeof(LRSymbol)
         || nonterminal_count > maxof(usize) / sizeof(LRNonterminal) { return null; }
-    for(var i: usize = 0; i < rule_count; i++) {
+    for (var i = 0 .. rule_count) {
         var rule = &rules[i];
         if rule.owner >= nonterminal_count || rule.begin > symbol_count
             || rule.count > symbol_count - rule.begin { return null; }
@@ -672,7 +672,7 @@ fn lr_suffix_range_result(index: LRSuffixIndex*, budget: WorkBudget*, begin: usi
 fn lr_suffix_index_result(value: LRAnalysis*, budget: WorkBudget*): WorkBudgetError {
     if value.suffix_ready { return WorkBudgetError.None; }
     var count: usize = 0;
-    for(var i: usize = 0; i < value.rule_count; i++) {
+    for (var i = 0 .. value.rule_count) {
         if value.rules[i].count > maxof(usize) - count { return WorkBudgetError.Invalid; }
         count += value.rules[i].count;
     }
@@ -697,10 +697,10 @@ fn lr_suffix_index_result(value: LRAnalysis*, budget: WorkBudget*): WorkBudgetEr
     defer lr_suffix_index_dispose(unpublished);
     fill(index.entries, 0, count * sizeof(LRSuffix));
     var base: usize = 0;
-    for(var i: usize = 0; i < value.rule_count; i++) {
+    for (var i = 0 .. value.rule_count) {
         var rule = &value.rules[i];
         index.bases[i] = base;
-        for(var at: usize = 0; at < rule.count; at++) {
+        for (var at = 0 .. rule.count) {
             // Closure only requests the suffix following a nonterminal.
             if value.symbols[rule.begin + at].nonterminal == lr_none() { continue; }
             var suffix = &index.entries[base + at];
@@ -1154,7 +1154,7 @@ export fn lr_propagation_create_budget_result(count: usize, budget: WorkBudget*,
     value.count = count;
     var bytes = sizeof(LRPropagationNode) *count;
     fill(value.nodes, 0, bytes);
-    for(var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         var node = &value.nodes[i];
         node.ranges.data = &node.initial_ranges[0];
         node.ranges.capacity = countof(node.initial_ranges);
@@ -1265,7 +1265,7 @@ export fn lr_propagation_solve_components_result(value: LRPropagation*, budget: 
     var error = work_buffer_resize(&adjacency, budget, value.count * sizeof(GraphAdjacency), 0);
     if error != WorkBudgetError.None { return error; }
     var spans = bits(GraphAdjacency*, adjacency.data);
-    for(var i: usize = 0; i < value.count; i++) {
+    for (var i = 0 .. value.count) {
         spans[i] = { data: value.nodes[i].edges.data, count: value.nodes[i].edges.length };
     }
     var index: GraphComponents = default;
@@ -1300,7 +1300,7 @@ export fn lr_propagation_solve_components_result(value: LRPropagation*, budget: 
             if error != WorkBudgetError.None { return error; }
         }
     }
-    for(var i: usize = 0; i < value.count; i++) { value.nodes[i].queued = false; }
+    for (var i = 0 .. value.count) { value.nodes[i].queued = false; }
     value.pending.length = 0;
     return WorkBudgetError.None;
 }

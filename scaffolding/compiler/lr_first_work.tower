@@ -98,7 +98,7 @@ fn lr_analysis_work_result(value: LRAnalysis*, anchor: void*, capacity: usize): 
     fill(results, 0, value.nonterminal_count * sizeof(LRFirstResult));
     fill(dependents, 0, value.nonterminal_count * sizeof(work_vector(usize)));
     defer {
-        for(var i: usize = 0; i < value.nonterminal_count; i++) {
+        for (var i = 0 .. value.nonterminal_count) {
             work_vector_dispose(&results[i].ranges);
             work_vector_dispose(&dependents[i]);
         }
@@ -106,9 +106,9 @@ fn lr_analysis_work_result(value: LRAnalysis*, anchor: void*, capacity: usize): 
     // Any reference can become relevant when an earlier prefix becomes nullable.
     // Invalid references are diagnosed only if reached, just as in the serial
     // algorithm; an unreachable tail must not change analysis behavior.
-    for(var i: usize = 0; i < value.rule_count; i++) {
+    for (var i = 0 .. value.rule_count) {
         var rule = &value.rules[i];
-        for(var j: usize = 0; j < rule.count; j++) {
+        for (var j = 0 .. rule.count) {
             var referenced = value.symbols[rule.begin + j].nonterminal;
             if referenced < value.nonterminal_count {
                 error = lr_push_result(&dependents[referenced], rule.owner, value.budget);
@@ -121,7 +121,7 @@ fn lr_analysis_work_result(value: LRAnalysis*, anchor: void*, capacity: usize): 
     work_vector_init(&frontier);
     work_vector_init(&next);
     defer { work_vector_dispose(&frontier); work_vector_dispose(&next); }
-    for(var i: usize = 0; i < value.nonterminal_count; i++) {
+    for (var i = 0 .. value.nonterminal_count) {
         error = lr_push_result(&frontier, i, value.budget);
         if error != WorkBudgetError.None { return error; }
     }
@@ -129,7 +129,7 @@ fn lr_analysis_work_result(value: LRAnalysis*, anchor: void*, capacity: usize): 
     if kind == null { return error; }
     var registered = entity_register_stage_result(kind, sizeof(LRFirstTask), alignof(LRFirstTask), 0, 0);
     if registered != WorkBudgetError.None { return registered; }
-    for(var i: usize = 0; i < capacity; i++) {
+    for (var i = 0 .. capacity) {
         nodes[i] = lr_work_node_result(owner, &error);
         if nodes[i] == null { return error; }
         var job = bits(LRFirstTask*, entity_component_data(entity_component_add_result(nodes[i], kind, &error)));
@@ -164,7 +164,7 @@ fn lr_analysis_work_result(value: LRAnalysis*, anchor: void*, capacity: usize): 
         if count > pool.count { count = pool.count; }
         if !work_reset(&graph, graph.revision + 1, graph.profile) { return lr_work_error(&graph); }
         var position: usize = 0;
-        for(var i: usize = 0; i < count; i++) {
+        for (var i = 0 .. count) {
             var job = jobs[i];
             job.frontier = frontier.data;
             job.begin = position;
@@ -185,13 +185,13 @@ fn lr_analysis_work_result(value: LRAnalysis*, anchor: void*, capacity: usize): 
         entity_view_close(view);
         if error != WorkBudgetError.None { return error; }
         var ok = true;
-        for(var i: usize = 0; i < count; i++) {
+        for (var i = 0 .. count) {
             if !work_finish(&graph, &jobs[i].ticket, jobs[i].resource_error == WorkBudgetError.None) { ok = false; }
         }
         if !ok { return lr_work_error(&graph); }
         // Every worker has drained. Select the first cause in frontier order,
         // never by completion order or a shared allocator diagnostic.
-        for(var i: usize = 0; i < count; i++) {
+        for (var i = 0 .. count) {
             if jobs[i].resource_error != WorkBudgetError.None { return jobs[i].resource_error; }
         }
         next.length = 0;

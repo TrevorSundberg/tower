@@ -152,7 +152,7 @@ export fn semantic_type_equal(a: FoundationType*, b: FoundationType*): bool {
         var left = sem_get(a.record);
         var right = sem_get(b.record);
         if !semantic_type_equal(&left.element, &right.element) || left.parameters.length != right.parameters.length { return false; }
-        for(var i: usize = 0; i < left.parameters.length; i++) {
+        for (var i = 0 .. left.parameters.length) {
             if !semantic_type_equal(&sem_get(left.parameters.data[i]).type, &sem_get(right.parameters.data[i]).type) { return false; }
         }
     }
@@ -721,7 +721,7 @@ export fn sem_entry_arena(arena: WorkArena*, table: SemanticTable*, text: u8*, e
         if error != WorkBudgetError.None { return error; }
         next.entries = bits(SemanticEntry**, memory);
         fill(next.entries, 0, next.capacity * sizeof(SemanticEntry*));
-        for(var i: usize = 0; i < table.capacity; i++) {
+        for (var i = 0 .. table.capacity) {
             if table.entries[i] != null { sem_insert(&next, table.entries[i]); }
         }
     }

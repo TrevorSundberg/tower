@@ -86,7 +86,7 @@ fn sem_staged_object(c: SemanticContext*, result: SemanticEvaluation*, address: 
         sem_fail(c, result.subject, "Compile-time result refers to freed or unallocated heap storage");
         return 0;
     }
-    for (var i: usize = 0; i < result.storage.length; i++) {
+    for (var i = 0 .. result.storage.length) {
         if result.storage.data[i].object && result.storage.data[i].address == extent.key { return i + 1; }
     }
     if result.invocation.context.address_exposed {
@@ -223,7 +223,7 @@ fn sem_staged_initialized(result: SemanticEvaluation*, address: u64, size: usize
     var execution = sem_staged_execution(result);
     var state = ix_state_bytes(&execution, address, size);
     if state == null { return true; }
-    for (var i: usize = 0; i < size; i++) {
+    for (var i = 0 .. size) {
         if state[i] != 0 { return true; }
     }
     return false;
@@ -339,7 +339,7 @@ fn sem_staged_snapshot(c: SemanticContext*, result: SemanticEvaluation*, index: 
     var state = ix_state_bytes(&execution, entry.address, size);
     sem_require(data != null && !result.invocation.state.failed);
     if !vector_reserve(&entry.data, size) { sem_type_resource(c, result.subject, WorkBudgetError.Memory); return; }
-    for (var i: usize = 0; i < size; i++) {
+    for (var i = 0 .. size) {
         entry.data.data[i] = state == null || state[i] != 0 ? data[i] : 0;
     }
     entry.data.length = size;
@@ -527,7 +527,7 @@ fn sem_staged_fill_function(c: SemanticContext*): void* {
     var saved = c.current;
     c.current = function;
     defer { c.current = saved; }
-    for (var i: usize = 0; i < 3; i++) { sem_add_local(c, parameters[i]); }
+    for (var i: usize = 0 .. 3) { sem_add_local(c, parameters[i]); }
     var position = sem_control_local(c, body, sem_surface_constant(c, body, &usize_type, 0));
     var loop_node = sem_control_node(c, body, KLoop);
     var inner = sem_control_node(c, loop_node, KBlock);
@@ -581,7 +581,7 @@ fn sem_staged_fill(c: SemanticContext*, fill: void*, entry: SemanticStagedStorag
         var count = entry.data.length - start < StagedByteRunChunk ? entry.data.length - start : StagedByteRunChunk;
         text.length = 0;
         if !vector_reserve(&text, count * 2 + 1) { sem_type_resource(c, root, WorkBudgetError.Memory); return; }
-        for (var i: usize = 0; i < count; i++) { sem_syntax_hex_append(&text, convert(u64, entry.data.data[start + i]), 2); }
+        for (var i = 0 .. count) { sem_syntax_hex_append(&text, convert(u64, entry.data.data[start + i]), 2); }
         vector_push(&text, 0);
         var at = sem_control_read(c, root, destination);
         if start != 0 {
@@ -671,9 +671,9 @@ fn sem_staged_storage_publish(c: SemanticContext*): void {
         if !sem_push_checked(c, moved, items.data[i]) { return; }
     }
     for (var i = begin; i != first; i--) { items.data[i + count - 1] = items.data[i - 1]; }
-    for (var i: usize = 0; i < count; i++) { items.data[first + i] = moved.data[i]; }
+    for (var i = 0 .. count) { items.data[first + i] = moved.data[i]; }
     // Explicit Foundation labels record their position in this block.
-    for (var i: usize = 0; i < items.length; i++) {
+    for (var i = 0 .. items.length) {
         var label = sem_get(items.data[i]);
         if label != null && label.kind == KLabel && label.body == root { label.index = i; }
     }

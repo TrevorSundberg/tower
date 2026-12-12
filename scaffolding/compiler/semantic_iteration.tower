@@ -85,7 +85,7 @@ fn sem_iteration_resolve(c: SemanticContext*, module: void*, name: u8*, use: voi
     if definition != null {
         var count = generic_parameter_count(c.generics, definition);
         var runtime: usize = 0;
-        for(var i: usize = 0; i < count; i++) {
+        for (var i = 0 .. count) {
             if !generic_type_parameter(c.generics, definition, i) {
                 runtime++;
             }
@@ -138,7 +138,7 @@ fn sem_iteration_call(c: SemanticContext*, parent: void*, function: void*, sourc
     sem_set_type(&value.type, &signature.type);
     if !sem_push_checked(c, &value.items, sem_control_read(c, result, source)) { return default; }
     if !sem_push_checked(c, &value.items, sem_iteration_address(c, result, state)) { return default; }
-    for(var i: usize = 0; i < IterationParameterCount; i++) {
+    for (var i = 0 .. IterationParameterCount) {
         if !semantic_type_equal(&sem_get(value.items.data[i]).type, &sem_get(signature.parameters.data[i]).type) {
             sem_fail(c, parent, "Iteration protocol source/state parameter types must agree exactly");
         }

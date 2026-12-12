@@ -389,7 +389,7 @@ fn sem_captures_finalize(c: SemanticContext*): void {
 
 fn sem_captures_dispose(c: SemanticContext*): void {
     if c.capture_inputs == null { return; }
-    for(var i: usize = 0; i < entity_query_count(c.capture_inputs); i++) {
+    for (var i = 0 .. entity_query_count(c.capture_inputs)) {
         var result = bits(SemanticCapture*, entity_component_data(entity_query_at(c.capture_inputs, i)));
         vector_dispose(&result.error);
     }

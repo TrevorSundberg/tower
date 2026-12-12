@@ -64,7 +64,7 @@ fn sem_source_write(c: SemanticContext*, job: SemanticKnownWork*, place: void*):
     if declaration != null { sem_push_checked(c, &job.mutations, declaration); return; }
     // Composite places can select a binding or expose it through an address.
     // Conservatively retain every possible written/escaped declaration.
-    for(var i: usize = 0; i < sem_child_count(place); i++) {
+    for (var i = 0 .. sem_child_count(place)) {
         sem_source_write(c, job, sem_child(place, i));
     }
 }
@@ -124,7 +124,7 @@ fn sem_source_scan(c: SemanticContext*, job: SemanticKnownWork*, node: void*, de
                 sem_source_scan(c, job, sem_member(node, "step"), depth + 1);
                 sem_source_scan(c, job, sem_member(node, "body"), depth + 1);
             } else {
-                for(var i: usize = 0; i < sem_child_count(node); i++) {
+                for (var i = 0 .. sem_child_count(node)) {
                     sem_source_scan(c, job, sem_child(node, i), depth + 1);
                 }
             }
@@ -356,7 +356,7 @@ export fn sem_source_bindings_pump(c: SemanticContext*): SemanticPumpResult {
     if !sem_ok(c) || !work_ok(&c.queries) { return SemanticPumpResult.Failed; }
     if c.source_binding_pipeline == null { return SemanticPumpResult.Complete; }
     var waiting = false;
-    for(var index: usize = 0; index < entity_query_count(c.source_binding_pipeline); index++) {
+    for (var index = 0 .. entity_query_count(c.source_binding_pipeline)) {
         var pipeline = bits(SemanticSourceBindingPipeline*, entity_component_data(entity_query_at(c.source_binding_pipeline, index)));
         if pipeline.query == 0 || pipeline.published || !work_task(&c.queries, pipeline.query).demanded { continue; }
         var state = sem_known_jobs_pump(c, &pipeline.jobs, SemanticQuery.SourceBindings, &pipeline.first);
@@ -384,7 +384,7 @@ export fn sem_source_bindings_pump(c: SemanticContext*): SemanticPumpResult {
 
 fn sem_source_bindings_dispose(c: SemanticContext*): void {
     if c.source_binding_pipeline == null { return; }
-    for(var index: usize = 0; index < entity_query_count(c.source_binding_pipeline); index++) {
+    for (var index = 0 .. entity_query_count(c.source_binding_pipeline)) {
         var pipeline = bits(SemanticSourceBindingPipeline*, entity_component_data(entity_query_at(c.source_binding_pipeline, index)));
         sem_known_jobs_dispose(&pipeline.jobs);
         vector_dispose(&pipeline.source_roots);

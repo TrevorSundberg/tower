@@ -181,7 +181,7 @@ fn syntax_session_operand_tokens(value: SyntaxSession*, tokens: SyntaxRecentToke
     var scratch: SyntaxHighlights = default;
     defer syntax_highlights_dispose(&scratch);
     var position = value.cursor;
-    for (var k: usize = 0; k < 4; k++) {
+    for (var k: usize = 0 .. 4) {
         syntax_session_skip(value, &position, &scratch);
         var input: SyntaxScanInput;
         syntax_session_scan_input(value, position, null, null, &input);
@@ -399,12 +399,12 @@ fn syntax_session_operand_token(stream: ParserStream*, value: SyntaxSession*, na
 fn syntax_session_operand(stream: ParserStream*, value: SyntaxSession*, id: u32*, start: usize*, length: usize*): void* {
     *id = convert(u32, SyntaxTokenId.End);
     var parts: void*[6] = default;
-    defer { for (var k: usize = 0; k < countof(parts); k++) { if parts[k] != null { entity_release(parts[k]); } } }
+    defer { for (var k = 0 .. countof(parts)) { if parts[k] != null { entity_release(parts[k]); } } }
     var begin: usize = 0;
     var name: vector(u8);
     vector_init(&name);
     defer vector_dispose(&name);
-    for (var k: usize = 0; k < 4; k++) {
+    for (var k: usize = 0 .. 4) {
         var token_id: u32 = 0;
         var token_start: usize = 0;
         var token_length: usize = 0;
@@ -460,10 +460,10 @@ fn syntax_session_unit_reaches(grammar: FrontendRevision*, from: u8*, from_lengt
     defer vector_dispose(&pending);
     var first = syntax_revision_rule(grammar, from, from_length);
     if first == null || !vector_push(&pending, bits(void*, first)) { return false; }
-    for (var i: usize = 0; i < pending.length; i++) {
+    for (var i = 0 .. pending.length) {
         var rule = bits(SyntaxRuleView*, pending.data[i]);
         if rule.name_length == to_length && bytes_compare(rule.name, to_length, to, to_length) == 0 { return true; }
-        for (var j: usize = 0; j < rule.count; j++) {
+        for (var j = 0 .. rule.count) {
             var sequence = bits(SyntaxNode*, compiler_node_get(rule.alternatives[j], CompilerSyntax));
             if sequence == null || sequence.items.length != 1 { continue; }
             var term = bits(SyntaxNode*, compiler_node_get(sequence.items.data[0], CompilerSyntax));

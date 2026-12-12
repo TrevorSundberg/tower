@@ -1007,7 +1007,7 @@ fn sem_prepared_call(c: SemanticContext*, node: void*): SemanticPreparedCall* {
 fn sem_call_arguments(c: SemanticContext*, definition: void*, use: void*, args: vector(void*)*, values: vector(void*)*): vector(void*)* {
     var count = generic_parameter_count(c.generics, definition);
     var runtime: usize = 0;
-    for(var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         if !generic_type_parameter(c.generics, definition, i) { runtime++; }
     }
     var arguments = sem_list(c);

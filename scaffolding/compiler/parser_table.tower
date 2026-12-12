@@ -128,7 +128,7 @@ fn parser_table_contexts(table: ParserHostTable*, analysis: void*, states: void*
     // lifetime once, before filling any row or publishing the table.
     var total: usize = 0;
     var limit = maxof(usize) / sizeof(FrontendContextPosition);
-    for(var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         var size = lr_items_count(lr_states_items(states, i));
         if size > limit - total { table.resource_error = WorkBudgetError.Invalid; return false; }
         total += size;
@@ -222,7 +222,7 @@ export fn parser_table_build(table: ParserHostTable*, specialize: bool): bool {
         return false;
     }
     var names = lr_grammar_name_count(grammar);
-    for(var index: usize = 0; index < names; index++) {
+    for (var index = 0 .. names) {
         lr_analysis_order(analysis, index, lr_grammar_name_order(grammar, index));
     }
     table.resource_error = lr_analysis_compute_parallel_result(analysis, table.match_kind);
@@ -314,7 +314,7 @@ export fn parser_table_non_terminal_resolve_reference(userdata: void*, name: u8*
     var table = bits(ParserHostTable*, userdata);
     parser_table_require(table);
     var count = lr_grammar_name_count(table.grammar);
-    for(var index: usize = 0; index < count; index++) {
+    for (var index = 0 .. count) {
         var candidate = lr_grammar_name(table.grammar, index);
         for(var position: usize = 0; !(candidate[position] != name[position]); position++) {
             if candidate[position] == 0 {

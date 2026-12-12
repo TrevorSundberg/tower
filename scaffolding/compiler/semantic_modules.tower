@@ -197,7 +197,7 @@ export fn sem_module_record(program: SemanticProgram*, module: void*, base: usiz
     if scope == null { return false; }
     var registry = program.modules;
     var count = frontend_module_roots(module);
-    for(var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         var root = frontend_module_tree(module, i);
         if !sem_module_link(program, root, registry.owner_kind, scope, base) { return false; }
         var revision = frontend_module_root_grammar(module, i);
@@ -212,7 +212,7 @@ export fn sem_module_record(program: SemanticProgram*, module: void*, base: usiz
         }
     }
     count = frontend_module_import_count(module);
-    for(var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         var declaration = frontend_module_import_at(module, i);
         // Recovered snapshots retain their actual source entities and spans.
         if entity_component_get(declaration, registry.import_kind) != null { continue; }
@@ -254,7 +254,7 @@ export fn sem_module_record(program: SemanticProgram*, module: void*, base: usiz
 fn sem_module_graph(program: SemanticProgram*, module: void*, base: usize): bool {
     if !sem_module_record(program, module, base) { return false; }
     var count = frontend_module_count(module);
-    for(var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         var dependency = frontend_module_at(module, i);
         if !sem_module_record(program, dependency, dependency == module ? base : 0) { return false; }
     }
@@ -293,7 +293,7 @@ fn sem_test_role(c: SemanticContext*, node: void*): ModuleTestRole {
 fn sem_module_path(c: SemanticContext*, module: void*): u8* {
     var scopes = c.program.modules.scopes;
     var count = sem_child_count(scopes);
-    for(var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         if sem_child(scopes, i) == module {
             return entity_child_name(scopes, i);
         }
@@ -393,7 +393,7 @@ fn sem_name_owners_add(owners: SemanticNameOwners*, table: SemanticTable*, name:
 
 fn sem_name_owned_by(owners: SemanticNameOwners*, module: void*): bool {
     if owners.count > SemanticNameOwnerLimit { return true; }
-    for(var i: usize = 0; i < owners.count; i++) {
+    for (var i = 0 .. owners.count) {
         if owners.modules[i] == module { return true; }
     }
     return false;
@@ -417,7 +417,7 @@ fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: v
     var owners: SemanticNameOwners = default;
     sem_name_owners_add(&owners, table, name);
     var count = owners.count == 0 ? 0 : sem_child_count(owner);
-    for(var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         var target = sem_open_target(c, owner, i, name);
         if target != null && sem_name_owned_by(&owners, target) {
             var candidate = sem_owned(table, target, name);
@@ -441,7 +441,7 @@ fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: v
         defer vector_dispose(&seen_values);
         var pending = &pending_values;
         var seen = &seen_values;
-        for(var i: usize = 0; i < count; i++) {
+        for (var i = 0 .. count) {
             var target = sem_open_target(c, owner, i, null);
             if target != null { sem_push_checked(c, pending, target); }
         }
@@ -461,7 +461,7 @@ fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: v
                 if owners.count == 1 { break; }
                 continue;
             }
-            for(var i: usize = 0; i < sem_child_count(scope); i++) {
+            for (var i = 0 .. sem_child_count(scope)) {
                 var target = sem_open_target(c, scope, i, null);
                 if target != null { sem_push_checked(c, pending, target); }
             }
@@ -732,10 +732,10 @@ fn sem_validate_aliases(c: SemanticContext*): void {
     }
     var root = sem_get(c.program.root);
     var count = sem_child_count(registry.scopes);
-    for(var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         var scope = sem_child(registry.scopes, i);
         var imports = sem_child_count(scope);
-        for(var edge: usize = 0; edge < imports; edge++) {
+        for (var edge = 0 .. imports) {
             var alias = sem_import_alias(scope, edge);
             if alias[0] != 0 {
                 var conflict = semantic_builtin_kind(alias) != 0;
@@ -763,7 +763,7 @@ fn sem_validate_aliases(c: SemanticContext*): void {
 fn sem_validate_imports(c: SemanticContext*): void {
     var registry = c.program.modules;
     if !sem_ok(c) || registry == null || (!registry.has_selections && registry.property_kind == null) { return; }
-    for (var i: usize = 0; i < sem_child_count(registry.scopes); i++) {
+    for (var i = 0 .. sem_child_count(registry.scopes)) {
         var scope = sem_child(registry.scopes, i);
         if registry.property_kind != null {
             var property = bits(SemanticImportProperty*, entity_component_data(entity_component_get(scope, registry.property_kind)));
@@ -779,7 +779,7 @@ fn sem_validate_imports(c: SemanticContext*): void {
             }
         }
         if !registry.has_selections { continue; }
-        for (var j: usize = 0; j < sem_child_count(scope); j++) {
+        for (var j = 0 .. sem_child_count(scope)) {
             var tree = sem_child(scope, j);
             var link = sem_import_link(c, tree);
             if link == null || link.selection == null { continue; }

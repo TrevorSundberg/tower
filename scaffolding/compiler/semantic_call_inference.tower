@@ -43,7 +43,7 @@ fn sem_infer_parameter(inference: SemanticCallInference*, annotation: void*): us
     }
     var spelling = sem_identifier(c, name);
     if !sem_ok(c) { return default; }
-    for(var i: usize = 0; i < inference.parameters.length; i++) {
+    for (var i = 0 .. inference.parameters.length) {
         if generic_type_parameter(c.generics, inference.definition, i) &&
         sem_equal(spelling, sem_identifier(c, sem_member(inference.parameters.data[i], "name"))) {
             return i;
@@ -185,7 +185,7 @@ fn sem_infer_match(inference: SemanticCallInference*, annotation: void*, actual:
         // type programs or by parsing specialization display names.
         if !sem_is(returned, "CoreStruct") {
             var bindings: GenericBinding* = null;
-            for(var i: usize = 0; i < parameters.length; i++) {
+            for (var i = 0 .. parameters.length) {
                 var binding = bits(GenericBinding*, sem_allocate(c, sizeof(GenericBinding)));
                 if !sem_ok(c) { return; }
                 binding.parameter = parameters.data[i];
@@ -209,7 +209,7 @@ fn sem_infer_match(inference: SemanticCallInference*, annotation: void*, actual:
         if arguments.length != generic_argument_count(c.generics, instance) {
             return;
         }
-        for(var i: usize = 0; i < arguments.length; i++) {
+        for (var i = 0 .. arguments.length) {
             var value = generic_argument(c.generics, instance, i);
             if !sem_get(value).constant {
                 sem_infer_match(inference, arguments.data[i], &sem_get(value).type, substitutions, depth + 1);
@@ -254,7 +254,7 @@ fn sem_infer_begin(c: SemanticContext*, definition: void*, use: void*, intern: b
     if !sem_ok(c) { return default; }
     var bindings = sem_list(c);
     if !sem_ok(c) { return default; }
-    for(var i: usize = 0; i < parameters.length; i++) {
+    for (var i = 0 .. parameters.length) {
         if !sem_push_checked(c, bindings, null) { return default; }
     }
     return init(SemanticCallInference) {

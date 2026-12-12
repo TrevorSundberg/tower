@@ -89,7 +89,7 @@ fn script_validate(f: FormatEngine*, entity: void*, locals: ScriptLocals): u8* {
     }
     if !script_scalar(&n.type) { return "Script replay requires scalar values"; }
     var children: void*[6] = {n.left, n.right, n.value, n.target, n.body, n.otherwise};
-    for (var i: usize = 0; i < countof(children); i++) {
+    for (var i = 0 .. countof(children)) {
         var reason = script_validate(f, children[i], locals); if reason != null { return reason; }
     }
     foreach (var item in &n.items) {
@@ -121,7 +121,7 @@ export fn format_script_program(out: FormatResult*, root: void*): u8* {
     // A type alias can keep its canonical spelling while changing width.
     // Include all type definitions and foreign declarations in every identity.
     var ambient: Sha256; sha256_init(&ambient);
-    for (var i: usize = 0; i < program.items.length; i++) {
+    for (var i = 0 .. program.items.length) {
         var item = program.items.data[i]; var n = format_foundation(&f, item);
         if n.kind != KType && !(n.kind == KFunction && (n.external || n.type.scalar == SType)) { continue; }
         var definition: FormatResult = default; format_storage_child(&definition, out);
@@ -132,7 +132,7 @@ export fn format_script_program(out: FormatResult*, root: void*): u8* {
             out.failed = true; return "Cannot register script type and ABI inputs";
         }
     }
-    for (var i: usize = 0; i < program.items.length; i++) {
+    for (var i = 0 .. program.items.length) {
         var item = program.items.data[i];
         var n = format_foundation(&f, item);
         f.type_prefix = i;
@@ -174,7 +174,7 @@ export fn format_script_program(out: FormatResult*, root: void*): u8* {
         }
         i = end - 1;
     }
-    for (var i: usize = 0; i < program.items.length; i++) {
+    for (var i = 0 .. program.items.length) {
         var item = program.items.data[i]; var n = format_foundation(&f, item);
         if n.kind == KType || n.kind == KFunction { continue; }
         f.type_prefix = i;

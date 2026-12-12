@@ -83,7 +83,7 @@ fn lr_shift_index_result(index: LRShiftIndex*, analysis: LRAnalysis*, state: LRS
     if error != WorkBudgetError.None { return error; }
     index.heads.length = state.symbols.length;
     index.next.length = state.items.values.length;
-    for(var i: usize = 0; i < index.heads.length; i++) { index.heads.data[i] = lr_none(); }
+    for (var i = 0 .. index.heads.length) { index.heads.data[i] = lr_none(); }
     // Prepending in reverse preserves the exact original sorted item order.
     for(var i = state.items.values.length; i != 0; i--) {
         var item = &state.items.values.data[i - 1];

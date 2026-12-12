@@ -109,7 +109,7 @@ fn sem_type_value_arguments(c: SemanticContext*, result: SemanticDeclaration*): 
     if arguments.length != generic_parameter_count(c.generics, definition) { return 0; }
     var parameters = sem_collect(c, sem_member(definition, "params"), "CoreParameter");
     if !sem_ok(c) { return default; }
-    for(var i: usize = 0; i < arguments.length; i++) {
+    for (var i = 0 .. arguments.length) {
         if generic_type_parameter(c.generics, definition, i) { continue; }
         var expected_type = sem_type(c, sem_member(parameters.data[i], "type"));
         if !sem_ok(c) { return 0; }

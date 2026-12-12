@@ -53,7 +53,7 @@ fn syntax_capture_at(kind: void*, index: usize): CapturedSyntax* {
 fn syntax_capture_find(kind: void*, identity: u64): CapturedSyntax* {
     if kind == null { return null; }
     var count = entity_query_count(kind);
-    for (var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         var capture = syntax_capture_at(kind, i);
         if !capture.projection && capture.identity == identity { return capture; }
     }
@@ -86,7 +86,7 @@ fn syntax_entity_identity(located: SyntaxCaptureEntity*): u64 {
 
 fn syntax_capture_descendant(root: CapturedSyntax*, tree: void*, identity: u64): void* {
     var count = entity_child_count(tree);
-    for (var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         var child = entity_child_at(tree, i);
         if child == null { continue; }
         var located: SyntaxCaptureEntity = { entity: child, root: root };
@@ -103,11 +103,11 @@ fn syntax_capture_locate(kind: void*, identity: u64, located: SyntaxCaptureEntit
     *located = default;
     if kind == null { return false; }
     var count = entity_query_count(kind);
-    for (var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         var capture = syntax_capture_at(kind, i);
         if !capture.projection && capture.identity == identity { *located = { entity: capture.tree, root: capture }; return true; }
     }
-    for (var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         var capture = syntax_capture_at(kind, i);
         if capture.projection { continue; }
         var entity = syntax_capture_descendant(capture, capture.tree, identity);
@@ -189,7 +189,7 @@ fn syntax_entity_label(located: SyntaxCaptureEntity*, property: SyntaxProperty):
         if located.entity == located.root.tree { return ""; }
         var parent = entity_parent(located.entity);
         var count = parent == null ? 0 : entity_child_count(parent);
-        for (var i: usize = 0; i < count; i++) {
+        for (var i = 0 .. count) {
             if entity_child_at(parent, i) == located.entity { return entity_child_name(parent, i) ?? ""; }
         }
         return "";

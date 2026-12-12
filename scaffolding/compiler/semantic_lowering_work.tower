@@ -332,7 +332,7 @@ fn sem_lower_frontier(c: SemanticContext*, signature: bool, mixed: bool): Semant
         if view == null { sem_lower_resource(c, batch.data[0].subject, view_error); return SemanticPumpResult.Failed; }
         var context: SemanticContext;
         sem_context_snapshot(&context, c);
-        for(var i: usize = 0; i < count; i++) { batch.data[i].context = &context; }
+        for (var i = 0 .. count) { batch.data[i].context = &context; }
         var receipt: WorkReservation;
         var extra: usize = 0;
         var error = sem_workers_admit_result(c, count, &receipt, &extra);
@@ -392,7 +392,7 @@ fn sem_lower_frontier(c: SemanticContext*, signature: bool, mixed: bool): Semant
 
 fn sem_lower_dispose_kind(kind: void*): void {
     if kind == null { return; }
-    for(var i: usize = 0; i < entity_query_count(kind); i++) {
+    for (var i = 0 .. entity_query_count(kind)) {
         var result = bits(SemanticLowering*, entity_component_data(entity_query_at(kind, i)));
         sem_require(result.stage == null);
         result.context = null;

@@ -71,9 +71,9 @@ fn sem_syntax_any_view(c: SemanticContext*, node: void*): SyntaxRuleView* { retu
 fn sem_rule_includes(destination: SyntaxRuleView*, source: SyntaxRuleView*): bool {
     if destination == source { return true; }
     if destination == null || source == null || !sem_equal(destination.name, source.name) { return false; }
-    for (var i: usize = 0; i < source.count; i++) {
+    for (var i = 0 .. source.count) {
         var found = false;
-        for (var j: usize = 0; j < destination.count; j++) {
+        for (var j = 0 .. destination.count) {
             if source.alternatives[i] == destination.alternatives[j] { found = true; break; }
         }
         if !found { return false; }
@@ -108,9 +108,9 @@ fn sem_rule_accepts(c: SemanticContext*, revision: FrontendRevision*, requested_
     if revision == null || supplied == null || requested_rule == null { return false; }
     var pending = sem_list(c);
     if !sem_push_checked(c, pending, bits(void*, requested_rule)) { return false; }
-    for (var i: usize = 0; i < pending.length; i++) {
+    for (var i = 0 .. pending.length) {
         var rule = bits(SyntaxRuleView*, pending.data[i]);
-        for (var j: usize = 0; j < rule.count; j++) {
+        for (var j = 0 .. rule.count) {
             var sequence = bits(SyntaxNode*, compiler_node_get(rule.alternatives[j], CompilerSyntax));
             if sequence == null || sequence.items.length != 1 { continue; }
             var term = bits(SyntaxNode*, compiler_node_get(sequence.items.data[0], CompilerSyntax));
@@ -130,9 +130,9 @@ fn sem_rule_names(c: SemanticContext*, revision: FrontendRevision*, requested: S
     var pending = sem_list(c);
     if !sem_push_checked(c, pending, bits(void*, requested)) { return null; }
     var names = requested.name;
-    for (var i: usize = 0; i < pending.length; i++) {
+    for (var i = 0 .. pending.length) {
         var rule = bits(SyntaxRuleView*, pending.data[i]);
-        for (var j: usize = 0; j < rule.count; j++) {
+        for (var j = 0 .. rule.count) {
             var sequence = bits(SyntaxNode*, compiler_node_get(rule.alternatives[j], CompilerSyntax));
             if sequence == null || sequence.items.length != 1 { continue; }
             var term = bits(SyntaxNode*, compiler_node_get(sequence.items.data[0], CompilerSyntax));
@@ -458,7 +458,7 @@ fn sem_syntax_property(c: SemanticContext*, node: void*, expected_type: Foundati
 fn sem_syntax_text_equal(text: vector(u8)*, name: u8*): bool {
     var length = sem_length(name);
     if text.length != length { return false; }
-    for (var i: usize = 0; i < length; i++) {
+    for (var i = 0 .. length) {
         if text.data[i] != name[i] { return false; }
     }
     return true;
@@ -785,7 +785,7 @@ fn sem_syntax_records_sort(records: vector(SyntaxLookupRecord)*): void {
         sem_syntax_records_sift(records.data, 0, end - 1);
     }
     var kept: usize = 0;
-    for (var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         if kept != 0 && records.data[kept - 1].key == records.data[i].key && records.data[kept - 1].index == records.data[i].index { continue; }
         records.data[kept] = records.data[i];
         kept++;
@@ -797,11 +797,11 @@ fn sem_syntax_records_sort(records: vector(SyntaxLookupRecord)*): void {
 fn sem_syntax_table_records(c: SemanticContext*, query: FoundationNode*, entities: vector(void*)*, roots: vector(void*)*,
     records: vector(SyntaxLookupRecord)*): bool {
     var property = convert(SyntaxProperty, query.op);
-    for (var i: usize = 0; i < entities.length; i++) {
+    for (var i = 0 .. entities.length) {
         var located: SyntaxCaptureEntity = { entity: entities.data[i], root: bits(CapturedSyntax*, roots.data[i]) };
         var identity = syntax_entity_identity(&located);
         if property == SyntaxProperty.Child {
-            for (var k: usize = 0; k < entity_child_count(located.entity); k++) {
+            for (var k = 0 .. entity_child_count(located.entity)) {
                 var item: SyntaxCaptureEntity = { entity: entity_child_at(located.entity, k), root: located.root };
                 var record: SyntaxLookupRecord = { key: identity, index: convert(u64, k), value: syntax_entity_identity(&item) };
                 if !vector_push(records, record) { sem_scratch_error(c, c.current, WorkBudgetError.Memory); return false; }
@@ -843,7 +843,7 @@ fn sem_syntax_function(c: SemanticContext*, result: FoundationType*, names: u8**
     declaration.type = *result;
     declaration.index = c.program.functions.length;
     if !sem_push_checked(c, &c.program.functions, function) || !sem_push_checked(c, &sem_get(c.program.root).items, function) { return null; }
-    for (var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         var parameter = sem_control_node(c, function, KParameter);
         if parameter == null { return null; }
         sem_get(parameter).type = types[i];
@@ -862,7 +862,7 @@ fn sem_syntax_call(c: SemanticContext*, block: void*, function: void*, arguments
     var value = sem_get(call);
     value.binding = function;
     sem_set_type(&value.type, type);
-    for (var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         if !sem_push_checked(c, &value.items, arguments[i]) { return null; }
     }
     return sem_lift_snapshot(c, block, call);
@@ -908,7 +908,7 @@ fn sem_syntax_hex_function(c: SemanticContext*): void* {
     var saved = c.current;
     c.current = function;
     defer { c.current = saved; }
-    for (var i: usize = 0; i < 3; i++) { sem_add_local(c, parameters[i]); }
+    for (var i: usize = 0 .. 3) { sem_add_local(c, parameters[i]); }
     var result = sem_control_local(c, body, sem_surface_constant(c, body, &u64_type, 0));
     var position = sem_control_local(c, body, sem_surface_constant(c, body, &usize_type, 0));
     var loop_node = sem_control_node(c, body, KLoop);
@@ -1170,7 +1170,7 @@ fn sem_syntax_lookup_budget(c: SemanticContext*, kind: void*, registry: void*, c
     var functions: usize = 0;
     var tables: usize = 0;
     var first: void* = null;
-    for (var i: usize = 0; i < count; i++) {
+    for (var i = 0 .. count) {
         var component = entity_query_at(kind, i);
         var use = bits(FoundationNode*, entity_component_data(component));
         if use.kind != KSyntaxProperty || use.binding != registry || !sem_syntax_runtime_use(runtime, component) { continue; }
@@ -1189,7 +1189,7 @@ fn sem_syntax_lookup_budget(c: SemanticContext*, kind: void*, registry: void*, c
     var largest: CapturedSyntax* = null;
     var largest_count: usize = 0;
     var run: usize = 0;
-    for (var i: usize = 0; i < roots.length; i++) {
+    for (var i = 0 .. roots.length) {
         run = i != 0 && roots.data[i] == roots.data[i - 1] ? run + 1 : 1;
         if run > largest_count { largest_count = run; largest = bits(CapturedSyntax*, roots.data[i]); }
     }
@@ -1256,7 +1256,7 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
         var built = reached ? named_helpers : staged_helpers;
         if named {
             helper = null;
-            for (var j: usize = 0; j < uses.length; j++) {
+            for (var j = 0 .. uses.length) {
                 var previous = bits(FoundationNode*, uses.data[j]);
                 if previous.op == use.op && sem_equal(previous.name.data, use.name.data) { helper = built.data[j]; }
             }

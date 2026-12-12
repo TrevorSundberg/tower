@@ -13,7 +13,7 @@ fn format_grammar_attribute(f: FormatEngine*, attribute: SyntaxNode*): void {
     format_identifier(f, &attribute.name);
     if attribute.items.length != 0 {
         format_text(f, "(");
-        for(var index: usize = 0; index < attribute.items.length; index++) {
+        for (var index = 0 .. attribute.items.length) {
             if index != 0 { format_text(f, ", "); }
             var value = format_syntax(f, attribute.items.data[index]);
             if value.kind == convert(u32, SyntaxKind.AttributeString) { format_quote(f, &value.text); }

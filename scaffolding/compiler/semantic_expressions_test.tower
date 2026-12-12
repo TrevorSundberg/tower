@@ -27,12 +27,12 @@ test() {
 }
 
 test() {
-    for (var i: usize = 0; i < sizeof(aggregate.Outer); i++) {
+    for (var i = 0 .. sizeof(aggregate.Outer)) {
         assert(aggregate.bytes[i] == 0);
     }
     fill(&aggregate.value, 255, sizeof(aggregate.Outer));
     aggregate.value = default;
-    for (var i: usize = 0; i < sizeof(aggregate.Outer); i++) {
+    for (var i = 0 .. sizeof(aggregate.Outer)) {
         assert(aggregate.bytes[i] == 0);
     }
     assert(aggregate.value.pointer == null);

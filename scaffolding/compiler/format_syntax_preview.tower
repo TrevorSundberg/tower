@@ -148,7 +148,7 @@ fn format_preview_bytes(left: u8*, left_size: usize, right: u8*, right_size: usi
     if !same {
         return false;
     }
-    for(var i: usize = 0; i < left_size; i++) {
+    for (var i = 0 .. left_size) {
         same = left[i] == right[i];
         if !same {
             return false;

@@ -538,7 +538,7 @@ export fn lr_grammar_resolve(value: LRGrammar*, index: usize, id: u32): bool {
 
 // First unresolved name, or lr_none(). Share this check across table owners.
 export fn lr_grammar_pending(value: LRGrammar*): usize {
-    for(var index: usize = 0; index < value.unresolved.length; index++) {
+    for (var index = 0 .. value.unresolved.length) {
         var symbol = value.unresolved.data[index].symbol;
         if value.symbols.data[symbol].first == LRTokenEnd {
             return index;

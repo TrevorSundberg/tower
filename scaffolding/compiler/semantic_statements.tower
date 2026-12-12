@@ -247,7 +247,7 @@ fn sem_order_name(c: SemanticContext*, node: void*, value: FoundationNode*): u8*
 }
 
 fn sem_scope_locals(c: SemanticContext*, scope: SemanticScope*, locals: vector(void*)*): void {
-    for (var i: usize = 0; i < scope.names.capacity; i++) {
+    for (var i = 0 .. scope.names.capacity) {
         var entry = scope.names.entries[i];
         if entry != null && entry.value != null {
             if !sem_push_checked(c, locals, entry.value) { return; }
@@ -914,7 +914,7 @@ fn sem_select_module_items(c: SemanticContext*): void {
 
     var selected: vector(void*) = default;
     defer vector_dispose(&selected);
-    for(var i: usize = 0; i < items.length; i++) {
+    for (var i = 0 .. items.length) {
         var node = items.data[i];
         if i < first || !sem_is(node, "TowerConditionalDeclaration") {
             if !sem_push_checked(c, &selected, node) { return; }
@@ -941,7 +941,7 @@ fn sem_select_module_items(c: SemanticContext*): void {
             branch = sem_member(group, "statement");
         }
         if group == null { continue; }
-        for(var j: usize = 0; j < sem_child_count(group); j++) {
+        for (var j = 0 .. sem_child_count(group)) {
             var member = sem_child(group, j);
             if sem_is(member, "{") || sem_is(member, "}") { continue; }
             var declaration = sem_unwrap(member);
@@ -1104,7 +1104,7 @@ fn sem_run(c: SemanticContext*): void {
         // An implicit declaration has no source header. Its call inherits the
         // declaration's source anchor and the same private function binding.
         var declarations = statements.length;
-        for(var index: usize = 0; index < declarations; index++) {
+        for (var index = 0 .. declarations) {
             var node = statements.data[index];
             if !sem_is(node, "TowerTest") { continue; }
             var head = sem_member(node, "head");
