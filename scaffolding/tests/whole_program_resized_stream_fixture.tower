@@ -1,0 +1,10 @@
+import tower;
+import library.platform;
+
+var input: u8[264];
+platform_read(0,&input[0],sizeof(decltype(input)));
+var start = ((input[1] & 4) != 0 ? sizeof(u64) : 2)+convert(usize,input[1] & 1);
+var stream = convert(u32,1+((input[1] >> 1) & 1));
+var written = platform_write(stream,&input[start],convert(usize,input[0]));
+var receipt = convert(u8,written);
+platform_write(1,&receipt,1);

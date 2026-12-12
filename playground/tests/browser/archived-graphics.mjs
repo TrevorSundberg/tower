@@ -7,7 +7,7 @@ if(!current.ok()||!archive.ok())throw Error('Missing published regression catalo
     await route.fulfill({json:[...await current.json(),...(await archive.json()).map(({archived,...project})=>project)]});
   });
 }
-test.beforeEach(async ({context}) => { await installArchivedCatalog(context); });
+export function registerPongTest() {
 test('Pong retains its checked script and recompiles its ordinary fragment',{tag:'@desktop-only'},async({page,request})=>{
 test.setTimeout(120000);const catalog=await (await request.get('/examples.json')).json();const source=catalog.find(p=>p.id==='example:pong');
 if(!source || catalog.some(p=>['example:gpu_indirect','example:gpu_vertex_color','example:gpu_perspective'].includes(p.id)))throw Error('Incorrect public graphics catalog');
@@ -25,3 +25,4 @@ await box.locator('select').selectOption('ordinary');await waitStatus('Recompile
 await waitStatus('Recompiled ordinary',await edit(shader,get(shader).replace('0.34 + 0.63 * value','0.0')));await pixels('zeroGreen');
 await box.locator('[name=stop]').click();const stopped=await canvas.getAttribute('data-frames');await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));if(await canvas.getAttribute('data-frames')!==stopped)throw Error('Late Pong frame after Stop');
 await page.locator('#project-kind').selectOption('example:foreach');if(await box.isVisible())throw Error('Frame owner survived project disposal');});
+}

@@ -34,11 +34,28 @@ finish_lane() {
 # only the lane shell receives a signal and its child is still working.
 trap 'finish_lane "$?"' ERR
 
-if [[ $mode == native || $mode == native-inputs ]]; then
+check_native_language() {
+  local core_tools
+  core_tools="$(bash playground/scripts/build-bootstrap.sh --tools check_core)"
+  "$core_tools/check_core" native "$repo" "${TOWER_CORE_TEST_BUILD:-$HOME/.cache/tower/core}" "$TOWER_BOOTSTRAP_COMPILER"
+}
+
+if [[ $mode == native-language ]]; then
+  check_native_language
+  finish_lane 0
+fi
+
+if [[ $mode == native || $mode == native-inputs || $mode == native-artifacts ]]; then
   if [[ -z ${TOWER_RELEASE_CHECK_DIR:-} || ! -f $TOWER_RELEASE_CHECK_DIR/native-inputs.ready ]]; then
     bash playground/scripts/build-native.sh -DTOWER_DRIVER_TESTS=ON -DTOWER_FORMAT_TESTS=ON -DTOWER_EXECUTION_TESTS=ON
+    if [[ -n ${TOWER_RELEASE_CHECK_DIR:-} ]]; then
+      tools="$(bash playground/scripts/build-bootstrap.sh --tools verify_release)"
+      install -m 700 -- "$tools/verify_release" "$TOWER_RELEASE_CHECK_DIR/verify_release"
+      (cd "$TOWER_RELEASE_CHECK_DIR" && sha256sum verify_release > verify_release.sha256)
+    fi
   fi
   if [[ $mode == native-inputs ]]; then
+    cmake --build "$native" --target tower-driver-tests --parallel "$TOWER_BUILD_JOBS"
     : > "${TOWER_RELEASE_CHECK_DIR:?}/native-inputs.ready"
     finish_lane 0
   fi
@@ -46,20 +63,15 @@ if [[ $mode == native || $mode == native-inputs ]]; then
   ctest --test-dir "$native" -R '^(tower-format|tower-driver-formatting|tower-graph-temporal|tower-strict-float-selector-.*)$' --no-tests=error --output-on-failure
   ctest --test-dir "$native" -R '^tower-temporal-(opcodes|heap-opcodes|heap-fast(-retirement)?|heap-checkpoint(-retirement)?)$' --no-tests=error --output-on-failure
   ctest --test-dir "$native" -R "^tower-compiler-source-opcodes$" --no-tests=error --output-on-failure
-  verifier=verify_compiler
-  if [[ -n ${TOWER_RELEASE_CHECK_DIR:-} ]]; then verifier=verify_release; fi
-  tools="$(bash playground/scripts/build-bootstrap.sh --tools "$verifier")"
-  executable="$tools/$verifier"
-  if [[ $verifier == verify_release ]]; then
-    # Both checks in this release use the same freshly built executable.
-    install -m 700 -- "$executable" "$TOWER_RELEASE_CHECK_DIR/$verifier"
-    executable="$TOWER_RELEASE_CHECK_DIR/$verifier"
-    (cd "$TOWER_RELEASE_CHECK_DIR" && sha256sum "$verifier" > verify_release.sha256)
+  if [[ -n ${TOWER_RELEASE_CHECK_DIR:-} ]]; then
+    executable="$TOWER_RELEASE_CHECK_DIR/verify_release"
     "$executable" --offline-debian12 "$repo" "$repo/build/native/towerc" "$repo/build/distribution"
+  else
+    tools="$(bash playground/scripts/build-bootstrap.sh --tools verify_compiler)"
+    executable="$tools/verify_compiler"
   fi
   "$executable" --development-package "$repo/build/native/towerc" "$repo/scaffolding/tests" "$repo/build/distribution"
-  core_tools="$(bash playground/scripts/build-bootstrap.sh --tools check_core)"
-  "$core_tools/check_core" native "$repo" "${TOWER_CORE_TEST_BUILD:-$HOME/.cache/tower/core}" "$TOWER_BOOTSTRAP_COMPILER"
+  if [[ $mode == native ]]; then check_native_language; fi
   finish_lane 0
 fi
 

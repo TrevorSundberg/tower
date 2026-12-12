@@ -641,7 +641,13 @@ fn ide_test_fast_branch(width: u32): bool {
     if !ide_test_opcode_pages(&displayed, handle, 0) { return false; }
     for (var ticket: u32 = 1; ticket <= 6; ticket++) {
         var active = ticket == 2 || ticket == 3 || ticket == 6;
-        if !tw_exec_graph_temporal_begin(handle, 1, ticket, active ? "abcdefg!" : "abcdefgh", 8) { return false; }
+        if ticket == 1 {
+            if !tw_exec_graph_temporal_begin(handle,1,ticket,"abcdefgh",8) { return false; }
+        } else {
+            var base = ticket == 3 ? 1 : ticket-1;
+            if tw_exec_graph_temporal_replace(handle,1,0,ticket,7,"!",1)
+                || !tw_exec_graph_temporal_replace(handle,1,base,ticket,7,active ? "!" : "h",1) { return false; }
+        }
         var status: u32 = 1;
         while status == 1 { status = tw_exec_graph_temporal_step(handle, 3); }
         if status != 2 || tw_exec_graph_temporal_preview(handle) == null
@@ -660,6 +666,28 @@ fn ide_test_fast_branch(width: u32): bool {
             if !ide_test_opcode_pages(&displayed, handle, 0)
                 || !ide_test_same(ide_result(&displayed), ide_result(&pages)) { return false; }
         }
+    }
+    return true;
+}
+
+fn ide_test_fast_call_ordinals(width: u32): bool {
+    var source = "import tower; fn leaf(): void { print(7); } fn pair(): void { for (var i = 0; i < 2; i++) { leaf(); } } for (var j = 0; j < 2; j++) { pair(); }";
+    var handle = ide_test_compile(source, width);
+    if handle == 0 { return false; }
+    defer tw_exec_destroy(handle);
+    if !tw_exec_fast_opcode_enable(handle, 1) || !tw_exec_graph_temporal_begin(handle, 1, 1, "", 0)
+        || !tw_exec_graph_temporal_trace(handle, 256) { return false; }
+    var status: u32 = 1;
+    while status == 1 { status = tw_exec_graph_temporal_step(handle, 3); }
+    if status != 2 || tw_exec_graph_temporal_preview(handle) == null
+        || !ide_test_contains(tw_exec_trace(handle), "\"omitted\":0") { return false; }
+    var trace = &bits(IdeExecution*, ide_execution(handle)).trace;
+    // root, pair #1, its two leaves, pair #2, its two leaves
+    var parent: usize[7] = {0, 1, 2, 2, 1, 5, 5};
+    var ordinal: u64[7] = {1, 1, 1, 2, 2, 1, 2};
+    if trace.calls.length != sizeof(decltype(parent))/sizeof(usize) { return false; }
+    for (var i: usize = 0; i < trace.calls.length; i++) {
+        if trace.calls.data[i].parent != parent[i] || trace.calls.data[i].occurrence != ordinal[i] { return false; }
     }
     return true;
 }
@@ -685,6 +713,7 @@ export fn ide_tests(): u32 {
         if !ide_test_opcode_candidate(widths[i], false) { return 114; }
         if !ide_test_opcode_candidate(widths[i], true) { return 115; }
         if !ide_test_fast_branch(widths[i]) { return 116; }
+        if !ide_test_fast_call_ordinals(widths[i]) { return 117; }
         if !ide_test_source_trace(widths[i]) { return 111; }
         if !ide_test_arm_guard(widths[i], "import tower; fn choose(flag: bool, n: u32): i32 { return flag ? convert(i32, n) - 1 : 7; } print(choose(true, 4294967295));",
             "{ return flag ? ", "convert(i32, n) - 1") { return 112; }

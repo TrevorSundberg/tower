@@ -1,5 +1,8 @@
 import tower;
 import execution_support;
+import .compiler.execution_session;
+import .compiler.interpreter_types;
+import .library.temporal_source_diff;
 import .host.driver_request;
 import .library.bytes_types;
 import .library.bytes_interface;
@@ -10,4 +13,29 @@ fn execution_fixture_input(request: DriverRequest*, name: u8*): void {
     // Buffered text gets its own entry beside the resources, after bootstrap.
     execution_check(driver_request_path(&entry, "", request.root, name), "fixture entry path");
     frontend_modules_configure(request.modules, entry.data, request.root);
+}
+
+struct GraphCleanInput { image: SourceSnapshot; cursor: usize; }
+
+fn graph_clean_platform(session: ExecutionSession*, node: void*, args: u64*, count: usize, result: u64*): bool {
+    var function = sem_get(node);
+    var read = function.name.length == 13 && memcmp(function.name.data, "platform_read", 13) == 0;
+    var write = function.name.length == 14 && memcmp(function.name.data, "platform_write", 14) == 0;
+    if count != 3 || (!read && !write) { return false; }
+    var length = convert(usize, args[2]);
+    var data = interpreter_bytes(&session.machine, args[1], length, function.start);
+    execution_check(data != null, "ordinary platform buffer");
+    if read {
+        execution_check(args[0] == 0, "ordinary stdin stream");
+        var input = bits(GraphCleanInput*, session.output_context);
+        var available = input.image.size - input.cursor;
+        if length > available { length = available; }
+        if length != 0 { copy(data, input.image.data + input.cursor, length); }
+        input.cursor += length;
+    } else {
+        execution_check(args[0] == 1 || args[0] == 2, "ordinary output stream");
+        execution_session_append(session, data, length);
+    }
+    *result = convert(u64, length);
+    return true;
 }

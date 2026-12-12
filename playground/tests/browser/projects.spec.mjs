@@ -6,7 +6,7 @@ import {outputText} from './output-text.mjs';
 import {newProject} from '../../src/projects.mjs';
 import {exportProject} from '../../src/project-archive.mjs';
 import {legacyTestFiles} from '../fixtures/legacy-test-project.mjs';
-import {savedProject, downloadedProject, revealDiagnostics, expectGraphWork, expectPlainBackends, observeTemporalGraph} from './project-helpers.mjs';
+import {savedProject, downloadedProject, revealDiagnostics, expectGraphWork, expectBackendReceipts, observeTemporalGraph} from './project-helpers.mjs';
 async function edit(page,text) {
   const editor = page.getByRole('textbox',{name:'Tower source'});
   await editor.click(); await editor.press('ControlOrMeta+a'); await page.keyboard.insertText(text);
@@ -14,8 +14,11 @@ async function edit(page,text) {
 async function prompt(page,button,text) { page.once('dialog', d => d.accept(text)); await page.locator(button).click(); }
 test.beforeEach(async({page}) => {
   await page.addInitScript(observeTemporalGraph);
-  await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#auto-execute').uncheck();
+  const manual = await page.addInitScript(() => localStorage.setItem('tower-auto-execute-v1', 'false'));
+  await page.goto('/');
+  await manual.dispose();
+  await expect(page.locator('#status')).toContainText('Complete');
+  await expect(page.locator('#auto-execute')).not.toBeChecked();
 });
 async function expectSavedFiles(page, active, files) {
   await expect(page.locator('#filename')).toHaveText(active);
@@ -58,8 +61,13 @@ for (const optimize of [true,false]) test('Base64 edits publish the recorded std
   let previous = '';
   async function check(text, encoded, mode, expectedChanges) {
     await input.fill(text);
-    await executeProject(page,encoded);
-    await expectPlainBackends(page);
+    try {
+      await executeProject(page,encoded);
+    } catch (error) {
+      await info.attach('fast-foundation.tower', {body:await page.evaluate(() => window.packedFoundation),contentType:'text/plain'});
+      throw error;
+    }
+    await expectBackendReceipts(page);
     const receipt = JSON.parse(await graph.getAttribute('data-stream'));
     expectGraphWork(receipt,mode);
     expect(receipt).toMatchObject({bytes:encoded.length,previousBytes:previous.length});
@@ -159,7 +167,7 @@ test('sparse writes retain their order and skip the untaken arm', {tag:'@mobile-
     ['B123D!','!C!!!X',true],['BxxxD?','?C???X',false],['BxxxA?','?C???A',true],
   ]){
     await page.locator('#program-input').fill(input); await executeProject(page,output);
-    await expectPlainBackends(page);
+    await expectBackendReceipts(page);
     const receipt=JSON.parse(await page.locator('#execution-output').getAttribute('data-stream'));
     expectGraphWork(receipt,records.length ? 'repair' : 'fresh');
     expect(receipt.effects).toMatchObject([{stream:1,offset:0,length:6}]);
@@ -182,6 +190,7 @@ test('sparse writes retain their order and skip the untaken arm', {tag:'@mobile-
 });
 
 test('reopen migrates only the original Base64 source pair', {tag:'@mobile-only'}, async({page})=>{
+  test.setTimeout(60000);
   await page.locator('#project-kind').selectOption('example:base64');
   const one=await outputText(page,'editor');
   const split=one.indexOf('// A short read');
@@ -206,7 +215,7 @@ test('reopen migrates only the original Base64 source pair', {tag:'@mobile-only'
     await executeProject(page,'bGFtcA==');
     expect(actual.temporalInput).toBe(true);
     expectGraphWork(JSON.parse(await page.locator('#execution-output').getAttribute('data-stream')),'noop');
-    await expectPlainBackends(page);
+    await expectBackendReceipts(page);
   }
 });
 
@@ -231,7 +240,7 @@ test('temporal input observes ordinary reads and keeps stderr outside the stdout
   ]) {
     await page.locator('#program-input').fill(input);
     await executeProject(page,expected);
-    await expectPlainBackends(page);
+    await expectBackendReceipts(page);
     const pane=page.locator('#execution-output');
     const receipt=JSON.parse(await pane.getAttribute('data-stream'));
     if (input === 'axy') {
@@ -261,7 +270,7 @@ test('temporal input observes ordinary reads and keeps stderr outside the stdout
   await edit(page,edited);
   await executeProject(page,'bb!bb');
   expectGraphWork(JSON.parse(await page.locator('#execution-output').getAttribute('data-stream')),'fresh');
-  await expectPlainBackends(page);
+  await expectBackendReceipts(page);
   await info.attach('stdout-stderr.json',{body:JSON.stringify(records),contentType:'application/json'});
 });
 
@@ -279,7 +288,7 @@ test('temporal repair follows a relocated output pointer', {tag:'@mobile-only'},
     await page.locator('#program-input').fill(input);
     await executeProject(page,expected);
     expectGraphWork(JSON.parse(await page.locator('#execution-output').getAttribute('data-stream')),input === 'a' ? 'fresh' : 'repair');
-    await expectPlainBackends(page);
+    await expectBackendReceipts(page);
   }
 });
 
@@ -313,7 +322,7 @@ test('a returning fare workspace opens Base64 and keeps the old edit recoverable
   await executeProject(page,'Y2F0ZG9neHk=');
   for (const id of ['execution-output','fast-output','llvm-output']) {
     const mark = page.locator('#'+id+' mark');
-    await expect(mark).toHaveText(id === 'execution-output' ? ['Hk'] : []);
+    await expect(mark).toHaveText(id === 'llvm-output' ? [] : ['Hk']);
     await page.locator('#'+id).scrollIntoViewIfNeeded();
     await page.locator('#'+id).screenshot({path:info.outputPath(id+'-highlight.png')});
   }

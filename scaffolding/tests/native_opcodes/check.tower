@@ -3,6 +3,7 @@ import oracle;
 import ..library.bytes;
 import ..host.native_opcode_session;
 import ..compiler.temporal_opcodes;
+import ..compiler.temporal_opcode_repair;
 import ..compiler.temporal_opcode_types;
 import ..library.bytes_types;
 import ..library.work_vector;
@@ -57,10 +58,10 @@ fn receipt(s:NativeOpcodeSession*): void {
             printf("input_row=%lu read=%lu allocation_offset=%lu\n",convert(u64,i+1),convert(u64,row.operation),
                 convert(u64,row.address-birth.detail),0,0,0,0,0);
         }
-        for (var j:usize=0;j<row.count;j++) {
-            var edge = h.edges.data[row.first+j];
+        for (var j:usize=0;j<convert(usize,row.count);j++) {
+            var source = opcode_edge_operand(h,convert(usize,row.first)+j);
             printf("edge consumer=%lu operand=%lu producer=%lu lane=%lu\n",convert(u64,i+1),convert(u64,j),
-                convert(u64,edge.operand.producer),convert(u64,edge.operand.lane),0,0,0,0);
+                convert(u64,source.producer),convert(u64,source.lane),0,0,0,0);
         }
     }
 }
@@ -105,9 +106,9 @@ fn edit(s:NativeOpcodeSession*, text:u8*, output:u8*, active:usize, reusable:usi
     require(native_prepare(s,&c,text,strlen(text)),c.problem ?? "Cannot prepare edit");
     var memory:usize=0;
     foreach (var &cell in &s.history.memory) {
-        var source=cell.source;
-        if c.repair.values.length != 0 && opcode_projection(s.history.rows.data[source.producer-1].value,source.lane)
-            != opcode_projection(c.repair.values.data[source.producer-1],source.lane) { memory++; }
+        var source=opcode_unpack_operand(cell.packed_source);
+        if opcode_projection(s.history.rows.data[source.producer-1].value,source.lane)
+            != opcode_projection(opcode_candidate_value(&s.history,&c.repair,source.producer),source.lane) { memory++; }
     }
     require(native_accept(s,&c),"Cannot accept candidate");
     var used=now(2)-cpu;
@@ -169,7 +170,7 @@ export fn main(argc:i32,argv:u8**): i32 {
     var read_id = s.history.reads.data[0];
     var read = &s.history.rows.data[read_id-1];
     require(read.kind == TemporalOpcode.ReadCount && read.count >= 3 && read.extent == strlen(initial),"Incomplete native read receipt");
-    var destination = convert(usize,native_operand_value(&s.history,null,read.first+1));
+    var destination = convert(usize,native_operand_value(&s.history,null,convert(usize,read.first)+1));
     for (var i: usize = 0; i < s.history.input.length; i++) {
         var lane = &s.history.rows.data[s.history.input.data[i]-1];
         require(lane.kind == TemporalOpcode.InputByte && lane.operation == read_id && lane.detail == i

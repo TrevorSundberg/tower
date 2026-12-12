@@ -5,6 +5,10 @@ import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {compilerResources} from '../../src/compiler-build.mjs';
 
+// The independent compiler scenarios each own their contexts and build workers.
+// Let the long shader rebuild start while the comment scenario is still running.
+test.describe.configure({mode:"parallel"});
+
 const sourcePath = 'compiler/interpreter.tower';
 const optional = '/compiler/first-edit/';
 const indexPath = 'compiler/first-edit/index.json';
@@ -18,6 +22,164 @@ async function replaceSource(page, original, replacement) {
       throw new Error('Expected one occurrence of ' + original);
     view.dispatch({changes:{from, to:original === null ? text.length : from + original.length, insert:replacement}});
   }, [original, replacement]);
+}
+
+async function checkRetainedCompiler(page) {
+  const receipt = await page.evaluate(async () => {
+    const recipe = await fetch('./compiler/project.json').then(r => r.json());
+    const build = async (request,retained) => {
+      const worker = new Worker('./compiler-build-worker.js',{type:'module'});
+      try {
+        const reply = new Promise((resolve,reject) => {
+          worker.onerror = event => reject(new Error(event.message));
+          worker.onmessageerror = () => reject(new Error('Cannot read compiler Build reply'));
+          worker.onmessage = ({data}) => { if (data.id === 1 && !data.phase) resolve(data); };
+        });
+        const buffers = [...(retained?.objects ?? []), ...(retained?.receipts ?? [])
+          .flatMap(receipt => [receipt?.reads,receipt?.raw].filter(Boolean))].map(bytes => bytes.buffer);
+        worker.postMessage({id:1,files:editedFiles,...request,retained},buffers);
+        if (buffers.some(b => b.byteLength)) throw new Error('Build did not take object ownership');
+        return await reply;
+      } finally { worker.terminate(); }
+    };
+    const editedFiles = recipe.files.map(file => {
+      if (file.path !== 'compiler/interpreter.tower') return file;
+      const text = file.text.replace('Shared scalar semantics','Shared scalar behavior!');
+      if (text === file.text || text.length !== file.text.length) throw new Error('Interpreter comment fixture changed');
+      return {...file,text};
+    });
+    const files = recipe.files;
+    const cold = window.verifiedCompilerBuild;
+    if (!cold?.retained) throw new Error('Missing verified compiler objects from the playground');
+    const successor = (result,revision) => ({compiler:{...result.modules,revision},
+      previousLinks:{revision,generator:result.hashes.llvm,reactors:result.links,verification:result.verification}});
+    let result = cold;
+    const warm = [];
+    for (const [revision,buildWorkers] of [[2,'4'],[3,'1']]) {
+      if (!result.retained) throw new Error('Missing converged compiler objects');
+      result = await build({...successor(result,revision),buildWorkers},result.retained);
+      if (result.error) throw new Error(result.error);
+      warm.push({links:result.linkStats.calls,verifiedEarlier:result.linkStats.verificationReused,
+        workers:result.stats.workers,hits:result.stats.objectHits,compiles:result.stats.timings.length,hashes:result.hashes});
+    }
+    const supportsReads = WebAssembly.Module.exports(result.modules.llvm).some(({name}) => name === 'frontend_object_reads');
+    result = await build({...successor(result,4),files},result.retained);
+    if (result.error) throw new Error(result.error);
+    const comment = {links:result.linkStats.calls,verifiedEarlier:result.linkStats.verificationReused,hashes:result.hashes, hits:result.stats.objectHits,
+      compiled:result.stats.timings.map(unit => unit.entry),
+      equalIR:result.stats.timings.filter(unit => unit.irHit).map(unit => unit.entry)};
+    const batchFiles = files.map(file => {
+      if (file.path !== 'compiler/utf8.tower') return file;
+      const text = file.text.replace('Compiler UTF-8 utilities','Compiler UTF-8 functions');
+      if (text === file.text || text.length !== file.text.length) throw new Error('UTF-8 comment fixture changed');
+      return {...file,text};
+    });
+    // Neither unit reads the comments. An absent list or a prefix ending at
+    // a complete filename still requires a real compilation entry.
+    if (supportsReads) {
+      const receiptAt = entry => recipe.units.findIndex(unit => unit.entry === entry);
+      const receipts = result.retained.receipts;
+      receipts[receiptAt('units/compiler_ide.tower')] = undefined;
+      const truncated = receipts[receiptAt('units/compiler_bytes.tower')];
+      const prefix = truncated.reads.indexOf(0) + 1;
+      if (!prefix || prefix === truncated.reads.length) throw new Error('Expected multiple resolved names');
+      truncated.reads = truncated.reads.slice(0,prefix);
+      // Force object emission even when this small unit fits the retained IR budget.
+      truncated.raw = undefined;
+    }
+    result = await build({...successor(result,5),files:batchFiles},result.retained);
+    if (result.error) throw new Error(result.error);
+    const batch = {links:result.linkStats.calls,hashes:result.hashes,hits:result.stats.objectHits,
+      emitted:result.stats.timings.filter(unit => !unit.irHit).map(unit => unit.entry),
+      compiled:result.stats.timings.map(unit => unit.entry)};
+    const shadow = {path:'units/tower.tower',text:'import missing_shadow_dependency;'};
+    const failed = await build({...successor(result,6),files:[...batchFiles,shadow]},result.retained);
+    const repaired = await build({...successor(result,6),files:batchFiles},failed.returnedInputs);
+    if (repaired.error) throw new Error(repaired.error);
+    // Retry the same importing source after the missing root arrives. Its own
+    // unresolved import distinguishes entering that module from a stale object.
+    const requiring = batchFiles.map(f => f.path === 'compiler/utf8.tower'
+      ? {...f,text:'import extra_resource;\n'+f.text} : f);
+    const waiting = await build({...successor(repaired,7),files:requiring},repaired.retained);
+    if (!waiting.error?.includes('Cannot read imported module: extra_resource') || !waiting.returnedInputs)
+      throw new Error('Expected a missing root and returned compiler inputs: '+waiting.error);
+    const consulted = await build({...successor(repaired,7),files:[...requiring,
+      {path:'extra_resource.tower',text:'import missing_inside_resource;'}]},waiting.returnedInputs);
+    if (!consulted.error?.includes('extra_resource.tower: Cannot read imported module: missing_inside_resource') ||
+        consulted.modules || !consulted.returnedInputs) throw new Error('Expected the new root diagnostic: '+consulted.error);
+    const root = {path:'extra_resource.tower',text:'import tower;'};
+    const valid = await build({...successor(repaired,7),buildWorkers:'4',files:[...requiring,root]},
+      structuredClone(consulted.returnedInputs));
+    if (valid.error) throw new Error(valid.error);
+    // An unused root resource is installed in the verification VFS. It
+    // changes none of the linked objects, but requires a new candidate check.
+    const resource = await build({...successor(repaired,7),buildWorkers:'4',files:[...batchFiles,root]},consulted.returnedInputs);
+    if (resource.error) throw new Error(resource.error);
+    const exports = new Set(WebAssembly.Module.exports(repaired.modules.llvm).map(item => item.name));
+    const supportsLookup = ['frontend_modules_used_count','frontend_modules_used_name','frontend_object_spares',
+      'frontend_object_trace_open','frontend_object_trace_reads','frontend_object_trace_close']
+      .every(name => exports.has(name));
+    if (supportsLookup) {
+      const repeat = async (active,files,retained) => {
+        if (!retained) throw new Error('Missing verified objects for the added root');
+        const next = await build({...successor(active,8),buildWorkers:'4',files},retained);
+        if (next.error) throw new Error(next.error);
+        if (next.stats.timings.length || next.stats.objectHits !== recipe.units.length ||
+            next.linkStats.calls.length || !next.linkStats.verificationReused || !next.retained ||
+            JSON.stringify(next.hashes) !== JSON.stringify(active.hashes))
+          throw new Error('Exact root repeat lost its verified generation: '+JSON.stringify(next.stats));
+      };
+      await repeat(resource,[...batchFiles,root],resource.retained);
+      // Make the first serial unit read the edited root so the diagnostic
+      // finishes before another unit is dispatched.
+      const brokenRoot = {...root,text:'import missing_inside_edited_root;'};
+      const brokenFiles = requiring.map(file => file.path === recipe.units[0].entry
+        ? {...file,text:'import extra_resource;\n'+file.text} : file);
+      const broken = await build({...successor(valid,8),buildWorkers:'1',files:[...brokenFiles,brokenRoot]},valid.retained);
+      if (!broken.error?.includes('extra_resource.tower: Cannot read imported module: missing_inside_edited_root') ||
+          broken.modules || !broken.returnedInputs) throw new Error('Expected the edited root diagnostic: '+broken.error);
+      await repeat(valid,[...requiring,root],broken.returnedInputs);
+    }
+    return {units:recipe.units.length,hashes:cold.hashes,warm,supportsReads,supportsLookup,comment,batch,
+      valid:{entries:valid.stats.timings.map(unit => unit.entry),links:valid.linkStats.calls,hashes:valid.hashes,
+        verifiedEarlier:valid.linkStats.verificationReused},resourceEntries:resource.stats.timings.length,
+      resource:{hashes:resource.hashes,links:resource.linkStats.calls,verifiedEarlier:resource.linkStats.verificationReused},
+      repair:{hits:repaired.stats.objectHits,compiles:repaired.stats.timings.length,links:repaired.linkStats.calls,hashes:repaired.hashes},
+      error:failed.error,published:!!(failed.retained || failed.modules)};
+  });
+  for (const generation of receipt.warm) {
+    expect(generation).toEqual({links:[],verifiedEarlier:true,workers:0,hits:receipt.units,compiles:0,hashes:receipt.hashes});
+  }
+  expect(receipt.resource).toEqual({links:[],verifiedEarlier:false,hashes:receipt.hashes});
+  expect(receipt.valid.links).toEqual([]);
+  expect(receipt.valid.hashes).toEqual(receipt.hashes);
+  expect(receipt.valid.verifiedEarlier).toBe(false);
+  if (receipt.supportsLookup) expect(receipt.valid.entries).toEqual(['units/compiler_utf8.tower']);
+  else expect(receipt.valid.entries).toHaveLength(receipt.units);
+  expect(receipt.resourceEntries).toBe(receipt.supportsLookup ? 0 : receipt.units);
+  expect(receipt.comment.verifiedEarlier).toBe(true);
+  expect(receipt.comment.links).toEqual([]);
+  expect(receipt.comment.hashes).toEqual(receipt.hashes);
+  expect(receipt.batch.links).toEqual([]);
+  expect(receipt.batch.hashes).toEqual(receipt.hashes);
+  if (receipt.supportsReads) {
+    const readers = ['units/compiler_interpreter.tower','units/compiler_evaluation.tower'];
+    expect(receipt.comment.hits).toBe(receipt.units - readers.length);
+    expect(receipt.comment.compiled).toEqual(readers);
+    expect(receipt.comment.equalIR).toEqual(readers);
+    const damaged = ['units/compiler_ide.tower','units/compiler_bytes.tower'];
+    const rechecked = ['units/compiler_utf8.tower',...damaged].sort();
+    expect(receipt.batch.emitted).toEqual(expect.arrayContaining(damaged));
+    expect(receipt.batch.compiled.sort()).toEqual(rechecked);
+    expect(receipt.batch.hits).toBe(receipt.units - rechecked.length);
+  } else {
+    expect(receipt.comment.compiled).toHaveLength(receipt.units);
+    expect(receipt.comment.equalIR).toEqual([]);
+    expect(receipt.batch.compiled).toHaveLength(receipt.units);
+  }
+  expect(receipt.error).toContain('missing_shadow_dependency');
+  expect(receipt.published).toBe(false);
+  expect(receipt.repair).toEqual({hits:receipt.units,compiles:0,links:[],hashes:receipt.hashes});
 }
 
 for (const [name, original, replacement, fault, output, tag, workers] of [
@@ -35,7 +197,10 @@ for (const [name, original, replacement, fault, output, tag, workers] of [
     const readers = index?.rows.filter(row => Buffer.from(row.reads,'base64').toString().split('\0').includes(sourcePath));
     const compiled = readers ? recipe.units.filter(unit => readers.some(row => row.name === unit.object)).map(u => u.entry) : fullUnits;
     let reference;
-    for (const transport of [fault, 'healthy']) {
+    // Each transport starts in a fresh context. Stagger the two full compiler
+    // builds while the desktop and mobile profiles share the release machine.
+    const transports = name === 'operation' ? ['healthy', fault] : [fault, 'healthy'];
+    for (const transport of transports) {
       const context = await browser.newContext();
       try {
         const page = await context.newPage();
@@ -79,6 +244,7 @@ for (const [name, original, replacement, fault, output, tag, workers] of [
               const fallbacks = [];
               this.addEventListener('message', ({data}) => {
                 if (data.phase?.startsWith('Optional compiler objects unavailable:')) fallbacks.push(data.phase);
+                if (data.retained) window.verifiedCompilerBuild = data;
                 if (data.stats) window.lastBuild = {fallbacks,hashes:data.hashes,sizes:data.sizes,
                   stats:data.stats,links:data.linkStats.calls,verificationReused:data.linkStats.verificationReused};
               });
@@ -127,7 +293,7 @@ for (const [name, original, replacement, fault, output, tag, workers] of [
         const observation = {profile:info.project.name, name, transport, wallMs, failures, manifestStatuses,
           startupRequests:0, delivered, ...result, output};
         await info.attach(name+'-'+transport,{body:JSON.stringify(observation),contentType:'application/json'});
-        if (hits && name === 'comment') {
+        if (transport === 'healthy' && name === 'comment') {
           await page.locator('#project-kind').selectOption('tower:compiler');
           // The shipped generator can differ from the first self-built one.
           // The receipt becomes eligible after the selected generator reproduces itself.
@@ -139,6 +305,7 @@ for (const [name, original, replacement, fault, output, tag, workers] of [
             const warm = await page.evaluate(() => window.lastBuild);
             await info.attach('unchanged-'+generation,{body:JSON.stringify({...warm,generation,
               wallMs:performance.now()-warmStart}),contentType:'application/json'});
+            if (generation === 2) expect(warm.stats.timings.map(t => t.entry)).toEqual(fullUnits);
             expect(warm.verificationReused).toBe(sameGeneratorVerified);
             if (sameGeneratorVerified) {
               expect(warm.stats.timings).toEqual([]);
@@ -152,6 +319,7 @@ for (const [name, original, replacement, fault, output, tag, workers] of [
             previous = warm;
           }
           await expect(page.locator('#compiler-build-status')).toContainText('Reused compiler checks');
+          await checkRetainedCompiler(page);
         }
       } finally { await context.close(); }
     }
@@ -268,7 +436,8 @@ test('shader emitter edit requires fresh objects with both shipped and retained 
       }
       postMessage(data, transfer) {
         if (this.isBuild && data.files && !data.type) {
-          window.buildInputs = {files:data.files,generator:data.compiler?.llvm};
+          // postMessage clones the request. The editor mutates its own file objects on later edits.
+          window.buildInputs = structuredClone({files:data.files,generator:data.compiler?.llvm});
           window.buildPhases = [];
           window.offeredReads = data.retained?.receipts.filter(row => row?.lookupVersion === 1).length ?? 0;
           if (window.temporalBuild) data = {...data,wholeProgramTemporal:true};
@@ -320,26 +489,28 @@ test('shader emitter edit requires fresh objects with both shipped and retained 
       return {hashes,sizes,stats,retainedCount,calls,shaders,graph,wasm,offeredReads:window.offeredReads};
     }, {files:shaderFiles,generation});
   }
-  async function checkFreshLinks(candidate) {
-    const fresh = await page.evaluate(async () => {
-      const {files,generator} = window.buildInputs;
+  async function checkFreshLinks(candidate, inputs) {
+    const testedGeneration = generation;
+    // The editor can submit another generation while the clean control runs.
+    // Retain this request's files and generator for the control's entire build.
+    const fresh = await inputs.evaluate(async ({files,generator}) => {
       const {buildCompiler,fetchBytes,loadCompilerWithBuiltins} = window.shaderHost;
       const recipe = await (await fetch('./compiler/project.json')).json();
       const compiler = await loadCompilerWithBuiltins(generator ?? fetchBytes('./tower-llvm.wasm.gz'));
       const {hashes,sizes,stats,linkStats} = await buildCompiler({compiler,recipe,files,
-        workers:Math.min(4,navigator.hardwareConcurrency || 1,recipe.units.length),
+        workers:Math.min(2,navigator.hardwareConcurrency || 1,recipe.units.length),
         createWorker:() => new Worker('./compiler-build-worker.js',{type:'module'}),
         support:name => fetchBytes('./compiler/'+name)});
       return {hashes,sizes,entries:stats.timings.map(row => row.entry),links:linkStats.calls};
     });
-    await info.attach('all-object-'+generation,{body:JSON.stringify(fresh),contentType:'application/json'});
+    await info.attach('all-object-'+testedGeneration,{body:JSON.stringify(fresh),contentType:'application/json'});
     expect(fresh.entries).toEqual(entries);
     expect(fresh.links.sort()).toEqual(['cross','llvm','tower']);
     expect(candidate.hashes).toEqual(fresh.hashes);
     expect(candidate.sizes).toEqual(fresh.sizes);
   }
-  async function checkPackagedLinks(candidate) {
-    if (!manifest.assets[indexPath]) return checkFreshLinks(candidate);
+  async function checkPackagedLinks(candidate, inputs) {
+    if (!manifest.assets[indexPath]) return checkFreshLinks(candidate, inputs);
     // The packager already compiled every pristine source with the shipped compiler.
     // Read its objects independently of the editor and link with the tested generator.
     const index = await (await request.get('/'+indexPath)).body();
@@ -354,8 +525,7 @@ test('shader emitter edit requires fresh objects with both shipped and retained 
       expect(row.hash).toBe(manifest.assets[path]);
       return [row.name,bytes.toString('base64')];
     }));
-    const reference = await page.evaluate(async objects => {
-      const {files,generator} = window.buildInputs;
+    const reference = await inputs.evaluate(async ({files,generator}, objects) => {
       const {linkCompiler,fetchBytes,loadCompilerWithBuiltins} = window.shaderHost;
       const recipe = await (await fetch('./compiler/project.json')).json();
       const compiler = await loadCompilerWithBuiltins(generator ?? fetchBytes('./tower-llvm.wasm.gz'));
@@ -390,17 +560,32 @@ test('shader emitter edit requires fresh objects with both shipped and retained 
   await refuseTemporal(0);
   const edited = await ordinaryBuild();
   expect(edited.calls.sort()).toEqual(['cross','llvm','tower']);
-  await checkFreshLinks(edited);
   for (const shader of Object.values(edited.shaders))
     expect(shader).toEqual({status:'error',error:'first-edit checked emitter probe',errorOffset:0,errorFile:'branch.tower'});
 
-  await replaceSource(page,edit,original);
-  const restored = await ordinaryBuild();
+  const editedInputs = await page.evaluateHandle(() => window.buildInputs);
+  const [reference,restoration] = await Promise.allSettled([
+    checkFreshLinks(edited,editedInputs),
+    (async () => {
+      await replaceSource(page,edit,original);
+      return ordinaryBuild();
+    })(),
+  ]);
+  await editedInputs.dispose();
+  if (reference.status === 'rejected') throw reference.reason;
+  if (restoration.status === 'rejected') throw restoration.reason;
+  const restored = restoration.value;
   expect(restored.shaders).toEqual(clean.shaders);
-  await checkPackagedLinks(restored);
-
-  // The restored generator must reproduce itself to offer an actual retained set.
-  const repeated = await ordinaryBuild();
+  // The pristine link control reads this generation. Reproduction can run
+  // concurrently using the same editor workflow and its own compiler instance.
+  const restoredInputs = await page.evaluateHandle(() => window.buildInputs);
+  const [pristine, reproduction] = await Promise.allSettled([
+    checkPackagedLinks(restored, restoredInputs), ordinaryBuild(),
+  ]);
+  await restoredInputs.dispose();
+  if (pristine.status === 'rejected') throw pristine.reason;
+  if (reproduction.status === 'rejected') throw reproduction.reason;
+  const repeated = reproduction.value;
   expect(repeated.hashes).toEqual(restored.hashes);
   expect(repeated.sizes).toEqual(restored.sizes);
   expect(repeated.shaders).toEqual(restored.shaders);

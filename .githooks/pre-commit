@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Qualify the actual Tower commit index in a clean copy with the Linux Jenkins recipe."""
 import fcntl
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -142,7 +144,7 @@ def qualify(root, remote, common, base, tree, pushing=False):
     # staged tree every time, and the caller's own build caches are never used.
     workspace = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "tower" / "precommit"
     workspace.mkdir(parents=True, exist_ok=True)
-    with open(workspace / "lock", "w") as lock:
+    with open(workspace / "lock", "w") as lock, ExitStack() as cleanup:
         fcntl.flock(lock, fcntl.LOCK_EX)
         scratch = workspace
         source = scratch / "source"
@@ -179,6 +181,7 @@ def qualify(root, remote, common, base, tree, pushing=False):
             record.unlink(missing_ok=True)
         if artifact.exists():
             artifact.unlink()
+        previous = None
         with tempfile.TemporaryDirectory(dir=scratch) as directory:
             staging = Path(directory)
             fresh = staging / "checkout"
@@ -199,7 +202,10 @@ def qualify(root, remote, common, base, tree, pushing=False):
                     fresh = hydrated
                     print("Retained verified build inputs for the fresh checkout.", flush=True)
             if source.exists():
-                shutil.rmtree(source)
+                # This disposable checkout has no readers after retention.
+                # Keep its deletion off the fresh submodule checkout's I/O path.
+                previous = Path(cleanup.enter_context(tempfile.TemporaryDirectory(dir=scratch))) / "source"
+                source.rename(previous)
             fresh.rename(source)
         env.update(WORKSPACE=str(scratch), REVISION=candidate, ARTIFACT=str(artifact))
         for key, directory in (("NATIVE_BUILD","native"), ("TOOLS_BUILD","tools"), ("CORE_TEST_BUILD","core"),
@@ -208,12 +214,20 @@ def qualify(root, remote, common, base, tree, pushing=False):
             env["TOWER_" + key] = str(scratch / "builds" / directory)
         print(f"Running full Tower Jenkins recipe on tree {tree}, main {base}", flush=True)
         git("submodule", "update", "--init", "--recursive", "--depth", "1", cwd=source, env=env)
+        print(f"Checkout and submodules ready in {time.monotonic() - started:.2f}s", flush=True)
+        retired = None
+        if previous is not None:
+            worker = cleanup.enter_context(ThreadPoolExecutor(max_workers=1))
+            retired = worker.submit(shutil.rmtree, previous)
+            cleanup.callback(retired.result)
         # GNU timeout terminates the process group, including descendant build tools.
         remaining = LOCAL_BUDGET_SECONDS - (time.monotonic() - started)
         if remaining <= 0:
             raise SystemExit("Tower checkout exhausted the 15-minute local budget.")
         subprocess.run(["timeout", "--kill-after=5s", f"{remaining:.3f}s", "bash", "internal.sh"],
                        cwd=source, env=env, check=True)
+        if retired is not None:
+            retired.result()
         dist = source / "playground/dist"
         if not (dist / ".nojekyll").is_file() or (dist / "CNAME").stat().st_size == 0:
             raise SystemExit("Incomplete site output.")

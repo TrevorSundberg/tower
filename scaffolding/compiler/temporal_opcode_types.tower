@@ -1,55 +1,155 @@
 import tower;
 import .library.work_vector_types;
 import .library.work_budget_types;
+import .library.work_buffer_types;
 import semantic_program_types;
 
 // The request borrows the checked program and its exact entry until close.
 struct TemporalOpcodeRequest { program: SemanticProgram*; entry: void*; revision: u32; }
 
-enum TemporalOpcode: u32 {
+// Static successors borrow the checked entities of one live request. Slot
+// zero represents the function exit. Both arms refer to this same index.
+struct CheckedFlowSite { node: void*; next: usize; otherwise: usize; join: usize; }
+struct CheckedFunctionFlow { function: void*; entry: usize; sites: work_vector(CheckedFlowSite); }
+struct CheckedFlowIndex { functions: work_vector(CheckedFunctionFlow); }
+
+enum TemporalOpcode: u8 {
     Constant, InputByte, ReadCount, Address, Load, Store, Convert, Binary,
-    Forward, Guard, Print, Write, Fixed, Result, Lifetime, LifetimeByte, TransferByte, AccessShape, Control, LiteralByte, RetainedByte, StdinObservation, BackendScalar, ArgumentStore, ReturnJoin
+    Forward, Guard, Print, Write, Fixed, Result, Lifetime, LifetimeByte, TransferByte, AccessShape, Control, LiteralByte, RetainedByte, StdinObservation, BackendScalar, ArgumentStore, ReturnJoin, FastRegisterJoin, Select, InputWord, TransferWord
 }
 var OpcodeControlToggle: u8 = 4;
 var TemporalWholeWord: u32 = 8;
 struct TemporalOperand { producer: usize; lane: u32; }
-struct TemporalUse { operand: TemporalOperand; consumer: usize; next: usize; }
+// The low four bits identify byte lanes 0..7 or the whole word (8).
+// Each producer already occupies a TemporalOccurrence larger than 16 bytes,
+// so any row ID addressable on this target fits in the remaining bits.
+var OpcodeLaneBits: usize = 4;
+// Packed operands reserve their high bit for input observations added after
+// recording. No addressable array of TemporalOccurrence can reach this ID.
+var OpcodeExtraInput: usize = (~convert(usize,0) >> (OpcodeLaneBits+1))+1;
+// A full occurrence occupies more than 64 bytes on either supported ABI.
+// The next lower tag therefore also lies outside any addressable row table.
+var OpcodeInitialWord: usize = OpcodeExtraInput >> 1;
+struct TemporalInitialWord { value: u64; allocation: usize; users: u32; }
+struct TemporalExtraWord { value: u64; heads: u32[9]; }
+var OpcodeInputPageWords: usize = 16;
+var OpcodeEdgeLimit: usize = convert(usize,~convert(u32,0));
+fn opcode_pack_operand(op: TemporalOperand): usize {
+    return (op.producer << OpcodeLaneBits) | convert(usize,op.lane);
+}
+fn opcode_unpack_operand(packed: usize): TemporalOperand {
+    return {producer:packed >> OpcodeLaneBits,lane:convert(u32,packed & ((1 << OpcodeLaneBits)-1))};
+}
+struct TemporalUse { packed_operand: usize; consumer: usize; next: u32; previous: u32; }
 struct TemporalOccurrence {
+    value: u64;
+    kind: TemporalOpcode;
+    dormant: bool;
+    taken_arm: bool;
+    known_arms: u8;
+    users: u32; // One-based edge index with the same bound as TemporalUse.next.
     node: void*;
     called: void*;
     invocation: usize;
     control: usize;
     previous_effect: usize;
-    kind: TemporalOpcode;
-    dormant: bool;
-    taken_arm: bool;
-    known_arms: u8;
-    value: u64;
     detail: usize;
     address: usize;
     extent: usize;
-    first: usize;
-    count: usize;
-    users: usize;
+    // Operand slices share the 32-bit bound of the edge array. InputWord has
+    // no operands. Its first byte-lane head is one-based, or zero when
+    // the word has only been consumed whole.
+    first: u32;
+    count: u32;
     allocation: usize;
     operation: usize;
 }
-struct TemporalByteVersion { address: usize; source: TemporalOperand; allocation: usize; version: usize; }
-struct TemporalVersionLink { source: TemporalOperand; previous: usize; }
+struct TemporalByteVersion { address: usize; packed_source: usize; version: usize; }
+struct TemporalFrozenSpan { address: usize; length: usize; packed_source: usize; first_version: usize; }
+struct TemporalVersionLink { packed_source: usize; previous: usize; }
+struct TemporalWriterSamples {
+    addresses: work_vector(usize);
+    ends: work_vector(usize); // exclusive end of each address's slice of bindings
+    bindings: work_vector(usize); // version << 1, with low bit set while attached
+}
+struct TemporalSampleRange { begin: usize; end: usize; }
+struct TemporalWriterProbes { addresses: usize; samples: usize; reaching: usize; }
 struct TemporalAllocation { start: usize; size: usize; birth: usize; }
+struct TemporalLifetimeRange {
+    start: usize;
+    size: usize;
+    prefix_end: usize;
+    events: work_vector(usize);
+}
+// Alternate packed control edges. Retained only while the jump bypasses
+// the occurrence or supplies the control predecessor of its continuation.
+struct TemporalExitEdge { guard: usize; first: usize; last: usize; previous: usize; taken: bool; }
+struct TemporalPackedExit { guard: usize; jump: usize; landing: usize; }
+struct TemporalExitRegister { guard: usize; consumer: usize; argument: usize; original: usize; selected: usize; }
+struct TemporalControlGroup { guard: u32; first: u32; last: u32; }
+struct TemporalControlSpan { first: u32; last: u32; next: u32; }
+struct TemporalControlRanges {
+    groups: work_vector(TemporalControlGroup);
+    spans: work_vector(TemporalControlSpan);
+    free_span: u32;
+    recent_group: usize;
+    enabled: bool;
+}
+struct TemporalEditRow { id: usize; value: u64; changed: bool; flags: u8; memory_offset: u32; }
+struct TemporalEditRows {
+    entries: work_vector(TemporalEditRow);
+    buckets: work_vector(usize);
+    budget: WorkBudget*;
+    failed: bool;
+}
+// Fast indexes only definitions of registers that survive a basic block.
+// Leaf pages hold occurrence IDs alone. Internal pages own child links.
+struct TemporalDefinitionPage { ids: u32[31]; links: u32; count: u32; }
+struct TemporalDefinitionLinks { pages: u32[32]; }
+struct TemporalDefinitionIndex {
+    words: work_vector(u32); root: u32;
+}
 struct TemporalOpcodeHistory {
+    checked: CheckedFlowIndex*;
+    children: TemporalControlRanges;
+    packed_exits: work_vector(TemporalPackedExit);
+    definitions: TemporalDefinitionIndex;
+    register_arguments: work_vector(u32); // Caller producers of register-resident Fast parameters.
+    exit_edges: work_vector(TemporalExitEdge);
+    exit_registers: work_vector(TemporalExitRegister);
     rows: work_vector(TemporalOccurrence);
+    initial_words: work_vector(TemporalInitialWord);
+    // Row IDs and positions outside the displaced interval have identity order.
+    order_prefix: usize;
     order: work_vector(usize);
     positions: work_vector(usize);
     appended_versions: work_vector(usize);
     edges: work_vector(TemporalUse);
+    // Graph and Fast keep public edge pages dense when a write changes size.
+    // One Fenwick entry sums operand counts for a group of completed blocks.
+    edge_blocks: work_vector(u32);
+    unused_edges: usize;
     instructions: work_vector(usize); // optional one-based backend PCs keyed by occurrence
     memory: work_vector(TemporalByteVersion);
     live: work_vector(TemporalAllocation);
+    lifetimes: work_vector(TemporalLifetimeRange);
+    lifetime_bytes: usize;
     versions: work_vector(TemporalVersionLink);
+    writer_samples: TemporalWriterSamples;
+    // Fixed writer order only. Each byte's version field becomes an exclusive
+    // end in this packed array of overwritten definitions, oldest first.
+    versions_frozen: bool;
+    fixed_writers: bool; // The byte map holds the latest writer. Links hold overwritten writers only.
+    frozen_versions: work_vector(usize);
+    frozen_spans: work_vector(TemporalFrozenSpan); // Address ranges with the same writer sequence, advanced by lane.
     reads: work_vector(usize);
     input: work_vector(usize);
+    input_users: work_vector(u32); // Lane use lists for packed input and transferred words.
+    input_pages: WorkBuffer; // Directory of owned, fixed-size word pages.
+    input_page_count: usize;
+    extra_words: usize; // Published words beyond the original recording.
     calls: work_vector(usize);
+    call_order: work_vector(u32); // ordered by invocation, checked call site and execution position
     budget: WorkBudget*;
     limit: usize;
     control: usize;
@@ -58,4 +158,19 @@ struct TemporalOpcodeHistory {
     guest_rows: usize;
     last_result: usize;
     failed: bool;
+    occurrence_limit_reached: bool;
+}
+
+fn opcode_recording_error(h: TemporalOpcodeHistory*, fallback: u8*): u8* {
+    return h.occurrence_limit_reached ? "Temporal recording reached its instruction occurrence limit" : fallback;
+}
+
+fn opcode_order_lookup(entries: work_vector(usize)*, prefix: usize, id: usize): usize {
+    // A position at or before the prefix wraps past every addressable slot.
+    var slot = id-prefix-1;
+    return slot < entries.length ? entries.data[slot] : id;
+}
+
+fn opcode_edge_operand(h: TemporalOpcodeHistory*, index: usize): TemporalOperand {
+    return opcode_unpack_operand(h.edges.data[index].packed_operand);
 }

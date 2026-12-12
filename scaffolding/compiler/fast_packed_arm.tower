@@ -1,8 +1,10 @@
 import tower;
 import fast_opcode_control;
+import fast_register_definitions;
 import fast_interpreter_types;
 import graph_checked_arm;
 import temporal_opcode_types;
+import temporal_control_ranges;
 import temporal_opcode_repair;
 import temporal_opcodes;
 import interpreter_types;
@@ -10,109 +12,303 @@ import foundation_tags;
 import .library.work_vector_types;
 import .library.work_vector;
 
-// Statement scratch registers are allocated afresh after an if. Pinned slots
-// survive the join. Reject writes to them until register merges can rebind
-// the later read, even if neither old arm producer has a recorded consumer.
-fn fm_arm_function(f: FMState*, pc: usize): FMFunction* {
-    var owner: FMFunction* = null;
-    foreach (var &entry in &f.functions) {
-        if entry.entry > pc { break; }
-        if !entry.external { owner = entry; }
-    }
-    return owner;
-}
-
 fn fm_arm_start(branch: FMInstruction, taken: bool): usize {
     return taken ? branch.next : branch.b;
 }
 
-fn fm_check_arm(f: FMState*, pc: usize, join: usize, owner: FMFunction*, r: TemporalOpcodeRepair*): u8* {
+fn fm_check_arm_word(f: FMState*, i: FMInstruction, pc: usize, owner: FMFunction*): u8* {
+    if i.op == FMFill || i.op == FMCopy { return null; }
+    if i.op == FMStore {
+        var n = sem_get(f.recording.sites.data[pc]);
+        var target = n.kind == KAssign ? sem_get(n.target) : n;
+        if semantic_size(&target.type) != i.c { return "Temporal Fast store width differs from its checked target"; }
+        return null;
+    }
+    if i.op != FMPrint {
+        if i.a < owner.pinned && i.op != FMMove { return "Unsupported Fast pinned register definition"; }
+        if i.op == FMDirectCall {
+            var callee = sem_get(f.functions.data[i.b].node);
+            if f.functions.data[i.b].external && !graph_arm_writable(callee) && !graph_arm_readable(callee) {
+                return "Temporal repair requires a new control path";
+            }
+        } else {
+            if i.op != FMConstant && i.op != FMString && i.op != FMLocalAddress && i.op != FMGlobalAddress && i.op != FMMove
+                && i.op != FMConvert && i.op != FMSignExtend && i.op < FMIntegerBinaryBase
+                && i.op != FMLoad && i.op != FMLocalLoad && i.op != FMGlobalLoad {
+                return "Temporal repair requires a new control path";
+            }
+        }
+    }
+    return null;
+}
+
+fn fm_check_arm(f: FMState*, guard: usize, pc: usize, join: usize, owner: FMFunction*, r: TemporalOpcodeRepair*): u8* {
+    var anchor = pc;
+    var distance: usize = 0;
+    var interval: usize = 1;
     while pc != join {
-        if pc >= join || join >= f.words.length { return "Temporal repair requires a new control path"; }
+        if pc >= f.words.length || join >= f.words.length { return "Temporal repair requires a new control path"; }
+        if pc == guard || (distance != 0 && pc == anchor) { return "Temporal Fast arm revisits its guard"; }
+        if distance == interval { anchor = pc; distance = 0; interval *= 2; }
+        distance++;
         var i = fm_decode(f, pc);
         r.arm_tasks++;
         if i.op == FMJump {
-            if i.a != join { return "Temporal repair requires a new control path"; }
-            return null;
-        }
-        if i.op == FMStore {
-            var n = sem_get(f.recording.sites.data[pc]);
-            var target = n.kind == KAssign ? sem_get(n.target) : n;
-            if semantic_size(&target.type) != i.c { return "Temporal Fast store width differs from its checked target"; }
-            pc = i.next;
+            pc = i.a;
             continue;
         }
-        if i.op != FMPrint {
-            if i.a < owner.pinned { return "Temporal Fast arm writes a register live across the join"; }
-            if i.op == FMDirectCall {
-                if !graph_arm_writable(sem_get(f.functions.data[i.b].node)) { return "Temporal repair requires a new control path"; }
-            } else {
-                if i.op != FMConstant && i.op != FMLocalAddress && i.op != FMGlobalAddress && i.op != FMMove
-                    && i.op != FMConvert && i.op != FMSignExtend && i.op < FMIntegerBinaryBase
-                    && i.op != FMLoad && i.op != FMLocalLoad && i.op != FMGlobalLoad {
-                    return "Temporal repair requires a new control path";
-                }
-            }
+        if i.op == FMBranch {
+            var inner = f.recording.joins.data[pc];
+            if inner == pc || inner >= f.words.length { return "Temporal Fast branch requires a nested join"; }
+            // Each reached child guard validates and stages its selected arm.
+            pc = inner;
+            continue;
         }
+        var error = fm_check_arm_word(f,i,pc,owner);
+        if error != null { return error; }
         pc = i.next;
     }
     return null;
 }
 
-struct FMPackedArm { engine: FMState*; owner: FMFunction*; start: usize; join: usize; }
+struct FMPackedArm { engine: FMState*; owner: FMFunction*; start: usize; join: usize; build: bool; continuation: bool; }
+
+// A packed loop may lay out its backedge after its exit. Follow the actual
+// jump targets to the next evaluation of this guard. Its result will select
+// the next iteration or the recorded exit. Nested branches have their own
+// guards and joins. A register live across the exit needs a producer merge.
+fn fm_reenters_guard(f: FMState*, guard: usize, pc: usize, join: usize, owner: FMFunction*, r: TemporalOpcodeRepair*): bool {
+    var slot = fm_first_join_slot(f,guard);
+    if slot < f.recording.merge_slots.length && f.recording.merge_slots.data[slot].pc == guard { return false; }
+    for (var visited: usize = 0; visited < f.words.length; visited++) {
+        if pc == guard { return true; }
+        if pc == join || pc < owner.entry || pc >= f.words.length { return false; }
+        var i = fm_decode(f,pc);
+        r.arm_tasks++;
+        if i.op == FMJump { pc = i.a; continue; }
+        if i.op == FMBranch {
+            var inner = f.recording.joins.data[pc];
+            if inner <= pc || inner == join || inner >= f.words.length
+                || fm_check_arm(f,pc,i.next,inner,owner,r) != null || fm_check_arm(f,pc,i.b,inner,owner,r) != null { return false; }
+            pc = inner;
+            continue;
+        }
+        if fm_check_arm_word(f,i,pc,owner) != null { return false; }
+        pc = i.next;
+    }
+    return false;
+}
 
 // A previously recorded arm already owns its PC and operand slots. For an
 // unseen arm return only the selected half-open path in the owning function.
 fn fm_select_arm(path: FMPackedArm*, backend: void*, pc: usize, guard: TemporalOccurrence*, taken: bool,
     repair: TemporalOpcodeRepair*): u8* {
-    if taken == (guard.value != 0) { return null; }
+    if guard.known_arms != 0 && taken == (guard.value != 0) { return null; }
     var f = bits(FMState*, backend);
     var branch = fm_decode(f, pc);
     var owner = fm_arm_function(f, pc);
     var join = f.recording.joins.data[pc];
-    if branch.op != FMBranch || owner == null || join <= pc || join >= f.words.length {
+    if guard.operation != 0 {
+        var bit: u8 = taken ? 2 : 1;
+        if (guard.known_arms & bit) == 0 {
+            *path = {engine:f, owner:owner, start:fm_arm_start(branch,taken), join:guard.operation-1, build:true, continuation:true};
+        }
+        return null;
+    }
+    if branch.op != FMBranch || owner == null || join >= f.words.length {
         return "Temporal repair requires a new control path";
     }
-    var problem = fm_check_arm(f, fm_arm_start(branch, !taken), join, owner, repair);
-    if problem != null { return problem; }
+    if join <= pc {
+        // Both outgoing edges reconverge at this loop header. A scratch-only
+        // frame has no pinned register requiring a merge across its backedge.
+        if owner.pinned != 0 { return "Temporal Fast backedge join requires register definitions"; }
+        var bit: u8 = taken ? 2 : 1;
+        if (guard.known_arms & bit) == 0 {
+            *path = {engine:f,owner:owner,start:fm_arm_start(branch,taken),join:join,build:true,continuation:true};
+        }
+        return null;
+    }
+    if guard.known_arms != 0 {
+        var previous = fm_arm_start(branch,!taken);
+        var problem = fm_check_arm(f,pc,previous,join,owner,repair);
+        if problem != null && !fm_reenters_guard(f,pc,previous,join,owner,repair) { return problem; }
+    }
     var start = fm_arm_start(branch, taken);
     var bit: u8 = taken ? 2 : 1;
-    if start == join || (guard.known_arms & bit) != 0 { return null; }
-    *path = {engine: f, owner: owner, start: start, join: join};
-    return fm_check_arm(f, start, join, owner, repair);
+    var build = start != join && (guard.known_arms & bit) == 0;
+    var slots = &f.recording.merge_slots;
+    var first = fm_first_join_slot(f, pc);
+    if !build && (first == slots.length || slots.data[first].pc != pc) { return null; }
+    *path = {engine: f, owner: owner, start: start, join: join, build: build, ..default};
+    var problem = fm_check_arm(f,pc,start,join,owner,repair);
+    if problem != null && fm_reenters_guard(f,pc,start,join,owner,repair) {
+        path.continuation = true;
+        return null;
+    }
+    return problem;
+}
+
+// Scratch registers live inside the new block. Resolve a pinned live-in
+// on its first actual use, then keep its producer for the rest of the block.
+var FMUnresolvedRegister: usize = ~convert(usize,0);
+fn fm_arm_registers(path: FMPackedArm*, b: GraphArmBuilder*, regs: work_vector(usize)*): bool {
+    if !work_vector_reserve(regs,b.h.budget,path.owner.registers) { return false; }
+    regs.length = path.owner.registers;
+    fill(regs.data,255,path.owner.pinned*sizeof(usize));
+    fill(regs.data+path.owner.pinned,0,(regs.length-path.owner.pinned)*sizeof(usize));
+    return true;
+}
+
+fn fm_reaching_definition(f: FMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*,
+    invocation: usize, slot: usize, position: usize): usize {
+    var tree = &h.definitions;
+    var key = init(FMDefinitionKey){invocation:invocation,slot:slot,position:position};
+    while true {
+        var page_id = tree.root;
+        var nearest: u32 = 0;
+        while page_id != 0 {
+            var page = fm_page(tree,page_id);
+            var at = fm_definition_offset(f,h,&r.inspected,page,key);
+            if at != 0 { nearest = page.ids[at-1]; }
+            page_id = page.links == 0 ? 0 : fm_links(tree,page.links).pages[at];
+        }
+        if nearest == 0 { return 0; }
+        var id = convert(usize,nearest);
+        var row = &h.rows.data[id-1];
+        if row.invocation != invocation || fm_definition_slot(f,row) != slot { return 0; }
+        if !opcode_dormant(row,r,id) { return id; }
+        key.position = opcode_position(h,id);
+    }
+    return 0;
+}
+
+fn fm_arm_source(path: FMPackedArm*, b: GraphArmBuilder*, regs: work_vector(usize)*, slot: usize): usize {
+    var source = regs.data[slot];
+    if source != FMUnresolvedRegister { return source; }
+    source = fm_reaching_definition(path.engine,b.h,b.r,b.parent,slot,opcode_position(b.h,b.guard));
+    if source == 0 {
+        source = 1;
+        var argument = b.parent == 0 ? 0 : b.h.rows.data[b.parent-1].address;
+        for (var i: usize = 0; i < path.owner.parameter_count; i++) {
+            var parameter = path.engine.parameters.data[path.owner.parameters+i].register_slot;
+            if parameter == 0 { continue; }
+            if parameter == slot+1 {
+                source = argument == 0 ? 0 : convert(usize,b.h.register_arguments.data[argument-1]); break;
+            }
+            if argument != 0 { argument++; }
+        }
+    }
+    regs.data[slot] = source;
+    return source;
 }
 
 // Build recipes from the selected packed words. Only producer IDs are kept in
 // this temporary register window. The common dispatcher evaluates the new
 // occurrences against the candidate operands and pre-occurrence byte versions.
+fn fm_arm_call(path: FMPackedArm*, b: GraphArmBuilder*, regs: work_vector(usize)*,
+    instruction: FMInstruction, call: usize, site: void*): u8* {
+    var f = path.engine;
+    var function = &f.functions.data[instruction.b];
+    var base = b.base+path.owner.frame_size;
+    if base > InterpreterStackBytes || function.frame_size > InterpreterStackBytes-base { return "Tower call stack limit exceeded"; }
+    var depth: usize = 1;
+    for (var parent = b.parent; parent != 0; parent = b.h.rows.data[parent-1].invocation) {
+        depth++;
+        if depth >= InterpreterCallDepth { return "Tower call stack limit exceeded"; }
+    }
+    var inner = init(GraphArmBuilder){h:b.h,r:b.r,guard:b.guard,taken:b.taken,parent:call,base:base,
+        original:b.original,bound:b.bound,root:b.root,result:1,..default};
+    var birth: usize = 0;
+    if function.frame_size != 0 {
+        birth = graph_arm_row(&inner,site,TemporalOpcode.Lifetime,convert(u64,function.frame_size),0,0);
+        if birth == 0 { return inner.error; }
+        b.h.rows.data[birth-1].detail = base;
+    }
+    var prefix: usize = 0;
+    var contiguous = true;
+    for (var p: usize = 0; p < function.parameter_count; p++) {
+        var parameter = &f.parameters.data[function.parameters+p];
+        var arg = fm_arm_source(path,b,regs,instruction.c+p);
+        if arg == 0 { return "Temporal Fast call requires a live argument"; }
+        contiguous = contiguous && parameter.register_slot == 0 && parameter.offset == prefix;
+        if contiguous { prefix += parameter.size; }
+        if parameter.register_slot != 0 {
+            if b.h.rows.data[call-1].address == 0 { b.h.rows.data[call-1].address = b.h.register_arguments.length+1; }
+            if arg > OpcodeEdgeLimit || !work_vector_push(&b.h.register_arguments,b.h.budget,convert(u32,arg)) {
+                return "Cannot retain Fast register argument";
+            }
+        } else {
+            var store = graph_arm_row(&inner,site,TemporalOpcode.ArgumentStore,0,arg,0);
+            if store == 0 { return inner.error; }
+            b.h.rows.data[store-1].detail = base+parameter.offset;
+            var problem = graph_arm_store_versions(&inner,store,parameter.size);
+            if problem != null { return problem; }
+        }
+    }
+    if birth != 0 { b.h.rows.data[birth-1].extent = prefix; }
+    var body = init(FMPackedArm){engine:f,owner:function,start:function.entry,join:f.words.length,build:true,continuation:true};
+    var error = fm_build_arm(&body,&inner);
+    if error != null { return error; }
+    var join = graph_arm_row(&inner,site,TemporalOpcode.ReturnJoin,0,inner.result,0);
+    if join == 0 { return inner.error; }
+    b.h.rows.data[call-1].operation = join;
+    if birth != 0 {
+        var death = graph_arm_row(&inner,site,TemporalOpcode.Lifetime,0,birth,0);
+        if death == 0 { return inner.error; }
+        b.h.rows.data[death-1].detail = base;
+    }
+    regs.data[instruction.a] = join;
+    return null;
+}
+
 fn fm_build_arm(path: FMPackedArm*, b: GraphArmBuilder*): u8* {
     var f = path.engine;
     var pc = path.start;
     var regs: work_vector(usize) = default;
     defer work_vector_dispose(&regs);
-    if !work_vector_reserve(&regs, b.h.budget, path.owner.registers) { return "Cannot stage Fast register dependencies"; }
-    fill(regs.data, 0, path.owner.registers*sizeof(usize));
+    if !path.build { return null; }
+    if !fm_arm_registers(path, b, &regs) { return "Cannot stage Fast register dependencies"; }
     while pc != path.join {
         var i = fm_decode(f, pc);
+        var returning = i.op == FMReturn && path.join == f.words.length && b.parent != 0;
+        if path.continuation && !returning && i.op != FMJump && i.op != FMBranch {
+            var error = fm_check_arm_word(f,i,pc,path.owner);
+            if error != null {
+                b.r.refused_word = pc+1;
+                b.r.refused_node = f.recording.sites.data[pc];
+                return error;
+            }
+        }
         var node = f.recording.sites.data[pc];
         var kind = TemporalOpcode.Constant;
         var a: usize = 0; var c: usize = 0; var value: u64 = 0;
         var op = i.op;
         b.r.arm_tasks++;
         if op == FMJump { kind = TemporalOpcode.Control; }
+        if op == FMBranch {
+            kind = TemporalOpcode.Guard;
+            a = fm_arm_source(path,b,&regs,i.a);
+            if a == 0 { return "Temporal Fast arm requires a live-in condition"; }
+        }
         if op == FMConstant { value = f.constants.data[i.b]; }
+        if op == FMString { node = f.strings.data[i.b]; b.r.literal_layout = true; }
+        if returning {
+            kind = TemporalOpcode.Result;
+            a = fm_arm_source(path,b,&regs,i.a);
+            if a == 0 { return "Temporal Fast return requires its live operand"; }
+        }
         if op == FMLocalAddress || op == FMGlobalAddress {
             value = convert(u64, (op == FMLocalAddress ? b.base : InterpreterRootBase)+i.b);
         }
         if op == FMMove || op == FMConvert || op == FMSignExtend || op >= FMIntegerBinaryBase {
             kind = TemporalOpcode.BackendScalar;
-            a = regs.data[op == FMSignExtend ? i.a : i.b];
-            if op >= FMIntegerBinaryBase { c = regs.data[i.c]; }
+            a = fm_arm_source(path,b,&regs,op == FMSignExtend ? i.a : i.b);
+            if op >= FMIntegerBinaryBase { c = fm_arm_source(path,b,&regs,i.c); }
             if a == 0 || (op >= FMIntegerBinaryBase && c == 0) { return "Temporal Fast arm requires a live-in register"; }
         }
         if op == FMLoad || op == FMLocalLoad || op == FMGlobalLoad {
             kind = TemporalOpcode.Load;
-            if op == FMLoad { a = regs.data[i.b]; }
+            if op == FMLoad { a = fm_arm_source(path,b,&regs,i.b); }
             else {
                 var address = (op == FMLocalLoad ? b.base : InterpreterRootBase)+i.b;
                 a = graph_arm_row(b, null, TemporalOpcode.Constant, convert(u64, address), 0, 0);
@@ -122,16 +318,31 @@ fn fm_build_arm(path: FMPackedArm*, b: GraphArmBuilder*): u8* {
         }
         if op == FMStore {
             kind = TemporalOpcode.Store;
-            a = regs.data[i.a]; c = regs.data[i.b];
+            a = fm_arm_source(path,b,&regs,i.a); c = fm_arm_source(path,b,&regs,i.b);
             if a == 0 || c == 0 { return "Temporal Fast arm requires live-in store operands"; }
         }
+        if op == FMFill || op == FMCopy {
+            kind = TemporalOpcode.Fixed;
+            a = fm_arm_source(path,b,&regs,i.a); c = fm_arm_source(path,b,&regs,i.c);
+            if a == 0 || c == 0 { return "Temporal Fast transfer requires its address and count"; }
+        }
         if op == FMPrint {
-            kind = TemporalOpcode.Print; a = regs.data[i.a];
+            kind = TemporalOpcode.Print; a = fm_arm_source(path,b,&regs,i.a);
             if a == 0 { return "Temporal Fast arm requires a live-in print value"; }
         }
-        if op == FMDirectCall { kind = TemporalOpcode.Write; }
+        if op == FMDirectCall {
+            var callee = &f.functions.data[i.b];
+            kind = !callee.external ? TemporalOpcode.Control : (graph_arm_readable(sem_get(callee.node)) ? TemporalOpcode.AccessShape : TemporalOpcode.Write);
+        }
         var id = graph_arm_row(b, node, kind, value, a, c);
         if id == 0 { return b.error; }
+        if op == FMFill || op == FMCopy {
+            var source = fm_arm_source(path,b,&regs,i.b);
+            if source == 0 { return "Temporal Fast transfer requires its source"; }
+            if op == FMCopy { opcode_arg(b.h,id,source); }
+            else { b.h.rows.data[id-1].address = source; }
+        }
+        if kind == TemporalOpcode.Guard { b.h.rows.data[id-1].address = b.base; }
         if kind == TemporalOpcode.Store {
             var error = graph_arm_store_versions(b, id, i.c);
             if error != null { return error; }
@@ -139,21 +350,346 @@ fn fm_build_arm(path: FMPackedArm*, b: GraphArmBuilder*): u8* {
         if kind == TemporalOpcode.Load {
             for (var lane: usize = 0; lane < i.c; lane++) { opcode_arg(b.h, id, 1); }
         }
-        if kind == TemporalOpcode.Write {
+        if op == FMDirectCall && f.functions.data[i.b].external {
             for (var k: usize = 0; k < f.functions.data[i.b].parameter_count; k++) {
-                if regs.data[i.c+k] == 0 { return "Temporal Fast arm requires a live-in call argument"; }
+                if fm_arm_source(path,b,&regs,i.c+k) == 0 { return "Temporal Fast arm requires a live-in call argument"; }
                 opcode_arg(b.h, id, regs.data[i.c+k]);
+            }
+            if kind == TemporalOpcode.AccessShape {
+                var shape = id;
+                id = graph_arm_row(b, node, TemporalOpcode.ReadCount, 0, 0, 0);
+                if id == 0 { return b.error; }
+                b.h.rows.data[id-1].operation = shape;
             }
         }
         if b.h.failed { return "Cannot retain packed branch operands"; }
         if kind == TemporalOpcode.BackendScalar { b.h.rows.data[id-1].detail = pc; }
+        if op == FMMove { b.h.rows.data[id-1].operation = fm_arm_source(path,b,&regs,i.a); }
         var pcs = &b.h.instructions;
         if !work_vector_reserve(pcs, b.h.budget, id) { return "Cannot stage packed branch PCs"; }
         while pcs.length < id { pcs.data[pcs.length] = 0; pcs.length++; }
         pcs.data[id-1] = pc+1;
-        if op == FMJump { break; }
-        if op != FMPrint && op != FMStore { regs.data[i.a] = id; }
+        if returning { b.result = id; return null; }
+        if op == FMDirectCall && !f.functions.data[i.b].external {
+            b.h.rows.data[id-1].called = f.functions.data[i.b].node;
+            var error = fm_arm_call(path,b,&regs,i,id,node);
+            if error != null { return error; }
+            pc = i.next;
+            continue;
+        }
+        if op == FMJump { pc = i.a; continue; }
+        if op == FMBranch {
+            var inner = f.recording.joins.data[pc];
+            if path.continuation && (inner == path.join || inner <= pc || inner >= f.words.length
+                || fm_check_arm(f,pc,i.next,inner,path.owner,b.r) != null || fm_check_arm(f,pc,i.b,inner,path.owner,b.r) != null) {
+                // No bounded inner join. Build the next block only when the
+                // new guard has been evaluated against its candidate inputs.
+                b.h.rows.data[id-1].operation = path.join+1;
+                break;
+            }
+            var slots = &f.recording.merge_slots;
+            for (var n = fm_first_join_slot(f, pc); n < slots.length && slots.data[n].pc == pc; n++) {
+                var slot = slots.data[n].slot;
+                var source = fm_arm_source(path,b,&regs,slot);
+                if source == 0 { return "Temporal Fast join requires a live-in parameter"; }
+                var merge = graph_arm_row(b, null, TemporalOpcode.FastRegisterJoin, 0, source, 0);
+                if merge == 0 { return b.error; }
+                b.h.rows.data[merge-1].address = id;
+                b.h.rows.data[merge-1].detail = slot;
+                regs.data[slot] = merge;
+            }
+            pc = f.recording.joins.data[pc];
+            fill(regs.data+path.owner.pinned, 0, (regs.length-path.owner.pinned)*sizeof(usize));
+            continue;
+        }
+        if op != FMPrint && op != FMStore && op != FMFill && op != FMCopy { regs.data[i.a] = id; }
         pc = i.next;
+    }
+    return null;
+}
+
+// The candidate owns this index. Switch the join's input edge before the
+// shared dispatcher visits either arm. A join compares the selected word
+// with its displayed value before waking its register consumers.
+fn fm_bind_joins(path: FMPackedArm*, b: GraphArmBuilder*, pc: usize): u8* {
+    var slots = &path.engine.recording.merge_slots;
+    var first = fm_first_join_slot(path.engine, pc);
+    if first == slots.length || slots.data[first].pc != pc { return null; }
+    var regs: work_vector(usize) = default; defer work_vector_dispose(&regs);
+    if !fm_arm_registers(path, b, &regs) { return "Cannot bind Fast register joins"; }
+    var remaining: usize = 0;
+    while first+remaining < slots.length && slots.data[first+remaining].pc == pc { remaining++; }
+    var h = b.h;
+    for (var pos = opcode_position(h, b.guard)+1; pos <= h.rows.length; pos++) {
+        var id = opcode_at(h, pos);
+        var row = &h.rows.data[id-1];
+        b.r.inspected++;
+        if row.control == b.guard && row.taken_arm == b.taken {
+            if row.kind == TemporalOpcode.FastRegisterJoin { regs.data[row.detail] = id; }
+            if row.kind == TemporalOpcode.BackendScalar {
+                var i = fm_decode(path.engine, row.detail);
+                if i.op == FMMove && i.a < path.owner.pinned { regs.data[i.a] = id; }
+            }
+        }
+        if row.kind == TemporalOpcode.FastRegisterJoin && row.address == b.guard {
+            var source = fm_arm_source(path,b,&regs,row.detail);
+            if source == 0 { return "Temporal Fast join requires a live-in parameter"; }
+            var edge = &h.edges.data[convert(usize,row.first)];
+            if opcode_unpack_operand(edge.packed_operand).producer != source {
+                opcode_rebind_use(h,convert(usize,row.first)+1,opcode_word(source));
+                opcode_queue(b.r, id);
+            }
+            remaining--;
+            if remaining == 0 { return null; }
+        }
+    }
+    return "Missing Fast register join in candidate order";
+}
+
+// A recorded constant-return epilogue consumes no register written by the new
+// arm. Keep its result and frame death at the common landing. Every newly
+// reached block must arrive at that same packed PC to publish a normal return.
+fn fm_constant_return(f: FMState*, previous: usize): usize {
+    var first = fm_decode(f,previous);
+    var terminal = first.op == FMJump ? first.a : previous;
+    var literal = fm_decode(f,terminal);
+    if literal.op != FMConstant { return 0; }
+    var ret = fm_decode(f,literal.next);
+    return ret.op == FMReturn && ret.a == literal.a ? terminal+1 : 0;
+}
+
+fn fm_return_continuation(f: FMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, guard: usize,
+    previous: usize, terminal: usize): bool {
+    var literal = fm_decode(f,terminal);
+    var join = f.recording.joins.data[h.instructions.data[guard-1]-1];
+    if join == terminal || join == previous {
+        // The original return jump itself may be the common landing.
+        h.rows.data[guard-1].operation = join+1;
+        return true;
+    }
+    var decision = h.rows.data[guard-1];
+    var pos = opcode_position(h,guard)+1;
+    if previous != terminal {
+        if pos >= h.rows.length { return false; }
+        var old_jump = opcode_at(h,pos);
+        if old_jump > h.instructions.length || h.instructions.data[old_jump-1] != previous+1
+            || h.rows.data[old_jump-1].control != guard { return false; }
+        pos++;
+    }
+    if pos > h.rows.length { return false; }
+    var literal_id = opcode_at(h,pos);
+    if literal_id > h.instructions.length || h.instructions.data[literal_id-1] != terminal+1 { return false; }
+    for (; pos <= h.rows.length; pos++) {
+        var id = opcode_at(h,pos);
+        var row = &h.rows.data[id-1];
+        r.inspected++;
+        if row.control != guard || row.invocation != decision.invocation { return false; }
+        if id != literal_id && row.kind != TemporalOpcode.Lifetime && row.kind != TemporalOpcode.Result { return false; }
+        if !opcode_control_transfer(h,id,decision.control) { return false; }
+        row.taken_arm = decision.taken_arm;
+        if row.kind == TemporalOpcode.Result {
+            if h.instructions.data[id-1] != literal.next+1 || opcode_edge_operand(h,convert(usize,row.first)).producer != literal_id { return false; }
+            h.rows.data[guard-1].operation = terminal+1;
+            return true;
+        }
+    }
+    return false;
+}
+
+// The landing is a recorded occurrence in this activation. A recursive call
+// can execute the same word without providing a continuation for its caller.
+fn fm_exit_landing(f: FMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, guard: usize, target: usize): usize {
+    var invocation = h.rows.data[guard-1].invocation;
+    for (var pos = opcode_position(h, guard)+1; pos <= h.rows.length; pos++) {
+        var id = opcode_at(h, pos);
+        var row = &h.rows.data[id-1];
+        r.inspected++;
+        if row.invocation != invocation || opcode_dormant(row, r, id) { continue; }
+        if id <= h.instructions.length && h.instructions.data[id-1] == target+1 {
+            // A fused load records its implicit address before the guest row.
+            // Return records the death of a nonempty stack frame first.
+            var op = fm_decode(f, target).op;
+            if op == FMLocalLoad || op == FMGlobalLoad { return opcode_edge_operand(h,convert(usize,row.first)).producer; }
+            if op == FMReturn {
+                var prior = opcode_at(h, pos-1);
+                if h.rows.data[prior-1].kind == TemporalOpcode.Lifetime && h.rows.data[prior-1].value == 0
+                    && h.rows.data[prior-1].invocation == invocation { return prior; }
+            }
+            if op == FMDirectCall && f.functions.data[fm_decode(f, target).b].external { return 0; }
+            return id;
+        }
+        if row.kind == TemporalOpcode.Result { break; }
+    }
+    return 0;
+}
+
+fn fm_exit_toggle(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, active: bool): void {
+    var row = &h.rows.data[id-1];
+    if opcode_dormant(row, r, id) != active { return; }
+    opcode_queue(r, id);
+    var already_toggled = (opcode_flags(r,id) & OpcodeControlToggle) != 0;
+    opcode_set_flags(r, id, opcode_flags(r, id) ^ OpcodeControlToggle);
+    opcode_set_flags(r, id, opcode_flags(r, id) | OpcodePackedControl);
+    if !opcode_is_recorder(row) {
+        if already_toggled {
+            if active { r.retired--; } else { r.created--; }
+        } else {
+            if active { r.created++; } else { r.retired++; }
+        }
+    }
+}
+
+// A move records which definition occupied its destination before it ran.
+// Follow only that register's definitions to find the value at the exit.
+fn fm_before_exit(f: FMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, guard: usize): usize {
+    var before = opcode_position(h,guard);
+    var invocation = h.rows.data[guard-1].invocation;
+    var current = id;
+    while current != 0 {
+        r.inspected++;
+        var row = &h.rows.data[current-1];
+        if opcode_position(h,current) < before && !opcode_dormant(row,r,current) { return current; }
+        if row.invocation != invocation { return 0; }
+        var older: usize = 0;
+        if row.kind == TemporalOpcode.FastRegisterJoin { older = opcode_edge_operand(h,convert(usize,row.first)).producer; }
+        if row.kind == TemporalOpcode.BackendScalar && fm_decode(f,row.detail).op == FMMove { older = row.operation; }
+        if older == 0 || opcode_position(h,older) >= opcode_position(h,current) { return 0; }
+        current = older;
+    }
+    return 0;
+}
+
+fn fm_bind_exit_operand(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, index: usize, producer: usize): void {
+    var edge = &h.edges.data[index];
+    var previous = opcode_read_operand(h,r,index);
+    opcode_rebind_use(h,index+1,init(TemporalOperand){producer:producer,lane:opcode_unpack_operand(edge.packed_operand).lane});
+    if previous != opcode_read_operand(h,r,index) { opcode_queue(r,edge.consumer); }
+}
+
+fn fm_exit_uses(f: FMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, guard: usize, end: usize): bool {
+    var row = &h.rows.data[id-1];
+    var selected: usize = 0;
+    var use = convert(usize,row.users);
+    while use != 0 {
+        var index = use-1;
+        var edge = &h.edges.data[index];
+        use = convert(usize,edge.next);
+        r.edges_checked++;
+        if opcode_position(h, edge.consumer) < end { continue; }
+        var consumer = &h.rows.data[edge.consumer-1];
+        var range = opcode_recorded_range(consumer, edge.consumer);
+        var first = convert(usize,consumer.first)+opcode_selection_prefix(consumer);
+        if index >= first && index-first < range.length { continue; }
+        if selected == 0 { selected = fm_before_exit(f,h,r,id,guard); }
+        if selected == 0 || !work_vector_push(&h.exit_registers,h.budget,init(TemporalExitRegister){
+            guard:guard,consumer:edge.consumer,argument:index-convert(usize,consumer.first),original:id,selected:selected}) { return false; }
+        fm_bind_exit_operand(h,r,index,selected);
+    }
+    return true;
+}
+
+fn fm_exit_index(h: TemporalOpcodeHistory*, guard: usize): usize {
+    return h.rows.data[guard-1].detail;
+}
+
+// Adjacent stable IDs with the same control dependency share one range.
+// Insertions in execution order never change the meaning of those IDs.
+fn fm_exit_edge(h: TemporalOpcodeHistory*, guard: usize, slot: usize, previous: usize, taken: bool): bool {
+    if h.exit_edges.length != 0 {
+        var last = &h.exit_edges.data[h.exit_edges.length-1];
+        if last.guard == guard && last.last+1 == slot && last.previous == previous && last.taken == taken {
+            last.last = slot;
+            return true;
+        }
+    }
+    return work_vector_push(&h.exit_edges, h.budget, init(TemporalExitEdge){
+        guard: guard, first: slot, last: slot, previous: previous, taken: taken});
+}
+
+fn fm_change_exit(f: FMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize,
+    taken: bool, start: usize, landing: usize, index: usize): u8* {
+    var guard = h.rows.data[id-1];
+    var before = opcode_position(h, id);
+    if index == 0 {
+        var builder = init(GraphArmBuilder){h: h, r: r, guard: id, taken: taken, parent: guard.invocation, ..default};
+        var jump = graph_arm_row(&builder, f.recording.sites.data[start], TemporalOpcode.Control, 0, 0, 0);
+        if jump == 0 { return builder.error; }
+        if !work_vector_reserve(&h.instructions, h.budget, jump) || !graph_place_rows(h, jump-1, before, 1)
+            || !work_vector_push(&h.packed_exits, h.budget, init(TemporalPackedExit){guard: id, jump: jump, landing: landing}) {
+            return "Cannot stage packed exit occurrence";
+        }
+        while h.instructions.length < jump { h.instructions.data[h.instructions.length] = 0; h.instructions.length++; }
+        h.instructions.data[jump-1] = start+1;
+        index = h.packed_exits.length;
+        h.rows.data[id-1].detail = index;
+        h.rows.data[id-1].known_arms |= taken ? 2 : 1;
+        r.new_guest_slots++;
+    }
+    var path = &h.packed_exits.data[index-1];
+    if opcode_dormant(&h.rows.data[path.landing-1], r, path.landing) { return "Packed exit continuation is inactive"; }
+    var cutting = taken == h.rows.data[path.jump-1].taken_arm;
+    opcode_set_flags(r, id, opcode_flags(r, id) | OpcodePackedControl);
+    fm_exit_toggle(h, r, path.jump, cutting);
+    if !cutting {
+        var retained: usize = 0;
+        foreach (var &binding in &h.exit_registers) {
+            if binding.guard != id { h.exit_registers.data[retained++] = *binding; continue; }
+            var row = &h.rows.data[binding.consumer-1];
+            var index = convert(usize,row.first)+binding.argument;
+            if binding.argument >= convert(usize,row.count) || opcode_edge_operand(h,index).producer != binding.selected {
+                return "Packed exit register has a different reaching definition";
+            }
+            fm_bind_exit_operand(h,r,index,binding.original);
+        }
+        h.exit_registers.length = retained;
+        retained = 0;
+        foreach (var &edge in &h.exit_edges) {
+            r.inspected++;
+            if edge.guard != id { h.exit_edges.data[retained] = *edge; retained++; continue; }
+            for (var slot = edge.first; slot <= edge.last; slot++) {
+                var row = &h.rows.data[slot-1];
+                r.inspected++;
+                if edge.previous == 0 {
+                    fm_exit_toggle(h, r, slot, true);
+                    if row.called != null && !opcode_changed_call(h, r, slot) { return "Cannot restore packed call order"; }
+                } else {
+                    if row.control != id { return "Packed continuation has another active control predecessor"; }
+                    if !opcode_control_transfer(h,slot,edge.previous) { return "Cannot restore packed control dependency"; }
+                    row.taken_arm = edge.taken;
+                }
+            }
+        }
+        h.exit_edges.length = retained;
+        return null;
+    }
+    var end = opcode_position(h, path.landing);
+    for (var pos = before+1; pos < end; pos++) {
+        var slot = opcode_at(h, pos);
+        var row = &h.rows.data[slot-1];
+        r.inspected++;
+        if slot == path.jump || opcode_dormant(row, r, slot) { continue; }
+        if !fm_exit_uses(f,h,r,slot,id,end) { return "Temporal Fast exit requires a live register merge"; }
+        if row.kind == TemporalOpcode.Fixed || row.kind == TemporalOpcode.LiteralByte ||
+            (row.kind == TemporalOpcode.Lifetime && row.detail >= InterpreterStackBytes) { return "Temporal Fast exit crosses an unsupported allocation or memory effect"; }
+        if !fm_exit_edge(h, id, slot, 0, false) {
+            return "Cannot retain packed exit dependencies";
+        }
+        if row.called != null && !opcode_changed_call(h, r, slot) { return "Cannot retain packed call order"; }
+        fm_exit_toggle(h, r, slot, false);
+    }
+    for (var pos = end; pos <= h.rows.length; pos++) {
+        var slot = opcode_at(h, pos);
+        var row = &h.rows.data[slot-1];
+        r.inspected++;
+        var control = opcode_position(h, row.control);
+        if control > before && control < end && row.control != path.jump {
+            if !fm_exit_edge(h, id, slot, row.control, row.taken_arm) {
+                return "Cannot retain packed continuation control";
+            }
+            if !opcode_control_transfer(h,slot,id) { return "Cannot bind packed control dependency"; }
+            row.taken_arm = taken;
+        }
+        if row.kind == TemporalOpcode.Result && row.invocation == guard.invocation && !opcode_dormant(row,r,slot) { break; }
     }
     return null;
 }

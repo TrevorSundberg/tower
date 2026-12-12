@@ -8,6 +8,7 @@ import ..compiler.execution_session;
 import ..compiler.execution_graph_temporal;
 import ..compiler.temporal_opcode_repair;
 import ..compiler.temporal_opcodes;
+import ..compiler.temporal_opcode_types;
 import ..library.bytes_interface;
 import ..library.temporal_source_diff;
 import ..library.testing;
@@ -23,7 +24,7 @@ extern fn strstr(text: u8*, part: u8*): u8*;
 // Deny the candidate's output allocations after begin. The accepted run and
 // its history keep their original owners. Reserve space for the diagnostic
 // before exhausting the serial test budget.
-fn check_output_refusal(owner: SourceOpcodeOwner*, image: SourceSnapshot): void {
+fn check_output_budget(owner: SourceOpcodeOwner*, image: SourceSnapshot, changing: bool): void {
     var session = &owner.session;
     var accepted = session.graph_temporal.accepted;
     owner.input++;
@@ -34,15 +35,22 @@ fn check_output_refusal(owner: SourceOpcodeOwner*, image: SourceSnapshot): void 
     var previous_error: work_vector(u8) = default;
     work_vector_move(&previous_error, &session.error);
     session.machine.budget = &budget;
-    var failure = "Cannot retain reusable temporal output";
+    var failure = "Cannot prepare changed output bytes";
     assert(work_vector_reserve(&session.error, &budget, strlen(failure) + 1));
     var held: WorkReservation = default;
     assert(work_budget_reserve(&budget, 0, 0, budget.bytes - budget.used_bytes, &held));
-    execution_session_graph_step(session, 1);
-    assert(session.machine.failed && execution_text(&session.error, failure)
-        && !graph_accept(session.graph_temporal), "Cannot publish a candidate without output storage");
+    while !session.machine.done && !session.machine.failed { execution_session_graph_step(session, 16); }
+    if changing {
+        assert(session.machine.failed && execution_text(&session.error, failure)
+            && !graph_accept(session.graph_temporal), "Cannot publish a changed write without output storage");
+        puts("candidate_output=denied cancelled=1");
+    } else {
+        var run = session.graph_temporal.candidate;
+        assert(graph_prepare_result(session.graph_temporal) && run.borrowed_output
+            && run.output.data == accepted.output.data && run.repair.dispatched.length == 0,
+            "Identical input borrows displayed output under allocation denial");
+    }
     assert(execution_session_graph_cancel(session) && session.graph_temporal.accepted == accepted);
-    puts("candidate_output=denied cancelled=1");
     session.machine.budget = previous;
     work_vector_move(&session.error, &previous_error);
     assert(work_budget_release(&budget, &held) && work_budget_dispose(&budget));
@@ -110,12 +118,12 @@ fn check_scan(root: u8*, program: u8*, fixture: u8*, original: u8*, change: u8,
         }
         assert(anchor != 0 && accepted.history.rows.data[anchor-1].kind == TemporalOpcode.Guard);
         var saved_guard = accepted.history.rows.data[anchor-1];
-        var saved_input = accepted.history.edges.data[saved_guard.first].operand;
+        var saved_input = opcode_edge_operand(&accepted.history,convert(usize,saved_guard.first));
         assert(!graph_accept(graph) && execution_session_graph_cancel(session) && graph.accepted == accepted);
         var saved: usize;
         copy(&saved, accepted.output.data, sizeof(usize));
         var retained = &accepted.history.rows.data[anchor-1];
-        var input = &accepted.history.edges.data[retained.first].operand;
+        var input = opcode_edge_operand(&accepted.history,convert(usize,retained.first));
         assert(saved == result && accepted.history.rows.length == previous_rows && graph.candidate == null
             && retained.value == saved_guard.value && input.producer == saved_input.producer && input.lane == saved_input.lane,
             "Refused scan preserves the displayed result, guard and input edge");
@@ -134,7 +142,7 @@ fn check_scan(root: u8*, program: u8*, fixture: u8*, original: u8*, change: u8,
     match_at[operand_offset] = old;
     assert(source_opcode_run(handle, file.data, file.length) == result
         && (!refused || session.graph_temporal.accepted.repair.dispatched.length == 0), "Restore after branch edit");
-    check_output_refusal(owner, init(SourceSnapshot){data: file.data, size: file.length});
+    check_output_budget(owner, init(SourceSnapshot){data: file.data, size: file.length}, false);
     assert(source_opcode_run(handle, file.data, file.length) == result
         && session.graph_temporal.accepted.repair.dispatched.length == 0, "Output denial preserves reuse");
 }
@@ -152,6 +160,7 @@ fn check_candidate_reads(root: u8*): void {
     var s = &owner.session;
     var graph = s.graph_temporal;
     assert(source_opcode_run(handle, "0AB.", 4) == 65);
+    check_output_budget(owner, init(SourceSnapshot){data:"0CB.",size:4}, true);
     for (var pass: usize = 0; pass < 2; pass++) {
         var input = pass == 0 ? "1AB!" : "0AB!";
         var displayed = graph.accepted;
@@ -165,7 +174,6 @@ fn check_candidate_reads(root: u8*): void {
         assert(r.resized == (pass == 0));
         var counts = source_opcode_dispatch_evidence(graph, owner.detail);
         var h = graph_opcode_history(graph, candidate);
-        var edges = r.resized ? &r.edges : &h.edges;
         var appended: usize = 0;
         var new_id: usize = 0;
         var new_producer: usize = 0;
@@ -180,9 +188,7 @@ fn check_candidate_reads(root: u8*): void {
                 appended++;
                 if row.count != 0 {
                     new_id = id;
-                    var at = row.first;
-                    assert(edges.data[at].consumer == id);
-                    new_producer = opcode_view_operand(h, r, &edges.data[at], at, selection).producer;
+                    new_producer = opcode_view_operand(h,r,id,0,selection).producer;
                     assert(new_producer != 0 && opcode_position(h, new_producer) < opcode_position(h, id));
                 }
                 continue;
@@ -191,10 +197,10 @@ fn check_candidate_reads(root: u8*): void {
             if row.kind != TemporalOpcode.Load || row.count != 2 || old.value != (pass == 0 ? 65 : 66)
                 || row.value != (pass == 0 ? 66 : 65) { continue; }
             var at = row.first+1;
-            var operand = opcode_view_operand(h, r, &edges.data[at], at, selection);
+            var operand = opcode_view_operand(h,r,id,1,selection);
             if h.rows.data[operand.producer-1].kind != TemporalOpcode.InputByte { continue; }
             load_id = id;
-            previous_source = displayed.history.edges.data[old.first+1].operand.producer;
+            previous_source = opcode_edge_operand(&displayed.history,convert(usize,old.first)+1).producer;
             candidate_source = operand.producer;
             assert(previous_source != candidate_source && opcode_position(h, candidate_source) < opcode_position(h, id));
         }
@@ -213,7 +219,7 @@ fn check_candidate_reads(root: u8*): void {
         if pass == 0 {
             assert(execution_session_graph_cancel(s) && graph.accepted == displayed && graph.candidate == null);
             var old = &displayed.history.rows.data[load_id-1];
-            assert(displayed.history.rows.length == extent && displayed.history.edges.data[old.first+1].operand.producer == previous_source);
+            assert(displayed.history.rows.length == extent && opcode_edge_operand(&displayed.history,convert(usize,old.first)+1).producer == previous_source);
             var original: usize;
             copy(&original, displayed.output.data, sizeof(usize));
             assert(original == 65 && source_opcode_run(handle, "0AB.", 4) == original && graph.accepted.repair.dispatched.length == 0);
@@ -221,7 +227,7 @@ fn check_candidate_reads(root: u8*): void {
         } else { assert(graph_accept(graph)); }
         var published = &graph.accepted.history;
         var load = &published.rows.data[load_id-1];
-        assert(published.edges.data[load.first+1].operand.producer == candidate_source);
+        assert(opcode_edge_operand(published,convert(usize,load.first)+1).producer == candidate_source);
     }
     assert(source_opcode_run(handle, "0AB.", 4) == 65);
     owner.input++;

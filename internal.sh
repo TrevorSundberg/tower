@@ -67,6 +67,12 @@ fi
 # for the whole process group to stop before enforcing the ten-minute ceiling.
 remaining=$((core_budget - (SECONDS - started)))
 if (( remaining < 1 )); then echo 'Core time budget exhausted during bootstrap verification' >&2; exit 124; fi
+core_deadline=$(( $(date +%s) + remaining ))
+run_core_lane() {
+  local seconds=$((core_deadline - $(date +%s)))
+  if (( seconds < 1 )); then echo "Core time budget exhausted before $1" >&2; return 124; fi
+  timeout --kill-after=5s "${seconds}s" bash playground/scripts/check-core-lane.sh "$@"
+}
 check_core() {
   local start=$SECONDS
   if printf '%s\n' "$@" | timeout --kill-after=5s "${remaining}s" xargs -n 2 -P "$lanes" bash playground/scripts/check-core-lane.sh; then
@@ -95,7 +101,7 @@ release_phase_boundary() {
   release_phase=${1:-}
   phase_started=$now
   if [[ -n $release_phase ]]; then
-    printf 'Starting release phase: %s\n' "$release_phase"
+    printf 'Starting release phase: %s at %(%FT%TZ)T\n' "$release_phase" -1
   fi
 }
 
@@ -128,20 +134,38 @@ prepare_threaded_reactor() {
   TOWER_WORK_TESTS=ON bash playground/scripts/build-threads.sh
   release_phase_boundary
 }
-prepare_reactors() {
-  release_phase_boundary 'IDE reactor and tests'
+prepare_ide() {
+  release_phase_boundary 'IDE reactor'
   bash playground/scripts/build-wasm.sh --ide-test-only
   cp build/browser-wasi/tower.wasm "$core_state/ide.wasm"
   sha256sum "$core_state/ide.wasm" | cut -d' ' -f1 > "$core_state/ide.sha256"
-  npm ci --prefix playground
+  release_phase_boundary
+}
+install_playground_packages() {
+  release_phase_boundary 'locked Playground packages'
+  npm ci --prefer-offline --prefix playground
+  release_phase_boundary
+}
+check_ide() {
+  release_phase_boundary 'IDE reactor tests'
   TOWER_TEST_WASM="$core_state/ide.wasm" npm run test:ide --prefix playground -- "$core_state/ide.wasm"
-  if [[ $early_reactors == false ]]; then check_linkers; fi
+  release_phase_boundary
+}
+prepare_reactors() {
+  if [[ $early_reactors == false ]]; then
+    prepare_ide
+    install_playground_packages
+    check_ide
+    check_linkers
+  fi
   # The compiler project and the static site both consume build/browser-wasi.
   release_phase_boundary 'portable reactor'
   bash playground/scripts/build-wasm.sh --with-llvm -DTOWER_IDE_TESTS=OFF
-  if [[ $early_reactors == false ]]; then prepare_threaded_reactor; fi
-  release_phase_boundary 'LLVM reactors and compiler packaging'
-  TOWER_BROWSER_CROSS=ON bash playground/scripts/build-llvm.sh
+  if [[ $early_reactors == false ]]; then
+    prepare_threaded_reactor
+    release_phase_boundary 'LLVM reactors and compiler packaging'
+    TOWER_BROWSER_CROSS=ON bash playground/scripts/build-llvm.sh
+  fi
   release_phase_boundary
 }
 prepare_site_inputs() {
@@ -214,7 +238,10 @@ check_platforms() {
     (cd "$ci_output" && sha256sum --check "$artifact.sha256")
   )
 
-  if [[ $early_reactors == false ]]; then check_wasi; fi
+  if [[ $early_reactors == false ]]; then check_wasi; check_package_handoffs; fi
+  release_phase_boundary
+}
+check_package_handoffs() {
   release_phase_boundary 'Windows and Apple package handoffs'
   bash playground/scripts/check-platform-handoffs.sh
   release_phase_boundary
@@ -244,33 +271,41 @@ check_node_exports() {
 if (( budget >= 12 )); then
   # Bound Node worker discovery on machines whose CPU quota is smaller than their affinity mask.
   # Leave room for Chromium and both platform packaging workers.
-  release_slots=3
-  comparison_jobs=4
   comparison_deps=
   deployment_deps="site comparison"
   site_deps=
   core_dep=
+  release_lanes=3
+  comparison_jobs=4
   node_jobs=5
   node_deps="site comparison"
   release_goals=(platforms browser node-exports deployment)
   browser_dep=comparison
   if [[ $early_reactors == true ]]; then
-    # The verifier and native compiler come from core. Platform archives are
-    # independent, so allow a two-worker comparison alongside their packaging.
-    release_slots=4
+    # Leave a release lane for site packaging as soon as its reactors are built.
+    # Comparison and platform handoffs can still overlap the browser suite.
+    # Let site preparation use the first free release slot. The browser
+    # suite runs longest, and none of these verification lanes feeds it.
+    comparison_deps=site
+    release_lanes=6
     comparison_jobs=2
-    comparison_deps=core
-    site_deps='native-inputs reactors threaded'
+    # Installing Chromium and preparing the native target packs consume the
+    # locked packages and native resources. The site itself also needs the
+    # compiler project and threaded reactor.
+    site_deps='packages native-inputs'
     deployment_deps='site core'
     core_dep=core
-    node_jobs=4
-    node_deps="site-inputs core"
-    release_goals=(browser node-exports platforms comparison deployment wasi)
+    # Native inputs include the driver that creates the Node link fixtures.
+    # None of those fixtures are produced by CTest or the sanitizer lanes.
+    node_jobs=6
+    node_deps='site-inputs compiler-project script-image threaded'
+    release_goals=(reactors browser native-language handoffs core comparison node-exports ide-tests platforms deployment wasi)
     browser_dep=
   fi
   verification_cpus=$(python3 -c 'import os,sys; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:int(sys.argv[1])])))' "$node_jobs")
-  export verification_cpus repo sdk llvm_bin llvm_lib native core_state bootstrap budget early_reactors lanes remaining
-  export -f check_core prepare_reactors prepare_threaded_reactor check_linkers check_bootstrap prepare_site_inputs package_site check_wasi check_browser_release check_deployment check_platforms check_node_exports release_phase_boundary release_failure
+  export verification_cpus repo sdk llvm_bin llvm_lib native core_state bootstrap budget early_reactors lanes remaining core_deadline core_budget
+  export -f run_core_lane
+  export -f check_core prepare_ide install_playground_packages check_ide prepare_reactors prepare_threaded_reactor check_linkers check_bootstrap prepare_site_inputs package_site check_wasi check_browser_release check_deployment check_platforms check_package_handoffs check_node_exports release_phase_boundary release_failure
   export release_phase phase_started
   # GNU timeout owns a separate process group. Forward a signal addressed to
   # this script as well as one sent to the enclosing Jenkins process group.
@@ -292,28 +327,52 @@ if (( budget >= 12 )); then
   # Browser and deployment checks read the packaged site. Node builds its own
   # packaging fixture from the tested native tools and target packs.
   TOWER_BUILD_JOBS=$((budget - 1)) MAKEFLAGS= MFLAGS= MAKELEVEL=0 \
-    timeout --kill-after=5s 0 make -rR -j"$release_slots" -f - "${release_goals[@]}" comparison_jobs="$comparison_jobs" browser_dep="$browser_dep" comparison_deps="$comparison_deps" deployment_deps="$deployment_deps" native_jobs="${lane_args[1]}" core_args="${lane_args[*]}" site_deps="$site_deps" core_dep="$core_dep" node_jobs="$node_jobs" node_deps="$node_deps" <<'MAKE' &
+    timeout --kill-after=5s 0 make -rR -j"$release_lanes" -f - "${release_goals[@]}" browser_dep="$browser_dep" comparison_deps="$comparison_deps" comparison_jobs="$comparison_jobs" deployment_deps="$deployment_deps" native_jobs="${lane_args[1]}" address_jobs="${lane_args[3]}" thread_jobs="${lane_args[5]}" site_deps="$site_deps" core_dep="$core_dep" node_jobs="$node_jobs" node_deps="$node_deps" <<'MAKE' &
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
-.PHONY: native-inputs core reactors threaded wasi comparison site-inputs site platforms browser node-exports deployment
+.PHONY: native-inputs native-check native-language address thread core packages ide ide-tests reactors llvm-reactors compiler-project script-image threaded wasi comparison site-inputs site platforms handoffs browser node-exports deployment
+packages:
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; install_playground_packages
 native-inputs:
-	@unset MAKEFLAGS MFLAGS MAKELEVEL; bash playground/scripts/check-core-lane.sh native-inputs $(native_jobs)
-core: native-inputs
-	@unset MAKEFLAGS MFLAGS MAKELEVEL; check_core $(core_args)
-reactors:
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; run_core_lane native-inputs $(native_jobs)
+native-check: native-inputs
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; run_core_lane native-artifacts $(native_jobs)
+native-language:
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; TOWER_TOOLS_BUILD="$${TOWER_TOOLS_BUILD:-$$HOME/.cache/tower/tools}-language" run_core_lane native-language 2
+address thread:
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; run_core_lane $@ $($@_jobs)
+core: native-check native-language address thread
+	@echo "Native, ASan and TSan core checks passed in $$(( $$(date +%s) - core_deadline + core_budget ))s (including builds)"
+ide:
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" ide "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_TOOLS_BUILD="$${TOWER_TOOLS_BUILD:-$$HOME/.cache/tower/tools}-reactors" TOWER_BUILD_JOBS=3 prepare_ide
+# The IDE tests read the frozen image. Give the next available slot to
+# the portable reactor first so site packaging can start as soon as it is ready.
+ide-tests: reactors
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" ide-tests "$$LINENO" "$$BASH_COMMAND"' ERR; check_ide
+reactors: ide packages
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" reactors "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_TOOLS_BUILD="$${TOWER_TOOLS_BUILD:-$$HOME/.cache/tower/tools}-reactors" TOWER_BUILD_JOBS=3 prepare_reactors
+llvm-reactors:
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" llvm-reactors "$$LINENO" "$$BASH_COMMAND"' ERR; release_phase_boundary 'LLVM reactors'; TOWER_TOOLS_BUILD="$${TOWER_TOOLS_BUILD:-$$HOME/.cache/tower/tools}-reactors" TOWER_BROWSER_CROSS=ON TOWER_BUILD_JOBS=2 bash playground/scripts/build-llvm.sh --reactors-only; release_phase_boundary
+compiler-project: llvm-reactors reactors
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" compiler-project "$$LINENO" "$$BASH_COMMAND"' ERR; release_phase_boundary 'compiler project packaging'; TOWER_TOOLS_BUILD="$${TOWER_TOOLS_BUILD:-$$HOME/.cache/tower/tools}-reactors" TOWER_BROWSER_CROSS=ON TOWER_BUILD_JOBS=2 bash playground/scripts/build-llvm.sh --project-only; release_phase_boundary
+script-image: llvm-reactors reactors
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" script-image "$$LINENO" "$$BASH_COMMAND"' ERR; release_phase_boundary 'script image'; bash playground/scripts/build-llvm.sh --script-only; release_phase_boundary
 threaded:
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" threaded "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=2 prepare_threaded_reactor
-wasi: threaded
+wasi: site
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" wasi "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=1 check_wasi
 comparison: $(comparison_deps)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" comparison "$$LINENO" "$$BASH_COMMAND"' ERR; check_bootstrap $(comparison_jobs)
 site-inputs: $(site_deps)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" site "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$$((budget - 6)) prepare_site_inputs
-site: site-inputs
+site: site-inputs $(if $(strip $(site_deps)),compiler-project script-image threaded)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" site "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$$((budget - 6)) package_site
 platforms: $(core_dep)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" platforms "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=2 check_platforms
+# Windows consumes towerc, runtime_bind and the differential driver from the
+# native build. Apple uses private source checkouts and neither reads the site.
+handoffs: site
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" handoffs "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=2 check_package_handoffs
 browser: site $(browser_dep)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" browser "$$LINENO" "$$BASH_COMMAND"' ERR; check_browser_release
 node-exports: $(node_deps)

@@ -112,7 +112,7 @@ export class OutputPane {
     }
     let cursor = 0;
     const parts = [];
-    for (const {id,site,outputStart:first,outputEnd:limit} of changes) {
+    for (const {id,site,occurrence,outputStart:first,outputEnd:limit} of changes) {
       // A write can split a UTF-8 character shared with the next write.
       let end = limit;
       while (end < receipt.displayBytes && offsets[end] === offsets[limit-1]) end++;
@@ -121,7 +121,8 @@ export class OutputPane {
       if (offsets[end] > start) {
         const mark = element('mark','stdout-change','',text.slice(start,offsets[end]));
         if (id !== undefined) mark.dataset.invocation = String(id);
-        mark.title = (wholeProgram ? 'Changed temporal stdout bytes · Graph output' : 'Changed temporal stdout bytes · Graph platform_write')
+        if (occurrence !== undefined) mark.dataset.occurrence = String(occurrence);
+        mark.title = (wholeProgram ? 'Changed temporal stdout bytes · '+(receipt.backend === 'fast' ? 'Fast' : 'Graph')+' output' : 'Changed temporal stdout bytes · Graph platform_write')
           + (id === undefined ? '' : ' #' + id)
           + (site ? ' · ' + site.file + ' bytes [' + site.start + ', ' + site.end + ')' : '');
         parts.push(mark);

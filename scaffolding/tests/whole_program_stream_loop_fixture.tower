@@ -1,0 +1,15 @@
+import tower;
+import library.platform;
+
+var byte: u8;
+fn echo_bytes(stream: u32): void {
+    label(read_byte);
+    var n = platform_read(0, &byte, 1);
+    if n == 0 { jump(finished); } else { jump(emit); }
+    label(finished);
+    return;
+    label(emit);
+    platform_write(stream, &byte, 1);
+    jump(read_byte);
+}
+echo_bytes(1);

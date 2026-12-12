@@ -1,0 +1,123 @@
+import tower;
+import work_budget_types;
+import work_vector_types;
+import work_vector;
+
+// Immediate postdominators. Returns and traps lead to the synthetic exit. A single edge
+// appears in both successor fields. Sparse packed instruction offsets may
+// leave holes. Only nodes with registered incoming edges enter the traversal.
+struct ControlPredecessor { pc: usize; next: usize; }
+struct ControlVisit { pc: usize; next: usize; }
+struct ControlJoinBlock { predecessors: usize; rank: usize; parent: usize; first: usize; second: usize; }
+struct ControlJoinGraph {
+    blocks: work_vector(ControlJoinBlock);
+    edges: work_vector(ControlPredecessor);
+    // A second successor outside the block index names a count and its
+    // successors here. Binary branches need no additional allocation.
+    choices: work_vector(usize);
+}
+
+fn control_join_close(graph: ControlJoinGraph*): void {
+    work_vector_dispose(&graph.choices);
+    work_vector_dispose(&graph.edges);
+    work_vector_dispose(&graph.blocks);
+}
+
+fn control_join_open(graph: ControlJoinGraph*, budget: WorkBudget*, exit_pc: usize): bool {
+    if exit_pc == ~convert(usize,0) || !work_vector_reserve(&graph.blocks,budget,exit_pc+1) { return false; }
+    graph.blocks.length = exit_pc+1;
+    fill(graph.blocks.data,0,graph.blocks.length*sizeof(ControlJoinBlock));
+    return true;
+}
+
+fn control_join_predecessor(graph: ControlJoinGraph*, budget: WorkBudget*, pc: usize, target: usize): bool {
+    var block = &graph.blocks.data[target];
+    if !work_vector_push(&graph.edges,budget,init(ControlPredecessor){pc:pc,next:block.predecessors}) { return false; }
+    block.predecessors = graph.edges.length;
+    return true;
+}
+
+fn control_join_link(graph: ControlJoinGraph*, budget: WorkBudget*, pc: usize, first: usize, second: usize): bool {
+    graph.blocks.data[pc].first = first;
+    graph.blocks.data[pc].second = second;
+    return control_join_predecessor(graph,budget,pc,first)
+        && (first == second || control_join_predecessor(graph,budget,pc,second));
+}
+
+fn control_join_choices(graph: ControlJoinGraph*, budget: WorkBudget*, pc: usize, targets: usize*, count: usize): bool {
+    if count < 3 { return false; }
+    var block = &graph.blocks.data[pc];
+    block.first = targets[0];
+    block.second = graph.blocks.length+graph.choices.length;
+    if !work_vector_push(&graph.choices,budget,count-1) { return false; }
+    for (var i: usize = 0; i < count; i++) {
+        if !control_join_predecessor(graph,budget,pc,targets[i]) { return false; }
+        if i != 0 && !work_vector_push(&graph.choices,budget,targets[i]) { return false; }
+    }
+    return true;
+}
+
+fn control_join_common(blocks: ControlJoinBlock*, parent: usize, other: usize): usize {
+    if blocks[other].parent == 0 { return parent; }
+    if blocks[parent].parent == 0 { return other; }
+    while parent != other {
+        if blocks[parent].rank < blocks[other].rank { parent = blocks[parent].parent-1; }
+        else { other = blocks[other].parent-1; }
+    }
+    return parent;
+}
+
+fn control_join_solve(graph: ControlJoinGraph*, budget: WorkBudget*, joins: work_vector(usize)*): bool {
+    var blocks = &graph.blocks;
+    var edges = &graph.edges;
+    var exit_pc = blocks.length-1;
+    var stack: work_vector(ControlVisit) = default;
+    var order: work_vector(usize) = default;
+    defer work_vector_dispose(&stack);
+    defer work_vector_dispose(&order);
+    blocks.data[exit_pc].rank = 1;
+    if !work_vector_push(&stack, budget, init(ControlVisit){pc: exit_pc, next: blocks.data[exit_pc].predecessors}) { return false; }
+    while stack.length != 0 {
+        var visit = &stack.data[stack.length-1];
+        if visit.next == 0 {
+            if !work_vector_push(&order, budget, visit.pc) { return false; }
+            blocks.data[visit.pc].rank = order.length;
+            stack.length--;
+        } else {
+            var edge = edges.data[visit.next-1];
+            visit.next = edge.next;
+            var pred = &blocks.data[edge.pc];
+            if pred.rank == 0 {
+                pred.rank = 1;
+                if !work_vector_push(&stack, budget, init(ControlVisit){pc: edge.pc, next: pred.predecessors}) { return false; }
+            }
+        }
+    }
+    // Parent zero denotes an unsolved block. Every installed link points to
+    // a higher postorder rank, including across loop backedges.
+    blocks.data[exit_pc].parent = exit_pc+1;
+    var changed = true;
+    while changed {
+        changed = false;
+        for (var at = order.length-1; at != 0; at--) {
+            var pc = order.data[at-1];
+            var i = &blocks.data[pc];
+            var parent = i.first;
+            if i.second >= blocks.length {
+                var choices = graph.choices.data+(i.second-blocks.length);
+                for (var j: usize = 0; j < choices[0]; j++) { parent = control_join_common(blocks.data,parent,choices[j+1]); }
+            } else { if i.second != parent { parent = control_join_common(blocks.data,parent,i.second); } }
+            if blocks.data[parent].parent != 0 && blocks.data[pc].parent != parent+1 {
+                blocks.data[pc].parent = parent+1;
+                changed = true;
+            }
+        }
+    }
+    if !work_vector_reserve(joins, budget, exit_pc) { return false; }
+    joins.length = exit_pc;
+    for (var pc: usize = 0; pc < exit_pc; pc++) {
+        // A non-returning path cannot publish a completed run.
+        joins.data[pc] = blocks.data[pc].parent == 0 ? exit_pc : blocks.data[pc].parent-1;
+    }
+    return true;
+}

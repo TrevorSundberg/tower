@@ -3,6 +3,7 @@ import foundation_types;
 import foundation_tags;
 import interpreter_types;
 import temporal_opcode_types;
+import temporal_control_ranges;
 import temporal_opcodes;
 import temporal_opcode_repair;
 import temporal_opcode_memory;
@@ -11,6 +12,8 @@ import .library.work_vector_types;
 import .library.vector;
 
 extern fn sem_get(node: void*): FoundationNode*;
+extern fn checked_flow_prepare(h: TemporalOpcodeHistory*, node: void*): usize;
+extern fn checked_flow_site(flow: CheckedFunctionFlow*, node: void*): usize;
 extern fn semantic_size(type: FoundationType*): usize;
 extern fn semantic_alignment(type: FoundationType*): usize;
 extern fn memcmp(a: u8*, b: u8*, length: usize): i32;
@@ -44,6 +47,8 @@ struct GraphArmBuilder {
     h: TemporalOpcodeHistory*; r: TemporalOpcodeRepair*; guard: usize; taken: bool;
     base: usize; bound: usize; parent: usize; original: usize;
     iteration: usize; root: void*; terminal: void*; result: usize;
+    return_path: bool; has_return_guard: bool;
+    checked_flow: usize; flow_start: usize; flow_stop: usize;
     tasks: work_vector(GraphArmTask); values: work_vector(GraphArmValue); error: u8*;
 }
 
@@ -63,12 +68,12 @@ fn graph_arm_row(b: GraphArmBuilder*, node: void*, kind: TemporalOpcode, value: 
     var h = b.h;
     if h.rows.length >= h.limit { b.error = "Temporal branch exceeds occurrence history limit"; return 0; }
     if !work_vector_push(&h.rows, h.budget, init(TemporalOccurrence){node: node, kind: kind, value: value,
-        control: b.guard, taken_arm: b.taken, dormant: true, extent: b.bound, invocation: b.parent, first: h.edges.length, ..default})
-        || !work_vector_push(&h.appended_versions, h.budget, convert(usize, 0))
-        || !work_vector_push(&b.r.values, h.budget, value) || !work_vector_push(&b.r.dirty, h.budget, convert(u8, 0)) {
+        control: b.guard, taken_arm: b.taken, dormant: true, extent: b.bound, invocation: b.parent, first: convert(u32,h.edges.length), ..default})
+        || !work_vector_push(&h.appended_versions, h.budget, convert(usize, 0)) {
         b.error = "Cannot allocate checked branch occurrence"; return 0;
     }
     var id = h.rows.length;
+    if !opcode_control_add(h,b.guard,id) { b.error = "Cannot retain branch control dependency"; return 0; }
     if a != 0 { opcode_arg(h, id, a); }
     if c != 0 { opcode_arg(h, id, c); }
     if h.failed { b.error = "Cannot record checked branch operands"; return 0; }
@@ -168,10 +173,11 @@ fn graph_arm_value(b: GraphArmBuilder*, node: void*, n: FoundationNode*, address
 
 fn graph_arm_store_versions(b: GraphArmBuilder*, id: usize, width: usize): u8* {
     if !opcode_moved_open(b.h, &b.r.moved) { return "Cannot stage conditional store versions"; }
-    b.h.appended_versions.data[b.h.appended_versions.length-1] = b.r.moved.versions.length+1;
+    b.h.appended_versions.data[b.h.appended_versions.length-1] = b.h.versions.length+1;
     for (var i: usize = 0; i < width; i++) {
-        if !work_vector_push(&b.r.moved.versions, b.h.budget, init(TemporalVersionLink){
-            source: init(TemporalOperand){producer: id, lane: convert(u32, i)}, previous: 0}) { return "Cannot stage conditional store versions"; }
+        var source = opcode_pack_operand(init(TemporalOperand){producer:id,lane:convert(u32,i)});
+        if !work_vector_push(&b.h.versions, b.h.budget, init(TemporalVersionLink){
+            packed_source:source,previous:0}) { return "Cannot stage conditional store versions"; }
     }
     return null;
 }
@@ -195,6 +201,7 @@ fn graph_arm_call(b: GraphArmBuilder*, site: void*, n: FoundationNode*, call: us
         birth = graph_arm_row(&inner, site, TemporalOpcode.Lifetime, convert(u64, size), 0, 0);
         if birth == 0 { b.error = inner.error; return 0; }
         b.h.rows.data[birth-1].detail = base;
+        b.h.rows.data[birth-1].extent = opcode_parameter_prefix(function);
     }
     for (var i: usize = 0; i < n.items.length; i++) {
         var parameter = function.parameters.data[i];
@@ -208,9 +215,11 @@ fn graph_arm_call(b: GraphArmBuilder*, site: void*, n: FoundationNode*, call: us
     }
     var items = &sem_get(function.body).items;
     if items.length != 0 && sem_get(items.data[items.length-1]).kind == KReturn { inner.terminal = items.data[items.length-1]; }
+    inner.checked_flow = checked_flow_prepare(b.h,n.binding);
+    if inner.checked_flow != 0 { inner.flow_start = b.h.checked.functions.data[inner.checked_flow-1].entry; }
     b.error = graph_arm_compile(&inner, function.body);
     if b.error != null { return 0; }
-    if opcode_return_loop(function) != null {
+    if inner.checked_flow != 0 || inner.has_return_guard || opcode_return_loop(function) != null {
         inner.result = graph_arm_row(&inner, site, TemporalOpcode.ReturnJoin, 0, inner.result, 0);
         if inner.result == 0 { b.error = inner.error; return 0; }
         b.h.rows.data[call-1].operation = inner.result;
@@ -223,12 +232,67 @@ fn graph_arm_call(b: GraphArmBuilder*, site: void*, n: FoundationNode*, call: us
     return inner.result;
 }
 
+fn graph_arm_continue_tail(b: GraphArmBuilder*, guard: TemporalOccurrence*, branch: FoundationNode*, arm: u8): bool {
+    var block = opcode_enclosing_block(b.h,guard);
+    var first = opcode_block_index(block,guard.node);
+    if first == 0 || !opcode_falls_through(arm == 2 ? branch.otherwise : branch.body) { return false; }
+    var items = &sem_get(block).items;
+    var pending = &b.tasks;
+    var backedge: usize = pending.length != 0 && pending.data[0].phase == GraphArmPhase.ArmBackedge ? 1 : 0;
+    if items.length-first != pending.length-backedge { return false; }
+    for (var i = first; i < items.length; i++) {
+        var task = &pending.data[pending.length-1-(i-first)];
+        if task.phase != GraphArmPhase.ArmVisitStatement || task.node != items.data[i] || !opcode_falls_through(task.node) { return false; }
+    }
+    pending.length = backedge;
+    return true;
+}
+
+fn graph_flow_tasks(b: GraphArmBuilder*): bool {
+    var flow = &b.h.checked.functions.data[b.checked_flow-1];
+    var cursor = b.flow_start;
+    while cursor != b.flow_stop {
+        if cursor == 0 || b.tasks.length >= flow.sites.length { return false; }
+        var site = &flow.sites.data[cursor-1];
+        graph_arm_task(b,site.node,GraphArmPhase.ArmVisitStatement);
+        if b.error != null { return false; }
+        cursor = sem_get(site.node).kind == KIf ? site.join : site.next;
+    }
+    for (var i: usize = 0; i < b.tasks.length/2; i++) {
+        var other = b.tasks.length-i-1;
+        var task = b.tasks.data[i]; b.tasks.data[i] = b.tasks.data[other]; b.tasks.data[other] = task;
+    }
+    return true;
+}
+
 fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
     defer work_vector_dispose(&b.tasks); defer work_vector_dispose(&b.values);
-    if b.iteration != 0 {
+    var decision = &b.h.rows.data[b.guard-1];
+    if b.checked_flow == 0 && b.return_path {
+        var function = sem_get(b.h.rows.data[b.parent-1].called);
+        var items = &sem_get(function.body).items;
+        var index = opcode_function_exit_index(function,decision.node,sem_get(decision.node));
+        if index == 0 { return "Missing checked return continuation"; }
+        if opcode_block_exit(block) != KReturn {
+            for (var i = items.length; i > index;) { i--; graph_arm_task(b,items.data[i],GraphArmPhase.ArmVisitStatement); }
+        }
+    }
+    var continuing = b.iteration != 0 && b.guard != b.iteration ? opcode_continue_arm(sem_get(decision.node)) : 0;
+    if continuing != 0 {
+        var parent = opcode_enclosing_block(b.h,decision);
+        var first = opcode_block_index(parent,decision.node);
+        if first == 0 { return "Missing checked continue continuation"; }
+        if b.taken != (continuing == 2) {
+            var items = &sem_get(parent).items;
+            for (var i = items.length; i > first;) { i--; graph_arm_task(b,items.data[i],GraphArmPhase.ArmVisitStatement); }
+        }
+    }
+    if b.checked_flow != 0 {
+        if !graph_flow_tasks(b) { return "Cannot stage checked control continuation"; }
+    }
+    if b.iteration != 0 && continuing == 0 {
         var header = &b.h.rows.data[b.iteration-1];
         var body = sem_get(header.node).body;
-        var decision = &b.h.rows.data[b.guard-1];
         if b.guard == b.iteration {
             graph_arm_task(b, header.node, GraphArmPhase.ArmBackedge);
             graph_arm_task(b, body, GraphArmPhase.ArmVisitStatement);
@@ -261,7 +325,7 @@ fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
             }
             graph_arm_task(b, block, GraphArmPhase.ArmVisitStatement);
         }
-    } else { graph_arm_task(b, block, GraphArmPhase.ArmVisitStatement); }
+    } else { if b.checked_flow == 0 { graph_arm_task(b, block, GraphArmPhase.ArmVisitStatement); } }
     while b.error == null && !b.h.failed && b.tasks.length != 0 {
         b.r.arm_tasks++;
         var task = b.tasks.data[b.tasks.length-1]; b.tasks.length--;
@@ -269,24 +333,46 @@ fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
         var target = n.kind == KDeclare ? task.node : n.target;
         if task.phase == GraphArmPhase.ArmBackedge || (task.phase == GraphArmPhase.ArmVisitStatement && n.kind == KLoop) {
             var id = graph_arm_row(b, task.node, TemporalOpcode.Control, 0, 0, 0);
-            if id != 0 { b.h.rows.data[id-1].address = b.base; }
+            if id != 0 {
+                b.h.rows.data[id-1].address = b.base;
+                if b.checked_flow != 0 { b.h.rows.data[id-1].known_arms = 3; }
+            }
             continue;
         }
         if task.phase == GraphArmPhase.ArmVisitStatement {
             b.values.length = 0;
+            if b.checked_flow != 0 {
+                if n.kind == KReturn { b.terminal = task.node; }
+                if n.kind == KBreak || n.kind == KContinue || n.kind == KJump {
+                    graph_arm_row(b,task.node,TemporalOpcode.Control,0,0,0); continue;
+                }
+            }
             if n.kind == KBlock {
                 var i = n.items.length;
                 while i != 0 { i--; graph_arm_task(b, n.items.data[i], GraphArmPhase.ArmVisitStatement); }
                 continue;
             }
+            if n.kind == KContinue && continuing != 0 && b.taken == (continuing == 2) {
+                graph_arm_row(b,task.node,TemporalOpcode.Control,0,0,0); continue;
+            }
+            if n.kind == KReturn && b.return_path { b.terminal = task.node; b.tasks.length = 0; }
             if (n.kind == KBreak || n.kind == KReturn) && b.iteration != 0 && b.guard != b.iteration
                 && b.taken == (opcode_exit_arm(b.h, b.iteration, sem_get(b.h.rows.data[b.guard-1].node)) == 2) {
                 if n.kind == KBreak { graph_arm_row(b, task.node, TemporalOpcode.Control, 0, 0, 0); continue; }
                 b.terminal = task.node;
             }
             if n.kind == KCall { graph_arm_task(b, task.node, GraphArmPhase.ArmVisitValue); continue; }
+            if n.kind == KFill || n.kind == KCopy {
+                graph_arm_task(b,task.node,GraphArmPhase.ArmFinishStatement);
+                graph_arm_task(b,n.value,GraphArmPhase.ArmVisitValue);
+                graph_arm_task(b,n.right,GraphArmPhase.ArmVisitValue);
+                graph_arm_task(b,n.left,GraphArmPhase.ArmVisitValue);
+                continue;
+            }
             if n.kind == KDeclare && n.value == null { continue; }
-            if n.kind != KDeclare && n.kind != KAssign && n.kind != KPrint && n.kind != KIf && task.node != b.terminal { return "Temporal repair requires a new control path"; }
+            if n.kind != KDeclare && n.kind != KAssign && n.kind != KPrint && n.kind != KIf && task.node != b.terminal {
+                b.r.refused_node = task.node; return "Temporal repair requires a new control path";
+            }
             graph_arm_task(b, task.node, GraphArmPhase.ArmFinishStatement);
             graph_arm_task(b, n.value, GraphArmPhase.ArmVisitValue);
             if n.kind == KDeclare || n.kind == KAssign { graph_arm_task(b, target, GraphArmPhase.ArmVisitAddress); }
@@ -294,6 +380,15 @@ fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
         }
         if task.phase == GraphArmPhase.ArmFinishStatement {
             var value = graph_arm_lookup(b, n.value, false);
+            if n.kind == KCopy || n.kind == KFill {
+                var source = graph_arm_lookup(b,n.right,false);
+                var op = graph_arm_row(b,task.node,TemporalOpcode.Fixed,0,graph_arm_lookup(b,n.left,false),value);
+                if op != 0 {
+                    if n.kind == KCopy { opcode_arg(b.h,op,source); }
+                    else { b.h.rows.data[op-1].address = source; }
+                }
+                continue;
+            }
             if n.kind == KReturn {
                 b.result = graph_arm_row(b, task.node, TemporalOpcode.Forward, 0, value == 0 ? 1 : value, 0);
                 continue;
@@ -304,9 +399,22 @@ fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
                 if guard != 0 {
                     var row = &b.h.rows.data[guard-1];
                     row.address = b.base;
+                    if b.checked_flow != 0 {
+                        row.detail = checked_flow_site(&b.h.checked.functions.data[b.checked_flow-1],task.node);
+                        if row.detail == 0 { return "Missing checked branch site"; }
+                        row.operation = b.parent;
+                        continue;
+                    }
                     if b.iteration != 0 && opcode_exit_arm(b.h, b.iteration, n) != 0 {
                         row.operation = b.iteration;
                         // The exit guard now owns the remaining lexical tasks.
+                        b.tasks.length = 0;
+                    }
+                    var arm = b.iteration == 0 ? 0 : opcode_continue_arm(n);
+                    if arm != 0 && graph_arm_continue_tail(b,row,n,arm) { row.operation = b.iteration; }
+                    if b.iteration == 0 && b.parent != 0 && opcode_function_exit_index(sem_get(b.h.rows.data[b.parent-1].called),task.node,n) != 0 {
+                        row.operation = b.parent;
+                        b.has_return_guard = true;
                         b.tasks.length = 0;
                     }
                 }
@@ -327,6 +435,7 @@ fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
             graph_arm_operands(b, task.node, n, address); continue;
         }
         var id = graph_arm_value(b, task.node, n, address);
+        if b.error != null && b.r.refused_node == null { b.r.refused_node = task.node; }
         if id != 0 && !work_vector_push(&b.values, b.h.budget, init(GraphArmValue){node: task.node, address: address, id: id}) {
             return "Cannot retain checked branch operand";
         }

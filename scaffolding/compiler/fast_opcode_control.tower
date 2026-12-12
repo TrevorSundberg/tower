@@ -2,6 +2,16 @@ import tower;
 import fast_interpreter_types;
 import .library.work_vector_types;
 import .library.work_vector;
+import .library.control_flow_joins;
+
+fn fm_arm_function(f: FMState*, pc: usize): FMFunction* {
+    var owner: FMFunction* = null;
+    foreach (var &entry in &f.functions) {
+        if entry.entry > pc { break; }
+        if !entry.external { owner = entry; }
+    }
+    return owner;
+}
 
 fn fm_decode(f: FMState*, pc: usize): FMInstruction {
     var w = f.words.data[pc];
@@ -17,90 +27,105 @@ fn fm_decode(f: FMState*, pc: usize): FMInstruction {
     return i;
 }
 
-// Compute immediate postdominators on the packed control-flow graph. All
-// return and trap instructions connect to a synthetic exit. Calls fall through
-// in this graph because each dynamic invocation has its own guard stack.
-struct FMPredecessor { pc: usize; next: usize; }
-struct FMVisit { pc: usize; next: usize; }
-struct FMBlock { predecessors: usize; rank: usize; parent: usize; }
-
-fn fm_successor(i: FMInstruction, exit_pc: usize): usize {
-    if i.op == FMReturn || i.op == FMTrap { return exit_pc; }
-    return i.op == FMJump ? i.a : i.next;
-}
-
 fn fm_prepare_joins(f: FMState*): bool {
+    var graph: ControlJoinGraph = default; defer control_join_close(&graph);
     var exit_pc = f.words.length;
-    var blocks: work_vector(FMBlock) = default;
-    var edges: work_vector(FMPredecessor) = default;
-    var stack: work_vector(FMVisit) = default;
-    var order: work_vector(usize) = default;
-    defer work_vector_dispose(&blocks);
-    defer work_vector_dispose(&edges);
-    defer work_vector_dispose(&stack);
-    defer work_vector_dispose(&order);
-    if !work_vector_reserve(&blocks, f.budget, exit_pc+1) { return false; }
-    blocks.length = exit_pc+1;
-    fill(blocks.data, 0, blocks.length*sizeof(FMBlock));
+    if !control_join_open(&graph,f.budget,exit_pc) { return false; }
     for (var pc: usize = 0; pc < exit_pc;) {
-        var i = fm_decode(f, pc);
-        var successor = fm_successor(i, exit_pc);
-        var count: usize = i.op == FMBranch && i.b != successor ? 2 : 1;
-        for (var k: usize = 0; k < count; k++) {
-            var block = &blocks.data[k == 0 ? successor : i.b];
-            if !work_vector_push(&edges, f.budget, init(FMPredecessor){pc: pc, next: block.predecessors}) { return false; }
-            block.predecessors = edges.length;
-        }
+        var i = fm_decode(f,pc);
+        var first = i.op == FMReturn || i.op == FMTrap ? exit_pc : (i.op == FMJump ? i.a : i.next);
+        if !control_join_link(&graph,f.budget,pc,first,i.op == FMBranch ? i.b : first) { return false; }
         pc = i.next;
     }
-    blocks.data[exit_pc].rank = 1;
-    if !work_vector_push(&stack, f.budget, init(FMVisit){pc: exit_pc, next: blocks.data[exit_pc].predecessors}) { return false; }
-    while stack.length != 0 {
-        var visit = &stack.data[stack.length-1];
-        if visit.next == 0 {
-            if !work_vector_push(&order, f.budget, visit.pc) { return false; }
-            blocks.data[visit.pc].rank = order.length;
-            stack.length--;
-        } else {
-            var edge = edges.data[visit.next-1];
-            visit.next = edge.next;
-            var pred = &blocks.data[edge.pc];
-            if pred.rank == 0 {
-                pred.rank = 1;
-                if !work_vector_push(&stack, f.budget, init(FMVisit){pc: edge.pc, next: pred.predecessors}) { return false; }
-            }
-        }
-    }
-    // Parent zero denotes an unsolved block. Every installed link points to
-    // a higher postorder rank, including across loop backedges.
-    blocks.data[exit_pc].parent = exit_pc+1;
-    var changed = true;
-    while changed {
-        changed = false;
-        for (var at = order.length-1; at != 0; at--) {
-            var pc = order.data[at-1];
-            var i = fm_decode(f, pc);
-            var parent = fm_successor(i, exit_pc);
-            if i.op == FMBranch && blocks.data[i.b].parent != 0 {
-                var other = i.b;
-                if blocks.data[parent].parent == 0 { parent = other; }
-                while parent != other {
-                    if blocks.data[parent].rank < blocks.data[other].rank { parent = blocks.data[parent].parent-1; }
-                    else { other = blocks.data[other].parent-1; }
+    return control_join_solve(&graph,f.budget,&f.recording.joins);
+}
+
+// Pinned scalar assignments are emitted as FMMove. A join only needs a
+// producer selection when a path from the join can read the old definition.
+fn fm_reads_slot(f: FMState*, i: FMInstruction, slot: usize): bool {
+    if i.op >= FMIntegerBinaryBase { return i.b == slot || i.c == slot; }
+    if i.op == FMMove || i.op == FMLoad || i.op == FMConvert || i.op == FMAllocate { return i.b == slot; }
+    if i.op == FMStore || i.op == FMTrap || i.op == FMReallocate { return i.a == slot || i.b == slot; }
+    if i.op == FMCopy || i.op == FMFill { return i.a == slot || i.b == slot || i.c == slot; }
+    if i.op == FMDirectCall { return slot >= i.c && slot-i.c < f.functions.data[i.b].parameter_count; }
+    if i.op == FMBranch || i.op == FMPrint || i.op == FMFree || i.op == FMReturn || i.op == FMCheckFunction || i.op == FMSignExtend { return i.a == slot; }
+    // The indirect-call signature and opaque operations can read a live slot.
+    return i.op == FMIndirectCall;
+}
+
+fn fm_prepare_register_joins(f: FMState*): bool {
+    var visited: work_vector(usize) = default; defer work_vector_dispose(&visited);
+    var work: work_vector(usize) = default; defer work_vector_dispose(&work);
+    var pending: work_vector(usize) = default; defer work_vector_dispose(&pending);
+    var arm_visits: work_vector(usize) = default; defer work_vector_dispose(&arm_visits);
+    var generation: usize = 0;
+    for (var index: usize = 0; index < f.functions.length; index++) {
+        var owner = &f.functions.data[index];
+        if owner.pinned == 0 { continue; }
+        var end = index+1 < f.functions.length ? f.functions.data[index+1].entry : f.words.length;
+        for (var pc = owner.entry; pc < end;) {
+            var branch = fm_decode(f, pc);
+            var join = f.recording.joins.data[pc];
+            if branch.op == FMBranch && join > pc && join < end {
+                if visited.length == 0 {
+                    if !work_vector_reserve(&visited, f.budget, f.words.length)
+                        || !work_vector_reserve(&arm_visits, f.budget, f.words.length) { return false; }
+                    visited.length = f.words.length; fill(visited.data, 0, visited.length*sizeof(usize));
+                    arm_visits.length = f.words.length; fill(arm_visits.data, 0, arm_visits.length*sizeof(usize));
+                }
+                // A lowered arm can jump past the join in layout order and return to it.
+                if !work_vector_push(&pending,f.budget,branch.next) || !work_vector_push(&pending,f.budget,branch.b) { return false; }
+                while pending.length != 0 {
+                    pending.length--;
+                    var pos = pending.data[pending.length];
+                    if pos == join || pos == pc || arm_visits.data[pos] == pc+1 { continue; }
+                    arm_visits.data[pos] = pc+1;
+                    var word = fm_decode(f, pos);
+                    if word.op == FMTrap || word.op == FMReturn { continue; }
+                    if word.op == FMBranch && !work_vector_push(&pending,f.budget,word.b) { return false; }
+                    if !work_vector_push(&pending,f.budget,word.op == FMJump ? word.a : word.next) { return false; }
+                    if word.op != FMMove || word.a >= owner.pinned { continue; }
+                    var duplicate = false;
+                    var slots = &f.recording.merge_slots;
+                    var at = slots.length;
+                    while at != 0 && slots.data[at-1].pc == pc {
+                        at--;
+                        if slots.data[at].slot == word.a { duplicate = true; break; }
+                    }
+                    if duplicate { continue; }
+                    generation++;
+                    if !work_vector_push(&work, f.budget, join) { return false; }
+                    while work.length != 0 {
+                        work.length--; var cursor = work.data[work.length];
+                        // Follow the current path directly. Only the other successor
+                        // of a branch needs an entry on the worklist.
+                        while visited.data[cursor] != generation {
+                            visited.data[cursor] = generation;
+                            var i = fm_decode(f, cursor);
+                            if fm_reads_slot(f, i, word.a) {
+                                if !work_vector_push(slots, f.budget, init(FMJoinSlot){pc: pc, slot: word.a}) { return false; }
+                                work.length = 0; break;
+                            }
+                            if i.op == FMReturn || i.op == FMTrap || (i.op == FMMove && i.a == word.a) { break; }
+                            if i.op == FMBranch && !work_vector_push(&work, f.budget, i.b) { return false; }
+                            cursor = i.op == FMJump ? i.a : i.next;
+                        }
+                    }
                 }
             }
-            if blocks.data[parent].parent != 0 && blocks.data[pc].parent != parent+1 {
-                blocks.data[pc].parent = parent+1;
-                changed = true;
-            }
+            pc = branch.next;
         }
     }
-    var joins = &f.recording.joins;
-    if !work_vector_reserve(joins, f.budget, exit_pc) { return false; }
-    joins.length = exit_pc;
-    for (var pc: usize = 0; pc < exit_pc; pc++) {
-        // A non-returning path cannot publish a completed run.
-        joins.data[pc] = blocks.data[pc].parent == 0 ? exit_pc : blocks.data[pc].parent-1;
-    }
     return true;
+}
+
+fn fm_first_join_slot(f: FMState*, pc: usize): usize {
+    var slots = &f.recording.merge_slots;
+    var low: usize = 0;
+    var high = slots.length;
+    while low < high {
+        var mid = low+(high-low)/2;
+        if slots.data[mid].pc < pc { low = mid+1; } else { high = mid; }
+    }
+    return low;
 }

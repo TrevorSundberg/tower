@@ -1,6 +1,6 @@
 import {readFile, writeFile} from 'node:fs/promises';
 import {test, expect} from './worker-lifecycle.mjs';
-import {saveLegacyScript, selectDocument} from './project-helpers.mjs';
+import {importLegacyScript, selectDocument} from './project-helpers.mjs';
 
 const source = await readFile(new URL('../fixtures/repair_trace.tower', import.meta.url), 'utf8');
 const bytes = Buffer.from(source);
@@ -11,7 +11,6 @@ test('a retained script shows Graph operations from the current input repair', {
   test.setTimeout(120000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await saveLegacyScript(page.context());
   await page.addInitScript(() => {
     window.Worker = class extends Worker {
       constructor(...args) {
@@ -30,9 +29,11 @@ test('a retained script shows Graph operations from the current input repair', {
     };
   });
   await page.goto('/');
+  await expect(page.locator('#status')).toContainText('Complete');
+  await importLegacyScript(page);
   const host = page.locator('#execution-output'), input = page.locator('#program-input');
   const status = page.locator('#trace-status'), guest = page.locator('#script-result');
-  await expect(host).toHaveText('Host started\n');
+  await expect(host).toHaveText('Host started\n', {timeout:30000});
   await expect(guest).toContainText('value 21');
   await selectDocument(page, path);
   const editor = page.getByRole('textbox', {name:'Tower source'});

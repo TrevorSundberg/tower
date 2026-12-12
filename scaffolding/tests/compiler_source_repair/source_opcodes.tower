@@ -105,14 +105,13 @@ fn source_opcode_refused_guard(graph: ExecutionGraphTemporal*): SourceGuardObser
     var repair = &candidate.repair;
     var history = graph_opcode_history(graph, candidate);
     var id = repair.cursor;
-    if graph.accepted == null || repair.values.length != history.rows.length
-        || id == 0 || id > history.rows.length { return default; }
+    if graph.accepted == null || id == 0 || id > history.rows.length { return default; }
     var row = &history.rows.data[id-1];
     if row.kind != TemporalOpcode.Guard || row.count != 1 { return default; }
-    var producer = history.edges.data[row.first].operand.producer;
+    var producer = opcode_edge_operand(history,convert(usize,row.first)).producer;
     assert(producer > 0 && opcode_position(history, producer) < opcode_position(history, id));
     var observation: SourceGuardObservation = { id: id, producer: producer, parent: row.control,
-        proposed: opcode_read_operand(history, repair, row.first), ..default };
+        proposed: opcode_read_operand(history, repair, convert(usize,row.first)), ..default };
     var prior = &graph.accepted.history;
     if id <= prior.rows.length && !prior.rows.data[id-1].dormant {
         observation.surviving = true;
@@ -130,10 +129,10 @@ fn source_opcode_dispatch_evidence(graph: ExecutionGraphTemporal*, detail: bool)
     var index = graph_opcode_history(graph, candidate);
     var prior = &graph.accepted.history;
     foreach (var id in &r.dispatched) {
-        assert(id > 0 && id <= index.rows.length && id <= r.values.length);
+        assert(id > 0 && id <= index.rows.length);
         var fresh = id > prior.rows.length;
         var surviving = !fresh && !prior.rows.data[id-1].dormant;
-        var after = r.values.data[id-1];
+        var after = opcode_candidate_value(index,r,id);
         var kind = index.rows.data[id-1].kind;
         if !surviving {
             if fresh { counts.new_rows++; } else { counts.reactivated++; }
@@ -156,12 +155,8 @@ fn source_opcode_dispatch_evidence(graph: ExecutionGraphTemporal*, detail: bool)
         printf("context id=%zu control=%zu previous_effect=%zu allocation=%zu address=%zu order=%zu\n",
             id, row.control, row.previous_effect, row.allocation,
             kind == TemporalOpcode.Load || kind == TemporalOpcode.Store ? row.detail : row.address, opcode_position(index, id));
-        var edges = r.resized ? &r.edges : &index.edges;
-        for (var i: usize = 0; i < row.count; i++) {
-            var at = row.first+i;
-            var edge = &edges.data[at];
-            assert(edge.consumer == id);
-            var operand = opcode_view_operand(index, r, edge, at, selection);
+        for (var i: usize = 0; i < convert(usize,row.count); i++) {
+            var operand = opcode_view_operand(index,r,id,i,selection);
             printf("operand id=%zu producer=%zu lane=%zu\n", id, operand.producer, convert(usize, operand.lane), 0, 0, 0);
         }
     }
@@ -227,7 +222,7 @@ fn source_opcode_publish(opaque: void*, receipt: u8*, first_word: usize): void {
         // Reverse consumer chains become authoritative when the selected edges publish.
         if owner.detail {
             foreach (var id in &run.repair.dispatched) {
-                printf("users id=%zu first_user_edge=%zu\n", id, h.rows.data[id-1].users, 0, 0, 0, 0);
+                printf("users id=%zu first_user_edge=%zu\n", id, convert(usize,h.rows.data[id-1].users), 0, 0, 0, 0);
             }
         }
         var storage = opcode_index_bytes(h);
@@ -296,8 +291,8 @@ fn output_producers(owner: SourceOpcodeOwner*, site: usize, receipt: u8*): void 
     for (var i: usize = 0; i < h.rows.length; i++) {
         var row = &h.rows.data[i];
         if row.kind != TemporalOpcode.Write || row.dormant { continue; }
-        for (var j: usize = 3; j < row.count; j++) {
-            var operand = h.edges.data[row.first+j].operand;
+        for (var j: usize = 3; j < convert(usize,row.count); j++) {
+            var operand = opcode_edge_operand(h,convert(usize,row.first)+j);
             printf(receipt, i+1, j-3, operand.producer, convert(usize, operand.lane), site, 0);
         }
     }

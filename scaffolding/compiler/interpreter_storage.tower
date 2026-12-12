@@ -232,6 +232,10 @@ export fn im_frame_push(m: IMState*, function: void*, base: usize, offset: usize
         fill(&m.frames.data[previous], 0, extra);
     }
     var frame = &m.frames.data[m.frames.length];
+    frame.has_return_guard = false;
+    frame.checked_flow = 0;
+    frame.flow_control = 0;
+    frame.flow_ready = false;
     frame.function = function;
     frame.base = base;
     frame.call_offset = offset;

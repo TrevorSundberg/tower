@@ -4,6 +4,7 @@ import .library.testing;
 extern fn compiler_buffer_allocation_size(size: usize): usize;
 extern fn compiler_buffer_alignment(): usize;
 extern fn compiler_buffer_allocate(size: usize): void*;
+extern fn compiler_buffer_reallocate(pointer: void*, bytes: usize): void*;
 extern fn compiler_buffer_free(pointer: void*): void;
 
 struct BufferContractRecord {
@@ -52,4 +53,20 @@ fn buffer_record_contract(): bool {
 
 test() { assert(buffer_size_contract(), "Compiler buffer size and overflow boundaries"); }
 test() { assert(buffer_payload_alignment_contract(), "Alignment of compiler buffers of size zero through 129"); }
-test() { assert(buffer_record_contract(), "Aligned compiler buffer preserves integer and floating fields"); }
+fn buffer_resize_contract(): bool {
+    var first = bits(u8*,compiler_buffer_reallocate(null,17));
+    if first == null { return false; }
+    fill(first,42,17);
+    var grown = bits(u8*,compiler_buffer_reallocate(bits(void*,first),8192));
+    if grown == null { compiler_buffer_free(bits(void*,first)); return false; }
+    grown[8191] = 9;
+    var ok = compiler_buffer_reallocate(bits(void*,grown),~convert(usize,0)) == null && grown[8191] == 9;
+    var small = bits(u8*,compiler_buffer_reallocate(bits(void*,grown),17));
+    if small == null { compiler_buffer_free(bits(void*,grown)); return false; }
+    for (var i: usize = 0; i < 17; i++) { if small[i] != 42 { ok = false; } }
+    ok = ok && bits(usize,small)%compiler_buffer_alignment() == 0;
+    compiler_buffer_free(bits(void*,small));
+    return ok;
+}
+
+test() { assert(buffer_record_contract() && buffer_resize_contract(), "Aligned compiler buffer preserves fields and resized bytes"); }

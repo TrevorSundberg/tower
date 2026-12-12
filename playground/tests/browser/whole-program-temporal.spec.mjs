@@ -88,12 +88,19 @@ test('regular Graph execution repairs stdin and preserves guest state', {tag:'@d
       expect(reply.source).toBe(source);
       const pane = page.locator('#' + panes[reply.backend]);
       await expect(pane).toHaveJSProperty('textContent', stdout);
-      if (!temporal || reply.backend !== 'interpreter') {
+      if (!temporal || reply.backend === 'llvm') {
         expect(reply.stream).toBeUndefined();
         await expect(pane.locator('mark.stdout-change')).toHaveCount(0);
+      } else if (reply.backend === 'fast') {
+        expect(reply.stream).toMatchObject({mode,backend:'fast',revision:reply.id,bytes:Buffer.byteLength(stdout)});
+        expect(JSON.parse(await pane.getAttribute('data-stream'))).toEqual(reply.stream);
+        const marks = await pane.locator('mark.stdout-change').evaluateAll(nodes =>
+          nodes.map(mark => ({text:mark.textContent,occurrence:Number(mark.dataset.occurrence)})));
+        expect(marks).toEqual(reply.stream.outputChanges.map(({outputStart,outputEnd,occurrence}) =>
+          ({text:stdout.slice(outputStart,outputEnd),occurrence})));
       }
-      if (temporal && reply.backend !== 'interpreter')
-        expect(reply.streamStatus).toBe('Full run · temporal receipts are supplied by Graph');
+      if (temporal && reply.backend === 'llvm')
+        expect(reply.streamStatus).toBe('Full run · no temporal output receipt');
     }
     await expect(page.locator('#execution-status')).toHaveText(/Finished.*backends match/);
     const graph = replies.find(reply => reply.backend === 'interpreter');
@@ -121,6 +128,10 @@ test('regular Graph execution repairs stdin and preserves guest state', {tag:'@d
       executionMode:stream.newSteps ? 'repair' : 'noop', previousBytes:previous.stream.bytes});
     expect(stream.reusedSteps).toBeGreaterThan(0);
     expect(changes(stream)).toEqual(ranges);
+    const fast = evidence.at(-1).replies.find(reply => reply.backend === 'fast').stream;
+    expect(changes(fast)).toEqual(ranges);
+    expect(fast.executionMode).toBe(stream.executionMode);
+    expect(fast.stdoutRemovals.map(({start,end}) => ({start,end}))).toEqual(removal ? [removal] : []);
     const write = Buffer.byteLength(source.slice(0, source.indexOf('platform_write(1,')));
     for (const change of stream.outputChanges ?? []) {
       expect(change.site).toMatchObject({file:'main.tower', start:write});

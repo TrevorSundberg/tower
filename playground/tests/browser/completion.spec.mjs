@@ -53,31 +53,33 @@ async function openEditor(page) {
   await page.locator('#auto-execute').uncheck();
 }
 test('keyboard completion for typing, call arguments and inferred members', {tag:'@desktop-only'}, async ({page}) => {
+  // The three queries share one worker startup. Each result keeps its
+  // individual assertion deadline when the full release runs concurrently.
+  test.setTimeout(45000);
   await openEditor(page);
   // Exercise undo first on a fresh editor. Later fixtures replace the whole
   // document, move to its end and dismiss completion before the next query.
-  await test.step('typing opens suggestions; Tab/Enter accept; Escape dismisses; undo restores input', async () => {
+  await test.step('typing opens suggestions, Escape dismisses, Tab accepts and undo restores input', async () => {
     const editor = await towerSource(page, '');
     await expect(page.getByRole('listbox')).toHaveCount(0);
     await page.keyboard.type('pri');
     await expect(page.getByRole('option').filter({hasText:'print'})).toBeVisible();
-    await page.keyboard.press('Tab'); await expect(editor.locator('.cm-line')).toHaveText(['import tower;', 'print']);
-    await page.keyboard.press('ControlOrMeta+z'); await expect(editor.locator('.cm-line')).toHaveText(['import tower;', 'pri']);
-    await page.keyboard.press('Control+Space');
-    await expect(page.getByRole('option').filter({hasText:'print'})).toBeVisible();
     await page.keyboard.press('Escape'); await expect(page.getByRole('listbox')).toHaveCount(0);
     await page.keyboard.press('Control+Space');
     await expect(page.getByRole('option').filter({hasText:'print'})).toBeVisible();
-    await page.keyboard.press('Enter'); await expect(editor.locator('.cm-line')).toHaveText(['import tower;', 'print']);
+    await page.keyboard.press('Tab'); await expect(editor.locator('.cm-line')).toHaveText(['import tower;', 'print']);
+    await page.keyboard.press('ControlOrMeta+z'); await expect(editor.locator('.cm-line')).toHaveText(['import tower;', 'pri']);
   });
   await test.step('call suggestions follow parser state and the resolved parameter type', async () => {
-    await towerSource(page, 'var value: i32 = 1; print(');
+    const editor = await towerSource(page, 'var value: i32 = 1; print(');
     await expect(page.getByRole('listbox')).toHaveCount(0);
     await page.keyboard.type('va');
     const options = page.locator('.cm-tooltip-autocomplete [role=option]');
     await expect(options).toHaveCount(1);
     await expect(options).toContainText('value');
     await expect(options).not.toContainText('active grammar');
+    await page.keyboard.press('Enter');
+    await expect(editor.locator('.cm-line')).toHaveText(['import tower;', 'var value: i32 = 1; print(value']);
     await towerSource(page, 'var value: i32 = 1; var valid: bool = true; fn check(flag: bool): void {} check(');
     await expect(page.getByRole('listbox')).toHaveCount(0);
     await page.keyboard.type('va');

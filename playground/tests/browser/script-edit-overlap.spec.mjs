@@ -1,6 +1,6 @@
 import {writeFile} from 'node:fs/promises';
 import {test as base, expect} from './worker-lifecycle.mjs';
-import {saveLegacyScript, savedProject} from './project-helpers.mjs';
+import {importLegacyScript, savedProject} from './project-helpers.mjs';
 
 // Install the ZIP once per Playwright worker. Each trial opens its own
 // browser context from the saved IndexedDB and starts its own real workers.
@@ -9,15 +9,17 @@ const test = base.extend({
     const seed = await browser.newContext(info.project.use);
     let state;
     try {
-      await saveLegacyScript(seed);
       // Copy only the saved host. The rest of the bundled project catalog,
       // including the editable compiler, is initialized by the application.
-      const reader = await seed.newPage();
-      await reader.goto('/bedrock.tower');
-      const project = await savedProject(reader);
+      const page = await seed.newPage();
+      await page.goto('/');
+      await expect(page.locator('#status')).toContainText('Complete');
+      await importLegacyScript(page);
+      await expect(page.locator('#project-storage')).toHaveText('Saved in browser');
+      const project = await savedProject(page);
       expect(project.name).toBe('Saved script host');
       state = await seed.storageState();
-      const origin = state.origins.find(entry => entry.origin === new URL(reader.url()).origin);
+      const origin = state.origins.find(entry => entry.origin === new URL(page.url()).origin);
       origin.indexedDB = [{name:'tower-projects', version:1, stores:[
         {name:'projects', keyPath:'id', autoIncrement:false, indexes:[], records:[{value:project}]},
       ]}];
@@ -147,7 +149,7 @@ async function checkFresh(context, files, input, value) {
     await page.goto('/');
     await expect(page.locator('#program-input')).toHaveValue(input);
     await expect(page.locator('#script-result')).toHaveText(
-      'Recorded · generation 1 · value ' + value + ' · 1 guest entry · 1 compilation');
+      'Recorded · generation 1 · value ' + value + ' · 1 guest entry · 1 compilation', {timeout:30000});
     const events = await page.evaluate(() => window.scriptTrial.events);
     const load = events.find(e => e.command?.action === 'load');
     expect(load.files).toEqual(files);
@@ -188,7 +190,7 @@ test('overlapping source and stdin edits keep the latest script result', {tag:'@
   const release = holdNext => page.evaluate(next => window.scriptTrial.release(next), holdNext);
   let freshEvents;
   try {
-    await expect(guest).toHaveText(initial);
+    await expect(guest).toHaveText(initial, {timeout:30000});
     await expect(page.locator('#execution-status')).toContainText('Finished');
     await expect(page.locator('#execution-output')).toHaveText('Host started\n');
     await page.evaluate(() => {window.hostLine = document.querySelector('#execution-output').firstChild;});

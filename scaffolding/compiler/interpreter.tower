@@ -1517,9 +1517,13 @@ fn ix_returned(m: IMExecution*, value: u64): void {
     var history = m.state.opcodes;
     if history != null {
         var frame = im_frame(m.state);
-        if !history.failed && history.calls.length != 0 && opcode_return_loop(im_cached_node(m.state, frame.function)) != null {
+        if history.calls.length != 0 {
+            // The frame dies once for this call, whichever return supplied
+            // its result. Closing the frame is a sibling of its birth.
+            history.control = history.rows.data[history.calls.data[history.calls.length-1]-1].control;
+        }
+        if !history.failed && history.calls.length != 0 && (frame.checked_flow != 0 || frame.has_return_guard || opcode_return_loop(im_cached_node(m.state, frame.function)) != null) {
             var invocation = history.calls.data[history.calls.length-1];
-            history.control = history.rows.data[invocation-1].control;
             var join = opcode_row(history, TemporalOpcode.ReturnJoin, call, value, 0);
             opcode_arg(history, join, history.last_result);
             history.rows.data[invocation-1].operation = join;
@@ -1583,9 +1587,10 @@ fn ix_call(m: IMExecution*, node: void*, offset: usize, task: IMTask*): void {
         var ordinal = im_map_get(calls, key, &found) + 1;
         var id = opcode_row(history, TemporalOpcode.Fixed, node, 0, convert(usize, ordinal));
         if id == 0 || !im_map_set(m.state, calls, key, ordinal) {
-            ix_fail(m, "Cannot retain temporal call occurrence", offset); return;
+            ix_fail(m, opcode_recording_error(history,"Cannot retain temporal call occurrence"), offset); return;
         }
         history.rows.data[id-1].called = binding;
+        if !work_vector_push(&history.call_order,history.budget,convert(u32,id)) { history.failed = true; }
         if n.value != null { opcode_arg(history, id, im_producer(m.state, n.value, false)); }
         if !work_vector_push(&history.calls, history.budget, id) { history.failed = true; }
     }
@@ -1659,7 +1664,7 @@ fn ix_call(m: IMExecution*, node: void*, offset: usize, task: IMTask*): void {
             return;
         }
         if !ix_initialize_frame(m, base, size) { return; }
-        if history != null { opcode_birth(history, node, base, size); }
+        if history != null { opcode_frame_birth(history, node, base, size, opcode_parameter_prefix(function)); }
         i = 0;
         loop {
             if i == n.items.length {
@@ -1813,7 +1818,7 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
     }
     var count: usize = 0;
     loop {
-        if m.state.opcodes != null && m.state.opcodes.failed { ix_fail(m, "Temporal opcode history exhausted or missing a producer", 0); break; }
+        if m.state.opcodes != null && m.state.opcodes.failed { ix_fail(m, opcode_recording_error(m.state.opcodes,"Cannot record temporal opcode dependencies"), 0); break; }
         if count == budget {
             break;
         }
@@ -1843,7 +1848,10 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
         }
         var task: IMTask;
         im_task_pop(m.state, &task);
-        if m.state.opcodes != null { m.state.opcodes.control = task.control; }
+        if m.state.opcodes != null {
+            m.state.opcodes.control = task.control;
+            if task.phase == 0 { im_record_flow_site(m.state,task.node); }
+        }
         if m.state.graph != null { m.state.graph.step(m.state, task.node); }
         if !ix_ok(m) { break; }
         // Ordinary statements clear both caches before evaluation. Only suspended
@@ -2137,6 +2145,12 @@ fn ix_statement(m: IMExecution*, task: IMTask*, n: FoundationNode*): void {
             im_task_pop(m.state, &at);
             if at.loop_resume != 0 {
                 if n.kind == KContinue {
+                    var history = m.state.opcodes;
+                    if history != null && history.control != 0 {
+                        var decision = &history.rows.data[history.control-1];
+                        if decision.operation != 0 && decision.kind == TemporalOpcode.Guard
+                            && opcode_continue_arm(sem_get(decision.node)) != 0 { history.control = at.control; }
+                    }
                     ix_schedule(m, at.node, true, at.phase, at.offset);
                 }
                 break;

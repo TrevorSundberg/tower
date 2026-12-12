@@ -1,15 +1,41 @@
 #!/usr/bin/env bash
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
+prepare_script_image() {
+  if [ -f "$repo/build/browser-wasi/script_runtime.wasm" ]; then
+    node "$repo/playground/scripts/prepare-script-image.mjs" "$repo/build/browser-wasi" "$repo/scaffolding" \
+      "$repo/scaffolding/examples/editable_program" main.tower scripts/score.tower scripts/points.tower
+  fi
+}
+if [[ ${1:-} == --script-only && $# == 1 ]]; then
+  test -f "$repo/build/browser-wasi/script_runtime.wasm"
+  prepare_script_image
+  exit
+fi
 sdk="${WASI_SDK_PATH:-$HOME/.cache/tower/wasi-sdk/wasi-sdk-34.0-x86_64-linux}"
 bootstrap="$(bash "$repo/playground/scripts/build-bootstrap.sh")"
 revision="$(git -C "$repo/third_party/llvm-project" rev-parse HEAD)"
+cross="${TOWER_LLVM_WASM_BUILD:-$HOME/.cache/tower/llvm-wasi-$revision}"
+package_project() {
+  local tools
+  if [ "${TOWER_BROWSER_CROSS:-OFF}" = ON ]; then
+    tools="$(TOWER_BOOTSTRAP_COMPILER="$bootstrap" bash "$repo/playground/scripts/build-bootstrap.sh" --tools package_compiler_project)"
+    mkdir -p "$cross/compiler-project-gzip"
+    "$tools/package_compiler_project" "$repo" "$repo/build/browser-wasi" "$cross" \
+      "$repo/build/compiler-project" "$cross/compiler-project-gzip"
+  fi
+}
+case "$*" in
+  --package-only) package_project; prepare_script_image; exit ;;
+  --project-only) package_project; exit ;;
+  ''|--reactors-only) ;;
+  *) echo 'Usage: build-llvm.sh [--reactors-only|--package-only|--project-only|--script-only]' >&2; exit 2 ;;
+esac
 source="${TOWER_LLVM_SOURCE_DIR:-$(bash "$repo/playground/scripts/cache-llvm-source.sh")}"
 prepare_tools="$(TOWER_BOOTSTRAP_COMPILER="$bootstrap" bash "$repo/playground/scripts/build-bootstrap.sh" --tools prepare_llvm)"
 # Native tablegen must be built with the same LLVM source revision. Keep the
 # large intermediate builds on the Linux filesystem when called through WSL.
 host="${TOWER_LLVM_HOST_BUILD:-$HOME/.cache/tower/llvm-tablegen-$revision}"
-cross="${TOWER_LLVM_WASM_BUILD:-$HOME/.cache/tower/llvm-wasi-$revision}"
 # Windows Git checkouts may use CRLF. These upstream shell scripts must have LF
 # for sh under WSL. Restore their exact original bytes when this build exits.
 backup="$(mktemp -d)"
@@ -44,13 +70,6 @@ cp "$cross/tower-llvm.wasm" "$repo/build/browser-wasi-llvm/tower-llvm.wasm"
 if [ "${TOWER_BROWSER_CROSS:-OFF}" = ON ]; then
   cp "$cross/tower-cross.wasm" "$repo/build/browser-wasi-llvm/tower-cross.wasm"
   "$sdk/bin/llvm-strip" "$repo/build/browser-wasi-llvm/tower-cross.wasm"
-  tools="$(TOWER_BOOTSTRAP_COMPILER="$bootstrap" bash "$repo/playground/scripts/build-bootstrap.sh" --tools package_compiler_project)"
-  mkdir -p "$cross/compiler-project-gzip"
-  "$tools/package_compiler_project" "$repo" "$repo/build/browser-wasi" "$cross" \
-    "$repo/build/compiler-project" "$cross/compiler-project-gzip"
 fi
 
-if [ -f "$repo/build/browser-wasi/script_runtime.wasm" ]; then
-  node "$repo/playground/scripts/prepare-script-image.mjs" "$repo/build/browser-wasi" "$repo/scaffolding" \
-    "$repo/scaffolding/examples/editable_program" main.tower scripts/score.tower scripts/points.tower
-fi
+if [[ ${1:-} != --reactors-only ]]; then package_project; prepare_script_image; fi

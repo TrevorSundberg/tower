@@ -8,10 +8,14 @@ import .compiler.interpreter_types;
 import .compiler.foundation_tags;
 import .compiler.execution_graph_temporal;
 import .compiler.temporal_opcodes;
+import .compiler.temporal_opcode_memory;
+import .compiler.temporal_opcode_repair;
 import .compiler.temporal_opcode_types;
 import .library.temporal_source_diff;
 import .library.work_budget;
 import .library.work_budget_types;
+import .library.work_buffer;
+import .library.work_vector;
 import .library.bytes_types;
 import .library.bytes_interface;
 import .host.driver_support;
@@ -145,6 +149,10 @@ fn opcode_test_fixture(req: DriverRequest*, width: u32, path: u8*, parity: bool,
             if rev == 2 { execution_check(left != 0 && right != 0, "checkpoint fails independent-body cutoff"); return; }
         } else {
             if fresh { execution_check(left != 0 && right != 0 && run.checkpoints.length == 0, "record both checked bodies without checkpoints"); }
+            if !fresh {
+                execution_check(run.repair.inspected == run.repair.changed_bytes + run.repair.dispatched.length + run.repair.recorder_dispatches,
+                    "fixed parser and parity edits visit only the changed input lane and reached occurrences");
+            }
             if rev == 3 || (parity && rev >= 5) {
                 execution_check(run.repair.dispatched.length == 0 && run.changes.length == 0, "identical input executes zero opcodes");
             } else {
@@ -368,7 +376,7 @@ fn opcode_check_read_lanes(run: GraphTemporalRun*, fresh: ReadExtentOracle*): vo
         var read: usize = i < first_size ? 0 : 1;
         execution_check(lane.operation == h.reads.data[read] && lane.extent == (read == 0 ? i : i-first_size)
             && lane.count == 1 && lane.value == convert(u64, fresh.lanes[i]), "fresh destination at each read");
-        var producer = h.edges.data[lane.first].operand.producer;
+        var producer = opcode_edge_operand(h,convert(usize,lane.first)).producer;
         var source = &h.rows.data[producer-1];
         if lane.extent < fresh.counts[read] {
             execution_check(lane.kind == TemporalOpcode.InputByte && source.kind == TemporalOpcode.StdinObservation
@@ -386,6 +394,8 @@ fn opcode_check_read_lanes(run: GraphTemporalRun*, fresh: ReadExtentOracle*): vo
         }
     }
 }
+
+struct StdinSplice { offset: usize; removed: usize; inserted: usize; }
 
 fn opcode_test_read_extent(req: DriverRequest*, width: u32, fast: bool): void {
     var path: ByteBuffer = default;
@@ -441,6 +451,45 @@ fn opcode_test_read_extent(req: DriverRequest*, width: u32, fast: bool): void {
             execution_check(run.repair.dispatched.length == 0 && run.changes.length == 0, "identical input at EOF or after undo");
         }
     }
+    // The second read aliases the first. The UTF-8 prefix, NUL and 0xff
+    // travel as bytes through the same public edit shape used by the editor.
+    var binary: u8[9] = {195,169,0,255,97,98,99,98,99};
+    var graph = session.graph_temporal;
+    var ticket = graph.last_input;
+    var changes: StdinSplice[4] = {{0,0,4},{2,2,0},{2,0,2},{0,4,0}};
+    var split: u8[7] = {195,169,97,98,99,98,99};
+    var revised: SourceSnapshot[4] = {{&binary[0],9},{&split[0],7},{&binary[0],9},{&binary[4],5}};
+    for (var i: usize = 0; i < sizeof(decltype(revised))/sizeof(SourceSnapshot); i++) {
+        var original = graph.accepted;
+        var splice = &changes[i];
+        var edit = init(SourceSnapshot){data:&binary[0]+splice.offset,size:splice.inserted};
+        execution_check(!graph_prepare_splice(graph,0,ticket+1,splice.offset,splice.removed,edit)
+            && !graph_prepare_splice(graph,original.input.file.identity,ticket+1,original.input.file.length+1,0,edit)
+            && graph.candidate == null,"stale or out-of-bounds binary splice leaves the displayed revision live");
+        for (var attempt: usize = 0; attempt < 2; attempt++) {
+            execution_check(graph_prepare_splice(graph,original.input.file.identity,++ticket,splice.offset,splice.removed,edit)
+                && graph.candidate.input.bytes.length == edit.size,"prepare only inserted bytes");
+            while !session.machine.done && !session.machine.failed { execution_session_graph_step(&session,7); }
+            execution_check(graph_prepare_result(graph),"complete binary splice preview");
+            if attempt == 0 {
+                execution_check(execution_session_graph_cancel(&session) && graph.accepted == original,
+                    "cancelling a splice preserves both read buffers");
+            } else { execution_check(graph_accept(graph),"accept binary splice"); }
+        }
+        var run = graph.accepted;
+        var clean: ExecutionSession = default; defer execution_session_close(&clean);
+        execution_compile(&clean,source.data,width,req.modules);
+        var fresh: ReadExtentOracle = default;
+        fresh.input.image = revised[i];
+        clean.foreign_call = read_extent_platform; clean.output_context = bits(void*,&fresh);
+        if fast { execution_check(execution_session_fast(&clean),"ordinary binary Fast oracle"); }
+        execution_run(&clean,19,70000);
+        execution_check(clean.machine.done && !clean.machine.failed && execution_equal(&run.output,&clean.output)
+            && execution_bytes_equal(run.input.bytes.data,run.input.bytes.length,revised[i].data,revised[i].size)
+            && execution_bytes_equal(clean.machine.memory.data,clean.machine.memory.length,session.machine.memory.data,session.machine.memory.length),
+            "binary splice and undo match ordinary memory and stdout");
+        opcode_check_read_lanes(run,&fresh);
+    }
 }
 
 fn opcode_test_write_extent(req: DriverRequest*, width: u32, fast: bool): void {
@@ -459,17 +508,51 @@ fn opcode_test_write_extent(req: DriverRequest*, width: u32, fast: bool): void {
     var images: u8*[8] = {"bcde", "acde", "zx", "", "x", "abcd", "bcde", "bcde"};
     var outputs: u8*[8] = {"cdbcde2\n", "acacde2\n", "xzx1\n", "0\n", "x0\n", "ababcd2\n", "cdbcde2\n", "cdbcde2\n"};
     var first: usize = 0;
+    var ticket: u32 = 1;
+    execution_check(graph_test_begin(&session,5,ticket,"x"),"record short write operands");
+    graph_test_finish(&session);
+    var initial = session.graph_temporal.accepted;
+    var stable = initial.writes.data[2].occurrence;
+    var stable_slot = initial.history.rows.data[stable-1].first;
+    var max_slots: usize = 0;
     for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
         var text = images[i];
         if i == 1 {
-            execution_check(graph_test_begin(&session, 5, 2, ""), "begin withdrawal preview");
+            execution_check(graph_test_begin(&session, 5, ++ticket, ""), "begin withdrawal preview");
             while !session.machine.done && !session.machine.failed { execution_session_graph_step(&session, 31); }
             execution_check(graph_prepare_result(session.graph_temporal) && session.graph_temporal.candidate.repair.resized
-                && execution_session_graph_cancel(&session), "cancel complete resized edge index");
+                && execution_session_graph_cancel(&session), "cancel prepared write resize");
         }
-        execution_check(graph_test_begin(&session, 5, convert(u32, i == 0 ? 1 : i+2), text), "begin variable write edit");
+        execution_check(graph_test_begin(&session, 5, ++ticket, text), "begin variable write edit");
         graph_test_finish(&session);
         var run = session.graph_temporal.accepted;
+        var h = &run.history;
+        if i == 0 {
+            max_slots = h.edges.length;
+            execution_check(run.repair.resized_writes == 2 && run.repair.relocated_operands == 7,
+                "growth relocates only the two short write slices");
+        } else {
+            execution_check(h.edges.length == max_slots && run.repair.relocated_operands == 0,
+                "shrink and regrowth reuse each write's reserved slots");
+        }
+        execution_check(h.rows.data[stable-1].first == stable_slot, "later print retains its physical operand slot");
+        var total: usize = 0;
+        for (var j: usize = 0; j < h.rows.length; j++) {
+            var row = &h.rows.data[j];
+            if j%OpcodeEdgeBlockRows == 0 {
+                execution_check(opcode_block_edges(h,j/OpcodeEdgeBlockRows) == total,"dense edge page block offset");
+            }
+            for (var arg: usize = 0; arg < convert(usize,row.count); arg++) {
+                var slot = convert(usize,row.first)+arg;
+                var edge = &h.edges.data[slot];
+                execution_check(edge.consumer == j+1 && (edge.previous != 0
+                    ? h.edges.data[edge.previous-1].next == convert(u32,slot+1)
+                    : *opcode_user_head(h,opcode_unpack_operand(edge.packed_operand)) == convert(u32,slot+1)),
+                    "each active operand has its reverse producer link");
+            }
+            total += convert(usize,row.count);
+        }
+        execution_check(total == h.edges.length-h.unused_edges,"receipt counts only actual operands");
         var clean: ExecutionSession = default;
         defer execution_session_close(&clean);
         execution_compile(&clean, source.data, width, req.modules);
@@ -491,6 +574,53 @@ fn opcode_test_write_extent(req: DriverRequest*, width: u32, fast: bool): void {
                 && run.changes.data[1].previous.length == 2, "withdrawn ranges preserve previous coordinates");
         }
         if i == 7 { execution_check(run.changes.length == 0 && run.repair.dispatched.length == 0, "no-op after restore"); }
+    }
+}
+
+fn opcode_test_resized_output_prefix(req: DriverRequest*, fast: bool): void {
+    var path: ByteBuffer = default; var source: ByteBuffer = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&source);
+    execution_check(driver_request_path(&path,"",req.root,"tests/whole_program_resized_stream_fixture.tower")
+        && driver_read_file(path.data,&source),"read resized stream fixture");
+    execution_fixture_input(req,"mixed_output.tower");
+    var session: ExecutionSession = default; defer execution_session_close(&session);
+    execution_compile(&session,source.data,8,req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program,session.program.root,1,&request)
+        && opcode_test_enable(&session,request,fast),"enable variable-width stream fixture");
+    var bytes: u8[264]; fill(&bytes[0],65,sizeof(decltype(bytes)));
+    var start = sizeof(u64);
+    bytes[1] = 4;
+    var widths: u8[5] = {220,219,220,219,219};
+    for (var pass: usize = 0; pass < sizeof(decltype(widths)); pass++) {
+        bytes[0] = widths[pass];
+        bytes[start+12] = pass == 1 ? 66 : 65;
+        var length = convert(usize,bytes[0]);
+        var image = init(SourceSnapshot){data:&bytes[0],size:sizeof(decltype(bytes))};
+        execution_check(execution_session_graph_begin(&session,1,convert(u64,pass+1),image),"resize write with a live prefix");
+        graph_test_finish(&session);
+        var run = session.graph_temporal.accepted;
+        execution_check(run.output.length == length+1 && memcmp(run.output.data,&bytes[start],length) == 0
+            && run.output.data[length] == bytes[0],"emitted prefix and length byte agree with input");
+        if pass == 0 { continue; }
+        if pass == 4 {
+            execution_check(run.changes.length == 0 && run.output_bytes_checked == 0
+                && run.resized_output_bytes_checked == 0 && run.repair.dispatched.length == 0,
+                "identical edited prefix generates no work");
+            continue;
+        }
+        execution_check(run.changes.length == 2 && run.changes.data[0].ranges_prepared
+            && run.changes.data[0].previous.length == convert(usize,widths[pass-1]),"prior coordinates survive resize");
+        var ranges = run.changes.data[0].range_count;
+        execution_check(ranges == (pass == 1 ? 1 : (pass == 2 ? 2 : 0))
+            && run.resized_output_bytes_checked == ranges+1,"only the changed prefix, appended byte and length receipt are inspected");
+        if pass <= 2 {
+            var first = run.changes.data[0].first_range;
+            execution_check(run.output_ranges.data[first].start == 12 && run.output_ranges.data[first].size == 1,
+                "changed byte in the retained prefix keeps its write-relative coordinate");
+            if pass == 2 { execution_check(run.output_ranges.data[first+1].start == length-1
+                && run.output_ranges.data[first+1].size == 1,"restored tail receives a separate mark"); }
+        }
     }
 }
 
@@ -540,7 +670,7 @@ fn opcode_test_copy_source(req: DriverRequest*, width: u32, fast: bool): void {
         foreach (var &lane in &run.history.rows) {
             if lane.kind == TemporalOpcode.TransferByte && lane.operation != 0 {
                 var producer = run.history.input.data[start+lanes];
-                execution_check(lane.count == 1 && run.history.edges.data[lane.first].operand.producer == producer
+                execution_check(lane.count == 1 && opcode_edge_operand(&run.history,convert(usize,lane.first)).producer == producer
                     && producer < lane.operation && lane.address == run.history.rows.data[producer-1].address,
                     "each overlapping lane consumes its pre-move input producer");
                 if lanes == 0 {
@@ -574,14 +704,65 @@ fn opcode_store_oracle(req: DriverRequest*, session: ExecutionSession*, source: 
             session.machine.memory.data, session.machine.memory.length), "relocated store matches fresh result, output and every guest byte");
 }
 
-fn opcode_test_read_window(req: DriverRequest*, width: u32): void {
+fn opcode_test_read_overlay(req: DriverRequest*, fast: bool): void {
+    var path: ByteBuffer = default; var source: ByteBuffer = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&source);
+    execution_check(driver_request_path(&path,"",req.root,"tests/whole_program_read_overlay_fixture.tower")
+        && driver_read_file(path.data,&source),"load the shared read and overlapping moves fixture");
+    execution_fixture_input(req,"overlay.tower");
+    var s: ExecutionSession = default; defer execution_session_close(&s);
+    execution_compile(&s,source.data,8,req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&s.program,s.program.root,1,&request)
+        && opcode_test_enable(&s,request,fast),"enable read overlay at the checked program entry");
+    var images: u8*[8] = {"XABYZuvwx","XAB","QAB","QAB!z","XABYZuvwx","X","X","XABYZuvwx"};
+    for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
+        execution_check(graph_test_begin(&s,1,convert(u32,i+1),images[i]),"begin read overlay edit");
+        graph_test_finish(&s);
+        opcode_store_oracle(req,&s,source.data,8,images[i]);
+        var run = s.graph_temporal.accepted;
+        execution_check(run.writes.length == 4 && run.writes.data[0].stream == 1 && run.writes.data[1].stream == 2
+            && run.writes.data[2].stream == 2 && run.writes.data[3].stream == 1,"retain both streams in effect order");
+        if i == 1 { execution_check(run.changes.length == 0,"equal-valued read withdrawal marked output"); }
+        if i == 6 { execution_check(run.repair.dispatched.length == 0 && run.changes.length == 0,"identical read overlay dispatched"); }
+    }
+}
+
+fn opcode_test_conditional_stores(req: DriverRequest*, fast: bool): void {
+    var path: ByteBuffer = default; var source: ByteBuffer = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&source);
+    execution_check(driver_request_path(&path,"",req.root,"tests/whole_program_conditional_store_fixture.tower")
+        && driver_read_file(path.data,&source),"load ordinary nested stores");
+    execution_fixture_input(req,"conditional_stores.tower");
+    var s: ExecutionSession = default; defer execution_session_close(&s);
+    execution_compile(&s,source.data,8,req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&s.program,s.program.root,1,&request) && opcode_test_enable(&s,request,fast),
+        "enable nested stores at the checked entry");
+    var images: u8*[11] = {"3AAxA","0AAxA","0ABxA","0ABxQ","1ABxQ","3ABxQ","3ABxR",
+        "3AZxR","2AZxR","2AZxR","3AAxA"};
+    for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
+        execution_check(graph_test_begin(&s,1,convert(u32,i+1),images[i]),"begin nested store edit");
+        graph_test_finish(&s);
+        opcode_store_oracle(req,&s,source.data,8,images[i]);
+        var run = s.graph_temporal.accepted;
+        if i == 1 {
+            execution_check(run.changes.length == 2,"retiring two equal stores changed stdout");
+        }
+        if i == 2 || i == 6 || i == 9 {
+            execution_check(run.repair.dispatched.length == 0 && run.changes.length == 0,"unused nested store operand dispatched");
+        }
+    }
+}
+
+fn opcode_test_read_window(req: DriverRequest*, width: u32, fast: bool): void {
     var source = "import tower; import library.platform; var key: u8 = 0; var buf: u8[16]; fill(&buf[0], 46, sizeof(decltype(buf))); platform_read(0, &key, 1); var at = convert(usize, key & 1) * 8; var n = convert(usize, key & 3); platform_read(0, &buf[at], n); var later: u8 = 33; platform_read(0, &later, 1); platform_write(1, &buf[0], 3); platform_write(2, &buf[8], 3); platform_write(1, &later, 1);";
     execution_fixture_input(req, "read_window.tower");
     var session: ExecutionSession = default; defer execution_session_close(&session);
     execution_compile(&session, source, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
-        && execution_session_opcode_enable(&session, request), "request checked moving stdin window");
+        && opcode_test_enable(&session, request, fast), "request checked moving stdin window");
     var images: u8*[8] = {"Aaaa", "Baaa", "Baaa", "@abc", "Cabc", "Aabc", "Babc", "Babc"};
     var capacity: usize[8] = {1, 3, 3, 3, 5, 5, 5, 5};
     var read_id: usize = 0; var tail_id: usize = 0; var writes: usize[3];
@@ -640,6 +821,123 @@ fn opcode_test_read_window(req: DriverRequest*, width: u32): void {
     }
 }
 
+fn opcode_test_sparse_read_requests(req: DriverRequest*, width: u32, fast: bool): void {
+    var source = "import tower; import library.platform; var header:u8[2]; var buf:u8[8]; fill(&buf[0],46,8); platform_read(0,&header[0],2); var n=platform_read(0,&buf[0],convert(usize,header[0]&7)); platform_read(0,&buf[0],0); var m=platform_read(0,&buf[6],convert(usize,header[1]&3)); platform_write(1,&buf[0],convert(usize,n)); platform_write(2,&buf[6],convert(usize,m));";
+    execution_fixture_input(req,"sparse_requests.tower");
+    var session: ExecutionSession = default; defer execution_session_close(&session);
+    execution_compile(&session,source,width,req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program,session.program.root,1,&request)
+        && opcode_test_enable(&session,request,fast) && graph_test_begin(&session,1,1,"20ab"), "record bounded reads");
+    graph_test_finish(&session);
+    var images: u8*[7] = {"72ab","72ab","20ab","20abUV","20ab","72ab","72abc"};
+    for (var i:usize=0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
+        var graph = session.graph_temporal;
+        var prior = graph.accepted;
+        execution_check(graph_test_begin(&session,1,convert(u32,i+2),images[i]), "prepare bounded reads");
+        while !session.machine.failed && !session.machine.done { execution_session_graph_step(&session,17); }
+        execution_check(graph_prepare_result(graph), "finish bounded read repair");
+        var run = graph.candidate;
+        if i == 3 || i == 4 {
+            execution_check(run.input.short_reads == 0 && run.input_read_probes == 0 && run.input.read_patch.length == 0
+                && run.repair.dispatched.length == 0, "append and delete unread bytes without visiting any read");
+        } else { if i != 6 {
+            var patch = &run.input.read_patch;
+            execution_check(run.input.borrowed_reads && run.input.reads.data == prior.input.reads.data
+                && run.history.rows.length == 0 && patch.length == 2 && patch.data[0].ordinal == 1
+                && patch.data[1].ordinal == 3 && patch.data[0].read.requested == convert(usize,images[i][0]&7)
+                && patch.data[1].read.requested == convert(usize,images[i][1]&3)
+                && run.changes.length == 0, "two changed bounds share the index and leave the intervening read alone");
+            foreach (var id in &run.repair.dispatched) {
+                execution_check(id != prior.writes.data[0].occurrence && id != prior.writes.data[1].occurrence,
+                    "unchanged stdout and stderr consumers stay reusable");
+            }
+        } }
+        if i == 0 {
+            execution_check(execution_session_graph_cancel(&session) && graph.accepted == prior
+                && prior.input.reads.data[1].requested == 2 && prior.input.reads.data[3].requested == 0,
+                "cancelling releases both provisional bounds");
+            opcode_store_oracle(req,&session,source,width,"20ab");
+        } else {
+            execution_check(graph_accept(graph), "publish bounded reads");
+            opcode_store_oracle(req,&session,source,width,images[i]);
+            execution_check(graph.accepted.input.reads.data[1].count == (i == 6 ? 3 : 2)
+                && graph.accepted.input.short_reads == ((images[i][0]&7) == 7 ? 2 : 0),
+                "growth sees the newly accepted request bound");
+        }
+    }
+}
+
+fn opcode_check_control_ranges(h: TemporalOpcodeHistory*): void {
+    var owners: usize = 0; var members: usize = 0;
+    foreach (var &row in &h.rows) { if row.control != 0 { owners++; } }
+    var previous: u32 = 0;
+    for (var at: usize = 0; at < h.children.groups.length; at++) {
+        var group = &h.children.groups.data[at];
+        execution_check(group.guard > previous, "control groups have distinct guards");
+        previous = group.guard;
+        var last: u32 = 0; var span = group.first; var tail: u32 = 0;
+        while span != 0 {
+            var range = &h.children.spans.data[convert(usize,span)-1];
+            execution_check(range.first <= range.last && (last == 0 || range.first-last > 1) && range.first > last,
+                "fully coalesced ordered control children");
+            for (var id = convert(usize,range.first); id <= convert(usize,range.last); id++) {
+                execution_check(h.rows.data[id-1].control == convert(usize,group.guard), "child's actual controlling occurrence");
+                members++;
+            }
+            last = range.last; tail = span; span = range.next;
+        }
+        execution_check(tail == group.last, "last control span belongs to the guard");
+    }
+    execution_check(owners == members, "every non-root control dependency appears exactly once");
+}
+
+fn opcode_test_optional_read(req: DriverRequest*, width: u32, fast: bool): void {
+    var source = "import tower; import library.platform; var key:u8; var buf:u8[2]; fill(&buf[0],46,2); platform_read(0,&key,1); if key==65 { platform_read(0,&buf[0],2); } var tail:u8=33; platform_read(0,&tail,1); platform_write(1,&buf[0],2); platform_write(2,&tail,1);";
+    execution_fixture_input(req, "optional_read.tower");
+    var session: ExecutionSession = default; defer execution_session_close(&session);
+    execution_compile(&session, source, width, req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program,session.program.root,1,&request)
+        && opcode_test_enable(&session,request,fast), "enable optional bulk read");
+    var images: u8*[8] = {"Bxyz","Axyz","Ax","B","A","Bxyz","Axyz","Axyz"};
+    var outputs: u8*[8] = {"..x","xyz","x.!","..!","..!","..x","xyz","xyz"};
+    var tail: usize = 0; var optional: usize = 0;
+    var effects: usize[2];
+    for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
+        var has_read = images[i][0] == 65;
+        execution_check(graph_test_begin(&session,1,convert(u32,i+1),images[i]), "prepare optional read edit");
+        graph_test_finish(&session);
+        var run = session.graph_temporal.accepted;
+        opcode_store_oracle(req,&session,source,width,images[i]);
+        var reads = &run.history.reads;
+        execution_check(execution_text(&run.output,outputs[i]) && reads.length == (has_read ? 3 : 2)
+            && run.writes.length == 2 && run.writes.data[0].stream == 1 && run.writes.data[1].stream == 2,
+            "conditional bulk read selects the correct destinations and ordered streams");
+        if i == 0 {
+            tail = reads.data[1];
+            for (var w: usize = 0; w < 2; w++) { effects[w] = run.writes.data[w].occurrence; }
+        }
+        if i == 1 { optional = reads.data[1]; }
+        execution_check(reads.data[reads.length-1] == tail && (!has_read || reads.data[1] == optional)
+            && run.writes.data[0].occurrence == effects[0] && run.writes.data[1].occurrence == effects[1],
+            "later read and both writes keep their occurrences across branch changes");
+        var history = &run.history;
+        opcode_check_control_ranges(history);
+        execution_check(history.rows.data[tail-1].previous_effect == (has_read ? optional : reads.data[0])
+            && history.rows.data[effects[0]-1].previous_effect == tail
+            && history.rows.data[effects[1]-1].previous_effect == effects[0] && history.last_effect == effects[1],
+            "published effect chain links the active reads, stdout and stderr");
+        if optional != 0 {
+            execution_check(history.rows.data[optional-1].previous_effect == (has_read ? reads.data[0] : 0),
+                "withdrawn read drops its previous effect and undo restores it");
+        }
+        if i+1 == sizeof(decltype(images))/sizeof(u8*) {
+            execution_check(run.repair.dispatched.length == 0 && run.changes.length == 0, "optional read converges after undo");
+        }
+    }
+}
+
 fn opcode_test_store_address(req: DriverRequest*, width: u32): void {
     var path: ByteBuffer = default; var source: ByteBuffer = default;
     defer bytes_dispose(&path); defer bytes_dispose(&source);
@@ -663,18 +961,20 @@ fn opcode_test_store_address(req: DriverRequest*, width: u32): void {
         var h = &run.history;
         var write = &h.rows.data[run.writes.data[0].occurrence-1];
         var offset = 1+convert(usize, image[0] & 3);
-        var operand = h.edges.data[write.first+3+offset].operand;
+        var operand = opcode_edge_operand(h,convert(usize,write.first)+3+offset);
         if ticket == 1 { store = operand.producer; versions = h.versions.length; }
         execution_check(operand.producer == store && operand.lane == 0 && h.rows.data[store-1].kind == TemporalOpcode.Store
             && h.rows.data[store-1].detail == write.address+offset && h.versions.length == versions,
             "stable store identity, byte address and bounded version links");
         for (var i: usize = 0; i < convert(usize, write.value); i++) {
-            var byte = h.edges.data[write.first+3+i].operand;
+            var byte = opcode_edge_operand(h,convert(usize,write.first)+3+i);
             execution_check(i >= offset && i-offset < 2 ? byte.producer == store && byte.lane == convert(u32, i-offset)
                 : byte.producer != store, "only selected destination lanes subscribe to this store");
         }
         execution_check(run.writes.length == 4 && run.writes.data[1].stream == 2, "ordered effects survive relocation");
         if ticket == 5 {
+            execution_check(run.repair.moved.initial_copy_bytes == 0 && run.repair.publication_map_scan == 0,
+                "equal-valued relocation between observed bytes reuses the byte map");
             execution_check(run.changes.length == 0, "equal-valued relocation changes no effect bytes");
             foreach (var dispatched in &run.repair.dispatched) {
                 foreach (var &effect in &run.writes) { execution_check(dispatched != effect.occurrence, "equal projected inputs reuse write"); }
@@ -685,19 +985,29 @@ fn opcode_test_store_address(req: DriverRequest*, width: u32): void {
     ticket++;
     execution_check(graph_test_begin(&session, 1, ticket, "0ab"), "begin allocation limit trial");
     var candidate = session.graph_temporal.candidate;
-    while !session.machine.done && !session.machine.failed && candidate.repair.cursor < store-1 { execution_session_graph_step(&session, 1); }
+    while !session.machine.done && !session.machine.failed && opcode_first_ready(&prior.history, &candidate.repair) != store { execution_session_graph_step(&session, 1); }
     var limit: WorkBudget = default;
     execution_check(work_budget_init(&limit, 1, 1, 1), "open private index byte limit");
     var budget = prior.history.budget;
     prior.history.budget = &limit;
     execution_session_graph_step(&session, 1);
     prior.history.budget = budget;
-    execution_check(session.machine.failed && session.error.data != null && strstr(session.error.data, "relocated store versions") != null
+    execution_check(session.machine.failed && session.error.data != null
+        && (strstr(session.error.data, "relocated store versions") != null || strstr(session.error.data, "relocate temporal store byte") != null)
         && execution_session_graph_cancel(&session) && work_budget_dispose(&limit)
         && session.graph_temporal.accepted == prior, "index allocation refusal leaves displayed state live");
     execution_check(graph_test_begin(&session, 1, ticket+1, "0ab"), "begin speculative relocation");
     while !session.machine.done && !session.machine.failed { execution_session_graph_step(&session, 3); }
-    execution_check(graph_prepare_result(session.graph_temporal) && session.graph_temporal.candidate.repair.moved.versions.length == versions
+    execution_check(graph_prepare_result(session.graph_temporal), "prepare speculative store links");
+    var moved = &session.graph_temporal.candidate.repair.moved;
+    var differing: usize = 0;
+    foreach (var &change in &moved.predecessors.entries) {
+        execution_check(change.id != 0 && change.id <= versions, "staged predecessor names an accepted version");
+        if prior.history.versions.data[change.id-1].previous != convert(usize,change.value) { differing++; }
+    }
+    execution_check(differing != 0 && moved.predecessors.entries.length < versions
+        && prior.history.versions.length == versions
+        && moved.heads.entries.length != 0 && !moved.dense && moved.initial_copy_bytes == 0
         && execution_session_graph_cancel(&session) && session.graph_temporal.accepted == prior, "cancel private version chains");
     execution_check(graph_test_begin(&session, 1, ticket+2, "8ab"), "begin out-of-bounds relocation");
     while !session.machine.done && !session.machine.failed { execution_session_graph_step(&session, 5); }
@@ -705,7 +1015,9 @@ fn opcode_test_store_address(req: DriverRequest*, width: u32): void {
         && session.graph_temporal.accepted == prior, "refused relocation preserves accepted versions");
     execution_check(graph_test_begin(&session, 1, ticket+3, "1ab"), "repeat displayed store");
     graph_test_finish(&session);
-    execution_check(session.graph_temporal.accepted.repair.dispatched.length == 0, "no guest work after abandoned moves");
+    opcode_store_oracle(req, &session, source.data, width, "1ab");
+    execution_check(session.graph_temporal.accepted.repair.dispatched.length == 0
+        && session.graph_temporal.accepted.repair.moved.initial_copy_bytes == 0, "no guest dispatch or index copy after abandoned moves");
 }
 
 fn opcode_test_store_aliases(req: DriverRequest*, width: u32): void {
@@ -762,7 +1074,7 @@ fn opcode_test_store_lifetime(req: DriverRequest*, width: u32, initialized: bool
     var prior = session.graph_temporal.accepted;
     var effect = prior.writes.data[0].occurrence;
     var write = &prior.history.rows.data[effect-1];
-    var imported = prior.history.edges.data[write.first+3].operand.producer;
+    var imported = opcode_edge_operand(&prior.history,convert(usize,write.first)+3).producer;
     execution_check(prior.history.rows.data[imported-1].kind == TemporalOpcode.LifetimeByte
         && prior.history.rows.data[imported-1].allocation == write.allocation, "reused address reads through its new birth");
     execution_check(graph_test_begin(&session, 5, 2, "1"), "move store across allocation birth");
@@ -770,9 +1082,9 @@ fn opcode_test_store_lifetime(req: DriverRequest*, width: u32, initialized: bool
         graph_test_finish(&session);
         opcode_store_oracle(req, &session, source, width, "1");
         var h = &session.graph_temporal.accepted.history;
-        var edge = h.edges.data[h.rows.data[effect-1].first+4].operand;
+        var edge = opcode_edge_operand(h,convert(usize,h.rows.data[effect-1].first)+4);
         var birth = &h.rows.data[edge.producer-1];
-        var stored = h.edges.data[birth.first].operand.producer;
+        var stored = opcode_edge_operand(h,convert(usize,birth.first)).producer;
         execution_check(birth.kind == TemporalOpcode.LifetimeByte && birth.allocation == h.rows.data[effect-1].allocation
             && h.rows.data[stored-1].kind == TemporalOpcode.Store && h.rows.data[stored-1].allocation != birth.allocation,
             "relocated value crosses the recorded lifetime import");
@@ -799,13 +1111,12 @@ fn opcode_test_copy_limits(req: DriverRequest*, width: u32, fast: bool): void {
     for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
         execution_check(graph_test_begin(&session, 1, convert(u32, i+2), images[i]), "begin changed copy bounds");
         while !session.machine.done && !session.machine.failed { execution_session_graph_step(&session, 13); }
-        if !fast && i < 2 {
+        if i < 2 {
             execution_check(graph_prepare_result(session.graph_temporal) && execution_text(&session.graph_temporal.candidate.output, i == 0 ? "b" : "a")
                 && execution_session_graph_cancel(&session) && session.graph_temporal.accepted == displayed, "cancel relocated or expanded copy destination");
             continue;
         }
-        var message = i == 2 ? "Address outside interpreter memory" : "Temporal repair requires a changed copy destination or length";
-        execution_check(session.machine.failed && execution_text(&session.error, message)
+        execution_check(session.machine.failed && execution_text(&session.error, "Address outside interpreter memory")
             && !graph_accept(session.graph_temporal) && execution_session_graph_cancel(&session)
             && session.graph_temporal.accepted == displayed && execution_text(&displayed.output, "a"),
             "rejected copy shape preserves the displayed history");
@@ -851,7 +1162,7 @@ fn opcode_test_copy_extent(req: DriverRequest*, width: u32): void {
             var lane = &h.rows.data[operation+j];
             execution_check(lane.dormant == (j >= length), "copy lane active only within extent");
             if !lane.dormant {
-                var version = h.edges.data[lane.first].operand;
+                var version = opcode_edge_operand(h,convert(usize,lane.first));
                 var selected = opcode_memory_before(h, origin+j, operation);
                 execution_check(lane.detail == destination+j && lane.address == origin+j
                     && version.producer == selected.producer && version.lane == selected.lane
@@ -865,6 +1176,38 @@ fn opcode_test_copy_extent(req: DriverRequest*, width: u32): void {
         if i == 8 || i == 9 || i == 10 { execution_check(run.changes.length == 0, "equal payload leaves output reusable"); }
         if i == 10 { execution_check(run.repair.dispatched.length == 0, "identical extent edit"); }
         before = length;
+    }
+}
+
+fn opcode_test_conditional_fill(req: DriverRequest*, fast: bool): void {
+    var source = "import tower; import library.platform; var opts:u8[4]; var buf:u8[6]; copy(&buf[0],\"aaaaaa\",6); platform_read(0,&opts[0],4); if opts[0]==65 { fill(&buf[convert(usize,opts[1]&1)],opts[2],convert(usize,opts[3]&3)); } platform_write(1,&buf[0],6);";
+    execution_fixture_input(req,"conditional_fill.tower");
+    var session: ExecutionSession = default; defer execution_session_close(&session);
+    execution_compile(&session,source,8,req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program,session.program.root,1,&request)
+        && opcode_test_enable(&session,request,fast),"request conditional fill trace");
+    var images: u8*[10] = {"B0a2","A0a2","A0X2","A1X3","A1Y3","A1Y0","A1Y3","B1Y3","A0a2","A0a2"};
+    var original: usize = 0;
+    for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
+        execution_check(graph_test_begin(&session,1,convert(u32,i+1),images[i]),"start conditional fill revision");
+        graph_test_finish(&session);
+        opcode_store_oracle(req,&session,source,8,images[i]);
+        var run = session.graph_temporal.accepted;
+        execution_check(run.writes.length == 1,"conditional fill has one surviving write");
+        var id = run.writes.data[0].occurrence;
+        if i == 0 { original = id; }
+        execution_check(id == original,"conditional fill retains write identity");
+        if i == 1 || i == 8 || i == 9 {
+            var h = &run.history;
+            var row = &h.rows.data[id-1];
+            var selected = opcode_edge_operand(h,convert(usize,row.first)+3);
+            var producer = &h.rows.data[selected.producer-1];
+            execution_check(run.changes.length == 0 && run.output_ranges.length == 0 && producer.kind == TemporalOpcode.TransferByte
+                && sem_get(producer.node).kind == KFill,"equal fill publishes its version with no output marks");
+            foreach (var dispatch in &run.repair.dispatched) { execution_check(dispatch != id,"equal fill reused its write"); }
+        }
+        if i == 9 { execution_check(run.repair.dispatched.length == 0,"identical conditional fill reused every occurrence"); }
     }
 }
 
@@ -909,7 +1252,7 @@ fn opcode_test_new_copy_lanes(req: DriverRequest*, width: u32): void {
         if i == 0 { operation = h.rows.data[original].operation; }
         var length = convert(usize, text[1]-48);
         if length > high { high = length; }
-        execution_check(h.rows.length == original+high && h.order.length == h.rows.length
+        execution_check(h.rows.length == original+high && h.order_prefix != 0 && h.order.length+h.order_prefix == h.rows.length
             && run.writes.data[0].occurrence == effect && operation != 0, "stable IDs survive insertions before a live write");
         var write = &h.rows.data[effect-1];
         var destination = convert(usize, text[0] & 1)*2;
@@ -921,8 +1264,8 @@ fn opcode_test_new_copy_lanes(req: DriverRequest*, width: u32): void {
                 "new producer precedes the old consumer in execution order");
             if j < length && destination+j < 6 {
                 execution_check(lane.allocation == write.allocation && lane.allocation != 0
-                    && h.edges.data[write.first+3+destination+j].operand.producer == id
-                    && opcode_position(h, h.edges.data[lane.first].operand.producer) < opcode_position(h, operation),
+                    && opcode_edge_operand(h,convert(usize,write.first)+3+destination+j).producer == id
+                    && opcode_position(h, opcode_edge_operand(h,convert(usize,lane.first)).producer) < opcode_position(h, operation),
                     "old consumer subscribes to newly created lane derived before the copy");
             }
         }
@@ -931,7 +1274,7 @@ fn opcode_test_new_copy_lanes(req: DriverRequest*, width: u32): void {
 }
 
 fn opcode_test_bulk_lane(req: DriverRequest*, width: u32, fast: bool): void {
-    var source = "import tower; import library.platform; var data: u8[1000]; platform_read(0, &data[0], sizeof(decltype(data))); print(data[0]); print(data[sizeof(decltype(data))-1]);";
+    var source = "import tower; import library.platform; var data: u8[1000]; platform_read(0, &data[0], sizeof(decltype(data))); print(data[0]); print(data[sizeof(decltype(data))-1]); platform_write(1,&data[0],sizeof(decltype(data))-2);";
     execution_fixture_input(req, "large_read.tower");
     var session: ExecutionSession = default;
     defer execution_session_close(&session);
@@ -942,15 +1285,32 @@ fn opcode_test_bulk_lane(req: DriverRequest*, width: u32, fast: bool): void {
     var image: u8[1000];
     var length = sizeof(decltype(image));
     fill(&image[0], 65, length);
-    for (var i: u32 = 0; i < 3; i++) {
-        if i == 1 { image[length/2] = 66; }
+    execution_check(graph_test_begin(&session,5,1,""),"record empty bulk read");
+    graph_test_finish(&session);
+    var empty = session.graph_temporal.accepted;
+    execution_check(empty.history.input.length <= sizeof(u64) && empty.input.reads.data[0].count == 0
+        && empty.input.reads.data[0].requested == length,"short read retains its request with bounded spare byte producers");
+    execution_check(execution_session_graph_begin(&session,5,2,init(SourceSnapshot){data:&image[0],size:length}),"preview bulk read growth");
+    while !session.machine.failed && !session.machine.done { execution_session_graph_step(&session,64); }
+    execution_check(graph_prepare_result(session.graph_temporal) && execution_session_graph_cancel(&session)
+        && session.graph_temporal.accepted == empty && empty.history.input.length <= sizeof(u64),"discard newly observed bulk byte producers");
+    for (var i: u32 = 0; i < 6; i++) {
+        if i == 1 { image[length-2] = 66; }
         if i == 2 { image[length-1] = 66; }
-        execution_check(execution_session_graph_begin(&session, 5, convert(u64, i+1), init(SourceSnapshot){data: &image[0], size: length}),
+        if i == 3 { image[length-1] = 65; }
+        if i >= 4 {
+            image[1] = i == 4 ? 66 : 65;
+            image[length-3] = image[1];
+        }
+        execution_check(execution_session_graph_begin(&session, 5, convert(u64, i+3), init(SourceSnapshot){data: &image[0], size: length}),
             "begin single bulk observation");
         graph_test_finish(&session);
         var run = session.graph_temporal.accepted;
+        var prefix = i == 2 ? "65\n66\n" : "65\n65\n";
+        var start = strlen(prefix);
         execution_check(run.history.input.length == length && run.input.reads.length == 1
-            && execution_text(&run.output, i == 2 ? "65\n66\n" : "65\n65\n"), "bulk result and observation count");
+            && run.output.length == start+length-2 && memcmp(run.output.data,prefix,start) == 0
+            && memcmp(run.output.data+start,&image[0],length-2) == 0, "bulk result and observation count");
         if i != 0 {
             var line: ByteBuffer = default;
             defer bytes_dispose(&line);
@@ -960,11 +1320,19 @@ fn opcode_test_bulk_lane(req: DriverRequest*, width: u32, fast: bool): void {
             opcode_test_number(&line, " dispatched ", run.repair.dispatched.length);
             execution_check(host_text_terminate(&line), "format bulk evidence"); puts(line.data);
             var base = run.history.rows.data[run.history.input.data[0]-1].address;
-            execution_check(run.repair.changed_bytes == 1
+            execution_check(run.repair.changed_bytes == (i >= 4 ? 2 : 1)
                 && execution_bytes_equal(session.machine.memory.data+base, length, &image[0], length), "all bulk destination bytes match their input lanes");
         }
         if i == 1 { execution_check(run.repair.dispatched.length == 0 && run.changes.length == 0, "unconsumed lane affects no guest operation"); }
         if i == 2 { execution_check(run.changes.length == 1 && run.changes.data[0].ordinal == 1, "only final lane consumer changes"); }
+        if i == 3 { execution_check(run.output_bytes_copied == 1, "undo refreshes just one byte of the alternate output buffer"); }
+        if i >= 4 {
+            execution_check(run.changes.length == 1 && run.changes.data[0].ordinal == 2
+                && run.output_bytes_checked == 2 && run.output_bytes_copied == 2
+                && run.output_ranges.length == 2 && run.output_ranges.data[0].start == start+1
+                && run.output_ranges.data[0].size == 1 && run.output_ranges.data[1].start == start+length-3
+                && run.output_ranges.data[1].size == 1, "only the two distant bulk write lanes are checked, copied and marked");
+        }
     }
 }
 
@@ -1014,7 +1382,7 @@ fn opcode_test_branch_store(req: DriverRequest*, width: u32): void {
         var run = session.graph_temporal.accepted;
         var h = &run.history;
         var row = &h.rows.data[run.writes.data[0].occurrence-1];
-        var producer = h.edges.data[row.first+3].operand.producer;
+        var producer = opcode_edge_operand(h,convert(usize,row.first)+3).producer;
         if i == 0 { write = run.writes.data[0].occurrence; inside = producer; links = h.versions.length; }
         if i == 1 { outside = producer; }
         execution_check(run.writes.data[0].occurrence == write && outside != inside && h.versions.length == links
@@ -1201,6 +1569,74 @@ fn opcode_test_loop_exit(req: DriverRequest*, width: u32): void {
     }
 }
 
+fn opcode_test_nested_return(req: DriverRequest*): void {
+    var path: ByteBuffer = default; var source: ByteBuffer = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&source);
+    execution_check(driver_request_path(&path,"",req.root,"tests/whole_program_nested_return_fixture.tower")
+        && driver_read_file(path.data,&source),"read checked loop return fixture");
+    execution_fixture_input(req,"nested_return.tower");
+    var session: ExecutionSession = default; defer execution_session_close(&session);
+    execution_compile(&session,source.data,8,req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program,session.program.root,1,&request)
+        && execution_session_opcode_enable(&session,request),"request nested loop return");
+    var images: u8*[11] = {"abc","aXc","aXc","XX","Xbc","","abc","abc","a#c","#bc","abc"};
+    var errors: u8*[11] = {"abc!","a","a","X","Xbc!","!","abc!","abc!","a!","!","abc!"};
+    var caller_write: usize = 0;
+    for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
+        execution_check(graph_test_begin(&session,1,convert(u32,i+1),images[i]),"submit nested return edit");
+        graph_test_finish(&session);
+        opcode_store_oracle(req,&session,source.data,8,images[i]);
+        var run = session.graph_temporal.accepted;
+        var size = strlen(errors[i]);
+        execution_check(run.writes.length == size+1 && run.output.length == size+1
+            && memcmp(run.output.data,errors[i],size) == 0 && run.output.data[size] == 65,"exact stderr and stdout");
+        for (var j: usize = 0; j < size; j++) { execution_check(run.writes.data[j].stream == 2,"nested stderr stream"); }
+        var last = &run.writes.data[size];
+        if i == 0 { caller_write = last.occurrence; }
+        execution_check(last.stream == 1 && last.occurrence == caller_write,"independent caller write identity");
+        foreach (var id in &run.repair.dispatched) { execution_check(id != caller_write,"equal returns end propagation"); }
+        if i == 2 || i == 7 { execution_check(run.repair.dispatched.length == 0 && run.changes.length == 0,"no-op nested return"); }
+    }
+}
+
+fn opcode_test_fast_return_sites(req: DriverRequest*, width: u32): void {
+    var source = "import tower; import library.platform; fn choose(x:u8):u8 { if x<64 { return x&1; } return x&3; } var x:u8; platform_read(0,&x,1); var answer=choose(x); platform_write(1,&answer,1);";
+    execution_fixture_input(req,"return_sites.tower");
+    var session: ExecutionSession = default; defer execution_session_close(&session);
+    execution_compile(&session,source,width,req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program,session.program.root,1,&request)
+        && opcode_test_enable(&session,request,true), "enable packed multi-return fixture");
+    var images: u8*[5] = {"1","A","C","1","1"};
+    var join: usize = 0; var original: usize = 0;
+    for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
+        execution_check(graph_test_begin(&session,1,convert(u32,i+1),images[i]), "submit packed return edit");
+        graph_test_finish(&session);
+        opcode_store_oracle(req,&session,source,width,images[i]);
+        var run = session.graph_temporal.accepted;
+        var h = &run.history;
+        if i == 0 {
+            for (var k: usize = 0; k < h.rows.length; k++) {
+                if h.rows.data[k].kind == TemporalOpcode.ReturnJoin { join = k+1; }
+            }
+        }
+        execution_check(join != 0, "packed call owns its return join");
+        var selected = opcode_edge_operand(h,convert(usize,h.rows.data[join-1].first)).producer;
+        if i == 0 { original = selected; }
+        execution_check(h.rows.data[selected-1].kind == TemporalOpcode.Result && !h.rows.data[selected-1].dormant
+            && h.rows.data[selected-1].invocation == h.rows.data[join-1].invocation
+            && ((selected == original) == (i == 0 || i >= 3)), "join selects the executed packed return across undo");
+        if i == 1 || i == 4 {
+            execution_check(run.changes.length == 0, "equal selected returns keep stdout");
+            foreach (var id in &run.repair.dispatched) {
+                execution_check(id != run.writes.data[0].occurrence, "caller reuses its write after equal returns");
+            }
+        }
+        if i == 4 { execution_check(run.repair.dispatched.length == 0, "identical packed return input"); }
+    }
+}
+
 fn opcode_test_loop_return(req: DriverRequest*, width: u32, first_visit: bool): void {
     var source = "import tower; import library.platform; fn last(p: u8*, size: usize): u8 { var i: usize = 0; var byte: u8 = 0; loop { if i == size { return byte; } byte = p[i]; i++; } } var data: u8[4]; var n = platform_read(0, &data[0], 4); var byte: u8 = 65; if n != 0 { byte = last(&data[0], convert(usize,n)); } platform_write(1,&byte,1);";
     execution_fixture_input(req, "loop_return.tower");
@@ -1231,7 +1667,7 @@ fn opcode_test_loop_return(req: DriverRequest*, width: u32, first_visit: bool): 
             write = run.writes.data[0].occurrence;
         }
         execution_check(join != 0 && h.rows.data[join-1].count == 1 && run.writes.data[0].occurrence == write, "stable loop return join and write");
-        var selected = h.edges.data[h.rows.data[join-1].first].operand.producer;
+        var selected = opcode_edge_operand(h,convert(usize,h.rows.data[join-1].first)).producer;
         execution_check(!h.rows.data[selected-1].dormant && sem_get(h.rows.data[selected-1].node).kind == KReturn
             && h.rows.data[selected-1].invocation == h.rows.data[join-1].invocation, "selected live return in the same invocation");
         if i == 0 { original = selected; }
@@ -1277,20 +1713,122 @@ fn opcode_test_group_read_cursors(req: DriverRequest*, width: u32, source: u8*):
     }
 }
 
-fn opcode_test_group_retirement(req: DriverRequest*, width: u32, first_visit: bool): void {
+fn opcode_test_fast_stream_growth(req: DriverRequest*, width: u32): void {
+    var path: ByteBuffer = default; var source: ByteBuffer = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&source);
+    execution_check(driver_request_path(&path,"",req.root,"tests/whole_program_stream_loop_fixture.tower")
+        && driver_read_file(path.data,&source),"read streaming loop fixture");
+    execution_fixture_input(req,"stream_loop.tower");
+    var session: ExecutionSession = default; defer execution_session_close(&session);
+    execution_compile(&session,source.data,width,req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program,session.program.root,1,&request)
+        && execution_session_fast_opcode_enable(&session,request),"request ordinary streaming loop");
+    var images: u8*[6] = {"a","aé!","a","aé!","aé!","aX!"};
+    var first: usize = 0;
+    for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
+        if i == 1 {
+            var accepted = session.graph_temporal.accepted;
+            var rows = accepted.history.rows.length;
+            execution_check(graph_test_begin(&session,1,2,images[i]),"preview longer stream");
+            while !session.machine.done && !session.machine.failed { execution_session_graph_step(&session,1); }
+            execution_check(graph_prepare_result(session.graph_temporal) && session.graph_temporal.candidate.history.rows.length > rows
+                && execution_session_graph_cancel(&session) && session.graph_temporal.accepted == accepted
+                && accepted.history.rows.length == rows && accepted.input.cursor == 1 && accepted.writes.length == 1
+                && accepted.writes.data[0].occurrence == first && execution_text(&accepted.output,images[0]),
+                "discard new loop iterations and keep the accepted stream");
+        }
+        execution_check(graph_test_begin(&session,1,convert(u32,i == 0 ? 1 : i+2),images[i]),"begin stream edit");
+        graph_test_finish(&session);
+        opcode_store_oracle(req,&session,source.data,width,images[i]);
+        var run = session.graph_temporal.accepted;
+        execution_check(run.writes.length == strlen(images[i]) && run.input.cursor == run.writes.length,
+            "one observed write for each delivered byte");
+        if i == 0 { first = run.writes.data[0].occurrence; continue; }
+        execution_check(run.writes.data[0].occurrence == first,"stable first write");
+        if i >= 1 && i <= 3 { execution_check(run.writes_examined == 3,"inspect only the three inserted or removed writes"); }
+        foreach (var id in &run.repair.dispatched) { execution_check(id != first,"reuse the first byte write"); }
+        if i == 2 {
+            execution_check(run.changes.length == 3,"retire all three byte writes");
+            for (var j: usize = 0; j < run.changes.length; j++) {
+                var change = &run.changes.data[j];
+                execution_check(change.before && !change.after && change.previous.stream == 1
+                    && change.previous.offset == j+1 && change.previous.length == 1,"old byte coordinates on withdrawal");
+            }
+        }
+        if i == 4 { execution_check(run.repair.dispatched.length == 0 && run.changes.length == 0,"identical streamed input"); }
+    }
+}
+
+fn opcode_test_fast_exit_convergence(req: DriverRequest*, width: u32): void {
+    var path: ByteBuffer = default; var source: ByteBuffer = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&source);
+    execution_check(driver_request_path(&path, "", req.root, "tests/whole_program_last_byte_fixture.tower")
+        && driver_read_file(path.data, &source), "read byte loop fixture");
+    execution_fixture_input(req, "last_input.tower");
+    var session: ExecutionSession = default; defer execution_session_close(&session);
+    execution_compile(&session, source.data, width, req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
+        && execution_session_fast_opcode_enable(&session, request), "record packed byte loop");
+    var images: u8*[6] = {"AA","A","A","AB","A","AA"};
+    var write: usize = 0;
+    var load: usize = 0;
+    var short_store: usize = 0;
+    var long_store: usize = 0;
+    for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
+        execution_check(graph_test_begin(&session, 1, convert(u32, i+1), images[i]), "begin byte loop edit");
+        graph_test_finish(&session);
+        opcode_store_oracle(req, &session, source.data, width, images[i]);
+        var run = session.graph_temporal.accepted;
+        opcode_check_control_ranges(&run.history);
+        if i == 0 { write = run.writes.data[0].occurrence; }
+        if i == 1 {
+            execution_check(run.history.packed_exits.length == 1 && run.repair.retired != 0, "callee takes recorded exit");
+            var h = &run.history;
+            var path = &h.packed_exits.data[0];
+            var guard = &h.rows.data[path.guard-1];
+            for (var pos = opcode_position(h, path.landing); pos <= h.rows.length; pos++) {
+                var candidate = opcode_at(h, pos);
+                var row = &h.rows.data[candidate-1];
+                if row.invocation != guard.invocation { break; }
+                if row.kind == TemporalOpcode.Load && row.count == 2 { load = candidate; break; }
+            }
+            execution_check(load != 0 && h.rows.data[load-1].control == path.guard, "return load follows the taken break");
+            short_store = opcode_edge_operand(h,convert(usize,h.rows.data[load-1].first)+1).producer;
+        }
+        execution_check(run.writes.length == 1 && run.writes.data[0].occurrence == write, "stable caller write");
+        if i == 1 || i == 5 {
+            execution_check(run.changes.length == 0 && run.repair.dispatched.length != 0, "equal return converges");
+            foreach (var id in &run.repair.dispatched) { execution_check(id != write, "reused equal caller result"); }
+        }
+        if i == 2 { execution_check(run.repair.dispatched.length == 0, "identical shortened byte loop"); }
+        if i >= 3 {
+            var h = &run.history;
+            var store = opcode_edge_operand(h,convert(usize,h.rows.data[load-1].first)+1).producer;
+            if i == 3 { long_store = store; }
+            execution_check(long_store != short_store && !h.rows.data[store-1].dormant
+                && store == (i == 4 ? short_store : long_store), "return load selects the surviving iteration store");
+        }
+    }
+}
+
+fn opcode_test_group_retirement(req: DriverRequest*, width: u32, first_visit: bool, fast: bool): void {
     var path: ByteBuffer = default; var source: ByteBuffer = default;
     defer bytes_dispose(&path); defer bytes_dispose(&source);
     execution_check(driver_request_path(&path, "", req.root, "examples/base64/main.tower")
         && driver_read_file(path.data, &source), "read grouped stdin program");
     var name = strstr(source.data, "encode_group");
     while name != null { copy(name, "encode_block", strlen("encode_block")); name = strstr(name+strlen("encode_block"), "encode_group"); }
+    name = strstr(source.data, "read_group");
+    while name != null { copy(name, "read_block", strlen("read_block")); name = strstr(name+strlen("read_block"), "read_group"); }
     execution_fixture_input(req, "grouped_input.tower");
     if first_visit { opcode_test_group_read_cursors(req, width, source.data); }
     var session: ExecutionSession = default; defer execution_session_close(&session);
     execution_compile(&session, source.data, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
-        && execution_session_opcode_enable(&session, request), "request checked groups");
+        && opcode_test_enable(&session, request, fast), "request checked groups");
     if first_visit {
         execution_check(graph_test_begin(&session, 1, 1, "bat"), "record one group before growing");
         graph_test_finish(&session);
@@ -1313,7 +1851,8 @@ fn opcode_test_group_retirement(req: DriverRequest*, width: u32, first_visit: bo
             for (var j: usize = 0; j < run.writes.length; j++) { writes[j] = run.writes.data[j].occurrence; }
             var header: void* = null;
             foreach (var &row in &run.history.rows) {
-                if row.kind == TemporalOpcode.Control && row.invocation == 0 && sem_get(row.node).kind == KLoop {
+                if row.kind == TemporalOpcode.Control && row.invocation == 0 && row.node != null
+                    && (fast ? row.called != null && (header == null || row.node == header) : sem_get(row.node).kind == KLoop) {
                     if row.node == header { break; }
                     header = row.node;
                 }
@@ -1345,13 +1884,14 @@ fn opcode_test_group_retirement(req: DriverRequest*, width: u32, first_visit: bo
         }
         var previous: usize = 0;
         foreach (var &link in &run.history.versions) {
-            execution_check(link.source.producer >= previous, "producer-ordered byte version slots");
-            previous = link.source.producer;
+            var producer = opcode_unpack_operand(link.packed_source).producer;
+            execution_check(producer >= previous, "producer-ordered byte version slots");
+            previous = producer;
         }
         foreach (var &edge in &run.history.edges) {
-            if !run.history.rows.data[edge.consumer-1].dormant {
-                execution_check(!run.history.rows.data[edge.operand.producer-1].dormant
-                    && opcode_position(&run.history, edge.operand.producer) < opcode_position(&run.history, edge.consumer), "live grouped operand");
+            if edge.consumer != 0 && !run.history.rows.data[edge.consumer-1].dormant {
+                execution_check(!run.history.rows.data[opcode_unpack_operand(edge.packed_operand).producer-1].dormant
+                    && opcode_position(&run.history, opcode_unpack_operand(edge.packed_operand).producer) < opcode_position(&run.history, edge.consumer), "live grouped operand");
             }
         }
     }
@@ -1426,22 +1966,269 @@ fn opcode_test_call_order(req: DriverRequest*, width: u32): void {
     }
 }
 
+fn opcode_test_new_address_after_relink(): void {
+    var h: TemporalOpcodeHistory = default; defer opcode_history_close(&h);
+    var moved: TemporalMovedMemory = default; defer opcode_moved_close(&moved);
+    var lane = convert(usize,TemporalWholeWord);
+    opcode_binding(&h,10,opcode_word(2));
+    opcode_binding(&h,20,opcode_word(3));
+    opcode_binding(&h,10,opcode_word(4));
+    execution_check(!h.failed && opcode_moved_open(&h,&moved)
+        && opcode_move_binding(&h,&moved,10,20,4,lane), "relink two accepted address slots");
+    execution_check(!moved.dense && moved.initial_copy_bytes == 0 && moved.relocation_writer_probes == 2
+        && opcode_selected_byte(&h,&moved,10,5).producer == 2
+        && opcode_selected_byte(&h,&moved,20,5).producer == 4, "read the two staged chain heads");
+    execution_check(opcode_move_binding(&h,&moved,20,5,3,lane) && moved.dense && moved.relocation_writer_probes == 4
+        && moved.initial_copy_bytes == h.memory.length*sizeof(TemporalByteVersion)
+        && opcode_selected_byte(&h,&moved,5,5).producer == 3
+        && opcode_selected_byte(&h,&moved,10,5).producer == 2
+        && opcode_selected_byte(&h,&moved,20,5).producer == 4
+        && opcode_selected_byte(&h,&moved,20,4).producer == 1,
+        "new first address shifts slots after applying earlier head changes");
+    execution_check(opcode_memory_before(&h,5,5).producer == 1
+        && opcode_memory_before(&h,10,5).producer == 4
+        && opcode_memory_before(&h,20,5).producer == 3, "accepted lookup remains available during preview");
+}
+
+fn opcode_test_next_birth(): void {
+    var h = init(TemporalOpcodeHistory){limit:256,..default}; defer opcode_history_close(&h);
+    var r: TemporalOpcodeRepair = default; defer opcode_repair_close(&r);
+    var store = opcode_row(&h,TemporalOpcode.Constant,null,0,0);
+    for (var i: usize = 0; i < 64; i++) { opcode_row(&h,TemporalOpcode.Constant,null,0,0); }
+    opcode_birth(&h,null,10,20);
+    var outer = h.rows.length;
+    opcode_birth(&h,null,16,2);
+    var inner = h.rows.length;
+    opcode_death(&h,null,16,2);
+    opcode_birth(&h,null,16,2);
+    var reused = h.rows.length;
+    execution_check(!h.failed && opcode_next_birth(&h,&r,17,store) == outer
+        && opcode_next_birth(&h,&r,17,outer) == inner, "earliest birth across overlapping addresses");
+    opcode_set_flags(&r,inner,OpcodeControlToggle);
+    execution_check(opcode_next_birth(&h,&r,17,outer) == reused
+        && opcode_next_birth(&h,&r,18,outer) == 0, "skip dormant births, deaths and the exclusive range end");
+    var inspected = r.inspected;
+    execution_check(opcode_prepare_later_birth(&h,&r,30,store) && r.inspected == inspected,
+        "a first write outside recorded lifetimes visits no later opcode rows");
+    var original = h.rows.length;
+    var inserted = opcode_row(&h,TemporalOpcode.Lifetime,null,2,16);
+    execution_check(inserted != 0 && graph_place_rows(&h,original,opcode_position(&h,store),1)
+        && opcode_next_birth(&h,&r,17,store) == inserted
+        && opcode_next_birth(&h,&r,17,inserted) == outer, "new birth follows execution order across intervals");
+    var broad = opcode_begin_lifetime(&h,null,100,100);
+    var later = opcode_begin_lifetime(&h,null,300,10);
+    var narrow = opcode_begin_lifetime(&h,null,150,10);
+    var end = h.rows.length+1;
+    execution_check(opcode_allocation_at(&h,195,end,null) == broad && opcode_allocation_at(&h,155,end,null) == narrow,
+        "a later narrow allocation still sees the preceding enclosing range");
+    execution_check(opcode_move_lifetime(&h,broad,400) && opcode_allocation_at(&h,195,end,null) == 0
+        && opcode_allocation_at(&h,155,end,null) == narrow && opcode_allocation_at(&h,305,end,null) == later
+        && opcode_allocation_at(&h,499,end,null) == broad, "removing a broad range repairs the prefix through convergence");
+}
+
+fn opcode_test_displaced_order(): void {
+    var h: TemporalOpcodeHistory = {limit:32,..default}; defer opcode_history_close(&h);
+    var inserted_at: usize[5] = {8,7,11,12,4};
+    var added: usize[5] = {1,2,2,1,1};
+    var wanted: usize[15] = {1,2,3,4,15,5,6,7,10,11,8,9,12,14,13};
+    for (var i: usize = 0; i < inserted_at[0]; i++) { opcode_row(&h,TemporalOpcode.Constant,null,0,0); }
+    for (var step: usize = 0; step < sizeof(decltype(added))/sizeof(usize); step++) {
+        var old = h.rows.length;
+        for (var i: usize = 0; i < added[step]; i++) { opcode_row(&h,TemporalOpcode.Constant,null,0,0); }
+        execution_check(!h.failed && graph_place_rows(&h,old,inserted_at[step],added[step]),"place new dynamic occurrences");
+        if step == 0 { execution_check(h.order.capacity == 0 && h.positions.capacity == 0,"identity appends allocate no order table"); }
+        if step == 2 { execution_check(h.order_prefix == 7 && h.order.length == 4
+            && opcode_position(&h,13) == 13,"append beyond a displaced interval stays implicit"); }
+    }
+    var candidate: TemporalOpcodeHistory = default; defer opcode_history_close(&candidate);
+    execution_check(graph_copy_index(&h,&candidate) && candidate.order_prefix == 4
+        && candidate.order.length+candidate.order_prefix == h.rows.length,"copy only the displaced interval into a candidate");
+    for (var i: usize = 0; i < sizeof(decltype(wanted))/sizeof(usize); i++) {
+        execution_check(opcode_at(&candidate,i+1) == wanted[i] && opcode_position(&candidate,wanted[i]) == i+1,
+            "occurrence and position round trip through earlier and later insertions");
+    }
+}
+
+fn opcode_test_trim_recording(): void {
+    var budget: WorkBudget = default;
+    var bytes = compiler_buffer_allocation_size(512*sizeof(TemporalOccurrence));
+    execution_check(work_budget_init(&budget,1,bytes*2,1),"initialize history allocation budget");
+    var h: TemporalOpcodeHistory = {budget:&budget,limit:512,..default};
+    execution_check(work_vector_reserve(&h.rows,&budget,512),"reserve history rows");
+    var producer = opcode_row(&h,TemporalOpcode.Constant,null,31,0);
+    var consumer = opcode_row(&h,TemporalOpcode.Forward,null,31,0);
+    opcode_edge(&h,consumer,opcode_word(producer));
+    var original = h.rows.data;
+    var held: WorkReservation = default;
+    execution_check(!h.failed && work_budget_reserve(&budget,0,0,budget.bytes-budget.used_bytes,&held),"reserve remaining bytes");
+    opcode_trim_recording(&h);
+    execution_check(h.rows.data == original && h.rows.capacity == 512 && !h.failed && budget.used_bytes == budget.bytes,
+        "a denied optional shrink preserves the original storage and its admission");
+    execution_check(work_budget_release(&budget,&held),"release trim test reservation");
+    opcode_trim_recording(&h);
+    var retained = budget.used_bytes;
+    execution_check(h.rows.capacity == h.rows.length && retained == h.edges.reservation.bytes+h.rows.reservation.bytes
+        && retained < bytes && h.rows.data[consumer-1].value == 31 && *opcode_user_head(&h,opcode_word(producer)) == 1
+        && opcode_edge_operand(&h,0).producer == producer,"shrinking preserves occurrence IDs and both edge directions");
+    opcode_trim_recording(&h);
+    execution_check(budget.used_bytes == retained && opcode_row(&h,TemporalOpcode.Constant,null,7,0) == consumer+1,
+        "the trimmed history grows again on a new occurrence");
+    opcode_history_close(&h);
+    execution_check(budget.used_bytes == 0 && work_budget_dispose(&budget),"all history reservations retire");
+}
+
+fn opcode_test_frame_parameters(): void {
+    var h: TemporalOpcodeHistory = {limit:32, ..default}; defer opcode_history_close(&h);
+    var r: TemporalOpcodeRepair = default; defer opcode_repair_close(&r);
+    var zero = opcode_row(&h,TemporalOpcode.Constant,null,0,0);
+    var value = opcode_row(&h,TemporalOpcode.Constant,null,67*256+33,0);
+    var old = opcode_store(&h,null,16,2,0,value);
+    // Reuse both physical bytes. Only the second survives parameter binding.
+    opcode_frame_birth(&h,null,16,4,1);
+    var birth = old+1;
+    var tail = opcode_memory_operand(&h,17).producer;
+    execution_check(!h.failed && h.rows.length == birth+1 && h.rows.data[birth-1].extent == 1
+        && tail == birth+1 && h.rows.data[tail-1].kind == TemporalOpcode.LifetimeByte
+        && h.rows.data[tail-1].allocation == birth && h.rows.data[tail-1].value == 67
+        && opcode_edge_operand(&h,convert(usize,h.rows.data[tail-1].first)).producer == old,
+        "frame birth imports the physical byte beyond the parameter");
+    var arg = opcode_store(&h,null,16,1,0,zero);
+    execution_check(opcode_memory_operand(&h,16).producer == arg && h.rows.data[arg-1].allocation == birth
+        && opcode_memory_operand(&h,17).producer == tail && opcode_memory_operand(&h,18).producer == zero,
+        "new argument writer, surviving frame byte and untouched byte have distinct producers");
+    execution_check(opcode_prepare_later_birth(&h,&r,16,value) && r.pending == 0,
+        "an obligatory parameter store absorbs a newly introduced pre-call write");
+}
+
+fn opcode_test_writer_sample_ranges(): void {
+    var h: TemporalOpcodeHistory = default; defer opcode_history_close(&h);
+    var stride = OpcodeWriterSampleStride;
+    for (var i: usize = 0; i < 3*stride; i++) {
+        if i < 2*stride { opcode_binding(&h,10,opcode_word(i+2)); }
+        if i < 2*stride-1 { opcode_binding(&h,20,opcode_word(i+2)); }
+        opcode_binding(&h,30,opcode_word(i+2));
+    }
+    var bytes = compiler_buffer_allocation_size(WorkBufferInitialElements*sizeof(usize));
+    var budget: WorkBudget = default;
+    execution_check(work_budget_init(&budget,1,2*bytes,1),"limit sample directory publication");
+    h.budget = &budget;
+    execution_check(!opcode_sample_writers(&h) && budget.peak_bytes == 2*bytes && budget.used_bytes == 0
+        && h.writer_samples.bindings.length == 0 && h.writer_samples.addresses.length == 0
+        && h.writer_samples.ends.length == 0,"a refused directory releases its owned prefix");
+    h.budget = null;
+    execution_check(work_budget_dispose(&budget) && opcode_sample_writers(&h)
+        && h.writer_samples.addresses.length == 2 && h.writer_samples.bindings.length == 5,
+        "retry publishes a directory only for bytes with multiple samples");
+    var probes: usize = 0;
+    var first = opcode_sample_range(&h.writer_samples,10,&probes);
+    var last = opcode_sample_range(&h.writer_samples,30,&probes);
+    execution_check(first.begin == 0 && first.end == 2 && last.begin == first.end && last.end == 5
+        && opcode_sample_range(&h.writer_samples,9,&probes).end == 0
+        && opcode_sample_range(&h.writer_samples,20,&probes).end == 0
+        && opcode_sample_range(&h.writer_samples,31,&probes).end == 0,"disjoint sample ranges and gaps");
+    for (var before: usize = 2; before <= 3*stride+2; before++) {
+        var a = before-1;
+        if a > 2*stride+1 { a = 2*stride+1; }
+        var b = before-1;
+        if b > 2*stride { b = 2*stride; }
+        execution_check(opcode_memory_before(&h,10,before).producer == a
+            && opcode_memory_before(&h,20,before).producer == b
+            && opcode_memory_before(&h,30,before).producer == before-1,"each byte reaches its own writer");
+    }
+}
+
+fn opcode_test_sampled_writer_move(): void {
+    var h: TemporalOpcodeHistory = default; defer opcode_history_close(&h);
+    var moved: TemporalMovedMemory = default; defer opcode_moved_close(&moved);
+    opcode_binding(&h,20,opcode_word(2));
+    for (var i: usize = 0; i < 2*OpcodeWriterSampleStride+4; i++) { opcode_binding(&h,10,opcode_word(i+3)); }
+    execution_check(!h.failed && opcode_sample_writers(&h) && h.writer_samples.bindings.length == 2
+        && opcode_moved_open(&h,&moved),"two search samples in a repeatedly written byte");
+    var version = h.writer_samples.bindings.data[0] >> 1;
+    var id = opcode_unpack_operand(h.versions.data[version-1].packed_source).producer;
+    var lane = convert(usize,TemporalWholeWord);
+    execution_check(opcode_move_binding(&h,&moved,10,20,id,lane)
+        && opcode_selected_byte(&h,&moved,10,id-1).producer == id-2
+        && opcode_selected_byte(&h,&moved,10,id+1).producer == id-1
+        && opcode_selected_byte(&h,&moved,20,id+1).producer == id
+        && opcode_memory_before(&h,10,id+1).producer == id, "a moved sample belongs only to its candidate address");
+    execution_check(opcode_move_binding(&h,&moved,20,10,id,lane)
+        && opcode_selected_byte(&h,&moved,10,id+1).producer == id
+        && opcode_selected_byte(&h,&moved,20,id+1).producer == 2
+        && opcode_edit_find(&moved.sample_activity,1).value != 0, "reattach the original writer sample on undo");
+    var other = opcode_unpack_operand(h.versions.data[(h.writer_samples.bindings.data[1] >> 1)-1].packed_source).producer;
+    execution_check(opcode_move_binding(&h,&moved,10,20,other,lane) && opcode_move_binding(&h,&moved,10,20,id,lane),
+        "move both samples out of their recorded byte");
+    var left: usize = 1; var right: usize = 1;
+    for (var before: usize = 2; before <= h.versions.length+2; before++) {
+        execution_check(opcode_selected_byte(&h,&moved,10,before).producer == left
+            && opcode_selected_byte(&h,&moved,20,before).producer == right, "each load reaches its latest attached writer");
+        if before == 2 || before == id || before == other { right = before; } else { left = before; }
+    }
+}
+
 fn temporal_opcode_graph_tests(request: DriverRequest*): void {
+    // Exercise the one-past-end slice at the link limit without allocating a
+    // table of four billion edges. The append must refuse before accessing it.
+    var full: TemporalOpcodeHistory = {limit:2, ..default};
+    var producer = opcode_row(&full,TemporalOpcode.Constant,null,1,0);
+    full.edges.length = OpcodeEdgeLimit;
+    var consumer = opcode_row(&full,TemporalOpcode.Forward,null,1,0);
+    execution_check(consumer == 2 && convert(usize,full.rows.data[consumer-1].first) == OpcodeEdgeLimit,
+        "empty operand slice preserves the final edge offset");
+    opcode_arg(&full,consumer,producer);
+    execution_check(full.failed && !full.occurrence_limit_reached && full.edges.length == OpcodeEdgeLimit && full.rows.data[consumer-1].count == 0,
+        "exhausted edge table refuses the first operand without wrapping");
+    full.edges.length = 0;
+    opcode_history_close(&full);
+    full.limit = 5;
+    var zero = opcode_row(&full,TemporalOpcode.Constant,null,0,0);
+    var byte = opcode_store(&full,null,12,1,0,zero);
+    var wide = opcode_store(&full,null,15,2,0,zero);
+    var load = opcode_row(&full,TemporalOpcode.Load,null,0,11);
+    opcode_record_load_bytes(&full,load,11,8);
+    for (var lane: usize = 0; lane < 8; lane++) {
+        var op = opcode_edge_operand(&full,convert(usize,full.rows.data[load-1].first)+lane);
+        var writer = lane == 1 ? byte : (lane == 4 || lane == 5 ? wide : zero);
+        execution_check(op.producer == writer && op.lane == (writer == zero ? TemporalWholeWord : (lane == 5 ? 1 : 0)),
+            "unaligned scalar load preserves sparse byte producers and lanes");
+    }
+    var overwrite = opcode_store(&full,null,10,8,0,zero);
+    for (var lane: usize = 0; lane < 8; lane++) {
+        var op = opcode_memory_operand(&full,10+lane);
+        execution_check(op.producer == overwrite && op.lane == convert(u32,lane),"wide store fills gaps and replaces equal-value writers");
+    }
+    execution_check(opcode_row(&full,TemporalOpcode.Constant,null,0,0) == 0 && full.occurrence_limit_reached
+        && full.rows.length == full.limit,"occurrence exhaustion preserves the last recorded row");
+    opcode_history_close(&full);
+    opcode_test_writer_sample_ranges();
+    opcode_test_sampled_writer_move();
+    opcode_test_next_birth();
+    opcode_test_displaced_order();
+    opcode_test_frame_parameters();
+    opcode_test_trim_recording();
+    opcode_test_conditional_fill(request,false);
+    opcode_test_conditional_fill(request,true);
+    opcode_test_nested_return(request);
+    opcode_test_new_address_after_relink();
     for (var width: u32 = 4; width <= 8; width += 4) {
         opcode_test_call_order(request, width);
         opcode_test_nested_arm(request, width);
         opcode_test_loop_exit(request, width);
         opcode_test_loop_return(request, width, false);
         opcode_test_loop_return(request, width, true);
-        opcode_test_group_retirement(request, width, false);
-        opcode_test_group_retirement(request, width, true);
+        opcode_test_fast_return_sites(request,width);
+        opcode_test_group_retirement(request, width, false, false);
+        opcode_test_group_retirement(request, width, false, true);
+        opcode_test_fast_exit_convergence(request, width);
+        opcode_test_fast_stream_growth(request, width);
+        opcode_test_group_retirement(request, width, true, false);
         opcode_test_unseen_arm(request, width);
         opcode_test_new_copy_lanes(request, width);
         opcode_test_copy_extent(request, width);
         opcode_test_literal_lifetime(request, width, false);
         opcode_test_literal_lifetime(request, width, true);
         opcode_test_branch_store(request, width);
-        opcode_test_read_window(request, width);
         opcode_test_store_address(request, width);
         opcode_test_store_aliases(request, width);
         opcode_test_vacated_reader(request, width);
@@ -1449,9 +2236,17 @@ fn temporal_opcode_graph_tests(request: DriverRequest*): void {
         opcode_test_store_lifetime(request, width, false);
         for (var engine: usize = 0; engine < 2; engine++) {
             var fast = engine != 0;
+            opcode_test_read_window(request, width, fast);
+            opcode_test_sparse_read_requests(request, width, fast);
+            opcode_test_optional_read(request, width, fast);
             opcode_test_branch_retirement(request, width, fast);
             opcode_test_bulk_lane(request, width, fast);
             opcode_test_write_extent(request, width, fast);
+            if width == 8 {
+                opcode_test_resized_output_prefix(request,fast);
+                opcode_test_read_overlay(request,fast);
+                opcode_test_conditional_stores(request,fast);
+            }
             opcode_test_read_extent(request, width, fast);
             opcode_test_selection(request, width, fast);
             opcode_test_filter(request, width, "examples/base64/main.tower", true, fast);

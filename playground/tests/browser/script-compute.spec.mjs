@@ -102,7 +102,7 @@ test('ordinary Execute replaces an editable compute import on its live Wasm devi
   const out = info.outputPath('compute');
   await mkdir(out,{recursive:true});
   await page.context().route('**/execution-worker.js',async route => {
-    const response = await route.fetch();
+    const response = await route.fetch({maxRetries:1});
     await route.fulfill({response,body:'('+observeCompute+')();\n'+await response.text()});
   });
   await page.addInitScript(() => {

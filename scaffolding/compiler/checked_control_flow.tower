@@ -1,0 +1,115 @@
+import tower;
+import foundation_types;
+import foundation_tags;
+import temporal_opcode_types;
+import .library.control_flow_joins;
+import .library.work_vector;
+import .library.work_vector_types;
+import .library.work_budget_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+
+export fn checked_flow_close(index: CheckedFlowIndex*): void {
+    foreach (var &function in &index.functions) { work_vector_dispose(&function.sites); }
+    work_vector_dispose(&index.functions);
+}
+
+// A return inside a loop can bypass subsequent iterations and the
+// function's fallthrough, including the implicit exit of a void function.
+struct CheckedFlowExits { loop_return: bool; outside_return: bool; }
+fn checked_flow_exits(node: void*, in_loop: bool, exits: CheckedFlowExits*): void {
+    if node == null || (exits.loop_return && exits.outside_return) { return; }
+    var n = sem_get(node);
+    if n.kind == KReturn {
+        if in_loop { exits.loop_return = true; } else { exits.outside_return = true; }
+    }
+    if n.kind == KBlock { foreach (var child in &n.items) { checked_flow_exits(child,in_loop,exits); } }
+    if n.kind == KLoop || n.kind == KIf { checked_flow_exits(n.body,in_loop || n.kind == KLoop,exits); }
+    if n.kind == KIf { checked_flow_exits(n.otherwise,in_loop,exits); }
+}
+
+struct CheckedFlowBuilder { function: CheckedFunctionFlow*; budget: WorkBudget*; failed: bool; }
+fn checked_flow_block(b: CheckedFlowBuilder*, node: void*, next: usize, back: usize, after: usize): usize {
+    if node == null || b.failed { return next; }
+    var n = sem_get(node);
+    if n.kind == KBlock {
+        for (var i = n.items.length; i != 0;) {
+            next = checked_flow_block(b,n.items.data[--i],next,back,after);
+        }
+        return next;
+    }
+    if n.kind == KType || n.kind == KFunction { return next; }
+    var sites = &b.function.sites;
+    if !work_vector_push(sites,b.budget,init(CheckedFlowSite){node:node,..default}) { b.failed = true; return 0; }
+    var id = sites.length;
+    var yes = next; var no = next;
+    if n.kind == KIf {
+        yes = checked_flow_block(b,n.body,next,back,after);
+        no = checked_flow_block(b,n.otherwise,next,back,after);
+    } else {
+        if n.kind == KLoop { yes = checked_flow_block(b,n.body,id,id,next); }
+        if n.kind == KBreak { yes = after; }
+        if n.kind == KContinue { yes = back; }
+        if n.kind == KReturn || n.kind == KTrap { yes = 0; }
+        no = yes;
+    }
+    sites.data[id-1].next = yes;
+    sites.data[id-1].otherwise = no;
+    return id;
+}
+
+export fn checked_flow_prepare(h: TemporalOpcodeHistory*, node: void*): usize {
+    if h.checked == null || node == null { return 0; }
+    var functions = &h.checked.functions;
+    for (var i: usize = 0; i < functions.length; i++) {
+        if functions.data[i].function == node { return functions.data[i].entry == 0 ? 0 : i+1; }
+    }
+    var plan: CheckedFunctionFlow = {function:node,..default};
+    var function = sem_get(node);
+    var body = function.body;
+    var exits: CheckedFlowExits = {outside_return:function.type.scalar == SVoid && function.type.pointers == 0,..default};
+    checked_flow_exits(body,false,&exits);
+    if exits.loop_return && exits.outside_return {
+        var builder: CheckedFlowBuilder = {function:&plan,budget:h.budget,..default};
+        plan.entry = checked_flow_block(&builder,body,0,0,0);
+        var graph: ControlJoinGraph = default; defer control_join_close(&graph);
+        var joins: work_vector(usize) = default; defer work_vector_dispose(&joins);
+        var exit = plan.sites.length;
+        var ok = !builder.failed && control_join_open(&graph,h.budget,exit);
+        for (var i: usize = 0; ok && i < exit; i++) {
+            var site = &plan.sites.data[i];
+            var statement = sem_get(site.node);
+            if statement.kind == KJump {
+                var label = checked_flow_site(&plan,statement.binding);
+                if label == 0 { ok = false; break; }
+                site.next = plan.sites.data[label-1].next;
+                site.otherwise = site.next;
+            }
+            // Both a fallthrough and a jump enter the first statement after
+            // the label. The interpreter consumes no label when jumping.
+            while site.next != 0 && sem_get(plan.sites.data[site.next-1].node).kind == KLabel {
+                site.next = plan.sites.data[site.next-1].next;
+            }
+            while site.otherwise != 0 && sem_get(plan.sites.data[site.otherwise-1].node).kind == KLabel {
+                site.otherwise = plan.sites.data[site.otherwise-1].next;
+            }
+            ok = control_join_link(&graph,h.budget,i,site.next == 0 ? exit : site.next-1,
+                site.otherwise == 0 ? exit : site.otherwise-1);
+        }
+        if !ok || !control_join_solve(&graph,h.budget,&joins) {
+            work_vector_dispose(&plan.sites); h.failed = true; return 0;
+        }
+        for (var i: usize = 0; i < exit; i++) {
+            plan.sites.data[i].join = joins.data[i] == exit ? 0 : joins.data[i]+1;
+        }
+    }
+    if !work_vector_push(functions,h.budget,plan) { work_vector_dispose(&plan.sites); h.failed = true; return 0; }
+    return plan.entry == 0 ? 0 : functions.length;
+}
+
+export fn checked_flow_site(flow: CheckedFunctionFlow*, node: void*): usize {
+    for (var i: usize = 0; i < flow.sites.length; i++) {
+        if flow.sites.data[i].node == node { return i+1; }
+    }
+    return 0;
+}

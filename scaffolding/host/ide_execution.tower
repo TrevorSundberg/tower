@@ -479,6 +479,22 @@ export fn tw_exec_graph_temporal_begin(handle: u32, revision: u32, input: u32, b
         init(SourceSnapshot) { data: bytes, size: length });
 }
 
+export fn tw_exec_graph_temporal_replace(handle: u32, revision: u32, base: u32, input: u32,
+    offset: usize, bytes: u8*, length: usize): bool {
+    return tw_exec_graph_temporal_splice(handle,revision,base,input,offset,length,bytes,length);
+}
+
+export fn tw_exec_graph_temporal_splice(handle: u32, revision: u32, base: u32, input: u32,
+    offset: usize, removed: usize, bytes: u8*, length: usize): bool {
+    var session = ide_execution(handle);
+    if session == null || session.graph_temporal == null { return false; }
+    var graph = session.graph_temporal;
+    if graph.revision != revision || graph.candidate != null { return false; }
+    if graph_prepare_splice(graph,convert(u64,base),convert(u64,input),offset,removed,init(SourceSnapshot){data:bytes,size:length}) { return true; }
+    if graph.candidate != null { execution_session_graph_cancel(session); }
+    return false;
+}
+
 export fn tw_exec_graph_temporal_step(handle: u32, budget: u32): u32 {
     var session = ide_execution(handle);
     if session == null || session.graph_temporal == null || session.graph_temporal.candidate == null { return 0; }
@@ -552,15 +568,44 @@ export fn tw_exec_graph_temporal_preview_output(handle: u32): u8* {
     return run == null || !run.prepared ? null : run.output.data;
 }
 export fn tw_exec_graph_temporal_preview(handle: u32): u8* {
+    return tw_exec_graph_temporal_preview_changes(handle,0);
+}
+export fn tw_exec_graph_temporal_preview_changes(handle: u32, base: u32): u8* {
     var session = ide_execution(handle);
     if session == null || session.graph_temporal == null || !graph_prepare_result(session.graph_temporal) { return null; }
-    return ide_graph_receipt(handle, session.graph_temporal.candidate, session.graph_temporal.accepted, true);
+    return ide_graph_receipt(handle, session.graph_temporal.candidate, session.graph_temporal.accepted, true, base);
 }
 export fn tw_exec_graph_temporal_receipt(handle: u32): u8* {
-    return ide_graph_receipt(handle, ide_graph_accepted(handle), null, false);
+    return ide_graph_receipt(handle, ide_graph_accepted(handle), null, false, 0);
 }
 
-fn ide_graph_receipt(handle: u32, run: GraphTemporalRun*, prior: GraphTemporalRun*, preview: bool): u8* {
+fn ide_graph_write_ranges(out: ByteBuffer*, run: GraphTemporalRun*, prior: GraphTemporalRun*, change: GraphWriteChange*, ranges: usize): usize {
+    var write = &run.writes.data[change.ordinal];
+    if change.ranges_prepared {
+        for (var index: usize = 0; index < change.range_count; index++) {
+            var range = run.output_ranges.data[change.first_range+index];
+            ide_comma(out,ranges); ide_number(out,range.start);
+            ide_text(out,","); ide_number(out,range.start+range.size);
+            ranges++;
+        }
+        return ranges;
+    }
+    var previous = change.previous;
+    var common = prior != null && change.before && previous.stream == write.stream ? previous.length : 0;
+    var i: usize = 0;
+    var end = write.length;
+    while i < end {
+        if i < common && run.output.data[write.offset+i] == prior.output.data[previous.offset+i] { i++; continue; }
+        ide_comma(out, ranges); ide_number(out, write.offset + i);
+        i++;
+        while i < end && (i >= common || run.output.data[write.offset+i] != prior.output.data[previous.offset+i]) { i++; }
+        ide_text(out, ","); ide_number(out, write.offset + i);
+        ranges++;
+    }
+    return ranges;
+}
+
+fn ide_graph_receipt(handle: u32, run: GraphTemporalRun*, prior: GraphTemporalRun*, preview: bool, base: u32): u8* {
     if run == null { return "null"; }
     var out = &ide_state().execution;
     var graph = ide_execution(handle).graph_temporal;
@@ -581,17 +626,34 @@ fn ide_graph_receipt(handle: u32, run: GraphTemporalRun*, prior: GraphTemporalRu
         ide_field(out, "newGuestSlots", run.repair.new_guest_slots);
         ide_field(out, "newMemorySlots", run.repair.new_byte_slots);
         ide_field(out, "checkedArmTasks", run.repair.arm_tasks);
-        ide_field(out, "operandEdges", preview && run.repair.resized ? run.repair.edges.length : h.edges.length);
+        ide_field(out, "operandEdges", opcode_view_edge_total(h,preview ? &run.repair : null));
         ide_field(out, "indexBytes", opcode_index_bytes(h));
-        if preview && run.repair.moved.versions.length != 0 {
+        if preview && run.repair.moved.opened {
             ide_field(out, "stagedVersionBytes", run.repair.moved.bytes.capacity*sizeof(TemporalByteVersion)
-                + run.repair.moved.versions.capacity*sizeof(TemporalVersionLink));
+                + run.repair.moved.predecessors.entries.capacity*sizeof(TemporalEditRow)
+                + run.repair.moved.predecessors.buckets.capacity*sizeof(usize)
+                + run.repair.moved.sample_activity.entries.capacity*sizeof(TemporalEditRow)
+                + run.repair.moved.sample_activity.buckets.capacity*sizeof(usize)
+                + run.repair.moved.heads.entries.capacity*sizeof(TemporalEditRow)
+                + run.repair.moved.heads.buckets.capacity*sizeof(usize));
         }
-        if !preview && run.had_prior { ide_field(out, "memoryBytesChanged", run.repair.memory_bytes_changed); }
+        if !preview && run.had_prior {
+            ide_field(out, "memoryBytesChanged", run.repair.memory_bytes_changed);
+            ide_field(out, "publicationMapRowsScanned", run.repair.publication_map_scan);
+        }
         ide_field(out, "recorderRowsChecked", run.repair.inspected);
+        ide_field(out, "inputReadProbes", run.input_read_probes);
+        ide_field(out, "initialVersionIndexCopyBytes", run.repair.moved.initial_copy_bytes);
+        ide_field(out, "relocationWriterProbes", run.repair.moved.relocation_writer_probes);
+        ide_field(out, "writerSampleProbes", run.repair.moved.probes.samples);
+        ide_field(out, "writerAddressProbes", run.repair.moved.probes.addresses);
+        ide_field(out, "reachingWriterProbes", run.repair.moved.probes.reaching);
+        ide_field(out, "stagedVersionPredecessors", preview ? run.repair.moved.predecessors.entries.length : run.repair.moved.published_predecessors);
         ide_field(out, "consumerEdgesChecked", run.repair.edges_checked);
         ide_field(out, "changedInputBytes", run.repair.changed_bytes);
         ide_field(out, "recorderDispatches", run.repair.recorder_dispatches);
+        ide_field(out, "fixedWriteBytesChecked", run.output_bytes_checked);
+        ide_field(out, "resizedWriteBytesChecked", run.resized_output_bytes_checked);
         ide_field(out, "recordingTasks", ide_execution(handle).fast_opcodes && !run.had_prior ? convert(usize, graph.machine.steps) : run.repair.tasks);
     }
     ide_field(out, "revision", convert(usize, graph.revision));
@@ -612,8 +674,12 @@ fn ide_graph_receipt(handle: u32, run: GraphTemporalRun*, prior: GraphTemporalRu
     ide_require(host_json_unsigned(out, run.result));
     ide_text(out, run.result_changed ? "\",\"resultChanged\":true" : "\",\"resultChanged\":false");
     ide_text(out, run.truncated ? ",\"truncated\":true" : ",\"truncated\":false");
+    var matching = base != 0 && prior != null && convert(u64,base) == prior.input.file.identity;
+    var count = run.writes.length;
+    if matching && run.borrowed_writes { ide_field(out,"writeBase",convert(usize,base)); count = 0; }
+    if matching && run.borrowed_output { ide_field(out,"outputBase",convert(usize,base)); }
     ide_text(out, ",\"writes\":[");
-    for (var i: usize = 0; i < run.writes.length; i++) {
+    for (var i: usize = 0; i < count; i++) {
         var write = &run.writes.data[i];
         ide_comma(out, i);
         ide_text(out, "{\"stream\":");
@@ -642,6 +708,11 @@ fn ide_graph_receipt(handle: u32, run: GraphTemporalRun*, prior: GraphTemporalRu
                 ide_key(out, "previousSpan"); ide_trace_span(out, change.previous.node);
             }
         }
+        if preview && change.after && run.writes.data[change.ordinal].stream == 2 {
+            ide_text(out,",\"stderrEdges\":[");
+            ide_graph_write_ranges(out,run,prior,change,0);
+            ide_text(out,"]");
+        }
         ide_text(out, "}");
     }
     if !preview { ide_text(out, "]}"); return ide_result(out); }
@@ -651,17 +722,7 @@ fn ide_graph_receipt(handle: u32, run: GraphTemporalRun*, prior: GraphTemporalRu
         if !change.after { continue; }
         var write = &run.writes.data[change.ordinal];
         if write.stream != 1 { continue; }
-        var previous = change.previous;
-        var common = prior != null && change.before && previous.stream == 1 ? previous.length : 0;
-        var i: usize = 0;
-        while i < write.length {
-            if i < common && run.output.data[write.offset+i] == prior.output.data[previous.offset+i] { i++; continue; }
-            ide_comma(out, ranges); ide_number(out, write.offset + i);
-            i++;
-            while i < write.length && (i >= common || run.output.data[write.offset+i] != prior.output.data[previous.offset+i]) { i++; }
-            ide_text(out, ","); ide_number(out, write.offset + i);
-            ranges++;
-        }
+        ranges = ide_graph_write_ranges(out,run,prior,change,ranges);
     }
     ide_text(out, "]}");
     return ide_result(out);
@@ -708,6 +769,7 @@ fn ide_opcode_rows(h: TemporalOpcodeHistory*, candidate: GraphTemporalRun*, firs
     if size > convert(usize, count) { size = convert(usize, count); }
     if size > convert(usize, IdeOpcodeRowPage) { size = convert(usize, IdeOpcodeRowPage); }
     var cursor = opcode_view_cursor(candidate, start+1);
+    var logical = opcode_view_first(h,candidate == null ? null : &candidate.repair,start);
     var out = &ide_state().execution;
     ide_assign(out, "[");
     for (var i: usize = 0; i < size; i++) {
@@ -724,7 +786,8 @@ fn ide_opcode_rows(h: TemporalOpcodeHistory*, candidate: GraphTemporalRun*, firs
         ide_field(out, "invocation", row.invocation); ide_field(out, "allocation", row.allocation);
         ide_field(out, "control", row.control); ide_field(out, "previousEffect", row.previous_effect);
         ide_field(out, "detail", row.detail); ide_field(out, "address", row.address); ide_field(out, "operation", row.operation);
-        ide_field(out, "firstEdge", row.first); ide_field(out, "edgeCount", row.count);
+        ide_field(out, "firstEdge", row.count == 0 ? 0 : logical); ide_field(out, "edgeCount", convert(usize,row.count));
+        logical += convert(usize,row.count);
         ide_text(out, ",\"value\":\""); ide_require(host_json_unsigned(out, row.value)); ide_text(out, "\"");
         ide_key(out, "source"); ide_trace_span(out, row.node);
         ide_text(out, "}");
@@ -733,24 +796,35 @@ fn ide_opcode_rows(h: TemporalOpcodeHistory*, candidate: GraphTemporalRun*, firs
 }
 
 fn ide_opcode_edges(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, first: u32, count: u32): u8* {
-    var edges = r != null && r.resized ? &r.edges : &h.edges;
+    var total = opcode_view_edge_total(h,r);
     var start = convert(usize, first);
-    if start >= edges.length { return "[]"; }
-    var size = edges.length-start;
+    if start >= total { return "[]"; }
+    var size = total-start;
     if size > convert(usize, count) { size = convert(usize, count); }
     if size > convert(usize, IdeOpcodeEdgePage) { size = convert(usize, IdeOpcodeEdgePage); }
-    var rebind = r != null && !r.resized && r.selections.length != 0;
-    var which: usize = rebind ? opcode_view_selection(r, edges.data[start].consumer) : 0;
+    var block: usize = 0;
+    var end = h.edge_blocks.length+1;
+    while end-block > 1 {
+        var mid = block+(end-block)/2;
+        if opcode_view_first(h,r,mid*OpcodeEdgeBlockRows) <= start { block = mid; }
+        else { end = mid; }
+    }
+    var id = block*OpcodeEdgeBlockRows+1;
+    var argument = start-opcode_view_first(h,r,id-1);
+    var which: usize = r == null ? 0 : opcode_view_selection(r,id);
+    var operands = opcode_view_count(h,r,id,which);
     var out = &ide_state().execution;
     ide_assign(out, "[");
     for (var i: usize = 0; i < size; i++) {
-        var edge = &edges.data[start+i];
-        if rebind {
-            while which < r.selections.length && r.selections.data[which].row < edge.consumer { which++; }
+        while argument >= operands {
+            argument -= operands;
+            if r != null && which < r.selections.length && r.selections.data[which].row == id { which++; }
+            id++;
+            operands = opcode_view_count(h,r,id,which);
         }
-        var operand = opcode_view_operand(h, r, edge, start+i, which);
+        var operand = opcode_view_operand(h,r,id,argument++,which);
         ide_comma(out, i); ide_text(out, "{\"producer\":"); ide_number(out, operand.producer);
-        ide_field(out, "consumer", edge.consumer);
+        ide_field(out, "consumer", id);
         ide_field(out, "lane", convert(usize, operand.lane)); ide_text(out, "}");
     }
     ide_text(out, "]"); return ide_result(out);

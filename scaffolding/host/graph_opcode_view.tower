@@ -1,6 +1,7 @@
 import tower;
 import .compiler.execution_graph_temporal;
 import .compiler.temporal_opcode_repair;
+import .compiler.temporal_opcodes;
 import .compiler.temporal_opcode_types;
 
 // Prepared edits have sorted selections and, on a resized write, new operand
@@ -14,33 +15,54 @@ fn opcode_view_selection(r: TemporalOpcodeRepair*, id: usize): usize {
     return lo;
 }
 
-fn opcode_view_edge_start(r: TemporalOpcodeRepair*, id: usize): usize {
-    var lo: usize = 0; var hi = r.edges.length;
-    while lo < hi {
-        var mid = lo+(hi-lo)/2;
-        if r.edges.data[mid].consumer < id { lo = mid+1; } else { hi = mid; }
-    }
-    return lo;
+fn opcode_view_edge_total(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): usize {
+    var count = convert(u32,h.edges.length-h.unused_edges);
+    if r != null && r.resized { count += r.selections.data[r.selections.length-1].edge_delta; }
+    return convert(usize,count);
 }
 
-struct OpcodeViewCursor { selection: usize; edge: usize; }
+// Logical pages contain only live operand slots, in row ID order. Seeking to
+// a row touches logarithmically many block sums and at most 63 row counts.
+fn opcode_view_first(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, row_index: usize): usize {
+    var blocks = row_index/OpcodeEdgeBlockRows;
+    var sum = convert(u32,opcode_block_edges(h,blocks));
+    for (var i = blocks*OpcodeEdgeBlockRows; i < row_index; i++) { sum += h.rows.data[i].count; }
+    if r != null && r.resized {
+        var next = opcode_view_selection(r,row_index+1);
+        if next != 0 { sum += r.selections.data[next-1].edge_delta; }
+    }
+    return convert(usize,sum);
+}
+
+fn opcode_view_count(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, which: usize): usize {
+    var row = &h.rows.data[id-1];
+    if r != null && r.resized && row.kind == TemporalOpcode.Write
+        && which < r.selections.length && r.selections.data[which].row == id {
+        return opcode_selection_prefix(row)+convert(usize,opcode_candidate_value(h,r,id));
+    }
+    return convert(usize,row.count);
+}
+
+struct OpcodeViewCursor { selection: usize; }
 
 fn opcode_view_cursor(candidate: GraphTemporalRun*, id: usize): OpcodeViewCursor {
     if candidate == null { return default; }
     var r = &candidate.repair;
-    return { selection: opcode_view_selection(r, id), edge: r.resized ? opcode_view_edge_start(r, id) : 0 };
+    return { selection: opcode_view_selection(r, id) };
 }
 
 fn opcode_view_row(h: TemporalOpcodeHistory*, candidate: GraphTemporalRun*, id: usize,
     cursor: OpcodeViewCursor*): TemporalOccurrence {
     var r: TemporalOpcodeRepair* = candidate == null ? null : &candidate.repair;
     var row = h.rows.data[id-1];
-    if r != null && r.values.length != 0 {
-        row.value = r.values.data[id-1];
+    if r != null && r.edits.entries.length != 0 {
+        row.value = opcode_candidate_value(h,r,id);
         if row.called != null { row.detail = opcode_call_detail(r, id, row.detail); }
         row.dormant = opcode_dormant(&row, r, id);
-        if r.previous_effects.length != 0 { row.previous_effect = r.previous_effects.data[id-1]; }
+        var effect = opcode_edit_find(&r.previous_effects,id);
+        if effect != null { row.previous_effect = convert(usize,effect.value); }
         if cursor.selection < r.selections.length && r.selections.data[cursor.selection].row == id {
+            row.count = convert(u32,opcode_view_count(h,r,id,cursor.selection));
             opcode_select_location(&row, &r.selections.data[cursor.selection]); cursor.selection++;
         }
         if !row.dormant && row.kind == TemporalOpcode.StdinObservation {
@@ -51,25 +73,13 @@ fn opcode_view_row(h: TemporalOpcodeHistory*, candidate: GraphTemporalRun*, id: 
         if !row.dormant && (row.kind == TemporalOpcode.InputByte || row.kind == TemporalOpcode.RetainedByte) {
             graph_opcode_input_lane(candidate, h, &row);
         }
-        if r.resized {
-            var end = opcode_view_edge_start(r, id+1);
-            row.count = end-cursor.edge;
-            row.first = row.count == 0 ? 0 : cursor.edge;
-            cursor.edge = end;
-        }
     }
     return row;
 }
 
-fn opcode_view_operand(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, edge: TemporalUse*,
-    at: usize, selection: usize): TemporalOperand {
-    if r != null && !r.resized && selection < r.selections.length {
-        var chosen = &r.selections.data[selection];
-        if chosen.row == edge.consumer {
-            var row = &h.rows.data[edge.consumer-1];
-            var begin = row.first+opcode_selection_prefix(row);
-            if at >= begin { return r.sources.data[chosen.first+at-begin]; }
-        }
-    }
-    return edge.operand;
+fn opcode_view_operand(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize,
+    argument: usize, selection: usize): TemporalOperand {
+    var row = &h.rows.data[id-1];
+    var chosen = r != null && selection < r.selections.length && r.selections.data[selection].row == id;
+    return opcode_selected_operand(h,r,row,chosen ? &r.selections.data[selection] : null,argument);
 }

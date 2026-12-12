@@ -8,6 +8,7 @@ export function observeTemporalGraph() {
     constructor(...args) {
       super(...args);
       this.addEventListener('message', ({data}) => {
+        if (data.backend === 'fast' && data.optimizedFoundation) window.packedFoundation = data.optimizedFoundation;
         if (data.backend === 'interpreter' && data.stream?.mode === 'wholeProgramTemporal' &&
             data.result?.status === 'done') window.temporalGraphTrace = data.trace;
       });
@@ -15,8 +16,6 @@ export function observeTemporalGraph() {
   };
 }
 
-// Whole-program history belongs to Graph. The other two backends execute the
-// same input independently and expose their ordinary output and artifacts.
 export function expectGraphWork(receipt, mode) {
   expect(receipt).toMatchObject({mode:'wholeProgramTemporal',executionMode:mode,retained:mode !== 'fresh'});
   if (mode === 'noop') {
@@ -26,13 +25,17 @@ export function expectGraphWork(receipt, mode) {
   else expect(receipt.reusedSteps).toBeGreaterThan(0);
 }
 
-export async function expectPlainBackends(page) {
-  for (const id of ['fast-output','llvm-output']) {
-    const pane = page.locator('#'+id);
-    await expect(pane).toHaveAttribute('title','Full run · temporal receipts are supplied by Graph');
-    expect(await pane.getAttribute('data-stream')).toBeNull();
-    await expect(pane.locator('mark')).toHaveCount(0);
-  }
+export async function expectBackendReceipts(page) {
+  const fast = page.locator('#fast-output');
+  await expect(fast).toHaveAttribute('title', /^Whole-program temporal/);
+  const receipt = JSON.parse(await fast.getAttribute('data-stream'));
+  expect(receipt).toMatchObject({mode:'wholeProgramTemporal',backend:'fast',version:2});
+  const seen = await fast.locator('mark.stdout-change').evaluateAll(marks => marks.map(mark => Number(mark.dataset.occurrence)));
+  for (const id of seen) expect(receipt.effects).toContainEqual(expect.objectContaining({stream:1,occurrence:id}));
+  const llvm = page.locator('#llvm-output');
+  await expect(llvm).toHaveAttribute('title','Full run · no temporal output receipt');
+  expect(await llvm.getAttribute('data-stream')).toBeNull();
+  await expect(llvm.locator('mark')).toHaveCount(0);
 }
 
 // The narrow layout stacks panes vertically. A user must be able to scroll
@@ -103,18 +106,6 @@ export async function importLegacyScript(page) {
   await page.locator('#file').setInputFiles({name:'saved.zip', mimeType:'application/zip',
     buffer:Buffer.from(await exportProject(project).arrayBuffer())});
   await expect(page.locator('#project-kind option:checked')).toHaveText('Saved script host');
-}
-
-// Open an archive with the legacy descriptor before observing worker startup.
-// A fresh page in the same context subsequently reads this saved project.
-export async function saveLegacyScript(context) {
-  const page = await context.newPage();
-  try {
-    await page.goto('/');
-    await expect(page.locator('#status')).toContainText('Complete');
-    await importLegacyScript(page);
-    await expect(page.locator('#execution-output')).toHaveText('Host started\n');
-  } finally { await page.close(); }
 }
 
 export async function savedSource(page) { return (await savedProject(page))?.files[0].text; }

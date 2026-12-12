@@ -35,16 +35,18 @@ async function receive(event) {
   const temporal = event.data.scriptProgram;
   const whole = event.data.wholeProgramTemporal === true;
   const graphVersion = event.data.graphTemporalVersion ?? 2;
-  if (whole && backend === 'interpreter' && graphVersion !== 2) {
-    postMessage({id,backend,error:'Unsupported Graph temporal version'});
+  const temporalInterpreter = whole && (backend === 'interpreter' || backend === 'fast');
+  const interpreterName = backend === 'fast' ? 'Fast' : 'Graph';
+  if (temporalInterpreter && graphVersion !== 2) {
+    postMessage({id,backend,error:`Unsupported ${interpreterName} temporal version`});
     return;
   }
   const changedCompiler = useCompiler(compiler);
   const streamKey = event.data.wholeProgramTemporal === false ? undefined : event.data.streamKey;
-  const graphKey = whole && backend === 'interpreter' && streamKey !== undefined
-    ? JSON.stringify([streamKey, graphVersion, entry, library, pointerBytes, files?.[0]?.text ?? source, drive, builtins, foundation, bedrock]) : null;
+  const graphKey = temporalInterpreter && streamKey !== undefined
+    ? JSON.stringify([backend, streamKey, graphVersion, entry, library, pointerBytes, files?.[0]?.text ?? source, drive, builtins, foundation, bedrock]) : null;
   if (!changedCompiler && graphInput?.key === graphKey && !graphInput.session.matches(event.data.displayedStreamId)) {
-    postMessage({id,backend,error:'No matching displayed Graph input revision'});
+    postMessage({id,backend,error:`No matching displayed ${interpreterName} input revision`});
     return;
   }
   if (graphInput && (changedCompiler || (command !== 'warm' && graphInput.key !== graphKey))) {
@@ -69,7 +71,7 @@ async function receive(event) {
   let admitted = false, recording = false;
   let fullRunReason = 'no eligible byte-group instrumentation';
   function finishStream(result) {
-    if (whole && result.status === 'done') return {streamStatus:'Full run · temporal receipts are supplied by Graph'};
+    if (whole && result.status === 'done') return {streamStatus:'Full run · no temporal output receipt'};
     if (result.status === 'done' && streamKey !== undefined && !admitted)
       return {streamStatus:'Full run · ' + (fullRunReason)};
     if (!recording || result.status !== 'done' || result.outputTruncated) return {};
@@ -104,7 +106,7 @@ async function receive(event) {
   try {
     if (whole && (temporal || testMode || Object.keys(inputs).length || liveComputeProject(event.data.shaderPackage)))
       throw Error('Whole-program temporal stdin requires an ordinary source program without external devices or objects');
-    if (whole && backend === 'interpreter' && graphKey === null) throw Error('Missing temporal program identity');
+    if (temporalInterpreter && graphKey === null) throw Error('Missing temporal program identity');
     requireTowerShaderSources(drive);
     if (liveComputeProject(event.data.shaderPackage)) {
       if (backend !== 'llvm' || temporal) throw Error('Editable compute imports require WebAssembly with script recording off');
@@ -227,7 +229,7 @@ async function receive(event) {
       return {...result, script:programRecording.publish()};
     };
     if (backend === 'interpreter' || backend === 'fast') {
-      if (backend === 'fast') {
+      if (backend === 'fast' && !graphInput) {
         const prebuilt = optimize && bundle?.fast;
         // LLVM consumes canonical text in this worker's fixed builtin environment.
         // Keep its last successful lowering. Each run still owns a new machine.
@@ -280,9 +282,9 @@ async function receive(event) {
         send({bytecode:artifact.bytecode,disassembly:artifact.disassembly,cache:artifact.cache,timings});
       }
       if (!await permitExecution(event, formatted?.graphics)) return;
-      if (whole && backend === 'interpreter') {
+      if (temporalInterpreter) {
         const displayed = graphInput ? event.data.displayedStreamId : undefined;
-        graphInput ??= {tower,handle,key:graphKey,formatted,session:tower.openGraphInput(handle,id)};
+        graphInput ??= {tower,handle,key:graphKey,formatted,session:tower.openGraphInput(handle,id,{fast:backend === 'fast'})};
         const session = graphInput.session;
         try {
           const start = performance.now();

@@ -32,6 +32,7 @@ var FMString: usize = 18;
 var FMGlobalLoad: usize = 23;
 var FMDirectCall: usize = 15;
 var FMIndirectCall: usize = 25;
+var FMCheckFunction: usize = 26;
 var FMWideInstruction: usize = 255;
 
 struct FMFunction {
@@ -79,10 +80,14 @@ struct FMActivation {
     preserve_error_offset: bool;
 }
 
-struct FMGuard { depth: usize; join: usize; previous: usize; }
+struct FMCallCount { invocation: usize; site: void*; ordinal: usize; }
+struct FMGuard { depth: usize; join: usize; previous: usize; pc: usize; }
+struct FMJoinSlot { pc: usize; slot: usize; }
 
 struct FMRecording {
+    call_counts: work_vector(FMCallCount);
     joins: work_vector(usize);
+    merge_slots: work_vector(FMJoinSlot);
     guards: work_vector(FMGuard);
     current_node: void*;
     sites: work_vector(void*);

@@ -127,9 +127,12 @@ if (fullDeployment) prepareArgs.push('--first-edit');
 tool(packager, prepareArgs, {stdio:'inherit'});
 if (fullDeployment) {
   const {collectFirstEdit} = await import('./package-first-edit.mjs');
-  await collectFirstEdit();
   const {packageShaders} = await import('./package-shaders.mjs');
-  await packageShaders(dist, builtinModules);
+  // Both consumers read the prepared reactors. The browser writes compiler
+  // objects and the shader packager writes the example catalog and archives.
+  const results = await Promise.allSettled([collectFirstEdit(), packageShaders(dist, builtinModules)]);
+  const failures = results.filter(result => result.status === 'rejected').map(result => result.reason);
+  if (failures.length) throw new AggregateError(failures, 'Could not finish packaging the site');
   tool(packager, [toolPath(dist)], {stdio:'inherit'});
 }
 console.log(`Static playground built: ${dist} (LLVM module ${llvm ? 'included' : 'not built'})`);

@@ -1,0 +1,122 @@
+import tower;
+import temporal_opcode_types;
+import .library.work_vector;
+
+// Stable IDs increase during recording, even when a new arm is placed
+// between older occurrences. Coalesce adjacent children of the same guard.
+// A packed exit can transfer older children between two guards.
+fn opcode_control_group(h: TemporalOpcodeHistory*, guard: usize): usize {
+    var groups = &h.children.groups;
+    var hi = groups.length;
+    if hi == 0 || guard > convert(usize,groups.data[hi-1].guard) { return hi; }
+    var recent = h.children.recent_group;
+    if recent < hi && guard == convert(usize,groups.data[recent].guard) { return recent; }
+    if guard == convert(usize,groups.data[hi-1].guard) { return hi-1; }
+    var lo: usize = 0;
+    while lo < hi {
+        var mid = lo+(hi-lo)/2;
+        if convert(usize,groups.data[mid].guard) < guard { lo = mid+1; } else { hi = mid; }
+    }
+    return lo;
+}
+
+fn opcode_control_head(h: TemporalOpcodeHistory*, guard: usize): u32 {
+    var at = opcode_control_group(h,guard);
+    var groups = &h.children.groups;
+    return at < groups.length && convert(usize,groups.data[at].guard) == guard ? groups.data[at].first : 0;
+}
+
+fn opcode_control_span(h: TemporalOpcodeHistory*, first: u32, last: u32, next: u32): u32 {
+    var spans = &h.children.spans;
+    var value = init(TemporalControlSpan){first:first,last:last,next:next};
+    var free = h.children.free_span;
+    if free != 0 {
+        var slot = &spans.data[convert(usize,free)-1];
+        h.children.free_span = slot.next;
+        *slot = value;
+        return free;
+    }
+    if spans.length == OpcodeEdgeLimit || !work_vector_push(spans,h.budget,value) { return 0; }
+    return convert(u32,spans.length);
+}
+
+fn opcode_control_unlink(h: TemporalOpcodeHistory*, group: TemporalControlGroup*, previous: u32, index: u32): void {
+    var spans = &h.children.spans;
+    var slot = &spans.data[convert(usize,index)-1];
+    if previous == 0 { group.first = slot.next; } else { spans.data[convert(usize,previous)-1].next = slot.next; }
+    if group.last == index { group.last = previous; }
+    slot.next = h.children.free_span;
+    h.children.free_span = index;
+}
+
+fn opcode_control_add(h: TemporalOpcodeHistory*, guard: usize, id: usize): bool {
+    if guard == 0 || !h.children.enabled { return true; }
+    if id > OpcodeEdgeLimit || guard > OpcodeEdgeLimit { return false; }
+    var value = convert(u32,id);
+    var groups = &h.children.groups;
+    var at = opcode_control_group(h,guard);
+    if at == groups.length || groups.data[at].guard != convert(u32,guard) {
+        if !work_vector_reserve(groups,h.budget,groups.length+1) { return false; }
+        copy(groups.data+at+1,groups.data+at,(groups.length-at)*sizeof(TemporalControlGroup));
+        groups.length++;
+        groups.data[at] = {guard:convert(u32,guard),..default};
+    }
+    h.children.recent_group = at;
+    var group = &groups.data[at];
+    var spans = &h.children.spans;
+    var previous: u32 = 0; var next = group.first;
+    if group.last != 0 && spans.data[convert(usize,group.last)-1].last < value {
+        previous = group.last; next = 0;
+    } else {
+        while next != 0 && spans.data[convert(usize,next)-1].last < value {
+            previous = next; next = spans.data[convert(usize,next)-1].next;
+        }
+    }
+    if next != 0 && spans.data[convert(usize,next)-1].first <= value { return true; }
+    var joins_next = next != 0 && spans.data[convert(usize,next)-1].first-1 == value;
+    if previous != 0 && spans.data[convert(usize,previous)-1].last == value-1 {
+        spans.data[convert(usize,previous)-1].last = joins_next ? spans.data[convert(usize,next)-1].last : value;
+        if joins_next { opcode_control_unlink(h,group,previous,next); }
+    } else { if joins_next {
+        spans.data[convert(usize,next)-1].first = value;
+    } else {
+        var index = opcode_control_span(h,value,value,next);
+        if index == 0 { return false; }
+        if previous == 0 { group.first = index; } else { spans.data[convert(usize,previous)-1].next = index; }
+        if next == 0 { group.last = index; }
+    } }
+    return true;
+}
+
+fn opcode_control_transfer(h: TemporalOpcodeHistory*, id: usize, guard: usize): bool {
+    var row = &h.rows.data[id-1];
+    if row.control == guard { return true; }
+    if row.control != 0 {
+        var at = opcode_control_group(h,row.control);
+        if at == h.children.groups.length { return false; }
+        var group = &h.children.groups.data[at];
+        if convert(usize,group.guard) != row.control { return false; }
+        var previous: u32 = 0; var index = group.first;
+        var spans = &h.children.spans;
+        while index != 0 && convert(usize,spans.data[convert(usize,index)-1].last) < id {
+            previous = index; index = spans.data[convert(usize,index)-1].next;
+        }
+        if index == 0 { return false; }
+        var slot = spans.data[convert(usize,index)-1];
+        var value = convert(u32,id);
+        if value < slot.first { return false; }
+        if slot.first == slot.last { opcode_control_unlink(h,group,previous,index); }
+        else { if value == slot.first { spans.data[convert(usize,index)-1].first++; }
+        else { if value == slot.last { spans.data[convert(usize,index)-1].last--; }
+        else {
+            var right = opcode_control_span(h,value+1,slot.last,slot.next);
+            if right == 0 { return false; }
+            spans.data[convert(usize,index)-1].last = value-1;
+            spans.data[convert(usize,index)-1].next = right;
+            if group.last == index { group.last = right; }
+        } } }
+    }
+    if !opcode_control_add(h,guard,id) { return false; }
+    row.control = guard;
+    return true;
+}

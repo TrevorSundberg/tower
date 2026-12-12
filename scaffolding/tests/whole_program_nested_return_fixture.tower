@@ -1,0 +1,26 @@
+import tower;
+import library.platform;
+
+fn visit(data: u8*, size: usize, result: u8): u8 {
+    var index: usize = 0;
+    loop {
+        if index == size { break; }
+        if data[index] == 88 {
+            if index != 0 { return result; }
+        }
+        if data[index] == 35 { jump(tail); }
+        platform_write(2,&data[index],1);
+        index++;
+    }
+    label(tail);
+    var end: u8 = 33;
+    platform_write(2,&end,1);
+    return result;
+}
+
+var bytes: u8[8];
+var count = platform_read(0,&bytes[0],sizeof(decltype(bytes)));
+if count >= 0 {
+    var answer = visit(&bytes[0],convert(usize,count),65);
+    platform_write(1,&answer,1);
+}

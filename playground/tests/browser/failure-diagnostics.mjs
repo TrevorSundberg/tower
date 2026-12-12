@@ -16,7 +16,8 @@ function displayedExecution() {
       let stream, streamError;
       try { stream = JSON.parse(pane.dataset.stream || 'null'); }
       catch (error) { streamError = error.message; }
-      return {id, outputPrefix:output.slice(0,96), outputLength:output.length, streamError,
+      const error = pane.parentElement.querySelector('.runner-error:not([hidden])')?.textContent;
+      return {id, outputPrefix:output.slice(0,96), outputLength:output.length, streamError, error,
         revision:stream?.revision, previousRevision:stream?.previousRevision,
         executed:stream?.newSteps, reused:stream?.reusedSteps};
     }),

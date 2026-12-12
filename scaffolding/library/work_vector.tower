@@ -14,9 +14,7 @@ fn work_vector_reserve(T: type, value: work_vector(T)*, budget: WorkBudget*, nee
 }
 
 fn work_vector_reserve_result(T: type, value: work_vector(T)*, budget: WorkBudget*, needed: usize): WorkBudgetError {
-    if value == null || value.length > value.capacity
-        || (value.data != null && value.reservation.owner != budget) { return WorkBudgetError.Invalid; }
-    if needed <= value.capacity { return WorkBudgetError.None; }
+    if value == null { return WorkBudgetError.Invalid; }
     return work_buffer_vector_reserve(bits(u8**, &value.data), value.length, &value.capacity,
         &value.reservation, budget, needed, sizeof(T), alignof(T));
 }

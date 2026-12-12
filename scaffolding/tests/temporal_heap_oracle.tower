@@ -63,7 +63,7 @@ fn heap_producers(run: GraphTemporalRun*): void {
                 execution_check(born < 3, "three heap births");
                 births[born++] = i+1;
             } else {
-                execution_check(deaths < born && row.count == 1 && h.edges.data[row.first].operand.producer == births[deaths++],
+                execution_check(deaths < born && row.count == 1 && opcode_edge_operand(h,convert(usize,row.first)).producer == births[deaths++],
                     "free closes the correct heap birth");
             }
         }
@@ -74,7 +74,7 @@ fn heap_producers(run: GraphTemporalRun*): void {
                 execution_check(born == 2 && row.count == 1
                     && row.address == h.rows.data[births[0]-1].detail+copied
                     && row.detail == h.rows.data[births[1]-1].detail+copied
-                    && h.edges.data[row.first].operand.producer == before_growth[copied], "realloc preserves each initialized source version");
+                    && opcode_edge_operand(h,convert(usize,row.first)).producer == before_growth[copied], "realloc preserves each initialized source version");
                 grown_bytes[copied] = i+1;
             }
             copied++;
@@ -86,7 +86,7 @@ fn heap_producers(run: GraphTemporalRun*): void {
         var wanted = h.input.data[lane];
         if moved < width { right[lane] = i+1; before_growth[2+lane] = i+1; }
         else { wanted = lane == 0 ? h.input.data[1] : right[lane-1]; before_growth[lane] = i+1; }
-        execution_check(h.edges.data[row.first].operand.producer == wanted && wanted < row.operation,
+        execution_check(opcode_edge_operand(h,convert(usize,row.first)).producer == wanted && wanted < row.operation,
             "overlap consumed an unexpected source version");
         moved++;
     }
@@ -97,14 +97,14 @@ fn heap_producers(run: GraphTemporalRun*): void {
         && marker.address == h.rows.data[births[0]-1].detail && births[0] != births[2],
         "same physical address in distinct allocation lifetimes");
     execution_check(out.count == 3+8 && marker.count == 3+1, "write argument and byte edges");
-    for (var i: usize = 0; i < out.count-3; i++) {
-        if i != 1 && i != 2 { execution_check(h.edges.data[out.first+3+i].operand.producer == grown_bytes[i],
+    for (var i: usize = 0; i < convert(usize,out.count)-3; i++) {
+        if i != 1 && i != 2 { execution_check(opcode_edge_operand(h,convert(usize,out.first)+3+i).producer == grown_bytes[i],
             "untouched output byte retains the realloc transfer"); }
     }
-    var lo = h.edges.data[out.first+3+1].operand;
-    var hi = h.edges.data[out.first+3+2].operand;
+    var lo = opcode_edge_operand(h,convert(usize,out.first)+3+1);
+    var hi = opcode_edge_operand(h,convert(usize,out.first)+3+2);
     var alias = &h.rows.data[lo.producer-1];
-    var final_store = h.edges.data[marker.first+3].operand.producer;
+    var final_store = opcode_edge_operand(h,convert(usize,marker.first)+3).producer;
     execution_check(lo.producer == hi.producer && lo.lane == 0 && hi.lane == 1
         && alias.kind == TemporalOpcode.Store && alias.detail == out.address+1 && alias.allocation == births[1]
         && h.rows.data[final_store-1].kind == TemporalOpcode.Store && h.rows.data[final_store-1].allocation == births[2],
@@ -270,7 +270,7 @@ fn heap_revisions(req: DriverRequest*, source: u8*, width: u32, engine: HeapEngi
             execution_check(heap_marker_order(run, &marker_row), "marker consumes the preceding write");
             if retirement && fast {
                 if rev != 0 { execution_check(heap_fast_tail_reused(&session, run, removed.occurrence), "zero dispatches from the packed join onward"); }
-                var source_store = run.history.edges.data[marker_row.first+3].operand.producer;
+                var source_store = opcode_edge_operand(&run.history,convert(usize,marker_row.first)+3).producer;
                 if rev == 0 { marker_birth = marker_row.allocation; marker_store = source_store; }
                 execution_check(marker_row.allocation == marker_birth && source_store == marker_store,
                     "marker retains the allocation birth and byte producer through the flip");

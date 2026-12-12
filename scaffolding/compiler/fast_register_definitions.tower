@@ -1,0 +1,120 @@
+import tower;
+import fast_opcode_control;
+import fast_interpreter_types;
+import temporal_opcode_types;
+import temporal_opcodes;
+import .library.work_vector;
+
+fn fm_pinned_move(f: FMState*, pc: usize, pinned: usize): bool {
+    var i = fm_decode(f,pc);
+    return i.op == FMMove && i.a < pinned;
+}
+
+fn fm_definition_slot(f: FMState*, row: TemporalOccurrence*): usize {
+    return row.kind == TemporalOpcode.FastRegisterJoin ? row.detail : fm_decode(f,row.detail).a;
+}
+
+struct FMDefinitionKey { invocation: usize; slot: usize; position: usize; }
+
+fn fm_definition_before(f: FMState*, h: TemporalOpcodeHistory*, inspected: usize*, id: u32, key: FMDefinitionKey): bool {
+    var row = &h.rows.data[convert(usize,id)-1];
+    if inspected != null { *inspected += 1; }
+    if row.invocation != key.invocation { return row.invocation < key.invocation; }
+    var slot = fm_definition_slot(f,row);
+    return slot == key.slot ? opcode_position(h,convert(usize,id)) < key.position : slot < key.slot;
+}
+
+fn fm_definition_offset(f: FMState*, h: TemporalOpcodeHistory*, inspected: usize*,
+    page: TemporalDefinitionPage*, key: FMDefinitionKey): usize {
+    var lo: usize = 0; var hi = convert(usize,page.count);
+    while lo < hi {
+        var mid = lo+(hi-lo)/2;
+        if fm_definition_before(f,h,inspected,page.ids[mid],key) { lo = mid+1; } else { hi = mid; }
+    }
+    return lo;
+}
+
+fn fm_page(tree: TemporalDefinitionIndex*, id: u32): TemporalDefinitionPage* {
+    return bits(TemporalDefinitionPage*,tree.words.data+convert(usize,id-1));
+}
+fn fm_links(tree: TemporalDefinitionIndex*, id: u32): TemporalDefinitionLinks* {
+    return bits(TemporalDefinitionLinks*,tree.words.data+convert(usize,id-1));
+}
+
+fn fm_definition_page(h: TemporalOpcodeHistory*, internal: bool): u32 {
+    var tree = &h.definitions;
+    var keys = sizeof(TemporalDefinitionPage)/sizeof(u32);
+    var size = keys + (internal ? sizeof(TemporalDefinitionLinks)/sizeof(u32) : 0);
+    var start = tree.words.length;
+    if start > OpcodeEdgeLimit-size || !work_vector_reserve(&tree.words,h.budget,start+size) { return 0; }
+    tree.words.length += size;
+    var page = fm_page(tree,convert(u32,start+1));
+    page.count = 0;
+    page.links = internal ? convert(u32,start+keys+1) : 0;
+    return convert(u32,start+1);
+}
+
+// Move the middle key up into a non-full parent. Retained occurrence IDs
+// stay valid when new blocks are inserted in the middle of execution order.
+fn fm_split_definitions(h: TemporalOpcodeHistory*, parent_id: u32, at: usize, left_id: u32): bool {
+    var tree = &h.definitions;
+    var right_id = fm_definition_page(h,fm_page(tree,left_id).links != 0);
+    if right_id == 0 { return false; }
+    var parent = fm_page(tree,parent_id);
+    var left = fm_page(tree,left_id);
+    var right = fm_page(tree,right_id);
+    var mid = convert(usize,left.count)/2;
+    right.count = convert(u32,convert(usize,left.count)-mid-1);
+    copy(&right.ids[0],&left.ids[mid+1],convert(usize,right.count)*sizeof(u32));
+    if left.links != 0 {
+        copy(&fm_links(tree,right.links).pages[0],&fm_links(tree,left.links).pages[mid+1],
+            (convert(usize,right.count)+1)*sizeof(u32));
+    }
+    left.count = convert(u32,mid);
+    var links = fm_links(tree,parent.links);
+    for (var i = convert(usize,parent.count); i > at; i--) {
+        parent.ids[i] = parent.ids[i-1];
+        links.pages[i+1] = links.pages[i];
+    }
+    parent.ids[at] = left.ids[mid];
+    links.pages[at+1] = right_id;
+    parent.count++;
+    return true;
+}
+
+fn fm_index_definition(f: FMState*, h: TemporalOpcodeHistory*, inspected: usize*, id: usize): bool {
+    if id > OpcodeEdgeLimit { return false; }
+    var tree = &h.definitions;
+    if tree.root == 0 {
+        tree.root = fm_definition_page(h,false);
+        if tree.root == 0 { return false; }
+    }
+    var row = &h.rows.data[id-1];
+    var key = init(FMDefinitionKey){invocation:row.invocation, slot:fm_definition_slot(f,row), position:opcode_position(h,id)};
+    var page_id = tree.root;
+    var capacity = convert(u32,sizeof(fm_page(tree,page_id).ids)/sizeof(u32));
+    if fm_page(tree,page_id).count == capacity {
+        tree.root = fm_definition_page(h,true);
+        if tree.root == 0 { return false; }
+        fm_links(tree,fm_page(tree,tree.root).links).pages[0] = page_id;
+        if !fm_split_definitions(h,tree.root,0,page_id) { return false; }
+        page_id = tree.root;
+    }
+    while true {
+        var page = fm_page(tree,page_id);
+        var at = fm_definition_offset(f,h,inspected,page,key);
+        if page.links == 0 {
+            for (var i = convert(usize,page.count); i > at; i--) { page.ids[i] = page.ids[i-1]; }
+            page.ids[at] = convert(u32,id); page.count++;
+            return true;
+        }
+        var child = fm_links(tree,page.links).pages[at];
+        if fm_page(tree,child).count == capacity {
+            if !fm_split_definitions(h,page_id,at,child) { return false; }
+            page = fm_page(tree,page_id);
+            if fm_definition_before(f,h,inspected,page.ids[at],key) { child = fm_links(tree,page.links).pages[at+1]; }
+        }
+        page_id = child;
+    }
+    return false;
+}

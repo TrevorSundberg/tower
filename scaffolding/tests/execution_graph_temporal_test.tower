@@ -14,31 +14,6 @@ import .library.bytes_interface;
 
 extern fn host_json_unsigned(out: ByteBuffer*, value: u64): bool;
 
-struct GraphCleanInput { image: SourceSnapshot; cursor: usize; }
-
-fn graph_clean_platform(session: ExecutionSession*, node: void*, args: u64*, count: usize, result: u64*): bool {
-    var function = sem_get(node);
-    var read = function.name.length == 13 && memcmp(function.name.data, "platform_read", 13) == 0;
-    var write = function.name.length == 14 && memcmp(function.name.data, "platform_write", 14) == 0;
-    if count != 3 || (!read && !write) { return false; }
-    var length = convert(usize, args[2]);
-    var data = interpreter_bytes(&session.machine, args[1], length, function.start);
-    execution_check(data != null, "ordinary platform buffer");
-    if read {
-        execution_check(args[0] == 0, "ordinary stdin stream");
-        var input = bits(GraphCleanInput*, session.output_context);
-        var available = input.image.size - input.cursor;
-        if length > available { length = available; }
-        if length != 0 { copy(data, input.image.data + input.cursor, length); }
-        input.cursor += length;
-    } else {
-        execution_check(args[0] == 1 || args[0] == 2, "ordinary output stream");
-        execution_session_append(session, data, length);
-    }
-    *result = convert(u64, length);
-    return true;
-}
-
 fn graph_test_begin(session: ExecutionSession*, revision: u32, input: u32, text: u8*): bool {
     return execution_session_graph_begin(session, revision, convert(u64, input),
         init(SourceSnapshot) { data: text, size: strlen(text) });

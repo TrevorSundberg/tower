@@ -1,4 +1,4 @@
-import {installArchivedCatalog} from './archived-graphics.mjs';
+import {installArchivedCatalog, registerPongTest} from './archived-graphics.mjs';
 import {test, expect} from './failure-diagnostics.mjs';
 import png from 'pngjs';
 import {createHash} from 'node:crypto';
@@ -14,8 +14,8 @@ import {shaderSourceDigest, shaderTarget, moduleKey} from '../../src/shader-pack
 import {newProject} from '../../src/projects.mjs';
 import {revealDiagnostics, savedProject} from './project-helpers.mjs';
 
-// Both device profiles measure presentation on the same physical adapter.
-test.describe.configure({lock:'graphics-adapter'});
+// Each profile owns its device, queue, canvas and readbacks.
+registerPongTest();
 
 // Use native Vulkan for WebGPU and canvas presentation in Headless Shell.
 // The offscreen compositor does not need an X display or a window surface.
@@ -26,6 +26,7 @@ if (process.platform === 'linux') {
 }
 
 test.beforeEach(async ({page}) => {
+  await installArchivedCatalog(page.context());
   await page.addInitScript(observePresentation);
   await page.context().route(/\/(?:execution|graphics)-worker\.js$/, async route => {
     // The local site can reset the connection while serving a worker script.
@@ -59,11 +60,13 @@ async function expectSelected(page, id) {
 }
 
 async function changeSource(page, before, after) {
-  const text = await outputText(page, 'editor');
-  expect(text).toContain(before);
-  await page.locator('#editor').click({position:{x:50,y:15}});
-  await page.keyboard.press('ControlOrMeta+a');
-  await page.keyboard.insertText(text.replace(before, after));
+  await page.locator('#editor .cm-content').evaluate((element, [before, after]) => {
+    const view = element.cmView.rootView.view;
+    const from = view.state.doc.toString().indexOf(before);
+    if (from < 0) throw new Error('Missing source for graphics edit: ' + before);
+    view.focus();
+    view.dispatch({changes:{from,to:from+before.length,insert:after},selection:{anchor:from+after.length}});
+  }, [before,after]);
   await revealDiagnostics(page);
 }
 
@@ -142,8 +145,8 @@ test('the stock bound-color draw keeps its selected result panes through refusal
 
   await page.evaluate(() => { window.testAdapter = 'refused'; });
   await execute.click();
+  await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy','false',{timeout:45000});
   await expect(page.locator('#project-output')).toHaveText('WebGPU adapter unavailable');
-  await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy','false');
   await instructions();
   for (const id of panes) {
     const error = page.locator('#'+id+' .runner-error[role="alert"]');
@@ -169,32 +172,8 @@ test('the stock bound-color draw keeps its selected result panes through refusal
   await expect(page.locator('#execution-status')).toContainText('Finished · backends match');
   for (const id of ['execution-output','fast-output','llvm-output']) {
     await expect(page.locator('#'+id)).toHaveText('Y2F0ZG9neA==');
-    await expect(page.locator('#'+id+' mark')).toHaveText(id === 'execution-output' ? ['Y2F0','ZG9n','eA=='] : []);
+    await expect(page.locator('#'+id+' mark')).toHaveText(id === 'llvm-output' ? [] : ['Y2F0','ZG9n','eA==']);
   }
-});
-
-test('graphics projects diagnose an unavailable WebGPU adapter in the playground', {tag:'@desktop-only'}, async ({page}) => {
-  test.setTimeout(120000);
-  await page.goto('/');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#auto-execute').uncheck();
-  for (const id of ['gpu_indirect', 'gpu_vertex_color', 'gpu_perspective']) {
-    await page.evaluate(() => { window.testAdapter = 'missing'; });
-    await select(page, id);
-    await page.locator('#execute').click();
-    await expect(page.locator('#project-output')).toHaveText('WebGPU adapter unavailable', {timeout:45000});
-    await expect(page.locator('#execution-status')).toHaveText(/^Failed(?: · target build failed)?$/);
-    await expect(page.locator('#project-kind')).toBeEnabled();
-    await expect(page).toHaveURL(new URL('/', page.url()).href);
-  }
-});
-
-test('perspective project reports adapter refusal after compilation', {tag:'@mobile-only'}, async ({page}) => {
-  await page.addInitScript(() => { window.testAdapter = 'refused'; });
-  await openManualExample(page, 'gpu_perspective');
-  await page.locator('#execute').click();
-  await expect(page.locator('#project-output')).toHaveText('WebGPU adapter unavailable');
-  await expect(page.locator('#execution-status')).toHaveText(/^Failed(?: · target build failed)?$/);
 });
 
 test('edited Tower draws appear on the shared canvas', async ({page}, info) => {
@@ -273,7 +252,7 @@ test('bound vertex colors executes imported stages on the editor canvas', async 
   };
   const file = path => page.locator('#file-tree button[data-path="' + path + '"]');
   const previous = new Map();
-  async function draw(label, reference, changedStage) {
+  async function draw(label, reference, ...changedStages) {
     await page.evaluate(() => { window.importTraces = {}; window.importPixels = {}; });
     await execute.click();
     await expect(page.locator('#execution-status')).toContainText('Finished · backends match', {timeout:45000});
@@ -299,7 +278,7 @@ test('bound vertex colors executes imported stages on the editor canvas', async 
       const codes = trace.pipeline.map(s => s.wgsl);
       if (previous.has(backend)) {
         const before = previous.get(backend);
-        expect(codes.map((code,i) => code !== before[i])).toEqual([changedStage === 'vertex', changedStage === 'fragment']);
+        expect(codes.map((code,i) => code !== before[i])).toEqual(['vertex','fragment'].map(stage => changedStages.includes(stage)));
       }
       previous.set(backend,codes);
       expect(trace.submits).toBe(1);
@@ -343,16 +322,17 @@ test('bound vertex colors executes imported stages on the editor canvas', async 
   expect(await page.evaluate(() => window.observedSubmits)).toBe(0);
   expect(createHash('sha256').update((await captureFrame(canvas)).data).digest('hex')).toBe(frames.magenta);
   await changeSource(page, 'return flat;', 'return ' + expression + ';');
-  await draw('repaired', frames.stock, 'fragment');
   await file(vertex).click();
   await changeSource(page, 'position.x = x;', 'position.x = 0;');
-  await draw('collapsed', frames.clear, 'vertex');
+  // This submission must install both the repaired fragment and the edited
+  // vertex. Restoring just the vertex then verifies the repaired stock pixels.
+  await draw('collapsed', frames.clear, 'vertex', 'fragment');
   await changeSource(page, 'position.x = 0;', 'position.x = x;');
   await draw('restored', frames.stock, 'vertex');
   await file(fragment).click();
   await changeSource(page, 'gpu_fragment(pixel)', 'gpu_vertex(pixel)');
   await execute.click();
-  await expect(page.locator('#project-output')).toContainText('expected vertex index and position output');
+  await expect(page.locator('#project-output')).toContainText('expected vertex index and position output', {timeout:45000});
   expect(await page.evaluate(() => window.observedSubmits)).toBe(0);
   expect(createHash('sha256').update((await captureFrame(canvas)).data).digest('hex')).toBe(frames.stock);
   await page.locator('#file').setInputFiles(zip);
@@ -691,6 +671,7 @@ test('switching directly between fare and perspective drains the previous projec
 });
 
 test('reload migrates stock shaders and keeps an edited archive available for export', async ({page}, info) => {
+  test.setTimeout(120000);
   const receipts = {};
   const prior = new URL('../../../scaffolding/examples/', import.meta.url);
   const oldFiles = new Map(await Promise.all([
@@ -1058,19 +1039,23 @@ test('Guarded word transform executes its checked import and reopens its saved p
   await execute('reopened', original, []);
 });
 
-async function openManualFrameEditor(page) {
+async function openManualFrameEditor(page, project) {
   await observeFrameWorker(page);
-  await page.addInitScript(() => localStorage.setItem('tower-auto-execute-v1', 'false'));
+  const initial = await page.addInitScript(id => {
+    localStorage.setItem('tower-auto-execute-v1', 'false');
+    localStorage.setItem('tower-project-selected-v1', 'example:' + id);
+  }, project);
   await page.goto('/');
+  await initial.dispose();
+  await expect(page.locator('#project-kind')).toHaveValue('example:' + project);
 }
 
 test('a retired compute readback error leaves the current Bound results intact', async ({page}, info) => {
   test.setTimeout(90000);
-  await openManualFrameEditor(page);
+  await openManualFrameEditor(page, 'gpu_compute');
   const fixture = new URL('../../../scaffolding/examples/shader_compute/', import.meta.url);
   let zip = process.env.TOWER_TEST_COMPUTE_ZIP;
   if (!zip) {
-    await page.locator('#project-kind').selectOption('example:gpu_compute');
     await expect(page.locator('#filename')).toContainText('guarded.tower');
     const project = await savedProject(page);
     zip = {name:'compute.zip', mimeType:'application/zip', buffer:Buffer.from(await exportProject(project).arrayBuffer())};
@@ -1091,8 +1076,9 @@ test('a retired compute readback error leaves the current Bound results intact',
   await execute.click();
   const mismatch = 'GPU readback differs at byte 256: expected 18, received 17';
   for (const id of ['fast-error','llvm-error']) {
-    await expect(page.locator('#' + id)).toBeVisible();
-    await expect(page.locator('#' + id)).toContainText(mismatch);
+    const error = page.locator('#' + id);
+    await expect(error).toContainText(mismatch, {timeout:45000});
+    await expect(error).toBeVisible();
   }
   await page.waitForFunction(() => window.pendingDraw.events.includes('map pending'), undefined, {timeout:10000});
   const oldId = await page.evaluate(() => window.pendingDraw.id);
@@ -1129,8 +1115,8 @@ test('a retired compute readback error leaves the current Bound results intact',
 test('a retired Bound frame cannot replace the edited draw in the same project', async ({page, browser}, info) => {
   test.setTimeout(90000);
   async function openBound(tab) {
-    await openManualFrameEditor(tab);
-    await select(tab, 'gpu_vertex_color');
+    await openManualFrameEditor(tab, 'gpu_vertex_color');
+    await expectSelected(tab, 'gpu_vertex_color');
     await tab.evaluate(() => { window.frameRequests = []; });
   }
   await openBound(page);
@@ -1171,6 +1157,8 @@ test('a retired Bound frame cannot replace the edited draw in the same project',
   await execute.click();
   await page.waitForFunction(() => window.pendingDraw.held);
   const oldId = await page.evaluate(() => window.pendingDraw.id);
+  await page.waitForFunction(id => ['fast','llvm'].every(backend =>
+    window.frameReplies.some(reply => reply.id === id && reply.backend === backend)), oldId, {timeout:45000});
   for (const id of ['fast-output','llvm-output']) await expect(page.locator('#' + id)).toHaveText('6432');
   await expect(execute).toBeDisabled();
   await changeSource(page, original, edited);

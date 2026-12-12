@@ -48,16 +48,21 @@ fn fast_storage_snapshot(budget: WorkBudget*): WorkBudgetSnapshot {
 }
 
 fn fast_storage_owner(T: type, value: work_vector(T)*, budget: WorkBudget*, bytes: usize*, owners: usize*): void {
-    if value.data == null {
-        execution_check(value.capacity == 0 && value.length == 0 && !value.reservation.active,
+    fast_storage_check_reservation(value.data != null,value.length,value.capacity,sizeof(T),&value.reservation,budget,bytes,owners);
+}
+
+fn fast_storage_check_reservation(allocated: bool, length: usize, capacity: usize, width: usize,
+    reservation: WorkReservation*, budget: WorkBudget*, bytes: usize*, owners: usize*): void {
+    if !allocated {
+        execution_check(capacity == 0 && length == 0 && !reservation.active,
             "Absent Fast array retains no owner");
         return;
     }
-    execution_check(value.length <= value.capacity && value.reservation.active
-        && value.reservation.owner == budget
-        && value.reservation.bytes == compiler_buffer_allocation_size(value.capacity * sizeof(T)),
+    execution_check(length <= capacity && reservation.active
+        && reservation.owner == budget
+        && reservation.bytes == compiler_buffer_allocation_size(capacity * width),
         "Fast array owns its exact physical allocation including the compiler header");
-    *bytes += value.reservation.bytes;
+    *bytes += reservation.bytes;
     *owners += 1;
 }
 

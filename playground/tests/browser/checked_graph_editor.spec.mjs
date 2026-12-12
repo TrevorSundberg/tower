@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {expect, test} from './failure-diagnostics.mjs';
-import {downloadedProject, expectGraphWork, expectPlainBackends} from './project-helpers.mjs';
+import {downloadedProject, expectGraphWork, expectBackendReceipts} from './project-helpers.mjs';
 
 const source = path => readFile(new URL(path, import.meta.url), 'utf8');
 const parser = await source('../../../scaffolding/tests/whole_program_bulk_expression_fixture.tower');
@@ -49,6 +49,9 @@ async function blank(page, text) {
 async function edit(page, info, stdin, output, {entry = 'main.tower', error} = {}) {
   const input = page.locator('#program-input'), pane = page.locator('#execution-output');
   const oldText = await pane.textContent();
+  const fast = page.locator('#fast-output');
+  const priorFastStream = error ? await fast.getAttribute('data-stream') : undefined;
+  const priorFastText = error ? await fast.textContent() : undefined;
   const before = await pane.getAttribute('data-stream');
   const previous = JSON.parse(before);
   const count = await page.evaluate(() => window.graphEdits.length);
@@ -61,10 +64,12 @@ async function edit(page, info, stdin, output, {entry = 'main.tower', error} = {
   expect(reply.stdin).toBe(stdin);
   if (previous) expect(reply.displayedStreamId).toBe(previous.revision);
   await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy','false');
-  // Fast and LLVM execute this input independently through the ordinary worker paths.
-  for (const id of ['fast-output','llvm-output'])
-    await expect(page.locator('#'+id)).toHaveJSProperty('textContent',output);
+  await expect(page.locator('#llvm-output')).toHaveJSProperty('textContent',output);
   if (error) {
+    await expect(fast).toHaveAttribute('data-stream',priorFastStream);
+    await expect(fast).toHaveJSProperty('textContent',priorFastText);
+    await expect(page.locator('#fast-error')).toContainText(error);
+    await expect(page.locator('#fast-error')).toContainText('displaying Fast revision '+JSON.parse(priorFastStream).revision);
     expect(reply.error).toContain(error);
     expect(reply.result).toBeUndefined();
     expect(reply.graphInputRejected.acceptedRevision).toBe(previous.revision);
@@ -73,6 +78,7 @@ async function edit(page, info, stdin, output, {entry = 'main.tower', error} = {
     await expect(page.locator('#execution-error')).toContainText('displaying Graph revision '+previous.revision);
     return reply;
   }
+  await expect(fast).toHaveJSProperty('textContent',output);
   expect(reply.result?.output,reply.error).toBe(output);
   if (previous) expect(reply.stream.previousRevision).toBe(previous.revision);
   await expect(pane).toHaveJSProperty('textContent',output);
@@ -167,7 +173,7 @@ test('blank editor repairs only the affected bulk expression subtree', {tag:'@de
       constructor(...args) {
         super(...args);
         this.addEventListener('message',event => {
-          if (!window.holdGraph || !event.data.opcodeReceipt) return;
+          if (!window.holdGraph || this !== window.graphOwner || !event.data.opcodeReceipt) return;
           event.stopImmediatePropagation();
           window.holdGraph = false;
           window.releaseGraph = () => this.dispatchEvent(new MessageEvent('message',{data:event.data}));
@@ -227,6 +233,7 @@ test('blank editor repairs only the affected bulk expression subtree', {tag:'@de
     await page.locator('#program-input').fill('(2+8)*(7-4)');
     await page.locator('#execute').click();
     await page.waitForFunction(() => typeof window.releaseGraph === 'function');
+    expect(JSON.parse(await page.locator('#execution-output').getAttribute('data-stream')).revision).toBe(restarted.id);
     await page.locator('#cancel-execution').click();
     const right = await edit(page,info,'(2+3)*(7-2)','25\n');
     await checked(page,right);
@@ -354,7 +361,7 @@ test('project ZIP reopens with its own checked Graph entry and stdin history', {
     expect(reply).toMatchObject({pointerBytes:4,optimize:false,comments:true});
     expectGraphWork(reply.stream,mode);
     await checked(page,reply);
-    await expectPlainBackends(page);
+    await expectBackendReceipts(page);
     const print = program.indexOf('print(evaluate_product');
     expect(reply.opcodeReceipt.writes).toMatchObject([{stream:1,offset:0,length:Buffer.byteLength(stdout),
       span:{file:entry,start:print,end:program.indexOf(';',print)}}]);
@@ -475,7 +482,7 @@ test('blank editor checked Base64',{tag:'@desktop-only'},async ({page},info) => 
     expect(reply.opcodeReceipt.truncated).toBe(false);
     expectGraphWork(reply.stream,mode);
     await checked(page,reply);
-    await expectPlainBackends(page);
+    await expectBackendReceipts(page);
     expect(reply.stream.stdoutEdges).toEqual(edges);
     return reply;
   }

@@ -12,10 +12,20 @@ struct TemporalStdinRead {
     count: usize;
     eof: bool; // Positive request returning zero.
 }
+struct TemporalStdinReadEdit { ordinal: usize; read: TemporalStdinRead; }
 struct TemporalStdin {
     file: TemporalFile;
     cursor: usize;
     reads: vector(TemporalStdinRead);
+    short_reads: usize; // Positive requests that observed the end of the file.
+    opcode_image: bool;
+    bytes: vector(u8);
+    base: TemporalStdin*;
+    offset: usize;
+    removed: usize;
+    growth: vector(u8);
+    borrowed_reads: bool;
+    read_patch: vector(TemporalStdinReadEdit); // Sorted by ordinal within this candidate.
 }
 struct TemporalStdinComparison {
     ok: bool;
@@ -30,10 +40,132 @@ fn temporal_stdin_open(run: TemporalStdin*, identity: u64, image: SourceSnapshot
 }
 
 fn temporal_stdin_close(run: TemporalStdin*): bool {
-    if run == null || run.file.history == null || !temporal_file_close(&run.file) { return false; }
-    vector_dispose(&run.reads);
+    if run == null { return false; }
+    if run.opcode_image { vector_dispose(&run.bytes); vector_dispose(&run.growth); }
+    else { if run.file.history == null || !temporal_file_close(&run.file) { return false; } }
+    if !run.borrowed_reads { vector_dispose(&run.reads); }
+    vector_dispose(&run.read_patch);
     *run = default;
     return true;
+}
+
+// Instrumented reads already have byte producers in the opcode history.
+// A replacement borrows the accepted image and transcript until publication.
+fn temporal_stdin_opcode_image(run: TemporalStdin*, identity: u64, image: SourceSnapshot): bool {
+    if identity == 0 || (image.size != 0 && image.data == null) { return false; }
+    run.opcode_image = true;
+    if !vector_reserve(&run.bytes,image.size) { return false; }
+    if image.size != 0 { copy(run.bytes.data,image.data,image.size); }
+    run.bytes.length = image.size;
+    run.file.identity = identity;
+    run.file.length = image.size;
+    return true;
+}
+
+fn temporal_stdin_splice(run: TemporalStdin*, prior: TemporalStdin*, identity: u64,
+    offset: usize, removed: usize, replacement: SourceSnapshot): bool {
+    if !prior.opcode_image || prior.base != null || offset > prior.bytes.length
+        || removed > prior.bytes.length-offset || replacement.size > ~convert(usize,0)-(prior.bytes.length-removed)
+        || !temporal_stdin_opcode_image(run,identity,replacement) { return false; }
+    run.base = prior;
+    run.offset = offset;
+    run.removed = removed;
+    run.file.length = prior.file.length-removed+replacement.size;
+    if run.file.length > prior.bytes.capacity {
+        var capacity = prior.bytes.capacity*2;
+        if capacity < run.file.length { capacity = run.file.length; }
+        if !vector_reserve(&run.growth,capacity) { return false; }
+    }
+    run.reads = prior.reads;
+    run.short_reads = prior.short_reads;
+    run.borrowed_reads = true;
+    run.cursor = prior.cursor;
+    return true;
+}
+
+fn temporal_stdin_own_reads(run: TemporalStdin*): bool {
+    if !run.borrowed_reads { return true; }
+    var owned: vector(TemporalStdinRead) = default;
+    if !vector_reserve(&owned,run.reads.length) { return false; }
+    if run.reads.length != 0 { copy(owned.data,run.reads.data,run.reads.length*sizeof(TemporalStdinRead)); }
+    owned.length = run.reads.length;
+    temporal_stdin_apply_reads(run,owned.data);
+    run.reads = owned;
+    run.borrowed_reads = false;
+    return true;
+}
+
+fn temporal_stdin_apply_reads(run: TemporalStdin*, target: TemporalStdinRead*): void {
+    foreach (var &edit in &run.read_patch) { target[edit.ordinal] = edit.read; }
+    vector_dispose(&run.read_patch);
+}
+
+fn temporal_stdin_patch_slot(run: TemporalStdin*, ordinal: usize): usize {
+    var patch = &run.read_patch;
+    var hi = patch.length;
+    if hi == 0 || ordinal > patch.data[hi-1].ordinal { return hi; }
+    var lo: usize = 0;
+    while lo < hi {
+        var mid = lo+(hi-lo)/2;
+        if patch.data[mid].ordinal < ordinal { lo = mid+1; } else { hi = mid; }
+    }
+    return lo;
+}
+
+fn temporal_stdin_read_at(run: TemporalStdin*, ordinal: usize): TemporalStdinRead* {
+    var at = temporal_stdin_patch_slot(run,ordinal);
+    if at < run.read_patch.length && run.read_patch.data[at].ordinal == ordinal { return &run.read_patch.data[at].read; }
+    return &run.reads.data[ordinal];
+}
+
+fn temporal_stdin_set_read(run: TemporalStdin*, ordinal: usize, read: TemporalStdinRead): bool {
+    var slot = &run.reads.data[ordinal];
+    if run.borrowed_reads {
+        var patch = &run.read_patch;
+        var at = temporal_stdin_patch_slot(run,ordinal);
+        if at == patch.length || patch.data[at].ordinal != ordinal {
+            if !vector_reserve(patch,patch.length+1) { return false; }
+            if at < patch.length { copy(patch.data+at+1,patch.data+at,(patch.length-at)*sizeof(TemporalStdinReadEdit)); }
+            patch.data[at] = {ordinal:ordinal,read:*slot};
+            patch.length++;
+        }
+        slot = &patch.data[at].read;
+    }
+    if slot.count < slot.requested { run.short_reads--; }
+    if read.count < read.requested { run.short_reads++; }
+    *slot = read;
+    return true;
+}
+
+fn temporal_stdin_publish(run: TemporalStdin*): void {
+    if run.base == null { return; }
+    var prior = run.base;
+    var growing = run.growth.data != null;
+    var storage = growing ? &run.growth : &prior.bytes;
+    if growing && run.offset != 0 { copy(storage.data,prior.bytes.data,run.offset); }
+    var suffix = run.offset+run.removed;
+    if (growing || run.removed != run.bytes.length) && suffix < prior.bytes.length {
+        copy(storage.data+run.offset+run.bytes.length,prior.bytes.data+suffix,prior.bytes.length-suffix);
+    }
+    if run.bytes.length != 0 { copy(storage.data+run.offset,run.bytes.data,run.bytes.length); }
+    storage.length = run.file.length;
+    vector_move(&run.bytes,storage);
+    if run.borrowed_reads {
+        temporal_stdin_apply_reads(run,run.reads.data);
+        prior.reads = default;
+        run.borrowed_reads = false;
+    }
+    run.base = null;
+}
+
+fn temporal_stdin_byte(run: TemporalStdin*, offset: usize): u8 {
+    if run.base != null {
+        if offset < run.offset { return run.base.bytes.data[offset]; }
+        var at = offset-run.offset;
+        if at < run.bytes.length { return run.bytes.data[at]; }
+        return run.base.bytes.data[run.offset+run.removed+(at-run.bytes.length)];
+    }
+    return run.opcode_image ? run.bytes.data[offset] : run.file.history.bytes[offset];
 }
 
 fn temporal_stdin_record(frame: TemporalFrame*, arguments: u8*): usize {
@@ -52,14 +184,17 @@ fn temporal_stdin_record(frame: TemporalFrame*, arguments: u8*): usize {
 // after the callback succeeds. The callback retains no caller buffer pointer.
 fn temporal_stdin_observe_at(run: TemporalStdin*, cursor: usize, requested: usize, read: TemporalStdinRead*): bool {
     var count: usize = 0;
-    if requested != 0 {
+    if run.opcode_image {
+        if cursor < run.file.length { count = run.file.length-cursor; }
+        if count > requested { count = requested; }
+    } else { if requested != 0 {
         var request = init(TemporalStdinRequest) {
             capacity: run.file.capacity, cursor: cursor, count: requested
         };
         var history = run.file.history;
         count = temporal_run(history, temporal_stdin_record, bits(u8*, &request), sizeof(TemporalStdinRequest));
         if history.status != TemporalStatus.Ok { return false; }
-    }
+    } }
     *read = { cursor: cursor, requested: requested, count: count, eof: requested != 0 && count == 0 };
     return true;
 }
@@ -68,6 +203,7 @@ fn temporal_stdin_observe(run: TemporalStdin*, requested: usize): bool {
     var reads = &run.reads;
     if !vector_reserve(reads, reads.length + 1) || !temporal_stdin_observe_at(run, run.cursor, requested, &reads.data[reads.length]) { return false; }
     run.cursor += reads.data[reads.length].count;
+    if reads.data[reads.length].count < requested { run.short_reads++; }
     reads.length++;
     return true;
 }
@@ -76,11 +212,11 @@ fn temporal_stdin_observe(run: TemporalStdin*, requested: usize): bool {
 // Only successful stream-0 calls enter the transcript. A zero-length call
 // accepts null, records its ordinal, and reads neither length nor bytes.
 fn temporal_stdin_read(run: TemporalStdin*, stream: u32, bytes: u8*, requested: usize): i64 {
-    if stream != 0 || run == null || run.file.history == null
+    if stream != 0 || run == null || (!run.opcode_image && run.file.history == null) || run.base != null
         || (requested != 0 && bytes == null) { return -1; }
     if !temporal_stdin_observe(run, requested) { return -1; }
     var read = &run.reads.data[run.reads.length - 1];
-    if read.count != 0 { copy(bytes, run.file.history.bytes + read.cursor, read.count); }
+    if read.count != 0 { copy(bytes, (run.opcode_image ? run.bytes.data : run.file.history.bytes) + read.cursor, read.count); }
     return convert(i64, read.count);
 }
 

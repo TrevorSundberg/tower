@@ -50,20 +50,21 @@ export fn tower_native_operand_v1(s: NativeOpcodeSession*, site: u64, value: u64
 
 fn native_operand_value(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, edge: usize): u64 {
     if r != null { return opcode_read_operand(h,r,edge); }
-    var op = h.edges.data[edge].operand;
+    var op = opcode_edge_operand(h,edge);
     return opcode_projection(h.rows.data[op.producer-1].value,op.lane);
 }
 
 fn native_effect_bytes(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, out: ByteBuffer*): bool {
     var row = &h.rows.data[id-1];
+    var first = convert(usize,row.first);
     if row.kind == TemporalOpcode.Print {
         var text: u8[80];
-        var length = runtime_format_value(&text[0],sizeof(decltype(text)),convert(u32,native_operand_value(h,r,row.first)),
-            native_operand_value(h,r,row.first+1),convert(u32,native_operand_value(h,r,row.first+2)));
+        var length = runtime_format_value(&text[0],sizeof(decltype(text)),convert(u32,native_operand_value(h,r,first)),
+            native_operand_value(h,r,first+1),convert(u32,native_operand_value(h,r,first+2)));
         return length != 0 && bytes_append(out,&text[0],length);
     }
-    for (var i: usize = 3; i < row.count; i++) {
-        if !bytes_push(out,convert(u8,native_operand_value(h,r,row.first+i))) { return false; }
+    for (var i: usize = 3; i < convert(usize,row.count); i++) {
+        if !bytes_push(out,convert(u8,native_operand_value(h,r,first+i))) { return false; }
     }
     return true;
 }
@@ -81,7 +82,7 @@ fn native_memory_edges(h: TemporalOpcodeHistory*, id: usize, address: usize, cou
     for (var i: usize = 0; i < count; i++) {
         var at = opcode_byte_slot(h,address+i);
         if at >= h.memory.length || h.memory.data[at].address != address+i { return false; }
-        opcode_edge(h,id,h.memory.data[at].source);
+        opcode_edge(h,id,opcode_unpack_operand(h.memory.data[at].packed_source));
     }
     return !h.failed;
 }
@@ -167,7 +168,7 @@ export fn tower_native_step_v1(s: NativeOpcodeSession*, site: u64, kind: NativeO
     if kind == NativeOpcode.Load {
         var reconstructed: u64 = 0;
         for (var i: usize = 0; i < extent; i++) {
-            reconstructed |= native_operand_value(h,null,row.first+1+i) << (8*i);
+            reconstructed |= native_operand_value(h,null,convert(usize,row.first)+1+i) << (8*i);
         }
         if reconstructed != observed { s.problem = "Native load differs from its recorded bytes"; return 0; }
     }
@@ -229,17 +230,18 @@ fn native_dispatch(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize): u8*
     var r = &c.repair;
     var h = &s.history;
     var row = &h.rows.data[id-1];
+    var first = convert(usize,row.first);
     var value = row.value;
     if !work_vector_push(&r.dispatched,h.budget,id) { return "Cannot retain native dispatch receipt"; }
     var args: u64[3] = default;
-    for (var i: usize = 0; i < row.count && i < convert(usize,NativeOpcodeOperands); i++) {
-        args[i] = opcode_read_operand(h,r,row.first+i);
+    for (var i: usize = 0; i < convert(usize,row.count) && i < convert(usize,NativeOpcodeOperands); i++) {
+        args[i] = opcode_read_operand(h,r,first+i);
     }
     if row.kind == TemporalOpcode.Guard {
         if args[0] != value { return "Changed native branch requires a new path"; }
     }
     if row.kind == TemporalOpcode.ReadCount && (args[0] != 0 || args[1] != convert(u64,row.address)
-        || args[2] != native_operand_value(h,null,row.first+2)) {
+        || args[2] != native_operand_value(h,null,first+2)) {
         return "Changed native read arguments require a new read observation";
     }
     if row.called != null {
@@ -247,7 +249,7 @@ fn native_dispatch(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize): u8*
             if args[0] != convert(u64,row.address) { return "Changed native load address requires new byte versions"; }
             args[1] = 0;
             for (var i: usize = 0; i < row.extent; i++) {
-                args[1] |= opcode_read_operand(h,r,row.first+1+i) << (8*i);
+                args[1] |= opcode_read_operand(h,r,first+1+i) << (8*i);
             }
         }
         if row.kind == TemporalOpcode.Store && args[1] != convert(u64,row.address) {
@@ -313,7 +315,7 @@ fn native_prepare(s: NativeOpcodeSession*, c: NativeCandidate*, input: u8*, leng
     var cursor: usize = 0;
     foreach (var id in &h.reads) {
         var row = &h.rows.data[id-1];
-        var requested = convert(usize,native_operand_value(h,null,row.first+2));
+        var requested = convert(usize,native_operand_value(h,null,convert(usize,row.first)+2));
         var count = length-cursor;
         if count > requested { count = requested; }
         if count != row.extent { c.problem = "Changed native read extent requires new byte producers"; return false; }
@@ -326,20 +328,22 @@ fn native_prepare(s: NativeOpcodeSession*, c: NativeCandidate*, input: u8*, leng
         changed ||= row.value != convert(u64,input[row.detail]);
     }
     if !changed { c.complete = true; return true; }
-    if !opcode_repair_open(h,&c.repair) { c.problem = "Cannot allocate native candidate values"; return false; }
+    opcode_repair_open(h,&c.repair);
     opcode_change(h,&c.repair,s.length_source,convert(u64,length));
     foreach (var id in &h.input) {
         var row = &h.rows.data[id-1];
         opcode_change(h,&c.repair,id,convert(u64,input[row.detail]));
     }
-    for (var i: usize = 0; c.repair.pending != 0 && i < h.rows.length; i++) {
+    while c.repair.pending != 0 {
+        if c.repair.queue_failed || c.repair.edits.failed { c.problem = "Cannot reserve native ready occurrences"; return false; }
+        var id = opcode_next_ready(h,&c.repair);
+        if id == 0 { c.problem = "Missing ready native operand"; return false; }
         c.repair.inspected++;
-        if c.repair.dirty.data[i] != 0 {
-            c.repair.pending--;
-            c.problem = native_dispatch(s,c,i+1);
-            if c.problem != null { return false; }
-        }
+        c.repair.pending--;
+        c.problem = native_dispatch(s,c,id);
+        if c.problem != null { return false; }
     }
+    if c.repair.edits.failed || c.repair.queue_failed { c.problem = "Cannot retain native operand changes"; return false; }
     if !native_ranges(s,c) { c.problem = "Cannot stage native write ranges"; return false; }
     c.complete = c.repair.pending == 0;
     return c.complete;
@@ -348,10 +352,9 @@ fn native_prepare(s: NativeOpcodeSession*, c: NativeCandidate*, input: u8*, leng
 fn native_accept(s: NativeOpcodeSession*, c: NativeCandidate*): bool {
     if !c.complete || c.owner != s || c.ticket != s.ticket { return false; }
     var h = &s.history;
-    if c.repair.values.length == 0 { c.complete = false; return true; }
-    h.rows.data[s.length_source-1].value = c.repair.values.data[s.length_source-1];
-    foreach (var id in &h.input) { h.rows.data[id-1].value = c.repair.values.data[id-1]; }
-    foreach (var id in &c.repair.dispatched) { h.rows.data[id-1].value = c.repair.values.data[id-1]; }
+    foreach (var &edit in &c.repair.edits.entries) {
+        if edit.changed { h.rows.data[edit.id-1].value = edit.value; }
+    }
     foreach (var &effect in &c.effects) {
         var current = &s.effects.data[h.rows.data[effect.occurrence-1].operation-1];
         var old = current.bytes;

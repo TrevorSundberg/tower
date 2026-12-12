@@ -174,6 +174,7 @@ test('checked script generations publish after VFS edits and preserve ordinary h
       await expect(page.locator('#filename')).toHaveText('browser_host.tower');
       await page.reload();
       await expect(input).toHaveValue('Q2');
+      await expect(page.locator('#execution-status')).toContainText('Finished', {timeout:45000});
       await expect(guest).toHaveText('Recorded · generation 1 · value 25 · 1 guest entry · 1 compilation');
       await expect(host).toHaveText('Host started\n');
       expect(pageErrors).toEqual([]);

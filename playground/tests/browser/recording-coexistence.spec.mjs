@@ -1,7 +1,7 @@
 import {readFile} from 'node:fs/promises';
 import {test, expect} from './worker-lifecycle.mjs';
 import {outputText} from './output-text.mjs';
-import {savedProject, revealDiagnostics, expectGraphWork, expectPlainBackends} from './project-helpers.mjs';
+import {savedProject, revealDiagnostics, expectGraphWork, expectBackendReceipts} from './project-helpers.mjs';
 import {exportProject} from '../../src/project-archive.mjs';
 import {newProject} from '../../src/projects.mjs';
 
@@ -33,7 +33,7 @@ test('picker and reopened ZIP replace script and stream receipts in each pane', 
         observations.push({id,text,receipt:await receipt()});
       }
     }
-    await expectPlainBackends(page);
+    await expectBackendReceipts(page);
   }
   await picker.selectOption('example:base64');
   await checkStream('catdogx','fresh');
@@ -109,7 +109,7 @@ test('editing an imported helper replays only rows that called it', {tag:'@mobil
     await expect(pane).toHaveJSProperty('textContent','10\n21\n9\n9\n');
     await expect(pane).not.toHaveAttribute('data-generation', /.*/);
   }
-  await expectPlainBackends(page);
+  await expectBackendReceipts(page);
   await targets.click();
   await page.locator('#record-script').check();
   await targets.click();

@@ -104,8 +104,7 @@ struct PredictionPhases {
     prepare_ns: u64;
     accept_ns: u64;
     clock_min_ns: u64;
-    value_rows: usize;
-    dirty_rows: usize;
+    edit_rows: usize;
 }
 
 fn prediction_metrics(run: GraphTemporalRun*, input: u8*, elapsed: u64, later: usize, phases: PredictionPhases): void {
@@ -132,8 +131,7 @@ fn prediction_metrics(run: GraphTemporalRun*, input: u8*, elapsed: u64, later: u
     opcode_test_number(&line, ",", convert(usize, phases.clock_min_ns));
     opcode_test_number(&line, ",", repair.inspected);
     opcode_test_number(&line, ",", repair.edges_checked);
-    opcode_test_number(&line, ",", phases.value_rows);
-    opcode_test_number(&line, ",", phases.dirty_rows);
+    opcode_test_number(&line, ",", phases.edit_rows);
     execution_check(host_text_terminate(&line), "terminate prediction measurement");
     puts(line.data);
 }
@@ -197,7 +195,7 @@ fn prediction_run(req: DriverRequest*, argc: i32, argv: u8**): i32 {
     defer bytes_dispose(&trace);
     var has_later = strstr(source.data, "fn advance_later_body(") != null;
     var clock_delta = prediction_clock_delta();
-    puts("input,wall_ns,guest_dispatched,reused,later_body_dispatched,recorder_dispatches,input_bytes_changed,memory_bytes_changed,created,retired,changed_writes,history_rows,index_bytes,begin_ns,step_ns,prepare_ns,accept_ns,clock_min_delta_ns,inspected,edges_checked,value_rows,dirty_rows");
+    puts("input,wall_ns,guest_dispatched,reused,later_body_dispatched,recorder_dispatches,input_bytes_changed,memory_bytes_changed,created,retired,changed_writes,history_rows,index_bytes,begin_ns,step_ns,prepare_ns,accept_ns,clock_min_delta_ns,inspected,edges_checked,edit_rows");
     for (var arg: i32 = 6; arg < argc; arg += 2) {
         execution_check(driver_read_file(argv[arg], &input) && driver_read_file(argv[arg+1], &oracle), "read revision fixture");
         var identical = arg != 6 && execution_bytes_equal(input.data, input.length, accepted.data, accepted.length);
@@ -232,7 +230,7 @@ fn prediction_run(req: DriverRequest*, argc: i32, argv: u8**): i32 {
         // Acceptance releases these arrays. Read their lengths outside both timed intervals.
         var phases = init(PredictionPhases) {
             begin_ns: began - start, step_ns: stepped - began, prepare_ns: prepared - stepped,
-            clock_min_ns: clock_delta, value_rows: run.repair.values.length, dirty_rows: run.repair.dirty.length,
+            clock_min_ns: clock_delta, edit_rows: run.repair.edits.entries.length,
             ..default
         };
         execution_check(execution_bytes_equal(run.output.data, run.output.length, oracle.data, oracle.length), argv[arg]);

@@ -125,6 +125,7 @@ for (const profile of ['bundled','standard']) test(profile+' late Graph reply af
       await page.waitForFunction(() => typeof window.base64Replies.release === 'function' &&
         window.base64Replies.terminals.filter(t => t.stdin === 'catdoge').length === 3);
       await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy','true');
+      const previousFast = (await page.evaluate(editorState)).panels['fast-output'];
       await input.evaluate((el,start) => el.setSelectionRange(start,el.value.length),text.length);
       await input.press('Backspace');
       const response = await page.waitForFunction(stdin => window.base64Replies.terminals.find(
@@ -159,9 +160,9 @@ for (const profile of ['bundled','standard']) test(profile+' late Graph reply af
       expect(graph.id).toBeGreaterThan(old.id);
       expect(graph.trace).toMatchObject({revision:graph.id,omitted:0});
       expect(current.map(t => t.backend).sort()).toEqual(['fast','interpreter','llvm']);
-      // Only stdin changed. The Fast worker finished the preceding request
-      // before Backspace and can run the same lowering with fresh input.
-      expect(current.find(t => t.backend === 'fast').timings.reusedFastLowering).toBe(true);
+      const fast = current.find(t => t.backend === 'fast');
+      expect(fast.timings.reusedGraphFrontend).toBe(true);
+      expect(fast.stream).toMatchObject({backend:'fast',previousRevision:previousFast.stream.revision});
       expect(current.every(t => t.id === graph.id)).toBe(true);
       expect(graph.worker === old.worker).toBe(!fresh);
       const action = fresh ? {action:'terminate',worker:old.worker} : {action:'cancel',worker:old.worker,id:old.id};
@@ -221,7 +222,8 @@ for (const profile of ['bundled','standard']) test(profile+' late Graph reply af
         const pane = before.panels[id];
         expect(pane.text).toBe(stdout);
         expect(pane.stream).toEqual(reply.stream ?? null);
-        expect(pane.marks.map(m => m.text)).toEqual(backend === 'interpreter' && encoded ? [stdout] : []);
+        const added = backend === 'fast' ? !!text && previousFast.text === '' : backend === 'interpreter' && encoded;
+        expect(pane.marks.map(m => m.text)).toEqual(added ? [stdout] : []);
       }
       expect(after,'Releasing the old Graph terminal changed the published editor state').toEqual(before);
     }

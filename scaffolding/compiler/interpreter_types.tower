@@ -30,6 +30,10 @@ struct IMTask {
 
 struct IMFrame {
     invocation: usize;
+    has_return_guard: bool;
+    checked_flow: usize;
+    flow_control: usize;
+    flow_ready: bool;
     function: void*;
     base: usize;
     call_offset: usize;

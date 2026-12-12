@@ -124,17 +124,19 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
     close,
     configureModules: modules.configure,
     inputReceipt: modules.inputReceipt,
-    openGraphInput(handle, sourceRevision) {
+    openGraphInput(handle, sourceRevision, {fast = false} = {}) {
+      const backendName = fast ? 'Fast' : 'Graph';
       if (!exports.tw_exec_graph_temporal_preview || !exports.tw_exec_graph_temporal_trace)
-        throw new Error('Selected Graph compiler lacks whole-program temporal stdin');
-      const enable = exports.tw_exec_graph_opcode_enable;
-      if (!enable) throw new Error('Selected Graph compiler lacks tw_exec_graph_opcode_enable');
+        throw new Error(`Selected ${backendName} compiler lacks whole-program temporal stdin`);
+      const name = fast ? 'tw_exec_fast_opcode_enable' : 'tw_exec_graph_opcode_enable';
+      const enable = exports[name];
+      if (!enable) throw new Error('Selected compiler lacks '+name);
       if (!enable(handle, sourceRevision))
-        throw new Error('Cannot enable temporal stdin on this Graph execution');
+        throw new Error('Cannot enable temporal stdin on this execution');
       let accepted, pending, running;
       function cancel() {
         if ((running || pending) && !exports.tw_exec_graph_temporal_cancel(handle))
-          throw new Error('Cannot cancel temporal Graph candidate');
+          throw new Error(`Cannot cancel temporal ${backendName} candidate`);
         running = undefined; pending = undefined;
       }
       function acceptDisplayed() {
@@ -152,7 +154,7 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
             !Number.isInteger(count) || count < 1 || count > limit) throw new Error('Invalid opcode page');
         const candidate = input !== undefined;
         const read = exports['tw_exec_graph_opcode_' + (candidate ? 'preview_' : '') + table];
-        if (!read) throw new Error('Selected Graph compiler lacks opcode page ' + table);
+        if (!read) throw new Error(`Selected ${backendName} compiler lacks opcode page ${table}`);
         const ptr = candidate ? read(handle,sourceRevision,input,first,count) : read(handle,first,count);
         if (!ptr) throw new Error('Opcode page is unavailable for the requested revision');
         const items = JSON.parse(string(ptr));
@@ -188,11 +190,11 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
           else cancel();
           withSource(stdin ?? '', (data,size) => {
             if (!exports.tw_exec_graph_temporal_begin(handle,sourceRevision,id,data,size))
-              throw rejection('Cannot begin temporal Graph input (stale identity, input limit or allocation failure)');
+              throw rejection(`Cannot begin temporal ${backendName} input (stale identity, input limit or allocation failure)`);
             return 1;
           }, rejection);
           running = id;
-          if (!exports.tw_exec_graph_temporal_trace(handle,4096)) throw rejection('Cannot start temporal Graph source trace');
+          if (!exports.tw_exec_graph_temporal_trace(handle,4096)) throw rejection(`Cannot start temporal ${backendName} source trace`);
         },
         step(id, budget) {
           if (running === undefined || running !== id) throw rejection('No matching running temporal input');
@@ -203,17 +205,18 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
             cancel();
             throw rejection(message);
           }
-          if (status !== 2) throw new Error('Missing temporal Graph candidate');
+          if (status !== 2) throw new Error(`Missing temporal ${backendName} candidate`);
           const ptr = exports.tw_exec_graph_temporal_preview(handle);
-          if (!ptr) throw rejection('Cannot prepare completed temporal Graph receipt');
+          if (!ptr) throw rejection(`Cannot prepare completed temporal ${backendName} receipt`);
           const receipt = JSON.parse(string(ptr));
+          if (receipt.backend !== (fast ? 'fast' : 'graph')) throw rejection('Unexpected temporal interpreter');
           if (receipt.version !== 2 || receipt.revision !== sourceRevision || receipt.input !== id)
-            throw rejection('Unexpected Graph opcode receipt version or revision');
+            throw rejection(`Unexpected ${backendName} opcode receipt version or revision`);
           const data = exports.tw_exec_graph_temporal_preview_output(handle);
-          if (!data && receipt.outputBytes) throw rejection('Missing temporal Graph output');
+          if (!data && receipt.outputBytes) throw rejection(`Missing temporal ${backendName} output`);
           const output = new Uint8Array(exports.memory.buffer,data,receipt.outputBytes).slice();
           const trace = host.sourceTrace(handle);
-          if (trace.revision !== id) throw rejection('Unexpected Graph opcode trace revision');
+          if (trace.revision !== id) throw rejection(`Unexpected ${backendName} opcode trace revision`);
           trace.opcodeVersion = receipt.version;
           const files = sourceMaps.get(handle).files;
           for (const write of receipt.writes) write.span = locateSpan(write.span,files);

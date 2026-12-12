@@ -66,7 +66,7 @@ function paneSnapshot() {
     for (const node of pane.childNodes) {
       const end = cursor + new TextEncoder().encode(node.textContent).length;
       if (node.nodeName === 'MARK') marks.push({start:cursor,end,text:node.textContent,
-        invocation:Number(node.dataset.invocation),title:node.title});
+        invocation:Number(node.dataset.invocation),occurrence:Number(node.dataset.occurrence),title:node.title});
       cursor = end;
     }
     return {id, text:pane.textContent, html:pane.innerHTML, marks, stream:JSON.parse(pane.getAttribute('data-stream'))};
@@ -74,7 +74,7 @@ function paneSnapshot() {
 }
 
 for (const profile of ['bundled','standard']) {
-  test(profile + ' automatic stdin edits retain only changed Graph stdout bytes', {tag:profile === 'standard' ? '@desktop-only' : '@mobile-only'}, async ({page}, info) => {
+  test(profile + ' automatic stdin edits highlight the changed Graph and Fast stdout bytes', {tag:profile === 'standard' ? '@desktop-only' : '@mobile-only'}, async ({page}, info) => {
     test.setTimeout(90000);
     if (profile === 'standard') await page.addInitScript(() => sessionStorage.setItem('tower.compiler-isolation-attempt','1'));
     await page.addInitScript(observeGraph);
@@ -133,14 +133,21 @@ for (const profile of ['bundled','standard']) {
     const expectedChanges = [[[0,4],[4,8],[8,12]],[[8,10]],[[5,7]],[],[[5,7]],[]];
     for (const [index, changes] of expectedChanges.entries()) {
       const {panes,reply} = runs[index];
-      const [graph,...others] = panes;
-      for (const pane of others) {
-        expect(pane.marks).toEqual([]);
-        expect(pane.stream).toBeNull();
+      const [graph,fast,llvm] = panes;
+      expect(llvm.marks).toEqual([]);
+      expect(llvm.stream).toBeNull();
+      expect(fast.stream).toMatchObject({backend:'fast',revision:graph.stream.revision});
+      for (const pane of [graph,fast]) {
+        expect(pane.marks.map(({start,end}) => [start,end])).toEqual(changes);
+        expect(pane.stream.outputChanges.map(({outputStart,outputEnd}) => [outputStart,outputEnd])).toEqual(changes);
+        expect(pane.stream.stdoutEdges).toEqual(changes.flat());
+        for (const mark of pane.marks) {
+          const write = pane.stream.effects.find(effect => effect.stream === 1 && effect.occurrence === mark.occurrence);
+          expect(write).toBeDefined();
+          expect(write.offset).toBeLessThanOrEqual(mark.start);
+          expect(write.offset + write.length).toBeGreaterThanOrEqual(mark.end);
+        }
       }
-      expect(graph.marks.map(({start,end}) => [start,end])).toEqual(changes);
-      expect(graph.stream.outputChanges.map(({outputStart,outputEnd}) => [outputStart,outputEnd])).toEqual(changes);
-      expect(graph.stream.stdoutEdges).toEqual(changes.flat());
       for (const [i,mark] of graph.marks.entries()) {
         const change = graph.stream.outputChanges[i];
         const call = reply.trace.calls.find(call => call.id === mark.invocation);
@@ -179,10 +186,12 @@ for (const profile of ['bundled','standard']) {
       expectGraphWork(appended[0].stream,'repair');
       expect(appended[0].marks).toMatchObject([{start:length,end:length+4,text:'Zg=='}]);
       const shortened = await edit(base);
-      expect(shortened[0].marks).toEqual([]);
-      expect(shortened[0].stream.stdoutRemoval).toMatchObject({start:length,end:length+4,preview:'Zg=='});
-      const removed = page.locator('#interpreter-column .stdout-removal');
-      await expect(removed).toHaveText('4 bytes removed · "Zg=="');
+      for (const pane of shortened.slice(0,2)) {
+        expect(pane.marks).toEqual([]);
+        expect(pane.stream.stdoutRemoval).toMatchObject({start:length,end:length+4,preview:'Zg=='});
+      }
+      const removed = page.locator('#interpreter-column .stdout-removal, #fast-column .stdout-removal');
+      await expect(removed).toHaveText(['4 bytes removed · "Zg=="','4 bytes removed · "Zg=="']);
       await input.focus();
       await input.evaluate(el => el.setSelectionRange(3,4));
       await input.press('d');
@@ -297,6 +306,7 @@ test('legacy stream-key requests render their single acknowledged removal', {tag
   // Earlier clients send streamKey without a wholeProgramTemporal field.
   // Exercise that request shape against the installed execution workers.
   await page.addInitScript(() => {
+    localStorage.setItem('tower-project-selected-v1','example:base64');
     const post = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function (request, ...transfer) {
       if (request.wholeProgramTemporal === true) {
@@ -307,10 +317,10 @@ test('legacy stream-key requests render their single acknowledged removal', {tag
     };
   });
   await page.goto('/');
-  await page.selectOption('#project-kind','example:base64');
+  await expect(page.locator('#project-kind')).toHaveValue('example:base64');
   const pane = page.locator('#execution-output');
+  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:30000});
   await expect(pane).toHaveJSProperty('textContent','Y2F0ZG9neA==');
-  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
   await page.locator('#program-input').fill('cat');
   await expect(pane).toHaveJSProperty('textContent','Y2F0');
   await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');

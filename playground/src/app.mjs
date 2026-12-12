@@ -662,7 +662,7 @@ function execute(freshProgram = true) {
     worker.onmessage = async ({ data }) => {
       if (id !== executionId || data.id !== id) return;
       if (data.draining) { runner.draining = true; return; }
-      if (data.trace?.revision === id && !standaloneScript(activePath)) showSourceTrace(data.trace);
+      if (backend === 'interpreter' && data.trace?.revision === id && !standaloneScript(activePath)) showSourceTrace(data.trace);
       if (data.ready) {
         runner.graphics = data.graphics;
         if (graphics && runner.graphics) runnerPanes.get(backend).setGraphicsStatus('Drawing…');
@@ -683,7 +683,7 @@ function execute(freshProgram = true) {
         const rejected = data.graphInputRejected;
         runner.retainedGraph = runner.graphInputKey && rejected?.version === 2 &&
           rejected.acceptedRevision === worker.displayedStreamId && rejected.sourceRevision === worker.displayedGraphSource;
-        fail(runner.retainedGraph ? data.error + ' · displaying Graph revision ' + rejected.acceptedRevision : data.error);
+        fail(runner.retainedGraph ? `${data.error} · displaying ${backend === 'fast' ? 'Fast' : 'Graph'} revision ${rejected.acceptedRevision}` : data.error);
         return;
       }
       if (data.guestStarted) {
@@ -793,7 +793,7 @@ function execute(freshProgram = true) {
     if (request.wholeProgramTemporal) {
       request.displayedStreamId = worker.displayedStreamId;
       request.streamKey = JSON.stringify([project.id,documentRevision,temporalSessionRevision,request.entry,request.pointerBytes,request.optimize,request.comments]);
-      if (backend === 'interpreter') {
+      if (backend === 'interpreter' || backend === 'fast') {
         request.graphTemporalVersion = 2;
         runner.graphInputKey = request.streamKey;
       }

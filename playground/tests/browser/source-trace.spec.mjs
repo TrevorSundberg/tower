@@ -1,5 +1,5 @@
 import {test, expect} from './worker-lifecycle.mjs';
-import {expectGraphWork, expectPlainBackends, observeTemporalGraph} from './project-helpers.mjs';
+import {expectGraphWork, expectBackendReceipts, observeTemporalGraph} from './project-helpers.mjs';
 import {outputText} from './output-text.mjs';
 
 async function openBase64Trace(page, profile) {
@@ -7,11 +7,16 @@ async function openBase64Trace(page, profile) {
   if (profile === 'standard') await page.addInitScript(() => sessionStorage.setItem('tower.compiler-isolation-attempt','1'));
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
+  const preference = await page.addInitScript(() => {
+    localStorage.setItem('tower-project-selected-v1','example:base64');
+    localStorage.setItem('tower-auto-execute-v1','false');
+  });
   await page.goto('/');
+  await preference.dispose();
+  await expect(page.locator('#project-kind')).toHaveValue('example:base64');
+  await expect(page.locator('#auto-execute')).not.toBeChecked();
   await expect(page.locator('#status')).toContainText('Complete');
   expect(await page.evaluate(() => crossOriginIsolated)).toBe(profile === 'bundled');
-  await page.locator('#auto-execute').uncheck();
-  await page.selectOption('#project-kind','example:base64');
   await page.locator('#build-targets summary').click();
   await page.locator('#trace-source').check();
   await page.locator('#build-targets summary').click();
@@ -323,7 +328,7 @@ for (const profile of ['bundled', 'standard']) {
         sourceSelections.push({id,ranges:[...painted]});
       }
       const panes = {};
-      await expectPlainBackends(page);
+      await expectBackendReceipts(page);
       for (const id of ['execution-output','fast-output','llvm-output']) {
         const pane = page.locator('#'+id);
         await expect(pane).toHaveText(encoded);
@@ -351,6 +356,9 @@ for (const profile of ['bundled', 'standard']) {
           expect(stream.stdoutEdges).toEqual(expectedRanges.flat());
           expect(stream.outputChanges.map(c => ({start:c.outputStart,end:c.outputEnd,id:c.id}))).toEqual(attributed);
           expect(marks).toEqual(attributed.map(mark => ({...mark,text:encoded.slice(mark.start,mark.end)})));
+        } else if (id === 'fast-output') {
+          expect(stream).toMatchObject({revision,backend:'fast',executionMode:mode});
+          expect(marks.map(({start,end}) => [start,end])).toEqual(stdoutRanges[mode]);
         } else {
           expect(stream).toBeNull();
           expect(marks).toEqual([]);

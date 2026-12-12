@@ -1,7 +1,7 @@
 import {removedBytePreview} from './offsets.mjs';
 
 // Keep the last displayed bytes for removal previews. All write comparisons,
-// stdin observations and instruction counts come from the checked Graph run.
+// stdin observations and instruction counts come from this interpreter's execution.
 export function graphInputDisplay(receipt, trace, output, previous, previousRevision) {
   const stdout = receipt.writes.filter(write => write.stream === 1);
   const calls = new Map();
@@ -42,7 +42,7 @@ export function graphInputDisplay(receipt, trace, output, previous, previousRevi
   const bytes = stdout.reduce((sum,w) => sum+w.length,0);
   return {
     display:{bytes:output,stdoutBytes:bytes},
-    stream:{mode:'wholeProgramTemporal', version:receipt.version, executionMode:receipt.mode, revision:receipt.input,
+    stream:{mode:'wholeProgramTemporal', backend:receipt.backend, version:receipt.version, executionMode:receipt.mode, revision:receipt.input,
       recorderRowsChecked:receipt.recorderRowsChecked, recorderDispatches:receipt.recorderDispatches,
       changedInputBytes:receipt.changedInputBytes, consumerEdgesChecked:receipt.consumerEdgesChecked,
       sourceRevision:receipt.revision, previousRevision, retained:receipt.mode !== 'fresh',

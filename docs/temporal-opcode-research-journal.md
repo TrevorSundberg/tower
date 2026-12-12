@@ -218216,3 +218216,282 @@ both names. Compiler code can use them once a pin with the query is
 published. The grammar module grew, so the seven raw digests in
 `macho-linker.sha256` were refreshed from `check-macho-linker.sh` with the
 new pin; the optimized digests are unchanged.
+### Packed Fast output and control-flow convergence
+
+The Playground now requests a retained packed Fast execution for a whole-program
+temporal project. The output pane uses the accepted Fast write occurrence,
+stream, byte range and former range supplied by that session. The Graph pane
+reads its own receipt. The LLVM browser pane continues to run the guest fully.
+A rejected input leaves each interpreter displaying its accepted revision.
+
+Two failures came from the actual Base64 project. With optimization disabled,
+an append crossed the lexical position of a join and returned to it by a jump.
+The packed arm validator and pinned-register analysis now follow successors.
+In optimized code a label occurred in multiple loop iterations leading to
+different returns. Reusing a later occurrence by its PC allowed two returns
+to remain live after seven bytes were deleted and one added back. The packed
+recorder now requires a checked loop exit or the actual control-flow join to
+reuse a label continuation. Other paths use their recorded branch and return
+dependencies. Both variants passed the same 13-revision driver sequence on the
+Foundation captured from the browser. It covered append, interior insertion,
+deletion, replacement with five UTF-8 bytes, EOF, revival and identical inputs.
+The two identical revisions executed zero guest instructions in each variant.
+For the first append, unoptimized Fast dispatched 1,218 and reused 12,084
+instructions. Optimized Fast dispatched 110 and reused 1,037. These counts
+describe these particular lowerings. Exact output was compared against base64
+for every revision. The local evidence directory is
+build/fast-output-evidence, including sequence.log, optimized.log, both lowered
+programs, browser logs and dynamic occurrence traces.
+
+The same browser run separately exercised the bulk parser, parity, ROT13,
+renamed Base64 and rejected input. A failing comparison identified the
+optimized empty-to-one-byte case above. Local qualification uses the locked
+Jenkins toolchain and full recipe on the staged tree. The compile-only check
+for the execution suite uses its host I/O bindings and links the production
+services separately. The prediction harness reports the number of occupied
+sparse edit rows after consolidation of its former value and dirty arrays.
+
+The first qualification on 58f90d13c rejected tree 52da51ab2c7c. The native
+compiler-source harness still read dense candidate arrays after the repair
+index became sparse. Its diagnostics and the separately linked native guest
+now read candidate values and byte producers through the runtime APIs.
+Publication applies only changed entries. The output-budget test checks that
+unchanged bytes can borrow the accepted output under allocation denial and
+that a changed write fails cleanly under the same denial. The compiler-source
+harness, compiled guest oracles and both browser optimization modes passed in
+focused reruns. The first full run's partial timings are in
+build/fast-output-evidence/qualification-58f90d13c/checkpoints.
+
+The full run against 335200c04 found that the browser compiler's package
+inventory omitted library/control_flow_joins.tower. Adding the imported
+module let LLVM reactor packaging finish in 81 seconds. Chromium then
+exposed an old automatic-edit assertion that required an empty Fast pane
+mark list. The pane carried its own three fresh Base64 writes. The updated
+test checks the independent reference ranges on both interpreter panes and
+matches every mark to a write occurrence in that pane's receipt. The
+separate ordinary Wasm pane and Graph's dispatch/source assertions remain
+covered. The desktop and mobile automatic-edit cases passed together in
+8.7 seconds. Stage and browser failure receipts are in
+build/fast-output-evidence/qualification-335200c04-inventory. The fresh
+full qualification includes both the package inventory and browser assertions.
+
+The packed liveness pass walked 87,662 instructions for 214 register queries
+on unoptimized Base64. Advancing a local cursor along the current CFG path
+leaves only alternate successors on the worklist. On one idle CPU with eleven
+counterbalanced batches of 64 preparations, discarding the first batch, median
+join preparation changed from 182.0 to 79.1 microseconds on optimized Base64
+and from 1,015.9 to 368.1 microseconds on unoptimized Base64. Every ordered
+join/slot pair matched the original traversal. Both real Fast lowerings
+matched all prior guest dispatches, effect receipts and structural counters
+across 338 input revisions apiece. This measures one recording setup pass.
+The production parser in the four-byte lowering has zero eligible register
+joins. The previous full qualification was superseded by ba865d448 and its
+partial timings are in build/fast-output-evidence/qualification-335200c04-automatic.
+
+The ba865d448 Fast/highlighting gate hit the 900-second local limit after
+150 browser passes. The subsequent exact-tree retry was superseded by
+1fa3dc3fb. In the first run the locked GPU group started with case 84.
+Only three of its cases finished before timeout. The shader compiler case
+took 8.5 minutes, and the two first-edit cases took 3.6 and 5.3 minutes.
+The 215-case recipe has one shared GPU lock for both device profiles.
+Playwright's discovered 86 execution groups place the two graphics groups
+at ranks 30 and 45 under seed 688. Seed 24296 moves them to ranks 1 and 3,
+and places the shader compiler group second. The scheduler still enforces
+the GPU lock and runs the same tests, worker count, sources, and assertions.
+Only the run order changed. Actual timings and the exit status determine
+whether this fits the budget. The exact group list and the Tower rank probe
+are in build/fast-output-evidence/browser-order in the focused checkout.
+The prior incomplete runs retain their checkpoint logs in that evidence tree.
+
+The pre-qualification index audit also found both names of the same Node
+semantic test module in the preceding staged tree. Restaging from a name-only
+rename list had left its source path behind. This candidate completes the
+intended rename. Both names had blob 1937ac0ae58ab1e97b68da96aa1f0b5b01c96646.
+The retained file therefore executes every original assertion and setup once.
+
+The Fast highlighting candidate f88504c380227d61bc8c0d62465720659baa20d0 on
+74a543ef7 exceeded the 900-second limit. The native, ASan and TSan lanes
+passed in 464 s. There were 155 passing browser cases at the deadline.
+The shader compiler edit passed in 8.8 minutes and the desktop bound-color
+workflow in 2.4 minutes. The hook left the changes uncommitted. Inspect the
+slowest checkpoints in build/fast-output-evidence/qualification-74a543ef7.
+
+The next full run allows the desktop and Pixel 7 contexts to use their own
+devices, queues, canvases and readbacks concurrently. Both still verify a
+real nonfallback device and the resulting pixels. Six physical graphics
+cases on this machine's frozen site took 1.7 minutes with the shared lock
+and 54.8 seconds concurrently. All 26 physical graphics cases passed
+concurrently in 4.8 minutes. Timings during full qualification measure CI
+throughput. The two adapter-refusal tests run in a separate spec. The
+desktop case exercises a missing API in all three archived projects, and
+Pixel 7 exercises a null adapter in perspective. Separate explicit catalog
+installation and Pong registration prevent a duplicate test. An isolated
+run first failed when the archived catalog was absent. After restoring it,
+the two tests passed in 23.81 seconds elapsed, 16.23 user, 6.38 system
+and 348456 KiB peak. The six-case comparison and refusal receipts are in the
+Temporal checkout under byte-splices/graphics-*-3a54 and
+byte-splices/converged-reads/refusal*. No test or platform was removed.
+
+On December 11 at 14:20 UTC the locally frozen Fast output tree 0aa0322716
+reached the 900-second full-recipe deadline on base 74a543ef7. Before timeout,
+128 browser cases passed. The mobile archive migration case hit its 30-second
+case limit during its second graphics readback. The native, address and thread
+core lanes passed in 456, 170 and 257 seconds. Bootstrap comparison took 495
+seconds and ran in parallel with the browser suite. The failed run and
+individual checkpoints are in build/fast-output-evidence/qualification-74a543ef7-concurrent-resumed.
+The archive test now has 120 seconds for its multiple executions and readbacks.
+All of its assertions remain. With the same release site, desktop and mobile
+each passed in 15.6 seconds, 17.6 seconds together. Their verification log is
+build/fast-output-evidence/mobile-archive-duration/playwright.log. The next
+full hook run owns the qualification workspace and its processes until exit.
+
+The full local run on 67a7c4252e0ed6fe83ad263ee30a72ace82f2d3e reached
+the browser suite, where the legacy script fixture failed during setup.
+The retained Playwright trace places the timeout at project-helpers.mjs
+in saveLegacyScript. This seeding page existed to import the ZIP into
+IndexedDB. It also waited for a host program to execute before closing.
+The next page tested that same host execution again. The seed now waits
+for the editor's persistence completion, reads the saved project and
+asserts its identity in the same page. The real trials reload the saved
+state and check the actual host writes, source edits and script generations.
+
+All three script overlap cases passed against the packaged site in 52.8 s
+with two browser workers. In a disposable fixture I changed the Tower host
+string to Host altered. The retained desktop trial failed its stdout check
+at line 195 and all three panes displayed the altered text. This verifies
+coverage of the assertion removed from fixture setup. Commands, both traces
+and the failure screenshot are in build/fast-output-evidence/script-archive-setup.
+The previous full run stopped at the confirmed browser failure after 624 s.
+Its partial stage timings and trace are in the sibling qualification-47ff4589b
+directory. It spent 134 s preparing the checkout and submodules. The next
+attempt uses the four local Git mirrors of exactly the pinned public
+submodules. The full recipe still checks out the staged tree and all four
+gitlinks in its isolated workspace.
+
+The run on 67b55a07878280840a92baac5c292dc7a6fccf5d stopped after 900 s.
+It recorded 204 browser passes. The Node lane had also failed seven LLVM
+Foundation round trips with "Integer literal out of range for usize".
+The refactored vector growth helper expressed the maximum as a folded
+bitwise complement. Formatting a wider program and reparsing for a
+32-bit target exposed its wider integer literal. The shared helper now
+uses the original target-sized local and decrement. With the same reactor
+binaries, all 38 default, foreach, generic inference and template Node
+tests passed in 12.6 s. An initial diagnostic command pointed two test files
+at a missing reactor pathname. Repeating with their expected path ran every
+test. The temporary link has been removed. No assertion or platform was cut.
+
+Inspect the partial checkpoints in
+build/fast-output-evidence/qualification-47ff4589b-script-archive/checkpoints.
+The shader edit took 8.6 min, the desktop comment edit took 5.5 min and site
+packaging took 67 s. The archive seeding fix passed in the full run. The
+next local run keeps the complete browser inventory and enables parallel Git
+checkout of the pinned third-party sources. The previous isolated checkout
+and submodule setup took 61.64 s. The next run uses the machine exclusively
+during qualification. The hook owns its browsers and server through exit.
+
+### First-edit browser objects and shader packaging
+
+The preceding local qualification on fc42aff80 against 47ff4589b reached
+160 of 215 browser passes at the 900-second limit. The Node suite reported
+533 passes, two skips and zero failures. Core lanes took 481 seconds, Node
+517 seconds, bootstrap comparison 414 seconds and platform handoffs 544
+seconds. The slowest browser test was the shader emitter edit at 8.4
+minutes. Partial timings and terminal output are in the focused checkout
+under build/fast-output-evidence/qualification-47ff4589b-vector-width.
+
+With the reactors, catalog sources, locked browser and frontend held
+fixed, I ran the full site packager in a private workspace. The browser
+first-edit collector wrote compiler objects. The shader packager wrote the
+example catalogs, shader receipts and ZIPs. Starting these consumers
+together and waiting for both before final manifest generation changed
+wall time from 65.54 to 59.04 seconds on this Xeon, with a 16-CPU mask.
+Process user/system CPU was 20.52/2.09 and 20.42/2.07 seconds, and the
+reported peak RSS was 472684 and 520048 KiB. All 241 published file
+hashes matched and the manifest matched byte for byte. Single paired run.
+The actual browser test inventory and assertions stayed intact.
+
+On e0a03bbc7 the mobile stock Bound test reached all three draw receipts, the Linux link error and the screenshot. Its second Execute was still updating when the ten-second text assertion expired. The trace and error context are in build/fast-output-evidence/qualification-e0a03bbc7/mobile-bound. The full run was stopped after this failure and left the tree uncommitted. The test now awaits the execution panel's completion before checking the exact adapter diagnostic and all three result panes. The complete cancel, switch and Base64 highlight checks stay in that workflow. Two independent mobile runs against the same packaged site passed in 28.4 and 28.2 seconds. The evidence includes both screenshots and the Playwright log. The isolated server and Chromium processes exited.
+
+The Bound retry on tree 08930ea0 reached 95 successful browser checks when main advanced from e0a03bbc7 to 6362996a1. The stale qualification was stopped before commit. The earlier release passed its target-pack, IDE, native link, site packaging and deployment checks. The full recipe was incomplete. Partial checkpoints and console output remain in build/fast-output-evidence/qualification-e0a03bbc7-bound. Both journal additions were preserved while reconciling with 6362996a1.
+
+### Shared completion checks during the Fast output qualification
+
+Tree ac4d64e62b9e8a5c0e969a40d3e29631e142bcf0 on main 6362996a1 failed its combined desktop keyboard-completion check during local qualification. The browser trace puts 4.70 seconds in startup, 12.91 in keyboard actions and 10.11 in call arguments. The final member assertion received 1.64 seconds of its individual ten-second deadline. The run stopped before commit. The console, stage timings, error context and screenshot are under build/fast-output-evidence/qualification-6362996a1-bound.
+
+The browser test now uses the required call-argument suggestion to check Enter acceptance. The original repeated print request also checked Enter. Tab, undo, Escape, manual reopen, boolean filtering and inferred members still run with the real compiler. The shared test has 45 seconds overall and its existing ten seconds per assertion. Against the same served bundle, alternating single-worker desktop cases took 8.5 and 11.6 seconds before, 10.2 and 8.6 after. These samples do not establish a speedup. Replacing Enter with Escape in a disposable copy failed the new exact editor-text assertion. Traces, controls and GNU time output are under build/fast-output-evidence/keyboard-completion.
+
+The next qualification ran the combined completion case successfully in 28.4 seconds under full release load. Main advanced to f08950716 after 13 completed browser cases. The old tree bca4cc5a7112c07e707ac31c6d325d45e921f763 was left unpublished. The prior checkout and submodule setup took 59.57 seconds, including 37.82 seconds inside a local Git pack producer. For the retry, local Git URL rewrites point directly at the same pinned submodule mirrors on disk. The full clone, Git object selection, nested checkout and Jenkins recipe still run. Partial timestamps and logs remain in build/fast-output-evidence/qualification-6362996a1-completion.
+
+The release run on f08950716 and ccf843eac9 passed the bundled Graph and Fast output highlighting on mobile. Its mobile missing-index compiler build reached the cross.wasm link after 240 seconds and timed out. The failed trace, screenshot, exact stage output and partial timings are in build/fast-output-evidence/qualification-f08950716-completion. In that run the desktop 503 fallback and mobile missing-index fallback started together. The mobile test now starts with its healthy indexed build, then opens a fresh context for the missing index. Both comparisons still build the edited compiler, verify all expected downloaded objects, compare every reactor digest and size, and execute the edited guest with both engines. No scenario, platform, assertion or time limit was removed. The next local qualification also disables fresh delta searches while packing the pinned public submodules from local mirrors. Git previously spent 19.2 seconds selecting deltas and 17.9 seconds writing its LLVM pack. The candidate checkout and all verification still consume the pinned Git objects.
+
+The f08950716 local qualification for staged tree 7deba8d57e23203eeda665807095166496c9df65 reached the 900-second limit. Both first-edit browser projects passed (mobile 3.7 minutes, desktop 5.9 minutes). The five platform handoffs completed. Browser and Node work remained at the deadline. The full log and partial checkpoint times are in build/fast-output-evidence/qualification-f08950716-staggered. No commit was made on that base. The existing handoff cache retains its normal verification on subsequent runs. The next qualification includes upstream formatter revision 86603e079.
+
+Tree 5851a7e5bbe020de63777618f8fcd02db4a86c35 timed out at 900 seconds. The desktop blank-editor cancellation control also failed. It held whichever worker delivered an opcode receipt first, so Fast could satisfy the barrier and Graph could publish the left edit before cancellation. The archived trace reported previous Graph revision 27 where the test required 25. The corrected test holds the observed Graph worker and verifies the display still shows the original revision before clicking Cancel. Against the same packaged site the desktop control passed twice in 17.2 seconds. No assertion or transport was removed. The trace, screenshot and stage times are under build/fast-output-evidence/qualification-86603e079-handoffs.
+
+The Graph-owner cancellation assertion passed in the full browser run. Both isolated first edits and the shader emitter self-build passed. Local qualification of tree 2f4edcc9938736316ac87f889e568a23899027c5 on 86603e079 timed out at 900 seconds while Node and Playwright were still running. Setup took 27.66 seconds, the IDE reactor plus locked packages 76 seconds, site packaging 65 seconds, the bootstrap comparison 481 seconds, and the longest browser compiler test 9.0 minutes. The console and completed checkpoints are in build/fast-output-evidence/qualification-86603e079-graph-owner. The candidate remained uncommitted. Inspect these checkpoints before reducing redundant test setup. The new scheduling change installs the same locked npm packages concurrently with the independent IDE build and prefers existing integrity-checked tarballs. npm still performs its audit. No test or platform was removed. The focused checkout integrated the new main bootstrap and ordered syntax-child changes at 85a9a5669 before the next full qualification.
+
+On 85a9a5669 the locked npm install and audit finished in three seconds, down from 41 in the previous run. The full cold qualification of e367323ff01eeecb541cb26f30e14778d5fb728c timed out at 900 seconds. The native and sanitizer checks passed in 507 seconds and bootstrap comparison took 511 seconds. The Windows and Apple handoffs waited until 17:34:24 UTC, almost six minutes after qualification started. Their packages consume the staged checkout, private pinned tool checkouts and the native towerc, runtime_bind and differential driver. They can start when the native inputs are ready. The next release graph places that dependency directly on handoffs. The Playwright and Node suites and every package verification remain in the recipe. The interrupted tasks exited. Terminal timings are in build/fast-output-evidence/qualification-85a9a5669-packages/checkpoints.
+
+The full local highlighting run on 85a9a5669 passed the Windows and Apple package handoffs in 154 seconds. It reached Playwright and Node before main advanced to f9a4d1ac7. Qualification was interrupted after that base change. The native lane and browser processes exited. Partial stage and test times are in build/fast-output-evidence/qualification-85a9a5669-native-handoffs/checkpoints. The new candidate integrates the upstream compiled-object archive and ARM64 reference. It preserves the separately verified site inputs and the two-worker bootstrap comparison. The staged verifier and native compiler are ready at native-inputs. Node can read the target packs and reactors while the browser site is packaged. No test or target was removed in this adjustment.
+
+The staged Fast candidate had registered an identical Node test file under both semantic-port.test.mjs and compiler-semantics.test.mjs. The Linux recipe discovers both through its glob. Both files had Git blob 1937ac0ae58ab1e97b68da96aa1f0b5b01c96646. Their shared coverage includes semantic layouts, eight cross-engine subjects, invalid semantic and parser inputs, and deep layout dependencies. Completing the rename preserves all assertions and runs them once. A local control using the retained file passed its language_control matrix. Changing the guest's printed binding from 42 to 43 in a detached checkout made the same matrix fail. The original fixture stayed valid. Control, mutation, and patch are under build/fast-output-evidence/semantic-suite-rename. The previous qualification on f9a4d1ac7 was interrupted at discovery of the duplicate. Its partial log is under qualification-f9a4d1ac7-native-inputs. All its core lanes and browser processes exited.
+
+Fast output qualification on main f9a4d1ac7 and tree 0f8eb8a895f4e3ff5b2223baf14e051055157b92 hit the local 900-second limit with 101 of 215 Playwright cases reporting success. Node completed in 532 seconds, Windows and Apple packaging in 467 seconds, bootstrap comparison in 399 seconds and the language checks in 365 seconds. Partial timings are under build/fast-output-evidence/qualification-f9a4d1ac7-semantic-rename/checkpoints. The semantic Node rename retained the complete suite; its changed-output control failed as expected. A subsequent Ninja dry run on this same qualified input directory showed that removing only runtime_bind scheduled nine build steps and removing only link_wasi scheduled two. Restoring each file produced a clean dry run. Both rules produce an object and a host executable. The input retention helper now carries both outputs and their modes when its existing source and dependency checks pass. The recipe still configures, packages and verifies the final reactors. The dry runs and restoration evidence are in build/fast-output-evidence/wasm-runtime-bind.
+
+The full f9a4d1ac7 highlighting candidate b33e85e20 started Playwright at 3m46s after preserving both generated host tool executables. Four desktop cases failed under the full load. The browser trace shows that the bound vertex-color test waited ten seconds while the project was parsing the stage change. The legacy Base64 test also expired before the initial execution finished. All four cases passed together on the same packaged site with both the full CPU mask and a 16-core mask, in 73.57 and 73.45 seconds respectively. The graphics fixture now submits its exact edit through CodeMirror, applies fragment repair and vertex collapse together, checks both shader replacements, then verifies every reference pixel after restoring only the vertex. The wrong-stage diagnostic uses the same deadline as the type diagnostic. The legacy receipt check opens its selected project directly. The four cases passed in 66.28 seconds at 16 cores. Deliberately leaving the magenta fragment in place made the combined test fail its changed-shader assertion. Every backend frame comparison, diagnostic, GPU-submit count, ZIP open and dedicated-worker check remains in the fixture. The traces, mutation and timings are in build/fast-output-evidence/browser-affinity-f9 and qualification-f9a4d1ac7-complete-tool-outputs/browser-failures.
+
+The publishing checkout integrated f0759749a, including its new bootstrap and source formatter. The full local rerun is owned by the supervisor recorded in build/fast-output-evidence/qualification-f0759749a-browser-splices. It uses the original job counts, a 16-core affinity mask on a host with 15.36 CPUs of quota, and the staged base and tree recorded there. Only a passing tree on the current base can be committed and pushed.
+
+On f0759749a the full local release recipe timed out after 900 seconds. Playwright started 348 seconds after the hook started. It reported 140 successful cases and zero test failures before the timeout. The shader self-build case took 8.5 minutes. The WASI checks, package handoffs and bootstrap comparison occupied release slots while the packaged site was on the browser suite's critical path. The parallel release graph now gives site production priority over those three verification jobs. Each job still runs in full. Browser projects, assertions and worker count are identical. Partial test receipts and timings are in build/fast-output-evidence/qualification-f0759749a-browser-splices/checkpoints and browser-checkpoints.tar.gz. The warm rerun records its base, tree, times, full log and supervisor under qualification-f0759749a-browser-priority. Its supervisor verifies the passing tree and target before publication.
+
+The independent native compiler matrix on that first candidate used Graph and Fast source observers, serial and four-worker body checks, and Foundation and object output. Every one of the 72 successful retained artifacts matched its clean counterpart. All 36 emitted objects linked and produced the expected guest output, and all eight syntax-error diagnostics matched. Each configuration ran the independent function's body check and lowering nine times in nine successful saves. Object emission also ran nine times. A one-byte comment replacement dispatched four instructions in the entry source validator and zero in the imported validator. The independent function still reran. All eight downstream cutoff assertions failed. Reproduction inputs, native build, receipts and checker exits are in build/fast-output-evidence/compiler-comment-f0759749a.
+
+The full run on tree dfae64278 reported 108 passing Playwright cases when main advanced to 914a5783b. The old gate was interrupted, all workers drained, and the candidate was reconciled with the new 192 MiB semantic budget and bootstrap. Its partial checkpoints and browser traces are in build/fast-output-evidence/qualification-f0759749a-browser-priority. Site production took 247 seconds from hook launch to Playwright. The 59-second IDE reactor, 17-second portable reactor and 75-second LLVM and compiler packaging phase ran serially. The next recipe builds the independent LLVM reactors and portable reactor concurrently and joins them before packaging the compiler project and preparing the script image. All products, targets and browser checks are required. This reorders existing build commands and preserves the standalone build-llvm invocation. Inspect slowest checkpoints before simplifying shared setups. No test was removed. The full new gate and its base, tree, supervisor and timings are in build/fast-output-evidence/qualification-914a5783b-parallel-reactors. Its supervisor verifies the passing tree and upstream before pushing and drains all owned workers at exit.
+
+On the Temporal machine tree 505c3cdca on base 914a5783b ran against the newly pinned bootstrap. Both sanitizer lanes passed. The native parser-only suite reached 65 of 79 tests before the shared core deadline. It had been building a separate CMake tree only after finishing the execution and offline package tests. The browser reached 202 passing cases at the 15-minute limit. Node checks took 497 seconds, platform handoffs took 530 seconds and bootstrap comparison took 361 seconds, overlapping the browser. The full recipe failed and no commit was created. The local evidence is in build/fast-output-evidence/qualification-914a5783b-parallel-reactors/checkpoints. The next attempt on b8d9a9953 admits the same parser-only build and all its tests as an independent two-job lane, with a separate build-tool directory. The join still requires both native lanes and both sanitizer lanes. The standalone core command keeps its sequential native entry point.
+
+The first run against b8d9a9953 qualified the independent native-language lane in 367 s with all 79 tests and the required ASan and TSan lanes passed. Platform handoffs took 586 s, Node 574 s and bootstrap comparison 477 s. Playwright started 248 s after the hook began, passed 169 desktop/mobile cases and reached the overall local deadline before finishing. No browser assertion failure was reported. The upstream bootstrap and compiler had changed, so the first qualification had to regenerate the release inputs. The slowest paths were the cold LLVM reactor build before site delivery, language and platform qualification alongside Node, and the browser's repeated full compiler builds. Preserve their distinct generator, fault, edit and platform cases. Repeating the entire recipe with the same compiler inputs tests the existing checked dependency retention. Neither a partial browser run nor a previous nonmatching tree counts. The timeout log, checkpoints and archived browser evidence are in build/fast-output-evidence/qualification-b8d9a9953-native-language. The new supervisor records its base, tree and timings in build/fast-output-evidence/qualification-b8d9a9953-stable-inputs and releases the build processes on exit.
+
+The b8d9a9953 exact-tree run on fdcbf24e5a129eab977813367e55b0af0c7799e5 reached its 900-second local deadline. Playwright reported 182 passes and a mobile compute failure. Its trace recorded ECONNRESET in the fixture's GET of execution-worker.js before the worker observer installed. The other graphics fixtures already retry that idempotent request once. With the same transport retry the desktop and mobile compute cases passed against the frozen packaged site in 23.6 seconds, including all live Wasm device checks. Both browser projects and every assertion are retained. Inspect the slowest checkpoints before simplifying any other shared setup. Node finished in 468 seconds, bootstrap comparison in 411, deployment in 117, site packaging in 75 and both platform handoffs in 8. Raw checkpoints, the failed trace archive with SHA-256 and the paired compute rerun are in build/fast-output-evidence/qualification-b8d9a9953-stable-inputs. Reconciliation on 99520b67d preserves the new formatter/bootstrap and both journals. The next qualification uses the local mirrors for pinned submodule transport.
+
+The full hook on tree ef9aa45f98dab5942d50c4a8d810e8440231468f expired at 900 seconds with 179 of 215 browser checks complete. The mobile compute check passed. Playwright started at 20:08:47 after the latest bootstrap rebuilt its reactors. The shader emitter took 9.6 minutes, first compiler comment edit 5.8 and first operation edit 3.9. Windows and Apple handoffs took 607 seconds, Node took 587, and bootstrap comparison took 509. No release was published by this attempt. The raw console and partial phase checkpoints are in build/fast-output-evidence/qualification-99520b67d-compute-transport. The warm qualification uses the same 14 build jobs and the same browser suite on sixteen separate physical cores of one NUMA node, after checking that earlier workers exited. Compare the setup, self-build and browser times against the preceding attempt. The new run owns its build processes until completion and records both identifiers and elapsed times under qualification-99520b67d-warm-socket.
+
+The warm exact-tree run on 8a3c41b277e2bbc0e4fc63f7b0c31d700b6202dd reached 201 of 215 browser passes at the 900-second limit. No browser assertion failure was reported before the deadline. Site delivery started Playwright 195 seconds after hook launch, including 29 seconds to materialize the checkout and 71 seconds in site packaging. Node took 523 seconds and bootstrap comparison 498, both overlapping the browser. The shader emitter edit was the longest browser case at 9.2 minutes. The partial checkpoints are in build/fast-output-evidence/qualification-99520b67d-warm-socket. The next gate overlaps native target pack and browser installation with reactor production. After the portable and LLVM reactors finish, the script image writer and compiler-project packager can also run concurrently. They consume frozen reactor files and publish distinct products. Site packaging and the Node suite require both. No test or platform was removed. The local supervisor records the base, staged tree, timestamps, full console and status under build/fast-output-evidence/qualification-99520b67d-site-inputs and drains at gate exit.
+
+Main advanced to 3e99eb798 during the site-input qualification. Both the script image and compiler project finished before site packaging and Playwright started at 20:45:12 UTC. The stale recipe was stopped and its process groups exited. The partial timings and interrupted console are under qualification-99520b67d-site-inputs. The requalified tree retains the new source-configured native opcode test. Four source-trace browser cases now open the stock Base64 project directly with auto-execute off. Their earlier setup waited for compilation of the unrelated startup example and then switched projects. The stock Base64 execution, actual edit controls, source decorations, output receipts, menu controls, isolation check and both browser projects remain in the suite. The supervisor for the next complete run records all stages under build/fast-output-evidence/qualification-3e99eb798-source-trace.
+
+The local hook for tree 570fcc25a6faca756e5d9ee3a243a8c3a1a7d749 on base 3e99eb79802d239e51ccb2abb8947373b8c1186a timed out after 900 seconds. Of 129 completed browser cases, the shader emitter case timed out at its fourth ordinary compiler generation. The trace measured 111.28 seconds building its independent clean reference before restoration started. The three preceding ordinary edit builds took 113.46–128.45 seconds apiece. Native-language passed 79/79, WASI finished in 342 seconds and Node in 606 seconds. Inspect the slowest checkpoints in build/fast-output-evidence/qualification-3e99eb798-source-trace/checkpoints and its archived shader-failure.zip. The next run shares the edited request's immutable files and generator with the reference and overlaps that two-worker clean build with the independent editor restoration. Both settle before comparison. Every original shader edit, restore, repeated build, refusal, fresh-object comparison and guest observation remains in the test.
+
+The full local hook for tree d21d90e097d6d71ee995f061ed1672eecbb2febb finished the browser inventory with 213 passes, the existing mobile exclusion for the desktop successor test, and one failed comparison. Playwright took 11.5 minutes. The shader test's independent build produced the exact hashes and sizes of the restored generation for all three artifacts while checking the edited generation. The editor mutates its source file objects after submission. The worker receives a structured clone, whereas the test saved a reference to those mutable objects. The browser hook now takes the same structured clone when capturing the request. Every shader, object, hash and size comparison is retained. Trace, failed comparison and stage durations are under build/fast-output-evidence/qualification-3e99eb798-concurrent-reference. The next full gate uses the same six browser workers and all release stages.
+
+Main advanced to fb99a38c3 while the browser suite on e9d53221c was running. The superseded gate stopped and its release process groups exited. Its first checkout took 104.16 seconds while fetching the pinned Git submodules over the network. The new run uses the existing local mirrors of those four gitlink commits for checkout. It still materializes the complete detached tree, runs all stages and verifies all artifacts. The source change on main keeps trailing comments on their statement line and updates the checked-in compiler. The merged candidate retains that compiler and its updated formatter fixtures.
+
+On fb99a38c3 the edited shader reference, restoration and all compiler generations passed in 9.9 minutes. The full qualification timed out after 144 passing browser tests. The WASI stage took 352 s, Node 620 s and bootstrap comparison 555 s on this first qualification after the compiler pin changed. Checkpoints are under build/fast-output-evidence/qualification-fb99a38c3-frozen-reference. All browser and build processes exited. The next qualification overlaps pristine object relinking with the independent reproduction of the restored compiler. Both controls retain their own frozen input, compare all three reactor hashes and sizes, and join before checking the retained-input generation. No test case or assertion was removed.
+
+The Fast output candidate 3480eb8a27bf7808adaf27e390f185ab9acfe307 timed out at the 900-second local deadline on fb99a38c3. The console recorded 201 browser passes of 215 scheduled, including the Fast output checks and the shader reference, restoration and independent clean links. The shader edit took 8.7 minutes. Inspect the checkpoint file in build/fast-output-evidence/qualification-fb99a38c3-joined-reference.hQ1U3d. Site packaging took 85 seconds, Node tests 539 seconds and bootstrap comparison 511 seconds. Playwright began 192 seconds into the gate.
+
+An isolated comparison used Node 22, one physical core, identical portable and LLVM Wasm modules and verified output on both pointer widths. Reducing the scheduler matrix from 1,024 tasks and 256 fanout to 128 and 32 while checking the original scale once in compiled Wasm changed 240.80 seconds wall to 235.67 seconds. User/system CPU went from 236.28/4.48 seconds to 230.71/4.91. Peak RSS grew from 3,034,580 to 3,045,028 KiB. The full and reduced fixtures both detected broken duplicate-edge acceptance (exit printed 4) and a missing cycle endpoint (26). The single measured pair saved five seconds in a parallel stage that finished before the browser. The original fixture and coverage remain in the candidate. Both complete logs, phase times, source differences and mutation evidence are under build/fast-output-evidence/scheduler-matrix-size.
+
+Main advanced to d46efdfe5226889d83ea41636c5e6d36e8a03a96 during local qualification on fb99a38c3. The previous candidate had 38 passing browser cases when its superseded build was stopped. Its console and partial checkpoint records are in build/fast-output-evidence/qualification-fb99a38c3-isolated.sGEwNBJz/. The local release group exited before reconciliation. The new target changes both the interpreter and the published bootstrap. The Fast recording changes merged with the new interpreter's compile-time storage relocation. A new full qualification is required for this combination.
+
+On d46efdfe5 the first local qualification of the rebased Fast output change timed out with 134 of 215 browser cases completed. Both Fast output cases passed. The frozen index had the same 34-line Node fixture under both compiler-semantics.test.mjs and semantic-port.test.mjs. Both paths had Git blob 1937ac0ae58ab1e97b68da96aa1f0b5b01c96646. The exact-tree console contains two starts each of the work_schedule_matrix and language_control 32-bit Graph checks, against one start in the earlier correctly renamed candidate. The old path had been removed in the working directory but its deletion had been left unstaged during integration. Recording the complete rename preserves every assertion and executes the fixture once. The failed console and elapsed checkpoints are under build/fast-output-evidence/qualification-d46efdfe5-recorded-writes.zZyJH9MW/. Separate experiments merging different matrix programs were withdrawn; their distinct finalizer and engine coverage stays intact.
+
+On b8fecfcf1, tree 648a7eab3bf550d81cf682b71f3b89453ee8815f reached the 900-second local limit with 126 browser passes. The single scheduling matrix ran once. The shader emitter passed in 9.8 minutes. The cold LLVM reactors took 154 seconds, packaging took 75 seconds, Playwright started 273 seconds after hook launch, Node took 611 seconds and bootstrap comparison took 568 seconds. The desktop Bound frame retirement test also failed. Its trace shows Wasm printed 6432 while Fast still displayed “Optimizing with LLVM…” when the ten-second text assertion expired. The test now waits for actual Fast and LLVM frame replies for the held frame ID, then checks the two output panes and the original cancellation and readback assertions. Both desktop and mobile tests passed against that exact packaged site in 31.8 seconds. The full trace, error page and focused run are in build/fast-output-evidence/qualification-b8fecfcf1-single-matrix.CuXk20MW/bound-retirement/. Inspect the overlapping Node, compiler reproduction and browser checkpoints before selecting any further fixture reductions. No test was removed. The complete recipe still has to qualify this revision.
+
+The warm run on b8fecfcf1 was interrupted after main advanced to 8041e44b1. The corrected mobile Bound frame test passed in 23.8 seconds inside that run. The exact staged tree was 4b092d0d73b5bc2358dbeb0f521a1906803b800b. Its checkpoints, terminal log, staged path inventory and patch are under `build/fast-output-evidence/qualification-b8fecfcf1-bound-reply.SfKHvk40`. The staged work was preserved, the new main was integrated, and the full recipe must qualify the combined tree. The desktop and mobile focused checks of the frame test both passed. No browser assertion was removed.
+
+The cold Fast output candidate on 7bb9ec1c6, tree 955d6b261676db50bf94db4ee226fef1eaa4133b, hit the local 900-second limit on December 12 at 00:32 UTC. The suite recorded 144 browser passes including the 9.4-minute shader emitter case. Windows and Apple package handoffs took 629 seconds, Node 592 seconds and bootstrap comparison 539 seconds, overlapping the browser. Inspect the slowest checkpoints under build/fast-output-evidence/qualification-7bb9ec1c-fast-removal.JR1rdXzv. Keep distinct failure cases when simplifying fixtures and share setup for checks of the same workflow.
+
+In the previous warm run the IDE test took the available slot before the portable reactor. That postponed portable build start by 23 seconds even though the IDE image was already frozen. It happened again for 26 seconds in the cold run. In the wide release schedule the portable reactor now precedes the browser goal and the IDE tests wait for this producer. They still read the frozen IDE image. All test cases, the browser profiles, packaging and verification remain scheduled. The local submodule checkout uses four Git checkout workers. The next full run measures the effect.
+
+### Fast write growth and publication of the operand index
+
+The full local recipe for tree d913b2ac on a716c00c finished the browser suite with 213 passing, one failing and one skipped. The mixed stdout/stderr fixture exposed a history ownership error. After growing from one input byte to 36, Fast rejected the shrink to one byte and kept displaying its prior revision. A separate run of the packaged Chromium site reproduced the failure. The 64-bit Fast driver matched fresh execution on all 13 revisions, so that driver alone misses this failure.
+
+A diagnostic build measured the 32-bit interpreter's operand vector at three points in the growth edit. It started at 539 slots in use. Preparation calculated 617 slots for the two growing writes and had capacity for 1,036. Before publication the optional history trim cut that capacity to 606. Publication used all 617 slots. Both writes grew from a ten-slot slice to a 39-slot slice, including their three ordinary operands. Preparation now leaves the private history's reservation live until publication has installed the selected operands. Cold histories retain their existing trimming point. The original Chromium regression then passed in 12.1 seconds, including the shrink, both disjoint removals, multibyte previews and undo. The change uses the same operand history in Graph and Fast.
+
+The failure and successful rerun used the same packaged site and browser fixture, with the corrected threaded interpreter replacing the failing one for the rerun. The original full-run timings are in warm-portable-priority.caOEbRo3/checkpoints in the Fast qualification evidence. The slowest overlapping lanes included the browser suite at 11.9 minutes, Node at 521 seconds and bootstrap comparison at 500 seconds. Inspect these checkpoints for redundant setup, simplify fixtures and combine related assertions while preserving distinct failures. This change removes no tests.
+
+The previous local qualification of bb41fd9cb on 5b658d9ed reached its 900-second wall limit with 213 completed Playwright passes, one configured mobile skip and one outstanding browser case. Its checkpoint log is build/fast-output-evidence/warm-resize-publication.rgYKCOsk/checkpoints. The changed Fast deletion case passed. No archive was qualified and no commit was created. The six-worker desktop/mobile suite started 181 seconds into the gate, following 78 seconds of site packaging. The shader-emitter browser case passed in 8.6 minutes. The scheduling and entity-storage Node fixtures use independent correctness checks, and the prior chain-size reduction had little effect. The next measurement uses sixteen physical cores distributed across both sockets (0–15) with the same 15.36-CPU quota and six browser workers. It retains all fixtures and runs the exact-tree hook directly through git commit, followed by the tracked pre-push check. Queue wait on this machine is zero.
+
+The Fast output publication candidate passed the full local build and packaging on 5b658d9ed in 14m39s, with 214 browser passes and one configured skip. Main advanced before the hook could commit it. The reconciled candidate on 907e19951 again passed all enabled browser tests and deployment checks, but archive verification crossed the 900-second local limit. The resulting unqualified archive SHA-256 was 4f91c8c115131921f90e78584b64fa861b42f9e013db16296d315e624690b1bd. Playwright took 718 seconds, overlapping 538 seconds of Node tests and 565 seconds of platform handoffs. The slowest aggregate Playwright files were mobile graphics projects (8.3 minutes) and desktop graphics projects (7.8 minutes). Their distinct browser and rendering coverage is retained. Timings and the terminal log are in build/fast-output-evidence/reconciled-fast-publication.JSEoxD9g. Requalification on ed1724b85 uses its new bootstrap and runs on the reserved machine.

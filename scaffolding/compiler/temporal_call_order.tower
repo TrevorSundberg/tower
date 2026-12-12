@@ -1,0 +1,54 @@
+import tower;
+import temporal_opcode_types;
+import .library.work_vector;
+import .library.work_vector_types;
+
+fn opcode_call_before(h: TemporalOpcodeHistory*, left: usize, right: usize): bool {
+    var a = &h.rows.data[left-1]; var b = &h.rows.data[right-1];
+    if a.invocation != b.invocation { return a.invocation < b.invocation; }
+    if a.node != b.node { return bits(usize,a.node) < bits(usize,b.node); }
+    if h.positions.length == 0 { return left < right; }
+    return opcode_order_lookup(&h.positions,h.order_prefix,left) < opcode_order_lookup(&h.positions,h.order_prefix,right);
+}
+
+fn opcode_call_slot(h: TemporalOpcodeHistory*, id: usize): usize {
+    var lo: usize = 0; var hi = h.call_order.length;
+    while lo < hi {
+        var mid = lo+(hi-lo)/2;
+        if opcode_call_before(h,convert(usize,h.call_order.data[mid]),id) { lo = mid+1; } else { hi = mid; }
+    }
+    return lo;
+}
+
+// The cold trace appends call IDs in execution order. Grouping these once
+// lets a revision start at the first affected occurrence of one call site.
+fn opcode_freeze_calls(h: TemporalOpcodeHistory*): bool {
+    var order = &h.call_order;
+    if order.length < 2 { return true; }
+    var scratch: work_vector(u32) = default; defer work_vector_dispose(&scratch);
+    if !work_vector_reserve(&scratch,h.budget,order.length) { return false; }
+    scratch.length = order.length;
+    for (var width: usize = 1; width < order.length; width *= 2) {
+        for (var start: usize = 0; start < order.length; start += 2*width) {
+            var right = start+width < order.length ? start+width : order.length;
+            var middle = right; var left = start;
+            var end = right+width < order.length ? right+width : order.length;
+            for (var i = start; i < end; i++) {
+                if right == end || (left < middle && !opcode_call_before(h,convert(usize,order.data[right]),convert(usize,order.data[left]))) {
+                    scratch.data[i] = order.data[left++];
+                } else { scratch.data[i] = order.data[right++]; }
+            }
+        }
+        var swap = *order; *order = scratch; scratch = swap;
+    }
+    return true;
+}
+
+fn opcode_index_new_call(h: TemporalOpcodeHistory*, id: usize): bool {
+    var at = opcode_call_slot(h,id);
+    var order = &h.call_order;
+    if !work_vector_reserve(order,h.budget,order.length+1) { return false; }
+    copy(order.data+at+1,order.data+at,(order.length-at)*sizeof(u32));
+    order.data[at] = convert(u32,id); order.length++;
+    return true;
+}

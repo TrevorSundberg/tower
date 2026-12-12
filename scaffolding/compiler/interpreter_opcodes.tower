@@ -6,6 +6,7 @@ import foundation_tags;
 import foundation_types;
 import temporal_opcode_types;
 import temporal_opcodes;
+import checked_control_flow;
 import .library.work_vector;
 
 fn im_producer(m: IMState*, node: void*, address: bool): usize {
@@ -58,14 +59,7 @@ fn im_record_value(m: IMState*, node: void*, n: FoundationNode*, value: u64): vo
     if h.failed { return; }
     var address = a == 0 ? 0 : convert(usize, h.rows.data[a-1].value);
     var id = opcode_row(h, kind, node, value, kind == TemporalOpcode.Load ? address : 0);
-    if !h.failed && n.kind == KString {
-        h.rows.data[id-1].address = convert(usize, value);
-        if id > 1 && h.rows.data[id-2].kind == TemporalOpcode.LiteralByte && h.rows.data[id-2].node == node {
-            var birth = h.rows.data[id-2].allocation;
-            h.rows.data[id-1].allocation = birth;
-            h.rows.data[birth-1].address = id;
-        }
-    }
+    if !h.failed && n.kind == KString { opcode_literal_use(h,id); }
     if a != 0 { opcode_arg(h, id, a); }
     if b != 0 { opcode_arg(h, id, b); }
     if kind == TemporalOpcode.Load && !h.failed {
@@ -75,7 +69,7 @@ fn im_record_value(m: IMState*, node: void*, n: FoundationNode*, value: u64): vo
         }
         h.rows.data[id-1].allocation = opcode_allocation(h, address);
         h.rows.data[id-1].extent = m.memory.length;
-        for (var i: usize = 0; i < im_type_size(&n.type); i++) { opcode_edge(h, id, opcode_memory_operand(h, address+i)); }
+        opcode_record_load_bytes(h, id, address, size);
     }
     im_publish_producer(m, node, false, id);
 }
@@ -89,7 +83,9 @@ fn im_record_loop_exit(m: IMState*, guard: TemporalOccurrence*, id: usize): void
     var header = &h.rows.data[owner-1];
     if header.kind != TemporalOpcode.Control || sem_get(header.node).kind != KLoop
         || guard.invocation != header.invocation { return; }
-    var arm = opcode_exit_arm(h, owner, sem_get(guard.node));
+    var branch = sem_get(guard.node);
+    var continuing = opcode_continue_arm(branch);
+    var arm = continuing != 0 ? continuing : opcode_exit_arm(h, owner, branch);
     if arm == 0 { return; }
     var tasks = &im_frame(m).tasks;
     var i = tasks.length;
@@ -99,13 +95,46 @@ fn im_record_loop_exit(m: IMState*, guard: TemporalOccurrence*, id: usize): void
         if pending.control != guard.control { return; }
         if pending.loop_resume != 0 {
             if pending.node != header.node { return; }
+            if continuing != 0 {
+                var block = opcode_enclosing_block(h,guard);
+                var first = opcode_block_index(block,guard.node);
+                if first == 0 || !opcode_falls_through(arm == 2 ? branch.otherwise : branch.body) { return; }
+                var items = &sem_get(block).items;
+                if items.length-first != tasks.length-i-1 { return; }
+                for (var j = first; j < items.length; j++) {
+                    if tasks.data[tasks.length-1-(j-first)].node != items.data[j]
+                        || !opcode_falls_through(items.data[j]) { return; }
+                }
+            }
             guard.operation = owner;
             if (guard.value != 0) != (arm == 2) {
-                for (var j = i; j < tasks.length; j++) { tasks.data[j].control = id; }
+                for (var j = continuing != 0 ? i+1 : i; j < tasks.length; j++) { tasks.data[j].control = id; }
             }
             return;
         }
     }
+}
+
+fn im_record_flow_site(m: IMState*, node: void*): void {
+    var h = m.opcodes;
+    var frame = im_frame(m);
+    if !frame.flow_ready {
+        frame.flow_ready = true;
+        if h.calls.length == 0 { return; }
+        frame.checked_flow = checked_flow_prepare(h,frame.function);
+        frame.flow_control = h.rows.data[h.calls.data[h.calls.length-1]-1].control;
+    }
+    if frame.checked_flow == 0 { return; }
+    var flow = &h.checked.functions.data[frame.checked_flow-1];
+    var invocation = h.calls.data[h.calls.length-1];
+    while frame.flow_control != 0 {
+        var decision = &h.rows.data[frame.flow_control-1];
+        if decision.invocation != invocation { break; }
+        var join = flow.sites.data[decision.detail-1].join;
+        if join == 0 || flow.sites.data[join-1].node != node { break; }
+        frame.flow_control = decision.control;
+    }
+    h.control = frame.flow_control;
 }
 
 fn im_record_statement(m: IMState*, node: void*, n: FoundationNode*): void {
@@ -132,7 +161,31 @@ fn im_record_statement(m: IMState*, node: void*, n: FoundationNode*): void {
             guard.known_arms = bits_value == 0 ? 1 : 2;
             guard.address = im_base(m);
             guard.extent = m.memory.length;
-            im_record_loop_exit(m, guard, h.last_result);
+            var frame = im_frame(m);
+            if frame.checked_flow != 0 {
+                guard.detail = checked_flow_site(&h.checked.functions.data[frame.checked_flow-1],node);
+                if guard.detail == 0 { h.failed = true; return; }
+                guard.operation = guard.invocation;
+                frame.flow_control = h.last_result;
+            } else { im_record_loop_exit(m, guard, h.last_result); }
+            if guard.operation == 0 && guard.invocation != 0 {
+                var function = sem_get(frame.function);
+                var index = opcode_function_exit_index(function,node,n);
+                if index != 0 {
+                    var items = &sem_get(function.body).items;
+                    var pending = &frame.tasks;
+                    var matches = items.length-index == pending.length;
+                    for (var i = index; matches && i < items.length; i++) {
+                        var task = &pending.data[items.length-i-1];
+                        matches = task.node == items.data[i] && task.phase == 0 && task.loop_resume == 0;
+                    }
+                    if matches {
+                        guard.operation = guard.invocation;
+                        frame.has_return_guard = true;
+                        for (var i: usize = 0; i < pending.length; i++) { pending.data[i].control = h.last_result; }
+                    }
+                }
+            }
         }
         opcode_arg(h, h.last_result, value);
     }
@@ -147,7 +200,8 @@ fn im_record_statement(m: IMState*, node: void*, n: FoundationNode*): void {
         var guard = opcode_row(h, TemporalOpcode.Fixed, node, 0, 0);
         if h.failed { return; }
         h.rows.data[guard-1].extent = m.memory.length;
-        if n.kind == KCopy { h.rows.data[guard-1].detail = h.versions.length+1; }
+        h.rows.data[guard-1].detail = h.versions.length+1;
+        if n.kind == KFill { h.rows.data[guard-1].address = src; }
         opcode_arg(h, guard, dest); opcode_arg(h, guard, count);
         if n.kind == KCopy { opcode_arg(h, guard, src); }
         if size > m.memory.length || to > m.memory.length-size || (n.kind == KCopy && from > m.memory.length-size) { return; }
@@ -158,7 +212,7 @@ fn im_record_statement(m: IMState*, node: void*, n: FoundationNode*): void {
         var id = opcode_row(h, TemporalOpcode.Control, node, 0, 0);
         if !h.failed && n.kind == KLoop {
             var header = &h.rows.data[id-1];
-            header.known_arms = 1;
+            header.known_arms = im_frame(m).checked_flow == 0 ? 1 : 3;
             header.address = im_base(m);
             header.extent = m.memory.length;
         }
@@ -168,7 +222,8 @@ fn im_record_statement(m: IMState*, node: void*, n: FoundationNode*): void {
         opcode_arg(h, id, im_producer(m, n.left, false));
     }
     if n.kind == KJump {
-        im_fail(m, "Unsupported temporal statement operation", n.start);
+        if im_frame(m).checked_flow == 0 { im_fail(m, "Unsupported temporal statement operation", n.start); }
+        else { opcode_row(h, TemporalOpcode.Control, node, 0, 0); }
     }
 }
 

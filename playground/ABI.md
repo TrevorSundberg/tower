@@ -409,8 +409,8 @@ A worker request with `wholeProgramTemporal: true` uses the ordinary checked
 Graph program and a temporal file for stream 0. Send a stable `streamKey` for
 the project, source revision and target, a monotonically increasing request
 `id`, and the `displayedStreamId` of the last completed receipt shown by this
-worker. The persisted project setting is `temporalInput`. Fast and Wasm execute
-the ordinary program and report their status separately.
+worker. The persisted project setting is `temporalInput`. Fast retains its own
+packed execution and output receipt. Wasm executes the ordinary compiled program.
 
 The host requests Graph opcodes on the checked entry of a fresh execution handle,
 begins each input image, and attaches the source collector through
@@ -454,13 +454,15 @@ At a changed statement guard Fast selects its packed successor and rejoins at
 the immediate postdominator in the same invocation. The recorder can retire
 and activate straight-line scalar computations, loads, stores, prints and
 platform writes. On a first visit it builds their operand edges from packed
-instructions. A first visit requiring an incoming register producer, an
-assignment to a pinned register, nested control, allocation or an internal
-call within the changing arm currently yields a diagnostic.
-Indirect calls also require more instrumentation. A package's checked source
+instructions. The recorder tracks incoming register definitions by invocation
+and execution order when growing a loop. Unsupported control paths return a
+diagnostic and preserve the displayed revision. A package's checked source
 spans refer to the reconstructed Foundation. Mapping an optimized, inlined
 instruction back to the original Tower expression requires provenance from the
-optimizer. The Playground switch still selects its existing backend policies.
+optimizer. In whole-program mode the Playground opens the prepared Fast package
+with `openGraphInput(handle, revision, {fast:true})`. Its pane uses the write
+occurrences and stream byte ranges from that execution. Graph retains a
+separate history for the same input. The LLVM/Wasm pane reports a full run.
 
 ### Graph opcode inspection
 

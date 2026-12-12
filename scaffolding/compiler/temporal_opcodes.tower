@@ -1,12 +1,19 @@
 import tower;
 import temporal_opcode_types;
+import temporal_control_ranges;
+import temporal_call_order;
 import semantic_program_types;
 import foundation_types;
 import foundation_tags;
 import .library.work_vector;
 import .library.work_vector_types;
+import .library.work_buffer;
+import .library.work_budget;
+import .library.work_budget_types;
 
 extern fn sem_get(node: void*): FoundationNode*;
+extern fn semantic_size(type: FoundationType*): usize;
+extern fn compiler_buffer_reallocate(pointer: void*, bytes: usize): void*;
 
 fn temporal_opcode_request(program: SemanticProgram*, entry: void*, revision: u32, out: TemporalOpcodeRequest*): bool {
     if program == null || program.root == null || program.error.length != 0 || entry == null { return false; }
@@ -75,39 +82,157 @@ fn opcode_block_index(block: void*, node: void*): usize {
     return 0;
 }
 
+// A direct return in a function-body branch controls the following
+// statements through the invocation's return join.
+fn opcode_function_exit_index(function: FoundationNode*, site: void*, branch: FoundationNode*): usize {
+    if branch.kind != KIf || (opcode_block_exit(branch.body) != KReturn && opcode_block_exit(branch.otherwise) != KReturn) { return 0; }
+    return opcode_block_index(function.body,site);
+}
+
+// A continue and a fallthrough can meet at the same next iteration. Only
+// the statements between the decision and that backedge belong to the arm.
+fn opcode_continue_arm(branch: FoundationNode*): u8 {
+    if branch.kind != KIf { return 0; }
+    var yes = opcode_block_exit(branch.body) == KContinue;
+    var no = opcode_block_exit(branch.otherwise) == KContinue;
+    return yes == no ? 0 : (yes ? 2 : 1);
+}
+
+fn opcode_falls_through(node: void*): bool {
+    if node == null { return true; }
+    var n = sem_get(node);
+    if n.kind == KBlock {
+        foreach (var item in &n.items) { if !opcode_falls_through(item) { return false; } }
+    }
+    if n.kind == KIf { return opcode_falls_through(n.body) && opcode_falls_through(n.otherwise); }
+    return n.kind != KReturn && n.kind != KBreak && n.kind != KContinue && n.kind != KJump
+        && n.kind != KLoop && n.kind != KTrap;
+}
+
+fn opcode_enclosing_block(h: TemporalOpcodeHistory*, row: TemporalOccurrence*): void* {
+    var child = row;
+    while child.control != 0 {
+        var parent = &h.rows.data[child.control-1];
+        if parent.node == null || parent.invocation != row.invocation { return null; }
+        var n = sem_get(parent.node);
+        var block = n.kind == KLoop ? n.body : (n.kind == KIf ? (child.taken_arm ? n.body : n.otherwise) : null);
+        if opcode_block_index(block,row.node) != 0 { return block; }
+        if n.kind == KLoop { return null; }
+        child = parent;
+    }
+    return null;
+}
+
 fn opcode_history_close(h: TemporalOpcodeHistory*): void {
+    work_vector_dispose(&h.register_arguments);
+    work_vector_dispose(&h.definitions.words);
+    work_vector_dispose(&h.packed_exits); work_vector_dispose(&h.exit_edges);
+    work_vector_dispose(&h.exit_registers);
+    work_vector_dispose(&h.children.groups);
+    work_vector_dispose(&h.children.spans);
     work_vector_dispose(&h.rows);
+    work_vector_dispose(&h.initial_words);
     work_vector_dispose(&h.order);
     work_vector_dispose(&h.positions);
     work_vector_dispose(&h.appended_versions);
     work_vector_dispose(&h.instructions);
     work_vector_dispose(&h.edges);
+    work_vector_dispose(&h.edge_blocks);
     work_vector_dispose(&h.memory);
     work_vector_dispose(&h.live);
+    foreach (var &range in &h.lifetimes) { work_vector_dispose(&range.events); }
+    work_vector_dispose(&h.lifetimes);
     work_vector_dispose(&h.versions);
+    work_vector_dispose(&h.writer_samples.addresses);
+    work_vector_dispose(&h.writer_samples.ends);
+    work_vector_dispose(&h.writer_samples.bindings);
+    work_vector_dispose(&h.frozen_versions);
+    work_vector_dispose(&h.frozen_spans);
     work_vector_dispose(&h.reads);
     work_vector_dispose(&h.input);
+    work_vector_dispose(&h.input_users);
+    h.extra_words = 0;
+    opcode_trim_input_pages(h);
     work_vector_dispose(&h.calls);
+    work_vector_dispose(&h.call_order);
     *h = default;
 }
 
 fn opcode_word(id: usize): TemporalOperand { return { producer: id, lane: TemporalWholeWord }; }
 
-// Cold histories use identity order. An insertion gives every retained slot
-// an explicit position while keeping its public ID and all its subscriptions.
+fn opcode_extra_word(h: TemporalOpcodeHistory*, id: usize): TemporalExtraWord* {
+    var index = id-OpcodeExtraInput;
+    var pages = bits(WorkBuffer*,h.input_pages.data);
+    return &bits(TemporalExtraWord*,pages[index/OpcodeInputPageWords].data)[index%OpcodeInputPageWords];
+}
+
+fn opcode_stored_value(h: TemporalOpcodeHistory*, id: usize): u64 {
+    if id < OpcodeInitialWord { return h.rows.data[id-1].value; }
+    if id < OpcodeExtraInput { return h.initial_words.data[id-OpcodeInitialWord].value; }
+    return opcode_extra_word(h,id).value;
+}
+
+fn opcode_input_page_count(words: usize): usize {
+    return words == 0 ? 0 : 1+(words-1)/OpcodeInputPageWords;
+}
+
+fn opcode_trim_input_pages(h: TemporalOpcodeHistory*): void {
+    var keep = opcode_input_page_count(h.extra_words);
+    var pages = bits(WorkBuffer*,h.input_pages.data);
+    while h.input_page_count > keep { work_buffer_dispose(&pages[--h.input_page_count]); }
+    if keep == 0 && h.input_pages.data != null { work_buffer_dispose(&h.input_pages); }
+}
+
+fn opcode_reserve_input_pages(h: TemporalOpcodeHistory*, words: usize): bool {
+    var count = opcode_input_page_count(words);
+    if words > OpcodeExtraInput { return false; }
+    var capacity = h.input_pages.capacity/sizeof(WorkBuffer);
+    if count > capacity && work_buffer_grow_elements(&h.input_pages,h.budget,h.input_page_count,
+        capacity,count,sizeof(WorkBuffer),alignof(WorkBuffer)) != WorkBudgetError.None { return false; }
+    var pages = bits(WorkBuffer*,h.input_pages.data);
+    while h.input_page_count < count {
+        var page: WorkBuffer = default;
+        if work_buffer_resize(&page,h.budget,OpcodeInputPageWords*sizeof(TemporalExtraWord),0) != WorkBudgetError.None {
+            opcode_trim_input_pages(h);
+            return false;
+        }
+        fill(page.data,0,page.capacity);
+        pages[h.input_page_count++] = page;
+    }
+    return true;
+}
+
+// An insertion preserves occurrence IDs and remaps positions in its displaced range.
 fn opcode_position(h: TemporalOpcodeHistory*, id: usize): usize {
-    return id != 0 && id <= h.positions.length ? h.positions.data[id-1] : id;
+    if id >= OpcodeInitialWord && id-OpcodeInitialWord < h.initial_words.length {
+        id = h.initial_words.data[id-OpcodeInitialWord].allocation;
+    }
+    return opcode_order_lookup(&h.positions,h.order_prefix,id);
 }
 fn opcode_at(h: TemporalOpcodeHistory*, position: usize): usize {
-    return position != 0 && position <= h.order.length ? h.order.data[position-1] : position;
+    return opcode_order_lookup(&h.order,h.order_prefix,position);
 }
-fn opcode_after(h: TemporalOpcodeHistory*, id: usize): usize { return opcode_at(h, opcode_position(h, id)+1); }
 
 fn opcode_index_bytes(h: TemporalOpcodeHistory*): usize {
-    return h.rows.capacity*sizeof(TemporalOccurrence) + h.edges.capacity*sizeof(TemporalUse)
+    var checked: usize = 0;
+    if h.checked != null {
+        checked = h.checked.functions.capacity*sizeof(CheckedFunctionFlow);
+        foreach (var &f in &h.checked.functions) { checked += f.sites.capacity*sizeof(CheckedFlowSite); }
+    }
+    return checked + (h.definitions.words.capacity+h.register_arguments.capacity)*sizeof(u32)
+        + h.packed_exits.capacity*sizeof(TemporalPackedExit) + h.exit_edges.capacity*sizeof(TemporalExitEdge)
+        + h.exit_registers.capacity*sizeof(TemporalExitRegister)
+        + h.children.groups.capacity*sizeof(TemporalControlGroup) + h.children.spans.capacity*sizeof(TemporalControlSpan)
+        + (h.call_order.capacity+h.input_users.capacity)*sizeof(u32)
+        + h.input_pages.capacity + h.input_page_count*OpcodeInputPageWords*sizeof(TemporalExtraWord)
+        + h.rows.capacity*sizeof(TemporalOccurrence) + h.initial_words.capacity*sizeof(TemporalInitialWord)
+        + h.edges.capacity*sizeof(TemporalUse) + h.edge_blocks.capacity*sizeof(u32)
         + h.memory.capacity*sizeof(TemporalByteVersion) + h.live.capacity*sizeof(TemporalAllocation)
         + h.versions.capacity*sizeof(TemporalVersionLink)
-        + (h.reads.capacity + h.input.capacity + h.calls.capacity + h.instructions.capacity
+        + h.frozen_spans.capacity*sizeof(TemporalFrozenSpan)
+        + (h.writer_samples.addresses.capacity+h.writer_samples.ends.capacity+h.writer_samples.bindings.capacity)*sizeof(usize)
+        + h.lifetimes.capacity*sizeof(TemporalLifetimeRange) + h.lifetime_bytes
+        + (h.frozen_versions.capacity + h.reads.capacity + h.input.capacity + h.calls.capacity + h.instructions.capacity
             + h.order.capacity + h.positions.capacity + h.appended_versions.capacity)*sizeof(usize);
 }
 
@@ -125,19 +250,90 @@ fn opcode_value_kind(n: FoundationNode*): TemporalOpcode {
     return TemporalOpcode.Constant;
 }
 
+// Cold recording doubles dense tables as they fill. Once recording and its
+// indexes are complete, keep an eighth free for new occurrences and bindings.
+// A failed optional shrink leaves the full table and its original lease live.
+fn opcode_trim_table(T: type, table: work_vector(T)*, budget: WorkBudget*): void {
+    var free = table.capacity-table.length;
+    var spare = table.length/8;
+    if free <= spare || (free-spare)*sizeof(T) < 4096 { return; }
+    var capacity = table.length+spare;
+    if capacity == 0 { work_vector_dispose(table); return; }
+    var bytes = capacity*sizeof(T);
+    var allocated = compiler_buffer_allocation_size(bytes);
+    if allocated == 0 || table.reservation.owner != budget { return; }
+    // libc may move even a shrinking allocation.
+    var next: WorkReservation = default;
+    if budget != null && !work_budget_reserve(budget,0,0,allocated,&next) { return; }
+    var data = compiler_buffer_reallocate(bits(void*,table.data),bytes);
+    if data == null {
+        if next.active && !work_budget_release(budget,&next) { trap("Invalid temporal table reservation",0); }
+        return;
+    }
+    if table.reservation.active && !work_budget_release(budget,&table.reservation) { trap("Invalid temporal table reservation",0); }
+    table.data = bits(T*,data);
+    table.capacity = capacity;
+    table.reservation = next;
+}
+
+fn opcode_trim_recording(h: TemporalOpcodeHistory*): void {
+    opcode_trim_table(&h.rows,h.budget);
+    opcode_trim_table(&h.initial_words,h.budget);
+    opcode_trim_table(&h.edges,h.budget);
+}
+
+var OpcodeEdgeBlockRows: usize = 64;
+
+fn opcode_block_edges(h: TemporalOpcodeHistory*, blocks: usize): usize {
+    var total: usize = 0;
+    while blocks != 0 {
+        total += convert(usize,h.edge_blocks.data[blocks-1]);
+        blocks &= blocks-1;
+    }
+    return total;
+}
+
+// Only cold or newly appended rows can complete another block. A preview
+// borrows the index until publication and overlays its own write lengths.
+fn opcode_index_edge_blocks(h: TemporalOpcodeHistory*): bool {
+    var blocks = h.rows.length/OpcodeEdgeBlockRows;
+    if !work_vector_reserve(&h.edge_blocks,h.budget,blocks) { return false; }
+    while h.edge_blocks.length < blocks {
+        var i = h.edge_blocks.length+1;
+        var subtotal = opcode_block_edges(h,i-1)-opcode_block_edges(h,i & (i-1));
+        for (var j = (i-1)*OpcodeEdgeBlockRows; j < i*OpcodeEdgeBlockRows; j++) {
+            subtotal += convert(usize,h.rows.data[j].count);
+        }
+        h.edge_blocks.data[h.edge_blocks.length++] = convert(u32,subtotal);
+    }
+    return true;
+}
+
+fn opcode_update_edge_block(h: TemporalOpcodeHistory*, id: usize, old_count: u32, new_count: u32): void {
+    var i = (id-1)/OpcodeEdgeBlockRows+1;
+    while i <= h.edge_blocks.length {
+        h.edge_blocks.data[i-1] = h.edge_blocks.data[i-1]-old_count+new_count;
+        i += i & (0-i);
+    }
+}
+
 // Cold recording assigns one-based IDs in execution order. Each use also
 // belongs to a reverse chain on the producer.
 fn opcode_row(h: TemporalOpcodeHistory*, kind: TemporalOpcode, node: void*, value: u64, detail: usize): usize {
     if h.failed { return 0; }
     var call: usize = 0;
     if h.calls.length != 0 { call = h.calls.data[h.calls.length - 1]; }
-    if h.rows.length >= h.limit || !work_vector_push(&h.rows, h.budget, init(TemporalOccurrence) {
-        kind: kind, node: node, invocation: call, control: h.control, value: value, detail: detail, first: h.edges.length, ..default }) {
+    if h.rows.length+h.initial_words.length >= h.limit { h.occurrence_limit_reached = true; h.failed = true; return 0; }
+    if !work_vector_push(&h.rows, h.budget, init(TemporalOccurrence) {
+        kind: kind, node: node, invocation: call, control: h.control, value: value, detail: detail, first: convert(u32,h.edges.length), ..default }) {
         h.failed = true;
         return 0;
     }
     if kind == TemporalOpcode.Guard || kind == TemporalOpcode.Control { h.last_control = h.rows.length; }
-    if h.control != 0 { h.rows.data[h.rows.length-1].taken_arm = h.rows.data[h.control-1].value != 0; }
+    if h.control != 0 {
+        h.rows.data[h.rows.length-1].taken_arm = h.rows.data[h.control-1].value != 0;
+        if !opcode_control_add(h,h.control,h.rows.length) { h.failed = true; return 0; }
+    }
     if kind == TemporalOpcode.ReadCount || kind == TemporalOpcode.Print || kind == TemporalOpcode.Write {
         h.rows.data[h.rows.length-1].previous_effect = h.last_effect;
         h.last_effect = h.rows.length;
@@ -146,29 +342,109 @@ fn opcode_row(h: TemporalOpcodeHistory*, kind: TemporalOpcode, node: void*, valu
     return h.rows.length;
 }
 
+fn opcode_literal_use(h: TemporalOpcodeHistory*, id: usize): void {
+    var use = &h.rows.data[id-1];
+    use.address = convert(usize,use.value);
+    if id > 1 && h.rows.data[id-2].kind == TemporalOpcode.LiteralByte && h.rows.data[id-2].node == use.node {
+        var birth = h.rows.data[id-2].allocation;
+        use.allocation = birth;
+        h.rows.data[birth-1].address = id;
+    }
+}
+
 fn opcode_edge(h: TemporalOpcodeHistory*, id: usize, operand: TemporalOperand): void {
     if h.failed { return; }
-    if operand.producer == 0 || opcode_position(h, operand.producer) >= opcode_position(h, id) { h.failed = true; return; }
-    var producer = &h.rows.data[operand.producer - 1];
-    if !work_vector_push(&h.edges, h.budget, init(TemporalUse) { operand: operand, consumer: id, next: producer.users }) {
+    if operand.lane > TemporalWholeWord || operand.producer == 0 || opcode_position(h, operand.producer) >= opcode_position(h, id) { h.failed = true; return; }
+    if h.edges.length >= OpcodeEdgeLimit
+        || !work_vector_reserve(&h.edges,h.budget,h.edges.length+1) {
         h.failed = true; return;
     }
-    producer.users = h.edges.length;
+    opcode_append_reserved_edge(h,id,opcode_pack_operand(operand));
+}
+
+// The caller has reserved this slot and verified that its producer precedes
+// its consumer. Bulk memory reads can reserve the whole operand slice once.
+fn opcode_append_reserved_edge(h: TemporalOpcodeHistory*, id: usize, packed: usize): void {
+    h.edges.data[h.edges.length++] = {packed_operand:packed,consumer:id,..default};
+    opcode_link_use(h,h.edges.length);
     h.rows.data[id-1].count++;
+}
+
+// A packed input word can feed a bulk move or write entirely through its
+// whole-word use list. Allocate byte-lane heads on the first partial use.
+fn opcode_prepare_input_lane(h: TemporalOpcodeHistory*, operand: TemporalOperand): bool {
+    if operand.lane == TemporalWholeWord || operand.producer >= OpcodeInitialWord { return true; }
+    var row = &h.rows.data[operand.producer-1];
+    if row.kind != TemporalOpcode.InputWord || row.first != 0 { return true; }
+    var heads = &h.input_users;
+    if row.extent > OpcodeEdgeLimit-heads.length || !work_vector_reserve(heads,h.budget,heads.length+row.extent) { return false; }
+    row.first = convert(u32,heads.length+1);
+    fill(heads.data+heads.length,0,row.extent*sizeof(u32));
+    heads.length += row.extent;
+    return true;
+}
+
+fn opcode_user_head(h: TemporalOpcodeHistory*, operand: TemporalOperand): u32* {
+    if operand.producer >= OpcodeExtraInput { return &opcode_extra_word(h,operand.producer).heads[operand.lane]; }
+    if operand.producer >= OpcodeInitialWord { return &h.initial_words.data[operand.producer-OpcodeInitialWord].users; }
+    var row = &h.rows.data[operand.producer-1];
+    if row.kind == TemporalOpcode.InputWord && operand.lane != TemporalWholeWord {
+        return &h.input_users.data[convert(usize,row.first)-1+convert(usize,operand.lane)];
+    }
+    if row.kind == TemporalOpcode.TransferWord {
+        return &h.input_users.data[convert(usize,row.users)+convert(usize,operand.lane)];
+    }
+    return &row.users;
+}
+
+fn opcode_link_use(h: TemporalOpcodeHistory*, id: usize): void {
+    var edge = &h.edges.data[id-1];
+    var operand = opcode_unpack_operand(edge.packed_operand);
+    if !opcode_prepare_input_lane(h,operand) { h.failed = true; return; }
+    var head = opcode_user_head(h,operand);
+    edge.previous = 0;
+    edge.next = *head;
+    if edge.next != 0 { h.edges.data[edge.next-1].previous = convert(u32,id); }
+    *head = convert(u32,id);
+}
+
+fn opcode_unlink_use(h: TemporalOpcodeHistory*, id: usize): void {
+    var edge = &h.edges.data[id-1];
+    if edge.previous == 0 { *opcode_user_head(h,opcode_unpack_operand(edge.packed_operand)) = edge.next; }
+    else { h.edges.data[convert(usize,edge.previous)-1].next = edge.next; }
+    if edge.next != 0 { h.edges.data[convert(usize,edge.next)-1].previous = edge.previous; }
+}
+
+fn opcode_rebind_use(h: TemporalOpcodeHistory*, id: usize, operand: TemporalOperand): void {
+    var edge = &h.edges.data[id-1];
+    if edge.packed_operand == opcode_pack_operand(operand) { return; }
+    var kind = operand.producer >= OpcodeExtraInput ? TemporalOpcode.InputWord
+        : (operand.producer >= OpcodeInitialWord ? TemporalOpcode.Constant : h.rows.data[operand.producer-1].kind);
+    if opcode_unpack_operand(edge.packed_operand).producer != operand.producer || kind == TemporalOpcode.InputWord || kind == TemporalOpcode.TransferWord {
+        opcode_unlink_use(h,id);
+        edge.packed_operand = opcode_pack_operand(operand);
+        opcode_link_use(h,id);
+    } else { edge.packed_operand = opcode_pack_operand(operand); }
 }
 
 fn opcode_arg(h: TemporalOpcodeHistory*, id: usize, producer: usize): void {
     opcode_edge(h, id, opcode_word(producer));
 }
 
-fn opcode_byte_index(memory: work_vector(TemporalByteVersion)*, address: usize): usize {
+fn opcode_byte_index_counted(memory: work_vector(TemporalByteVersion)*, address: usize, probes: usize*): usize {
     var lo: usize = 0;
     var hi = memory.length;
     while lo < hi {
         var mid = lo + (hi - lo) / 2;
+        (*probes)++;
         if memory.data[mid].address < address { lo = mid + 1; } else { hi = mid; }
     }
     return lo;
+}
+
+fn opcode_byte_index(memory: work_vector(TemporalByteVersion)*, address: usize): usize {
+    var probes: usize = 0;
+    return opcode_byte_index_counted(memory,address,&probes);
 }
 
 fn opcode_byte_slot(h: TemporalOpcodeHistory*, address: usize): usize {
@@ -176,26 +452,55 @@ fn opcode_byte_slot(h: TemporalOpcodeHistory*, address: usize): usize {
 }
 
 fn opcode_binding(h: TemporalOpcodeHistory*, address: usize, value: TemporalOperand): void {
+    opcode_bind_byte(h,opcode_byte_slot(h,address),address,value);
+}
+
+// 'at' is the lower bound of address in the byte map. Consecutive writes
+// in one validated allocation can carry its slot forward across insertions.
+fn opcode_bind_byte(h: TemporalOpcodeHistory*, at: usize, address: usize, value: TemporalOperand): void {
+    if h.versions_frozen { h.failed = true; return; }
     if h.failed { return; }
-    var at = opcode_byte_slot(h, address);
     var map = &h.memory;
     var previous: usize = 0;
+    var source = opcode_pack_operand(value);
+    var saved = source;
     if at == map.length || map.data[at].address != address {
         if !work_vector_reserve(map, h.budget, map.length + 1) { h.failed = true; return; }
         if at < map.length { copy(map.data + at + 1, map.data + at, (map.length - at) * sizeof(TemporalByteVersion)); }
         map.length++;
-    } else { previous = map.data[at].version; }
-    if !work_vector_push(&h.versions, h.budget, init(TemporalVersionLink){source: value, previous: previous}) {
+        if h.fixed_writers {
+            map.data[at] = {address:address,packed_source:source,version:0};
+            return;
+        }
+    } else {
+        previous = map.data[at].version;
+        if h.fixed_writers { saved = map.data[at].packed_source; }
+    }
+    if !work_vector_push(&h.versions, h.budget, init(TemporalVersionLink){packed_source: saved, previous: previous}) {
         h.failed = true; return;
     }
-    map.data[at] = { address: address, source: value, allocation: opcode_allocation(h, address), version: h.versions.length };
+    map.data[at] = { address: address, packed_source: source, version: h.versions.length };
 }
 
 fn opcode_memory_operand(h: TemporalOpcodeHistory*, address: usize): TemporalOperand {
+    if h.frozen_spans.length != 0 { return opcode_memory_before(h,address,~convert(usize,0)); }
     var at = opcode_byte_slot(h, address);
-    if at < h.memory.length && h.memory.data[at].address == address { return h.memory.data[at].source; }
+    if at < h.memory.length && h.memory.data[at].address == address { return opcode_unpack_operand(h.memory.data[at].packed_source); }
     // An untouched guest byte has the interpreter's initial zero version.
     return opcode_word(1);
+}
+
+// Cold interpreter loads can cross gaps in the sorted writer map.
+// Seek once, then consume the recorded writer or the initial zero for each lane.
+fn opcode_record_load_bytes(h: TemporalOpcodeHistory*, id: usize, address: usize, size: usize): void {
+    var slot = opcode_byte_slot(h, address);
+    for (var lane: usize = 0; !h.failed && lane < size; lane++) {
+        var operand = opcode_word(1);
+        if slot < h.memory.length && h.memory.data[slot].address == address + lane {
+            operand = opcode_unpack_operand(h.memory.data[slot++].packed_source);
+        }
+        opcode_edge(h, id, operand);
+    }
 }
 
 fn opcode_store(h: TemporalOpcodeHistory*, node: void*, address: usize, size: usize,
@@ -206,8 +511,9 @@ fn opcode_store(h: TemporalOpcodeHistory*, node: void*, address: usize, size: us
     h.rows.data[id-1].allocation = opcode_allocation(h, address);
     if place != 0 { opcode_arg(h, id, place); }
     opcode_arg(h, id, value);
-    for (var i: usize = 0; i < size; i++) {
-        opcode_binding(h, address + i, init(TemporalOperand) { producer: id, lane: convert(u32, i) });
+    var slot = opcode_byte_slot(h, address);
+    for (var i: usize = 0; !h.failed && i < size; i++) {
+        opcode_bind_byte(h, slot+i, address+i, init(TemporalOperand) { producer: id, lane: convert(u32,i) });
     }
     return id;
 }
@@ -222,26 +528,52 @@ fn opcode_allocation(h: TemporalOpcodeHistory*, address: usize): usize {
     return 0;
 }
 
-// A new frame or heap block receives a distinct birth even at the same guest
-// address. Tower permits raw reads of physical bytes retained by its allocator.
-// Import surviving byte values explicitly at birth so new loads identify both
-// their new allocation and the data that initialized its physical storage.
-fn opcode_birth(h: TemporalOpcodeHistory*, site: void*, start: usize, size: usize): void {
-    if size == 0 || h.failed { return; }
+fn opcode_begin_lifetime(h: TemporalOpcodeHistory*, site: void*, start: usize, size: usize): usize {
+    if size == 0 || h.failed { return 0; }
     var birth = opcode_row(h, TemporalOpcode.Lifetime, site, convert(u64, size), start);
+    if birth == 0 || !opcode_index_lifetime(h,birth) { h.failed = true; return 0; }
     if !work_vector_push(&h.live, h.budget, init(TemporalAllocation){start: start, size: size, birth: birth}) {
-        h.failed = true; return;
+        h.failed = true; return 0;
     }
-    for (var i = opcode_byte_slot(h, start); !h.failed && i < h.memory.length; i++) {
+    return birth;
+}
+
+// A new frame or heap block receives a distinct birth even at the same guest
+// address. The interpreter permits raw reads of physical bytes retained by its
+// allocator. Import surviving values into the new lifetime at birth.
+fn opcode_birth(h: TemporalOpcodeHistory*, site: void*, start: usize, size: usize): void {
+    var literal = site == null ? null : sem_get(site);
+    var initialized = literal != null && literal.kind == KString ? literal.name.length+1 : 0;
+    opcode_frame_birth(h,site,start,size,initialized);
+}
+
+fn opcode_parameter_prefix(function: FoundationNode*): usize {
+    var bytes: usize = 0;
+    foreach (var &entry in &function.parameters) {
+        var parameter = sem_get(*entry);
+        if parameter.byte_offset != bytes { break; }
+        bytes += semantic_size(&parameter.type);
+    }
+    return bytes;
+}
+
+fn opcode_frame_birth(h: TemporalOpcodeHistory*, site: void*, start: usize, size: usize, parameters: usize): void {
+    if parameters > size { h.failed = true; return; }
+    var birth = opcode_begin_lifetime(h,site,start,size);
+    if birth == 0 { return; }
+    // Parameter stores and literal initialization precede guest access.
+    // Padding beyond the initialized prefix still has a physical predecessor.
+    h.rows.data[birth-1].extent = parameters;
+    for (var i = opcode_byte_slot(h, start+parameters); !h.failed && i < h.memory.length; i++) {
         var cell = &h.memory.data[i];
         if cell.address-start >= size { break; }
-        var old = cell.source;
+        var old = opcode_unpack_operand(cell.packed_source);
         var id = opcode_row(h, TemporalOpcode.LifetimeByte, site,
             opcode_projection(h.rows.data[old.producer-1].value, old.lane), cell.address);
         if h.failed { return; }
         h.rows.data[id-1].allocation = birth;
         opcode_edge(h, id, old);
-        opcode_binding(h, cell.address, opcode_word(id));
+        opcode_bind_byte(h, i, cell.address, opcode_word(id));
     }
 }
 
@@ -254,6 +586,7 @@ fn opcode_death(h: TemporalOpcodeHistory*, site: void*, start: usize, size: usiz
         if region.start != start { continue; }
         var end = opcode_row(h, TemporalOpcode.Lifetime, site, 0, start);
         opcode_arg(h, end, region.birth);
+        if h.failed || !opcode_index_lifetime(h,end) { h.failed = true; return; }
         h.live.length--;
         if i < h.live.length { copy(h.live.data+i, h.live.data+i+1, (h.live.length-i)*sizeof(TemporalAllocation)); }
         return;
@@ -278,44 +611,466 @@ fn opcode_move(h: TemporalOpcodeHistory*, node: void*, to: usize, from: usize, s
 }
 
 fn opcode_is_recorder(row: TemporalOccurrence*): bool {
-    return row.kind == TemporalOpcode.ReturnJoin || row.kind == TemporalOpcode.ArgumentStore || row.kind == TemporalOpcode.StdinObservation || row.kind == TemporalOpcode.RetainedByte || row.kind == TemporalOpcode.LiteralByte || row.kind == TemporalOpcode.AccessShape || row.kind == TemporalOpcode.InputByte || row.kind == TemporalOpcode.TransferByte
-        || row.kind == TemporalOpcode.Lifetime || row.kind == TemporalOpcode.LifetimeByte
+    return row.kind == TemporalOpcode.ReturnJoin || row.kind == TemporalOpcode.FastRegisterJoin || row.kind == TemporalOpcode.ArgumentStore || row.kind == TemporalOpcode.StdinObservation || row.kind == TemporalOpcode.RetainedByte || row.kind == TemporalOpcode.LiteralByte || row.kind == TemporalOpcode.AccessShape || row.kind == TemporalOpcode.InputByte || row.kind == TemporalOpcode.TransferByte
+        || row.kind == TemporalOpcode.InputWord || row.kind == TemporalOpcode.TransferWord || row.kind == TemporalOpcode.Lifetime || row.kind == TemporalOpcode.LifetimeByte
         || (row.kind == TemporalOpcode.Constant && row.node == null);
 }
 
-fn opcode_version_before(h: TemporalOpcodeHistory*, memory: work_vector(TemporalByteVersion)*, versions: work_vector(TemporalVersionLink)*,
-    address: usize, occurrence: usize): TemporalOperand {
-    var at = opcode_byte_index(memory, address);
-    if at < memory.length && memory.data[at].address == address {
-        var version = memory.data[at].version;
-        while version != 0 {
-            var link = &versions.data[version-1];
-            if opcode_position(h, link.source.producer) < opcode_position(h, occurrence) { return link.source; }
-            version = link.previous;
+fn opcode_is_transfer(row: TemporalOccurrence*): bool {
+    if row.kind != TemporalOpcode.Fixed || row.node == null { return false; }
+    var kind = sem_get(row.node).kind;
+    return kind == KCopy || kind == KFill;
+}
+
+fn opcode_advance_source(packed: usize, offset: usize): TemporalOperand {
+    var op = opcode_unpack_operand(packed);
+    if op.lane == TemporalWholeWord { return opcode_word(op.producer+offset); }
+    var lane = convert(usize,op.lane)+offset;
+    return {producer:op.producer+lane/sizeof(u64),lane:convert(u32,lane%sizeof(u64))};
+}
+
+fn opcode_span_source(span: TemporalFrozenSpan*, offset: usize): TemporalOperand {
+    return opcode_advance_source(span.packed_source,offset);
+}
+
+// Verify the complete stack of overwritten writers as well as the newest
+// writer. Each entry in the packed stack names the first address of the run.
+fn opcode_same_writer_sequence(h: TemporalOpcodeHistory*, link: usize, packed: work_vector(usize)*, span: TemporalFrozenSpan*): bool {
+    var end = packed.length;
+    while link != 0 && end != span.first_version {
+        var older = &h.versions.data[link-1];
+        if older.packed_source != opcode_pack_operand(opcode_advance_source(packed.data[--end],span.length)) { return false; }
+        link = older.previous;
+    }
+    return link == 0 && end == span.first_version;
+}
+
+fn opcode_compact_writers(h: TemporalOpcodeHistory*, overwritten: usize): bool {
+    var limit = (h.memory.length*sizeof(TemporalByteVersion)+overwritten*sizeof(usize))/2;
+    if h.memory.length < 16 { return false; }
+    var spans: work_vector(TemporalFrozenSpan) = default; defer work_vector_dispose(&spans);
+    var packed: work_vector(usize) = default; defer work_vector_dispose(&packed);
+    var current: TemporalFrozenSpan* = null;
+    foreach (var &cell in &h.memory) {
+        var link = h.fixed_writers ? cell.version : h.versions.data[cell.version-1].previous;
+        if current != null && cell.address-current.address == current.length
+            && cell.packed_source == opcode_pack_operand(opcode_span_source(current,current.length))
+            && opcode_same_writer_sequence(h,link,&packed,current) {
+            current.length++;
+        } else {
+            if !work_vector_push(&spans,h.budget,init(TemporalFrozenSpan){address:cell.address,length:1,
+                packed_source:cell.packed_source,first_version:packed.length}) { return false; }
+            current = &spans.data[spans.length-1];
+            if spans.capacity*sizeof(TemporalFrozenSpan)+packed.capacity*sizeof(usize) > limit { return false; }
+            while link != 0 {
+                var older = &h.versions.data[link-1];
+                if !work_vector_push(&packed,h.budget,older.packed_source)
+                    || spans.capacity*sizeof(TemporalFrozenSpan)+packed.capacity*sizeof(usize) > limit { return false; }
+                link = older.previous;
+            }
+            var end = packed.length;
+            for (var i = current.first_version; i < end; i++) {
+                var last = packed.data[--end];
+                packed.data[end] = packed.data[i];
+                packed.data[i] = last;
+            }
         }
+    }
+    work_vector_move(&h.frozen_versions,&packed);
+    work_vector_move(&h.frozen_spans,&spans);
+    work_vector_dispose(&h.memory);
+    return true;
+}
+
+// Called once after recording a path whose writer addresses and occurrence
+// order are fixed. No fallible operation remains after reserving the array.
+fn opcode_freeze_versions(h: TemporalOpcodeHistory*): bool {
+    if h.failed || h.order.length != 0 { return false; }
+    if h.versions_frozen { return true; }
+    if h.rows.length > (~convert(usize,0) >> OpcodeLaneBits) { return false; }
+    var end = h.versions.length;
+    if !h.fixed_writers {
+        if end < h.memory.length { return false; }
+        end -= h.memory.length;
+    }
+    if opcode_compact_writers(h,end) {
+        work_vector_dispose(&h.versions);
+        h.versions_frozen = true;
+        return true;
+    }
+    if !work_vector_reserve(&h.frozen_versions,h.budget,end) { return false; }
+    h.frozen_versions.length = end;
+    for (var i = h.memory.length; i != 0; i--) {
+        var cell = &h.memory.data[i-1];
+        // The byte map already retains the last writer and lane.
+        var link = h.fixed_writers ? cell.version : h.versions.data[cell.version-1].previous;
+        cell.version = end;
+        while link != 0 {
+            var version = &h.versions.data[link-1];
+            h.frozen_versions.data[--end] = version.packed_source;
+            link = version.previous;
+        }
+    }
+    work_vector_dispose(&h.versions);
+    h.versions_frozen = true;
+    return true;
+}
+
+fn opcode_frozen_prior(h: TemporalOpcodeHistory*, first: usize, end: usize, offset: usize, before: usize, probes: usize*): TemporalOperand {
+    var lo = first;
+    var hi = end;
+    while lo < hi {
+        var mid = lo+(hi-lo)/2;
+        (*probes)++;
+        if opcode_advance_source(h.frozen_versions.data[mid],offset).producer < before { lo = mid+1; }
+        else { hi = mid; }
+    }
+    if lo == first { return default; }
+    return opcode_advance_source(h.frozen_versions.data[lo-1],offset);
+}
+
+fn opcode_frozen_slot(h: TemporalOpcodeHistory*, address: usize, probes: usize*): usize {
+    if h.frozen_spans.length == 0 { return opcode_byte_index_counted(&h.memory,address,probes); }
+    var lo: usize = 0; var hi = h.frozen_spans.length;
+    while lo < hi {
+        var mid = lo+(hi-lo)/2;
+        var span = &h.frozen_spans.data[mid];
+        (*probes)++;
+        if address >= span.address && address-span.address >= span.length { lo = mid+1; } else { hi = mid; }
+    }
+    return lo;
+}
+
+fn opcode_frozen_next(h: TemporalOpcodeHistory*, slot: usize*, address: usize, before: usize, probes: usize*): TemporalOperand {
+    if h.frozen_spans.length != 0 {
+        if *slot == h.frozen_spans.length { return default; }
+        var span = &h.frozen_spans.data[*slot];
+        var offset = address-span.address;
+        if address < span.address || offset >= span.length { return default; }
+        var op = opcode_span_source(span,offset);
+        var next = *slot+1;
+        if offset+1 == span.length { *slot = next; }
+        if op.producer < before { return op; }
+        var end = next == h.frozen_spans.length ? h.frozen_versions.length : h.frozen_spans.data[next].first_version;
+        return opcode_frozen_prior(h,span.first_version,end,offset,before,probes);
+    }
+    if *slot == h.memory.length || h.memory.data[*slot].address != address { return default; }
+    var cell = *slot;
+    (*slot)++;
+    var latest = opcode_unpack_operand(h.memory.data[cell].packed_source);
+    if latest.producer < before { return latest; }
+    var first = cell == 0 ? 0 : h.memory.data[cell-1].version;
+    return opcode_frozen_prior(h,first,h.memory.data[cell].version,0,before,probes);
+}
+
+fn opcode_frozen_version(h: TemporalOpcodeHistory*, address: usize, before: usize, probes: usize*): TemporalOperand {
+    var slot = opcode_frozen_slot(h,address,probes);
+    return opcode_frozen_next(h,&slot,address,before,probes);
+}
+
+var OpcodeWriterSampleStride: usize = 32;
+
+// Samples are ordered by address, then from newest to oldest within the
+// byte. The version ID remains stable across insertions into execution order.
+fn opcode_sample_writers(h: TemporalOpcodeHistory*): bool {
+    if h.fixed_writers { return true; }
+    if h.versions.length-h.memory.length < 2*OpcodeWriterSampleStride-1 { return true; }
+    var samples: TemporalWriterSamples = default;
+    defer work_vector_dispose(&samples.addresses);
+    defer work_vector_dispose(&samples.ends);
+    defer work_vector_dispose(&samples.bindings);
+    foreach (var &cell in &h.memory) {
+        var begin = samples.bindings.length;
+        var first: usize = 0;
+        var version = cell.version;
+        var remaining = OpcodeWriterSampleStride;
+        while version != 0 {
+            remaining--;
+            if remaining == 0 {
+                var binding = (version << 1) | 1;
+                // A short chain needs no directory entry. Publish its first
+                // sample only when there is a second one to index.
+                if first == 0 { first = binding; }
+                else {
+                    if samples.bindings.length == begin && !work_vector_push(&samples.bindings,h.budget,first) { return false; }
+                    if !work_vector_push(&samples.bindings,h.budget,binding) { return false; }
+                }
+                remaining = OpcodeWriterSampleStride;
+            }
+            version = h.versions.data[version-1].previous;
+        }
+        if samples.bindings.length > begin {
+            if !work_vector_push(&samples.addresses,h.budget,cell.address)
+                || !work_vector_push(&samples.ends,h.budget,samples.bindings.length) { return false; }
+        }
+    }
+    h.writer_samples = samples;
+    samples = default;
+    return true;
+}
+
+fn opcode_sample_range(samples: TemporalWriterSamples*, address: usize, probes: usize*): TemporalSampleRange {
+    var low: usize = 0; var high = samples.addresses.length;
+    while low < high {
+        var mid = low+(high-low)/2;
+        (*probes)++;
+        if samples.addresses.data[mid] < address { low = mid+1; } else { high = mid; }
+    }
+    if low == samples.addresses.length { return default; }
+    (*probes)++;
+    if samples.addresses.data[low] != address { return default; }
+    return { begin:low == 0 ? 0 : samples.ends.data[low-1], end:samples.ends.data[low] };
+}
+
+fn opcode_sample_slot(h: TemporalOpcodeHistory*, range: TemporalSampleRange, position: usize, probes: usize*): usize {
+    var low = range.begin; var high = range.end;
+    while low < high {
+        var mid = low+(high-low)/2;
+        var version = h.writer_samples.bindings.data[mid] >> 1;
+        var id = opcode_unpack_operand(h.versions.data[version-1].packed_source).producer;
+        (*probes)++;
+        if opcode_position(h,id) > position { low = mid+1; } else { high = mid; }
+    }
+    return low;
+}
+
+// Start strictly after the requested occurrence. Earlier writers are
+// reachable through the byte's actual links, including newly added writers.
+fn opcode_writer_start(h: TemporalOpcodeHistory*, changes: TemporalEditRows*, address: usize, id: usize, head: usize, probes: usize*): usize {
+    var samples = &h.writer_samples;
+    if head == 0 || samples.addresses.length == 0 { return head; }
+    var position = opcode_position(h,id);
+    if opcode_position(h,opcode_unpack_operand(h.versions.data[head-1].packed_source).producer) <= position { return head; }
+    var range = opcode_sample_range(samples,address,probes);
+    var at = opcode_sample_slot(h,range,position,probes);
+    while at > range.begin {
+        at--;
+        (*probes)++;
+        var binding = samples.bindings.data[at];
+        var edit = changes == null ? null : opcode_edit_find(changes,at+1);
+        if (edit == null ? (binding & 1) != 0 : edit.value != 0) { return binding >> 1; }
+    }
+    return head;
+}
+
+fn opcode_memory_before(h: TemporalOpcodeHistory*, address: usize, occurrence: usize): TemporalOperand {
+    var probes: TemporalWriterProbes = default;
+    return opcode_memory_before_counted(h,address,occurrence,&probes);
+}
+
+fn opcode_memory_before_counted(h: TemporalOpcodeHistory*, address: usize, occurrence: usize, probes: TemporalWriterProbes*): TemporalOperand {
+    if h.versions_frozen {
+        var slot = opcode_frozen_slot(h,address,&probes.addresses);
+        var source = opcode_frozen_next(h,&slot,address,occurrence,&probes.reaching);
+        return source.producer == 0 ? opcode_word(1) : source;
+    }
+    var at = opcode_byte_index_counted(&h.memory,address,&probes.addresses);
+    if at == h.memory.length || h.memory.data[at].address != address { return opcode_word(1); }
+    if h.fixed_writers {
+        var latest = opcode_unpack_operand(h.memory.data[at].packed_source);
+        if latest.producer < occurrence { return latest; }
+    }
+    var version = opcode_writer_start(h,null,address,occurrence,h.memory.data[at].version,&probes.samples);
+    while version != 0 {
+        probes.reaching++;
+        var link = &h.versions.data[version-1];
+        var source = opcode_unpack_operand(link.packed_source);
+        if opcode_position(h,source.producer) < opcode_position(h,occurrence) { return source; }
+        version = link.previous;
     }
     return opcode_word(1);
 }
 
-fn opcode_memory_before(h: TemporalOpcodeHistory*, address: usize, occurrence: usize): TemporalOperand {
-    return opcode_version_before(h, &h.memory, &h.versions, address, occurrence);
+fn opcode_edit_bucket(edits: TemporalEditRows*, id: usize): usize {
+    var mask = edits.buckets.length-1;
+    // Consecutive occurrence and byte-version IDs are common in one edit.
+    // Distribute them before probing, including IDs from separate visits.
+    var hash = (id ^ (id >> 16)) * 73244475;
+    var at = (hash ^ (hash >> 16)) & mask;
+    while edits.buckets.data[at] != 0 && edits.entries.data[edits.buckets.data[at]-1].id != id { at = (at+1) & mask; }
+    return at;
 }
 
-fn opcode_row_dormant(row: TemporalOccurrence*, activity: work_vector(u8)*, id: usize): bool {
-    return row.dormant != (activity != null && id <= activity.length && (activity.data[id-1] & OpcodeControlToggle) != 0);
+fn opcode_edit_find(edits: TemporalEditRows*, id: usize): TemporalEditRow* {
+    if edits.buckets.length == 0 { return null; }
+    var index = edits.buckets.data[opcode_edit_bucket(edits,id)];
+    return index == 0 ? null : &edits.entries.data[index-1];
 }
 
-fn opcode_allocation_at(h: TemporalOpcodeHistory*, address: usize, occurrence: usize, activity: work_vector(u8)*): usize {
-    var i = opcode_position(h, occurrence)-1;
-    while i != 0 {
-        var id = opcode_at(h, i);
-        var row = &h.rows.data[id-1];
-        if row.kind == TemporalOpcode.Lifetime && address >= row.detail && !opcode_row_dormant(row, activity, id) {
-            var size = row.value;
-            if size == 0 { size = h.rows.data[h.edges.data[row.first].operand.producer-1].value; }
-            if convert(u64, address-row.detail) < size { return row.value == 0 ? 0 : id; }
+fn opcode_edit_touch(edits: TemporalEditRows*, id: usize): TemporalEditRow* {
+    var row = opcode_edit_find(edits,id);
+    if row != null || edits.failed { return row; }
+    if edits.entries.length >= edits.buckets.length/2 {
+        var count = edits.buckets.length == 0 ? 16 : edits.buckets.length*2;
+        if count <= edits.buckets.length || !work_vector_reserve(&edits.buckets, edits.budget, count) {
+            edits.failed = true; return null;
         }
-        i--;
+        edits.buckets.length = count;
+        fill(edits.buckets.data,0,count*sizeof(usize));
+        for (var i: usize = 0; i < edits.entries.length; i++) {
+            edits.buckets.data[opcode_edit_bucket(edits,edits.entries.data[i].id)] = i+1;
+        }
     }
-    return 0;
+    if !work_vector_push(&edits.entries,edits.budget,init(TemporalEditRow){id:id,..default}) {
+        edits.failed = true; return null;
+    }
+    edits.buckets.data[opcode_edit_bucket(edits,id)] = edits.entries.length;
+    return &edits.entries.data[edits.entries.length-1];
+}
+
+fn opcode_row_dormant(row: TemporalOccurrence*, activity: TemporalEditRows*, id: usize): bool {
+    var edit = activity == null ? null : opcode_edit_find(activity,id);
+    return row.dormant != (edit != null && (edit.flags & OpcodeControlToggle) != 0);
+}
+
+// Group births and deaths by physical interval. Reusing a stack slot adds
+// one event to its interval. At lookup the latest active event wins across
+// all overlapping intervals, including a death at a reused address.
+fn opcode_range_after(h: TemporalOpcodeHistory*, address: usize): usize {
+    var lo: usize = 0;
+    var hi = h.lifetimes.length;
+    while lo < hi {
+        var mid = lo+(hi-lo)/2;
+        if h.lifetimes.data[mid].start <= address { lo = mid+1; } else { hi = mid; }
+    }
+    return lo;
+}
+
+fn opcode_range_prefix(h: TemporalOpcodeHistory*, start: usize): void {
+    var end: usize = start == 0 ? 0 : h.lifetimes.data[start-1].prefix_end;
+    for (var i = start; i < h.lifetimes.length; i++) {
+        var range = &h.lifetimes.data[i];
+        if range.start+range.size > end { end = range.start+range.size; }
+        // Later ranges already include this same maximum in their prefix.
+        if range.prefix_end == end { break; }
+        range.prefix_end = end;
+    }
+}
+
+fn opcode_event_slot(h: TemporalOpcodeHistory*, events: work_vector(usize)*, position: usize): usize {
+    var lo: usize = 0;
+    var hi = events.length;
+    while lo < hi {
+        var mid = lo+(hi-lo)/2;
+        if opcode_position(h,events.data[mid]) < position { lo = mid+1; } else { hi = mid; }
+    }
+    return lo;
+}
+
+fn opcode_index_lifetime(h: TemporalOpcodeHistory*, id: usize): bool {
+    var row = &h.rows.data[id-1];
+    var size = convert(usize, row.value == 0 ? h.rows.data[opcode_edge_operand(h,convert(usize,row.first)).producer-1].value : row.value);
+    if size > ~convert(usize,0)-row.detail { return false; }
+    var ranges = &h.lifetimes;
+    var slot = opcode_range_after(h,row.detail);
+    while slot != 0 && ranges.data[slot-1].start == row.detail && ranges.data[slot-1].size != size { slot--; }
+    if slot != 0 && ranges.data[slot-1].start == row.detail { slot--; }
+    else {
+        if !work_vector_reserve(ranges,h.budget,ranges.length+1) { return false; }
+        if slot < ranges.length { copy(ranges.data+slot+1,ranges.data+slot,(ranges.length-slot)*sizeof(TemporalLifetimeRange)); }
+        ranges.length++;
+        ranges.data[slot] = {start:row.detail,size:size,..default};
+        opcode_range_prefix(h,slot);
+    }
+    var events = &ranges.data[slot].events;
+    var at = events.length;
+    if at != 0 && opcode_position(h,events.data[at-1]) >= opcode_position(h,id) {
+        at = opcode_event_slot(h,events,opcode_position(h,id));
+    }
+    var capacity = events.capacity;
+    if !work_vector_push(events,h.budget,id) { return false; }
+    h.lifetime_bytes += (events.capacity-capacity)*sizeof(usize);
+    if at+1 < events.length {
+        copy(events.data+at+1,events.data+at,(events.length-1-at)*sizeof(usize));
+        events.data[at] = id;
+    }
+    return true;
+}
+
+fn opcode_move_lifetime(h: TemporalOpcodeHistory*, id: usize, address: usize): bool {
+    var row = &h.rows.data[id-1];
+    if row.detail == address { return true; }
+    var ranges = &h.lifetimes;
+    var slot = opcode_range_after(h,row.detail);
+    while slot != 0 {
+        slot--;
+        var range = &ranges.data[slot];
+        if range.start != row.detail { return false; }
+        if convert(u64,range.size) != row.value { continue; }
+        var events = &range.events;
+        var at = opcode_event_slot(h,events,opcode_position(h,id));
+        if at == events.length || events.data[at] != id { return false; }
+        events.length--;
+        if at < events.length { copy(events.data+at,events.data+at+1,(events.length-at)*sizeof(usize)); }
+        if events.length == 0 {
+            h.lifetime_bytes -= events.capacity*sizeof(usize);
+            work_vector_dispose(events);
+            ranges.length--;
+            if slot < ranges.length { copy(ranges.data+slot,ranges.data+slot+1,(ranges.length-slot)*sizeof(TemporalLifetimeRange)); }
+            opcode_range_prefix(h,slot);
+        }
+        row.detail = address;
+        return opcode_index_lifetime(h,id);
+    }
+    return false;
+}
+
+fn opcode_allocation_at(h: TemporalOpcodeHistory*, address: usize, occurrence: usize, activity: TemporalEditRows*): usize {
+    var slot = opcode_range_after(h,address);
+    var best: usize = 0;
+    var allocation: usize = 0;
+    while slot != 0 {
+        var range = &h.lifetimes.data[--slot];
+        if range.prefix_end <= address { break; }
+        if address-range.start >= range.size { continue; }
+        var at = opcode_event_slot(h,&range.events,opcode_position(h,occurrence));
+        while at != 0 {
+            var id = range.events.data[--at];
+            var position = opcode_position(h,id);
+            if position <= best { break; }
+            var row = &h.rows.data[id-1];
+            if opcode_row_dormant(row,activity,id) { continue; }
+            best = position;
+            allocation = row.value == 0 ? 0 : id;
+            break;
+        }
+    }
+    return allocation;
+}
+
+fn opcode_insert_order(h: TemporalOpcodeHistory*, old: usize, at: usize, add: usize): bool {
+    // Appending preserves the identity mapping, including after an earlier insertion.
+    if at == old { return true; }
+    var previous = h.order.length == 0 ? old : h.order_prefix;
+    var end = previous+h.order.length;
+    var prefix = at < previous ? at : previous;
+    var length = old+add-prefix;
+    if !work_vector_reserve(&h.order,h.budget,length) || !work_vector_reserve(&h.positions,h.budget,length) { return false; }
+    var order = h.order.data;
+    if prefix < previous && h.order.length != 0 {
+        copy(order+(previous-prefix),order,h.order.length*sizeof(usize));
+    }
+    for (var i = prefix; i < previous; i++) { order[i-prefix] = i+1; }
+    for (var i = end; i < old; i++) { order[i-prefix] = i+1; }
+    var slot = at-prefix;
+    copy(order+slot+add,order+slot,(old-at)*sizeof(usize));
+    for (var i: usize = 0; i < add; i++) { order[slot+i] = old+i+1; }
+    // An earlier insertion remaps the entire new interval. A later insertion
+    // may also include identity rows appended since the last displacement.
+    var first = at < end ? at : end;
+    for (var i = first-prefix; i < length; i++) { h.positions.data[order[i]-prefix-1] = prefix+i+1; }
+    h.order.length = length;
+    h.positions.length = length;
+    h.order_prefix = prefix;
+    return true;
+}
+
+fn graph_place_rows(h: TemporalOpcodeHistory*, old: usize, at: usize, add: usize): bool {
+    if add == 0 { return true; }
+    if at > old || old > h.rows.length || add > h.rows.length-old || !opcode_insert_order(h,old,at,add) { return false; }
+    for (var i = old; i < old+add; i++) {
+        if h.rows.data[i].kind == TemporalOpcode.Lifetime && !opcode_index_lifetime(h,i+1) { return false; }
+        if h.rows.data[i].called != null && !opcode_index_new_call(h,i+1) { return false; }
+    }
+    return true;
 }

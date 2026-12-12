@@ -1,0 +1,17 @@
+import tower;
+import library.platform;
+
+fn last_byte(limit: usize): u8 {
+    var last: u8 = 0;
+    for (var count: usize = 0; count < limit; count++) {
+        var byte: u8;
+        var size = platform_read(0, &byte, sizeof(u8));
+        if size < 0 { trap("read failed", 0); }
+        if size == 0 { break; }
+        last = byte;
+    }
+    return last;
+}
+
+var result = last_byte(2);
+platform_write(1, &result, sizeof(u8));
