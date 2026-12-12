@@ -219093,3 +219093,97 @@ Evidence: the open-imports module test now expects that message for
 `twins/alias_hidden.tower`. It and the selected-import and callable
 visibility tests pass with a Wasm compiler built from the tree, and the
 four suggestion fixtures keep their messages.
+### Fast rolling hash across entry returns and loop exits
+
+The owner reported a Fast guard refusal on a stdin-only edit to a program that
+reads into a 1,024-byte buffer, returns on EOF, and prints a digit derived from
+a rolling hash. The original input transition was unavailable. On base
+`4e6506d4f`, recording `AB` and editing through `AX`, undo, append, shrink
+and no-op passed the native Fast test with four-byte guest pointers. Recording
+empty stdin and then entering `AB` failed. The early return recorded at the
+entry and the return reached after the call have different packed PCs. A
+debugger trace showed repair trying to reach the early return's literal and
+rejecting the alternative return at PC 145.
+
+The candidate gives the guarded entry a result join. Its selected producer
+is the active entry return, with frame death outside either arm. For a guard
+built inside a new loop visit, distinguish the builder's stopping point from
+the packed branch's actual join before using a recorded exit. A second EOF
+transition exposed a separate restoration problem in the nonempty-first
+sequence. The fresh Fast run returned `51` for `AB` while repair printed
+`49` after re-entering the loop. The regression compares each accepted
+revision, stdout, entry result and guest memory against a fresh run.
+
+The compiled direction is in [typed repair blocks](temporal-opcode.md#direction-typed-repair-blocks).
+The earlier unpublished prototype in `temporal-blocks-YUsHotMx` emitted typed
+scalar blocks for x64 and Wasm. Its focused tests exercised wrapping integers
+and floating-point struct fields. Its browser run passed five of six cases.
+On mobile, the six-to-84-byte Base64 edit still refused a new LLVM path. Those
+results do not establish general fusion, support for arbitrary aggregate
+layouts, or performance of direct block entry.
+
+On re-entry, the packed exit saved the occurrences it retired. An enclosing
+return had already retired the loop body, so those rows were absent from the
+saved ranges. Reopening that exit now also activates its previously dormant
+arm through the recorded control edges. Previously restored ranges keep their
+single dispatch. The shared return selector binds to the live root return even
+when the two return sites produce equal values.
+
+On base `3b532c196`, the release execution suite passed with four- and
+eight-byte guest pointers, starting with both empty and nonempty stdin.
+For `AB → AX` one hash addition and zero hash multiplications ran. For
+`AB → ABC` one addition and one multiplication ran. For `ABC → ABCD` the
+new mix ran once and the caller dispatched zero prints. The identical edit
+dispatched zero guest operations and marked zero writes. EOF removed the
+prior three-byte stdout write at offset zero. The test also checks the exact
+active root return and the source-attributed mix counts through shrink and undo.
+
+The command was `build/digest-native/tower-execution-tests "$PWD/scaffolding" temporal-opcodes` under
+`/usr/bin/time -v`, Linux x64, Clang/LLVM 19, Release, checked-in bootstrap.
+The passing suite took 13.22 s wall, 11.70 s user, 8.02 s system and 124,284
+KiB peak RSS. An earlier suite on the previous base with only the nonempty-start
+smoke test took 13.06 s wall, 11.98 s user, 7.22 s system and 124,540 KiB.
+The two suites cover different revisions and inputs. These timings do not
+measure a guest speedup. The additional browser check reads Fast's own
+displayed revision and prior-revision receipt for the pasted fixture.
+
+The first packaged Chromium run reproduced the reported refusal on `AB → ABC`.
+Graph and Wasm printed `50` on revision 19 while Fast displayed revision
+17 and `51`. The Playground compiles the checked program through LLVM O2
+before giving its Foundation to Fast. In that Foundation the loop carries
+its hash in a pinned register. The latch at packed PC 125 goes through 131
+on the backedge and joins at 127. The old arm validator rejected that
+backedge whenever the exit needed a register merge.
+
+Each newly reached latch now owns a register join at the shared exit. The
+outer visit selects the inner visit's live producer. An early return can
+also reach the already executed constant-return epilogue in the same
+invocation when an alternative trap gives the branch a virtual join.
+The debugger and exact browser-emitted Foundation exposed these separately.
+Rechecking the optimized fixture against ordinary Fast after each edit
+passed for both empty and nonempty recording. The packaged Chromium
+regression then passed in 9.3 seconds, including revision continuity,
+replacement, append, EOF, re-entry, undo and identical stdin.
+
+The earlier qualification of tree `3c1a15d9` was stopped after reproducing
+the browser failure. Native passed 79 tests in 298.21 seconds. The local
+console and browser traces are under `build/fast-digest` in the publication
+checkout. The next qualification uses the previously measured 16-core
+affinity across both sockets with the same 15.36-CPU quota and six browser
+workers. It retains every test.
+
+Tree `8eafa32e` completed all 79 native language tests, ASan in 196 s and
+TSan in 400 s. Site packaging took 69 s. While its browser suite ran, main
+advanced from `3b532c196` to `ebf99297b` with a new bootstrap. This
+superseded run produced no qualification receipt. Partial stage and test
+timings are in `build/fast-digest/checkpoints-8eafa32e.txt`.
+
+On `ebf99297b` the cold run of `07b5a1dc` reached the 900-second local
+limit with 183 browser passes and no reported browser assertion failure.
+All native and sanitizer lanes, WASI, deployment, bootstrap comparison and
+both platform package handoffs passed. Checkout took 48.25 s. Chromium
+started 225 s into qualification. Windows and Apple packaging took 604 s
+and Node took 560 s in parallel. See
+`build/fast-digest/checkpoints-07b5a1dc.txt` for partial timings. The retry
+uses the hook's verified input retention to reduce reactor startup before
+the same complete browser inventory. No tests were removed.

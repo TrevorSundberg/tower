@@ -1,0 +1,17 @@
+import tower;
+import library.platform;
+
+var buffer: u8[1024];
+var length = platform_read(0, &buffer[0], sizeof(buffer));
+if length <= 0 { return; }
+
+fn digest(input: u8*, length: usize): u8 {
+    var hash: u32 = 0;
+    for (var i: usize = 0; i < length; i++) {
+        hash = hash * 33 + convert(u32, input[i]);
+    }
+    var bucket = convert(u8, hash % 4);
+    return *"0" + bucket;
+}
+
+print(digest(&buffer[0], convert(usize, length)));

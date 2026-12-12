@@ -6,6 +6,7 @@ import {downloadedProject, expectGraphWork, expectBackendReceipts} from './proje
 const source = path => readFile(new URL(path, import.meta.url), 'utf8');
 const parser = await source('../../../scaffolding/tests/whole_program_bulk_expression_fixture.tower');
 const parity = await source('../../../scaffolding/tests/whole_program_parity_fixture.tower');
+const digest = await source('../../../scaffolding/tests/whole_program_digest_fixture.tower');
 const rot13 = await source('./whole-program-rot13.tower');
 const base64 = await source('../../../scaffolding/examples/base64/main.tower');
 const writes = await source('./disjoint_stdout.tower');
@@ -165,6 +166,31 @@ async function occurrences(page,info,reply) {
   await info.attach('Dispatched occurrences '+reply.id,{body:JSON.stringify(work),contentType:'application/json'});
   return work;
 }
+
+test('Fast repairs the rolling hash across EOF in a blank project', {tag:'@desktop-only'}, async ({page}) => {
+  await blank(page, digest);
+  const pane = page.locator('#fast-output');
+  let previousRevision;
+  let previousStdin;
+  for (const [stdin, stdout] of [['AB','51\n'], ['AX','49\n'], ['AB','51\n'], ['ABC','50\n'],
+    ['',''], ['A','49\n'], ['AB','51\n'], ['AB','51\n']]) {
+    await page.locator('#program-input').fill(stdin);
+    const count = await page.evaluate(() => window.graphEdits.length);
+    await page.locator('#execute').click();
+    await page.waitForFunction(count => window.graphEdits.length > count, count);
+    const revision = await page.evaluate(() => window.graphEdits.at(-1).id);
+    const receipt = () => pane.evaluate(el => JSON.parse(el.getAttribute('data-stream')));
+    await expect.poll(async () => (await receipt())?.revision).toBe(revision);
+    await expect(pane).toHaveJSProperty('textContent', stdout);
+    const stream = await receipt();
+    if (previousRevision !== undefined) {
+      expect(stream).toMatchObject({previousRevision, retained:true});
+      expect(stream.executionMode).toBe(stdin === previousStdin ? 'noop' : 'repair');
+    }
+    previousRevision = revision;
+    previousStdin = stdin;
+  }
+});
 
 test('blank editor repairs only the affected bulk expression subtree', {tag:'@desktop-only'}, async ({page},info) => {
   test.setTimeout(90000);

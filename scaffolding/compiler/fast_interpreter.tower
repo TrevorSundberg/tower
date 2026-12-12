@@ -1524,7 +1524,7 @@ fn fm_record_steps(m: IMState*, f: FMState*, budget: usize): void {
         if op == FMReturn {
             var joined = false;
             while guards.length != 0 && guards.data[guards.length-1].depth == depth {
-                joined = joined || (!m.done && guards.data[guards.length-1].join == f.words.length);
+                joined = joined || guards.data[guards.length-1].join == f.words.length;
                 guards.length--;
             }
             var call = m.done ? 0 : h.calls.data[h.calls.length-1];
@@ -1549,7 +1549,17 @@ fn fm_record_steps(m: IMState*, f: FMState*, budget: usize): void {
                 h.calls.length--;
                 recording.producers.length = run.registers.length;
                 recording.producers.data[destination] = returned;
-            } else { work_vector_dispose(&recording.call_counts); }
+            } else {
+                if joined && !h.failed {
+                    h.control = 0;
+                    // The published entry result reads the selected return
+                    // after the frame's common lifetime end.
+                    opcode_death(h,allocation_site,frame_base,frame_size);
+                    returned = opcode_row(h,TemporalOpcode.ReturnJoin,site,h.rows.data[row-1].value,0);
+                    opcode_arg(h,returned,row);
+                }
+                work_vector_dispose(&recording.call_counts);
+            }
         }
         if function == null && op != FMReturn && row == 0 {
             var value = op == FMFree ? 0 : run.registers.data[caller+i.a];
@@ -1580,7 +1590,7 @@ fn fm_record_steps(m: IMState*, f: FMState*, budget: usize): void {
             decision.address = frame_base;
             decision.extent = m.memory.length;
             decision.known_arms = decision.value != 0 ? 2 : 1;
-            if recording.joins.data[pc] == f.words.length && decision.invocation != 0 {
+            if recording.joins.data[pc] == f.words.length {
                 decision.operation = f.words.length+1;
             }
             if !work_vector_push(guards, h.budget, init(FMGuard){depth: depth, join: recording.joins.data[pc], previous: h.control, pc: pc}) {

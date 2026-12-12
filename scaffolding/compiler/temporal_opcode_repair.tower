@@ -424,6 +424,7 @@ fn opcode_change_arm(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, guard:
     var decision = &h.rows.data[guard-1];
     var n = decision.node == null ? null : sem_get(decision.node);
     if n == null || (n.kind != KIf && n.kind != KLoop) { return "Temporal repair requires a new control path"; }
+    var restoring_exit = (opcode_flags(r,guard) & OpcodePackedControl) != 0;
     var span = opcode_control_head(h,guard);
     var cursor: usize = 0; var end: usize = 0;
     while cursor != end || span != 0 {
@@ -436,6 +437,9 @@ fn opcode_change_arm(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, guard:
         var row = &h.rows.data[i];
         r.inspected++;
         var creating = enabled && row.taken_arm == taken;
+        // Packed exit restoration has already selected its jump and any
+        // saved ranges. Only the children outside those ranges need a toggle.
+        if restoring_exit && (opcode_flags(r,i+1) & OpcodeControlToggle) != 0 { continue; }
         if row.dormant != creating { continue; }
         var kind = row.kind;
         // The transfer's byte count owns lane activation inside this branch.
@@ -445,6 +449,10 @@ fn opcode_change_arm(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, guard:
         var invocation = row.invocation;
         var whole_call = invocation != 0 && (opcode_flags(r,invocation) & OpcodeControlToggle) != 0;
         var join = returning && invocation != 0 ? h.rows.data[invocation-1].operation : 0;
+        if returning && invocation == 0 && h.instructions.length != 0 {
+            var last = opcode_at(h,h.rows.length);
+            if h.rows.data[last-1].kind == TemporalOpcode.ReturnJoin { join = last; }
+        }
         var supported = kind == TemporalOpcode.Address || kind == TemporalOpcode.Load || kind == TemporalOpcode.Store
             || kind == TemporalOpcode.Convert || kind == TemporalOpcode.Binary || kind == TemporalOpcode.Print || kind == TemporalOpcode.Write || kind == TemporalOpcode.Guard
             || (kind == TemporalOpcode.Constant && row.node != null)

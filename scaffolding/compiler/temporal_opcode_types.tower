@@ -84,7 +84,7 @@ struct TemporalLifetimeRange {
 // Alternate packed control edges. Retained only while the jump bypasses
 // the occurrence or supplies the control predecessor of its continuation.
 struct TemporalExitEdge { guard: usize; first: usize; last: usize; previous: usize; taken: bool; }
-struct TemporalPackedExit { guard: usize; jump: usize; landing: usize; }
+struct TemporalPackedExit { guard: usize; jump: usize; landing: usize; cut_on_entry: bool; }
 struct TemporalExitRegister { guard: usize; consumer: usize; argument: usize; original: usize; selected: usize; }
 struct TemporalControlGroup { guard: u32; first: u32; last: u32; }
 struct TemporalControlSpan { first: u32; last: u32; next: u32; }

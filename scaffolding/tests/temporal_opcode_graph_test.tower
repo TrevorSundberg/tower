@@ -2167,7 +2167,94 @@ fn opcode_test_sampled_writer_move(): void {
     }
 }
 
+fn opcode_test_digest(req: DriverRequest*, width: u32, empty_start: bool): void {
+    var path: ByteBuffer = default;
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    defer bytes_dispose(&source);
+    execution_check(driver_request_path(&path, "", req.root, "tests/whole_program_digest_fixture.tower")
+        && driver_read_file(path.data, &source), "read rolling hash fixture");
+    execution_fixture_input(req, "digest.tower");
+    var session: ExecutionSession = default;
+    defer execution_session_close(&session);
+    execution_compile(&session, source.data, width, req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
+        && execution_session_fast_opcode_enable(&session, request), "request rolling hash in Fast");
+    var images: u8*[12] = {"","AB","AX","AB","ABC","ABCD","A","ABCD","ABCD","","A","AB"};
+    var digits: u8*[12] = {"","51\n","49\n","51\n","50\n","50\n","49\n","50\n","50\n","","49\n","51\n"};
+    // A last-byte replacement reuses the multiplication's previous hash.
+    // A shrink can retire entire mixes without dispatching their arithmetic.
+    var expected_adds: usize[12] = {0,2,1,1,1,1,0,3,0,0,1,1};
+    var expected_multiplies: usize[12] = {0,2,0,0,1,1,0,3,0,0,1,1};
+    var start = strstr(source.data,"hash = hash");
+    execution_check(start != null,"locate the rolling hash statement");
+    var end = strstr(start,";");
+    execution_check(end != null,"locate the end of the rolling hash statement");
+    var base = execution_semantic_entry_base(req.modules);
+    var mix_start = base + bits(usize,start) - bits(usize,source.data);
+    var mix_end = base + bits(usize,end) - bits(usize,source.data);
+    var first: usize = empty_start ? 0 : 1;
+    var empty_return: usize = 0;
+    var printed_return: usize = 0;
+    for (var i = first; i < countof(images); i++) {
+        var revision = convert(u32, i+1);
+        execution_check(graph_test_begin(&session, 1, revision, images[i]), "begin rolling hash revision");
+        graph_test_finish(&session);
+        var run = session.graph_temporal.accepted;
+        execution_check(run.input.file.identity == convert(u64,revision) && execution_text(&run.output,digits[i]), "rolling hash accepted the edited input and printed its digit");
+        opcode_store_oracle(req, &session, source.data, width, images[i]);
+        var h = &run.history;
+        var join = &h.rows.data[opcode_at(h,h.rows.length)-1];
+        execution_check(join.kind == TemporalOpcode.ReturnJoin && join.invocation == 0 && join.count == 1, "entry has one selected return");
+        var result = opcode_edge_operand(h,convert(usize,join.first)).producer;
+        execution_check(h.rows.data[result-1].kind == TemporalOpcode.Result && !h.rows.data[result-1].dormant, "entry selects a live return");
+        var previous = *images[i] == 0 ? &empty_return : &printed_return;
+        if *previous == 0 { *previous = result; }
+        execution_check(*previous == result && empty_return != printed_return, "each entry arm retains its own return occurrence");
+        var adds: usize = 0;
+        var multiplies: usize = 0;
+        foreach (var id in &run.repair.dispatched) {
+            var row = &run.history.rows.data[id-1];
+            if row.kind != TemporalOpcode.BackendScalar || row.node == null { continue; }
+            var n = sem_get(row.node);
+            if n.kind != KBinary || n.start < mix_start || n.start >= mix_end { continue; }
+            if n.op == OMul { multiplies++; }
+            if n.op == OAdd { adds++; }
+        }
+        var line: ByteBuffer = default;
+        defer bytes_dispose(&line);
+        opcode_test_number(&line,"Fast digest width ",convert(usize,width));
+        opcode_test_number(&line," revision ",i+1);
+        opcode_test_number(&line," recorded ",i == first ? run.history.guest_rows : 0);
+        opcode_test_number(&line," repaired ",run.repair.dispatched.length);
+        opcode_test_number(&line," multiply ",multiplies);
+        opcode_test_number(&line," add ",adds);
+        opcode_test_number(&line," writes changed ",run.changes.length);
+        execution_check(host_text_terminate(&line),"record digest counters");
+        puts(line.data);
+        if i != first {
+            execution_check(adds == expected_adds[i] && multiplies == expected_multiplies[i], "only dependent hash operations were dispatched");
+        }
+        if i == 5 {
+            execution_check(run.changes.length == 0 && run.writes.length == 1, "equal bucket retained its stdout write");
+            foreach (var id in &run.repair.dispatched) { execution_check(id != run.writes.data[0].occurrence, "convergence stopped before print"); }
+        }
+        if i == 9 {
+            execution_check(run.writes.length == 0 && run.changes.length == 1, "EOF removed the digit");
+            var change = &run.changes.data[0];
+            execution_check(change.before && !change.after && change.previous.stream == 1 && change.previous.offset == 0
+                && change.previous.length == strlen(digits[i-1]) && change.previous.occurrence != 0, "EOF identifies the retired stdout write and its previous range");
+        }
+        if i == 8 { execution_check(run.repair.dispatched.length == 0 && run.changes.length == 0, "identical hash input dispatched"); }
+    }
+}
+
 fn temporal_opcode_graph_tests(request: DriverRequest*): void {
+    opcode_test_digest(request,4,true);
+    opcode_test_digest(request,4,false);
+    opcode_test_digest(request,8,true);
+    opcode_test_digest(request,8,false);
     // Exercise the one-past-end slice at the link limit without allocating a
     // table of four billion edges. The append must refuse before accessing it.
     var full: TemporalOpcodeHistory = {limit:2, ..default};

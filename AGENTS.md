@@ -158,6 +158,11 @@ from any base commit recorded by a packaging script.
 
 ## Platform edits for temporal files and Playground stdin
 
+- Follow the [typed repair block direction](docs/temporal-opcode.md#direction-typed-repair-blocks).
+  Use each operation's checked target type and layout for its inputs and results.
+  Batch ready occurrences in a generated entry. Fuse a chain or continue a loop
+  only while dependencies establish readiness and preserve convergence at each visit.
+
 - Give Playground stdin, writes made through Tower, and platform file-change
   notifications one shared, byte-oriented temporal file edit API. Identify the
   input and its base revision. Express an edit as a byte offset, the number of

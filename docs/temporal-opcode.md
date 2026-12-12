@@ -1,5 +1,67 @@
 # Temporal-Opcode Concept
 
+## Direction: typed repair blocks
+
+Compile repair from the checked operations of the original function. A static
+site identifies the code to execute. A dynamic occurrence identifies a
+particular call and loop visit, the producers of its live inputs, and storage
+for its results. The original activation may have returned before an edit.
+
+The current LLVM implementation generates a small function per site in
+`native_thunk` and calls it through a fixed `u64` signature in
+`native_dispatch`. That signature explains the outer conversion in
+`convert(u64, convert(u32, a) + convert(u32, b))`. For compiled repair,
+generate the original wrapping `u32` addition with a `u32` result. An `f32`
+operation uses the ordinary floating-point semantics. A struct result uses
+its target layout and caller-owned storage. Bind each input and result by
+reference. Track the fields or bytes a consumer actually observes, including
+signed zero or padding when an operation can inspect those bits.
+
+### Choosing and entering a block
+
+Walk each lowered function's control flow and producer-to-consumer edges.
+Start with pure operations in one basic block. Follow a producer to its sole
+consumer when both run on the same path and all the consumer's other inputs
+are ready. At a fork, join, backedge, call, uncertain alias or ordered effect,
+keep an independently schedulable entry unless the same facts can be
+established there. Known control flow identifies candidate sites. Retained
+value, memory, control and effect dependencies identify which visits are ready
+after this edit. An uncertain proof leaves the sites separately schedulable.
+
+| Expression | Consequence for generated code |
+| --- | --- |
+| `(((x + 17) ^ 165) * 33) ^ 90` for wrapping `u32` | Each operation is one-to-one in its changing input, including multiplication by the odd constant. With a single user at each step, a changed `x` reaches all four operations. They can run in one block. |
+| `(x & 1) + 10` | Check the mask before advancing. Editing `3` to `5` leaves the mask at `1` and executes zero adds. |
+| `(a + b) * (c - d)` | Changing `b` can reach the multiply with its retained right operand. The independent subtraction stays reusable. |
+
+Use one generated repair entry to drain ready occurrences. Branch on the
+static site once on entry to a chain. A proven ready successor can be reached
+by a direct branch. LLVM can lower the selection to branches or a jump table.
+Wasm can express it with structured branches and `br_table`. The public pass
+does not yet prove fusion for arbitrary chains. Compare batched blocks,
+per-site calls and shared primitive handlers on the same edits before choosing
+a layout. Measure emitted size, calls, queue trips, latency and retained bytes.
+
+### Resuming a recorded loop visit
+
+For a rolling hash, a larger repair region can contain the bound test, byte
+load, hash calculation, index increment and backedge. On `AB` → `ABC`,
+enter the former exit with index 2 and the hash for `AB`. The new read count
+makes the test succeed. Process `C`, advance to index 3, test again, and
+publish the exit's live hash to the caller. Each visit still has its own
+identity. A shrink retires the displaced visits and changes the producer at
+the exit. A same-length replacement starts at the changed byte's consumers.
+An intermediate that converges can stop the chain inside the region. A loop
+may continue directly only while its next visit is ready and the ordering of
+memory and effects permits it.
+
+Compare each edited revision with fresh execution, including EOF, undo and an
+identical edit. Count actual dispatched occurrences and attribute changed or
+removed output bytes to their write and stream. A cancelled candidate leaves
+the displayed revision's history usable. Qualify native and Wasm independently
+with wrapping arithmetic, float bits, independently consumed struct fields,
+control changes and the bulk-read parser.
+
 Temporal-opcode is the idea that we can undo and redo changes made by a language opcode; go back in time and fast forward. In a typical undo/redo stack, when we undo back to a point and make a different change, that typically wipes out the redo future. However, temporal-opcode differs in that it rigorously tracks all load/store/operation dependencies in a way that we can know only exactly what was affected by changing the past, making fast forwarding take zero time if the change didn't affect the future. Similar to the butterfly effect, but with dependency tracking to minimize the changes that the butterfly wings could affect.
 
 A requirement of temporal-opcode is that all instructions are well defined and determanistic, there is no undefined behavior allowed.

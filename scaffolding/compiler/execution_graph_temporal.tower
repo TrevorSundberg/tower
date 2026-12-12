@@ -660,21 +660,26 @@ fn graph_extend_arm(graph: ExecutionGraphTemporal*, id: usize): u8* {
     var run = graph.candidate;
     var h = graph_opcode_history(graph, run);
     var guard = h.rows.data[id-1];
+    var f = bits(FMState*, graph.machine.graph.backend);
+    // A staged loop guard can have the function exit as its build limit
+    // while its packed successors join inside the loop. Only use a recorded
+    // exit landing when the guard owns that continuation.
     if h.instructions.length != 0 && guard.kind == TemporalOpcode.Guard && guard.known_arms != 0
-        && (guard.operation == 0 || guard.operation == bits(FMState*,graph.machine.graph.backend).words.length+1) {
+        && (guard.operation == 0 || (guard.operation == f.words.length+1
+            && f.recording.joins.data[h.instructions.data[id-1]-1] == guard.operation-1)) {
         var taken = opcode_read_operand(h, &run.repair, convert(usize,guard.first)) != 0;
         if taken == (guard.value != 0) { return null; }
-        var f = bits(FMState*, graph.machine.graph.backend);
         var pc = h.instructions.data[id-1]-1;
         var start = fm_arm_start(fm_decode(f, pc), taken);
         var transfer = fm_decode(f, start);
         var jump_site = f.recording.sites.data[start];
         var exit = fm_exit_index(h, id);
-        // A label can execute in several iterations before different returns.
-        // Reuse its continuation only when the packed CFG establishes the join.
-        // A checked break identifies the exit of its enclosing loop.
+        // A constant return executes at most once per invocation, even when a
+        // trap gives this guard a virtual postdominator. Probe for the actual
+        // recorded epilogue before choosing an exit over a new return path.
         var forward_exit = transfer.op == FMJump && transfer.a > start && jump_site != null &&
-            (sem_get(jump_site).kind == KBreak || transfer.a == f.recording.joins.data[pc]);
+            (sem_get(jump_site).kind == KBreak || transfer.a == f.recording.joins.data[pc]
+                || (fm_constant_return(f,start) != 0 && fm_exit_landing(f,h,&run.repair,id,transfer.a) != 0));
         var previous = fm_arm_start(fm_decode(f,pc),!taken);
         var terminal = fm_constant_return(f,previous);
         if exit != 0 || forward_exit || (terminal != 0 && guard.operation != f.words.length+1) {
@@ -747,7 +752,7 @@ fn graph_extend_arm(graph: ExecutionGraphTemporal*, id: usize): u8* {
             }
         }
     }
-    if path.engine != null && !path.continuation {
+    if path.engine != null && (!path.continuation || path.join == path.engine.recording.joins.data[h.instructions.data[id-1]-1]) {
         problem = fm_bind_joins(&path, &builder, h.instructions.data[id-1]-1);
         if problem != null { return problem; }
     }

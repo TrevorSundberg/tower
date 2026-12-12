@@ -78,8 +78,6 @@ struct FMPackedArm { engine: FMState*; owner: FMFunction*; start: usize; join: u
 // the next iteration or the recorded exit. Nested branches have their own
 // guards and joins. A register live across the exit needs a producer merge.
 fn fm_reenters_guard(f: FMState*, guard: usize, pc: usize, join: usize, owner: FMFunction*, r: TemporalOpcodeRepair*): bool {
-    var slot = fm_first_join_slot(f,guard);
-    if slot < f.recording.merge_slots.length && f.recording.merge_slots.data[slot].pc == guard { return false; }
     for (var visited: usize = 0; visited < f.words.length; visited++) {
         if pc == guard { return true; }
         if pc == join || pc < owner.entry || pc >= f.words.length { return false; }
@@ -108,7 +106,7 @@ fn fm_select_arm(path: FMPackedArm*, backend: void*, pc: usize, guard: TemporalO
     var branch = fm_decode(f, pc);
     var owner = fm_arm_function(f, pc);
     var join = f.recording.joins.data[pc];
-    if guard.operation != 0 {
+    if guard.operation != 0 && (join >= f.words.length || guard.operation != join+1) {
         var bit: u8 = taken ? 2 : 1;
         if (guard.known_arms & bit) == 0 {
             *path = {engine:f, owner:owner, start:fm_arm_start(branch,taken), join:guard.operation-1, build:true, continuation:true};
@@ -270,7 +268,7 @@ fn fm_build_arm(path: FMPackedArm*, b: GraphArmBuilder*): u8* {
     if !fm_arm_registers(path, b, &regs) { return "Cannot stage Fast register dependencies"; }
     while pc != path.join {
         var i = fm_decode(f, pc);
-        var returning = i.op == FMReturn && path.join == f.words.length && b.parent != 0;
+        var returning = i.op == FMReturn && path.join == f.words.length;
         if path.continuation && !returning && i.op != FMJump && i.op != FMBranch {
             var error = fm_check_arm_word(f,i,pc,path.owner);
             if error != null {
@@ -380,12 +378,13 @@ fn fm_build_arm(path: FMPackedArm*, b: GraphArmBuilder*): u8* {
         if op == FMJump { pc = i.a; continue; }
         if op == FMBranch {
             var inner = f.recording.joins.data[pc];
-            if path.continuation && (inner == path.join || inner <= pc || inner >= f.words.length
-                || fm_check_arm(f,pc,i.next,inner,path.owner,b.r) != null || fm_check_arm(f,pc,i.b,inner,path.owner,b.r) != null) {
-                // No bounded inner join. Build the next block only when the
-                // new guard has been evaluated against its candidate inputs.
+            var defer_arm = path.continuation && (inner == path.join || inner <= pc || inner >= f.words.length
+                || fm_check_arm(f,pc,i.next,inner,path.owner,b.r) != null || fm_check_arm(f,pc,i.b,inner,path.owner,b.r) != null);
+            if defer_arm {
+                // The next guard chooses the path after its inputs are ready.
+                // At a shared exit, publish its register joins to this visit.
                 b.h.rows.data[id-1].operation = path.join+1;
-                break;
+                if inner != path.join { break; }
             }
             var slots = &f.recording.merge_slots;
             for (var n = fm_first_join_slot(f, pc); n < slots.length && slots.data[n].pc == pc; n++) {
@@ -398,7 +397,8 @@ fn fm_build_arm(path: FMPackedArm*, b: GraphArmBuilder*): u8* {
                 b.h.rows.data[merge-1].detail = slot;
                 regs.data[slot] = merge;
             }
-            pc = f.recording.joins.data[pc];
+            if defer_arm { break; }
+            pc = inner;
             fill(regs.data+path.owner.pinned, 0, (regs.length-path.owner.pinned)*sizeof(usize));
             continue;
         }
@@ -615,7 +615,7 @@ fn fm_change_exit(f: FMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepai
         var jump = graph_arm_row(&builder, f.recording.sites.data[start], TemporalOpcode.Control, 0, 0, 0);
         if jump == 0 { return builder.error; }
         if !work_vector_reserve(&h.instructions, h.budget, jump) || !graph_place_rows(h, jump-1, before, 1)
-            || !work_vector_push(&h.packed_exits, h.budget, init(TemporalPackedExit){guard: id, jump: jump, landing: landing}) {
+            || !work_vector_push(&h.packed_exits, h.budget, init(TemporalPackedExit){guard: id, jump: jump, landing: landing, ..default}) {
             return "Cannot stage packed exit occurrence";
         }
         while h.instructions.length < jump { h.instructions.data[h.instructions.length] = 0; h.instructions.length++; }
@@ -660,8 +660,17 @@ fn fm_change_exit(f: FMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepai
             }
         }
         h.exit_edges.length = retained;
+        if path.cut_on_entry {
+            // This visit took its exit as the enclosing call was reactivated.
+            // Its other arm was already dormant, so there were no active
+            // occurrences to save in exit_edges. Activate its direct children
+            // from their recorded control dependencies.
+            path.cut_on_entry = false;
+            return opcode_change_arm(h,r,id,true,taken);
+        }
         return null;
     }
+    path.cut_on_entry = guard.dormant;
     var end = opcode_position(h, path.landing);
     for (var pos = before+1; pos < end; pos++) {
         var slot = opcode_at(h, pos);
