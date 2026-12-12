@@ -22,6 +22,8 @@ struct BackendSource {
 
 var BackendSourceImport: u32 = 4;
 var BackendSourceUnoptimized: u32 = 8;
+var BackendSourceTemporalOpcodes: u32 = 32;
+var BackendTemporalImportRequest: u32 = BackendSourceImport | BackendSourceTemporalOpcodes;
 
 export fn backend_source_create(runtime: u8*, length: usize): BackendSource* {
     var source = alloc(BackendSource, 1);
@@ -89,6 +91,30 @@ fn backend_source_error(source: BackendSource*, program: SemanticProgram*): u8* 
     return result;
 }
 
+fn backend_source_ranges(out: vector(u8)*, formatted: FormatResult*, environment: void*): bool {
+    if !backend_text(out, "[") { return false; }
+    for (var i: usize = 0; i < formatted.execution_ranges.length; i++) {
+        var row = &formatted.execution_ranges.data[i];
+        if i != 0 && !backend_text(out, ",") { return false; }
+        if !backend_text(out, "[") || !backend_decimal(out, convert(u64, row.begin))
+            || !backend_text(out, ",") || !backend_decimal(out, convert(u64, row.end))
+            || !backend_text(out, ",") || !backend_decimal(out, convert(u64, row.source))
+            || !backend_text(out, ",") || !backend_decimal(out, convert(u64, row.limit))
+            || !backend_text(out, ",") || !backend_decimal(out, convert(u64, row.kind))
+            || !backend_text(out, "]") { return false; }
+    }
+    if !backend_text(out, "],\"sourceMap\":{\"files\":[") { return false; }
+    var count: usize = environment == null ? 0 : frontend_modules_source_count(environment);
+    for (var i: usize = 0; i < count; i++) {
+        if i != 0 && !backend_text(out, ",") { return false; }
+        if !backend_text(out, "{\"path\":") || !backend_json_text(out, frontend_modules_source_name(environment, i))
+            || !backend_text(out, ",\"base\":") || !backend_decimal(out, convert(u64, frontend_modules_source_base(environment, i)))
+            || !backend_text(out, ",\"length\":") || !backend_decimal(out, convert(u64, frontend_modules_source_length(environment, i)))
+            || !backend_text(out, "}") { return false; }
+    }
+    return backend_text(out, "]}");
+}
+
 fn backend_source_import(source: BackendSource*, program: SemanticProgram*, width: u32, optimize: bool, environment: void*): u8* {
     var imported: SemanticProgram = default;
     defer backend_source_program_close(&imported);
@@ -112,10 +138,13 @@ fn backend_source_import(source: BackendSource*, program: SemanticProgram*, widt
     }
     if preserve || backend_session_import(backend, program.root, program.functions.data,
     program.functions.length, width, optimize, imported.root) {
-        var formatted: FormatResult = {checked: true, budget: compiler_world_work_budget(world), ..default};
+        var mapped = backend.backend.map_import_source;
+        var formatted: FormatResult = {checked: true, map_execution: mapped, budget: compiler_world_work_budget(world), ..default};
         defer format_dispose(&formatted);
         var candidate: vector(u8) = default;
         defer vector_dispose(&candidate);
+        var ranges: vector(u8) = default;
+        defer vector_dispose(&ranges);
         var output = preserve ? program.root : imported.root;
         format_entity(&formatted, output, compiler_node_type(output, CompilerSyntax),
             null, compiler_node_type(output, CompilerParserMatch));
@@ -123,7 +152,7 @@ fn backend_source_import(source: BackendSource*, program: SemanticProgram*, widt
             return backend_source_resource(source, formatted.resource_error == WorkBudgetError.None
                 ? WorkBudgetError.Invalid : formatted.resource_error, 0);
         }
-        if !vector_reserve(&candidate, formatted.text.length + 1) {
+        if (mapped && !backend_source_ranges(&ranges, &formatted, environment)) || !vector_reserve(&candidate, formatted.text.length + 1) {
             result = backend_source_resource(source, WorkBudgetError.Memory, 0);
         } else {
             copy(candidate.data, formatted.text.data, formatted.text.length);
@@ -146,6 +175,15 @@ fn backend_source_import(source: BackendSource*, program: SemanticProgram*, widt
             else {
                 result = preserve ? backend_session_foundation_report(backend, ExecutionProfile.Canonical)
                     : backend_session_import_report(backend, optimize);
+                if mapped && backend.response_fallback == null {
+                    backend.response.length--;
+                    if !backend_text(&backend.response, ",\"executionProfile\":\"tower.temporal.opcodes.v1\",\"executionRanges\":")
+                        || !backend_text_append(&backend.response, ranges.data, ranges.length)
+                        || !backend_text(&backend.response, "}") {
+                        return backend_source_resource(source, WorkBudgetError.Memory, 0);
+                    }
+                    result = backend.response.data;
+                }
                 if backend.response_fallback == null {
                     vector_dispose(&source.foundation);
                     source.foundation = candidate;
@@ -182,6 +220,13 @@ export fn backend_source_compile_world(source: BackendSource*, world: void*, tex
     }
     if foundation_error != null && foundation_error[0] != 0 {
         return backend_session_failure(backend, foundation_error, 0);
+    }
+    if (flags & BackendSourceTemporalOpcodes) != 0 {
+        var request = flags & ~BackendSourceUnoptimized;
+        if request != BackendTemporalImportRequest {
+            return backend_session_failure(backend, "Temporal source projection requires a top-level Foundation request", 0);
+        }
+        backend.backend.map_import_source = true;
     }
     // The frontend's source owner accepts terminated text. Its input bytes are
     // validated above and copied once, so it never reads past the caller's span.

@@ -67,6 +67,13 @@ export function moduleInputs(exports, initial = {}, context = {}, aliases = {}) 
   }
   return {
     environment, configure, scriptRoots, get entry() { return state.entry; }, inputReceipt: () => ({uploads, bytes:uploadedBytes}),
+    withProject(project, action) {
+      const previous = state;
+      try {
+        configure({...project,replaceBuiltins:true});
+        return action();
+      } finally { configure({...previous,replaceBuiltins:true}); }
+    },
     createTests(suffix, width) {
       if (!exports.tw_exec_create_tests) throw new Error('This compiler has no playground test entry point');
       if (suffix?.includes('\0')) throw new Error('Invalid test suffix');

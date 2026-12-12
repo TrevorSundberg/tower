@@ -98,6 +98,11 @@ test('regular Graph execution repairs stdin and preserves guest state', {tag:'@d
           nodes.map(mark => ({text:mark.textContent,occurrence:Number(mark.dataset.occurrence)})));
         expect(marks).toEqual(reply.stream.outputChanges.map(({outputStart,outputEnd,occurrence}) =>
           ({text:stdout.slice(outputStart,outputEnd),occurrence})));
+        const sourceBytes = Buffer.from(source);
+        for (const {site} of [...reply.stream.outputChanges,...reply.stream.stdoutRemovals.flatMap(group => group.effects)]) {
+          expect(site?.file).toBe('main.tower');
+          expect(sourceBytes.subarray(site.start,site.end).toString()).toMatch(/^platform_write\(1, &(byte|digit), 1\)$/);
+        }
       }
       if (temporal && reply.backend === 'llvm')
         expect(reply.streamStatus).toBe('Full run · no temporal output receipt');
@@ -124,6 +129,25 @@ test('regular Graph execution repairs stdin and preserves guest state', {tag:'@d
     expect(graph.streamKey).toBe(previous.streamKey);
     expect(graph.displayedStreamId).toBe(previous.id);
     const {stream, trace} = graph;
+    const selector = page.getByLabel('Trace backend');
+    const fastTrace = evidence.at(-1).replies.find(reply => reply.backend === 'fast').trace;
+    await selector.selectOption('fast');
+    const fastSites = fastTrace.rows.filter(row => row.span?.file === 'main.tower').map(row => row.span.start+'-'+row.span.end);
+    const painted = await editor.evaluate(el => {
+      const view = el.cmView.rootView.view;
+      const spans = [];
+      for (const decorations of view.state.facet(view.constructor.decorations)) {
+        if (typeof decorations === 'function') continue;
+        for (let mark = decorations.iter(); mark.value; mark.next()) {
+          if (mark.value.spec.class !== 'tw-executed') continue;
+          const attrs = mark.value.spec.attributes;
+          spans.push(attrs['data-trace-start']+'-'+attrs['data-trace-end']);
+        }
+      }
+      return spans;
+    });
+    expect(new Set(painted)).toEqual(new Set(fastSites));
+    await selector.selectOption('interpreter');
     expect(stream).toMatchObject({retained:true, previousRevision:previous.id,
       executionMode:stream.newSteps ? 'repair' : 'noop', previousBytes:previous.stream.bytes});
     expect(stream.reusedSteps).toBeGreaterThan(0);

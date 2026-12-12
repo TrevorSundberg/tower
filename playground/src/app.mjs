@@ -363,6 +363,7 @@ function scheduleAutoExecution() {
   }, editor.composing ? compositionRetryMs : 0);
 }
 let sourceTrace;
+let preferredTraceBackend = 'interpreter';
 function paintSourceTrace() {
   if (!sourceTrace) return;
   const invocation = Number($('trace-call').value);
@@ -392,12 +393,27 @@ function showSourceTrace(trace) {
   paintSourceTrace();
 }
 $('trace-call').onchange = paintSourceTrace;
+$('trace-backend').onchange = event => {
+  preferredTraceBackend = event.target.value;
+  showSourceTrace(runners[preferredTraceBackend].trace);
+};
+function showBackendTrace(backend, trace) {
+  runners[backend].trace = trace;
+  const available = backendIds.filter(key => runners[key]?.trace);
+  const select = $('trace-backend');
+  select.replaceChildren(...available.map(key => new Option(targetChoices[key === 'llvm' ? 'wasm' : key].label,key)));
+  select.value = available.includes(preferredTraceBackend) ? preferredTraceBackend : available[0];
+  select.parentElement.hidden = false;
+  const selected = runners[select.value].trace;
+  if (selected !== sourceTrace) showSourceTrace(selected);
+}
 $('editor').addEventListener('click', event => {
   const mark = event.target.closest('.tw-executed, .tw-entered');
   if (sourceTrace && mark) $('trace-detail').textContent = mark.title;
 });
 function clearSourceTrace() {
   sourceTrace = undefined;
+  $('trace-backend').parentElement.hidden = true;
   $('source-trace').hidden = true;
   // An edit listener runs inside the editor transaction. Its state field has
   // already dropped stale ranges. File selection can restore an older state.
@@ -662,7 +678,10 @@ function execute(freshProgram = true) {
     worker.onmessage = async ({ data }) => {
       if (id !== executionId || data.id !== id) return;
       if (data.draining) { runner.draining = true; return; }
-      if (backend === 'interpreter' && data.trace?.revision === id && !standaloneScript(activePath)) showSourceTrace(data.trace);
+      if (data.trace?.revision === id && !standaloneScript(activePath)) {
+        if (data.stream?.mode === 'wholeProgramTemporal' && $('trace-source').checked) showBackendTrace(backend,data.trace);
+        else if (backend === 'interpreter') showSourceTrace(data.trace);
+      }
       if (data.ready) {
         runner.graphics = data.graphics;
         if (graphics && runner.graphics) runnerPanes.get(backend).setGraphicsStatus('Drawing…');

@@ -8,6 +8,7 @@ import import_values;
 import lowering;
 import pipeline;
 import text;
+import temporal_scalar;
 import .compiler.foundation_types;
 import .compiler.foundation_tags;
 import .library.vector;
@@ -15,6 +16,38 @@ import .library.work_vector;
 import .library.work_budget_types;
 
 var BackendSourceAsciiLimit: u8 = 128;
+
+// A surviving LLVM instruction owns the operations emitted for it in the
+// imported block. Declarations, shared constants and generated labels have
+// independent lifetimes and do not inherit a use site's source range.
+fn bi_instruction_source(c: BackendImport*, instruction: void*, key: u32, body: FoundationNode*, first: usize): void {
+    var span = LLVMGetMetadata(instruction, key);
+    if span == null { return; }
+    var coordinates: void*[2];
+    if LLVMGetMDNodeNumOperands(span) != 2 {
+        backend_fail(c.backend, "Invalid instruction source coordinates");
+        return;
+    }
+    LLVMGetMDNodeOperands(span, &coordinates[0]);
+    if LLVMIsAConstantInt(coordinates[0]) == null || LLVMIsAConstantInt(coordinates[1]) == null {
+        backend_fail(c.backend, "Invalid instruction source coordinate type");
+        return;
+    }
+    var start = convert(usize, LLVMConstIntGetZExtValue(coordinates[0]));
+    var end = convert(usize, LLVMConstIntGetZExtValue(coordinates[1]));
+    for (var i = first; i < body.items.length; i++) {
+        var statement = bi_get(c, body.items.data[i]);
+        if statement == null { return; }
+        statement.start = start;
+        statement.end = end;
+        if statement.kind == KAssign && statement.value != null {
+            var value = bi_get(c, statement.value);
+            if value == null { return; }
+            value.start = start;
+            value.end = end;
+        }
+    }
+}
 
 fn bi_initializer(c: BackendImport*, address: void*, initializer: void*, type: void*): void {
     if backend_failed(c.backend) { return; }
@@ -139,6 +172,13 @@ fn bi_function(c: BackendImport*, function: void*): void {
         block = LLVMGetNextBasicBlock(block);
     }
     block = LLVMGetFirstBasicBlock(function);
+    var source_body: FoundationNode* = null;
+    var source_key: u32 = 0;
+    if c.backend.map_import_source {
+        source_key = temporal_source_key(c.backend);
+        source_body = bi_get(c, c.block);
+        if source_body == null { return; }
+    }
     loop {
         if backend_failed(c.backend) { return; }
         var done = block == null;
@@ -159,11 +199,15 @@ fn bi_function(c: BackendImport*, function: void*): void {
             var locals = bi_get(c, c.declarations);
             if locals == null { return; }
             var first_local = locals.items.length;
+            var first_statement: usize = source_body == null ? 0 : source_body.items.length;
             var result = bi_instruction(c, instruction, block);
             var valued = result != null;
             if valued {
                 var destination = bi_find(&c.values, instruction);
                 bi_result(c, destination, result, first_local);
+            }
+            if source_body != null && !backend_failed(c.backend) {
+                bi_instruction_source(c, instruction, source_key, source_body, first_statement);
             }
             instruction = LLVMGetNextInstruction(instruction);
         }

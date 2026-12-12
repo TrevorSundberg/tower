@@ -485,7 +485,7 @@ fn backend_conversion(b: Backend*, n: FoundationNode*, from: FoundationType*, va
 
 fn backend_expression(b: Backend*, entity: void*): void* {
     var value = backend_expression_value(b, entity);
-    if b.execution_profile == BackendExecutionProfile.TemporalOpcodesV1 && value != null
+    if (b.map_import_source || b.execution_profile == BackendExecutionProfile.TemporalOpcodesV1) && value != null
         && LLVMIsAInstruction(value) != null && LLVMGetMetadata(value, temporal_source_key(b)) == null {
         temporal_mark_source(b, value, sem_get(entity));
     }
@@ -742,7 +742,7 @@ fn backend_assign(b: Backend*, target: void*, value: void*): void {
     var destination = backend_address(b, target);
     var result = backend_expression(b, value);
     var store = backend_store(b, destination, result);
-    if b.execution_profile != BackendExecutionProfile.Ordinary { temporal_mark_source(b, store, sem_get(target)); }
+    if b.map_import_source || b.execution_profile != BackendExecutionProfile.Ordinary { temporal_mark_source(b, store, sem_get(target)); }
 }
 
 fn backend_terminated(b: Backend*): bool {

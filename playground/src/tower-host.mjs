@@ -1,4 +1,5 @@
 import {graphInputDisplay} from './graph-input.mjs';
+import {projectExecutionTrace} from './foundation-source.mjs';
 import { decodeBytes } from './host-bytes.mjs';
 import { compilerThreads } from './compiler-threads.mjs';
 import { TowerWASI } from './wasi-host.mjs';
@@ -124,7 +125,7 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
     close,
     configureModules: modules.configure,
     inputReceipt: modules.inputReceipt,
-    openGraphInput(handle, sourceRevision, {fast = false} = {}) {
+    openGraphInput(handle, sourceRevision, {fast = false, projectSpan} = {}) {
       const backendName = fast ? 'Fast' : 'Graph';
       if (!exports.tw_exec_graph_temporal_preview || !exports.tw_exec_graph_temporal_trace)
         throw new Error(`Selected ${backendName} compiler lacks whole-program temporal stdin`);
@@ -134,6 +135,10 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
       if (!enable(handle, sourceRevision))
         throw new Error('Cannot enable temporal stdin on this execution');
       let accepted, pending, running;
+      function executionSite(span) {
+        const located = locateSpan(span, sourceMaps.get(handle).files);
+        return projectSpan ? projectSpan(located,0) ?? projectSpan(located,1) : located;
+      }
       function cancel() {
         if ((running || pending) && !exports.tw_exec_graph_temporal_cancel(handle))
           throw new Error(`Cannot cancel temporal ${backendName} candidate`);
@@ -159,8 +164,7 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
         if (!ptr) throw new Error('Opcode page is unavailable for the requested revision');
         const items = JSON.parse(string(ptr));
         if (table === 'rows') {
-          const files = sourceMaps.get(handle).files;
-          for (const row of items) row.source = locateSpan(row.source,files);
+          for (const row of items) row.source = executionSite(row.source);
         }
         return items;
       }
@@ -218,12 +222,12 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
           const trace = host.sourceTrace(handle);
           if (trace.revision !== id) throw rejection(`Unexpected ${backendName} opcode trace revision`);
           trace.opcodeVersion = receipt.version;
-          const files = sourceMaps.get(handle).files;
-          for (const write of receipt.writes) write.span = locateSpan(write.span,files);
+          if (projectSpan) projectExecutionTrace(trace,projectSpan);
+          for (const write of receipt.writes) write.span = executionSite(write.span);
           for (const change of receipt.changes) {
-            if (change.previousSpan) change.previousSpan = locateSpan(change.previousSpan,files);
+            if (change.previousSpan) change.previousSpan = executionSite(change.previousSpan);
           }
-          receipt.rewindSource = locateSpan(receipt.rewindSource,files);
+          receipt.rewindSource = executionSite(receipt.rewindSource);
           const {display,stream} = graphInputDisplay(receipt,trace,output,accepted,accepted?.id);
           pending = {...display,id}; running = undefined;
           return {stream,trace,opcodeReceipt:receipt,result:{status:'done',error:'',output:new TextDecoder().decode(output),

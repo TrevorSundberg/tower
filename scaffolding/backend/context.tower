@@ -96,6 +96,7 @@ struct Backend {
     object: void*;
     failed: bool;
     execution_profile: BackendExecutionProfile;
+    map_import_source: bool;
     resource_error: WorkBudgetError;
     uses_constrained_float: bool;
     graphics_entries: vector(void*); // Selected declarations borrowed from the checked program.

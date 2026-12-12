@@ -5,7 +5,7 @@ import {initialScriptImage, openProgramRecording, scriptImage} from './script-pr
 import { executeWasm } from './llvm-host.mjs';
 import {resolveShaderAssets, requireTowerShaderSources} from './shader-assets.mjs';
 import {graphicsEntry, openGraphics} from './graphics-imports.mjs';
-import { originalDiagnostic, projectExecutionTrace } from './foundation-source.mjs';
+import { executionSpanProjection, originalDiagnostic, projectExecutionTrace } from './foundation-source.mjs';
 import { getTower, getCanonicalTower, getCompiler, warmCompiler, useCompiler } from './compiler-runtime.mjs';
 import {liveComputeProject, projectDiagnostic} from './projects.mjs';
 
@@ -123,7 +123,7 @@ async function receive(event) {
     }
     send({ phase: 'Loading…' });
     let formatted = backend === 'interpreter' ? undefined : event.data.formatted;
-    let bundle, reads, traceStages;
+    let bundle, reads, traceStages, projectSpan;
     const projectInputs = {entry,files:drive,builtins,library,pointerBytes,comments};
     if (temporal && !formatted && checkedScript && checkedScript.key === await scriptImageKey(projectInputs,checkedScript.reads)) {
       formatted = checkedScript.formatted;
@@ -230,11 +230,11 @@ async function receive(event) {
     };
     if (backend === 'interpreter' || backend === 'fast') {
       if (backend === 'fast' && !graphInput) {
-        const prebuilt = optimize && bundle?.fast;
+        const prebuilt = !whole && optimize && bundle?.fast;
         // LLVM consumes canonical text in this worker's fixed builtin environment.
         // Keep its last successful lowering. Each run still owns a new machine.
         let compiled = prebuilt;
-        if (!compiled && fastLowering?.source === formatted.source && fastLowering.optimize === optimize && fastLowering.pointerBytes === pointerBytes) {
+        if (!whole && !compiled && fastLowering?.source === formatted.source && fastLowering.optimize === optimize && fastLowering.pointerBytes === pointerBytes) {
           compiled = fastLowering.compiled;
           timings.reusedFastLowering = true;
         }
@@ -244,11 +244,14 @@ async function receive(event) {
           const loaded = await getCompiler('./tower-llvm.wasm.gz');
           timings.llvmLoad = loaded.loadMs; timings.llvmLoadCached = loaded.cached;
           const at = performance.now();
-          compiled = loaded.compiler.compile(formatted.source,{emit:'foundation',optimize,target:pointerBytes===8?'wasm64-unknown-unknown':'wasm32-unknown-unknown'});
+          const target = pointerBytes === 8 ? 'wasm64-unknown-unknown' : 'wasm32-unknown-unknown';
+          compiled = whole ? loaded.compiler.compileTemporalFoundation({entry,files:drive,builtins:{...builtins,foundation,bedrock},library},
+            files?.[0]?.text ?? source,optimize,target) : loaded.compiler.compile(formatted.source,{emit:'foundation',optimize,target});
           timings.optimize = performance.now() - at;
-          if (compiled.status !== 'error') fastLowering = {source:formatted.source,optimize,pointerBytes,compiled};
+          if (!whole && compiled.status !== 'error') fastLowering = {source:formatted.source,optimize,pointerBytes,compiled};
         }
-        if(compiled.status==='error'){send({result:originalDiagnostic(compiled,formatted.spans,formatted.sourceMap),timings});return;}
+        if(compiled.status==='error'){send({result:whole ? compiled : originalDiagnostic(compiled,formatted.spans,formatted.sourceMap),timings});return;}
+        if (whole) projectSpan = executionSpanProjection([{...compiled,source:compiled.foundation}]);
         if (handle) { tower.destroyExecution(handle); handle = undefined; }
         const canonical = await getCanonicalTower();
         if (desired !== event) return;
@@ -284,7 +287,7 @@ async function receive(event) {
       if (!await permitExecution(event, formatted?.graphics)) return;
       if (temporalInterpreter) {
         const displayed = graphInput ? event.data.displayedStreamId : undefined;
-        graphInput ??= {tower,handle,key:graphKey,formatted,session:tower.openGraphInput(handle,id,{fast:backend === 'fast'})};
+        graphInput ??= {tower,handle,key:graphKey,formatted,session:tower.openGraphInput(handle,id,{fast:backend === 'fast',projectSpan})};
         const session = graphInput.session;
         try {
           const start = performance.now();
@@ -330,7 +333,7 @@ async function receive(event) {
           const located=backend==='fast' || recording || traceStages?originalDiagnostic(result,formatted.spans,formatted.sourceMap):result;
           const graphicsFrame = result.status !== 'executing' ? await finishGraphics(result) : undefined;
           const trace = tracing && result.status === 'done' ? tower.sourceTrace(handle) : undefined;
-          if (trace && traceStages) projectExecutionTrace(trace,traceStages);
+          if (trace && traceStages) projectExecutionTrace(trace,executionSpanProjection(traceStages));
           const streamResult = finishStream(result);
           if (streamResult.stream && trace && writes && tower.exports.tw_exec_output_count) {
             const parents = new Set(trace.calls.map(call => call.parent));

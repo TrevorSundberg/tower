@@ -19,6 +19,8 @@ extern fn LLVMMDNodeInContext2(context: void*, operands: void**, count: usize): 
 extern fn LLVMValueAsMetadata(value: void*): void*;
 extern fn LLVMGetMDKindIDInContext(context: void*, name: u8*, length: u32): u32;
 extern fn LLVMGetMetadata(instruction: void*, kind: u32): void*;
+extern fn LLVMGetMDNodeNumOperands(value: void*): u32;
+extern fn LLVMGetMDNodeOperands(value: void*, operands: void**): void;
 extern fn LLVMSetMetadata(instruction: void*, kind: u32, metadata: void*): void;
 extern fn LLVMAddModuleFlag(module: void*, behavior: u32, key: u8*, length: usize, value: void*): void;
 
@@ -327,7 +329,7 @@ fn temporal_source_key(b: Backend*): u32 {
 // Source coordinates belong to this checked program. Attach them at emission,
 // while the exact access entity and the original LLVM instruction are live.
 fn temporal_mark_source(b: Backend*, instruction: void*, node: FoundationNode*): void {
-    if b.execution_profile == BackendExecutionProfile.Ordinary || node.start >= node.end { return; }
+    if (!b.map_import_source && b.execution_profile == BackendExecutionProfile.Ordinary) || node.start >= node.end { return; }
     var span: void*[2] = { LLVMValueAsMetadata(LLVMConstInt(b.i64, convert(u64, node.start), 0)),
         LLVMValueAsMetadata(LLVMConstInt(b.i64, convert(u64, node.end), 0)) };
     var md = LLVMMDNodeInContext2(b.context, &span[0], sizeof(decltype(span))/sizeof(void*));

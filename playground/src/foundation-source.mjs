@@ -1,5 +1,4 @@
-// Canonical text is the inter-module program format. This sidecar only maps
-// diagnostics back to original source; it is not executable program metadata.
+// The checked formatter supplies source coordinates for diagnostics and trace rows.
 import {moduleDiagnostic} from './module-inputs.mjs';
 export function originalDiagnostic(result, spans, sourceMap) {
   if (result.status !== 'error') return result;
@@ -14,7 +13,7 @@ export function originalDiagnostic(result, spans, sourceMap) {
 
 // Match only an operation the formatter mapped. Generated replay machinery
 // can sit inside a user statement and has no user source of its own.
-export function projectExecutionTrace(trace, stages) {
+export function executionSpanProjection(stages) {
   const maps = stages.map(({executionRanges,sourceMap,source}) => {
     const bytes = new TextEncoder().encode(source);
     const starts = new Map();
@@ -32,7 +31,10 @@ export function projectExecutionTrace(trace, stages) {
       return row && {file:row.file,start:row.start,end:row.limit,origin:span.origin};
     };
   });
-  const project = (span,kind) => maps.reduce((s,map) => s && map(s,kind),span) ?? null;
+  return (span,kind) => maps.reduce((s,map) => s && map(s,kind),span) ?? null;
+}
+
+export function projectExecutionTrace(trace, project) {
   for (const call of trace.calls) call.site = project(call.site,0);
   for (const row of trace.rows) {
     row.span = project(row.span,row.event === 'statement' ? 1 : 0);

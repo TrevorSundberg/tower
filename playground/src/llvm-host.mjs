@@ -50,6 +50,9 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
     module,
     memoryCapacityBytes: () => e.memory.buffer.byteLength,
     configureModules: modules.configure,
+    compileTemporalFoundation(project, source, optimize, target) {
+      return modules.withProject(project,() => this.compile(source,{emit:'foundation',optimize,target,temporal:true}));
+    },
     dependencies: e.frontend_modules_used_count && e.frontend_modules_used_name ? modules.dependencies : undefined,
     scriptRoots: modules.scriptRoots,
     objectReceipt:() => objectReceipt(),
@@ -140,7 +143,7 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
       if (result.errorOffset === 0xffffffff) return {...result, errorFile:modules.entry, errorOffset:0};
       return moduleDiagnostic(result, modules.sourceMap());
     },
-    compile(source, { inputs = {}, emit = 'wasm', library = false, optimize = true, liveIndexedCompute = false, previousRaw, collect = false, inspect = true, target = 'wasm32-unknown-unknown' } = {}) {
+    compile(source, { inputs = {}, emit = 'wasm', library = false, optimize = true, liveIndexedCompute = false, temporal = false, previousRaw, collect = false, inspect = true, target = 'wasm32-unknown-unknown' } = {}) {
       if (!['wasm', 'object', 'executable', 'foundation'].includes(emit)) throw new Error('Unknown output format: ' + emit);
       const triple = new TextEncoder().encode(target + '\0'), triplePointer = e.malloc(triple.length);
       if (!triplePointer) throw new Error('Unable to allocate target name');
@@ -165,7 +168,7 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
       let trace;
       try {
         new Uint8Array(e.memory.buffer).set(text, pointer);
-        const flags = (emit === 'object' ? 1 : 0) | (library ? 2 : 0) | (emit === 'foundation' ? 4 : 0) | (optimize ? 0 : 8) | (liveIndexedCompute ? 16 : 0);
+        const flags = (emit === 'object' ? 1 : 0) | (library ? 2 : 0) | (emit === 'foundation' ? 4 : 0) | (optimize ? 0 : 8) | (liveIndexedCompute ? 16 : 0) | (temporal ? 32 : 0);
         const collectObject = collect && flags === 3 && target === 'wasm32-unknown-unknown';
         if (collectObject && canTrace) trace = e.frontend_object_trace_open(modules.environment);
         let response;
@@ -174,6 +177,8 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
           response = withBytes(previousRaw,p => e.tw_llvm_check_library_object(pointer,text.length,modules.environment,p));
         } else response = e.tw_llvm_compile_options(pointer,text.length,flags,modules.environment);
         const result = JSON.parse(string(response));
+        if (temporal && result.status !== 'error' && result.executionProfile !== 'tower.temporal.opcodes.v1')
+          throw Error('Selected compiler did not emit temporal source mappings');
         if (result.status === 'reuse-object') return {...result,receipt:collectObject ? objectReceipt(trace,false) : undefined};
         if (result.status === 'error') return moduleDiagnostic(result, modules.sourceMap());
         if (emit === 'foundation') return {...result, foundation:string(e.tw_llvm_foundation()), before:string(e.tw_llvm_before()), after:string(e.tw_llvm_after())};
