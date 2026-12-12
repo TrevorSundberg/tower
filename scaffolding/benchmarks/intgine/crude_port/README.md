@@ -179,3 +179,17 @@ instantiates a second prefab from a recycled slot in the same frame. At
 table. The preceding compact-slot version reserved 3,735,736 bytes. With a
 creator at the highest slot, both reserved 4,260,024 bytes. These counts
 include the store header and its live requested allocations on Linux x64.
+
+The generic entity store and prefab hierarchy live in
+`library.intgine.simulation_entities`. It uses `library.intgine.entity_identity`
+for signed replay IDs and 128-bit spawn IDs. Import `library.intgine.entity_nodes`
+to bind a simulation handle to an ECS node and retire that binding on destruction.
+The gameplay flags live in `library.intgine.gameplay.entity_flags`. Existing
+projects can still import the original `entity_store` and `abstractions` modules.
+
+One allocation holds the fixed identity, enable, generation and hierarchy
+columns. A second holds the aligned flag bytes. Free-slot tables and creator
+sequences remain lazy. Prefab cloning assigns every destination identity in
+parent-first order and completes the hierarchy before invoking the component
+callback. `entity_store_check.tower` checks this ordering by cloning again
+inside the callback and verifying both mappings.

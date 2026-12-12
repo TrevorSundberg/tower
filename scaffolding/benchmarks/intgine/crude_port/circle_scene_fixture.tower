@@ -5,7 +5,7 @@ import switchable_components;
 import physics.circle_system;
 import physics.colliders;
 import gameplay.collision_layers;
-import entity_store;
+import ...library.intgine.simulation_entities;
 import ...library.intgine.entity_nodes;
 import transform_store;
 import ...library.entities;

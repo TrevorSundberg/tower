@@ -3,7 +3,7 @@ import ....library.entity_types;
 import .simulation;
 import .simulation_components;
 import .abstractions;
-import .entity_store;
+import ....library.intgine.simulation_entities;
 import .event_payload;
 import .event_store;
 

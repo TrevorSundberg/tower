@@ -1,6 +1,6 @@
 import tower;
 import circle_scene_fixture;
-import entity_store;
+import ...library.intgine.simulation_entities;
 import transform_store;
 import simulation_components;
 import switchable_components;

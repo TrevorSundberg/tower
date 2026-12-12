@@ -1,0 +1,10 @@
+import tower;
+
+// Authored categories used by the standalone game systems and content.
+var CrudeEntityGenerator: u8 = 1;
+var CrudeEntityHill: u8 = 2;
+var CrudeEntityWeaponPickup: u8 = 4;
+var CrudeEntityHealthPickup: u8 = 8;
+var CrudeEntityFlagPickup: u8 = 16;
+var CrudeEntityPylon: u8 = 32;
+var CrudeEntityPickup: u8 = 28;

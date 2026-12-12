@@ -4,7 +4,7 @@ import match_session;
 import .abstractions;
 import .animation_curve;
 import .component_metadata;
-import .entity_store;
+import ....library.intgine.simulation_entities;
 import .switchable_components;
 import ..fixed_point.fixed_q32;
 import ....library.entities;

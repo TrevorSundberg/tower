@@ -6,7 +6,7 @@ import player;
 import player_equipment;
 import projectile;
 import .abstractions;
-import .entity_store;
+import ....library.intgine.simulation_entities;
 import .navigation_mesh;
 import .simulation_components;
 import .switchable_components;

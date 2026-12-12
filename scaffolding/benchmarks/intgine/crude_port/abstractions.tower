@@ -1,4 +1,5 @@
 import tower;
+import ...library.intgine.entity_identity as identity;
 
 extern fn strcmp(a: u8*, b: u8*): i32;
 
@@ -25,61 +26,24 @@ enum CrudeMatchFormat: i32 {
     Everything = -1,
 }
 
-struct CrudeEntityId { index: i16; generation: i32; }
-struct CrudeEntitySpawnId { high: u64; low: u64; }
+// Existing imports share the signed record and 128-bit spawn identity with the library.
+var CrudeEntityId: type = identity.EntityId;
+var CrudeEntitySpawnId: type = identity.EntitySpawnId;
+var CrudeMixA: u64 = identity.MixA;
+var CrudeMixB: u64 = identity.MixB;
+var CrudeMixC: u64 = identity.MixC;
+var CrudeMixD: u64 = identity.MixD;
 
-fn crude_entity_id(index: i32, generation: i32): CrudeEntityId {
-    return {index: convert(i16, index), generation: generation};
-}
-
-fn crude_entity_id_equals(left: CrudeEntityId, right: CrudeEntityId): bool {
-    return left.index == right.index && left.generation == right.generation;
-}
-
-fn crude_entity_id_hash(value: CrudeEntityId): i32 {
-    return (convert(i32, value.index) * 397) ^ value.generation;
-}
-
-fn crude_spawn_id(high: u64, low: u64): CrudeEntitySpawnId {
-    return {high: high, low: low};
-}
-
-fn crude_spawn_id_valid(value: CrudeEntitySpawnId): bool { return value.high != 0 || value.low != 0; }
-
-fn crude_spawn_id_authored(entity: CrudeEntityId): CrudeEntitySpawnId {
-    return {high: convert(u64, bits(u32, entity.generation)), low: convert(u64, bits(u32, convert(i32, entity.index))) + 1};
-}
-
-var CrudeMixA: u64 = 13787848793156543929;
-var CrudeMixB: u64 = 10723151780598845931;
-var CrudeMixC: u64 = 11400714819323198485;
-var CrudeMixD: u64 = 15111065706836454659;
-
-fn crude_spawn_mix(value: u64): u64 {
-    var mixed = (value ^ (value >> 30)) * CrudeMixA;
-    mixed = (mixed ^ (mixed >> 27)) * CrudeMixB;
-    return mixed ^ (mixed >> 31);
-}
-
-fn crude_spawn_id_spawn(value: CrudeEntitySpawnId, frame: i32, ordinal: i32): CrudeEntitySpawnId {
-    var input = (convert(u64, bits(u32, frame)) << 32) | convert(u64, bits(u32, ordinal));
-    return {
-        high: crude_spawn_mix(value.high ^ crude_spawn_mix(input ^ CrudeMixC)),
-        low: crude_spawn_mix(value.low ^ crude_spawn_mix(input ^ CrudeMixD)),
-    };
-}
-
-fn crude_spawn_id_child(value: CrudeEntitySpawnId, source_entity_index: i32): CrudeEntitySpawnId {
-    var source = convert(u64, bits(u32, source_entity_index));
-    return {
-        high: crude_spawn_mix(value.high ^ crude_spawn_mix(source ^ CrudeMixB)),
-        low: crude_spawn_mix(value.low ^ crude_spawn_mix(source ^ CrudeMixA)),
-    };
-}
-
-fn crude_spawn_id_equals(left: CrudeEntitySpawnId, right: CrudeEntitySpawnId): bool {
-    return left.high == right.high && left.low == right.low;
-}
+fn crude_entity_id(index: i32, generation: i32): CrudeEntityId { return identity.entity_id(index, generation); }
+fn crude_entity_id_equals(left: CrudeEntityId, right: CrudeEntityId): bool { return identity.entity_id_equals(left, right); }
+fn crude_entity_id_hash(value: CrudeEntityId): i32 { return identity.entity_id_hash(value); }
+fn crude_spawn_id(high: u64, low: u64): CrudeEntitySpawnId { return identity.spawn_id(high, low); }
+fn crude_spawn_id_valid(value: CrudeEntitySpawnId): bool { return identity.spawn_id_valid(value); }
+fn crude_spawn_id_authored(entity: CrudeEntityId): CrudeEntitySpawnId { return identity.spawn_id_authored(entity); }
+fn crude_spawn_mix(value: u64): u64 { return identity.spawn_mix(value); }
+fn crude_spawn_id_spawn(value: CrudeEntitySpawnId, frame: i32, ordinal: i32): CrudeEntitySpawnId { return identity.spawn_id_spawn(value, frame, ordinal); }
+fn crude_spawn_id_child(value: CrudeEntitySpawnId, source_entity_index: i32): CrudeEntitySpawnId { return identity.spawn_id_child(value, source_entity_index); }
+fn crude_spawn_id_equals(left: CrudeEntitySpawnId, right: CrudeEntitySpawnId): bool { return identity.spawn_id_equals(left, right); }
 
 fn crude_game_mode_at(index: i32): CrudeGameMode {
     if index == 0 { return CrudeGameMode.DestroyTheGenerator; }

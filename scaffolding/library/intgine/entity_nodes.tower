@@ -2,7 +2,7 @@ import tower;
 import .entity_api;
 import .entity_types;
 import .vector;
-import ..benchmarks.intgine.crude_port.entity_store;
+import simulation_entities;
 import components;
 
 // A world owns the node references. Systems borrow nodes until that

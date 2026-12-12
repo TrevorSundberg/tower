@@ -4,7 +4,7 @@ import player_equipment;
 import player_motion;
 import match_session;
 import .abstractions;
-import .entity_store;
+import ....library.intgine.simulation_entities;
 import .event_payload;
 import .event_store;
 import .inputs;

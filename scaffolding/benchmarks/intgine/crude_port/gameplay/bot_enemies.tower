@@ -4,7 +4,7 @@ import bot_objectives;
 import bot_targets;
 import player;
 import .abstractions;
-import .entity_store;
+import ....library.intgine.simulation_entities;
 import .navigation_mesh;
 import .simulation_components;
 import .switchable_components;

@@ -2,7 +2,7 @@ import tower;
 import ghost_state;
 import health;
 import .component_metadata;
-import .entity_store;
+import ....library.intgine.simulation_entities;
 import .event_payload;
 import .physics.colliders;
 import .simulation;

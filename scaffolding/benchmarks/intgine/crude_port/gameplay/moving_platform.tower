@@ -1,7 +1,7 @@
 import tower;
 import .abstractions;
 import .debug_draw;
-import .entity_store;
+import ....library.intgine.simulation_entities;
 import .simulation_components;
 import .switchable_components;
 import .transform_store;

@@ -1,7 +1,7 @@
 import tower;
-import entity_store;
+import ...library.intgine.simulation_entities;
 import reference_trace;
-import abstractions;
+import ...library.intgine.entity_identity as identity;
 
 var store: CrudeEntityStore = default;
 crude_entity_store_init(&store, 8);
@@ -37,8 +37,8 @@ if replacement.index != creator.index || replacement.generation == previous_gene
     trap("fixture did not reuse the prefab creator", 1);
 }
 var created = clone_prefab(CrudeEntityStore, &store, root, replacement, 1, null, null);
-var expected_spawn = crude_spawn_id_spawn(store.spawn_ids[replacement.index], 1, 0);
-if !crude_spawn_id_equals(store.spawn_ids[created.index], expected_spawn) { trap("reused creator inherited an ordinal", 1); }
+var expected_spawn = identity.spawn_id_spawn(store.spawn_ids[replacement.index], 1, 0);
+if !identity.spawn_id_equals(store.spawn_ids[created.index], expected_spawn) { trap("reused creator inherited an ordinal", 1); }
 crude_entity_store_dispose(&store);
 if trace.checksum != 4280125649 { trap("prefab identity or ancestry differs from standalone", 1); }
 if !trace.write { print(6); }

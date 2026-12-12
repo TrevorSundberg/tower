@@ -1,7 +1,7 @@
 import tower;
 import .abstractions;
 import .component_metadata;
-import .entity_store;
+import ....library.intgine.simulation_entities;
 import .metadata;
 import .switchable_components;
 import ..fixed_point.fixed_q32;

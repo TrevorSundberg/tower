@@ -1,6 +1,6 @@
 import tower;
 import simulation;
-import entity_store;
+import ...library.intgine.simulation_entities;
 import ...library.work_pool;
 
 // A simulation batch is a set of disjoint ECS jobs that share one borrowed

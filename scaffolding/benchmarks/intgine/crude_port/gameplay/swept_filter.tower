@@ -2,7 +2,7 @@ import tower;
 import projectile;
 import collision_layers;
 import .physics.colliders;
-import .entity_store;
+import ....library.intgine.simulation_entities;
 
 struct SweepGameplayPolicy { filter: ShapeFilter; passes_friends: bool; shooter: i32; }
 

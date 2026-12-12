@@ -3,7 +3,7 @@ import ...benchmarks.intgine.crude_port.gameplay.collision_layers;
 import ...benchmarks.intgine.crude_port.gameplay.map_components;
 import ...benchmarks.intgine.crude_port.gameplay.player;
 import ...benchmarks.intgine.crude_port.gameplay.projectile;
-import ...benchmarks.intgine.crude_port.entity_store;
+import .simulation_entities;
 import ...benchmarks.intgine.crude_port.physics.colliders;
 import ...benchmarks.intgine.crude_port.switchable_components;
 import ..entity_types;

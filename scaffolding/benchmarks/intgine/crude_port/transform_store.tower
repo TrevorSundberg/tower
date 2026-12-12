@@ -1,5 +1,5 @@
 import tower;
-import entity_store;
+import ...library.intgine.simulation_entities;
 import fixed_trig;
 import .fixed_point.fixed_q32;
 import .fixed_point.fixed_vec2;

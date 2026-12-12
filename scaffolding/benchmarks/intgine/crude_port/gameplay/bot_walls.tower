@@ -1,7 +1,7 @@
 import tower;
 import bot;
 import .bot_controller;
-import .entity_store;
+import ....library.intgine.simulation_entities;
 import .physics.colliders;
 import .physics.point_queries;
 import .simulation_components;

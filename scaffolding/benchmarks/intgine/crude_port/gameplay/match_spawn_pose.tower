@@ -1,6 +1,6 @@
 import tower;
 import match_spawn_points;
-import .entity_store;
+import ....library.intgine.simulation_entities;
 import .match_start;
 import .transform_store;
 

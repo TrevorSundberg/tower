@@ -1,5 +1,5 @@
 import tower;
-import entity_store;
+import ...library.intgine.simulation_entities;
 
 extern fn clock_gettime(clock: i32, time: i64*): i32;
 extern fn getenv(name: u8*): u8*;

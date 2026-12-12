@@ -4,7 +4,7 @@ import match_session;
 import moving_platform;
 import player;
 import .abstractions;
-import .entity_store;
+import ....library.intgine.simulation_entities;
 import .fixed_trig;
 import .simulation;
 import .simulation_components;

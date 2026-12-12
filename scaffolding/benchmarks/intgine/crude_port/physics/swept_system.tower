@@ -1,6 +1,6 @@
 import tower;
 import colliders;
-import .entity_store;
+import ....library.intgine.simulation_entities;
 import .transform_store;
 import ..fixed_point.fixed_q32;
 import ....library.intgine.inline_list;

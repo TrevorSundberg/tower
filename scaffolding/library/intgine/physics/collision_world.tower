@@ -3,7 +3,7 @@ import ...benchmarks.intgine.crude_port.physics.sweep_world;
 import ...benchmarks.intgine.crude_port.physics.point_queries;
 import ...benchmarks.intgine.crude_port.physics.colliders;
 import ...benchmarks.intgine.crude_port.switchable_components;
-import ...benchmarks.intgine.crude_port.entity_store;
+import .simulation_entities;
 import ...benchmarks.intgine.crude_port.transform_store;
 import ...benchmarks.intgine.fixed_point.fixed_q32;
 import ...benchmarks.intgine.fixed_point.fixed_vec2;

@@ -10,7 +10,7 @@ import ..fixed_point.circle_contact;
 import colliders;
 import .simulation_components;
 import .switchable_components;
-import .entity_store;
+import ....library.intgine.simulation_entities;
 import .transform_store;
 
 struct CircleKinds {

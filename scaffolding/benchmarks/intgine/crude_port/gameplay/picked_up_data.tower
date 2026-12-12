@@ -1,6 +1,6 @@
 import tower;
 import player;
-import .entity_store;
+import ....library.intgine.simulation_entities;
 import .switchable_components;
 import ....library.entities;
 

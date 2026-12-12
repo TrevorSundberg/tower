@@ -2,7 +2,7 @@ import tower;
 import map_components;
 import match_roster;
 import .abstractions;
-import .entity_store;
+import ....library.intgine.simulation_entities;
 import .match_start;
 import .simulation_components;
 import .switchable_components;

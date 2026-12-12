@@ -1,0 +1,59 @@
+import tower;
+
+// Replay entity IDs use a signed 16-bit index. A spawn ID retains its full
+// 128 bits when a prefab subtree is cloned or a world slot is reused.
+struct EntityId { index: i16; generation: i32; }
+struct EntitySpawnId { high: u64; low: u64; }
+
+fn entity_id(index: i32, generation: i32): EntityId {
+    return {index: convert(i16, index), generation: generation};
+}
+
+fn entity_id_equals(left: EntityId, right: EntityId): bool {
+    return left.index == right.index && left.generation == right.generation;
+}
+
+fn entity_id_hash(value: EntityId): i32 {
+    return (convert(i32, value.index) * 397) ^ value.generation;
+}
+
+fn spawn_id(high: u64, low: u64): EntitySpawnId {
+    return {high: high, low: low};
+}
+
+fn spawn_id_valid(value: EntitySpawnId): bool { return value.high != 0 || value.low != 0; }
+
+fn spawn_id_authored(entity: EntityId): EntitySpawnId {
+    return {high: convert(u64, bits(u32, entity.generation)), low: convert(u64, bits(u32, convert(i32, entity.index))) + 1};
+}
+
+var MixA: u64 = 13787848793156543929;
+var MixB: u64 = 10723151780598845931;
+var MixC: u64 = 11400714819323198485;
+var MixD: u64 = 15111065706836454659;
+
+fn spawn_mix(value: u64): u64 {
+    var mixed = (value ^ (value >> 30)) * MixA;
+    mixed = (mixed ^ (mixed >> 27)) * MixB;
+    return mixed ^ (mixed >> 31);
+}
+
+fn spawn_id_spawn(value: EntitySpawnId, frame: i32, ordinal: i32): EntitySpawnId {
+    var input = (convert(u64, bits(u32, frame)) << 32) | convert(u64, bits(u32, ordinal));
+    return {
+        high: spawn_mix(value.high ^ spawn_mix(input ^ MixC)),
+        low: spawn_mix(value.low ^ spawn_mix(input ^ MixD)),
+    };
+}
+
+fn spawn_id_child(value: EntitySpawnId, source_entity_index: i32): EntitySpawnId {
+    var source = convert(u64, bits(u32, source_entity_index));
+    return {
+        high: spawn_mix(value.high ^ spawn_mix(source ^ MixB)),
+        low: spawn_mix(value.low ^ spawn_mix(source ^ MixA)),
+    };
+}
+
+fn spawn_id_equals(left: EntitySpawnId, right: EntitySpawnId): bool {
+    return left.high == right.high && left.low == right.low;
+}

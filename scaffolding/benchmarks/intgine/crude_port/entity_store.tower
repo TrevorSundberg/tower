@@ -1,557 +1,64 @@
 import tower;
-import ...library.vector;
-import abstractions;
+import ...library.intgine.gameplay.entity_flags as flags;
+import ...library.intgine.simulation_entities as entities;
 
-// Stable-generation entity storage for the crude Core world boundary. A handle
-// remains valid only while its slot is alive with the same generation.
-struct CrudeEntityHandle {
-    index: usize;
-    generation: i32;
-}
+// Keep the original public module path and nominal types for existing worlds.
+var CrudeEntityHandle: type = entities.CrudeEntityHandle;
+var SpawnSequence: type = entities.SpawnSequence;
+var CrudeEntityStore: type = entities.CrudeEntityStore;
+var SubtreeCloneMap: type = entities.SubtreeCloneMap;
 
-struct SpawnSequence { frame: i32; ordinal: i32; }
+var CrudeEntityGenerator: u8 = flags.CrudeEntityGenerator;
+var CrudeEntityHill: u8 = flags.CrudeEntityHill;
+var CrudeEntityWeaponPickup: u8 = flags.CrudeEntityWeaponPickup;
+var CrudeEntityHealthPickup: u8 = flags.CrudeEntityHealthPickup;
+var CrudeEntityFlagPickup: u8 = flags.CrudeEntityFlagPickup;
+var CrudeEntityPylon: u8 = flags.CrudeEntityPylon;
+var CrudeEntityPickup: u8 = flags.CrudeEntityPickup;
+var CrudeEntityInvalidIndex: i32 = entities.CrudeEntityInvalidIndex;
+var OneBitPerFlagByte: u64 = entities.OneBitPerFlagByte;
 
-struct CrudeEntityStore {
-    generations: i32*;
-    spawn_ids: CrudeEntitySpawnId*;
-    spawn_sequences: SpawnSequence*;
-    world_spawn_sequence: SpawnSequence;
-    // Until the stack is reordered, position p names capacity - 1 - p.
-    free_slots: u32*;
-    // Created on the first out-of-order reservation. Only free slots have an entry.
-    free_positions: i32*;
-    free_count: usize;
-    destruction_queue: vector(CrudeEntityHandle);
-    alive: bool*;
-    enabled: bool*;
-    default_enabled: bool*;
-    pending_destroy: bool*;
-    flags: u8*;
-    clone_roots: i32*;
-    sources: i32*;
-    parents: i32*;
-    first_children: i32*;
-    next_siblings: i32*;
-    previous_siblings: i32*;
-    capacity: usize;
-    // Every slot at or above this bound has never held an entity.
-    // The configured limit fits a signed 32-bit slot on all targets.
-    allocated_slots: u32;
-    spawn_sequence_capacity: u32;
-}
-
-var CrudeEntityGenerator: u8 = 1;
-var CrudeEntityHill: u8 = 2;
-var CrudeEntityWeaponPickup: u8 = 4;
-var CrudeEntityHealthPickup: u8 = 8;
-var CrudeEntityFlagPickup: u8 = 16;
-var CrudeEntityPylon: u8 = 32;
-var CrudeEntityPickup: u8 = 28;
-var CrudeEntityInvalidIndex: i32 = -1;
-var OneBitPerFlagByte: u64 = 72340172838076673;
-
-fn crude_entity_store_init(value: CrudeEntityStore*, capacity: usize): void {
-    if capacity == 0 || capacity > 2147483647 { trap("entity capacity exceeds index range", 1); }
-    value.free_slots = null;
-    value.free_positions = null;
-    value.free_count = capacity;
-    value.allocated_slots = 0;
-    vector_init(&value.destruction_queue);
-    value.generations = alloc(i32, capacity);
-    value.spawn_ids = alloc(CrudeEntitySpawnId, capacity);
-    value.spawn_sequences = null;
-    value.spawn_sequence_capacity = 0;
-    value.world_spawn_sequence = {frame: -1, ordinal: 0};
-    value.alive = alloc(bool, capacity);
-    value.enabled = alloc(bool, capacity);
-    value.default_enabled = alloc(bool, capacity);
-    value.pending_destroy = alloc(bool, capacity);
-    var flag_word_bytes = sizeof(u64);
-    value.flags = bits(u8*, alloc(u64, (capacity + flag_word_bytes - 1) / flag_word_bytes));
-    value.clone_roots = alloc(i32, capacity);
-    value.sources = alloc(i32, capacity);
-    value.parents = alloc(i32, capacity);
-    value.first_children = alloc(i32, capacity);
-    value.next_siblings = alloc(i32, capacity);
-    value.previous_siblings = alloc(i32, capacity);
-    value.capacity = capacity;
-    if value.spawn_ids == null { trap("cannot allocate spawn identities", 1); }
-    fill(value.spawn_ids, 0, capacity * sizeof(CrudeEntitySpawnId));
-    fill(value.alive, 0, capacity * sizeof(bool));
-    fill(value.enabled, 0, capacity * sizeof(bool));
-    fill(value.default_enabled, 0, capacity * sizeof(bool));
-    fill(value.pending_destroy, 0, capacity * sizeof(bool));
-    fill(value.flags, 0, capacity);
-    // Unused links and prefab indices all start at the signed -1 sentinel.
-    var link_bytes = capacity * sizeof(i32);
-    fill(value.clone_roots, 255, link_bytes);
-    fill(value.sources, 255, link_bytes);
-    fill(value.parents, 255, link_bytes);
-    fill(value.first_children, 255, link_bytes);
-    fill(value.next_siblings, 255, link_bytes);
-    fill(value.previous_siblings, 255, link_bytes);
-    for (var index: usize = 0; index < capacity; ++index) { value.generations[index] = 1; }
-}
-
-fn crude_entity_store_dispose(value: CrudeEntityStore*): void {
-    if value.spawn_ids != null { free(value.spawn_ids); }
-    if value.spawn_sequences != null { free(value.spawn_sequences); }
-    vector_dispose(&value.destruction_queue);
-    if value.free_slots != null { free(value.free_slots); }
-    if value.free_positions != null { free(value.free_positions); }
-    if value.generations != null { free(value.generations); }
-    if value.alive != null { free(value.alive); }
-    if value.enabled != null { free(value.enabled); }
-    if value.default_enabled != null { free(value.default_enabled); }
-    if value.pending_destroy != null { free(value.pending_destroy); }
-    if value.flags != null { free(value.flags); }
-    if value.clone_roots != null { free(value.clone_roots); }
-    if value.sources != null { free(value.sources); }
-    if value.parents != null { free(value.parents); }
-    if value.first_children != null { free(value.first_children); }
-    if value.next_siblings != null { free(value.next_siblings); }
-    if value.previous_siblings != null { free(value.previous_siblings); }
-    *value = default;
-}
-
-fn crude_entity_store_is_valid(value: CrudeEntityStore*, handle: CrudeEntityHandle): bool {
-    return handle.index < value.capacity && value.alive[handle.index] &&
-        value.generations[handle.index] == handle.generation;
-}
-
-fn free_entity_slot_at(value: CrudeEntityStore*, position: usize): usize {
-    if value.free_slots == null { return value.capacity - 1 - position; }
-    return convert(usize, value.free_slots[position]);
-}
-
-fn materialize_free_entity_slots(value: CrudeEntityStore*): void {
-    value.free_slots = alloc(u32, value.capacity);
-    if value.free_slots == null { trap("cannot allocate free entity slots", 1); }
-    for (var i: usize = 0; i < value.free_count; ++i) {
-        value.free_slots[i] = convert(u32, value.capacity - 1 - i);
-    }
-}
-
-fn return_free_entity_slot(value: CrudeEntityStore*, slot: usize): void {
-    if value.free_slots == null && slot != value.capacity - 1 - value.free_count {
-        materialize_free_entity_slots(value);
-    }
-    if value.free_slots != null { value.free_slots[value.free_count] = convert(u32, slot); }
-    if value.free_positions != null { value.free_positions[slot] = convert(i32, value.free_count); }
-    ++value.free_count;
-}
-
-fn take_free_entity_slot(value: CrudeEntityStore*): usize {
-    if value.free_count == 0 { trap("entity store full", 1); }
-    value.free_count--;
-    return free_entity_slot_at(value, value.free_count);
-}
-
-fn initialize_entity_slot(value: CrudeEntityStore*, index: usize, clone_root: i32, source: i32, default_enabled: bool): CrudeEntityHandle {
-    if index >= value.allocated_slots { value.allocated_slots = convert(u32, index + 1); }
-    value.alive[index] = true;
-    value.enabled[index] = true;
-    value.default_enabled[index] = default_enabled;
-    value.clone_roots[index] = clone_root;
-    value.sources[index] = source;
-    value.spawn_ids[index] = {high: convert(u64, bits(u32, value.generations[index])), low: convert(u64, index) + 1};
-    if index < value.spawn_sequence_capacity { value.spawn_sequences[index] = {frame: -1, ordinal: 0}; }
-    return {index: index, generation: value.generations[index]};
-}
-
-fn crude_entity_store_create(value: CrudeEntityStore*): CrudeEntityHandle {
-    var index = take_free_entity_slot(value);
-    var authored = convert(i32, index);
-    return initialize_entity_slot(value, index, authored, authored, true);
-}
-
-fn entity_origin_index(index: i32): i32 {
-    return convert(i32, bits(i16, convert(u16, bits(u32, index) & 65535)));
-}
-
-// The standalone entry takes signed int arguments and stores signed 16-bit
-// provenance. A newly created entity starts enabled even if its prefab
-// default disables descendants in subsequent clones.
-fn create_sim_entity(value: CrudeEntityStore*, clone_root: i32, source: i32, default_enabled: bool): CrudeEntityHandle {
-    return initialize_entity_slot(value, take_free_entity_slot(value),
-        entity_origin_index(clone_root), entity_origin_index(source), default_enabled);
-}
-
-// Level loading may name arbitrary slots and revisit a live slot. Reauthoring
-// metadata preserves the entity's identity, current enable state and hierarchy.
-fn ensure_sim_entity(value: CrudeEntityStore*, index: i32, clone_root: i32, source: i32, default_enabled: bool): CrudeEntityHandle {
-    if index < 0 || convert(usize, index) >= value.capacity { trap("entity index out of range", 1); }
-    var slot = convert(usize, index);
-    var root = entity_origin_index(clone_root);
-    var origin = entity_origin_index(source);
-    if value.alive[slot] {
-        value.clone_roots[slot] = root;
-        value.sources[slot] = origin;
-        value.default_enabled[slot] = default_enabled;
-        return {index: slot, generation: value.generations[slot]};
-    }
-
-    var last = value.free_count - 1;
-    var next = free_entity_slot_at(value, last);
-    if slot != next {
-        if value.free_positions == null {
-            if value.free_slots == null { materialize_free_entity_slots(value); }
-            value.free_positions = alloc(i32, value.capacity);
-            if value.free_positions == null { trap("cannot index free entity slots", 1); }
-            for (var pos: usize = 0; pos < value.free_count; ++pos) {
-                value.free_positions[value.free_slots[pos]] = convert(i32, pos);
-            }
-        }
-        var position = value.free_positions[slot];
-        value.free_slots[convert(usize, position)] = convert(u32, next);
-        value.free_positions[next] = position;
-    }
-    value.free_count = last;
-    return initialize_entity_slot(value, slot, root, origin, default_enabled);
-}
-
-fn crude_entity_store_unlink(value: CrudeEntityStore*, child: i32): void {
-    var child_slot = convert(usize, child);
-    var parent = value.parents[child_slot];
-    if parent >= 0 {
-        var previous = value.previous_siblings[child_slot];
-        var next = value.next_siblings[child_slot];
-        if previous >= 0 {
-            value.next_siblings[convert(usize, previous)] = next;
-        } else {
-            value.first_children[convert(usize, parent)] = next;
-        }
-        if next >= 0 { value.previous_siblings[convert(usize, next)] = previous; }
-    }
-    value.parents[child_slot] = CrudeEntityInvalidIndex;
-    value.next_siblings[child_slot] = CrudeEntityInvalidIndex;
-    value.previous_siblings[child_slot] = CrudeEntityInvalidIndex;
-}
-
-// A world's coordinator can remove owned components while the leaf's identity
-// and parent still resolve. The callback must leave the hierarchy unchanged.
+fn crude_entity_store_init(value: CrudeEntityStore*, capacity: usize): void { entities.crude_entity_store_init(value, capacity); }
+fn crude_entity_store_dispose(value: CrudeEntityStore*): void { entities.crude_entity_store_dispose(value); }
+fn crude_entity_store_is_valid(value: CrudeEntityStore*, handle: CrudeEntityHandle): bool { return entities.crude_entity_store_is_valid(value, handle); }
+fn free_entity_slot_at(value: CrudeEntityStore*, position: usize): usize { return entities.free_entity_slot_at(value, position); }
+fn materialize_free_entity_slots(value: CrudeEntityStore*): void { entities.materialize_free_entity_slots(value); }
+fn return_free_entity_slot(value: CrudeEntityStore*, slot: usize): void { entities.return_free_entity_slot(value, slot); }
+fn take_free_entity_slot(value: CrudeEntityStore*): usize { return entities.take_free_entity_slot(value); }
+fn initialize_entity_slot(value: CrudeEntityStore*, index: usize, clone_root: i32, source: i32, default_enabled: bool): CrudeEntityHandle { return entities.initialize_entity_slot(value, index, clone_root, source, default_enabled); }
+fn crude_entity_store_create(value: CrudeEntityStore*): CrudeEntityHandle { return entities.crude_entity_store_create(value); }
+fn entity_origin_index(index: i32): i32 { return entities.entity_origin_index(index); }
+fn create_sim_entity(value: CrudeEntityStore*, clone_root: i32, source: i32, default_enabled: bool): CrudeEntityHandle { return entities.create_sim_entity(value, clone_root, source, default_enabled); }
+fn ensure_sim_entity(value: CrudeEntityStore*, index: i32, clone_root: i32, source: i32, default_enabled: bool): CrudeEntityHandle { return entities.ensure_sim_entity(value, index, clone_root, source, default_enabled); }
+fn crude_entity_store_unlink(value: CrudeEntityStore*, child: i32): void { entities.crude_entity_store_unlink(value, child); }
 fn crude_entity_store_destroy_with(C: type, value: CrudeEntityStore*, handle: CrudeEntityHandle,
-    context: C*, retire: function(void, C*, CrudeEntityHandle)): void {
-    if !crude_entity_store_is_valid(value, handle) { trap("stale entity handle", 1); }
-    var slot = handle.index;
-    while true {
-        var child = value.first_children[slot];
-        if child >= 0 {
-            slot = convert(usize, child);
-        } else {
-            // Unlinking this leaf exposes its next sibling on the parent.
-            var parent = value.parents[slot];
-            if retire != null { retire(context, {index: slot, generation: value.generations[slot]}); }
-            crude_entity_store_unlink(value, convert(i32, slot));
-            value.alive[slot] = false;
-            value.enabled[slot] = false;
-            value.default_enabled[slot] = false;
-            value.pending_destroy[slot] = false;
-            value.flags[slot] = 0;
-            value.clone_roots[slot] = CrudeEntityInvalidIndex;
-            value.sources[slot] = CrudeEntityInvalidIndex;
-            value.generations[slot]++;
-            return_free_entity_slot(value, slot);
-            if slot == handle.index { return; }
-            slot = convert(usize, parent);
-        }
-    }
-}
-
-fn crude_entity_store_destroy(value: CrudeEntityStore*, handle: CrudeEntityHandle): void {
-    crude_entity_store_destroy_with(CrudeEntityStore, value, handle, null, null);
-}
-
-fn crude_entity_store_set_enabled(value: CrudeEntityStore*, handle: CrudeEntityHandle, enabled: bool): void {
-    if !crude_entity_store_is_valid(value, handle) { trap("stale entity handle", 1); }
-    value.enabled[handle.index] = enabled;
-}
-
-fn crude_entity_store_is_enabled(value: CrudeEntityStore*, handle: CrudeEntityHandle): bool {
-    if !crude_entity_store_is_valid(value, handle) { trap("stale entity handle", 1); }
-    return value.enabled[handle.index];
-}
-
-fn crude_entity_store_live_count(value: CrudeEntityStore*): usize {
-    return value.capacity - value.free_count;
-}
-
-fn crude_entity_store_set_default_enabled(value: CrudeEntityStore*, handle: CrudeEntityHandle, enabled: bool): void {
-    if !crude_entity_store_is_valid(value, handle) { trap("stale entity handle", 1); }
-    value.default_enabled[handle.index] = enabled;
-}
-
-fn crude_entity_store_set_flags(value: CrudeEntityStore*, handle: CrudeEntityHandle, flags: u8): void {
-    if !crude_entity_store_is_valid(value, handle) { trap("stale entity handle", 1); }
-    if flags >= 64 { trap("entity flags exceed six bits", 1); }
-    value.flags[handle.index] = flags;
-}
-
-fn crude_entity_store_get_flags(value: CrudeEntityStore*, handle: CrudeEntityHandle): u8 {
-    if !crude_entity_store_is_valid(value, handle) { trap("stale entity handle", 1); }
-    return value.flags[handle.index];
-}
-
-fn crude_entity_store_has_flags(value: CrudeEntityStore*, handle: CrudeEntityHandle, flags: u8): bool {
-    return crude_entity_store_is_valid(value, handle) && (value.flags[handle.index] & flags) != 0;
-}
-
-fn crude_entity_store_set_parent_link(value: CrudeEntityStore*, child: i32, parent: i32): void {
-    if child < 0 || convert(usize, child) >= value.capacity || !value.alive[convert(usize, child)] {
-        trap("invalid child", 1);
-    }
-    if parent >= 0 {
-        if convert(usize, parent) >= value.capacity || !value.alive[convert(usize, parent)] { trap("invalid parent", 1); }
-        if child == parent { trap("entity cannot parent itself", 1); }
-        var ancestor = parent;
-        while ancestor >= 0 {
-            if ancestor == child { trap("entity cannot parent one of its descendants", 1); }
-            ancestor = value.parents[convert(usize, ancestor)];
-        }
-    }
-
-    var child_slot = convert(usize, child);
-    var old_parent = value.parents[child_slot];
-    if old_parent == parent { return; }
-    crude_entity_store_unlink(value, child);
-    value.parents[child_slot] = parent;
-    if parent >= 0 {
-        var parent_slot = convert(usize, parent);
-        var first = value.first_children[parent_slot];
-        value.next_siblings[child_slot] = first;
-        if first >= 0 { value.previous_siblings[convert(usize, first)] = child; }
-        value.first_children[parent_slot] = child;
-    }
-}
-
-fn crude_entity_store_set_parent(value: CrudeEntityStore*, child: CrudeEntityHandle, parent: CrudeEntityHandle): void {
-    if !crude_entity_store_is_valid(value, child) { trap("stale child handle", 1); }
-    var parent_index = CrudeEntityInvalidIndex;
-    if parent.index != 0 || parent.generation != 0 {
-        if !crude_entity_store_is_valid(value, parent) { trap("stale parent handle", 1); }
-        parent_index = convert(i32, parent.index);
-    }
-    crude_entity_store_set_parent_link(value, convert(i32, child.index), parent_index);
-}
-
-fn crude_entity_store_parent(value: CrudeEntityStore*, child: CrudeEntityHandle): CrudeEntityHandle {
-    if !crude_entity_store_is_valid(value, child) { trap("stale entity handle", 1); }
-    var parent = value.parents[child.index];
-    if parent < 0 { return default; }
-    var index = convert(usize, parent);
-    return {index: index, generation: value.generations[index]};
-}
-
-// The map is borrowed for the duration of the component-copy callback. All
-// destination identities and parent links exist before the callback runs.
-struct SubtreeCloneMap { sources: i32*; count: usize; destination_by_source: i32*; slots: usize; }
-
-// Follow the original LIFO traversal without a stack. Children are linked
-// newest first, so the last sibling is visited first. Never leave root.
-fn next_subtree_slot(value: CrudeEntityStore*, root: i32, slot: i32, descend: bool): i32 {
-    if descend {
-        var child = value.first_children[slot];
-        if child >= 0 {
-            while value.next_siblings[child] >= 0 { child = value.next_siblings[child]; }
-            return child;
-        }
-    }
-    while slot != root {
-        var sibling = value.previous_siblings[slot];
-        if sibling >= 0 { return sibling; }
-        slot = value.parents[slot];
-    }
-    return CrudeEntityInvalidIndex;
-}
-
-// Only creators need an ordinal. The world has its own sequence when a prefab
-// is instantiated without a creator. A reused slot starts a new sequence.
-fn creator_spawn_sequence(value: CrudeEntityStore*, slot: usize): SpawnSequence* {
-    if slot >= value.spawn_sequence_capacity {
-        var old_count = convert(usize, value.spawn_sequence_capacity);
-        var count = vector_growth(old_count, slot + 1, sizeof(SpawnSequence));
-        if count == 0 { trap("too many prefab creator slots", 1); }
-        if count > value.capacity { count = value.capacity; }
-        var rows = realloc(SpawnSequence, value.spawn_sequences, count);
-        if rows == null { trap("cannot allocate prefab creator sequences", 1); }
-        for (var i = old_count; i < count; ++i) { rows[i] = {frame: -1, ordinal: 0}; }
-        value.spawn_sequences = rows;
-        value.spawn_sequence_capacity = convert(u32, count);
-    }
-    return &value.spawn_sequences[slot];
-}
-
+    context: C*, retire: function(void, C*, CrudeEntityHandle)): void { entities.crude_entity_store_destroy_with(C, value, handle, context, retire); }
+fn crude_entity_store_destroy(value: CrudeEntityStore*, handle: CrudeEntityHandle): void { entities.crude_entity_store_destroy(value, handle); }
+fn crude_entity_store_set_enabled(value: CrudeEntityStore*, handle: CrudeEntityHandle, enabled: bool): void { entities.crude_entity_store_set_enabled(value, handle, enabled); }
+fn crude_entity_store_is_enabled(value: CrudeEntityStore*, handle: CrudeEntityHandle): bool { return entities.crude_entity_store_is_enabled(value, handle); }
+fn crude_entity_store_live_count(value: CrudeEntityStore*): usize { return entities.crude_entity_store_live_count(value); }
+fn crude_entity_store_set_default_enabled(value: CrudeEntityStore*, handle: CrudeEntityHandle, enabled: bool): void { entities.crude_entity_store_set_default_enabled(value, handle, enabled); }
+fn crude_entity_store_set_flags(value: CrudeEntityStore*, handle: CrudeEntityHandle, flags: u8): void { entities.crude_entity_store_set_flags(value, handle, flags); }
+fn crude_entity_store_get_flags(value: CrudeEntityStore*, handle: CrudeEntityHandle): u8 { return entities.crude_entity_store_get_flags(value, handle); }
+fn crude_entity_store_has_flags(value: CrudeEntityStore*, handle: CrudeEntityHandle, flags: u8): bool { return entities.crude_entity_store_has_flags(value, handle, flags); }
+fn crude_entity_store_set_parent_link(value: CrudeEntityStore*, child: i32, parent: i32): void { entities.crude_entity_store_set_parent_link(value, child, parent); }
+fn crude_entity_store_set_parent(value: CrudeEntityStore*, child: CrudeEntityHandle, parent: CrudeEntityHandle): void { entities.crude_entity_store_set_parent(value, child, parent); }
+fn crude_entity_store_parent(value: CrudeEntityStore*, child: CrudeEntityHandle): CrudeEntityHandle { return entities.crude_entity_store_parent(value, child); }
+fn next_subtree_slot(value: CrudeEntityStore*, root: i32, slot: i32, descend: bool): i32 { return entities.next_subtree_slot(value, root, slot, descend); }
+fn creator_spawn_sequence(value: CrudeEntityStore*, slot: usize): SpawnSequence* { return entities.creator_spawn_sequence(value, slot); }
 fn clone_prefab(Context: type, value: CrudeEntityStore*, source: CrudeEntityHandle,
     creator: CrudeEntityHandle, frame: i32,
-    context: Context*, clone_components: function(void, Context*, CrudeEntityStore*, SubtreeCloneMap)): CrudeEntityHandle {
-    if !crude_entity_store_is_valid(value, source) { trap("stale source handle", 1); }
-    var live = crude_entity_store_live_count(value);
-    // Sources and their remapping share one allocation for this call. A
-    // component callback may look up any slot or initiate a separate clone.
-    var slots = clone_components != null ? value.capacity : convert(usize, value.allocated_slots);
-    var max_entries = ~convert(usize, 0) / sizeof(i32);
-    if slots > max_entries || live > max_entries - slots { trap("subtree identity map too large", 1); }
-    var sources = alloc(i32, live + slots);
-    if sources == null { trap("cannot allocate subtree traversal", 1); }
-    defer free(sources);
-    var remap = sources + live;
-    // Completed rows grow from the front, pending rows from the back.
-    // Each live source belongs to at most one set throughout the walk.
-    var pending = live - 1;
-    sources[pending] = convert(i32, source.index);
-    var count: usize = 0;
-    while pending < live {
-        var slot = sources[pending++];
-        sources[count++] = slot;
-        var child = value.first_children[slot];
-        while child >= 0 {
-            sources[--pending] = child;
-            child = value.next_siblings[child];
-        }
-    }
-    if value.free_count < count { trap("entity store full during clone", 1); }
-    if clone_components != null { fill(remap, 255, slots * sizeof(i32)); }
-
-    var sequence = &value.world_spawn_sequence;
-    var creator_id: CrudeEntitySpawnId = {high: 0, low: 1};
-    if creator.index != 0 || creator.generation != 0 {
-        if !crude_entity_store_is_valid(value, creator) { trap("stale prefab creator", 1); }
-        sequence = creator_spawn_sequence(value, creator.index);
-        creator_id = value.spawn_ids[creator.index];
-    }
-    if sequence.frame != frame { *sequence = {frame: frame, ordinal: 0}; }
-    var spawn_id = crude_spawn_id_spawn(creator_id, frame, sequence.ordinal++);
-
-    var root: CrudeEntityHandle = default;
-    // The complete subtree fits. Claim its slots in free-stack order before
-    // publishing any component callback.
-    var top = value.free_count;
-    value.free_count -= count;
-    for (var i: usize = 0; i < count; ++i) {
-        var source_index = sources[i];
-        var source_slot = convert(usize, source_index);
-        var origin = value.sources[source_slot] == CrudeEntityInvalidIndex ? source_index : value.sources[source_slot];
-        var destination = initialize_entity_slot(value, free_entity_slot_at(value, top - 1 - i), value.clone_roots[source_slot],
-            origin, value.default_enabled[source_slot]);
-        if i == 0 { root = destination; }
-        var destination_slot = destination.index;
-        var destination_index = convert(i32, destination_slot);
-        remap[source_slot] = destination_index;
-        value.spawn_ids[destination_slot] = i == 0 ? spawn_id : crude_spawn_id_child(spawn_id, origin);
-        value.flags[destination_slot] = value.flags[source_slot];
-        // Traversal visits parents first. Its destination already exists and
-        // has its inherited enable state when this child is linked.
-        var destination_parent = CrudeEntityInvalidIndex;
-        if i != 0 { destination_parent = remap[convert(usize, value.parents[source_slot])]; }
-        crude_entity_store_set_parent_link(value, destination_index, destination_parent);
-        if i == 0 {
-            value.enabled[destination_slot] = true;
-        } else {
-            value.enabled[destination_slot] = destination_parent >= 0 &&
-                value.enabled[convert(usize, destination_parent)] && value.default_enabled[destination_slot];
-        }
-    }
-    if clone_components != null {
-        clone_components(context, value, {sources: sources, count: count,
-            destination_by_source: remap, slots: slots});
-    }
-    return root;
-}
-
+    context: Context*, clone_components: function(void, Context*, CrudeEntityStore*, SubtreeCloneMap)): CrudeEntityHandle { return entities.clone_prefab(Context, value, source, creator, frame, context, clone_components); }
 fn crude_entity_store_clone_with(Context: type, value: CrudeEntityStore*, source: CrudeEntityHandle,
-    context: Context*, clone_components: function(void, Context*, CrudeEntityStore*, SubtreeCloneMap)): CrudeEntityHandle {
-    return clone_prefab(Context, value, source, default, 0, context, clone_components);
-}
-
-fn crude_entity_store_clone_subtree(value: CrudeEntityStore*, source: CrudeEntityHandle): CrudeEntityHandle {
-    return crude_entity_store_clone_with(CrudeEntityStore, value, source, null, null);
-}
-
-fn crude_entity_store_find_next_with_flags(value: CrudeEntityStore*, flags: u8, start: i32): i32 {
-    var slot = start < 0 ? convert(usize, 0) : convert(usize, start);
-    var width = sizeof(u64);
-    var full_words_end = value.allocated_slots / width * width;
-    var mask = convert(u64, flags) * OneBitPerFlagByte;
-    while slot < value.allocated_slots {
-        // A word with no candidate flag can be skipped on either byte order.
-        if slot % width == 0 && slot < full_words_end && (bits(u64*, value.flags)[slot / width] & mask) == 0 {
-            slot += width;
-            continue;
-        }
-        if (value.flags[slot] & flags) != 0 && value.alive[slot] && value.enabled[slot] { return convert(i32, slot); }
-        ++slot;
-    }
-    return CrudeEntityInvalidIndex;
-}
-
-fn crude_entity_store_count_with_flags(value: CrudeEntityStore*, flags: u8): usize {
-    var count: usize = 0;
-    var index = crude_entity_store_find_next_with_flags(value, flags, 0);
-    while index >= 0 {
-        count++;
-        index = crude_entity_store_find_next_with_flags(value, flags, index + 1);
-    }
-    return count;
-}
-
-fn crude_entity_store_find_ancestor_with_flags(value: CrudeEntityStore*, entity: CrudeEntityHandle, flags: u8): i32 {
-    if !crude_entity_store_is_valid(value, entity) { trap("stale entity handle", 1); }
-    var index = convert(i32, entity.index);
-    while index >= 0 {
-        var slot = convert(usize, index);
-        if value.enabled[slot] && (value.flags[slot] & flags) != 0 { return index; }
-        index = value.parents[slot];
-    }
-    return CrudeEntityInvalidIndex;
-}
-
+    context: Context*, clone_components: function(void, Context*, CrudeEntityStore*, SubtreeCloneMap)): CrudeEntityHandle { return entities.crude_entity_store_clone_with(Context, value, source, context, clone_components); }
+fn crude_entity_store_clone_subtree(value: CrudeEntityStore*, source: CrudeEntityHandle): CrudeEntityHandle { return entities.crude_entity_store_clone_subtree(value, source); }
+fn crude_entity_store_find_next_with_flags(value: CrudeEntityStore*, flags: u8, start: i32): i32 { return entities.crude_entity_store_find_next_with_flags(value, flags, start); }
+fn crude_entity_store_count_with_flags(value: CrudeEntityStore*, flags: u8): usize { return entities.crude_entity_store_count_with_flags(value, flags); }
+fn crude_entity_store_find_ancestor_with_flags(value: CrudeEntityStore*, entity: CrudeEntityHandle, flags: u8): i32 { return entities.crude_entity_store_find_ancestor_with_flags(value, entity, flags); }
 fn crude_entity_store_set_enabled_with(C: type, value: CrudeEntityStore*, root: CrudeEntityHandle, enabled: bool,
-    context: C*, change_components: function(void, C*, CrudeEntityHandle, bool)): void {
-    if !crude_entity_store_is_valid(value, root) { trap("stale entity handle", 1); }
-    var root_slot = convert(i32, root.index);
-    for (var slot = root_slot; slot >= 0; slot = next_subtree_slot(value, root_slot, slot, true)) {
-        var next = enabled && (slot == root_slot || value.default_enabled[slot]);
-        if value.enabled[slot] != next {
-            value.enabled[slot] = next;
-            if change_components != null {
-                var handle: CrudeEntityHandle = {index: convert(usize, slot), generation: value.generations[slot]};
-                change_components(context, handle, next);
-            }
-        }
-    }
-}
-
-fn crude_entity_store_set_enabled_recursive(value: CrudeEntityStore*, root: CrudeEntityHandle, enabled: bool): void {
-    crude_entity_store_set_enabled_with(CrudeEntityStore, value, root, enabled, null, null);
-}
-
-fn crude_entity_store_mark_destroy_recursive(value: CrudeEntityStore*, root: CrudeEntityHandle): void {
-    if !crude_entity_store_is_valid(value, root) { trap("stale entity handle", 1); }
-    var root_slot = convert(i32, root.index);
-    var slot = root_slot;
-    while slot >= 0 {
-        var newly_marked = !value.pending_destroy[slot];
-        if newly_marked {
-            var entity: CrudeEntityHandle = {index: convert(usize, slot), generation: value.generations[slot]};
-            if !vector_push(&value.destruction_queue, entity) { trap("cannot queue entity destruction", 1); }
-            value.pending_destroy[slot] = true;
-        }
-        slot = next_subtree_slot(value, root_slot, slot, newly_marked);
-    }
-}
-
+    context: C*, change_components: function(void, C*, CrudeEntityHandle, bool)): void { entities.crude_entity_store_set_enabled_with(C, value, root, enabled, context, change_components); }
+fn crude_entity_store_set_enabled_recursive(value: CrudeEntityStore*, root: CrudeEntityHandle, enabled: bool): void { entities.crude_entity_store_set_enabled_recursive(value, root, enabled); }
+fn crude_entity_store_mark_destroy_recursive(value: CrudeEntityStore*, root: CrudeEntityHandle): void { entities.crude_entity_store_mark_destroy_recursive(value, root); }
 fn crude_entity_store_flush_destroy_with(C: type, value: CrudeEntityStore*, context: C*,
-    retire: function(void, C*, CrudeEntityHandle)): usize {
-    var prior_free = value.free_count;
-    foreach (var &entity in &value.destruction_queue) {
-        if crude_entity_store_is_valid(value, *entity) && value.pending_destroy[entity.index] {
-            crude_entity_store_destroy_with(value, *entity, context, retire);
-        }
-    }
-    value.destruction_queue.length = 0;
-    return value.free_count - prior_free;
-}
-
-fn crude_entity_store_flush_destroy(value: CrudeEntityStore*): usize {
-    return crude_entity_store_flush_destroy_with(CrudeEntityStore, value, null, null);
-}
+    retire: function(void, C*, CrudeEntityHandle)): usize { return entities.crude_entity_store_flush_destroy_with(C, value, context, retire); }
+fn crude_entity_store_flush_destroy(value: CrudeEntityStore*): usize { return entities.crude_entity_store_flush_destroy(value); }

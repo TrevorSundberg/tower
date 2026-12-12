@@ -1,5 +1,5 @@
 import tower;
-import entity_store;
+import ...library.intgine.simulation_entities;
 extern fn getenv(key: u8*): u8*;
 extern fn strtoul(text: u8*, end: u8**, base: i32): usize;
 // SCENARIO selects one entity (0), sequential creation and retirement (1),

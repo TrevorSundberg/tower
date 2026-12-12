@@ -2,7 +2,7 @@ import tower;
 import ...library.entity_api;
 import ...library.entity_types;
 import ...library.entities;
-import entity_store;
+import ...library.intgine.simulation_entities;
 import ...library.intgine.components;
 
 // An enabled flag belongs only to types whose schema requests this capability.
