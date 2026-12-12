@@ -219561,3 +219561,10 @@ Limitations and next steps:
   wider value on the left or an explicit `convert`.
 - Every program that imports `tower` still parses and declares the 33
   conversions. Declaring signatures lazily would remove most of the +2.3%.
+## Intgine deterministic simulation schedule boundary
+
+The crude simulation wrapper now exposes `simulation_update_stages`. A caller supplies an ordered ECS stage array. Every stage observes the same entity membership for that tick, then the simulation performs one structural retirement flush after the final stage. A null stage array with a nonzero count is rejected. `simulation_schedule_check.tower` creates, marks and observes one entity across three stages for 64 ticks, proving callback order, deferred retirement and stable generation callbacks. The existing 1,025-tick generic simulation fixture still returns its prior result.
+
+This is the coordinator boundary for a Tower-owned match schedule. It does not claim whole-match parity. Gameplay system composition, a native match ABI, temporal correction traces and a fresh C# full-match oracle remain open.
+
+The schedule fixture returned `64` on Linux x64, AArch64 GNU/Linux under QEMU, and WASI Preview 1 under Node 22. The cross-target runs use the same source and expected output. The AArch64 check links the existing Tower host runtime, and the WASI check uses the repository runtime with wasi-libc and the existing Tower allocator adapter.

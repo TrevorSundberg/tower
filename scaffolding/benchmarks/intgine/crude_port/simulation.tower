@@ -78,6 +78,25 @@ fn simulation_update(W: type, sim: Simulation(W)*, update: function(void, W*, Si
     crude_entity_store_flush_destroy_with(&sim.entities, &sim.world, sim.retire_entity);
 }
 
+// A match owns one ordered system schedule. Every phase observes the same
+// entity membership for the tick. Structural destruction is deferred until
+// all phases have returned, which keeps borrowed ECS views valid across the
+// schedule and gives event publication one deterministic boundary.
+fn SimulationStage(W: type): type {
+    struct State { update: function(void, W*, Simulation(W)*); }
+    return State;
+}
+
+fn simulation_update_stages(W: type, sim: Simulation(W)*, stages: SimulationStage(W)*, count: usize): bool {
+    if stages == null && count != 0 { return false; }
+    simulation_initialize(sim, DefaultSimulationEntityCapacity);
+    for (var i: usize = 0; i < count; ++i) {
+        if stages[i].update != null { stages[i].update(&sim.world, sim); }
+    }
+    crude_entity_store_flush_destroy_with(&sim.entities, &sim.world, sim.retire_entity);
+    return true;
+}
+
 fn simulation_destroy(W: type, sim: Simulation(W)*, entity: CrudeEntityHandle): void {
     crude_entity_store_destroy_with(&sim.entities, entity, &sim.world, sim.retire_entity);
 }

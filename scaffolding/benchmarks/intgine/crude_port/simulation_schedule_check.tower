@@ -1,0 +1,44 @@
+import tower;
+import simulation;
+import entity_store;
+
+struct ScheduleWorld { order: i32[3]; count: i32; retired: i32; deferred: bool; }
+
+fn retire_schedule_entity(world: ScheduleWorld*, id: CrudeEntityHandle): void {
+    if id.index != 0 || convert(i32, id.generation) != world.retired + 1 { trap("schedule retired the wrong entity", 1); }
+    ++world.retired;
+}
+
+fn schedule_spawn(world: ScheduleWorld*, sim: Simulation(ScheduleWorld)*): void {
+    if world.count != 0 { trap("schedule phase started twice", 1); }
+    var entity = crude_entity_store_create(&sim.entities);
+    if entity.index != 0 || !sim.entities.alive[0] { trap("schedule did not create its ECS row", 1); }
+    crude_entity_store_mark_destroy_recursive(&sim.entities, entity);
+    world.order[world.count++] = 1;
+}
+
+fn schedule_observe(world: ScheduleWorld*, sim: Simulation(ScheduleWorld)*): void {
+    if world.count != 1 || !sim.entities.alive[0] { trap("schedule flushed between phases", 1); }
+    world.deferred = true;
+    world.order[world.count++] = 2;
+}
+
+fn schedule_publish(world: ScheduleWorld*, sim: Simulation(ScheduleWorld)*): void {
+    if world.count != 2 || !world.deferred || !sim.entities.alive[0] { trap("schedule phase order changed", 1); }
+    world.order[world.count++] = 3;
+}
+
+var sim: Simulation(ScheduleWorld) = default;
+sim.retire_entity = retire_schedule_entity;
+var stages: SimulationStage(ScheduleWorld)[3] = {
+    {update: schedule_spawn}, {update: schedule_observe}, {update: schedule_publish}};
+for (var frame: i32 = 0; frame < 64; ++frame) {
+    sim.frame = frame;
+    sim.world = {order: {0, 0, 0}, count: 0, deferred: false, retired: sim.world.retired};
+    if !simulation_update_stages(&sim, &stages[0], countof(stages)) { trap("valid schedule rejected", 1); }
+    if sim.world.count != 3 || sim.world.order[0] != 1 || sim.world.order[1] != 2 || sim.world.order[2] != 3 ||
+        sim.world.retired != frame + 1 || sim.entities.alive[0] { trap("schedule publication boundary differed", 1); }
+}
+if simulation_update_stages(&sim, null, 1) || sim.world.retired != 64 { trap("invalid schedule accepted", 1); }
+simulation_dispose(&sim);
+print(64);
