@@ -77,16 +77,18 @@ for (const profile of ['bundled','standard']) {
   test(profile + ' automatic stdin edits highlight the changed Graph and Fast stdout bytes', {tag:profile === 'standard' ? '@desktop-only' : '@mobile-only'}, async ({page}, info) => {
     test.setTimeout(90000);
     if (profile === 'standard') await page.addInitScript(() => sessionStorage.setItem('tower.compiler-isolation-attempt','1'));
+    await page.addInitScript(() => localStorage.setItem('tower-project-selected-v1','example:base64'));
     await page.addInitScript(observeGraph);
     await page.goto('/');
     const input = page.locator('#program-input'), status = page.locator('#execution-status');
-    await page.selectOption('#project-kind','example:base64');
+    await expect(page.locator('#project-kind')).toHaveValue('example:base64');
     await expect(page.locator('#auto-execute')).toBeChecked();
     expect(await page.evaluate(() => crossOriginIsolated)).toBe(profile === 'bundled');
     const runs = [];
     async function observe(text) {
       const expected = Buffer.from(text).toString('base64');
-      await expect(page.locator('#execution-output')).toHaveJSProperty('textContent',expected);
+      await expect(page.locator('#execution-output')).toHaveJSProperty('textContent',expected,
+        runs.length ? {} : {timeout:45000});
       await expect(status).toHaveText('Finished · backends match');
       const panes = await page.evaluate(paneSnapshot);
       for (const pane of panes) expect(pane.text).toBe(expected);

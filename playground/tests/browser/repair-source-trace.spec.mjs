@@ -124,7 +124,8 @@ test('a retained script shows Graph operations from the current input repair', {
   const retained = await host.textContent();
   expect(await host.evaluate(el => el.firstChild === window.committedStdout)).toBe(true);
   await page.reload();
-  await expect(guest).toContainText('value 33 · 1 guest entry');
+  // Reload starts a new script worker and records the saved input again.
+  await expect(guest).toContainText('value 33 · 1 guest entry', {timeout:30000});
   await selectDocument(page, 'browser_host.tower');
   await page.locator('#execute').click();
   await expect(host).toHaveText(retained);

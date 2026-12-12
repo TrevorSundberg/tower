@@ -219778,3 +219778,114 @@ interpreter, a native executable and a Foundation round trip. A separate
 probe that narrows 70000 to u8 traps with "Numeric conversion out of
 range" in the interpreter, the fast interpreter and the native executable.
 The staged rejection fixtures and the operator rejections pass.
+
+### Byte writers visible to an inserted load
+
+A repaired branch can insert a new load before a previously recorded store.
+Its occurrence ID is allocated at the end of history. Before this change the
+fixed-writer fast path and the frozen byte index compared writer and reader
+IDs directly. A load placed before the first write could observe the last
+write. Equal store values concealed the wrong dependency until a later edit.
+
+The lookup now compares execution positions when the history has an order map.
+A packed initial word takes the position of its allocation. The frozen writer
+index keeps its original ordering because inserting occurrences preserves the
+relative order of existing writers. In an undisplaced recording with ordinary
+writer IDs the binary search uses the original integer comparison.
+
+The regression inserts readers before each of three equal stores. It checks
+the initial byte, both overwritten producers, and every byte lane through
+mutable fixed-address, frozen per-byte and compressed range indexes. On base
+`1e1750698` the first assertion failed. All three cases passed with the fix.
+The owner of the order map and the byte index is the same execution history.
+
+A serial x64 lookup benchmark issued 9.6 million queries on one byte range
+with 96 writer versions. Five runs per binary used CPU 2, the checked-in
+Linux x64 bootstrap and identical inputs. Median wall and user CPU times for
+readers in the original recording were 0.21 s before and 0.24 s after.
+The inserted-reader checksum changed from 931,200,000 to the expected
+470,400,000. That path took 0.07 s before and 0.30 s after. The old shortcut
+returned the final writer without searching. Its first correct implementation
+took 0.46 s. Checking the reader position outside the binary search brought
+that down to 0.30 s. The index retained 19,584 bytes in the original order and
+20,368 bytes after insertion in both binaries. Maximum process RSS across five
+runs of each workload was 1,840 KiB before and 1,864 KiB after. This measures
+recorder work with one worker. The guest executes no arithmetic in the timed
+lookup loop. Inputs, checksums, compiler commands and timings are retained
+under `build/typed-repair/writer-position` in the qualification checkout.
+
+The full Linux presubmit on staged tree 741d242c1 passed against 1e1750698.
+Playwright ran both projects with six workers, 215 passes and one configured
+skip in 688 seconds. The verified site archive SHA-256 was
+416a153c0c2356e130c2dcb57c66d86dbcbe9f3413415133072ee128f23cde93.
+Main advanced to b5e3cceed during the build and the tracked hook withheld
+the commit. The same change was reapplied to that base for qualification.
+
+The warm local run on a52b3fec8 completed the native and sanitizer core checks
+in 214 seconds. Submodule checkout took 54.39 seconds before the build began.
+Playwright started 220 seconds into qualification and was still running at
+the 900-second cutoff. Its mobile graphics cancellation check reached the
+subsequent ordinary Base64 run while Fast still showed an empty pane.
+The test now waits for the normal backend-comparison completion with the
+same 45-second bound used for graphics execution. Its output and attribution
+assertions are intact. Cold and warm timings and the partial browser inventory
+are in build/typed-repair/writer-position/a52{,-warm}-checkpoints.log.
+
+The local qualifier can transfer the previous checkout's third_party directory
+and Git module store under its existing exclusive lock. It compares the
+candidate gitlinks, recursively checks the previous module commits, rejects
+tracked, untracked and ignored changes, and still runs submodule update. A
+disposable Git fixture left an untracked file untouched in the old workspace,
+then transferred a clean module and verified its exact commit and contents after
+the normal recursive checkout. The full recipe still runs on the detached
+candidate. No test was removed. The new base adf942e9a includes a replacement
+bootstrap and runtime, so its first gate also has to rebuild their consumers.
+
+On upstream adf942e9a the local hook transferred the verified submodules in
+a 5.63-second checkout (54.39 seconds on the preceding run). The cold
+qualification of fc633a67c337bcc1b4431da9b8b52b04f9adbf32 reached the
+15-minute limit. WASI tests took 435 seconds, overlapping the browser suite.
+The desktop shader compiler test reached generation three before its ten-minute
+timeout. Several desktop assertions still showed Updating when their individual
+waits expired. The mobile graphics cancellation check passed. Every platform
+and test stays in the warm rerun. Partial timings and browser failure snapshots
+are in build/typed-repair/writer-position/adf-cold-checkpoints.log and
+adf-cold-browser.
+
+The warm adf942e9a qualification of e2601d0b7a696df2859de6cc9995bd9fec03f17a
+stopped at 15m00.67s. The native and sanitizer lanes passed in 388 seconds.
+The Windows and Apple handoffs finished in 418 seconds. The local compiler
+first-edit control reached linking at its four-minute assertion deadline. The
+shader-emitter test reached generation three at its ten-minute limit. Several
+editor assertions expired during startup. See adf-warm-checkpoints.log and
+adf-warm-browser under build/typed-repair/writer-position. Completion and
+hover fixtures now open with automatic execution disabled. The stdout test
+loads Base64 as its initial project and still checks automatic execution.
+The combined completion and layout tests allow their normal asynchronous
+requests to finish. All six affected desktop/mobile checks passed in 39.9 s
+on the preceding full-recipe site. No assertion or platform was removed.
+The next local run uses 16 physical cores on one NUMA node with the same
+14 build jobs and six browser workers. No other build or test runs alongside it.
+
+Main advanced to 037d22b1c before the single-node run started. Its changed
+bootstrap and sources are included in the next qualification. Earlier trees
+and the six focused checks above remain evidence on the preceding base.
+
+The cold single-socket run on 037d22b1c tested tree
+d9573d185002f2284f50c91468e3f4b10e6397e0. The checkout took 5.04 s.
+The hook stopped at 15m00.60s after 156 browser passes. There were no
+reported browser failures before cutoff. The mobile first compiler edit,
+desktop shader successor, desktop bound vertex restoration, editor layout,
+completion and Base64 checks all passed. WASI tests took 353 s, bootstrap
+comparison 518 s and Node tests 661 s, overlapping Playwright. Four of five
+platform handoffs completed verification before cutoff. Timings are in
+build/typed-repair/writer-position/037d-numa-checkpoints.log.
+
+On main, Jenkins 554 and 555 both reached the reload assertion in
+repair-source-trace.spec.mjs. The new worker had produced no result for the
+saved Q1 input by its ten-second deadline. The check now allows the same
+30 s as cold script startup. It still requires value 33 and one new guest
+entry, retained host stdout, and the stale-reply checks before reload. The
+focused desktop check on the 037d site passed in 21.1 s. The complete warm
+rerun uses the same single socket, 14 build jobs and six browser workers.
+All cases remain in the full recipe.

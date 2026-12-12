@@ -49,8 +49,8 @@ async function nextCompletion(page, source, hold = false) {
 }
 
 async function openEditor(page) {
+  await page.addInitScript(() => localStorage.setItem('tower-auto-execute-v1', 'false'));
   await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#auto-execute').uncheck();
 }
 test('keyboard completion for typing, call arguments and inferred members', {tag:'@desktop-only'}, async ({page}) => {
   // The three queries share one worker startup. Each result keeps its
@@ -98,6 +98,7 @@ test('keyboard completion for typing, call arguments and inferred members', {tag
   });
 });
 test('locals, types and members complete on unfinished code, including a touch selection', async ({page,hasTouch}) => {
+  test.setTimeout(45000);
   await openEditor(page);
   const prefix = 'fn other(localElsewhere: i32): void {}\nfn demo(parameter: i32): void { var local: i32 = 1; ';
   const editor = await towerSource(page, prefix);

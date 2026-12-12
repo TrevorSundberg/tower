@@ -37,6 +37,7 @@ async function ready(page,text) {
 
 test.beforeEach(async({page})=>{
   await page.addInitScript(()=>{
+    localStorage.setItem('tower-auto-execute-v1','false');
     window.documentQueries=[];
     const post=Worker.prototype.postMessage;
     Worker.prototype.postMessage=function(data,...rest) {
@@ -56,7 +57,6 @@ test.beforeEach(async({page})=>{
     };
   });
   await page.goto(process.env.TOWER_HOVER_TEST_URL || '/');await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#auto-execute').uncheck();
 });
 
 test('Foundation completion and declaration range follow the Bedrock keyword through undo', {tag:'@desktop-only'}, async({page,request})=>{

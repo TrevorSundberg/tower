@@ -201,6 +201,9 @@ def qualify(root, remote, common, base, tree, pushing=False):
                     git("diff", "--quiet", "HEAD", "--", cwd=hydrated, env=env)
                     fresh = hydrated
                     print("Retained verified build inputs for the fresh checkout.", flush=True)
+                retained = subprocess.run([helper, "--submodules", source, fresh, staging], cwd=staging, env=env)
+                if retained.returncode != 2:  # Older staged trees only support the six-argument input check.
+                    retained.check_returncode()
             if source.exists():
                 # This disposable checkout has no readers after retention.
                 # Keep its deletion off the fresh submodule checkout's I/O path.

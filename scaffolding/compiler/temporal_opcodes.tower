@@ -217,6 +217,13 @@ fn opcode_at(h: TemporalOpcodeHistory*, position: usize): usize {
     return opcode_order_lookup(&h.order,h.order_prefix,position);
 }
 
+// A newly inserted reader has a higher ID than every original writer,
+// even when its execution position is between two of those writes.
+fn opcode_precedes(h: TemporalOpcodeHistory*, left: usize, right: usize): bool {
+    if h.positions.length == 0 && left < OpcodeInitialWord && right < OpcodeInitialWord { return left < right; }
+    return opcode_position(h,left) < opcode_position(h,right);
+}
+
 fn opcode_index_bytes(h: TemporalOpcodeHistory*): usize {
     var checked: usize = 0;
     if h.checked != null {
@@ -723,11 +730,21 @@ fn opcode_freeze_versions(h: TemporalOpcodeHistory*): bool {
 fn opcode_frozen_prior(h: TemporalOpcodeHistory*, first: usize, end: usize, offset: usize, before: usize, probes: usize*): TemporalOperand {
     var lo = first;
     var hi = end;
-    while lo < hi {
-        var mid = lo+(hi-lo)/2;
-        (*probes)++;
-        if opcode_advance_source(h.frozen_versions.data[mid],offset).producer < before { lo = mid+1; }
-        else { hi = mid; }
+    if h.positions.length == 0 && h.initial_words.length == 0 {
+        while lo < hi {
+            var mid = lo+(hi-lo)/2;
+            (*probes)++;
+            if opcode_advance_source(h.frozen_versions.data[mid],offset).producer < before { lo = mid+1; }
+            else { hi = mid; }
+        }
+    } else {
+        var position = opcode_position(h,before);
+        while lo < hi {
+            var mid = lo+(hi-lo)/2;
+            (*probes)++;
+            var writer = opcode_advance_source(h.frozen_versions.data[mid],offset).producer;
+            if opcode_position(h,writer) < position { lo = mid+1; } else { hi = mid; }
+        }
     }
     if lo == first { return default; }
     return opcode_advance_source(h.frozen_versions.data[lo-1],offset);
@@ -754,7 +771,7 @@ fn opcode_frozen_next(h: TemporalOpcodeHistory*, slot: usize*, address: usize, b
         var op = opcode_span_source(span,offset);
         var next = *slot+1;
         if offset+1 == span.length { *slot = next; }
-        if op.producer < before { return op; }
+        if opcode_precedes(h,op.producer,before) { return op; }
         var end = next == h.frozen_spans.length ? h.frozen_versions.length : h.frozen_spans.data[next].first_version;
         return opcode_frozen_prior(h,span.first_version,end,offset,before,probes);
     }
@@ -762,7 +779,7 @@ fn opcode_frozen_next(h: TemporalOpcodeHistory*, slot: usize*, address: usize, b
     var cell = *slot;
     (*slot)++;
     var latest = opcode_unpack_operand(h.memory.data[cell].packed_source);
-    if latest.producer < before { return latest; }
+    if opcode_precedes(h,latest.producer,before) { return latest; }
     var first = cell == 0 ? 0 : h.memory.data[cell-1].version;
     return opcode_frozen_prior(h,first,h.memory.data[cell].version,0,before,probes);
 }
@@ -872,7 +889,7 @@ fn opcode_memory_before_counted(h: TemporalOpcodeHistory*, address: usize, occur
     if at == h.memory.length || h.memory.data[at].address != address { return opcode_word(1); }
     if h.fixed_writers {
         var latest = opcode_unpack_operand(h.memory.data[at].packed_source);
-        if latest.producer < occurrence { return latest; }
+        if opcode_precedes(h,latest.producer,occurrence) { return latest; }
     }
     var version = opcode_writer_start(h,null,address,occurrence,h.memory.data[at].version,&probes.samples);
     while version != 0 {

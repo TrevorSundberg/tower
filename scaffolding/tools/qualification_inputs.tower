@@ -6,6 +6,10 @@ extern fn open(path: u8*, flags: i32, mode: i32): i32;
 extern fn close(fd: i32): i32;
 extern fn mkdir(path: u8*, mode: i32): i32;
 extern fn access(path: u8*, mode: i32): i32;
+extern fn renameat(old_dir: i32, old_path: u8*, new_dir: i32, new_path: u8*): i32;
+extern fn faccessat(dir: i32, path: u8*, mode: i32, flags: i32): i32;
+extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn puts(text: u8*): i32;
 
 // Run in the private directory containing the fresh checkout.
 fn snapshot(repo: u8*, output: u8*, args: u8**, scratch: u8*): bool {
@@ -28,7 +32,41 @@ fn same_snapshot(previous: u8*, scratch: u8*, args: u8**): bool {
         && same_file("previous-index", "candidate-index");
 }
 
+// The qualification workspace owns both directories under one exclusive lock.
+// Git still initializes and checks out the requested pins after this move.
+fn retain_submodules(previous: u8*, fresh: u8*, scratch: u8*): i32 {
+    var pins: u8*[7] = {"git","ls-files","--stage","--",".gitmodules","third_party",null};
+    if !snapshot(previous,"previous-pins",&pins[0],scratch)
+        || !snapshot(fresh,"new-pins",&pins[0],scratch) || !same_file("previous-pins","new-pins") { return 0; }
+    var status: u8*[10] = {"git","status","--porcelain","--ignored","--untracked-files=all","--ignore-submodules=none","--",".gitmodules","third_party",null};
+    if !snapshot(previous,"vendor-status",&status[0],scratch) || !same_file("vendor-status","/dev/null") { return 0; }
+    var nested: u8*[5] = {"git","submodule","status","--recursive",null};
+    if !snapshot(previous,"vendor-heads",&nested[0],scratch) || same_file("vendor-heads","/dev/null") { return 0; }
+    var vendor_heads: u8*[7] = {"git","submodule","status","--recursive","--","third_party",null};
+    if !snapshot(previous,"nested-vendor-heads",&vendor_heads[0],scratch)
+        || !same_file("vendor-heads","nested-vendor-heads") { return 0; }
+    var invalid: u8*[5] = {"grep","-qv","^ ","vendor-heads",null};
+    var result=tool_process("/usr/bin/grep",&invalid[0]);
+    if result.kind!=ToolProcessKind.Exited || result.exit_code!=1 { return 0; }
+    var clean: u8*[11] = {"git","submodule","foreach","--quiet","--recursive","git","status","--porcelain","--ignored","--untracked-files=all",null};
+    if !snapshot(previous,"vendor-files",&clean[0],scratch) || !same_file("vendor-files","/dev/null") { return 0; }
+    var old = open(previous,0,0);
+    if old < 0 { return 1; }
+    defer close(old);
+    var target = open(fresh,0,0);
+    if target < 0 { return 1; }
+    defer close(target);
+    if faccessat(old,".git/modules",0,0)!=0 || faccessat(target,".git/modules",0,0)==0 { return 0; }
+    var current_dir: i32 = -100;
+    if renameat(target,"third_party",current_dir,"empty-vendor")!=0
+        || renameat(old,"third_party",target,"third_party")!=0
+        || renameat(old,".git/modules",target,".git/modules")!=0 { return 1; }
+    puts("Retained clean submodule worktrees at their verified pins.");
+    return 0;
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
+    if argc==5 && strcmp(argv[1],"--submodules")==0 { return retain_submodules(argv[2],argv[3],argv[4]); }
     if argc != 6 { return 2; }
     var previous = argv[1];
     var scratch = argv[2];

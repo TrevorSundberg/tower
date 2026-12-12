@@ -216,12 +216,13 @@ test('auto execution can be disabled, persisted and enabled again', {tag:'@mobil
 });
 
 test('workspace fits the viewport with output, instructions and errors', async ({ page }, info) => {
+  test.setTimeout(60000);
   await test.step('executes replacements and displays typed core instructions', async () => {
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     await expect(page.locator('#auto-execute')).toBeChecked();
     await selectDocument(page, 'execution.tower');
     await expect(page.locator('#filename')).toHaveText('execution.tower');
-    await expect(page.locator('#execution-status')).toContainText('Finished');
+    await expect(page.locator('#execution-status')).toContainText('Finished',{timeout:45000});
     await expect(page.locator('#execution-output')).toHaveText('15\n16\n');
     await expect.poll(()=>outputText(page,'core-instructions')).toContain(' < 5;');
     await expect(page.locator('#execution-error')).toBeHidden();

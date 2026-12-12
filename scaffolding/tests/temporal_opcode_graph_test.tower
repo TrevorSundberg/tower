@@ -2078,6 +2078,39 @@ fn opcode_test_displaced_order(): void {
     }
 }
 
+fn opcode_test_displaced_writers(size: usize, freeze: bool): void {
+    var h: TemporalOpcodeHistory = {limit:128,fixed_writers:true,..default};
+    defer opcode_history_close(&h);
+    var writers: usize[3] = default;
+    var initial = opcode_row(&h,TemporalOpcode.Constant,null,0,0);
+    for (var pass: usize = 0; pass < sizeof(decltype(writers))/sizeof(usize); pass++) {
+        writers[pass] = h.rows.length+1;
+        for (var offset: usize = 0; offset < size; offset += sizeof(u64)) {
+            var id = opcode_row(&h,TemporalOpcode.Store,null,0,0);
+            for (var lane: usize = 0; lane < sizeof(u64) && offset+lane < size; lane++) {
+                opcode_binding(&h,100+offset+lane,init(TemporalOperand){id,convert(u32,lane)});
+            }
+        }
+    }
+    execution_check(!h.failed && (!freeze || opcode_freeze_versions(&h)),"retain equal-valued byte writers");
+    execution_check((h.frozen_spans.length != 0) == (freeze && size > 1),"exercise scalar and packed writer indexes");
+    for (var pass: usize = 0; pass < sizeof(decltype(writers))/sizeof(usize); pass++) {
+        var old = h.rows.length;
+        var reader = opcode_row(&h,TemporalOpcode.Load,null,0,0);
+        var position = opcode_position(&h,writers[pass])-1;
+        execution_check(graph_place_rows(&h,old,position,1),"insert a new reader before an older write");
+        for (var offset: usize = 0; offset < size; offset++) {
+            var found = opcode_memory_before(&h,100+offset,reader);
+            if pass == 0 {
+                execution_check(found.producer == initial,"a read before the first write observes the initial byte");
+            } else {
+                execution_check(found.producer == writers[pass-1]+offset/sizeof(u64) && found.lane == convert(u32,offset%sizeof(u64)),
+                    "a read between equal writes retains the preceding producer and byte lane");
+            }
+        }
+    }
+}
+
 fn opcode_test_trim_recording(): void {
     var budget: WorkBudget = default;
     var bytes = compiler_buffer_allocation_size(512*sizeof(TemporalOccurrence));
@@ -2322,6 +2355,9 @@ fn temporal_opcode_graph_tests(request: DriverRequest*): void {
     opcode_test_sampled_writer_move();
     opcode_test_next_birth();
     opcode_test_displaced_order();
+    opcode_test_displaced_writers(1,false);
+    opcode_test_displaced_writers(1,true);
+    opcode_test_displaced_writers(64,true);
     opcode_test_frame_parameters();
     opcode_test_trim_recording();
     opcode_test_conditional_fill(request,false);
