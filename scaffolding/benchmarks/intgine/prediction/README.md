@@ -92,3 +92,11 @@ On pinned main `8105a516`, Fast accepted the effects retirement and
 boundary flip, including identical input and undo. The eight-tick prediction
 loop still rejected EOF insertion and deletion. See the
 [Windows WSL dispatch and effect evidence](evidence/a27f5d98-fast-wsl/README.md).
+
+On Linux x64 the Fast backend also accepts inserting an eighth tick into
+the seven-tick scene. The inserted tick enters the inner loop over the 16
+other bodies. Fast reused 21,622 guest operations, dispatched 3,164 and
+published 17 new body writes. Submitting identical input dispatched zero
+guest operations. Undo retired all 17 writes. The repaired output matched
+the fresh C# output on insertion, undo and reinsertion. Both backends passed
+all eight fixture cases in five repetitions.

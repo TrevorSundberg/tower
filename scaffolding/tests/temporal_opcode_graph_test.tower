@@ -1761,6 +1761,34 @@ fn opcode_test_fast_stream_growth(req: DriverRequest*, width: u32): void {
     }
 }
 
+// Growing the tick loop enters a complete, previously unseen body loop.
+fn opcode_test_fast_prediction_growth(req: DriverRequest*): void {
+    var path: ByteBuffer = default; var source: ByteBuffer = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&source);
+    execution_check(driver_request_path(&path, "", req.root, "benchmarks/intgine/prediction/scene.tower")
+        && driver_read_file(path.data, &source), "read standalone prediction scene");
+    execution_fixture_input(req, "prediction_growth.tower");
+    var session: ExecutionSession = default; defer execution_session_close(&session);
+    execution_compile(&session, source.data, 8, req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
+        && execution_session_fast_opcode_enable(&session, request), "record prediction scene with Fast");
+    var images: u8*[4] = {"a", "ab", "a", "ab"};
+    var prefix: usize = 0;
+    for (var i: usize = 0; i < countof(images); ++i) {
+        execution_check(graph_test_begin(&session, 1, convert(u32, i + 1), images[i]), "apply prediction tick edit");
+        graph_test_finish(&session);
+        var run = session.graph_temporal.accepted;
+        opcode_store_oracle(req, &session, source.data, 8, images[i]);
+        execution_check(run.writes.length == 17 * strlen(images[i]), "one state write per body and tick");
+        if i == 0 { prefix = run.writes.data[0].occurrence; }
+        else {
+            execution_check(run.writes.data[0].occurrence == prefix, "preserve the first tick on insertion and undo");
+            foreach (var id in &run.repair.dispatched) { execution_check(id != prefix, "retained tick write was dispatched"); }
+        }
+    }
+}
+
 fn opcode_test_fast_exit_convergence(req: DriverRequest*, width: u32): void {
     var path: ByteBuffer = default; var source: ByteBuffer = default;
     defer bytes_dispose(&path); defer bytes_dispose(&source);
@@ -2299,6 +2327,7 @@ fn temporal_opcode_graph_tests(request: DriverRequest*): void {
     opcode_test_conditional_fill(request,false);
     opcode_test_conditional_fill(request,true);
     opcode_test_nested_return(request);
+    opcode_test_fast_prediction_growth(request);
     opcode_test_new_address_after_relink();
     for (var width: u32 = 4; width <= 8; width += 4) {
         opcode_test_call_order(request, width);

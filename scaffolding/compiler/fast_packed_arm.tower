@@ -42,12 +42,16 @@ fn fm_check_arm_word(f: FMState*, i: FMInstruction, pc: usize, owner: FMFunction
     return null;
 }
 
-fn fm_check_arm(f: FMState*, guard: usize, pc: usize, join: usize, owner: FMFunction*, r: TemporalOpcodeRepair*): u8* {
+fn fm_check_arm(f: FMState*, guard: usize, pc: usize, join: usize, owner: FMFunction*, r: TemporalOpcodeRepair*, allow_guard_return: bool): u8* {
     var anchor = pc;
     var distance: usize = 0;
     var interval: usize = 1;
     while pc != join {
         if pc >= f.words.length || join >= f.words.length { return "Temporal repair requires a new control path"; }
+        // A nested loop may return to its own condition. Its next recorded
+        // guard selects the following iteration or the exit. A jump cycle
+        // that bypasses this condition is still rejected.
+        if pc == guard && allow_guard_return { return null; }
         if pc == guard || (distance != 0 && pc == anchor) { return "Temporal Fast arm revisits its guard"; }
         if distance == interval { anchor = pc; distance = 0; interval *= 2; }
         distance++;
@@ -87,7 +91,7 @@ fn fm_reenters_guard(f: FMState*, guard: usize, pc: usize, join: usize, owner: F
         if i.op == FMBranch {
             var inner = f.recording.joins.data[pc];
             if inner <= pc || inner == join || inner >= f.words.length
-                || fm_check_arm(f,pc,i.next,inner,owner,r) != null || fm_check_arm(f,pc,i.b,inner,owner,r) != null { return false; }
+                || fm_check_arm(f,pc,i.next,inner,owner,r,true) != null || fm_check_arm(f,pc,i.b,inner,owner,r,true) != null { return false; }
             pc = inner;
             continue;
         }
@@ -128,7 +132,7 @@ fn fm_select_arm(path: FMPackedArm*, backend: void*, pc: usize, guard: TemporalO
     }
     if guard.known_arms != 0 {
         var previous = fm_arm_start(branch,!taken);
-        var problem = fm_check_arm(f,pc,previous,join,owner,repair);
+        var problem = fm_check_arm(f,pc,previous,join,owner,repair,false);
         if problem != null && !fm_reenters_guard(f,pc,previous,join,owner,repair) { return problem; }
     }
     var start = fm_arm_start(branch, taken);
@@ -138,7 +142,7 @@ fn fm_select_arm(path: FMPackedArm*, backend: void*, pc: usize, guard: TemporalO
     var first = fm_first_join_slot(f, pc);
     if !build && (first == slots.length || slots.data[first].pc != pc) { return null; }
     *path = {engine: f, owner: owner, start: start, join: join, build: build, ..default};
-    var problem = fm_check_arm(f,pc,start,join,owner,repair);
+    var problem = fm_check_arm(f,pc,start,join,owner,repair,false);
     if problem != null && fm_reenters_guard(f,pc,start,join,owner,repair) {
         path.continuation = true;
         return null;
@@ -379,7 +383,7 @@ fn fm_build_arm(path: FMPackedArm*, b: GraphArmBuilder*): u8* {
         if op == FMBranch {
             var inner = f.recording.joins.data[pc];
             var defer_arm = path.continuation && (inner == path.join || inner <= pc || inner >= f.words.length
-                || fm_check_arm(f,pc,i.next,inner,path.owner,b.r) != null || fm_check_arm(f,pc,i.b,inner,path.owner,b.r) != null);
+                || fm_check_arm(f,pc,i.next,inner,path.owner,b.r,false) != null || fm_check_arm(f,pc,i.b,inner,path.owner,b.r,false) != null);
             if defer_arm {
                 // The next guard chooses the path after its inputs are ready.
                 // At a shared exit, publish its register joins to this visit.

@@ -219657,3 +219657,32 @@ interpreter, formatter and formatting Node tests, the IDE fixtures, the
 editor grammar and the script image pass.
 The grammar growth changes the seven raw linker image digests, which are
 refreshed from the qualification run's actual digests.
+
+## Intgine worker stages
+
+The ordered simulation can run structural callbacks between joined batches
+of disjoint ECS work. The worker-stage fixture uses four native workers and
+retires the entity that owns the published row on each of 1,025 ticks. The
+serial and threaded fixtures both emitted 254,200 bytes, including the same
+3,075 events in order. Both SHA-256 digests matched the archived standalone
+custom-world trace at reference `5dee413fc366e7fd30d2958c08d57198a05d19e8`:
+`6c44ffb565a29cac5501e4dfd4670b9610f3c63cd035b22255ce4e032c50161d`.
+The fixture also checks that a malformed final stage is rejected before the
+first stage creates an entity. Whole-match behavior and timing remain open.
+
+## Standalone prediction tick insertion on Fast
+
+The seven-to-eight-tick prediction fixture used to stop when the new tick
+entered the loop over bodies. During validation of the outer tick loop, Fast
+mistook the inner loop's return to its own condition for a cycle that bypassed
+that condition. The validator now accepts that return while inspecting nested
+arms. The existing opcode, memory and live-register checks still apply.
+
+The native temporal-opcodes test exercises insertion, undo and reinsertion in
+the actual prediction scene. It compares output and memory with a fresh run
+and checks the occurrence identity of the first retained tick write. Running
+the standalone prediction check with .NET 9 on Linux x64 passed all 80 cases
+across Graph and Fast, including all five previously rejected insertions.
+The first Fast insertion reused 21,622 guest operations, dispatched 3,164
+and added 17 writes. Identical input dispatched zero. Undo retired 17 writes.
+This scene uses the repository's C# prediction fixture.

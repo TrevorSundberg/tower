@@ -116,8 +116,8 @@ that variable. Both runs must print the same digest. The elapsed value covers
 
 The `simulation_workers` boundary uses the same `WorkPool` transport for
 simulation systems. `SimulationWorkItem(W)` carries an explicit world,
-simulation, stable index and payload. `simulation_workers_run` leases all
-items, joins every worker lane, and returns only after every item has finished.
+simulation, stable index and payload. The caller owns the descriptors and
+keeps their payloads live until `simulation_workers_run` joins the batch.
 A caller consumes results by item index, preserving deterministic publication
 even when worker completion order varies. Items must own disjoint component
 rows. Entity creation, destruction, enable changes and view closure stay in
@@ -127,3 +127,15 @@ the surrounding `SimulationStage` callback.
 independent rows and rejects reuse after pool close. This is a scheduling and
 ownership boundary. It does not claim whole-match C# parity or a complete-game
 speedup.
+
+`simulation_update_worker_stages` validates all descriptors before starting a
+tick. Each stage runs its structural callback and joins its disjoint row batch
+before the next callback. Marked entities remain available to later stages
+until the retirement callback runs at the end of the tick.
+
+`simulation_workers_stage_check.tower` uses four native workers and eight ECS
+rows. On each of 1,025 ticks a worker updates the current event source's row
+after it has been marked for destruction. The next stage reads the joined
+rows and publishes three events. The fixture checks the source's retirement
+before its slot is reused. Set `INTGINE_WORLD_TRACE=1` to emit the same
+254,200-byte trace as the original standalone custom-world fixture.

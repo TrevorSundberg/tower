@@ -1,5 +1,6 @@
 import tower;
 import simulation;
+import entity_store;
 import ...library.work_pool;
 
 // A simulation batch is a set of disjoint ECS jobs that share one borrowed
@@ -21,6 +22,18 @@ fn SimulationWorkers(W: type): type {
     return State;
 }
 
+// A worker stage keeps its structural callback and borrowed row batch in one
+// ordered descriptor. The caller may use a null callback for a worker-only
+// phase, but every batch is joined before the next descriptor starts.
+fn SimulationWorkerStage(W: type): type {
+    struct State {
+        update: function(void, W*, Simulation(W)*);
+        items: SimulationWorkItem(W)*;
+        count: usize;
+    }
+    return State;
+}
+
 fn simulation_workers_open(W: type, workers: SimulationWorkers(W)*, lanes: usize,
     execute: function(void, void*)): bool {
     if workers == null || workers.lanes != 0 || lanes == 0 || lanes > WorkPoolMaximumCapacity {
@@ -33,24 +46,57 @@ fn simulation_workers_open(W: type, workers: SimulationWorkers(W)*, lanes: usize
     return workers.lanes != 0;
 }
 
-// The coordinator leases all items before dispatch and joins every worker
-// before returning. A caller must give each item disjoint component rows and
-// must defer entity creation, destruction and component toggles to a later
-// SimulationStage boundary.
-fn simulation_workers_run(W: type, workers: SimulationWorkers(W)*, sim: Simulation(W)*,
-    items: SimulationWorkItem(W)*, count: usize): bool {
-    if count == 0 { return true; }
-    if workers == null || workers.lanes == 0 || workers.pool.running != 0 || sim == null ||
-        (items == null && count != 0) || count > WorkPoolMaximumCapacity { return false; }
-    var jobs: void*[WorkPoolMaximumCapacity];
+fn valid_simulation_items(W: type, items: SimulationWorkItem(W)*, count: usize): bool {
+    if count > WorkPoolMaximumCapacity || (count != 0 && items == null) { return false; }
     for (var i: usize = 0; i < count; ++i) {
         if items[i].update == null || items[i].payload == null { return false; }
+    }
+    return true;
+}
+
+// The caller owns disjoint rows and freezes their descriptors through the join.
+fn dispatch_simulation_items(W: type, workers: SimulationWorkers(W)*, sim: Simulation(W)*,
+    items: SimulationWorkItem(W)*, count: usize): bool {
+    if count == 0 { return true; }
+    var jobs: void*[WorkPoolMaximumCapacity];
+    for (var i: usize = 0; i < count; ++i) {
         items[i].world = &sim.world;
         items[i].simulation = sim;
         items[i].index = i;
         jobs[i] = bits(void*, &items[i]);
     }
     return work_pool_batch(&workers.pool, &jobs[0], count, 0, count - 1);
+}
+
+fn simulation_workers_run(W: type, workers: SimulationWorkers(W)*, sim: Simulation(W)*,
+    items: SimulationWorkItem(W)*, count: usize): bool {
+    if count == 0 { return true; }
+    if sim == null || workers == null || workers.lanes == 0 || workers.pool.running != 0 ||
+        !valid_simulation_items(W, items, count) { return false; }
+    return dispatch_simulation_items(W, workers, sim, items, count);
+}
+
+// Reject malformed schedules before any callback can mutate the world. Callers
+// freeze stage descriptors and keep their payloads live throughout the tick.
+// A transport failure after a callback has run is fatal: replaying the tick
+// would duplicate effects that have already been published.
+fn simulation_update_worker_stages(W: type, sim: Simulation(W)*,
+    workers: SimulationWorkers(W)*, stages: SimulationWorkerStage(W)*, count: usize): bool {
+    if sim == null || workers == null || workers.pool.running != 0 ||
+        (stages == null && count != 0) { return false; }
+    for (var i: usize = 0; i < count; ++i) {
+        if (stages[i].count != 0 && workers.lanes == 0) ||
+            !valid_simulation_items(W, stages[i].items, stages[i].count) { return false; }
+    }
+    simulation_initialize(sim, DefaultSimulationEntityCapacity);
+    for (var i: usize = 0; i < count; ++i) {
+        if stages[i].update != null { stages[i].update(&sim.world, sim); }
+        if !dispatch_simulation_items(W, workers, sim, stages[i].items, stages[i].count) {
+            trap("worker dispatch failed during simulation tick", 1);
+        }
+    }
+    crude_entity_store_flush_destroy_with(&sim.entities, &sim.world, sim.retire_entity);
+    return true;
 }
 
 fn simulation_workers_close(W: type, workers: SimulationWorkers(W)*): void {

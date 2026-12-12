@@ -1,0 +1,106 @@
+import tower;
+import entity_store;
+import reference_trace;
+import simulation;
+import simulation_components;
+import simulation_trace_fixture;
+import simulation_workers;
+import ...library.intgine.entity_nodes;
+import ...library.entities;
+import ...library.entity_types;
+import ...host.work_linux;
+import ...host.work_dispatch;
+import ...host.memory;
+
+struct StageWorld {
+    nodes: SimulationNodes;
+    kind: ComponentKind(i32);
+    rows: i32*[8];
+    source: CrudeEntityHandle;
+    distance: i32;
+    retirements: i32;
+}
+
+export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {}
+
+fn bind_row(world: StageWorld*, entities: CrudeEntityStore*, prior: i32): CrudeEntityHandle {
+    var id = crude_entity_store_create(entities);
+    var owner = bind_simulation_node(&world.nodes, entities, id);
+    world.rows[id.index] = add_sim_component(owner, world.kind, prior);
+    return id;
+}
+
+fn prepare(world: StageWorld*, sim: Simulation(StageWorld)*): void {
+    world.source = bind_row(world, &sim.entities, world.distance);
+    if world.source.index != 0 || world.source.generation != sim.frame + 1 { trap("source identity changed", 1); }
+    if sim.frame == 0 {
+        for (var i: usize = 1; i < countof(world.rows); ++i) { bind_row(world, &sim.entities, convert(i32, i)); }
+    }
+    crude_entity_store_mark_destroy_recursive(&sim.entities, world.source);
+}
+
+fn advance_row(world: StageWorld*, sim: Simulation(StageWorld)*, index: usize, payload: void*): void {
+    var row = *bits(i32**, payload);
+    *row += sim.frame % 9 - 4;
+}
+
+fn execute_row(raw: void*): void {
+    var item = bits(SimulationWorkItem(StageWorld)*, raw);
+    item.update(item.world, item.simulation, item.index, item.payload);
+}
+
+fn publish(world: StageWorld*, sim: Simulation(StageWorld)*): void {
+    var owner = simulation_node(&world.nodes, world.source);
+    if owner == null { trap("retired before publishing the joined rows", 1); }
+    world.distance = *sim_component(owner, world.kind);
+    for (var i: usize = 1; i < countof(world.rows); ++i) {
+        if *world.rows[i] != world.distance + convert(i32, i) { trap("missing worker result", 1); }
+    }
+    emit_probe_events(sim, world.source, world.distance);
+}
+
+fn retire_row(world: StageWorld*, id: CrudeEntityHandle): void {
+    if id.index == 0 { ++world.retirements; }
+    retire_simulation_node(&world.nodes, id);
+    world.rows[id.index] = null;
+}
+
+var sim: Simulation(StageWorld) = default;
+var workers: SimulationWorkers(StageWorld) = default;
+var items: SimulationWorkItem(StageWorld)[countof(sim.world.rows)];
+for (var i: usize = 0; i < countof(items); ++i) {
+    items[i] = {payload: bits(void*, &sim.world.rows[i]), update: advance_row, ..default};
+}
+var stages: SimulationWorkerStage(StageWorld)[2] = {
+    {update: prepare, items: &items[0], count: countof(items)},
+    {update: publish, ..default}};
+if !simulation_workers_open(StageWorld, &workers, 4, execute_row) || !workers.pool.threaded {
+    trap("stage check requires a native worker pool", 1);
+}
+stages[1].count = 1;
+if simulation_update_worker_stages(StageWorld, &sim, &workers, &stages[0], countof(stages)) ||
+    sim.entities.capacity != 0 { trap("invalid last stage started a tick", 1); }
+stages[1].count = 0;
+
+var store = entity_store_create();
+if store == null { trap("cannot create stage world", 1); }
+sim.world.nodes = open_simulation_nodes(store);
+sim.world.kind = register_component(i32, store);
+sim.retire_entity = retire_row;
+var trace = reference_trace("INTGINE_WORLD_TRACE");
+for (var frame: i32 = 0; frame < 1025; ++frame) {
+    sim.frame = frame;
+    if !simulation_update_worker_stages(StageWorld, &sim, &workers, &stages[0], countof(stages)) ||
+        sim.world.retirements != frame + 1 || simulation_node(&sim.world.nodes, sim.world.source) != null {
+        trap("worker stage retirement differs", 1);
+    }
+    observe_probe_tick(&trace, &sim, sim.world.distance);
+}
+if trace.checksum != 2342842681 { trap("worker stage trace differs from standalone C#", 1); }
+simulation_workers_close(StageWorld, &workers);
+retire_simulation_entities(&sim);
+close_simulation_nodes(&sim.world.nodes);
+entity_release(sim.world.kind.entity);
+if !entity_store_dispose(store) { trap("stage world retained rows", 1); }
+simulation_dispose(&sim);
+if !trace.write { print(1025); }

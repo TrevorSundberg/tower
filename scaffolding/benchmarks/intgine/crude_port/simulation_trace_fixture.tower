@@ -1,0 +1,34 @@
+import tower;
+import simulation;
+import entity_store;
+import abstractions;
+import event_store;
+import event_payload;
+import event_abi;
+import reference_trace;
+
+fn emit_probe_events(W: type, sim: Simulation(W)*, entity: CrudeEntityHandle, distance: i32): void {
+    var id = crude_entity_id(convert(i32, entity.index), entity.generation);
+    var none = crude_entity_id(-1, -1);
+    var health: HealthData = {current: distance, maximum: 100};
+    simulation_emit(sim, EventKind.HealthUpdated, id, none, health, CrudeEventDeliveryMode.Predictive);
+    health.current++;
+    simulation_emit(sim, EventKind.MaxHealthUpdated, id, none, health, CrudeEventDeliveryMode.Predictive);
+    simulation_emit(sim, EventKind.HealthUpdated, id, none, health, CrudeEventDeliveryMode.Predictive);
+}
+
+fn observe_probe_tick(W: type, trace: ReferenceTrace*, sim: Simulation(W)*, distance: i32): void {
+    observe(trace, &sim.frame);
+    observe(trace, &distance);
+    observe(trace, &sim.delta_time.raw);
+    var count = convert(i32, sim.events.count);
+    observe(trace, &count);
+    for (var j = sim.events.count - 3; j < sim.events.count; ++j) {
+        var event: CrudeEvent;
+        if !crude_event_store_try_get(&sim.events, j, &event) || sim.entities.alive[event.source_entity.index] {
+            trap("tick ended before event publication or retirement", 1);
+        }
+        var record = event_wire(&event);
+        observe(trace, &record);
+    }
+}
