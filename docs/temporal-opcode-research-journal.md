@@ -218825,3 +218825,35 @@ selections pass. `tower-format-owner` passes all 27 of its tests, and
 `tower-driver-formatting-owner` all 24; their expected summary counts (22
 and 16) were already stale. The three `formatter-port` Node tests pass with
 a Wasm compiler built from the tree.
+
+### Cached load timing in Jenkins 527
+
+Reported to Language on 2026-12-12 for 7d31fc5d2. Jenkins #527 failed in
+deployment verification for the mobile profile, after executing
+`memory.tower`, at `verify-deployment.mjs:330`. That check requires the
+cached `Tower load` and `LLVM load` timings to be under 20 ms. The assertion
+printed neither the label nor the duration.
+
+Measured on the packaged site from the local qualification of 6b3a70fd4:
+- Idle machine, two parallel two-profile runs: cached Tower loads took
+  0.3–0.4 ms and LLVM loads 0 ms on both profiles.
+- With 24 busy loops on the 12 cores: the worst was one desktop Tower
+  load of 4.1 ms; the rest were 0.4–0.5 ms.
+
+The cached Tower load awaits the loaded instance and replaces the project's
+module inputs. The cached LLVM load awaits a resolved promise. Neither runs
+the syntax query publication that 7d31fc5d2 changed. #528, built on
+4941a2ceb, contains that change and passed deployment verification. So
+#527 points to a stall of more than 20 ms on a busy executor rather than to
+the compiler change.
+
+Implemented: the assertion now reports the profile, the label and the
+measured time, such as `mobile: cached Tower load took 0.3 ms; the limit is
+20 ms`. A copy with the limit lowered to 0.01 ms failed with that message
+for both profiles. The 20 ms limit, which separates a cached load from a
+reload or recompilation, is unchanged.
+
+Also seen: #529, on 11bedc229, failed a different mobile browser case,
+`stdout-edits.spec.mjs:77`, "bundled automatic stdin edits highlight the
+changed Graph and Fast stdout bytes", with a `toHaveJSProperty` assertion.
+#530 and #531 passed.

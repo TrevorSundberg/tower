@@ -327,7 +327,10 @@ try {
     for (const label of ['Tower load','LLVM load']) {
       const timing=page.locator(`#timings [data-label="${label}"]`);
       await expect(timing).toContainText('(cached)');
-      assert.ok(Number((await timing.textContent()).match(/([\d.]+) ms/)[1])<20);
+      // A cached load takes under 1 ms on an idle machine. The limit catches a
+      // reload or recompilation; the message names a slow profile and label.
+      const measured=Number((await timing.textContent()).match(/([\d.]+) ms/)[1]);
+      assert.ok(measured<20, `${name}: cached ${label} took ${measured} ms; the limit is 20 ms`);
     }
     await page.locator('#auto-execute').uncheck();
     await page.locator('#build-targets summary').click();
