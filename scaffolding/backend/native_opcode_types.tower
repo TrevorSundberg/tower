@@ -3,3 +3,17 @@ import tower;
 // ABI between the post-optimization LLVM pass and a retained native session.
 enum NativeOpcode: u64 { Scalar, Load, Store, Branch, Return, Read, Write, Print }
 var NativeOpcodeOperands: u32 = 3;
+
+// The instrumented module owns the count and sorted triples in this table.
+// A site without a surviving checked source span has no entry.
+struct NativeOpcodeSource { site: u32; start: u32; end: u32; }
+fn native_source_at(table: u32*, site: usize): NativeOpcodeSource* {
+    if table == null || site == 0 { return null; }
+    var entries = bits(NativeOpcodeSource*,table+1);
+    var lo: usize = 0; var hi = convert(usize,*table);
+    while lo < hi {
+        var mid = lo+(hi-lo)/2;
+        if convert(usize,entries[mid].site) < site { lo = mid+1; } else { hi = mid; }
+    }
+    return lo < convert(usize,*table) && convert(usize,entries[lo].site) == site ? entries+lo : null;
+}

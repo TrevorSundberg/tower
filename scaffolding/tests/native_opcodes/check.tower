@@ -2,6 +2,7 @@ import tower;
 import oracle;
 import ..library.bytes;
 import ..host.native_opcode_session;
+import ..backend.native_opcode_types;
 import ..compiler.temporal_opcodes;
 import ..compiler.temporal_opcode_repair;
 import ..compiler.temporal_opcode_types;
@@ -10,6 +11,7 @@ import ..library.work_vector;
 import ..host.memory;
 
 extern fn tower_native_record_v1(session: NativeOpcodeSession*): void;
+extern fn tower_native_sources_v1(): u32*;
 extern fn printf(fmt: u8*, a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,g:u64,h:u64): i32;
 extern fn puts(text: u8*): i32;
 extern fn strlen(text: u8*): usize;
@@ -169,6 +171,19 @@ export fn main(argc:i32,argv:u8**): i32 {
     require(s.history.reads.length == 1 && s.history.input.length == strlen(initial),"Expected one read of the complete fixture");
     var read_id = s.history.reads.data[0];
     var read = &s.history.rows.data[read_id-1];
+    if parser {
+        var table = tower_native_sources_v1();
+        var addition = native_source_at(table,41);
+        var subtraction = native_source_at(table,83);
+        var output = native_source_at(table,s.history.rows.data[s.effects.data[0].occurrence-1].detail);
+        require(addition != null && subtraction != null && output != null
+            && addition.end < subtraction.start && subtraction.end < output.start
+            && convert(usize,addition.end-addition.start) == strlen("convert(i32, operands.first) + convert(i32, operands.second)")
+            && convert(usize,subtraction.end-subtraction.start) == strlen("convert(i32, operands.first) - convert(i32, operands.second)")
+            && convert(usize,output.end-output.start) == strlen("print(evaluate_product(left, right))")
+            && native_source_at(table,2) == null && native_source_at(table,0) == null
+            && native_source_at(table,~convert(usize,0)) == null,"Wrong compiled parser or output source span");
+    }
     require(read.kind == TemporalOpcode.ReadCount && read.count >= 3 && read.extent == strlen(initial),"Incomplete native read receipt");
     var destination = convert(usize,native_operand_value(&s.history,null,convert(usize,read.first)+1));
     for (var i: usize = 0; i < s.history.input.length; i++) {

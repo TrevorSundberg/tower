@@ -218857,3 +218857,13 @@ Also seen: #529, on 11bedc229, failed a different mobile browser case,
 `stdout-edits.spec.mjs:77`, "bundled automatic stdin edits highlight the
 changed Graph and Fast stdout bytes", with a `toHaveJSProperty` assertion.
 #530 and #531 passed.
+
+### Source spans for native and Wasm temporal opcode dispatch
+
+The LLVM target now emits a module-owned table of source byte ranges for instrumented sites that retain checked source metadata after optimization. Its exported accessor returns the count and ordered triples of site, start and end. Native and Wasm consumers can resolve a dynamic occurrence's site in that table. An instruction without source provenance has no entry. The table is created after registering guest globals so it consumes no guest allocation or recording rows.
+
+On x64 and wasm32 the configured ordinary parser, built with one bulk stdin read, identified both arithmetic expressions and its output operation. The table had 22 mapped sites and consumed 268 payload bytes on both targets. The tests also queried an internal unmapped site and both boundaries, verified independent subtree reuse, compared every revision to ordinary execution, and exercised stale submissions and parity convergence. The x64 and wasm32 differential suites took 9.30 and 6.94 seconds. Public Playground Wasm still needs the retained execution worker to consume its own dispatches and ordered writes. This change supplies source locations for that consumer.
+
+Five alternating builds per compiler on one Xeon Gold 6130 core used the same parser and target profile. Median instrumented compile wall time changed from 0.56 to 0.55 seconds on x64 and from 0.54 to 0.55 seconds on wasm32. Instrumented objects grew from 16,960 to 17,528 bytes on x64 and 8,531 to 8,933 on wasm32. Independently emitted ordinary objects were byte-identical. CPU time, peak RSS, per-revision guest counts and inputs are in build/fast-output-evidence/compiled-mapping.iHDTsDr6. The initial hand-configured baseline omitted the backend CMake include and failed to link. The successful comparison used cmake/TowerBackend.cmake, the checked-in bootstrap, LLVM 19, Release settings and one compiler worker.
+
+Swapping just the two arithmetic source ranges in the emitted LLVM table made the original Tower test reject both executables at its source-span assertion. The unchanged tables passed on both targets. All four guest objects and the matching test outputs are retained in the local compiled-mapping evidence. The first full qualification was interrupted when upstream changed its deployment verifier. The candidate's source changes were reapplied to the newer base.
