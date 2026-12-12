@@ -1,0 +1,6 @@
+import tower;
+import circle_pairs_fixture;
+import ...host.work_linux;
+import ...host.work_dispatch;
+
+check_circle_pairs(true);

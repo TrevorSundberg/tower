@@ -16,12 +16,15 @@ flags=(--target x86_64-pc-linux-gnu --cc "${CLANG:-clang-19}")
 if [[ -n ${TOWER_SYSROOT:-} ]]; then flags+=(--sysroot "$TOWER_SYSROOT"); fi
 "$compiler" "$case_dir/math_checks.tower" "${flags[@]}" --emit exe -o "$out/math"
 "$compiler" "$case_dir/main.tower" "${flags[@]}" --emit exe -o "$out/scene"
+"$compiler" "$case_dir/worker_comparison.tower" "${flags[@]}" --emit exe -o "$out/workers"
 "$compiler" "$case_dir/scene_abi.tower" "${flags[@]}" --library --emit object --raw-ir "$out/scene.raw.ll" --optimized-ir "$out/scene.opt.ll" -o "$out/scene.o"
 "$compiler" "$case_dir/abi_contract.tower" "${flags[@]}" --emit exe --link "$out/scene.o" -o "$out/abi_contract"
 "$out/abi_contract"
 "$out/math" > "$out/tower.math"
 printf '\021\000\001\020\000\144\000' > "$out/clamped.in"
 "$out/scene" < "$out/clamped.in" > "$out/clamped.out"
+"$out/workers" < "$out/clamped.in" > "$out/clamped.workers"
+cmp "$out/clamped.workers" "$out/clamped.out"
 (cd "$out" && sha256sum -c "$OLDPWD/$case_dir/native.sha256")
 if [[ $suite == --native ]]; then exit 0; fi
 
@@ -38,6 +41,8 @@ check_input() {
     "${ref[@]}" native-check < "$out/$name.in" > "$out/$name.ref"
     "$out/scene" < "$out/$name.in" > "$out/$name.out"
     cmp "$out/$name.ref" "$out/$name.out"
+    "$out/workers" < "$out/$name.in" > "$out/$name.ecs"
+    cmp "$out/$name.ref" "$out/$name.ecs"
 }
 # At 48 bytes per body, 21,845 and 21,846 straddle 1 MiB.
 for spec in '1 7 1' '17 33 1' '1025 40 0' '21845 2 0' '21846 2 0' '65535 2 0'; do
@@ -94,4 +99,6 @@ for count in 1 15 16 17 1025 16385 65535; do
     "$out/scene" < "$out/workers-$count.in" > "$out/workers-$count.serial"
     "${ref[@]}" workers-check "$count" > "$out/workers-$count.out"
     cmp "$out/workers-$count.serial" "$out/workers-$count.out"
+    "$out/workers" < "$out/workers-$count.in" > "$out/workers-$count.tower"
+    cmp "$out/workers-$count.serial" "$out/workers-$count.tower"
 done

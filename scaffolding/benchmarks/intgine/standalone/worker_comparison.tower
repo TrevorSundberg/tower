@@ -1,0 +1,222 @@
+import tower;
+import trace_io;
+import scene;
+import fixed_math;
+import ...library.entities;
+import ...library.entity_types;
+import ...library.work_pool;
+import ...host.memory;
+import ...host.work_linux;
+import ...host.work_dispatch;
+
+// This entry mirrors the pinned standalone Worker's disjoint-island check.
+// Body state lives in ECS component payloads. The pointer list is a borrowed
+// query view used only while the store and all worker jobs remain alive.
+struct Command { target: i32; x: i32; y: i32; }
+struct BodyRange { offset: usize; count: usize; }
+struct BodyRangeJob {
+    rows: Body**;
+    range: BodyRange;
+    target: i32;
+    x: i32;
+    y: i32;
+}
+struct WorkerScene {
+    store: EntityStore*;
+    body_kind: Entity*;
+    owners: Entity**;
+    rows: Body**;
+    count: usize;
+    range_count: usize;
+    ranges: BodyRange[4];
+    jobs: BodyRangeJob[4];
+    pointers: void*[4];
+    pool: WorkPool;
+}
+
+export fn tower_entity_finalize(kind: usize, component: EntityComponent*, bytes: u8*): void {
+    trap("unexpected standalone worker finalizer", 1);
+}
+
+fn initialize_body(body: Body*, seed: u32*): void {
+    body.position = {x: seeded_axis(seed), y: seeded_axis(seed), z: seeded_axis(seed)};
+    body.velocity = default;
+}
+
+fn divide3(value: fixed64_3, divisor: i64): fixed64_3 {
+    return {x: {raw: value.x.raw / divisor}, y: {raw: value.y.raw / divisor},
+        z: {raw: value.z.raw / divisor}};
+}
+
+fn advance_range(rows: Body**, range: BodyRange, target: i32, x: i32, y: i32): void {
+    if target >= 0 {
+        var body = rows[range.offset + convert(usize, target)];
+        body.velocity = add3(body.velocity, {x: impulse_axis(x), y: impulse_axis(y),
+            z: impulse_axis(-x - y)});
+    }
+    var end = range.offset + range.count;
+    for (var first = range.offset; first < end; first += 16) {
+        var island_end = first + 16;
+        if island_end > end { island_end = end; }
+        for (var i = first; i < island_end; ++i) {
+            var previous = i == first ? island_end - 1 : i - 1;
+            var next = i + 1 == island_end ? first : i + 1;
+            var body = rows[i];
+            var stretch = add3(sub3(rows[previous].position, body.position),
+                sub3(rows[next].position, body.position));
+            var velocity = body.velocity;
+            var change = sub3(divide3(stretch, 8), divide3(velocity, 16));
+            var updated = add3(velocity, change);
+            body.velocity = {x: clamp_speed(updated.x), y: clamp_speed(updated.y),
+                z: clamp_speed(updated.z)};
+        }
+    }
+    for (var i = range.offset; i < end; ++i) {
+        rows[i].position = add3(rows[i].position, rows[i].velocity);
+    }
+}
+
+fn body_range_job(raw: void*): void {
+    var job = bits(BodyRangeJob*, raw);
+    advance_range(job.rows, job.range, job.target, job.x, job.y);
+}
+
+fn worker_range_count(count: usize, width: usize): usize {
+    var islands = (count + 15) / 16;
+    return islands < width ? islands : width;
+}
+
+fn worker_ranges(scene: WorkerScene*, width: usize): void {
+    scene.range_count = worker_range_count(scene.count, width);
+    var islands = (scene.count + 15) / 16;
+    var offset: usize = 0;
+    for (var i: usize = 0; i < scene.range_count; ++i) {
+        var end = ((i + 1) * islands / scene.range_count) * 16;
+        if end > scene.count { end = scene.count; }
+        if end <= offset || (offset & 15) != 0 || (end != scene.count && (end & 15) != 0) {
+            trap("invalid standalone worker extent", 1);
+        }
+        scene.ranges[i] = {offset: offset, count: end - offset};
+        offset = end;
+    }
+    if offset != scene.count { trap("standalone worker coverage incomplete", 1); }
+}
+
+fn open_worker_scene(scene: WorkerScene*, count: usize, width: usize): void {
+    *scene = default;
+    if count == 0 || count > 65535 || (width != 1 && width != 2 && width != 4) { trap("invalid standalone worker size", 1); }
+    scene.count = count;
+    scene.store = entity_store_create();
+    if scene.store == null { trap("worker ECS store allocation failed", 1); }
+    scene.body_kind = entity_create(scene.store);
+    if scene.body_kind == null || !entity_register(scene.body_kind, sizeof(Body), alignof(Body), 0) {
+        trap("worker body registration failed", 1);
+    }
+    scene.owners = alloc(Entity*, count);
+    scene.rows = alloc(Body*, count);
+    if scene.owners == null || scene.rows == null { trap("worker ECS rows allocation failed", 1); }
+    var seed: u32 = 42;
+    for (var i: usize = 0; i < count; ++i) {
+        var owner = entity_create(scene.store);
+        if owner == null { trap("worker ECS entity allocation failed", 1); }
+        var component = entity_component_add(owner, scene.body_kind);
+        if component == null { trap("worker body component allocation failed", 1); }
+        scene.owners[i] = owner;
+        initialize_body(bits(Body*, entity_component_data(component)), &seed);
+    }
+    if entity_query_count(scene.body_kind) != count { trap("worker ECS query lost a body", 1); }
+    for (var i: usize = 0; i < count; ++i) {
+        var component = entity_query_at(scene.body_kind, i);
+        scene.rows[i] = bits(Body*, entity_component_data(component));
+        if entity_component_owner(component) != scene.owners[i] { trap("worker ECS order changed", 1); }
+    }
+    worker_ranges(scene, width);
+    if !work_pool_open_kernel(&scene.pool, scene.range_count, body_range_job) {
+        trap("standalone worker pool allocation failed", 1);
+    }
+}
+
+fn close_worker_scene(scene: WorkerScene*): void {
+    work_pool_close(&scene.pool);
+    for (var i: usize = 0; i < scene.count; ++i) { entity_release(scene.owners[i]); }
+    free(scene.rows); free(scene.owners);
+    entity_release(scene.body_kind);
+    if !entity_store_dispose(scene.store) {
+        trap("worker ECS store retained rows", 1);
+    }
+    *scene = default;
+}
+
+fn advance_worker_scene(scene: WorkerScene*, command: Command): void {
+    for (var i: usize = 0; i < scene.range_count; ++i) {
+        var range = scene.ranges[i];
+        var target = command.target - convert(i32, range.offset);
+        var x = command.x; var y = command.y;
+        if target < 0 || target >= convert(i32, range.count) {
+            target = -1; x = 0; y = 0;
+        }
+        scene.jobs[i] = {rows: scene.rows, range: range, target: target, x: x, y: y};
+        scene.pointers[i] = bits(void*, &scene.jobs[i]);
+    }
+    if !work_pool_batch(&scene.pool, &scene.pointers[0], scene.range_count, 0, scene.range_count - 1) {
+        trap("standalone worker dispatch failed", 1);
+    }
+}
+
+fn same_state(left: WorkerScene*, right: Body*): bool {
+    for (var i: usize = 0; i < left.count; ++i) {
+        var a = left.rows[i]; var b = &right[i];
+        if a.position.x.raw != b.position.x.raw || a.position.y.raw != b.position.y.raw ||
+            a.position.z.raw != b.position.z.raw || a.velocity.x.raw != b.velocity.x.raw ||
+            a.velocity.y.raw != b.velocity.y.raw || a.velocity.z.raw != b.velocity.z.raw { return false; }
+    }
+    return true;
+}
+
+fn check_tick(scenes: WorkerScene*, widths: usize, oracle: Body*, command: Command): void {
+    advance(oracle, scenes[0].count, convert(usize, command.target), command.x, command.y);
+    for (var i: usize = 0; i < widths; ++i) {
+        advance_worker_scene(&scenes[i], command);
+        if !same_state(&scenes[i], oracle) { trap("worker tick differs from serial state", 1); }
+    }
+}
+
+var header: u8[3];
+if !record(&header[0], sizeof(decltype(header))) { trap("Missing worker header", 0); }
+var count = index16(&header[0]);
+if count == 0 || header[2] > 1 { trap("Invalid worker header", 0); }
+var oracle = alloc(Body, count);
+if oracle == null { trap("serial scene allocation failed", 1); }
+defer free(oracle);
+initialize(oracle, count);
+
+var scenes: WorkerScene[3];
+var widths: usize[3] = {1, 2, 4};
+for (var i: usize = 0; i < countof(widths); ++i) {
+    open_worker_scene(&scenes[i], count, widths[i]);
+    if !same_state(&scenes[i], oracle) { trap("worker initialization differs from serial state", 1); }
+}
+var bytes: u8[4];
+while record(&bytes[0], sizeof(decltype(bytes))) {
+    var command: Command = {target: convert(i32, index16(&bytes[0])),
+        x: convert(i32, bits(i8, bytes[2])), y: convert(i32, bits(i8, bytes[3]))};
+    if command.target >= convert(i32, count) { trap("Unknown body", 1); }
+    check_tick(&scenes[0], countof(scenes), oracle, command);
+    var hash: u64 = 14695981039346656037;
+    for (var i: usize = 0; i < count; ++i) {
+        var body = scenes[2].rows[i];
+        hash = state_vector(hash, body.position, header[2] == 1);
+        hash = state_vector(hash, body.velocity, header[2] == 1);
+    }
+    emit_word(hash);
+}
+// The managed fixture probes both neighbors of each partition, then the tail.
+for (var i: usize = 0; i < countof(scenes); ++i) {
+    for (var j: usize = 1; j < scenes[i].range_count; ++j) {
+        var boundary = convert(i32, scenes[i].ranges[j].offset);
+        check_tick(&scenes[0], countof(scenes), oracle, {target: boundary - 1, x: 127, y: -128});
+        check_tick(&scenes[0], countof(scenes), oracle, {target: boundary, x: -128, y: 127});
+    }
+}
+check_tick(&scenes[0], countof(scenes), oracle, {target: convert(i32, count - 1), x: 127, y: 127});
+for (var i: usize = 0; i < countof(scenes); ++i) { close_worker_scene(&scenes[i]); }

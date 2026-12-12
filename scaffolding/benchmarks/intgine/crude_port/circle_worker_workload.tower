@@ -1,0 +1,75 @@
+import tower;
+import circle_scene_fixture;
+import physics.colliders;
+import transform_store;
+import simulation;
+import switchable_components;
+import ...library.entity_types;
+import ...host.memory;
+import ...host.work_linux;
+import ...host.work_dispatch;
+
+extern fn clock_gettime(clock: i32, stamp: i64*): i32;
+extern fn getenv(name: u8*): u8*;
+fn circle_work_clock(): i64 {
+    var stamp: i64[2];
+    if clock_gettime(1, &stamp[0]) != 0 { trap("could not read monotonic clock", 1); }
+    return stamp[0] * 1000000000 + stamp[1];
+}
+
+var CircleWorkBodies: usize = 1024;
+var CircleWorkTicks: usize = 64;
+var CircleUnit: i64 = 4294967296;
+struct CircleWorkBody { member: Member; shape: CircleShape*; }
+
+var scene: CircleScene = default;
+open_scene(&scene, CircleWorkBodies * 2 + 4);
+var world = &scene.sim.world;
+world.work.serial_order = getenv("INTGINE_CIRCLE_SERIAL") != null;
+var movers: CircleWorkBody[1024];
+for (var i: usize = 0; i < CircleWorkBodies; ++i) {
+    var x = (i * 197) % CircleWorkBodies;
+    var y = (i * 73) % 31;
+    var member = add_member(&scene, {position: {
+        x: {raw: convert(i64, x * 3) * CircleUnit},
+        y: {raw: convert(i64, y * 3) * CircleUnit}}, ..default});
+    var shape = add_switchable(member.node, world.kinds.mobile, default, true);
+    *shape = {radius: {raw: CircleUnit}, filter: {
+        layer: 1, collides: 2, contacts: 2, ..default}, ..default};
+    movers[i] = {member: member, shape: shape};
+    var wall_x = (i * 313) % CircleWorkBodies;
+    var wall = add_member(&scene, {position: {
+        x: {raw: convert(i64, wall_x * 3 + 1) * CircleUnit},
+        y: {raw: convert(i64, ((i * 29) % 31) * 3) * CircleUnit}}, ..default});
+    var obstacle = add_switchable(wall.node, world.kinds.obstacle, default, true);
+    *obstacle = {radius: {raw: CircleUnit}, layer: 2, collides: 1};
+}
+
+var digest: u64 = 0;
+for (var warm: usize = 0; warm < 2; ++warm) {
+    scene.sim.frame = convert(i32, warm);
+    simulation_update(&scene.sim, circle_update);
+}
+var begin = circle_work_clock();
+for (var tick: usize = 0; tick < CircleWorkTicks; ++tick) {
+    scene.sim.frame = convert(i32, tick + 2);
+    simulation_update(&scene.sim, circle_update);
+    for (var i: usize = 0; i < CircleWorkBodies; ++i) {
+        var shape = movers[i].shape;
+        digest = digest * 31 + convert(u64, shape.hits.count);
+        for (var j: i16 = 0; j < shape.hits.count; ++j) {
+            digest = digest * 31 + convert(u64, shape.hits.items[j].other);
+            digest = digest * 31 + convert(u64, shape.hits.items[j].overlap.raw);
+        }
+    }
+}
+var elapsed = circle_work_clock() - begin;
+if !world.work.serial_order {
+    if !world.work.order_pool.threaded || world.work.order_pool.peak != 1 {
+        trap("circle workload requires a worker alongside the caller", 1);
+    }
+} else if world.work.order_pool.peak != 0 {
+    trap("serial circle workload admitted a worker", 1);
+}
+close_scene(&scene);
+print(elapsed); print(digest);

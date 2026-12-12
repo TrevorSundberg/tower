@@ -64,7 +64,7 @@ The reference revision is pinned above. The archived live-match comparison ran t
 | --- | --- | --- |
 | Simulation | Generic Tower tick, match/gameplay systems and binary observations for individual modules | Compose the persistent gameplay schedule, native match ABI and recorded-input comparison. |
 | Entities | Stable generations, prefab mappings, hierarchy, registered ECS rows, enabled ordering and leaf retirement | Migrate remaining hand-maintained component stores, then measure dynamic world growth under a real match. |
-| Physics | Fixed-point collision, ordered sweeps and contact publication run in Tower. Disjoint workers sort collider groups in the persistent collision test. | Compare the threaded full-match schedule with C# on recorded input. |
+| Physics | Fixed-point collision, ordered sweeps and contact publication run in Tower. Disjoint workers sort collider groups in the persistent collision test and the ECS circle path. | Compare the threaded full-match schedule with C# on recorded input. |
 | Prediction | Temporal input repair and event delivery run in dedicated fixtures | Repair a persistent match through instrumented operations and check the corrected effects. |
 | Performance | Managed spring and Tower hierarchy workloads have repeatable measurements | Time complete matching C# and Tower games on the same idle host and report peak memory. |
 
@@ -92,9 +92,22 @@ A group with at least eight colliders can skip an initial range by binary
 search when its right bounds are also ordered. Groups with crossing right
 bounds retain the forward scan.
 
+When the moving and obstacle groups each contain at least 1,024 rows, the
+coordinator sends the obstacle sort to a persistent worker, sorts the moving
+rows itself and joins the worker before the contact walk. Smaller groups and
+hosts without worker support use the same stable insertion sort serially.
+Set `CircleWork.serial_order` to request serial sorting for a world.
+`circle_workers_check.tower` requires a Linux worker and checks the original
+128-tick trace with 2,048 distant bodies added to exercise both sorts.
+
 On Linux, compile `collision_tick_workload.tower` and run it with
 `INTGINE_SWEEP_THREADS=1` for up to four lanes. The default input contains
 2,048 shuffled entities. Set `INTGINE_ORDERED_INPUT=1` for ordered input,
 `INTGINE_SMALL_GROUPS=1` for 24 entities, or `INTGINE_MIXED_WIDTHS=1` for
 overlapping wide and narrow obstacles. It prints elapsed tick nanoseconds
 and a digest of pair counts, hit counts and ordered contact payloads.
+
+Compile `circle_worker_workload.tower` for a 1,024-mover and 1,024-obstacle ECS
+sort workload. Run it once with `INTGINE_CIRCLE_SERIAL=1` and once without
+that variable. Both runs must print the same digest. The elapsed value covers
+64 collision ticks after two warmups and includes the coordinator join.

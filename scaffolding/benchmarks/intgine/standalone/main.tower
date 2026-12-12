@@ -1,43 +1,7 @@
 import tower;
-import library.platform;
+import trace_io;
 import fixed_math;
 import scene;
-
-// Read exactly one header or command. EOF is valid only between records.
-fn record(data: u8*, size: usize): bool {
-    var offset: usize = 0;
-    while offset < size {
-        var n = platform_read(0, data + offset, size - offset);
-        if n < 0 { trap("Input read failed", 0); }
-        if n == 0 {
-            if offset != 0 { trap("Incomplete input record", 0); }
-            return false;
-        }
-        offset += convert(usize, n);
-    }
-    return true;
-}
-fn index16(p: u8*): usize { return convert(usize, p[0]) | (convert(usize, p[1]) << 8); }
-fn emit_word(word: u64): void {
-    var bytes: u8[8];
-    for (var i: usize = 0; i < sizeof(u64); i++) {
-        bytes[i] = convert(u8, (word >> convert(u64, 8 * i)) & 255);
-    }
-    var written: usize = 0;
-    while written < sizeof(u64) {
-        var n = platform_write(1, &bytes[written], sizeof(u64) - written);
-        if n <= 0 { trap("State output failed", 0); }
-        written += convert(usize, n);
-    }
-}
-fn state_axis(hash: u64, value: fixed64, full: bool): u64 {
-    var word = bits(u64, value.raw);
-    if full { emit_word(word); }
-    return (hash ^ word) * 1099511628211;
-}
-fn state_vector(hash: u64, value: fixed64_3, full: bool): u64 {
-    return state_axis(state_axis(state_axis(hash, value.x, full), value.y, full), value.z, full);
-}
 
 var header: u8[3];
 if !record(&header[0], sizeof(decltype(header))) { trap("Missing scene header", 0); }

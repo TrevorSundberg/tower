@@ -218584,9 +218584,25 @@ Original C# whole-match timing and memory comparisons remain open.
 
 The right-edge prefix search deserves a separate parity label. The pinned C# source and archived collision observations establish the ordered sweep and full-scan contact results, but they do not establish this binary-search shortcut. Tower adds it only when every published right bound is monotonic. Touching bounds use an inclusive lower bound, and any crossing right bounds fall back to the original forward scan. The generated touching and wide-collider assertions fail when either guard is removed. Treat this path as a measured Tower optimization candidate until a C# oracle exercises the same shortcut.
 
+Jenkins build `#525` verified commit `0dcfe917a6c6961590bcb8110dd46d49cdb0795e` in 921.821 seconds. Its archive was published and the live receipt now reports revision `0dcfe917a6c6961590bcb8110dd46d49cdb0795e` with archive SHA-256 `3ec800f618609a2c9ea59a8d14dc97c72fa0748453f356a6f62f6a2cba2eb2a3`. The console recorded 214 browser passes and one configured skip. The local exact-tree gate took 747 seconds after two earlier 900-second browser timeouts on the same base sequence. Slow checkpoints remain the mobile and desktop graphics projects, which took 8.6 and 7.8 minutes in Jenkins.
+
+### Intgine ECS circle ordering
+
+The standalone circle path uses the original stable insertion sorts for moving and obstacle ECS rows. When both groups reach 1,024 rows on a threaded host, the coordinator admits the obstacle sort to one persistent worker, sorts moving rows itself, then joins before contact publication. Smaller groups skip pool allocation. The coordinator releases the pool when the world is disposed. The Linux benchmark maps `INTGINE_CIRCLE_SERIAL=1` to the world’s serial-order setting.
+
+Focused x64 and ARM64/QEMU circle lifecycle checks printed 256. The first 40-pair measurement reported medians of 60.8021 and 60.5952 ms, both with digest `11728809547785194880`. Both modes used the portable serial host. These samples only establish repeatability of that serial workload.
+
 The exact-tree gate on base `88850a2f38a9ec9bb04576265f016d209be28bf0` and staged tree `fd87cdbed05553bc488881b133fc8dc145e71af2` reached the 900-second local limit. Native and sanitizer checks, ARM64/QEMU, WASI, package handoffs, Node and 207 of 215 browser cases completed. Browser case 202 was still active when the tracked timeout terminated the release group. The terminal console and checkpoints remain in `library-scratch/intgine-worker-integration-ae5c36d/gate-88850a2f38-032927`. No commit or push was made. A warm rerun was prevented by `origin/main` advancing to `5097ad7cb6a40bad544231fef0f4f692c882e707`, so this candidate must be rebased and fully qualified again.
 
 The rebased exact-tree gate on base `5097ad7cb6a40bad544231fef0f4f692c882e707` and staged tree `62cdd0b4d2cf23caca56e21bd16da566f79de7f9` also reached the 900-second local limit. Native, sanitizer, ARM64/QEMU, WASI, linker and package stages passed. The Node suite was active and 206 of 215 browser cases completed, with the final compiler-project cases still running. The console and checkpoints remain in `library-scratch/intgine-worker-integration-ae5c36d/gate-62cdd0b4-034738`. No commit or push was made. No owned processes remain.
+
+The next exact-tree gate on base `01d1e8414159bf2f602272ac0bd47fda3027aa02` and staged tree `c047a1443a55698dfc17a99e4f5447da79304132` completed native, sanitizer, ARM64/QEMU, WASI, linker and package stages, then reached 214 passing browser cases and one configured skip in 848 seconds. Its release failed because `hill_occupancy_check` and `hill_scoring_check` did not bind the platform work transport after the import lookup change, leaving `work_signal_wait` undefined. The failure and partial checkpoints remain in `library-scratch/intgine-worker-integration-ae5c36d/gate-c047a1443a-045453`. Both focused executables passed after `hill_scene_fixture.tower` explicitly imported `...host.work_portable`. The staged candidate must be qualified again against the current `origin/main`.
+
+The subsequent gate on base `4941a2cebad384001c85b095a1bc00f5b235c5cb` and staged tree `099fe735516add478d572cdaec5bceff66887164` completed 214 browser cases and one configured skip, but the 900-second local limit terminated the browser phase before its final summary. The terminal log and partial checkpoints remain in `library-scratch/intgine-worker-integration-ae5c36d/gate-099fe735-054012`. No commit or push was made. The slowest checkpoint was the graphics-projects browser file, followed by the long compiler-first-edit case. All processes exited after the timeout. The candidate must be rebased onto the newer remote main before another full qualification.
+
+After rebasing onto `3a37cafe01754d791170223e1429d686d870ade6`, the staged tree was `13f713295ec1536bc6a58be86fe37a8321433556`. Native, sanitizer, ARM64/QEMU, WASI, package, linker and language phases passed. The 900-second local gate again reached the final browser cases but terminated with the browser phase incomplete. Its log and checkpoints remain in `library-scratch/intgine-worker-integration-ae5c36d/gate-13f7132-061523`. No commit or push was made and all processes exited. The browser suite is the limiting checkpoint on this host, with graphics-projects and compiler-project cases taking the longest.
+
+The first gate on base `9146eea33eca7d3b3a509f37fe8eea726187d9cc` and staged tree `557ce474a6a3738c451f4e81bd2898c0a1b1c723` reached the 900-second limit during the browser phase after all native, sanitizer, ARM64/QEMU, WASI, package, linker and language checks passed. Its log and checkpoints remain in `library-scratch/intgine-worker-integration-ae5c36d/gate-557ce47-063701`. The browser output was still progressing through the final cases when the timeout terminated the release group. No commit or push was made and all processes exited. The candidate must be rebased onto the current remote main before another qualification.
 
 ### Name lookups read only the imports that bind the name
 
@@ -219187,6 +219203,42 @@ and Node took 560 s in parallel. See
 `build/fast-digest/checkpoints-07b5a1dc.txt` for partial timings. The retry
 uses the hook's verified input retention to reduce reactor startup before
 the same complete browser inventory. No tests were removed.
+The exact-tree gate on base `6b3a70fd4b809b7ba8317de0c28edd5015dd5241` and staged tree `665920f04d7bce5820d7749ea162991a028e8596` completed all native, sanitizer, ARM64/QEMU, WASI, linker, package and language stages. Playwright reached 214 passes and one configured skip in 738 seconds, with the two graphics-projects files taking 7.1 and 6.9 minutes. The outer 900-second qualification limit expired while the commit hook was running its final verification, so no commit or push was made. The terminal log and elapsed checkpoints are retained in `library-scratch/intgine-worker-integration-ae5c36d/gate-665920f-070316`. All owned processes exited. A warm retry is required on this unchanged candidate.
+
+A warm retry on the same base `315b17f574658e01c6b66aba69313261251cb6b0` and staged tree `08843414cc6c7217a1437c927b188322855d141c` also hit the 900-second local ceiling during Playwright at 167 passes. No commit or push was made. This run's partial log and checkpoints are in `library-scratch/intgine-worker-integration-ae5c36d/gate-0884341-072136-warm`. All processes exited. The retry exposed release variance in the browser phase, so the next attempt must retain this failure and use the same recipe on the current base.
+
+A third attempt on the same staged candidate used the full CPU affinity without the prior taskset. It was stopped at 481 seconds after concurrent browser failures in hover, structs, graphics-projects, completion and script-edit-overlap. The native lane itself passed all 79 tests. This affinity experiment is rejected as qualification evidence because it overloaded the browser workers. Its log is in `library-scratch/intgine-worker-integration-ae5c36d/gate-0b5dd80-073906-allcpu`. The owned Node test group was terminated after the stop and no test processes remain.
+
+The next taskset retry on base `28103d4cdffedb26a9acdf360eccaed1baf070ef` and tree `c50b3ef783a8423f7c900992eaa058227346a5cb` completed the full recipe in 803 seconds, including all 214 browser passes and one configured skip. The pre-commit final check rejected the result because remote main advanced while the gate was finishing. No commit or push was made. The complete log and checkpoints are in `library-scratch/intgine-worker-integration-ae5c36d/gate-c50b3ef-075327-retry`. Processes exited and the candidate remains staged.
+
+The rebased qualification on base `39b31df0cee5a39a19638e8c8bcc431e73dcdc13` and tree `9ef3a8bbb93825f24a629b0eeb9c7b5612538510` reached all native, sanitizer, ARM64/QEMU, WASI, linker, package and language checkpoints. Playwright reached 214 passes and one configured skip before the 900-second local ceiling terminated its final browser teardown. The slowest release checkpoints were Node tests at 546 seconds, bootstrap comparison at 480 seconds and the two graphics-projects browser files at about 7.1 minutes each. No commit or push was made. The complete log and partial checkpoints are in `library-scratch/intgine-worker-integration-ae5c36d/gate-9ef3a8b-081131-retry`. All processes exited.
+
+A focused x64 run returned 256 for `circle_world_check`, 1 for both hill checks and 162 for `projectile_check`. The earlier 20-pair medians of 63.410638 and 62.078657 ms both used the portable serial host. The claim of a threaded speedup from that run was incorrect. The original samples are in `library-scratch/intgine-worker-integration-ae5c36d/circle-worker-20261212.tsv`.
+
+The latest rebased attempt on base `39eb5fa0c2017a29262b0a9191a6870d8f4c8805` and tree `9918fbeff812c2c6a5216427c01dda94fac27177` again completed the recipe functionally, including 214 browser passes and one configured skip, with Playwright at 733 seconds. The strict 900-second local qualification wrapper expired immediately after the release summary, before the final commit-hook record could be written. No commit or push was made. The log and checkpoints are in `library-scratch/intgine-worker-integration-ae5c36d/gate-9918fbe-083115-retry`. All processes exited. The candidate remains staged for the next run when the target base is stable.
+
+### Standalone worker ECS comparison
+
+Tower's standalone managed spring fixture (`Scene.cs` and `WorkerComparison.cs`
+at `7ed2b91f3`) provides the comparison here. The original game's reference
+pin is `5dee413fc366e7fd30d2958c08d57198a05d19e8`. This run measures the
+spring fixture only.
+
+With .NET SDK 8.0.408 and LLVM 19, the standalone `check.sh` compared all six
+ECS body lanes at widths 1, 2 and 4 against the separate Tower array scene.
+The four-worker output matched C# over 128 ticks at 1, 15, 16, 17, 1,025,
+16,385 and 65,535 bodies. Small generated and edited input traces also
+matched C# byte for byte in full-state mode. Supplemental ticks address both
+sides of each partition and the last body. Dropping the impulse at local
+index zero of a noninitial partition made the 17-body test fail even with an
+empty command stream.
+
+The existing `workers-measure 4097 128 9` harness compared its contiguous
+Tower ABI to managed C# on CPUs 0, 2, 4 and 6 with .NET tiering disabled.
+Median wall times at widths 1, 2 and 4 were 2.27, 1.94 and 1.39 ms for the
+Tower ABI and 7.68, 4.30 and 2.82 ms for managed C#. Both used the managed
+scheduler and produced the final hash `34d4116d00bc3698`. The separate ECS
+driver and the original game's full update still need direct timings.
 
 ### Fast loop visit counts after an enclosing return reopens
 
@@ -219230,3 +219282,23 @@ Twelve more alternating first-byte edits and undos kept 1,408 rows and
 driver, frozen Foundation, raw samples and per-visit medians are in
 `build/fast-digest` in the publication checkout. The native temporal opcode
 suite and the optimized Chromium rolling hash regression passed locally.
+
+### Native worker comparison for Intgine circle contacts
+
+The worker fixture uses Linux threads and requires one admitted peer. With
+the portable host the same assertion fails. Two movers and two obstacles from
+the pinned C# comparison keep their original slots. Adding 1,024 distant movers
+and 1,024 distant obstacles triggers both disjoint sorts while the four observed
+bodies still toggle their enabled state. Linux x64 and ARM64 under QEMU
+reproduced all 17,117 reference bytes over 128 ticks, including 359 ordered
+contacts, with SHA-256 `e0448fd7aedb85c834365120fd2f0fffa110a4b144334826efc03aef4f4e4c19`.
+The reference revision is `5dee413fc366e7fd30d2958c08d57198a05d19e8`.
+The portable four-body case also checks that a small world never requests a pool.
+
+The 2,048-body generated workload compared the same Linux executable with and
+without `INTGINE_CIRCLE_SERIAL=1` on the idle i7-12700KF. Each sample measured
+64 complete circle ticks after two warmups. In 32 alternating pairs on CPUs
+0 and 2 the serial and threaded medians were 63.436 and 48.778 ms. On CPUs
+4 and 6 they were 63.600 and 49.037 ms. All 64 pairs favored the worker
+and emitted digest `11728809547785194880`. This comparison measures Tower
+circle ticks. The original full match still needs a same-host comparison.

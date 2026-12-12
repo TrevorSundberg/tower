@@ -112,6 +112,15 @@ tick hashes as `generate BODY_COUNT 128 0` followed by the serial executable.
 It also sends explicit commands to both sides of each partition boundary and
 to the tail. The full standalone check runs all seven sizes from 1 to 65,535.
 
+In `worker_comparison.tower`, each requested worker count owns an ECS scene
+and a persistent work pool. Workers borrow dense-query payloads for disjoint
+groups of whole islands. The driver streams commands to all three scenes and
+compares every position and velocity lane against the separate serial array
+implementation after initialization and each tick. It emits the four-worker
+scene's hash or full state for comparison with managed C#. After the last
+input it also checks both sides of every partition and the last body, then
+joins the pools and releases the scenes.
+
 Run `workers-measure 16385 128 11` for paired timings and final-state hashes
 on those same 128 generated commands. The .NET host schedules both arms
 with a bounded, synchronous `Parallel.For`. It partitions a globally

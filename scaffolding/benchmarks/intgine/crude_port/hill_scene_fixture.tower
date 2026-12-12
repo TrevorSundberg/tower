@@ -12,6 +12,7 @@ import gameplay.team_scores;
 import ...library.entities;
 import ...library.entity_types;
 import ...library.vector;
+import ...host.work_portable;
 
 struct HillPlayer {}
 struct HillScene {

@@ -1,6 +1,7 @@
 import tower;
 import ....library.intgine.inline_list;
 import ....library.vector;
+import ....library.work_pool;
 import ....library.entities;
 import ....library.entity_types;
 import ..fixed_point.fixed_vec2;
@@ -25,11 +26,16 @@ struct CircleBody {
     mobile: CircleShape*;
     min_x: i64;
 }
-struct CircleWork { moving: vector(CircleBody); obstacles: vector(CircleBody); }
+struct CircleWork {
+    moving: vector(CircleBody); obstacles: vector(CircleBody);
+    order_pool: WorkPool; order_attempted: bool; serial_order: bool;
+}
 
 fn circle_work_dispose(work: CircleWork*): void {
+    if work.order_pool.count != 0 { work_pool_close(&work.order_pool); }
     vector_dispose(&work.moving);
     vector_dispose(&work.obstacles);
+    *work = default;
 }
 
 fn append_circle(work: vector(CircleBody)*, body: CircleBody): void {
@@ -45,6 +51,30 @@ fn order_circles(rows: vector(CircleBody)*): void {
         }
         rows.data[slot] = row;
     }
+}
+
+fn order_circle_job(raw: void*): void {
+    order_circles(bits(vector(CircleBody)*, raw));
+}
+
+// The two collider groups are disjoint ECS views. A persistent pool sorts them
+// independently, then the coordinator joins before contact publication. If a
+// host cannot grant workers, the exact insertion-order path remains available.
+fn order_circle_groups(work: CircleWork*): void {
+    var use_workers = !work.serial_order && work.moving.length >= 1024 && work.obstacles.length >= 1024;
+    if use_workers && !work.order_attempted {
+        work.order_attempted = true;
+        work_pool_open_kernel(&work.order_pool, 2, order_circle_job);
+    }
+    if !use_workers || work.order_pool.count < 2 || !work.order_pool.threaded {
+        order_circles(&work.moving);
+        order_circles(&work.obstacles);
+        return;
+    }
+    var obstacles = bits(void*, &work.obstacles);
+    if !work_pool_admit(&work.order_pool, obstacles) { trap("circle obstacle sort admission failed", 1); }
+    order_circles(&work.moving);
+    if work_pool_receive(&work.order_pool, true) != obstacles { trap("circle obstacle sort did not finish", 1); }
 }
 
 // Gather once in ECS query order. Equal minimums retain that order. Rows
@@ -84,7 +114,6 @@ fn gather_circles(T: type, Context: type, kind: SwitchableKind(T), identity: Com
         }
         append_circle(rows, row);
     }
-    order_circles(rows);
 }
 
 fn circles_touch(a: CircleBody*, b: CircleBody*, hit: FixedContact*): bool {
@@ -107,6 +136,7 @@ fn update_circle_contacts(Context: type, work: CircleWork*, kinds: CircleKinds, 
     context: Context*, resolve: function(ShapeFilter, Context*, Entity*, CircleShape*)): void {
     gather_circles(kinds.mobile, kinds.identity, transforms, entities, &work.moving, context, resolve);
     gather_circles(kinds.obstacle, kinds.identity, transforms, entities, &work.obstacles, context, resolve);
+    order_circle_groups(work);
     for (var i: usize = 0; i < work.moving.length; ++i) {
         var left = &work.moving.data[i];
         var max_x = left.shape.center.x.raw + left.shape.radius.raw;
