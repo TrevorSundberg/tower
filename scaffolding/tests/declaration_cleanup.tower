@@ -1,0 +1,58 @@
+import tower;
+
+// A local declaration can name its cleanup after its value. The clause is the
+// defer statement that would follow the declaration: it runs when the
+// enclosing block exits, after any cleanup registered later.
+fn report(label: i32): void {
+    print(label);
+}
+
+var released = 0;
+
+fn release(T: type, slot: T**): void {
+    free(*slot);
+    *slot = null;
+    released++;
+}
+
+// A generic disposer is prepared like any other deferred call.
+fn total(count: usize): i32 {
+    var values = alloc(i32, count) defer release(&values);
+    for (var i: usize = 0 .. count) {
+        values[i] = convert(i32, i) * 10;
+    }
+    var sum = 0;
+    for (var i: usize = 0 .. count) {
+        sum += values[i];
+    }
+    return sum;
+}
+
+// Without a value the declaration is zero-initialized; a block can clean up.
+// Every exit runs the pending cleanup in reverse order.
+fn early(stop: bool): i32 {
+    var first = 1 defer report(first);
+    var second: i32 defer {
+        report(second);
+        report(100);
+    }
+    second = 2;
+    defer report(3);
+    return 7 if stop;
+    report(4);
+    return 8;
+}
+
+print(total(4));
+print(released);
+print(early(true));
+print(early(false));
+// Each iteration's declaration cleans up at the end of that iteration.
+for (var round = 0 .. 2) {
+    var marker = round + 50 defer report(marker);
+    report(round);
+}
+{
+    var scoped = 9 defer report(scoped);
+}
+print(99);

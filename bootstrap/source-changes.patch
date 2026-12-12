@@ -1,346 +1,238 @@
-diff --git a/scaffolding/compiler/generics_cases/invalid_templates_test.tower b/scaffolding/compiler/generics_cases/invalid_templates_test.tower
-index 5b129717578af22e2268636690bceba0dc465278..ba47b94f6965e0b36a3b4c08224de7828ce975fc 100644
---- a/scaffolding/compiler/generics_cases/invalid_templates_test.tower
-+++ b/scaffolding/compiler/generics_cases/invalid_templates_test.tower
-@@ -5,7 +5,7 @@ test() {
-     assert(rejected("tests/template_inputs/invalid/unknown_argument", 105), "unknown argument");
-     assert(rejected("tests/template_inputs/invalid/type_as_value", 107), "type as value");
-     assert(rejected("tests/template_inputs/invalid/number_as_type", 73), "number as type");
--    assert(rejected("tests/template_inputs/invalid/value_type", 85), "value type");
-+    assert(rejected("tests/template_inputs/invalid/value_type", 87), "value type");
-     assert(rejected("tests/template_inputs/invalid/duplicate_parameter", 40), "duplicate parameter");
-     assert(rejected("tests/template_inputs/invalid/recursive_layout", 48), "recursive layout");
-     assert(rejected("tests/template_inputs/invalid/recursive_call", 0), "recursive call");
-diff --git a/scaffolding/compiler/semantic_attributes.tower b/scaffolding/compiler/semantic_attributes.tower
-index d8f46282f161fe141613c90a53e52aafb0820d83..12d950e378df0351d76200fa323bc77e0b95ee1b 100644
---- a/scaffolding/compiler/semantic_attributes.tower
-+++ b/scaffolding/compiler/semantic_attributes.tower
-@@ -244,13 +244,65 @@ fn sem_implicit_find(c: SemanticContext*, use: void*, from: FoundationType*, to:
-     return found;
+diff --git a/scaffolding/compiler/semantic_body_work.tower b/scaffolding/compiler/semantic_body_work.tower
+index 99f9435d75bb4036c07ea118d48c91d19f23c317..8e860387e3bc3955570761345871add432513b3e 100644
+--- a/scaffolding/compiler/semantic_body_work.tower
++++ b/scaffolding/compiler/semantic_body_work.tower
+@@ -435,6 +435,13 @@ fn sem_body_tree(c: SemanticContext*, source: void*, nodes: vector(void*)*, name
+     return true;
  }
  
-+// An operand of an operator never narrows; a value that is stored, passed,
-+// returned or assigned with `=` may. Syntax wrappers and grouping are skipped.
-+fn sem_implicit_boundary(c: SemanticContext*, node: void*): bool {
-+    var child = node;
-+    var parent = entity_parent(node);
-+    loop {
-+        if parent == null { return true; }
-+        var wrapper = sem_is(parent, "CoreOperand") || sem_is(parent, "CoreValue") || sem_is(parent, "CoreCallArgument")
-+            || (sem_is(parent, "TowerExpression") || sem_is(parent, "TowerComma")) && sem_member(parent, "left") == null
-+                && sem_member(parent, "right") == null && (sem_child_count(parent) == 1 || sem_member(parent, "value") == child);
-+        if !wrapper { break; }
-+        child = parent;
-+        parent = entity_parent(parent);
-+    }
-+    // A Foundation binary operation's operands never narrow either.
-+    if sem_is(parent, "CoreBinary") { return false; }
-+    if !sem_is(parent, "TowerExpression") { return true; }
-+    var left = sem_member(parent, "left");
-+    var right = sem_member(parent, "right");
-+    if left == null && right == null { return true; }
-+    return right == child && sem_equal(sem_surface_operator(c, parent, left), "=");
++// A declaration with a cleanup clause registers that defer, which can
++// specialize a generic disposer. The coordinator checks it whole, like any
++// other statement it has not prepared, instead of admitting a declaration.
++fn sem_body_declaration(node: void*): bool {
++    return sem_is(node, "CoreDeclare") && sem_member(node, "cleanup") == null;
 +}
 +
-+fn sem_implicit_integer(type: FoundationType*): bool {
-+    return type.pointers == 0 && semantic_integer(type) && !semantic_enum(type) && type.scalar != SBool;
-+}
-+
-+// The families the prelude's table and `convert` define without a function
-+// each: an enum converts to its representation and to every type that
-+// representation converts to without loss; an integer narrows to another
-+// integer at a value boundary, with convert's range check.
-+fn sem_implicit_family(c: SemanticContext*, node: void*, from: FoundationType*, to: FoundationType*): bool {
-+    // These families are Tower's: a module that does not reach the Tower
-+    // language module, such as Foundation source, converts exactly as written.
-+    if c.language_module == null || !sem_suggestion_reaches(c, sem_owner(c, node), c.language_module, true) { return false; }
-+    if from.pointers == 0 && semantic_enum(from) && sem_implicit_integer(to) {
-+        var representation = *from;
-+        representation.record = null;
-+        representation.denied_arithmetic = 0;
-+        return semantic_type_equal(&representation, to) || sem_implicit_find(c, node, &representation, to) != null;
-+    }
-+    return sem_implicit_integer(from) && sem_implicit_integer(to) && sem_implicit_boundary(c, node);
-+}
-+
- // A checked value whose type differs from its expected type becomes the
--// argument of a call to the visible implicit conversion, if there is one.
--// The value keeps its own node; the returned call node takes its place.
-+// argument of a call to the visible implicit conversion, if there is one,
-+// or a convert for a family conversion. The value keeps its own node; the
-+// returned node takes its place.
- fn sem_implicit_convert(c: SemanticContext*, node: void*, expected_type: FoundationType*): void* {
-     var value = sem_get(node);
-     if value == null || expected_type == null || !sem_ok(c) { return null; }
-     var function = sem_implicit_find(c, node, &value.type, expected_type);
-+    if function == null && sem_ok(c) && c.implicit_conversions != null && sem_implicit_family(c, node, &value.type, expected_type) {
-+        var converted = sem_control_node(c, node, KConvert);
-+        if converted == null { return null; }
-+        sem_set_type(&sem_get(converted).type, expected_type);
-+        sem_get(converted).value = node;
-+        return converted;
-+    }
-     if function == null { return null; }
-     var call = sem_control_node(c, node, KCall);
-     if call == null { return null; }
-@@ -273,6 +325,15 @@ fn sem_implicit_probe(node: void*): bool {
-     return sem_is(node, "CoreLocation") || sem_is(node, "CoreCall") || sem_is(node, "TowerInvoke") || sem_is(node, "CoreLoad");
- }
- 
-+fn sem_implicit_narrowed_operation(c: SemanticContext*, left: void*, expected_type: FoundationType*): bool {
-+    if expected_type == null || c.implicit_conversions == null || !sem_implicit_integer(expected_type) || !sem_implicit_probe(left) { return false; }
-+    if c.language_module == null || !sem_suggestion_reaches(c, sem_owner(c, left), c.language_module, true) { return false; }
-+    var probed = sem_operand(c, left, null);
-+    if !sem_ok(c) || probed == null { return false; }
-+    var type = &sem_get(probed).type;
-+    return sem_implicit_integer(type) && !semantic_type_equal(type, expected_type) && sem_implicit_find(c, left, type, expected_type) == null;
-+}
-+
- fn sem_implicit_operands(c: SemanticContext*, operator: void*, right: void*, left_type: FoundationType*): FoundationType* {
-     if right == null || c.implicit_conversions == null || left_type.pointers != 0 || !sem_implicit_probe(right) { return left_type; }
-     if !semantic_integer(left_type) && !semantic_float(left_type) { return left_type; }
-diff --git a/scaffolding/compiler/semantic_expressions.tower b/scaffolding/compiler/semantic_expressions.tower
-index 5f116025eef6e126addd5b8139b11fab54f5f880..11b2650a2b96b91dd428200511b7be1757f03d76 100644
---- a/scaffolding/compiler/semantic_expressions.tower
-+++ b/scaffolding/compiler/semantic_expressions.tower
-@@ -484,6 +484,10 @@ fn sem_surface_binary(c: SemanticContext*, n: void*, left: void*, right: void*,
-     var input = expected_type;
-     var infer = comparison;
-     infer ||= input == null;
-+    // An operation whose operands are wider than the expected integer type
-+    // computes in their type; its result narrows at the value boundary.
-+    infer ||= sem_implicit_narrowed_operation(c, left, input);
-+    if !sem_ok(c) { return n; }
-     if infer {
-         var anchor = left;
-         if sem_literal(c, left) {
-diff --git a/scaffolding/compiler/semantic_values.tower b/scaffolding/compiler/semantic_values.tower
-index 23d6588a70dd60ee3620ceaf913ce41b71919958..b155c56233e8bedb90ae7564caf00ee380f8a5b8 100644
---- a/scaffolding/compiler/semantic_values.tower
-+++ b/scaffolding/compiler/semantic_values.tower
-@@ -154,6 +154,12 @@ fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
-             return n;
+ fn sem_body_boundary(c: SemanticContext*, result: SemanticBodyWork*, subject: void*, header: bool): void {
+     if !sem_ok(c) { return; }
+     if !vector_reserve(&result.boundaries, result.boundaries.length + 1) {
+@@ -869,7 +876,7 @@ fn sem_body_run(c: SemanticContext*, result: SemanticBodyWork*): void {
+             }
+             // The lexical name must exist before a type/initializer query can
+             // observe a self-reference. Only this body owns its scope table.
+-            if sem_ok(c) && sem_is(header, "CoreDeclare") && sem_declaration_bind(c, header) {
++            if sem_ok(c) && sem_body_declaration(header) && sem_declaration_bind(c, header) {
+                 result.bound_declaration = header;
+             }
+             return;
+@@ -996,7 +1003,7 @@ fn sem_body_prepare(c: SemanticContext*, result: SemanticBodyWork*): void {
+     var cursor = sem_body_cursor(result);
+     var node = sem_unwrap(sem_child(cursor.subject, cursor.next));
+     // Standalone local declarations were admitted together before this loop.
+-    sem_require(!sem_is(node, "CoreDeclare"));
++    sem_require(!sem_body_declaration(node));
+     if result.boundaries.data[result.boundary].header {
+         if !sem_body_enter(c, result, node, null) && sem_ok(c) {
+             sem_block_step(c, cursor);
+@@ -1467,7 +1474,7 @@ fn sem_body_declarations_start(c: SemanticContext*, batch: SemanticBodyWork**, c
+             header = node;
+             node = sem_child(sem_member(node, "initial"), 0);
          }
-         var step49 = sem_get(value.right);
-+        if step49.type.pointers == 0 && semantic_enum(&step49.type) {
-+            // An enum index converts to usize as its representation would.
-+            var converted = sem_implicit_convert(c, value.right, sem_type_new(c, SUSize, 0, null));
-+            if converted != null { value.right = converted; step49 = sem_get(converted); }
-+            if !sem_ok(c) { return n; }
-+        }
-         var step50 = semantic_integer(&step49.type);
-         if semantic_enum(&step49.type) {
-             step50 = false;
-diff --git a/scaffolding/tests/default_inputs/invalid/scalar_mismatch.tower b/scaffolding/tests/default_inputs/invalid/scalar_mismatch.tower
-index 82ab4d9e97646cfa7c8f8e5784734daf51a3de4b..9b6755260840cd2eca0568ecb0f0564789d3418b 100644
---- a/scaffolding/tests/default_inputs/invalid/scalar_mismatch.tower
-+++ b/scaffolding/tests/default_inputs/invalid/scalar_mismatch.tower
-@@ -1 +1 @@
--import tower;var n:i32=default(u32);
-\ No newline at end of file
-+import tower;var n:i32=default(f32);
-\ No newline at end of file
-diff --git a/scaffolding/tests/execution_core.tower b/scaffolding/tests/execution_core.tower
-index 79d024ffa60d7e154b2c1c65bd9395eaef01f915..7e1e5846e656300f24a5e19972b965dc88687e34 100644
---- a/scaffolding/tests/execution_core.tower
-+++ b/scaffolding/tests/execution_core.tower
-@@ -336,7 +336,7 @@ fn execution_core_output(index: usize): u8* {
+-        if !sem_is(node, "CoreDeclare") && header == null { continue; }
++        if !sem_body_declaration(node) && header == null { continue; }
+         var ticket: WorkTicket;
+         if !sem_work_query(c, result.subject, work_take_task(&c.queries, &ticket, result.preparation)) { return; }
+         var saved: SemanticBodyScope;
+diff --git a/scaffolding/compiler/semantic_control.tower b/scaffolding/compiler/semantic_control.tower
+index a94fcb6234b0d144390a89545ef887b4f7f5952c..e6e27d2a1f2a27aa7af7f949bba52e9712f81b66 100644
+--- a/scaffolding/compiler/semantic_control.tower
++++ b/scaffolding/compiler/semantic_control.tower
+@@ -470,6 +470,11 @@ fn sem_control_for_scope(c: SemanticContext*, n: void*, depth: u32, state: Seman
+         sem_fail(c, n, "for lowering exceeds Foundation block nesting limit of 128");
+         return false;
+     }
++    var initial = sem_child(sem_member(n, "initial"), 0);
++    if sem_is(initial, "CoreDeclare") && sem_member(initial, "cleanup") != null {
++        sem_fail(c, sem_member(initial, "cleanup"), "A declaration's defer clause requires a block");
++        return false;
++    }
+     if sem_node_result(c, n, KBlock) == null { return default; }
+     state.saved = c.scope;
+     var scope = sem_scope(c, state.saved);
+diff --git a/scaffolding/compiler/semantic_statements.tower b/scaffolding/compiler/semantic_statements.tower
+index dea104d76f6825b84f47498920f348bda0fd50c9..2cbdf706be8a9e86d5a71320260d54b1813ba3e5 100644
+--- a/scaffolding/compiler/semantic_statements.tower
++++ b/scaffolding/compiler/semantic_statements.tower
+@@ -397,6 +397,9 @@ fn sem_block_accept(c: SemanticContext*, cursor: SemanticBlockCursor*, at: void*
+     if(cursor.flow &FlowNext) != 0 {
+         cursor.flow =(cursor.flow & ~FlowNext) | next;
+     }
++    // A declaration's cleanup clause is the defer statement that follows it.
++    var cleanup = sem_is(at, "CoreDeclare") ? sem_member(at, "cleanup") : null;
++    if cleanup != null && sem_ok(c) { sem_defer_register(c, cleanup, cursor.depth + 1); }
+ }
  
- fn execution_core_error(index: usize): u8* {
-     if index == 3 {
--        return "Expected i32, got u32";
-+        return "Expected i32, got f64";
+ fn sem_block_step(c: SemanticContext*, cursor: SemanticBlockCursor*): void {
+@@ -812,6 +815,10 @@ fn sem_statement_impl(c: SemanticContext*, n: void*, depth: u32): u32 {
      }
-     if index == 8 {
-         return "without returning";
-diff --git a/scaffolding/tests/execution_core_cases.tower b/scaffolding/tests/execution_core_cases.tower
-index e5ed307d8294edebfbc410c3f7c8611e36ff021a..6a94b89f731854721b7a7b1bd34fd45896a7ca70 100644
---- a/scaffolding/tests/execution_core_cases.tower
-+++ b/scaffolding/tests/execution_core_cases.tower
-@@ -12,7 +12,7 @@ fn execution_core_source(index: usize): u8* {
-         return "import tower; var a: i32; var p: i32*; var q: i32*; p = &a; q = p; *q = 42; print(a);";
-     }
-     if index == 3 {
--        return "import tower; var a: i32; var b: u32; a = b;";
-+        return "import tower; var a: i32; var b: f64; a = b;";
-     }
-     if index == 4 {
-         return "import tower; var a: i32; var stop: bool; a = 0; loop { a = a + 1; stop = a == 4; if stop { break; } } print(a);";
-diff --git a/scaffolding/tests/implicit_conversions.expected b/scaffolding/tests/implicit_conversions.expected
-index abad8c417603401da8989b5b0733ff4e3b71153c..5d8c24044b4aecd962f41d0931a2eb7f300b1f75 100644
---- a/scaffolding/tests/implicit_conversions.expected
-+++ b/scaffolding/tests/implicit_conversions.expected
-@@ -11,3 +11,8 @@
- true
- true
- 257
-+30
-+2
-+200
-+155
-+-5
-diff --git a/scaffolding/tests/implicit_conversions.tower b/scaffolding/tests/implicit_conversions.tower
-index a40f9fe4c0ad7d2c238f76c975520547c387d06a..d957480223b934ae733194209bec141c191fceca 100644
---- a/scaffolding/tests/implicit_conversions.tower
-+++ b/scaffolding/tests/implicit_conversions.tower
-@@ -3,7 +3,7 @@ import tower;
- // A value converts implicitly to the type its use expects when the type
- // prelude declares that conversion. Each keeps every value, so narrower
- // integers widen, unsigned integers widen to wider signed ones, usize widens
--// to u64 and small integers and f32 become f64.
-+// to u64 and small integers and f32 become f64. Enums and narrowing follow.
- fn total(count: u64): u64 { return count * 2; }
- fn widen(value: u16): usize { return value; }
- fn scale(value: f64): f64 { return value / 4.0; }
-@@ -44,3 +44,24 @@ var accumulated: u64 = 0;
- accumulated = narrow;
- accumulated += byte;
- print(accumulated);
-+
-+// An enum converts to its representation and to whatever that widens to,
-+// including an index.
-+enum Kind: u32 { Zero, One, Two }
-+fn position(kind: Kind): usize { return kind; }
-+var table: i32[3] = {10, 20, 30};
-+var chosen = Kind.Two;
-+var as_u64: u64 = Kind.One;
-+print(table[chosen]);
-+print(position(Kind.One) + as_u64);
-+
-+// An integer narrows where a value is stored, passed or returned, with
-+// convert's range check. An operation computes in its operands' type and
-+// its result narrows.
-+fn low(value: u64): u8 { return value; }
-+fn narrowed_sum(a: u32, b: u32): u8 { var sum: u8 = a + b; return sum; }
-+var negative: i64 = -5;
-+var small_signed: i16 = negative;
-+print(low(200));
-+print(narrowed_sum(100, 55));
-+print(small_signed);
-diff --git a/scaffolding/tests/operator_inputs/enum_arithmetic.tower b/scaffolding/tests/operator_inputs/enum_arithmetic.tower
+     var kind: u8* = sem_label(n);
+     if sem_equal(kind, "CoreDeclare") {
++        if sem_member(n, "cleanup") != null && c.current == c.program.root && c.scope.parent == null {
++            sem_fail(c, sem_member(n, "cleanup"), "A declaration's defer clause requires a block");
++            return FlowNext;
++        }
+         if !sem_declaration_bind(c, n) { return FlowNext; }
+         if c.current == c.program.root && !sem_get(n).global && c.declaration_subjects == null
+             && c.entity_stage == null && c.query_reads == null {
+diff --git a/scaffolding/tests/declaration_cleanup.expected b/scaffolding/tests/declaration_cleanup.expected
 new file mode 100644
-index 0000000000000000000000000000000000000000..e5225781e3d44f5e63b87fbdd5c4f1e2e9457f17
+index 0000000000000000000000000000000000000000..2923536b000ecf74fba5ac529c1d7c3801a408f6
 --- /dev/null
-+++ b/scaffolding/tests/operator_inputs/enum_arithmetic.tower
++++ b/scaffolding/tests/declaration_cleanup.expected
+@@ -0,0 +1,19 @@
++60
++1
++3
++2
++100
++1
++7
++4
++3
++2
++100
++1
++8
++0
++50
++1
++51
++9
++99
+diff --git a/scaffolding/tests/declaration_cleanup.tower b/scaffolding/tests/declaration_cleanup.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..4e8b18101e540bb266540a4a495f6ad457d41540
+--- /dev/null
++++ b/scaffolding/tests/declaration_cleanup.tower
+@@ -0,0 +1,58 @@
++import tower;
++
++// A local declaration can name its cleanup after its value. The clause is the
++// defer statement that would follow the declaration: it runs when the
++// enclosing block exits, after any cleanup registered later.
++fn report(label: i32): void {
++    print(label);
++}
++
++var released = 0;
++
++fn release(T: type, slot: T**): void {
++    free(*slot);
++    *slot = null;
++    released++;
++}
++
++// A generic disposer is prepared like any other deferred call.
++fn total(count: usize): i32 {
++    var values = alloc(i32, count) defer release(&values);
++    for (var i: usize = 0 .. count) {
++        values[i] = convert(i32, i) * 10;
++    }
++    var sum = 0;
++    for (var i: usize = 0 .. count) {
++        sum += values[i];
++    }
++    return sum;
++}
++
++// Without a value the declaration is zero-initialized; a block can clean up.
++// Every exit runs the pending cleanup in reverse order.
++fn early(stop: bool): i32 {
++    var first = 1 defer report(first);
++    var second: i32 defer {
++        report(second);
++        report(100);
++    }
++    second = 2;
++    defer report(3);
++    return 7 if stop;
++    report(4);
++    return 8;
++}
++
++print(total(4));
++print(released);
++print(early(true));
++print(early(false));
++// Each iteration's declaration cleans up at the end of that iteration.
++for (var round = 0 .. 2) {
++    var marker = round + 50 defer report(marker);
++    report(round);
++}
++{
++    var scoped = 9 defer report(scoped);
++}
++print(99);
+diff --git a/scaffolding/tests/operator_inputs/cleanup_for.tower b/scaffolding/tests/operator_inputs/cleanup_for.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..d85a033b9ee9dfd643300c63c1b8cd4e27360c35
+--- /dev/null
++++ b/scaffolding/tests/operator_inputs/cleanup_for.tower
 @@ -0,0 +1,5 @@
 +import tower;
 +
 +print(123);
-+enum Kind: u32 { Zero, One }
-+var next = Kind.One + 1;
-diff --git a/scaffolding/tests/operator_inputs/implicit_narrow.tower b/scaffolding/tests/operator_inputs/implicit_narrow.tower
-deleted file mode 100644
-index 5f5d5f49009dd62bc2b8e6b3f6d547252747af1d..0000000000000000000000000000000000000000
---- a/scaffolding/tests/operator_inputs/implicit_narrow.tower
-+++ /dev/null
-@@ -1,5 +0,0 @@
--import tower;
--
--print(123);
--var wide: u64 = 300;
--var narrow: u32 = wide;
-diff --git a/scaffolding/tests/operator_inputs/implicit_sign.tower b/scaffolding/tests/operator_inputs/implicit_sign.tower
-deleted file mode 100644
-index b271c20c2faf350e06bcaa69efffa5fd80001264..0000000000000000000000000000000000000000
---- a/scaffolding/tests/operator_inputs/implicit_sign.tower
-+++ /dev/null
-@@ -1,5 +0,0 @@
--import tower;
--
--print(123);
--var count: i32 = -1;
--var size: u32 = count;
-diff --git a/scaffolding/tests/operator_inputs/implicit_usize.tower b/scaffolding/tests/operator_inputs/implicit_usize.tower
-deleted file mode 100644
-index db48546733f239f52957d17859fcf5bbaa3ec123..0000000000000000000000000000000000000000
---- a/scaffolding/tests/operator_inputs/implicit_usize.tower
-+++ /dev/null
-@@ -1,5 +0,0 @@
--import tower;
--
--print(123);
--var small: i32 = 1;
--var index: usize = small;
-diff --git a/scaffolding/tests/operator_inputs/rejections_test.tower b/scaffolding/tests/operator_inputs/rejections_test.tower
-index 36aa6cca4140d94f6907404381d151789b48447b..137b22770cb7e7c989c6fb8d23ea7efa2dd10c33 100644
---- a/scaffolding/tests/operator_inputs/rejections_test.tower
-+++ b/scaffolding/tests/operator_inputs/rejections_test.tower
-@@ -58,15 +58,13 @@ test() {
-     "try requires an enclosing function that returns a scalar error value");
-     expect_rejection("operator_inputs/unless_integer",
-     "Expected bool, got i32; use an explicit conversion");
--    // Implicit conversions keep every value; these can lose one.
--    expect_rejection("operator_inputs/implicit_narrow",
--    "Expected u32, got u64; use an explicit conversion");
--    expect_rejection("operator_inputs/implicit_sign",
--    "Expected u32, got i32; use an explicit conversion");
-+    // Narrowing happens only where a value is stored, passed or returned;
-+    // floating values never convert to integers or from u64 implicitly.
-     expect_rejection("operator_inputs/implicit_float",
-     "Expected i64, got f64; use an explicit conversion");
--    expect_rejection("operator_inputs/implicit_usize",
--    "Expected usize, got i32; use an explicit conversion");
-     expect_rejection("operator_inputs/implicit_wide_float",
-     "Expected f64, got u64; use an explicit conversion");
-+    // An enum converts to integers, but its arithmetic stays explicit.
-+    expect_rejection("operator_inputs/enum_arithmetic",
-+    "Enum values require a named member or an explicit conversion");
- }
-diff --git a/scaffolding/tests/semantic_invalid/enum_index.tower b/scaffolding/tests/semantic_invalid/enum_index.tower
-deleted file mode 100644
-index eb616007f8b8f9475d36823e98a5e447249ac5a2..0000000000000000000000000000000000000000
---- a/scaffolding/tests/semantic_invalid/enum_index.tower
-+++ /dev/null
-@@ -1,6 +0,0 @@
--import tower;
--enum Index: u32 {
--    First
--}
--var values: i32[2];
--print(values[Index.First]);
-diff --git a/scaffolding/tests/semantic_invalid/enum_index.expected b/scaffolding/tests/semantic_invalid/float_index.expected
-similarity index 100%
-rename from scaffolding/tests/semantic_invalid/enum_index.expected
-rename to scaffolding/tests/semantic_invalid/float_index.expected
-diff --git a/scaffolding/tests/semantic_invalid/float_index.tower b/scaffolding/tests/semantic_invalid/float_index.tower
++fn report(value: i32): void { print(value); }
++for (var i = 0 defer report(i); i < 2; i++) {}
+diff --git a/scaffolding/tests/operator_inputs/cleanup_module.tower b/scaffolding/tests/operator_inputs/cleanup_module.tower
 new file mode 100644
-index 0000000000000000000000000000000000000000..45b5fce5b71224ec5400ac50b738f06ae1801abe
+index 0000000000000000000000000000000000000000..8f7ef80daa3f1e871e183d7ae28d472775eacf1d
 --- /dev/null
-+++ b/scaffolding/tests/semantic_invalid/float_index.tower
++++ b/scaffolding/tests/operator_inputs/cleanup_module.tower
 @@ -0,0 +1,5 @@
 +import tower;
-+// An enum index converts to usize; a floating index does not.
-+var ratio: f32 = 1.0;
-+var values: i32[2];
-+print(values[ratio]);
-diff --git a/scaffolding/tests/semantic_port_cases/diagnostics_test.tower b/scaffolding/tests/semantic_port_cases/diagnostics_test.tower
-index 0fa2bd43639465428a635a3e27651ad172a4de07..430b2fb4bbafa264221024f310a678e116bae732 100644
---- a/scaffolding/tests/semantic_port_cases/diagnostics_test.tower
-+++ b/scaffolding/tests/semantic_port_cases/diagnostics_test.tower
-@@ -19,7 +19,7 @@ test() {
-     expect_invalid("enum_duplicate", 46, true);
-     expect_invalid("enum_operation", 61, true);
-     expect_invalid("enum_address", 53, true);
--    expect_invalid("enum_index", 77, true);
-+    expect_invalid("float_index", 132, true);
-     expect_invalid("suggest_function", 69, true);
-     expect_invalid("suggest_local", 43, true);
-     expect_invalid("suggest_type", 98, true);
-diff --git a/scaffolding/tests/template_inputs/invalid/value_type.expected b/scaffolding/tests/template_inputs/invalid/value_type.expected
-index 5ebe18bb4b61f9244d9f30c7e3df575fe2917ac1..a09ce36964eb9f5ea11478e35ff1a583b865ff2e 100644
---- a/scaffolding/tests/template_inputs/invalid/value_type.expected
-+++ b/scaffolding/tests/template_inputs/invalid/value_type.expected
++
++print(123);
++fn report(value: i32): void { print(value); }
++var top = 1 defer report(top);
+diff --git a/scaffolding/tests/operator_inputs/rejections_test.tower b/scaffolding/tests/operator_inputs/rejections_test.tower
+index 137b22770cb7e7c989c6fb8d23ea7efa2dd10c33..210fdea29d9efb5e1dfbb468f42891664ca48505 100644
+--- a/scaffolding/tests/operator_inputs/rejections_test.tower
++++ b/scaffolding/tests/operator_inputs/rejections_test.tower
+@@ -67,4 +67,10 @@ test() {
+     // An enum converts to integers, but its arithmetic stays explicit.
+     expect_rejection("operator_inputs/enum_arithmetic",
+     "Enum values require a named member or an explicit conversion");
++    // A declaration's cleanup runs when its block exits; module variables and
++    // for initializers have no such block.
++    expect_rejection("operator_inputs/cleanup_module",
++    "A declaration's defer clause requires a block");
++    expect_rejection("operator_inputs/cleanup_for",
++    "A declaration's defer clause requires a block");
+ }
+diff --git a/scaffolding/tests/syntax_invalid/while_braces.expected b/scaffolding/tests/syntax_invalid/while_braces.expected
+index edff09e8262cb55ed91ed28037cf52bd5b31a534..a7abd02b419024a50c11b148c1a16ca25d2f7994 100644
+--- a/scaffolding/tests/syntax_invalid/while_braces.expected
++++ b/scaffolding/tests/syntax_invalid/while_braces.expected
 @@ -1 +1 @@
--Expected i32, got u32; use an explicit conversion
+-Unexpected 'break'. Expected '-', '*', '+', '|=', '?', 'not_eq', among other valid continuations.
 \ No newline at end of file
-+Expected i32, got f64; use an explicit conversion
++Unexpected 'break'. Expected '-', '*', '+', '|=', '?', '<=>', among other valid continuations.
 \ No newline at end of file
-diff --git a/scaffolding/tests/template_inputs/invalid/value_type.tower b/scaffolding/tests/template_inputs/invalid/value_type.tower
-index e23a692c03ea9d32893d10fbbc8228a0787c8dc1..f8a083558829e61ba6d414f013cc0605cbd92015 100644
---- a/scaffolding/tests/template_inputs/invalid/value_type.tower
-+++ b/scaffolding/tests/template_inputs/invalid/value_type.tower
-@@ -1 +1 @@
--import tower; print(123); fn f(T: type, v: T): T { return v; } var x: u32 = 1; f(i32,x);
-\ No newline at end of file
-+import tower; print(123); fn f(T: type, v: T): T { return v; } var x: f64 = 1.0; f(i32,x);
-\ No newline at end of file
+diff --git a/scaffolding/tower.tower b/scaffolding/tower.tower
+index ccf35458480690d49035e5d5bbccbb6b3785961f..f4da24c898dca8fe42c73622a5817aacd2b7e3ad 100644
+--- a/scaffolding/tower.tower
++++ b/scaffolding/tower.tower
+@@ -165,6 +165,12 @@ parse TowerInitializer = '{' $fields:TowerInitializerFields '}'
+ parse TowerExpression |= TowerInitializer;
+ parse TowerExpressionStatement = $value:TowerComma ';';
+ parse TowerDefer = 'defer' $body:TowerExpressionStatement | 'defer' $body:CoreBlock;
++// A local declaration can name its cleanup: `var file = open(path) defer
++// close(file);`. The clause is the ordinary defer that would follow the
++// declaration, registered once the name is in scope.
++parse CoreDeclare |= 'var' $name:Identifier ':' $type:CoreType $cleanup:TowerDefer
++                   | 'var' $name:Identifier ':' $type:CoreType '=' $value:CoreValue $cleanup:TowerDefer
++                   | 'var' $name:Identifier '=' $value:CoreValue $cleanup:TowerDefer;
+ // A scoped initializer, a bool test before each iteration, and an update after
+ // the body (including continue). Empty clauses mean no initialization/test/update.
+ // Borrowed finite traversal resolves ordinary functions on the nominal owner.

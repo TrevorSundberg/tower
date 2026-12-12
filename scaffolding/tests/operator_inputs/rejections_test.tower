@@ -67,4 +67,10 @@ test() {
     // An enum converts to integers, but its arithmetic stays explicit.
     expect_rejection("operator_inputs/enum_arithmetic",
     "Enum values require a named member or an explicit conversion");
+    // A declaration's cleanup runs when its block exits; module variables and
+    // for initializers have no such block.
+    expect_rejection("operator_inputs/cleanup_module",
+    "A declaration's defer clause requires a block");
+    expect_rejection("operator_inputs/cleanup_for",
+    "A declaration's defer clause requires a block");
 }

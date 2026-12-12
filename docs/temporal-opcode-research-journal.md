@@ -219889,3 +219889,52 @@ entry, retained host stdout, and the stale-reply checks before reload. The
 focused desktop check on the 037d site passed in 21.1 s. The complete warm
 rerun uses the same single socket, 14 build jobs and six browser workers.
 All cases remain in the full recipe.
+### Declaration cleanup clauses
+
+Implemented on 2026-12-12. A local declaration can end with a cleanup:
+`var values = alloc(i32, count) defer free(values);`. Measured need: of
+3,425 defer statements in scaffolding, draw and tower, 1,591 directly
+follow the declaration whose name they use. Three plain
+`CoreDeclare` alternatives in tower.tower accept the clause after a type, a
+value, or both. Each keeps the declaration's own members and adds a
+`$cleanup:TowerDefer` child, so the clause is the ordinary defer syntax.
+
+The checker adds no new defer semantics. `sem_block_accept`, which runs
+after every block statement on both the sequential and the body-worker
+path, registers the clause with `sem_defer_register` right after the
+declaration. That is the point where a following `defer` statement would
+register.
+
+Body work needed one change. Prepared calls are keyed by a call's own
+syntax, so a cleanup's generic call has to be prepared on the coordinator.
+A defer statement gets this as a boundary with an expression query. A
+declaration boundary, though, admits only its type and initializer, and a
+worker that registered `release(&values)` failed with "Semantic worker
+admission failed": specializing while staged returns Busy. Body work now
+treats a declaration with a clause as an ordinary statement
+(`sem_body_declaration`). Nothing prepares it, so it reaches the Fallback
+phase, and `sem_body_prepare` checks it whole on the coordinator, cleanup
+included.
+
+Rejections: module variables initialize in dependency order rather than at
+their statement, and a `for` initializer has no block of its own. Both
+report "A declaration's defer clause requires a block".
+
+Cost: a two-line program costs 3,614,323,021 instructions with the previous
+pin and 3,679,459,389 with this compiler (+1.8%). The checker alone measured
+3,614,938,172, and a variant with two alternatives 3,677,605,678. So the
+cost is the token `defer` following a value expression, not the number of
+alternatives. The semantics unit compile is unchanged within noise: 9.29 s
+against 9.22 s (two runs each), with the same peak memory.
+
+Evidence: `tests/declaration_cleanup.tower` covers a generic disposer that
+counts its releases, early and late returns, the order against a plain
+defer, a block cleanup with a zero-initialized local, per-iteration cleanup
+and a nested module block. It gives the same output in the interpreter, the
+fast interpreter, a Foundation round trip and a native executable, and in
+the Node harness at both pointer widths. The two rejections are operator
+rejection fixtures. The formatter keeps the clause on the declaration line.
+
+Proposal, not implemented: inferring the disposer from the declared type,
+for example a `dispose` protocol found like `foreach`'s iteration protocol.
+That would let `var values: vector(i32) = default defer;` name no call.

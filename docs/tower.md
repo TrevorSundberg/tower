@@ -1041,6 +1041,31 @@ therefore changes what `defer free(pointer);` will free; use a separate binding
 when the original pointer must be retained. A registration skipped by an earlier
 exit never runs. Defers in a nested block finish when that block exits.
 
+A local declaration can name its cleanup after its value or type:
+
+```tower
+fn total(count: usize): i32 {
+    var values = alloc(i32, count) defer free(values);
+    var sum: i32 defer print(sum);
+    for (var i: usize = 0 .. count) {
+        values[i] = 2;
+        sum += values[i];
+    }
+    return sum;
+}
+```
+
+`total(3)` prints 6 as it returns 6. A generic disposer such as
+`var items: vector(i32) = default defer vector_dispose(&items);` works the
+same way.
+
+The clause is exactly the `defer` statement that would follow the
+declaration: it registers once the name is in scope and runs with the rest
+of the block's cleanup. Module variables are initialized in dependency order
+and a `for` initializer has no block of its own, so both reject the clause
+with `A declaration's defer clause requires a block`; write a separate `defer`
+there.
+
 Cleanup blocks can declare locals, use their own loops and register nested
 cleanup. They cannot return or jump out of their cleanup scope. The initial
 implementation rejects functions combining defer with explicit `label`/`jump`

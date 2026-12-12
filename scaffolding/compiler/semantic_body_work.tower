@@ -435,6 +435,13 @@ fn sem_body_tree(c: SemanticContext*, source: void*, nodes: vector(void*)*, name
     return true;
 }
 
+// A declaration with a cleanup clause registers that defer, which can
+// specialize a generic disposer. The coordinator checks it whole, like any
+// other statement it has not prepared, instead of admitting a declaration.
+fn sem_body_declaration(node: void*): bool {
+    return sem_is(node, "CoreDeclare") && sem_member(node, "cleanup") == null;
+}
+
 fn sem_body_boundary(c: SemanticContext*, result: SemanticBodyWork*, subject: void*, header: bool): void {
     if !sem_ok(c) { return; }
     if !vector_reserve(&result.boundaries, result.boundaries.length + 1) {
@@ -869,7 +876,7 @@ fn sem_body_run(c: SemanticContext*, result: SemanticBodyWork*): void {
             }
             // The lexical name must exist before a type/initializer query can
             // observe a self-reference. Only this body owns its scope table.
-            if sem_ok(c) && sem_is(header, "CoreDeclare") && sem_declaration_bind(c, header) {
+            if sem_ok(c) && sem_body_declaration(header) && sem_declaration_bind(c, header) {
                 result.bound_declaration = header;
             }
             return;
@@ -996,7 +1003,7 @@ fn sem_body_prepare(c: SemanticContext*, result: SemanticBodyWork*): void {
     var cursor = sem_body_cursor(result);
     var node = sem_unwrap(sem_child(cursor.subject, cursor.next));
     // Standalone local declarations were admitted together before this loop.
-    sem_require(!sem_is(node, "CoreDeclare"));
+    sem_require(!sem_body_declaration(node));
     if result.boundaries.data[result.boundary].header {
         if !sem_body_enter(c, result, node, null) && sem_ok(c) {
             sem_block_step(c, cursor);
@@ -1467,7 +1474,7 @@ fn sem_body_declarations_start(c: SemanticContext*, batch: SemanticBodyWork**, c
             header = node;
             node = sem_child(sem_member(node, "initial"), 0);
         }
-        if !sem_is(node, "CoreDeclare") && header == null { continue; }
+        if !sem_body_declaration(node) && header == null { continue; }
         var ticket: WorkTicket;
         if !sem_work_query(c, result.subject, work_take_task(&c.queries, &ticket, result.preparation)) { return; }
         var saved: SemanticBodyScope;

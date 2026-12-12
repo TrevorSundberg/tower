@@ -165,6 +165,12 @@ parse TowerInitializer = '{' $fields:TowerInitializerFields '}'
 parse TowerExpression |= TowerInitializer;
 parse TowerExpressionStatement = $value:TowerComma ';';
 parse TowerDefer = 'defer' $body:TowerExpressionStatement | 'defer' $body:CoreBlock;
+// A local declaration can name its cleanup: `var file = open(path) defer
+// close(file);`. The clause is the ordinary defer that would follow the
+// declaration, registered once the name is in scope.
+parse CoreDeclare |= 'var' $name:Identifier ':' $type:CoreType $cleanup:TowerDefer
+                   | 'var' $name:Identifier ':' $type:CoreType '=' $value:CoreValue $cleanup:TowerDefer
+                   | 'var' $name:Identifier '=' $value:CoreValue $cleanup:TowerDefer;
 // A scoped initializer, a bool test before each iteration, and an update after
 // the body (including continue). Empty clauses mean no initialization/test/update.
 // Borrowed finite traversal resolves ordinary functions on the nominal owner.

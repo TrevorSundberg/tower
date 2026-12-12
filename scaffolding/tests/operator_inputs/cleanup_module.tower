@@ -1,0 +1,5 @@
+import tower;
+
+print(123);
+fn report(value: i32): void { print(value); }
+var top = 1 defer report(top);

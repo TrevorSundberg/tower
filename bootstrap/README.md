@@ -6,7 +6,12 @@ with the platform `sha256sum` command and returns the compiler path. There is
 no installer, unpacking step, bootstrap cache or Python dependency on this path.
 `TOWER_BOOTSTRAP_COMPILER` remains an explicit development override.
 
-The Linux x64 development pin converts enums to integers and narrows
+The Linux x64 development pin accepts a cleanup clause on a local
+declaration. Two successive LLVM 19 builds produced identical distributions,
+and a clean successor built by the packaged pin matched them. The compiler
+SHA-256 is `297550ca465a86bb6aa3ff2660dc18b26c5e8be07ab66822108891c12f8bbd87`.
+
+The preceding Linux x64 development pin converts enums to integers and narrows
 integers at value boundaries with a range check. Two successive LLVM 19
 builds produced identical distributions, and a clean successor built by the
 packaged pin matched them. The compiler SHA-256 is
