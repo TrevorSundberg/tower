@@ -1,0 +1,6 @@
+import tower;
+
+print(123);
+enum E: u32 { None, Bad }
+fn g(): E { return E.Bad; }
+fn f(): void { try g(); }

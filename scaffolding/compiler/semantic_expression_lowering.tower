@@ -331,6 +331,11 @@ fn sem_lift_guarded_path(c: SemanticContext*, selected: void**, n: void*): void*
 }
 
 fn sem_lift_coalesce(c: SemanticContext*, block: void*, left: void*, right: void*, target: void*): void* {
+    return sem_lift_coalesce_exit(c, block, left, right, null, target);
+}
+
+// With an exit, the null branch holds the checked exit instead of a fallback.
+fn sem_lift_coalesce_exit(c: SemanticContext*, block: void*, left: void*, right: void*, exit: void*, target: void*): void* {
     if !sem_ok(c) { return default; }
     var type = &sem_get(left).type;
     var result = sem_control_local(c, block, sem_surface_constant(c, block, type, 0));
@@ -364,6 +369,14 @@ fn sem_lift_coalesce(c: SemanticContext*, block: void*, left: void*, right: void
     if fallback == null { return default; }
     sem_control_branch(c, block, missing, fallback);
     if !sem_ok(c) { return default; }
+    if exit != null {
+        // The checked exit, including any cleanup before it, lowers like the
+        // statements of an ordinary block.
+        if !sem_push_checked(c, &sem_get(fallback).items, exit) { return default; }
+        sem_lift_block(c, fallback);
+        if !sem_ok(c) { return default; }
+        return sem_control_read(c, block, result);
+    }
     var second = sem_lift_value(c, fallback, right);
     if !sem_ok(c) { return default; }
     sem_lift_store(c, fallback, sem_control_read(c, fallback, result), second);
@@ -569,7 +582,7 @@ export fn sem_lift_value(c: SemanticContext*, block: void*, n: void*): void* {
         return sem_lift_result(c, n, sem_lift_coalesce(c, block, n, absent, null));
     }
     if value.kind == SurfaceCoalesce {
-        return sem_lift_result(c, n, sem_lift_coalesce(c, block, value.left, value.right, null));
+        return sem_lift_result(c, n, sem_lift_coalesce_exit(c, block, value.left, value.right, value.third, null));
     }
     if value.kind == SurfaceComma {
         sem_lift_value(c, block, value.left);

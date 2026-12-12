@@ -1,0 +1,4 @@
+import tower;
+
+print(123);
+fn f(n: i32): i32 { return 1 unless n; return 2; }

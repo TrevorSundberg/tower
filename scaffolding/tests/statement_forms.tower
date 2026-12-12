@@ -1,0 +1,94 @@
+import tower;
+
+// try returns a call's error code unless it is the zero value.
+enum Outcome: u32 { None, Failed }
+fn step(fail: bool): Outcome { return fail ? Outcome.Failed : Outcome.None; }
+fn run(fail: bool): Outcome {
+    try step(false);
+    try step(fail);
+    print(1);
+    return Outcome.None;
+}
+
+// Guarded exits name their condition after the exit.
+fn first(values: i32*, count: usize): i32 {
+    return -1 if count == 0;
+    return values[0] unless values == null;
+    return -2;
+}
+
+fn find(values: i32*, count: usize, wanted: i32): i32* {
+    for (var i = 0 .. count) {
+        continue unless values[i] == wanted;
+        return &values[i];
+    }
+    return null;
+}
+
+fn last_below(values: i32*, count: usize, limit: i32): i32 {
+    var result = -1;
+    for (var i = 0 .. count) {
+        break if values[i] >= limit;
+        result = values[i];
+    }
+    return result;
+}
+
+fn quiet(flag: bool): void {
+    return if flag;
+    print(5);
+}
+
+// A null left operand of ?? can return instead of supplying a fallback.
+fn twice(values: i32*, count: usize, wanted: i32): i32 {
+    var found = find(values, count, wanted) ?? return -1;
+    return *found * 2;
+}
+
+// Cleanup runs before every exit, in reverse order.
+fn note(label: i32*): void { print(*label); }
+fn guarded(fail: bool): Outcome {
+    var label = 10;
+    defer note(&label);
+    try step(fail);
+    label = 20;
+    return Outcome.None;
+}
+
+fn looped(): i32 {
+    var total = 0;
+    for (var i = 0; i < 4; i++) {
+        var mark = 30 + i;
+        defer note(&mark);
+        continue if i == 1;
+        break if i == 3;
+        total += i;
+    }
+    return total;
+}
+
+struct Pair { a: i32; b: i32; }
+fn pick(value: i32*): Pair {
+    var label = 40;
+    defer note(&label);
+    var found = value ?? return { a: -1, b: -2 };
+    return { a: *found, b: *found + 1 };
+}
+
+var data: i32[3] = {4, 5, 6};
+print(convert(u32, run(false)));
+print(convert(u32, run(true)));
+print(first(&data[0], 3));
+print(first(&data[0], 0));
+print(last_below(&data[0], 3, 6));
+quiet(true);
+quiet(false);
+print(twice(&data[0], 3, 5));
+print(twice(&data[0], 3, 9));
+print(convert(u32, guarded(true)));
+print(convert(u32, guarded(false)));
+print(looped());
+var kept = pick(&data[1]);
+print(kept.a + kept.b);
+var missing = pick(null);
+print(missing.a + missing.b);

@@ -1040,6 +1040,33 @@ Source formatting and editor completion retain their source names. No destructor
 inference, ownership transfer rule, new Foundation opcode or backend ABI is added.
 Existing component, frame-size and nesting budgets still apply.
 
+## Guarded exits, try and `?? return`
+
+```tower
+return -1 if count == 0;                // if count == 0 { return -1; }
+return values[0] unless values == null; // if !(values == null) { ... }
+continue unless values[i] == wanted;    // also break, and return with no value
+var found = find(key) ?? return null;   // found is non-null below
+try write(&out, bytes);                 // returns the error unless it is zero
+```
+
+- `return VALUE if CONDITION;` and `return VALUE unless CONDITION;` leave when
+  the condition holds, or fails. `return`, `break` and `continue` take the same
+  suffixes. The condition is an ordinary `bool`.
+- `VALUE ?? return RESULT` returns `RESULT` from the function when `VALUE` is
+  null and otherwise produces `VALUE`, so a declaration such as
+  `var found = find(key) ?? return null;` sees a non-null pointer. The returned
+  value extends over every operator after it. Only `return` is allowed after
+  `??`; a loop exit is written as a guarded `break` or `continue`.
+- `try VALUE;` evaluates the value once with the function's return type and
+  returns it unless it is the type's zero value, which error enums such as
+  `WorkBudgetError` name `None`. The function must return a scalar.
+
+Pending cleanup runs before each exit, exactly as for the statements they
+spell. These forms are plain grammar rules in `tower.tower` that the checker
+expands to conditionals, a local and the existing exits, so they add no
+expansion templates. `try` and `unless` are reserved words.
+
 ## Collection basics
 
 ```tower

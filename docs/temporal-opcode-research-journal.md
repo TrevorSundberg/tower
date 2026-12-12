@@ -219585,3 +219585,75 @@ It has no whole-match C# oracle, native match ABI, temporal correction trace or
 complete-game speed comparison yet. The fixture returned `32` on the local
 Linux host and uses the same `WorkPool` implementation that the threaded
 collision path exercises.
+
+### Guarded exits, try and `?? return`
+
+Implemented on 2026-12-12 for the user's goal of shorter early returns and
+error propagation:
+
+- `return VALUE if CONDITION;` and `return VALUE unless CONDITION;`, also
+  with `return`, `break` and `continue`;
+- `VALUE ?? return RESULT` in any expression;
+- `try VALUE;`, which returns the value unless it is its type's zero.
+
+These are plain grammar rules in `tower.tower`. The checker expands them:
+
+- a guarded exit becomes an `if` whose taken branch holds a synthesized
+  exit node;
+- `try` becomes a local, a comparison with zero (through the
+  representation for an enum, whose zero needs no member) and a return;
+- `?? return` is a `??` node whose null branch holds the checked return,
+  lowered with `sem_lift_block`.
+
+Exits use `sem_statement_complete`, so pending cleanup runs before each
+exit exactly as for the statements they spell.
+
+Findings:
+
+- **Templates were too expensive.** The forms were first written as
+  `=> replace` templates, together with a declaration cleanup clause
+  (`var x: T = default defer vector_dispose;`) that expanded to a new
+  `inline { ... }` group, which opens no scope. A two-line program went from
+  2.70G to 16.6G instructions. Each template is validated against an LR
+  table built for its capture holes. In main's grammar, 13 templates are
+  validated 100 times; with these forms there were 228 validations at
+  about 32M instructions each.
+  - Moving the templates to helper rules reachable only from one late
+    declaration still left 0.31 s against 0.16 s.
+  - One template alone added 0.05 s.
+  - Plain rules cost almost nothing, so the forms are checker-native.
+- **Cleanup clause deferred.** The cleanup clause needs a call that the
+  checker synthesizes, and a generic disposer such as `vector_dispose` must
+  be specialized on the coordinator, which body workers cannot do. It is
+  left for a separate change that prepares that call with the declaration.
+- **Only `return` after `??`.** `?? break` and `?? continue` are not
+  allowed. A `for` loop runs its update on `continue` only when the body's
+  statement flow reports a continue. Exits inside expressions are checked
+  in declaration-value queries, whose flow does not reach the loop. A loop
+  using `?? continue` therefore skipped its update and never ended, so
+  loops use the guarded statement forms instead.
+- **Grammar conflicts.** A bare `return` after `??` conflicted with a
+  following `&`. A separate exit rule then still conflicted on `x & y`, and
+  `CoreOperand = TowerExpression` carries no precedence. The `??` form
+  therefore requires a value and is an alternative of the existing `??`
+  declaration, where its precedence makes later operators extend the
+  value.
+- **Placement and cost.** The cost depends on where the statement rule
+  sits. Declared after the range rules with a late
+  `parse Statement |= ...`, a two-line program took 3.69G. Next to
+  `TowerMatch` it took 2.80G. In its final place, before the statement
+  list, with a guard rule, it takes 2.78G against 2.70G (+3.0%): 29M for
+  the `??` alternative and the rest for the statement rule.
+
+Evidence: `tests/statement_forms.tower` gives the same output in the
+interpreter at 1 and 4 jobs, the fast interpreter, a native executable and
+a Foundation round trip; the operators Node test runs it at both widths
+and under LLVM. It covers cleanup before `try`, guarded `break` and
+`continue` in a `for` loop with a deferred local, and an aggregate returned
+through `?? return`. Three operator rejections cover `?? return` on an
+integer, `try` in a void function and a non-bool `unless`. The staged
+rejection fixtures, the format suite, the module-scope, compile-time, fast
+interpreter, formatter and formatting Node tests, the IDE fixtures, the
+editor grammar and the script image pass.
+The grammar growth changes the seven raw linker image digests, which are
+refreshed from the qualification run's actual digests.

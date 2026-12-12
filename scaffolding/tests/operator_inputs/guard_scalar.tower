@@ -1,0 +1,4 @@
+import tower;
+
+print(123);
+fn f(): i32 { var p = 5 ?? return 0; return p; }

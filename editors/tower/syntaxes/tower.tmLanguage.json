@@ -95,7 +95,7 @@
     "captures": { "name": "variable.other.capture.tower", "match": "\\$[A-Za-z_][A-Za-z0-9_]*" },
     "keywords": {
       "patterns": [
-        { "name": "keyword.control.tower", "match": "\\b(if|else|loop|while|for|foreach|in|break|continue|return|defer|match)\\b" },
+        { "name": "keyword.control.tower", "match": "\\b(if|else|loop|while|for|foreach|in|break|continue|return|defer|match|unless|try)\\b" },
         { "name": "keyword.control.import.tower", "match": "\\b(import|as)\\b" },
         { "name": "keyword.declaration.grammar.tower", "match": "\\b(parse|token|skip|replace|when|expected|left|right|nonassoc)\\b|L>R|R<L" },
         { "name": "storage.modifier.tower", "match": "\\b(extern|export)\\b" },

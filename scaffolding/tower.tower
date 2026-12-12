@@ -75,7 +75,9 @@ parse TowerExpression |= 'implicit' => replace { init(ImplicitConversion) { loss
 [precedence(40, left)] parse TowerExpression |= $left:TowerExpression TowerAndOperator $right:TowerExpression;
 [precedence(30, left)] parse TowerOrOperator = '||' | 'or';
 [precedence(30, left)] parse TowerExpression |= $left:TowerExpression TowerOrOperator $right:TowerExpression;
-[precedence(20, right)] parse TowerExpression |= $left:TowerExpression '??' $right:TowerExpression;
+// `?? return VALUE` returns from the function when the left operand is null.
+[precedence(20, right)] parse TowerExpression |= $left:TowerExpression '??' $right:TowerExpression
+                        | $left:TowerExpression '??' 'return' $result:TowerExpression;
 [precedence(10, right)] parse TowerExpression |= $condition:TowerExpression '?' $body:TowerComma ':' $otherwise:TowerExpression;
 [precedence(10, right)] parse TowerAssignmentOperator = '=' | '+=' | '-=' | '*=' | '/=' | '%=' | '<<=' | '>>=' | '>>>=' | '&=' | '^='
                                | '|=' | '&&=' | '||=' | '??=' | 'and_eq' | 'xor_eq' | 'or_eq';
@@ -188,6 +190,16 @@ parse TowerExpression |= 'bytesof' '(' $value:TowerExpression ')'
 // flow and lowering see ordinary nested conditionals.
 parse TowerElseIf = $statement:CoreIf;
 parse CoreIf |= 'if' $condition:CoreOperand $body:CoreBlock 'else' $otherwise:TowerElseIf;
+// Exits name their guard after the exit: `return -1 if count == 0;`,
+// `continue unless found;`. `try value;` returns a call's error code unless it
+// is zero. The checker expands these to the conditionals, locals and cleanup
+// they spell.
+parse TowerExitGuard = 'if' | 'unless';
+parse TowerExitStatement = 'return' $result:TowerExpression TowerExitGuard $condition:TowerExpression ';'
+                         | 'return' TowerExitGuard $condition:TowerExpression ';'
+                         | 'break' TowerExitGuard $condition:TowerExpression ';'
+                         | 'continue' TowerExitGuard $condition:TowerExpression ';'
+                         | 'try' $value:TowerExpression ';';
 // Reuse the ordinary conditional and block grammar. At module scope the
 // selected block contributes declarations to its enclosing module.
 parse TowerConditionalDeclaration = 'comptime' $selection:CoreIf;
@@ -195,7 +207,8 @@ parse Attribute = '[' $value:CoreMetadataOperand ']';
 parse Statement = CoreDeclare | CoreBlock | CoreIf | CoreLoop | CoreBreak | CoreContinue | CoreFunction
                  | CoreReturn | CoreStruct | CoreEnum | CoreExternal | CoreExport
                  | TowerMatch | TowerWhile | TowerFor | TowerForeach | TowerDefer
-                 | TowerExpressionStatement | CoreAttributed | TowerTest | TowerConditionalDeclaration;
+                 | TowerExpressionStatement | CoreAttributed | TowerTest | TowerConditionalDeclaration
+                 | TowerExitStatement;
 // Counted traversal expands to the existing checked for-loop. The half-open
 // interval keeps the familiar lower-inclusive, upper-exclusive convention and
 // follows the expression evaluation rules of that loop: the start runs once and

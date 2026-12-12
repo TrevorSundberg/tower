@@ -10,6 +10,9 @@
     [implicit] fn widen(value: u8): u16 { return convert(u16, value); }
 //   ^^^^^^^^ constant.language.tower
 //                ^^^^^ - constant.language.tower
+    fn halve(value: i32): i32 { return 0 unless value > 0; try check(); return value / 2; }
+//                                       ^^^^^^ keyword.control.tower
+//                                                         ^^^ keyword.control.tower
 
     export fn sum(count: i32): i32 {
 //  ^^^^^^ storage.modifier.tower

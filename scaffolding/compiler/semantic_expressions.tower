@@ -11,6 +11,7 @@ import semantic_layout;
 import semantic_values;
 import semantic_syntax_values;
 import semantic_attributes;
+import semantic_statements;
 import .library.work_budget_types;
 
 // Transient surface classifications on the same entities. These are eliminated
@@ -875,7 +876,7 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
         }
         return sem_surface_expected(c, n, expected_type);
     }
-    var missing = right == null;
+    var missing = right == null && sem_member(n, "result") == null;
     if missing {
         sem_fail(c, n, "A pointer type spelling cannot be used as a value");
         return n;
@@ -925,6 +926,28 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
     }
     var threeway = sem_equal(operation, "<=>");
     var code = sem_surface_code(operation);
+    var returned = sem_member(n, "result");
+    if !assign && code == SurfaceCoalesce && returned != null {
+        // `VALUE ?? return RESULT` returns instead of supplying a fallback; the
+        // expression's type is the left operand's. Only a return is allowed,
+        // since loops learn of break and continue from statement flow.
+        var value = sem_node_result(c, n, SurfaceCoalesce);
+        if value == null { return default; }
+        value.left = sem_surface_nullable(c, left, expected_type);
+        if !sem_ok(c) { return n; }
+        var first = sem_get(value.left);
+        if !sem_surface_optional(first) && first.type.pointers == 0 && first.type.scalar != SFunction {
+            sem_fail(c, n, "Null coalescing requires a pointer or null-conditional access");
+            return n;
+        }
+        var flow: u32 = FlowStop;
+        var keyword: void* = null;
+        for (var i = 0 .. sem_child_count(n)) { if sem_is(sem_child(n, i), "return") { keyword = sem_child(n, i); } }
+        value.third = sem_exit(c, n, keyword, returned, &flow);
+        if !sem_ok(c) { return n; }
+        sem_set_type(&value.type, &first.type);
+        return sem_surface_expected(c, n, expected_type);
+    }
     if !assign && code == SurfaceCoalesce {
         var value = sem_node_result(c, n, SurfaceCoalesce);
         if value == null { return default; }
