@@ -170,10 +170,11 @@ async function occurrences(page,info,reply) {
 test('Fast repairs the rolling hash across EOF in a blank project', {tag:'@desktop-only'}, async ({page}) => {
   await blank(page, digest);
   const pane = page.locator('#fast-output');
+  const stepsByInput = new Map();
   let previousRevision;
   let previousStdin;
   for (const [stdin, stdout] of [['AB','51\n'], ['AX','49\n'], ['AB','51\n'], ['ABC','50\n'],
-    ['',''], ['A','49\n'], ['AB','51\n'], ['AB','51\n']]) {
+    ['A','49\n'], ['ABCD','50\n'], ['',''], ['A','49\n'], ['AB','51\n'], ['AB','51\n']]) {
     await page.locator('#program-input').fill(stdin);
     const count = await page.evaluate(() => window.graphEdits.length);
     await page.locator('#execute').click();
@@ -187,6 +188,9 @@ test('Fast repairs the rolling hash across EOF in a blank project', {tag:'@deskt
       expect(stream).toMatchObject({previousRevision, retained:true});
       expect(stream.executionMode).toBe(stdin === previousStdin ? 'noop' : 'repair');
     }
+    const activeSteps = stream.newSteps + stream.reusedSteps;
+    if (stepsByInput.has(stdin)) expect(activeSteps).toBe(stepsByInput.get(stdin));
+    else stepsByInput.set(stdin, activeSteps);
     previousRevision = revision;
     previousStdin = stdin;
   }

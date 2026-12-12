@@ -691,7 +691,7 @@ fn opcode_test_copy_source(req: DriverRequest*, width: u32, fast: bool): void {
     }
 }
 
-fn opcode_store_oracle(req: DriverRequest*, session: ExecutionSession*, source: u8*, width: u32, image: u8*): void {
+fn opcode_store_oracle(req: DriverRequest*, session: ExecutionSession*, source: u8*, width: u32, image: u8*): usize {
     var clean: ExecutionSession = default; defer execution_session_close(&clean);
     execution_compile(&clean, source, width, req.modules);
     if session.fast_opcodes { execution_check(execution_session_fast(&clean), "ordinary Fast memory oracle"); }
@@ -702,6 +702,7 @@ fn opcode_store_oracle(req: DriverRequest*, session: ExecutionSession*, source: 
     execution_check(clean.machine.done && !clean.machine.failed && clean.machine.entry_result == run.result
         && execution_equal(&clean.output, &run.output) && execution_bytes_equal(clean.machine.memory.data, clean.machine.memory.length,
             session.machine.memory.data, session.machine.memory.length), "relocated store matches fresh result, output and every guest byte");
+    return convert(usize,clean.machine.steps);
 }
 
 fn opcode_test_read_overlay(req: DriverRequest*, fast: bool): void {
@@ -2203,8 +2204,9 @@ fn opcode_test_digest(req: DriverRequest*, width: u32, empty_start: bool): void 
         graph_test_finish(&session);
         var run = session.graph_temporal.accepted;
         execution_check(run.input.file.identity == convert(u64,revision) && execution_text(&run.output,digits[i]), "rolling hash accepted the edited input and printed its digit");
-        opcode_store_oracle(req, &session, source.data, width, images[i]);
+        var fresh_steps = opcode_store_oracle(req, &session, source.data, width, images[i]);
         var h = &run.history;
+        execution_check(h.guest_rows == fresh_steps, "active digest occurrences match the path of the fresh run");
         var join = &h.rows.data[opcode_at(h,h.rows.length)-1];
         execution_check(join.kind == TemporalOpcode.ReturnJoin && join.invocation == 0 && join.count == 1, "entry has one selected return");
         var result = opcode_edge_operand(h,convert(usize,join.first)).producer;

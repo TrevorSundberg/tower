@@ -219187,3 +219187,46 @@ and Node took 560 s in parallel. See
 `build/fast-digest/checkpoints-07b5a1dc.txt` for partial timings. The retry
 uses the hook's verified input retention to reduce reactor startup before
 the same complete browser inventory. No tests were removed.
+
+### Fast loop visit counts after an enclosing return reopens
+
+On `7ed2b91f3`, the optimized rolling digest produced the correct output for
+`ABCD → empty → A`. A fresh Fast run of `A` executed 121 packed instructions.
+The accepted repair contained 211 active guest occurrences, including three
+extra loop visits. All 151 dispatched IDs were distinct. The browser regression
+reproduced the count by reaching `A` once by shrinking the loop and again
+through EOF. On the released artifacts Chromium reported 121 and 211.
+
+The enclosing exit restored every occurrence in its saved ranges before the
+nested guards could select their arms. The first loop guard chose to exit on
+the new input, while the old second, third and fourth visits were already
+scheduled. Restoration now queues the roots of each saved region. A restored
+guard evaluates its operands and activates the children of its selected arm.
+The original guard and occurrence identities survive both edits. The fixture
+compares active guest counts with ordinary Fast at each native revision and
+compares the visible receipt for repeated inputs in the optimized Playground.
+
+Five runs of 25 revisions used the release-lowered digest Foundation
+(`64b96f9e0fd2c1bed58b343dc8a76a9bc89b6ed84270b95311151ce223d680cb`),
+four-byte guest pointers, release objects and one pinned Xeon Gold 6130 CPU.
+Each revision checked stdout, the entry return and guest memory against fresh
+execution. Timings exclude compilation. There was no worker overlap in this
+serial measurement. On re-entering with `A`, Fast repaired 61 guest operations,
+reused 60 and dispatched two recorder operations. One guest byte changed.
+Median repair wall/CPU went from 142.4/143.7 to 74.9/76.1 microseconds.
+Median fresh execution was 363.1/366.2 microseconds on the candidate.
+The retained index at that revision fell from 285,180 to 243,288 bytes.
+Peak process RSS including compilation and the oracle was 78,796 KiB before
+and 78,380 KiB after. The Graph checkpoint baseline retained 4,176 bytes of
+checkpoint payload and dispatched 45 Graph steps on that edit. These two
+history counters cover different allocations.
+
+On the candidate, initial Fast recording took 3.22 ms versus 2.60 ms for
+ordinary execution. Identical `AB` took 8.0 microseconds and zero guest
+dispatches. Replacing its final byte dispatched 17 guest operations and took
+21.6 microseconds. Appending `C` dispatched 55 and took 123.3 microseconds.
+Twelve more alternating first-byte edits and undos kept 1,408 rows and
+242,968 index bytes. Each dispatched 23 guest operations. The timed Tower
+driver, frozen Foundation, raw samples and per-visit medians are in
+`build/fast-digest` in the publication checkout. The native temporal opcode
+suite and the optimized Chromium rolling hash regression passed locally.

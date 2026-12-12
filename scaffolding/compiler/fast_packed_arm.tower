@@ -527,9 +527,13 @@ fn fm_exit_toggle(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize
     var row = &h.rows.data[id-1];
     if opcode_dormant(row, r, id) != active { return; }
     opcode_queue(r, id);
-    var already_toggled = (opcode_flags(r,id) & OpcodeControlToggle) != 0;
-    opcode_set_flags(r, id, opcode_flags(r, id) ^ OpcodeControlToggle);
-    opcode_set_flags(r, id, opcode_flags(r, id) | OpcodePackedControl);
+    var flags = opcode_flags(r,id);
+    var already_toggled = (flags & OpcodeControlToggle) != 0;
+    flags ^= OpcodeControlToggle;
+    // A reactivated guard will evaluate and select its own children.
+    if active && row.kind == TemporalOpcode.Guard { flags &= ~OpcodePackedControl; }
+    else { flags |= OpcodePackedControl; }
+    opcode_set_flags(r,id,flags);
     if !opcode_is_recorder(row) {
         if already_toggled {
             if active { r.retired--; } else { r.created--; }
@@ -631,6 +635,7 @@ fn fm_change_exit(f: FMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepai
     opcode_set_flags(r, id, opcode_flags(r, id) | OpcodePackedControl);
     fm_exit_toggle(h, r, path.jump, cutting);
     if !cutting {
+        var landing_position = opcode_position(h, path.landing);
         var retained: usize = 0;
         foreach (var &binding in &h.exit_registers) {
             if binding.guard != id { h.exit_registers.data[retained++] = *binding; continue; }
@@ -650,6 +655,12 @@ fn fm_change_exit(f: FMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepai
                 var row = &h.rows.data[slot-1];
                 r.inspected++;
                 if edge.previous == 0 {
+                    // A restored guard selects its children after reading the
+                    // current inputs. Its previous visit may have taken the
+                    // other arm, including a different number of loop trips.
+                    var parent_position = opcode_position(h, row.control);
+                    if parent_position > before && parent_position < landing_position
+                        && h.rows.data[row.control-1].kind == TemporalOpcode.Guard { continue; }
                     fm_exit_toggle(h, r, slot, true);
                     if row.called != null && !opcode_changed_call(h, r, slot) { return "Cannot restore packed call order"; }
                 } else {
