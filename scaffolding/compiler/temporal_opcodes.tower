@@ -166,10 +166,14 @@ fn opcode_extra_word(h: TemporalOpcodeHistory*, id: usize): TemporalExtraWord* {
     return &bits(TemporalExtraWord*,pages[index/OpcodeInputPageWords].data)[index%OpcodeInputPageWords];
 }
 
+fn opcode_stored_slot(h: TemporalOpcodeHistory*, id: usize): u64* {
+    if id < OpcodeInitialWord { return &h.rows.data[id-1].value; }
+    if id < OpcodeExtraInput { return &h.initial_words.data[id-OpcodeInitialWord].value; }
+    return &opcode_extra_word(h,id).value;
+}
+
 fn opcode_stored_value(h: TemporalOpcodeHistory*, id: usize): u64 {
-    if id < OpcodeInitialWord { return h.rows.data[id-1].value; }
-    if id < OpcodeExtraInput { return h.initial_words.data[id-OpcodeInitialWord].value; }
-    return opcode_extra_word(h,id).value;
+    return *opcode_stored_slot(h,id);
 }
 
 fn opcode_input_page_count(words: usize): usize {

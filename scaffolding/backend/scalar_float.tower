@@ -98,9 +98,19 @@ fn scalar_mxcsr(b: Backend*, intrinsic: void*, slot: void*, strict: void*): void
 // bracket each straight-line group of constrained calls in the same block.
 // Foreign and indirect calls, runtime traps and all control transfers see the
 // incoming MXCSR, including sticky flags. Stack slots are per invocation.
-fn scalar_float_scope_environment(b: Backend*, function: void*): void {
+fn scalar_float_scope_environment(b: Backend*, function: void*, bind: bool): void {
     var strict = LLVMCreateEnumAttribute(b.context, LLVMGetEnumAttributeKindForName("strictfp", 8), 0);
     LLVMAddAttributeAtIndex(function, BackendFunctionAttributeIndex, strict);
+    if !bind {
+        // The opcode pass moves these instructions. Scope the final recorder
+        // and repair functions so scheduler calls see the caller's MXCSR.
+        for (var block = LLVMGetFirstBasicBlock(function); block != null; block = LLVMGetNextBasicBlock(block)) {
+            for (var inst = LLVMGetFirstInstruction(block); inst != null; inst = LLVMGetNextInstruction(inst)) {
+                if LLVMIsACallInst(inst) != null { LLVMAddCallSiteAttribute(inst,BackendFunctionAttributeIndex,strict); }
+            }
+        }
+        return;
+    }
     var save = scalar_intrinsic(b, "llvm.x86.sse.stmxcsr", null, 0);
     var load = scalar_intrinsic(b, "llvm.x86.sse.ldmxcsr", null, 0);
     var entry = LLVMGetFirstBasicBlock(function);
@@ -132,5 +142,20 @@ fn scalar_float_scope_environment(b: Backend*, function: void*): void {
                 active = constrained;
             }
         }
+    }
+}
+
+fn scalar_float_finish_scopes(b: Backend*): void {
+    for (var f = LLVMGetFirstFunction(b.module); f != null; f = LLVMGetNextFunction(f)) {
+        var needs = false;
+        for (var block = LLVMGetFirstBasicBlock(f); !needs && block != null; block = LLVMGetNextBasicBlock(block)) {
+            for (var i = LLVMGetFirstInstruction(block); i != null; i = LLVMGetNextInstruction(i)) {
+                if LLVMIsACallInst(i) == null { continue; }
+                var callee = LLVMGetCalledValue(i);
+                var length: usize = 0;
+                if LLVMIsAFunction(callee) != null && backend_prefix(LLVMGetValueName2(callee,&length),"llvm.experimental.constrained.") { needs = true; break; }
+            }
+        }
+        if needs { scalar_float_scope_environment(b,f,true); }
     }
 }

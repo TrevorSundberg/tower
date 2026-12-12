@@ -1308,7 +1308,7 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
             }
         }
         if b.uses_constrained_float {
-            scalar_float_scope_environment(b, function);
+            scalar_float_scope_environment(b,function,b.execution_profile != BackendExecutionProfile.TemporalOpcodesV1);
             b.uses_constrained_float = false;
         }
         i++;

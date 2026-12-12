@@ -7,15 +7,14 @@ site identifies the code to execute. A dynamic occurrence identifies a
 particular call and loop visit, the producers of its live inputs, and storage
 for its results. The original activation may have returned before an edit.
 
-The current LLVM implementation generates a small function per site in
-`native_thunk` and calls it through a fixed `u64` signature in
-`native_dispatch`. That signature explains the outer conversion in
-`convert(u64, convert(u32, a) + convert(u32, b))`. For compiled repair,
-generate the original wrapping `u32` addition with a `u32` result. An `f32`
-operation uses the ordinary floating-point semantics. A struct result uses
-its target layout and caller-owned storage. Bind each input and result by
-reference. Track the fields or bytes a consumer actually observes, including
-signed zero or padding when an operation can inspect those bits.
+The LLVM temporal target emits one `tower.repair` function with a block for
+each admitted value operation. Blocks load their live operands by reference
+and store the result with its LLVM type. A wrapping `u32` addition produces
+a `u32`. An `f32` multiply uses the checked operation's rounding and exception
+semantics. Struct values keep their ordinary target layout. Fields lowered to
+scalar loads and stores can repair independently, including fields beyond the
+first eight bytes. The recorder currently retains scalar bits in word-sized
+slots. Unsplit aggregate instructions still need typed history storage.
 
 ### Choosing and entering a block
 
@@ -37,10 +36,12 @@ after this edit. An uncertain proof leaves the sites separately schedulable.
 Use one generated repair entry to drain ready occurrences. Branch on the
 static site once on entry to a chain. A proven ready successor can be reached
 by a direct branch. LLVM can lower the selection to branches or a jump table.
-Wasm can express it with structured branches and `br_table`. The public pass
-does not yet prove fusion for arbitrary chains. Compare batched blocks,
-per-site calls and shared primitive handlers on the same edits before choosing
-a layout. Measure emitted size, calls, queue trips, latency and retained bytes.
+Wasm can express it with structured branches and `br_table`. The implemented
+entry checks convergence and takes the next ready scalar occurrence from the
+queue before dispatching its block. This can run multiple sites in one call.
+Direct branches between sites still need a proof of readiness and propagation
+along that edge. Measure emitted size, calls, queue trips, latency and retained
+bytes before choosing either layout.
 
 ### Resuming a recorded loop visit
 

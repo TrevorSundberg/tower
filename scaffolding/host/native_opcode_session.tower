@@ -96,11 +96,12 @@ fn native_row_kind(kind: NativeOpcode): TemporalOpcode {
         NativeOpcode.Read => { return TemporalOpcode.ReadCount; }
         NativeOpcode.Write => { return TemporalOpcode.Write; }
         NativeOpcode.Print => { return TemporalOpcode.Print; }
+        NativeOpcode.Select => { return TemporalOpcode.Select; }
         _ => { return TemporalOpcode.BackendScalar; }
     }
 }
 
-export fn tower_native_step_v1(s: NativeOpcodeSession*, site: u64, kind: NativeOpcode, width: u64,
+export fn tower_native_step_v2(s: NativeOpcodeSession*, site: u64, kind: NativeOpcode, width: u64,
     callback: void*, observed: u64, first: u64, second: u64, third: u64): u64 {
     var h = &s.history;
     if h.failed || s.problem != null { return 0; }
@@ -138,7 +139,7 @@ export fn tower_native_step_v1(s: NativeOpcodeSession*, site: u64, kind: NativeO
     var row = &h.rows.data[id-1];
     row.called = callback;
     if io || kind == NativeOpcode.Load || kind == NativeOpcode.Store { row.address = address; }
-    row.extent = kind == NativeOpcode.Scalar ? convert(usize,width) : extent;
+    row.extent = kind == NativeOpcode.Scalar || kind == NativeOpcode.Select ? convert(usize,width) : extent;
     row.allocation = allocation;
     s.sites.data[index-1] = id;
     foreach (var source in &ids) { if source != 0 { opcode_arg(h,id,convert(usize,source)); } }
@@ -226,12 +227,67 @@ fn native_candidate_close(c: NativeCandidate*): void {
     *c = default;
 }
 
+// Slot zero always points into the candidate, not into accepted history.
+struct NativeRepairBatch {
+    candidate: NativeCandidate*;
+    occurrence: usize;
+    result: u64;
+    slots: void*[4];
+}
+
+fn native_repair_one(entry: void*, site: usize, inputs: u64*): u64 {
+    var result: u64 = 0;
+    var slots: void*[4] = {bits(void*,&result),bits(void*,inputs),bits(void*,inputs+1),bits(void*,inputs+2)};
+    var execute = bits(function(void,u32,void**,NativeRepairBatch*),entry);
+    execute(convert(u32,site),&slots[0],null);
+    return result;
+}
+
+fn native_batchable(row: TemporalOccurrence*): bool {
+    return row.kind == TemporalOpcode.BackendScalar && row.called != null;
+}
+
+fn native_bind_block(batch: NativeRepairBatch*, id: usize): u32 {
+    var c = batch.candidate; var r = &c.repair; var h = &c.owner.history;
+    var row = &h.rows.data[id-1];
+    if !work_vector_push(&r.dispatched,h.budget,id) { c.problem = "Cannot retain native dispatch receipt"; return 0; }
+    batch.occurrence = id;
+    batch.result = 0;
+    batch.slots[0] = bits(void*,&batch.result);
+    // Each scalar SSA edge names a complete result. Byte projections are
+    // assembled at loads, before those loads become producers for this path.
+    for (var j: u32 = 0; j < row.count; j++) {
+        var op = opcode_edge_operand(h,convert(usize,row.first)+convert(usize,j));
+        if j >= NativeOpcodeOperands || op.lane != TemporalWholeWord { c.problem = "Invalid typed scalar binding"; return 0; }
+        batch.slots[j+1] = bits(void*,opcode_candidate_slot(h,r,op.producer));
+    }
+    return convert(u32,row.detail);
+}
+
+export fn tower_native_next_repair_v2(batch: NativeRepairBatch*): u32 {
+    var c = batch.candidate; var h = &c.owner.history; var r = &c.repair;
+    // Publishing to the candidate can move its edit table. Bind fresh
+    // addresses only after convergence and the next ready-queue decision.
+    opcode_change(h,r,batch.occurrence,batch.result);
+    if r.pending == 0 || r.queue_failed || r.edits.failed { return 0; }
+    var id = opcode_first_ready(h,r);
+    if id == 0 || !native_batchable(&h.rows.data[id-1]) { return 0; }
+    opcode_next_ready(h,r); r.inspected++; r.pending--;
+    return native_bind_block(batch,id);
+}
+
 fn native_dispatch(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize): u8* {
     var r = &c.repair;
     var h = &s.history;
     var row = &h.rows.data[id-1];
     var first = convert(usize,row.first);
     var value = row.value;
+    if row.kind == TemporalOpcode.Select {
+        var condition = opcode_read_operand(h,r,first);
+        var selected = first + (condition != 0 ? convert(usize,1) : convert(usize,2));
+        if condition == native_operand_value(h,null,first)
+            && opcode_read_operand(h,r,selected) == native_operand_value(h,null,selected) { return null; }
+    }
     if !work_vector_push(&r.dispatched,h.budget,id) { return "Cannot retain native dispatch receipt"; }
     var args: u64[3] = default;
     for (var i: usize = 0; i < convert(usize,row.count) && i < convert(usize,NativeOpcodeOperands); i++) {
@@ -255,14 +311,14 @@ fn native_dispatch(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize): u8*
         if row.kind == TemporalOpcode.Store && args[1] != convert(u64,row.address) {
             return "Changed native store address requires a new binding";
         }
-        var execute = bits(function(u64,u64,u64,u64),row.called);
-        value = execute(args[0],args[1],args[2]);
+        value = native_repair_one(row.called,row.detail,&args[0]);
     }
     if row.kind == TemporalOpcode.Print || row.kind == TemporalOpcode.Write {
         var current = &s.effects.data[row.operation-1];
-        if row.kind == TemporalOpcode.Write && (args[0] != convert(u64,current.stream) || args[1] != convert(u64,row.address)
+        if row.kind == TemporalOpcode.Write && ((args[0] != 1 && args[0] != 2) || args[1] != convert(u64,row.address)
             || args[2] != convert(u64,row.extent)) { return "Changed native write range requires new byte versions"; }
-        var effect: NativeEffect = {occurrence:id,stream:current.stream,..default};
+        var stream = row.kind == TemporalOpcode.Write ? convert(u32,args[0]) : current.stream;
+        var effect: NativeEffect = {occurrence:id,stream:stream,..default};
         if !native_effect_bytes(h,r,id,&effect.bytes) || !work_vector_push(&c.effects,h.budget,effect) {
             bytes_dispose(&effect.bytes); return "Cannot stage native effect bytes";
         }
@@ -285,6 +341,18 @@ fn native_ranges(s: NativeOpcodeSession*, c: NativeCandidate*): bool {
         if old.occurrence == next.occurrence {
             at++;
             size = next.bytes.length;
+            if old.stream != next.stream {
+                var target = next.stream-1;
+                if old.bytes.length != 0 && !work_vector_push(&c.ranges,s.history.budget,init(NativeWriteRange){
+                    occurrence:old.occurrence,stream:old.stream,old_start:old_offset[stream],old_length:old.bytes.length,
+                    new_start:new_offset[stream],..default}) { return false; }
+                if size != 0 && !work_vector_push(&c.ranges,s.history.budget,init(NativeWriteRange){
+                    occurrence:old.occurrence,stream:next.stream,old_start:old_offset[target],
+                    new_start:new_offset[target],new_length:size,..default}) { return false; }
+                old_offset[stream] += old.bytes.length;
+                new_offset[target] += size;
+                continue;
+            }
             var common = size < old.bytes.length ? size : old.bytes.length;
             var i: usize = 0;
             while i < common {
@@ -340,7 +408,15 @@ fn native_prepare(s: NativeOpcodeSession*, c: NativeCandidate*, input: u8*, leng
         if id == 0 { c.problem = "Missing ready native operand"; return false; }
         c.repair.inspected++;
         c.repair.pending--;
-        c.problem = native_dispatch(s,c,id);
+        var row = &h.rows.data[id-1];
+        if native_batchable(row) {
+            var batch: NativeRepairBatch = {candidate:c,..default};
+            var site = native_bind_block(&batch,id);
+            if site != 0 {
+                var execute = bits(function(void,u32,void**,NativeRepairBatch*),row.called);
+                execute(site,&batch.slots[0],&batch);
+            }
+        } else { c.problem = native_dispatch(s,c,id); }
         if c.problem != null { return false; }
     }
     if c.repair.edits.failed || c.repair.queue_failed { c.problem = "Cannot retain native operand changes"; return false; }
@@ -358,6 +434,7 @@ fn native_accept(s: NativeOpcodeSession*, c: NativeCandidate*): bool {
     foreach (var &effect in &c.effects) {
         var current = &s.effects.data[h.rows.data[effect.occurrence-1].operation-1];
         var old = current.bytes;
+        current.stream = effect.stream;
         current.bytes = effect.bytes;
         effect.bytes = old;
     }

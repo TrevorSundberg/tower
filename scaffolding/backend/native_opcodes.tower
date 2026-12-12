@@ -4,6 +4,7 @@ import import_bindings;
 import context;
 import text;
 import temporal_scalar;
+import scalar_float;
 import native_opcode_types;
 import .library.vector;
 import .library.work_budget_types;
@@ -22,6 +23,12 @@ extern fn LLVMIsUndef(value: void*): i32;
 extern fn LLVMIsPoison(value: void*): i32;
 extern fn LLVMConstArray2(element: void*, values: void**, count: u64): void*;
 
+extern fn LLVMBuildPhi(builder: void*, type: void*, name: u8*): void*;
+extern fn LLVMAddIncoming(phi: void*, values: void**, blocks: void**, count: u32): void;
+extern fn LLVMGetIntrinsicID(function: void*): u32;
+extern fn LLVMBuildSwitch(builder: void*, value: void*, fallback: void*, cases: u32): void*;
+extern fn LLVMAddCase(branch: void*, value: void*, target: void*): void;
+
 struct NativeLowering {
     b: Backend*;
     session: void*;
@@ -29,6 +36,9 @@ struct NativeLowering {
     step: void*;
     sites: vector(BackendAssociation);
     replaced: vector(void*);
+    repair: void*;
+    dispatch: void*;
+    completed: void*;
 }
 
 fn native_call(builder: void*, func: void*, args: void**, count: u32): void* {
@@ -39,51 +49,121 @@ fn native_integer(type: void*): bool {
     return LLVMGetTypeKind(type) == TemporalIntegerType && LLVMGetIntTypeWidth(type) <= 64;
 }
 
-fn native_word(builder: void*, value: void*, word: void*): void* {
-    if LLVMGetTypeKind(LLVMTypeOf(value)) == TemporalPointerType { return LLVMBuildPtrToInt(builder, value, word, ""); }
-    return LLVMBuildIntCast2(builder, value, word, 0, "");
+// slots[0] is the candidate result. The remaining addresses name this
+// occurrence's live-ins; none refer to registers in the old activation.
+fn native_repair_slot(t: NativeLowering*, builder: void*, index: u32): void* {
+    var ptr = t.b.pointer_type;
+    var i = LLVMConstInt(t.b.i32,convert(u64,index),0);
+    var at = LLVMBuildGEP2(builder,ptr,LLVMGetParam(t.repair,1),&i,1,"");
+    return LLVMBuildLoad2(builder,ptr,at,"");
 }
 
-fn native_typed(builder: void*, word: void*, type: void*): void* {
-    if LLVMGetTypeKind(type) == TemporalPointerType { return LLVMBuildIntToPtr(builder, word, type, ""); }
-    return LLVMBuildIntCast2(builder, word, type, 0, "");
+fn native_repair_input(t: NativeLowering*, builder: void*, index: u32, type: void*): void* {
+    var result = LLVMBuildLoad2(builder,type,native_repair_slot(t,builder,index+1),"");
+    LLVMSetAlignment(result,1);
+    return result;
 }
 
-// Preserve the actual predicate, integer flags and GEP element type by cloning
-// the optimized instruction. Loads and stores use candidate-owned scratch.
-fn native_thunk(b: Backend*, inst: void*, kind: NativeOpcode, count: u32): void* {
-    var params: void*[3] = {b.i64, b.i64, b.i64};
-    var func = LLVMAddFunction(b.module, "tower.opcode", LLVMFunctionType(b.i64, &params[0], NativeOpcodeOperands, 0));
-    LLVMSetLinkage(func, TemporalInternalLinkage);
-    var builder = LLVMCreateBuilderInContext(b.context);
-    defer LLVMDisposeBuilder(builder);
-    LLVMPositionBuilderAtEnd(builder, LLVMAppendBasicBlockInContext(b.context, func, "dispatch"));
-    var clone: void* = null;
-    var scratch: void* = null;
-    if kind == NativeOpcode.Load || kind == NativeOpcode.Store {
-        scratch = LLVMBuildAlloca(builder, b.i64, "");
-        var seed = kind == NativeOpcode.Load ? LLVMGetParam(func, 1) : LLVMConstNull(b.i64);
-        LLVMBuildStore(builder, seed, scratch);
-        if kind == NativeOpcode.Load { clone = LLVMBuildLoad2(builder,LLVMTypeOf(inst),scratch,""); }
-        else {
-            var type = LLVMTypeOf(LLVMGetOperand(inst,0));
-            clone = LLVMBuildStore(builder,native_typed(builder,LLVMGetParam(func,0),type),scratch);
+fn native_repair_result(t: NativeLowering*, builder: void*, value: void*): void {
+    var type = LLVMTypeOf(value);
+    if LLVMGetTypeKind(type) == TemporalIntegerType {
+        var width = LLVMGetIntTypeWidth(type);
+        if width%8 != 0 {
+            value = LLVMBuildIntCast2(builder,value,LLVMIntTypeInContext(t.b.context,(width+7)/8*8),0,"");
         }
-        LLVMSetAlignment(clone, 1);
     }
-    if kind == NativeOpcode.Scalar {
-        clone = LLVMInstructionClone(inst);
+    LLVMSetAlignment(LLVMBuildStore(builder,value,native_repair_slot(t,builder,0)),1);
+    LLVMBuildBr(builder,t.completed);
+}
+
+fn native_repair_loop(t: NativeLowering*, next: void*): void {
+    var b = t.b;
+    var params: void*[3] = {b.i32,b.pointer_type,b.pointer_type};
+    var f = LLVMAddFunction(b.module,"tower.repair",LLVMFunctionType(LLVMVoidTypeInContext(b.context),&params[0],3,0));
+    LLVMSetLinkage(f,TemporalInternalLinkage);
+    t.repair = f;
+    var entry = LLVMAppendBasicBlockInContext(b.context,f,"entry");
+    var select = LLVMAppendBasicBlockInContext(b.context,f,"dispatch");
+    t.completed = LLVMAppendBasicBlockInContext(b.context,f,"completed");
+    var more = LLVMAppendBasicBlockInContext(b.context,f,"advance");
+    var done = LLVMAppendBasicBlockInContext(b.context,f,"done");
+    var invalid = LLVMAppendBasicBlockInContext(b.context,f,"invalid");
+    var builder = LLVMCreateBuilderInContext(b.context); defer LLVMDisposeBuilder(builder);
+    LLVMPositionBuilderAtEnd(builder,entry); LLVMBuildBr(builder,select);
+    LLVMPositionBuilderAtEnd(builder,select);
+    var site = LLVMBuildPhi(builder,b.i32,"site");
+    var first = LLVMGetParam(f,0); LLVMAddIncoming(site,&first,&entry,1);
+    t.dispatch = LLVMBuildSwitch(builder,site,invalid,0);
+    LLVMAddCase(t.dispatch,LLVMConstNull(b.i32),done);
+    LLVMPositionBuilderAtEnd(builder,invalid); LLVMBuildUnreachable(builder);
+    LLVMPositionBuilderAtEnd(builder,done); LLVMBuildRetVoid(builder);
+    LLVMPositionBuilderAtEnd(builder,t.completed);
+    var state = LLVMGetParam(f,2);
+    LLVMBuildCondBr(builder,LLVMBuildICmp(builder,32,state,LLVMConstNull(b.pointer_type),""),done,more);
+    LLVMPositionBuilderAtEnd(builder,more);
+    var another = native_call(builder,next,&state,1);
+    LLVMAddIncoming(site,&another,&more,1); LLVMBuildBr(builder,select);
+}
+
+fn native_repair_case(t: NativeLowering*, builder: void*, site: void*): void* {
+    var block = LLVMAppendBasicBlockInContext(t.b.context,t.repair,"operation");
+    LLVMAddCase(t.dispatch,LLVMConstInt(t.b.i32,LLVMConstIntGetZExtValue(site),0),block);
+    LLVMPositionBuilderAtEnd(builder,block);
+    return block;
+}
+
+fn native_value_width(b: Backend*, type: void*): u32 {
+    if type == b.pointer_type { return b.pointer_bytes*8; }
+    if type == LLVMFloatTypeInContext(b.context) { return 32; }
+    if type == LLVMDoubleTypeInContext(b.context) { return 64; }
+    return native_integer(type) ? LLVMGetIntTypeWidth(type) : 0;
+}
+
+fn native_word(b: Backend*, value: void*): void* {
+    var type = LLVMTypeOf(value);
+    if type == b.pointer_type { return LLVMBuildPtrToInt(b.builder,value,b.i64,""); }
+    if type == LLVMFloatTypeInContext(b.context) { value = LLVMBuildBitCast(b.builder,value,b.i32,""); }
+    if type == LLVMDoubleTypeInContext(b.context) { return LLVMBuildBitCast(b.builder,value,b.i64,""); }
+    return LLVMBuildIntCast2(b.builder,value,b.i64,0,"");
+}
+
+fn native_site_block(t: NativeLowering*, inst: void*, site: void*, kind: NativeOpcode, count: u32): void* {
+    var builder = LLVMCreateBuilderInContext(t.b.context); defer LLVMDisposeBuilder(builder);
+    native_repair_case(t,builder,site);
+    var result: void* = null;
+    if kind == NativeOpcode.Load || kind == NativeOpcode.Store {
+        // The host has resolved the byte writers and checked the guest address.
+        // Operate on the candidate image, never the guest's current memory.
+        result = kind == NativeOpcode.Load ? native_repair_input(t,builder,1,LLVMTypeOf(inst))
+            : native_repair_input(t,builder,0,LLVMTypeOf(LLVMGetOperand(inst,0)));
+    } else {
+        result = LLVMInstructionClone(inst);
         for (var i: u32 = 0; i < count; i++) {
-            var value = LLVMGetOperand(inst, i);
-            if LLVMIsAInstruction(value) != null {
-                LLVMSetOperand(clone, i, native_typed(builder, LLVMGetParam(func,i),LLVMTypeOf(value)));
+            var operand = LLVMGetOperand(inst,i);
+            if LLVMIsAInstruction(operand) != null {
+                LLVMSetOperand(result,i,native_repair_input(t,builder,i,LLVMTypeOf(operand)));
             }
         }
-        LLVMInsertIntoBuilder(builder, clone);
+        LLVMInsertIntoBuilder(builder,result);
     }
-    var result = kind == NativeOpcode.Store ? LLVMBuildLoad2(builder, b.i64, scratch, "") : native_word(builder, clone, b.i64);
-    LLVMBuildRet(builder, result);
-    return func;
+    native_repair_result(t,builder,result);
+    return t.repair;
+}
+
+// Count only data operands. Cloning a constrained call retains its rounding,
+// exception and comparison metadata; those operands have no occurrence.
+fn native_float_arity(callee: void*): u32 {
+    if LLVMIsAFunction(callee) == null || LLVMGetIntrinsicID(callee) == 0 { return 0; }
+    var length: usize = 0;
+    var name = LLVMGetValueName2(callee,&length);
+    var prefix = "llvm.experimental.constrained.";
+    if !backend_prefix(name,prefix) { return 0; }
+    name += strlen(prefix);
+    if backend_prefix(name,"fadd.") || backend_prefix(name,"fsub.") || backend_prefix(name,"fmul.")
+        || backend_prefix(name,"fdiv.") || backend_prefix(name,"fcmp.") { return 2; }
+    if backend_prefix(name,"sitofp.") || backend_prefix(name,"uitofp.")
+        || backend_prefix(name,"fptrunc.") || backend_prefix(name,"fpext.") { return 1; }
+    return 0;
 }
 
 fn native_refuse(b: Backend*, inst: void*): bool {
@@ -112,7 +192,10 @@ fn native_instruction(t: NativeLowering*, inst: void*, site: void*): bool {
     var arg: void*[3] = {zero, zero, zero};
     var effect = false;
     if op == TemporalUnreachable { return true; }
-    if op == TemporalCall {
+    var float_operands: u32 = 0;
+    if op == TemporalCall { float_operands = native_float_arity(LLVMGetCalledValue(inst)); }
+    if float_operands != 0 { count = float_operands; }
+    if op == TemporalCall && float_operands == 0 {
         var callee = LLVMGetCalledValue(inst);
         if callee == b.trap_fn { return true; }
         count = LLVMGetNumArgOperands(inst);
@@ -148,37 +231,37 @@ fn native_instruction(t: NativeLowering*, inst: void*, site: void*): bool {
     if op == TemporalLoad || op == TemporalStore {
         if LLVMGetVolatile(inst) != 0 || LLVMGetOrdering(inst) != 0 { return native_refuse(b, inst); }
         var type = op == TemporalLoad ? LLVMTypeOf(inst) : LLVMTypeOf(LLVMGetOperand(inst, 0));
-        if !native_integer(type) { return native_refuse(b, inst); }
-        width = convert(u64, LLVMGetIntTypeWidth(type));
+        width = convert(u64,native_value_width(b,type));
         if width != 8 && width != 16 && width != 32 && width != 64 { return native_refuse(b, inst); }
         kind = op == TemporalLoad ? NativeOpcode.Load : NativeOpcode.Store;
     }
-    if kind == NativeOpcode.Scalar && !((op >= TemporalAdd && op <= TemporalXor) || op == TemporalGEP || (op >= TemporalTrunc && op <= 32)
-        || op == 42) { return native_refuse(b, inst); }
+    if op == TemporalSelect { kind = NativeOpcode.Select; }
+    if kind == NativeOpcode.Scalar && float_operands == 0 && !((op >= TemporalAdd && op <= TemporalXor) || op == TemporalGEP || (op >= TemporalTrunc && op <= 32)
+        || op == 41 || op == 42 || op == 43) { return native_refuse(b, inst); }
     if count > NativeOpcodeOperands { return native_refuse(b, inst); }
     LLVMPositionBuilderBefore(b.builder, inst);
     for (var i: u32 = 0; i < count; i++) {
         var value = kind == NativeOpcode.Branch ? LLVMGetCondition(inst) : LLVMGetOperand(inst, i);
         var type = LLVMTypeOf(value);
-        if (!native_integer(type) && LLVMGetTypeKind(type) != TemporalPointerType) || LLVMIsUndef(value) != 0 || LLVMIsPoison(value) != 0 {
+        if native_value_width(b,type) == 0 || LLVMIsUndef(value) != 0 || LLVMIsPoison(value) != 0 {
             return native_refuse(b, inst);
         }
         var producer = backend_find(&t.sites, value);
         if producer == null && LLVMIsAInstruction(value) != null { return native_refuse(b, inst); }
-        var args: void*[3] = {t.session, producer ?? zero, native_word(b.builder, value, b.i64)};
+        var args: void*[3] = {t.session, producer ?? zero, native_word(b,value)};
         arg[i] = native_call(b.builder, t.operand, &args[0], 3);
     }
-    if kind == NativeOpcode.Scalar || kind == NativeOpcode.Load || kind == NativeOpcode.Store {
-        if kind == NativeOpcode.Scalar && !native_integer(LLVMTypeOf(inst)) && op != TemporalGEP { return native_refuse(b, inst); }
-        if kind == NativeOpcode.Scalar {
-            width = op == TemporalGEP ? convert(u64,b.pointer_bytes)*8 : convert(u64,LLVMGetIntTypeWidth(LLVMTypeOf(inst)));
+    if kind == NativeOpcode.Scalar || kind == NativeOpcode.Select || kind == NativeOpcode.Load || kind == NativeOpcode.Store {
+        if kind == NativeOpcode.Scalar || kind == NativeOpcode.Select {
+            width = convert(u64,native_value_width(b,LLVMTypeOf(inst)));
+            if width == 0 { return native_refuse(b,inst); }
         }
-        callback = native_thunk(b, inst, kind, count);
+        callback = native_site_block(t,inst,site,kind,count);
         LLVMPositionBuilderBefore(b.builder, LLVMGetNextInstruction(inst));
-        observed = native_word(b.builder, kind == NativeOpcode.Store ? LLVMGetOperand(inst, 0) : inst, b.i64);
+        observed = native_word(b,kind == NativeOpcode.Store ? LLVMGetOperand(inst,0) : inst);
     }
     if kind == NativeOpcode.Branch && count != 0 {
-        observed = native_word(b.builder, LLVMGetCondition(inst), b.i64);
+        observed = native_word(b,LLVMGetCondition(inst));
     }
     var args: void*[9] = {t.session, site, LLVMConstInt(b.i64, convert(u64,kind), 0), LLVMConstInt(b.i64,width,0),
         callback, observed, arg[0], arg[1], arg[2]};
@@ -247,7 +330,7 @@ fn native_opcode_lower(b: Backend*): bool {
     if error != null {
         var message = LLVMGetErrorMessage(error); backend_fail(b, message); LLVMDisposeErrorMessage(message); return false;
     }
-    var hooks: u8*[5] = {"tower_native_record_v1","tower_native_operand_v1","tower_native_step_v1","tower_native_global_v1","tower_native_sources_v1"};
+    var hooks: u8*[6] = {"tower_native_record_v1","tower_native_operand_v1","tower_native_step_v2","tower_native_global_v1","tower_native_sources_v1","tower_native_next_repair_v2"};
     foreach (var symbol in &hooks) {
         if LLVMGetNamedFunction(b.module, symbol) != null { backend_fail(b,"Reserved native opcode symbol"); return false; }
     }
@@ -274,10 +357,11 @@ fn native_opcode_lower(b: Backend*): bool {
         block = next;
     }
     LLVMDeleteFunction(entry);
+    native_repair_loop(&t,LLVMAddFunction(b.module,hooks[5],LLVMFunctionType(b.i32,&params[0],1,0)));
     LLVMPositionBuilderBefore(b.builder, instructions.data[0]);
     for (var g = LLVMGetFirstGlobal(b.module); g != null; g = LLVMGetNextGlobal(g)) {
         if LLVMGetInitializer(g) != null {
-            var args: void*[3] = {t.session,native_word(b.builder,g,b.i64),
+            var args: void*[3] = {t.session,native_word(b,g),
                 LLVMConstInt(b.i64,LLVMABISizeOfType(b.layout, LLVMGlobalGetValueType(g)),0)};
             native_call(b.builder,global,&args[0],3);
         }
@@ -287,5 +371,6 @@ fn native_opcode_lower(b: Backend*): bool {
     }
     if !native_opcode_sources(b,&instructions) { return false; }
     foreach (var inst in &t.replaced) { LLVMInstructionEraseFromParent(inst); }
+    if b.x64_gnu { scalar_float_finish_scopes(b); }
     return true;
 }

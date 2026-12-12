@@ -125,9 +125,14 @@ fn opcode_set_flags(r: TemporalOpcodeRepair*, id: usize, flags: u8): void {
     if row != null { row.flags = flags; }
 }
 
-fn opcode_candidate_value(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize): u64 {
+// Borrow until the next edit-table or history mutation.
+fn opcode_candidate_slot(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize): u64* {
     var row = opcode_edit_find(&r.edits,id);
-    return row != null && row.changed ? row.value : opcode_stored_value(h,id);
+    return row != null && row.changed ? &row.value : opcode_stored_slot(h,id);
+}
+
+fn opcode_candidate_value(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize): u64 {
+    return *opcode_candidate_slot(h,r,id);
 }
 
 fn opcode_queue(r: TemporalOpcodeRepair*, id: usize): void {

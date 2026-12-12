@@ -32,7 +32,7 @@ if [[ $suffix = wasm32 ]]; then
     members=(atoi.c.obj memcmp.c.obj strcmp.c.obj strlen.c.obj memcpy.c.obj memmove.c.obj memset.c.obj)
     (cd "$work/libc" && llvm-ar x "$archive" "${members[@]}")
 fi
-for fixture in bulk_expression parity; do
+for fixture in bulk_expression parity typed_blocks branch_arms; do
     base="$work/$fixture"
     source="scaffolding/tests/whole_program_${fixture}_fixture.tower"
     configured_work="$work/configured-$fixture"
@@ -44,18 +44,21 @@ for fixture in bulk_expression parity; do
     mv "$configured_work/retained.raw.ll" "$base.raw.ll"
     mv "$configured_work/retained.cells.ll" "$base.cells.ll"
     opt -passes=verify -disable-output "$base.cells.ll"
-    if [[ $fixture = bulk_expression ]]; then args=(parser 41 83 1); else args=(parity 12 14 1); fi
+    case "$fixture" in
+        bulk_expression) args=(parser 41 83 1);;
+        parity) args=(parity 12 14 1);;
+        typed_blocks) args=(typed);;
+        branch_arms) args=(streams);;
+    esac
+    # Rebind the oracle imports before compiling its private definitions for each platform.
+    sed -e 's/@tower_main(/@fresh_root(/g' -e 's/@platform_read(/@fresh_read(/g' \
+        -e 's/@platform_write(/@fresh_write(/g' -e 's/@tower_print(/@fresh_print(/g' "$base.plain.ll" |
+        opt -passes='internalize,globaldce' -internalize-public-api-list=fresh_root |
+        llc -filetype=obj -relocation-model=pic -o "$base.fresh.o"
     if [[ $suffix = linux-x64 ]]; then
-        llvm-objcopy --redefine-sym tower_main=fresh_root --redefine-sym platform_read=fresh_read \
-            --redefine-sym platform_write=fresh_write --redefine-sym tower_print=fresh_print "$base.plain.o" "$base.fresh.o"
         "$tc" --sysroot "$sdk" --link-executable "$work/check.o" --link "$base.o" --link "$base.fresh.o" --link "$work/runtime.o" -o "$base"
         "$base" "${args[@]}" > "$base.trace"
     else
-        # LLVM objcopy does not rename wasm symbols. Rebind the four oracle ABI
-        # symbols in the untouched ordinary module before object emission.
-        sed -e 's/@tower_main(/@fresh_root(/g' -e 's/@platform_read(/@fresh_read(/g' \
-            -e 's/@platform_write(/@fresh_write(/g' -e 's/@tower_print(/@fresh_print(/g' "$base.plain.ll" |
-            llc -filetype=obj -o "$base.fresh.o"
         wasm-ld --no-entry --initial-memory=8388608 --export=main --export=malloc --allow-undefined \
             "$work/check.o" "$base.o" "$base.fresh.o" "$work/runtime.o" "$work"/libc/*.obj -o "$base.wasm"
         node "$f/wasm_host.mjs" "$base.wasm" "${args[@]}" > "$base.trace"
@@ -67,7 +70,7 @@ if [[ $suffix = linux-x64 ]]; then
         echo "Swapped LLVM dispatch sites unexpectedly passed" >&2; exit 1
     fi
     grep -q 'Expected changed site to dispatch' "$work/wrong-dispatch.log"
-    for name in branch_arms heap_move; do
+    for name in loop_exit heap_move; do
         negative_work="$work/configured-$name"
         mkdir -p "$negative_work"
         if (cd "$negative_work" && TOWERC="$tc" TOWER_FIXTURE="$root/scaffolding/tests/whole_program_${name}_fixture.tower" \

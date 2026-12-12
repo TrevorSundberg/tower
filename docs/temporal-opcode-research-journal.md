@@ -219310,3 +219310,74 @@ The offline baker computes signed area and clips polygons in binary64. The runti
 The archived comparison against Tachyon Tactics `5dee413fc366e7fd30d2958c08d57198a05d19e8` recorded 289 generated polygons and lines. Their input SHA-256 was `2f48f29cc2ce9212e70d6658908887cea9957cf92eab40ff81f15513ecd1257b`. The signed areas, ordered vertices on either side, and second in-place clips occupied 160,232 bytes with SHA-256 `416320d3739f79b03370d8b0c1df3fb7692144f5ced62474ae768bd07bc776f9`. The Tower check reproduced the stream on Linux x64, ARM64 under QEMU, and WASI Preview 1. A native shared-library consumer and .NET 8 Cdecl bindings on Linux and Windows under Wine also reproduced it. A reversed-order export failed both native and managed checks. A separate partial-write mutation failed the short-capacity check. The pinned C# comparison ran on the former Intgine worker. No Unity Editor run or complete map-bake throughput comparison has been measured here.
 
 Compile `scaffolding/benchmarks/intgine/crude_port/bake_polygon_check.tower` and run it with `INTGINE_BAKE_POLYGON_INPUTS=1` or `INTGINE_BAKE_POLYGON_TRACE=1` to reproduce each stream. The ordinary Jenkins language stage also executes its numerical and ABI assertions. Convex merging, obstacle subtraction, portal connection, and end-to-end mesh serialization still require independent comparisons.
+
+## Typed compiled repair and selected writes
+
+The owner requested ordinary target types and one compiled entry that can
+execute multiple ready occurrences. On base `90233b676` the LLVM backend
+generated 49 functions for the bulk expression fixture. It now generates one
+switch in `tower.repair`. A scalar block reads its live inputs by reference,
+performs the original typed instruction and writes into candidate storage.
+The scheduler checks convergence and producer readiness after each scalar.
+It rebinds borrowed slots after updating the edit table. The original
+function can already have returned. The switch still runs for each site.
+Arbitrary chain fusion, direct successor jumps and a variable-sized value
+store remain open. Strict floating-point environment setup on x64 brackets
+the final generated instructions, including those in the repair entry.
+
+On Linux x64 and Wasm32 the same four fixtures exercised the bulk parser,
+parity, a 16-byte struct passed and returned by value, and a stream-selecting
+write. The struct edits covered signed zero, NaN canonicalization, wrapping
+integer addition, identical input and an edit at offset 12. Each revision's
+stdout and stderr matched a separate fresh object. LLVM optimized the old
+branch-arms rejection fixture to two selects. Its replacement checks that
+an edit to an inactive operand dispatches zero selects, a stream change
+preserves write identity and emits both coordinates, and undo restores the
+fresh streams. The loop-exit and heap fixtures retain rejection coverage for
+unsupported control and allocation. The original bulk parser site lists and
+the deliberately swapped-site negative test still pass.
+
+The frozen comparison used Release LLVM 19 on a Xeon Gold 6130, one thread
+pinned to CPU 2, 25 alternating pairs of fresh processes. Each process ran
+`bulk_expression parser 41 83 1`. The ordinary execution and initial recording
+are the first invocations in each process. All edit measurements use its
+retained session. Entries below are median wall / CPU microseconds.
+
+| Bulk parser operation | Per-site functions | Typed blocks |
+| --- | ---: | ---: |
+| Fresh ordinary execution | 10.3 / 8.2 | 10.9 / 8.7 |
+| Initial recording | 417.0 / 413.6 | 442.2 / 438.5 |
+| Left edit, 13 guest instructions | 103.5 / 101.1 | 109.7 / 107.2 |
+| Identical input, 0 guest instructions | 4.8 / 2.9 | 5.2 / 3.1 |
+| Broad edit, 35 guest instructions | 177.3 / 175.3 | 174.2 / 172.5 |
+| Undo of broad edit, 35 guest instructions | 170.6 / 168.5 | 165.2 / 163.1 |
+
+The row and edge receipts match. The left and broad edits changed three
+and nine memory bytes respectively. Both retained 34,000 bytes. Median peak
+RSS was 1,788 and 1,836 KiB. Single-thread execution has zero worker overlap.
+The guest object's text shrank from 7,444 to 6,220 bytes. Breakpoint counts
+across all parser revisions recorded 147 per-site calls previously, 88
+shared-entry calls now and 91 scheduler callbacks from inside the entry.
+The smaller object and fewer entry calls did not give a consistent latency
+improvement. Commands, GDB counts and raw samples are under
+`build/typed-repair/measure` in the Temporal qualification checkout.
+
+Separate unpublished work that combines this entry with Playground LLVM
+control repair exceeded the 15-minute gate. The full browser run exposed
+failures including an edited Base64 branch that rejoins inside the function.
+The emitted unoptimized Playground object reproduced the refusal on a
+seven-to-eight-byte edit. The proposed continuation still needs to connect
+new loop occurrences to retained consumers at an interior join. That wider
+candidate and its failed qualification are preserved in the Temporal
+`tower-fast-digest` checkout. Neither the fixed-path measurements above nor
+the native select fixture qualifies that continuation or compiler self-repair.
+
+The first isolated gate on tree `bd937fc7b18155a3498f1913fa9b3726038dd803`
+timed out at 900 seconds after 164 browser passes. ASan, TSan, native, WASI,
+bootstrap comparison, packaging and the Node suite completed. The Windows
+and Apple handoffs took 585 seconds, Node tests took 578 seconds and the
+longest browser case (editing the shader emitter with shipped and retained
+reads) took 504 seconds. The candidate remained uncommitted. The cold log
+and per-test checkpoints are in `build/typed-repair/qualification-cold.log`
+and `checkpoints-cold.log`. The next qualification integrates Intgine
+revision `06a944d64` and uses 16 physical cores on one NUMA node.
