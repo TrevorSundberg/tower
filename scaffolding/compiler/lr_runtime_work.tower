@@ -92,7 +92,7 @@ export fn lr_runtime_create_work_result(source: LRStates*, anchor: void*, count:
     *error = WorkBudgetError.Invalid;
     if source == null || source.analysis == null { return null; }
     var jobs: LRRuntimeTask*[WorkPoolMaximumCapacity];
-    if count == 0 || count > sizeof(decltype(jobs)) / sizeof(LRRuntimeTask*)
+    if count == 0 || count > countof(jobs)
         || count > source.states.length || anchor == null { return null; }
     var budget = compiler_world_work_budget(compiler_node_world(anchor));
     var graph: WorkGraph;

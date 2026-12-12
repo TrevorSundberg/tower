@@ -218884,3 +218884,22 @@ session fixture now includes a contextual statement. `tower-format`, both
 `tower-driver-formatting-direct` selections and the three `formatter-port`
 Node tests pass. The owner selections pass all their tests; their stale
 summary counts (22 and 16) fail as before.
+
+### countof in the parser tables and grammar emission
+
+Implemented on 2026-12-12: the Language-owned compiler files now say
+`countof(x)` where they spelled a fixed array's element count as
+`sizeof(decltype(x)) / sizeof(T)`. That is 17 sites in 8 files:
+`lr_analysis`, `lr_states`, the four LR work pools, `format_script_program`
+and `syntax_emission_lexical`. Each divisor was checked against its array's
+element type first, so the rewrite does not change any count. The other
+596 uses, in tests, tools, hosts, libraries, examples and benchmarks, are
+left to their owners.
+
+Evidence: compiled with the current pin from the old and new trees, 22 of
+the 23 parser, semantics, interpreter, evaluation, entity, host service and
+template units give identical disassembly once generic instance order,
+diagnostic offsets and alignment padding are normalized. The `entities`
+unit differs only in symbol names that embed the two checkouts' source
+paths. Compiling the `parser_work` unit to Foundation (`--jobs 1`) went
+from 37,232,701,883 to 37,130,004,019 instructions (-0.28%).

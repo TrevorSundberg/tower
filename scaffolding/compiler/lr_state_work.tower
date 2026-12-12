@@ -77,7 +77,7 @@ export fn lr_states_create_parallel_result(analysis: LRAnalysis*, anchor: void*,
     defer { if owner != null { entity_release(owner); } }
     var nodes: void*[WorkPoolMaximumCapacity];
     var jobs: LRStateTask*[WorkPoolMaximumCapacity];
-    if capacity > sizeof(decltype(jobs)) / sizeof(LRStateTask*) { *error = WorkBudgetError.Invalid; return null; }
+    if capacity > countof(jobs) { *error = WorkBudgetError.Invalid; return null; }
     var workers: ParserWorkers = default;
     defer parser_workers_close(&workers);
     var graph: WorkGraph;

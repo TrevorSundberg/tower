@@ -413,7 +413,7 @@ fn emission_suffix_candidates(value: SyntaxEmission*, words: vector(u8*)*, ids: 
     priorities[6] = "false";
     priorities[7] = "true";
     priorities[8] = "null";
-    var priority_count = sizeof(decltype(priorities)) / sizeof(u8*);
+    var priority_count = countof(priorities);
     var index: usize = 0;
     var ok = true;
     while index < priority_count {
@@ -473,7 +473,7 @@ export fn syntax_emission_completion_close_result(value: SyntaxEmission*, comple
         // Preserve the established bounded LR suffix-search policy.
         var path: usize[SyntaxSuffixCapacity];
         var size = lr_completion_suffix(completion, ids.data, ids.length, &path[0],
-            sizeof(decltype(path)) / sizeof(usize));
+            countof(path));
         *error = lr_completion_resource_error(completion);
         ok = size != lr_none();
         if ok {

@@ -77,7 +77,7 @@ fn lr_analysis_work_result(value: LRAnalysis*, anchor: void*, capacity: usize): 
     var nodes: void*[WorkPoolMaximumCapacity];
     var jobs: LRFirstTask*[WorkPoolMaximumCapacity];
     if value == null || anchor == null || capacity == 0
-        || capacity > sizeof(decltype(jobs)) / sizeof(LRFirstTask*)
+        || capacity > countof(jobs)
         || value.nonterminal_count > maxof(usize) / sizeof(LRFirstResult)
         || value.nonterminal_count > maxof(usize) / sizeof(work_vector(usize)) { return WorkBudgetError.Invalid; }
     var error = WorkBudgetError.None;

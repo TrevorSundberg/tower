@@ -30,11 +30,11 @@ struct LRState {
 fn lr_state_initial(state: LRState*, memory: WorkArena*): void {
     state.memory = memory;
     state.symbols.data = &state.initial_symbols[0];
-    state.symbols.capacity = sizeof(decltype(state.initial_symbols)) / sizeof(usize);
+    state.symbols.capacity = countof(state.initial_symbols);
     state.edges.data = &state.initial_edges[0];
-    state.edges.capacity = sizeof(decltype(state.initial_edges)) / sizeof(LRTransition);
+    state.edges.capacity = countof(state.initial_edges);
     state.actions.data = &state.initial_actions[0];
-    state.actions.capacity = sizeof(decltype(state.initial_actions)) / sizeof(LRAction);
+    state.actions.capacity = countof(state.initial_actions);
 }
 
 fn lr_state_vectors_dispose(state: LRState*): void {

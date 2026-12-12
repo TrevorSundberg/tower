@@ -89,7 +89,7 @@ fn script_validate(f: FormatEngine*, entity: void*, locals: ScriptLocals): u8* {
     }
     if !script_scalar(&n.type) { return "Script replay requires scalar values"; }
     var children: void*[6] = {n.left, n.right, n.value, n.target, n.body, n.otherwise};
-    for (var i: usize = 0; i < sizeof(decltype(children)) / sizeof(void*); i++) {
+    for (var i: usize = 0; i < countof(children); i++) {
         var reason = script_validate(f, children[i], locals); if reason != null { return reason; }
     }
     foreach (var item in &n.items) {

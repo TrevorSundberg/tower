@@ -289,7 +289,7 @@ owner: void*, graph: WorkGraph*, pool: WorkPool*, count: usize, error: WorkBudge
     *error = WorkBudgetError.Invalid;
     var jobs: LRLinkTask*[WorkPoolMaximumCapacity];
     if value == null || cache == null || pool == null || graph == null || count == 0
-        || count > pool.count || count > sizeof(decltype(jobs)) / sizeof(LRLinkTask*)
+        || count > pool.count || count > countof(jobs)
         || count > value.states.length || owner == null {
         return null;
     }
@@ -488,7 +488,7 @@ fn lr_propagation_waves_result(value: LRPropagation*, owner: void*, graph: WorkG
     var jobs: LRPropagationTask*[WorkPoolMaximumCapacity];
     var initialized: usize = 0;
     defer { for(var i: usize = 0; i < initialized; i++) { work_arena_dispose(&jobs[i].scratch); } }
-    if pool.count > sizeof(decltype(jobs)) / sizeof(LRPropagationTask*) { return WorkBudgetError.Invalid; }
+    if pool.count > countof(jobs) { return WorkBudgetError.Invalid; }
     while value.pending.length != 0 {
         targets.length = 0;
         // Keep the original pending queue intact until parallel admission is
@@ -685,7 +685,7 @@ fn lr_states_lalr_closure_parallel_result(value: LRStates*, constructs: bool, an
         return lr_states_lalr_result(value, constructs);
     }
     var jobs: LRClosureTask*[WorkPoolMaximumCapacity];
-    if capacity > sizeof(decltype(jobs)) / sizeof(LRClosureTask*)
+    if capacity > countof(jobs)
         || count > maxof(usize) / sizeof(LRItem) { return WorkBudgetError.Invalid; }
     var batches = count / LRClosureGrain;
     if batches == 0 {

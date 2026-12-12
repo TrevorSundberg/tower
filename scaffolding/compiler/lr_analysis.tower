@@ -972,12 +972,12 @@ export fn lr_items_close(value: LRAnalysis*, items: LRItems*, lookahead: bool): 
             lr_items_initial(&scratch.expanded);
             scratch.membership.initial = &scratch.initial_membership[0];
             scratch.membership.slots.data = scratch.membership.initial;
-            scratch.membership.slots.capacity = sizeof(decltype(scratch.initial_membership)) / sizeof(usize);
+            scratch.membership.slots.capacity = countof(scratch.initial_membership);
             scratch.expansion.initial = &scratch.initial_expansion[0];
             scratch.expansion.slots.data = scratch.expansion.initial;
-            scratch.expansion.slots.capacity = sizeof(decltype(scratch.initial_expansion)) / sizeof(usize);
+            scratch.expansion.slots.capacity = countof(scratch.initial_expansion);
             scratch.ranges.data = &scratch.initial_ranges[0];
-            scratch.ranges.capacity = sizeof(decltype(scratch.initial_ranges)) / sizeof(SymbolRange);
+            scratch.ranges.capacity = countof(scratch.initial_ranges);
         }
         var ranges = &scratch.ranges;
         var expanded = &scratch.expanded;
@@ -1157,9 +1157,9 @@ export fn lr_propagation_create_budget_result(count: usize, budget: WorkBudget*,
     for(var i: usize = 0; i < count; i++) {
         var node = &value.nodes[i];
         node.ranges.data = &node.initial_ranges[0];
-        node.ranges.capacity = sizeof(decltype(node.initial_ranges)) / sizeof(SymbolRange);
+        node.ranges.capacity = countof(node.initial_ranges);
         node.edges.data = &node.initial_edges[0];
-        node.edges.capacity = sizeof(decltype(node.initial_edges)) / sizeof(usize);
+        node.edges.capacity = countof(node.initial_edges);
     }
     *error = lr_reserve_result(&value.pending, count, budget);
     if *error != WorkBudgetError.None {

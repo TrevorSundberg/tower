@@ -1,94 +1,156 @@
-diff --git a/scaffolding/compiler/format_source.tower b/scaffolding/compiler/format_source.tower
-index 9709d98bb84425c595c929c808e682c2741d99e3..7300b9372718b19c09bdc7980a2e4e02992939f6 100644
---- a/scaffolding/compiler/format_source.tower
-+++ b/scaffolding/compiler/format_source.tower
-@@ -9,6 +9,8 @@ import format;
- import regex_lowering;
- import .library.vector;
- 
-+extern fn entity_child_name(entity: void*, index: usize): u8*;
-+
- // Temporary token positions/spacing flags derived from parser matches.
- // Comments come exclusively from the lexer; no second token grammar.
- // The checked sorted-input fast path replaces rescanning every comment for
-@@ -69,6 +71,9 @@ struct FormatToken {
-     ternary: bool; // The ':' of `c ? a : b`, spaced on both sides.
-     prefix: bool;
-     postfix: bool;
-+    // The last token of a captured operand. A `;` that ends a captured
-+    // statement, as in `var s: syntax(Statement) = x = 1;;`, keeps its line.
-+    captured: bool;
+diff --git a/scaffolding/compiler/format_script_program.tower b/scaffolding/compiler/format_script_program.tower
+index 78f7b318d9f3a8a5407e1789534eacd686363775..15663951928c796d79958490b0093e09831465fa 100644
+--- a/scaffolding/compiler/format_script_program.tower
++++ b/scaffolding/compiler/format_script_program.tower
+@@ -89,7 +89,7 @@ fn script_validate(f: FormatEngine*, entity: void*, locals: ScriptLocals): u8* {
+     }
+     if !script_scalar(&n.type) { return "Script replay requires scalar values"; }
+     var children: void*[6] = {n.left, n.right, n.value, n.target, n.body, n.otherwise};
+-    for (var i: usize = 0; i < sizeof(decltype(children)) / sizeof(void*); i++) {
++    for (var i: usize = 0; i < countof(children); i++) {
+         var reason = script_validate(f, children[i], locals); if reason != null { return reason; }
+     }
+     foreach (var item in &n.items) {
+diff --git a/scaffolding/compiler/lr_analysis.tower b/scaffolding/compiler/lr_analysis.tower
+index 95fedeab15a11779ead25d83927f826b98e73626..3f1d61f8badb52aec00ace376ad2f9e4c681a9ae 100644
+--- a/scaffolding/compiler/lr_analysis.tower
++++ b/scaffolding/compiler/lr_analysis.tower
+@@ -972,12 +972,12 @@ export fn lr_items_close(value: LRAnalysis*, items: LRItems*, lookahead: bool):
+             lr_items_initial(&scratch.expanded);
+             scratch.membership.initial = &scratch.initial_membership[0];
+             scratch.membership.slots.data = scratch.membership.initial;
+-            scratch.membership.slots.capacity = sizeof(decltype(scratch.initial_membership)) / sizeof(usize);
++            scratch.membership.slots.capacity = countof(scratch.initial_membership);
+             scratch.expansion.initial = &scratch.initial_expansion[0];
+             scratch.expansion.slots.data = scratch.expansion.initial;
+-            scratch.expansion.slots.capacity = sizeof(decltype(scratch.initial_expansion)) / sizeof(usize);
++            scratch.expansion.slots.capacity = countof(scratch.initial_expansion);
+             scratch.ranges.data = &scratch.initial_ranges[0];
+-            scratch.ranges.capacity = sizeof(decltype(scratch.initial_ranges)) / sizeof(SymbolRange);
++            scratch.ranges.capacity = countof(scratch.initial_ranges);
+         }
+         var ranges = &scratch.ranges;
+         var expanded = &scratch.expanded;
+@@ -1157,9 +1157,9 @@ export fn lr_propagation_create_budget_result(count: usize, budget: WorkBudget*,
+     for(var i: usize = 0; i < count; i++) {
+         var node = &value.nodes[i];
+         node.ranges.data = &node.initial_ranges[0];
+-        node.ranges.capacity = sizeof(decltype(node.initial_ranges)) / sizeof(SymbolRange);
++        node.ranges.capacity = countof(node.initial_ranges);
+         node.edges.data = &node.initial_edges[0];
+-        node.edges.capacity = sizeof(decltype(node.initial_edges)) / sizeof(usize);
++        node.edges.capacity = countof(node.initial_edges);
+     }
+     *error = lr_reserve_result(&value.pending, count, budget);
+     if *error != WorkBudgetError.None {
+diff --git a/scaffolding/compiler/lr_first_work.tower b/scaffolding/compiler/lr_first_work.tower
+index b414713483d8258d83e0b45b8748e322e96df006..c671abb51f1f65ee28e44a7169f7315503bae6c8 100644
+--- a/scaffolding/compiler/lr_first_work.tower
++++ b/scaffolding/compiler/lr_first_work.tower
+@@ -77,7 +77,7 @@ fn lr_analysis_work_result(value: LRAnalysis*, anchor: void*, capacity: usize):
+     var nodes: void*[WorkPoolMaximumCapacity];
+     var jobs: LRFirstTask*[WorkPoolMaximumCapacity];
+     if value == null || anchor == null || capacity == 0
+-        || capacity > sizeof(decltype(jobs)) / sizeof(LRFirstTask*)
++        || capacity > countof(jobs)
+         || value.nonterminal_count > maxof(usize) / sizeof(LRFirstResult)
+         || value.nonterminal_count > maxof(usize) / sizeof(work_vector(usize)) { return WorkBudgetError.Invalid; }
+     var error = WorkBudgetError.None;
+diff --git a/scaffolding/compiler/lr_runtime_work.tower b/scaffolding/compiler/lr_runtime_work.tower
+index e65b2dba4404ba6aca1d00a2ff16b26bdc5ab467..570cfe6bdfe7eb3e3fbd71bf64ab2422f03c08ba 100644
+--- a/scaffolding/compiler/lr_runtime_work.tower
++++ b/scaffolding/compiler/lr_runtime_work.tower
+@@ -92,7 +92,7 @@ export fn lr_runtime_create_work_result(source: LRStates*, anchor: void*, count:
+     *error = WorkBudgetError.Invalid;
+     if source == null || source.analysis == null { return null; }
+     var jobs: LRRuntimeTask*[WorkPoolMaximumCapacity];
+-    if count == 0 || count > sizeof(decltype(jobs)) / sizeof(LRRuntimeTask*)
++    if count == 0 || count > countof(jobs)
+         || count > source.states.length || anchor == null { return null; }
+     var budget = compiler_world_work_budget(compiler_node_world(anchor));
+     var graph: WorkGraph;
+diff --git a/scaffolding/compiler/lr_state_work.tower b/scaffolding/compiler/lr_state_work.tower
+index edb890ed37b9ea383cf0ad76050c3b3bc91d814b..1fc9d5e77d4cd02d7709901a617204bb304a3eac 100644
+--- a/scaffolding/compiler/lr_state_work.tower
++++ b/scaffolding/compiler/lr_state_work.tower
+@@ -77,7 +77,7 @@ export fn lr_states_create_parallel_result(analysis: LRAnalysis*, anchor: void*,
+     defer { if owner != null { entity_release(owner); } }
+     var nodes: void*[WorkPoolMaximumCapacity];
+     var jobs: LRStateTask*[WorkPoolMaximumCapacity];
+-    if capacity > sizeof(decltype(jobs)) / sizeof(LRStateTask*) { *error = WorkBudgetError.Invalid; return null; }
++    if capacity > countof(jobs) { *error = WorkBudgetError.Invalid; return null; }
+     var workers: ParserWorkers = default;
+     defer parser_workers_close(&workers);
+     var graph: WorkGraph;
+diff --git a/scaffolding/compiler/lr_states.tower b/scaffolding/compiler/lr_states.tower
+index 845ac35217bc580eab1efe44bd3160b7228a1d9e..824e8623379e13e40aa54a1d35b43bb25f8e388d 100644
+--- a/scaffolding/compiler/lr_states.tower
++++ b/scaffolding/compiler/lr_states.tower
+@@ -30,11 +30,11 @@ struct LRState {
+ fn lr_state_initial(state: LRState*, memory: WorkArena*): void {
+     state.memory = memory;
+     state.symbols.data = &state.initial_symbols[0];
+-    state.symbols.capacity = sizeof(decltype(state.initial_symbols)) / sizeof(usize);
++    state.symbols.capacity = countof(state.initial_symbols);
+     state.edges.data = &state.initial_edges[0];
+-    state.edges.capacity = sizeof(decltype(state.initial_edges)) / sizeof(LRTransition);
++    state.edges.capacity = countof(state.initial_edges);
+     state.actions.data = &state.initial_actions[0];
+-    state.actions.capacity = sizeof(decltype(state.initial_actions)) / sizeof(LRAction);
++    state.actions.capacity = countof(state.initial_actions);
  }
  
- fn format_symbolic(source: u8*, start: usize, end: usize): bool {
-@@ -139,6 +144,7 @@ comment: bool, pointer: bool, call: bool): void {
-         t.pointer = pointer;
-         t.call = call;
-         t.ternary = false;
-+        t.captured = false;
-         t.prefix = false;
-         t.postfix = false;
-         tokens.length = needed;
-@@ -160,6 +166,14 @@ fn format_word_end(source: u8*, previous: FormatToken*): bool {
-         || last >= *"a" && last <= *"z" || last >= *"A" && last <= *"Z";
- }
- 
-+fn format_child_named(entity: void*, index: usize, name: u8*): bool {
-+    var child = entity_child_name(entity, index);
-+    if child == null { return false; }
-+    var length: usize = 0;
-+    while child[length] != 0 { length++; }
-+    return format_equal(child, length, name);
-+}
-+
- fn format_tokens(f: FormatEngine*, entity: void*, source: u8*, tokens: work_vector(FormatToken)*,
- pointer: bool, call: bool): void {
-     var `match` = format_match(f, entity);
-@@ -193,6 +207,10 @@ pointer: bool, call: bool): void {
-         var opens = i != 0 && tokens.length > begin && format_word_end(source, &tokens.data[tokens.length - 1]);
-         var before = tokens.length;
-         format_tokens(f, entity_child_at(entity, i), source, tokens, pointer, opens);
-+        if `match`.rule == invalid && tokens.length > before && format_name_is(&`match`.label, "CoreSyntaxOperand")
-+            && format_child_named(entity, i, "tree") {
-+            tokens.data[tokens.length - 1].captured = true;
-+        }
-         // A ':' that follows a '?' among the same node's tokens is a ternary's.
-         if tokens.length == before + 1 {
-             var pushed = &tokens.data[before];
-@@ -391,7 +409,7 @@ comments: FormatComment*, comment_count: usize, ordered: bool): void {
-         if previous.end != previous.start {
-             if !close_empty {
-                 var semicolon = format_token_is(source, &previous, ";");
--                if parentheses != 0 {
-+                if parentheses != 0 || previous.captured {
-                     semicolon = false;
-                 }
-                 if entry.comment {
-diff --git a/scaffolding/compiler/syntax_session_format_inputs/range_for.expected b/scaffolding/compiler/syntax_session_format_inputs/range_for.expected
-index 0f03ba9da0c2e0643c49d45ee7f36ea42236aec1..8d135949e3435cb141bf4df77218e963c18a75d7 100644
---- a/scaffolding/compiler/syntax_session_format_inputs/range_for.expected
-+++ b/scaffolding/compiler/syntax_session_format_inputs/range_for.expected
-@@ -40,6 +40,11 @@ fn block(): syntax(CoreBlock) {
-     });
- }
- 
-+fn contextual(): syntax(Statement) {
-+    var s: syntax(Statement) = x = 1;;
-+    return s;
-+}
-+
- fn operators(a: i32, p: i32*): i32 {
-     return a - 1 + *p * 2 - -a + **&p;
- }
-diff --git a/scaffolding/compiler/syntax_session_format_inputs/range_for.tower b/scaffolding/compiler/syntax_session_format_inputs/range_for.tower
-index 4ee08139e8dbcfcc1204f063584e9389811e2e71..d2d696f0a3834c0a0788a235ae9832f28f937ead 100644
---- a/scaffolding/compiler/syntax_session_format_inputs/range_for.tower
-+++ b/scaffolding/compiler/syntax_session_format_inputs/range_for.tower
-@@ -5,6 +5,7 @@ fn bytes(value:u32):usize{return sizeof   value+sizeof * &value;}
- fn object(value:syntax(JsonTree)):bool{return value   is   syntax(JsonObject)&&!(value is syntax(JsonText));}
- fn statement():syntax(Statement){return syntax( Statement,return  1;);}
- fn block():syntax(CoreBlock){return syntax(CoreBlock,{var z:u32=3;print(z);});}
-+fn contextual():syntax(Statement){var s:syntax(Statement)=x=1;;return s;}
- fn operators(a:i32,p:i32*):i32{return a-1+ *p*2 - -a+**&p;}
- fn parens(a:i32,b:bool):i32{if b||(a==1){return(a+1)*2;}return operators (a,&a)-(a);}
- fn choose(a:i32,items:i32[2]):i32{var total=a>1?2:3;foreach(var & item in items){total+=item;}return total;}
+ fn lr_state_vectors_dispose(state: LRState*): void {
+diff --git a/scaffolding/compiler/lr_work.tower b/scaffolding/compiler/lr_work.tower
+index b059a2eb7e2655f97a8bf4147f0475a69268ed1d..00458226879e994479fac2de391e95cbae68c3d6 100644
+--- a/scaffolding/compiler/lr_work.tower
++++ b/scaffolding/compiler/lr_work.tower
+@@ -289,7 +289,7 @@ owner: void*, graph: WorkGraph*, pool: WorkPool*, count: usize, error: WorkBudge
+     *error = WorkBudgetError.Invalid;
+     var jobs: LRLinkTask*[WorkPoolMaximumCapacity];
+     if value == null || cache == null || pool == null || graph == null || count == 0
+-        || count > pool.count || count > sizeof(decltype(jobs)) / sizeof(LRLinkTask*)
++        || count > pool.count || count > countof(jobs)
+         || count > value.states.length || owner == null {
+         return null;
+     }
+@@ -488,7 +488,7 @@ fn lr_propagation_waves_result(value: LRPropagation*, owner: void*, graph: WorkG
+     var jobs: LRPropagationTask*[WorkPoolMaximumCapacity];
+     var initialized: usize = 0;
+     defer { for(var i: usize = 0; i < initialized; i++) { work_arena_dispose(&jobs[i].scratch); } }
+-    if pool.count > sizeof(decltype(jobs)) / sizeof(LRPropagationTask*) { return WorkBudgetError.Invalid; }
++    if pool.count > countof(jobs) { return WorkBudgetError.Invalid; }
+     while value.pending.length != 0 {
+         targets.length = 0;
+         // Keep the original pending queue intact until parallel admission is
+@@ -685,7 +685,7 @@ fn lr_states_lalr_closure_parallel_result(value: LRStates*, constructs: bool, an
+         return lr_states_lalr_result(value, constructs);
+     }
+     var jobs: LRClosureTask*[WorkPoolMaximumCapacity];
+-    if capacity > sizeof(decltype(jobs)) / sizeof(LRClosureTask*)
++    if capacity > countof(jobs)
+         || count > maxof(usize) / sizeof(LRItem) { return WorkBudgetError.Invalid; }
+     var batches = count / LRClosureGrain;
+     if batches == 0 {
+diff --git a/scaffolding/compiler/syntax_emission_lexical.tower b/scaffolding/compiler/syntax_emission_lexical.tower
+index 039b3a9fd6de2d1b3363c3599491a1d8c9cd3949..3376bd36d1801aed28b3c391480e55a359510d53 100644
+--- a/scaffolding/compiler/syntax_emission_lexical.tower
++++ b/scaffolding/compiler/syntax_emission_lexical.tower
+@@ -413,7 +413,7 @@ fn emission_suffix_candidates(value: SyntaxEmission*, words: vector(u8*)*, ids:
+     priorities[6] = "false";
+     priorities[7] = "true";
+     priorities[8] = "null";
+-    var priority_count = sizeof(decltype(priorities)) / sizeof(u8*);
++    var priority_count = countof(priorities);
+     var index: usize = 0;
+     var ok = true;
+     while index < priority_count {
+@@ -473,7 +473,7 @@ export fn syntax_emission_completion_close_result(value: SyntaxEmission*, comple
+         // Preserve the established bounded LR suffix-search policy.
+         var path: usize[SyntaxSuffixCapacity];
+         var size = lr_completion_suffix(completion, ids.data, ids.length, &path[0],
+-            sizeof(decltype(path)) / sizeof(usize));
++            countof(path));
+         *error = lr_completion_resource_error(completion);
+         ok = size != lr_none();
+         if ok {
