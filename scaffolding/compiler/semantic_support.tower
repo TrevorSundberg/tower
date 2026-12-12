@@ -611,7 +611,7 @@ fn sem_identifier(c: SemanticContext*, n: void*): u8* {
 }
 
 // A byte literal's token: b, then a quoted body. No identifier holds a quote.
-fn sem_byte_literal_text(text: u8*): bool { return text[0] == *"b" && text[1] == 39; }
+fn sem_byte_literal_text(text: u8*): bool { return text[0] == b'b' && text[1] == b'\''; }
 
 fn sem_literal(c: SemanticContext*, n: void*): bool {
     // Rich expressions can start with digits or '-'; that does not make the
@@ -649,7 +649,7 @@ fn sem_literal(c: SemanticContext*, n: void*): bool {
     }
     var text = sem_token_text(c, n);
     if text == null { return false; }
-    var step3 = sem_equal(text, "true") || sem_equal(text, "false") || sem_equal(text, "null") || text[0] == 39 || text[0] == 34 || text[0] == 45 || text[0] >= 48 && text[0] <= 57;
+    var step3 = sem_equal(text, "true") || sem_equal(text, "false") || sem_equal(text, "null") || text[0] == b'\'' || text[0] == b'"' || text[0] == b'-' || text[0] >= b'0' && text[0] <= b'9';
     return step3 || sem_byte_literal_text(text);
 }
 

@@ -463,10 +463,10 @@ fn sem_byte_literal(c: SemanticContext*, n: void*, text: u8*, value: FoundationN
     var byte: u64 = 0;
     for (var i: usize = 2; i + 1 < length; i++) {
         var current = text[i];
-        if current == 92 && i + 2 < length {
+        if current == b'\\' && i + 2 < length {
             i++;
             current = text[i];
-            current = current == *"n" ? 10 : current == *"r" ? 13 : current == *"t" ? 9 : current == *"0" ? 0 : current;
+            current = current == b'n' ? b'\n' : current == b'r' ? b'\r' : current == b't' ? b'\t' : current == b'0' ? b'\0' : current;
         }
         byte = convert(u64, current);
         bytes++;
@@ -645,7 +645,7 @@ fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType
                     sem_byte_literal(c, n, text, value, expected_type);
                     return n;
                 }
-                if text[0] == 39 || text[0] == 34 {
+                if text[0] == b'\'' || text[0] == b'"' {
                     value.kind = KString;
                     var step66 = sem_type_new(c, SU8, 1, null);
                     if !sem_ok(c) { return default; }
@@ -659,20 +659,10 @@ fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType
                             break;
                         }
                         var byte: u8 = text[i];
-                        if byte == 92 && i + 2 < length {
+                        if byte == b'\\' && i + 2 < length {
                             i++;
                             byte = text[i];
-                            if byte == 110 {
-                                byte = 10;
-                            } else {
-                                if byte == 114 {
-                                    byte = 13;
-                                } else {
-                                    if byte == 116 {
-                                        byte = 9;
-                                    }
-                                }
-                            }
+                            byte = byte == b'n' ? b'\n' : byte == b'r' ? b'\r' : byte == b't' ? b'\t' : byte;
                         }
                         sem_require(foundation_name_append(&value.name, byte));
                         i++;

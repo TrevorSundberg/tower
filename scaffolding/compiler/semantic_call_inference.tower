@@ -244,7 +244,7 @@ fn sem_infer_contextual(c: SemanticContext*, argument: void*): bool {
     var text = sem_tokens(c, sem_surface_unwrap(argument));
     if !sem_ok(c) { return default; }
     // bool/string have intrinsic types; integer literals and null use peers.
-    return !sem_equal(text, "true") && !sem_equal(text, "false") && text[0] != 34 && text[0] != 39;
+    return !sem_equal(text, "true") && !sem_equal(text, "false") && text[0] != b'"' && text[0] != b'\'';
 }
 
 // Bindings are ordinary FoundationType copies in query-local scratch. Serial

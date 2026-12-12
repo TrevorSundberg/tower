@@ -285,7 +285,7 @@ fn sem_declaration_type_projection(c: SemanticContext*, node: void*, depth: usiz
         var tail = sem_tokens(c, sem_member(node, "right"));
         if !sem_ok(c) { return default; }
         for(var i: usize = 0; tail[i] != 0; i++) {
-            if tail[i] != *"*" { return null; }
+            if tail[i] != b'*' { return null; }
             pointers++;
         }
     }

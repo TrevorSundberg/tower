@@ -28,7 +28,7 @@ extern fn syntax_revision_list_view(revision: FrontendRevision*, element: Syntax
 // A syntax type names a grammar rule or a lexer token of the revision, or a
 // list of either written with `*`: the node of a repeated capture.
 fn sem_syntax_view(revision: FrontendRevision*, name: u8*, length: usize): SyntaxRuleView* {
-    if length > 1 && name[length - 1] == *"*" {
+    if length > 1 && name[length - 1] == b'*' {
         return syntax_revision_list_view(revision, sem_syntax_view(revision, name, length - 1));
     }
     return syntax_revision_rule(revision, name, length) ?? syntax_revision_token_view(revision, name, length);
@@ -56,7 +56,7 @@ fn sem_syntax_token(view: SyntaxRuleView*): bool {
 // A list view keeps its element view in place of productions.
 fn sem_syntax_list_element(view: SyntaxRuleView*): SyntaxRuleView* {
     if view == null || view.count != 0 || view.alternatives == null || view.name_length < 2
-        || view.name[view.name_length - 1] != *"*" { return null; }
+        || view.name[view.name_length - 1] != b'*' { return null; }
     return bits(SyntaxRuleView*, view.alternatives);
 }
 
@@ -495,7 +495,7 @@ fn sem_syntax_member_rule(c: SemanticContext*, node: void*, rule: SyntaxRuleView
     if problem == null && selected.literal { problem = "' captures literal text; capture a grammar rule instead"; }
     if problem == null && child == null { problem = sem_cat(c, "' captures unknown syntax ", spelling); }
     // A repeated capture is one parser node whose ordered children are its items.
-    if problem == null && selected.repetition != 0 && selected.repetition != *"?" {
+    if problem == null && selected.repetition != 0 && selected.repetition != b'?' {
         child = syntax_revision_list_view(sem_syntax_revision(c, node), child);
         if child == null { problem = "' repeats an element without a list view"; }
     }

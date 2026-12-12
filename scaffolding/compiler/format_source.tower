@@ -110,7 +110,7 @@ fn format_symbolic(source: u8*, start: usize, end: usize): bool {
 // and so do dereferences, as in `**p`; formatting re-parses its result.
 fn format_merges(source: u8*, previous: FormatToken*, entry: FormatToken*): bool {
     var last = source[previous.end - 1];
-    return last == source[entry.start] && last != *"*";
+    return last == source[entry.start] && last != b'*';
 }
 
 fn format_operator_leaf(f: FormatEngine*, entity: void*, source: u8*): bool {
@@ -162,8 +162,8 @@ fn format_word_end(source: u8*, previous: FormatToken*): bool {
     if format_token_is(source, previous, "for") || format_token_is(source, previous, "foreach")
         || format_token_is(source, previous, "while") || format_token_is(source, previous, "if")
         || format_token_is(source, previous, "match") || format_token_is(source, previous, "return") { return false; }
-    return last == *")" || last == *"]" || last == *"_" || last >= *"0" && last <= *"9"
-        || last >= *"a" && last <= *"z" || last >= *"A" && last <= *"Z";
+    return last == b')' || last == b']' || last == b'_' || last >= b'0' && last <= b'9'
+        || last >= b'a' && last <= b'z' || last >= b'A' && last <= b'Z';
 }
 
 fn format_child_named(entity: void*, index: usize, name: u8*): bool {

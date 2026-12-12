@@ -139,7 +139,7 @@ fn syntax_session_spells(value: SyntaxSession*, start: usize, end: usize, text: 
 }
 
 fn syntax_session_identifier_byte(byte: u8): bool {
-    return byte >= *"a" && byte <= *"z" || byte >= *"A" && byte <= *"Z" || byte >= *"0" && byte <= *"9" || byte == *"_";
+    return byte >= b'a' && byte <= b'z' || byte >= b'A' && byte <= b'Z' || byte >= b'0' && byte <= b'9' || byte == b'_';
 }
 
 // `syntax(Rule, operand)` reads its operand with Rule. Where an expression may
@@ -148,8 +148,8 @@ fn syntax_session_operand_ready(value: SyntaxSession*): bool {
     if value.recognizer == null || value.pins.version == null || value.declaration { return false; }
     // Most reads stop here: the next word, after spaces, is not `syntax`.
     var at = value.cursor;
-    while at < value.source_length && (value.source[at] == *" " || value.source[at] == 9 || value.source[at] == 10 || value.source[at] == 13) { at++; }
-    if at < value.source_length && value.source[at] != *"/" {
+    while at < value.source_length && (value.source[at] == b' ' || value.source[at] == 9 || value.source[at] == 10 || value.source[at] == 13) { at++; }
+    if at < value.source_length && value.source[at] != b'/' {
         if !syntax_session_spells(value, at, at + 6, "syntax")
             || at + 6 < value.source_length && syntax_session_identifier_byte(value.source[at + 6]) { return false; }
     }
@@ -339,7 +339,7 @@ fn syntax_session_operand_tree(stream: ParserStream*, value: SyntaxSession*, nam
         defer vector_dispose(&message);
         var reason = parser_recognizer_get_error(bits(void*, recognizer));
         var length = syntax_text_length(reason);
-        if length != 0 && reason[length - 1] == *"." { length--; }
+        if length != 0 && reason[length - 1] == b'.' { length--; }
         var middle = speculative ? " in this syntax(" : " in the operand of syntax(";
         var after = speculative ? ") initializer" : ", ...)";
         var known = bytes_assign_text(&message, reason, length) && bytes_append(&message, middle, syntax_text_length(middle))

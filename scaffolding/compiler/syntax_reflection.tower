@@ -145,9 +145,9 @@ fn syntax_rule_listed(names: u8*, label: u8*): bool {
     while names[i] != 0 {
         var j: usize = 0;
         while label[j] != 0 && names[i + j] == label[j] { j++; }
-        if label[j] == 0 && (names[i + j] == 0 || names[i + j] == *" ") { return true; }
-        while names[i] != 0 && names[i] != *" " { i++; }
-        if names[i] == *" " { i++; }
+        if label[j] == 0 && (names[i + j] == 0 || names[i + j] == b' ') { return true; }
+        while names[i] != 0 && names[i] != b' ' { i++; }
+        if names[i] == b' ' { i++; }
     }
     return false;
 }
@@ -171,10 +171,10 @@ fn syntax_token_listed(root: CapturedSyntax*, id: u32, names: u8*): bool {
 // A rule the grammar names. The parser's own productions for repetitions and
 // groups have labels that are not identifiers.
 fn syntax_named_rule(label: u8*): bool {
-    if label == null || label[0] == 0 || label[0] >= *"0" && label[0] <= *"9" { return false; }
+    if label == null || label[0] == 0 || label[0] >= b'0' && label[0] <= b'9' { return false; }
     for (var i: usize = 0; label[i] != 0; i++) {
         var c = label[i];
-        if !(c >= *"a" && c <= *"z" || c >= *"A" && c <= *"Z" || c >= *"0" && c <= *"9" || c == *"_") { return false; }
+        if !(c >= b'a' && c <= b'z' || c >= b'A' && c <= b'Z' || c >= b'0' && c <= b'9' || c == b'_') { return false; }
     }
     return true;
 }

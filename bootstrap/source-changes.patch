@@ -1,203 +1,215 @@
+diff --git a/scaffolding/compiler/format_source.tower b/scaffolding/compiler/format_source.tower
+index 7300b9372718b19c09bdc7980a2e4e02992939f6..acea46296d5646c45f516caa38fa4c71ebd78eb9 100644
+--- a/scaffolding/compiler/format_source.tower
++++ b/scaffolding/compiler/format_source.tower
+@@ -110,7 +110,7 @@ fn format_symbolic(source: u8*, start: usize, end: usize): bool {
+ // and so do dereferences, as in `**p`; formatting re-parses its result.
+ fn format_merges(source: u8*, previous: FormatToken*, entry: FormatToken*): bool {
+     var last = source[previous.end - 1];
+-    return last == source[entry.start] && last != *"*";
++    return last == source[entry.start] && last != b'*';
+ }
+ 
+ fn format_operator_leaf(f: FormatEngine*, entity: void*, source: u8*): bool {
+@@ -162,8 +162,8 @@ fn format_word_end(source: u8*, previous: FormatToken*): bool {
+     if format_token_is(source, previous, "for") || format_token_is(source, previous, "foreach")
+         || format_token_is(source, previous, "while") || format_token_is(source, previous, "if")
+         || format_token_is(source, previous, "match") || format_token_is(source, previous, "return") { return false; }
+-    return last == *")" || last == *"]" || last == *"_" || last >= *"0" && last <= *"9"
+-        || last >= *"a" && last <= *"z" || last >= *"A" && last <= *"Z";
++    return last == b')' || last == b']' || last == b'_' || last >= b'0' && last <= b'9'
++        || last >= b'a' && last <= b'z' || last >= b'A' && last <= b'Z';
+ }
+ 
+ fn format_child_named(entity: void*, index: usize, name: u8*): bool {
+diff --git a/scaffolding/compiler/semantic_call_inference.tower b/scaffolding/compiler/semantic_call_inference.tower
+index 7547068fae1aa3a4c1f1033f96b2d2efceedbf59..a15f4c12e52b9a74515be1d01e684ef7cb602a04 100644
+--- a/scaffolding/compiler/semantic_call_inference.tower
++++ b/scaffolding/compiler/semantic_call_inference.tower
+@@ -244,7 +244,7 @@ fn sem_infer_contextual(c: SemanticContext*, argument: void*): bool {
+     var text = sem_tokens(c, sem_surface_unwrap(argument));
+     if !sem_ok(c) { return default; }
+     // bool/string have intrinsic types; integer literals and null use peers.
+-    return !sem_equal(text, "true") && !sem_equal(text, "false") && text[0] != 34 && text[0] != 39;
++    return !sem_equal(text, "true") && !sem_equal(text, "false") && text[0] != b'"' && text[0] != b'\'';
+ }
+ 
+ // Bindings are ordinary FoundationType copies in query-local scratch. Serial
+diff --git a/scaffolding/compiler/semantic_declarations.tower b/scaffolding/compiler/semantic_declarations.tower
+index 4b05166cabfe9cb3df23feed88da391f92994d0a..32cbb86c2b793d8dd68e3199151e31f0b50b0e56 100644
+--- a/scaffolding/compiler/semantic_declarations.tower
++++ b/scaffolding/compiler/semantic_declarations.tower
+@@ -285,7 +285,7 @@ fn sem_declaration_type_projection(c: SemanticContext*, node: void*, depth: usiz
+         var tail = sem_tokens(c, sem_member(node, "right"));
+         if !sem_ok(c) { return default; }
+         for(var i: usize = 0; tail[i] != 0; i++) {
+-            if tail[i] != *"*" { return null; }
++            if tail[i] != b'*' { return null; }
+             pointers++;
+         }
+     }
 diff --git a/scaffolding/compiler/semantic_support.tower b/scaffolding/compiler/semantic_support.tower
-index 31c429fdce1965725c0a508db12bf05fcb049956..6df3ec13b7fdf2a04a7ff436f342c1cc7f1843c1 100644
+index 6df3ec13b7fdf2a04a7ff436f342c1cc7f1843c1..180b07c6f022f0d7368ed1a63d1f874ac0b87d32 100644
 --- a/scaffolding/compiler/semantic_support.tower
 +++ b/scaffolding/compiler/semantic_support.tower
-@@ -610,6 +610,9 @@ fn sem_identifier(c: SemanticContext*, n: void*): u8* {
-     return text;
+@@ -611,7 +611,7 @@ fn sem_identifier(c: SemanticContext*, n: void*): u8* {
  }
  
-+// A byte literal's token: b, then a quoted body. No identifier holds a quote.
-+fn sem_byte_literal_text(text: u8*): bool { return text[0] == *"b" && text[1] == 39; }
-+
+ // A byte literal's token: b, then a quoted body. No identifier holds a quote.
+-fn sem_byte_literal_text(text: u8*): bool { return text[0] == *"b" && text[1] == 39; }
++fn sem_byte_literal_text(text: u8*): bool { return text[0] == b'b' && text[1] == b'\''; }
+ 
  fn sem_literal(c: SemanticContext*, n: void*): bool {
      // Rich expressions can start with digits or '-'; that does not make the
-     // whole expression an untyped literal. Only unwrap transparent/group nodes.
-@@ -647,7 +650,7 @@ fn sem_literal(c: SemanticContext*, n: void*): bool {
+@@ -649,7 +649,7 @@ fn sem_literal(c: SemanticContext*, n: void*): bool {
+     }
      var text = sem_token_text(c, n);
      if text == null { return false; }
-     var step3 = sem_equal(text, "true") || sem_equal(text, "false") || sem_equal(text, "null") || text[0] == 39 || text[0] == 34 || text[0] == 45 || text[0] >= 48 && text[0] <= 57;
--    return step3;
-+    return step3 || sem_byte_literal_text(text);
+-    var step3 = sem_equal(text, "true") || sem_equal(text, "false") || sem_equal(text, "null") || text[0] == 39 || text[0] == 34 || text[0] == 45 || text[0] >= 48 && text[0] <= 57;
++    var step3 = sem_equal(text, "true") || sem_equal(text, "false") || sem_equal(text, "null") || text[0] == b'\'' || text[0] == b'"' || text[0] == b'-' || text[0] >= b'0' && text[0] <= b'9';
+     return step3 || sem_byte_literal_text(text);
  }
  
- fn sem_unwrap(n: void*): void* {
+diff --git a/scaffolding/compiler/semantic_syntax_values.tower b/scaffolding/compiler/semantic_syntax_values.tower
+index 62b346916cca808fc9bfa8e9723b3b29af563cb3..e40dae3756966ef4babfa92d1241936d01f6df49 100644
+--- a/scaffolding/compiler/semantic_syntax_values.tower
++++ b/scaffolding/compiler/semantic_syntax_values.tower
+@@ -28,7 +28,7 @@ extern fn syntax_revision_list_view(revision: FrontendRevision*, element: Syntax
+ // A syntax type names a grammar rule or a lexer token of the revision, or a
+ // list of either written with `*`: the node of a repeated capture.
+ fn sem_syntax_view(revision: FrontendRevision*, name: u8*, length: usize): SyntaxRuleView* {
+-    if length > 1 && name[length - 1] == *"*" {
++    if length > 1 && name[length - 1] == b'*' {
+         return syntax_revision_list_view(revision, sem_syntax_view(revision, name, length - 1));
+     }
+     return syntax_revision_rule(revision, name, length) ?? syntax_revision_token_view(revision, name, length);
+@@ -56,7 +56,7 @@ fn sem_syntax_token(view: SyntaxRuleView*): bool {
+ // A list view keeps its element view in place of productions.
+ fn sem_syntax_list_element(view: SyntaxRuleView*): SyntaxRuleView* {
+     if view == null || view.count != 0 || view.alternatives == null || view.name_length < 2
+-        || view.name[view.name_length - 1] != *"*" { return null; }
++        || view.name[view.name_length - 1] != b'*' { return null; }
+     return bits(SyntaxRuleView*, view.alternatives);
+ }
+ 
+@@ -495,7 +495,7 @@ fn sem_syntax_member_rule(c: SemanticContext*, node: void*, rule: SyntaxRuleView
+     if problem == null && selected.literal { problem = "' captures literal text; capture a grammar rule instead"; }
+     if problem == null && child == null { problem = sem_cat(c, "' captures unknown syntax ", spelling); }
+     // A repeated capture is one parser node whose ordered children are its items.
+-    if problem == null && selected.repetition != 0 && selected.repetition != *"?" {
++    if problem == null && selected.repetition != 0 && selected.repetition != b'?' {
+         child = syntax_revision_list_view(sem_syntax_revision(c, node), child);
+         if child == null { problem = "' repeats an element without a list view"; }
+     }
 diff --git a/scaffolding/compiler/semantic_values.tower b/scaffolding/compiler/semantic_values.tower
-index c294cb8419a485ca20be1d5234dcd14331f331c5..bbc97004dfa6a20dd52b7b0f557f9b133983d3ef 100644
+index bbc97004dfa6a20dd52b7b0f557f9b133983d3ef..0fa7bfef2e6eeefc98e1c4d5d02c5951f1f72890 100644
 --- a/scaffolding/compiler/semantic_values.tower
 +++ b/scaffolding/compiler/semantic_values.tower
-@@ -455,6 +455,50 @@ fn sem_operand_impl(c: SemanticContext*, n: void*, expected_type: FoundationType
-     return sem_operand_leaf(c, n, expected_type);
- }
- 
-+// b'x' holds one byte's value: an integer literal whose type is the expected
-+// integer type, or u8. Its body uses the string escapes and \0.
-+fn sem_byte_literal(c: SemanticContext*, n: void*, text: u8*, value: FoundationNode*, expected_type: FoundationType*): void {
-+    var length = sem_length(text);
-+    var bytes: usize = 0;
-+    var byte: u64 = 0;
-+    for (var i: usize = 2; i + 1 < length; i++) {
-+        var current = text[i];
-+        if current == 92 && i + 2 < length {
-+            i++;
-+            current = text[i];
-+            current = current == *"n" ? 10 : current == *"r" ? 13 : current == *"t" ? 9 : current == *"0" ? 0 : current;
-+        }
-+        byte = convert(u64, current);
-+        bytes++;
-+    }
-+    if bytes == 0 {
-+        sem_fail(c, n, "A byte literal holds one byte; this one is empty");
-+        return;
-+    }
-+    if bytes != 1 {
-+        var count = sem_decimal(c, convert(u64, bytes));
-+        sem_fail(c, n, sem_cat(c, "A byte literal holds one byte, not ", sem_cat(c, count, "; use a string for longer text")));
-+        return;
-+    }
-+    if expected_type != null { sem_set_type(&value.type, expected_type); }
-+    else {
-+        var unsigned_byte = sem_type_new(c, SU8, 0, null);
-+        if !sem_ok(c) { return; }
-+        sem_set_type(&value.type, unsigned_byte);
-+    }
-+    if value.type.pointers != 0 || !semantic_integer(&value.type) {
-+        sem_fail(c, n, sem_cat(c, "A byte literal needs an integer type, not ", sem_type_name(c, &value.type)));
-+        return;
-+    }
-+    var limit = semantic_mask(&value.type);
-+    if semantic_signed(&value.type) { limit = limit / 2; }
-+    if byte > limit {
-+        sem_fail(c, n, sem_cat(c, "Byte literal out of range for ", sem_type_name(c, &value.type)));
-+        return;
-+    }
-+    value.bits = byte;
-+}
-+
- fn sem_literal_magnitude(c: SemanticContext*, node: void*, text: u8*): u64 {
-     var number: u64;
-     if !semantic_decimal_magnitude(text, &number) { sem_fail(c, node, "Integer literal out of range"); }
-@@ -597,6 +641,10 @@ fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType
-                     sem_fail(c, n, "null requires a pointer or function type");
+@@ -463,10 +463,10 @@ fn sem_byte_literal(c: SemanticContext*, n: void*, text: u8*, value: FoundationN
+     var byte: u64 = 0;
+     for (var i: usize = 2; i + 1 < length; i++) {
+         var current = text[i];
+-        if current == 92 && i + 2 < length {
++        if current == b'\\' && i + 2 < length {
+             i++;
+             current = text[i];
+-            current = current == *"n" ? 10 : current == *"r" ? 13 : current == *"t" ? 9 : current == *"0" ? 0 : current;
++            current = current == b'n' ? b'\n' : current == b'r' ? b'\r' : current == b't' ? b'\t' : current == b'0' ? b'\0' : current;
+         }
+         byte = convert(u64, current);
+         bytes++;
+@@ -645,7 +645,7 @@ fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType
+                     sem_byte_literal(c, n, text, value, expected_type);
+                     return n;
                  }
-             } else {
-+                if sem_byte_literal_text(text) {
-+                    sem_byte_literal(c, n, text, value, expected_type);
-+                    return n;
-+                }
-                 if text[0] == 39 || text[0] == 34 {
+-                if text[0] == 39 || text[0] == 34 {
++                if text[0] == b'\'' || text[0] == b'"' {
                      value.kind = KString;
                      var step66 = sem_type_new(c, SU8, 1, null);
-diff --git a/scaffolding/tests/byte_literals.expected b/scaffolding/tests/byte_literals.expected
-new file mode 100644
-index 0000000000000000000000000000000000000000..e14de9a81129a0a55fe83c95904d18a4a0ddd7ef
---- /dev/null
-+++ b/scaffolding/tests/byte_literals.expected
-@@ -0,0 +1,12 @@
-+97
-+true
-+39
-+92
-+0
-+66
-+true
-+126
-+true
-+42
-+25
-+113
-diff --git a/scaffolding/tests/byte_literals.tower b/scaffolding/tests/byte_literals.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..eea8a756e8a41d98c4e51f6dba3d45983cc74571
---- /dev/null
-+++ b/scaffolding/tests/byte_literals.tower
-@@ -0,0 +1,29 @@
-+import tower;
-+
-+// A byte literal is an integer literal spelled as one byte: u8 by default,
-+// or the integer type its context expects.
-+fn digit(c: u8): bool { return c >= b'0' && c <= b'9'; }
-+
-+fn value(text: u8*): u32 {
-+    var total: u32 = 0;
-+    for (var i: usize = 0; digit(text[i]); i++) { total = total * 10 + convert(u32, text[i] - b'0'); }
-+    return total;
-+}
-+
-+var text = "x42\n";
-+var newline = b'\n';
-+var wide: u32 = b'A';
-+var code: i32 = 104;
-+var small: i8 = b'~';
-+print(b'a');
-+print(newline == text[3]);
-+print(b'\'');
-+print(b'\\');
-+print(b'\0');
-+print(wide + 1);
-+print(code == b'h');
-+print(small);
-+print(digit(text[1]) && !digit(text[0]));
-+print(value(text + 1));
-+print(b'z' - b'a');
-+print(b'Q' | 32);
-diff --git a/scaffolding/tests/operator_inputs/byte_literal_empty.tower b/scaffolding/tests/operator_inputs/byte_literal_empty.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..b51a3874e6ac83f141f39341ab5b83c9648d4f03
---- /dev/null
-+++ b/scaffolding/tests/operator_inputs/byte_literal_empty.tower
-@@ -0,0 +1,4 @@
-+import tower;
-+
-+print(123);
-+var nothing = b'';
-diff --git a/scaffolding/tests/operator_inputs/byte_literal_float.tower b/scaffolding/tests/operator_inputs/byte_literal_float.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..f725424e747174b736e3f780373d97aaf4939b74
---- /dev/null
-+++ b/scaffolding/tests/operator_inputs/byte_literal_float.tower
-@@ -0,0 +1,4 @@
-+import tower;
-+
-+print(123);
-+var ratio: f32 = b'a';
-diff --git a/scaffolding/tests/operator_inputs/byte_literal_long.tower b/scaffolding/tests/operator_inputs/byte_literal_long.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..d363e15884aebf36648a8da2d15f5d1035bcac71
---- /dev/null
-+++ b/scaffolding/tests/operator_inputs/byte_literal_long.tower
-@@ -0,0 +1,4 @@
-+import tower;
-+
-+print(123);
-+var letters = b'ab';
-diff --git a/scaffolding/tests/operator_inputs/rejections_test.tower b/scaffolding/tests/operator_inputs/rejections_test.tower
-index 752da208e552745300969659da664b01350e38d9..5206390080e80128bdd16e2f78e5e8642ef74402 100644
---- a/scaffolding/tests/operator_inputs/rejections_test.tower
-+++ b/scaffolding/tests/operator_inputs/rejections_test.tower
-@@ -45,4 +45,10 @@ test() {
-     "A null-conditional scalar result must be consumed with ??; nullable scalar storage is not supported");
-     expect_rejection("operator_inputs/nonpointer_receiver",
-     "Null-conditional access requires a pointer receiver");
-+    expect_rejection("operator_inputs/byte_literal_long",
-+    "A byte literal holds one byte, not 2; use a string for longer text");
-+    expect_rejection("operator_inputs/byte_literal_empty",
-+    "A byte literal holds one byte; this one is empty");
-+    expect_rejection("operator_inputs/byte_literal_float",
-+    "A byte literal needs an integer type, not f32");
+                     if !sem_ok(c) { return default; }
+@@ -659,20 +659,10 @@ fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType
+                             break;
+                         }
+                         var byte: u8 = text[i];
+-                        if byte == 92 && i + 2 < length {
++                        if byte == b'\\' && i + 2 < length {
+                             i++;
+                             byte = text[i];
+-                            if byte == 110 {
+-                                byte = 10;
+-                            } else {
+-                                if byte == 114 {
+-                                    byte = 13;
+-                                } else {
+-                                    if byte == 116 {
+-                                        byte = 9;
+-                                    }
+-                                }
+-                            }
++                            byte = byte == b'n' ? b'\n' : byte == b'r' ? b'\r' : byte == b't' ? b'\t' : byte;
+                         }
+                         sem_require(foundation_name_append(&value.name, byte));
+                         i++;
+diff --git a/scaffolding/compiler/syntax_reflection.tower b/scaffolding/compiler/syntax_reflection.tower
+index 1c3f40e580a33aaad29d7c186ca4afd9b9234fe3..6082903c7ca2beb97c206e672ad4b6b1792b633b 100644
+--- a/scaffolding/compiler/syntax_reflection.tower
++++ b/scaffolding/compiler/syntax_reflection.tower
+@@ -145,9 +145,9 @@ fn syntax_rule_listed(names: u8*, label: u8*): bool {
+     while names[i] != 0 {
+         var j: usize = 0;
+         while label[j] != 0 && names[i + j] == label[j] { j++; }
+-        if label[j] == 0 && (names[i + j] == 0 || names[i + j] == *" ") { return true; }
+-        while names[i] != 0 && names[i] != *" " { i++; }
+-        if names[i] == *" " { i++; }
++        if label[j] == 0 && (names[i + j] == 0 || names[i + j] == b' ') { return true; }
++        while names[i] != 0 && names[i] != b' ' { i++; }
++        if names[i] == b' ' { i++; }
+     }
+     return false;
  }
-diff --git a/scaffolding/tower.tower b/scaffolding/tower.tower
-index 543af05b0aac3b3e07b2087e7c9f5d5935af632f..6a1f75394cebec5ee666801ad0af520287a01d0b 100644
---- a/scaffolding/tower.tower
-+++ b/scaffolding/tower.tower
-@@ -30,6 +30,11 @@ parse Statement = ';';
- parse Attribute = '[' $name:Identifier ']' | '[' $name:Identifier '(' $args:AttributeArguments ')' ']';
- parse TowerExpression = CoreLocation | CoreCall | Number | FloatNumber | String | 'true' | 'false' | 'null'
-                        | '(' $value:TowerComma ')';
-+// A byte literal spells one byte's value, as b'a' or b'\n'. Either quote
-+// delimits a string, so the prefix marks the byte; the checker reports text
-+// that is not exactly one byte.
-+[contextual][number] token ByteLiteral = /b'([^'\\\r\n]|\\[nrt0\\'"])*'/;
-+parse TowerExpression |= ByteLiteral;
- [precedence(150, left)] parse TowerPostfixOperator = '++' | '--';
- [precedence(150, left)] parse TowerExpression |= $left:TowerExpression TowerPostfixOperator;
- [precedence(140, right)] parse TowerPrefixOperator = '+' | '-' | '!' | '~' | '&' | '++' | '--' | 'not' | 'compl' | 'bitand';
+@@ -171,10 +171,10 @@ fn syntax_token_listed(root: CapturedSyntax*, id: u32, names: u8*): bool {
+ // A rule the grammar names. The parser's own productions for repetitions and
+ // groups have labels that are not identifiers.
+ fn syntax_named_rule(label: u8*): bool {
+-    if label == null || label[0] == 0 || label[0] >= *"0" && label[0] <= *"9" { return false; }
++    if label == null || label[0] == 0 || label[0] >= b'0' && label[0] <= b'9' { return false; }
+     for (var i: usize = 0; label[i] != 0; i++) {
+         var c = label[i];
+-        if !(c >= *"a" && c <= *"z" || c >= *"A" && c <= *"Z" || c >= *"0" && c <= *"9" || c == *"_") { return false; }
++        if !(c >= b'a' && c <= b'z' || c >= b'A' && c <= b'Z' || c >= b'0' && c <= b'9' || c == b'_') { return false; }
+     }
+     return true;
+ }
+diff --git a/scaffolding/compiler/syntax_session_scan.tower b/scaffolding/compiler/syntax_session_scan.tower
+index 315592a35fdb17cd1354fba61cf75cf0c6ac5ea4..80f9078a7a189698a5b9d7ba1252704d4c691df4 100644
+--- a/scaffolding/compiler/syntax_session_scan.tower
++++ b/scaffolding/compiler/syntax_session_scan.tower
+@@ -139,7 +139,7 @@ fn syntax_session_spells(value: SyntaxSession*, start: usize, end: usize, text:
+ }
+ 
+ fn syntax_session_identifier_byte(byte: u8): bool {
+-    return byte >= *"a" && byte <= *"z" || byte >= *"A" && byte <= *"Z" || byte >= *"0" && byte <= *"9" || byte == *"_";
++    return byte >= b'a' && byte <= b'z' || byte >= b'A' && byte <= b'Z' || byte >= b'0' && byte <= b'9' || byte == b'_';
+ }
+ 
+ // `syntax(Rule, operand)` reads its operand with Rule. Where an expression may
+@@ -148,8 +148,8 @@ fn syntax_session_operand_ready(value: SyntaxSession*): bool {
+     if value.recognizer == null || value.pins.version == null || value.declaration { return false; }
+     // Most reads stop here: the next word, after spaces, is not `syntax`.
+     var at = value.cursor;
+-    while at < value.source_length && (value.source[at] == *" " || value.source[at] == 9 || value.source[at] == 10 || value.source[at] == 13) { at++; }
+-    if at < value.source_length && value.source[at] != *"/" {
++    while at < value.source_length && (value.source[at] == b' ' || value.source[at] == 9 || value.source[at] == 10 || value.source[at] == 13) { at++; }
++    if at < value.source_length && value.source[at] != b'/' {
+         if !syntax_session_spells(value, at, at + 6, "syntax")
+             || at + 6 < value.source_length && syntax_session_identifier_byte(value.source[at + 6]) { return false; }
+     }
+@@ -339,7 +339,7 @@ fn syntax_session_operand_tree(stream: ParserStream*, value: SyntaxSession*, nam
+         defer vector_dispose(&message);
+         var reason = parser_recognizer_get_error(bits(void*, recognizer));
+         var length = syntax_text_length(reason);
+-        if length != 0 && reason[length - 1] == *"." { length--; }
++        if length != 0 && reason[length - 1] == b'.' { length--; }
+         var middle = speculative ? " in this syntax(" : " in the operand of syntax(";
+         var after = speculative ? ") initializer" : ", ...)";
+         var known = bytes_assign_text(&message, reason, length) && bytes_append(&message, middle, syntax_text_length(middle))

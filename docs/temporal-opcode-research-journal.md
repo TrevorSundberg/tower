@@ -218968,3 +218968,24 @@ The first qualification failed only in the linker handoffs, because the
 raw CLI and Mach-O images embed `tower.tower` source offsets. The seven
 `*-raw` digests in `macho-linker.sha256` now hold the values that run
 printed. The optimized digests are unchanged.
+
+### Byte literals in the checker, parser and formatter
+
+Implemented on 2026-12-12: the Language-owned compiler sources say `b'x'`
+where they loaded a byte from a one-character string literal (41 sites in
+`format_source`, `syntax_session_scan`, `syntax_reflection` and four
+`semantic_*` files). The checker's own literal code now spells its
+character codes as byte literals instead of numbers: quotes, `-`, digits,
+and the backslash, `n`, `r` and `t` of escapes. The test case directories
+keep `*"x"`, which they may exercise on purpose.
+
+Evidence: generated code is not identical. In `syntax_named_rule`, LLVM
+selected a different instruction order for the same comparisons, since
+the constants no longer come from loads. Behavior was compared directly
+instead, using the current pin and a compiler built from the new sources.
+For 369 programs (200 sampled tests, every rejection, operator and syntax
+fixture), Foundation, diagnostics, exit status and formatted source were
+the same, apart from one install path. The formatted source of 625 sampled
+repository files was the same. `core-static` and the byte literal fixture
+pass. Compiling the `parser_work` unit went from 37,483,785,799 to
+37,400,324,266 instructions (-0.22%).
