@@ -219722,3 +219722,59 @@ addresses. The operators Node test runs it at both widths and under LLVM.
 A Foundation-only program keeps comparing pointers as addresses.
 The seven raw linker image digests change with `tower.tower` and are
 refreshed from the qualification run's actual digests.
+
+### Implicit enum and narrowing conversions
+
+Implemented on 2026-12-12, removing the conversions that the widening
+change left explicit. Two families are applied as a plain `convert`, with
+no function each:
+
+- **Enum to integer.** An enum converts to its representation, and to any
+  integer that the prelude's lossless table reaches from that
+  representation. This includes an index: `table[kind]` converts the enum
+  to `usize`.
+- **Integer narrowing.** An integer converts to any other integer at a
+  value boundary, with `convert`'s range check.
+
+Integer to enum stays explicit, because a converted integer can name no
+member. Enum arithmetic and float to integer stay explicit too.
+
+A value boundary is any use other than an operator's operand, except the
+right side of a plain `=`; the check walks up through syntax wrappers. When
+an operation's operands are wider than the integer type expected of it, the
+operation checks its operands in their own type and its result narrows at
+the boundary. So `var sum: u8 = a + b;` adds two u32 values and then checks
+the sum. `a += b` with a u8 `a` and a u32 `b` stays an error.
+
+Placement: a family needs a declaration that covers many types. Templates
+cannot carry attributes yet ("Attributes on uninstantiated templates are not
+yet supported"). Declaring the 50 integer narrowings as marked functions in
+the prelude cost a two-line program 81M instructions (+2.9%). So these two
+families are checker rules stated in terms of the prelude's table and
+`convert`, rather than marked functions.
+
+Findings:
+
+- My first boundary check treated a unit-production `TowerExpression`
+  wrapper as a boundary, which let `a += b` narrow. A wrapper is now any
+  `TowerExpression` with no operator members and a single child.
+- The `enum_index` rejection fixture now compiles, by design. It is
+  replaced by `float_index`, which still rejects a floating index.
+- The first qualification failed five Node checks and the WASI lane. Each
+  one expected a narrowing to be rejected. The families now apply only in
+  modules that reach the Tower language module. Foundation source, such as
+  `import foundation;` with `a = b` from u32 to i32, still rejects, and so
+  does a Foundation `CoreBinary` operand. The Tower cases in those checks
+  (`default(u32)` into an i32, a template value argument, and core case 3)
+  now mismatch on a floating value instead.
+- The operator rejections for u64 to u32, i32 to u32 and i32 to usize are
+  removed. A new rejection keeps enum arithmetic explicit, with the message
+  "Enum values require a named member or an explicit conversion".
+
+Evidence: `tests/implicit_conversions.tower` adds enum indexing, enum to u64
+through usize and u32 widening, a narrowing return, a narrowed sum and a
+signed narrowing. It gives the same output in the interpreter, the fast
+interpreter, a native executable and a Foundation round trip. A separate
+probe that narrows 70000 to u8 traps with "Numeric conversion out of
+range" in the interpreter, the fast interpreter and the native executable.
+The staged rejection fixtures and the operator rejections pass.

@@ -336,7 +336,7 @@ fn execution_core_output(index: usize): u8* {
 
 fn execution_core_error(index: usize): u8* {
     if index == 3 {
-        return "Expected i32, got u32";
+        return "Expected i32, got f64";
     }
     if index == 8 {
         return "without returning";

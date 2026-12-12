@@ -1,5 +1,0 @@
-import tower;
-
-print(123);
-var wide: u64 = 300;
-var narrow: u32 = wide;

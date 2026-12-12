@@ -1,0 +1,5 @@
+import tower;
+// An enum index converts to usize; a floating index does not.
+var ratio: f32 = 1.0;
+var values: i32[2];
+print(values[ratio]);

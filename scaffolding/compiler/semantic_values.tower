@@ -154,6 +154,12 @@ fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
             return n;
         }
         var step49 = sem_get(value.right);
+        if step49.type.pointers == 0 && semantic_enum(&step49.type) {
+            // An enum index converts to usize as its representation would.
+            var converted = sem_implicit_convert(c, value.right, sem_type_new(c, SUSize, 0, null));
+            if converted != null { value.right = converted; step49 = sem_get(converted); }
+            if !sem_ok(c) { return n; }
+        }
         var step50 = semantic_integer(&step49.type);
         if semantic_enum(&step49.type) {
             step50 = false;

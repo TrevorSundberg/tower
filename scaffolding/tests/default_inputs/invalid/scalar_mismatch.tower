@@ -1,1 +1,1 @@
-import tower;var n:i32=default(u32);
+import tower;var n:i32=default(f32);

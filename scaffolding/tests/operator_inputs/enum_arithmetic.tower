@@ -1,0 +1,5 @@
+import tower;
+
+print(123);
+enum Kind: u32 { Zero, One }
+var next = Kind.One + 1;

@@ -484,6 +484,10 @@ fn sem_surface_binary(c: SemanticContext*, n: void*, left: void*, right: void*, 
     var input = expected_type;
     var infer = comparison;
     infer ||= input == null;
+    // An operation whose operands are wider than the expected integer type
+    // computes in their type; its result narrows at the value boundary.
+    infer ||= sem_implicit_narrowed_operation(c, left, input);
+    if !sem_ok(c) { return n; }
     if infer {
         var anchor = left;
         if sem_literal(c, left) {

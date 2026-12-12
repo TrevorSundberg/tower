@@ -1,5 +1,0 @@
-import tower;
-
-print(123);
-var small: i32 = 1;
-var index: usize = small;

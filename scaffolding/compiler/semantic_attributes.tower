@@ -244,13 +244,65 @@ fn sem_implicit_find(c: SemanticContext*, use: void*, from: FoundationType*, to:
     return found;
 }
 
+// An operand of an operator never narrows; a value that is stored, passed,
+// returned or assigned with `=` may. Syntax wrappers and grouping are skipped.
+fn sem_implicit_boundary(c: SemanticContext*, node: void*): bool {
+    var child = node;
+    var parent = entity_parent(node);
+    loop {
+        if parent == null { return true; }
+        var wrapper = sem_is(parent, "CoreOperand") || sem_is(parent, "CoreValue") || sem_is(parent, "CoreCallArgument")
+            || (sem_is(parent, "TowerExpression") || sem_is(parent, "TowerComma")) && sem_member(parent, "left") == null
+                && sem_member(parent, "right") == null && (sem_child_count(parent) == 1 || sem_member(parent, "value") == child);
+        if !wrapper { break; }
+        child = parent;
+        parent = entity_parent(parent);
+    }
+    // A Foundation binary operation's operands never narrow either.
+    if sem_is(parent, "CoreBinary") { return false; }
+    if !sem_is(parent, "TowerExpression") { return true; }
+    var left = sem_member(parent, "left");
+    var right = sem_member(parent, "right");
+    if left == null && right == null { return true; }
+    return right == child && sem_equal(sem_surface_operator(c, parent, left), "=");
+}
+
+fn sem_implicit_integer(type: FoundationType*): bool {
+    return type.pointers == 0 && semantic_integer(type) && !semantic_enum(type) && type.scalar != SBool;
+}
+
+// The families the prelude's table and `convert` define without a function
+// each: an enum converts to its representation and to every type that
+// representation converts to without loss; an integer narrows to another
+// integer at a value boundary, with convert's range check.
+fn sem_implicit_family(c: SemanticContext*, node: void*, from: FoundationType*, to: FoundationType*): bool {
+    // These families are Tower's: a module that does not reach the Tower
+    // language module, such as Foundation source, converts exactly as written.
+    if c.language_module == null || !sem_suggestion_reaches(c, sem_owner(c, node), c.language_module, true) { return false; }
+    if from.pointers == 0 && semantic_enum(from) && sem_implicit_integer(to) {
+        var representation = *from;
+        representation.record = null;
+        representation.denied_arithmetic = 0;
+        return semantic_type_equal(&representation, to) || sem_implicit_find(c, node, &representation, to) != null;
+    }
+    return sem_implicit_integer(from) && sem_implicit_integer(to) && sem_implicit_boundary(c, node);
+}
+
 // A checked value whose type differs from its expected type becomes the
-// argument of a call to the visible implicit conversion, if there is one.
-// The value keeps its own node; the returned call node takes its place.
+// argument of a call to the visible implicit conversion, if there is one,
+// or a convert for a family conversion. The value keeps its own node; the
+// returned node takes its place.
 fn sem_implicit_convert(c: SemanticContext*, node: void*, expected_type: FoundationType*): void* {
     var value = sem_get(node);
     if value == null || expected_type == null || !sem_ok(c) { return null; }
     var function = sem_implicit_find(c, node, &value.type, expected_type);
+    if function == null && sem_ok(c) && c.implicit_conversions != null && sem_implicit_family(c, node, &value.type, expected_type) {
+        var converted = sem_control_node(c, node, KConvert);
+        if converted == null { return null; }
+        sem_set_type(&sem_get(converted).type, expected_type);
+        sem_get(converted).value = node;
+        return converted;
+    }
     if function == null { return null; }
     var call = sem_control_node(c, node, KCall);
     if call == null { return null; }
@@ -271,6 +323,15 @@ fn sem_implicit_convert(c: SemanticContext*, node: void*, expected_type: Foundat
 fn sem_implicit_probe(node: void*): bool {
     node = sem_surface_unwrap(node);
     return sem_is(node, "CoreLocation") || sem_is(node, "CoreCall") || sem_is(node, "TowerInvoke") || sem_is(node, "CoreLoad");
+}
+
+fn sem_implicit_narrowed_operation(c: SemanticContext*, left: void*, expected_type: FoundationType*): bool {
+    if expected_type == null || c.implicit_conversions == null || !sem_implicit_integer(expected_type) || !sem_implicit_probe(left) { return false; }
+    if c.language_module == null || !sem_suggestion_reaches(c, sem_owner(c, left), c.language_module, true) { return false; }
+    var probed = sem_operand(c, left, null);
+    if !sem_ok(c) || probed == null { return false; }
+    var type = &sem_get(probed).type;
+    return sem_implicit_integer(type) && !semantic_type_equal(type, expected_type) && sem_implicit_find(c, left, type, expected_type) == null;
 }
 
 fn sem_implicit_operands(c: SemanticContext*, operator: void*, right: void*, left_type: FoundationType*): FoundationType* {

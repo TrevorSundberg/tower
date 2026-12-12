@@ -26,8 +26,9 @@ There are no C-style integer promotions: an operation keeps its operands' type.
 A value does convert implicitly where it keeps every value, as `u8` to `u32`
 or `u16` to `i32`, through the conversions the type prelude declares (see
 [implicit conversions](tower.md#implicit-conversions)); a mixed-width operation
-computes in the wider type. Narrowing and sign changes that can lose a value
-need `convert`. Unconstrained integer literals still
+computes in the wider type. Narrowing and sign changes convert implicitly only
+where a value is stored, passed or returned, with `convert`'s range check, and
+never inside an operation. Unconstrained integer literals still
 default to i32, while declarations, parameters and typed peers constrain literals.
 `convert` checks the destination's range, including signedness; `bits` reinterprets
 equal-width storage. Floating conversions use the existing strict runtime and

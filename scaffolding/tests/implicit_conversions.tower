@@ -3,7 +3,7 @@ import tower;
 // A value converts implicitly to the type its use expects when the type
 // prelude declares that conversion. Each keeps every value, so narrower
 // integers widen, unsigned integers widen to wider signed ones, usize widens
-// to u64 and small integers and f32 become f64.
+// to u64 and small integers and f32 become f64. Enums and narrowing follow.
 fn total(count: u64): u64 { return count * 2; }
 fn widen(value: u16): usize { return value; }
 fn scale(value: f64): f64 { return value / 4.0; }
@@ -44,3 +44,24 @@ var accumulated: u64 = 0;
 accumulated = narrow;
 accumulated += byte;
 print(accumulated);
+
+// An enum converts to its representation and to whatever that widens to,
+// including an index.
+enum Kind: u32 { Zero, One, Two }
+fn position(kind: Kind): usize { return kind; }
+var table: i32[3] = {10, 20, 30};
+var chosen = Kind.Two;
+var as_u64: u64 = Kind.One;
+print(table[chosen]);
+print(position(Kind.One) + as_u64);
+
+// An integer narrows where a value is stored, passed or returned, with
+// convert's range check. An operation computes in its operands' type and
+// its result narrows.
+fn low(value: u64): u8 { return value; }
+fn narrowed_sum(a: u32, b: u32): u8 { var sum: u8 = a + b; return sum; }
+var negative: i64 = -5;
+var small_signed: i16 = negative;
+print(low(200));
+print(narrowed_sum(100, 55));
+print(small_signed);

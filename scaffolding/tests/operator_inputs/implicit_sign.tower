@@ -1,5 +1,0 @@
-import tower;
-
-print(123);
-var count: i32 = -1;
-var size: u32 = count;

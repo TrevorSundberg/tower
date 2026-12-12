@@ -5,7 +5,7 @@ test() {
     assert(rejected("tests/template_inputs/invalid/unknown_argument", 105), "unknown argument");
     assert(rejected("tests/template_inputs/invalid/type_as_value", 107), "type as value");
     assert(rejected("tests/template_inputs/invalid/number_as_type", 73), "number as type");
-    assert(rejected("tests/template_inputs/invalid/value_type", 85), "value type");
+    assert(rejected("tests/template_inputs/invalid/value_type", 87), "value type");
     assert(rejected("tests/template_inputs/invalid/duplicate_parameter", 40), "duplicate parameter");
     assert(rejected("tests/template_inputs/invalid/recursive_layout", 48), "recursive layout");
     assert(rejected("tests/template_inputs/invalid/recursive_call", 0), "recursive call");

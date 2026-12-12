@@ -12,7 +12,7 @@ fn execution_core_source(index: usize): u8* {
         return "import tower; var a: i32; var p: i32*; var q: i32*; p = &a; q = p; *q = 42; print(a);";
     }
     if index == 3 {
-        return "import tower; var a: i32; var b: u32; a = b;";
+        return "import tower; var a: i32; var b: f64; a = b;";
     }
     if index == 4 {
         return "import tower; var a: i32; var stop: bool; a = 0; loop { a = a + 1; stop = a == 4; if stop { break; } } print(a);";

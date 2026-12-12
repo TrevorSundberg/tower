@@ -710,10 +710,23 @@ which keeps every value on every target, where `usize` is 32 or 64 bits:
 | `i32` | `i64`, `f64` |
 | `f32` | `f64` |
 
-Everything else still spells `convert`: narrowing such as `u64` to `u32`, a
-signed value to an unsigned type such as `i32` to `usize`, `u64` or `usize`
-to `f64`, and floating to integer. The diagnostic is unchanged,
-`Expected u32, got u64; use an explicit conversion`.
+Two families follow from that table and `convert` without a function each:
+
+- An enum converts to its representation and to every type the table widens
+  that representation to, so `table[kind]` and `var n: u64 = Kind.One;`
+  need no conversion. Enum arithmetic and an integer to an enum stay
+  explicit, since a converted integer can name no member.
+- An integer converts to any other integer where a value is stored, passed,
+  returned or assigned with `=`, with `convert`'s range check: a value out
+  of range traps with `Numeric conversion out of range`. An operand of an
+  operator never narrows; when an operation's operands are wider than the
+  integer type expected of it, it computes in their type and its result
+  narrows, so `var sum: u8 = a + b;` adds two `u32` values and checks the
+  sum.
+
+Floating values still spell `convert` to become integers, as do `u64` and
+`usize` to become `f64`; the diagnostic is
+`Expected i64, got f64; use an explicit conversion`.
 
 ```tower
 fn total(count: u64): u64 { return count * 2; }
@@ -782,8 +795,10 @@ An enum is a nominal type with an explicit built-in integer representation.
 Members start at zero or follow the previous discriminant. Explicit signed
 discriminants are supported; duplicate names/values and overflow are errors.
 Use `State.Idle` in values and match patterns. Equality requires the same enum
-type. Integer conversion is explicit; arithmetic/indexing requires conversion
-to an integer first. Members are values, not addressable variables.
+type. An enum converts implicitly to its representation and to wider integers,
+including as an index (see [implicit conversions](#implicit-conversions));
+arithmetic and integer-to-enum conversion stay explicit. Members are values,
+not addressable variables.
 
 Foundation preserves the enum's identity, representation and members with explicit
 discriminants. Tower adds omitted discriminants above that spelling. Explicit

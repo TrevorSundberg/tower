@@ -6,7 +6,13 @@ with the platform `sha256sum` command and returns the compiler path. There is
 no installer, unpacking step, bootstrap cache or Python dependency on this path.
 `TOWER_BOOTSTRAP_COMPILER` remains an explicit development override.
 
-The Linux x64 development pin compares a `u8*` with a string literal by
+The Linux x64 development pin converts enums to integers and narrows
+integers at value boundaries with a range check. Two successive LLVM 19
+builds produced identical distributions, and a clean successor built by the
+packaged pin matched them. The compiler SHA-256 is
+`f69822c4be19d07da649166d008da3aff55d65302c8a14b64e35a40229aeac5b`.
+
+The preceding Linux x64 development pin compares a `u8*` with a string literal by
 content and emits the Tower language module's functions only when called.
 The second LLVM 19 build's runtime IR differed from the first's only in
 local names, which follow function indices, because the first build's
