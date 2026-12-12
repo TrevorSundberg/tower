@@ -7,6 +7,10 @@
     import "arbitrary-path.tower";
 //         ^^^^^^^^^^^^^^^^^^^^^^ string.quoted.double.tower
 
+    [implicit] fn widen(value: u8): u16 { return convert(u16, value); }
+//   ^^^^^^^^ constant.language.tower
+//                ^^^^^ - constant.language.tower
+
     export fn sum(count: i32): i32 {
 //  ^^^^^^ storage.modifier.tower
 //         ^^ storage.type.function.tower

@@ -37,6 +37,11 @@ var void: type = empty_type();
 /* This representation takes its width from the explicit target description.*/
 var usize: type = address_type();
 
+/* Implicit conversions, each keeping every value; see docs/tower.md.*/
+struct ImplicitConversion {
+    lossless: bool;
+}
+
 fn exchange(n: u32): u32 {
     var a: u32 = 1;
     var b: u32 = 2;

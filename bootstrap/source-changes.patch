@@ -1,72 +1,875 @@
-diff --git a/scaffolding/compiler/semantic_module_cases/browser/open_imports.tower b/scaffolding/compiler/semantic_module_cases/browser/open_imports.tower
-index 789667b7d121e21e29867b100413ec342c26fda5..5fdb7dc5a532fd5ff49a6249a2b196ef4fdd6d2b 100644
---- a/scaffolding/compiler/semantic_module_cases/browser/open_imports.tower
-+++ b/scaffolding/compiler/semantic_module_cases/browser/open_imports.tower
-@@ -19,7 +19,7 @@ test() {
-     assert(scope_rejects("twins/open_ambiguous.tower", "Ambiguous imported name 'helper'; use an import alias",
-         "main.tower", "helper()"), "Ambiguity is diagnosed at the use");
-     assert(both_outputs("twins/local_override.tower", "twins/local_override.expected"), "Local function shadows open imports");
--    assert(scope_rejects("twins/alias_hidden.tower", "Unknown function 'helper'", "main.tower", "helper()"),
-+    assert(scope_rejects("twins/alias_hidden.tower", "Unknown function 'helper'; did you mean 'left.helper'?", "main.tower", "helper()"),
-         "An aliased import keeps its declarations qualified");
-     assert(scope_rejects("twins/missing_member.tower", "Unknown function 'left.missing'", "main.tower", "left.missing()"),
-         "Missing qualified member");
-diff --git a/scaffolding/compiler/semantic_modules.tower b/scaffolding/compiler/semantic_modules.tower
-index 564b71a3933ad29ed3ba62b11d2ab73574037f0b..5cb416b3e28691edf0641be6cb31cbd9c7c21b93 100644
---- a/scaffolding/compiler/semantic_modules.tower
-+++ b/scaffolding/compiler/semantic_modules.tower
-@@ -495,6 +495,24 @@ fn sem_suggestion_text(c: SemanticContext*, s: SemanticSuggestion*): u8* {
-     return sem_cat(c, "; did you mean '", sem_cat(c, s.text, "'?"));
+diff --git a/scaffolding/compiler/semantic_attributes.tower b/scaffolding/compiler/semantic_attributes.tower
+index af57158e41f21418df26a9abf4e44acfea6ec745..b90e5818319e1fd0b3530df089c7049f7d966957 100644
+--- a/scaffolding/compiler/semantic_attributes.tower
++++ b/scaffolding/compiler/semantic_attributes.tower
+@@ -10,6 +10,8 @@ import semantic_support;
+ import semantic_expressions;
+ import semantic_evaluation;
+ import semantic_evaluation_aggregates;
++import semantic_modules;
++import semantic_work_ids;
+ import .library.vector;
+ 
+ // Declaration identity remains the original function/type/variable parse node.
+@@ -56,6 +58,10 @@ fn sem_attributes_check(c: SemanticContext*): void {
+                 }
+             }
+             if !sem_ok(c) { break; }
++            // The checker consumes a conversion marker. Canonical Foundation
++            // spells each conversion as a call, so its functions carry none.
++            if sem_implicit_check(c, attribute, target) { continue; }
++            if !sem_ok(c) { break; }
+             if !sem_push_checked(c, &target.attributes, attribute) { return; }
+         }
+         if !sem_ok(c) { break; }
+@@ -115,6 +121,160 @@ fn sem_metadata_literal(c: SemanticContext*, node: void*, expected_type: Foundat
+     return node;
  }
  
-+// An import with an alias keeps its declarations qualified. When one binds
-+// the exact name, the suggestion is the qualified spelling, as `left.helper`.
-+fn sem_suggest_aliased(c: SemanticContext*, s: SemanticSuggestion*, tables: SemanticTable**, count: usize, owner: void*): void {
-+    if s.text != null || owner == null { return; }
-+    for (var i = 0 .. sem_child_count(owner)) {
-+        var alias = sem_import_alias(owner, i);
-+        if alias[0] == 0 { continue; }
-+        var link = sem_import_link(c, sem_child(owner, i));
-+        if link == null { continue; }
-+        for (var k = 0 .. count) {
-+            if sem_owned(tables[k], link.module, s.name) != null {
-+                s.text = sem_cat(c, alias, sem_cat(c, ".", s.name));
-+                return;
-+            }
++// An implicit conversion is an ordinary one-parameter function marked with an
++// ImplicitConversion value of the type prelude. The prelude spells that value
++// as metadata, `[init(ImplicitConversion, { lossless: true })]`, which is also
++// the canonical Foundation spelling; in Tower, `[implicit]` spells it as the
++// initializer `init(ImplicitConversion) { lossless: true }`. Before
++// declarations are checked, the coordinator records each function with such
++// an attribute; a lookup resolves the spelled type for a candidate whose
++// types match, so module initializers and bodies see the same set.
++fn sem_implicit_spelling(c: SemanticContext*, attribute: void*): void* {
++    var value = sem_surface_unwrap(sem_member(attribute, "value"));
++    var marker = sem_is(value, "CoreMetadataValue") || sem_is(value, "TowerInitializer");
++    while !marker && sem_child_count(value) >= 1 {
++        value = sem_surface_unwrap(sem_child(value, 0));
++        marker = sem_is(value, "CoreMetadataValue") || sem_is(value, "TowerInitializer");
++    }
++    return marker && sem_member(value, "type") != null ? value : null;
++}
++
++// The marker type is the ImplicitConversion struct of the type prelude, the
++// module that binds the primitive type names; a struct of that spelling in
++// another module is a different type and marks nothing.
++fn sem_implicit_prelude_marker(c: SemanticContext*): void* {
++    var owners: void*[4] = default;
++    var count = sem_text_owners(c.types, "usize", &owners[0], countof(owners));
++    if count > countof(owners) { count = countof(owners); }
++    for (var i = 0 .. count) {
++        var record = sem_owned(c.types, owners[i], "ImplicitConversion");
++        if record != null { return record; }
++    }
++    return null;
++}
++
++fn sem_implicit_marker_type(c: SemanticContext*, type: FoundationType*): bool {
++    return c.implicit_marker != null && type.pointers == 0 && type.scalar == SStruct && type.record == c.implicit_marker;
++}
++
++fn sem_implicit_named_type(c: SemanticContext*, type: void*): bool {
++    var name = sem_member(type, "name");
++    if type == null || name == null || !sem_is(name, "CoreTypeName") || sem_member(name, "base") != null { return false; }
++    var record = sem_resolve(c, c.types, name, sem_identifier(c, name));
++    return sem_ok(c) && record != null && record == c.implicit_marker;
++}
++
++fn sem_implicit_marked(c: SemanticContext*, spelling: void*): bool {
++    return sem_implicit_named_type(c, sem_member(spelling, "type"));
++}
++
++// Candidates are pairs of a declaration and its marker value.
++fn sem_implicit_collect(c: SemanticContext*): void {
++    if c.attribute_sources == null || !sem_ok(c) { return; }
++    c.implicit_marker = sem_implicit_prelude_marker(c);
++    if c.implicit_marker == null { return; }
++    foreach(var wrapper in c.attribute_sources) {
++        var declaration = sem_child(sem_member(wrapper, "declaration"), 0);
++        if !sem_is(declaration, "CoreFunction") { continue; }
++        var attributes = sem_collect(c, sem_member(wrapper, "attributes"), "Attribute");
++        if !sem_ok(c) { return; }
++        foreach(var attribute in attributes) {
++            var call = sem_implicit_spelling(c, attribute);
++            if call == null { continue; }
++            if c.implicit_conversions == null { c.implicit_conversions = sem_list(c); }
++            if !sem_push_checked(c, c.implicit_conversions, declaration) || !sem_push_checked(c, c.implicit_conversions, call) { return; }
 +        }
++        if !sem_ok(c) { return; }
 +    }
 +}
 +
- // The suggestion for an unknown function, local or type at this name node.
- fn sem_suggest_callable(c: SemanticContext*, node: void*, name: u8*): u8* {
-     var s = sem_suggestion_begin(name);
-@@ -502,19 +520,27 @@ fn sem_suggest_callable(c: SemanticContext*, node: void*, name: u8*): u8* {
-     sem_suggest_table(c, &s, c.functions, owner, false);
-     sem_suggest_table(c, &s, c.templates, owner, false);
-     sem_suggest_table(c, &s, c.type_functions, owner, false);
-+    var tables: SemanticTable*[3] = {c.functions, c.templates, c.type_functions};
-+    sem_suggest_aliased(c, &s, &tables[0], countof(tables), owner);
-     return sem_suggestion_text(c, &s);
++fn sem_implicit_candidate(c: SemanticContext*, subject: void*): bool {
++    if c.implicit_conversions == null { return false; }
++    for (var i: usize = 0; i < c.implicit_conversions.length; i += 2) {
++        if c.implicit_conversions.data[i] == subject { return true; }
++    }
++    return false;
++}
++
++// Attribute checking validates the shape of each marked declaration: one
++// value in and one out. The canonical form of an aggregate result, a
++// trailing pointer parameter, is accepted too, for Foundation written with
++// the marker; a conversion lookup only matches a function of one value.
++fn sem_implicit_check(c: SemanticContext*, attribute: void*, target: FoundationNode*): bool {
++    if !sem_implicit_marker_type(c, &sem_get(attribute).type) { return false; }
++    var returns = target.type.pointers != 0 || target.type.scalar != SVoid;
++    var shaped = target.kind == KFunction && target.parameters.length == 1 && returns;
++    if target.kind == KFunction && target.parameters.length == 2 && !returns {
++        var result = sem_get(target.parameters.data[1]).type;
++        result.pointers--;
++        shaped = sem_get(target.parameters.data[1]).type.pointers == 1 && semantic_aggregate(&result);
++    }
++    if !shaped { sem_fail(c, attribute, "An implicit conversion must be a function of one value that returns a value"); }
++    return shaped;
++}
++
++// The conversion from one exact type to another that the use site reaches
++// through imports without an alias, as it reaches the prelude's types.
++fn sem_implicit_find(c: SemanticContext*, use: void*, from: FoundationType*, to: FoundationType*): void* {
++    if c.implicit_conversions == null { return null; }
++    var owner = sem_owner(c, use);
++    var found: void* = null;
++    for (var i: usize = 0; i < c.implicit_conversions.length; i += 2) {
++        var function = c.implicit_conversions.data[i];
++        var signature = sem_get(function);
++        if signature == null || signature.kind != KFunction || signature.parameters.length != 1 { continue; }
++        if !semantic_type_equal(&signature.type, to) || !semantic_type_equal(&sem_get(signature.parameters.data[0]).type, from) { continue; }
++        if !sem_implicit_marked(c, c.implicit_conversions.data[i + 1]) { continue; }
++        if !sem_suggestion_reaches(c, owner, sem_owner(c, function), true) { continue; }
++        if found != null {
++            sem_fail(c, use, sem_cat(c, "Ambiguous implicit conversion from ", sem_cat(c, sem_type_name(c, from),
++                sem_cat(c, " to ", sem_type_name(c, to)))));
++            return null;
++        }
++        found = function;
++    }
++    return found;
++}
++
++// A checked value whose type differs from its expected type becomes the
++// argument of a call to the visible implicit conversion, if there is one.
++// The value keeps its own node; the returned call node takes its place.
++fn sem_implicit_convert(c: SemanticContext*, node: void*, expected_type: FoundationType*): void* {
++    var value = sem_get(node);
++    if value == null || expected_type == null || !sem_ok(c) { return null; }
++    var function = sem_implicit_find(c, node, &value.type, expected_type);
++    if function == null { return null; }
++    var call = sem_control_node(c, node, KCall);
++    if call == null { return null; }
++    var result = sem_get(call);
++    result.binding = function;
++    sem_query_input(c, function, convert(u32, SemanticQuery.Declaration));
++    sem_set_type(&result.type, expected_type);
++    if !sem_push_checked(c, &result.items, node) { return null; }
++    return call;
++}
++
++// Operands of a binary operator share the type of the left one, unless the
++// left one converts implicitly to the type of the right one. A narrower value
++// on either side then widens, so `small < large` and `large < small` agree.
++// Checking keeps an operand's types, so only a right operand whose type its
++// context cannot change is checked first: a name, field, element, call or
++// load. Literals inside arithmetic still take their type from the left.
++fn sem_implicit_probe(node: void*): bool {
++    node = sem_surface_unwrap(node);
++    return sem_is(node, "CoreLocation") || sem_is(node, "CoreCall") || sem_is(node, "TowerInvoke") || sem_is(node, "CoreLoad");
++}
++
++fn sem_implicit_operands(c: SemanticContext*, operator: void*, right: void*, left_type: FoundationType*): FoundationType* {
++    if right == null || c.implicit_conversions == null || left_type.pointers != 0 || !sem_implicit_probe(right) { return left_type; }
++    if !semantic_integer(left_type) && !semantic_float(left_type) { return left_type; }
++    var other = sem_operand(c, right, null);
++    if !sem_ok(c) || other == null { return left_type; }
++    var right_type = &sem_get(other).type;
++    if semantic_type_equal(left_type, right_type) || sem_implicit_find(c, operator, left_type, right_type) == null { return left_type; }
++    return right_type;
++}
++
+ fn sem_metadata_publish(node: void*): void {
+     var value = sem_get(node);
+     if !semantic_aggregate(&value.type) { return; }
+diff --git a/scaffolding/compiler/semantic_body_work.tower b/scaffolding/compiler/semantic_body_work.tower
+index 272b64a4e0ea67c6e1cc89971748a8077420c53a..f5999ce859a5f8073770f1d5af6614452cfbfd1b 100644
+--- a/scaffolding/compiler/semantic_body_work.tower
++++ b/scaffolding/compiler/semantic_body_work.tower
+@@ -2,6 +2,7 @@ import tower;
+ import .library.work_budget_types;
+ import semantic_declaration_types;
+ import semantic_context_types;
++import semantic_attributes;
+ import semantic_evaluation_types;
+ import compiler_kernel;
+ import semantic_context;
+@@ -97,6 +98,9 @@ export fn sem_bodies_admitted(c: SemanticContext*): usize {
+ fn sem_body_needed(c: SemanticContext*, subject: void*): bool {
+     if entity_component_get(subject, c.body_demands) != null { return true; }
+     if generic_origin(c.generics, subject) != null { return false; }
++    // An implicit conversion no call demands is not checked, lowered or
++    // emitted, so a program carries only the conversions it uses.
++    if sem_implicit_candidate(c, subject) { return false; }
+     var function = sem_get(subject);
+     if function.external || function.exported || function.type.scalar != SType
+         || function.type.pointers != 0 || function.parameters.length == 0 { return true; }
+diff --git a/scaffolding/compiler/semantic_context_types.tower b/scaffolding/compiler/semantic_context_types.tower
+index fbe40cef741c147b9765f70320548342bac89c40..336f888e34482b990b6138fbfb2427b716c18853 100644
+--- a/scaffolding/compiler/semantic_context_types.tower
++++ b/scaffolding/compiler/semantic_context_types.tower
+@@ -233,5 +233,9 @@ struct SemanticContext {
+     flow_count: usize;
+     flow_dependencies: vector(void*);
+     attribute_sources: vector(void*)*;
++    // Functions marked as implicit conversions with their marker values, and
++    // the type prelude's ImplicitConversion struct that identifies them.
++    implicit_conversions: vector(void*)*;
++    implicit_marker: void*;
+     shader: SemanticShaderProtocol;
+ }
+diff --git a/scaffolding/compiler/semantic_declarations.tower b/scaffolding/compiler/semantic_declarations.tower
+index 02722f34299d6b9b94ccf66eeb97666ee9216eed..15382634283f3857baaa44d72c108aaa9a27339f 100644
+--- a/scaffolding/compiler/semantic_declarations.tower
++++ b/scaffolding/compiler/semantic_declarations.tower
+@@ -459,7 +459,33 @@ fn sem_declaration_named_type(node: void*): bool {
+         && (sem_member(node, "base") == null || sem_member(node, "field") != null);
  }
  
- fn sem_suggest_value(c: SemanticContext*, node: void*, name: u8*): u8* {
-     var s = sem_suggestion_begin(name);
-     sem_suggest_scopes(c, &s);
--    sem_suggest_table(c, &s, c.globals, sem_owner(c, node), false);
-+    var owner = sem_owner(c, node);
-+    sem_suggest_table(c, &s, c.globals, owner, false);
-+    var tables: SemanticTable*[1] = {c.globals};
-+    sem_suggest_aliased(c, &s, &tables[0], countof(tables), owner);
-     return sem_suggestion_text(c, &s);
++// A value may convert through any implicit conversion it reaches, so a value
++// declaration is checked after each conversion's signature is published.
++// Type bindings are excluded: conversion signatures read them. A conversion
++// that is used records its own read, so a published signature needs no edge.
++fn sem_declaration_converts(c: SemanticContext*, result: SemanticDeclaration*): bool {
++    return c.implicit_conversions != null && (result.expression || sem_is(result.subject, "CoreDeclare"))
++        && !sem_type_binding(c, result.subject);
++}
++
++fn sem_declaration_conversion_pending(c: SemanticContext*, result: SemanticDeclaration*, index: usize): usize {
++    var query = sem_declaration_query(c, c.implicit_conversions.data[index]);
++    if query == 0 || query == result.query || work_task(&c.queries, query).state == WorkState.Succeeded { return 0; }
++    return query;
++}
++
++fn sem_declaration_conversions_waiting(c: SemanticContext*, result: SemanticDeclaration*): usize {
++    if !sem_declaration_converts(c, result) { return 0; }
++    for (var i: usize = 0; i < c.implicit_conversions.length; i += 2) {
++        var query = sem_declaration_conversion_pending(c, result, i);
++        if query != 0 { sem_declaration_input(c, result, query); return query; }
++    }
++    return 0;
++}
++
+ fn sem_declaration_waiting(c: SemanticContext*, result: SemanticDeclaration*, layout: void**): usize {
++    var conversion = sem_declaration_conversions_waiting(c, result);
++    if conversion != 0 { return conversion; }
+     var subject = result.subject;
+     *layout = null;
+     // A contextual aggregate initializer can inspect its destination fields
+@@ -637,6 +663,12 @@ fn sem_declaration_dependencies(c: SemanticContext*, subject: void*, result: Sem
+     vector_init(DeclarationScan, &scan);
+     defer vector_dispose(DeclarationScan, &scan);
+     sem_declaration_roots(c, result, &scan);
++    if sem_declaration_converts(c, result) {
++        for (var i: usize = 0; i < c.implicit_conversions.length; i += 2) {
++            var query = sem_declaration_conversion_pending(c, result, i);
++            if query != 0 { sem_declaration_input(c, result, query); }
++        }
++    }
+     if result.constructor == null && sem_function_syntax(subject) {
+         var parameters = &sem_get(subject).parameters;
+         for(var i: usize = 0; i < parameters.length; ++i) {
+diff --git a/scaffolding/compiler/semantic_expressions.tower b/scaffolding/compiler/semantic_expressions.tower
+index e08d2909e1a8a0dcea0f349b1b8be2bb565beba1..dfb630a8c6b42ee1a8115a233b9262a0d1be0469 100644
+--- a/scaffolding/compiler/semantic_expressions.tower
++++ b/scaffolding/compiler/semantic_expressions.tower
+@@ -10,6 +10,7 @@ import semantic_types;
+ import semantic_layout;
+ import semantic_values;
+ import semantic_syntax_values;
++import semantic_attributes;
+ import .library.work_budget_types;
+ 
+ // Transient surface classifications on the same entities. These are eliminated
+@@ -83,6 +84,8 @@ fn sem_surface_expected(c: SemanticContext*, n: void*, expected_type: Foundation
+     }
+     if expected_type != null {
+         if !semantic_type_equal(&value.type, expected_type) {
++            var converted = sem_implicit_convert(c, n, expected_type);
++            if converted != null || !sem_ok(c) { return converted ?? n; }
+             sem_fail(c, n, sem_cat(c, "Expected ", sem_cat(c, sem_type_name(c, expected_type),
+             sem_cat(c, ", got ", sem_type_name(c, &value.type)))));
+         }
+@@ -455,7 +458,8 @@ fn sem_surface_binary(c: SemanticContext*, n: void*, left: void*, right: void*,
+         if !sem_ok(c) {
+             return n;
+         }
+-        input = &sem_get(known).type;
++        input = sem_implicit_operands(c, n, anchor == left ? right : null, &sem_get(known).type);
++        if !sem_ok(c) { return n; }
+     }
+     value.left = sem_operand(c, left, input);
+     if !sem_ok(c) {
+diff --git a/scaffolding/compiler/semantic_module_cases/browser/conversions.tower b/scaffolding/compiler/semantic_module_cases/browser/conversions.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..10e9a7f464d4a6de3f28a665d328b748593e52eb
+--- /dev/null
++++ b/scaffolding/compiler/semantic_module_cases/browser/conversions.tower
+@@ -0,0 +1,28 @@
++import scopes;
++
++// A user module marks its own implicit conversion as the prelude marks the
++// primitive ones. It applies through an open import, not through an alias;
++// two visible conversions between one pair of types are ambiguous, a marked
++// function must take one value, and a marker type spelled like the prelude's
++// in another module marks nothing.
++fn use_units(): void {
++    scope_reset();
++    scope_file("units/length.tower", "conversions/units/length.tower");
++    scope_file("units/extra.tower", "conversions/units/extra.tower");
++    scope_file("units/shape.tower", "conversions/units/shape.tower");
++    scope_file("units/impostor.tower", "conversions/units/impostor.tower");
++}
++
++test() {
++    use_units();
++    assert(both_outputs("conversions/open.tower", "conversions/open.expected"), "A module's conversion applies through an open import");
++    assert(foundation_output("conversions/open.tower", "conversions/open.expected"), "Canonical Foundation keeps the conversion calls");
++    assert(scope_rejects("conversions/aliased.tower", "Expected Meters, got f64; use an explicit conversion", "main.tower", "half"),
++        "An aliased import keeps its conversions out of scope");
++    assert(scope_rejects("conversions/ambiguous.tower", "Ambiguous implicit conversion from f64 to Meters", "main.tower", "half"),
++        "Two visible conversions are ambiguous");
++    assert(scope_rejects("conversions/shape.tower", "An implicit conversion must be a function of one value that returns a value",
++        "units/shape.tower", "[implicit]"), "A conversion takes exactly one value");
++    assert(scope_rejects("conversions/impostor.tower", "Expected Feet, got f64; use an explicit conversion", "main.tower", "half"),
++        "Only the prelude's marker type marks a conversion");
++}
+diff --git a/scaffolding/compiler/semantic_module_cases/conversions/aliased.tower b/scaffolding/compiler/semantic_module_cases/conversions/aliased.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..8d51db9723d8d39200b40c4c470de56491fa2c20
+--- /dev/null
++++ b/scaffolding/compiler/semantic_module_cases/conversions/aliased.tower
+@@ -0,0 +1,5 @@
++import tower;
++import units.length as length;
++
++var half: f64 = 0.5;
++var span: length.Meters = half;
+diff --git a/scaffolding/compiler/semantic_module_cases/conversions/ambiguous.tower b/scaffolding/compiler/semantic_module_cases/conversions/ambiguous.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..c5c107d84e1c098f09f72c163d7de7f158dad2f3
+--- /dev/null
++++ b/scaffolding/compiler/semantic_module_cases/conversions/ambiguous.tower
+@@ -0,0 +1,6 @@
++import tower;
++import units.length;
++import units.extra;
++
++var half: f64 = 0.5;
++var span: Meters = half;
+diff --git a/scaffolding/compiler/semantic_module_cases/conversions/impostor.tower b/scaffolding/compiler/semantic_module_cases/conversions/impostor.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..81f9fa0ab08178225ad008fa11bd3050a7e4ccde
+--- /dev/null
++++ b/scaffolding/compiler/semantic_module_cases/conversions/impostor.tower
+@@ -0,0 +1,5 @@
++import tower;
++import units.impostor;
++
++var half: f64 = 0.5;
++var span: Feet = half;
+diff --git a/scaffolding/compiler/semantic_module_cases/conversions/open.expected b/scaffolding/compiler/semantic_module_cases/conversions/open.expected
+new file mode 100644
+index 0000000000000000000000000000000000000000..3228b3077640f955a3f2f7310f0f915417dcc4db
+--- /dev/null
++++ b/scaffolding/compiler/semantic_module_cases/conversions/open.expected
+@@ -0,0 +1,2 @@
++10
++7
+diff --git a/scaffolding/compiler/semantic_module_cases/conversions/open.tower b/scaffolding/compiler/semantic_module_cases/conversions/open.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..507963cb22d7fe45956f5d4b88095e927b311b8d
+--- /dev/null
++++ b/scaffolding/compiler/semantic_module_cases/conversions/open.tower
+@@ -0,0 +1,11 @@
++import tower;
++import units.length;
++
++// The module's conversion applies where it is imported without an alias,
++// beside the prelude's widening of u8 to u64.
++var half: f64 = 0.5;
++var span: Meters = half;
++var small: u8 = 7;
++var count: u64 = small;
++print(convert(i32, total(half, span) * 10.0));
++print(count);
+diff --git a/scaffolding/compiler/semantic_module_cases/conversions/shape.tower b/scaffolding/compiler/semantic_module_cases/conversions/shape.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..5dbbbebbff3d37a5fa0280db44b9de438352466a
+--- /dev/null
++++ b/scaffolding/compiler/semantic_module_cases/conversions/shape.tower
+@@ -0,0 +1,4 @@
++import tower;
++import units.shape;
++
++print(1);
+diff --git a/scaffolding/compiler/semantic_module_cases/conversions/units/extra.tower b/scaffolding/compiler/semantic_module_cases/conversions/units/extra.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..58f32440b8581a9fc14f8cd2e66ee613c5ea4c27
+--- /dev/null
++++ b/scaffolding/compiler/semantic_module_cases/conversions/units/extra.tower
+@@ -0,0 +1,4 @@
++import tower;
++import length;
++
++[implicit] fn also_meters(value: f64): Meters { return { value: value * 2.0 }; }
+diff --git a/scaffolding/compiler/semantic_module_cases/conversions/units/impostor.tower b/scaffolding/compiler/semantic_module_cases/conversions/units/impostor.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..82df8012b2a036c36e54b003531d402676045c23
+--- /dev/null
++++ b/scaffolding/compiler/semantic_module_cases/conversions/units/impostor.tower
+@@ -0,0 +1,7 @@
++import tower;
++
++// A struct spelled like the prelude's marker is a different type, so this
++// metadata, the form [implicit] spells, marks no conversion.
++struct ImplicitConversion { lossless: bool; }
++struct Feet { value: f64; }
++[init(ImplicitConversion, { lossless: true })] fn feet(value: f64): Feet { return { value: value }; }
+diff --git a/scaffolding/compiler/semantic_module_cases/conversions/units/length.tower b/scaffolding/compiler/semantic_module_cases/conversions/units/length.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..81828511f8c43c6b7a6907a7a521138f39e29aec
+--- /dev/null
++++ b/scaffolding/compiler/semantic_module_cases/conversions/units/length.tower
+@@ -0,0 +1,6 @@
++import tower;
++
++// A user module declares an implicit conversion with the prelude's marker.
++struct Meters { value: f64; }
++[implicit] fn meters(value: f64): Meters { return { value: value }; }
++fn total(first: Meters, second: Meters): f64 { return first.value + second.value; }
+diff --git a/scaffolding/compiler/semantic_module_cases/conversions/units/shape.tower b/scaffolding/compiler/semantic_module_cases/conversions/units/shape.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..aa416db3fee5048d8e382c779c0cb8db5e49b93b
+--- /dev/null
++++ b/scaffolding/compiler/semantic_module_cases/conversions/units/shape.tower
+@@ -0,0 +1,4 @@
++import tower;
++import length;
++
++[implicit] fn sum_meters(first: f64, second: f64): Meters { return { value: first + second }; }
+diff --git a/scaffolding/compiler/semantic_statements.tower b/scaffolding/compiler/semantic_statements.tower
+index 2f224a005450286d1e9650305498dac6aff854ad..810d70dc6ef7ded80d7a7d42765b8b8f68fc44e8 100644
+--- a/scaffolding/compiler/semantic_statements.tower
++++ b/scaffolding/compiler/semantic_statements.tower
+@@ -1055,6 +1055,7 @@ fn sem_run(c: SemanticContext*): void {
+     }
+     sem_direct_shader_protocol(c);
+     sem_validate_imports(c);
++    sem_implicit_collect(c);
+     sem_declarations(c, statements);
+     sem_link_functions(c);
+     sem_layout_all(c);
+diff --git a/scaffolding/compiler/semantic_values.tower b/scaffolding/compiler/semantic_values.tower
+index 4478e9a1a0ea720ccb6582f7deabea6ff1690a06..23d6588a70dd60ee3620ceaf913ce41b71919958 100644
+--- a/scaffolding/compiler/semantic_values.tower
++++ b/scaffolding/compiler/semantic_values.tower
+@@ -443,7 +443,7 @@ fn sem_operand_impl(c: SemanticContext*, n: void*, expected_type: FoundationType
+             if value.type.pointers == 0 {
+                 sem_fail(c, n, "A null-conditional scalar result must be consumed with ??; nullable scalar storage is not supported");
+             } else {
+-                sem_surface_expected(c, result, expected_type);
++                result = sem_surface_expected(c, result, expected_type);
+             }
+         }
+         return result;
+@@ -729,6 +729,8 @@ fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType
+     }
+     sem_value_aggregate(c, n, value);
+     if expected_type != null && !semantic_type_equal(&value.type, expected_type) {
++        var converted = sem_implicit_convert(c, n, expected_type);
++        if converted != null || !sem_ok(c) { return converted ?? n; }
+         var step113 = sem_type_name(c, expected_type);
+         var step114 = sem_cat(c, "Expected ", step113);
+         if !sem_ok(c) { return default; }
+@@ -1319,7 +1321,8 @@ fn sem_expression_impl(c: SemanticContext*, n: void*, expected_type: FoundationT
+                     return n;
+                 }
+                 var step54 = sem_get(known);
+-                input = &step54.type;
++                input = sem_implicit_operands(c, n, anchor == left ? right : null, &step54.type);
++                if !sem_ok(c) { return n; }
+             }
+             var step55 = sem_operand(c, left, input);
+             value.left = step55;
+@@ -1396,6 +1399,8 @@ fn sem_expression_impl(c: SemanticContext*, n: void*, expected_type: FoundationT
+     }
+     sem_value_aggregate(c, n, value);
+     if expected_type != null && !semantic_type_equal(&value.type, expected_type) {
++        var converted = sem_implicit_convert(c, n, expected_type);
++        if converted != null || !sem_ok(c) { return converted ?? n; }
+         var step91 = sem_type_name(c, expected_type);
+         var step93 = sem_cat(c, sem_cat(c, "Expected ", step91), ", got ");
+         if !sem_ok(c) { return default; }
+diff --git a/scaffolding/compiler/syntax_session_format_inputs/declarations_foundation.expected b/scaffolding/compiler/syntax_session_format_inputs/declarations_foundation.expected
+index 7839f159a2d84aaa00e2c2685744b2eb86d5e7eb..422a8d2cf349836a910ce2f899053f3c17ba46b2 100644
+--- a/scaffolding/compiler/syntax_session_format_inputs/declarations_foundation.expected
++++ b/scaffolding/compiler/syntax_session_format_inputs/declarations_foundation.expected
+@@ -37,6 +37,11 @@ var void: type = empty_type();
+ /* This representation takes its width from the explicit target description.*/
+ var usize: type = address_type();
+ 
++/* Implicit conversions, each keeping every value; see docs/tower.md.*/
++struct ImplicitConversion {
++    lossless: bool;
++}
++
+ var x: i32 = 1;
+ print(x);
+ 
+diff --git a/scaffolding/tests/driver_module_paths_test.tower b/scaffolding/tests/driver_module_paths_test.tower
+index 4ca35a490600d1cecb408d305496b616d2783227..82cb59f49b3b13fb715d0d2b4293ced44a3329b3 100644
+--- a/scaffolding/tests/driver_module_paths_test.tower
++++ b/scaffolding/tests/driver_module_paths_test.tower
+@@ -218,8 +218,8 @@ fn driver_run_companions(files: DriverImportFiles*, compiler: u8*): bool {
+     driver_test_read("driver stdout.txt", "5\n11\n0\n3\n", true);
+     driver_test_read("driver stderr.txt", "owner_test.tower:5:1: test passed", false);
+     driver_test_read("driver stderr.txt", "4 tests passed for ", false);
+-    var implicit = "import library.testing;\nprint(7);\nassert(false, \"Implicit assertion reached\");";
+-    if !driver_import_add(files, "/owner_test.tower", implicit) || driver_test_capture(&args) != 1 { return false; }
++    var unasserted = "import library.testing;\nprint(7);\nassert(false, \"Implicit assertion reached\");";
++    if !driver_import_add(files, "/owner_test.tower", unasserted) || driver_test_capture(&args) != 1 { return false; }
+     driver_test_read("driver stdout.txt", "11\n7\n", true);
+     driver_test_read("driver stderr.txt", "owner_test.tower:3:1: Implicit assertion reached", false);
+     return true;
+diff --git a/scaffolding/tests/execution_core.tower b/scaffolding/tests/execution_core.tower
+index b3e6e7228538718cf8937c486ef971c30e588f95..79d024ffa60d7e154b2c1c65bd9395eaef01f915 100644
+--- a/scaffolding/tests/execution_core.tower
++++ b/scaffolding/tests/execution_core.tower
+@@ -367,7 +367,8 @@ fn execution_core_layout(session: ExecutionSession*, index: usize): void {
+     var record = sem_get(type);
+     execution_check(entity_component_get(type, parser_match_get_type()) != null, "record retains parser component");
+     if index == 17 {
+-        execution_check(session.program.types.length == FoundationBuiltinScalarCount + 1 && record.size == 8 && record.alignment == 4, "shared built-in/record registry");
++        // The records are the type prelude's ImplicitConversion and Pair.
++        execution_check(session.program.types.length == FoundationBuiltinScalarCount + 2 && record.size == 8 && record.alignment == 4, "shared built-in/record registry");
+         execution_check(sem_get(record.items.data[0]).byte_offset == 0 && sem_get(record.items.data[1]).byte_offset == 4, "Pair layout");
+     } else {
+         execution_check(record.size == 20 && record.alignment == 4
+diff --git a/scaffolding/tests/format_fixture_test.tower b/scaffolding/tests/format_fixture_test.tower
+index 9cb10dc8a83579d5bef389d97d1cb755efed540c..d8d3a95e0bc0c6fb50135ddcac6d5f0a4b8f5a3e 100644
+--- a/scaffolding/tests/format_fixture_test.tower
++++ b/scaffolding/tests/format_fixture_test.tower
+@@ -103,8 +103,10 @@ fn format_check_foundation(fixture: FormatterFixture*, name: u8*, actual: Format
+     defer bytes_dispose(&prelude);
+     var body = format_read(fixture, name, ".expected");
+     defer bytes_dispose(&body);
+-    // Two functions with one return statement each, followed by thirteen declarations.
+-    var prelude_spans: usize = 17;
++    // Two functions with one return statement each, thirteen declarations and
++    // the implicit conversion marker struct. A program carries no conversion
++    // it does not call.
++    var prelude_spans: usize = 18;
+     assert(!actual.failed && actual.spans.length == prelude_spans + body_spans, name);
+     assert(bytes_append(&prelude, body.data, body.length), "Assemble frozen Foundation text");
+     format_expect_bytes(name, "Canonical Foundation", actual.text.data, actual.text.length, &prelude);
+diff --git a/scaffolding/tests/format_inputs/foundation_prelude.expected b/scaffolding/tests/format_inputs/foundation_prelude.expected
+index 8c2626aaa014da684bfe573c371636e0eb00a251..ade7bb56e9421c43f7be4f81e9844dcb1e9a6c8c 100644
+--- a/scaffolding/tests/format_inputs/foundation_prelude.expected
++++ b/scaffolding/tests/format_inputs/foundation_prelude.expected
+@@ -37,3 +37,8 @@ var void: type = empty_type();
+ /* This representation takes its width from the explicit target description.*/
+ var usize: type = address_type();
+ 
++/* Implicit conversions, each keeping every value; see docs/tower.md.*/
++struct ImplicitConversion {
++    lossless: bool;
++}
++
+diff --git a/scaffolding/tests/generic_body_browser/observations.tower b/scaffolding/tests/generic_body_browser/observations.tower
+index 03e2769b3780ac672c73d3da63f3a84f955fcb1a..018a95f81f197906896147e4ffde2c2e3c1fd044 100644
+--- a/scaffolding/tests/generic_body_browser/observations.tower
++++ b/scaffolding/tests/generic_body_browser/observations.tower
+@@ -4,5 +4,5 @@ var SignatureOutput: u8* = "0\n";
+ 
+ fn expect_rejection(): void {
+     expect_text("status", "error");
+-    expect_text("error", "Template expansion exceeds 65536 nodes (cumulative GenericNodeLimit)\nInstantiated by large(S16) at line 9, column 7.");
++    expect_text("error", "Template expansion exceeds 65536 nodes (cumulative GenericNodeLimit)\nInstantiated by large(S15) at line 8, column 64.");
+ }
+diff --git a/scaffolding/tests/ide_completion_checks.tower b/scaffolding/tests/ide_completion_checks.tower
+index bca9d9766783578b34929ab28a840f301059df9b..58b78a77289a2a952b80d7f774612caf505edd1f 100644
+--- a/scaffolding/tests/ide_completion_checks.tower
++++ b/scaffolding/tests/ide_completion_checks.tower
+@@ -136,10 +136,10 @@ fn ide_completion_checks(): void {
+     q_offer(&f, "import foundation;\nfn broken():void { unknown(); } var value:i32; print(va|);", "value", true);
+     q_nested_completion(&f, 1); q_nested_completion(&f, 3); q_nested_completion(&f, 6);
+     q_case(&f, "completion: unfinished signatures and loop context");
+-    q_labels(&f, "import foundation;\nfn f(value: i|", "i16|i32|i64|i8");
+-    q_labels(&f, "import tower;\nfn f(value: i|", "i16|i32|i64|i8|inspect_operand");
+-    q_labels(&f, "import foundation;\nfn f(): i|", "i16|i32|i64|i8");
+-    q_labels(&f, "import foundation;\nstruct Point { x: i|", "i16|i32|i64|i8");
++    q_labels(&f, "import foundation;\nfn f(value: i|", "ImplicitConversion|i16|i32|i64|i8");
++    q_labels(&f, "import tower;\nfn f(value: i|", "ImplicitConversion|i16|i32|i64|i8|inspect_operand");
++    q_labels(&f, "import foundation;\nfn f(): i|", "ImplicitConversion|i16|i32|i64|i8");
++    q_labels(&f, "import foundation;\nstruct Point { x: i|", "ImplicitConversion|i16|i32|i64|i8");
+     prefix = "import foundation;\nfn good(): bool { return true; } fn gone(): void {} fn amount(): i32 { return 1; } ";
+     { var text = q_join(prefix, "var flag: bool = g|"); defer bytes_dispose(&text); q_labels(&f, text.data, "good"); }
+     { var text = q_join(prefix, "print(go|"); defer bytes_dispose(&text); q_labels(&f, text.data, "good"); }
+diff --git a/scaffolding/tests/implicit_conversions.expected b/scaffolding/tests/implicit_conversions.expected
+new file mode 100644
+index 0000000000000000000000000000000000000000..abad8c417603401da8989b5b0733ff4e3b71153c
+--- /dev/null
++++ b/scaffolding/tests/implicit_conversions.expected
+@@ -0,0 +1,13 @@
++250
++250
++-3
++250
++5
++250
++500
++250
++62
++2
++true
++true
++257
+diff --git a/scaffolding/tests/implicit_conversions.tower b/scaffolding/tests/implicit_conversions.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..a40f9fe4c0ad7d2c238f76c975520547c387d06a
+--- /dev/null
++++ b/scaffolding/tests/implicit_conversions.tower
+@@ -0,0 +1,46 @@
++import tower;
++
++// A value converts implicitly to the type its use expects when the type
++// prelude declares that conversion. Each keeps every value, so narrower
++// integers widen, unsigned integers widen to wider signed ones, usize widens
++// to u64 and small integers and f32 become f64.
++fn total(count: u64): u64 { return count * 2; }
++fn widen(value: u16): usize { return value; }
++fn scale(value: f64): f64 { return value / 4.0; }
++
++var byte: u8 = 250;
++var signed_byte: i8 = -3;
++var wide: u64 = byte;
++var index: usize = byte;
++var signed: i64 = signed_byte;
++var magnitude: i32 = byte;
++var half: f32 = 0.5;
++var precise: f64 = half;
++var whole: f64 = byte;
++print(wide);
++print(index);
++print(signed);
++print(magnitude);
++print(convert(i32, precise * 10.0));
++print(convert(i32, whole));
++
++// Arguments and results convert as initializers do.
++print(total(byte));
++print(widen(byte));
++print(convert(i32, scale(byte)));
++
++// A binary operator's narrower operand widens to its peer's type, on either
++// side, so both comparisons and both sums agree.
++var narrow: u32 = 7;
++var limit: usize = 9;
++print(convert(i32, narrow < limit) + convert(i32, limit > narrow));
++var sum = narrow + limit;
++var reversed = limit + narrow;
++print(sum == reversed);
++print(sizeof(decltype(narrow + limit)) == sizeof(usize));
++
++// Assignment and compound assignment convert their source.
++var accumulated: u64 = 0;
++accumulated = narrow;
++accumulated += byte;
++print(accumulated);
+diff --git a/scaffolding/tests/operator_inputs/implicit_float.tower b/scaffolding/tests/operator_inputs/implicit_float.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..1d6ec8fac7a22c125f5e40818268f635c9effc39
+--- /dev/null
++++ b/scaffolding/tests/operator_inputs/implicit_float.tower
+@@ -0,0 +1,5 @@
++import tower;
++
++print(123);
++var ratio: f64 = 1.5;
++var whole: i64 = ratio;
+diff --git a/scaffolding/tests/operator_inputs/implicit_narrow.tower b/scaffolding/tests/operator_inputs/implicit_narrow.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..5f5d5f49009dd62bc2b8e6b3f6d547252747af1d
+--- /dev/null
++++ b/scaffolding/tests/operator_inputs/implicit_narrow.tower
+@@ -0,0 +1,5 @@
++import tower;
++
++print(123);
++var wide: u64 = 300;
++var narrow: u32 = wide;
+diff --git a/scaffolding/tests/operator_inputs/implicit_sign.tower b/scaffolding/tests/operator_inputs/implicit_sign.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..b271c20c2faf350e06bcaa69efffa5fd80001264
+--- /dev/null
++++ b/scaffolding/tests/operator_inputs/implicit_sign.tower
+@@ -0,0 +1,5 @@
++import tower;
++
++print(123);
++var count: i32 = -1;
++var size: u32 = count;
+diff --git a/scaffolding/tests/operator_inputs/implicit_usize.tower b/scaffolding/tests/operator_inputs/implicit_usize.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..db48546733f239f52957d17859fcf5bbaa3ec123
+--- /dev/null
++++ b/scaffolding/tests/operator_inputs/implicit_usize.tower
+@@ -0,0 +1,5 @@
++import tower;
++
++print(123);
++var small: i32 = 1;
++var index: usize = small;
+diff --git a/scaffolding/tests/operator_inputs/implicit_wide_float.tower b/scaffolding/tests/operator_inputs/implicit_wide_float.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..aed0511825ad6c083047ba5d0cc7740426bc898d
+--- /dev/null
++++ b/scaffolding/tests/operator_inputs/implicit_wide_float.tower
+@@ -0,0 +1,5 @@
++import tower;
++
++print(123);
++var big: u64 = 1;
++var ratio: f64 = big;
+diff --git a/scaffolding/tests/operator_inputs/rejections_test.tower b/scaffolding/tests/operator_inputs/rejections_test.tower
+index 5206390080e80128bdd16e2f78e5e8642ef74402..4e6421999fbd88aa248923231bc1d9fa90c31d42 100644
+--- a/scaffolding/tests/operator_inputs/rejections_test.tower
++++ b/scaffolding/tests/operator_inputs/rejections_test.tower
+@@ -51,4 +51,15 @@ test() {
+     "A byte literal holds one byte; this one is empty");
+     expect_rejection("operator_inputs/byte_literal_float",
+     "A byte literal needs an integer type, not f32");
++    // Implicit conversions keep every value; these can lose one.
++    expect_rejection("operator_inputs/implicit_narrow",
++    "Expected u32, got u64; use an explicit conversion");
++    expect_rejection("operator_inputs/implicit_sign",
++    "Expected u32, got i32; use an explicit conversion");
++    expect_rejection("operator_inputs/implicit_float",
++    "Expected i64, got f64; use an explicit conversion");
++    expect_rejection("operator_inputs/implicit_usize",
++    "Expected usize, got i32; use an explicit conversion");
++    expect_rejection("operator_inputs/implicit_wide_float",
++    "Expected f64, got u64; use an explicit conversion");
+ }
+diff --git a/scaffolding/tests/semantic_invalid/range_bounds.expected b/scaffolding/tests/semantic_invalid/range_bounds.expected
+index d5c45fd81c189bce61cf2ef899a43e83e2d3c7f9..132bcdb465888442f8b0dab0f88a1042c83a5373 100644
+--- a/scaffolding/tests/semantic_invalid/range_bounds.expected
++++ b/scaffolding/tests/semantic_invalid/range_bounds.expected
+@@ -1 +1 @@
+-Expected u32, got usize; use an explicit conversion
+\ No newline at end of file
++Expected i32, got usize; use an explicit conversion
+\ No newline at end of file
+diff --git a/scaffolding/tests/semantic_invalid/range_bounds.tower b/scaffolding/tests/semantic_invalid/range_bounds.tower
+index d4d1077c668da29a0282e437c203fb1414245cbb..30eb3136822729792a7af18eb36d1ae751519919 100644
+--- a/scaffolding/tests/semantic_invalid/range_bounds.tower
++++ b/scaffolding/tests/semantic_invalid/range_bounds.tower
+@@ -1,12 +1,13 @@
+ import tower;
+ 
+-// Both bounds of a counted range share the counter's type. The diagnostic
+-// names the bound that disagrees, not the generated comparison.
++// Both bounds of a counted range share the counter's type; a narrower bound
++// widens implicitly, but a signed bound and a usize bound have no common type.
++// The diagnostic names the bound that disagrees, not the generated comparison.
+ fn count(): usize {
+     return 4;
  }
  
- fn sem_suggest_type(c: SemanticContext*, node: void*, name: u8*): u8* {
-     var s = sem_suggestion_begin(name);
--    sem_suggest_table(c, &s, c.types, sem_owner(c, node), true);
-+    var owner = sem_owner(c, node);
-+    sem_suggest_table(c, &s, c.types, owner, true);
-+    var tables: SemanticTable*[1] = {c.types};
-+    sem_suggest_aliased(c, &s, &tables[0], countof(tables), owner);
-     return sem_suggestion_text(c, &s);
+-var first: u32 = 1;
++var first: i32 = 1;
+ for (var i = first .. count()) {
+     print(i);
+ }
+diff --git a/scaffolding/tests/semantic_invalid/staged_rejections_test.tower b/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
+index 8b3241091a4c42d17c7552f78c433627bbee2726..41751861410d81680dea51732bf295be9f1ffd8f 100644
+--- a/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
++++ b/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
+@@ -102,7 +102,7 @@ test() {
  }
  
+ test() {
+-    check_fixture_rejection("tests/semantic_invalid/range_bounds.tower", "range_bounds.expected", 234, 10, 23);
++    check_fixture_rejection("tests/semantic_invalid/range_bounds.tower", "range_bounds.expected", 331, 11, 23);
+ }
+ 
+ test() {
+diff --git a/scaffolding/tests/semantic_statements_cfg_inputs/emitted.expected b/scaffolding/tests/semantic_statements_cfg_inputs/emitted.expected
+index 4c33c876723c8f15beb75986791e8a663b8b2d53..28b64631506a2c2d7ee60e40097f167bf3b31d84 100644
+--- a/scaffolding/tests/semantic_statements_cfg_inputs/emitted.expected
++++ b/scaffolding/tests/semantic_statements_cfg_inputs/emitted.expected
+@@ -37,6 +37,11 @@ var void: type = empty_type();
+ /* This representation takes its width from the explicit target description.*/
+ var usize: type = address_type();
+ 
++/* Implicit conversions, each keeping every value; see docs/tower.md.*/
++struct ImplicitConversion {
++    lossless: bool;
++}
++
+ fn exchange(n: u32): u32 {
+     var a: u32 = 1;
+     var b: u32 = 2;
+diff --git a/scaffolding/tower.tower b/scaffolding/tower.tower
+index 6a1f75394cebec5ee666801ad0af520287a01d0b..255c2a46b13e277fb1c7a581aea5e815607c8953 100644
+--- a/scaffolding/tower.tower
++++ b/scaffolding/tower.tower
+@@ -35,6 +35,11 @@ parse TowerExpression = CoreLocation | CoreCall | Number | FloatNumber | String
+ // that is not exactly one byte.
+ [contextual][number] token ByteLiteral = /b'([^'\\\r\n]|\\[nrt0\\'"])*'/;
+ parse TowerExpression |= ByteLiteral;
++// `implicit` is the marker value of an implicit conversion; the marker type
++// and the primitive conversions are in the type prelude, types.tower.
++// The rule sits among the expression rules; one after the last declaration
++// made a small program's compile 19% slower.
++parse TowerExpression |= 'implicit' => replace { init(ImplicitConversion) { lossless: true } };
+ [precedence(150, left)] parse TowerPostfixOperator = '++' | '--';
+ [precedence(150, left)] parse TowerExpression |= $left:TowerExpression TowerPostfixOperator;
+ [precedence(140, right)] parse TowerPrefixOperator = '+' | '-' | '!' | '~' | '&' | '++' | '--' | 'not' | 'compl' | 'bitand';
+diff --git a/scaffolding/types.tower b/scaffolding/types.tower
+index 903a3730b261021456a1817b8cd0b7b5860a5cf4..4f80c0e4406395f9eb65ade10e526da109a4655f 100644
+--- a/scaffolding/types.tower
++++ b/scaffolding/types.tower
+@@ -19,3 +19,40 @@ var bool: type = boolean_type();
+ var void: type = empty_type();
+ // This representation takes its width from the explicit target description.
+ var usize: type = address_type();
++
++// Implicit conversions, each keeping every value; see docs/tower.md.
++struct ImplicitConversion { lossless: bool; }
++
++[init(ImplicitConversion, { lossless: true })] fn implicit_u8_u16(value: u8): u16 { return convert(u16, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_u8_u32(value: u8): u32 { return convert(u32, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_u8_u64(value: u8): u64 { return convert(u64, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_u8_usize(value: u8): usize { return convert(usize, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_u16_u32(value: u16): u32 { return convert(u32, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_u16_u64(value: u16): u64 { return convert(u64, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_u16_usize(value: u16): usize { return convert(usize, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_u32_u64(value: u32): u64 { return convert(u64, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_u32_usize(value: u32): usize { return convert(usize, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_usize_u64(value: usize): u64 { return convert(u64, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_i8_i16(value: i8): i16 { return convert(i16, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_i8_i32(value: i8): i32 { return convert(i32, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_i8_i64(value: i8): i64 { return convert(i64, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_i16_i32(value: i16): i32 { return convert(i32, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_i16_i64(value: i16): i64 { return convert(i64, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_i32_i64(value: i32): i64 { return convert(i64, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_u8_i16(value: u8): i16 { return convert(i16, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_u8_i32(value: u8): i32 { return convert(i32, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_u8_i64(value: u8): i64 { return convert(i64, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_u16_i32(value: u16): i32 { return convert(i32, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_u16_i64(value: u16): i64 { return convert(i64, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_u32_i64(value: u32): i64 { return convert(i64, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_f32_f64(value: f32): f64 { return convert(f64, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_u8_f32(value: u8): f32 { return convert(f32, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_u8_f64(value: u8): f64 { return convert(f64, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_i8_f32(value: i8): f32 { return convert(f32, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_i8_f64(value: i8): f64 { return convert(f64, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_u16_f32(value: u16): f32 { return convert(f32, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_u16_f64(value: u16): f64 { return convert(f64, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_i16_f32(value: i16): f32 { return convert(f32, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_i16_f64(value: i16): f64 { return convert(f64, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_u32_f64(value: u32): f64 { return convert(f64, value); }
++[init(ImplicitConversion, { lossless: true })] fn implicit_i32_f64(value: i32): f64 { return convert(f64, value); }

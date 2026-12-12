@@ -1,0 +1,6 @@
+import tower;
+
+// A user module declares an implicit conversion with the prelude's marker.
+struct Meters { value: f64; }
+[implicit] fn meters(value: f64): Meters { return { value: value }; }
+fn total(first: Meters, second: Meters): f64 { return first.value + second.value; }

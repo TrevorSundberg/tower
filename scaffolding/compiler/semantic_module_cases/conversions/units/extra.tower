@@ -1,0 +1,4 @@
+import tower;
+import length;
+
+[implicit] fn also_meters(value: f64): Meters { return { value: value * 2.0 }; }

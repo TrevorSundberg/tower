@@ -149,6 +149,10 @@ test('selected import visibility and missing-name locations survive Foundation e
   runSelectedTest(checks, scopes + 'browser/selected.tower');
 });
 
+test('user modules declare implicit conversions that follow open imports', () => {
+  runSelectedTest(checks, scopes + 'browser/conversions.tower');
+});
+
 test('callable visibility is shared by ordinary functions and templates', () => {
   runSelectedTest(checks, scopes + 'browser/callables.tower');
 });

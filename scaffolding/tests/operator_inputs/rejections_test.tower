@@ -51,4 +51,15 @@ test() {
     "A byte literal holds one byte; this one is empty");
     expect_rejection("operator_inputs/byte_literal_float",
     "A byte literal needs an integer type, not f32");
+    // Implicit conversions keep every value; these can lose one.
+    expect_rejection("operator_inputs/implicit_narrow",
+    "Expected u32, got u64; use an explicit conversion");
+    expect_rejection("operator_inputs/implicit_sign",
+    "Expected u32, got i32; use an explicit conversion");
+    expect_rejection("operator_inputs/implicit_float",
+    "Expected i64, got f64; use an explicit conversion");
+    expect_rejection("operator_inputs/implicit_usize",
+    "Expected usize, got i32; use an explicit conversion");
+    expect_rejection("operator_inputs/implicit_wide_float",
+    "Expected f64, got u64; use an explicit conversion");
 }

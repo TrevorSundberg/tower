@@ -459,7 +459,33 @@ fn sem_declaration_named_type(node: void*): bool {
         && (sem_member(node, "base") == null || sem_member(node, "field") != null);
 }
 
+// A value may convert through any implicit conversion it reaches, so a value
+// declaration is checked after each conversion's signature is published.
+// Type bindings are excluded: conversion signatures read them. A conversion
+// that is used records its own read, so a published signature needs no edge.
+fn sem_declaration_converts(c: SemanticContext*, result: SemanticDeclaration*): bool {
+    return c.implicit_conversions != null && (result.expression || sem_is(result.subject, "CoreDeclare"))
+        && !sem_type_binding(c, result.subject);
+}
+
+fn sem_declaration_conversion_pending(c: SemanticContext*, result: SemanticDeclaration*, index: usize): usize {
+    var query = sem_declaration_query(c, c.implicit_conversions.data[index]);
+    if query == 0 || query == result.query || work_task(&c.queries, query).state == WorkState.Succeeded { return 0; }
+    return query;
+}
+
+fn sem_declaration_conversions_waiting(c: SemanticContext*, result: SemanticDeclaration*): usize {
+    if !sem_declaration_converts(c, result) { return 0; }
+    for (var i: usize = 0; i < c.implicit_conversions.length; i += 2) {
+        var query = sem_declaration_conversion_pending(c, result, i);
+        if query != 0 { sem_declaration_input(c, result, query); return query; }
+    }
+    return 0;
+}
+
 fn sem_declaration_waiting(c: SemanticContext*, result: SemanticDeclaration*, layout: void**): usize {
+    var conversion = sem_declaration_conversions_waiting(c, result);
+    if conversion != 0 { return conversion; }
     var subject = result.subject;
     *layout = null;
     // A contextual aggregate initializer can inspect its destination fields
@@ -637,6 +663,12 @@ fn sem_declaration_dependencies(c: SemanticContext*, subject: void*, result: Sem
     vector_init(DeclarationScan, &scan);
     defer vector_dispose(DeclarationScan, &scan);
     sem_declaration_roots(c, result, &scan);
+    if sem_declaration_converts(c, result) {
+        for (var i: usize = 0; i < c.implicit_conversions.length; i += 2) {
+            var query = sem_declaration_conversion_pending(c, result, i);
+            if query != 0 { sem_declaration_input(c, result, query); }
+        }
+    }
     if result.constructor == null && sem_function_syntax(subject) {
         var parameters = &sem_get(subject).parameters;
         for(var i: usize = 0; i < parameters.length; ++i) {

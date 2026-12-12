@@ -10,6 +10,7 @@ import semantic_types;
 import semantic_layout;
 import semantic_values;
 import semantic_syntax_values;
+import semantic_attributes;
 import .library.work_budget_types;
 
 // Transient surface classifications on the same entities. These are eliminated
@@ -83,6 +84,8 @@ fn sem_surface_expected(c: SemanticContext*, n: void*, expected_type: Foundation
     }
     if expected_type != null {
         if !semantic_type_equal(&value.type, expected_type) {
+            var converted = sem_implicit_convert(c, n, expected_type);
+            if converted != null || !sem_ok(c) { return converted ?? n; }
             sem_fail(c, n, sem_cat(c, "Expected ", sem_cat(c, sem_type_name(c, expected_type),
             sem_cat(c, ", got ", sem_type_name(c, &value.type)))));
         }
@@ -455,7 +458,8 @@ fn sem_surface_binary(c: SemanticContext*, n: void*, left: void*, right: void*, 
         if !sem_ok(c) {
             return n;
         }
-        input = &sem_get(known).type;
+        input = sem_implicit_operands(c, n, anchor == left ? right : null, &sem_get(known).type);
+        if !sem_ok(c) { return n; }
     }
     value.left = sem_operand(c, left, input);
     if !sem_ok(c) {

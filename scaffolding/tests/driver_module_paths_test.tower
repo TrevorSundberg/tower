@@ -218,8 +218,8 @@ fn driver_run_companions(files: DriverImportFiles*, compiler: u8*): bool {
     driver_test_read("driver stdout.txt", "5\n11\n0\n3\n", true);
     driver_test_read("driver stderr.txt", "owner_test.tower:5:1: test passed", false);
     driver_test_read("driver stderr.txt", "4 tests passed for ", false);
-    var implicit = "import library.testing;\nprint(7);\nassert(false, \"Implicit assertion reached\");";
-    if !driver_import_add(files, "/owner_test.tower", implicit) || driver_test_capture(&args) != 1 { return false; }
+    var unasserted = "import library.testing;\nprint(7);\nassert(false, \"Implicit assertion reached\");";
+    if !driver_import_add(files, "/owner_test.tower", unasserted) || driver_test_capture(&args) != 1 { return false; }
     driver_test_read("driver stdout.txt", "11\n7\n", true);
     driver_test_read("driver stderr.txt", "owner_test.tower:3:1: Implicit assertion reached", false);
     return true;

@@ -1,0 +1,46 @@
+import tower;
+
+// A value converts implicitly to the type its use expects when the type
+// prelude declares that conversion. Each keeps every value, so narrower
+// integers widen, unsigned integers widen to wider signed ones, usize widens
+// to u64 and small integers and f32 become f64.
+fn total(count: u64): u64 { return count * 2; }
+fn widen(value: u16): usize { return value; }
+fn scale(value: f64): f64 { return value / 4.0; }
+
+var byte: u8 = 250;
+var signed_byte: i8 = -3;
+var wide: u64 = byte;
+var index: usize = byte;
+var signed: i64 = signed_byte;
+var magnitude: i32 = byte;
+var half: f32 = 0.5;
+var precise: f64 = half;
+var whole: f64 = byte;
+print(wide);
+print(index);
+print(signed);
+print(magnitude);
+print(convert(i32, precise * 10.0));
+print(convert(i32, whole));
+
+// Arguments and results convert as initializers do.
+print(total(byte));
+print(widen(byte));
+print(convert(i32, scale(byte)));
+
+// A binary operator's narrower operand widens to its peer's type, on either
+// side, so both comparisons and both sums agree.
+var narrow: u32 = 7;
+var limit: usize = 9;
+print(convert(i32, narrow < limit) + convert(i32, limit > narrow));
+var sum = narrow + limit;
+var reversed = limit + narrow;
+print(sum == reversed);
+print(sizeof(decltype(narrow + limit)) == sizeof(usize));
+
+// Assignment and compound assignment convert their source.
+var accumulated: u64 = 0;
+accumulated = narrow;
+accumulated += byte;
+print(accumulated);

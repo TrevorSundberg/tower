@@ -10,6 +10,8 @@ import semantic_support;
 import semantic_expressions;
 import semantic_evaluation;
 import semantic_evaluation_aggregates;
+import semantic_modules;
+import semantic_work_ids;
 import .library.vector;
 
 // Declaration identity remains the original function/type/variable parse node.
@@ -55,6 +57,10 @@ fn sem_attributes_check(c: SemanticContext*): void {
                     break;
                 }
             }
+            if !sem_ok(c) { break; }
+            // The checker consumes a conversion marker. Canonical Foundation
+            // spells each conversion as a call, so its functions carry none.
+            if sem_implicit_check(c, attribute, target) { continue; }
             if !sem_ok(c) { break; }
             if !sem_push_checked(c, &target.attributes, attribute) { return; }
         }
@@ -113,6 +119,160 @@ fn sem_metadata_literal(c: SemanticContext*, node: void*, expected_type: Foundat
     }
     c.surface_expressions = true;
     return node;
+}
+
+// An implicit conversion is an ordinary one-parameter function marked with an
+// ImplicitConversion value of the type prelude. The prelude spells that value
+// as metadata, `[init(ImplicitConversion, { lossless: true })]`, which is also
+// the canonical Foundation spelling; in Tower, `[implicit]` spells it as the
+// initializer `init(ImplicitConversion) { lossless: true }`. Before
+// declarations are checked, the coordinator records each function with such
+// an attribute; a lookup resolves the spelled type for a candidate whose
+// types match, so module initializers and bodies see the same set.
+fn sem_implicit_spelling(c: SemanticContext*, attribute: void*): void* {
+    var value = sem_surface_unwrap(sem_member(attribute, "value"));
+    var marker = sem_is(value, "CoreMetadataValue") || sem_is(value, "TowerInitializer");
+    while !marker && sem_child_count(value) >= 1 {
+        value = sem_surface_unwrap(sem_child(value, 0));
+        marker = sem_is(value, "CoreMetadataValue") || sem_is(value, "TowerInitializer");
+    }
+    return marker && sem_member(value, "type") != null ? value : null;
+}
+
+// The marker type is the ImplicitConversion struct of the type prelude, the
+// module that binds the primitive type names; a struct of that spelling in
+// another module is a different type and marks nothing.
+fn sem_implicit_prelude_marker(c: SemanticContext*): void* {
+    var owners: void*[4] = default;
+    var count = sem_text_owners(c.types, "usize", &owners[0], countof(owners));
+    if count > countof(owners) { count = countof(owners); }
+    for (var i = 0 .. count) {
+        var record = sem_owned(c.types, owners[i], "ImplicitConversion");
+        if record != null { return record; }
+    }
+    return null;
+}
+
+fn sem_implicit_marker_type(c: SemanticContext*, type: FoundationType*): bool {
+    return c.implicit_marker != null && type.pointers == 0 && type.scalar == SStruct && type.record == c.implicit_marker;
+}
+
+fn sem_implicit_named_type(c: SemanticContext*, type: void*): bool {
+    var name = sem_member(type, "name");
+    if type == null || name == null || !sem_is(name, "CoreTypeName") || sem_member(name, "base") != null { return false; }
+    var record = sem_resolve(c, c.types, name, sem_identifier(c, name));
+    return sem_ok(c) && record != null && record == c.implicit_marker;
+}
+
+fn sem_implicit_marked(c: SemanticContext*, spelling: void*): bool {
+    return sem_implicit_named_type(c, sem_member(spelling, "type"));
+}
+
+// Candidates are pairs of a declaration and its marker value.
+fn sem_implicit_collect(c: SemanticContext*): void {
+    if c.attribute_sources == null || !sem_ok(c) { return; }
+    c.implicit_marker = sem_implicit_prelude_marker(c);
+    if c.implicit_marker == null { return; }
+    foreach(var wrapper in c.attribute_sources) {
+        var declaration = sem_child(sem_member(wrapper, "declaration"), 0);
+        if !sem_is(declaration, "CoreFunction") { continue; }
+        var attributes = sem_collect(c, sem_member(wrapper, "attributes"), "Attribute");
+        if !sem_ok(c) { return; }
+        foreach(var attribute in attributes) {
+            var call = sem_implicit_spelling(c, attribute);
+            if call == null { continue; }
+            if c.implicit_conversions == null { c.implicit_conversions = sem_list(c); }
+            if !sem_push_checked(c, c.implicit_conversions, declaration) || !sem_push_checked(c, c.implicit_conversions, call) { return; }
+        }
+        if !sem_ok(c) { return; }
+    }
+}
+
+fn sem_implicit_candidate(c: SemanticContext*, subject: void*): bool {
+    if c.implicit_conversions == null { return false; }
+    for (var i: usize = 0; i < c.implicit_conversions.length; i += 2) {
+        if c.implicit_conversions.data[i] == subject { return true; }
+    }
+    return false;
+}
+
+// Attribute checking validates the shape of each marked declaration: one
+// value in and one out. The canonical form of an aggregate result, a
+// trailing pointer parameter, is accepted too, for Foundation written with
+// the marker; a conversion lookup only matches a function of one value.
+fn sem_implicit_check(c: SemanticContext*, attribute: void*, target: FoundationNode*): bool {
+    if !sem_implicit_marker_type(c, &sem_get(attribute).type) { return false; }
+    var returns = target.type.pointers != 0 || target.type.scalar != SVoid;
+    var shaped = target.kind == KFunction && target.parameters.length == 1 && returns;
+    if target.kind == KFunction && target.parameters.length == 2 && !returns {
+        var result = sem_get(target.parameters.data[1]).type;
+        result.pointers--;
+        shaped = sem_get(target.parameters.data[1]).type.pointers == 1 && semantic_aggregate(&result);
+    }
+    if !shaped { sem_fail(c, attribute, "An implicit conversion must be a function of one value that returns a value"); }
+    return shaped;
+}
+
+// The conversion from one exact type to another that the use site reaches
+// through imports without an alias, as it reaches the prelude's types.
+fn sem_implicit_find(c: SemanticContext*, use: void*, from: FoundationType*, to: FoundationType*): void* {
+    if c.implicit_conversions == null { return null; }
+    var owner = sem_owner(c, use);
+    var found: void* = null;
+    for (var i: usize = 0; i < c.implicit_conversions.length; i += 2) {
+        var function = c.implicit_conversions.data[i];
+        var signature = sem_get(function);
+        if signature == null || signature.kind != KFunction || signature.parameters.length != 1 { continue; }
+        if !semantic_type_equal(&signature.type, to) || !semantic_type_equal(&sem_get(signature.parameters.data[0]).type, from) { continue; }
+        if !sem_implicit_marked(c, c.implicit_conversions.data[i + 1]) { continue; }
+        if !sem_suggestion_reaches(c, owner, sem_owner(c, function), true) { continue; }
+        if found != null {
+            sem_fail(c, use, sem_cat(c, "Ambiguous implicit conversion from ", sem_cat(c, sem_type_name(c, from),
+                sem_cat(c, " to ", sem_type_name(c, to)))));
+            return null;
+        }
+        found = function;
+    }
+    return found;
+}
+
+// A checked value whose type differs from its expected type becomes the
+// argument of a call to the visible implicit conversion, if there is one.
+// The value keeps its own node; the returned call node takes its place.
+fn sem_implicit_convert(c: SemanticContext*, node: void*, expected_type: FoundationType*): void* {
+    var value = sem_get(node);
+    if value == null || expected_type == null || !sem_ok(c) { return null; }
+    var function = sem_implicit_find(c, node, &value.type, expected_type);
+    if function == null { return null; }
+    var call = sem_control_node(c, node, KCall);
+    if call == null { return null; }
+    var result = sem_get(call);
+    result.binding = function;
+    sem_query_input(c, function, convert(u32, SemanticQuery.Declaration));
+    sem_set_type(&result.type, expected_type);
+    if !sem_push_checked(c, &result.items, node) { return null; }
+    return call;
+}
+
+// Operands of a binary operator share the type of the left one, unless the
+// left one converts implicitly to the type of the right one. A narrower value
+// on either side then widens, so `small < large` and `large < small` agree.
+// Checking keeps an operand's types, so only a right operand whose type its
+// context cannot change is checked first: a name, field, element, call or
+// load. Literals inside arithmetic still take their type from the left.
+fn sem_implicit_probe(node: void*): bool {
+    node = sem_surface_unwrap(node);
+    return sem_is(node, "CoreLocation") || sem_is(node, "CoreCall") || sem_is(node, "TowerInvoke") || sem_is(node, "CoreLoad");
+}
+
+fn sem_implicit_operands(c: SemanticContext*, operator: void*, right: void*, left_type: FoundationType*): FoundationType* {
+    if right == null || c.implicit_conversions == null || left_type.pointers != 0 || !sem_implicit_probe(right) { return left_type; }
+    if !semantic_integer(left_type) && !semantic_float(left_type) { return left_type; }
+    var other = sem_operand(c, right, null);
+    if !sem_ok(c) || other == null { return left_type; }
+    var right_type = &sem_get(other).type;
+    if semantic_type_equal(left_type, right_type) || sem_implicit_find(c, operator, left_type, right_type) == null { return left_type; }
+    return right_type;
 }
 
 fn sem_metadata_publish(node: void*): void {

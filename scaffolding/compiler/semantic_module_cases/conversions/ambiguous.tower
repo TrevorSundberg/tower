@@ -1,0 +1,6 @@
+import tower;
+import units.length;
+import units.extra;
+
+var half: f64 = 0.5;
+var span: Meters = half;

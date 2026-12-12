@@ -1,0 +1,5 @@
+import tower;
+import units.impostor;
+
+var half: f64 = 0.5;
+var span: Feet = half;

@@ -102,7 +102,7 @@ test() {
 }
 
 test() {
-    check_fixture_rejection("tests/semantic_invalid/range_bounds.tower", "range_bounds.expected", 234, 10, 23);
+    check_fixture_rejection("tests/semantic_invalid/range_bounds.tower", "range_bounds.expected", 331, 11, 23);
 }
 
 test() {

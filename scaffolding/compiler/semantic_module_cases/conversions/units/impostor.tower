@@ -1,0 +1,7 @@
+import tower;
+
+// A struct spelled like the prelude's marker is a different type, so this
+// metadata, the form [implicit] spells, marks no conversion.
+struct ImplicitConversion { lossless: bool; }
+struct Feet { value: f64; }
+[init(ImplicitConversion, { lossless: true })] fn feet(value: f64): Feet { return { value: value }; }

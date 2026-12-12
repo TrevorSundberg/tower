@@ -1,0 +1,11 @@
+import tower;
+import units.length;
+
+// The module's conversion applies where it is imported without an alias,
+// beside the prelude's widening of u8 to u64.
+var half: f64 = 0.5;
+var span: Meters = half;
+var small: u8 = 7;
+var count: u64 = small;
+print(convert(i32, total(half, span) * 10.0));
+print(count);

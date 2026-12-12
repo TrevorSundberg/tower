@@ -219381,3 +219381,183 @@ reads) took 504 seconds. The candidate remained uncommitted. The cold log
 and per-test checkpoints are in `build/typed-repair/qualification-cold.log`
 and `checkpoints-cold.log`. The next qualification integrates Intgine
 revision `06a944d64` and uses 16 physical cores on one NUMA node.
+### Implicit lossless conversions defined by the type prelude
+
+Audit (2026-12-12): across 4,741 tracked `.tower` files in tower and draw
+(435,624 lines), `convert(T, x)` is the most frequent construct, with
+18,659 calls (1,222 in the compiler). A temporary checker trace (not
+committed) classified each scalar `convert` checked while compiling the 63
+compiler units: 3,245 widened an integer without changing its sign, 2,862
+converted between distinct types of one width (such as `usize` and `u64`
+on x86-64), 1,994 involved enums or other named types, 1,352 converted a
+literal, 1,348 narrowed and 240 changed the sign. Widening keeps every
+value, so it was chosen as the next feature.
+
+Implemented: a value whose type differs from the type its use expects now
+converts through a function marked `[implicit]` that takes exactly the
+value's type and returns the expected one. The uses are initializers,
+assignments, arguments, returns and operands. The type prelude
+`types.tower` declares the marker struct `ImplicitConversion` and 33
+conversions that keep every value on every target, where usize is 32 or
+64 bits:
+
+- integers widen within a signedness, and unsigned integers widen to wider
+  signed ones;
+- u8, u16 and u32 widen to usize, and usize widens to u64;
+- integers up to 16 bits (32 bits for f64) and f32 widen to floats.
+
+The prelude marks each one with the metadata
+`[init(ImplicitConversion, { lossless: true })]`. In Tower, the reserved
+word `implicit` is the expression `init(ImplicitConversion) { lossless:
+true }`, so a module writes `[implicit]`. No Tower source used the word
+except one test local, which is renamed. A conversion is an ordinary call,
+so canonical Foundation spells it.
+
+Placement: two alternatives failed.
+
+- `tower.tower` itself. The Tower module had begun to emit a declaration,
+  so every comment in it entered each Tower program's Foundation.
+- A library module imported by `tower.tower`. The Node test harnesses
+  configure the Wasm compiler with fixed file sets, where only
+  `foundation` and the type prelude are always present, so nearly every
+  harness reported "Cannot read imported module".
+
+In the type prelude, with unused conversions pruned (below), each
+program's canonical Foundation gains five lines: the marker struct and
+one comment line. The stored full-Foundation fixtures
+`semantic_statements_cfg_inputs/emitted.expected` and
+`declarations_foundation.expected` gain those lines. So does the
+formatter's prelude fixture `foundation_prelude.expected`, whose span count
+rises from 17 to 18. The native format test links the compiler services
+library of the qualification workspace, which can predate the candidate,
+so this fixture was generated from the fresh WASI build. Two budget-bound
+tests moved:
+
+- The generic body clone budget now runs out at `large(S15)` instead of
+  `large(S16)`.
+- The formatter port's spacing trials need 103 of their 100 chunks of
+  100,000 guest steps, because each trial formats a program's Foundation,
+  prelude included. Their limit is now 120.
+
+The execution core's shared registry check now counts two records, the
+prelude's `ImplicitConversion` and the program's `Pair`.
+The seven raw linker image digests in `macho-linker.sha256` change with
+the prelude's Foundation and are refreshed from the qualification run's
+actual digests.
+
+First-edit package limit: with 325a67b80 merged, site packaging rejected
+the 25 shipped compiler objects at 4,198,632 bytes, 4,328 over the 4 MiB
+`maxObjectBytes`. The change adds 7,724 bytes to the wasm32 semantics
+object; the other units differ by at most 15 bytes. That puts main about
+3.4 KB under the limit. Trimming the checker code would have recovered
+only 1–2 KB without dropping behavior. On the user's decision the limit
+is now 4.25 MiB, and its budget test, written relative to the constant,
+passes. Compiler assignment `0b761baf` owned the 4 MiB limit, so this is
+recorded for it.
+
+Unused conversions cost nothing downstream. `sem_body_needed` treats a
+conversion as needed only when a call demands it, so the existing body
+pruning leaves an unused conversion unchecked, unlowered and unemitted.
+The checker also consumes the marker rather than recording it on the
+function. Script replay requires unattributed functions, and the
+attributed conversions failed the script image step ("Script replay
+requires unattributed functions"). Reparsed canonical Foundation
+therefore converts nothing implicitly, and every conversion in it is
+already a call.
+
+The marker was first an `implicit()` function returning the struct, as
+declaration attributes usually are. Every program then contained a
+function with a lowered struct result and a pointer parameter, which script
+replay rejected ("Script replay requires scalar parameters"). A module
+variable was rejected too, because library sources cannot hold a struct
+initializer. Where the `implicit` rule sits matters. Measured on a
+two-line program:
+
+- A rewrite of `[implicit]` as a new `Attribute` alternative after the
+  last declaration made the program 22% slower (+570M instructions).
+- Any rule after the file's last ordinary declarations cost about +490M,
+  even `parse TowerExpression |= 'zzimplicit';` against the main pin.
+- The same expression rule among the other expression rules cost +17M.
+- A `CoreMetadataOperand` alternative cost +19% even mid-file.
+
+The rule is therefore an expression rule placed beside `ByteLiteral`.
+
+Checker design. The coordinator collects each function whose attribute is
+a metadata value or a Tower initializer before declarations are checked.
+A lookup filters candidates by exact types and then resolves the spelled
+type to the marker struct. It identifies that struct by binding, as the
+one owned by the module that binds `usize`, so a user struct with the
+same name marks nothing. The use must reach the conversion's module through unaliased
+imports, transitively. Two candidates are ambiguous. The converted value
+keeps its node, and the returned call node takes its place.
+
+Findings while implementing:
+
+- Function signatures are published by declaration queries, so a module
+  initializer checked in serial order saw unpublished conversion
+  signatures (18 still had the default i32 result). A value declaration
+  now waits for every conversion signature that is not yet published, and
+  records the read only then. A version that recorded all 33 inputs on
+  every value declaration made the semantics unit about 4.5% slower.
+- A binary operator anchors on its left operand. To widen on either side,
+  the checker checks a right operand first and uses its type when the left
+  converts to it. Checking keeps an operand's types, so this applies only
+  to a right operand whose type its context cannot change: a name, field,
+  element, call or load. The first version also probed arithmetic and
+  typed the literal in `packed & ((1 << OpcodeLaneBits) - 1)` as i32.
+- The marker's shape check accepts one value in and one out, or the
+  canonical form of an aggregate result, a trailing pointer parameter and
+  no result.
+- A counted range with `u32` and `usize` bounds is now valid: its counter
+  takes the wider type. The range rejection fixture uses an `i32` start
+  instead.
+- The IDE completion checks for a type spelled `i` now also offer
+  `ImplicitConversion`, since prelude types are visible everywhere. The
+  `implicit_*` functions are not offered in value positions, because
+  prelude functions are not visible through imports.
+
+Evidence: `tests/implicit_conversions.tower` prints the same output in
+the interpreter, the fast interpreter, a native x86-64 executable and
+after a Foundation round trip. The operators Node test runs it at both
+pointer widths. Five new operator rejections keep narrowing, sign changes,
+i32 to usize, float to integer and u64 to f64 explicit, and the existing
+operator rejections keep their messages. The module-scope Node test
+`conversions.tower` covers:
+
+- a user module's conversion through an open import, run and round-tripped
+  through Foundation;
+- an aliased import, which keeps the conversion out of scope;
+- an ambiguous pair of conversions;
+- a marked function with two parameters;
+- a module with its own `ImplicitConversion`, which marks nothing.
+
+The staged rejection fixtures pass, with the range fixture updated, and
+62 of the 63 compiler units compile. The remaining unit
+`backend_linux_registry` fails the same way under the previous pin,
+because its generated import is absent from a direct compile.
+
+Measurements (host compiler, `--jobs 1`):
+
+- The semantics unit takes 8.97 s against 9.08 s, the mean of two runs,
+  about 1.2%, with the same peak memory (938 MB). This was measured before
+  the move to the library module and the body pruning.
+- A two-line Tower program takes 2.620G against about 2.68G
+  instructions (+2.3%), measured with the conversions in a library module:
+  parsing and declaring the conversions and the `implicit` rule. With the conversion block removed from an earlier prelude, the
+  program took 2.615G, so the checker changes cost nothing measurable.
+
+Bootstrap: the first two builds of the pin differed only in the nine
+runtime IR files, whose local names follow function indices. The first
+build was compiled by the previous pin, which still lowers every
+conversion function. A clean successor built by the packaged second build
+matched the second exactly.
+
+Limitations and next steps:
+
+- No source uses the conversions yet. Following publish before adoption,
+  Language-owned files adopt them after this pin is published.
+- There is no chaining: f32 to f64 to a user type does not happen.
+- A narrower left operand under arithmetic on the right still needs the
+  wider value on the left or an explicit `convert`.
+- Every program that imports `tower` still parses and declares the 33
+  conversions. Declaring signatures lazily would remove most of the +2.3%.

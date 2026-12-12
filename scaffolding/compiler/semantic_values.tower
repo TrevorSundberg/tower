@@ -443,7 +443,7 @@ fn sem_operand_impl(c: SemanticContext*, n: void*, expected_type: FoundationType
             if value.type.pointers == 0 {
                 sem_fail(c, n, "A null-conditional scalar result must be consumed with ??; nullable scalar storage is not supported");
             } else {
-                sem_surface_expected(c, result, expected_type);
+                result = sem_surface_expected(c, result, expected_type);
             }
         }
         return result;
@@ -729,6 +729,8 @@ fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType
     }
     sem_value_aggregate(c, n, value);
     if expected_type != null && !semantic_type_equal(&value.type, expected_type) {
+        var converted = sem_implicit_convert(c, n, expected_type);
+        if converted != null || !sem_ok(c) { return converted ?? n; }
         var step113 = sem_type_name(c, expected_type);
         var step114 = sem_cat(c, "Expected ", step113);
         if !sem_ok(c) { return default; }
@@ -1319,7 +1321,8 @@ fn sem_expression_impl(c: SemanticContext*, n: void*, expected_type: FoundationT
                     return n;
                 }
                 var step54 = sem_get(known);
-                input = &step54.type;
+                input = sem_implicit_operands(c, n, anchor == left ? right : null, &step54.type);
+                if !sem_ok(c) { return n; }
             }
             var step55 = sem_operand(c, left, input);
             value.left = step55;
@@ -1396,6 +1399,8 @@ fn sem_expression_impl(c: SemanticContext*, n: void*, expected_type: FoundationT
     }
     sem_value_aggregate(c, n, value);
     if expected_type != null && !semantic_type_equal(&value.type, expected_type) {
+        var converted = sem_implicit_convert(c, n, expected_type);
+        if converted != null || !sem_ok(c) { return converted ?? n; }
         var step91 = sem_type_name(c, expected_type);
         var step93 = sem_cat(c, sem_cat(c, "Expected ", step91), ", got ");
         if !sem_ok(c) { return default; }

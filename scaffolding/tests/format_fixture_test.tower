@@ -103,8 +103,10 @@ fn format_check_foundation(fixture: FormatterFixture*, name: u8*, actual: Format
     defer bytes_dispose(&prelude);
     var body = format_read(fixture, name, ".expected");
     defer bytes_dispose(&body);
-    // Two functions with one return statement each, followed by thirteen declarations.
-    var prelude_spans: usize = 17;
+    // Two functions with one return statement each, thirteen declarations and
+    // the implicit conversion marker struct. A program carries no conversion
+    // it does not call.
+    var prelude_spans: usize = 18;
     assert(!actual.failed && actual.spans.length == prelude_spans + body_spans, name);
     assert(bytes_append(&prelude, body.data, body.length), "Assemble frozen Foundation text");
     format_expect_bytes(name, "Canonical Foundation", actual.text.data, actual.text.length, &prelude);

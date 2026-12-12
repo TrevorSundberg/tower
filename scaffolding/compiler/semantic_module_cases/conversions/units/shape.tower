@@ -1,0 +1,4 @@
+import tower;
+import length;
+
+[implicit] fn sum_meters(first: f64, second: f64): Meters { return { value: first + second }; }

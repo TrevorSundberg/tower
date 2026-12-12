@@ -686,6 +686,70 @@ The checker rejects a body that is not exactly one byte:
 this one is empty` for `b''`. A context that is not an integer reports
 `A byte literal needs an integer type, not f32`.
 
+## Implicit conversions
+
+A value whose type differs from the type its use expects converts through a
+function marked `[implicit]` that takes exactly the value's type and returns
+the expected one. The uses are initializers and assignments, arguments,
+returned values, and the operands of an operator. A binary operator's
+narrower operand converts to its peer's type, on either side, so `small <
+large` and `large < small` both compare in the wider type. A conversion is
+one step: there is no chain such as `f32` to `f64` to a user type.
+
+The type prelude (`types.tower`) declares the primitive conversions, each of
+which keeps every value on every target, where `usize` is 32 or 64 bits:
+
+| From | To |
+| --- | --- |
+| `u8` | `u16`, `u32`, `u64`, `usize`, `i16`, `i32`, `i64`, `f32`, `f64` |
+| `u16` | `u32`, `u64`, `usize`, `i32`, `i64`, `f32`, `f64` |
+| `u32` | `u64`, `usize`, `i64`, `f64` |
+| `usize` | `u64` |
+| `i8` | `i16`, `i32`, `i64`, `f32`, `f64` |
+| `i16` | `i32`, `i64`, `f32`, `f64` |
+| `i32` | `i64`, `f64` |
+| `f32` | `f64` |
+
+Everything else still spells `convert`: narrowing such as `u64` to `u32`, a
+signed value to an unsigned type such as `i32` to `usize`, `u64` or `usize`
+to `f64`, and floating to integer. The diagnostic is unchanged,
+`Expected u32, got u64; use an explicit conversion`.
+
+```tower
+fn total(count: u64): u64 { return count * 2; }
+var byte: u8 = 250;
+var index: usize = byte;        // u8 to usize
+var doubled = total(byte);      // the argument widens to u64
+var narrow: u32 = 7;
+var limit: usize = 9;
+var fits = narrow < limit;      // narrow widens to usize
+var back = convert(u32, limit); // narrowing stays explicit
+```
+
+A module marks its own conversions the same way, and they apply where it is
+imported without an alias, directly or through other unaliased imports, as
+the prelude's types are reached. Two visible conversions between the same
+pair of types are reported as `Ambiguous implicit conversion from f64 to
+Meters`, and a marked function must take one value and return one.
+
+```tower
+struct Meters { value: f64; }
+[implicit] fn meters(value: f64): Meters { return { value: value }; }
+var half: f64 = 0.5;
+var span: Meters = half;
+```
+
+A conversion is an ordinary call of the marked function, so canonical
+Foundation spells it as a call, such as `implicit_u8_u64(...)`, and a
+program carries only the conversion functions it calls. The marker is a
+value of the prelude's `ImplicitConversion` struct: in Tower, `implicit` is
+a reserved word for `init(ImplicitConversion) { lossless: true }`, and the
+Foundation-level prelude spells it as the metadata
+`[init(ImplicitConversion, { lossless: true })]`. A struct of that name in
+another module is a different type and marks nothing. The checker consumes
+the marker, so canonical Foundation carries plain functions, every
+conversion in it already a call.
+
 ## Unknown names
 
 A name that resolves to nothing is reported with the closest visible

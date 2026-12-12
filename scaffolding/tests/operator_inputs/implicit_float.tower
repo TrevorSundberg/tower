@@ -1,0 +1,5 @@
+import tower;
+
+print(123);
+var ratio: f64 = 1.5;
+var whole: i64 = ratio;

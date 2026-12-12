@@ -56,7 +56,9 @@ function check(name) {
   for (const path of ['formatter.tower', 'formatter' + suffix]) {
     files.push({path, text:read(cases, path)});
   }
-  try { runSelectedTest(checks, 'formatter.tower', 100, {files, suffix}); }
+  // Each spacing trial formats its program's Foundation, prelude included;
+  // with the implicit conversion marker those trials need 103 chunks.
+  try { runSelectedTest(checks, 'formatter.tower', 120, {files, suffix}); }
   finally { response = undefined; }
 }
 

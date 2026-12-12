@@ -1,0 +1,28 @@
+import scopes;
+
+// A user module marks its own implicit conversion as the prelude marks the
+// primitive ones. It applies through an open import, not through an alias;
+// two visible conversions between one pair of types are ambiguous, a marked
+// function must take one value, and a marker type spelled like the prelude's
+// in another module marks nothing.
+fn use_units(): void {
+    scope_reset();
+    scope_file("units/length.tower", "conversions/units/length.tower");
+    scope_file("units/extra.tower", "conversions/units/extra.tower");
+    scope_file("units/shape.tower", "conversions/units/shape.tower");
+    scope_file("units/impostor.tower", "conversions/units/impostor.tower");
+}
+
+test() {
+    use_units();
+    assert(both_outputs("conversions/open.tower", "conversions/open.expected"), "A module's conversion applies through an open import");
+    assert(foundation_output("conversions/open.tower", "conversions/open.expected"), "Canonical Foundation keeps the conversion calls");
+    assert(scope_rejects("conversions/aliased.tower", "Expected Meters, got f64; use an explicit conversion", "main.tower", "half"),
+        "An aliased import keeps its conversions out of scope");
+    assert(scope_rejects("conversions/ambiguous.tower", "Ambiguous implicit conversion from f64 to Meters", "main.tower", "half"),
+        "Two visible conversions are ambiguous");
+    assert(scope_rejects("conversions/shape.tower", "An implicit conversion must be a function of one value that returns a value",
+        "units/shape.tower", "[implicit]"), "A conversion takes exactly one value");
+    assert(scope_rejects("conversions/impostor.tower", "Expected Feet, got f64; use an explicit conversion", "main.tower", "half"),
+        "Only the prelude's marker type marks a conversion");
+}

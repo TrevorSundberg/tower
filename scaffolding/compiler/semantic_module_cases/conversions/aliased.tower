@@ -1,0 +1,5 @@
+import tower;
+import units.length as length;
+
+var half: f64 = 0.5;
+var span: length.Meters = half;

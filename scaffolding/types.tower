@@ -19,3 +19,40 @@ var bool: type = boolean_type();
 var void: type = empty_type();
 // This representation takes its width from the explicit target description.
 var usize: type = address_type();
+
+// Implicit conversions, each keeping every value; see docs/tower.md.
+struct ImplicitConversion { lossless: bool; }
+
+[init(ImplicitConversion, { lossless: true })] fn implicit_u8_u16(value: u8): u16 { return convert(u16, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_u8_u32(value: u8): u32 { return convert(u32, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_u8_u64(value: u8): u64 { return convert(u64, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_u8_usize(value: u8): usize { return convert(usize, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_u16_u32(value: u16): u32 { return convert(u32, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_u16_u64(value: u16): u64 { return convert(u64, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_u16_usize(value: u16): usize { return convert(usize, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_u32_u64(value: u32): u64 { return convert(u64, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_u32_usize(value: u32): usize { return convert(usize, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_usize_u64(value: usize): u64 { return convert(u64, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_i8_i16(value: i8): i16 { return convert(i16, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_i8_i32(value: i8): i32 { return convert(i32, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_i8_i64(value: i8): i64 { return convert(i64, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_i16_i32(value: i16): i32 { return convert(i32, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_i16_i64(value: i16): i64 { return convert(i64, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_i32_i64(value: i32): i64 { return convert(i64, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_u8_i16(value: u8): i16 { return convert(i16, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_u8_i32(value: u8): i32 { return convert(i32, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_u8_i64(value: u8): i64 { return convert(i64, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_u16_i32(value: u16): i32 { return convert(i32, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_u16_i64(value: u16): i64 { return convert(i64, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_u32_i64(value: u32): i64 { return convert(i64, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_f32_f64(value: f32): f64 { return convert(f64, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_u8_f32(value: u8): f32 { return convert(f32, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_u8_f64(value: u8): f64 { return convert(f64, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_i8_f32(value: i8): f32 { return convert(f32, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_i8_f64(value: i8): f64 { return convert(f64, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_u16_f32(value: u16): f32 { return convert(f32, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_u16_f64(value: u16): f64 { return convert(f64, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_i16_f32(value: i16): f32 { return convert(f32, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_i16_f64(value: i16): f64 { return convert(f64, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_u32_f64(value: u32): f64 { return convert(f64, value); }
+[init(ImplicitConversion, { lossless: true })] fn implicit_i32_f64(value: i32): f64 { return convert(f64, value); }
