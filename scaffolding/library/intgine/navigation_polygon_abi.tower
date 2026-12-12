@@ -1,0 +1,24 @@
+import tower;
+import navigation_bake_polygon;
+import .vector;
+
+// A point contains two adjacent binary64 values. Callers own all buffers.
+export fn intgine_nav_polygon_area_v1(points: NavBakePoint*, count: i32, result: f64*): i32 {
+    if count < 0 || result == null || (count != 0 && points == null) { return -1; }
+    *result = nav_bake_area(points, convert(usize, count));
+    return 0;
+}
+
+// Returns the number written, -1 for invalid input/allocation failure, or -2
+// when the destination is too short. A failed call leaves the destination intact.
+export fn intgine_nav_polygon_clip_v1(points: NavBakePoint*, count: i32, a: NavBakePoint*, b: NavBakePoint*,
+    inside: i32, destination: NavBakePoint*, capacity: i32): i32 {
+    if count < 0 || capacity < 0 || a == null || b == null || (inside != 0 && inside != 1) ||
+        (capacity != 0 && destination == null) { return -1; }
+    var result: vector(NavBakePoint) = default;
+    defer vector_dispose(&result);
+    if !nav_bake_clip(points, convert(usize, count), *a, *b, inside != 0, &result) { return -1; }
+    if result.length > convert(usize, capacity) { return -2; }
+    for (var i: usize = 0; i < result.length; ++i) { destination[i] = result.data[i]; }
+    return convert(i32, result.length);
+}

@@ -1,0 +1,100 @@
+import tower;
+import reference_trace;
+import ...library.intgine.navigation_bake_polygon;
+import ...library.intgine.navigation_polygon_abi;
+import ...library.byte_span;
+import ...library.vector;
+import ...host.memory;
+import ...host.work_portable;
+
+fn polygon_sample(state: u32*): f64 {
+    *state = *state * 1664525 + 1013904223;
+    return convert(f64, bits(i32, *state)) / 67108864.0;
+}
+fn observe_polygon(trace: ReferenceTrace*, points: vector(NavBakePoint)*): void {
+    var size = convert(i32, points.length);
+    var area = nav_bake_area(points.data, points.length);
+    observe(trace, &size); observe(trace, &area);
+    for (var i: usize = 0; i < points.length; ++i) { observe(trace, &points.data[i]); }
+}
+fn check_clip_abi(points: NavBakePoint*, count: usize, a: NavBakePoint*, b: NavBakePoint*, inside: i32,
+    output: NavBakePoint*, reference: vector(NavBakePoint)*): void {
+    var capacity = convert(i32, reference.length);
+    var written = intgine_nav_polygon_clip_v1(points, convert(i32, count), a, b, inside, output, capacity);
+    if written != capacity || !bytes_equal(bits(u8*, output), bits(u8*, reference.data), reference.length * sizeof(NavBakePoint)) {
+        trap("navigation polygon ABI returned different vertices", 1);
+    }
+}
+fn compare_polygon(inputs: ReferenceTrace*, trace: ReferenceTrace*, points: NavBakePoint*, count: usize,
+    a: NavBakePoint, b: NavBakePoint): void {
+    if inputs.write {
+        var size = convert(i32, count);
+        observe(inputs, &size); observe(inputs, &a); observe(inputs, &b);
+        for (var i: usize = 0; i < count; ++i) { observe(inputs, &points[i]); }
+        return;
+    }
+    var original = nav_bake_area(points, count);
+    var abi_area: f64 = 0;
+    if intgine_nav_polygon_area_v1(points, convert(i32, count), &abi_area) != 0 || bits(u64, abi_area) != bits(u64, original) {
+        trap("navigation polygon ABI returned a different signed area", 1);
+    }
+    observe(trace, &original);
+    var clipped: vector(NavBakePoint) = default;
+    defer vector_dispose(&clipped);
+    var abi_output: vector(NavBakePoint) = default;
+    defer vector_dispose(&abi_output);
+    for (var i: i32 = 0; i < 2; ++i) {
+        if !nav_bake_clip(points, count, a, b, i == 0, &clipped) { trap("navigation polygon clip failed", 1); }
+        observe_polygon(trace, &clipped);
+        if !vector_reserve(&abi_output, clipped.length) { trap("polygon fixture allocation failed", 1); }
+        check_clip_abi(points, count, &a, &b, 1 - i, abi_output.data, &clipped);
+        abi_output.length = clipped.length;
+        if !nav_bake_clip(clipped.data, clipped.length, a, b, i == 0, &clipped) { trap("aliased polygon clip failed", 1); }
+        observe_polygon(trace, &clipped);
+        if !vector_reserve(&abi_output, clipped.length) { trap("polygon fixture allocation failed", 1); }
+        check_clip_abi(abi_output.data, abi_output.length, &a, &b, 1 - i, abi_output.data, &clipped);
+    }
+}
+var inputs = reference_trace("INTGINE_BAKE_POLYGON_INPUTS");
+var trace = reference_trace("INTGINE_BAKE_POLYGON_TRACE");
+var a: NavBakePoint = {x: 3.0, y: -4.0}; var b: NavBakePoint = {x: -5.0, y: 9.0};
+var dest: NavBakePoint = {x: 7.0, y: 11.0};
+var area: f64 = 8.0;
+if sizeof(NavBakePoint) != 2 * sizeof(f64) || offsetof(NavBakePoint, y) != sizeof(f64) ||
+    intgine_nav_polygon_area_v1(null, 1, &area) != -1 || area != 8.0 ||
+    intgine_nav_polygon_area_v1(null, 0, &area) != 0 || area != 0.0 ||
+    intgine_nav_polygon_clip_v1(&a, 1, &a, &b, 1, &dest, 0) != -2 || dest.x != 7.0 || dest.y != 11.0 ||
+    intgine_nav_polygon_clip_v1(&a, 1, &a, &b, 2, &dest, 1) != -1 ||
+    intgine_nav_polygon_clip_v1(&a, 1, &a, &b, 1, &dest, 1) != 1 || dest.x != a.x || dest.y != a.y {
+    trap("polygon ABI layout or write contract differs", 1);
+}
+// A short destination must remain untouched even when a prefix would fit.
+var triangle: NavBakePoint[3] = {{x: -1.0, y: 1.0}, {x: 2.0, y: 1.0}, {x: 0.0, y: 3.0}};
+var short_output: NavBakePoint[2] = {{x: 7.0, y: 11.0}, {x: -3.0, y: 19.0}};
+var before: NavBakePoint[2];
+copy(&before[0], &short_output[0], sizeof(short_output));
+var axis_start: NavBakePoint = default;
+var axis_end: NavBakePoint = {x: 1.0, ..default};
+if intgine_nav_polygon_clip_v1(&triangle[0], 3, &axis_start, &axis_end, 1, &short_output[0], 2) != -2 ||
+    !bytes_equal(bits(u8*, &before[0]), bits(u8*, &short_output[0]), sizeof(short_output)) {
+    trap("short polygon destination was partially written", 1);
+}
+var near: NavBakePoint[10] = {{x: -0.0, ..default}, {x: 0.00000049, ..default}, {x: 0.00000098, ..default},
+    {x: 0.00000147, ..default}, {x: 0.00000247, ..default}, {x: 2.0, ..default}, {x: 2.0, y: 1.0},
+    {x: 0.0, y: 1.0}, {x: -0.0, y: 0.0}, {x: 0.0000001, y: 0.0}};
+for (var i: usize = 0; i <= countof(near); ++i) {
+    compare_polygon(&inputs, &trace, &near[0], i, default, default);
+    compare_polygon(&inputs, &trace, &near[0], i, default, {x: 1.0, ..default});
+    compare_polygon(&inputs, &trace, &near[0], i, {x: 0.00000098, y: 1.0}, {x: 0.00000098, y: -1.0});
+}
+var seed: u32 = 72915;
+var points: NavBakePoint[19];
+for (var trial: usize = 0; trial < 256; ++trial) {
+    var count = trial % (countof(points) + 1);
+    for (var i: usize = 0; i < count; ++i) { points[i] = {x: polygon_sample(&seed), y: polygon_sample(&seed)}; }
+    var a: NavBakePoint = {x: polygon_sample(&seed), y: polygon_sample(&seed)};
+    var b: NavBakePoint = {x: polygon_sample(&seed), y: polygon_sample(&seed)};
+    compare_polygon(&inputs, &trace, &points[0], count, a, b);
+}
+if !inputs.write && trace.checksum != 1689402550 { trap("navigation polygon differs from standalone Intgine", 1); }
+if !inputs.write && !trace.write { print(trace.checksum); }

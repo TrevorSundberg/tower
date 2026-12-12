@@ -219302,3 +219302,11 @@ without `INTGINE_CIRCLE_SERIAL=1` on the idle i7-12700KF. Each sample measured
 4 and 6 they were 63.600 and 49.037 ms. All 64 pairs favored the worker
 and emitted digest `11728809547785194880`. This comparison measures Tower
 circle ticks. The original full match still needs a same-host comparison.
+
+## Intgine navigation baker polygon clipping and area
+
+The offline baker computes signed area and clips polygons in binary64. The runtime navigation mesh continues to use Q32.32. The two versioned native exports accept caller-owned buffers. An undersized destination stays untouched even when part of the clipped polygon would fit. The output can share the input buffer.
+
+The archived comparison against Tachyon Tactics `5dee413fc366e7fd30d2958c08d57198a05d19e8` recorded 289 generated polygons and lines. Their input SHA-256 was `2f48f29cc2ce9212e70d6658908887cea9957cf92eab40ff81f15513ecd1257b`. The signed areas, ordered vertices on either side, and second in-place clips occupied 160,232 bytes with SHA-256 `416320d3739f79b03370d8b0c1df3fb7692144f5ced62474ae768bd07bc776f9`. The Tower check reproduced the stream on Linux x64, ARM64 under QEMU, and WASI Preview 1. A native shared-library consumer and .NET 8 Cdecl bindings on Linux and Windows under Wine also reproduced it. A reversed-order export failed both native and managed checks. A separate partial-write mutation failed the short-capacity check. The pinned C# comparison ran on the former Intgine worker. No Unity Editor run or complete map-bake throughput comparison has been measured here.
+
+Compile `scaffolding/benchmarks/intgine/crude_port/bake_polygon_check.tower` and run it with `INTGINE_BAKE_POLYGON_INPUTS=1` or `INTGINE_BAKE_POLYGON_TRACE=1` to reproduce each stream. The ordinary Jenkins language stage also executes its numerical and ABI assertions. Convex merging, obstacle subtraction, portal connection, and end-to-end mesh serialization still require independent comparisons.

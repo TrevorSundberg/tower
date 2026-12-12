@@ -60,6 +60,14 @@ The normal Jenkins native language stage compiles and runs the projection, routi
 
 Set one stream variable per invocation. Each fixture also checks the checksum of the matching output from the pinned C# reference. The mesh inputs, costs and points are generated. A complete running match, level baking, gameplay scheduling and Unity Editor integration are separate verification tasks.
 
+## Offline polygon geometry
+
+`navigation_bake_polygon` computes signed area and clips an ordered polygon against a directed line. The offline baker uses two binary64 coordinates per point. The runtime mesh uses Q32.32 positions. Use `inside = true` to keep points on the left side of the line. Both clipping modes retain points on the line, then apply the reference baker's circular near-duplicate removal. The output vector may also be the input. The caller owns its resulting storage.
+
+`navigation_polygon_abi` exports `intgine_nav_polygon_area_v1(points, count, result)` and `intgine_nav_polygon_clip_v1(points, count, a, b, inside, destination, capacity)`. Pass signed 32-bit point counts and capacities. The area function writes one double and returns zero on success. The clip function accepts zero or one for `inside` and returns the number of vertices written. A return of −1 reports an invalid argument or allocation failure. A return of −2 means the destination is too short. Both errors preserve the destination. The caller may reuse its input buffer as the destination.
+
+The native `bake_polygon_check` fixture covers 289 generated polygons and lines. Set `INTGINE_BAKE_POLYGON_INPUTS=1` to emit the cases, or `INTGINE_BAKE_POLYGON_TRACE=1` to emit the signed areas and ordered vertices on both sides, including a second in-place clip. At reference revision `5dee413fc366e7fd30d2958c08d57198a05d19e8` the C# observation stream is 160,232 bytes with SHA-256 `416320d3739f79b03370d8b0c1df3fb7692144f5ced62474ae768bd07bc776f9`.
+
 ## Visibility bucket baking
 
 `navigation_bake_visibility.tower` builds the two arrays used by the visibility query. It validates the grid and shape span, finds each shape's overlapping cell range with two binary searches per axis, counts each bucket, then fills the buckets in reverse shape order so indices remain ascending. The builder publishes a new grid only after all allocations and shape reads succeed. `bake_navigation_mesh_visibility` applies the same operation to the packed mesh asset and reacquires the root pointer after a reserve can move the payload.
