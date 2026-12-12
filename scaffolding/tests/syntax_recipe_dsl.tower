@@ -1,0 +1,11 @@
+import tower;
+import library.reflection;
+
+// A small DSL that another module captures with its own rules: a recipe is
+// a name and a list of quantities.
+parse Quantity = $amount:Number $unit:Identifier;
+parse Recipe = 'recipe' $name:Identifier '{' $items:Quantity* '}';
+
+fn recipe_items(r: syntax(Recipe)): usize { return syntax_info(r.items).child_count; }
+
+fn quantity_unit(q: syntax(Quantity)): u8* { return syntax_info(q.unit).text; }

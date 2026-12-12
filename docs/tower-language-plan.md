@@ -1058,6 +1058,22 @@ Proposed, in order:
 Contextual spellings such as `var tree: SyntaxSnapshot = captured;` are not
 proposed until the explicit stage form has users.
 
+Working, December 2026: a module captures the rules of a DSL it imports.
+With `import tests.syntax_recipe_dsl;`, the importer writes
+`syntax(Recipe, recipe bread { 500 g 300 ml 2 tsp })`, a declared
+`var soup: syntax(Recipe) = recipe soup { 1 l };` and
+`var eggs: syntax(Quantity) = 12 eggs;`. It reads them at run time and
+during a stage, through functions of the DSL module and through
+`syntax_info`, as the [imported DSL fixture](../scaffolding/tests/syntax_recipe_dsl.tower)
+and the snapshot execution test check. Statements, declarations, blocks and
+loop conditions capture as written; see the journal entry on captured
+operands.
+
+Gap, not planned: `syntax_info(h).text[0]` does not parse, because a
+syntax property is an expression and not a location; `(syntax_info(h).text)[0]`
+does. A location alternative would cost every compile its share of the
+grammar tables for a spelling that parentheses already provide.
+
 ## Coroutines, threads and job-group completion
 
 The desired surface is one understandable way to wait for work and obtain its

@@ -137,4 +137,19 @@ fn execution_syntax_snapshot_tests(modules: void*): void {
     var copied = "816123\ntrue\n3\n3\n6313\ntrue\ntrue\n30\n";
     execution_check(execution_text(&copy_graph.output, copied) && execution_text(&copy_fast.output, copied),
         "Graph and Fast walk and narrow a staged copy of a capture whose stored handles, names and rules keep their entities");
+    // An importing module captures the imported DSL's rules: explicitly,
+    // with a declared type, and for a rule whose production is two tokens.
+    var dsl_source = "import tower; import tests.syntax_recipe_dsl; var explicit = syntax(Recipe, recipe bread { 500 g 300 ml 2 tsp }); var contextual: syntax(Recipe) = recipe soup { 1 l }; var eggs: syntax(Quantity) = 12 eggs; var unit = quantity_unit(eggs); var rule = syntax_info(explicit.name).rule; print(recipe_items(explicit) * 10 + recipe_items(contextual)); print(comptime(recipe_items(explicit))); print(unit[0]); print(rule[0]);";
+    var dsl_graph: ExecutionSession = default;
+    var dsl_fast: ExecutionSession = default;
+    defer execution_session_close(&dsl_graph);
+    defer execution_session_close(&dsl_fast);
+    execution_compile(&dsl_graph, dsl_source, 4, modules);
+    execution_compile(&dsl_fast, dsl_source, 8, modules);
+    execution_check(execution_session_fast(&dsl_fast), "Prepare the Fast imported DSL captures");
+    execution_run(&dsl_graph, 1000, 100000);
+    execution_run(&dsl_fast, 1000, 100000);
+    var captured = "31\n3\n101\n73\n";
+    execution_check(execution_text(&dsl_graph.output, captured) && execution_text(&dsl_fast.output, captured),
+        "Graph and Fast read explicit and declared captures of an imported DSL's rules");
 }

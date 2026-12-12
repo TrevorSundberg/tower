@@ -218903,3 +218903,22 @@ diagnostic offsets and alignment padding are normalized. The `entities`
 unit differs only in symbol names that embed the two checkouts' source
 paths. Compiling the `parser_work` unit to Foundation (`--jobs 1`) went
 from 37,232,701,883 to 37,130,004,019 instructions (-0.28%).
+
+### Captures of an imported DSL's rules
+
+Checked on 2026-12-12: a module captures rules that a module it imports
+defines. With `import tests.syntax_recipe_dsl;` the importer writes:
+
+- the explicit `syntax(Recipe, recipe bread { 500 g 300 ml 2 tsp })`;
+- a declared `var contextual: syntax(Recipe) = recipe soup { 1 l };`;
+- `var eggs: syntax(Quantity) = 12 eggs;`.
+
+It passes them to the DSL's own functions, reads `syntax_info(...).rule`,
+and runs a stage over them. This needed no compiler change.
+
+The snapshot execution test now compiles that program under Graph and
+Fast and expects `31`, `3`, `101` and `73`: 3 and 1 items, the stage's
+count, the unit's first byte `e` and the name's rule `Identifier`. It
+fails when the expectation is changed. `syntax_info(h).text[0]` does not
+parse, while `(syntax_info(h).text)[0]` does; the plan records the gap
+without proposing a grammar change.
