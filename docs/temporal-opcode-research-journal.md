@@ -221255,3 +221255,83 @@ on the modified one across retry, undo and identical input. The proposed
 Graph change and its receipts are in graph-loop-exit-probe beside the
 qualification logs. The current release candidate contains the compiled
 return changes only.
+### Method calls on body workers
+
+Implemented on 2026-12-12, following up the method call entry. The first
+version checked every statement containing a method-shaped call on the
+coordinator. An adoption experiment showed that this fails.
+
+Experiment: a scratch copy of scaffolding rewrote 1,042 `vector_*(&x, ...)`
+and `work_vector_*(&x, ...)` calls in compiler/*.tower into method calls.
+None of this was committed. Compiling `compiler/units/semantics.tower` with
+the published pin (0ae9eab8b) failed with "Declaration type is waiting for
+an unfinished compiler query" at an ordinary `vector_reserve(output,
+step5)`. The rerouted statements were checked synchronously, and
+specializing an instance whose signature query was still pending
+elsewhere cannot wait.
+
+The same experiment found three limits of the rule:
+
+- `values.init()` does not parse, because `init` is a reserved word.
+- `work_vector(T)` is declared in work_vector_types.tower, while its
+  functions live in work_vector.tower.
+- `bytes_*` functions take `vector(u8)` under the alias `bytes`, so the
+  nominal name `vector` finds no `vector_append`.
+
+Changes:
+
+- **Lookup in scope.** After the type's module, `Type_name` resolves among
+  the names visible at the call. Visibility is resolved from the
+  unqualified field identifier, since passing the dotted callee is treated
+  as a module-qualified name.
+- **Shared plan.** `sem_method_plan` holds the receiver, the target and the
+  argument values. The checker and the inference worker both use it.
+- **Preparation.** Method calls are prepared like generic calls.
+  `sem_declaration_calls` records a method-shaped call. Inference admission
+  covers the receiver and the arguments. `sem_declaration_infer`, which
+  runs in the declaration worker, resolves the plan and infers a
+  template's type arguments from it. The coordinator's prepare loop then
+  does one of three things:
+  - For a template, it registers `sem_prepare_method_call`, keyed by the
+    call's syntax.
+  - For a plain function, it waits on that function's signature.
+  - For a call that is not a method, such as a function-valued field, it
+    prepares nothing.
+
+  All three outcomes leave a prepared record holding the written arguments.
+- **Worker eligibility.** `sem_declaration_function` treats a method-shaped
+  call as worker-checkable only once that record exists. Before this
+  change, a dotted call counted as a function-value call, so expressions
+  containing one skipped the call scan entirely. Instrumentation showed the
+  inference branch never ran.
+- **Routing removed.** The coordinator routing for methods is gone. Only
+  cleanup clauses still use the Fallback route.
+
+Evidence: with this compiler, the scratch copy compiles. Its Foundation
+matches the unmodified copy except for generated name numbering
+(`vg_5393` against `vg_5398`), and with generated names normalized, the
+only difference is a comment the rewrite touched. The semantics unit takes
+9.56 s unmodified against 9.63 s adopted at 1 job, and 9.06 s against
+9.07 s at 12 jobs (three runs each), with the same peak memory. The
+method_calls fixture passes at 1 and 12 jobs. Generic methods at module
+scope, on elements and in function bodies, which the first worker version
+failed with "Semantic worker admission failed", now pass.
+
+First qualification of this change: the Windows graphics handoff aborted
+(exit 134) compiling `scaffolding/tests/d3d12/shared_sample.tower` as a
+library. Cause: when inference admission cannot lease a method call's
+receiver and arguments, `sem_declaration_inference_begin` returns false. A
+template call then falls back to `sem_prepare_call`, which infers on the
+coordinator. For a method, that path resolved the dotted name as a
+template, found none, and failed `sem_require`.
+
+Fix: in that case the prepare loop runs the method inference on the
+coordinator itself, and the template path clears a stale method flag. The
+sample's dotted calls are COM vtable calls such as
+`unknown.lpVtbl.Release(unknown)`. These now pass through method
+preparation and are recorded as not methods. That changes the order in
+which two `d3d12_release` instances are emitted: the Foundation has the
+same lines in a different order, and it is identical at 1 and 12 jobs.
+
+Next: adopt methods in Language-owned compiler files, per file, under the
+"publish before adoption" rule, now that adoption is measured to be free.

@@ -864,6 +864,8 @@ fn sem_declaration_function(c: SemanticContext*, node: void*): bool {
     if name_node == null { return false; }
     var name = sem_identifier(c, name_node);
     if !sem_ok(c) { return default; }
+    // A method's callee is known once preparation has resolved it.
+    if sem_method_shape(c, node) { return sem_prepared_call(c, node) != null; }
     if sem_call_uses_value(c, name_node) { return true; }
     // Value constructors only emit an ordinary capability operation. Their
     // operand checking owns no interning/layout publication on this worker.
@@ -1178,6 +1180,21 @@ fn sem_declaration_inference_begin(c: SemanticContext*, result: SemanticDeclarat
         return result.inference_pending;
     }
     if sem_prepared_call(c, call) != null { return false; }
+    if sem_method_shape(c, call) {
+        // The receiver's type selects the method, so inference admits the
+        // receiver as well as the written arguments.
+        var written = sem_collect(c, sem_member(call, "args"), "CoreCallArgument");
+        var values = sem_list(c);
+        if !sem_ok(c) || !sem_push_checked(c, values, sem_member(sem_member(call, "name"), "base")) { return default; }
+        foreach(var argument in written) { if !sem_push_checked(c, values, argument) { return default; } }
+        sem_require(result.nodes.length == 0);
+        result.inference_definition = null;
+        result.inference_method = true;
+        result.inference_values = values;
+        result.admission = SemanticDeclarationAdmission.InferencePending;
+        return true;
+    }
+    result.inference_method = false;
     var name = sem_member(call, "name");
     var definition = sem_resolve(c, c.templates, name, sem_identifier(c, name));
     if !sem_ok(c) { return default; }
@@ -1222,7 +1239,19 @@ fn sem_declaration_infer(c: SemanticContext*, result: SemanticDeclaration*): voi
     c.evaluation_depth = call.evaluation_depth;
     var order = sem_list(c);
     if !sem_ok(c) { return; }
-    var types = sem_infer_types(c, result.inference_definition, call.node, result.inference_values, false, order);
+    var types: vector(void*)* = null;
+    if result.inference_method {
+        // Resolve the method now that its receiver can be checked. A call that
+        // is not a method, such as a function-valued field, prepares nothing.
+        types = sem_list(c);
+        var written = sem_collect(c, sem_member(call.node, "args"), "CoreCallArgument");
+        var plan: SemanticMethodPlan;
+        if sem_ok(c) && sem_method_plan(c, call.node, written, &plan) && sem_ok(c) {
+            result.inference_function = plan.function;
+            result.inference_definition = plan.definition;
+            if plan.definition != null { types = sem_infer_types(c, plan.definition, call.node, plan.values, false, order); }
+        }
+    } else { types = sem_infer_types(c, result.inference_definition, call.node, result.inference_values, false, order); }
     if sem_ok(c) {
         if !vector_reserve(&result.inference_types, types.length)
             || !vector_reserve(&result.inference_order, order.length) {
@@ -1584,7 +1613,9 @@ fn sem_declaration_calls(c: SemanticContext*, result: SemanticDeclaration*): voi
             }
             var builtin = semantic_builtin_kind(name);
             var definition = sem_resolve(c, c.templates, name_node, name);
-            if definition != null { sem_declaration_call_push(c, &scan, node, false, entry.unevaluated, true, entry.evaluation_depth); }
+            if definition != null || sem_method_shape(c, node) {
+                sem_declaration_call_push(c, &scan, node, false, entry.unevaluated, true, entry.evaluation_depth);
+            }
             var args = sem_collect(c, sem_member(node, "args"), sem_is(node, "CoreType") ? "CoreTypeArgument" : "CoreCallArgument");
             if !sem_ok(c) { return; }
             for(var i: usize = args.length; i != 0; i--) {
@@ -1671,6 +1702,9 @@ fn sem_declaration_prepare(c: SemanticContext*, result: SemanticDeclaration*): u
             continue;
         }
         var arguments: vector(void*)* = null;
+        var method = result.inference_method;
+        var method_definition = result.inference_definition;
+        var method_function = result.inference_function;
         if result.inference_ready {
             // Preserve first-binding interning order before assembling the
             // signature's ordinary parameter-ordered type arguments.
@@ -1689,10 +1723,37 @@ fn sem_declaration_prepare(c: SemanticContext*, result: SemanticDeclaration*): u
             result.inference_ready = false;
             result.inference_definition = null;
             result.inference_values = null;
+            result.inference_method = false;
+            result.inference_function = null;
         } else {
+            method = false;
             if sem_declaration_inference_begin(c, result, call.node) { return 0; }
+            if result.inference_method && sem_prepared_call(c, call.node) == null {
+                // Admission could not lease the receiver and arguments, so
+                // resolve the method here, as a template call infers here.
+                sem_declaration_infer(c, result);
+                if !sem_ok(c) { return 0; }
+                continue;
+            }
         }
-        var prepared = sem_prepare_call(c, call.node, arguments);
+        var prepared: SemanticPreparedCall* = null;
+        if method && method_definition == null {
+            // A plain method needs only its signature. The record also marks a
+            // call that is not a method, such as a function-valued field, as
+            // resolved, so a worker can check it.
+            var written = sem_collect(c, sem_member(call.node, "args"), "CoreCallArgument");
+            if !sem_ok(c) || sem_prepared_record(c, call.node, method_function, written) == null { return 0; }
+            if method_function != null {
+                var signature = sem_declaration_query(c, method_function);
+                var waiting = signature != 0 && sem_declaration_input(c, result, signature);
+                if !sem_ok(c) { return 0; }
+                if waiting || signature != 0 && work_task(&c.queries, signature).state != WorkState.Succeeded { return signature; }
+            }
+            result.call_index++;
+            continue;
+        }
+        if method { prepared = sem_prepare_method_call(c, call.node, method_definition, arguments); }
+        else { prepared = sem_prepare_call(c, call.node, arguments); }
         if !sem_ok(c) { return 0; }
         var query = sem_declaration_query(c, prepared.instance);
         // Even a signature completed for another consumer needs an explicit

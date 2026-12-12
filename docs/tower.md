@@ -108,9 +108,11 @@ staging, exact typing, target/foreign contracts and the remaining limitations.
 
 ## Method calls
 
-`receiver.name(arguments)` calls the function `Type_name` declared in the
-module of the receiver's nominal type, with the receiver as its first
-argument:
+`receiver.name(arguments)` calls the function `Type_name` with the receiver as
+its first argument. The function is looked up in the module that declares the
+receiver's nominal type, and otherwise among the names visible at the call,
+which covers a type such as `work_vector` whose functions live beside a
+separate `work_vector_types` module:
 
 ```tower
 import tower;
@@ -147,9 +149,14 @@ keeps its meaning, so `counter.step(x)` still calls a function stored in
 The diagnostics say which function was looked for:
 
 - `Unknown field or method 'grow' in 'Point'; a method is a function
-  'Point_grow' in the type's module`
+  'Point_grow' in the type's module or in scope`
 - `A method receiver passed by address must be a variable, field or element`
 - `The receiver does not match the first parameter of 'Point_grow'`
+
+The method name follows the type's own name, not an alias: `vector(u8)`'s
+methods are `vector_*` functions even where the type is spelled `bytes`. A
+method whose name is a reserved word, such as `vector_init`, keeps its
+ordinary call because `values.init()` does not parse.
 
 Method calls belong to Tower. A Foundation-only module still reports `Unknown
 field`. The editor completes method names after `receiver.`, after its fields.

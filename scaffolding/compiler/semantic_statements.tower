@@ -541,8 +541,7 @@ fn sem_statement(c: SemanticContext*, n: void*, depth: u32): u32 {
     if sem_ok(c) && c.current == c.program.root && c.declaration_subjects == null
         && c.entity_stage == null && c.query_reads == null && depth <= ControlBlockNestingLimit
         && (sem_is(n, "CoreCallStatement") || sem_is(n, "TowerExpressionStatement"))
-        && sem_control_call(c, n, "label") == null && sem_control_call(c, n, "jump") == null
-        && !sem_method_syntax(c, n) {
+        && sem_control_call(c, n, "label") == null && sem_control_call(c, n, "jump") == null {
         var discarded = sem_is(n, "TowerExpressionStatement");
         var capture = discarded ? "value" : "call";
         // A parsed grammar override may omit the executable shape. Reject it

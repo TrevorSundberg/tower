@@ -1,533 +1,450 @@
-diff --git a/scaffolding/compiler/completion.tower b/scaffolding/compiler/completion.tower
-index d7e6d11ab2806b32746d0b5de7f02cd371369218..90a2369750f540417f7f68371209d4dc939482cc 100644
---- a/scaffolding/compiler/completion.tower
-+++ b/scaffolding/compiler/completion.tower
-@@ -928,6 +928,45 @@ fn completion_semantic_node(q: CompletionQuery*, node: void*, kind: u8*, categor
-     completion_offer(q, name, kind, sem_type_name(&q.context, &value.type), category);
- }
- 
-+// After `receiver.`, offer the methods of the receiver's nominal type: the
-+// functions in its module named `type_method`, under their method name. The
-+// completion snapshot has no language module, so Foundation-only documents
-+// are offered the same names although only Tower modules can call them.
-+fn completion_methods(q: CompletionQuery*, record: void*): void {
-+    var context = &q.context;
-+    // An instance such as vector(i32) is named after its template.
-+    var type_name = sem_name(sem_get(record));
-+    var cut: usize = 0;
-+    while type_name[cut] != 0 && type_name[cut] != *"(" { cut++; }
-+    var stem = alloc(u8, cut + 2) defer free(stem);
-+    if stem == null { return; }
-+    copy(stem, type_name, cut);
-+    stem[cut] = *"_";
-+    stem[cut + 1] = 0;
-+    var declaration = record;
-+    if context.generics != null {
-+        declaration = generic_definition(context.generics, generic_specialization(context.generics, record) ?? record) ?? record;
-+    }
-+    var module = sem_owner(context, declaration);
-+    var prefix: u8* = stem;
-+    if completion_semantic_failed(q) || !sem_ok(context) { return; }
-+    var nodes: vector(void*) = default;
-+    defer vector_dispose(&nodes);
-+    var scope: SemanticScope = { parent: null, names: context.functions };
-+    sem_scope_locals(context, &scope, &nodes);
-+    scope.names = context.templates;
-+    sem_scope_locals(context, &scope, &nodes);
-+    foreach(var node in &nodes) {
-+        if completion_semantic_failed(q) { return; }
-+        var name = completion_name(node);
-+        if name == null || module != null && sem_owner(context, node) != module { continue; }
-+        var length: usize = 0;
-+        while prefix[length] != 0 && name[length] == prefix[length] { length++; }
-+        if prefix[length] != 0 || name[length] == 0 { continue; }
-+        completion_offer(q, &name[length], "method", name, 3);
-+    }
-+}
-+
- fn completion_table(q: CompletionQuery*, table: SemanticTable*, kind: u8*, category: u32): void {
-     if completion_semantic_failed(q) { return; }
-     var scope: SemanticScope;
-@@ -1049,6 +1088,7 @@ export fn completion_symbols(q: CompletionQuery*): void {
-         foreach(var & item in &record.items) {
-             completion_semantic_node(q, *item, "property", 3);
-         }
-+        if !enum_members { completion_methods(q, q.editor.receiver.record); }
-         return;
-     }
-     var editor_condition30 = q.editor.kind != 4;
 diff --git a/scaffolding/compiler/semantic_body_work.tower b/scaffolding/compiler/semantic_body_work.tower
-index 8e860387e3bc3955570761345871add432513b3e..5a7b5d6f91fe6c553913e8cf431db7cddcfb12fb 100644
+index 5a7b5d6f91fe6c553913e8cf431db7cddcfb12fb..9759d5233dd1356f59052767aee0657cd698d79c 100644
 --- a/scaffolding/compiler/semantic_body_work.tower
 +++ b/scaffolding/compiler/semantic_body_work.tower
-@@ -19,6 +19,7 @@ import semantic_layout;
- import semantic_statements;
- import semantic_control;
- import semantic_expressions;
-+import semantic_values;
- import semantic_defer;
- import semantic_iteration;
- import semantic_iteration_work;
-@@ -404,6 +405,7 @@ fn sem_body_tree(c: SemanticContext*, source: void*, nodes: vector(void*)*, name
+@@ -405,7 +405,7 @@ fn sem_body_tree(c: SemanticContext*, source: void*, nodes: vector(void*)*, name
          }
          if sem_is(node, "CoreCall") {
              if sem_type_identity_call(c, node) { return false; }
-+            if sem_method_syntax(c, node) { return false; }
+-            if sem_method_syntax(c, node) { return false; }
++            if sem_method_shape(c, node) { return false; }
              var name = sem_member(node, "name");
              var text = sem_identifier(c, name);
              if !sem_ok(c) { return default; }
-@@ -436,10 +438,24 @@ fn sem_body_tree(c: SemanticContext*, source: void*, nodes: vector(void*)*, name
+@@ -438,24 +438,10 @@ fn sem_body_tree(c: SemanticContext*, source: void*, nodes: vector(void*)*, name
  }
  
  // A declaration with a cleanup clause registers that defer, which can
--// specialize a generic disposer. The coordinator checks it whole, like any
--// other statement it has not prepared, instead of admitting a declaration.
--fn sem_body_declaration(node: void*): bool {
--    return sem_is(node, "CoreDeclare") && sem_member(node, "cleanup") == null;
-+// specialize a generic disposer, and a method call specializes once its
-+// receiver is checked. The coordinator checks such a declaration whole, like
-+// any other statement it has not prepared, instead of admitting it.
-+fn sem_body_declaration(c: SemanticContext*, node: void*): bool {
-+    return sem_is(node, "CoreDeclare") && sem_member(node, "cleanup") == null && !sem_method_syntax(c, node);
-+}
-+
-+// A control statement whose header calls a method is checked whole on the
-+// coordinator, body included, rather than through a prepared header query.
-+fn sem_body_header_method(c: SemanticContext*, node: void*): bool {
-+    if sem_is(node, "CoreIf") || sem_is(node, "TowerWhile") { return sem_method_syntax(c, sem_member(node, "condition")); }
-+    if sem_is(node, "TowerFor") {
-+        return sem_method_syntax(c, sem_member(node, "initial")) || sem_method_syntax(c, sem_member(node, "condition"))
-+            || sem_method_syntax(c, sem_member(node, "step"));
-+    }
-+    if sem_is(node, "TowerForeach") { return sem_method_syntax(c, sem_member(node, "source")); }
-+    if sem_is(node, "TowerMatch") { return sem_method_syntax(c, sem_member(node, "value")); }
-+    return false;
+-// specialize a generic disposer, and a method call specializes once its
+-// receiver is checked. The coordinator checks such a declaration whole, like
+-// any other statement it has not prepared, instead of admitting it.
++// specialize a generic disposer. The coordinator checks it whole, like any
++// other statement it has not prepared, instead of admitting a declaration.
+ fn sem_body_declaration(c: SemanticContext*, node: void*): bool {
+-    return sem_is(node, "CoreDeclare") && sem_member(node, "cleanup") == null && !sem_method_syntax(c, node);
+-}
+-
+-// A control statement whose header calls a method is checked whole on the
+-// coordinator, body included, rather than through a prepared header query.
+-fn sem_body_header_method(c: SemanticContext*, node: void*): bool {
+-    if sem_is(node, "CoreIf") || sem_is(node, "TowerWhile") { return sem_method_syntax(c, sem_member(node, "condition")); }
+-    if sem_is(node, "TowerFor") {
+-        return sem_method_syntax(c, sem_member(node, "initial")) || sem_method_syntax(c, sem_member(node, "condition"))
+-            || sem_method_syntax(c, sem_member(node, "step"));
+-    }
+-    if sem_is(node, "TowerForeach") { return sem_method_syntax(c, sem_member(node, "source")); }
+-    if sem_is(node, "TowerMatch") { return sem_method_syntax(c, sem_member(node, "value")); }
+-    return false;
++    return sem_is(node, "CoreDeclare") && sem_member(node, "cleanup") == null;
  }
  
  fn sem_body_boundary(c: SemanticContext*, result: SemanticBodyWork*, subject: void*, header: bool): void {
-@@ -505,6 +521,10 @@ fn sem_body_sources(c: SemanticContext*, result: SemanticBodyWork*): void {
+@@ -521,10 +507,6 @@ fn sem_body_sources(c: SemanticContext*, result: SemanticBodyWork*): void {
              }
          } else {
              scan.length = 0;
-+            if sem_body_header_method(c, node) {
-+                sem_body_boundary(c, result, source, false);
-+                continue;
-+            }
+-            if sem_body_header_method(c, node) {
+-                sem_body_boundary(c, result, source, false);
+-                continue;
+-            }
              if sem_is(node, "TowerMatch") {
                  var arms = sem_collect(c, sem_member(node, "arms"), "TowerMatchArm");
                  if !sem_ok(c) { return; }
-@@ -859,7 +879,7 @@ fn sem_body_run(c: SemanticContext*, result: SemanticBodyWork*): void {
+@@ -879,7 +861,7 @@ fn sem_body_run(c: SemanticContext*, result: SemanticBodyWork*): void {
              if sem_is(header, "TowerDefer") {
                  var statement = sem_member(header, "body");
                  if sem_is(statement, "TowerExpressionStatement") && sem_control_call(c, statement, "label") == null
--                    && sem_control_call(c, statement, "jump") == null {
-+                    && sem_control_call(c, statement, "jump") == null && !sem_method_syntax(c, statement) {
+-                    && sem_control_call(c, statement, "jump") == null && !sem_method_syntax(c, statement) {
++                    && sem_control_call(c, statement, "jump") == null {
                      sem_require(result.deferred_statement == null);
                      if sem_defer_begin(c, header, cursor.depth + 1, &result.statement_defer_state) {
                          result.deferred_statement = header;
-@@ -876,7 +896,7 @@ fn sem_body_run(c: SemanticContext*, result: SemanticBodyWork*): void {
-             }
-             // The lexical name must exist before a type/initializer query can
-             // observe a self-reference. Only this body owns its scope table.
--            if sem_ok(c) && sem_body_declaration(header) && sem_declaration_bind(c, header) {
-+            if sem_ok(c) && sem_body_declaration(c, header) && sem_declaration_bind(c, header) {
-                 result.bound_declaration = header;
-             }
-             return;
-@@ -1003,7 +1023,7 @@ fn sem_body_prepare(c: SemanticContext*, result: SemanticBodyWork*): void {
-     var cursor = sem_body_cursor(result);
-     var node = sem_unwrap(sem_child(cursor.subject, cursor.next));
-     // Standalone local declarations were admitted together before this loop.
--    sem_require(!sem_body_declaration(node));
-+    sem_require(!sem_body_declaration(c, node));
-     if result.boundaries.data[result.boundary].header {
-         if !sem_body_enter(c, result, node, null) && sem_ok(c) {
-             sem_block_step(c, cursor);
-@@ -1345,6 +1365,7 @@ fn sem_body_statement_query(c: SemanticContext*, result: SemanticBodyWork*, node
+@@ -1365,7 +1347,6 @@ fn sem_body_statement_query(c: SemanticContext*, result: SemanticBodyWork*, node
      var assigned = sem_is(node, "CoreAssign");
      if depth >= ControlBlockNestingLimit || !returned && !discarded && !called && !assigned { return false; }
      if sem_control_call(c, node, "label") != null || sem_control_call(c, node, "jump") != null { return false; }
-+    if sem_method_syntax(c, node) { return false; }
+-    if sem_method_syntax(c, node) { return false; }
      var saved: SemanticBodyScope;
      sem_body_save(c, &saved);
          defer sem_body_restore(c, &saved);
-@@ -1474,7 +1495,7 @@ fn sem_body_declarations_start(c: SemanticContext*, batch: SemanticBodyWork**, c
-             header = node;
-             node = sem_child(sem_member(node, "initial"), 0);
+diff --git a/scaffolding/compiler/semantic_declaration_types.tower b/scaffolding/compiler/semantic_declaration_types.tower
+index 6105c8d9494208f79e8fe4b2264003238f433006..4e0b0e7173d84a677b74a6e8a949824cb2b86b5d 100644
+--- a/scaffolding/compiler/semantic_declaration_types.tower
++++ b/scaffolding/compiler/semantic_declaration_types.tower
+@@ -63,6 +63,10 @@ struct SemanticDeclaration {
+     inference_ready: bool;
+     inference_definition: void*;
+     inference_values: vector(void*)*;
++    // A method call resolves its target while inferring: a plain function, or
++    // the template in inference_definition whose type arguments it infers.
++    inference_method: bool;
++    inference_function: void*;
+     inference_types: vector(FoundationType);
+     inference_order: vector(FoundationType);
+     waiting: usize;
+diff --git a/scaffolding/compiler/semantic_declarations.tower b/scaffolding/compiler/semantic_declarations.tower
+index 15382634283f3857baaa44d72c108aaa9a27339f..92386434baf7282ce4d771bc077c0db7ba03356a 100644
+--- a/scaffolding/compiler/semantic_declarations.tower
++++ b/scaffolding/compiler/semantic_declarations.tower
+@@ -864,6 +864,8 @@ fn sem_declaration_function(c: SemanticContext*, node: void*): bool {
+     if name_node == null { return false; }
+     var name = sem_identifier(c, name_node);
+     if !sem_ok(c) { return default; }
++    // A method's callee is known once preparation has resolved it.
++    if sem_method_shape(c, node) { return sem_prepared_call(c, node) != null; }
+     if sem_call_uses_value(c, name_node) { return true; }
+     // Value constructors only emit an ordinary capability operation. Their
+     // operand checking owns no interning/layout publication on this worker.
+@@ -1178,6 +1180,21 @@ fn sem_declaration_inference_begin(c: SemanticContext*, result: SemanticDeclarat
+         return result.inference_pending;
+     }
+     if sem_prepared_call(c, call) != null { return false; }
++    if sem_method_shape(c, call) {
++        // The receiver's type selects the method, so inference admits the
++        // receiver as well as the written arguments.
++        var written = sem_collect(c, sem_member(call, "args"), "CoreCallArgument");
++        var values = sem_list(c);
++        if !sem_ok(c) || !sem_push_checked(c, values, sem_member(sem_member(call, "name"), "base")) { return default; }
++        foreach(var argument in written) { if !sem_push_checked(c, values, argument) { return default; } }
++        sem_require(result.nodes.length == 0);
++        result.inference_definition = null;
++        result.inference_method = true;
++        result.inference_values = values;
++        result.admission = SemanticDeclarationAdmission.InferencePending;
++        return true;
++    }
++    result.inference_method = false;
+     var name = sem_member(call, "name");
+     var definition = sem_resolve(c, c.templates, name, sem_identifier(c, name));
+     if !sem_ok(c) { return default; }
+@@ -1222,7 +1239,19 @@ fn sem_declaration_infer(c: SemanticContext*, result: SemanticDeclaration*): voi
+     c.evaluation_depth = call.evaluation_depth;
+     var order = sem_list(c);
+     if !sem_ok(c) { return; }
+-    var types = sem_infer_types(c, result.inference_definition, call.node, result.inference_values, false, order);
++    var types: vector(void*)* = null;
++    if result.inference_method {
++        // Resolve the method now that its receiver can be checked. A call that
++        // is not a method, such as a function-valued field, prepares nothing.
++        types = sem_list(c);
++        var written = sem_collect(c, sem_member(call.node, "args"), "CoreCallArgument");
++        var plan: SemanticMethodPlan;
++        if sem_ok(c) && sem_method_plan(c, call.node, written, &plan) && sem_ok(c) {
++            result.inference_function = plan.function;
++            result.inference_definition = plan.definition;
++            if plan.definition != null { types = sem_infer_types(c, plan.definition, call.node, plan.values, false, order); }
++        }
++    } else { types = sem_infer_types(c, result.inference_definition, call.node, result.inference_values, false, order); }
+     if sem_ok(c) {
+         if !vector_reserve(&result.inference_types, types.length)
+             || !vector_reserve(&result.inference_order, order.length) {
+@@ -1584,7 +1613,9 @@ fn sem_declaration_calls(c: SemanticContext*, result: SemanticDeclaration*): voi
+             }
+             var builtin = semantic_builtin_kind(name);
+             var definition = sem_resolve(c, c.templates, name_node, name);
+-            if definition != null { sem_declaration_call_push(c, &scan, node, false, entry.unevaluated, true, entry.evaluation_depth); }
++            if definition != null || sem_method_shape(c, node) {
++                sem_declaration_call_push(c, &scan, node, false, entry.unevaluated, true, entry.evaluation_depth);
++            }
+             var args = sem_collect(c, sem_member(node, "args"), sem_is(node, "CoreType") ? "CoreTypeArgument" : "CoreCallArgument");
+             if !sem_ok(c) { return; }
+             for(var i: usize = args.length; i != 0; i--) {
+@@ -1671,6 +1702,9 @@ fn sem_declaration_prepare(c: SemanticContext*, result: SemanticDeclaration*): u
+             continue;
          }
--        if !sem_body_declaration(node) && header == null { continue; }
-+        if !sem_body_declaration(c, node) && header == null { continue; }
-         var ticket: WorkTicket;
-         if !sem_work_query(c, result.subject, work_take_task(&c.queries, &ticket, result.preparation)) { return; }
-         var saved: SemanticBodyScope;
+         var arguments: vector(void*)* = null;
++        var method = result.inference_method;
++        var method_definition = result.inference_definition;
++        var method_function = result.inference_function;
+         if result.inference_ready {
+             // Preserve first-binding interning order before assembling the
+             // signature's ordinary parameter-ordered type arguments.
+@@ -1689,10 +1723,37 @@ fn sem_declaration_prepare(c: SemanticContext*, result: SemanticDeclaration*): u
+             result.inference_ready = false;
+             result.inference_definition = null;
+             result.inference_values = null;
++            result.inference_method = false;
++            result.inference_function = null;
+         } else {
++            method = false;
+             if sem_declaration_inference_begin(c, result, call.node) { return 0; }
++            if result.inference_method && sem_prepared_call(c, call.node) == null {
++                // Admission could not lease the receiver and arguments, so
++                // resolve the method here, as a template call infers here.
++                sem_declaration_infer(c, result);
++                if !sem_ok(c) { return 0; }
++                continue;
++            }
++        }
++        var prepared: SemanticPreparedCall* = null;
++        if method && method_definition == null {
++            // A plain method needs only its signature. The record also marks a
++            // call that is not a method, such as a function-valued field, as
++            // resolved, so a worker can check it.
++            var written = sem_collect(c, sem_member(call.node, "args"), "CoreCallArgument");
++            if !sem_ok(c) || sem_prepared_record(c, call.node, method_function, written) == null { return 0; }
++            if method_function != null {
++                var signature = sem_declaration_query(c, method_function);
++                var waiting = signature != 0 && sem_declaration_input(c, result, signature);
++                if !sem_ok(c) { return 0; }
++                if waiting || signature != 0 && work_task(&c.queries, signature).state != WorkState.Succeeded { return signature; }
++            }
++            result.call_index++;
++            continue;
+         }
+-        var prepared = sem_prepare_call(c, call.node, arguments);
++        if method { prepared = sem_prepare_method_call(c, call.node, method_definition, arguments); }
++        else { prepared = sem_prepare_call(c, call.node, arguments); }
+         if !sem_ok(c) { return 0; }
+         var query = sem_declaration_query(c, prepared.instance);
+         // Even a signature completed for another consumer needs an explicit
 diff --git a/scaffolding/compiler/semantic_statements.tower b/scaffolding/compiler/semantic_statements.tower
-index 2cbdf706be8a9e86d5a71320260d54b1813ba3e5..a21424b849901ffdc29d62c622e97c023d24aa1b 100644
+index a21424b849901ffdc29d62c622e97c023d24aa1b..2cbdf706be8a9e86d5a71320260d54b1813ba3e5 100644
 --- a/scaffolding/compiler/semantic_statements.tower
 +++ b/scaffolding/compiler/semantic_statements.tower
-@@ -541,7 +541,8 @@ fn sem_statement(c: SemanticContext*, n: void*, depth: u32): u32 {
+@@ -541,8 +541,7 @@ fn sem_statement(c: SemanticContext*, n: void*, depth: u32): u32 {
      if sem_ok(c) && c.current == c.program.root && c.declaration_subjects == null
          && c.entity_stage == null && c.query_reads == null && depth <= ControlBlockNestingLimit
          && (sem_is(n, "CoreCallStatement") || sem_is(n, "TowerExpressionStatement"))
--        && sem_control_call(c, n, "label") == null && sem_control_call(c, n, "jump") == null {
-+        && sem_control_call(c, n, "label") == null && sem_control_call(c, n, "jump") == null
-+        && !sem_method_syntax(c, n) {
+-        && sem_control_call(c, n, "label") == null && sem_control_call(c, n, "jump") == null
+-        && !sem_method_syntax(c, n) {
++        && sem_control_call(c, n, "label") == null && sem_control_call(c, n, "jump") == null {
          var discarded = sem_is(n, "TowerExpressionStatement");
          var capture = discarded ? "value" : "call";
          // A parsed grammar override may omit the executable shape. Reject it
 diff --git a/scaffolding/compiler/semantic_values.tower b/scaffolding/compiler/semantic_values.tower
-index b155c56233e8bedb90ae7564caf00ee380f8a5b8..2fa0fece4f33ce1f81d50141c33e93a9f260de39 100644
+index 2fa0fece4f33ce1f81d50141c33e93a9f260de39..2b65d0f93585bb6b744dc7a53f1ef84109e87432 100644
 --- a/scaffolding/compiler/semantic_values.tower
 +++ b/scaffolding/compiler/semantic_values.tower
-@@ -8,6 +8,7 @@ import semantic_work_ids;
- import foundation_tags;
- import foundation_types;
- import semantic_context;
-+import semantic_control;
- import semantic_definitions;
- import semantic_enums;
- import semantic_layout;
-@@ -1155,6 +1156,7 @@ fn sem_call(c: SemanticContext*, n: void*): void* {
+@@ -1126,19 +1126,40 @@ fn sem_prepare_call(c: SemanticContext*, use: void*, arguments: vector(void*)*):
+     if instance == null { return null; }
+     if c.declaration_jobs.length != registrations { sem_declaration_discover(c); }
+     if !sem_ok(c) { return null; }
++    return sem_prepared_record(c, use, instance, values);
++}
++
++export fn sem_prepared_record(c: SemanticContext*, use: void*, instance: void*, values: vector(void*)*): SemanticPreparedCall* {
+     if c.prepared_calls == null {
+         var error: WorkBudgetError;
+         c.prepared_calls = sem_kind_result(c.program.root, sizeof(SemanticPreparedCall), alignof(SemanticPreparedCall), &error);
+         if c.prepared_calls == null { sem_type_resource(c, use, error); return null; }
+     }
+     var error: WorkBudgetError;
+-    prepared = bits(SemanticPreparedCall*, entity_component_data(entity_component_add_result(use, c.prepared_calls, &error)));
++    var prepared = bits(SemanticPreparedCall*, entity_component_data(entity_component_add_result(use, c.prepared_calls, &error)));
+     if prepared == null { sem_type_resource(c, use, error); return null; }
+     prepared.instance = instance;
+     prepared.values = values;
+     return prepared;
+ }
+ 
++// A method's template comes from the receiver's type, which inference
++// resolved, rather than from the call's spelling.
++export fn sem_prepare_method_call(c: SemanticContext*, use: void*, definition: void*, arguments: vector(void*)*): SemanticPreparedCall* {
++    var prepared = sem_prepared_call(c, use);
++    if prepared != null { return prepared; }
++    sem_require(c.declaration_subjects != null);
++    // Readiness reads the written arguments; the receiver is in the callee.
++    var values = sem_collect(c, sem_member(use, "args"), "CoreCallArgument");
++    if !sem_ok(c) { return null; }
++    var registrations = c.declaration_jobs.length;
++    var instance = sem_prepare_signature(c, definition, use, arguments);
++    if instance == null { return null; }
++    if c.declaration_jobs.length != registrations { sem_declaration_discover(c); }
++    if !sem_ok(c) { return null; }
++    return sem_prepared_record(c, use, instance, values);
++}
++
+ fn sem_call(c: SemanticContext*, n: void*): void* {
+     if sem_is(n, "TowerInvoke") {
+         return sem_indirect_call(c, n, sem_member(n, "callee"), sem_collect(c, sem_member(n, "args"), "CoreCallArgument"));
+@@ -1156,7 +1177,7 @@ fn sem_call(c: SemanticContext*, n: void*): void* {
      var step5 = sem_member(n, "args");
      var args: vector(void*)* = sem_collect(c, step5, sem_is(n, "CoreType") ? "CoreTypeArgument" : "CoreCallArgument");
      if !sem_ok(c) { return default; }
-+    if sem_method_call(c, n, step3, args) { return n; }
+-    if sem_method_call(c, n, step3, args) { return n; }
++    if sem_method_call(c, n, args) { return n; }
      if sem_call_uses_value(c, step3) {
          return sem_indirect_call(c, n, step3, args);
      }
-@@ -1243,6 +1245,115 @@ fn sem_call(c: SemanticContext*, n: void*): void* {
+@@ -1245,39 +1266,37 @@ fn sem_call(c: SemanticContext*, n: void*): void* {
      return n;
  }
  
-+// A call through a field path may be a method call, whose callee depends on
-+// the receiver's checked type. Prepared calls are keyed by syntax alone, so
-+// body work checks statements containing one on the coordinator, which can
-+// specialize a generic method.
-+export fn sem_method_syntax(c: SemanticContext*, node: void*): bool {
-+    if node == null { return false; }
-+    var pending: vector(void*) = default;
-+    defer vector_dispose(&pending);
-+    if !sem_push_checked(c, &pending, node) { return false; }
-+    while pending.length != 0 {
-+        var at = pending.data[--pending.length];
-+        if sem_is(at, "CoreCall") {
-+            var callee = sem_member(at, "name");
-+            if sem_is(callee, "CoreLocation") && sem_member(callee, "base") != null && sem_member(callee, "field") != null
-+                && sem_namespace(c, callee) == null { return true; }
-+        }
-+        for (var i = 0 .. sem_child_count(at)) {
-+            if !sem_push_checked(c, &pending, sem_child(at, i)) { return false; }
-+        }
-+    }
-+    return false;
+-// A call through a field path may be a method call, whose callee depends on
+-// the receiver's checked type. Prepared calls are keyed by syntax alone, so
+-// body work checks statements containing one on the coordinator, which can
+-// specialize a generic method.
+-export fn sem_method_syntax(c: SemanticContext*, node: void*): bool {
+-    if node == null { return false; }
+-    var pending: vector(void*) = default;
+-    defer vector_dispose(&pending);
+-    if !sem_push_checked(c, &pending, node) { return false; }
+-    while pending.length != 0 {
+-        var at = pending.data[--pending.length];
+-        if sem_is(at, "CoreCall") {
+-            var callee = sem_member(at, "name");
+-            if sem_is(callee, "CoreLocation") && sem_member(callee, "base") != null && sem_member(callee, "field") != null
+-                && sem_namespace(c, callee) == null { return true; }
+-        }
+-        for (var i = 0 .. sem_child_count(at)) {
+-            if !sem_push_checked(c, &pending, sem_child(at, i)) { return false; }
+-        }
+-    }
+-    return false;
++// A call through a field path that names no module may be a method call.
++// Its callee depends on the receiver's checked type, so declaration queries
++// prepare it once the receiver and arguments are admitted.
++export fn sem_method_shape(c: SemanticContext*, call: void*): bool {
++    if !sem_is(call, "CoreCall") { return false; }
++    var callee = sem_member(call, "name");
++    return sem_is(callee, "CoreLocation") && sem_member(callee, "base") != null && sem_member(callee, "field") != null
++        && sem_namespace(c, callee) == null;
 +}
 +
-+// `receiver.name(arguments)` calls the function named after the receiver's
-+// nominal type, `type_name`, declared in that type's module: values.push(x)
-+// is vector_push(&values, x). A field of that name keeps its meaning, so a
-+// stored function value is still called directly. The receiver is passed as
-+// written when it is a pointer and by address when it is a variable or field.
-+fn sem_method_call(c: SemanticContext*, n: void*, callee: void*, args: vector(void*)*): bool {
-+    var base = sem_member(callee, "base");
-+    var field = sem_member(callee, "field");
-+    if base == null || field == null || !sem_is(callee, "CoreLocation") || sem_namespace(c, callee) != null { return false; }
-+    // Method calls are Tower's: Foundation source calls fields exactly as written.
-+    if c.language_module == null || !sem_suggestion_reaches(c, sem_owner(c, n), c.language_module, true) { return false; }
-+    var receiver = sem_location_base(c, base, 1);
-+    if !sem_ok(c) || receiver == null { return true; }
-+    var type = &sem_get(receiver).type;
-+    if type.scalar != SStruct || type.pointers > 1 { return false; }
-+    sem_layout(c, type.record);
-+    if !sem_ok(c) { return true; }
-+    var name = sem_identifier(c, field);
-+    if !sem_ok(c) { return true; }
-+    foreach(var member in &sem_get(type.record).items) {
-+        if sem_equal(sem_name(sem_get(member)), name) { return false; }
-+    }
-+    var declaration = generic_definition(c.generics, generic_specialization(c.generics, type.record) ?? type.record);
-+    var module = sem_owner(c, declaration);
-+    var method = sem_cat(c, sem_identifier(c, sem_member(declaration, "name")), sem_cat(c, "_", name));
-+    if !sem_ok(c) { return true; }
-+    var function = sem_owned(c.functions, module, method);
-+    var definition = sem_owned(c.templates, module, method);
-+    if function == null && definition == null {
-+        sem_fail(c, n, sem_cat(c, sem_cat(c, "Unknown field or method '", name), sem_cat(c, sem_cat(c, "' in '",
-+            sem_name(sem_get(type.record))), sem_cat(c, "'; a method is a function '", sem_cat(c, method, "' in the type's module")))));
-+        return true;
-+    }
-+    // A by-value receiver passes its address unless a plain function takes
-+    // the value itself.
-+    var by_address = type.pointers == 0
-+        && (function == null || sem_get(function).parameters.length == 0 || sem_get(sem_get(function).parameters.data[0]).type.pointers != 0);
-+    var first = receiver;
-+    if by_address {
-+        if !sem_is(sem_surface_unwrap(base), "CoreLocation") {
-+            sem_fail(c, base, "A method receiver passed by address must be a variable, field or element");
-+            return true;
-+        }
-+        first = sem_control_node(c, n, KAddress);
-+        if first == null { return true; }
-+        var address = sem_get(first);
-+        address.value = receiver;
-+        sem_set_type(&address.type, type);
-+        address.type.pointers++;
-+    }
-+    var values = sem_list(c);
-+    if !sem_ok(c) || !sem_push_checked(c, values, first) { return true; }
-+    foreach(var argument in args) { if !sem_push_checked(c, values, argument) { return true; } }
-+    var instance = function;
-+    if definition != null {
-+        var prepared = sem_prepared_call(c, n);
-+        if prepared != null {
-+            instance = prepared.instance;
-+        } else {
-+            var arguments = sem_infer_arguments(c, definition, n, values);
-+            if !sem_ok(c) { return true; }
-+            instance = sem_call_specialization(c, definition, n, arguments);
-+        }
-+        if !sem_ok(c) || instance == null { return true; }
-+    }
-+    var call = sem_node_result(c, n, KCall);
-+    if call == null { return true; }
-+    var signature = sem_get(instance);
-+    call.binding = instance;
-+    sem_query_input(c, instance, convert(u32, SemanticQuery.Declaration));
-+    sem_set_type(&call.type, &signature.type);
-+    if values.length != signature.parameters.length {
-+        sem_fail(c, n, sem_cat(c, "Wrong argument count for '", sem_cat(c, method, "'")));
-+        return true;
-+    }
-+    if !semantic_type_equal(&sem_get(first).type, &sem_get(signature.parameters.data[0]).type) {
-+        sem_fail(c, n, sem_cat(c, "The receiver does not match the first parameter of '", sem_cat(c, method, "'")));
-+        return true;
-+    }
-+    if !sem_push_checked(c, &call.items, first) { return true; }
-+    for (var i: usize = 1; i < values.length && sem_ok(c); i++) {
-+        if !sem_push_checked(c, &call.items, sem_operand(c, values.data[i], &sem_get(signature.parameters.data[i]).type)) { return true; }
-+    }
-+    return true;
-+}
-+
- fn sem_indirect_call(c: SemanticContext*, n: void*, callee: void*, args: vector(void*)*): void* {
-     if !sem_ok(c) { return null; }
-     var target = sem_operand(c, callee, null);
-diff --git a/scaffolding/tests/ide_completion_checks.tower b/scaffolding/tests/ide_completion_checks.tower
-index 58b78a77289a2a952b80d7f774612caf505edd1f..f7f5f631f693529e30668e3423e0bd42063170d6 100644
---- a/scaffolding/tests/ide_completion_checks.tower
-+++ b/scaffolding/tests/ide_completion_checks.tower
-@@ -32,6 +32,11 @@ fn ide_completion_checks(): void {
-     q_labels(&f, "import foundation;\nfn f(point: Point*): void { point.x| } struct Point { x: i32; y: i32; }", "x");
-     q_labels(&f, "import foundation;\nstruct A { first: i32; } struct B { second: i32; } fn f(point: A*): void { point.| } var point: B;", "first");
- 
-+    q_case(&f, "completion: methods after a receiver");
-+    q_labels(&f, "import tower;\nstruct Point { x: i32; } fn Point_norm(point: Point*): i32 { return point.x; } var point: Point; point.|", "x|norm");
-+    q_offer(&f, "import tower; import library.vector; var values: vector(i32); values.|", "push", true);
-+    q_offer(&f, "import tower; import library.vector; var values: vector(i32); values.|", "vector_push", false);
-+
-     q_case(&f, "completion: nominal enums");
-     {
-         var source = q_read("tests/language_enums.tower"); defer bytes_dispose(&source);
-diff --git a/scaffolding/tests/ide_hover_checks.tower b/scaffolding/tests/ide_hover_checks.tower
-index e771d33686c217efcf30eefea5b2f1b20922dcfd..2b90f5af2567f467989eb667f13cef4e8b60ff62 100644
---- a/scaffolding/tests/ide_hover_checks.tower
-+++ b/scaffolding/tests/ide_hover_checks.tower
-@@ -158,6 +158,10 @@ fn ide_hover_checks(): void {
-     }
-     q_expect(q_get(&f, "i32", 0), "type", "i32"); q_expect(q_tail(&f, "answer"), "type", null);
- 
-+    q_case(&f, "hover: method calls");
-+    q_document(&f, "import tower;\nstruct Point { x: i32; } fn Point_norm(point: Point*): i32 { return point.x; } var point: Point; print(point.norm());");
-+    q_expect(q_tail(&f, "norm()"), "type", "i32");
-+
-     ide_hover_grammar_checks(&f);
-     ide_hover_documentation_checks(&f);
++// The resolved target of `receiver.name(arguments)`: the function `Type_name`
++// declared in the module of the receiver's nominal type or visible where the
++// call is written, so values.push(x) is vector_push(&values, x). The first
++// value is the receiver, by address when the function takes a pointer.
++struct SemanticMethodPlan {
++    first: void*;
++    function: void*;
++    definition: void*;
++    method: u8*;
++    values: vector(void*)*;
  }
-diff --git a/scaffolding/tests/method_calls.expected b/scaffolding/tests/method_calls.expected
-new file mode 100644
-index 0000000000000000000000000000000000000000..d389d413a9f3baa809515647ad0b3003b8b981e0
---- /dev/null
-+++ b/scaffolding/tests/method_calls.expected
-@@ -0,0 +1,8 @@
-+23
-+33
-+6
-+-1
-+33
-+-1
-+-100
-+1
-diff --git a/scaffolding/tests/method_calls.tower b/scaffolding/tests/method_calls.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..dea428302a0b1738781513cae5f9b79044278cdc
---- /dev/null
-+++ b/scaffolding/tests/method_calls.tower
-@@ -0,0 +1,100 @@
-+import tower;
-+
-+// `receiver.name(arguments)` calls the function `Type_name` declared in the
-+// module of the receiver's nominal type. A variable, field or element is
-+// passed by address when the function takes a pointer, and a pointer is
-+// passed as it is.
-+struct Point {
-+    x: i32;
-+    y: i32;
-+}
-+
-+fn Point_sum(point: Point): i32 {
-+    return point.x + point.y;
-+}
-+
-+fn Point_shift(point: Point*, by: i32): void {
-+    point.x += by;
-+    point.y += by;
-+}
-+
-+fn Point_shifted(point: Point, by: i32): Point {
-+    return {
-+        x: point.x + by, y: point.y + by
-+    };
-+}
-+
-+// A generic type's methods are its generic functions; the receiver's type
-+// supplies their type arguments.
-+fn pile(T: type): type {
-+    struct Result {
-+        items: T[4];
-+        count: usize;
+ 
+-// `receiver.name(arguments)` calls the function named after the receiver's
+-// nominal type, `type_name`, declared in that type's module: values.push(x)
+-// is vector_push(&values, x). A field of that name keeps its meaning, so a
+-// stored function value is still called directly. The receiver is passed as
+-// written when it is a pointer and by address when it is a variable or field.
+-fn sem_method_call(c: SemanticContext*, n: void*, callee: void*, args: vector(void*)*): bool {
++// False when the call is not a method call: Foundation source, a receiver
++// that is not a struct, or a field of that name, which keeps its meaning.
++// True with a plan, or after reporting why the method cannot be called.
++export fn sem_method_plan(c: SemanticContext*, n: void*, args: vector(void*)*, plan: SemanticMethodPlan*): bool {
++    *plan = default;
++    if !sem_method_shape(c, n) { return false; }
++    var callee = sem_member(n, "name");
+     var base = sem_member(callee, "base");
+     var field = sem_member(callee, "field");
+-    if base == null || field == null || !sem_is(callee, "CoreLocation") || sem_namespace(c, callee) != null { return false; }
+-    // Method calls are Tower's: Foundation source calls fields exactly as written.
+     if c.language_module == null || !sem_suggestion_reaches(c, sem_owner(c, n), c.language_module, true) { return false; }
+     var receiver = sem_location_base(c, base, 1);
+     if !sem_ok(c) || receiver == null { return true; }
+@@ -1292,44 +1311,59 @@ fn sem_method_call(c: SemanticContext*, n: void*, callee: void*, args: vector(vo
+     }
+     var declaration = generic_definition(c.generics, generic_specialization(c.generics, type.record) ?? type.record);
+     var module = sem_owner(c, declaration);
+-    var method = sem_cat(c, sem_identifier(c, sem_member(declaration, "name")), sem_cat(c, "_", name));
++    plan.method = sem_cat(c, sem_identifier(c, sem_member(declaration, "name")), sem_cat(c, "_", name));
+     if !sem_ok(c) { return true; }
+-    var function = sem_owned(c.functions, module, method);
+-    var definition = sem_owned(c.templates, module, method);
+-    if function == null && definition == null {
++    plan.function = sem_owned(c.functions, module, plan.method);
++    plan.definition = sem_owned(c.templates, module, plan.method);
++    // Types declared in a companion module, such as work_vector_types, keep
++    // their functions in a module the caller imports.
++    if plan.function == null && plan.definition == null {
++        plan.definition = sem_resolve(c, c.templates, field, plan.method);
++        if plan.definition == null { plan.function = sem_resolve(c, c.functions, field, plan.method); }
++        if !sem_ok(c) { return true; }
 +    }
-+    return Result;
-+}
-+
-+fn pile_add(T: type, into: pile(T)*, item: T): bool {
-+    return false if into.count == countof(into.items);
-+    into.items[into.count] = item;
-+    into.count++;
++    if plan.function == null && plan.definition == null {
+         sem_fail(c, n, sem_cat(c, sem_cat(c, "Unknown field or method '", name), sem_cat(c, sem_cat(c, "' in '",
+-            sem_name(sem_get(type.record))), sem_cat(c, "'; a method is a function '", sem_cat(c, method, "' in the type's module")))));
++            sem_name(sem_get(type.record))), sem_cat(c, "'; a method is a function '", sem_cat(c, plan.method, "' in the type's module or in scope")))));
+         return true;
+     }
+     // A by-value receiver passes its address unless a plain function takes
+     // the value itself.
++    var function = plan.function;
+     var by_address = type.pointers == 0
+         && (function == null || sem_get(function).parameters.length == 0 || sem_get(sem_get(function).parameters.data[0]).type.pointers != 0);
+-    var first = receiver;
++    plan.first = receiver;
+     if by_address {
+         if !sem_is(sem_surface_unwrap(base), "CoreLocation") {
+             sem_fail(c, base, "A method receiver passed by address must be a variable, field or element");
+             return true;
+         }
+-        first = sem_control_node(c, n, KAddress);
+-        if first == null { return true; }
+-        var address = sem_get(first);
++        plan.first = sem_control_node(c, n, KAddress);
++        if plan.first == null { return true; }
++        var address = sem_get(plan.first);
+         address.value = receiver;
+         sem_set_type(&address.type, type);
+         address.type.pointers++;
+     }
+-    var values = sem_list(c);
+-    if !sem_ok(c) || !sem_push_checked(c, values, first) { return true; }
+-    foreach(var argument in args) { if !sem_push_checked(c, values, argument) { return true; } }
+-    var instance = function;
+-    if definition != null {
++    plan.values = sem_list(c);
++    if !sem_ok(c) || !sem_push_checked(c, plan.values, plan.first) { return true; }
++    foreach(var argument in args) { if !sem_push_checked(c, plan.values, argument) { return true; } }
 +    return true;
 +}
 +
-+fn pile_take(T: type, from: pile(T)*, item: T*): bool {
-+    return false if from.count == 0;
-+    from.count--;
-+    *item = from.items[from.count];
-+    return true;
-+}
-+
-+fn pile_clear(T: type, from: pile(T)*): void {
-+    print(-1);
-+    from.count = 0;
-+}
-+
-+// A field holding a function value keeps its meaning.
-+struct Counter {
-+    count: i32;
-+    step: function(i32, i32);
-+}
-+
-+fn double(value: i32): i32 {
-+    return value * 2;
-+}
-+
-+fn drain(numbers: pile(i32)*): i32 {
-+    var sum = 0;
-+    var item = 0;
-+    while numbers.take(&item) {
-+        sum += item;
-+    }
-+    return sum;
-+}
-+
-+fn stack_up(count: i32): i32 {
-+    var numbers: pile(i32) = default defer numbers.clear();
-+    for (var i = 0 .. count) {
-+        if !numbers.add(i * 10) {
-+            return -100;
-+        }
-+    }
-+    var held = numbers.count;
-+    return drain(&numbers) + convert(i32, held);
-+}
-+
-+var point: Point = {
-+    x: 1, y: 2
-+};
-+point.shift(10);
-+print(point.sum());
-+print(point.shifted(5).sum());
-+var counter: Counter = {
-+    count: 3, step: double
-+};
-+print(counter.step(counter.count));
-+print(stack_up(3));
-+print(stack_up(5));
-+var piles: pile(u8)[2] = default;
-+piles[1].add(7);
-+print(piles[1].count);
-diff --git a/scaffolding/tests/operator_inputs/method_foundation.tower b/scaffolding/tests/operator_inputs/method_foundation.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..09ca9c1cb7fa1d3e22c77aa2d565d62a2f0da7d4
---- /dev/null
-+++ b/scaffolding/tests/operator_inputs/method_foundation.tower
-@@ -0,0 +1,7 @@
-+import foundation;
-+
-+print(123);
-+struct Point { x: i32; }
-+fn Point_get(point: Point*): i32 { return point.x; }
-+var point: Point;
-+print(point.get());
-diff --git a/scaffolding/tests/operator_inputs/method_receiver.tower b/scaffolding/tests/operator_inputs/method_receiver.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..09e8c29be768e46021df03165a92eadaa72292ad
---- /dev/null
-+++ b/scaffolding/tests/operator_inputs/method_receiver.tower
-@@ -0,0 +1,7 @@
-+import tower;
-+
-+print(123);
-+struct Point { x: i32; }
-+fn Point_grow(value: i32*): void { *value += 1; }
-+var point: Point;
-+point.grow();
-diff --git a/scaffolding/tests/operator_inputs/method_temporary.tower b/scaffolding/tests/operator_inputs/method_temporary.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..da019080b0eff4b61e2962b23978cab8a193d84f
---- /dev/null
-+++ b/scaffolding/tests/operator_inputs/method_temporary.tower
-@@ -0,0 +1,7 @@
-+import tower;
-+
-+print(123);
-+struct Point { x: i32; }
-+fn Point_origin(): Point { return {x: 0}; }
-+fn Point_grow(point: Point*): void { point.x++; }
-+Point_origin().grow();
-diff --git a/scaffolding/tests/operator_inputs/method_unknown.tower b/scaffolding/tests/operator_inputs/method_unknown.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..c1adf7c48d49fe66e71ed5db42f12ee49cf94a77
---- /dev/null
-+++ b/scaffolding/tests/operator_inputs/method_unknown.tower
-@@ -0,0 +1,6 @@
-+import tower;
-+
-+print(123);
-+struct Point { x: i32; }
-+var point: Point;
-+point.grow(1);
++fn sem_method_call(c: SemanticContext*, n: void*, args: vector(void*)*): bool {
++    var plan: SemanticMethodPlan;
++    if !sem_method_plan(c, n, args, &plan) { return false; }
++    if !sem_ok(c) || plan.values == null { return true; }
++    var instance = plan.function;
++    if plan.definition != null {
+         var prepared = sem_prepared_call(c, n);
+         if prepared != null {
+             instance = prepared.instance;
+         } else {
+-            var arguments = sem_infer_arguments(c, definition, n, values);
++            var arguments = sem_infer_arguments(c, plan.definition, n, plan.values);
+             if !sem_ok(c) { return true; }
+-            instance = sem_call_specialization(c, definition, n, arguments);
++            instance = sem_call_specialization(c, plan.definition, n, arguments);
+         }
+         if !sem_ok(c) || instance == null { return true; }
+     }
+@@ -1339,17 +1373,17 @@ fn sem_method_call(c: SemanticContext*, n: void*, callee: void*, args: vector(vo
+     call.binding = instance;
+     sem_query_input(c, instance, convert(u32, SemanticQuery.Declaration));
+     sem_set_type(&call.type, &signature.type);
+-    if values.length != signature.parameters.length {
+-        sem_fail(c, n, sem_cat(c, "Wrong argument count for '", sem_cat(c, method, "'")));
++    if plan.values.length != signature.parameters.length {
++        sem_fail(c, n, sem_cat(c, "Wrong argument count for '", sem_cat(c, plan.method, "'")));
+         return true;
+     }
+-    if !semantic_type_equal(&sem_get(first).type, &sem_get(signature.parameters.data[0]).type) {
+-        sem_fail(c, n, sem_cat(c, "The receiver does not match the first parameter of '", sem_cat(c, method, "'")));
++    if !semantic_type_equal(&sem_get(plan.first).type, &sem_get(signature.parameters.data[0]).type) {
++        sem_fail(c, n, sem_cat(c, "The receiver does not match the first parameter of '", sem_cat(c, plan.method, "'")));
+         return true;
+     }
+-    if !sem_push_checked(c, &call.items, first) { return true; }
+-    for (var i: usize = 1; i < values.length && sem_ok(c); i++) {
+-        if !sem_push_checked(c, &call.items, sem_operand(c, values.data[i], &sem_get(signature.parameters.data[i]).type)) { return true; }
++    if !sem_push_checked(c, &call.items, plan.first) { return true; }
++    for (var i: usize = 1; i < plan.values.length && sem_ok(c); i++) {
++        if !sem_push_checked(c, &call.items, sem_operand(c, plan.values.data[i], &sem_get(signature.parameters.data[i]).type)) { return true; }
+     }
+     return true;
+ }
 diff --git a/scaffolding/tests/operator_inputs/rejections_test.tower b/scaffolding/tests/operator_inputs/rejections_test.tower
-index 210fdea29d9efb5e1dfbb468f42891664ca48505..00dc172ddeb5b627ec9b8ea0c330ee0b247fe995 100644
+index 00dc172ddeb5b627ec9b8ea0c330ee0b247fe995..76af724f015a0b7bdddb60c377706c3533cedb28 100644
 --- a/scaffolding/tests/operator_inputs/rejections_test.tower
 +++ b/scaffolding/tests/operator_inputs/rejections_test.tower
-@@ -73,4 +73,14 @@ test() {
-     "A declaration's defer clause requires a block");
-     expect_rejection("operator_inputs/cleanup_for",
-     "A declaration's defer clause requires a block");
-+    // A method is a function named after the receiver's type in that type's
-+    // module; Foundation modules call fields exactly as written.
-+    expect_rejection("operator_inputs/method_unknown",
-+    "Unknown field or method 'grow' in 'Point'; a method is a function 'Point_grow' in the type's module");
-+    expect_rejection("operator_inputs/method_temporary",
-+    "A method receiver passed by address must be a variable, field or element");
-+    expect_rejection("operator_inputs/method_receiver",
-+    "The receiver does not match the first parameter of 'Point_grow'");
-+    expect_rejection("operator_inputs/method_foundation",
-+    "Unknown field 'get' in 'Point'");
- }
+@@ -76,7 +76,7 @@ test() {
+     // A method is a function named after the receiver's type in that type's
+     // module; Foundation modules call fields exactly as written.
+     expect_rejection("operator_inputs/method_unknown",
+-    "Unknown field or method 'grow' in 'Point'; a method is a function 'Point_grow' in the type's module");
++    "Unknown field or method 'grow' in 'Point'; a method is a function 'Point_grow' in the type's module or in scope");
+     expect_rejection("operator_inputs/method_temporary",
+     "A method receiver passed by address must be a variable, field or element");
+     expect_rejection("operator_inputs/method_receiver",

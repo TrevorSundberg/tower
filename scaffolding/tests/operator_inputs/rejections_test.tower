@@ -76,7 +76,7 @@ test() {
     // A method is a function named after the receiver's type in that type's
     // module; Foundation modules call fields exactly as written.
     expect_rejection("operator_inputs/method_unknown",
-    "Unknown field or method 'grow' in 'Point'; a method is a function 'Point_grow' in the type's module");
+    "Unknown field or method 'grow' in 'Point'; a method is a function 'Point_grow' in the type's module or in scope");
     expect_rejection("operator_inputs/method_temporary",
     "A method receiver passed by address must be a variable, field or element");
     expect_rejection("operator_inputs/method_receiver",

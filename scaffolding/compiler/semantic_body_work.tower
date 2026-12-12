@@ -405,7 +405,7 @@ fn sem_body_tree(c: SemanticContext*, source: void*, nodes: vector(void*)*, name
         }
         if sem_is(node, "CoreCall") {
             if sem_type_identity_call(c, node) { return false; }
-            if sem_method_syntax(c, node) { return false; }
+            if sem_method_shape(c, node) { return false; }
             var name = sem_member(node, "name");
             var text = sem_identifier(c, name);
             if !sem_ok(c) { return default; }
@@ -438,24 +438,10 @@ fn sem_body_tree(c: SemanticContext*, source: void*, nodes: vector(void*)*, name
 }
 
 // A declaration with a cleanup clause registers that defer, which can
-// specialize a generic disposer, and a method call specializes once its
-// receiver is checked. The coordinator checks such a declaration whole, like
-// any other statement it has not prepared, instead of admitting it.
+// specialize a generic disposer. The coordinator checks it whole, like any
+// other statement it has not prepared, instead of admitting a declaration.
 fn sem_body_declaration(c: SemanticContext*, node: void*): bool {
-    return sem_is(node, "CoreDeclare") && sem_member(node, "cleanup") == null && !sem_method_syntax(c, node);
-}
-
-// A control statement whose header calls a method is checked whole on the
-// coordinator, body included, rather than through a prepared header query.
-fn sem_body_header_method(c: SemanticContext*, node: void*): bool {
-    if sem_is(node, "CoreIf") || sem_is(node, "TowerWhile") { return sem_method_syntax(c, sem_member(node, "condition")); }
-    if sem_is(node, "TowerFor") {
-        return sem_method_syntax(c, sem_member(node, "initial")) || sem_method_syntax(c, sem_member(node, "condition"))
-            || sem_method_syntax(c, sem_member(node, "step"));
-    }
-    if sem_is(node, "TowerForeach") { return sem_method_syntax(c, sem_member(node, "source")); }
-    if sem_is(node, "TowerMatch") { return sem_method_syntax(c, sem_member(node, "value")); }
-    return false;
+    return sem_is(node, "CoreDeclare") && sem_member(node, "cleanup") == null;
 }
 
 fn sem_body_boundary(c: SemanticContext*, result: SemanticBodyWork*, subject: void*, header: bool): void {
@@ -521,10 +507,6 @@ fn sem_body_sources(c: SemanticContext*, result: SemanticBodyWork*): void {
             }
         } else {
             scan.length = 0;
-            if sem_body_header_method(c, node) {
-                sem_body_boundary(c, result, source, false);
-                continue;
-            }
             if sem_is(node, "TowerMatch") {
                 var arms = sem_collect(c, sem_member(node, "arms"), "TowerMatchArm");
                 if !sem_ok(c) { return; }
@@ -879,7 +861,7 @@ fn sem_body_run(c: SemanticContext*, result: SemanticBodyWork*): void {
             if sem_is(header, "TowerDefer") {
                 var statement = sem_member(header, "body");
                 if sem_is(statement, "TowerExpressionStatement") && sem_control_call(c, statement, "label") == null
-                    && sem_control_call(c, statement, "jump") == null && !sem_method_syntax(c, statement) {
+                    && sem_control_call(c, statement, "jump") == null {
                     sem_require(result.deferred_statement == null);
                     if sem_defer_begin(c, header, cursor.depth + 1, &result.statement_defer_state) {
                         result.deferred_statement = header;
@@ -1365,7 +1347,6 @@ fn sem_body_statement_query(c: SemanticContext*, result: SemanticBodyWork*, node
     var assigned = sem_is(node, "CoreAssign");
     if depth >= ControlBlockNestingLimit || !returned && !discarded && !called && !assigned { return false; }
     if sem_control_call(c, node, "label") != null || sem_control_call(c, node, "jump") != null { return false; }
-    if sem_method_syntax(c, node) { return false; }
     var saved: SemanticBodyScope;
     sem_body_save(c, &saved);
         defer sem_body_restore(c, &saved);

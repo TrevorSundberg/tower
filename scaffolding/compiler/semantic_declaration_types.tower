@@ -63,6 +63,10 @@ struct SemanticDeclaration {
     inference_ready: bool;
     inference_definition: void*;
     inference_values: vector(void*)*;
+    // A method call resolves its target while inferring: a plain function, or
+    // the template in inference_definition whose type arguments it infers.
+    inference_method: bool;
+    inference_function: void*;
     inference_types: vector(FoundationType);
     inference_order: vector(FoundationType);
     waiting: usize;
