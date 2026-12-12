@@ -1,0 +1,90 @@
+import tower;
+import simulation;
+import simulation_workers;
+import ...library.entity_api;
+import ...library.entity_types;
+import ...library.entities;
+import ...host.work_linux;
+import ...host.work_dispatch;
+import ...host.memory;
+
+struct WorkerWorld {
+    values: i32[8];
+    order: i32[8];
+    batches: i32;
+    store: EntityStore*;
+    kind: Entity*;
+    owners: Entity*[8];
+    rows: EntityComponent*[8];
+}
+
+struct WorkerPayload { value: i32; }
+
+export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {}
+
+fn run_worker_item(world: WorkerWorld*, sim: Simulation(WorkerWorld)*,
+    index: usize, payload: void*): void {
+    var input = bits(WorkerPayload*, payload);
+    // Each item owns one independent ECS-side output slot. The simulation
+    // frame is shared read-only while the batch is running.
+    var value = input.value + sim.frame;
+    world.values[index] = value;
+    *bits(i32*, entity_component_data(world.rows[index])) = value;
+    world.order[index] = convert(i32, index);
+}
+
+fn worker_kernel(payload: void*): void {
+    var item = bits(SimulationWorkItem(WorkerWorld)*, payload);
+    item.update(item.world, item.simulation, item.index, item.payload);
+}
+
+var sim: Simulation(WorkerWorld) = default;
+var workers: SimulationWorkers(WorkerWorld) = default;
+sim.world.store = entity_store_create();
+if sim.world.store == null { trap("worker ECS store allocation failed", 1); }
+sim.world.kind = entity_create(sim.world.store);
+if sim.world.kind == null || !entity_register(sim.world.kind, sizeof(i32), alignof(i32), 0) {
+    trap("worker ECS kind registration failed", 1);
+}
+for (var i: usize = 0; i < countof(sim.world.rows); ++i) {
+    sim.world.owners[i] = entity_create(sim.world.store);
+    if sim.world.owners[i] == null { trap("worker ECS entity allocation failed", 1); }
+    sim.world.rows[i] = entity_component_add(sim.world.owners[i], sim.world.kind);
+    if sim.world.rows[i] == null { trap("worker ECS component allocation failed", 1); }
+    *bits(i32*, entity_component_data(sim.world.rows[i])) = -1;
+}
+if !simulation_workers_open(WorkerWorld, &workers, 4,
+    worker_kernel) {
+    trap("worker schedule could not open", 1);
+}
+var payloads: WorkerPayload[8];
+var items: SimulationWorkItem(WorkerWorld)[8];
+for (var i: usize = 0; i < countof(items); ++i) {
+    payloads[i] = {value: convert(i32, i * 3)};
+    items[i] = {payload: bits(void*, &payloads[i]), update: run_worker_item, ..default};
+}
+
+for (var frame: i32 = 0; frame < 32; ++frame) {
+    sim.frame = frame;
+    if !simulation_workers_run(WorkerWorld, &workers, &sim, &items[0], countof(items)) {
+        trap("worker schedule batch failed", 1);
+    }
+    for (var i: usize = 0; i < countof(items); ++i) {
+        if sim.world.values[i] != convert(i32, i * 3) + frame || sim.world.order[i] != convert(i32, i) ||
+            *bits(i32*, entity_component_data(sim.world.rows[i])) != sim.world.values[i] ||
+            items[i].index != i || items[i].simulation != &sim || items[i].world != &sim.world {
+            trap("worker schedule changed deterministic item order", 1);
+        }
+    }
+    ++sim.world.batches;
+}
+if workers.pool.running != 0 || sim.world.batches != 32 { trap("worker schedule returned before join", 1); }
+simulation_workers_close(WorkerWorld, &workers);
+if workers.lanes != 0 { trap("worker schedule close retained lanes", 1); }
+if simulation_workers_run(WorkerWorld, &workers, &sim, null, 0) != true { trap("empty worker batch rejected", 1); }
+if simulation_workers_run(WorkerWorld, &workers, &sim, &items[0], 1) { trap("closed worker batch accepted work", 1); }
+for (var i: usize = 0; i < countof(sim.world.owners); ++i) { entity_release(sim.world.owners[i]); }
+entity_release(sim.world.kind);
+if !entity_store_dispose(sim.world.store) { trap("worker ECS store retained rows", 1); }
+simulation_dispose(&sim);
+print(32);

@@ -111,3 +111,19 @@ Compile `circle_worker_workload.tower` for a 1,024-mover and 1,024-obstacle ECS
 sort workload. Run it once with `INTGINE_CIRCLE_SERIAL=1` and once without
 that variable. Both runs must print the same digest. The elapsed value covers
 64 collision ticks after two warmups and includes the coordinator join.
+
+## Generic ECS worker batches
+
+The `simulation_workers` boundary uses the same `WorkPool` transport for
+simulation systems. `SimulationWorkItem(W)` carries an explicit world,
+simulation, stable index and payload. `simulation_workers_run` leases all
+items, joins every worker lane, and returns only after every item has finished.
+A caller consumes results by item index, preserving deterministic publication
+even when worker completion order varies. Items must own disjoint component
+rows. Entity creation, destruction, enable changes and view closure stay in
+the surrounding `SimulationStage` callback.
+
+`simulation_workers_check.tower` exercises 32 joined batches over eight
+independent rows and rejects reuse after pool close. This is a scheduling and
+ownership boundary. It does not claim whole-match C# parity or a complete-game
+speedup.

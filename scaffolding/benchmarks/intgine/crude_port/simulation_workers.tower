@@ -1,0 +1,60 @@
+import tower;
+import simulation;
+import ...library.work_pool;
+
+// A simulation batch is a set of disjoint ECS jobs that share one borrowed
+// world view. Jobs are indexed before dispatch and are consumed by index after
+// the join, so worker completion order never becomes simulation order.
+fn SimulationWorkItem(W: type): type {
+    struct State {
+        world: W*;
+        simulation: Simulation(W)*;
+        index: usize;
+        payload: void*;
+        update: function(void, W*, Simulation(W)*, usize, void*);
+    }
+    return State;
+}
+
+fn SimulationWorkers(W: type): type {
+    struct State { pool: WorkPool; lanes: usize; }
+    return State;
+}
+
+fn simulation_workers_open(W: type, workers: SimulationWorkers(W)*, lanes: usize,
+    execute: function(void, void*)): bool {
+    if workers == null || workers.lanes != 0 || lanes == 0 || lanes > WorkPoolMaximumCapacity {
+        return false;
+    }
+    if execute == null || !work_pool_open_kernel(&workers.pool, lanes, execute) {
+        return false;
+    }
+    workers.lanes = workers.pool.count;
+    return workers.lanes != 0;
+}
+
+// The coordinator leases all items before dispatch and joins every worker
+// before returning. A caller must give each item disjoint component rows and
+// must defer entity creation, destruction and component toggles to a later
+// SimulationStage boundary.
+fn simulation_workers_run(W: type, workers: SimulationWorkers(W)*, sim: Simulation(W)*,
+    items: SimulationWorkItem(W)*, count: usize): bool {
+    if count == 0 { return true; }
+    if workers == null || workers.lanes == 0 || workers.pool.running != 0 || sim == null ||
+        (items == null && count != 0) || count > WorkPoolMaximumCapacity { return false; }
+    var jobs: void*[WorkPoolMaximumCapacity];
+    for (var i: usize = 0; i < count; ++i) {
+        if items[i].update == null || items[i].payload == null { return false; }
+        items[i].world = &sim.world;
+        items[i].simulation = sim;
+        items[i].index = i;
+        jobs[i] = bits(void*, &items[i]);
+    }
+    return work_pool_batch(&workers.pool, &jobs[0], count, 0, count - 1);
+}
+
+fn simulation_workers_close(W: type, workers: SimulationWorkers(W)*): void {
+    if workers == null { return; }
+    work_pool_close(&workers.pool);
+    *workers = default;
+}

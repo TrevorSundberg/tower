@@ -219568,3 +219568,20 @@ The crude simulation wrapper now exposes `simulation_update_stages`. A caller su
 This is the coordinator boundary for a Tower-owned match schedule. It does not claim whole-match parity. Gameplay system composition, a native match ABI, temporal correction traces and a fresh C# full-match oracle remain open.
 
 The schedule fixture returned `64` on Linux x64, AArch64 GNU/Linux under QEMU, and WASI Preview 1 under Node 22. The cross-target runs use the same source and expected output. The AArch64 check links the existing Tower host runtime, and the WASI check uses the repository runtime with wasi-libc and the existing Tower allocator adapter.
+
+## Intgine deterministic ECS worker batches
+
+The simulation schedule now has a generic worker boundary in
+`simulation_workers.tower`. `SimulationWorkItem(W)` records the world,
+simulation, payload and stable item index. The coordinator leases all items to
+the shared `WorkPool`, joins every lane, and lets the caller publish results by
+index. Structural ECS changes remain outside the batch in the ordered
+`SimulationStage` schedule, so borrowed views and generations stay valid until
+the publication boundary. The check runs 32 batches over eight disjoint rows
+and rejects work after pool close.
+
+This is the reusable threading primitive needed by a composed match schedule.
+It has no whole-match C# oracle, native match ABI, temporal correction trace or
+complete-game speed comparison yet. The fixture returned `32` on the local
+Linux host and uses the same `WorkPool` implementation that the threaded
+collision path exercises.
