@@ -1,0 +1,56 @@
+import tower;
+
+// Objects of 256 bytes or more start from hex-encoded byte runs, 4 KiB per
+// fill call; only their addresses and function values are separate stores.
+struct Node { value: i32; next: Node*; apply: function(i32, i32); }
+
+fn pattern(n: usize): u8* {
+    var p = alloc(u8, n);
+    for (var i: usize = 0; i < n; i++) { p[i] = convert(u8, i & 255); }
+    return p;
+}
+fn constant(n: usize, value: u8): u8* {
+    var p = alloc(u8, n);
+    fill(p, value, n);
+    p[n - 1] = 9;
+    return p;
+}
+fn twice(x: i32): i32 { return x * 2; }
+fn ring(n: i32): Node* {
+    var nodes = alloc(Node, convert(usize, n));
+    for (var i: i32 = 0; i < n; i++) {
+        var at = convert(usize, i);
+        nodes[at] = { value: i, next: &nodes[convert(usize, (i + 1) % n)], apply: i % 2 == 0 ? twice : null };
+    }
+    return &nodes[1];
+}
+fn sum(p: u8*, n: usize): u32 {
+    var total: u32 = 0;
+    for (var i: usize = 0; i < n; i++) { total += convert(u32, p[i]); }
+    return total;
+}
+fn small(): i32* {
+    var p = alloc(i32, 4);
+    for (var i = 0; i < 4; i++) { p[i] = i * 3; }
+    return p;
+}
+
+var bytes = comptime(pattern(1024));
+var large = comptime(constant(5000, 7));
+var nodes = comptime(ring(24));
+var staged_sum = comptime(sum(bytes, 1024));
+var later = comptime(sum(large, 8));
+var few = comptime(small());
+
+var failures = 0;
+if bytes[0] != 0 || bytes[255] != 255 || bytes[256] != 0 || bytes[1023] != 255 { failures++; }
+if large[0] != 7 || large[4095] != 7 || large[4096] != 7 || large[4999] != 9 { failures++; }
+var total = 0;
+var at = nodes;
+for (var i = 0; i < 24; i++) {
+    total += at.value;
+    at = at.next;
+}
+if total != 276 || at != nodes || nodes.value != 1 || nodes.next.apply(21) != 42 || nodes.apply != null { failures++; }
+if staged_sum != 130560 || later != 56 || few[3] != 9 { failures++; }
+print(failures);

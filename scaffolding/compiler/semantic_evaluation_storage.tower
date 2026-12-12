@@ -10,6 +10,8 @@ import semantic_support;
 import semantic_expressions;
 import semantic_layout;
 import semantic_evaluation;
+import semantic_expression_lowering;
+import semantic_syntax_values;
 import interpreter_types;
 import interpreter_context_types;
 import .library.vector;
@@ -21,6 +23,12 @@ extern fn ix_state_bytes(m: IMExecution*, address: u64, size: usize): u8*;
 
 // Matches the interpreter's byte state for an address written by a typed store.
 var StagedReferenceByte: u8 = 2;
+
+// An object of at least this many bytes starts from one encoded literal
+// instead of one store per initialized scalar.
+var StagedByteRunMinimum: usize = 256;
+// Bytes per fill call. Each call's literal spells them in hex.
+var StagedByteRunChunk: usize = 4096;
 
 fn sem_staged_execution(result: SemanticEvaluation*): IMExecution {
     return { state: &result.invocation.state, context: &result.invocation.context };
@@ -211,6 +219,23 @@ fn sem_staged_initialized(result: SemanticEvaluation*, address: u64, size: usize
     return false;
 }
 
+// Whether a value of this type can hold an address, function or type value.
+fn sem_staged_references(c: SemanticContext*, type: FoundationType*): bool {
+    if type.pointers != 0 || type.scalar == SFunction || type.scalar == SType { return true; }
+    if type.scalar != SArray && type.scalar != SStruct { return false; }
+    var record = sem_get(type.record);
+    if type.scalar == SArray { return sem_staged_references(c, &record.element); }
+    foreach (var item in &record.items) {
+        if sem_staged_references(c, &sem_get(item).type) { return true; }
+    }
+    return false;
+}
+
+// A large object starts from its byte run; only its references need stores.
+fn sem_staged_run(entry: SemanticStagedStorage*): bool {
+    return entry.bytes >= convert(u64, StagedByteRunMinimum);
+}
+
 // Record a reference stored in object `origin` for later stages' copies.
 fn sem_staged_slot(c: SemanticContext*, result: SemanticEvaluation*, origin: usize, address: u64, size: usize, slot: IMStagedSlot): bool {
     slot.offset = convert(usize, address - result.storage.data[origin].address);
@@ -221,7 +246,7 @@ fn sem_staged_slot(c: SemanticContext*, result: SemanticEvaluation*, origin: usi
 
 // Build the ordinary initializer for an initialized object range. Leaves
 // without any initialized byte get no store, matching a fresh allocation.
-fn sem_staged_initializer(c: SemanticContext*, result: SemanticEvaluation*, parent: void*, type: FoundationType*, address: u64, origin: usize): void* {
+fn sem_staged_initializer(c: SemanticContext*, result: SemanticEvaluation*, parent: void*, type: FoundationType*, address: u64, origin: usize, run: bool): void* {
     if !sem_ok(c) { return null; }
     var execution = sem_staged_execution(result);
     var size = semantic_size(type);
@@ -239,14 +264,17 @@ fn sem_staged_initializer(c: SemanticContext*, result: SemanticEvaluation*, pare
         value.type = *type;
         var record = sem_get(type.record);
         var count = type.scalar == SArray ? record.length : record.items.length;
+        // Within a byte run, leaves without references need no initializer.
+        if run && type.scalar == SArray && !sem_staged_references(c, &record.element) { count = 0; }
         for (var index: usize = 0; index < count && sem_ok(c); index++) {
             var field = type.scalar == SArray ? null : record.items.data[index];
             var element = field == null ? &record.element : &sem_get(field).type;
+            if run && field != null && !sem_staged_references(c, element) { continue; }
             var at = address + convert(u64, field == null ? index * semantic_size(element) : sem_get(field).byte_offset);
             if !sem_staged_initialized(result, at, semantic_size(element)) { continue; }
             var entry = sem_control_node(c, node, KAssign);
             if entry == null { return null; }
-            var child = sem_staged_initializer(c, result, entry, element, at, origin);
+            var child = sem_staged_initializer(c, result, entry, element, at, origin, run);
             if child == null { return null; }
             var assignment = sem_get(entry);
             assignment.type = *element;
@@ -322,12 +350,15 @@ fn sem_staged_build(c: SemanticContext*, result: SemanticEvaluation*): void {
         var node = sem_control_node(c, entry.declaration, SurfaceInitializer);
         if node == null { return; }
         sem_get(node).type = type;
-        for (var index: usize = 0; convert(u64, index) * stride < entry.bytes && sem_ok(c); index++) {
+        var run = sem_staged_run(&entry);
+        // A byte run holds every scalar; only references still need stores.
+        var extent = run && !sem_staged_references(c, &element) ? 0 : entry.bytes;
+        for (var index: usize = 0; convert(u64, index) * stride < extent && sem_ok(c); index++) {
             var at = entry.address + convert(u64, index) * stride;
             if !sem_staged_initialized(result, at, semantic_size(&element)) { continue; }
             var item = sem_control_node(c, node, KAssign);
             if item == null { return; }
-            var child = sem_staged_initializer(c, result, item, &element, at, i);
+            var child = sem_staged_initializer(c, result, item, &element, at, i, run);
             if child == null { return; }
             var assignment = sem_get(item);
             assignment.type = element;
@@ -409,12 +440,17 @@ fn sem_staged_declare(c: SemanticContext*, subject: void*, declaration: void*): 
 
 // Each initialized leaf entry becomes a store through a fresh chain of element
 // and field places on the module array. Such places need no temporaries.
-fn sem_staged_stores(c: SemanticContext*, declaration: void*, path: vector(void*)*, initializer: void*): void {
+// After a byte run only addresses, function values and type values remain.
+fn sem_staged_stores(c: SemanticContext*, declaration: void*, path: vector(void*)*, initializer: void*, references: bool): void {
     foreach (var entry in &sem_get(initializer).items) {
         if !sem_ok(c) || !sem_push_checked(c, path, entry) { return; }
         var assignment = sem_get(entry);
+        var leaf = assignment.type;
+        var reference = leaf.pointers != 0 || leaf.scalar == SFunction || leaf.scalar == SType;
         if sem_get(assignment.value).kind == SurfaceInitializer {
-            sem_staged_stores(c, declaration, path, assignment.value);
+            sem_staged_stores(c, declaration, path, assignment.value, references);
+        } else if references && (!reference || sem_get(assignment.value).constant) {
+            // The run already holds this scalar, or the null reference's zeros.
         } else {
             var place = sem_control_read(c, entry, declaration);
             foreach (var step in path) {
@@ -445,6 +481,127 @@ fn sem_staged_stores(c: SemanticContext*, declaration: void*, path: vector(void*
     }
 }
 
+// The value of the hex digit at `text[at]`: '0'..'9' are 48..57 and
+// 'a'..'f' are 97..102, so the low four bits plus 9 for letters suffice.
+fn sem_staged_nibble(c: SemanticContext*, block: void*, text: void*, at: void*): void* {
+    var u32_type = sem_type_value(c, SU32, 0, null);
+    var place = sem_control_node(c, block, KIndex);
+    if place == null { return null; }
+    sem_get(place).left = sem_control_read(c, place, text);
+    sem_get(place).right = at;
+    sem_get(place).indirect = true;
+    sem_set_type(&sem_get(place).type, sem_type_new(c, SU8, 0, null));
+    var digit = sem_control_local(c, block, sem_syntax_converted(c, block, sem_lift_snapshot(c, block, place), KConvert, &u32_type));
+    var low = sem_lift_binary(c, block, OAnd, sem_control_read(c, block, digit), sem_surface_constant(c, block, &u32_type, 15), &u32_type);
+    var letter = sem_lift_binary(c, block, ODiv, sem_control_read(c, block, digit), sem_surface_constant(c, block, &u32_type, 64), &u32_type);
+    var adjust = sem_lift_binary(c, block, OMul, letter, sem_surface_constant(c, block, &u32_type, 9), &u32_type);
+    return sem_lift_binary(c, block, OAdd, low, adjust, &u32_type);
+}
+
+// `fill(destination, text, count)` writes count bytes, each spelled by two
+// lowercase hex digits of the text.
+fn sem_staged_fill_function(c: SemanticContext*): void* {
+    var usize_type = sem_type_value(c, SUSize, 0, null);
+    var u32_type = sem_type_value(c, SU32, 0, null);
+    var bool_type = sem_type_value(c, SBool, 0, null);
+    var void_type = sem_type_value(c, SVoid, 0, null);
+    var names: u8*[3] = { "destination", "text", "count" };
+    var types: FoundationType[3] = default;
+    types[0] = sem_type_value(c, SU8, 1, null);
+    types[1] = types[0];
+    types[2] = usize_type;
+    var parameters: void*[3] = default;
+    var body: void* = null;
+    var function = sem_syntax_function(c, &void_type, &names[0], &types[0], 3, &parameters[0], &body);
+    if function == null { return null; }
+    var saved = c.current;
+    c.current = function;
+    defer { c.current = saved; }
+    for (var i: usize = 0; i < 3; i++) { sem_add_local(c, parameters[i]); }
+    var position = sem_control_local(c, body, sem_surface_constant(c, body, &usize_type, 0));
+    var loop_node = sem_control_node(c, body, KLoop);
+    var inner = sem_control_node(c, loop_node, KBlock);
+    if !sem_ok(c) || inner == null { return null; }
+    sem_get(loop_node).body = inner;
+    sem_lift_append(c, body, loop_node);
+    var stop = sem_lift_binary(c, inner, OGe, sem_control_read(c, inner, position), sem_control_read(c, inner, parameters[2]), &bool_type);
+    var leave = sem_control_node(c, inner, KBlock);
+    if !sem_ok(c) || leave == null { return null; }
+    sem_lift_append(c, leave, sem_control_node(c, leave, KBreak));
+    sem_control_branch(c, inner, stop, leave);
+    var at = sem_control_local(c, inner, sem_lift_binary(c, inner, OMul, sem_control_read(c, inner, position), sem_surface_constant(c, inner, &usize_type, 2), &usize_type));
+    var high = sem_staged_nibble(c, inner, parameters[1], sem_control_read(c, inner, at));
+    var next = sem_lift_binary(c, inner, OAdd, sem_control_read(c, inner, at), sem_surface_constant(c, inner, &usize_type, 1), &usize_type);
+    var low = sem_staged_nibble(c, inner, parameters[1], next);
+    var scaled = sem_lift_binary(c, inner, OMul, high, sem_surface_constant(c, inner, &u32_type, 16), &u32_type);
+    var combined = sem_lift_binary(c, inner, OAdd, scaled, low, &u32_type);
+    var byte = sem_syntax_converted(c, inner, combined, KConvert, sem_type_new(c, SU8, 0, null));
+    var place = sem_control_node(c, inner, KIndex);
+    if !sem_ok(c) || place == null { return null; }
+    sem_get(place).left = sem_control_read(c, place, parameters[0]);
+    sem_get(place).right = sem_control_read(c, place, position);
+    sem_get(place).indirect = true;
+    sem_set_type(&sem_get(place).type, sem_type_new(c, SU8, 0, null));
+    sem_lift_store(c, inner, place, byte);
+    var advanced = sem_lift_binary(c, inner, OAdd, sem_control_read(c, inner, position), sem_surface_constant(c, inner, &usize_type, 1), &usize_type);
+    sem_lift_store(c, inner, sem_control_read(c, inner, position), advanced);
+    return sem_ok(c) ? function : null;
+}
+
+// Module statements fill an object's bytes from its snapshot, one call per
+// chunk, so each literal stays well below the array length limit when an
+// optimizing backend reconstructs it.
+fn sem_staged_fill(c: SemanticContext*, fill: void*, entry: SemanticStagedStorage*): void {
+    var root = c.program.root;
+    var bytes_type = sem_type_value(c, SU8, 1, null);
+    var usize_type = sem_type_value(c, SUSize, 0, null);
+    var address = sem_control_node(c, root, KAddress);
+    if address == null { return; }
+    sem_get(address).value = sem_control_read(c, address, entry.declaration);
+    sem_set_type(&sem_get(address).type, &sem_get(entry.declaration).type);
+    sem_get(address).type.pointers++;
+    var cast = sem_control_node(c, root, KBits);
+    if cast == null { return; }
+    sem_get(cast).value = address;
+    sem_set_type(&sem_get(cast).type, &bytes_type);
+    var destination = sem_control_local(c, root, cast);
+    var text: vector(u8) = default;
+    defer vector_dispose(&text);
+    for (var start: usize = 0; start < entry.data.length && sem_ok(c); start += StagedByteRunChunk) {
+        var count = entry.data.length - start < StagedByteRunChunk ? entry.data.length - start : StagedByteRunChunk;
+        text.length = 0;
+        if !vector_reserve(&text, count * 2 + 1) { sem_type_resource(c, root, WorkBudgetError.Memory); return; }
+        for (var i: usize = 0; i < count; i++) { sem_syntax_hex_append(&text, convert(u64, entry.data.data[start + i]), 2); }
+        vector_push(&text, 0);
+        var at = sem_control_read(c, root, destination);
+        if start != 0 {
+            var place = sem_control_node(c, root, KIndex);
+            if place == null { return; }
+            sem_get(place).left = sem_control_read(c, place, destination);
+            sem_get(place).right = sem_surface_constant(c, place, &usize_type, convert(u64, start));
+            sem_get(place).indirect = true;
+            sem_set_type(&sem_get(place).type, sem_type_new(c, SU8, 0, null));
+            var offset = sem_control_node(c, root, KAddress);
+            if offset == null { return; }
+            sem_get(offset).value = place;
+            sem_set_type(&sem_get(offset).type, &bytes_type);
+            at = sem_lift_snapshot(c, root, offset);
+        }
+        var literal = sem_control_node(c, root, KString);
+        if !sem_ok(c) || literal == null { return; }
+        sem_get(literal).type = bytes_type;
+        if !sem_set_name(c, sem_get(literal), text.data) { return; }
+        var call = sem_control_node(c, root, KCall);
+        if call == null { return; }
+        var value = sem_get(call);
+        value.binding = fill;
+        sem_set_type(&value.type, sem_type_new(c, SVoid, 0, null));
+        if !sem_push_checked(c, &value.items, at) || !sem_push_checked(c, &value.items, literal)
+            || !sem_push_checked(c, &value.items, sem_surface_constant(c, call, &usize_type, convert(u64, count))) { return; }
+        sem_lift_append(c, root, call);
+    }
+}
+
 // Generated storage and its initialization precede every module statement.
 // Evaluations publish in job order and objects in discovery order, so names
 // and layout do not depend on worker scheduling.
@@ -468,11 +625,16 @@ fn sem_staged_storage_publish(c: SemanticContext*): void {
     }
     var path = sem_list(c);
     if !sem_ok(c) { return; }
+    var fill: void* = null;
     foreach (var job in &c.evaluation_jobs) {
         var result = bits(SemanticEvaluation*, job);
         if result.storage.length == 0 || !result.ready.ready || result.ready.failed { continue; }
         foreach (var &entry in &result.storage) {
-            if entry.object && entry.value != null { sem_staged_stores(c, entry.declaration, path, entry.value); }
+            if !entry.object || entry.value == null { continue; }
+            var run = sem_staged_run(entry);
+            if run && fill == null { fill = sem_staged_fill_function(c); }
+            if run { sem_staged_fill(c, fill, entry); }
+            sem_staged_stores(c, entry.declaration, path, entry.value, run);
         }
     }
     foreach (var job in &c.evaluation_jobs) {

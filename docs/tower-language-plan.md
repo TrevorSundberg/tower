@@ -940,8 +940,13 @@ after the stage converted an address to an integer. Optional known-value
 inference keeps the non-relocatable pointer diagnostic. Relocated storage is
 static and writable; the program must not free it. The 4 MiB module storage
 limit and the 1,048,576-element array limit apply at the stage expression.
-One store per scalar admits a 64 KiB byte buffer; 128 KiB exceeds the
-compiler's node budget.
+Implemented, December 2026: an object of 256 bytes or more is initialized by
+a generated `fill(destination, text, count)` function from its snapshot
+bytes, 4 KiB per call in a hexadecimal literal decoded inline, and its
+initializer keeps only the address, function and type
+leaves, which follow as stores. Smaller objects keep one store per scalar.
+Uninitialized bytes of a large object become zeros. A 1 MiB byte buffer
+compiles in 0.22 s; one store per scalar stopped at 64 KiB.
 
 Implemented, December 2026: a later required stage reads relocated storage.
 When an object's stage publishes, its generated declaration receives an
@@ -965,7 +970,7 @@ covers chained stages, cycles, interior addresses, a copied record, string
 literals, callbacks and run-time writes after the stages.
 
 Future graph materialization: static target data instead of startup stores,
-compact byte runs, read-only or explicitly owned promoted storage, relocation
+read-only or explicitly owned promoted storage, relocation
 for library objects (which reject top-level variables today), addresses
 reached only through integers or untyped bytes, process-local capabilities,
 and embedded ECS snapshots with traversable entities and components.

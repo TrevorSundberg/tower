@@ -1,55 +1,399 @@
-diff --git a/scaffolding/compiler/semantic_body_work.tower b/scaffolding/compiler/semantic_body_work.tower
-index 2e5c42dff8a95fd7a3773b8920f751fcb1be7354..7651a97994fa2bb1fec1a9b4eeb6de46f7e13f58 100644
---- a/scaffolding/compiler/semantic_body_work.tower
-+++ b/scaffolding/compiler/semantic_body_work.tower
-@@ -870,7 +870,8 @@ fn sem_body_run(c: SemanticContext*, result: SemanticBodyWork*): void {
-             }
-             return;
-         }
--        var node = sem_is(source, "Statement") ? sem_unwrap(source): null;
-+        // An else-if block's only child is its conditional, not a Statement.
-+        var node = sem_is(source, "Statement") ? sem_unwrap(source): sem_is(source, "CoreIf") ? source : null;
-         if node == result.prepared_statement && node != null {
-             // The operand query owns type construction. This worker owns the
-             // statement, lexical flow and any deferred exits around that value.
-diff --git a/scaffolding/compiler/semantic_control_test.tower b/scaffolding/compiler/semantic_control_test.tower
-index 2ae12305fda5d0b2825394c8b9af444abb3fd6ab..c4865ea778087dd809767b186779863823d02b87 100644
---- a/scaffolding/compiler/semantic_control_test.tower
-+++ b/scaffolding/compiler/semantic_control_test.tower
-@@ -16,6 +16,29 @@ comptime if sizeof(decltype(null)) == 4 {
-     fn address_bits(): usize { return 0; }
+diff --git a/scaffolding/backend/import_module.tower b/scaffolding/backend/import_module.tower
+index 5568221588c9d4abbb26e49f8d36dd2170c36671..036c39292ab4deb667a343d502609b02f3bcae09 100644
+--- a/scaffolding/backend/import_module.tower
++++ b/scaffolding/backend/import_module.tower
+@@ -62,6 +62,18 @@ fn bi_initializer(c: BackendImport*, address: void*, initializer: void*, type: v
+     if array {
+         aggregate = true;
+     }
++    // An undefined, poison or zero aggregate is one zero fill however large;
++    // a store per element exceeds the frontend's budget for large globals.
++    if aggregate && (LLVMIsUndef(initializer) != 0 || LLVMIsPoison(initializer) != 0 || LLVMIsNull(initializer) != 0) {
++        var entity = bi_node(c, KFill, SVoid);
++        var operation = bi_get(c, entity);
++        if operation == null { return; }
++        operation.left = address;
++        operation.right = bi_const(c, SU8, 0);
++        operation.value = bi_const(c, SUSize, LLVMABISizeOfType(c.backend.layout, type));
++        bi_append(c, c.block, entity);
++        return;
++    }
+     if aggregate {
+         var count: u64 = 0;
+         if array {
+diff --git a/scaffolding/compiler/semantic_evaluation_storage.tower b/scaffolding/compiler/semantic_evaluation_storage.tower
+index 7449fb68089bba38b5b80658c0a9a4995ebc6bf0..2305bac0e470a7ee1cbef301ec21446dd9881acf 100644
+--- a/scaffolding/compiler/semantic_evaluation_storage.tower
++++ b/scaffolding/compiler/semantic_evaluation_storage.tower
+@@ -10,6 +10,8 @@ import semantic_support;
+ import semantic_expressions;
+ import semantic_layout;
+ import semantic_evaluation;
++import semantic_expression_lowering;
++import semantic_syntax_values;
+ import interpreter_types;
+ import interpreter_context_types;
+ import .library.vector;
+@@ -22,6 +24,12 @@ extern fn ix_state_bytes(m: IMExecution*, address: u64, size: usize): u8*;
+ // Matches the interpreter's byte state for an address written by a typed store.
+ var StagedReferenceByte: u8 = 2;
+ 
++// An object of at least this many bytes starts from one encoded literal
++// instead of one store per initialized scalar.
++var StagedByteRunMinimum: usize = 256;
++// Bytes per fill call. Each call's literal spells them in hex.
++var StagedByteRunChunk: usize = 4096;
++
+ fn sem_staged_execution(result: SemanticEvaluation*): IMExecution {
+     return { state: &result.invocation.state, context: &result.invocation.context };
+ }
+@@ -211,6 +219,23 @@ fn sem_staged_initialized(result: SemanticEvaluation*, address: u64, size: usize
+     return false;
  }
  
-+struct Span { start: i32; length: i32; }
-+
-+fn first_of(T: type, items: T*): T { return items[0]; }
-+
-+// The body worker stops before statements that construct types or
-+// instantiate generics; else-if branches hold such statements too.
-+fn constructed(n: i32): i32 {
-+    var total = 0;
-+    if n == 0 {
-+        total = 1;
-+    } else if n == 1 {
-+        var items: i32[3] = {4, 5, 6};
-+        foreach (var x in &items) { total += x; }
-+    } else if n == 2 {
-+        var span: Span = { start: 2, length: 7 };
-+        total = span.start + span.length;
-+    } else {
-+        var lanes: u16[2] = {8, 9};
-+        total = convert(i32, first_of(u16, &lanes[0]));
++// Whether a value of this type can hold an address, function or type value.
++fn sem_staged_references(c: SemanticContext*, type: FoundationType*): bool {
++    if type.pointers != 0 || type.scalar == SFunction || type.scalar == SType { return true; }
++    if type.scalar != SArray && type.scalar != SStruct { return false; }
++    var record = sem_get(type.record);
++    if type.scalar == SArray { return sem_staged_references(c, &record.element); }
++    foreach (var item in &record.items) {
++        if sem_staged_references(c, &sem_get(item).type) { return true; }
 +    }
-+    return total;
++    return false;
 +}
 +
- // Every branch returns, so the chain needs no later return.
- fn grade(score: i32, checks: i32*): i32 {
-     if noted(checks, score >= 90) {
-@@ -71,4 +94,6 @@ test() {
++// A large object starts from its byte run; only its references need stores.
++fn sem_staged_run(entry: SemanticStagedStorage*): bool {
++    return entry.bytes >= convert(u64, StagedByteRunMinimum);
++}
++
+ // Record a reference stored in object `origin` for later stages' copies.
+ fn sem_staged_slot(c: SemanticContext*, result: SemanticEvaluation*, origin: usize, address: u64, size: usize, slot: IMStagedSlot): bool {
+     slot.offset = convert(usize, address - result.storage.data[origin].address);
+@@ -221,7 +246,7 @@ fn sem_staged_slot(c: SemanticContext*, result: SemanticEvaluation*, origin: usi
+ 
+ // Build the ordinary initializer for an initialized object range. Leaves
+ // without any initialized byte get no store, matching a fresh allocation.
+-fn sem_staged_initializer(c: SemanticContext*, result: SemanticEvaluation*, parent: void*, type: FoundationType*, address: u64, origin: usize): void* {
++fn sem_staged_initializer(c: SemanticContext*, result: SemanticEvaluation*, parent: void*, type: FoundationType*, address: u64, origin: usize, run: bool): void* {
+     if !sem_ok(c) { return null; }
+     var execution = sem_staged_execution(result);
+     var size = semantic_size(type);
+@@ -239,14 +264,17 @@ fn sem_staged_initializer(c: SemanticContext*, result: SemanticEvaluation*, pare
+         value.type = *type;
+         var record = sem_get(type.record);
+         var count = type.scalar == SArray ? record.length : record.items.length;
++        // Within a byte run, leaves without references need no initializer.
++        if run && type.scalar == SArray && !sem_staged_references(c, &record.element) { count = 0; }
+         for (var index: usize = 0; index < count && sem_ok(c); index++) {
+             var field = type.scalar == SArray ? null : record.items.data[index];
+             var element = field == null ? &record.element : &sem_get(field).type;
++            if run && field != null && !sem_staged_references(c, element) { continue; }
+             var at = address + convert(u64, field == null ? index * semantic_size(element) : sem_get(field).byte_offset);
+             if !sem_staged_initialized(result, at, semantic_size(element)) { continue; }
+             var entry = sem_control_node(c, node, KAssign);
+             if entry == null { return null; }
+-            var child = sem_staged_initializer(c, result, entry, element, at, origin);
++            var child = sem_staged_initializer(c, result, entry, element, at, origin, run);
+             if child == null { return null; }
+             var assignment = sem_get(entry);
+             assignment.type = *element;
+@@ -322,12 +350,15 @@ fn sem_staged_build(c: SemanticContext*, result: SemanticEvaluation*): void {
+         var node = sem_control_node(c, entry.declaration, SurfaceInitializer);
+         if node == null { return; }
+         sem_get(node).type = type;
+-        for (var index: usize = 0; convert(u64, index) * stride < entry.bytes && sem_ok(c); index++) {
++        var run = sem_staged_run(&entry);
++        // A byte run holds every scalar; only references still need stores.
++        var extent = run && !sem_staged_references(c, &element) ? 0 : entry.bytes;
++        for (var index: usize = 0; convert(u64, index) * stride < extent && sem_ok(c); index++) {
+             var at = entry.address + convert(u64, index) * stride;
+             if !sem_staged_initialized(result, at, semantic_size(&element)) { continue; }
+             var item = sem_control_node(c, node, KAssign);
+             if item == null { return; }
+-            var child = sem_staged_initializer(c, result, item, &element, at, i);
++            var child = sem_staged_initializer(c, result, item, &element, at, i, run);
+             if child == null { return; }
+             var assignment = sem_get(item);
+             assignment.type = element;
+@@ -409,12 +440,17 @@ fn sem_staged_declare(c: SemanticContext*, subject: void*, declaration: void*):
+ 
+ // Each initialized leaf entry becomes a store through a fresh chain of element
+ // and field places on the module array. Such places need no temporaries.
+-fn sem_staged_stores(c: SemanticContext*, declaration: void*, path: vector(void*)*, initializer: void*): void {
++// After a byte run only addresses, function values and type values remain.
++fn sem_staged_stores(c: SemanticContext*, declaration: void*, path: vector(void*)*, initializer: void*, references: bool): void {
+     foreach (var entry in &sem_get(initializer).items) {
+         if !sem_ok(c) || !sem_push_checked(c, path, entry) { return; }
+         var assignment = sem_get(entry);
++        var leaf = assignment.type;
++        var reference = leaf.pointers != 0 || leaf.scalar == SFunction || leaf.scalar == SType;
+         if sem_get(assignment.value).kind == SurfaceInitializer {
+-            sem_staged_stores(c, declaration, path, assignment.value);
++            sem_staged_stores(c, declaration, path, assignment.value, references);
++        } else if references && (!reference || sem_get(assignment.value).constant) {
++            // The run already holds this scalar, or the null reference's zeros.
+         } else {
+             var place = sem_control_read(c, entry, declaration);
+             foreach (var step in path) {
+@@ -445,6 +481,127 @@ fn sem_staged_stores(c: SemanticContext*, declaration: void*, path: vector(void*
      }
-     assert(scoped == 0, "An else-if body has its own scope");
-     assert(address_bits() == sizeof(decltype(null)) * 8, "An else-if chain selects module declarations");
-+    assert(constructed(0) == 1 && constructed(1) == 15 && constructed(2) == 9 && constructed(3) == 8,
-+        "Else-if branches construct types and instantiate generics");
  }
+ 
++// The value of the hex digit at `text[at]`: '0'..'9' are 48..57 and
++// 'a'..'f' are 97..102, so the low four bits plus 9 for letters suffice.
++fn sem_staged_nibble(c: SemanticContext*, block: void*, text: void*, at: void*): void* {
++    var u32_type = sem_type_value(c, SU32, 0, null);
++    var place = sem_control_node(c, block, KIndex);
++    if place == null { return null; }
++    sem_get(place).left = sem_control_read(c, place, text);
++    sem_get(place).right = at;
++    sem_get(place).indirect = true;
++    sem_set_type(&sem_get(place).type, sem_type_new(c, SU8, 0, null));
++    var digit = sem_control_local(c, block, sem_syntax_converted(c, block, sem_lift_snapshot(c, block, place), KConvert, &u32_type));
++    var low = sem_lift_binary(c, block, OAnd, sem_control_read(c, block, digit), sem_surface_constant(c, block, &u32_type, 15), &u32_type);
++    var letter = sem_lift_binary(c, block, ODiv, sem_control_read(c, block, digit), sem_surface_constant(c, block, &u32_type, 64), &u32_type);
++    var adjust = sem_lift_binary(c, block, OMul, letter, sem_surface_constant(c, block, &u32_type, 9), &u32_type);
++    return sem_lift_binary(c, block, OAdd, low, adjust, &u32_type);
++}
++
++// `fill(destination, text, count)` writes count bytes, each spelled by two
++// lowercase hex digits of the text.
++fn sem_staged_fill_function(c: SemanticContext*): void* {
++    var usize_type = sem_type_value(c, SUSize, 0, null);
++    var u32_type = sem_type_value(c, SU32, 0, null);
++    var bool_type = sem_type_value(c, SBool, 0, null);
++    var void_type = sem_type_value(c, SVoid, 0, null);
++    var names: u8*[3] = { "destination", "text", "count" };
++    var types: FoundationType[3] = default;
++    types[0] = sem_type_value(c, SU8, 1, null);
++    types[1] = types[0];
++    types[2] = usize_type;
++    var parameters: void*[3] = default;
++    var body: void* = null;
++    var function = sem_syntax_function(c, &void_type, &names[0], &types[0], 3, &parameters[0], &body);
++    if function == null { return null; }
++    var saved = c.current;
++    c.current = function;
++    defer { c.current = saved; }
++    for (var i: usize = 0; i < 3; i++) { sem_add_local(c, parameters[i]); }
++    var position = sem_control_local(c, body, sem_surface_constant(c, body, &usize_type, 0));
++    var loop_node = sem_control_node(c, body, KLoop);
++    var inner = sem_control_node(c, loop_node, KBlock);
++    if !sem_ok(c) || inner == null { return null; }
++    sem_get(loop_node).body = inner;
++    sem_lift_append(c, body, loop_node);
++    var stop = sem_lift_binary(c, inner, OGe, sem_control_read(c, inner, position), sem_control_read(c, inner, parameters[2]), &bool_type);
++    var leave = sem_control_node(c, inner, KBlock);
++    if !sem_ok(c) || leave == null { return null; }
++    sem_lift_append(c, leave, sem_control_node(c, leave, KBreak));
++    sem_control_branch(c, inner, stop, leave);
++    var at = sem_control_local(c, inner, sem_lift_binary(c, inner, OMul, sem_control_read(c, inner, position), sem_surface_constant(c, inner, &usize_type, 2), &usize_type));
++    var high = sem_staged_nibble(c, inner, parameters[1], sem_control_read(c, inner, at));
++    var next = sem_lift_binary(c, inner, OAdd, sem_control_read(c, inner, at), sem_surface_constant(c, inner, &usize_type, 1), &usize_type);
++    var low = sem_staged_nibble(c, inner, parameters[1], next);
++    var scaled = sem_lift_binary(c, inner, OMul, high, sem_surface_constant(c, inner, &u32_type, 16), &u32_type);
++    var combined = sem_lift_binary(c, inner, OAdd, scaled, low, &u32_type);
++    var byte = sem_syntax_converted(c, inner, combined, KConvert, sem_type_new(c, SU8, 0, null));
++    var place = sem_control_node(c, inner, KIndex);
++    if !sem_ok(c) || place == null { return null; }
++    sem_get(place).left = sem_control_read(c, place, parameters[0]);
++    sem_get(place).right = sem_control_read(c, place, position);
++    sem_get(place).indirect = true;
++    sem_set_type(&sem_get(place).type, sem_type_new(c, SU8, 0, null));
++    sem_lift_store(c, inner, place, byte);
++    var advanced = sem_lift_binary(c, inner, OAdd, sem_control_read(c, inner, position), sem_surface_constant(c, inner, &usize_type, 1), &usize_type);
++    sem_lift_store(c, inner, sem_control_read(c, inner, position), advanced);
++    return sem_ok(c) ? function : null;
++}
++
++// Module statements fill an object's bytes from its snapshot, one call per
++// chunk, so each literal stays well below the array length limit when an
++// optimizing backend reconstructs it.
++fn sem_staged_fill(c: SemanticContext*, fill: void*, entry: SemanticStagedStorage*): void {
++    var root = c.program.root;
++    var bytes_type = sem_type_value(c, SU8, 1, null);
++    var usize_type = sem_type_value(c, SUSize, 0, null);
++    var address = sem_control_node(c, root, KAddress);
++    if address == null { return; }
++    sem_get(address).value = sem_control_read(c, address, entry.declaration);
++    sem_set_type(&sem_get(address).type, &sem_get(entry.declaration).type);
++    sem_get(address).type.pointers++;
++    var cast = sem_control_node(c, root, KBits);
++    if cast == null { return; }
++    sem_get(cast).value = address;
++    sem_set_type(&sem_get(cast).type, &bytes_type);
++    var destination = sem_control_local(c, root, cast);
++    var text: vector(u8) = default;
++    defer vector_dispose(&text);
++    for (var start: usize = 0; start < entry.data.length && sem_ok(c); start += StagedByteRunChunk) {
++        var count = entry.data.length - start < StagedByteRunChunk ? entry.data.length - start : StagedByteRunChunk;
++        text.length = 0;
++        if !vector_reserve(&text, count * 2 + 1) { sem_type_resource(c, root, WorkBudgetError.Memory); return; }
++        for (var i: usize = 0; i < count; i++) { sem_syntax_hex_append(&text, convert(u64, entry.data.data[start + i]), 2); }
++        vector_push(&text, 0);
++        var at = sem_control_read(c, root, destination);
++        if start != 0 {
++            var place = sem_control_node(c, root, KIndex);
++            if place == null { return; }
++            sem_get(place).left = sem_control_read(c, place, destination);
++            sem_get(place).right = sem_surface_constant(c, place, &usize_type, convert(u64, start));
++            sem_get(place).indirect = true;
++            sem_set_type(&sem_get(place).type, sem_type_new(c, SU8, 0, null));
++            var offset = sem_control_node(c, root, KAddress);
++            if offset == null { return; }
++            sem_get(offset).value = place;
++            sem_set_type(&sem_get(offset).type, &bytes_type);
++            at = sem_lift_snapshot(c, root, offset);
++        }
++        var literal = sem_control_node(c, root, KString);
++        if !sem_ok(c) || literal == null { return; }
++        sem_get(literal).type = bytes_type;
++        if !sem_set_name(c, sem_get(literal), text.data) { return; }
++        var call = sem_control_node(c, root, KCall);
++        if call == null { return; }
++        var value = sem_get(call);
++        value.binding = fill;
++        sem_set_type(&value.type, sem_type_new(c, SVoid, 0, null));
++        if !sem_push_checked(c, &value.items, at) || !sem_push_checked(c, &value.items, literal)
++            || !sem_push_checked(c, &value.items, sem_surface_constant(c, call, &usize_type, convert(u64, count))) { return; }
++        sem_lift_append(c, root, call);
++    }
++}
++
+ // Generated storage and its initialization precede every module statement.
+ // Evaluations publish in job order and objects in discovery order, so names
+ // and layout do not depend on worker scheduling.
+@@ -468,11 +625,16 @@ fn sem_staged_storage_publish(c: SemanticContext*): void {
+     }
+     var path = sem_list(c);
+     if !sem_ok(c) { return; }
++    var fill: void* = null;
+     foreach (var job in &c.evaluation_jobs) {
+         var result = bits(SemanticEvaluation*, job);
+         if result.storage.length == 0 || !result.ready.ready || result.ready.failed { continue; }
+         foreach (var &entry in &result.storage) {
+-            if entry.object && entry.value != null { sem_staged_stores(c, entry.declaration, path, entry.value); }
++            if !entry.object || entry.value == null { continue; }
++            var run = sem_staged_run(entry);
++            if run && fill == null { fill = sem_staged_fill_function(c); }
++            if run { sem_staged_fill(c, fill, entry); }
++            sem_staged_stores(c, entry.declaration, path, entry.value, run);
+         }
+     }
+     foreach (var job in &c.evaluation_jobs) {
+diff --git a/scaffolding/tests/comptime_aggregate_checks_test.tower b/scaffolding/tests/comptime_aggregate_checks_test.tower
+index e350572e11df2d6f472ff7ad7bec49f00361c2a5..6ab123e332cfa0fe413b8f0fe74cf4dc6683ecb3 100644
+--- a/scaffolding/tests/comptime_aggregate_checks_test.tower
++++ b/scaffolding/tests/comptime_aggregate_checks_test.tower
+@@ -26,8 +26,8 @@ fn comptime_aggregate_source_tests(modules: void*, root: u8*, filename: u8*): vo
+         execution_compile(&graph, source.data, width, modules);
+         execution_compile(&fast, source.data, width, modules);
+         execution_check(execution_session_start(&graph) && execution_session_fast(&fast), "Staged aggregate engines start");
+-        execution_run(&graph, 1000, 100000);
+-        execution_run(&fast, 1000, 100000);
++        execution_run(&graph, 1000, 2000000);
++        execution_run(&fast, 1000, 2000000);
+         execution_same(&graph, &fast);
+         execution_check(graph.machine.done && graph.error.length == 0 && execution_text(&graph.output, "0\n"), "Staged aggregate values and relocations");
+         execution_roundtrip(&graph, modules, false);
+@@ -54,6 +54,7 @@ fn aggregate_reject_uninitialized(modules: void*, root: u8*): void {
+ fn staged_storage_values(modules: void*, root: u8*): void {
+     comptime_aggregate_source_tests(modules, root, "/tests/comptime_storage.tower");
+     comptime_aggregate_source_tests(modules, root, "/tests/comptime_storage_stages.tower");
++    comptime_aggregate_source_tests(modules, root, "/tests/comptime_storage_runs.tower");
+ }
+ 
+ fn aggregate_reject_raw_pointer(modules: void*, root: u8*): void {
+diff --git a/scaffolding/tests/comptime_storage_runs.tower b/scaffolding/tests/comptime_storage_runs.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..b46edd072b187c38afccd849a6c09bfd4a82739a
+--- /dev/null
++++ b/scaffolding/tests/comptime_storage_runs.tower
+@@ -0,0 +1,56 @@
++import tower;
++
++// Objects of 256 bytes or more start from hex-encoded byte runs, 4 KiB per
++// fill call; only their addresses and function values are separate stores.
++struct Node { value: i32; next: Node*; apply: function(i32, i32); }
++
++fn pattern(n: usize): u8* {
++    var p = alloc(u8, n);
++    for (var i: usize = 0; i < n; i++) { p[i] = convert(u8, i & 255); }
++    return p;
++}
++fn constant(n: usize, value: u8): u8* {
++    var p = alloc(u8, n);
++    fill(p, value, n);
++    p[n - 1] = 9;
++    return p;
++}
++fn twice(x: i32): i32 { return x * 2; }
++fn ring(n: i32): Node* {
++    var nodes = alloc(Node, convert(usize, n));
++    for (var i: i32 = 0; i < n; i++) {
++        var at = convert(usize, i);
++        nodes[at] = { value: i, next: &nodes[convert(usize, (i + 1) % n)], apply: i % 2 == 0 ? twice : null };
++    }
++    return &nodes[1];
++}
++fn sum(p: u8*, n: usize): u32 {
++    var total: u32 = 0;
++    for (var i: usize = 0; i < n; i++) { total += convert(u32, p[i]); }
++    return total;
++}
++fn small(): i32* {
++    var p = alloc(i32, 4);
++    for (var i = 0; i < 4; i++) { p[i] = i * 3; }
++    return p;
++}
++
++var bytes = comptime(pattern(1024));
++var large = comptime(constant(5000, 7));
++var nodes = comptime(ring(24));
++var staged_sum = comptime(sum(bytes, 1024));
++var later = comptime(sum(large, 8));
++var few = comptime(small());
++
++var failures = 0;
++if bytes[0] != 0 || bytes[255] != 255 || bytes[256] != 0 || bytes[1023] != 255 { failures++; }
++if large[0] != 7 || large[4095] != 7 || large[4096] != 7 || large[4999] != 9 { failures++; }
++var total = 0;
++var at = nodes;
++for (var i = 0; i < 24; i++) {
++    total += at.value;
++    at = at.next;
++}
++if total != 276 || at != nodes || nodes.value != 1 || nodes.next.apply(21) != 42 || nodes.apply != null { failures++; }
++if staged_sum != 130560 || later != 56 || few[3] != 9 { failures++; }
++print(failures);
+diff --git a/scaffolding/tests/execution_core.tower b/scaffolding/tests/execution_core.tower
+index 040742170bdc90d0c0830cc267e036ba728bcbb5..b3e6e7228538718cf8937c486ef971c30e588f95 100644
+--- a/scaffolding/tests/execution_core.tower
++++ b/scaffolding/tests/execution_core.tower
+@@ -235,9 +235,10 @@ fn execution_structure_binding_tests(modules: void*): void {
+ 
+ // Storage reached from staged results: shared and cyclic edges, literals,
+ // callbacks and interior addresses on both engines and pointer widths. Later
+-// stages read that storage and keep its identity.
++// stages read that storage and keep its identity; large objects use byte runs.
+ fn execution_staged_storage_tests(modules: void*): void {
+-    var sources: u8*[2] = { "import tower; import tests.comptime_storage;", "import tower; import tests.comptime_storage_stages;" };
++    var sources: u8*[3] = { "import tower; import tests.comptime_storage;", "import tower; import tests.comptime_storage_stages;",
++        "import tower; import tests.comptime_storage_runs;" };
+     for (var i: usize = 0; i < countof(sources); i++) {
+         var source = sources[i];
+         var graph: ExecutionSession = default;
+@@ -247,8 +248,9 @@ fn execution_staged_storage_tests(modules: void*): void {
+         execution_compile(&graph, source, 4, modules);
+         execution_compile(&fast, source, 8, modules);
+         execution_check(execution_session_start(&graph) && execution_session_fast(&fast), "Staged storage engines start");
+-        execution_run(&graph, 1000, 100000);
+-        execution_run(&fast, 1000, 100000);
++        // Byte runs decode at startup, about 20 steps per byte.
++        execution_run(&graph, 1000, 2000000);
++        execution_run(&fast, 1000, 2000000);
+         execution_check(execution_text(&graph.output, "0\n") && execution_text(&fast.output, "0\n"),
+             "Graph and Fast keep relocated staged storage identities");
+         execution_roundtrip(&graph, modules, false);

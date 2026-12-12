@@ -235,9 +235,10 @@ fn execution_structure_binding_tests(modules: void*): void {
 
 // Storage reached from staged results: shared and cyclic edges, literals,
 // callbacks and interior addresses on both engines and pointer widths. Later
-// stages read that storage and keep its identity.
+// stages read that storage and keep its identity; large objects use byte runs.
 fn execution_staged_storage_tests(modules: void*): void {
-    var sources: u8*[2] = { "import tower; import tests.comptime_storage;", "import tower; import tests.comptime_storage_stages;" };
+    var sources: u8*[3] = { "import tower; import tests.comptime_storage;", "import tower; import tests.comptime_storage_stages;",
+        "import tower; import tests.comptime_storage_runs;" };
     for (var i: usize = 0; i < countof(sources); i++) {
         var source = sources[i];
         var graph: ExecutionSession = default;
@@ -247,8 +248,9 @@ fn execution_staged_storage_tests(modules: void*): void {
         execution_compile(&graph, source, 4, modules);
         execution_compile(&fast, source, 8, modules);
         execution_check(execution_session_start(&graph) && execution_session_fast(&fast), "Staged storage engines start");
-        execution_run(&graph, 1000, 100000);
-        execution_run(&fast, 1000, 100000);
+        // Byte runs decode at startup, about 20 steps per byte.
+        execution_run(&graph, 1000, 2000000);
+        execution_run(&fast, 1000, 2000000);
         execution_check(execution_text(&graph.output, "0\n") && execution_text(&fast.output, "0\n"),
             "Graph and Fast keep relocated staged storage identities");
         execution_roundtrip(&graph, modules, false);

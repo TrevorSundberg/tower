@@ -525,9 +525,13 @@ covers chained stages, interior addresses, copied records, string literals
 and function values.
 
 Relocated storage shares the 4 MiB module storage limit, and one allocation
-can hold at most 1,048,576 elements. Each initialized scalar becomes one
-store in the generated Foundation. A 64 KiB byte buffer compiles; 128 KiB
-exceeds the compiler's current node budget.
+can hold at most 1,048,576 elements. An object smaller than 256 bytes
+starts from one store per initialized scalar. A larger one starts from its
+bytes, written at startup from hexadecimal string literals of up to 4 KiB of
+data each, followed by stores of the addresses and function values it holds;
+a 1 MiB byte buffer compiles and runs on either interpreter. The
+[byte run fixture](../scaffolding/tests/comptime_storage_runs.tower) covers a
+buffer across chunk boundaries and a ring of records with callbacks.
 
 The intended compile-time model accepts arbitrary Tower values: structs, buffers,
 containers, trees and parse trees, shared compiler entities/graphs, functions and

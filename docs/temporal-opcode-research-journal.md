@@ -218045,3 +218045,57 @@ The initial clone traversal slowed the wide, default-capacity case. The final ve
 Seventeen focused executables passed, and 16 binary trace streams matched the preceding local Tower build over 699,956 bytes. These include collision order, both broadphase insertion orders, hierarchy, projectile retirement and hill scoring. The entity-store, circle-world and projectile executables also passed independent LLVM 19 AddressSanitizer and LeakSanitizer checks. The Q16.16 spring fixture matched 966,640 bytes with one and four lanes, with four distinct threads observed concurrently. On the separate Q32.32 managed spring fixture, the .NET 8.0.408 Release harness compared each result over 128 ticks and 11 measured samples after two warm-ups. With tiered compilation disabled, the 16,385-body median was 30.9572 ms in C# and 9.7543 ms in Tower. The hierarchy and spring numbers measure only those workloads.
 
 The port README records the whole-engine audit. The archived C# live-match runs used a managed coordinator. The private original project, DLL and recordings were unavailable on this machine. Full-game equivalence, production collision worker ordering, persistent temporal corrections and faster complete match execution remain open.
+### Byte runs for relocated storage
+
+Relocation wrote one store per initialized scalar. A 64 KiB buffer
+compiled; at 128 KiB the current pin segfaults (exit 139) instead of the
+documented node budget diagnostic, and a 32 KiB buffer produced 632 KB of
+Foundation.
+
+Implemented: an object of 256 bytes or more is filled at startup by a
+generated `fill(destination, text, count)` function from its snapshot
+bytes (the same bytes later stages copy), 4 KiB per call in a lowercase hex
+string literal. Each digit decodes inline as `(c & 15) + (c / 64) * 9`. The
+object's initializer keeps only address, function and type leaves, which
+follow as stores; when its element type holds none, no initializer is
+built at all. Smaller objects keep one store per scalar, so their Foundation
+is unchanged.
+
+Experiments: the first version called the generated syntax-table `hex`
+reader per byte and used 64 KiB chunks. The 100,000-step execution harness
+then stopped before startup finished, and above 512 KiB the fast path failed
+with "Array length must be between 1 and 1,048,576": the optimizing fast
+path reconstructs each literal as an LLVM array of twice the bytes. Building
+the full per-scalar initializer for large objects before discarding it hit
+"Foundation component memory budget exceeded" at 1 MiB and used 270 MB at
+128 KiB.
+
+Also fixed in the backend importer: `--interpret-fast` reconstructs
+LLVM-optimized IR as Foundation, and an `undef`, `poison` or zero aggregate
+global became one store per element. A 32 KiB global written through a
+pointer by module code failed there with "Semantic memory budget exceeded"
+(reported at an unrelated tower.tower position) on the current pin; 16 KiB
+passed. Such an initializer is now one zero `fill`.
+
+Evidence (Linux x64 trial, `--jobs 1`, callgrind; pin = 7629f38db):
+
+| Input | Pin | After |
+| --- | --- | --- |
+| `structs` compile | 2,574,872,962 | 2,575,151,714 |
+| `comptime_storage` compile | 2,619,075,195 | 2,619,601,087 |
+| 32 KiB buffer compile | 4,742,872,230 | 4,218,787,355 |
+| 32 KiB buffer `--interpret` | 10,168,780,612 | 5,449,372,590 |
+
+The 32 KiB buffer takes 0.27 s and 113 MB instead of 0.35 s and 209 MB, and
+its Foundation shrinks from 632 KB to 69 KB; `comptime_storage` emits the
+same 16,486 bytes. A 128 KiB buffer compiles in 0.21 s (114 MB) and runs in
+0.39 s under Graph and 0.40 s under Fast; 1 MiB compiles in 0.22 s and runs
+in 1.66 s (Graph) and 1.98 s (Fast, 420 MB). The
+[byte run fixture](../scaffolding/tests/comptime_storage_runs.tower) crosses
+a chunk boundary, covers a ring of records with callbacks above and below
+the threshold at both widths, a later stage reading a run and a small
+object; it prints 0 on Graph, Fast, wasm32 and a native executable, its
+Foundation is identical at 1-8 workers and re-emits identically. Writing
+every chunk at offset zero makes it fail. `core-static`, `aggregate-stages`
+and `tower-comptime-aggregate-direct-jobs-1/4` pass; their step limit rose
+from 100,000 to 2,000,000, which only matters for runs that are not done.

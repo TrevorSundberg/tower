@@ -62,6 +62,18 @@ fn bi_initializer(c: BackendImport*, address: void*, initializer: void*, type: v
     if array {
         aggregate = true;
     }
+    // An undefined, poison or zero aggregate is one zero fill however large;
+    // a store per element exceeds the frontend's budget for large globals.
+    if aggregate && (LLVMIsUndef(initializer) != 0 || LLVMIsPoison(initializer) != 0 || LLVMIsNull(initializer) != 0) {
+        var entity = bi_node(c, KFill, SVoid);
+        var operation = bi_get(c, entity);
+        if operation == null { return; }
+        operation.left = address;
+        operation.right = bi_const(c, SU8, 0);
+        operation.value = bi_const(c, SUSize, LLVMABISizeOfType(c.backend.layout, type));
+        bi_append(c, c.block, entity);
+        return;
+    }
     if aggregate {
         var count: u64 = 0;
         if array {
