@@ -196,3 +196,9 @@ parse Statement |= 'for' '(' 'var' $name:Identifier '=' $start:TowerExpression '
     => replace { for (var $name: decltype($start + $end) = $start; $name < $end; $name += 1) $body };
 parse Statement |= 'for' '(' 'var' $name:Identifier ':' $type:CoreType '=' $start:TowerExpression '..' $end:TowerExpression ')' $body:CoreBlock
     => replace { for (var $name: $type = $start; $name < $end; $name += 1) $body };
+
+// The largest and smallest values of an integer type on the selected target.
+// These are ordinary functions, so they add no grammar; each instance returns
+// its type's constant.
+fn maxof(T: type): T { return type_layout(T).max; }
+fn minof(T: type): T { return type_layout(T).min; }

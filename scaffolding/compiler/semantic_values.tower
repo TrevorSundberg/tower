@@ -355,6 +355,25 @@ fn sem_type_property(c: SemanticContext*, n: void*, expected_type: FoundationTyp
         return sem_surface_expected(c, n, expected_type);
     }
     var is_array = type.pointers == 0 && type.scalar == SArray;
+    // The range of an integer type on the selected target, as a value of that
+    // type. A signed minimum is the two's complement bit pattern of the width.
+    var max = sem_equal(name, "max");
+    if max || sem_equal(name, "min") {
+        if !semantic_integer(type) || type.record != null {
+            var spelled = sem_type_name(c, type);
+            var reason = type.record != null ? " is an enum; its members, not a range, are its values" : " is not an integer type";
+            if sem_ok(c) { sem_fail(c, operand, sem_cat(c, max ? "Only integer types have a max; " : "Only integer types have a min; ", sem_cat(c, spelled, reason))); }
+            return n;
+        }
+        var mask = semantic_mask(type);
+        var signed = semantic_signed(type);
+        var value = sem_node_result(c, n, KOperand);
+        if value == null { return null; }
+        value.type = *type;
+        value.bits = max ? (signed ? mask / 2 : mask) : (signed ? mask / 2 + 1 : 0);
+        value.constant = true;
+        return sem_surface_expected(c, n, expected_type);
+    }
     var extent = sem_equal(name, "extent");
     if !extent && !sem_equal(name, "is_array") {
         sem_fail(c, field, sem_cat(c, "Unknown type_layout property '", sem_cat(c, name, "'")));

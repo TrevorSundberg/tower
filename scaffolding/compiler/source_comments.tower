@@ -179,9 +179,23 @@ export fn semantic_modules_comments(root: void*, modules: void**, bases: usize*,
             source_comment_targets(root, 0, ~convert(usize, 0), &targets);
             source_comment_sort(&targets);
         }
+        // A module that emits nothing here, such as one holding only grammar
+        // and uninstantiated generics, has comments about code not in the output.
+        if !source_comments_emitted(&targets, bases[i], bases[i] + frontend_module_size(current)) { continue; }
         source_comments_attach(root, &targets, frontend_module_source(current), spans, count,
             bases[i], bases[i] + frontend_module_size(current));
     }
+}
+
+// Whether a sorted target starts within [base, limit).
+fn source_comments_emitted(targets: vector(void*)*, base: usize, limit: usize): bool {
+    var left: usize = 0;
+    var right = targets.length;
+    while left < right {
+        var middle = left + (right - left) / 2;
+        if sem_get(targets.data[middle]).start < base { left = middle + 1; } else { right = middle; }
+    }
+    return left < targets.length && sem_get(targets.data[left]).start < limit;
 }
 
 fn source_comments_attach(root: void*, targets: vector(void*)*, source: u8*, spans: usize*, count: usize, base: usize, limit: usize): void {

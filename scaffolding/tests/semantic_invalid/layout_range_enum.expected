@@ -1,0 +1,1 @@
+Only integer types have a min; Mode is an enum; its members, not a range, are its values

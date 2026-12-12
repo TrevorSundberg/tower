@@ -218166,3 +218166,53 @@ An initial version made full worlds slower to create, populate and dispose. The 
 The discrete collision walk now computes a moving circle’s horizontal bounds once and refreshes them after each separating contact from the resulting world pose. Thirty alternating pairs checked collision work separately. For 24 entities over 1,536 ticks the medians were 11.126 and 10.994 ms ordered, and 11.326 and 11.167 ms shuffled. For 2,048 entities over 18 ticks they were 78.764 and 72.301 ms ordered, and 107.446 and 100.824 ms shuffled. Every observed contact and pair digest matched. Two generated contacts cross the prior interval in opposite directions. The original uncached walk and the optimized walk found both contacts. Omitting either bound refresh failed its respective check.
 
 The transform checker preserves a disabled generation across sparse reallocation, then compares membership, poses, enable state and counts against a model after 184 edits. It passed on x64 with ASan/LSan, ARM64 under QEMU and WASI Preview 1 under Node 22. Clearing existing entries on growth or omitting generation validation failed the regression test. WASI fault injection failed each of the three reallocations in turn. Each failure preserved the eight live rows, and retrying the ninth insertion on the same store succeeded. Six native fixture traces matched the archived C# digests from `5dee413fc366e7fd30d2958c08d57198a05d19e8` over 324,972 bytes covering portals, projectile behavior, collision order, hierarchy poses, prefab remapping and spawn identity. A fresh full-match comparison remains open.
+### maxof and minof
+
+Measured on 2026-12-12: Tower writes the largest `usize` as
+`~convert(usize, 0)` 492 times (Draw once), plus 93 `u64` and 70 `u32`
+forms. The spelling states a bit trick rather than the intent, and the same
+trick gives -1 for a signed type.
+
+Implemented: `type_layout(T).max` and `.min` are layout queries for integer
+types on the selected target, typed as `T`; a signed minimum is the width's
+two's complement pattern. `fn maxof(T: type): T` and `fn minof(T: type): T`
+are ordinary generic functions at the end of `tower.tower`, so programs that
+import Tower can call them, unused ones are never instantiated, and each
+instance returns its type's constant. A module variable initialized by a
+call holds the constant; inside a function the call remains, which
+optimizing backends inline. A `TowerTypeProperty` alternative
+`$property:TowerRangeName '(' $type:CoreType ')'` that would fold every use
+cost 1.6% of the `structs` example's instructions. Floats and enums are reported at
+the query: `Only integer types have a max; f32 is not an integer type` and
+`Mode is an enum; its members, not a range, are its values`; a call through
+`maxof` adds `Instantiated by maxof(f32) at ...`.
+
+Experiments: `parse TowerExpression |= 'maxof' '(' $type:CoreType ')' =>
+replace { type_layout($type).max }` with its `minof` twin raised the
+`structs` example from 2,575,300,564 to 2,642,619,230 instructions (+2.6%).
+Functions in `types.tower` are not visible to importers, and a function in
+the middle of `tower.tower` precedes its `Statement` redefinition, so they
+sit at the end of the module.
+
+The first full qualification failed in the playground's lazy generic body
+test, which ran out of steps comparing Foundation text. With functions in it,
+`tower.tower` became a module with roots, and its grammar comments, having no
+emitted node in the module's range, fell back to the program root: 60 more
+comment lines in every program's Foundation. `semantic_modules_comments` now
+skips a module with no emitted node in its range, such as one holding only
+grammar and uninstantiated generics. The lazy fixture's Foundation then
+matches the current pin's with the previous `tower.tower`, apart from install
+paths.
+
+Evidence: callgrind on `structs` (`--jobs 1 --emit foundation`)
+2,575,300,563 -> 2,577,121,941 (+0.07%), 0.21-0.22 s and 111 MB on both
+sides. Calls fold to constants in Foundation (`var v0_4: usize =
+18446744073709551615;`), give 4294967295 for `maxof(usize)` on wasm32, and
+size an array. `semantic_layout_test` (companion test at 1 and 4 workers)
+checks every integer width, wrapping at the 64-bit limits, `usize`, an array
+extent and a stage. Rejection fixtures `layout_range_float` and
+`layout_range_enum` cover the diagnostics, and the editor grammar highlights
+both names. Compiler code can use them once a pin with the query is
+published. The grammar module grew, so the seven raw digests in
+`macho-linker.sha256` were refreshed from `check-macho-linker.sh` with the
+new pin; the optimized digests are unchanged.

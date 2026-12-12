@@ -1,0 +1,5 @@
+import tower;
+
+// An enum names its values; it has no integer range.
+enum Mode: u8 { Idle, Busy }
+var y = type_layout(Mode).min;

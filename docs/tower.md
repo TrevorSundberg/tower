@@ -149,7 +149,8 @@ these features do not imply a completely threaded compiler yet.
 ## Compile-time value goals
 
 The Tower prelude defines `sizeof`, `alignof`, `countof`, `offsetof`,
-`decltype`, `comptime(e)` and `default` with parse rules and replacements.
+`decltype`, `comptime(e)` and `default` with parse rules and replacements, and
+`maxof` and `minof` as ordinary functions.
 Imported modules can use the same operations. For example, this rule gives
 the caller the static type of an expression in a type annotation.
 
@@ -805,6 +806,25 @@ print(offsetof(Header, tag));     // 0 on both targets
 print(offsetof(Header, payload)); // 4 on wasm32, 8 on x86-64
 var prefix: u8[offsetof(Header, count)];
 ```
+
+`maxof(T)` and `minof(T)` give the largest and smallest values of an integer
+type on the selected target, typed as `T`. A signed minimum is the type's two's
+complement pattern, so `minof(i64) - 1 == maxof(i64)` under wrapping
+arithmetic. They are ordinary generic functions in the Tower module, over the
+layout query `type_layout(T).max` and `.min`, so they add no grammar. A module
+variable initialized by a call holds the constant, and a call can size an
+array; elsewhere a call returns the constant, which optimizing backends
+inline.
+
+```tower
+var limit = maxof(usize);         // 18446744073709551615 on x86-64
+var lowest = minof(i32);          // -2147483648
+var lanes: u8[convert(usize, maxof(u8)) + 1];  // 256 lanes
+```
+
+Other types are reported at the layout query, as `Only integer types have a
+max; f32 is not an integer type` or, for an enum, `Mode is an enum; its
+members, not a range, are its values`.
 
 For lowering uses the same shared Foundation entities as `while`. The usual case
 appends the update after the body. If the body can continue this loop, a generated

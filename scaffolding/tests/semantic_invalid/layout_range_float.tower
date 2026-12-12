@@ -1,0 +1,4 @@
+import tower;
+
+// Only integer types have a range; a float has no maxof.
+var x = type_layout(f32).max;

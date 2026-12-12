@@ -143,3 +143,11 @@ test() {
 test() {
     check_fixture_rejection("tests/semantic_invalid/syntax_unknown_rule.tower", "syntax_unknown_rule.expected", 33, 2, 20);
 }
+
+test() {
+    check_fixture_rejection("tests/semantic_invalid/layout_range_float.tower", "layout_range_float.expected", 93, 4, 21);
+}
+
+test() {
+    check_fixture_rejection("tests/semantic_invalid/layout_range_enum.tower", "layout_range_enum.expected", 118, 5, 21);
+}

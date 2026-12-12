@@ -97,7 +97,7 @@
         { "name": "storage.modifier.tower", "match": "\\b(extern|export)\\b" },
         { "name": "storage.type.tower", "match": "\\b(var|fn|struct|enum)\\b" },
         { "name": "support.function.tower", "match": "\\bsizeof\\b" },
-        { "name": "support.function.tower", "match": "\\b(print|alloc|realloc|free|copy|fill|alignof|countof|bytesof|offsetof|type_layout|operand_layout|inspect_operand|init_bytes|syntax|syntax_info|statement_tree|context_of|convert|bits|default|init|decltype|comptime)\\b(?=\\s*\\()" },
+        { "name": "support.function.tower", "match": "\\b(print|alloc|realloc|free|copy|fill|alignof|countof|bytesof|offsetof|maxof|minof|type_layout|operand_layout|inspect_operand|init_bytes|syntax|syntax_info|statement_tree|context_of|convert|bits|default|init|decltype|comptime)\\b(?=\\s*\\()" },
         { "name": "keyword.operator.word.tower", "match": "\\b(is|not|compl|bitand|bitor|xor|and|or|not_eq|and_eq|or_eq|xor_eq)\\b" }
       ]
     },

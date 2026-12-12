@@ -1,3 +1,4 @@
+import tower;
 import library.testing;
 import library.reflection as reflection;
 import semantic_module_cases.layout_queries as queries;
@@ -159,4 +160,17 @@ test() {
     var i: u32 = 0;
     var expression = data_tree(++i);
     assert(syntax_info(expression).static_type == u32 && i == 0);
+}
+
+// Integer ranges on the selected target, typed as the queried type.
+test() {
+    assert(maxof(u8) == 255 && minof(u8) == 0, "u8 range");
+    assert(maxof(i8) == 127 && minof(i8) == -128, "i8 range");
+    assert(maxof(u16) == 65535 && minof(i16) == -32768 && maxof(i16) == 32767, "16-bit ranges");
+    assert(maxof(i32) == 2147483647 && minof(i32) == -2147483648 && maxof(u32) == 4294967295, "32-bit ranges");
+    assert(maxof(u64) == ~convert(u64, 0) && minof(i64) < 0 && minof(i64) - 1 == maxof(i64), "64-bit ranges wrap");
+    assert(maxof(usize) == ~convert(usize, 0) && minof(usize) == 0, "usize follows the target width");
+    var lanes: u8[convert(usize, maxof(u8)) + 1];
+    assert(countof(lanes) == 256, "A folded range sets an array extent");
+    assert(comptime(maxof(u32)) == maxof(u32), "Stages see the same range");
 }
