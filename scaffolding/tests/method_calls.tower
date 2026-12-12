@@ -1,0 +1,100 @@
+import tower;
+
+// `receiver.name(arguments)` calls the function `Type_name` declared in the
+// module of the receiver's nominal type. A variable, field or element is
+// passed by address when the function takes a pointer, and a pointer is
+// passed as it is.
+struct Point {
+    x: i32;
+    y: i32;
+}
+
+fn Point_sum(point: Point): i32 {
+    return point.x + point.y;
+}
+
+fn Point_shift(point: Point*, by: i32): void {
+    point.x += by;
+    point.y += by;
+}
+
+fn Point_shifted(point: Point, by: i32): Point {
+    return {
+        x: point.x + by, y: point.y + by
+    };
+}
+
+// A generic type's methods are its generic functions; the receiver's type
+// supplies their type arguments.
+fn pile(T: type): type {
+    struct Result {
+        items: T[4];
+        count: usize;
+    }
+    return Result;
+}
+
+fn pile_add(T: type, into: pile(T)*, item: T): bool {
+    return false if into.count == countof(into.items);
+    into.items[into.count] = item;
+    into.count++;
+    return true;
+}
+
+fn pile_take(T: type, from: pile(T)*, item: T*): bool {
+    return false if from.count == 0;
+    from.count--;
+    *item = from.items[from.count];
+    return true;
+}
+
+fn pile_clear(T: type, from: pile(T)*): void {
+    print(-1);
+    from.count = 0;
+}
+
+// A field holding a function value keeps its meaning.
+struct Counter {
+    count: i32;
+    step: function(i32, i32);
+}
+
+fn double(value: i32): i32 {
+    return value * 2;
+}
+
+fn drain(numbers: pile(i32)*): i32 {
+    var sum = 0;
+    var item = 0;
+    while numbers.take(&item) {
+        sum += item;
+    }
+    return sum;
+}
+
+fn stack_up(count: i32): i32 {
+    var numbers: pile(i32) = default defer numbers.clear();
+    for (var i = 0 .. count) {
+        if !numbers.add(i * 10) {
+            return -100;
+        }
+    }
+    var held = numbers.count;
+    return drain(&numbers) + convert(i32, held);
+}
+
+var point: Point = {
+    x: 1, y: 2
+};
+point.shift(10);
+print(point.sum());
+print(point.shifted(5).sum());
+var counter: Counter = {
+    count: 3, step: double
+};
+print(counter.step(counter.count));
+print(stack_up(3));
+print(stack_up(5));
+var piles: pile(u8)[2] = default;
+piles[1].add(7);
+print(piles[1].count);

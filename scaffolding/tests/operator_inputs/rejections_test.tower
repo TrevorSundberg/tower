@@ -73,4 +73,14 @@ test() {
     "A declaration's defer clause requires a block");
     expect_rejection("operator_inputs/cleanup_for",
     "A declaration's defer clause requires a block");
+    // A method is a function named after the receiver's type in that type's
+    // module; Foundation modules call fields exactly as written.
+    expect_rejection("operator_inputs/method_unknown",
+    "Unknown field or method 'grow' in 'Point'; a method is a function 'Point_grow' in the type's module");
+    expect_rejection("operator_inputs/method_temporary",
+    "A method receiver passed by address must be a variable, field or element");
+    expect_rejection("operator_inputs/method_receiver",
+    "The receiver does not match the first parameter of 'Point_grow'");
+    expect_rejection("operator_inputs/method_foundation",
+    "Unknown field 'get' in 'Point'");
 }

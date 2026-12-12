@@ -106,6 +106,54 @@ Function names and `&name` produce values; `callback(x)`, `factory()(x)` and
 evaluated once before arguments. See [function values](function-values.md) for
 staging, exact typing, target/foreign contracts and the remaining limitations.
 
+## Method calls
+
+`receiver.name(arguments)` calls the function `Type_name` declared in the
+module of the receiver's nominal type, with the receiver as its first
+argument:
+
+```tower
+import tower;
+import library.vector;
+
+struct Point {
+    x: i32;
+    y: i32;
+}
+
+fn Point_sum(point: Point*): i32 {
+    return point.x + point.y;
+}
+
+fn total(): i32 {
+    var values: vector(i32) = default defer values.dispose();
+    values.push(3);                      // vector_push(&values, 3)
+    var point: Point = {x: 1, y: 2};
+    var at = &point;
+    return values.data[0] + at.sum();    // Point_sum(at)
+}
+```
+
+`total()` returns 6.
+
+A variable, field or element is passed by address when the function takes a
+pointer. A pointer receiver is passed as it is, and a plain function whose
+first parameter is the type itself receives the value. For a generic type
+such as `vector(i32)`, the methods are the template's generic functions, and
+the receiver's type supplies their type arguments. A field of the same name
+keeps its meaning, so `counter.step(x)` still calls a function stored in
+`step`.
+
+The diagnostics say which function was looked for:
+
+- `Unknown field or method 'grow' in 'Point'; a method is a function
+  'Point_grow' in the type's module`
+- `A method receiver passed by address must be a variable, field or element`
+- `The receiver does not match the first parameter of 'Point_grow'`
+
+Method calls belong to Tower. A Foundation-only module still reports `Unknown
+field`. The editor completes method names after `receiver.`, after its fields.
+
 ## Type queries and compile-time execution
 
 The published compiler accepts `decltype(expression)` and `comptime(expression)`

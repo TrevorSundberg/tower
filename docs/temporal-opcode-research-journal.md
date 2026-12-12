@@ -219938,3 +219938,89 @@ rejection fixtures. The formatter keeps the clause on the declaration line.
 Proposal, not implemented: inferring the disposer from the declared type,
 for example a `dispose` protocol found like `foreach`'s iteration protocol.
 That would let `var values: vector(i32) = default defer;` name no call.
+
+### Method calls
+
+Implemented on 2026-12-12. This was chosen as the next Language feature by
+measurement. In scaffolding, 5,465 calls pass `&value` as the first argument
+of a function prefixed with its type: `vector_push(&values, x)`,
+`bytes_dispose(&b)`, `format_*` and `work_vector_*`. Each one repeats the
+type in the name and takes the address by hand. Other candidates measured
+in the same pass were 2,946 classic counted `for` loops (range `for`
+exists), 598 `sizeof(decltype(x)) / sizeof(T)` counts (`countof` exists),
+201 `x != null && x.` guards, 646 `x = x OP y` and 9,953 `convert` calls.
+
+Design: `receiver.name(args)` calls `Type_name` from the module that
+declares the receiver's nominal type. For a generic type, the name comes
+from the template (`vector`). This is the rule `foreach` already uses for
+`Type_iterate_*`. The receiver argument is chosen as follows:
+
+- A variable, field or element is passed by address: the checker builds a
+  `KAddress` over `sem_location` of the receiver.
+- A pointer receiver is passed as written.
+- A plain function whose first parameter is the type itself receives the
+  value.
+
+A field of the same name wins, so calls through function-valued fields keep
+their meaning. Generic methods infer their type arguments with
+`sem_infer_arguments`, from the receiver argument plus the written
+arguments, as the iteration protocol does. There is no grammar change: the
+call already parsed as a `CoreCall` whose name is a field path.
+
+Implementation: `sem_method_call` in semantic_values.tower runs before the
+function-value path. It applies only in modules that reach the Tower
+language module, so Foundation source still reports "Unknown field".
+
+Body work: a prepared call is keyed by its syntax and resolved by name, but
+a method's callee depends on the receiver's checked type. So a statement
+containing a dotted call that does not name a module (`sem_method_syntax`)
+is checked whole on the coordinator. The pieces are:
+
+- The body scan treats such a call as a boundary.
+- `sem_body_statement_query` and `sem_body_declaration` decline to prepare
+  it.
+- A control statement whose header contains one is a whole-statement
+  boundary (`sem_body_header_method`).
+- A deferred expression containing one is not started in the worker.
+- A module-level statement skips the module expression query.
+
+All of these reach the Fallback phase, where `sem_body_prepare` runs
+`sem_block_step` on the coordinator and can specialize the generic method.
+
+Editor: `completion_methods` offers each `Type_*` function in the type's
+module under its method name, after the fields. In the completion snapshot,
+`sem_text_owners(templates, "maxof")` returned 0 owners even for an
+`import tower;` document, measured by instrumenting the query. So
+completion cannot tell a Foundation-only document apart and offers method
+names there too. The checker's own language module is set by
+`sem_implicit_collect` before checking. The hover check confirms that the
+editor checks `point.norm()` with type i32. The IDE label comparison is
+ordered, with fields first.
+
+Evidence: `tests/method_calls.tower` covers by-value and pointer methods, a
+by-value method on a temporary (`point.shifted(5).sum()`), a function field
+of the same name, generic methods on a local `pile(T)` in a `while`
+condition, an `if` condition, a declaration cleanup clause, a pointer
+parameter and an array element, and module-level calls. It gives the same
+output in the interpreter, the fast interpreter, a Foundation round trip, a
+native executable and the Node harness at both pointer widths. Its
+Foundation output is identical at 1 and 12 jobs. Four operator rejections
+cover an unknown method, a temporary passed by address, a mismatched
+receiver and a Foundation module. Separate probes covered `vector` push,
+pop, reserve and dispose through locals, fields, pointer parameters and
+array elements, including a native run.
+
+Cost: the semantics unit takes 9.24 s with this compiler against 9.33 s
+with the pin at 1 job, and 8.86 s against 8.87 s at 12 jobs (three runs),
+with the same peak memory. A two-line program costs 3,678,890,616 against
+3,678,692,254 instructions. Existing dotted calls to function-valued fields
+now go through the coordinator. The unit's timing shows no measurable
+effect, but body work could parallelize less once method calls are adopted
+widely.
+
+Proposals, not implemented:
+
+- Prepare method calls inside expression queries by requesting the
+  receiver's type, as `sem_type_query_add` does for type spellings, so that
+  method calls stay on workers.
+- Give completion a reliable Tower-document signal.

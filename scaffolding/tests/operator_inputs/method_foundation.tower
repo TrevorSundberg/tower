@@ -1,0 +1,7 @@
+import foundation;
+
+print(123);
+struct Point { x: i32; }
+fn Point_get(point: Point*): i32 { return point.x; }
+var point: Point;
+print(point.get());

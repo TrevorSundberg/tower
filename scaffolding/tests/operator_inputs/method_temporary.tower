@@ -1,0 +1,7 @@
+import tower;
+
+print(123);
+struct Point { x: i32; }
+fn Point_origin(): Point { return {x: 0}; }
+fn Point_grow(point: Point*): void { point.x++; }
+Point_origin().grow();

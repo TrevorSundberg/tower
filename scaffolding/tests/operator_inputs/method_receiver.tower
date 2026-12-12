@@ -1,0 +1,7 @@
+import tower;
+
+print(123);
+struct Point { x: i32; }
+fn Point_grow(value: i32*): void { *value += 1; }
+var point: Point;
+point.grow();

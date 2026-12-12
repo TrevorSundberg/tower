@@ -1,0 +1,6 @@
+import tower;
+
+print(123);
+struct Point { x: i32; }
+var point: Point;
+point.grow(1);
