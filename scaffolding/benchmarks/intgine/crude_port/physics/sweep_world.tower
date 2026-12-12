@@ -17,7 +17,7 @@ import ....library.intgine.physics.collision_bounds;
 
 var CollisionGroupCount: usize = 4;
 
-struct SweepWorldGroup { columns: SweepGroupOwner; receivers: vector(SweepReceiver); bounds: CollisionBounds; response: vector(i32); }
+struct SweepWorldGroup { columns: SweepGroupOwner; receivers: vector(SweepReceiver); bounds: CollisionBounds; ordered_max_x: bool; response: vector(i32); }
 struct SweepPointInput { owner: CrudeEntityHandle; point: SweptPointShape*; end: FixedVec2; }
 struct SweepWorld {
     groups: SweepWorldGroup[CollisionGroupCount]; views: SweepGroup[CollisionGroupCount]; pin: EntityView*;
@@ -36,6 +36,7 @@ fn gather_sweep_group(T: type, C: type, group: SweepWorldGroup*, kind: Switchabl
     entities: CrudeEntityStore*, transforms: CrudeTransformStore*, context: C*,
     resolve: function(ShapeFilter, C*, Entity*, CircleShape*), collect_response: bool): bool {
     var n = entity_query_count(kind.row.entity);
+    var append: function(void, SweepGroupOwner*, SweepBody) = n < 256 ? append_sorted_sweep_body : gather_sweep_body;
     var rectangle = T == RectangleShape || T == StaticRectangleShape;
     var moving = T == RectangleShape || T == CircleShape;
     group.receivers.length = 0;
@@ -64,7 +65,7 @@ fn gather_sweep_group(T: type, C: type, group: SweepWorldGroup*, kind: Switchabl
         }
         var pose = crude_transform_store_world(transforms, entities, id);
         var contacts = filter.contacts | filter.separates;
-        append_sweep_body(&group.columns, {center: pose.position, half_size: shape.half_size,
+        append(&group.columns, {center: pose.position, half_size: shape.half_size,
             rotation: fixed_q32_add(pose.rotation, shape.rotation), entity: short_id, layer: filter.layer,
             collides: filter.collides | contacts, contacts: contacts});
         if T != RectangleShape {
@@ -102,9 +103,9 @@ fn close_sweep_world(world: SweepWorld*): void {
     world.points.length = 0;
 }
 
-fn prepare_sweep_world(C: type, world: SweepWorld*, kinds: PointColliderKinds,
+fn prepare_sweep_world_with_order(C: type, world: SweepWorld*, kinds: PointColliderKinds,
     entities: CrudeEntityStore*, transforms: CrudeTransformStore*, context: C*,
-    resolve: function(ShapeFilter, C*, Entity*, CircleShape*), collect_response: bool): bool {
+    resolve: function(ShapeFilter, C*, Entity*, CircleShape*), collect_response: bool, ordering: SweepGroupOrder): bool {
     var identity = kinds.circles.identity;
     if world.pin != null || identity.entity == null { return false; }
     var store = identity.entity.store;
@@ -121,8 +122,34 @@ fn prepare_sweep_world(C: type, world: SweepWorld*, kinds: PointColliderKinds,
         close_sweep_world(world);
         return false;
     }
-    for (var i: usize = 0; i < countof(world.groups); ++i) { world.views[i] = world.groups[i].columns.view; }
+    var pending: SweepGroupOwner*[CollisionGroupCount];
+    var count: usize = 0;
+    for (var i: usize = 0; i < countof(world.groups); ++i) {
+        var columns = &world.groups[i].columns;
+        if !columns.needs_order { continue; }
+        if ordering.run != null && columns.view.count >= 256 {
+            pending[count++] = columns;
+        } else {
+            order_sweep_group(columns);
+        }
+    }
+    if count == 1 { order_sweep_group(pending[0]); }
+    if count > 1 && !ordering.run(ordering.context, &pending[0], count) {
+        close_sweep_world(world);
+        return false;
+    }
+    for (var i: usize = 0; i < countof(world.groups); ++i) {
+        var group = &world.groups[i];
+        world.views[i] = group.columns.view;
+        group.ordered_max_x = collect_response && i != 0 && sweep_max_x_ordered(&world.views[i]);
+    }
     return true;
+}
+
+fn prepare_sweep_world(C: type, world: SweepWorld*, kinds: PointColliderKinds,
+    entities: CrudeEntityStore*, transforms: CrudeTransformStore*, context: C*,
+    resolve: function(ShapeFilter, C*, Entity*, CircleShape*), collect_response: bool): bool {
+    return prepare_sweep_world_with_order(world, kinds, entities, transforms, context, resolve, collect_response, default);
 }
 
 fn open_sweep_world(C: type, world: SweepWorld*, kinds: PointColliderKinds,

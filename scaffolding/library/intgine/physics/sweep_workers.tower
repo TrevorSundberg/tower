@@ -1,0 +1,50 @@
+import tower;
+import sweep_broadphase;
+import ..work_pool;
+
+// Each job exclusively owns one collider group's index column. The batch
+// joins before the coordinator publishes any group or writes a contact.
+struct SweepOrderWorkers {
+    pool: WorkPool; lanes: usize;
+    observation: void*; observe: function(void, void*, void*, usize, usize, bool);
+}
+
+fn order_sweep_job(job: void*): void {
+    order_sweep_group(bits(SweepGroupOwner*, job));
+}
+
+fn open_sweep_workers(workers: SweepOrderWorkers*, lanes: usize): bool {
+    if workers == null || workers.lanes != 0 || lanes == 0 || lanes > WorkPoolMaximumCapacity { return false; }
+    workers.lanes = lanes;
+    return true;
+}
+
+fn order_sweep_groups(context: void*, groups: SweepGroupOwner**, count: usize): bool {
+    var workers = bits(SweepOrderWorkers*, context);
+    if workers == null || workers.lanes == 0 { return false; }
+    if count == 0 { return true; }
+    if groups == null || workers.pool.running != 0 { return false; }
+    for (var i: usize = 0; i < count; ++i) {
+        if groups[i] == null { return false; }
+        for (var j: usize = 0; j < i; ++j) {
+            if groups[i] == groups[j] || (groups[i].storage != null && groups[i].storage == groups[j].storage) { return false; }
+        }
+    }
+    // The coordinator opens workers only after a frame has enough disordered
+    // groups. Small worlds allocate no transport slots or semaphores.
+    if workers.pool.count == 0 && !work_pool_open_kernel(&workers.pool, workers.lanes, order_sweep_job) { return false; }
+    workers.pool.observation = workers.observation;
+    workers.pool.observe = workers.observe;
+    var ok = work_pool_batch(&workers.pool, bits(void**, groups), count, 0, workers.pool.count - 1);
+    if !work_thread_retention() { work_pool_close(&workers.pool); }
+    return ok;
+}
+
+fn sweep_worker_order(workers: SweepOrderWorkers*): SweepGroupOrder {
+    return {context: bits(void*, workers), run: order_sweep_groups};
+}
+
+fn close_sweep_workers(workers: SweepOrderWorkers*): void {
+    if workers.pool.count != 0 { work_pool_close(&workers.pool); }
+    *workers = default;
+}

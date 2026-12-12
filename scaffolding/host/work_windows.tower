@@ -6,7 +6,7 @@ export fn work_thread_pool_capacity(): usize { return work_thread_capacity(); }
 // remain 32 bits and HANDLE/SIZE_T are native words on both supported targets.
 extern fn GetModuleHandleW(name: u8*): void*;
 extern fn GetProcAddress(module: void*, name: u8*): void*;
-extern fn CreateThread(attributes: void*, stack: usize, entry: void*, argument: void*, flags: u32, id: u32*): void*;
+extern fn CreateThread(attributes: void*, stack: usize, entry: function(u32, void*), argument: void*, flags: u32, id: u32*): void*;
 extern fn CreateSemaphoreW(attributes: void*, initial: i32, maximum: i32, name: u8*): void*;
 extern fn ReleaseSemaphore(signal: void*, count: i32, previous: i32*): i32;
 extern fn WaitForSingleObject(handle: void*, milliseconds: u32): u32;
@@ -36,7 +36,7 @@ export fn work_thread_capacity(): usize {
     return convert(usize, count > 256 ? 256 : count);
 }
 export fn work_thread_open(argument: void*): void* {
-    return work_thread_open_named(argument, null, "work_windows_entry");
+    return CreateThread(null, 0, work_windows_entry, argument, 0, null);
 }
 export fn work_thread_open_named(argument: void*, posix_entry: u8*, windows_entry: u8*): void* {
     if windows_entry == null { return null; }
@@ -44,7 +44,7 @@ export fn work_thread_open_named(argument: void*, posix_entry: u8*, windows_entr
     if module == null { return null; }
     var entry = GetProcAddress(module, windows_entry);
     if entry == null { return null; }
-    return CreateThread(null, 0, entry, argument, 0, null);
+    return CreateThread(null, 0, bits(function(u32, void*), entry), argument, 0, null);
 }
 export fn work_thread_close(thread: void*): void {
     if thread == null { return; }

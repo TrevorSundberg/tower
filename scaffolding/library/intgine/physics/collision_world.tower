@@ -13,6 +13,7 @@ import ..entity_types;
 import ..vector;
 import .inline_list;
 import sweep_query;
+import sweep_broadphase;
 import circle_rectangle;
 
 struct CollisionPairTotals { pairs: usize; narrow_tests: usize; hits: usize; }
@@ -51,7 +52,10 @@ fn discrete_circle_groups(world: SweepWorld*, entities: CrudeEntityStore*, trans
             var count = group.count;
             if kind == ShapeKind.StaticCircle { count = convert(i32, totals.swept.static_circles); }
             if kind == ShapeKind.StaticRectangle { count = convert(i32, totals.swept.static_rectangles); }
-            for (var oj: i32 = kind == ShapeKind.Circle ? oi + 1 : 0; oj < count; ++oj) {
+            var first: i32 = 0;
+            if kind == ShapeKind.Circle { first = oi + 1; }
+            else if world.groups[g].ordered_max_x { first = first_sweep_right_edge(group, count, min_x); }
+            for (var oj = first; oj < count; ++oj) {
                 var right = group.order[oj];
                 if group.min_x[right].raw > max_x { break; }
                 if kind != ShapeKind.Circle && group.max_x[right].raw < min_x { continue; }
@@ -93,13 +97,13 @@ fn discrete_circle_groups(world: SweepWorld*, entities: CrudeEntityStore*, trans
 
 // Use ordered switchable kinds to follow the standalone component arrays across
 // structural edits. Allocation is finished before a contact or transform is changed.
-fn update_collision_world(P: type, C: type, world: SweepWorld*, kinds: PointColliderKinds, points: SwitchableKind(SweptPointShape),
+fn update_collision_world_with_order(P: type, C: type, world: SweepWorld*, kinds: PointColliderKinds, points: SwitchableKind(SweptPointShape),
     entities: CrudeEntityStore*, transforms: CrudeTransformStore*, context: C*,
     resolve: function(ShapeFilter, C*, Entity*, CircleShape*), policy: function(P, C*, CrudeEntityHandle, SweptPointShape*, ShapeFilter*),
-    reject: function(bool, P*, i32), totals: CollisionStepTotals*): bool {
+    reject: function(bool, P*, i32), totals: CollisionStepTotals*, ordering: SweepGroupOrder): bool {
     if points.row.entity == null || kinds.circles.identity.entity == null || points.row.entity.store != kinds.circles.identity.entity.store ||
         !points.row.entity.enabled_prefix || points.row.entity.store.views != 0 || policy == null { return false; }
-    if !prepare_sweep_world(world, kinds, entities, transforms, context, resolve, true) { return false; }
+    if !prepare_sweep_world_with_order(world, kinds, entities, transforms, context, resolve, true, ordering) { return false; }
     defer close_sweep_world(world);
     var enabled_points = entity_query_enabled_count(points.row.entity);
     if !vector_reserve(&world.points, enabled_points) { return false; }
@@ -118,4 +122,11 @@ fn update_collision_world(P: type, C: type, world: SweepWorld*, kinds: PointColl
     }
     discrete_circle_groups(world, entities, transforms, totals);
     return true;
+}
+
+fn update_collision_world(P: type, C: type, world: SweepWorld*, kinds: PointColliderKinds, points: SwitchableKind(SweptPointShape),
+    entities: CrudeEntityStore*, transforms: CrudeTransformStore*, context: C*,
+    resolve: function(ShapeFilter, C*, Entity*, CircleShape*), policy: function(P, C*, CrudeEntityHandle, SweptPointShape*, ShapeFilter*),
+    reject: function(bool, P*, i32), totals: CollisionStepTotals*): bool {
+    return update_collision_world_with_order(P, C, world, kinds, points, entities, transforms, context, resolve, policy, reject, totals, default);
 }

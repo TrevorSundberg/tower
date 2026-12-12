@@ -9,7 +9,10 @@ struct SweepBody {
     center: FixedVec2; half_size: FixedVec2; rotation: FixedQ32;
     entity: i16; layer: i32; collides: i32; contacts: i32;
 }
-struct SweepGroupOwner { storage: u8*; capacity_bytes: usize; row_limit: i32; view: SweepGroup; }
+struct SweepGroupOwner { storage: u8*; capacity_bytes: usize; row_limit: i32; needs_order: bool; view: SweepGroup; }
+// A coordinator can supply a synchronous ordering service for disjoint groups.
+// It owns the context and keeps it alive through the last world preparation.
+struct SweepGroupOrder { context: void*; run: function(bool, void*, SweepGroupOwner**, usize); }
 struct SweepColumnLayout { storage: u8*; bytes: usize; overflow: bool; }
 
 fn sweep_column(T: type, layout: SweepColumnLayout*, count: usize): T* {
@@ -54,6 +57,7 @@ fn reserve_sweep_group(owner: SweepGroupOwner*, kind: u8, rectangles: bool, rece
     if count > 0 && convert(usize, owner.row_limit) == count && owner.view.kind == kind &&
         (owner.view.half_width != null) == rectangles && (owner.view.contacts != null) == receives {
         owner.view.count = 0;
+        owner.needs_order = false;
         owner.view.axes = null;
         return true;
     }
@@ -70,10 +74,11 @@ fn reserve_sweep_group(owner: SweepGroupOwner*, kind: u8, rectangles: bool, rece
     owner.view = layout_sweep_group(&layout, count, rectangles, receives);
     owner.view.kind = kind;
     owner.row_limit = convert(i32, count);
+    owner.needs_order = false;
     return true;
 }
 
-fn append_sweep_body(owner: SweepGroupOwner*, body: SweepBody): void {
+fn write_sweep_columns(owner: SweepGroupOwner*, body: SweepBody): i64 {
     var g = &owner.view;
     var i = g.count;
     if i >= owner.row_limit { trap("sweep group capacity exceeded", 1); }
@@ -93,13 +98,119 @@ fn append_sweep_body(owner: SweepGroupOwner*, body: SweepBody): void {
     g.layers[i] = body.layer;
     g.collides[i] = body.collides;
     if g.contacts != null { g.contacts[i] = body.contacts; }
-    var pos = i;
+    return left;
+}
+
+fn insert_sweep_row(g: SweepGroup*, index: i32, row: i32, left: i64): i32 {
+    var pos = index;
     while pos > 0 && g.min_x[g.order[pos - 1]].raw > left {
         g.order[pos] = g.order[pos - 1];
         --pos;
     }
-    g.order[pos] = i;
-    ++g.count;
+    g.order[pos] = row;
+    return index - pos;
+}
+
+// Small groups use incremental insertion; large, disordered frames finish the
+// index before publication. A shift of 32 rows starts deferred ordering.
+fn gather_sweep_body(owner: SweepGroupOwner*, body: SweepBody): void {
+    var i = owner.view.count;
+    var left = write_sweep_columns(owner, body);
+    var g = &owner.view;
+    if owner.needs_order || i == 0 || g.min_x[g.order[i - 1]].raw <= left {
+        g.order[i] = i;
+    } else if i >= 32 && g.min_x[g.order[i - 32]].raw > left {
+        g.order[i] = i;
+        owner.needs_order = true;
+    } else {
+        insert_sweep_row(g, i, i, left);
+    }
+    owner.view.count = i + 1;
+}
+
+// Used for every row of a group that is kept in order as it is gathered.
+fn append_sorted_sweep_body(owner: SweepGroupOwner*, body: SweepBody): void {
+    var i = owner.view.count;
+    var left = write_sweep_columns(owner, body);
+    insert_sweep_row(&owner.view, i, i, left);
+    owner.view.count = i + 1;
+}
+
+fn append_sweep_body(owner: SweepGroupOwner*, body: SweepBody): void {
+    if owner.needs_order { order_sweep_group(owner); }
+    append_sorted_sweep_body(owner, body);
+}
+
+// Equal minima keep their incoming dense order, including rows whose entity
+// identifiers tie. Only the index column is written.
+fn sweep_row_less(g: SweepGroup*, a: i32, b: i32): bool {
+    var x = g.min_x[a].raw;
+    var y = g.min_x[b].raw;
+    return x < y || (x == y && a < b);
+}
+
+fn sift_sweep_row(g: SweepGroup*, parent: i32, end: i32, row: i32): void {
+    while parent < end / 2 {
+        var child = parent * 2 + 1;
+        if child + 1 < end && sweep_row_less(g, g.order[child], g.order[child + 1]) { ++child; }
+        if !sweep_row_less(g, row, g.order[child]) { break; }
+        g.order[parent] = g.order[child];
+        parent = child;
+    }
+    g.order[parent] = row;
+}
+
+fn order_sweep_group(owner: SweepGroupOwner*): void {
+    if !owner.needs_order { return; }
+    var g = &owner.view;
+    // Coherent frames generally shift only a few rows. Finish a bounded
+    // insertion pass in that case and cap the cost on unordered inputs.
+    var moves: i64 = 0;
+    var next: i32 = 1;
+    while next < g.count && (g.count < 64 || moves <= convert(i64, g.count)) {
+        var row = g.order[next];
+        moves += convert(i64, insert_sweep_row(g, next, row, g.min_x[row].raw));
+        ++next;
+    }
+    if next < g.count {
+        var parent = g.count / 2;
+        while parent > 0 {
+            --parent;
+            sift_sweep_row(g, parent, g.count, g.order[parent]);
+        }
+        var end = g.count;
+        while end > 1 {
+            --end;
+            var tail = g.order[end];
+            g.order[end] = g.order[0];
+            sift_sweep_row(g, 0, end, tail);
+        }
+    }
+    owner.needs_order = false;
+}
+
+// Right edges can cross when collider widths vary. Only search a group whose
+// published row order was checked after sorting.
+fn sweep_max_x_ordered(group: SweepGroup*): bool {
+    if group.count < 8 { return false; }
+    var previous = group.max_x[group.order[0]].raw;
+    for (var i: i32 = 1; i < group.count; ++i) {
+        var right = group.max_x[group.order[i]].raw;
+        if right < previous { return false; }
+        previous = right;
+    }
+    return true;
+}
+
+fn first_sweep_right_edge(group: SweepGroup*, count: i32, min_x: i64): i32 {
+    var begin: i32 = 0;
+    var end = count;
+    while begin < end {
+        var middle = begin + (end - begin) / 2;
+        if group.max_x[group.order[middle]].raw < min_x { begin = middle + 1; }
+        else { end = middle; }
+    }
+    return begin;
 }
 
 fn dispose_sweep_group(owner: SweepGroupOwner*): void {

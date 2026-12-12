@@ -149,6 +149,26 @@ fn check_scene(): void {
         }
         trace_many(&trace, &circles[0].hits, members[0].id.index);
     }
+    // The last obstacle touches the moving circle exactly at its lower bound.
+    // Then a wide first obstacle reaches past eight narrow ones.
+    for (var i: usize = 0; i < countof(neighbors); ++i) {
+        crude_transform_store_set_local(transforms, neighbors[i].id, {position: xy(convert(i32, i) * 2, 0), ..default});
+    }
+    crude_transform_store_set_local(transforms, members[1].id, {position: xy(19, 0), ..default});
+    var edge: CollisionStepTotals;
+    if !update_collision_world(i32, i32, &world, kinds, swept, entities, transforms, &context, null, checked_policy, null, &edge) ||
+        edge.pairs[1].pairs != 1 || edge.pairs[1].narrow_tests != 1 {
+        trap("broadphase skipped the touching right edge", 1);
+    }
+    var wide = attached_component(neighbors[0].node, kinds.circles.obstacle);
+    wide.radius = fixed_q32_from_int(30);
+    crude_transform_store_set_local(transforms, members[1].id, {position: xy(20, 0), ..default});
+    if !update_collision_world(i32, i32, &world, kinds, swept, entities, transforms, &context, null, checked_policy, null, &edge) ||
+        circles[0].hits.count != 1 || circles[0].hits.items[0].other != convert(i16, neighbors[0].id.index) {
+        trap("broadphase skipped a wide obstacle with crossing right edges", 1);
+    }
+    wide.radius = fixed_q32_from_int(1);
+    crude_transform_store_set_local(transforms, members[1].id, default);
     // The first wall pushes the circle into a second collider outside its original X interval.
     for (var i: usize = 2; i < countof(neighbors); ++i) {
         set_component_enabled(neighbors[i].node, kinds.circles.obstacle, false);

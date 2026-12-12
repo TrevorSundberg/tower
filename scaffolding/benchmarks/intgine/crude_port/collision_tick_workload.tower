@@ -1,0 +1,94 @@
+import tower;
+import circle_scene_fixture;
+import entity_store;
+import transform_store;
+import physics.colliders;
+import physics.point_queries;
+import physics.sweep_world;
+import switchable_components;
+import ...library.intgine.physics.collision_world;
+import ...library.intgine.physics.sweep_workers;
+import ...library.intgine.physics.sweep_broadphase;
+import ...host.work_linux;
+import ...host.work_dispatch;
+import ...host.memory;
+
+extern fn getenv(name: u8*): u8*;
+extern fn clock_gettime(clock: i32, stamp: i64*): i32;
+fn tick_clock(): i64 {
+    var stamp: i64[2];
+    if clock_gettime(1, &stamp[0]) != 0 { trap("could not read monotonic clock", 1); }
+    return stamp[0] * 1000000000 + stamp[1];
+}
+fn point_filter(context: i32*, owner: CrudeEntityHandle, point: SweptPointShape*, filter: ShapeFilter*): i32 {
+    *filter = {layer: point.layer, contacts: point.contacts, collides: point.collides, ..default};
+    return 0;
+}
+var mixed_widths = getenv("INTGINE_MIXED_WIDTHS") != null;
+var small = getenv("INTGINE_SMALL_GROUPS") != null;
+var ordered = getenv("INTGINE_ORDERED_INPUT") != null;
+var size: usize = small ? 24 : 2048;
+var ticks: usize = small ? 1536 : 18;
+var scene: CircleScene = default;
+open_scene(&scene, size);
+var kinds: PointColliderKinds = {circles: scene.sim.world.kinds,
+    rectangles: register_ordered_switchable(RectangleShape, scene.store, null),
+    static_rectangles: register_ordered_switchable(StaticRectangleShape, scene.store, null)};
+var points = register_ordered_switchable(SweptPointShape, scene.store, null);
+var circles = alloc(CircleShape*, size);
+if circles == null { trap("could not reserve receiver list", 1); }
+var unit: i64 = 4294967296;
+for (var i: usize = 0; i < size; ++i) {
+    var x = ordered ? i : (i * 1093) % size;
+    var member = add_member(&scene, {position: {x: {raw: convert(i64, x) * 2 * unit}, ..default}, ..default});
+    var circle = add_switchable(member.node, kinds.circles.mobile, default, true);
+    *circle = {radius: {raw: unit}, filter: {layer: 1, contacts: 4, ..default}, ..default};
+    circles[i] = circle;
+    var obstacle = add_switchable(member.node, kinds.circles.obstacle, default, true);
+    var obstacle_radius = mixed_widths && (x % 17 == 0) ? 7 * unit : unit;
+    *obstacle = {radius: {raw: obstacle_radius}, layer: 4, collides: 1};
+    add_switchable(member.node, kinds.rectangles, default, true);
+    add_switchable(member.node, kinds.static_rectangles, default, true);
+}
+var world: SweepWorld = default;
+var ordering: SweepGroupOrder = default;
+var threaded = getenv("INTGINE_SWEEP_THREADS") != null;
+var workers: SweepOrderWorkers = default;
+if threaded {
+    if !open_sweep_workers(&workers, 4) { trap("could not open workers", 1); }
+    ordering = sweep_worker_order(&workers);
+}
+var context: i32 = 0;
+var digest: u64 = 0;
+var elapsed: i64 = 0;
+for (var frame: usize = 0; frame <= ticks; ++frame) {
+    var totals: CollisionStepTotals;
+    var start = tick_clock();
+    if !update_collision_world_with_order(i32, i32, &world, kinds, points, &scene.sim.entities, &scene.sim.world.transforms,
+        &context, null, point_filter, null, &totals, ordering) { trap("collision tick failed", 1); }
+    var end = tick_clock();
+    if frame == 0 { continue; }
+    elapsed += end - start;
+    for (var i: usize = 0; i < countof(totals.pairs); ++i) {
+        digest = digest * 31 + convert(u64, totals.pairs[i].pairs);
+        digest = digest * 31 + convert(u64, totals.pairs[i].hits);
+    }
+    for (var i: usize = 0; i < size; ++i) {
+        var hits = &circles[i].hits;
+        if hits.count == 0 { trap("expected contact with the paired obstacle", 1); }
+        for (var j: i16 = 0; j < hits.count; ++j) {
+            digest = digest * 31 + convert(u64, hits.items[j].other);
+            digest = digest * 31 + convert(u64, hits.items[j].overlap.raw);
+        }
+    }
+}
+if threaded {
+    if (small || ordered) && workers.pool.count != 0 { trap("an ordered or small world opened workers", 1); }
+    close_sweep_workers(&workers);
+}
+dispose_sweep_world(&world);
+free(circles);
+release_switchable(&points);
+release_switchable(&kinds.rectangles); release_switchable(&kinds.static_rectangles);
+close_scene(&scene);
+print(elapsed); print(digest);

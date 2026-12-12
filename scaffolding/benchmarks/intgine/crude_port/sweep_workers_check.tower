@@ -1,0 +1,216 @@
+import tower;
+import circle_scene_fixture;
+import entity_store;
+import transform_store;
+import simulation;
+import switchable_components;
+import physics.colliders;
+import gameplay.collision_layers;
+import physics.point_queries;
+import physics.sweep_world;
+import ...library.intgine.physics.collision_world;
+import ...library.intgine.physics.sweep_broadphase;
+import ...library.intgine.physics.sweep_workers;
+import ...library.work_pool;
+import ...library.entities;
+import ...host.work_linux;
+import ...host.work_dispatch;
+import ...host.memory;
+
+struct ObservedOrder { groups: usize; jobs: usize[4]; }
+fn observe_order(context: void*, job: void*, index: usize, lanes: usize, active: bool): void {
+    var seen = bits(ObservedOrder*, context);
+    if !active { return; }
+    if job == null { seen.groups = index; } else { seen.jobs[index]++; }
+}
+
+fn check_order(group: SweepGroupOwner*): void {
+    var view = &group.view;
+    for (var i: i32 = 1; i < view.count; ++i) {
+        var a = view.order[i - 1]; var b = view.order[i];
+        if b < 0 || b >= view.count || a < 0 || a >= view.count ||
+            view.min_x[a].raw > view.min_x[b].raw || (view.min_x[a].raw == view.min_x[b].raw && a >= b) {
+            trap("sweep order differs from stable dense order", 1);
+        }
+    }
+}
+fn point_policy(context: i32*, owner: CrudeEntityHandle, point: SweptPointShape*, filter: ShapeFilter*): i32 {
+    *filter = {layer: point.layer, contacts: point.contacts, collides: point.collides, ..default};
+    return 0;
+}
+var size: usize = 263;
+struct CollisionArm {
+    scene: CircleScene; kinds: PointColliderKinds; members: Member[263];
+    points: SwitchableKind(SweptPointShape); shot: Member;
+    receiver: CircleShape*; point: SweptPointShape*;
+    ball: Member; wall: Member; ball_shape: CircleShape*;
+}
+fn start_arm(arm: CollisionArm*): void {
+    open_scene(&arm.scene, countof(arm.members) + 3);
+    arm.kinds = {circles: arm.scene.sim.world.kinds,
+        rectangles: register_ordered_switchable(RectangleShape, arm.scene.store, null),
+        static_rectangles: register_ordered_switchable(StaticRectangleShape, arm.scene.store, null)};
+    for (var i: usize = 0; i < countof(arm.members); ++i) {
+        var x = convert(i64, (countof(arm.members) - i) % 17) << 32;
+        arm.members[i] = add_member(&arm.scene, {position: {x: {raw: x}, ..default}, ..default});
+        var node = arm.members[i].node;
+        var mobile = add_switchable(node, arm.kinds.circles.mobile, default, true);
+        if i == 0 {
+            arm.receiver = mobile;
+            mobile.radius.raw = 4294967296;
+            mobile.filter = {layer: 1, contacts: 4, ..default};
+        }
+        var obstacle = add_switchable(node, arm.kinds.circles.obstacle, default, true);
+        *obstacle = {radius: {raw: 4294967296}, layer: 4, collides: 1};
+        add_switchable(node, arm.kinds.rectangles, default, true);
+        add_switchable(node, arm.kinds.static_rectangles, default, true);
+    }
+    // Relocate an enabled row so that tie-breaking by entity ID would disagree
+    // with the source component's dense order.
+    if !set_component_enabled(arm.members[0].node, arm.kinds.circles.mobile, false) ||
+        !set_component_enabled(arm.members[0].node, arm.kinds.circles.mobile, true) {
+        trap("could not reorder circle prefix", 1);
+    }
+    arm.points = register_ordered_switchable(SweptPointShape, arm.scene.store, null);
+    arm.shot = add_member(&arm.scene, default);
+    arm.point = add_switchable(arm.shot.node, arm.points, default, true);
+}
+
+fn create_wall(arm: CollisionArm*, x: i64): void {
+    arm.wall = add_member(&arm.scene,
+        {position: {x: {raw: x}, y: {raw: 100 * 4294967296}}, ..default});
+    var wall = add_switchable(arm.wall.node, arm.kinds.circles.obstacle, default, true);
+    *wall = {radius: {raw: 4294967296}, layer: 64, collides: 32};
+}
+fn begin_separation(arm: CollisionArm*): void {
+    arm.ball = add_member(&arm.scene,
+        {position: {x: {raw: 2 * 4294967296}, y: {raw: 100 * 4294967296}}, ..default});
+    arm.ball_shape = add_switchable(arm.ball.node, arm.kinds.circles.mobile, default, true);
+    *arm.ball_shape = {radius: {raw: 4294967296}, filter: {layer: 32, contacts: 64, separates: 64, ..default}, ..default};
+    create_wall(arm, 0);
+}
+fn apply_frame_input(arm: CollisionArm*, frame: usize): void {
+    if frame == 8 {
+        var retired = arm.wall.id;
+        simulation_destroy(&arm.scene.sim, retired);
+        create_wall(arm, 4 * 4294967296);
+        if arm.wall.id.index != retired.index || arm.wall.id.generation == retired.generation ||
+            crude_entity_store_is_valid(&arm.scene.sim.entities, retired) { trap("wall identity was not retired", 1); }
+    }
+    // Apply a one-unit displacement relative to the preceding collision's
+    // corrected pose. A missing writeback changes the following frame.
+    var ball = crude_transform_store_world(&arm.scene.sim.world.transforms, &arm.scene.sim.entities, arm.ball.id);
+    ball.position.x.raw += frame < 8 ? -4294967296 : 4294967296;
+    crude_transform_store_set_world(&arm.scene.sim.world.transforms, &arm.scene.sim.entities, arm.ball.id, ball);
+    var nearest = countof(arm.members) % 17;
+    if frame > 0 && !set_component_enabled(arm.members[nearest].node, arm.kinds.circles.obstacle, frame % 2 == 0) {
+        trap("obstacle enable edit failed between collision ticks", 1);
+    }
+    var x = convert(i64, 1 + (frame * 7) % 15) * 4294967296;
+    crude_transform_store_set_world(&arm.scene.sim.world.transforms, &arm.scene.sim.entities, arm.members[0].id,
+        {position: {x: {raw: x}, ..default}, ..default});
+    // A new shot starts on the left each frame. The hit record and all ECS
+    // rows remain owned by this arm between calls.
+    arm.point.layer = 1; arm.point.contacts = 4; arm.point.ignored_entity = -1;
+    arm.point.has_previous = 1; arm.point.previous = {x: {raw: -3 * 4294967296}, ..default};
+    crude_transform_store_set_world(&arm.scene.sim.world.transforms, &arm.scene.sim.entities, arm.shot.id,
+        {position: {x: {raw: 5 * 4294967296}, ..default}, ..default});
+}
+fn close_arm(arm: CollisionArm*): void {
+    release_switchable(&arm.points);
+    release_switchable(&arm.kinds.rectangles); release_switchable(&arm.kinds.static_rectangles);
+    close_scene(&arm.scene);
+}
+var baseline: CollisionArm = default;
+var candidate: CollisionArm = default;
+start_arm(&baseline); start_arm(&candidate);
+var serial: SweepWorld = default;
+var context: i32 = 0;
+if !open_sweep_world(&serial, baseline.kinds, &baseline.scene.sim.entities, &baseline.scene.sim.world.transforms, &context, null) {
+    trap("cannot open serial collision world", 1);
+}
+if serial.views[0].entities[size - 1] != 0 { trap("expected re-enabled circle at end of prefix", 1); }
+for (var i: usize = 0; i < countof(serial.groups); ++i) { check_order(&serial.groups[i].columns); }
+close_sweep_world(&serial);
+var workers: SweepOrderWorkers = default;
+if !open_sweep_workers(&workers, 4) { trap("cannot open sweep workers", 1); }
+var aliased: SweepGroupOwner*[2] = {&serial.groups[0].columns, &serial.groups[0].columns};
+if order_sweep_groups(bits(void*, &workers), &aliased[0], 2) || workers.pool.count != 0 {
+    trap("overlapping jobs allocated a worker or accepted the same group twice", 1);
+}
+var seen: ObservedOrder = default;
+workers.observation = bits(void*, &seen);
+workers.observe = observe_order;
+var parallel: SweepWorld = default;
+var ordering = sweep_worker_order(&workers);
+if !prepare_sweep_world_with_order(&parallel, candidate.kinds, &candidate.scene.sim.entities, &candidate.scene.sim.world.transforms, &context, null, false, ordering) {
+    trap("cannot open parallel collision world", 1);
+}
+if seen.groups != 4 || workers.pool.running != 0 { trap("sweep frame published before join", 1); }
+for (var i: usize = 0; i < countof(serial.groups); ++i) {
+    if seen.jobs[i] != 1 || parallel.views[i].count != convert(i32, size) { trap("missed sweep group", 1); }
+    for (var j: usize = 0; j < size; ++j) {
+        if serial.groups[i].columns.view.order[j] != parallel.views[i].order[j] { trap("sweep workers changed stable row order", 1); }
+    }
+}
+close_sweep_world(&parallel);
+// Run both persistent ECS worlds from the same inputs. Neither world's
+// contacts or transforms can be used as the other world's starting state.
+begin_separation(&baseline); begin_separation(&candidate);
+for (var frame: usize = 0; frame < 16; ++frame) {
+    apply_frame_input(&baseline, frame);
+    apply_frame_input(&candidate, frame);
+    var expected_obstacle = size % 17 + (frame % 2 == 0 ? 0 : 17);
+    var serial_totals: CollisionStepTotals;
+    var parallel_totals: CollisionStepTotals;
+    if !update_collision_world(i32, i32, &serial, baseline.kinds, baseline.points, &baseline.scene.sim.entities, &baseline.scene.sim.world.transforms,
+        &context, null, point_policy, null, &serial_totals) { trap("serial collision tick failed", 1); }
+    var serial_hits = baseline.receiver.hits;
+    var ball_hit = &baseline.ball_shape.hits.items[0];
+    if baseline.ball_shape.hits.count != 1 || ball_hit.other != convert(i16, baseline.wall.id.index) ||
+        ball_hit.normal.x.raw != (frame < 8 ? 4294967296 : -4294967296) || ball_hit.overlap.raw <= 0 {
+        trap("serial separation failed after a relative pose edit", 1);
+    }
+
+    if serial_hits.count != 6 || serial_totals.pairs[1].hits <= 6 { trap("collision fixture did not saturate the receiver", 1); }
+    var impact = baseline.point.hit;
+    if serial_totals.swept.hits != 1 || impact.count != 1 || impact.contact.shape != ShapeKind.StaticCircle ||
+        impact.contact.other != convert(i16, expected_obstacle) || baseline.point.previous.x.raw != -4294967296 {
+        trap("serial point missed the nearest tied obstacles", 1);
+    }
+    if !update_collision_world_with_order(i32, i32, &parallel, candidate.kinds, candidate.points, &candidate.scene.sim.entities, &candidate.scene.sim.world.transforms,
+        &context, null, point_policy, null, &parallel_totals, ordering) { trap("parallel collision tick failed", 1); }
+    var ball = crude_transform_store_world(&candidate.scene.sim.world.transforms, &candidate.scene.sim.entities, candidate.ball.id);
+    var original = crude_transform_store_world(&baseline.scene.sim.world.transforms, &baseline.scene.sim.entities, baseline.ball.id);
+    var actual = &candidate.ball_shape.hits.items[0];
+    if ball.position.x.raw != original.position.x.raw || original.position.x.raw != 2 * 4294967296 ||
+        ball.position.y.raw != original.position.y.raw || ball.rotation.raw != original.rotation.raw ||
+        candidate.ball_shape.hits.count != 1 || actual.other != ball_hit.other || actual.shape != ball_hit.shape ||
+        actual.normal.x.raw != ball_hit.normal.x.raw || actual.normal.y.raw != ball_hit.normal.y.raw ||
+        actual.overlap.raw != ball_hit.overlap.raw { trap("persistent threaded separation differs from serial physics", 1); }
+    if seen.jobs[0] != frame + 2 || workers.pool.running != 0 || candidate.receiver.hits.count != serial_hits.count ||
+        parallel_totals.pairs[1].hits != serial_totals.pairs[1].hits { trap("collision tick changed the hit count", 1); }
+    if parallel_totals.swept.hits != 1 || candidate.point.hit.count != 1 || candidate.point.hit.contact.other != impact.contact.other ||
+        candidate.point.hit.contact.shape != impact.contact.shape || candidate.point.hit.contact.normal.x.raw != impact.contact.normal.x.raw ||
+        candidate.point.hit.contact.normal.y.raw != impact.contact.normal.y.raw || candidate.point.previous.x.raw != -4294967296 ||
+        crude_transform_store_world(&candidate.scene.sim.world.transforms, &candidate.scene.sim.entities, candidate.shot.id).position.x.raw != -4294967296 {
+        trap("parallel broadphase changed the swept point impact", 1);
+    }
+    for (var i: i16 = 0; i < serial_hits.count; ++i) {
+        var a = &serial_hits.items[i]; var b = &candidate.receiver.hits.items[i];
+        if a.other != b.other || a.shape != b.shape || a.normal.x.raw != b.normal.x.raw ||
+            a.normal.y.raw != b.normal.y.raw || a.overlap.raw != b.overlap.raw {
+            trap("parallel preparation changed ordered receiver contacts", 1);
+        }
+    }
+}
+close_sweep_workers(&workers);
+if prepare_sweep_world_with_order(&parallel, candidate.kinds, &candidate.scene.sim.entities, &candidate.scene.sim.world.transforms, &context, null, false, ordering) ||
+    parallel.pin != null || candidate.scene.store.views != 0 { trap("failed sweep ordering retained the world view", 1); }
+if !open_sweep_world(&parallel, candidate.kinds, &candidate.scene.sim.entities, &candidate.scene.sim.world.transforms, &context, null) {
+    trap("could not prepare world after discarding failed order", 1);
+}
+close_sweep_world(&parallel);
+dispose_sweep_world(&parallel); dispose_sweep_world(&serial);
+close_arm(&candidate); close_arm(&baseline);
+print(1);

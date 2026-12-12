@@ -64,7 +64,7 @@ The reference revision is pinned above. The archived live-match comparison ran t
 | --- | --- | --- |
 | Simulation | Generic Tower tick, match/gameplay systems and binary observations for individual modules | Compose the persistent gameplay schedule, native match ABI and recorded-input comparison. |
 | Entities | Stable generations, prefab mappings, hierarchy, registered ECS rows, enabled ordering and leaf retirement | Migrate remaining hand-maintained component stores, then measure dynamic world growth under a real match. |
-| Physics | Fixed-point collision, ordered sweep queries and contact publication run in Tower | Prove worker independence and ordered outputs for production collision. The four-worker spring test covers only springs. |
+| Physics | Fixed-point collision, ordered sweeps and contact publication run in Tower. Disjoint workers sort collider groups in the persistent collision test. | Compare the threaded full-match schedule with C# on recorded input. |
 | Prediction | Temporal input repair and event delivery run in dedicated fixtures | Repair a persistent match through instrumented operations and check the corrected effects. |
 | Performance | Managed spring and Tower hierarchy workloads have repeatable measurements | Time complete matching C# and Tower games on the same idle host and report peak memory. |
 
@@ -77,3 +77,24 @@ slots are bound and caps its allocation at the world's slot limit. A retired
 objective can be replaced at the same index with a new generation. The objective
 check exercises that transition, including the interval before the replacement
 is bound and the ordered round-end and game-end events after it is bound.
+
+## Threaded collision preparation
+
+Open a `SweepOrderWorkers` with `open_sweep_workers(&workers, 4)`. Pass
+`sweep_worker_order(&workers)` to `update_collision_world_with_order` on
+each tick. Call `close_sweep_workers(&workers)` after the last tick. The
+serial entry point is `update_collision_world`.
+
+Workers sort disjoint group indices. Equal left bounds preserve incoming ECS
+row order, including after a component is disabled and re-enabled. The
+coordinator joins the workers before writing contacts or correcting poses.
+A group with at least eight colliders can skip an initial range by binary
+search when its right bounds are also ordered. Groups with crossing right
+bounds retain the forward scan.
+
+On Linux, compile `collision_tick_workload.tower` and run it with
+`INTGINE_SWEEP_THREADS=1` for up to four lanes. The default input contains
+2,048 shuffled entities. Set `INTGINE_ORDERED_INPUT=1` for ordered input,
+`INTGINE_SMALL_GROUPS=1` for 24 entities, or `INTGINE_MIXED_WIDTHS=1` for
+overlapping wide and narrow obstacles. It prints elapsed tick nanoseconds
+and a digest of pair counts, hit counts and ordered contact payloads.

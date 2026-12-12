@@ -218556,3 +218556,34 @@ it. Jenkins kept no traces for either build. If this case fails again
 with the 30-second waits, compare the page state with these two:
 `Complete` with execution `Finished` and no receipt would point to
 receipt publication rather than load.
+### Intgine collision group ordering
+
+On Tower base `907e19951da499480860c7719f0007debf59c7da`, collision preparation
+gathers component rows in ECS order. Small groups use stable insertion. A large
+disordered group defers sorting its index, caps insertion work and finishes with
+an in-place heap sort using the original dense index to resolve equal bounds.
+The coordinator can submit independent groups to Tower's work pool and joins
+the batch before contact publication. For a discrete query it can also skip an
+initial range if the right bounds are monotonic in the published order. Removing
+the monotonicity check loses a wide collider. Changing the lower-bound comparison
+to exclude equality drops a touching pair. Both changes failed their respective
+generated assertions. The original 186,416-byte collision trace still matches
+the archived standalone stream at `5dee413fc366e7fd30d2958c08d57198a05d19e8`.
+
+A Linux x64 run of `collision_tick_workload.tower` used the checked-in bootstrap
+and CPUs 0, 2, 4 and 6. Thirty paired samples followed two warmups per arm,
+rotating execution order. For 2,048 shuffled entities over 18 ticks, medians
+were 103.222 ms for the previous Tower port, 24.200 ms for the new serial path
+and 19.460 ms with four lanes. With ordered input the corresponding times were
+76.173, 16.039 and 15.985 ms. With mixed collider widths and shuffled input
+they were 105.220, 44.068 and 39.339 ms. At 24 shuffled entities, 1,536 ticks
+took 11.414 ms previously and 11.270 ms with four lanes configured. The pool
+stayed unopened on the ordered and small fixtures. Every arm produced the same
+contact digest for each input. These timings measure Tower collision updates.
+Original C# whole-match timing and memory comparisons remain open.
+
+The right-edge prefix search deserves a separate parity label. The pinned C# source and archived collision observations establish the ordered sweep and full-scan contact results, but they do not establish this binary-search shortcut. Tower adds it only when every published right bound is monotonic. Touching bounds use an inclusive lower bound, and any crossing right bounds fall back to the original forward scan. The generated touching and wide-collider assertions fail when either guard is removed. Treat this path as a measured Tower optimization candidate until a C# oracle exercises the same shortcut.
+
+The exact-tree gate on base `88850a2f38a9ec9bb04576265f016d209be28bf0` and staged tree `fd87cdbed05553bc488881b133fc8dc145e71af2` reached the 900-second local limit. Native and sanitizer checks, ARM64/QEMU, WASI, package handoffs, Node and 207 of 215 browser cases completed. Browser case 202 was still active when the tracked timeout terminated the release group. The terminal console and checkpoints remain in `library-scratch/intgine-worker-integration-ae5c36d/gate-88850a2f38-032927`. No commit or push was made. A warm rerun was prevented by `origin/main` advancing to `5097ad7cb6a40bad544231fef0f4f692c882e707`, so this candidate must be rebased and fully qualified again.
+
+The rebased exact-tree gate on base `5097ad7cb6a40bad544231fef0f4f692c882e707` and staged tree `62cdd0b4d2cf23caca56e21bd16da566f79de7f9` also reached the 900-second local limit. Native, sanitizer, ARM64/QEMU, WASI, linker and package stages passed. The Node suite was active and 206 of 215 browser cases completed, with the final compiler-project cases still running. The console and checkpoints remain in `library-scratch/intgine-worker-integration-ae5c36d/gate-62cdd0b4-034738`. No commit or push was made. No owned processes remain.
