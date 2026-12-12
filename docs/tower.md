@@ -695,6 +695,9 @@ or for types one reached through the import preludes. The suggestion is at
 most two edits away and differs in no more than a third of the name, where
 swapping two adjacent characters is one edit, so short names get none. Ties
 go to the alphabetically first spelling.
+When no spelling is close but an import with an alias binds the exact
+name, the suggestion is its qualified spelling, as `left.helper` after
+`import left.tools as left;`.
 
 ```text
 Unknown function 'compute_totl'; did you mean 'compute_total'?

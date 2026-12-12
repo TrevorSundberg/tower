@@ -495,6 +495,24 @@ fn sem_suggestion_text(c: SemanticContext*, s: SemanticSuggestion*): u8* {
     return sem_cat(c, "; did you mean '", sem_cat(c, s.text, "'?"));
 }
 
+// An import with an alias keeps its declarations qualified. When one binds
+// the exact name, the suggestion is the qualified spelling, as `left.helper`.
+fn sem_suggest_aliased(c: SemanticContext*, s: SemanticSuggestion*, tables: SemanticTable**, count: usize, owner: void*): void {
+    if s.text != null || owner == null { return; }
+    for (var i = 0 .. sem_child_count(owner)) {
+        var alias = sem_import_alias(owner, i);
+        if alias[0] == 0 { continue; }
+        var link = sem_import_link(c, sem_child(owner, i));
+        if link == null { continue; }
+        for (var k = 0 .. count) {
+            if sem_owned(tables[k], link.module, s.name) != null {
+                s.text = sem_cat(c, alias, sem_cat(c, ".", s.name));
+                return;
+            }
+        }
+    }
+}
+
 // The suggestion for an unknown function, local or type at this name node.
 fn sem_suggest_callable(c: SemanticContext*, node: void*, name: u8*): u8* {
     var s = sem_suggestion_begin(name);
@@ -502,19 +520,27 @@ fn sem_suggest_callable(c: SemanticContext*, node: void*, name: u8*): u8* {
     sem_suggest_table(c, &s, c.functions, owner, false);
     sem_suggest_table(c, &s, c.templates, owner, false);
     sem_suggest_table(c, &s, c.type_functions, owner, false);
+    var tables: SemanticTable*[3] = {c.functions, c.templates, c.type_functions};
+    sem_suggest_aliased(c, &s, &tables[0], countof(tables), owner);
     return sem_suggestion_text(c, &s);
 }
 
 fn sem_suggest_value(c: SemanticContext*, node: void*, name: u8*): u8* {
     var s = sem_suggestion_begin(name);
     sem_suggest_scopes(c, &s);
-    sem_suggest_table(c, &s, c.globals, sem_owner(c, node), false);
+    var owner = sem_owner(c, node);
+    sem_suggest_table(c, &s, c.globals, owner, false);
+    var tables: SemanticTable*[1] = {c.globals};
+    sem_suggest_aliased(c, &s, &tables[0], countof(tables), owner);
     return sem_suggestion_text(c, &s);
 }
 
 fn sem_suggest_type(c: SemanticContext*, node: void*, name: u8*): u8* {
     var s = sem_suggestion_begin(name);
-    sem_suggest_table(c, &s, c.types, sem_owner(c, node), true);
+    var owner = sem_owner(c, node);
+    sem_suggest_table(c, &s, c.types, owner, true);
+    var tables: SemanticTable*[1] = {c.types};
+    sem_suggest_aliased(c, &s, &tables[0], countof(tables), owner);
     return sem_suggestion_text(c, &s);
 }
 

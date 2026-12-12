@@ -1,292 +1,72 @@
+diff --git a/scaffolding/compiler/semantic_module_cases/browser/open_imports.tower b/scaffolding/compiler/semantic_module_cases/browser/open_imports.tower
+index 789667b7d121e21e29867b100413ec342c26fda5..5fdb7dc5a532fd5ff49a6249a2b196ef4fdd6d2b 100644
+--- a/scaffolding/compiler/semantic_module_cases/browser/open_imports.tower
++++ b/scaffolding/compiler/semantic_module_cases/browser/open_imports.tower
+@@ -19,7 +19,7 @@ test() {
+     assert(scope_rejects("twins/open_ambiguous.tower", "Ambiguous imported name 'helper'; use an import alias",
+         "main.tower", "helper()"), "Ambiguity is diagnosed at the use");
+     assert(both_outputs("twins/local_override.tower", "twins/local_override.expected"), "Local function shadows open imports");
+-    assert(scope_rejects("twins/alias_hidden.tower", "Unknown function 'helper'", "main.tower", "helper()"),
++    assert(scope_rejects("twins/alias_hidden.tower", "Unknown function 'helper'; did you mean 'left.helper'?", "main.tower", "helper()"),
+         "An aliased import keeps its declarations qualified");
+     assert(scope_rejects("twins/missing_member.tower", "Unknown function 'left.missing'", "main.tower", "left.missing()"),
+         "Missing qualified member");
 diff --git a/scaffolding/compiler/semantic_modules.tower b/scaffolding/compiler/semantic_modules.tower
-index 3eff7a1d7a62256fa843fcd4b5f9b3d85fd8baf3..564b71a3933ad29ed3ba62b11d2ab73574037f0b 100644
+index 564b71a3933ad29ed3ba62b11d2ab73574037f0b..5cb416b3e28691edf0641be6cb31cbd9c7c21b93 100644
 --- a/scaffolding/compiler/semantic_modules.tower
 +++ b/scaffolding/compiler/semantic_modules.tower
-@@ -374,6 +374,150 @@ fn sem_open_target(c: SemanticContext*, owner: void*, index: usize, name: u8*):
-     return link.module;
+@@ -495,6 +495,24 @@ fn sem_suggestion_text(c: SemanticContext*, s: SemanticSuggestion*): u8* {
+     return sem_cat(c, "; did you mean '", sem_cat(c, s.text, "'?"));
  }
  
-+// A misspelled name's suggestion: the visible name with the fewest edits,
-+// where swapping adjacent characters is one edit. At most two edits, and no
-+// more than a third of the name's length, so short names get none. Ties keep
-+// the alphabetically first spelling.
-+struct SemanticSuggestion { name: u8*; length: usize; limit: usize; text: u8*; distance: usize; }
-+
-+var SemanticSuggestionLength: usize = 64;
-+
-+fn sem_suggestion_begin(name: u8*): SemanticSuggestion {
-+    var length = sem_length(name);
-+    var limit = length / 3;
-+    if limit > 2 { limit = 2; }
-+    if length > SemanticSuggestionLength { limit = 0; }
-+    return { name: name, length: length, limit: limit, text: null, distance: 0 };
-+}
-+
-+fn sem_spelling_distance(a: u8*, a_length: usize, b: u8*, limit: usize): usize {
-+    var b_length = sem_length(b);
-+    if b_length > SemanticSuggestionLength || (a_length > b_length ? a_length - b_length : b_length - a_length) > limit { return limit + 1; }
-+    // Three rows of the distance table, the last two for transpositions.
-+    var rows: usize[195] = default;
-+    var width: usize = 65;
-+    for (var j = 0 .. b_length + 1) { rows[width + j] = j; }
-+    for (var i: usize = 1; i <= a_length; i++) {
-+        var current = (i + 1) % 3 * width;
-+        var previous = i % 3 * width;
-+        var before = (i + 2) % 3 * width;
-+        rows[current] = i;
-+        var best = i;
-+        for (var j: usize = 1; j <= b_length; j++) {
-+            var cost: usize = a[i - 1] == b[j - 1] ? 0 : 1;
-+            var value = rows[previous + j - 1] + cost;
-+            if rows[previous + j] + 1 < value { value = rows[previous + j] + 1; }
-+            if rows[current + j - 1] + 1 < value { value = rows[current + j - 1] + 1; }
-+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] && rows[before + j - 2] + 1 < value {
-+                value = rows[before + j - 2] + 1;
++// An import with an alias keeps its declarations qualified. When one binds
++// the exact name, the suggestion is the qualified spelling, as `left.helper`.
++fn sem_suggest_aliased(c: SemanticContext*, s: SemanticSuggestion*, tables: SemanticTable**, count: usize, owner: void*): void {
++    if s.text != null || owner == null { return; }
++    for (var i = 0 .. sem_child_count(owner)) {
++        var alias = sem_import_alias(owner, i);
++        if alias[0] == 0 { continue; }
++        var link = sem_import_link(c, sem_child(owner, i));
++        if link == null { continue; }
++        for (var k = 0 .. count) {
++            if sem_owned(tables[k], link.module, s.name) != null {
++                s.text = sem_cat(c, alias, sem_cat(c, ".", s.name));
++                return;
 +            }
-+            rows[current + j] = value;
-+            if value < best { best = value; }
-+        }
-+        if best > limit { return limit + 1; }
-+    }
-+    return rows[(a_length + 1) % 3 * width + b_length];
-+}
-+
-+fn sem_spelling_before(a: u8*, b: u8*): bool {
-+    var i: usize = 0;
-+    while a[i] != 0 && a[i] == b[i] { i++; }
-+    return a[i] < b[i];
-+}
-+
-+// Whether the candidate would improve the suggestion, before any visibility check.
-+fn sem_suggestion_closer(s: SemanticSuggestion*, candidate: u8*): usize {
-+    if s.limit == 0 || candidate == null || sem_equal(candidate, s.name) { return s.limit + 1; }
-+    var distance = sem_spelling_distance(s.name, s.length, candidate, s.limit);
-+    if distance > s.limit || s.text != null && (distance > s.distance || distance == s.distance && !sem_spelling_before(candidate, s.text)) {
-+        return s.limit + 1;
-+    }
-+    return distance;
-+}
-+
-+fn sem_suggestion_take(s: SemanticSuggestion*, candidate: u8*, distance: usize): void {
-+    s.text = candidate;
-+    s.distance = distance;
-+}
-+
-+// A module the owner opens directly or through the type preludes of its
-+// unaliased imports. The walk reads only import edges, so it reports nothing.
-+fn sem_suggestion_reaches(c: SemanticContext*, owner: void*, module: void*, transitive: bool): bool {
-+    if module == owner { return true; }
-+    var pending = sem_list(c);
-+    var seen = sem_list(c);
-+    if !sem_ok(c) || !sem_push_checked(c, pending, owner) { return false; }
-+    while pending.length != 0 {
-+        pending.length--;
-+        var scope = pending.data[pending.length];
-+        if sem_has(seen, scope) { continue; }
-+        if !sem_push_checked(c, seen, scope) { return false; }
-+        for (var i = 0 .. sem_child_count(scope)) {
-+            var target = sem_open_target(c, scope, i, null);
-+            if target == module { return true; }
-+            if transitive && target != null && !sem_push_checked(c, pending, target) { return false; }
-+        }
-+        if !transitive { return false; }
-+    }
-+    return false;
-+}
-+
-+// Visible table entries: the owner's own, ownerless primitives and those of
-+// open imports, and for types those reached through import preludes.
-+fn sem_suggest_table(c: SemanticContext*, s: SemanticSuggestion*, table: SemanticTable*, owner: void*, transitive: bool): void {
-+    if table == null || s.limit == 0 { return; }
-+    for (var i = 0 .. table.capacity) {
-+        var entry = table.entries[i];
-+        if entry == null || entry.value == null || entry.text == null { continue; }
-+        var distance = sem_suggestion_closer(s, entry.text);
-+        if distance > s.limit { continue; }
-+        if entry.entity == null || sem_suggestion_reaches(c, owner, entry.entity, transitive) { sem_suggestion_take(s, entry.text, distance); }
-+        if !sem_ok(c) { return; }
-+    }
-+}
-+
-+// Names in lexical scopes have no owner entity.
-+fn sem_suggest_scopes(c: SemanticContext*, s: SemanticSuggestion*): void {
-+    for (var scope = c.scope; scope != null; scope = scope.parent) {
-+        var table = scope.names;
-+        if table == null { continue; }
-+        for (var i = 0 .. table.capacity) {
-+            var entry = table.entries[i];
-+            if entry == null || entry.value == null || entry.text == null { continue; }
-+            var distance = sem_suggestion_closer(s, entry.text);
-+            if distance <= s.limit { sem_suggestion_take(s, entry.text, distance); }
 +        }
 +    }
 +}
 +
-+fn sem_suggestion_text(c: SemanticContext*, s: SemanticSuggestion*): u8* {
-+    if s.text == null { return ""; }
-+    return sem_cat(c, "; did you mean '", sem_cat(c, s.text, "'?"));
-+}
-+
-+// The suggestion for an unknown function, local or type at this name node.
-+fn sem_suggest_callable(c: SemanticContext*, node: void*, name: u8*): u8* {
-+    var s = sem_suggestion_begin(name);
-+    var owner = sem_owner(c, node);
-+    sem_suggest_table(c, &s, c.functions, owner, false);
-+    sem_suggest_table(c, &s, c.templates, owner, false);
-+    sem_suggest_table(c, &s, c.type_functions, owner, false);
-+    return sem_suggestion_text(c, &s);
-+}
-+
-+fn sem_suggest_value(c: SemanticContext*, node: void*, name: u8*): u8* {
-+    var s = sem_suggestion_begin(name);
-+    sem_suggest_scopes(c, &s);
-+    sem_suggest_table(c, &s, c.globals, sem_owner(c, node), false);
-+    return sem_suggestion_text(c, &s);
-+}
-+
-+fn sem_suggest_type(c: SemanticContext*, node: void*, name: u8*): u8* {
-+    var s = sem_suggestion_begin(name);
-+    sem_suggest_table(c, &s, c.types, sem_owner(c, node), true);
-+    return sem_suggestion_text(c, &s);
-+}
-+
- fn sem_alias_edge(owner: void*, name: u8*): void* {
-     var i: usize = 0;
-     var count = sem_child_count(owner);
-diff --git a/scaffolding/compiler/semantic_types.tower b/scaffolding/compiler/semantic_types.tower
-index acd5839a8b6d4c861375d1c345e4deaa9744e642..b35a9e49a72eaaa3dfd38ad211b3e062fdb670da 100644
---- a/scaffolding/compiler/semantic_types.tower
-+++ b/scaffolding/compiler/semantic_types.tower
-@@ -738,7 +738,8 @@ fn sem_array_intern(c: SemanticContext*, element: FoundationType*, length: usize
- fn sem_resolved_type(c: SemanticContext*, use: void*, declaration: void*, spelling: u8*): FoundationType* {
-     if !sem_ok(c) { return null; }
-     if declaration == null {
--        sem_fail(c, use, sem_cat(c, "Unknown type '", sem_cat(c, spelling, "'")));
-+        var suggestion = sem_member(sem_name_node(use), "field") == null ? sem_suggest_type(c, use, spelling) : "";
-+        sem_fail(c, use, sem_cat(c, "Unknown type '", sem_cat(c, spelling, sem_cat(c, "'", suggestion))));
-         return null;
-     }
-     if !sem_declaration_type(c, declaration) { return null; }
-@@ -1107,7 +1108,7 @@ fn sem_lookup(c: SemanticContext*, n: void*): void* {
-     }
-     var step10 = sem_cat(c, "Unknown local '", name);
-     if !sem_ok(c) { return default; }
--    sem_fail(c, n, sem_cat(c, step10, "'"));
-+    sem_fail(c, n, sem_cat(c, step10, sem_cat(c, "'", sem_suggest_value(c, n, name))));
-     return null;
+ // The suggestion for an unknown function, local or type at this name node.
+ fn sem_suggest_callable(c: SemanticContext*, node: void*, name: u8*): u8* {
+     var s = sem_suggestion_begin(name);
+@@ -502,19 +520,27 @@ fn sem_suggest_callable(c: SemanticContext*, node: void*, name: u8*): u8* {
+     sem_suggest_table(c, &s, c.functions, owner, false);
+     sem_suggest_table(c, &s, c.templates, owner, false);
+     sem_suggest_table(c, &s, c.type_functions, owner, false);
++    var tables: SemanticTable*[3] = {c.functions, c.templates, c.type_functions};
++    sem_suggest_aliased(c, &s, &tables[0], countof(tables), owner);
+     return sem_suggestion_text(c, &s);
  }
  
-diff --git a/scaffolding/compiler/semantic_values.tower b/scaffolding/compiler/semantic_values.tower
-index ab84e8df49b81ea18417df8e8ff1e76b5138c60f..4478e9a1a0ea720ccb6582f7deabea6ff1690a06 100644
---- a/scaffolding/compiler/semantic_values.tower
-+++ b/scaffolding/compiler/semantic_values.tower
-@@ -212,7 +212,13 @@ fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
-         var step82 = sem_name(value);
-         var step84 = sem_cat(c, sem_cat(c, "Unknown field '", step82), "' in '");
-         if !sem_ok(c) { return default; }
--        var step87 = sem_cat(c, sem_name(sem_get(parent.record)), "'");
-+        var suggestion = sem_suggestion_begin(step82);
-+        foreach(var field in fields) {
-+            var spelling = sem_name(sem_get(field));
-+            var distance = sem_suggestion_closer(&suggestion, spelling);
-+            if distance <= suggestion.limit { sem_suggestion_take(&suggestion, spelling, distance); }
-+        }
-+        var step87 = sem_cat(c, sem_name(sem_get(parent.record)), sem_cat(c, "'", sem_suggestion_text(c, &suggestion)));
-         if !sem_ok(c) { return default; }
-         sem_fail(c, n, sem_cat(c, step84, step87));
-         return n;
-@@ -1198,7 +1204,7 @@ fn sem_call(c: SemanticContext*, n: void*): void* {
-     if value.binding == null {
-         var step51 = sem_cat(c, "Unknown function '", name);
-         if !sem_ok(c) { return default; }
--        var step52 = sem_cat(c, step51, "'");
-+        var step52 = sem_cat(c, step51, sem_cat(c, "'", sem_suggest_callable(c, step3, name)));
-         if !sem_ok(c) { return default; }
-         sem_fail(c, n, step52);
-         return n;
-diff --git a/scaffolding/tests/semantic_invalid/suggest_field.expected b/scaffolding/tests/semantic_invalid/suggest_field.expected
-new file mode 100644
-index 0000000000000000000000000000000000000000..f3349d06a09961e3289f873d333ffee611271e3b
---- /dev/null
-+++ b/scaffolding/tests/semantic_invalid/suggest_field.expected
-@@ -0,0 +1 @@
-+Unknown field 'hieght' in 'Box'; did you mean 'height'?
-\ No newline at end of file
-diff --git a/scaffolding/tests/semantic_invalid/suggest_field.tower b/scaffolding/tests/semantic_invalid/suggest_field.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..db3e8c18daec95b9c2633efe3e4c458d1aa2548d
---- /dev/null
-+++ b/scaffolding/tests/semantic_invalid/suggest_field.tower
-@@ -0,0 +1,5 @@
-+import tower;
-+
-+struct Box { width: i32; height: i32; }
-+var box: Box = { width: 1, height: 2 };
-+print(box.hieght);
-diff --git a/scaffolding/tests/semantic_invalid/suggest_function.expected b/scaffolding/tests/semantic_invalid/suggest_function.expected
-new file mode 100644
-index 0000000000000000000000000000000000000000..c84507152f1077db7c4a4b462c16f52b05ca87c8
---- /dev/null
-+++ b/scaffolding/tests/semantic_invalid/suggest_function.expected
-@@ -0,0 +1 @@
-+Unknown function 'compute_totl'; did you mean 'compute_total'?
-\ No newline at end of file
-diff --git a/scaffolding/tests/semantic_invalid/suggest_function.tower b/scaffolding/tests/semantic_invalid/suggest_function.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..7d5b27d537164381f5dbe050b222fc9f9ba7e593
---- /dev/null
-+++ b/scaffolding/tests/semantic_invalid/suggest_function.tower
-@@ -0,0 +1,4 @@
-+import tower;
-+
-+fn compute_total(n: i32): i32 { return n * 2; }
-+print(compute_totl(3));
-diff --git a/scaffolding/tests/semantic_invalid/suggest_local.expected b/scaffolding/tests/semantic_invalid/suggest_local.expected
-new file mode 100644
-index 0000000000000000000000000000000000000000..a324d673abaaaf8b758d0b85a829c01d0368ecdf
---- /dev/null
-+++ b/scaffolding/tests/semantic_invalid/suggest_local.expected
-@@ -0,0 +1 @@
-+Unknown local 'countr'; did you mean 'counter'?
-\ No newline at end of file
-diff --git a/scaffolding/tests/semantic_invalid/suggest_local.tower b/scaffolding/tests/semantic_invalid/suggest_local.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..647a0028eaf80fb2fe39590e5992b23b33595ec8
---- /dev/null
-+++ b/scaffolding/tests/semantic_invalid/suggest_local.tower
-@@ -0,0 +1,4 @@
-+import tower;
-+
-+var counter: i32 = 4;
-+print(countr + 1);
-diff --git a/scaffolding/tests/semantic_invalid/suggest_type.expected b/scaffolding/tests/semantic_invalid/suggest_type.expected
-new file mode 100644
-index 0000000000000000000000000000000000000000..0c9ccfdc4cda76f0e9fec18b2800a5f3e6dbed33
---- /dev/null
-+++ b/scaffolding/tests/semantic_invalid/suggest_type.expected
-@@ -0,0 +1 @@
-+Unknown type 'usise'; did you mean 'usize'?
-\ No newline at end of file
-diff --git a/scaffolding/tests/semantic_invalid/suggest_type.tower b/scaffolding/tests/semantic_invalid/suggest_type.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..a2878c839ba51dd6f04aeb16dec2afd6a19979a1
---- /dev/null
-+++ b/scaffolding/tests/semantic_invalid/suggest_type.tower
-@@ -0,0 +1,4 @@
-+import tower;
-+
-+// usize reaches this module through the tower and foundation preludes.
-+var count: usise = 3;
-diff --git a/scaffolding/tests/semantic_port_cases/diagnostics_test.tower b/scaffolding/tests/semantic_port_cases/diagnostics_test.tower
-index f285f53b9881751cf8b71dd5bbf4e0350718177d..0fa2bd43639465428a635a3e27651ad172a4de07 100644
---- a/scaffolding/tests/semantic_port_cases/diagnostics_test.tower
-+++ b/scaffolding/tests/semantic_port_cases/diagnostics_test.tower
-@@ -20,4 +20,8 @@ test() {
-     expect_invalid("enum_operation", 61, true);
-     expect_invalid("enum_address", 53, true);
-     expect_invalid("enum_index", 77, true);
-+    expect_invalid("suggest_function", 69, true);
-+    expect_invalid("suggest_local", 43, true);
-+    expect_invalid("suggest_type", 98, true);
-+    expect_invalid("suggest_field", 101, true);
+ fn sem_suggest_value(c: SemanticContext*, node: void*, name: u8*): u8* {
+     var s = sem_suggestion_begin(name);
+     sem_suggest_scopes(c, &s);
+-    sem_suggest_table(c, &s, c.globals, sem_owner(c, node), false);
++    var owner = sem_owner(c, node);
++    sem_suggest_table(c, &s, c.globals, owner, false);
++    var tables: SemanticTable*[1] = {c.globals};
++    sem_suggest_aliased(c, &s, &tables[0], countof(tables), owner);
+     return sem_suggestion_text(c, &s);
  }
+ 
+ fn sem_suggest_type(c: SemanticContext*, node: void*, name: u8*): u8* {
+     var s = sem_suggestion_begin(name);
+-    sem_suggest_table(c, &s, c.types, sem_owner(c, node), true);
++    var owner = sem_owner(c, node);
++    sem_suggest_table(c, &s, c.types, owner, true);
++    var tables: SemanticTable*[1] = {c.types};
++    sem_suggest_aliased(c, &s, &tables[0], countof(tables), owner);
+     return sem_suggestion_text(c, &s);
+ }
+ 

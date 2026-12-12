@@ -6,7 +6,13 @@ with the platform `sha256sum` command and returns the compiler path. There is
 no installer, unpacking step, bootstrap cache or Python dependency on this path.
 `TOWER_BOOTSTRAP_COMPILER` remains an explicit development override.
 
-The Linux x64 development pin suggests the closest visible spelling for an
+The Linux x64 development pin also suggests the qualified spelling of a
+name an aliased import binds. Two successive LLVM 19 builds produced
+identical distributions, and a clean successor built by the packaged pin
+matched them. The compiler SHA-256 is
+`bbcde47f14f6cbb91de9423f72c8940e2171184371add0d86a2f3308a66b603a`.
+
+The preceding Linux x64 development pin suggests the closest visible spelling for an
 unknown function, local, type or field. Two successive LLVM 19 builds
 produced identical distributions, and a clean successor built by the
 packaged pin matched them. The compiler SHA-256 is

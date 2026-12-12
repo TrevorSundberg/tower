@@ -219080,3 +219080,16 @@ both pointer widths and with LLVM:
 fixture's message changes. The other 41 assertions of unknown names match
 substrings or name nothing close. The `semantics`, `core-static`,
 `forward-references` and `editor` execution suites pass.
+
+### Qualified suggestions for aliased imports
+
+Implemented on 2026-12-12: when an unknown function, value or type has no
+close visible spelling, but a module imported with an alias binds that
+exact name, the diagnostic suggests the qualified spelling:
+`Unknown function 'helper'; did you mean 'left.helper'?` after
+`import left.tools as left;`. Close spellings still come first.
+
+Evidence: the open-imports module test now expects that message for
+`twins/alias_hidden.tower`. It and the selected-import and callable
+visibility tests pass with a Wasm compiler built from the tree, and the
+four suggestion fixtures keep their messages.
