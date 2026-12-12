@@ -218721,3 +218721,35 @@ names and rules of a root, a literal token, a list, its items and tokens,
 an object's members, and the same answers through `comptime`. The other 30
 programs that use syntax handles print the same output with identical
 Foundation. The `docs/tower.md` example runs under both interpreters.
+
+### A library copy of captured syntax
+
+Implemented on 2026-12-12: `library.syntax_snapshot` (a builtin module)
+defines `SyntaxSnapshot`. Each record holds a handle, a capture name, a rule,
+leaf token text, a source span and ordered children. The module provides:
+
+- `syntax_snapshot(h)`, which copies an entity and its descendants in a
+  stage through `syntax()`, `h[i]` and `syntax_info`;
+- `syntax_snapshot_member`, which finds a child by capture name;
+- `syntax_snapshot_narrow` and `syntax_snapshot_is`, which follow unit
+  productions, one child with the same span, as `is` and narrowing do.
+
+A program obtains the snapshot as `comptime(syntax_snapshot(h))`.
+Relocation keeps it in static storage, and only stages run the copy, so it
+adds no run-time lookups. No compiler code changed.
+
+Evidence: the [staged copy fixture](../scaffolding/tests/syntax_snapshot_graph.tower)
+now uses the module. Graph, Fast and a native executable print `816123`,
+`true`, `3`, `3`, `6313`, `true`, `true` and `30`. The last value checks
+the run-time narrowing: the first item is a `Number` through its
+`SnapshotValue` unit production, the list record has no rule, and the
+narrowed string's span is three bytes. The program keeps four lookups with
+rows, for its run-time queries, and ten row-less traps. The snapshot
+execution test passes `core-static`, and the `docs/tower.md` example runs
+under both interpreters.
+
+Limit: a list of 3,000 numbers copies, which is 6,002 records. At 4,000
+numbers the stage expression reports `Foundation component memory budget
+exceeded`, because every address in the relocated records (handle, name,
+rule, text and children) becomes its own startup store. The proposed static
+target data for relocated storage removes those stores.

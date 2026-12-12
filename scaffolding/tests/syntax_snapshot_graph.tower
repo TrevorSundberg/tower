@@ -1,5 +1,6 @@
 import tower;
 import library.reflection;
+import library.syntax_snapshot;
 
 // A stage copies a capture into ordinary storage, and relocation makes the
 // copy the program's run-time snapshot. Only stages call the copy, so its
@@ -7,47 +8,21 @@ import library.reflection;
 parse SnapshotValue = String | Number | '[' $items:SnapshotValue* ']';
 parse CoreSyntaxCapture |= 'snapshot_value' '(' $tree:SnapshotValue ')';
 
-// One record per parser entity: its capture name and rule, token text for a
-// leaf, ordered children otherwise.
-struct SnapshotNode { handle: syntax(); name: u8*; rule: u8*; text: u8*; children: SnapshotNode*; count: usize; }
-
-fn snapshot_into(node: SnapshotNode*, h: syntax()): void {
-    var count = syntax_info(h).child_count;
-    node.handle = h;
-    node.name = syntax_info(h).name;
-    node.rule = syntax_info(h).rule;
-    node.count = count;
-    node.text = null;
-    node.children = null;
-    if count == 0 {
-        node.text = syntax_info(h).text;
-        return;
-    }
-    node.children = alloc(SnapshotNode, count);
-    for (var i = 0 .. count) { snapshot_into(&node.children[i], h[i]); }
-}
-
-fn snapshot(h: syntax()): SnapshotNode* {
-    var root = alloc(SnapshotNode, 1);
-    snapshot_into(root, h);
-    return root;
-}
-
-fn leaves(node: SnapshotNode*): usize {
+fn leaves(node: SyntaxSnapshot*): usize {
     if node.count == 0 { return 1; }
     var total: usize = 0;
     for (var i = 0 .. node.count) { total += leaves(&node.children[i]); }
     return total;
 }
 
-fn records(node: SnapshotNode*): usize {
+fn records(node: SyntaxSnapshot*): usize {
     var total: usize = 1;
     for (var i = 0 .. node.count) { total += records(&node.children[i]); }
     return total;
 }
 
 // Appends the digit of each number leaf, in source order.
-fn digits(node: SnapshotNode*, value: usize*): void {
+fn digits(node: SyntaxSnapshot*, value: usize*): void {
     if node.count == 0 {
         var c = node.text[0];
         if c >= 48 && c <= 57 { *value = *value * 10 + convert(usize, c - 48); }
@@ -56,28 +31,14 @@ fn digits(node: SnapshotNode*, value: usize*): void {
     for (var i = 0 .. node.count) { digits(&node.children[i], value); }
 }
 
-fn same(a: u8*, b: u8*): bool {
-    var i: usize = 0;
-    while a[i] != 0 && a[i] == b[i] { i++; }
-    return a[i] == b[i];
-}
-
-// The child stored under a capture name, as `h.name` reads it during a stage.
-fn member(node: SnapshotNode*, name: u8*): SnapshotNode* {
-    for (var i = 0 .. node.count) {
-        if same(node.children[i].name, name) { return &node.children[i]; }
-    }
-    return null;
-}
-
-fn rules(node: SnapshotNode*, rule: u8*): usize {
-    var total: usize = same(node.rule, rule) ? 1 : 0;
+fn rules(node: SyntaxSnapshot*, rule: u8*): usize {
+    var total: usize = syntax_snapshot_same(node.rule, rule) ? 1 : 0;
     for (var i = 0 .. node.count) { total += rules(&node.children[i], rule); }
     return total;
 }
 
 var captured = snapshot_value([1 [2 3] "x"]);
-var tree = comptime(snapshot(captured));
+var tree = comptime(syntax_snapshot(captured));
 
 // Eight token leaves in sixteen records, holding the numbers 1, 2 and 3.
 fn graph_checks(): usize {
@@ -92,13 +53,29 @@ fn identity_checks(): bool { return tree.handle == captured && tree.children[0].
 // Six values, three numbers and a string; the root has no name in its
 // capture, and `items` holds the three outer values.
 fn label_checks(): usize {
-    var items = member(tree, "items");
-    var root = same(tree.name, "") && same(tree.rule, "SnapshotValue") && same(tree.children[0].rule, "");
+    var items = syntax_snapshot_member(tree, "items");
+    var root = syntax_snapshot_same(tree.name, "") && syntax_snapshot_same(tree.rule, "SnapshotValue")
+        && syntax_snapshot_same(tree.children[0].rule, "") && syntax_snapshot_member(tree, "missing") == null;
     if items == null || !root { return 0; }
     return rules(tree, "SnapshotValue") * 1000 + rules(tree, "Number") * 100 + rules(tree, "String") * 10 + items.count;
+}
+
+// Rule tests follow unit productions as `is` does: the first item is a value
+// whose unit production is a number, and the list itself has no rule. The
+// narrowed string keeps its quotes in its span.
+fn narrowing_checks(): usize {
+    var items = syntax_snapshot_member(tree, "items");
+    var first = &items.children[0];
+    var tests = syntax_snapshot_is(first, "Number") && syntax_snapshot_is(first, "SnapshotValue")
+        && !syntax_snapshot_is(first, "String") && !syntax_snapshot_is(items, "SnapshotValue");
+    var text = syntax_snapshot_narrow(&items.children[2], "String");
+    if !tests || text == null || syntax_snapshot_narrow(first, "String") != null { return 0; }
+    return (text.end - text.start) * 10 + syntax_snapshot_narrow(first, "Number").count;
 }
 
 // The queries run-time code makes, so the lookups with rows.
 fn root_children(): usize { return syntax_info(captured).child_count; }
 
-fn runtime_labels(): bool { return same(syntax_info(captured).rule, "SnapshotValue") && same(syntax_info(captured[1]).name, "items"); }
+fn runtime_labels(): bool {
+    return syntax_snapshot_same(syntax_info(captured).rule, "SnapshotValue") && syntax_snapshot_same(syntax_info(captured[1]).name, "items");
+}

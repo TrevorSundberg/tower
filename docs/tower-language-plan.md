@@ -1039,14 +1039,19 @@ rule. The fixture's copy keeps both, so run-time code finds `items` by
 name and counts six `SnapshotValue` records, three `Number` and one `String`
 without a handle.
 
+Implemented, December 2026: `library.syntax_snapshot` provides the copy.
+`comptime(syntax_snapshot(h))` returns a `SyntaxSnapshot*` with each record's
+handle, name, rule, leaf text, source span and ordered children.
+`syntax_snapshot_member` finds a child by capture name, and
+`syntax_snapshot_is` and `syntax_snapshot_narrow` follow unit productions
+(one child with the same span) as `is` and narrowing do. The fixture now uses
+the module, and its run-time narrowing agrees with the parser's.
+
 Proposed, in order:
 
-1. Provide the copy and its run-time accessors (child, member by name,
-   text, rule) in a library module, so programs obtain a snapshot with
-   `comptime(syntax_snapshot(h))` instead of writing the walker.
-2. Emit relocated storage as static target data instead of startup stores
+1. Emit relocated storage as static target data instead of startup stores
    and fills, which a large snapshot needs.
-3. Later, an ECS-shaped layout (entities, ordered edges and component
+2. Later, an ECS-shaped layout (entities, ordered edges and component
    columns) when other graphs, not only syntax, need the same materialized
    form.
 

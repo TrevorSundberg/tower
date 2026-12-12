@@ -361,6 +361,28 @@ Only queries that run-time code can reach get lookups. A function that only
 `comptime` stages call, such as one that copies a capture into ordinary
 storage, adds no rows; its queries trap if a compiler client runs it after
 compilation.
+
+`library.syntax_snapshot` makes that copy. `comptime(syntax_snapshot(h))`
+returns a `SyntaxSnapshot*` tree with one record per parser entity. Each
+record holds its handle, capture name, rule, leaf token text, source span and
+ordered children. Relocation keeps the tree in the program's static storage,
+so run-time code reads it with no parser and no generated lookups. Stored
+handles still compare equal to the program's captures.
+`syntax_snapshot_member` finds a child by capture name. `syntax_snapshot_is`
+and `syntax_snapshot_narrow` follow unit productions, one child with the
+same span, as `is` and an expected `syntax(Rule)` do. Each address in the
+copy becomes a store when the program starts, so a list of a few thousand
+items reaches the compiler's Foundation memory budget, reported at the stage.
+
+```tower
+import library.syntax_snapshot;
+var doc: syntax(JsonObject) = {"a": {"bcd": 7}};
+var copy = comptime(syntax_snapshot(doc));
+var value = syntax_snapshot_member(copy, "value");       // the JsonTree record
+var inner = syntax_snapshot_narrow(value, "JsonObject"); // its nested object
+var key = syntax_snapshot_member(inner, "key").text;     // "\"bcd\""
+var tree = syntax_snapshot_is(value, "JsonTree");        // true
+```
 Text lookups keep one branch per row, because each answer is its own
 zero-terminated literal; a capture whose text lookups exceed the compiler's
 node budget is reported at the capture. During `comptime`, each read of a

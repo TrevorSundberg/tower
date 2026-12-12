@@ -106,6 +106,7 @@ library/script_watch.tower
 library/sha256.tower
 library/stack.tower
 library/storage.tower
+library/syntax_snapshot.tower
 library/target_artifact.tower
 library/temporal_file.tower
 library/temporal_file_pair.tower
