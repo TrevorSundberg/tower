@@ -218989,3 +218989,32 @@ the same, apart from one install path. The formatted source of 625 sampled
 repository files was the same. `core-static` and the byte literal fixture
 pass. Compiling the `parser_work` unit went from 37,483,785,799 to
 37,400,324,266 instructions (-0.22%).
+
+### Addresses returned as integers from a stage
+
+Found on 2026-12-12 while checking which values cannot cross a stage:
+`comptime(f())` with `fn f(): usize { var p = alloc(i32, 1); return
+bits(usize, p); }` compiled and ran without a diagnostic. The same held for
+such an integer in a record field and for a literal's address. The program
+received the interpreter's address, a number that describes no storage it
+has. Stage storage was already rejected after an address was converted;
+the result value was not.
+
+Implemented: when an explicit stage has converted an address to an integer,
+an integer leaf of its result whose value lies in a live allocation or a
+literal of that evaluation is reported at the stage. The message is
+`Compile-time result holds an address converted to an integer; return the
+pointer, or an offset from it, instead`. Stack addresses are not checked,
+because they are small numbers that ordinary integers share. Optional
+known-value inference is unaffected; it already leaves such calls to run
+time.
+
+Evidence: the scalar, record-field and literal forms are reported. The
+difference of two addresses (8), a hash of an address and an unrelated
+large integer in an exposing stage keep their values, and a run-time call
+of the same function is unchanged. The
+[exposed address fixture](../scaffolding/tests/semantic_invalid/comptime_exposed_address.tower)
+joins the compile-time Node test's stage rejections (portable and LLVM,
+both widths) and the native fixture diagnostics. With the check disabled,
+the Node case fails. All 110 programs that use `comptime` compile to the same
+Foundation, diagnostics and exit status.

@@ -688,6 +688,14 @@ fn sem_evaluation_value(c: SemanticContext*, result: SemanticEvaluation*, node: 
         if value.constant { sem_staged_reference(c, result, node, bits_value); }
         return;
     }
+    // Relocation gives the evaluator's storage other addresses, so an integer
+    // made from one of its addresses would describe a layout the program never
+    // has. Optional inference leaves such calls to run time instead.
+    if !result.inferred && invocation.context.address_exposed && value.type.pointers == 0
+        && semantic_integer(&value.type) && sem_staged_evaluator_address(result, bits_value) {
+        sem_fail(c, result.subject, "Compile-time result holds an address converted to an integer; return the pointer, or an offset from it, instead");
+        return;
+    }
     value.bits = bits_value;
     if value.type.scalar == SType && value.type.pointers == 0 {
         if !interpreter_type_result(invocation, bits_value, &value.element, value.start) { return; }

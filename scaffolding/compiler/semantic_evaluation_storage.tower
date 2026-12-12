@@ -60,6 +60,16 @@ fn sem_staged_copy(result: SemanticEvaluation*, address: u64): IMStagedCopy* {
     return low < copies.length && copies.data[low].address == address ? &copies.data[low] : null;
 }
 
+// Whether a value names a live allocation or literal of this evaluation, as
+// an address converted to an integer does. Stack addresses are small numbers
+// that ordinary integers share, so only heap and literal addresses count.
+fn sem_staged_evaluator_address(result: SemanticEvaluation*, address: u64): bool {
+    if address < convert(u64, InterpreterStackBytes) { return false; }
+    var extent: IMEntry = default;
+    if address >= convert(u64, InterpreterHeapBytes) { return sem_staged_extent(&result.invocation.state.allocations, address, &extent); }
+    return sem_staged_extent(&result.invocation.context.heap_extents, address, &extent);
+}
+
 // Each live allocation or literal reached from the result becomes one object,
 // whatever path first reaches it. Returns its storage index plus one.
 fn sem_staged_object(c: SemanticContext*, result: SemanticEvaluation*, address: u64): usize {

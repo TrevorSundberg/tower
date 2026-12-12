@@ -1,0 +1,8 @@
+import rejection_observation;
+
+test() {
+    var error = rejection_message("comptime_exposed_address.tower");
+    defer free(error);
+    assert(stage_error_offset() == 251, "Unexpected source byte offset");
+    assert(rejection_equal(error, "Compile-time result holds an address converted to an integer; return the pointer, or an offset from it, instead"), error);
+}

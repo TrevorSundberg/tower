@@ -177,7 +177,7 @@ for (const name of [
  'decltype_field_cycle', 'decltype_generic_header_cycle', 'decltype_layout_cycle', 'decltype_type_field_cycle',
  'decltype_aggregate_operator', 'aggregate_inferred_copy', 'decltype_body_runtime', 'decltype_body_comptime',
  'decltype_unknown', 'comptime_cycle', 'comptime_defer_cycle', 'comptime_return', 'comptime_output',
- 'comptime_uninitialized', 'comptime_dead_pointer', 'comptime_fuel', 'comptime_generic_selected',
+ 'comptime_uninitialized', 'comptime_dead_pointer', 'comptime_exposed_address', 'comptime_fuel', 'comptime_generic_selected',
  'inference_alias_invalid', 'declaration_index_cycle', 'declaration_index_type',
 ]) {
  for (const backend of ['portable', 'LLVM']) {

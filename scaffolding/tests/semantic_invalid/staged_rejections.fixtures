@@ -17,6 +17,7 @@ comptime_return
 comptime_output
 comptime_uninitialized
 comptime_dead_pointer
+comptime_exposed_address
 comptime_fuel
 comptime_generic_selected
 inference_alias_invalid

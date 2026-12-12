@@ -949,8 +949,10 @@ buffer, literals, callbacks and captured members.
 
 Diagnosed at the stage expression: a local of the finished evaluation, freed
 storage, an address in non-pointer data, a pointer field with bytes that were
-not stored as an address, an address inside a scalar or padding, and storage
-after the stage converted an address to an integer. Optional known-value
+not stored as an address, an address inside a scalar or padding, storage
+after the stage converted an address to an integer, and a result integer
+that is a live allocation's or literal's address after such a conversion.
+Optional known-value
 inference keeps the non-relocatable pointer diagnostic. Relocated storage is
 static and writable; the program must not free it. The 4 MiB module storage
 limit and the 1,048,576-element array limit apply at the stage expression.

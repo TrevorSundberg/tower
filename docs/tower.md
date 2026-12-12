@@ -556,7 +556,11 @@ The stage expression reports an address that cannot be relocated. That
 includes a local of the finished evaluation, freed storage, an address
 stored in non-pointer data, pointer bytes not written as an address, an
 address inside a scalar or padding, and storage whose address the stage
-converted to an integer.
+converted to an integer. A result integer that is itself such an address,
+as `bits(usize, p)` for a stage allocation or literal, is also reported:
+`Compile-time result holds an address converted to an integer; return the
+pointer, or an offset from it, instead`. The difference of two addresses
+and other integers keep their values.
 
 A later stage can read relocated storage. It sees the storage's initial
 contents, because every stage runs before any run-time code. Addresses

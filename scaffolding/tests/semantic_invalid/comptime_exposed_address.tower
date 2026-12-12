@@ -1,0 +1,5 @@
+import tower;
+// Relocation gives the stage's storage other addresses, so returning one as
+// an integer would describe a layout the program never has.
+fn address_bits(): usize { var p = alloc(i32, 1); p[0] = 7; return bits(usize, p); }
+var exposed = comptime(address_bits());

@@ -78,6 +78,10 @@ test() {
 }
 
 test() {
+    check_fixture_rejection("tests/semantic_invalid/comptime_exposed_address.tower", "comptime_exposed_address.expected", 251, 5, 15);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/comptime_fuel.tower", "comptime_fuel.expected", 57, 3, 14);
 }
 

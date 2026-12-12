@@ -1,0 +1,1 @@
+Compile-time result holds an address converted to an integer; return the pointer, or an offset from it, instead

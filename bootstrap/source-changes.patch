@@ -1,215 +1,100 @@
-diff --git a/scaffolding/compiler/format_source.tower b/scaffolding/compiler/format_source.tower
-index 7300b9372718b19c09bdc7980a2e4e02992939f6..acea46296d5646c45f516caa38fa4c71ebd78eb9 100644
---- a/scaffolding/compiler/format_source.tower
-+++ b/scaffolding/compiler/format_source.tower
-@@ -110,7 +110,7 @@ fn format_symbolic(source: u8*, start: usize, end: usize): bool {
- // and so do dereferences, as in `**p`; formatting re-parses its result.
- fn format_merges(source: u8*, previous: FormatToken*, entry: FormatToken*): bool {
-     var last = source[previous.end - 1];
--    return last == source[entry.start] && last != *"*";
-+    return last == source[entry.start] && last != b'*';
- }
- 
- fn format_operator_leaf(f: FormatEngine*, entity: void*, source: u8*): bool {
-@@ -162,8 +162,8 @@ fn format_word_end(source: u8*, previous: FormatToken*): bool {
-     if format_token_is(source, previous, "for") || format_token_is(source, previous, "foreach")
-         || format_token_is(source, previous, "while") || format_token_is(source, previous, "if")
-         || format_token_is(source, previous, "match") || format_token_is(source, previous, "return") { return false; }
--    return last == *")" || last == *"]" || last == *"_" || last >= *"0" && last <= *"9"
--        || last >= *"a" && last <= *"z" || last >= *"A" && last <= *"Z";
-+    return last == b')' || last == b']' || last == b'_' || last >= b'0' && last <= b'9'
-+        || last >= b'a' && last <= b'z' || last >= b'A' && last <= b'Z';
- }
- 
- fn format_child_named(entity: void*, index: usize, name: u8*): bool {
-diff --git a/scaffolding/compiler/semantic_call_inference.tower b/scaffolding/compiler/semantic_call_inference.tower
-index 7547068fae1aa3a4c1f1033f96b2d2efceedbf59..a15f4c12e52b9a74515be1d01e684ef7cb602a04 100644
---- a/scaffolding/compiler/semantic_call_inference.tower
-+++ b/scaffolding/compiler/semantic_call_inference.tower
-@@ -244,7 +244,7 @@ fn sem_infer_contextual(c: SemanticContext*, argument: void*): bool {
-     var text = sem_tokens(c, sem_surface_unwrap(argument));
-     if !sem_ok(c) { return default; }
-     // bool/string have intrinsic types; integer literals and null use peers.
--    return !sem_equal(text, "true") && !sem_equal(text, "false") && text[0] != 34 && text[0] != 39;
-+    return !sem_equal(text, "true") && !sem_equal(text, "false") && text[0] != b'"' && text[0] != b'\'';
- }
- 
- // Bindings are ordinary FoundationType copies in query-local scratch. Serial
-diff --git a/scaffolding/compiler/semantic_declarations.tower b/scaffolding/compiler/semantic_declarations.tower
-index 4b05166cabfe9cb3df23feed88da391f92994d0a..32cbb86c2b793d8dd68e3199151e31f0b50b0e56 100644
---- a/scaffolding/compiler/semantic_declarations.tower
-+++ b/scaffolding/compiler/semantic_declarations.tower
-@@ -285,7 +285,7 @@ fn sem_declaration_type_projection(c: SemanticContext*, node: void*, depth: usiz
-         var tail = sem_tokens(c, sem_member(node, "right"));
-         if !sem_ok(c) { return default; }
-         for(var i: usize = 0; tail[i] != 0; i++) {
--            if tail[i] != *"*" { return null; }
-+            if tail[i] != b'*' { return null; }
-             pointers++;
-         }
+diff --git a/scaffolding/compiler/semantic_evaluation.tower b/scaffolding/compiler/semantic_evaluation.tower
+index de62404c9f108cad25b097262bee21d0667f5ab8..23e5c30297304e4c78f4ac2b38a267cffc23cc09 100644
+--- a/scaffolding/compiler/semantic_evaluation.tower
++++ b/scaffolding/compiler/semantic_evaluation.tower
+@@ -688,6 +688,14 @@ fn sem_evaluation_value(c: SemanticContext*, result: SemanticEvaluation*, node:
+         if value.constant { sem_staged_reference(c, result, node, bits_value); }
+         return;
      }
-diff --git a/scaffolding/compiler/semantic_support.tower b/scaffolding/compiler/semantic_support.tower
-index 6df3ec13b7fdf2a04a7ff436f342c1cc7f1843c1..180b07c6f022f0d7368ed1a63d1f874ac0b87d32 100644
---- a/scaffolding/compiler/semantic_support.tower
-+++ b/scaffolding/compiler/semantic_support.tower
-@@ -611,7 +611,7 @@ fn sem_identifier(c: SemanticContext*, n: void*): u8* {
++    // Relocation gives the evaluator's storage other addresses, so an integer
++    // made from one of its addresses would describe a layout the program never
++    // has. Optional inference leaves such calls to run time instead.
++    if !result.inferred && invocation.context.address_exposed && value.type.pointers == 0
++        && semantic_integer(&value.type) && sem_staged_evaluator_address(result, bits_value) {
++        sem_fail(c, result.subject, "Compile-time result holds an address converted to an integer; return the pointer, or an offset from it, instead");
++        return;
++    }
+     value.bits = bits_value;
+     if value.type.scalar == SType && value.type.pointers == 0 {
+         if !interpreter_type_result(invocation, bits_value, &value.element, value.start) { return; }
+diff --git a/scaffolding/compiler/semantic_evaluation_storage.tower b/scaffolding/compiler/semantic_evaluation_storage.tower
+index 2305bac0e470a7ee1cbef301ec21446dd9881acf..c57ef4635480bcb7acd6f77ee816ace0ada7acbe 100644
+--- a/scaffolding/compiler/semantic_evaluation_storage.tower
++++ b/scaffolding/compiler/semantic_evaluation_storage.tower
+@@ -60,6 +60,16 @@ fn sem_staged_copy(result: SemanticEvaluation*, address: u64): IMStagedCopy* {
+     return low < copies.length && copies.data[low].address == address ? &copies.data[low] : null;
  }
  
- // A byte literal's token: b, then a quoted body. No identifier holds a quote.
--fn sem_byte_literal_text(text: u8*): bool { return text[0] == *"b" && text[1] == 39; }
-+fn sem_byte_literal_text(text: u8*): bool { return text[0] == b'b' && text[1] == b'\''; }
- 
- fn sem_literal(c: SemanticContext*, n: void*): bool {
-     // Rich expressions can start with digits or '-'; that does not make the
-@@ -649,7 +649,7 @@ fn sem_literal(c: SemanticContext*, n: void*): bool {
-     }
-     var text = sem_token_text(c, n);
-     if text == null { return false; }
--    var step3 = sem_equal(text, "true") || sem_equal(text, "false") || sem_equal(text, "null") || text[0] == 39 || text[0] == 34 || text[0] == 45 || text[0] >= 48 && text[0] <= 57;
-+    var step3 = sem_equal(text, "true") || sem_equal(text, "false") || sem_equal(text, "null") || text[0] == b'\'' || text[0] == b'"' || text[0] == b'-' || text[0] >= b'0' && text[0] <= b'9';
-     return step3 || sem_byte_literal_text(text);
++// Whether a value names a live allocation or literal of this evaluation, as
++// an address converted to an integer does. Stack addresses are small numbers
++// that ordinary integers share, so only heap and literal addresses count.
++fn sem_staged_evaluator_address(result: SemanticEvaluation*, address: u64): bool {
++    if address < convert(u64, InterpreterStackBytes) { return false; }
++    var extent: IMEntry = default;
++    if address >= convert(u64, InterpreterHeapBytes) { return sem_staged_extent(&result.invocation.state.allocations, address, &extent); }
++    return sem_staged_extent(&result.invocation.context.heap_extents, address, &extent);
++}
++
+ // Each live allocation or literal reached from the result becomes one object,
+ // whatever path first reaches it. Returns its storage index plus one.
+ fn sem_staged_object(c: SemanticContext*, result: SemanticEvaluation*, address: u64): usize {
+diff --git a/scaffolding/tests/semantic_invalid/comptime_exposed_address.expected b/scaffolding/tests/semantic_invalid/comptime_exposed_address.expected
+new file mode 100644
+index 0000000000000000000000000000000000000000..6c15b500abf5e725117d2d17ea5485714e1467a7
+--- /dev/null
++++ b/scaffolding/tests/semantic_invalid/comptime_exposed_address.expected
+@@ -0,0 +1 @@
++Compile-time result holds an address converted to an integer; return the pointer, or an offset from it, instead
+\ No newline at end of file
+diff --git a/scaffolding/tests/semantic_invalid/comptime_exposed_address.tower b/scaffolding/tests/semantic_invalid/comptime_exposed_address.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..0b5589702a5fc78c1bf7954b804c3cb1a585e6a5
+--- /dev/null
++++ b/scaffolding/tests/semantic_invalid/comptime_exposed_address.tower
+@@ -0,0 +1,5 @@
++import tower;
++// Relocation gives the stage's storage other addresses, so returning one as
++// an integer would describe a layout the program never has.
++fn address_bits(): usize { var p = alloc(i32, 1); p[0] = 7; return bits(usize, p); }
++var exposed = comptime(address_bits());
+diff --git a/scaffolding/tests/semantic_invalid/comptime_exposed_address_browser_test.tower b/scaffolding/tests/semantic_invalid/comptime_exposed_address_browser_test.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..8cfe81d28594945f6ca660d19cf696b6874798b8
+--- /dev/null
++++ b/scaffolding/tests/semantic_invalid/comptime_exposed_address_browser_test.tower
+@@ -0,0 +1,8 @@
++import rejection_observation;
++
++test() {
++    var error = rejection_message("comptime_exposed_address.tower");
++    defer free(error);
++    assert(stage_error_offset() == 251, "Unexpected source byte offset");
++    assert(rejection_equal(error, "Compile-time result holds an address converted to an integer; return the pointer, or an offset from it, instead"), error);
++}
+diff --git a/scaffolding/tests/semantic_invalid/staged_rejections.fixtures b/scaffolding/tests/semantic_invalid/staged_rejections.fixtures
+index f5f57c8a90c20bc97d4ad0c46f91b7b0379a5a28..af1d869eb059b5d939c06feaa5674db7ffb2d4a9 100644
+--- a/scaffolding/tests/semantic_invalid/staged_rejections.fixtures
++++ b/scaffolding/tests/semantic_invalid/staged_rejections.fixtures
+@@ -17,6 +17,7 @@ comptime_return
+ comptime_output
+ comptime_uninitialized
+ comptime_dead_pointer
++comptime_exposed_address
+ comptime_fuel
+ comptime_generic_selected
+ inference_alias_invalid
+diff --git a/scaffolding/tests/semantic_invalid/staged_rejections_test.tower b/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
+index 8b77dfe1dbcfc3df9a205c1a5121e8c9126b5791..8b3241091a4c42d17c7552f78c433627bbee2726 100644
+--- a/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
++++ b/scaffolding/tests/semantic_invalid/staged_rejections_test.tower
+@@ -77,6 +77,10 @@ test() {
+     check_fixture_rejection("tests/semantic_invalid/comptime_dead_pointer.tower", "comptime_dead_pointer.expected", 149, 4, 14);
  }
  
-diff --git a/scaffolding/compiler/semantic_syntax_values.tower b/scaffolding/compiler/semantic_syntax_values.tower
-index 62b346916cca808fc9bfa8e9723b3b29af563cb3..e40dae3756966ef4babfa92d1241936d01f6df49 100644
---- a/scaffolding/compiler/semantic_syntax_values.tower
-+++ b/scaffolding/compiler/semantic_syntax_values.tower
-@@ -28,7 +28,7 @@ extern fn syntax_revision_list_view(revision: FrontendRevision*, element: Syntax
- // A syntax type names a grammar rule or a lexer token of the revision, or a
- // list of either written with `*`: the node of a repeated capture.
- fn sem_syntax_view(revision: FrontendRevision*, name: u8*, length: usize): SyntaxRuleView* {
--    if length > 1 && name[length - 1] == *"*" {
-+    if length > 1 && name[length - 1] == b'*' {
-         return syntax_revision_list_view(revision, sem_syntax_view(revision, name, length - 1));
-     }
-     return syntax_revision_rule(revision, name, length) ?? syntax_revision_token_view(revision, name, length);
-@@ -56,7 +56,7 @@ fn sem_syntax_token(view: SyntaxRuleView*): bool {
- // A list view keeps its element view in place of productions.
- fn sem_syntax_list_element(view: SyntaxRuleView*): SyntaxRuleView* {
-     if view == null || view.count != 0 || view.alternatives == null || view.name_length < 2
--        || view.name[view.name_length - 1] != *"*" { return null; }
-+        || view.name[view.name_length - 1] != b'*' { return null; }
-     return bits(SyntaxRuleView*, view.alternatives);
++test() {
++    check_fixture_rejection("tests/semantic_invalid/comptime_exposed_address.tower", "comptime_exposed_address.expected", 251, 5, 15);
++}
++
+ test() {
+     check_fixture_rejection("tests/semantic_invalid/comptime_fuel.tower", "comptime_fuel.expected", 57, 3, 14);
  }
- 
-@@ -495,7 +495,7 @@ fn sem_syntax_member_rule(c: SemanticContext*, node: void*, rule: SyntaxRuleView
-     if problem == null && selected.literal { problem = "' captures literal text; capture a grammar rule instead"; }
-     if problem == null && child == null { problem = sem_cat(c, "' captures unknown syntax ", spelling); }
-     // A repeated capture is one parser node whose ordered children are its items.
--    if problem == null && selected.repetition != 0 && selected.repetition != *"?" {
-+    if problem == null && selected.repetition != 0 && selected.repetition != b'?' {
-         child = syntax_revision_list_view(sem_syntax_revision(c, node), child);
-         if child == null { problem = "' repeats an element without a list view"; }
-     }
-diff --git a/scaffolding/compiler/semantic_values.tower b/scaffolding/compiler/semantic_values.tower
-index bbc97004dfa6a20dd52b7b0f557f9b133983d3ef..0fa7bfef2e6eeefc98e1c4d5d02c5951f1f72890 100644
---- a/scaffolding/compiler/semantic_values.tower
-+++ b/scaffolding/compiler/semantic_values.tower
-@@ -463,10 +463,10 @@ fn sem_byte_literal(c: SemanticContext*, n: void*, text: u8*, value: FoundationN
-     var byte: u64 = 0;
-     for (var i: usize = 2; i + 1 < length; i++) {
-         var current = text[i];
--        if current == 92 && i + 2 < length {
-+        if current == b'\\' && i + 2 < length {
-             i++;
-             current = text[i];
--            current = current == *"n" ? 10 : current == *"r" ? 13 : current == *"t" ? 9 : current == *"0" ? 0 : current;
-+            current = current == b'n' ? b'\n' : current == b'r' ? b'\r' : current == b't' ? b'\t' : current == b'0' ? b'\0' : current;
-         }
-         byte = convert(u64, current);
-         bytes++;
-@@ -645,7 +645,7 @@ fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType
-                     sem_byte_literal(c, n, text, value, expected_type);
-                     return n;
-                 }
--                if text[0] == 39 || text[0] == 34 {
-+                if text[0] == b'\'' || text[0] == b'"' {
-                     value.kind = KString;
-                     var step66 = sem_type_new(c, SU8, 1, null);
-                     if !sem_ok(c) { return default; }
-@@ -659,20 +659,10 @@ fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType
-                             break;
-                         }
-                         var byte: u8 = text[i];
--                        if byte == 92 && i + 2 < length {
-+                        if byte == b'\\' && i + 2 < length {
-                             i++;
-                             byte = text[i];
--                            if byte == 110 {
--                                byte = 10;
--                            } else {
--                                if byte == 114 {
--                                    byte = 13;
--                                } else {
--                                    if byte == 116 {
--                                        byte = 9;
--                                    }
--                                }
--                            }
-+                            byte = byte == b'n' ? b'\n' : byte == b'r' ? b'\r' : byte == b't' ? b'\t' : byte;
-                         }
-                         sem_require(foundation_name_append(&value.name, byte));
-                         i++;
-diff --git a/scaffolding/compiler/syntax_reflection.tower b/scaffolding/compiler/syntax_reflection.tower
-index 1c3f40e580a33aaad29d7c186ca4afd9b9234fe3..6082903c7ca2beb97c206e672ad4b6b1792b633b 100644
---- a/scaffolding/compiler/syntax_reflection.tower
-+++ b/scaffolding/compiler/syntax_reflection.tower
-@@ -145,9 +145,9 @@ fn syntax_rule_listed(names: u8*, label: u8*): bool {
-     while names[i] != 0 {
-         var j: usize = 0;
-         while label[j] != 0 && names[i + j] == label[j] { j++; }
--        if label[j] == 0 && (names[i + j] == 0 || names[i + j] == *" ") { return true; }
--        while names[i] != 0 && names[i] != *" " { i++; }
--        if names[i] == *" " { i++; }
-+        if label[j] == 0 && (names[i + j] == 0 || names[i + j] == b' ') { return true; }
-+        while names[i] != 0 && names[i] != b' ' { i++; }
-+        if names[i] == b' ' { i++; }
-     }
-     return false;
- }
-@@ -171,10 +171,10 @@ fn syntax_token_listed(root: CapturedSyntax*, id: u32, names: u8*): bool {
- // A rule the grammar names. The parser's own productions for repetitions and
- // groups have labels that are not identifiers.
- fn syntax_named_rule(label: u8*): bool {
--    if label == null || label[0] == 0 || label[0] >= *"0" && label[0] <= *"9" { return false; }
-+    if label == null || label[0] == 0 || label[0] >= b'0' && label[0] <= b'9' { return false; }
-     for (var i: usize = 0; label[i] != 0; i++) {
-         var c = label[i];
--        if !(c >= *"a" && c <= *"z" || c >= *"A" && c <= *"Z" || c >= *"0" && c <= *"9" || c == *"_") { return false; }
-+        if !(c >= b'a' && c <= b'z' || c >= b'A' && c <= b'Z' || c >= b'0' && c <= b'9' || c == b'_') { return false; }
-     }
-     return true;
- }
-diff --git a/scaffolding/compiler/syntax_session_scan.tower b/scaffolding/compiler/syntax_session_scan.tower
-index 315592a35fdb17cd1354fba61cf75cf0c6ac5ea4..80f9078a7a189698a5b9d7ba1252704d4c691df4 100644
---- a/scaffolding/compiler/syntax_session_scan.tower
-+++ b/scaffolding/compiler/syntax_session_scan.tower
-@@ -139,7 +139,7 @@ fn syntax_session_spells(value: SyntaxSession*, start: usize, end: usize, text:
- }
- 
- fn syntax_session_identifier_byte(byte: u8): bool {
--    return byte >= *"a" && byte <= *"z" || byte >= *"A" && byte <= *"Z" || byte >= *"0" && byte <= *"9" || byte == *"_";
-+    return byte >= b'a' && byte <= b'z' || byte >= b'A' && byte <= b'Z' || byte >= b'0' && byte <= b'9' || byte == b'_';
- }
- 
- // `syntax(Rule, operand)` reads its operand with Rule. Where an expression may
-@@ -148,8 +148,8 @@ fn syntax_session_operand_ready(value: SyntaxSession*): bool {
-     if value.recognizer == null || value.pins.version == null || value.declaration { return false; }
-     // Most reads stop here: the next word, after spaces, is not `syntax`.
-     var at = value.cursor;
--    while at < value.source_length && (value.source[at] == *" " || value.source[at] == 9 || value.source[at] == 10 || value.source[at] == 13) { at++; }
--    if at < value.source_length && value.source[at] != *"/" {
-+    while at < value.source_length && (value.source[at] == b' ' || value.source[at] == 9 || value.source[at] == 10 || value.source[at] == 13) { at++; }
-+    if at < value.source_length && value.source[at] != b'/' {
-         if !syntax_session_spells(value, at, at + 6, "syntax")
-             || at + 6 < value.source_length && syntax_session_identifier_byte(value.source[at + 6]) { return false; }
-     }
-@@ -339,7 +339,7 @@ fn syntax_session_operand_tree(stream: ParserStream*, value: SyntaxSession*, nam
-         defer vector_dispose(&message);
-         var reason = parser_recognizer_get_error(bits(void*, recognizer));
-         var length = syntax_text_length(reason);
--        if length != 0 && reason[length - 1] == *"." { length--; }
-+        if length != 0 && reason[length - 1] == b'.' { length--; }
-         var middle = speculative ? " in this syntax(" : " in the operand of syntax(";
-         var after = speculative ? ") initializer" : ", ...)";
-         var known = bytes_assign_text(&message, reason, length) && bytes_append(&message, middle, syntax_text_length(middle))
