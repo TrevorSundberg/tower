@@ -16,6 +16,7 @@ import switchable_components;
 import ...host.memory;
 import ...host.work_portable;
 import ...library.entities;
+import ...library.intgine.entity_nodes;
 import ...library.entity_types;
 
 export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected objective finalizer", 1); }
@@ -44,26 +45,26 @@ var modes: CrudeGameMode[2] = {CrudeGameMode.DestroyTheGenerator, CrudeGameMode.
 var input = reference_trace("INTGINE_OBJECTIVE_INPUTS");
 var trace = reference_trace("INTGINE_OBJECTIVE_TRACE");
 var store = entity_store_create();
-var kinds: HealthKinds = {identity: register_component(CrudeEntityHandle, store), health: register_component(Health, store)};
+var health = register_component(Health, store);
 var owners = register_map_owners(store);
 for (var m: usize = 0; m < sizeof modes / sizeof modes[0]; ++m) {
     for (var i: usize = 0; i < sizeof cases / sizeof cases[0]; ++i) {
         var spec = &cases[i];
         var mode = modes[m];
         if input.write { observe(&input, &mode); observe(&input, spec); continue; }
-        var nodes: Entity*[4] = default;
-        var view: ObjectiveEntities = {nodes: &nodes[0], count: sizeof nodes / sizeof nodes[0], kinds: kinds, owners: owners};
-        var sim: Simulation(i32) = default;
-        simulation_initialize(&sim, view.count);
+        var sim: Simulation(SimulationNodes) = default;
+        simulation_initialize(&sim, 12);
+        sim.world = open_simulation_nodes(store);
+        sim.retire_entity = retire_simulation_node;
+        var kinds: HealthKinds = {identity: sim.world.identity, health: health};
+        var view: ObjectiveEntities = {nodes: &sim.world, kinds: kinds, owners: owners};
         var controller = crude_entity_store_create(&sim.entities);
         var source = crude_entity_id(convert(i32, controller.index), controller.generation);
         var session = match_defaults();
         session.game = mode; session.phase = MatchPhase.InRound; session.round = 0; session.start_frame = 5;
         for (var j: usize = 0; j < sizeof spec.team / sizeof spec.team[0]; ++j) {
             var handle = crude_entity_store_create(&sim.entities);
-            var node = entity_create(store);
-            nodes[handle.index] = node;
-            add_sim_component(node, kinds.identity, handle);
+            var node = bind_simulation_node(&sim.world, &sim.entities, handle);
             var mask = 1 << convert(i32, j);
             if (spec.flagged & mask) != 0 {
                 crude_entity_store_set_flags(&sim.entities, handle, mode == CrudeGameMode.Pylons ? CrudeEntityPylon : CrudeEntityGenerator);
@@ -76,11 +77,12 @@ for (var m: usize = 0; m < sizeof modes / sizeof modes[0]; ++m) {
             }
         }
         if i == 2 {
-            var bound = sim_component(nodes[1], kinds.identity);
+            var bound = sim_component(objective_bound_node(&sim.entities, view, 1), kinds.identity);
             ++bound.generation;
             if match_try_update_map_objective(&sim, source, &session, view) { trap("accepted stale objective", 1); }
             --bound.generation;
-            var short_view = view; short_view.count = 1;
+            var empty_index: SimulationNodes = {identity: kinds.identity, ..default};
+            var short_view = view; short_view.nodes = &empty_index;
             if match_try_update_map_objective(&sim, source, &session, short_view) || sim.events.count != 0 {
                 trap("short objective view emitted a result", 1);
             }
@@ -97,12 +99,49 @@ for (var m: usize = 0; m < sizeof modes / sizeof modes[0]; ++m) {
                 var wire = event_wire(&event); observe(&trace, &wire);
             }
         }
-        for (var j: usize = 1; j < view.count; ++j) { entity_release(nodes[j]); }
+        if i == 2 && mode == CrudeGameMode.Pylons {
+            for (var slot: usize = 1; slot <= 3; ++slot) {
+                var original = *sim_component(objective_bound_node(&sim.entities, view, slot), kinds.identity);
+                crude_entity_store_set_flags(&sim.entities, original, 0);
+            }
+            var old: CrudeEntityHandle = default;
+            while old.index < 9 {
+                old = crude_entity_store_create(&sim.entities);
+                bind_simulation_node(&sim.world, &sim.entities, old);
+            }
+            if sim.world.slots.capacity > sim.entities.capacity { trap("node index exceeded the world slot limit", 1); }
+            if reserve_simulation_node_slots(&sim.world, 13, 12) { trap("accepted a slot outside the world", 1); }
+            simulation_destroy(&sim, old);
+            var next = crude_entity_store_create(&sim.entities);
+            if next.index != old.index || next.generation == old.generation { trap("expected recycled pylon slot", 1); }
+            crude_entity_store_set_flags(&sim.entities, next, CrudeEntityPylon);
+            sim.frame++;
+            session.phase = MatchPhase.InRound;
+            var before = sim.events.count;
+            if match_try_update_map_objective(&sim, source, &session, view) || sim.events.count != before {
+                trap("unbound replacement produced an objective result", 1);
+            }
+            var replacement = bind_simulation_node(&sim.world, &sim.entities, next);
+            var owner = add_switchable(replacement, owners, default, true);
+            owner.team_index = 1;
+            if simulation_node(&sim.world, old) != null || !match_try_update_map_objective(&sim, source, &session, view) {
+                trap("recycled pylon did not resolve through the live world", 1);
+            }
+            var end: CrudeEvent;
+            var result: GameEndData;
+            if sim.events.count != before + 2 || !crude_event_store_try_get(&sim.events, before, &end) ||
+                end.kind != EventKind.RoundEnd || !crude_event_store_try_get(&sim.events, before + 1, &end) ||
+                !event_try_data(GameEndData, &end, &result) || result.winner != 1 {
+                trap("recycled pylon emitted incorrect round or winner", 1);
+            }
+        }
+        retire_simulation_entities(&sim);
+        close_simulation_nodes(&sim.world);
         simulation_dispose(&sim);
     }
 }
 release_switchable(&owners);
-entity_release(kinds.identity.entity); entity_release(kinds.health.entity);
+entity_release(health.entity);
 if !entity_store_dispose(store) { trap("objective fixture retained an entity", 1); }
 if !input.write {
     if trace.checksum != 99375462 { trap("objective decisions or ordered events differ from standalone", 1); }

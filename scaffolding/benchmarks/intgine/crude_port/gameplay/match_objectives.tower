@@ -11,24 +11,19 @@ import .simulation_components;
 import .switchable_components;
 import ....library.entity_api;
 import ....library.entity_types;
+import ....library.intgine.entity_nodes;
 
-// The caller keeps the slot-to-node view and its ECS owners live through this
-// update. Check the binding before reading payloads from a reused slot.
+// Borrow the world owner so bindings added or retired during a match are visible.
 struct ObjectiveEntities {
-    nodes: Entity**;
-    count: usize;
+    nodes: SimulationNodes*;
     kinds: HealthKinds;
     owners: SwitchableKind(MapOwner);
 }
 
 fn objective_bound_node(store: CrudeEntityStore*, view: ObjectiveEntities, index: usize): Entity* {
-    if index >= store.capacity || index >= view.count || view.nodes == null || view.nodes[index] == null { return null; }
-    var node = view.nodes[index];
-    var identity = entity_component_get(node, view.kinds.identity.entity);
-    if identity == null { return null; }
-    var bound = bits(CrudeEntityHandle*, entity_component_data(identity));
-    if bound.index != index || !crude_entity_store_is_valid(store, *bound) { return null; }
-    return node;
+    if view.nodes == null || view.nodes.identity.entity != view.kinds.identity.entity ||
+        index >= store.allocated_slots || !store.alive[index] { return null; }
+    return simulation_node(view.nodes, {index: index, generation: store.generations[index]});
 }
 
 fn match_try_update_map_objective(W: type, sim: Simulation(W)*, source: CrudeEntityId,

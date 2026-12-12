@@ -69,3 +69,11 @@ The reference revision is pinned above. The archived live-match comparison ran t
 | Performance | Managed spring and Tower hierarchy workloads have repeatable measurements | Time complete matching C# and Tower games on the same idle host and report peak memory. |
 
 The archived Release coverage run exercised 5,375 of 8,831 sequence points, 2,961 of 5,183 branches and 819 of 1,429 methods. Those counts describe 77 observed groups in the reference. They do not measure the percentage of the engine ported. The original standalone project, assets and recordings stay outside this repository.
+
+
+Match preparation and generator and pylon victory checks borrow the world's ECS
+identity index for the lifetime of their update. The index grows as simulation
+slots are bound and caps its allocation at the world's slot limit. A retired
+objective can be replaced at the same index with a new generation. The objective
+check exercises that transition, including the interval before the replacement
+is bound and the ordered round-end and game-end events after it is bound.

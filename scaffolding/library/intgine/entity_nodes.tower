@@ -16,9 +16,24 @@ fn open_simulation_nodes(store: EntityStore*): SimulationNodes {
     return {identity: register_component(CrudeEntityHandle, store), ..default};
 }
 
+// The vector normally doubles. At the last growth step, reserve exactly the
+// number of slots this world can own, including worlds smaller than eight.
+fn reserve_simulation_node_slots(nodes: SimulationNodes*, needed: usize, limit: usize): bool {
+    if needed > limit { return false; }
+    if needed <= nodes.slots.capacity { return true; }
+    if (limit >= 8 && nodes.slots.capacity <= limit / 2) || limit > ~convert(usize, 0) / sizeof(Entity*) {
+        return vector_reserve(&nodes.slots, needed);
+    }
+    var next = realloc(Entity*, nodes.slots.data, limit);
+    if next == null { return false; }
+    nodes.slots.data = next;
+    nodes.slots.capacity = limit;
+    return true;
+}
+
 fn bind_simulation_node(nodes: SimulationNodes*, entities: CrudeEntityStore*, id: CrudeEntityHandle): Entity* {
     if !crude_entity_store_is_valid(entities, id) { trap("cannot bind stale identity", 1); }
-    if !vector_reserve(&nodes.slots, id.index + 1) { trap("cannot grow simulation node index", 1); }
+    if !reserve_simulation_node_slots(nodes, id.index + 1, entities.capacity) { trap("cannot grow simulation node index", 1); }
     while nodes.slots.length <= id.index { nodes.slots.data[nodes.slots.length++] = null; }
     if nodes.slots.data[id.index] != null { trap("simulation identity already bound", 1); }
     var node = entity_create(nodes.identity.entity.store);
@@ -32,8 +47,10 @@ fn simulation_node(nodes: SimulationNodes*, id: CrudeEntityHandle): Entity* {
     if id.index >= nodes.slots.length { return null; }
     var node = nodes.slots.data[id.index];
     if node == null { return null; }
-    var bound = sim_component(node, nodes.identity);
-    return bound.generation == id.generation ? node : null;
+    var cell = entity_component_get(node, nodes.identity.entity);
+    if cell == null { return null; }
+    var bound = bits(CrudeEntityHandle*, entity_component_data(cell));
+    return bound.index == id.index && bound.generation == id.generation ? node : null;
 }
 
 fn retire_simulation_node(nodes: SimulationNodes*, id: CrudeEntityHandle): void {
